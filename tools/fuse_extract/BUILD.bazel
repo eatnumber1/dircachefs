@@ -253,6 +253,92 @@ KERNELS = [
     for short, label, tarball, config in KERNELS
 ]
 
+ROWS = [":rows_%s.txt" % short for short, _, _, _ in KERNELS]
+
+STATS = [":rows_%s.stats" % short for short, _, _, _ in KERNELS]
+
+# Rewrites table.txt and refusals.txt from the kernels' rows.
+cc_binary(
+    name = "table_regen",
+    testonly = True,
+    srcs = ["table_regen.cc"],
+    args = ["$(rootpaths %s)" % r for r in ROWS],
+    data = ROWS,
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":table_lib",
+        "//dcfs/testonly:files",
+        "//tools:environment",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
+)
+
+# The checked-in table and refusals are what the kernels give. To change them,
+# regenerate (the test says how).
+cc_test(
+    name = "table_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["table_check_test.cc"],
+    data = [
+        "refusals.txt",
+        "table.txt",
+    ] + ROWS + STATS,
+    env = {
+        "REFUSALS": "$(rootpath refusals.txt)",
+        "ROWS": " ".join(["$(rootpath %s)" % r for r in ROWS]),
+        "STATS": " ".join(["$(rootpath %s)" % s for s in STATS]),
+        "TABLE": "$(rootpath table.txt)",
+    },
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":table_lib",
+        "//dcfs/testonly:files",
+        "//tools:test_environment",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The table against what the pinned kernels were seen to send (the file the
+# guests' kernel_facts_fuse_requests_test keeps).
+cc_test(
+    name = "observed_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["observed_check_test.cc"],
+    data = [
+        "refusals.txt",
+        "table.txt",
+        "//test/qemu:guest/observed_shapes.txt",
+    ],
+    env = {
+        "OBSERVED": "$(rootpath //test/qemu:guest/observed_shapes.txt)",
+        "REFUSALS": "$(rootpath refusals.txt)",
+        "TABLE": "$(rootpath table.txt)",
+    },
+    deps = [
+        ":wire_key_lib",
+        "//dcfs:fuse_wire",
+        "//dcfs/testonly:files",
+        "//test/qemu:observed",
+        "//tools:test_environment",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 filegroup(
     name = "all_cxx_sources",
     srcs = glob([

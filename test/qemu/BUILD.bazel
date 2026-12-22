@@ -728,6 +728,11 @@ alias(
 )
 
 exports_files(
+    ["guest/observed_shapes.txt"],
+    visibility = ["//tools/fuse_extract:__pkg__"],
+)
+
+exports_files(
     ["cost_attribution_main.cc", "cost_bpf.h"],
     visibility = ["//test/qemu/cost_attribution:__pkg__"],
 )
@@ -1412,6 +1417,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/observed.cc"],
     hdrs = ["guest/observed.h"],
+    visibility = ["//tools/fuse_extract:__pkg__"],
     deps = [
         "//dcfs:linux_uapi_fuse",
         "@absl//absl/algorithm:container",
