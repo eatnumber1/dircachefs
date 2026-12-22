@@ -131,6 +131,7 @@ int CountSlot(int group) { return group == 0 ? kInNumargs : kOutNumargs; }
 
 struct Value {
   enum Kind { kEntry, kConst, kStrlen1, kEq, kTop };
+  static constexpr size_t kKinds = kTop + 1;  // kTop stays the last
   Kind kind = kTop;
   int64_t number = 0;
   std::string text;  // the source text, or why it is Top
@@ -589,6 +590,7 @@ const clang::BinaryOperator *SendStore(const Stmt *parent,
 struct Action {
   enum Kind { kRead, kStore, kClobber, kCall, kSend, kStage, kEscape };
   enum Op { kAssign, kAdd, kSub, kInc, kDec, kOtherOp };
+  static constexpr size_t kOps = kOtherOp + 1;  // kOtherOp stays the last
   Kind kind = kEscape;
   // The slot stored; -1 with a group: a size of in_args (0) or out_args (1)
   // at an index the analysis cannot evaluate; -1 without: every slot.
@@ -1690,19 +1692,46 @@ Value Stored(const Action &action, const Fields &fields, const Value &value,
   return Fit(action, Const(fields[slot].number + value.number, text), slot);
 }
 
+// What a compound store by one operator adds: `sign` times one, or times its
+// right operand; no sum when `sign` is 0.
+struct Addend {
+  int sign = 0;
+  bool one = false;
+};
+// With no default, as FormOf.
+consteval Addend AddendOf(Action::Op op) {
+  switch (op) {
+    case Action::kInc:
+      return {.sign = 1, .one = true};
+    case Action::kDec:
+      return {.sign = -1, .one = true};
+    case Action::kAdd:
+      return {.sign = 1};
+    case Action::kSub:
+      return {.sign = -1};
+    case Action::kAssign:
+    case Action::kOtherOp:
+      return {};
+  }
+}
+consteval std::array<Addend, Action::kOps> Addends() {
+  std::array<Addend, Action::kOps> addends;
+  for (size_t op = 0; op < addends.size(); ++op) {
+    addends[op] = AddendOf(static_cast<Action::Op>(op));
+  }
+  return addends;
+}
+constexpr std::array<Addend, Action::kOps> kAddends = Addends();
+
 // What a compound store adds: ++ and -- one, += and -= their constant.
 Value Delta(const Action &action, const ASTContext &context) {
-  if (action.op == Action::kInc || action.op == Action::kDec) {
-    return Const(action.op == Action::kInc ? 1 : -1, "");
-  }
-  std::optional<int64_t> n =
-      action.op == Action::kAdd || action.op == Action::kSub
-          ? Int(action.rhs, context)
-          : std::nullopt;
-  if (!n) {
+  const Addend &addend = kAddends[action.op];
+  if (addend.sign == 0) {
     return Top("");
   }
-  return Const(action.op == Action::kSub ? -*n : *n, "");
+  std::optional<int64_t> n =
+      addend.one ? std::optional<int64_t>(1) : Int(action.rhs, context);
+  return n ? Const(addend.sign * *n, "") : Top("");
 }
 
 Shapes Engine::ApplyStore(const Action &action, const Stmt *s,
@@ -1789,20 +1818,31 @@ void Engine::ApplyCall(const Action &action, const Stmt *s,
   state = Compose(state, summary.exit, name);
 }
 
-// The action of a plan that is run: a plan holds no read (BuildPlan), and
-// one that holds an escape is not run (Plan::Escapes), so the kinds left are
-// a clobber, a stage, a send, a call and a store.
+// Whether Apply has an arm for `kind` other than its last, which makes the
+// action's slots Top. With no default, so a new kind does not compile
+// (-Wswitch) until it is placed here and in Apply, whose own arms are an if
+// chain: a switch there would have arms no run takes, as a plan holds no
+// read (BuildPlan) and one with an escape is not run (Plan::Escapes).
+consteval bool HasArm(Action::Kind kind) {
+  switch (kind) {
+    case Action::kStage:
+    case Action::kSend:
+    case Action::kCall:
+    case Action::kStore:
+      return true;
+    case Action::kClobber:
+    case Action::kRead:
+    case Action::kEscape:
+      return false;
+  }
+}
+static_assert(HasArm(Action::kStore) && !HasArm(Action::kClobber));
+
+// The action of a plan that is run. The last arm refuses: a kind that came
+// to it unplanned would make its slots Top, never act as a store.
 void Engine::Apply(const Action &action, const Stmt *s, const FunctionDecl *f,
                    Shapes &state, FlowResult &result) {
-  if (action.kind == Action::kClobber) {
-    state = EachShape(state, [&](const Fields &fields) {
-      Fields next = fields;
-      for (int slot : SlotsOf(action)) {
-        next[slot] = Top(action.why);
-      }
-      return next;
-    });
-  } else if (action.kind == Action::kStage) {
+  if (action.kind == Action::kStage) {
     state = EachShape(state, [&](const Fields &fields) {
       Fields next = fields;
       next[kStage] = Const(1, action.callee->getName().str());
@@ -1821,8 +1861,16 @@ void Engine::Apply(const Action &action, const Stmt *s, const FunctionDecl *f,
     });
   } else if (action.kind == Action::kCall) {
     ApplyCall(action, s, f, state, result);
-  } else {
+  } else if (action.kind == Action::kStore) {
     state = ApplyStore(action, s, f, state);
+  } else {
+    state = EachShape(state, [&](const Fields &fields) {
+      Fields next = fields;
+      for (int slot : SlotsOf(action)) {
+        next[slot] = Top(action.why);
+      }
+      return next;
+    });
   }
 }
 
@@ -2004,16 +2052,46 @@ FlowResult Engine::Run(const FunctionDecl *f, const VarDecl *subject,
   return result;
 }
 
-// The item of a value a row prints: a constant, a string's size or a value
-// equal to a variable; a row holds no Top (Refusal) and no entry value (a
-// root's run starts from Top, and Composed replaces a callee's entry
-// values with the caller's).
-std::string Item(const Value &v) {
-  if (v.kind == Value::kStrlen1) {
-    return absl::StrCat("cstr[", v.text, "]");
+// How a row prints a value of one kind: the first slot where such a value is
+// derived (SlotRefusal), kSlots where none is, and what its item starts
+// with, where that is not its number.
+struct ItemForm {
+  int first_slot = kSlots;
+  std::string_view head = "?";
+};
+// A switch with no default, so a new kind does not compile (-Wswitch) until
+// it has a form here. An entry value reaches no row (a root's run starts
+// from Top, and Composed replaces a callee's entry values), and would be
+// refused in every slot.
+consteval ItemForm FormOf(Value::Kind kind) {
+  switch (kind) {
+    case Value::kConst:
+      return {.first_slot = 0, .head = ""};
+    case Value::kStrlen1:
+      return {.first_slot = kInSize0, .head = "cstr"};
+    case Value::kEq:
+      return {.first_slot = kInSize0, .head = "eq"};
+    case Value::kEntry:
+    case Value::kTop:
+      return {};
   }
-  if (v.kind == Value::kEq) {
-    return absl::StrCat("eq[", v.text, "]");
+}
+// The forms by kind, made at compile time: the coverage build maps no
+// consteval function, where it would count a run switch's way past its
+// cases as a branch no value takes.
+consteval std::array<ItemForm, Value::kKinds> Forms() {
+  std::array<ItemForm, Value::kKinds> forms;
+  for (size_t kind = 0; kind < forms.size(); ++kind) {
+    forms[kind] = FormOf(static_cast<Value::Kind>(kind));
+  }
+  return forms;
+}
+constexpr std::array<ItemForm, Value::kKinds> kItemForms = Forms();
+
+// The item of a value a row prints.
+std::string Item(const Value &v) {
+  if (v.kind != Value::kConst) {
+    return absl::StrCat(kItemForms[v.kind].head, "[", v.text, "]");
   }
   if (v.text == absl::StrCat(v.number)) {
     return v.text;
@@ -2031,8 +2109,7 @@ std::optional<std::string> SlotRefusal(const Value &v, int slot) {
                         "` is a parameter: the values its callers give are "
                         "not derived");
   }
-  // No entry value reaches a row (Item).
-  if (v.kind == Value::kConst || slot >= kInSize0) {
+  if (slot >= kItemForms[v.kind].first_slot) {
     return std::nullopt;
   }
   return absl::StrCat(kSlotNames[slot], ": `", v.text, "` is not a constant");
