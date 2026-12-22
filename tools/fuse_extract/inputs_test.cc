@@ -90,5 +90,45 @@ TEST(CompileArgumentsTest, AFileWithNoCommandIsNotFound) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
+constexpr char kNotBuilt[] = " | not built in this config";
+
+TEST(SplitUnitsTest, EveryFileIsAnalysedOrExcludedAndTheTwoAreDisjoint) {
+  absl::StatusOr<UnitSplit> split = SplitUnits(
+      {"fs/fuse/file.c", "fs/fuse/cuse.c", "fs/fuse/readdir.c"},
+      {absl::StrCat("fs/fuse/cuse.c", kNotBuilt)}, kLog);
+  ASSERT_THAT(split, absl_testing::IsOk());
+  EXPECT_THAT(split->analysed,
+              ElementsAre("fs/fuse/file.c", "fs/fuse/readdir.c"));
+  EXPECT_THAT(split->excluded, ElementsAre("fs/fuse/cuse.c"));
+}
+
+TEST(SplitUnitsTest, AFileNeitherBuiltNorListedIsNamedInTheFailure) {
+  absl::StatusOr<UnitSplit> split =
+      SplitUnits({"fs/fuse/file.c", "fs/fuse/dax.c"}, {}, kLog);
+  EXPECT_THAT(split, StatusIs(absl::StatusCode::kFailedPrecondition,
+                              testing::HasSubstr("fs/fuse/dax.c")));
+}
+
+TEST(SplitUnitsTest, AnExcludedFileThatWasBuiltIsRefused) {
+  EXPECT_THAT(SplitUnits({"fs/fuse/file.c"},
+                         {absl::StrCat("fs/fuse/file.c", kNotBuilt)}, kLog),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       testing::HasSubstr("fs/fuse/file.c")));
+}
+
+TEST(SplitUnitsTest, AnExcludedFileThatIsNotInTheTreeIsRefused) {
+  EXPECT_THAT(SplitUnits({"fs/fuse/file.c"},
+                         {absl::StrCat("fs/fuse/gone.c", kNotBuilt)}, kLog),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       testing::HasSubstr("fs/fuse/gone.c")));
+}
+
+TEST(SplitUnitsTest, AReasonOtherThanNotBuiltIsRefused) {
+  EXPECT_THAT(SplitUnits({"fs/fuse/cuse.c"}, {"fs/fuse/cuse.c | too hard"},
+                         kLog),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       testing::HasSubstr("too hard")));
+}
+
 }  // namespace
 }  // namespace dcfs
