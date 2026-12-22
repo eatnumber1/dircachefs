@@ -98,7 +98,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -123,13 +122,12 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/spinup_ratchet_judge.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::testing::HasSubstr;
-using ::testing::Not;
 
 using Action = absl::FunctionRef<absl::Status()>;
 
@@ -177,77 +175,6 @@ constexpr size_t kStatFields = 17;
 // How many lines of the daemon's own log a window shows, and how wide.
 constexpr size_t kLogLines = 4;
 constexpr size_t kLogWidth = 120;
-
-// The four kinds of request, in the order the table lists them.
-enum class Req { kReads, kWrites, kFlushes, kDiscards };
-constexpr std::array<Req, 4> kReqs = {Req::kReads, Req::kWrites, Req::kFlushes,
-                                      Req::kDiscards};
-
-std::string_view ReqName(Req req) {
-  switch (req) {
-    case Req::kReads:
-      return "reads";
-    case Req::kWrites:
-      return "writes";
-    case Req::kFlushes:
-      return "flushes";
-    case Req::kDiscards:
-      return "discards";
-  }
-  return "";
-}
-
-struct Seen {
-  uint64_t reads = 0;
-  uint64_t writes = 0;
-  uint64_t discards = 0;
-  uint64_t flushes = 0;
-  bool operator==(const Seen &) const = default;
-  bool AtLeast(const Seen &other) const {
-    return reads >= other.reads && writes >= other.writes &&
-           discards >= other.discards && flushes >= other.flushes;
-  }
-  uint64_t Of(Req req) const {
-    switch (req) {
-      case Req::kReads:
-        return reads;
-      case Req::kWrites:
-        return writes;
-      case Req::kFlushes:
-        return flushes;
-      case Req::kDiscards:
-        return discards;
-    }
-    return 0;
-  }
-  uint64_t Total() const { return reads + writes + discards + flushes; }
-  std::string Words() const {
-    return absl::StrCat("reads ", reads, " writes ", writes, " flushes ",
-                        flushes, " discards ", discards);
-  }
-};
-
-Seen Minus(const Seen &after, const Seen &before) {
-  return {.reads = after.reads - before.reads,
-          .writes = after.writes - before.writes,
-          .discards = after.discards - before.discards,
-          .flushes = after.flushes - before.flushes};
-}
-
-enum class Kind { kAsleep, kAwake };
-// How a window ends: a quiescence of the backing, or nothing (the unmount of
-// the backing is the action, and ends it).
-enum class End { kSync, kNone };
-
-struct Observed {
-  std::string name;
-  Kind kind = Kind::kAsleep;
-  End end = End::kSync;
-  Seen seen;              // what the device saw
-  Seen excess;            // what it saw over the control's
-  bool excess_ok = true;  // false: the window saw less than the control
-  std::string costs;      // the daemon's counters and log lines of the window
-};
 
 // The value of the test's command-line word --NAME=VALUE.
 std::string Option(std::string_view name, std::string_view otherwise) {
@@ -712,18 +639,8 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
 // and an unmount of one writes its superblocks.
 absl::Status Scenario::Record(std::string_view name, Kind kind, End end,
                               const Seen &seen, std::string costs) {
-  Observed observed = {.name = Name(name),
-                       .kind = kind,
-                       .end = end,
-                       .seen = seen,
-                       .excess = seen,
-                       .costs = std::move(costs)};
-  const Seen &control = end == End::kSync ? sync_control_ : unmount_control_;
-  if (kind == Kind::kAsleep) {
-    observed.excess_ok = seen.AtLeast(control);
-    if (observed.excess_ok) observed.excess = Minus(seen, control);
-  }
-  results_.push_back(std::move(observed));
+  results_.push_back(CountWindow(Name(name), kind, end, seen, std::move(costs),
+                                 sync_control_, unmount_control_));
   return absl::OkStatus();
 }
 
@@ -909,212 +826,16 @@ absl::Status Scenario::Run() {
   return SayClocks("end");
 }
 
-// The table: one row for each kind of request of each spinning window,
-// `PLATFORM.FS.ATIME.WINDOW.KIND COUNT`, optionally `| reason`, in sorted
-// order.
-struct Row {
-  uint64_t count = 0;
-  bool used = false;
-};
-using Table = absl::btree_map<std::string, Row>;
-
-absl::StatusOr<Table> ParseTable(std::string_view text) {
-  Table rows;
-  std::string last;
-  for (std::string_view line : absl::StrSplit(text, '\n')) {
-    if (line.empty() || line.front() == '#') continue;
-    std::vector<std::string_view> words = absl::StrSplit(
-        line.substr(0, line.find(" | ")), ' ', absl::SkipEmpty());
-    Row parsed;
-    if (words.size() != 2 || !absl::SimpleAtoi(words[1], &parsed.count) ||
-        parsed.count == 0) {
-      return absl::InvalidArgumentError(absl::StrCat(
-          "a row of the table is not `KEY COUNT` with COUNT above 0: ", line));
-    }
-    bool known = false;
-    for (Req req : kReqs) {
-      known = known || words[0].ends_with(absl::StrCat(".", ReqName(req)));
-    }
-    if (!known) {
-      return absl::InvalidArgumentError(absl::StrCat(
-          "a row's key does not end in a kind of request: ", line));
-    }
-    if (!last.empty() && words[0] <= last) {
-      return absl::InvalidArgumentError(absl::StrCat(
-          "the rows are not in sorted order, with no duplicate, at: ", line));
-    }
-    last = std::string(words[0]);
-    rows.emplace(last, parsed);
-  }
-  return rows;
-}
-
-std::string RowText(std::string_view key, Req req, uint64_t count) {
-  return absl::StrCat(key, ".", ReqName(req), " ", count);
-}
-
-// What is wrong with one kind of request of an asleep-eligible window against
-// its row, if anything. `exact`: the counts are compared whole; otherwise only
-// whether there are any.
-std::string Problem(std::string_view key, Req req, uint64_t got, uint64_t want,
-                    bool exact) {
-  if (exact ? want == got : (want != 0) == (got != 0)) return "";
-  bool worse = exact ? got > want : got != 0;
-  std::string fix =
-      worse
-          ? "dcfs made a request on a disk that could be asleep: remove it "
-            "(a row may not grow)"
-          : absl::StrCat("dcfs does better than the table: lower the row to `",
-                         RowText(key, req, got),
-                         "` (or delete it if 0) in "
-                         "test/qemu/spinup_ratchet.txt");
-  return absl::StrCat("window ", key, ": the backing device saw ", got, " ",
-                      ReqName(req), " over the control where the table says ",
-                      want, "; fix: ", fix);
-}
-
-// Shows a window, and judges it against its rows if it is asleep-eligible:
-// what is wrong, one line each, or nothing. An awake window is shown, not
-// judged.
-std::string JudgeWindow(std::string_view prefix, bool exact,
-                        const Observed &window, Table &table, int *spinups) {
-  std::string key = absl::StrCat(prefix, window.name);
-  std::printf("SPINUP-WINDOW %s %s raw %s | excess %s%s | %s\n", key.c_str(),
-              window.kind == Kind::kAsleep ? "asleep" : "awake",
-              window.seen.Words().c_str(), window.excess.Words().c_str(),
-              window.excess_ok ? "" : " (BELOW THE CONTROL)",
-              window.costs.c_str());
-  if (window.kind != Kind::kAsleep) return "";
-  if (!window.excess_ok) {
-    return absl::StrCat(
-        "window ", key, ": the backing device saw ", window.seen.Words(),
-        ", less than the control's; fix: the control of this window is "
-        "wrong, see Scenario::Record");
-  }
-  if (window.excess.Total() != 0) ++*spinups;
-  std::vector<std::string> problems;
-  for (Req req : kReqs) {
-    uint64_t got = window.excess.Of(req);
-    if (got != 0) {
-      std::printf("SPINUP-ROW %s\n", RowText(key, req, got).c_str());
-    }
-    uint64_t want = 0;
-    auto row = table.find(absl::StrCat(key, ".", ReqName(req)));
-    if (row != table.end()) {
-      want = row->second.count;
-      row->second.used = true;
-    }
-    std::string problem = Problem(key, req, got, want, exact);
-    if (!problem.empty()) problems.push_back(std::move(problem));
-  }
-  return absl::StrJoin(problems, "\n");
-}
-
-// What is wrong with the run against the table, one line each.
-std::vector<std::string> Judge(const Scenario &scenario, Table &table) {
-  std::vector<std::string> problems;
-  int spinups = 0;
-  // In a UML guest in virtual time the requests of every window are the same
-  // in every run, and the table's counts are compared whole. In a guest that
-  // runs in real time the block layer merges adjacent requests as their timing
-  // falls (one btrfs window wrote 5 requests in four runs and 7 in the fifth),
-  // so only whether a window had any request of a kind is compared. A
-  // sanitizer or coverage build runs only the QEMU targets.
-  bool exact = scenario.Platform() == "uml-tt";
-  std::string prefix = absl::StrCat(scenario.Platform(), ".", scenario.Fs(),
-                                    ".", scenario.Atime(), ".");
-  for (const Observed &window : scenario.Results()) {
-    std::string problem = JudgeWindow(prefix, exact, window, table, &spinups);
-    if (!problem.empty()) problems.push_back(std::move(problem));
-  }
-  for (const auto &[key, row] : table) {
-    if (key.starts_with(prefix) && !row.used) {
-      problems.push_back(absl::StrCat("row ", key,
-                                      " names no asleep window of the "
-                                      "scenario; fix: delete it"));
-    }
-  }
-  std::printf("SPINUP-COUNT %s%d\n", prefix.c_str(), spinups);
-  return problems;
-}
-
 TEST(SpinupRatchetTest, EveryAsleepWindowIsAsTheTableSays) {
   Scenario scenario(Option("fs", "ext4"), Option("atime", "relatime"),
                     Option("backing", "/dev/vdc"));
   ASSERT_THAT(scenario.Run(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(kTable));
   ASSERT_OK_AND_ASSIGN(Table table, ParseTable(text));
-  std::vector<std::string> problems = Judge(scenario, table);
+  std::vector<std::string> problems =
+      Judge(scenario.Platform(), scenario.Fs(), scenario.Atime(),
+            scenario.Results(), table);
   EXPECT_TRUE(problems.empty()) << absl::StrJoin(problems, "\n");
-}
-
-// The judging, on made-up windows: no guest I/O.
-Observed Made(Seen excess) {
-  return {.name = "w01-made", .kind = Kind::kAsleep, .excess = excess};
-}
-
-TEST(SpinupRatchetJudgeTest, AWindowBelowItsControlIsAProblem) {
-  Observed window = Made({});
-  window.excess_ok = false;
-  Table table;
-  int spinups = 0;
-  EXPECT_THAT(JudgeWindow("p.", true, window, table, &spinups),
-              HasSubstr("less than the control"));
-}
-
-TEST(SpinupRatchetJudgeTest, MoreReadsAndFewerWritesIsARegression) {
-  // The row has 2 writes; the window has 2 reads and no writes: the totals are
-  // the same, and both kinds are wrong, the reads for the worse.
-  Table table = *ParseTable("p.w01-made.writes 2\n");
-  int spinups = 0;
-  std::string problem =
-      JudgeWindow("p.", true, Made({.reads = 2}), table, &spinups);
-  EXPECT_THAT(problem, HasSubstr("saw 2 reads"));
-  EXPECT_THAT(problem, HasSubstr("remove it"));
-  EXPECT_THAT(problem, HasSubstr("lower the row to `p.w01-made.writes 0`"));
-}
-
-TEST(SpinupRatchetJudgeTest, KindsOnlyIgnoresTheCounts) {
-  Table table = *ParseTable("p.w01-made.writes 2\n");
-  int spinups = 0;
-  EXPECT_EQ(JudgeWindow("p.", false, Made({.writes = 7}), table, &spinups), "");
-  EXPECT_EQ(spinups, 1);
-}
-
-TEST(SpinupRatchetJudgeTest, AnExactRowIsHeldBothWays) {
-  Table table = *ParseTable("p.w01-made.writes 2\n");
-  int spinups = 0;
-  EXPECT_THAT(JudgeWindow("p.", true, Made({.writes = 3}), table, &spinups),
-              HasSubstr("remove it"));
-  Table again = *ParseTable("p.w01-made.writes 2\n");
-  EXPECT_THAT(JudgeWindow("p.", true, Made({.writes = 1}), again, &spinups),
-              HasSubstr("lower the row"));
-}
-
-TEST(SpinupRatchetTableTest, ARowThatIsNotAKeyAndACountIsRefused) {
-  EXPECT_THAT(ParseTable("p.w01-made.writes\n").status(), Not(IsOk()));
-  EXPECT_THAT(ParseTable("p.w01-made.writes two\n").status(), Not(IsOk()));
-  EXPECT_THAT(ParseTable("p.w01-made.writes 0\n").status(), Not(IsOk()));
-  EXPECT_THAT(ParseTable("p.w01-made.writes 1 2\n").status(), Not(IsOk()));
-}
-
-TEST(SpinupRatchetTableTest, AKeyWithNoKindOfRequestIsRefused) {
-  EXPECT_THAT(ParseTable("p.w01-made.syncs 1\n").status().ToString(),
-              HasSubstr("kind of request"));
-}
-
-TEST(SpinupRatchetTableTest, RowsOutOfOrderOrTwiceAreRefused) {
-  EXPECT_THAT(ParseTable("p.w02.reads 1\np.w01.reads 1\n").status().ToString(),
-              HasSubstr("sorted"));
-  EXPECT_THAT(ParseTable("p.w01.reads 1\np.w01.reads 1\n").status().ToString(),
-              HasSubstr("sorted"));
-}
-
-TEST(SpinupRatchetTableTest, CommentsAndReasonsAreAllowed) {
-  absl::StatusOr<Table> table =
-      ParseTable("# a comment\n\np.w01.flushes 1 | the stop's syncfs\n");
-  ASSERT_THAT(table.status(), IsOk());
-  EXPECT_EQ(table->size(), 1u);
 }
 
 }  // namespace

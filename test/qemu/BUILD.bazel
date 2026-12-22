@@ -1321,6 +1321,38 @@ qemu_cc_test(
     ],
 )
 
+# The spin-up ratchet's arithmetic and judging: what a window's requests are
+# over its control, the table's parse and the verdict. Pure, so its tests run
+# on the host in every build (guest/spinup_ratchet_judge_test.cc), not in each
+# of the guest targets below.
+cc_library(
+    name = "spinup_ratchet_judge",
+    testonly = 1,
+    srcs = ["guest/spinup_ratchet_judge.cc"],
+    hdrs = ["guest/spinup_ratchet_judge.h"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "spinup_ratchet_judge_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/spinup_ratchet_judge_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":spinup_ratchet_judge",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The spin-up ratchet (guest/spinup_ratchet_test.cc, row F3039): a fixed
 # scenario over a dcfs mount whose backing filesystem is the disk vdc, cut
 # into windows; the device's requests in each window where the disk could
@@ -1349,13 +1381,13 @@ qemu_cc_test(
         deps = [
             ":daemon_costs",
             ":guest",
+            ":spinup_ratchet_judge",
             "//dcfs:backing_syscalls",
             "//dcfs:syscalls",
             "//dcfs:syscalls_process",
             "//dcfs/testonly:assert_ok_and_assign",
             "//dcfs/testonly:files",
             "//dcfs/testonly:process",
-            "@absl//absl/container:btree",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",
@@ -1398,13 +1430,13 @@ qemu_cc_test(
         deps = [
             ":daemon_costs",
             ":guest",
+            ":spinup_ratchet_judge",
             "//dcfs:backing_syscalls",
             "//dcfs:syscalls",
             "//dcfs:syscalls_process",
             "//dcfs/testonly:assert_ok_and_assign",
             "//dcfs/testonly:files",
             "//dcfs/testonly:process",
-            "@absl//absl/container:btree",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",

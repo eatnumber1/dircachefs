@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "test/qemu/guest/spinup_ratchet_judge.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+
+namespace dcfs {
+
+std::string_view ReqName(Req req) {
+  switch (req) {
+    case Req::kReads:
+      return "reads";
+    case Req::kWrites:
+      return "writes";
+    case Req::kFlushes:
+      return "flushes";
+    case Req::kDiscards:
+      return "discards";
+  }
+  return "";
+}
+
+bool Seen::AtLeast(const Seen &other) const {
+  return reads >= other.reads && writes >= other.writes &&
+         discards >= other.discards && flushes >= other.flushes;
+}
+
+uint64_t Seen::Of(Req req) const {
+  switch (req) {
+    case Req::kReads:
+      return reads;
+    case Req::kWrites:
+      return writes;
+    case Req::kFlushes:
+      return flushes;
+    case Req::kDiscards:
+      return discards;
+  }
+  return 0;
+}
+
+std::string Seen::Words() const {
+  return absl::StrCat("reads ", reads, " writes ", writes, " flushes ", flushes,
+                      " discards ", discards);
+}
+
+Seen Minus(const Seen &after, const Seen &before) {
+  return {.reads = after.reads - before.reads,
+          .writes = after.writes - before.writes,
+          .discards = after.discards - before.discards,
+          .flushes = after.flushes - before.flushes};
+}
+
+Observed CountWindow(std::string_view name, Kind kind, End end,
+                     const Seen &seen, std::string costs,
+                     const Seen &sync_control, const Seen &unmount_control) {
+  Observed observed = {.name = std::string(name),
+                       .kind = kind,
+                       .end = end,
+                       .seen = seen,
+                       .excess = seen,
+                       .costs = std::move(costs)};
+  const Seen &control = end == End::kSync ? sync_control : unmount_control;
+  if (kind == Kind::kAsleep) {
+    observed.excess_ok = seen.AtLeast(control);
+    if (observed.excess_ok) observed.excess = Minus(seen, control);
+  }
+  return observed;
+}
+
+bool PlatformIsExact(std::string_view platform) { return platform == "uml-tt"; }
+
+absl::StatusOr<Table> ParseTable(std::string_view text) {
+  Table rows;
+  std::string last;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (line.empty() || line.front() == '#') continue;
+    std::vector<std::string_view> words = absl::StrSplit(
+        line.substr(0, line.find(" | ")), ' ', absl::SkipEmpty());
+    Row parsed;
+    if (words.size() != 2 || !absl::SimpleAtoi(words[1], &parsed.count) ||
+        parsed.count == 0) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "a row of the table is not `KEY COUNT` with COUNT above 0: ", line));
+    }
+    bool known = false;
+    for (Req req : kReqs) {
+      known = known || words[0].ends_with(absl::StrCat(".", ReqName(req)));
+    }
+    if (!known) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "a row's key does not end in a kind of request: ", line));
+    }
+    if (!last.empty() && words[0] <= last) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "the rows are not in sorted order, with no duplicate, at: ", line));
+    }
+    last = std::string(words[0]);
+    rows.emplace(last, parsed);
+  }
+  return rows;
+}
+
+std::string RowText(std::string_view key, Req req, uint64_t count) {
+  return absl::StrCat(key, ".", ReqName(req), " ", count);
+}
+
+std::string Problem(std::string_view key, Req req, uint64_t got, uint64_t want,
+                    bool exact) {
+  if (exact ? want == got : (want != 0) == (got != 0)) return "";
+  bool worse = exact ? got > want : got != 0;
+  std::string fix =
+      worse
+          ? "dcfs made a request on a disk that could be asleep: remove it "
+            "(a row may not grow)"
+          : absl::StrCat("dcfs does better than the table: lower the row to `",
+                         RowText(key, req, got),
+                         "` (or delete it if 0) in "
+                         "test/qemu/spinup_ratchet.txt");
+  return absl::StrCat("window ", key, ": the backing device saw ", got, " ",
+                      ReqName(req), " over the control where the table says ",
+                      want, "; fix: ", fix);
+}
+
+std::string JudgeWindow(std::string_view prefix, bool exact,
+                        const Observed &window, Table &table, int *spinups) {
+  std::string key = absl::StrCat(prefix, window.name);
+  std::printf("SPINUP-WINDOW %s %s raw %s | excess %s%s | %s\n", key.c_str(),
+              window.kind == Kind::kAsleep ? "asleep" : "awake",
+              window.seen.Words().c_str(), window.excess.Words().c_str(),
+              window.excess_ok ? "" : " (BELOW THE CONTROL)",
+              window.costs.c_str());
+  if (window.kind != Kind::kAsleep) return "";
+  if (!window.excess_ok) {
+    return absl::StrCat(
+        "window ", key, ": the backing device saw ", window.seen.Words(),
+        ", less than the control's; fix: the control of this window is "
+        "wrong, see CountWindow");
+  }
+  if (window.excess.Total() != 0) ++*spinups;
+  std::vector<std::string> problems;
+  for (Req req : kReqs) {
+    uint64_t got = window.excess.Of(req);
+    if (got != 0) {
+      std::printf("SPINUP-ROW %s\n", RowText(key, req, got).c_str());
+    }
+    uint64_t want = 0;
+    auto row = table.find(absl::StrCat(key, ".", ReqName(req)));
+    if (row != table.end()) {
+      want = row->second.count;
+      row->second.used = true;
+    }
+    std::string problem = Problem(key, req, got, want, exact);
+    if (!problem.empty()) problems.push_back(std::move(problem));
+  }
+  return absl::StrJoin(problems, "\n");
+}
+
+std::vector<std::string> Judge(std::string_view platform, std::string_view fs,
+                               std::string_view atime,
+                               const std::vector<Observed> &windows,
+                               Table &table) {
+  std::vector<std::string> problems;
+  int spinups = 0;
+  // In a UML guest in virtual time the requests of every window are the same
+  // in every run, and the table's counts are compared whole. In a guest that
+  // runs in real time the block layer merges adjacent requests as their timing
+  // falls (one btrfs window wrote 5 requests in four runs and 7 in the fifth),
+  // so only whether a window had any request of a kind is compared. A
+  // sanitizer or coverage build runs only the QEMU targets.
+  bool exact = PlatformIsExact(platform);
+  std::string prefix = absl::StrCat(platform, ".", fs, ".", atime, ".");
+  for (const Observed &window : windows) {
+    std::string problem = JudgeWindow(prefix, exact, window, table, &spinups);
+    if (!problem.empty()) problems.push_back(std::move(problem));
+  }
+  for (const auto &[key, row] : table) {
+    if (key.starts_with(prefix) && !row.used) {
+      problems.push_back(absl::StrCat("row ", key,
+                                      " names no asleep window of the "
+                                      "scenario; fix: delete it"));
+    }
+  }
+  std::printf("SPINUP-COUNT %s%d\n", prefix.c_str(), spinups);
+  return problems;
+}
+
+}  // namespace dcfs
