@@ -573,6 +573,7 @@ struct Action {
   int group = -1;
   Op op = kAssign;
   unsigned bits = 0;  // the width of the stored field
+  bool field_signed = false;
   const Expr *rhs = nullptr;
   const clang::CallExpr *call = nullptr;
   const FunctionDecl *callee = nullptr;
@@ -1074,7 +1075,10 @@ Value Engine::Classify(const Expr *e, const FunctionDecl *f) {
   const auto *var =
       ref == nullptr ? nullptr : llvm::dyn_cast<VarDecl>(ref->getDecl());
   if (var != nullptr && var->getType()->isIntegerType() && Invariant(var, f)) {
-    return {.kind = Value::kEq, .text = text, .param = ParamIndex(bare, f)};
+    return {.kind = Value::kEq,
+            .text = text,
+            .param = ParamIndex(bare, f),
+            .var = var};
   }
   return Top(absl::StrCat("`", text,
                           "` is not a constant, strlen+1 or a variable the "
@@ -1377,7 +1381,8 @@ Action SlotUse(const Expr *leaf, int slot, int group,
   Action action = {.kind = Action::kStore,
                    .slot = slot,
                    .group = group,
-                   .bits = FieldBits(field, context)};
+                   .bits = FieldBits(field, context),
+                   .field_signed = IsSigned(field->getType())};
   const auto *unary = llvm::dyn_cast_or_null<clang::UnaryOperator>(parent);
   if (const clang::BinaryOperator *binary = AssignmentTo(parent, leaf)) {
     key = binary;
@@ -1394,10 +1399,21 @@ Action SlotUse(const Expr *leaf, int slot, int group,
   return group == -2 ? Read() : action;
 }
 
-// `v` as a field `bits` wide stores it, or Top when it cannot hold it.
-Value Fit(unsigned bits, const Value &v, int slot) {
+// `v` as the field `action` stores stores it, or Top when it cannot hold
+// it. An unchanged variable in a size is the size only when the field
+// holds every value of its type (the only slots an Eq is derived in).
+Value Fit(const Action &action, const Value &v, int slot) {
+  unsigned bits = action.bits;
   if (v.kind == Value::kStrlen1 && slot < kInSize0) {
     return Top(absl::StrCat("a string length is stored in ", kSlotNames[slot]));
+  }
+  if (v.kind == Value::kEq && slot >= kInSize0 && slot < kInValue0) {
+    clang::QualType type = v.var->getType();
+    if (!Preserves(v.var->getASTContext().getIntWidth(type), IsSigned(type),
+                   bits, action.field_signed)) {
+      return Top(absl::StrCat("`", v.text, "` has values ", kSlotNames[slot],
+                              " cannot hold"));
+    }
   }
   if (v.kind != Value::kConst) {
     return v;
@@ -1446,7 +1462,7 @@ Value Stored(const Action &action, const Fields &fields, const Value &value,
         "`", text, "` stores at an index the analysis cannot evaluate"));
   }
   if (action.op == Action::kAssign) {
-    return Fit(action.bits, value, slot);
+    return Fit(action, value, slot);
   }
   // A compound store: `value` is the constant it adds, if any.
   if (value.kind != Value::kConst) {
@@ -1456,8 +1472,7 @@ Value Stored(const Action &action, const Fields &fields, const Value &value,
     return Top(
         absl::StrCat("`", text, "` changes a value that is not a constant"));
   }
-  return Fit(action.bits, Const(fields[slot].number + value.number, text),
-             slot);
+  return Fit(action, Const(fields[slot].number + value.number, text), slot);
 }
 
 // What a compound store adds: ++ and -- one, += and -= their constant.
@@ -2077,10 +2092,26 @@ std::string RequestUse(const Stmt *s, const FunctionDecl *f,
                         "` uses a request's args by a form the analysis "
                         "does not recognise");
   }
+  // A union that holds a request: a store to any member, or an initialiser
+  // of one, may write the bytes of a request's args (F7).
+  if (member != nullptr) {
+    clang::QualType base = member->getBase()->getType();
+    base = member->isArrow() ? base->getPointeeType() : base;
+    if (base->isUnionType() && HoldsRequest(base)) {
+      return absl::StrCat("`", Text(member, context),
+                          "` is a member of a union that holds a struct "
+                          "fuse_req");
+    }
+  }
   const auto *list = llvm::dyn_cast<clang::InitListExpr>(s);
   if (list != nullptr && SetsRequestArgs(list, context)) {
     return absl::StrCat("`", Text(list, context),
                         "` sets a request's args in an initialiser");
+  }
+  if (list != nullptr && list->getType()->isUnionType() &&
+      HoldsRequest(list->getType())) {
+    return absl::StrCat("`", Text(list, context),
+                        "` sets a union that holds a struct fuse_req");
   }
   const auto *cast = llvm::dyn_cast<clang::CastExpr>(s);
   return cast == nullptr ? "" : RequestCast(cast, context);
