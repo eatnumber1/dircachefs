@@ -66,7 +66,7 @@ trap cleanup EXIT
 
 # warnings: how many btrfs_destroy_inode warnings the kernel log holds.
 warnings() {
-  dmesg | grep -c 'WARNING: CPU.*btrfs_destroy_inode'
+  dmesg | grep -c 'WARNING: .*btrfs_destroy_inode'
 }
 
 # dm_table linear|flakey: switches the device's table, without freezing the
@@ -149,14 +149,14 @@ if [ "$after" -gt "$before" ]; then
   echo "--- kernel log, from the first warning ---"
   dmesg | awk '
     /cut here/ { start = NR }
-    /WARNING: CPU.*btrfs_destroy_inode/ && !first { first = start }
+    /WARNING: .*btrfs_destroy_inode/ && !first { first = start }
     { line[NR] = $0 }
     END {
       for (i = first; first && i <= NR && i < first + 80; i++)
         print line[i]
     }'
   echo "---"
-  first=$(dmesg | grep -m 1 'WARNING: CPU.*btrfs_destroy_inode' |
+  first=$(dmesg | grep -m 1 'WARNING: .*btrfs_destroy_inode' |
     sed 's/^\[[^]]*\] *//')
   echo "kernel: $first"
   exit 1

@@ -344,8 +344,8 @@ unpin_inodes() {
 # kernel_warns: fails, saying "kernel: <the warning>", if the kernel has logged
 # the btrfs_destroy_inode warning.
 kernel_warns() {
-	if dmesg | grep -q "WARNING: CPU.*btrfs_destroy_inode"; then
-		echo "kernel: $(dmesg | grep -m 1 'WARNING: CPU.*btrfs_destroy_inode' | sed 's/^[^]]*] //')"
+	if dmesg | grep -q "WARNING: .*btrfs_destroy_inode"; then
+		echo "kernel: $(dmesg | grep -m 1 'WARNING: .*btrfs_destroy_inode' | sed 's/^[^]]*] //')"
 		return 1
 	fi
 	return 0

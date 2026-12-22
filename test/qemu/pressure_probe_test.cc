@@ -1217,8 +1217,10 @@ class FailedStatusTest : public PressureProbeTest {
   // The script's KERNEL_FAIL_RE as written (run-qemu.sh exports it): an ERE,
   // with a "]" first in a bracket expression, which RE2 takes as it is.
   static constexpr std::string_view kKernelFailRe =
-      "^KERNEL-OOPS:|(^|[] ])(BUG:|Oops[: ]|kernel BUG at|WARNING: CPU:|Call "
-      "Trace:|Kernel panic)";
+      "^KERNEL-OOPS:|(^|[] ])(BUG:|Oops[: ]|kernel[[:space:]]BUG[[:space:]]at|"
+      "WARNING:[[:space:]](CPU:|([^[:space:]]+:[0-9]+[[:space:]])?at"
+      "[[:space:]][^,]+,[[:space:]]CPU#[0-9]+:[[:space:]])|Call[[:space:]]"
+      "Trace:|Kernel[[:space:]]panic)";
 
   // The status for `log`, with the dumper's note of the limit (`passed`), the
   // note of the dump (`dump`) and the verdict's note of the hang (`hung`).
@@ -1264,8 +1266,11 @@ TEST_F(FailedStatusTest, AHangThatIsNotTheTestsFails) {
   EXPECT_EQ(Status("TEST first PASS\n", true, true, true), "1\n");
   for (std::string_view line :
        {"BUG: kernel NULL pointer dereference", "Oops: 0000 [#1] SMP",
-        "[   12.5] WARNING: CPU: 0 PID: 1 at x", "KERNEL-OOPS: Call Trace:",
-        "Kernel panic - not syncing: x", "DCFS-INVARIANT-VIOLATION x"}) {
+        "[   12.5] WARNING: CPU: 0 PID: 1 at x",
+        "[   12.6] WARNING: fs/x.c:1 at f+0x1/0x2, CPU#0: run/1",
+        "[   12.7] WARNING: at f+0x1/0x2, CPU#0: run/1",
+        "KERNEL-OOPS: Call Trace:", "Kernel panic - not syncing: x",
+        "DCFS-INVARIANT-VIOLATION x"}) {
     EXPECT_EQ(Status(absl::StrCat(kRan, line, "\n"), true, true, true), "1\n")
         << line;
   }

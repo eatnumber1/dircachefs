@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <ios>
 #include <iterator>
 #include <optional>
@@ -274,15 +275,22 @@ TEST(UmlVerdictTest, AFailedUnpackFailsEvenWithAMemLine) {
       HasSubstr("no MEM line"));
 }
 
+// kernel/panic.c, __warn, Linux 7.3.9 (from 6.19).
+constexpr std::string_view kWarningWithFile =
+    "[    3.2] WARNING: fs/fuse/dir.c:99 at fuse_lookup+0x10/0x20 [fuse], "
+    "CPU#1: run/77";
+
 // Each line is what the kernel prints for one kind of failure (with the
 // timestamp the console adds when it adds one, and without).
 TEST(UmlVerdictTest, AKernelFailureLineFailsAndIsQuoted) {
-  for (std::string_view line : {
+  for (std::string_view line : std::initializer_list<std::string_view>{
            "BUG: kernel NULL pointer dereference, address: 0000000000000000",
            "[   12.345678] BUG: unable to handle page fault for address: ff",
            "Oops: 0000 [#1] SMP NOPTI",
            "[    3.1] kernel BUG at fs/ext4/inode.c:1234!",
            "[    3.2] WARNING: CPU: 1 PID: 77 at fs/fuse/dir.c:99 f+0x10/0x20",
+           kWarningWithFile,
+           "WARNING: at fuse_lookup+0x10/0x20, CPU#0: kworker/0:1/5",
            "[    3.3] Call Trace:",
            "[    3.4] Kernel panic - not syncing: VFS: Unable to mount root fs",
            "KERNEL-OOPS: [    1.4] WARNING: possible circular locking",
@@ -302,6 +310,12 @@ TEST(UmlVerdictTest, TheSameWordsInATestsOwnOutputPass) {
                     "logged\nWARNING: All log messages before "
                     "absl::InitializeLog() is called are written to STDERR\n")),
       IsEmpty());
+}
+
+TEST(UmlVerdictTest, WarningLookalikesInATestsOwnOutputPass) {
+  EXPECT_THAT(Reason(Passed("WARNING: fs/x.c:9 is skipped\nWARNING: at least "
+                            "one file was skipped\nWARNING: CPU is busy\n")),
+              IsEmpty());
 }
 
 TEST(UmlVerdictTest, AnInvariantViolationFailsAndIsQuoted) {

@@ -1004,7 +1004,7 @@ refuse_host_path "qboot rom '$QBOOT'" "$QBOOT" \
 # also reads the kernel log's lines from the end of the serial log), and the
 # other lines that fail a boot whatever else it did; the boot of a power cut
 # that is killed at its marker (below) is held to the same ones.
-export KERNEL_FAIL_RE='^KERNEL-OOPS:|(^|[] ])(BUG:|Oops[: ]|kernel BUG at|WARNING: CPU:|Call Trace:|Kernel panic)'
+export KERNEL_FAIL_RE='^KERNEL-OOPS:|(^|[] ])(BUG:|Oops[: ]|kernel[[:space:]]BUG[[:space:]]at|WARNING:[[:space:]](CPU:|([^[:space:]]+:[0-9]+[[:space:]])?at[[:space:]][^,]+,[[:space:]]CPU#[0-9]+:[[:space:]])|Call[[:space:]]Trace:|Kernel[[:space:]]panic)'
 OOM_RE='^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable'
 # The shell's children's CPU time before QEMU starts (host mkfs and the like)
 # and after it ends: the time line below reports the difference (`times` is run
@@ -1358,9 +1358,10 @@ fi
 # start a kernel message (after the console's timestamp, if any), so the
 # same words in a test's output do not match (absl's own userspace "WARNING:
 # All log messages before absl::InitializeLog()..." does not: a kernel warning
-# says "WARNING: CPU:", and the other real kernel warnings (guest/init lists
-# them; hardware-vulnerability advisories are not among them) arrive as a
-# KERNEL-OOPS: line).
+# says "WARNING: CPU:" (Linux to 6.18) or "WARNING: FILE:LINE at FUNC,
+# CPU#N:" (from 6.19, kernel/panic.c __warn), and the other real kernel
+# warnings (guest/init lists them; hardware-vulnerability advisories are not
+# among them) arrive as a KERNEL-OOPS: line).
 KERNEL_FAIL=$KERNEL_FAIL_RE
 # A kernel failure under --expect-kernel-failure (step 23.7): the guest
 # script is a reproducer of a kernel bug (guest/casefold_tune_oops.sh, a
@@ -1371,7 +1372,7 @@ KERNEL_FAIL=$KERNEL_FAIL_RE
 # with its "cut here" line), not another WARNING, a BUG at, or a panic; the
 # verdict then follows the other checks. A fixed kernel logs nothing and
 # passes too.
-KERNEL_OOPS_ONLY='BUG: (kernel NULL pointer dereference|unable to handle)|Oops[: ]|Call Trace:|general protection fault|WARNING: CPU: [0-9]+ PID: [0-9]+ at fs/btrfs/inode.c:[0-9]+ btrfs_destroy_inode|------------\[ cut here \]------------'
+KERNEL_OOPS_ONLY='BUG: (kernel NULL pointer dereference|unable to handle)|Oops[: ]|Call Trace:|general protection fault|WARNING: (CPU: [0-9]+ PID: [0-9]+ at fs/btrfs/inode.c:[0-9]+ |fs/btrfs/inode.c:[0-9]+ at )btrfs_destroy_inode|------------\[ cut here \]------------'
 if [ -n "$EXPECT_KERNEL_FAILURE" ] && grep -q -a -E "$KERNEL_FAIL" "$LOG"; then
 	unexpected=$(grep -a -E "$KERNEL_FAIL" "$LOG" | grep -a -v -E "$KERNEL_OOPS_ONLY" | head -n 1 || true)
 	if [ -z "$unexpected" ] && grep -q -a "would FAIL (kernel: " "$LOG"; then

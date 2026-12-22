@@ -2107,8 +2107,50 @@ cc_library(
     srcs = ["guest/kernel_oops.cc"],
     hdrs = ["guest/kernel_oops.h"],
     deps = [
+        ":kernel_warning",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
+    ],
+)
+
+# The first line of a kernel WARN, in the forms of Linux up to 6.18 and from
+# 6.19 (kernel/panic.c, __warn), for the C++ that scans a kernel log for
+# failures: kernel_oops_report (the guest's) and uml_verdict_lib (the host's).
+cc_library(
+    name = "kernel_warning",
+    testonly = 1,
+    srcs = ["kernel_warning.cc"],
+    hdrs = ["kernel_warning.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+# run-qemu.sh's KERNEL_FAIL_RE and KERNEL_OOPS_ONLY, the copy of the first in
+# pressure_probe_test, the dmesg patterns of fault_recover.sh and the btrfs
+# reproducer, and kernel_warning, against the lines of both warning forms.
+cc_test(
+    name = "kernel_failure_patterns_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["kernel_failure_patterns_test.cc"],
+    data = [
+        "guest/fault_recover.sh",
+        "pressure_probe_test.cc",
+        "scripts/run-qemu.sh",
+        "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
+    ],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":kernel_warning",
+        ":test_environment_value",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@re2",
     ],
 )
 
@@ -10356,6 +10398,7 @@ cc_library(
     deps = [
         ":cut_boot",
         ":deadlock_verdict",
+        ":kernel_warning",
         ":skip_check",
         ":uml_boot_marker",
         ":uml_start",

@@ -2,6 +2,7 @@
 #include "test/qemu/guest/kernel_oops.h"
 
 #include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,13 +29,22 @@ std::string Log(int count, int at, const std::string &text) {
   return absl::StrCat(absl::StrJoin(lines, "\n"), "\n");
 }
 
+// kernel/panic.c, __warn, Linux 7.3.9: from 6.19 the line starts with the file
+// and line, or with "at" and the function, and names the CPU and task at its
+// end.
+constexpr std::string_view kWarningWithFile =
+    "[ 3.2] WARNING: fs/fuse/dir.c:99 at fuse_lookup+0x10/0x20 [fuse], "
+    "CPU#0: kworker/0:1/5";
+
 TEST(KernelOopsTest, EveryFailureMarkerMatches) {
-  for (std::string_view line : {
+  for (std::string_view line : std::initializer_list<std::string_view>{
            "BUG: kernel NULL pointer dereference",
            "Oops: 0000 [#1] SMP NOPTI",
            "kernel BUG at fs/ext4/inode.c:1234!",
            "[ 3.2] WARNING: CPU: 0 PID: 123 at fs/fuse/dir.c:99 f+0x10/0x20",
            "WARNING: at fs/fuse/dir.c:99 fuse_lookup+0x10/0x20",
+           kWarningWithFile,
+           "WARNING: at fuse_lookup+0x10/0x20, CPU#1: run/77",
            "[ 3.1] ------------[ cut here ]------------",
            "Call Trace:",
            "Kernel panic - not syncing: VFS",
@@ -55,6 +65,16 @@ TEST(KernelOopsTest, HardwareAdvisoriesDoNotMatch) {
           "Spectre V2 : WARNING: Unprivileged eBPF is enabled with eIBRS on\n"
           "RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable\n"
           "MDS: WARNING: Microcode update is needed\n"),
+      IsEmpty());
+}
+
+TEST(KernelOopsTest, WarningLookalikesDoNotMatch) {
+  EXPECT_THAT(
+      KernelOopsReport(
+          "WARNING: All log messages before absl::InitializeLog() is called "
+          "are written to STDERR\n"
+          "WARNING: fs/x.c:9 is skipped\n"
+          "WARNING: CPU is busy\n"),
       IsEmpty());
 }
 

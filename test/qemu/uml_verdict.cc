@@ -36,6 +36,7 @@
 #include "re2/re2.h"
 #include "test/qemu/cut_boot.h"
 #include "test/qemu/deadlock_verdict.h"
+#include "test/qemu/kernel_warning.h"
 #include "test/qemu/skip_check.h"
 #include "test/qemu/uml_boot_marker.h"
 #include "test/qemu/uml_start.h"
@@ -71,10 +72,10 @@ constexpr std::size_t kCopyBufferBytes = 65536;
 bool IsKernelFailure(std::string_view line) {
   if (absl::StartsWith(line, "KERNEL-OOPS:")) return true;
   static constexpr std::string_view kWords[] = {
-      "BUG:",          "Oops:",       "Oops ",       "kernel BUG at",
-      "WARNING: CPU:", "Call Trace:", "Kernel panic"};
+      "BUG:", "Oops:", "Oops ", "kernel BUG at", "Call Trace:", "Kernel panic"};
   for (std::size_t at = 0; at < line.size(); ++at) {
     if (at != 0 && line[at - 1] != ']' && line[at - 1] != ' ') continue;
+    if (StartsWithKernelWarning(line.substr(at))) return true;
     for (std::string_view word : kWords) {
       if (absl::StartsWith(line.substr(at), word)) return true;
     }

@@ -13,6 +13,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
+#include "test/qemu/kernel_warning.h"
 
 namespace dcfs {
 namespace {
@@ -22,18 +23,36 @@ constexpr std::size_t kLinesBefore = 20;
 constexpr std::size_t kLinesAfter = 40;
 
 constexpr std::string_view kFailureMarkers[] = {
-    "BUG:",          "Oops",         "kernel BUG at",
-    "WARNING: CPU:", "WARNING: at ", "------------[ cut here ]------------",
-    "Call Trace:",   "Kernel panic", "general protection fault",
+    "BUG:",
+    "Oops",
+    "kernel BUG at",
+    "WARNING: at ",
+    "------------[ cut here ]------------",
+    "Call Trace:",
+    "Kernel panic",
+    "general protection fault",
 };
+
+// True if the first line of a kernel WARN is anywhere in `line`, as a
+// timestamp or a log level may come before it (the CPU mitigation advisories'
+// "WARNING: ..." do not start one).
+bool HasKernelWarning(std::string_view line) {
+  constexpr std::string_view kWarning = "WARNING: ";
+  for (std::size_t at = line.find(kWarning); at != std::string_view::npos;
+       at = line.find(kWarning, at + 1)) {
+    if (StartsWithKernelWarning(line.substr(at))) return true;
+  }
+  return false;
+}
 
 // The markers of failures that stay failures inside an allocation-failure
 // block: every marker but the trace's own.
 bool IsFailure(std::string_view line, bool in_advisory_block) {
-  return absl::c_any_of(kFailureMarkers, [&](std::string_view marker) {
-    if (in_advisory_block && marker == "Call Trace:") return false;
-    return absl::StrContains(line, marker);
-  });
+  return HasKernelWarning(line) ||
+         absl::c_any_of(kFailureMarkers, [&](std::string_view marker) {
+           if (in_advisory_block && marker == "Call Trace:") return false;
+           return absl::StrContains(line, marker);
+         });
 }
 
 // `line` without a leading console timestamp, "[  204.1] ".
