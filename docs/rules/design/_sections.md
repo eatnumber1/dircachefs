@@ -3739,7 +3739,8 @@ What this means for the exact rows of the cost line (`dcfs_write_bytes`,
 time-travel run is, but they are not a count of what the daemon's pages cost
 the disk if a flusher or a `syncfs` writes some of them, and the rows do not
 say when that happened. Making the counters fail closed on it (a probe of the
-bios of other cgroups whose inode a task of the cgroup has opened) is open.
+bios of other cgroups whose inode a task of the cgroup has opened) is row
+F2008.
 
 ## Known gaps
 
