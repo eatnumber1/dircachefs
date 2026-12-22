@@ -57,8 +57,9 @@ using clang::Stmt;
 using clang::VarDecl;
 
 // The tracked slots: the fields of struct fuse_args a request's shape is made
-// of (fs/fuse/args.h), the sizes of in_args[0..3] and out_args[0..1], and
-// kStage, which is not a field: whether a post-funnel stage ran (O8).
+// of (fs/fuse/args.h), the sizes of in_args[0..3] and out_args[0..1], the
+// values of in_args[0..3] (what a strlen+1 size must be the string of, D8),
+// and kStage, which is not a field: whether a post-funnel stage ran (O8).
 enum Slot : int {
   kOpcode,
   kInNumargs,
@@ -77,6 +78,10 @@ enum Slot : int {
   kInSize3,
   kOutSize0,
   kOutSize1,
+  kInValue0,
+  kInValue1,
+  kInValue2,
+  kInValue3,
   kStage,
   kSlots
 };
@@ -89,7 +94,9 @@ constexpr std::array<std::string_view, kSlots> kSlotNames = {
     "is_ext",           "ext_idx",          "noreply",
     "page_zeroing",     "page_replace",     "in_args[0].size",
     "in_args[1].size",  "in_args[2].size",  "in_args[3].size",
-    "out_args[0].size", "out_args[1].size", "stage"};
+    "out_args[0].size", "out_args[1].size", "in_args[0].value",
+    "in_args[1].value", "in_args[2].value", "in_args[3].value",
+    "stage"};
 constexpr std::array<int, 8> kFlagSlots = {
     kInPages, kOutPages, kOutArgvar,   kIsExt,
     kExtIdx,  kNoreply,  kPageZeroing, kPageReplace};
@@ -102,8 +109,13 @@ constexpr std::array<std::string_view, 15> kUntracked = {
 // More shapes than this at one point saturate it (design: "The lattice").
 constexpr size_t kMaxShapes = 32;
 
-int GroupBase(int group) { return group == 0 ? kInSize0 : kOutSize0; }
-int GroupSize(int group) { return group == 0 ? kInSizes : kOutSizes; }
+// The slot groups: 0 the sizes of in_args, 1 those of out_args, 2 the
+// values of in_args.
+constexpr std::array<int, 3> kGroupBases = {kInSize0, kOutSize0, kInValue0};
+constexpr std::array<int, 3> kGroupSizes = {kInSizes, kOutSizes, kInSizes};
+constexpr int kInValues = 2;
+int GroupBase(int group) { return kGroupBases[static_cast<size_t>(group)]; }
+int GroupSize(int group) { return kGroupSizes[static_cast<size_t>(group)]; }
 int CountSlot(int group) { return group == 0 ? kInNumargs : kOutNumargs; }
 
 struct Value {
@@ -112,6 +124,10 @@ struct Value {
   int64_t number = 0;
   std::string text;  // the source text, or why it is Top
   int param = -1;    // the parameter an Eq or Strlen1 names, in a summary
+  // A Strlen1's string, or the Eq in an in_args value slot: the variable
+  // and the path of fields from it (Engine::PathOf) the value must be.
+  const VarDecl *var = nullptr;
+  std::string path;
   friend auto operator<=>(const Value &, const Value &) = default;
 };
 Value Top(std::string why) {
@@ -663,6 +679,8 @@ class Engine {
   std::string Literal(const Expr *cond, const FunctionDecl *f);
   std::vector<std::pair<const clang::CFGBlock *, std::string>> Edges(
       const clang::CFGBlock &block, const FunctionDecl *f);
+  std::optional<Value> StrlenPlusOne(const Expr *e, const FunctionDecl *f);
+  Value StringOf(const Expr *e, const FunctionDecl *f);
   Value Classify(const Expr *e, const FunctionDecl *f);
   std::vector<std::pair<Value, Guards>> Alternatives(const Expr *e,
                                                      const FunctionDecl *f);
@@ -854,8 +872,28 @@ int ParamIndex(const Expr *e, const FunctionDecl *f) {
   return static_cast<int>(param->getFunctionScopeIndex());
 }
 
-// `strlen(x) + 1` or `x.len + 1` (a qstr): the size of a C string.
-std::optional<Value> StrlenPlusOne(const Expr *e, const FunctionDecl *f) {
+// `e` past the members a reference to an anonymous struct or union adds.
+const Expr *Named(const Expr *e) {
+  const Expr *at = e->IgnoreParenImpCasts();
+  for (;;) {
+    const auto *member = llvm::dyn_cast<clang::MemberExpr>(at);
+    const auto *field =
+        member == nullptr
+            ? nullptr
+            : llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+    if (field == nullptr || !field->isAnonymousStructOrUnion()) {
+      return at;
+    }
+    at = member->getBase()->IgnoreParenImpCasts();
+  }
+}
+
+// `strlen(x) + 1`, or `q.len + 1` of a struct qstr q: the size of a C
+// string (D8). The string must be a path from a variable the function
+// never changes, which the same element's value must be (Refusal): x, or
+// q's `name`; a form whose string is not such a path is Top.
+std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
+                                           const FunctionDecl *f) {
   ASTContext &context = f->getASTContext();
   const auto *add = llvm::dyn_cast<clang::BinaryOperator>(e);
   if (add == nullptr || add->getOpcode() != clang::BO_Add ||
@@ -863,22 +901,52 @@ std::optional<Value> StrlenPlusOne(const Expr *e, const FunctionDecl *f) {
     return std::nullopt;
   }
   const Expr *len = add->getLHS()->IgnoreParenImpCasts();
+  const auto *call = llvm::dyn_cast<clang::CallExpr>(len);
+  const auto *member = llvm::dyn_cast<clang::MemberExpr>(len);
+  const auto *field =
+      member == nullptr
+          ? nullptr
+          : llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
   const Expr *string = nullptr;
-  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(len);
-      call != nullptr && call->getDirectCallee() != nullptr &&
+  std::string suffix;
+  if (call != nullptr && call->getDirectCallee() != nullptr &&
       call->getDirectCallee()->getName() == "strlen" &&
       call->getNumArgs() == 1) {
     string = call->getArg(0);
-  } else if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(len);
-             member != nullptr && member->getMemberDecl()->getName() == "len") {
-    string = member->getBase();
-  }
-  if (string == nullptr) {
+  } else if (field != nullptr && field->getName() == "len" &&
+             OuterRecord(field) == "qstr") {
+    string = Named(member->getBase());
+    suffix = ".name";
+  } else {
     return std::nullopt;
+  }
+  std::optional<Path> path = PathOf(string, f);
+  if (!path) {
+    return Top(absl::StrCat("`", Text(e, context), "`: the string `",
+                            Text(string, context),
+                            "` is not a variable the function never changes"));
   }
   return Value{.kind = Value::kStrlen1,
                .text = Text(string, context),
-               .param = ParamIndex(string, f)};
+               .param = ParamIndex(string, f),
+               .var = path->var,
+               .path = absl::StrCat(path->text, suffix)};
+}
+
+// What an in_args element's value is stored from: a path from a variable
+// the function never changes, the string a strlen+1 size may name (D8).
+Value Engine::StringOf(const Expr *e, const FunctionDecl *f) {
+  std::string text = Text(e, f->getASTContext());
+  std::optional<Path> path = PathOf(e, f);
+  if (!path) {
+    return Top(absl::StrCat("`", text,
+                            "` is not a path from a variable the function "
+                            "never changes"));
+  }
+  return {.kind = Value::kEq,
+          .text = text,
+          .var = path->var,
+          .path = std::move(path->text)};
 }
 
 Value Engine::Classify(const Expr *e, const FunctionDecl *f) {
@@ -1143,7 +1211,11 @@ Action ElementUse(const clang::ArraySubscriptExpr *element, int slot, int group,
     if (part->getMemberDecl()->getName() == "size") {
       return SlotUse(part, slot, group, field, f, key);
     }
-    return SlotUse(part, -1, -2, field, f, key);  // .value
+    if (group == 0) {  // in_args[i].value
+      return SlotUse(part, slot < 0 ? -1 : slot - kInSize0 + kInValue0,
+                     kInValues, field, f, key);
+    }
+    return SlotUse(part, -1, -2, field, f, key);  // out_args[i].value
   }
   if (IsLoad(parent)) {
     return Read();
@@ -1228,16 +1300,24 @@ Value Fit(unsigned bits, const Value &v, int slot) {
   return v;
 }
 
-// The slots a store or a clobber hits.
+// The slots a store or a clobber hits; a whole in_args element's clobber
+// hits its value too.
 std::vector<int> SlotsOf(const Action &action) {
-  if (action.slot >= 0) {
-    return {action.slot};
+  std::vector<int> slots = {action.slot};
+  if (action.slot < 0) {
+    int base = action.group < 0 ? 0 : GroupBase(action.group);
+    int count = action.group < 0 ? kTracked : GroupSize(action.group);
+    slots.clear();
+    for (int i = base; i < base + count; ++i) {
+      slots.push_back(i);
+    }
   }
-  std::vector<int> slots;
-  int base = action.group < 0 ? 0 : GroupBase(action.group);
-  int count = action.group < 0 ? kTracked : GroupSize(action.group);
-  for (int i = base; i < base + count; ++i) {
-    slots.push_back(i);
+  if (action.kind == Action::kClobber && action.group == 0) {
+    std::vector<int> values;
+    for (int size : slots) {
+      values.push_back(size - kInSize0 + kInValue0);
+    }
+    slots.insert(slots.end(), values.begin(), values.end());
   }
   return slots;
 }
@@ -1297,7 +1377,9 @@ Shapes Engine::ApplyStore(const Action &action, const Stmt *s,
   std::string text = Text(s, f->getASTContext());
   std::vector<std::pair<Value, Guards>> alternatives = {
       {Delta(action, f->getASTContext()), {}}};
-  if (action.op == Action::kAssign) {
+  if (action.op == Action::kAssign && action.group == kInValues) {
+    alternatives = {{StringOf(action.rhs, f), {}}};
+  } else if (action.op == Action::kAssign) {
     alternatives = Alternatives(action.rhs, f);
   }
   return MapShapes(state, [&](const Fields &fields) {
@@ -1611,6 +1693,24 @@ std::optional<std::string> SlotRefusal(const Value &v, int slot) {
   return absl::StrCat(kSlotNames[slot], ": `", v.text, "` is not a constant");
 }
 
+// Why the size in `slot` gives no row for want of its string: a strlen+1
+// size names a string only when the same element's value is stored from
+// that string's path (D8); a reply's element has no value slot.
+std::optional<std::string> StringRefusal(const Fields &fields, int slot) {
+  const Value &v = fields[slot];
+  if (v.kind != Value::kStrlen1) {
+    return std::nullopt;
+  }
+  bool request = slot < kInSize0 + kInSizes;
+  const Value &value = fields[request ? slot - kInSize0 + kInValue0 : slot];
+  if (request && value.kind == Value::kEq && value.var == v.var &&
+      value.path == v.path) {
+    return std::nullopt;
+  }
+  return absl::StrCat(kSlotNames[slot], ": strlen+1 of `", v.text,
+                      "`, but its element's value is not that string");
+}
+
 // Why `fields` gives no row: the first slot, in slot order, that is not
 // derived among those the request's shape reads.
 std::optional<std::string> Refusal(const Fields &fields) {
@@ -1627,6 +1727,9 @@ std::optional<std::string> Refusal(const Fields &fields) {
     }
     for (int slot = GroupBase(group); slot < GroupBase(group) + count; ++slot) {
       if (std::optional<std::string> why = SlotRefusal(fields[slot], slot)) {
+        return why;
+      }
+      if (std::optional<std::string> why = StringRefusal(fields, slot)) {
         return why;
       }
     }
