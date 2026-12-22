@@ -25,6 +25,22 @@ using CostLayout = absl::flat_hash_map<std::string, uint32_t>;
 // (vmlinux's: the guest kernels have every driver built in).
 absl::StatusOr<CostLayout> ReadLayout(std::string_view btf);
 
+// How a tail page of a compound page names its head, as the running kernel's
+// struct page has it: where the word is and whether it is a mask (Linux 7.x,
+// head = page & word) or a pointer plus one (Linux 6.x, head = word - 1).
+struct PageHead {
+  uint32_t offset = 0;
+  bool mask = false;
+};
+
+// The encoding of `layout`'s kernel, from the BTF field it has (compound_head:
+// pointer; compound_info: 7.x), sizeof(struct page) ("sizeof.page") and
+// whether CONFIG_HUGETLB_PAGE_OPTIMIZE_VMEMMAP is built in. Never guessed from
+// a value. A kernel whose compound_info is not the mask form, and one with
+// neither field, are errors.
+absl::StatusOr<PageHead> ChoosePageHead(const CostLayout &layout,
+                                        bool hugetlb_vmemmap_optimized);
+
 struct Attribution {
   uint64_t raw_bytes = 0;
   uint64_t excluded_bytes = 0;

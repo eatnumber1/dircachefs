@@ -31,6 +31,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
@@ -131,6 +132,79 @@ TEST(CostBtfTest, PromotesAnonymousStructAndUnionMembers) {
   ASSERT_OK_AND_ASSIGN(auto layout,
                        ReadLayout(Btf(types, {kStrings, sizeof(kStrings)})));
   EXPECT_EQ(layout.at("file.f_path"), kFPathInFile);
+}
+
+TEST(CostBtfTest, ReadsTheSizeOfStructPage) {
+  constexpr char kStrings[] = "\0page\0compound_info\0";
+  // Chosen: the names' offsets, a size that is not the kernel's 64, and the
+  // offset of the member.
+  constexpr uint32_t kPageName = 1;
+  constexpr uint32_t kInfoName = 6;
+  constexpr uint32_t kStructSize = 72;
+  constexpr uint32_t kInfoOffset = 8;
+  std::string types;
+  Words(types, {kPageName, Info(BTF_KIND_STRUCT, 1), kStructSize, kInfoName, 0,
+                kInfoOffset * CHAR_BIT});
+  ASSERT_OK_AND_ASSIGN(auto layout,
+                       ReadLayout(Btf(types, {kStrings, sizeof(kStrings)})));
+  EXPECT_EQ(layout.at("sizeof.page"), kStructSize);
+  EXPECT_EQ(layout.at("page.compound_info"), kInfoOffset);
+}
+
+// Chosen: where the head word is, and two sizes of struct page, one a power
+// of two (Linux 7.x's 64 bytes) and one not.
+constexpr uint32_t kHeadWordOffset = 8;
+constexpr uint32_t kPowerOfTwoPage = 64;
+constexpr uint32_t kOtherPage = 72;
+
+TEST(PageHeadTest, A6xKernelUsesThePointerForm) {
+  // compound_head holds the head's address plus one; whether HVO is built
+  // in does not matter to it (page-flags.h of Linux 6.18, _compound_head).
+  for (bool hvo : {false, true}) {
+    ASSERT_OK_AND_ASSIGN(
+        auto head, ChoosePageHead({{"page.compound_head", kHeadWordOffset},
+                                   {"sizeof.page", kPowerOfTwoPage}},
+                                  hvo));
+    EXPECT_EQ(head.offset, kHeadWordOffset);
+    EXPECT_FALSE(head.mask);
+  }
+}
+
+TEST(PageHeadTest, A7xKernelWithHvoAndAPowerOfTwoPageUsesTheMask) {
+  ASSERT_OK_AND_ASSIGN(auto head,
+                       ChoosePageHead({{"page.compound_info", kHeadWordOffset},
+                                       {"sizeof.page", kPowerOfTwoPage}},
+                                      true));
+  EXPECT_EQ(head.offset, kHeadWordOffset);
+  EXPECT_TRUE(head.mask);
+}
+
+TEST(PageHeadTest, RefusesCompoundInfoWithoutTheMask) {
+  // Linux 7.3.9's compound_info_has_mask() is false here, and the pointer
+  // form it then has is a kernel nobody runs this on.
+  EXPECT_THAT(ChoosePageHead({{"page.compound_info", kHeadWordOffset},
+                              {"sizeof.page", kPowerOfTwoPage}},
+                             false),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("CONFIG_HUGETLB_PAGE_OPTIMIZE_VMEMMAP")));
+  EXPECT_THAT(
+      ChoosePageHead({{"page.compound_info", kHeadWordOffset},
+                      {"sizeof.page", kOtherPage}},
+                     true),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("power of two")));
+}
+
+TEST(PageHeadTest, RefusesCompoundInfoWithoutTheSizeOfPage) {
+  EXPECT_THAT(
+      ChoosePageHead({{"page.compound_info", kHeadWordOffset}}, true),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("sizeof.page")));
+}
+
+TEST(PageHeadTest, NamesBothFieldsWhenNeitherIsThere) {
+  EXPECT_THAT(ChoosePageHead({{"sizeof.page", kPowerOfTwoPage}}, true),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("page.compound_head"),
+                             HasSubstr("page.compound_info"))));
 }
 
 TEST(CostBtfTest, RejectsAnonymousAggregateCycles) {

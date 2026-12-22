@@ -3,6 +3,7 @@
 
 #include <linux/btf.h>
 
+#include <bit>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
@@ -248,6 +249,15 @@ absl::Status Flatten(const Aggregates &aggregates, uint32_t root,
   return absl::OkStatus();
 }
 
+// Records struct page's size, which ChoosePageHead reads, from the record of
+// the type at `type_pos` (btf_type.size of a struct is its sizeof, btf.rst).
+void RecordPageSize(std::string_view btf, size_t type_pos, uint32_t kind,
+                    std::string_view name, CostLayout &result) {
+  if (kind == BTF_KIND_STRUCT && name == "page") {
+    result["sizeof.page"] = Word(btf, type_pos + offsetof(btf_type, size));
+  }
+}
+
 // The layout of the types of one BTF section (no base section).
 absl::StatusOr<CostLayout> ReadTypes(const BtfSections &sections) {
   std::string_view btf = sections.types;
@@ -281,6 +291,7 @@ absl::StatusOr<CostLayout> ReadTypes(const BtfSections &sections) {
     }
     if (kind == BTF_KIND_STRUCT || kind == BTF_KIND_UNION) {
       if (structures.contains(type)) roots[std::string(type)] = id;
+      RecordPageSize(btf, pos - kTypeBytes, kind, type, result);
       RETURN_IF_ERROR(ReadMembers(sections, pos, info, id, aggregates));
     } else if (kind == BTF_KIND_ENUM) {
       RETURN_IF_ERROR(ReadEnumValues(sections, pos, info, result));
@@ -298,6 +309,44 @@ absl::StatusOr<CostLayout> ReadTypes(const BtfSections &sections) {
 absl::StatusOr<CostLayout> ReadLayout(std::string_view btf) {
   ASSIGN_OR_RETURN(auto sections, Sections(btf));
   return ReadTypes(sections);
+}
+
+absl::StatusOr<PageHead> ChoosePageHead(const CostLayout &layout,
+                                        bool hugetlb_vmemmap_optimized) {
+  auto pointer = layout.find("page.compound_head");
+  auto info = layout.find("page.compound_info");
+  if (pointer != layout.end()) {
+    // Linux 6.18 include/linux/page-flags.h, _compound_head: bit 0 of
+    // compound_head marks a tail and the rest is the head's address.
+    return PageHead{.offset = pointer->second, .mask = false};
+  }
+  if (info == layout.end()) {
+    return InvalidArgumentErrorBuilder()
+           << "missing BTF fields page.compound_head and "
+              "page.compound_info: this kernel's struct page is unknown";
+  }
+  // Linux 7.3.9 include/linux/page-flags.h, compound_info_has_mask(): the
+  // mask form is the one with CONFIG_HUGETLB_PAGE_OPTIMIZE_VMEMMAP and a
+  // power-of-two struct page; otherwise compound_info is the pointer form,
+  // which no kernel we run has, so no probe code reads it.
+  auto size = layout.find("sizeof.page");
+  if (size == layout.end()) {
+    return InvalidArgumentErrorBuilder() << "missing BTF size sizeof.page";
+  }
+  if (!hugetlb_vmemmap_optimized) {
+    return InvalidArgumentErrorBuilder()
+           << "page.compound_info without "
+              "CONFIG_HUGETLB_PAGE_OPTIMIZE_VMEMMAP is the pointer form, "
+              "which the cost probe does not read; build the kernel with "
+              "that option or add and test that form";
+  }
+  if (!std::has_single_bit(size->second)) {
+    return InvalidArgumentErrorBuilder()
+           << "page.compound_info with a struct page of " << size->second
+           << " bytes, not a power of two, is the pointer form, which the "
+              "cost probe does not read; add and test that form";
+  }
+  return PageHead{.offset = info->second, .mask = true};
 }
 
 absl::Status CheckProbeProfile(std::string_view profile) {

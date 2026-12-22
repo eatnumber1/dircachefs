@@ -38,7 +38,7 @@ enum CostOffset {
   kPageMapping,
   kMappingHost,
   kInodeMode,
-  kPageHead,
+  kPageHead,  // The offset of compound_head (6.x) or compound_info (7.x).
   kSbMagic,
   kOffsetCount
 };
@@ -46,6 +46,9 @@ enum CostOffset {
 struct CostConfig {
   unsigned long long cgroup;
   unsigned long long ext4_end_io;
+  // Whether kPageHead's word is a mask (head = page & word), not a pointer
+  // plus one (head = word - 1); ChoosePageHead picks it.
+  unsigned int page_head_mask;
   unsigned int offsets[kOffsetCount];
 };
 

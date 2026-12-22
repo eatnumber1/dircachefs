@@ -196,10 +196,13 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
     if ((op & (1U << c->offsets[kMetadataBit])) || !bytes) return 0;
     u64 page = read_pointer(read_pointer(bio, c->offsets[kBioVectors]),
                             c->offsets[kVectorPage]);
-    // include/linux/page-flags.h (Linux v6.18.60), _compound_head:
-    // tail pointers have bit 0 set.
+    // include/linux/page-flags.h, _compound_head: bit 0 of the word marks
+    // a tail. Linux v6.18.60: the rest is the head's address, head =
+    // word - 1. Linux v7.3.9 with compound_info_has_mask(): the rest is a
+    // mask, head = page & word (bit 0 of page is clear). The loader says
+    // which (ChoosePageHead).
     u64 head = read_pointer(page, c->offsets[kPageHead]);
-    if (head & 1) page = head - 1;
+    if (head & 1) page = c->page_head_mask ? page & head : head - 1;
     u64 mapping = read_pointer(page, c->offsets[kPageMapping]);
     // include/linux/page-flags.h (Linux v6.18.60), FOLIO_MAPPING_FLAGS:
     // anonymous/KSM mappings are tagged, not address_space pointers.

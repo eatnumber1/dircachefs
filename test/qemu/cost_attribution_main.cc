@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -159,7 +160,9 @@ absl::Status Lookup(const dcfs::FileDescriptor &map, const void *key,
   return absl::OkStatus();
 }
 
-absl::StatusOr<uint64_t> Symbol(std::string_view name) {
+// The address /proc/kallsyms gives the kernel symbol `name`, which is zero
+// when kptr_restrict hides it; nullopt when the kernel has no such symbol.
+absl::StatusOr<std::optional<uint64_t>> FindSymbol(std::string_view name) {
   ASSIGN_OR_RETURN(auto symbols, dcfs::ReadFileToString("/proc/kallsyms"));
   for (std::string_view line : absl::StrSplit(symbols, '\n')) {
     std::vector<std::string_view> fields =
@@ -167,11 +170,88 @@ absl::StatusOr<uint64_t> Symbol(std::string_view name) {
     uint64_t address = 0;
     if (fields.size() >= kKallsymsMinFields &&
         fields[kKallsymsNameField] == name &&
-        absl::SimpleHexAtoi(fields[0], &address) && address != 0) {
+        absl::SimpleHexAtoi(fields[0], &address)) {
       return address;
     }
   }
-  return dcfs::NotFoundErrorBuilder() << "missing kernel symbol " << name;
+  return std::nullopt;
+}
+
+absl::StatusOr<uint64_t> Symbol(std::string_view name) {
+  ASSIGN_OR_RETURN(auto address, FindSymbol(name));
+  if (!address.has_value() || *address == 0) {
+    return dcfs::NotFoundErrorBuilder() << "missing kernel symbol " << name;
+  }
+  return *address;
+}
+
+// Whether CONFIG_HUGETLB_PAGE_OPTIMIZE_VMEMMAP is built in: mm/Makefile
+// builds mm/hugetlb_vmemmap.o only with it, and that file's
+// hugetlb_vmemmap_optimize_folio is not static and mm/hugetlb.c calls it, so
+// no compiler inlining removes its symbol (Linux v7.3.9). Without the option
+// the header's inline stub stands in and the symbol does not exist.
+absl::StatusOr<bool> HugetlbVmemmapOptimized() {
+  ASSIGN_OR_RETURN(auto address, FindSymbol("hugetlb_vmemmap_optimize_folio"));
+  return address.has_value();
+}
+
+// Fills `config`'s offsets, each from the BTF member its name says.
+absl::Status ReadOffsets(const dcfs::CostLayout &layout, CostConfig &config) {
+  constexpr std::array<std::string_view, kOffsetCount> fields = {
+      "file.f_inode",
+      "inode.i_sb",
+      "super_block.s_dev",
+      "inode.i_ino",
+      "inode.i_generation",
+      "bio.bi_bdev",
+      "block_device.bd_dev",
+      "bio.bi_iter",
+      "bio.bi_opf",
+      "bio.bi_flags",
+      "bio.bi_blkg",
+      "bio.bi_private",
+      "bio.bi_end_io",
+      "blkcg_gq.blkcg",
+      "blkcg.css",
+      "cgroup.kn",
+      "kernfs_node.id",
+      "file.f_path",
+      "dentry.d_name",
+      "qstr.name",
+      "qstr.name",
+      "enum.BIO_CGROUP_ACCT",
+      "enum.REQ_OP_DISCARD",
+      "enum.__REQ_META",
+      "ext4_io_end.inode",
+      "bio.bi_io_vec",
+      "bio_vec.bv_page",
+      "page.mapping",
+      "address_space.host",
+      "inode.i_mode",
+      "",
+      "super_block.s_magic"};
+  for (size_t i = 0; i < fields.size(); ++i) {
+    // kPageHead has no one field: the kernel's struct page names it
+    // compound_head (6.x) or compound_info (7.x), chosen below.
+    if (i == kPageHead) continue;
+    if (!layout.contains(fields[i])) {
+      return dcfs::InvalidArgumentErrorBuilder()
+             << "missing BTF field " << fields[i];
+    }
+    config.offsets[i] = layout.at(fields[i]);
+  }
+  return absl::OkStatus();
+}
+
+// Sets `config`'s page head word and its encoding for the running kernel.
+absl::Status ChoosePageHeadOfThisKernel(const dcfs::CostLayout &layout,
+                                        CostConfig &config) {
+  ASSIGN_OR_RETURN(bool hugetlb_vmemmap_optimized, HugetlbVmemmapOptimized());
+  ASSIGN_OR_RETURN(auto page_head,
+                   dcfs::ChoosePageHead(layout, hugetlb_vmemmap_optimized));
+  config.offsets[kPageHead] = page_head.offset;
+  config.page_head_mask = page_head.mask ? 1 : 0;
+  return absl::OkStatus();
 }
 
 absl::StatusOr<dcfs::FileDescriptor> Program(const std::string &path,
@@ -340,30 +420,7 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
     return dcfs::InvalidArgumentErrorBuilder() << "invalid cgroup id";
   }
   ASSIGN_OR_RETURN(config.ext4_end_io, Symbol("ext4_end_bio"));
-  constexpr std::array<std::string_view, kOffsetCount> fields = {
-      "file.f_inode",        "inode.i_sb",
-      "super_block.s_dev",   "inode.i_ino",
-      "inode.i_generation",  "bio.bi_bdev",
-      "block_device.bd_dev", "bio.bi_iter",
-      "bio.bi_opf",          "bio.bi_flags",
-      "bio.bi_blkg",         "bio.bi_private",
-      "bio.bi_end_io",       "blkcg_gq.blkcg",
-      "blkcg.css",           "cgroup.kn",
-      "kernfs_node.id",      "file.f_path",
-      "dentry.d_name",       "qstr.name",
-      "qstr.name",           "enum.BIO_CGROUP_ACCT",
-      "enum.REQ_OP_DISCARD", "enum.__REQ_META",
-      "ext4_io_end.inode",   "bio.bi_io_vec",
-      "bio_vec.bv_page",     "page.mapping",
-      "address_space.host",  "inode.i_mode",
-      "page.compound_head",  "super_block.s_magic"};
-  for (size_t i = 0; i < fields.size(); ++i) {
-    if (!layout.contains(fields[i])) {
-      return dcfs::InvalidArgumentErrorBuilder()
-             << "missing BTF field " << fields[i];
-    }
-    config.offsets[i] = layout.at(fields[i]);
-  }
+  RETURN_IF_ERROR(ReadOffsets(layout, config));
   for (std::string_view field :
        {"bvec_iter.bi_size", "cgroup_subsys_state.cgroup", "path.dentry"}) {
     if (!layout.contains(field)) {
@@ -371,6 +428,7 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
              << "missing BTF field " << field;
     }
   }
+  RETURN_IF_ERROR(ChoosePageHeadOfThisKernel(layout, config));
   config.offsets[kBioSize] += layout.at("bvec_iter.bi_size");
   config.offsets[kBlkcgCgroup] += layout.at("cgroup_subsys_state.cgroup");
   config.offsets[kFileDentry] += layout.at("path.dentry");

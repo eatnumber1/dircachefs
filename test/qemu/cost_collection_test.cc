@@ -251,6 +251,74 @@ TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
   }
 }
 
+// A bio whose first page is a tail page of a large folio must still be
+// attributed, whichever way this kernel's struct page names the head (6.18
+// compound_head, 7.x compound_info mask). A hole before a data block in a
+// large folio sends ext4_mpage_readpages to block_read_full_folio ("hole ->
+// non-hole", fs/ext4/readpage.c, Linux v7.3.9), one bio per block at
+// bh_offset, and bio_add_folio starts that bvec at folio_page(folio, off /
+// PAGE_SIZE) (block/bio.c). 6.12 has no large folios in ext4 and passes too.
+TEST(CostCollectionGuestTest, AttributesReadsThatStartOnATailPage) {
+  // Chosen: a unit is a hole page then a data page; 1024 units are a 8 MiB
+  // file with 4 MiB of data, whose cold sequential read grows large folios
+  // past the first few readahead rounds. The reads are 1 MiB.
+  constexpr size_t kUnits = 1024;
+  constexpr size_t kUnitBytes = 2 * kPageSize;
+  constexpr size_t kReadBytes = 1 << 20;
+  ASSERT_OK_AND_ASSIGN(auto device,
+                       dcfs::ReadFileToString("/sys/block/vdb/dev"));
+  ASSERT_OK_AND_ASSIGN(auto st, CgroupStat());
+  ASSERT_OK_AND_ASSIGN(std::string root, EnvValue("TEST_TMPDIR"));
+  std::string path = absl::StrCat(root, "/holey-read");
+  std::string page(kPageSize, 'h');
+  {
+    ASSERT_OK_AND_ASSIGN(
+        auto fd,
+        dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path,
+                            O_RDWR | O_CREAT | O_TRUNC, kOwnerReadWrite));
+    for (size_t unit = 0; unit < kUnits; ++unit) {
+      ASSERT_OK_AND_ASSIGN(
+          auto n, dcfs::BackingPwrite(fd, page.data(), page.size(),
+                                      (unit * kUnitBytes) + kPageSize));
+      ASSERT_EQ(n, page.size());
+    }
+    ASSERT_THAT(dcfs::BackingFsync(fd), IsOk());
+  }
+  WriteControl("/proc/sys/vm/drop_caches", "3");
+  ASSERT_THAT(dcfs::RunCommand({kHelper, "start",
+                                std::string(absl::StripAsciiWhitespace(device)),
+                                absl::StrCat(st.st_ino)}),
+              IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(
+        auto fd, dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path, O_RDONLY));
+    std::string buffer(kReadBytes, '\0');
+    size_t total = 0;
+    while (true) {
+      ASSERT_OK_AND_ASSIGN(auto n,
+                           dcfs::BackingRead(fd, buffer.data(), buffer.size()));
+      if (n == 0) break;
+      total += n;
+    }
+    ASSERT_EQ(total, kUnits * kUnitBytes);
+  }
+  ASSERT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(auto report,
+                       dcfs::ReadFileToString("/tmp/cost-file-reads"));
+  ASSERT_OK_AND_ASSIGN(auto info,
+                       dcfs::BackingFstatat(dcfs::DirFd::Cwd(), path));
+  std::string identity =
+      absl::StrCat("file=", major(info.st_dev), ":", minor(info.st_dev), "/",
+                   info.st_ino, "/");
+  // Every data byte is the file's and none is left unattributed to it.
+  EXPECT_THAT(absl::StrSplit(report, '\n'),
+              Contains(AllOf(
+                  HasSubstr(identity),
+                  HasSubstr(absl::StrCat(
+                      "/holey-read bytes=", kUnits * kPageSize, " count=")))))
+      << report;
+}
+
 // readv(2), writev(2), preadv(2) and pwritev(2) are syscalls no other test
 // in this binary issues; the ballast carries all four, and its writeback
 // fires the bio probe even when the target's warm reads never reach the
