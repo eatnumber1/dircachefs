@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Regenerates guest/observed_shapes.txt from what the three pinned kernels
-// sent: the blocks that kernel_facts_fuse_requests_test (and its _6_12 and
-// _latest variants) printed in their logs. Run by `bazel run`, in the
-// workspace, after those tests ran (guest/observed.h: kRegenerateCommand).
-// Only the blocks change: the table's header is kept.
-//
-// What guards the table is not this tool: the guest check compares each
-// pinned kernel's live requests with its block exactly in every gate run,
-// so a table made from a stale, filtered or failed log fails the gate. The
-// tool's refusals (RegeneratedTable) are a convenience, and it does not look
-// at how old a log is.
+// Regenerates guest/observed_shapes.txt from the logs of the three guest
+// targets (guest/observed.h: kRegenerateCommand); the table's header is kept.
+// What guards the table is not this tool but the guest check, which compares
+// each kernel's live requests with its block exactly in every gate run: a
+// table made from a stale, filtered or failed log fails the gate. The tool's
+// refusals (RegeneratedTable) are a convenience; it does not look at a log's
+// age.
 #include <iostream>
 #include <string>
 #include <string_view>
