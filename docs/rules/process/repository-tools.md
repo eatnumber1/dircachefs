@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, orchestrator]
 strength: rule
+purpose: A private script used in place of the reviewed merge tool lost half of a change.
+who: [everyone]
+applies_when: You need a script that changes the repository, or want to change tools/agents.
 section: repository-tools
 order: 10
 layout: block

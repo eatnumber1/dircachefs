@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author]
 strength: rule
+purpose: A command run from the main checkout leaves files there or builds the wrong tree.
+who: [everyone]
+applies_when: You run a command in a lane.
 section: cd-into-lane
 order: 10
 layout: bullet

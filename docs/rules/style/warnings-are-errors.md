@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, style-review]
 strength: rule
+purpose: Not stated.
+who: [everyone]
+applies_when: You see a compiler or clang-tidy warning, or want to suppress one.
 section: 1.1
 order: 100
 layout: bullet

@@ -4,6 +4,9 @@ kind: local
 mechanized: [//tools:history_gate_test]
 audience: [author, style-review, correctness]
 strength: rule
+purpose: russ, 2026-12-22: "This is general test-driven development. Furthermore, a test provides guidance for an AI that's embarking on a potentially complicated feature to stay on track."
+who: [everyone]
+applies_when: You are about to change behaviour or add a feature.
 section: 2
 order: 10
 layout: bullet

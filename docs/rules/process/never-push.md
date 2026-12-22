@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, orchestrator]
 strength: rule
+purpose: Not stated for the ban; Main's exception is there because each push runs CI's sanitizer and coverage jobs.
+who: [everyone]
+applies_when: You are about to push, open a pull request, send mail or publish anything.
 section: never-push
 order: 10
 layout: bullet

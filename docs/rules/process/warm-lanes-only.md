@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [orchestrator]
 strength: rule
+purpose: A fresh clone extracts the toolchain and analyses the build again, which took up to 104 minutes.
+who: [everyone]
+applies_when: You give a job or a worker a place to run.
 section: warm-lanes-only
 order: 10
 layout: block

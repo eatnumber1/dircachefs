@@ -212,6 +212,8 @@ Each function takes the root of a source tree and returns a list of problems
   repository names a file that exists;
 - rule_waits: every row a rule file's `waits_for:` names is an open row of
   docs/plan/followups/. It does not see a promise the prose alone makes;
+- agents_md_rules_say_when: every rule file AGENTS.md links has
+  `applies_when` in its front matter, so docs/rules/when.md lists it;
 - agents_md_links: every relative link in AGENTS.md names a file in the
   tree, so a rule file it links cannot be renamed or deleted under it;
 - refusal_clause: every function named *_refusal of the refusals file of each
@@ -3791,6 +3793,25 @@ def rule_links(root):
     return problems
 
 
+def agents_md_rules_say_when(root):
+    """Every rule file AGENTS.md links says when it applies: each session
+    starts at AGENTS.md, and docs/rules/when.md lists only such rules.
+    tools/rules_gen.py checks the field, and that `purpose` and `who` come
+    with it."""
+    agents = os.path.join(root, "AGENTS.md")
+    if not os.path.isfile(agents):
+        return []
+    with open(agents, encoding="utf-8") as f:
+        linked = {target.split("#", 1)[0].lstrip("/")
+                  for target in MARKDOWN_LINK_RE.findall(f.read())}
+    return [problem(path, "has no applies_when, and AGENTS.md links it",
+                    "add purpose, who and applies_when to its front matter "
+                    "(tools/rules_gen.py says what each holds)",
+                    MECHANIZE_RULE)
+            for path, _, fields in rule_files(root)
+            if path in linked and "applies_when" not in fields]
+
+
 def rule_waits(root):
     """Each row a rule file's `waits_for:` names is an open row of
     docs/plan/followups/ (F4031): a rule says there that its text changes
@@ -6326,6 +6347,7 @@ CHECKS = (
     xfstests_slow_shards, guest_limit_table, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
     python_frozen, agents_md_links, rule_links, rule_waits,
+    agents_md_rules_say_when,
     no_alpine_labels, waiting_loops,
     rule_indexes_stale, refusal_clause,
     fail_takes_refusals, repository_rules_reproducible)

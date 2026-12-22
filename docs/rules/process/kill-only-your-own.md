@@ -4,6 +4,9 @@ kind: local
 mechanized: //tools/agents:bash_guard_test
 audience: [author, orchestrator]
 strength: rule
+purpose: An agent killed another agent's test run without checking whose it was (Main, 2026-11-10).
+who: [everyone]
+applies_when: You are about to stop or signal a process.
 section: kill-only-your-own
 order: 10
 layout: block

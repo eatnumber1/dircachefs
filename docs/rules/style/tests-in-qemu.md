@@ -4,6 +4,9 @@ kind: local
 mechanized: repo_shape:host_tests_kernel_layer
 audience: [author, style-review, correctness]
 strength: rule
+purpose: dcfs needs root and mounts file systems, so a bug could damage the machine, and a guest fixes the kernel version (russ, 2026-12-22: "Yes to your guess.").
+who: [everyone]
+applies_when: You add or run a test of dcfs.
 section: 2
 order: 40
 layout: bullet

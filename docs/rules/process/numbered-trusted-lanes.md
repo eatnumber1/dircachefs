@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [orchestrator, author]
 strength: rule
+purpose: russ, 2026-10-31: "The point of lanes was to have a warm Bazel cache."
+who: [everyone]
+applies_when: You need a checkout to work in.
 section: numbered-trusted-lanes
 order: 10
 layout: block

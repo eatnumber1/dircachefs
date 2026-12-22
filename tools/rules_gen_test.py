@@ -252,6 +252,56 @@ class ProblemTest(unittest.TestCase):
         later = [r for r in rules if r.name == "later"][0]
         self.assertEqual(["F10"], later.fields["waits_for"])
 
+    # The fields that say why a rule exists, whom it binds and when.
+    USE = ("purpose: russ, 2026-12-22: \"So that it works.\"\n"
+           "who: [everyone]\napplies_when: You write a test.\n")
+
+    def use_problems(self, extra):
+        write(self.root, "docs/rules/style/used.md",
+              rule_text("used", extra=extra))
+        return self.problems()
+
+    def test_the_fields_of_use_are_read(self):
+        self.assertEqual([], self.use_problems(
+            self.USE + "exception_to: rule-alpha\n"))
+        used = [r for r in rules_gen.read_rules(self.root)[0]
+                if r.name == "used"][0]
+        self.assertEqual(["everyone"], used.fields["who"])
+        self.assertEqual(["rule-alpha"], used.fields["exception_to"])
+
+    def test_the_fields_of_use_come_together(self):
+        for key in ("purpose", "who", "applies_when"):
+            with self.subTest(key=key):
+                lines = [l for l in self.USE.splitlines(True)
+                         if not l.startswith(key + ":")]
+                found = self.use_problems("".join(lines))
+                self.assertEqual(1, len(found), found)
+                self.assertIn("lacks " + key, found[0])
+
+    def test_a_bad_field_of_use_is_reported(self):
+        for old, new, expected in (
+                ("[everyone]", "[janitor]", "who janitor is not one of"),
+                ("[everyone]", "[]", "who is empty"),
+                ("russ, 2026-12-22", "russ", "purpose names russ with no date"),
+                ("You write a test.", "", "applies_when is empty")):
+            with self.subTest(new=new):
+                found = self.use_problems(self.USE.replace(old, new))
+                self.assertEqual(1, len(found), found)
+                self.assertIn(expected, found[0])
+
+    def test_an_exception_to_no_rule_is_reported(self):
+        found = self.use_problems(self.USE + "exception_to: rule-gone\n")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("exception_to rule-gone is no rule", found[0])
+
+    def test_the_index_of_use_lists_when_each_rule_applies(self):
+        self.assertNotIn("docs/rules/when.md", rules_gen.generate(self.root))
+        self.assertEqual([], self.use_problems(self.USE))
+        page = rules_gen.generate(self.root)["docs/rules/when.md"]
+        self.assertIn("\n\n- You write a test: [Used](/docs/rules/style/used.md)\n",
+                      page)
+        self.assertNotIn("alpha", page)
+
     def test_an_id_that_is_not_the_file_name_is_reported(self):
         write(self.root, "docs/rules/style/other.md",
               rule_text("another"))

@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, style-review]
 strength: rule
+purpose: russ, 2026-10-09: "Timers are inherently brittle. If things are slow, the system breaks."
+who: [everyone]
+applies_when: You write a wait, a timeout, a sleep or a retry, or a design that assumes a delay.
 section: 1.11
 order: 10
 layout: block

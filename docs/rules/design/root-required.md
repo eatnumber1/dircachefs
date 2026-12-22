@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, correctness]
 strength: rule
+purpose: russ, 2026-12-10: "dcfs requires a fully privileged root to run"; it opens files by handle, mounts, and takes on callers' credentials.
+who: [everyone]
+applies_when: You touch how dcfs starts, or a call that needs a privilege.
 section: root-required
 order: 10
 layout: bullet

@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, style-review]
 strength: rule
+purpose: Declared inputs are what make Bazel's caching of builds and test results sound.
+who: [everyone]
+applies_when: You build, test, generate or run anything in the repository.
 waits_for: [F568]
 section: 3
 order: 20

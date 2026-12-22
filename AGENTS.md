@@ -3,6 +3,7 @@
 This page is the whole process (russ, 2026-12-10). The files under
 `docs/rules/` are what it replaced: read them for what russ wants from the
 code, not as rules. Each item below links the rule files it replaces.
+[When each rule applies](docs/rules/when.md) finds the ones a task needs.
 
 ## What protects the product
 

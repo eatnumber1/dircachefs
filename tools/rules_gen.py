@@ -3,8 +3,8 @@
 
 A rule is one Markdown file, docs/rules/<topic>/<name>.md, with front matter
 (a small YAML subset: `key: value`, and `[a, b]` for the list keys
-`mechanized`, `audience`, `slice` and `waits_for`; any other value is a
-string):
+`mechanized`, `audience`, `slice`, `waits_for`, `who` and `exception_to`; any
+other value is a string):
 
 - id: `rule-<name>`, the file name with a prefix;
 - kind: local, enforces, overrides or law;
@@ -18,6 +18,12 @@ string):
 - slice: optional, the reviewer slices the rule is in (a list of names, each
   with a template docs/rules/slices/_NAME.md; see below);
 - strength: rule or guidance;
+- purpose, who and applies_when: optional, but all three or none. Why the
+  rule exists, in russ's words with their date where there are any, and `Not
+  stated.` where no reason was recorded, never a guess; whom it binds (a list
+  of everyone, session, main or worker); and what an agent is about to do
+  when it needs the rule, in a sentence;
+- exception_to: optional, the ids of the rules this one is an exception to;
 - waits_for: optional, the open follow-up rows whose work changes this rule's
   text (a list; repo_shape's rule_waits refuses a row that is closed);
 - section and order: where the rule sits in the guide page (the section key
@@ -69,6 +75,8 @@ with the committed files, in `--check` mode:
   and have no reviewer index);
 - docs/rules/index-<name>.md: each topic index, from its template;
 - docs/rules/mechanized.md: each rule with the checks that enforce it;
+- docs/rules/when.md: when each rule applies, for the rules with
+  `applies_when`;
 - docs/rules/slices/NAME.md: for each slice template, the template's text, the
   full text of each rule that names the slice (by rule id) and the report the
   slice's reviewer answers with. It is the reviewer's whole rule set.
@@ -96,6 +104,7 @@ TOPIC_LABELS = {"style": "style", "agents": "AGENTS.md", "design": "design",
 NUMBERED_TOPICS = ("style",)
 AUTHORS_GUIDE = "docs/rules/authors-guide.md"
 MECHANIZED_TABLE = "docs/rules/mechanized.md"
+USE_INDEX = "docs/rules/when.md"
 REVIEWER_INDEX = "docs/rules/reviewer-%s.md"
 REVIEWER_RE = re.compile(r"docs/rules/reviewer-[a-z-]+\.md$")
 INDEX_TEMPLATE = RULES_DIR + "/_index-%s.md"
@@ -117,11 +126,18 @@ NO_REVIEWER_INDEX = ("author", "orchestrator")
 INDEX_KEYS = ("index", "index_order", "index_text", "index_with",
               "index_label", "index_note")
 LAYOUTS = ("block", "bullet")
+# Why a rule exists, whom it binds and when: a rule has all three or none.
+USE_KEYS = ("purpose", "who", "applies_when")
+WHO = ("everyone", "session", "main", "worker")
+# A ruling credited to russ, and its date.
+RUSS_RE = re.compile(r"\bruss\b")
+DATE_RE = re.compile(r"\b\d{4}-\d\d-\d\d\b")
 REQUIRED = ("id", "kind", "mechanized", "audience", "strength", "section",
             "order", "layout", "title")
 STUB_REQUIRED = ("id", "kind", "source", "mechanized", "audience", "strength",
                  "section", "order", "title")
-LIST_KEYS = ("mechanized", "audience", "slice", "applies_to", "waits_for")
+LIST_KEYS = ("mechanized", "audience", "slice", "applies_to", "waits_for",
+             "who", "exception_to")
 SOURCE_RE = re.compile(r"^[a-z]+#[^\s#]+$")
 NAME_RE = re.compile(r"^[a-z0-9-]+$")
 SLOT_RE = re.compile(r"^<!-- rules: (\S+) -->$")
@@ -191,7 +207,8 @@ def rule_problems(path, name, fields):
         problems.append("%s: the file name is not lowercase letters, digits "
                         "and hyphens" % path)
     allowed = set(required) | (set() if stub else set(INDEX_KEYS) |
-                               {"slice", "waits_for"})
+                               {"slice", "waits_for", "exception_to"} |
+                               set(USE_KEYS))
     for key in sorted(set(fields) - allowed):
         problems.append("%s: unknown key %s" % (path, key))
     if fields["id"] != "rule-" + name:
@@ -229,6 +246,25 @@ def rule_problems(path, name, fields):
                         (path, fields["section"]))
     if not isinstance(fields["title"], str) or not fields["title"]:
         problems.append("%s: title is not a non-empty string" % path)
+    return problems + use_problems(path, fields)
+
+
+def use_problems(path, fields):
+    """What is wrong with the USE_KEYS of one rule file."""
+    present = [key for key in USE_KEYS if key in fields]
+    if not present:
+        return []
+    missing = [key for key in USE_KEYS if key not in fields]
+    if missing:
+        return ["%s: has %s but lacks %s" % (path, ", ".join(present),
+                                             ", ".join(missing))]
+    problems = ["%s: %s is empty" % (path, key)
+                for key in USE_KEYS if not fields[key]]
+    problems += ["%s: who %s is not one of %s" % (path, one, ", ".join(WHO))
+                 for one in fields["who"] if one not in WHO]
+    if (RUSS_RE.search(fields["purpose"]) and
+            not DATE_RE.search(fields["purpose"])):
+        problems.append("%s: purpose names russ with no date" % path)
     return problems
 
 
@@ -418,6 +454,10 @@ def read_rules(root):
             problems += found
             if not found:
                 rules.append(Rule(path, topic, name, fields, body))
+    ids = {rule_id(rule) for rule in rules}
+    problems += ["%s: exception_to %s is no rule" % (rule.path, one)
+                 for rule in rules for one in rule.fields.get("exception_to", [])
+                 if one not in ids]
     return rules, (problems + index_problems(root, rules) +
                    slice_problems(root, rules))
 
@@ -557,6 +597,17 @@ def mechanized_table(rules):
             "| Rule | Check |\n|---|---|\n" + "\n".join(rows) + "\n")
 
 
+def use_index(rules):
+    """When each rule applies, for the rules that say so: what an agent reads
+    to find the rules it needs."""
+    items = sorted((r.fields["applies_when"].rstrip("."), link(r))
+                   for r in rules if "applies_when" in r.fields)
+    return (header(ALL_RULES) + "\n\n# When each rule applies\n\n"
+            "Read the rules whose line fits what you are about to do. Only\n"
+            "the rules that say when they apply are here.\n\n" +
+            "\n".join(wrap_item("%s: %s" % item) for item in items) + "\n")
+
+
 def derived_label(rule):
     """The link text of a rule in a topic index: its topic, and for a topic
     of numbered sections the section."""
@@ -659,6 +710,8 @@ def generate(root):
     for kind in kinds:
         out[REVIEWER_INDEX % kind] = reviewer_index(root, kind, rules)
     out[MECHANIZED_TABLE] = mechanized_table(rules)
+    if any("applies_when" in r.fields for r in rules):
+        out[USE_INDEX] = use_index(rules)
     for name in index_templates(root):
         out[INDEX_PAGE % name] = index_page(root, name, rules)
     for name, one in read_slices(root)[0].items():

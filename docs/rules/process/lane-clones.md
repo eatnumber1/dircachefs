@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [orchestrator]
 strength: rule
+purpose: An agent's git mistakes cannot touch main or another lane, and a reused lane rebuilds only what changed.
+who: [everyone]
+applies_when: You set up a lane for a new piece of work.
 section: lane-clones
 order: 10
 layout: block

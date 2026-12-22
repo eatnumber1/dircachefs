@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, orchestrator, correctness]
 strength: rule
+purpose: Not stated.
+who: [everyone]
+applies_when: You delete, loosen, narrow or skip a test, or change a value it expects.
 waits_for: [F1247, F1254, F1323, F1603]
 section: test-weakening
 order: 10

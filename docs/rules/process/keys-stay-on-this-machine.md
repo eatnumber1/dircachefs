@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [orchestrator, author, correctness]
 strength: rule
+purpose: Not stated.
+who: [everyone]
+applies_when: You handle a key, a cookie or any other credential, or output that may hold one.
 section: no-trust-gate-bypass
 order: 30
 layout: bullet

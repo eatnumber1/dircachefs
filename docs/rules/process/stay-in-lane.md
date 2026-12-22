@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, orchestrator]
 strength: rule
+purpose: Agents would break each other's work or the main checkout (russ, 2026-12-22: "Yes to your guess.").
+who: [everyone]
+applies_when: You create, download or edit a file.
 section: stay-in-lane
 order: 10
 layout: bullet

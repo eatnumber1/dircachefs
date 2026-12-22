@@ -5177,6 +5177,10 @@ MUTATIONS = {
     "rule_links": lambda root: write(
         root, "docs/rules/style/mutant.md",
         "---\nid: rule-mutant\nmechanized: none\n---\n\n[x](/gone.md)\n"),
+    "agents_md_rules_say_when": lambda root: (
+        write(root, "docs/rules/style/mutant.md",
+              "---\nid: rule-mutant\nmechanized: none\n---\n\nx\n"),
+        write(root, "AGENTS.md", "1. X ([x](docs/rules/style/mutant.md)).\n")),
     "rule_waits": lambda root: write(
         root, "docs/rules/style/mutant.md",
         "---\nid: rule-mutant\nmechanized: none\nwaits_for: F99\n---\n\nx\n"),
@@ -5802,6 +5806,16 @@ class RuleFileLinksTest(unittest.TestCase):
                   path="docs/rules/style/_sections.md")
         self.assertEqual([], repo_shape.rule_links(self.root))
         self.assertEqual([], repo_shape.rule_waits(self.root))
+
+    def test_a_rule_agents_md_links_says_when_it_applies(self):
+        self.rule()
+        write(self.root, "AGENTS.md", "1. A ([a](docs/rules/style/a.md)).\n")
+        found = repo_shape.agents_md_rules_say_when(self.root)
+        self.assertEqual(1, len(found), found)
+        self.assertIn("docs/rules/style/a.md: has no applies_when", found[0])
+        write(self.root, "docs/rules/style/a.md",
+              "---\nid: rule-a\napplies_when: You write.\n---\n\nText.\n")
+        self.assertEqual([], repo_shape.agents_md_rules_say_when(self.root))
 
     def test_a_rule_may_wait_for_an_open_row(self):
         self.rule(waits="[F10]")

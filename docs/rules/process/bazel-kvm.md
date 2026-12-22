@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, orchestrator]
 strength: rule
+purpose: A Bazel server started without KVM silently falls back to slow emulation.
+who: [everyone]
+applies_when: You start a Bazel server that runs guest tests.
 section: bazel-kvm
 order: 10
 layout: bullet

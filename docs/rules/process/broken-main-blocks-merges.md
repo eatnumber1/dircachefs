@@ -4,6 +4,9 @@ kind: local
 mechanized: [//tools:history_gate_test]
 audience: [orchestrator]
 strength: rule
+purpose: Whether a failure matters is decided by the build graph, not by eye (russ, 2026-10-24: "Don't eyeball the test failures.").
+who: [everyone]
+applies_when: A test is red on main, or you are about to land.
 section: broken-main-blocks-merges
 order: 30
 layout: block

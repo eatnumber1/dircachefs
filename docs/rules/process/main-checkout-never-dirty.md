@@ -4,6 +4,9 @@ kind: local
 mechanized: //tools:githooks_test
 audience: [orchestrator]
 strength: rule
+purpose: Twice in one night an agent left uncommitted edits in the main checkout (Main, 2026-11-18).
+who: [everyone]
+applies_when: You commit to main or work near the main checkout.
 section: merge-through-merge-lane
 order: 30
 layout: block

@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, style-review, correctness]
 strength: rule
+purpose: A duplicate costs time and upkeep but adds no protection (russ, 2026-12-22: "Yes to your guess.").
+who: [everyone]
+applies_when: You add a test, or find two that cover the same behaviour.
 section: 2
 order: 220
 layout: bullet

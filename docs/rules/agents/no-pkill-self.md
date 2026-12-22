@@ -4,6 +4,9 @@ kind: local
 mechanized: //tools/agents:bash_guard_test
 audience: [author]
 strength: rule
+purpose: Such a pattern matches your own command line, so it kills your own shell.
+who: [everyone]
+applies_when: You are about to use pkill or pgrep.
 section: no-pkill-self
 order: 10
 layout: bullet

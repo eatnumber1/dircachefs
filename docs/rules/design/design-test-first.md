@@ -4,6 +4,9 @@ kind: local
 mechanized: [//tools:history_gate_test]
 audience: [author]
 strength: rule
+purpose: The same bug cannot come back unnoticed, and it is test-driven development (russ, 2026-12-22: "Yes to your guess, also TDD.").
+who: [everyone]
+applies_when: You found a bug or are about to fix one.
 section: design-test-first
 order: 10
 layout: block

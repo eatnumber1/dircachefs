@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [orchestrator]
 strength: rule
+purpose: One lane's output base used up the disk's inodes while Main waited to ask before deleting it (2026-10-25).
+who: [main]
+applies_when: The disk is short of space or inodes, or you want to clean a Bazel output base.
 section: bazel-output-bases
 order: 10
 layout: bullet

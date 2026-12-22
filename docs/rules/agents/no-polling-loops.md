@@ -4,6 +4,9 @@ kind: local
 mechanized: [repo_shape:waiting_loops, //tools:banned_symbols_test, //tools/agents:bash_guard_test]
 audience: [author]
 strength: rule
+purpose: About 90 orphaned loops, each waiting on a pattern that matched itself, were found on 2026-10-07.
+who: [everyone]
+applies_when: You wait for something to finish, or write a loop that waits.
 section: no-polling-loops
 order: 10
 layout: bullet
