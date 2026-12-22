@@ -64,6 +64,9 @@
 6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: `fuse_send_ioctl(fm, &ap.args, &outarg)` sends `&ap.args`, which is not a local struct fuse_args or a parameter
 6.12.122 fs/fuse/ioctl.c:fuse_priv_ioctl#1 not derived: in_args[1].size: `inarg.in_size` is not a constant, strlen+1 or a variable the function never changes | op=39[FUSE_IOCTL]
 6.12.122 fs/fuse/readdir.c:fuse_readdir_uncached#1 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
+6.12.122 fs/fuse/xattr.c:fuse_getxattr#1 not derived: out_args[0].size: `size` has values out_args[0].size cannot hold | op=22[FUSE_GETXATTR]
+6.12.122 fs/fuse/xattr.c:fuse_listxattr#1 not derived: out_args[0].size: `size` has values out_args[0].size cannot hold | op=23[FUSE_LISTXATTR]
+6.12.122 fs/fuse/xattr.c:fuse_setxattr#1 not derived: in_args[2].size: `size` has values in_args[2].size cannot hold | op=21[FUSE_SETXATTR]
 6.18.68 fs/fuse/dev.c:__fuse_simple_request not derived: `req` converts a struct fuse_req's address to `const void *`
 6.18.68 fs/fuse/dev.c:fuse_dev_do_write not derived: `fuse_copy_out_args(cs, req->args, nbytes)` sends `req->args`, which is not a local struct fuse_args or a parameter, to fuse_copy_out_args, whose effect is not derived: `args->out_args` is used other than by an index; `&args->out_args[args->out_numargs-1]` takes the address of an element; `args->out_args` is used other than by an index
 6.18.68 fs/fuse/dev.c:fuse_request_free not derived: `req` converts a struct fuse_req's address to `void *`
@@ -115,6 +118,9 @@
 6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: `fuse_send_ioctl(fm, &ap.args, &outarg)` sends `&ap.args`, which is not a local struct fuse_args or a parameter
 6.18.68 fs/fuse/ioctl.c:fuse_priv_ioctl#1 not derived: in_args[1].size: `inarg.in_size` is not a constant, strlen+1 or a variable the function never changes | op=39[FUSE_IOCTL]
 6.18.68 fs/fuse/readdir.c:fuse_readdir_uncached#1 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
+6.18.68 fs/fuse/xattr.c:fuse_getxattr#1 not derived: out_args[0].size: `size` has values out_args[0].size cannot hold | op=22[FUSE_GETXATTR]
+6.18.68 fs/fuse/xattr.c:fuse_listxattr#1 not derived: out_args[0].size: `size` has values out_args[0].size cannot hold | op=23[FUSE_LISTXATTR]
+6.18.68 fs/fuse/xattr.c:fuse_setxattr#1 not derived: in_args[2].size: `size` has values in_args[2].size cannot hold | op=21[FUSE_SETXATTR]
 7.3.9 fs/fuse/dev.c:fuse_chan_send not derived: `req` converts a struct fuse_req's address to `const void *`
 7.3.9 fs/fuse/dev.c:fuse_chan_send_bg not derived: `req` converts a struct fuse_req's address to `const void *`
 7.3.9 fs/fuse/dev.c:fuse_chan_send_notify_reply not derived: `req` converts a struct fuse_req's address to `const void *`
@@ -166,3 +172,6 @@
 7.3.9 fs/fuse/notify.c:fuse_retrieve_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
 7.3.9 fs/fuse/readdir.c:fuse_readdir_uncached#1 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
 7.3.9 fs/fuse/req.c:fuse_simple_background not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
+7.3.9 fs/fuse/xattr.c:fuse_getxattr#1 not derived: out_args[0].size: `size` has values out_args[0].size cannot hold | op=22[FUSE_GETXATTR]
+7.3.9 fs/fuse/xattr.c:fuse_listxattr#1 not derived: out_args[0].size: `size` has values out_args[0].size cannot hold | op=23[FUSE_LISTXATTR]
+7.3.9 fs/fuse/xattr.c:fuse_setxattr#1 not derived: in_args[2].size: `size` has values in_args[2].size cannot hold | op=21[FUSE_SETXATTR]

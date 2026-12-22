@@ -1460,8 +1460,8 @@ A guard literal (`Engine::Literal`, `Negated`) is one of:
 - a *resolved atom*: a field of `struct fuse_conn`, reached by a chain of
   fields from a variable the function never changes, through fields the
   function never stores (`PathOf`, `FieldUnchanged`: no member
-  expression naming one, from any object, is other than read, and none
-  is a member of a union), alone, negated by `!`, or compared with an
+  expression naming one, or a field overlaying one in a union, from any
+  object, is other than read), alone, negated by `!`, or compared with an
   integer constant in a type that holds every value of the field
   (`Preserves`: a signed field compared as unsigned is opaque), printed
   against the declaration, not the source: `fm->fc->minor < 9` is
@@ -1622,8 +1622,10 @@ enforces it and a fixture that fails without it:
    one the function never stores (`FieldUnchanged`): every member
    expression of the census naming it, from any object, is only read
    (`OnlyRead`: loaded, decayed or a member's base, and not stored through
-   by `*` or `[]`), and it is not a member of a union or of an anonymous
-   record in one. Fixtures: `vm_eq`,
+   by `*` or `[]`), and so is every field that overlays it when it is a
+   member of a union, directly or through anonymous records: any field
+   held by value anywhere in the union (`Overlay`; v6.18's dentry keeps
+   `d_name` in a union with `__d_name`). Fixtures: `vm_eq`,
    `AVariableDeclaredInALoopIsNotUnchanged`, `str_moved`,
    `AStoreToAStringsPathRefusesItsSize`,
    `AGuardResolvesOnlyWhenItsValueIsTheFields`.
@@ -1907,11 +1909,11 @@ COPY_FILE_RANGE 56/8 and the rest).
 Counts (6.12.122 / 6.18.68 / 7.3.9): units analysed 11 / 15 / 19; send
 sites with a row 46 / 47 / 47 (and four sends of create_new_entry, which are
 reached only through the wholesale refusals of mkdir, mknod, symlink and
-link); sites with a derived row 21 on each, 24 / 25 / 25 shapes, 20 / 21 / 21
-opcodes: UNLINK RMDIR STATFS SETXATTR GETXATTR LISTXATTR REMOVEXATTR FLUSH
-FORGET ACCESS BMAP DESTROY GETATTR POLL FALLOCATE LSEEK COPY_FILE_RANGE
-SETATTR SYNCFS STATX, and COPY_FILE_RANGE_64 from 6.18. "Not derived" rows:
-48 / 51 / 51, by reason (the functions are in refusals.txt):
+link); sites with a derived row 20 on each, 20 / 21 / 21 shapes, 19 / 20 / 20
+opcodes: UNLINK RMDIR STATFS GETXATTR LISTXATTR REMOVEXATTR FLUSH FORGET
+ACCESS BMAP DESTROY GETATTR POLL FALLOCATE LSEEK COPY_FILE_RANGE SETATTR
+SYNCFS STATX, and COPY_FILE_RANGE_64 from 6.18. "Not derived" rows: 51 / 54 /
+54, by reason (the functions are in refusals.txt):
 
 | class | 6.12 | 6.18 | 7.3 | verdict |
 |---|---|---|---|---|
@@ -1927,6 +1929,18 @@ SETATTR SYNCFS STATX, and COPY_FILE_RANGE_64 from 6.18. "Not derived" rows:
 | (e7) a callee's value of its parameter: `fuse_lk_fill`'s opcode (GETLK, SETLK, SETLKW); in 6.12 also `fuse_lookup_init`'s `name->len + 1` (LOOKUP) | 4 | 2 | 2 | small rule: `Compose` replaces a callee's `Eq`/`Strlen1` of a parameter by the caller's argument when that is an unchanged variable's path or a constant |
 | (e8) a size that is not an unchanged variable: LOOKUP's `name->len + 1` (6.18 and 7.3, through fuse_lookup_init), IOCTL's `inarg.in_size` | 1 | 3 | 3 | the first with the row above; IOCTL's size is the counted payload (`rest == fuse_ioctl_in.in_size`), correct by design |
 | O7: COPY_FILE_RANGE's fallback send after a send | 0 | 1 | 1 | correct by design until a points-to argument |
+| (F4) a `size_t size` parameter stored in a 32-bit size: xattr.c's `fuse_getxattr` and `fuse_listxattr` (the reply's size when `size` is not 0) and `fuse_setxattr` (the value's size) | 3 | 3 | 3 | correct by design: the field holds `size` modulo 2^32; the VFS's bound on an xattr's size (`XATTR_SIZE_MAX`) is not in the function. A later rule could take a dominating `size > N` test as a range |
+
+After the second reader's fixes (2026-12-22) the table changed only by F4
+(the row above: GETXATTR and LISTXATTR lose the shape with `eq[size]`,
+SETXATTR both its shapes) and F6: every guard on a `fuse_conn.no_*` flag
+(and `sync_fs`) became `opaque`, as each of those functions stores the
+flag itself after the send (`fm->fc->no_flush = 1` on `-ENOSYS`,
+file.c `fuse_flush`; likewise `fuse_access`, `__fuse_copy_file_range`,
+`fuse_file_fallocate`, `fuse_file_poll`, `fuse_lseek`, `fuse_sync_fs`,
+`fuse_getxattr`, `fuse_listxattr`, `fuse_removexattr`); the rule is
+flow-insensitive, so a store after the send counts. No row changed by
+F1, F2, F3, F7, the duplicate-statement rule or the synchronous rule.
 
 The consumers of a request's arguments are 5 / 7 / 8 functions
 (`fuse_dev_do_read` is the `wire:dev` one; `fuse_args_to_req`'s total_extlen,
