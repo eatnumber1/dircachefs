@@ -229,6 +229,7 @@
 //test/qemu:copy_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:cost_attribution_test | kprobes | opens a kprobe: test/qemu/cost_attribution.cc reads a kprobe
 //test/qemu:cost_collection_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
+//test/qemu:cost_collection_test | second_cpu | the collector attaches its programs once for every CPU; with a second CPU, one attach per CPU fails (EEXIST)
 //test/qemu:cost_collection_test | virtio_disk_names | cost_collection_test.cc:101 names a disk by its kernel name in sysfs
 //test/qemu:cpus_test | second_cpu | the test is that the guest reports 2 online CPUs
 //test/qemu:crash_test_btrfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict

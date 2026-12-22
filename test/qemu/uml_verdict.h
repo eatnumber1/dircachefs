@@ -233,7 +233,13 @@ std::vector<std::string> UmlMeasurements(
 std::string UmlExpectationProblem(std::string_view file_name,
                                   std::string_view file_text,
                                   std::string_view build,
-                                  const std::vector<std::string> &measurements);
+                                  const std::vector<std::string> &measurements,
+                                  bool noisy = false);
+
+// The line a noisy run prints in place of the rows' verdict, "" for a quiet
+// one: UmlExpectationProblem with `noisy` judges no rows, which are the quiet
+// kernel's.
+std::string UmlRowsNotJudgedNote(bool noisy);
 
 // "" when several boots that each passed agree, else the first difference,
 // worded as the runner's failure: with `compare_requests` (the host logged

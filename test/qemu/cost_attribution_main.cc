@@ -231,25 +231,28 @@ absl::Status Attach(const dcfs::FileDescriptor &program, std::string_view event,
   }
   // Linux tools/lib/bpf/libbpf.c bpf_program__attach_perf_event_opts: attach
   // with SET_BPF and ENABLE. No mmap or perf reader participates in counting.
-  auto cpus = sysconf(_SC_NPROCESSORS_ONLN);
-  if (cpus <= 0) return dcfs::InternalErrorBuilder() << "no online CPUs";
-  for (int cpu = 0; cpu < cpus; ++cpu) {
-    perf_event_attr perf = {};
-    perf.type = PERF_TYPE_TRACEPOINT;
-    perf.size = sizeof(perf);
-    perf.config = id;
-    perf.sample_period = 1;
-    perf.disabled = 1;
-    int raw = static_cast<int>(
-        syscall(SYS_perf_event_open, &perf, -1, cpu, -1, PERF_FLAG_FD_CLOEXEC));
-    if (raw < 0) return dcfs::ErrnoToStatus(errno, "perf_event_open");
-    auto fd = dcfs::FdAccess::Wrap(raw);
-    if (ioctl(raw, PERF_EVENT_IOC_SET_BPF, dcfs::FdAccess::Get(program)) < 0 ||
-        ioctl(raw, PERF_EVENT_IOC_ENABLE, 0) < 0) {
-      return dcfs::ErrnoToStatus(errno, "attach BPF perf event");
-    }
-    events.push_back(std::move(fd));
+  // One event, not one per CPU: the program is attached to the tracepoint's
+  // trace_event_call, which every CPU runs (kernel/trace/trace_event_perf.c
+  // perf_trace_run_bpf_submit, kernel/trace/trace_kprobe.c kprobe_perf_func
+  // test bpf_prog_array_valid(call) before any CPU's event list), and a
+  // second SET_BPF of the same program on the call is EEXIST
+  // (kernel/bpf/core.c bpf_prog_array_copy, Linux v6.18): a guest with two
+  // CPUs could not start.
+  perf_event_attr perf = {};
+  perf.type = PERF_TYPE_TRACEPOINT;
+  perf.size = sizeof(perf);
+  perf.config = id;
+  perf.sample_period = 1;
+  perf.disabled = 1;
+  int raw = static_cast<int>(
+      syscall(SYS_perf_event_open, &perf, -1, 0, -1, PERF_FLAG_FD_CLOEXEC));
+  if (raw < 0) return dcfs::ErrnoToStatus(errno, "perf_event_open");
+  auto fd = dcfs::FdAccess::Wrap(raw);
+  if (ioctl(raw, PERF_EVENT_IOC_SET_BPF, dcfs::FdAccess::Get(program)) < 0 ||
+      ioctl(raw, PERF_EVENT_IOC_ENABLE, 0) < 0) {
+    return dcfs::ErrnoToStatus(errno, "attach BPF perf event");
   }
+  events.push_back(std::move(fd));
   return absl::OkStatus();
 }
 

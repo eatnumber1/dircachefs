@@ -21,6 +21,8 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/spawn.h"
 #include "test/qemu/test_environment_value.h"
 
@@ -68,7 +70,21 @@ class RunQemuFake : public testing::Test {
     std::string tools = Absolute(Variable("DCFS_HOST_TOOLS"));
     std::string sh = absl::StrCat(tools.substr(0, tools.rfind('/')), "/sh");
     std::vector<std::string> argv = {sh, "-c", command};
-    absl::StatusOr<SpawnResult> result = Spawn(sh, argv);
+    // The script runs without the knobs of the noisy job (DCFS_NOISY,
+    // DCFS_SEED), which every test of a noisy run has in its environment:
+    // what a test pins of the script's decisions is for the test to give in
+    // env_, not for the job to change.
+    absl::StatusOr<Environment> ambient = EnvironmentOfThisProcess();
+    if (!ambient.ok()) {
+      ADD_FAILURE() << "environment: " << ambient.status();
+      return "";
+    }
+    std::vector<std::pair<std::string, std::string>> variables =
+        ambient->Without("DCFS_NOISY").Without("DCFS_SEED").Entries();
+    SpawnOptions options;
+    options.environment = variables;
+    options.replace_environment = true;
+    absl::StatusOr<SpawnResult> result = Spawn(sh, argv, options);
     if (!result.ok()) {
       ADD_FAILURE() << "spawn failed: " << result.status();
       return "";

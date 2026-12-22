@@ -799,9 +799,11 @@ std::string NoRowsProblem(std::string_view file_name, std::string_view name,
 
 }  // namespace
 
-std::string UmlExpectationProblem(
-    std::string_view file_name, std::string_view file_text,
-    std::string_view build, const std::vector<std::string> &measurements) {
+std::string UmlExpectationProblem(std::string_view file_name,
+                                  std::string_view file_text,
+                                  std::string_view build,
+                                  const std::vector<std::string> &measurements,
+                                  bool noisy) {
   std::string problem;
   ExpectedByBuild file = ExpectedRows(file_name, file_text, &problem);
   if (!problem.empty()) return problem;
@@ -814,7 +816,8 @@ std::string UmlExpectationProblem(
   }
   // Counts and bounds are judged in the plain build only (russ, 2026-12-20);
   // asan, ubsan and coverage check each test's own assertions.
-  if (build != "plain") return "";
+  // A noisy kernel's rows are not the quiet kernel's (UmlRowsNotJudgedNote).
+  if (build != "plain" || noisy) return "";
   std::vector<std::string> daemon;
   std::vector<std::string> others;
   for (const std::string &row : measurements) {
@@ -1224,6 +1227,12 @@ std::string UmlVerdict::FailureReason(int wait_status) const {
   if (last_exit_.empty()) return "no DCFS-TEST-EXIT line";
   if (!absl::StartsWith(last_exit_, "DCFS-TEST-EXIT=0")) return last_exit_;
   return "";
+}
+
+std::string UmlRowsNotJudgedNote(bool noisy) {
+  if (!noisy) return "";
+  return "the expected rows were not judged: the run is noisy (DCFS_NOISY=1) "
+         "and they are the quiet kernel's";
 }
 
 }  // namespace dcfs

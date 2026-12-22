@@ -1630,6 +1630,26 @@ TEST(UmlExpectationTest, AMeasuredRowTheFileLacksIsAPlusLineAlone) {
   EXPECT_THAT(problem, Not(HasSubstr("\n-")));
 }
 
+// A noisy run boots every target noisy, expected numbers or not: the guest's
+// own verdicts are judged as always, but the rows of its expectation file are
+// the quiet kernel's, to the request, and a noisy kernel's writeback changes
+// them (CI run 50808140897: cancel_test_uml and cancel_inventory_test_uml,
+// 3 of 3 noisy runs). They are judged in quiet runs only, and a noisy run
+// says so.
+TEST(UmlNoisyTest, ANoisyRunStillBootsNoisyAndDoesNotJudgeTheRows) {
+  auto noisy = [](std::string_view name) -> std::optional<std::string> {
+    if (name == "DCFS_NOISY") return "1";
+    return std::nullopt;
+  };
+  EXPECT_TRUE(UmlNoisyRequested(noisy));
+  std::vector<std::string> rows = {"create | ms | 999"};
+  EXPECT_THAT(UmlExpectationProblem("f", kExpected, "plain", rows),
+              HasSubstr("differ"));
+  EXPECT_EQ(UmlExpectationProblem("f", kExpected, "plain", rows, true), "");
+  EXPECT_THAT(UmlRowsNotJudgedNote(true), HasSubstr("noisy"));
+  EXPECT_EQ(UmlRowsNotJudgedNote(false), "");
+}
+
 TEST(UmlExpectationTest, ARowNoLongerMeasuredIsAMinusLineAlone) {
   std::string problem = UmlExpectationProblem(
       "f.expected", kExpected, "plain",

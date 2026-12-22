@@ -1152,23 +1152,28 @@ std::string BootsProblem(
 std::string ExpectationProblem(
     const Options &options, const std::vector<std::vector<std::string>> &logs,
     const std::vector<std::vector<std::string>> &requests,
-    const std::vector<std::string> &cost_daemons) {
+    const std::vector<std::string> &cost_daemons, bool noisy) {
   if (options.expect_file.empty()) return "";
   std::string expected;
   if (!ReadFile(options.expect_file, &expected)) {
     return absl::StrCat("cannot read ", options.expect_file);
   }
+  if (noisy) {
+    std::printf("uml_runner: %s\n", dcfs::UmlRowsNotJudgedNote(true).c_str());
+  }
   return dcfs::UmlExpectationProblem(
       options.expect_file, expected, options.build,
       dcfs::UmlMeasurements(logs.front(), requests.front(),
-                            cost_daemons.front()));
+                            cost_daemons.front()),
+      noisy);
 }
 
 // What fails a run whose boots each passed: skipped checks that are not the
 // target's expected_skips (over all the boots), else BootsProblem, else the
 // expectation file's difference. A may-pass
 // name that did not skip is said.
-std::string RunProblem(const Options &options, const dcfs::SkipReport &skips,
+std::string RunProblem(const Options &options, bool noisy,
+                       const dcfs::SkipReport &skips,
                        const std::vector<bool> &cuts,
                        const std::vector<std::vector<std::string>> &logs,
                        const std::vector<std::vector<std::string>> &requests,
@@ -1182,7 +1187,7 @@ std::string RunProblem(const Options &options, const dcfs::SkipReport &skips,
   if (!skipped.empty()) return skipped;
   std::string problem = BootsProblem(options, cuts, logs, requests);
   return problem.empty()
-             ? ExpectationProblem(options, logs, requests, cost_daemons)
+             ? ExpectationProblem(options, logs, requests, cost_daemons, noisy)
              : problem;
 }
 
@@ -1232,8 +1237,8 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
     cuts.push_back(cut);
     cut_directory = directory;
   }
-  std::string problem =
-      RunProblem(options, skips, cuts, time_logs, requests, cost_daemons);
+  std::string problem = RunProblem(options, noisy, skips, cuts, time_logs,
+                                   requests, cost_daemons);
   if (!problem.empty()) {
     // A problem of several lines (UmlExpectationProblem's rows to paste) keeps
     // them whole, each on a line of its own after the verdict.

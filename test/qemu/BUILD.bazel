@@ -646,6 +646,9 @@ cc_binary(
 
 qemu_cc_test(
     name = "cost_collection_test",
+    # Two CPUs: the collector attaches its programs once for every CPU
+    # (the noisy job gives every guest two, CI run 50808140897).
+    cpus = 2,
     size = "small",
     srcs = ["cost_collection_test.cc"],
     data = [
@@ -660,6 +663,7 @@ qemu_cc_test(
     deps = [
         ":environment_of_this_process",
         "//dcfs:backing_syscalls",
+        "//dcfs:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
@@ -5854,6 +5858,8 @@ cc_library(
     hdrs = ["run_qemu_fake.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":environment",
+        ":environment_of_this_process",
         ":spawn",
         ":test_environment_value",
         "//dcfs:syscalls",
@@ -6218,7 +6224,10 @@ cc_test(
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
+    # The noisy job exports this to every test; the fixture must not pass it
+    # on to the script, whose -smp the test pins (CI run 50808140897).
     env = {
+        "DCFS_NOISY": "1",
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",

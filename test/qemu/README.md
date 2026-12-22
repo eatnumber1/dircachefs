@@ -3348,7 +3348,10 @@ The weekly noisy job (`DCFS_NOISY=1`) reaches a UML guest as the kernel word
 `dcfs_noisy=1`, which `guest/init` reads: the writeback sysctls stay at the
 kernel's defaults. The second vCPU of a noisy QEMU guest is not there (UML
 6.18 has one CPU), so a noisy UML run shakes out the timers, not the races
-between CPUs.
+between CPUs. A target with a file of expected numbers (`uml_expect`) boots
+noisy like the others and runs every verdict of its guest, but its rows are
+judged in quiet runs only (they are the quiet kernel's to the request, and
+writeback changes them); a noisy run prints one line saying so.
 
 A shell test asks for it with `time_travel = True` on `qemu_test` (with
 `uml = True`): the macro then declares `<name>_uml` alone, with no QEMU

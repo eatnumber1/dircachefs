@@ -2,6 +2,7 @@
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <sched.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
 
@@ -28,6 +29,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
@@ -582,7 +584,14 @@ TEST(CostCollectionGuestTest,
       << report;
 }
 
-TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
+// The ring is per CPU: this thread runs on `cpu` for the writes below, every
+// fsync of which submits its data bio from it, so they all land in that
+// CPU's ring, and its stats are the ones read.
+void StalledReaderAndMinimumBufferPreserveCountOn(int cpu) {
+  cpu_set_t only;
+  CPU_ZERO(&only);
+  CPU_SET(cpu, &only);
+  ASSERT_THAT(dcfs::syscalls::sched_setaffinity(0, only), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string cgroup, EnvValue("COST_CGROUP"));
   ASSERT_OK_AND_ASSIGN(std::string tmpdir, EnvValue("TEST_TMPDIR"));
   ASSERT_OK_AND_ASSIGN(auto st,
@@ -645,8 +654,9 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
         EXPECT_THAT(dcfs::BackingFsync(filler), IsOk());
       }
     }
-    ASSERT_OK_AND_ASSIGN(auto stats, dcfs::ReadFileToString(absl::StrCat(
-                                         kInstance, "/per_cpu/cpu0/stats")));
+    ASSERT_OK_AND_ASSIGN(auto stats,
+                         dcfs::ReadFileToString(absl::StrCat(
+                             kInstance, "/per_cpu/cpu", cpu, "/stats")));
     if (size == "1") {
       EXPECT_THAT(CheckTraceStats(stats),
                   absl_testing::StatusIs(absl::StatusCode::kDataLoss));
@@ -661,6 +671,16 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
     std::string excluded =
         absl::StrCat("excluded_bytes=", kShmWrites * kPageSize, "\n");
     EXPECT_NE(ledger.find(excluded), std::string::npos) << ledger;
+  }
+}
+
+// The program was attached once, and counts on every CPU.
+TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
+  auto cpus = sysconf(_SC_NPROCESSORS_ONLN);
+  ASSERT_GT(cpus, 0);
+  for (int cpu = 0; cpu < cpus; ++cpu) {
+    StalledReaderAndMinimumBufferPreserveCountOn(cpu);
+    if (HasFatalFailure()) return;
   }
 }
 
