@@ -1871,8 +1871,9 @@ row with the opcode not derived, and stays in the table (the fourth
 reader's findings 2 and 3). An initialiser is read as Sema lays its
 semantic list out, one element per named field (an unnamed bit-field has
 none), which the coverage work found the analysis and the survey had
-indexed by field instead. That every opcode a header holds was stored so, or copied from
-another header, is the argument; a header's bytes written by an untyped
+indexed by field instead. That every opcode a header holds was stored so,
+or copied from another header, is the argument; a header's bytes written
+by an untyped
 copy from elsewhere are not seen (as item 13 below).
 
 ### Ways this could still lose a path

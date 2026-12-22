@@ -288,17 +288,14 @@ int peek(const struct fuse_in_header *p) { return p->opcode == 2; }
                   "request | op=36[FUSE_INTERRUPT]"));
 }
 
-// A header's opcode changed by an increment or a decrement, or through a
-// pointer to it, is a store whose value is not derived (the fourth reader's
-// finding 2); a read of it under __extension__ is none. After an unnamed
-// bit-field the opcode's initialiser is the semantic list's element before
-// its field index (SemaInit.cpp, FillInEmptyInitializations skips
-// isUnnamedBitField). A union named fuse_in_header, whose list holds only
-// the member it sets, is a header whose opcode is not derived. So is one
-// copied from another header's field, or changed by a compound
-// assignment; another field's address, a struct fuse_args's opcode, a
-// declaration that names nothing and a for loop with no clauses in an
-// initialiser (null children) give no row.
+// A header's opcode changed by ++, --, `|=` or through a pointer to it, or
+// copied from another header's field, is not derived (the fourth reader's
+// finding 2), and so is a union named fuse_in_header's (its list holds
+// only the member it sets); a read under __extension__, another field's
+// address, a struct fuse_args's opcode, a declaration that names nothing
+// and a for loop with no clauses in an initialiser give no row. After an
+// unnamed bit-field the opcode's initialiser is the list's element before
+// its field index (SemaInit.cpp, FillInEmptyInitializations).
 TEST(SurveyTest, EveryStoreToAHeadersOpcodeIsAHandBuiltRequest) {
   EXPECT_THAT(
       Surveyed({{.name = "fs/fuse/dev.c", .code = R"(
@@ -473,21 +470,20 @@ TEST(SurveyTest, CompatStoresAndGuardsOfOtherForms) {
                                             "  struct vholder h = { .p = args "
                                             "};\n  (void)h;"))),
               unconditional("args"));
-  for (std::string_view cond :
-       {"args->in_numargs", "args->in_numargs < 2", "args->in_numargs == 2",
-        "v == 3"}) {
-    EXPECT_THAT(Compat(stage(", unsigned v",
-                             absl::StrCat(guarded, "  if (", cond,
-                                          ") args->opcode = 2;"))),
-                unconditional("args->opcode = 2"))
+  for (std::string_view cond : {"args->in_numargs", "args->in_numargs < 2",
+                                "args->in_numargs == 2", "v == 3"}) {
+    EXPECT_THAT(
+        Compat(stage(", unsigned v", absl::StrCat(guarded, "  if (", cond,
+                                                  ") args->opcode = 2;"))),
+        unconditional("args->opcode = 2"))
         << cond;
   }
   std::string not_derived =
       "k fs/fuse/dev.c:fuse_adjust_compat compat not derived: minor is used "
       "other than as `minor < N`";
-  EXPECT_THAT(Compat(stage(", unsigned v",
-                           "  if (fc->minor < v) args->opcode = 1;")),
-              ElementsAre(not_derived));
+  EXPECT_THAT(
+      Compat(stage(", unsigned v", "  if (fc->minor < v) args->opcode = 1;")),
+      ElementsAre(not_derived));
   EXPECT_THAT(Compat(stage("", "  args->opcode = 1;")),
               ElementsAre(not_derived));
 }

@@ -1104,15 +1104,18 @@ std::optional<Path> Engine::PathOf(const Expr *e, const FunctionDecl *f,
 // negative.
 bool Preserves(unsigned from_bits, bool from_signed, unsigned to_bits,
                bool to_signed) {
-  auto lowest = [](unsigned bits, bool is_signed) {
-    return -(absl::int128(static_cast<int>(is_signed)) << (bits - 1));
+  auto lowest = [](int bits, int is_signed) {
+    return -(absl::int128(is_signed) << (bits - 1));
   };
-  auto highest = [](unsigned bits, bool is_signed) {
-    return (absl::int128(1) << (bits - static_cast<unsigned>(is_signed))) - 1;
+  auto highest = [](int bits, int is_signed) {
+    return (absl::int128(1) << (bits - is_signed)) - 1;
   };
-  return std::min(lowest(from_bits, from_signed) - lowest(to_bits, to_signed),
-                  highest(to_bits, to_signed) -
-                      highest(from_bits, from_signed)) >= 0;
+  auto from = static_cast<int>(from_bits);
+  auto to = static_cast<int>(to_bits);
+  auto from_sign = static_cast<int>(from_signed);
+  auto to_sign = static_cast<int>(to_signed);
+  return std::min(lowest(from, from_sign) - lowest(to, to_sign),
+                  highest(to, to_sign) - highest(from, from_sign)) >= 0;
 }
 
 bool IsSigned(clang::QualType type) {
@@ -1472,9 +1475,8 @@ Action Engine::CallUse(const clang::CallExpr *call, const Expr *e,
   }
   auto index = static_cast<unsigned>(std::distance(
       call->arg_begin(),
-      std::find_if(call->arg_begin(), call->arg_end(), [&](const Expr *arg) {
-        return arg->IgnoreParens() == e;
-      })));
+      std::find_if(call->arg_begin(), call->arg_end(),
+                   [&](const Expr *arg) { return arg->IgnoreParens() == e; })));
   // `e`, a `struct fuse_args *`, is the argument itself, with no conversion
   // between: C converts an argument to its parameter's type (C11 6.5.2.2p7),
   // which Clang shows as an implicit cast whenever the types differ (even
@@ -1909,9 +1911,10 @@ std::vector<std::pair<const clang::CFGBlock *, std::string>> Engine::Edges(
   // condition block likewise has the body first, CFGBuilder's
   // VisitWhileStmt, VisitForStmt and VisitDoStmt).
   for (const clang::CFGBlock::AdjacentBlock &succ : block.succs()) {
-    std::string taken = condition == nullptr ? ""
-                        : edge == 0          ? literal
-                                             : Negated(literal);
+    std::string taken;
+    if (condition != nullptr) {
+      taken = edge == 0 ? literal : Negated(literal);
+    }
     for (const clang::CFGBlock *target : Targets(succ)) {
       edges.emplace_back(target, taken);
     }
@@ -2232,7 +2235,8 @@ bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
   }
   unsigned index = 0;
   // An initialiser list's type is complete (C11 6.7.9p3): the definition.
-  for (const clang::FieldDecl *field : record->getDefinitionOrSelf()->fields()) {
+  for (const clang::FieldDecl *field :
+       record->getDefinitionOrSelf()->fields()) {
     if (field->isUnnamedBitField()) {
       continue;
     }

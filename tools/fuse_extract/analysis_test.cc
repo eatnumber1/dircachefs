@@ -1834,13 +1834,12 @@ void seh(void) {
   } __finally {
   }
 })"}};
-  EXPECT_THAT(
-      RowsOfUnits(files,
-                  {"-std=gnu11", "--target=x86_64-pc-windows-msvc",
-                   "-fms-extensions"},
-                  "", {}),
-      IsOkAndHolds(UnorderedElementsAre(
-          Refused("seh",
+  EXPECT_THAT(RowsOfUnits(files,
+                          {"-std=gnu11", "--target=x86_64-pc-windows-msvc",
+                           "-fms-extensions"},
+                          "", {}),
+              IsOkAndHolds(UnorderedElementsAre(Refused(
+                  "seh",
                   "the object `args` escapes: the function is not analysed: "
                   "Clang builds no CFG of it"))));
 }
@@ -1871,11 +1870,12 @@ void fill_other(struct fuse_args **pp) {
   fuse_set_zero_arg0(p);
 })"),
       UnorderedElementsAre(
-          Refused("from_static#1",
-                  absl::StrCat("`fuse_simple_request(fm, &s)` sends `&s`", tail)),
-          Refused("from_deref#1",
-                  absl::StrCat("`fuse_simple_request(fm, *pp)` sends `*pp`",
-                               tail)),
+          Refused(
+              "from_static#1",
+              absl::StrCat("`fuse_simple_request(fm, &s)` sends `&s`", tail)),
+          Refused(
+              "from_deref#1",
+              absl::StrCat("`fuse_simple_request(fm, *pp)` sends `*pp`", tail)),
           Refused("from_void#1",
                   absl::StrCat("`fuse_simple_request(fm, opaque)` sends "
                                "`opaque`",
@@ -1914,8 +1914,9 @@ long in_statement_expression(struct fuse_req *req) {
   return 0;
 })"),
       UnorderedElementsAre(
-          Refused("kept", "the object `args` escapes: `req->args = &args` "
-                          "takes its address"),
+          Refused("kept",
+                  "the object `args` escapes: `req->args = &args` "
+                  "takes its address"),
           Refused("kept#1",
                   "`req->args = &args` sends `&args`, but its value is used"),
           Refused("designated",
@@ -2036,8 +2037,8 @@ TEST(AnalysisTest, AStringReadInEveryHarmlessWayIsDerived) {
                    absl::StrContains(between, "for");
     rows.push_back(Derived(absl::StrCat(function, "#1"), "fuse_simple_request",
                            "10[FUSE_UNLINK]",
-                           "0[sizeof(struct fuse_zero_header)];cstr[name]",
-                           "-", guarded ? "opaque" : "-"));
+                           "0[sizeof(struct fuse_zero_header)];cstr[name]", "-",
+                           guarded ? "opaque" : "-"));
   }
   EXPECT_THAT(RowsOf(code), UnorderedElementsAreArray(rows));
 }
@@ -2094,11 +2095,10 @@ long negated(struct fuse_mount *fm) {
     args.out_args[0].size = 16;
   return fuse_simple_request(fm, &args);
 })"),
-      UnorderedElementsAre(
-          Derived("negated#1", "fuse_simple_request", op, "-", "8",
-                  "!(fuse_conn.setxattr_ext)"),
-          Derived("negated#1", "fuse_simple_request", op, "-", "16",
-                  "!(!(fuse_conn.setxattr_ext))")));
+      UnorderedElementsAre(Derived("negated#1", "fuse_simple_request", op, "-",
+                                   "8", "!(fuse_conn.setxattr_ext)"),
+                           Derived("negated#1", "fuse_simple_request", op, "-",
+                                   "16", "!(!(fuse_conn.setxattr_ext))")));
 }
 
 // Sizes that look like a string's and are not: strlen less one, plus two,
@@ -2138,12 +2138,10 @@ TEST(AnalysisTest, SizesThatAreNotAStringsAreTop) {
                "len(name) + 1"),
           size("other", ", const char *name", "other_len(name) + 1"),
           size("floating", ", double d", "d"))),
-      UnorderedElementsAre(top("less", "strlen(name) - 1"),
-                           top("plus_two", "strlen(name) + 2"),
-                           top("hash", "q->hash + 1"),
-                           top("indirect", "len(name) + 1"),
-                           top("other", "other_len(name) + 1"),
-                           top("floating", "d")));
+      UnorderedElementsAre(
+          top("less", "strlen(name) - 1"), top("plus_two", "strlen(name) + 2"),
+          top("hash", "q->hash + 1"), top("indirect", "len(name) + 1"),
+          top("other", "other_len(name) + 1"), top("floating", "d")));
 }
 
 // The uses of the object a plan classifies other than the kernel's: a send
@@ -2152,8 +2150,7 @@ TEST(AnalysisTest, SizesThatAreNotAStringsAreTop) {
 // loads it: a read), a copy out of it whole and a store of it whole, a
 // typeof of it, and a variadic argument (UseOf and its parts).
 TEST(AnalysisTest, EveryOtherUseOfTheObjectIsClassified) {
-  std::string top =
-      "opcode: the whole object is stored by `args = *src`";
+  std::string top = "opcode: the whole object is stored by `args = *src`";
   EXPECT_THAT(
       RowsOf(R"(
 void logv(const char *, ...);
@@ -2498,8 +2495,7 @@ long plain(void) {
 // object parameter comes first, and an old-style definition called with
 // fewer arguments than it has parameters (SendSites, CallClosureRows).
 TEST(AnalysisTest, SendSitesOfOtherCallShapes) {
-  EXPECT_THAT(
-      RowsOf(R"(
+  EXPECT_THAT(RowsOf(R"(
 static long send_first(struct fuse_args *args, struct fuse_mount *fm) {
   return fuse_simple_request(fm, args);
 }
@@ -2512,8 +2508,8 @@ long old_style(a, fm) struct fuse_args *a; struct fuse_mount *fm; {
   return fuse_simple_request(fm, a);
 }
 long fewer(struct fuse_args *p) { return old_style(p); })"),
-      UnorderedElementsAre(Derived("first#1", "send_first", "1[FUSE_LOOKUP]",
-                                   "-", "-")));
+              UnorderedElementsAre(Derived("first#1", "send_first",
+                                           "1[FUSE_LOOKUP]", "-", "-")));
 }
 
 // A callee that never returns leaves no state after its call, so the send

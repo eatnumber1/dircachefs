@@ -7,12 +7,7 @@
 // extractor missed. A `compat=adjusted` row is compared only when dcfs's
 // protocol minor (kFuseProtocolMinor) is at or above every minor the kernel's
 // fuse_adjust_compat tests (the table's `compat minor < ...` row, absent
-// when the stage is unconditional). The rest are listed. A refusal that
-// names no opcode (the C of the table's `incomplete opcodes` row) skips
-// nothing, though it may be a send of an opcode with derived rows: a key
-// that send made is then compared against those rows alone and may fail.
-// That is a false red at worst, never a false green: leaving a refusal out
-// only compares more keys.
+// when the stage is unconditional). The rest are listed.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -113,6 +108,11 @@ struct Comparable {
 
 Comparable ComparableRows(const std::vector<std::string> &table,
                           const std::vector<std::string> &refusals) {
+  // A refusal that names no opcode (the C of the table's `incomplete
+  // opcodes` row) skips nothing, though it may be a send of an opcode with
+  // derived rows, whose keys are then compared against those rows alone: a
+  // false red at worst, never a false green (leaving it out only compares
+  // more keys).
   absl::btree_set<std::string> refused;
   for (const std::string &line : refusals) {
     refused.insert(OpcodeNamedBy(line));

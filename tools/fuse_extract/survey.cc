@@ -400,8 +400,7 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
   bool VisitUnaryOperator(const clang::UnaryOperator *op) override {
     const auto *member =
         llvm::dyn_cast<MemberExpr>(op->getSubExpr()->IgnoreParens());
-    if ((op->isIncrementDecrementOp() ||
-         op->getOpcode() == clang::UO_AddrOf) &&
+    if ((op->isIncrementDecrementOp() || op->getOpcode() == clang::UO_AddrOf) &&
         member != nullptr && IsHeaderOpcode(FieldOf(member))) {
       Add(op);
     }
