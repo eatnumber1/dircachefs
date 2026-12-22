@@ -89,14 +89,17 @@ constexpr int kTracked = kStage;
 constexpr int kInSizes = 4;
 constexpr int kOutSizes = 2;
 constexpr std::array<std::string_view, kSlots> kSlotNames = {
-    "opcode",           "in_numargs",       "out_numargs",
-    "in_pages",         "out_pages",        "out_argvar",
-    "is_ext",           "ext_idx",          "noreply",
-    "page_zeroing",     "page_replace",     "in_args[0].size",
-    "in_args[1].size",  "in_args[2].size",  "in_args[3].size",
-    "out_args[0].size", "out_args[1].size", "in_args[0].value",
-    "in_args[1].value", "in_args[2].value", "in_args[3].value",
-    "stage"};
+    "opcode",           "in_numargs",
+    "out_numargs",      "in_pages",
+    "out_pages",        "out_argvar",
+    "is_ext",           "ext_idx",
+    "noreply",          "page_zeroing",
+    "page_replace",     "in_args[0].size",
+    "in_args[1].size",  "in_args[2].size",
+    "in_args[3].size",  "out_args[0].size",
+    "out_args[1].size", "in_args[0].value",
+    "in_args[1].value", "in_args[2].value",
+    "in_args[3].value", "stage"};
 constexpr std::array<int, 8> kFlagSlots = {
     kInPages, kOutPages, kOutArgvar,   kIsExt,
     kExtIdx,  kNoreply,  kPageZeroing, kPageReplace};
@@ -806,7 +809,8 @@ std::optional<Path> Engine::PathOf(const Expr *e, const FunctionDecl *f) {
   std::vector<std::string> fields;
   const Expr *at = e->IgnoreParenImpCasts();
   while (const auto *member = llvm::dyn_cast<clang::MemberExpr>(at)) {
-    const auto *field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+    const auto *field =
+        llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
     if (field == nullptr) {
       return std::nullopt;
     }
@@ -843,10 +847,10 @@ std::string Engine::Literal(const Expr *cond, const FunctionDecl *f) {
     e = compare->getLHS()->IgnoreParenImpCasts();
   }
   const auto *member = llvm::dyn_cast<clang::MemberExpr>(e);
-  const auto *field = member == nullptr
-                          ? nullptr
-                          : llvm::dyn_cast<clang::FieldDecl>(
-                                member->getMemberDecl());
+  const auto *field =
+      member == nullptr
+          ? nullptr
+          : llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
   bool resolved = field != nullptr && OuterRecord(field) == "fuse_conn" &&
                   PathOf(member, f).has_value() &&
                   (compare == nullptr || bound.has_value());
@@ -854,8 +858,8 @@ std::string Engine::Literal(const Expr *cond, const FunctionDecl *f) {
     return "opaque";
   }
   std::string atom = absl::StrCat("fuse_conn.", field->getName().str());
-  if (compare != nullptr) {
-    atom = absl::StrCat(atom, " ", compare->getOpcodeStr().str(), " ", *bound);
+  if (compare != nullptr && bound.has_value()) {
+    absl::StrAppend(&atom, " ", compare->getOpcodeStr().str(), " ", *bound);
   }
   return negated ? Negated(atom) : atom;
 }
@@ -1314,6 +1318,7 @@ std::vector<int> SlotsOf(const Action &action) {
   }
   if (action.kind == Action::kClobber && action.group == 0) {
     std::vector<int> values;
+    values.reserve(slots.size());
     for (int size : slots) {
       values.push_back(size - kInSize0 + kInValue0);
     }
