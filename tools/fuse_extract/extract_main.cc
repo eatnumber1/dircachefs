@@ -28,6 +28,7 @@
 #include "llvm/Support/Signals.h"
 #include "tools/fuse_extract/analysis.h"
 #include "tools/fuse_extract/inputs.h"
+#include "tools/fuse_extract/opcodes.h"
 #include "tools/fuse_extract/survey.h"
 #include "tools/fuse_extract/table.h"
 
@@ -147,7 +148,14 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
         dcfs::HandBuiltRows(flags.kernel, contexts, flags.root)}) {
     rows.insert(rows.end(), more.begin(), more.end());
   }
+  // The incomplete row and the opcode rows are both made from the rows so
+  // far, so that they agree.
+  ASSIGN_OR_RETURN(std::vector<dcfs::Opcode> declared,
+                   dcfs::DeclaredOpcodes(flags.kernel, contexts));
+  ASSIGN_OR_RETURN(std::vector<std::string> opcode_rows,
+                   dcfs::OpRows(flags.kernel, declared, rows));
   rows.push_back(dcfs::IncompleteRow(flags.kernel, rows));
+  rows.insert(rows.end(), opcode_rows.begin(), opcode_rows.end());
   std::ranges::sort(rows);
   return rows;
 }

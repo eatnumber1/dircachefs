@@ -2,7 +2,6 @@
 #include "tools/fuse_extract/opcodes.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -22,13 +21,17 @@
 #include "absl/strings/str_join.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
+#include "clang/AST/DeclBase.h"
+#include "llvm/Support/Casting.h"
 #include "tools/fuse_extract/table.h"
 
 namespace dcfs {
 namespace {
 
-// The largest value a row can show: rows are sorted bytewise on four digits.
-constexpr int64_t kLargestValue = 9999;
+// The largest value a row can show: the rows are sorted bytewise, so the value
+// is right-aligned in a field of ten characters (a space sorts before a digit,
+// and the header declares values up to 436207616, FUSE_INIT_BSWAP_RESERVED).
+constexpr int64_t kLargestValue = 9999999999;
 
 // The text of a hand-built request's row (survey.h, HandBuiltRows).
 constexpr std::string_view kHandBuilt = " not modelled: hand-built request";
@@ -89,12 +92,76 @@ std::optional<int64_t> NamedValue(std::string_view row) {
   return value;
 }
 
-std::string_view StatusOf(const std::array<int, 3> &counts) {
-  int others = counts[1] + counts[2];
-  if (counts[0] > 0) {
+// The rows of one value, by kind.
+struct Counts {
+  int derived = 0;
+  int refused = 0;
+  int hand_built = 0;
+};
+
+std::string_view StatusOf(const Counts &counts) {
+  int others = counts.refused + counts.hand_built;
+  if (counts.derived > 0) {
     return others > 0 ? "derived and others" : "derived only";
   }
   return others > 0 ? "none derived" : "no sender identified";
+}
+
+// The counts of each declared value, from the rows that name it; fails,
+// naming the row, on one that names a value that is not declared.
+absl::StatusOr<absl::btree_map<int64_t, Counts>> CountRows(
+    std::string_view kernel, std::span<const Opcode> declared,
+    std::span<const std::string> rows) {
+  absl::btree_map<int64_t, Counts> counts;
+  for (const Opcode &opcode : declared) {
+    counts[opcode.value] = Counts();
+  }
+  for (const std::string &row : rows) {
+    Send send = SendOf(row);
+    std::optional<int64_t> value = NamedValue(row);
+    if (send == Send::kNone || !value.has_value()) {
+      continue;
+    }
+    auto found = counts.find(*value);
+    if (found == counts.end()) {
+      return absl::FailedPreconditionError(
+          absl::StrCat(kernel, ": a row names opcode ", *value,
+                       ", which is not declared by enum fuse_opcode: ", row));
+    }
+    switch (send) {
+      case Send::kDerived:
+        ++found->second.derived;
+        break;
+      case Send::kRefused:
+        ++found->second.refused;
+        break;
+      case Send::kHandBuilt:
+        ++found->second.hand_built;
+        break;
+      case Send::kNone:
+        break;
+    }
+  }
+  return counts;
+}
+
+// The row of `opcode`, with the other enumerators of its value named.
+std::string RowOf(std::string_view kernel, const Opcode &opcode,
+                  std::span<const Opcode> declared, const Counts &counts) {
+  std::vector<std::string_view> same;
+  for (const Opcode &other : declared) {
+    if (other.value == opcode.value && other.name != opcode.name) {
+      same.push_back(other.name);
+    }
+  }
+  std::string row = absl::StrFormat(
+      "%s op %10d %s | derived=%d refused=%d hand-built=%d | %s", kernel,
+      opcode.value, opcode.name, counts.derived, counts.refused,
+      counts.hand_built, StatusOf(counts));
+  if (!same.empty()) {
+    absl::StrAppend(&row, " | same value as ", absl::StrJoin(same, ", "));
+  }
+  return row;
 }
 
 }  // namespace
@@ -114,9 +181,10 @@ absl::StatusOr<std::vector<Opcode>> DeclaredOpcodes(
     agreed = std::move(opcodes);
   }
   if (!agreed.has_value()) {
-    return absl::FailedPreconditionError(absl::StrCat(
-        kernel, ": no unit defines enum fuse_opcode (include/uapi/linux/"
-                "fuse.h)"));
+    return absl::FailedPreconditionError(
+        absl::StrCat(kernel,
+                     ": no unit defines enum fuse_opcode (include/uapi/linux/"
+                     "fuse.h)"));
   }
   for (const Opcode &opcode : *agreed) {
     if (opcode.value < 0 || opcode.value > kLargestValue) {
@@ -134,42 +202,14 @@ absl::StatusOr<std::vector<Opcode>> DeclaredOpcodes(
 absl::StatusOr<std::vector<std::string>> OpRows(
     std::string_view kernel, std::span<const Opcode> declared,
     std::span<const std::string> rows) {
-  // For each declared value: derived, refused and hand-built rows naming it.
-  absl::btree_map<int64_t, std::array<int, 3>> counts;
-  for (const Opcode &opcode : declared) {
-    counts[opcode.value] = {0, 0, 0};
-  }
-  for (const std::string &row : rows) {
-    Send send = SendOf(row);
-    std::optional<int64_t> value = NamedValue(row);
-    if (send == Send::kNone || !value.has_value()) {
-      continue;
-    }
-    auto found = counts.find(*value);
-    if (found == counts.end()) {
-      return absl::FailedPreconditionError(absl::StrCat(
-          kernel, ": a row names opcode ", *value,
-          ", which is not declared by enum fuse_opcode: ", row));
-    }
-    ++found->second[static_cast<size_t>(send) - 1];
+  absl::StatusOr<absl::btree_map<int64_t, Counts>> counts =
+      CountRows(kernel, declared, rows);
+  if (!counts.ok()) {
+    return counts.status();
   }
   std::vector<std::string> out;
   for (const Opcode &opcode : declared) {
-    const std::array<int, 3> &count = counts[opcode.value];
-    std::vector<std::string_view> same;
-    for (const Opcode &other : declared) {
-      if (other.value == opcode.value && other.name != opcode.name) {
-        same.push_back(other.name);
-      }
-    }
-    std::string row = absl::StrFormat(
-        "%s op %04d %s | derived=%d refused=%d hand-built=%d | %s", kernel,
-        opcode.value, opcode.name, count[0], count[1], count[2],
-        StatusOf(count));
-    if (!same.empty()) {
-      absl::StrAppend(&row, " | same value as ", absl::StrJoin(same, ", "));
-    }
-    out.push_back(std::move(row));
+    out.push_back(RowOf(kernel, opcode, declared, counts->at(opcode.value)));
   }
   return out;
 }

@@ -1863,6 +1863,31 @@ if it is not listed and C is 0; C is above 0 on every pinned kernel
 (escapes, functions refused whole, objects not followed), so today no
 opcode's rows may be called complete, only each row sound.
 
+The table also has one row per opcode the kernel declares (`OpRows`,
+opcodes.cc): the enumerators of `enum fuse_opcode` from the AST of that
+kernel's own include/uapi/linux/fuse.h, each with its counts of derived,
+refused and hand-built rows and a status computed from the counts alone.
+What these rows promise: every opcode the header declares is a line of the
+table, so a kernel upgrade that adds one adds a line, whether or not any
+row names it (the case of a new op sent through an existing shared helper,
+whose send is refused as "`opcode` is a parameter" and names no op); a row
+that names a value the enum does not declare fails generation; the status
+and the counts cannot disagree with the rows, being computed from them.
+What they do not promise: `no sender identified` says no derived, refused
+or hand-built row names the op, not that the kernel never sends it, for a
+row that names no opcode (C) may send any, and a source of fs/fuse the
+config does not build has no row. An opcode the header never declares is
+not seen at all: a send of a value the enum lacks fails generation only if
+a row names it, and a literal sent by an untyped copy is no row. An op's
+meaning (the argument shapes, what the daemon must answer) is not in this
+row; it is only a name and a number the header gives. Two enumerators of one
+value both get a row and say so; CUSE_INIT (4096) and the two reserved
+byte-swapped INIT values (up to 436207616) are kept as declared, and their
+status is computed like any other's.
+`IncompleteRow` is not redundant: its opcode list equals the ops whose
+refused and hand-built counts are not both 0, but it also carries C, which
+no op row can.
+
 The requests the kernel builds by hand, outside `struct fuse_args`
 (dev.c's `fuse_read_interrupt`, `fuse_read_single_forget`,
 `fuse_read_batch_forget`), are found structurally (`HandBuiltRows`,

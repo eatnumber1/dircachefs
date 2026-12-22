@@ -238,6 +238,7 @@ cc_binary(
     deps = [
         ":analysis_lib",
         ":inputs_lib",
+        ":opcodes_lib",
         ":survey_lib",
         ":table_lib",
         "//dcfs/testonly:files",
