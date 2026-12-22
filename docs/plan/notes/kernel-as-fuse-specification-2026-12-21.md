@@ -1439,9 +1439,10 @@ KERNEL FILE:FUNC#N derived | via=CALLEE | op=N[TEXT] | in=A;B | out=A |
 
 where an item is `N[text]` (or `N` when the text is the number),
 `cstr[text]` (strlen+1 of a string the element's value is) or `eq[text]`
-(an integer variable the function never changes); or `FILE:FUNC#N not
-derived: SLOT: REASON [| op=...]`; or `FILE:FUNC not derived: ...` for an
-escape, a refused function or a closure finding (`FILE:VAR` for a
+(an integer variable the function never changes); or
+`FILE:FUNC#N not derived: SLOT: REASON [| op=...]`; or
+`FILE:FUNC not derived: ...` for an escape, a refused function or a
+closure finding (`FILE:VAR` for a
 file-scope initialiser). `#N` is the send's place among the sends of its
 function in source order (`SendSites`).
 
@@ -1487,8 +1488,8 @@ action keyed by the CFG element that performs it:
   `Const`; `strlen(x) + 1`, and `q.len + 1` of a `struct qstr q`, are
   `Strlen1` when the string (x, or q's `name`) is a path of fields from a
   variable the function never changes (`StrlenPlusOne`, `PathOf`), else
-  Top; an integer variable the function never changes is `Eq` (`The
-  unchanged variable`, below); anything else is Top. A conditional
+  Top; an integer variable the function never changes is `Eq` (the
+  unchanged variable, below); anything else is Top. A conditional
   operator is one alternative per arm, each with its condition as a guard
   literal (`Alternatives`). The value is fitted to the field's width; one
   that does not fit is Top (`Fit`).
@@ -1525,8 +1526,8 @@ action keyed by the CFG element that performs it:
 - Reads of any field, and stores to untracked fields, change nothing.
 
 The walk (`Run`, `Transfer`, `Edges`) is a worklist over Clang's CFG built
-once per function (`FactsOfFunction`) with `PruneTriviallyFalseEdges =
-false`, `AddImplicitDtors` on and every statement an element, to a
+once per function (`FactsOfFunction`) with `PruneTriviallyFalseEdges`
+off, `AddImplicitDtors` on and every statement an element, to a
 fixpoint. Branch literals come from `if`, `while`, `for` and `do`
 terminators: the condition's literal on the first edge, its negation on
 the second.
