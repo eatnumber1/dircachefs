@@ -841,10 +841,128 @@ std::string Negated(const std::string &literal) {
   return literal == "opaque" ? literal : absl::StrCat("!(", literal, ")");
 }
 
-// Whether the lvalue `x` is only read: loaded, decayed to a pointer or the
-// base of a member, and what it yields is not stored through by `*` or
-// `[]` (a string's bytes). A copy of the pointer it yields is not followed
-// (design: the inherent list, aliases).
+// Whether `at`, an operand of `parent`, is an operand whose value `parent`
+// consumes without storing through it or keeping it where this function
+// could store through it later unseen by the walk below: a copy (an alias
+// is not followed: design, the inherent list, 9), a direct call's argument
+// (what a callee does is not checked, 9), a comparison or a logical
+// operator, a condition, or an operand of sizeof (not evaluated). A
+// statement's value is ValueOnlyRead's to judge, as it may be a statement
+// expression's.
+bool ConsumesHarmlessly(const Stmt *parent, const Stmt *at) {
+  // `child` is `at`: the walk's nodes are past parentheses (Parent).
+  auto is = [&](const Expr *child) {
+    return child != nullptr && child->IgnoreParens() == at;
+  };
+  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(parent)) {
+    return binary->isComparisonOp() || binary->isLogicalOp() ||
+           (binary->isAssignmentOp() && is(binary->getRHS())) ||
+           (binary->getOpcode() == clang::BO_Comma && is(binary->getLHS()));
+  }
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent)) {
+    return unary->getOpcode() == clang::UO_LNot;
+  }
+  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(parent)) {
+    return call->getDirectCallee() != nullptr && !is(call->getCallee());
+  }
+  if (const auto *cond = llvm::dyn_cast<clang::ConditionalOperator>(parent)) {
+    return is(cond->getCond());
+  }
+  if (const auto *s = llvm::dyn_cast<clang::IfStmt>(parent)) {
+    return is(s->getCond());
+  }
+  if (const auto *s = llvm::dyn_cast<clang::WhileStmt>(parent)) {
+    return is(s->getCond());
+  }
+  if (const auto *s = llvm::dyn_cast<clang::DoStmt>(parent)) {
+    return is(s->getCond());
+  }
+  if (const auto *s = llvm::dyn_cast<clang::ForStmt>(parent)) {
+    return is(s->getCond());
+  }
+  return llvm::isa<clang::ReturnStmt, clang::InitListExpr,
+                   clang::UnaryExprOrTypeTraitExpr>(parent);
+}
+
+// Whether `parent` carries the value `at` on, so that what it yields may
+// still point into the same bytes: a cast, arithmetic, a conditional's arm,
+// a comma's right.
+bool CarriesValue(const Stmt *parent, const Stmt *at) {
+  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(parent)) {
+    return binary->isAdditiveOp() || binary->isMultiplicativeOp() ||
+           binary->isBitwiseOp() || binary->isShiftOp() ||
+           (binary->getOpcode() == clang::BO_Comma &&
+            binary->getRHS()->IgnoreParens() == at);
+  }
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent)) {
+    return unary->getOpcode() == clang::UO_Plus ||
+           unary->getOpcode() == clang::UO_Minus ||
+           unary->getOpcode() == clang::UO_Not;
+  }
+  if (const auto *cond = llvm::dyn_cast<clang::ConditionalOperator>(parent)) {
+    return cond->getCond()->IgnoreParens() != at;
+  }
+  return llvm::isa<clang::CastExpr>(parent);
+}
+
+// Whether `parent` reaches the bytes the value `at` points to: `*at`,
+// `at[i]` or `i[at]`, or `at->f` when a cast or arithmetic made `at`
+// (`->` on the value as loaded names a field, which FieldUnchanged checks
+// by name, from any object).
+bool Dereferences(const Stmt *parent, bool carried) {
+  const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent);
+  const auto *member = llvm::dyn_cast<clang::MemberExpr>(parent);
+  return (unary != nullptr && unary->getOpcode() == clang::UO_Deref) ||
+         llvm::isa<clang::ArraySubscriptExpr>(parent) ||
+         (carried && member != nullptr && member->isArrow());
+}
+
+// Whether the value `value`, loaded or decayed from a path's lvalue, never
+// reaches a store, an increment or an address-of of the bytes it points to
+// in this function (O9). It is followed up through what carries it
+// (CarriesValue) and must end in a harmless consumer (ConsumesHarmlessly,
+// a `->` on the value as loaded, or a dereference that is only loaded);
+// any other parent is not a read: the default is the escape.
+bool ValueOnlyRead(const Expr *value, ASTContext &context) {
+  bool carried = false;
+  const Stmt *at = value;
+  for (;;) {
+    clang::DynTypedNode node = Parent(at, context);
+    if (node.get<VarDecl>() != nullptr) {
+      return true;  // an initialiser: a copy
+    }
+    const Stmt *parent = node.get<Stmt>();
+    const auto *member = llvm::dyn_cast_or_null<clang::MemberExpr>(parent);
+    if (parent == nullptr) {
+      return false;
+    }
+    if (Dereferences(parent, carried)) {
+      return IsLoad(ParentStmt(parent, context));
+    }
+    if (member != nullptr || ConsumesHarmlessly(parent, at)) {
+      return member == nullptr || member->isArrow();
+    }
+    // The last statement of a statement expression is its value, carried
+    // on; any other statement's value is discarded.
+    const auto *block = llvm::dyn_cast<clang::CompoundStmt>(parent);
+    if (block != nullptr && ValueUnused(at, context)) {
+      return true;
+    }
+    if (block != nullptr) {
+      parent = ParentStmt(block, context);
+      if (!llvm::isa_and_nonnull<clang::StmtExpr>(parent)) {
+        return false;
+      }
+    } else if (!CarriesValue(parent, at)) {
+      return false;
+    }
+    carried = true;
+    at = parent;
+  }
+}
+
+// Whether the lvalue `x` is only read: the base of a member, or loaded or
+// decayed to a pointer whose value is only read (ValueOnlyRead).
 bool OnlyRead(const Expr *x, ASTContext &context) {
   const Stmt *parent = ParentStmt(x, context);
   if (llvm::isa_and_nonnull<clang::MemberExpr>(parent)) {
@@ -857,14 +975,7 @@ bool OnlyRead(const Expr *x, ASTContext &context) {
       kind != clang::CK_ArrayToPointerDecay) {
     return false;
   }
-  const Stmt *use = ParentStmt(cast, context);
-  const auto *deref = llvm::dyn_cast_or_null<clang::UnaryOperator>(use);
-  const auto *element = llvm::dyn_cast_or_null<clang::ArraySubscriptExpr>(use);
-  if ((deref != nullptr && deref->getOpcode() == clang::UO_Deref) ||
-      (element != nullptr && element->getBase()->IgnoreParens() == cast)) {
-    return IsLoad(ParentStmt(use, context));
-  }
-  return true;
+  return ValueOnlyRead(cast, context);
 }
 
 // The fields whose stores may change `field`: itself and, when it is a
@@ -1063,6 +1174,14 @@ std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
     string = call->getArg(0);
   } else if (field != nullptr && field->getName() == "len" &&
              OuterRecord(field) == "qstr") {
+    // The length counts the string only while it is the qstr's: a store to
+    // `len`, or to `hash_len` that overlays it (Overlay), from any qstr,
+    // may make it another's.
+    if (!FieldUnchanged(field, f)) {
+      return Top(absl::StrCat("`", Text(e, context),
+                              "`: the function stores the qstr's `len`, or a "
+                              "field that overlays it"));
+    }
     string = Named(member->getBase());
     // The qstr's `name`, the string its len counts: a path through it. The
     // record is the field's, as the base may be the qstr or a pointer to it.
