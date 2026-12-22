@@ -1439,7 +1439,12 @@ absl::Status InvariantChecker::CheckOpenCount(const Bookkeeping &fs) {
     if (OpensAFile(frames_[i].op)) ++opening;
   }
   if (OpenCountHolds(fs, opening)) return absl::OkStatus();
-  return FirstOpenCountViolation(fs, opening);
+  RETURN_IF_ERROR(FirstOpenCountViolation(fs, opening));
+  // The pass over the shared backing files found one that the walk by
+  // inode did not: the view's two ways of reading them disagree.
+  return Violation(kOpenCount,
+                   "the one-pass check found a violation the ordered walk "
+                   "could not name");
 }
 
 absl::Status InvariantChecker::CheckRemoved(const Bookkeeping &fs, InodeId id) {
