@@ -3166,7 +3166,9 @@ cc_library(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
         "@absl//absl/strings",
+        "@absl//absl/synchronization",
     ],
 )
 

@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <ios>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <regex>
@@ -14,6 +16,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -21,6 +24,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "absl/synchronization/mutex.h"
 
 namespace dcfs {
 
@@ -471,26 +475,75 @@ bool ReadsSwitch(std::string_view line, const GuestSwitch &s) {
 
 }  // namespace
 
-// "file:line: reads SWITCH" for each code line of the file that reads one; a
-// comment is not a read. So a line starting with `*` is code in shell (a case
-// pattern) and in C++ (a dereference) alike.
-std::vector<std::string> GuestReads(const fs::path &path, const fs::path &root,
-                                    const std::vector<GuestSwitch> &switches) {
-  bool cxx = IsCxx(path);
+namespace {
+
+// The reads of the text, as GuestReads reports them.
+std::vector<std::string> ReadsOfText(const std::string &text, bool cxx,
+                                     const std::string &name,
+                                     const std::vector<GuestSwitch> &switches) {
   std::vector<std::string> reads;
-  std::ifstream in(path);
-  std::string raw;
   bool in_block = false;
-  for (int number = 1; std::getline(in, raw); ++number) {
+  int number = 0;
+  for (std::string_view raw : absl::StrSplit(text, '\n')) {
+    ++number;
     std::string_view line = absl::StripLeadingAsciiWhitespace(raw);
     if (IsComment(line, cxx, &in_block)) continue;
     for (const GuestSwitch &s : switches) {
       if (ReadsSwitch(line, s)) {
-        reads.push_back(absl::StrCat(path.lexically_relative(root).string(),
-                                     ":", number, " reads ", s.name));
+        reads.push_back(absl::StrCat(name, ":", number, " reads ", s.name));
       }
     }
   }
+  return reads;
+}
+
+// What identifies the switches of a call: every field of every switch.
+std::string SwitchesKey(const std::vector<GuestSwitch> &switches) {
+  std::string key;
+  for (const GuestSwitch &s : switches) {
+    absl::StrAppend(&key, s.name, "\1", s.regex, "\1");
+    for (std::string_view word : s.words) absl::StrAppend(&key, word, "\2");
+    key.push_back('\3');
+  }
+  return key;
+}
+
+}  // namespace
+
+// "file:line: reads SWITCH" for each code line of the file that reads one; a
+// comment is not a read. So a line starting with `*` is code in shell (a case
+// pattern) and in C++ (a dereference) alike.
+//
+// The result is a function of the path, the root, the switches and the text
+// of the file, so it is kept with the text it was made from: a guest test
+// links the same shared files as hundreds of others, and the file is read
+// again each time but parsed once. A file that changed is parsed again, so no
+// entry is ever stale.
+std::vector<std::string> GuestReads(const fs::path &path, const fs::path &root,
+                                    const std::vector<GuestSwitch> &switches) {
+  // As before the memo, a file that can't be read reads no switch.
+  std::ifstream in(path, std::ios::binary);
+  std::string text{std::istreambuf_iterator<char>(in),
+                   std::istreambuf_iterator<char>()};
+  struct Entry {
+    std::string text;
+    std::vector<std::string> reads;
+  };
+  std::string key = absl::StrCat(path.string(), "\4", root.string(), "\4",
+                                 SwitchesKey(switches));
+  static absl::Mutex mutex;
+  static auto *const kMemo = new absl::flat_hash_map<std::string, Entry>();
+  {
+    absl::MutexLock lock(mutex);
+    if (auto found = kMemo->find(key);
+        found != kMemo->end() && found->second.text == text) {
+      return found->second.reads;
+    }
+  }
+  std::vector<std::string> reads = ReadsOfText(
+      text, IsCxx(path), path.lexically_relative(root).string(), switches);
+  absl::MutexLock lock(mutex);
+  (*kMemo)[key] = Entry{.text = std::move(text), .reads = reads};
   return reads;
 }
 

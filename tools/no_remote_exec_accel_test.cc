@@ -267,6 +267,36 @@ TEST_F(FixtureTest, ACaseOrDereferenceStartingWithStarIsCode) {
               SizeIs(1));
 }
 
+// GuestReads keeps its result per path, root, switches and text of the file.
+TEST_F(FixtureTest, GuestReadsGivesTheSameResultOnRepeat) {
+  Check({{"a.sh", "x=$DCFS_FORCE_TCG\n"}}, ShCase());
+  std::string file = absl::StrCat(root_.string(), "/t/a.sh");
+  std::vector<std::string> first =
+      dcfs::GuestReads(file, root_, GuestSwitches());
+  EXPECT_THAT(first, ElementsAre("t/a.sh:1 reads DCFS_FORCE_TCG"));
+  EXPECT_EQ(dcfs::GuestReads(file, root_, GuestSwitches()), first);
+}
+
+TEST_F(FixtureTest, GuestReadsOfAFileThatChangedAreOfItsNewText) {
+  std::string file = absl::StrCat(root_.string(), "/t/a.sh");
+  Check({{"a.sh", "x=$DCFS_FORCE_TCG\n"}}, ShCase());
+  EXPECT_THAT(dcfs::GuestReads(file, root_, GuestSwitches()), SizeIs(1));
+  Check({{"a.sh", "x=1\ny=$DCFS_ACCEL\n"}}, ShCase());
+  EXPECT_THAT(dcfs::GuestReads(file, root_, GuestSwitches()),
+              ElementsAre("t/a.sh:2 reads DCFS_ACCEL"));
+}
+
+TEST_F(FixtureTest, GuestReadsOfADifferentSwitchSetAreItsOwn) {
+  Check({{"a.sh", "x=$DCFS_FORCE_TCG\ny=$DCFS_ACCEL\n"}}, ShCase());
+  std::string file = absl::StrCat(root_.string(), "/t/a.sh");
+  std::vector<dcfs::GuestSwitch> only_accel = {
+      {.name = "DCFS_ACCEL", .words = {"DCFS_ACCEL"}}};
+  EXPECT_THAT(dcfs::GuestReads(file, root_, GuestSwitches()), SizeIs(2));
+  EXPECT_THAT(dcfs::GuestReads(file, root_, only_accel),
+              ElementsAre("t/a.sh:2 reads DCFS_ACCEL"));
+  EXPECT_THAT(dcfs::GuestReads(file, root_, GuestSwitches()), SizeIs(2));
+}
+
 TEST_F(FixtureTest, AHashLineIsCodeInCxx) {
   EXPECT_THAT(Check({{"a.cc", "#include <cpuid.h>\n"}}, CcCase()), SizeIs(1));
 }
