@@ -570,8 +570,10 @@ class Walk final : public clang::ConstDynamicRecursiveASTVisitor {
 
   bool Check(KindTable table, unsigned kind, std::string_view noun,
              llvm::StringRef name) {
-    return IsListed(listed_, table, kind) ||
-           Refuse(absl::StrCat(noun, std::string_view(name)));
+    if (IsListed(listed_, table, kind)) {
+      return true;
+    }
+    return Refuse(absl::StrCat(noun, std::string_view(name)));
   }
 
   template <typename Attrs>
