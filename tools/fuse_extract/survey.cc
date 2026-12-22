@@ -375,6 +375,26 @@ std::string Unguarded(const StageStores &stage, ASTContext &context) {
   return "";
 }
 
+// What the row of the stage `f` says of it (CompatRows).
+std::string CompatOf(const FunctionDecl *f, ASTContext &context) {
+  if (std::optional<std::string> why = UnlistedKind(f, EngineKinds())) {
+    return absl::StrCat("not derived: ", *why);
+  }
+  MinorTests tests(context);
+  tests.TraverseDecl(f);
+  if (!tests.OnlyLessThan() || tests.thresholds.empty()) {
+    return "not derived: minor is used other than as `minor < N`";
+  }
+  // The minors say when the stage rewrites only if it rewrites nothing
+  // outside their tests.
+  StageStores stores(context);
+  stores.TraverseDecl(f);
+  if (std::string why = Unguarded(stores, context); !why.empty()) {
+    return absl::StrCat("unconditional: ", why);
+  }
+  return absl::StrCat("minor < ", absl::StrJoin(tests.thresholds, ";"));
+}
+
 bool IsHeaderOpcode(const clang::FieldDecl *field) {
   return field->getName() == "opcode" &&
          field->getParent()->getName() == "fuse_in_header";
@@ -591,26 +611,8 @@ std::vector<std::string> CompatRows(std::string_view kernel,
           f->getName().str() != stage) {
         continue;
       }
-      std::string where = absl::StrCat(kernel, " ", Where(f, root), " compat ");
-      if (std::optional<std::string> why = UnlistedKind(f, EngineKinds())) {
-        return {absl::StrCat(where, "not derived: ", *why)};
-      }
-      MinorTests tests(*context);
-      tests.TraverseDecl(const_cast<FunctionDecl *>(f));
-      if (!tests.OnlyLessThan() || tests.thresholds.empty()) {
-        return {absl::StrCat(where,
-                             "not derived: minor is used other than as "
-                             "`minor < N`")};
-      }
-      // The minors say when the stage rewrites only if it rewrites nothing
-      // outside their tests.
-      StageStores stores(*context);
-      stores.TraverseDecl(const_cast<FunctionDecl *>(f));
-      if (std::string why = Unguarded(stores, *context); !why.empty()) {
-        return {absl::StrCat(where, "unconditional: ", why)};
-      }
-      return {absl::StrCat(where, "minor < ",
-                           absl::StrJoin(tests.thresholds, ";"))};
+      return {absl::StrCat(kernel, " ", Where(f, root), " compat ",
+                           CompatOf(f, *context))};
     }
   }
   return {absl::StrCat(kernel, " compat not derived: ", stage,

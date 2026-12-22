@@ -19,6 +19,7 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_set",

@@ -1580,7 +1580,9 @@ Nothing else is taken: a function with a kind in no table is one row,
 list: KIND NAME", its objects escape, and a unit with an option in no table
 fails the run (`UnlistedKind`, `UnlistedInCfg`, `UnlistedOption`;
 `FactsOfFunction`, `Engine::Rows`, `KernelRows`). A kind Clang gains is in
-no table.
+no table. The options are compared as the flags Clang's frontend writes for
+them (`CompilerInvocation::getCC1CommandLine`) with those of GNU C11 alone,
+so an option Clang gains is seen, if it is one a flag gives.
 
 *What is checked.* Every function with a body and every variable at file
 scope, in every unit, headers of the whole kernel included, and of every

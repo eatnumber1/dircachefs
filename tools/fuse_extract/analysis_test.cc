@@ -1006,11 +1006,11 @@ long cleanup(void) {
 // computed goto are not listed, and an asm goto is no terminator that is,
 // which refuses the function's objects (S2, step 3).
 TEST(AnalysisTest, JumpsTheCfgDoesNotModelRefuseTheFunction) {
-  std::vector<std::string> rows =
-      AllOf({NotListedRows("resumed", "save_context", "attribute ReturnsTwice"),
-             NotListedRows("computed", "&&send", "statement AddrLabelExpr"),
-             Escaped("asmgoto", NotListed("asm goto(\"\" :::: out)",
-                                          "CFG terminator GCCAsmStmt"))});
+  std::vector<std::string> rows = AllOf(
+      {NotListedRows("resumed", "save_context", "attribute returns_twice"),
+       NotListedRows("computed", "&&send", "statement AddrLabelExpr"),
+       Escaped("asmgoto", NotListed("asm goto(\"\" :::: out)",
+                                    "CFG terminator GCCAsmStmt"))});
   EXPECT_THAT(RowsOf(R"(
 __attribute__((returns_twice)) int save_context(void);
 long resumed(struct fuse_mount *fm) {

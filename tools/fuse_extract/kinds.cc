@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,6 +14,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
@@ -29,11 +31,13 @@
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/AttrKinds.h"
 #include "clang/Basic/Builtins.h"
-#include "clang/Basic/LangOptions.h"
-#include "clang/Basic/LangStandard.h"
+#include "clang/Basic/Diagnostic.h"
+#include "clang/Basic/DiagnosticIDs.h"
+#include "clang/Basic/DiagnosticOptions.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/TypeTraits.h"
+#include "clang/Frontend/CompilerInvocation.h"
 #include "clang/Lex/Lexer.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Casting.h"
@@ -54,10 +58,7 @@ using clang::Builtin::ID;
 // otherwise. A line is added only with that place written: a kind the
 // analysis treats by its default (an escape, Top, a refusal) says so, and the
 // default is then the handling.
-struct Line {
-  unsigned kind;
-  std::string_view handled;
-};
+using Line = std::pair<unsigned, std::string_view>;
 
 constexpr auto kDeclarations = std::to_array<Line>({
     {Decl::Function, "analysed when it has a body; else a callee with none"},
@@ -377,74 +378,44 @@ constexpr auto kCfgTerminators = std::to_array<Line>({
     {Stmt::BinaryConditionalOperatorClass, "Edges, with no guard"},
 });
 
-// The options of LangOptions.def, by place, by name and by value.
-enum Option : unsigned {
-#define LANGOPT(Name, Bits, Default, Compatibility, Description) kOption##Name,
-#include "clang/Basic/LangOptions.def"
-};
-constexpr auto kOptionNames = std::to_array<std::string_view>({
-#define LANGOPT(Name, Bits, Default, Compatibility, Description) #Name,
-#include "clang/Basic/LangOptions.def"
-});
-std::vector<unsigned> OptionValues(const clang::LangOptions &options) {
-  return {
-#define LANGOPT(Name, Bits, Default, Compatibility, Description) options.Name,
-#define ENUM_LANGOPT(Name, Type, Bits, Default, Compatibility, Description) \
-  static_cast<unsigned>(options.get##Name()),
-#include "clang/Basic/LangOptions.def"
-  };
-}
-
-// The options that may differ from GNU C11's defaults: those the kernel's
-// command lines set, with why no rule of the analysis depends on them. An
+// The options that may differ from GNU C11's, by the flag of Clang's own
+// frontend that says so (OptionsOf): those the kernel's command lines and
+// Clang's driver set, with why no rule of the analysis depends on them. An
 // extension of C is a kind of node, listed or not.
-constexpr auto kLanguageOptions = std::to_array<Line>({
-    {kOptionCharIsSigned, "IsSigned asks the type: Char_S or Char_U"},
-    {kOptionWCharSize, "wchar_t is a typedef of an integer in C"},
-    {kOptionWCharIsSigned, "wchar_t is a typedef of an integer in C"},
-    {kOptionDeferTS, "DeferStmt is not listed"},
-    {kOptionSignedOverflowBehavior, "Fit takes no value past the field's"},
-    {kOptionPointerOverflowDefined, "no pointer's value is derived"},
-    {kOptionStrictFlexArraysLevel, "FieldUse takes the bound declared"},
-    {kOptionTrivialAutoVarInit, "InitialFields: no initialiser is Top"},
-    {kOptionMaxBitIntWidth, "a limit; _BitInt is not listed"},
-    {kOptionGNUCVersion, "the preprocessor's __GNUC__"},
-    {kOptionMicrosoftExt,
-     "anonymous tagged members; its other nodes are not "
-     "listed"},
-    {kOptionAsmBlocks, "MSAsmStmt is not listed"},
-    {kOptionDeclSpecKeyword, "an attribute, listed or not"},
-    {kOptionExperimentalLateParseAttributes, "an attribute, listed or not"},
-    {kOptionFunctionAlignment, "where code is placed"},
-    {kOptionPICLevel, "where code is placed"},
-    {kOptionPIE, "where code is placed"},
-    {kOptionComplexRange, "_Complex is not listed"},
-    {kOptionDefaultFPContractMode, "no floating value is derived"},
-    {kOptionConvergentFunctions, "a promise to the optimiser"},
-    {kOptionBracketDepth, "a limit of the parser"},
-    {kOptionObjCDefaultSynthProperties, "Objective-C's: not plain C"},
-    {kOptionRTTI, "C++'s: not plain C"},
-    {kOptionRTTIData, "C++'s: not plain C"},
-    {kOptionModulesSearchAll, "C++ modules': not plain C"},
-    {kOptionSkipODRCheckInGMF, "C++ modules': not plain C"},
-});
-
-// Clang's name of an attribute.
-constexpr auto kAttributeNames = std::to_array<std::string_view>({
-#define ATTR(Name) #Name,
-#include "clang/Basic/AttrList.inc"
+using OptionLine = std::pair<std::string_view, std::string_view>;
+constexpr auto kLanguageOptions = std::to_array<OptionLine>({
+    {"-fno-signed-char", "IsSigned asks the type: Char_S or Char_U"},
+    {"-fno-signed-wchar", "wchar_t is a typedef of an integer in C"},
+    {"-fwchar-type", "wchar_t is a typedef of an integer in C"},
+    {"-fwrapv", "Fit takes no value past the field's"},
+    {"-fwrapv-pointer", "no pointer's value is derived"},
+    {"-fstrict-flex-arrays", "FieldUse takes the bound declared"},
+    {"-ftrivial-auto-var-init", "InitialFields: no initialiser is Top"},
+    {"-fgnuc-version", "the preprocessor's __GNUC__"},
+    {"-fms-extensions",
+     "anonymous tagged members, and nodes and attributes, "
+     "listed or not"},
+    {"-fexperimental-late-parse-attributes", "an attribute, listed or not"},
+    {"-fdefer-ts", "DeferStmt is not listed"},
+    {"-ffp-contract", "no floating type is listed"},
+    {"-fmath-errno", "the errno of the math library"},
+    {"-function-alignment", "where code is placed"},
+    {"-pic-level", "where code is placed"},
+    {"-pic-is-pie", "where code is placed"},
+    {"-fdirect-access-external-data", "how an address is loaded"},
+    {"-fskip-odr-check-in-gmf", "C++ modules': not C"},
 });
 
 template <size_t kSize>
 void Add(ListedKinds &kinds, KindTable table,
          const std::array<Line, kSize> &lines) {
-  for (const Line &line : lines) {
-    kinds[static_cast<size_t>(table)].insert(line.kind);
+  for (const auto &[kind, handled] : lines) {
+    kinds.kinds[static_cast<size_t>(table)].insert(kind);
   }
 }
 
 bool IsListed(const ListedKinds &listed, KindTable table, unsigned kind) {
-  return listed[static_cast<size_t>(table)].contains(kind);
+  return listed.kinds[static_cast<size_t>(table)].contains(kind);
 }
 
 std::string Text(const Stmt *s, const clang::ASTContext &context) {
@@ -460,6 +431,23 @@ std::string Text(const Stmt *s, const clang::ASTContext &context) {
 std::string NotListed(std::string_view text, std::string_view kind) {
   return absl::StrCat("`", text,
                       "` is of a kind the analysis does not list: ", kind);
+}
+
+// The flags of Clang's frontend that start `invocation`, each with its value,
+// sorted. Clang writes them itself, every option of a compilation: its module
+// cache starts compilations from what it writes (CompilerInvocation.h,
+// generateCC1CommandLine).
+std::vector<std::string> FlagsOf(const clang::CompilerInvocation &invocation) {
+  std::vector<std::string> flags;
+  for (std::string &argument : invocation.getCC1CommandLine()) {
+    if (absl::StartsWith(argument, "-")) {
+      flags.push_back(std::move(argument));
+    } else {
+      absl::StrAppend(&flags.back(), " ", argument);
+    }
+  }
+  absl::c_sort(flags);
+  return flags;
 }
 
 // The walk of UnlistedKind, by Clang's own visitor over the whole
@@ -491,8 +479,11 @@ class Walk final : public clang::ConstDynamicRecursiveASTVisitor {
   }
 
   bool VisitAttr(const clang::Attr *attr) override {
-    return Check(KindTable::kAttribute, attr->getKind(), "attribute ",
-                 kAttributeNames[attr->getKind()]);
+    // One Clang adds itself has no spelling.
+    std::string name = attr->isImplicit()
+                           ? absl::StrCat("implicit ", attr->getKind())
+                           : attr->getSpelling();
+    return Check(KindTable::kAttribute, attr->getKind(), "attribute ", name);
   }
 
   bool VisitTypeLoc(clang::TypeLoc loc) override {
@@ -578,12 +569,8 @@ class Walk final : public clang::ConstDynamicRecursiveASTVisitor {
 
   template <typename Attrs>
   bool Attributes(const Attrs &attrs) {
-    for (const clang::Attr *attr : attrs) {
-      if (!VisitAttr(attr)) {
-        return false;
-      }
-    }
-    return true;
+    return absl::c_all_of(
+        attrs, [this](const clang::Attr *attr) { return VisitAttr(attr); });
   }
 
   // The type `written` and every type it is made of but a record's fields,
@@ -668,7 +655,9 @@ const ListedKinds &EngineKinds() {
     Add(kinds, KindTable::kBuiltinFunction, kBuiltinFunctions);
     Add(kinds, KindTable::kCfgElement, kCfgElements);
     Add(kinds, KindTable::kCfgTerminator, kCfgTerminators);
-    Add(kinds, KindTable::kLanguageOption, kLanguageOptions);
+    for (const auto &[flag, handled] : kLanguageOptions) {
+      kinds.options.emplace(flag);
+    }
     return kinds;
   }());
   return *kKinds;
@@ -719,21 +708,33 @@ std::optional<std::string> UnlistedInCfg(const clang::CFG *cfg,
 
 std::optional<std::string> UnlistedOption(const clang::ASTContext &context,
                                           const ListedKinds &listed) {
-  clang::LangOptions plain;
-  std::vector<std::string> includes;
-  clang::LangOptions::setLangDefaults(
-      plain, clang::Language::C, context.getTargetInfo().getTriple(), includes,
-      clang::LangStandard::lang_gnu11);
-  std::vector<unsigned> expected = OptionValues(plain);
-  std::vector<unsigned> given = OptionValues(context.getLangOpts());
-  for (unsigned option = 0; option < given.size(); ++option) {
-    if (given[option] != expected[option] &&
-        !IsListed(listed, KindTable::kLanguageOption, option)) {
-      return NotListed(absl::StrCat(kOptionNames[option], "=", given[option]),
-                       "language option");
-    }
+  // A compilation of GNU C11 for the same target, which gives its options,
+  // and then those of the unit in the place of its own.
+  clang::DiagnosticOptions reporting;
+  clang::IgnoringDiagConsumer remarks;  // an asserting Clang's, of what it does
+  clang::DiagnosticsEngine diagnostics(clang::DiagnosticIDs::create(),
+                                       reporting, &remarks,
+                                       /*ShouldOwnClient=*/false);
+  std::string triple = context.getTargetInfo().getTriple().str();
+  clang::CompilerInvocation invocation;
+  clang::CompilerInvocation::CreateFromArgs(
+      invocation, {"-triple", triple.c_str(), "-x", "c", "-std=gnu11"},
+      diagnostics);
+  std::vector<std::string> expected = FlagsOf(invocation);
+  invocation.getLangOpts() = context.getLangOpts();
+  std::vector<std::string> given = FlagsOf(invocation);
+  // What one has and the other lacks: a flag given, or a default turned off.
+  std::vector<std::string> different;
+  absl::c_set_symmetric_difference(given, expected,
+                                   std::back_inserter(different));
+  auto unlisted = absl::c_find_if(different, [&](std::string_view option) {
+    std::string_view flag = option.substr(0, option.find_first_of("= "));
+    return !listed.options.contains(flag);
+  });
+  if (unlisted == different.end()) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  return NotListed(*unlisted, "language option");
 }
 
 bool MayHold(clang::QualType type, std::string_view name) {
@@ -741,19 +742,22 @@ bool MayHold(clang::QualType type, std::string_view name) {
   while (!work.empty()) {
     const Type *t = work.back();
     work.pop_back();
-    const clang::RecordDecl *record = t->getAsRecordDecl();
     if (t->isScalarType()) {
       continue;  // a number or an address
     }
-    if (const auto *atomic = llvm::dyn_cast<clang::AtomicType>(t)) {
-      work.push_back(atomic->getValueType()->getUnqualifiedDesugaredType());
-    } else if (!IsListed(EngineKinds(), KindTable::kType, t->getTypeClass())) {
+    const clang::RecordDecl *record = t->getAsRecordDecl();
+    const auto *atomic = llvm::dyn_cast<clang::AtomicType>(t);
+    bool unknown =
+        atomic == nullptr &&
+        !IsListed(EngineKinds(), KindTable::kType, t->getTypeClass());
+    if (unknown ||
+        (record != nullptr && std::string_view(record->getName()) == name)) {
       return true;
+    }
+    if (atomic != nullptr) {
+      work.push_back(atomic->getValueType()->getUnqualifiedDesugaredType());
     } else if (const clang::ArrayType *array = t->getAsArrayTypeUnsafe()) {
       work.push_back(array->getElementType()->getUnqualifiedDesugaredType());
-    } else if (record != nullptr &&
-               std::string_view(record->getName()) == name) {
-      return true;
     } else if (record != nullptr) {
       for (const clang::FieldDecl *field :
            record->getDefinitionOrSelf()->fields()) {

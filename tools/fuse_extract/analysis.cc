@@ -789,6 +789,8 @@ class Engine {
   void RowsOfRoot(const std::string &where, const FunctionDecl *f,
                   const VarDecl *var, const std::vector<const Stmt *> &sites,
                   absl::btree_set<std::string> &rows);
+  void RowsOfFunction(const std::string &where, const FunctionDecl *f,
+                      absl::btree_set<std::string> &rows);
 
   std::span<ASTContext *const> units_;
   const SliceOptions &options_;
@@ -2630,36 +2632,49 @@ std::vector<std::string> WholeSites(const absl::btree_set<std::string> &rows) {
   return {whole.begin(), whole.end()};
 }
 
+// The rows of `f`, which has a body. Every declaration of every unit is
+// looked up, here and in RowsOfDeclaration (design, "Every kind is listed"),
+// so the rules meet a kind they were not written for only in one that has the
+// row that says so.
+void Engine::RowsOfFunction(const std::string &where, const FunctionDecl *f,
+                            absl::btree_set<std::string> &rows) {
+  if (const std::optional<std::string> &why = FactsOf(f).unlisted) {
+    rows.insert(absl::StrCat(
+        where, " not derived: the function is not analysed: ", *why));
+  }
+  std::vector<const Stmt *> sites = SendSites(f);
+  for (const VarDecl *var : Roots(f)) {
+    RowsOfRoot(where, f, var, sites, rows);
+  }
+  ClosureRows(where, f, sites, rows);
+}
+
+// The rows of `decl`, a declaration at file scope that runs no code.
+void RowsOfDeclaration(const std::string &where, const clang::Decl *decl,
+                       ASTContext &context,
+                       absl::btree_set<std::string> &rows) {
+  if (std::optional<std::string> why = UnlistedKind(decl, EngineKinds())) {
+    rows.insert(
+        absl::StrCat(where, " not derived: it is not analysed: ", *why));
+  }
+  if (const auto *var = llvm::dyn_cast<VarDecl>(decl)) {
+    // A file-scope initialiser may set a request's args (D6).
+    RequestRows(where, nullptr, NodesOf(var), {}, context, rows);
+  }
+}
+
 std::vector<std::string> Engine::Rows(std::string_view kernel,
                                       std::string_view root) {
   absl::btree_set<std::string> rows;
   for (ASTContext *context : units_) {
     for (const clang::Decl *decl : context->getTranslationUnitDecl()->decls()) {
       const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
-      bool body = f != nullptr && f->doesThisDeclarationHaveABody();
       std::string where = absl::StrCat(kernel, " ", Where(decl, root));
-      // Every declaration of every unit is looked up (design, "Every kind is
-      // listed"), so the rules below meet no kind they were not written for
-      // but in one that has this row.
-      if (const std::optional<std::string> why =
-              body ? FactsOf(f).unlisted : UnlistedKind(decl, EngineKinds())) {
-        rows.insert(absl::StrCat(
-            where, " not derived: ",
-            body ? "the function is not analysed: " : "it is not analysed: ",
-            *why));
+      if (f != nullptr && f->doesThisDeclarationHaveABody()) {
+        RowsOfFunction(where, f, rows);
+      } else {
+        RowsOfDeclaration(where, decl, *context, rows);
       }
-      if (const auto *var = llvm::dyn_cast<VarDecl>(decl)) {
-        // A file-scope initialiser may set a request's args (D6).
-        RequestRows(where, nullptr, NodesOf(var), {}, *context, rows);
-      }
-      if (!body) {
-        continue;
-      }
-      std::vector<const Stmt *> sites = SendSites(f);
-      for (const VarDecl *var : Roots(f)) {
-        RowsOfRoot(where, f, var, sites, rows);
-      }
-      ClosureRows(where, f, sites, rows);
     }
   }
   AddressTakenRows(kernel, root, rows);

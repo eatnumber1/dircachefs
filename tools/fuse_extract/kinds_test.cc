@@ -82,18 +82,10 @@ std::optional<std::string> UnlistedIn(clang::ASTUnit &unit,
 // The type of an expression, a type a typedef or a pointer hides, the
 // operand of a sizeof and an attribute of a name are reached too.
 TEST(KindsTest, AKindInNoTableIsRefused) {
-  struct Form {
-    std::string_view code;
-    std::string_view kind;
-    std::vector<std::string> arguments = {"-std=gnu11"};
-  };
-  for (const auto &[code, kind, arguments] : std::vector<Form>{
-           {"#pragma comment(lib, \"m\")",
-            "declaration PragmaComment",
-            {"-std=gnu11", "-fms-extensions"}},
-           {"void f(int *p) { _Defer *p = 1; }",
-            "statement DeferStmt",
-            {"-std=gnu11", "-Xclang", "-fdefer-ts"}},
+  using Form = std::pair<std::string_view, std::string_view>;
+  for (const auto &[code, kind] : std::vector<Form>{
+           {"#pragma comment(lib, \"m\")", "declaration PragmaComment"},
+           {"void f(int *p) { _Defer *p = 1; }", "statement DeferStmt"},
            {"void f(void *p) { goto *p; l: p = &&l; }",
             "statement IndirectGotoStmt"},
            {"void *f(void) { l: return &&l; }", "statement AddrLabelExpr"},
@@ -111,8 +103,7 @@ TEST(KindsTest, AKindInNoTableIsRefused) {
             "type BitInt"},
            {"typedef int matrix __attribute__((matrix_type(2, 2)));\n"
             "void f(matrix *p) {}",
-            "type ConstantMatrix",
-            {"-std=gnu11", "-fenable-matrix"}},
+            "type ConstantMatrix"},
            {"typedef int four __attribute__((vector_size(16)));\n"
             "void f(four *p) {}",
             "type Vector"},
@@ -121,26 +112,28 @@ TEST(KindsTest, AKindInNoTableIsRefused) {
            {"void f(int __attribute__((address_space(3))) *p) {}",
             "type Attributed"},
            {"void f(float *p) {}", "builtin type float"},
-           {"__attribute__((weak)) void f(void) {}", "attribute Weak"},
+           {"__attribute__((weak)) void f(void) {}", "attribute weak"},
            {"__attribute__((returns_twice)) int g(void);\n"
             "int f(void) { return g(); }",
-            "attribute ReturnsTwice"},
+            "attribute returns_twice"},
+           {"typedef int pid_t; pid_t vfork(void);\n"
+            "int f(void) { return vfork(); }",
+            "attribute implicit "},
            {"struct s { int n; } __attribute__((may_alias));\n"
             "void f(struct s **p) {}",
-            "attribute MayAlias"},
+            "attribute may_alias"},
            {"typedef int loose __attribute__((may_alias)); void f(loose *p) {}",
-            "attribute MayAlias"},
+            "attribute may_alias"},
            {"struct s { int n __attribute__((deprecated)); };\n"
             "int f(struct s *p) { return p->n; }",
-            "attribute Deprecated"},
+            "attribute deprecated"},
            {"int f(int n) { __attribute__((nomerge)) f(n); return n; }",
-            "attribute NoMerge"},
+            "attribute nomerge"},
            {"int *f(int *p) { return __builtin_launder(p); }",
-            "builtin function __builtin_launder"},
-           {"bool f() { return __is_void(int); }",
-            "type trait __is_void",
-            {"-xc++"}}}) {
-    std::unique_ptr<clang::ASTUnit> unit = Parse(code, arguments);
+            "builtin function __builtin_launder"}}) {
+    std::unique_ptr<clang::ASTUnit> unit =
+        Parse(code, {"-std=gnu11", "-fms-extensions", "-fenable-matrix",
+                     "-Xclang", "-fdefer-ts"});
     ASSERT_NE(unit, nullptr);
     EXPECT_THAT(UnlistedInDeclarations(*unit, EngineKinds()),
                 Optional(HasSubstr(absl::StrCat("does not list: ", kind))))
@@ -151,13 +144,19 @@ TEST(KindsTest, AKindInNoTableIsRefused) {
 // Two refusals that another, of the node around them, comes before: a
 // qualifier but const, volatile and restrict, which Clang writes with sugar
 // of its own, and an operator of C++, C's being listed. With a line for the
-// node around it each is refused still.
+// node around it each is refused still. So is a type trait of C++, C having
+// one.
 TEST(KindsTest, AKindInsideAnotherIsRefusedByItself) {
   ListedKinds listed = EngineKinds();
-  listed[static_cast<size_t>(KindTable::kType)].insert(
+  listed.kinds[static_cast<size_t>(KindTable::kType)].insert(
       {clang::Type::Attributed, clang::Type::MemberPointer});
-  listed[static_cast<size_t>(KindTable::kDeclaration)].insert(
+  listed.kinds[static_cast<size_t>(KindTable::kDeclaration)].insert(
       clang::Decl::CXXRecord);
+  std::unique_ptr<clang::ASTUnit> trait =
+      Parse("bool f() { return __is_void(int); }", {"-xc++"});
+  ASSERT_NE(trait, nullptr);
+  EXPECT_THAT(UnlistedInDeclarations(*trait, listed),
+              Optional(HasSubstr("does not list: type trait __is_void")));
   std::unique_ptr<clang::ASTUnit> qualified = Parse(
       "void f(int __attribute__((address_space(3))) *p) {}", {"-std=gnu11"});
   ASSERT_NE(qualified, nullptr);
@@ -172,14 +171,17 @@ TEST(KindsTest, AKindInsideAnotherIsRefusedByItself) {
 }
 
 // An option no line names is refused with its value, whatever the unit
-// holds: later C, another language, and an extension of C.
+// holds: later C, another language, an extension of C, and a default of the
+// language turned off.
 TEST(KindsTest, AnOptionInNoTableIsRefused) {
   for (const auto &[arguments, option] :
        std::vector<std::pair<std::vector<std::string>, std::string_view>>{
-           {{"-std=gnu17"}, "C17=1"},
-           {{"-std=gnu11", "-fenable-matrix"}, "MatrixTypes=1"},
-           {{"-std=gnu11", "-fblocks"}, "Blocks=1"},
-           {{"-std=gnu11", "-fpascal-strings"}, "PascalStrings=1"}}) {
+           {{"-std=gnu17"}, "-std=gnu11"},
+           {{"-xobjective-c", "-std=gnu11"},
+            "-fobjc-encode-cxx-class-template-spec"},
+           {{"-std=gnu11", "-fpascal-strings"}, "-fpascal-strings"},
+           {{"-std=gnu11", "-fblocks"}, "-fblocks"},
+           {{"-std=gnu11", "-fno-gnu-keywords"}, "-fno-gnu-keywords"}}) {
     std::unique_ptr<clang::ASTUnit> unit = Parse("int x;", arguments);
     ASSERT_NE(unit, nullptr);
     EXPECT_THAT(UnlistedOption(unit->getASTContext(), EngineKinds()),
@@ -374,12 +376,19 @@ TEST(KindsTest, AKindWhoseLineIsGoneIsRefused) {
   }
   std::vector<std::string> unused;
   for (size_t table = 0; table < kKindTables; ++table) {
-    for (unsigned kind : EngineKinds()[table]) {
+    for (unsigned kind : EngineKinds().kinds[table]) {
       ListedKinds listed = EngineKinds();
-      listed[table].erase(kind);
+      listed.kinds[table].erase(kind);
       if (!UnlistedIn(*units[0], listed) && !UnlistedIn(*units[1], listed)) {
         unused.push_back(absl::StrCat("table ", table, " kind ", kind));
       }
+    }
+  }
+  for (const std::string &option : EngineKinds().options) {
+    ListedKinds listed = EngineKinds();
+    listed.options.erase(option);
+    if (!UnlistedIn(*units[0], listed) && !UnlistedIn(*units[1], listed)) {
+      unused.push_back(option);
     }
   }
   EXPECT_THAT(unused, IsEmpty());

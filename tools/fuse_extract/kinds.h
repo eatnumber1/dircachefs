@@ -41,12 +41,15 @@ enum class KindTable : size_t {
   kBuiltinFunction,  // clang::Builtin::ID
   kCfgElement,       // clang::CFGElement::Kind
   kCfgTerminator,    // clang::Stmt::StmtClass
-  kLanguageOption,   // the options of clang/Basic/LangOptions.def, in order
 };
-inline constexpr size_t kKindTables = 14;
+inline constexpr size_t kKindTables = 13;
 
-// The kinds listed, as each table's enumerators.
-using ListedKinds = std::array<absl::flat_hash_set<unsigned>, kKindTables>;
+// The kinds listed, as each table's enumerators, and the language options, as
+// the flags of Clang's frontend without their values (`-fwrapv`).
+struct ListedKinds {
+  std::array<absl::flat_hash_set<unsigned>, kKindTables> kinds;
+  absl::flat_hash_set<std::string> options;
+};
 
 // The tables of kinds.cc.
 const ListedKinds &EngineKinds();
