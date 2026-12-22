@@ -3221,6 +3221,25 @@ void pointer(struct fuse_req *old) { struct any a = { .p = old }; })"),
                   "`old` converts a struct fuse_req's address to `void *`")));
 }
 
+// What both forms of a list hold is one object with one action a statement: an
+// object declared in a statement expression that is an element is followed as
+// any other.
+TEST(AnalysisTest, AnObjectInAnInitialisersElementIsOneRoot) {
+  EXPECT_THAT(RowsOf(R"(
+long element(struct fuse_mount *fm) {
+  long v[1] = { ({
+    struct fuse_args args = {};
+    args.opcode = FUSE_LOOKUP;
+    args.in_numargs = 1;
+    args.in_args[0].size = 4;
+    fuse_simple_request(fm, &args);
+  }) };
+  return v[0];
+})"),
+              UnorderedElementsAre(Derived("element#1", "fuse_simple_request",
+                                           "1[FUSE_LOOKUP]", "4", "-")));
+}
+
 // A function is found by its symbol, which an asm label or `#pragma
 // redefine_extname`, on any of its declarations, makes another than its name:
 // one defined under a label is not the function of its name that another unit
