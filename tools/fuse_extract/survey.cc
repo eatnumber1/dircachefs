@@ -20,6 +20,7 @@
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/ParentMapContext.h"
 #include "clang/AST/Stmt.h"
+#include "clang/AST/Type.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/Lexer.h"
 #include "llvm/Support/Casting.h"
@@ -162,21 +163,28 @@ bool Under(const Stmt *s, const Stmt *ancestor, ASTContext &context) {
 // Whether `cond` holds only where a field `minor` is below a constant:
 // `minor < N`, or a conjunction one side of which is such a test.
 bool ImpliesMinorBelow(const Expr *cond, ASTContext &context) {
-  const auto *op =
-      llvm::dyn_cast<clang::BinaryOperator>(cond->IgnoreParenImpCasts());
-  if (op == nullptr) {
-    return false;
+  std::vector<const Expr *> work = {cond};
+  while (!work.empty()) {
+    const auto *op = llvm::dyn_cast<clang::BinaryOperator>(
+        work.back()->IgnoreParenImpCasts());
+    work.pop_back();
+    if (op != nullptr && op->getOpcode() == clang::BO_LAnd) {
+      work.push_back(op->getLHS());
+      work.push_back(op->getRHS());
+      continue;
+    }
+    const auto *member =
+        op == nullptr
+            ? nullptr
+            : llvm::dyn_cast<MemberExpr>(op->getLHS()->IgnoreParenImpCasts());
+    clang::Expr::EvalResult value;
+    if (member != nullptr && op->getOpcode() == clang::BO_LT &&
+        member->getMemberDecl()->getName() == "minor" &&
+        op->getRHS()->EvaluateAsInt(value, context)) {
+      return true;
+    }
   }
-  if (op->getOpcode() == clang::BO_LAnd) {
-    return ImpliesMinorBelow(op->getLHS(), context) ||
-           ImpliesMinorBelow(op->getRHS(), context);
-  }
-  const auto *member =
-      llvm::dyn_cast<MemberExpr>(op->getLHS()->IgnoreParenImpCasts());
-  clang::Expr::EvalResult value;
-  return op->getOpcode() == clang::BO_LT && member != nullptr &&
-         member->getMemberDecl()->getName() == "minor" &&
-         op->getRHS()->EvaluateAsInt(value, context);
+  return false;
 }
 
 // The statements of a stage that may change a request: a store to a field of
@@ -262,44 +270,46 @@ class StageStores final : public clang::ConstDynamicRecursiveASTVisitor {
   ASTContext &context_;
 };
 
+// Whether a jump may enter `then` past the test above it: a label in it, or
+// a case label in it of a switch outside it.
+bool Entered(const StageStores &stage, const Stmt *then, ASTContext &context) {
+  if (absl::c_any_of(stage.labels, [&](const clang::LabelStmt *label) {
+        return Under(label, then, context);
+      })) {
+    return true;
+  }
+  return absl::c_any_of(stage.switches, [&](const clang::SwitchStmt *sw) {
+    bool outside = !Under(sw, then, context);
+    for (const clang::SwitchCase *c = sw->getSwitchCaseList();
+         outside && c != nullptr; c = c->getNextSwitchCase()) {
+      if (Under(c, then, context)) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
 // Why a store of the stage is not inside a `minor < N` branch, or "" when
 // every one is. An if guards a store under its then-branch only when no
-// jump enters that branch past its test: no label in it, and no case label
-// in it of a switch outside it.
+// jump enters that branch past its test (Entered).
 std::string Unguarded(const StageStores &stage, ASTContext &context) {
-  auto guards = [&](const clang::IfStmt *s) {
-    const Stmt *then = s->getThen();
-    if (!ImpliesMinorBelow(s->getCond(), context) ||
-        absl::c_any_of(stage.labels, [&](const clang::LabelStmt *label) {
-          return Under(label, then, context);
-        })) {
-      return false;
-    }
-    return absl::c_none_of(stage.switches, [&](const clang::SwitchStmt *sw) {
-      if (Under(sw, then, context)) {
-        return false;
-      }
-      for (const clang::SwitchCase *c = sw->getSwitchCaseList(); c != nullptr;
-           c = c->getNextSwitchCase()) {
-        if (Under(c, then, context)) {
-          return true;
-        }
-      }
-      return false;
-    });
+  auto guards = [&](const clang::IfStmt *s, const Stmt *store) {
+    return Under(store, s->getThen(), context) &&
+           ImpliesMinorBelow(s->getCond(), context) &&
+           !Entered(stage, s->getThen(), context);
   };
   for (const Stmt *store : stage.stores) {
     if (absl::c_none_of(stage.ifs, [&](const clang::IfStmt *s) {
-          return Under(store, s->getThen(), context) && guards(s);
+          return guards(s, store);
         })) {
       const clang::SourceManager &sm = context.getSourceManager();
-      return absl::StrCat(
-          "`",
-          clang::Lexer::getSourceText(
-              sm.getExpansionRange(store->getSourceRange()), sm,
-              context.getLangOpts())
-              .str(),
-          "` is not inside a `minor < N` branch");
+      return absl::StrCat("`",
+                          clang::Lexer::getSourceText(
+                              sm.getExpansionRange(store->getSourceRange()), sm,
+                              context.getLangOpts())
+                              .str(),
+                          "` is not inside a `minor < N` branch");
     }
   }
   return "";
@@ -347,25 +357,9 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
     while (!work.empty()) {
       const Stmt *s = work.back();
       work.pop_back();
-      if (s == nullptr) {
-        continue;
-      }
-      work.insert(work.end(), s->child_begin(), s->child_end());
-      const auto *init = llvm::dyn_cast<clang::InitListExpr>(s);
-      const clang::RecordDecl *record =
-          init == nullptr ? nullptr : init->getType()->getAsRecordDecl();
-      if (record == nullptr || record->getName() != "fuse_in_header" ||
-          record->getDefinition() == nullptr) {
-        continue;
-      }
-      for (const clang::FieldDecl *field : record->getDefinition()->fields()) {
-        unsigned index = field->getFieldIndex();
-        const Expr *e =
-            index < init->getNumInits() ? init->getInit(index) : nullptr;
-        if (IsHeaderOpcode(field) && e != nullptr &&
-            !llvm::isa<clang::ImplicitValueInitExpr>(e)) {
-          Add(e);
-        }
+      if (s != nullptr) {
+        work.insert(work.end(), s->child_begin(), s->child_end());
+        AddInitialised(llvm::dyn_cast<clang::InitListExpr>(s));
       }
     }
     return true;
@@ -374,16 +368,35 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
   absl::btree_set<std::string> opcodes;
 
  private:
+  // The opcode `init`, a semantic list, gives a struct fuse_in_header, if it
+  // is one's and sets the field.
+  void AddInitialised(const clang::InitListExpr *init) {
+    const clang::RecordDecl *record =
+        init == nullptr ? nullptr : init->getType()->getAsRecordDecl();
+    if (record == nullptr || record->getName() != "fuse_in_header" ||
+        record->getDefinition() == nullptr) {
+      return;
+    }
+    for (const clang::FieldDecl *field : record->getDefinition()->fields()) {
+      unsigned index = field->getFieldIndex();
+      const Expr *e =
+          index < init->getNumInits() ? init->getInit(index) : nullptr;
+      if (IsHeaderOpcode(field) && e != nullptr &&
+          !llvm::isa<clang::ImplicitValueInitExpr>(e)) {
+        Add(e);
+      }
+    }
+  }
+
   void Add(const Expr *value) {
     if (IsArgsOpcode(value)) {
       return;
     }
     const clang::SourceManager &sm = context_.getSourceManager();
-    std::string text =
-        clang::Lexer::getSourceText(
-            sm.getExpansionRange(value->getSourceRange()), sm,
-            context_.getLangOpts())
-            .str();
+    std::string text = clang::Lexer::getSourceText(
+                           sm.getExpansionRange(value->getSourceRange()), sm,
+                           context_.getLangOpts())
+                           .str();
     clang::Expr::EvalResult result;
     if (!value->EvaluateAsInt(result, context_)) {
       opcodes.insert(absl::StrCat("opcode not derived: `", text, "`"));

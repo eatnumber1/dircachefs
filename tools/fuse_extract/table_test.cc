@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -65,14 +66,14 @@ TEST(TableTest, TheIncompleteOpcodesAreThoseOfEverySendNotDerived) {
   std::vector<std::string> rows = {
       "7.3.9 a.c:f#1 derived | via=x | op=3[FUSE_GETATTR] | in=- | out=-",
       "7.3.9 a.c:g#1 not derived: in_numargs: why | op=22[FUSE_GETXATTR]",
-      "7.3.9 a.c:g#1 not derived: site not wholly derived | via=x | "
-      "op=22[FUSE_GETXATTR] | in=- | out=8",
+      absl::StrCat("7.3.9 a.c:g#1 not derived: site not wholly derived | ",
+                   "via=x | op=22[FUSE_GETXATTR] | in=- | out=8"),
       "7.3.9 a.c:h#1 not derived: opcode: the object escapes: why",
       "7.3.9 a.c:k not derived: the object `args` escapes: why",
-      "7.3.9 dev.c:fuse_read_forget not modelled: hand-built request | "
-      "op=2[FUSE_FORGET]",
-      "7.3.9 dev.c:other not modelled: hand-built request | opcode not "
-      "derived: `x`",
+      absl::StrCat("7.3.9 dev.c:fuse_read_forget not modelled: ",
+                   "hand-built request | op=2[FUSE_FORGET]"),
+      absl::StrCat("7.3.9 dev.c:other not modelled: hand-built request | ",
+                   "opcode not derived: `x`"),
       "7.3.9 a.c:m consumer not modelled",
       "7.3.9 a.c:n compat not derived: minor is used"};
   EXPECT_EQ(IncompleteRow("7.3.9", rows),

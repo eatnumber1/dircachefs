@@ -23,6 +23,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
@@ -917,6 +918,39 @@ bool Dereferences(const Stmt *parent, bool carried) {
          (carried && member != nullptr && member->isArrow());
 }
 
+// Whether the walk of ValueOnlyRead ends at `parent`, the parent of the
+// value `at`, and its verdict there: a dereference (read when loaded), a
+// member (read when by `->`, which a carried value Dereferences instead),
+// or a harmless consumer; nothing when the walk goes on.
+std::optional<bool> Ends(const Stmt *parent, const Stmt *at, bool carried,
+                         ASTContext &context) {
+  if (Dereferences(parent, carried)) {
+    return IsLoad(ParentStmt(parent, context));
+  }
+  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(parent)) {
+    return member->isArrow();
+  }
+  if (ConsumesHarmlessly(parent, at)) {
+    return true;
+  }
+  const auto *block = llvm::dyn_cast<clang::CompoundStmt>(parent);
+  if (block != nullptr && ValueUnused(at, context)) {
+    return true;  // a statement whose value is discarded
+  }
+  return std::nullopt;
+}
+
+// The node the value `at` is carried on to by `parent` (CarriesValue), or
+// the statement expression whose value it is as its last statement; null
+// when it is carried nowhere the walk knows.
+const Stmt *Carried(const Stmt *parent, const Stmt *at, ASTContext &context) {
+  if (llvm::isa<clang::CompoundStmt>(parent)) {
+    const Stmt *above = ParentStmt(parent, context);
+    return llvm::isa_and_nonnull<clang::StmtExpr>(above) ? above : nullptr;
+  }
+  return CarriesValue(parent, at) ? parent : nullptr;
+}
+
 // Whether the value `value`, loaded or decayed from a path's lvalue, never
 // reaches a store, an increment or an address-of of the bytes it points to
 // in this function (O9). It is followed up through what carries it
@@ -932,32 +966,17 @@ bool ValueOnlyRead(const Expr *value, ASTContext &context) {
       return true;  // an initialiser: a copy
     }
     const Stmt *parent = node.get<Stmt>();
-    const auto *member = llvm::dyn_cast_or_null<clang::MemberExpr>(parent);
     if (parent == nullptr) {
       return false;
     }
-    if (Dereferences(parent, carried)) {
-      return IsLoad(ParentStmt(parent, context));
+    if (std::optional<bool> verdict = Ends(parent, at, carried, context)) {
+      return *verdict;
     }
-    if (member != nullptr || ConsumesHarmlessly(parent, at)) {
-      return member == nullptr || member->isArrow();
-    }
-    // The last statement of a statement expression is its value, carried
-    // on; any other statement's value is discarded.
-    const auto *block = llvm::dyn_cast<clang::CompoundStmt>(parent);
-    if (block != nullptr && ValueUnused(at, context)) {
-      return true;
-    }
-    if (block != nullptr) {
-      parent = ParentStmt(block, context);
-      if (!llvm::isa_and_nonnull<clang::StmtExpr>(parent)) {
-        return false;
-      }
-    } else if (!CarriesValue(parent, at)) {
+    at = Carried(parent, at, context);
+    if (at == nullptr) {
       return false;
     }
     carried = true;
-    at = parent;
   }
 }
 
@@ -1147,6 +1166,17 @@ const Expr *Named(const Expr *e) {
   }
 }
 
+// The `name` of the qstr whose `len` is `len`, the string the length
+// counts. The record is the field's, as the base may be the qstr or a
+// pointer to it.
+const clang::FieldDecl *QstrName(const clang::FieldDecl *len) {
+  const clang::FieldDecl *name = nullptr;
+  for (const clang::FieldDecl *candidate : OuterRecordDecl(len)->fields()) {
+    name = candidate->getName() == "name" ? candidate : name;
+  }
+  return name;
+}
+
 // `strlen(x) + 1`, or `q.len + 1` of a struct qstr q: the size of a C
 // string (D8). The string must be a path from a variable the function
 // never changes, which the same element's value must be (Refusal): x, or
@@ -1166,30 +1196,27 @@ std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
       member == nullptr
           ? nullptr
           : llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+  bool qstr = field != nullptr && field->getName() == "len" &&
+              OuterRecord(field) == "qstr";
   const Expr *string = nullptr;
   const clang::FieldDecl *name = nullptr;
-  if (call != nullptr && call->getDirectCallee() != nullptr &&
-      call->getDirectCallee()->getName() == "strlen" &&
-      call->getNumArgs() == 1) {
-    string = call->getArg(0);
-  } else if (field != nullptr && field->getName() == "len" &&
-             OuterRecord(field) == "qstr") {
-    // The length counts the string only while it is the qstr's: a store to
-    // `len`, or to `hash_len` that overlays it (Overlay), from any qstr,
-    // may make it another's.
-    if (!FieldUnchanged(field, f)) {
-      return Top(absl::StrCat("`", Text(e, context),
-                              "`: the function stores the qstr's `len`, or a "
-                              "field that overlays it"));
-    }
+  if (qstr) {
     string = Named(member->getBase());
-    // The qstr's `name`, the string its len counts: a path through it. The
-    // record is the field's, as the base may be the qstr or a pointer to it.
-    for (const clang::FieldDecl *candidate : OuterRecordDecl(field)->fields()) {
-      name = candidate->getName() == "name" ? candidate : name;
-    }
+    name = QstrName(field);
+  } else if (call != nullptr && call->getDirectCallee() != nullptr &&
+             call->getDirectCallee()->getName() == "strlen" &&
+             call->getNumArgs() == 1) {
+    string = call->getArg(0);
   } else {
     return std::nullopt;
+  }
+  // The length counts the string only while it is the qstr's: a store to
+  // `len`, or to `hash_len` that overlays it (Overlay), from any qstr, may
+  // make it another's.
+  if (qstr && !FieldUnchanged(field, f)) {
+    return Top(absl::StrCat("`", Text(e, context),
+                            "`: the function stores the qstr's `len`, or a "
+                            "field that overlays it"));
   }
   std::optional<Path> path = PathOf(string, f, name);
   if (!path) {
@@ -2435,7 +2462,7 @@ std::vector<std::string> WholeSites(const absl::btree_set<std::string> &rows) {
   for (std::string_view row : rows) {
     size_t at = row.find(kRefusedRow);
     if (at != std::string_view::npos &&
-        row.substr(0, at).find('#') != std::string_view::npos) {
+        absl::StrContains(row.substr(0, at), '#')) {
       refused.insert(row.substr(0, at));
     }
   }
@@ -2443,8 +2470,8 @@ std::vector<std::string> WholeSites(const absl::btree_set<std::string> &rows) {
   for (const std::string &row : rows) {
     std::string_view text = row;
     size_t at = text.find(kDerivedRow);
-    if (text.find(kRefusedRow) == std::string_view::npos &&
-        at != std::string_view::npos && refused.contains(text.substr(0, at))) {
+    if (!absl::StrContains(text, kRefusedRow) && at != std::string_view::npos &&
+        refused.contains(text.substr(0, at))) {
       whole.insert(absl::StrCat(text.substr(0, at),
                                 " not derived: site not wholly derived | ",
                                 text.substr(at + kDerivedRow.size())));

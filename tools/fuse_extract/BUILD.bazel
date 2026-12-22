@@ -111,6 +111,7 @@ cc_test(
     srcs = ["table_test.cc"],
     deps = [
         ":table_lib",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

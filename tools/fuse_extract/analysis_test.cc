@@ -127,10 +127,9 @@ std::string WhollyRefused(std::string_view site, std::string_view via,
                           std::string_view flags = kDefaultFlags) {
   std::string shape = Derived(site, via, op, in, out, guard, flags);
   std::string_view head = "derived | ";
-  return absl::StrCat("k fs/fuse/fixture.c:", site,
-                      " not derived: site not wholly derived | ",
-                      std::string_view(shape).substr(shape.find(head) +
-                                                     head.size()));
+  return absl::StrCat(
+      "k fs/fuse/fixture.c:", site, " not derived: site not wholly derived | ",
+      std::string_view(shape).substr(shape.find(head) + head.size()));
 }
 
 std::string Refused(std::string_view site, std::string_view why,
@@ -380,7 +379,7 @@ long create(struct fuse_mount *fm, struct fuse_in_arg ext) {
 // file.c's __fuse_copy_file_range: a backward goto re-stores the opcode and
 // the reply's size after the send, and the send runs again (O4: a fixpoint
 // over the loop). The fields the fallback does not store again are Top
-// after the first send (O7).
+// after the first send (O7), which refuses the whole site.
 TEST(AnalysisTest, AGotoBackAfterASendIsAFixpoint) {
   EXPECT_THAT(
       RowsOf(R"(
@@ -444,7 +443,8 @@ static long fuse_send_ioctl(struct fuse_mount *fm, struct fuse_args *args) {
 // `in_numargs++` under a branch (counted for a constant count), and the
 // send inside fuse_send_ioctl, which stores the reply's first size before
 // it sends (the funnel's own stores are part of its summary, O3). On a
-// retry the flags it does not store again are Top (O7).
+// retry the flags it does not store again are Top (O7), which refuses the
+// whole site.
 TEST(AnalysisTest, ARetryLoopWithAnIncrementAndASendInACallee) {
   std::string flags =
       "flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,"

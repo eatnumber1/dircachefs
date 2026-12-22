@@ -6,10 +6,8 @@
 // of its rows under "wire:dev" (wire_key.h); one that is not is a shape the
 // extractor missed. A `compat=adjusted` row is compared only when dcfs's
 // protocol minor (kFuseProtocolMinor) is at or above every minor the kernel's
-// fuse_adjust_compat tests (the table's `compat minor < ...` row): below one,
-// the call-site row is not what goes on the wire. With no such row (`compat
-// unconditional`: a store of the stage outside every minor test) no adjusted
-// row is compared. The rest are listed.
+// fuse_adjust_compat tests (the table's `compat minor < ...` row, absent
+// when the stage is unconditional). The rest are listed.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
