@@ -49,7 +49,7 @@
 # jobs save none. The budget table, with the measurements behind it, is in
 # tools/ci_disk_cache_test.py, which fails when the declared saves plus the
 # fixed caches (repository 4.00, LLVM 0.58, two kernels 0.64, the static
-# analyzer's 0.35 GB) leave less
+# analyzer's 0.45 GB) leave less
 # than 1 GB of the quota free. The premise: keys carry the commit, so every
 # push adds entries and GitHub evicts the least recently accessed across all of
 # them; the fixed caches survive only because every push's `kernels` and `fast`
@@ -139,12 +139,40 @@
 # 3 hours on a 4-vCPU runner), which no other job may do: the driver leaves the
 # tag out of every listing and of the whole suite's run
 # (tools/ci_test_driver.cc), and only that job names it. Its disk cache holds
-# those targets' outputs only (2.51 GB of files, 0.343 GB by zstd -3, measured
-# with `--disk_cache` and --remote_download_outputs=all), under
-# `bazel-analyzer-v1-<hash of the pins and third_party/llvm's BUILD and .bzl
-# files>`, restored by every push (the touch that keeps it in the quota),
-# saved on a miss and no other time. To make room for its 0.35 GB, `fast`'s
-# trim went from 4 to 3 GiB (1.41 to 1.06 GB at most).
+# those targets' outputs only, under `bazel-analyzer-v1-<hash>`, restored by
+# every push (the touch that keeps it in the quota).
+#
+# Three designs, each for a failure of the first one (a key of the pins and
+# third_party/llvm, no restore-keys, saved on a miss, never trimmed):
+# 1. The tools/fuse_extract rules (the FUSE extractor's targets, tagged
+#    `llvm_static_analyzer`) run their tool through a transition that forces
+#    compilation_mode=fastbuild on the exec configuration, a third build of
+#    the analyzer's libraries (about 2,700 actions more, 147 s remote). A
+#    change to the extractor's BUILD and .bzl files, or to third_party/linux/
+#    linux.bzl (the macro its genrules use), changed neither the key nor the
+#    restored cache, so the job rebuilt those actions on every run and, the
+#    key hitting, never saved them. The key now hashes tools/fuse_extract's
+#    *.bazel and *.bzl and linux.bzl (hashFiles of a glob with no match, as
+#    before the directory exists, is empty, not an error).
+# 2. A key change restored nothing and rebuilt the 3,914 actions. The restore
+#    now has `restore-keys: bazel-analyzer-v1-`: the newest older cache
+#    restores (cache-hit is then not `true`, so the build runs), Bazel's disk
+#    cache is content addressed and checked by action key, and only the
+#    changed actions rebuild, then save under the new key.
+# 3. A restored-then-resaved cache would keep every older action. As the
+#    kernel cache does (above), the job records the epoch before its build
+#    and runs `trim_disk_cache --older-than=EPOCH` on the analyzer cache
+#    before the save: what remains is what this run read or wrote. The save
+#    runs only on a push, on a key miss, after the build and the trim
+#    succeeded.
+# Budget: measured in a scratch output base with zstd -3, the target
+# configuration's outputs are 2.50 GB of files, 0.341 GB compressed; those of
+# an exec-configuration tool with --host_compilation_mode=fastbuild 2.35 GB,
+# 0.307 GB; both together 3.19 GB, 0.408 GB (most actions are shared). The
+# extractor's LLVM assertions are not reproduced on main, so the line is 0.45
+# GB (tools/ci_disk_cache_test.py, QuotaTest; if the sets prove disjoint, 0.69
+# GB, and fast's trim goes to 2 GiB). `fast`'s trim went from 4 to 3 GiB
+# (1.41 to 1.06 GB at most) to make room for the cache.
 #
 # The extracted toolchain (step 26.16b): unpacking @dcfs_llvm took 3 to 8
 # minutes in every Bazel job of run 37973594236 (fast 199 s, presubmit 456 s,
@@ -830,13 +858,23 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-analyzer-cache
-          key: bazel-analyzer-v1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py') }}
+          key: bazel-analyzer-v1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl') }}
+          restore-keys: |
+            bazel-analyzer-v1-
+      - name: Record when the analyzer build starts
+        id: analyzerstart
+        if: ${{ inputs.cold != true && steps.analyzer.outputs.cache-hit != 'true' }}
+        run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
       - name: Build the static analyzer
         id: analyzerbuild
         if: ${{ inputs.cold != true && steps.analyzer.outputs.cache-hit != 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-analyzer-cache --build_tag_filters=llvm_static_analyzer -- //...
-      - name: Save the static analyzer cache
+      - name: Trim the analyzer cache to what the build used
+        id: analyzertrim
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.analyzer.outputs.cache-hit != 'true' && steps.analyzerbuild.outcome == 'success' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:trim_disk_cache -- --older-than=${{ steps.analyzerstart.outputs.epoch }} $HOME/.cache/bazel-analyzer-cache
+      - name: Save the static analyzer cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.analyzer.outputs.cache-hit != 'true' && steps.analyzerbuild.outcome == 'success' && steps.analyzertrim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-analyzer-cache

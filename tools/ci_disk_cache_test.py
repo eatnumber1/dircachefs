@@ -1359,17 +1359,21 @@ class NightlyMutationTest(unittest.TestCase):
 # the compressed archives that actions/cache reports: the fixed caches here,
 # and below the saves of one push, which saved_bytes() counts from the
 # workflow (fast 3 GiB of files: 1.06 GB at most; presubmit's and full's six
-# shards 1 GiB each: 0.35 GB each; the sum 3.19 GB), so 8.76 GB in all. The
-# static analyzer's cache (0.35 GB) made fast's 4 GiB (1.41 GB) too much with
-# the margin below: 9.11 GB and 1 GB is over 10; fast's trim is 3 GiB now.
+# shards 1 GiB each: 0.35 GB each; the sum 3.19 GB), so 8.86 GB in all with
+# the analyzer's 0.45 GB; fast's 4 GiB (1.41 GB) was too much with the margin.
 QUOTA_BYTES = 10 * 1000**3
 FIXED_GB = (
     ("repository cache (2.95 now; 3.99 for the older lock, run 50696102686)",
      4.00, 1),
     ("extracted LLVM (573855290 B)", 0.58, 1),
     ("kernel caches, fast's key and coverage's (317208425 B each)", 0.32, 2),
-    ("static analyzer (2509290657 B of files, 342741663 B by zstd -3: the "
-     "outputs of //third_party/llvm:static_analyzer_test)", 0.35, 1),
+    ("static analyzer (the outputs of //third_party/llvm:static_analyzer_test "
+     "in the target configuration, 2503434115 B of files, 340755092 B by "
+     "zstd -3, and of a genrule's exec-configuration tool on "
+     "//third_party/llvm:static_analyzer with --host_compilation_mode="
+     "fastbuild, 2350385996 B, 306916747 B; the two together 3191191680 B, "
+     "407804225 B: most actions are shared. Rounded up for the extractor's "
+     "LLVM assertions, which main cannot reproduce)", 0.45, 1),
 )
 FIXED_BYTES = int(sum(gb * n for _, gb, n in FIXED_GB) * 1000**3)
 # The disk caches of xfstests, asan, ubsan and msan are gone: in runs
@@ -1570,26 +1574,53 @@ def analyzer_problems(text):
     key = re.search(r"^          key: (.*)$", restore["body"], re.M).group(1)
     if not key.startswith("bazel-analyzer-v1-${{ hashFiles("):
         out.append("the analyzer cache's key is not the versioned hash")
+    # The extractor's files may not exist yet (hashFiles of a path with no
+    # match is fine), so the key names the globs, not existing files.
     for pin in ("'MODULE.bazel'", "'MODULE.bazel.lock'", "'.bazelversion'",
-                "'third_party/llvm/*.bazel'"):
+                "'third_party/llvm/*.bazel'", "'tools/fuse_extract/*.bazel'",
+                "'tools/fuse_extract/*.bzl'", "'third_party/linux/linux.bzl'"):
         if pin not in key:
             out.append(f"the analyzer cache's key does not hash {pin}")
-    if "restore-keys" in restore["body"]:
-        out.append("the analyzer cache restores an older entry: a miss must "
-                   "build it whole and save only that")
+    keys = re.search(r"^          restore-keys: \|\n"
+                     r"            (bazel-analyzer-v1-)\n", restore["body"],
+                     re.M)
+    if not keys:
+        out.append("the analyzer restore has no restore-keys of its own "
+                   "prefix bazel-analyzer-v1-: a key change would rebuild "
+                   "everything")
     if "inputs.cold != true" not in (restore["if"] or ""):
         out.append("the analyzer restore ignores `cold`")
     saves_ = [s for s in job_steps
               if (s["uses"] or "").startswith("actions/cache/save@")
               and ANALYZER_CACHE in s["body"]]
     build = [s for s in job_steps if "bazel build" in run_text(s)]
+    trims = [s for s in job_steps if "trim_disk_cache" in run_text(s)]
+    starts = [s for s in job_steps if "date +%s" in run_text(s)]
+    if len(trims) != 1 or len(starts) != 1:
+        return out + ["the job has not one start record and one trim"]
+    trim, start = trims[0], starts[0]
+    if f"--older-than=${{{{ steps.{start['id']}.outputs.epoch }}}}" \
+            not in run_text(trim) \
+            or "$HOME/.cache/bazel-analyzer-cache" not in run_text(trim):
+        out.append("the trim does not keep what the build used of the "
+                   "analyzer's cache (--older-than=START)")
+    for needle in ("github.event_name == 'push'",
+                   "steps.analyzer.outputs.cache-hit != 'true'",
+                   f"steps.{build[0]['id']}.outcome == 'success'"
+                   if build else "x", "inputs.cold != true"):
+        if needle not in (trim["if"] or ""):
+            out.append(f"the analyzer trim lacks {needle}")
     if len(saves_) != 1 or len(build) != 1:
         return out + ["the job has not one build and one save of the "
                       "analyzer's cache"]
     save, build = saves_[0], build[0]
-    if not (job_steps.index(restore) < job_steps.index(build)
+    if not (job_steps.index(restore) < job_steps.index(start)
+            < job_steps.index(build) < job_steps.index(trim)
             < job_steps.index(save)):
-        out.append("restore, build and save are not in that order")
+        out.append("restore, start, build, trim and save are not in that "
+                   "order")
+    if f"steps.{trim['id']}.outcome == 'success'" not in (save["if"] or ""):
+        out.append("the analyzer save does not wait for a successful trim")
     for needle in (f"--disk_cache=$HOME/.cache/bazel-analyzer-cache",
                    f"--build_tag_filters={ANALYZER_TAG}"):
         if needle not in build["body"]:
@@ -1640,9 +1671,16 @@ class StaticAnalyzerTest(unittest.TestCase):
             ("timeout-minutes: 300", "timeout-minutes: 120"),
             ("bazel-analyzer-v1-${{", "bazel-analyzer-v0-${{"),
             ("'third_party/llvm/*.bazel'", "'third_party/llvm/x'"),
-            ("          key: bazel-analyzer-v1-",
-             "          restore-keys: bazel-analyzer-v1-\n"
-             "          key: bazel-analyzer-v1-"),
+            ("'tools/fuse_extract/*.bazel', ", ""),
+            ("'tools/fuse_extract/*.bzl', ", ""),
+            ("          restore-keys: |\n            bazel-analyzer-v1-\n", ""),
+            ("          restore-keys: |\n            bazel-analyzer-v1-\n",
+             "          restore-keys: |\n            bazel-disk-v2-\n"),
+            ("--older-than=${{ steps.analyzerstart",
+             "--x=${{ steps.analyzerstart"),
+            (" && steps.analyzerbuild.outcome == 'success' && "
+             "steps.analyzertrim.outcome == 'success' }}",
+             " && steps.analyzerbuild.outcome == 'success' }}"),
             ("--build_tag_filters=llvm_static_analyzer", "--nobuild"),
             ("steps.analyzer.outputs.cache-hit != 'true' && "
              "steps.analyzerbuild", "steps.analyzerbuild"),
