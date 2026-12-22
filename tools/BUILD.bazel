@@ -2322,6 +2322,40 @@ cc_test(
     ],
 )
 
+# A manual test that holds an exact pin (exact_list, uml_expect,
+# expect_distinct_states, a baseline list its guest script reads) must be run
+# by the formal stage or a CI job, or be a row of unrun_exact_pins.txt (F4028).
+# Reads the guest scripts (:guest_test_sources) from its runfiles.
+cc_test(
+    name = "unrun_exact_pins_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["unrun_exact_pins_test.cc"],
+    data = [
+        "unrun_exact_pins.txt",
+        ":guest_test_sources",
+        ":test_graph",
+        "//:.github/workflows/ci.yml",
+        "//:tree_build",
+    ],
+    env = {
+        "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
+        "TEST_GRAPH": "$(rootpath :test_graph)",
+        "TREE_ANCHOR": "$(rootpath //:tree_build)",
+        "UNRUN_EXACT_PINS": "$(rootpath unrun_exact_pins.txt)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
+        ":test_environment",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "noisy_verdicts_test",
     size = "small",
@@ -4452,6 +4486,7 @@ TREE_CHECKS = [
     "//tools:test_scope_test",
     "//tools:toolchain_libs_declared_test",
     "//tools:totw_citations_test",
+    "//tools:unrun_exact_pins_test",
     "//tools:tree_checks_tree_test",
     "//tools:tree_files_test",
     "//tools:wrap_binds_tree_test",
