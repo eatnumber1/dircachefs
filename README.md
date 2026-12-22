@@ -484,7 +484,11 @@ that it stays reachable.
 `fsync` and `fdatasync` of a file or directory through dcfs are the backing
 filesystem's own, and `sync(2)` syncs the backing filesystems as it syncs
 every filesystem; unmounting dcfs syncs them too (its clean shutdown), and
-so does a read-only remount (above). `syncfs(2)` of a dcfs mount does not:
+so does a read-only remount (above). One exception: changes made through a
+shared writable `mmap` of a file the kernel serves without passthrough,
+which `sync(2)` and `DCFS_IOC_SYNC` (below) may miss; `fsync` or
+`msync(MS_SYNC)` of the file makes them durable (see "Limitations", which
+says when that is). `syncfs(2)` of a dcfs mount does not:
 the kernel does not pass it to dcfs (see "Limitations"). Until it does, a
 program that wants what `syncfs` of the backing would give makes the
 `DCFS_IOC_SYNC` ioctl on any file of the mount it can open, with no
@@ -2017,6 +2021,19 @@ recovery protocol, concurrency, and the test strategy.
   attributes are current. Fixing this fully needs a kernel
   change (docs/design.md, "mmap after close"). Such a mapping can also
   write after a read-only remount of dcfs (see "Remounting").
+- **Without passthrough, `sync(2)` and `DCFS_IOC_SYNC` may miss what a
+  program wrote through a shared `mmap` it still holds, on every kernel.**
+  They can return before those pages reach the backing filesystem, so a
+  power cut just after loses them. `fsync` or `msync(MS_SYNC)` of the file
+  is not affected, nor is anything written with `write(2)`. dcfs runs
+  without passthrough for a backing that is an overlayfs on another
+  overlayfs, for files of a FUSE filesystem inside the backing, on a kernel
+  built without `CONFIG_FUSE_PASSTHROUGH`, and for a file the kernel had no
+  memory to register; never otherwise for ext4, xfs or btrfs. For
+  `sync(2)`, the kernel starts writing the pages to dcfs and does not wait
+  (`sync_inodes_sb` returns early for FUSE from v7.0, 76f9377cd2ab, and in
+  6.18.68; before 6.16 it waited only until the WRITEs were queued); the
+  ioctl does not start it (`kernel_facts_sync_calls_test`).
 - **On Linux before 6.16, without passthrough, a read-only remount or
   `DCFS_IOC_SYNC` may miss a shared mapping's last writes.** There the
   kernel ends a mapped page's writeback once it has queued the WRITE to
