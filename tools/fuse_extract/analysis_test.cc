@@ -8,6 +8,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
@@ -689,7 +690,8 @@ static void fill(struct fuse_args *args) {
 // it was taken: a store through it after the helper is not seen, so an
 // escape anywhere in the function refuses every send of the object (S1).
 TEST(AnalysisTest, AnAliasTakenBeforeAHelperStoresIsAnEscape) {
-  EXPECT_THAT(RowsOf(absl::StrCat(kFill, R"(
+  EXPECT_THAT(
+      RowsOf(absl::StrCat(kFill, R"(
 long alias_elem(struct fuse_mount *fm) {
   struct fuse_args args = {};
   struct fuse_in_arg *a = &args.in_args[0];
@@ -697,9 +699,8 @@ long alias_elem(struct fuse_mount *fm) {
   a->size = 8;
   return fuse_simple_request(fm, &args);
 })")),
-              UnorderedElementsAreArray(Escaped(
-                  "alias_elem",
-                  "`&args.in_args[0]` takes the address of an element")));
+      UnorderedElementsAreArray(Escaped(
+          "alias_elem", "`&args.in_args[0]` takes the address of an element")));
 }
 
 // The value of the store into a request is the object's address: a send
@@ -728,19 +729,14 @@ long alias_send(struct fuse_mount *fm) {
 // A variably modified type is evaluated at run time where neither the
 // statement tree nor Clang's CFG shows it (CFG.cpp's FindVA sees only
 // arrays of arrays): in a declaration, under sizeof, and in a parameter;
-// the function is refused (S2, step 3).
+// the function is refused (S2, step 3). A caller of a function with such
+// a parameter converts its argument to that type, and is refused too.
 TEST(AnalysisTest, AVariablyModifiedTypeRefusesTheFunction) {
   std::string why =
       "the function is not analysed: it has a variably modified type";
-  std::vector<std::string> rows = {
-      Refused("vm_param",
-              absl::StrCat("the object `args` escapes: `bump(&args, 0)` "
-                           "passes it to bump: ",
-                           why)),
-      Refused("vm_param#1", absl::StrCat("opcode: the object escapes: "
-                                         "`bump(&args, 0)` passes it to bump: ",
-                                         why))};
-  for (std::string_view function : {"vm_decl", "vm_sizeof", "vm_eq"}) {
+  std::vector<std::string> rows;
+  for (std::string_view function :
+       {"vm_decl", "vm_sizeof", "vm_eq", "vm_param"}) {
     for (std::string &row : Escaped(function, why)) {
       rows.push_back(std::move(row));
     }
@@ -793,9 +789,10 @@ long bcp(struct fuse_mount *fm) {
   args.in_args[0].size = 4;
   return fuse_simple_request(fm, &args);
 })"),
-              UnorderedElementsAreArray(Escaped(
-                  "bcp", "`args.in_numargs++` is in an operand that is not "
-                         "evaluated")));
+              UnorderedElementsAreArray(
+                  Escaped("bcp",
+                          "`args.in_numargs++` is in an operand that is not "
+                          "evaluated")));
 }
 
 // A reference the CFG does not hold, in a typeof or in an arm _Generic does
@@ -854,8 +851,9 @@ long cleanup(void) {
 TEST(AnalysisTest, JumpsTheCfgDoesNotModelRefuseTheFunction) {
   std::string why = "the function is not analysed: ";
   std::vector<std::string> rows =
-      Escaped("resumed", absl::StrCat(why, "it calls save_context, which "
-                                           "returns twice"));
+      Escaped("resumed", absl::StrCat(why,
+                                      "it calls save_context, which "
+                                      "returns twice"));
   for (std::string &row :
        Escaped("computed", absl::StrCat(why, "it has a computed goto"))) {
     rows.push_back(std::move(row));
@@ -911,8 +909,9 @@ long byval(struct fuse_mount *fm, struct fuse_args a) {
 // literal, a copy of a whole request, a conversion of a request's address
 // and the address of the field are each a row (D6).
 TEST(AnalysisTest, EveryOtherWayToSetARequestsArgsIsARow) {
-  std::string init = "`{ .args = &global_args }` sets a request's args in an "
-                     "initialiser";
+  std::string init =
+      "`{ .args = &global_args }` sets a request's args in an "
+      "initialiser";
   EXPECT_THAT(
       RowsOf(R"(
 extern struct fuse_args global_args;
@@ -1085,27 +1084,27 @@ long moved_guard(struct fuse_mount *fm, struct fuse_conn *other) {
     args.out_args[0].size = 56;
   return fuse_simple_request(fm, &args);
 })"),
-      UnorderedElementsAre(
-          Derived("callee_guard#1", "fuse_simple_request", op, "-", "56",
-                  "opaque"),
-          Derived("callee_guard#1", "fuse_simple_request", op, "-", "104",
-                  "opaque"),
-          Derived("conn_guard#1", "fuse_simple_request", op, "-", "56",
-                  "fuse_conn.minor < 9"),
-          Derived("conn_guard#1", "fuse_simple_request", op, "-", "104",
-                  "!(fuse_conn.minor < 9)"),
-          Derived("moved_guard#1", "fuse_simple_request", op, "-", "56",
-                  "opaque"),
-          Derived("moved_guard#1", "fuse_simple_request", op, "-", "104",
-                  "opaque")));
+      UnorderedElementsAre(Derived("callee_guard#1", "fuse_simple_request", op,
+                                   "-", "56", "opaque"),
+                           Derived("callee_guard#1", "fuse_simple_request", op,
+                                   "-", "104", "opaque"),
+                           Derived("conn_guard#1", "fuse_simple_request", op,
+                                   "-", "56", "fuse_conn.minor < 9"),
+                           Derived("conn_guard#1", "fuse_simple_request", op,
+                                   "-", "104", "!(fuse_conn.minor < 9)"),
+                           Derived("moved_guard#1", "fuse_simple_request", op,
+                                   "-", "56", "opaque"),
+                           Derived("moved_guard#1", "fuse_simple_request", op,
+                                   "-", "104", "opaque")));
 }
 
 // A local declared in a loop holds a value per iteration: two sizes stored
 // from it are not one variable's value (the unchanged-variable rule).
 TEST(AnalysisTest, AVariableDeclaredInALoopIsNotUnchanged) {
   std::string op = "1[FUSE_LOOKUP]";
-  std::string why = "`s` is not a constant, strlen+1 or a variable the "
-                    "function never changes";
+  std::string why =
+      "`s` is not a constant, strlen+1 or a variable the "
+      "function never changes";
   EXPECT_THAT(
       RowsOf(R"(
 long loopvar(struct fuse_mount *fm, const unsigned *sizes) {
