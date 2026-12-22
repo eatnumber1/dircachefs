@@ -1406,8 +1406,6 @@ cc_binary(
     deps = [
         ":environment_of_this_process",
         ":observed",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

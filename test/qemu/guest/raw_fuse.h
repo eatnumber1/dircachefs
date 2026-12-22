@@ -110,7 +110,7 @@ inline ShapeSet &ObservedShapes() {
 // check that the shape keys mean what they say (InitReplyProblem): the
 // lowest minor replied and every flag granted.
 struct InitRepliesSent {
-  uint32_t lowest_minor = UINT32_MAX;
+  uint32_t lowest_minor = kNoInitReply;
   uint64_t granted_flags = 0;
 };
 inline InitRepliesSent &ObservedInitReplies() {

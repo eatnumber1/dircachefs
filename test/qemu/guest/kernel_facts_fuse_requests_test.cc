@@ -745,7 +745,8 @@ constexpr std::string_view kShapesTable =
 // everything this kernel sent must be exactly the table's block for it. The
 // table is regenerated from the pinned kernels, never edited: a shape that is
 // new is a fact about a kernel, to be seen in the diff of the table. A
-// `--gtest_filter` that runs fewer tests sees fewer shapes and fails here.
+// `--gtest_filter` that runs fewer tests sees fewer shapes and fails here,
+// and its block is marked `partial`.
 class ObservedShapesEnvironment : public ::testing::Environment {
  public:
   void TearDown() override {
@@ -756,18 +757,27 @@ class ObservedShapesEnvironment : public ::testing::Environment {
     }
     std::string release = uts->release;
     const ShapeSet &observed = ObservedShapes();
-    // What the regeneration reads out of the log.
-    // The verdict is of every other test: a run that failed may have sent
-    // fewer requests, and its block must not become the table.
     // The keys' struct sizes and string counts hold only for what this
-    // server told the kernel in INIT, which is part of it.
+    // server told the kernel in INIT, which is part of the verdict.
     const InitRepliesSent &replies = ObservedInitReplies();
     std::string init_problem =
         InitReplyProblem(replies.lowest_minor, replies.granted_flags);
-    bool others_passed =
-        init_problem.empty() && !::testing::UnitTest::GetInstance()->Failed();
+    // That recording is wired: the readdirplus mount granted its flag, and
+    // every reply was of the protocol minor dcfs speaks.
+    if (init_problem.empty() &&
+        (replies.lowest_minor != kFuseProtocolMinor ||
+         (replies.granted_flags & FUSE_DO_READDIRPLUS) == 0)) {
+      init_problem = "the INIT replies were not recorded as sent";
+    }
+    // What the regeneration reads out of the log, with the verdict of the
+    // run: a run that failed, or ran only some of the tests, may have sent
+    // fewer requests, and its block must not become the table.
+    const ::testing::UnitTest &unit = *::testing::UnitTest::GetInstance();
     std::cout << kBlockBegin << " " << release << " "
-              << (others_passed ? kVerdictPassed : kVerdictFailed) << "\n";
+              << Verdict(unit.Failed(),
+                         unit.test_to_run_count() - unit.skipped_test_count(),
+                         unit.total_test_count(), init_problem)
+              << "\n";
     for (const std::string &key : observed) std::cout << key << "\n";
     std::cout << kBlockEnd << "\n";
     EXPECT_TRUE(init_problem.empty()) << init_problem;

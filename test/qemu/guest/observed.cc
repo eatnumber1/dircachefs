@@ -6,10 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <ctime>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -334,19 +332,64 @@ std::string UnpinnedReleases(const ShapeTable &table) {
   return absl::StrJoin(unpinned, " ");
 }
 
-std::string_view Verdict(bool, int, int, std::string_view) {
+std::string_view Verdict(bool a_test_failed, int tests_run, int tests_total,
+                         std::string_view init_problem) {
+  if (a_test_failed || !init_problem.empty()) return kVerdictFailed;
+  if (tests_run != tests_total) return kVerdictPartial;
   return kVerdictPassed;
 }
 
-absl::StatusOr<std::string> RegeneratedTable(const std::vector<std::string> &,
-                                             std::string_view) {
-  return std::string();
+namespace {
+
+// The table's own `#` lines, up to its first line that is not one.
+std::string HeaderOf(std::string_view table) {
+  std::string header;
+  for (std::string_view line : absl::StrSplit(table, '\n')) {
+    if (line.empty() || line.front() != '#') break;
+    absl::StrAppend(&header, line, "\n");
+  }
+  return header;
+}
+
+}  // namespace
+
+absl::StatusOr<std::string> RegeneratedTable(
+    const std::vector<std::string> &logs, std::string_view old_table) {
+  ShapeTable table;
+  for (const std::string &log : logs) {
+    absl::StatusOr<ShapeTable> blocks = ExtractBlocks(log);
+    if (!blocks.ok()) return blocks.status();
+    for (auto &[release, keys] : *blocks) {
+      auto [at, inserted] = table.try_emplace(release, keys);
+      if (!inserted && at->second != keys) {
+        return absl::InvalidArgumentError(
+            absl::StrCat("two logs have different blocks of kernel ", release));
+      }
+    }
+  }
+  std::string unpinned = UnpinnedReleases(table);
+  if (!unpinned.empty()) {
+    return absl::FailedPreconditionError(absl::StrCat(
+        "the logs have a block for a kernel that is not pinned: ", unpinned,
+        " (kPinnedReleases in guest/observed.h)"));
+  }
+  std::string missing = MissingReleases(table);
+  if (!missing.empty()) {
+    return absl::NotFoundError(
+        absl::StrCat("the logs have no block for the pinned kernels: ", missing,
+                     "; a kernel was bumped, so kPinnedReleases in "
+                     "guest/observed.h comes first"));
+  }
+  return RenderTable(HeaderOf(old_table), table);
 }
 
 std::string InitReplyProblem(uint32_t minor, uint64_t granted_flags) {
   constexpr uint64_t kExtensions =
       uint64_t{FUSE_SETXATTR_EXT} | FUSE_SECURITY_CTX | FUSE_CREATE_SUPP_GROUP;
   constexpr std::string_view kInvalid = "the shape keys are not valid: ";
+  if (minor == kNoInitReply) {
+    return absl::StrCat(kInvalid, "no INIT reply of the server was recorded");
+  }
   if (minor < kFirstFullStructsMinor) {
     return absl::StrCat(kInvalid, "the server replied protocol minor ", minor,
                         ", below ", kFirstFullStructsMinor,

@@ -24,9 +24,12 @@
 # FUSE_CREATE_SUPP_GROUP (a request extension makes the NUL count depend on
 # data, and SETXATTR's struct 16 bytes). The guest test fails, saying the
 # shape keys are not valid, if the server replies otherwise.
-# The regenerator reads only a block of a run in which every other test
-# passed, refuses a log older than a source it is built from, two different
-# blocks of a release, a block with no END, and a kernel that is not pinned.
+# WHAT GUARDS THIS TABLE: the guest check compares each pinned kernel's live
+# requests with its block here, exactly, in every gate run. A table made from
+# a stale, filtered or failed log therefore fails the gate. The regenerator's
+# own refusals (a block of a run that failed or ran only some of the tests, a
+# block with no END, two different blocks of a release, a kernel that is not
+# pinned) are a convenience; it does not look at how old a log is.
 # NEVER OBSERVED: the opcodes dcfs answers ENOSYS without reading (GETLK,
 # SETLK, SETLKW, BMAP, POLL, NOTIFY_REPLY, SETUPMAPPING, REMOVEMAPPING, SYNCFS,
 # STATX) and DESTROY, which a "fuse" mount never sends.
