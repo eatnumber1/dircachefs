@@ -8,7 +8,4 @@
 +http_file+linux_uapi_fuse_h
 abseil-cpp+
 gloop+
-libfuse+
-liburing+
-numactl+
 sqlite3+

@@ -4,6 +4,7 @@
 
 #include <sys/statvfs.h>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,12 @@ absl::StatusOr<MountFlags> ApplyRequest(const MountFlags &backing,
 // (lib/mount.c, parse_mount_opts), so every one is named, in the order
 // suid, dev, exec.
 std::vector<std::string> LibfuseMountFlags(const MountFlags &flags);
+
+// The mountflags of the dcfs mount's mount(2): MS_NOSUID, MS_NODEV and
+// MS_NOEXEC as `flags` has them, MS_RDONLY when `read_only` (dcfs.ro), and
+// nothing else (libfuse 3.18.2 gave the kernel the same word: lib/mount.c,
+// fuse_mount_sys, with every one of the three named, as dcfs named them).
+uint64_t MountFlagWord(const MountFlags &flags, bool read_only);
 
 }  // namespace dcfs
 

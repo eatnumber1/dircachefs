@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/mount_flags.h"
 
+#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/statvfs.h>
 
+#include <cstdint>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -17,7 +20,6 @@ namespace {
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
-using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 
 // A mount whose f_flag has the three flags `flags` names, and some other
@@ -57,19 +59,54 @@ TEST(MountFlagsTest, TheFlagsAreTheBackingMounts) {
   }
 }
 
+// Each flag, and read-only, is its own bit of the mount call's word, and
+// nothing else is set: no flag is forced on (libfuse's start at nosuid,nodev
+// is gone with it).
 // libfuse's mount starts at nosuid,nodev: each flag is named so that it ends
 // as the backing's.
 TEST(MountFlagsTest, EveryFlagIsNamedToLibfuse) {
   for (bool nosuid : {false, true}) {
     for (bool nodev : {false, true}) {
       for (bool noexec : {false, true}) {
-        EXPECT_THAT(
-            LibfuseMountFlags(
-                {.nosuid = nosuid, .nodev = nodev, .noexec = noexec}),
-            ElementsAre(nosuid ? "nosuid" : "suid", nodev ? "nodev" : "dev",
-                        noexec ? "noexec" : "exec"))
+        EXPECT_THAT(LibfuseMountFlags(
+                        {.nosuid = nosuid, .nodev = nodev, .noexec = noexec}),
+                    testing::ElementsAre(nosuid ? "nosuid" : "suid",
+                                         nodev ? "nodev" : "dev",
+                                         noexec ? "noexec" : "exec"))
             << nosuid << nodev << noexec;
       }
+    }
+  }
+}
+
+// The eight combinations of the three flags.
+std::vector<MountFlags> EveryCombination() {
+  std::vector<MountFlags> all;
+  for (bool nosuid : {false, true}) {
+    for (bool nodev : {false, true}) {
+      for (bool noexec : {false, true}) {
+        all.push_back({.nosuid = nosuid, .nodev = nodev, .noexec = noexec});
+      }
+    }
+  }
+  return all;
+}
+
+// The word of `flags` and `read_only`, bit by bit.
+uint64_t ExpectedWord(const MountFlags &flags, bool read_only) {
+  uint64_t word = 0;
+  if (read_only) word |= MS_RDONLY;
+  if (flags.nosuid) word |= MS_NOSUID;
+  if (flags.nodev) word |= MS_NODEV;
+  if (flags.noexec) word |= MS_NOEXEC;
+  return word;
+}
+
+TEST(MountFlagsTest, EachFlagIsItsBitOfTheMountCall) {
+  for (bool read_only : {false, true}) {
+    for (const MountFlags &flags : EveryCombination()) {
+      EXPECT_EQ(MountFlagWord(flags, read_only), ExpectedWord(flags, read_only))
+          << read_only << flags.nosuid << flags.nodev << flags.noexec;
     }
   }
 }

@@ -26,12 +26,14 @@ using ::testing::Not;
 // parser keeps an MLS range with its comma whole, and `\` and `,` are
 // escaped for libfuse itself, which turns them back before it appends the
 // option to the kernel's data.
-TEST(ContextMountOptionTest, TheValueIsQuotedAndEscapedForLibfuse) {
+// The value is quoted and otherwise as written: the mount's data reaches the
+// kernel as dcfs makes it, with nothing between to unescape.
+TEST(ContextMountOptionTest, TheValueIsQuotedAsTheKernelReadsIt) {
   EXPECT_THAT(ContextMountOption("system_u:object_r:t:s0"),
               IsOkAndHolds(R"(context="system_u:object_r:t:s0")"));
   EXPECT_THAT(ContextMountOption("system_u:object_r:t:s0:c1,c2"),
-              IsOkAndHolds(R"(context="system_u:object_r:t:s0:c1\,c2")"));
-  EXPECT_THAT(ContextMountOption(R"(a\b)"), IsOkAndHolds(R"(context="a\\b")"));
+              IsOkAndHolds(R"(context="system_u:object_r:t:s0:c1,c2")"));
+  EXPECT_THAT(ContextMountOption(R"(a\b)"), IsOkAndHolds(R"(context="a\b")"));
 }
 
 TEST(ContextMountOptionTest, EmptyAndQuotedValuesAreRefused) {

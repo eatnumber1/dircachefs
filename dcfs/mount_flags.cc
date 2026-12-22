@@ -3,6 +3,7 @@
 
 #include <sys/statvfs.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -52,6 +53,11 @@ absl::StatusOr<MountFlags> ApplyRequest(const MountFlags &backing,
 std::vector<std::string> LibfuseMountFlags(const MountFlags &flags) {
   return {flags.nosuid ? "nosuid" : "suid", flags.nodev ? "nodev" : "dev",
           flags.noexec ? "noexec" : "exec"};
+}
+
+// Not yet: libfuse still mounts (F440 slice f's next commit).
+uint64_t MountFlagWord(const MountFlags & /*flags*/, bool /*read_only*/) {
+  return 0;
 }
 
 }  // namespace dcfs

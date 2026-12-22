@@ -105,6 +105,10 @@ absl::Status connect(const FileDescriptor &fd, const sockaddr &address,
                      socklen_t length);
 // `newfd` is the number the copy gets (STDOUT_FILENO), not a descriptor held.
 absl::Status dup2(const FileDescriptor &oldfd, int newfd);
+// dup2(2) onto a descriptor held: `newfd` keeps its number, and its owner
+// closes it, but it refers to what `oldfd` does from now on (the open file
+// it referred to loses this descriptor: closed, as dup2 closes it).
+absl::Status dup2(const FileDescriptor &oldfd, const FileDescriptor &newfd);
 absl::Status pause();  // returns (EINTR) once a signal handler ran
 // sched_setaffinity(2): sets the CPU affinity mask of thread or process `pid`
 // (0 for the calling thread).

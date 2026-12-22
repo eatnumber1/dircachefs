@@ -55,6 +55,8 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -642,6 +644,14 @@ TEST_F(SyscallsTest, MountAndUmountReportTheirErrors) {
   auto not_mounted = BackingUmount2(ProcFdPath(file_), 0);
   EXPECT_FALSE(not_mounted.ok());
   EXPECT_FALSE(BackingMount("tmpfs", "/no/such/dir", "tmpfs", 0, nullptr).ok());
+}
+
+// A FUSE mount's `fd=` option names the descriptor's own number, the one
+// its /proc/self/fd link has.
+TEST_F(SyscallsTest, FuseDeviceOptionIsTheDescriptorsNumber) {
+  EXPECT_EQ(syscalls::FuseDeviceOption(file_),
+            absl::StrCat(
+                "fd=", absl::StripPrefix(ProcFdPath(file_), "/proc/self/fd/")));
 }
 
 TEST_F(SyscallsTest, DupIsCloexecAndSameFile) {

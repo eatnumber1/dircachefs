@@ -1564,6 +1564,30 @@ cc_test(
     ],
 )
 
+# The data of the FUSE mount, which dcfs makes with mount(2) (fuse_mount.h).
+cc_library(
+    name = "fuse_mount",
+    hdrs = ["fuse_mount.h"],
+    srcs = ["fuse_mount.cc"],
+    deps = [
+      "@absl//absl/strings",
+      "@absl//absl/strings:str_format",
+    ],
+)
+
+# The mount's data. The mount itself is every guest test's that mounts
+# dcfs; //test/qemu:mount_flags_mirror_test pins its call and its failures.
+cc_test(
+    name = "fuse_mount_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fuse_mount_test.cc"],
+    deps = [
+      ":fuse_mount",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # dcfs.context: the SELinux label of the dcfs mount.
 cc_library(
     name = "mount_context",

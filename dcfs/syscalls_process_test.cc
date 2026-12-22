@@ -278,6 +278,21 @@ TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
   EXPECT_FALSE(syscalls::dup2(FileDescriptor(), DescriptorNumber(*b)).ok());
 }
 
+// Onto a descriptor held: the holder's number now reads like the source, and
+// an empty target (no number) is EBADF.
+TEST(SyscallsProcessTest, Dup2OntoAHeldDescriptorReplacesWhatItRefersTo) {
+  absl::StatusOr<FileDescriptor> a =
+      BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+  absl::StatusOr<FileDescriptor> b =
+      BackingOpenat(DirFd::Cwd(), "/dev/zero", O_RDONLY);
+  ASSERT_THAT(a, IsOk());
+  ASSERT_THAT(b, IsOk());
+  ASSERT_THAT(syscalls::dup2(*a, *b), IsOk());
+  char c = 'x';
+  EXPECT_THAT(BackingRead(*b, &c, 1), ::absl_testing::IsOkAndHolds(0u));
+  EXPECT_EQ(StatusToErrno(syscalls::dup2(*a, FileDescriptor())), EBADF);
+}
+
 // A child stopped on SIGSTOP has not exited: WNOHANG reports nothing (si_pid
 // 0). Once it is killed, WNOWAIT reports the exit and leaves it to waitpid.
 TEST(SyscallsProcessTest, WaitidReportsAnExitWithoutReapingIt) {

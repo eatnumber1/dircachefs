@@ -593,6 +593,12 @@ absl::Status mount(const char *source, std::string_view target,
                    const char *fstype, unsigned long flags, const void *data);
 absl::Status umount2(std::string_view target, int flags);
 
+// The `fd=N` option of a FUSE mount's data, N the number of `device`, an
+// open /dev/fuse (Linux fs/fuse/inode.c, fuse_parse_param): the kernel
+// takes the number, not a descriptor, so it leaves the syscall layer here
+// as text, as ProcFdPath's does.
+std::string FuseDeviceOption(const FileDescriptor &device);
+
 }  // namespace dcfs::syscalls
 
 #endif  // DCFS_SYSCALLS_H_
