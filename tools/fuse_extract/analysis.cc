@@ -823,14 +823,17 @@ bool Engine::Invariant(const VarDecl *var, const FunctionDecl *f) {
   });
 }
 
-// The name of the record `field` belongs to, past anonymous structs and
-// unions (dcache.h's qstr keeps `len` in one).
-std::string_view OuterRecord(const clang::FieldDecl *field) {
+// The record `field` belongs to, past anonymous structs and unions
+// (dcache.h's qstr keeps `len` in one).
+const clang::RecordDecl *OuterRecordDecl(const clang::FieldDecl *field) {
   const clang::RecordDecl *record = field->getParent();
   while (record->isAnonymousStructOrUnion()) {
     record = llvm::cast<clang::RecordDecl>(record->getParent());
   }
-  return record->getName();
+  return record;
+}
+std::string_view OuterRecord(const clang::FieldDecl *field) {
+  return OuterRecordDecl(field)->getName();
 }
 
 // The literal that holds where `literal` does not; `opaque` stays opaque.
@@ -1033,9 +1036,9 @@ std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
   } else if (field != nullptr && field->getName() == "len" &&
              OuterRecord(field) == "qstr") {
     string = Named(member->getBase());
-    // The qstr's `name`, the string its len counts: a path through it.
-    for (const clang::FieldDecl *candidate :
-         string->getType()->getAsRecordDecl()->fields()) {
+    // The qstr's `name`, the string its len counts: a path through it. The
+    // record is the field's, as the base may be the qstr or a pointer to it.
+    for (const clang::FieldDecl *candidate : OuterRecordDecl(field)->fields()) {
       name = candidate->getName() == "name" ? candidate : name;
     }
   } else {
