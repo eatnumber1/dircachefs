@@ -72,6 +72,40 @@ llvm_library(
     visibility = ["//visibility:public"],
 )
 
+# Clang's Static Analyzer, with the libraries it needs (ast, basic, lex,
+# parse, sema, frontend, tooling, analysis), from the same source, for a tool
+# under tools/ that registers a checker. Plain build only: the
+# sanitizer and coverage builds would compile LLVM instrumented, thousands of
+# actions of someone else's code, so the target is incompatible with them, as
+# the tests of HOST_ONLY_COMPATIBLE are (test/qemu/host_only.bzl).
+llvm_library(
+    name = "static_analyzer",
+    dep = "@llvm-project//clang:static_analyzer_frontend",
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = [
+        "//third_party/llvm:__pkg__",
+        "//tools:__subpackages__",
+    ],
+)
+
+# A checker registers without a plugin, is enabled through the analyzer's
+# options and sees the value bound to a call's argument. The first build is
+# cold (LLVM's clang libraries, about 4000 actions), the run is not.
+cc_test(
+    name = "static_analyzer_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["static_analyzer_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":static_analyzer",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The Support library built from that source links into a guest test and
 # works, with compression off: the first thing the source-built LLVM is used
 # for.

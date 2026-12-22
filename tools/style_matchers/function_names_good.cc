@@ -49,6 +49,15 @@ struct Failure : std::exception {
   [[nodiscard]] const char *what() const noexcept override { return "x"; }
 };
 
+// A Static Analyzer checker's callbacks are named by clang::ento::Checker<>.
+namespace clang::ento {
+struct CheckerBase {};
+}  // namespace clang::ento
+
+struct Checker : clang::ento::CheckerBase {
+  void checkPreCall(int) const {}
+};
+
 template <typename T>
 T Twice(T value) {
   return value + value;

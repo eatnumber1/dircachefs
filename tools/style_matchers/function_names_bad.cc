@@ -49,3 +49,12 @@ int read() { return 6; }  // HIT
 }  // namespace dcfs
 
 extern "C" int c_def() { return 0; }  // HIT
+
+// Only the analyzer's callbacks (check*, eval*) are exempt in a checker.
+namespace clang::ento {
+struct CheckerBase {};
+}  // namespace clang::ento
+
+struct Checker : clang::ento::CheckerBase {
+  void helper(int) const {}  // HIT
+};

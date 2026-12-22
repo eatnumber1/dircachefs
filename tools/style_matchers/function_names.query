@@ -11,7 +11,10 @@
 # this matcher does. Not reported: the names the language gives (constructors,
 # destructors, conversion functions, operators, main), implicit functions,
 # instantiations of templates, an override of a virtual (the base is checked;
-# an external one such as what() is not ours to name), what gtest's
+# an external one such as what() is not ours to name), a method of a
+# Static Analyzer checker (derived from clang::ento::CheckerBase: Checker<>
+# calls checkPreCall, checkBind and evalCall by those names, which are not
+# virtual; only names check[A-Z]* and eval[A-Z]*, a helper is checked), what gtest's
 # INSTANTIATE_TEST_SUITE_P expands to, the link-time fakes the linker names
 # (__wrap_x, __real_x), and an accessor in Google's sense (russ, 2026-10-19:
 # "Google's style guide stands. Lowerecase getters and setters are
@@ -21,4 +24,4 @@
 # An extern "C" declaration without a body names a C function.
 # A function whose name begins with a lower-case letter or an underscore,
 # outside the exception.
-match functionDecl(ours, matchesName("(^|::)[a-z_][A-Za-z0-9_]*$"), unless(anyOf(isImplicit(), isMain(), matchesName("(^|::)__(wrap|real)_"), cxxMethodDecl(isOverride()), cxxMethodDecl(unless(isStaticStorageClass()), anyOf(allOf(parameterCountIs(0), unless(returns(voidType()))), allOf(matchesName("(^|::)set_[a-z0-9_]*$"), parameterCountIs(1)))), isExpandedFromMacro("INSTANTIATE_TEST_SUITE_P"), allOf(isExternC(), unless(isDefinition())), cxxConstructorDecl(), cxxDestructorDecl(), cxxConversionDecl(), isTemplateInstantiation(), allOf(hasDeclContext(namespaceDecl(hasName("::dcfs::syscalls"))), isExpansionInFileMatching("(^|/)(dcfs/(syscalls(_process|_flock)?|backing_syscalls)[.](cc|h)|tools/style_matchers/function_names_good[.]cc)$"))))).bind("function_names")
+match functionDecl(ours, matchesName("(^|::)[a-z_][A-Za-z0-9_]*$"), unless(anyOf(isImplicit(), isMain(), matchesName("(^|::)__(wrap|real)_"), cxxMethodDecl(isOverride()), cxxMethodDecl(matchesName("(^|::)(check|eval)[A-Z][A-Za-z0-9_]*$"), ofClass(isDerivedFrom(hasName("::clang::ento::CheckerBase")))), cxxMethodDecl(unless(isStaticStorageClass()), anyOf(allOf(parameterCountIs(0), unless(returns(voidType()))), allOf(matchesName("(^|::)set_[a-z0-9_]*$"), parameterCountIs(1)))), isExpandedFromMacro("INSTANTIATE_TEST_SUITE_P"), allOf(isExternC(), unless(isDefinition())), cxxConstructorDecl(), cxxDestructorDecl(), cxxConversionDecl(), isTemplateInstantiation(), allOf(hasDeclContext(namespaceDecl(hasName("::dcfs::syscalls"))), isExpansionInFileMatching("(^|/)(dcfs/(syscalls(_process|_flock)?|backing_syscalls)[.](cc|h)|tools/style_matchers/function_names_good[.]cc)$"))))).bind("function_names")
