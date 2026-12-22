@@ -86,9 +86,10 @@ bool IsFuseArgsField(const MemberExpr *member) {
   if (name != "in_args" && name != "in_numargs") {
     return false;
   }
-  const auto *owner = llvm::dyn_cast<clang::RecordDecl>(
-      member->getMemberDecl()->getDeclContext());
-  return owner != nullptr && owner->getName() == "fuse_args";
+  // In C a member expression names a field, whose parent is its record.
+  return llvm::cast<clang::FieldDecl>(member->getMemberDecl())
+             ->getParent()
+             ->getName() == "fuse_args";
 }
 
 // Whether a function reads in_args or in_numargs.
@@ -168,8 +169,10 @@ bool Under(const Stmt *s, const Stmt *ancestor, ASTContext &context) {
 }
 
 // Whether `cond` holds only where a field `minor` is below a constant:
-// `minor < N`, or a conjunction one side of which is such a test.
-bool ImpliesMinorBelow(const Expr *cond, ASTContext &context) {
+// `minor < N`, or a conjunction one side of which is such a test. It runs
+// only when every use of a field `minor` is a `<` with a constant on the
+// right (CompatRows, MinorTests), so such a comparison's N is a constant.
+bool ImpliesMinorBelow(const Expr *cond) {
   std::vector<const Expr *> work = {cond};
   while (!work.empty()) {
     const auto *op = llvm::dyn_cast<clang::BinaryOperator>(
@@ -184,10 +187,8 @@ bool ImpliesMinorBelow(const Expr *cond, ASTContext &context) {
         op == nullptr
             ? nullptr
             : llvm::dyn_cast<MemberExpr>(op->getLHS()->IgnoreParenImpCasts());
-    clang::Expr::EvalResult value;
     if (member != nullptr && op->getOpcode() == clang::BO_LT &&
-        member->getMemberDecl()->getName() == "minor" &&
-        op->getRHS()->EvaluateAsInt(value, context)) {
+        member->getMemberDecl()->getName() == "minor") {
       return true;
     }
   }
@@ -338,7 +339,7 @@ bool Entered(const StageStores &stage, const Stmt *then, ASTContext &context) {
 std::string Unguarded(const StageStores &stage, ASTContext &context) {
   auto guards = [&](const clang::IfStmt *s, const Stmt *store) {
     return Under(store, s->getThen(), context) &&
-           ImpliesMinorBelow(s->getCond(), context) &&
+           ImpliesMinorBelow(s->getCond()) &&
            !Entered(stage, s->getThen(), context);
   };
   for (const Stmt *store : stage.stores) {
@@ -357,10 +358,14 @@ std::string Unguarded(const StageStores &stage, ASTContext &context) {
   return "";
 }
 
-bool IsHeaderOpcode(const clang::ValueDecl *decl) {
-  const auto *field = llvm::dyn_cast_or_null<clang::FieldDecl>(decl);
-  return field != nullptr && field->getName() == "opcode" &&
+bool IsHeaderOpcode(const clang::FieldDecl *field) {
+  return field->getName() == "opcode" &&
          field->getParent()->getName() == "fuse_in_header";
+}
+
+// The field `member` names: in C a member expression names a field.
+const clang::FieldDecl *FieldOf(const MemberExpr *member) {
+  return llvm::cast<clang::FieldDecl>(member->getMemberDecl());
 }
 
 // Whether `e` is a struct fuse_args's opcode: the funnel's own header.
@@ -384,7 +389,7 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
     const auto *member =
         llvm::dyn_cast<MemberExpr>(op->getLHS()->IgnoreParens());
     if (op->isAssignmentOp() && member != nullptr &&
-        IsHeaderOpcode(member->getMemberDecl())) {
+        IsHeaderOpcode(FieldOf(member))) {
       Add(op->getOpcode() == clang::BO_Assign ? op->getRHS() : op);
     }
     return true;
@@ -397,7 +402,7 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
         llvm::dyn_cast<MemberExpr>(op->getSubExpr()->IgnoreParens());
     if ((op->isIncrementDecrementOp() ||
          op->getOpcode() == clang::UO_AddrOf) &&
-        member != nullptr && IsHeaderOpcode(member->getMemberDecl())) {
+        member != nullptr && IsHeaderOpcode(FieldOf(member))) {
       Add(op);
     }
     return true;
