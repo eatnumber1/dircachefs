@@ -270,6 +270,37 @@ TEST(OpCompareTest, APointReleaseBelowTheNewestKernelIsItsOwnComparison) {
                          "kernels dropped from the table: 6.18.68\n"));
 }
 
+// The base of a kernel is the old kernel of its major.minor, not the nearest
+// older one: 6.18.60 is compared with 6.18.68 (which has op 53), so op 53 is
+// not new, though the nearest older kernel, 6.12.122, lacks it.
+TEST(OpCompareTest, TheBaseIsTheOldKernelOfTheSameMajorMinor) {
+  std::string old_table = TableWith({{"6.12.122", "1 FUSE_A"},
+                                     {"6.18.68", "1 FUSE_A, 53 FUSE_N"},
+                                     {"7.3.9", "1 FUSE_A, 53 FUSE_N"}});
+  std::string new_table = TableWith({{"6.12.122", "1 FUSE_A"},
+                                     {"6.18.60", "1 FUSE_A, 53 FUSE_N"},
+                                     {"7.3.9", "1 FUSE_A, 53 FUSE_N"}});
+  EXPECT_EQ(OpChanges(old_table, new_table),
+            absl::StrCat("op changes, 7.3.9 (checked in) to 7.3.9 "
+                         "(regenerated):\n",
+                         kNone,
+                         "op changes, 6.18.68 (checked in) to 6.18.60 "
+                         "(regenerated):\n",
+                         kNone, "kernels dropped from the table: 6.18.68\n"));
+}
+
+// Of several old kernels of the major.minor, the newest is the base.
+TEST(OpCompareTest, OfSeveralOldKernelsOfTheMajorMinorTheNewestIsTheBase) {
+  std::string old_table =
+      TableWith({{"6.12.122", "1 FUSE_A"}, {"6.12.130", "1 FUSE_A, 2 FUSE_B"}});
+  std::string new_table = TableWith({{"6.12.125", "1 FUSE_A, 2 FUSE_B"}});
+  EXPECT_EQ(OpChanges(old_table, new_table),
+            absl::StrCat(
+                "op changes, 6.12.130 (checked in) to 6.12.125 "
+                "(regenerated):\n",
+                kNone, "kernels dropped from the table: 6.12.122 6.12.130\n"));
+}
+
 // A row whose value is not a number is no op row.
 TEST(OpCompareTest, ARowWhoseValueIsNotANumberIsNoOpRow) {
   EXPECT_THAT(OpCompareRows(

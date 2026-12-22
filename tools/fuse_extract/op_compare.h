@@ -23,9 +23,15 @@ namespace dcfs {
 std::vector<std::string> OpCompareRows(std::span<const std::string> texts);
 
 // What `new_table` has in its op rows against `old_table`'s, for a person
-// regenerating: the newest kernel of the one against the newest kernel of
-// the other, so a kernel replaced by a later one is compared with what it
-// replaces, whether or not its predecessor is still in the new table.
+// regenerating, as one block of `op changes, OLD (checked in) to NEW
+// (regenerated):` (added, removed, renamed) for each of:
+//   the newest kernel of each table, so a kernel replaced by a later one is
+//     compared with what it replaces, whether or not its predecessor is
+//     still in the new table;
+//   every kernel of the new table the old lacks, against the old kernel of
+//     its major.minor (the newest of them), else the nearest older one, else
+//     the oldest (a pair already printed is not repeated);
+// then `kernels dropped from the table:` the old kernels the new lacks.
 std::string OpChanges(std::string_view old_table, std::string_view new_table);
 
 }  // namespace dcfs

@@ -2,7 +2,6 @@
 #include "tools/fuse_extract/opcodes.h"
 
 #include <algorithm>
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -58,22 +57,6 @@ bool SameEnumerators(const std::vector<Opcode> &a,
   });
 }
 
-// What a row says of the opcode it names.
-enum class Send { kDerived, kRefused, kHandBuilt };
-
-std::optional<Send> SendOf(std::string_view row) {
-  if (absl::StrContains(row, kHandBuiltRow)) {
-    return Send::kHandBuilt;
-  }
-  if (KindOf(row) == RowKind::kRefusal) {
-    return Send::kRefused;
-  }
-  if (absl::StrContains(row, " derived | via=")) {
-    return Send::kDerived;
-  }
-  return std::nullopt;
-}
-
 // The rows of one value, by kind.
 struct Counts {
   int derived = 0;
@@ -81,9 +64,20 @@ struct Counts {
   int hand_built = 0;
 };
 
-// The count of each Send, in the order of the enum.
-constexpr int Counts::*kCounted[] = {&Counts::derived, &Counts::refused,
-                                     &Counts::hand_built};
+// The count a row adds to, by what it says of the opcode it names; nullopt
+// for a row that is none of the three kinds.
+std::optional<int Counts::*> CountOf(std::string_view row) {
+  if (absl::StrContains(row, kHandBuiltRow)) {
+    return &Counts::hand_built;
+  }
+  if (KindOf(row) == RowKind::kRefusal) {
+    return &Counts::refused;
+  }
+  if (absl::StrContains(row, " derived | via=")) {
+    return &Counts::derived;
+  }
+  return std::nullopt;
+}
 
 std::string_view StatusOf(const Counts &counts) {
   int others = counts.refused + counts.hand_built;
@@ -104,8 +98,8 @@ absl::StatusOr<absl::btree_map<int64_t, Counts>> CountRows(
     counts[opcode.value] = Counts();
   }
   for (const std::string &row : rows) {
-    std::optional<Send> send = SendOf(row);
-    if (!send.has_value()) {
+    std::optional<int Counts::*> count = CountOf(row);
+    if (!count.has_value()) {
       continue;
     }
     absl::StatusOr<std::optional<OpField>> field = OpFieldOf(row);
@@ -121,7 +115,7 @@ absl::StatusOr<absl::btree_map<int64_t, Counts>> CountRows(
           absl::StrCat(kernel, ": a row names opcode ", (*field)->value,
                        ", which is not declared by enum fuse_opcode: ", row));
     }
-    ++(found->second.*kCounted[static_cast<size_t>(*send)]);
+    ++(found->second.**count);
   }
   return counts;
 }
