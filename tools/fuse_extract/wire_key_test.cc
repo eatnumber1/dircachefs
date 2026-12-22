@@ -43,6 +43,40 @@ TEST(WireKeyTest, TheRowIsParsedByItsNamedFields) {
   EXPECT_EQ(row->compat, "none");
 }
 
+TEST(WireKeyTest, AMalformedRowIsRefusedByWhatIsWrongWithIt) {
+  for (std::string_view row : {
+           // Three words that are not `derived` last.
+           "7.3.9 a.c:f#1 consumer",
+           // Too few fields, and a head of two words.
+           "7.3.9 a.c:f#1 derived | via=x | op=1[FUSE_A] | in=- | out=-",
+           "7.3.9 derived | via=x | op=1[FUSE_A] | in=- | out=- | flags=f | "
+           "compat=none | guard=-",
+           // An opcode with no brackets, none, and one not closed.
+           "7.3.9 a.c:f#1 derived | via=x | op=1 | in=- | out=- | flags=f | "
+           "compat=none | guard=-",
+           "7.3.9 a.c:f#1 derived | via=x | op= | in=- | out=- | flags=f | "
+           "compat=none | guard=-",
+           "7.3.9 a.c:f#1 derived | via=x | op=1[FUSE_A | in=- | out=- | "
+           "flags=f | compat=none | guard=-"}) {
+    EXPECT_THAT(ParseDerivedRow(row),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << row;
+  }
+}
+
+TEST(WireKeyTest, ARowWithNoInSideHasNoKey) {
+  absl::StatusOr<DerivedRow> row = ParseDerivedRow(
+      "7.3.9 a.c:f#1 derived | via=x | op=1[FUSE_A] | out=- | x=1 | flags=f | "
+      "compat=none | guard=-");
+  ASSERT_THAT(row, IsOk());
+  EXPECT_EQ(row->in, "");
+  EXPECT_EQ(WireDevKey(*row), "");
+}
+
+TEST(WireKeyTest, ASemicolonInBracketsBelongsToTheItem) {
+  EXPECT_EQ(KeyOf("X", "8[a;b];cstr[c;d]"), "X fixed=8 cstr=1");
+}
+
 TEST(WireKeyTest, ARefusalIsNotADerivedRow) {
   EXPECT_THAT(ParseDerivedRow("7.3.9 fs/fuse/dir.c:f#1 not derived: x"),
               StatusIs(absl::StatusCode::kInvalidArgument));
@@ -83,6 +117,8 @@ TEST(WireKeyTest, ATemplateExplainsTheKeysItsShapeAllows) {
   EXPECT_FALSE(
       Explains("SETXATTR fixed=8 cstr=1 rest == *", "SETXATTR fixed=8 cstr=1"));
   EXPECT_FALSE(Explains("", "GETATTR len=16"));
+  // The observed key names a field after `rest ==`.
+  EXPECT_FALSE(Explains("WRITE fixed=40 rest == *", "WRITE fixed=40 rest == "));
 }
 
 }  // namespace

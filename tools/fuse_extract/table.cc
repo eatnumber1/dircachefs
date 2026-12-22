@@ -65,7 +65,7 @@ std::string BuildFile(std::string_view old_file,
   for (const std::string &text : row_texts) {
     for (std::string_view line :
          absl::StrSplit(text, '\n', absl::SkipEmpty())) {
-      if (line.front() != '#' && KindOf(line) == kind) {
+      if (KindOf(line) == kind) {
         rows.emplace_back(line);
       }
     }

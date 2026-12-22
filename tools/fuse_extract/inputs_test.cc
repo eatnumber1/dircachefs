@@ -124,6 +124,19 @@ TEST(SplitUnitsTest, AnExcludedFileThatIsNotInTheTreeIsRefused) {
                        testing::HasSubstr("fs/fuse/gone.c")));
 }
 
+TEST(SplitUnitsTest, ALineWithNoReasonIsRefused) {
+  EXPECT_THAT(SplitUnits({"fs/fuse/cuse.c"}, {"fs/fuse/cuse.c"}, kLog),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(SplitUnitsTest, AFileWithTwoCompileCommandsIsRefused) {
+  EXPECT_THAT(SplitUnits({"fs/fuse/x.c"}, {},
+                         "clang -DA -c -o a.o /s/fs/fuse/x.c\n"
+                         "clang -DB -c -o a.o /s/fs/fuse/x.c\n"),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       testing::HasSubstr("two compile commands")));
+}
+
 TEST(SplitUnitsTest, AReasonOtherThanNotBuiltIsRefused) {
   EXPECT_THAT(
       SplitUnits({"fs/fuse/cuse.c"}, {"fs/fuse/cuse.c | too hard"}, kLog),

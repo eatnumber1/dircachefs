@@ -97,7 +97,7 @@ absl::StatusOr<DerivedRow> ParseDerivedRow(std::string_view line) {
   }
   std::string_view op = Field(fields, "op=");
   size_t open = op.find('[');
-  if (open == std::string_view::npos || op.empty() || op.back() != ']') {
+  if (open == std::string_view::npos || op.back() != ']') {
     return absl::InvalidArgumentError(absl::StrCat("no opcode name: ", line));
   }
   op = op.substr(open + 1, op.size() - open - 2);
