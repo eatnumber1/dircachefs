@@ -879,8 +879,8 @@ long ranged(struct fuse_mount *fm) {
 })"),
               UnorderedElementsAreArray(Escaped(
                   "ranged",
-                  "the function is not analysed: Clang's CFG holds "
-                  "`args.in_numargs++` more than once")));
+                  "the function is not analysed: Clang's CFG holds `args` "
+                  "more than once")));
 }
 
 // A reference the CFG does not hold, in a typeof or in an arm _Generic does

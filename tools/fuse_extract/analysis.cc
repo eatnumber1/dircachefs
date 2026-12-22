@@ -469,7 +469,14 @@ Facts FactsOfFunction(const FunctionDecl *f) {
                             : facts.refused;
         continue;
       }
-      facts.elements.insert(s->getStmt());
+      // A plan's action is keyed by its statement, so a statement that is
+      // two elements would be applied twice; C evaluates it once (a GNU
+      // range designator's expression, repeated in the semantic form).
+      if (!facts.elements.insert(s->getStmt()).second && facts.refused.empty()) {
+        facts.refused = absl::StrCat("Clang's CFG holds `",
+                                     Text(s->getStmt(), f->getASTContext()),
+                                     "` more than once");
+      }
       if (cycle) {
         facts.cyclic.insert(s->getStmt());
       }
