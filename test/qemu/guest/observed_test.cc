@@ -385,6 +385,16 @@ TEST(RegeneratedTableTest, RefusesAKernelThatIsNotPinned) {
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("6.6.1")));
 }
 
+TEST(RegeneratedTableTest, RefusesTwoLogsWithDifferentBlocksOfOneKernel) {
+  EXPECT_THAT(
+      RegeneratedTable({PinnedLog("6.12.122", kVerdictPassed),
+                        Block("6.12.122", kVerdictPassed, "A len=2\n"),
+                        PinnedLog("6.18.68", kVerdictPassed),
+                        PinnedLog("7.3.9", kVerdictPassed)},
+                       kOldTable),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("6.12.122")));
+}
+
 TEST(RegeneratedTableTest, RefusesAPinnedKernelWithNoBlock) {
   EXPECT_THAT(RegeneratedTable({PinnedLog("6.12.122", kVerdictPassed),
                                 PinnedLog("7.3.9", kVerdictPassed)},
