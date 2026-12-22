@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <fcntl.h>
-// include-cleaner looks for secure_getenv, glibc's, in <stdlib.h>, not
-// <cstdlib>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the declaration's header
-#include <stdlib.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 
@@ -319,23 +315,12 @@ absl::StatusOr<FileDescriptor> MountFuse(
     std::string_view source, std::string_view mountpoint, uint64_t flags,
     std::span<const std::string> options,
     const std::optional<ContextChoice> &context) {
-  // libfuse's FUSE_KERN_DEVICE (lib/mount.c, fuse_mount_sys: set, even
-  // empty, it is the device), approved as a setting: a container may have
-  // the device elsewhere. secure_getenv, not libfuse's getenv: the two
-  // differ only for a process that gained privilege at exec (AT_SECURE),
-  // and dcfs runs only as root (RequireRoot), which gains none. Read twice
-  // to tell unset from empty without a char *: nothing changes the
-  // environment of the daemon's one thread in between.
-  std::string device_path(kFuseDevice);
-  if (::secure_getenv("FUSE_KERN_DEVICE") != nullptr) {
-    device_path = ::secure_getenv("FUSE_KERN_DEVICE");
-  }
   // O_CLOEXEC, as libfuse's.
   absl::StatusOr<FileDescriptor> device =
-      BackingOpenat(DirFd::Cwd(), device_path, O_RDWR | O_CLOEXEC);
+      BackingOpenat(DirFd::Cwd(), kFuseDevice, O_RDWR | O_CLOEXEC);
   if (!device.ok()) {
     return absl::StatusBuilder(device.status())
-           << "opening the FUSE device \"" << device_path << "\"";
+           << "opening the FUSE device \"" << kFuseDevice << "\"";
   }
   std::string data = FuseMountData(options, syscalls::FuseDeviceOption(*device),
                                    syscalls::getuid(), syscalls::getgid());

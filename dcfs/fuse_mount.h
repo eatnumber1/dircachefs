@@ -9,6 +9,7 @@
 // byte for byte: test/qemu/guest/mount_flags_mirror_test.cc pins the call
 // and the mount's line in the mount table. What libfuse did there and dcfs
 // does not:
+//  - no FUSE_KERN_DEVICE: the device is /dev/fuse (kFuseDevice);
 //  - no fusermount3 after EPERM, and no auto_unmount (dcfs is root, and
 //    never unmounts itself);
 //  - no retry as type `fuse` after ENODEV (the kernel has had subtypes since
@@ -39,8 +40,9 @@ namespace dcfs {
 // and umount(8) finds its helper by (umount.fuse.dcfs).
 inline constexpr std::string_view kFuseMountType = "fuse.dcfs";
 
-// Where the FUSE device is, unless the environment's FUSE_KERN_DEVICE names
-// another (libfuse's setting, kept: tools/approved_settings.txt).
+// Where the FUSE device is, always: libfuse's FUSE_KERN_DEVICE is not
+// honoured (russ, 2026-12-22: "We should not have this knob. Just open
+// /dev/fuse unconditionally.").
 inline constexpr std::string_view kFuseDevice = "/dev/fuse";
 
 // The data of the mount(2): `options` (dcfs's own, each as the kernel reads
