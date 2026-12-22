@@ -625,6 +625,11 @@ cc_library(
     name = "invariant_checker",
     srcs = ["invariant_checker.cc"],
     hdrs = ["invariant_checker.h"],
+    # Optimized even in a fastbuild: its walks over the held and open files
+    # run at the end of every request, and with 1000 held open at once (the
+    # release class of dir_cache_fs_slope_test) the guest, which emulates
+    # the CPU, spends most of its time there.
+    copts = ["-O2"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
         ":fake_bookkeeping",
