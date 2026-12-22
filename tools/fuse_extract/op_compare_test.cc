@@ -82,6 +82,16 @@ TEST(OpCompareTest, TwoNamesOfOneValueAreBothShown) {
                           "1:FUSE_A>FUSE_A,FUSE_A2"));
 }
 
+// A label that is not dotted numbers (a test's `k`) is ordered as text.
+TEST(OpCompareTest, ALabelThatIsNotAVersionIsOrderedAsText) {
+  std::vector<std::string> texts = {OpRowsOf("k2", "1 FUSE_A"),
+                                    OpRowsOf("k1", "1 FUSE_A")};
+  EXPECT_THAT(OpCompareRows(texts),
+              ElementsAre("k1 ops compared with -: no predecessor",
+                          "k2 ops compared with k1 | added: none | removed: "
+                          "none | renamed: none"));
+}
+
 TEST(OpCompareTest, NoOpRowsGiveNoRow) {
   EXPECT_THAT(OpCompareRows(std::vector<std::string>{
                   "7.3.9 a.c:f consumer not modelled\n"}),
