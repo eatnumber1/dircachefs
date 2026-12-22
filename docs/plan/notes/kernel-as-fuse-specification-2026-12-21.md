@@ -1564,6 +1564,70 @@ fixpoint. Branch literals come from `if`, `while`, `for` and `do`
 terminators: the condition's literal on the first edge, its negation on
 the second.
 
+### Every kind is listed
+
+Six readers each found forms of C the engine had not been written for, none
+in today's kernel. The argument therefore begins with a check, not with a
+reading: *every function that is analysed is made only of kinds the engine
+has been written for*. `tools/fuse_extract/kinds.cc` holds a table for each
+thing Clang enumerates: declarations, statements and expressions, casts,
+unary and binary operators, the operand traits (`sizeof`), the type traits,
+types, builtin types, attributes, builtin functions, the elements and the
+terminators of a CFG, and the language options of a unit. Each line names
+one kind and the place that handles it, or why it does nothing to a request.
+Nothing else is taken: a function with a kind in no table is one row,
+"the function is not analysed: `TEXT` is of a kind the analysis does not
+list: KIND NAME", its objects escape, and a unit with an option in no table
+fails the run (`UnlistedKind`, `UnlistedInCfg`, `UnlistedOption`;
+`FactsOfFunction`, `Engine::Rows`, `KernelRows`). A kind Clang gains is in
+no table.
+
+*What is checked.* Every function with a body and every variable at file
+scope, in every unit, headers of the whole kernel included, and of every
+other declaration at file scope its own kind. So no rule says which
+functions "touch" a request, and none can hide its touch in a form the rule
+does not know (a cast from `void *`, a macro, a type spelled through a
+typeof). Checking only fs/fuse's own functions, or only those that name one
+of the records, was measured too and is not worth its argument: on 6.12.122 /
+6.18.68 / 7.3.9 the check of everything (59714 / 86151 / 112845 functions and
+variables) costs 2 / 2 / 7 rows, of which 0 / 0 / 1 in fs/fuse.
+
+*What the walk sees* (`Walk`). Clang's own visitor over the whole
+declaration, the code Clang adds included (an initialiser's semantic form),
+looks a node up before it visits anything in it, so what the visitor makes
+of a kind it does not know does not matter: the refusal came first. Beside
+the visitor's nodes it looks up what the visitor leaves out: the type of
+every expression and declaration, each step of its sugar, and what it points
+to, holds as an array or takes as a parameter; qualifiers but const, volatile
+and restrict; the attributes of a statement, of every declaration a name or a
+type refers to; and the builtin a name is of. A record's fields are not
+walked from the record: one that is used is an expression with a type, and
+one that is not matters only if it holds a request, which `MayHold` answers
+"yes" for any type it does not know.
+
+*Two scopes.* The rules for one object run over the CFG; the funnel closure
+(O3) looks at each node by itself, in no order. The attribute `cleanup` and
+an asm goto are listed for the second, whose rules see the cleanup function
+(`CalledIndirectly`) and the operands (`IsAssemblyGiven`); the CFG's element
+and terminator they make are not, so a function with one follows no object.
+That keeps `guard()`, `scoped_guard()` and `__free()` (0 / 4 / 9 functions of
+fs/fuse, none with an object) from being rows without trusting them.
+
+*Tests.* `kinds_test`: for each table a real form that is in none of its
+lines refuses (`AKindInNoTableIsRefused`, `AKindInsideAnotherIsRefusedByItself`,
+`AnOptionInNoTableIsRefused`, `ACfgKindInNoTableIsRefused`); and for every
+line of every table, a source that uses each kind is refused once that line
+is gone (`AKindWhoseLineIsGoneIsRefused`), which also fails for a line no
+source uses.
+
+The kernels' unlisted kinds are three builtins and types:
+`__builtin_frame_address` (the address of the frame its locals are in; two
+functions of the tracing and stack headers, every kernel),
+`__builtin_counted_by_ref` (a pointer to a field no expression names: 7.3's
+`kvmalloc_flex`, in `fuse_uring_set_up_zero_copy`), and `__counted_by` arrays
+and a struct returned by value read by `.` in four of 7.3's block and ring
+buffer headers.
+
 ### The writer closure: what code runs
 
 Three notions of "what code runs" were trusted to agree (the statement
@@ -1586,18 +1650,12 @@ enforces it and a fixture that fails without it:
    does not hold a `typeof` operand, a `sizeof` operand or an arm
    `_Generic` does not select (`CFGBuilder` visits through
    `Expr::IgnoreParens`, which steps over the selection), nor the
-   arguments of `__builtin_object_size`, `__builtin_dynamic_object_size`,
-   and `__builtin_assume` or `__assume` when the argument has side effects
-   (clang/lib/Analysis/CFG.cpp, `CFGBuilder::VisitCallExpr`'s
-   `OmitArguments` and `isBuiltinAssumeWithSideEffects`): a reference in
-   one of them is in no element, so it is an escape, which is sound (the
-   object-size builtins do not evaluate their argument; Clang emits no
-   code for an assumption with side effects). An element of
-   the CFG that is not a statement is code no statement shows: it refuses
-   the function. With `AddImplicitDtors` the cleanup function of a
-   variable is such an element at each exit of its scope (`CFG.cpp`
-   `addAutomaticObjDestruction`, `needsAutomaticDestruction`); in C
-   nothing else is. And an action is applied once for each element its
+   argument of `__builtin_object_size` (clang/lib/Analysis/CFG.cpp,
+   `CFGBuilder::VisitCallExpr`'s `OmitArguments`): a reference in
+   one of them is in no element, so it is an escape. An element of
+   the CFG that is not a statement is of a kind that is not listed; with
+   `AddImplicitDtors` the cleanup function of a variable is one at each exit
+   of its scope (`CFG.cpp` `addAutomaticObjDestruction`). And an action is applied once for each element its
    statement is, so a statement that is more than one element would be
    applied more than once: such a function is refused (`AddElement`; a
    GNU range designator `[0 ... 2] = e` repeats `e` in the semantic form,
@@ -1605,23 +1663,16 @@ enforces it and a fixture that fails without it:
    `AReferenceTheCfgDoesNotHoldIsAnEscape`,
    `ACleanupFunctionRefusesTheFunction`,
    `AStatementTheCfgHoldsTwiceRefusesTheFunction`.
-3. **What the CFG holds but C does not evaluate, and what neither shows,
-   is refused.** A store (any action but a read) in the argument of
-   `__builtin_constant_p` or `__builtin_classify_type` is an escape: the
-   CFG holds them (it omits only the arguments step 2 lists,
-   `CFGBuilder::VisitCallExpr`), C does not evaluate them. They are
-   marked from the operand down by the census's own visitor
+3. **What the CFG holds but C does not evaluate is refused.** A store (any
+   action but a read) in the argument of `__builtin_constant_p`, the one
+   builtin listed whose argument the CFG holds and C does not evaluate, is an
+   escape. It is marked from the operand down by the census's own visitor
    (`HoldsUnevaluated`, `Below`, `Nodes::unevaluated`), so a store in a
    declaration's initialiser inside the operand (a statement expression's
-   local) is marked too; a walk up from the reference stopped at the
-   declaration. The whole function, every
-   subject in it, is refused (`Census`, `Plan::refused`) for: a variably
-   modified type in any type location or expression (evaluated where it
-   is declared, which the CFG does not show: `CFG.cpp`'s `FindVA` sees
-   only arrays of arrays); a call of a `returns_twice` function; a
-   computed goto; an asm goto. A caller converting an argument to a
-   variably modified parameter type has such an expression, and is
-   refused too. Fixtures: `AStoreInAnOperandThatIsNotEvaluatedIsAnEscape`
+   local) is marked too. What neither the tree nor the CFG shows is of kinds
+   that are not listed: variably modified types (evaluated where they are
+   declared), `returns_twice` functions, computed and asm gotos, deferred
+   statements. Fixtures: `AStoreInAnOperandThatIsNotEvaluatedIsAnEscape`
    (both builtins, and a declaration inside one),
    `AVariablyModifiedTypeRefusesTheFunction`,
    `JumpsTheCfgDoesNotModelRefuseTheFunction`.
@@ -1659,10 +1710,10 @@ enforces it and a fixture that fails without it:
    `AStoreToAStringsBytesThroughACastIsNotARead`,
    `AGuardResolvesOnlyWhenItsValueIsTheFields`.
 
-What is left trusted: Clang's CFG for the edges of the code it holds
-(loops, gotos, switches, statement expressions), and the list in step 3
-of the constructs whose evaluation it does not model, which is reviewed,
-not derived.
+What is left trusted: Clang's CFG for the edges of the code it holds, made of
+the terminators listed (loops, gotos, switches, conditional and logical
+operators), and the reason each line of the tables gives, which is
+reviewed, not derived.
 
 ### The soundness obligations
 
@@ -1725,7 +1776,11 @@ branch's commits and report).
      union with no braces of its own is a list of the semantic form only,
      which `SetsRequestArgs` walks: Sema pairs each list, nested ones too,
      with the one it builds, SemaInit.cpp's `CheckSubElementType`,
-     `SK_ListInitialization`, a new `InitListChecker`, `setSyntacticForm`).
+     `SK_ListInitialization`, a new `InitListChecker`, `setSyntacticForm`);
+   - assembly with an operand that is, holds or points to a request
+     (`IsAssemblyGiven`), and a request's address, or an args pointer that is
+     no subject, that a call passes to no parameter of a prototype
+     (`Unmatched`: past a variadic callee's parameters).
      A request punned through `void *` is not followed (inherent list).
 
    A send, or a call whose effect is not derived, of an object that is
@@ -1935,7 +1990,9 @@ copy from elsewhere are not seen (as item 13 below).
 2. A wrong stage name: a function named in `stages` is not analysed, and
    its stores are lost unless the transport stage applies it.
 3. Two units defining one external name: the first is used
-   (`definitions_`), as no linked kernel could have both.
+   (`definitions_`), as no linked kernel could have both. A `gnu_inline`
+   `extern inline` body is assumed to do what the function's other
+   definition does; a weak function is not listed.
 4. The untracked list (`kUntracked`) is reviewed, not derived: a field
    there that did change a request's shape would be lost. That none does
    (user_pages and zero_copy saying how pages are copied, not how many
@@ -1943,16 +2000,15 @@ copy from elsewhere are not seen (as item 13 below).
 5. Another thread storing into the object before the send: the analysis
    is sequential. The kernel fills and sends a local object on one
    thread.
-6. A noreturn callee that returns, `__builtin_unreachable()` reached, or
-   an assumption of a false constant (`__builtin_assume(0)`, CFG.cpp
-   `isBuiltinAssumeFalse`) reached: Clang's CFG ends the path there (each
-   is undefined behaviour in C).
-7. Clang's CFG itself, for the edges of the code it holds (loops, gotos,
-   switches, statement expressions). Computed and asm gotos, setjmp and
-   cleanup functions are refused, not trusted. The list of constructs the
-   CFG holds but C does not evaluate (writer closure, step 3) is
-   reviewed, not derived: a builtin missing from it whose operand the CFG
-   holds would apply a store that does not run.
+6. A noreturn callee that returns or `__builtin_unreachable()` reached:
+   Clang's CFG ends the path there (each is undefined behaviour in C). So is
+   a function declared `const`, `pure` or the like whose body is not.
+7. Clang's CFG itself, for the edges of the code it holds, and the tables of
+   kinds ("Every kind is listed"): a line whose reason is wrong, or that
+   Clang gives a new meaning under its old name (a listed attribute with a
+   new effect, a new form of a listed statement), is believed. The kernel
+   may also be built by GCC, whose reading of the same source is assumed
+   the same.
 8. Names: the strlen+1 form matches the callee `strlen` by name (the
    kernel's may be a fortified inline), the post-funnel stages and the
    funnel members that wait for the reply are named in `SliceOptions`
@@ -2001,7 +2057,9 @@ copy from elsewhere are not seen (as item 13 below).
 13. A request punned through `void *` (or another untyped copy) whose
     args are written: following that needs points-to; the conversions
     O3 sees (a request's address to another pointer type or an integer)
-    are rows, but a `void *` made elsewhere and written is not.
+    are rows, but a `void *` made elsewhere and written is not, nor is one
+    made of the address of another field of the request. File-scope
+    assembly that builds or sends a request is not seen either.
 
 The second reader's inherent list, as stated assumptions, each above:
 other threads (5); callees or aliases of objects that are not subjects
@@ -2118,6 +2176,26 @@ C++, Objective-C or C with blocks, where the arguments from C do not hold.
 A kind of value, of action or of operator that is added does not compile
 until it is placed (`FormOf`, `HasArm`, `AddendOf`: switches with no
 default in `consteval` functions, which the coverage build does not map).
+
+The tables of kinds (2026-12-22, "Every kind is listed") cost no derived row
+on any kernel: regeneration added 2 / 2 / 7 refusals that name no opcode, one
+of them in fs/fuse (7.3's `fuse_uring_set_up_zero_copy`), and changed nothing
+else. By kind: `__builtin_frame_address` 2 / 2 / 2,
+`__builtin_counted_by_ref` 0 / 0 / 1, `CountAttributed` 0 / 0 / 3,
+`ExprWithCleanups` 0 / 0 / 1. A first count, with only the kinds the engine's
+own code names, refused most of the kernel; what was then listed is each a
+kind of the kernel's own macros with its place in the engine: sugar of types
+(`__auto_type`, `typeof`, size_t, `btf_type_tag`), `_Generic` and
+`__builtin_choose_expr` (READ_ONCE, get_user: `Checked`), `?:`, `__label__`
+(wait_event), promises to the optimiser and warnings among the attributes, and
+the library's and bit builtins, which are calls. With `__label__` left out,
+9 / 10 / 9 functions more were refused, and still no derived row.
+Seven forms known by then to be mishandled (follow-up F3047) are closed by the
+tables (a cast to a union, a deferred statement, `_BitInt`, `_Atomic` in a
+guard, a callee without a prototype) or by a rule each (O3's last item,
+`FieldUse`'s decay, `FieldBits`, `MayHold`). Two more were found on the way:
+a field of an element that is neither its size nor its value was not an
+escape, and a local bound to a register by name was taken as unchanged.
 
 The consumers of a request's arguments are 5 / 7 / 8 functions
 (`fuse_dev_do_read` is the `wire:dev` one; `fuse_args_to_req`'s total_extlen,
