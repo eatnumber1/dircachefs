@@ -45,15 +45,11 @@ absl::Status WaitForReleases(const DaemonCounters &daemon);
 
 // Waits until the daemon holds a kernel lookup of no inode but the mount's
 // root (testutil waitcount, lookup_nodes less root_lookups equal to 0). The
-// last FORGET of an object that was removed closes the descriptor the daemon
-// kept for it (DirCacheFS::Forget), which lets the backing filesystem free
-// the object and read its metadata: reads that fall in whatever window is
-// open when the FORGET is handled. After DropCachesQuiesced the kernel sends
-// the FORGETs of everything it holds, and this is the wait for the daemon to
-// have handled them all; the counters are written after a request ends, so
-// the closes are done. The caller holds nothing open on the mount and has no
-// subvolume or other mount below it that pins an inode. An error, at once,
-// if the daemon ends first.
+// last FORGET of a removed object closes the descriptor the daemon kept for
+// it (DirCacheFS::Forget), and the backing filesystem then frees it, reading
+// the device inside any window open by then. Call it after
+// DropCachesQuiesced, before a sample. The caller holds nothing open on the
+// mount. An error, at once, if the daemon ends first.
 absl::Status WaitForForgets(const DaemonCounters &daemon);
 
 // What the daemon did, by counter: "request.<OP>" (but the barrier's
