@@ -1402,7 +1402,13 @@ CFG holds twice refuses its function, a path's fields and a guard's field
 must be ones the function never stores, a guard's comparison must keep
 the field's value, an `eq` must fit its field, a union holding a request
 is a row, and a local root's send is derived only through the funnel
-member that waits for the reply (O7, now a checked rule).
+member that waits for the reply (O7, now a checked rule). Revised a third
+time after a reader checked the table against the kernel source: a send
+site is derived whole or not at all and the table says which opcodes'
+rows are incomplete ("What complete means"), a qstr's `len` must be
+unchanged and a store to a string's bytes through a cast is not a read
+(step 4), the hand-built requests are rows, and the compat stage's row
+needs every store inside a `minor < N` branch.
 
 ### What it computes
 
@@ -1579,7 +1585,14 @@ enforces it and a fixture that fails without it:
    element of Clang's CFG"; `Checked`, `Facts::elements`). Clang's CFG
    does not hold a `typeof` operand, a `sizeof` operand or an arm
    `_Generic` does not select (`CFGBuilder` visits through
-   `Expr::IgnoreParens`, which steps over the selection). An element of
+   `Expr::IgnoreParens`, which steps over the selection), nor the
+   arguments of `__builtin_object_size`, `__builtin_dynamic_object_size`,
+   and `__builtin_assume` or `__assume` when the argument has side effects
+   (clang/lib/Analysis/CFG.cpp, `CFGBuilder::VisitCallExpr`'s
+   `OmitArguments` and `isBuiltinAssumeWithSideEffects`): a reference in
+   one of them is in no element, so it is an escape, which is sound (the
+   object-size builtins do not evaluate their argument; Clang emits no
+   code for an assumption with side effects). An element of
    the CFG that is not a statement is code no statement shows: it refuses
    the function. With `AddImplicitDtors` the cleanup function of a
    variable is such an element at each exit of its scope (`CFG.cpp`
@@ -1595,7 +1608,7 @@ enforces it and a fixture that fails without it:
 3. **What the CFG holds but C does not evaluate, and what neither shows,
    is refused.** A store (any action but a read) in the argument of
    `__builtin_constant_p` or `__builtin_classify_type` is an escape: the
-   CFG holds them (only `__builtin_object_size`'s are omitted,
+   CFG holds them (it omits only the arguments step 2 lists,
    `CFGBuilder::VisitCallExpr`), C does not evaluate them. They are
    marked from the operand down by the census's own visitor
    (`HoldsUnevaluated`, `Below`, `Nodes::unevaluated`), so a store in a
@@ -1618,16 +1631,29 @@ enforces it and a fixture that fails without it:
    whose initialiser is an element on no cycle of the CFG
    (`Facts::cyclic`), and every one of whose census references (types
    included) is a load. A path's variable must also not be stored through
-   (`*b = x`), and each field of a path (a qstr's `name` included) must be
-   one the function never stores (`FieldUnchanged`): every member
-   expression of the census naming it, from any object, is only read
-   (`OnlyRead`: loaded, decayed or a member's base, and not stored through
-   by `*` or `[]`), and so is every field that overlays it when it is a
-   member of a union, directly or through anonymous records: any field
-   held by value anywhere in the union (`Overlay`; v6.18's dentry keeps
-   `d_name` in a union with `__d_name`). Fixtures: `vm_eq`,
+   (`*b = x`), and each field of a path (a qstr's `name` and, for
+   `.len + 1`, its `len` included) must be one the function never stores
+   (`FieldUnchanged`): every member expression of the census naming it,
+   from any object, is only read (`OnlyRead`), and so is every field that
+   overlays it when it is a member of a union, directly or through
+   anonymous records: any field held by value anywhere in the union
+   (`Overlay`; v6.18's dentry keeps `d_name` in a union with `__d_name`,
+   and a qstr's `len` shares one with `hash_len`). `OnlyRead`: the lvalue
+   is loaded, decayed or a member's base, and the value it yields
+   (`ValueOnlyRead`) is followed up through parentheses, casts,
+   arithmetic, a conditional's arms and a comma's right to a consumer
+   known to be harmless: a dereference or subscript that is only loaded,
+   a `->` on the value as loaded, a direct call's argument (callees are
+   not checked, assumption 9), a copy (an assignment's right, an
+   initialiser, a return, an initialiser list), a comparison, a logical
+   operator, a condition, an operand of `sizeof` or `typeof`, or a value
+   its statement discards. Anything else, a store through
+   `(char *)name + 1` or `((char *)name)[0]` or `b->s + 1` included, is
+   not a read. Fixtures: `vm_eq`,
    `AVariableDeclaredInALoopIsNotUnchanged`, `str_moved`,
    `AStoreToAStringsPathRefusesItsSize`,
+   `AStoreToAStringsLengthRefusesItsSize`,
+   `AStoreToAStringsBytesThroughACastIsNotARead`,
    `AGuardResolvesOnlyWhenItsValueIsTheFields`.
 
 What is left trusted: Clang's CFG for the edges of the code it holds
@@ -1767,7 +1793,9 @@ branch's commits and report).
    get_create_ext and fuse_do_ioctl. So a scan over all writers makes
    them Top too. Keeping them needs a points-to argument that only the
    request's consumers reach the object after the send. Until then the
-   COPY_FILE_RANGE fallback and the ioctl retry are refused, not derived.
+   COPY_FILE_RANGE fallback and the ioctl retry are refused, and with
+   them, as a site is derived whole or not at all, every shape of their
+   send sites.
 8. **O8, consumers and the transport stage.** The rows are the call-site
    stage. A named stage marks the rows (`compat=adjusted`) and is not
    applied; a store after it, direct or by a callee (`Stored`,
@@ -1777,14 +1805,18 @@ branch's commits and report).
    fuse_adjust_compat to those rows. Per the fact check, it runs only in
    the synchronous funnel (fuse_chan_send at v7.3). The later stage must
    also model the hand-built FORGET, BATCH_FORGET and INTERRUPT (dev.c,
-   virtio_fs.c), which never pass through fuse_args, and io_uring's split
+   virtio_fs.c), which never pass through fuse_args (each a
+   `not modelled: hand-built request` row of the table), and io_uring's
+   split
    of in_args[0] from the payload (dev_uring.c, fuse_uring_args_to_ring).
 9. **O9, strings.** A `cstr[x]` item says the element's size is the
    length of the string its value points to, plus its terminator. It is
    derived only when x is a path of fields from a variable the function
    never changes, through fields it never stores and not stored through
-   (step 4), `.len + 1` is a `struct qstr`'s and its string is the
-   qstr's `name`, and the same element's value is stored from that very
+   (step 4), `.len + 1` is a `struct qstr`'s, its string is the qstr's
+   `name` and its `len` is a field the function never stores (nor
+   `hash_len`, which overlays it), and the same element's value is stored
+   from that very
    path (`StrlenPlusOne`, `StringOf`, `StringRefusal`). Fixtures:
    `AStringSizeNeedsTheSameStringAsItsValue`,
    `AStoreToAStringsPathRefusesItsSize`. Two assumptions remain (list
@@ -1810,6 +1842,32 @@ point the rows of the sends after it are refusals. Objects it does not
 follow (a member of a local struct such as `ap.args`, heap objects) are
 refused at their sends by O3, not derived.
 
+A send site is derived whole or not at all (`WholeSites`, after the third
+reader found GETXATTR's size==0 arm in table.txt and its other arm only in
+refusals.txt): when any shape of a site is refused, each of its derived
+shapes is written as a refusal, "site not wholly derived", with its
+fields; `NoSiteIsInBothFiles` in table_check_test checks it on the
+checked-in files, `ASiteWithOneRefusedShapeIsRefusedWhole` in the engine.
+What an opcode's rows promise is a row of the table per kernel
+(`IncompleteRow`): the opcodes some refusal or hand-built request names,
+and C, the number of refusals and hand-built requests that name no
+opcode. An opcode's derived rows are the complete set of its shapes only
+if it is not listed and C is 0; C is above 0 on every pinned kernel
+(escapes, functions refused whole, objects not followed), so today no
+opcode's rows may be called complete, only each row sound.
+
+The requests the kernel builds by hand, outside `struct fuse_args`
+(dev.c's `fuse_read_interrupt`, `fuse_read_single_forget`,
+`fuse_read_batch_forget`), are found structurally (`HandBuiltRows`,
+survey.cc): every declaration that stores a `struct fuse_in_header`'s
+`opcode`, by an assignment or an initialiser, other than from a
+`struct fuse_args`'s opcode (`fuse_args_to_req`, the funnel's own header),
+is a
+`not modelled: hand-built request` row of the table with the opcode it
+stores. That every opcode a header holds was stored so, or copied from
+another header, is the argument; a header's bytes written by an untyped
+copy from elsewhere are not seen (as item 13 below).
+
 ### Ways this could still lose a path
 
 1. A unit not given (O6): a send from it is never seen, and an address
@@ -1825,8 +1883,10 @@ refused at their sends by O3, not derived.
 5. Another thread storing into the object before the send: the analysis
    is sequential. The kernel fills and sends a local object on one
    thread.
-6. A noreturn callee that returns, or `__builtin_unreachable()` reached:
-   Clang's CFG ends the path there (both are undefined behaviour in C).
+6. A noreturn callee that returns, `__builtin_unreachable()` reached, or
+   an assumption of a false constant (`__builtin_assume(0)`, CFG.cpp
+   `isBuiltinAssumeFalse`) reached: Clang's CFG ends the path there (each
+   is undefined behaviour in C).
 7. Clang's CFG itself, for the edges of the code it holds (loops, gotos,
    switches, statement expressions). Computed and asm gotos, setjmp and
    cleanup functions are refused, not trusted. The list of constructs the
@@ -1860,7 +1920,17 @@ refused at their sends by O3, not derived.
     `fuse_chan_send` at v7.3) does not return while the request it sent
     may still read the object, which is read from dev.c's
     `__fuse_request_send` and `request_wait_answer` by a person, not
-    derived.
+    derived. The third reader checked it against v7.3: the waiter
+    returns before `FR_FINISHED` only when `fuse_remove_pending_req` (or
+    `fuse_uring_remove_pending_req`) finds the request still
+    `FR_PENDING` under the queue's lock and takes it off the queue, so no
+    reader has it or can take it; otherwise it waits in
+    `wait_for_finish` for `FR_FINISHED`. On /dev/fuse a noreply request
+    is ended in `fuse_dev_do_read` right after the read copies its
+    arguments (the `!test_bit(FR_ISREPLY, ...)` branch), and the waiter
+    waits for that end. Not verified: the io_uring abort path's copy of
+    the arguments against the caller's stack (whether an aborted ring
+    entry can still be copying when the waiter returns).
 12. A guard's field changed between the test and the send (O10): a
     resolved atom names the field of the connection when the condition
     is evaluated. The function's own stores to that field, or to a field
@@ -1894,8 +1964,10 @@ minors: one block for each kernel, the rows being sorted) and
 `refusals.txt` (every "not derived" row), both compared byte for byte by
 `table_check_test`; `bazel run //tools/fuse_extract:table_regen` rewrites
 them. `observed_check_test` sets each derived opcode's rows against
-`test/qemu/guest/observed_shapes.txt` (15 observed keys on each kernel, all
-explained; with one derived row changed by hand it fails naming the key).
+`test/qemu/guest/observed_shapes.txt` (15 observed keys on each kernel at the
+first run; after the third reader's fixes 12 / 11 / 11 keys of 17 / 16 / 16
+opcodes, nothing skipped, all explained; with one derived row changed by
+hand it fails naming the key).
 
 Two engine faults the kernels found, each fixed with a fixture: a
 `static_assert` in a function body has a string literal with no type, which
@@ -1909,11 +1981,16 @@ COPY_FILE_RANGE 56/8 and the rest).
 Counts (6.12.122 / 6.18.68 / 7.3.9): units analysed 11 / 15 / 19; send
 sites with a row 46 / 47 / 47 (and four sends of create_new_entry, which are
 reached only through the wholesale refusals of mkdir, mknod, symlink and
-link); sites with a derived row 20 on each, 20 / 21 / 21 shapes, 19 / 20 / 20
-opcodes: UNLINK RMDIR STATFS GETXATTR LISTXATTR REMOVEXATTR FLUSH FORGET
-ACCESS BMAP DESTROY GETATTR POLL FALLOCATE LSEEK COPY_FILE_RANGE SETATTR
-SYNCFS STATX, and COPY_FILE_RANGE_64 from 6.18. "Not derived" rows: 51 / 54 /
-54, by reason (the functions are in refusals.txt):
+link). After the third reader's fixes (below): sites with a derived row 18 /
+17 / 17, one shape each, 17 / 16 / 16 opcodes: UNLINK RMDIR STATFS
+REMOVEXATTR FLUSH FORGET ACCESS BMAP DESTROY GETATTR POLL FALLOCATE LSEEK
+SETATTR SYNCFS STATX, and COPY_FILE_RANGE on 6.12 only (it has no fallback
+send there). "Not derived" rows: 53 / 58 / 58, at 28 / 30 / 30 refused sites;
+the incomplete opcodes per kernel are LOOKUP FORGET SETXATTR GETXATTR
+LISTXATTR INTERRUPT IOCTL BATCH_FORGET, and COPY_FILE_RANGE and
+COPY_FILE_RANGE_64 from 6.18, with 45 / 47 / 47 rows naming no opcode. By
+reason (the functions are in refusals.txt; before the third reader the
+totals were 51 / 54 / 54 and the derived sites 20 on each):
 
 | class | 6.12 | 6.18 | 7.3 | verdict |
 |---|---|---|---|---|
@@ -1930,6 +2007,7 @@ SYNCFS STATX, and COPY_FILE_RANGE_64 from 6.18. "Not derived" rows: 51 / 54 /
 | (e8) a size that is not an unchanged variable: LOOKUP's `name->len + 1` (6.18 and 7.3, through fuse_lookup_init), IOCTL's `inarg.in_size` | 1 | 3 | 3 | the first with the row above; IOCTL's size is the counted payload (`rest == fuse_ioctl_in.in_size`), correct by design |
 | O7: COPY_FILE_RANGE's fallback send after a send | 0 | 1 | 1 | correct by design until a points-to argument |
 | (F4) a `size_t size` parameter stored in a 32-bit size: xattr.c's `fuse_getxattr` and `fuse_listxattr` (the reply's size when `size` is not 0) and `fuse_setxattr` (the value's size) | 3 | 3 | 3 | correct by design: the field holds `size` modulo 2^32; the VFS's bound on an xattr's size (`XATTR_SIZE_MAX`) is not in the function. A later rule could take a dominating `size > N` test as a range |
+| site not wholly derived: the derivable shapes of a refused site (`fuse_getxattr#1` and `fuse_listxattr#1`'s size==0 reply of 8; on 6.18 and 7.3 `__fuse_copy_file_range#1`'s two first sends) | 2 | 4 | 4 | correct by design: a site is derived whole or not at all; they return with the F4 range rule and the O7 points-to argument |
 
 After the second reader's fixes (2026-12-22) the table changed only by F4
 (the row above: GETXATTR and LISTXATTR lose the shape with `eq[size]`,
@@ -1942,11 +2020,24 @@ file.c `fuse_flush`; likewise `fuse_access`, `__fuse_copy_file_range`,
 flow-insensitive, so a store after the send counts. No row changed by
 F1, F2, F3, F7, the duplicate-statement rule or the synchronous rule.
 
+After the third reader's fixes (2026-12-22) the table changed by A alone,
+plus the new rows: GETXATTR and LISTXATTR (all three kernels) and
+COPY_FILE_RANGE with COPY_FILE_RANGE_64 (6.18 and 7.3) moved wholly to
+refusals.txt as "site not wholly derived"; each kernel gained three
+`not modelled: hand-built request` rows (dev.c's `fuse_read_interrupt`
+INTERRUPT, `fuse_read_single_forget` FORGET, `fuse_read_batch_forget`
+BATCH_FORGET; virtio_fs.c, built in none of these configs, has a FORGET
+of its own) and its
+`incomplete opcodes` row. No row changed by B (a qstr's `len` stored), C
+(bytes stored through a cast) or E (the compat stage's stores are all
+inside its `minor < N` branches on every kernel, so its row stands).
+
 The consumers of a request's arguments are 5 / 7 / 8 functions
 (`fuse_dev_do_read` is the `wire:dev` one; `fuse_args_to_req`'s total_extlen,
 `fuse_send_one`, the uring copy and `fuse_uring_args_to_ring`,
 `get_create_ext` and `free_ext_value` are not modelled). The compat stage tests
-`minor < 4;9;12` on all three kernels, below the 46 dcfs replies with, so
+`minor < 4;9;12` on all three kernels, below the 46 dcfs replies with, and
+every store it makes is inside one of those branches (`Unguarded`), so
 every `compat=adjusted` row is compared in the cross-check.
 
 Build facts: one action for each kernel (`rows_*`: prepare the tree and run
