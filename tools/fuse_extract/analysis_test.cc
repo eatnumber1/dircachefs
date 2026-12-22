@@ -3199,5 +3199,395 @@ void nested(struct fuse_req *req) {
                        HasSubstr("fs/fuse/objective.c is not plain C")));
 }
 
+// A copy of a request that is one element of an initialiser: Clang writes the
+// load of `*old` only in the list's semantic form (SemaInit.cpp,
+// CheckSubElementType), whatever the element's designator, depth or braces.
+TEST(AnalysisTest, ARequestCopiedIntoAnInitialiserIsARow) {
+  std::string why = "`*old` copies a whole struct fuse_req";
+  EXPECT_THAT(
+      RowsOf(R"(
+struct wrapped { struct fuse_req r; };
+struct deeper { int n; struct wrapped w; };
+struct any { void *p; };
+void listed(struct fuse_req *old) { struct wrapped w = { *old }; }
+void designated(struct fuse_req *old) { struct wrapped w = { .r = *old }; }
+void nested(struct fuse_req *old) { struct deeper d = { 1, { *old } }; }
+void unbraced(struct fuse_req *old) { struct deeper d = { 1, *old }; }
+void element(struct fuse_req *old) { struct fuse_req rs[2] = { [1] = *old }; }
+void pointer(struct fuse_req *old) { struct any a = { .p = old }; })"),
+      UnorderedElementsAre(
+          Refused("listed", why), Refused("designated", why),
+          Refused("nested", why), Refused("unbraced", why),
+          Refused("element", why),
+          Refused("pointer",
+                  "`old` converts a struct fuse_req's address to `void *`")));
+}
+
+// A function is found by its symbol, which an asm label or `#pragma
+// redefine_extname`, on any of its declarations, makes another than its name:
+// one defined under a label is not the function of its name that another unit
+// calls, but the one its label names. A symbol a unit's own static function
+// takes by a label is that one's there, so it is not looked for elsewhere.
+TEST(AnalysisTest, AFunctionIsFoundByItsSymbol) {
+  std::string sent = "fuse_simple_request";
+  auto no_body = [](std::string_view name) {
+    return absl::StrCat("`", name, "(&args)` passes it to ", name, ": ", name,
+                        " has no body in the units given");
+  };
+  EXPECT_THAT(
+      RowsOfFiles({{.name = "fs/fuse/fixture.c", .code = R"(
+void fill_it(struct fuse_args *args);
+void moved(struct fuse_args *args);
+void late(struct fuse_args *args);
+void by_label(struct fuse_args *args) asm("other_symbol");
+void hidden(struct fuse_args *args) asm("taken");
+static void takes(struct fuse_args *args) asm("taken");
+static void takes(struct fuse_args *args) { args->opcode = FUSE_LOOKUP; }
+long by_name(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  fill_it(&args);
+  return fuse_simple_request(fm, &args);
+}
+long by_moved(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  moved(&args);
+  return fuse_simple_request(fm, &args);
+}
+long by_late(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  late(&args);
+  return fuse_simple_request(fm, &args);
+}
+long by_symbol(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  by_label(&args);
+  return fuse_simple_request(fm, &args);
+}
+long by_hidden(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  hidden(&args);
+  return fuse_simple_request(fm, &args);
+})"},
+                   {.name = "fs/fuse/other.c", .code = R"(
+void fill_it(struct fuse_args *args) asm("other_symbol");
+void fill_it(struct fuse_args *args) { args->opcode = FUSE_GETATTR; }
+#pragma redefine_extname moved moved_symbol
+void moved(struct fuse_args *args) { args->opcode = FUSE_GETATTR; }
+void late(struct fuse_args *args) { args->opcode = FUSE_GETATTR; }
+void late(struct fuse_args *args);
+#pragma redefine_extname late late_symbol
+void taken(struct fuse_args *args) { args->opcode = FUSE_GETATTR; })"}}),
+      UnorderedElementsAreArray(
+          AllOf({Escaped("by_name", no_body("fill_it")),
+                 Escaped("by_moved", no_body("moved")),
+                 Escaped("by_late", no_body("late")),
+                 Escaped("by_hidden", no_body("hidden")),
+                 {Derived("by_symbol#1", sent, "3[FUSE_GETATTR]", "-", "-")}})));
+}
+
+// The strlen a size is made of is the one of that symbol.
+TEST(AnalysisTest, AStrlenOfAnotherSymbolIsNotAStringsLength) {
+  EXPECT_THAT(RowsOf(absl::StrCat(
+                  "unsigned long strlen(const char *) asm(\"measure\");\n",
+                  Unlink("measured", ", const char *name", "name", ""))),
+              UnorderedElementsAre(Refused(
+                  "measured#1",
+                  "in_args[1].size: `strlen(name) + 1` is not a constant, "
+                  "strlen+1 or a variable the function never changes",
+                  "10[FUSE_UNLINK]")));
+}
+
+// An attribute is a function's whichever of its declarations it is written
+// on: weak on one after the body, which another unit's body may replace, and
+// returns_twice on one after the call.
+TEST(AnalysisTest, AnAttributeOfALaterDeclarationIsSeen) {
+  std::string weak = NotListed("replaced", "attribute weak");
+  EXPECT_THAT(
+      RowsOfFiles({{.name = "fs/fuse/fixture.c", .code = R"(
+void replaced(struct fuse_args *args);
+long elsewhere(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  replaced(&args);
+  return fuse_simple_request(fm, &args);
+}
+int save_context(void);
+long resumed(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  if (save_context())
+    return 0;
+  return fuse_simple_request(fm, &args);
+}
+__attribute__((returns_twice)) int save_context(void);)"},
+                   {.name = "fs/fuse/other.c", .code = R"(
+void replaced(struct fuse_args *args) { args->opcode = FUSE_LOOKUP; }
+void replaced(struct fuse_args *args);
+#pragma weak replaced
+)"}}),
+      UnorderedElementsAreArray(AllOf(
+          {Escaped("elsewhere",
+                   absl::StrCat("`replaced(&args)` passes it to replaced: ",
+                                weak)),
+           NotListedRows("resumed", "save_context", "attribute returns_twice"),
+           {absl::StrCat("k fs/fuse/other.c:replaced not derived: ", weak)}})));
+}
+
+// __builtin_va_start names the last parameter and does not evaluate it
+// (CGBuiltin.cpp: only the va_list is emitted), though Clang's CFG holds it.
+TEST(AnalysisTest, AStoreInTheParameterVaStartNamesIsAnEscape) {
+  EXPECT_THAT(RowsOf(R"(
+long started(struct fuse_mount *fm, int n, ...) {
+  struct fuse_args args = {};
+  __builtin_va_list ap;
+  args.opcode = FUSE_LOOKUP;
+  __builtin_va_start(ap, (args.opcode = FUSE_GETATTR, n));
+  __builtin_va_end(ap);
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAreArray(Escaped(
+                  "started",
+                  "`args.opcode = FUSE_GETATTR` is in an operand that is not "
+                  "evaluated")));
+}
+
+// A union with a pointer to a request, in a member of its own or in a record
+// or an array it holds, gives the pointer another type: a store through that
+// one sets the request's args with no conversion to see. Every use of its
+// members is a row, a transparent one's argument too.
+TEST(AnalysisTest, AUnionThatPointsToARequestIsARow) {
+  auto member = [](std::string_view text) {
+    return absl::StrCat("`", text,
+                        "` is a member of a union that points to a struct "
+                        "fuse_req");
+  };
+  EXPECT_THAT(
+      RowsOf(R"(
+extern struct fuse_args global_args;
+struct shadow { struct fuse_args *a; };
+struct holder { int n; struct fuse_req r; };
+union pun { struct fuse_req *r; struct shadow *s; };
+union deep { struct { struct holder **h[2]; } in; struct shadow ***s; };
+union taken { struct fuse_req *r; struct shadow *s; }
+    __attribute__((transparent_union));
+union harmless { struct fuse_mount *m; struct shadow *s; };
+void punned(struct fuse_req *req) {
+  union pun p;
+  p.r = req;
+  p.s->a = &global_args;
+}
+void initialised(struct fuse_req *req) {
+  ((union pun){ .r = req }).s->a = &global_args;
+}
+void deeply(union deep *d) { (**d->s)->a = &global_args; }
+void take(union taken t) { t.s->a = &global_args; }
+void give(struct fuse_req *req) { take(req); }
+void other(union harmless *h) { h->s->a = &global_args; })"),
+      UnorderedElementsAre(
+          Refused("punned", member("p.r")), Refused("punned", member("p.s")),
+          Refused("initialised", member("((union pun){ .r = req }).s")),
+          Refused("initialised",
+                  "`{ .r = req }` sets a union that points to a struct "
+                  "fuse_req"),
+          Refused("deeply", member("d->s")), Refused("take", member("t.s")),
+          Refused("give",
+                  "`req` sets a union that points to a struct fuse_req")));
+}
+
+// Two actions on the object that no sequence point separates happen in the
+// order the compiler takes (C11 6.5p3, 6.5.2.2p10, 6.7.9p23), and Clang's CFG
+// is one order: a call's arguments, a list's elements, an operator's operands
+// and an assembly's. A comma, a logical operator, a conditional and a
+// statement expression's statements are in order.
+TEST(AnalysisTest, ActionsNoSequencePointSeparatesAreAnEscape) {
+  std::string sent = "fuse_simple_request";
+  auto twice = [](std::string_view function, std::string_view text) {
+    return Escaped(function,
+                   absl::StrCat("`", text,
+                                "` acts on the object twice with no sequence "
+                                "point between"));
+  };
+  EXPECT_THAT(
+      RowsOf(R"(
+static long find(struct fuse_args *a) { a->opcode = FUSE_LOOKUP; return 0; }
+static long stat(struct fuse_args *a) { a->opcode = FUSE_GETATTR; return 0; }
+static long pair(long a, long b) { return a + b; }
+long arguments(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  return pair(find(&args), fuse_simple_request(fm, &args));
+}
+long elements(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  long v[2] = { find(&args), args.opcode = 4 };
+  return fuse_simple_request(fm, &args);
+}
+long operands(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  return find(&args) + (1 + fuse_simple_request(fm, &args));
+}
+long assembled(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  asm("" : : "r"(find(&args)), "r"(stat(&args)));
+  return fuse_simple_request(fm, &args);
+}
+long ordered(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  long v = find(&args), w = stat(&args);
+  v = (find(&args), stat(&args)) || find(&args);
+  v = stat(&args) ? find(&args) : find(&args);
+  v = find(&args) ?: stat(&args);
+  return ({ stat(&args); fuse_simple_request(fm, &args); });
+})"),
+      UnorderedElementsAreArray(AllOf(
+          {twice("arguments",
+                 "pair(find(&args), fuse_simple_request(fm, &args))"),
+           twice("elements", "{ find(&args), args.opcode = 4 }"),
+           twice("operands",
+                 "find(&args) + (1 + fuse_simple_request(fm, &args))"),
+           twice("assembled",
+                 "asm(\"\" : : \"r\"(find(&args)), \"r\"(stat(&args)))"),
+           {Derived("ordered#1", sent, "3[FUSE_GETATTR]", "-", "-")}})));
+}
+
+// A signed bit-field holds a sign in one of its bits: 1 stored in an `int : 1`
+// is -1, and 127 is the largest value of an 8-bit one.
+TEST(AnalysisTest, ASignedFieldHasOneBitLess) {
+  std::vector<SourceFile> files = {{.name = "fs/fuse/fixture.c", .code = R"(
+struct fuse_args {
+  unsigned opcode; int in_pages : 1; signed char ext_idx;
+};
+struct fuse_req { struct fuse_args *args; };
+static void to_req(struct fuse_req *req, struct fuse_args *args) {
+  req->args = args;
+}
+long wait_send(struct fuse_args *args) {
+  struct fuse_req req;
+  to_req(&req, args);
+  return 0;
+}
+long flag(void) {
+  struct fuse_args args = {};
+  args.opcode = 1;
+  args.in_pages = 1;
+  return wait_send(&args);
+}
+long largest(void) {
+  struct fuse_args args = {};
+  args.opcode = 1;
+  args.ext_idx = 127;
+  return wait_send(&args);
+}
+long past(void) {
+  struct fuse_args args = {};
+  args.opcode = 1;
+  args.ext_idx = 127;
+  args.ext_idx++;
+  return wait_send(&args);
+})"}};
+  EXPECT_THAT(
+      RowsOfUnits(files, {"-std=gnu11"}, "", {.synchronous = {"wait_send"}}),
+      IsOkAndHolds(UnorderedElementsAre(
+          Refused("flag#1", "in_pages: the value 1 does not fit in_pages", "1"),
+          Derived("largest#1", "wait_send", "1", "-", "-", "-",
+                  "flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,"
+                  "ext_idx:127,noreply:0,page_zeroing:0,page_replace:0",
+                  "none"),
+          Refused("past#1", "ext_idx: the value 128 does not fit ext_idx",
+                  "1"))));
+}
+
+// An attribute Clang does not know, as GCC's scalar_storage_order, leaves no
+// node to look up, only a warning: it is an error, and so is asking Clang for
+// no warning at all, which would hide it.
+TEST(AnalysisTest, AnAttributeClangDoesNotKnowIsAnError) {
+  std::string swapped =
+      "struct s { int n; } "
+      "__attribute__((scalar_storage_order(\"big-endian\")));";
+  EXPECT_THAT(ParseUnit(swapped, {"-std=gnu11"}, "swapped.c"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Clang could not parse swapped.c")));
+  EXPECT_THAT(ParseUnit("int x;", {"-std=gnu11", "-w"}, "silent.c"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("silent.c")));
+}
+
+// A post-funnel stage no unit defines is a wrong name for this kernel, whose
+// stage would be analysed as any callee.
+TEST(AnalysisTest, APostFunnelStageNoUnitDefinesFails) {
+  SliceOptions options = KernelStages();
+  options.stages.insert("fuse_adjust_later");
+  std::vector<SourceFile> files = {
+      {.name = "fs/fuse/fixture.c", .code = kPrelude}};
+  EXPECT_THAT(
+      RowsOfSources(files, options),
+      StatusIs(absl::StatusCode::kNotFound, HasSubstr("fuse_adjust_later")));
+}
+
+// Assembly outside every function may define one that sends: in a file of
+// fs/fuse it is a row, but for the data EXPORT_SYMBOL writes (export.h's
+// ___EXPORT_SYMBOL, v6.12's and v7.3's), and that with a statement more is one.
+TEST(AnalysisTest, AssemblyAtFileScopeIsARow) {
+  std::string code = R"(
+asm("sends: jmp fuse_simple_request");
+asm(".section \".export_symbol\",\"a\" ; __export_symbol_f: ; .asciz \"GPL\" "
+    "; .asciz \"\" ; .balign 8 ; .quad f ; .previous");
+asm(".section \".export_symbol\",\"a\" ; __export_symbol_g: ; .asciz \"GPL\" "
+    "; .ascii \"\" \"\\0\" ; .balign 8 ; .quad g ; .previous");
+asm(".section \".export_symbol\",\"a\" ; __export_symbol_h: ; .asciz \"GPL\" "
+    "; .asciz \"\" ; .balign 8 ; .quad h ; .previous ; h: ret");
+asm(".section \".export_symbol\",\"a\" ; __export_symbol_i: ; .asciz \"GPL\" "
+    "; .asciz \"\" ; .balign 8 ; ret ; .previous");
+)";
+  std::string why = "` is assembly outside every function, which may send";
+  EXPECT_THAT(
+      RowsOfUnits({{.name = "fs/fuse/fixture.c", .code = code},
+                   {.name = "kernel/other.c", .code = code}},
+                  {"-std=gnu11"}, "", {}),
+      IsOkAndHolds(UnorderedElementsAre(
+          Refused("-",
+                  absl::StrCat("`sends: jmp fuse_simple_request", why)),
+          Refused("-", absl::StrCat(
+                           "`.section \".export_symbol\",\"a\" ; "
+                           "__export_symbol_h: ; .asciz \"GPL\" ; .asciz \"\" "
+                           "; .balign 8 ; .quad h ; .previous ; h: ret",
+                           why)),
+          Refused("-", absl::StrCat(
+                           "`.section \".export_symbol\",\"a\" ; "
+                           "__export_symbol_i: ; .asciz \"GPL\" ; .asciz \"\" "
+                           "; .balign 8 ; ret ; .previous",
+                           why)))));
+}
+
+// A cleanup function of another variable than the object, which may reach the
+// object by an alias, refuses the function the object is declared in, before
+// that variable, and one it is passed to.
+TEST(AnalysisTest, ACleanupOfAnotherVariableRefusesTheFunction) {
+  std::string why = NotListed(
+      "CleanupFunction (unlock)",
+      absl::StrCat("CFG element ", clang::CFGElement::CleanupFunction));
+  EXPECT_THAT(
+      RowsOf(R"(
+static void unlock(int *lock) { *lock = 0; }
+long locked(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  int lock __attribute__((cleanup(unlock))) = 1;
+  args.opcode = FUSE_LOOKUP;
+  return fuse_simple_request(fm, &args);
+}
+static void fill_locked(struct fuse_args *args) {
+  int lock __attribute__((cleanup(unlock))) = 1;
+  args->opcode = FUSE_LOOKUP;
+}
+long passed(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  fill_locked(&args);
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAreArray(AllOf(
+          {Escaped("locked", why),
+           Escaped("passed", absl::StrCat("`fill_locked(&args)` passes it to "
+                                          "fill_locked: ",
+                                          why))})));
+}
+
 }  // namespace
 }  // namespace dcfs
