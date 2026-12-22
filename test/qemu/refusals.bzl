@@ -340,6 +340,30 @@ def matrix_skips_refusal(name, expected_skips, by_fstype, fstypes):
                 )
     return None
 
+def kernel_skips_refusal(name, expected_skips, by_kernel, kernels):
+    """Why kernel_facts_test(name, ...) refuses its expected skips, or None."""
+    prefix = "kernel_facts_test(%s): " % name
+    for kernel, skips in by_kernel.items():
+        if kernel not in kernels:
+            return refusal(
+                prefix + ("expected_skips_by_kernel key %s is not in " +
+                          "kernels") % kernel,
+                "use a key that is in kernels, or add %s to kernels" % kernel,
+                "test/qemu/kernel_facts.bzl, \"kernel_facts_test: expected_skips_by_kernel\"",
+            )
+        for check in skips:
+            if check in expected_skips:
+                return refusal(
+                    prefix + (
+                        "%s is in expected_skips and in " +
+                        "expected_skips_by_kernel[%s]"
+                    ) % (check, kernel),
+                    "list %s in expected_skips or in " % check +
+                    "expected_skips_by_kernel[%s], not both" % kernel,
+                    "test/qemu/kernel_facts.bzl, \"kernel_facts_test: expected_skips_by_kernel\"",
+                )
+    return None
+
 MAY_PASS = "may pass: "
 
 def expected_skips_args(expected_skips):

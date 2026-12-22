@@ -2950,6 +2950,21 @@ TEST(WeakensSkips, AnAddedByFstypeKeyIsAFinding) {
   }
 }
 
+TEST(WeakensSkips, AnAddedByKernelKeyIsAFinding) {
+  std::string before =
+      Target("k", "expected_skips_by_kernel", "{'6_12': {'a': 'why'}}");
+  std::string after =
+      Target("k", "expected_skips_by_kernel",
+             "{'6_12': {'a': 'why', 'b': 'more'}, 'latest': {'c': 'x'}}");
+  std::vector<std::string> names = SkipLoosened(before, after);
+  ASSERT_EQ(names.size(), 2);
+  EXPECT_THAT(names, Contains(AllOf(HasSubstr("6_12"), HasSubstr("b"))));
+  EXPECT_THAT(names, Contains(AllOf(HasSubstr("latest"), HasSubstr("c"))));
+  for (const std::string &name : names) {
+    EXPECT_THAT(name, HasSubstr("expected_skips_by_kernel"));
+  }
+}
+
 TEST(WeakensSkips, AnAddedAsanKeyIsAFinding) {
   std::vector<std::string> names =
       SkipLoosened(Target("m", "expected_skips_asan", "{'a': 'why'}"),

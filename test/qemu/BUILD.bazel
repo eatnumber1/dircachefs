@@ -8930,16 +8930,22 @@ kernel_facts_test(
     dmsetup = True,
     expected_skips_by_kernel = {
         "6_12": {
-            "SyncCallsFactsTest." + case: (
+            "SyncCallsFactsTest.DeclinedAnUnmapAloneReachesButKeepsNothing": (
                 "6.12: the unmap leaves the WRITEs queued, and nothing " +
                 "orders them before what follows it"
-            )
-            for case in [
-                "DeclinedAnUnmapAloneReachesButKeepsNothing",
-                "DeclinedTheIoctlKeepsBothOnceUnmapped",
-                "DeclinedAReadOnlyRemountKeepsBoth",
-                "DeclinedAnUnmountKeepsBoth",
-            ]
+            ),
+            "SyncCallsFactsTest.DeclinedTheIoctlKeepsBothOnceUnmapped": (
+                "6.12: the unmap leaves the WRITEs queued, and nothing " +
+                "orders them before what follows it"
+            ),
+            "SyncCallsFactsTest.DeclinedAReadOnlyRemountKeepsBoth": (
+                "6.12: the unmap leaves the WRITEs queued, and nothing " +
+                "orders them before what follows it"
+            ),
+            "SyncCallsFactsTest.DeclinedAnUnmountKeepsBoth": (
+                "6.12: the unmap leaves the WRITEs queued, and nothing " +
+                "orders them before what follows it"
+            ),
         },
     },
     disks = [

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The skip lists of the guest tests (followup F1520): the `expected_skips`,
-// `expected_skips_by_fstype` and `expected_skips_asan` attributes of the
-// targets in BUILD.bazel and .bzl files, each a dict from the name of a check
-// to the reason it may skip. A commit that loosens one is a finding, waived by
-// the commit's `Weakens:` trailer like any other loosened expectation. The
-// rule is above the code that reads them (weakens_skips.cc) and is in each
-// finding's message.
+// `expected_skips_by_fstype`, `expected_skips_by_kernel` and
+// `expected_skips_asan` attributes of the targets in BUILD.bazel and .bzl
+// files, each a dict from the name of a check to the reason it may skip. A
+// commit that loosens one is a finding, waived by the commit's `Weakens:`
+// trailer like any other loosened expectation. The rule is above the code that
+// reads them (weakens_skips.cc) and is in each finding's message.
 #ifndef DCFS_TOOLS_WEAKENS_SKIPS_H_
 #define DCFS_TOOLS_WEAKENS_SKIPS_H_
 

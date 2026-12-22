@@ -18,10 +18,11 @@ namespace dcfs {
 namespace {
 
 // The attributes that hold a skip list, a dict from the name of a check to
-// the reason it may skip. The by-filesystem one maps a filesystem to such a
-// dict.
+// the reason it may skip. The by-filesystem and by-kernel ones map a
+// filesystem or a kernel to such a dict.
 constexpr std::string_view kSkips = "expected_skips";
 constexpr std::string_view kSkipsByFstype = "expected_skips_by_fstype";
+constexpr std::string_view kSkipsByKernel = "expected_skips_by_kernel";
 constexpr std::string_view kSkipsAsan = "expected_skips_asan";
 
 // A reason that starts so marks a check that may skip or pass
@@ -387,7 +388,8 @@ std::string TargetOf(const Tokens &tokens, size_t func, size_t open,
 }
 
 bool IsSkipAttribute(std::string_view word) {
-  return word == kSkips || word == kSkipsByFstype || word == kSkipsAsan;
+  return word == kSkips || word == kSkipsByFstype || word == kSkipsByKernel ||
+         word == kSkipsAsan;
 }
 
 using Sites = std::map<std::string, Site>;
@@ -419,8 +421,9 @@ void ReadCall(const Tokens &tokens, size_t open, Sites &sites) {
                 .attribute = tokens[at].text,
                 .text = tokens.Text(at + 2, end),
                 .line = tokens[at].line};
-      site.readable = ReadValue(tokens, at + 2, end,
-                                site.attribute == kSkipsByFstype, site.skips);
+      bool nested =
+          site.attribute == kSkipsByFstype || site.attribute == kSkipsByKernel;
+      site.readable = ReadValue(tokens, at + 2, end, nested, site.skips);
       AddSite(std::move(site), sites);
     }
     at = end + 1;

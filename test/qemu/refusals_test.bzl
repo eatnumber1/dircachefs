@@ -22,6 +22,7 @@ load(
     "host_sh_env_refusal",
     "host_sh_srcs_refusal",
     "initramfs_refusal",
+    "kernel_skips_refusal",
     "matrix_skips_refusal",
     "kernel_refusal",
     "mem_refusal",
@@ -506,6 +507,29 @@ def _matrix_skips_impl(ctx):
         "test/qemu/qemu_test.bzl, " +
         "\"qemu_test_matrix: expected_skips_by_fstype\"",
         matrix_skips_refusal("m", {"a": "r"}, {"xfs": {"a": "r"}}, fstypes),
+    )
+    return unittest.end(env)
+
+def _kernel_skips_impl(ctx):
+    env = unittest.begin(ctx)
+    kernels = ["6_18", "6_12"]
+    asserts.equals(env, None, kernel_skips_refusal("k", {"a": "r"}, {"6_12": {"b": "r"}}, kernels))
+    asserts.equals(
+        env,
+        "kernel_facts_test(k): expected_skips_by_kernel key latest is not " +
+        "in kernels; fix: use a key that is in kernels, or add latest to " +
+        "kernels; see test/qemu/kernel_facts.bzl, " +
+        "\"kernel_facts_test: expected_skips_by_kernel\"",
+        kernel_skips_refusal("k", {}, {"latest": {}}, kernels),
+    )
+    asserts.equals(
+        env,
+        "kernel_facts_test(k): a is in expected_skips and in " +
+        "expected_skips_by_kernel[6_12]; fix: list a in expected_skips or " +
+        "in expected_skips_by_kernel[6_12], not both; see " +
+        "test/qemu/kernel_facts.bzl, " +
+        "\"kernel_facts_test: expected_skips_by_kernel\"",
+        kernel_skips_refusal("k", {"a": "r"}, {"6_12": {"a": "r"}}, kernels),
     )
     return unittest.end(env)
 
@@ -1357,6 +1381,7 @@ _ram_disks_exclusions_test = unittest.make(_ram_disks_exclusions_impl)
 _ram_disks_mkfs_options_test = unittest.make(_ram_disks_mkfs_options_impl)
 _ram_disks_needs_mem_test = unittest.make(_ram_disks_needs_mem_impl)
 _ram_disks_vda_test = unittest.make(_ram_disks_vda_impl)
+_kernel_skips_test = unittest.make(_kernel_skips_impl)
 _ram_disks_scsi_test = unittest.make(_ram_disks_scsi_impl)
 _disk_names_test = unittest.make(_disk_names_only_matter_for_ram_disks_impl)
 _initramfs_test = unittest.make(_initramfs_impl)
@@ -1411,6 +1436,7 @@ _TESTS = {
     "cc_test_tier": _cc_test_tier_test,
     "expected_skips": _expected_skips_test,
     "matrix_skips": _matrix_skips_test,
+    "kernel_skips": _kernel_skips_test,
     "cpus": _cpus_test,
     "needs": _needs_test,
     "uml": _uml_test,

@@ -15,6 +15,7 @@ helper or a kernel does, and the gate serves a cached pass until then.
 
 load("//test/env:kernel.bzl", "DEFAULT_KERNEL", "kernel_label")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load("//test/qemu:refusals.bzl", "kernel_skips_refusal")
 
 # The kernels of the series we build: each kernel facts test runs on these,
 # unless it names its own.
@@ -37,6 +38,14 @@ def kernel_facts_test(
         (as qemu_cc_test's), for a case that skips on one kernel only.
       **kwargs: the arguments of qemu_cc_test.
     """
+    refusal = kernel_skips_refusal(
+        name,
+        kwargs.get("expected_skips", {}),
+        expected_skips_by_kernel,
+        kernels,
+    )
+    if refusal:
+        fail(refusal)
     for kernel in kernels:
         args = dict(kwargs)
         args["expected_skips"] = dict(
