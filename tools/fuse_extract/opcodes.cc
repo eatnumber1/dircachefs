@@ -15,7 +15,6 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -32,9 +31,6 @@ namespace {
 // is right-aligned in a field of ten characters (a space sorts before a digit,
 // and the header declares values up to 436207616, FUSE_INIT_BSWAP_RESERVED).
 constexpr int64_t kLargestValue = 9999999999;
-
-// The text of a hand-built request's row (survey.h, HandBuiltRows).
-constexpr std::string_view kHandBuilt = " not modelled: hand-built request";
 
 // The enumerators of `enum fuse_opcode` the unit defines, in source order;
 // nullopt when it does not define it.
@@ -66,7 +62,7 @@ bool SameEnumerators(const std::vector<Opcode> &a,
 enum class Send { kDerived, kRefused, kHandBuilt };
 
 std::optional<Send> SendOf(std::string_view row) {
-  if (absl::StrContains(row, kHandBuilt)) {
+  if (absl::StrContains(row, kHandBuiltRow)) {
     return Send::kHandBuilt;
   }
   if (KindOf(row) == RowKind::kRefusal) {
@@ -76,22 +72,6 @@ std::optional<Send> SendOf(std::string_view row) {
     return Send::kDerived;
   }
   return std::nullopt;
-}
-
-// The value a row's `op=N[TEXT]` names; nullopt when it names none.
-std::optional<int64_t> NamedValue(std::string_view row) {
-  constexpr std::string_view kOp = " | op=";
-  size_t at = row.find(kOp);
-  if (at == std::string_view::npos) {
-    return std::nullopt;
-  }
-  std::string_view op = row.substr(at + kOp.size());
-  op = op.substr(0, op.find(" | "));
-  int64_t value = 0;
-  if (!absl::SimpleAtoi(op.substr(0, op.find('[')), &value)) {
-    return std::nullopt;
-  }
-  return value;
 }
 
 // The rows of one value, by kind.
@@ -104,9 +84,10 @@ struct Counts {
 std::string_view StatusOf(const Counts &counts) {
   int others = counts.refused + counts.hand_built;
   if (counts.derived > 0) {
-    return others > 0 ? "derived and others" : "derived only";
+    return others > 0 ? "derived, and other rows name it"
+                      : "derived, no other row names it";
   }
-  return others > 0 ? "none derived" : "no sender identified";
+  return others > 0 ? "named, but no row derives it" : "no row names it";
 }
 
 // The counts of each declared value, from the rows that name it; fails,
@@ -120,14 +101,20 @@ absl::StatusOr<absl::btree_map<int64_t, Counts>> CountRows(
   }
   for (const std::string &row : rows) {
     std::optional<Send> send = SendOf(row);
-    std::optional<int64_t> value = NamedValue(row);
-    if (!send.has_value() || !value.has_value()) {
+    if (!send.has_value()) {
       continue;
     }
-    auto found = counts.find(*value);
+    absl::StatusOr<std::optional<OpField>> field = OpFieldOf(row);
+    if (!field.ok()) {
+      return field.status();
+    }
+    if (!field->has_value()) {
+      continue;
+    }
+    auto found = counts.find((*field)->value);
     if (found == counts.end()) {
       return absl::FailedPreconditionError(
-          absl::StrCat(kernel, ": a row names opcode ", *value,
+          absl::StrCat(kernel, ": a row names opcode ", (*field)->value,
                        ", which is not declared by enum fuse_opcode: ", row));
     }
     switch (*send) {

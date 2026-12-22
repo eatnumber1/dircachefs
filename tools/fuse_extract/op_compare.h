@@ -15,7 +15,8 @@ namespace dcfs {
 
 // One row per kernel that has op rows in `texts` (the rows files, or the
 // lines of a table), compared with the kernel before it in version order:
-//   KERNEL ops compared with PREV | added: NAME(N) | removed: none | renamed: N:OLD>NEW
+//   KERNEL ops compared with PREV | added: NAME(N) | removed: none | renamed:
+//   N:OLD>NEW
 // each list is the ops (`none`), a value with several names shows them
 // joined by `,`. The oldest kernel's row is
 //   KERNEL ops compared with -: no predecessor

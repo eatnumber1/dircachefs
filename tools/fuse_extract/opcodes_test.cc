@@ -120,22 +120,30 @@ TEST(OpcodesTest, EachOpHasItsCountsAndItsStatus) {
   EXPECT_THAT(
       *rows,
       ElementsAre(
-          At(1, "FUSE_LOOKUP | derived=0 refused=0 hand-built=0 | no row "
-                "names it"),
-          At(2, "FUSE_FORGET | derived=1 refused=0 hand-built=1 | derived, "
-                "and other rows name it"),
-          At(3, "FUSE_GETATTR | derived=1 refused=0 hand-built=0 | derived, "
-                "no other row names it"),
-          At(4, "FUSE_SETATTR | derived=0 refused=0 hand-built=0 | no row "
-                "names it"),
-          At(11, "FUSE_RMDIR | derived=0 refused=0 hand-built=0 | no row "
-                 "names it"),
-          At(22, "FUSE_GETXATTR | derived=0 refused=1 hand-built=0 | named, "
-                 "but no row derives it"),
-          At(4096, "CUSE_INIT | derived=0 refused=0 hand-built=0 | no row "
-                   "names it"),
-          At(436207616, "FUSE_INIT_BSWAP_RESERVED | derived=0 refused=0 "
-                        "hand-built=0 | no row names it")));
+          At(1,
+             "FUSE_LOOKUP | derived=0 refused=0 hand-built=0 | no row "
+             "names it"),
+          At(2,
+             "FUSE_FORGET | derived=1 refused=0 hand-built=1 | derived, "
+             "and other rows name it"),
+          At(3,
+             "FUSE_GETATTR | derived=1 refused=0 hand-built=0 | derived, "
+             "no other row names it"),
+          At(4,
+             "FUSE_SETATTR | derived=0 refused=0 hand-built=0 | no row "
+             "names it"),
+          At(11,
+             "FUSE_RMDIR | derived=0 refused=0 hand-built=0 | no row "
+             "names it"),
+          At(22,
+             "FUSE_GETXATTR | derived=0 refused=1 hand-built=0 | named, "
+             "but no row derives it"),
+          At(4096,
+             "CUSE_INIT | derived=0 refused=0 hand-built=0 | no row "
+             "names it"),
+          At(436207616,
+             "FUSE_INIT_BSWAP_RESERVED | derived=0 refused=0 "
+             "hand-built=0 | no row names it")));
   // The table's file is sorted bytewise: the rows are already in the order
   // of the values.
   EXPECT_TRUE(std::ranges::is_sorted(*rows));
@@ -208,15 +216,15 @@ TEST(OpcodesTest, AnOpPassedAsAParameterLeavesEveryOpWithNoSender) {
 // it fails generation rather than count for no op.
 TEST(OpcodesTest, AnOpFieldThatIsNotANumberFailsNamingTheRow) {
   std::string row = "k fs/fuse/a.c:f#1 not derived: opcode: why | op=FUSE_X";
-  EXPECT_THAT(Ops({row}), StatusIs(absl::StatusCode::kInvalidArgument,
-                                   HasSubstr(row)));
+  EXPECT_THAT(Ops({row}),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr(row)));
 }
 
 // A refusal quotes C source before its real field.
 TEST(OpcodesTest, TheRealOpFieldIsTheOneOutsideQuotedSource) {
-  absl::StatusOr<std::vector<std::string>> rows = Ops(
-      {"k fs/fuse/a.c:f#1 not derived: `x = a | op=3` is used | "
-       "op=22[FUSE_GETXATTR]"});
+  absl::StatusOr<std::vector<std::string>> rows =
+      Ops({"k fs/fuse/a.c:f#1 not derived: `x = a | op=3` is used | "
+           "op=22[FUSE_GETXATTR]"});
   ASSERT_THAT(rows, IsOk());
   EXPECT_THAT(*rows, testing::Contains(HasSubstr(
                          At(22, "FUSE_GETXATTR | derived=0 refused=1"))));
@@ -262,8 +270,7 @@ TEST(OpcodesTest, AMissingEmptyOrDisagreedEnumFailsNamingTheKernel) {
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        AllOf(HasSubstr("k:"), HasSubstr("FUSE_A"))));
   // The largest value a row can show is 9999999999.
-  EXPECT_THAT(Declared({"enum fuse_opcode { FUSE_A = 9999999999 };"}),
-              IsOk());
+  EXPECT_THAT(Declared({"enum fuse_opcode { FUSE_A = 9999999999 };"}), IsOk());
   EXPECT_THAT(Declared({"enum fuse_opcode { FUSE_A = 10000000000 };"}),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        AllOf(HasSubstr("k:"), HasSubstr("FUSE_A"))));
@@ -271,9 +278,9 @@ TEST(OpcodesTest, AMissingEmptyOrDisagreedEnumFailsNamingTheKernel) {
 
 // Another enum in the unit is not the opcodes, whatever it holds.
 TEST(OpcodesTest, AnotherEnumOfTheUnitIsIgnored) {
-  absl::StatusOr<std::vector<Opcode>> declared = Declared(
-      {"enum other { X = 1 }; enum fuse_opcode { FUSE_A = 2 };"
-       " enum later { Y = 3 };"});
+  absl::StatusOr<std::vector<Opcode>> declared =
+      Declared({"enum other { X = 1 }; enum fuse_opcode { FUSE_A = 2 };"
+                " enum later { Y = 3 };"});
   ASSERT_THAT(declared, IsOk());
   ASSERT_EQ(declared->size(), 1);
   EXPECT_EQ(declared->front().name, "FUSE_A");
@@ -294,14 +301,16 @@ TEST(OpcodesTest, TwoEnumeratorsOfOneValueAreBothKeptAndSayTheyShareIt) {
                  "k fs/fuse/a.c:f#1 not derived: opcode: why | op=5[FUSE_A]"});
   ASSERT_THAT(rows, IsOk());
   EXPECT_THAT(
-      *rows,
-      ElementsAre(
-          At(5, "FUSE_A | derived=0 refused=1 hand-built=0 | named, but no "
-                "row derives it | same value as FUSE_B"),
-          At(5, "FUSE_B | derived=0 refused=1 hand-built=0 | named, but no "
-                "row derives it | same value as FUSE_A"),
-          At(6, "FUSE_C | derived=0 refused=0 hand-built=0 | no row names "
-                "it")));
+      *rows, ElementsAre(
+                 At(5,
+                    "FUSE_A | derived=0 refused=1 hand-built=0 | named, but no "
+                    "row derives it | same value as FUSE_B"),
+                 At(5,
+                    "FUSE_B | derived=0 refused=1 hand-built=0 | named, but no "
+                    "row derives it | same value as FUSE_A"),
+                 At(6,
+                    "FUSE_C | derived=0 refused=0 hand-built=0 | no row names "
+                    "it")));
   // observed_check_test takes a line with ` derived | ` for a derived row.
   for (const std::string &row : *rows) {
     EXPECT_FALSE(absl::StrContains(row, " derived | ")) << row;

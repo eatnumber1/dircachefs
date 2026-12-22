@@ -7,7 +7,6 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -15,10 +14,10 @@
 namespace dcfs {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
+using ::testing::Optional;
 
 TEST(TableTest, TheSameTablesHaveNoDiff) {
   EXPECT_EQ(DiffTable("a\nb\n", "b\na\n"), "");
@@ -101,23 +100,21 @@ TEST(TableTest, TheIncompleteOpcodesAreThoseOfEverySendNotDerived) {
 TEST(TableTest, AnOpFieldIsTheFirstOneOutsideQuotedSource) {
   EXPECT_THAT(OpFieldOf("7.3.9 a.c:f consumer not modelled"),
               IsOkAndHolds(std::nullopt));
-  absl::StatusOr<std::optional<OpField>> plain =
-      OpFieldOf("7.3.9 a.c:g#1 not derived: why | op=22[FUSE_GETXATTR]");
-  ASSERT_THAT(plain, IsOk());
-  ASSERT_TRUE(plain->has_value());
-  EXPECT_EQ((*plain)->value, 22);
-  EXPECT_EQ((*plain)->text, "22[FUSE_GETXATTR]");
+  EXPECT_THAT(
+      OpFieldOf("7.3.9 a.c:g#1 not derived: why | op=22[FUSE_GETXATTR]"),
+      IsOkAndHolds(
+          Optional(OpField{.value = 22, .text = "22[FUSE_GETXATTR]"})));
   // A field in the middle of a row ends at the next one.
-  absl::StatusOr<std::optional<OpField>> middle = OpFieldOf(
-      "7.3.9 a.c:g#1 not derived: site not wholly derived | via=x | "
-      "op=22[FUSE_GETXATTR] | in=- | out=8");
-  ASSERT_THAT(middle, IsOk());
-  EXPECT_EQ((*middle)->text, "22[FUSE_GETXATTR]");
+  EXPECT_THAT(
+      OpFieldOf("7.3.9 a.c:g#1 not derived: site not wholly derived | via=x "
+                "| op=22[FUSE_GETXATTR] | in=- | out=8"),
+      IsOkAndHolds(
+          Optional(OpField{.value = 22, .text = "22[FUSE_GETXATTR]"})));
   // A refusal quotes C source before its real field.
-  absl::StatusOr<std::optional<OpField>> quoted = OpFieldOf(
-      "7.3.9 a.c:g#1 not derived: `x = a | op=3` is used | op=7[FUSE_X]");
-  ASSERT_THAT(quoted, IsOk());
-  EXPECT_EQ((*quoted)->value, 7);
+  EXPECT_THAT(
+      OpFieldOf(
+          "7.3.9 a.c:g#1 not derived: `x = a | op=3` is used | op=7[FUSE_X]"),
+      IsOkAndHolds(Optional(OpField{.value = 7, .text = "7[FUSE_X]"})));
   EXPECT_THAT(OpFieldOf("7.3.9 a.c:g#1 not derived: `a | op=3` only"),
               IsOkAndHolds(std::nullopt));
 }

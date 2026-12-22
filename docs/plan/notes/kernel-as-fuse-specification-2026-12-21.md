@@ -1873,10 +1873,12 @@ row names it (the case of a new op sent through an existing shared helper,
 whose send is refused as "`opcode` is a parameter" and names no op); a row
 that names a value the enum does not declare fails generation; the status
 and the counts cannot disagree with the rows, being computed from them.
-What they do not promise: `no sender identified` says no derived, refused
+What they do not promise: `no row names it` says no derived, refused
 or hand-built row names the op, not that the kernel never sends it, for a
 row that names no opcode (C) may send any, and a source of fs/fuse the
-config does not build has no row. An opcode the header never declares is
+config does not build has no row (READ, WRITE, OPEN and INIT are such ops
+on all three kernels, and the kernel sends them). No status says an op's
+rows are complete: that needs C to be 0 as well. An opcode the header never declares is
 not seen at all: a send of a value the enum lacks fails generation only if
 a row names it, and a literal sent by an untyped copy is no row. An op's
 meaning (the argument shapes, what the daemon must answer) is not in this
@@ -1886,7 +1888,20 @@ byte-swapped INIT values (up to 436207616) are kept as declared, and their
 status is computed like any other's.
 `IncompleteRow` is not redundant: its opcode list equals the ops whose
 refused and hand-built counts are not both 0, but it also carries C, which
-no op row can.
+no op row can. Both read an `op=` with one parser (`OpFieldOf`, the first
+` | op=` outside backticks, since a refusal quotes C source before its
+field), and a field that is not a number fails generation.
+
+A new op must stand out. Every row of a block starts with its kernel's
+version, so in an upgrade the whole block changes and one new op is a line
+among a hundred. So each kernel has one more row, `KERNEL ops compared with
+PREV` (`OpCompareRows`, op_compare.cc), listing the ops added, removed and
+renamed against the kernel before it in version order, `none` when there are
+none; and `table_regen` prints, against the file it replaces, what the
+newest kernel adds and removes (`OpChanges`). When a pinned kernel is
+replaced rather than added, its predecessor may be gone from the new table,
+so it compares the newest kernel of the old file with the newest of the
+new one.
 
 The requests the kernel builds by hand, outside `struct fuse_args`
 (dev.c's `fuse_read_interrupt`, `fuse_read_single_forget`,

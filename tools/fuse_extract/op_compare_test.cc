@@ -10,8 +10,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/fuse_extract/table.h"
@@ -21,16 +23,18 @@ namespace {
 
 using ::testing::ElementsAre;
 
-// The op rows of `kernel`, one per (value, name), as opcodes.h gives them.
-std::string OpRowsOf(
-    std::string_view kernel,
-    const std::vector<std::pair<int64_t, std::string_view>> &ops) {
+// The op rows of `kernel`, one per op of `ops` (`VALUE NAME, VALUE NAME`), as
+// opcodes.h gives them.
+std::string OpRowsOf(std::string_view kernel, std::string_view ops) {
   std::string text;
-  for (const auto &[value, name] : ops) {
+  for (std::string_view op : absl::StrSplit(ops, ", ", absl::SkipEmpty())) {
+    std::vector<std::string_view> fields = absl::StrSplit(op, ' ');
+    int64_t value = 0;
+    EXPECT_TRUE(absl::SimpleAtoi(fields.front(), &value)) << op;
     absl::StrAppendFormat(&text,
                           "%s op %10d %s | derived=0 refused=0 hand-built=0 | "
                           "no row names it\n",
-                          kernel, value, name);
+                          kernel, value, fields.back());
   }
   return text;
 }
@@ -40,10 +44,10 @@ std::string OpRowsOf(
 // 6.12 though "6.9" sorts after "6.12" as text.
 TEST(OpCompareTest, EachKernelIsComparedWithTheOneBeforeItByVersion) {
   std::vector<std::string> texts = {
-      OpRowsOf("7.3.9", {{1, "FUSE_A_RENAMED"}, {53, "FUSE_C"}, {60, "FUSE_N"}}),
-      OpRowsOf("6.12.122", {{1, "FUSE_A"}, {2, "FUSE_B"}}),
-      OpRowsOf("6.18.68", {{1, "FUSE_A"}, {2, "FUSE_B"}, {53, "FUSE_C"}}),
-      OpRowsOf("6.9.1", {{1, "FUSE_A"}})};
+      OpRowsOf("7.3.9", "1 FUSE_A_RENAMED, 53 FUSE_C, 60 FUSE_N"),
+      OpRowsOf("6.12.122", "1 FUSE_A, 2 FUSE_B"),
+      OpRowsOf("6.18.68", "1 FUSE_A, 2 FUSE_B, 53 FUSE_C"),
+      OpRowsOf("6.9.1", "1 FUSE_A")};
   EXPECT_THAT(
       OpCompareRows(texts),
       ElementsAre(
@@ -57,8 +61,8 @@ TEST(OpCompareTest, EachKernelIsComparedWithTheOneBeforeItByVersion) {
 }
 
 TEST(OpCompareTest, KernelsWithTheSameOpsSayNone) {
-  std::vector<std::string> texts = {
-      OpRowsOf("6.18.68", {{1, "FUSE_A"}}), OpRowsOf("7.3.9", {{1, "FUSE_A"}})};
+  std::vector<std::string> texts = {OpRowsOf("6.18.68", "1 FUSE_A"),
+                                    OpRowsOf("7.3.9", "1 FUSE_A")};
   EXPECT_THAT(OpCompareRows(texts),
               ElementsAre("6.18.68 ops compared with -: no predecessor",
                           "7.3.9 ops compared with 6.18.68 | added: none | "
@@ -69,9 +73,8 @@ TEST(OpCompareTest, KernelsWithTheSameOpsSayNone) {
 // renamed.
 TEST(OpCompareTest, TwoNamesOfOneValueAreBothShown) {
   std::vector<std::string> texts = {
-      OpRowsOf("6.18.68", {{1, "FUSE_A"}}),
-      OpRowsOf("7.3.9", {{1, "FUSE_A"}, {1, "FUSE_A2"}, {5, "FUSE_X"},
-                         {5, "FUSE_Y"}})};
+      OpRowsOf("6.18.68", "1 FUSE_A"),
+      OpRowsOf("7.3.9", "1 FUSE_A, 1 FUSE_A2, 5 FUSE_X, 5 FUSE_Y")};
   EXPECT_THAT(OpCompareRows(texts),
               ElementsAre("6.18.68 ops compared with -: no predecessor",
                           "7.3.9 ops compared with 6.18.68 | added: "
@@ -87,8 +90,8 @@ TEST(OpCompareTest, NoOpRowsGiveNoRow) {
 
 // The compare rows are the table's, made by BuildFile from the kernels' rows.
 TEST(OpCompareTest, ATableHasTheCompareRowsAndRefusalsDoNot) {
-  std::vector<std::string> texts = {OpRowsOf("6.18.68", {{1, "FUSE_A"}}),
-                                    OpRowsOf("7.3.9", {{1, "FUSE_A"}})};
+  std::vector<std::string> texts = {OpRowsOf("6.18.68", "1 FUSE_A"),
+                                    OpRowsOf("7.3.9", "1 FUSE_A")};
   std::string table = BuildFile("# header\n", texts, RowKind::kTable);
   EXPECT_NE(table.find("7.3.9 ops compared with 6.18.68 | added: none"),
             std::string::npos)
@@ -99,11 +102,9 @@ TEST(OpCompareTest, ATableHasTheCompareRowsAndRefusalsDoNot) {
             RowKind::kTable);
 }
 
+// A table of op rows, one block per (kernel, ops) of `kernels`.
 std::string TableWith(
-    const std::vector<std::pair<std::string_view,
-                                std::vector<std::pair<int64_t,
-                                                      std::string_view>>>>
-        &kernels) {
+    const std::vector<std::pair<std::string_view, std::string_view>> &kernels) {
   std::string table = "# header\n";
   for (const auto &[kernel, ops] : kernels) {
     absl::StrAppend(&table, OpRowsOf(kernel, ops));
@@ -114,12 +115,11 @@ std::string TableWith(
 // The person upgrading sees the ops the new table adds and removes against
 // the one it replaces.
 TEST(OpCompareTest, ARegeneratedTableIsComparedWithTheOneItReplaces) {
-  std::string old_table =
-      TableWith({{"6.18.68", {{1, "FUSE_A"}, {2, "FUSE_B"}}},
-                 {"7.3.9", {{1, "FUSE_A"}, {2, "FUSE_B"}}}});
+  std::string old_table = TableWith(
+      {{"6.18.68", "1 FUSE_A, 2 FUSE_B"}, {"7.3.9", "1 FUSE_A, 2 FUSE_B"}});
   std::string new_table =
-      TableWith({{"6.18.68", {{1, "FUSE_A"}, {2, "FUSE_B"}}},
-                 {"7.4.1", {{1, "FUSE_A"}, {2, "FUSE_B2"}, {60, "FUSE_N"}}}});
+      TableWith({{"6.18.68", "1 FUSE_A, 2 FUSE_B"},
+                 {"7.4.1", "1 FUSE_A, 2 FUSE_B2, 60 FUSE_N"}});
   EXPECT_EQ(OpChanges(old_table, new_table),
             "op changes, 7.3.9 (checked in) to 7.4.1 (regenerated):\n"
             "  added: FUSE_N(60)\n"
@@ -130,11 +130,10 @@ TEST(OpCompareTest, ARegeneratedTableIsComparedWithTheOneItReplaces) {
 // The kernel replaced is gone from the new table, and so is its predecessor:
 // the newest of each is still compared.
 TEST(OpCompareTest, TheNewestKernelOfEachTableIsComparedWhateverIsLeft) {
-  std::string old_table =
-      TableWith({{"6.12.122", {{1, "FUSE_A"}}},
-                 {"6.18.68", {{1, "FUSE_A"}}},
-                 {"7.3.9", {{1, "FUSE_A"}, {2, "FUSE_B"}}}});
-  std::string new_table = TableWith({{"7.4.1", {{1, "FUSE_A"}, {7, "FUSE_Z"}}}});
+  std::string old_table = TableWith({{"6.12.122", "1 FUSE_A"},
+                                     {"6.18.68", "1 FUSE_A"},
+                                     {"7.3.9", "1 FUSE_A, 2 FUSE_B"}});
+  std::string new_table = TableWith({{"7.4.1", "1 FUSE_A, 7 FUSE_Z"}});
   EXPECT_EQ(OpChanges(old_table, new_table),
             "op changes, 7.3.9 (checked in) to 7.4.1 (regenerated):\n"
             "  added: FUSE_Z(7)\n"
@@ -143,7 +142,7 @@ TEST(OpCompareTest, TheNewestKernelOfEachTableIsComparedWhateverIsLeft) {
 }
 
 TEST(OpCompareTest, ARegenerationOfTheSameKernelsHasNothingToAdd) {
-  std::string table = TableWith({{"7.3.9", {{1, "FUSE_A"}}}});
+  std::string table = TableWith({{"7.3.9", "1 FUSE_A"}});
   EXPECT_EQ(OpChanges(table, table),
             "op changes, 7.3.9 (checked in) to 7.3.9 (regenerated):\n"
             "  added: none\n"
@@ -152,7 +151,7 @@ TEST(OpCompareTest, ARegenerationOfTheSameKernelsHasNothingToAdd) {
 }
 
 TEST(OpCompareTest, ATableWithoutOpRowsSaysSo) {
-  std::string table = TableWith({{"7.3.9", {{1, "FUSE_A"}}}});
+  std::string table = TableWith({{"7.3.9", "1 FUSE_A"}});
   EXPECT_EQ(OpChanges("# header\n", table),
             "op changes: the checked-in table has no op rows\n");
   EXPECT_EQ(OpChanges(table, "# header\n"),

@@ -8,14 +8,18 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/container/btree_map.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "tools/fuse_extract/op_compare.h"
 
 namespace dcfs {
 namespace {
@@ -29,35 +33,48 @@ std::vector<std::string> SortedLines(std::string_view text) {
   return lines;
 }
 
-// The text of a hand-built request's row (survey.h, HandBuiltRows).
-constexpr std::string_view kHandBuilt = " not modelled: hand-built request";
-
 }  // namespace
 
-absl::StatusOr<std::optional<OpField>> OpFieldOf(std::string_view) {
+absl::StatusOr<std::optional<OpField>> OpFieldOf(std::string_view row) {
+  constexpr std::string_view kOp = " | op=";
+  for (size_t at = row.find(kOp); at != std::string_view::npos;
+       at = row.find(kOp, at + 1)) {
+    // Inside backticks is quoted C source, not a field.
+    if (std::count(row.begin(), row.begin() + static_cast<ptrdiff_t>(at), '`') %
+            2 !=
+        0) {
+      continue;
+    }
+    std::string_view field = row.substr(at + kOp.size());
+    field = field.substr(0, field.find(" | "));
+    int64_t value = 0;
+    if (!absl::SimpleAtoi(field.substr(0, field.find('[')), &value)) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("op= is not a number in the row: ", row));
+    }
+    return OpField{.value = value, .text = std::string(field)};
+  }
   return std::nullopt;
 }
 
 absl::StatusOr<std::string> IncompleteRow(std::string_view kernel,
                                           std::span<const std::string> rows) {
-  constexpr std::string_view kOp = " | op=";
   absl::btree_map<int64_t, std::string> opcodes;
   int unnamed = 0;
   for (std::string_view row : rows) {
     if (KindOf(row) != RowKind::kRefusal &&
-        !absl::StrContains(row, kHandBuilt)) {
+        !absl::StrContains(row, kHandBuiltRow)) {
       continue;
     }
-    size_t at = row.find(kOp);
-    std::string_view op =
-        at == std::string_view::npos ? "" : row.substr(at + kOp.size());
-    op = op.substr(0, op.find(" | "));
-    int64_t number = 0;
-    if (!absl::SimpleAtoi(op.substr(0, op.find('[')), &number)) {
+    absl::StatusOr<std::optional<OpField>> op = OpFieldOf(row);
+    if (!op.ok()) {
+      return op.status();
+    }
+    if (!op->has_value()) {
       ++unnamed;
       continue;
     }
-    opcodes.try_emplace(number, op);
+    opcodes.try_emplace((*op)->value, (*op)->text);
   }
   std::vector<std::string_view> names;
   names.reserve(opcodes.size());
@@ -72,7 +89,7 @@ absl::StatusOr<std::string> IncompleteRow(std::string_view kernel,
 RowKind KindOf(std::string_view line) {
   return absl::StrContains(line, " not derived") &&
                  !absl::StrContains(line, " compat not derived") &&
-                 !absl::StrContains(line, kHandBuilt)
+                 !absl::StrContains(line, kHandBuiltRow)
              ? RowKind::kRefusal
              : RowKind::kTable;
 }
@@ -93,6 +110,11 @@ std::string BuildFile(std::string_view old_file,
       if (KindOf(line) == kind) {
         rows.emplace_back(line);
       }
+    }
+  }
+  if (kind == RowKind::kTable) {
+    for (std::string &row : OpCompareRows(row_texts)) {
+      rows.push_back(std::move(row));
     }
   }
   std::ranges::sort(rows);
