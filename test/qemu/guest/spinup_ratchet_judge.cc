@@ -206,4 +206,38 @@ std::vector<std::string> Judge(std::string_view platform, std::string_view fs,
   return problems;
 }
 
+absl::StatusOr<std::string> DiscardOptionInEffect(std::string_view mountinfo,
+                                                  std::string_view mountpoint) {
+  // A line is `ID PARENT MAJ:MIN ROOT MOUNTPOINT OPTIONS [FIELD...] - FSTYPE
+  // SOURCE SUPER-OPTIONS`; the last mount at a path is the one in effect.
+  std::vector<std::string_view> found;
+  bool mounted = false;
+  for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
+    std::vector<std::string_view> words =
+        absl::StrSplit(line, ' ', absl::SkipEmpty());
+    constexpr size_t kMountpointAt = 4;
+    if (words.size() <= kMountpointAt || words[kMountpointAt] != mountpoint) {
+      continue;
+    }
+    size_t dash = 0;
+    while (dash < words.size() && words[dash] != "-") ++dash;
+    constexpr size_t kSuperOptionsAfterDash = 3;
+    mounted = true;
+    found.clear();
+    if (dash + kSuperOptionsAfterDash < words.size()) {
+      found = absl::StrSplit(words[dash + kSuperOptionsAfterDash], ',');
+    }
+  }
+  if (!mounted) {
+    return absl::NotFoundError(
+        absl::StrCat("no mount at ", mountpoint, " in mountinfo"));
+  }
+  for (std::string_view option : found) {
+    if (option == "discard" || option.starts_with("discard=")) {
+      return std::string(option);
+    }
+  }
+  return std::string();
+}
+
 }  // namespace dcfs

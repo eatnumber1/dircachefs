@@ -52,6 +52,17 @@
 //     only as the guest's events (disk requests) and the scenario's own clock
 //     steps say, so no timer comes due unless the scenario's events cover
 //     it; the clock lines of the output show how far monotonic time moved.
+//   * No discard is issued on a filesystem's own clock. A discard is a device
+//     request, and the filesystem decides when: btrfs has discarded
+//     asynchronously since Linux 6.2 whenever the device can discard (no
+//     mount option needed; fs/btrfs/super.c), the extents a burst's unlinks
+//     free becoming eligible after 120 s and an emptied block group after
+//     10 s (fs/btrfs/discard.c), on a delayed work of its own; both QEMU's
+//     virtio-blk and UML's ubd can discard. A slowed run could then see a
+//     discard in an asleep window and fail by the host's load. So btrfs is
+//     mounted with nodiscard, and every mount of the backing is asserted from
+//     /proc/self/mountinfo to have no discard option in effect (ext4 and xfs
+//     default to none; asserted, not assumed).
 //   * "Idle a day" is an event: the real-time clock is set forward with
 //     `date -s`, never waited for. That moves no jiffies, so the kernel's own
 //     expiry (vm.dirty_expire_centisecs, lazytime's 12 hours) never comes into
@@ -419,10 +430,23 @@ absl::Status Scenario::MountBacking() {
   if (fs_ == "ext4") {
     data = "noinit_itable,no_prefetch_block_bitmaps,commit=3600";
   } else if (fs_ == "btrfs") {
-    data = "commit=300";
+    // nodiscard: since Linux 6.2 btrfs discards asynchronously whenever the
+    // device can (fs/btrfs/super.c), on a delayed work of its own.
+    data = "commit=300,nodiscard";
   }
   RETURN_IF_ERROR(BackingMount(device_.c_str(), kBackingDir, fs_.c_str(), flags,
                                data.empty() ? nullptr : data.c_str()));
+  // ext4 and xfs default to no discard: asserted, not assumed.
+  ASSIGN_OR_RETURN(std::string mountinfo,
+                   ReadFileToString("/proc/self/mountinfo"));
+  ASSIGN_OR_RETURN(std::string discard,
+                   DiscardOptionInEffect(mountinfo, kBackingDir));
+  if (!discard.empty()) {
+    return absl::InternalError(absl::StrCat(
+        "the backing ", fs_, " is mounted with the option `", discard,
+        "`: a discard is a request on the disk made on the filesystem's own "
+        "clock, in a window of its choosing"));
+  }
   backing_mounted_ = true;
   expect_clean_ = false;
   return absl::OkStatus();
