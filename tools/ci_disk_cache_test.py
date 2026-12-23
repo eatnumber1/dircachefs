@@ -166,7 +166,7 @@ def problems(text):
 
 # The saving steps of each workflow: ci.yml's fast, presubmit and full;
 # mutation.yml's.
-SAVES = {"ci.yml": 3, "mutation.yml": 0}
+SAVES = {"ci.yml": 2, "mutation.yml": 0}
 
 GOOD = """\
 jobs:
@@ -454,15 +454,17 @@ class RunnerSpaceTest(unittest.TestCase):
         limits = re.findall(r"--test_timeout=(\S+?)\"", read(PREPARE[0]))
         self.assertEqual(["7200,7200,7200,7200"], limits)
 
-    def test_fast_reports_the_disk_at_each_stage(self):
+    def test_presubmit_reports_the_disk_at_each_stage(self):
         names = [s["name"] for s in steps(read(WORKFLOWS[0]))
-                 if s["job"] == "fast"]
+                 if s["job"] == "presubmit"]
         for report in REPORTS:
             self.assertIn(report, names)
-        self.assertLess(names.index(REPORTS[0]), names.index("Test"))
-        self.assertGreater(names.index(REPORTS[1]), names.index("Test"))
-        self.assertGreater(names.index(REPORTS[2]),
-                           names.index("Test"))
+        test = [i for i, n in enumerate(names)
+                if n and n.startswith("Test (")]
+        self.assertEqual(len(test), 1)
+        self.assertLess(names.index(REPORTS[0]), test[0])
+        self.assertGreater(names.index(REPORTS[1]), test[0])
+        self.assertGreater(names.index(REPORTS[2]), test[0])
         self.assertLess(names.index(REPORTS[2]),
                         names.index("Trim the Bazel disk cache"))
 
@@ -509,6 +511,8 @@ LABEL = re.compile(r"//[\w/.-]+:\w+")
 # (fast; asan and ubsan have the same, measured; msan is assumed to) and
 # coverage's. The others
 # restore, and build the kernels they need on a hit only.
+# (`fast` is the fixtures' name for the job that saves the plain key: CI has
+# no such job any more; `kernels` builds that cache.)
 SAVING_JOBS = ("fast", "coverage")
 KERNEL_TARGETS = []  # set from the command line: kernel_target=<label>
 BAZELRC = []  # set from the command line: bazelrc=<path>
@@ -1064,7 +1068,7 @@ class KernelCacheTest(unittest.TestCase):
         # job that runs tests is named, coverage and noisy as well.
         jobs = {s["job"] for s in test_steps(read(WORKFLOWS[0]))}
         self.assertEqual(jobs, {
-            "fast", "presubmit", "coverage", "full", "xfstests", "asan",
+            "presubmit", "coverage", "full", "xfstests", "asan",
             "ubsan", "msan", "noisy", "sanitizers-weekly",
             "xfstests-sanitizers-weekly", "sibylfs-weekly",
             "kernels-push", "kernels-nightly",
@@ -1127,7 +1131,7 @@ def after_kernels():
 # kernel build; the `kernels` job builds only that, and ends in about ten
 # minutes when the cache hits. They run when it fails, too (they build the
 # kernels they need themselves).
-AFTER_KERNELS_JOBS = ("fast", "presubmit", "kernels-push", "full", "xfstests",
+AFTER_KERNELS_JOBS = ("presubmit", "kernels-push", "full", "xfstests",
                       "asan", "ubsan", "msan")
 # Jobs that need no kernel cache and wait for nothing, with their conditions
 # (the weekly schedule runs none of them).
@@ -1489,7 +1493,8 @@ class QuotaTest(unittest.TestCase):
 
     def test_the_budget_counts_each_saving_step_once_per_leg(self):
         text = read(WORKFLOWS[0])
-        # fast 3 GiB, presubmit and full 3 legs of 1 GiB each.
+        # presubmit's 3 legs of 2 GiB (what the removed `fast` had, 3 GiB,
+        # went to them) and full's 3 legs of 1 GiB.
         want = int((3 + 3 + 3) * 1024**3 * COMPRESSION)
         self.assertAlmostEqual(saved_bytes(text, read(PREPARE[0])), want,
                                delta=8)
@@ -1517,7 +1522,7 @@ class QuotaTest(unittest.TestCase):
 # looked up by the key prefix they restore.
 TOUCHED_BY = {
     "kernels": ("bazel-repo-", "bazel-llvm-", "bazel-kernels-v1-"),
-    "fast": ("bazel-repo-", "bazel-llvm-", "bazel-kernels-v1-"),
+    "presubmit": ("bazel-repo-", "bazel-llvm-", "bazel-kernels-v1-"),
     "coverage": ("bazel-kernels-v1-", "bazel-clang-cov-v1-"),
     # Its cache is saved on a miss only, so every push's restore is what keeps
     # it from being the least recently accessed entry (42 minutes remote, hours
@@ -1569,7 +1574,7 @@ class FixedCachesTouchedTest(unittest.TestCase):
     def test_only_a_push_saves_a_disk_cache(self):
         self.assertEqual(pushless_saves(read(WORKFLOWS[0])), [])
         self.assertEqual(len([s for s in steps(read(WORKFLOWS[0]))
-                              if s["name"] == "Save Bazel caches"]), 3)
+                              if s["name"] == "Save Bazel caches"]), 2)
 
     def test_no_cache_save_runs_on_a_pull_request(self):
         # A pull request's entry is scoped to its ref, so main never restores
@@ -1697,7 +1702,7 @@ def analyzer_problems(text):
     # No other job names the tag or the cache: a per-push job that built the
     # analyzer would compile it from source on every run.
     for job, body in job_texts(text).items():
-        if job not in ("static-analyzer", "coverage") and (
+        if job not in ("static-analyzer", "coverage", "presubmit") and (
                 ANALYZER_TAG in body or "bazel-analyzer" in body):
             out.append(f"job {job} names the analyzer's tag or cache")
     return out
@@ -1745,8 +1750,8 @@ class StaticAnalyzerTest(unittest.TestCase):
 
     def test_a_per_push_job_that_names_the_tag_is_rejected(self):
         text = read(WORKFLOWS[0]).replace(
-            "bazel run //tools:ci_test_driver -- --config=fast",
-            "bazel run //tools:ci_test_driver -- --config=fast "
+            "bazel run //tools:ci_test_driver -- --config=asan",
+            "bazel run //tools:ci_test_driver -- --config=asan "
             "--tag=llvm_static_analyzer", 1)
         self.assertTrue(analyzer_problems(text))
 
@@ -1870,9 +1875,11 @@ TEST_FILTER = re.compile(r"--(test_tag_filters|test_size_filters|"
 def bazelrc_filter_problems(bazelrc):
     out = []
     for line in bazelrc.splitlines():
-        if re.match(r"(test|build|common)(:fast)?\s", line) and \
+        if re.match(r"(test|build|common)(:fast|:presubmit)?\s", line) and \
                 TEST_FILTER.search(line) and \
-                line != "test:fast --test_size_filters=small":
+                line not in ("test:fast --test_size_filters=small",
+                             "test:presubmit --test_size_filters="
+                             "small,medium"):
             out.append(f".bazelrc filters the tests of every run: {line}")
     return out
 
@@ -1884,8 +1891,9 @@ def rule_text(build, name):
     return m.group(0) if m else None
 
 
-def fast_problems(workflow, bazelrc, build, labels, driver=None):
-    """Why `fast` would not run every label on a push and a pull request."""
+def presubmit_problems(workflow, bazelrc, build, labels, driver=None):
+    """Why `presubmit` would not run every label on a push and a pull
+    request (it replaced the `fast` job, whose tests were its own)."""
     out = bazelrc_filter_problems(bazelrc)
     for name, left_out in (driver or {}).items():
         if left_out is None:
@@ -1898,26 +1906,29 @@ def fast_problems(workflow, bazelrc, build, labels, driver=None):
     if not labels:
         out.append("no label of kAfterExtra was read")
     job_conditions(workflow)  # fills job_conditions.all
-    fast = job_conditions.all.get("fast")
+    presubmit = job_conditions.all.get("presubmit")
     kernels = job_conditions.all.get("kernels")
-    if not fast or not kernels:
-        return ["no fast or kernels job"]
+    if not presubmit or not kernels:
+        return ["no presubmit or kernels job"]
     for event in ("push", "pull_request"):
         for result in ("success", "failure"):
             kernels_runs = runs(kernels["if"], "skipped", event)
-            if not kernels_runs or not runs(fast["if"], result, event):
-                out.append(f"fast does not run on {event} "
+            if not kernels_runs or not runs(presubmit["if"], result, event):
+                out.append(f"presubmit does not run on {event} "
                            f"(kernels {result})")
-    block = job_block(workflow, "fast") or ""
+    block = job_block(workflow, "presubmit") or ""
     runs_ = re.findall(r"^        run: (.*)$", block, re.M)
     want = ("exec python3 -I tools/agents/bazel_gate.py bazel run "
-            "//tools:ci_test_driver -- --config=fast")
+            "//tools:ci_test_driver -- --config=presubmit "
+            "--sizes=small,medium --shard=${{ matrix.shard }}/3")
     if want not in runs_:
-        out.append("fast has no unfiltered `ci_test_driver -- --config=fast` "
-                   "step")
-    fast_flags = re.findall(r"^test:fast (.*)$", bazelrc, re.M)
-    if fast_flags != ["--test_size_filters=small"]:
-        out.append(f"--config=fast is {fast_flags}, not the small size alone")
+        out.append("presubmit has no unfiltered `ci_test_driver -- "
+                   "--config=presubmit --sizes=small,medium --shard=I/3` step")
+    if not re.search(r"^        shard: \[0, 1, 2\]$", block, re.M):
+        out.append("presubmit's matrix is not the three shards 0, 1, 2")
+    flags = re.findall(r"^test:presubmit (.*)$", bazelrc, re.M)
+    if flags != ["--test_size_filters=small,medium"]:
+        out.append(f"--config=presubmit is {flags}, not small and medium")
     for label in labels:
         package, name = label[2:].split(":")
         if package != "tools":
@@ -1927,8 +1938,9 @@ def fast_problems(workflow, bazelrc, build, labels, driver=None):
         if rule is None:
             out.append(f"no rule for {label}")
             continue
-        if not re.search(r'^    size = "small",$', rule, re.M):
-            out.append(f"{label} is not small, which --config=fast needs")
+        if not re.search(r'^    size = "(small|medium)",$', rule, re.M):
+            out.append(f"{label} is not small or medium, which presubmit "
+                       "needs")
         for tag in DRIVER_EXCLUDED_TAGS:
             if re.search(r'"%s"' % tag, rule):
                 out.append(f"{label} is tagged {tag}, which the driver "
@@ -1936,7 +1948,7 @@ def fast_problems(workflow, bazelrc, build, labels, driver=None):
     return out
 
 
-class FastRunsTheTreeChecksTest(unittest.TestCase):
+class PresubmitRunsTheTreeChecksTest(unittest.TestCase):
     def setUp(self):
         self.workflow = read(WORKFLOWS[0])
         self.bazelrc = read(BAZELRC[0])
@@ -1949,28 +1961,28 @@ class FastRunsTheTreeChecksTest(unittest.TestCase):
                     build=self.build, labels=self.labels,
                     driver=self.driver)
         args.update(changes)
-        return fast_problems(**args)
+        return presubmit_problems(**args)
 
     def test_the_labels_are_read_from_the_gate(self):
         self.assertGreaterEqual(len(self.labels), 8)
         self.assertIn("//tools:repo_shape_test", self.labels)
 
-    def test_fast_runs_every_tree_check_on_push_and_pull_request(self):
+    def test_presubmit_runs_every_tree_check_on_push_and_pull_request(self):
         self.assertEqual(self.problems(), [])
 
-    def test_fast_restricted_to_schedule_is_rejected(self):
+    def test_presubmit_restricted_to_schedule_is_rejected(self):
         broken = re.sub(
-            r"(^  fast:\n    if: )[^\n]*",
+            r"(^  presubmit:\n(?:.*\n)*?    if: )[^\n]*",
             r"\1${{ github.event_name == 'schedule' }}", self.workflow,
             count=1, flags=re.M)
-        self.assertIn("github.event_name == 'schedule' }}\n    needs: kernels",
-                      broken)
+        self.assertNotEqual(broken, self.workflow)
         self.assertTrue(self.problems(workflow=broken))
 
-    def test_a_filtered_fast_step_is_rejected(self):
-        broken = self.workflow.replace("ci_test_driver -- --config=fast\n",
-                                       "ci_test_driver -- --config=fast "
-                                       "--tag=x\n", 1)
+    def test_a_filtered_presubmit_step_is_rejected(self):
+        broken = self.workflow.replace("--sizes=small,medium --shard=${{ "
+                                       "matrix.shard }}/3\n",
+                                       "--sizes=small,medium --shard=${{ "
+                                       "matrix.shard }}/3 --tag=x\n", 1)
         self.assertNotEqual(broken, self.workflow)
         self.assertTrue(self.problems(workflow=broken))
 
@@ -1978,11 +1990,11 @@ class FastRunsTheTreeChecksTest(unittest.TestCase):
         for extra in ("//tools:ci_disk_cache_test_nonexistent",
                       "//third_party/x:y"):
             self.assertTrue(self.problems(labels=self.labels + [extra]))
-        medium = self.build.replace(
+        large = self.build.replace(
             'name = "totw_citations_test",\n    size = "small",',
-            'name = "totw_citations_test",\n    size = "medium",', 1)
-        self.assertNotEqual(medium, self.build)
-        self.assertTrue(self.problems(build=medium))
+            'name = "totw_citations_test",\n    size = "large",', 1)
+        self.assertNotEqual(large, self.build)
+        self.assertTrue(self.problems(build=large))
         manual = self.build.replace(
             'name = "gpl_link_test",\n    size = "small",\n    timeout',
             'name = "gpl_link_test",\n    size = "small",\n    tags = '
@@ -2470,7 +2482,7 @@ GUARD = "Guard against a host Android SDK"
 
 
 def guard_order_problems(text):
-    job_steps = [s for s in steps(text) if s["job"] == "fast"]
+    job_steps = [s for s in steps(text) if s["job"] == "presubmit"]
     names = [s["name"] for s in job_steps]
     if GUARD not in names:
         return ["no guard step in fast"]
@@ -2500,7 +2512,7 @@ class AndroidGuardOrderTest(unittest.TestCase):
         guard = text[a:b]
         moved = text[:a] + text[b:]
         at = moved.index("      - name: Prepare the runner",
-                         moved.index("\n  fast:\n"))
+                         moved.index("\n  presubmit:\n"))
         end = moved.index("      - name:", at + 10)
         moved = moved[:end] + guard + moved[end:]
         self.assertTrue(guard_order_problems(moved))
@@ -2639,10 +2651,109 @@ class CoverageClangCacheTest(unittest.TestCase):
 
     def test_no_other_job_names_the_cache(self):
         text = read(WORKFLOWS[0]).replace(
-            "bazel run //tools:ci_test_driver -- --config=fast",
-            "bazel run //tools:ci_test_driver -- --config=fast "
+            "bazel run //tools:ci_test_driver -- --config=presubmit",
+            "bazel run //tools:ci_test_driver -- --config=presubmit "
             "--disk_cache=$HOME/.cache/bazel-clang-cache", 1)
         self.assertTrue(coverage_clang_problems(text))
+
+
+# The `fast` job (small tests) was removed: its tests were presubmit's. A test
+# is run by some push job whatever its size, so that a new size or tag cannot
+# fall between the jobs: Bazel has four sizes, presubmit runs the small and the
+# medium tests, full the large and the enormous, and the driver leaves out only
+# the tags that have a job of their own.
+BAZEL_SIZES = {"small", "medium", "large", "enormous"}
+OWN_JOB_TAGS = {"manual": "no job: run by name", "xfstests": "xfstests",
+                "llvm_static_analyzer": "static-analyzer"}
+
+
+def driver_tags(source):
+    """The tags the driver's whole-suite query leaves out, read from its
+    source: `manual|xfstests|` and the analyzer's tag (kStaticAnalyzerTag,
+    which analyzer_dependents.h defines as llvm_static_analyzer)."""
+    m = re.search(r"except attr\(tags, 'manual\|xfstests\|\",\s*"
+                  r"kStaticAnalyzerTag", source)
+    return ["manual", "xfstests", "llvm_static_analyzer"] if m else []
+
+
+def sizes_problems(text, driver_tags):
+    out = []
+    covered = set()
+    for job in ("presubmit", "full"):
+        block = job_block(text, job) or ""
+        ran = re.findall(r"--sizes=([a-z,]+)", block)
+        if not ran:
+            out.append(f"job {job} names no --sizes")
+        for sizes in ran:
+            covered |= set(sizes.split(","))
+        job_conditions(text)
+        found = job_conditions.all.get(job)
+        if not found or not runs(found["if"], "success", "push"):
+            out.append(f"job {job} does not run on a push")
+    if covered != BAZEL_SIZES:
+        out.append(f"the sizes the push jobs run are {sorted(covered)}, "
+                   f"not {sorted(BAZEL_SIZES)}")
+    if set(driver_tags) != set(OWN_JOB_TAGS):
+        out.append(f"the driver leaves out {sorted(driver_tags)}, not the "
+                   f"tags with a job of their own {sorted(OWN_JOB_TAGS)}")
+    for tag, job in OWN_JOB_TAGS.items():
+        if job.startswith("no job"):
+            continue
+        if job not in job_texts(text):
+            out.append(f"the tag {tag} has no job {job}")
+    return out
+
+
+def untested_build_problems(text):
+    block = job_block(text, "presubmit") or ""
+    out = []
+    step = re.search(r"- name: Build what no test needs \(shard 0\)\n"
+                     r"((?:        .*\n)+)", block)
+    if not step:
+        return ["presubmit has no step that builds what no test needs"]
+    body = step.group(1)
+    if "matrix.shard == 0" not in body:
+        out.append("the untested build runs on every shard")
+    if "!cancelled()" not in body:
+        out.append("a red test hides the untested build")
+    for needle in ("bazel build --keep_going",
+                   "--skip_incompatible_explicit_targets",
+                   "--target_pattern_file=",
+                   "except deps(tests(//...) except attr(tags,'manual|xfstests|"
+                   "llvm_static_analyzer', tests(//...)))",
+                   "style_findings"):
+        if needle not in body:
+            out.append(f"the untested build lacks {needle}")
+    return out
+
+
+class PushJobsCoverEveryTestTest(unittest.TestCase):
+    def setUp(self):
+        self.text = read(WORKFLOWS[0])
+        self.tags = driver_tags(read(DRIVER_SOURCE[0]))
+
+    def test_the_sizes_and_tags_the_push_jobs_cover_are_all_of_them(self):
+        self.assertEqual(sorted(self.tags), sorted(OWN_JOB_TAGS))
+        self.assertEqual(sizes_problems(self.text, self.tags), [])
+
+    def test_a_missing_size_is_rejected(self):
+        broken = self.text.replace("--sizes=small,medium --shard",
+                                   "--sizes=small --shard", 1)
+        self.assertNotEqual(broken, self.text)
+        self.assertTrue(sizes_problems(broken, self.tags))
+
+    def test_a_new_excluded_tag_is_rejected(self):
+        self.assertTrue(sizes_problems(self.text, self.tags + ["slow"]))
+
+    def test_the_build_of_what_no_test_needs_is_in_presubmit_shard_0(self):
+        self.assertEqual(untested_build_problems(self.text), [])
+        self.assertTrue(untested_build_problems(self.text.replace(
+            "Build what no test needs (shard 0)", "Build it", 1)))
+        self.assertTrue(untested_build_problems(self.text.replace(
+            "--skip_incompatible_explicit_targets ", "", 1)))
+        self.assertTrue(untested_build_problems(self.text.replace(
+            "if: ${{ !cancelled() && matrix.shard == 0 }}",
+            "if: ${{ matrix.shard == 0 }}", 1)))
 
 
 if __name__ == "__main__":

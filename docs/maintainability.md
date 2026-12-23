@@ -207,7 +207,7 @@ Source: [`.clang-tidy`](../.clang-tidy),
 ### How it runs
 
 - **Where.** `//tools:style_checks_test` is a `small` Bazel test, so it runs
-  in CI's `fast` job (`bazel test --config=fast`) and in every local
+  in CI's `presubmit` job and in every local
   `bazel test --config=fast //tools/...`. It reads the output of Bazel
   *actions* (`tools/style_checks.bzl`): the pinned LLVM's `clang-tidy` and
   `clang-query` are run per source file over the real compile command, in the
@@ -361,7 +361,7 @@ is not a trend of one quantity: checks were also added and fixed in between.
   `//tools:format_test` (size `small`) runs it in `--dry-run -Werror` mode
   over every tracked `.c`, `.cc` and `.h` file except the unmodified
   third-party copies of `tools/carried_copies.txt` and the known-bad fixtures,
-  so it runs in CI's `fast` job. Its self-check formats a
+  so it runs in CI's `presubmit` job. Its self-check formats a
   committed unformatted file (`tools/format_bad_fixture.cc`) and expects
   failure.
 - A mechanical reformat commit uses the `style:` subject prefix and is listed

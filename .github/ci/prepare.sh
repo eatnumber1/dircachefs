@@ -28,7 +28,7 @@ fi
 # space to Bazel. GitHub sets RUNNER_ENVIRONMENT=github-hosted on its own
 # runners only, so `act` and a developer's machine keep their files. Their
 # sizes on the runner are not measured yet: the "Report disk use" steps of
-# ci.yml's fast job print them (tools/ci_disk_cache_test.py checks both).
+# ci.yml's presubmit jobs print them (tools/ci_disk_cache_test.py checks both).
 if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
 	df -h / || true
 	$SUDO rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
@@ -116,9 +116,8 @@ echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 
 # Which jobs save a disk cache, and how big, is in the budget table at the top
 # of tools/ci_disk_cache_test.py (a test fails if one push's saves can exceed
-# the quota). fast saves one (4 GiB of files, at most 1.41 GB compressed,
-# measured); presubmit's and full's shards save one each, trimmed to 1 GiB;
-# every other job restores fast's read-only.
+# the quota). presubmit's shards save one each (2 GiB of files, trimmed), full's
+# 1 GiB each; every other job restores presubmit's first shard's read-only.
 DISK_CACHE_MAX_GIB=4
 # The trim before a save may be tighter than Bazel's own limit above: a job
 # whose disk cache is one of many (presubmit's and full's shards) sets

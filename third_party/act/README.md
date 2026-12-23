@@ -27,7 +27,7 @@ Both are declared here and in `MODULE.bazel`; neither is a host install.
 ## Running a job
 
 ```
-bazel run //third_party/act -- -j fast          # or presubmit, full
+bazel run //third_party/act -- -j presubmit     # or full
 bazel run //third_party/act -- --list
 ```
 
@@ -36,7 +36,7 @@ group):
 
 ```
 bazel build //third_party/act
-bazel-bin/third_party/act/act -j fast
+bazel-bin/third_party/act/act -j presubmit
 ```
 
 Everything after `--` goes to act. The wrapper (`act.sh.tpl`, the only place

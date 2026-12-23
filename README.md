@@ -1385,16 +1385,15 @@ the two sanitizer suites:
 
 | Job | Runs | Needs |
 |---|---|---|
-| `fast` | the small tests (`ci_test_driver --config=fast`) | |
-| `presubmit` | `bazel test --config=presubmit //...` (small and medium), in 3 shards | `fast` |
-| `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `fast` |
-| `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `fast` |
+| `presubmit` | `bazel test --config=presubmit //...` (small and medium), in 3 shards | `kernels` |
+| `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `kernels` |
+| `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `kernels` |
 | `mutation-nightly` | nightly, not per push (the daily schedule): every mutant of the C++ and TLA+ functions changed since the last passing nightly, in up to 36 shards (12 C++, 24 TLA+; none for a language whose scope files it did not touch); survivors are the `mutation-nightly-survivors` artifact (one `FILE:LINE OPERATOR FUNCTION` line each), and only a tooling error fails a shard | `mutation-nightly-range` |
 | `history` | the history gate (`//tools:history_gate`) over the pushed range, built at the range's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
-| `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `fast` |
+| `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `kernels` |
 | `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
-| `asan` | `bazel test --config=asan` over every tier, in 3 shards | `fast` |
-| `ubsan` | `bazel test --config=ubsan` over every tier, in 3 shards | `fast` |
+| `asan` | `bazel test --config=asan` over every tier, in 3 shards | `kernels` |
+| `ubsan` | `bazel test --config=ubsan` over every tier, in 3 shards | `kernels` |
 | `noisy` | weekly (and `workflow_dispatch` with `noisy`): the suite with the quiet kernel's sysctls at the kernel's defaults and two vCPUs per guest, small and medium tests three times each, plus the mixed-fault sequences' long tail; failures are findings in the job summary, not a red run, but a test whose runs print different verdicts fails the job (`test/qemu/README.md`, "A noisy run") | |
 | `osv` | the dependency scan ([OSV-Scanner](#dependency-vulnerability-scanning-osv-scanner)); also weekly | |
 | `lock-drift` | weekly and on demand: re-resolves `tools/embeddings/requirements.in` and fails if the committed lock file changes | |
@@ -1473,10 +1472,10 @@ than another shard; neither is done until a `cold` run measures the shards.
   the `nightly` input).
 - **Where the time goes.** Every job that runs Bazel at length writes its JSON
   trace profile (`--profile`) and uploads it, success or failure, as the
-  `bazel-profile-<job>[-<shard>]` artifact: `fast`, `coverage`,
+  `bazel-profile-<job>[-<shard>]` artifact: `coverage`,
   `osv` (its fetch), `reproducible` (one profile per build), each shard of
   `presubmit`, `full`, `asan` and `ubsan` and each backing file system of `xfstests`. The test jobs add Bazel's compact execution log
-  (`<job>.execlog.zst`; 0.9 MB for a warm fast-tier run, not measured cold).
+  (`<job>.execlog.zst`; 0.9 MB for a warm small-tier run, not measured cold).
   `mutation-nightly` and the weekly mutation run start a Bazel per mutant and
   write none. `tools/ci_profile.py` (`bazel run //tools:ci_profile --
   <profiles>`; unit tested) sums a profile into total wall, repository
@@ -1515,7 +1514,7 @@ be iterated on before anything is pushed. `act` and the runner image are
 pinned (`third_party/act/README.md`):
 
 ```
-bazel run //third_party/act -- -j fast        # also presubmit, full
+bazel run //third_party/act -- -j presubmit   # also full
 ```
 
 The job container gets `/dev/kvm`, so the QEMU tests run there as on a

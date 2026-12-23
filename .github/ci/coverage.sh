@@ -29,8 +29,9 @@ if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 fi
 status=0
 # Only what the tests need: `//...` also built the style findings and the IR
-# reports, which no test of this run reads and `fast` builds (a quarter of the
-# job's work in run 51122256060). The report is the same without them.
+# reports, which no test of this run reads and presubmit's first shard builds
+# (a quarter of the old `fast` job's work in run 51122256060). The report is
+# the same without them.
 "${BAZEL[@]}" coverage --keep_going --build_tests_only "${profile_args[@]}" "$@" \
 	-- "${targets[@]}" || status=$?
 report="$("${BAZEL[@]}" info output_path)/_coverage/_coverage_report.dat"
