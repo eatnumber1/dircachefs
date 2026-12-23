@@ -36,7 +36,7 @@ class AbsolutePathsTest : public ::testing::Test {
 };
 
 TEST_F(AbsolutePathsTest, MountpointAndCacheDatabaseBecomeAbsolute) {
-  HelperArgs args = {.source = "/srv/x", .mountpoint = "rel"};
+  HelperArgs args = {.source = "/srv/x", .mountpoint = "rel", .spec = ""};
   HelperOptions options;
   options.cache_db = "cache.db";
   ASSERT_THAT(MakePathsAbsolute(args, options), IsOk());
@@ -46,7 +46,7 @@ TEST_F(AbsolutePathsTest, MountpointAndCacheDatabaseBecomeAbsolute) {
 }
 
 TEST_F(AbsolutePathsTest, SourceIsAlwaysAPath) {
-  HelperArgs args = {.source = "rel", .mountpoint = "/m"};
+  HelperArgs args = {.source = "rel", .mountpoint = "/m", .spec = ""};
   HelperOptions options;
   ASSERT_THAT(MakePathsAbsolute(args, options), IsOk());
   EXPECT_EQ(args.source, real_ + "/rel");

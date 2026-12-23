@@ -73,7 +73,7 @@ absl::StatusOr<OperationProfile> ParseCallgrindDump(std::string_view dump,
 struct Pin {
   uint64_t served = 0;
   // Function and its own instructions, the most first.
-  std::vector<std::pair<std::string, uint64_t>> top;
+  std::vector<std::pair<std::string, uint64_t>> top = {};
 };
 
 // The pins file: `op/NAME COUNT` lines (the rows of the ratchet that

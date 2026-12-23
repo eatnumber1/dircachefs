@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -145,7 +146,8 @@ class QueryPlanTest : public ::testing::Test {
     ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = source,
                                           .fstype = 0xEF53,
                                           .backing_ino = 2,
-                                          .backing_gen = 0}),
+                                          .backing_gen = 0,
+                                          .btime = std::nullopt}),
                 IsOk());
   }
 

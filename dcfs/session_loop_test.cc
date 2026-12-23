@@ -557,7 +557,7 @@ struct BeforeRun {
   // whose callback records each of its polls as the event "poll".
   bool record_polls = false;
   // The loop's end check (SetEndCheck), if any.
-  absl::AnyInvocable<absl::Status()> end_check;
+  absl::AnyInvocable<absl::Status()> end_check = nullptr;
   // Whether the daemon's signal handlers are set for the run, as main.cc
   // sets them.
   bool handle_signals = false;

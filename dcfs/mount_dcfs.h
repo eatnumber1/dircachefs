@@ -107,14 +107,14 @@ std::string DaemonLockPath(std::string_view device,
 struct HelperArgs {
   std::string source;
   std::string mountpoint;
-  bool sloppy = false;                         // -s
-  bool fake = false;                           // -f: validate, mount nothing
-  bool no_mtab = false;                        // -n
-  int verbose = 0;                             // -v, once per use
-  bool version = false;                        // -V
-  std::optional<std::string> mount_namespace;  // -N
+  bool sloppy = false;   // -s
+  bool fake = false;     // -f: validate, mount nothing
+  bool no_mtab = false;  // -n
+  int verbose = 0;       // -v, once per use
+  bool version = false;  // -V
+  std::optional<std::string> mount_namespace = std::nullopt;  // -N
   // Every -o, split at commas, in order.
-  std::vector<std::string> options;
+  std::vector<std::string> options = {};
   // SOURCE as written, which the FUSE mount shows as its source (decision
   // 11) whatever is done to `source` (made absolute).
   std::string spec;
@@ -214,7 +214,7 @@ struct StartupReport {
   int exit_status = 0;
   std::string message;
   // The warnings, in the order sent.
-  std::vector<std::string> warnings;
+  std::vector<std::string> warnings = {};
   // No report after the warnings: the daemon died before reporting.
   bool unreported = false;
 };

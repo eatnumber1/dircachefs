@@ -333,7 +333,7 @@ struct WalState {
   // A failure of the cache's storage in an fsync of the WAL (or a
   // checkpoint's of the database file), which every later MakeDurable()
   // returns; OK while there is none.
-  absl::Status failure;
+  absl::Status failure = absl::OkStatus();
 };
 
 // Out of line: WalState is complete only here.

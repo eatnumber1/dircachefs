@@ -268,8 +268,11 @@ bool Exists(const std::string &path) {
 RootIdentity TestRoot() {
   DeviceId id;
   id.uuid.fill(0xAB);
-  return RootIdentity{
-      .device_id = id, .fstype = 0xEF53, .backing_ino = 2, .backing_gen = 0};
+  return RootIdentity{.device_id = id,
+                      .fstype = 0xEF53,
+                      .backing_ino = 2,
+                      .backing_gen = 0,
+                      .btime = std::nullopt};
 }
 
 // A cache database as dcfs leaves it, closed (checkpointed): `sql` runs on it

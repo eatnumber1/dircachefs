@@ -243,8 +243,11 @@ fn=Hook::Sneaky()
 
 OperationProfile Profile(const std::string &name, uint64_t served,
                          const absl::btree_map<std::string, uint64_t> &self) {
-  return OperationProfile{
-      .name = name, .served = served, .total = served, .self = self};
+  return OperationProfile{.name = name,
+                          .served = served,
+                          .total = served,
+                          .self = self,
+                          .unexpected = {}};
 }
 
 TEST(InstructionPinsTest, ADumpGivesTheLoopsInclusiveCostAndEachFunctionsOwn) {

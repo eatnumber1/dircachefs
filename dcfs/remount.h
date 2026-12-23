@@ -31,9 +31,9 @@ absl::Status RemountDcfs(std::string_view mountpoint, bool read_only);
 // then a statfs through its root (ENOTCONN or ECONNABORTED: the daemon
 // has ended).
 struct RemountRevert {
-  absl::Status superblock;
-  absl::Status mount_flag;
-  absl::Status root;
+  absl::Status superblock = absl::OkStatus();
+  absl::Status mount_flag = absl::OkStatus();
+  absl::Status root = absl::OkStatus();
 };
 
 // The error of a read-only remount of `mountpoint` whose sync failed with

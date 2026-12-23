@@ -315,6 +315,7 @@ absl::StatusOr<RequestBody> DecodeBatchForget(ArgReader &reader,
 absl::StatusOr<RequestBody> DecodeSetattr(ArgReader &reader) {
   ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_setattr_in>());
   SetattrRequest request = {.changes = ToAttrChanges(in.valid),
+                            .fh = std::nullopt,
                             .mode = in.mode,
                             .uid = in.uid,
                             .gid = in.gid,

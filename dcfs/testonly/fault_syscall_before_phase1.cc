@@ -47,8 +47,9 @@ absl::StatusOr<Mutation> WrapBeginRemove(Context &ctx, InodeId parent,
           "viewIcNS2_11char_traitsIcEEEEl"){WrapperScope::kScenario, ""};
   calls.Fired();
   ctx.events->MutationSyscallStarting(ctx);
-  const absl::Status unlinked =
-      RealUnlinkAt(ctx, Credentials{.uid = 0, .gid = 0}, parent, name, 0);
+  const absl::Status unlinked = RealUnlinkAt(
+      ctx, Credentials{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}},
+      parent, name, 0);
   ctx.events->MutationSyscall(ctx, unlinked);
   return RealBeginRemove(ctx, parent, name, child);
 }

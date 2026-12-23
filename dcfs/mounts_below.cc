@@ -236,8 +236,8 @@ std::optional<MountedFilesystem> FindMount(std::string_view mountinfo,
 struct Following {
   uint64_t mount_id;
   std::vector<std::string> layers;
-  size_t next = 0;           // the next layer to follow
-  StackDepth deepest_layer;  // the deepest of layers[0, next)
+  size_t next = 0;                // the next layer to follow
+  StackDepth deepest_layer = {};  // the deepest of layers[0, next)
 };
 
 // The depth of mount `mount_id` if it needs no layer followed; otherwise

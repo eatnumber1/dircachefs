@@ -645,7 +645,8 @@ TEST_F(BackingTest, InitRootRejectsACacheForAnotherFilesystem) {
   ASSERT_THAT(Migrate(other_db, RootIdentity{.device_id = OtherDevice(),
                                              .fstype = 0x1234,
                                              .backing_ino = 2,
-                                             .backing_gen = 0}),
+                                             .backing_gen = 0,
+                                             .btime = std::nullopt}),
               IsOk());
   MountFds other_mounts;
   Context other{.db = other_db, .mounts = other_mounts, .rng = bitgen_};
@@ -1042,7 +1043,7 @@ TEST_F(BackingTest, SyncPointKeepsAMutationInFlightDirty) {
   absl::StatusOr<FileDescriptor> parent =
       OpenNode(ctx_, kRootInode, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   ASSERT_THAT(parent, IsOk());
-  const Credentials root{.uid = 0, .gid = 0, .groups = {}};
+  const Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
   ASSERT_THAT(MkdirAt(ctx_, root, *parent, "new", 0755), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr root_attr, GetAttr(ctx_, kRootInode));
   ASSERT_OK_AND_ASSIGN(NewChild child,
@@ -1719,7 +1720,8 @@ void ExpectRootAgain(const std::vector<gid_t> &groups) {
 TEST_F(BackingTest, CreateFamilyRunsAsTheCaller) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
   FileDescriptor parent = MakeParent(Path("pub"), 0777, 0);
-  const Credentials alice{.uid = 1000, .gid = 1000, .groups = {1000}};
+  const Credentials alice{
+      .uid = 1000, .gid = 1000, .groups = {1000}, .capabilities = {}};
 
   ASSERT_THAT(MkdirAt(ctx_, alice, parent, "d", 0755), IsOk());
   ASSERT_THAT(MknodAt(ctx_, alice, parent, "p", S_IFIFO | 0644, 0), IsOk());
@@ -1738,22 +1740,25 @@ TEST_F(BackingTest, CallerGetsNoFilesystemCapabilities) {
   // Root's 0755 directory: root may create in it, the caller may not (no
   // CAP_DAC_OVERRIDE while fsuid is not 0).
   FileDescriptor parent = MakeParent(Path("rootonly"), 0755, 0);
-  const Credentials alice{.uid = 1000, .gid = 1000, .groups = {}};
+  const Credentials alice{
+      .uid = 1000, .gid = 1000, .groups = {}, .capabilities = {}};
   EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, alice, parent, "d", 0755)), EACCES);
   EXPECT_EQ(
       ErrnoOf(CreateAt(ctx_, alice, parent, "f", O_WRONLY, 0644).status()),
       EACCES);
   ExpectRootAgain(groups);
   // ... and root is root again: the same mkdir now succeeds.
-  const Credentials root{.uid = 0, .gid = 0, .groups = {}};
+  const Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
   EXPECT_THAT(MkdirAt(ctx_, root, parent, "d", 0755), IsOk());
 }
 
 TEST_F(BackingTest, CallerSupplementaryGroupsApply) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
   FileDescriptor parent = MakeParent(Path("grp"), 0770, 2000);
-  const Credentials member{.uid = 1000, .gid = 1000, .groups = {1000, 2000}};
-  const Credentials outsider{.uid = 1000, .gid = 1000, .groups = {1000}};
+  const Credentials member{
+      .uid = 1000, .gid = 1000, .groups = {1000, 2000}, .capabilities = {}};
+  const Credentials outsider{
+      .uid = 1000, .gid = 1000, .groups = {1000}, .capabilities = {}};
   EXPECT_THAT(MkdirAt(ctx_, member, parent, "in", 0755), IsOk());
   EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, outsider, parent, "out", 0755)), EACCES);
   ExpectRootAgain(groups);
@@ -1761,7 +1766,8 @@ TEST_F(BackingTest, CallerSupplementaryGroupsApply) {
 
 TEST_F(BackingTest, SetgidParentGroupIsInherited) {
   FileDescriptor parent = MakeParent(Path("sgid"), 02777, 2000);
-  const Credentials alice{.uid = 1000, .gid = 1000, .groups = {1000}};
+  const Credentials alice{
+      .uid = 1000, .gid = 1000, .groups = {1000}, .capabilities = {}};
   ASSERT_THAT(MkdirAt(ctx_, alice, parent, "d", 0755), IsOk());
   struct statx stx = StatPath(Path("sgid/d"));
   EXPECT_EQ(stx.stx_uid, 1000u);
@@ -1775,10 +1781,14 @@ TEST_F(BackingTest, CallerIdentityThatDoesNotTakeIsRefused) {
   // -1 is what a request would carry for an id with no mapping; it is the
   // query form of setfsuid/setfsgid, not an id, so the wrapper refuses it
   // (EINVAL) before the kernel silently ignores it.
-  const Credentials bad_uid{
-      .uid = static_cast<uid_t>(-1), .gid = 1000, .groups = {}};
-  const Credentials bad_gid{
-      .uid = 1000, .gid = static_cast<gid_t>(-1), .groups = {}};
+  const Credentials bad_uid{.uid = static_cast<uid_t>(-1),
+                            .gid = 1000,
+                            .groups = {},
+                            .capabilities = {}};
+  const Credentials bad_gid{.uid = 1000,
+                            .gid = static_cast<gid_t>(-1),
+                            .groups = {},
+                            .capabilities = {}};
   EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, bad_uid, parent, "d", 0755)), EINVAL);
   ExpectRootAgain(groups);
   EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, bad_gid, parent, "d", 0755)), EINVAL);
@@ -1789,8 +1799,10 @@ TEST_F(BackingTest, CallerIdentityThatDoesNotTakeIsRefused) {
 TEST_F(BackingTest, UnlinkAndRenameHonorTheStickyBit) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
   FileDescriptor sticky = MakeParent(Path("sticky"), 01777, 0);
-  const Credentials alice{.uid = 1000, .gid = 1000, .groups = {}};
-  const Credentials bob{.uid = 1001, .gid = 1001, .groups = {}};
+  const Credentials alice{
+      .uid = 1000, .gid = 1000, .groups = {}, .capabilities = {}};
+  const Credentials bob{
+      .uid = 1001, .gid = 1001, .groups = {}, .capabilities = {}};
   ASSERT_THAT(CreateAt(ctx_, bob, sticky, "bf", O_WRONLY, 0644), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("sticky"));
 

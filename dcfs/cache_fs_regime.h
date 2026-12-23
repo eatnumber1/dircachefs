@@ -28,7 +28,7 @@ struct CacheFsFacts {
   int64_t type = 0;  // fstatfs's f_type
   // ext4: /proc/fs/ext4/<device>/options, which lists every option, the
   // defaults too ("rw\n...\ndata=ordered\n...").
-  std::string ext4_options;
+  std::string ext4_options = {};
 };
 
 // One line per way `facts` is outside the contract, each naming the

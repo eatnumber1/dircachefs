@@ -166,10 +166,10 @@ enum class Kind {
 
 struct Action {
   Kind kind = Kind::kLookup;
-  bool w = false;            // kCreate, kOpen, kRelease: may write
-  bool hold_ok = true;       // whether an OpenHold it asks for succeeds
-  bool name_left = false;    // kRemoved: the object keeps another name
-  std::vector<uint64_t> ns;  // kForget, kBatch: each entry's nlookup
+  bool w = false;                 // kCreate, kOpen, kRelease: may write
+  bool hold_ok = true;            // whether an OpenHold it asks for succeeds
+  bool name_left = false;         // kRemoved: the object keeps another name
+  std::vector<uint64_t> ns = {};  // kForget, kBatch: each entry's nlookup
 };
 
 std::string ActionName(const Action &action) {
@@ -798,7 +798,7 @@ struct Edge {
 struct Node {
   Key key;
   size_t root;
-  std::vector<Action> path;
+  std::vector<Action> path = {};
 };
 
 struct Graph {

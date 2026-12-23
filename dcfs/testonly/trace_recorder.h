@@ -255,10 +255,10 @@ class TraceRecorder final : public ProtocolEvents {
     bool interrupted = false;   // an interruption point found it interrupted
     // A lookup's: what LookupOrPopulate answered (JSON: "neg", "refused" or
     // the object's key), for its reply line.
-    std::string answer;
+    std::string answer = {};
     // Why its trace ends at a point whose kind (a cut if the request fails,
     // "unexplained" if it replies OK) its end decides (Defer).
-    std::string pending;
+    std::string pending = {};
   };
 
   // A frame: a FUSE request, or a getattr, lookup, refresh or sync point
@@ -270,15 +270,16 @@ class TraceRecorder final : public ProtocolEvents {
     Op op = Op::kOther;
     Ino ino = 0;
     Ino newparent = 0;
-    std::string name, newname;  // raw bytes
+    std::string name = {};  // raw bytes
+    std::string newname = {};
     unsigned int flags = 0;
     int64_t offset = 0;
     int ioctl_arg = 0;
     // kRequest: the errno its reply carried (Replied), once sent.
-    std::optional<int> sent_errno;
+    std::optional<int> sent_errno = std::nullopt;
     // kGetattr, kRefresh: the inode; kLookup: the parent and the name.
     Ino id = 0;
-    std::string lookup_name;
+    std::string lookup_name = {};
     // kRefresh: of valid attributes, outside any request that expects it:
     // nothing the model can see, so no lines; but its fill may record only
     // if no mutation line of the directory came since (`mark`: the
@@ -287,11 +288,11 @@ class TraceRecorder final : public ProtocolEvents {
     int64_t mark = 0;
     // kRequest: the object (key) each (directory, raw name) resolved to,
     // as its lookups, probes and listings last reported.
-    absl::btree_map<std::pair<Ino, std::string>, std::string> resolved;
+    absl::btree_map<std::pair<Ino, std::string>, std::string> resolved = {};
     // kSync: the callback count at its snapshot (SyncSnapshotTaken).
     int64_t snapshot_at = -1;
     // The requests of directories' traces this frame owns.
-    absl::btree_map<Ino, Req> reqs;
+    absl::btree_map<Ino, Req> reqs = {};
   };
 
   // What a FUSE request is to directory `dir`'s trace.
@@ -312,18 +313,18 @@ class TraceRecorder final : public ProtocolEvents {
   };
 
   struct Dir {
-    std::string path;   // PathOf where its trace began, for its cut line
-    std::string last;   // the state in its last line
-    State last_state;   // the same, as a State
-    bool dead = false;  // cut, unexplained or gone: no more lines
-    absl::btree_set<int> slots;  // held by open requests
+    std::string path;       // PathOf where its trace began, for its cut line
+    std::string last = {};  // the state in its last line
+    State last_state = {};  // the same, as a State
+    bool dead = false;      // cut, unexplained or gone: no more lines
+    absl::btree_set<int> slots = {};  // held by open requests
     // A population between PopulateStarted and PopulateRead: its line goes
     // where it started (the model's PopulateRead), so the lines written
     // meanwhile (by requests that ran during its reads) wait here.
     bool reading = false;
     int read_slot = 0;
-    std::string read_db;  // the state when it started
-    std::vector<std::string> held;
+    std::string read_db = {};  // the state when it started
+    std::vector<std::string> held = {};
     // Its trace ends at a request's end (Defer): lines meanwhile are
     // dropped, and its state is not checked.
     bool pending = false;

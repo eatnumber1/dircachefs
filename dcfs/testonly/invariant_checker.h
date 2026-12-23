@@ -268,20 +268,20 @@ class InvariantChecker final : public ProtocolEvents {
   // One request being served (requests nest; see RequestBegin), or
   // Startup's or DESTROY's check (`label`).
   struct Frame {
-    std::string_view label;
+    std::string_view label = {};
     Op op = Op::kOther;
     uint64_t nodeid = 0;
     // The inodes it named (its nodeid, a rename's or link's new parent,
     // what a FORGET forgot), checked at its end with the rows it changed.
-    std::vector<InodeId> ids;
+    std::vector<InodeId> ids = {};
     // What it forgot of each nodeid so far (Forgetting).
-    absl::flat_hash_map<InodeId, uint64_t> forgotten;
+    absl::flat_hash_map<InodeId, uint64_t> forgotten = {};
     // The directories whose entries its first mutation changes, until that
     // begins (see EntriesDirs).
-    std::vector<InodeId> parents;
+    std::vector<InodeId> parents = {};
     // An unlink's, rmdir's or rename's: each parent's entries clock when it
     // began, until its phase 1 (no-phase-1-refusal).
-    std::vector<std::pair<InodeId, uint64_t>> resolved;
+    std::vector<std::pair<InodeId, uint64_t>> resolved = {};
   };
   // The changes of one directory's entries (no-phase-1-refusal).
   struct Entries {

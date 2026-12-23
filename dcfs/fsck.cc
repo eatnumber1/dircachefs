@@ -99,8 +99,8 @@ absl::StatusOr<std::string> FstabOptions(const std::string &device) {
 // What looking at an open cache database found.
 struct Finding {
   enum class Kind { kOk, kCorrupt, kNewer, kBusy } kind = Kind::kOk;
-  std::string detail;              // for kCorrupt, kNewer and kBusy
-  std::vector<std::string> notes;  // for kOk: things worth saying
+  std::string detail;                   // for kCorrupt, kNewer and kBusy
+  std::vector<std::string> notes = {};  // for kOk: things worth saying
 };
 
 // The first few rows of a query's first column.

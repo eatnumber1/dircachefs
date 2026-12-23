@@ -168,7 +168,8 @@ absl::Status FuseRequest::ReplyEntry(const EntryReply &entry) {
 }
 
 absl::Status FuseRequest::ReplyNegativeEntry(absl::Duration entry_timeout) {
-  return SendBody(EncodeEntry({.entry_timeout = entry_timeout}),
+  return SendBody(EncodeEntry({.entry_timeout = entry_timeout,
+                               .attr_timeout = absl::ZeroDuration()}),
                   "reply (negative entry)");
 }
 
@@ -306,7 +307,8 @@ absl::StatusOr<Credentials> FuseRequest::CallerShowing(const ProcDir &proc_dir,
   Credentials caller{.uid = header_.uid,
                      .gid = header_.gid,
                      .groups = {},
-                     .umask = static_cast<mode_t>(umask_)};
+                     .umask = static_cast<mode_t>(umask_),
+                     .capabilities = {}};
   std::optional<pid_t> pid = CallerPid(header_);
   if (!pid.has_value()) {
     // Rate limited: one per request while it lasts.

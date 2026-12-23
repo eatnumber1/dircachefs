@@ -681,8 +681,9 @@ TEST(RemoveDaemonFilesTest, ARemovalThatFailsOnlyWarns) {
                        OpenDaemonLockDir(LockDir("never_there")));
   {
     WarningCount warnings;
-    RemoveDaemonFiles(
-        {.dir = std::move(empty), .lock_name = "never_there.lock"});
+    RemoveDaemonFiles({.device = "",
+                       .dir = std::move(empty),
+                       .lock_name = "never_there.lock"});
     EXPECT_EQ(warnings.count, 0);
   }
   // A directory cannot be unlinked: a warning, and the daemon goes on
@@ -690,7 +691,8 @@ TEST(RemoveDaemonFilesTest, ARemovalThatFailsOnlyWarns) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor root,
                        BackingOpenat(DirFd::Cwd(), "/", O_PATH));
   WarningCount warnings;
-  RemoveDaemonFiles({.dir = std::move(root), .lock_name = "proc"});
+  RemoveDaemonFiles(
+      {.device = "", .dir = std::move(root), .lock_name = "proc"});
   EXPECT_EQ(warnings.count, 1);
 }
 

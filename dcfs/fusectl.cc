@@ -57,7 +57,7 @@ std::optional<DeadConnection> LookAtConnection(const FileDescriptor &fusectl,
     return DeadConnection{.number = number, .directory = dir->st_ino};
   }
   if (StatusToErrno(dir.status()) == ENOENT) return std::nullopt;
-  return DeadConnection{.number = number};
+  return DeadConnection{.number = number, .directory = std::nullopt};
 }
 
 // An inode number names a connection within one run only: the last fusectl

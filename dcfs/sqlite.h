@@ -385,7 +385,7 @@ struct ConnectionFactory {
   std::string path;
   int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
   // Empty means the default VFS.
-  std::string vfs_name;
+  std::string vfs_name = {};
 
   // Opens `path` via sqlite3_open_v2 (always OR'd with SQLITE_OPEN_NOMUTEX
   // and SQLITE_OPEN_EXRESCODE) and applies dcfs's standard pragmas:

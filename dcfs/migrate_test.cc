@@ -55,12 +55,11 @@ DeviceId TestDeviceId(uint8_t fill) {
 }
 
 RootIdentity TestRoot() {
-  return RootIdentity{
-      .device_id = TestDeviceId(0xAB),
-      .fstype = 0xEF53,
-      .backing_ino = 2,
-      .backing_gen = 0,
-  };
+  return RootIdentity{.device_id = TestDeviceId(0xAB),
+                      .fstype = 0xEF53,
+                      .backing_ino = 2,
+                      .backing_gen = 0,
+                      .btime = std::nullopt};
 }
 
 absl::StatusOr<int64_t> CountRows(sqlite3::Connection &db,
@@ -463,7 +462,8 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
   RootIdentity other = {.device_id = TestDeviceId(kOtherFill),
                         .fstype = kBtrfsMagic,
                         .backing_ino = kBtrfsRootIno,
-                        .backing_gen = 0};
+                        .backing_gen = 0,
+                        .btime = std::nullopt};
 
   ASSERT_THAT(Migrate(db_, other), IsOk());
 

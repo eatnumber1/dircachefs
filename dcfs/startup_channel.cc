@@ -77,7 +77,7 @@ void StartupReporter::Warn(std::string_view warning) {
 
 void StartupReporter::Ready() {
   if (!pending()) return;
-  const std::string bytes = EncodeStartupReport({.ready = true});
+  const std::string bytes = EncodeStartupReport({.ready = true, .message = ""});
   // MSG_NOSIGNAL: a wrapper that is gone is not worth dying for.
   syscalls::send(channel_, bytes.data(), bytes.size(), MSG_NOSIGNAL)
       .status()

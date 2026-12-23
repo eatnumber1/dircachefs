@@ -92,8 +92,11 @@ absl::Status RemountDcfs(std::string_view mountpoint, bool read_only) {
   RemountRevert revert;
   revert.superblock = SuperblockReadWrite(root);
   if (revert.superblock.ok() && !was_read_only) {
-    revert.mount_flag = syscalls::mount_setattr(
-        root, "", AT_EMPTY_PATH, {.attr_clr = MOUNT_ATTR_RDONLY});
+    revert.mount_flag = syscalls::mount_setattr(root, "", AT_EMPTY_PATH,
+                                                {.attr_set = 0,
+                                                 .attr_clr = MOUNT_ATTR_RDONLY,
+                                                 .propagation = 0,
+                                                 .userns_fd = 0});
   }
   // A failed durable point of the cache ends the daemon's run, which then
   // reads no other request (main.cc's end check): one that always reaches

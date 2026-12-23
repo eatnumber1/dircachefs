@@ -15,7 +15,6 @@
 #include <linux/fuse.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
-#include <sys/types.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -85,7 +84,8 @@ struct statx Stx(uint64_t ino, mode_t mode) {
   stx.stx_mode = mode;
   stx.stx_nlink = 1;
   stx.stx_btime = {.tv_sec = kBtimeBaseSec + static_cast<int64_t>(ino),
-                   .tv_nsec = kBtimeNsec};
+                   .tv_nsec = kBtimeNsec,
+                   .__reserved = 0};
   return stx;
 }
 
@@ -96,7 +96,8 @@ class TraceRecorderTest : public ::testing::Test {
                          sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
     ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = Source(),
                                           .fstype = 0xEF53,
-                                          .backing_ino = 2}),
+                                          .backing_ino = 2,
+                                          .btime = std::nullopt}),
                 IsOk());
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
@@ -1230,7 +1231,8 @@ class DaemonProcessTest : public TraceRecorderTest {
             .Open());
     ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = Source(),
                                           .fstype = 0xEF53,
-                                          .backing_ino = 2}),
+                                          .backing_ino = 2,
+                                          .btime = std::nullopt}),
                 IsOk());
   }
 

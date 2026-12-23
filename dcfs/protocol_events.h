@@ -242,9 +242,9 @@ void AbslStringify(Sink &sink, Op op) {
 struct ProtocolRequest {
   Op op = Op::kOther;
   Ino ino = 0;
-  std::string_view name;
+  std::string_view name = {};
   Ino newparent = 0;
-  std::string_view newname;
+  std::string_view newname = {};
   unsigned int flags = 0;  // rename flags; an ioctl's command; setattr's to_set
   int64_t offset = 0;      // readdir offset
   int ioctl_arg = 0;       // an FS_IOC_SETFLAGS's flags (FUSE sends an int)

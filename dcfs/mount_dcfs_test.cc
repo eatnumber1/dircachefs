@@ -628,9 +628,10 @@ TEST(StartupReportTest, WarningsComeBeforeTheReport) {
   std::string odd = "a\nb";
   odd.push_back('\0');
   odd += "c";
-  std::string bytes = absl::StrCat(
-      EncodeStartupWarning("the daemon's log is lost"),
-      EncodeStartupWarning(odd), EncodeStartupReport({.ready = true}));
+  std::string bytes =
+      absl::StrCat(EncodeStartupWarning("the daemon's log is lost"),
+                   EncodeStartupWarning(odd),
+                   EncodeStartupReport({.ready = true, .message = ""}));
   StartupReport report = DecodeStartupReport(bytes);
   EXPECT_TRUE(report.ready);
   EXPECT_THAT(report.warnings, ElementsAre("the daemon's log is lost", odd));

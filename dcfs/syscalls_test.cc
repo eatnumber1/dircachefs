@@ -889,7 +889,10 @@ TEST(SyscallsMountTest, MountSetattrMakesACloneOfTheMountPrivate) {
       FileDescriptor clone,
       syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
   EXPECT_THAT(syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
-                                      {.propagation = MS_PRIVATE}),
+                                      {.attr_set = 0,
+                                       .attr_clr = 0,
+                                       .propagation = MS_PRIVATE,
+                                       .userns_fd = 0}),
               IsOk());
 }
 
@@ -993,8 +996,12 @@ TEST(SyscallsMountTest, MountSetattrOfTwoPropagationTypesIsEinval) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
       syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
-  absl::Status set = syscalls::mount_setattr(
-      clone, "", AT_EMPTY_PATH, {.propagation = MS_PRIVATE | MS_SHARED});
+  absl::Status set =
+      syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
+                              {.attr_set = 0,
+                               .attr_clr = 0,
+                               .propagation = MS_PRIVATE | MS_SHARED,
+                               .userns_fd = 0});
   EXPECT_EQ(StatusToErrno(set), EINVAL);
   EXPECT_THAT(set,
               StatusIs(::testing::_, ::testing::HasSubstr("mount_setattr(")));

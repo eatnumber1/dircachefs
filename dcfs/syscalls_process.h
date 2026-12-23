@@ -65,7 +65,7 @@ struct SpawnAction {
   }
 
   Kind kind;
-  std::string path;
+  std::string path = {};
   int target = -1;
   int flags = 0;
   mode_t mode = 0;
