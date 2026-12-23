@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/testonly/lifetime_walk.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -173,12 +174,11 @@ struct Action {
 };
 
 std::string ActionName(const Action &action) {
-  static constexpr std::string_view kNames[] = {
-      "lookup",       "lookup_dot", "link",    "relink_recorded",
-      "relink_entry", "create",     "tmpfile", "open",
-      "release",      "removed",    "forget",  "batch",
-      "destroy",      "crash"};
-  return absl::StrCat(kNames[static_cast<int>(action.kind)],
+  static constexpr auto kNames = std::to_array<std::string_view>(
+      {"lookup", "lookup_dot", "link", "relink_recorded", "relink_entry",
+       "create", "tmpfile", "open", "release", "removed", "forget", "batch",
+       "destroy", "crash"});
+  return absl::StrCat(kNames[static_cast<size_t>(action.kind)],
                       " w=", static_cast<int>(action.w),
                       " hold_ok=", static_cast<int>(action.hold_ok),
                       " name_left=", static_cast<int>(action.name_left),
@@ -226,19 +226,19 @@ std::vector<Action> Candidates() {
 }
 
 std::string_view InputName(const Table::Input &input) {
-  static constexpr std::string_view kNames[] = {
-      "EntryReplied", "WritableOpenBegan", "RowGivenBack", "RecordNamed",
-      "LastReleased", "HoldResult",        "Retired",      "Forgot",
-      "ForgotBatch",  "TmpfileUndone",     "Destroyed"};
+  static constexpr auto kNames = std::to_array<std::string_view>(
+      {"EntryReplied", "WritableOpenBegan", "RowGivenBack", "RecordNamed",
+       "LastReleased", "HoldResult", "Retired", "Forgot", "ForgotBatch",
+       "TmpfileUndone", "Destroyed"});
   static_assert(std::size(kNames) == std::variant_size_v<Table::Input>);
   return kNames[input.index()];
 }
 
 std::string_view EffectName(const Table::Effect &effect) {
-  static constexpr std::string_view kNames[] = {
-      "CloseFd",        "KeepRecord",    "DropRecord",     "OpenHold",
-      "HoldCapReached", "LogUndercount", "LastLookupGone", "Reconcile",
-      "ForgetWarnings", "Noted"};
+  static constexpr auto kNames = std::to_array<std::string_view>(
+      {"CloseFd", "KeepRecord", "DropRecord", "OpenHold", "HoldCapReached",
+       "LogUndercount", "LastLookupGone", "Reconcile", "ForgetWarnings",
+       "Noted"});
   static_assert(std::size(kNames) == std::variant_size_v<Table::Effect>);
   return kNames[effect.index()];
 }
@@ -788,7 +788,7 @@ absl::Status Make(Live &live, const Action &action) {
 
 // The two roots: a nodeid of an object that has a name (a LOOKUP hands it
 // out), and one of an object not made yet (a CREATE or TMPFILE makes it).
-constexpr Env kRoots[] = {Env{.named = true}, Env{.named = false}};
+constexpr std::array kRoots = {Env{.named = true}, Env{.named = false}};
 
 struct Edge {
   Action action;

@@ -494,14 +494,13 @@ void TraceRecorder::WriteLine(const std::string &line) {
 }
 
 void TraceRecorder::WriteBytes(const std::string &line) {
-  size_t done = 0;
-  while (done < line.size()) {
-    absl::StatusOr<size_t> n =
-        BackingWrite(fd_, line.data() + done, line.size() - done);
+  std::string_view rest = line;
+  while (!rest.empty()) {
+    absl::StatusOr<size_t> n = BackingWrite(fd_, rest.data(), rest.size());
     if (!n.ok() && StatusToErrno(n.status()) == EINTR) continue;
     CHECK_OK(n) << "writing a trace line";
     CHECK_GT(*n, 0u) << "writing a trace line";
-    done += *n;
+    rest.remove_prefix(*n);
   }
 }
 

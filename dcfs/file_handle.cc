@@ -3,7 +3,9 @@
 
 #include <fcntl.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,6 +22,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 
 namespace dcfs {
@@ -50,7 +53,9 @@ absl::StatusOr<RawHandle> NameToHandle(DirFd dirfd, std::string_view pathname,
 
   RawHandle raw;
   raw.handle_type = handle->handle_type;
-  raw.bytes.assign(handle->f_handle, handle->f_handle + handle->handle_bytes);
+  std::span<const uint8_t> bytes =
+      SpanOf<const uint8_t>(handle->f_handle, handle->handle_bytes);
+  raw.bytes.assign(bytes.begin(), bytes.end());
   return raw;
 }
 
@@ -77,7 +82,7 @@ absl::StatusOr<FileHandle> FileHandle::Parse(std::string_view data) {
   ASSIGN_OR_RETURN(DeviceId device, DeviceId::Parse(data.substr(0, 24)));
 
   uint32_t type = 0;
-  for (int i = 0; i < 4; ++i) {
+  for (size_t i = 0; i < 4; ++i) {
     type |= static_cast<uint32_t>(static_cast<uint8_t>(data[24 + i]))
             << (8 * i);
   }

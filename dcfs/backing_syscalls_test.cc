@@ -23,7 +23,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <ctime>
 #include <span>
 #include <string>
@@ -35,10 +34,13 @@
 #include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "dcfs/backing_fd.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -47,6 +49,11 @@
 #include "gtest/gtest.h"
 
 namespace dcfs {
+
+// Instantiated in backing_syscalls.cc, which alone has its definition.
+extern template absl::StatusOr<int> syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(
+    const FileDescriptor &device, const BackingFd &backing);
+
 namespace {
 
 using ::absl_testing::IsOk;
@@ -208,19 +215,18 @@ class BackingOverloadsTest : public ::testing::Test {
     return st.value_or(none);
   }
 
-  // The names in `dir_`, by getdents64.
+  // The names in `dir_` but "." and "..", by getdents64.
   std::vector<std::string> Names() {
     std::vector<char> buf(kDirentBufferSize);
     absl::StatusOr<ssize_t> bytes =
         syscalls::getdents64(dir_, buf.data(), buf.size());
     EXPECT_THAT(bytes, IsOk());
     std::vector<std::string> names;
-    for (ssize_t at = 0; bytes.ok() && at < *bytes;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + at);
-      names.emplace_back(entry->d_name);
-      at += entry->d_reclen;
-    }
+    EXPECT_THAT(
+        ForEachDirentName(
+            std::span(buf).first(static_cast<size_t>(bytes.value_or(0))),
+            [&](std::string_view name) { names.emplace_back(name); }),
+        IsOk());
     return names;
   }
 
@@ -670,13 +676,12 @@ TEST_F(BackingNewCallsTest, InotifyAddWatchWatchesTheObjectOfTheDescriptor) {
   ASSERT_THAT(syscalls::unlinkat(BackingDirFd(dir_), "f", 0), IsOk());
   alignas(struct inotify_event) char buf[kDirentBufferSize];
   ASSERT_OK_AND_ASSIGN(size_t got, BackingRead(inotify, buf, sizeof buf));
-  struct inotify_event event = {};
-  ASSERT_GE(got, sizeof event);
-  std::memcpy(&event, buf, sizeof event);
+  ASSERT_GE(got, sizeof(struct inotify_event));
+  auto event = Load<struct inotify_event>(buf);
   EXPECT_EQ(event.wd, watch);
   EXPECT_EQ(event.mask, static_cast<uint32_t>(IN_CREATE));
   EXPECT_EQ(got, sizeof event + event.len);
-  EXPECT_STREQ(buf + sizeof event, "made");
+  EXPECT_STREQ(std::span(buf).subspan(sizeof event).data(), "made");
 }
 
 // The kernel's FUSE passthrough registration (fs/fuse/backing.c:
@@ -702,10 +707,8 @@ TEST_F(BackingOverloadsTest, FuseBackingOpenRegistersTheDescriptorGiven) {
   ASSERT_OK_AND_ASSIGN(size_t read_size,
                        BackingRead(device, request.data(), request.size()));
   ASSERT_GE(read_size, sizeof(fuse_in_header) + sizeof(fuse_init_in));
-  fuse_in_header header = {};
-  fuse_init_in in = {};
-  std::memcpy(&header, request.data(), sizeof header);
-  std::memcpy(&in, request.data() + sizeof header, sizeof in);
+  auto header = Load<fuse_in_header>(request);
+  auto in = Load<fuse_init_in>(std::span(request).subspan(sizeof header));
   ASSERT_EQ(header.opcode, static_cast<uint32_t>(FUSE_INIT));
   ASSERT_NE(in.flags & FUSE_INIT_EXT, 0u);
   ASSERT_NE(

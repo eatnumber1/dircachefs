@@ -38,7 +38,9 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
 
+#include <array>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -63,7 +65,9 @@
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls_flock.h"
 #include "dcfs/syscalls_process.h"
@@ -127,28 +131,36 @@ TEST_F(SyscallsTest, PwriteAndPreadRoundTrip) {
   EXPECT_EQ(buf, data);
 }
 
+// The vectored calls' tests scatter and gather two parts.
+constexpr int kParts = 2;
+
+// `buffer` as the two parts before and from `at`.
+std::array<struct iovec, kParts> SplitAt(std::string &buffer, size_t at) {
+  std::span<char> rest = std::span(buffer).subspan(at);
+  return {{{.iov_base = buffer.data(), .iov_len = at},
+           {.iov_base = rest.data(), .iov_len = rest.size()}}};
+}
+
 TEST_F(SyscallsTest, PwritevAndPreadvRoundTrip) {
   // pwritev(2) scatters two buffers into the file at a fixed offset and
   // preadv(2) gathers them back from it, leaving the file offset untouched.
   constexpr off_t offset = 17;
   std::string first = "hello ";
   std::string second = "vectored world";
-  absl::FixedArray<struct iovec> out = {
-      {.iov_base = first.data(), .iov_len = first.size()},
-      {.iov_base = second.data(), .iov_len = second.size()}};
+  std::array<struct iovec, kParts> out = {
+      {{.iov_base = first.data(), .iov_len = first.size()},
+       {.iov_base = second.data(), .iov_len = second.size()}}};
   ASSERT_OK_AND_ASSIGN(size_t written,
-                       BackingPwritev(file_, out.data(), out.size(), offset));
+                       BackingPwritev(file_, out.data(), kParts, offset));
   EXPECT_EQ(written, first.size() + second.size());
   // The write landed at the offset, not at zero: the file grew past it.
   ASSERT_OK_AND_ASSIGN(auto st, BackingFstat(file_));
   EXPECT_EQ(st.st_size, offset + first.size() + second.size());
 
   std::string got(first.size() + second.size(), '\0');
-  absl::FixedArray<struct iovec> in = {
-      {.iov_base = got.data(), .iov_len = first.size()},
-      {.iov_base = got.data() + first.size(), .iov_len = second.size()}};
+  std::array<struct iovec, kParts> in = SplitAt(got, first.size());
   ASSERT_OK_AND_ASSIGN(size_t n,
-                       BackingPreadv(file_, in.data(), in.size(), offset));
+                       BackingPreadv(file_, in.data(), kParts, offset));
   EXPECT_EQ(n, got.size());
   EXPECT_EQ(got, first + second);
   // pwritev(2) and preadv(2) do not move the file offset.
@@ -290,11 +302,7 @@ TEST_F(SyscallsTest, FsetxattrFgetxattrFremovexattr) {
   const std::string attr_value = "test_value";
 
   absl::Status set_status =
-      BackingFsetxattr(file_, attr_name,
-                       std::span<const uint8_t>(
-                           reinterpret_cast<const uint8_t *>(attr_value.data()),
-                           attr_value.size()),
-                       0);
+      BackingFsetxattr(file_, attr_name, BlobOf(attr_value), 0);
   if (!set_status.ok()) {
     auto errno_val = GetErrnoFromStatus(set_status);
     if (errno_val.ok() && (*errno_val == ENOTSUP || *errno_val == EOPNOTSUPP)) {
@@ -326,11 +334,7 @@ TEST_F(SyscallsTest, FlistxattrReturnsTheNulSeparatedList) {
   const std::string attr_value = "test";
 
   absl::Status set_status =
-      BackingFsetxattr(file_, attr_name1,
-                       std::span<const uint8_t>(
-                           reinterpret_cast<const uint8_t *>(attr_value.data()),
-                           attr_value.size()),
-                       0);
+      BackingFsetxattr(file_, attr_name1, BlobOf(attr_value), 0);
   if (!set_status.ok()) {
     auto errno_val = GetErrnoFromStatus(set_status);
     if (errno_val.ok() && (*errno_val == ENOTSUP || *errno_val == EOPNOTSUPP)) {
@@ -340,11 +344,7 @@ TEST_F(SyscallsTest, FlistxattrReturnsTheNulSeparatedList) {
   EXPECT_THAT(set_status, IsOk());
 
   absl::Status set_status2 =
-      BackingFsetxattr(file_, attr_name2,
-                       std::span<const uint8_t>(
-                           reinterpret_cast<const uint8_t *>(attr_value.data()),
-                           attr_value.size()),
-                       0);
+      BackingFsetxattr(file_, attr_name2, BlobOf(attr_value), 0);
   EXPECT_THAT(set_status2, IsOk());
 
   auto size = BackingFlistxattr(file_, nullptr, 0);
@@ -371,17 +371,15 @@ TEST_F(SyscallsTest, Getdents64ListsCreatedNames) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
                        BackingOpenat(tmpdir_, ".", O_DIRECTORY | O_RDONLY));
 
-  std::vector<uint8_t> dir_buf(4096);
+  std::vector<char> dir_buf(4096);
   auto nbytes_result = BackingGetdents64(dir, dir_buf.data(), dir_buf.size());
   ASSERT_THAT(nbytes_result, IsOk());
 
   std::vector<std::string> names;
-  for (int64_t pos = 0; pos < *nbytes_result;) {
-    const auto *entry = reinterpret_cast<const syscalls::linux_dirent64 *>(
-        dir_buf.data() + pos);
-    names.emplace_back(entry->d_name);
-    pos += entry->d_reclen;
-  }
+  EXPECT_THAT(ForEachDirentName(
+                  std::span(dir_buf).first(static_cast<size_t>(*nbytes_result)),
+                  [&](std::string_view name) { names.emplace_back(name); }),
+              IsOk());
 
   EXPECT_TRUE(absl::c_contains(names, "file1"));
   EXPECT_TRUE(absl::c_contains(names, "file2"));
@@ -503,11 +501,8 @@ TEST_F(SyscallsTest, NameToHandleAtRoundTrip) {
 // O_PATH descriptor (how backing.cc reaches objects it cannot open).
 TEST_F(SyscallsTest, PathXattrCallsOnAProcFdPath) {
   const std::string value = "opath";
-  if (absl::Status set = BackingFsetxattr(
-          file_, "user.dcfs_opath",
-          std::span<const uint8_t>(
-              reinterpret_cast<const uint8_t *>(value.data()), value.size()),
-          0);
+  if (absl::Status set =
+          BackingFsetxattr(file_, "user.dcfs_opath", BlobOf(value), 0);
       !set.ok()) {
     GTEST_SKIP() << "user xattrs unsupported here: " << set;
   }
@@ -532,13 +527,7 @@ TEST_F(SyscallsTest, PathXattrCallsOnAProcFdPath) {
             std::string::npos);
 
   const std::string more = "more";
-  EXPECT_THAT(
-      BackingSetxattr(
-          path, "user.dcfs_set",
-          std::span<const uint8_t>(
-              reinterpret_cast<const uint8_t *>(more.data()), more.size()),
-          0),
-      IsOk());
+  EXPECT_THAT(BackingSetxattr(path, "user.dcfs_set", BlobOf(more), 0), IsOk());
   EXPECT_THAT(BackingGetxattr(path, "user.dcfs_set", nullptr, 0),
               IsOkAndHolds(more.size()));
   EXPECT_THAT(BackingRemovexattr(path, "user.dcfs_set"), IsOk());
@@ -1044,20 +1033,18 @@ TEST_F(SyscallsTest, WritevAndReadvRoundTrip) {
   // writev(2) scatters two buffers into the file, readv(2) gathers them back.
   std::string first = "hello ";
   std::string second = "vectored world";
-  absl::FixedArray<struct iovec> out = {
-      {.iov_base = first.data(), .iov_len = first.size()},
-      {.iov_base = second.data(), .iov_len = second.size()}};
+  std::array<struct iovec, kParts> out = {
+      {{.iov_base = first.data(), .iov_len = first.size()},
+       {.iov_base = second.data(), .iov_len = second.size()}}};
   ASSERT_OK_AND_ASSIGN(size_t written,
-                       BackingWritev(file_, out.data(), out.size()));
+                       BackingWritev(file_, out.data(), kParts));
   EXPECT_EQ(written, first.size() + second.size());
-  ASSERT_OK_AND_ASSIGN(size_t at, BackingLseek(file_, 0, SEEK_SET));
+  ASSERT_OK_AND_ASSIGN(off_t at, BackingLseek(file_, 0, SEEK_SET));
   EXPECT_EQ(at, 0);
 
   std::string got(first.size() + second.size(), '\0');
-  absl::FixedArray<struct iovec> in = {
-      {.iov_base = got.data(), .iov_len = first.size()},
-      {.iov_base = got.data() + first.size(), .iov_len = second.size()}};
-  ASSERT_OK_AND_ASSIGN(size_t n, BackingReadv(file_, in.data(), in.size()));
+  std::array<struct iovec, kParts> in = SplitAt(got, first.size());
+  ASSERT_OK_AND_ASSIGN(size_t n, BackingReadv(file_, in.data(), kParts));
   EXPECT_EQ(n, got.size());
   EXPECT_EQ(got, first + second);
 }

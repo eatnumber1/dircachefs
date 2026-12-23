@@ -65,9 +65,9 @@ absl::Status ReplyOutcomeToStatus(int error_number, std::string_view message) {
 ReplySink::~ReplySink() = default;
 RequestHandler::~RequestHandler() = default;
 
-size_t AppendDirEntries(char *buf, size_t bufsize,
+size_t AppendDirEntries(std::span<char> buf,
                         std::span<const FuseDirEntry> entries) {
-  DirentWriter writer(std::span<char>(buf, bufsize));
+  DirentWriter writer(buf);
   for (const FuseDirEntry &entry : entries) {
     if (!writer.Add(entry.name, entry.stbuf.st_ino, entry.stbuf.st_mode,
                     static_cast<uint64_t>(entry.off))) {
@@ -77,9 +77,9 @@ size_t AppendDirEntries(char *buf, size_t bufsize,
   return writer.size();
 }
 
-size_t AppendDirEntriesPlus(char *buf, size_t bufsize,
+size_t AppendDirEntriesPlus(std::span<char> buf,
                             std::span<const FuseDirEntryPlus> entries) {
-  DirentWriter writer(std::span<char>(buf, bufsize));
+  DirentWriter writer(buf);
   for (const FuseDirEntryPlus &entry : entries) {
     if (!writer.AddPlus(entry.name, entry.entry,
                         static_cast<uint64_t>(entry.off))) {
@@ -463,7 +463,7 @@ absl::Status FuseRequest::ReplyDirs(std::span<FuseDirEntry> entries,
                                     size_t maxsize) {
   RET_CHECK(!replied_) << "FuseRequest already replied";
   absl::FixedArray<char> buf(maxsize);
-  size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntries(buf, entries);
   return ReplyBuf(std::string_view(buf.data(), used));
 }
 
@@ -471,7 +471,7 @@ absl::Status FuseRequest::ReplyDirsPlus(std::span<FuseDirEntryPlus> entries,
                                         size_t maxsize) {
   RET_CHECK(!replied_) << "FuseRequest already replied";
   absl::FixedArray<char> buf(maxsize);
-  size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntriesPlus(buf, entries);
   return ReplyBuf(std::string_view(buf.data(), used));
 }
 

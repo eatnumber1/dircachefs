@@ -210,9 +210,9 @@ absl::Status ReadSome(Streams &streams) {
   constexpr size_t kReadBytes = 4096;
   size_t old_size = streams.output.size();
   streams.output.resize(old_size + kReadBytes);
+  std::span<char> room = std::span(streams.output).subspan(old_size);
   absl::StatusOr<size_t> got =
-      syscalls::read(streams.output_socket.first,
-                     streams.output.data() + old_size, kReadBytes);
+      syscalls::read(streams.output_socket.first, room.data(), room.size());
   streams.output.resize(old_size + got.value_or(0));
   RETURN_IF_ERROR(got.status());
   if (*got == 0) streams.reading = false;

@@ -6,10 +6,11 @@
 #include <sys/statvfs.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 #include <optional>
 #include <span>
@@ -19,11 +20,13 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 
 // The header is //third_party/linux_uapi's, protocol 7.46, and not the
@@ -92,13 +95,6 @@ constexpr uint32_t kLargestNanoseconds = 999'999'999;
 // fuse_dirent::type is the DT_* value, the S_IFMT bits of the mode shifted
 // down (libfuse's fuse_add_direntry: (st_mode & S_IFMT) >> 12).
 constexpr int kDirentTypeShift = 12;
-
-// `value`'s bytes at the start of `out`, which is at least as long.
-template <typename T>
-void Store(std::span<char> out, const T &value) {
-  static_assert(std::is_trivially_copyable_v<T>);
-  std::memcpy(out.data(), &value, sizeof(T));
-}
 
 template <size_t kSize, typename T>
 WireBytes<kSize> Bytes(const T &value) {
@@ -202,10 +198,10 @@ class ArgReader {
       return Malformed(opcode_, absl::StrCat("opcode header of ", rest_.size(),
                                              " bytes, not ", size));
     }
-    T value = {};
-    std::memcpy(&value, rest_.data(), size);
+    std::array<char, sizeof(T)> bytes = {};
+    absl::c_copy(rest_.first(size), bytes.begin());
     rest_ = rest_.subspan(size);
-    return value;
+    return std::bit_cast<T>(bytes);
   }
 
   // A name and its NUL.
@@ -305,8 +301,8 @@ absl::StatusOr<RequestBody> DecodeBatchForget(ArgReader &reader,
   BatchForgetRequest batch;
   batch.forgets.reserve(in.count);
   for (size_t i = 0; i < in.count; ++i) {
-    fuse_forget_one one = {};
-    std::memcpy(&one, array.data() + (i * sizeof(one)), sizeof(one));
+    auto one =
+        Load<fuse_forget_one>(array.subspan(i * sizeof(fuse_forget_one)));
     batch.forgets.push_back({.nodeid = one.nodeid, .nlookup = one.nlookup});
   }
   return RequestBody(std::move(batch));
@@ -741,10 +737,12 @@ bool DirentWriter::Add(std::string_view name, uint64_t ino, mode_t mode,
   dirent.off = next_offset;
   dirent.namelen = static_cast<uint32_t>(name.size());
   dirent.type = DirentType(mode);
-  std::memcpy(out.data(), &dirent, kDirentHeaderSize);
-  std::memcpy(out.data() + kDirentHeaderSize, name.data(), name.size());
-  std::memset(out.data() + kDirentHeaderSize + name.size(), 0,
-              size - kDirentHeaderSize - name.size());
+  static_assert(sizeof(dirent) == kDirentHeaderSize);
+  // The padding, all of it in the record's last word (Size rounds up to one):
+  // zeroed first, for the header and the name to go over.
+  Store(out.last(sizeof(uint64_t)), uint64_t{0});
+  Store(out, dirent);
+  absl::c_copy(name, out.subspan(kDirentHeaderSize).begin());
   used_ += size;
   return true;
 }
@@ -795,8 +793,7 @@ absl::StatusOr<fuse_in_header> ReadInHeader(std::span<const char> message) {
         EIO, absl::StrCat("malformed FUSE message of ", message.size(),
                           " bytes, shorter than its header"));
   }
-  fuse_in_header in = {};
-  std::memcpy(&in, message.data(), sizeof(in));
+  auto in = Load<fuse_in_header>(message);
   if (in.len != message.size()) {
     return Malformed(in.opcode, absl::StrCat("len ", in.len, " of a ",
                                              message.size(), "-byte message"));

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -71,6 +72,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/remount.h"
 #include "dcfs/session_loop.h"
+#include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/sqlite_files_at.h"
 #include "dcfs/startup_channel.h"
@@ -964,9 +966,8 @@ absl::Status RequireInitUserNamespace(std::string_view program) {
 }
 
 // The wrapper: `mount.dcfs SOURCE MOUNTPOINT [-sfnv] [-N ns] [-o OPTIONS]`.
-// Returns its exit status.
-int MountHelperMain(int argc, char *argv[]) {
-  const std::vector<std::string> words(argv + 1, argv + argc);
+// `words` are what follows its name. Returns its exit status.
+int MountHelperMain(std::span<const std::string> words) {
   absl::StatusOr<HelperArgs> args = ParseHelperArgs(words);
   if (!args.ok()) {
     LOG(ERROR) << args.status() << "; usage: mount.dcfs SOURCE MOUNTPOINT "
@@ -1077,10 +1078,9 @@ int MountHelperMain(int argc, char *argv[]) {
 
 // umount.fuse.dcfs and umount.fuse: `umount.fuse.dcfs TARGET [OPTIONS]`, as
 // umount(8) runs it. Unmounts (umount -i, with the options) and waits for the
-// daemon of a dcfs mount (dcfs/umount_helper.h). Returns umount(8)'s exit
-// status, or 1 for a usage mistake.
-int UmountHelperMain(int argc, char *argv[]) {
-  const std::vector<std::string> words(argv + 1, argv + argc);
+// daemon of a dcfs mount (dcfs/umount_helper.h). `words` are what follows its
+// name. Returns umount(8)'s exit status, or 1 for a usage mistake.
+int UmountHelperMain(std::span<const std::string> words) {
   absl::StatusOr<UmountArgs> args = ParseUmountArgs(words);
   if (!args.ok()) {
     LOG(ERROR) << args.status()
@@ -1119,10 +1119,14 @@ int PlainMain(int argc, char *argv[]) {
   return 1;
 }
 
-int Main(int argc, char *argv[]) {
+// `args` is `argv`, its strings copied. It holds the program's name at least:
+// execve(2) puts an empty one there for a caller that gives none
+// (fs/exec.c:do_execveat_common, Linux v6.12 and v7.3-rc7).
+int Main(int argc, char *argv[], std::span<const std::string> args) {
   // argv[0] dispatch (decision 5): mount(8) runs mount.dcfs, umount(8)
   // umount.fuse.dcfs (or umount.fuse, for every FUSE mount: dcfs/mount_dcfs.h).
-  const std::string_view program = argc > 0 ? argv[0] : "";
+  const std::string_view program = args.front();
+  std::span<const std::string> words = args.subspan(1);
   const size_t slash = program.rfind('/');
   const std::string_view name =
       slash == std::string_view::npos ? program : program.substr(slash + 1);
@@ -1132,13 +1136,13 @@ int Main(int argc, char *argv[]) {
   // their sshfs must not get a dcfs warning about a file limit.
   if (IsUmountHelperName(name)) {
     absl::InitializeLog();
-    return UmountHelperMain(argc, argv);
+    return UmountHelperMain(words);
   }
   // fsck.dcfs, run by fsck(8) and systemd-fsck before a mount (step 15.5):
   // the same, a helper that takes no part in the daemon's setup.
   if (IsFsckHelperName(name)) {
     absl::InitializeLog();
-    return FsckMain(std::vector<std::string>(argv + 1, argv + argc));
+    return FsckMain(words);
   }
   // The backing create(2)-family syscalls (backing.h's MkdirAt/MknodAt/
   // CreateAt) run with the caller's umask, switched to around each one
@@ -1157,11 +1161,15 @@ int Main(int argc, char *argv[]) {
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kWarning);
   absl::InitializeLog();
   RaiseFileLimit();
-  if (IsMountHelperName(name)) return MountHelperMain(argc, argv);
+  if (IsMountHelperName(name)) return MountHelperMain(words);
   return PlainMain(argc, argv);
 }
 
 }  // namespace
 }  // namespace dcfs
 
-int main(int argc, char *argv[]) { return dcfs::Main(argc, argv); }
+int main(int argc, char *argv[]) {
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  return dcfs::Main(argc, argv,
+                    std::vector<std::string>(args.begin(), args.end()));
+}

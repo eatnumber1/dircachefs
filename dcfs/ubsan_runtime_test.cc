@@ -3,6 +3,7 @@
 // compiled in, linked with their runtime (the vptr check lives in the C++
 // part, ubsan_standalone_cxx) and fatal (-fno-sanitize-recover=all), so a
 // report fails the test. Only built under --config=ubsan (see BUILD.bazel).
+#include <array>
 #include <climits>
 #include <cstddef>
 #include <cstring>
@@ -26,10 +27,10 @@ void Escape(T *p) {
 
 struct Base {
   Base() = default;
-  Base(const Base &) = default;
-  Base &operator=(const Base &) = default;
-  Base(Base &&) = default;
-  Base &operator=(Base &&) = default;
+  Base(const Base &) = delete;
+  Base &operator=(const Base &) = delete;
+  Base(Base &&) = delete;
+  Base &operator=(Base &&) = delete;
   virtual ~Base() = default;
   virtual int Id() const { return 1; }
 };
@@ -55,13 +56,18 @@ TEST(UbsanRuntimeTest, ReportsSignedIntegerOverflow) {
       "runtime error: signed integer overflow");
 }
 
+// Named, since a macro's argument may hold no comma of a template's. chosen:
+// room for an int at an odd offset.
+constexpr size_t kBufferBytes = 16;
+using Bytes = std::array<std::byte, kBufferBytes>;
+
 TEST(UbsanRuntimeTest, ReportsMisalignedLoad) {
   // gtest's EXPECT_DEATH expands to an unbraced if.
   // NOLINTNEXTLINE(readability-inconsistent-ifelse-braces)
   EXPECT_DEATH(
       {
-        alignas(8) std::byte buf[16] = {};
-        const std::byte *p = buf + 1;
+        alignas(8) Bytes buf = {};
+        const std::byte *p = &buf[1];
         Escape(&p);
         int v = LoadInt(p);
         Escape(&v);

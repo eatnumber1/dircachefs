@@ -22,6 +22,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "gtest/gtest.h"
@@ -47,9 +48,9 @@ namespace {
 // count: making it opens a file, so a firing of such a wrapper during it
 // would come back here. (A child that execs, as a threadsafe death test
 // does, starts a page of its own.)
-std::atomic<uint64_t> *SharedFires() {
-  static std::atomic<uint64_t> *page = [] {
-    size_t count = __stop_dcfs_wrappers - __start_dcfs_wrappers;
+std::span<std::atomic<uint64_t>> SharedFires() {
+  static std::span<std::atomic<uint64_t>> page = [] {
+    size_t count = LinkedWrapperCalls().size();
     // A shared mapping of /dev/zero is anonymous memory a fork keeps shared.
     absl::StatusOr<FileDescriptor> zero = syscalls::open("/dev/zero", O_RDWR);
     CHECK_OK(zero);
@@ -57,17 +58,17 @@ std::atomic<uint64_t> *SharedFires() {
         syscalls::mmap(nullptr, count * sizeof(std::atomic<uint64_t>),
                        PROT_READ | PROT_WRITE, MAP_SHARED, *zero, 0);
     CHECK_OK(mapped);
-    return static_cast<std::atomic<uint64_t> *>(*mapped);
+    return SpanOf(static_cast<std::atomic<uint64_t> *>(*mapped), count);
   }();
   return page;
 }
 
-// The counter's place in the section, or -1 if it is not in it.
-ptrdiff_t SectionIndex(const WrapperCalls *counter) {
+// The counter's place in the section, or nullopt if it is not in it.
+std::optional<size_t> SectionIndex(const WrapperCalls *counter) {
   if (counter < __start_dcfs_wrappers || counter >= __stop_dcfs_wrappers) {
-    return -1;
+    return std::nullopt;
   }
-  return counter - __start_dcfs_wrappers;
+  return static_cast<size_t>(counter - __start_dcfs_wrappers);
 }
 
 // What /proc/self/<name> holds.
@@ -124,23 +125,23 @@ class WrapperCallsEnvironment : public ::testing::Environment {
     ::testing::AddGlobalTestEnvironment(new WrapperCallsEnvironment);
 
 // The shared page exists before any test forks.
-[[maybe_unused]] const void *shared_page = SharedFires();
+[[maybe_unused]] const void *shared_page = SharedFires().data();
 
 }  // namespace
 
 void WrapperCalls::Fired() {
   fires.fetch_add(1, std::memory_order_relaxed);
-  if (ptrdiff_t index = SectionIndex(this); index >= 0) {
-    SharedFires()[index].fetch_add(1, std::memory_order_relaxed);
+  if (std::optional<size_t> index = SectionIndex(this); index.has_value()) {
+    SharedFires()[*index].fetch_add(1, std::memory_order_relaxed);
   }
 }
 
 uint64_t WrapperCalls::Total() const {
   uint64_t total = fires.load(std::memory_order_relaxed);
   // This process's own firings are in both; the children's only in the page.
-  if (ptrdiff_t index = SectionIndex(this); index >= 0) {
+  if (std::optional<size_t> index = SectionIndex(this); index.has_value()) {
     total =
-        std::max(total, SharedFires()[index].load(std::memory_order_relaxed));
+        std::max(total, SharedFires()[*index].load(std::memory_order_relaxed));
   }
   return total;
 }
@@ -159,7 +160,10 @@ WrapperFlags ReadWrapperFlags(std::string_view cmdline) {
 }
 
 std::span<const WrapperCalls> LinkedWrapperCalls() {
-  return {__start_dcfs_wrappers, __stop_dcfs_wrappers};
+  // The linker puts the end at or after the start.
+  return SpanOf(
+      __start_dcfs_wrappers,
+      static_cast<size_t>(__stop_dcfs_wrappers - __start_dcfs_wrappers));
 }
 
 std::vector<std::string> UnfiredWrappers(std::span<const WrapperCalls> counters,

@@ -12,7 +12,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 #include <optional>
 #include <span>
@@ -26,6 +25,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/fuse_wire_cases.h"
 #include "gmock/gmock.h"
@@ -219,8 +219,7 @@ TEST(FuseWireDecodeTest, AHeaderWhoseLenIsNotTheMessagesIsRefused) {
 
 TEST(FuseWireDecodeTest, AnExtensionIsRefused) {
   std::string message = Message(FUSE_READLINK, "");
-  fuse_in_header in = {};
-  std::memcpy(&in, message.data(), sizeof(in));
+  auto in = Load<fuse_in_header>(message);
   in.total_extlen = 1;
   ExpectRefused(Raw(in));
 }
@@ -369,8 +368,7 @@ TEST(FuseWireDecodeTest, ANameLongerThanNameMaxIsTakenWhole) {
 // libfuse 3.18.2 never read it either.
 TEST(FuseWireDecodeTest, TheHeadersPaddingIsNotRead) {
   std::string message = Message(FUSE_LOOKUP, Name("a"));
-  fuse_in_header in = {};
-  std::memcpy(&in, message.data(), sizeof(in));
+  auto in = Load<fuse_in_header>(message);
   // chosen: every bit set.
   constexpr uint16_t kEveryBit = 0xffff;
   in.padding = kEveryBit;
@@ -1174,9 +1172,7 @@ TEST(FuseWireErrorTest, ZeroIsNoError) {
 template <typename T, size_t kSize>
 T As(const WireBytes<kSize> &bytes) {
   static_assert(sizeof(T) == kSize);
-  T value = {};
-  std::memcpy(&value, bytes.data(), sizeof(T));
-  return value;
+  return Load<T>(bytes);
 }
 
 // A stat with every field the wire carries set, a time before 1970, and
@@ -1305,11 +1301,9 @@ TEST(FuseWireEncodeTest, CreateIsAnEntryThenAnOpen) {
   EntryReply entry = SomeEntry();
   WireBytes<kFuseCreateOutSize> bytes =
       EncodeCreate(entry, {.fh = kFh, .backing_id = kBackingId});
-  fuse_entry_out out = {};
-  std::memcpy(&out, bytes.data(), sizeof(out));
+  auto out = Load<fuse_entry_out>(bytes);
   ExpectEntryOf(out, entry);
-  fuse_open_out open = {};
-  std::memcpy(&open, bytes.data() + sizeof(out), sizeof(open));
+  auto open = Load<fuse_open_out>(std::span(bytes).subspan(sizeof(out)));
   EXPECT_EQ(open.fh, kFh);
   EXPECT_EQ(open.open_flags, FOPEN_PASSTHROUGH);
   EXPECT_EQ(open.backing_id, kBackingId);
@@ -1362,8 +1356,7 @@ TEST(FuseWireEncodeTest, Statfs) {
 TEST(FuseWireEncodeTest, IoctlIsItsResultThenItsOutput) {
   std::string bytes = EncodeIoctl(-ENOTTY, kData);
   ASSERT_EQ(bytes.size(), sizeof(fuse_ioctl_out) + kData.size());
-  fuse_ioctl_out out = {};
-  std::memcpy(&out, bytes.data(), sizeof(out));
+  auto out = Load<fuse_ioctl_out>(bytes);
   EXPECT_EQ(out.result, -ENOTTY);
   EXPECT_EQ(out.flags, 0u);
   EXPECT_EQ(out.in_iovs, 0u);
@@ -1375,13 +1368,12 @@ TEST(FuseWireEncodeTest, IoctlIsItsResultThenItsOutput) {
 TEST(FuseWireEncodeTest, InvalInodeIsANotification) {
   WireBytes<kFuseInvalInodeSize> bytes =
       EncodeInvalInode(kNode, -1, static_cast<int64_t>(kSize));
-  fuse_out_header header = {};
-  std::memcpy(&header, bytes.data(), sizeof(header));
+  auto header = Load<fuse_out_header>(bytes);
   EXPECT_EQ(header.len, kFuseInvalInodeSize);
   EXPECT_EQ(header.error, FUSE_NOTIFY_INVAL_INODE);
   EXPECT_EQ(header.unique, 0u);
-  fuse_notify_inval_inode_out body = {};
-  std::memcpy(&body, bytes.data() + sizeof(header), sizeof(body));
+  auto body = Load<fuse_notify_inval_inode_out>(
+      std::span(bytes).subspan(sizeof(header)));
   EXPECT_EQ(body.ino, kNode);
   EXPECT_EQ(body.off, -1);
   EXPECT_EQ(body.len, static_cast<int64_t>(kSize));
@@ -1415,13 +1407,13 @@ TEST(FuseWireDirentTest, AnEntryIsItsDirentThenItsPaddedName) {
   DirentWriter writer(buffer);
   ASSERT_TRUE(writer.Add(kName, kNode, S_IFDIR | kMode, kOffset));
   ASSERT_EQ(writer.size(), size);
-  fuse_dirent dirent = {};
-  std::memcpy(&dirent, buffer.data(), FUSE_NAME_OFFSET);
+  auto dirent = Load<fuse_dirent>(buffer);
   EXPECT_EQ(dirent.ino, kNode);
   EXPECT_EQ(dirent.off, kOffset);
   EXPECT_EQ(dirent.namelen, kName.size());
   EXPECT_EQ(dirent.type, (S_IFDIR >> kDirentTypeShift));
-  EXPECT_EQ(std::string_view(buffer.data() + FUSE_NAME_OFFSET, kPadded.size()),
+  EXPECT_EQ(std::string_view(buffer.data(), buffer.size())
+                .substr(FUSE_NAME_OFFSET, kPadded.size()),
             kPadded);
   EXPECT_EQ(buffer[size], 'x');
 }
@@ -1452,17 +1444,15 @@ TEST(FuseWireDirentTest, APlusEntryIsAnEntryOutThenADirent) {
   DirentWriter writer(buffer);
   ASSERT_TRUE(writer.AddPlus(kName, entry, kOffset));
   EXPECT_EQ(writer.size(), buffer.size());
-  fuse_entry_out out = {};
-  std::memcpy(&out, buffer.data(), sizeof(out));
+  auto out = Load<fuse_entry_out>(buffer);
   ExpectEntryOf(out, entry);
-  fuse_dirent dirent = {};
-  std::memcpy(&dirent, buffer.data() + sizeof(out), FUSE_NAME_OFFSET);
+  auto dirent = Load<fuse_dirent>(std::span(buffer).subspan(sizeof(out)));
   EXPECT_EQ(dirent.ino, entry.attr.st_ino);
   EXPECT_EQ(dirent.off, kOffset);
   EXPECT_EQ(dirent.namelen, kName.size());
   EXPECT_EQ(dirent.type, entry.attr.st_mode >> kDirentTypeShift);
-  EXPECT_EQ(std::string_view(buffer.data() + FUSE_NAME_OFFSET_DIRENTPLUS,
-                             kPadded.size()),
+  EXPECT_EQ(std::string_view(buffer.data(), buffer.size())
+                .substr(FUSE_NAME_OFFSET_DIRENTPLUS, kPadded.size()),
             kPadded);
   EXPECT_FALSE(writer.AddPlus("x", entry, kOffset));
 }

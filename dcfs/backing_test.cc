@@ -58,6 +58,7 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -542,14 +543,8 @@ TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {
 
   // What the reopening is for: xattr calls reject O_PATH descriptors.
   if (!xattrs_supported_) GTEST_SKIP() << "no user xattrs here";
-  const std::string value = "test";
-  EXPECT_THAT(
-      BackingFsetxattr(
-          reopened, "user.dcfs_reopen",
-          std::span<const uint8_t>(
-              reinterpret_cast<const uint8_t *>(value.data()), value.size()),
-          0),
-      IsOk());
+  EXPECT_THAT(BackingFsetxattr(reopened, "user.dcfs_reopen", BlobOf("test"), 0),
+              IsOk());
 }
 
 // ListXattrsFdSized goes through /proc/self/fd, so an O_PATH descriptor on a

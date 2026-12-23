@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/lifetime_walk.h"
 
@@ -79,17 +81,20 @@ absl::Status Write(std::string_view path, const Selection &selection) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  if (argc < 2) {
-    absl::FPrintF(stderr, "usage: %s LOG [nodeid N | shard I K]\n", argv[0]);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  if (argv_span.size() < 2) {
+    absl::FPrintF(stderr, "usage: %s LOG [nodeid N | shard I K]\n",
+                  argv_span[0]);
     return 2;
   }
-  std::vector<std::string_view> args(argv + 2, argv + argc);
+  std::span<char *> rest = argv_span.subspan(2);
+  std::vector<std::string_view> args(rest.begin(), rest.end());
   absl::StatusOr<Selection> selection = Select(args);
   if (!selection.ok()) {
     absl::FPrintF(stderr, "lifetime_walk: %s\n", selection.status().ToString());
     return 2;
   }
-  if (absl::Status written = Write(argv[1], *selection); !written.ok()) {
+  if (absl::Status written = Write(argv_span[1], *selection); !written.ok()) {
     absl::FPrintF(stderr, "lifetime_walk: %s\n", written.ToString());
     return 1;
   }

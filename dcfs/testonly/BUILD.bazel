@@ -225,6 +225,7 @@ cc_library(
         "//dcfs:migrate",
         "//dcfs:mount_fds",
         "//dcfs:protocol_events",
+        "//dcfs:span_of",
         "//dcfs:sqlite",
         "//dcfs:syscalls",
         "@absl//absl/algorithm:container",
@@ -283,7 +284,10 @@ cc_library(
         "//test/qemu:__pkg__",
         "//third_party/pynfs:__pkg__",
     ],
-    deps = ["@absl//absl/strings"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
 )
 
 # Running a command from a test, over the syscalls:: wrappers (no shell).
@@ -348,6 +352,7 @@ cc_library(
         ":files",
         "//dcfs:escape",
         "//dcfs:fd_raw",
+        "//dcfs:span_of",
         "//dcfs:status",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -365,6 +370,7 @@ qemu_cc_test(
         ":files",
         ":syscalls_extra",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
@@ -546,6 +552,7 @@ cc_binary(
     deps = [
         ":files",
         ":lifetime_walk_lib",
+        "//dcfs:span_of",
         # For ASSIGN_OR_RETURN's unprefixed name (its defines).
         "//dcfs:status",
         "@absl//absl/status",
@@ -656,6 +663,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "@absl//absl/status:statusor",
     ],
@@ -774,6 +782,7 @@ cc_library(
     alwayslink = True,
     deps = [
         ":io_counts",
+        "//dcfs:span_of",
         "@sqlite//:sqlite3",
     ],
 )
@@ -807,6 +816,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["cost_counter_test.cc"],
     deps = [
+        "//dcfs:span_of",
         ":assert_ok_and_assign",
         ":cost_counter",
         ":fake_bookkeeping",
@@ -820,6 +830,7 @@ qemu_cc_test(
         "//dcfs:syscalls",
         "@absl//absl/functional:function_ref",
         "@absl//absl/random",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -880,7 +891,12 @@ cc_library(
     srcs = ["skip_mark_unknown.cc"],
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
-    deps = [":wrapper_calls", "@sqlite//:sqlite3"],
+    deps = [
+        ":wrapper_calls",
+        "@absl//absl/strings",
+        "@absl//absl/strings:string_view",
+        "@sqlite//:sqlite3",
+    ],
 )
 
 # More faults, each for one fault build of //dcfs:dir_cache_fs_test (see
@@ -1105,6 +1121,7 @@ cc_library(
         "//tools:__pkg__",
     ],
     deps = [
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//tools:environment",

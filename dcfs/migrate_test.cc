@@ -5,7 +5,6 @@
 
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +20,7 @@
 #include "dcfs/fusectl.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/ret_check.h"
+#include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -39,14 +39,6 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Ne;
 using ::testing::Not;
-
-// Views the bytes of `s` as a blob for Statement::Bind() -- see the
-// AsBlob() comment in migrate.cc. Several schema columns exercised directly
-// by these tests (dentries.name, xattrs.name/value, symlinks.target) are
-// BLOB in a STRICT table and reject a bound TEXT value outright.
-std::span<const uint8_t> Blob(std::string_view s) {
-  return {reinterpret_cast<const uint8_t *>(s.data()), s.size()};
-}
 
 DeviceId TestDeviceId(uint8_t fill) {
   DeviceId id;
@@ -347,7 +339,7 @@ TEST_F(MigrateTest, AV1CacheStartsFresh) {
       db_.Prepared("INSERT INTO inodes "
                    "(id, device_id, backing_ino, backing_gen, fuse_gen) "
                    "VALUES (7, ?, 70, 0, 12345)"));
-  ASSERT_THAT(insert->Bind(1, Blob(device_bytes)), IsOk());
+  ASSERT_THAT(insert->Bind(1, BlobOf(device_bytes)), IsOk());
   ASSERT_THAT(insert->ExecuteOnce(), IsOk());
 
   ASSERT_THAT(Migrate(db_, root), IsOk());
@@ -441,7 +433,7 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
       db_.Prepared("INSERT INTO inodes "
                    "(id, device_id, backing_ino, backing_gen, fuse_gen) "
                    "VALUES (7, ?, 70, 0, 12345)"));
-  ASSERT_THAT(insert->Bind(1, Blob(device_bytes)), IsOk());
+  ASSERT_THAT(insert->Bind(1, BlobOf(device_bytes)), IsOk());
   ASSERT_THAT(insert->ExecuteOnce(), IsOk());
   ASSERT_THAT(
       db_.ExecScript("INSERT INTO dentries VALUES (1, x'64', 'present', 7); "
@@ -526,7 +518,7 @@ TEST_F(MigrateTest, DuplicateBackingIdentityViolatesUniqueConstraint) {
           "INSERT INTO inodes "
           "(id, device_id, backing_ino, backing_gen, fuse_gen, attrs_valid) "
           "VALUES (2, ?, ?, ?, 1, 0)"));
-  ASSERT_THAT(stmt->Bind(1, Blob(device_bytes)), IsOk());
+  ASSERT_THAT(stmt->Bind(1, BlobOf(device_bytes)), IsOk());
   ASSERT_THAT(stmt->Bind(2, root.backing_ino), IsOk());
   ASSERT_THAT(stmt->Bind(3, root.backing_gen), IsOk());
 
@@ -548,14 +540,14 @@ TEST_F(MigrateTest, DeletingInodeLeavesDentryUnknown) {
           "INSERT INTO inodes "
           "(id, device_id, backing_ino, backing_gen, fuse_gen, attrs_valid) "
           "VALUES (2, ?, 99, 0, 1, 0)"));
-  ASSERT_THAT(inode_stmt->Bind(1, Blob(device_bytes)), IsOk());
+  ASSERT_THAT(inode_stmt->Bind(1, BlobOf(device_bytes)), IsOk());
   ASSERT_THAT(inode_stmt->ExecuteOnce(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * dentry_stmt,
       db_.Prepared("INSERT INTO dentries (parent, name, state, inode) "
                    "VALUES (1, ?, 'present', 2)"));
-  ASSERT_THAT(dentry_stmt->Bind(1, Blob("child")), IsOk());
+  ASSERT_THAT(dentry_stmt->Bind(1, BlobOf("child")), IsOk());
   ASSERT_THAT(dentry_stmt->ExecuteOnce(), IsOk());
 
   ASSERT_THAT(db_.Exec("DELETE FROM inodes WHERE id = 2"), IsOk());
@@ -564,7 +556,7 @@ TEST_F(MigrateTest, DeletingInodeLeavesDentryUnknown) {
       sqlite3::Statement * check,
       db_.Prepared(
           "SELECT inode, state FROM dentries WHERE parent = 1 AND name = ?"));
-  ASSERT_THAT(check->Bind(1, Blob("child")), IsOk());
+  ASSERT_THAT(check->Bind(1, BlobOf("child")), IsOk());
   ASSERT_THAT(check->Step(), IsOkAndHolds(true));
   EXPECT_TRUE(check->ColumnIsNull(0));
   EXPECT_EQ(check->Column<std::string>(1), "unknown");
@@ -582,9 +574,9 @@ TEST_F(MigrateTest, DeletingFilesystemCascadesButRootSurvives) {
       db_.Prepared("INSERT INTO filesystems "
                    "(device_id, fstype, parent_inode, boundary_name) "
                    "VALUES (?, ?, 1, ?)"));
-  ASSERT_THAT(fs_stmt->Bind(1, Blob(child_bytes)), IsOk());
+  ASSERT_THAT(fs_stmt->Bind(1, BlobOf(child_bytes)), IsOk());
   ASSERT_THAT(fs_stmt->Bind(2, int64_t{0xEF53}), IsOk());
-  ASSERT_THAT(fs_stmt->Bind(3, Blob("mnt")), IsOk());
+  ASSERT_THAT(fs_stmt->Bind(3, BlobOf("mnt")), IsOk());
   ASSERT_THAT(fs_stmt->ExecuteOnce(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
@@ -593,7 +585,7 @@ TEST_F(MigrateTest, DeletingFilesystemCascadesButRootSurvives) {
           "INSERT INTO inodes "
           "(id, device_id, backing_ino, backing_gen, fuse_gen, attrs_valid) "
           "VALUES (2, ?, 5, 0, 7, 0)"));
-  ASSERT_THAT(inode_stmt->Bind(1, Blob(child_bytes)), IsOk());
+  ASSERT_THAT(inode_stmt->Bind(1, BlobOf(child_bytes)), IsOk());
   ASSERT_THAT(inode_stmt->ExecuteOnce(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
@@ -606,27 +598,27 @@ TEST_F(MigrateTest, DeletingFilesystemCascadesButRootSurvives) {
       sqlite3::Statement * dentry_stmt,
       db_.Prepared("INSERT INTO dentries (parent, name, state, inode) "
                    "VALUES (1, ?, 'present', 2)"));
-  ASSERT_THAT(dentry_stmt->Bind(1, Blob("mnt")), IsOk());
+  ASSERT_THAT(dentry_stmt->Bind(1, BlobOf("mnt")), IsOk());
   ASSERT_THAT(dentry_stmt->ExecuteOnce(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * xattr_stmt,
       db_.Prepared("INSERT INTO xattrs (inode, name, state, value) "
                    "VALUES (2, ?, 'present', ?)"));
-  ASSERT_THAT(xattr_stmt->Bind(1, Blob("user.foo")), IsOk());
-  ASSERT_THAT(xattr_stmt->Bind(2, Blob("bar")), IsOk());
+  ASSERT_THAT(xattr_stmt->Bind(1, BlobOf("user.foo")), IsOk());
+  ASSERT_THAT(xattr_stmt->Bind(2, BlobOf("bar")), IsOk());
   ASSERT_THAT(xattr_stmt->ExecuteOnce(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * symlink_stmt,
       db_.Prepared("INSERT INTO symlinks (inode, target) VALUES (2, ?)"));
-  ASSERT_THAT(symlink_stmt->Bind(1, Blob("target")), IsOk());
+  ASSERT_THAT(symlink_stmt->Bind(1, BlobOf("target")), IsOk());
   ASSERT_THAT(symlink_stmt->ExecuteOnce(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * delete_stmt,
       db_.Prepared("DELETE FROM filesystems WHERE device_id = ?"));
-  ASSERT_THAT(delete_stmt->Bind(1, Blob(child_bytes)), IsOk());
+  ASSERT_THAT(delete_stmt->Bind(1, BlobOf(child_bytes)), IsOk());
   ASSERT_THAT(delete_stmt->ExecuteOnce(), IsOk());
 
   EXPECT_THAT(CountRows(db_, "inodes WHERE id = 2"), IsOkAndHolds(0));
@@ -640,7 +632,7 @@ TEST_F(MigrateTest, DeletingFilesystemCascadesButRootSurvives) {
       sqlite3::Statement * check,
       db_.Prepared(
           "SELECT inode, state FROM dentries WHERE parent = 1 AND name = ?"));
-  ASSERT_THAT(check->Bind(1, Blob("mnt")), IsOk());
+  ASSERT_THAT(check->Bind(1, BlobOf("mnt")), IsOk());
   ASSERT_THAT(check->Step(), IsOkAndHolds(true));
   EXPECT_TRUE(check->ColumnIsNull(0));
   EXPECT_EQ(check->Column<std::string>(1), "unknown");
@@ -657,14 +649,14 @@ TEST_F(MigrateTest, DentriesHaveAUsableRowid) {
       sqlite3::Statement * insert_a,
       db_.Prepared("INSERT INTO dentries (parent, name, state, inode) "
                    "VALUES (1, ?, 'absent', NULL)"));
-  ASSERT_THAT(insert_a->Bind(1, Blob("a")), IsOk());
+  ASSERT_THAT(insert_a->Bind(1, BlobOf("a")), IsOk());
   ASSERT_THAT(insert_a->ExecuteOnce(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * insert_b,
       db_.Prepared("INSERT INTO dentries (parent, name, state, inode) "
                    "VALUES (1, ?, 'absent', NULL)"));
-  ASSERT_THAT(insert_b->Bind(1, Blob("b")), IsOk());
+  ASSERT_THAT(insert_b->Bind(1, BlobOf("b")), IsOk());
   ASSERT_THAT(insert_b->ExecuteOnce(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(

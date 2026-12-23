@@ -21,6 +21,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/schema.h"
+#include "dcfs/span_of.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
@@ -35,9 +36,7 @@ namespace {
 // BLOB in a STRICT table, which -- unlike an ordinary table -- rejects a
 // TEXT value outright rather than coercing it, so these must go through
 // the span<uint8_t> Bind() overload rather than the string_view one.
-std::span<const uint8_t> AsBlob(const std::string &s) {
-  return {reinterpret_cast<const uint8_t *>(s.data()), s.size()};
-}
+std::span<const uint8_t> AsBlob(const std::string &s) { return BlobOf(s); }
 
 absl::StatusOr<bool> TableExists(sqlite3::Connection &db,
                                  std::string_view name) {
@@ -67,9 +66,8 @@ absl::StatusOr<T> ReadCacheState(sqlite3::Connection &db, std::string_view sql,
            << "Corrupt cache: the cache_state row is missing";
   }
   absl::StatusOr<T> value = read_row(*stmt);
-  if (absl::Status reset = stmt->Reset(); !reset.ok()) {
-    value = std::move(reset);
-  }
+  absl::Status reset = stmt->Reset();
+  if (!reset.ok()) value = std::move(reset);
   return value;
 }
 

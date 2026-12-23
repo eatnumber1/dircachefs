@@ -5,10 +5,12 @@
 #include <sys/wait.h>
 
 #include <cstdlib>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls_process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -44,8 +46,9 @@ TEST(MsanRuntimeTest, TheCxxLibraryIsInstrumented) {
             -1);
   numbers.reserve(kSize * kRoomFactor);
   // The reserved room past the end was never written.
-  EXPECT_NE(__msan_test_shadow(numbers.data() + numbers.size(), sizeof(int)),
-            -1);
+  std::span<int> past_the_end =
+      dcfs::SpanOf(numbers.data(), numbers.capacity()).subspan(numbers.size());
+  EXPECT_NE(__msan_test_shadow(past_the_end.data(), sizeof(int)), -1);
 }
 
 // A child that reports and then leaves by _exit(0) fails its test: with

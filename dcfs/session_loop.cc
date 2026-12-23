@@ -39,6 +39,7 @@
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/ret_check.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/termination_signals.h"
@@ -102,12 +103,15 @@ SessionLoop::SessionLoop(MessageSource &source, uint64_t &unique_out,
       unique_out_(unique_out),
       sink_(sink),
       handler_(handler),
-      termination_(termination),
-      buffer_size_(ReadBufferSize(syscalls::page_size())),
-      // Not zeroed: a read fills what is served, and pages never read into
-      // are never touched.
-      buffer_(std::make_unique_for_overwrite<char[]>(buffer_size_)),
-      drain_buffer_(std::make_unique_for_overwrite<char[]>(buffer_size_)) {}
+      termination_(termination) {
+  size_t size = ReadBufferSize(syscalls::page_size());
+  // Not zeroed: a read fills what is served, and pages never read into
+  // are never touched.
+  buffer_storage_ = std::make_unique_for_overwrite<char[]>(size);
+  drain_buffer_storage_ = std::make_unique_for_overwrite<char[]>(size);
+  buffer_ = SpanOf(buffer_storage_.get(), size);
+  drain_buffer_ = SpanOf(drain_buffer_storage_.get(), size);
+}
 
 absl::Status SessionLoop::Run() {
   // Blocked here (dcfs makes no other thread; a sanitizer runtime's blocks
@@ -177,7 +181,7 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
     ServeMessage(next);
     return true;
   }
-  absl::StatusOr<size_t> read = source_.Read({buffer_.get(), buffer_size_});
+  absl::StatusOr<size_t> read = source_.Read(buffer_);
   if (!read.ok()) {
     switch (StatusToErrno(read.status())) {
       // What the poll saw readable was taken back (SetNonBlocking): Run
@@ -204,7 +208,7 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
     }
   }
   RETURN_IF_ERROR(CheckWhole(*read));
-  std::span<const char> message(buffer_.get(), *read);
+  std::span<const char> message = std::span(buffer_).first(*read);
   absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
   ServeMessage(message);
   if (!header.ok() || header->opcode != FUSE_INIT) return true;
@@ -308,10 +312,10 @@ absl::Status SessionLoop::AnswerInit(uint64_t unique, const InitOffer &offer) {
   // Every request the reply lets the kernel send must fit the read buffers
   // (fs/fuse/dev.c:fuse_dev_do_read: a read smaller than the header, a
   // WRITE's header and max_write fails with EINVAL, Linux v7.3-rc7).
-  RET_CHECK(buffer_size_ >=
+  RET_CHECK(buffer_.size() >=
             kFuseInHeaderSize + kFuseWriteInSize + choice.limits.max_write)
       << "max_write " << choice.limits.max_write << " exceeds the "
-      << buffer_size_ << "-byte read buffers";
+      << buffer_.size() << "-byte read buffers";
   // Before the reply, as libfuse sets got_init (_do_init): the kernel may
   // send the next request as soon as it has it.
   state_ = SessionState::kInitialized;
@@ -511,8 +515,7 @@ void SessionLoop::Drain() {
 std::optional<std::span<const char>> SessionLoop::ReadToDrain() {
   // drain_buffer_, never buffer_, which the request being served may point
   // into (the header's invariant).
-  absl::StatusOr<size_t> read =
-      source_.Read({drain_buffer_.get(), buffer_size_});
+  absl::StatusOr<size_t> read = source_.Read(drain_buffer_);
   if (!read.ok()) {
     // ENODEV: the connection gone; Run ends once the request being served
     // is answered, as its own read of ENODEV ends it. Any other failure
@@ -524,7 +527,7 @@ std::optional<std::span<const char>> SessionLoop::ReadToDrain() {
   // A read shorter than a header ends the drain alone too, as libfuse's EIO
   // did (CheckWhole says why none comes).
   if (!CheckWhole(*read).ok()) return std::nullopt;
-  return std::span<const char>(drain_buffer_.get(), *read);
+  return std::span(drain_buffer_).first(*read);
 }
 
 }  // namespace dcfs

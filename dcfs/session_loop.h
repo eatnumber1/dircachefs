@@ -306,9 +306,12 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // serve it), never into drain_buffer_, so a drain, which reads into
   // drain_buffer_ alone, never overwrites the bytes of a request being
   // served; and ServeNext reads into buffer_ only between serves.
-  size_t buffer_size_;
-  std::unique_ptr<char[]> buffer_;
-  std::unique_ptr<char[]> drain_buffer_;
+  // Not an absl::FixedArray, whose destructor visits each element in an
+  // unoptimized build: a second of a guest's time for these two.
+  std::unique_ptr<char[]> buffer_storage_;
+  std::unique_ptr<char[]> drain_buffer_storage_;
+  std::span<char> buffer_;
+  std::span<char> drain_buffer_;
   // Messages drained at an interruption point, to serve after the current
   // request: copies of exactly their bytes.
   std::deque<std::string> queued_;

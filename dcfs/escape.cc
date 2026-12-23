@@ -10,7 +10,7 @@ namespace dcfs {
 
 namespace {
 
-constexpr char kHexDigits[] = "0123456789abcdef";
+constexpr std::string_view kHexDigits = "0123456789abcdef";
 
 // kHexDigits has 2^4 values per digit, so one digit uses four bits.
 constexpr int kNibbleBits = 4;
@@ -40,7 +40,7 @@ std::string EscapeBytes(std::string_view bytes) {
 
 void AppendEscapedBytes(std::string_view bytes, std::string &out) {
   // Select the low hex digit using the shared digit width.
-  constexpr int kNibbleMask = (1 << kNibbleBits) - 1;
+  constexpr unsigned int kNibbleMask = (1U << kNibbleBits) - 1;
   for (char ch : bytes) {
     unsigned char c = static_cast<unsigned char>(ch);
     switch (c) {

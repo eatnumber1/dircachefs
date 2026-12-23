@@ -6,7 +6,6 @@
 
 #include <cerrno>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,6 +22,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 
 namespace dcfs {
@@ -128,7 +128,8 @@ void Forget(const Incoming &in, const ForgetRequest &r) {
   ProtocolRequest request{
       .op = Op::kForget, .ino = in.ino(), .unique = ctx.request_unique};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
-  ctx.events->CheckForgetting(ctx, fs.bookkeeping(), in.ino(), r.nlookup);
+  ctx.events->CheckForgetting(ctx, fs.bookkeeping(), in.request.header.nodeid,
+                              r.nlookup);
   fs.Forget(fr, in.node(), r.nlookup);
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
   fs.FinishSyncPoint();
@@ -424,7 +425,7 @@ void Ioctl(const Incoming &in, const FuseIoctlRequest &r) {
   }
   int ioctl_arg = 0;
   if (r.cmd == FS_IOC_SETFLAGS && r.in.size() >= sizeof(ioctl_arg)) {
-    std::memcpy(&ioctl_arg, r.in.data(), sizeof(ioctl_arg));
+    ioctl_arg = Load<int>(r.in);
   }
   Serve(in,
         {.op = Op::kIoctl,

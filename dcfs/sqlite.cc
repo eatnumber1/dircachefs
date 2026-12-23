@@ -183,7 +183,7 @@ absl::StatusOr<Statement> Statement::Prepare(Connection &db,
            << "while preparing SQL: " << sql;
   }
   RET_CHECK_NE(stmt, nullptr);
-  if (tail != sql.data() + sql.size()) {
+  if (tail != std::to_address(sql.end())) {
     // Statement::Prepare only prepares a single SQL statement.
     sqlite3_finalize(stmt);
     return InvalidArgumentErrorBuilder()

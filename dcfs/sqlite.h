@@ -4,6 +4,7 @@
 
 #include <bit>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -20,6 +21,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "dcfs/span_of.h"
 #include "sqlite3.h"
 
 // The C sqlite3 API declares a type named `sqlite3` (see <sqlite3.h>) at
@@ -206,6 +208,12 @@ class Statement {
   // owning connection (via sqlite3_db_handle). Returns OkStatus() for
   // SQLITE_OK.
   absl::Status StatusFromRc(int rc) const;
+
+  // The size of the column's text or blob, which SQLite counts in an int that
+  // is never negative (https://www.sqlite.org/c3ref/column_blob.html).
+  size_t ColumnBytes(int index) {
+    return static_cast<size_t>(sqlite3_column_bytes(stmt_, index));
+  }
 
   // ColumnInRange's error. Out of line: the success path is a compare.
   absl::Status OutOfRange(int index, int64_t value) const;
@@ -469,7 +477,7 @@ T Statement::Column(int index) {
 template <std::same_as<std::string> T>
 T Statement::Column(int index) {
   const unsigned char *text = sqlite3_column_text(stmt_, index);
-  int len = sqlite3_column_bytes(stmt_, index);
+  size_t len = ColumnBytes(index);
   if (text == nullptr) return std::string();
   return std::string(reinterpret_cast<const char *>(text), len);
 }
@@ -477,7 +485,7 @@ T Statement::Column(int index) {
 template <std::same_as<std::string_view> T>
 T Statement::Column(int index) {
   const unsigned char *text = sqlite3_column_text(stmt_, index);
-  int len = sqlite3_column_bytes(stmt_, index);
+  size_t len = ColumnBytes(index);
   if (text == nullptr) return std::string_view();
   return std::string_view(reinterpret_cast<const char *>(text), len);
 }
@@ -485,10 +493,11 @@ T Statement::Column(int index) {
 template <std::same_as<std::vector<uint8_t>> T>
 T Statement::Column(int index) {
   const void *blob = sqlite3_column_blob(stmt_, index);
-  int len = sqlite3_column_bytes(stmt_, index);
+  size_t len = ColumnBytes(index);
   if (blob == nullptr || len == 0) return std::vector<uint8_t>();
-  const uint8_t *bytes = static_cast<const uint8_t *>(blob);
-  return std::vector<uint8_t>(bytes, bytes + len);
+  std::span<const uint8_t> bytes =
+      SpanOf(static_cast<const uint8_t *>(blob), len);
+  return std::vector<uint8_t>(bytes.begin(), bytes.end());
 }
 
 template <std::integral T>

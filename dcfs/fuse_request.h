@@ -83,14 +83,14 @@ struct FuseDirEntryPlus {
   off_t off;
 };
 
-// Fills `buf` (`bufsize` bytes) with as many `entries`, in order, as fit,
+// Fills `buf` with as many `entries`, in order, as fit,
 // stopping before the first entry that would not fit, as fuse_wire's
 // DirentWriter does. Returns the number of bytes written to `buf`.
-size_t AppendDirEntries(char *buf, size_t bufsize,
+size_t AppendDirEntries(std::span<char> buf,
                         std::span<const FuseDirEntry> entries);
 
 // As AppendDirEntries, but for readdirplus.
-size_t AppendDirEntriesPlus(char *buf, size_t bufsize,
+size_t AppendDirEntriesPlus(std::span<char> buf,
                             std::span<const FuseDirEntryPlus> entries);
 
 // A FuseRequest is a decoded request that RAII owns replying to it: exactly

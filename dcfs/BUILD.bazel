@@ -21,6 +21,7 @@ tree_files()
 # checker and counter in the testonly checking build, the recorder with them
 # in the testonly recording build.
 MAIN_DEPS = [
+    ":span_of",
     ":version",
     ":backing",
     ":cache_fs_regime",
@@ -214,6 +215,7 @@ cc_library(
     deps = [
       ":protocol_events",
       ":ret_check",
+      ":span_of",
       ":status",
       "@absl//absl/algorithm:container",
       "@absl//absl/cleanup",
@@ -677,6 +679,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["syscalls_process_test.cc"],
     deps = [
+      "@absl//absl/algorithm:container",
       ":status",
       ":syscalls",
       ":backing_syscalls",
@@ -767,6 +770,8 @@ qemu_cc_test(
 
 SYSCALLS_TEST_DEPS = [
       ":backing_syscalls",
+      ":dirents",
+      ":span_of",
       ":status",
       ":syscalls",
       ":syscalls_flock",
@@ -805,6 +810,9 @@ qemu_cc_test(
     deps = [
       ":backing_fd",
       ":backing_syscalls",
+      ":dirents",
+      ":span_of",
+      "@absl//absl/status:statusor",
       ":status",
       ":syscalls",
       ":syscalls_process",
@@ -914,6 +922,8 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=sqlite3_step",
     ],
     deps = [
+      ":span_of",
+      "@absl//absl/base:nullability",
       "//dcfs/testonly:cache_rows",
       "//dcfs/testonly:wrapper_calls",
       ":backing",
@@ -1014,8 +1024,10 @@ cc_library(
       "//tools/fuse_extract:__pkg__",
     ],
     deps = [
+      ":span_of",
       ":status",
       ":linux_uapi_fuse",
+      "@absl//absl/algorithm:container",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -1031,6 +1043,7 @@ cc_test(
     srcs = ["fuse_wire_test.cc"],
     deps = [
       ":fuse_wire",
+      ":span_of",
       ":status",
       ":linux_uapi_fuse",
       "//dcfs/testonly:fuse_wire_cases",
@@ -1254,6 +1267,7 @@ qemu_cc_test(
     deps = [
       ":backing",
       ":fuse_request",
+      ":span_of",
       ":fuse_wire",
       ":linux_uapi_fuse",
       ":status",
@@ -1316,6 +1330,7 @@ cc_library(
       ":fuse_wire",
       ":metadata_cache",
       ":ret_check",
+      ":span_of",
       ":status",
       "@absl//absl/functional:overload",
       "@absl//absl/log",
@@ -1941,6 +1956,8 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=poll",
     ],
     deps = [
+      ":span_of",
+      "@absl//absl/algorithm:container",
       ":fuse_init_policy",
       ":fuse_request",
       ":fuse_wire",
@@ -2070,6 +2087,7 @@ cc_library(
     deps = [
       ":device_id",
       ":mount_fds",
+      ":span_of",
       ":status",
       ":syscalls",
       ":backing_syscalls",
@@ -3275,6 +3293,7 @@ cc_library(
     deps = [
       ":device_id",
       ":ret_check",
+      ":span_of",
       ":schema",
       ":sql_statements",
       ":sqlite",
@@ -3297,6 +3316,7 @@ qemu_cc_test(
     deps = [
       ":backing_syscalls",
       ":device_id",
+      ":span_of",
       ":fusectl",
       ":held_mounts",
       ":migrate",
@@ -3353,6 +3373,7 @@ cc_library(
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
     deps = [
+      ":span_of",
       ":backing",
       ":fuse_init_policy",
       ":fuse_request",
@@ -3697,6 +3718,7 @@ wrapped_qemu_cc_test(
         ("vdc", "ext4", "32M"),
     ],
     deps = [
+      ":span_of",
       "//dcfs/testonly:wrapper_calls",
       ":backing",
       ":clone_source",
@@ -4195,6 +4217,7 @@ cc_test(
     timeout = "short",
     srcs = ["kernel_written_test.cc"],
     deps = [
+        ":dirents",
         ":syscalls",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
@@ -4213,6 +4236,7 @@ cc_test(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
+        ":span_of",
         ":syscalls_process",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",

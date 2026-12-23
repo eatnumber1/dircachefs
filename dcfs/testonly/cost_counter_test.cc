@@ -10,11 +10,14 @@
 #include <cerrno>
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/functional/function_ref.h"
 #include "absl/random/random.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -26,6 +29,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -177,10 +181,23 @@ absl::StatusOr<std::vector<std::string>> DirectoryEvents(
   alignas(inotify_event) char buf[kEventBufferBytes];
   ASSIGN_OR_RETURN(size_t n, BackingRead(inotify, buf, sizeof(buf)));
   std::vector<std::string> events;
-  for (size_t at = 0; at < n;) {
-    const auto *event = reinterpret_cast<const inotify_event *>(buf + at);
-    events.push_back(absl::StrCat(event->mask, " ", event->name));
-    at += sizeof(inotify_event) + event->len;
+  for (std::span<const char> rest = std::span(buf).first(n); !rest.empty();) {
+    if (rest.size() < sizeof(inotify_event)) {
+      return absl::DataLossError("inotify: half an event");
+    }
+    auto event = Load<inotify_event>(rest);
+    rest = rest.subspan(sizeof(inotify_event));
+    if (event.len > rest.size()) {
+      return absl::DataLossError("inotify: a name that does not fit");
+    }
+    // The name of an entry of the watched directory, NUL-terminated.
+    std::string_view name(rest.data(), event.len);
+    size_t end = name.find('\0');
+    if (end == std::string_view::npos) {
+      return absl::DataLossError("inotify: a name without its NUL");
+    }
+    events.push_back(absl::StrCat(event.mask, " ", name.substr(0, end)));
+    rest = rest.subspan(event.len);
   }
   return events;
 }

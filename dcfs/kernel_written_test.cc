@@ -5,13 +5,15 @@
 // a missing annotation is a report and a failed test; in every other build
 // the tests check the same results.
 #include <fcntl.h>
-#include <sys/types.h>
 
 #include <cstddef>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
+#include "dcfs/dirents.h"
 #include "dcfs/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -33,13 +35,11 @@ TEST(KernelWrittenTest, Getdents64FillsTheRecordsItReturns) {
   ASSERT_THAT(nb, IsOk());
   ASSERT_GT(*nb, 0);
   std::vector<std::string> names;
-  for (ssize_t at = 0; at < *nb;) {
-    const auto *record =
-        reinterpret_cast<const syscalls::linux_dirent64 *>(buffer + at);
-    names.emplace_back(record->d_name);
-    ASSERT_GT(record->d_reclen, 0);
-    at += record->d_reclen;
-  }
+  // The walk branches on every record's length and on its name's bytes.
+  ASSERT_THAT(ForEachDirentName(
+                  std::span<const char>(buffer).first(static_cast<size_t>(*nb)),
+                  [&](std::string_view name) { names.emplace_back(name); }),
+              IsOk());
   EXPECT_THAT(names, Contains("status"));
 }
 

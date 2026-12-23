@@ -11,12 +11,9 @@
 #include <linux/stat.h>
 #include <sys/stat.h>
 
-#include <cstddef>
-#include <cstdint>
 #include <cstdlib>
 #include <random>
 #include <ranges>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,6 +35,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -63,11 +61,7 @@ inline struct statx StatPath(const std::string &path) {
 // setxattr(2) of a string value on `path`.
 inline absl::Status SetUserXattr(const std::string &path, std::string_view name,
                                  std::string_view value) {
-  return BackingSetxattr(
-      path, name,
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(value.data()),
-                               value.size()),
-      0);
+  return BackingSetxattr(path, name, BlobOf(value), 0);
 }
 
 inline void WriteFixtureFile(const std::string &path,

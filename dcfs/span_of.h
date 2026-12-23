@@ -10,7 +10,9 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <span>
+#include <string_view>
 #include <type_traits>
 
 #include "absl/base/nullability.h"
@@ -28,6 +30,14 @@ std::span<T> SpanOf(T *absl_nullable data, size_t size) {
 #pragma clang unsafe_buffer_usage begin
   return std::span<T>(data, size);
 #pragma clang unsafe_buffer_usage end
+}
+
+// The bytes of `text` as uint8_t, which is what an extended attribute's value
+// is set from and a BLOB column is bound from: a STRICT table refuses a TEXT
+// value for it, so it takes Statement::Bind's span overload, not the
+// string_view one.
+inline std::span<const uint8_t> BlobOf(std::string_view text) {
+  return SpanOf(reinterpret_cast<const uint8_t *>(text.data()), text.size());
 }
 
 // What a T read from the first sizeof(T) bytes of `bytes` is. The bytes may

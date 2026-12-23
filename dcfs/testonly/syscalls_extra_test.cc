@@ -25,6 +25,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -58,6 +59,11 @@ TEST(SyscallsExtraTest, PersonalityReadsAndSetsTheFlags) {
   EXPECT_EQ(restored, before);
 }
 
+// The address one past the start of a mapping, which is no page's.
+void *SecondByteOf(void *mapping) {
+  return &SpanOf(static_cast<std::byte *>(mapping), 2)[1];
+}
+
 // A mapping of /dev/zero is put through madvise, mprotect and mremap, and a
 // shared one through remap_file_pages; an advice, a protection of an address
 // that is not a page's, a new length of zero and a remap of a private mapping
@@ -74,9 +80,8 @@ TEST(SyscallsExtraTest, MadviseMprotectMremapAndRemapFilePages) {
   EXPECT_EQ(StatusToErrno(Madvise(mapped, 2 * page, -1)), EINVAL);
   EXPECT_EQ(StatusToErrno(RemapFilePages(mapped, page, 1)), EINVAL);
   EXPECT_THAT(Mprotect(mapped, 2 * page, PROT_READ), IsOk());
-  EXPECT_EQ(
-      StatusToErrno(Mprotect(static_cast<char *>(mapped) + 1, page, PROT_READ)),
-      EINVAL);
+  EXPECT_EQ(StatusToErrno(Mprotect(SecondByteOf(mapped), page, PROT_READ)),
+            EINVAL);
   EXPECT_EQ(StatusToErrno(Mremap(mapped, 2 * page, 0).status()), EINVAL);
   ASSERT_OK_AND_ASSIGN(void *moved, Mremap(mapped, 2 * page, page));
   EXPECT_THAT(syscalls::munmap(moved, page), IsOk());
@@ -106,8 +111,7 @@ TEST(SyscallsExtraTest, MadviseDontForkLeavesTheRangeOutOfAChild) {
   ASSERT_OK_AND_ASSIGN(void *map,
                        syscalls::mmap(nullptr, kPage, PROT_READ | PROT_WRITE,
                                       MAP_SHARED, zero, 0));
-  EXPECT_EQ(StatusToErrno(MadviseDontFork(static_cast<char *>(map) + 1, 1)),
-            EINVAL);
+  EXPECT_EQ(StatusToErrno(MadviseDontFork(SecondByteOf(map), 1)), EINVAL);
   ASSERT_THAT(MadviseDontFork(map, kPage), IsOk());
   ASSERT_OK_AND_ASSIGN(pid_t pid, syscalls::fork());
   if (pid == 0) {

@@ -10,7 +10,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <string>
 #include <utility>
@@ -23,6 +22,7 @@
 #include "absl/status/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/fuse_wire.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -73,7 +73,7 @@ TEST(AppendDirEntriesTest, FitsEverythingWhenBufferIsLargeEnough) {
     three_entries += KernelDirentSize(entry.name.size());
   }
   std::vector<char> buf(three_entries);
-  size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntries(buf, entries);
   EXPECT_EQ(used, three_entries);
 }
 
@@ -86,7 +86,7 @@ TEST(AppendDirEntriesTest, StopsBeforeAnEntryThatDoesNotFit) {
 
   // Room for exactly the first entry, and nothing more.
   std::vector<char> buf(one_entry);
-  size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntries(buf, entries);
   EXPECT_EQ(used, one_entry);
 }
 
@@ -94,7 +94,7 @@ TEST(AppendDirEntriesTest, ZeroSizeBufferYieldsNothing) {
   std::vector<FuseDirEntry> entries = {
       {.name = "x", .stbuf = MakeStat(1, S_IFREG), .off = 1},
   };
-  EXPECT_EQ(AppendDirEntries(nullptr, 0, entries), 0);
+  EXPECT_EQ(AppendDirEntries({}, entries), 0);
 }
 
 TEST(AppendDirEntriesPlusTest, FitsEverythingWhenBufferIsLargeEnough) {
@@ -107,7 +107,7 @@ TEST(AppendDirEntriesPlusTest, FitsEverythingWhenBufferIsLargeEnough) {
     two_entries += KernelDirentPlusSize(entry.name.size());
   }
   std::vector<char> buf(two_entries);
-  size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntriesPlus(buf, entries);
   EXPECT_EQ(used, two_entries);
 }
 
@@ -119,7 +119,7 @@ TEST(AppendDirEntriesPlusTest, StopsBeforeAnEntryThatDoesNotFit) {
   size_t one_entry = KernelDirentPlusSize(entries[0].name.size());
 
   std::vector<char> buf(one_entry);
-  size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntriesPlus(buf, entries);
   EXPECT_EQ(used, one_entry);
 }
 
@@ -151,8 +151,8 @@ class Capture final : public ReplySink {
     // fuse_out_header: len, error, unique.
     constexpr size_t kErrorOffset = sizeof(uint32_t);
     Written written;
-    std::memcpy(&written.error, message.data() + kErrorOffset,
-                sizeof(written.error));
+    written.error = Load<decltype(written.error)>(
+        std::span<const char>(message).subspan(kErrorOffset));
     written.body = message.substr(kFuseOutHeaderSize);
     messages.push_back(std::move(written));
     return absl::OkStatus();

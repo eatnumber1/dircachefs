@@ -8,7 +8,6 @@
 #include <sys/types.h>
 #include <sys/un.h>
 
-#include <cstring>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -84,7 +83,7 @@ absl::StatusOr<FileDescriptor> BoundUnixDatagramSocket(std::string_view path) {
     return absl::InvalidArgumentError(
         absl::StrCat("socket path too long: ", path));
   }
-  std::memcpy(address.sun_path, path.data(), path.size());
+  path.copy(address.sun_path, path.size());
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::socket(AF_UNIX, SOCK_DGRAM, 0));
   RETURN_IF_ERROR(syscalls::bind(
       fd, reinterpret_cast<const sockaddr &>(address), sizeof(address)));

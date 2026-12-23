@@ -202,6 +202,13 @@ add its row here.
 | `bench/dcfs_bench.cc` | `ok = ok && q.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&` | the restart after the SIGKILL fails only if the recovery itself fails, which is the finding the benchmark exists to report and no guest provokes |
 | `bench/dcfs_bench.cc` | `if (!StartDcfs("memory", Cfg().src, {})) {` | StartDcfs failing for BM_Memory's own instance: the failure of the daemon's start, as above |
 | `bench/dcfs_bench.cc` | `if (BenchSkipWithoutRss(state, rss0)) return;` | the daemon has just mounted, so its status file has a VmRSS line; the skip itself is tested in bench_error_reporter_test (NoResidentSetSkipsWithAnErrorThatSaysSo) and the parse in bench_process_test |
+| `bench/dcfs_bench.cc` | `ASSIGN_OR_RETURN(ssize_t n,` | getdents64 of a directory the benchmark has just opened fails only on an I/O error, which no guest of the benchmark provokes |
+| `bench/dcfs_bench.cc` | `RETURN_IF_ERROR(ForEachDirentName(` | no kernel writes a record that does not fit; the walk's errors are tested in dirents_test |
+| `bench/dcfs_bench.cc` | `if (!read.ok()) {` | ForEachEntry failed: the two errors above |
+| `bench/dcfs_bench.cc` | `state.SkipWithError(absl::StrCat("getdents64: ", read));` | ForEachEntry failed: the two errors above |
+| `tools/stage.cc` | `RETURN_IF_ERROR(ForEachDirentName(` | no kernel writes a record that does not fit; the walk's errors are tested in dirents_test |
+| `tools/trim_disk_cache.cc` | `RETURN_IF_ERROR(ForEachDirentName(` | no kernel writes a record that does not fit; the walk's errors are tested in dirents_test |
+| `dcfs/migrate.cc` | `if (!reset.ok()) value = std::move(reset);` | sqlite3_reset(3) repeats the error of the statement's last step, and the step before it gave the row; the RETURN_IF_ERROR it replaces had the same untaken branch |
 | `tools/unchanged_lines_main.cc` | `ASSIGN_OR_RETURN(` | the error branch of each macro has no input: the environment is /proc/self/environ (as in weakens_main.cc), and once the diff of BASE..HEAD succeeded the greps at HEAD and the spawn of git fail only on resource exhaustion; the failures that can be caused (no git on the path, a bad revision, no such workspace, a bad argument) are tested in unchanged_lines_test |
 | `tools/unchanged_lines_main.cc` | `if (run.wait_status == 0 \|\| (grep && run.wait_status == kExitedWithOne)) {` | the third operand is git grep exiting with a status other than 0 and 1, which only a bad pattern or a corrupt repository gives; a bad revision (git diff) and no match (exit 1) are tested |
 | `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,` | open(2) of /proc/self/environ fails only without procfs, which the guest and the host have; the error branch of the macro has no input |

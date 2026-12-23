@@ -13,12 +13,17 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdlib.h>
 
+#include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <span>
 #include <string>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -374,15 +379,16 @@ TEST(SyscallsProcessTest, WaitpidOfNoChildIsEchild) {
 }
 
 TEST(SyscallsProcessTest, SchedSetaffinityOfSelfIsOk) {
-  cpu_set_t mask;
-  CPU_ZERO(&mask);
-  CPU_SET(0, &mask);
+  // CPU 0 alone: the lowest bit of a set's first word (sched_setaffinity(2)'s
+  // bit mask, an array of unsigned long).
+  constexpr size_t kWords = sizeof(cpu_set_t) / sizeof(uint64_t);
+  auto mask =
+      std::bit_cast<cpu_set_t>(std::array<uint64_t, kWords>{uint64_t{1}});
   EXPECT_THAT(syscalls::sched_setaffinity(0, mask), IsOk());
 }
 
 TEST(SyscallsProcessTest, SchedSetaffinityWithAnEmptyMaskIsEinval) {
-  cpu_set_t mask;
-  CPU_ZERO(&mask);
+  cpu_set_t mask = {};
   absl::Status rc = syscalls::sched_setaffinity(0, mask);
   EXPECT_EQ(StatusToErrno(rc), EINVAL);
 }
@@ -432,8 +438,9 @@ TEST(SyscallsProcessTest, ConnectReachesABoundSocketAndKeepsErrors) {
   sockaddr_un address = {};
   address.sun_family = AF_UNIX;
   std::string name = absl::StrCat("dcfs-connect-test-", syscalls::getpid());
-  name.copy(address.sun_path + 1, name.size());
-  socklen_t length = offsetof(sockaddr_un, sun_path) + 1 + name.size();
+  absl::c_copy(name, std::span(address.sun_path).subspan(1).begin());
+  auto length =
+      static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + 1 + name.size());
   const sockaddr &generic = reinterpret_cast<const sockaddr &>(address);
   ASSERT_OK_AND_ASSIGN(FileDescriptor sender,
                        syscalls::socket(AF_UNIX, SOCK_DGRAM, 0));

@@ -7,8 +7,10 @@
 // (//dcfs:trace_fault_skip_mark_unknown_test) must reject the trace at that
 // phase 1.
 
-#include <cstring>
+#include <string_view>
 
+#include "absl/strings/match.h"
+#include "absl/strings/string_view.h"
 #include "dcfs/testonly/wrapper_calls.h"
 #include "sqlite3.h"
 
@@ -25,11 +27,11 @@ int __wrap_sqlite3_step(sqlite3_stmt *stmt) {
           "__dcfs_wrapper_calls_"
           "sqlite3_step"){dcfs::WrapperScope::kScenario, ""};
   calls.Fired();
-  char *sql = sqlite3_expanded_sql(stmt);
-  const bool skip = sql != nullptr &&
-                    std::strncmp(sql, "INSERT INTO dentries", 20) == 0 &&
-                    std::strstr(sql, "'unknown'") != nullptr;
-  sqlite3_free(sql);
+  char *expanded = sqlite3_expanded_sql(stmt);
+  std::string_view sql = absl::NullSafeStringView(expanded);
+  const bool skip = sql.starts_with("INSERT INTO dentries") &&
+                    absl::StrContains(sql, "'unknown'");
+  sqlite3_free(expanded);
   if (skip) return SQLITE_DONE;
   return __real_sqlite3_step(stmt);
 }

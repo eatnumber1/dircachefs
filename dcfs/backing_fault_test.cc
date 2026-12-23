@@ -38,12 +38,12 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
@@ -71,6 +71,7 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -316,13 +317,9 @@ ssize_t __wrap_getxattr(const char *path, const char *name, void *value,
             "__dcfs_wrapper_calls_"
             "getxattr"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    EXPECT_THAT(dcfs::BackingSetxattr(
-                    path, name,
-                    std::span<const uint8_t>(
-                        reinterpret_cast<const uint8_t *>(st.grow_value.data()),
-                        st.grow_value.size()),
-                    0),
-                ::absl_testing::IsOk())
+    EXPECT_THAT(
+        dcfs::BackingSetxattr(path, name, dcfs::BlobOf(st.grow_value), 0),
+        ::absl_testing::IsOk())
         << "test setup: setxattr to grow " << name;
   }
   return rc;
@@ -341,13 +338,8 @@ ssize_t __wrap_listxattr(const char *path, char *list, size_t size) {
             "__dcfs_wrapper_calls_"
             "listxattr"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    const std::string value = "v";
     EXPECT_THAT(
-        dcfs::BackingSetxattr(
-            path, st.grow_new_name,
-            std::span<const uint8_t>(
-                reinterpret_cast<const uint8_t *>(value.data()), value.size()),
-            0),
+        dcfs::BackingSetxattr(path, st.grow_new_name, dcfs::BlobOf("v"), 0),
         ::absl_testing::IsOk())
         << "test setup: setxattr to grow the list failed";
   }
@@ -517,8 +509,9 @@ int __wrap_capset(cap_user_header_t header, cap_user_data_t data) {
   calls.Fired();
   // The second word holds capabilities 32 to 63 (_LINUX_CAPABILITY_VERSION_3).
   constexpr int kBitsPerWord = 32;
+  auto words = dcfs::SpanOf(data, _LINUX_CAPABILITY_U32S_3);
   st.capset_effective.push_back(dcfs::CapabilitySet::FromKernel(
-      data[0].effective | (uint64_t{data[1].effective} << kBitsPerWord)));
+      words[0].effective | (uint64_t{words[1].effective} << kBitsPerWord)));
   if (st.capset_calls_before_errno > 0) {
     --st.capset_calls_before_errno;
     return __real_capset(header, data);
@@ -551,11 +544,7 @@ class BackingFaultTest : public ::testing::Test {
   std::string ProcPath() const { return ProcFdPath(file_fd_); }
 
   absl::Status SetXattr(std::string_view name, std::string_view value) {
-    return BackingFsetxattr(
-        file_fd_, name,
-        std::span<const uint8_t>(
-            reinterpret_cast<const uint8_t *>(value.data()), value.size()),
-        0);
+    return BackingFsetxattr(file_fd_, name, BlobOf(value), 0);
   }
 
   FileDescriptor tmpdir_fd_;
@@ -866,23 +855,18 @@ class WritesAtFlush final : public absl::LogSink {
   std::string lines_;
 };
 
-class WritesAtStaticDestruction {
- public:
-  explicit WritesAtStaticDestruction(FileDescriptor file)
-      : file_(std::move(file)) {}
-  WritesAtStaticDestruction(const WritesAtStaticDestruction &) = delete;
-  WritesAtStaticDestruction &operator=(const WritesAtStaticDestruction &) =
-      delete;
-  WritesAtStaticDestruction(WritesAtStaticDestruction &&) = delete;
-  WritesAtStaticDestruction &operator=(WritesAtStaticDestruction &&) = delete;
-  ~WritesAtStaticDestruction() {
-    constexpr std::string_view kText = "static destructors ran\n";
-    BackingWrite(file_, kText.data(), kText.size()).status().IgnoreError();
-  }
+// Where WriteAtStaticDestruction writes, in the child.
+const FileDescriptor *absl_nullable g_static_destruction_marker = nullptr;
 
- private:
-  FileDescriptor file_;
-};
+// Run by std::exit where a static object's destructor would be: it destroys
+// those objects and calls the functions std::atexit was given in one reverse
+// order (C++23 [support.start.term]), and std::_Exit and _exit(2) do neither.
+void WriteAtStaticDestruction() {
+  constexpr std::string_view kText = "static destructors ran\n";
+  BackingWrite(*g_static_destruction_marker, kText.data(), kText.size())
+      .status()
+      .IgnoreError();
+}
 
 // The exit statuses of the child `ExpectsAnExitAtOnce` runs when its body
 // returns (the failed restore must never let it), and when its two files
@@ -922,7 +906,8 @@ void ExpectsAnExitAtOnce(const FileDescriptor &dir,
         BackingOpenat(dir, kMarker, O_CREAT | O_WRONLY | O_TRUNC, kFileMode);
     if (!log_file.ok() || !marker_file.ok()) syscalls::_exit(kNoFiles);
     WritesAtFlush log(*std::move(log_file));
-    static WritesAtStaticDestruction marker(*std::move(marker_file));
+    g_static_destruction_marker = &*marker_file;
+    if (std::atexit(WriteAtStaticDestruction) != 0) syscalls::_exit(kNoFiles);
     body();
     syscalls::_exit(kBodyReturned);
   }
@@ -1097,9 +1082,8 @@ TEST_F(BackingFaultTest,
   capability.data[0].permitted = 1U << CAP_NET_RAW;
   ASSERT_THAT(
       BackingFsetxattr(file_fd_, "security.capability",
-                       std::span<const uint8_t>(
-                           reinterpret_cast<const uint8_t *>(&capability),
-                           sizeof(capability)),
+                       SpanOf(reinterpret_cast<const uint8_t *>(&capability),
+                              sizeof(capability)),
                        0),
       IsOk());
   EXPECT_THAT(RemoveXattrFd(Credentials{.uid = kNonRootCaller,

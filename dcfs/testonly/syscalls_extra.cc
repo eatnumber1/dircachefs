@@ -19,7 +19,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <string>
 #include <string_view>
@@ -32,6 +31,7 @@
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/fd_raw.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
 
@@ -216,6 +216,15 @@ absl::StatusOr<FileDescriptor> MemfdCreate(std::string_view name,
   return FdAccess::Wrap(fd);
 }
 
+namespace {
+
+// The `size` bytes of data after `header` in its control buffer (cmsg(3)).
+std::span<char> ControlData(struct cmsghdr &header, size_t size) {
+  return SpanOf(reinterpret_cast<char *>(CMSG_DATA(&header)), size);
+}
+
+}  // namespace
+
 absl::StatusOr<ReceivedMessage> Recvmsg(const FileDescriptor &socket,
                                         std::span<std::byte> buffer,
                                         size_t max_fds) {
@@ -238,11 +247,10 @@ absl::StatusOr<ReceivedMessage> Recvmsg(const FileDescriptor &socket,
     if (header->cmsg_level != SOL_SOCKET || header->cmsg_type != SCM_RIGHTS) {
       continue;
     }
-    size_t count_fds = (header->cmsg_len - CMSG_LEN(0)) / sizeof(int);
-    for (size_t i = 0; i < count_fds; ++i) {
-      int fd = -1;
-      std::memcpy(&fd, CMSG_DATA(header) + (i * sizeof(int)), sizeof fd);
-      received.fds.push_back(FdAccess::Wrap(fd));
+    std::span<const char> data =
+        ControlData(*header, header->cmsg_len - CMSG_LEN(0));
+    for (; data.size() >= sizeof(int); data = data.subspan(sizeof(int))) {
+      received.fds.push_back(FdAccess::Wrap(Load<int>(data)));
     }
   }
   // Owned already, so that a refusal closes them. The control buffer is
@@ -274,9 +282,10 @@ absl::StatusOr<size_t> Sendmsg(const FileDescriptor &socket,
     header->cmsg_level = SOL_SOCKET;
     header->cmsg_type = SCM_RIGHTS;
     header->cmsg_len = CMSG_LEN(fds.size() * sizeof(int));
-    for (size_t i = 0; i < fds.size(); ++i) {
-      int fd = FdAccess::Get(*fds[i]);
-      std::memcpy(CMSG_DATA(header) + (i * sizeof(int)), &fd, sizeof fd);
+    std::span<char> room = ControlData(*header, fds.size() * sizeof(int));
+    for (const FileDescriptor *fd : fds) {
+      Store(room, FdAccess::Get(*fd));
+      room = room.subspan(sizeof(int));
     }
   }
   ssize_t count = ::sendmsg(FdAccess::Get(socket), &message, MSG_NOSIGNAL);
@@ -302,7 +311,7 @@ absl::StatusOr<sockaddr_un> UnixAddress(std::string_view path) {
     return absl::InvalidArgumentError(
         absl::StrCat("socket path too long: ", EscapeBytes(path)));
   }
-  std::memcpy(address.sun_path, path.data(), path.size());
+  path.copy(address.sun_path, path.size());
   return address;
 }
 

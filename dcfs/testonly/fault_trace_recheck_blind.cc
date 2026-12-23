@@ -11,12 +11,12 @@
 #include <linux/fs.h>
 
 #include <cstddef>
-#include <cstring>
 #include <string>
 #include <string_view>
 
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 
 namespace dcfs {
 
@@ -40,10 +40,9 @@ absl::StatusOr<std::string> WrapIoctlFd(const FileDescriptor &fd,
   if (cmd != FS_IOC_GETFLAGS || !out.ok() || out->size() < sizeof(int)) {
     return out;
   }
-  int flags = 0;
-  std::memcpy(&flags, out->data(), sizeof(flags));
+  int flags = Load<int>(*out);
   flags &= ~FS_IMMUTABLE_FL;
-  std::memcpy(out->data(), &flags, sizeof(flags));
+  Store(*out, flags);
   return out;
 }
 

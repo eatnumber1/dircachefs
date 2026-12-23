@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <string_view>
 
 namespace dcfs {
@@ -45,7 +46,7 @@ consteval FixedString<N + M> operator+(const FixedString<N> &left,
                                        const FixedString<M> &right) {
   FixedString<N + M> joined;
   std::copy_n(left.chars, N, joined.chars);
-  std::copy_n(right.chars, M + 1, joined.chars + N);
+  std::copy_n(right.chars, M + 1, std::span(joined.chars).subspan(N).begin());
   return joined;
 }
 

@@ -2,12 +2,12 @@
 #ifndef DCFS_TESTONLY_ERROR_LINES_H_
 #define DCFS_TESTONLY_ERROR_LINES_H_
 
-#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/strings/str_split.h"
 
 namespace dcfs {
@@ -22,8 +22,8 @@ inline bool HasErrorPrefix(std::string_view line) {
       line[kDateDigits + 1] != ' ') {
     return false;
   }
-  return std::all_of(line.begin() + 1, line.begin() + 1 + kDateDigits,
-                     [](char c) { return c >= '0' && c <= '9'; });
+  return absl::c_all_of(line.substr(1, kDateDigits),
+                        [](char c) { return c >= '0' && c <= '9'; });
 }
 
 // The lines of a daemon's log that carry the error severity prefix.

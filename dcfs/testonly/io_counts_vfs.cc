@@ -7,6 +7,10 @@
 // --wrap list, dcfs/BUILD.bazel).
 #include <sqlite3.h>
 
+#include <cstddef>
+#include <span>
+
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/io_counts.h"
 #include "dcfs/testonly/io_counts_internal.h"
 
@@ -150,7 +154,12 @@ int Open(sqlite3_vfs * /*vfs*/, FileName name, sqlite3_file *file, int flags,
          int *out_flags) {
   IoCountsMute mute;
   CountedFile *counted = reinterpret_cast<CountedFile *>(file);
-  counted->real = reinterpret_cast<sqlite3_file *>(counted + 1);
+  // SQLite hands over the shim's szOsFile bytes (Install).
+  std::span<char> room =
+      SpanOf(reinterpret_cast<char *>(file),
+             sizeof(CountedFile) + static_cast<size_t>(g_real->szOsFile));
+  void *after_counted = room.subspan(sizeof(CountedFile)).data();
+  counted->real = static_cast<sqlite3_file *>(after_counted);
   counted->base.pMethods = nullptr;
   int rc = g_real->xOpen(g_real, name, counted->real, flags, out_flags);
   if (rc == SQLITE_OK) counted->base.pMethods = &kMethods;

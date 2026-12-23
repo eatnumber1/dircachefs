@@ -303,10 +303,14 @@ absl::StatusOr<Names> XattrNames(const FileDescriptor &fd) {
   Names names;
   if (sized.length == 0) return names;
   ASSIGN_OR_RETURN(XattrBytes list, ListXattrsFdSized(fd, sized.length));
-  for (size_t at = 0; at < list.bytes.size();) {
-    std::string_view name(list.bytes.data() + at);
-    names.emplace(name);
-    at += name.size() + 1;
+  // Each name is followed by a NUL (listxattr(2)).
+  for (std::string_view rest = list.bytes; !rest.empty();) {
+    size_t end = rest.find('\0');
+    if (end == std::string_view::npos) {
+      return absl::DataLossError("listxattr: a name without its NUL");
+    }
+    names.emplace(rest.substr(0, end));
+    rest.remove_prefix(end + 1);
   }
   return names;
 }

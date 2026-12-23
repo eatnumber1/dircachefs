@@ -28,7 +28,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <deque>
 #include <optional>
 #include <span>
@@ -38,6 +37,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/functional/any_invocable.h"
@@ -60,6 +60,7 @@
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/session_loop.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -172,7 +173,7 @@ class FakeSource final : public MessageSource {
       return ProducedErrnoToStatus(EAGAIN, "an empty device");
     }
     EXPECT_LE(request.size(), buffer.size());
-    std::memcpy(buffer.data(), request.data(), request.size());
+    absl::c_copy(request, buffer.begin());
     return request.size();
   }
 
@@ -187,12 +188,15 @@ constexpr uint64_t kInterruptBit = 1;
 
 // Records a message SessionLoop writes, as writev(2) of the device takes
 // it: its count of bytes, or -1 and errno.
-ssize_t FakeWritev(struct iovec *iov, int count, Script *script) {
+ssize_t FakeWritev(std::span<const struct iovec> parts, Script *script) {
   ssize_t total = 0;
-  for (int i = 0; i < count; ++i) total += static_cast<ssize_t>(iov[i].iov_len);
-  struct fuse_out_header out{};
-  EXPECT_GE(iov[0].iov_len, sizeof(out));
-  std::memcpy(&out, iov[0].iov_base, sizeof(out));
+  for (const struct iovec &part : parts) {
+    total += static_cast<ssize_t>(part.iov_len);
+  }
+  const struct iovec &first = parts.front();
+  EXPECT_GE(first.iov_len, sizeof(struct fuse_out_header));
+  auto out = Load<struct fuse_out_header>(
+      SpanOf(static_cast<const char *>(first.iov_base), first.iov_len));
   // A notification is the one write of unique 0 (include/uapi/linux/fuse.h).
   if (out.unique == 0) {
     script->events.emplace_back("notify");
@@ -230,9 +234,7 @@ class ScriptSink final : public ReplySink {
  public:
   explicit ScriptSink(Script &script) : script_(script) {}
   absl::Status Write(std::span<const struct iovec> parts) override {
-    // FakeWritev reads the parts only; it takes them as writev(2) does.
-    std::vector<struct iovec> copy(parts.begin(), parts.end());
-    if (FakeWritev(copy.data(), static_cast<int>(copy.size()), &script_) < 0) {
+    if (FakeWritev(parts, &script_) < 0) {
       return ErrnoToStatus(errno, "fake device write");
     }
     return absl::OkStatus();
@@ -366,8 +368,7 @@ std::string LookupMessage(uint64_t unique, std::string_view name) {
 
 // `message` with its header's len set to `len`.
 std::string WithLen(std::string message, uint32_t len) {
-  std::memcpy(message.data() + offsetof(struct fuse_in_header, len), &len,
-              sizeof(len));
+  Store(std::span(message).subspan(offsetof(struct fuse_in_header, len)), len);
   return message;
 }
 
@@ -376,8 +377,9 @@ std::string WithLen(std::string message, uint32_t len) {
 // so that only the field makes the decoder refuse it.
 std::string WithAnExtension(std::string message) {
   constexpr uint16_t kOneUnit = 1;
-  std::memcpy(message.data() + offsetof(struct fuse_in_header, total_extlen),
-              &kOneUnit, sizeof(kOneUnit));
+  Store(
+      std::span(message).subspan(offsetof(struct fuse_in_header, total_extlen)),
+      kOneUnit);
   return message;
 }
 
@@ -730,7 +732,7 @@ TEST(SessionLoopOnInitTest, NeverRunsForAnInitTheDecoderRefuses) {
 // with its own version, for a second INIT (lib/fuse_lowlevel.c:_do_init,
 // libfuse 3.18.2), and refused a lower one without ending the session.
 TEST(SessionLoopOnInitTest, AnInitOfAnotherMajorLeavesNoInitAnswered) {
-  for (uint32_t major : {FUSE_KERNEL_VERSION - 1, FUSE_KERNEL_VERSION + 1}) {
+  for (uint32_t major : {FUSE_KERNEL_VERSION - 1U, FUSE_KERNEL_VERSION + 1U}) {
     SCOPED_TRACE(major);
     Script script;
     script.requests = {InitRequest(kInitUnique, major),

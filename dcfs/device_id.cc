@@ -8,9 +8,10 @@
 #include <sys/statfs.h>
 #include <sys/vfs.h>
 
-#include <algorithm>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -49,10 +50,10 @@ absl::StatusOr<DeviceId> DeviceId::Parse(std::string_view data) {
   }
 
   DeviceId id;
-  std::copy(data.begin(), data.begin() + 16, id.uuid.begin());
+  absl::c_copy(std::span(data).first(16), id.uuid.begin());
 
   uint64_t subvol_id = 0;
-  for (int i = 0; i < 8; ++i) {
+  for (size_t i = 0; i < 8; ++i) {
     subvol_id |= static_cast<uint64_t>(static_cast<uint8_t>(data[16 + i]))
                  << (8 * i);
   }
