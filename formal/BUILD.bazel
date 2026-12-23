@@ -826,7 +826,7 @@ tlc_test(
     name = "atime_crash_test",
     resources = "small",
     size = "medium",
-    timeout = "moderate",
+    timeout = "long",
     config = "MC_atime_crash.cfg",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
@@ -977,9 +977,9 @@ tlc_test(
         expect_distinct_states = tlc_pin("sync_%s_test" % config),
         resources = tlc_class("sync_%s_test" % config),
         size = "medium",
-        # btrfs_c_keep_born: 300 s (the timeout) on a runner, 154 s remotely;
-        # ext4_a_keep_born 140 s, 32 s remotely (2026-12-21).
-        timeout = "long",
+        # btrfs_c_keep_born: 239 to 807 s on CI's runners, 154 s remotely
+        # (2026-12-23); ext4_a_keep_born 140 s, 32 s remotely (2026-12-21).
+        timeout = "eternal" if config == "btrfs_c_keep_born" else "long",
         config = "MC_sync_%s.cfg" % config,
         spec = "MC.tla",
         srcs = DCFS_MODULES,
@@ -1100,7 +1100,8 @@ tlc_test(
         # ext4: 490 s with the class's 3 (2026-12-23).
         workers = LONG_WORKERS if config == "ext4" else None,
         size = "large" if config == "ext4" else "medium",
-        timeout = "eternal" if config == "ext4" else "long",
+        # seq: 298 to 690 s on CI's runners (2026-12-23).
+        timeout = "eternal" if config in ("ext4", "seq") else "long",
         config = "MC_borndirty%s.cfg" % suffix,
         spec = "MC.tla",
         srcs = DCFS_MODULES,

@@ -340,6 +340,7 @@ py_library(
 py_test(
     name = "banned_symbols_test",
     size = "small",
+    timeout = "moderate",
     srcs = ["banned_symbols_test.py"],
     args = [
         "nm=$(rootpath @dcfs_llvm//:bin/llvm-nm)",

@@ -5814,9 +5814,9 @@ qemu_test_matrix(
     # ASan: OOM-killed at 832 (CI run 49463938087, and locally at
     # fc33511ee and 231b2d96d alike: the checking daemon's anon RSS
     # reaches about 430 MiB with a full quarantine, beside a 216-233 MiB
-    # image in tmpfs). At 1024 the peak in use was 853 to 873 of 970 MiB,
-    # six runs, all pass.
-    asan_mem = 1024,
+    # image in tmpfs). At 1024 the peak in use was 853 to 873 of 970 MiB, 96
+    # to 117 MiB left (2026-12-23): 64 more for the 128 MiB floor.
+    asan_mem = 1088,
     size = "medium",
     other_size = "medium",  # 74 to 77 s four at a time (f304-sizing-2026-10-31.md)
 )
