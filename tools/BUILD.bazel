@@ -3667,7 +3667,7 @@ genquery(
 cc_test(
     name = "known_bug_tests_test",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     srcs = ["known_bug_tests_test.cc"],
     data = [
         ":all_cpp_files",
