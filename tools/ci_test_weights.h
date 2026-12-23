@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the shards of CI's test driver are balanced by: how long each long test
-// ran (seconds, rounded), measured by the `fast` job of run 50861432183
-// (2026-12-21, Bazel's "PASSED in Ns" lines, 1485 tests, 7610 s in all). Only
-// the tests of 20 s or more are listed (59; together 3.8 ks of it): the other
-// 1426 averaged 2.7 s each, which kDefaultTestSeconds rounds up. A test not
-// listed counts the default; a listed test that has since changed costs the
-// shards a worse balance, never a missed test (every target is dealt to
-// exactly one shard whatever its weight). Sorted by label.
+// ran on CI (seconds, rounded; 20 s or more). `presubmit`'s are of run
+// 50861432183, where the 1426 others averaged 2.7 s (kDefaultTestSeconds). The
+// model checks of `full` are of runs 51340527718 and 51342403807: each takes
+// the whole runner, so a shard lasts the sum of its tests. A test not listed
+// counts the default; a stale row costs the shards their balance, never a
+// missed test (every target is dealt to exactly one shard). Sorted by label.
 #ifndef DCFS_TOOLS_CI_TEST_WEIGHTS_H_
 #define DCFS_TOOLS_CI_TEST_WEIGHTS_H_
 
@@ -27,6 +26,7 @@ inline constexpr std::pair<std::string_view, int> kTestSeconds[] = {
     {"//dcfs:dir_cache_fs_test_6_12", 32},
     {"//dcfs:dir_cache_fs_test_latest", 32},
     {"//formal/spec_check:spec_check_self_check_test", 28},
+    {"//formal:atime_concurrent_test", 392},
     {"//formal:atime_kernel_mark_normal_none_forget_relatime_btrfs_test", 20},
     {"//formal:atime_kernel_mark_normal_none_forget_relatime_ext4_lazy_test",
      40},
@@ -40,12 +40,34 @@ inline constexpr std::pair<std::string_view, int> kTestSeconds[] = {
      28},
     {"//formal:atime_kernel_mark_normal_none_trust_relatime_ext4_test", 23},
     {"//formal:atime_kernel_mark_sync_none_forget_relatime_ext4_lazy_test", 20},
+    {"//formal:atime_mapping_cap_reader_test", 143},
+    {"//formal:atime_mapping_cap_test", 218},
+    {"//formal:atime_mapping_cap_two_opens_test", 2449},
+    {"//formal:atime_mapping_crashes2_test", 309},
+    {"//formal:atime_mapping_test", 164},
+    {"//formal:atime_relink_crash_test", 1080},
+    {"//formal:atime_relink_test", 333},
+    {"//formal:atime_test", 178},
+    {"//formal:atime_writable_none_test", 1060},
+    {"//formal:atime_writable_some_test", 1079},
+    {"//formal:borndirty_ext4_test", 445},
     {"//formal:instance_hand_test", 26},
+    {"//formal:interrupt_liveness_slots_test", 136},
+    {"//formal:interrupt_muts2_test", 152},
+    {"//formal:interrupt_nolock_test", 191},
     {"//formal:kcache_expiring_test", 377},
+    {"//formal:kcache_relink_retry_test", 187},
+    {"//formal:kcache_relink_test", 618},
+    {"//formal:kcache_test", 571},
     {"//formal:known_bug_kcache_relink_unlink_drops_written_test", 35},
     {"//formal:known_bug_rename_stale_source_observed_test", 31},
     {"//formal:known_bug_rename_stale_source_rename_nolock_test", 22},
+    {"//formal:large_test", 574},
+    {"//formal:nolock_test", 608},
     {"//formal:premise_cache_learns_at_commit_test", 25},
+    {"//formal:rename2_nolock_test", 310},
+    {"//formal:rename2_test", 433},
+    {"//formal:small_test", 106},
     {"//formal:spinup_choice_unknown_forget_test", 176},
     {"//formal:spinup_meta_test", 50},
     {"//formal:spinup_recovery_test", 28},
