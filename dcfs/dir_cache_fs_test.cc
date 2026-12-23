@@ -15595,6 +15595,160 @@ TEST_F(DirCacheFSTest, AHoldForReadingWithNoHeldRowIsAViolation) {
                   " is held for reading but has no held_inodes row"))));
 }
 
+// The held-row and written-kind checks look at the inodes that may have
+// changed at a request's end (the update hook's rows, the differences of
+// the sets, an allowance), not at all of them. Each of the next four has
+// its fault on a file that the request does not name and that no set of
+// the checker changed in it: only the file's rows changed, behind dcfs and
+// between requests, or an allowance on it ended.
+
+// held-row: a hold's row deleted behind it, with another file's hold
+// beside it, which the request ends with.
+TEST_F(DirCacheFSTest, ADeletedHeldRowOfOneOfTwoHoldsIsAViolation) {
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId g, Id("g"));
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Open(g, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  ASSERT_THAT(checker_->violations(), IsEmpty());
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("DELETE FROM held_inodes WHERE inode = ", f)),
+      IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              ElementsAre(HasSubstr(absl::StrCat(
+                  "held-row: inode ", f,
+                  " is held for reading but has no held_inodes row"))));
+}
+
+// Two at once: a check names the first and ends there, and the next one
+// still names the other, though nothing of it changed in between.
+TEST_F(DirCacheFSTest, TheSecondOfTwoDeletedHeldRowsIsNamedAfterTheFirst) {
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId g, Id("g"));
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Open(g, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  ASSERT_THAT(checker_->violations(), IsEmpty());
+  auto violation = [](InodeId id) {
+    return HasSubstr(
+        absl::StrCat("held-row: inode ", id,
+                     " is held for reading but has no held_inodes row"));
+  };
+  ASSERT_THAT(db_.Exec("CREATE TEMP TABLE kept AS SELECT * FROM held_inodes"),
+              IsOk());
+  ASSERT_THAT(db_.Exec("DELETE FROM held_inodes"), IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(), ElementsAre(violation(std::min(f, g))));
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "INSERT INTO held_inodes SELECT * FROM kept WHERE inode = ",
+                  std::min(f, g))),
+              IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(), Contains(violation(std::max(f, g))));
+}
+
+// written-kind: a written hold's kind turned off behind its file, which is
+// in written_.
+TEST_F(DirCacheFSTest, AWrittenHoldTurnedOffBehindItIsAViolation) {
+  WriteFile(Path("f"));
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  ASSERT_THAT(checker_->violations(), IsEmpty());
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "UPDATE held_inodes SET written = 0 WHERE inode = ", f)),
+              IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              ElementsAre(HasSubstr(
+                  absl::StrCat("written-kind: inode ", f,
+                               " is in written_ but has no written hold"))));
+}
+
+// The row the checker keeps from the update hook is what a rolled-back
+// savepoint left, not what its last statement wrote: the kind is turned
+// off, turned on again inside a savepoint, and the savepoint rolled back.
+TEST_F(DirCacheFSTest, ARolledBackSavepointOfAHeldRowLeavesItsFormerKind) {
+  WriteFile(Path("f"));
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  ASSERT_THAT(checker_->violations(), IsEmpty());
+  ASSERT_THAT(db_.ExecScript(absl::StrCat(
+                  "BEGIN; UPDATE held_inodes SET written = 0 WHERE inode = ", f,
+                  "; SAVEPOINT undone; UPDATE held_inodes SET written = 1 ",
+                  "WHERE inode = ", f, "; ROLLBACK TO undone; COMMIT")),
+              IsOk());
+  ASSERT_THAT(HeldWritten(f), IsOkAndHolds(Optional(false)));
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              ElementsAre(HasSubstr(
+                  absl::StrCat("written-kind: inode ", f,
+                               " is in written_ but has no written hold"))));
+}
+
+// and the other way: a savepoint rolled back over a row's deletion leaves
+// the row, and no violation is named for the hold that has it.
+TEST_F(DirCacheFSTest, ARolledBackDeletionOfAHeldRowIsNoViolation) {
+  WriteFile(Path("f"));
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  ASSERT_THAT(db_.ExecScript(absl::StrCat(
+                  "BEGIN; SAVEPOINT undone; DELETE FROM held_inodes WHERE ",
+                  "inode = ", f, "; ROLLBACK TO undone; COMMIT")),
+              IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(), IsEmpty());
+}
+
+// held-row: the written hold a resolve's reinstatement wrote stands for no
+// hold of this run only until the settle, which is the removed record's
+// (IsRemoved); the record gone with no settle ends the allowance, with
+// nothing changed in the sets the checker compares and no row touched.
+TEST_F(DirCacheFSTest, AnUnsettledReinstatedHoldsAllowanceEndingIsAViolation) {
+  Start();
+  checker_->RecordViolations(true);  // The corrupt row, a finding.
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+  std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
+  Lookup(kRootInode, "named");
+  observers_->Remove(corrupt.get());
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
+  ASSERT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  // The row stays corrupt, so that the next settle fails too, and the
+  // record is gone for the checker (not for dcfs) at the next request.
+  std::string passed_by_the_allowance =
+      absl::StrCat("held-row: held_inodes row of inode ", tmp.id,
+                   ", which no open of this run holds");
+  EXPECT_THAT(checker_->violations(),
+              Not(Contains(HasSubstr(passed_by_the_allowance))));
+  checker_->TamperBookkeeping(
+      [&](FakeBookkeeping &book) { book.removed.erase(tmp.id); });
+  Getattr(kRootInode);
+  EXPECT_THAT(checker_->violations(),
+              Contains(HasSubstr(passed_by_the_allowance)));
+}
+
 TEST_F(DirCacheFSDeathTest, AttributesCurrentWithNoLinks) {
   WriteFile(Path("f"));
   Start();

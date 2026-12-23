@@ -16,6 +16,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -244,26 +245,34 @@ absl::StatusOr<bool> IsReinstatedWrittenHold(Context &ctx,
 // the row of an inode still a removed record, until the settle puts it in
 // written_ (written-kind's one excess): a written hold only, as
 // ReinstateInode writes no other kind and an open's HoldInode keeps a
-// row's kind.
-absl::Status CheckUnheldRow(Context &ctx, const Bookkeeping *fs, InodeId id) {
+// row's kind. `allowed` says whether it passed by that allowance, which
+// ends with the record's settle or its removal, in no set the checker
+// compares (InvariantChecker::allowed_).
+absl::Status CheckUnheldRow(Context &ctx, const Bookkeeping *fs, InodeId id,
+                            bool *allowed) {
   if (ctx.written != nullptr && ctx.written->Contains(id)) {
     return absl::OkStatus();
   }
   ASSIGN_OR_RETURN(bool reinstated, IsReinstatedWrittenHold(ctx, fs, id));
-  if (reinstated) return absl::OkStatus();
+  if (reinstated) {
+    if (allowed != nullptr) *allowed = true;
+    return absl::OkStatus();
+  }
   return Violation(kHeldRow, "held_inodes row of inode ", id,
                    ", which no open of this run holds");
 }
 
-// Every held_inodes row's inode, in order.
-absl::StatusOr<std::vector<InodeId>> ReadHeldRows(Context &ctx) {
+// Every held_inodes row's inode and whether it is a written hold, in
+// inode order.
+absl::StatusOr<std::vector<std::pair<InodeId, bool>>> ReadHeldRows(
+    Context &ctx) {
   ASSIGN_OR_RETURN(
       sqlite3::Statement * stmt,
-      ctx.db.Prepared(kCheckerSql + FixedString("SELECT inode FROM "
+      ctx.db.Prepared(kCheckerSql + FixedString("SELECT inode, written FROM "
                                                 "held_inodes ORDER BY inode")));
-  std::vector<InodeId> rows;
+  std::vector<std::pair<InodeId, bool>> rows;
   RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
-    rows.push_back(row.Column<int64_t>(0));
+    rows.emplace_back(row.Column<int64_t>(0), row.Column<int64_t>(1) != 0);
     return absl::OkStatus();
   }));
   return rows;
@@ -427,6 +436,7 @@ void InvariantChecker::Attach(Context &ctx) {
   if (db == db_ || db == nullptr) return;
   // Another connection has its own table, and its own TEMP triggers.
   dirty_rows_known_ = false;
+  held_rows_known_ = false;
   no_truncate_ = false;
   if (db_ != nullptr) sqlite3_update_hook(db_, nullptr, nullptr);
   db_ = db;
@@ -510,6 +520,38 @@ absl::Status InvariantChecker::SeeDirtyChanges(
     }
   }
   dirty_rows_known_ = true;
+  return absl::OkStatus();
+}
+
+absl::Status InvariantChecker::SeeHeldChanges(
+    Context &ctx, const absl::flat_hash_set<int64_t> &changed, bool *read_all) {
+  *read_all = !held_rows_known_;
+  if (!held_rows_known_) {
+    // Known again only once every row is read, as ReadDirtyRows.
+    held_rows_.clear();
+    ASSIGN_OR_RETURN(auto rows, ReadHeldRows(ctx));
+    for (const auto &[inode, written] : rows) held_rows_[inode] = written;
+    held_rows_known_ = true;
+    return absl::OkStatus();
+  }
+  // Read again by inode, whatever the hook saw done (a change that was
+  // rolled back, with its savepoint, is named too: the row is then what it
+  // was). Not known until every changed row is: a failure part way forces
+  // a full read.
+  held_rows_known_ = false;
+  for (int64_t inode : SortedKeys(changed)) {
+    held_rows_.erase(inode);
+    ASSIGN_OR_RETURN(
+        sqlite3::Statement * stmt,
+        ctx.db.Prepared(kCheckerSql +
+                        FixedString("SELECT written FROM held_inodes "
+                                    "WHERE inode = ?")));
+    absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
+    RETURN_IF_ERROR(stmt->Bind(1, inode));
+    ASSIGN_OR_RETURN(bool has_row, stmt->Step());
+    if (has_row) held_rows_[inode] = stmt->Column<int64_t>(0) != 0;
+  }
+  held_rows_known_ = true;
   return absl::OkStatus();
 }
 
@@ -806,6 +848,14 @@ absl::Status InvariantChecker::SeeEveryDirtyDelete(Context &ctx) {
       FixedString(
           "CREATE TEMP TRIGGER IF NOT EXISTS dcfs_invariant_checks_no_truncate "
           "AFTER DELETE ON main.dirty BEGIN SELECT 1; END")));
+  // The same for held_inodes, whose rows the held-row checks keep in step
+  // from the hook (SeeHeldChanges): a DELETE with no WHERE would hide its
+  // rows from it.
+  RETURN_IF_ERROR(ctx.db.Exec(
+      kCheckerSql +
+      FixedString("CREATE TEMP TRIGGER IF NOT EXISTS "
+                  "dcfs_invariant_checks_no_truncate_held "
+                  "AFTER DELETE ON main.held_inodes BEGIN SELECT 1; END")));
   no_truncate_ = true;
   return absl::OkStatus();
 }
@@ -830,20 +880,16 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx, const Bookkeeping *fs,
   absl::flat_hash_set<int64_t> directories = std::exchange(directories_, {});
   absl::flat_hash_set<int64_t> symlinks = std::exchange(symlinks_, {});
   absl::flat_hash_set<int64_t> held = std::exchange(held_, {});
+  // A check that ends early, with a violation or an injected error, has not
+  // looked at every changed hold: the next one looks at all of them.
+  absl::Cleanup look_at_all = [this] { held_rows_known_ = false; };
   RETURN_IF_ERROR(SeeDirtyChanges(ctx, dirty));
 
   ForgetReleasedStaleOpens(ctx);
   RETURN_IF_ERROR(InFlightAreDirty(ctx));
   RETURN_IF_ERROR(DirtyFlagsHold(ctx));
-  for (int64_t id : SortedKeys(held)) RETURN_IF_ERROR(CheckHeldRow(ctx, id));
-  // held-row, when the request changed a held_inodes row or the holds, or
-  // a dirty row while files are kept for a dead connection (its dheld
-  // clause asks for their mutation rows).
-  if (!held.empty() || HoldsChanged(ctx, fs) ||
-      (!ctx.dead_held.empty() && !dirty.empty())) {
-    ASSIGN_OR_RETURN(std::vector<InodeId> rows, ReadHeldRows(ctx));
-    RETURN_IF_ERROR(CheckHolds(ctx, fs, rows, /*destroyed=*/false));
-  }
+  RETURN_IF_ERROR(CheckHoldsChanged(ctx, fs, held, inodes, dirty));
+  std::move(look_at_all).Cancel();
 
   // The inodes to look at: those the request named, and every inode whose
   // rows (its own, a dentry in it or naming it, its xattrs, directory,
@@ -879,6 +925,67 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx, const Bookkeeping *fs,
   return absl::OkStatus();
 }
 
+absl::Status InvariantChecker::HeldRowsAreTheTable(
+    std::span<const std::pair<InodeId, bool>> rows) const {
+  absl::btree_map<InodeId, bool> table(rows.begin(), rows.end());
+  // The smallest inode in one and not as it is in the other.
+  std::optional<InodeId> differs;
+  for (const auto &[id, written] : table) {
+    auto kept = held_rows_.find(id);
+    if (kept == held_rows_.end() || kept->second != written) {
+      differs = id;
+      break;
+    }
+  }
+  for (const auto &[id, written] : held_rows_) {
+    if (differs.has_value() && *differs < id) break;
+    auto row = table.find(id);
+    if (row == table.end() || row->second != written) {
+      differs = id;
+      break;
+    }
+  }
+  if (!differs.has_value()) return absl::OkStatus();
+  return Violation(kHeldRow, "the checker's copy of the held_inodes rows, ",
+                   "kept from the update hook, differs from the table at ",
+                   "inode ", *differs);
+}
+
+absl::Status InvariantChecker::CheckHoldsChanged(
+    Context &ctx, const Bookkeeping *fs,
+    const absl::flat_hash_set<int64_t> &held,
+    const absl::flat_hash_set<int64_t> &inodes,
+    const absl::flat_hash_set<int64_t> &dirty) {
+  bool read_all = false;
+  RETURN_IF_ERROR(SeeHeldChanges(ctx, held, &read_all));
+  for (int64_t id : SortedKeys(held)) RETURN_IF_ERROR(CheckHeldRow(ctx, id));
+  // held-row and written-kind, for the inodes that may have changed since
+  // the last check, from the hook's rows and the sets' differences, not
+  // from the request's own handlers, so that what comes with no request (a
+  // sync point, the clock) is seen at the next request's end: the held
+  // rows named, the inodes whose own row came or went, the holds, writers,
+  // unopened holds, dead_held and written_ entries that came or went, a
+  // dead_held inode whose dirty row changed (its dheld clause asks for a
+  // mutation's), and those that passed by an allowance, which ends with
+  // what no set shows.
+  absl::btree_set<InodeId> touched = std::move(allowed_);
+  allowed_.clear();
+  HoldsChanged(ctx, fs, &touched);
+  for (int64_t id : SortedKeys(held)) touched.insert(id);
+  for (int64_t id : SortedKeys(inodes)) touched.insert(id);
+  for (int64_t id : SortedKeys(dirty)) {
+    if (absl::c_binary_search(last_dead_held_, id)) touched.insert(id);
+  }
+  if (read_all) {
+    // The first look at the table (or after a failed one): every row.
+    for (const auto &[id, written] : held_rows_) touched.insert(id);
+    touched.insert(last_holds_.begin(), last_holds_.end());
+    touched.insert(last_dead_held_.begin(), last_dead_held_.end());
+    touched.insert(last_written_.begin(), last_written_.end());
+  }
+  return CheckHoldsOf(ctx, fs, touched);
+}
+
 absl::Status InvariantChecker::CheckAll(Context &ctx, const Bookkeeping *fs) {
   return CheckEverything(ctx, fs, /*destroyed=*/false);
 }
@@ -888,6 +995,9 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
                                                bool destroyed) {
   RETURN_IF_ERROR(NoTransaction(ctx, kNoTransactionAtRequestEnd));
   RETURN_IF_ERROR(SeeEveryDirtyDelete(ctx));
+  // The held rows the hook named since the last check, folded in before
+  // the table is read again to compare with them.
+  absl::flat_hash_set<int64_t> held_named = std::exchange(held_, {});
   inodes_.clear();
   dentries_.clear();
   subvolumes_.clear();
@@ -895,14 +1005,28 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
   xattrs_.clear();
   directories_.clear();
   symlinks_.clear();
-  held_.clear();
   ForgetReleasedStaleOpens(ctx);
   RETURN_IF_ERROR(InFlightAreDirty(ctx));
   RETURN_IF_ERROR(ReadDirtyRows(ctx));
   RETURN_IF_ERROR(DirtyFlagsHold(ctx));
   // Every held_inodes row, in inode order, and the holds.
   {
-    ASSIGN_OR_RETURN(std::vector<InodeId> held, ReadHeldRows(ctx));
+    bool known = held_rows_known_;
+    bool read_all = false;
+    RETURN_IF_ERROR(SeeHeldChanges(ctx, held_named, &read_all));
+    ASSIGN_OR_RETURN(auto rows, ReadHeldRows(ctx));
+    // The full pass is the check of the incremental one: what the hook
+    // kept (held_rows_) is the table.
+    if (known) RETURN_IF_ERROR(HeldRowsAreTheTable(rows));
+    held_rows_.clear();
+    std::vector<InodeId> held;
+    held.reserve(rows.size());
+    for (const auto &[id, written] : rows) {
+      held_rows_[id] = written;
+      held.push_back(id);
+    }
+    held_rows_known_ = true;
+    allowed_.clear();
     for (InodeId id : held) RETURN_IF_ERROR(CheckHeldRow(ctx, id));
     RETURN_IF_ERROR(CheckHolds(ctx, fs, held, destroyed));
   }
@@ -1088,7 +1212,20 @@ std::vector<InodeId> InvariantChecker::Holds(const Context &ctx) const {
   return holds;
 }
 
-bool InvariantChecker::HoldsChanged(const Context &ctx, const Bookkeeping *fs) {
+namespace {
+
+// Adds to `out` the ids in exactly one of `before` and `after` (sorted).
+void AddSymmetricDifference(const std::vector<InodeId> &before,
+                            const std::vector<InodeId> &after,
+                            absl::btree_set<InodeId> &out) {
+  std::ranges::set_symmetric_difference(before, after,
+                                        std::inserter(out, out.end()));
+}
+
+}  // namespace
+
+bool InvariantChecker::HoldsChanged(const Context &ctx, const Bookkeeping *fs,
+                                    absl::btree_set<InodeId> *changed) {
   std::vector<InodeId> holds = Holds(ctx);
   // Which of them are open for writing (a writer's leaving changes what
   // the hold wants: WriterLeavesMarkCode), and which have no open left (a
@@ -1117,6 +1254,13 @@ bool InvariantChecker::HoldsChanged(const Context &ctx, const Bookkeeping *fs) {
       unopened == last_unopened_ && dead_held == last_dead_held_ &&
       written == last_written_) {
     return false;
+  }
+  if (changed != nullptr) {
+    AddSymmetricDifference(last_holds_, holds, *changed);
+    AddSymmetricDifference(last_writing_, writing, *changed);
+    AddSymmetricDifference(last_unopened_, unopened, *changed);
+    AddSymmetricDifference(last_dead_held_, dead_held, *changed);
+    AddSymmetricDifference(last_written_, written, *changed);
   }
   last_holds_ = std::move(holds);
   last_writing_ = std::move(writing);
@@ -1172,7 +1316,7 @@ absl::Status InvariantChecker::CheckHolds(Context &ctx, const Bookkeeping *fs,
     // DESTROY ends the run's holds and leaves their rows for the next
     // start's late close (StartRun).
     if (row && !held && !destroyed) {
-      RETURN_IF_ERROR(CheckUnheldRow(ctx, fs, id));
+      RETURN_IF_ERROR(CheckUnheldRow(ctx, fs, id, nullptr));
     }
     // A hold has its row unless by design it has none: its inode has no
     // inodes row (removed, or invalidated meanwhile); it is open for
@@ -1216,14 +1360,65 @@ absl::Status InvariantChecker::CheckWrittenKind(
   for (InodeId id : ids) {
     if (stale_written_.contains(id)) continue;  // The crashed run's.
     RETURN_IF_ERROR(WrittenKindOf(ctx, fs, id, absl::c_binary_search(kind, id),
-                                  absl::c_binary_search(written, id)));
+                                  absl::c_binary_search(written, id), nullptr));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status InvariantChecker::CheckHeldRowOf(Context &ctx,
+                                              const Bookkeeping *fs,
+                                              InodeId id) {
+  auto row = held_rows_.find(id);
+  bool has_row = row != held_rows_.end();
+  bool held = absl::c_binary_search(last_holds_, id);
+  bool dead_held = absl::c_binary_search(last_dead_held_, id);
+  if (!has_row && !held && !dead_held) return absl::OkStatus();
+  if (dead_held) return CheckDeadHeld(ctx, id, has_row);
+  if (has_row && !held) {
+    bool allowed = false;
+    RETURN_IF_ERROR(CheckUnheldRow(ctx, fs, id, &allowed));
+    if (allowed) allowed_.insert(id);
+  }
+  if (held && !has_row && !OpenForWrite(ctx, id) &&
+      !absl::c_binary_search(last_unopened_, id)) {
+    ASSIGN_OR_RETURN(bool has_inode, HasInodeRow(ctx, id));
+    if (has_inode) {
+      return Violation(kHeldRow, "inode ", id,
+                       " is held for reading but has no held_inodes row");
+    }
+  }
+  return absl::OkStatus();
+}
+
+absl::Status InvariantChecker::CheckHoldsOf(
+    Context &ctx, const Bookkeeping *fs, const absl::btree_set<InodeId> &ids) {
+  // CheckHolds' checks for these inodes alone, from the rows the hook kept
+  // (held_rows_) and the sets as HoldsChanged last saw them, in the same
+  // two passes in inode order, so that the same violation is named.
+  for (InodeId id : ids) {
+    allowed_.erase(id);
+    RETURN_IF_ERROR(CheckHeldRowOf(ctx, fs, id));
+  }
+  for (InodeId id : SortedKeys(stale_written_)) {
+    if (!absl::c_binary_search(last_written_, id)) stale_written_.erase(id);
+  }
+  for (InodeId id : ids) {
+    if (stale_written_.contains(id)) continue;  // The crashed run's.
+    auto row = held_rows_.find(id);
+    bool row_written = row != held_rows_.end() && row->second;
+    bool in_set = absl::c_binary_search(last_written_, id);
+    if (!row_written && !in_set) continue;
+    bool allowed = false;
+    RETURN_IF_ERROR(WrittenKindOf(ctx, fs, id, row_written, in_set, &allowed));
+    if (allowed) allowed_.insert(id);
   }
   return absl::OkStatus();
 }
 
 absl::Status InvariantChecker::WrittenKindOf(Context &ctx,
                                              const Bookkeeping *fs, InodeId id,
-                                             bool row_written, bool in_set) {
+                                             bool row_written, bool in_set,
+                                             bool *allowed) {
   // The one allowance (the other, the crashed run's entries, is
   // CheckWrittenKind's stale_written_): a resolve's reinstatement
   // (UpsertInode's holder) writes the written hold in its own transaction;
@@ -1235,6 +1430,7 @@ absl::Status InvariantChecker::WrittenKindOf(Context &ctx,
     return Violation(kWrittenKind, "inode ", id,
                      " has a written hold but is not in written_");
   }
+  if (row_written && !in_set && allowed != nullptr) *allowed = true;
   if (!in_set || row_written) return absl::OkStatus();
   ASSIGN_OR_RETURN(bool has_inode, HasInodeRow(ctx, id));
   if (!has_inode) return absl::OkStatus();

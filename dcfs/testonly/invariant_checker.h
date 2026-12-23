@@ -166,6 +166,8 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
@@ -343,19 +345,41 @@ class InvariantChecker final : public ProtocolEvents {
   // left in `fs` (none known with no `fs`), the files kept for a dead
   // connection, or the written-file set changed since last checked;
   // updates the last_ fields.
-  bool HoldsChanged(const Context &ctx, const Bookkeeping *fs);
+  // With `changed`, adds the inodes that came or went in each of them.
+  bool HoldsChanged(const Context &ctx, const Bookkeeping *fs,
+                    absl::btree_set<InodeId> *changed = nullptr);
   // held-row, given every held_inodes row's inode (`rows`, in order); after
   // DESTROY (`destroyed`), rows without a hold are the next start's. Then
   // written-kind, unless `destroyed`.
   absl::Status CheckHolds(Context &ctx, const Bookkeeping *fs,
                           std::span<const InodeId> rows, bool destroyed);
+  // held-row and written-kind for `ids` (in order) alone, from held_rows_
+  // and the last_ sets, as CheckHolds and CheckWrittenKind check them
+  // all. An inode that passes only by an allowance (a removed record's
+  // reinstated written hold) is kept in allowed_ to be looked at again.
+  absl::Status CheckHoldsOf(Context &ctx, const Bookkeeping *fs,
+                            const absl::btree_set<InodeId> &ids);
+  // held-row for `id`, the first pass of CheckHoldsOf.
+  absl::Status CheckHeldRowOf(Context &ctx, const Bookkeeping *fs, InodeId id);
+  // Which inodes to check at a request's end (CheckHoldsOf), from the
+  // rows `held`, `inodes` and `dirty` the hook named.
+  absl::Status CheckHoldsChanged(Context &ctx, const Bookkeeping *fs,
+                                 const absl::flat_hash_set<int64_t> &held,
+                                 const absl::flat_hash_set<int64_t> &inodes,
+                                 const absl::flat_hash_set<int64_t> &dirty);
+  // Whether held_rows_ is what `rows` (the held_inodes table) says.
+  absl::Status HeldRowsAreTheTable(
+      std::span<const std::pair<InodeId, bool>> rows) const;
   // written-kind, given written_'s entries (`written`, in order).
   absl::Status CheckWrittenKind(Context &ctx, const Bookkeeping *fs,
                                 std::span<const InodeId> written);
   // written-kind for `id`, whose held_inodes row is a written hold
-  // (`row_written`) and which is in written_ (`in_set`), or not.
+  // (`row_written`) and which is in written_ (`in_set`), or not. `allowed`
+  // (if not null) says whether it passed only by the reinstatement's
+  // allowance.
   static absl::Status WrittenKindOf(Context &ctx, const Bookkeeping *fs,
-                                    InodeId id, bool row_written, bool in_set);
+                                    InodeId id, bool row_written, bool in_set,
+                                    bool *allowed);
   // Drops from stale_opens_ what is no longer open (for writing, or at
   // all: Context::open_files).
   void ForgetReleasedStaleOpens(const Context &ctx);
@@ -374,6 +398,11 @@ class InvariantChecker final : public ProtocolEvents {
   absl::Status SeeDirtyChanges(Context &ctx,
                                const absl::flat_hash_set<int64_t> &changed);
   void NoteDirtyRow(int64_t inode, size_t kind);
+  // held-row (see held_rows_): folds in the rows `changed` (or reads every
+  // row, if none were read yet, and then says so in `read_all`).
+  absl::Status SeeHeldChanges(Context &ctx,
+                              const absl::flat_hash_set<int64_t> &changed,
+                              bool *read_all);
   void ForgetDirtyRow(int64_t inode);
   absl::Status DirtyFlagsHold(const Context &ctx) const;
   static void OnUpdate(void *self, int op, const char *db, const char *table,
@@ -446,6 +475,20 @@ class InvariantChecker final : public ProtocolEvents {
   static constexpr size_t kDirtyReasons = 3;
   std::array<int64_t, kDirtyReasons> dirty_counts_ = {};
   bool dirty_rows_known_ = false;
+  // held-row, written-kind: the held_inodes table as the checker last saw
+  // it, each row's inode with whether it is a written hold. Read whole at
+  // the first request's end and at every full check (the check of this
+  // copy too), and between them kept in step from held_, the rows the
+  // update hook saw change, read again by inode, as dirty_rows_ is. Not
+  // known until the first read, and again after the connection changes
+  // (Attach).
+  absl::btree_map<InodeId, bool> held_rows_;
+  bool held_rows_known_ = false;
+  // The inodes that last passed held-row or written-kind only by the
+  // allowance of a removed record's reinstated written hold, which ends
+  // when the record is settled or gone: in none of the sets compared, so
+  // they are looked at again at every request's end until it has.
+  absl::btree_set<InodeId> allowed_;
 };
 
 }  // namespace dcfs
