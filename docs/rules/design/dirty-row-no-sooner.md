@@ -61,11 +61,13 @@ new inode too; dcfs holds each file open, which keeps its dentry in use
 (`fs/dcache.c:dentry_lru_isolate`). The facts are pinned by
 `SysctlInotifyTest` in `test/qemu/guest/kernel_facts_test.cc`.
 
-The rule does not cover two syncs: a client's own `FSYNC` or `FSYNCDIR`,
-which the caller asked for, and the clean shutdown's sync, which keeps
-dcfs's shutdown promise: after a clean shutdown the backing holds every
-mutation it acknowledged and the cache records `clean_shutdown`, so the next
-start needs no recovery (`FinishRun`).
+The rule does not cover a client's own `FSYNC` or `FSYNCDIR`, which the
+caller asked for. The stop makes no sync, and neither does a start, except
+the first one of a fresh cache (russ, 2026-12-22: "avoiding spinups during
+shutdown"; [Sync points](/docs/rules/design/sync-points.md)): the rows a
+clean stop leaves are carried to the next start on the same boot and
+instance and drive its sync points under this rule, their age counted from
+that start.
 
 The rule is tested on a simulated clock that counts the `syncfs` calls a
 dirty row drives (`ClockTest.AMutationsRowDrivesNoSyncfsBeforeTheKernelsExpiry`

@@ -403,14 +403,15 @@ tested here).
 On the next boot the mounts come up from fstab. dcfs sees that the last
 run did not end cleanly, logs a WARNING ("did not shut down cleanly", with
 the count of dirty cache entries it recovered), and forgets what it cached
-about entries changed since the last sync point, so they are re-read as
-needed. Rows recorded after the cache database's last durable commit are
-lost with their NFS handles (`ESTALE`); a handle for a file that existed
-before then still opens it. `TEST` boot 3 checks all of it: the unclean-end
-line is in the journal and the clean-end line is not, a handle saved before
-the cut still opens the file, and what NFS wrote and synced is there. What
-the cut does to a write nothing synced is printed, not judged. Do nothing
-unless it recurs; then find why the machine loses power.
+about entries changed since dcfs last synced the backing filesystem (about
+the last half minute of use); it reads them again before it serves the
+mount. Rows recorded after the cache database's last durable
+commit are lost with their NFS handles (`ESTALE`); a handle for a file that
+existed before then still opens it. `TEST` boot 3 checks all of it: the
+unclean-end line is in the journal and the clean-end line is not, a handle
+saved before the cut still opens the file, and what NFS wrote and synced is
+there. What the cut does to a write nothing synced is printed, not judged. Do
+nothing unless it recurs; then find why the machine loses power.
 
 ## 9. Upgrades
 

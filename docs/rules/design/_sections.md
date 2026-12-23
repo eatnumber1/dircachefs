@@ -888,8 +888,9 @@ table; version 13 keyed `held_mounts` by the connection's number alone.
 | `id` | Always 1. |
 | `schema_version` | The schema version (`kSchemaVersion` in `dcfs/migrate.h`). |
 | `source_device_id` | `DeviceId::Serialize()` of the source filesystem, written once at creation. |
-| `clean_shutdown` | 1 after a clean shutdown (backing synced, dirty set empty, WAL checkpointed); set to 0, durably, at every start. 0 at the next start means the last run crashed. |
-| `boot_id` | `/proc/sys/kernel/random/boot_id` at the last start, so that recovery can log whether the machine rebooted (a kernel crash or power loss) or only the daemon died. |
+| `clean_shutdown` | 1 after an orderly stop (WAL checkpointed, no writer's row left; the backing is not synced and the dirty set stays); set to 0, durably, at every start. 0 at the next start means the last run crashed. |
+| `boot_id` | `/proc/sys/kernel/random/boot_id` at the last start: a start whose boot id differs recovers the dirty set, and recovery logs whether the machine rebooted (a kernel crash or power loss) or only the daemon died. |
+| `mount_id` | The unique mount id (`statx` `STATX_MNT_ID_UNIQUE`) of SOURCE's mount at the last start: the instance of the backing filesystem that run served. A start after a clean stop on the same boot over the same instance carries the dirty set as it is. |
 | `sync_owed` | 1 in every fresh database: the start syncs the backing once before it caches anything, then clears it. |
 | `subvolume_rows_dropped` | How many `subvolumes` rows have been deleted (trigger `subvolumes_dropped`): the sweep of the stub pins (`DirCacheFS::SweepPins`) looks for a pin whose row went only once it has moved. |
 | `last_placeholder_id` | The highest nodeid ever handed to a snapshot's placeholder of a nested subvolume (NULL before the first): the next one's is the one above, so none is handed out twice, even after one went ([Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source)). A wipe resets it and a power loss may roll it back: the new row's random generation keeps an old handle of the nodeid stale. |
@@ -1198,11 +1199,39 @@ phase-1 commits per file.
 
 ### What the clean-shutdown flag adds
 
-`StartRun` writes `clean_shutdown = 0` and the boot id durably before the
-first request; `FinishRun` writes 1 durably only after a sync point and a
-WAL checkpoint, and only if the dirty set is then empty (a writable open
-outstanding at shutdown, possible after a lazy unmount, leaves it 0).
-Recovery runs on either signal: a 0 flag, or a non-empty dirty set.
+`StartRun` writes `clean_shutdown = 0`, the boot id and the unique mount id
+of SOURCE's mount durably before the first request; `FinishRun` writes 1
+durably after a WAL checkpoint, with no sync of the backing (russ,
+2026-12-22: "One thing we should optimize around here is avoiding spinups
+during shutdown. Because the shutdown may be an emergency one due to a
+power outage, and spinning up is a large power draw."), unless a writer's
+hold outlives the stop (a writable open outstanding at shutdown, possible
+after a lazy unmount, leaves it 0). The flag now means the stop was
+orderly, not that the dirty set is empty ("we're allowed to have dirty
+sets that live indefinitely"). A start after a clean stop on the same boot
+over the same instance, with no dead connection alive, carries the dirty
+set as it is and makes no request to the backing device: the cache matches
+what that instance shows, as if dcfs had never stopped. Any other start
+recovers it: a 0 flag, a new boot id, a new mount id (the backing was
+mounted again, perhaps after it failed and lost what the rows stand for),
+or a dead connection (russ, 2026-12-22: "Ok to your option 2
+recommendation", then with no sync at the start: `formal/dcfs_steps.tla`,
+`StartTrusts`; `known_bugs/start_trusts_new_instance` and
+`start_trusts_after_reboot`).
+
+A crash of the daemon alone, on the same boot over the same instance with
+no dead connection alive, recovers only the rows the crashed run touched.
+A row carried from an orderly stop is marked so (`dirty.carried`), and the
+phase 1 that marks its inode again clears the mark in its own commit,
+before the backing changes; a row still marked after the crash is what the
+orderly stop left, and so is its object, so the start carries it once more
+(`formal/dcfs_steps.tla`, `CarriedAcross`). So a crash of a run that wrote
+nothing reads nothing from the disk (the ratchet's
+`start-recovery-carried` window). A row the crashed run did touch may not
+be trusted, though phase 1 made unknown all its mutations could change: a
+file it had open for writing may have been written on through the dead
+mount after the crash, unseen (`known_bugs/carry_touched_row`,
+`known_bugs/crash_rows_carried`).
 
 ## Concurrency, today and with coroutines
 
@@ -1256,7 +1285,7 @@ btrfs alike):
 - **A sync point** during a freeze does not block: `syncfs(2)` of a frozen
   filesystem returns at once (everything was flushed by the freeze), and the
   dirty set is cleared. **Shutdown** by `SIGTERM` with nothing held completes
-  within a moment, the last sync point included, and is recorded as clean.
+  within a moment, with no sync of the backing, and is recorded as clean.
   With a mutation held the signal waits behind it; after the thaw the mutation
   completes. The shutdown is clean if the client's `RELEASE` of the created
   file came before the loop ended; if not, the file is a writer left at
@@ -1520,25 +1549,24 @@ file", `formal/dcfs.tla`):
   times back anyway.
 - Recovery after a crash makes an `atime_only` row's attributes unknown and
   nothing else: its names, xattrs, symlink target and the listing it is in
-  stay, and the start does not probe it (`ListDirty(mutations_only)`). A
+  stay, and the start does not probe it (`RowsToRecover::accessed`). A
   read-mostly workload thus costs, after a crash, one `statx` per file read
-  since the last sync point, when it is next looked at.
+  since the last sync point, at the start.
 - At `DESTROY` with files still open (a `SIGTERM`, a lazy unmount), the
   kernel sends no more requests: each such file's attributes stay unknown
   and it keeps its `held_inodes` row, for the next start. A file still
   open for writing has its writes ended for this run (`EndWriting`; no
   phase 1) and gets a `held_inodes` row with no copy beside its mutation's
   dirty row, durably unless that row is known durable already
-  (`DirCacheFS::KeepHolds`; `dcfs_steps.tla`'s `DestroyWriting`). The
-  stop's sync point then keeps every row that has both a `held_inodes`
-  row and a mutation's mark (a writer left, or a reader whose file a
-  mutation marked: `SyncPointAt::kStop`, `ListHeldMutationRows`;
-  `StopKeepsF`), so a stop with a writer left is not clean, and the next
+  (`DirCacheFS::KeepHolds`; `dcfs_steps.tla`'s `DestroyWriting`). A row
+  that has both a `held_inodes` row and a mutation's mark (a writer left,
+  or a reader whose file a mutation marked: `ListHeldMutationRows`;
+  `StopKeepsF`) keeps the stop from being clean, and the next
   start forgets the file's attributes and xattrs (`RecoverDirty`): the dead
   mount may still write it (`DeadConnectionTest.TheStopKeepsAWritersRow`,
   `destroy_open_file_test`'s `TheShutdownWithAWriterLeftIsNotClean`). A
-  writer whose `held_inodes` row cannot be written keeps its mutation's
-  row through that sync point all the same (`Context::unmarked_holds`;
+  writer whose `held_inodes` row cannot be written keeps the stop from
+  being clean all the same (`Context::unmarked_holds`;
   `TheStopKeepsAWritersRowWhoseHoldFailed`). Passthrough reads and writes
   go on without the daemon: the FUSE write path checks no connection
   (`fs/fuse/file.c:fuse_file_write_iter`,
@@ -1567,8 +1595,10 @@ file", `formal/dcfs.tla`):
   read the disk, if the dead mount's holder has exited and the inode was
   evicted. After a power loss (the boot id changed) the backing is all
   on its disk: the hold ends with nothing read, the attributes unknown
-  and the row as dirty as it was
-  (`AtimeTest.AHoldAPowerLossEndedIsClosedUnknownAndCleanWithNoRead`).
+  and the row as dirty as it was; the start's re-read, which follows while
+  the disk is up, then reads them, so that the first `stat` of the file
+  does not wake it
+  (`AtimeTest.AHoldAPowerLossEndedIsClosedCleanAndReadAgainOnce`).
   That rests on the backing filesystem honouring flushes, a kernel fact
   not yet pinned by a test (row F3012); the model's `PowerLoss` says what
   survives. A mutation's row, or a file with no link left, only ends its
@@ -2938,8 +2968,9 @@ SOURCE as written, not a path of a namespace nobody sees.
 daemon of a plain FUSE mount: `fuse_conn_destroy` sends FUSE_DESTROY and waits
 for its answer only when `fc->destroy` is set, which is for `fuseblk` and
 virtiofs, so `umount(2)` returns once the connection is aborted, and the
-daemon, which sees ENODEV, then syncs the backing filesystems, checkpoints,
-records the clean shutdown, closes the cache database and exits. systemd calls
+daemon, which sees ENODEV, then checkpoints, records the clean shutdown
+(no sync of the backing filesystems), closes the cache database and exits.
+systemd calls
 a mount unit stopped as soon as the mount is gone, so a restart (or `umount X
 && mount X`) started a daemon that found the cache database locked by the old
 one ("Cache database ... is in use by another dcfs process", exit 32; for a
@@ -3155,14 +3186,13 @@ does not wait. Mounted again, fusectl is the same filesystem while the helper's
 descriptor holds it (it has one superblock, shared by its mounts), so the names
 stay as they were. A lookup that fails otherwise (not "no such name") is an
 error of the helper, not a guess. If fusectl is not mounted at all it cannot
-tell, and does not wait (the old race, documented). This was measured in the
-busybox guest (`mount_dcfs_test`, with fusectl mounted, a backing device that
-delays its writes so that the daemon is slow to exit): unmounting one of two
-copies (a bind mount) returns at once with the daemon alive; the entry exists
-before the unmount of the last copy and is gone after it, and that unmount waits
-until the daemon has finished; the copy in another mount namespace and
-`umount -r` on a busy mount return at once with the daemon alive; and with
-fusectl not mounted the helper returns while the daemon is still syncing.
+tell, and does not wait (the old race, documented;
+`CrashedDaemonTest.WithoutFusectlTheHelperDoesNotWait`). This was measured in
+the busybox guest (`mount_dcfs_test`, with fusectl mounted): unmounting one of
+two copies (a bind mount) returns at once with the daemon alive; the entry
+exists before the unmount of the last copy and is gone after it, and that
+unmount waits until the daemon has finished; the copy in another mount namespace
+and `umount -r` on a busy mount return at once with the daemon alive.
 
 `umount -l` (lazy) does not wait: it detaches at once as it promises, and the
 daemon exits when the last user of the mount lets go, which may be never for a
@@ -3259,7 +3289,8 @@ format knowledge dcfs has no use for and could keep a half-true cache, which is
 worse than none; deleting it costs a cold start, once, which the helper says on
 stderr. So with `-a`, `-p` or `-y` a database that fails SQLite's
 `integrity_check`, cannot be opened, has no readable schema version, names
-dirty inodes that do not exist, or marks a clean shutdown with dirty rows is
+dirty inodes that do not exist, or marks a clean shutdown with a writer's
+row (a `held_inodes` row with a mutation's row) is
 deleted (with its `-wal` and `-shm`), status 1; with `-n`, or no mode flag
 (nobody to ask), it is reported, status 4. Two things are never deleted: a
 database a running daemon holds (the daemon's `flock`; status 8, never waited
@@ -3486,12 +3517,12 @@ fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
    dcfs does not unmount (below): the mount stays, dead, until the
    administrator's `umount`, said at INFO, or at ERROR if dcfs never
    served it;
-2. `FinishRun`, unless the cache's storage failed: a sync point
-   (`syncfs`, empty the dirty set), a `TRUNCATE` WAL checkpoint, and, if
-   the dirty set is then empty, `clean_shutdown = 1` committed durably. A
-   failure is logged and leaves the flag at 0, so the next start recovers.
-   The sync point keeps the rows of files still open with a mutation's
-   mark (a writer left), so such a stop is not clean ("Access times");
+2. `FinishRun`, unless the cache's storage failed: no request to the
+   backing device (the dirty set stays), a `TRUNCATE` WAL checkpoint, and,
+   unless a file is still open with a mutation's mark (a writer left: such
+   a stop is not clean, "Access times"), `clean_shutdown = 1` committed
+   durably. A failure is logged and leaves the flag at 0, so the next
+   start recovers;
    this run's `held_mounts` row stays, for the next start to look at;
 3. set a poisoned cache aside (`DiscardIfPoisoned`) and close the
    database;
@@ -3593,8 +3624,9 @@ options); the recovery summary (`recovery: the last run ended cleanly; 0
 dirty entries made unknown, 0 rows of unnamed or unlinked files
 forgotten`, then `recovery: probed 12 recovered rows, 3 gone, 0 could not
 be probed`); each periodic sync point (`sync point: cleared 14 dirty rows in
-3.2ms`; an fsync's is shown at `--v=1` only); the shutdown (`shutdown: clean (the dirty set is empty and the
-clean-shutdown flag is committed)`; one that could not be clean is a
+3.2ms`; an fsync's is shown at `--v=1` only); the shutdown (`shutdown: clean (the clean-shutdown flag is committed;
+the backing filesystem was not synced, and the dirty set stays for the
+next start)`; one that could not be clean is a
 WARNING, `clean shutdown incomplete, the next start will recover the
 dirty set: <reason>`, because the next start has work to do); and the
 first backing access after an idle period (`first backing access after

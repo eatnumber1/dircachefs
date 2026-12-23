@@ -45,8 +45,11 @@ The durable dirty set closes both:
   dirty rows are still there (the phase 1 commit was durable, and nothing
   removed them since).
 
-At startup, if `clean_shutdown` is 0 or the dirty set is not empty,
-`RecoverDirty` forgets everything cached about each dirty inode, in one
+At a start that may not trust the dirty set ([What the clean-shutdown flag
+adds](#what-the-clean-shutdown-flag-adds): an unclean stop, another boot or
+another instance of the backing),
+`RecoverDirty` forgets everything cached about each dirty inode (but a row
+carried from an orderly stop that the crashed run did not touch), in one
 transaction: attributes unknown, xattr rows deleted and the set incomplete,
 the symlink target dropped, every dentry in it (as a directory) forgotten and
 the listing incomplete (a lost change may have added names), and every dentry
@@ -92,10 +95,13 @@ including one already past phase 1 whose syscall fails (its names stay
 unknown), a create whose syscall succeeded but whose probe of the new
 object fails (it replies `EEXIST`, as in [Phase 3](#phase-3)), opens of
 file contents, and
-fills. The clean shutdown's sync point fails, so the
-clean-shutdown flag stays 0 and the dirty set survives: its `syncfs`
+fills. Every sync point fails, so the dirty set survives: its `syncfs`
 fails (xfs, and ext4 from Linux 6.13), or the fsync of the source's root
-that follows a `syncfs` that succeeded does. Linux 6.12's ext4 answers
+that follows a `syncfs` that succeeded does. The stop makes no sync and is
+clean; the administrator's remount makes another instance of the
+filesystem (a new unique mount id of SOURCE's mount), so the next start
+recovers the dirty set (`formal/dcfs_steps.tla`, `StartTrusts`;
+`known_bugs/start_trusts_new_instance`). Linux 6.12's ext4 answers
 `syncfs` with success once shut down, writing nothing
 (`fs/ext4/super.c:6303-6304` at v6.12; 6.13 made it fail), and fails
 every fsync (`fs/ext4/fsync.c:135-136` at v6.12; `:134-136` at v7.3-rc7),
@@ -138,7 +144,7 @@ is not fsynced: it has nothing to make durable, and some read-only filesystems
 have no fsync of a directory
 (erofs, `fs/erofs/dir.c:125` at v7.3-rc7: `EINVAL`) (`SyncfsMadeDurable` in
 `SyncBacking`, step 24.4: before it, `fault_shutdown_test_ext4`
-on 6.12 found the dirty set cleared by the clean shutdown, and after the
+on 6.12 found the dirty set cleared by a sync point, and after the
 remount a file served with contents the backing filesystem had lost). A
 start over the crashed filesystem without a remount fails on xfs (the
 open of SOURCE fails) and over a filesystem that went read-only by itself
@@ -174,10 +180,9 @@ transaction abort; ext4's `errors=remount-ro`, which Linux 6.15 marks
 superblock, and the write error reaches only the first `syncfs` of each
 open file (ext4 from 6.15 keeps failing it, as `fault_shutdown_test_ext4`
 shows). So a sync point after the first one cleared the dirty set of
-those changes and the clean shutdown recorded a clean run; after the
-operator's remount took the changes back, the next start had nothing to
-recover and served the lost objects as present (step 11.5's review;
-`fault_shutdown_test_btrfs`'s "ro" showed a lost directory served). ext4
+those changes; after the operator's remount took the changes back, the
+next start had nothing to recover and served the lost objects as
+present (step 11.5's review; `fault_shutdown_test_btrfs`'s "ro" showed a lost directory served). ext4
 on 6.12 to 6.14 does not go read-only: it stops, with the shutdown flag
 `FS_IOC_SHUTDOWN` sets and no mark that mountinfo or `statfs` shows
 (`fs/ext4/super.c:703-704` at v6.12; 6.12 stopped setting `SB_RDONLY`

@@ -447,7 +447,7 @@ and `formal/` still holds two README files about process models
 
 - `dcfs.tla` invariants: `TypeOK`, `CacheNeverWrong`, `CompleteNeverHides`,
   `ServedFromCacheIsCurrent`, `TriState`, `CrashSafe`, `CrashRefines`,
-  `DurableSetSound`, `CleanMeansNoDirty`, `GuardsBalanced`,
+  `DurableSetSound`, `CleanMeansNoWriterRow`, `GuardsBalanced`,
   `RecoveryIdempotent`, `InterruptBound`, `InterruptPrompt`. Action
   properties: `EffectAtSyscall`, `BackingAtSyscall`, `CacheLearnsAtCommit`,
   `ReplyObservable` (what each request replies, in SibylFS's call, effect,

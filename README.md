@@ -207,21 +207,21 @@ sudo ln -s /usr/local/bin/dcfs /sbin/umount.fuse    # optional: a plain `umount 
 ```
 
 The kernel does not wait for the daemon of a plain FUSE mount, so `umount`
-would return while the daemon is still syncing the backing filesystem and
-closing its cache database. The unmount helper makes "unmounted" mean
-"stopped", which `systemctl restart`, `umount X && mount X` and a reboot
-depend on: dcfs's binary installed under the helper's name runs
-`umount -i` (same flags, same messages, same exit status) and, for a dcfs
-mount whose last mount that unmount removed, then waits, with no timeout,
-until the daemon has exited: it waits for the lock the daemon holds on its
-lock file in `/run/dcfs` until the kernel tears it down (russ, 2026-12-12:
-"Change the main path to the simpler flock version"). A daemon that stops in
-order lets go of its cache database before that, so the next start finds it
-free; for a killed daemon the database may still be locked for an instant
-after (see [Limitations](#limitations)). For a mount that is not dcfs's it
-does nothing more. Like `umount(8)`, it writes nothing on success;
-`umount -v` makes it say, with the prefix `umount.fuse.dcfs:`, which mount it
-unmounts and that it waits for its daemon to exit.
+would return while the daemon is still closing its cache database. The unmount
+helper makes "unmounted" mean "stopped", which `systemctl restart`,
+`umount X && mount X` and a reboot depend on: dcfs's binary installed under
+the helper's name runs `umount -i` (same flags, same messages, same exit
+status) and, for a
+dcfs mount whose last mount that unmount removed, then waits, with no timeout,
+until the daemon has exited: it waits for the lock the daemon holds on its lock
+file in `/run/dcfs` until the kernel tears it down (russ, 2026-12-12: "Change
+the main path to the simpler flock version"). A daemon that stops in order lets
+go of its cache database before that, so the next start finds it free; for a
+killed daemon the database may still be locked for an instant after (see
+[Limitations](#limitations)). For a mount that is not dcfs's it does nothing
+more. Like `umount(8)`, it writes nothing on success; `umount -v` makes it say,
+with the prefix `umount.fuse.dcfs:`, which mount it unmounts and that it waits
+for its daemon to exit.
 
 `umount(8)` looks for `umount.<type>`, and which type it uses depends on how
 it found the mount. When the mount is looked up in `/proc/self/mountinfo`
@@ -360,7 +360,8 @@ sooner than the kernel would to write the same changes back by itself.
   runs only at a request that finds a dirty entry past its expiry (and at
   most once an expiry; with an expiry of 0, after a failed `syncfs`, not
   again until a new change), so what was only cached waits for the next
-  `fsync`, change or clean shutdown to become durable.
+  `fsync`, change or clean shutdown to become durable in the cache
+  database (a shutdown makes nothing durable on the backing filesystem).
 - **A change of the three** (`sysctl -w`) takes effect at dcfs's next
   request: dcfs reads them at its start and watches each file for a write
   (inotify), which it reads before it serves the next request. A change
@@ -483,12 +484,36 @@ that it stays reachable.
 
 `fsync` and `fdatasync` of a file or directory through dcfs are the backing
 filesystem's own, and `sync(2)` syncs the backing filesystems as it syncs
-every filesystem; unmounting dcfs syncs them too (its clean shutdown), and
-so does a read-only remount (above). One exception: changes made through a
-shared writable `mmap` of a file the kernel serves without passthrough,
-which `sync(2)` and `DCFS_IOC_SYNC` (below) may miss; `fsync` or
-`msync(MS_SYNC)` of the file makes them durable (see "Limitations", which
-says when that is). `syncfs(2)` of a dcfs mount does not:
+every filesystem, and so does a read-only remount (above). One exception:
+changes made through a shared writable `mmap` of a file the kernel serves
+without passthrough, which `sync(2)` and `DCFS_IOC_SYNC` (below) may miss;
+`fsync` or `msync(MS_SYNC)` of the file makes them durable (see
+"Limitations", which says when that is).
+
+**Unmounting or stopping dcfs makes nothing durable.** An unmount of dcfs says
+nothing about whether data is on the backing's disk. Its shutdown makes no
+request to the backing disk (see "Shutdown, crashes and restarts"), unlike
+the unmount of a local filesystem, which writes everything back first. What
+was written through dcfs is then in the backing filesystem, which stays
+mounted. It becomes durable as anything written to that filesystem directly
+does: when the kernel writes it back, or when the filesystem is unmounted,
+as at an orderly system shutdown. If the power fails before that, it is
+lost.
+
+- With the kernel's defaults the kernel usually writes it back within a
+  minute or two. On a backing filesystem mounted `lazytime`, a file's times
+  (its last access, and its last modification when it is overwritten in
+  place) can take up to a day.
+- If the kernel's periodic writeback is turned off
+  (`vm.dirty_writeback_centisecs=0`), there is no limit. The kernel then
+  still starts writing when enough unwritten data has built up
+  (`vm.dirty_background_ratio`, 10% of the available memory by default, or
+  `vm.dirty_background_bytes`), but that says nothing about any particular
+  file.
+- To be sure, run `sync`, before or after the unmount. While the mount is
+  still there, `fsync` of the files or `DCFS_IOC_SYNC` (below) does it too.
+
+`syncfs(2)` of a dcfs mount makes nothing durable either:
 the kernel does not pass it to dcfs (see "Limitations"). Until it does, a
 program that wants what `syncfs` of the backing would give makes the
 `DCFS_IOC_SYNC` ioctl on any file of the mount it can open, with no
@@ -500,10 +525,8 @@ argument: `ioctl(fd, _IO(0xDC, 1))` in C (`<sys/ioctl.h>`), or
   makes its cache durable. The ioctl returns 0 only after all of that
   succeeded: everything written through the mount before the call is then
   durable on the backing filesystems.
-- Any caller may make it, as any may call `syncfs(2)` or `sync(2)`: it
-  makes durable what is already written and changes nothing a caller could
-  not change by unmounting, so dcfs asks for no privilege. What it costs is
-  the backing's I/O, which `sync(2)` already lets any user cause.
+- Any caller may make it: it only makes durable what is already written,
+  which `sync(2)` already lets any user do, so dcfs asks for no privilege.
 - On failure it returns the first error: the backing's own (`EIO` from a
   disk error), `EROFS` when a backing filesystem went read-only during the
   run (its `syncfs` would make nothing durable), or `EIO` when the cache's
@@ -999,12 +1022,31 @@ failed). A read that comes before the recovery gets `ESTALE`.
 ### Shutdown, crashes and restarts
 
 An unmount of its mount point (`umount`, or `systemctl stop` of its mount
-unit) shuts dcfs down cleanly: it syncs the backing filesystem, empties
-the dirty set, checkpoints the SQLite WAL, records a clean shutdown and
-exits 0. `SIGTERM`, `SIGINT` or `SIGHUP` do the same, but dcfs never
-unmounts itself: the mount stays, dead
+unit) shuts dcfs down cleanly: it finishes writing its cache database,
+records there that it was stopped cleanly, and exits 0. It makes no request to
+the backing filesystem's disk: no sync, no read (a shutdown may be an
+emergency one, on battery, and a disk spin-up is a large power draw), so it
+does not make what was written through the mount durable (see "Making a dcfs
+mount durable").
+
+dcfs remembers which entries may not yet be on the backing disk. The next
+start on the same boot, over the same mount of the backing filesystem, keeps
+that list, as if dcfs had never stopped, and again makes no request to the
+disk. dcfs empties the list at the first request 30 seconds or more after
+the start (`vm.dirty_expire_centisecs`; 12 hours for an entry of which only
+the access time changed). If dcfs is restarted more often than that, the
+list keeps growing. A start after a reboot, or after the backing filesystem
+was unmounted and mounted again, reads the entries of the list again
+instead, as after a crash (below): their changes may never have reached the
+backing disk.
+
+`SIGTERM`, `SIGINT` or `SIGHUP` do the same,
+but dcfs never unmounts itself: the mount stays, dead
 (`Transport endpoint is not connected`), until you unmount it
 (`umount -l MOUNTPOINT` if it is busy), and dcfs logs that it left it.
+Unmount it before you start dcfs again: while the dead mount is there, files
+changed shortly before the stop are not served from the cache, so each
+`stat` of one may wake the disk.
 dcfs ends its FUSE connection before its last work, so requests to the
 dead mount fail at once instead of waiting. A program can go on reading
 and writing a file it still has open through the dead mount (that needs
@@ -1013,9 +1055,7 @@ from being clean: dcfs leaves its attributes unknown, and the next start
 reads them afresh. A file still open for writing does: the shutdown is
 recorded as not clean, and the next start treats that file as one open at
 a crash (below), forgetting what it cached of it. A shutdown that is not
-clean costs the next start its recovery: everything changed since the
-last sync point is forgotten and re-read from the backing filesystem when
-next asked for (below).
+clean costs the next start what a crash does (below).
 
 Until every program that had a file open through an old mount has closed
 it, the files that were open when that mount's run ended are not cached:
@@ -1035,21 +1075,28 @@ on current systems) is the record of the mount.
 If dcfs stops without a clean shutdown (a crash, `SIGKILL`, a kernel crash
 or a power loss), the next start notices, logs a warning with the number
 of affected entries, and forgets everything cached about the entries
-changed since the last sync point, so that they are re-read from the
-backing filesystem. Inode rows are kept, so NFS handles keep working,
-except after a power loss or kernel crash: the cache database makes a
-durable commit at the first change through dcfs since the last sync point,
-at every sync point and every `fsync` (an fsync of its WAL) and at a
-start, and rows recorded after it (by lookups, listings, and the objects a
-change creates) are lost, with their NFS handles. Since a sync point runs
-at the first request a `vm.dirty_writeback_centisecs` after the last
-("Flags"), that is about one period's rows before the last request's start,
-and with the kernel's periodic writeback off no bound holds. (If such an
-fsync fails, the cache disk's I/O error, dcfs discards the cache and stops:
-see "What the log messages mean".) Those fail
-with `ESTALE`; a nodeid handed out again gets a fresh random generation,
-so an old handle resolves to a different file only with probability 2^-32
-(docs/design.md, "Generations").
+changed since dcfs last synced the backing filesystem (about the last half
+minute of use). It reads them from the backing filesystem again at once,
+before it serves the mount, so that no later request has to wake the disk
+for them. With many such entries, or large directories among them, that
+start takes longer, and `mount` waits for it: a systemd mount unit may need
+a longer timeout (`x-systemd.mount-timeout=` in fstab). If only dcfs died
+(the same boot, over the same mount of the backing filesystem, and the dead
+mount has been unmounted, with no program still holding a file open in it),
+it forgets only what the run that died changed or had itself just
+recovered. Inode rows are kept, so
+NFS handles keep working, except after a power loss or kernel crash: the cache
+database makes a durable commit at the first change through dcfs since the last
+sync point, at every sync point and every `fsync` (an fsync of its WAL) and at
+a start, and rows recorded after it (by lookups, listings, and the objects a
+change creates) are lost, with their NFS handles. Since a sync point runs at
+the first request a `vm.dirty_writeback_centisecs` after the last ("Flags"),
+that is about one period's rows before the last request's start, and with the
+kernel's periodic writeback off no bound holds. (If such an fsync fails, the
+cache disk's I/O error, dcfs discards the cache and stops: see "What the log
+messages mean".) Those fail with `ESTALE`; a nodeid handed out again gets a
+fresh random generation, so an old handle resolves to a different file only
+with probability 2^-32 (docs/design.md, "Generations").
 
 After a crash the dead FUSE mount stays in place. Because dcfs's timeouts
 never end, the kernel keeps answering what it had cached: a name it knew,
@@ -1082,8 +1129,9 @@ sixth field, systemd does not (see [Running under systemd](#running-under-system
 2. **The cache database**: that no daemon holds it (reported, never waited
    for), SQLite's `integrity_check`, the schema version, and the dirty set
    (every dirty row names an inode that exists, and a clean-shutdown flag
-   goes with an empty dirty set). A dirty set left by a crash is not an error:
-   the next mount recovers it. A cache that is corrupt, or that cannot be
+   goes with no file held open for writing). A dirty set left by a crash or
+   by a clean shutdown is not an error: the next mount recovers or keeps
+   it. A cache that is corrupt, or that cannot be
    opened, is **rebuilt, not repaired**: with `-a`, `-p` or `-y` the file (with
    its `-wal` and `-shm`) is deleted and one line on the standard error says
    that the next mount starts cold; with `-n`, or with no mode flag, it is only
@@ -1188,14 +1236,15 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `the cache database X is on an ext4 with no journal, outside the cache's crash contract ...` | Same risk. `tune2fs -O has_journal` on the unmounted filesystem, or move `dcfs.cache_db`. |
 | WARNING `the cache database X is on a filesystem of type T, which the cache's crash contract does not cover ...` | T is the filesystem's name where dcfs knows it (`fuse`, `nfs`, `overlayfs`, `f2fs`, `ecryptfs`), else its `f_type` in hex. Only ext4 with a journal that orders data, xfs and btrfs are modelled (tmpfs warns not at all). Move `dcfs.cache_db` to one of them. |
 | WARNING `could not tell whether the filesystem of the cache database X keeps the cache's crash contract: ...` | The check could not read the filesystem's facts (a call failed, or procfs or sysfs is missing); dcfs started unchecked. Check the requirement in "Requirements" by hand. |
-| WARNING `the last run did not shut down cleanly (... a crash or power loss / the daemon died; same boot); recovered N dirty cache entries` | At start: the previous run ended without its clean-shutdown record. dcfs forgot what it had cached about the entries changed since the last sync point; they are re-read as needed. Nothing to do unless it recurs; then find out why the daemon dies (the kernel log, the syslog before the line). |
+| WARNING `the last run did not shut down cleanly (... a crash or power loss / the daemon died; same boot); recovered N dirty cache entries` | At start: the previous run ended without its clean-shutdown record. "Dirty cache entries" are entries that may not yet be on the backing disk. dcfs forgot what it had cached about them (if only the daemon died: about those the run that died had changed or had itself just recovered) and re-read them from the backing filesystem. Nothing to do unless it recurs; then find out why the daemon dies (the kernel log, the syslog before the line). |
 | ERROR `could not probe recovered inode N ...` | During that recovery the backing filesystem could not be read for an entry (printed for the first ten). The entry stays dirty and is re-checked on access. Check the backing filesystem's health. |
 | WARNING `forgot N rows of objects removed by mutations the last run's end cut short` | Recovery housekeeping after a crash; informational. |
 | WARNING `periodic sync of the backing filesystems failed, keeping N dirty rows; the last sync point that succeeded was D ago (while it fails the same way, at most one such line a minute): ...` (or `no sync point has succeeded since the start D ago`) | `syncfs` of the backing filesystem failed: the filesystem has errors, went read-only or is gone, or a write-back error recurs at every `syncfs`. Nothing is lost in dcfs (the entries stay dirty and cost a larger re-read after a crash), but nothing written through dcfs since D ago is known durable on the backing filesystem, and the dirty rows grow by one per file changed or first opened, deleted ones included (about 9 to 15 bytes each in the cache database, derived from SQLite's file format for ids below 2^28 and the row's `seq` below 2^31, not measured). Look at the kernel log. dcfs tries again every `vm.dirty_writeback_centisecs`; the first failure after a success, and one with another error than the last line's, is always logged; the same failure again at most once a minute. |
 | ERROR `the cache database's storage failed (...) ... dcfs discarded the cache, renaming it to X.poisoned (and its -wal.poisoned and -shm.poisoned), and stops ...` (with `sync point: fsync of the cache's WAL failed; dcfs discards the cache and stops: ...` before it when a sync point's fsync failed) | The cache database's disk failed an fsync of its WAL (an I/O error), or a write of a commit. Linux reports a failed writeback to one fsync only; later fsyncs return 0 (`Documentation/filesystems/vfs.rst:718`, Linux v7.3-rc7), while the pages it could not write may never reach the disk (`fs/ext4/page-io.c:114` and `:137`, Linux v7.3-rc7), and SQLite's recovery stops at the first WAL frame that is missing, so no later commit could be trusted to survive a power loss. The request that hit it got `EIO` (an `fsync` through dcfs, or a change whose first step failed); dcfs serves nothing more, renames the cache database, its `-wal` and its `-shm` to `*.poisoned` (replacing an older set) for a later look, and exits with status 32, leaving its mount dead (`Transport endpoint is not connected`). Check the cache's disk, unmount the dead mount (`umount -l MOUNTPOINT` if it is busy) and mount again: the next start makes a fresh cache. Delete the `*.poisoned` files when you no longer want them. If the line says the rename failed, delete the cache database and its `-wal` and `-shm` before mounting again. |
 | ERROR `...: database disk image is malformed [...] [rus.har.mn/dcfs/status/errno='EIO'] ...` | SQLite could not read the cache database: its disk or filesystem refused a read (SQLite reports a read's I/O error as a malformed database; on Linux 6.6 to 6.14 an ext4 that hits an error under `errors=remount-ro` refuses every read after it), or the file is damaged. The request got `EIO`, as every request that needs the cache will. Fix the cache's disk and restart dcfs; if the database itself is damaged, stop dcfs and delete it (the next start begins with an empty cache). |
-| INFO `The daemon of an earlier mount (device M:N) is still shutting down (/run/dcfs/M_N.lock is locked); waiting for it to exit` | A mount got the device number an earlier mount had, and that mount's daemon is still finishing (syncing, closing its database). The new daemon waits for it, with no timeout, and goes on; the mount point is not served until then. Ctrl-C ends `mount`, not the daemon: `kill` it to cancel. See [Limitations](#limitations). |
-| WARNING `clean shutdown incomplete, the next start will recover the dirty set: ...` | The last sync at shutdown failed (same causes as the line above). The next start recovers by itself. |
+| INFO `The daemon of an earlier mount (device M:N) is still shutting down (/run/dcfs/M_N.lock is locked); waiting for it to exit` | A mount got the device number an earlier mount had, and that mount's daemon is still finishing (closing its database). The new daemon waits for it, with no timeout, and goes on; the mount point is not served until then. Ctrl-C ends `mount`, not the daemon: `kill` it to cancel. See [Limitations](#limitations). |
+| WARNING `clean shutdown incomplete, the next start will recover the dirty set: ...` | The shutdown could not record a clean stop: a file was still open for writing through the mount (a program may go on writing it through the dead mount), or the cache database's checkpoint or commit failed. The next start recovers by itself. |
+| WARNING `the last run stopped cleanly, but (the machine rebooted meanwhile / the backing filesystem was mounted again meanwhile / a FUSE connection of an earlier run lives); recovered N dirty cache entries` | At start: the clean shutdown syncs nothing, so some changes may never have reached the backing disk: those entries are the N. dcfs forgot what it had cached about them and reads them again before it serves the mount. Nothing to do. |
 | ERROR `OP: the backing change happened, but recording it in the cache failed; leaving it unknown: ...` | The change is on the backing filesystem but the cache database could not record it (disk full or I/O error on the cache's disk). The entry is re-read later. Free space or fix the cache's disk. |
 | ERROR lines that are a bare status (`INTERNAL: ...`, `RESOURCE_EXHAUSTED: ...`), logged once by the request that failed | A request failed inside dcfs, such as the cache database or running out of descriptors; the caller got an error. Errno answers like `ENOENT`, `ESTALE` and `EINTR` are not logged. The message carries the cause. |
 | WARNING `could not raise RLIMIT_NOFILE ...` or `holding no descriptors on written files ...` | dcfs could not raise its open-file limit, or the limit is 16,384 or less, so it holds no descriptors on written files. It works, but the re-read of a written file's attributes waits for the next access and reads the disk (see the shared writable `mmap` limitation). Raise the hard open-file limit of the environment that runs `mount`. |
@@ -1629,24 +1678,27 @@ that, the directory is served from the cache.
 about to change as unknown and records the affected inodes in a durable
 dirty set, committed with an fsync of the WAL; (2) performs the backing
 syscall, as the calling user where that matters; (3) records the new
-state. A crash at any point leaves at worst unknown entries, which are
-re-read on demand. Sync points (`syncfs`, then clearing the dirty set,
+state. A crash at any point leaves at worst unknown entries, which the
+next start reads again. Sync points (`syncfs`, then clearing the dirty set,
 while a mutation has left dirty state; then an fsync of the cache's WAL,
 if anything was cached since it was last made durable) run every few
-seconds while there is something to do, and at shutdown; an `fsync`
-through dcfs is the backing filesystem's own fsync, with the cache made
-durable too, and no sync point. After an unclean shutdown, everything
-still in the dirty set is forgotten. This bounds what a power loss costs
-to re-reading the entries changed, and what was cached, in the last few
-seconds. A file that was only read is in the dirty set
-too, for its access time only: that alone makes no `syncfs` run until the
-kernel's own dirtytime expiry (12 hours by default,
-`fs/fs-writeback.c:64`, Linux v7.3-rc7), and after a
-crash it costs only that file's attributes. A new file or directory is
-created dirty until the next sync point, like a real filesystem's: a crash
-before then re-checks it at the next start (and forgets it if the backing
-filesystem lost it), and writing to a file just created costs no extra
-fsync of the cache's WAL.
+seconds while there is something to do, never at shutdown, nor at a start,
+except the first one of a fresh cache; an `fsync` through dcfs is the
+backing filesystem's own fsync, with the cache made durable too, and no
+sync point. A clean shutdown leaves the dirty set as it is: the next start
+on the same boot over the same mount of the backing filesystem keeps it,
+and any other start forgets everything still in it, as a start after an
+unclean shutdown does. This bounds what a power loss costs to re-reading
+the entries changed in about the last half minute, or more if dcfs was idle
+or restarted often, and what was cached in the last few seconds before its
+last request. A file that was only read is in the dirty set too, for its
+access time only: that alone makes no `syncfs` run until the kernel's own
+dirtytime expiry (12 hours by default, `fs/fs-writeback.c:64`, Linux
+v7.3-rc7), and after a crash it costs only that file's attributes. A new
+file or directory is created dirty until the next sync point, like a real
+filesystem's: a crash before then re-checks it at the next start (and
+forgets it if the backing filesystem lost it), and writing to a file just
+created costs no extra fsync of the cache's WAL.
 
 **File contents** go through FUSE passthrough: the kernel reads and writes
 its own backing file, opened with the caller's flags, and dcfs registers one
@@ -1672,16 +1724,16 @@ recovery protocol, concurrency, and the test strategy.
   Linux v7.3-rc7), so `umount -i`, `fusermount -u`, a program calling `umount2`, a
   plain `umount PATH` without the optional `umount.fuse` link (see
   [Building](#building)), and an installation without any link return while
-  the daemon is still syncing the backing filesystem and closing the cache
-  database, for up to a few seconds. A `mount` of the same instance in that
-  moment fails with `Cache database ... is in use by another dcfs process`
-  (exit status 32), and for a mount that `local-fs.target` requires (any fstab
-  line without `nofail`) a failed start at boot or restart sends systemd to
-  emergency mode. Wait until the daemon has let go of its database
-  (`flock <the cache database> true` blocks until then; Ctrl-C ends the wait)
-  before mounting. `umount.fuse.dcfs` removes the race for the unmounts that
-  use it (systemd's mount units, `umount -c`, and plain `umount` with the
-  `umount.fuse` link).
+  the daemon is still closing the cache database, for a moment. A `mount` of the
+  same instance in that moment fails with
+  `Cache database ... is in use by another dcfs process` (exit status 32),
+  and for a mount that
+  `local-fs.target` requires (any fstab line without `nofail`) a failed start
+  at boot or restart sends systemd to emergency mode. Wait until the daemon has
+  let go of its database (`flock <the cache database> true` blocks until then;
+  Ctrl-C ends the wait) before mounting. `umount.fuse.dcfs` removes the race
+  for the unmounts that use it (systemd's mount units, `umount -c`, and plain
+  `umount` with the `umount.fuse` link).
 - **The helper does not wait when it cannot know the daemon is stopping.**
   `umount -l` detaches at once as it promises (the daemon exits when the last
   user lets go, which may be never for a busy mount); an unmount that leaves
@@ -1798,10 +1850,10 @@ recovery protocol, concurrency, and the test strategy.
   passthrough reads) are answered, and a write through passthrough blocks
   its client in the kernel, not the daemon. A change made during the freeze
   completes after the thaw and what dcfs then serves is the backing
-  filesystem's. `SIGTERM` while frozen shuts the daemon down at once (its
-  last `syncfs` of a frozen filesystem returns immediately); with a change
-  held it waits behind it, and the next start recovers the change's dirty
-  entry. A periodic sync point during a freeze runs and clears the dirty set.
+  filesystem's. `SIGTERM` while frozen shuts the daemon down at once (the
+  shutdown makes no request to the backing filesystem); with a change
+  held it waits behind it, and the next start recovers the dirty entries.
+  A periodic sync point during a freeze runs and clears the dirty set.
 - **A backing device that fails is met, not hidden, but a lost write can
   leave a stale size until a restart.** When the backing device fails reads
   or writes, a change through dcfs returns the filesystem's error (EIO, or
@@ -2015,8 +2067,8 @@ recovery protocol, concurrency, and the test strategy.
   run does not know. A file still open on a dead mount is kept uncached
   by the next start (above), but not when it is only a writable shared
   mapping whose descriptor was closed: the next start sees such a file
-  only if no sync point came between that close and the end of the run,
-  and a `SIGTERM` stop is itself one (row F3014). While the file is still
+  only if no sync point came between that close and the end of the run
+  (row F3014). While the file is still
   open for writing,
   attributes are current. Fixing this fully needs a kernel
   change (docs/design.md, "mmap after close"). Such a mapping can also
@@ -2067,7 +2119,7 @@ recovery protocol, concurrency, and the test strategy.
   an error, ext4 (`errors=remount-ro`) and btrfs (a transaction abort) go
   read-only while their mount stays read-write, and still show changes
   their disk never got. dcfs keeps everything changed since that moment
-  dirty (its sync points fail, so the run does not end clean) and refuses
+  dirty (its sync points fail, and a stop syncs nothing) and refuses
   to start over such a filesystem until it is unmounted, checked and
   mounted again; the next start then re-reads those entries. On Linux
   6.12 to 6.14 ext4 shows no read-only mark after an error (it stops, as
@@ -2079,6 +2131,22 @@ recovery protocol, concurrency, and the test strategy.
   dcfs refuses to start over SOURCE then, and a running dcfs keeps
   every change dirty (its sync points fail); remount it read-write, or
   mount SOURCE read-only too.
+- **A failed ext4 journal commit can go unseen.** After an I/O error on
+  ext4's journal, dcfs may serve changes the disk lost. When ext4's journal
+  cannot write a commit (an I/O error), jbd2 aborts the journal, and ext4
+  notices only at its next change. After a failed ext4 journal commit,
+  exactly one later `syncfs` on the device, by any process, reports
+  `EIO`: the failed write marked the block device, not the descriptor,
+  and the first `syncfs` to reach the device clears the mark. A dcfs sync
+  point after it passes until ext4's next change detects the abort: its
+  `syncfs`, the fsync of SOURCE's root and `statfs` all succeed (Linux
+  6.12, 6.18 and 7.3; `test/qemu/guest/kernel_facts_test.cc`,
+  `AbortedJournalFactsTest`). So when anything else syncs that device
+  first, the sync point takes the entries that commit carried out of the
+  dirty set, though the disk never got them, and after the next power
+  loss, or an unmount and mount of the backing filesystem, dcfs serves
+  them while the backing filesystem has lost them. The model's
+  `formal/limitations/idle_journal_abort` is this case.
 - **A full disk fails requests.** With the backing filesystem full, a
   change that needs space fails with `ENOSPC`, as on the backing
   filesystem itself, and nothing about it is cached (on btrfs, which
@@ -2126,16 +2194,22 @@ recovery protocol, concurrency, and the test strategy.
 - **Power loss re-reads recent changes.** After a power loss or kernel
   crash, everything cached about entries changed since the last sync point
   that cleared them, up to `vm.dirty_expire_centisecs` plus a
-  `vm.dirty_writeback_centisecs` ago (35 s by default), is forgotten and
+  `vm.dirty_writeback_centisecs` ago (35 s by default; longer if dcfs was
+  idle since, or was restarted more often than that), is forgotten and
   re-read from the backing filesystem, which spins it up; so is what the
   cache recorded in the last period (lookups and listings) and had not yet
   made durable (at a sync point or an `fsync`), and, with the kernel's
   periodic writeback off, all of it since the last `fsync`, change past its
   expiry or start. An idle dcfs has no timer, so a dirty set and the cache's
   unsynced work left by the last burst of activity are only made durable by
-  the next request or shutdown; that is safe but makes the re-read larger
+  the next request (the cache's also by a shutdown); that is safe but makes
+  the re-read larger
   (`formal/durability.tla`; `limitations/durability_idle.cfg`,
-  `durability_zero_period.cfg`).
+  `durability_zero_period.cfg`). The start reads what it forgot at once:
+  the listings, names, attributes and extended attributes. Every start that
+  has to forget entries does this, also after a crash of dcfs alone, when
+  it may have to spin the disk up. What dcfs had cached but not yet saved
+  safely in its own database is read when it is next asked for.
 - **A writeback setting changed through another proc mount is not seen.**
   dcfs follows `vm.dirty_writeback_centisecs`, `vm.dirty_expire_centisecs`
   and `vm.dirtytime_expire_seconds` with an inotify watch on each file, on
@@ -2180,11 +2254,11 @@ recovery protocol, concurrency, and the test strategy.
   dirty for dcfs's own inodes (with passthrough none: file data is the
   backing file's page cache), with nothing below dcfs synced (row F1643).
   `mount -o remount,ro` through mount(8) runs `mount.fuse.dcfs`, which
-  syncs (see "Remounting"); `fsync`, `sync(2)`, an unmount (unless the
-  cache's own disk failed, which ends dcfs without its last sync point)
-  and `DCFS_IOC_SYNC` reach the backing too (see "Making a dcfs mount
+  syncs (see "Remounting"); `fsync`, `sync(2)` and `DCFS_IOC_SYNC`
+  reach the backing too (see "Making a dcfs mount
   durable"), and dcfs's own sync points are unaffected. xfstests'
-  generic/474 fails on the syncfs. Closing it needs the kernel:
+  generic/474 fails on the syncfs, and generic/622 on its case of an
+  access time under `lazytime`. Closing it needs the kernel:
   `fc->sync_fs` set for a `/dev/fuse` mount of a privileged server (the
   kernel withholds it because an untrusted server could stall `sync(2)`:
   2d82ab251ef0, v5.14), which would carry both. The contract and these
