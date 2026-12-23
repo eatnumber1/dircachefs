@@ -409,7 +409,8 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
     std::string_view repair;
     std::string_view says;
   };
-  // 4294967296 is 2^32: each value's low 32 bits are ones dcfs would take.
+  // 4294967296 is 2^32: a number's low 32 bits are ones dcfs would take. A
+  // flag is 0 or 1.
   for (const Damage &damage : {
            Damage{.sql = "UPDATE inodes SET fuse_gen = 4294967296 WHERE id = 1",
                   .repair = "UPDATE inodes SET fuse_gen = 0 WHERE id = 1",
@@ -428,6 +429,17 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
                   .repair = "UPDATE cache_state SET schema_version = "
                             "schema_version - 4294967296",
                   .says = "schema version mismatch: found 42949"},
+           Damage{.sql = "UPDATE cache_state SET clean_shutdown = 2",
+                  .repair = "UPDATE cache_state SET clean_shutdown = 1",
+                  .says = "column clean_shutdown: 2"},
+           Damage{.sql = "UPDATE cache_state SET sync_owed = 2",
+                  .repair = "UPDATE cache_state SET sync_owed = 0",
+                  .says = "column sync_owed: 2"},
+           Damage{.sql = "UPDATE directories SET children_complete = 2 "
+                         "WHERE inode = 1",
+                  .repair = "UPDATE directories SET children_complete = 0 "
+                            "WHERE inode = 1",
+                  .says = "column children_complete: 2"},
        }) {
     SCOPED_TRACE(damage.sql);
     ASSERT_THAT(RunSql(cache, damage.sql), IsOk());

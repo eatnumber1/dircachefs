@@ -92,7 +92,7 @@ TEST_F(MigrateTest, FreshDatabaseMigratesAndSeedsRoot) {
   EXPECT_EQ(stmt->Column<int64_t>(0), 0);
   EXPECT_EQ(stmt->Column<uint64_t>(1), root.backing_ino);
   EXPECT_EQ(stmt->Column<uint64_t>(2), root.backing_gen);
-  EXPECT_EQ(stmt->Column<bool>(3), false);
+  EXPECT_THAT(stmt->ColumnInRange<bool>(3), IsOkAndHolds(false));
   ASSERT_THAT(stmt->Step(), IsOkAndHolds(false));
 
   EXPECT_THAT(CountRows(db_, "directories WHERE inode = 1"), IsOkAndHolds(1));
@@ -354,6 +354,16 @@ TEST_F(MigrateTest, AV1CacheStartsFresh) {
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
   ASSERT_THAT(Migrate(db_, root), IsOk());
   EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1));
+}
+
+// A root row that cannot be queried fails the start with SQLite's own error:
+// only a value dcfs never writes is a damaged database's, to be deleted.
+TEST_F(MigrateTest, ARootThatCannotBeQueriedIsAnError) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  ASSERT_THAT(db_.Exec("ALTER TABLE inodes DROP COLUMN fuse_gen"), IsOk());
+  EXPECT_THAT(Migrate(db_, TestRoot()),
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("no such column: i.fuse_gen")));
 }
 
 // Every fresh database owes the backing a sync before it caches anything:

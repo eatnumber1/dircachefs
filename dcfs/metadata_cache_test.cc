@@ -56,6 +56,7 @@ using ::testing::ElementsAreArray;
 using ::testing::Eq;
 using ::testing::Field;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Ne;
 using ::testing::Not;
 using ::testing::Optional;
@@ -1420,6 +1421,66 @@ TEST_F(MetadataCacheTest, AStoredAttributeOutOfRangeIsRefused) {
     plant("fuse_gen", 1);
   }
   EXPECT_THAT(GetAttr(ctx_, row.id), IsOk());
+}
+
+// A stored flag is 0 or 1: one that is neither is no "yes", but a value out of
+// range, whatever reads it.
+TEST_F(MetadataCacheTest, AStoredFlagThatIsNeither0Nor1IsRefused) {
+  constexpr uint64_t kDirIno = 68;
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kDirIno));
+  auto set = [&](std::string_view table, std::string_view assignment,
+                 std::string_view key) {
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE ", table, " SET ", assignment,
+                                      " WHERE ", key, " = ", dir)),
+                IsOk());
+  };
+  auto refused = [](std::string_view column) {
+    return StatusIs(absl::StatusCode::kInvalidArgument,
+                    HasSubstr(absl::StrCat("column ", column, ": 2 ")));
+  };
+  auto ignore = [](std::string_view, InodeId, int64_t) { return true; };
+
+  set("inodes", "attrs_valid = 2", "id");
+  EXPECT_THAT(GetAttr(ctx_, dir), refused("attrs_valid"));
+  EXPECT_THAT(ListDir(ctx_, kRootInode, 0, ignore), refused("attrs_valid"));
+  EXPECT_THAT(TouchAtime(ctx_, dir, timespec{.tv_sec = kStxCtimeSeconds}),
+              refused("attrs_valid"));
+  set("inodes", "attrs_valid = 1, xattrs_complete = 2", "id");
+  EXPECT_THAT(GetAttr(ctx_, dir), IsOk());
+  EXPECT_THAT(ListXattrs(ctx_, dir), refused("xattrs_complete"));
+
+  set("directories", "children_complete = 2", "inode");
+  EXPECT_THAT(IsDirComplete(ctx_, dir), refused("children_complete"));
+  EXPECT_THAT(CachedLookup(ctx_, dir, "no such name"),
+              refused("children_complete"));
+}
+
+// A start after a crash forgets the completeness of a dirty directory, so a
+// damaged flag of one does not keep the start from it: the directory is only
+// not listed again. A damaged atime_only, which would leave the row out of
+// the recovery, stops it.
+TEST_F(MetadataCacheTest, RecoveryForgetsADamagedCompleteness) {
+  constexpr uint64_t kDirIno = 69;
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kDirIno));
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE directories SET "
+                                    "children_complete = 2 WHERE inode = ",
+                                    dir)),
+              IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("INSERT INTO dirty (inode, seq) VALUES (",
+                                    dir, ", 1)")),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(RowsToRecover rows, ListRowsToRecover(ctx_));
+  EXPECT_THAT(rows.mutated, ElementsAre(dir));
+  EXPECT_THAT(rows.listed, IsEmpty());
+  ASSERT_THAT(RecoverDirty(ctx_, /*dead_open=*/false), IsOk());
+  EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
+
+  ASSERT_THAT(db_.ExecScript("PRAGMA ignore_check_constraints = ON; "
+                             "UPDATE dirty SET atime_only = 2"),
+              IsOk());
+  EXPECT_THAT(ListRowsToRecover(ctx_),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("column atime_only: 2")));
 }
 
 // The same for a stub row, which GetSubvolume reads with its own column list

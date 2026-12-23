@@ -25,7 +25,7 @@ plain | start-clean | ms | 40
 plain | start-after-crash-500-dirty | ms | 90
 plain | disk0-read | requests | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | requests | 1358
+plain | disk1-read | requests | 1359
 plain | disk1-read | bytes | 28703744
 plain | disk2-read | requests | 3232
 plain | disk2-read | bytes | 13228032
@@ -68,5 +68,5 @@ cost | daemon | requests_RELEASE | 505
 cost | daemon | requests_RELEASEDIR | 3
 cost | daemon | requests_RENAME | 1
 cost | daemon | requests_UNLINK | 1
-cost | daemon | steps | 471708
+cost | daemon | steps | 471720
 cost | daemon | transactions | 3062

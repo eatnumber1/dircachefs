@@ -592,6 +592,7 @@ cc_library(
         "@absl//absl/functional:function_ref",
         "@absl//absl/log:check",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         ":life_lines",

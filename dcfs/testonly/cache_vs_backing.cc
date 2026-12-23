@@ -180,14 +180,15 @@ absl::StatusOr<std::vector<Dentry>> CurrentDentries(Context &ctx) {
       ctx.db.Prepared("SELECT parent, name, state = 'present', inode FROM "
                       "dentries WHERE state IN ('present', 'absent') "
                       "ORDER BY parent, name"));
-  RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
-    bool present = row.Column<bool>(2);
-    dentries.push_back({.parent = row.Column<int64_t>(0),
-                        .name = row.Column<std::string>(1),
-                        .present = present,
-                        .inode = present ? row.Column<int64_t>(3) : 0});
-    return absl::OkStatus();
-  }));
+  RETURN_IF_ERROR(
+      stmt->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
+        ASSIGN_OR_RETURN(bool present, row.ColumnInRange<bool>(2));
+        dentries.push_back({.parent = row.Column<int64_t>(0),
+                            .name = row.Column<std::string>(1),
+                            .present = present,
+                            .inode = present ? row.Column<int64_t>(3) : 0});
+        return absl::OkStatus();
+      }));
   return dentries;
 }
 

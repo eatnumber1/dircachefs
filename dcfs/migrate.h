@@ -54,7 +54,8 @@ absl::Status RefuseDamagedDatabase(std::string_view cache_db,
 // refused (FailedPrecondition, naming the file) before anything in it
 // changes if its version is not one this build knows, or if it holds a value
 // that no mount can be served over (RefuseDamagedDatabase): the root's FUSE
-// generation or a held_mounts row out of its range.
+// generation, a held_mounts row or a flag (clean_shutdown, sync_owed, the
+// root's children_complete) out of its range.
 //
 // First, before it or anything else commits, a TRUNCATE checkpoint
 // (Connection::Checkpoint), after which the next commit starts the WAL

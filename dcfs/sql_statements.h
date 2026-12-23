@@ -140,9 +140,12 @@ inline constexpr std::string_view kSqlListDir = kSqlListDirText;
 inline constexpr std::string_view kSqlChildrenComplete =
     "SELECT children_complete FROM directories WHERE inode = ?";
 
+// A flag that is neither 0 nor 1 comes out as it is, for the reader to refuse
+// (Statement::ColumnInRange); AND would make it true.
 inline constexpr std::string_view kSqlIsDirComplete =
-    "SELECT children_complete AND NOT EXISTS ("
+    "SELECT CASE children_complete WHEN 1 THEN NOT EXISTS ("
     "SELECT 1 FROM dentries WHERE parent = ?1 AND state = 'unknown') "
+    "ELSE children_complete END AS children_complete "
     "FROM directories WHERE inode = ?1";
 
 inline constexpr std::string_view kSqlReadLink =
@@ -502,6 +505,12 @@ inline constexpr std::string_view kSqlTableExists =
 inline constexpr std::string_view kSqlRootInodeExists =
     "SELECT 1 FROM inodes WHERE id = 1";
 
+// The root's columns that a start refuses out of range (migrate.cc,
+// CheckStoredValues).
+inline constexpr std::string_view kSqlRootStoredValues =
+    "SELECT i.fuse_gen, d.children_complete FROM inodes AS i "
+    "LEFT JOIN directories AS d ON d.inode = i.id WHERE i.id = 1";
+
 inline constexpr std::string_view kSqlCreateSchemaState =
     "INSERT INTO cache_state "
     "(id, schema_version, source_device_id, clean_shutdown, "
@@ -672,6 +681,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlUnknownNamesInListings,
     kSqlTableExists,
     kSqlRootInodeExists,
+    kSqlRootStoredValues,
     kSqlCreateSchemaState,
     kSqlCreateSchemaFilesystem,
     kSqlCreateSchemaInode,

@@ -284,7 +284,7 @@ TEST_F(StatementTest, BindAndColumnRoundTripEveryOverload) {
   EXPECT_EQ(select->Column<int>(2), 123);
   EXPECT_EQ(select->Column<uint64_t>(3), kHighBit);
   EXPECT_EQ(select->Column<double>(4), 3.5);
-  EXPECT_EQ(select->Column<bool>(5), true);
+  EXPECT_THAT(select->ColumnInRange<bool>(5), IsOkAndHolds(true));
   EXPECT_EQ(select->Column<std::string>(6), "hello");
   EXPECT_EQ(select->Column<std::string_view>(6), "hello");
   EXPECT_THAT(select->Column<std::vector<uint8_t>>(7),

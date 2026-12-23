@@ -474,7 +474,7 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|const_loca
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|readability-function-cognitive-complexity|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|status_uninitialized|3
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|capturing_mutating_lambda|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|const_local_value|5
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|const_local_value|4
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|readability-convert-member-functions-to-static|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|status_uninitialized|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckEverything|capturing_mutating_lambda|1
@@ -482,7 +482,7 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckEverything|status_unin
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckForgetting|const_local_value|2
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|const_local_value|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInodeRow|const_local_value|6
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInodeRow|const_local_value|4
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|status_uninitialized|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRemoved|readability-convert-member-functions-to-static|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::Fail|const_local_value|2

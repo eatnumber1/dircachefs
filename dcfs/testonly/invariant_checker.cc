@@ -172,7 +172,8 @@ absl::Status CheckSubvolume(Context &ctx, int64_t rowid) {
     std::optional<std::string> state =
         row.Column<std::optional<std::string>>(kState);
     auto nodeid = static_cast<uint64_t>(row.Column<int64_t>(kId));
-    if (row.Column<bool>(kHalfBtimeSet)) {
+    ASSIGN_OR_RETURN(bool half_btime, row.ColumnInRange<bool>(kHalfBtimeSet));
+    if (half_btime) {
       return Violation(kTriState, "stub ", nodeid,
                        ": btime_s and btime_ns are not both NULL or both set");
     }
@@ -968,12 +969,12 @@ absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
                                              const Bookkeeping *fs,
                                              sqlite3::Statement &row) {
   const InodeId id = row.Column<int64_t>(0);
-  const bool valid = row.Column<bool>(1);
+  ASSIGN_OR_RETURN(bool valid, row.ColumnInRange<bool>(1));
   const int64_t fuse_gen = row.Column<int64_t>(2);
   const std::optional<int64_t> nlink = row.Column<std::optional<int64_t>>(3);
-  const bool missing = row.Column<bool>(4);
+  ASSIGN_OR_RETURN(bool missing, row.ColumnInRange<bool>(4));
   constexpr int kHalfBtimeColumn = 5;  // After kAttrMissing's.
-  bool half_btime = row.Column<bool>(kHalfBtimeColumn);
+  ASSIGN_OR_RETURN(bool half_btime, row.ColumnInRange<bool>(kHalfBtimeColumn));
   if (half_btime) {
     return Violation(kTriState, "inode ", id,
                      ": btime_s and btime_ns are not both NULL or both set");
@@ -1143,11 +1144,13 @@ absl::Status InvariantChecker::CheckHeldRow(Context &ctx, InodeId id) const {
     // never while F is open for writing (formal/dcfs_atime.tla, FOpenW and
     // WriterLeavesMarkCode: a writer's last release is never clean; this
     // catches a writable open that does not forget the copy).
-    if (row.Column<bool>(1)) {
+    ASSIGN_OR_RETURN(bool no_inode, row.ColumnInRange<bool>(1));
+    if (no_inode) {
       return Violation(kKnownCopyOnlyWhenHeld, "held_inodes row of inode ", id,
                        ", which has no row");
     }
-    if (row.Column<bool>(0) && OpenForWrite(ctx, id)) {
+    ASSIGN_OR_RETURN(bool copied, row.ColumnInRange<bool>(0));
+    if (copied && OpenForWrite(ctx, id)) {
       return Violation(kKnownCopyOnlyWhenHeld, "inode ", id,
                        " is open for writing but its held_inodes row keeps "
                        "a copy of its attributes");
@@ -1169,27 +1172,30 @@ absl::Status InvariantChecker::CheckDentry(
               "WHERE d.rowid = ?")));
   RETURN_IF_ERROR(stmt->Bind(1, rowid));
   absl::Status found;
-  RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
-    const InodeId parent = row.Column<int64_t>(0);
-    const std::string name = row.Column<std::string>(1);
-    const std::string state = row.Column<std::string>(2);
-    const std::optional<int64_t> inode = row.Column<std::optional<int64_t>>(3);
-    const bool stub = row.Column<bool>(4);
-    interest.insert(parent);
-    if (inode.has_value()) interest.insert(*inode);
-    if (state == "refused" && !stub) {
-      found =
-          Violation(kTriState, "dentry \"", EscapeBytes(name), "\" of inode ",
-                    parent, " is refused but has no subvolume row");
-    } else if ((state == "present" || state == "absent") && stub) {
-      // A subvolume row outlives its refusal only while the name is unknown
-      // (forgotten, so that a kernel holding the stub is answered meanwhile).
-      found =
-          Violation(kTriState, "dentry \"", EscapeBytes(name), "\" of inode ",
-                    parent, " is ", state, " but has a stub");
-    }
-    return absl::OkStatus();
-  }));
+  RETURN_IF_ERROR(
+      stmt->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
+        const InodeId parent = row.Column<int64_t>(0);
+        const std::string name = row.Column<std::string>(1);
+        const std::string state = row.Column<std::string>(2);
+        const std::optional<int64_t> inode =
+            row.Column<std::optional<int64_t>>(3);
+        ASSIGN_OR_RETURN(bool stub, row.ColumnInRange<bool>(4));
+        interest.insert(parent);
+        if (inode.has_value()) interest.insert(*inode);
+        if (state == "refused" && !stub) {
+          found = Violation(kTriState, "dentry \"", EscapeBytes(name),
+                            "\" of inode ", parent,
+                            " is refused but has no subvolume row");
+        } else if ((state == "present" || state == "absent") && stub) {
+          // A subvolume row outlives its refusal only while the name is unknown
+          // (forgotten, so that a kernel holding the stub is answered
+          // meanwhile).
+          found = Violation(kTriState, "dentry \"", EscapeBytes(name),
+                            "\" of inode ", parent, " is ", state,
+                            " but has a stub");
+        }
+        return absl::OkStatus();
+      }));
   return found;
 }
 

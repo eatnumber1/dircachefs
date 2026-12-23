@@ -142,9 +142,6 @@ class Statement {
   T Column(int index);
   template <std::same_as<double> T>
   T Column(int index);
-  // True iff the column's integer value is nonzero.
-  template <std::same_as<bool> T>
-  T Column(int index);
   template <std::same_as<std::string> T>
   T Column(int index);
   // Valid until the next call to Step(), Reset(), or a type conversion of
@@ -164,9 +161,11 @@ class Statement {
   // The integer in the column as a type narrower than SQLite's 64 bits, or
   // the error a malformed column gives (InvalidArgument, naming the column
   // and its value) if it does not fit: a value cut to T would pass for
-  // another one. NULL reads as 0, as Column<int64_t> reads it.
+  // another one. A bool is 0 or 1 and nothing else: a damaged flag is no
+  // "yes". There is no Column<bool>, which could only guess. NULL reads as 0
+  // (false), as Column<int64_t> reads it.
   template <std::integral T>
-    requires(sizeof(T) < sizeof(int64_t) && !std::same_as<T, bool>)
+    requires(sizeof(T) < sizeof(int64_t))
   absl::StatusOr<T> ColumnInRange(int index);
 
   bool ColumnIsNull(int index);
@@ -467,11 +466,6 @@ T Statement::Column(int index) {
   return sqlite3_column_double(stmt_, index);
 }
 
-template <std::same_as<bool> T>
-T Statement::Column(int index) {
-  return sqlite3_column_int(stmt_, index) != 0;
-}
-
 template <std::same_as<std::string> T>
 T Statement::Column(int index) {
   const unsigned char *text = sqlite3_column_text(stmt_, index);
@@ -498,10 +492,17 @@ T Statement::Column(int index) {
 }
 
 template <std::integral T>
-  requires(sizeof(T) < sizeof(int64_t) && !std::same_as<T, bool>)
+  requires(sizeof(T) < sizeof(int64_t))
 absl::StatusOr<T> Statement::ColumnInRange(int index) {
   int64_t value = sqlite3_column_int64(stmt_, index);
-  if (!std::in_range<T>(value)) return OutOfRange(index, value);
+  // std::in_range takes no bool.
+  bool in_range = false;
+  if constexpr (std::same_as<T, bool>) {
+    in_range = value == 0 || value == 1;
+  } else {
+    in_range = std::in_range<T>(value);
+  }
+  if (!in_range) return OutOfRange(index, value);
   return static_cast<T>(value);
 }
 

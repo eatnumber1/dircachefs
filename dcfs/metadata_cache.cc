@@ -336,7 +336,7 @@ absl::Status DecodeIdentityAndTimes(Statement &row, int base,
 // column `base` of `row`, into `attr`.
 absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
   RETURN_IF_ERROR(DecodeIdentityAndTimes(row, base, attr));
-  attr.valid = row.Column<bool>(base + kRowAttrsValid);
+  ASSIGN_OR_RETURN(attr.valid, row.ColumnInRange<bool>(base + kRowAttrsValid));
   ASSIGN_OR_RETURN(attr.fuse_gen,
                    row.ColumnInRange<uint32_t>(base + kRowFuseGen));
   // Attribute columns are NULL until first set; NULL reads as 0, which is
@@ -650,7 +650,9 @@ absl::Status ListDir(Context &ctx, InodeId dir, int64_t cursor,
     RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) -> absl::Status {
       Entry entry{row.Column<int64_t>(0), row.Column<std::string>(1),
                   row.Column<int64_t>(2), std::nullopt};
-      if (row.Column<bool>(3)) {  // attrs_valid (NULL for a stub: false)
+      // attrs_valid (NULL for a stub: false).
+      ASSIGN_OR_RETURN(bool valid, row.ColumnInRange<bool>(3));
+      if (valid) {
         CachedAttr attr;
         RETURN_IF_ERROR(DecodeAttr(row, 3, attr));
         entry.attr = attr;
@@ -675,8 +677,8 @@ absl::Status ListDir(Context &ctx, InodeId dir, int64_t cursor,
 absl::StatusOr<bool> ChildrenComplete(Context &ctx, InodeId dir) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlChildrenComplete, dir));
   bool complete = false;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
-                    complete = row.Column<bool>(0);
+  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+                    ASSIGN_OR_RETURN(complete, row.ColumnInRange<bool>(0));
                     return absl::OkStatus();
                   }).status());
   return complete;
@@ -688,8 +690,8 @@ absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir) {
   // as incomplete, as in ChildrenComplete).
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlIsDirComplete, dir));
   bool complete = false;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
-                    complete = row.Column<bool>(0);
+  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+                    ASSIGN_OR_RETURN(complete, row.ColumnInRange<bool>(0));
                     return absl::OkStatus();
                   }).status());
   return complete;
@@ -714,8 +716,8 @@ namespace {
 absl::StatusOr<std::optional<bool>> XattrsComplete(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlXattrsComplete, id));
   std::optional<bool> complete;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
-                    complete = row.Column<bool>(0);
+  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+                    ASSIGN_OR_RETURN(complete, row.ColumnInRange<bool>(0));
                     return absl::OkStatus();
                   }).status());
   return complete;
@@ -1421,8 +1423,9 @@ absl::StatusOr<bool> TouchAtime(Context &ctx, InodeId id,
                    Query(ctx, kSqlSelectTimesForTouchAtime, id));
   bool valid = false;
   struct timespec atime{}, mtime{}, ctime{};
-  ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
-                     valid = row.Column<bool>(0);
+  ASSIGN_OR_RETURN(bool found,
+                   ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+                     ASSIGN_OR_RETURN(valid, row.ColumnInRange<bool>(0));
                      atime = {row.Column<int64_t>(1), row.Column<int64_t>(2)};
                      mtime = {row.Column<int64_t>(3), row.Column<int64_t>(4)};
                      ctime = {row.Column<int64_t>(5), row.Column<int64_t>(6)};
@@ -2115,14 +2118,18 @@ absl::StatusOr<bool> HasMutationMark(Context &ctx, InodeId id) {
 absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlSelectRowsToRecover));
   RowsToRecover rows;
-  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) -> absl::Status {
     InodeId id = row.Column<int64_t>(0);
-    if (row.Column<bool>(1)) {
+    // Refused if damaged: RecoverDirty would leave such a row out.
+    ASSIGN_OR_RETURN(bool atime_only, row.ColumnInRange<bool>(1));
+    if (atime_only) {
       rows.accessed.push_back(id);
       return absl::OkStatus();
     }
     rows.mutated.push_back(id);
-    if (row.Column<bool>(2)) rows.listed.push_back(id);
+    // Which listings to read again, no more: RecoverDirty makes each of these
+    // rows' children_complete 0, so a damaged one is only not read again.
+    if (row.Column<int64_t>(2) == 1) rows.listed.push_back(id);
     return absl::OkStatus();
   }));
   return rows;

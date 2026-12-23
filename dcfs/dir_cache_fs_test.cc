@@ -2201,7 +2201,9 @@ class DirCacheFSTest : public ::testing::Test {
     absl::StatusOr<bool> found = (*stmt)->Step();
     if (!found.ok()) return found.status();
     if (!*found) return std::nullopt;
-    return HeldRowSeen{.copied = (*stmt)->Column<bool>(0),
+    absl::StatusOr<bool> copied = (*stmt)->ColumnInRange<bool>(0);
+    if (!copied.ok()) return copied.status();
+    return HeldRowSeen{.copied = *copied,
                        .atime_s = (*stmt)->Column<std::optional<int64_t>>(1)};
   }
   // Matches HeldRow's result: a held_inodes row whose copy is there
@@ -9988,7 +9990,7 @@ TEST_F(DirCacheFSTest, AReleaseThatCannotReadTheRowLeavesItUnknown) {
                                     "WHERE id = ?"));
   ASSERT_THAT(valid->Bind(1, f), IsOk());
   ASSERT_THAT(valid->Step(), IsOkAndHolds(true));
-  EXPECT_FALSE(valid->Column<bool>(0));
+  EXPECT_THAT(valid->ColumnInRange<bool>(0), IsOkAndHolds(false));
   ASSERT_THAT(valid->Reset(), IsOk());
   // The fixture's DESTROY checks the rows: leave this one a time.
   ASSERT_THAT(

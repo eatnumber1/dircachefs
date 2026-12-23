@@ -29,9 +29,6 @@ namespace dcfs {
 
 namespace {
 
-// The root's row (schema.sql: FUSE_ROOT_ID).
-constexpr int64_t kRootId = 1;
-
 // Views the bytes of `s` as a blob for Statement::Bind(). Several schema
 // columns that hold raw bytes (e.g. filesystems.device_id) are declared
 // BLOB in a STRICT table, which -- unlike an ordinary table -- rejects a
@@ -61,7 +58,7 @@ absl::StatusOr<T> ReadCacheState(sqlite3::Connection &db, std::string_view sql,
     return FailedPreconditionErrorBuilder()
            << "Corrupt cache: the cache_state row is missing";
   }
-  T value = read_row(*stmt);
+  absl::StatusOr<T> value = read_row(*stmt);
   RETURN_IF_ERROR(stmt->Reset());
   return value;
 }
@@ -185,10 +182,16 @@ absl::Status StartFreshIfOlder(sqlite3::Connection &db,
 // every request.
 absl::Status CheckStoredValues(sqlite3::Connection &db) {
   RETURN_IF_ERROR(ListHeldMounts(db).status());
-  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlGetGeneration));
-  RETURN_IF_ERROR(stmt->Bind(1, kRootId));
-  return stmt->ForEachRow([](sqlite3::Statement &row) {
-    return row.ColumnInRange<uint32_t>(0).status();
+  RETURN_IF_ERROR(GetCleanShutdown(db).status());
+  RETURN_IF_ERROR(GetSyncOwed(db).status());
+  // The root's fuse_gen is read with every read of its row, and its
+  // children_complete by every listing of it and every lookup in it of a name
+  // the cache does not hold.
+  ASSIGN_OR_RETURN(sqlite3::Statement * root,
+                   db.Prepared(kSqlRootStoredValues));
+  return root->ForEachRow([](sqlite3::Statement &row) -> absl::Status {
+    RETURN_IF_ERROR(row.ColumnInRange<uint32_t>(0).status());
+    return row.ColumnInRange<bool>(1).status();
   });
 }
 
@@ -258,7 +261,7 @@ absl::StatusOr<DeviceId> GetSourceDeviceId(sqlite3::Connection &db) {
 absl::StatusOr<bool> GetCleanShutdown(sqlite3::Connection &db) {
   return ReadCacheState<bool>(
       db, kSqlGetCleanShutdown,
-      [](sqlite3::Statement &row) { return row.Column<bool>(0); });
+      [](sqlite3::Statement &row) { return row.ColumnInRange<bool>(0); });
 }
 
 absl::Status SetCleanShutdown(sqlite3::Connection &db, bool clean) {
@@ -308,7 +311,7 @@ absl::Status SetMountId(sqlite3::Connection &db, uint64_t mount_id) {
 
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db) {
   return ReadCacheState<bool>(db, kSqlGetSyncOwed, [](sqlite3::Statement &row) {
-    return row.Column<bool>(0);
+    return row.ColumnInRange<bool>(0);
   });
 }
 

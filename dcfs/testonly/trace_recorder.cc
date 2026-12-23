@@ -21,6 +21,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -401,8 +402,8 @@ TraceRecorder::State TraceRecorder::SnapshotState(Context &ctx, Ino dir) {
         "SELECT children_complete, epoch FROM directories WHERE inode = ?");
     CHECK_OK(stmt.status());
     CHECK_OK((*stmt)->Bind(1, dir));
-    CHECK_OK((*stmt)->ForEachRow([&](sqlite3::Statement &row) {
-      complete = row.Column<bool>(0);
+    CHECK_OK((*stmt)->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
+      ASSIGN_OR_RETURN(complete, row.ColumnInRange<bool>(0));
       epoch = row.Column<int64_t>(1);
       return absl::OkStatus();
     }));
@@ -413,8 +414,8 @@ TraceRecorder::State TraceRecorder::SnapshotState(Context &ctx, Ino dir) {
         ctx.db.Prepared("SELECT attrs_valid FROM inodes WHERE id = ?");
     CHECK_OK(stmt.status());
     CHECK_OK((*stmt)->Bind(1, dir));
-    CHECK_OK((*stmt)->ForEachRow([&](sqlite3::Statement &row) {
-      valid = row.Column<bool>(0);
+    CHECK_OK((*stmt)->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
+      ASSIGN_OR_RETURN(valid, row.ColumnInRange<bool>(0));
       return absl::OkStatus();
     }));
   }
