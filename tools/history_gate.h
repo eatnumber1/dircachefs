@@ -101,6 +101,19 @@ struct GateCounts {
 };
 std::optional<GateCounts> ExecutedCounts(std::string_view output);
 
+// What Bazel did in `output` when it restarted the run by itself, as it does
+// when the remote cache has lost an input (`ERROR: ...: Lost inputs no longer
+// available remotely: ...`; Bazel's --experimental_remote_cache_eviction_
+// retries): the tests each attempt ran, in order (one `Executed N out of M
+// tests` line each), the total of the last attempt, and how many errors said
+// an input was lost. Nothing run: `run` is empty.
+struct TestAttempts {
+  std::vector<int> run;
+  int total = 0;
+  int lost_inputs = 0;
+};
+TestAttempts AttemptsOf(std::string_view output);
+
 // The targets of `output` that Bazel reports FAILED or TIMEOUT in its summary
 // (`//x:y FAILED in 1.2s`).
 std::vector<std::string> FailedTargets(std::string_view output);

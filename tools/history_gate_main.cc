@@ -356,18 +356,56 @@ void StageTime(std::string_view stage, std::int64_t seconds) {
   Say(absl::StrCat("history gate: time: ", stage, " ", seconds, " s"));
 }
 
-// The Bazel summary lines of the tests of `outputs`, summed (history_gate.h).
-std::optional<dcfs::GateCounts> CountTests(
+// What the Bazel runs of `outputs` did: every attempt's tests added up, the
+// total of the last attempt of each run, and how often Bazel restarted a run
+// by itself and how many inputs the remote cache lost
+// (dcfs::AttemptsOf).
+struct TestsCounted {
+  int run = 0;
+  int total = 0;
+  int restarts = 0;
+  int lost_inputs = 0;
+  std::vector<int> attempts;  // the tests each attempt ran, in order
+};
+
+std::optional<TestsCounted> CountTests(
     const std::vector<std::string> &outputs) {
-  std::optional<dcfs::GateCounts> sum;
+  std::optional<TestsCounted> sum;
   for (const std::string &output : outputs) {
-    std::optional<dcfs::GateCounts> counts = dcfs::ExecutedCounts(output);
-    if (!counts.has_value()) continue;
-    if (!sum.has_value()) sum = dcfs::GateCounts{};
-    sum->run += counts->run;
-    sum->total += counts->total;
+    dcfs::TestAttempts attempts = dcfs::AttemptsOf(output);
+    if (attempts.run.empty()) continue;
+    if (!sum.has_value()) sum = TestsCounted{};
+    for (int run : attempts.run) {
+      sum->run += run;
+      sum->attempts.push_back(run);
+    }
+    sum->total += attempts.total;
+    sum->restarts += static_cast<int>(attempts.run.size()) - 1;
+    sum->lost_inputs += attempts.lost_inputs;
   }
   return sum;
+}
+
+// What to add to a line of counts when Bazel restarted a run by itself: how
+// often, what each attempt ran (`detail`), and what the remote cache lost;
+// empty when it did not.
+std::string RestartNote(const TestsCounted &counts, bool detail) {
+  if (counts.restarts == 0 && counts.lost_inputs == 0) return "";
+  std::string note = absl::StrCat("; Bazel restarted ", counts.restarts,
+                                  counts.restarts == 1 ? " time" : " times");
+  if (detail) {
+    absl::StrAppend(&note, " (", absl::StrJoin(counts.attempts, ", "),
+                    " run in its attempts)");
+  }
+  return absl::StrCat(note, ", ", counts.lost_inputs,
+                      counts.lost_inputs == 1 ? " input" : " inputs",
+                      " lost from the remote cache");
+}
+
+// The tests served from Bazel's cache: those of the last attempt that no
+// attempt ran.
+int ServedFromCache(const TestsCounted &counts) {
+  return std::max(0, counts.total - counts.run);
 }
 
 // What the output of a run has of the log of the failed test `target`: its
@@ -1137,11 +1175,11 @@ void Gate::FlushRefusals() {
 void Gate::ReportTimes() {
   auto counts_line = [](std::string_view stage,
                         const std::vector<std::string> &outputs) {
-    std::optional<dcfs::GateCounts> counts = CountTests(outputs);
+    std::optional<TestsCounted> counts = CountTests(outputs);
     if (!counts.has_value()) return;
     Say(absl::StrCat("history gate: tests: ", stage, ": ", counts->run,
-                     " run, ", counts->total - counts->run,
-                     " served from Bazel's cache"));
+                     " run, ", ServedFromCache(*counts),
+                     " served from Bazel's cache", RestartNote(*counts, true)));
   };
   if (ran_remote_) {
     StageTime("AFTER remote part", secs_remote_);
@@ -1499,11 +1537,12 @@ bool Gate::After() {
   ReportTimes();
   // Bazel's last line says how many of the tests it ran (`Executed 11 out of
   // 1453 tests: ...`): the rest were served from its cache, or skipped.
-  std::optional<dcfs::GateCounts> counts = CountTests(Outputs());
+  std::optional<TestsCounted> counts = CountTests(Outputs());
   if (counts.has_value()) {
     Say(absl::StrCat("history gate: AFTER: PASSED ", counts->total, " tests, ",
-                     counts->run, " run, ", counts->total - counts->run,
-                     " served from Bazel's cache"));
+                     counts->run, " run, ", ServedFromCache(*counts),
+                     " served from Bazel's cache",
+                     RestartNote(*counts, false)));
   } else {
     Say("history gate: AFTER: PASSED (Bazel gave no count of the tests it "
         "ran)");

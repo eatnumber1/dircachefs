@@ -859,5 +859,45 @@ TEST(TestsThatCover, AnyOtherFileKeepsEveryTest) {
   EXPECT_EQ(TestsThatCover("dcfs/main.cc", tests), tests);
 }
 
+// Bazel restarts a test run by itself when the remote cache has lost an input
+// ("Lost inputs no longer available remotely"), and prints a summary line for
+// each attempt. The log is the AFTER run of a gate at Bazel 9.2.0: four
+// attempts, 30 inputs lost.
+std::string AfterAttemptsLog() {
+  absl::StatusOr<std::string> text =
+      ReadFileToString(RequiredVariable("AFTER_LOST_INPUTS"));
+  EXPECT_TRUE(text.ok()) << text.status();
+  return text.ok() ? *text : "";
+}
+
+TEST(AttemptsOf, ARunBazelRestartedItselfIsEveryAttemptAndEveryLostInput) {
+  TestAttempts attempts = AttemptsOf(AfterAttemptsLog());
+  EXPECT_THAT(attempts.run, ::testing::ElementsAre(1538, 17, 0, 0));
+  EXPECT_EQ(attempts.total, 2059);
+  EXPECT_EQ(attempts.lost_inputs, 30);
+}
+
+TEST(AttemptsOf, ARunOfOneAttemptWithNoLossIsPlain) {
+  TestAttempts attempts =
+      AttemptsOf("Executed 3 out of 9 tests: 9 tests pass.\n");
+  EXPECT_THAT(attempts.run, ::testing::ElementsAre(3));
+  EXPECT_EQ(attempts.total, 9);
+  EXPECT_EQ(attempts.lost_inputs, 0);
+  TestAttempts none = AttemptsOf("INFO: Build completed successfully\n");
+  EXPECT_THAT(none.run, ::testing::IsEmpty());
+  EXPECT_EQ(none.total, 0);
+}
+
+// The lost inputs are counted from the errors that say so, not from a line
+// that only quotes the words.
+TEST(AttemptsOf, OnlyAnErrorLineThatNamesLostInputsCounts) {
+  TestAttempts attempts = AttemptsOf(
+      "ERROR: /w/BUILD:1:8: Testing //a:b failed: Lost inputs no longer "
+      "available remotely: x (h/1)\n"
+      "INFO: Lost inputs no longer available remotely, said in passing\n"
+      "ERROR: /w/BUILD:2:8: Testing //a:c failed: a test failed\n");
+  EXPECT_EQ(attempts.lost_inputs, 1);
+}
+
 }  // namespace
 }  // namespace dcfs

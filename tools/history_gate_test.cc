@@ -2192,6 +2192,57 @@ TEST_F(SplitAfterTest, ThePassedTestsAreInTheLogAndNotInTheOutput) {
   Remove({log});
 }
 
+// Bazel restarts a run by itself when the remote cache has lost an input
+// ("Lost inputs no longer available remotely"), and prints a summary line for
+// each attempt: the gate adds the attempts up, and says how often Bazel
+// restarted and how many inputs the cache lost, so that a cache that loses
+// results is seen (F4046).
+TEST_F(SplitAfterTest, ARunBazelRestartedItselfIsSummedAndSaysSo) {
+  std::string lost =
+      "ERROR: /w/x/BUILD:1:8: Testing //x:a_test failed: Lost "
+      "inputs no longer available remotely: x/a (aa/1)";
+  std::string attempts =
+      absl::StrJoin({lost, "Executed 1 out of 3 tests: 3 tests pass.", lost,
+                     lost, "Executed 0 out of 3 tests: 3 tests pass."},
+                    "\n");
+  Result run = Gate({base_, "HEAD"}, {{"TREE_PASSED",
+                                       "//x:a_test //x:b_test,cached "
+                                       "//x:c_test,cached"},
+                                      {"FAKE_NRE", "//x:c_test"},
+                                      {"FAKE_LINES", attempts}});
+  ASSERT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out,
+              HasSubstr("history gate: tests: AFTER remote part: 2 run, 0 "
+                        "served from Bazel's cache; Bazel restarted 2 times "
+                        "(1, 0, 1 run in its attempts), 3 inputs lost from "
+                        "the remote cache"));
+  EXPECT_THAT(run.out, HasSubstr("; Bazel restarted 4 times"))
+      << "the last line adds the parts up";
+}
+
+// One restart and one lost input read in the singular, and an input lost with
+// no restart is said too.
+TEST_F(SplitAfterTest,
+       TheRestartNoteIsSingularForOneAndSaysALossWithNoRestart) {
+  std::string lost =
+      "ERROR: /w/x/BUILD:1:8: Testing //x:a_test failed: Lost "
+      "inputs no longer available remotely: x/a (aa/1)";
+  Result once = Gate({base_, "HEAD"},
+                     {{"TREE_PASSED", "//x:a_test //x:b_test"},
+                      {"FAKE_LINES", absl::StrCat(lost, "\nExecuted 1 out of ",
+                                                  "2 tests: 2 tests pass.")}});
+  ASSERT_EQ(once.code, 0) << once.out;
+  EXPECT_THAT(once.out, HasSubstr("; Bazel restarted 1 time (1, 2 run in its "
+                                  "attempts), 1 input lost from the remote "
+                                  "cache"));
+  Result none = Gate({base_, "HEAD"}, {{"TREE_PASSED", "//x:a_test //x:b_test"},
+                                       {"FAKE_LINES", lost}});
+  ASSERT_EQ(none.code, 0) << none.out;
+  EXPECT_THAT(none.out, HasSubstr("; Bazel restarted 0 times (2 run in its "
+                                  "attempts), 1 input lost from the remote "
+                                  "cache"));
+}
+
 // One line per stage, `history gate: time: STAGE SECONDS s`, and the count of
 // the tests run against served from Bazel's cache for each part of AFTER; the
 // tests that ran (not cached) for over 300 s, slowest first.

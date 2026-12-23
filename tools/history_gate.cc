@@ -307,6 +307,23 @@ std::vector<std::string> ReadRoots(std::string_view text) {
   return roots;
 }
 
+TestAttempts AttemptsOf(std::string_view output) {
+  constexpr std::string_view kLost = "Lost inputs no longer available remotely";
+  TestAttempts attempts;
+  // The summary lines are read as ExecutedCounts reads them, each one an
+  // attempt; the errors that name a lost input are counted besides.
+  for (std::string_view line : Lines(output)) {
+    if (absl::StartsWith(line, "ERROR: ") && absl::StrContains(line, kLost)) {
+      ++attempts.lost_inputs;
+    }
+    std::optional<GateCounts> counts = ExecutedCounts(line);
+    if (!counts.has_value()) continue;
+    attempts.run.push_back(counts->run);
+    attempts.total = counts->total;
+  }
+  return attempts;
+}
+
 std::optional<GateCounts> ExecutedCounts(std::string_view output) {
   std::optional<GateCounts> found;
   for (std::string_view line : Lines(output)) {

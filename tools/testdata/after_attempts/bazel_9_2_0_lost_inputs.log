@@ -1,0 +1,111 @@
+ERROR: /work/test/qemu/BUILD.bazel:679:8: Testing //test/qemu:cost_cpu_stat_test failed: Lost inputs no longer available remotely: test/qemu/cost_cpu_stat_test (463e8f4599151aeeeba2d42810532eb01b0a0f718d9d4a42e7c665f17d7048f4/4246480)
+ERROR: /work/test/qemu/BUILD.bazel:1731:8: Testing //test/qemu:flight_decoder_test failed: Lost inputs no longer available remotely: test/qemu/flight_decoder_test (38f2851b3ddb7477661fa85505fcafe102f3e7b4cc30c150406434ca678b25f9/4330200)
+ERROR: /work/test/qemu/BUILD.bazel:1850:8: Testing //test/qemu:flight_recorder_names_test failed: Lost inputs no longer available remotely: test/qemu/flight_recorder_names_test (7d62e81a00c9b1c222f58131275db87e11ac1601f697f96717f7791c81ca627a/2364160)
+ERROR: /work/test/qemu/BUILD.bazel:2674:8: Testing //test/qemu:progress_test failed: Lost inputs no longer available remotely: test/qemu/progress_test (85a24f97e8644100fea55ed51c8e218198d5b6b0ef555de623d065456ad3b304/2727360)
+ERROR: /work/third_party/pynfs/BUILD.bazel:92:8: Testing //third_party/pynfs:pynfs_parser_test failed: Lost inputs no longer available remotely: third_party/pynfs/pynfs_parser_test (3ddb2f55c3ad867928f20025408a66cb9b3e68b722e4f33bfe0129775a368cd5/5196536)
+ERROR: /work/test/qemu/BUILD.bazel:1770:8: Testing //test/qemu:flight_stream_test failed: Lost inputs no longer available remotely: test/qemu/flight_stream_test (44a6b8bb0d4431b640d6853c4957d52a93fc23a2f4d0173c1fa6103d210a5430/4610920)
+ERROR: /work/test/qemu/BUILD.bazel:2245:8: Testing //test/qemu:deadlock_verdict_test failed: Lost inputs no longer available remotely: test/qemu/deadlock_verdict_test (2bf3cea7a1dcca2c07ab46e88084a19b26bacad594b999be210da4e0e04f734f/2336104)
+ERROR: /work/test/qemu/BUILD.bazel:10954:8: Testing //test/qemu:uml_start_test failed: Lost inputs no longer available remotely: test/qemu/uml_start_test (a287ac5a2e64b4dda94297b0d9055cbbbf9273756db80d17eecb14a3db986b14/2473672)
+ERROR: /work/test/qemu/BUILD.bazel:2320:8: Testing //test/qemu:memory_verdicts_test failed: Lost inputs no longer available remotely: test/qemu/memory_verdicts_test (d545913913e15e6bb56b4c1fbab69e712ac578aefbbb3c7be0e20f151560213b/2607728)
+ERROR: /work/test/qemu/BUILD.bazel:1877:8: Testing //test/qemu:flight_filter_test failed: Lost inputs no longer available remotely: test/qemu/flight_filter_test (cfb01870bb247386e262e017814bd937341795dda268933837ee4768a2c76bc8/4193952)
+ERROR: /work/test/qemu/BUILD.bazel:9853:8: Testing //test/qemu:gtest_filter_word_test failed: Lost inputs no longer available remotely: test/qemu/gtest_filter_word_test (58bd1143721375deefb04b346d00491e44c81b0291004c593d3742754c85d005/4148368)
+ERROR: /work/third_party/abseil_tips/BUILD.bazel:43:8: Testing //third_party/abseil_tips:index_test failed: Lost inputs no longer available remotely: third_party/abseil_tips/index_test.build_data.txt (20316b899db54d744fc3c59ff0704e04dab2fc97d6e63ce8fc1cdc1305be1794/79), third_party/abseil_tips/tips.md (73749b411dc4c1736ddc5a951da633f5bb3f4a8dd6edc3ac21599caa73e6e79d/490480)
+ERROR: /work/test/qemu/BUILD.bazel:11285:8: Testing //test/qemu:gzip_unpacked_size_test failed: Lost inputs no longer available remotely: test/qemu/gzip_unpacked_size_test (cdf8b2209c534d1b6d2abf8d4e12b73183c088765b1cb3d7b241037289d644d7/4241344)
+ERROR: /work/formal/spec_check/BUILD.bazel:35:8: Testing //formal/spec_check:spec_check_self_check_test failed: Lost inputs no longer available remotely: formal/spec_check/spec_check_self_check_test.build_data.txt (d12b958d3834c05b051d784c805d9e196d0074a2ec9b05a89613122eba55840a/89)
+ERROR: /work/test/qemu/BUILD.bazel:8144:8: Testing //test/qemu:xfstests_runtime_test failed: Lost inputs no longer available remotely: test/qemu/xfstests_runtime_test.build_data.txt (e50d00eb9df047a19c5626c87c077f4bf14eb5ba0f2a54636ac3051d2112b1ce/76)
+ERROR: /work/third_party/llvm/BUILD.bazel:28:8: Testing //third_party/llvm:extract_test failed: Lost inputs no longer available remotely: third_party/llvm/extract_test.build_data.txt (741a74b561abd7554d5bb489818a037e9509dcd1226ee4b5dd3f96c2c32d0e24/74)
+ERROR: /work/man/BUILD.bazel:100:8: Testing //man:flags_consistency_test_self_check failed: Lost inputs no longer available remotely: man/flags_consistency_test_self_check.build_data.txt (4cc913d39414b065a09da44ade68aa780ba38b7d782b1ddc24834635727f655a/82)
+ERROR: /work/man/BUILD.bazel:87:8: Testing //man:dcfs_8_test_self_check failed: Lost inputs no longer available remotely: man/dcfs_8_test_self_check.build_data.txt (17ca874c9a24797feead0fdf9f78a465a9b8b769b588ceb9597e215440fe502f/71)
+ERROR: /work/third_party/sqlite_src/BUILD.bazel:31:8: Testing //third_party/sqlite_src:identity_test failed: Lost inputs no longer available remotely: third_party/sqlite_src/source_id (2c107822806532dbd28f0006c8b73214c0f660146ffd4cffd408580f6b88f233/1272600), third_party/sqlite_src/identity_test.build_data.txt (7422f821e6cc321fa6a624c26c58aad6f19c64b4a904cc2c770731cffee7d097/81)
+ERROR: /work/test/qemu/BUILD.bazel:7049:8: Testing //test/qemu:mkfstools_test failed: Lost inputs no longer available remotely: test/qemu/mkfstools_test.build_data.txt (d16c39e74e20fb951168093ca6930a71034bf94771c567fd5e4bde2fc7fa296d/69)
+ERROR: /work/third_party/abseil_tips/BUILD.bazel:60:8: Testing //third_party/abseil_tips:make_index_test failed: Lost inputs no longer available remotely: third_party/abseil_tips/make_index.build_data.txt (368a06d680e07bb92e2e743a7db6981e115ea8347b783affbc8303396d4af37a/79), third_party/abseil_tips/make_index_test.build_data.txt (d03b52cb289c2d69b549c8f064eebd894888c6028fa7bef9fdeb435f56ee5bd5/84)
+ERROR: /work/third_party/tcl/BUILD.bazel:11:8: Testing //third_party/tcl:tclsh_test failed: Lost inputs no longer available remotely: third_party/tcl/tclsh_test.build_data.txt (255d80320a6d7e4ed656fc73a220ec4d0428d6dd7cd87e859d8d0588f32c573b/71)
+ERROR: /work/test/qemu/BUILD.bazel:8202:8: Testing //test/qemu:sqlite_rootfs_test failed: Lost inputs no longer available remotely: test/qemu/sqlite_rootfs_test.build_data.txt (9064ce117eb1851460b642d0968b06708d2d2e46cf8879c6f1a644cbc66edf46/73)
+ERROR: /work/third_party/sqlite_src/BUILD.bazel:64:8: Testing //third_party/sqlite_src:lists_test failed: Lost inputs no longer available remotely: third_party/sqlite_src/lists_test.build_data.txt (fdcabd59c869f4a710251aeee07441ce8801b01ce5baf8c958f44b257b292102/78)
+ERROR: /work/test/qemu/BUILD.bazel:7014:8: Testing //test/qemu:xfstests_costs_test failed: Lost inputs no longer available remotely: test/qemu/xfstests_costs_test.build_data.txt (b34be5d6461ce28cc1b14f95bf286e5a971eba3a522c9a86d092d253f7705eb0/74)
+ERROR: /work/third_party/google_styleguide/BUILD.bazel:9:8: Testing //third_party/google_styleguide:headings_test failed: Lost inputs no longer available remotely: third_party/google_styleguide/python.md (05c32ab4d5ce609b3a82428d2c3c42156d05f5975c4f55522ff4c73cfe63bdcc/101126), third_party/google_styleguide/headings_test.build_data.txt (284edb517e964cfb615fd9f7812cabc61c95a95f7810e0f8288e7258855c3b2f/88), third_party/google_styleguide/cpp.md (4e01f9aa5751c51eafb6205540ef1d363fec1fdc225282ed16c256c275015ca5/214632), third_party/google_styleguide/shell.md (87513f3fb3f42f5ceaed6b3100b5648eb294944b41972c04768299d592ec4236/39023), third_party/google_styleguide/markdown.md (b36798fa9fae7e11c6066b736c8c3443845f44eebda1f8c422f10cb5a3165113/25849)
+ERROR: /work/third_party/tcl/BUILD.bazel:26:8: Testing //third_party/tcl:lists_test failed: Lost inputs no longer available remotely: third_party/tcl/lists_test.build_data.txt (5f8e7614e35258f954292b02704837d3dd39b71e193b778c8a777e5e194799e1/71)
+ERROR: /work/third_party/sqlite_src/BUILD.bazel:46:8: Testing //third_party/sqlite_src:testfixture_test failed: Lost inputs no longer available remotely: external/+http_archive+sqlite_src/testfixture (5ad1eb367f7e194c1f096ef40a63970778684dc858cf03946720ff20b194ac89/5978264), third_party/sqlite_src/testfixture_test.build_data.txt (e8acacc7c2f7e8fba3d127e638821f115c27a00cd063dca74e0cd50c58e4d34d/84)
+INFO: Build succeeded for only 4445 of 4473 top-level targets
+ERROR: Build did NOT complete successfully
+FAILED: 
+//dcfs:asan_runtime_test                                                SKIPPED
+//dcfs:msan_runtime_test                                                SKIPPED
+//dcfs:sanitizer_cmdline_test                                           SKIPPED
+//dcfs:ubsan_runtime_test                                               SKIPPED
+//formal/spec_check:spec_check_self_check_test                        NO STATUS
+//man:dcfs_8_test_self_check                                          NO STATUS
+//man:flags_consistency_test_self_check                               NO STATUS
+//test/qemu:cost_cpu_stat_test                                        NO STATUS
+//test/qemu:deadlock_verdict_test                                     NO STATUS
+//test/qemu:expected_skips_fixture_cc_test                              SKIPPED
+//test/qemu:expected_skips_fixture_cc_test_uml                          SKIPPED
+//test/qemu:expected_skips_fixture_test                                 SKIPPED
+//test/qemu:expected_skips_fixture_test_uml                             SKIPPED
+//test/qemu:flight_decoder_test                                       NO STATUS
+//test/qemu:flight_filter_test                                        NO STATUS
+//test/qemu:flight_recorder_names_test                                NO STATUS
+//test/qemu:flight_stream_test                                        NO STATUS
+//test/qemu:gtest_filter_word_test                                    NO STATUS
+//test/qemu:gzip_unpacked_size_test                                   NO STATUS
+//test/qemu:memory_verdicts_test                                      NO STATUS
+//test/qemu:mkfstools_test                                            NO STATUS
+//test/qemu:progress_test                                             NO STATUS
+//test/qemu:sqlite_rootfs_test                                        NO STATUS
+//test/qemu:uml_start_test                                            NO STATUS
+//test/qemu:xfstests_costs_test                                       NO STATUS
+//test/qemu:xfstests_runtime_test                                     NO STATUS
+//third_party/abseil_tips:index_test                                  NO STATUS
+//third_party/abseil_tips:make_index_test                             NO STATUS
+//third_party/google_styleguide:headings_test                         NO STATUS
+//third_party/llvm:extract_test                                       NO STATUS
+//third_party/pynfs:pynfs_parser_test                                 NO STATUS
+//third_party/sqlite_src:identity_test                                NO STATUS
+//third_party/sqlite_src:lists_test                                   NO STATUS
+//third_party/sqlite_src:testfixture_test                             NO STATUS
+//third_party/tcl:lists_test                                          NO STATUS
+//third_party/tcl:tclsh_test                                          NO STATUS
+Executed 1538 out of 2059 tests: 2023 tests pass and 36 were skipped.
+FAILED: 
+ERROR: /work/third_party/abseil_tips/BUILD.bazel:20:8: Executing genrule //third_party/abseil_tips:index failed: Lost inputs no longer available remotely: third_party/abseil_tips/make_index.build_data.txt (dcc10211b0b98c4cbdc64baf24715f4e14f7f8790a8768d7997e8deb4641b7bd/77)
+INFO: Build succeeded for only 4469 of 4473 top-level targets
+ERROR: Build did NOT complete successfully
+FAILED: 
+//dcfs:asan_runtime_test                                                SKIPPED
+//dcfs:msan_runtime_test                                                SKIPPED
+//dcfs:sanitizer_cmdline_test                                           SKIPPED
+//dcfs:ubsan_runtime_test                                               SKIPPED
+//test/qemu:expected_skips_fixture_cc_test                              SKIPPED
+//test/qemu:expected_skips_fixture_cc_test_uml                          SKIPPED
+//test/qemu:expected_skips_fixture_test                                 SKIPPED
+//test/qemu:expected_skips_fixture_test_uml                             SKIPPED
+//third_party/abseil_tips:index_test                            FAILED TO BUILD
+//tools:totw_citations_test                                     FAILED TO BUILD
+Executed 17 out of 2059 tests: 2049 tests pass, 2 fail to build, and 8 were skipped.
+FAILED: 
+ERROR: /work/third_party/abseil_tips/BUILD.bazel:43:8: Testing //third_party/abseil_tips:index_test failed: Lost inputs no longer available remotely: third_party/abseil_tips/tips.md (73749b411dc4c1736ddc5a951da633f5bb3f4a8dd6edc3ac21599caa73e6e79d/490480)
+INFO: Build succeeded for only 4472 of 4473 top-level targets
+ERROR: Build did NOT complete successfully
+FAILED: 
+//dcfs:asan_runtime_test                                                SKIPPED
+//dcfs:msan_runtime_test                                                SKIPPED
+//dcfs:sanitizer_cmdline_test                                           SKIPPED
+//dcfs:ubsan_runtime_test                                               SKIPPED
+//test/qemu:expected_skips_fixture_cc_test                              SKIPPED
+//test/qemu:expected_skips_fixture_cc_test_uml                          SKIPPED
+//test/qemu:expected_skips_fixture_test                                 SKIPPED
+//test/qemu:expected_skips_fixture_test_uml                             SKIPPED
+//third_party/abseil_tips:index_test                                  NO STATUS
+Executed 0 out of 2059 tests: 2050 tests pass and 9 were skipped.
+FAILED: 
+INFO: Build completed successfully, 14942 total actions
+//dcfs:asan_runtime_test                                                SKIPPED
+//dcfs:msan_runtime_test                                                SKIPPED
+//dcfs:sanitizer_cmdline_test                                           SKIPPED
+//dcfs:ubsan_runtime_test                                               SKIPPED
+//test/qemu:expected_skips_fixture_cc_test                              SKIPPED
+//test/qemu:expected_skips_fixture_cc_test_uml                          SKIPPED
+//test/qemu:expected_skips_fixture_test                                 SKIPPED
+//test/qemu:expected_skips_fixture_test_uml                             SKIPPED
+Executed 0 out of 2059 tests: 2051 tests pass and 8 were skipped.
+INFO: Build completed successfully, 4 total actions
