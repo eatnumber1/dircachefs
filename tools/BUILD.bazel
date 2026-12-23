@@ -2968,7 +2968,6 @@ cc_test(
         "//:MODULE.bazel",
         "//:docs_for_totw",
         "//:rule_files",
-        "//dcfs/testonly:status_wire.proto",
         "//test/qemu:tree_guest",
         "//tools/style_matchers:matchers",
     ],
@@ -2978,7 +2977,8 @@ cc_test(
         "DOC_FILES": "$(rootpaths //:docs_for_totw) $(rootpath //:.claude/settings.json)",
         "GUEST_FILES": "$(rootpaths //test/qemu:tree_guest)",
         "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
-        "PROTO_FILES": "$(rootpath //dcfs/testonly:status_wire.proto)",
+        # The tree has no .proto file.
+        "PROTO_FILES": "",
         "QUERY_FILES": "$(rootpaths //tools/style_matchers:matchers)",
         "RULE_FILES": "$(rootpaths //:rule_files)",
     },
@@ -3455,7 +3455,7 @@ cc_library(
 )
 
 # The files the checks of the guest tests read as the tests' own sources: every
-# C and C++ file, the one .proto file and everything under test/qemu/guest
+# C and C++ file and everything under test/qemu/guest
 # (scripts, lists, init). //tools:tree_files_test compares each part with
 # `git ls-files`.
 filegroup(
@@ -3463,7 +3463,6 @@ filegroup(
     testonly = True,
     srcs = [
         ":all_cpp_files",
-        "//dcfs/testonly:status_wire.proto",
         "//test/qemu:tree_guest",
     ],
 )

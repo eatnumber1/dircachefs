@@ -512,7 +512,7 @@ The conventions are `docs/style.md` 1.5 to 1.7. Their enforcement is mixed.
 | A failed Status is returned, logged or put whole into the replacement, never dropped | **report-only**: `status_dropped`, 23 findings |
 | Function shape: guards, then a straight line of effects; no `else` after `return` | `readability-else-after-return` (enforced, 0 findings), `readability-function-cognitive-complexity` at 15 (39 backlog), `happy_path_nested` (heuristic; 1); the rest is review |
 | Production code has no crash sites | enforced: `check_in_production` and the banned-symbols list (section 6) |
-| A `Status` is serialized one way | there is one serializer for the guest tests, `dcfs/testonly/status_wire` (`SerializeStatus`, a protobuf), added in step 25.34; the `status_message` matcher names it as an exemption. That there is exactly one is a review and design fact, not a mechanical one |
+| A `Status` is serialized one way | there is one serializer for the guest tests, `dcfs/testonly/status_wire` (`SerializeStatus`, length-prefixed fields), added in step 25.34; the `status_message` matcher names it as an exemption. That there is exactly one is a review and design fact, not a mechanical one |
 | Logging uses Abseil logging with Abseil's semantics; ERROR means dcfs produced the failure rather than forwarded the backing's | review plus tests: `ProducedByDcfs` marks a Status dcfs made, so the reply handler logs ERROR only for those (step 25.3); end-to-end tests assert at `--v` levels (e.g. `cancel.sh`). No static check of log levels |
 | Three kinds of message (step 25.33b) | review |
 

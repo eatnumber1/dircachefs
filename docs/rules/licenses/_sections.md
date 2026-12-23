@@ -145,7 +145,7 @@ licence file was read there.
 | liburing | 2.14 | MIT or LGPL-2.1 (dual); the sources are `SPDX-License-Identifier: MIT`; one `io_uring.h` is `(GPL-2.0 WITH Linux-syscall-note) OR MIT`; `external/liburing+/README`: "All software contained within this repo is dual licensed LGPL and MIT"; `LICENSE` is the MIT text; dcfs elects MIT | linked into the testonly xfstests programs of the guest only (`third_party/xfstests/README.md`); no dcfs binary links it |
 | mboworks_bzl | 0.5.1 | Apache-2.0 | build rules (via toolchains_llvm) |
 | platforms | 1.1.0 | Apache-2.0 | build configuration |
-| protobuf | 36.2 | BSD-3-Clause (`LICENSE`) | direct dependency (`MODULE.bazel`) for `dcfs/testonly:status_wire`, linked into test binaries only; also a dependency of gloop and rules_python |
+| protobuf | 35.0 | BSD-3-Clause (`LICENSE`) | dependency of gloop and rules_python; fetched, not linked |
 | re2 | 2025-11-05.bcr.1 | BSD-3-Clause (`LICENSE`) | dependency of gloop; fetched, not linked |
 | rules_cc | 0.2.25 | Apache-2.0 | build rules |
 | rules_distroless | 0.9.4 | Apache-2.0 | build rules: the `apt` extension and the rootfs |

@@ -2,12 +2,15 @@
 #include "dcfs/testonly/status_wire.h"
 
 #include <cerrno>
+#include <cstddef>
 #include <string>
+#include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
+#include "absl/strings/escaping.h"
 #include "dcfs/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -57,9 +60,23 @@ TEST(StatusWireTest, AnErrnoStatusKeepsItsExactMessageAndItsErrno) {
 }
 
 TEST(StatusWireTest, BytesThatAreNotAStatusAreRejected) {
-  EXPECT_THAT(ParseStatus("\xff\xff\xff"),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("not a serialized Status")));
+  constexpr std::string_view kValue = "first";
+  absl::Status status = absl::AbortedError("x");
+  status.SetPayload("type/one", absl::Cord(kValue));
+  std::string whole = SerializeStatus(status);
+  // The last field: its length and its content.
+  std::string value =
+      whole.substr(whole.size() - sizeof(size_t) - kValue.size());
+  for (const std::string &bytes :
+       {std::string("\xff\xff\xff"), std::string(),
+        whole.substr(0, whole.size() - 1),             // the value, cut short
+        whole.substr(0, whole.size() - value.size()),  // a URL with no value
+        value + value}) {                              // no number is first
+    EXPECT_THAT(ParseStatus(bytes),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("not a serialized Status")))
+        << absl::CHexEscape(bytes);
+  }
 }
 
 }  // namespace

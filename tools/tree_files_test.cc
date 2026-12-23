@@ -88,7 +88,7 @@ constexpr Fix kPackageFix = {
         "BUILD file (tools/tree_files.bzl)",
     .removed = "git add the file, or delete it (tools/tree_files.bzl)"};
 // PROTO_FILES: the env of //tools:tree_files_test in tools/BUILD.bazel, which
-// names the one .proto, and its data.
+// names none, and its data.
 constexpr Fix kProtoFix = {
     .added =
         "add the .proto to the data of //tools:tree_files_test and to "

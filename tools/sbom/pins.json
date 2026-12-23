@@ -24,7 +24,6 @@
     "libaio": {"purl": "pkg:generic/libaio", "kind": "code"},
     "liburing": {"purl": "pkg:github/axboe/liburing", "kind": "code"},
     "google_benchmark": {"purl": "pkg:github/google/benchmark", "kind": "code"},
-    "protobuf": {"purl": "pkg:github/protocolbuffers/protobuf", "kind": "code"},
     "simdjson": {"purl": "pkg:github/simdjson/simdjson", "kind": "code"},
     "rules_cc": {"purl": "pkg:github/bazelbuild/rules_cc", "kind": "build-rules"},
     "rules_shell": {"purl": "pkg:github/bazelbuild/rules_shell", "kind": "build-rules"},

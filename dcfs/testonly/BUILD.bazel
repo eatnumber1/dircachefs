@@ -2,8 +2,6 @@
 # Test-only code for dcfs (AGENTS.md: test-only code lives in *_test.cc or
 # in a testonly/ directory whose targets set testonly = 1).
 
-load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
-load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load(":refusals_test.bzl", "wrapper_refusals_test_suite")
@@ -398,27 +396,12 @@ qemu_cc_test(
     ],
 )
 
-# The one .proto file of the tree: a source of a guest test, which
-# //tools:guest_test_sources hands to the checks that read it.
-# //tools:tree_files_test says it is the only tracked .proto file.
-exports_files(["status_wire.proto"])
-
 # The two files //tools:wrap_binds_test reads: the refusals of
 # tools/wrap_binds.cc cite them (F1618).
 exports_files([
     "wrapper_calls.bzl",
     "wrapper_calls.h",
 ])
-
-proto_library(
-    name = "status_wire_proto",
-    srcs = ["status_wire.proto"],
-)
-
-cc_proto_library(
-    name = "status_wire_cc_proto",
-    deps = [":status_wire_proto"],
-)
 
 # The one place that serializes an absl::Status, payloads included (a child
 # process's answer to its parent).
@@ -428,7 +411,7 @@ cc_library(
     hdrs = ["status_wire.h"],
     visibility = ["//test/qemu:__pkg__"],
     deps = [
-        ":status_wire_cc_proto",
+        "//dcfs:span_of",
         "//dcfs:status",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
