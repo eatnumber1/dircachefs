@@ -331,7 +331,8 @@ on the detail:
   "Writable opens"; `MC_atime_writable_none.cfg` and
   `MC_atime_writable_some.cfg`, one run split by where D starts; 8,727,436
   distinct states each, about 17 min on remote alone and 28 with the
-  executors shared, 2026-12-19, so large with the eternal timeout). They
+  executors shared, 2026-12-19, so large with the eternal timeout; 3.3 and
+  4.5 min with 16 workers, 2026-12-23). They
   are that long because of stops and the crash-free prefix, not crashes:
   splitting each by the kind of crash (a power loss, or a daemon crash
   with F idle, read or written) gave parts of 7.8M to 8.7M distinct

@@ -146,6 +146,15 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("-XX:ParallelGCThreads=2", args)
         self.assertEqual(args[args.index("-workers") + 1], "2")
 
+    def test_no_more_workers_than_cpus(self):
+        allowed = os.sched_getaffinity(0)
+        self.addCleanup(os.sched_setaffinity, 0, allowed)
+        os.sched_setaffinity(0, {min(allowed)})
+        self.start('echo "args: $*"\n', workers="16")
+        _, out = self.finish()
+        self.assertIn("-workers 1 ", out)
+        self.assertIn("-XX:ParallelGCThreads=1 ", out)
+
     def test_other_exit_status_fails(self):
         self.start("echo 'Invariant Inv is violated.'\nexit 75\n",
                    expect="Invariant Inv is violated")

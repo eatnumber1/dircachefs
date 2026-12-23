@@ -29,10 +29,16 @@ load(":tlc_classes.bzl", "tlc_class", "tlc_pin")
 # whose slowest CI time passed is kept in its class only while that time is
 # at most half the timeout; those over it moved up (the same configuration,
 # invariants and properties: only the bound on the run changes, and the
-# verdict stays TLC's). The two writable-open targets and atime_relink_crash
-# are at the eternal timeout already and keep their workers: each cfg has a
-# VIEW, under which TLC's distinct count can depend on the worker count (row
-# F3018). atime_relink_crash's margin on a runner is row F2005.
+# verdict stays TLC's). atime_relink_crash's margin on a runner is row F2005.
+
+# The workers of the longest checks. A machine with fewer CPUs runs such a
+# test alone (Bazel's `cpu:16` tag; tried with --local_resources=cpu=4), with
+# as many workers as it has CPUs (tlc_test_runner.sh.tpl). The
+# kcache configurations have no VIEW, so their states are the same for any
+# number; the others have one, under which TLC's distinct count can depend on
+# the workers (row F3018), so each has its count pinned (tlc_pin): 3 or 4
+# workers and 16 find the same (2026-12-23).
+LONG_WORKERS = 16
 
 # The ten-module dcfs.tla chain; srcs of every tlc_test.
 DCFS_MODULES = [
@@ -265,7 +271,9 @@ tlc_test(
 # rename2_test: 5,488,887, 30 min 14 s alone (2026-11-02), likewise.
 tlc_test(
     name = "rename2_nolock_test",
+    expect_distinct_states = tlc_pin("rename2_nolock_test"),
     resources = "largest",
+    workers = LONG_WORKERS,
     size = "large",
     timeout = "eternal",
     config = "MC_rename2_nolock.cfg",
@@ -640,6 +648,7 @@ tlc_test(
         expect_distinct_states = tlc_pin("atime_writable_%s_test" % start),
         # some: 3165.5 s of 3600 on a runner, 794 s remotely (2026-12-21).
         resources = "default",
+        workers = LONG_WORKERS,
         size = "large",
         timeout = "eternal",
         config = "MC_atime_writable_%s.cfg" % start,
@@ -799,6 +808,7 @@ tlc_test(
     expect_distinct_states = tlc_pin("atime_relink_crash_test"),
     # Timed out at 3600 s on a runner, 1389 s remotely (2026-12-21): row F2005.
     resources = "default",
+    workers = LONG_WORKERS,
     size = "large",
     timeout = "eternal",
     config = "MC_atime_relink_crash.cfg",
@@ -835,6 +845,7 @@ tlc_test(
     name = "atime_concurrent_test",
     expect_distinct_states = tlc_pin("atime_concurrent_test"),
     resources = "default",
+    workers = LONG_WORKERS,
     size = "large",
     timeout = "eternal",
     config = "MC_atime_concurrent.cfg",
@@ -855,7 +866,9 @@ tlc_test(
 # 27 min without it at load 11): about 2,000 s, past "long"'s 900 s.
 tlc_test(
     name = "large_test",
+    expect_distinct_states = tlc_pin("large_test"),
     resources = "largest",
+    workers = LONG_WORKERS,
     size = "large",
     timeout = "eternal",
     config = "MC_large.cfg",
@@ -870,7 +883,9 @@ tlc_test(
 # step, too close to "long"'s 900 s.
 tlc_test(
     name = "nolock_test",
+    expect_distinct_states = tlc_pin("nolock_test"),
     resources = "largest",
+    workers = LONG_WORKERS,
     size = "large",
     timeout = "eternal",
     config = "MC_nolock.cfg",
@@ -2608,11 +2623,6 @@ SUBVOL_PINS_KNOWN_BUGS = {
     for bug, violation in SUBVOL_PINS_KNOWN_BUGS.items()
 ]
 
-# The workers of the three long kcache checks: none has a VIEW, so what they
-# explore, and the count of its states, is the same for any number. A machine
-# with fewer CPUs runs such a test alone (Bazel's `cpu:16` tag; tried with
-# --local_resources=cpu=4).
-KCACHE_WORKERS = 16
 
 # The kernel cache model (kcache.tla; README.md, "The kernel cache model";
 # plan 12.20a): what the kernel serves from its dentries and attributes with
@@ -2631,7 +2641,7 @@ tlc_test(
     config = "MC_kcache.cfg",
     spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
-    workers = KCACHE_WORKERS,
+    workers = LONG_WORKERS,
 )
 
 # kcache_expiring_test: 1,532,034 distinct states, 2 min 35 s remotely
@@ -2644,7 +2654,7 @@ tlc_test(
     config = "MC_kcache_expiring.cfg",
     spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
-    workers = KCACHE_WORKERS,
+    workers = LONG_WORKERS,
 )
 
 # kcache_relink_test: removed objects and the relink (README.md, "The gaps,
@@ -2659,7 +2669,7 @@ tlc_test(
     config = "MC_kcache_relink.cfg",
     spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
-    workers = KCACHE_WORKERS,
+    workers = LONG_WORKERS,
 )
 
 # Its reach witnesses (each expected violated): a relinked object with a
