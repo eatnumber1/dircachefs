@@ -15,11 +15,12 @@ using ::testing::Eq;
 using ::testing::Optional;
 
 std::string HexForMessage(std::string_view bytes) {
-  static constexpr char kDigits[] = "0123456789abcdef";
+  static constexpr std::string_view kDigits = "0123456789abcdef";
   std::string out;
-  for (unsigned char c : bytes) {
+  for (char byte : bytes) {
+    auto c = static_cast<unsigned char>(byte);
     out += kDigits[c >> 4];
-    out += kDigits[c & 15];
+    out += kDigits[c & 15U];
   }
   return out;
 }
@@ -83,7 +84,8 @@ TEST(EscapeBytesTest, ExhaustiveRoundTripUpToLengthThree) {
     escaped.clear();
     AppendEscapedBytes(bytes, escaped);
     bool printable = true;
-    for (unsigned char c : escaped) {
+    // As a signed char, a byte from 0x80 is below 0x20.
+    for (char c : escaped) {
       if (c < 0x20 || c > 0x7e) printable = false;
     }
     back.clear();

@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -33,8 +34,8 @@ namespace {
 
 // The descriptors fsync was called on, in order.
 std::vector<int> &Fsyncs() {
-  static std::vector<int> fsyncs;
-  return fsyncs;
+  static absl::NoDestructor<std::vector<int>> fsyncs;
+  return *fsyncs;
 }
 
 // The errno every fsync fails with, or 0 for the real fsync.

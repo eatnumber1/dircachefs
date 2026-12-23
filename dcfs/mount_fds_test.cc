@@ -3,6 +3,7 @@
 
 #include <fcntl.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -90,18 +91,17 @@ TEST(MountFdsTest, EraseNotPresentIsNoop) {
 // inserted from the highest down: a hash order equal to the id order by
 // chance is one in 30!.
 TEST(MountFdsTest, FdsAreInDeviceIdOrder) {
-  constexpr int kMounts = 30;
+  constexpr size_t kMounts = 30;
   MountFds fds;
   std::vector<std::string> path_of_id(kMounts);
   std::vector<FileDescriptor> opened;
-  for (int i = 0; i < kMounts; ++i) {
+  for (size_t i = 0; i < kMounts; ++i) {
     opened.push_back(OpenPlaceholderFd());
     path_of_id[i] = ProcFdPath(opened.back());
   }
-  for (int i = kMounts - 1; i >= 0; --i) {
+  for (size_t i = kMounts; i-- > 0;) {
     ASSERT_THAT(
-        fds.Insert(MakeId(static_cast<uint8_t>(i), static_cast<uint64_t>(i)),
-                   std::move(opened[i])),
+        fds.Insert(MakeId(static_cast<uint8_t>(i), i), std::move(opened[i])),
         IsOk());
   }
   std::vector<std::string> in_order;

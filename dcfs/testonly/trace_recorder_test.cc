@@ -77,7 +77,8 @@ DeviceId Source() {
 constexpr int64_t kBtimeBaseSec = 1000;
 constexpr uint32_t kBtimeNsec = 7;
 
-struct statx Stx(uint64_t ino, mode_t mode) {
+// `mode` as statx(2) reports one, in 16 bits.
+struct statx Stx(uint64_t ino, uint16_t mode) {
   struct statx stx{};
   stx.stx_mask = STATX_BASIC_STATS | STATX_BTIME;
   stx.stx_ino = ino;
@@ -112,7 +113,7 @@ class TraceRecorderTest : public ::testing::Test {
   void TearDown() override { ctx_.events = &NoProtocolEvents(); }
 
   // A row for a backing object, with a handle derived from `ino`.
-  absl::StatusOr<InodeId> Make(uint64_t ino, mode_t mode) {
+  absl::StatusOr<InodeId> Make(uint64_t ino, uint16_t mode) {
     std::string bytes = absl::StrCat("h", ino);
     ASSIGN_OR_RETURN(UpsertResult row,
                      UpsertInode(ctx_,

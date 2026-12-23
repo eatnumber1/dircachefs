@@ -31,6 +31,11 @@
 #include "gtest/gtest.h"
 
 namespace dcfs {
+
+// Instantiated in backing_syscalls.cc, which alone has its definition.
+extern template absl::StatusOr<int> syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(
+    const FileDescriptor &device, const BackingFd &backing);
+
 namespace {
 
 // Whether the wrapped thin functions fail instead of calling the real one.

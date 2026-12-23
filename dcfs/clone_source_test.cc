@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -52,7 +53,7 @@ Fault g_fault;
 // While `g_recording`, the paths BackingOpenat is given and how many times
 // BackingMount is called: what CloneSource calls the backing filesystem's.
 bool g_recording = false;
-std::vector<std::string> g_backing_opens;
+absl::NoDestructor<std::vector<std::string>> g_backing_opens;
 int g_backing_mounts = 0;
 
 // Whether this call of `call` is the one to fail.
@@ -90,7 +91,7 @@ absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
             "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_vi"
             "ewIcNS1_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
     calls.Fired();
-    g_backing_opens.emplace_back(path);
+    g_backing_opens->emplace_back(path);
   }
   return RealOpenat(dirfd, path, flags, mode);
 }
@@ -441,13 +442,13 @@ TEST(CloneSourceTest, TheBackingSeesOnlySourceAndItsClone) {
                                      O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(std::string source_path,
                        syscalls::readlink(ProcFdPath(source)));
-  g_backing_opens.clear();
+  g_backing_opens->clear();
   g_backing_mounts = 0;
   g_recording = true;
   absl::StatusOr<FileDescriptor> clone = CloneSource(source);
   g_recording = false;
   ASSERT_THAT(clone, IsOk());
-  EXPECT_THAT(g_backing_opens, ElementsAre(source_path, "."));
+  EXPECT_THAT(*g_backing_opens, ElementsAre(source_path, "."));
   EXPECT_EQ(g_backing_mounts, 0);
 }
 

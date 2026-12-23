@@ -37,7 +37,7 @@ std::string NormalizeSql(std::string_view sql) {
   result.reserve(sql.size());
   bool in_space = false;
   for (char c : sql) {
-    if (absl::ascii_isspace(c)) {
+    if (absl::ascii_isspace(static_cast<unsigned char>(c))) {
       if (!in_space && !result.empty()) {
         result.push_back(' ');
         in_space = true;

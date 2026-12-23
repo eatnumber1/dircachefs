@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -28,7 +29,8 @@ class LogOpenFlags {
 
   template <typename Sink>
   friend void AbslStringify(Sink &sink, const LogOpenFlags &l) {
-    static const absl::btree_map<int, std::string> kFlagsToNames{
+    using Names = absl::btree_map<int, std::string>;
+    static const absl::NoDestructor<Names> kFlagsToNames(Names{
 #define F(n) {n, #n}
 #ifdef O_ACCMODE
         F(O_ACCMODE),
@@ -85,11 +87,11 @@ class LogOpenFlags {
         F(O_CLOEXEC),
 #endif  // O_CLOEXEC
 #undef F
-    };
+    });
 
     std::vector<std::string_view> flag_names;
     int flags = l.flags_;
-    for (const auto &[flag, name] : kFlagsToNames) {
+    for (const auto &[flag, name] : *kFlagsToNames) {
       if ((flags & flag) == 0) continue;
       flag_names.emplace_back(name);
     }

@@ -46,6 +46,10 @@ constexpr uint64_t kNotGranted =
     FUSE_SECURITY_CTX | FUSE_CREATE_SUPP_GROUP | FUSE_OVER_IO_URING |
     FUSE_REQUEST_TIMEOUT | FUSE_HAS_RESEND | FUSE_ALLOW_IDMAP;
 
+// kGranted without `flag`: 64 bits wide before it is complemented, as the
+// header's lower flags are ints.
+constexpr uint64_t GrantedWithout(uint64_t flag) { return kGranted & ~flag; }
+
 InitOffer Offer(uint64_t flags) {
   return {.major = kFuseProtocolMajor,
           .minor = kFuseProtocolMinor,
@@ -76,9 +80,9 @@ TEST(FuseInitPolicyTest, AFlagDcfsDoesNotKnowIsNotGranted) {
 
 TEST(FuseInitPolicyTest, WithoutPassthroughNoStackDepthIsNamed) {
   absl::StatusOr<InitChoice> choice =
-      ChooseInit(Offer(kGranted & ~FUSE_PASSTHROUGH), kDepth, kPageSize);
+      ChooseInit(Offer(GrantedWithout(FUSE_PASSTHROUGH)), kDepth, kPageSize);
   ASSERT_THAT(choice, IsOk());
-  EXPECT_EQ(choice->grants.flags(), kGranted & ~FUSE_PASSTHROUGH);
+  EXPECT_EQ(choice->grants.flags(), GrantedWithout(FUSE_PASSTHROUGH));
   EXPECT_EQ(choice->limits.max_stack_depth, 0u);
 }
 
@@ -86,9 +90,9 @@ TEST(FuseInitPolicyTest, WithoutMaxPagesAWriteIsTheKernelsDefault) {
   // libfuse's FUSE_DEFAULT_MAX_PAGES_PER_REQ.
   constexpr uint32_t kDefaultPages = 32;
   absl::StatusOr<InitChoice> choice =
-      ChooseInit(Offer(kGranted & ~FUSE_MAX_PAGES), kDepth, kPageSize);
+      ChooseInit(Offer(GrantedWithout(FUSE_MAX_PAGES)), kDepth, kPageSize);
   ASSERT_THAT(choice, IsOk());
-  EXPECT_EQ(choice->grants.flags(), kGranted & ~FUSE_MAX_PAGES);
+  EXPECT_EQ(choice->grants.flags(), GrantedWithout(FUSE_MAX_PAGES));
   EXPECT_EQ(choice->limits.max_pages, 0);
   EXPECT_EQ(choice->limits.max_write, kDefaultPages * kPageSize);
 }
@@ -99,20 +103,20 @@ TEST(FuseInitPolicyTest, WithoutMaxPagesAWriteIsTheKernelsDefault) {
 // differ on the wire; this pins what ChooseInit does if one did.
 TEST(FuseInitPolicyTest, BigWritesIsGrantedOnlyWhenOffered) {
   absl::StatusOr<InitChoice> choice =
-      ChooseInit(Offer(kGranted & ~FUSE_BIG_WRITES), kDepth, kPageSize);
+      ChooseInit(Offer(GrantedWithout(FUSE_BIG_WRITES)), kDepth, kPageSize);
   ASSERT_THAT(choice, IsOk());
-  EXPECT_EQ(choice->grants.flags(), kGranted & ~FUSE_BIG_WRITES);
+  EXPECT_EQ(choice->grants.flags(), GrantedWithout(FUSE_BIG_WRITES));
 }
 
 TEST(FuseInitPolicyTest, AnOfferWithoutARequiredFlagIsRefused) {
+  using Flag = std::pair<uint64_t, std::string_view>;
   for (auto [flag, name] :
-       {std::pair{FUSE_POSIX_ACL, std::string_view("FUSE_POSIX_ACL")},
-        std::pair{FUSE_DONT_MASK, std::string_view("FUSE_DONT_MASK")},
-        std::pair{FUSE_HANDLE_KILLPRIV_V2,
-                  std::string_view("FUSE_HANDLE_KILLPRIV_V2")}}) {
+       {Flag{FUSE_POSIX_ACL, "FUSE_POSIX_ACL"},
+        Flag{FUSE_DONT_MASK, "FUSE_DONT_MASK"},
+        Flag{FUSE_HANDLE_KILLPRIV_V2, "FUSE_HANDLE_KILLPRIV_V2"}}) {
     SCOPED_TRACE(name);
     EXPECT_THAT(
-        ChooseInit(Offer(kGranted & ~flag), kDepth, kPageSize),
+        ChooseInit(Offer(GrantedWithout(flag)), kDepth, kPageSize),
         StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr(name)));
   }
 }

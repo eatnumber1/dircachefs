@@ -171,10 +171,11 @@ TEST(SyscallsWrapperTest, SigactionSetsTheHandlerWithoutFlags) {
   ASSERT_EQ(::sigaction(SIGUSR1, nullptr, &now), 0);
   // glibc adds SA_RESTORER, its signal trampoline (sigaction(2)), which no
   // header of the C library names; none of the flags a caller chooses.
-  EXPECT_EQ(
-      now.sa_flags & (SA_RESTART | SA_SIGINFO | SA_NODEFER | SA_RESETHAND |
-                      SA_ONSTACK | SA_NOCLDSTOP | SA_NOCLDWAIT),
-      0);
+  // SA_RESETHAND is an int's sign bit, so the flags are looked at unsigned.
+  EXPECT_EQ(static_cast<unsigned int>(now.sa_flags) &
+                (SA_RESTART | SA_SIGINFO | SA_NODEFER | SA_RESETHAND |
+                 SA_ONSTACK | SA_NOCLDSTOP | SA_NOCLDWAIT),
+            0U);
   for (int sig = 1; sig < SIGRTMIN; ++sig) {
     EXPECT_EQ(sigismember(&now.sa_mask, sig), 0) << sig;
   }

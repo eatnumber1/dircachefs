@@ -135,6 +135,10 @@ absl::Status capset(const CapabilitySets &sets);
 template <int kOption>
   requires(kOption == PR_CAPBSET_DROP || kOption == PR_SET_PDEATHSIG)
 absl::Status prctl(int arg);
+template <>
+absl::Status prctl<PR_CAPBSET_DROP>(int arg);
+template <>
+absl::Status prctl<PR_SET_PDEATHSIG>(int arg);
 
 // unshare(2).
 absl::Status unshare(int flags);
@@ -221,6 +225,16 @@ template <int kCommand>
   requires(kCommand == F_SETFL || kCommand == F_SETLEASE ||
            kCommand == F_SETSIG)
 absl::Status fcntl(const FileDescriptor &fd, int argument);
+template <>
+absl::StatusOr<int> fcntl<F_GETFD>(const FileDescriptor &fd);
+template <>
+absl::StatusOr<int> fcntl<F_GETFL>(const FileDescriptor &fd);
+template <>
+absl::Status fcntl<F_SETFL>(const FileDescriptor &fd, int argument);
+template <>
+absl::Status fcntl<F_SETLEASE>(const FileDescriptor &fd, int argument);
+template <>
+absl::Status fcntl<F_SETSIG>(const FileDescriptor &fd, int argument);
 
 // realpath(3): the canonical absolute path.
 absl::StatusOr<std::string> realpath(std::string_view path);

@@ -15,23 +15,27 @@ using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::HasSubstr;
 
+// `value`, as a call: after a RET_CHECK of a constant false, the compiler
+// would find the return below it unreachable.
+bool AtRunTime(bool value) { return value; }
+
 absl::Status CheckTrue() {
   RET_CHECK(1 == 1);
   return absl::OkStatus();
 }
 
 absl::Status CheckFalse() {
-  RET_CHECK(1 == 2);
+  RET_CHECK(AtRunTime(1 == 2));
   return absl::OkStatus();
 }
 
 absl::Status CheckFalseWithContext() {
-  RET_CHECK(1 == 2) << "extra context";
+  RET_CHECK(AtRunTime(1 == 2)) << "extra context";
   return absl::OkStatus();
 }
 
 absl::StatusOr<int> CheckFalseInStatusOrFunction() {
-  RET_CHECK(false);
+  RET_CHECK(AtRunTime(false));
   return 42;
 }
 
