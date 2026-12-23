@@ -118,9 +118,10 @@ MATCHER_RULES = (
     "pointer_without_nullability",
     "raw_fd_access",
     "raw_syscall",
-    "status_message",
     "status_dropped",
+    "status_message",
     "status_uninitialized",
+    "switch_exhaustive",
     "thin_syscall_twin",
     "top_level_namespace",
     "unordered_walk",
@@ -584,6 +585,11 @@ def format_line(key, count):
 # What to do about a finding of a matcher, and the rule file that says why:
 # {matcher: (fix, rule file)}. A matcher not here is read in its query file.
 MATCHER_FIXES = {
+    "switch_exhaustive": (
+        "an enum of ours: name every enumerator and write no default (-Wswitch "
+        "then refuses a case that is missing); anything else (an enum of "
+        "Linux, libc, Abseil, SQLite, an integer, a char): write a default",
+        "docs/rules/style/exhaustive-switches.md"),
     "backing_access": (
         "call the Backing* function; a BackingFd is unwrapped only through "
         "BackingAccess, in its holders (dcfs/backing_fd.h)",

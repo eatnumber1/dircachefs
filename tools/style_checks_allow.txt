@@ -39,6 +39,7 @@ bench/tree.cc|MkdirP|cert-err33-c|1
 bench/tree.cc|WriteFile|cert-err33-c|2
 bench/tree.cc|WriteFile|const_local_value|1
 dcfs/absolute_paths_test.cc|SetUp|concurrency-mt-unsafe|1
+dcfs/asan_runtime_test.cc|TEST|switch_exhaustive|2
 dcfs/backing.cc|<file scope>|bugprone-implicit-widening-of-multiplication-result|1
 dcfs/backing.cc|FillAttrs|capturing_mutating_lambda|1
 dcfs/backing.cc|FillAttrs|const_local_value|1
@@ -149,6 +150,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Tmpfile|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Write|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|ErrnoName|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
+dcfs/dir_cache_fs.cc|DirCacheFS::ServeMountpoint|switch_exhaustive|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
 dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/dir_cache_fs_test.cc|<file scope>|misc-include-cleaner|1
@@ -226,6 +228,8 @@ dcfs/dir_cache_fs_test.cc|WithinBounds|capturing_mutating_lambda|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|readability-math-missing-parentheses|1
 dcfs/dir_cache_fs_test.cc|__wrap_open_by_handle_at|const_local_value|1
 dcfs/dir_cache_fs_test.cc|class FakeInterrupts final : public Interrupts {|misc-include-cleaner|1
+dcfs/dir_cache_fs_test.cc|ExpectViolation|switch_exhaustive|1
+dcfs/dir_cache_fs_test.cc|TEST_F|switch_exhaustive|35
 dcfs/errno.cc|ErrnoToErrorName|misc-include-cleaner|1
 dcfs/errno.cc|NameToErrnoTable|misc-include-cleaner|5
 dcfs/escape.cc|AppendUnescapedBytes|readability-function-cognitive-complexity|1
@@ -455,6 +459,7 @@ dcfs/syscalls_test.cc|TEST_F|const_local_value|25
 dcfs/syscalls_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/syscalls_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1
+dcfs/syslog_sink.cc|SyslogPriority|switch_exhaustive|1
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|bugprone-macro-parentheses|2
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|misc-include-cleaner|2
 dcfs/testonly/backing_fixture.h|SetUp|concurrency-mt-unsafe|1
@@ -485,6 +490,7 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::Fail|const_local_value|2
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|const_local_value|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::SeeEveryDirtyDelete|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::Seen|bugprone-return-const-ref-from-parameter|1
+dcfs/testonly/invariant_checker.cc|ParentsOf|switch_exhaustive|1
 dcfs/testonly/main_recorder.cc|MainProtocolEvents|concurrency-mt-unsafe|2
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|const_local_value|1
 dcfs/testonly/status_wire_test.cc|TEST|const_local_value|1
@@ -535,10 +541,15 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::RunStarting|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|capturing_mutating_lambda|3
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|readability-convert-member-functions-to-static|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::FileRequestEnd|switch_exhaustive|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupAnswered|switch_exhaustive|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::Map|switch_exhaustive|1
 dcfs/testonly/trace_recorder.h|<file scope>|readability-inconsistent-declaration-parameter-name|1
 dcfs/testonly/trace_recorder_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/trace_recorder_test.cc|TEST_F|const_local_value|22
 dcfs/testonly/trace_recorder_test.cc|TEST_F|misc-include-cleaner|1
+dcfs/testonly/trace_recorder_test.cc|TEST_F|switch_exhaustive|1
+dcfs/ubsan_runtime_test.cc|TEST|switch_exhaustive|3
 dcfs/umount_helper.cc|RunUmount|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/umount_helper_test.cc|ForkHolder|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/umount_helper_test.cc|ForkHolder|status_dropped|1
@@ -555,6 +566,8 @@ test/qemu/flight_channel_check_test.cc|Check|status_dropped|1
 test/qemu/flight_channel_check_test.cc|Run|status_dropped|1
 test/qemu/flight_check_binaries_test.cc|Run|status_dropped|1
 test/qemu/guest/dio_alignment_test.cc|StatxAlignment|status_dropped|1
+test/qemu/guest/kernel_facts_fusectl_test.cc|ExpectTheConnectionLivesWhileHeld|switch_exhaustive|1
+test/qemu/guest/kernel_facts_sync_calls_test.cc|Unmaps|switch_exhaustive|1
 test/qemu/guest/mem_sampler.cc|RamdisksKib|status_dropped|2
 test/qemu/guest/mem_sampler.cc|ReadFile|status_dropped|1
 test/qemu/guest/rename_diff_test.cc|BindReadOnly|status_dropped|1
@@ -576,6 +589,7 @@ test/qemu/pressure_probe_test.cc|Probe|status_dropped|1
 test/qemu/run_qemu_verdict_cc_test.cc|RunQemu|status_dropped|1
 test/qemu/sqlite_durability_lib_test.cc|EpochStates|status_dropped|1
 test/qemu/strace_budget_test.cc|Compare|status_dropped|1
+test/qemu/time_travel_controller.cc|TimeTravelController::Handle|switch_exhaustive|1
 test/qemu/uml_verdict.h|struct UmlDisk {|cppcoreguidelines-pro-type-member-init|1
 third_party/debian/closure_check.cc|ElfPrograms|char_pointer_string|1
 third_party/debian/closure_check.cc|ElfPrograms|iterator_pair_algorithm|1
@@ -961,3 +975,5 @@ third_party/debian/tree_links_test.cc|Link|raw_syscall|2
 third_party/debian/tree_links_test.cc|TEST_F|raw_syscall|2
 third_party/debian/tree_links_test.cc|Target|raw_syscall|1
 third_party/debian/tree_shape_test.cc|TEST|raw_syscall|7
+tools/weakens_lists.cc|AddedRule|switch_exhaustive|1
+tools/weakens_lists.cc|ParseLine|switch_exhaustive|1

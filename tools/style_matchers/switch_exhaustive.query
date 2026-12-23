@@ -1,0 +1,15 @@
+# docs/style.md 1.2 (rule-exhaustive-switches), russ, 2026-12-22: "I want all
+# switches of dcfs-defined types to be required to be exhaustive. All switches
+# of definitions from outside of dcfs (e.g. from Linux) require a default."
+# A switch over an
+# enum defined in our code (a file of ours: namespace dcfs and the rest of
+# what `ours` names) names every enumerator and has no `default` (-Wswitch,
+# an error, then refuses a case that is missing); a switch over anything else
+# (an enum of Linux, libc, Abseil, SQLite or libc++, an integer, a char) has
+# a `default`. clang's own -Wswitch-default, -Wswitch-enum and
+# -Wcovered-switch-default cannot tell the two apart, so they stay off.
+# A switch inside a macro expansion of a library is not ours. The finding of
+# the first kind is the `default` label, that of the second the switch.
+let ourEnumExpr ignoringImpCasts(expr(hasType(hasCanonicalType(enumType(hasDeclaration(enumDecl(ours)))))))
+match switchStmt(forEachSwitchCase(defaultStmt(ours).bind("switch_exhaustive")), hasCondition(ourEnumExpr))
+match switchStmt(ours, unless(hasCondition(ourEnumExpr)), unless(forEachSwitchCase(defaultStmt()))).bind("switch_exhaustive")

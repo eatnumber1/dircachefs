@@ -475,6 +475,8 @@ use it as design guidance rather than firm rules."
   a descriptor that lives as long as the process is `Leak`ed. Scope-exit work
   is `absl::Cleanup` (16 uses). In `dcfs/` only `syscalls.cc` calls `close()` by
   hand.
+- A switch over an enum of ours names every enumerator and has no `default`; a
+  switch over anything else (Linux, libc, Abseil, an integer) has one. [details](/docs/rules/style/exhaustive-switches.md)
 - `TODO(topic): ...` names what the work waits for (4 uses, all
   `TODO(coroutines)`).
 - **`ReadOne` is for unique lookups only** (`metadata_cache.cc`): a primary
