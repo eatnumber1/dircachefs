@@ -437,51 +437,54 @@ class ProtocolEvents {
 
   // A FUSE request (fuse_dispatch.cc), from dispatch to reply. The status is
   // what was replied (OK also for a reply sent by the handler itself).
-  virtual void RequestBegin(Context &ctx, const ProtocolRequest &request) {}
-  virtual void RequestEnd(Context &ctx, const absl::Status &status) {}
+  virtual void RequestBegin(Context & /*ctx*/,
+                            const ProtocolRequest & /*request*/) {}
+  virtual void RequestEnd(Context & /*ctx*/, const absl::Status & /*status*/) {}
   // The request's reply was sent (fuse_dispatch.cc's Serve, right after it,
   // before RequestEnd): `errnum` is the errno it carried, 0 for a reply that
   // is not an error, or kNotReplied if the handler returned OK
   // without replying (~FuseRequest then sends ECOMM). Model: the errno class
   // of the request's reply (ReplyObservable, step 12.7b).
-  virtual void Replied(Context &ctx, int errnum) {}
+  virtual void Replied(Context & /*ctx*/, int /*errnum*/) {}
 
   // DirCacheFS::FreshAttr: the attributes of `id` were read from the cache
   // and are `valid` (served) or not (refreshed: RefreshBegin follows).
   // Model: Arrive of a getattr (GAFrom), or Readdirplus's check of "."'s
   // attributes (part of RDFrom).
-  virtual void GetattrBegin(Context &ctx, Ino id, bool valid) {}
-  virtual void GetattrEnd(Context &ctx, const absl::Status &status) {}
+  virtual void GetattrBegin(Context & /*ctx*/, Ino /*id*/, bool /*valid*/) {}
+  virtual void GetattrEnd(Context & /*ctx*/, const absl::Status & /*status*/) {}
 
   // LookupOrPopulate(parent, name). Model: a LookupOrPopulate
   // (LK and what follows): a lookup request's, an unlink's or a rename's
   // resolve, or a failed mutation's re-resolve.
-  virtual void LookupBegin(Context &ctx, Ino parent, std::string_view name) {}
-  virtual void LookupEnd(Context &ctx, const absl::Status &status) {}
+  virtual void LookupBegin(Context & /*ctx*/, Ino /*parent*/,
+                           std::string_view /*name*/) {}
+  virtual void LookupEnd(Context & /*ctx*/, const absl::Status & /*status*/) {}
   // LookupOrPopulate answers `name`, just before it returns: kFound with
   // the child, kNegative, or kRefused with the stub. Model: the answer the
   // request's reply carries (ReplyObservable, step 12.7b).
-  virtual void LookupAnswered(Context &ctx, Ino parent, std::string_view name,
-                              LookupOutcome answer, Ino child) {}
+  virtual void LookupAnswered(Context & /*ctx*/, Ino /*parent*/,
+                              std::string_view /*name*/,
+                              LookupOutcome /*answer*/, Ino /*child*/) {}
 
   // RefreshAttrs/RefreshAttrsFromFd of `id`, from its fill
   // snapshot (taken right after this call) to its end. Model: the statx and
   // the fill that end a getattr, a readdirplus or a mutation (GA_stat ...
   // R_fill).
-  virtual void RefreshBegin(Context &ctx, Ino id) {}
-  virtual void RefreshEnd(Context &ctx, const absl::Status &status) {}
+  virtual void RefreshBegin(Context & /*ctx*/, Ino /*id*/) {}
+  virtual void RefreshEnd(Context & /*ctx*/, const absl::Status & /*status*/) {}
 
   // SyncBacking (a sync point), from before BeginSync to
   // its return. Model: a sync request (S1, S2).
-  virtual void SyncBegin(Context &ctx) {}
-  virtual void SyncEnd(Context &ctx, const absl::Status &status) {}
+  virtual void SyncBegin(Context & /*ctx*/) {}
+  virtual void SyncEnd(Context & /*ctx*/, const absl::Status & /*status*/) {}
 
   // A recovering start's re-read of the listing of `dir` (Startup's
   // RereadRecovered), from before its first list check to its end, after
   // the probe (RecoveryDone). Model: a readdir of `dir` arriving then and
   // answered (RDFrom ... its reply): the start acts as a READDIR would.
-  virtual void RereadBegin(Context &ctx, Ino dir) {}
-  virtual void RereadEnd(Context &ctx, const absl::Status &status) {}
+  virtual void RereadBegin(Context & /*ctx*/, Ino /*dir*/) {}
+  virtual void RereadEnd(Context & /*ctx*/, const absl::Status & /*status*/) {}
 
   // --- Reading the cache and the backing filesystem ------------------
 
@@ -489,20 +492,23 @@ class ProtocolEvents {
   // listing was complete, for an unknown name). Model: LookupStep (or the
   // Arrive of a lookup, unlink or rename): serve, ResolveProbe next, or
   // PopulateRead next. `child` is the cached row for kFound.
-  virtual void LookupDecided(Context &ctx, Ino parent, std::string_view name,
-                             LookupOutcome outcome, Ino child) {}
+  virtual void LookupDecided(Context & /*ctx*/, Ino /*parent*/,
+                             std::string_view /*name*/,
+                             LookupOutcome /*outcome*/, Ino /*child*/) {}
 
   // ResolveName's probe of `name` read what it holds (ProbeChild, right
   // after its openat and statx: the read; the identity cannot change after
   // it). Model: ResolveProbe (the fill snapshot and the probe).
-  virtual void ResolveProbed(Context &ctx, Ino parent, std::string_view name,
-                             const NameProbe &probe) {}
+  virtual void ResolveProbed(Context & /*ctx*/, Ino /*parent*/,
+                             std::string_view /*name*/,
+                             const NameProbe & /*probe*/) {}
 
   // ResolveName's transaction committed: the name was recorded iff
   // `recorded` (CanFill of `parent`). `snapshot` is the fill
   // snapshot (FillSnapshot::seq). Model: ResolveCommit.
-  virtual void ResolveCommitted(Context &ctx, Ino parent, std::string_view name,
-                                uint64_t snapshot, bool recorded) {}
+  virtual void ResolveCommitted(Context & /*ctx*/, Ino /*parent*/,
+                                std::string_view /*name*/,
+                                uint64_t /*snapshot*/, bool /*recorded*/) {}
 
   // Inside a listing's or a resolve's transaction (RecordChild): the row of
   // `child`, an entry of `dir`, was upserted (inserted iff `created`, which
@@ -513,113 +519,118 @@ class ProtocolEvents {
   // Model: a whole getattr fill of `child` (and, for an inserted row,
   // FLCommit's FillMarks). No trace spec reads `created` as a new nodeid:
   // the trace recorder ignores it; the born-dirty check wants the insert.
-  virtual void ChildRowRecorded(Context &ctx, Ino dir, Ino child, bool filled,
-                                bool created) {}
+  virtual void ChildRowRecorded(Context & /*ctx*/, Ino /*dir*/, Ino /*child*/,
+                                bool /*filled*/, bool /*created*/) {}
 
   // PopulateDirectory took its fill snapshot and the directory's epoch;
   // its reads (getdents64, then a probe of every name) follow. Model: where
   // PopulateRead takes place (see PopulateRead below).
-  virtual void PopulateStarted(Context &ctx, Ino dir) {}
+  virtual void PopulateStarted(Context & /*ctx*/, Ino /*dir*/) {}
 
   // PopulateDirectory's phase A read the whole listing (getdents64 and the
   // probe of every name). Model: PopulateRead, at PopulateStarted: the
   // model reads the listing in one step, the code over several syscalls, at
   // which other requests may run (formal/README.md, "Trace validation").
-  virtual void PopulateRead(Context &ctx, Ino dir, ListingFn listing) {}
+  virtual void PopulateRead(Context & /*ctx*/, Ino /*dir*/,
+                            ListingFn /*listing*/) {}
 
   // PopulateDirectory's phase B committed; the listing was recorded iff
   // `recorded`. Model: PopulateCommit.
-  virtual void PopulateCommitted(Context &ctx, Ino dir, uint64_t snapshot,
-                                 bool recorded) {}
+  virtual void PopulateCommitted(Context & /*ctx*/, Ino /*dir*/,
+                                 uint64_t /*snapshot*/, bool /*recorded*/) {}
 
   // DirCacheFS::ListCached checked whether `dir`'s listing can be served
   // (IsDirComplete); if `complete`, the listing it serves was taken
   // right after. Model: ReaddirStep (or the Arrive of a readdir).
-  virtual void ListChecked(Context &ctx, Ino dir, bool complete) {}
+  virtual void ListChecked(Context & /*ctx*/, Ino /*dir*/, bool /*complete*/) {}
 
   // A refresh's statx of `id` returned, or (row F1513) a mutation's
   // phase-3 statx, with the mutation in flight (ReadPhase3Attrs);
   // `bad` if one of its times is no time (StatxTimesAreTimes is
   // false), which nothing records. Model: GetattrStat, ReaddirplusStat,
   // CreateDirStat, UnlinkDirStat, RenameDirStat, AttrChangeDirStat (rdBad).
-  virtual void AttrsStatted(Context &ctx, Ino id, bool bad) {}
+  virtual void AttrsStatted(Context & /*ctx*/, Ino /*id*/, bool /*bad*/) {}
 
   // FillAttrs committed; the attributes were recorded iff
   // `recorded` (CanFill). Model: GetattrFill, ReaddirplusFill.
-  virtual void AttrsFilled(Context &ctx, Ino id, bool recorded) {}
+  virtual void AttrsFilled(Context & /*ctx*/, Ino /*id*/, bool /*recorded*/) {}
 
   // RecordPhase3Attrs wrote `id`'s attributes (a WriteAttrs the
   // mutation owned), inside its mutation's phase-3 transaction, reported
   // there as AttrsFilled is on the listing and resolve paths (the btime
   // note's section 3.5). Model: Refresh.
-  virtual void AttrsWritten(Context &ctx, Ino id) {}
+  virtual void AttrsWritten(Context & /*ctx*/, Ino /*id*/) {}
 
   // ParentOf(dir) took the fill snapshot for the parent row it is
   // about to record (no model step: where the whole getattr's snapshot is).
-  virtual void ParentLookupStarted(Context &ctx, Ino dir) {}
+  virtual void ParentLookupStarted(Context & /*ctx*/, Ino /*dir*/) {}
   // ParentOf(dir) recorded the parent row `parent` from the backing
   // filesystem, its attributes as current iff `filled` (the code's own
   // decision). `snapshot` is its fill snapshot. Model: a whole getattr
   // fill of that directory.
-  virtual void ParentRecorded(Context &ctx, Ino dir, Ino parent,
-                              uint64_t snapshot, bool filled) {}
+  virtual void ParentRecorded(Context & /*ctx*/, Ino /*dir*/, Ino /*parent*/,
+                              uint64_t /*snapshot*/, bool /*filled*/) {}
 
   // InitRoot recorded the root's identity and attributes (fresh,
   // at startup); `filled` is false when its statx had a time that is no time,
   // which leaves the attributes unknown. Model: a whole getattr fill of the
   // root (T_GetattrWhole's GetattrWholeUnknown when not filled).
-  virtual void RootRecorded(Context &ctx, bool filled) {}
+  virtual void RootRecorded(Context & /*ctx*/, bool /*filled*/) {}
 
   // --- Mutations ------------------------------------------------------
 
   // BeginMutation committed phase 1 for `ids` (with a WAL fsync iff
   // `synced`) and registered the mutation. Model: the create's Arrive
   // (C1From), UnlinkPhase1, RenamePhase1 (each: the BeginMutation branch).
-  virtual void MutationBegun(Context &ctx, IdsFn ids, bool synced) {}
+  virtual void MutationBegun(Context & /*ctx*/, IdsFn /*ids*/,
+                             bool /*synced*/) {}
 
   // The phase-2 syscall of the request's mutation is about to be issued
   // (no model step: a recorder checks that phase 1 has begun).
-  virtual void MutationSyscallStarting(Context &ctx) {}
+  virtual void MutationSyscallStarting(Context & /*ctx*/) {}
 
   // The phase-2 syscall of the request's mutation returned. Model:
   // CreateSyscall, UnlinkSyscall, RenameSyscall, AttrChangeSyscall (a
   // Setattr, Setxattr, Removexattr or flag-setting Ioctl).
-  virtual void MutationSyscall(Context &ctx, const absl::Status &status) {}
+  virtual void MutationSyscall(Context & /*ctx*/,
+                               const absl::Status & /*status*/) {}
 
   // RecordNewChild probed the created name (right after its openat and
   // statx, or the openat's ENOENT). Model: CreateProbe.
-  virtual void NewChildProbed(Context &ctx, Ino parent, std::string_view name,
-                              const NameProbe &probe) {}
+  virtual void NewChildProbed(Context & /*ctx*/, Ino /*parent*/,
+                              std::string_view /*name*/,
+                              const NameProbe & /*probe*/) {}
 
   // Mutation::End, about to change the guards: `owns(id)` is what
   // Mutation::Owns says now (what the phase 3 just committed went by). No
   // model step of its own; MutationEnded follows.
-  virtual void MutationEnding(Context &ctx, IdsFn ids,
-                              absl::FunctionRef<bool(Ino)> owns) {}
+  virtual void MutationEnding(Context & /*ctx*/, IdsFn /*ids*/,
+                              absl::FunctionRef<bool(Ino)> /*owns*/) {}
   // Mutation::End changed the guards: the mutation of `ids` is no
   // longer in flight. Model: CreatePhase3, UnlinkPhase3, RenamePhase3
   // (commit, End and the refresh's snapshot), or CreateFailed,
   // UnlinkFailed, RenameFailed.
-  virtual void MutationEnded(Context &ctx, IdsFn ids) {}
+  virtual void MutationEnded(Context & /*ctx*/, IdsFn /*ids*/) {}
 
   // RemoveChild or Rename resolved the (source) name: `found` or not
   // (ENOENT). Model: UnlinkPhase1's ENOENT branch, RenameResolveDst.
-  virtual void NameResolved(Context &ctx, Ino parent, std::string_view name,
-                            bool found) {}
+  virtual void NameResolved(Context & /*ctx*/, Ino /*parent*/,
+                            std::string_view /*name*/, bool /*found*/) {}
 
   // DirCacheFS::ReresolveAfterFailure is about to resolve `name` again.
   // Model: RenameFailed2 for a rename's destination; nothing otherwise.
-  virtual void Reresolve(Context &ctx, Ino parent, std::string_view name) {}
+  virtual void Reresolve(Context & /*ctx*/, Ino /*parent*/,
+                         std::string_view /*name*/) {}
 
   // EndWrites: the writes through `id`'s writable opens ended (a
   // guard event, like Mutation::End). Not modelled (writable opens are a
   // file's, see formal/README.md); recorded so a trace shows it.
-  virtual void WritesEnded(Context &ctx, Ino id) {}
+  virtual void WritesEnded(Context & /*ctx*/, Ino /*id*/) {}
   // DirCacheFS::CheckDeadConnections: every dead connection of the cache is
   // gone and the files kept for them are closed (formal/dcfs_steps.tla,
   // DeadGone). Counted, so that a guest test can wait for a check it
   // cannot see (it runs at the loop's wake-up after a reply).
-  virtual void DeadConnectionsGone(Context &ctx) {}
+  virtual void DeadConnectionsGone(Context & /*ctx*/) {}
 
   // --- Files: the revalidation model (formal/reval.tla) --------------
   //
@@ -634,12 +645,13 @@ class ProtocolEvents {
   // (OK: the open was granted; Open refuses with EPERM where the backing
   // file's flags do). `shared`: a shared backing fd existed when it began;
   // `after`: the shared backing fd now. Model: OpenF.
-  virtual void FileOpened(Context &ctx, Ino id, int flags, bool shared,
-                          const absl::Status &status, const SharedFd &after) {}
+  virtual void FileOpened(Context & /*ctx*/, Ino /*id*/, int /*flags*/,
+                          bool /*shared*/, const absl::Status & /*status*/,
+                          const SharedFd & /*after*/) {}
   // DirCacheFS::Release of an open of `id` (one that may write iff
   // `writable`) ended; `after`: the shared backing fd now. Model: ReleaseF.
-  virtual void FileReleased(Context &ctx, Ino id, bool writable,
-                            const SharedFd &after) {}
+  virtual void FileReleased(Context & /*ctx*/, Ino /*id*/, bool /*writable*/,
+                            const SharedFd & /*after*/) {}
 
   // --- Nodeids: the lifetime model (formal/lifetime.tla) ------------
   //
@@ -654,11 +666,12 @@ class ProtocolEvents {
   // keeps for it now. Model: Lookup, Create, Tmpfile, Link (a kLookup of a
   // LINK), Open, Release, Remove and Settle (kRemoved), Forget,
   // ForgetMulti, and Restart's probe (kProbed).
-  virtual void LifetimeChanged(Context &ctx, Ino id, LifetimeStep step,
-                               uint64_t arg, LifetimeFn after) {}
+  virtual void LifetimeChanged(Context & /*ctx*/, Ino /*id*/,
+                               LifetimeStep /*step*/, uint64_t /*arg*/,
+                               LifetimeFn /*after*/) {}
   // DirCacheFS::Destroy let go of every nodeid (the kernel sends no
   // FORGETs at unmount). Model: Destroy.
-  virtual void Destroyed(Context &ctx) {}
+  virtual void Destroyed(Context & /*ctx*/) {}
 
   // --- Interrupts (formal/dcfs.tla's Interrupt) ----------------------
 
@@ -666,7 +679,7 @@ class ProtocolEvents {
   // served interrupted: it replies EINTR, a mutation past phase 1 Ending first
   // (MutationEnding/MutationEnded follow) without its phase 3. Model:
   // Interrupt.
-  virtual void Interrupted(Context &ctx) {}
+  virtual void Interrupted(Context & /*ctx*/) {}
 
   // --- Identity: the identity model (formal/ident.tla) ----------------
   //
@@ -674,65 +687,65 @@ class ProtocolEvents {
   // (OpenNode), right after the decision and before the row of a
   // stale or mismatched one is forgotten. Model: the resolution an Access
   // or a request takes (Resolve), and IdentTrace.tla's resolve step.
-  virtual void IdentityResolved(Context &ctx, Ino id,
-                                const IdentityCheck &check) {}
+  virtual void IdentityResolved(Context & /*ctx*/, Ino /*id*/,
+                                const IdentityCheck & /*check*/) {}
 
   // --- Sync points ----------------------------------------------------
 
   // BeginSync took its snapshot; the syncfs calls follow. Model: a
   // sync request's Arrive (S1From).
-  virtual void SyncSnapshotTaken(Context &ctx) {}
+  virtual void SyncSnapshotTaken(Context & /*ctx*/) {}
   // The syncfs calls are about to be issued (no model step: a recorder
   // checks that the snapshot came right before, with nothing between).
-  virtual void SyncfsStarting(Context &ctx) {}
+  virtual void SyncfsStarting(Context & /*ctx*/) {}
   // Every syncfs returned. Model: nothing (the model's syncfs takes effect
   // at S1, which only allows more crash outcomes).
-  virtual void SyncfsDone(Context &ctx) {}
+  virtual void SyncfsDone(Context & /*ctx*/) {}
   // ClearDirty committed. Model: SyncClearDirty.
-  virtual void SyncCleared(Context &ctx) {}
+  virtual void SyncCleared(Context & /*ctx*/) {}
 
   // --- Startup and shutdown -------------------------------------------
 
   // StartRun is about to recover (the database is as the last run,
   // or the crash, left it). Model: Crash (if the last run did not shut down
   // cleanly) and Restart.
-  virtual void RunStarting(Context &ctx) {}
+  virtual void RunStarting(Context & /*ctx*/) {}
   // RecoverDirty committed. Model: Recover.
-  virtual void Recovered(Context &ctx) {}
+  virtual void Recovered(Context & /*ctx*/) {}
   // StartRun's last transaction (clean_shutdown = 0) committed. Model:
   // StartRun.
-  virtual void RunStarted(Context &ctx) {}
+  virtual void RunStarted(Context & /*ctx*/) {}
   // Startup's probe of the recovered rows ended (they stay dirty
   // until a sync point, step 12.6b). Model: ProbesDone.
-  virtual void RecoveryDone(Context &ctx) {}
+  virtual void RecoveryDone(Context & /*ctx*/) {}
   // FinishRun began (no request is in flight). Model:
   // BeginShutdown.
-  virtual void ShutdownBegin(Context &ctx) {}
+  virtual void ShutdownBegin(Context & /*ctx*/) {}
   // FinishRun's checkpoint completed. Model: StopCkpt.
-  virtual void Checkpointed(Context &ctx) {}
+  virtual void Checkpointed(Context & /*ctx*/) {}
   // The cache's durable point completed: every commit so far survives a
   // power loss (DirCacheFS::MakeCacheDurable: the periodic sync point's,
   // after its reply, or an FSYNC's or FSYNCDIR's, before its reply; step
   // 25.28b). Model: CacheDurable.
-  virtual void CacheMadeDurable(Context &ctx) {}
+  virtual void CacheMadeDurable(Context & /*ctx*/) {}
   // FinishRun's clean_shutdown = 1 committed. Model: StopFlag.
-  virtual void CleanShutdownRecorded(Context &ctx) {}
+  virtual void CleanShutdownRecorded(Context & /*ctx*/) {}
   // F1442: a FS_IOC_SHUTDOWN dcfs forwarded (DirCacheFS::Ioctl) stopped the
   // backing filesystem, with the caller's `flag` (kShutdownDefault,
   // kShutdownLogflush or kShutdownNologflush). Model: BackingStop.
-  virtual void BackingStopped(Context &ctx, uint32_t flag) {}
+  virtual void BackingStopped(Context & /*ctx*/, uint32_t /*flag*/) {}
 
   // --- Steps the model does not have ---------------------------------
 
   // ReconcileAttrs adopted an out-of-band change of `id`.
-  virtual void OutOfBandChange(Context &ctx, Ino id) {}
+  virtual void OutOfBandChange(Context & /*ctx*/, Ino /*id*/) {}
   // InvalidateInode/DeleteInode is about to delete `id`'s row,
   // inside its transaction (which may be nested in a caller's): every
   // dentry that points at it will become unknown.
-  virtual void InodeForgetting(Context &ctx, Ino id) {}
+  virtual void InodeForgetting(Context & /*ctx*/, Ino /*id*/) {}
   // ... and deleted it (the caller's transaction, if any, has not
   // committed yet).
-  virtual void InodeForgotten(Context &ctx, Ino id) {}
+  virtual void InodeForgotten(Context & /*ctx*/, Ino /*id*/) {}
 
   // --- The runtime invariant checks' hooks (step 26.2) ------------------
   //
@@ -749,42 +762,42 @@ class ProtocolEvents {
   // is reachable only through Context::db), so checking here covers every
   // backing syscall: none can run inside a transaction. `site` is the call
   // site (the step 26.6 fault sweep fails each site's syscalls in turn).
-  virtual void BackingCall(Context &ctx, std::string_view what,
-                           absl::SourceLocation site) {}
+  virtual void BackingCall(Context & /*ctx*/, std::string_view /*what*/,
+                           absl::SourceLocation /*site*/) {}
 
   // fuse_dispatch.cc: a request was dispatched (after the periodic sync point,
   // before its handler), and its reply has been sent; FORGET and
   // BATCH_FORGET included. Requests nest when one runs inside another's
   // backing syscall (the forged-request harness does that today,
   // coroutines will).
-  virtual void CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
-                                 const ProtocolRequest &request) {}
-  virtual void CheckRequestEnd(Context &ctx, const Bookkeeping &fs,
-                               const ProtocolRequest &request) {}
+  virtual void CheckRequestBegin(Context & /*ctx*/, const Bookkeeping & /*fs*/,
+                                 const ProtocolRequest & /*request*/) {}
+  virtual void CheckRequestEnd(Context & /*ctx*/, const Bookkeeping & /*fs*/,
+                               const ProtocolRequest & /*request*/) {}
 
   // fuse_dispatch.cc, inside a FORGET's or BATCH_FORGET's frame: the kernel is
   // about to drop `nlookup` of its lookups of nodeid `ino` (before
   // DirCacheFS counts them down).
-  virtual void CheckForgetting(Context &ctx, const Bookkeeping &fs,
-                               uint64_t ino, uint64_t nlookup) {}
+  virtual void CheckForgetting(Context & /*ctx*/, const Bookkeeping & /*fs*/,
+                               uint64_t /*ino*/, uint64_t /*nlookup*/) {}
 
   // StartRun has recovered the dirty set and started the run
   // (Startup's probe of the recovered rows has not run yet).
-  virtual void CheckRunStarting(Context &ctx) {}
+  virtual void CheckRunStarting(Context & /*ctx*/) {}
 
   // Startup is done: StartRun, InitRoot, StartupPurge and the
   // probe of the recovered rows, so the state is the one the first request
   // will see.
-  virtual void CheckRunStarted(Context &ctx) {}
+  virtual void CheckRunStarted(Context & /*ctx*/) {}
 
   // fuse_dispatch.cc: DESTROY is about to call DirCacheFS::Destroy, which
   // reconciles and empties the written files, the lookups and the removed
   // records: the last moment the bookkeeping is as the run left it.
-  virtual void CheckDestroying(Context &ctx, const Bookkeeping &fs) {}
+  virtual void CheckDestroying(Context & /*ctx*/, const Bookkeeping & /*fs*/) {}
 
   // fuse_dispatch.cc: DESTROY's DirCacheFS::Destroy has returned (the kernel
   // holds no nodeid any more).
-  virtual void CheckDestroyed(Context &ctx, const Bookkeeping &fs) {}
+  virtual void CheckDestroyed(Context & /*ctx*/, const Bookkeeping & /*fs*/) {}
 
   // --- Cost counters (step 26.4b) -----------------------------------------
   //
@@ -792,11 +805,11 @@ class ProtocolEvents {
   // set_observer), which has no Context.
 
   // sqlite3::Statement::Step is about to step the statement `sql`.
-  virtual void SqliteStep(std::string_view sql) {}
+  virtual void SqliteStep(std::string_view /*sql*/) {}
   // sqlite3::Connection::Transaction began an outermost transaction
   // (BEGIN; a nested one is a SAVEPOINT), committed durably (a WAL fsync)
   // iff `durable` (Durability::kSync).
-  virtual void SqliteTransaction(bool durable) {}
+  virtual void SqliteTransaction(bool /*durable*/) {}
 };
 
 // The implementation every production Context uses: records nothing. A
