@@ -193,6 +193,15 @@ coverage:ubsan --config=ubsan
 
 # Per-checkout settings that are not committed (e.g. the agent lane
 # clones' `startup --max_idle_secs=...`). See docs/plan/process.md.
+# The Debian trees (third_party/debian, tree artifacts) come down whole when
+# built or found in a cache (F1558). A tree a local action only prefetched is
+# partial here, and Bazel then ran its unpack again on every invocation
+# ("action changed since cached execution" in --explain), deleting the tree
+# under the prefetcher: local tests failed staging with ENOENT on a directory
+# of it (exit 36). For every configuration, not for `remote` alone: CI's disk
+# cache makes partial trees too (run 51258327957).
+common --remote_download_regex=.*/third_party/debian/trixie_[a-z]+_tree($|/.*)
+
 # Remote build with BuildBuddy: `--config=remote`. The API key is not here:
 # ~/.bazelrc holds `common:remote --remote_header=...` and `--bes_header=...`
 # (BuildBuddy's quickstart). So does the default on russ's machine: one line,
@@ -209,12 +218,6 @@ common:remote --bes_backend=grpcs://remote.buildbuddy.io
 common:remote --remote_cache=grpcs://remote.buildbuddy.io
 common:remote --remote_timeout=10m
 common:remote --remote_executor=grpcs://remote.buildbuddy.io
-# The Debian trees (third_party/debian, tree artifacts) come down whole when
-# built (F1558). A tree a local action only prefetched is partial here, and
-# Bazel then ran its unpack again on every invocation ("action changed since
-# cached execution" in --explain), deleting the tree under the prefetcher:
-# local tests failed staging with ENOENT on a directory of it (exit 36).
-common:remote --remote_download_regex=.*/third_party/debian/trixie_[a-z]+_tree($|/.*)
 # The pinned clang needs glibc 2.34 or later; BuildBuddy's default executor
 # image is Ubuntu 16.04, where it does not start (GLIBC_2.34 not found).
 common:remote --remote_default_exec_properties=container-image=docker://gcr.io/flame-public/rbe-ubuntu24-04:latest
@@ -237,11 +240,10 @@ test:remote --run_under=//tools:stage
 # after every rc file, so this comes after the default and empties what that
 # config set: no remote execution, no remote cache (reads or writes), no
 # build event upload, no results URL. Two things it cannot undo, and does not
-# pretend to: `--remote_download_regex` and
-# `--remote_default_exec_properties` are repeatable (an empty value would only
-# append), and they matter only to a remote spawn; and Bazel refuses an empty
-# --run_under, so `//tools:stage` stays: it passes straight through for a
-# non-root Bazel, so a local test runs as it always did. It sets no job
+# pretend to: `--remote_default_exec_properties` is repeatable (an empty value
+# would only append), and matters only to a remote spawn; and Bazel refuses
+# an empty --run_under, so `//tools:stage` stays: it passes straight through
+# for a non-root Bazel, so a local test runs as it always did. It sets no job
 # limits: CI's runners and `act` jobs take Bazel's own (or user.bazelrc's) and
 # a command line would override them; a lane's caps
 # (docs/rules/process/parallelism-and-budget.md) are in its own rc.

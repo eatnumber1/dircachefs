@@ -2856,6 +2856,40 @@ class LastJudgedBaseTest(unittest.TestCase):
             self.assertTrue(judged_problems(self.mutated(old, new)), old)
 
 
+# A Debian tree (third_party/debian, a tree artifact) that a local action only
+# prefetched is partial on disk; Bazel then runs its unpack again and deletes
+# the tree under the actions that read it (F1558). Any cache Bazel does not
+# fetch whole from makes one: the remote cache, and a disk cache alone, which
+# is CI's (run 51258327957, full (0): idle_long_test_uml, exit 36). So the
+# trees come down whole in every configuration.
+DEBIAN_TREES = ("host", "guest", "python", "xfstests", "flock")
+
+
+def tree_problems(bazelrc):
+    found = re.findall(r"^common --remote_download_regex=(\S+)$", bazelrc, re.M)
+    out = []
+    for tree in DEBIAN_TREES:
+        path = ("bazel-out/k8-fastbuild/bin/third_party/debian/"
+                f"trixie_{tree}_tree")
+        for name in (path, path + "/usr/share/perl/5.40/CPAN/LWP"):
+            if not any(re.fullmatch(regex, name) for regex in found):
+                out.append(f"{name} is not fetched whole in every "
+                           "configuration")
+    return out
+
+
+class DebianTreesTest(unittest.TestCase):
+    def test_the_trees_are_fetched_whole_in_every_configuration(self):
+        self.assertEqual(tree_problems(read(BAZELRC[0])), [])
+
+    def test_the_setting_of_one_configuration_is_rejected(self):
+        text = read(BAZELRC[0])
+        narrowed = text.replace("common --remote_download_regex=",
+                                "common:remote --remote_download_regex=")
+        self.assertNotEqual(text, narrowed)
+        self.assertTrue(tree_problems(narrowed))
+
+
 if __name__ == "__main__":
     args =[a for a in sys.argv[1:] if a.startswith("workflow=")]
     WORKFLOWS[:] = [a.split("=", 1)[1] for a in args]
