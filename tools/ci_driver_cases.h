@@ -48,8 +48,8 @@ std::vector<CiCase> CiCases();
 
 struct CiReply {
   int exit_code = 0;
-  std::string out;
-  std::string err;
+  std::string out = {};
+  std::string err = {};
 };
 
 // The program the driver runs for Bazel (the gate) and for the log collector.

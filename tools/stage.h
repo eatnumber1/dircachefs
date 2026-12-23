@@ -129,8 +129,8 @@ struct StageCounts {
 // A staged tree: `root` holds all of it; `runfiles` is the tree a test sees.
 struct Staged {
   std::string root;
-  std::string runfiles;
-  StageCounts counts;
+  std::string runfiles = {};
+  StageCounts counts = {};
 };
 
 // Builds, below a new directory in `parent` (an absolute path), the store
@@ -168,13 +168,13 @@ std::optional<ChildCredentials> CredentialsOf(uid_t euid);
 struct LaunchRequest {
   // The test's path (as Bazel gives it, relative to its runfiles directory or
   // absolute) and its arguments.
-  std::vector<std::string> argv;
-  absl::flat_hash_map<std::string, std::string> environment;
+  std::vector<std::string> argv = {};
+  absl::flat_hash_map<std::string, std::string> environment = {};
   // Whether to stage and run in the staged tree; if not, the test just runs.
   bool stage = false;
   // The user to run the staged test as, which the caller must be privileged
   // for; none runs it as the caller.
-  std::optional<ChildCredentials> credentials;
+  std::optional<ChildCredentials> credentials = std::nullopt;
   // Signals to forward to the test (subprocess.h).
   const FileDescriptor *forwarded_signals = nullptr;
 };

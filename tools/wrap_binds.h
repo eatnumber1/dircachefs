@@ -31,9 +31,9 @@ struct WrapTarget {
   std::string label;
   std::string path;
   std::vector<std::string> linkopts;
-  std::string uncounted;
+  std::string uncounted = {};
   // The macro of the BUILD file that made the binary (generator_function).
-  std::string generator;
+  std::string generator = {};
 };
 
 // The targets of a manifest, one `binary<TAB>label<TAB>path` line and then

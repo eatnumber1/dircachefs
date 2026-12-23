@@ -25,16 +25,16 @@ using ScriptCapture = SpawnCapture;
 
 struct ScriptOutcome {
   int exit_code = 0;
-  std::string output;
+  std::string output = {};
 };
 
 // Where the program starts and what it reads, beyond RunProgram's own.
 struct ScriptOptions {
   ScriptCapture capture = ScriptCapture::kOutput;
   // The file standard input reads, or /dev/null if empty.
-  std::string_view stdin_file;
-  std::string_view directory;
-  std::span<const std::pair<std::string, std::string>> environment;
+  std::string_view stdin_file = {};
+  std::string_view directory = {};
+  std::span<const std::pair<std::string, std::string>> environment = {};
   bool replace_environment = false;
 };
 

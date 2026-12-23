@@ -74,7 +74,7 @@ ATIME_RESULTS = {
 // One test's output: its label and its lines.
 struct Section {
   std::string_view label;
-  std::vector<std::string_view> lines;
+  std::vector<std::string_view> lines = {};
 };
 
 // The test outputs in `log`, in its order; the lines before the first are

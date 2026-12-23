@@ -25,7 +25,7 @@ States:
 - `off`: not appropriate for dcfs, with the reason.
 
 Counts: 604 listed; 320 enabled before slice 25.73a; 343 enabled after 25.73b's
-five checks; 335 enabled now (16 named, 319 by glob); 0 to enable with
+five checks; 335 enabled now (17 named, 318 by glob); 0 to enable with
 findings; 269 off with a reason.
 
 Slice 25.72a (russ, 2026-10-20: "turn on
@@ -636,7 +636,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `readability-redundant-declaration` | enabled by glob |  |
 | `readability-redundant-function-ptr-dereference` | enabled by glob |  |
 | `readability-redundant-inline-specifier` | enabled by glob |  |
-| `readability-redundant-member-init` | enabled by glob |  |
+| `readability-redundant-member-init` | off | It calls the `= {}` redundant by which an aggregate's field says it may be left out of a designated initializer (-Wmissing-designated-field-initializers). |
 | `readability-redundant-parentheses` | enabled by glob |  |
 | `readability-redundant-preprocessor` | enabled by glob |  |
 | `readability-redundant-smartptr-get` | enabled by glob |  |

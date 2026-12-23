@@ -11,16 +11,17 @@
 namespace dcfs {
 
 struct GatedFilesToolArgs {
-  std::string first;
-  std::string last;
-  std::string workspace;  // the directory to work in; empty: the current one
+  std::string first = {};
+  std::string last = {};
+  std::string workspace =
+      {};  // the directory to work in; empty: the current one
 };
 
 // What the command writes and returns.
 struct GatedFilesToolResult {
-  int exit_code = 0;  // 0 accepted, 3 refused; 2: no verdict
-  std::string out;    // the report, for standard output
-  std::string err;    // the reason it could not be made, for standard error
+  int exit_code = 0;     // 0 accepted, 3 refused; 2: no verdict
+  std::string out = {};  // the report, for standard output
+  std::string err = {};  // the reason it could not be made, for standard error
 };
 
 inline constexpr char kGatedFilesUsage[] =

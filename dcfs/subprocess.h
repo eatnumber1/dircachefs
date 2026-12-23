@@ -41,14 +41,14 @@ struct ChildCredentials {
 // Where the child starts, beyond the caller's own state.
 struct ProgramSetting {
   // The directory it starts in; empty for the caller's.
-  std::string_view directory;
+  std::string_view directory = {};
   // Variables (name, value) added to, or replacing in, the caller's
   // environment. The child sets them with setenv(3), which is not
   // async-signal-safe: "After a fork() in a multithreaded program, the child
   // can safely call only async-signal-safe functions" (fork(2)). A caller
   // that passes any, or replace_environment, has one thread when it calls
   // RunProgram.
-  std::span<const std::pair<std::string, std::string>> environment;
+  std::span<const std::pair<std::string, std::string>> environment = {};
   // Whether `environment` is the child's whole environment: the child clears
   // the one it inherited (clearenv(3)) before it sets them.
   bool replace_environment = false;
@@ -56,7 +56,7 @@ struct ProgramSetting {
   // (not absent, but empty) is zero bytes and the end. Absent, the child
   // has the caller's own. RunProgram sends it while it reads the output, so a
   // program that writes as it reads, as cat(1) does, never blocks both.
-  std::optional<std::string_view> input;
+  std::optional<std::string_view> input = std::nullopt;
   // A signalfd(2) of signals the caller has blocked: RunProgram sends the
   // child each one it reads, through a pidfd, so the caller ends as the child
   // does. A blocked signal stays pending for the next child; one that comes
@@ -67,7 +67,7 @@ struct ProgramSetting {
   // The user the child becomes just before it executes the program, which the
   // caller must be privileged to allow: setgroups, setresgid and setresuid, in
   // that order. If one fails the program does not run (exit 127).
-  std::optional<ChildCredentials> credentials;
+  std::optional<ChildCredentials> credentials = std::nullopt;
   // Whether the child is killed (SIGKILL) when the caller ends, however it
   // ends, so that a caller that cannot clean up after itself leaves no
   // program running. Set after `credentials` and, as to the process that

@@ -67,7 +67,7 @@ constexpr uint32_t kFileNodeDigest = 2;
 struct WireField {
   uint32_t number = 0;
   // The payload of a length-delimited field; empty otherwise.
-  std::string_view bytes;
+  std::string_view bytes = {};
   bool length_delimited = false;
 };
 
@@ -219,7 +219,7 @@ absl::StatusOr<std::string> ReadFileAt(const std::string &path) {
 struct Action {
   DiskFile entry;
   // The hashes of the blobs it names, each once.
-  std::vector<std::string> hashes;
+  std::vector<std::string> hashes = {};
   int64_t weight = 0;
   // Whether the run read or wrote it.
   bool used = true;

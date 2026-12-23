@@ -42,14 +42,14 @@ static_assert(kAtimeCounters.size() == kAtimeCounterCount);
 
 // What TLC printed for one run.
 struct AtimeRunResult {
-  std::vector<std::string> violated;  // in kAtimeProperties' order
+  std::vector<std::string> violated = {};  // in kAtimeProperties' order
   // The largest each counter reached, in kAtimeCounters' order; 0 when TLC
   // printed none.
   std::array<int64_t, kAtimeCounters.size()> maxima{};
   int64_t generated = 0;  // states generated
   int64_t distinct = 0;   // distinct states found
   // The reach lines, as printed, each once, in the order they first came.
-  std::vector<std::string> reached;
+  std::vector<std::string> reached = {};
 };
 
 // Each run's result, by its test's name without "_test".

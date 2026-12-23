@@ -76,6 +76,8 @@ inline absl::Status IdmapDetachedMount(const FileDescriptor &tree,
                                        const FileDescriptor &userns) {
   struct mount_attr attr = {
       .attr_set = MOUNT_ATTR_IDMAP,
+      .attr_clr = 0,
+      .propagation = 0,
       .userns_fd = static_cast<uint64_t>(DescriptorNumber(userns))};
   return syscalls::mount_setattr(tree, "", AT_EMPTY_PATH, attr);
 }

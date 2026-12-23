@@ -9,15 +9,15 @@
 namespace dcfs {
 
 struct GraphDiffToolArgs {
-  std::string base;  // the graph at the range's base
-  std::string tip;   // and at its tip: files of `bazel query` output
+  std::string base = {};  // the graph at the range's base
+  std::string tip = {};   // and at its tip: files of `bazel query` output
 };
 
 // What the command writes and returns.
 struct GraphDiffToolResult {
-  int exit_code = 0;  // 0 accepted, 3 refused; 2: no verdict
-  std::string out;    // the report, for standard output
-  std::string err;    // the reason it could not be made, for standard error
+  int exit_code = 0;     // 0 accepted, 3 refused; 2: no verdict
+  std::string out = {};  // the report, for standard output
+  std::string err = {};  // the reason it could not be made, for standard error
 };
 
 inline constexpr char kGraphDiffUsage[] =

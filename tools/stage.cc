@@ -263,7 +263,7 @@ namespace {
 struct Own {
   dev_t device;
   uid_t owner;
-  std::optional<uid_t> staged;
+  std::optional<uid_t> staged = std::nullopt;
 };
 
 bool IsOwn(const struct stat &st, const Own &own) {

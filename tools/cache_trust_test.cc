@@ -57,10 +57,10 @@ std::string Labels(const std::string &list,
 struct Spec {
   std::string name;
   std::string kind = "py_test";
-  std::vector<std::string> tags;
-  std::vector<std::string> args;
-  std::string env_value;
-  std::vector<std::string> data;
+  std::vector<std::string> tags = {};
+  std::vector<std::string> args = {};
+  std::string env_value = {};
+  std::vector<std::string> data = {};
   bool local = false;
 };
 

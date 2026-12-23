@@ -43,10 +43,10 @@ enum class Kind { kTests, kLimitation, kUnmapped };
 
 struct Row {
   int line = 0;
-  std::string bug;
+  std::string bug = {};
   Kind kind = Kind::kTests;
-  std::vector<Test> tests;
-  std::string followup;  // a limitation's `Fnnnn`
+  std::vector<Test> tests = {};
+  std::string followup = {};  // a limitation's `Fnnnn`
 };
 
 // "formal/known_bug_tests.txt line N " and the rest of the sentence.

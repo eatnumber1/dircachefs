@@ -15,7 +15,7 @@ namespace dcfs {
 
 struct CommandResult {
   int exit_code = 0;
-  std::string output;  // standard output and standard error together
+  std::string output = {};  // standard output and standard error together
 };
 
 // Runs `argv` (a program found on PATH, then its arguments) to the end. A

@@ -43,6 +43,7 @@
 #   cert-dcl37-c: the same finding as bugprone-reserved-identifier.
 #   cert-dcl51-cpp: the same finding as bugprone-reserved-identifier.
 #   readability-named-parameter: Google style allows leaving an unused parameter unnamed.
+#   readability-redundant-member-init: a default member initializer (`= {}`) on a field with a default constructor is how an aggregate's field says it may be left out of a designated initializer, which -Wmissing-designated-field-initializers needs (russ, 2026-12-23: "Yes you may"); the check calls it redundant, and no form of an empty container, map or string_view satisfies both (`{}`, `= {}`, `= T()` and `= T{}` are all flagged; only `= ""` for a string and `= std::nullopt` for an optional are not).
 #   modernize-use-ranges: style 1.2 uses absl::c_* container algorithms, not std::ranges.
 #   performance-enum-size: no rule of ours; shrinking an enum's underlying type changes layout for no measured gain.
 #   modernize-use-std-format: style 1.2 formats with absl::StrFormat, StrCat and PrintF, not std::format.
@@ -101,6 +102,7 @@ Checks: >
   -cert-dcl37-c,
   -cert-dcl51-cpp,
   -readability-named-parameter,
+  -readability-redundant-member-init,
   -modernize-use-ranges,
   -performance-enum-size,
   -modernize-use-std-format,

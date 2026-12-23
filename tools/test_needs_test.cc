@@ -795,20 +795,20 @@ struct Guest {
   int cpus = 1;
   std::string script = "a.sh";
   // A tag of the rule: dcfs-kernel-6-12 marks the kernel variant of a test.
-  std::string tag;
-  std::vector<std::string> flags;
-  std::vector<std::string> data;
-  std::string env;
-  bool trace = false;        // a _tla_trace_test, which has no sh_test script
-  std::string trace_source;  // the unit binary in a trace test's initramfs
-  std::string trace_script;  // its guest_script, with the shared initramfs
-  bool no_bundle = false;    // no modules bundle
+  std::string tag = {};
+  std::vector<std::string> flags = {};
+  std::vector<std::string> data = {};
+  std::string env = {};
+  bool trace = false;  // a _tla_trace_test, which has no sh_test script
+  std::string trace_source = {};  // the unit binary in a trace test's initramfs
+  std::string trace_script = {};  // its guest_script, with the shared initramfs
+  bool no_bundle = false;         // no modules bundle
   // The UML guest of a test, as uml_test_target makes it: a cc_test of the
   // runner, with the modules archive in its data. `uml_label` is its --label
   // (its own label if empty): another's is a test with a QEMU target.
   bool uml = false;
-  std::string uml_label;
-  std::vector<std::string> uml_flags;  // more arguments of the runner
+  std::string uml_label = {};
+  std::vector<std::string> uml_flags = {};  // more arguments of the runner
 };
 
 // The rule uml_test_target (test/qemu/qemu_test.bzl) makes: a cc_test of the
@@ -2170,9 +2170,9 @@ TEST(VariantTest, OnlyTheFamilyAndOnlySeriesKernelsHaveVariants) {
 // The kernels as the series tags see them: the default and the two series
 // kernels, named as test/env/kernel.bzl labels them.
 std::vector<dcfs::NeedKernel> SeriesKernels() {
-  return {{.label = "//test/env:kernel"},
-          {.label = "//test/env:kernel_6_12"},
-          {.label = "//test/env:kernel_latest"}};
+  return {{.label = "//test/env:kernel", .provides = {}},
+          {.label = "//test/env:kernel_6_12", .provides = {}},
+          {.label = "//test/env:kernel_latest", .provides = {}}};
 }
 
 std::vector<std::string> TagProblemsOf(const std::vector<Guest> &guests) {

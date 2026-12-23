@@ -62,9 +62,9 @@ struct Commit {
 struct History {
   std::vector<Commit> commits;
   size_t first = 0;
-  std::optional<size_t> last;
-  std::optional<std::string> baseline_before;
-  std::optional<std::string> baseline_after;
+  std::optional<size_t> last = std::nullopt;
+  std::optional<std::string> baseline_before = std::nullopt;
+  std::optional<std::string> baseline_after = std::nullopt;
 
   size_t Last() const { return last.value_or(commits.size() - 1); }
 };
@@ -442,12 +442,12 @@ TEST(BaselineTest, TheCommandAcceptsAMeasuredRaise) {
 struct Fixture {
   std::string name;
   bool expect_refused = false;
-  bool has_expectation = false;      // an `expect:` line was read
-  std::vector<std::string> reasons;  // substrings the report must hold
-  std::string before;                // the baseline before the range
-  std::string after;                 // the baseline at the range's last
-  bool has_baseline = false;         // a `before:` or `after:` line was read
-  History history;
+  bool has_expectation = false;           // an `expect:` line was read
+  std::vector<std::string> reasons = {};  // substrings the report must hold
+  std::string before = {};                // the baseline before the range
+  std::string after = {};                 // the baseline at the range's last
+  bool has_baseline = false;  // a `before:` or `after:` line was read
+  History history = {};
 };
 
 // A `range:` value `A..B`: the 1-based numbers of the first and last commit.

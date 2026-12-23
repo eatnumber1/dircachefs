@@ -94,24 +94,24 @@ using DictElements = std::vector<DictElement>;
 // What a range can loosen in one test or test_suite.
 struct TestRecord {
   std::string rule_class;
-  std::string size;     // "medium" where the graph has none
-  std::string timeout;  // what the size gives where the graph has none
+  std::string size = {};     // "medium" where the graph has none
+  std::string timeout = {};  // what the size gives where the graph has none
   bool timeout_explicit = false;  // the BUILD file or its macro set it
   bool flaky = false;
   bool local = false;    // the attribute; the tag `local` is in `tags`
   int shard_count = -1;  // Bazel's "not set": one shard
-  absl::btree_set<std::string> tags;
-  Elements target_compatible_with;  // `@@` read as `@`
-  Elements deps;                    // direct, unexpanded
-  absl::btree_map<std::string, std::string> exec_properties;
-  std::vector<Branch> args;
-  DictElements env;  // read branch by branch like the lists
+  absl::btree_set<std::string> tags = {};
+  Elements target_compatible_with = {};  // `@@` read as `@`
+  Elements deps = {};                    // direct, unexpanded
+  absl::btree_map<std::string, std::string> exec_properties = {};
+  std::vector<Branch> args = {};
+  DictElements env = {};  // read branch by branch like the lists
   // A test_suite's members (its `tests` and its `$implicit_tests`).
-  absl::btree_set<std::string> members;
+  absl::btree_set<std::string> members = {};
   // Those of them listed in `tests`; the rest are chosen by the suite's tags.
-  absl::btree_set<std::string> explicit_members;
+  absl::btree_set<std::string> explicit_members = {};
   // The files of data and srcs, through filegroup and alias rules.
-  Elements files;
+  Elements files = {};
 };
 
 // The records of a graph, by label.

@@ -40,7 +40,7 @@ struct BuildBuddy {
   std::string api = "https://app.buildbuddy.io/api/v1/";
   // The environment curl runs in, less SSLKEYLOGFILE (CallApi drops it, so
   // that curl cannot write the session's TLS secrets to a file).
-  absl::flat_hash_map<std::string, std::string> environment;
+  absl::flat_hash_map<std::string, std::string> environment = {};
 };
 
 // One call of the API (a POST of `request`, a JSON text, to api + `call`),
