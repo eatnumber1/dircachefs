@@ -62,7 +62,11 @@ report, so that a re-pin that adds sections is not mistaken for a malformed
 rule file.
 
 The body (the text after the front matter) is the rule exactly as it reads in
-the guide. From the rule files this writes, in `--write` mode, and compares
+the guide, down to a `<!-- background -->` line if it has one: what stands
+below is on no page, for a reader who opens the file. A rule a check enforces
+is one line above it (CHECKED_RULE_CHARS), since agents have limited context
+and a check speaks when it is broken (russ, 2026-12-22); no index and no
+authors' guide lists it. From the rule files this writes, in `--write` mode, and compares
 with the committed files, in `--check` mode:
 
 - the topic's guide page (docs/style.md for the style rules, the document the
@@ -144,6 +148,12 @@ SLOT_RE = re.compile(r"^<!-- rules: (\S+) -->$")
 CODE_SPAN_RE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)")
 LINK_RE = re.compile(r"\[[^\]\n]*\]\([^)\s]*\)")
 UNBREAKABLE_SPACE = "\0"
+# What stands below this line of a rule file is for a reader who opens the
+# file (from a check's failure message, say), and is on no generated page.
+BACKGROUND = "<!-- background -->"
+# The most characters of a rule a check enforces: agents have limited context,
+# and the check speaks when the rule is broken (russ, 2026-12-22).
+CHECKED_RULE_CHARS = 200
 WIDTH = 80
 
 Rule = collections.namedtuple("Rule", "path topic name fields body")
@@ -160,6 +170,24 @@ def title(rule):
 
 def checks(rule):
     return rule.fields["mechanized"]
+
+
+def shown(rule):
+    """The rule's text as the pages have it: all of it above BACKGROUND."""
+    return rule.body.split(BACKGROUND, 1)[0].rstrip("\n") + "\n"
+
+
+def body_problems(path, fields, body):
+    """What is wrong with the length of one rule's text."""
+    text = body.split(BACKGROUND, 1)[0].strip()
+    if not text:
+        return ["%s: has no text above its background" % path]
+    if (fields["mechanized"] and "source" not in fields and
+            len(text) > CHECKED_RULE_CHARS):
+        return ["%s: a check enforces this rule, so its text is one line of "
+                "at most %d characters; put the rest below a %s line" %
+                (path, CHECKED_RULE_CHARS, BACKGROUND)]
+    return []
 
 
 def parse_front_matter(text):
@@ -439,7 +467,8 @@ def read_rules(root):
             except ValueError as error:
                 problems.append("%s: %s" % (path, error))
                 continue
-            found = rule_problems(path, name, fields)
+            found = (rule_problems(path, name, fields) or
+                     body_problems(path, fields, body))
             if not found and fields["section"] not in keys:
                 found = ["%s: section %s has no <!-- rules: %s --> slot in %s"
                          % (path, fields["section"], fields["section"],
@@ -477,8 +506,8 @@ def render_rules(rules):
     out, previous = "", None
     for rule in ordered(rules):
         layout = rule.fields["layout"]
-        text = (render_bullet(rule.body) if layout == "bullet"
-                else rule.body.rstrip("\n"))
+        text = (render_bullet(shown(rule)) if layout == "bullet"
+                else shown(rule).rstrip("\n"))
         if previous is not None:
             out += "\n" if previous == layout == "bullet" else "\n\n"
         out += text
@@ -570,10 +599,13 @@ def sectioned_list(root, rules):
 
 
 def authors_guide(root, rules):
-    own = [r for r in rules if "author" in r.fields["audience"]]
+    own = [r for r in rules
+           if "author" in r.fields["audience"] and not checks(r)]
     return (header(ALL_RULES) + "\n\n# Authors' guide to the rules\n\n"
-            "Every rule an author follows, by section of the guide. The full\n"
-            "text on one page is [docs/style.md](/docs/style.md).\n\n" +
+            "Every rule an author follows that no check enforces, by section of\n"
+            "the guide. A check says what to do when its rule is broken; the\n"
+            "rules that have one are in\n"
+            "[the table of checked rules](/docs/rules/mechanized.md).\n\n" +
             sectioned_list(root, own))
 
 
@@ -631,22 +663,29 @@ def index_link(rule, titled):
                    else "")
 
 
-def index_line(lead, followers):
+def index_line(lead, linked):
+    """The lead's text, then the links of the rules of its line."""
     text = lead.fields["index_text"]
     titled = text.endswith(":")
-    links = ", ".join(index_link(rule, titled) for rule in [lead] + followers)
+    links = ", ".join(index_link(rule, titled) for rule in linked)
     return wrap_item("%s %s%s" % (text, links, "." if titled else ""))
 
 
 def index_page(root, name, rules):
+    """The topic index: a rule a check enforces is on no line of it, and a
+    line all of whose rules have checks is left out."""
     own = [r for r in rules if r.fields.get("index") == name]
     followers = collections.defaultdict(list)
     for rule in own:
         if "index_with" in rule.fields:
             followers[rule.fields["index_with"]].append(rule)
-    lines = [index_line(lead, sorted(followers[lead.name], key=index_key))
-             for lead in sorted((r for r in own if "index_text" in r.fields),
-                                key=index_key)]
+    lines = []
+    for lead in sorted((r for r in own if "index_text" in r.fields),
+                       key=index_key):
+        left = [r for r in [lead] + sorted(followers[lead.name], key=index_key)
+                if not checks(r)]
+        if left:
+            lines.append(index_line(lead, left))
     template = read_text(root, INDEX_TEMPLATE % name)
     source = "%s/_index-%s.md and the rules' front matter" % (RULES_DIR, name)
     return (header(source) + "\n\n" +
@@ -690,7 +729,7 @@ def slice_page(root, one, rules):
     for rule in members:
         out.append("### %s (`%s`)\n\nFile: %s" %
                    (title(rule), rule_id(rule), rule.path))
-        out.append(rule.body.rstrip("\n"))
+        out.append(shown(rule).rstrip("\n"))
     out.append(REPORT_FORMAT.rstrip("\n"))
     return "\n\n".join(out) + "\n"
 
@@ -729,6 +768,9 @@ def stale(root):
             found.append((path, "is missing"))
         elif read_text(root, path) != text:
             found.append((path, "is stale"))
+    if USE_INDEX not in expected and os.path.isfile(
+            os.path.join(root, USE_INDEX)):
+        found.append((USE_INDEX, "is generated from no rule"))
     if expected:
         directory = os.path.join(root, RULES_DIR)
         for name in sorted(os.listdir(directory)):
