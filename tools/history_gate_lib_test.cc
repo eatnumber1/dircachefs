@@ -825,5 +825,39 @@ TEST(IsDiffCoverageFile, IsASourceOrHeaderOfToolsIncludingTheGuestHelpers) {
   EXPECT_FALSE(IsDiffCoverageFile("dcfs/main.cc"));
 }
 
+// The benchmarks' own code is judged too (F4042): the tests that run it are
+// few (TestsThatCover), so the gate can afford to.
+TEST(IsDiffCoverageFile, IsASourceOrHeaderOfBench) {
+  EXPECT_TRUE(IsDiffCoverageFile("bench/dcfs_bench.cc"));
+  EXPECT_TRUE(IsDiffCoverageFile("bench/flags.h"));
+  EXPECT_FALSE(IsDiffCoverageFile("bench/BUILD.bazel"));
+  EXPECT_FALSE(IsDiffCoverageFile("bench/notes.md"));
+  EXPECT_FALSE(IsDiffCoverageFile("benchmarks/x.cc"));
+}
+
+// dcfs_bench is carried in the initramfs of every guest test; the bench_ ones
+// run its benchmarks, and the others its helper subcommands at most, which the
+// host tests cover.
+TEST(TestsThatCover, ABenchFileKeepsHostTestsAndTheBenchGuestsOnly) {
+  std::vector<std::string> tests = {
+      "//tools:bench_flags_test",          "//test/qemu:atime_test_ext4",
+      "//test/qemu:bench_smoke_test_ext4", "//test/qemu:boot_test",
+      "//test/qemu:bench_readdir_test",    "//tools:dcfs_bench_args_test",
+      "//test/qemu:benchmark_other_test",
+  };
+  EXPECT_THAT(TestsThatCover("bench/process.cc", tests),
+              ::testing::ElementsAre("//tools:bench_flags_test",
+                                     "//test/qemu:bench_smoke_test_ext4",
+                                     "//test/qemu:bench_readdir_test",
+                                     "//tools:dcfs_bench_args_test"));
+}
+
+TEST(TestsThatCover, AnyOtherFileKeepsEveryTest) {
+  std::vector<std::string> tests = {"//tools:a_test",
+                                    "//test/qemu:atime_test_ext4"};
+  EXPECT_EQ(TestsThatCover("tools/history_gate.cc", tests), tests);
+  EXPECT_EQ(TestsThatCover("dcfs/main.cc", tests), tests);
+}
+
 }  // namespace
 }  // namespace dcfs

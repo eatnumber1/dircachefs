@@ -132,13 +132,29 @@ std::vector<std::string> DeferredRefusals(
 }
 
 bool IsDiffCoverageFile(std::string_view path) {
+  bool cpp = absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h");
+  if (absl::StartsWith(path, "bench/")) return cpp;
   if (!absl::StartsWith(path, "tools/") ||
       absl::StartsWith(path, "tools/agents/") ||
       absl::StartsWith(path, "tools/kernel_bugs/")) {
     return false;
   }
-  return absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h") ||
-         absl::EndsWith(path, ".c");
+  return cpp || absl::EndsWith(path, ".c");
+}
+
+std::vector<std::string> TestsThatCover(std::string_view file,
+                                        const std::vector<std::string> &tests) {
+  if (!absl::StartsWith(file, "bench/")) return tests;
+  constexpr std::string_view kGuests = "//test/qemu:";
+  constexpr std::string_view kBenchGuests = "//test/qemu:bench_";
+  std::vector<std::string> kept;
+  for (const std::string &test : tests) {
+    if (!absl::StartsWith(test, kGuests) ||
+        absl::StartsWith(test, kBenchGuests)) {
+      kept.push_back(test);
+    }
+  }
+  return kept;
 }
 
 std::vector<std::string> FirstErrors(std::string_view output, size_t limit) {

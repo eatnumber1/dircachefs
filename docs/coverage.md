@@ -95,10 +95,16 @@ are in `docs/testing.md` ("Coverage") and `docs/plan/process.md` (4a).
 The history gate runs this check early, so that an untaken branch in a
 `tools/` change is refused before it reaches main
 (`tools/history_gate_main.cc`). For each `.cc` and `.h` file of `tools/` the
-range changes (not `tools/agents/`) it takes the tests CI's coverage job would
-run for it: the tests that depend on it, small and medium (`--config=presubmit`),
-not tagged manual and not incompatible with a coverage build, guest (QEMU)
-tests included. It runs `bazel coverage` of their union with the flags of
+range changes (not `tools/agents/`), and each `.cc` and `.h` file of `bench/`,
+it takes the tests CI's coverage job would run for it: the tests that depend on
+it, small and medium (`--config=presubmit`), not tagged manual and not
+incompatible with a coverage build, guest (QEMU) tests included. For a file of
+`bench/` those are the host tests and the guest tests named `bench_*` only:
+`dcfs_bench` is carried in the initramfs of every guest test, which makes about
+760 of them depend on it, and the others run at most its helper subcommands
+(`mktree`, `dm-delay`), which the host tests and `bench.sh` cover (F4042). A
+line of a helper that is refused here needs a host test. The gate runs
+`bazel coverage` of their union with the flags of
 `.github/ci/coverage.sh`, then this check, BASE's version, over those files
 alone: the same tests, tiers and check as CI's. A file none of whose tests CI
 would run (no test, or only `HOST_ONLY_COMPATIBLE` ones) has no record there

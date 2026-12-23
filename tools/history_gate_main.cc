@@ -42,7 +42,9 @@
 //     before diff coverage and AFTER, in CI's modes and with --local too;
 //   - diff coverage, a subset of CI's check by construction (docs/coverage.md,
 //     "Diff coverage"): for the changed .cc, .h and .c files of tools/
-//     (not tools/agents/ nor tools/kernel_bugs/), one `bazel coverage
+//     (not tools/agents/ nor tools/kernel_bugs/) and .cc and .h files of
+//     bench/ (judged by the host tests and the bench_ guests alone: the other
+//     guests run its helper subcommands at most), one `bazel coverage
 //     --config=presubmit` of the tests CI's coverage job would run for them
 //     (guest tests included), then the check's own run over those files. A file
 //     none of whose tests CI runs (no test, only HOST_ONLY ones, or only large
@@ -1547,7 +1549,8 @@ absl::StatusOr<std::string> Gate::BazelOutput(
   return output;
 }
 
-// The changed C++ files of tools/ that diff coverage may judge (the header).
+// The changed C++ files of tools/ and bench/ that diff coverage may judge (the
+// header).
 // A git that fails to list them is no verdict: the range would read as
 // changing nothing.
 bool Gate::DiffCoverageFiles(std::vector<std::string> *files) {
@@ -1610,7 +1613,7 @@ absl::StatusOr<std::string> Gate::DiffCoverageSkip(
       absl::StrCat("kind('.*_test rule', rdeps(//..., ", label, "))");
   ASSIGN_OR_RETURN(std::string found,
                    BazelOutput({"query", "--output=label", depends}));
-  *tests = NonBlankLines(found);
+  *tests = dcfs::TestsThatCover(file, NonBlankLines(found));
   return tests->empty() ? "no test depends on it" : "";
 }
 

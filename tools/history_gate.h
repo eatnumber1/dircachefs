@@ -42,8 +42,19 @@ std::vector<std::string> DeferredRefusals(
 // Whether the gate measures the coverage of a change to `path` itself: a C++
 // source or header, or a C guest helper, under tools/ (the check reads no
 // other kind), not under tools/agents/ (frozen: it has its own records) nor
-// tools/kernel_bugs/ (hand-run reproducers, in no coverage object).
+// tools/kernel_bugs/ (hand-run reproducers, in no coverage object); and a C++
+// source or header under bench/ (F4042).
 bool IsDiffCoverageFile(std::string_view path);
+
+// Of `tests`, the tests that depend on `file`, those that can cover it. For a
+// file of bench/: the tests outside //test/qemu (host tests) and the guest
+// tests named bench_*, since dcfs_bench is carried in the initramfs of every
+// guest test (which makes 760 of them depend on it) and the others run its
+// helper subcommands at most, which host tests and bench.sh cover: a line of a
+// helper refused for want of a test needs a host test. Any other file keeps
+// them all.
+std::vector<std::string> TestsThatCover(std::string_view file,
+                                        const std::vector<std::string> &tests);
 
 // The first `limit` errors of a failed Bazel run in `output`, each an `ERROR:`
 // line without its prefix, then the line that follows it (the cause is often
