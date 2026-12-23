@@ -4318,25 +4318,49 @@ TEST_F(DirCacheFSTest, StartupGoesOnIfTheUnnamedRowSweepFails) {
   EXPECT_THAT(GetAttr(ctx_, tmp.id), IsOk());  // Left for next time.
 }
 
-// A tmpfile whose create fails after its row was recorded (here its first
-// attribute read) takes the row back with it (review L5).
+// A tmpfile whose create fails after its row was recorded, at its phase 1
+// (the cache refuses its written hold) or at its first attribute read, takes
+// the row back with it (review L5), and its open, its hold and its writes.
 TEST_F(DirCacheFSTest, TmpfileUndoForgetsItsRow) {
   Start();
-  // RecordTmpfile's probe calls name_to_handle_at after its own statx; the
-  // next statx is the reply's attribute refresh, which fails.
-  NameToHandleHook() = [] { StatxFailure() = EIO; };
-  Created tmp = Tmpfile(kRootInode, O_RDWR);
-  EXPECT_EQ(tmp.reply.error, -EIO);
-  ASSERT_OK_AND_ASSIGN(int64_t rows, [&]() -> absl::StatusOr<int64_t> {
-    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                     db_.Prepared("SELECT COUNT(*) FROM inodes"));
-    ASSIGN_OR_RETURN(bool row, stmt->Step());
-    if (!row) return absl::InternalError("no row");
-    int64_t n = stmt->Column<int64_t>(0);
-    RETURN_IF_ERROR(stmt->Reset());
-    return n;
-  }());
-  EXPECT_EQ(rows, 1);  // The root only.
+  struct Case {
+    std::string name;
+    bool refuse_hold;
+  };
+  for (const Case &c : {Case{.name = "phase 1", .refuse_hold = true},
+                        Case{.name = "attribute read", .refuse_hold = false}}) {
+    SCOPED_TRACE(c.name);
+    if (c.refuse_hold) {
+      ASSERT_THAT(
+          db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
+                   "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+          IsOk());
+    } else {
+      // RecordTmpfile's probe calls name_to_handle_at after its own statx; the
+      // next statx is the reply's attribute refresh, which fails.
+      NameToHandleHook() = [] { StatxFailure() = EIO; };
+    }
+    Created tmp = Tmpfile(kRootInode, O_RDWR);
+    EXPECT_NE(tmp.reply.error, 0);
+    if (!c.refuse_hold) EXPECT_EQ(tmp.reply.error, -EIO);
+    ASSERT_THAT(db_.Exec("DROP TRIGGER IF EXISTS refuse_held"), IsOk());
+    ASSERT_OK_AND_ASSIGN(int64_t rows, [&]() -> absl::StatusOr<int64_t> {
+      ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                       db_.Prepared("SELECT COUNT(*) FROM inodes"));
+      ASSIGN_OR_RETURN(bool row, stmt->Step());
+      if (!row) return absl::InternalError("no row");
+      int64_t n = stmt->Column<int64_t>(0);
+      RETURN_IF_ERROR(stmt->Reset());
+      return n;
+    }());
+    EXPECT_EQ(rows, 1);  // The root only.
+    EXPECT_TRUE(ctx_.open_for_write->empty());
+    EXPECT_TRUE(ctx_.open_files->empty());
+    EXPECT_EQ(ctx_.written->entries(), 0u);
+    Book()->ForEachSharedFile([](Ino id, const Bookkeeping::SharedFile &) {
+      ADD_FAILURE() << "inode " << id << " is still open";
+    });
+  }
 }
 
 // The same undo gives back the passthrough id the tmpfile was granted: no
@@ -4576,6 +4600,28 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   std::string cf(reinterpret_cast<const char *>(&casefold), sizeof(casefold));
   EXPECT_EQ(Ioctl(d, FS_IOC_SETFLAGS, cf, 0, FUSE_IOCTL_DIR).error,
             -EOPNOTSUPP);
+  // Either way: a directory that has the flag (the backing answers a get
+  // with it) loses it no more than one without it gets it.
+  FsIoctl() = {
+      .enabled = true, .cmd = FS_IOC_GETFLAGS, .in_size = 0, .answer = cf};
+  std::string plain(reinterpret_cast<const char *>(&got), sizeof(got));
+  EXPECT_EQ(Ioctl(d, FS_IOC_SETFLAGS, plain, 0, FUSE_IOCTL_DIR).error,
+            -EOPNOTSUPP);
+}
+
+// An ioctl the backing refuses after phase 1 forgot the attributes reads
+// them again there and then: the next stat is served from the cache.
+TEST_F(DirCacheFSTest, AfterAFailedIoctlAStatReadsNoBacking) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  FsIoctl() = {.enabled = true, .cmd = FS_IOC_SETFLAGS, .err = EPERM};
+  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, std::string(sizeof(int), '\0'), 0).error,
+            -EPERM);
+  ASSERT_EQ(FsIoctl().calls, 1) << "the backing was not asked";
+  counter_.Reset();
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  EXPECT_EQ(counter_.counts().backing_calls, 0);
 }
 
 // The four ioctls the kernel makes itself, for its fileattr calls, each want a
@@ -5944,6 +5990,53 @@ TEST_F(AtimeTest, AnOpenJoiningAHoldWithNoRowWritesIt) {
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
   EXPECT_EQ(Release(f, joined_fh).error, 0);
   EXPECT_EQ(Release(f, ro_fh).error, 0);
+}
+
+// A writable open joining such a hold writes the row in its phase 1, its one
+// transaction.
+TEST_F(AtimeTest, AWritableOpenJoiningAHoldWithNoRowWritesItOnce) {
+  MakeOldFile();
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [ro, ro_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("DELETE FROM held_inodes WHERE inode = ", f)),
+      IsOk());
+  counter_.Reset();
+  auto [rw, rw_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  EXPECT_EQ(counter_.counts().transactions, 1);
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  EXPECT_EQ(Release(f, rw_fh).error, 0);
+  EXPECT_EQ(Release(f, ro_fh).error, 0);
+}
+
+// A last release whose record fails leaves the file held, and if the hold has
+// no row (the writer's leaving could not write it), it stays owed: a later
+// request's end writes it.
+TEST_F(AtimeTest, ALastReleaseWhoseRecordFailsStillOwesTheHeldRow) {
+  MakeOldFile();
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [rw, rw_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  auto [ro, ro_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  ASSERT_NO_FATAL_FAILURE(LoseTheHeldRowOf(f));
+  ASSERT_EQ(Release(f, rw_fh).error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_dirty BEFORE INSERT ON "
+                       "dirty BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  ASSERT_EQ(Release(f, ro_fh).error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_dirty"), IsOk());
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  ASSERT_TRUE(ctx_.open_files->contains(f)) << "the record did not fail";
+  ASSERT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // Any request's end.
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
 }
 
 // The last release of a writer whose hold has no row, and cannot get it back
@@ -11665,6 +11758,24 @@ TEST_F(DirCacheFSTest, TheWriteFdGoesWithTheLastWriter) {
   EXPECT_NE(failed.error, 0);
   EXPECT_EQ(OpenFdCount(), base) << "after a writable open failed";
   EXPECT_EQ(Release(f, ro_fh).error, 0);
+}
+
+// A writable open that fails in its phase 1 beside another writer ends no
+// writes: the file stays open for writing, by the open that was there.
+TEST_F(DirCacheFSTest, AFailedWritableOpenLeavesTheOtherWriter) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [writer, writer_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(writer.error, 0);
+  ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
+  Reply failed = Open(f, O_RDWR).first;
+  ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
+  EXPECT_NE(failed.error, 0);
+  EXPECT_TRUE(ctx_.open_for_write->contains(f));
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 1));
+  EXPECT_EQ(Release(f, writer_fh).error, 0);
+  EXPECT_FALSE(ctx_.open_for_write->contains(f));
 }
 
 // --- FORGET reconciliation (step 23.1) ------------------------------------
@@ -24910,7 +25021,9 @@ TEST_F(DeadConnectionTest, TheLastForgetOfAnUnchangedFileMarksNothing) {
 // most editors write a temporary file, close it, set its mode and times and
 // rename it, which moves the ctime. Each mutation's phase 3 reads the file,
 // and the FORGET compares with that (formal/dcfs_atime.tla, NotedAgain). A
-// store with no request after the mutation still gets a mark.
+// store with no request after the mutation still gets a mark. A later last
+// release that cannot read the file notes nothing: what was read before it
+// stands.
 TEST_F(DeadConnectionTest, TheLastForgetOfAFileDcfsChangedMarksNothing) {
   struct Case {
     std::string name;
@@ -24931,10 +25044,19 @@ TEST_F(DeadConnectionTest, TheLastForgetOfAFileDcfsChangedMarksNothing) {
   auto link = [&](InodeId id, std::string_view name) {
     return LinkEntry(id, kRootInode, absl::StrCat(name, "_link")).first.error;
   };
+  auto reopen_unread = [&](InodeId id, std::string_view) {
+    auto [open, fh] = Open(id, O_RDONLY);
+    if (open.error != 0) return open.error;
+    StatxFailure() = EIO;
+    int error = Release(id, fh).error;
+    EXPECT_EQ(StatxFailure(), 0) << "the release read nothing";
+    return error;
+  };
   Case cases[] = {{.name = "renamed", .change = rename},
                   {.name = "chmoded", .change = chmod},
                   {.name = "xattred", .change = setxattr},
                   {.name = "linked", .change = link, .lookups = 2},
+                  {.name = "unread", .change = reopen_unread},
                   {.name = "stored", .change = rename}};
   for (const Case &c : cases) MakeOldFileAt(Path(c.name));
   Start();
