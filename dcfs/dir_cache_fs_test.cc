@@ -8901,6 +8901,26 @@ TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
   // Its ACCESS is AccessFailsClosed's.
 }
 
+// A READ whose pread of the backing fails gets the backing's errno.
+TEST_F(DirCacheFSTest, AReadTheBackingFailsGetsItsErrno) {
+  constexpr std::string_view kData = "data";
+  WriteFile(Path("f"), kData);
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  struct fuse_read_in in = {};
+  in.fh = fh;
+  in.size = kData.size();
+  std::string read;
+  AppendBytes(read, in);
+  PreadFailsFor().insert(InoOf(Path("f")));
+  EXPECT_EQ(Send(FUSE_READ, static_cast<uint64_t>(f), read).error, -EIO);
+  PreadFailsFor().clear();
+  EXPECT_EQ(Send(FUSE_READ, static_cast<uint64_t>(f), read).payload, kData);
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
 // The argument an FS_IOC_SETFLAGS carries to the request's protocol event
 // (ProtocolRequest::ioctl_arg) is its input's int, and 0 for an input too
 // short to hold one (none the kernel sends: the command's size is fixed).
