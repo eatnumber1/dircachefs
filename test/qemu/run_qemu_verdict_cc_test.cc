@@ -97,7 +97,8 @@ case "$*" in
 esac
 if [ -f "$d/stay" ]; then
   # The host's sysrq keys (each a BREAK, as Ctrl-A b and a key) come on the
-  # console's input, one after the answer to the one before is in the log;
+  # console's input, one after the answer to the one before is in the log
+  # and, for the first, the echo of the sentinel after it;
   # the fake answers each with the file "reply-KEY" (the kernel's lines, the
   # last of them the answer) and notes "keys-received" at the first. Then a
   # guest that is not hung goes on: it prints what is in "late", and ends with
@@ -107,6 +108,11 @@ if [ -f "$d/stay" ]; then
     [ "$keys" = "b$key" ] || exec sleep 60
     : >"$d/keys-received"
     cat "$d/reply-$key"
+    if [ "$key" = 9 ]; then
+      # The sentinel, a plain character, and its echo: the interrupt is over.
+      dd bs=1 count=1 >/dev/null 2>&1
+      printf '^_'
+    fi
   done
   [ -f "$d/late" ] && cat "$d/late"
   [ -f "$d/finish" ] && exit 0
@@ -141,7 +147,9 @@ constexpr std::string_view kReplyTasks =
     "Showing busy workqueues and worker pools:\n";
 
 // What the host's two keys make the fake print, in order.
-std::string KernelsDump() { return absl::StrCat(kReplyNine, kReplyTasks); }
+std::string KernelsDump() {
+  return absl::StrCat(kReplyNine, "^_", kReplyTasks);
+}
 
 constexpr std::string_view kNoPressure =
     "some avg10=0.00 avg60=0.00 avg300=0.00 total=";

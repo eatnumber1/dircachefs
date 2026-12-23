@@ -99,6 +99,10 @@ Tail ScanTail(std::string_view text) {
   bool header = false;
   bool task = false;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
+    // The echo of the sentinel of the key before may come first in the line.
+    while (absl::StartsWith(line, kSentinelEcho)) {
+      line.remove_prefix(kSentinelEcho.size());
+    }
     line = WithoutKernelStamp(line);
     header = header || absl::StartsWith(line, "sysrq: Show State");
     task = task || absl::StartsWith(line, "task:");
@@ -231,10 +235,11 @@ void WaitUntilQuiet(const FileDescriptor &parent_gone, std::string_view log,
 }
 
 // Sends the keys on `keys` (kSysrqKeys), each after the answer to the one
-// before is in `log` (sysrq_dump.h says why not after the guest's echo), reads
-// on until the log is quiet after the last answer, which has the dump's end in
-// front of it, and says which key got none if one did not. The guest ending
-// first (`parent_gone`) or `deadline` ends this.
+// before is in `log` and the echo of the sentinel sent after that answer
+// (sysrq_dump.h says why), reads on until the log is quiet after the last
+// answer, which has the dump's end in front of it, and says which key got
+// none if one did not, or no echo. The guest ending first (`parent_gone`) or
+// `deadline` ends this.
 void SendKeys(const FileDescriptor &keys, const FileDescriptor &parent_gone,
               std::string_view log, absl::Duration deadline) {
   for (const SysrqKey &step : kSysrqKeys) {
@@ -249,6 +254,18 @@ void SendKeys(const FileDescriptor &keys, const FileDescriptor &parent_gone,
     if (!WaitForText(parent_gone, log, step.answer, before, deadline)) {
       LOG(ERROR) << "sysrq: no answer to the key '" << step.key << "' (\""
                  << step.answer << "\" is not in the log)";
+      return;
+    }
+    if (&step == &kSysrqKeys[std::size(kSysrqKeys) - 1]) break;
+    size_t echoes = CountIn(log, kSentinelEcho);
+    sent = syscalls::send(keys, &kSentinel, 1, MSG_NOSIGNAL);
+    if (!sent.ok()) {
+      LOG(ERROR) << "sysrq: the guest's keys were not sent: " << sent.status();
+      return;
+    }
+    if (!WaitForText(parent_gone, log, kSentinelEcho, echoes, deadline)) {
+      LOG(ERROR) << "sysrq: no echo of the sentinel after the key '" << step.key
+                 << "' (\"" << kSentinelEcho << "\" is not in the log)";
       return;
     }
   }

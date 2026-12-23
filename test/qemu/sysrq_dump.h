@@ -24,16 +24,27 @@
 namespace dcfs {
 
 // A sysrq key a hung guest is sent, and the line of its log that says the
-// handler is done. The next key waits for it, not for the guest's echo: on
-// Linux 7.x's nbcon console a printer thread prints after the interrupt, so
-// the echo comes first, and a BREAK sent while it prints can be lost
-// (serial_lsr_in's BREAK flag, no lock against the interrupt). printk's order
-// makes an answer that is out the end of what came before it. (Two BREAKs in
-// one write do not work: QEMU's 16550 has one BREAK flag per batch.)
+// handler is done. The next key waits for it (on Linux 7.x's nbcon console a
+// printer thread prints after the interrupt that took the key; printk's order
+// makes an answer that is out the end of what came before it) and then for
+// the echo of a sentinel sent after it (kSentinel), as a BREAK sent while the
+// interrupt or the printer is busy can be lost (serial_lsr_in's BREAK flag;
+// QEMU's 16550 has one BREAK flag per batch, so two BREAKs in one write
+// do not work either).
 struct SysrqKey {
   char key;
   std::string_view answer;
 };
+
+// The character sent after a key's answer (a plain one, with no BREAK, which
+// cannot be lost as one can), and what the guest's console echoes for it
+// (Ctrl-_, ECHOCTL's "^_"). The tty layer echoes it after the key's interrupt
+// is over, under the port's lock: on 7.3.9 uart_write's uart_port_lock takes
+// the nbcon console (serial_core.h:__uart_port_nbcon_acquire, nbcon.c:
+// nbcon_device_try_acquire) that the printer thread owns while it prints a
+// record, so the echo comes after the thread has let go of the port.
+inline constexpr char kSentinel = '\037';
+inline constexpr std::string_view kSentinelEcho = "^_";
 
 // The keys: 9 (the console shows every message: the guest runs at loglevel 3;
 // its handler's last line is "Loglevel set to 9") and t (every task:
