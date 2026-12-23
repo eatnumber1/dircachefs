@@ -385,15 +385,20 @@ bool IsWrapperFile(const std::string &file) {
          file == "//dcfs/testonly:syscalls_extra.h";
 }
 
+// What a check reads the tests' own files with, each file once.
+struct SourceReaders {
+  dcfs::GuestReader accelerator;  // of dcfs::GuestSwitches()
+  dcfs::GuestReader all;          // of AllSwitches()
+};
+
 // The needs the reads of a test's own files show: kvm for any read of the
 // accelerator, the others by the name of the switch that matched.
 void SourceNeeds(const GuestRule &rule, const std::vector<std::string> &own,
-                 const fs::path &root,
+                 SourceReaders &readers,
                  absl::btree_map<std::string, std::string> *needs) {
   if (!rule.env_names.contains(std::string(dcfs::kGuestForceTcg))) {
     for (const std::string &file : own) {
-      std::vector<std::string> reads = dcfs::GuestReads(
-          dcfs::GuestPathOf(file, root), root, dcfs::GuestSwitches());
+      const std::vector<std::string> &reads = readers.accelerator.ReadsOf(file);
       if (!reads.empty() && !needs->contains("kvm")) {
         (*needs)["kvm"] = reads.front();
       }
@@ -401,9 +406,7 @@ void SourceNeeds(const GuestRule &rule, const std::vector<std::string> &own,
   }
   for (const std::string &file : own) {
     if (IsWrapperFile(file)) continue;
-    fs::path path = dcfs::GuestPathOf(file, root);
-    for (const std::string &read :
-         dcfs::GuestReads(path, root, AllSwitches())) {
+    for (const std::string &read : readers.all.ReadsOf(file)) {
       needs->emplace(NeedOfRead(read), read);
     }
   }
@@ -444,15 +447,16 @@ void ModuleNeeds(const std::string &label, const GuestRule &rule,
 absl::btree_map<std::string, std::string> Derived(
     const std::string &label,
     const absl::btree_map<std::string, GuestRule> &rules, const fs::path &root,
-    const fs::path &xfstests_tests, const std::vector<std::string> &thp_cases,
+    SourceReaders &readers, const fs::path &xfstests_tests,
+    const std::vector<std::string> &thp_cases,
     std::vector<std::string> *problems) {
   const GuestRule &rule = rules.at(label);
   absl::btree_map<std::string, std::string> needs;
   // Every own file is read, here and below; one that is missing is a
   // problem (once), also for a test that forces TCG.
   std::vector<std::string> own =
-      dcfs::ExistingGuestOwnFiles(label, rules, root, problems);
-  SourceNeeds(rule, own, root, &needs);
+      dcfs::ExistingGuestOwnFiles(label, rules, readers.all, problems);
+  SourceNeeds(rule, own, readers, &needs);
   if (std::string hot_plug =
           RunsCase(label, rule, root, xfstests_tests, kHotPlug, problems);
       !hot_plug.empty()) {
@@ -597,13 +601,16 @@ std::vector<std::string> Problems(
   }
   std::vector<std::string> thp_cases =
       listed.value_or(std::vector<std::string>());
+  SourceReaders readers = {
+      .accelerator = dcfs::GuestReader(root, dcfs::GuestSwitches()),
+      .all = dcfs::GuestReader(root, AllSwitches())};
   for (const auto &[label, rule] : rules) {
     if (!dcfs::IsGuestTest(rule)) continue;
     absl::btree_map<std::string, const NeedRow *> none;
     auto found = declared.find(label);
     const auto &mine = found == declared.end() ? none : found->second;
     absl::btree_map<std::string, std::string> derived =
-        Derived(dcfs::VariantBaseLabel(label, rule), rules, root,
+        Derived(dcfs::VariantBaseLabel(label, rule), rules, root, readers,
                 xfstests_tests, thp_cases, &problems);
     DerivedProblems(label, derived, mine, &problems);
     CpuRowProblems(label, rule, mine, &problems);

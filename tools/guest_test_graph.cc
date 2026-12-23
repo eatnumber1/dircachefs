@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <ios>
 #include <iterator>
 #include <optional>
 #include <regex>
@@ -14,10 +13,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
-#include "absl/container/flat_hash_map.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -25,7 +22,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "absl/synchronization/mutex.h"
+#include "dcfs/testonly/files.h"
 
 namespace dcfs {
 
@@ -262,10 +259,14 @@ std::vector<std::string> BinariesBeside(
   absl::ConsumeSuffix(&stem, "_uml");
   std::string named = absl::StrCat(stem, "_bin");
   std::vector<std::string> binaries;
-  for (const auto &[other, rule] : rules) {
-    if (rule.kind == "cc_binary" && absl::StartsWith(other, package) &&
+  std::string beside = absl::StrCat(label, "_bin");
+  // The rules of the package are together in the map.
+  for (auto at = rules.lower_bound(package);
+       at != rules.end() && absl::StartsWith(at->first, package); ++at) {
+    const auto &[other, rule] = *at;
+    if (rule.kind == "cc_binary" &&
         ((!test.generator.empty() && rule.generator == test.generator) ||
-         other == absl::StrCat(label, "_bin") || other == named) &&
+         other == beside || other == named) &&
         rule.location == test.location) {
       binaries.push_back(other);
     }
@@ -487,7 +488,7 @@ bool ReadsSwitch(std::string_view line, const GuestSwitch &s) {
 
 namespace {
 
-// The reads of the text, as GuestReads reports them.
+// The reads of the text, as GuestReader reports them.
 std::vector<std::string> ReadsOfText(const std::string &text, bool cxx,
                                      const std::string &name,
                                      const std::vector<GuestSwitch> &switches) {
@@ -507,54 +508,26 @@ std::vector<std::string> ReadsOfText(const std::string &text, bool cxx,
   return reads;
 }
 
-// What identifies the switches of a call: every field of every switch.
-std::string SwitchesKey(const std::vector<GuestSwitch> &switches) {
-  std::string key;
-  for (const GuestSwitch &s : switches) {
-    absl::StrAppend(&key, s.name, "\1", s.regex, "\1");
-    for (std::string_view word : s.words) absl::StrAppend(&key, word, "\2");
-    key.push_back('\3');
-  }
-  return key;
-}
-
 }  // namespace
 
-// "file:line: reads SWITCH" for each code line of the file that reads one; a
-// comment is not a read. So a line starting with `*` is code in shell (a case
-// pattern) and in C++ (a dereference) alike.
-//
-// The result is a function of the path, the root, the switches and the text
-// of the file, so it is kept with the text it was made from: a guest test
-// links the same shared files as hundreds of others, and the file is read
-// again each time but parsed once. A file that changed is parsed again, so no
-// entry is ever stale.
-std::vector<std::string> GuestReads(const fs::path &path, const fs::path &root,
-                                    const std::vector<GuestSwitch> &switches) {
-  // As before the memo, a file that can't be read reads no switch.
-  std::ifstream in(path, std::ios::binary);
-  std::string text{std::istreambuf_iterator<char>(in),
-                   std::istreambuf_iterator<char>()};
-  struct Entry {
-    std::string text;
-    std::vector<std::string> reads;
-  };
-  std::string key = absl::StrCat(path.string(), "\4", root.string(), "\4",
-                                 SwitchesKey(switches));
-  static absl::NoDestructor<absl::Mutex> mutex;
-  static auto *const kMemo = new absl::flat_hash_map<std::string, Entry>();
-  {
-    absl::MutexLock lock(*mutex);
-    if (auto found = kMemo->find(key);
-        found != kMemo->end() && found->second.text == text) {
-      return found->second.reads;
-    }
-  }
-  std::vector<std::string> reads = ReadsOfText(
-      text, IsCxx(path), path.lexically_relative(root).string(), switches);
-  absl::MutexLock lock(*mutex);
-  (*kMemo)[key] = Entry{.text = std::move(text), .reads = reads};
-  return reads;
+GuestReader::GuestReader(fs::path root, std::vector<GuestSwitch> switches)
+    : root_(std::move(root)), switches_(std::move(switches)) {}
+
+bool GuestReader::Exists(const std::string &file) {
+  auto [entry, added] = exists_.try_emplace(file, false);
+  if (added) entry->second = fs::exists(GuestPathOf(file, root_));
+  return entry->second;
+}
+
+const std::vector<std::string> &GuestReader::ReadsOf(const std::string &file) {
+  auto [entry, added] = reads_.try_emplace(file);
+  if (!added) return entry->second;
+  fs::path path = GuestPathOf(file, root_);
+  // A file that can't be read reads no switch.
+  entry->second =
+      ReadsOfText(ReadFileToString(path.string()).value_or(""), IsCxx(path),
+                  path.lexically_relative(root_).string(), switches_);
+  return entry->second;
 }
 
 const GuestRule *GuestInitramfsOf(
@@ -628,14 +601,15 @@ int GuestCpus(const GuestRule &rule) {
 
 std::vector<std::string> ExistingGuestOwnFiles(
     const std::string &label,
-    const absl::btree_map<std::string, GuestRule> &rules, const fs::path &root,
+    const absl::btree_map<std::string, GuestRule> &rules, GuestReader &reader,
     std::vector<std::string> *problems) {
   std::vector<std::string> existing;
-  std::vector<std::string> own = GuestOwnFiles(label, rules, root, problems);
+  std::vector<std::string> own =
+      GuestOwnFiles(label, rules, reader.root(), problems);
   for (const std::string &file : own) {
     // A label that is a rule is a generated file: not a source to read.
     if (!absl::StartsWith(file, "//") || rules.contains(file)) continue;
-    if (fs::exists(GuestPathOf(file, root))) {
+    if (reader.Exists(file)) {
       existing.push_back(file);
     } else {
       problems->push_back(
@@ -656,15 +630,12 @@ std::vector<std::string> ExistingGuestOwnFiles(
 
 std::vector<std::string> AcceleratorReads(
     const std::string &label,
-    const absl::btree_map<std::string, GuestRule> &rules, const fs::path &root,
+    const absl::btree_map<std::string, GuestRule> &rules, GuestReader &reader,
     std::vector<std::string> *problems) {
   std::vector<std::string> reads;
   for (const std::string &file :
-       ExistingGuestOwnFiles(label, rules, root, problems)) {
-    for (std::string &read :
-         GuestReads(GuestPathOf(file, root), root, GuestSwitches())) {
-      reads.push_back(std::move(read));
-    }
+       ExistingGuestOwnFiles(label, rules, reader, problems)) {
+    absl::c_copy(reader.ReadsOf(file), std::back_inserter(reads));
   }
   return reads;
 }

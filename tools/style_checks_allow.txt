@@ -884,17 +884,18 @@ tools/guest_script_closure_test.cc|<file scope>|raw_syscall|1
 tools/guest_script_closure_test.cc|ListOf|raw_syscall|1
 tools/guest_script_closure_test.cc|SetUp|raw_syscall|1
 tools/guest_script_closure_test.cc|Slurp|raw_syscall|2
-tools/guest_test_graph.cc|AcceleratorReads|raw_syscall|1
 tools/guest_test_graph.cc|Basename|raw_syscall|1
-tools/guest_test_graph.cc|ExistingGuestOwnFiles|raw_syscall|2
 tools/guest_test_graph.cc|FollowSourced|raw_syscall|2
 tools/guest_test_graph.cc|GuestOwnFiles|raw_syscall|1
 tools/guest_test_graph.cc|GuestPathOf|raw_syscall|2
-tools/guest_test_graph.cc|GuestReads|raw_syscall|3
+tools/guest_test_graph.cc|GuestReader::Exists|raw_syscall|1
+tools/guest_test_graph.cc|GuestReader::GuestReader|raw_syscall|1
+tools/guest_test_graph.cc|GuestReader::ReadsOf|raw_syscall|1
 tools/guest_test_graph.cc|IsCxx|raw_syscall|1
 tools/guest_test_graph.cc|ScriptFiles|raw_syscall|1
 tools/guest_test_graph.cc|SourcedNames|raw_syscall|2
-tools/guest_test_graph.h|<file scope>|raw_syscall|7
+tools/guest_test_graph.h|<file scope>|raw_syscall|5
+tools/guest_test_graph.h|root|raw_syscall|1
 tools/host_sh_structure_test.cc|ReadFile|raw_syscall|1
 tools/no_remote_exec_accel_test.cc|<file scope>|raw_syscall|2
 tools/no_remote_exec_accel_test.cc|Check|raw_syscall|3
@@ -924,7 +925,6 @@ tools/test_needs_test.cc|RequiresThp|raw_syscall|1
 tools/test_needs_test.cc|RunsCase|raw_syscall|3
 tools/test_needs_test.cc|SetUp|raw_syscall|6
 tools/test_needs_test.cc|Slurp|raw_syscall|1
-tools/test_needs_test.cc|SourceNeeds|raw_syscall|2
 tools/test_needs_test.cc|TEST_F|raw_syscall|7
 tools/test_needs_test.cc|TEST|raw_syscall|4
 tools/test_needs_test.cc|ThpCases|raw_syscall|1

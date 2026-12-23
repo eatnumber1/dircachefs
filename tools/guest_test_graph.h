@@ -13,6 +13,8 @@
 
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/container/node_hash_map.h"
 
 namespace dcfs {
 
@@ -95,20 +97,41 @@ std::vector<std::string> GuestOwnFiles(
     const std::filesystem::path &root,
     std::vector<std::string> *problems = nullptr);
 
+// What the files of a tree read of some switches. A check makes one for its
+// run, which looks at each file once: a guest test links the same shared files
+// as a thousand others.
+class GuestReader {
+ public:
+  // The files are those under `root`, and do not change while this lives.
+  GuestReader(std::filesystem::path root, std::vector<GuestSwitch> switches);
+
+  // "file:line reads SWITCH" for each code line of the file with the label
+  // `file` that reads one of the switches; a comment is not a read. So a line
+  // starting with `*` is code in shell (a case pattern) and in C++ (a
+  // dereference) alike.
+  const std::vector<std::string> &ReadsOf(const std::string &file);
+
+  // Whether the file with the label `file` exists.
+  bool Exists(const std::string &file);
+
+  const std::filesystem::path &root() const { return root_; }
+
+ private:
+  std::filesystem::path root_;
+  std::vector<GuestSwitch> switches_;
+  // By label. A node map: ReadsOf returns a reference to a value.
+  absl::node_hash_map<std::string, std::vector<std::string>> reads_;
+  absl::flat_hash_map<std::string, bool> exists_;
+};
+
 // The own files of a guest test that are files of the tree (a label that is a
 // rule is generated: not one), each as its label. One that is not under the
-// root, and a sourced file that is not, add a line to problems: a check never
-// skips a file it cannot read.
+// reader's root, and a sourced file that is not, add a line to problems: a
+// check never skips a file it cannot read.
 std::vector<std::string> ExistingGuestOwnFiles(
     const std::string &label,
-    const absl::btree_map<std::string, GuestRule> &rules,
-    const std::filesystem::path &root, std::vector<std::string> *problems);
-
-// "file:line: reads SWITCH" for each code line of the file that reads one of
-// the switches; a comment is not a read.
-std::vector<std::string> GuestReads(const std::filesystem::path &path,
-                                    const std::filesystem::path &root,
-                                    const std::vector<GuestSwitch> &switches);
+    const absl::btree_map<std::string, GuestRule> &rules, GuestReader &reader,
+    std::vector<std::string> *problems);
 
 // Whether the rule boots QEMU through run-qemu.sh: a qemu_test's _host_sh_test
 // (test/qemu/host_sh.bzl), or formal/trace.bzl's _tla_trace_test, which builds
@@ -145,12 +168,13 @@ std::optional<std::string> GuestModulesBundle(const GuestRule &rule);
 // The guest's CPUs, from the cpu:N tag qemu_test sets; 1 without one.
 int GuestCpus(const GuestRule &rule);
 
-// What the own files of a guest test read of the accelerator, as GuestReads
-// returns it. A file that does not exist adds a line to problems.
+// What the own files of a guest test read of the accelerator, as `reader`, one
+// of GuestSwitches(), returns it. A file that does not exist adds a line to
+// problems.
 std::vector<std::string> AcceleratorReads(
     const std::string &label,
-    const absl::btree_map<std::string, GuestRule> &rules,
-    const std::filesystem::path &root, std::vector<std::string> *problems);
+    const absl::btree_map<std::string, GuestRule> &rules, GuestReader &reader,
+    std::vector<std::string> *problems);
 
 }  // namespace dcfs
 

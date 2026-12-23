@@ -286,10 +286,11 @@ TEST(UmlGuestTest, ATestWithNoOwnSourceIsAProblem) {
               ListXml("args", "string",
                       {"--label", "//t:m_test_uml", "--needs", "--provides"})));
   ASSERT_TRUE(dcfs::IsUmlGuestTest(rules.at("//t:m_test_uml")));
+  dcfs::GuestReader reader("/nowhere", {});
   std::vector<std::string> problems;
-  EXPECT_THAT(dcfs::ExistingGuestOwnFiles("//t:m_test_uml", rules, "/nowhere",
-                                          &problems),
-              IsEmpty());
+  EXPECT_THAT(
+      dcfs::ExistingGuestOwnFiles("//t:m_test_uml", rules, reader, &problems),
+      IsEmpty());
   EXPECT_THAT(problems, ElementsAre(HasSubstr("//t:m_test_uml: no own source "
                                               "file of its binary or its "
                                               "script was found")));

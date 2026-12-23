@@ -3306,12 +3306,12 @@ cc_library(
     hdrs = ["guest_test_graph.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
+        "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:node_hash_map",
         "@absl//absl/strings",
-        "@absl//absl/synchronization",
     ],
 )
 

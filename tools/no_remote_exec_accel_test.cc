@@ -55,16 +55,17 @@ std::vector<std::string> UntaggedReaders(
     const absl::btree_map<std::string, GuestRule> &rules,
     const absl::btree_set<std::string> &tagged, const fs::path &root) {
   std::vector<std::string> problems;
+  dcfs::GuestReader reader(root, GuestSwitches());
   for (const auto &[label, rule] : rules) {
     if (!dcfs::RunsQemu(rule)) continue;
     if (tagged.contains(label) ||
         rule.env_names.contains(std::string(kGuestForceTcg))) {
       // Nothing to read, but the files are still the check's to find.
-      dcfs::ExistingGuestOwnFiles(label, rules, root, &problems);
+      dcfs::ExistingGuestOwnFiles(label, rules, reader, &problems);
       continue;
     }
     for (const std::string &read :
-         dcfs::AcceleratorReads(label, rules, root, &problems)) {
+         dcfs::AcceleratorReads(label, rules, reader, &problems)) {
       problems.push_back(absl::StrCat(label, " lacks the tag ", kTag, ": ",
                                       read, kUntaggedFix));
     }
@@ -267,34 +268,28 @@ TEST_F(FixtureTest, ACaseOrDereferenceStartingWithStarIsCode) {
               SizeIs(1));
 }
 
-// GuestReads keeps its result per path, root, switches and text of the file.
-TEST_F(FixtureTest, GuestReadsGivesTheSameResultOnRepeat) {
+// A thousand guest tests link the same shared files: a check that read each
+// file once for each test took 234 s under MSan (CI run 51236694270).
+TEST_F(FixtureTest, AReaderReadsAFileOnce) {
   Check({{"a.sh", "x=$DCFS_FORCE_TCG\n"}}, ShCase());
-  std::string file = absl::StrCat(root_.string(), "/t/a.sh");
-  std::vector<std::string> first =
-      dcfs::GuestReads(file, root_, GuestSwitches());
-  EXPECT_THAT(first, ElementsAre("t/a.sh:1 reads DCFS_FORCE_TCG"));
-  EXPECT_EQ(dcfs::GuestReads(file, root_, GuestSwitches()), first);
-}
-
-TEST_F(FixtureTest, GuestReadsOfAFileThatChangedAreOfItsNewText) {
-  std::string file = absl::StrCat(root_.string(), "/t/a.sh");
-  Check({{"a.sh", "x=$DCFS_FORCE_TCG\n"}}, ShCase());
-  EXPECT_THAT(dcfs::GuestReads(file, root_, GuestSwitches()), SizeIs(1));
+  dcfs::GuestReader reader(root_, GuestSwitches());
+  EXPECT_THAT(reader.ReadsOf("//t:a.sh"),
+              ElementsAre("t/a.sh:1 reads DCFS_FORCE_TCG"));
   Check({{"a.sh", "x=1\ny=$DCFS_ACCEL\n"}}, ShCase());
-  EXPECT_THAT(dcfs::GuestReads(file, root_, GuestSwitches()),
+  EXPECT_THAT(reader.ReadsOf("//t:a.sh"),
+              ElementsAre("t/a.sh:1 reads DCFS_FORCE_TCG"));
+  EXPECT_THAT(dcfs::GuestReader(root_, GuestSwitches()).ReadsOf("//t:a.sh"),
               ElementsAre("t/a.sh:2 reads DCFS_ACCEL"));
 }
 
-TEST_F(FixtureTest, GuestReadsOfADifferentSwitchSetAreItsOwn) {
+TEST_F(FixtureTest, AReaderReportsItsOwnSwitchesOnly) {
   Check({{"a.sh", "x=$DCFS_FORCE_TCG\ny=$DCFS_ACCEL\n"}}, ShCase());
-  std::string file = absl::StrCat(root_.string(), "/t/a.sh");
   std::vector<dcfs::GuestSwitch> only_accel = {
       {.name = "DCFS_ACCEL", .words = {"DCFS_ACCEL"}}};
-  EXPECT_THAT(dcfs::GuestReads(file, root_, GuestSwitches()), SizeIs(2));
-  EXPECT_THAT(dcfs::GuestReads(file, root_, only_accel),
+  EXPECT_THAT(dcfs::GuestReader(root_, GuestSwitches()).ReadsOf("//t:a.sh"),
+              SizeIs(2));
+  EXPECT_THAT(dcfs::GuestReader(root_, only_accel).ReadsOf("//t:a.sh"),
               ElementsAre("t/a.sh:2 reads DCFS_ACCEL"));
-  EXPECT_THAT(dcfs::GuestReads(file, root_, GuestSwitches()), SizeIs(2));
 }
 
 TEST_F(FixtureTest, AHashLineIsCodeInCxx) {
