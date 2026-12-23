@@ -644,13 +644,18 @@ std::string FormatTime(int64_t sec, uint32_t nsec) {
   return absl::StrFormat("%d.%09u", sec, nsec);
 }
 
+// The same, of a time: its nanoseconds are under a second (BtimeOrZero's, of
+// an absl::Time).
+std::string FormatTime(const struct timespec &ts) {
+  return FormatTime(ts.tv_sec, static_cast<uint32_t>(ts.tv_nsec));
+}
+
 // The (seconds, nanoseconds) form, for an absl::Time: a time from
 // FromTimespec is finite and at most a nanosecond fine, so ToTimespec
 // neither saturates nor rounds. Not an overload of FormatTime: a call with
 // an absl::Time would find absl::FormatTime by argument-dependent lookup.
 std::string FormatTimeOf(absl::Time time) {
-  struct timespec ts = absl::ToTimespec(time);
-  return FormatTime(ts.tv_sec, static_cast<uint32_t>(ts.tv_nsec));
+  return FormatTime(absl::ToTimespec(time));
 }
 
 // All xattrs of the object `fd` (any fd, including O_PATH on a symlink or
@@ -984,8 +989,7 @@ absl::Status CheckRootMatchesCache(Context &ctx,
               (!stored_handle.ok() || *stored_handle == handle);
   if (!same) {
     auto birth_time = [](const std::optional<absl::Time> &btime) {
-      struct timespec ts = BtimeOrZero(btime);
-      return btime ? FormatTime(ts.tv_sec, ts.tv_nsec) : std::string("unknown");
+      return btime ? FormatTimeOf(*btime) : std::string("unknown");
     };
     return FailedPreconditionErrorBuilder()
            << "Cache database " << cache_db
@@ -1184,6 +1188,8 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
   return absl::OkStatus();
 }
 
+namespace {
+
 // Verifies that `fd` (opened for `id`, whose cache row is `attr`) still
 // refers to the same backing object the row describes, and forgets it
 // (ESTALE) otherwise: the handle can decode to a different object than
@@ -1244,11 +1250,9 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(Context &ctx,
                     "object (inode number "
                  << attr.backing_ino << " -> " << stx.stx_ino << ", generation "
                  << attr.backing_gen << " -> " << gen << ", birth time "
-                 << FormatTime(row_btime.tv_sec, row_btime.tv_nsec) << " -> "
-                 << (found_btime.has_value()
-                         ? FormatTime(found_btime_ts.tv_sec,
-                                      found_btime_ts.tv_nsec)
-                         : std::string("unknown"))
+                 << FormatTime(row_btime) << " -> "
+                 << (found_btime.has_value() ? FormatTime(found_btime_ts)
+                                             : std::string("unknown"))
                  << "); forgetting it (ESTALE)";
     RETURN_IF_ERROR(ForgetStale(ctx, id));
     return ErrnoToStatus(
@@ -1258,8 +1262,6 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(Context &ctx,
   RETURN_IF_ERROR(ReconcileAttrs(ctx, snapshot, id, attr, stx));
   return fd;
 }
-
-namespace {
 
 // After open_by_handle_at failed with ESTALE for `id`: OK if the object is
 // positively gone, so that the caller forgets the row (ESTALE, as before);
@@ -1833,7 +1835,7 @@ absl::Status ClosePassthroughBackingFile(const FileDescriptor &device,
 absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size) {
   absl::FixedArray<char> buf = IoctlBuffer(in, out_size);
-  RETURN_IF_ERROR(BackingIoctl(fd, static_cast<int>(cmd), buf.data()).status());
+  RETURN_IF_ERROR(BackingIoctl(fd, cmd, buf.data()).status());
   return std::string(buf.data(), out_size);
 }
 
@@ -1861,8 +1863,7 @@ absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
       caller, CapabilitySet(), RootCapabilities::kItsOwn,
       [&]() -> absl::StatusOr<IoctlAnswer> {
         absl::FixedArray<char> buf = IoctlBuffer(in, out_size);
-        absl::StatusOr<int> done =
-            BackingIoctl(fd, static_cast<int>(cmd), buf.data());
+        absl::StatusOr<int> done = BackingIoctl(fd, cmd, buf.data());
         return IoctlAnswer{
             .result = done.ok() ? 0 : -StatusToErrno(done.status()),
             .out = std::string(buf.data(), out_size)};
@@ -3304,10 +3305,13 @@ absl::StatusOr<std::vector<gid_t>> GetGroups() {
   // can make happen (getgroups(2), "C library/kernel differences": at the
   // kernel level the group list is a per-thread attribute), and none runs
   // here, so it is reported as it is.
+  // Neither count is negative: -1 is the wrapper's error.
   ASSIGN_OR_RETURN(int n, syscalls::getgroups(0, nullptr));
-  absl::FixedArray<gid_t> groups(n);
+  absl::FixedArray<gid_t> groups(static_cast<size_t>(n));
   ASSIGN_OR_RETURN(int got, syscalls::getgroups(n, groups.data()));
-  return std::vector<gid_t>(groups.begin(), groups.begin() + got);
+  std::span<const gid_t> read =
+      std::span(groups).first(static_cast<size_t>(got));
+  return std::vector<gid_t>(read.begin(), read.end());
 }
 
 namespace {
@@ -3367,10 +3371,10 @@ constexpr std::array<NamedCapability, CAP_LAST_CAP + 1> kNamedCapabilities = {{
 // Whether entry n names capability n, so that a header with a capability the
 // table lacks fails the build rather than the check skipping it.
 consteval bool NamedInOrder() {
-  for (int i = 0; i <= CAP_LAST_CAP; ++i) {
-    if (kNamedCapabilities[i].cap != i || kNamedCapabilities[i].name.empty()) {
-      return false;
-    }
+  int expected = 0;
+  for (const NamedCapability &named : kNamedCapabilities) {
+    if (named.cap != expected || named.name.empty()) return false;
+    ++expected;
   }
   return true;
 }
@@ -3479,7 +3483,7 @@ absl::StatusOr<ProcDir> ProcDir::Open() {
            << parsed.status();
   }
   std::optional<std::vector<uint32_t>> pids = *std::move(parsed);
-  uint32_t own = syscalls::getpid();
+  auto own = static_cast<uint32_t>(syscalls::getpid());  // a pid is positive
   if (pids.has_value() && (pids->size() != 1 || pids->front() != own)) {
     return FailedPreconditionErrorBuilder()
            << "/proc/self is pid " << absl::StrJoin(*pids, " ")

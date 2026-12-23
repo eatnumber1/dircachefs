@@ -151,11 +151,12 @@ absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
       static_cast<int64_t>(stx.stx_blocks),
       static_cast<int64_t>(stx.stx_blksize),
   };
-  for (int i = 0; i < kNumStatColumns; ++i) {
-    RETURN_IF_ERROR(stmt.Bind(first + i, fields[i]));
+  int column = first;
+  for (int64_t field : fields) {
+    RETURN_IF_ERROR(stmt.Bind(column, field));
+    ++column;
   }
   bool times_ok = StatxTimesAreTimes(stx);
-  int column = first + kNumStatColumns;
   for (const struct statx_timestamp *time :
        {&stx.stx_atime, &stx.stx_mtime, &stx.stx_ctime}) {
     if (times_ok) {
@@ -330,7 +331,6 @@ absl::Status DecodeIdentityAndTimes(Statement &row, int base,
   ASSIGN_OR_RETURN(attr.btime, ReadBtime(row, base + kRowMode + kBtimeColumn));
   return absl::OkStatus();
 }
-}  // namespace
 
 // Decodes the columns RowColumn names and the times after them, starting at
 // column `base` of `row`, into `attr`.
@@ -356,6 +356,7 @@ absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
                    row.ColumnInRange<uint32_t>(base + kRowBlksize));
   return absl::OkStatus();
 }
+}  // namespace
 
 absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetAttr, id));

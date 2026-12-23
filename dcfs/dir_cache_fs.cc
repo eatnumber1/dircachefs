@@ -386,8 +386,9 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
   auto declared = static_cast<uint32_t>(
       backing.exact ? backing.at_least
                     : std::max(backing.at_least, kBackingStackedOver));
-  ASSIGN_OR_RETURN(InitChoice choice,
-                   ChooseInit(offer, declared, syscalls::page_size()));
+  // A page is a few KiB, so 32 bits hold its size.
+  auto page_size = static_cast<uint32_t>(syscalls::page_size());
+  ASSIGN_OR_RETURN(InitChoice choice, ChooseInit(offer, declared, page_size));
   // ChooseInit names a stack depth exactly when it grants passthrough.
   bool passthrough = choice.limits.max_stack_depth != 0;
 
@@ -1489,7 +1490,8 @@ absl::Status DirCacheFS::BeginWriting(InodeId id) {
 void DirCacheFS::DropKernelAttrs(std::span<const InodeId> ids,
                                  std::string_view op) const {
   for (InodeId id : ids) {
-    if (absl::Status dropped = ctx_.kernel_cache->DropAttributes(id);
+    if (absl::Status dropped =
+            ctx_.kernel_cache->DropAttributes(static_cast<uint64_t>(id));
         !dropped.ok()) {
       // A handler runs only after INIT, and an inode the kernel does not
       // hold is no failure (SessionLoop::DropAttributes), so the one cause
@@ -2323,8 +2325,8 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
     if (fresh.has_value() && fresh->stx_nlink == 0) {
       // A failed delete leaves the row and its written hold: the entry
       // stays with it, as a failed record's does (below).
-      if (absl::Status forgotten = ForgetRemoved(id); !forgotten.ok()) {
-        LogPhase3Failure("FORGET reconciliation", forgotten);
+      if (absl::Status deleted = ForgetRemoved(id); !deleted.ok()) {
+        LogPhase3Failure("FORGET reconciliation", deleted);
         written_.Add(id);
       }
       continue;
@@ -2634,8 +2636,9 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // (followups row F321) goes to the backing like the others.
   constexpr unsigned int kKnown =
       RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT;
-  bool exchange = (flags & RENAME_EXCHANGE) != 0;
-  bool exchange_with_other_flags = exchange && (flags & ~RENAME_EXCHANGE) != 0;
+  constexpr unsigned int kExchange = RENAME_EXCHANGE;
+  bool exchange = (flags & kExchange) != 0;
+  bool exchange_with_other_flags = exchange && (flags & ~kExchange) != 0;
   if ((flags & ~kKnown) != 0 || exchange_with_other_flags) {
     return req.ReplyErrno(EINVAL);
   }

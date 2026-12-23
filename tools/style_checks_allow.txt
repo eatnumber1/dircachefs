@@ -75,7 +75,6 @@ dcfs/backing.cc|StaleOrUnreadable|readability-function-cognitive-complexity|1
 dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|SyncBacking|const_local_value|1
 dcfs/backing.cc|VerifyBackingIdentity|misc-include-cleaner|1
-dcfs/backing.cc|VerifyBackingIdentity|misc-use-internal-linkage|1
 dcfs/backing_fault_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/backing_fault_test.cc|TEST_F|const_local_value|1
 dcfs/backing_fault_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|5
@@ -283,7 +282,6 @@ dcfs/metadata_cache.cc|BeginXattrChange|const_local_value|1
 dcfs/metadata_cache.cc|BindAttrs|const_local_value|1
 dcfs/metadata_cache.cc|ChildrenComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|ClearDirty|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|DecodeAttr|misc-use-internal-linkage|1
 dcfs/metadata_cache.cc|DirEpoch|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|FillAttr|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|FillSymlink|capturing_mutating_lambda|1
