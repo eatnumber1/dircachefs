@@ -404,16 +404,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
-      - name: Guard against a host Android SDK
-        # Hosted runners ship an Android SDK (ANDROID_HOME); Bazel's
-        # android repository rules read it and fail on a broken one ("No
-        # Android SDK apis found"). .bazelrc blanks it for repository
-        # rules; an empty directory makes the failure reproducible on any
-        # machine. `run` without `shell` is `bash -e {0}`
-        # (docs.github.com, workflow syntax, jobs.<job_id>.steps[*].shell).
-        run: |
-          d=$(mktemp -d)
-          ANDROID_HOME="$d" python3 -I tools/agents/bazel_gate.py bazel build --nobuild //tools:ci_profile
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -446,6 +436,20 @@ jobs:
             bazel-disk-v2-fast-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
             bazel-disk-v2-fast-
             bazel-disk-v2-
+      - name: Guard against a host Android SDK
+        # Runs after the restores: the downloads of the module graph come from
+        # the repository cache instead of the network (3.7 and 5.1 minutes in
+        # the last two runs); the android rules still run, the output base
+        # being empty.
+        # Hosted runners ship an Android SDK (ANDROID_HOME); Bazel's
+        # android repository rules read it and fail on a broken one ("No
+        # Android SDK apis found"). .bazelrc blanks it for repository
+        # rules; an empty directory makes the failure reproducible on any
+        # machine. `run` without `shell` is `bash -e {0}`
+        # (docs.github.com, workflow syntax, jobs.<job_id>.steps[*].shell).
+        run: |
+          d=$(mktemp -d)
+          ANDROID_HOME="$d" python3 -I tools/agents/bazel_gate.py bazel build --nobuild //tools:ci_profile
       - name: Build the disk-cache trim
         id: trimtool
         if: ${{ inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}

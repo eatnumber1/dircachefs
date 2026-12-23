@@ -2424,6 +2424,51 @@ class KernelsSanitizersTest(unittest.TestCase):
             self.assertTrue(kernels_sanitizers_problems(bad), old)
 
 
+# `fast`'s guard against a host Android SDK runs `bazel build --nobuild`, which
+# fetches every repository of the module graph: 3.7 and 5.1 minutes in the
+# last two runs, before the caches that hold those downloads were restored.
+# It still tests what its comment says after them: the android repository
+# rules write nothing into the repository cache (it holds downloads), the
+# restores bring back the disk cache and the extracted LLVM only, and the
+# runner's output base is empty, so the rules run with ANDROID_HOME empty.
+GUARD = "Guard against a host Android SDK"
+
+
+def guard_order_problems(text):
+    job_steps = [s for s in steps(text) if s["job"] == "fast"]
+    names = [s["name"] for s in job_steps]
+    if GUARD not in names:
+        return ["no guard step in fast"]
+    at = names.index(GUARD)
+    out = []
+    for before in ("Restore the repository cache",
+                   "Restore the extracted LLVM toolchain",
+                   "Restore Bazel caches"):
+        if before not in names or names.index(before) > at:
+            out.append(f"the guard runs before `{before}`")
+    guard = job_steps[at]
+    if "ANDROID_HOME=" not in run_text(guard) or \
+            "bazel build --nobuild" not in run_text(guard):
+        out.append("the guard no longer runs a bazel build --nobuild with "
+                   "ANDROID_HOME set to an empty directory")
+    return out
+
+
+class AndroidGuardOrderTest(unittest.TestCase):
+    def test_the_guard_runs_after_the_restores_it_downloads_for(self):
+        self.assertEqual(guard_order_problems(read(WORKFLOWS[0])), [])
+
+    def test_a_guard_before_the_restores_is_rejected(self):
+        text = read(WORKFLOWS[0])
+        a = text.index("      - name: Guard against a host Android SDK\n")
+        b = text.index("      - name: Restore the repository cache\n", a)
+        guard = text[a:b]
+        moved = text[:a] + text[b:]
+        at = moved.index("      - name: Prepare the runner",
+                         moved.index("\n  fast:\n"))
+        end = moved.index("      - name:", at + 10)
+        moved = moved[:end] + guard + moved[end:]
+        self.assertTrue(guard_order_problems(moved))
 if __name__ == "__main__":
     args =[a for a in sys.argv[1:] if a.startswith("workflow=")]
     WORKFLOWS[:] = [a.split("=", 1)[1] for a in args]
