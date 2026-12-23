@@ -5,7 +5,9 @@
 #include <cpuid.h>
 
 #include <algorithm>
-#include <cstring>
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <string>
 
 namespace dcfs {
@@ -19,13 +21,12 @@ inline std::string HypervisorSignature() {
   // The signature is three registers, EBX, ECX and EDX: Linux's
   // cpuid_base_hypervisor reads it into signature[3]
   // (arch/x86/include/asm/cpuid/api.h:197, Linux v7.3-rc7).
-  constexpr int kSignatureRegisters = 3;
+  constexpr size_t kSignatureRegisters = 3;
   unsigned int eax = 0;
-  unsigned int regs[kSignatureRegisters] = {0, 0, 0};
+  std::array<unsigned int, kSignatureRegisters> regs = {};
   __cpuid(0x40000000, eax, regs[0], regs[1], regs[2]);
-  char raw[sizeof(regs)];
-  std::memcpy(raw, regs, sizeof(raw));
-  return {raw, std::find(raw, raw + sizeof(raw), '\0')};
+  auto raw = std::bit_cast<std::array<char, sizeof(regs)>>(regs);
+  return {raw.begin(), std::ranges::find(raw, '\0')};
 }
 
 }  // namespace dcfs
