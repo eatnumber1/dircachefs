@@ -147,11 +147,11 @@ diff -u -r a/tests/generic/622 b/tests/generic/622
  	local ondisk_time=$(get_timestamp $timestamp_type)
 +	# dcfs: syncfs(2) of a dcfs mount does not reach the backing filesystem
 +	# (README.md, "Limitations"; generic/474), so an access time that
-+	# lazytime keeps in memory is lost at the shutdown. This one case must
-+	# fail, and says so if it no longer does; the others decide as they did.
++	# lazytime keeps in memory is lost at the shutdown: the disk has the time
++	# from before the read. If it has the new one, end this exception.
 +	if [ "$FSTYP $timestamp_type $persist_method" = "fuse atime syncfs" ]; then
-+		(( ondisk_time != expected_time )) ||
-+			echo "FAIL: lazytime atime was persisted by syncfs: end its exception"
++		(( ondisk_time == orig_time )) ||
++			echo "FAIL: after syncfs atime is $ondisk_time, not the old $orig_time"
 +		return 0
 +	fi
 +
