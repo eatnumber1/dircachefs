@@ -445,6 +445,7 @@ mixed_cut_restart() {
 # EINVAL; step 26.24). mixed_quiesce_backing keeps xfs from writing its log in
 # the window.
 mixed_freeze_backing() {
+	fd_drain "$DAEMON_PID" "$MNT"
 	[ "$DROPPING" -eq 0 ] || fault_mode "$FD_BACK" healthy || fail ace-freeze "fault_mode failed"
 	fd_freeze back || fail ace-freeze "FIFREEZE of the backing filesystem failed"
 	[ "$DROPPING" -eq 0 ] || fault_mode "$FD_BACK" drop-writes || fail ace-freeze "fault_mode failed"
@@ -547,9 +548,7 @@ mixed_event_fail3() {
 	mixed_freeze_backing
 	touch "$MNT/$F3_NAME" 2>/tmp/f3.err &
 	BG_PID=$!
-	if ! fd_blocked "$DAEMON_PID" "$SRC"; then
-		fail ace-fail3 "$MIXED_SEQ: the daemon never blocked on the frozen backing filesystem"
-	fi
+	fd_blocked "$DAEMON_PID" "$SRC"
 	mkdir -p "$FILL"
 	fd_fill "$FILL" >/dev/null
 	fd_thaw back || fail ace-fail3 "FITHAW of the backing filesystem failed"
@@ -579,10 +578,10 @@ mixed_event_crash3() {
 	mixed_freeze_backing
 	touch "$MNT/t/c3" 2>/dev/null &
 	BG_PID=$!
-	fd_blocked "$DAEMON_PID" "$SRC" || fail ace-crash3 "$MIXED_SEQ: the daemon never blocked on the frozen backing filesystem"
+	fd_blocked "$DAEMON_PID" "$SRC"
 	fd_freeze cache || fail ace-crash3 "FIFREEZE of the cache filesystem failed"
 	fd_thaw back || fail ace-crash3 "FITHAW of the backing filesystem failed"
-	fd_blocked "$DAEMON_PID" "$CACHE_DIR" || fail ace-crash3 "$MIXED_SEQ: the daemon never blocked in phase 3 on the frozen cache filesystem"
+	fd_blocked "$DAEMON_PID" "$CACHE_DIR"
 	if [ -e "$SRC/t/c3" ] && kill -0 "$BG_PID" 2>/dev/null; then
 		:
 	else

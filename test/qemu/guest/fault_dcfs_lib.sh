@@ -18,8 +18,9 @@
 #   fd_freeze/fd_thaw NAME   FIFREEZE/FITHAW of the filesystem on a disk, to
 #                         hold the daemon in a phase (a mutation blocks in its
 #                         first write to a frozen filesystem)
-#   fd_blocked PID        waits until PID (or any of its threads) sleeps
-#                         uninterruptibly: it is held by a freeze
+#   fd_blocked PID DIR    waits until PID (its main thread) sleeps
+#                         uninterruptibly on DIR's filesystem: a freeze holds it
+#   fd_drain PID MNT      waits until the daemon has closed what was deleted
 #   fd_recovered LOG      the number the recovery WARNING of the daemon's log
 #                         names ("recovered N dirty"), 0 if there is none
 #
@@ -112,8 +113,7 @@ fd_crash() {
 }
 
 fd_cut() {
-  fault_mode "$FD_BACK" drop-writes || return 1
-  fault_mode "$FD_CACHE" drop-writes || return 1
+	fault_mode "$FD_BACK" drop-writes && fault_mode "$FD_CACHE" drop-writes
 }
 
 # fd_umount_disks: both filesystems, however they are doing; the daemon must
@@ -129,39 +129,49 @@ fd_restore() {
   fd_mount_backing && fd_mount_cache || return 1
 }
 
-fd_freeze() {
-  case "$1" in back) fd_dir=$SRC ;; cache) fd_dir=$CACHE_DIR ;; esac
-  "$TESTUTIL" fsfreeze "$fd_dir" freeze
+fd_disk_dir() {
+	case "$1" in back) echo "$SRC" ;; cache) echo "$CACHE_DIR" ;; esac
 }
+fd_freeze() { "$TESTUTIL" fsfreeze "$(fd_disk_dir "$1")" freeze; }
+fd_thaw() { "$TESTUTIL" fsfreeze "$(fd_disk_dir "$1")" thaw; }
 
-fd_thaw() {
-  case "$1" in back) fd_dir=$SRC ;; cache) fd_dir=$CACHE_DIR ;; esac
-  "$TESTUTIL" fsfreeze "$fd_dir" thaw
-}
-
-# fd_blocked PID [DIR]: the process PID (/proc/PID/status and syscall are
-# the main thread's: a request held in another thread is not seen) is held by a
-# freeze: in uninterruptible sleep (state D) in a syscall whose descriptor is
-# on DIR's filesystem (if given; fd_on), on three looks 0.2 s apart (a single
-# look is not enough: a syncfs or an fsync waiting for its I/O is in state D
-# for a few milliseconds too). The 10 s it gives up after is a guard against
-# a hang, not a wait the test relies on: a held daemon is found within the
-# first looks.
+# fd_blocked PID DIR: waits until the process PID (/proc/PID/status and syscall
+# are the main thread's: a request held in another thread is not seen) is held
+# by a freeze: in uninterruptible sleep in a syscall whose descriptor is on
+# DIR's filesystem (fd_on), on three looks 0.2 s apart (a single look is not
+# enough: a syncfs or an fsync waiting for its I/O sleeps so for a few
+# milliseconds too). It fails when the process has ended, and has no other
+# bound: one that lives and is never held is a hang of the guest, whose dump
+# says what each task waits for.
 fd_blocked() {
-  fb_n=0
-  fb_seen=0
-  while [ "$fb_n" -lt 50 ]; do
-    if grep -q '^State:.*D (disk sleep)' "/proc/$1/status" 2>/dev/null &&
-      { [ -z "$2" ] || fd_on "$1" "$2"; }; then
-      fb_seen=$((fb_seen + 1))
-      [ "$fb_seen" -ge 3 ] && return 0
-    else
-      fb_seen=0
-    fi
-    sleep 0.2
-    fb_n=$((fb_n + 1))
-  done
-  return 1
+	fb_seen=0
+	while [ "$fb_seen" -lt 3 ]; do
+		fb_seen=$((fb_seen + 1))
+		case "$(grep '^State:' "/proc/$1/status" 2>/dev/null)" in
+		*'(disk sleep)') fd_on "$1" "$2" || fb_seen=0 ;;
+		'' | *'(zombie)')
+			fail daemon-held "the daemon $1 ended, where a freeze was to hold it"
+			return 1
+			;;
+		*) fb_seen=0 ;;
+		esac
+		sleep 0.2
+	done
+}
+
+# fd_drain PID MNT: waits until the daemon PID has let go of what was deleted
+# through its mount MNT. It closes a deleted file's last descriptor at the
+# file's FORGET, which on btrfs and ext4 waits for the thaw of a frozen backing
+# (evict_inode starts a transaction), and a request sent after the freeze waits
+# behind it, not in its own syscall. A close takes the descriptor away before it
+# is done, so one more request follows: the daemon has one thread, and answers
+# it after the close.
+# Not where the daemon rightly holds a deleted file, one a
+# program has open: that wait would not end.
+fd_drain() {
+	while stat -f "$2" >/dev/null &&
+		stat -L -c %h "/proc/$1/fd/"* 2>/dev/null | grep -qx 0; do :; done
+	stat -f "$2" >/dev/null
 }
 
 # fd_fd PID: the descriptor PID's current syscall names (its first argument,

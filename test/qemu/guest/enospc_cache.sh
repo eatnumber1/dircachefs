@@ -231,11 +231,7 @@ ls "$MNT/d2" >/dev/null
 fd_freeze back || fail phase3-freeze "FIFREEZE of the backing filesystem failed"
 touch "$MNT/d2/p3" 2>/tmp/p3.err &
 BG_PID=$!
-if fd_blocked "$DAEMON_PID" "$SRC"; then
-	pass phase3-held-in-phase2
-else
-	fail phase3-held-in-phase2 "the daemon never blocked on the frozen backing filesystem"
-fi
+fd_blocked "$DAEMON_PID" "$SRC" && pass phase3-held-in-phase2
 fill_cache
 fd_thaw back || fail phase3-thaw "FITHAW of the backing filesystem failed"
 wait "$BG_PID"
@@ -272,11 +268,7 @@ free_cache
 fd_freeze back || fail phase3-rename-freeze "FIFREEZE of the backing filesystem failed"
 mv "$MNT/d2/keep" "$MNT/d2/keep2" 2>/tmp/mv.err &
 BG_PID=$!
-if fd_blocked "$DAEMON_PID" "$SRC"; then
-	pass phase3-rename-held-in-phase2
-else
-	fail phase3-rename-held-in-phase2 "the daemon never blocked on the frozen backing filesystem"
-fi
+fd_blocked "$DAEMON_PID" "$SRC" && pass phase3-rename-held-in-phase2
 fill_cache
 fd_thaw back || fail phase3-rename-thaw "FITHAW of the backing filesystem failed"
 wait "$BG_PID"

@@ -327,11 +327,7 @@ flavour_run() {
 	fd_freeze cache || fail "$f-freeze-cache" "FIFREEZE of the cache filesystem failed"
 	touch "$m/c/p1" 2>/dev/null &
 	BG_PID=$!
-	if fd_blocked "$DAEMON_PID" "$CACHE_DIR"; then
-		pass "$f-held-in-phase1"
-	else
-		fail "$f-held-in-phase1" "the daemon never blocked on the frozen cache filesystem"
-	fi
+	fd_blocked "$DAEMON_PID" "$CACHE_DIR" && pass "$f-held-in-phase1"
 	crash_backing "$f" || fail "$f-crash" "the crash failed"
 	settle_crash
 	crashed "$f"
@@ -433,11 +429,7 @@ phase2_run() {
 	fd_freeze back || fail phase2-freeze "FIFREEZE of the backing filesystem failed"
 	touch "$MNT/phase2/c/p2" 2>/dev/null &
 	BG_PID=$!
-	if fd_blocked "$DAEMON_PID" "$SRC"; then
-		pass phase2-held
-	else
-		fail phase2-held "the daemon never blocked on the frozen backing filesystem"
-	fi
+	fd_blocked "$DAEMON_PID" "$SRC" && pass phase2-held
 	crash_backing nologflush || fail phase2-crash "the crash failed"
 	thawed=$(fd_thaw back 2>&1) || fail phase2-thaw "FITHAW of the crashed backing filesystem: $thawed"
 	settle_crash
