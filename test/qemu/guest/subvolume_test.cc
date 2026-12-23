@@ -683,15 +683,26 @@ void SubvolumeTest::ASubvolumeMadeAgainAtItsNameIsSeen() {
   EXPECT_THAT(FuseIdentityOf(Cached("sv")), IsOkAndHolds(want));
 }
 
-// The descriptors the daemon has open, once it has released every handle
-// (WaitForReleases: a close's RELEASE reaches it in the background).
-absl::StatusOr<size_t> DaemonFds(const DcfsMount &mount,
-                                 const DaemonCounters &counters) {
+// The descriptors the daemon has open in the subvolume of device number `dev`
+// (each has its own), once it has released every handle (WaitForReleases: a
+// close's RELEASE reaches it in the background). Not all it has open: a
+// background thread's file may come or go between two counts.
+absl::StatusOr<size_t> DaemonFdsIn(dev_t dev, const DcfsMount &mount,
+                                   const DaemonCounters &counters) {
   RETURN_IF_ERROR(WaitForReleases(counters));
   ASSIGN_OR_RETURN(pid_t pid, mount.Running());
-  ASSIGN_OR_RETURN(std::vector<std::string> fds,
-                   ListDirectory(absl::StrCat("/proc/", pid, "/fd")));
-  return fds.size();
+  std::string directory = absl::StrCat("/proc/", pid, "/fd");
+  ASSIGN_OR_RETURN(std::vector<std::string> fds, ListDirectory(directory));
+  size_t count = 0;
+  for (const std::string &fd : fds) {
+    // stat(2) follows the link to what the descriptor is open on.
+    absl::StatusOr<struct stat> st =
+        syscalls::stat(absl::StrCat(directory, "/", fd));
+    if (absl::IsNotFound(st.status())) continue;  // closed since the listing
+    RETURN_IF_ERROR(st.status());
+    if (st->st_dev == dev) ++count;
+  }
+  return count;
 }
 
 // `sv`, its root pinned by a stat through dcfs, deleted on the backing: the
@@ -700,12 +711,13 @@ absl::StatusOr<size_t> DaemonFds(const DcfsMount &mount,
 // formal/subvol_pins.tla, DeadNotServed). The pin outlives the kernel's
 // nodeid (russ, 2026-12-16: "Pin for dcfs's lifetime"; PinsKept), so a pin
 // the daemon took before this case (the warm start's listing and stat)
-// may already be held when it begins: the count is read after the stat,
-// whatever the start, and the release is the drop from it.
+// may already be held when it begins.
 void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
   ASSERT_THAT(StatOf(Cached("sv")), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat root, StatOf(Src("sv")));
   ASSERT_OK_AND_ASSIGN(DaemonCounters before, counters());
-  ASSERT_OK_AND_ASSIGN(size_t pinned, DaemonFds(*mount_, before));
+  ASSERT_THAT(DaemonFdsIn(root.st_dev, *mount_, before), IsOkAndHolds(1))
+      << "the pin";
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor src,
       BackingOpenat(DirFd::Cwd(), Src(), O_RDONLY | O_DIRECTORY));
@@ -716,7 +728,7 @@ void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
 
   EXPECT_EQ(StatErrno(Cached("sv")), ENOENT);
   ASSERT_OK_AND_ASSIGN(DaemonCounters after, counters());
-  EXPECT_THAT(DaemonFds(*mount_, after), IsOkAndHolds(pinned - 1))
+  EXPECT_THAT(DaemonFdsIn(root.st_dev, *mount_, after), IsOkAndHolds(0))
       << "the pin stays";
 }
 
