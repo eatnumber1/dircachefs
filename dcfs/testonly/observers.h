@@ -66,6 +66,12 @@ class Observers final : public ProtocolEvents {
   void SyncBegin(Context &ctx) override {
     for (ProtocolEvents *o : observers_) o->SyncBegin(ctx);
   }
+  void RereadBegin(Context &ctx, Ino dir) override {
+    for (ProtocolEvents *o : observers_) o->RereadBegin(ctx, dir);
+  }
+  void RereadEnd(Context &ctx, const absl::Status &status) override {
+    for (ProtocolEvents *o : observers_) o->RereadEnd(ctx, status);
+  }
   void SyncEnd(Context &ctx, const absl::Status &status) override {
     for (ProtocolEvents *o : observers_) o->SyncEnd(ctx, status);
   }

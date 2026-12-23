@@ -6,11 +6,11 @@
 // it. Behave like the backing."). Then, as fault_shutdown.sh pins for a stop
 // made on the backing mount itself (docs/design.md, "A crashed backing
 // filesystem"): dcfs keeps serving what it has cached, a create through it
-// fails, its clean shutdown cannot sync the stopped filesystem (it says so,
-// and the next start recovers the dirty set), and once the administrator has
-// remounted the backing filesystem, the next start serves exactly what the
-// backing filesystem kept. "default" freezes first, so it keeps the create
-// that no sync point made durable.
+// fails, its clean shutdown makes no request to the stopped filesystem and
+// leaves the dirty set, and once the administrator has remounted the backing
+// filesystem (another instance), the next start recovers it and serves
+// exactly what the backing filesystem kept. "default" freezes first, so it
+// keeps the create that no sync point made durable.
 //
 // vdc is the variant's filesystem (test/qemu/BUILD.bazel,
 // shutdown_through_dcfs_test_*), mounted and unmounted by each case: the
@@ -208,13 +208,17 @@ TEST_F(ShutdownThroughDcfsTest, AStopThroughDcfsActsAsOnTheBacking) {
     EXPECT_EQ(Result(syscalls::stat(Served("unsynced")).status()),
               fs_type_ == XFS_SUPER_MAGIC ? "EIO" : "ok");
     root = FileDescriptor();
-    // The clean shutdown's sync point fails over the stopped filesystem, so
-    // the dirty set stays for the next start (dcfs/main.cc says so).
+    // The shutdown makes no request to the stopped filesystem and is clean
+    // (russ, 2026-12-22: "avoiding spinups during shutdown"); the dirty set
+    // stays.
     ASSERT_THAT(mount_->Unmount(), IsOk());
     ASSERT_OK_AND_ASSIGN(std::string log, mount_->Log());
-    EXPECT_TRUE(absl::StrContains(log, "clean shutdown incomplete")) << log;
+    EXPECT_FALSE(absl::StrContains(log, "clean shutdown incomplete")) << log;
     mount_.reset();
 
+    // The remount is another instance of the filesystem (a new unique mount
+    // id), so the next start recovers the dirty set and serves exactly what
+    // the backing filesystem kept.
     ASSERT_NO_FATAL_FAILURE(RemountBacking());
     ASSERT_NO_FATAL_FAILURE(StartDcfs(c.name, absl::StrCat(c.name, ".db")));
     EXPECT_THAT(CompareTrees(source, mnt_), IsOk());
@@ -223,6 +227,10 @@ TEST_F(ShutdownThroughDcfsTest, AStopThroughDcfsActsAsOnTheBacking) {
           << "default freezes, which writes everything back, first";
     }
     ASSERT_THAT(mount_->Unmount(), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string restarted, mount_->Log());
+    EXPECT_TRUE(absl::StrContains(
+        restarted, "the backing filesystem was mounted again meanwhile"))
+        << restarted;
     mount_.reset();
   }
 }

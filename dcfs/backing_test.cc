@@ -64,6 +64,7 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/backing_fixture.h"
+#include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 #include "dcfs/testonly/wrapper_calls.h"
@@ -132,6 +133,10 @@ ssize_t __wrap_read(int fd, void *buf, size_t count) {
 
 namespace dcfs {
 namespace {
+
+// The unique mount id the tests' starts pass as SOURCE's (SourceMountId):
+// one instance of the backing filesystem throughout.
+constexpr uint64_t kMountId = 1;
 
 // The xattr the fixture sets on "file" ("user.test" = "value"): the bytes of
 // its value, of the list holding its name (NUL-terminated), and a buffer that
@@ -585,7 +590,7 @@ TEST_F(BackingTest, ReadSymlinkFdReadsALinkThatReportsSizeZero) {
   ASSERT_OK_AND_ASSIGN(struct statx stx, StatFd(link));
   ASSERT_EQ(stx.stx_size, 0u);
   EXPECT_THAT(ReadSymlinkFd(link),
-              IsOkAndHolds(std::to_string(syscalls::getpid())));
+              IsOkAndHolds(absl::StrCat(syscalls::getpid())));
 }
 
 TEST_F(BackingTest, StartupPurgeForgetsAFilesystemNoLongerMounted) {
@@ -988,7 +993,7 @@ TEST_F(BackingTest, AStartGoesOnWithTheLastRunsDirtyClock) {
   ASSERT_THAT(db_.Exec(absl::StrCat("INSERT INTO dirty (inode, seq) VALUES (",
                                     file, ", ", kLateSeq, ")")),
               IsOk());
-  ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
 }
@@ -1167,9 +1172,10 @@ TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
   };
 
   // A fresh cache: nothing to recover, and the run is now marked running.
-  ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
   EXPECT_THAT(GetBootId(db_), IsOkAndHolds(Optional(std::string("boot-1"))));
+  EXPECT_THAT(GetMountId(db_), IsOkAndHolds(Optional(kMountId)));
   EXPECT_FALSE(ctx_.dirty.any);
   EXPECT_TRUE(valid(file));
 
@@ -1190,7 +1196,7 @@ TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
                          testing::AllOf(HasSubstr("recovered 2 dirty"),
                                         HasSubstr("machine rebooted"))));
     log.StartCapturingLogs();
-    ASSERT_THAT(StartRun(ctx_, "boot-2"), IsOk());
+    ASSERT_THAT(StartRun(ctx_, "boot-2", kMountId), IsOk());
   }
   // Exactly the dirty entries are unknown; everything else stays warm.
   EXPECT_FALSE(valid(dir));
@@ -1231,13 +1237,14 @@ TEST_F(BackingTest, TheLifecycleIsLoggedAtInfo) {
               Log(absl::LogSeverity::kInfo, _, HasSubstr("shutdown: clean")))
       .Times(1);
   log.StartCapturingLogs();
-  ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
 }
 
 TEST_F(BackingTest, FinishRunMarksACleanShutdown) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
 
   // A writable open still outstanding: its entry stays dirty, so the
@@ -1250,10 +1257,12 @@ TEST_F(BackingTest, FinishRunMarksACleanShutdown) {
   open_for_write.clear();
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+  // The stop makes no sync: the row stays, for the next start to carry.
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(file)));
   ctx_.open_for_write = nullptr;
 
-  // The next start finds nothing to recover and logs nothing about it.
+  // The next start, on the same boot and mount, carries it and warns of
+  // nothing.
   {
     absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
     EXPECT_CALL(log, Log(_, _, _)).Times(AnyNumber());
@@ -1261,7 +1270,7 @@ TEST_F(BackingTest, FinishRunMarksACleanShutdown) {
                          HasSubstr("did not shut down cleanly")))
         .Times(0);
     log.StartCapturingLogs();
-    ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+    ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
   }
 }
 
@@ -1280,7 +1289,7 @@ class FileDbBackingTest : public BackingTest {
 // for it. The run then does not end clean (the flag stays unset, the shutdown
 // says why), and the next start recovers with nothing dirty to re-read.
 TEST_F(FileDbBackingTest, FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean) {
-  ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection reader,
                        sqlite3::ConnectionFactory{.path = DbPath()}.Open());
   ASSERT_THAT(reader.Exec("BEGIN"), IsOk());
@@ -1298,13 +1307,13 @@ TEST_F(FileDbBackingTest, FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean) {
                                    "died; same boot); recovered 0 dirty")))
         .Times(1);
     log.StartCapturingLogs();
-    ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+    ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
   }
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
   // SQLite's close-time checkpoint writes its read marks into WAL-index
   // page zero and unlinks the -shm afterwards (sqlite.org/walformat.html
   // #shm: the shm file holds no database content), so that page can still
-  // be dirty after FinishRun's syncfs. Force it out here, rather than race
+  // be dirty after FinishRun. Force it out here, rather than race
   // writeback. The length is one VM page, not the filesystem's f_bsize:
   // msync(2) works in pages (sysconf(_SC_PAGESIZE), sysconf(3)).
   ASSERT_OK_AND_ASSIGN(
@@ -1374,22 +1383,27 @@ class StoppedExt4Test : public BackingTest {
   bool mounted_ = false;
 };
 
-// A sync point over a stopped ext4 keeps the dirty set, and the run does not
-// end clean: what the dirty rows stand for may never reach the disk, and the
-// remount that makes the filesystem usable again takes it back. Linux 6.12's
-// ext4 answers syncfs with success once stopped (fs/ext4/super.c:6303-6304
-// at v6.12; 6.13 made it fail), so that success says nothing.
-TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRunEndsUnclean) {
+// A sync point over a stopped ext4 keeps the dirty set: what the dirty rows
+// stand for may never reach the disk, and the remount that makes the
+// filesystem usable again takes it back. Linux 6.12's ext4 answers syncfs
+// with success once stopped (fs/ext4/super.c:6303-6304 at v6.12; 6.13 made
+// it fail), so that success says nothing. The stop looks at nothing of the
+// backing and is clean; the start after the remount, over another instance
+// of the filesystem (a new unique mount id), recovers the rows
+// (known_bugs/start_trusts_new_instance).
+TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRemountRecoversIt) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
   WriteFixtureFile(Path("file"), "changed");  // In the page cache only.
   ASSERT_NO_FATAL_FAILURE(Stop());
 
   EXPECT_THAT(SyncBacking(ctx_), Not(IsOk()));
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(file)));
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+  EXPECT_THAT(FinishRun(ctx_), IsOk());
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+  EXPECT_THAT(StartRun(ctx_, "boot-1", kMountId + 1),
+              IsOkAndHolds(Field(&RowsToRecover::mutated, ElementsAre(file))));
 }
 
 // A failed sync point forgets which dirty rows are durable, as a successful
@@ -1399,7 +1413,7 @@ TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRunEndsUnclean) {
 // the backing cannot be synced, with no bound (row F150).
 TEST_F(StoppedExt4Test, AFailedSyncPointEmptiesTheKnownDurableRows) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
   ASSERT_THAT(ctx_.dirty.durable, Contains(file));
   ASSERT_NO_FATAL_FAILURE(Stop());
@@ -1757,7 +1771,7 @@ TEST(BackingCredentialsTest, SetgroupsIsPerThread) {
     // Read the main thread's groups from here, while this thread still
     // has its own: /proc/self/task/<main tid>/status is not this thread's.
     std::string status_path =
-        "/proc/self/task/" + std::to_string(syscalls::getpid()) + "/status";
+        absl::StrCat("/proc/self/task/", syscalls::getpid(), "/status");
     ASSERT_OK_AND_ASSIGN(std::string status_text,
                          ReadFileToString(status_path));
     for (std::string_view line : absl::StrSplit(status_text, '\n')) {

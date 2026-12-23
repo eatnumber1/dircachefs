@@ -1869,8 +1869,9 @@ absl::Status InsertDirty(Context &ctx, std::span<const InodeId> ids) {
   // keeps it (the 12.12 audit's G15: MarkDirty's insert, RecordTmpfile's or
   // a fill's born-dirty row, advances no fill guard). A row already there
   // keeps its seq, and a phase 1's fill guard keeps it from that sync
-  // point (CanFill). Advanced even if the transaction then rolls back: a
-  // value skipped is unused.
+  // point (CanFill), but is no longer one the run carries (`carried`):
+  // from this commit on its object may change. Advanced even if the transaction
+  // then rolls back: a value skipped is unused.
   int64_t seq = static_cast<int64_t>(++ctx.dirty.seq);
   for (InodeId id : ids) {
     RETURN_IF_ERROR(Execute(ctx, kSqlInsertDirty, id, seq).status());
@@ -2051,17 +2052,20 @@ absl::StatusOr<bool> HasMutationMark(Context &ctx, InodeId id) {
   return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
 }
 
-absl::StatusOr<std::vector<InodeId>> ListDirty(Context &ctx,
-                                               bool mutations_only) {
-  ASSIGN_OR_RETURN(Statement * stmt,
-                   mutations_only ? Query(ctx, kSqlSelectMutationDirtyInodes)
-                                  : Query(ctx, kSqlSelectInodeFromDirty));
-  std::vector<InodeId> ids;
+absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlSelectRowsToRecover));
+  RowsToRecover rows;
   RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
-    ids.push_back(row.Column<int64_t>(0));
+    InodeId id = row.Column<int64_t>(0);
+    if (row.Column<bool>(1)) {
+      rows.accessed.push_back(id);
+      return absl::OkStatus();
+    }
+    rows.mutated.push_back(id);
+    if (row.Column<bool>(2)) rows.listed.push_back(id);
     return absl::OkStatus();
   }));
-  return ids;
+  return rows;
 }
 
 SyncSnapshot BeginSync(Context &ctx) {
@@ -2210,6 +2214,17 @@ absl::StatusOr<std::vector<InodeId>> ListHeld(Context &ctx) {
   return held;
 }
 
+absl::StatusOr<std::vector<NamedIn>> ListUnknownNamesInListings(Context &ctx) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlUnknownNamesInListings));
+  std::vector<NamedIn> names;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+    names.push_back(NamedIn{.parent = row.Column<int64_t>(0),
+                            .name = row.Column<std::string>(1)});
+    return absl::OkStatus();
+  }));
+  return names;
+}
+
 absl::StatusOr<std::vector<InodeId>> ListHeldMutationRows(Context &ctx) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlHeldMutationRows));
   std::vector<InodeId> ids;
@@ -2220,14 +2235,45 @@ absl::StatusOr<std::vector<InodeId>> ListHeldMutationRows(Context &ctx) {
   return ids;
 }
 
+namespace {
+
+// The table's clock goes on from the last run's largest seq, so that no row
+// it left is newer than a snapshot of this run (Context::dirty.seq). Read at
+// every start, before anything is marked.
+absl::Status ResumeDirtyClock(Context &ctx) {
+  ASSIGN_OR_RETURN(int64_t max_seq, ReadAggregate(ctx, kSqlMaxDirtySeq));
+  ctx.dirty.seq = std::max(ctx.dirty.seq, static_cast<uint64_t>(max_seq));
+  return absl::OkStatus();
+}
+
+// The flags of the rows the last run left, which the next sync point clears
+// (the timer's for a mutation's; an atime-only row waits for one: step
+// 23.8); their age counts from the start
+// (formal/durability.tla's Restarted).
+absl::Status ResumeDirtyFlags(Context &ctx) {
+  ctx.dirty.durable.clear();
+  ASSIGN_OR_RETURN(DirtyFlags flags, CountDirty(ctx));
+  SetDirtyFlags(ctx, flags);
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::StatusOr<int64_t> CarryDirty(Context &ctx) {
+  RETURN_IF_ERROR(ResumeDirtyClock(ctx));
+  RETURN_IF_ERROR(Execute(ctx, kSqlCarryDirty).status());
+  RETURN_IF_ERROR(ResumeDirtyFlags(ctx));
+  return CountDirtyRows(ctx);
+}
+
+absl::Status UncarryDirty(Context &ctx) {
+  return Execute(ctx, kSqlUncarryDirty).status();
+}
+
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
   int64_t count = 0;
   auto recover = [&]() -> absl::Status {
-    // The table's clock goes on from the last run's largest seq, so that
-    // no row it left is newer than a snapshot of this run (Context::
-    // dirty.seq). Read here, at every start, before anything is marked.
-    ASSIGN_OR_RETURN(int64_t max_seq, ReadAggregate(ctx, kSqlMaxDirtySeq));
-    ctx.dirty.seq = std::max(ctx.dirty.seq, static_cast<uint64_t>(max_seq));
+    RETURN_IF_ERROR(ResumeDirtyClock(ctx));
     if (dead_open) {
       // The dead-open rows first (DeadOpenRow), so that the recovery below
       // forgets for them what it forgets for any mutation's row, their
@@ -2244,7 +2290,7 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
                           .status());
       RETURN_IF_ERROR(Execute(ctx, kSqlDeadOpenForgetCopies).status());
     }
-    ASSIGN_OR_RETURN(count, CountDirtyRows(ctx));
+    ASSIGN_OR_RETURN(count, ReadAggregate(ctx, kSqlCountDirtyToRecover));
     if (count == 0) return absl::OkStatus();
     // A dirty directory's listing: any name may have changed, including
     // ones nothing cached (only a directory has dentries of its own).
@@ -2273,13 +2319,9 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
   RETURN_IF_ERROR(
       ctx.db.Transaction(recover, dead_open ? sqlite3::Durability::kSync
                                             : sqlite3::Durability::kNormal));
-  ctx.dirty.durable.clear();
-  // Rows left: the next sync point must run (FinishRun, the timer, for a
-  // mutation's; an atime-only row waits for one: step 23.8); only its
-  // ClearDirty, which recomputes the flags, takes them out.
-  ASSIGN_OR_RETURN(const DirtyFlags flags, CountDirty(ctx));
-  // Their age counts from the start (formal/durability.tla's Restarted).
-  SetDirtyFlags(ctx, flags);
+  // Rows left: only a sync point's ClearDirty, which recomputes the flags,
+  // takes them out.
+  RETURN_IF_ERROR(ResumeDirtyFlags(ctx));
   return count;
 }
 

@@ -989,16 +989,18 @@ fi
 mount -t "$CACHE_FSTYPE" "$REPLAY_DEV" "$CACHE_DIR" || fail restart-mount "mounting the replayed cache failed"
 # The recovery, read from the database (syslog is asynchronous): the dirty
 # inodes whose attributes are valid before the start, and after it, before
-# any request touches them (RecoverDirty makes them unknown).
-dirty_valid() {
-	"$TESTUTIL" sql "$DB" "SELECT count(*) FROM inodes WHERE attrs_valid = 1 AND id IN (SELECT inode FROM dirty)"
+# any request touches them. RecoverDirty makes them unknown and the start
+# reads them again at once (Startup's re-read), so after it every dirty
+# inode that still has a row has its attributes from the backing.
+dvalid() {
+	"$TESTUTIL" sql "$DB" "SELECT count(*) FROM inodes WHERE attrs_valid >= $1 AND id IN (SELECT inode FROM dirty)"
 }
 DIRTY_ROWS=$("$TESTUTIL" sql "$DB" "SELECT count(*) FROM dirty")
-VALID_BEFORE=$(dirty_valid)
+VALID_BEFORE=$(dvalid 1)
 if start_dcfs; then
 	pass restart
-	VALID_AFTER=$(dirty_valid)
-	if [ "${DIRTY_ROWS:-0}" -ge 1 ] && [ "$VALID_AFTER" = 0 ]; then
+	VALID_AFTER=$(dvalid 1)
+	if [ "$DIRTY_ROWS" -ge 1 ] && [ "$(dvalid 0)" = "$VALID_AFTER" ]; then
 		pass restart-recovers-dirty-rows
 	else
 		fail restart-recovers-dirty-rows "$DIRTY_ROWS dirty rows; dirty inodes with valid attributes: $VALID_BEFORE before the start, $VALID_AFTER after"

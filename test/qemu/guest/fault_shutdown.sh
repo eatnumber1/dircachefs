@@ -108,7 +108,7 @@ start() {
 	fd_start "$LOG" "$@"
 }
 
-# stop NAME: SIGTERM (a clean shutdown: FinishRun's sync point), then the wait
+# stop NAME: SIGTERM (a clean shutdown, with no sync), then the wait
 # for the daemon to exit (`wait`, an event: a daemon that does not exit hangs
 # the test, and its timeout says so), then the unmount of its dead mount.
 stop() {

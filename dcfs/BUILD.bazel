@@ -859,9 +859,11 @@ qemu_cc_test(
 
 # Fault-injection test for the xattr size races and the group list's growth
 # in backing.cc, the symlink target buffer (see backing_fault_test.cc), a
-# failing capget and a recorded or failing capset: link-time --wrap fakes for
-# getxattr/listxattr/getgroups/readlinkat/statx/capget/capset, in a target of
-# its own so the wrapping cannot affect any other test.
+# failing capget and a recorded or failing capset, and the start and the stop
+# with each SQLite call failing in turn: link-time --wrap fakes for
+# getxattr/listxattr/getgroups/readlinkat/statx/capget/capset and SQLite's
+# prepare, step and bind, in a target of its own so the wrapping cannot
+# affect any other test.
 wrapped_qemu_cc_test(
     name = "backing_fault_test",
     wrappers = "suite",
@@ -876,8 +878,12 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=statx",
       "-Wl,--wrap=capget",
       "-Wl,--wrap=capset",
+      "-Wl,--wrap=sqlite3_bind_int64",
+      "-Wl,--wrap=sqlite3_prepare_v3",
+      "-Wl,--wrap=sqlite3_step",
     ],
     deps = [
+      "//dcfs/testonly:cache_rows",
       "//dcfs/testonly:wrapper_calls",
       ":backing",
       ":capability_set",
@@ -887,6 +893,7 @@ wrapped_qemu_cc_test(
       ":metadata_cache",
       ":migrate",
       ":mount_fds",
+      ":mounts_below",
       ":protocol_events",
       ":sqlite",
       ":status",
@@ -894,10 +901,12 @@ wrapped_qemu_cc_test(
       ":syscalls_process",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:cache_vs_backing",
       "//dcfs/testonly:capabilities",
       "//dcfs/testonly:files",
       "//dcfs/testonly:trace_recorder",
       "@absl//absl/container:fixed_array",
+      "@absl//absl/container:flat_hash_map",
       "@absl//absl/functional:function_ref",
       "@absl//absl/log:log_entry",
       "@absl//absl/log:log_sink",
@@ -906,8 +915,10 @@ wrapped_qemu_cc_test(
       "@absl//absl/random:distributions",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
       "@absl//absl/strings",
       "@googletest//:gtest_main",
+      "@sqlite//:sqlite3",
     ],
 )
 
@@ -2145,6 +2156,7 @@ cc_library(
 # filesystem hands out. A target of its own, so the wraps affect nothing
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
+    "//dcfs/testonly:cache_rows",
     "//dcfs/testonly:wrapper_calls",
     ":backing",
     ":dcfs_ioctl",
@@ -2192,6 +2204,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@absl//absl/base:no_destructor",
     "@absl//absl/base:nullability",
     "@absl//absl/cleanup",
+    "@absl//absl/container:btree",
     "@absl//absl/container:fixed_array",
     "@absl//absl/container:flat_hash_map",
     "@absl//absl/container:flat_hash_set",
@@ -2961,7 +2974,11 @@ wrapped_qemu_cc_test(
 cc_library(
     name = "mounts_below",
     # //test/qemu: xfstests_mount_options reads mountinfo's source field.
-    visibility = ["//test/qemu:__pkg__"],
+    # //dcfs/testonly: hold_hooks fails SourceMountId.
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     srcs = ["mounts_below.cc"],
     hdrs = ["mounts_below.h"],
     deps = [
@@ -3333,6 +3350,7 @@ qemu_cc_test(
       ":sqlite",
       ":subvolume",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:cache_rows",
       "//dcfs/testonly:phase1_order_log",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:flat_hash_set",
@@ -3543,6 +3561,7 @@ wrapped_qemu_cc_test(
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:backing_fixture",
+      "//dcfs/testonly:cache_rows",
       "//dcfs/testonly:files",
       "//dcfs/testonly:process",
       "@absl//absl/algorithm:container",
@@ -3730,7 +3749,9 @@ cc_binary(
         "-Wl,--wrap=_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_" +
         "viewIcNS1_11char_traitsIcEEEEij",
         "-Wl,--wrap=_ZN4dcfs13BackingFchmodERKNS_14FileDescriptorEj",
-        # syscalls::fsopen, likewise (startup_window_test's refused start).
+        # SourceMountId and syscalls::fsopen, likewise (startup_window_test's
+        # refused starts).
+        "-Wl,--wrap=_ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE",
         "-Wl,--wrap=_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_" +
         "11char_traitsIcEEEEj",
     ],

@@ -3,13 +3,13 @@
 #define TOOLS_TRACE_VALIDATE_H_
 
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 #include "re2/re2.h"
 
@@ -156,7 +156,7 @@ struct TraceSplit {
   // For each of `ends`, the events of its trace before that line.
   std::vector<int64_t> end_events;
   // By the module that checks the kind ("Trace", "RevalTrace", ...).
-  std::map<std::string, KindLines> kinds;
+  absl::btree_map<std::string, KindLines> kinds;
   // What the lines break that the recorder promises, each a failure of the
   // run: a second begin of a trace within one run (the recorder begins a
   // trace once per daemon process; TraceRecorder::DaemonProcess).
@@ -273,7 +273,7 @@ class TraceTally {
   int errors_ = 0;
   int empty_ = 0;
   bool rejected_as_expected_ = false;
-  std::map<std::string, int64_t> coverage_;
+  absl::btree_map<std::string, int64_t> coverage_;
   // By module: what Add saw of its traces.
   struct KindTally {
     int64_t traces = 0;
@@ -283,7 +283,7 @@ class TraceTally {
     int64_t tlc_seconds = 0;
     int64_t states = 0;
   };
-  std::map<std::string, KindTally> kinds_;
+  absl::btree_map<std::string, KindTally> kinds_;
 };
 
 // The pinned numbers of a run that repeats exactly (a UML guest's): the lines

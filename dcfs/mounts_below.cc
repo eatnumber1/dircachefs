@@ -98,6 +98,20 @@ absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source) {
   return ForcedReadOnlyIn(contents, stx.stx_mnt_id);
 }
 
+absl::StatusOr<uint64_t> SourceMountId(const HeldSourceMount &source) {
+  ASSIGN_OR_RETURN(struct statx stx, BackingStatx(source.fd_, "", AT_EMPTY_PATH,
+                                                  STATX_MNT_ID_UNIQUE));
+  // Every kernel dcfs runs on answers it (98d2b4308197, Linux v6.8; the
+  // oldest tested is 6.12): one that did not would be a kernel dcfs
+  // refuses, not one whose instances it cannot tell apart.
+  if ((stx.stx_mask & STATX_MNT_ID_UNIQUE) == 0) {
+    return FailedPreconditionErrorBuilder()
+           << "statx gave no unique mount id (STATX_MNT_ID_UNIQUE, Linux "
+              "6.8) for SOURCE's mount";
+  }
+  return stx.stx_mnt_id;
+}
+
 namespace {
 
 // A layer path as overlayfs keeps the string it was given for lowerdir

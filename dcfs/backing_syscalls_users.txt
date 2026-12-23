@@ -69,6 +69,7 @@
 //test/qemu:helper_mount_fuse_dcfs
 //test/qemu:cache_fs_regime_test_bin
 //test/qemu:chrooted_daemon_test_bin
+//test/qemu:crashed_daemon_test_bin
 //test/qemu:guest_test_bin
 //test/qemu:handle_open_test_bin
 # F3039: the spin-up ratchet's scenario walks and writes a tree through dcfs and its backing filesystem (BackingFstatat, BackingListxattr, BackingSetxattr, BackingRenameat2, BackingMount)

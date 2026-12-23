@@ -32,6 +32,9 @@
 
 #include "dcfs/dir_cache_fs.h"
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
@@ -77,12 +80,10 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
-#include <map>
 #include <memory>
 #include <optional>
 #include <random>
 #include <ranges>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -155,6 +156,7 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/termination_signals.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/cache_vs_backing.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/cost_counter.h"
@@ -186,6 +188,10 @@
 
 namespace dcfs {
 namespace {
+
+// The unique mount id the tests' starts pass as SOURCE's (SourceMountId),
+// one instance of the backing filesystem, unless a test says otherwise.
+constexpr uint64_t kMountId = 1;
 
 // Where __wrap_close appends the backing inode of each descriptor it closes,
 // while a CloseRecorder lives (null: nothing is recorded).
@@ -476,8 +482,8 @@ void RecordArgument(FsIoctlProbe &probe, const void *arg) {
 // Inode numbers every statx reports differently while set: a backing inode
 // number (the key) is reported as another (the value). For backing inode
 // numbers no supported filesystem hands out (>= 2^63).
-std::map<uint64_t, uint64_t> &FakeInodeNumbers() {
-  static auto *fake = new std::map<uint64_t, uint64_t>();
+absl::btree_map<uint64_t, uint64_t> &FakeInodeNumbers() {
+  static auto *fake = new absl::btree_map<uint64_t, uint64_t>();
   return *fake;
 }
 
@@ -570,7 +576,7 @@ struct FaultSweep {
   std::vector<std::string> hooks;  // every hook location reached
   // Since the last hook: where it is, and how many calls of each name.
   std::string at;
-  std::map<std::string, int> seen;
+  absl::btree_map<std::string, int> seen;
   // Injecting: fail `target` with `err`, once.
   std::optional<Site> target;
   int err = 0;
@@ -1426,7 +1432,8 @@ class DirCacheFSTest : public ::testing::Test {
   // `then`, if given, runs in the new process after its Startup, with its
   // Context (its first requests' cache calls).
   // With `dead_connection_lives`, the start finds a FUSE connection of an
-  // earlier run alive (main.cc's LiveDeadConnections).
+  // earlier run alive (main.cc's LiveDeadConnections). SOURCE's mount is
+  // `mount_id_`'s (kMountId unless the test remounted it).
   absl::Status Restart(
       std::string_view boot_id,
       absl::FunctionRef<void(Context &)> then = [](Context &) {},
@@ -1436,8 +1443,8 @@ class DirCacheFSTest : public ::testing::Test {
     // The new process is checked too (step 26.2), and recorded.
     ctx.events = ctx_.events;
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
-    absl::Status started =
-        Startup(ctx, std::move(source), boot_id, dead_connection_lives);
+    absl::Status started = Startup(ctx, std::move(source), boot_id, mount_id_,
+                                   dead_connection_lives);
     if (started.ok()) then(ctx);
     // From here on ctx_ is the dead process's memory, which no longer
     // describes the database the new process recovered (its durable set,
@@ -2234,8 +2241,8 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   // A READDIRPLUS of `dir`: each name with its fuse_entry_out.
-  absl::StatusOr<std::map<std::string, struct fuse_entry_out>> PlusEntries(
-      InodeId dir) {
+  absl::StatusOr<absl::btree_map<std::string, struct fuse_entry_out>>
+  PlusEntries(InodeId dir) {
     // chosen: room for every entry these tests list, as List's.
     constexpr uint32_t kReplyBytes = 64 * 1024;
     struct fuse_read_in in = {};
@@ -2244,7 +2251,7 @@ class DirCacheFSTest : public ::testing::Test {
     AppendBytes(body, in);
     Reply reply = Send(FUSE_READDIRPLUS, static_cast<uint64_t>(dir), body);
     if (reply.error != 0) return ErrnoToStatus(-reply.error, "readdirplus");
-    std::map<std::string, struct fuse_entry_out> entries;
+    absl::btree_map<std::string, struct fuse_entry_out> entries;
     const std::string &p = reply.payload;
     for (size_t pos = 0; pos + FUSE_NAME_OFFSET_DIRENTPLUS <= p.size();) {
       struct fuse_direntplus d{};
@@ -2279,6 +2286,9 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   std::string source_;
+  // The unique mount id of SOURCE's mount the next Restart passes: a test
+  // that changes it stands for an unmount and a mount of the backing.
+  uint64_t mount_id_ = kMountId;
   sqlite3::Connection db_;
   MountFds mounts_;
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
@@ -2404,7 +2414,7 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   static inline DirCacheFSTest *current_ = nullptr;
-  std::map<uint64_t, Reply> replies_;
+  absl::btree_map<uint64_t, Reply> replies_;
   uint64_t next_unique_ = 1;
 
  protected:
@@ -2708,8 +2718,7 @@ TEST_F(DirCacheFSTest, ARowParentOfInsertsIsBornDirty) {
   ASSERT_THAT(List(b, /*plus=*/false), IsOkAndHolds(Contains("..")));
   ASSERT_OK_AND_ASSIGN(InodeId new_a, Id("a"));
   EXPECT_NE(new_a, a);
-  EXPECT_THAT(ListDirty(ctx_, /*mutations_only=*/true),
-              IsOkAndHolds(Contains(new_a)));
+  EXPECT_THAT(HasMutationMark(ctx_, new_a), IsOkAndHolds(true));
 }
 
 // The other side: while a mutation of the directory is in flight, its
@@ -3826,7 +3835,7 @@ TEST_F(DirCacheFSTest, StartupAfterACrashForgetsUnnamedRows) {
   // The daemon "crashes": no release; the next start finds an unclean
   // shutdown.
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
-  ASSERT_THAT(StartRun(ctx_, "boot"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(GetAttr(ctx_, named), IsOk());
@@ -4274,7 +4283,7 @@ TEST_F(DirCacheFSTest, StartupGoesOnIfTheUnnamedRowSweepFails) {
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
                        "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
               IsOk());
-  EXPECT_THAT(StartRun(ctx_, "boot"), IsOk());
+  EXPECT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
   ASSERT_THAT(db_.Exec("DROP TRIGGER no_delete"), IsOk());
   EXPECT_THAT(GetAttr(ctx_, tmp.id), IsOk());  // Left for next time.
 }
@@ -4983,10 +4992,10 @@ TEST_F(DirCacheFSTest, AShutdownWhoseCallerCannotBeReadRepliesTheReadsError) {
 
 // F1442: a stop of the backing filesystem through dcfs (its FS_IOC_SHUTDOWN,
 // which the probe answers: nothing is stopped), after a mkdir whose row is
-// dirty; then the clean shutdown, whose sync point fails (the source reads
-// as read-only, as a stopped one makes SyncfsMadeDurable fail), and the next
-// start. Trace validation follows it through formal/Trace.tla's
-// T_BackingStop, T_StopSyncFails, T_ExitedUnclean and T_Restart.
+// dirty; then the clean shutdown (the source reads as read-only, as a
+// stopped one makes SyncfsMadeDurable fail, and the stop does not look), and
+// the next start. Trace validation follows it through formal/Trace.tla's
+// T_BackingStop, T_StopFlag and T_Restart.
 TEST_F(DirCacheFSTest, TraceScenarioBackingStop) {
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
@@ -4998,9 +5007,13 @@ TEST_F(DirCacheFSTest, TraceScenarioBackingStop) {
     uint32_t flag = kShutdownNologflush;
     ASSERT_EQ(IoctlResult(ShutdownIoctl(kRootInode, &flag, FUSE_IOCTL_DIR)), 0);
   }
+  // The stop looks at nothing of the backing: clean (Trace.tla's StopFlag).
+  // The start after the administrator's remount is over another instance
+  // (a new unique mount id: RemountRestart), so it recovers.
   StatvfsReadOnly() = true;
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(FinishRun(ctx_), IsOk());
   StatvfsReadOnly() = false;
+  mount_id_ = kMountId + 1;
   ASSERT_THAT(Restart("boot"), IsOk());
 }
 
@@ -5551,7 +5564,7 @@ TEST_F(DirCacheFSTest, ACreateWhoseProbeFailsRepliesEexistAndDropsItsParent) {
 // of its own, which moves the same inode's access time as a passthrough read
 // would.
 
-// Sets path's atime and mtime (seconds before now).
+// Sets path's atime and mtime (seconds before now), a symlink's own.
 void SetTimes(const std::string &path, int64_t atime_ago, int64_t mtime_ago) {
   ASSERT_OK_AND_ASSIGN(struct timespec now,
                        syscalls::clock_gettime(CLOCK_REALTIME));
@@ -5559,7 +5572,9 @@ void SetTimes(const std::string &path, int64_t atime_ago, int64_t mtime_ago) {
       {.tv_sec = now.tv_sec - atime_ago, .tv_nsec = 0},
       {.tv_sec = now.tv_sec - mtime_ago, .tv_nsec = 0},
   };
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), path, times, 0), IsOk()) << path;
+  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), path, times, AT_SYMLINK_NOFOLLOW),
+              IsOk())
+      << path;
 }
 
 // How old MakeOldFileAt makes a file's access and modification times: more
@@ -5602,6 +5617,46 @@ auto SharedFileCounting(int refs, int writable_refs) {
       AllOf(Field(&Bookkeeping::SharedFile::refs, refs),
             Field(&Bookkeeping::SharedFile::writable_refs, writable_refs)));
 }
+
+// Counts every backing call announced (ProtocolEvents::BackingCall): each is
+// a call that can reach the backing device.
+class BackingCalls final : public ProtocolEvents {
+ public:
+  void BackingCall(Context & /*ctx*/, std::string_view what,
+                   absl::SourceLocation /*loc*/) override {
+    calls.emplace_back(what);
+  }
+  std::vector<std::string> calls;
+};
+
+// Whether inode `id`'s attributes are known in the cache at the end of a
+// start's probe (RecoveryDone), before anything the start reads after it.
+class AttrsAtTheProbesEnd final : public ProtocolEvents {
+ public:
+  explicit AttrsAtTheProbesEnd(InodeId id) : id_(id) {}
+  void RecoveryDone(Context &ctx) override {
+    absl::StatusOr<CachedAttr> attr = GetAttr(ctx, id_);
+    valid = attr.ok() && attr->valid;
+  }
+  std::optional<bool> valid;
+
+ private:
+  InodeId id_;
+};
+
+// Whether directory `dir`'s listing is complete in the cache at the end of
+// a start's probe (RecoveryDone), before the start's re-read.
+class ListedAtTheProbesEnd final : public ProtocolEvents {
+ public:
+  explicit ListedAtTheProbesEnd(InodeId dir) : dir_(dir) {}
+  void RecoveryDone(Context &ctx) override {
+    listed = ChildrenComplete(ctx, dir_).value_or(true);
+  }
+  std::optional<bool> listed;
+
+ private:
+  InodeId dir_;
+};
 
 class AtimeTest : public DirCacheFSTest {
  protected:
@@ -6038,8 +6093,8 @@ TEST_F(AtimeTest, AHoldWhoseRowTheWriterCouldNotWriteKeepsItsDirtyRow) {
   EXPECT_EQ(Release(f, ro_fh).error, 0);
 }
 
-// The same hold at a stop, its row still refused: the stop keeps the
-// mutation's dirty row through its last sync point, so the shutdown is
+// The same hold at a stop, its row still refused: the mutation's dirty row
+// has no held row beside it (Context::unmarked_holds), so the shutdown is
 // not recorded clean and the next start forgets the file's attributes
 // (the dead mount's reader may still move its access time).
 TEST_F(AtimeTest, AHoldWithNoRowKeepsItsDirtyRowThroughTheStop) {
@@ -6056,7 +6111,7 @@ TEST_F(AtimeTest, AHoldWithNoRowKeepsItsDirtyRowThroughTheStop) {
               IsOk());
   ASSERT_EQ(Release(f, rw_fh).error, 0);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
-  // Not clean: dirty rows remain (FinishRun says so).
+  // Not clean: a hold outlives the stop (FinishRun says so).
   EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
   EXPECT_THAT(Dirty(), Contains(f));
@@ -6285,7 +6340,7 @@ TEST_F(AtimeTest, ALastReleaseAfterASetattrWhileHeldIsNotClean) {
 // access time, not yet on disk) keeps that row dirty: the clean release
 // leaves the row as it was, its mark included. A crash and a power loss
 // that puts the access time back then find the row dirty, so the start
-// forgets it.
+// forgets it and reads the backing's.
 TEST_F(AtimeTest, ACleanReleaseKeepsTheRowsOwnMark) {
   MakeOldFile();
   Start();
@@ -6307,8 +6362,7 @@ TEST_F(AtimeTest, ACleanReleaseKeepsTheRowsOwnMark) {
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
   ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("f"), times, 0), IsOk());
   ASSERT_THAT(Restart("boot"), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
+  EXPECT_EQ(CachedAtime(f), before);
 }
 
 // A cold open whose fill ran beside a mutation (its phase 1, begun and
@@ -6577,7 +6631,8 @@ TEST_F(AtimeTest, AFillWhileHeldRecordsNothingCurrent) {
 // A power loss after a read and its release: the cache recorded the new
 // access time, the backing filesystem lost its lazy write-back of it (put
 // back here by hand, as the disk would have it). The recorded row is dirty,
-// so the restart forgets it and serves the backing filesystem's value.
+// so the restart forgets it, reads the backing filesystem's value again and
+// serves that.
 TEST_F(AtimeTest, PowerLossAfterAReadServesTheBackingsAtime) {
   MakeOldFile();
   Start();
@@ -6594,12 +6649,7 @@ TEST_F(AtimeTest, PowerLossAfterAReadServesTheBackingsAtime) {
   ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("f"), times, 0), IsOk());
 
   ASSERT_THAT(Restart("boot"), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid)
-      << "recovered: to be read again from the backing filesystem, which has "
-      << before << "; the row says "
-      << (attr.times.has_value() ? absl::FormatTime(attr.times->atime)
-                                 : "no times");
+  EXPECT_EQ(CachedAtime(f), before);
 }
 
 // A last release whose statx fails (the RELEASE still succeeds) ends the
@@ -6679,7 +6729,8 @@ TEST_F(AtimeTest, ALastReleaseWhoseRecordFailsLeavesTheAttributesUnknown) {
 // a statx by handle, recorded as the last release would have, current but
 // dirty (atime only), since it is not what the open copied
 // (known_bugs/late_close_always_clean). A power loss that then loses the
-// backing's write-back finds the row dirty, so the next start forgets it.
+// backing's write-back finds the row dirty, so the next start forgets it and
+// reads the backing's.
 TEST_F(AtimeTest, AHoldACrashEndedIsClosedDirtyAfterARead) {
   MakeOldFile();
   Start();
@@ -6704,8 +6755,7 @@ TEST_F(AtimeTest, AHoldACrashEndedIsClosedDirtyAfterARead) {
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
   ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("f"), times, 0), IsOk());
   ASSERT_THAT(Restart("boot2"), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
+  EXPECT_EQ(CachedAtime(f), before);
 }
 
 // The same crash with nothing read while the file was held: the late
@@ -6729,11 +6779,11 @@ TEST_F(AtimeTest, AHoldACrashEndedIsClosedCleanWhenNothingChanged) {
 // After a power loss (the boot id changed) the backing's state is all on
 // its disk, so nothing a hold left can be undone by a later loss: the
 // late close ends the hold with the attributes unknown and no dirty mark,
-// and reads nothing of the backing for it (a disk read per held file at
-// a start nobody asked attributes of; the first fill reads them). The
-// start of the same database just after, with no hold left, makes as
-// many backing calls.
-TEST_F(AtimeTest, AHoldAPowerLossEndedIsClosedUnknownAndCleanWithNoRead) {
+// and reads nothing of the backing. The start's re-read then makes the
+// attributes known, once, while the disk is up, so that the first stat of
+// a file that was open at the power loss does not wake it: the row stays
+// clean, and it is the start's only open by handle.
+TEST_F(AtimeTest, AHoldAPowerLossEndedIsClosedCleanAndReadAgainOnce) {
   MakeOldFile();
   Start();
   ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
@@ -6742,17 +6792,19 @@ TEST_F(AtimeTest, AHoldAPowerLossEndedIsClosedUnknownAndCleanWithNoRead) {
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   ReadBacking(Path("f"));
-  counter_.Reset();
+  ASSERT_THAT(Dirty(), IsEmpty());
+  AttrsAtTheProbesEnd at_probe(f);
+  BackingCalls start;
+  observers_->Add(&at_probe);
+  observers_->Add(&start);
   ASSERT_THAT(Restart("boot2"), IsOk());
-  int64_t with_hold = counter_.counts().backing_calls;
+  observers_->Remove(&start);
+  observers_->Remove(&at_probe);
+  EXPECT_THAT(at_probe.valid, Optional(false));
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(Dirty(), Not(Contains(f)));
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
-  observers_->Add(&counter_);
-  counter_.Reset();
-  ASSERT_THAT(Restart("boot3"), IsOk());
-  EXPECT_EQ(with_hold, counter_.counts().backing_calls);
+  EXPECT_THAT(Dirty(), IsEmpty());
+  EXPECT_EQ(absl::c_count(start.calls, "open_by_handle_at"), 1);
+  EXPECT_EQ(CachedAtime(f), BackingAtime(Path("f")));
 }
 
 // A start whose late close fails (here its end of the hold is refused)
@@ -6821,7 +6873,8 @@ TEST_F(AtimeTest, ALateCloseOfAFileGoneSinceMarksNothing) {
 
 // A late close whose statx fails otherwise (EIO): the attributes stay
 // unknown, the row is marked dirty (atime only: the reads' access time is
-// unknown, and may not be durable), and the hold ends.
+// unknown, and may not be durable), and the hold ends. (The start's re-read
+// may then read them.)
 TEST_F(AtimeTest, ALateCloseWhoseStatxFailsMarksTheRowUnknown) {
   MakeOldFile();
   Start();
@@ -6829,13 +6882,15 @@ TEST_F(AtimeTest, ALateCloseWhoseStatxFailsMarksTheRowUnknown) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
+  AttrsAtTheProbesEnd at_probe(f);
+  observers_->Add(&at_probe);
   StatxFailure() = EIO;
   ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&at_probe);
   EXPECT_EQ(StatxFailure(), 0) << "no statx";
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(Dirty(), Contains(f));
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
+  EXPECT_THAT(at_probe.valid, Optional(false));
 }
 
 // A copy the late close cannot read (its held_inodes row corrupt) is no
@@ -6969,6 +7024,24 @@ class AllLogCapture : public absl::LogSink {
   std::vector<std::pair<absl::LogSeverity, std::string>> lines;
 };
 
+// An unlinked file held for reading at a crash: its row is swept at the
+// start (ForgetUnnamedRows), so the re-read has nothing of it to read, and
+// that is no failure.
+TEST_F(AtimeTest, ARemovedFileHeldAtAPowerLossIsNotReadAgain) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(HeldRow(f), IsOkAndHolds(Ne(std::nullopt)));
+  AllLogCapture log;
+  ASSERT_THAT(Restart("boot2"), IsOk());
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not re-read"), 0);
+}
+
 // Option 1 (row F1630; formal/dcfs_steps.tla): FUSE connections of earlier
 // runs that outlive them. A directory of the test's own stands for dcfs's
 // fusectl mount: a connection lives while its entry, named by its number,
@@ -7022,7 +7095,7 @@ class DeadConnectionTest : public AtimeTest {
     ASSERT_OK_AND_ASSIGN(DeviceId device, GetSourceDeviceId(db_));
     ctx_.mounts.Erase(device);
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-    ASSERT_THAT(Startup(ctx_, std::move(source), boot_id,
+    ASSERT_THAT(Startup(ctx_, std::move(source), boot_id, kMountId,
                         /*dead_connection_lives=*/!connections.empty()),
                 IsOk());
     ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
@@ -7047,6 +7120,18 @@ class DeadConnectionTest : public AtimeTest {
   std::string connections_path_;
   FileDescriptor connections_;
 };
+
+// The same start with nothing dirty: keeping the file makes its name
+// unknown, and the re-read resolves it, so that the next `ls` lists nothing
+// of the backing. The attributes stay unknown while the reader lives.
+TEST_F(DeadConnectionTest, TheStartResolvesTheNameOfAFileKeptForAReader) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "f"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
+  EXPECT_THAT(GetAttr(ctx_, f), IsOkAndHolds(Field(&CachedAttr::valid, false)));
+}
 
 // A connection of an earlier run lives at the start: a file held when that
 // run ended may be read or written through the dead mount at any moment,
@@ -7089,6 +7174,12 @@ TEST_F(DeadConnectionTest, TheStartHoldsAWritersFile) {
                   [&](Context &ctx) {
                     EXPECT_THAT(ctx.dead_held, Contains(f));
                     EXPECT_THAT(ctx.dead_held, Not(Contains(kRootInode)));
+                    // The re-read leaves it alone: the dead mount may write
+                    // it after any read.
+                    EXPECT_THAT(GetAttr(ctx, f),
+                                IsOkAndHolds(Field(&CachedAttr::valid, false)));
+                    EXPECT_THAT(GetAttr(ctx, kRootInode),
+                                IsOkAndHolds(Field(&CachedAttr::valid, true)));
                   },
                   /*dead_connection_lives=*/true),
               IsOk());
@@ -7129,6 +7220,16 @@ TEST_F(DeadConnectionTest, ASyncPointKeepsAKeptFilesRow) {
   ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
   EXPECT_THAT(Dirty(), Contains(f));
+}
+
+// Nor is this run's stop clean while it keeps one: the dead mount may write
+// it after the stop, and only an unclean stop makes the next start forget it
+// (dcfs_steps.tla, StopKeepsF).
+TEST_F(DeadConnectionTest, AStopThatKeepsAFileIsNotClean) {
+  MakeOldFile();
+  ASSERT_THAT(KeepAHeldFile(), IsOk());
+  EXPECT_THAT(FinishRun(ctx_), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
 
 // No xattr of a kept file is recorded: a write through the dead mount
@@ -7359,7 +7460,7 @@ TEST_F(DeadConnectionTest, AFileThisRunHoldsAtTheGoingEndsAtItsRelease) {
 }
 
 // A stop with a writer left keeps the file's mutation row beside its
-// held_inodes row (formal/dcfs_steps.tla, StopClear's StopKeepsF): the
+// held_inodes row (formal/dcfs_steps.tla, StopKeepsF): the
 // dead mount may still write, so the stop is not clean
 // (known_bugs/stop_clears_writer_row).
 TEST_F(DeadConnectionTest, TheStopKeepsAWritersRow) {
@@ -7463,7 +7564,8 @@ TEST_F(AtimeTest, AnOpenForReadingWhoseHoldFailsGivesBackItsId) {
 // with its attributes unknown (MayStoreUnseen covers the held file:
 // formal/dcfs_base.tla, FAttrs) and its held_inodes row, with no copy, in
 // the same transaction: a crash then leaves the start the hold to end, so
-// a refresh after it is dirty and a power loss after that forgets it.
+// a refresh after it is dirty, and the start after a power loss reads the
+// backing's access time again.
 TEST_F(AtimeTest, ARemovedFileHeldForReadingThatIsLinkedGetsItsHold) {
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
@@ -7493,8 +7595,7 @@ TEST_F(AtimeTest, ARemovedFileHeldForReadingThatIsLinkedGetsItsHold) {
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
   ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("named"), times, 0), IsOk());
   ASSERT_THAT(Restart("boot2"), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, tmp.id));
-  EXPECT_FALSE(after.valid);
+  EXPECT_EQ(CachedAtime(tmp.id), before);
 }
 
 // A relinked file held for reading gets its hold's row (above) as an
@@ -7731,17 +7832,21 @@ TEST_F(AtimeTest, TheStartKeepsAHeldFilesMutationRow) {
   };
   ASSERT_OK_AND_ASSIGN(auto before, row());
   ASSERT_EQ(before.first, 0) << "a mutation's row";
+  AttrsAtTheProbesEnd at_probe(f);
+  observers_->Add(&at_probe);
   ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&at_probe);
   EXPECT_THAT(row(), IsOkAndHolds(before));
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  // Nothing recorded: the recovery's unknown row stands.
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
+  // Nothing recorded by the late close: the recovery's unknown row stands
+  // to the probe's end (the start's re-read reads it after).
+  EXPECT_THAT(at_probe.valid, ::testing::Optional(false));
 }
 
 // After a crash, an atime-only row (a file only read) makes its attributes
 // unknown and nothing else: its names, xattrs and the listing it is in
-// stay, and the start does not probe it.
+// stay, and the start does not probe it. The start's re-read then reads the
+// attributes again.
 TEST_F(AtimeTest, RecoveryOfAnAtimeOnlyRowForgetsOnlyItsAttributes) {
   MakeOldFile();
   const uint8_t v[] = {'v'};
@@ -7755,9 +7860,12 @@ TEST_F(AtimeTest, RecoveryOfAnAtimeOnlyRowForgetsOnlyItsAttributes) {
   ReadBacking(Path("f"));
   ASSERT_EQ(Release(f, fh).error, 0);
   ASSERT_THAT(Dirty(), ElementsAre(f));
+  AttrsAtTheProbesEnd at_probe(f);
+  observers_->Add(&at_probe);
   ASSERT_THAT(Restart("boot"), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
+  observers_->Remove(&at_probe);
+  EXPECT_THAT(at_probe.valid, ::testing::Optional(false));
+  EXPECT_THAT(GetAttr(ctx_, f), IsOkAndHolds(Field(&CachedAttr::valid, true)));
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)))
       << "its name";
@@ -9115,6 +9223,27 @@ TEST_F(DirCacheFSTest, DestroyAfterAnUnrecordedRelinkGivesItsRowBack) {
   EXPECT_FALSE(attr.valid);
 }
 
+// The same DESTROY with the object's probe failing: no row (its NFS handles
+// get ESTALE), said at ERROR.
+TEST_F(DirCacheFSTest, DestroyThatCannotProbeAnUnrecordedRelinkSaysSo) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  AllLogCapture log;
+  NameToHandleFailure() = EIO;
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_EQ(NameToHandleFailure(), 0) << "no probe";
+  EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
+              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kError, "could not record, and no row"), 1)
+      << log.Dump();
+}
+
 // A removed object (an O_TMPFILE file whose last open went) opened for
 // writing again through a descriptor that pinned it, and linked while that
 // writer is open: a write after the link is what a stat by the new name
@@ -10249,6 +10378,32 @@ TEST_F(DirCacheFSTest, RecoveryCountsARowWhoseObjectIsGone) {
       << "the probe reports the row as gone";
 }
 
+// A recovered row the start's sweep already took (an unlinked file whose
+// last release never came: ForgetUnnamedRows) is not probed: it is neither
+// gone nor a failure in the summary.
+TEST_F(DirCacheFSTest, RecoveryDoesNotProbeARowTheSweepTook) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_THAT(Dirty(), Contains(f));
+  LifetimeSteps steps;
+  observers_->Add(&steps);
+  AllLogCapture capture;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&steps);
+  EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
+                          "recovery: probed 2 recovered rows, 0 gone, 0 "
+                          "could not be probed"),
+            1)
+      << capture.Dump();
+  EXPECT_THAT(steps.steps,
+              Not(Contains(::testing::Pair(LifetimeStep::kProbed, 1u))));
+}
+
 // A row that cannot be probed (here its deletion fails) is an ERROR of its
 // own and counts in the summary.
 TEST_F(DirCacheFSTest, RecoveryCountsTheRowsItCouldNotProbe) {
@@ -10445,6 +10600,62 @@ class SyncfsCount : public ProtocolEvents {
   void SyncfsStarting(Context & /*ctx*/) override { ++count; }
   int count = 0;
 };
+
+// The rows a clean stop leaves, carried by the next start on the same boot
+// and instance, drive a sync point as any row does, at the first request
+// once they are older than the kernel's expiry for their kind, their age
+// counted from the start (formal/durability.tla, StopAndCarry): no sooner,
+// so that a restart never spins the disk up early, and then, so that no
+// row outlives a run longer than its expiry.
+TEST_F(ClockTest, CarriedRowsAreSyncedAnExpiryAfterTheStart) {
+  constexpr absl::Duration kExpiry = absl::Seconds(30);
+  constexpr absl::Duration kAtimeExpiry = absl::Hours(12);
+  ctx_.writeback.expiry = kExpiry;
+  ctx_.writeback.atime_expiry = kAtimeExpiry;
+  MakeOldFileAt(Path("f"));
+  Start();
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), testing::IsEmpty());
+  SyncfsCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
+
+  // A mutation's row, nearly due when the daemon stops.
+  ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
+  clock_.AdvanceTime(kExpiry - absl::Seconds(1));
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(Dirty(), Contains(kRootInode));
+  clock_.AdvanceTime(kExpiry - absl::Seconds(1));
+  Tick();
+  EXPECT_EQ(syncs.count, 0) << "before an expiry from the start";
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  EXPECT_EQ(syncs.count, 1) << "at the first request after it";
+  EXPECT_THAT(Dirty(), testing::IsEmpty());
+
+  // An access time's row alone waits for the dirtytime expiry.
+  {
+    auto [open, fh] = Open(f, O_RDONLY);
+    ASSERT_EQ(open.error, 0);
+    ReadBacking(Path("f"));
+    ASSERT_EQ(Release(f, fh).error, 0);
+  }
+  ASSERT_THAT(Dirty(), Contains(f));
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  clock_.AdvanceTime(kAtimeExpiry - absl::Seconds(1));
+  Tick();
+  EXPECT_EQ(syncs.count, 1) << "before the dirtytime expiry";
+  EXPECT_THAT(Dirty(), Contains(f));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  EXPECT_EQ(syncs.count, 2);
+  EXPECT_THAT(Dirty(), testing::IsEmpty());
+}
 
 // The kernel's default expiry, and a period the kernel's settings may change
 // to (ClockTest's own is the kernel's default, 5 s).
@@ -11306,7 +11517,7 @@ TEST_F(DirCacheFSTest, HeldDescriptorsAreClosed) {
   WriteFile(Path("g"));
   WriteFile(Path("h"));
   Start();
-  std::map<std::string, InodeId> ids;
+  absl::btree_map<std::string, InodeId> ids;
   for (const char *name : {"f", "g", "h"}) {
     auto [reply, entry] = Lookup(kRootInode, name);
     ASSERT_EQ(reply.error, 0);
@@ -12213,7 +12424,7 @@ TEST_F(DirCacheFSTest, AStubsPinGoesOnceAListingFindsItGone) {
   FakeSubvolume("b");
   ASSERT_THAT(List(kRootInode, false), IsOk());
   int base = OpenFdCount();
-  std::map<std::string, InodeId> stubs;
+  absl::btree_map<std::string, InodeId> stubs;
   for (std::string_view name : {"a", "b"}) {
     auto [lookup, entry] = Lookup(kRootInode, name);
     ASSERT_EQ(lookup.error, 0);
@@ -13193,9 +13404,12 @@ TEST_F(DirCacheFSTest, DestroyLetsGoOfEveryNodeid) {
   WriteFile(Path("f"));
   WriteFile(Path("g"));
   Start();
-  // A running daemon's flag (StartRun clears it): the trace begins in a
-  // run, which FinishRun ends.
+  // A running daemon's flag (StartRun clears it), boot and instance (it
+  // records them): the trace begins in a run, which FinishRun ends, and the
+  // start after it, on the same boot and instance, carries the dirty rows.
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
   StartTrace();
   auto [lf, ef] = Lookup(kRootInode, "f");
   ASSERT_EQ(lf.error, 0);
@@ -13209,7 +13423,7 @@ TEST_F(DirCacheFSTest, DestroyLetsGoOfEveryNodeid) {
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  ASSERT_THAT(StartRun(ctx_, "boot"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
 }
 
@@ -13287,8 +13501,7 @@ TEST_F(DirCacheFSTest, ARowAFillInsertsAfterAFailedPhase3IsBornDirty) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId id = static_cast<InodeId>(entry.nodeid);
-  EXPECT_THAT(ListDirty(ctx_, /*mutations_only=*/true),
-              IsOkAndHolds(Contains(id)));
+  EXPECT_THAT(HasMutationMark(ctx_, id), IsOkAndHolds(true));
 
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), AT_REMOVEDIR), IsOk());
   ASSERT_THAT(Restart("another boot"), IsOk());
@@ -13317,8 +13530,7 @@ TEST_F(DirCacheFSTest, ARowAFillInsertsAfterACrashBeforePhase3IsBornDirty) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId id = static_cast<InodeId>(entry.nodeid);
-  EXPECT_THAT(ListDirty(ctx_, /*mutations_only=*/true),
-              IsOkAndHolds(Contains(id)));
+  EXPECT_THAT(HasMutationMark(ctx_, id), IsOkAndHolds(true));
 
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   ASSERT_THAT(Restart("another boot"), IsOk());
@@ -13718,8 +13930,7 @@ TEST_F(DirCacheFSTest, AListedRowIsBornDirtyOnlyUnderAMarkedDirectory) {
   ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
   ASSERT_THAT(List(d, /*plus=*/true), IsOkAndHolds(Contains("g")));
   ASSERT_OK_AND_ASSIGN(InodeId g, Id("g", d));
-  EXPECT_THAT(ListDirty(ctx_, /*mutations_only=*/true),
-              IsOkAndHolds(Contains(g)));
+  EXPECT_THAT(HasMutationMark(ctx_, g), IsOkAndHolds(true));
 
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
   ASSERT_THAT(Dirty(), ::testing::IsEmpty());
@@ -13770,9 +13981,10 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
+  // The start's re-read listed the root again, as the backing has it.
+  EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "g"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   // Still dirty until a sync point: the unlink may not be durable yet.
   EXPECT_THAT(ListDirty(ctx_),
               IsOkAndHolds(::testing::IsSupersetOf({kRootInode, f})));
@@ -13816,16 +14028,531 @@ TEST_F(DirCacheFSTest, CleanStartSweepsTheRowOfAFileOpenAtDestroy) {
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  ASSERT_THAT(StartRun(ctx_, "boot"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
 
+// Matches a StartRun that recovered the mutation's rows `inodes` matches.
+template <typename Inodes>
+auto Recovers(Inodes inodes) {
+  return IsOkAndHolds(Field(&RowsToRecover::mutated, inodes));
+}
+
+// The stop and the start in the stop's tests below: a mkdir's rows dirty
+// (beside a symlink, "link", whose row is clean), then an orderly stop.
+class StopStartTest : public DirCacheFSTest {
+ protected:
+  void SetUp() override {
+    DirCacheFSTest::SetUp();
+    ASSERT_THAT(BackingSymlinkat("new", DirFd::Cwd(), Path("link")), IsOk());
+    Start();
+    // A running daemon, started on boot "boot" over SOURCE's mount
+    // kMountId (what its StartRun recorded).
+    ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+    ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+    // The kernel looks a name up before it makes it, which lists the root.
+    ASSERT_EQ(Lookup(kRootInode, "new").second.nodeid, 0u);
+    ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
+    ASSERT_OK_AND_ASSIGN(new_, Id("new"));
+    ASSERT_THAT(Dirty(), Contains(kRootInode));
+    EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  }
+
+  // Whether the root's listing still answers "new" from the cache alone.
+  bool NewIsKnown() {
+    absl::StatusOr<LookupResult> found = CachedLookup(ctx_, kRootInode, "new");
+    return found.ok() && found->kind == LookupResult::Kind::kFound;
+  }
+
+  // What the cache of a new process knows of the root and "new" after its
+  // start: what a walk would serve without a backing read.
+  struct RereadState {
+    bool new_known = false;
+    bool root_listed = false;
+    bool root_valid = false;
+    bool root_xattrs = false;
+    bool new_xattrs = false;
+    bool new_valid = false;
+    bool new_listed = false;
+  };
+  RereadState Reread(Context &ctx) const {
+    RereadState state;
+    absl::StatusOr<LookupResult> found = CachedLookup(ctx, kRootInode, "new");
+    state.new_known = found.ok() && found->kind == LookupResult::Kind::kFound &&
+                      found->id == new_;
+    state.root_listed = IsDirComplete(ctx, kRootInode).value_or(false);
+    absl::StatusOr<CachedAttr> root = GetAttr(ctx, kRootInode);
+    state.root_valid = root.ok() && root->valid;
+    absl::StatusOr<CachedAttr> made = GetAttr(ctx, new_);
+    state.new_valid = made.ok() && made->valid;
+    state.new_listed = IsDirComplete(ctx, new_).value_or(false);
+    state.root_xattrs =
+        ListXattrs(ctx, kRootInode).value_or(std::nullopt).has_value();
+    state.new_xattrs = ListXattrs(ctx, new_).value_or(std::nullopt).has_value();
+    return state;
+  }
+
+  // The inode "new" has (SetUp).
+  InodeId new_ = 0;
+
+  // Fails the first statx after the start's probe (RecoveryDone) with EIO.
+  class FailTheFirstStatxAfterTheProbe final : public ProtocolEvents {
+   public:
+    void RecoveryDone(Context & /*ctx*/) override {
+      StatxFailure() = EIO;
+      armed = true;
+    }
+    bool armed = false;
+  };
+};
+
+// The stop makes no call that can reach the backing device (russ,
+// 2026-12-22: "One thing we should optimize around here is avoiding spinups
+// during shutdown"): no syncfs, no fsync, no read. It is clean, and the dirty
+// rows stay as they are.
+TEST_F(StopStartTest, TheStopMakesNoBackingCallAndKeepsTheDirtySet) {
+  BackingCalls stop;
+  ctx_.events = &stop;
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ctx_.events = &NoProtocolEvents();
+  EXPECT_THAT(stop.calls, testing::IsEmpty());
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+  EXPECT_THAT(Dirty(), Contains(kRootInode));
+}
+
+// A start after a clean stop on the same boot over the same instance of
+// the backing filesystem is as if dcfs had never stopped: it forgets nothing,
+// carries the dirty rows as they are, probes nothing and makes no backing
+// call (formal/dcfs_steps.tla, StartTrusts).
+TEST_F(StopStartTest, TheSameBootAndInstanceCarryTheDirtyRows) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  BackingCalls start;
+  ctx_.events = &start;
+  absl::StatusOr<RowsToRecover> recovered = StartRun(ctx_, "boot", kMountId);
+  ctx_.events = &NoProtocolEvents();
+  ASSERT_THAT(recovered, Recovers(IsEmpty()));
+  EXPECT_THAT(start.calls, testing::IsEmpty());
+  EXPECT_TRUE(NewIsKnown());
+  EXPECT_THAT(Dirty(), Contains(kRootInode));
+}
+
+// After a reboot (a new boot id) the rows a clean stop carried are
+// recovered as after a crash: the stop's machine may have lost what they
+// stand for (known_bugs/start_trusts_after_reboot).
+TEST_F(StopStartTest, ANewBootRecoversTheCarriedRows) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  EXPECT_THAT(StartRun(ctx_, "boot2", kMountId),
+              Recovers(Contains(kRootInode)));
+  EXPECT_FALSE(NewIsKnown());
+  EXPECT_THAT(Dirty(), Contains(kRootInode));
+}
+
+// Over another instance of the backing filesystem (a new unique mount id:
+// it was unmounted and mounted again, perhaps after it failed) the carried
+// rows are recovered too (known_bugs/start_trusts_new_instance).
+TEST_F(StopStartTest, AnotherInstanceRecoversTheCarriedRows) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  EXPECT_THAT(StartRun(ctx_, "boot", kMountId + 1),
+              Recovers(Contains(kRootInode)));
+  EXPECT_FALSE(NewIsKnown());
+}
+
+// A start that recovers (here: over another instance of the backing, which
+// was just mounted, so its disk is up) re-reads at once what the recovery
+// forgot: the dirty directory's listing, its attributes and xattrs, so that
+// the first requests after it read nothing from the backing (russ's
+// standing order to minimise spin-ups: a lazy later read is a spin-up).
+TEST_F(StopStartTest, ARecoveringStartRereadsWhatItForgot) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  mount_id_ = kMountId + 1;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  // The database the new process left, read through ctx_.
+  RereadState state = Reread(ctx_);
+  EXPECT_TRUE(state.new_known);
+  EXPECT_TRUE(state.root_listed);
+  EXPECT_TRUE(state.root_xattrs);
+  EXPECT_TRUE(state.new_xattrs);
+  EXPECT_TRUE(state.root_valid);
+  EXPECT_TRUE(state.new_valid);
+  EXPECT_TRUE(state.new_listed);
+}
+
+// A start that trusts its rows (the same boot and instance) re-reads
+// nothing: no listing reaches the backing (its zero device requests are
+// the spin-up ratchet's w38 to w41).
+TEST_F(StopStartTest, ATrustingStartRereadsNothing) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  BackingCalls start;
+  observers_->Add(&start);
+  ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&start);
+  EXPECT_THAT(start.calls, Not(Contains("getdents64")));
+  EXPECT_TRUE(NewIsKnown());
+}
+
+// The re-read is best effort, one row and one part at a time: a read that
+// fails (here the first statx after the probe, the probe of "new" in the
+// root's listing: the root's attributes are InitRoot's) is logged and
+// leaves that part unknown, as the recovery left it, and the rest is read
+// ("new"'s own attributes and listing); nothing is tried again.
+TEST_F(StopStartTest, ARereadThatFailsLeavesThatPartUnknown) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  mount_id_ = kMountId + 1;
+  FailTheFirstStatxAfterTheProbe fail;
+  observers_->Add(&fail);
+  AllLogCapture log;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&fail);
+  StatxFailure() = 0;
+  RereadState state = Reread(ctx_);
+  EXPECT_TRUE(fail.armed);
+  EXPECT_TRUE(state.root_valid);
+  EXPECT_FALSE(state.root_listed);
+  EXPECT_FALSE(state.new_known);
+  EXPECT_TRUE(state.new_valid);
+  EXPECT_TRUE(state.new_listed);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not re-read"), 1);
+}
+
+// The re-read is the daemon's own read, which no user asked for: it lists
+// each directory through a descriptor opened with O_NOATIME, so no access
+// time on the backing moves (xfstests generic/003: a directory's access
+// time must not move on a read-only mount; the backing's results match
+// what its users did). A user's readdir through dcfs is not one of these:
+// AtimeTest.
+TEST_F(StopStartTest, ARecoveringStartsRereadMovesNoAccessTime) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  // Access times older than the modification times, which a listing moves
+  // under relatime as under strictatime (fs/inode.c:relatime_need_update,
+  // Linux v7.3-rc7). That a listing does here is checked on "probe" first.
+  ASSERT_THAT(MakeDirectory(Path("probe")), IsOk());
+  SetTimes(Path("probe"), kOldAtimeAgo, kOldMtimeAgo);
+  absl::Time probe_before = BackingAtime(Path("probe"));
+  ASSERT_THAT(ListDirectory(Path("probe")), IsOk());
+  ASSERT_NE(BackingAtime(Path("probe")), probe_before)
+      << "a listing on this backing filesystem does not move access times";
+  SetTimes(Path("new"), kOldAtimeAgo, kOldMtimeAgo);
+  SetTimes(Path("link"), kOldAtimeAgo, kOldMtimeAgo);
+  SetTimes(Path(""), kOldAtimeAgo, kOldMtimeAgo);
+  absl::Time new_before = BackingAtime(Path("new"));
+  absl::Time link_before = BackingAtime(Path("link"));
+  absl::Time root_before = BackingAtime(Path(""));
+  mount_id_ = kMountId + 1;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  RereadState state = Reread(ctx_);
+  ASSERT_TRUE(state.root_listed);
+  ASSERT_TRUE(state.new_listed);
+  EXPECT_EQ(BackingAtime(Path("new")), new_before);
+  EXPECT_EQ(BackingAtime(Path("")), root_before);
+  // The listing of the root probed "link", whose target the cache still
+  // holds: reading it again would move its access time (fs/stat.c:
+  // do_readlinkat touches it always, Linux v7.3-rc7).
+  EXPECT_EQ(BackingAtime(Path("link")), link_before);
+  ASSERT_OK_AND_ASSIGN(InodeId link, Id("link"));
+  EXPECT_THAT(CachedReadlink(ctx_, link), IsOkAndHolds("new"));
+}
+
+// What a recovering start's re-read asks of the backing: exactly what the
+// recovery forgot. A directory "listed" of kFiles files and a symlink, all
+// of it cached and clean; a test marks rows dirty and calls
+// StartAgainOverAnotherInstance.
+class RereadTest : public DirCacheFSTest {
+ protected:
+  static constexpr size_t kFiles = 8;
+
+  void SetUp() override {
+    DirCacheFSTest::SetUp();
+    ASSERT_THAT(MakeDirectory(Path("listed")), IsOk());
+    for (size_t i = 0; i < kFiles; ++i) {
+      WriteFile(Path(absl::StrCat("listed/f", i)));
+    }
+    ASSERT_THAT(BackingSymlinkat("f0", DirFd::Cwd(), Path("listed/link")),
+                IsOk());
+    Start();
+    // A running daemon, started on boot "boot" over SOURCE's mount
+    // kMountId.
+    ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+    ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+    ASSERT_OK_AND_ASSIGN(listed_, Id("listed"));
+    for (size_t i = 0; i < kFiles; ++i) {
+      ASSERT_OK_AND_ASSIGN(files_[i], Id(absl::StrCat("f", i), listed_));
+    }
+    ASSERT_OK_AND_ASSIGN(link_, Id("link", listed_));
+    ASSERT_THAT(IsDirComplete(ctx_, listed_), IsOkAndHolds(true));
+    ASSERT_THAT(Dirty(), IsEmpty());
+  }
+
+  void MarkMutated(InodeId id) {
+    InodeId ids[] = {id};
+    ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
+  }
+
+  // The daemon stopped, the backing mounted again (a new unique mount id),
+  // and the daemon started, as main.cc starts it; the start's backing calls
+  // are in `start_calls_`.
+  void StartAgainOverAnotherInstance() {
+    EndSession(se_);
+    se_ = nullptr;
+    ASSERT_THAT(FinishRun(ctx_), IsOk());
+    fs_.reset();
+    // A new process's MountFds is empty (Startup registers the source).
+    ASSERT_OK_AND_ASSIGN(DeviceId device, GetSourceDeviceId(db_));
+    ctx_.mounts.Erase(device);
+    ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+    BackingCalls start;
+    observers_->Add(&start);
+    absl::Status started =
+        Startup(ctx_, std::move(source), "boot", ++mount_id_);
+    observers_->Remove(&start);
+    ASSERT_THAT(started, IsOk());
+    start_calls_ = std::move(start.calls);
+    ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+  }
+
+  int64_t StartMade(std::string_view call) const {
+    return absl::c_count(start_calls_, call);
+  }
+
+  // A LOOKUP of `name` in "listed", which must find `id`, and a GETATTR of
+  // it make no backing call.
+  void ExpectNamedAndStattedFromTheCache(std::string_view name, InodeId id) {
+    BackingCalls request;
+    observers_->Add(&request);
+    auto [lookup, entry] = Lookup(listed_, name);
+    EXPECT_EQ(lookup.error, 0);
+    EXPECT_EQ(entry.nodeid, static_cast<uint64_t>(id));
+    EXPECT_EQ(Getattr(id).first.error, 0);
+    observers_->Remove(&request);
+    EXPECT_THAT(request.calls, IsEmpty());
+  }
+
+  InodeId listed_ = 0;
+  std::array<InodeId, kFiles> files_{};
+  InodeId link_ = 0;
+  std::vector<std::string> start_calls_;
+};
+
+// A modified file in a directory whose listing the recovery kept: only the
+// file's own name is unknown, so only it is probed, and the directory is not
+// listed.
+TEST_F(RereadTest, AModifiedFileCostsItsOwnProbe) {
+  MarkMutated(files_[0]);
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(StartMade("ProbeChild"), 1);
+  EXPECT_EQ(StartMade("getdents64"), 0);
+  EXPECT_THAT(IsDirComplete(ctx_, listed_), IsOkAndHolds(true));
+  ExpectNamedAndStattedFromTheCache("f0", files_[0]);
+}
+
+// The probe of a name fills the object's attributes, xattrs and target too:
+// it is not read a second time by its handle, whichever of it and its
+// directory has the smaller inode id (here the object, moved into a newer
+// directory). The opens are the probe of the recovered row
+// (ProbeRecoveredRows) and the directory's own.
+TEST_F(RereadTest, AnObjectReadByItsNameIsNotReadByItsHandleToo) {
+  auto [mkdir, later] = Mkdir(kRootInode, "later");
+  ASSERT_EQ(mkdir.error, 0);
+  ASSERT_LT(link_, later);
+  ASSERT_EQ(Rename(listed_, "link", later, "link").error, 0);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), IsEmpty());
+  MarkMutated(link_);
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(StartMade("open_by_handle_at"), 2);
+  EXPECT_THAT(CachedReadlink(ctx_, link_), IsOkAndHolds("f0"));
+  EXPECT_THAT(ListXattrs(ctx_, link_), IsOkAndHolds(Optional(IsEmpty())));
+  listed_ = later;
+  ExpectNamedAndStattedFromTheCache("link", link_);
+}
+
+// A mutated directory is listed again only if its listing was complete: one
+// that was never listed lost nothing a listing would bring back.
+TEST_F(RereadTest, OnlyADirectoryThatWasListedIsListedAgain) {
+  MarkMutated(listed_);
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(StartMade("getdents64"), 2) << "the entries, then the end";
+  EXPECT_EQ(StartMade("ProbeChild"), kFiles + 2)
+      << "\"listed\" in the root, and all it holds";
+  ExpectNamedAndStattedFromTheCache("f0", files_[0]);
+
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, listed_, false), IsOk());
+  MarkMutated(listed_);
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(StartMade("getdents64"), 0);
+  EXPECT_EQ(StartMade("ProbeChild"), 1) << "\"listed\" in the root";
+  EXPECT_THAT(IsDirComplete(ctx_, listed_), IsOkAndHolds(false));
+  EXPECT_THAT(GetAttr(ctx_, listed_),
+              IsOkAndHolds(Field(&CachedAttr::valid, true)));
+}
+
+// A modified file whose directory was not listed: a lookup of its name would
+// list the directory before the recovery as after it, so the name stays
+// unknown; the file's own attributes are read by its handle, for a holder of
+// that (an NFS client).
+TEST_F(RereadTest, AFileInAnUnlistedDirectoryIsReadByItsHandle) {
+  ASSERT_THAT(MarkDirComplete(ctx_, listed_, false), IsOk());
+  MarkMutated(files_[0]);
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(StartMade("ProbeChild"), 0);
+  EXPECT_EQ(StartMade("getdents64"), 0);
+  EXPECT_THAT(GetAttr(ctx_, files_[0]),
+              IsOkAndHolds(Field(&CachedAttr::valid, true)));
+  EXPECT_THAT(ListXattrs(ctx_, files_[0]), IsOkAndHolds(Optional(IsEmpty())));
+}
+
+// A user's own listing does not read a target the cache holds either.
+TEST_F(RereadTest, AUsersListingLeavesAHeldTargetsAccessTime) {
+  SetTimes(Path("listed/link"), kOldAtimeAgo, kOldMtimeAgo);
+  absl::Time before = BackingAtime(Path("listed/link"));
+  ASSERT_THAT(MarkDirComplete(ctx_, listed_, false), IsOk());
+  ASSERT_THAT(List(listed_, false), IsOkAndHolds(Contains("link")));
+  EXPECT_EQ(BackingAtime(Path("listed/link")), before);
+}
+
+// Rows that stand for an access time alone (a file only read): the recovery
+// forgets their attributes, so the start reads those again, and nothing
+// else.
+TEST_F(RereadTest, AnAccessTimesRowCostsAStatx) {
+  ASSERT_THAT(MarkAtimeDirty(ctx_, files_[0]), IsOk());
+  ASSERT_THAT(MarkAtimeDirty(ctx_, files_[1]), IsOk());
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(StartMade("open_by_handle_at"), 2);
+  EXPECT_EQ(StartMade("ProbeChild"), 0);
+  EXPECT_EQ(StartMade("getdents64"), 0);
+  EXPECT_EQ(StartMade("XattrsOf"), 0);
+  ExpectNamedAndStattedFromTheCache("f0", files_[0]);
+  ExpectNamedAndStattedFromTheCache("f1", files_[1]);
+}
+
+// Rows of both kinds.
+TEST_F(RereadTest, AnAccessTimesRowBesideAMutationsIsReadToo) {
+  ASSERT_THAT(MarkAtimeDirty(ctx_, files_[0]), IsOk());
+  MarkMutated(files_[1]);
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(StartMade("ProbeChild"), 1);
+  EXPECT_EQ(StartMade("getdents64"), 0);
+  ExpectNamedAndStattedFromTheCache("f0", files_[0]);
+  ExpectNamedAndStattedFromTheCache("f1", files_[1]);
+}
+
+// A crash of the daemon alone in a run that changed nothing, over rows
+// carried from an orderly stop: the start carries them again, forgets and
+// probes nothing, and makes no backing call that a start does not always
+// make (the ratchet's start-recovery-carried window; formal/dcfs_steps.tla,
+// CarriedAcross).
+TEST_F(StopStartTest, ACrashOfARunThatWroteNothingRecoversNothing) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  std::vector<InodeId> carried = Dirty();
+  ASSERT_THAT(carried, Contains(kRootInode));
+  // The daemon dies (no FinishRun).
+  BackingCalls start;
+  observers_->Add(&start);
+  ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&start);
+  EXPECT_THAT(start.calls, Not(Contains("getdents64")));
+  EXPECT_THAT(start.calls, Not(Contains("open_by_handle_at")));
+  EXPECT_TRUE(NewIsKnown());
+  EXPECT_THAT(Dirty(), testing::UnorderedElementsAreArray(carried));
+}
+
+// The same crash after the run marked one of the carried objects again
+// (known_bugs/carry_touched_row): that row is recovered, the others are not.
+TEST_F(StopStartTest, ACrashRecoversTheCarriedRowsItsRunTouched) {
+  InodeId made[] = {new_};
+  ASSERT_THAT(MarkDirty(ctx_, made), IsOk());
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(Dirty(), testing::IsSupersetOf({kRootInode, new_}));
+  ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, new_));
+  mutation.End();
+  // The daemon dies.
+  EXPECT_THAT(StartRun(ctx_, "boot", kMountId), Recovers(ElementsAre(new_)));
+  EXPECT_THAT(GetAttr(ctx_, new_),
+              IsOkAndHolds(Field(&CachedAttr::valid, false)));
+  EXPECT_THAT(GetAttr(ctx_, kRootInode),
+              IsOkAndHolds(Field(&CachedAttr::valid, true)));
+}
+
+// The rows of a run that crashed are not carried, however many starts
+// follow it (known_bugs/crash_rows_carried): a crash during a recovery
+// leaves them to the next start.
+TEST_F(StopStartTest, ACrashedRunsRowsAreRecoveredByEveryStart) {
+  constexpr int kCrashes = 3;
+  for (int crash = 0; crash < kCrashes; ++crash) {
+    EXPECT_THAT(StartRun(ctx_, "boot", kMountId),
+                Recovers(Contains(kRootInode)))
+        << "crash " << crash;
+  }
+  // An orderly stop carries them.
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  EXPECT_THAT(StartRun(ctx_, "boot", kMountId), Recovers(IsEmpty()));
+  EXPECT_THAT(StartRun(ctx_, "boot", kMountId), Recovers(IsEmpty()));
+}
+
+// Where the start may trust no row, it carries none, and neither does a
+// start after it: another boot (the machine lost power), another instance of
+// the backing, and a dead connection of an earlier run.
+TEST_F(StopStartTest, ACrashOnAnotherBootOrInstanceCarriesNothing) {
+  struct Start {
+    std::string_view boot;
+    uint64_t mount;
+    bool dead_connection;
+  };
+  for (Start other :
+       {Start{.boot = "boot2", .mount = kMountId, .dead_connection = false},
+        Start{.boot = "boot", .mount = kMountId + 1, .dead_connection = false},
+        Start{.boot = "boot", .mount = kMountId, .dead_connection = true}}) {
+    SCOPED_TRACE(
+        absl::StrCat(other.boot, " ", other.mount, " ", other.dead_connection));
+    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+    ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+    ASSERT_THAT(FinishRun(ctx_), IsOk());
+    ASSERT_THAT(StartRun(ctx_, "boot", kMountId), Recovers(IsEmpty()));
+    EXPECT_THAT(StartRun(ctx_, other.boot, other.mount, other.dead_connection),
+                Recovers(Contains(kRootInode)));
+    EXPECT_THAT(StartRun(ctx_, other.boot, other.mount),
+                Recovers(Contains(kRootInode)));
+  }
+}
+
+// A dead connection of this cache alive at the start: the start recovers
+// (what the dead mount may still change is not told row by row).
+TEST_F(StopStartTest, ALiveDeadConnectionRecoversTheCarriedRows) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  EXPECT_THAT(StartRun(ctx_, "boot", kMountId,
+                       /*dead_connection_lives=*/true),
+              Recovers(Contains(kRootInode)));
+  EXPECT_FALSE(NewIsKnown());
+}
+
+// Stops and starts on one boot and instance carry the rows a run dirtied
+// and add none: the set stays what the last run left until a sync point
+// clears it.
+TEST_F(StopStartTest, StopsAndStartsKeepTheDirtySetAsItWas) {
+  constexpr int kCycles = 5;
+  std::vector<InodeId> dirtied = Dirty();
+  for (int i = 0; i < kCycles; ++i) {
+    ASSERT_THAT(FinishRun(ctx_), IsOk());
+    ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+    EXPECT_THAT(Dirty(), testing::UnorderedElementsAreArray(dirtied))
+        << "cycle " << i;
+  }
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(Dirty(), testing::IsEmpty());
+  EXPECT_TRUE(NewIsKnown());
+}
+
 // A backing filesystem that went read-only during the run (by itself, after
 // an error) answers syncfs with success without making anything durable: a
-// sync point must keep the dirty set, so the run does not end clean (step
-// 11.5, fault_shutdown_test's "ro"). Once it is writable again (in the
-// field: unmounted, checked and mounted again) a sync point clears it.
+// sync point must keep the dirty set (fault_shutdown_test's
+// "ro"), which a start over the instance mounted again recovers
+// (StopStartTest.AnotherInstanceRecoversTheCarriedRows). Once it is
+// writable again a sync point clears it.
 TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingWentReadOnly) {
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
@@ -13837,8 +14564,6 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingWentReadOnly) {
   EXPECT_THAT(synced, StatusIs(absl::StatusCode::kPermissionDenied,
                                HasSubstr("read-only")));
   EXPECT_THAT(Dirty(), Contains(kRootInode));
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
   StatvfsReadOnly() = false;
   EXPECT_THAT(SyncBacking(ctx_), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
@@ -13873,8 +14598,8 @@ TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartClears) {
 // nothing durable, and fails every fsync. Here syncfs is the real one, the
 // Context says the kernel is such a 6.12 whatever the guest runs, and the
 // source's fsync fails as a stopped ext4's does: the sync point must keep the
-// dirty set, so the run does not end clean, and once an fsync succeeds again
-// (in the field: unmounted, checked and mounted again) a sync point clears it.
+// dirty set (which a start over the instance mounted again recovers), and
+// once an fsync succeeds again a sync point clears it.
 TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
   Start();
   ctx_.syncfs_fails_if_stopped = false;
@@ -13886,8 +14611,6 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
   FsyncFailsFor() = source.st_ino;
   EXPECT_THAT(GetErrnoFromStatus(SyncBacking(ctx_)), IsOkAndHolds(EIO));
   EXPECT_THAT(Dirty(), Contains(kRootInode));
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
   FsyncFailsFor() = 0;
   EXPECT_THAT(SyncBacking(ctx_), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
@@ -13920,7 +14643,7 @@ TEST_F(DirCacheFSTest, TmpfileRowGoesAtTheStartAfterACrash) {
   StartTrace();
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
-  ASSERT_THAT(StartRun(ctx_, "boot"), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
   EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
@@ -14200,7 +14923,7 @@ TEST_F(DirCacheFSTest, ADirtyRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 0, 1)"), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 0, 1, 0)"), IsOk());
   ctx_.dirty.any = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -14213,7 +14936,7 @@ TEST_F(DirCacheFSTest, AnAtimeRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 1, 1)"), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 1, 1, 0)"), IsOk());
   ctx_.dirty.atime = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -15421,10 +16144,10 @@ TEST_F(DirCacheFSDeathTest, OpenOlderThanTheRunIsLeftOutUntilReleased) {
   const InodeId f = static_cast<InodeId>(entry.nodeid);
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
-  ASSERT_OK_AND_ASSIGN(std::vector<InodeId> recovered, StartRun(ctx_, "boot"));
+  absl::StatusOr<RowsToRecover> recovered = StartRun(ctx_, "boot", kMountId);
   // Recovered; and taken out of the dirty set, as the first sync point
   // after the start would (the old open is not one of this run's).
-  ASSERT_THAT(recovered, Contains(f));
+  ASSERT_THAT(recovered, Recovers(Contains(f)));
   ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM dirty WHERE inode = ", f)),
               IsOk());
   ASSERT_THAT(Dirty(), Not(Contains(f)));
@@ -15639,7 +16362,7 @@ TEST_F(DirCacheFSTest, AFailedReadOfADirtyRowIsRedoneAtTheNextRequest) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);  // The table is read.
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 0, 1)"), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 0, 1, 0)"), IsOk());
   {
     // The update, as the pages of the table are refused.
     PreadFailsFor() = {DbInode(), WalInode()};
@@ -17188,9 +17911,15 @@ class FailedRestoreTest : public DirCacheFSTest {
     EXPECT_THAT(Dirty(), Contains(pub.id));
     EXPECT_THAT(ChildrenComplete(ctx_, pub.id), IsOkAndHolds(true));
 
-    // The next start recovers it: pub's listing is to be read again.
+    // The next start recovers it: pub's listing is forgotten (at the
+    // probe's end), and read again at once, from the backing (Startup's
+    // re-read).
+    ListedAtTheProbesEnd at_probe(pub.id);
+    observers_->Add(&at_probe);
     ASSERT_THAT(Restart("boot"), IsOk());
-    EXPECT_THAT(ChildrenComplete(ctx_, pub.id), IsOkAndHolds(false));
+    observers_->Remove(&at_probe);
+    EXPECT_THAT(at_probe.listed, ::testing::Optional(false));
+    EXPECT_THAT(ChildrenComplete(ctx_, pub.id), IsOkAndHolds(true));
   }
 };
 
@@ -20111,10 +20840,11 @@ class FaultIteration : public DirCacheFSTest {
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     ctx.events = observers_.get();
     absl::StatusOr<FileDescriptor> source = OpenSource();
-    absl::Status started = !source.ok() ? source.status()
-                           : SetCleanShutdown(db_, false).ok()
-                               ? Startup(ctx, *std::move(source), "boot")
-                               : absl::InternalError("SetCleanShutdown");
+    absl::Status started =
+        !source.ok() ? source.status()
+        : SetCleanShutdown(db_, false).ok()
+            ? Startup(ctx, *std::move(source), "boot", kMountId)
+            : absl::InternalError("SetCleanShutdown");
     if (!started.ok()) {
       found.push_back(absl::StrCat("recovery failed: ", started.ToString()));
     } else if (absl::Status s = checker_->CheckAll(ctx, nullptr); !s.ok()) {
@@ -20800,9 +21530,9 @@ class CrashIteration : public FaultIteration {
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     ctx.events = observers_.get();
     absl::StatusOr<FileDescriptor> source = OpenSource();
-    absl::Status started = source.ok()
-                               ? Startup(ctx, *std::move(source), kCrashBoot)
-                               : source.status();
+    absl::Status started =
+        source.ok() ? Startup(ctx, *std::move(source), kCrashBoot, kMountId)
+                    : source.status();
     if (!started.ok()) {
       found.push_back(absl::StrCat("recovery failed: ", started.ToString()));
     } else {
@@ -20822,7 +21552,9 @@ class CrashIteration : public FaultIteration {
   bool StartWatched(std::string_view workload, bool traced) {
     if (workload == kCrashedStart) return StartAfterACrashWatched();
     Start();
-    if (HasFatalFailure() || !StartRun(ctx_, kCrashBoot).ok()) return false;
+    if (HasFatalFailure() || !StartRun(ctx_, kCrashBoot, kMountId).ok()) {
+      return false;
+    }
     if (traced && !Trace(/*begin=*/true)) return false;
     observers_->Add(&points_);
     return true;
@@ -21170,7 +21902,7 @@ class CrashIteration : public FaultIteration {
     }
     if (*crashed == 0) {
       Start();
-      if (HasFatalFailure() || !StartRun(ctx_, kCrashBoot).ok()) {
+      if (HasFatalFailure() || !StartRun(ctx_, kCrashBoot, kMountId).ok()) {
         syscalls::_exit(kChildSetupFailed);
       }
       for (std::string_view workload :
@@ -21195,7 +21927,8 @@ class CrashIteration : public FaultIteration {
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     ctx.events = observers_.get();
     absl::StatusOr<FileDescriptor> source = OpenSource();
-    return source.ok() && Startup(ctx, *std::move(source), kCrashBoot).ok();
+    return source.ok() &&
+           Startup(ctx, *std::move(source), kCrashBoot, kMountId).ok();
   }
 
   // A block of a file, the bytes a copy moves, a time to set.
@@ -21758,7 +22491,8 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_b = 0},
 };
 
-absl::StatusOr<std::map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
+absl::StatusOr<
+    absl::btree_map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
 ReadTransactionCounts();
 
 // The transactions one operation of `bound`'s class begins: the counts
@@ -21766,7 +22500,7 @@ ReadTransactionCounts();
 // failure).
 int64_t TransactionsPerOperation(const SlopeBound &bound) {
   absl::StatusOr<
-      std::map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
+      absl::btree_map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
       counts = ReadTransactionCounts();
   if (!counts.ok()) {
     ADD_FAILURE() << "transaction_counts.txt: " << counts.status();
@@ -22860,12 +23594,13 @@ std::span<const TransactionCase> TransactionRun::Cases() {
 // line. An error names the line that is not `case transactions commits`
 // or names a case twice (the weakens check reads the same form:
 // tools/weakens_lists.cc:TransactionEntry).
-absl::StatusOr<std::map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
+absl::StatusOr<
+    absl::btree_map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
 ReadTransactionCounts() {
   ASSIGN_OR_RETURN(std::string text,
                    ReadFileToString("/test/data/transaction_counts.txt"));
   constexpr size_t kWords = 3;  // the case and its two counts
-  std::map<std::string, std::pair<int64_t, int64_t>, std::less<>> counts;
+  absl::btree_map<std::string, std::pair<int64_t, int64_t>, std::less<>> counts;
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     if (line.starts_with('#')) continue;
     std::vector<std::string_view> words = absl::StrSplit(line, ' ');
@@ -22883,7 +23618,7 @@ ReadTransactionCounts() {
 
 TEST(TransactionCountTest, EachRequestBeginsTheTransactionsItsCaseCounts) {
   ASSERT_OK_AND_ASSIGN(auto counts, ReadTransactionCounts());
-  std::set<std::string_view> names;
+  absl::btree_set<std::string_view> names;
   for (const TransactionCase &c : TransactionRun::Cases()) {
     EXPECT_TRUE(names.insert(c.name).second) << c.name << " twice";
     TransactionRun run;
@@ -22911,7 +23646,7 @@ TEST(TransactionCountTest, EachRequestBeginsTheTransactionsItsCaseCounts) {
 // INTERRUPT, which reaches no operation (SessionLoop's interruption points
 // read it), and the opcodes dcfs answers ENOSYS (UnsupportedRequest).
 TEST(TransactionCountTest, EveryRequestDcfsServesHasACase) {
-  std::set<size_t> cased;
+  absl::btree_set<size_t> cased;
   for (const TransactionCase &c : TransactionRun::Cases()) {
     cased.insert(c.request);
   }

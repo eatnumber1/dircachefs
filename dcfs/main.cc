@@ -740,12 +740,15 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Before anything reads the cache: after an unclean shutdown, forget
   // whatever the dirty set says a power loss may have made wrong.
   ASSIGN_OR_RETURN(std::string boot_id, ReadBootId());
+  // Which instance of the backing filesystem this run serves: SOURCE's own
+  // mount, held for the run.
+  ASSIGN_OR_RETURN(uint64_t mount_id, SourceMountId(held_source));
   // Row F1630 (option 1): while a FUSE connection of an earlier run lives,
   // the files open when that run ended stay unknown (StartRun keeps them,
   // Context::dead_held), until DirCacheFS sees every such connection gone.
   ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,
                    LiveDeadConnections(db, fusectl));
-  RETURN_IF_ERROR(Startup(ctx, std::move(source_fd), boot_id,
+  RETURN_IF_ERROR(Startup(ctx, std::move(source_fd), boot_id, mount_id,
                           /*dead_connection_lives=*/!dead_connections.empty()));
   RETURN_IF_ERROR(NoteMountpointsInCache(ctx, mountpoints_on_backing));
 
@@ -898,12 +901,12 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Shutdown order matters: the connection ends first, so that nothing can
   // send a request any more (a caller of the mount gets ENOTCONN), then the
   // session (DirCacheFS::Destroy, which keeps the open files' holds), and only
-  // after that the backing filesystems are synced, the WAL checkpointed,
-  // the shutdown marked clean and the cache database closed -- nothing
-  // should still be able to write to it once we start closing it. The mount
-  // stays, dead, until umount: said at INFO after a signal, and at ERROR if
-  // dcfs never served it (its INIT unanswered). A poisoned cache gets no
-  // clean shutdown (DiscardIfPoisoned).
+  // after that the WAL is checkpointed, the shutdown marked clean and the
+  // cache database closed: nothing should still be able to write to it once
+  // we start closing it. The backing filesystem is not synced (FinishRun).
+  // The mount stays, dead, until umount: said at INFO after a signal, and at
+  // ERROR if dcfs never served it (its INIT unanswered). A poisoned cache
+  // gets no clean shutdown (DiscardIfPoisoned).
   AbortConnection(device, request.dirs.dev_null);
   handlers.reset();
   // DirCacheFS::Destroy, if the INIT was answered: end_session's steps,

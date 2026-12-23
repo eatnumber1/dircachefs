@@ -24,7 +24,6 @@
 # line per check.
 FAILED=0
 . "$(dirname "$0")/lib.sh"
-. "$(dirname "$0")/fault_lib.sh"
 
 MOUNT_DCFS=/sbin/mount.dcfs
 DEV=/dev/vdb
@@ -491,10 +490,8 @@ fi
 # for the daemon to exit, so that "unmounted" means "stopped". The kernel says
 # whether the superblock ended in fusectl, which this guest mounts below. This
 # guest's umount is busybox's, which has no -i: /bin/umount is made a script
-# that drops it. A daemon is made slow to exit with a backing device whose
-# writes take SLOW_WRITE_MS once the test says so: a write through dcfs leaves
-# dirty pages on the backing filesystem, and the daemon's last act, the syncfs
-# of the backing filesystem, then takes seconds after the unmount has returned.
+# that drops it. The wait itself, and that there is none without fusectl, are
+# crashed_daemon_test's: it holds the daemon's lock file, an event.
 UMOUNT_HELPER=/sbin/umount.fuse.dcfs
 rm -f /bin/umount
 cat >/bin/umount <<'EOF_UMOUNT'
@@ -507,21 +504,8 @@ done
 exec /bin/busybox umount $args
 EOF_UMOUNT
 chmod +x /bin/umount
-SLOW_WRITE_MS=2000
 FUSECTL=/sys/fs/fuse/connections
 mount -t fusectl fusectl "$FUSECTL"
-
-# slow_writes MS: the writes of the "slow" device take MS milliseconds from now
-# on (0: none).
-slow_writes() {
-	sw_sectors=$(device_sectors "$DEV")
-	"$DMSETUP" suspend --nolockfs --noudevsync slow &&
-		"$DMSETUP" load slow --table "0 $sw_sectors delay $DEV 0 0 $DEV 0 $1" &&
-		"$DMSETUP" resume --noudevsync slow
-}
-
-# uptime_ms: the guest's uptime in milliseconds.
-uptime_ms() { awk '{ printf "%d", $1 * 1000 }' /proc/uptime; }
 
 # mount_device DIR: "major:minor" of the topmost mount at DIR.
 mount_device() {
@@ -558,31 +542,10 @@ for helper in umount.fuse.dcfs umount.fuse; do
 	fi
 done
 
-if ! fault_wrap slow "$DEV"; then
-	fail umount-helper-fixture "cannot wrap $DEV in a dm device"
+mkdir -p /tmp/slow_raw
+if ! mount "$DEV" /tmp/slow_raw; then
+	fail umount-helper-fixture "cannot mount $DEV"
 else
-	SLOW=$(fault_dev slow)
-	mkdir -p /tmp/slow_raw
-	mount "$SLOW" /tmp/slow_raw
-
-	# The fixture: the daemon of a plain `umount` is still running when umount
-	# returns (it is syncing, with a slow backing disk): the race the helper
-	# closes.
-	wrapper -o "dcfs.cache_db=$CACHE/slow1.db" /tmp/slow_raw "$MNT"
-	only_one_daemon
-	FIXTURE_PID=$DPID
-	FIXTURE_DEV=$(mount_device "$MNT")
-	echo dirty >"$MNT/umount_dirty"; stat -f "$MNT" >/dev/null 2>&1
-	slow_writes "$SLOW_WRITE_MS"
-	umount "$MNT" 2>"$OUT"
-	if [ -n "$FIXTURE_PID" ] && [ -d "/proc/$FIXTURE_PID" ] && [ "$(mount_count "$MNT")" -eq 0 ]; then
-		pass umount-helper-fixture-daemon-outlives-umount
-	else
-		fail umount-helper-fixture-daemon-outlives-umount "pid '$FIXTURE_PID' rc: $(cat "$OUT")"
-	fi
-	wait_daemon_exit "$FIXTURE_DEV"
-	slow_writes 0
-
 	# The helper waits for the daemon: it is gone when the helper returns, so
 	# a mount of the same instance right after it finds the cache database
 	# free.
@@ -590,18 +553,14 @@ else
 	only_one_daemon
 	WAIT_PID=$DPID
 	WAIT_DEV=$(mount_device "$MNT")
-	echo dirty >"$MNT/umount_dirty"; stat -f "$MNT" >/dev/null 2>&1
-	slow_writes "$SLOW_WRITE_MS"
-	started=$(uptime_ms)
+	echo dirty >"$MNT/umount_dirty"
 	"$UMOUNT_HELPER" "$MNT" >"$OUT" 2>&1
 	hrc=$?
-	elapsed=$(($(uptime_ms) - started))
-	if [ "$hrc" -eq 0 ] && [ "$(mount_count "$MNT")" -eq 0 ] && [ "$elapsed" -ge 1000 ] && daemon_finished "$WAIT_DEV"; then
+	if [ "$hrc" -eq 0 ] && [ "$(mount_count "$MNT")" -eq 0 ] && daemon_finished "$WAIT_DEV"; then
 		pass umount-helper-waits-for-the-daemon
 	else
-		fail umount-helper-waits-for-the-daemon "rc=$hrc, took $elapsed ms, mounts=$(mount_count "$MNT"), daemon $WAIT_PID ($WAIT_DEV): $(cat "$OUT")"
+		fail umount-helper-waits-for-the-daemon "rc=$hrc, mounts=$(mount_count "$MNT"), daemon $WAIT_PID ($WAIT_DEV): $(cat "$OUT")"
 	fi
-	slow_writes 0
 	wrapper -o "dcfs.cache_db=$CACHE/slow2.db" /tmp/slow_raw "$MNT"
 	if [ "$WRC" -eq 0 ] && [ "$(cat "$MNT/umount_dirty" 2>&1)" = dirty ]; then
 		pass umount-helper-then-mount-at-once
@@ -612,11 +571,9 @@ else
 	# Through a symbolic link to the mount point (the helper resolves it only
 	# when nothing is mounted at the path as given), and by the other name.
 	ln -sf "$MNT" /tmp/mnt_link
-	echo dirty2 >"$MNT/umount_dirty2"; stat -f "$MNT" >/dev/null 2>&1
 	only_one_daemon
 	LINK_PID=$DPID
 	LINK_DEV=$(mount_device "$MNT")
-	slow_writes "$SLOW_WRITE_MS"
 	/sbin/umount.fuse /tmp/mnt_link >"$OUT" 2>&1
 	hrc=$?
 	if [ "$hrc" -eq 0 ] && [ "$(mount_count "$MNT")" -eq 0 ] && daemon_finished "$LINK_DEV"; then
@@ -624,7 +581,6 @@ else
 	else
 		fail umount-helper-through-a-symlink-as-umount-fuse "rc=$hrc mounts=$(mount_count "$MNT") daemon $LINK_PID ($LINK_DEV): $(cat "$OUT")"
 	fi
-	slow_writes 0
 
 	wrapper -o "dcfs.cache_db=$CACHE/slow3.db" /tmp/slow_raw "$MNT"
 	only_one_daemon
@@ -674,20 +630,15 @@ else
 	# a copy is mounted, removed with the superblock.
 	conn_before=no
 	[ -d "$FUSECTL/${KEEP_DEV#*:}" ] && conn_before=yes
-	slow_writes "$SLOW_WRITE_MS"
-	echo more >/tmp/bindcopy/more.txt; stat -f /tmp/bindcopy >/dev/null 2>&1
-	started=$(uptime_ms)
 	"$UMOUNT_HELPER" /tmp/bindcopy >"$OUT" 2>&1
 	hrc=$?
-	elapsed=$(($(uptime_ms) - started))
 	conn_after=yes
 	[ -d "$FUSECTL/${KEEP_DEV#*:}" ] || conn_after=no
-	if [ "$hrc" -eq 0 ] && daemon_finished "$KEEP_DEV" && [ "$conn_before" = yes ] && [ "$conn_after" = no ] && [ "$elapsed" -ge 1000 ]; then
+	if [ "$hrc" -eq 0 ] && daemon_finished "$KEEP_DEV" && [ "$conn_before" = yes ] && [ "$conn_after" = no ]; then
 		pass umount-helper-last-copy-waits
 	else
-		fail umount-helper-last-copy-waits "rc=$hrc daemon $KEEP_PID ($KEEP_DEV) fusectl entry before=$conn_before after=$conn_after, took $elapsed ms: $(cat "$OUT")"
+		fail umount-helper-last-copy-waits "rc=$hrc daemon $KEEP_PID ($KEEP_DEV) fusectl entry before=$conn_before after=$conn_after: $(cat "$OUT")"
 	fi
-	slow_writes 0
 
 	wrapper -o "dcfs.cache_db=$CACHE/slow6.db" /tmp/slow_raw "$MNT"
 	only_one_daemon
@@ -760,27 +711,6 @@ else
 		fail umount-helper-force "rc=$hrc: $(cat "$OUT")"
 	fi
 
-	# Without fusectl the helper cannot tell whether the unmount ended the
-	# superblock, and does not wait: the daemon is still syncing when it
-	# returns.
-	umount "$FUSECTL"
-	wrapper -o "dcfs.cache_db=$CACHE/slow7.db" /tmp/slow_raw "$MNT"
-	only_one_daemon
-	NOCTL_PID=$DPID
-	NOCTL_DEV=$(mount_device "$MNT")
-	echo dirty3 >"$MNT/umount_dirty3"; stat -f "$MNT" >/dev/null 2>&1
-	slow_writes "$SLOW_WRITE_MS"
-	"$UMOUNT_HELPER" "$MNT" >"$OUT" 2>&1
-	hrc=$?
-	if [ "$hrc" -eq 0 ] && [ "$(mount_count "$MNT")" -eq 0 ] && [ -d "/proc/$NOCTL_PID" ]; then
-		pass umount-helper-without-fusectl-does-not-wait
-	else
-		fail umount-helper-without-fusectl-does-not-wait "rc=$hrc daemon $NOCTL_PID: $(cat "$OUT")"
-	fi
-	wait_daemon_exit "$NOCTL_DEV"
-	slow_writes 0
-	mount -t fusectl fusectl "$FUSECTL"
-
 	# A usage mistake is 1; a mount that is not dcfs's is simply unmounted
 	# (umount -i), with umount's status; options the helper does not know go to
 	# umount.
@@ -812,7 +742,6 @@ else
 		fail umount-helper-passes-umounts-failure-on "rc=0 for something that is not mounted"
 	fi
 	umount /tmp/slow_raw
-	fault_unwrap slow
 fi
 
 # --- fsck.dcfs (step 15.5) -------------------------------------------------------

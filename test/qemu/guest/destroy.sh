@@ -5,7 +5,7 @@
 # At unmount the kernel sends no FORGETs, so DESTROY reconciles every file
 # written during the run that the kernel still caches (design.md, "mmap
 # after close"): one statx through the descriptor dcfs holds on each, which
-# touches no disk, before FinishRun's sync point. This writes ENTRIES files
+# touches no disk, before FinishRun. This writes ENTRIES files
 # through dcfs (2000 by default), checks dcfs holds about that many
 # descriptors, stops it with SIGTERM, and requires the shutdown to finish,
 # to have made exactly one backing call (the statx) per written file, and to

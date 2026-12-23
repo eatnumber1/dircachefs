@@ -409,8 +409,8 @@ absl::Status DirCacheFS::Destroy() {
       // Still open for writing, through the dead mount too: its writes end
       // here for this run (a guard event: formal/dcfs_steps.tla,
       // BeginShutdown's fm.seq), and KeepHolds below writes its held_inodes
-      // row beside its mutation's row, which the stop's clear then keeps
-      // (StopKeepsF): the stop is not clean, and the next start forgets the
+      // row beside its mutation's row (StopKeepsF): the stop is not clean
+      // (FinishRun), and the next start forgets the
       // file's attributes and capability (RecoverDirty), which the dead
       // mount's writes may change on the backing alone (DestroyWriting; no
       // phase 1 of the capability here: known_bugs/stop_clears_writer_row
@@ -420,7 +420,7 @@ absl::Status DirCacheFS::Destroy() {
   }
   // The kernel has let go of every nodeid (it sends no FORGETs at
   // unmount): reconcile the written files it still held (see
-  // ReconcileWritten), before FinishRun's sync point.
+  // ReconcileWritten), before FinishRun.
   // See design.md "mmap after close" (held-fd workaround).
   // In batches, each one phase 1 (a transaction) for those that need it.
   constexpr size_t kBatch = 4096;
@@ -435,9 +435,9 @@ absl::Status DirCacheFS::Destroy() {
   ForgetEveryRecord();
   KeepHolds();
   open_files_held_.clear();
-  // unmarked_holds_ stays: FinishRun's sync point must keep the dirty row
-  // of a hold whose held_inodes row was never written (KeepHolds tried it
-  // again), so that the stop is not recorded clean.
+  // unmarked_holds_ stays: a hold whose held_inodes row was never written
+  // (KeepHolds tried it again) keeps FinishRun from recording the stop
+  // clean.
   // The kernel holds no nodeid now. No effects: the table holds no written
   // file or record yet (dir_cache_fs.h, lookups_).
   StepLifetime(lookups_, DaemonLifetimes::Destroyed{});
@@ -462,10 +462,10 @@ void DirCacheFS::KeepHolds() {
                                                 ? sqlite3::Durability::kNormal
                                                 : sqlite3::Durability::kSync)
                                  : ReconcileHold(id);
-    // A writer whose row could not be written keeps its mutation's row
-    // through the stop's sync point instead (as ReconcileHold keeps a
-    // reader's): the dead mount may write it, and that row is all that
-    // tells the next start so.
+    // A writer whose row could not be written keeps the stop from being
+    // clean instead (as ReconcileHold's reader does; FinishRun): the dead
+    // mount may write it, and its mutation's row, which only an unclean
+    // stop's next start forgets, is all that tells that start so.
     if (writer && !marked.ok()) unmarked_holds_.insert(id);
     if (!marked.ok()) {
       LOG(ERROR) << "Destroy: could not record that inode " << id
@@ -3854,28 +3854,9 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   // out although it may still exist. Only cache reads happen from the
   // check to the return; the callers' "." and ".." (ParentOf, EntryFor's
   // refresh) and readdirplus's per-entry EntryFor come after, and serve
-  // this snapshot, which was the directory's state when it was checked.
-  ASSIGN_OR_RETURN(bool complete, IsDirComplete(ctx_, dir));
-  // Model: ReaddirStep (or the readdir's Arrive); a listing served is taken
-  // right below, with no syscall in between.
-  ctx_.events->ListChecked(ctx_, dir, complete);
-  if (!complete) {
-    // Recorded or not, completeness is checked again: only that check may
-    // vouch for the listing.
-    ASSIGN_OR_RETURN(Populated populated, PopulateDirectory(ctx_, dir));
-    ASSIGN_OR_RETURN(complete, IsDirComplete(ctx_, dir));
-    // Model: ReaddirStep after the population.
-    ctx_.events->ListChecked(ctx_, dir, complete);
-    // A subvolume it could not identify (left unknown) keeps the listing
-    // incomplete for as long as it cannot be: why, not EAGAIN.
-    if (!complete) RETURN_IF_ERROR(populated.unidentified);
-  }
-  if (!complete) {
-    return ProducedErrnoToStatus(
-        EAGAIN, absl::StrCat("Directory ", dir,
-                             " changed while being listed: its listing "
-                             "could not be recorded"));
-  }
+  // this snapshot, which was the directory's state when it was checked:
+  // ListUntilComplete's last step is that check.
+  RETURN_IF_ERROR(ListUntilComplete(ctx_, dir, ListingFor::kRequest));
   std::vector<Listed> listed;
   size_t used = 0;
   // Rows to read per query: what a reply of `budget` bytes can hold at the

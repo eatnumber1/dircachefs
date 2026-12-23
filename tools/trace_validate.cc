@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/trace_validate.h"
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+
 // WIFEXITED, WEXITSTATUS and WTERMSIG: misc-include-cleaner
 // attributes the POSIX macros to this C header (docs/style.md, "A POSIX
 // macro").
@@ -13,7 +16,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
-#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -63,7 +65,9 @@ constexpr std::string_view kBegin = R"("ev":"begin")";
 constexpr std::string_view kCut = R"("ev":"cut")";
 constexpr std::string_view kGone = R"("ev":"gone")";
 constexpr std::string_view kClean = R"("ev":"clean")";
-constexpr std::string_view kStopClear = R"("ev":"stop_clear")";
+// FinishRun's checkpoint: a stop's last line when it leaves a writer's row
+// and so records no clean flag (the stop makes no sync: no later line).
+constexpr std::string_view kCheckpoint = R"("ev":"checkpoint")";
 constexpr std::string_view kDb = R"(,"db":)";
 constexpr std::string_view kDbObject = R"(,"db":{)";
 constexpr std::string_view kWhy = R"("why":")";
@@ -182,26 +186,26 @@ std::vector<std::string> TaggedLines(std::string_view serial,
 
 // What a kind's lines have in common while they are split.
 struct KindState {
-  std::map<std::string, std::string> file_of;  // key -> file name
-  std::map<std::string, std::string> db;       // key -> latest state
-  std::map<std::string, int> segments;         // key -> a file's segments
+  absl::btree_map<std::string, std::string> file_of;  // key -> file name
+  absl::btree_map<std::string, std::string> db;       // key -> latest state
+  absl::btree_map<std::string, int> segments;  // key -> a file's segments
   // key -> the key of its current segment: the key itself, or (a file's
   // later segments) `<key>.<n>`.
-  std::map<std::string, std::string> segment_key;
+  absl::btree_map<std::string, std::string> segment_key;
   // (key, run) of every begin line of a run seen: a second is a problem.
-  std::set<std::pair<std::string, int64_t>> begun;
+  absl::btree_set<std::pair<std::string, int64_t>> begun;
   // A file's name -> the key whose trace it holds.
-  std::map<std::string, std::string> key_of_file;
+  absl::btree_map<std::string, std::string> key_of_file;
   // A trace name (a database's) -> the highest run its lines carried.
-  std::map<std::string, int64_t> highest_run;
-  std::set<std::string> done;
+  absl::btree_map<std::string, int64_t> highest_run;
+  absl::btree_set<std::string> done;
 };
 
 // Whether `p` ends its trace: a cut or gone line of a directory's, a cut line
 // of a file's. Notes the end, and the events its trace had before it.
 bool EndsTrace(Kind kind, const Parsed &p, const std::string &key,
                KindState *state,
-               const std::map<std::string, std::string> &files,
+               const absl::btree_map<std::string, std::string> &files,
                TraceSplit *split, KindLines *count) {
   bool cut = absl::StrContains(p.json, kCut);
   bool gone = absl::StrContains(p.json, kGone);
@@ -261,7 +265,8 @@ std::optional<int64_t> RunOf(std::string_view json) {
 // are otherwise injective, Safe) is a problem of the run, and the second
 // starts nothing.
 bool BeginTrace(Kind kind, const Parsed &p, const std::string &key,
-                KindState *state, std::map<std::string, std::string> *files,
+                KindState *state,
+                absl::btree_map<std::string, std::string> *files,
                 TraceSplit *split) {
   std::string segment = key;
   std::string stem = absl::StrCat(Safe(p.trace), "@", p.dir);
@@ -299,8 +304,8 @@ bool BeginTrace(Kind kind, const Parsed &p, const std::string &key,
 // recorder) is dropped.
 void BeginAgain(Kind kind, const Parsed &p, const std::string &key,
                 std::optional<int64_t> run, KindState *state,
-                std::map<std::string, std::string> *files, TraceSplit *split,
-                KindLines *count) {
+                absl::btree_map<std::string, std::string> *files,
+                TraceSplit *split, KindLines *count) {
   if (run.has_value() && !state->begun.emplace(key, *run).second) {
     split->problems.push_back(
         absl::StrCat(SpecOf(kind).prefix, key, " begins twice in run ", *run));
@@ -337,8 +342,8 @@ void NoteRun(Kind kind, const std::string &trace, const std::string &key,
 // with the trace made safe (a file's later segments: `<trace>@<dir>.<n>`).
 // Takes one line of a kind (SplitKind), counting where it went.
 void SplitLine(Kind kind, Parsed p, KindState *state,
-               std::map<std::string, std::string> *files, TraceSplit *split,
-               KindLines *count) {
+               absl::btree_map<std::string, std::string> *files,
+               TraceSplit *split, KindLines *count) {
   std::string key = absl::StrCat(p.trace, "@", p.dir);
   bool begin = absl::StrContains(p.json, kBegin);
   std::optional<int64_t> run = RunOf(p.json);
@@ -373,7 +378,8 @@ void SplitLine(Kind kind, Parsed p, KindState *state,
 }
 
 void SplitKind(Kind kind, const std::vector<std::string> &lines,
-               std::map<std::string, std::string> *files, TraceSplit *split) {
+               absl::btree_map<std::string, std::string> *files,
+               TraceSplit *split) {
   KindSpec spec = SpecOf(kind);
   KindLines &count = split->kinds[std::string(spec.module)];
   count.lines = std::ssize(lines);
@@ -449,8 +455,8 @@ std::optional<std::pair<std::string, int64_t>> CoverageLine(
 // and one at the end, each counting from the start of the run: only the
 // last counts the whole run, once.
 void AddCoverage(std::string_view output,
-                 std::map<std::string, int64_t> &coverage) {
-  std::map<std::string, int64_t> last;
+                 absl::btree_map<std::string, int64_t> &coverage) {
+  absl::btree_map<std::string, int64_t> last;
   for (std::string_view line : Lines(output)) {
     if (absl::StartsWith(line, kCoverageBlock)) last.clear();
     // <T_Name line ...>: distinct:generated
@@ -510,7 +516,8 @@ bool InList(std::string_view word, std::string_view list) {
 }
 
 bool IsFinalEvent(std::string_view line) {
-  return absl::StrContains(line, kClean) || absl::StrContains(line, kStopClear);
+  return absl::StrContains(line, kClean) ||
+         absl::StrContains(line, kCheckpoint);
 }
 
 }  // namespace
@@ -555,8 +562,8 @@ namespace {
 
 // Sets what the line `key=value` says in `options`.
 absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
-                       std::set<std::string> *seen) {
-  std::map<std::string, std::string *> strings = {
+                       absl::btree_set<std::string> *seen) {
+  absl::btree_map<std::string, std::string *> strings = {
       {"launcher", &options->launcher},
       {"run_qemu", &options->run_qemu},
       {"log", &options->log},
@@ -587,10 +594,10 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
     options->stage.push_back(value);
   } else if (key == "guest_arg") {
     options->guest_args.push_back(value);
-  } else if (std::map<std::string, bool *> flags = {{"lock", &options->lock},
-                                                    {"daemon",
-                                                     &options->daemon},
-                                                    {"uml", &options->uml}};
+  } else if (absl::btree_map<std::string, bool *> flags =
+                 {{"lock", &options->lock},
+                  {"daemon", &options->daemon},
+                  {"uml", &options->uml}};
              flags.contains(key)) {
     if (value != "true" && value != "false") {
       return InvalidArgumentErrorBuilder() << key << " is not true or false";
@@ -675,7 +682,7 @@ absl::StatusOr<std::string> ReadSerialLog(const TraceValidateOptions &options,
 absl::StatusOr<TraceValidateOptions> ParseTraceValidateOptions(
     std::string_view text) {
   TraceValidateOptions options;
-  std::set<std::string> seen;
+  absl::btree_set<std::string> seen;
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     RETURN_IF_ERROR(SetOption(line, &options, &seen));
   }
@@ -705,10 +712,10 @@ absl::StatusOr<TraceValidateOptions> ParseTraceValidateOptions(
 
 TraceSplit SplitTraces(std::string_view serial) {
   TraceSplit split;
-  std::map<std::string, std::string> directories;
-  std::map<std::string, std::string> files;
-  std::map<std::string, std::string> nodeids;
-  std::map<std::string, std::string> identities;
+  absl::btree_map<std::string, std::string> directories;
+  absl::btree_map<std::string, std::string> files;
+  absl::btree_map<std::string, std::string> nodeids;
+  absl::btree_map<std::string, std::string> identities;
   split.trace_lines = TaggedLines(serial, SpecOf(Kind::kDirectory).tag);
   std::vector<std::string> reval = TaggedLines(serial, SpecOf(Kind::kFile).tag);
   std::vector<std::string> life =
@@ -723,7 +730,8 @@ TraceSplit SplitTraces(std::string_view serial) {
   SplitKind(Kind::kFile, reval, &files, &split);
   SplitKind(Kind::kNodeId, life, &nodeids, &split);
   SplitKind(Kind::kIdentity, ident, &identities, &split);
-  auto add = [&split](Kind kind, const std::map<std::string, std::string> &m) {
+  auto add = [&split](Kind kind,
+                      const absl::btree_map<std::string, std::string> &m) {
     KindSpec spec = SpecOf(kind);
     for (const auto &[file, contents] : m) {
       split.files.push_back(TraceFile{
@@ -844,7 +852,7 @@ int64_t LinesAfterTheRoot(const TraceSplit &split, std::string_view root) {
 
 // What is said of the root trace: it must have events and reach the run's
 // final event, or end at a cut of the categories `root_cuts`. Uncut, its last
-// line is a clean or stop_clear (FinishRun's last step, written for every
+// line is a clean or checkpoint (FinishRun's last step, written for every
 // traced directory at once), and nothing of the run (no line of this trace
 // name, of any directory) follows it but that same step's lines.
 CutCheck CheckRoot(const TraceSplit &split, std::string_view root,
@@ -1132,7 +1140,7 @@ struct RunCut {
 // A run's cuts, in the order of the list lines.
 std::vector<RunCut> CutsOf(const TraceSplit &split, std::string_view suite) {
   std::vector<RunCut> cuts;
-  std::map<std::string, int> seen;
+  absl::btree_map<std::string, int> seen;
   for (size_t i = 0; i < split.ends.size(); ++i) {
     const auto &[key, json] = split.ends[i];
     if (!absl::StrContains(json, kCut)) continue;
@@ -1210,8 +1218,8 @@ namespace {
 // traces and the validated events, by cut (its list line less the suite) the
 // events before it.
 struct Pins {
-  std::map<std::string, std::pair<int64_t, int64_t>> kinds;
-  std::map<std::string, int64_t> cuts;
+  absl::btree_map<std::string, std::pair<int64_t, int64_t>> kinds;
+  absl::btree_map<std::string, int64_t> cuts;
   bool any = false;
 };
 
@@ -1293,7 +1301,7 @@ void Mismatch(CutCheck *check, std::string_view what, std::string_view said) {
 CutCheck CompareKinds(std::string_view suite, const Pins &pins,
                       const TraceTally &tally) {
   CutCheck check;
-  std::set<std::string> unreached;
+  absl::btree_set<std::string> unreached;
   for (const auto &[module, numbers] : pins.kinds) unreached.insert(module);
   for (std::string_view module :
        {"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"}) {
@@ -1337,7 +1345,7 @@ CutCheck CompareCuts(const TraceSplit &split, std::string_view suite,
                      const Pins &pins) {
   CutCheck check;
   std::string prefix = absl::StrCat(suite, " ");
-  std::map<std::string, int64_t> pinned_cuts = pins.cuts;
+  absl::btree_map<std::string, int64_t> pinned_cuts = pins.cuts;
   for (const RunCut &cut : CutsOf(split, suite)) {
     std::string key = cut.line.substr(prefix.size());
     std::string what = absl::StrCat(suite, " cut ", key);
@@ -1442,7 +1450,7 @@ CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
 }
 
 std::string ListedCategories(std::string_view listed, std::string_view suite) {
-  std::set<std::string> categories;
+  absl::btree_set<std::string> categories;
   std::string prefix = absl::StrCat(suite, " ");
   for (std::string_view line : Lines(listed)) {
     if (!absl::ConsumePrefix(&line, prefix)) continue;

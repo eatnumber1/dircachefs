@@ -10,6 +10,7 @@
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <ctime>
 #include <iostream>
@@ -199,10 +200,34 @@ Finding Inspect(const std::string &path) {
     return Corrupt(absl::StrCat("the clean-shutdown flag is unreadable: ",
                                 StatusToString(clean.status())));
   }
-  if (*clean && dirty != 0) {
+  // A clean stop leaves no writer's row (FinishRun; formal/dcfs.tla,
+  // CleanMeansNoWriterRow): a held_inodes row with a mutation's row.
+  std::vector<int64_t> writers;
+  absl::Status held = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                     db.Prepared(kSqlHeldMutationRows));
+    return stmt->ForEachRow([&](sqlite3::Statement &row) {
+      writers.push_back(row.Column<int64_t>(0));
+      return absl::OkStatus();
+    });
+  }();
+  if (!held.ok()) {
+    return Corrupt(
+        absl::StrCat("held files unreadable: ", StatusToString(held)));
+  }
+  if (*clean && !writers.empty()) {
     return Corrupt(absl::StrCat(
-        "marks a clean shutdown with ", dirty,
-        " dirty entries (a clean shutdown has an empty dirty set)"));
+        "marks a clean shutdown with ", writers.size(),
+        " files held open for writing (a clean stop leaves none)"));
+  }
+  // The stop makes no sync (russ, 2026-12-22), so a clean stop may leave
+  // dirty rows: the next start on this boot over the same mount of the
+  // backing carries them, any other start recovers them (StartRun).
+  if (*clean && dirty != 0) {
+    found.notes.push_back(absl::StrCat(
+        "the last run stopped cleanly with ", dirty,
+        " dirty entries, which the next mount carries or recovers by "
+        "itself"));
   }
   if (!*clean && dirty != 0) {
     found.notes.push_back(absl::StrCat(

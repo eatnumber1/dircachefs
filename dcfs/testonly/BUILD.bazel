@@ -451,6 +451,25 @@ cc_test(
     ],
 )
 
+# What a test reads or changes in the cache database itself.
+cc_library(
+    name = "cache_rows",
+    srcs = ["cache_rows.cc"],
+    hdrs = ["cache_rows.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+    deps = [
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
 # What the cache holds as current that the backing filesystem contradicts:
 # the crash tests' check of a recovery (CrashSitesTest).
 cc_library(
@@ -569,6 +588,7 @@ cc_library(
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "@absl//absl/base:core_headers",
+        "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/log:check",
         "@absl//absl/status",
@@ -1011,6 +1031,7 @@ cc_library(
     visibility = ["//dcfs:__pkg__"],
     deps = [
         "//dcfs:backing_syscalls",
+        "//dcfs:mounts_below",
         "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/base:no_destructor",

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A daemon stopped by SIGTERM leaves its mount (dcfs never unmounts itself),
-// and a request made through it while the daemon finishes (its Destroy, its
-// final sync) gets ENOTCONN at once, not after the daemon is done. The daemon
-// is //dcfs:main_static_hold (dcfs/testonly/ hold_hooks.cc): armed, it stops at
-// its first write to the cache database, which its shutdown makes in Destroy,
-// and says so on a FIFO; the test makes its request then, and releases the
-// daemon after. No timed wait: a request that queued instead would hang the
-// test until its own timeout.
+// and a request made through it while the daemon finishes (its Destroy, the
+// checkpoint of its cache) gets ENOTCONN at once, not after the daemon is
+// done. The daemon is //dcfs:main_static_hold (dcfs/testonly/ hold_hooks.cc):
+// armed, it stops at its first write to the cache database, which its shutdown
+// makes in Destroy, and says so on a FIFO; the test makes its request then,
+// and releases the daemon after. No timed wait: a request that queued instead
+// would hang the test until its own timeout.
 
 #include <fcntl.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)

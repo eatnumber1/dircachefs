@@ -42,6 +42,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dcfs_ioctl.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
@@ -955,8 +956,12 @@ TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
   // them (pinned for a noisy guest too).
   ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   {
-    // The directory made in a run of its own, whose clean end leaves its row
-    // clean, with the attributes the mkdir gave it: recovery keeps them.
+    // The directory made in a run of its own. Its clean end makes no sync
+    // (russ, 2026-12-22), so the mkdir's rows (the root's and the
+    // directory's own) stay dirty, and the next start, on the same boot over
+    // the same mount, carries them as they are. The crash below touches the
+    // root again and makes g, so its start recovers those two rows and
+    // carries this directory's once more.
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
     ASSERT_THAT(Mkdir(l.BindTarget()), IsOk());
     ASSERT_THAT(mount->Unmount(), IsOk());
@@ -1289,20 +1294,31 @@ TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
   EXPECT_EQ(held.deleted, 0);
   ASSERT_NO_FATAL_FAILURE(BindAndSync(l));
   ASSERT_THAT(Unbind(l), IsOk());
+  {
+    // A sync point now, DCFS_IOC_SYNC through g, a file of the mount: the
+    // stop makes none (russ, 2026-12-22).
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor g,
+        BackingOpenat(DirFd::Cwd(), absl::StrCat(l.cached, "/g"), O_RDONLY));
+    ASSERT_THAT(BackingIoctl<kDcfsIocSync>(g).status(), IsOk());
+  }
   ASSERT_THAT(mount->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
-  // The crashed run's dirty rows, kept through the forgetting, cleared by
-  // the stop's sync point after its syncfs.
-  EXPECT_THAT(log, HasSubstr("sync point: cleared "));
-  EXPECT_THAT(log, Not(HasSubstr("sync point: cleared 0 of 0")));
   EXPECT_EQ(Occurrences(log, "dcfs.mountpoints: forgot "), 1);
   ExpectNoOutOfBandChange(log);
-  // Nothing is left below to forget at the next start.
+  // Nothing is left below to forget at the next start, and the crashed
+  // run's dirty rows (the start recovered them: `started`), kept through
+  // the forgetting, were cleared by that sync point after its syncfs: the
+  // next start, on the same boot over the same mount, carries none (the
+  // stop that followed keeps what it finds).
+  EXPECT_THAT(started, HasSubstr("4 dirty entries made unknown"));
   {
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again, StartDaemon(l));
     ASSERT_THAT(again->Unmount(), IsOk());
     ASSERT_OK_AND_ASSIGN(std::string next, again->Log());
     EXPECT_THAT(next, Not(HasSubstr("dcfs.mountpoints: forgot ")));
+    EXPECT_THAT(next, HasSubstr("the last run ended cleanly; 0 dirty entries "
+                                "carried as they are"));
   }
   EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());
 }

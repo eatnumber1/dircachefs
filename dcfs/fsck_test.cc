@@ -349,11 +349,13 @@ TEST(CheckCacheDatabaseTest, ADirtyRowForAMissingInodeIsCorrupt) {
   EXPECT_FALSE(Exists(path));
 }
 
-// FinishRun marks a clean shutdown only with an empty dirty set.
-TEST(CheckCacheDatabaseTest, CleanShutdownWithADirtySetIsInconsistent) {
+// FinishRun marks a clean shutdown only with no file held open for writing
+// (a held_inodes row with a mutation's row).
+TEST(CheckCacheDatabaseTest, CleanShutdownWithAWritersRowIsInconsistent) {
   const std::string path =
-      MakeCache("fsck_clean_dirty.db",
+      MakeCache("fsck_clean_writer.db",
                 "INSERT INTO dirty (inode, seq) VALUES (1, 1);"
+                "INSERT INTO held_inodes (inode, copied) VALUES (1, 0);"
                 "UPDATE cache_state SET clean_shutdown = 1;");
   CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
   EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
@@ -361,6 +363,18 @@ TEST(CheckCacheDatabaseTest, CleanShutdownWithADirtySetIsInconsistent) {
   report = CheckCacheDatabase(path, FsckMode::kRepair);
   EXPECT_EQ(report.status, kFsckCorrected) << Joined(report);
   EXPECT_FALSE(Exists(path));
+}
+
+// The stop makes no sync, so a clean stop may leave dirty rows: the next
+// start carries or recovers them, so it is not an error.
+TEST(CheckCacheDatabaseTest, ACleanStopsDirtySetIsConsistent) {
+  std::string path = MakeCache("fsck_clean_dirty.db",
+                               "INSERT INTO dirty (inode, seq) VALUES (1, 1);"
+                               "UPDATE cache_state SET clean_shutdown = 1;");
+  CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
+  EXPECT_EQ(report.status, kFsckOk) << Joined(report);
+  EXPECT_THAT(Joined(report), HasSubstr("stopped cleanly with 1 dirty"));
+  EXPECT_TRUE(Exists(path));
 }
 
 // What a crash leaves: unclean, with rows for inodes that exist. The next
@@ -451,6 +465,12 @@ TEST(CheckCacheDatabaseTest, NoCacheStateRowMeansNoReadableSchemaVersion) {
 TEST(CheckCacheDatabaseTest, ALostDirtyTableMeansAnUnreadableDirtySet) {
   ExpectCorruptThenRebuilt(MakeCache("fsck_no_dirty.db", "DROP TABLE dirty;"),
                            "dirty set unreadable");
+}
+
+TEST(CheckCacheDatabaseTest, ALostHeldTableMeansUnreadableHeldFiles) {
+  ExpectCorruptThenRebuilt(
+      MakeCache("fsck_no_held.db", "DROP TABLE held_inodes;"),
+      "held files unreadable");
 }
 
 TEST(CheckCacheDatabaseTest, ALostCleanFlagIsUnreadable) {

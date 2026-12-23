@@ -13,13 +13,21 @@
 // -v, must not return until the test lets the copies go, on the helper's
 // "waiting" line. Nothing is timed: lines, exits and the mount table are the
 // events.
+//
+// And the start after a crash, which recovers: its re-read of what the
+// recovery forgot moves no access time on the backing.
+#include <bits/time.h>
 #include <fcntl.h>
+#include <linux/stat.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <cstddef>
+#include <cstdint>
+#include <ctime>
 #include <memory>
 #include <optional>
 #include <string>
@@ -27,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -34,6 +43,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/mount_dcfs.h"
@@ -367,6 +377,34 @@ TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
   EXPECT_THAT(daemon->Reap(), IsOk());
 }
 
+// Without fusectl the helper cannot tell whether the unmount ended the
+// superblock, and does not wait: it ends while the flock of the daemon's lock
+// file is still held (by copies of its descriptors).
+TEST_F(CrashedDaemonTest, WithoutFusectlTheHelperDoesNotWait) {
+  std::string mnt = "/mnt";
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> daemon,
+      DcfsMount::Start(
+          {.source = src_, .mountpoint = mnt, .cache_db = "/cache/noctl.db"}));
+  ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
+  ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
+  ASSERT_OK_AND_ASSIGN(std::vector<FileDescriptor> copies,
+                       CopyDescriptorsOn(pid, pidfd, lock_file));
+  ASSERT_EQ(copies.size(), 1U);
+  ASSERT_THAT(BackingUmount2(kFusectl, 0), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt, {"-v"}));
+  // All it says until it ends, or the line that says it waits.
+  ASSERT_OK_AND_ASSIGN(std::string said,
+                       ReadUntil(helper.stderr_read, kWaiting));
+  EXPECT_THAT(said, HasSubstr("unmounting /mnt"));
+  EXPECT_THAT(said, Not(HasSubstr(kWaiting)));
+  copies.clear();
+  EXPECT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
+  EXPECT_THAT(daemon->Reap(), IsOk());
+}
+
 // A cache database under the very mount being unmounted (here dcfs is mounted
 // over its source, and the database is in the source): the helper must not
 // hold it open across the unmount, which would make the mount busy.
@@ -383,6 +421,106 @@ TEST_F(CrashedDaemonTest, ACacheUnderTheMountDoesNotKeepItBusy) {
   ASSERT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   ASSERT_OK_AND_ASSIGN(int daemon_status, daemon->Reap());
   EXPECT_EQ(WIFEXITED(daemon_status) ? WEXITSTATUS(daemon_status) : -1, 0);
+}
+
+// The access time of every path in `paths`, as statx reads it (which moves
+// none).
+absl::StatusOr<absl::btree_map<std::string, std::pair<int64_t, uint32_t>>>
+AtimesOf(const std::vector<std::string> &paths) {
+  absl::btree_map<std::string, std::pair<int64_t, uint32_t>> atimes;
+  for (const std::string &path : paths) {
+    ASSIGN_OR_RETURN(
+        struct statx stx,
+        BackingStatx(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, STATX_ATIME));
+    atimes[path] = {stx.stx_atime.tv_sec, stx.stx_atime.tv_nsec};
+  }
+  return atimes;
+}
+
+// chosen: two days, more than relatime's one (fs/inode.c:
+// relatime_need_update, Linux v7.3-rc7), so that any read of the backing
+// moves an access time under relatime as under strictatime.
+constexpr int64_t kOldAtimeAgo = int64_t{2} * 24 * 60 * 60;
+
+// Puts the access time of `path` (a symlink's own) two days back (its
+// modification time stays), so that a read of it would move it.
+absl::Status AgeAtime(std::string_view path) {
+  ASSIGN_OR_RETURN(struct timespec now,
+                   syscalls::clock_gettime(CLOCK_REALTIME));
+  struct timespec times[2] = {
+      {.tv_sec = now.tv_sec - kOldAtimeAgo, .tv_nsec = 0},
+      {.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+  };
+  return BackingUtimensat(DirFd::Cwd(), path, times, AT_SYMLINK_NOFOLLOW);
+}
+
+// A start that recovers after a crash re-reads at once what its recovery
+// forgot (dcfs/backing.cc, RereadRecovered): the daemon's own reads, which
+// no user asked for, so they move no access time on the backing, a
+// directory's, a file's or that of a symlink whose target the cache still
+// holds (xfstests generic/003). The backing is a tmpfs
+// mounted at `src` with `atime_flag`. That a listing moves an access time on
+// that mount at all is checked first, natively, on a directory of its own.
+void ARecoveringStartMovesNoAccessTime(const std::string &src,
+                                       uint64_t atime_flag) {
+  ASSERT_THAT(BackingMount("tmpfs", src, "tmpfs", atime_flag, nullptr), IsOk());
+  ASSERT_THAT(Mkdir(src + "/d"), IsOk());
+  ASSERT_THAT(Mkdir(src + "/d/e"), IsOk());
+  ASSERT_THAT(WriteFile(src + "/d/f", "f"), IsOk());
+  ASSERT_THAT(WriteFile(src + "/g", "g"), IsOk());
+  ASSERT_THAT(BackingSymlinkat("g", DirFd::Cwd(), src + "/s"), IsOk());
+  ASSERT_THAT(BackingSymlinkat("f", DirFd::Cwd(), src + "/d/s"), IsOk());
+  std::string mnt = "/mnt";
+  std::string cache = absl::StrCat("/cache/atime-", atime_flag, ".db");
+  {
+    ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<DcfsMount> crashed,
+        DcfsMount::Start(
+            {.source = src, .mountpoint = mnt, .cache_db = cache}));
+    // Every directory listed through dcfs, then a create in each: the crash
+    // leaves their rows dirty, which the next start recovers and re-reads.
+    ASSERT_THAT(ListTree(mnt), IsOk());
+    ASSERT_THAT(WriteFile(mnt + "/h", "h"), IsOk());
+    ASSERT_THAT(WriteFile(mnt + "/d/i", "i"), IsOk());
+    ASSERT_THAT(WriteFile(mnt + "/d/e/j", "j"), IsOk());
+    ASSERT_THAT(crashed->Crash(), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> paths, ListTree(src));
+  paths.push_back(src);
+  for (const std::string &path : paths) ASSERT_THAT(AgeAtime(path), IsOk());
+  std::string control = src + "/control";
+  ASSERT_THAT(Mkdir(control), IsOk());
+  ASSERT_THAT(AgeAtime(control), IsOk());
+  ASSERT_OK_AND_ASSIGN(auto control_before, AtimesOf({control}));
+  ASSERT_THAT(ListDirectory(control), IsOk());
+  ASSERT_OK_AND_ASSIGN(auto control_after, AtimesOf({control}));
+  ASSERT_NE(control_before, control_after)
+      << "a listing does not move an access time on this mount";
+  ASSERT_OK_AND_ASSIGN(auto before, AtimesOf(paths));
+
+  // Its INFO lines too: the re-read's summary.
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
+                       DcfsMount::Start({.source = src,
+                                         .mountpoint = mnt,
+                                         .cache_db = cache,
+                                         .flags = {"stderrthreshold=0"}}));
+  ASSERT_OK_AND_ASSIGN(auto after, AtimesOf(paths));
+  ASSERT_THAT(again->Unmount(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
+  // The start did recover and re-read, every part of it.
+  EXPECT_THAT(log, HasSubstr("the last run did not shut down cleanly"));
+  EXPECT_THAT(log, HasSubstr("recovery: re-read "));
+  EXPECT_THAT(log, HasSubstr(" 0 parts could not be read"));
+  EXPECT_EQ(before, after);
+  EXPECT_THAT(BackingUmount2(src, 0), IsOk());
+}
+
+TEST_F(CrashedDaemonTest, ARecoveringStartMovesNoAccessTimeUnderRelatime) {
+  ARecoveringStartMovesNoAccessTime(src_, MS_RELATIME);
+}
+
+TEST_F(CrashedDaemonTest, ARecoveringStartMovesNoAccessTimeUnderStrictatime) {
+  ARecoveringStartMovesNoAccessTime(src_, MS_STRICTATIME);
 }
 
 }  // namespace

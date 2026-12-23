@@ -13,6 +13,11 @@
 SELECT parent, name FROM dentries WHERE state = 'unknown' LIMIT ?
 | Scans partial index dentries_unknown, which is typically empty.
 
+SELECT d.parent, d.name FROM dentries AS d CROSS JOIN directories AS r ON
+r.inode = d.parent WHERE d.state = 'unknown' AND r.children_complete = 1 ORDER
+BY d.parent, d.rowid
+| Partial index dentries_unknown, once per recovering start (recovered rows).
+
 SELECT device_id, fstype, parent_inode, boundary_name FROM filesystems ORDER
 BY rowid
 | Table filesystems contains only mount points under source (< 10 rows).
@@ -20,11 +25,16 @@ BY rowid
 DELETE FROM inodes WHERE id = ?
 | Foreign-key cascade check on unindexed filesystems.parent_inode (< 10 rows).
 
-SELECT inode FROM dirty WHERE atime_only = 0 ORDER BY inode
-| Scans table dirty to enumerate mutation-dirty inodes at sync/recovery.
+SELECT d.inode, d.atime_only, COALESCE(r.children_complete, 0) FROM dirty AS d
+LEFT JOIN directories AS r ON r.inode = d.inode WHERE d.carried = 0 ORDER BY
+d.inode
+| Scans table dirty to enumerate the rows a recovering start forgets.
 
-SELECT inode FROM dirty ORDER BY inode
-| Scans table dirty to enumerate all dirty inodes.
+UPDATE dirty SET carried = 1 WHERE carried = 0
+| A start that trusts the last stop marks every row it carries.
+
+UPDATE dirty SET carried = 0 WHERE carried = 1
+| A start that trusts none (a reboot, a remount) carries none any more.
 
 DELETE FROM dirty WHERE seq <= ?
 | A sync point clears its snapshot's rows, most of table dirty, so it scans.
@@ -58,34 +68,37 @@ EXISTS (SELECT 1 FROM dentries WHERE dentries.inode = inodes.id AND state =
 | Foreign-key cascade check on unindexed filesystems.parent_inode (< 10 rows).
 
 SELECT COUNT(*) FROM dirty
+| A failed sync point's WARNING and a carrying start's log line count it.
+
+SELECT COUNT(*) FROM dirty WHERE carried = 0
 | Scans table dirty to check if crash recovery has any dirty inodes.
 
 UPDATE directories SET children_complete = 0, epoch = epoch + 1 WHERE inode IN
-(SELECT inode FROM dirty WHERE atime_only = 0)
+(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)
 | Subquery scans table dirty to reset completeness for dirty directories.
 
 DELETE FROM dentries WHERE parent IN (SELECT inode FROM dirty WHERE atime_only
-= 0)
+= 0 AND carried = 0)
 | Subquery scans table dirty to drop dentries of dirty directories.
 
 UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode IN (SELECT
-inode FROM dirty WHERE atime_only = 0)
+inode FROM dirty WHERE atime_only = 0 AND carried = 0)
 | Subquery scans table dirty to mark dentries pointing to dirty inodes.
 
 UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 WHERE id IN (SELECT
-inode FROM dirty WHERE atime_only = 0)
+inode FROM dirty WHERE atime_only = 0 AND carried = 0)
 | Subquery scans table dirty to invalidate attributes of dirty inodes.
 
 UPDATE inodes SET attrs_valid = 0 WHERE id IN (SELECT inode FROM dirty WHERE
-atime_only = 1)
+atime_only = 1 AND carried = 0)
 | Subquery scans table dirty to invalidate attributes of atime-dirty inodes.
 
-DELETE FROM xattrs WHERE inode IN (SELECT inode FROM dirty WHERE atime_only =
-0)
+DELETE FROM xattrs WHERE inode IN (SELECT inode FROM dirty WHERE atime_only = 0
+AND carried = 0)
 | Subquery scans table dirty to drop cached xattrs of dirty inodes.
 
-DELETE FROM symlinks WHERE inode IN (SELECT inode FROM dirty WHERE atime_only
-= 0)
+DELETE FROM symlinks WHERE inode IN (SELECT inode FROM dirty WHERE atime_only =
+0 AND carried = 0)
 | Subquery scans table dirty to drop cached symlink targets of dirty inodes.
 
 SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?

@@ -922,10 +922,19 @@ absl::StatusOr<bool> IsDirty(Context &ctx, InodeId id);
 // atime-only). Inside the caller's transaction if any.
 absl::StatusOr<bool> HasMutationMark(Context &ctx, InodeId id);
 
-// The dirty set, sorted; with `mutations_only`, only its rows that are not
-// atime-only.
-absl::StatusOr<std::vector<InodeId>> ListDirty(Context &ctx,
-                                               bool mutations_only = false);
+// The rows RecoverDirty is about to forget (none is carried: CarryDirty),
+// read before it, each list in inode order.
+struct RowsToRecover {
+  // A mutation's rows: all of each is forgotten, and the start probes them.
+  std::vector<InodeId> mutated;
+  // Those of `mutated` that are directories with a complete listing.
+  std::vector<InodeId> listed;
+  // The atime-only rows, of which the attributes alone are forgotten.
+  // StartRun adds the files that were held (ListHeld), whose attributes are
+  // unknown as well.
+  std::vector<InodeId> accessed;
+};
+absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx);
 
 // A sync point (SyncBacking) in two halves, around its syncfs(2)
 // calls. The rule it keeps (formal/ finding sync_during_mutation): a dirty
@@ -985,7 +994,8 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
                         int64_t *cleared = nullptr);
 
 // Startup recovery after an unclean shutdown, in one transaction: for every
-// inode in the dirty set, marks its attributes unknown, forgets its xattrs
+// inode in the dirty set whose row is not carried (CarryDirty,
+// UncarryDirty), marks its attributes unknown, forgets its xattrs
 // (rows deleted, set incomplete) and symlink target, forgets every dentry
 // in it and marks its listing incomplete if it is a directory (a lost
 // backing change may have added names nothing cached), and marks every
@@ -995,13 +1005,28 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
 // The dirty set is kept until a sync point's syncfs and ClearDirty (step
 // 12.6b): the crashed run's backing changes may not be durable yet, and the
 // start probes the same rows (Startup), so a crash during
-// recovery leaves them all to the next start. Returns how many dirty
-// entries there are. With `dead_open` (a FUSE connection of an earlier run
+// recovery leaves them all to the next start. Returns how many entries it
+// recovered. With `dead_open` (a FUSE connection of an earlier run
 // lives), first, in the same transaction, committed durably: every inode
 // with a held_inodes row gets a mutation's row, every regular file with a
 // mutation's row gets a held_inodes row, and no held_inodes row keeps a
 // copy (formal/dcfs_steps.tla, DeadOpenRow; known_bugs/dead_open_unmarked).
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open = false);
+
+// The start that trusts the dirty set the last run left (StartRun: a clean
+// stop on this boot over this instance of the backing filesystem): what
+// RecoverDirty does to the table's clock and the flags, and nothing else.
+// The rows stay as they are, for a sync point to clear, and are marked
+// carried until a mutation marks their inode again, so that a start after a
+// crash of this run alone recovers only what it touched
+// (formal/dcfs_steps.tla, CarriedAcross). Returns how many there are.
+absl::StatusOr<int64_t> CarryDirty(Context &ctx);
+
+// Before RecoverDirty, at a start that may trust no row (another boot,
+// another instance of the backing filesystem, or a dead connection alive):
+// no row is carried any more. In a commit of its own: a crash after it only
+// makes the next start recover more.
+absl::Status UncarryDirty(Context &ctx);
 
 // The inodes with a held_inodes row, in inode order: at the start, the
 // holds the last run left (a crash, or a stop with files still open),
@@ -1009,9 +1034,15 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open = false);
 absl::StatusOr<std::vector<InodeId>> ListHeld(Context &ctx);
 
 // The inodes with both a held_inodes row and a mutation's dirty row, in
-// inode order: the rows the stop's clear keeps (SyncBacking at
-// SyncPointAt::kStop).
+// inode order: a writer's hold the stop leaves, which makes it unclean
+// (FinishRun).
 absl::StatusOr<std::vector<InodeId>> ListHeldMutationRows(Context &ctx);
+
+// Every unknown name in a directory whose listing is otherwise complete, by
+// directory: after RecoverDirty, the dirty inodes' names in directories that
+// are not dirty themselves (Startup's re-read). Not those in a directory
+// that was never listed: a lookup there lists it, recovery or not.
+absl::StatusOr<std::vector<NamedIn>> ListUnknownNamesInListings(Context &ctx);
 
 // How many rows the dirty table holds, of either kind: a scan of the table,
 // for a log line or recovery's count.

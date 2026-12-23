@@ -92,14 +92,14 @@
 // Not thread-safe: dcfs serves one request at a time.
 
 #include <cstdint>
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/base/attributes.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "dcfs/context.h"
@@ -160,6 +160,8 @@ class TraceRecorder final : public ProtocolEvents {
   void RefreshEnd(Context &ctx, const absl::Status &status) override;
   void SyncBegin(Context &ctx) override;
   void SyncEnd(Context &ctx, const absl::Status &status) override;
+  void RereadBegin(Context &ctx, Ino dir) override;
+  void RereadEnd(Context &ctx, const absl::Status &status) override;
 
   void LookupDecided(Context &ctx, Ino parent, std::string_view name,
                      LookupOutcome outcome, Ino child) override;
@@ -285,11 +287,11 @@ class TraceRecorder final : public ProtocolEvents {
     int64_t mark = 0;
     // kRequest: the object (key) each (directory, raw name) resolved to,
     // as its lookups, probes and listings last reported.
-    std::map<std::pair<Ino, std::string>, std::string> resolved;
+    absl::btree_map<std::pair<Ino, std::string>, std::string> resolved;
     // kSync: the callback count at its snapshot (SyncSnapshotTaken).
     int64_t snapshot_at = -1;
     // The requests of directories' traces this frame owns.
-    std::map<Ino, Req> reqs;
+    absl::btree_map<Ino, Req> reqs;
   };
 
   // What a FUSE request is to directory `dir`'s trace.
@@ -310,11 +312,11 @@ class TraceRecorder final : public ProtocolEvents {
   };
 
   struct Dir {
-    std::string path;     // PathOf where its trace began, for its cut line
-    std::string last;     // the state in its last line
-    State last_state;     // the same, as a State
-    bool dead = false;    // cut, unexplained or gone: no more lines
-    std::set<int> slots;  // held by open requests
+    std::string path;   // PathOf where its trace began, for its cut line
+    std::string last;   // the state in its last line
+    State last_state;   // the same, as a State
+    bool dead = false;  // cut, unexplained or gone: no more lines
+    absl::btree_set<int> slots;  // held by open requests
     // A population between PopulateStarted and PopulateRead: its line goes
     // where it started (the model's PopulateRead), so the lines written
     // meanwhile (by requests that ran during its reads) wait here.
@@ -423,22 +425,17 @@ class TraceRecorder final : public ProtocolEvents {
   // RunStarting; 0 for any other recorder, whose lines carry none.
   int64_t run_ = 0;
   std::vector<Frame> frames_;
-  std::map<Ino, Dir> dirs_;
-  bool shutdown_ = false;
-  // F1442: a stop of the backing filesystem through dcfs was seen
-  // (BackingStopped): a shutdown's sync point that fails after it is the
-  // model's StopSyncFails ("stop_fail"), not a trace's end.
-  bool backing_stopped_ = false;
+  absl::btree_map<Ino, Dir> dirs_;
   int64_t line_ = 0;
-  const char *cause_ = "";  // the callback being handled, for the lines
-  int64_t callbacks_ = 0;   // callbacks handled so far
-  std::set<Ino> covered_;   // directories given a line by this callback
+  const char *cause_ = "";        // the callback being handled, for the lines
+  int64_t callbacks_ = 0;         // callbacks handled so far
+  absl::btree_set<Ino> covered_;  // directories given a line by this callback
   // Directory -> raw names whose rows pointed at an inode forgotten since
   // the last check (InodeForgetting).
-  std::map<Ino, std::set<std::string>> forgotten_;
+  absl::btree_map<Ino, absl::btree_set<std::string>> forgotten_;
   // Directory -> the child rows (child, filled) its listing or resolve
   // recorded in the transaction not yet reported committed.
-  std::map<Ino, std::vector<std::pair<Ino, bool>>> child_rows_;
+  absl::btree_map<Ino, std::vector<std::pair<Ino, bool>>> child_rows_;
   // The keys of the inodes in the dirty set before recovery (RunStarting).
   std::vector<std::string> dirty_keys_;
   // Every phase1 (begun) and end line so far, of any directory.
@@ -446,8 +443,8 @@ class TraceRecorder final : public ProtocolEvents {
   // mutation_seq_ at the snapshot event of the fill in progress: of a
   // listing or resolve of a directory (PopulateStarted, LookupDecided
   // kResolve), by that directory; of ParentOf(dir), by dir.
-  std::map<Ino, int64_t> listing_marks_;
-  std::map<Ino, int64_t> parent_marks_;
+  absl::btree_map<Ino, int64_t> listing_marks_;
+  absl::btree_map<Ino, int64_t> parent_marks_;
   // The directory whose listing or resolve just committed (0 otherwise),
   // while After() writes the begin lines of the rows it inserted: their
   // "parent_marked" (step 23.11).
@@ -472,7 +469,7 @@ class TraceRecorder final : public ProtocolEvents {
   bool lifetimes_enabled_ = false;
   bool identities_enabled_ = false;
   bool directories_enabled_ = true;
-  std::map<Ino, FileTrace> files_;
+  absl::btree_map<Ino, FileTrace> files_;
   int64_t file_line_ = 0;
   // Whether `id` has a trace that still takes lines.
   bool FileTraced(Ino id) const;
@@ -490,7 +487,7 @@ class TraceRecorder final : public ProtocolEvents {
 
   // A daemon process's (DaemonProcess): the nodeids that had a row at a
   // RunStarting, whose traces an earlier process may have begun.
-  std::set<Ino> carried_;
+  absl::btree_set<Ino> carried_;
   // The cache database's path, as SQLite names it.
   static std::string DatabasePath(Context &ctx);
   // A daemon process's first RunStarting: its name and its run number.
@@ -505,7 +502,7 @@ class TraceRecorder final : public ProtocolEvents {
   bool IdentWritten(Ino id) const;
 
   // The nodeids' traces (formal/lifetime.tla): those that began.
-  std::set<Ino> lives_;
+  absl::btree_set<Ino> lives_;
   int64_t life_line_ = 0;
   // Writes one line of nodeid `id`'s trace: {"i", "c": cause, "ev": ev,
   // fields...}. `fields` is "" or starts with ",".
@@ -519,7 +516,7 @@ class TraceRecorder final : public ProtocolEvents {
   static std::string RowJson(Context &ctx, Ino id);
 
   // The nodeids' identity traces (formal/ident.tla): those that began.
-  std::set<Ino> idents_;
+  absl::btree_set<Ino> idents_;
   int64_t ident_line_ = 0;
   // Writes one line of nodeid `id`'s identity trace: {"i", "c": cause,
   // "ev": ev, fields..., "st": {"row": whether it has a row now, more}}.

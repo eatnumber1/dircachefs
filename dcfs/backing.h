@@ -620,7 +620,29 @@ struct Populated {
   // the listing is not complete, and this is why it cannot be served.
   absl::Status unidentified;
 };
+// Whose read a listing is. A request's (a READDIR, a LOOKUP's population)
+// moves the backing directory's access time, as the same listing made
+// natively would. The daemon's own (the re-read at a recovering start, which
+// no user asked for) moves none: O_NOATIME keeps getdents64 from touching it
+// (iterate_dir's file_accessed, include/linux/fs.h, Linux v7.3-rc7), and as
+// root dcfs passes that flag's ownership check (fs/namei.c:may_open). The
+// one access time the re-read may move is that of a symlink whose target the
+// recovery forgot: readlink has no such flag (fs/stat.c:do_readlinkat).
+// Tests: CrashedDaemonTest.ARecoveringStartMovesNoAccessTime*.
+enum class ListingFor { kRequest, kDaemon };
+// A request's listing (ListingFor::kRequest).
 absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir);
+absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir,
+                                            ListingFor listing_for);
+
+// A readdir's first steps (formal/dcfs.tla, RDFrom and ReaddirStep): whether
+// every entry of `dir` is known (IsDirComplete, the list check); if not, one
+// population (for `listing_for`) and the check again. OK once the listing
+// can be served from the cache; why a subvolume could not be identified, or
+// EAGAIN if another request kept the population from being recorded (not
+// populated again).
+absl::Status ListUntilComplete(Context &ctx, InodeId dir,
+                               ListingFor listing_for);
 
 // Looks `name` up in `parent`, resolving it from the backing filesystem if
 // the cache cannot answer: by ResolveName if `parent`'s listing is
@@ -982,23 +1004,23 @@ absl::Status StartupPurge(Context &ctx);
 // entries only cost a larger re-read after a crash) and the error is returned.
 // Logs the sync point at INFO, or at VLOG(1) when `log` says so: a sync point
 // a program asks for (DCFS_IOC_SYNC) may come in any number, and the periodic
-// one's line would then flood the log.
-// `at` says where the sync point is: a running daemon's, or the stop's
-// (FinishRun), whose clear also keeps every row with both a held_inodes row
-// and a mutation's mark (formal/dcfs_steps.tla, StopClear's StopKeepsF).
+// one's line would then flood the log. Only a running daemon makes one: the
+// stop and the start make none (FinishRun, StartRun).
 enum class SyncPointLog { kInfo, kVerbose };
-enum class SyncPointAt { kRunning, kStop };
-absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo,
-                         SyncPointAt at = SyncPointAt::kRunning);
+absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
 
-// Startup, after Migrate() and before InitRoot()/StartupPurge(): if the
-// last run did not shut down cleanly (cache_state.clean_shutdown is 0), or
-// the dirty set is not empty for any other reason, runs
-// RecoverDirty and logs at WARNING how many entries it recovered
-// and whether the machine rebooted meanwhile (cache_state.boot_id differs
-// from `boot_id`, the current /proc/sys/kernel/random/boot_id). Sweeps the
+// Startup, after Migrate() and before InitRoot()/StartupPurge(). After a
+// clean stop on the same boot (cache_state.boot_id is `boot_id`, the current
+// /proc/sys/kernel/random/boot_id) over the same instance of the backing
+// filesystem (cache_state.mount_id is `mount_id`), with no FUSE connection
+// of an earlier run alive, carries the dirty set as it is (CarryDirty) and
+// makes no request to the backing device. Otherwise (the last run did not
+// shut down cleanly, cache_state.clean_shutdown 0; the machine rebooted; the
+// backing was mounted again; a dead connection lives) runs RecoverDirty
+// and logs at WARNING how many entries it recovered and why. Sweeps the
 // unnamed rows (ForgetUnnamedRows) at every start. Then records
-// clean_shutdown 0 and `boot_id`, durably (Durability::kSync), so a crash
+// clean_shutdown 0, `boot_id` and `mount_id` (the unique mount id of
+// SOURCE's mount: SourceMountId), durably (Durability::kSync), so a crash
 // from here on is detected at the next start. Before that, each hold the
 // last run left (a held_inodes row): with `dead_connection_lives` (a FUSE
 // connection of an earlier run of this cache lives, main.cc's
@@ -1006,10 +1028,12 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo,
 // dead-open rows, Context::dead_held); else closed (LateClose, through the
 // mount fd Startup registers). After a reboot, every held_mounts row goes
 // in the commit that records `boot_id`: no connection of an earlier boot
-// lives. Returns the inodes that were dirty, after an unclean shutdown
-// (none otherwise): Startup probes them once the mount fds exist.
-absl::StatusOr<std::vector<InodeId>> StartRun(
-    Context &ctx, std::string_view boot_id, bool dead_connection_lives = false);
+// lives. Returns the rows it recovered (none if it carried them), as they
+// were before: Startup probes them and reads again what was forgotten, once
+// the mount fds exist.
+absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
+                                       uint64_t mount_id,
+                                       bool dead_connection_lives = false);
 
 // The late close of `id`, a hold an earlier run left (formal/dcfs_steps.tla,
 // LateClose): the last release that never came, delivered once no open of
@@ -1023,19 +1047,22 @@ absl::StatusOr<std::vector<InodeId>> StartRun(
 absl::Status LateClose(Context &ctx, InodeId id, bool rebooted);
 
 // The whole start, after Migrate(), in the one order main.cc and the tests
-// use: StartRun, InitRoot(source_fd) (with the sync a fresh database
-// owes), StartupPurge, then the probe of the
-// rows StartRun recovered (by handle: the mount fds must exist), which
-// deletes those whose object is gone or has no link left (a removal a
-// crash cut between its syscall and its phase 3; step 12.4b).
+// use: StartRun, InitRoot(source_fd) (with the sync a fresh database owes),
+// StartupPurge, the probe of the rows StartRun recovered (by handle: the
+// mount fds must exist), which deletes those whose object is gone or has no
+// link left (a removal a crash cut before its phase 3), then the re-read of
+// what the recovery forgot (RereadRecovered in backing.cc), so that no later
+// request spins the disk up for it; what fails there is logged and stays
+// unknown.
 absl::Status Startup(Context &ctx, FileDescriptor source_fd,
-                     std::string_view boot_id,
+                     std::string_view boot_id, uint64_t mount_id,
                      bool dead_connection_lives = false);
 
-// Clean shutdown, once no more requests can arrive: SyncBacking, a WAL
-// checkpoint, and, if the dirty set is then empty, records clean_shutdown
-// 1 durably. Any failure is returned, and leaves clean_shutdown 0, so
-// the next start recovers.
+// The orderly stop, once no more requests can arrive: no request to the
+// backing device (no sync: the dirty set stays), a WAL checkpoint, and,
+// unless a writer may still change a dirty row's object through a dead
+// mount, records clean_shutdown 1 durably. Any failure is returned, and
+// leaves clean_shutdown 0, so the next start recovers.
 absl::Status FinishRun(Context &ctx);
 
 // Applies the fields `update` selects (SetattrRequest::changes, from a

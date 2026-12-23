@@ -127,7 +127,7 @@ test/qemu/guest/kernel_mode_lib.sh 4
 test/qemu/guest/lib.sh 7
 test/qemu/guest/lifecycle.sh 7
 test/qemu/guest/memory.sh 2
-test/qemu/guest/mount_dcfs.sh 40
+test/qemu/guest/mount_dcfs.sh 39
 test/qemu/guest/mount_dcfs_systemd.sh 84
 test/qemu/guest/names_random.sh 2
 test/qemu/guest/nfs_backing.sh 3

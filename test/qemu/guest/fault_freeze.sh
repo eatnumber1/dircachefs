@@ -358,8 +358,8 @@ served_equals_backing sync-point-served
 
 # --- SIGTERM during a freeze ---------------------------------------------------
 
-# Without a held mutation: the shutdown (a last sync point, syncfs of the frozen
-# filesystem) does not wait for the thaw.
+# Without a held mutation: the shutdown, which makes no request to the frozen
+# filesystem, does not wait for the thaw.
 ls "$MNT/d1" >/dev/null
 touch "$MNT/d2/t1"
 quiet
@@ -433,12 +433,14 @@ fi
 # The created file is a writer left at DESTROY: the stop keeps its
 # mutation's row beside its held_inodes row (formal/dcfs_steps.tla,
 # StopKeepsF; known_bugs/stop_clears_writer_row), so the shutdown is not
-# clean, and the next start recovers that one row (its parent's, not held,
-# the stop's sync point cleared). Its stop is the only one of the test's
-# runs not recorded clean, and the line names the open file.
+# clean, and the next start recovers the two rows that run touched: d2 and
+# held, from the held create. (t1's row, from the touch before the frozen
+# SIGTERM, is dirty too, as no stop syncs (russ, 2026-12-22), but the run
+# only carried it.) Its stop is the only one of the test's runs not recorded
+# clean, and the line names the open file.
 if [ "$(cat $LOGS | grep -c 'clean shutdown incomplete')" = 1 ] &&
-	grep -q -F 'Dirty cache entries remain (a file is still open);' $LOGS &&
-	grep -q 'did not shut down cleanly.*recovered 1 dirty cache' "$LOG"; then
+	grep -q -F 'A file is still open for writing through the mount;' $LOGS &&
+	grep -q 'did not shut down cleanly.*recovered 2 dirty cache' "$LOG"; then
 	pass term-held-shutdown-keeps-the-writer
 else
 	fail term-held-shutdown-keeps-the-writer "$(grep -h incomplete $LOGS)"

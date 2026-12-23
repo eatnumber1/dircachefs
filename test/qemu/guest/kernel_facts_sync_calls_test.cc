@@ -27,12 +27,15 @@
 //   (fs/fuse/file.c:fuse_flush). Call::kUnmap (no call after it) shows, on
 //   6.18.68 and 7.3.9, that the unmap brings the stores into the backing
 //   file (fuse_vma_close, write_inode_now) and that the cut still loses
-//   them and the write(2): it is no sync point. DCFS_IOC_SYNC, a read-only
-//   remount and an unmount after it keep the stores. With passthrough the
-//   unmap changes nothing. On 6.12 the unmap's WRITEs are queued, not
-//   served (fuse_writepage_locked), and nothing orders them before the call
-//   that follows, so the declined unmap cases are skipped there and show
-//   nothing about 6.12.
+//   them and the write(2): it is no sync point. DCFS_IOC_SYNC and a
+//   read-only remount after it keep the stores. An unmount of dcfs after it
+//   keeps nothing, with passthrough or without: dcfs's stop makes no
+//   request to the backing disk (russ, 2026-12-22; README.md, "Making a
+//   dcfs mount durable"; formal/limitations/app_sync_unmount). With
+//   passthrough the unmap changes nothing. On 6.12 the unmap's WRITEs are
+//   queued, not served (fuse_writepage_locked), and nothing orders them before
+//   the call that follows, so the declined unmap cases are skipped there and
+//   show nothing about 6.12.
 //
 // The daemon is stopped (SIGSTOP) over the calls that need nothing from it,
 // so a WRITE they start is not served before they return, and a call that
@@ -41,8 +44,7 @@
 // limit: these facts, README.md and formal/app_sync.tla then change.
 //
 // The cut is dm-flakey's drop_writes on the backing's disk
-// (guest/fault_disk.h); dcfs is unmounted after it, whose last sync point
-// reaches no disk.
+// (guest/fault_disk.h); dcfs is unmounted after it.
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -504,8 +506,9 @@ TEST_F(SyncCallsFactsTest, WithPassthroughAReadOnlyRemountKeepsBoth) {
   Check(Through::kPassthrough, Call::kUnmapAndRemountReadOnly, Daemon::kServes,
         {});
 }
-TEST_F(SyncCallsFactsTest, WithPassthroughAnUnmountKeepsBoth) {
-  Check(Through::kPassthrough, Call::kUnmapAndUnmount, Daemon::kServes, {});
+TEST_F(SyncCallsFactsTest, WithPassthroughAnUnmountKeepsNothing) {
+  Check(Through::kPassthrough, Call::kUnmapAndUnmount, Daemon::kServes,
+        {.stores_kept = false, .write_kept = false});
 }
 
 TEST_F(SyncCallsFactsTest, DeclinedSyncfsReturnsBeforeTheStoresArrive) {
@@ -558,10 +561,11 @@ TEST_F(SyncCallsFactsTest, DeclinedAReadOnlyRemountKeepsBoth) {
   Check(Through::kDeclined, Call::kUnmapAndRemountReadOnly, Daemon::kServes,
         {});
 }
-TEST_F(SyncCallsFactsTest, DeclinedAnUnmountKeepsBoth) {
+TEST_F(SyncCallsFactsTest, DeclinedAnUnmountReachesButKeepsNothing) {
   ASSERT_OK_AND_ASSIGN(bool queued, UnmapLeavesWritesQueued());
   if (queued) GTEST_SKIP() << kUnmapDoesNotWait;
-  Check(Through::kDeclined, Call::kUnmapAndUnmount, Daemon::kServes, {});
+  Check(Through::kDeclined, Call::kUnmapAndUnmount, Daemon::kServes,
+        {.stores_kept = false, .write_kept = false});
 }
 
 }  // namespace

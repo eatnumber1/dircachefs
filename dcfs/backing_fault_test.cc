@@ -10,7 +10,10 @@
 // statx(2) reports (BtimeFault: a dummy under a clear bit, an omitted one,
 // a reported epoch), which no real filesystem reports wrongly (the btime
 // design note's fault tests, on the backing stack of BackingBtimeFaultTest
-// below, as backing_test.cc's BackingTest). A separate binary (see
+// below, as backing_test.cc's BackingTest); for a statx(2) that gives no
+// unique mount id; and for the start and the stop with each of their SQLite
+// calls failing in turn (StartFaultTest), which no real database can be made
+// to do one call at a time. A separate binary (see
 // BUILD.bazel) because its link-time symbol wrapping (-Wl,--wrap=...) rewrites
 // every reference to the wrapped symbols in the whole binary it links into.
 //
@@ -41,6 +44,7 @@
 #include <vector>
 
 #include "absl/container/fixed_array.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
@@ -49,9 +53,11 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/string_view.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/capability_set.h"
@@ -62,18 +68,22 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/cache_rows.h"
+#include "dcfs/testonly/cache_vs_backing.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "sqlite3.h"
 
 namespace dcfs {
 namespace {
@@ -133,6 +143,9 @@ struct FaultState {
   int fake_link_fd = -1;
   std::string fake_target;
   std::optional<uint64_t> fake_statx_size;
+  // readlinkat of a descriptor (an empty path): if nonzero, fails with this
+  // errno, as on a device that cannot read the target.
+  int readlink_errno = 0;
 
   // capget: if nonzero, fails every call with this errno, as an LSM's
   // security_capget can (kernel/capability.c:cap_get_target_pid (Linux
@@ -163,6 +176,24 @@ struct FaultState {
 
   // statx: the birth time the kernel reports while armed (BtimeFault).
   BtimeFault btime_fault = BtimeFault::kNone;
+  // statx: if nonzero, a call that asks for the unique mount id fails with
+  // this errno; if `statx_no_unique_mount_id`, it answers without one, as a
+  // kernel before 98d2b4308197 (Linux v6.8) does.
+  int statx_unique_mount_id_errno = 0;
+  bool statx_no_unique_mount_id = false;
+
+  // SQLite: while `sqlite_counting`, the first prepare and step of each
+  // statement and the first bind of each of its integer parameters are
+  // counted (`sqlite_seen`: the repeats are the same code), and the one that
+  // makes `sqlite_calls` reach `sqlite_fail_at` (1 is the first) fails with
+  // SQLITE_IOERR_READ without being made.
+  bool sqlite_counting = false;
+  absl::flat_hash_map<std::string, int> sqlite_seen;
+  // How many of each are counted: one, or from the end of a start's probe on
+  // (RereadBegins), where the re-read makes them again, two.
+  int sqlite_repeats = 1;
+  int sqlite_calls = 0;
+  int sqlite_fail_at = 0;
 };
 
 FaultState &GetFaultState() {
@@ -170,10 +201,86 @@ FaultState &GetFaultState() {
   return *state;
 }
 
+// The text `stmt` was prepared from, or "" if SQLite kept none.
+std::string_view TextOf(sqlite3_stmt *stmt) {
+  return absl::NullSafeStringView(sqlite3_sql(stmt));
+}
+
+// Whether this SQLite call of `db` is the one to fail (FaultState::
+// sqlite_fail_at); if so, `db` reports the failure as SQLite would. `what`
+// and the statement's text `sql` say which call it is.
+bool FailThisSqliteCall(::sqlite3 *db, std::string_view what,
+                        std::string_view sql) {
+  FaultState &st = GetFaultState();
+  if (!st.sqlite_counting ||
+      ++st.sqlite_seen[absl::StrCat(what, " ", sql)] > st.sqlite_repeats ||
+      ++st.sqlite_calls != st.sqlite_fail_at) {
+    return false;
+  }
+  sqlite3_set_errmsg(db, SQLITE_IOERR_READ, "injected");
+  return true;
+}
+
 }  // namespace
 }  // namespace dcfs
 
 extern "C" {
+
+// (The text pointers as void: only their address is passed on.)
+int __real_sqlite3_prepare_v3(sqlite3 *db, const void *sql, int size,
+                              unsigned int flags, sqlite3_stmt **stmt,
+                              const void **tail);
+int __real_sqlite3_step(sqlite3_stmt *stmt);
+int __real_sqlite3_bind_int64(sqlite3_stmt *stmt, int index,
+                              sqlite3_int64 value);
+
+int __wrap_sqlite3_prepare_v3(sqlite3 *db, const void *sql, int size,
+                              unsigned int flags, sqlite3_stmt **stmt,
+                              const void **tail) {
+  if (dcfs::FailThisSqliteCall(db, "prepare",
+                               std::string_view(static_cast<const char *>(sql),
+                                                static_cast<size_t>(size)))) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "sqlite3_prepare_v3"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    *stmt = nullptr;
+    return SQLITE_IOERR_READ;
+  }
+  return __real_sqlite3_prepare_v3(db, sql, size, flags, stmt, tail);
+}
+
+int __wrap_sqlite3_step(sqlite3_stmt *stmt) {
+  if (dcfs::FailThisSqliteCall(sqlite3_db_handle(stmt), "step",
+                               dcfs::TextOf(stmt))) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "sqlite3_step"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return SQLITE_IOERR_READ;
+  }
+  return __real_sqlite3_step(stmt);
+}
+
+int __wrap_sqlite3_bind_int64(sqlite3_stmt *stmt, int index,
+                              sqlite3_int64 value) {
+  if (dcfs::FailThisSqliteCall(sqlite3_db_handle(stmt),
+                               absl::StrCat("bind ", index),
+                               dcfs::TextOf(stmt))) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "sqlite3_bind_int64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return SQLITE_IOERR_READ;
+  }
+  return __real_sqlite3_bind_int64(stmt, index, value);
+}
 
 ssize_t __real_getxattr(const char *path, const char *name, void *value,
                         size_t size);
@@ -243,6 +350,11 @@ int __real_statx(int dirfd, const char *pathname, int flags, unsigned int mask,
 ssize_t __wrap_readlinkat(int dirfd, const char *pathname, char *buf,
                           size_t bufsize) {
   dcfs::FaultState &st = dcfs::GetFaultState();
+  if (st.readlink_errno != 0 && pathname != nullptr &&
+      std::string_view(pathname).empty()) {
+    errno = st.readlink_errno;
+    return -1;
+  }
   if (dirfd == st.fake_link_fd && pathname != nullptr &&
       std::string_view(pathname).empty()) {
     [[gnu::section("dcfs_wrappers"),
@@ -261,7 +373,16 @@ ssize_t __wrap_readlinkat(int dirfd, const char *pathname, char *buf,
 int __wrap_statx(int dirfd, const char *pathname, int flags, unsigned int mask,
                  struct statx *statxbuf) {
   dcfs::FaultState &st = dcfs::GetFaultState();
+  if ((mask & STATX_MNT_ID_UNIQUE) != 0 &&
+      st.statx_unique_mount_id_errno != 0) {
+    errno = st.statx_unique_mount_id_errno;
+    return -1;
+  }
   int rc = __real_statx(dirfd, pathname, flags, mask, statxbuf);
+  if (rc == 0 && st.statx_no_unique_mount_id) {
+    statxbuf->stx_mask &= ~STATX_MNT_ID_UNIQUE;
+    statxbuf->stx_mnt_id = 0;
+  }
   if (rc == 0 && (st.btime_fault != dcfs::BtimeFault::kNone ||
                   st.fake_statx_size.has_value())) {
     [[gnu::section("dcfs_wrappers"),
@@ -1099,6 +1220,17 @@ TEST_F(BackingBtimeFaultTest, PoisonedRefreshDoesNotStaleALiveObject) {
   EXPECT_THAT(OpenNode(ctx_, file, O_PATH), IsOk());
 }
 
+// A symlink whose target cannot be read fails its lookup, as its readlink
+// would; nothing of it is cached, and the next lookup reads it.
+TEST_F(BackingBtimeFaultTest, ASymlinkWhoseTargetCannotBeReadFailsItsLookup) {
+  ASSERT_THAT(BackingSymlinkat("file", DirFd::Cwd(), Path("link")), IsOk());
+  GetFaultState().readlink_errno = EIO;
+  EXPECT_EQ(StatusToErrno(Id("link").status()), EIO);
+  GetFaultState().readlink_errno = 0;
+  ASSERT_OK_AND_ASSIGN(InodeId link, Id("link"));
+  EXPECT_THAT(CachedReadlink(ctx_, link), IsOkAndHolds("file"));
+}
+
 // The seam that observes a resolve's probe: ProtocolEvents::ResolveProbed,
 // which ResolveName calls with ProbeOf's result, the NameProbe
 // of the statx the probe read.
@@ -1234,6 +1366,253 @@ TEST_F(BackingBtimeFaultTest, MismatchWithAnUnreportedBirthTimeIsEstale) {
                                    IdentityCheck::Outcome::kMismatch),
                              Field(&IdentityCheck::found_btime_known, false),
                              Field(&IdentityCheck::found_btime_nsec, 0))));
+}
+
+// SOURCE's unique mount id tells the start whether it serves the instance of
+// the backing the last run served. Every kernel dcfs runs on gives one, so a
+// statx that gives none, or fails, fails the start: an absent id is no id,
+// which another absent one could equal.
+TEST_F(BackingFaultTest, ASourceWithNoUniqueMountIdIsAnError) {
+  auto source_id = [&]() -> absl::StatusOr<uint64_t> {
+    ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::dup(tmpdir_fd_));
+    return SourceMountId(HeldSourceMount(std::move(fd)));
+  };
+  ASSERT_THAT(source_id(), IsOkAndHolds(testing::Gt(0u)));
+  GetFaultState().statx_no_unique_mount_id = true;
+  EXPECT_THAT(source_id(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                    HasSubstr("STATX_MNT_ID_UNIQUE")));
+  GetFaultState().statx_no_unique_mount_id = false;
+  GetFaultState().statx_unique_mount_id_errno = EIO;
+  EXPECT_EQ(StatusToErrno(source_id().status()), EIO);
+}
+
+// Counts the SQLite calls of a recovering start's re-read apart from those
+// before it (FaultState::sqlite_seen).
+class RereadBegins final : public ProtocolEvents {
+ public:
+  void RecoveryDone(Context & /*ctx*/) override {
+    GetFaultState().sqlite_seen.clear();
+    GetFaultState().sqlite_repeats = 2;
+  }
+};
+
+// The start and the stop with one of their SQLite calls failing, for each
+// distinct call in turn (FaultState::sqlite_seen): what the
+// failure costs is a start or a stop that fails, or something left unknown,
+// never a cache that is wrong, a lost dirty row or a stop recorded clean
+// that is not. Each run begins from a copy of the cache database SetUp
+// makes, on the guest's tmpfs.
+class StartFaultTest : public BackingFaultTest {
+ protected:
+  void SetUp() override {
+    BackingFaultTest::SetUp();
+    ASSERT_OK_AND_ASSIGN(
+        source_, syscalls::mkdtemp(
+                     absl::StrCat(ProcFdPath(tmpdir_fd_), "/start_XXXXXX")));
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("dir"), kBefore), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("dir/inner"), kBefore),
+                IsOk());
+    ASSERT_THAT(BackingSymlinkat("inner", DirFd::Cwd(), Path("dir/link")),
+                IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("clean"), kBefore), IsOk());
+    // A symlink: its probe asks the cache for the target first, so that the
+    // first SQLite calls of that question fail too (sqlite_repeats).
+    ASSERT_THAT(BackingSymlinkat("read", DirFd::Cwd(), Path("clean/changed")),
+                IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("clean/read"), kBefore),
+                IsOk());
+    // The run before: a chmod of "dir" and a mkdir of "lost", recorded, and
+    // dirty; and in "clean", which is listed and not dirty, a dirty row of
+    // each kind.
+    ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open());
+    MountFds mounts;
+    Context ctx{.db = db, .mounts = mounts, .rng = bitgen_};
+    ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx, source));
+    ASSERT_THAT(Migrate(db, root), IsOk());
+    ASSERT_THAT(Startup(ctx, std::move(source), kBoot, kMount), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dir"), kAfter, 0), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("lost"), kBefore), IsOk());
+    ASSERT_OK_AND_ASSIGN(LookupResult dir,
+                         LookupOrPopulate(ctx, kRootInode, "dir"));
+    ASSERT_OK_AND_ASSIGN(LookupResult lost,
+                         LookupOrPopulate(ctx, kRootInode, "lost"));
+    ASSERT_THAT(LookupOrPopulate(ctx, dir.id, "inner"), IsOk());
+    dir_ = dir.id;
+    ASSERT_OK_AND_ASSIGN(LookupResult clean,
+                         LookupOrPopulate(ctx, kRootInode, "clean"));
+    ASSERT_OK_AND_ASSIGN(LookupResult changed,
+                         LookupOrPopulate(ctx, clean.id, "changed"));
+    ASSERT_OK_AND_ASSIGN(LookupResult read,
+                         LookupOrPopulate(ctx, clean.id, "read"));
+    InodeId dirty[] = {kRootInode, dir.id, lost.id, changed.id};
+    ASSERT_THAT(MarkDirty(ctx, dirty), IsOk());
+    ASSERT_THAT(MarkAtimeDirty(ctx, read.id), IsOk());
+    ASSERT_THAT(db.Checkpoint(), IsOk());
+    ASSERT_THAT(db.Close(), IsOk());
+    ASSERT_OK_AND_ASSIGN(cache_, ReadFileToString(kDb));
+  }
+
+  void TearDown() override {
+    BackingFaultTest::TearDown();
+    if (!source_.empty()) RemoveAll(source_);
+    RemoveDb();
+  }
+
+  // The power loss: the backing never got what the run before changed.
+  void LoseTheChanges() {
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dir"), kBefore, 0), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("lost"), AT_REMOVEDIR),
+                IsOk());
+  }
+
+  // What `body` returned over a fresh copy of the cache (clean_shutdown set
+  // to `clean`), its n-th SQLite call failing, and whether it made that many.
+  struct SqliteRun {
+    absl::Status status;
+    bool failed = false;
+  };
+  absl::StatusOr<SqliteRun> FailingCall(
+      int n, bool clean, absl::FunctionRef<absl::Status(Context &)> body) {
+    RemoveDb();
+    RETURN_IF_ERROR(WriteStringToFile(kDb, cache_));
+    ASSIGN_OR_RETURN(sqlite3::Connection db, Open());
+    RETURN_IF_ERROR(SetCleanShutdown(db, clean));
+    MountFds mounts;
+    Context ctx{.db = db, .mounts = mounts, .rng = bitgen_};
+    FaultState &st = GetFaultState();
+    st.sqlite_fail_at = n;
+    st.sqlite_calls = 0;
+    st.sqlite_seen.clear();
+    st.sqlite_repeats = 1;
+    RereadBegins reread_begins;
+    ctx.events = &reread_begins;
+    st.sqlite_counting = true;
+    absl::Status status = body(ctx);
+    st.sqlite_counting = false;
+    return SqliteRun{.status = status, .failed = st.sqlite_calls >= n};
+  }
+
+  // FailingCall for n from 1 until `body` makes fewer than n; after each,
+  // `after` on a new connection, with what `body` returned.
+  void ForEachSqliteCall(
+      bool clean, absl::FunctionRef<absl::Status(Context &)> body,
+      absl::FunctionRef<void(sqlite3::Connection &, const absl::Status &)>
+          after) {
+    bool failed = true;
+    for (int n = 1; failed; ++n) {
+      SCOPED_TRACE(absl::StrCat("SQLite call ", n));
+      ASSERT_OK_AND_ASSIGN(SqliteRun run, FailingCall(n, clean, body));
+      failed = run.failed;
+      if (!failed) {
+        EXPECT_THAT(run.status, IsOk());
+      }
+      ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open());
+      after(db, run.status);
+      if (HasFailure()) return;
+    }
+  }
+
+  absl::Status StartOn(Context &ctx, std::string_view boot) {
+    ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
+    return Startup(ctx, std::move(source), boot, kMount);
+  }
+
+  // What the cache in `db` says and the backing contradicts, read by a run
+  // of its own, whose start (on `boot`) must succeed.
+  void ExpectTheNextStartServesTheTruth(sqlite3::Connection &db,
+                                        std::string_view boot) {
+    MountFds mounts;
+    Context ctx{.db = db, .mounts = mounts, .rng = bitgen_};
+    ASSERT_THAT(StartOn(ctx, boot), IsOk());
+    EXPECT_THAT(CacheDisagreements(ctx), IsOkAndHolds(testing::IsEmpty()));
+  }
+
+  static absl::StatusOr<sqlite3::Connection> Open() {
+    return sqlite3::ConnectionFactory{.path = std::string(kDb)}.Open();
+  }
+
+  absl::StatusOr<FileDescriptor> OpenSource() const {
+    return BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY);
+  }
+
+  static void RemoveDb() {
+    for (std::string_view suffix : {"", "-wal", "-shm"}) {
+      // Not there yet, or closed clean.
+      BackingUnlinkat(DirFd::Cwd(), absl::StrCat(kDb, suffix), 0).IgnoreError();
+    }
+  }
+
+  std::string Path(std::string_view rel) const {
+    return absl::StrCat(source_, "/", rel);
+  }
+
+  static constexpr std::string_view kDb = "/tmp/start_fault.db";
+  static constexpr std::string_view kBoot = "boot";
+  static constexpr std::string_view kNextBoot = "boot2";
+  static constexpr uint64_t kMount = 7;
+  static constexpr mode_t kBefore = 0755;
+  static constexpr mode_t kAfter = 0700;
+  std::string source_;
+  std::string cache_;
+  // Starts that succeeded though one of their SQLite calls failed.
+  int started_over_a_fault_ = 0;
+  InodeId dir_ = 0;
+  absl::BitGen bitgen_{std::seed_seq{4, 10}};
+};
+
+// A start after a power loss. One that succeeds, whatever failed, serves
+// nothing the backing contradicts (what it could not re-read stays unknown);
+// one that fails leaves the next all it needs to recover.
+TEST_F(StartFaultTest, ARecoveringStartThatCannotReadItsCacheServesNoLie) {
+  LoseTheChanges();
+  ForEachSqliteCall(
+      /*clean=*/false,
+      [&](Context &ctx) -> absl::Status {
+        RETURN_IF_ERROR(StartOn(ctx, kNextBoot));
+        FaultState &st = GetFaultState();
+        st.sqlite_counting = false;
+        if (st.sqlite_calls >= st.sqlite_fail_at) ++started_over_a_fault_;
+        EXPECT_THAT(CacheDisagreements(ctx), IsOkAndHolds(testing::IsEmpty()));
+        return absl::OkStatus();
+      },
+      [&](sqlite3::Connection &db, const absl::Status &) {
+        ExpectTheNextStartServesTheTruth(db, kNextBoot);
+      });
+  EXPECT_GT(started_over_a_fault_, 0) << "the re-read is best effort";
+}
+
+// A start that trusts: it succeeds with every row it carries, or fails and
+// leaves them for the next (which recovers them if this one had begun its
+// run).
+TEST_F(StartFaultTest, ATrustingStartThatCannotReadItsCacheLosesNoRow) {
+  ForEachSqliteCall(
+      /*clean=*/true, [&](Context &ctx) { return StartOn(ctx, kBoot); },
+      [&](sqlite3::Connection &db, const absl::Status &) {
+        MountFds mounts;
+        Context ctx{.db = db, .mounts = mounts, .rng = bitgen_};
+        EXPECT_THAT(ListDirty(ctx),
+                    IsOkAndHolds(testing::IsSupersetOf({kRootInode, dir_})));
+        ExpectTheNextStartServesTheTruth(db, kBoot);
+      });
+}
+
+// A stop with a file still held for a writer is never recorded clean,
+// though it cannot read what says so (formal/dcfs.tla, CleanMeansNoWriterRow).
+TEST_F(StartFaultTest, AStopThatCannotReadItsWritersIsNotClean) {
+  auto stop = [&](Context &ctx) -> absl::Status {
+    FaultState &st = GetFaultState();
+    st.sqlite_counting = false;
+    RETURN_IF_ERROR(MarkHeld(ctx, dir_));
+    st.sqlite_counting = true;
+    absl::Status stopped = FinishRun(ctx);
+    EXPECT_THAT(stopped, testing::Not(IsOk()));
+    return st.sqlite_calls >= st.sqlite_fail_at ? stopped : absl::OkStatus();
+  };
+  ForEachSqliteCall(/*clean=*/false, stop,
+                    [](sqlite3::Connection &db, const absl::Status &) {
+                      EXPECT_THAT(GetCleanShutdown(db), IsOkAndHolds(false));
+                    });
 }
 
 }  // namespace

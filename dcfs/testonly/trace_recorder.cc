@@ -10,15 +10,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
-#include <map>
 #include <optional>
 #include <ranges>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
 #include "absl/status/status.h"
@@ -238,7 +237,6 @@ TraceRecorder::Req *TraceRecorder::Find(Ino dir, Frame **owner) {
 }
 
 TraceRecorder::Frame *TraceRecorder::SyncPastSnapshot() {
-  if (shutdown_) return nullptr;
   for (auto &frame : std::views::reverse(frames_)) {
     if (frame.kind == Frame::Kind::kSync) {
       return frame.snapshot_at >= 0 ? &frame : nullptr;
@@ -257,7 +255,7 @@ TraceRecorder::Req *TraceRecorder::RequestReq(Ino dir) {
 TraceRecorder::Req &TraceRecorder::Open(Frame &frame, Ino dir, std::string kind,
                                         std::string n, std::string m,
                                         std::string fl) {
-  std::set<int> &slots = dirs_[dir].slots;
+  absl::btree_set<int> &slots = dirs_.at(dir).slots;
   int slot = 1;
   while (slots.contains(slot)) ++slot;
   slots.insert(slot);
@@ -276,7 +274,7 @@ void TraceRecorder::Defer(Ino dir, Req &req, std::string why) {
   if (!req.pending.empty()) return;
   EndHeld(dir);
   req.pending = std::move(why);
-  dirs_[dir].pending = true;
+  dirs_.at(dir).pending = true;
 }
 
 void TraceRecorder::Close(
@@ -284,7 +282,8 @@ void TraceRecorder::Close(
     absl::FunctionRef<std::string(const Req &)> unmodelled_end) {
   constexpr std::string_view kUnexplainedPrefix = "unexplained: ";
   for (auto &[dir, req] : frame.reqs) {
-    if (Dir &state = dirs_[dir]; state.reading && state.read_slot == req.slot) {
+    if (Dir &state = dirs_.at(dir);
+        state.reading && state.read_slot == req.slot) {
       // Its population never reported its reads: a failure ends the trace
       // where the population began; a frame that returned OK anyway is
       // unexplained.
@@ -299,7 +298,7 @@ void TraceRecorder::Close(
       }
     }
     if (!req.pending.empty()) {
-      dirs_[dir].pending = false;
+      dirs_.at(dir).pending = false;
       if (status.ok()) {
         Unexplained(ctx, dir,
                     absl::StrCat(req.pending, ", and its request replied OK"));
@@ -333,7 +332,7 @@ void TraceRecorder::Close(
         Cut(ctx, dir, why);
       }
     }
-    dirs_[dir].slots.erase(req.slot);
+    dirs_.at(dir).slots.erase(req.slot);
   }
   frame.reqs.clear();
 }
@@ -504,7 +503,7 @@ void TraceRecorder::Emit(Context &ctx, Ino dir, Req *req, std::string_view ev,
   }
   State now = SnapshotState(ctx, dir);
   const std::string db = now.Json();
-  Dir &state = dirs_[dir];
+  Dir &state = dirs_.at(dir);
   // An unchanged state is left out (the serial console is slow, and slows
   // the guest): tools/trace_validate_main.cc puts the previous line's back.
   // Not while a population's lines are held, which are reordered.
@@ -534,7 +533,7 @@ void TraceRecorder::EndHeld(Ino dir) {
   // listing began: the held lines (after that point) are dropped, and the
   // end line is written at once (the listing's own line would have come
   // first, and never will).
-  Dir &state = dirs_[dir];
+  Dir &state = dirs_.at(dir);
   state.reading = false;
   state.held.clear();
 }
@@ -545,7 +544,7 @@ void TraceRecorder::Unexplained(Context &ctx, Ino dir, std::string_view why) {
   Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
                           R"(,"ev":"unexplained","why":)", JsonStr(why),
                           ",\"db\":", Snapshot(ctx, dir), "}"));
-  dirs_[dir].dead = true;
+  dirs_.at(dir).dead = true;
   covered_.insert(dir);
 }
 
@@ -553,14 +552,14 @@ void TraceRecorder::Cut(Context &ctx, Ino dir, std::string_view why) {
   if (!Traced(dir)) return;
   EndHeld(dir);
   Write(dir, CutJson(dir, why));
-  dirs_[dir].dead = true;
+  dirs_.at(dir).dead = true;
   covered_.insert(dir);
 }
 
 std::string TraceRecorder::CutJson(Ino dir, std::string_view why) {
   return absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
                       R"(,"ev":"cut","why":)", JsonStr(why),
-                      ",\"path\":", JsonStr(dirs_[dir].path), "}");
+                      ",\"path\":", JsonStr(dirs_.at(dir).path), "}");
 }
 
 std::string TraceRecorder::Origin() {
@@ -587,7 +586,7 @@ void TraceRecorder::After(Context &ctx) {
   // outside one checks what the transaction did.
   if (ctx.db.InTransaction()) return;
   const std::vector<Ino> all = AllDirs(ctx);
-  const std::set<Ino> present(all.begin(), all.end());
+  const absl::btree_set<Ino> present(all.begin(), all.end());
   for (auto &[dir, state] : dirs_) {
     if (!state.dead && !present.contains(dir)) {
       EndHeld(dir);
@@ -630,8 +629,8 @@ void TraceRecorder::After(Context &ctx) {
     Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
                             R"(,"ev":"begin","origin":)", JsonStr(origin),
                             marked, in_sync, ",\"db\":", db, "}"));
-    dirs_[dir].last = db;
-    dirs_[dir].last_state = std::move(now);
+    dirs_.at(dir).last = db;
+    dirs_.at(dir).last_state = std::move(now);
     covered_.insert(dir);
     if (absl::StrContains(db, "\"refused\"")) {
       Cut(ctx, dir, "boundary: a refused boundary");
@@ -860,7 +859,7 @@ void TraceRecorder::RefreshBegin(Context &ctx, Ino id) {
         // nothing if a mutation of the directory begins or ends meanwhile
         // (checked in AttrsFilled).
         frames_.back().silent = true;
-        frames_.back().mark = dirs_[id].mutation_lines;
+        frames_.back().mark = dirs_.at(id).mutation_lines;
       } else {
         // A getattr of its own, whose check found them unknown.
         Req &req = Open(frames_.back(), id, "getattr");
@@ -893,17 +892,25 @@ void TraceRecorder::SyncEnd(Context &ctx, const absl::Status &status) {
   CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kSync);
   Frame frame = std::move(frames_.back());
   frames_.pop_back();
-  // F1442: the clean shutdown's sync point over a stopped backing
-  // filesystem fails, and FinishRun returns (formal/dcfs_steps.tla's
-  // StopSyncFails).
-  if (shutdown_ && backing_stopped_ && !status.ok()) {
-    for (auto &[dir, state] : dirs_) {
-      if (!state.dead) Emit(ctx, dir, nullptr, "stop_fail");
-    }
-  }
   Close(ctx, frame, status,
         [&](const Req &) { return FrameEnd("a sync point", status); });
   After(ctx);
+}
+
+// A recovering start's re-read of `dir`'s listing: to the model a readdir
+// of it that arrives after the probe (mode "up") and is answered, so its
+// frame is a READDIR's (offset 0: no continuation), with no FUSE reply: its
+// reply line carries the frame's status, as a frame inside a request does.
+// Its list checks, population and reply are then the readdir's own lines.
+void TraceRecorder::RereadBegin(Context &ctx, Ino dir) {
+  Enter("RereadBegin");
+  frames_.push_back(
+      Frame{.kind = Frame::Kind::kRequest, .op = Op::kReaddir, .ino = dir});
+  After(ctx);
+}
+
+void TraceRecorder::RereadEnd(Context &ctx, const absl::Status &status) {
+  RequestEnd(ctx, status);
 }
 
 // --- Reading -----------------------------------------------------------------
@@ -1036,16 +1043,20 @@ void TraceRecorder::ChildRowRecorded(Context &ctx, Ino dir, Ino child,
 void TraceRecorder::ChildFills(Context &ctx, Ino dir) {
   auto it = child_rows_.find(dir);
   if (it == child_rows_.end()) return;
-  auto mark = listing_marks_.find(dir);
-  for (const auto &[child, filled] : it->second) {
-    if (child == dir || !Traced(child)) continue;
-    Fill(ctx, child, mark == listing_marks_.end() ? -1 : mark->second, filled);
-  }
+  // Out of the table first: a fill's lines may add to it, which moves its
+  // elements.
+  std::vector<std::pair<Ino, bool>> rows = std::move(it->second);
   child_rows_.erase(it);
+  auto found = listing_marks_.find(dir);
+  int64_t mark = found == listing_marks_.end() ? -1 : found->second;
+  for (const auto &[child, filled] : rows) {
+    if (child == dir || !Traced(child)) continue;
+    Fill(ctx, child, mark, filled);
+  }
 }
 
 void TraceRecorder::MutationLine(Ino dir, bool begun) {
-  Dir &state = dirs_[dir];
+  Dir &state = dirs_.at(dir);
   ++state.mutation_lines;
   state.last_mutation = ++mutation_seq_;
   // A trace that began with a mutation of the directory in flight sees
@@ -1064,7 +1075,7 @@ void TraceRecorder::Fill(Context &ctx, Ino dir, int64_t mark, bool filled) {
   // getattr would not record, and over valid attributes it would not even
   // run). The recorder's own record, not CanFill, so that a fault in
   // the guard or a snapshot taken late is not judged by itself.
-  const Dir &state = dirs_[dir];
+  const Dir &state = dirs_.at(dir);
   if (filled && mark < 0) {
     Unexplained(ctx, dir,
                 "attributes recorded by a fill whose snapshot event was not "
@@ -1087,7 +1098,7 @@ void TraceRecorder::PopulateStarted(Context &ctx, Ino dir) {
   listing_marks_[dir] = mutation_seq_;
   if (Traced(dir)) {
     Req *req = Find(dir);
-    Dir &state = dirs_[dir];
+    Dir &state = dirs_.at(dir);
     if (req == nullptr) {
       Unexplained(ctx, dir, "a listing outside a request");
     } else if (state.reading) {
@@ -1105,7 +1116,7 @@ void TraceRecorder::PopulateStarted(Context &ctx, Ino dir) {
 void TraceRecorder::PopulateRead(Context &ctx, Ino dir, ListingFn listing) {
   Enter("PopulateRead");
   if (Traced(dir)) {
-    Dir &state = dirs_[dir];
+    Dir &state = dirs_.at(dir);
     std::string list;
     bool refused = false;
     listing([&](std::string_view name, const NameProbe &probe) {
@@ -1235,7 +1246,7 @@ void TraceRecorder::AttrsFilled(Context &ctx, Ino id, bool recorded) {
   }
   if (Traced(id) && frames_.back().silent) {
     auto inflight = ctx.fills.inflight.find(id);
-    if (recorded && (dirs_[id].mutation_lines != frames_.back().mark ||
+    if (recorded && (dirs_.at(id).mutation_lines != frames_.back().mark ||
                      inflight != ctx.fills.inflight.end())) {
       Unexplained(ctx, id,
                   "a refresh of valid attributes recorded although a "
@@ -1273,11 +1284,10 @@ void TraceRecorder::ParentLookupStarted(Context &ctx, Ino dir) {
 void TraceRecorder::ParentRecorded(Context &ctx, Ino dir, Ino parent,
                                    uint64_t snapshot, bool filled) {
   Enter("ParentRecorded");
-  auto mark = parent_marks_.find(dir);
-  if (Traced(parent)) {
-    Fill(ctx, parent, mark == parent_marks_.end() ? -1 : mark->second, filled);
-  }
-  if (mark != parent_marks_.end()) parent_marks_.erase(mark);
+  auto found = parent_marks_.find(dir);
+  int64_t mark = found == parent_marks_.end() ? -1 : found->second;
+  parent_marks_.erase(dir);
+  if (Traced(parent)) Fill(ctx, parent, mark, filled);
   After(ctx);
 }
 
@@ -1536,14 +1546,12 @@ void TraceRecorder::SyncSnapshotTaken(Context &ctx) {
   Enter("SyncSnapshotTaken");
   CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kSync);
   frames_.back().snapshot_at = callbacks_;
+  // Only a running daemon makes a sync point (the stop makes none:
+  // FinishRun).
   for (auto &[dir, state] : dirs_) {
     if (state.dead) continue;
-    if (shutdown_) {
-      Emit(ctx, dir, nullptr, "stop_sync");
-    } else {
-      Req &req = Open(frames_.back(), dir, "sync");
-      Emit(ctx, dir, &req, "sync_begin");
-    }
+    Req &req = Open(frames_.back(), dir, "sync");
+    Emit(ctx, dir, &req, "sync_begin");
   }
   After(ctx);
 }
@@ -1578,19 +1586,13 @@ void TraceRecorder::SyncfsDone(Context &ctx) {
 void TraceRecorder::SyncCleared(Context &ctx) {
   Enter("SyncCleared");
   CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kSync);
-  if (shutdown_) {
-    for (auto &[dir, state] : dirs_) {
-      if (!state.dead) Emit(ctx, dir, nullptr, "stop_clear");
-    }
-  } else {
-    // Only the directories traced when the sync point began: a directory
-    // created since is not in its snapshot of the dirty set, and its row
-    // stays.
-    for (auto &[dir, req] : frames_.back().reqs) {
-      if (!Traced(dir)) continue;
-      Emit(ctx, dir, &req, "sync_clear");
-      req.terminal = true;
-    }
+  // Only the directories traced when the sync point began: a directory
+  // created since is not in its snapshot of the dirty set, and its row
+  // stays.
+  for (auto &[dir, req] : frames_.back().reqs) {
+    if (!Traced(dir)) continue;
+    Emit(ctx, dir, &req, "sync_clear");
+    req.terminal = true;
   }
   After(ctx);
 }
@@ -1715,7 +1717,6 @@ void TraceRecorder::RecoveryDone(Context &ctx) {
 
 void TraceRecorder::ShutdownBegin(Context &ctx) {
   Enter("ShutdownBegin");
-  shutdown_ = true;
   for (auto &[dir, state] : dirs_) {
     if (!state.dead) Emit(ctx, dir, nullptr, "shutdown");
   }
@@ -1740,7 +1741,6 @@ void TraceRecorder::CleanShutdownRecorded(Context &ctx) {
 
 void TraceRecorder::BackingStopped(Context &ctx, uint32_t flag) {
   Enter("BackingStopped");
-  backing_stopped_ = true;
   // The flag by its name in Trace.tla's T_BackingStop (BackingStop(flag));
   // a stop succeeds with no other (the backing filesystem refuses one).
   std::string_view name = "nologflush";
@@ -1892,7 +1892,7 @@ void TraceRecorder::Interrupted(Context &ctx) {
         continue;
       }
       req.interrupted = true;
-      Dir &state = dirs_[dir];
+      Dir &state = dirs_.at(dir);
       if (state.reading && state.read_slot == req.slot) {
         // Between a population's probe batches: its reads are abandoned.
         // The line goes where the population started (as PopulateRead's
@@ -1993,7 +1993,7 @@ void TraceRecorder::LifeLine(Ino id, std::string_view cause,
 void TraceRecorder::LifeRunLines(Context &ctx, std::string_view cause,
                                  std::string_view ev) {
   if (!lifetimes_enabled_) return;
-  std::set<Ino> ids = lives_;
+  absl::btree_set<Ino> ids = lives_;
   ids.insert(carried_.begin(), carried_.end());
   for (Ino id : ids) {
     LifeLine(id, cause, ev, absl::StrCat(",\"st\":{", RowJson(ctx, id), "}"));
@@ -2184,7 +2184,7 @@ void TraceRecorder::IdentLine(Context &ctx, Ino id, std::string_view cause,
 void TraceRecorder::IdentRunLines(Context &ctx, std::string_view cause,
                                   std::string_view ev) {
   if (!identities_enabled_) return;
-  std::set<Ino> ids = idents_;
+  absl::btree_set<Ino> ids = idents_;
   ids.insert(carried_.begin(), carried_.end());
   for (Ino id : ids) IdentLine(ctx, id, cause, ev);
 }

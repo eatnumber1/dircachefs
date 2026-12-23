@@ -19,15 +19,15 @@ namespace dcfs {
 
 // The schema version this build of dcfs creates. Bump it whenever schema.sql
 // changes: a cache of an older version starts fresh (Migrate): no
-// migrations before dcfs ships (russ, 2026-12-10). The history, for reading
-// an old cache: v1 a key/value `meta` table; v2 `cache_state`, the dirty set
-// and explicit dentry states; v3 the readdir indexes; v4 boundary stubs; v5
-// their nodeids' high-water mark; v6 dirty.atime_only; v7 an unknown birth
-// time stored NULL; v8 `subvolumes` (nodeids derived, but a placeholder's:
-// cache_state.last_placeholder_id) in place of `stubs`, and sync_owed; v9
-// cache_state.subvolume_rows_dropped; v10 `held_mounts`; v11 dirty.seq; v12
-// `held_inodes`; v13 held_mounts by connection number alone.
-inline constexpr int kSchemaVersion = 13;
+// migrations before dcfs ships (russ, 2026-12-10). The history: v1 `meta`;
+// v2 `cache_state`, the dirty set, dentry states; v3 readdir indexes; v4
+// boundary stubs; v5 their nodeids' high-water mark; v6 dirty.atime_only;
+// v7 a NULL unknown birth time; v8 `subvolumes` (a placeholder's id in
+// cache_state) for `stubs`, and sync_owed; v9 subvolume_rows_dropped; v10
+// `held_mounts`; v11 dirty.seq; v12 `held_inodes`; v13 held_mounts by
+// connection number alone; v14 cache_state.mount_id and
+// dirty.carried.
+inline constexpr int kSchemaVersion = 14;
 
 // Identifies the root of the cache: the backing filesystem being cached,
 // and the backing (ino, generation) of its root directory. Only consulted
@@ -55,7 +55,7 @@ struct RootIdentity {
 // transaction:
 //   - the cache_state row: schema_version = kSchemaVersion,
 //     source_device_id = root.device_id.Serialize(), clean_shutdown 1,
-//     boot_id NULL.
+//     boot_id and mount_id NULL.
 //   - the source filesystems row (parent_inode/boundary_name NULL).
 //   - the root inodes row: id = 1 (FUSE_ROOT_ID), fuse_gen = 0,
 //     backing_ino/backing_gen from `root`, attrs_valid 0.
@@ -97,6 +97,11 @@ absl::Status SetCleanShutdown(sqlite3::Connection &db, bool clean);
 // start; nullopt before the first.
 absl::StatusOr<std::optional<std::string>> GetBootId(sqlite3::Connection &db);
 absl::Status SetBootId(sqlite3::Connection &db, std::string_view boot_id);
+
+// cache_state.mount_id: the unique mount id of SOURCE's mount as of the
+// last start; nullopt before the first.
+absl::StatusOr<std::optional<uint64_t>> GetMountId(sqlite3::Connection &db);
+absl::Status SetMountId(sqlite3::Connection &db, uint64_t mount_id);
 
 // cache_state.sync_owed: whether the start must sync the backing once
 // before it caches anything (every fresh database owes it; InitRoot pays

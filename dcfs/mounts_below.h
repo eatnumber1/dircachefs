@@ -87,12 +87,19 @@ StackDepth StackDepthIn(std::string_view mountinfo, uint64_t mount_id,
 // with each layer path resolved by statx(2).
 absl::StatusOr<StackDepth> BackingStackDepth(const HeldSourceMount &source);
 
+// The unique mount id (statx's STATX_MNT_ID_UNIQUE) of SOURCE's own mount:
+// which instance of the backing filesystem this run serves. A mount keeps
+// its superblock for life and no id is given twice in a boot
+// (test/qemu/guest/kernel_facts_mount_id_test.cc), so the same id on the
+// same boot is the same instance. Read from memory alone (the same test).
+absl::StatusOr<uint64_t> SourceMountId(const HeldSourceMount &source);
+
 // A descriptor of SOURCE opened on SOURCE's own mount, which dcfs holds while
 // it runs so that the mount stays busy: an umount of it fails with EBUSY,
 // which the clone dcfs reads through would not make it
 // (kernel_facts_clone_test.cc, C5). Its mount is in this process's
 // mountinfo and the clone's is not (C3), so only it may be read there: by
-// ForcedReadOnly and BackingStackDepth, its only uses.
+// ForcedReadOnly and BackingStackDepth; and SourceMountId reads its mount.
 class HeldSourceMount {
  public:
   explicit HeldSourceMount(FileDescriptor fd) : fd_(std::move(fd)) {}
@@ -101,6 +108,7 @@ class HeldSourceMount {
   friend absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source);
   friend absl::StatusOr<StackDepth> BackingStackDepth(
       const HeldSourceMount &source);
+  friend absl::StatusOr<uint64_t> SourceMountId(const HeldSourceMount &source);
 
   FileDescriptor fd_;
 };

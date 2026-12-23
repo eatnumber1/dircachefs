@@ -2803,17 +2803,18 @@ What the real `mount(8)` path showed that the busybox guest could not:
   `/usr/local/bin`, linked into `/sbin` by the test); for a FUSE mount that is
   not dcfs's it runs `umount -i`, and busybox's umount has no `-i`:
   `mount_dcfs.sh` makes `/bin/umount` a script that drops it.
-- the busybox guest (`mount_dcfs_test`) checks the helper itself on a backing
-  device whose writes are slow (dm-delay), so the daemon is still syncing when
-  `umount` returns without it: the helper returns only after the daemon has
+- `crashed_daemon_test` checks the helper's wait itself: it holds the flock of
+  the daemon's lock file past the daemon's exit, and the helper returns only
+  once it is free, or at once with fusectl not mounted. The busybox guest
+  (`mount_dcfs_test`) checks what it looks at: the helper returns after the
+  daemon has
   done its last act (removed its lock file; the process is a zombie a moment
   later, so the check is the file), a crashed daemon is not waited for, a
   symbolic link to the mount point works, unmounting one of two bind copies,
   `umount -r` on a busy mount and a copy in another mount namespace return at
   once with the daemon alive, the last copy's unmount waits (and fusectl's
   entry for the connection is there before it and gone after it), `-l` does
-  not wait, a busy mount fails with umount's own status, and with fusectl not
-  mounted the helper does not wait.
+  not wait, and a busy mount fails with umount's own status.
 - `mount -t nosuchfs` is `-t no` + `suchfs` to util-linux (the `no` prefix
   negates a type list); the test uses `bogusfs`.
 

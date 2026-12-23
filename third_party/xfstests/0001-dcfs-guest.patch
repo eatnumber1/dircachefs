@@ -139,6 +139,24 @@ diff -u -r a/tests/generic/417 b/tests/generic/417
  
  	echo "godown"
  	_scratch_shutdown -v -f >> $seqres.full
+diff -u -r a/tests/generic/622 b/tests/generic/622
+--- a/tests/generic/622
++++ b/tests/generic/622
+@@ -217,4 +217,14 @@
+ 	_scratch_cycle_mount
+ 	local ondisk_time=$(get_timestamp $timestamp_type)
++	# dcfs: syncfs(2) of a dcfs mount does not reach the backing filesystem
++	# (README.md, "Limitations"; generic/474), so an access time that
++	# lazytime keeps in memory is lost at the shutdown. This one case must
++	# fail, and says so if it no longer does; the others decide as they did.
++	if [ "$FSTYP $timestamp_type $persist_method" = "fuse atime syncfs" ]; then
++		(( ondisk_time != expected_time )) ||
++			echo "FAIL: lazytime atime was persisted by syncfs: end its exception"
++		return 0
++	fi
++
+ 	if (( ondisk_time != expected_time )); then
+ 		# Fail the test by printing unexpected output rather than by
 diff -u -r a/tests/generic/705 b/tests/generic/705
 --- a/tests/generic/705
 +++ b/tests/generic/705

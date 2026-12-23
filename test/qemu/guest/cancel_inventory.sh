@@ -144,8 +144,8 @@ timed write-32m dd if=/dev/zero of="$MNT/w/a" bs=1M count=32
 timed fsync-after-32m dd if=/dev/zero of="$MNT/w/b" bs=4096 count=1 conv=fsync
 timed write-fsync-32m dd if=/dev/zero of="$MNT/w/c" bs=1M count=32 conv=fsync
 
-# DESTROY with FILES written files to reconcile, then FinishRun's sync point
-# and checkpoint: SIGTERM to exit.
+# DESTROY with FILES written files to reconcile, then FinishRun's checkpoint
+# (no sync of the backing): SIGTERM to exit.
 mkdir -p "$MNT/w/many"
 i=0
 while [ "$i" -lt "$FILES" ]; do
@@ -163,11 +163,12 @@ DAEMON_PID=""
 report "destroy-finishrun-$FILES" $((t1 - t0)) destroy
 umount "$MNT" 2>/dev/null || true
 
-# Start-up after a clean shutdown (nothing to recover), cold.
+# Start-up after a clean shutdown (its dirty rows carried), cold.
 drop_caches
 start_timed start-clean
 
-# Start-up after a crash with FILES creations unsynced (the dirty set):
+# Start-up after a crash with FILES creations unsynced, and the FILES rows
+# carried from before the clean shutdown (the dirty set):
 # RecoverDirty, the sweep, and 12.4b's probe of every recovered inode by
 # handle, backing caches cold (a power loss's case; a daemon crash's has
 # them warm).

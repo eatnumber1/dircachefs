@@ -37,6 +37,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/phase1_order_log.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"

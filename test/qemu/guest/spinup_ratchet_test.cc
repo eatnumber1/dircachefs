@@ -930,6 +930,27 @@ absl::Status Scenario::Run() {
       false, End::kNone, /*quiet_start=*/false));
   RETURN_IF_ERROR(RemountBacking());
   RETURN_IF_ERROR(start("start-after-power-cut"));
+  // A restart that keeps the backing mounted (an upgrade, a restart of the
+  // mount unit), right after a burst: the stop and the start make no
+  // request to the backing device, and the start carries the burst's dirty
+  // rows as they are, so the walk after it reads nothing (russ,
+  // 2026-12-22: "avoiding spinups during shutdown"; dcfs/backing.cc's
+  // FinishRun and StartRun).
+  RETURN_IF_ERROR(burst("burst-4", "s", kSmallBurstFiles));
+  RETURN_IF_ERROR(
+      window("stop-term-same-mount", kAsleep, [this] { return StopByTerm(); }));
+  RETURN_IF_ERROR(
+      window("umount-dcfs-same-mount", kAsleep, [] { return UnmountDcfs(); }));
+  RETURN_IF_ERROR(start("start-same-mount"));
+  RETURN_IF_ERROR(walk("walk-after-same-mount-start"));
+  // A crash of that run, which wrote nothing: the start after it carries once
+  // more the rows the run carried from the burst before the clean stop, so
+  // neither it nor the walk after it reads anything (formal/dcfs_steps.tla,
+  // CarriedAcross).
+  RETURN_IF_ERROR(
+      window("crash-carried", kAsleep, [this] { return mount_->Crash(); }));
+  RETURN_IF_ERROR(start("start-recovery-carried"));
+  RETURN_IF_ERROR(walk("walk-after-recovery-carried"));
   RETURN_IF_ERROR(
       window("stop-umount-2", kAsleep, [this] { return mount_->Unmount(); }));
   RETURN_IF_ERROR(window(

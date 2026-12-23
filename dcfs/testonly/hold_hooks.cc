@@ -27,12 +27,17 @@
 // While `$DCFS_HOLD_DIR/fail_fsopen` exists, syscalls::fsopen fails with
 // EPERM, as it does for a daemon without CAP_SYS_ADMIN, so that the start's
 // own fusectl mount (dcfs/fusectl.h) fails (startup_window_test).
+//
+// While `$DCFS_HOLD_DIR/fail_mount_id` exists, SourceMountId fails with EIO,
+// so that main.cc's start cannot say which instance of the backing it serves
+// (startup_window_test).
 
 #include <fcntl.h>
 #include <sys/types.h>
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <optional>
 #include <string>
@@ -49,6 +54,7 @@
 #include "absl/strings/string_view.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/mounts_below.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 
@@ -87,9 +93,13 @@ absl::StatusOr<FileDescriptor>
 RealFsopen(std::string_view fsname, unsigned int flags) asm(
     "__real__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
     "traitsIcEEEEj");
+absl::StatusOr<uint64_t> RealSourceMountId(const HeldSourceMount &source) asm(
+    "__real__ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
 // they must be external
+absl::StatusOr<uint64_t> WrapSourceMountId(const HeldSourceMount &source) asm(
+    "__wrap__ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE");
 absl::StatusOr<FileDescriptor>
 WrapFsopen(std::string_view fsname, unsigned int flags) asm(
     "__wrap__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
@@ -211,6 +221,13 @@ absl::StatusOr<FileDescriptor> WrapFsopen(std::string_view fsname,
         EPERM, absl::StrCat("fsopen(", fsname, ") (hold_hooks: fail_fsopen)"));
   }
   return RealFsopen(fsname, flags);
+}
+
+absl::StatusOr<uint64_t> WrapSourceMountId(const HeldSourceMount &source) {
+  if (ArmedFailure("fail_mount_id")) {
+    return ErrnoToStatus(EIO, "hold_hooks: fail_mount_id");
+  }
+  return RealSourceMountId(source);
 }
 
 absl::Status WrapFchmod(const FileDescriptor &fd, mode_t mode) {

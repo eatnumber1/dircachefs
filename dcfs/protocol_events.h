@@ -472,10 +472,16 @@ class ProtocolEvents {
   virtual void RefreshEnd(Context &ctx, const absl::Status &status) {}
 
   // SyncBacking (a sync point), from before BeginSync to
-  // its return. Model: a sync request (S1, S2), or StopSync/StopClear
-  // inside FinishRun.
+  // its return. Model: a sync request (S1, S2).
   virtual void SyncBegin(Context &ctx) {}
   virtual void SyncEnd(Context &ctx, const absl::Status &status) {}
+
+  // A recovering start's re-read of the listing of `dir` (Startup's
+  // RereadRecovered), from before its first list check to its end, after
+  // the probe (RecoveryDone). Model: a readdir of `dir` arriving then and
+  // answered (RDFrom ... its reply): the start acts as a READDIR would.
+  virtual void RereadBegin(Context &ctx, Ino dir) {}
+  virtual void RereadEnd(Context &ctx, const absl::Status &status) {}
 
   // --- Reading the cache and the backing filesystem ------------------
 
@@ -674,7 +680,7 @@ class ProtocolEvents {
   // --- Sync points ----------------------------------------------------
 
   // BeginSync took its snapshot; the syncfs calls follow. Model: a
-  // sync request's Arrive (S1From), or StopSync.
+  // sync request's Arrive (S1From).
   virtual void SyncSnapshotTaken(Context &ctx) {}
   // The syncfs calls are about to be issued (no model step: a recorder
   // checks that the snapshot came right before, with nothing between).
@@ -682,7 +688,7 @@ class ProtocolEvents {
   // Every syncfs returned. Model: nothing (the model's syncfs takes effect
   // at S1, which only allows more crash outcomes).
   virtual void SyncfsDone(Context &ctx) {}
-  // ClearDirty committed. Model: SyncClearDirty, or StopClear.
+  // ClearDirty committed. Model: SyncClearDirty.
   virtual void SyncCleared(Context &ctx) {}
 
   // --- Startup and shutdown -------------------------------------------

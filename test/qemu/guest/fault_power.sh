@@ -195,6 +195,7 @@ make_tree() {
 	echo u1 >"$SRC/d6/u1"
 	echo r1 >"$SRC/d6/r1"
 	echo r >"$SRC/d7/r"
+	echo witness >"$SRC/w-synced"
 	sync
 }
 
@@ -203,16 +204,14 @@ warm() {
 		"$MNT/d7" "$MNT/d8" "$MNT/d9" "$MNT/d10" >/dev/null
 }
 
-# before: a file synced to the backing filesystem survives the cut, and what
-# was done after it without a sync (a file made on the backing filesystem, a
-# create through dcfs) does not: the witness that a cut, dropped or real, keeps
-# what was durable and loses the rest. In dm mode the cut comes before those
-# writes (they are dropped); in kill mode after them (they are still in the
-# journal's running transaction).
+# before: a file synced to the backing filesystem (make_tree's w-synced, made
+# before dcfs started) survives the cut, and what was done after it without a
+# sync (a file made on the backing filesystem, a create through dcfs) does
+# not: the witness that a cut, dropped or real, keeps what was durable and
+# loses the rest. In dm mode the cut comes before those writes (they are
+# dropped); in kill mode after them (they are still in the journal's running
+# transaction).
 setup_before() {
-	echo witness >"$SRC/w-synced"
-	"$TESTUTIL" fsync "$SRC/w-synced" && "$TESTUTIL" fsync "$SRC" ||
-		fail before-sync "fsync of the witness failed"
 	if [ "$CUT_MODE" != kill ]; then
 		fd_cut || fail before-cut "fd_cut failed"
 	fi
@@ -513,13 +512,14 @@ setup_born() {
 		fail born-killed-restart "daemon did not mount within 10s"
 		exit "$FAILED"
 	fi
-	# Phase 3 never ran: no row names d9/b yet, so the stat's fill is what
-	# records it (else the scenario would pass without a fill).
-	bn_rows=$("$TESTUTIL" sql "$DB" "SELECT count(*) FROM dentries WHERE name = CAST('b' AS BLOB) AND state = 'present'")
-	if [ "$bn_rows" = 0 ]; then
-		pass born-no-row-yet
+	# Phase 3 never ran, so a fill records d9/b: the start's re-read of the
+	# recovered d9's listing (else the scenario would pass without a fill),
+	# born dirty under its dirty parent.
+	bn_rows=$("$TESTUTIL" sql "$DB" "SELECT count(*) FROM dentries WHERE name = CAST('b' AS BLOB) AND state = 'present' AND inode IN (SELECT inode FROM dirty)")
+	if [ "$bn_rows" = 1 ]; then
+		pass born-row-by-a-fill
 	else
-		fail born-no-row-yet "$bn_rows present dentries named b after the restart"
+		fail born-row-by-a-fill "$bn_rows dirty present rows named b"
 	fi
 	stat "$MNT/d9/b" >/dev/null || fail born-stat "d9/b is not served after the restart"
 	# Kept on the cache disk, synced before the cut: a kill-mode cut is a

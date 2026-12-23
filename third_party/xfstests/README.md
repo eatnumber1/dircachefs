@@ -42,7 +42,13 @@ What is here:
   again after the shutdown), not on the dcfs mount: FUSE has no `->fiemap`, so
   `filefrag` there says "0 extents found" of every file, and the test, which
   checks the extents of the files with a size after the shutdown, failed
-  whenever a slow run (a sanitizer build) had some persisted before it.
+  whenever a slow run (a sanitizer build) had some persisted before it; and
+  generic/622, on a FUSE mount, wants its case "lazytime atime update is
+  persisted by syncfs" to fail (`syncfs(2)` of a dcfs mount does not reach the
+  backing filesystem: README.md, "Limitations"), so that its other 17 cases
+  still decide. The access time is written all the same when the read's close
+  drops the backing inode's last reference (`fs/inode.c:iput`); a name in the
+  backing's dentry cache, which a listing or a lookup puts there, keeps it.
 
 - `BUILD.xfstests`: the Bazel overlay for `@xfstests`. The autoconf build is
   not used; `config.h` is written by hand for Linux and glibc. `ltp/fsstress.c`

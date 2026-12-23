@@ -741,12 +741,12 @@ TEST(CutCategoryTest, ReadsTheLastWhyThatACategoryAndAColonFollow) {
   EXPECT_EQ(CutCategory(R"({"why":"abc)"), "");
 }
 
-TEST(CheckCutsTest, AStopClearIsAFinalEventToo) {
+TEST(CheckCutsTest, ACheckpointIsAFinalEventToo) {
   TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
                                  "\n"
                                  R"(DCFS-TRACE t 2 {"ev":"lookup"})"
                                  "\n"
-                                 R"(DCFS-TRACE t 2 {"ev":"stop_clear"})"
+                                 R"(DCFS-TRACE t 2 {"ev":"checkpoint"})"
                                  "\n");
   EXPECT_EQ(
       CheckCuts(split, "", "t@2", "", RootContents(split, "t@2")).bad_cuts, 0);

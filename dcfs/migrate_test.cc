@@ -261,11 +261,17 @@ TEST_F(MigrateTest, FreshDatabaseHasTypedCacheState) {
               IsOkAndHolds(0));
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
   EXPECT_THAT(GetBootId(db_), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(GetMountId(db_), IsOkAndHolds(std::nullopt));
 
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_THAT(SetBootId(db_, "abc"), IsOk());
+  // chosen: above 2^63, so the column's signed storage must give it back.
+  constexpr uint64_t kLargeMountId = (uint64_t{1} << 63) + 5;
+  ASSERT_THAT(SetMountId(db_, kLargeMountId), IsOk());
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
   EXPECT_THAT(GetBootId(db_), IsOkAndHolds(std::optional<std::string>("abc")));
+  EXPECT_THAT(GetMountId(db_),
+              IsOkAndHolds(std::optional<uint64_t>(kLargeMountId)));
 
   // Exactly one row, by construction.
   EXPECT_FALSE(db_.Exec("INSERT INTO cache_state (id, schema_version, "

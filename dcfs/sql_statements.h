@@ -356,7 +356,13 @@ inline constexpr std::string_view kSqlMarkAtimeDirty =
 
 inline constexpr std::string_view kSqlInsertDirty =
     "INSERT INTO dirty (inode, atime_only, seq) VALUES (?, 0, ?) "
-    "ON CONFLICT (inode) DO UPDATE SET atime_only = 0";
+    "ON CONFLICT (inode) DO UPDATE SET atime_only = 0, carried = 0";
+
+inline constexpr std::string_view kSqlCarryDirty =
+    "UPDATE dirty SET carried = 1 WHERE carried = 0";
+
+inline constexpr std::string_view kSqlUncarryDirty =
+    "UPDATE dirty SET carried = 0 WHERE carried = 1";
 
 inline constexpr std::string_view kSqlIsInodeDirty =
     "SELECT 1 FROM dirty WHERE inode = ?";
@@ -364,11 +370,10 @@ inline constexpr std::string_view kSqlIsInodeDirty =
 inline constexpr std::string_view kSqlIsInodeMutationDirty =
     "SELECT 1 FROM dirty WHERE inode = ? AND atime_only = 0";
 
-inline constexpr std::string_view kSqlSelectMutationDirtyInodes =
-    "SELECT inode FROM dirty WHERE atime_only = 0 ORDER BY inode";
-
-inline constexpr std::string_view kSqlSelectInodeFromDirty =
-    "SELECT inode FROM dirty ORDER BY inode";
+inline constexpr std::string_view kSqlSelectRowsToRecover =
+    "SELECT d.inode, d.atime_only, COALESCE(r.children_complete, 0) "
+    "FROM dirty AS d LEFT JOIN directories AS r ON r.inode = d.inode "
+    "WHERE d.carried = 0 ORDER BY d.inode";
 
 inline constexpr std::string_view kSqlHasDirtyRows =
     "SELECT EXISTS (SELECT 1 FROM dirty WHERE atime_only = 0), "
@@ -451,34 +456,44 @@ inline constexpr std::string_view kSqlSweepUnlinkedInodes =
 
 inline constexpr std::string_view kSqlCountDirty = "SELECT COUNT(*) FROM dirty";
 
+inline constexpr std::string_view kSqlCountDirtyToRecover =
+    "SELECT COUNT(*) FROM dirty WHERE carried = 0";
+
 inline constexpr std::string_view kSqlRecoverResetDirectories =
     "UPDATE directories SET children_complete = 0, "
-    "epoch = epoch + 1 "
-    "WHERE inode IN (SELECT inode FROM dirty WHERE atime_only = 0)";
+    "epoch = epoch + 1 WHERE inode IN "
+    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
 
 inline constexpr std::string_view kSqlRecoverResetDentries =
     "DELETE FROM dentries WHERE parent IN "
-    "(SELECT inode FROM dirty WHERE atime_only = 0)";
+    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
 
 inline constexpr std::string_view kSqlRecoverResetDentriesUnknown =
-    "UPDATE dentries SET state = 'unknown', inode = NULL "
-    "WHERE inode IN (SELECT inode FROM dirty WHERE atime_only = 0)";
+    "UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode IN "
+    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
 
 inline constexpr std::string_view kSqlRecoverInvalidateInodes =
-    "UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 "
-    "WHERE id IN (SELECT inode FROM dirty WHERE atime_only = 0)";
+    "UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 WHERE id IN "
+    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
 
 inline constexpr std::string_view kSqlRecoverInvalidateInodesAtime =
-    "UPDATE inodes SET attrs_valid = 0 "
-    "WHERE id IN (SELECT inode FROM dirty WHERE atime_only = 1)";
+    "UPDATE inodes SET attrs_valid = 0 WHERE id IN "
+    "(SELECT inode FROM dirty WHERE atime_only = 1 AND carried = 0)";
 
 inline constexpr std::string_view kSqlRecoverResetXattrs =
     "DELETE FROM xattrs WHERE inode IN "
-    "(SELECT inode FROM dirty WHERE atime_only = 0)";
+    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
 
 inline constexpr std::string_view kSqlRecoverResetSymlinks =
     "DELETE FROM symlinks WHERE inode IN "
-    "(SELECT inode FROM dirty WHERE atime_only = 0)";
+    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
+
+// CROSS JOIN keeps the partial index dentries_unknown the outer loop (SQLite,
+// "Manual Control Of Query Plans Using CROSS JOIN").
+inline constexpr std::string_view kSqlUnknownNamesInListings =
+    "SELECT d.parent, d.name FROM dentries AS d CROSS JOIN directories AS r "
+    "ON r.inode = d.parent WHERE d.state = 'unknown' "
+    "AND r.children_complete = 1 ORDER BY d.parent, d.rowid";
 
 // SQL statements prepared by dcfs/migrate.cc.
 inline constexpr std::string_view kSqlTableExists =
@@ -490,7 +505,7 @@ inline constexpr std::string_view kSqlRootInodeExists =
 inline constexpr std::string_view kSqlCreateSchemaState =
     "INSERT INTO cache_state "
     "(id, schema_version, source_device_id, clean_shutdown, "
-    " boot_id, sync_owed) VALUES (1, ?, ?, 1, NULL, 1)";
+    " boot_id, mount_id, sync_owed) VALUES (1, ?, ?, 1, NULL, NULL, 1)";
 
 inline constexpr std::string_view kSqlCreateSchemaFilesystem =
     "INSERT INTO filesystems "
@@ -524,6 +539,12 @@ inline constexpr std::string_view kSqlGetBootId =
 
 inline constexpr std::string_view kSqlSetBootId =
     "UPDATE cache_state SET boot_id = ? WHERE id = 1";
+
+inline constexpr std::string_view kSqlGetMountId =
+    "SELECT mount_id FROM cache_state WHERE id = 1";
+
+inline constexpr std::string_view kSqlSetMountId =
+    "UPDATE cache_state SET mount_id = ? WHERE id = 1";
 
 inline constexpr std::string_view kSqlGetLastPlaceholderId =
     "SELECT last_placeholder_id FROM cache_state WHERE id = 1";
@@ -618,10 +639,11 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlDeleteFilesystem,
     kSqlMarkAtimeDirty,
     kSqlInsertDirty,
+    kSqlCarryDirty,
+    kSqlUncarryDirty,
     kSqlIsInodeDirty,
     kSqlIsInodeMutationDirty,
-    kSqlSelectMutationDirtyInodes,
-    kSqlSelectInodeFromDirty,
+    kSqlSelectRowsToRecover,
     kSqlHasDirtyRows,
     kSqlKeepDirtyRow,
     kSqlHoldInode,
@@ -639,6 +661,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlMaxDirtySeq,
     kSqlSweepUnlinkedInodes,
     kSqlCountDirty,
+    kSqlCountDirtyToRecover,
     kSqlRecoverResetDirectories,
     kSqlRecoverResetDentries,
     kSqlRecoverResetDentriesUnknown,
@@ -646,6 +669,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlRecoverInvalidateInodesAtime,
     kSqlRecoverResetXattrs,
     kSqlRecoverResetSymlinks,
+    kSqlUnknownNamesInListings,
     kSqlTableExists,
     kSqlRootInodeExists,
     kSqlCreateSchemaState,
@@ -659,6 +683,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSetCleanShutdown,
     kSqlGetBootId,
     kSqlSetBootId,
+    kSqlGetMountId,
+    kSqlSetMountId,
     kSqlGetLastPlaceholderId,
     kSqlSetLastPlaceholderId,
     kSqlGetSyncOwed,

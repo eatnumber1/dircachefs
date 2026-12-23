@@ -922,8 +922,8 @@ class DirCacheFS : private Bookkeeping {
   void ForgetRecord(InodeId id);
   // DESTROY's: the kernel lets go of every nodeid with no FORGET, so each
   // removed record goes as at its last one (ForgetRecord), in nodeid order
-  // (EraseInOrder's), before FinishRun's sync point makes a row it gives
-  // back, and its link, durable.
+  // (EraseInOrder's), before FinishRun; the row it gives back stays dirty
+  // until a later sync point makes it, and its link, durable.
   void ForgetEveryRecord();
   // Step 23.9: LINK of removed object `src` (its record holds a
   // descriptor) as (newparent, newname): the backing filesystem's answer;
@@ -1150,8 +1150,8 @@ class DirCacheFS : private Bookkeeping {
   // The holds whose held_inodes row ReconcileHold wanted and could not
   // write; ctx_.unmarked_holds points here (see Context::unmarked_holds).
   // Each is reconciled again at every request's end (ReconcileUnmarked).
-  // A writer's whose row DESTROY could not write too (KeepHolds), kept
-  // through the stop's sync point.
+  // A writer's whose row DESTROY could not write too (KeepHolds), which
+  // keeps the stop from being clean (FinishRun).
   absl::flat_hash_set<int64_t> unmarked_holds_;
   // Row F1630: the dead connections still tracked (KeepForDeadConnections),
   // the fusectl mount they are looked up in (null until then), and the

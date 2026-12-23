@@ -618,11 +618,11 @@ absl::Status IoctlSync(const std::string &path, const std::string &counters,
 // maps the backing file (fs/fuse/passthrough.c, fuse_passthrough_mmap's
 // backing_file_mmap, Linux v6.12 and v6.18), so the FUSE file's last
 // reference goes with the descriptor, and the mapping alone holds the dead
-// mount (kernel_facts_fusectl_test's kMapping). No held_inodes row stands
-// for it, only the writable open's dirty row, which any sync point clears:
-// after `sync` (a DCFS_IOC_SYNC after the close) or the SIGTERM stop's own
-// sync point the start keeps nothing (`kept` false), and a store through
-// the mapping goes unseen: the known gap of row F3014.
+// mount (kernel_facts_fusectl_test's kMapping). Only the writable open's
+// dirty row stands for it: after `sync` (a DCFS_IOC_SYNC after the close)
+// the start keeps nothing (`kept` false; a store through the mapping goes
+// unseen, row F3014); without it, the row the stop keeps makes the start
+// keep the file (`kept` true).
 void ExpectTheMapping(Stop stop, bool sync, bool kept, std::string_view tag) {
   ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = DeadWriterSpec(tag);
@@ -693,9 +693,10 @@ TEST(DeadWriterTest, AMappingSyncedBeforeACrashIsNotKept) {
                    "map_sync_crash");
 }
 
-// The SIGTERM stop's own sync point clears the row: not kept (row F3014).
-TEST(DeadWriterTest, AMappingIsNotKeptAfterADestroy) {
-  ExpectTheMapping(Stop::kDestroy, /*sync=*/false, /*kept=*/false,
+// The SIGTERM stop makes no sync point, so the open's dirty row stays and
+// tells the start, which keeps the file, as after a crash.
+TEST(DeadWriterTest, AMappingIsKeptAfterADestroy) {
+  ExpectTheMapping(Stop::kDestroy, /*sync=*/false, /*kept=*/true,
                    "map_destroy");
 }
 

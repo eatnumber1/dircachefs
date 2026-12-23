@@ -39,10 +39,10 @@ struct DirtyState {
   // point's syncfs once the oldest is older than the kernel's expiry
   // (any_since, WritebackSettings::expiry); an atime_only row once older
   // than the dirtytime expiry, or with one that runs for another
-  // reason, the clean shutdown's, or recovery.
+  // reason.
   bool any = true;
   // Whether it may hold an atime_only row (MarkAtimeDirty), likewise
-  // conservative: a clean shutdown needs both false.
+  // conservative.
   bool atime = true;
   // The dirty table's clock (its `seq` column): the last value a row took.
   // Advanced by every insert into the table (MarkAtimeDirty, and every

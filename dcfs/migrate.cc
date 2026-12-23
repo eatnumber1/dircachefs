@@ -250,6 +250,27 @@ absl::Status SetBootId(sqlite3::Connection &db, std::string_view boot_id) {
   return absl::OkStatus();
 }
 
+absl::StatusOr<std::optional<uint64_t>> GetMountId(sqlite3::Connection &db) {
+  // Stored as SQLite's signed 64-bit INTEGER: a unique mount id starts at
+  // 2^31 and counts up by one per mount (fs/namespace.c:mnt_alloc_id), far
+  // below 2^63.
+  return ReadCacheState<std::optional<uint64_t>>(
+      db, kSqlGetMountId, [](sqlite3::Statement &row) {
+        std::optional<int64_t> id = row.Column<std::optional<int64_t>>(0);
+        return id.has_value()
+                   ? std::optional<uint64_t>(static_cast<uint64_t>(*id))
+                   : std::nullopt;
+      });
+}
+
+absl::Status SetMountId(sqlite3::Connection &db, uint64_t mount_id) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlSetMountId));
+  RETURN_IF_ERROR(stmt->Bind(1, static_cast<int64_t>(mount_id)));
+  RETURN_IF_ERROR(stmt->ExecuteOnce());
+  RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
+  return absl::OkStatus();
+}
+
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db) {
   return ReadCacheState<bool>(db, kSqlGetSyncOwed, [](sqlite3::Statement &row) {
     return row.Column<bool>(0);

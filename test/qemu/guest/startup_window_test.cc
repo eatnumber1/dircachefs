@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,6 +41,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -302,6 +304,48 @@ TEST(StartupWindowTest, AStartThatCannotMountFusectlRefusesAndLeavesNothing) {
   EXPECT_THAT(ReadMountinfo(), absl_testing::IsOkAndHolds(before));
   EXPECT_THAT(LockDirNames(), IsEmpty());
   EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), fail, 0), IsOk());
+}
+
+// A start that cannot say which mount of the backing it serves
+// (fail_mount_id), and one whose cache has lost its dirty table, so that its
+// recovery fails (Startup), over a cache an earlier run left: each refuses
+// to start, says why and leaves nothing mounted. The start after the first
+// serves.
+TEST(StartupWindowTest, AStartThatFailsAtItsRecoveryRefusesAndLeavesNothing) {
+  std::string hold_dir = "/tmp/failed_start";
+  std::string cache = "/cache/failed_start.db";
+  ASSERT_THAT(Mkdir(hold_dir), IsOk());
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
+  ASSERT_EQ(::setenv("DCFS_HOLD_DIR", hold_dir.c_str(), 1), 0);
+  std::string src = absl::StrCat(TestTmp(), "/failed_start_src");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  MountSpec spec = {
+      .source = src, .mountpoint = std::string(kMnt), .cache_db = cache};
+  auto serves = [&] {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> run,
+                         DcfsMount::Start(spec));
+    EXPECT_THAT(run->Unmount(), IsOk());
+  };
+  auto refuses = [&](std::string_view why) {
+    ASSERT_OK_AND_ASSIGN(std::string before, ReadMountinfo());
+    std::vector<std::string> argv = {"mount.dcfs", "-o",
+                                     absl::StrCat("dcfs.cache_db=", cache), src,
+                                     std::string(kMnt)};
+    ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                         RunProgram(kDcfsBinary, argv, Capture::kOutput));
+    EXPECT_NE(run.wait_status, 0) << run.output;
+    EXPECT_THAT(run.output, HasSubstr(why));
+    EXPECT_THAT(ReadMountinfo(), absl_testing::IsOkAndHolds(before));
+    EXPECT_THAT(LockDirNames(), IsEmpty());
+  };
+  serves();
+  std::string armed = absl::StrCat(hold_dir, "/fail_mount_id");
+  ASSERT_THAT(WriteFile(armed), IsOk());
+  refuses("hold_hooks: fail_mount_id");
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), armed, 0), IsOk());
+  serves();
+  ASSERT_THAT(ExecOnCache(cache, "DROP TABLE dirty"), IsOk());
+  refuses("no such table");
 }
 
 }  // namespace

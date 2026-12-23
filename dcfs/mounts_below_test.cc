@@ -128,6 +128,27 @@ TEST_F(MountsBelowTest, ForcedReadOnlyReadsTheMountOfADescriptor) {
   EXPECT_THAT(forced, IsOkAndHolds(true));
 }
 
+// SourceMountId: two descriptors of one mount give one id; a mount made
+// over the same directory, another instance, gives another (the start
+// tells a remounted backing by it: StartRun).
+TEST_F(MountsBelowTest, SourceMountIdTellsOneMountFromAnother) {
+  auto id_of = [&](std::string_view rel) -> absl::StatusOr<uint64_t> {
+    ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(DirFd::Cwd(), Path(rel),
+                                                      O_RDONLY | O_DIRECTORY));
+    return SourceMountId(HeldSourceMount(std::move(fd)));
+  };
+  ASSERT_OK_AND_ASSIGN(uint64_t plain, id_of("plain"));
+  EXPECT_THAT(id_of("mnt"), IsOkAndHolds(plain));
+  ASSERT_THAT(BackingMount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr), IsOk());
+  mounted_ = true;
+  ASSERT_OK_AND_ASSIGN(uint64_t first, id_of("mnt"));
+  EXPECT_NE(first, plain);
+  ASSERT_THAT(BackingUmount2(Path("mnt"), 0), IsOk());
+  ASSERT_THAT(BackingMount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr), IsOk());
+  EXPECT_THAT(id_of("mnt"), IsOkAndHolds(testing::AllOf(testing::Ne(first),
+                                                        testing::Ne(plain))));
+}
+
 // --- StackDepthIn (F169) -----------------------------------------------------
 
 // Mount 22 is an ext4 root; 40 an overlayfs over two of its directories; 41

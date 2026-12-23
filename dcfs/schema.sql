@@ -29,17 +29,25 @@
 --   source_device_id  DeviceId::Serialize() of the source filesystem the
 --                     cache was built for. Written once, at creation;
 --                     startup refuses SOURCE on another filesystem.
---   clean_shutdown    1 once a run has shut down cleanly (backing
---                     filesystems synced, dirty set empty, WAL
---                     checkpointed: FinishRun), 0 while a run is
---                     going (set durably by StartRun at every
---                     start). 0 at the next start means the last run
---                     crashed, or the machine lost power, and the dirty
---                     set must be recovered. 1 at creation.
+--   clean_shutdown    1 once a run has stopped in order (WAL
+--                     checkpointed, no writer's row left: FinishRun;
+--                     the backing is not synced and the dirty set
+--                     stays), 0 while a run is going (set durably by
+--                     StartRun at every start). 0 at the next start
+--                     means the last run crashed, or the machine lost
+--                     power, and the dirty set must be recovered. 1 at
+--                     creation.
 --   boot_id           /proc/sys/kernel/random/boot_id as of the last
---                     start (StartRun), so the next start can
---                     tell a machine crash from a daemon crash in its log.
---                     NULL until the first start.
+--                     start (StartRun): a start whose boot id differs
+--                     recovers the dirty set, and its log tells a
+--                     machine crash from a daemon crash. NULL until the
+--                     first start.
+--   mount_id          the unique mount id (statx STATX_MNT_ID_UNIQUE) of
+--                     the mount SOURCE was opened in at the last start
+--                     (StartRun): the instance of the backing filesystem
+--                     that run served. A start after a clean stop on the
+--                     same boot over the same one carries the dirty set
+--                     as it is. NULL until the first start.
 --   sync_owed         1 in every fresh cache (CreateSchema): the backing
 --                     may hold changes not yet durable that no dirty set
 --                     names, so the start syncs the backing once before
@@ -64,6 +72,7 @@ CREATE TABLE cache_state (
   source_device_id BLOB NOT NULL,
   clean_shutdown INTEGER NOT NULL,  -- bool
   boot_id TEXT NULL,
+  mount_id INTEGER NULL,
   sync_owed INTEGER NOT NULL DEFAULT 0,  -- bool
   last_placeholder_id INTEGER NULL,
   subvolume_rows_dropped INTEGER NOT NULL DEFAULT 0
@@ -310,10 +319,19 @@ CREATE TABLE xattrs (
 -- insert or keep takes a later value. So no sync point holds the dirty set
 -- in memory (docs/rules/design/bounded-memory.md). No default: an insert
 -- that forgot it would be a row a sync point already running could clear.
+--
+-- carried: 1 for a row this run carries from an orderly stop as that stop
+-- left it (CarryDirty), until a mutation's phase 1 marks its inode again
+-- (InsertDirty sets it 0 in the phase 1's own commit, so before the backing
+-- changes). A start after a crash of the daemon alone, on the same boot over
+-- the same instance of the backing filesystem, recovers only the rows with
+-- 0: the crashed run did not change the others' objects
+-- (formal/dcfs_steps.tla, CarriedAcross; known_bugs/carry_touched_row).
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
   atime_only INTEGER NOT NULL DEFAULT 0 CHECK (atime_only IN (0, 1)),
-  seq INTEGER NOT NULL
+  seq INTEGER NOT NULL,
+  carried INTEGER NOT NULL DEFAULT 0 CHECK (carried IN (0, 1))
 ) STRICT;
 
 -- The regular files dcfs holds a backing descriptor for (a passthrough

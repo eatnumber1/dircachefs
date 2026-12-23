@@ -4430,6 +4430,7 @@ cc_library(
         "//dcfs/testonly:files",
         "//dcfs/testonly:trace_names",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
