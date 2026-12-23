@@ -28,8 +28,9 @@ constexpr char kTagged[] = "attr(tags, 'llvm_static_analyzer', //...)";
 TEST(UntaggedDependentsQuery, FirstRoundAsksForTheTaggedTargets) {
   EXPECT_EQ(UntaggedDependentsQuery({}),
             absl::StrCat("rdeps(//..., ", kTagged, ", 1) except ", kTagged,
-                         " except kind('test_suite|genquery|style_findings', "
-                         "//...)"));
+                         " except kind('genquery|style_findings', //...)"
+                         " except attr(tags, 'manual', "
+                         "kind('test_suite', //...))"));
 }
 
 TEST(UntaggedDependentsQuery, LaterRoundsAddWhatWasFound) {
@@ -37,8 +38,17 @@ TEST(UntaggedDependentsQuery, LaterRoundsAddWhatWasFound) {
   std::string set = absl::StrCat("(", kTagged, " + set(//x:a //x:b))");
   EXPECT_EQ(UntaggedDependentsQuery(found),
             absl::StrCat("rdeps(//..., ", set, ", 1) except ", set,
-                         " except kind('test_suite|genquery|style_findings', "
-                         "//...)"));
+                         " except kind('genquery|style_findings', //...)"
+                         " except attr(tags, 'manual', "
+                         "kind('test_suite', //...))"));
+}
+
+// Only a manual suite is cut: an untagged target may reach the analyzer
+// through a manual library, which `//...` then builds.
+TEST(UntaggedDependentsQuery, AManualTargetThatIsNoSuiteIsNotCut) {
+  std::string query = UntaggedDependentsQuery({});
+  EXPECT_THAT(query, HasSubstr("attr(tags, 'manual', kind('test_suite', "));
+  EXPECT_THAT(query, ::testing::Not(HasSubstr("'manual', //...")));
 }
 
 // Answers each round with the next of `rounds`, and records every query.

@@ -9821,6 +9821,7 @@ filegroup(
 # goldens without a list to keep (step 26.46).
 test_suite(
     name = "every_test",
+    tags = ["manual"],
     visibility = [
         "//dcfs:__pkg__",
         "//tools:__pkg__",

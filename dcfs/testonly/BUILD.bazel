@@ -965,6 +965,7 @@ wrapper_refusals_test_suite(name = "refusals_test")
 # Every test of this package, for //dcfs:backing_syscalls_users's scope.
 test_suite(
     name = "every_test",
+    tags = ["manual"],
     visibility = [
         "//dcfs:__pkg__",
         "//tools:__pkg__",

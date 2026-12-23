@@ -38,7 +38,7 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-test_suite(name = "every_test")
+test_suite(name = "every_test", tags = ["manual"])
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).

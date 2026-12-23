@@ -205,7 +205,7 @@ filegroup(
 
 # Every test of the package: a root of //tools:test_graph
 # (tools/test_roots.bzl).
-test_suite(name = "every_test")
+test_suite(name = "every_test", tags = ["manual"])
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).

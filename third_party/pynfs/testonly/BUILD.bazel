@@ -13,6 +13,7 @@ parser_boundary_test(
 
 test_suite(
     name = "every_test",
+    tags = ["manual"],
     visibility = ["//tools:__pkg__"],
 )
 

@@ -41,8 +41,9 @@ std::string UntaggedDependentsQuery(std::span<const std::string> found) {
                         : absl::StrCat("(", tagged, " + set(",
                                        absl::StrJoin(found, " "), "))");
   return absl::StrCat("rdeps(//..., ", set, ", 1) except ", set,
-                      " except kind('test_suite|genquery|style_findings', "
-                      "//...)");
+                      " except kind('genquery|style_findings', //...)"
+                      " except attr(tags, 'manual', "
+                      "kind('test_suite', //...))");
 }
 
 absl::StatusOr<std::vector<std::string>> FindUntaggedDependents(

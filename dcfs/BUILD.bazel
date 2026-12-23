@@ -3842,6 +3842,7 @@ qemu_cc_test(
 # universe is suites and targets (USERS_UNIVERSE).
 test_suite(
     name = "every_test",
+    tags = ["manual"],
     visibility = ["//tools:__pkg__"],
 )
 

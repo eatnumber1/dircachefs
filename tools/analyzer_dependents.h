@@ -34,10 +34,13 @@ using BazelQuery = absl::FunctionRef<absl::StatusOr<std::string>(
 // The query of one round of the search: the targets that depend directly on
 // the set S (the tagged targets and `found`) and are not in S. The tag filters
 // skip tagged targets only, not their dependents: an untagged one would be
-// listed and built by every job, compiling LLVM. A test_suite or a genquery
-// builds nothing it names, and //third_party/llvm:style_findings is clang-tidy
-// over sources: none is followed, since each is cut at the round that would
-// take it.
+// listed and built by every job, compiling LLVM. So is a test_suite that
+// `//...` matches: Bazel expands it after the build filter and builds the
+// tagged tests it names (run 51184973690: 213 minutes of Clang compiles in
+// `fast`); a `manual` suite is skipped by `//...` and not named. Any other
+// `manual` target is followed and named, since an untagged target may depend
+// on it. A genquery and style_findings (clang-tidy over generated headers) are
+// not followed.
 std::string UntaggedDependentsQuery(std::span<const std::string> found);
 
 // The untagged targets that depend on the analyzer's library, or on a target
