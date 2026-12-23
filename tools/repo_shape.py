@@ -2030,6 +2030,73 @@ def warning_suppressions(root, tracked=None):
     return problems
 
 
+FS_CHOICES_LIST = ("tools", "repo_shape_filesystem_choices.txt")
+FS_CHOICES_RULE = "docs/rules/design/filesystem-choices-in-one-place.md"
+# Constants of one backing file system: a magic number, by the form of its
+# name (linux/magic.h), whatever file system it is, procfs's and fusectl's
+# aside, which are no backing's; or the number itself, for the common ones;
+# and btrfs's, xfs's and ext4's own constants.
+FS_CONSTANT_RE = re.compile(
+    r"\b(?!(?:PROC|FUSE_CTL)_SUPER_MAGIC)[A-Z0-9_]+_SUPER_MAGIC\b|"
+    r"\b(?:CIFS|SMB2)_MAGIC_NUMBER\b|\b(?:BTRFS|XFS|EXT4)_[A-Z]|"
+    r"\b0x0*(?i:ef53|58465342|9123683e|ca451a4e|f2f52010|2fc12fc1|01021994|"
+    r"794c7630|6969)[uUlL]*\b")
+# A string that is a file system's name, or begins with one.
+FS_NAME_RE = re.compile(
+    r'"(ext[234]|xfs|btrfs|bcachefs|f2fs|zfs|tmpfs|overlay|ecryptfs|nfs4?|cifs|'
+    r"smb3|ceph|9p|v?fat|msdos|exfat|ntfs3?|fuseblk|jfs|nilfs2|ocfs2|gfs2|"
+    r"erofs|squashfs|reiserfs|hfs|hfsplus|udf|iso9660)(?![a-z0-9])")
+# Files that choose nothing: the ioctls' definitions, and the cache's own disk.
+FS_CHOICES_EXEMPT = ("dcfs/ioctl_requests.h", "dcfs/cache_fs_regime.cc",
+                     "dcfs/cache_fs_regime.h")
+# Names that are no backing's: the mounts whose options name a layer below,
+# and the mount dcfs makes for itself.
+FS_NAMES_ALLOWED = {"dcfs/mounts_below.cc": ("overlay", "ecryptfs", "fuseblk"),
+                    "dcfs/superblock_probe.cc": ("tmpfs",)}
+
+
+def filesystem_choice_lines(path, text):
+    """The lines of `text` that name one backing file system in code."""
+    allowed = FS_NAMES_ALLOWED.get(path, ())
+    without_comments = COMMENT_OR_STRING_RE.sub(
+        lambda m: m.group(0) if m.group(0)[0] in "\"'" else
+        re.sub(r"[^\n]", " ", m.group(0)), text)
+    lines = []
+    for number, (code, with_strings) in enumerate(zip(
+            code_only(text).splitlines(), without_comments.splitlines()), 1):
+        names = [name for name in FS_NAME_RE.findall(with_strings)
+                 if name not in allowed]
+        if names or FS_CONSTANT_RE.search(code):
+            lines.append(number)
+    return lines
+
+
+def filesystem_choices(root, tracked=None):
+    """What dcfs does differently for one backing file system stands in one
+    place, beside a generic way that works on any (russ, 2026-12-23). A file
+    system's constant or name in the product code of dcfs/ is counted against
+    the shrink-only list."""
+    actual = {}
+    lines = {}
+    for path in tracked_files(root, tracked):
+        if (not path.startswith("dcfs/") or path.startswith("dcfs/testonly/") or
+                not path.endswith((".cc", ".h")) or
+                path.endswith("_test.cc") or path in FS_CHOICES_EXEMPT):
+            continue
+        found = filesystem_choice_lines(path, read(root, path))
+        if found:
+            actual[path] = len(found)
+            lines[path] = ", ".join(str(number) for number in found)
+    return compare_counts(
+        actual, known_counts(root, FS_CHOICES_LIST), "/".join(FS_CHOICES_LIST),
+        "line(s) that name one file system%s" % (
+            "" if not lines else " (%s)" % "; ".join(
+                "%s: %s" % item for item in sorted(lines.items()))),
+        "do what works on any file system as the generic default, and put the "
+        "exception for this one in the place that holds them all",
+        lambda path: FS_CHOICES_RULE)
+
+
 def code_after_main(root, tracked=None):
     """The `if __name__ == "__main__":` block ends a Python file: main() runs
     there and exits, so what follows is never defined. 21 of the 95 tests of
@@ -6675,7 +6742,7 @@ CHECKS = (
     rule_indexes_stale, refusal_clause,
     fail_takes_refusals, repository_rules_reproducible,
     unsafe_buffer_pragma, warning_suppressions, code_after_main,
-    node_hash_without_reason)
+    node_hash_without_reason, filesystem_choices)
 
 
 def all_problems(root):

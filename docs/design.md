@@ -6013,3 +6013,6 @@ can."
   if the setting passes through dcfs"). The link-level ban on getenv and
   environ (tools/banned_symbols.txt) enforces the rest: an object that reads
   the environment needs an approved row.
+
+**What dcfs does differently for one backing file system stands in one place,
+as an exception to a generic way that works on any.** [details](/docs/rules/design/filesystem-choices-in-one-place.md)

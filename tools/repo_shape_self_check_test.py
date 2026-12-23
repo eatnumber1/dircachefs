@@ -215,6 +215,7 @@ def good_tree(root):
     write(root, "dcfs/known.cc",
           "void f(int n) {\n  std::vector<int> v(n);\n}\n")
     write(root, "tools/repo_shape_absl_macros.txt", "# known\n")
+    write(root, "tools/repo_shape_filesystem_choices.txt", "# known\n")
     write(root, "test/qemu/guest/init")
     write(root, "tools/repo_shape_guest_shell.txt",
           "# known\ntest/qemu/guest/lib.sh\ntest/qemu/guest/legacy.sh\n"
@@ -5317,6 +5318,8 @@ MUTATIONS = {
     "warning_suppressions": lambda root: write(
         root, "dcfs/BUILD.bazel",
         'cc_library(name = "x", copts = ["-Wno-foo"])\n'),
+    "filesystem_choices": lambda root: write(
+        root, "dcfs/chooser.cc", "bool b = type == EXT4_SUPER_MAGIC;\n"),
     "code_after_main": lambda root: write(
         root, "tools/late_test.py",
         'if __name__ == "__main__":\n    main()\n\n\nclass T:\n    pass\n'),
@@ -7660,6 +7663,73 @@ class CodeAfterMainTest(unittest.TestCase):
         for text in ("class T:\n    pass\n\n\n" + self.BLOCK,
                      self.BLOCK + "# a comment\n", "x = 1\n", ""):
             self.assertEqual([], self.problems(text), text)
+
+
+class FilesystemChoicesTest(unittest.TestCase):
+    """What dcfs does differently for one backing file system stands in one
+    place (docs/rules/design/filesystem-choices-in-one-place.md)."""
+
+    LIST = "tools/repo_shape_filesystem_choices.txt"
+
+    def problems(self, text, path="dcfs/x.cc", known=""):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, self.LIST, known)
+            write(root, path, text)
+            return repo_shape.filesystem_choices(root, tracked=[path])
+
+    def test_a_name_or_a_constant_of_a_file_system_is_reported(self):
+        for line in ("if (f_type == BTRFS_SUPER_MAGIC) return 1;",
+                     "case XFS_SUPER_MAGIC:",
+                     "uint64_t first = BTRFS_FIRST_FREE_OBJECTID;",
+                     "Call<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &args);",
+                     'if (type == "ext4") return 1;',
+                     'return "ext2/3/4";',
+                     "case MSDOS_SUPER_MAGIC:",
+                     "case SOME_NEW_SUPER_MAGIC:",
+                     "case CIFS_MAGIC_NUMBER:",
+                     'if (type == "vfat" || type == "cifs") return 1;',
+                     'if (type == "9p") return 1;',
+                     'if (type == "nfs4") return 1;',
+                     'if (type == "hfs") return 1;',
+                     "if (f_type == 0xEF53) return 1;",
+                     "if (f_type == 0x9123683e) return 1;"):
+            found = self.problems("// top\n" + line + "\n")
+            self.assertEqual(1, len(found), line)
+            self.assertIn("dcfs/x.cc", found[0])
+            self.assertIn("generic", found[0])
+
+    def test_what_chooses_nothing_is_right(self):
+        for line in ("// ext4 (EXT4_SUPER_MAGIC) commits every 5 s",
+                     "#include <linux/btrfs.h>",
+                     "if (f_type != PROC_SUPER_MAGIC) return;",
+                     "if (f_type != kFusectlSuperMagic) return;",
+                     'return "nfsd is not a file system";',
+                     'LOG(ERROR) << "a stopped ext4 does";',
+                     'Mount("fuse.dcfs");',
+                     "int next = 0xEF531;",
+                     'Trace("statx, BTRFS_IOC_GET_SUBVOL_INFO");'):
+            self.assertEqual([], self.problems(line + "\n"), line)
+
+    def test_tests_and_the_places_that_define_are_no_choice(self):
+        line = "int x = BTRFS_IOC_SYNC + EXT4_SUPER_MAGIC;\n"
+        for path in ("dcfs/x_test.cc", "dcfs/testonly/x.cc", "tools/x.cc",
+                     "dcfs/ioctl_requests.h", "dcfs/cache_fs_regime.cc"):
+            self.assertEqual([], self.problems(line, path), path)
+
+    def test_an_allowed_name_is_allowed_in_its_file_alone(self):
+        self.assertEqual([], self.problems('f("overlay");\n',
+                                           "dcfs/mounts_below.cc"))
+        self.assertEqual(1, len(self.problems('f("overlay");\n')))
+        self.assertEqual(1, len(self.problems('f("xfs");\n',
+                                              "dcfs/mounts_below.cc")))
+
+    def test_the_list_holds_today_and_only_shrinks(self):
+        two = "case XFS_SUPER_MAGIC:\ncase EXT4_SUPER_MAGIC:\n"
+        self.assertEqual([], self.problems(two, known="dcfs/x.cc 2\n"))
+        grown = self.problems(two, known="dcfs/x.cc 1\n")
+        self.assertEqual(1, len(grown))
+        stale = self.problems(two, known="dcfs/x.cc 3\n")
+        self.assertIn("only shrinks", stale[0])
 
 
 class NodeHashWithoutReasonTest(unittest.TestCase):
