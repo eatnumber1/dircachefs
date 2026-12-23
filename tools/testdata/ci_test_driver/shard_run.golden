@@ -7,10 +7,10 @@ profile directory made: none
 bazel test ran
 == standard output and error, in the order written ==
 test.sh: shard 0/3 of sizes small,medium,large,enormous: 4 test targets
-test.sh: listed small //a:small_1
-test.sh: listed large //t:large_a
-test.sh: listed large //test/qemu:pjdfstest_chown_test_ext4_uml
+test.sh: listed large //test/qemu:pjdfstest_rename_test_xfs
 test.sh: listed enormous //e:enormous_a
+test.sh: listed enormous //test/qemu:pjdfstest_rest_test_btrfs
+test.sh: listed enormous //test/qemu:bench_full_test
 bazel test ran
 bazel test said so
 == calls ==
@@ -108,7 +108,7 @@ call:
   [--config=fast]
   [--test_tag_filters=x]
   [--]
-  [//a:small_1]
-  [//t:large_a]
-  [//test/qemu:pjdfstest_chown_test_ext4_uml]
+  [//test/qemu:pjdfstest_rename_test_xfs]
   [//e:enormous_a]
+  [//test/qemu:bench_full_test]
+  [//test/qemu:pjdfstest_rest_test_btrfs]

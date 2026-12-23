@@ -279,22 +279,89 @@ bool IsNumber(std::string_view text) {
   return !text.empty() && std::ranges::all_of(text, absl::ascii_isdigit);
 }
 
-// The seconds a test is counted for in the balance of the shards.
-int TestSeconds(std::string_view label) {
-  const auto *found = std::ranges::find_if(
-      kTestSeconds,
-      [label](const auto &entry) { return entry.first == label; });
-  return found == std::end(kTestSeconds) ? kDefaultTestSeconds : found->second;
+// The row of `label` in the table of long tests, or the table's end.
+const std::pair<std::string_view, int> *FindSeconds(std::string_view label) {
+  return std::ranges::find_if(kTestSeconds, [label](const auto &entry) {
+    return entry.first == label;
+  });
 }
 
-// The labels of shard `index` of `count`: the unique targets sorted (small,
-// medium, large, enormous, then by label), then dealt longest first (the
-// sort by weight is stable, so equal weights stay in that order) each to the
-// shard with the least seconds so far, the lowest index on a tie. Every target
-// is in exactly one shard and the order is stable. Equal weights come out as
-// the position modulo `count`, as the script this replaced dealt them; the
-// weights (tools/ci_test_weights.h) make the shards' serial times equal where
-// a few tests take most of it (3590 s against 2253 s dealt by position).
+// FNV-1a (64 bits) of `label`: the same in every build and process, which
+// absl::Hash is not.
+uint64_t LabelHash(std::string_view label) {
+  constexpr uint64_t kOffsetBasis = 0xcbf29ce484222325;
+  constexpr uint64_t kPrime = 0x100000001b3;
+  uint64_t hash = kOffsetBasis;
+  for (char c : label) {
+    hash ^= static_cast<unsigned char>(c);
+    hash *= kPrime;
+  }
+  return hash;
+}
+
+// The shard, of those `seconds` counts, for a test of the default weight: the
+// one its label's hash names, or the first after it that this test does not
+// take over `limit` seconds, or, if there is none, the lightest.
+size_t ShardOf(std::string_view label, const std::vector<int64_t> &seconds,
+               int64_t limit) {
+  size_t home = LabelHash(label) % seconds.size();
+  for (size_t step = 0; step < seconds.size(); ++step) {
+    size_t shard = (home + step) % seconds.size();
+    if (seconds[shard] + kDefaultTestSeconds <= limit) return shard;
+  }
+  return static_cast<size_t>(std::ranges::min_element(seconds) -
+                             seconds.begin());
+}
+
+// The tests of a deal, in the order of their size's rank, then label.
+using SortedTests = absl::btree_set<std::pair<size_t, std::string>>;
+
+// The labels of shard `index` of `count`, pointers into `sorted`. Every target
+// is in exactly one shard. The tests of the table (tools/ci_test_weights.h) are
+// dealt first, longest first, each to the shard with the least seconds so far,
+// the lowest index on a tie: a few tests take most of the time. The others go
+// where their label's hash says while that shard has less than its share of the
+// seconds (ShardOf), so the shards stay equal and an added or deleted test
+// moves few others: each CI shard has a disk cache of its own, which a test
+// that moves does not find.
+absl::btree_set<const std::string *> DealtTo(size_t index, size_t count,
+                                             const SortedTests &sorted) {
+  std::vector<std::pair<int, const std::string *>> timed;
+  std::vector<const std::string *> untimed;
+  int64_t total = 0;
+  for (const auto &entry : sorted) {
+    const std::string &label = entry.second;
+    const auto *found = FindSeconds(label);
+    if (found == std::end(kTestSeconds)) {
+      untimed.push_back(&label);
+      total += kDefaultTestSeconds;
+    } else {
+      timed.emplace_back(found->second, &label);
+      total += found->second;
+    }
+  }
+  std::ranges::stable_sort(
+      timed, [](const auto &a, const auto &b) { return a.first > b.first; });
+  std::vector<int64_t> seconds(count, 0);
+  absl::btree_set<const std::string *> mine;
+  for (const auto &[weight, label] : timed) {
+    size_t lightest = static_cast<size_t>(std::ranges::min_element(seconds) -
+                                          seconds.begin());
+    seconds[lightest] += weight;
+    if (lightest == index) mine.insert(label);
+  }
+  // Each shard's share, rounded up.
+  int64_t limit = (total + std::ssize(seconds) - 1) / std::ssize(seconds);
+  for (const std::string *label : untimed) {
+    size_t shard = ShardOf(*label, seconds, limit);
+    seconds[shard] += kDefaultTestSeconds;
+    if (shard == index) mine.insert(label);
+  }
+  return mine;
+}
+
+// The labels of the shard `shard` (I/N) of `listing`, sorted (small, medium,
+// large, enormous, then by label), into `targets` (DealtTo).
 // The exit status of a command that cannot deal (2 for a `shard` that is no
 // I/N, 1 for an unknown size), with the reason written, else 0.
 int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
@@ -309,7 +376,7 @@ int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
     host.Err("usage: --shard=I/N   (0 <= I < N, N >= 1)\n");
     return 2;
   }
-  absl::btree_set<std::pair<size_t, std::string>> sorted;
+  SortedTests sorted;
   bool unknown = false;
   for (const SuiteTest &test : listing) {
     const auto *rank = std::ranges::find(kSizeRanks, test.size);
@@ -323,21 +390,7 @@ int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
     }
   }
   if (unknown) return 1;
-  std::vector<const std::string *> order;
-  order.reserve(sorted.size());
-  for (const auto &entry : sorted) order.push_back(&entry.second);
-  std::ranges::stable_sort(order,
-                           [](const std::string *a, const std::string *b) {
-                             return TestSeconds(*a) > TestSeconds(*b);
-                           });
-  std::vector<int64_t> seconds(count, 0);
-  absl::btree_set<const std::string *> mine;
-  for (const std::string *label : order) {
-    size_t lightest = static_cast<size_t>(std::ranges::min_element(seconds) -
-                                          seconds.begin());
-    seconds[lightest] += TestSeconds(*label);
-    if (lightest == index) mine.insert(label);
-  }
+  absl::btree_set<const std::string *> mine = DealtTo(index, count, sorted);
   for (const auto &entry : sorted) {
     if (mine.contains(&entry.second)) targets.push_back(entry.second);
   }

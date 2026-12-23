@@ -9,7 +9,7 @@ bazel test ran
 test.sh: shard 0/2 of sizes large,enormous: 4 test targets
 test.sh: listed large //t:large_a
 test.sh: listed large //test/qemu:pjdfstest_test_ext4
-test.sh: listed large //test/qemu:idle_long_test_uml
+test.sh: listed enormous //e:enormous_a
 test.sh: listed enormous //test/qemu:bench_full_test
 bazel test ran
 bazel test said so
@@ -67,6 +67,6 @@ call:
   [--keep_going]
   [--]
   [//t:large_a]
-  [//test/qemu:idle_long_test_uml]
   [//test/qemu:pjdfstest_test_ext4]
+  [//e:enormous_a]
   [//test/qemu:bench_full_test]

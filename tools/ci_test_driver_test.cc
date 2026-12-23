@@ -351,6 +351,35 @@ TEST(CiTestDriverShardTest, KernelVariantsAreDealtBySecondsOverTwoShards) {
                    kKernel73Fillers, kKernel73Shard0Size, kKernel73Shard1Size);
 }
 
+// Each CI shard has a disk cache of its own, so a test that changes shards is
+// built and run again there. Dealt by position, one added test moved half of
+// presubmit's shard 1 (of run 51200366265's 639 targets 337 were the run
+// before's) and it took 110 minutes, not 36.
+TEST(CiTestDriverShardTest, AnAddedTestLeavesTheOthersInTheirShards) {
+  constexpr int kTests = 500;
+  constexpr size_t kMayMove = 10;
+  std::vector<std::string> before;
+  before.reserve(kTests);
+  for (int i = 0; i < kTests; ++i) {
+    before.push_back(absl::StrCat("//t:test_", absl::Dec(i, absl::kZeroPad3)));
+  }
+  // The first of all in the sorted listing: it shifts every position.
+  std::vector<std::string> after = before;
+  after.emplace_back("//a:added_test");
+  std::vector<std::string> dealt;
+  size_t moved = 0;
+  for (int index = 0; index < 2; ++index) {
+    std::vector<std::string> now = ListedShard("t", index, after);
+    dealt.insert(dealt.end(), now.begin(), now.end());
+    for (const std::string &label : ListedShard("t", index, before)) {
+      if (std::ranges::find(now, label) == now.end()) ++moved;
+    }
+  }
+  EXPECT_LE(moved, kMayMove);
+  EXPECT_THAT(dealt, testing::UnorderedElementsAreArray(after))
+      << "every target is dealt to exactly one shard";
+}
+
 // The outcome of the driver on `args` over a host with `faults`.
 struct Faulty {
   int exit_code = 0;

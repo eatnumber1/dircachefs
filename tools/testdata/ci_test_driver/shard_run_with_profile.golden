@@ -7,10 +7,10 @@ profile directory made: ci-profile
 bazel test ran
 == standard output and error, in the order written ==
 test.sh: shard 2/3 of sizes small,medium,large,enormous: 4 test targets
-test.sh: listed medium //m:medium_1
+test.sh: listed small //a:small_2
 test.sh: listed large //test/qemu:pjdfstest_test_ext4
 test.sh: listed large //test/qemu:idle_long_test_uml
-test.sh: listed enormous //test/qemu:pjdfstest_rest_test_btrfs
+test.sh: listed large //test/qemu:pjdfstest_chown_test_ext4_uml
 bazel test ran
 bazel test said so
 == calls ==
@@ -107,7 +107,7 @@ call:
   [--experimental_profile_include_primary_output]
   [--execution_log_compact_file=ci-profile/job-2.execlog.zst]
   [--]
-  [//m:medium_1]
+  [//a:small_2]
   [//test/qemu:idle_long_test_uml]
+  [//test/qemu:pjdfstest_chown_test_ext4_uml]
   [//test/qemu:pjdfstest_test_ext4]
-  [//test/qemu:pjdfstest_rest_test_btrfs]

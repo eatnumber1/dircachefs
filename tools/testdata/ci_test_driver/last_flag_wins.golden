@@ -4,13 +4,13 @@ DCFS_CI_PROFILE: unset
 exit status: 0
 profile directory made: none
 == standard output ==
-//a:small_1
+//a:small_2
 //m:medium_1
 == standard output and error, in the order written ==
 test.sh: shard 0/2 of sizes medium,small: 2 test targets
 test.sh: listed medium //m:medium_1
-test.sh: listed small //a:small_1
-//a:small_1
+test.sh: listed small //a:small_2
+//a:small_2
 //m:medium_1
 == calls ==
 call:

@@ -1410,9 +1410,10 @@ the tag
 sanitizers; test/qemu/README.md, "xfstests (Phase 17)"), each with its
 own cache key and a time limit (180 minutes; `asan` 240), so no suite's length bounds the others.
 A shard is a deterministic partition of the suite's test targets
-(`bazel run //tools:ci_test_driver -- --shard=I/N`, dealt out over
-the sorted list, size by size, so each shard gets its share of the slow
-tests; `//tools:shard_test`, `//tools:ci_test_driver_test`), passed to Bazel
+(`bazel run //tools:ci_test_driver -- --shard=I/N`: the tests of
+`tools/ci_test_weights.h` by their seconds, the others by a hash of their
+label, so an added test moves few others to a shard whose cache lacks them;
+`//tools:ci_test_driver_test`), passed to Bazel
 as explicit targets, so the
 test-result cache applies per shard. The sanitizer shards skip the host-only
 tests (`HOST_ONLY_COMPATIBLE`, `test/qemu/README.md`), which leaves 215 test

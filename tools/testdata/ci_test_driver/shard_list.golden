@@ -4,17 +4,17 @@ DCFS_CI_PROFILE: unset
 exit status: 0
 profile directory made: none
 == standard output ==
+//t:large_a
 //t:large_b
-//test/qemu:pjdfstest_rename_test_xfs
-//test/qemu:bench_full_test
+//test/qemu:idle_long_test_uml
 == standard output and error, in the order written ==
 test.sh: shard 1/3 of sizes large,enormous: 3 test targets
+test.sh: listed large //t:large_a
 test.sh: listed large //t:large_b
-test.sh: listed large //test/qemu:pjdfstest_rename_test_xfs
-test.sh: listed enormous //test/qemu:bench_full_test
+test.sh: listed large //test/qemu:idle_long_test_uml
+//t:large_a
 //t:large_b
-//test/qemu:pjdfstest_rename_test_xfs
-//test/qemu:bench_full_test
+//test/qemu:idle_long_test_uml
 == calls ==
 call:
   [python3]

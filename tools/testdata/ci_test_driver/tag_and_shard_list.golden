@@ -5,16 +5,16 @@ exit status: 0
 profile directory made: none
 == standard output ==
 //t:large_a
-//test/qemu:idle_long_test_uml
 //test/qemu:pjdfstest_rename_test_xfs
+//test/qemu:pjdfstest_test_ext4
 == standard output and error, in the order written ==
 test.sh: shard 0/2 of sizes large: 3 test targets
 test.sh: listed large //t:large_a
 test.sh: listed large //test/qemu:pjdfstest_rename_test_xfs
-test.sh: listed large //test/qemu:idle_long_test_uml
+test.sh: listed large //test/qemu:pjdfstest_test_ext4
 //t:large_a
-//test/qemu:idle_long_test_uml
 //test/qemu:pjdfstest_rename_test_xfs
+//test/qemu:pjdfstest_test_ext4
 == calls ==
 call:
   [python3]

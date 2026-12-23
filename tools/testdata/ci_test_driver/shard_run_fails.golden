@@ -8,7 +8,7 @@ bazel test ran
 == standard output and error, in the order written ==
 test.sh: shard 1/2 of sizes large: 3 test targets
 test.sh: listed large //t:large_b
-test.sh: listed large //test/qemu:pjdfstest_test_ext4
+test.sh: listed large //test/qemu:idle_long_test_uml
 test.sh: listed large //test/qemu:pjdfstest_chown_test_ext4_uml
 bazel test ran
 bazel test said so
@@ -50,8 +50,8 @@ call:
   [--define=k=v]
   [--]
   [//t:large_b]
+  [//test/qemu:idle_long_test_uml]
   [//test/qemu:pjdfstest_chown_test_ext4_uml]
-  [//test/qemu:pjdfstest_test_ext4]
 call:
   [./.github/ci/collect-logs.sh]
   [__shard_1_2___sizes_large___define_k_v]
