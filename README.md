@@ -1143,6 +1143,8 @@ sixth field, systemd does not (see [Running under systemd](#running-under-system
    ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)).
    While an earlier dcfs mount of the source still lives, which a program's
    open file keeps, a repair deletes nothing and says so (status 4).
+   A cache of an older schema gets one line, that the next mount starts it
+   cold.
    A cache a newer dcfs wrote is not corrupt and never deleted. No
    cache file is nothing to check.
 

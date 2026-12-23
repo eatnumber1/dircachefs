@@ -170,23 +170,23 @@ Finding Inspect(const std::string &path) {
                        "dcfs and is not corrupt; use that dcfs; otherwise ",
                        DeleteDatabaseAdvice(EscapeBytes(path)))};
   }
-  if (*version < kSchemaVersion) {
-    found.notes.push_back(
-        absl::StrCat("the cache database has schema version ", *version,
-                     "; the next mount will upgrade it to ", kSchemaVersion));
+  if (*version >= 1 && *version < kSchemaVersion) {
+    // Nothing below is looked at: Migrate reads no more of such a cache, and
+    // its schema need not have the tables and columns.
+    found.notes.push_back(absl::StrCat("the cache database has schema version ",
+                                       *version, ", older than this dcfs's ",
+                                       kSchemaVersion,
+                                       ": the next mount starts it cold"));
+    return found;
   }
 
   // The flags that are neither 0 nor 1. PRAGMA integrity_check does not find
   // them: most of the columns have no CHECK, and those of the ones that do
   // (dirty, held_inodes) SQLite leaves out of the schema it reads on a
   // read-only connection, which this is (sqlite3.c, sqlite3AddCheckConstraint:
-  // sqlite3BtreeIsReadonly, SQLite 3.53.4). Only this version's columns: an
-  // older cache is not read by its flags any more (the next mount starts a
-  // fresh one in its place).
-  absl::StatusOr<std::vector<std::string>> flags = std::vector<std::string>();
-  if (*version == kSchemaVersion) {
-    flags = FirstRows(db, kSqlFsckDamagedFlags, kMostNamed);
-  }
+  // sqlite3BtreeIsReadonly, SQLite 3.53.4).
+  absl::StatusOr<std::vector<std::string>> flags =
+      FirstRows(db, kSqlFsckDamagedFlags, kMostNamed);
   if (flags.ok() && !flags->empty()) {
     return Corrupt(absl::StrCat("holds a flag that is neither 0 nor 1: ",
                                 absl::StrJoin(*flags, ", ")));

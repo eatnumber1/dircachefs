@@ -501,13 +501,32 @@ TEST(CheckCacheDatabaseTest, ANewerSchemaIsNeverDeleted) {
   }
 }
 
-TEST(CheckCacheDatabaseTest, AnOlderSchemaIsUpgradedAtTheNextMount) {
+// The next mount starts a cache of an older schema cold whatever it holds, so
+// nothing in it is damage, or for -y to delete: here a table that its schema
+// did not have yet (held_inodes came with 12).
+TEST(CheckCacheDatabaseTest, AnOlderSchemaIsLeftToTheNextMount) {
   const std::string path =
-      MakeCache("fsck_older.db", "UPDATE cache_state SET schema_version = 5;");
-  CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
-  EXPECT_EQ(report.status, kFsckOk) << Joined(report);
-  EXPECT_THAT(Joined(report), HasSubstr("upgrade"));
-  EXPECT_TRUE(Exists(path));
+      MakeCache("fsck_older.db",
+                "UPDATE cache_state SET schema_version = 11;"
+                "DROP TABLE held_inodes;");
+  for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+    CacheReport report = CheckCacheDatabase(path, mode);
+    EXPECT_EQ(report.status, kFsckOk) << Joined(report);
+    EXPECT_THAT(Joined(report),
+                HasSubstr(absl::StrCat(
+                    "has schema version 11, older than this dcfs's ",
+                    kSchemaVersion, ": the next mount starts it cold")));
+    EXPECT_TRUE(Exists(path));
+  }
+}
+
+// No dcfs wrote version 0, and the next mount refuses it: no promise of a cold
+// start.
+TEST(CheckCacheDatabaseTest, AVersionNoDcfsWroteIsNoOlderSchema) {
+  std::string path = MakeCache("fsck_version_0.db",
+                               "UPDATE cache_state SET schema_version = 0;");
+  CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
+  EXPECT_THAT(Joined(report), Not(HasSubstr("starts it cold")));
 }
 
 TEST(CheckCacheDatabaseTest, ARebuildRemovesTheWalAndSharedMemoryToo) {
