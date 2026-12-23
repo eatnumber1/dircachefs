@@ -1088,7 +1088,10 @@ cc_library(
     name = "fuse_init_policy",
     hdrs = ["fuse_init_policy.h"],
     srcs = ["fuse_init_policy.cc"],
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+      "//tools/fuse_extract:__pkg__",
+    ],
     deps = [
       ":fuse_wire",
       ":status",

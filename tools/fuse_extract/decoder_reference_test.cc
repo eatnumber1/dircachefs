@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/fuse_extract/decoder_reference.h"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,6 +43,8 @@ TEST(DecoderReferenceTest, AnItemIsASizeOrAString) {
 TEST(DecoderReferenceTest, ShapesAndPartsAreEqualByEveryField) {
   EXPECT_NE(ShapeOf("4[sizeof(a)]"), ShapeOf("8[sizeof(a)]"));
   EXPECT_NE(ShapeOf("4[sizeof(a)]"), ShapeOf("cstr[a]"));
+  EXPECT_NE((RowItem{.kind = RowItemKind::kPayload, .count_at = 0}),
+            (RowItem{.kind = RowItemKind::kPayload, .count_at = 1}));
   EXPECT_NE((RowPart{.offset = 0, .size = 1}),
             (RowPart{.offset = 0, .size = 2}));
   EXPECT_NE((RowPart{.offset = 0, .size = 1}),
@@ -62,6 +65,79 @@ TEST(DecoderReferenceTest, ASemicolonInBracketsBelongsToTheItem) {
 TEST(DecoderReferenceTest, AnItemItDoesNotKnowIsRefused) {
   EXPECT_THAT(ParseRowShape("8[sizeof(a)];eq[size]"),
               StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+constexpr std::string_view kSetxattr =
+    "8[sizeof(a)];cstr[name];bytes[len == arg0.fuse_setxattr_in.size]";
+
+TEST(DecoderReferenceTest, APayloadIsCountedByAFieldOfTheFirstStruct) {
+  EXPECT_EQ(ShapeOf(kSetxattr),
+            (RowShape{{{.kind = RowItemKind::kStruct, .size = 8},
+                       {.kind = RowItemKind::kString},
+                       {.kind = RowItemKind::kPayload}}}));
+  // The field is not known, or not in what the first item is.
+  for (std::string_view in :
+       {"8[sizeof(a)];bytes[len == arg0.fuse_setxattr_in.flags]",
+        "8[sizeof(a)];bytes[len == arg0.fuse_setxattr_in.size",
+        "8[sizeof(a)];bytes[size]",
+        "3[sizeof(a)];bytes[len == arg0.fuse_setxattr_in.size]",
+        "cstr[name];bytes[len == arg0.fuse_setxattr_in.size]",
+        "bytes[len == arg0.fuse_setxattr_in.size]"}) {
+    EXPECT_THAT(ParseRowShape(in), StatusIs(absl::StatusCode::kInvalidArgument))
+        << in;
+  }
+}
+
+TEST(DecoderReferenceTest, APayloadIsExactlyAsLongAsItsCount) {
+  RowShape shape = ShapeOf(kSetxattr);
+  // A count of 3, the flags, and the name `n`.
+  constexpr std::string_view kHead("\x03\0\0\0flagn\0", 10);
+  std::string head(kHead);
+  EXPECT_THAT(Placed(shape, head + "val"),
+              ElementsAre(RowPart{.offset = 0, .size = 8},
+                          RowPart{.offset = 8, .size = 1},
+                          RowPart{.offset = head.size(), .size = 3}));
+  EXPECT_EQ(PlaceInRow(shape, head + "va"), std::nullopt);
+  EXPECT_EQ(PlaceInRow(shape, head + "valu"), std::nullopt);
+  head[0] = '\0';
+  EXPECT_THAT(Placed(shape, head),
+              ElementsAre(RowPart{.offset = 0, .size = 8},
+                          RowPart{.offset = 8, .size = 1},
+                          RowPart{.offset = head.size(), .size = 0}));
+}
+
+TEST(DecoderReferenceTest, AStringAndItsNulInTwoItemsAreAString) {
+  EXPECT_EQ(ShapeOf("0[sizeof(z)];chars[name];nul[\"\"]"),
+            ShapeOf("cstr[name]"));
+  for (std::string_view in :
+       {"chars[name]", "chars[name];1", "nul[\"\"]", "chars[a];chars[b]"}) {
+    EXPECT_THAT(ParseRowShape(in), StatusIs(absl::StatusCode::kInvalidArgument))
+        << in;
+  }
+}
+
+TEST(DecoderReferenceTest, AnExtensionIsSomeBytesToTheEnd) {
+  RowShape shape = ShapeOf("cstr[name];ext[ext]");
+  EXPECT_EQ(PlaceInRow(shape, std::string_view("a\0", 2)), std::nullopt);
+  EXPECT_THAT(Placed(shape, std::string_view("a\0xy", 4)),
+              ElementsAre(RowPart{.offset = 0, .size = 1},
+                          RowPart{.offset = 2, .size = 2}));
+}
+
+TEST(DecoderReferenceTest, AReplysPayloadIsCountedByTheRequest) {
+  RowShape request = ShapeOf("8[sizeof(a)];cstr[name]");
+  std::string_view out = "bytes[len == arg0.fuse_getxattr_in.size]";
+  absl::StatusOr<RowShape> reply = ParseReplyShape(out, request);
+  ASSERT_THAT(reply, IsOk());
+  ASSERT_THAT(reply->items,
+              ElementsAre(RowItem{.kind = RowItemKind::kPayload}));
+  constexpr size_t kTwoBytes = 0x201;  // the little-endian count below
+  EXPECT_EQ(PayloadSize(reply->items[0], std::string_view("\x01\x02\0\0", 4)),
+            kTwoBytes);
+  EXPECT_THAT(ParseReplyShape(out, RowShape{}),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_EQ(ParseReplyShape("8[sizeof(b)]", RowShape{}).value(),
+            ShapeOf("8[sizeof(b)]"));
 }
 
 TEST(DecoderReferenceTest, AStructIsPlacedWhenItsBytesAreThere) {

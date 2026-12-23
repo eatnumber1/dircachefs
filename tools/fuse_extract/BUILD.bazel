@@ -473,6 +473,7 @@ cc_library(
     hdrs = ["decoder_reference.h"],
     visibility = ["//visibility:private"],
     deps = [
+        "//dcfs:linux_uapi_fuse",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -504,16 +505,15 @@ cc_test(
     srcs = ["decoder_check_test.cc"],
     data = [
         "decoder_unchecked.txt",
-        "refusals.txt",
         "table.txt",
     ],
     env = {
-        "REFUSALS": "$(rootpath refusals.txt)",
         "TABLE": "$(rootpath table.txt)",
         "UNCHECKED": "$(rootpath decoder_unchecked.txt)",
     },
     deps = [
         ":decoder_reference_lib",
+        "//dcfs:fuse_init_policy",
         "//dcfs:fuse_wire",
         "//dcfs:linux_uapi_fuse",
         "//dcfs/testonly:files",

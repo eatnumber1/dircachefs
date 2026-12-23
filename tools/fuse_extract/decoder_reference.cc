@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/fuse_extract/decoder_reference.h"
 
+#include <linux/fuse.h>
+
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -33,28 +40,125 @@ std::vector<std::string_view> Split(std::string_view in) {
   return items;
 }
 
-}  // namespace
+// Where each field a row counts a payload by lies in its struct: 32 bits of the
+// UAPI's, by the names a row has.
+constexpr std::array<std::pair<std::string_view, size_t>, 2> kCounts = {
+    {{"fuse_setxattr_in.size", offsetof(fuse_setxattr_in, size)},
+     {"fuse_getxattr_in.size", offsetof(fuse_getxattr_in, size)}}};
 
-absl::StatusOr<RowShape> ParseRowShape(std::string_view in) {
+// The payload `item` is, when it is one a field of `first` counts.
+std::optional<RowItem> PayloadOf(std::string_view item, const RowItem &first) {
+  constexpr std::string_view kHead = "bytes[len == arg0.";
+  if (!item.starts_with(kHead) || !item.ends_with(']')) {
+    return std::nullopt;
+  }
+  item.remove_prefix(kHead.size());
+  item.remove_suffix(1);
+  for (const auto &[field, offset] : kCounts) {
+    if (item == field && first.kind == RowItemKind::kStruct &&
+        offset + sizeof(uint32_t) <= first.size) {
+      return RowItem{.kind = RowItemKind::kPayload, .count_at = offset};
+    }
+  }
+  return std::nullopt;
+}
+
+// The item of `text`, which starts with `head`, in a message whose first item
+// is `first`; nothing for one this reading does not know.
+std::optional<RowItem> ReadItem(std::string_view text, std::string_view head,
+                                const RowItem &first) {
+  size_t size = 0;
+  if (absl::SimpleAtoi(head, &size)) {
+    return RowItem{.kind = RowItemKind::kStruct, .size = size};
+  }
+  if (head == "cstr" || head == "nul") {
+    return RowItem{.kind = RowItemKind::kString};
+  }
+  if (head == "ext") {
+    return RowItem{.kind = RowItemKind::kExtension};
+  }
+  return PayloadOf(text, first);
+}
+
+// The items of `text`, a payload's counted by `first`, the first item of the
+// request; by the first of `text` where it is the request.
+absl::StatusOr<RowShape> ParseItems(std::string_view text,
+                                    std::optional<RowItem> first) {
   RowShape shape;
-  if (in == "-") {
+  if (text == "-") {
     return shape;
   }
-  for (std::string_view item : Split(in)) {
+  bool open = false;  // after a string's bytes, before its NUL
+  for (std::string_view item : Split(text)) {
     std::string_view head = item.substr(0, item.find('['));
-    size_t size = 0;
-    if (head == "cstr") {
-      shape.items.push_back({.kind = RowItemKind::kString});
-    } else if (absl::SimpleAtoi(head, &size)) {
-      if (size != 0) {
-        shape.items.push_back({.kind = RowItemKind::kStruct, .size = size});
-      }
-    } else {
+    if ((head == "nul") != open) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("a string's bytes or its NUL alone, at: `", item, "`"));
+    }
+    open = head == "chars";
+    if (open) {
+      continue;
+    }
+    std::optional<RowItem> read =
+        ReadItem(item, head, first.value_or(RowItem{}));
+    if (!read.has_value()) {
       return absl::InvalidArgumentError(
           absl::StrCat("an item this reading does not know: `", item, "`"));
     }
+    // A struct of no size is nothing on the wire.
+    if (*read != RowItem{}) {
+      shape.items.push_back(*read);
+      first = first.value_or(*read);
+    }
+  }
+  if (open) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("a string without its NUL: ", text));
   }
   return shape;
+}
+
+// Where `item` lies in `args` from `at` on, a string's NUL left out; nothing
+// when it does not fit.
+std::optional<RowPart> PlaceItem(const RowItem &item, std::string_view args,
+                                 size_t at) {
+  if (item.kind == RowItemKind::kString) {
+    size_t nul = args.find('\0', at);
+    if (nul == std::string_view::npos) {
+      return std::nullopt;
+    }
+    return RowPart{.offset = at, .size = nul - at};
+  }
+  size_t left = args.size() - at;
+  size_t size = item.size;
+  if (item.kind == RowItemKind::kPayload) {
+    // It comes after the struct that counts it, which is there.
+    size = PayloadSize(item, args);
+  } else if (item.kind == RowItemKind::kExtension) {
+    size = std::max<size_t>(left, 1);
+  }
+  if (size > left) {
+    return std::nullopt;
+  }
+  return RowPart{.offset = at, .size = size};
+}
+
+}  // namespace
+
+absl::StatusOr<RowShape> ParseRowShape(std::string_view in) {
+  return ParseItems(in, std::nullopt);
+}
+
+absl::StatusOr<RowShape> ParseReplyShape(std::string_view out,
+                                         const RowShape &request) {
+  return ParseItems(out,
+                    request.items.empty() ? RowItem{} : request.items.front());
+}
+
+size_t PayloadSize(const RowItem &payload, std::string_view args) {
+  uint32_t count = 0;
+  std::memcpy(&count, args.data() + payload.count_at, sizeof(count));
+  return count;
 }
 
 std::optional<RowLayout> PlaceInRow(const RowShape &shape,
@@ -62,20 +166,12 @@ std::optional<RowLayout> PlaceInRow(const RowShape &shape,
   RowLayout layout;
   size_t at = 0;
   for (const RowItem &item : shape.items) {
-    if (item.kind == RowItemKind::kStruct) {
-      if (args.size() - at < item.size) {
-        return std::nullopt;
-      }
-      layout.push_back({.offset = at, .size = item.size});
-      at += item.size;
-    } else {
-      size_t nul = args.find('\0', at);
-      if (nul == std::string_view::npos) {
-        return std::nullopt;
-      }
-      layout.push_back({.offset = at, .size = nul - at});
-      at = nul + 1;
+    std::optional<RowPart> part = PlaceItem(item, args, at);
+    if (!part.has_value()) {
+      return std::nullopt;
     }
+    layout.push_back(*part);
+    at += part->size + (item.kind == RowItemKind::kString ? 1 : 0);
   }
   bool may_have_grown =
       shape.items.empty() || shape.items.back().kind == RowItemKind::kStruct;
