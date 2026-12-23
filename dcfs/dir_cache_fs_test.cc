@@ -15742,8 +15742,9 @@ TEST_F(DirCacheFSTest, AnUnsettledReinstatedHoldsAllowanceEndingIsAViolation) {
                    ", which no open of this run holds");
   EXPECT_THAT(checker_->violations(),
               Not(Contains(HasSubstr(passed_by_the_allowance))));
+  // By value: the checker keeps the function, and calls it at teardown too.
   checker_->TamperBookkeeping(
-      [&](FakeBookkeeping &book) { book.removed.erase(tmp.id); });
+      [id = tmp.id](FakeBookkeeping &book) { book.removed.erase(id); });
   Getattr(kRootInode);
   EXPECT_THAT(checker_->violations(),
               Contains(HasSubstr(passed_by_the_allowance)));
