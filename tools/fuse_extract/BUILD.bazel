@@ -578,9 +578,11 @@ cc_test(
     srcs = ["decoder_check_test.cc"],
     data = [
         "decoder_unchecked.txt",
+        "refusals.txt",
         "table.txt",
     ],
     env = {
+        "REFUSALS": "$(rootpath refusals.txt)",
         "TABLE": "$(rootpath table.txt)",
         "UNCHECKED": "$(rootpath decoder_unchecked.txt)",
     },

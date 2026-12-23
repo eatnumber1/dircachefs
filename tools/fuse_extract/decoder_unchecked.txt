@@ -12,7 +12,9 @@
 # builds the request itself, outside struct fuse_args (not modelled rows of
 # table.txt). These three have no row to compare. `partly`: the op has derived
 # rows and is compared with them; the line says on which kernels
-# (`kernels=A,B;`, which the test compares with the rows') and what is not.
+# (`kernels=A,B;`, which the test compares with the rows') and what is not, the
+# functions that send it from an object the engine does not follow included
+# (kPathsNotFollowed of the test).
 # The test fails for a `partly` op without rows and for the others with rows,
 # for `refused` with no refusal, `hand-built` with no hand-built request and
 # `no derived row` with a row of any kernel.
@@ -21,17 +23,11 @@
 # that while some rows name no op (C above 0 on every pinned kernel) no op's
 # rows are complete.
 # shrink-only: bars:1
-INIT | no derived row: fuse_send_init sends `&ia->args`, which the engine does not follow
-READLINK | no derived row: fuse_readlink_folio sends `&ap.args`, not a local struct fuse_args
-READ | no derived row: sent through ap.args, which the engine does not follow
-READDIR | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
-READDIRPLUS | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
-WRITE | no derived row: sent through ap.args, and a counted payload (`eq[var]` names no struct field)
+READ | partly: kernels=6.12.122,6.18.68,7.3.9; the rows of one folio's read (fuse_do_readfolio) and of direct I/O (fuse_direct_io) are compared; those of read-ahead (fuse_send_readpages), whose object is kept in memory between the fill and the send, are not derived
+WRITE | partly: kernels=6.12.122,6.18.68,7.3.9; the rows of a write through the cache (fuse_perform_write) and of direct I/O (fuse_direct_io) are compared; those of write-back (fuse_send_writepage), whose object is kept in memory between the fill and the send, are not derived
 RELEASE | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
 RELEASEDIR | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
-IOCTL | refused: the payload's size, `inarg.in_size`, is not a constant (fuse_priv_ioctl); a counted payload
+IOCTL | partly: kernels=6.12.122,6.18.68,7.3.9; the row of the ioctls the kernel makes itself (fuse_priv_ioctl) is compared; a caller's (fuse_do_ioctl) is refused: its payload's size is a local assigned again on each retry
 FORGET | partly: kernels=6.12.122,6.18.68,7.3.9; the derived row (fuse_force_forget, 8 bytes) is compared; fuse_read_single_forget builds the others by hand (not modelled)
 BATCH_FORGET | hand-built: fuse_read_batch_forget; a counted payload
 INTERRUPT | hand-built: fuse_read_interrupt
-COPY_FILE_RANGE | partly: kernels=6.12.122; derived on 6.12 only and compared; refused on 6.18 and 7.3 (__fuse_copy_file_range: in_numargs is handed to the request)
-COPY_FILE_RANGE_64 | refused: the site that sends it is not wholly derived on 6.18 and 7.3 (__fuse_copy_file_range)

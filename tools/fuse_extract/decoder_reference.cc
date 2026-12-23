@@ -42,9 +42,13 @@ std::vector<std::string_view> Split(std::string_view in) {
 
 // Where each field a row counts a payload by lies in its struct: 32 bits of the
 // UAPI's, by the names a row has.
-constexpr std::array<std::pair<std::string_view, size_t>, 2> kCounts = {
+constexpr std::array<std::pair<std::string_view, size_t>, 6> kCounts = {
     {{"fuse_setxattr_in.size", offsetof(fuse_setxattr_in, size)},
-     {"fuse_getxattr_in.size", offsetof(fuse_getxattr_in, size)}}};
+     {"fuse_getxattr_in.size", offsetof(fuse_getxattr_in, size)},
+     {"fuse_read_in.size", offsetof(fuse_read_in, size)},
+     {"fuse_write_in.size", offsetof(fuse_write_in, size)},
+     {"fuse_ioctl_in.in_size", offsetof(fuse_ioctl_in, in_size)},
+     {"fuse_ioctl_in.out_size", offsetof(fuse_ioctl_in, out_size)}}};
 
 // The payload `item` is, when it is one a field of `first` counts.
 std::optional<RowItem> PayloadOf(std::string_view item, const RowItem &first) {
@@ -76,6 +80,9 @@ std::optional<RowItem> ReadItem(std::string_view text, std::string_view head,
   }
   if (head == "ext") {
     return RowItem{.kind = RowItemKind::kExtension};
+  }
+  if (head == "any") {
+    return RowItem{.kind = RowItemKind::kUnsaid};
   }
   return PayloadOf(text, first);
 }
@@ -146,7 +153,14 @@ std::optional<RowPart> PlaceItem(const RowItem &item, std::string_view args,
 }  // namespace
 
 absl::StatusOr<RowShape> ParseRowShape(std::string_view in) {
-  return ParseItems(in, std::nullopt);
+  absl::StatusOr<RowShape> shape = ParseItems(in, std::nullopt);
+  if (shape.ok() && std::ranges::any_of(shape->items, [](const RowItem &item) {
+        return item.kind == RowItemKind::kUnsaid;
+      })) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("a request with an item of no size: ", in));
+  }
+  return shape;
 }
 
 absl::StatusOr<RowShape> ParseReplyShape(std::string_view out,

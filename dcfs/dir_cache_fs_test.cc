@@ -4548,6 +4548,37 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
             -EOPNOTSUPP);
 }
 
+// The four ioctls the kernel makes itself, for its fileattr calls, each want a
+// reply of the struct fuse_ioctl_out and exactly the bytes the request says,
+// the whole argument of a get and none of a set: a longer or a shorter one
+// fails the caller's call (fs/fuse/ioctl.c:fuse_priv_ioctl, which does not set
+// out_argvar, and fs/fuse/dev.c:fuse_copy_out_args (Linux v6.18)).
+TEST_F(DirCacheFSTest, TheKernelsOwnIoctlsAreAnsweredWithExactlyTheirBytes) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  constexpr size_t kHeader = sizeof(struct fuse_ioctl_out);
+  struct Pair {
+    unsigned int get;
+    unsigned int set;
+    uint32_t size;
+  };
+  for (const Pair &pair : {Pair{.get = FS_IOC_GETFLAGS,
+                                .set = FS_IOC_SETFLAGS,
+                                .size = sizeof(int)},
+                           Pair{.get = FS_IOC_FSGETXATTR,
+                                .set = FS_IOC_FSSETXATTR,
+                                .size = sizeof(struct fsxattr)}}) {
+    SCOPED_TRACE(pair.size);
+    Reply get = Ioctl(f, pair.get, "", pair.size);
+    ASSERT_EQ(get.error, 0);
+    ASSERT_EQ(get.payload.size(), kHeader + pair.size);
+    Reply set = Ioctl(f, pair.set, get.payload.substr(kHeader), 0);
+    ASSERT_EQ(set.error, 0);
+    EXPECT_EQ(set.payload.size(), kHeader);
+  }
+}
+
 // chosen: a caller without capabilities (FuseRequest::Caller vouches for
 // none of a forged request whose uid is not the harness's).
 constexpr uid_t kNoCapsUid = 1000;

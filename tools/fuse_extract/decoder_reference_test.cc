@@ -140,6 +140,30 @@ TEST(DecoderReferenceTest, AReplysPayloadIsCountedByTheRequest) {
             ShapeOf("8[sizeof(b)]"));
 }
 
+TEST(DecoderReferenceTest, OnlyAReplysSizeMayBeUnsaid) {
+  absl::StatusOr<RowShape> reply =
+      ParseReplyShape("16[sizeof(a)];any[desc.length]", RowShape{});
+  ASSERT_THAT(reply, IsOk());
+  EXPECT_THAT(reply->items,
+              ElementsAre(RowItem{.kind = RowItemKind::kStruct, .size = 16},
+                          RowItem{.kind = RowItemKind::kUnsaid}));
+  EXPECT_THAT(ParseRowShape("any[desc.length]"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(DecoderReferenceTest, APayloadIsCountedByAReadsOrAWritesSize) {
+  constexpr size_t kSizeAt = 16;  // after the handle and the offset
+  EXPECT_THAT(
+      ShapeOf("40[sizeof(a)];bytes[len == arg0.fuse_write_in.size]"),
+      (RowShape{{{.kind = RowItemKind::kStruct, .size = 40},
+                 {.kind = RowItemKind::kPayload, .count_at = kSizeAt}}}));
+  absl::StatusOr<RowShape> reply = ParseReplyShape(
+      "bytes[len == arg0.fuse_read_in.size]", ShapeOf("40[sizeof(a)]"));
+  ASSERT_THAT(reply, IsOk());
+  EXPECT_THAT(reply->items, ElementsAre(RowItem{.kind = RowItemKind::kPayload,
+                                                .count_at = kSizeAt}));
+}
+
 TEST(DecoderReferenceTest, AStructIsPlacedWhenItsBytesAreThere) {
   RowShape shape = ShapeOf("4[sizeof(a)]");
   EXPECT_EQ(PlaceInRow(shape, std::string(3, 'x')), std::nullopt);

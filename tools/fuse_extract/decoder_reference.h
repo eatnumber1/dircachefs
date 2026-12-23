@@ -26,8 +26,9 @@
 namespace dcfs {
 
 // An extension is the rest of the message, some bytes the table gives no size:
-// it is only sent to a daemon granted a flag for it.
-enum class RowItemKind { kStruct, kString, kPayload, kExtension };
+// it is only sent to a daemon granted a flag for it. An unsaid item is a
+// reply's, of a size the row does not say: there is nothing to compare with.
+enum class RowItemKind { kStruct, kString, kPayload, kExtension, kUnsaid };
 
 struct RowItem {
   RowItemKind kind = RowItemKind::kStruct;
@@ -54,7 +55,8 @@ struct RowShape {
 absl::StatusOr<RowShape> ParseRowShape(std::string_view in);
 
 // The shape of `out`, the reply's items, of a request of shape `request`,
-// whose first struct counts a payload of the reply: the most it may be.
+// whose first struct counts a payload of the reply: the most it may be. Here
+// `any[text]`, a size that is not said, is an item too.
 absl::StatusOr<RowShape> ParseReplyShape(std::string_view out,
                                          const RowShape &request);
 
