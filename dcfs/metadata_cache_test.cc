@@ -228,7 +228,7 @@ struct statx Stx(uint64_t ino, mode_t mode, int64_t seed = 0) {
   struct statx stx{};
   stx.stx_mask = STATX_BASIC_STATS | STATX_BTIME;
   stx.stx_ino = ino;
-  stx.stx_mode = mode;
+  stx.stx_mode = static_cast<uint16_t>(mode);  // type and permission bits fit.
   stx.stx_nlink = 3 + seed;
   stx.stx_uid = 1000 + seed;
   stx.stx_gid = 2000 + seed;

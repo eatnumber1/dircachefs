@@ -83,8 +83,8 @@ class HostToolsTest : public testing::Test {
     }
     absl::btree_map<std::string, std::string> merged = {
         {"PATH", "/nonexistent"}, {"HOME", tmp_}, {"TMPDIR", tmp_}};
-    for (const auto &[name, value] : extra) {
-      merged[name] = value;
+    for (const auto &[variable, setting] : extra) {
+      merged[variable] = setting;
     }
     Environment environment(merged.begin(), merged.end());
     ScriptOptions options;

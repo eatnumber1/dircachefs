@@ -1572,7 +1572,7 @@ static int cmd_getflags(const char *path) {
     print_err(errno);
     return 1;
   }
-  printf("%x\n", flags);
+  printf("%x\n", (unsigned int)flags);
   return 0;
 }
 

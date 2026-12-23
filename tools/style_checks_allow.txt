@@ -468,12 +468,7 @@ dcfs/testonly/assert_ok_and_assign.h|<file scope>|bugprone-macro-parentheses|2
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|misc-include-cleaner|2
 dcfs/testonly/backing_fixture.h|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|concurrency-mt-unsafe|1
-dcfs/testonly/cost_counter.cc|CostCounter::BackingCall|misc-unused-parameters|2
-dcfs/testonly/cost_counter.cc|CostCounter::CheckRequestBegin|misc-unused-parameters|1
-dcfs/testonly/cost_counter.cc|CostCounter::CheckRequestEnd|misc-unused-parameters|1
-dcfs/testonly/cost_counter.cc|CostCounter::CheckRunStarted|misc-unused-parameters|1
 dcfs/testonly/fault_syscall_before_phase1.cc|WrapBeginRemove|const_local_value|1
-dcfs/testonly/fault_syscall_before_phase1.cc|WrapUnlinkAt|misc-unused-parameters|5
 dcfs/testonly/files.h|ListDirectory|const_local_value|1
 dcfs/testonly/files.h|ListTree|const_local_value|1
 dcfs/testonly/files.h|ListTree|misc-no-recursion|1
@@ -496,11 +491,8 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|const_local_valu
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInodeRow|const_local_value|6
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|status_uninitialized|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRemoved|readability-convert-member-functions-to-static|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRequestBegin|misc-unused-parameters|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRequestEnd|misc-unused-parameters|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::Fail|const_local_value|2
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|const_local_value|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|misc-unused-parameters|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::SeeEveryDirtyDelete|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::Seen|bugprone-return-const-ref-from-parameter|1
 dcfs/testonly/main_recorder.cc|MainProtocolEvents|concurrency-mt-unsafe|2

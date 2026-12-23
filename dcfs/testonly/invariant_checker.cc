@@ -389,7 +389,7 @@ void InvariantChecker::Attach(Context &ctx) {
   sqlite3_update_hook(db_, &InvariantChecker::OnUpdate, this);
 }
 
-void InvariantChecker::OnUpdate(void *self, int op, const char *db,
+void InvariantChecker::OnUpdate(void *self, int /*op*/, const char *db,
                                 const char *table, sqlite3_int64 rowid) {
   auto *checker = static_cast<InvariantChecker *>(self);
   if (std::string_view(db) != "main") return;
@@ -549,7 +549,8 @@ const Bookkeeping &InvariantChecker::Seen(
   return *storage;
 }
 
-void InvariantChecker::CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
+void InvariantChecker::CheckRequestBegin(Context &ctx,
+                                         const Bookkeeping & /*fs*/,
                                          const ProtocolRequest &request) {
   Attach(ctx);
   Frame frame{.op = request.op, .nodeid = static_cast<uint64_t>(request.ino)};
@@ -565,7 +566,7 @@ void InvariantChecker::CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
 }
 
 void InvariantChecker::CheckRequestEnd(Context &ctx, const Bookkeeping &fs,
-                                       const ProtocolRequest &request) {
+                                       const ProtocolRequest & /*request*/) {
   Attach(ctx);
   std::optional<FakeBookkeeping> tampered;
   FailIfNotOk(CheckChanged(ctx, &Seen(fs, tampered), frames_.back().ids));

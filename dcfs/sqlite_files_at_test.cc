@@ -256,10 +256,8 @@ class UnixVfsReplaced {
   UnixVfsReplaced(UnixVfsReplaced &&) = delete;
   UnixVfsReplaced &operator=(UnixVfsReplaced &&) = delete;
 
-  // The real unix VFS, unregistered while this lives.
-  sqlite3_vfs *real() const { return real_; }
-
  private:
+  // The real unix VFS, unregistered while this lives.
   sqlite3_vfs *real_;
   sqlite3_vfs *fake_;
 };

@@ -54,8 +54,8 @@ void CostCounter::SqliteTransaction(bool durable) {
   if (durable) ++counts_.durable_transactions;
 }
 
-void CostCounter::BackingCall(Context &ctx, std::string_view what,
-                              absl::SourceLocation site) {
+void CostCounter::BackingCall(Context & /*ctx*/, std::string_view what,
+                              absl::SourceLocation /*site*/) {
   // A call on a pinned root reads no disk, which is what the count measures
   // (deployment_test's warm walk lists a pinned stub).
   if (what == kPinnedRootCall) return;
@@ -72,7 +72,7 @@ void CostCounter::DeadConnectionsGone(Context & /*ctx*/) {
   Write();
 }
 
-void CostCounter::CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
+void CostCounter::CheckRequestBegin(Context & /*ctx*/, const Bookkeeping &fs,
                                     const ProtocolRequest &request) {
   op_in_request_ = std::string(OpName(request.op));
   ++counts_.requests[op_in_request_];
@@ -84,7 +84,7 @@ void CostCounter::Replied(Context & /*ctx*/, int errnum) {
   if (publishing_ == Publishing::kEveryRequest) Write();
 }
 
-void CostCounter::CheckRequestEnd(Context &ctx, const Bookkeeping &fs,
+void CostCounter::CheckRequestEnd(Context & /*ctx*/, const Bookkeeping &fs,
                                   const ProtocolRequest &request) {
   ++counts_.ended[std::string(OpName(request.op))];
   lookup_nodes_ = static_cast<int64_t>(fs.LookupEntries());
@@ -93,7 +93,7 @@ void CostCounter::CheckRequestEnd(Context &ctx, const Bookkeeping &fs,
   if (publishing_ == Publishing::kEveryRequest) Write();
 }
 
-void CostCounter::CheckRunStarted(Context &ctx) { Write(); }
+void CostCounter::CheckRunStarted(Context & /*ctx*/) { Write(); }
 
 void CostCounter::CheckDestroyed(Context & /*ctx*/, const Bookkeeping &fs) {
   lookup_nodes_ = static_cast<int64_t>(fs.LookupEntries());

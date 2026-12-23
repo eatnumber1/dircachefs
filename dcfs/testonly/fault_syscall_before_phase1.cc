@@ -61,8 +61,9 @@ WrapUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::strin
     "__wrap__ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
     "117basic_string_viewIcNS5_11char_traitsIcEEEEi");
 // NOLINTEND(misc-use-internal-linkage)
-absl::Status WrapUnlinkAt(Context &ctx, const Credentials &caller,
-                          InodeId parent, std::string_view name, int flags) {
+absl::Status WrapUnlinkAt(Context & /*ctx*/, const Credentials & /*caller*/,
+                          InodeId /*parent*/, std::string_view /*name*/,
+                          int /*flags*/) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"

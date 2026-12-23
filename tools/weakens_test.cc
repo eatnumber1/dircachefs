@@ -6701,12 +6701,12 @@ TEST(WeakensStatements, ALoopOnBothSidesIsNoGuardAndItsRowsAreJudged) {
 // dcfs/b_test.cc (`a` and `b` are their contents before and after), when the
 // BUILD file of the package at the tip reads `build` (empty: none).
 struct TwoFiles {
-  TwoFiles(std::string a_before, std::string a_after, std::string b_before,
-           std::string b_after)
-      : a_before(std::move(a_before)),
-        a_after(std::move(a_after)),
-        b_before(std::move(b_before)),
-        b_after(std::move(b_after)) {}
+  TwoFiles(std::string a_before_text, std::string a_after_text,
+           std::string b_before_text, std::string b_after_text)
+      : a_before(std::move(a_before_text)),
+        a_after(std::move(a_after_text)),
+        b_before(std::move(b_before_text)),
+        b_after(std::move(b_after_text)) {}
 
   std::string a_before;
   std::string a_after;
@@ -6715,8 +6715,11 @@ struct TwoFiles {
 };
 
 struct NamedFile {
-  NamedFile(std::string_view path, std::string before, std::string after)
-      : path(path), before(std::move(before)), after(std::move(after)) {}
+  NamedFile(std::string_view file_path, std::string before_text,
+            std::string after_text)
+      : path(file_path),
+        before(std::move(before_text)),
+        after(std::move(after_text)) {}
 
   std::string_view path;
   std::string before;
