@@ -211,6 +211,25 @@ class QuietWriteback {
 // request counts"); every other guest reads 0, the kernel's percentages.
 std::vector<std::string> DirtyPinProblems(std::string_view root = "");
 
+// Whether the kernel whose /proc is under `root` ("" for the running one's) is
+// older than Linux 6.18, which lacks the floor that __wb_calc_thresh gives a
+// bdi from 6.18 (mm/page-writeback.c: wb_thresh = max(wb_thresh, (thresh -
+// dirty) / 8)). Goes when 6.12 is no longer a tested kernel.
+absl::StatusOr<bool> LacksWritebackFloor(std::string_view root = "");
+
+// On a kernel that lacks the floor, gives every disk of the guest whose
+// /sys/class/bdi is under `root` an equal share of 40 percent of the writeback
+// threshold, as its min_ratio_fine: on 6.12 a disk with no share has its
+// first dirty page written by a flusher. Touches no bdi on a kernel with the
+// floor, and none that is not a disk (btrfs's own, loop, dm, FUSE: they keep
+// the kernel's share). docs/design.md, "Whose cgroup a write is charged to".
+absl::Status ReserveDiskWriteback(std::string_view root = "");
+
+// What is wrong with the disks' shares, one line each; nothing when they are
+// right: ReserveDiskWriteback's on a kernel without the floor, 0 on the
+// others.
+std::vector<std::string> DiskWritebackProblems(std::string_view root = "");
+
 // One line per entry under `dir`, sorted by path, with the path escaped:
 // "<path> <type> <size> <mode> <links>" and, for a regular file, the checksum
 // of its contents. What two trees must agree on to be the same tree: the

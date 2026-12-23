@@ -251,6 +251,7 @@ GUEST_LIMITS = {
     "//test/qemu:kernel_facts_remount_test_xfs": ("short", 8, 5.1, 11.2, "2026-12-20", "coverage"),
     "//test/qemu:kernel_facts_remount_test_xfs_6_12": ("short", 8, 5.35, 7.4, "2026-12-20", "asan"),
     "//test/qemu:kernel_facts_remount_test_xfs_latest": ("short", 8, 5.0, 9.7, "2026-12-20", "plain"),
+    "//test/qemu:quiet_disks_test": ("short", 10, 4.3, 6.9, "2026-12-22", "plain"),
     "//test/qemu:kernel_oops_guest_test": ("short", 97, 4.7, 15.9, "2026-12-19", "plain"),
     "//test/qemu:lifecycle_test": ("moderate", 164, 18.6, 51.1, "2026-12-19", "plain"),
     "//test/qemu:ltp_locks_test_ext4": ("moderate", 144, 59.05, 98.4, "2026-12-19", "plain"),

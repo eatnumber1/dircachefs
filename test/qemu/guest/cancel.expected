@@ -14,27 +14,27 @@
 
 plain | ls-sigint-reads | count | 136
 plain | find-sigkill-reads | count | 5
-plain | full-listing-reads | count | 1392
+plain | full-listing-reads | count | 1389
 plain | disk0-read | requests | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | requests | 101
+plain | disk1-read | requests | 90
 plain | disk1-read | bytes | 5180416
-plain | disk2-read | requests | 1786
-plain | disk2-read | bytes | 7305216
+plain | disk2-read | requests | 1783
+plain | disk2-read | bytes | 7292928
 plain | disk1-write | requests | 82
-plain | disk1-write | bytes | 10330112
+plain | disk1-write | bytes | 10321920
 plain | disk1-flush | requests | 36
 plain | disk1-flush | bytes | 0
 plain | disk2-write | requests | 1361
 plain | disk2-write | bytes | 200531968
 plain | disk2-flush | requests | 53
 plain | disk2-flush | bytes | 0
-plain | clock-at-end | ns | 1700000008505168827
-plain | rng-at-end | hash | 6797362082991222875
+plain | clock-at-end | ns | 1700000008495168827
+plain | rng-at-end | hash | 9077797422723636222
 
 # Upper bounds, in the plain build: the backing disk's requests (disk 2, vdc)
 # may only fall (plain's measurement).
-max | disk2-read | requests | 1786
+max | disk2-read | requests | 1783
 max | disk2-write | requests | 1361
 max | disk2-flush | requests | 53
 

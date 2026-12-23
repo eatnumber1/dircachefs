@@ -55,24 +55,21 @@ case " $(cat /proc/cmdline) " in
 *) DCFS_NOISY=0 ;;
 esac
 if [ "$DCFS_NOISY" = 0 ]; then
-  set_sysctl() {
-    if ! echo "$2" >"/proc/sys/vm/$1"; then
-      echo "init: could not set vm.$1 to $2"
-    fi
-  }
   # The flusher threads' periodic wakeup (every 5 s) that writes back dirty
   # pages and inodes: off, so a dirty page stays dirty until `sync`, fsync,
   # syncfs (testutil syncfs, dcfs's sync points), fsfreeze or unmount writes it.
   # (Writeback driven by the amount of dirty memory still happens: that is the
-  # test's own write volume against the guest's RAM, not time.)
-  set_sysctl dirty_writeback_centisecs 0
+  # test's own write volume against the guest's RAM, not time. Nor, on a
+  # kernel older than 6.18, the flusher of a disk with no share of that
+  # threshold, which it wakes at the first dirty page even with this at 0:
+  # quiet_kernel gives such a kernel's disks a share, guest.h
+  # ReserveDiskWriteback. A bdi that is not a disk, btrfs's own, a loop or dm
+  # device, FUSE, keeps the kernel's.)
   # How old a dirty page must be before a flusher writes it: a day (a larger
   # value overflows the kernel's unsigned centisecond-to-millisecond product),
   # so nothing expires within a test even where something wakes the flusher.
-  set_sysctl dirty_expire_centisecs 8640000
   # Laptop mode (the kernel's default is off) writes everything dirty after any
   # read that spins the disk up: explicit, so it stays off.
-  set_sysctl laptop_mode 0
   # Reclaim of cached dentries and inodes (FORGETs nobody asked for) happens only
   # under memory pressure, which the MEM line's reclaim_scans reports and
   # require_no_reclaim fails a test on, so there is no spontaneous event here to
@@ -84,7 +81,7 @@ if [ "$DCFS_NOISY" = 0 ]; then
   # 2 of 1091 unused dentries, request_counts_test, syscall_traces_test and
   # write_test failed because no FORGET or LOOKUP followed, and at 0 the counts
   # are zero (quiet_kernel_test checks that drop_caches still works).
-  set_sysctl vfs_cache_pressure 100
+  quiet_kernel
   # vm.dirty_bytes and vm.dirty_background_bytes are not set here: a
   # time-travel=ext guest has them fixed by the kernel's command line
   # (sysctl.vm.*, UmlExtKernelWords in test/qemu/uml_verdict.cc), before init

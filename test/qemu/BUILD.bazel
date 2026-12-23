@@ -230,6 +230,7 @@ GUEST_BIN = {
     "cost_report": ":cost_report",
     "flight_recorder": ":flight_recorder",
     "kernel_oops": ":kernel_oops",
+    "quiet_kernel": ":quiet_kernel",
     "mem_sampler": ":mem_sampler",
     "memory_verdicts": ":memory_verdicts",
     "golden_expand": ":golden_expand",
@@ -314,6 +315,7 @@ stripped(
         ":guest_bin/cost_report",
         ":guest_bin/flight_recorder",  # guest/init calls its start and stop
         ":guest_bin/kernel_oops",  # guest/init (mem_report) and lib.sh run it
+        ":guest_bin/quiet_kernel",  # guest/init runs it in a quiet guest
         ":guest_bin/mem_sampler",  # guest/init's memory sampler
         "//test/env:busybox",
         # Step 26.3 and 11.1: /usr/bin/strace and /usr/sbin/dmsetup, with
@@ -2511,6 +2513,46 @@ cc_binary(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
+    ],
+)
+
+# The program guest/init runs in a quiet guest before any test: its sysctls and
+# the disks' shares of the writeback threshold (guest/quiet_kernel_main.cc). In
+# /bin of every initramfs that runs guest/init, as kernel_oops.
+cc_binary(
+    name = "quiet_kernel",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = ["guest/quiet_kernel_main.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        ":msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkopts = ["-Wl,--strip-all"],
+    deps = [
+        ":guest",
+        "@absl//absl/status",
+    ],
+)
+
+# The disks of a quiet guest hold their share where the kernel needs it, none
+# elsewhere (guest.h, ReserveDiskWriteback), tried on canned trees and read back.
+# Quiet only: under DCFS_NOISY=1 guest/init leaves the kernel's defaults.
+qemu_cc_test(
+    name = "quiet_disks_test",
+    size = "small",
+    srcs = ["guest/quiet_disks_test.cc"],
+    disks = [("vdb", "ext4", "32M")],
+    tags = ["quiet-only"],
+    deps = [
+        ":guest",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -6790,6 +6832,7 @@ genrule(
         ":guest_bin/flight_recorder",
         ":guest_bin/drop_caches",  # guest/lib.sh's drop_caches
         ":guest_bin/kernel_oops",
+        ":guest_bin/quiet_kernel",
         ":guest_bin/mem_sampler",
         ":guest_main_static_traced",
         "//tools:fhtest",

@@ -425,6 +425,9 @@ def qemu_cc_test(
     # And the kernel-failure report that guest/init's mem_report prints.
     data_pairs.append("../../bin/kernel_oops:$(location //test/qemu:guest_bin/kernel_oops)")
 
+    # And the quiet kernel's settings that guest/init makes before any test.
+    data_pairs.append("../../bin/quiet_kernel:$(location //test/qemu:guest_bin/quiet_kernel)")
+
     # And guest/init's memory sampler.
     data_pairs.append("../../bin/mem_sampler:$(location //test/qemu:guest_bin/mem_sampler)")
     attribution_data = []
@@ -490,6 +493,7 @@ def qemu_cc_test(
             "//test/qemu:guest_bin/cost_report",
             "//test/qemu:guest_bin/flight_recorder",
             "//test/qemu:guest_bin/kernel_oops",
+            "//test/qemu:guest_bin/quiet_kernel",
             "//test/qemu:guest_bin/mem_sampler",
             guest_bin,
         ] + data + dcfs_label + attribution_data + debian_data + snapraid_data,

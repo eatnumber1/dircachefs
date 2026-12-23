@@ -17,20 +17,20 @@ plain | cold-open-read | ms | 100
 plain | create | ms | 100
 plain | rename | ms | 20
 plain | unlink | ms | 60
-plain | write-32m | ms | 110
+plain | write-32m | ms | 90
 plain | fsync-after-32m | ms | 70
 plain | write-fsync-32m | ms | 120
-plain | destroy-finishrun-500 | ms | 330
-plain | start-clean | ms | 40
-plain | start-after-crash-500-dirty | ms | 110
+plain | destroy-finishrun-500 | ms | 340
+plain | start-clean | ms | 30
+plain | start-after-crash-500-dirty | ms | 90
 plain | disk0-read | requests | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | requests | 1325
+plain | disk1-read | requests | 1346
 plain | disk1-read | bytes | 28720128
-plain | disk2-read | requests | 3235
-plain | disk2-read | bytes | 13240320
-plain | disk1-write | requests | 829
-plain | disk1-write | bytes | 95150080
+plain | disk2-read | requests | 3232
+plain | disk2-read | bytes | 13228032
+plain | disk1-write | requests | 837
+plain | disk1-write | bytes | 95055872
 plain | disk1-flush | requests | 211
 plain | disk1-flush | bytes | 0
 plain | disk2-write | requests | 1556
@@ -38,14 +38,14 @@ plain | disk2-write | bytes | 177147904
 plain | disk2-flush | requests | 80
 plain | disk2-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000012206098896
-plain | rng-at-end | hash | 6807711542807186691
+plain | clock-at-end | ns | 1700000012196098896
+plain | rng-at-end | hash | 7224395913771118517
 
 # Upper bounds, in the plain build: the backing disk's requests (disk 2, vdc)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218
 # reads and 1557 writes, the guest's writeback, F4004; they are no longer
 # judged).
-max | disk2-read | requests | 3235
+max | disk2-read | requests | 3232
 max | disk2-write | requests | 1556
 max | disk2-flush | requests | 80
 

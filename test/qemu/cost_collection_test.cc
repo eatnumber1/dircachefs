@@ -652,16 +652,6 @@ TEST(CostCollectionGuestTest,
       << report;
 }
 
-// Nothing but the loop's own fsync may write the pages it dirties: a bio is
-// charged to the cgroup of the task that submits it (the guest has no
-// CONFIG_MEMCG), so a page a flusher thread writes first is charged to the
-// root cgroup, and its fsync finds nothing to write. On Linux 6.12.122 the
-// flusher did (10 of 420 runs), while the disk's share of the background
-// threshold was 0; the disk's min_ratio is added to the share, and stays
-// below 100 (docs/design.md, "Whose cgroup a write is charged to").
-constexpr char kWritebackShare[] = "50";
-constexpr char kNoWritebackShare[] = "0";
-
 // The ring is per CPU: this thread runs on `cpu` for the writes below, every
 // fsync of which submits its data bio from it, so they all land in that
 // CPU's ring, and its stats are the ones read.
@@ -677,9 +667,6 @@ void StalledReaderAndMinimumBufferPreserveCountOn(int cpu) {
   ASSERT_OK_AND_ASSIGN(auto device,
                        dcfs::ReadFileToString("/sys/block/vdb/dev"));
   device = std::string(absl::StripAsciiWhitespace(device));
-  std::string min_ratio = absl::StrCat("/sys/class/bdi/", device, "/min_ratio");
-  WriteControl(min_ratio, kWritebackShare);
-  absl::Cleanup release([&] { WriteControl(min_ratio, kNoWritebackShare); });
   // ftrace.rst buffer_size_kb: 1 requests the minimum sub-buffer allocation.
   // No trace reader is ever opened. Enabling bio events deliberately fills
   // the tiny ring, while BPF maps must continue counting independently.

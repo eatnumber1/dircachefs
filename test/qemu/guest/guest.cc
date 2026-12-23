@@ -448,6 +448,97 @@ std::vector<std::string> DirtyPinProblems(std::string_view root) {
   return problems;
 }
 
+namespace {
+
+// BDI_RATIO_SCALE of include/linux/backing-dev.h (Linux v6.12.122 and v7.3.9):
+// min_ratio_fine is in 1/BDI_RATIO_SCALE of a percent.
+constexpr uint64_t kBdiRatioScale = 10000;
+// chosen: the kernel refuses a sum of 100 percent or more, so the disks share
+// two fifths: kernel_facts_sync_calls_test's 50 for the FUSE mount still fits,
+// and each of two disks has 20 percent, 383 of the 1916 pages of the QEMU
+// guest's background threshold, above the 256 pages quiet_kernel.sh dirties.
+constexpr uint64_t kReservedPercent = 40;
+
+// The "major:minor" of each disk of /sys/block with a size, in name order: a
+// loop device with nothing attached or a ram disk with no size has no pages
+// to hold, and would only thin the shares.
+absl::StatusOr<std::vector<std::string>> SizedDisks(std::string_view root) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names,
+                   ListDirectory(absl::StrCat(root, "/sys/block")));
+  std::vector<std::string> devices;
+  for (const std::string &name : names) {
+    std::string dir = absl::StrCat(root, "/sys/block/", name);
+    absl::StatusOr<std::string> size = ReadFileToString(dir + "/size");
+    absl::StatusOr<std::string> dev = ReadFileToString(dir + "/dev");
+    if (!size.ok() || !dev.ok() || absl::StripAsciiWhitespace(*size) == "0") {
+      continue;
+    }
+    devices.emplace_back(absl::StripAsciiWhitespace(*dev));
+  }
+  return devices;
+}
+
+std::string ShareOf(size_t disks) {
+  return absl::StrCat(kReservedPercent * kBdiRatioScale / disks);
+}
+
+}  // namespace
+
+absl::StatusOr<bool> LacksWritebackFloor(std::string_view root) {
+  ASSIGN_OR_RETURN(
+      std::string release,
+      ReadFileToString(absl::StrCat(root, "/proc/sys/kernel/osrelease")));
+  std::vector<std::string_view> parts = absl::StrSplit(
+      absl::StripAsciiWhitespace(release), absl::ByAnyChar(".-"));
+  int major = 0;
+  int minor = 0;
+  if (parts.size() < 2 || !absl::SimpleAtoi(parts[0], &major) ||
+      !absl::SimpleAtoi(parts[1], &minor)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("kernel release '", absl::StripAsciiWhitespace(release),
+                     "' is not MAJOR.MINOR..."));
+  }
+  // The floor is in 6.18 (mm/page-writeback.c, v6.18.68) and 7.3.9.
+  constexpr int kFloorMajor = 6;
+  constexpr int kFloorMinor = 18;
+  return major < kFloorMajor || (major == kFloorMajor && minor < kFloorMinor);
+}
+
+absl::Status ReserveDiskWriteback(std::string_view root) {
+  ASSIGN_OR_RETURN(bool lacks, LacksWritebackFloor(root));
+  if (!lacks) return absl::OkStatus();
+  ASSIGN_OR_RETURN(std::vector<std::string> devices, SizedDisks(root));
+  if (devices.empty()) return absl::OkStatus();
+  std::string share = ShareOf(devices.size());
+  for (const std::string &dev : devices) {
+    RETURN_IF_ERROR(WriteFile(
+        absl::StrCat(root, "/sys/class/bdi/", dev, "/min_ratio_fine"), share));
+  }
+  return absl::OkStatus();
+}
+
+std::vector<std::string> DiskWritebackProblems(std::string_view root) {
+  absl::StatusOr<bool> lacks = LacksWritebackFloor(root);
+  if (!lacks.ok()) return {absl::StrCat("osrelease: ", lacks.status())};
+  absl::StatusOr<std::vector<std::string>> devices = SizedDisks(root);
+  if (!devices.ok()) return {absl::StrCat("/sys/block: ", devices.status())};
+  if (devices->empty()) return {"no disk with a size under /sys/block"};
+  std::vector<std::string> problems;
+  for (const std::string &dev : *devices) {
+    std::string path =
+        absl::StrCat(root, "/sys/class/bdi/", dev, "/min_ratio_fine");
+    absl::StatusOr<std::string> got = ReadFileToString(path);
+    std::string value = got.ok() ? std::string(absl::StripAsciiWhitespace(*got))
+                                 : got.status().ToString();
+    std::string want = *lacks ? ShareOf(devices->size()) : "0";
+    if (value != want) {
+      problems.push_back(
+          absl::StrCat(path, " reads '", value, "', want '", want, "'"));
+    }
+  }
+  return problems;
+}
+
 QuietWriteback::~QuietWriteback() {
   for (const auto &[path, value] : saved_) {
     absl::Status restored = WriteFile(path, value);

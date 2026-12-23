@@ -3727,11 +3727,25 @@ cgroup's `excluded_bytes` came out at 516096 instead of 524288, with
 `raw_bytes` and `io.stat` agreeing (the kernel never charged them to the
 cgroup). A trace of `block_bio_queue` and `writeback_start` showed the
 `kworker` bio (`W 12728 + 8 [kworker/u8:2]`) before the test's `fsync` had
-one. 6.18.68 and 7.3.9 did not wake the flusher in 400 loops each. The test
-sets the disk's `min_ratio` (`/sys/class/bdi/MAJ:MIN/min_ratio`), which
-`__wb_calc_thresh` adds to the share: half of the background threshold is far
-above the pages the loop dirties, and below 100 (`__bdi_set_min_ratio` refuses
-100).
+one. 6.18.68 and 7.3.9 did not wake the flusher in 400 loops each: from 6.18
+`__wb_calc_thresh` floors a bdi's share at an eighth of what is left of the
+threshold, which 6.12 lacks. So on a kernel older than 6.18 (read from
+`osrelease`; it goes when 6.12 is dropped) every quiet guest gives each disk
+that has a size an equal share of 40 percent of the threshold at boot, as its
+`min_ratio_fine` (`quiet_kernel`, `ReserveDiskWriteback` in
+`test/qemu/guest/guest.cc`; `quiet_disks_test` tries the choice on canned
+trees and reads the files back): `__wb_calc_thresh` adds it to the disk's
+share, and `__bdi_set_min_ratio` keeps the sum of all bdis under 100 percent,
+so the 40 leaves room for the 50 that `kernel_facts_sync_calls_test` gives the
+FUSE mount, and two disks have 20 percent each, 383 of a QEMU guest's 1916
+background pages, above the 256 that `quiet_kernel.sh` dirties. On the kernels
+with the floor no bdi is touched: a share there gives nothing, and every
+minimum takes from the proportional part of all the other bdis
+(`__wb_calc_thresh` scales it by 100 minus their sum). A bdi that is not a
+disk keeps the kernel's share: btrfs's own (`super_setup_bdi` in
+`fs/btrfs/super.c`), a loop or device-mapper device, the FUSE mount. A 6.12
+variant on btrfs that counts writes can therefore come up short, and its
+variants stay out of the gate. A noisy guest keeps the kernel's defaults.
 
 What this means for the exact rows of the cost line (`dcfs_write_bytes`,
 `dcfs_writes`): they are the bytes of the bios the daemon's own tasks submit
