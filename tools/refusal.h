@@ -45,11 +45,13 @@ constexpr bool IsPathOfTheTree(std::string_view path) {
 // constant (a char array that is not const, a pointer) is no Literal.
 class Literal {
  public:
-  template <size_t N>
+  template <size_t kSize>
   // NOLINTNEXTLINE(google-explicit-constructor): a literal is a Literal.
-  consteval Literal(const char (&text)[N]) : text_(text, N - 1) {
-    static_assert(N > 1, "a refusal has no empty part");
-    if (text[N - 1] != '\0' || !IsUsableHead(text_)) RefusalPartIsMalformed();
+  consteval Literal(const char (&text)[kSize]) : text_(text, kSize - 1) {
+    static_assert(kSize > 1, "a refusal has no empty part");
+    if (text[kSize - 1] != '\0' || !IsUsableHead(text_)) {
+      RefusalPartIsMalformed();
+    }
   }
 
   [[nodiscard]] std::string_view view() const { return text_; }
@@ -78,10 +80,10 @@ class Phrase {
 // when it is compiled.
 class Rule {
  public:
-  template <size_t N>
-  explicit consteval Rule(const char (&path)[N]) : path_(path, N - 1) {
-    static_assert(N > 1, "a refusal cites a rule");
-    if (path[N - 1] != '\0' || !IsPathOfTheTree(path_)) {
+  template <size_t kSize>
+  explicit consteval Rule(const char (&path)[kSize]) : path_(path, kSize - 1) {
+    static_assert(kSize > 1, "a refusal cites a rule");
+    if (path[kSize - 1] != '\0' || !IsPathOfTheTree(path_)) {
       RefusalPartIsMalformed();
     }
   }

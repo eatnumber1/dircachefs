@@ -22,10 +22,10 @@ namespace dcfs {
 // compiled).
 class InterruptionPoint {
  public:
-  template <size_t N>
-  explicit consteval InterruptionPoint(const char (&where)[N])
-      : where_(where, N - 1) {
-    static_assert(N > 1, "an interruption point needs a name");
+  template <size_t kSize>
+  explicit consteval InterruptionPoint(const char (&where)[kSize])
+      : where_(where, kSize - 1) {
+    static_assert(kSize > 1, "an interruption point needs a name");
   }
 
   template <typename Sink>

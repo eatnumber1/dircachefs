@@ -326,6 +326,8 @@ add its row here.
 | `tools/install_hooks.cc` | `RETURN_IF_ERROR(removed);` | the error of an unlink that fails other than NotFound: as the line above |
 | `tools/weakens_lists.cc` | `if (!entry.has_value() \|\| entry->key.empty()) {` | no kind of expectation file gives an entry with an empty key once the whitespace of its line is stripped; the guard is for a kind that would |
 | `tools/style_matchers/const_local_value_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/tidy_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/tidy_good.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/pointer_without_nullability_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/status_uninitialized_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 

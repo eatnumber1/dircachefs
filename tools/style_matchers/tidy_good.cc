@@ -4,6 +4,8 @@
 #ifndef DCFS_TIDY_GOOD_GUARD_H_
 #define DCFS_TIDY_GOOD_GUARD_H_
 
+#include <type_traits>
+
 namespace {
 
 [[maybe_unused]] int ReturnsEarly(int x) {
@@ -105,6 +107,20 @@ int ClassMembers::pool_ = 0;
 // which is exempt without a list entry.
 #define CONCAT(left, right) ((left) + (right))
 #define RET_CHECK_EQ(left, right) ((left) == (right))
+
+template <typename T>
+concept GoodConcept = std::is_object_v<T>;
+
+// A value parameter is named as a variable (size) or as a constant (kSize).
+template <int size, int kLimit>
+struct GoodValueParameters {
+  int member = size + kLimit;
+};
+
+template <template <typename> class Wrapper>
+struct GoodTemplateTemplateParameter {
+  Wrapper<int> member;
+};
 
 [[maybe_unused]] int UsesAll() {
   return kGlobal + kGlobalConst + RET_CHECK_EQ(1, 1) + CONCAT(1, 1) +

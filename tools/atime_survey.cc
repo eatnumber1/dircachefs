@@ -111,8 +111,8 @@ std::optional<std::pair<int64_t, int64_t>> StatesLine(std::string_view line) {
 
 // The index of `name` in `names`, a list of what `kind` names; an error
 // naming the run for a name not in it.
-template <size_t N>
-absl::StatusOr<size_t> IndexIn(const std::array<std::string_view, N> &names,
+template <size_t kSize>
+absl::StatusOr<size_t> IndexIn(const std::array<std::string_view, kSize> &names,
                                std::string_view name, std::string_view kind,
                                std::string_view label) {
   auto found = absl::c_find(names, name);

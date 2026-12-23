@@ -135,6 +135,12 @@ CheckOptions:
   readability-identifier-naming.TypeAliasCase: CamelCase
   readability-identifier-naming.TypedefCase: CamelCase
   readability-identifier-naming.TypeTemplateParameterCase: CamelCase
+  # A concept is named as a type; a template template parameter as a type; a
+  # value parameter as a variable, or as a constant (kName).
+  readability-identifier-naming.ConceptCase: CamelCase
+  readability-identifier-naming.TemplateTemplateParameterCase: CamelCase
+  readability-identifier-naming.ValueTemplateParameterCase: lower_case
+  readability-identifier-naming.ValueTemplateParameterIgnoredRegexp: '^k[A-Z][A-Za-z0-9]*$'
   readability-identifier-naming.NamespaceCase: lower_case
   readability-identifier-naming.VariableCase: lower_case
   readability-identifier-naming.ParameterCase: lower_case

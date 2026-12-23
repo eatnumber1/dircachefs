@@ -2,6 +2,8 @@
 // it names. (The matchers' fixtures are *_bad.cc; this one is for the tool
 // that is not a matcher.)
 
+#include <type_traits>
+
 int ElseAfterReturn(int x) {
   if (x > 0) {
     return 1;
@@ -107,6 +109,19 @@ union bad_union {  // HIT readability-identifier-naming
 template <typename t>  // HIT readability-identifier-naming
 struct TemplateParameter {
   t member;
+};
+
+template <typename T>
+concept bad_concept = std::is_object_v<T>;  // HIT readability-identifier-naming
+
+template <int BadValue>  // HIT readability-identifier-naming
+struct ValueParameter {
+  int member = BadValue;
+};
+
+template <template <typename> class bad_template>  // HIT readability-identifier-naming
+struct TemplateTemplateParameter {
+  bad_template<int> member;
 };
 
 class ProtectedMember {

@@ -22,6 +22,7 @@ static_assert(std::is_same_v<decltype(FixedString("ab")), FixedString<2>>);
 
 TEST(FixedStringTest, JoinsAtCompileTimeAndViewsTheJoinedText) {
   EXPECT_EQ(std::string_view(kJoined), "abc");
+  EXPECT_EQ(kJoined.size(), 3u);
 }
 
 }  // namespace
