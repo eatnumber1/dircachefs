@@ -70,12 +70,15 @@ or zero-sized allowlist."). It reports a function-like, variadic or
 all-literal macro (not one with `#` or `##` in its body, nor a non-literal
 constant, nor an empty one), so a macro that `constexpr`, `consteval`, a
 function, a template or `std::source_location` can express is converted, not
-approved. Its `AllowedRegexp` holds only the names the list gives an
+approved. Its `AllowedRegexp` matches no name (and `CheckCapsOnly` is false, without
+which `AllowedRegexp` is not consulted at all), so the one clang-tidy run
+of a file reports the approved macros too, and so does a run by hand;
+`tools/style_checks.py` drops the findings of the names the list gives an
 allowance (a field naming why no other language feature can express the
-macro); a grant does not imply one. `CheckCapsOnly` is false, without which
-`AllowedRegexp` is not consulted at all. `readability-identifier-naming`
-wants the `DCFS_` prefix on every macro the list does not mark `exempt` or
-`third_party`. Both regexes in `.clang-tidy` are generated from the list by
-`bazel run //tools:approved_macros -- --write`, and the test fails if they
-disagree. A new macro needs russ's approval: report it instead of adding it
+macro; a grant does not imply one) and fails an allowance that no finding
+names. `readability-identifier-naming` wants the `DCFS_` prefix on every macro
+the list does not mark `exempt` or `third_party`; that regex in `.clang-tidy`
+is generated from the list by `bazel run //tools:approved_macros -- --write`,
+and the test fails if they disagree.
+A new macro needs russ's approval: report it instead of adding it
 to the list.

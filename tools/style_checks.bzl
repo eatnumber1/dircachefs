@@ -5,12 +5,8 @@
 cc_binary and cc_test in `targets` (only those targets, not their deps) and
 runs, for every .cc file and for the headers of a target with no .cc file,
 
-- clang-tidy with the checked-in //:.clang-tidy,
-- clang-query with every matcher file of //tools/style_matchers:matchers, and
-- clang-tidy again with cppcoreguidelines-macro-usage alone and nothing
-  allowed (`.macros.txt`, 25.64): the macros it reports are the ones that
-  need an allowance in tools/approved_macros.txt, and style_checks.py fails
-  on an allowance the output does not show,
+- clang-tidy with the checked-in //:.clang-tidy, and
+- clang-query with every matcher file of //tools/style_matchers:matchers,
 
 as ordinary Bazel actions: the pinned LLVM (@dcfs_llvm) is the tool, the
 inputs are the file, its transitive headers and the toolchain's files, and
@@ -19,9 +15,9 @@ the --copt flags, the rule's copts, includes and defines). So the result is
 sandboxed, hermetic and cached per file, and `bazel test --config=fast
 //tools:style_checks_test` reruns only what a change touched.
 
-The outputs are `<package>/_style/<target>/<file>.tidy.txt`, `.query.txt`
-and `.macros.txt`; //tools:style_checks.py reads them (see its docstring). The
-actions never fail on a finding: the test decides, against the allowlist
+The outputs are `<package>/_style/<target>/<file>.tidy.txt` and `.query.txt`;
+//tools:style_checks.py reads them (see its docstring). The actions never fail
+on a finding: the test decides, against the allowlist
 tools/style_checks_allow.txt.
 
 Plan step 7.5 asked for an aspect that fails per target; this is the same
@@ -40,17 +36,6 @@ StyleInfo = provider(
     doc = "The clang-tidy and clang-query outputs of a target.",
     fields = {"outputs": "depset of File"},
 )
-
-# cppcoreguidelines-macro-usage with an AllowedRegexp that matches nothing and
-# the options .clang-tidy gives it otherwise (25.64).
-_MACRO_USAGE_CONFIG = json.encode({
-    "Checks": "-*,cppcoreguidelines-macro-usage",
-    "HeaderFilterRegex": "^(\\./)?(dcfs|tools|bench|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/",
-    "CheckOptions": {
-        "cppcoreguidelines-macro-usage.CheckCapsOnly": "false",
-        "cppcoreguidelines-macro-usage.AllowedRegexp": "^$",
-    },
-})
 
 _KINDS = ("cc_library", "cc_binary", "cc_test")
 
@@ -167,15 +152,6 @@ def _aspect_impl(target, ctx):
                 ["--config-file", ctx.file._tidy_config], "StyleTidy", "clang-tidy")
             outputs.append(tidy)
             tu_outputs.append(tidy)
-
-            # 25.64: macro-usage alone with nothing allowed, so
-            # style_checks.py can tell which allowances of
-            # tools/approved_macros.txt the check still needs.
-            macros = ctx.actions.declare_file(stem + ".macros.txt")
-            _tidy_action(
-                ctx, source, flags_of_source, inputs, tools, macros,
-                ["--config", _MACRO_USAGE_CONFIG], "StyleMacros", "macro-usage")
-            outputs.append(macros)
 
         # One output group per translation unit, for tools/style_check.py:
         # `--output_groups=style_tu@<path>` runs this file's two tools and

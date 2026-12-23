@@ -6,12 +6,14 @@ Two checks, independent of each other. The approval policy is the scan of the
 C++ sources (scan_problems): every macro they define is a structural header
 guard or on the list, and every list entry is defined somewhere. clang-tidy's
 cppcoreguidelines-macro-usage reports only the macros another language
-feature could express, so its AllowedRegexp holds just the names with an
-allowance (the list's fourth field), and readability-identifier-naming wants
-the DCFS_ prefix on every macro its MacroDefinitionIgnoredRegexp does not
-name. Both regexes come from the one list: `bazel run //tools:approved_macros
--- --write` rewrites them in .clang-tidy, and //tools:approved_macros_test
-fails when they differ from what the list gives.
+feature could express. Its AllowedRegexp in .clang-tidy matches no name: the
+one clang-tidy run reports the approved macros too, and tools/style_checks.py
+drops the findings of the names with an allowance (the list's fourth field)
+and fails an allowance that nothing reports. readability-identifier-naming
+wants the DCFS_ prefix on every macro its MacroDefinitionIgnoredRegexp does
+not name; that regex comes from the list: `bazel run //tools:approved_macros
+-- --write` rewrites it in .clang-tidy, and //tools:approved_macros_test
+fails when it differs from what the list gives.
 """
 
 import os
@@ -61,6 +63,11 @@ def parse(text):
     return entries
 
 
+# macro-usage's AllowedRegexp: no name. (CheckCapsOnly false, without which it
+# is not consulted at all, is in .clang-tidy.)
+NOTHING = "'^$'"
+
+
 def alternation(names):
     return "'^(%s)$'" % "|".join(sorted(names))
 
@@ -68,7 +75,7 @@ def alternation(names):
 def options(entries):
     """{key: value} of the two options the list determines."""
     return {
-        ALLOWED_KEY: alternation(e[0] for e in entries if e[3]),
+        ALLOWED_KEY: NOTHING,
         IGNORED_KEY: alternation([GUARDS] + [e[0] for e in entries
                                              if e[1] != "prefixed"]),
     }
@@ -94,7 +101,7 @@ def problems(entries, config_text):
 
 def stale_allowances(entries, reported):
     """Problems for the allowances whose macro `reported` (the names
-    cppcoreguidelines-macro-usage reports with nothing allowed) lacks."""
+    cppcoreguidelines-macro-usage reports, allowed or not) lacks."""
     return ["tools/approved_macros.txt: the allowance of %s is stale: "
             "cppcoreguidelines-macro-usage no longer reports it (converted, "
             "or its body gained # or ##); drop the allowance field, then run "

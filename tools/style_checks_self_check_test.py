@@ -747,10 +747,7 @@ class FixtureTest(unittest.TestCase):
         expected = "^(\\./)?" + style_checks.OURS.pattern[1:]
         with open(os.environ["CLANG_TIDY"], encoding="utf-8") as f:
             yaml = re.search(r"^HeaderFilterRegex: '(.*)'$", f.read(), re.M)
-        with open(os.environ["STYLE_BZL"], encoding="utf-8") as f:
-            bzl = re.search(r'"HeaderFilterRegex": "(.*)",', f.read())
         self.assertEqual(expected, yaml.group(1))
-        self.assertEqual(expected, bzl.group(1).replace("\\\\", "\\"))
 
     def test_a_suppression_names_its_checks_and_gives_a_reason(self):
         good = {
@@ -809,24 +806,49 @@ class FixtureTest(unittest.TestCase):
             {"dcfs/b.cc": "int a;  // NOLINT\n"}, "", "")
         self.assertEqual(1, len([p for p in problems if "NOLINT" in p]))
 
-    def test_run_reports_a_stale_allowance_and_reads_macros_apart(self):
+    def test_run_reads_the_macro_findings_of_the_tidy_output(self):
+        # One clang-tidy run: its output holds every macro-usage finding, the
+        # approved ones too. An allowance of the list drops its macro's
+        # findings and is stale when none is there; any other is refused.
         listed = ("RET_CHECK_EQ|exempt|2026-10-19|r|russ\n"
                   "STALE|exempt|2026-10-19|r|russ\n"
                   "NONE|exempt|2026-10-19||russ\n")
         with tempfile.TemporaryDirectory() as tmp:
-            macros = os.path.join(tmp, "a.h.macros.txt")
             tidy = os.path.join(tmp, "a.h.tidy.txt")
-            for path, text in ((macros, MACROS), (tidy, TIDY)):
-                with open(path, "w", encoding="utf-8") as f:
-                    f.write(text)
+            with open(tidy, "w", encoding="utf-8") as f:
+                f.write(TIDY + MACROS)
             problems, report = style_checks.run(
-                [macros, tidy], "dcfs/a.cc|a.cc|readability-else-after-return"
+                [tidy], "dcfs/a.cc|a.cc|readability-else-after-return"
                 "|1\ndcfs/a.h|<file scope>|misc-a|1\n", "", {}, listed, "")
         stale = [p for p in problems if "stale" in p and "allowance" in p]
         self.assertEqual(1, len(stale), problems)
         self.assertIn("STALE", stale[0])
-        # The macro-usage findings are not tidy findings.
-        self.assertFalse([r for r in report if "macro-usage" in r], report)
+        # LOG_ALL and kLimit are refused (two findings of one key); the
+        # allowed RET_CHECK_EQ is not counted.
+        self.assertEqual(
+            1, len([p for p in problems if p.startswith(
+                "new: dcfs/a.h|<file scope>|cppcoreguidelines-macro-usage|2 ")]),
+            problems)
+        self.assertTrue([r for r in report if "macro-usage" in r], report)
+
+    def test_the_findings_of_an_approved_macro_are_dropped_on_reading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tidy = os.path.join(tmp, "a.h.tidy.txt")
+            with open(tidy, "w", encoding="utf-8") as f:
+                f.write(MACROS)
+            kept, _, _ = style_checks.read_outputs([tidy])
+            dropped, _, _ = style_checks.read_outputs(
+                [tidy], style_checks.allowed_macros(
+                    "RET_CHECK_EQ|exempt|2026-10-19|r|russ\n"
+                    "NONE|exempt|2026-10-19||russ\n"))
+        self.assertEqual(["LOG_ALL", "RET_CHECK_EQ", "kLimit"],
+                         sorted(re.search("'(\\w+)'", f.message).group(1)
+                                for f in kept
+                                if f.rule == "cppcoreguidelines-macro-usage"))
+        self.assertEqual(["LOG_ALL", "kLimit"],
+                         sorted(re.search("'(\\w+)'", f.message).group(1)
+                                for f in dropped
+                                if f.rule == "cppcoreguidelines-macro-usage"))
 
 
 class UnanalysedTargetTest(unittest.TestCase):

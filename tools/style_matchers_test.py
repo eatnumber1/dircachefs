@@ -7,8 +7,10 @@ configuration of clang-tidy must report the marked lines of tidy_bad.cc and
 nothing in tidy_good.cc; and every matcher file names the style section it
 enforces. See style_checks.py (fixture_problems, matcher_file_problems).
 
-Arguments: the matcher files (*.query), the fixtures (*.cc), the output
-files of //tools/style_matchers:matcher_findings and :tidy_findings.
+Arguments: macros=PATH (tools/approved_macros.txt: the allowances the
+style checks apply to the tidy findings), the matcher files (*.query), the
+fixtures (*.cc), the output files of //tools/style_matchers:matcher_findings
+and :tidy_findings.
 """
 
 import os
@@ -18,7 +20,7 @@ import unittest
 
 import style_checks
 
-ARGS = {"outputs": [], "queries": [], "sources": []}
+ARGS = {"outputs": [], "queries": [], "sources": [], "macros": ""}
 
 
 def read(path):
@@ -29,7 +31,8 @@ def read(path):
 class StyleMatchersTest(unittest.TestCase):
 
     def test_matchers_report_their_bad_fixture_and_not_their_good_one(self):
-        findings, _, failures = style_checks.read_outputs(ARGS["outputs"])
+        findings, _, failures = style_checks.read_outputs(
+            ARGS["outputs"], style_checks.allowed_macros(read(ARGS["macros"])))
         if failures:
             self.fail("\n".join(failures))
         sources = {
@@ -200,13 +203,15 @@ class QueryFormsTest(unittest.TestCase):
 def main():
     rest = [sys.argv[0]]
     for arg in sys.argv[1:]:
-        if arg.endswith((".tidy.txt", ".query.txt")):
+        if arg.startswith("macros="):
+            ARGS["macros"] = arg[len("macros="):]
+        elif arg.endswith((".tidy.txt", ".query.txt")):
             ARGS["outputs"].append(arg)
         elif arg.endswith("query_forms.txt"):
             ARGS["forms"] = arg
-        elif arg.endswith((".flags.txt", ".macros.txt", ".expected.txt")):
-            # The compile flags of each file, for tools/style_fix.py (25.23),
-            # and macro-usage's output (25.64): not this test's.
+        elif arg.endswith((".flags.txt", ".expected.txt")):
+            # The compile flags of each file, for tools/style_fix.py (25.23):
+            # not this test's.
             continue
         elif arg.endswith(".query"):
             ARGS["queries"].append(arg)

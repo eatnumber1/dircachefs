@@ -7,7 +7,8 @@ scope for the files and targets named on the command line (style_check.plan,
 with a scripted `bazel query`), and the verdict over the real clang-tidy and
 clang-query outputs of the matchers' known-bad and known-good fixtures.
 
-Arguments: allowlist=PATH tidy_config=PATH, then the output files of
+Arguments: allowlist=PATH tidy_config=PATH macros=PATH (the approved
+macros), then the output files of
 //tools/style_matchers:matcher_findings and :tidy_findings and the fixtures.
 """
 
@@ -55,7 +56,8 @@ def read(path):
 class ScopedVerdictTest(unittest.TestCase):
 
     def verdict(self, scope, tidy=TIDY_A, query=QUERY_A, allowlist=ALLOWLIST,
-                sources=None, thin_allowlist="", walk_allowlist=""):
+                sources=None, thin_allowlist="", walk_allowlist="",
+                macros=""):
         with tempfile.TemporaryDirectory() as root:
             paths = []
             for name, text in (("a.cc.tidy.txt", tidy),
@@ -66,7 +68,7 @@ class ScopedVerdictTest(unittest.TestCase):
                 paths.append(path)
             return style_checks.run_scoped(paths, scope, allowlist, CONFIG,
                                            sources or {}, thin_allowlist,
-                                           walk_allowlist)
+                                           walk_allowlist, macros)
 
     def test_a_finding_the_allowlist_does_not_list_is_refused(self):
         problems = self.verdict({"dcfs/a.cc"}, allowlist="")
@@ -92,6 +94,20 @@ class ScopedVerdictTest(unittest.TestCase):
              "tools/approved_macros.txt; see docs/style.md, macros are "
              "discouraged"],
             problems)
+
+    def test_an_approved_macro_passes_and_another_is_refused(self):
+        tidy = ("dcfs/a.cc:12:3: warning: function-like macro 'CONCAT' used; "
+                "consider a 'constexpr' template function "
+                "[cppcoreguidelines-macro-usage,-warnings-as-errors]\n"
+                "dcfs/a.cc:13:3: warning: macro 'kLimit' used to declare a "
+                "constant "
+                "[cppcoreguidelines-macro-usage,-warnings-as-errors]\n")
+        problems = self.verdict(
+            {"dcfs/a.cc"}, tidy=tidy, allowlist="",
+            macros="CONCAT|exempt|2026-10-19|pastes|russ\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("cppcoreguidelines-macro-usage|1 (0 known)", problems[0])
+        self.assertIn("use no new macro", problems[0])
 
     def test_a_listed_finding_passes(self):
         self.assertEqual([], self.verdict({"dcfs/a.cc"}))
@@ -475,7 +491,8 @@ class FixtureTest(unittest.TestCase):
                    if style_checks.normalize(p) == path}
         return style_checks.run_scoped(
             ARGS["outputs"], {path}, read(ARGS["allowlist"]),
-            read(ARGS["tidy_config"]), sources, "")
+            read(ARGS["tidy_config"]), sources, "",
+            macros_text=read(ARGS["macros"]))
 
     def test_the_known_bad_tidy_file_is_refused(self):
         problems = self.verdict("tidy_bad.cc")
@@ -497,11 +514,11 @@ def main():
     rest = [sys.argv[0]]
     for arg in sys.argv[1:]:
         key, sep, value = arg.partition("=")
-        if sep and key in ("allowlist", "tidy_config"):
+        if sep and key in ("allowlist", "tidy_config", "macros"):
             ARGS[key] = value
         elif arg.endswith((".tidy.txt", ".query.txt")):
             ARGS["outputs"].append(arg)
-        elif arg.endswith((".flags.txt", ".macros.txt", ".expected.txt")):
+        elif arg.endswith((".flags.txt", ".expected.txt")):
             continue
         elif arg.endswith(".cc"):
             ARGS["sources"].append(arg)

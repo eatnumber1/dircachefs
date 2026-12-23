@@ -2706,6 +2706,7 @@ py_test(
     size = "small",
     srcs = ["style_matchers_test.py"],
     args = [
+        "macros=$(rootpath approved_macros.txt)",
         "$(rootpaths //tools/style_matchers:matchers)",
         "$(rootpaths //tools/style_matchers:fixture_sources)",
         "$(rootpaths //tools/style_matchers:matcher_findings)",
@@ -2713,6 +2714,7 @@ py_test(
         "$(rootpath //tools/style_matchers:query_forms)",
     ],
     data = [
+        "approved_macros.txt",
         "//tools/style_matchers:fixture_sources",
         "//tools/style_matchers:matcher_findings",
         # Not read: a fixture that does not compile fails here, not first in
@@ -2756,11 +2758,13 @@ py_test(
     args = [
         "allowlist=$(rootpath style_checks_allow.txt)",
         "tidy_config=$(rootpath //:.clang-tidy)",
+        "macros=$(rootpath approved_macros.txt)",
         "$(rootpaths //tools/style_matchers:fixture_sources)",
         "$(rootpaths //tools/style_matchers:matcher_findings)",
         "$(rootpaths //tools/style_matchers:tidy_findings)",
     ],
     data = [
+        "approved_macros.txt",
         "style_checks_allow.txt",
         "//:.clang-tidy",
         "//:rule_files",

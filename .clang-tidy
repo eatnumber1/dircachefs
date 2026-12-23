@@ -173,15 +173,17 @@ CheckOptions:
   # variadic and all-literal macros). This check is kept for what it says, a
   # macro that another language feature could express (russ, 2026-10-19: it
   # "likely should go un-exempted, as it's calling out macros that can be
-  # implemented using other language features instead"), so AllowedRegexp
-  # holds only the names the list gives an allowance, generated from it (bazel
-  # run //tools:approved_macros -- --write), not every approved name. A
-  # finding means: convert the macro, or a new macro needs russ's approval;
-  # report it instead of adding it to tools/approved_macros.txt.
-  # CheckCapsOnly is false, without which AllowedRegexp is not consulted at
-  # all.
+  # implemented using other language features instead"). A finding means:
+  # convert the macro, or a new macro needs russ's approval; report it
+  # instead of adding it to tools/approved_macros.txt.
+  # AllowedRegexp matches no name, so a run of clang-tidy by hand reports the
+  # approved macros too (CONCAT, RET_CHECK_EQ, ...): tools/style_checks.py
+  # drops the findings of the names that tools/approved_macros.txt gives an
+  # allowance, and fails an allowance that no finding names (one clang-tidy
+  # run per file is all the style actions make). CheckCapsOnly is false,
+  # without which AllowedRegexp is not consulted at all.
   cppcoreguidelines-macro-usage.CheckCapsOnly: false
-  cppcoreguidelines-macro-usage.AllowedRegexp: '^(ASSERT_OK_AND_ASSIGN|CONCAT|DCFS_ASSERT_OK_AND_ASSIGN_IMPL|RET_CHECK_EQ|RET_CHECK_GE|RET_CHECK_GT|RET_CHECK_LE|RET_CHECK_LT|RET_CHECK_NE)$'
+  cppcoreguidelines-macro-usage.AllowedRegexp: '^$'
   # Magic numbers (docs/style.md 1.1, rule-numbers-cite-their-source; russ,
   # 2026-10-20: "turn on cppcoreguidelines-avoid-magic-numbers with the
   # smaller list (0, 1, and 2)"). Only 0, 1 and 2 are written bare. The check's

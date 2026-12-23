@@ -2,8 +2,7 @@
 """Reads the clang-tidy and clang-query outputs of //tools:style_checks_test.
 
 //tools:style_checks.bzl runs the two tools over our C++ as Bazel actions and
-writes `<file>.tidy.txt` and `<file>.query.txt` per source file (and
-`<file>.macros.txt`, see below). This module
+writes `<file>.tidy.txt` and `<file>.query.txt` per source file. This module
 turns them into findings, each keyed by (file, function, check) -- never by
 line, so an edit above a finding does not disturb the list -- and compares the
 keys with tools/style_checks_allow.txt:
@@ -45,10 +44,14 @@ Every `NOLINT`, `NOLINTNEXTLINE` and `NOLINTBEGIN` in our sources names its
 check(s) in parentheses and carries a reason (25.30, `suppression_problems`):
 a deliberate exception is an apology at the site, never a bare suppression.
 
-An allowance in tools/approved_macros.txt that cppcoreguidelines-macro-usage
-no longer reports is stale and fails too (25.64, `stale_allowances`): the
-`<file>.macros.txt` outputs are the check run with nothing allowed, and
-`macro_names` reads the macro names from their diagnostics.
+clang-tidy runs once per file, and .clang-tidy allows cppcoreguidelines-macro-usage
+no macro name: the approved ones are in its output too. The allowances of
+tools/approved_macros.txt (the names with an allowance field) are applied here:
+`read_outputs` drops the macro-usage findings of those names, so a macro that
+is not on the list is refused like any new finding. An allowance that no
+finding names any more is stale and fails too (25.64, `stale_allowances`):
+`macro_names` reads the macro names from the diagnostics of all the outputs,
+allowed or not.
 
 A tool that could not parse a file is a failure, and so is a
 `clang-diagnostic-*` finding: the file does not compile cleanly under the
@@ -263,9 +266,26 @@ def macro_names(text):
             OURS.match(f.file) and MACRO_NAME_RE.search(f.message)}
 
 
-def read_outputs(paths):
+def allowed_macros(macros_text):
+    """The names tools/approved_macros.txt gives an allowance (its fourth
+    field): the macros whose cppcoreguidelines-macro-usage findings are not
+    findings."""
+    return frozenset(e[0] for e in approved_macros.parse(macros_text) if e[3])
+
+
+def is_allowed_macro(finding, allowed):
+    """Whether `finding` is a macro-usage finding of a macro in `allowed`."""
+    if finding.rule != "cppcoreguidelines-macro-usage":
+        return False
+    named = MACRO_NAME_RE.search(finding.message)
+    return bool(named) and named.group(1) in allowed
+
+
+def read_outputs(paths, allowed=frozenset()):
     """Findings (deduplicated across the files that include one header),
-    the failures, and the matches of the fixtures' `function` listing."""
+    the failures, and the matches of the fixtures' `function` listing.
+    cppcoreguidelines-macro-usage findings of a macro in `allowed` are
+    dropped (see allowed_macros)."""
     findings = set()
     functions = set()
     failures = []
@@ -286,7 +306,9 @@ def read_outputs(paths):
         for f in findings
         if f.rule.startswith("clang-diagnostic-")
     ]
-    findings = [f for f in findings if not f.rule.startswith("clang-diagnostic-")]
+    findings = [f for f in findings
+                if not f.rule.startswith("clang-diagnostic-") and
+                not is_allowed_macro(f, allowed)]
     return sorted(findings), functions, sorted(failures)
 
 
@@ -982,7 +1004,7 @@ def tidy_denials(text):
 
 
 def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
-               thin_allowlist_text, walk_allowlist_text=""):
+               thin_allowlist_text, walk_allowlist_text="", macros_text=""):
     """Problems of the files in `scope` (a set of workspace paths) alone.
 
     The same checks as `run`, with the same allowlist and configuration, over
@@ -995,8 +1017,11 @@ def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
     only some of them. `sources` is {path: text}; only the scope's are read.
     The sites of thin_syscall_twin are compared with `thin_allowlist_text`,
     as `run` does, lines of files in the scope only; so are those of
-    unordered_walk, with `walk_allowlist_text`."""
-    findings, functions, failures = read_outputs(output_paths)
+    unordered_walk, with `walk_allowlist_text`. The macro-usage findings of
+    the macros `macros_text` (tools/approved_macros.txt) gives an allowance
+    are not findings, as in `run`."""
+    findings, functions, failures = read_outputs(
+        output_paths, allowed_macros(macros_text))
     counts = keyed([f for f in findings if f.file in scope], functions)
     enforced, _ = split_report_only(counts)
     enforced, thin = split_thin_twin(enforced)
@@ -1154,7 +1179,9 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
         thin_allowlist_text, twin_query_text=None, expected_text="",
         raw_query_text=None, raw_names_text=None, walk_allowlist_text=""):
     """(problems, report lines). `sources` is {path: text} of our C++;
-    `macros_text` is tools/approved_macros.txt (25.64);
+    `macros_text` is tools/approved_macros.txt (25.64): its allowances drop
+    the macro-usage findings of their macros, and one that no output reports
+    is stale;
     `thin_allowlist_text` is tools/thin_syscall_twin_sites.txt (25.57);
     `walk_allowlist_text` is tools/unordered_walk_sites.txt (F3003);
     `twin_query_text`, if given, is thin_syscall_twin.query, whose list of
@@ -1166,11 +1193,11 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
     (raw_names_problems)."""
     reported = set()
     for path in output_paths:
-        if path.endswith(".macros.txt"):
+        if path.endswith(".tidy.txt"):
             with open(path, encoding="utf-8", errors="replace") as f:
                 reported |= macro_names(f.read())
-    output_paths = [p for p in output_paths if not p.endswith(".macros.txt")]
-    findings, functions, failures = read_outputs(output_paths)
+    findings, functions, failures = read_outputs(
+        output_paths, allowed_macros(macros_text))
     counts = keyed(findings, functions)
     enforced, report = split_report_only(counts)
     enforced, thin = split_thin_twin(enforced)

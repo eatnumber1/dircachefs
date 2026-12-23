@@ -66,13 +66,18 @@ class ApprovedMacrosTest(unittest.TestCase):
         self.assertNotIn("ASSERT_OK_AND_ASSIGN_IMPL", kinds)
         self.assertEqual("prefixed", kinds["DCFS_ASSERT_OK_AND_ASSIGN_IMPL"])
 
-    def test_macro_usage_allows_only_the_names_with_an_allowance(self):
+    def test_macro_usage_allows_nothing_in_clang_tidy_itself(self):
+        # The allowances are applied by tools/style_checks.py, from the list,
+        # to the one clang-tidy run: so .clang-tidy's AllowedRegexp matches no
+        # name, whatever the list holds.
         entries = approved_macros.parse(
             "KEPT|exempt|2026-10-19|returns from its caller|russ\n"
             "DCFS_GRANTED|prefixed|2026-10-19||russ\n")
         options = approved_macros.options(entries)
-        self.assertEqual("'^(KEPT)$'", options[approved_macros.ALLOWED_KEY])
+        self.assertEqual("'^$'", options[approved_macros.ALLOWED_KEY])
         self.assertIn("KEPT", options[approved_macros.IGNORED_KEY])
+        self.assertEqual(
+            "'^$'", approved_macros.options([])[approved_macros.ALLOWED_KEY])
 
     def test_the_names_the_check_cannot_see_have_no_allowance(self):
         # macro-usage skips a body with # or ## and a non-literal constant, so
@@ -103,18 +108,14 @@ class ApprovedMacrosTest(unittest.TestCase):
         self.assertEqual(
             [], approved_macros.stale_allowances(entries, {"NEEDED", "STALE"}))
 
-    def test_the_unallowing_run_has_the_options_of_clang_tidy(self):
-        # style_checks.bzl runs macro-usage again with the same options but
-        # an AllowedRegexp that matches nothing.
+    def test_there_is_no_second_macro_usage_run(self):
+        # One clang-tidy run: style_checks.bzl has no StyleMacros action and
+        # no .macros.txt output, which an unallowing second parse made.
         bzl = read(PATHS["bzl"])
-        config = read(PATHS["config"])
-        filter_bzl = re.search(r'"HeaderFilterRegex": "(.*)",', bzl)
-        filter_yaml = re.search(r"^HeaderFilterRegex: '(.*)'$", config, re.M)
-        self.assertEqual(filter_yaml.group(1),
-                         filter_bzl.group(1).replace("\\\\", "\\"))
+        for gone in ("StyleMacros", ".macros.txt", "_MACRO_USAGE_CONFIG"):
+            self.assertNotIn(gone, bzl)
         caps = "cppcoreguidelines-macro-usage.CheckCapsOnly"
-        self.assertIn('"%s": "false"' % caps, bzl)
-        self.assertIn("%s: false" % caps, config)
+        self.assertIn("%s: false" % caps, read(PATHS["config"]))
 
     def test_bad_lists_are_refused(self):
         for line in ("NAME|prefixed|2026-10-19||words", "x y|exempt|2026-10-19||w",
