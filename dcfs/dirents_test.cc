@@ -2,6 +2,7 @@
 #include "dcfs/dirents.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -14,6 +15,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "dcfs/span_of.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -23,6 +25,7 @@ namespace {
 
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::_;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -54,10 +57,13 @@ absl::StatusOr<std::vector<std::string>> Names(
   return names;
 }
 
-// Expects that a walk over `buffer` fails, and says of which call.
+// Expects that a walk over `buffer` fails with dcfs's own EIO, and says of
+// which call.
 void ExpectRefused(const std::vector<char> &buffer) {
-  EXPECT_THAT(Names(buffer),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("getdents64: ")));
+  absl::Status walked = Names(buffer).status();
+  EXPECT_THAT(GetErrnoFromStatus(walked), IsOkAndHolds(EIO)) << walked;
+  EXPECT_TRUE(ProducedByDcfs(walked)) << walked;
+  EXPECT_THAT(walked, StatusIs(_, HasSubstr("getdents64: ")));
 }
 
 TEST(DirentsTest, VisitsEachNameInOrder) {

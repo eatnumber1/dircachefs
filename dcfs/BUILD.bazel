@@ -3237,6 +3237,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":span_of",
+        ":status",
         ":syscalls",
         "@absl//absl/status",
         "@absl//absl/strings",
@@ -3251,6 +3252,7 @@ cc_test(
     deps = [
         ":dirents",
         ":span_of",
+        ":status",
         ":syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
