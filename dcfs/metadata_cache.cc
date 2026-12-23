@@ -476,7 +476,8 @@ struct timespec StatxTimespec(const struct statx_timestamp &ts) {
 struct statx_timestamp ToStatxTimestamp(absl::Time time) {
   struct timespec ts = absl::ToTimespec(time);
   return statx_timestamp{.tv_sec = ts.tv_sec,
-                         .tv_nsec = static_cast<uint32_t>(ts.tv_nsec)};
+                         .tv_nsec = static_cast<uint32_t>(ts.tv_nsec),
+                         .__reserved = 0};
 }
 
 }  // namespace
@@ -2199,7 +2200,8 @@ absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx) {
 }
 
 SyncSnapshot BeginSync(Context &ctx) {
-  SyncSnapshot snapshot{.fills = BeginFill(ctx), .seq = ctx.dirty.seq};
+  SyncSnapshot snapshot{
+      .fills = BeginFill(ctx), .seq = ctx.dirty.seq, .open_for_write = {}};
   if (ctx.open_for_write != nullptr) {
     snapshot.open_for_write.assign(ctx.open_for_write->begin(),
                                    ctx.open_for_write->end());

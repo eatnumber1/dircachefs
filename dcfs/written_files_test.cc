@@ -172,8 +172,10 @@ TEST(WrittenFilesTest, ReleasedFieldsLastUntilTheNextAdd) {
   constexpr uint16_t kPlainMode = 0755;
   constexpr uint64_t kSize = 4;
   constexpr uint64_t kBlocks = 8;
-  constexpr struct statx_timestamp kMtime = {.tv_sec = 1, .tv_nsec = 2};
-  constexpr struct statx_timestamp kCtime = {.tv_sec = 3, .tv_nsec = 4};
+  constexpr struct statx_timestamp kMtime = {
+      .tv_sec = 1, .tv_nsec = 2, .__reserved = 0};
+  constexpr struct statx_timestamp kCtime = {
+      .tv_sec = 3, .tv_nsec = 4, .__reserved = 0};
   WrittenFiles::StoreFields fields = {.mode = kSetuidMode,
                                       .size = kSize,
                                       .blocks = kBlocks,

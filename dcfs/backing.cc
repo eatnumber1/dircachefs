@@ -2644,7 +2644,8 @@ FileHandle SubvolumeRootHandle(const DeviceId &device, uint64_t tree_id) {
   auto objectid = std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(
       uint64_t{BTRFS_FIRST_FREE_OBJECTID});
   auto root = std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(tree_id);
-  FileHandle handle{.device = device, .handle_type = kFileidBtrfsWithoutParent};
+  FileHandle handle{
+      .device = device, .handle_type = kFileidBtrfsWithoutParent, .bytes = {}};
   handle.bytes.insert(handle.bytes.end(), objectid.begin(), objectid.end());
   handle.bytes.insert(handle.bytes.end(), root.begin(), root.end());
   handle.bytes.resize(handle.bytes.size() + sizeof(uint32_t));  // generation
@@ -2733,9 +2734,11 @@ absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
   // from the handle, so `id`'s; the kernel checks that a reply's nodeid is
   // the handle's (fs/fuse/inode.c:fuse_get_dentry).
   ASSIGN_OR_RETURN(SubvolumeIdentity identity, DeriveSubvolumeIdentity(info));
-  CachedAttr attr{.valid = true,
-                  .fuse_gen = identity.generation,
-                  .backing_ino = identity.nodeid};
+  // Its fields but these are `root_stx`'s (WithStatx).
+  CachedAttr attr;
+  attr.valid = true;
+  attr.fuse_gen = identity.generation;
+  attr.backing_ino = identity.nodeid;
   attr.st.st_ino = static_cast<ino_t>(identity.nodeid);
   return FoundSubvolume{.identity = identity,
                         .attr = WithStatx(attr, root_stx),
@@ -3170,7 +3173,7 @@ absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id) {
   if (!fd.ok()) {
     int err = ErrnoOf(fd.status());
     if (err != ESTALE && err != ENOENT) return fd.status();
-    return RemovedRead{.stale = true};
+    return RemovedRead{.stx = std::nullopt, .stale = true};
   }
   ASSIGN_OR_RETURN(struct statx stx, ReadPhase3Attrs(ctx, id, *fd));
   return RemovedRead{.stx = stx};

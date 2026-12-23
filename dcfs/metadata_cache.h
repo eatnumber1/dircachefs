@@ -166,7 +166,7 @@ struct ReplyAttr {
   // with no attribute timeout (DirCacheFS::ReplyTimeoutFor). `attr`'s
   // times then stay the row's, none if it holds none. Also set for a
   // placeholder whose parent's atime is such (DirCacheFS::PlaceholderAttr).
-  std::optional<RawTimes> raw_times;
+  std::optional<RawTimes> raw_times = std::nullopt;
 };
 
 // The birth time as the fields that carry only values spell it (the trace's

@@ -278,7 +278,7 @@ struct Context {
   RemovedIdentities *removed = nullptr;
   // Owned here (unlike the members above): per-connection state that must
   // stay in step with ctx.db's dirty table.
-  DirtyState dirty;
+  DirtyState dirty = {};
   // The inodes kept for a dead connection (row F1630, option 1;
   // formal/dcfs_steps.tla's `dheld`): open when an earlier run ended while
   // a FUSE connection of the cache lives, so a program may read or write
@@ -289,10 +289,10 @@ struct Context {
   // (MayStoreUnseen, CanFillXattrs), no sync point clears its row
   // (SyncBacking) and no release ends its held_inodes row
   // (FillReleasedAttrs, DirCacheFS::ReconcileHoldRow).
-  absl::flat_hash_set<int64_t> dead_held;
-  FillGuards fills;
+  absl::flat_hash_set<int64_t> dead_held = {};
+  FillGuards fills = {};
   // What the sync points follow (DirCacheFS::MaybeSyncNow, SyncDue).
-  WritebackSettings writeback;
+  WritebackSettings writeback = {};
   // The device of the source filesystem, as cache_state.source_device_id
   // holds it: read once by InitRoot, which refuses a cache whose
   // stored device is another. Nothing changes the stored value while the
@@ -301,7 +301,7 @@ struct Context {
   // every other writer out), so reading it again per request would find the
   // same value. Empty before InitRoot, and in a Context nothing has
   // initialised: SourceDevice then reads the table.
-  std::optional<DeviceId> source_device;
+  std::optional<DeviceId> source_device = std::nullopt;
   // The source filesystem's atime policy, from its mount options
   // (InitRoot).
   AtimePolicy atime = AtimePolicy::kRelative;
@@ -323,7 +323,7 @@ struct Context {
   // Context nothing has initialised has.
   size_t name_max = NAME_MAX;
   // dcfs.mountpoints' names, and the nodeids found at them.
-  MountpointNames mountpoints;
+  MountpointNames mountpoints = {};
   // The protocol events (dcfs/protocol_events.h): records nothing in
   // production; trace validation's recorder in the testonly builds. Never
   // null; not owned.
@@ -358,8 +358,8 @@ struct Context {
   // site passes, so it is safe to keep. `first_backing_at` is the clock then
   // (the idle line's time), read only for a request's first call.
   uint64_t backing_calls = 0;
-  std::string_view first_backing_call;
-  absl::Time first_backing_at;
+  std::string_view first_backing_call = {};
+  absl::Time first_backing_at = {};
   void NoteBackingCall(std::string_view what) {
     ++backing_calls;
     if (first_backing_call.empty()) {

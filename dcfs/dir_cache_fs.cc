@@ -1474,9 +1474,10 @@ absl::Status DirCacheFS::BeginWriting(InodeId id) {
   // RefreshAttrs), and the kernel itself removes
   // security.capability through the mount before any write. The copy a
   // read-only open's hold keeps goes in the same phase 1 (FOpenW).
-  RETURN_IF_ERROR(
-      BeginWrites(ctx_, id, SideEffectXattrs{.changed = kXattrsRemovedByWrite})
-          .status());
+  RETURN_IF_ERROR(BeginWrites(ctx_, id,
+                              SideEffectXattrs{.changed = kXattrsRemovedByWrite,
+                                               .removed = {}})
+                      .status());
   // Its last FORGET looks at it again (see ReconcileWritten); the held
   // descriptor comes at its last close. Only once its phase 1 wrote the
   // written hold: a failed one leaves the open failed and nothing to hold
@@ -3578,8 +3579,9 @@ absl::Status DirCacheFS::Write(FuseRequest &req, InodeId ino,
   if (!removed_.Contains(id)) {
     ASSIGN_OR_RETURN(
         Mutation begun,
-        BeginAttrChange(ctx_, id,
-                        SideEffectXattrs{.changed = kXattrsRemovedByWrite}));
+        BeginAttrChange(
+            ctx_, id,
+            SideEffectXattrs{.changed = kXattrsRemovedByWrite, .removed = {}}));
     mutation.emplace(std::move(begun));
   }
   // An interruption point before the backing syscall
@@ -4115,10 +4117,10 @@ absl::Status DirCacheFS::Readdir(FuseRequest &req, InodeId dir, size_t size,
     std::vector<FuseDirEntry> entries;
     if (off < 1) {
       ASSIGN_OR_RETURN(EntryReply self, MountpointEntry(dir));
-      entries.push_back(
-          {.name = ".",
-           .stbuf = {.st_ino = self.attr.st_ino, .st_mode = S_IFDIR},
-           .off = 1});
+      struct stat dot = {};
+      dot.st_ino = self.attr.st_ino;
+      dot.st_mode = S_IFDIR;
+      entries.push_back({.name = ".", .stbuf = dot, .off = 1});
     }
     if (off < 2) {
       ASSIGN_OR_RETURN(CachedAttr root, RequireAttr(kRootInode));
@@ -4709,7 +4711,8 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
     ASSIGN_OR_RETURN(
         Mutation begun,
         BeginAttrChange(ctx_, id,
-                        SideEffectXattrs{.removed = kXattrsRemovedByWrite,
+                        SideEffectXattrs{.changed = {},
+                                         .removed = kXattrsRemovedByWrite,
                                          .forgotten = &read_back}));
     mutation.emplace(std::move(begun));
   }
@@ -4813,7 +4816,8 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId ino_in,
     ASSIGN_OR_RETURN(
         Mutation begun,
         BeginAttrChange(ctx_, out,
-                        SideEffectXattrs{.removed = kXattrsRemovedByWrite,
+                        SideEffectXattrs{.changed = {},
+                                         .removed = kXattrsRemovedByWrite,
                                          .forgotten = &read_back}));
     mutation.emplace(std::move(begun));
   }

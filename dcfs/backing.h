@@ -487,7 +487,7 @@ absl::StatusOr<std::string> ReadSymlink(Context &ctx, InodeId id);
 // filesystem's order.
 struct XattrBytes {
   size_t length = 0;
-  std::string bytes;
+  std::string bytes = {};
 };
 
 // The bytes of a listxattr(2) answer for `names`: sorted, each followed by a
@@ -642,7 +642,7 @@ struct Populated {
   // Every name listed: kFound with the child's row, kRefused with its stub
   // (id 0 if the listing was not recorded: no stub was), or kUnknown for a
   // subvolume that could not be identified.
-  absl::flat_hash_map<std::string, LookupResult> entries;
+  absl::flat_hash_map<std::string, LookupResult> entries = {};
   // Why the first such subvolume could not be identified (OK if none was):
   // the listing is not complete, and this is why it cannot be served.
   absl::Status unidentified;

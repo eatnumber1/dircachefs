@@ -63,7 +63,7 @@ class DirCacheFS : private Bookkeeping {
     // object's hold, SQLite's files). nullopt: DefaultMaxHeldFds of the
     // soft RLIMIT_NOFILE when the DirCacheFS is made (after main.cc
     // raised it).
-    std::optional<size_t> max_held_fds;
+    std::optional<size_t> max_held_fds = std::nullopt;
 
     // The mount options dcfs gave libfuse (main.cc; the names are in
     // dcfs/mount_options.h). Init() refuses the mount (SessionLoop then
@@ -894,11 +894,11 @@ class DirCacheFS : private Bookkeeping {
     Fate fate = Fate::kNothing;
     struct statx stx{};  // kAttrs
     // HoldForRemoval's descriptor, taken before the backing syscall.
-    std::optional<FileDescriptor> held;
+    std::optional<FileDescriptor> held = std::nullopt;
     // Set inside the transaction when the row was deleted, with the row it
     // had (nullopt: already gone): for the removed record, after the commit.
     bool retired = false;
-    std::optional<CachedAttr> retired_row;
+    std::optional<CachedAttr> retired_row = std::nullopt;
     // Whether the row knew, before phase 1 made its attributes unknown,
     // that the removed name was the object's last link (KnownLastLink).
     bool last_link = false;
@@ -1035,7 +1035,7 @@ class DirCacheFS : private Bookkeeping {
     // descriptor of such an open, for what dcfs writes itself (review L1).
     // The first one's, unless it was opened O_APPEND and a later one was
     // not (review L-a); dropped when writable_refs reaches 0.
-    std::optional<FileDescriptor> write_fd;
+    std::optional<FileDescriptor> write_fd = std::nullopt;
     bool write_fd_appends = false;
     // Whether the last REMOVEXATTR of this inode while writable_refs > 0
     // took security.capability away, and no SETATTR has come since
@@ -1074,7 +1074,7 @@ class DirCacheFS : private Bookkeeping {
     // The open's own backing descriptor, made by IoFd for a declined READ
     // or WRITE whose flags carry one of kOwnFdFlags, and the request flags
     // it was opened with.
-    std::optional<FileDescriptor> own_fd;
+    std::optional<FileDescriptor> own_fd = std::nullopt;
     int own_fd_flags = 0;
   };
 

@@ -83,7 +83,8 @@ absl::Time TimeAt(int64_t seconds, int64_t nanoseconds) {
 TEST(KnownBtimeTest, ReportedBirthTimeIsKnown) {
   struct statx stx{};
   stx.stx_mask = STATX_BTIME;
-  stx.stx_btime = {.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
+  stx.stx_btime = {
+      .tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds, .__reserved = 0};
   EXPECT_THAT(KnownBtime(stx),
               Optional(Eq(TimeAt(kBtimeSeconds, kBtimeNanoseconds))));
 }
@@ -97,10 +98,11 @@ TEST(KnownBtimeTest, ReportedEpochIsKnown) {
 TEST(KnownBtimeTest, ReportedInt64EndsAreHeldExactly) {
   struct statx stx{};
   stx.stx_mask = STATX_BTIME;
-  stx.stx_btime = {.tv_sec = INT64_MAX, .tv_nsec = kNanosPerSecond - 1};
+  stx.stx_btime = {
+      .tv_sec = INT64_MAX, .tv_nsec = kNanosPerSecond - 1, .__reserved = 0};
   EXPECT_THAT(KnownBtime(stx),
               Optional(Eq(TimeAt(INT64_MAX, kNanosPerSecond - 1))));
-  stx.stx_btime = {.tv_sec = INT64_MIN, .tv_nsec = 0};
+  stx.stx_btime = {.tv_sec = INT64_MIN, .tv_nsec = 0, .__reserved = 0};
   EXPECT_THAT(KnownBtime(stx), Optional(Eq(TimeAt(INT64_MIN, 0))));
 }
 
@@ -113,14 +115,16 @@ TEST(KnownBtimeTest, ReportedInt64EndsAreHeldExactly) {
 TEST(KnownBtimeTest, ReportedNanosecondsOfASecondOrMoreAreUnknown) {
   struct statx stx{};
   stx.stx_mask = STATX_BTIME;
-  stx.stx_btime = {.tv_sec = kBtimeSeconds, .tv_nsec = kNanosPerSecond};
+  stx.stx_btime = {
+      .tv_sec = kBtimeSeconds, .tv_nsec = kNanosPerSecond, .__reserved = 0};
   EXPECT_THAT(KnownBtime(stx), Eq(std::nullopt));
 }
 
 TEST(KnownBtimeTest, UnreportedPoisonedBirthTimeIsUnknown) {
   struct statx stx{};
   stx.stx_mask = STATX_BASIC_STATS;
-  stx.stx_btime = {.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
+  stx.stx_btime = {
+      .tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds, .__reserved = 0};
   EXPECT_THAT(KnownBtime(stx), Eq(std::nullopt));
 }
 
@@ -241,15 +245,19 @@ struct statx Stx(uint64_t ino, mode_t mode, int64_t seed = 0) {
   stx.stx_blocks = 4096 + seed;
   stx.stx_blksize = 512;
   stx.stx_atime = {.tv_sec = kStxAtimeSeconds + seed,
-                   .tv_nsec = kStxAtimeNanoseconds};
+                   .tv_nsec = kStxAtimeNanoseconds,
+                   .__reserved = 0};
   stx.stx_mtime = {.tv_sec = kStxMtimeSeconds + seed,
-                   .tv_nsec = kStxMtimeNanoseconds};
+                   .tv_nsec = kStxMtimeNanoseconds,
+                   .__reserved = 0};
   stx.stx_ctime = {.tv_sec = kStxCtimeSeconds + seed,
-                   .tv_nsec = kStxCtimeNanoseconds};
+                   .tv_nsec = kStxCtimeNanoseconds,
+                   .__reserved = 0};
   // Not derived from `seed`: an object's birth time never changes, and
   // UpsertInode treats a different one as a different object.
   stx.stx_btime = {.tv_sec = -5 - static_cast<int64_t>(ino),
-                   .tv_nsec = 999'999'999};
+                   .tv_nsec = 999'999'999,
+                   .__reserved = 0};
   return stx;
 }
 
@@ -309,7 +317,8 @@ class MetadataCacheTest : public ::testing::Test {
     ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = kSource,
                                           .fstype = 0xEF53,
                                           .backing_ino = kRootIno,
-                                          .backing_gen = 0}),
+                                          .backing_gen = 0,
+                                          .btime = std::nullopt}),
                 IsOk());
   }
 
@@ -1088,7 +1097,7 @@ TEST_F(MetadataCacheTest, ListDirOrderSurvivesStateChanges) {
 // field holds a dummy.
 struct statx WithoutBtime(struct statx stx) {
   stx.stx_mask &= ~static_cast<uint32_t>(STATX_BTIME);
-  stx.stx_btime = {.tv_sec = 0, .tv_nsec = 0};
+  stx.stx_btime = {.tv_sec = 0, .tv_nsec = 0, .__reserved = 0};
   return stx;
 }
 
@@ -1104,7 +1113,8 @@ constexpr uint32_t kDummyBtimeNanoseconds = 2;
 struct statx PoisonBtime(struct statx stx) {
   stx.stx_mask &= ~static_cast<uint32_t>(STATX_BTIME);
   stx.stx_btime = {.tv_sec = kDummyBtimeSeconds,
-                   .tv_nsec = kDummyBtimeNanoseconds};
+                   .tv_nsec = kDummyBtimeNanoseconds,
+                   .__reserved = 0};
   return stx;
 }
 
@@ -1153,7 +1163,7 @@ TEST_F(MetadataCacheTest, AStubKeepsItsTimesOverARootsNotATime) {
       SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | kBefore), Sub(300)));
   struct statx bad = Stx(2, S_IFDIR | kAfter);
   bad.stx_mtime.tv_nsec = kNanosPerSecond;
-  bad.stx_atime = {.tv_sec = 1, .tv_nsec = 1};
+  bad.stx_atime = {.tv_sec = 1, .tv_nsec = 1, .__reserved = 0};
   ASSERT_THAT(SetRefused(ctx_, dir, "mp", bad, Sub(300)), IsOkAndHolds(mp));
   ASSERT_OK_AND_ASSIGN(SubvolumeRow kept, GetSubvolume(ctx_, mp));
   EXPECT_THAT(
@@ -1256,7 +1266,7 @@ TEST_F(MetadataCacheTest, UpsertKeepsABirthTimeWithZeroSeconds) {
   constexpr uint64_t kZeroSecondsIno = 43;
   constexpr uint32_t kNanoseconds = 5;
   struct statx stx = Stx(kZeroSecondsIno, S_IFREG);
-  stx.stx_btime = {.tv_sec = 0, .tv_nsec = kNanoseconds};
+  stx.stx_btime = {.tv_sec = 0, .tv_nsec = kNanoseconds, .__reserved = 0};
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
                        UpsertInode(ctx_, Handle(kSource, "h43"), stx, 0));
   EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
@@ -1272,7 +1282,8 @@ TEST_F(MetadataCacheTest, AStoredBirthTimeAtAnInt64EndReadsBackExactly) {
   constexpr uint64_t kEndIno = 48;
   constexpr uint64_t kStartIno = 49;
   struct statx last = Stx(kEndIno, S_IFREG);
-  last.stx_btime = {.tv_sec = INT64_MAX, .tv_nsec = kNanosPerSecond - 1};
+  last.stx_btime = {
+      .tv_sec = INT64_MAX, .tv_nsec = kNanosPerSecond - 1, .__reserved = 0};
   ASSERT_OK_AND_ASSIGN(UpsertResult end,
                        UpsertInode(ctx_, Handle(kSource, "h48"), last, 0));
   EXPECT_THAT(
@@ -1284,7 +1295,7 @@ TEST_F(MetadataCacheTest, AStoredBirthTimeAtAnInt64EndReadsBackExactly) {
   EXPECT_THAT(end_attr.btime,
               Optional(Eq(TimeAt(INT64_MAX, kNanosPerSecond - 1))));
   struct statx first = Stx(kStartIno, S_IFREG);
-  first.stx_btime = {.tv_sec = INT64_MIN, .tv_nsec = 0};
+  first.stx_btime = {.tv_sec = INT64_MIN, .tv_nsec = 0, .__reserved = 0};
   ASSERT_OK_AND_ASSIGN(UpsertResult start,
                        UpsertInode(ctx_, Handle(kSource, "h49"), first, 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr start_attr, GetAttr(ctx_, start.id));
@@ -1444,8 +1455,9 @@ TEST_F(MetadataCacheTest, AStoredFlagThatIsNeither0Nor1IsRefused) {
   set("inodes", "attrs_valid = 2", "id");
   EXPECT_THAT(GetAttr(ctx_, dir), refused("attrs_valid"));
   EXPECT_THAT(ListDir(ctx_, kRootInode, 0, ignore), refused("attrs_valid"));
-  EXPECT_THAT(TouchAtime(ctx_, dir, timespec{.tv_sec = kStxCtimeSeconds}),
-              refused("attrs_valid"));
+  EXPECT_THAT(
+      TouchAtime(ctx_, dir, timespec{.tv_sec = kStxCtimeSeconds, .tv_nsec = 0}),
+      refused("attrs_valid"));
   set("inodes", "attrs_valid = 1, xattrs_complete = 2", "id");
   EXPECT_THAT(GetAttr(ctx_, dir), IsOk());
   EXPECT_THAT(ListXattrs(ctx_, dir), refused("xattrs_complete"));
@@ -1800,11 +1812,14 @@ TEST_F(MetadataCacheTest, StatxToCachedAttrToStatRoundTrips) {
     struct statx stx{};
     stx.stx_mask = STATX_BASIC_STATS;
     stx.stx_atime = {.tv_sec = ts.tv_sec,
-                     .tv_nsec = static_cast<uint32_t>(ts.tv_nsec)};
+                     .tv_nsec = static_cast<uint32_t>(ts.tv_nsec),
+                     .__reserved = 0};
     stx.stx_mtime = {.tv_sec = ts.tv_sec,
-                     .tv_nsec = static_cast<uint32_t>(ts.tv_nsec)};
+                     .tv_nsec = static_cast<uint32_t>(ts.tv_nsec),
+                     .__reserved = 0};
     stx.stx_ctime = {.tv_sec = ts.tv_sec,
-                     .tv_nsec = static_cast<uint32_t>(ts.tv_nsec)};
+                     .tv_nsec = static_cast<uint32_t>(ts.tv_nsec),
+                     .__reserved = 0};
     ReplyAttr reply = WithStatx(CachedAttr{}, stx);
     ASSERT_OK_AND_ASSIGN(struct stat st, StatOf(reply));
     EXPECT_EQ(st.st_atim.tv_sec, ts.tv_sec);
@@ -1935,13 +1950,13 @@ TEST_F(MetadataCacheTest, UpsertTellsAnEpochZeroBirthTimeFromAnother) {
   // one identity (Stx's own birth time differs from both).
   constexpr uint64_t kEpochIno = 49;
   struct statx epoch = Stx(kEpochIno, S_IFREG);
-  epoch.stx_btime = {.tv_sec = 0, .tv_nsec = 0};
+  epoch.stx_btime = {.tv_sec = 0, .tv_nsec = 0, .__reserved = 0};
   ASSERT_OK_AND_ASSIGN(
       UpsertResult first,
       UpsertInode(ctx_, Handle(kSource, absl::StrCat("h", kEpochIno)), epoch,
                   0));
   struct statx another = Stx(kEpochIno, S_IFREG);
-  another.stx_btime = {.tv_sec = 0, .tv_nsec = 1};
+  another.stx_btime = {.tv_sec = 0, .tv_nsec = 1, .__reserved = 0};
   ASSERT_OK_AND_ASSIGN(
       UpsertResult second,
       UpsertInode(ctx_, Handle(kSource, absl::StrCat("h", kEpochIno)), another,
@@ -2266,7 +2281,7 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
   EXPECT_THAT(TouchAtime(ctx_, r.id, soon), IsOkAndHolds(true));
   EXPECT_EQ(atime(), soon.tv_sec);
   // After mtime and ctime, within the day: kept.
-  const struct timespec later = {.tv_sec = soon.tv_sec + 3600};
+  const struct timespec later = {.tv_sec = soon.tv_sec + 3600, .tv_nsec = 0};
   EXPECT_THAT(TouchAtime(ctx_, r.id, later), IsOkAndHolds(false));
   EXPECT_EQ(atime(), soon.tv_sec);
   // Review L7: deciding to keep it takes no write transaction (every read
@@ -2275,23 +2290,27 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
   EXPECT_THAT(TouchAtime(ctx_, r.id, later), IsOkAndHolds(false));
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
   // A day old: updated.
-  const struct timespec next_day = {.tv_sec = soon.tv_sec + 86400};
+  const struct timespec next_day = {.tv_sec = soon.tv_sec + 86400,
+                                    .tv_nsec = 0};
   EXPECT_THAT(TouchAtime(ctx_, r.id, next_day), IsOkAndHolds(true));
   EXPECT_EQ(atime(), next_day.tv_sec);
   // strictatime: always; noatime: never.
   ctx_.atime = AtimePolicy::kStrict;
-  const struct timespec a_second = {.tv_sec = next_day.tv_sec + 1};
+  const struct timespec a_second = {.tv_sec = next_day.tv_sec + 1,
+                                    .tv_nsec = 0};
   EXPECT_THAT(TouchAtime(ctx_, r.id, a_second), IsOkAndHolds(true));
   EXPECT_EQ(atime(), a_second.tv_sec);
   ctx_.atime = AtimePolicy::kNever;
-  EXPECT_THAT(TouchAtime(ctx_, r.id, {.tv_sec = a_second.tv_sec + 99999}),
-              IsOkAndHolds(false));
+  EXPECT_THAT(
+      TouchAtime(ctx_, r.id, {.tv_sec = a_second.tv_sec + 99999, .tv_nsec = 0}),
+      IsOkAndHolds(false));
   EXPECT_EQ(atime(), a_second.tv_sec);
   ctx_.atime = AtimePolicy::kRelative;
   // Unknown attributes are left alone (they are re-read, atime included).
   ASSERT_THAT(MarkAttrsUnknown(ctx_, r.id), IsOk());
-  EXPECT_THAT(TouchAtime(ctx_, r.id, {.tv_sec = a_second.tv_sec + 99999}),
-              IsOkAndHolds(false));
+  EXPECT_THAT(
+      TouchAtime(ctx_, r.id, {.tv_sec = a_second.tv_sec + 99999, .tv_nsec = 0}),
+      IsOkAndHolds(false));
   // No row.
   EXPECT_THAT(TouchAtime(ctx_, 9999, soon),
               StatusIs(absl::StatusCode::kNotFound));
@@ -2369,10 +2388,14 @@ TEST_F(MetadataCacheTest, APhase1WhoseRemovedXattrCannotBeReadFails) {
   ASSERT_THAT(db_.Exec("UPDATE xattrs SET state = 'bogus'"), IsOk());
   ASSERT_THAT(db_.Exec("PRAGMA ignore_check_constraints = 0"), IsOk());
   std::string_view removed[] = {"security.capability"};
-  EXPECT_THAT(BeginAttrChange(ctx_, g.id, SideEffectXattrs{.removed = removed}),
-              StatusIs(absl::StatusCode::kInternal));
-  EXPECT_THAT(BeginAtimeSet(ctx_, g.id, SideEffectXattrs{.removed = removed}),
-              StatusIs(absl::StatusCode::kInternal));
+  EXPECT_THAT(
+      BeginAttrChange(ctx_, g.id,
+                      SideEffectXattrs{.changed = {}, .removed = removed}),
+      StatusIs(absl::StatusCode::kInternal));
+  EXPECT_THAT(
+      BeginAtimeSet(ctx_, g.id,
+                    SideEffectXattrs{.changed = {}, .removed = removed}),
+      StatusIs(absl::StatusCode::kInternal));
   EXPECT_THAT(ListDirty(ctx_),
               IsOkAndHolds(::testing::Not(::testing::Contains(g.id))));
 }
@@ -2386,10 +2409,14 @@ TEST_F(MetadataCacheTest, APhase1WhoseForgetIsRefusedFails) {
                        "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
               IsOk());
   std::string_view removed[] = {"security.capability"};
-  EXPECT_THAT(BeginAttrChange(ctx_, g.id, SideEffectXattrs{.removed = removed}),
-              StatusIs(absl::StatusCode::kFailedPrecondition));
-  EXPECT_THAT(BeginAtimeSet(ctx_, g.id, SideEffectXattrs{.removed = removed}),
-              StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(
+      BeginAttrChange(ctx_, g.id,
+                      SideEffectXattrs{.changed = {}, .removed = removed}),
+      StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(
+      BeginAtimeSet(ctx_, g.id,
+                    SideEffectXattrs{.changed = {}, .removed = removed}),
+      StatusIs(absl::StatusCode::kFailedPrecondition));
   ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
   EXPECT_THAT(ListDirty(ctx_),
               IsOkAndHolds(::testing::Not(::testing::Contains(g.id))));
@@ -3059,7 +3086,8 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
   const std::string_view side_effects[] = {"security.capability",
                                            "system.posix_acl_access"};
   ASSERT_THAT(
-      BeginAttrChange(ctx_, g.id, SideEffectXattrs{.changed = side_effects}),
+      BeginAttrChange(ctx_, g.id,
+                      SideEffectXattrs{.changed = side_effects, .removed = {}}),
       IsOk());
   EXPECT_FALSE(valid(g.id));
   EXPECT_THAT(GetXattr(ctx_, g.id, "security.capability"),
