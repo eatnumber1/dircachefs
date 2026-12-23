@@ -12,14 +12,16 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "bench/process.h"
 #include "dcfs/backing_syscalls.h"
@@ -85,13 +87,13 @@ absl::StatusOr<FileDescriptor> OpenControl() {
 }
 
 void Init(dm_ioctl *io, size_t size, const std::string &name) {
-  memset(io, 0, size);
+  absl::c_fill(std::span<char>(reinterpret_cast<char *>(io), size), 0);
   io->version[0] = kDmVersionMajor;
   io->version[1] = 0;
   io->version[2] = 0;
   io->data_size = static_cast<uint32_t>(size);
   io->data_start = sizeof(dm_ioctl);
-  snprintf(io->name, sizeof io->name, "%s", name.c_str());
+  absl::SNPrintF(io->name, sizeof io->name, "%s", name);
 }
 
 bool Exists(const char *path) {
@@ -102,7 +104,7 @@ bool Exists(const char *path) {
 template <typename T>
 bool Check(const absl::StatusOr<T> &rc, const char *what) {
   if (!rc.ok()) {
-    fprintf(stderr, "%s: %s\n", what, rc.status().ToString().c_str());
+    absl::FPrintF(stderr, "%s: %s\n", what, rc.status().ToString());
   }
   return rc.ok();
 }
@@ -140,9 +142,9 @@ std::string CreateDelayDevice(const std::string &name,
   spec->sector_start = 0;
   spec->length = bytes / kSectorBytes;
   spec->status = 0;
-  snprintf(spec->target_type, sizeof spec->target_type, "delay");
+  absl::SNPrintF(spec->target_type, sizeof spec->target_type, "delay");
   char *params = reinterpret_cast<char *>(spec + 1);
-  int n = snprintf(params, kParamsBytes, "%s 0 %d", device.c_str(), delay_ms);
+  int n = absl::SNPrintF(params, kParamsBytes, "%s 0 %d", device, delay_ms);
   size_t used = sizeof(dm_target_spec) + static_cast<size_t>(n) + 1;
   used = (used + kDmAlign - 1) & ~(kDmAlign - 1);
   spec->next = static_cast<uint32_t>(used);

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "dcfs/testonly/files.h"
@@ -38,8 +39,8 @@ TestGraph ReadRealGraph() {
 
 // Read once: it is a large file.
 const TestGraph &RealGraph() {
-  static const TestGraph kGraph = ReadRealGraph();
-  return kGraph;
+  static const absl::NoDestructor<TestGraph> kGraph(ReadRealGraph());
+  return *kGraph;
 }
 
 TEST(RealGraph, AgainstItselfHasNoFindingAndHoldsTheTests) {

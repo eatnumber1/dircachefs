@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/strings/match.h"
@@ -151,10 +152,10 @@ bool IsToolchainProgram(std::string_view real, const Roots &roots) {
 }
 
 bool IsGlibcLibrary(const std::string &path) {
-  static const std::regex kGlibc(
+  static const absl::NoDestructor<std::regex> kGlibc(
       "^(/usr)?/lib(64|/x86_64-linux-gnu)?/(ld-linux-x86-64|lib(c|m|dl|pthread"
       "|rt|resolv|util))\\.so\\.[0-9]+$");
-  return std::regex_match(path, kGlibc);
+  return std::regex_match(path, *kGlibc);
 }
 
 // The probe's own program linked.
@@ -271,17 +272,17 @@ void CheckTools(std::string_view probe, std::span<const std::string> tools,
 // The programs the probe's own shell commands run under LD_DEBUG=libs, by
 // their resolved paths (what ld.so prints after `initialize program:`).
 const std::regex &WrapperProcess() {
-  static const std::regex kWrapper(
+  static const absl::NoDestructor<std::regex> kWrapper(
       "^ *([0-9]+):\\s+initialize program: "
       "/(usr/)?bin/(bash|sh|dirname|mktemp|realpath|rm)$");
-  return kWrapper;
+  return *kWrapper;
 }
 
 // The pid a line starts with (`  57:	...`), or "".
 std::string PidOf(const std::string &line) {
-  static const std::regex kPid("^ *([0-9]+):.*");
+  static const absl::NoDestructor<std::regex> kPid("^ *([0-9]+):.*");
   std::smatch match;
-  return std::regex_match(line, match, kPid) ? match[1].str() : "";
+  return std::regex_match(line, match, *kPid) ? match[1].str() : "";
 }
 
 }  // namespace

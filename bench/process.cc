@@ -11,11 +11,14 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
@@ -37,8 +40,6 @@ constexpr int kExecFailedStatus = 127;
 constexpr int64_t kPollMicros = 10'000;
 // One second of kPollMicros polls.
 constexpr int kPollsPerSecond = static_cast<int>(1'000'000 / kPollMicros);
-// strtoull(3)'s base for the VmRSS value of /proc/PID/status (proc(5)).
-constexpr int kDecimalBase = 10;
 // IEC 80000-13: 1 KiB is 2^10 bytes, the unit /proc/PID/status gives VmRSS in
 // (kB).
 constexpr uint64_t kKiB = uint64_t{1} << 10;
@@ -131,7 +132,17 @@ uint64_t BenchRssBytes(pid_t pid) {
   if (!status.ok()) return 0;
   for (std::string_view line : absl::StrSplit(*status, '\n')) {
     if (absl::ConsumePrefix(&line, "VmRSS:")) {
-      return strtoull(std::string(line).c_str(), nullptr, kDecimalBase) * kKiB;
+      // proc(5): the name, then a tab and spaces, the number, " kB".
+      std::vector<std::string_view> fields =
+          absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
+      uint64_t kib = 0;
+      if (fields.empty() || !absl::SimpleAtoi(fields[0], &kib)) {
+        absl::FPrintF(stderr,
+                      "bench: no number in the VmRSS line of pid %d: %s\n",
+                      static_cast<int>(pid), line);
+        return 0;
+      }
+      return kib * kKiB;
     }
   }
   return 0;

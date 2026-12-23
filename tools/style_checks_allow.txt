@@ -18,11 +18,8 @@ bench/dcfs_bench.cc|StartDcfs|cert-err33-c|1
 bench/dcfs_bench.cc|WalkDir|capturing_mutating_lambda|1
 bench/dcfs_bench.cc|WalkDir|misc-no-recursion|1
 bench/dcfs_bench.cc|WriteMiB|status_dropped|2
-bench/dcfs_bench.cc|main|bugprone-unchecked-string-to-number-conversion|1
-bench/dcfs_bench.cc|main|cert-err34-c|1
-bench/dm_delay.cc|CreateDelayDevice|cert-err33-c|2
+bench/dm_delay.cc|CreateDelayDevice|cert-err33-c|1
 bench/dm_delay.cc|CreateDelayDevice|const_local_value|1
-bench/dm_delay.cc|Init|cert-err33-c|1
 bench/dm_delay.cc|OpenControl|const_local_value|1
 bench/process.cc|<file scope>|modernize-deprecated-headers|1
 bench/process.cc|BenchDcfsProcess::Start|status_dropped|1
@@ -624,7 +621,6 @@ tools/process_runner_test.cc|TEST|const_local_value|4
 bench/dcfs_bench.cc|ParseBenchFlags|char_pointer_string|1
 bench/dcfs_bench.cc|RegisterBenchmarks|char_pointer_string|2
 bench/dcfs_bench.cc|StartDcfs|char_pointer_string|1
-bench/dcfs_bench.cc|TakeFlag|char_pointer_string|3
 bench/dm_delay.cc|Check|char_pointer_string|1
 bench/dm_delay.cc|CreateDelayDevice|char_pointer_string|1
 bench/dm_delay.cc|Exists|char_pointer_string|1

@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -26,8 +27,9 @@ using ::testing::Not;
 
 // A short list: the probe's real one is in tools/toolchain_probe.bzl.
 const std::vector<std::string> &Tools() {
-  static const std::vector<std::string> kTools = {"clang", "ld.lld", "llvm-ar"};
-  return kTools;
+  static const absl::NoDestructor<std::vector<std::string>> kTools(
+      {"clang", "ld.lld", "llvm-ar"});
+  return *kTools;
 }
 
 // The fixture `name`; an empty one is not a fixture, so a test that reads one
@@ -45,6 +47,15 @@ TEST(ToolchainHermeticSelfCheckTest, TheFilterKeepsEveryProcessButTheWrappers) {
   std::string sample = Fixture("ld_debug_sample.txt");
   std::string expected = Fixture("ld_debug_expected.txt");
   EXPECT_EQ(FilterToolchainProcesses(sample), expected);
+}
+
+// A line with no pid in front of it belongs to no process, so none of the
+// wrappers' pids names it and it stays.
+TEST(ToolchainHermeticSelfCheckTest, ALineWithNoPidIsKept) {
+  EXPECT_EQ(FilterToolchainProcesses(
+                "noise without a pid\n  5:\tinitialize program: /usr/bin/sh\n"
+                "  5:\tthe shell's own line\n  6:\tanother process\n"),
+            "noise without a pid\n  6:\tanother process\n");
 }
 
 // Each library and program line is followed by what the resolver says of its

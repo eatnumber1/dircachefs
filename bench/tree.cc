@@ -4,10 +4,10 @@
 #include <fcntl.h>
 #include <sys/types.h>
 
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <string>
 
 #include "absl/status/status.h"
@@ -77,13 +77,13 @@ bool WriteFile(const FileDescriptor &rootfd, const std::string &rel) {
             fd.status().ToString().c_str());
     return false;
   }
-  char data[kBenchFileBytes];
-  memset(data, 'x', sizeof data);
-  absl::StatusOr<size_t> n = BackingWrite(*fd, data, sizeof data);
-  const bool ok = n.ok() && *n == sizeof data;
+  std::array<char, kBenchFileBytes> data{};
+  data.fill('x');
+  absl::StatusOr<size_t> n = BackingWrite(*fd, data.data(), data.size());
+  const bool ok = n.ok() && *n == data.size();
   if (!ok) {
     fprintf(stderr, "write %s: wrote %zu of %zu bytes: %s\n", rel.c_str(),
-            n.ok() ? *n : size_t{0}, sizeof data,
+            n.ok() ? *n : size_t{0}, data.size(),
             n.status().ToString().c_str());
   }
   return ok;

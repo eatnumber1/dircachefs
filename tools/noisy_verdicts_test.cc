@@ -259,6 +259,19 @@ TEST_F(NoisyVerdictsCommandTest, ItExitsTwoOnAMissingDirectory) {
   EXPECT_EQ(Command(absl::StrCat(logs_, "/absent")).exit_code, 2);
 }
 
+// A usage error: no argument at all, another flag, or one argument too many.
+TEST_F(NoisyVerdictsCommandTest, ItExitsTwoAndSaysUsageOnBadArguments) {
+  for (const std::vector<std::string> &arguments :
+       {std::vector<std::string>{}, std::vector<std::string>{"--other=x"},
+        std::vector<std::string>{absl::StrCat("--testlogs=", logs_), "x"}}) {
+    absl::StatusOr<ScriptOutcome> run =
+        RunScript(ScriptPathFromEnv("NOISY_VERDICTS"), arguments);
+    ASSERT_THAT(run, IsOk());
+    EXPECT_EQ(run->exit_code, 2);
+    EXPECT_THAT(run->output, HasSubstr("usage: noisy_verdicts"));
+  }
+}
+
 // The job runs the check after the report and fails on a difference, though
 // it still exits 0 when tests merely failed.
 TEST(NoisyJob, NoisyShRunsTheCheckAndFailsTheJobOnADifference) {

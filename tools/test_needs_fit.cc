@@ -6,11 +6,13 @@
 // Usage: test_needs_fit TEST_GRAPH TEST_NEEDS OUTPUT
 // (the XML of //tools:test_graph, which holds the manual tests too, the needs
 // file, and the file to write, one label on a line, sorted).
+#include <cstddef>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "tools/guest_test_graph.h"
@@ -44,12 +46,14 @@ std::optional<std::string> Slurp(const std::string &path) {
 }  // namespace
 
 int main(int argc, char **argv) {
+  // The one place argv gets a length: the rest of main indexes `args`.
+  std::vector<std::string_view> args(argv, argv + argc);
   if (argc != kArgumentCount) {
     std::cerr << "usage: test_needs_fit TEST_GRAPH TEST_NEEDS OUTPUT\n";
     return 2;
   }
-  auto graph = Slurp(argv[1]);
-  auto needs = Slurp(argv[kNeedsArgument]);
+  auto graph = Slurp(std::string(args[1]));
+  auto needs = Slurp(std::string(args[kNeedsArgument]));
   if (!graph || !needs) return 1;
   auto rules = dcfs::ReadGuestGraph(*graph);
   std::vector<dcfs::Refusal> problems;
@@ -57,7 +61,7 @@ int main(int argc, char **argv) {
       dcfs::WithVariantRows(rules, dcfs::ParseNeedRows(*needs, &problems));
   std::cerr << dcfs::Report(problems);
   if (!problems.empty()) return 1;
-  std::ofstream out(argv[kOutputArgument]);
+  std::ofstream out{std::string(args[kOutputArgument])};
   for (const std::string &label : dcfs::FitsAsItIs(rules, rows)) {
     out << label << "\n";
   }

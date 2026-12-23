@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
@@ -26,14 +27,20 @@
 #include "tools/process_runner.h"
 
 namespace dcfs {
+
+KernelKeyHost::~KernelKeyHost() = default;
+
 namespace {
 
 // The hex digits of a SHA-256 digest.
 constexpr size_t kDigestDigits = 64;
 
 // Every Bazel client goes through the gate (tools/agents/bazel_gate.py).
-const std::vector<std::string> kBazel = {"python3", "-I",
-                                         "tools/agents/bazel_gate.py", "bazel"};
+const std::vector<std::string> &BazelCommand() {
+  static const absl::NoDestructor<std::vector<std::string>> kBazel(
+      {"python3", "-I", "tools/agents/bazel_gate.py", "bazel"});
+  return *kBazel;
+}
 // The file that pins Bazel itself, hence the repository rules of its
 // bazel_tools. MODULE.bazel and its lock are not hashed whole: a change to a
 // dependency the kernels do not use would change the key and so rebuild them
@@ -44,8 +51,11 @@ constexpr std::string_view kNamedFiles[] = {".bazelversion"};
 // repository's rule loads from this repository. The Debian locks are not
 // listed: a lock reaches a repository's definition (a package's URL and
 // digest, a set's lock_content), and the kernels' definitions are hashed.
-const std::vector<std::string> kGitFiles = {"git", "ls-files",
-                                            "third_party/llvm"};
+const std::vector<std::string> &GitFilesCommand() {
+  static const absl::NoDestructor<std::vector<std::string>> kGitFiles(
+      {"git", "ls-files", "third_party/llvm"});
+  return *kGitFiles;
+}
 // The labels of the repository itself; the source query's `filter` keeps these
 // (the external repositories are pinned by their definitions).
 constexpr std::string_view kMainRepository = "//";
@@ -57,7 +67,7 @@ std::vector<std::string> Bazel(std::string_view command,
                                std::span<const std::string> flags,
                                std::vector<std::string> options,
                                std::string expression) {
-  std::vector<std::string> argv = kBazel;
+  std::vector<std::string> argv = BazelCommand();
   argv.emplace_back(command);
   argv.insert(argv.end(), flags.begin(), flags.end());
   argv.insert(argv.end(), options.begin(), options.end());
@@ -157,7 +167,7 @@ absl::StatusOr<std::string> ExternalDefinitions(KernelKeyHost &host,
   absl::btree_set<std::string> done;
   std::string definitions;
   while (!pending.empty()) {
-    std::vector<std::string> argv = kBazel;
+    std::vector<std::string> argv = BazelCommand();
     argv.insert(argv.end(), {"mod", "show_repo"});
     argv.insert(argv.end(), pending.begin(), pending.end());
     ASSIGN_OR_RETURN(std::string printed, host.Stdout(argv));
@@ -291,7 +301,7 @@ absl::StatusOr<std::string> KernelKey(const KernelKeyRequest &request,
   ASSIGN_OR_RETURN(std::string definitions,
                    ExternalDefinitions(host, external));
   ASSIGN_OR_RETURN(std::string definitions_digest, host.Sha256(definitions));
-  ASSIGN_OR_RETURN(std::string git, host.Stdout(kGitFiles));
+  ASSIGN_OR_RETURN(std::string git, host.Stdout(GitFilesCommand()));
 
   std::string stream;
   for (const std::string &key : action_keys) {

@@ -330,8 +330,10 @@ CiReply CiGateDouble::Cquery(std::string_view query_file) const {
   for (std::string_view label :
        absl::StrSplit(labels, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
     if (canned_.cquery_fails_for.contains(std::string(label))) {
-      return {.exit_code = kCqueryExit,
-              .err = "ERROR: cquery failed (stand-in)\n"};
+      reply.out.clear();
+      reply.exit_code = kCqueryExit;
+      reply.err = "ERROR: cquery failed (stand-in)\n";
+      return reply;
     }
     if (canned_.incompatible.contains(std::string(label))) {
       absl::StrAppend(&reply.out, "\n");

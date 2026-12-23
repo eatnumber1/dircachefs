@@ -115,7 +115,8 @@ std::vector<WireField> ParseMessage(std::string_view data, bool &complete) {
     std::optional<uint64_t> tag = ReadVarint(data);
     if (!tag || !ReadField(*tag, data, fields)) {
       complete = false;
-      return {};
+      fields.clear();
+      return fields;
     }
   }
   return fields;

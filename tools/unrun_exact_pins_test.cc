@@ -87,8 +87,9 @@ std::vector<std::pair<std::string, bool>> CiWords(std::string_view ci,
     for (size_t at = line.find(lead); at != std::string_view::npos;
          at = line.find(lead, at + 1)) {
       size_t end = at + lead.size();
-      while (end < line.size() && (absl::ascii_isalnum(line[end]) ||
-                                   absl::StrContains("_/:.-", line[end]))) {
+      while (end < line.size() &&
+             (absl::ascii_isalnum(static_cast<unsigned char>(line[end])) ||
+              absl::StrContains("_/:.-", line[end]))) {
         ++end;
       }
       words.emplace_back(

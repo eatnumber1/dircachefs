@@ -10,10 +10,12 @@
 
 #include <fcntl.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -54,6 +56,8 @@ absl::StatusOr<std::string> ReadBazelrc(std::string_view home) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
+  // The one place argv gets a length: the rest of main indexes `args`.
+  std::vector<std::string_view> args(argv, argv + argc);
   if (argc < kWithTarget || argc > kWithShard) {
     absl::FPrintF(stderr, "%s", kUsage);
     return kNoFetch;
@@ -81,15 +85,15 @@ int main(int argc, char **argv) {
   std::optional<int64_t> shard;
   if (argc == kWithShard) {
     int64_t number = 0;
-    if (!absl::SimpleAtoi(argv[kShardArgument], &number)) {
+    if (!absl::SimpleAtoi(args[kShardArgument], &number)) {
       absl::FPrintF(stderr, "%s", kUsage);
       return kNoFetch;
     }
     shard = number;
   }
   absl::StatusOr<std::string> contents = dcfs::FetchTestFile(
-      service, argv[1], argv[2],
-      argc >= kWithFile ? argv[kFileArgument] : "test.log", shard);
+      service, args[1], args[2],
+      argc >= kWithFile ? args[kFileArgument] : "test.log", shard);
   if (!contents.ok()) {
     absl::FPrintF(stderr, "buildbuddy_log: %s\n", contents.status().ToString());
     return kFetchFailed;

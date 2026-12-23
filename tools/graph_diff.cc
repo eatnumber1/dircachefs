@@ -527,7 +527,7 @@ constexpr std::string_view kTimeouts[] = {"short", "moderate", "long",
 
 // The place of `value` in `order`; a value not in it is past the end.
 size_t Rank(std::span<const std::string_view> order, std::string_view value) {
-  return std::ranges::find(order, value) - order.begin();
+  return static_cast<size_t>(std::ranges::find(order, value) - order.begin());
 }
 
 void Add(std::vector<GraphFinding> &findings, const std::string &label,

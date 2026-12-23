@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
@@ -36,15 +37,19 @@ using ::testing::Ne;
 using ::testing::Not;
 
 // What the checkout of a test holds, by path.
-const std::vector<std::pair<std::string, std::string>> kFiles = {
-    {"a/b", "alpha"},
-    {"c.txt", "gamma"},
-    {"MODULE.bazel", "m"},
-    {"MODULE.bazel.lock", "l"},
-    {".bazelversion", "v"},
-    {"third_party/llvm/x", "x"},
-    {"third_party/debian/y.lock", "y"},
-};
+using CheckoutFiles = std::vector<std::pair<std::string, std::string>>;
+const CheckoutFiles &Files() {
+  static const absl::NoDestructor<CheckoutFiles> kFiles(CheckoutFiles{
+      {"a/b", "alpha"},
+      {"c.txt", "gamma"},
+      {"MODULE.bazel", "m"},
+      {"MODULE.bazel.lock", "l"},
+      {".bazelversion", "v"},
+      {"third_party/llvm/x", "x"},
+      {"third_party/debian/y.lock", "y"},
+  });
+  return *kFiles;
+}
 
 // The key of the checkout above, answers below, no flags: sha256sum of the
 // lines the header describes (action keys; each source file's digest and path;
@@ -140,7 +145,7 @@ class CiKernelKeyTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(workspace_, ScriptNewDirectory("checkout"));
-    for (const auto &[path, contents] : kFiles) Write(path, contents);
+    for (const auto &[path, contents] : Files()) Write(path, contents);
     request_.workspace = workspace_;
     request_.targets = {"//third_party/linux:a", "//third_party/linux:b"};
   }

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
@@ -78,9 +79,12 @@ bool HasFlag(std::string_view line, std::string_view flag) {
   for (std::size_t at = line.find(flag); at != std::string_view::npos;
        at = line.find(flag, at + 1)) {
     std::size_t end = at + flag.size();
-    bool starts = at == 0 || absl::ascii_isspace(line[at - 1]) ||
-                  absl::StrContains("'\"", line[at - 1]);
-    bool ends = end == line.size() || absl::ascii_isspace(line[end]) ||
+    bool starts =
+        at == 0 ||
+        absl::ascii_isspace(static_cast<unsigned char>(line[at - 1])) ||
+        absl::StrContains("'\"", line[at - 1]);
+    bool ends = end == line.size() ||
+                absl::ascii_isspace(static_cast<unsigned char>(line[end])) ||
                 absl::StrContains("'\"", line[end]);
     if (starts && ends) return true;
   }
@@ -94,8 +98,9 @@ std::vector<std::string_view> TagsOf(std::string_view line) {
   for (std::size_t at = line.find(kLead); at != std::string_view::npos;
        at = line.find(kLead, at + 1)) {
     std::size_t end = at + kLead.size();
-    while (end < line.size() && (absl::ascii_isalnum(line[end]) ||
-                                 absl::StrContains("_/:.-", line[end]))) {
+    while (end < line.size() &&
+           (absl::ascii_isalnum(static_cast<unsigned char>(line[end])) ||
+            absl::StrContains("_/:.-", line[end]))) {
       ++end;
     }
     std::string_view tag =
@@ -209,13 +214,17 @@ std::vector<std::string> Problems(
   return problems;
 }
 
-const std::vector<std::string> kUnitRoots = {"//test/qemu:daily_manual_tests"};
+const std::vector<std::string> &UnitRoots() {
+  static const absl::NoDestructor<std::vector<std::string>> kUnitRoots(
+      {"//test/qemu:daily_manual_tests"});
+  return *kUnitRoots;
+}
 
 std::vector<std::string> Check(
     const absl::btree_map<std::string, GuestRule> &rules,
     const absl::btree_map<std::string, std::string> &rows,
     std::string_view ci) {
-  return Problems(rules, rows, ci, kUnitRoots);
+  return Problems(rules, rows, ci, UnitRoots());
 }
 
 GuestRule Rule(std::string_view kind, std::vector<std::string> tags,

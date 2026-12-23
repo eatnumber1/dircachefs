@@ -10,6 +10,7 @@
 // -U0`, Git's myers algorithm), and a namespace is retired when no file of
 // HEAD declares it. Exit status 2 is a usage error or a git that failed.
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -140,7 +141,10 @@ absl::Status Run(const std::vector<std::string> &arguments) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  absl::Status done = Run(std::vector<std::string>(argv + 1, argv + argc));
+  // The one place argv gets a length: the rest of main indexes `args`.
+  std::vector<std::string_view> args(argv, argv + argc);
+  absl::Status done =
+      Run(std::vector<std::string>(args.begin() + 1, args.end()));
   if (done.ok()) return 0;
   absl::FPrintF(stderr, "unchanged_lines: %s\n", done.ToString());
   return kNoVerdict;

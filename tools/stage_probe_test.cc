@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
@@ -75,19 +76,21 @@ absl::Status Wait(std::string_view ready, std::string_view hold) {
 // does not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
+  // The one place argv gets a length: the rest of main indexes `args`.
+  std::vector<std::string_view> args(argv, argv + argc);
   if (argc < 2) return 2;
-  if (!dcfs::Write(argv[1], argv[0], argc).ok()) return 2;
+  if (!dcfs::Write(args[1], args[0], argc).ok()) return 2;
   // At "wait" the arguments after it are the fifos: the program runs on only
   // by a signal's leave.
   constexpr int kWaiting = 5;  // the program, report, "wait", ready, hold
   constexpr int kMode = 2;
   constexpr int kReady = 3;
   constexpr int kHold = 4;
-  if (argc == kWaiting && std::string_view(argv[kMode]) == "wait") {
-    return dcfs::Wait(argv[kReady], argv[kHold]).ok() ? 0 : 2;
+  if (argc == kWaiting && std::string_view(args[kMode]) == "wait") {
+    return dcfs::Wait(args[kReady], args[kHold]).ok() ? 0 : 2;
   }
   int code = 0;
-  if (argc > 2 && !absl::SimpleAtoi(argv[2], &code)) return 2;
+  if (argc > 2 && !absl::SimpleAtoi(args[2], &code)) return 2;
   if (code < 0) {
     dcfs::syscalls::kill(dcfs::syscalls::getpid(), -code).IgnoreError();
   }

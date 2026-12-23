@@ -116,7 +116,9 @@ absl::btree_set<std::string> Needy(
 
 uint32_t NameHash(std::string_view name) {
   uint32_t h = 0;
-  for (unsigned char byte : name) h = (h * kHashMultiplier) + byte;
+  for (char c : name) {
+    h = (h * kHashMultiplier) + static_cast<unsigned char>(c);
+  }
   return h;
 }
 

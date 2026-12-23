@@ -119,8 +119,8 @@ constexpr auto kKeywords = std::to_array<std::string_view>(
 
 // Whether `token` is a name: an identifier that is no keyword.
 bool IsName(std::string_view token) {
-  return !absl::ascii_isdigit(token[0]) && IsIdentifierChar(token[0]) &&
-         !absl::c_linear_search(kKeywords, token);
+  return !absl::ascii_isdigit(static_cast<unsigned char>(token[0])) &&
+         IsIdentifierChar(token[0]) && !absl::c_linear_search(kKeywords, token);
 }
 
 // The end of the word, number or literal that starts at `at` in `line`.

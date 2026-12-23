@@ -1000,7 +1000,7 @@ TEST(DiffTestGraphs, AnEnvOfTooManyCombinationsThatChangedIsAFinding) {
   constexpr int kSelects = 8;
   auto env = [](const std::string &value) {
     std::vector<std::vector<std::string>> elements(kSelects);
-    for (int i = 0; i < kSelects; ++i) {
+    for (size_t i = 0; i < kSelects; ++i) {
       elements[i] = {DictEntry(absl::StrCat("//a:c", i, "x"), {{"K", value}}),
                      DictEntry(absl::StrCat("//a:c", i, "y"), {}),
                      DictEntry(kDefault, {})};
@@ -1256,7 +1256,7 @@ TEST(DiffTestGraphs, ASelectWithNoDefaultGivesNothingWhereNoConditionHolds) {
 std::string ManySelects(const std::string &name, bool lacking = false) {
   constexpr int kSelects = 8;
   std::vector<std::vector<std::string>> elements(kSelects);
-  for (int i = 0; i < kSelects; ++i) {
+  for (size_t i = 0; i < kSelects; ++i) {
     elements[i] = {Entry(absl::StrCat("//a:c", i, "x"),
                          i == 0 && !lacking ? std::vector<std::string>{"//a:x"}
                                             : std::vector<std::string>{}),

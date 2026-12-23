@@ -29,7 +29,8 @@ class KernelKeyHost {
   KernelKeyHost &operator=(const KernelKeyHost &) = default;
   KernelKeyHost(KernelKeyHost &&) = default;
   KernelKeyHost &operator=(KernelKeyHost &&) = default;
-  virtual ~KernelKeyHost() = default;
+  // Out of line, in ci_kernel_key.cc, so that the vtable is emitted once.
+  virtual ~KernelKeyHost();
   virtual absl::StatusOr<std::string> Stdout(
       std::span<const std::string> argv) = 0;
   // The 64 lowercase hex digits of the SHA-256 digest of `bytes`, as

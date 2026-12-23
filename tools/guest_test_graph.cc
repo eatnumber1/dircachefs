@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
@@ -441,8 +442,8 @@ std::vector<std::string> GuestOwnFiles(
   absl::btree_set<std::string> seen;
   std::vector<std::string> files =
       LinkedFiles(rules, std::move(pending), &seen);
-  if (!seen.empty()) return files;
-  return ScriptFiles(label, test, root, problems);
+  if (seen.empty()) files = ScriptFiles(label, test, root, problems);
+  return files;
 }
 
 namespace {
@@ -540,10 +541,10 @@ std::vector<std::string> GuestReads(const fs::path &path, const fs::path &root,
   };
   std::string key = absl::StrCat(path.string(), "\4", root.string(), "\4",
                                  SwitchesKey(switches));
-  static absl::Mutex mutex;
+  static absl::NoDestructor<absl::Mutex> mutex;
   static auto *const kMemo = new absl::flat_hash_map<std::string, Entry>();
   {
-    absl::MutexLock lock(mutex);
+    absl::MutexLock lock(*mutex);
     if (auto found = kMemo->find(key);
         found != kMemo->end() && found->second.text == text) {
       return found->second.reads;
@@ -551,7 +552,7 @@ std::vector<std::string> GuestReads(const fs::path &path, const fs::path &root,
   }
   std::vector<std::string> reads = ReadsOfText(
       text, IsCxx(path), path.lexically_relative(root).string(), switches);
-  absl::MutexLock lock(mutex);
+  absl::MutexLock lock(*mutex);
   (*kMemo)[key] = Entry{.text = std::move(text), .reads = reads};
   return reads;
 }

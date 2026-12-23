@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
@@ -33,8 +34,9 @@ TEST(ToolchainHermeticTest, TheProbeOfTheToolchainIsHermetic) {
 
 // The tools a probe built by Probe() must have run and have records of.
 const std::vector<std::string> &Tools() {
-  static const std::vector<std::string> kTools = {"clang", "ld.lld", "llvm-ar"};
-  return kTools;
+  static const absl::NoDestructor<std::vector<std::string>> kTools(
+      {"clang", "ld.lld", "llvm-ar"});
+  return *kTools;
 }
 
 constexpr std::string_view kRoots =

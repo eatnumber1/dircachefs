@@ -1181,6 +1181,7 @@ cc_library(
     srcs = ["ci_kernel_key.cc"],
     hdrs = ["ci_kernel_key.h"],
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":process_runner",
         "//dcfs:subprocess",
@@ -1213,6 +1214,7 @@ cc_test(
     data = ["//test/env:busybox"],
     env = {"BUSYBOX": "$(rootpath //test/env:busybox)"},
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":ci_kernel_key_lib",
         ":script_test",
@@ -1704,6 +1706,7 @@ cc_binary(
     testonly = True,
     srcs = ["shard.cc"],
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
     ],
@@ -2013,6 +2016,7 @@ cc_library(
     hdrs = ["toolchain_hermetic.h"],
     testonly = True,
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
@@ -2043,6 +2047,7 @@ cc_test(
     },
     deps = [
         ":toolchain_hermetic",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -2065,6 +2070,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":toolchain_hermetic",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -2313,6 +2319,7 @@ cc_library(
     name = "verdict_lines",
     srcs = ["verdict_lines.cc"],
     hdrs = ["verdict_lines.h"],
+    deps = ["@absl//absl/base:no_destructor"],
 )
 
 cc_test(
@@ -2334,6 +2341,7 @@ cc_library(
     srcs = ["noisy_verdicts.cc"],
     hdrs = ["noisy_verdicts.h"],
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":verdict_lines",
         "//dcfs/testonly:files",
@@ -2406,6 +2414,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
@@ -2472,6 +2481,39 @@ cc_test(
         ":noisy_verdicts_lib",
         ":script_test",
         "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# bench/process.h's reading of a daemon's resident set (BM_Memory's figures).
+cc_test(
+    name = "bench_process_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["bench_process_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bench:bench_lib",
+        "//dcfs:syscalls",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The command line of bench/dcfs_bench: a number that is not one is a usage
+# error before anything is made or mounted.
+cc_test(
+    name = "dcfs_bench_args_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["dcfs_bench_args_test.cc"],
+    data = ["//bench:dcfs_bench"],
+    env = {"DCFS_BENCH": "$(rootpath //bench:dcfs_bench)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -3040,6 +3082,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":test_environment",
         "@absl//absl/algorithm:container",
@@ -3270,6 +3313,7 @@ cc_library(
     hdrs = ["guest_test_graph.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
@@ -3676,6 +3720,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":guest_test_graph",
         ":refusal",
@@ -3702,6 +3747,7 @@ cc_test(
 # the processes.
 cc_library(
     name = "command_runner",
+    srcs = ["command_runner.cc"],
     hdrs = ["command_runner.h"],
     visibility = ["//test/qemu:__pkg__"],
     deps = ["@absl//absl/status:statusor"],
@@ -4369,6 +4415,7 @@ cc_test(
         ":graph_diff",
         ":test_environment",
         "//dcfs/testonly:files",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@googletest//:gtest_main",

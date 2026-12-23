@@ -14,7 +14,10 @@ tree_files()
 cc_library(
     name = "bench_lib",
     testonly = 1,
-    visibility = ["//dcfs:__pkg__"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//tools:__pkg__",
+    ],
     srcs = [
         "dm_delay.cc",
         "process.cc",
@@ -30,9 +33,11 @@ cc_library(
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -49,8 +54,12 @@ cc_binary(
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools:__pkg__",
+    ],
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":bench_lib",
         "//dcfs:syscalls",
@@ -58,6 +67,7 @@ cc_binary(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@google_benchmark//:benchmark",
     ],
 )

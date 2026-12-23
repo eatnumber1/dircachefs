@@ -31,19 +31,22 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "bench/dm_delay.h"
 #include "bench/process.h"
 #include "bench/tree.h"
@@ -62,8 +65,6 @@ constexpr int kDropCachesAll = 3;
 // ~022 = 0755, 0666 & ~022 = 0644).
 constexpr mode_t kDirMode = 0755;
 constexpr mode_t kFileMode = 0644;
-// The base the decimal flags are read in (strtoull(3)).
-constexpr int kDecimalBase = 10;
 // chosen: a prime above the 16 inodes of an ext4 block (see Stride).
 constexpr uint64_t kFirstStride = 97;
 // chosen: one page, far more than kBenchFileBytes.
@@ -102,16 +103,33 @@ struct Config {
   // Extra flags for the daemons SetupBench starts (--dcfs_flags=--v=2,...).
   std::vector<std::string> dcfs_flags;
 };
-Config cfg;
+// The run's settings, targets and daemons: function-local statics that are
+// never destroyed, so the file has no global constructor or exit-time
+// destructor (Google style, "Static and global variables").
+Config &Cfg() {
+  static absl::NoDestructor<Config> cfg;
+  return *cfg;
+}
 
 struct Target {
   std::string name;
   std::string root;  // where the operations run
   uint64_t entries;
 };
-std::vector<Target> targets;
-std::vector<std::unique_ptr<BenchDcfsProcess>> bench_daemons;
-absl::btree_map<std::string, BenchDcfsProcess *> by_name;
+std::vector<Target> &Targets() {
+  static absl::NoDestructor<std::vector<Target>> targets;
+  return *targets;
+}
+std::vector<std::unique_ptr<BenchDcfsProcess>> &BenchDaemons() {
+  static absl::NoDestructor<std::vector<std::unique_ptr<BenchDcfsProcess>>>
+      bench_daemons;
+  return *bench_daemons;
+}
+absl::btree_map<std::string, BenchDcfsProcess *> &ByName() {
+  static absl::NoDestructor<absl::btree_map<std::string, BenchDcfsProcess *>>
+      by_name;
+  return *by_name;
+}
 
 uint64_t Stride(uint64_t n) {
   // Coprime to n, larger than an inode block's worth of entries (a 4 KiB
@@ -174,22 +192,22 @@ uint64_t Walk(const std::string &root) {
 bool StartDcfs(const std::string &name, const std::string &src,
                const std::vector<std::string> &flags, bool fresh_db = true) {
   auto d = std::make_unique<BenchDcfsProcess>();
-  std::string mnt = cfg.mnt_dir + "/" + name;
-  std::string db = cfg.cache_dir + "/" + name + ".db";
+  std::string mnt = Cfg().mnt_dir + "/" + name;
+  std::string db = Cfg().cache_dir + "/" + name + ".db";
   if (fresh_db) {
     for (const char *suffix : {"", "-wal", "-shm"}) {
       BackingUnlinkat(DirFd::Cwd(), db + suffix, 0).IgnoreError();
     }
   }
   BackingMkdirat(DirFd::Cwd(), mnt, kDirMode).IgnoreError();
-  if (!d->Start(cfg.dcfs, src, db, mnt, flags) ||
+  if (!d->Start(Cfg().dcfs, src, db, mnt, flags) ||
       !d->WaitMounted(kMountTimeoutSec)) {
     fprintf(stderr, "dcfs %s did not mount (see /tmp/dcfs-bench.log)\n",
             name.c_str());
     return false;
   }
-  by_name[name] = d.get();
-  bench_daemons.push_back(std::move(d));
+  ByName()[name] = d.get();
+  BenchDaemons().push_back(std::move(d));
   return true;
 }
 
@@ -219,13 +237,15 @@ bool SetupBench() {
     uint64_t entries;
   };
   std::vector<Backing> backings = {
-      {.prefix = "", .src = cfg.src, .entries = cfg.entries}};
-  if (!cfg.slow_src.empty()) {
-    backings.push_back(
-        {.prefix = "slow_", .src = cfg.slow_src, .entries = cfg.slow_entries});
+      {.prefix = "", .src = Cfg().src, .entries = Cfg().entries}};
+  if (!Cfg().slow_src.empty()) {
+    backings.push_back({.prefix = "slow_",
+                        .src = Cfg().slow_src,
+                        .entries = Cfg().slow_entries});
   }
+  std::vector<Target> &targets = Targets();
   for (const auto &b : backings) {
-    uint64_t big = std::min(cfg.big, b.entries);
+    uint64_t big = std::min(Cfg().big, b.entries);
     if (!MakeBenchTree(b.src, b.entries, big) || !MakeWriteFiles(b.src)) {
       return false;
     }
@@ -233,8 +253,8 @@ bool SetupBench() {
     targets.push_back(
         {.name = b.prefix + "backing", .root = b.src, .entries = b.entries});
     std::string name = b.prefix + "dcfs";
-    if (!StartDcfs(name, b.src, cfg.dcfs_flags)) return false;
-    std::string mnt = cfg.mnt_dir + "/" + name;
+    if (!StartDcfs(name, b.src, Cfg().dcfs_flags)) return false;
+    std::string mnt = Cfg().mnt_dir + "/" + name;
     Walk(mnt);  // warm: dcfs's database now has every entry.
     targets.push_back({.name = name, .root = mnt, .entries = b.entries});
   }
@@ -366,15 +386,15 @@ void BM_SetidWrite(benchmark::State &state, const Target *t) {
 // -- whole-daemon cases --------------------------------------------------
 
 // Time from exec to the first stat served, on the warm database of the
-// "dcfs" instance (cfg.entries entries).
+// "dcfs" instance (Cfg().entries entries).
 void BM_Startup(benchmark::State &state) {
-  BenchDcfsProcess *d = by_name["dcfs"];
-  std::string db = cfg.cache_dir + "/dcfs.db";
+  BenchDcfsProcess *d = ByName()["dcfs"];
+  std::string db = Cfg().cache_dir + "/dcfs.db";
   std::string mnt = d->mnt();
   d->Stop();
   for (auto _ : state) {
     BenchDcfsProcess p;
-    bool ok = p.Start(cfg.dcfs, cfg.src, db, mnt, {}) &&
+    bool ok = p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&
               p.WaitMounted(kStartupTimeoutSec) &&
               BackingFstatat(DirFd::Cwd(), mnt + "/" + BenchDeepPath()).ok();
     state.PauseTiming();
@@ -385,25 +405,25 @@ void BM_Startup(benchmark::State &state) {
       return;
     }
   }
-  state.counters["entries"] = static_cast<double>(cfg.entries);
+  state.counters["entries"] = static_cast<double>(Cfg().entries);
 }
 
 // Time to restart after SIGKILL with `dirty` mutations not yet synced.
 void BM_Recovery(benchmark::State &state) {
-  std::string mnt = cfg.mnt_dir + "/recovery";
-  std::string db = cfg.cache_dir + "/recovery.db";
+  std::string mnt = Cfg().mnt_dir + "/recovery";
+  std::string db = Cfg().cache_dir + "/recovery.db";
   BackingMkdirat(DirFd::Cwd(), mnt, kDirMode).IgnoreError();
   BackingUnlinkat(DirFd::Cwd(), db, 0).IgnoreError();
   int round = 0;
   for (auto _ : state) {
     state.PauseTiming();
     BenchDcfsProcess p;
-    bool ok = p.Start(cfg.dcfs, cfg.src, db, mnt, {}) &&
+    bool ok = p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&
               p.WaitMounted(kStartupTimeoutSec);
     if (ok) {
       std::string dir = mnt + "/recovery" + absl::StrCat(round++);
       ok = BackingMkdirat(DirFd::Cwd(), dir, kDirMode).ok();
-      for (uint64_t i = 0; ok && i < cfg.dirty; ++i) {
+      for (uint64_t i = 0; ok && i < Cfg().dirty; ++i) {
         ok = BackingOpenat(DirFd::Cwd(), dir + "/f" + absl::StrCat(i),
                            O_WRONLY | O_CREAT, kFileMode)
                  .ok();
@@ -412,7 +432,7 @@ void BM_Recovery(benchmark::State &state) {
     p.Crash();
     state.ResumeTiming();
     BenchDcfsProcess q;
-    ok = ok && q.Start(cfg.dcfs, cfg.src, db, mnt, {}) &&
+    ok = ok && q.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&
          q.WaitMounted(kRecoveryTimeoutSec) &&
          BackingFstatat(DirFd::Cwd(), mnt).ok();
     state.PauseTiming();
@@ -423,19 +443,23 @@ void BM_Recovery(benchmark::State &state) {
       return;
     }
   }
-  state.counters["dirty"] = static_cast<double>(cfg.dirty);
+  state.counters["dirty"] = static_cast<double>(Cfg().dirty);
 }
 
 // Memory: RSS after `find`, and after the kernel drops its inode cache.
 void BM_Memory(benchmark::State &state) {
   for (auto _ : state) {
     state.PauseTiming();
-    if (!StartDcfs("memory", cfg.src, {})) {
+    if (!StartDcfs("memory", Cfg().src, {})) {
       state.SkipWithError("mount failed");
       return;
     }
-    BenchDcfsProcess *d = by_name["memory"];
+    BenchDcfsProcess *d = ByName()["memory"];
     uint64_t rss0 = BenchRssBytes(d->pid());
+    if (rss0 == 0) {
+      state.SkipWithError("no resident set for the daemon (VmRSS)");
+      return;
+    }
     state.ResumeTiming();
     uint64_t found = Walk(d->mnt());
     state.PauseTiming();
@@ -473,11 +497,11 @@ void RegisterBenchmarks() {
       {.name = "SetidWrite", .fn = BM_SetidWrite, .full_iterations = 0},
   };
   for (const Case &c : cases) {
-    for (const Target &t : targets) {
+    for (const Target &t : Targets()) {
       auto *b = benchmark::RegisterBenchmark(std::string(c.name) + "/" + t.name,
                                              c.fn, &t);
       b->Unit(benchmark::kMicrosecond);
-      if (cfg.smoke) {
+      if (Cfg().smoke) {
         b->Iterations(1);
       } else if (c.full_iterations != 0) {
         b->Iterations(c.full_iterations);
@@ -486,92 +510,146 @@ void RegisterBenchmarks() {
   }
   auto whole = [](const char *name, void (*fn)(benchmark::State &), int n) {
     auto *b = benchmark::RegisterBenchmark(name, fn);
-    b->Unit(benchmark::kMillisecond)->Iterations(cfg.smoke ? 1 : n);
+    b->Unit(benchmark::kMillisecond)->Iterations(Cfg().smoke ? 1 : n);
   };
   whole("Startup", BM_Startup, kWholeDaemonRuns);
   whole("Recovery", BM_Recovery, kWholeDaemonRuns);
   whole("Memory", BM_Memory, 1);
 }
 
+// Reads `text` as a decimal number into `*value`; says what `what` was and
+// what it held, on standard error, when it is not one.
+template <typename T>
+bool ReadNumber(std::string_view what, std::string_view text, T *value) {
+  if (absl::SimpleAtoi(text, value)) return true;
+  absl::FPrintF(stderr, "dcfs_bench: %s is %s, not a number that fits\n", what,
+                text);
+  return false;
+}
+
 // Removes `--name=value` flags this file owns from argv; true if `name`
 // matched.
-bool TakeFlag(const char *arg, const char *name, std::string *value) {
-  size_t n = strlen(name);
-  if (strncmp(arg, "--", 2) != 0 || strncmp(arg + 2, name, n) != 0) {
+bool TakeFlag(std::string_view arg, std::string_view name, std::string *value) {
+  if (!absl::ConsumePrefix(&arg, "--") || !absl::ConsumePrefix(&arg, name)) {
     return false;
   }
-  const char *rest = arg + 2 + n;  // what follows "--name"
-  if (*rest == '=') {
-    *value = rest + 1;
+  // `arg` is what follows "--name".
+  if (absl::ConsumePrefix(&arg, "=")) {
+    *value = arg;
     return true;
   }
-  if (*rest == '\0') {
+  if (arg.empty()) {
     value->clear();
     return true;
   }
   return false;
 }
 
-void ParseBenchFlags(int *argc, char **argv) {
+// The exit status of a number that is not one.
+constexpr int kUsageStatus = 2;
+
+// What TakeNumberFlag did with one argument.
+enum class Taken { kNotOurs, kTaken, kBad };
+
+// The `--name=value` flags that hold text.
+bool TakeTextFlag(std::string_view arg) {
+  std::string v;
+  if (TakeFlag(arg, "dcfs", &v)) {
+    Cfg().dcfs = v;
+  } else if (TakeFlag(arg, "src", &v)) {
+    Cfg().src = v;
+  } else if (TakeFlag(arg, "slow_src", &v)) {
+    Cfg().slow_src = v;
+  } else if (TakeFlag(arg, "mnt_dir", &v)) {
+    Cfg().mnt_dir = v;
+  } else if (TakeFlag(arg, "cache_dir", &v)) {
+    Cfg().cache_dir = v;
+  } else if (TakeFlag(arg, "dcfs_flags", &v)) {
+    Cfg().dcfs_flags = absl::StrSplit(v, ',', absl::SkipEmpty());
+  } else if (TakeFlag(arg, "smoke", &v)) {
+    Cfg().smoke = true;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+// The `--name=N` flags that hold a number.
+Taken TakeNumberFlag(std::string_view arg) {
+  struct NumberFlag {
+    std::string_view name;
+    uint64_t *field;
+  };
+  NumberFlag flags[] = {{.name = "entries", .field = &Cfg().entries},
+                        {.name = "slow_entries", .field = &Cfg().slow_entries},
+                        {.name = "big", .field = &Cfg().big},
+                        {.name = "dirty", .field = &Cfg().dirty}};
+  for (const NumberFlag &flag : flags) {
+    std::string v;
+    if (!TakeFlag(arg, flag.name, &v)) continue;
+    return ReadNumber(absl::StrCat("--", flag.name), v, flag.field)
+               ? Taken::kTaken
+               : Taken::kBad;
+  }
+  return Taken::kNotOurs;
+}
+
+// Removes the flags this file owns from argv; false (after saying why) for a
+// number that is not one.
+bool ParseBenchFlags(int *argc, char **argv) {
   int out = 1;
   for (int i = 1; i < *argc; ++i) {
-    std::string v;
-    if (TakeFlag(argv[i], "dcfs", &v)) {
-      cfg.dcfs = v;
-    } else if (TakeFlag(argv[i], "src", &v)) {
-      cfg.src = v;
-    } else if (TakeFlag(argv[i], "slow_src", &v)) {
-      cfg.slow_src = v;
-    } else if (TakeFlag(argv[i], "mnt_dir", &v)) {
-      cfg.mnt_dir = v;
-    } else if (TakeFlag(argv[i], "cache_dir", &v)) {
-      cfg.cache_dir = v;
-    } else if (TakeFlag(argv[i], "entries", &v)) {
-      cfg.entries = strtoull(v.c_str(), nullptr, kDecimalBase);
-    } else if (TakeFlag(argv[i], "slow_entries", &v)) {
-      cfg.slow_entries = strtoull(v.c_str(), nullptr, kDecimalBase);
-    } else if (TakeFlag(argv[i], "big", &v)) {
-      cfg.big = strtoull(v.c_str(), nullptr, kDecimalBase);
-    } else if (TakeFlag(argv[i], "dirty", &v)) {
-      cfg.dirty = strtoull(v.c_str(), nullptr, kDecimalBase);
-    } else if (TakeFlag(argv[i], "dcfs_flags", &v)) {
-      cfg.dcfs_flags = absl::StrSplit(v, ',', absl::SkipEmpty());
-    } else if (TakeFlag(argv[i], "smoke", &v)) {
-      cfg.smoke = true;
-    } else {
-      argv[out++] = argv[i];
-    }
+    if (TakeTextFlag(argv[i])) continue;
+    Taken taken = TakeNumberFlag(argv[i]);
+    if (taken == Taken::kBad) return false;
+    if (taken == Taken::kNotOurs) argv[out++] = argv[i];
   }
   *argc = out;
+  return true;
+}
+
+// The helper subcommands: argv[0], the subcommand, then three arguments:
+// "mktree ROOT ENTRIES BIG" and "dm-delay NAME DEV MS". The exit status when
+// argv is one, else nothing.
+std::optional<int> RunHelper(const std::vector<std::string_view> &argv) {
+  constexpr int kHelperArgc = 5;
+  constexpr int kHelperFirstArg = 2;   // ROOT, or NAME
+  constexpr int kHelperSecondArg = 3;  // ENTRIES, or DEV
+  constexpr int kHelperThirdArg = 4;   // BIG, or MS
+  if (argv.size() != kHelperArgc) return std::nullopt;
+  if (argv[1] == "mktree") {
+    uint64_t entries = 0;
+    uint64_t big = 0;
+    if (!ReadNumber("mktree ENTRIES", argv[kHelperSecondArg], &entries) ||
+        !ReadNumber("mktree BIG", argv[kHelperThirdArg], &big)) {
+      return kUsageStatus;
+    }
+    return MakeBenchTree(std::string(argv[kHelperFirstArg]), entries, big) ? 0
+                                                                           : 1;
+  }
+  if (argv[1] == "dm-delay") {
+    int delay_ms = 0;
+    if (!ReadNumber("dm-delay MS", argv[kHelperThirdArg], &delay_ms)) {
+      return kUsageStatus;
+    }
+    std::string node =
+        CreateDelayDevice(std::string(argv[kHelperFirstArg]),
+                          std::string(argv[kHelperSecondArg]), delay_ms);
+    if (node.empty()) return 1;
+    printf("%s\n", node.c_str());
+    return 0;
+  }
+  return std::nullopt;
 }
 
 }  // namespace
 }  // namespace dcfs
 
 int main(int argc, char **argv) {
-  // The helpers are argv[0], the subcommand argv[1], then three arguments:
-  // "mktree ROOT ENTRIES BIG" and "dm-delay NAME DEV MS".
-  constexpr int kHelperArgc = 5;
-  constexpr int kHelperFirstArg = 2;   // ROOT, or NAME
-  constexpr int kHelperSecondArg = 3;  // ENTRIES, or DEV
-  constexpr int kHelperThirdArg = 4;   // BIG, or MS
-  if (argc == kHelperArgc && strcmp(argv[1], "mktree") == 0) {
-    return dcfs::MakeBenchTree(
-               argv[kHelperFirstArg],
-               strtoull(argv[kHelperSecondArg], nullptr, dcfs::kDecimalBase),
-               strtoull(argv[kHelperThirdArg], nullptr, dcfs::kDecimalBase))
-               ? 0
-               : 1;
-  }
-  if (argc == kHelperArgc && strcmp(argv[1], "dm-delay") == 0) {
-    std::string node =
-        dcfs::CreateDelayDevice(argv[kHelperFirstArg], argv[kHelperSecondArg],
-                                atoi(argv[kHelperThirdArg]));
-    if (node.empty()) return 1;
-    printf("%s\n", node.c_str());
-    return 0;
-  }
-  dcfs::ParseBenchFlags(&argc, argv);
+  // The one place argv gets a length (an edge, tools/BUILD notes).
+  std::vector<std::string_view> arguments(argv, argv + argc);
+  if (std::optional<int> helper = dcfs::RunHelper(arguments)) return *helper;
+  if (!dcfs::ParseBenchFlags(&argc, argv)) return dcfs::kUsageStatus;
   benchmark::Initialize(&argc, argv);
   int rc = 0;
   if (!dcfs::SetupBench()) {
@@ -580,7 +658,7 @@ int main(int argc, char **argv) {
     dcfs::RegisterBenchmarks();
     benchmark::RunSpecifiedBenchmarks();
   }
-  for (auto &d : dcfs::bench_daemons) d->Stop();
+  for (auto &d : dcfs::BenchDaemons()) d->Stop();
   benchmark::Shutdown();
   return rc;
 }

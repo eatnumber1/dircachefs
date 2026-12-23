@@ -118,7 +118,8 @@ class TrimDiskCacheTest : public ::testing::Test {
 
   // A blob named `name` (a letter) of `units` units.
   void Blob(char name, int64_t units) {
-    Write(Path("cas", HashOf(name)), std::string(units * unit_, 'x'), kJan1);
+    Write(Path("cas", HashOf(name)),
+          std::string(static_cast<size_t>(units * unit_), 'x'), kJan1);
   }
 
   // An action named `name` whose result is the message `result`.
@@ -255,7 +256,7 @@ TEST_F(TrimDiskCacheTest, AnOutputDirectoryKeepsItsTreeAndFiles) {
 // An entry whose result is not read in full names outputs unknown: it goes,
 // and its real blobs with it, so that no later hit finds outputs missing.
 TEST_F(TrimDiskCacheTest, AnEntryNotReadInFullGoesWithItsBlobs) {
-  Action('A', std::string(unit_, '\xff'), 0);
+  Action('A', std::string(static_cast<size_t>(unit_), '\xff'), 0);
   // A good OutputFile, then a field whose length runs past the end.
   Blob('a', kSmall);
   Action(
@@ -399,8 +400,8 @@ TEST_F(TrimDiskCacheTest, AnUnreadableCacheIsAnError) {
 TEST_F(TrimDiskCacheTest, OtherDirectoriesAreLeftAlone) {
   Blob('a', kSmall);
   FileAction('A', 'a', 0);
-  Write(absl::StrCat(cache_, "/gc/lock"), std::string(kLarge * unit_, 'x'),
-        kJan1);
+  Write(absl::StrCat(cache_, "/gc/lock"),
+        std::string(static_cast<size_t>(kLarge * unit_), 'x'), kJan1);
   ASSERT_THAT(Trim(kTooLittle), IsOk());
   EXPECT_TRUE(
       BackingFstatat(DirFd::Cwd(), absl::StrCat(cache_, "/gc/lock"), 0).ok());
@@ -556,7 +557,8 @@ TEST_F(TrimDiskCacheTest, TheAgeModeKeepsWhatWasUsedSinceTheCutOff) {
 // A blob no entry names goes if it is old and stays if it was read since.
 TEST_F(TrimDiskCacheTest, TheAgeModeDropsOldUnnamedBlobsOnly) {
   Blob('o', kSmall);
-  Write(Path("cas", HashOf('n')), std::string(kSmall * unit_, 'x'),
+  Write(Path("cas", HashOf('n')),
+        std::string(static_cast<size_t>(kSmall * unit_), 'x'),
         kJan1 + (kCutDays * kDay));
   ASSERT_THAT(TrimDiskCacheOlderThan(cache_, kJan1 + (kCutDays * kDay)),
               IsOk());

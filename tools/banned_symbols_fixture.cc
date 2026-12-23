@@ -13,6 +13,7 @@
 [[gnu::used]] static int (*const kUsleep)(useconds_t) = ::usleep;
 [[gnu::used]] static unsigned (*const kAlarm)(unsigned) = ::alarm;
 
+extern "C" int nftw64();
 extern "C" int nftw64() { return 0; }
 
 int main(int argc, char **argv) {

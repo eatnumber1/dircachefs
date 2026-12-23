@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/strings/numbers.h"
@@ -26,10 +27,10 @@ constexpr int kUnknownSizeStatus = 1;
 
 // The rank of a size name, or 0 for one that is not.
 int SizeRank(std::string_view size) {
-  static const absl::btree_map<std::string_view, int> kRanks = {
-      {"small", 1}, {"medium", 2}, {"large", 3}, {"enormous", 4}};
-  auto found = kRanks.find(size);
-  return found == kRanks.end() ? 0 : found->second;
+  static const absl::NoDestructor<absl::btree_map<std::string_view, int>>
+      kRanks({{"small", 1}, {"medium", 2}, {"large", 3}, {"enormous", 4}});
+  auto found = kRanks->find(size);
+  return found == kRanks->end() ? 0 : found->second;
 }
 
 // The shard index and count from the arguments, if they are `I N` with
@@ -76,9 +77,11 @@ bool ReadTargets(absl::btree_set<std::pair<int, std::string>> *targets) {
 int main(int argc, char **argv) {
   size_t index = 0;
   size_t count = 0;
-  std::vector<std::string_view> args(argv + 1, argv + argc);
+  // The one place argv gets a length: the rest of main indexes `all`.
+  std::vector<std::string_view> all(argv, argv + argc);
+  std::vector<std::string_view> args(all.begin() + 1, all.end());
   if (!ParseArguments(args, &index, &count)) {
-    std::cerr << "usage: " << argv[0] << " I N   (0 <= I < N, N >= 1)\n";
+    std::cerr << "usage: " << all[0] << " I N   (0 <= I < N, N >= 1)\n";
     return kUsageStatus;
   }
   absl::btree_set<std::pair<int, std::string>> targets;

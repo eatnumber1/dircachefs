@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -38,8 +39,8 @@ using testing::UnorderedElementsAreArray;
 // shrinks: an entry that matches no sh_test fails, so converting the last
 // test of one removes it.
 const Prefixes &KnownUnconverted() {
-  static const Prefixes kPrefixes = {};
-  return kPrefixes;
+  static const absl::NoDestructor<Prefixes> kPrefixes;
+  return *kPrefixes;
 }
 
 // The BUILD files that hold sh_binary rules, and how many. Each is a program
@@ -49,11 +50,12 @@ const Prefixes &KnownUnconverted() {
 //     and reproducible_build (starts Bazel in two output bases, with git);
 //   third_party/act/BUILD.bazel: act (starts docker).
 const absl::btree_map<std::string_view, int> &ShBinaryFiles() {
-  static const absl::btree_map<std::string_view, int> kFiles = {
-      {"tools/BUILD.bazel", 2},
-      {"third_party/act/BUILD.bazel", 1},
-  };
-  return kFiles;
+  static const absl::NoDestructor<absl::btree_map<std::string_view, int>>
+      kFiles({
+          {"tools/BUILD.bazel", 2},
+          {"third_party/act/BUILD.bazel", 1},
+      });
+  return *kFiles;
 }
 
 std::string ReadFile(const std::string &path) {
@@ -150,7 +152,7 @@ std::vector<std::string> UnlistedScripts(
 
 // Whether `c` is a letter, a digit or one of `more`.
 bool ContinuesAName(char c, std::string_view more) {
-  if (absl::ascii_isalnum(c)) return true;
+  if (absl::ascii_isalnum(static_cast<unsigned char>(c))) return true;
   return absl::StrContains(more, c);
 }
 
@@ -229,7 +231,8 @@ struct NotRead {
 // - mkinitramfs_test.sh writes a file of its own, $WORK/names.sh;
 // - xfstests_notrun_test.sh has a canned log line `xfstests.sh: shard 1/6`.
 const std::vector<NotRead> &KnownNotRead() {
-  static const std::vector<NotRead> kEntries = {
+  static const absl::NoDestructor<std::vector<NotRead>> kEntries(std::vector<
+                                                                 NotRead>{
       {.host = "test/qemu/run_qemu_verdict_test.sh",
        .guest = "boot.sh",
        .lines =
@@ -286,8 +289,8 @@ const std::vector<NotRead> &KnownNotRead() {
            {
                R"sh(xfstests.sh: shard 1/6)sh",
            }},
-  };
-  return kEntries;
+  });
+  return *kEntries;
 }
 
 std::string_view BaseName(std::string_view path) {

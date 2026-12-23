@@ -93,7 +93,7 @@ absl::Status Disarm() {
   absl::Status status = BackingUnlinkat(DirFd::Cwd(), kInstance, AT_REMOVEDIR);
   // No instance is the state disarm leaves, not an error: the test's cleanup
   // calls it after a run that never armed.
-  if (absl::IsNotFound(status)) return absl::OkStatus();
+  if (absl::IsNotFound(status)) status = absl::OkStatus();
   return status;
 }
 

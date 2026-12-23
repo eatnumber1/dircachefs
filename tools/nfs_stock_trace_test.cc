@@ -69,6 +69,16 @@ ssize_t __real_write(int fd, const void *absl_nonnull buf, size_t count);
 int __real_openat64(int dirfd, const void *absl_nonnull path, int flags,
                     mode_t mode);
 
+// What the linker's --wrap puts in place of the libc functions (defined
+// below, declared here so that each has a prototype).
+int __wrap_openat64(int dirfd, const void *absl_nonnull path, int flags,
+                    mode_t mode);
+int __wrap_fstatat64(int dirfd, const void *absl_nonnull path,
+                     struct stat64 *absl_nonnull buf, int flags);
+int __wrap_unlinkat(int dirfd, const void *absl_nonnull path, int flags);
+int __wrap_mkdirat(int dirfd, const void *absl_nonnull path, mode_t mode);
+ssize_t __wrap_write(int fd, const void *absl_nonnull buf, size_t count);
+
 int __wrap_openat64(int dirfd, const void *absl_nonnull path, int flags,
                     mode_t mode) {
   std::string_view name(static_cast<const char *>(path));

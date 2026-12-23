@@ -28,14 +28,15 @@ constexpr int kNoVerdict = 2;
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
+  // The one place argv gets a length: the rest of main indexes `args`.
+  std::vector<std::string_view> args(argv, argv + argc);
   constexpr int kArguments = 2;
-  if (argc != kArguments || !std::string_view(argv[1]).starts_with(kFlag)) {
+  if (argc != kArguments || !args[1].starts_with(kFlag)) {
     absl::FPrintF(stderr, "%s", kUsage);
     return kNoVerdict;
   }
   absl::StatusOr<std::vector<std::string>> problems =
-      dcfs::CompareNoisyVerdicts(
-          std::string_view(argv[1]).substr(kFlag.size()));
+      dcfs::CompareNoisyVerdicts(args[1].substr(kFlag.size()));
   if (!problems.ok()) {
     absl::FPrintF(stderr, "noisy_verdicts: %s\n", problems.status().ToString());
     return kNoVerdict;

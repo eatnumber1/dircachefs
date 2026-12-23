@@ -29,7 +29,8 @@ class CommandRunner {
   CommandRunner &operator=(const CommandRunner &) = default;
   CommandRunner(CommandRunner &&) = default;
   CommandRunner &operator=(CommandRunner &&) = default;
-  virtual ~CommandRunner() = default;
+  // Out of line, in command_runner.cc, so that the vtable is emitted once.
+  virtual ~CommandRunner();
   virtual absl::StatusOr<CommandResult> Run(
       std::span<const std::string> argv) = 0;
 };

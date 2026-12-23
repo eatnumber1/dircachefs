@@ -6,7 +6,9 @@
 // The flags (`--config=asan`) are those of the job's build of the kernels; the
 // labels are DCFS_KERNEL_TARGETS, which the build step uses too. All of it is
 // in the library, which has the tests; this is the glue.
+#include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/statusor.h"
@@ -18,13 +20,15 @@
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
+  // The one place argv gets a length: the rest of main indexes `args`.
+  std::vector<std::string_view> args(argv, argv + argc);
   auto environment = dcfs::ReadEnvironment();
   if (!environment.ok()) {
     absl::FPrintF(stderr, "ci_kernel_key: %s\n",
                   environment.status().ToString());
     return 1;
   }
-  std::vector<std::string> flags(argv + 1, argv + argc);
+  std::vector<std::string> flags(args.begin() + 1, args.end());
   absl::StatusOr<dcfs::KernelKeyRequest> request =
       dcfs::KernelKeyRequestFrom(flags, *environment);
   if (!request.ok()) {

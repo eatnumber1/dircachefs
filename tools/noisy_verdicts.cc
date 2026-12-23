@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -28,12 +29,12 @@ constexpr size_t kLeastRuns = 2;
 
 // What differs between runs of a correct test, each replaced by `<t>`.
 const std::regex &Varying() {
-  static const std::regex kVarying(
+  static const absl::NoDestructor<std::regex> kVarying(
       R"(\b\d+(\.\d+)?\s*(ms|us|s|sec|seconds|minutes)\b|dcfs-cpu=\S+|)"
       R"(\((\d+ ms)\)|\b(reads|writes|sectors_read|sectors_written|flushes)=\d+|)"
       R"( TLC \d+(min \d+)?s|\(see [^)]*\)|host CPU pressure [^;)]*|)"
       R"(IO pressure [^;)]*)");
-  return kVarying;
+  return *kVarying;
 }
 
 constexpr std::string_view kLoadStarved = " [load-starved]";
@@ -56,10 +57,10 @@ struct Run {
 // `shard` (empty if unsharded) and `run`, and says whether `name` is one.
 bool ParseRunDirectory(const std::string &name, std::string *shard,
                        std::string *run) {
-  static const std::regex kRunDirectory(
+  static const absl::NoDestructor<std::regex> kRunDirectory(
       "(shard_[0-9]+_of_[0-9]+)?_?(run_[0-9]+_of_[0-9]+)");
   std::smatch match;
-  if (!std::regex_match(name, match, kRunDirectory)) return false;
+  if (!std::regex_match(name, match, *kRunDirectory)) return false;
   *shard = match[1].str();
   *run = match[2].str();
   return true;

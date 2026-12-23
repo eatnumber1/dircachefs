@@ -49,14 +49,15 @@ void Print(const dcfs::TrimDiskCacheReport &report, std::string_view limit) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  if (argc == kArguments && absl::StartsWith(argv[1], kOlderThan)) {
+  std::vector<std::string_view> arguments(argv, argv + argc);
+  if (argc == kArguments && absl::StartsWith(arguments[1], kOlderThan)) {
     int64_t epoch = 0;
-    if (argv[2][0] == '\0' || !ParseEpoch(argv[1], kOlderThan, epoch)) {
+    if (arguments[2].empty() || !ParseEpoch(arguments[1], kOlderThan, epoch)) {
       absl::FPrintF(stderr, "usage: trim_disk_cache --older-than=EPOCH DIR\n");
       return kUsage;
     }
     absl::StatusOr<dcfs::TrimDiskCacheReport> report =
-        dcfs::TrimDiskCacheOlderThan(argv[2], epoch);
+        dcfs::TrimDiskCacheOlderThan(arguments[2], epoch);
     if (!report.ok()) {
       absl::FPrintF(stderr, "trim_disk_cache: %s\n",
                     report.status().ToString());
@@ -65,7 +66,6 @@ int main(int argc, char **argv) {
     Print(*report, absl::StrCat("used since ", epoch));
     return 0;
   }
-  std::vector<std::string_view> arguments(argv, argv + argc);
   int64_t used_since = 0;
   bool usable = true;
   if (arguments.size() == kArguments + 1) {
