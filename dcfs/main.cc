@@ -54,6 +54,7 @@
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/fuse_mount.h"
 #include "dcfs/fusectl.h"
+#include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
@@ -101,13 +102,6 @@ absl::StatusOr<std::string> ReadProcValue(const char *path) {
   ASSIGN_OR_RETURN(size_t n, BackingPread(fd, buf.data(), buf.size(), 0));
   return std::string(
       absl::StripAsciiWhitespace(std::string_view(buf.data(), n)));
-}
-
-// The kernel's random per-boot UUID, so StartRun can tell a machine crash
-// (a new boot id) from a daemon crash in its log. Read by path: startup is
-// the one time dcfs uses paths.
-absl::StatusOr<std::string> ReadBootId() {
-  return ReadProcValue("/proc/sys/kernel/random/boot_id");
 }
 
 // The cache files must grant no access beyond what the backing root
@@ -603,28 +597,6 @@ absl::StatusOr<uint32_t> RecordHeldMount(sqlite3::Connection &db,
   return number;
 }
 
-// Row F1630: the FUSE connections of earlier runs of this cache that still
-// live: each has its directory in `fusectl`, the daemon's own fusectl mount
-// (MountFusectl), as long as its superblock, which an open file or a
-// mapping on its dead mount pins (kernel_facts_fusectl_test). One that is
-// gone is forgotten. Before this run's mount: none of them can be this
-// run's own (LookAtConnection).
-absl::StatusOr<std::vector<DeadConnection>> LiveDeadConnections(
-    sqlite3::Connection &db, const FileDescriptor &fusectl) {
-  ASSIGN_OR_RETURN(std::vector<uint32_t> held, ListHeldMounts(db));
-  std::vector<DeadConnection> live;
-  for (uint32_t number : held) {
-    if (std::optional<DeadConnection> connection =
-            LookAtConnection(fusectl, number);
-        connection.has_value()) {
-      live.push_back(*connection);
-      continue;
-    }
-    RETURN_IF_ERROR(RemoveHeldMount(db, number));
-  }
-  return live;
-}
-
 // The cache's poison (docs/design.md, "Sync points"): if `db` holds a
 // failure of the cache's storage (StorageFailure), closes it and renames
 // `cache_db`, its -wal and its -shm aside to *.poisoned (RenameAside), so
@@ -723,6 +695,9 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   ctx.mountpoints.names.insert(options.mountpoints.begin(),
                                options.mountpoints.end());
   ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source_fd));
+  // Migrate replaces a cache of an older schema with a cold one, its
+  // held_mounts rows with it: not while one of those mounts lives.
+  RETURN_IF_ERROR(RefuseColdStartOverLiveMount(db, cache_db, fusectl));
   RETURN_IF_ERROR(Migrate(db, root));
   // InitRoot() also refuses a cache database built for a different
   // filesystem, but can't be given the cache database's path or an actionable

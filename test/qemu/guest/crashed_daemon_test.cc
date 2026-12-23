@@ -50,6 +50,7 @@
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -482,6 +483,164 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        DcfsMount::Start(spec));
   EXPECT_THAT(again->Unmount(), IsOk());
+}
+
+// The bytes of the cache database `cache` once its daemon was killed while a
+// program had a file open, whose descriptor is `reader`, and its mount was
+// detached (umount -l): the mount lives on in the program's file alone. No WAL
+// is left beside it (RunSql).
+struct LeftByADeadMount {
+  FileDescriptor reader;
+  std::string bytes;
+};
+absl::StatusOr<LeftByADeadMount> LeaveADeadMount(const std::string &src,
+                                                 const std::string &cache) {
+  RETURN_IF_ERROR(WriteFile(src + "/held", "held"));
+  ASSIGN_OR_RETURN(
+      std::unique_ptr<DcfsMount> dead,
+      DcfsMount::Start(
+          {.source = src, .mountpoint = "/mnt", .cache_db = cache}));
+  LeftByADeadMount left;
+  ASSIGN_OR_RETURN(left.reader, syscalls::open("/mnt/held", O_RDONLY));
+  RETURN_IF_ERROR(dead->Crash());
+  RETURN_IF_ERROR(RunSql(cache, "PRAGMA user_version"));
+  ASSIGN_OR_RETURN(left.bytes, ReadFileToString(cache));
+  return left;
+}
+
+// The older-schema database a test plants: `bytes`, which this build's daemon
+// left, with the version before this build's and `sql` run on it.
+absl::Status PlantOlderCache(const std::string &path, std::string_view bytes,
+                             std::string_view sql) {
+  RETURN_IF_ERROR(WriteFile(path, bytes));
+  return RunSql(path, absl::StrCat("UPDATE cache_state SET schema_version = "
+                                   "schema_version - 1; ",
+                                   sql));
+}
+
+// held_mounts as schemas 10 to 12 had it, and as none did.
+constexpr std::string_view kHeldMountsOfV10 =
+    "CREATE TABLE v10 (mount_id INTEGER PRIMARY KEY, "
+    "connection INTEGER NOT NULL) STRICT; "
+    "INSERT INTO v10 SELECT 7, connection FROM held_mounts; "
+    "DROP TABLE held_mounts; ALTER TABLE v10 RENAME TO held_mounts;";
+constexpr std::string_view kHeldMountsUnknown =
+    "ALTER TABLE held_mounts RENAME COLUMN connection TO other;";
+// Its pages lost: the table's root is an index's page.
+constexpr std::string_view kHeldMountsMalformed =
+    "PRAGMA writable_schema = ON; UPDATE sqlite_schema SET rootpage = "
+    "(SELECT rootpage FROM sqlite_schema WHERE name = 'dentries_inode') "
+    "WHERE name = 'held_mounts';";
+// A database of another boot, whose connections all ended with it.
+constexpr std::string_view kAnotherBoot =
+    "UPDATE cache_state SET boot_id = 'another';";
+
+// A cache of an older schema starts cold, which forgets its earlier mounts: a
+// program that writes on through one would then change files the new cache
+// serves as they were. So while one lives the start is refused, before it
+// changes anything, and once none does it goes cold as ever.
+TEST_F(CrashedDaemonTest, AnOlderCacheIsNotReplacedWhileItsMountLives) {
+  ASSERT_OK_AND_ASSIGN(LeftByADeadMount left,
+                       LeaveADeadMount(src_, "/cache/older.db"));
+  MountSpec spec = {.source = src_, .mountpoint = "/mnt"};
+  constexpr std::string_view kLives =
+      "in /sys/fs/fuse/connections, is still there); first unmount every dcfs "
+      "mount of this source (without -l), or reboot, then mount again";
+  struct Refusal {
+    std::string_view sql;
+    std::string_view says;
+  };
+  int number = 0;
+  for (const Refusal &refusal :
+       {Refusal{.sql = "", .says = kLives},
+        Refusal{.sql = kHeldMountsOfV10, .says = kLives},
+        Refusal{.sql = kHeldMountsUnknown,
+                .says = "); first unmount every dcfs mount of this source "
+                        "(without -l), or reboot, then delete the database "
+                        "/cache/older-3.db to start a cold cache"},
+        // What a failing disk gives too, so with no advice to delete.
+        Refusal{.sql = kHeldMountsMalformed,
+                .says = "database disk image is malformed"}}) {
+    SCOPED_TRACE(refusal.sql);
+    spec.cache_db = absl::StrCat("/cache/older-", ++number, ".db");
+    ASSERT_THAT(PlantOlderCache(spec.cache_db, left.bytes, refusal.sql),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string bytes, ReadFileToString(spec.cache_db));
+    absl::StatusOr<std::unique_ptr<DcfsMount>> refused = DcfsMount::Start(spec);
+    EXPECT_THAT(refused.status().ToString(), HasSubstr(refusal.says));
+    ASSERT_OK_AND_ASSIGN(std::string after, ReadFileToString(spec.cache_db));
+    EXPECT_TRUE(after == bytes) << "the database changed";
+    ASSERT_OK_AND_ASSIGN(std::string mountinfo, ReadMountinfo());
+    EXPECT_EQ(MountDeviceOfFuseDcfs(mountinfo, spec.mountpoint), std::nullopt);
+    EXPECT_THAT(CacheIsFree(spec.cache_db), IsOkAndHolds(true));
+  }
+
+  // Goes cold: no record of a mount (before schema 10), or one of another
+  // boot; then, the program's file closed, the record that was refused.
+  auto goes_cold = [&](const std::string &cache, std::string_view sql) {
+    SCOPED_TRACE(sql);
+    ASSERT_THAT(PlantOlderCache(cache, left.bytes, sql), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<DcfsMount> cold,
+        DcfsMount::Start(
+            {.source = src_, .mountpoint = "/mnt", .cache_db = cache}));
+    EXPECT_THAT(cold->Log(),
+                IsOkAndHolds(HasSubstr("starting a cold cache in its place")));
+    EXPECT_THAT(cold->Unmount(), IsOk());
+  };
+  goes_cold("/cache/older-5.db", "DROP TABLE held_mounts;");
+  goes_cold("/cache/older-6.db", kAnotherBoot);
+  // FailedPrecondition: the dead mount's answer to the close (ENOTCONN).
+  ASSERT_THAT(left.reader.Close(),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  goes_cold("/cache/older-7.db", "");
+}
+
+// `fsck -y` on a corrupt database deletes it, and with it the record of its
+// earlier mounts: so not while one lives.
+TEST_F(CrashedDaemonTest, FsckKeepsACorruptCacheWhileItsMountLives) {
+  std::string cache = "/cache/fsck.db";
+  ASSERT_OK_AND_ASSIGN(LeftByADeadMount left, LeaveADeadMount(src_, cache));
+  auto fsck = [&](std::string_view flag,
+                  std::string_view sql) -> absl::StatusOr<ProgramRun> {
+    RETURN_IF_ERROR(WriteFile(cache, left.bytes));
+    // A dirty row of no inode: corrupt, in a table of its own.
+    RETURN_IF_ERROR(RunSql(
+        cache, absl::StrCat("INSERT INTO dirty (inode, seq) VALUES (9999, 1); ",
+                            sql)));
+    std::vector<std::string> argv = {"fsck.dcfs", std::string(flag), "-o",
+                                     absl::StrCat("dcfs.cache_db=", cache),
+                                     src_};
+    return RunProgram(kDcfsBinary, argv, Capture::kOutput);
+  };
+  auto exits = [](int status) {
+    return Field(&ProgramRun::wait_status, W_EXITCODE(status, 0));
+  };
+  auto cache_there = [&] { return syscalls::stat(cache).ok(); };
+
+  for (std::string_view flag : {"-y", "-a", "-p"}) {
+    SCOPED_TRACE(flag);
+    absl::StatusOr<ProgramRun> kept = fsck(flag, "");
+    ASSERT_THAT(kept, IsOkAndHolds(exits(4)));
+    EXPECT_THAT(kept->output,
+                AllOf(HasSubstr("is corrupt (the dirty set names inodes"),
+                      HasSubstr("not deleted"),
+                      HasSubstr("in /sys/fs/fuse/connections, is still there"),
+                      HasSubstr("first unmount every dcfs mount of this "
+                                "source (without -l), or reboot, then ")));
+    EXPECT_TRUE(cache_there());
+  }
+  // No record that can be read, or another boot's: deleted.
+  for (std::string_view sql : {std::string_view("DROP TABLE held_mounts;"),
+                               kHeldMountsUnknown, kAnotherBoot}) {
+    SCOPED_TRACE(sql);
+    EXPECT_THAT(fsck("-y", sql), IsOkAndHolds(exits(1)));
+    EXPECT_FALSE(cache_there());
+  }
+  ASSERT_THAT(left.reader.Close(),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(fsck("-y", ""), IsOkAndHolds(exits(1)));
+  EXPECT_FALSE(cache_there());
 }
 
 // The helper given a symbolic link to the mount point, which names no mount as

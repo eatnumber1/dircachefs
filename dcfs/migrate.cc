@@ -47,6 +47,13 @@ absl::StatusOr<bool> TableExists(sqlite3::Connection &db,
   return exists;
 }
 
+// Whether `db` holds a cache of any version: v1 kept its state in `meta`.
+absl::StatusOr<bool> CacheExists(sqlite3::Connection &db) {
+  ASSIGN_OR_RETURN(bool has_state, TableExists(db, "cache_state"));
+  if (has_state) return true;
+  return TableExists(db, "meta");
+}
+
 // Runs `sql`, a SELECT of the one cache_state row, and returns read_row(row).
 template <typename T, typename Read>
 absl::StatusOr<T> ReadCacheState(sqlite3::Connection &db, std::string_view sql,
@@ -210,6 +217,13 @@ absl::Status ValidateExistingSchema(sqlite3::Connection &db,
 
 }  // namespace
 
+absl::StatusOr<bool> IsOfOlderSchema(sqlite3::Connection &db) {
+  ASSIGN_OR_RETURN(bool exists, CacheExists(db));
+  if (!exists) return false;
+  ASSIGN_OR_RETURN(int64_t version, ExistingSchemaVersion(db));
+  return version >= 1 && version < kSchemaVersion;
+}
+
 std::string DeleteDatabaseAdvice(std::string_view cache_db) {
   return absl::StrCat(kUnmountBeforeDeleting, ", then delete the database ",
                       cache_db, " to start a cold cache");
@@ -236,9 +250,8 @@ absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root) {
   // instance lock), so no reader holds the checkpoint back.
   RETURN_IF_ERROR(db.Checkpoint())
       << "the start's checkpoint of the cache database";
-  ASSIGN_OR_RETURN(bool has_state, TableExists(db, "cache_state"));
-  ASSIGN_OR_RETURN(bool has_v1_meta, TableExists(db, "meta"));
-  if (!has_state && !has_v1_meta) {
+  ASSIGN_OR_RETURN(bool exists, CacheExists(db));
+  if (!exists) {
     return db.Transaction(
         [&]() -> absl::Status { return CreateSchema(db, root); });
   }
@@ -325,6 +338,10 @@ absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed) {
   RETURN_IF_ERROR(stmt->ExecuteOnce());
   RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
   return absl::OkStatus();
+}
+
+absl::StatusOr<bool> HasHeldMounts(sqlite3::Connection &db) {
+  return TableExists(db, "held_mounts");
 }
 
 absl::StatusOr<std::vector<uint32_t>> ListHeldMounts(sqlite3::Connection &db) {

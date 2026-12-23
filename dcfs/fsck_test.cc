@@ -59,6 +59,7 @@ Fault g_fork;
 Fault g_waitpid;
 Fault g_dup2;
 Fault g_flock;
+Fault g_fsopen;
 Fault g_unlinkat;
 
 bool Fails(Fault &fault) {
@@ -134,6 +135,31 @@ int __wrap_unlinkat(int dirfd, const char *path, int flags) {
 }
 
 namespace dcfs {
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
+// they must be external
+absl::StatusOr<FileDescriptor> RealFsopen(std::string_view, unsigned int) asm(
+    "__real__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
+    "traitsIcEEEEj");
+absl::StatusOr<FileDescriptor>
+WrapFsopen(std::string_view fsname, unsigned int flags) asm(
+    "__wrap__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
+    "traitsIcEEEEj");
+absl::StatusOr<FileDescriptor> WrapFsopen(std::string_view fsname,
+                                          unsigned int flags) {
+  if (Fails(g_fsopen)) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
+            "traitsIcEEEEj"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return ErrnoToStatus(errno, "fsopen (failed by the test)");
+  }
+  return RealFsopen(fsname, flags);
+}
+// NOLINTEND(misc-use-internal-linkage)
+
 namespace {
 
 using ::absl_testing::IsOk;
@@ -722,7 +748,7 @@ TEST_F(FsckMainTest, OptionsThatDoNotSplitAreOperational) {
 class FsckFaultTest : public ::testing::Test {
  protected:
   void TearDown() override {
-    g_fork = g_waitpid = g_dup2 = g_flock = g_unlinkat = Fault();
+    g_fork = g_waitpid = g_dup2 = g_flock = g_fsopen = g_unlinkat = Fault();
   }
 
   static void Create(const std::string &path, const std::string &text) {
@@ -753,6 +779,28 @@ TEST_F(FsckFaultTest, ALockThatCannotBeTakenIsReported) {
   EXPECT_THAT(report.lines[0], HasSubstr(kErrnoTypeUrl));
   EXPECT_THAT(BackingFstatat(DirFd::Cwd(), path), absl_testing::IsOk())
       << "a database that could not be locked is never deleted";
+}
+
+// Whether an earlier mount lives cannot be told without fusectl: the corrupt
+// cache that records one stays. One that records none needs no fusectl.
+TEST_F(FsckFaultTest, ACorruptCacheStaysIfItsMountsCannotBeLookedAt) {
+  std::string damage = "INSERT INTO dirty (inode, seq) VALUES (9999, 1);";
+  std::string held =
+      MakeCache("fsck_fault_fusectl.db",
+                absl::StrCat(damage, "INSERT INTO held_mounts VALUES (7);"));
+  g_fsopen = {.error = ENODEV, .times = 1};
+  CacheReport report = CheckCacheDatabase(held, FsckMode::kRepair);
+  EXPECT_EQ(report.status, kFsckUncorrected);
+  EXPECT_THAT(Joined(report),
+              HasSubstr("but not deleted: whether an earlier dcfs mount of it "
+                        "still lives is not known: "));
+  EXPECT_TRUE(Exists(held));
+
+  std::string none = MakeCache("fsck_fault_no_mounts.db", damage);
+  g_fsopen = {.error = ENODEV, .times = 1};
+  report = CheckCacheDatabase(none, FsckMode::kRepair);
+  EXPECT_EQ(report.status, kFsckCorrected) << Joined(report);
+  EXPECT_FALSE(Exists(none));
 }
 
 // The corrupt cache that cannot be deleted stays, and the user is told.

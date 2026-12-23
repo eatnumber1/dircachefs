@@ -1141,6 +1141,8 @@ sixth field, systemd does not (see [Running under systemd](#running-under-system
    reported. Before a repair, unmount every dcfs mount of the source, or
    reboot, as before any deletion of the database
    ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)).
+   While an earlier dcfs mount of the source still lives, which a program's
+   open file keeps, a repair deletes nothing and says so (status 4).
    A cache a newer dcfs wrote is not corrupt and never deleted. No
    cache file is nothing to check.
 
@@ -1227,6 +1229,8 @@ binary (see [Building](#building)) and need no change. Unmounting shuts the
 daemon down cleanly (see "Shutdown, crashes and restarts"), so the cache is
 kept; a version with a newer schema than the database's starts a cold cache
 in its place (dcfs keeps no migrations before it ships; a WARNING says so),
+but refuses to start while an earlier dcfs mount of the source still lives,
+which a program's open file keeps after a dead daemon or `umount -l`,
 and one refuses a database whose schema is newer than it knows (after a
 downgrade, delete the database as
 [Wiping the cache of one instance](#wiping-the-cache-of-one-instance)

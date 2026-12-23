@@ -62,6 +62,10 @@ std::string DeleteDatabaseAdvice(std::string_view cache_db);
 absl::Status RefuseDamagedDatabase(std::string_view cache_db,
                                    const absl::Status &status);
 
+// Whether `db` is an existing cache of a schema older than this build's, which
+// Migrate starts cold.
+absl::StatusOr<bool> IsOfOlderSchema(sqlite3::Connection &db);
+
 // Creates or validates the dcfs schema in `db`. An existing database is
 // refused (FailedPrecondition, naming the file) before anything in it
 // changes if its version is not one this build knows, or if it holds a value
@@ -141,6 +145,8 @@ absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
 // one fewer (it is gone). Each a single statement. The list is
 // InvalidArgument if a row holds no connection number: which mount it stands
 // for, perhaps one that still writes, is then unknown.
+// HasHeldMounts: whether `db`, of any schema, has the table.
+absl::StatusOr<bool> HasHeldMounts(sqlite3::Connection &db);
 absl::StatusOr<std::vector<uint32_t>> ListHeldMounts(sqlite3::Connection &db);
 absl::Status AddHeldMount(sqlite3::Connection &db, uint32_t connection);
 absl::Status RemoveHeldMount(sqlite3::Connection &db, uint32_t connection);

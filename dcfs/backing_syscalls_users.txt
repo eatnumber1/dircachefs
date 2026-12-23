@@ -38,6 +38,8 @@
 //dcfs/testonly:cache_vs_backing
 //dcfs:backing_boundary_test_bin
 //dcfs:backing_subvolume_fault_test_bin
+# F1630: the start's look at the earlier mounts, in a stand-in fusectl directory and with /proc's boot id covered (BackingMkdirat, BackingOpenat, BackingMount)
+//dcfs:migrate_test_bin
 //dcfs/testonly:checking_observers
 //dcfs/testonly:cost_counter
 //dcfs/testonly:files

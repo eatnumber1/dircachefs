@@ -14,8 +14,9 @@
 //     it, SQLite's integrity_check, the schema version, that every flag is 0
 //     or 1, and the dirty set's sanity. A cache is rebuilt, not repaired: with
 //     -a, -p or -y a corrupt or unreadable one is deleted and the next mount
-//     starts cold; with -n (or no mode flag: there is nobody to ask) it is only
-//     reported.
+//     starts cold, unless an earlier mount of it still lives
+//     (dcfs/held_mounts.h); with -n (or no mode flag: there is nobody to ask)
+//     it is only reported.
 // The exit status is fsck(8)'s, the backing's and the cache's combined as
 // fsck(8) combines them (bitwise or). No timer: a database a daemon holds is
 // reported, not waited for.
@@ -78,7 +79,8 @@ struct CacheReport {
 // Checks the cache database at `path` (never creates it: no file is nothing
 // to check) and, in kRepair mode, deletes it (with its -wal and -shm) when it
 // is corrupt or unreadable. Status: kFsckOk; kFsckCorrected for a database
-// deleted; kFsckUncorrected for one that is corrupt and left (kReport), or
+// deleted; kFsckUncorrected for one that is corrupt and left (kReport, or an
+// earlier mount of it still lives), or
 // that a newer dcfs wrote (never deleted: it is not corrupt); kFsckOperational
 // for one a daemon holds (flock) or that cannot be looked at.
 [[nodiscard]] CacheReport CheckCacheDatabase(const std::string &path,

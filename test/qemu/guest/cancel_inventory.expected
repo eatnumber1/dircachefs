@@ -26,8 +26,8 @@ plain | start-clean | ms | 40
 plain | start-after-crash-500-dirty | ms | 90
 plain | disk0-read | runs | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | runs | 1412
-plain | disk1-read | bytes | 29015040
+plain | disk1-read | runs | 1409
+plain | disk1-read | bytes | 29027328
 plain | disk2-read | runs | 459
 plain | disk2-read | bytes | 46786560
 plain | disk1-write | runs | 761
@@ -55,8 +55,8 @@ max | disk2-flush | runs | 77
 cost | daemon | backing_calls | 31537
 cost | daemon | cache_durable_points | 2
 cost | daemon | durable_transactions | 9
-cost | daemon | io_backing_read_bytes | 183
-cost | daemon | io_backing_read_calls | 15
+cost | daemon | io_backing_read_bytes | 72
+cost | daemon | io_backing_read_calls | 12
 cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 3
 cost | daemon | io_backing_write_bytes | 0
@@ -81,5 +81,5 @@ cost | daemon | requests_RELEASE | 506
 cost | daemon | requests_RELEASEDIR | 3
 cost | daemon | requests_RENAME | 1
 cost | daemon | requests_UNLINK | 1
-cost | daemon | steps | 471744
+cost | daemon | steps | 471750
 cost | daemon | transactions | 3064

@@ -32,6 +32,8 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
+#include "dcfs/fusectl.h"
+#include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
@@ -262,6 +264,38 @@ Finding Inspect(const std::string &path) {
   return found;
 }
 
+// Why the corrupt database at `path` must not be deleted, a clause; empty if
+// it may be. Its earlier mounts are judged where held_mounts can still be
+// read: one that cannot be says nothing, and at a boot, when fsck(8) runs,
+// no mount is left.
+std::string WhyNotDeleted(const std::string &path) {
+  absl::StatusOr<sqlite3::Connection> db =
+      sqlite3::ConnectionFactory{.path = path, .flags = SQLITE_OPEN_READONLY}
+          .Open();
+  if (!db.ok()) {
+    LOG(INFO) << "a corrupt cache's earlier mounts are not known: "
+              << db.status();
+    return "";
+  }
+  absl::StatusOr<std::vector<uint32_t>> held = HeldMountsOfThisBoot(*db);
+  if (!held.ok()) {
+    LOG(INFO) << "a corrupt cache's earlier mounts are not known: "
+              << held.status();
+    return "";
+  }
+  if (held->empty()) return "";
+  // Only now: a boot's fsck may run before the kernel has fusectl.
+  absl::StatusOr<FileDescriptor> fusectl = MountFusectl();
+  if (!fusectl.ok()) {
+    return absl::StrCat(
+        "whether an earlier dcfs mount of it still lives is "
+        "not known: ",
+        fusectl.status());
+  }
+  std::vector<DeadConnection> live = LookAtHeldMounts(*held, *fusectl).live;
+  return live.empty() ? "" : LiveMountsClause(live);
+}
+
 }  // namespace
 
 bool IsFsckHelperName(std::string_view name) { return name == kFsckHelperName; }
@@ -365,8 +399,16 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
         ", then fsck -y (or -a) deletes it, and the next mount starts cold"));
     return report;
   }
+  if (std::string why = WhyNotDeleted(path); !why.empty()) {
+    report.status = kFsckUncorrected;
+    report.lines.push_back(
+        absl::StrCat("the cache database ", shown, " is corrupt (",
+                     found.detail, ") but not deleted: ", why, "; ",
+                     kUnmountBeforeDeleting, ", then check it again"));
+    return report;
+  }
   // A cache is rebuilt, not repaired: nothing in it is the only copy of
-  // anything.
+  // anything, but the record of its earlier mounts (WhyNotDeleted).
   for (const char *suffix : {"", "-wal", "-shm"}) {
     absl::Status removed =
         BackingUnlinkat(DirFd::Cwd(), absl::StrCat(path, suffix), 0);

@@ -26,6 +26,7 @@ MAIN_DEPS = [
     ":cache_fs_regime",
     ":clone_source",
     ":fusectl",
+    ":held_mounts",
     ":protocol_events",
     ":interrupts",
     ":kernel_cache",
@@ -1722,6 +1723,8 @@ cc_library(
     hdrs = ["fsck.h"],
     deps = [
       ":escape",
+      ":fusectl",
+      ":held_mounts",
       ":instance_lock",
       ":migrate",
       ":mount_dcfs",
@@ -1808,12 +1811,15 @@ wrapped_qemu_cc_test(
     wrappers = "suite",
     size = "small",
     srcs = ["fsck_test.cc"],
-    # Step 26.22: fork, waitpid, dup2, flock and unlinkat fail on demand.
+    # Step 26.22: fork, waitpid, dup2, flock, fsopen and unlinkat fail on
+    # demand.
     linkopts = [
       "-Wl,--wrap=fork",
       "-Wl,--wrap=waitpid",
       "-Wl,--wrap=dup2",
       "-Wl,--wrap=flock",
+      "-Wl,--wrap=_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_view" +
+      "IcNS1_11char_traitsIcEEEEj",
       "-Wl,--wrap=unlinkat",
     ],
     deps = [
@@ -2841,6 +2847,25 @@ cc_library(
     ],
 )
 
+# A cache database's earlier mounts that still live (held_mounts, F1630).
+cc_library(
+    name = "held_mounts",
+    srcs = ["held_mounts.cc"],
+    hdrs = ["held_mounts.h"],
+    deps = [
+      ":fusectl",
+      ":migrate",
+      ":proc_file",
+      ":sqlite",
+      ":status",
+      ":syscalls",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
 # MountFusectl's mount, and its answer when each of its calls fails, failed
 # on demand by their mangled names; ConnectionLives of a connection of the
 # test's own before and after its unmount, and when the lookup fails.
@@ -3156,10 +3181,14 @@ qemu_cc_test(
     size = "small",
     srcs = ["migrate_test.cc"],
     deps = [
+      ":backing_syscalls",
       ":device_id",
+      ":fusectl",
+      ":held_mounts",
       ":migrate",
       ":ret_check",
       ":sqlite",
+      ":syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",

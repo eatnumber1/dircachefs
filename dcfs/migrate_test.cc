@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/migrate.h"
 
+#include <fcntl.h>
+
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -13,7 +15,11 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/device_id.h"
+#include "dcfs/fd.h"
+#include "dcfs/fusectl.h"
+#include "dcfs/held_mounts.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -27,8 +33,12 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
+using ::testing::Field;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Ne;
+using ::testing::Not;
 
 // Views the bytes of `s` as a blob for Statement::Bind() -- see the
 // AsBlob() comment in migrate.cc. Several schema columns exercised directly
@@ -735,6 +745,73 @@ TEST_F(MigrateTest, CacheStateIsTypedAndMetaIsGone) {
                         "sqlite_master WHERE type = 'index' AND name IN "
                         "('dentries_present', 'dentries_unknown')"),
               IsOkAndHolds(2));
+}
+
+// A database that answers nothing says neither what schema it has nor what
+// mounts it records: each question is an error, never "none".
+TEST_F(MigrateTest, ADatabaseThatCannotBeAskedIsAnError) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  // Every statement is interrupted (SQLITE_INTERRUPT, no storage failure).
+  sqlite3_progress_handler(db_.Get(), 1, [](void *) { return 1; }, nullptr);
+  EXPECT_THAT(IsOfOlderSchema(db_), Not(IsOk()));
+  EXPECT_THAT(Migrate(db_, TestRoot()), Not(IsOk()));
+  EXPECT_THAT(HeldMountsOfThisBoot(db_), Not(IsOk()));
+  EXPECT_THAT(LiveDeadConnections(db_, FileDescriptor()), Not(IsOk()));
+  EXPECT_THAT(RefuseColdStartOverLiveMount(db_, "cache.db", FileDescriptor()),
+              Not(IsOk()));
+  sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
+}
+
+// Which versions a start replaces: the ones before this build's, no other. A
+// cache_state with no version is an error.
+TEST_F(MigrateTest, OnlyAKnownEarlierVersionIsOfAnOlderSchema) {
+  EXPECT_THAT(IsOfOlderSchema(db_), IsOkAndHolds(false)) << "no cache";
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  for (int version :
+       {0, 1, kSchemaVersion - 1, kSchemaVersion, kSchemaVersion + 1}) {
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "UPDATE cache_state SET schema_version = ", version)),
+                IsOk());
+    EXPECT_THAT(IsOfOlderSchema(db_),
+                IsOkAndHolds(version >= 1 && version < kSchemaVersion))
+        << version;
+  }
+  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state DROP COLUMN schema_version"),
+              IsOk());
+  EXPECT_THAT(IsOfOlderSchema(db_), StatusIs(absl::StatusCode::kInternal));
+}
+
+// The start's look forgets the connections that are gone, and is an error if
+// it cannot. A directory stands in for fusectl (dcfs/fusectl.h).
+TEST_F(MigrateTest, LiveDeadConnectionsForgetsTheGoneOnes) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO held_mounts VALUES (7), (8)"), IsOk());
+  std::string dir = absl::StrCat(::testing::TempDir(), "stand_in_fusectl");
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir, 0700), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir + "/8", 0700), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl,
+                       BackingOpenat(DirFd::Cwd(), dir, O_PATH | O_DIRECTORY));
+
+  ASSERT_THAT(db_.Exec("CREATE TRIGGER keep BEFORE DELETE ON held_mounts "
+                       "BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_THAT(LiveDeadConnections(db_, fusectl), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER keep"), IsOk());
+
+  EXPECT_THAT(LiveDeadConnections(db_, fusectl),
+              IsOkAndHolds(ElementsAre(Field(&DeadConnection::number, 8))));
+  EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(ElementsAre(8)));
+}
+
+// No boot id to compare with is no evidence that the mounts are another
+// boot's: an error, not "none".
+TEST_F(MigrateTest, HeldMountsNeedThisBootsId) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  constexpr char kDir[] = "/proc/sys/kernel/random";
+  ASSERT_THAT(BackingMount("tmpfs", kDir, "tmpfs", 0, nullptr), IsOk());
+  EXPECT_THAT(HeldMountsOfThisBoot(db_), StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_THAT(BackingUmount2(kDir, 0), IsOk());
+  EXPECT_THAT(HeldMountsOfThisBoot(db_), IsOkAndHolds(IsEmpty()));
 }
 
 }  // namespace
