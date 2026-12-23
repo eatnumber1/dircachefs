@@ -11,8 +11,8 @@
 # with the derived row's fields: a site is derived whole or not at all;
 #   KERNEL FILE:FUNC#N not derived: `CALL` sends `OBJECT`, which is not a
 #       local struct fuse_args or a parameter
-# a send of an object the engine does not follow (a member of a local struct
-# such as `ap.args`, a pointer, a heap object);
+# a send of an object the engine does not follow, or of a struct that holds it
+# (a pointer that is not another name of a local, a heap object);
 #   KERNEL FILE:FUNC not derived: REASON
 # a function or object refused as a whole (an escape of the object, a request
 # converted to another type, an address taken of a function that sends).
@@ -24,52 +24,41 @@
 6.12.122 fs/fuse/dev.c:fuse_copy_init not derived: `cs` converts the address of a pointer to a struct fuse_req to `void *`
 6.12.122 fs/fuse/dev.c:fuse_dev_do_write not derived: `copy_out_args(cs, req->args, nbytes)` sends `req->args`, which is not a local struct fuse_args or a parameter, to copy_out_args, whose effect is not derived: `args->out_args` is used other than by an index; `&args->out_args[args->out_numargs-1]` takes the address of an element; `args->out_args` is used other than by an index
 6.12.122 fs/fuse/dev.c:fuse_request_free not derived: `req` converts a struct fuse_req's address to `void *`
-6.12.122 fs/fuse/dev.c:fuse_retrieve not derived: `fuse_retrieve_end(fm, args, err)` sends `args`, which is not a local struct fuse_args or a parameter, to fuse_retrieve_end, whose effect is not derived: `container_of(args, typeof(*ra), ap.args)` takes its address
 6.12.122 fs/fuse/dev.c:fuse_retrieve#1 not derived: `fuse_simple_notify_reply(fm, args, outarg->notify_unique)` sends `args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/dev.c:fuse_retrieve_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
 6.12.122 fs/fuse/dev.c:fuse_simple_background not derived: `req` converts a struct fuse_req's address to `const void *`
 6.12.122 fs/fuse/dev.c:fuse_simple_background not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
 6.12.122 fs/fuse/dev.c:fuse_simple_notify_reply not derived: `req` converts a struct fuse_req's address to `const void *`
-6.12.122 fs/fuse/dir.c:fuse_readlink_page#1 not derived: `fuse_simple_request(fm, &ap.args)` sends `&ap.args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/file.c:fuse_aio_complete_req not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-6.12.122 fs/fuse/file.c:fuse_async_req_send not derived: `fuse_aio_complete_req(fm, &ia->ap.args, err)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter, to fuse_aio_complete_req, whose effect is not derived: `container_of(args, typeof(*ia), ap.args)` takes its address
-6.12.122 fs/fuse/file.c:fuse_async_req_send#1 not derived: `fuse_simple_background(fm, &ia->ap.args, GFP_KERNEL)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/file.c:fuse_do_readpage#1 not derived: `fuse_simple_request(fm, &ia.ap.args)` sends `&ia.ap.args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/file.c:fuse_file_put not derived: `fuse_release_end(ff->fm, args, -ENOTCONN)` sends `args`, which is not a local struct fuse_args or a parameter, to fuse_release_end, whose effect is not derived: `container_of(args, typeof(*ra), args)` takes its address
-6.12.122 fs/fuse/file.c:fuse_file_put not derived: `fuse_release_end(ff->fm, args, 0)` sends `args`, which is not a local struct fuse_args or a parameter, to fuse_release_end, whose effect is not derived: `container_of(args, typeof(*ra), args)` takes its address
 6.12.122 fs/fuse/file.c:fuse_file_put#1 not derived: `fuse_simple_request(ff->fm, args)` sends `args`, which is not a local struct fuse_args or a parameter
 6.12.122 fs/fuse/file.c:fuse_file_put#2 not derived: `fuse_simple_background(ff->fm, args, GFP_KERNEL | __GFP_NOFAIL)` sends `args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/file.c:fuse_readpages_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-6.12.122 fs/fuse/file.c:fuse_release_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-6.12.122 fs/fuse/file.c:fuse_send_read#1 not derived: `fuse_simple_request(fm, &ia->ap.args)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/file.c:fuse_send_readpages not derived: `fuse_readpages_end(fm, &ap->args, err)` sends `&ap->args`, which is not a local struct fuse_args or a parameter, to fuse_readpages_end, whose effect is not derived: `container_of(args, typeof(*ia), ap.args)` takes its address
-6.12.122 fs/fuse/file.c:fuse_send_readpages#1 not derived: `fuse_simple_background(fm, &ap->args, GFP_KERNEL)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/file.c:fuse_send_readpages#2 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/file.c:fuse_send_write#1 not derived: `fuse_simple_request(fm, &ia->ap.args)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/file.c:fuse_send_write_pages#1 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/file.c:fuse_send_writepage#1 not derived: `fuse_simple_background(fm, args, GFP_ATOMIC)` sends `args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/file.c:fuse_send_writepage#2 not derived: `fuse_simple_background(fm, args, GFP_NOFS | __GFP_NOFAIL)` sends `args`, which is not a local struct fuse_args or a parameter
+6.12.122 fs/fuse/file.c:fuse_flush_writepages not derived: `fuse_send_writepage(fm, wpa, crop)` sends `wpa`, which is not a local struct fuse_args or a parameter, to fuse_send_writepage, whose effect is not derived: `rb_erase(&wpa->writepages_entry, &fi->writepages)` takes the address of a neighbour of the object
+6.12.122 fs/fuse/file.c:fuse_readahead not derived: the object `ia` escapes: `ap = &ia->ap` takes its address
+6.12.122 fs/fuse/file.c:fuse_readahead#1 not derived: opcode: the object escapes: `ap = &ia->ap` takes its address
+6.12.122 fs/fuse/file.c:fuse_writepage_args_alloc not derived: the object `wpa` escapes: `ap = &wpa->ia.ap` takes its address
+6.12.122 fs/fuse/file.c:fuse_writepage_args_setup not derived: the object `wpa` escapes: `ap = &wpa->ia.ap` takes its address
+6.12.122 fs/fuse/file.c:fuse_writepage_args_setup not derived: the object `wpa` escapes: `fuse_writepage_args_alloc()` passes it to fuse_writepage_args_alloc: `ap = &wpa->ia.ap` takes its address
+6.12.122 fs/fuse/file.c:fuse_writepage_args_setup not derived: the object `wpa` escapes: `return wpa` takes its address
+6.12.122 fs/fuse/file.c:fuse_writepage_end not derived: `fuse_send_writepage(fm, next, inarg->offset + inarg->size)` sends `next`, which is not a local struct fuse_args or a parameter, to fuse_send_writepage, whose effect is not derived: `rb_erase(&wpa->writepages_entry, &fi->writepages)` takes the address of a neighbour of the object
+6.12.122 fs/fuse/file.c:fuse_writepage_end not derived: `tree_insert(&fi->writepages, next)` sends `next`, which is not a local struct fuse_args or a parameter, to tree_insert, whose effect is not derived: `WARN_ON(fuse_insert_writeback(root, wpa))` passes it to fuse_insert_writeback: `rb_link_node(&wpa->writepages_entry, parent, p)` takes the address of a neighbour of the object; `rb_insert_color(&wpa->writepages_entry, root)` takes the address of a neighbour of the object
 6.12.122 fs/fuse/file.c:fuse_writepage_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
+6.12.122 fs/fuse/file.c:fuse_writepage_locked not derived: `tree_insert(&fi->writepages, wpa)` sends `wpa`, which is not a local struct fuse_args or a parameter, to tree_insert, whose effect is not derived: `WARN_ON(fuse_insert_writeback(root, wpa))` passes it to fuse_insert_writeback: `rb_link_node(&wpa->writepages_entry, parent, p)` takes the address of a neighbour of the object; `rb_insert_color(&wpa->writepages_entry, root)` takes the address of a neighbour of the object
+6.12.122 fs/fuse/file.c:fuse_writepages_fill not derived: `fuse_writepage_add(wpa, &folio->page)` sends `wpa`, which is not a local struct fuse_args or a parameter, to fuse_writepage_add, whose effect is not derived: `fuse_insert_writeback(&fi->writepages, new_wpa)` passes it to fuse_insert_writeback: `rb_link_node(&wpa->writepages_entry, parent, p)` takes the address of a neighbour of the object; `rb_insert_color(&wpa->writepages_entry, root)` takes the address of a neighbour of the object; `old_wpa->next = new_wpa` takes its address
 6.12.122 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.pushsection .static_call.text, "ax"`
 6.12.122 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.section "__tracepoints_ptrs", "a"`
 6.12.122 fs/fuse/fuse_trace.h:__bpf_trace_fuse_request_end not derived: `TRACE_EVENT(fuse_request_end, TP_PROTO(const struct fuse_req *req), TP_ARGS(req), TP_STRUCT__entry( __field(dev_t, connection) __field(uint64_t, unique) __field(uint32_t, len) __field(int32_t, error) ), TP_fast_assign( __entry->connection = req->fm->fc->dev; __entry->unique = req->in.h.unique; __entry->len = req->out.h.len; __entry->error = req->out.h.error; ), TP_printk("connection %u req %llu len %u error %d", __entry->connection, __entry->unique, __entry->len, __entry->error) )` converts the address of a pointer to a struct fuse_req to `const void *`
 6.12.122 fs/fuse/fuse_trace.h:__bpf_trace_fuse_request_send not derived: `TRACE_EVENT(fuse_request_send, TP_PROTO(const struct fuse_req *req), TP_ARGS(req), TP_STRUCT__entry( __field(dev_t, connection) __field(uint64_t, unique) __field(enum fuse_opcode, opcode) __field(uint32_t, len) ), TP_fast_assign( __entry->connection = req->fm->fc->dev; __entry->unique = req->in.h.unique; __entry->opcode = req->in.h.opcode; __entry->len = req->in.h.len; ), TP_printk("connection %u req %llu opcode %u (%s) len %u ", __entry->connection, __entry->unique, __entry->opcode, __print_symbolic(__entry->opcode, OPCODES), __entry->len) )` converts the address of a pointer to a struct fuse_req to `const void *`
 6.12.122 fs/fuse/inode.c:- not derived: assembly outside every function, which may send, starts `.section ".initcall6.init", "a"`
-6.12.122 fs/fuse/inode.c:fuse_send_init not derived: `process_init_reply(fm, &ia->args, -ENOTCONN)` sends `&ia->args`, which is not a local struct fuse_args or a parameter, to process_init_reply, whose effect is not derived: `container_of(args, typeof(*ia), args)` takes its address
-6.12.122 fs/fuse/inode.c:fuse_send_init#1 not derived: `fuse_simple_background(fm, &ia->args, GFP_KERNEL)` sends `&ia->args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/inode.c:process_init_reply not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: `fuse_send_ioctl(fm, &ap.args, &outarg)` sends `&ap.args`, which is not a local struct fuse_args or a parameter
-6.12.122 fs/fuse/ioctl.c:fuse_priv_ioctl#1 not derived: in_args[1].size: `inarg.in_size` is not a constant, strlen+1 or a variable the function never changes | op=39[FUSE_IOCTL]
-6.12.122 fs/fuse/readdir.c:fuse_readdir_uncached#1 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: in_args[1].size: `in_size` is not a constant, strlen+1 or a variable the function never changes | op=39[FUSE_IOCTL]
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: in_pages: a send hands the object to the request, which may change it | op=39[FUSE_IOCTL]
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: is_ext: a send hands the object to the request, which may change it | op=39[FUSE_IOCTL]
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: site not wholly derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: site not wholly derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:1,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 include/linux/perf_event.h:perf_fetch_caller_regs not derived: the function is not analysed: `perf_arch_fetch_caller_regs(regs, CALLER_ADDR0)` is of a kind the analysis does not list: builtin function __builtin_frame_address
 6.18.68 arch/x86/include/asm/stacktrace.h:get_stack_pointer not derived: the function is not analysed: `__builtin_frame_address` is of a kind the analysis does not list: builtin function __builtin_frame_address
 6.18.68 fs/fuse/dev.c:__fuse_simple_request not derived: `req` converts a struct fuse_req's address to `const void *`
 6.18.68 fs/fuse/dev.c:fuse_copy_init not derived: `cs` converts the address of a pointer to a struct fuse_req to `void *`
 6.18.68 fs/fuse/dev.c:fuse_dev_do_write not derived: `fuse_copy_out_args(cs, req->args, nbytes)` sends `req->args`, which is not a local struct fuse_args or a parameter, to fuse_copy_out_args, whose effect is not derived: `args->out_args` is used other than by an index; `&args->out_args[args->out_numargs-1]` takes the address of an element; `args->out_args` is used other than by an index
 6.18.68 fs/fuse/dev.c:fuse_request_free not derived: `req` converts a struct fuse_req's address to `void *`
-6.18.68 fs/fuse/dev.c:fuse_retrieve not derived: `fuse_retrieve_end(args, err)` sends `args`, which is not a local struct fuse_args or a parameter, to fuse_retrieve_end, whose effect is not derived: `container_of(args, typeof(*ra), ap.args)` takes its address
 6.18.68 fs/fuse/dev.c:fuse_retrieve#1 not derived: `fuse_simple_notify_reply(fm, args, outarg->notify_unique)` sends `args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/dev.c:fuse_retrieve_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
 6.18.68 fs/fuse/dev.c:fuse_simple_background not derived: `req` converts a struct fuse_req's address to `const void *`
 6.18.68 fs/fuse/dev.c:fuse_simple_background not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
 6.18.68 fs/fuse/dev.c:fuse_simple_notify_reply not derived: `req` converts a struct fuse_req's address to `const void *`
@@ -80,41 +69,25 @@
 6.18.68 fs/fuse/dev_uring.c:fuse_uring_do_register not derived: `ent` converts the address of a pointer to a struct fuse_req to `const void *`
 6.18.68 fs/fuse/dev_uring.c:fuse_uring_register not derived: `ent` converts the address of a pointer to a struct fuse_req to `const void *`
 6.18.68 fs/fuse/dev_uring.c:fuse_uring_send_in_task not derived: `ent` converts the address of a pointer to a struct fuse_req to `const void *`
-6.18.68 fs/fuse/dir.c:fuse_readlink_folio#1 not derived: `fuse_simple_request(fm, &ap.args)` sends `&ap.args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:__fuse_copy_file_range#1 not derived: in_numargs: a send hands the object to the request, which may change it | op=47[FUSE_COPY_FILE_RANGE]
-6.18.68 fs/fuse/file.c:__fuse_copy_file_range#1 not derived: site not wholly derived | via=fuse_simple_request | op=47[FUSE_COPY_FILE_RANGE] | in=56[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-6.18.68 fs/fuse/file.c:__fuse_copy_file_range#1 not derived: site not wholly derived | via=fuse_simple_request | op=53[FUSE_COPY_FILE_RANGE_64] | in=56[sizeof(inarg)] | out=8[sizeof(outarg_64)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-6.18.68 fs/fuse/file.c:fuse_aio_complete_req not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-6.18.68 fs/fuse/file.c:fuse_async_req_send not derived: `fuse_aio_complete_req(&ia->ap.args, err)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter, to fuse_aio_complete_req, whose effect is not derived: `container_of(args, typeof(*ia), ap.args)` takes its address
-6.18.68 fs/fuse/file.c:fuse_async_req_send#1 not derived: `fuse_simple_background(fm, &ia->ap.args, GFP_KERNEL)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:fuse_do_readfolio#1 not derived: `fuse_simple_request(fm, &ia.ap.args)` sends `&ia.ap.args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:fuse_file_put not derived: `fuse_release_end(args, -ENOTCONN)` sends `args`, which is not a local struct fuse_args or a parameter, to fuse_release_end, whose effect is not derived: `container_of(args, typeof(*ra), args)` takes its address
-6.18.68 fs/fuse/file.c:fuse_file_put not derived: `fuse_release_end(args, 0)` sends `args`, which is not a local struct fuse_args or a parameter, to fuse_release_end, whose effect is not derived: `container_of(args, typeof(*ra), args)` takes its address
 6.18.68 fs/fuse/file.c:fuse_file_put#1 not derived: `fuse_simple_request(ff->fm, args)` sends `args`, which is not a local struct fuse_args or a parameter
 6.18.68 fs/fuse/file.c:fuse_file_put#2 not derived: `fuse_simple_background(ff->fm, args, GFP_KERNEL | __GFP_NOFAIL)` sends `args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:fuse_readpages_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-6.18.68 fs/fuse/file.c:fuse_release_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-6.18.68 fs/fuse/file.c:fuse_send_read#1 not derived: `fuse_simple_request(fm, &ia->ap.args)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:fuse_send_readpages not derived: `fuse_readpages_end(&ap->args, err)` sends `&ap->args`, which is not a local struct fuse_args or a parameter, to fuse_readpages_end, whose effect is not derived: `container_of(args, typeof(*ia), ap.args)` takes its address
-6.18.68 fs/fuse/file.c:fuse_send_readpages#1 not derived: `fuse_simple_background(fm, &ap->args, GFP_KERNEL)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:fuse_send_readpages#2 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:fuse_send_write#1 not derived: `fuse_simple_request(fm, &ia->ap.args)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:fuse_send_write_pages#1 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:fuse_send_writepage#1 not derived: `fuse_simple_background(fm, args, GFP_ATOMIC)` sends `args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:fuse_send_writepage#2 not derived: `fuse_simple_background(fm, args, GFP_NOFS | __GFP_NOFAIL)` sends `args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/file.c:fuse_writepage_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
+6.18.68 fs/fuse/file.c:fuse_flush_writepages#1 not derived: `fuse_send_writepage(fm, wpa, crop)` sends `wpa`, which is not a local struct fuse_args or a parameter
+6.18.68 fs/fuse/file.c:fuse_readahead not derived: the object `ia` escapes: `ap = &ia->ap` takes its address
+6.18.68 fs/fuse/file.c:fuse_readahead#1 not derived: opcode: the object escapes: `ap = &ia->ap` takes its address
+6.18.68 fs/fuse/file.c:fuse_writepage_args_alloc not derived: the object `wpa` escapes: `ap = &wpa->ia.ap` takes its address
+6.18.68 fs/fuse/file.c:fuse_writepage_args_setup not derived: the object `wpa` escapes: `ap = &wpa->ia.ap` takes its address
+6.18.68 fs/fuse/file.c:fuse_writepage_args_setup not derived: the object `wpa` escapes: `fuse_writepage_args_alloc()` passes it to fuse_writepage_args_alloc: `ap = &wpa->ia.ap` takes its address
+6.18.68 fs/fuse/file.c:fuse_writepage_args_setup not derived: the object `wpa` escapes: `return wpa` takes its address
 6.18.68 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.pushsection .static_call.text, "ax"`
 6.18.68 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.section "__tracepoints_ptrs", "a"`
 6.18.68 fs/fuse/fuse_trace.h:__bpf_trace_fuse_request_end not derived: `TRACE_EVENT(fuse_request_end, TP_PROTO(const struct fuse_req *req), TP_ARGS(req), TP_STRUCT__entry( __field(dev_t, connection) __field(uint64_t, unique) __field(uint32_t, len) __field(int32_t, error) ), TP_fast_assign( __entry->connection = req->fm->fc->dev; __entry->unique = req->in.h.unique; __entry->len = req->out.h.len; __entry->error = req->out.h.error; ), TP_printk("connection %u req %llu len %u error %d", __entry->connection, __entry->unique, __entry->len, __entry->error) )` converts the address of a pointer to a struct fuse_req to `const void *`
 6.18.68 fs/fuse/fuse_trace.h:__bpf_trace_fuse_request_send not derived: `TRACE_EVENT(fuse_request_send, TP_PROTO(const struct fuse_req *req), TP_ARGS(req), TP_STRUCT__entry( __field(dev_t, connection) __field(uint64_t, unique) __field(enum fuse_opcode, opcode) __field(uint32_t, len) ), TP_fast_assign( __entry->connection = req->fm->fc->dev; __entry->unique = req->in.h.unique; __entry->opcode = req->in.h.opcode; __entry->len = req->in.h.len; ), TP_printk("connection %u req %llu opcode %u (%s) len %u ", __entry->connection, __entry->unique, __entry->opcode, __print_symbolic(__entry->opcode, OPCODES), __entry->len) )` converts the address of a pointer to a struct fuse_req to `const void *`
 6.18.68 fs/fuse/inode.c:- not derived: assembly outside every function, which may send, starts `.section ".initcall6.init", "a"`
-6.18.68 fs/fuse/inode.c:fuse_send_init not derived: `process_init_reply(&ia->args, err)` sends `&ia->args`, which is not a local struct fuse_args or a parameter, to process_init_reply, whose effect is not derived: `container_of(args, typeof(*ia), args)` takes its address
-6.18.68 fs/fuse/inode.c:fuse_send_init#1 not derived: `fuse_simple_request(fm, &ia->args)` sends `&ia->args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/inode.c:fuse_send_init#2 not derived: `fuse_simple_background(fm, &ia->args, GFP_KERNEL)` sends `&ia->args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/inode.c:process_init_reply not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: `fuse_send_ioctl(fm, &ap.args, &outarg)` sends `&ap.args`, which is not a local struct fuse_args or a parameter
-6.18.68 fs/fuse/ioctl.c:fuse_priv_ioctl#1 not derived: in_args[1].size: `inarg.in_size` is not a constant, strlen+1 or a variable the function never changes | op=39[FUSE_IOCTL]
-6.18.68 fs/fuse/readdir.c:fuse_readdir_uncached#1 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: in_args[1].size: `in_size` is not a constant, strlen+1 or a variable the function never changes | op=39[FUSE_IOCTL]
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: in_pages: a send hands the object to the request, which may change it | op=39[FUSE_IOCTL]
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: is_ext: a send hands the object to the request, which may change it | op=39[FUSE_IOCTL]
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: site not wholly derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: site not wholly derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:1,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 include/linux/perf_event.h:perf_fetch_caller_regs not derived: the function is not analysed: `perf_arch_fetch_caller_regs(regs, CALLER_ADDR0)` is of a kind the analysis does not list: builtin function __builtin_frame_address
 7.3.9 arch/x86/include/asm/stacktrace.h:get_stack_pointer not derived: the function is not analysed: `__builtin_frame_address` is of a kind the analysis does not list: builtin function __builtin_frame_address
 7.3.9 fs/fuse/dev.c:fuse_chan_send not derived: `req` converts a struct fuse_req's address to `const void *`
@@ -131,29 +104,15 @@
 7.3.9 fs/fuse/dev_uring.c:fuse_uring_register not derived: `ent` converts the address of a pointer to a struct fuse_req to `const void *`
 7.3.9 fs/fuse/dev_uring.c:fuse_uring_send_in_task not derived: `ent` converts the address of a pointer to a struct fuse_req to `const void *`
 7.3.9 fs/fuse/dev_uring.c:fuse_uring_set_up_zero_copy not derived: the function is not analysed: `kvmalloc_flex(*zc_bvs, bvs, ap->num_folios, GFP_KERNEL_ACCOUNT)` is of a kind the analysis does not list: builtin function __builtin_counted_by_ref
-7.3.9 fs/fuse/dir.c:fuse_readlink_folio#1 not derived: `fuse_simple_request(fm, &ap.args)` sends `&ap.args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:__fuse_copy_file_range#1 not derived: in_numargs: a send hands the object to the request, which may change it | op=47[FUSE_COPY_FILE_RANGE]
-7.3.9 fs/fuse/file.c:__fuse_copy_file_range#1 not derived: site not wholly derived | via=fuse_simple_request | op=47[FUSE_COPY_FILE_RANGE] | in=56[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-7.3.9 fs/fuse/file.c:__fuse_copy_file_range#1 not derived: site not wholly derived | via=fuse_simple_request | op=53[FUSE_COPY_FILE_RANGE_64] | in=56[sizeof(inarg)] | out=8[sizeof(outarg_64)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-7.3.9 fs/fuse/file.c:fuse_aio_complete_req not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-7.3.9 fs/fuse/file.c:fuse_async_req_send not derived: `fuse_aio_complete_req(&ia->ap.args, err)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter, to fuse_aio_complete_req, whose effect is not derived: `container_of(args, typeof(*ia), ap.args)` takes its address
-7.3.9 fs/fuse/file.c:fuse_async_req_send#1 not derived: `fuse_simple_background(fm, &ia->ap.args, GFP_KERNEL)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:fuse_do_readfolio#1 not derived: `fuse_simple_request(fm, &ia.ap.args)` sends `&ia.ap.args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:fuse_file_put not derived: `fuse_release_end(args, -ENOTCONN)` sends `args`, which is not a local struct fuse_args or a parameter, to fuse_release_end, whose effect is not derived: `container_of(args, typeof(*ra), args)` takes its address
-7.3.9 fs/fuse/file.c:fuse_file_put not derived: `fuse_release_end(args, 0)` sends `args`, which is not a local struct fuse_args or a parameter, to fuse_release_end, whose effect is not derived: `container_of(args, typeof(*ra), args)` takes its address
 7.3.9 fs/fuse/file.c:fuse_file_put#1 not derived: `fuse_simple_request(ff->fm, args)` sends `args`, which is not a local struct fuse_args or a parameter
 7.3.9 fs/fuse/file.c:fuse_file_put#2 not derived: `fuse_simple_background(ff->fm, args, GFP_KERNEL | __GFP_NOFAIL)` sends `args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:fuse_readpages_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-7.3.9 fs/fuse/file.c:fuse_release_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-7.3.9 fs/fuse/file.c:fuse_send_read#1 not derived: `fuse_simple_request(fm, &ia->ap.args)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:fuse_send_readpages not derived: `fuse_readpages_end(&ap->args, err)` sends `&ap->args`, which is not a local struct fuse_args or a parameter, to fuse_readpages_end, whose effect is not derived: `container_of(args, typeof(*ia), ap.args)` takes its address
-7.3.9 fs/fuse/file.c:fuse_send_readpages#1 not derived: `fuse_simple_background(fm, &ap->args, GFP_KERNEL)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:fuse_send_readpages#2 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:fuse_send_write#1 not derived: `fuse_simple_request(fm, &ia->ap.args)` sends `&ia->ap.args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:fuse_send_write_pages#1 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:fuse_send_writepage#1 not derived: `fuse_simple_background(fm, args, GFP_ATOMIC)` sends `args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:fuse_send_writepage#2 not derived: `fuse_simple_background(fm, args, GFP_NOFS | __GFP_NOFAIL)` sends `args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/file.c:fuse_writepage_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
+7.3.9 fs/fuse/file.c:fuse_flush_writepages#1 not derived: `fuse_send_writepage(fm, wpa, crop)` sends `wpa`, which is not a local struct fuse_args or a parameter
+7.3.9 fs/fuse/file.c:fuse_handle_readahead#1 not derived: `fuse_send_readpages(ia, data->file, data->nr_bytes, fc->async_read)` sends `ia`, which is not a local struct fuse_args or a parameter
+7.3.9 fs/fuse/file.c:fuse_readahead#1 not derived: `fuse_send_readpages(data.ia, data.file, data.nr_bytes, fc->async_read)` sends `data.ia`, which is not a local struct fuse_args or a parameter
+7.3.9 fs/fuse/file.c:fuse_writepage_args_alloc not derived: the object `wpa` escapes: `ap = &wpa->ia.ap` takes its address
+7.3.9 fs/fuse/file.c:fuse_writepage_args_setup not derived: the object `wpa` escapes: `ap = &wpa->ia.ap` takes its address
+7.3.9 fs/fuse/file.c:fuse_writepage_args_setup not derived: the object `wpa` escapes: `fuse_writepage_args_alloc()` passes it to fuse_writepage_args_alloc: `ap = &wpa->ia.ap` takes its address
+7.3.9 fs/fuse/file.c:fuse_writepage_args_setup not derived: the object `wpa` escapes: `return wpa` takes its address
 7.3.9 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.pushsection .BTF_ids,"a"`
 7.3.9 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.pushsection .static_call.text, "ax"`
 7.3.9 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.section "__tracepoints_ptrs", "a"`
@@ -161,16 +120,12 @@
 7.3.9 fs/fuse/fuse_trace.h:__bpf_trace_fuse_request_send not derived: `TRACE_EVENT(fuse_request_send, TP_PROTO(const struct fuse_req *req), TP_ARGS(req), TP_STRUCT__entry( __field(dev_t, connection) __field(uint64_t, unique) __field(enum fuse_opcode, opcode) __field(uint32_t, len) ), TP_fast_assign( __entry->connection = req->chan->conn->dev; __entry->unique = req->in.h.unique; __entry->opcode = req->in.h.opcode; __entry->len = req->in.h.len; ), TP_printk("connection %u req %llu opcode %u (%s) len %u ", __entry->connection, __entry->unique, __entry->opcode, __print_symbolic(__entry->opcode, OPCODES), __entry->len) )` converts the address of a pointer to a struct fuse_req to `const void *`
 7.3.9 fs/fuse/fuse_trace.h:__bpf_trace_fuse_request_sent not derived: `TRACE_EVENT(fuse_request_sent, TP_PROTO(const struct fuse_req *req), TP_ARGS(req), TP_STRUCT__entry( __field(dev_t, connection) __field(uint64_t, unique) __field(enum fuse_opcode, opcode) ), TP_fast_assign( __entry->connection = req->chan->conn->dev; __entry->unique = req->in.h.unique; __entry->opcode = req->in.h.opcode; ), TP_printk("connection %u req %llu opcode %u (%s)", __entry->connection, __entry->unique, __entry->opcode, __print_symbolic(__entry->opcode, OPCODES)) )` converts the address of a pointer to a struct fuse_req to `const void *`
 7.3.9 fs/fuse/inode.c:- not derived: assembly outside every function, which may send, starts `.section ".initcall6.init", "a"`
-7.3.9 fs/fuse/inode.c:fuse_send_init not derived: `process_init_reply(&ia->args, err)` sends `&ia->args`, which is not a local struct fuse_args or a parameter, to process_init_reply, whose effect is not derived: `container_of(args, typeof(*ia), args)` takes its address
-7.3.9 fs/fuse/inode.c:fuse_send_init#1 not derived: `fuse_simple_request(fm, &ia->args)` sends `&ia->args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/inode.c:fuse_send_init#2 not derived: `fuse_simple_background(fm, &ia->args, GFP_KERNEL)` sends `&ia->args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/inode.c:process_init_reply not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: `fuse_send_ioctl(fm, &ap.args, &outarg)` sends `&ap.args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/ioctl.c:fuse_priv_ioctl#1 not derived: in_args[1].size: `inarg.in_size` is not a constant, strlen+1 or a variable the function never changes | op=39[FUSE_IOCTL]
-7.3.9 fs/fuse/notify.c:fuse_retrieve not derived: `fuse_retrieve_end(args, err)` sends `args`, which is not a local struct fuse_args or a parameter, to fuse_retrieve_end, whose effect is not derived: `container_of(args, typeof(*ra), ap.args)` takes its address
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: in_args[1].size: `in_size` is not a constant, strlen+1 or a variable the function never changes | op=39[FUSE_IOCTL]
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: in_pages: a send hands the object to the request, which may change it | op=39[FUSE_IOCTL]
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: is_ext: a send hands the object to the request, which may change it | op=39[FUSE_IOCTL]
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: site not wholly derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl#1 not derived: site not wholly derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:1,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/notify.c:fuse_retrieve#1 not derived: `fuse_simple_notify_reply(fm, args, outarg->notify_unique)` sends `args`, which is not a local struct fuse_args or a parameter
-7.3.9 fs/fuse/notify.c:fuse_retrieve_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
-7.3.9 fs/fuse/readdir.c:fuse_readdir_uncached#1 not derived: `fuse_simple_request(fm, &ap->args)` sends `&ap->args`, which is not a local struct fuse_args or a parameter
 7.3.9 fs/fuse/req.c:fuse_simple_background not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
 7.3.9 include/linux/blk-mq.h:blk_rq_cur_bytes not derived: the function is not analysed: `bio_iovec(rq->bio).bv_len` is of a kind the analysis does not list: statement ExprWithCleanups
 7.3.9 include/linux/blk-mq.h:queue_hctx not derived: the function is not analysed: `rcu_dereference(q->queue_hw_ctx)` is of a kind the analysis does not list: type CountAttributed

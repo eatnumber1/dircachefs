@@ -25,152 +25,16 @@
 #include "clang/Frontend/ASTUnit.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/fuse_extract/analysis_fixture.h"
 
 namespace dcfs {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 using ::testing::UnorderedElementsAre;
 using ::testing::UnorderedElementsAreArray;
-
-// fs/fuse/args.h and the pieces of fuse_i.h, dev.c and req.c the rows depend
-// on, with the names and shapes the kernel has (v7.3-rc7), without macros:
-// a fixture's local is FUSE_ARGS's expansion, `struct fuse_args args = {}`.
-constexpr char kPrelude[] = R"(
-typedef unsigned long long u64;
-typedef unsigned int u32;
-typedef unsigned char u8;
-typedef unsigned long size_t;
-typedef _Bool bool;
-struct fuse_in_arg { unsigned size; const void *value; };
-struct fuse_arg { unsigned size; void *value; };
-struct fuse_args {
-  u64 nodeid; u32 opcode; u32 uid; u32 gid; u32 pid;
-  u8 in_numargs; u8 out_numargs; u8 ext_idx;
-  bool force:1; bool noreply:1; bool nocreds:1; bool in_pages:1;
-  bool out_pages:1; bool user_pages:1; bool out_argvar:1;
-  bool page_zeroing:1; bool page_replace:1; bool may_block:1;
-  bool is_ext:1; bool is_pinned:1; bool invalidate_vmap:1;
-  bool abort_on_kill:1; bool zero_copy:1;
-  struct fuse_in_arg in_args[4];
-  struct fuse_arg out_args[2];
-  void (*end)(struct fuse_args *args, int error);
-  void *vmap_base;
-};
-struct fuse_conn {
-  unsigned minor; unsigned setxattr_ext:1; int max_stack_depth;
-};
-struct fuse_mount { struct fuse_conn *fc; };
-struct fuse_req { struct fuse_args *args; };
-struct qstr {
-  union { struct { u32 hash; u32 len; }; u64 hash_len; };
-  const unsigned char *name;
-};
-struct dentry { struct qstr d_name; };
-enum { FUSE_LOOKUP = 1, FUSE_GETATTR = 3, FUSE_SETATTR = 4, FUSE_UNLINK = 10,
-       FUSE_OPEN = 14, FUSE_SETXATTR = 21, FUSE_OPENDIR = 27, FUSE_CREATE = 35,
-       FUSE_IOCTL = 39, FUSE_COPY_FILE_RANGE = 47,
-       FUSE_COPY_FILE_RANGE_64 = 48 };
-enum { FUSE_COMPAT_SETXATTR_IN_SIZE = 8 };
-struct fuse_zero_header {};
-static inline void fuse_set_zero_arg0(struct fuse_args *args) {
-  args->in_args[0].size = sizeof(struct fuse_zero_header);
-  args->in_args[0].value = 0;
-}
-static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
-  if (fc->minor < 9) {
-    switch (args->opcode) {
-      case FUSE_GETATTR:
-      case FUSE_SETATTR: args->out_args[0].size = 56; break;
-    }
-  }
-  if (fc->minor < 12) {
-    switch (args->opcode) {
-      case FUSE_CREATE: args->in_args[0].size = 16; break;
-    }
-  }
-}
-static void fuse_args_to_req(struct fuse_req *req, struct fuse_args *args) {
-  req->args = args;
-}
-long __fuse_simple_request(struct fuse_mount *fm, struct fuse_args *args) {
-  struct fuse_req req;
-  fuse_adjust_compat(fm->fc, args);
-  fuse_args_to_req(&req, args);
-  return 0;
-}
-static inline long fuse_simple_request(struct fuse_mount *fm,
-                                       struct fuse_args *args) {
-  return __fuse_simple_request(fm, args);
-}
-void *memset(void *, int, unsigned long);
-unsigned long strlen(const char *);
-void unknown_fill(struct fuse_args *args);
-struct fuse_getattr_in { u64 a; u64 b; };
-struct fuse_attr_out { char b[104]; };
-)";
-
-constexpr char kDefaultFlags[] =
-    "flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,"
-    "page_zeroing:0,page_replace:0";
-
-std::string Derived(std::string_view site, std::string_view via,
-                    std::string_view op, std::string_view in,
-                    std::string_view out, std::string_view guard = "-",
-                    std::string_view flags = kDefaultFlags,
-                    std::string_view compat = "adjusted") {
-  return absl::StrCat("k fs/fuse/fixture.c:", site, " derived | via=", via,
-                      " | op=", op, " | in=", in, " | out=", out, " | ", flags,
-                      " | compat=", compat, " | guard=", guard);
-}
-
-// A shape Derived would give, at a site another of whose shapes is refused:
-// a site is derived whole or not at all, so the shape is a refusal that
-// keeps its text.
-std::string WhollyRefused(std::string_view site, std::string_view via,
-                          std::string_view op, std::string_view in,
-                          std::string_view out, std::string_view guard = "-",
-                          std::string_view flags = kDefaultFlags) {
-  std::string shape = Derived(site, via, op, in, out, guard, flags);
-  std::string_view head = "derived | ";
-  return absl::StrCat(
-      "k fs/fuse/fixture.c:", site, " not derived: site not wholly derived | ",
-      std::string_view(shape).substr(shape.find(head) + head.size()));
-}
-
-std::string Refused(std::string_view site, std::string_view why,
-                    std::string_view op = "") {
-  return absl::StrCat("k fs/fuse/fixture.c:", site, " not derived: ", why,
-                      op.empty() ? "" : absl::StrCat(" | op=", op));
-}
-
-// The kernel's one post-funnel stage (fs/fuse/dev.c), and the prelude's
-// funnel member that waits for the reply (v6.12's __fuse_simple_request).
-SliceOptions KernelStages() {
-  return {.stages = {"fuse_adjust_compat"},
-          .synchronous = {"__fuse_simple_request"}};
-}
-
-// The rows of the files, each after the prelude.
-std::vector<std::string> RowsOfFiles(std::vector<SourceFile> files) {
-  for (SourceFile &file : files) {
-    file.code = absl::StrCat(kPrelude, file.code);
-  }
-  absl::StatusOr<std::vector<std::string>> rows =
-      RowsOfSources(files, KernelStages());
-  EXPECT_THAT(rows, IsOk());
-  return rows.ok() ? *rows : std::vector<std::string>();
-}
-
-// The rows of `code` after the prelude, which has no row of its own: it has
-// no local struct fuse_args and sends nothing from a non-parameter.
-std::vector<std::string> RowsOf(std::string_view code) {
-  return RowsOfFiles(
-      {{.name = "fs/fuse/fixture.c", .code = std::string(code)}});
-}
 
 // A local struct fuse_args with direct stores, as dir.c's fuse_do_getattr.
 TEST(AnalysisTest, ASimpleSiteGivesItsRequestAndItsReply) {
@@ -386,7 +250,7 @@ TEST(AnalysisTest, APayloadIsCountedWhateverElseIsDoneToTheStruct) {
   // A variable the size holds in full is named by the field too.
   absl::StrAppend(&code, CountedPayload("held_whole", "in.count = m;",
                                         "args.in_args[1].size = m; "
-                                        "struct fuse_arg o = args.out_args[0];",
+                                        "(void)args.out_args[0].size;",
                                         "sizeof(in)", ", u32 m"));
   rows.push_back(Derived("held_whole#1", "fuse_simple_request", op, in, "-"));
   EXPECT_THAT(RowsOf(code), UnorderedElementsAreArray(rows));
@@ -466,6 +330,8 @@ static void with(struct fuse_args *args, struct counted *c) { c->count = 1; }
            {"through_value", set, "*(u32 *)args.in_args[0].value = 1;"},
            {"through_element", set,
             "struct fuse_in_arg e = args.in_args[0]; *(u32 *)e.value = 1;"},
+           {"through_reply", set,
+            "struct fuse_arg e = args.out_args[0]; *(u32 *)e.value = 1;"},
            {"through_object", set,
             "struct fuse_args e = args; *(u32 *)e.in_args[0].value = 1;"},
            {"through_callee", set, "peek(&args);"},
@@ -544,7 +410,7 @@ long none_sent(struct fuse_mount *fm, size_t size) {
 // A post-funnel stage is not applied, but it is given the object, and may
 // store through the address of the first argument's struct: one whose effect is
 // not derived, or that a function it calls gives the object back to, leaves the
-// struct unknown (LoadsValues).
+// struct unknown (ValuesUsed).
 TEST(AnalysisTest, AStageThatMayLoadAValueLeavesTheStructUnknown) {
   std::string code = absl::StrCat(
       kPrelude, kCounted, R"(
@@ -1001,11 +867,10 @@ TEST(AnalysisTest, AnOperandThatIsNotEvaluatedIsNoUse) {
 
 // file.c's __fuse_copy_file_range: a backward goto re-stores the opcode and
 // the reply's size after the send, and the send runs again (O4: a fixpoint
-// over the loop). The fields the fallback does not store again are Top
-// after the first send (O7), which refuses the whole site.
+// over the loop). The fields the fallback does not store again are what they
+// were before the first send, as nobody else stores in them (O21).
 TEST(AnalysisTest, AGotoBackAfterASendIsAFixpoint) {
-  EXPECT_THAT(
-      RowsOf(R"(
+  EXPECT_THAT(RowsOf(R"(
 long copy(struct fuse_mount *fm, int no64) {
   struct fuse_args args = {};
   long err;
@@ -1024,22 +889,23 @@ fallback:
     goto fallback;
   return err;
 })"),
-      UnorderedElementsAre(
-          WhollyRefused("copy#1", "fuse_simple_request",
-                        "48[FUSE_COPY_FILE_RANGE_64]", "40", "8", "opaque"),
-          WhollyRefused("copy#1", "fuse_simple_request",
-                        "47[FUSE_COPY_FILE_RANGE]", "40", "24", "opaque"),
-          Refused("copy#1",
-                  "in_numargs: a send hands the object to the request, which "
-                  "may change it",
-                  "47[FUSE_COPY_FILE_RANGE]")));
+              UnorderedElementsAre(
+                  Derived("copy#1", "fuse_simple_request",
+                          "48[FUSE_COPY_FILE_RANGE_64]", "40", "8", "opaque"),
+                  Derived("copy#1", "fuse_simple_request",
+                          "47[FUSE_COPY_FILE_RANGE]", "40", "24", "opaque")));
 }
 
-// A store after a send and a second send: the second sees only what was
-// stored after the first (O7).
+// A store after a send and a second send: of what others may store in while the
+// first waits, here one field, the second sees only what was stored after the
+// first (O7, O21).
 TEST(AnalysisTest, ASecondSendSeesOnlyTheStoresAfterTheFirst) {
   EXPECT_THAT(
       RowsOf(R"(
+long reached_by_others(struct fuse_mount *fm, struct fuse_args **p) {
+  (*p)->in_numargs = 1;
+  return fuse_simple_request(fm, *p);
+}
 long twice(struct fuse_mount *fm) {
   struct fuse_args args = {};
   args.opcode = FUSE_LOOKUP;
@@ -1050,9 +916,13 @@ long twice(struct fuse_mount *fm) {
       UnorderedElementsAre(
           Derived("twice#1", "fuse_simple_request", "1[FUSE_LOOKUP]", "-", "-"),
           Refused("twice#2",
-                  "in_numargs: a send hands the object to the request, which "
-                  "may change it",
-                  "3[FUSE_GETATTR]")));
+                  "in_numargs: a request had the object, and others may store "
+                  "in it, in fs/fuse/fixture.c:reached_by_others: "
+                  "`(*p)->in_numargs = 1`",
+                  "3[FUSE_GETATTR]"),
+          Refused("reached_by_others#1",
+                  "`fuse_simple_request(fm, *p)` sends `*p`, which is not a "
+                  "local struct fuse_args or a parameter")));
 }
 
 constexpr char kSendIoctl[] = R"(
@@ -1065,9 +935,9 @@ static long fuse_send_ioctl(struct fuse_mount *fm, struct fuse_args *args) {
 // ioctl.c's fuse_do_ioctl: a retry loop around the send with
 // `in_numargs++` under a branch (counted for a constant count), and the
 // send inside fuse_send_ioctl, which stores the reply's first size before
-// it sends (the funnel's own stores are part of its summary, O3). On a
-// retry the flags it does not store again are Top (O7), which refuses the
-// whole site.
+// it sends (the funnel's own stores are part of its summary, O3). A retry with
+// no input keeps the in_pages of the send before it, which nobody else stores
+// in (O21).
 TEST(AnalysisTest, ARetryLoopWithAnIncrementAndASendInACallee) {
   std::string flags =
       "flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,"
@@ -1075,8 +945,6 @@ TEST(AnalysisTest, ARetryLoopWithAnIncrementAndASendInACallee) {
   std::string paged =
       "flags=in_pages:1,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,"
       "noreply:0,page_zeroing:0,page_replace:0";
-  std::string again =
-      "a send hands the object to the request, which may change it";
   EXPECT_THAT(RowsOf(absl::StrCat(kSendIoctl, R"(
 long ioctl(struct fuse_mount *fm, unsigned in_size) {
   struct fuse_args args = {};
@@ -1100,31 +968,30 @@ retry:
   return err;
 })")),
               UnorderedElementsAre(
-                  WhollyRefused("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]",
-                                "32", "32;16", "opaque", flags),
-                  WhollyRefused("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]",
-                                "32;eq[in_size]", "32;16", "opaque", paged),
-                  Refused("ioctl#1", absl::StrCat("in_pages: ", again),
-                          "39[FUSE_IOCTL]"),
-                  Refused("ioctl#1", absl::StrCat("is_ext: ", again),
-                          "39[FUSE_IOCTL]")));
+                  Derived("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]", "32",
+                          "32;16", "opaque", flags),
+                  Derived("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]", "32",
+                          "32;16", "opaque", paged),
+                  Derived("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]",
+                          "32;eq[in_size]", "32;16", "opaque", paged)));
 }
 
-// ioctl.c's fuse_do_ioctl sends `&ap.args`, a member of a local struct, not
-// a local struct fuse_args: a send of an object the analysis does not
-// follow is a row that says so (O3, the funnel closure).
+// file.c's fuse_file_put sends `&ra->args`, by a pointer it reads from a
+// struct: a send of an object the analysis does not follow is a row that says
+// so (O3, the funnel closure).
 TEST(AnalysisTest, ASendOfAnObjectThatIsNotARootIsARow) {
   EXPECT_THAT(
       RowsOf(absl::StrCat(kSendIoctl, R"(
-struct fuse_args_pages { struct fuse_args args; unsigned num_folios; };
-long ioctl_pages(struct fuse_mount *fm) {
-  struct fuse_args_pages ap = {};
-  ap.args.opcode = FUSE_IOCTL;
-  return fuse_send_ioctl(fm, &ap.args);
+struct fuse_release_args { struct fuse_args args; void *inode; };
+struct fuse_file { struct fuse_release_args *release_args; };
+long file_put(struct fuse_mount *fm, struct fuse_file *ff) {
+  struct fuse_release_args *ra = ff->release_args;
+  ra->args.opcode = FUSE_IOCTL;
+  return fuse_send_ioctl(fm, &ra->args);
 })")),
       UnorderedElementsAre(Refused(
-          "ioctl_pages#1",
-          "`fuse_send_ioctl(fm, &ap.args)` sends `&ap.args`, which is not a "
+          "file_put#1",
+          "`fuse_send_ioctl(fm, &ra->args)` sends `&ra->args`, which is not a "
           "local struct fuse_args or a parameter")));
 }
 
@@ -1220,16 +1087,28 @@ long assembly(struct fuse_mount *fm) {
 })"),
       UnorderedElementsAreArray(Escaped(
           "assembly", "`asm volatile(\"\" : \"+m\"(args))` uses the object")));
+  EXPECT_THAT(RowsOf(R"(
+long of_a_field(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  asm volatile("" : "+m"(args.opcode));
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAreArray(
+                  Escaped("of_a_field",
+                          "`asm volatile(\"\" : \"+m\"(args.opcode))` takes "
+                          "the address of a field")));
 }
 
-// A pointer to the object held in a local is not followed yet: it is an
-// escape, not a lost store.
+// A pointer to the object held in a local that may point elsewhere too is not
+// followed: it is an escape, not a lost store.
 TEST(AnalysisTest, APointerLocalToTheObjectIsAnEscape) {
   EXPECT_THAT(
       RowsOf(R"(
-long alias(struct fuse_mount *fm) {
+long alias(struct fuse_mount *fm, struct fuse_args *other) {
   struct fuse_args args = {};
   struct fuse_args *p = &args;
+  if (other)
+    p = other;
   p->opcode = FUSE_LOOKUP;
   return fuse_simple_request(fm, &args);
 })"),
@@ -3631,27 +3510,24 @@ long other_path(struct fuse_mount *fm, const struct pair *b) {
 }
 
 // Initialisers of the object: zero through a nested list with an array
-// filler, and a field set to other than zero (InitialFields).
+// filler, and a field set to what is not known (InitialFields).
 TEST(AnalysisTest, AnInitialiserIsZeroOnlyWhenEveryValueIs) {
   std::string op = "1[FUSE_LOOKUP]";
-  EXPECT_THAT(
-      RowsOf(R"(
+  EXPECT_THAT(RowsOf(R"(
 long nested_zero(struct fuse_mount *fm) {
   struct fuse_args args = { .opcode = 0, .in_args = { { 0 } } };
   args.opcode = FUSE_LOOKUP;
   return fuse_simple_request(fm, &args);
 }
-long nonzero(struct fuse_mount *fm) {
-  struct fuse_args args = { .in_numargs = 1 };
+long nonzero(struct fuse_mount *fm, unsigned char n) {
+  struct fuse_args args = { .in_numargs = n };
   args.opcode = FUSE_LOOKUP;
   return fuse_simple_request(fm, &args);
 })"),
-      UnorderedElementsAre(
-          Derived("nested_zero#1", "fuse_simple_request", op, "-", "-"),
-          Refused("nonzero#1",
-                  "in_numargs: the initialiser `{ .in_numargs = 1 }` is not "
-                  "all zero",
-                  op)));
+              UnorderedElementsAre(
+                  Derived("nested_zero#1", "fuse_simple_request", op, "-", "-"),
+                  Refused("nonzero#1",
+                          "in_numargs: the initialiser gives it `n`", op)));
 }
 
 // A funnel member that waits for the reply and runs no post-funnel stage:
@@ -3661,8 +3537,12 @@ TEST(AnalysisTest, ASendWithNoPostFunnelStageIsNotAdjusted) {
   options.synchronous.insert("wait_unadjusted");
   std::vector<SourceFile> files = {
       {.name = "fs/fuse/fixture.c", .code = absl::StrCat(kPrelude, R"(
+static void force(struct fuse_args *args) { args->force = 1; }
 long wait_unadjusted(struct fuse_args *args) {
   struct fuse_req req;
+  if (args->force)
+    return -1;
+  force(args);
   fuse_args_to_req(&req, args);
   return 0;
 }
@@ -3674,7 +3554,7 @@ long plain(void) {
   EXPECT_THAT(RowsOfSources(files, options),
               IsOkAndHolds(UnorderedElementsAre(
                   Derived("plain#1", "wait_unadjusted", "1[FUSE_LOOKUP]", "-",
-                          "-", "-", kDefaultFlags, "none"))));
+                          "-", "opaque", kDefaultFlags, "none"))));
 }
 
 // Calls a send site is found in other than the kernel's: a callee whose
@@ -3702,8 +3582,8 @@ long fewer(struct fuse_args *p) { return old_style(p); })"),
 }
 
 // A callee that never returns leaves no state after its call, so the send
-// after it has no shape and no row (Run: a block first reached with no
-// shapes, and an exit never reached).
+// after it has no shape, and a row that says so (Run: a block first reached
+// with no shapes, and an exit never reached).
 TEST(AnalysisTest, ACalleeThatNeverReturnsLeavesNoShape) {
   EXPECT_THAT(RowsOf(R"(
 static void spin(struct fuse_args *args) {
@@ -3716,7 +3596,10 @@ long after_spin(struct fuse_mount *fm) {
   spin(&args);
   return fuse_simple_request(fm, &args);
 })"),
-              testing::IsEmpty());
+              UnorderedElementsAre(Refused(
+                  "after_spin#1",
+                  "no shape reaches it: each path to it stays in a callee, or "
+                  "has no object")));
 }
 
 // Code that sets nothing of a request: a conversion of a pointer to an
@@ -3807,6 +3690,10 @@ long extra_field(struct fuse_mount *fm) {
   args.extra = 1;
   return wait_send(fm, &args);
 }
+long extra_initialised(struct fuse_mount *fm) {
+  struct fuse_args args = { .opcode = 1, .extra = 2 };
+  return wait_send(fm, &args);
+}
 long two_arguments(struct fuse_mount *fm, const char *name) {
   struct fuse_args args = {};
   args.opcode = 1;
@@ -3854,6 +3741,8 @@ long five(struct fuse_mount *fm) {
           "escapes: the field extra is not known",
           "k fs/fuse/wide.c:extra_field#1 not derived: opcode: the object "
           "escapes: the field extra is not known",
+          "k fs/fuse/wide.c:extra_initialised#1 not derived: opcode: the "
+          "initialiser gives it `2`",
           "k fs/fuse/wide.c:two_arguments#1 not derived: in_args[0].size: "
           "`strlen(name, 1) + 1` is not a constant, strlen+1 or a variable "
           "the function never changes | op=1",

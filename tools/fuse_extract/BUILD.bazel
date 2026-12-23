@@ -173,6 +173,7 @@ cc_test(
     tags = ["llvm_static_analyzer"],
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
+        ":analysis_fixture",
         ":analysis_lib",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
@@ -182,6 +183,78 @@ cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+# The analysis on objects a struct holds.
+cc_test(
+    name = "carriers_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["carriers_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_fixture",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The analysis on what becomes of an object besides the stores to its fields.
+cc_test(
+    name = "lifetimes_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lifetimes_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_fixture",
+        ":analysis_lib",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The analysis on objects on the heap.
+cc_test(
+    name = "heap_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["heap_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_fixture",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The C the fixtures of the analysis stand on, and the rows they expect.
+cc_library(
+    name = "analysis_fixture",
+    testonly = True,
+    srcs = [
+        "analysis_fixture.cc",
+        "carriers_fixture.cc",
+    ],
+    hdrs = [
+        "analysis_fixture.h",
+        "carriers_fixture.h",
+    ],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":analysis_lib",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 

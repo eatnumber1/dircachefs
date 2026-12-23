@@ -28,7 +28,8 @@
 # frees a request after its end.
 #
 # STAGE: call-site; compat rewrite not applied. A row is what the function
-# holds in its local `struct fuse_args` when it reaches the funnel
+# holds in its local `struct fuse_args`, or in the one a local struct of it
+# holds (`ia.ap.args`), when it reaches the funnel
 # (fs/fuse/dev.c: fuse_args_to_req, the one store of a request's `args`). The
 # kernel then runs fuse_adjust_compat on a request of the synchronous funnel
 # only, which may rewrite sizes when the connection's protocol minor is below
@@ -52,9 +53,11 @@
 # hold), `chars[text]` (the length of the string, without its NUL) and
 # `nul[text]` (one byte, a NUL: a literal that starts with one), which together
 # are a `cstr`, `ext[text]` (an extension, `is_ext:1`, of a size the kernel
-# computes: a consumer must refuse the row or show that it is not sent) or
-# `eq[text]` (a variable the function never changes, which a consumer
-# cannot know). `flags` are the fields
+# computes: a consumer must refuse the row or show that it is not sent),
+# `any[text]` (only of the last argument of a reply that may be shorter,
+# `out_argvar:1`: the most it may hold is not said, and a consumer must not
+# take it for a size it has checked) or `eq[text]` (a variable the function
+# never changes, which a consumer cannot know). `flags` are the fields
 # of struct fuse_args that change how the arguments are copied. `guard` is the
 # conditions every path to this shape had in common: a field of
 # `fuse_conn` (`fuse_conn.minor < 9`, `!(fuse_conn.setxattr_ext)`) a consumer
@@ -112,8 +115,10 @@
 # (a send whose op is a parameter, a function refused whole and an object
 # not followed are rows that name no opcode), and a source of fs/fuse the
 # config does not build (excluded_*.txt) has no row. `no row names it` does
-# not say the kernel never sends the op: on these kernels READ, WRITE, OPEN
-# and INIT are such ops, and the kernel sends them all. A kernel upgrade
+# not say the kernel never sends the op: on these kernels RELEASE and
+# RELEASEDIR are such ops, and the kernel sends them both. Nor does `no other
+# row names it` say every send of the op is a derived row: read-ahead's READ
+# and write-back's WRITE are refusals that name no op. A kernel upgrade
 # that adds an opcode to the enum adds a row here, whatever sends it. Two
 # enumerators of one value both get a row, each ending ` | same value as
 # NAME`, with the counts of the value. CUSE_INIT (4096) and the reserved
@@ -165,6 +170,7 @@
 6.12.122 fs/fuse/dir.c:fuse_mkdir#1 derived | via=create_new_entry | op=9[FUSE_MKDIR] | in=8[sizeof(inarg)];cstr[entry->d_name];ext[ext] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:1,ext_idx:2,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/dir.c:fuse_mknod#1 derived | via=create_new_entry | op=8[FUSE_MKNOD] | in=16[sizeof(inarg)];cstr[entry->d_name] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/dir.c:fuse_mknod#1 derived | via=create_new_entry | op=8[FUSE_MKNOD] | in=16[sizeof(inarg)];cstr[entry->d_name];ext[ext] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:1,ext_idx:2,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/dir.c:fuse_readlink_page#1 derived | via=fuse_simple_request | op=5[FUSE_READLINK] | in=- | out=any[desc.length] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/dir.c:fuse_rename_common#1 derived | via=fuse_simple_idmap_request | caller=fs/fuse/dir.c:fuse_rename2#1 | op=45[FUSE_RENAME2] | in=16[sizeof(struct fuse_rename2_in)];cstr[oldent->d_name];cstr[newent->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/dir.c:fuse_rename_common#1 derived | via=fuse_simple_idmap_request | caller=fs/fuse/dir.c:fuse_rename2#2 | op=12[FUSE_RENAME] | in=8[sizeof(struct fuse_rename_in)];cstr[oldent->d_name];cstr[newent->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/dir.c:fuse_rmdir#1 derived | via=fuse_simple_request | op=11[FUSE_RMDIR] | in=cstr[entry->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -174,6 +180,25 @@
 6.12.122 fs/fuse/dir.c:get_create_ext consumer not modelled
 6.12.122 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=47[FUSE_COPY_FILE_RANGE] | in=56[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_bmap#1 derived | via=fuse_simple_request | op=37[FUSE_BMAP] | in=16[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_do_readpage#1 derived | via=fuse_simple_request | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_file_fallocate#1 derived | via=fuse_simple_request | op=43[FUSE_FALLOCATE] | in=32[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_file_poll#1 derived | via=fuse_simple_request | op=40[FUSE_POLL] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_flush#1 derived | via=fuse_simple_request | op=25[FUSE_FLUSH] | in=24[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -181,14 +206,20 @@
 6.12.122 fs/fuse/file.c:fuse_fsync_common#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_fsync#1 | op=20[FUSE_FSYNC] | in=16[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_getlk#1 derived | via=fuse_simple_request | op=31[FUSE_GETLK] | in=48[sizeof(*inarg)] | out=24[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_lseek#1 derived | via=fuse_simple_request | op=46[FUSE_LSEEK] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+6.12.122 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
 6.12.122 fs/fuse/file.c:fuse_send_open#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_file_open#1 | op=14[FUSE_OPEN] | in=8[sizeof(inarg)] | out=16[sizeof(*outargp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_send_open#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_file_open#1 | op=27[FUSE_OPENDIR] | in=8[sizeof(inarg)] | out=16[sizeof(*outargp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=32[FUSE_SETLK] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=33[FUSE_SETLKW] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/inode.c:fuse_send_destroy#1 derived | via=fuse_simple_request | op=38[FUSE_DESTROY] | in=- | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/inode.c:fuse_send_init#1 derived | via=fuse_simple_background | op=26[FUSE_INIT] | in=64[sizeof(ia->in)] | out=64[sizeof(ia->out)] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 6.12.122 fs/fuse/inode.c:fuse_statfs#1 derived | via=fuse_simple_request | op=17[FUSE_STATFS] | in=- | out=80[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/ioctl.c:fuse_priv_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)];bytes[len == arg0.fuse_ioctl_in.in_size] | out=16[sizeof(*outarg)];bytes[len == arg0.fuse_ioctl_in.out_size] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=28[FUSE_READDIR] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=44[FUSE_READDIRPLUS] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/xattr.c:fuse_getxattr#1 derived | via=fuse_simple_request | op=22[FUSE_GETXATTR] | in=8[sizeof(inarg)];cstr[name] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/xattr.c:fuse_getxattr#1 derived | via=fuse_simple_request | op=22[FUSE_GETXATTR] | in=8[sizeof(inarg)];cstr[name] | out=bytes[len == arg0.fuse_getxattr_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/xattr.c:fuse_listxattr#1 derived | via=fuse_simple_request | op=23[FUSE_LISTXATTR] | in=8[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -196,12 +227,12 @@
 6.12.122 fs/fuse/xattr.c:fuse_removexattr#1 derived | via=fuse_simple_request | op=24[FUSE_REMOVEXATTR] | in=cstr[name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/xattr.c:fuse_setxattr#1 derived | via=fuse_simple_request | op=21[FUSE_SETXATTR] | in=16[sizeof(inarg)];cstr[name];bytes[len == arg0.fuse_setxattr_in.size] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.setxattr_ext && opaque
 6.12.122 fs/fuse/xattr.c:fuse_setxattr#1 derived | via=fuse_simple_request | op=21[FUSE_SETXATTR] | in=8[FUSE_COMPAT_SETXATTR_IN_SIZE];cstr[name];bytes[len == arg0.fuse_setxattr_in.size] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.setxattr_ext) && opaque
-6.12.122 incomplete opcodes: 2[FUSE_FORGET] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] | rows naming no opcode: 42
+6.12.122 incomplete opcodes: 2[FUSE_FORGET] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] | rows naming no opcode: 29
 6.12.122 op          1 FUSE_LOOKUP | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op          2 FUSE_FORGET | derived=1 refused=0 hand-built=1 | derived, and other rows name it
 6.12.122 op          3 FUSE_GETATTR | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op          4 FUSE_SETATTR | derived=2 refused=0 hand-built=0 | derived, no other row names it
-6.12.122 op          5 FUSE_READLINK | derived=0 refused=0 hand-built=0 | no row names it
+6.12.122 op          5 FUSE_READLINK | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op          6 FUSE_SYMLINK | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op          8 FUSE_MKNOD | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op          9 FUSE_MKDIR | derived=2 refused=0 hand-built=0 | derived, no other row names it
@@ -210,8 +241,8 @@
 6.12.122 op         12 FUSE_RENAME | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         13 FUSE_LINK | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         14 FUSE_OPEN | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.12.122 op         15 FUSE_READ | derived=0 refused=0 hand-built=0 | no row names it
-6.12.122 op         16 FUSE_WRITE | derived=0 refused=0 hand-built=0 | no row names it
+6.12.122 op         15 FUSE_READ | derived=7 refused=0 hand-built=0 | derived, no other row names it
+6.12.122 op         16 FUSE_WRITE | derived=14 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         17 FUSE_STATFS | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         18 FUSE_RELEASE | derived=0 refused=0 hand-built=0 | no row names it
 6.12.122 op         20 FUSE_FSYNC | derived=1 refused=0 hand-built=0 | derived, no other row names it
@@ -220,9 +251,9 @@
 6.12.122 op         23 FUSE_LISTXATTR | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         24 FUSE_REMOVEXATTR | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         25 FUSE_FLUSH | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.12.122 op         26 FUSE_INIT | derived=0 refused=0 hand-built=0 | no row names it
+6.12.122 op         26 FUSE_INIT | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         27 FUSE_OPENDIR | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.12.122 op         28 FUSE_READDIR | derived=0 refused=0 hand-built=0 | no row names it
+6.12.122 op         28 FUSE_READDIR | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         29 FUSE_RELEASEDIR | derived=0 refused=0 hand-built=0 | no row names it
 6.12.122 op         30 FUSE_FSYNCDIR | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         31 FUSE_GETLK | derived=1 refused=0 hand-built=0 | derived, no other row names it
@@ -233,12 +264,12 @@
 6.12.122 op         36 FUSE_INTERRUPT | derived=0 refused=0 hand-built=1 | named, but no row derives it
 6.12.122 op         37 FUSE_BMAP | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         38 FUSE_DESTROY | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.12.122 op         39 FUSE_IOCTL | derived=0 refused=1 hand-built=0 | named, but no row derives it
+6.12.122 op         39 FUSE_IOCTL | derived=1 refused=5 hand-built=0 | derived, and other rows name it
 6.12.122 op         40 FUSE_POLL | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         41 FUSE_NOTIFY_REPLY | derived=0 refused=0 hand-built=0 | no row names it
 6.12.122 op         42 FUSE_BATCH_FORGET | derived=0 refused=0 hand-built=1 | named, but no row derives it
 6.12.122 op         43 FUSE_FALLOCATE | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.12.122 op         44 FUSE_READDIRPLUS | derived=0 refused=0 hand-built=0 | no row names it
+6.12.122 op         44 FUSE_READDIRPLUS | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         45 FUSE_RENAME2 | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         46 FUSE_LSEEK | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.12.122 op         47 FUSE_COPY_FILE_RANGE | derived=1 refused=0 hand-built=0 | derived, no other row names it
@@ -278,6 +309,7 @@
 6.18.68 fs/fuse/dir.c:fuse_mkdir#1 derived | via=create_new_entry | op=9[FUSE_MKDIR] | in=8[sizeof(inarg)];cstr[entry->d_name];ext[ext] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:1,ext_idx:2,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/dir.c:fuse_mknod#1 derived | via=create_new_nondir | op=8[FUSE_MKNOD] | in=16[sizeof(inarg)];cstr[entry->d_name] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/dir.c:fuse_mknod#1 derived | via=create_new_nondir | op=8[FUSE_MKNOD] | in=16[sizeof(inarg)];cstr[entry->d_name];ext[ext] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:1,ext_idx:2,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/dir.c:fuse_readlink_folio#1 derived | via=fuse_simple_request | op=5[FUSE_READLINK] | in=- | out=any[desc.length] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/dir.c:fuse_rename_common#1 derived | via=fuse_simple_idmap_request | caller=fs/fuse/dir.c:fuse_rename2#1 | op=45[FUSE_RENAME2] | in=16[sizeof(struct fuse_rename2_in)];cstr[oldent->d_name];cstr[newent->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/dir.c:fuse_rename_common#1 derived | via=fuse_simple_idmap_request | caller=fs/fuse/dir.c:fuse_rename2#2 | op=12[FUSE_RENAME] | in=8[sizeof(struct fuse_rename_in)];cstr[oldent->d_name];cstr[newent->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/dir.c:fuse_rmdir#1 derived | via=fuse_simple_request | op=11[FUSE_RMDIR] | in=0[sizeof(struct fuse_zero_header)];cstr[entry->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -285,7 +317,28 @@
 6.18.68 fs/fuse/dir.c:fuse_symlink#1 derived | via=create_new_nondir | op=6[FUSE_SYMLINK] | in=0[sizeof(struct fuse_zero_header)];cstr[entry->d_name];cstr[link];ext[ext] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:1,ext_idx:3,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/dir.c:fuse_unlink#1 derived | via=fuse_simple_request | op=10[FUSE_UNLINK] | in=0[sizeof(struct fuse_zero_header)];cstr[entry->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/dir.c:get_create_ext consumer not modelled
+6.18.68 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=47[FUSE_COPY_FILE_RANGE] | in=56[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=53[FUSE_COPY_FILE_RANGE_64] | in=56[sizeof(inarg)] | out=8[sizeof(outarg_64)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_bmap#1 derived | via=fuse_simple_request | op=37[FUSE_BMAP] | in=16[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_do_readfolio#1 derived | via=fuse_simple_request | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_file_fallocate#1 derived | via=fuse_simple_request | op=43[FUSE_FALLOCATE] | in=32[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_file_poll#1 derived | via=fuse_simple_request | op=40[FUSE_POLL] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_flush#1 derived | via=fuse_simple_request | op=25[FUSE_FLUSH] | in=24[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -293,14 +346,25 @@
 6.18.68 fs/fuse/file.c:fuse_fsync_common#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_fsync#1 | op=20[FUSE_FSYNC] | in=16[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_getlk#1 derived | via=fuse_simple_request | op=31[FUSE_GETLK] | in=48[sizeof(*inarg)] | out=24[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_lseek#1 derived | via=fuse_simple_request | op=46[FUSE_LSEEK] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+6.18.68 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+6.18.68 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+6.18.68 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
 6.18.68 fs/fuse/file.c:fuse_send_open#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_file_open#1 | op=14[FUSE_OPEN] | in=8[sizeof(inarg)] | out=16[sizeof(*outargp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_send_open#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_file_open#1 | op=27[FUSE_OPENDIR] | in=8[sizeof(inarg)] | out=16[sizeof(*outargp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=32[FUSE_SETLK] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=33[FUSE_SETLKW] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/inode.c:fuse_send_destroy#1 derived | via=fuse_simple_request | op=38[FUSE_DESTROY] | in=- | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/inode.c:fuse_send_init#1 derived | via=fuse_simple_request | op=26[FUSE_INIT] | in=64[sizeof(ia->in)] | out=64[sizeof(ia->out)] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.sync_init && opaque
+6.18.68 fs/fuse/inode.c:fuse_send_init#2 derived | via=fuse_simple_background | op=26[FUSE_INIT] | in=64[sizeof(ia->in)] | out=64[sizeof(ia->out)] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.sync_init) && opaque
 6.18.68 fs/fuse/inode.c:fuse_statfs#1 derived | via=fuse_simple_request | op=17[FUSE_STATFS] | in=- | out=80[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/ioctl.c:fuse_priv_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)];bytes[len == arg0.fuse_ioctl_in.in_size] | out=16[sizeof(*outarg)];bytes[len == arg0.fuse_ioctl_in.out_size] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=28[FUSE_READDIR] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=28[FUSE_READDIR] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=44[FUSE_READDIRPLUS] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=44[FUSE_READDIRPLUS] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/xattr.c:fuse_getxattr#1 derived | via=fuse_simple_request | op=22[FUSE_GETXATTR] | in=8[sizeof(inarg)];cstr[name] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/xattr.c:fuse_getxattr#1 derived | via=fuse_simple_request | op=22[FUSE_GETXATTR] | in=8[sizeof(inarg)];cstr[name] | out=bytes[len == arg0.fuse_getxattr_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/xattr.c:fuse_listxattr#1 derived | via=fuse_simple_request | op=23[FUSE_LISTXATTR] | in=8[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -308,12 +372,12 @@
 6.18.68 fs/fuse/xattr.c:fuse_removexattr#1 derived | via=fuse_simple_request | op=24[FUSE_REMOVEXATTR] | in=0[sizeof(struct fuse_zero_header)];cstr[name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/xattr.c:fuse_setxattr#1 derived | via=fuse_simple_request | op=21[FUSE_SETXATTR] | in=16[sizeof(inarg)];cstr[name];bytes[len == arg0.fuse_setxattr_in.size] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.setxattr_ext && opaque
 6.18.68 fs/fuse/xattr.c:fuse_setxattr#1 derived | via=fuse_simple_request | op=21[FUSE_SETXATTR] | in=8[FUSE_COMPAT_SETXATTR_IN_SIZE];cstr[name];bytes[len == arg0.fuse_setxattr_in.size] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.setxattr_ext) && opaque
-6.18.68 incomplete opcodes: 2[FUSE_FORGET] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] 47[FUSE_COPY_FILE_RANGE] 53[FUSE_COPY_FILE_RANGE_64] | rows naming no opcode: 50
+6.18.68 incomplete opcodes: 2[FUSE_FORGET] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] | rows naming no opcode: 31
 6.18.68 op          1 FUSE_LOOKUP | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op          2 FUSE_FORGET | derived=1 refused=0 hand-built=1 | derived, and other rows name it
 6.18.68 op          3 FUSE_GETATTR | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op          4 FUSE_SETATTR | derived=2 refused=0 hand-built=0 | derived, no other row names it
-6.18.68 op          5 FUSE_READLINK | derived=0 refused=0 hand-built=0 | no row names it
+6.18.68 op          5 FUSE_READLINK | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op          6 FUSE_SYMLINK | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op          8 FUSE_MKNOD | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op          9 FUSE_MKDIR | derived=2 refused=0 hand-built=0 | derived, no other row names it
@@ -322,8 +386,8 @@
 6.18.68 op         12 FUSE_RENAME | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         13 FUSE_LINK | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         14 FUSE_OPEN | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.18.68 op         15 FUSE_READ | derived=0 refused=0 hand-built=0 | no row names it
-6.18.68 op         16 FUSE_WRITE | derived=0 refused=0 hand-built=0 | no row names it
+6.18.68 op         15 FUSE_READ | derived=7 refused=0 hand-built=0 | derived, no other row names it
+6.18.68 op         16 FUSE_WRITE | derived=16 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         17 FUSE_STATFS | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         18 FUSE_RELEASE | derived=0 refused=0 hand-built=0 | no row names it
 6.18.68 op         20 FUSE_FSYNC | derived=1 refused=0 hand-built=0 | derived, no other row names it
@@ -332,9 +396,9 @@
 6.18.68 op         23 FUSE_LISTXATTR | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         24 FUSE_REMOVEXATTR | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         25 FUSE_FLUSH | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.18.68 op         26 FUSE_INIT | derived=0 refused=0 hand-built=0 | no row names it
+6.18.68 op         26 FUSE_INIT | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         27 FUSE_OPENDIR | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.18.68 op         28 FUSE_READDIR | derived=0 refused=0 hand-built=0 | no row names it
+6.18.68 op         28 FUSE_READDIR | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         29 FUSE_RELEASEDIR | derived=0 refused=0 hand-built=0 | no row names it
 6.18.68 op         30 FUSE_FSYNCDIR | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         31 FUSE_GETLK | derived=1 refused=0 hand-built=0 | derived, no other row names it
@@ -345,21 +409,21 @@
 6.18.68 op         36 FUSE_INTERRUPT | derived=0 refused=0 hand-built=1 | named, but no row derives it
 6.18.68 op         37 FUSE_BMAP | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         38 FUSE_DESTROY | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.18.68 op         39 FUSE_IOCTL | derived=0 refused=1 hand-built=0 | named, but no row derives it
+6.18.68 op         39 FUSE_IOCTL | derived=1 refused=5 hand-built=0 | derived, and other rows name it
 6.18.68 op         40 FUSE_POLL | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         41 FUSE_NOTIFY_REPLY | derived=0 refused=0 hand-built=0 | no row names it
 6.18.68 op         42 FUSE_BATCH_FORGET | derived=0 refused=0 hand-built=1 | named, but no row derives it
 6.18.68 op         43 FUSE_FALLOCATE | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.18.68 op         44 FUSE_READDIRPLUS | derived=0 refused=0 hand-built=0 | no row names it
+6.18.68 op         44 FUSE_READDIRPLUS | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         45 FUSE_RENAME2 | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         46 FUSE_LSEEK | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.18.68 op         47 FUSE_COPY_FILE_RANGE | derived=0 refused=2 hand-built=0 | named, but no row derives it
+6.18.68 op         47 FUSE_COPY_FILE_RANGE | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         48 FUSE_SETUPMAPPING | derived=0 refused=0 hand-built=0 | no row names it
 6.18.68 op         49 FUSE_REMOVEMAPPING | derived=0 refused=0 hand-built=0 | no row names it
 6.18.68 op         50 FUSE_SYNCFS | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         51 FUSE_TMPFILE | derived=2 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op         52 FUSE_STATX | derived=1 refused=0 hand-built=0 | derived, no other row names it
-6.18.68 op         53 FUSE_COPY_FILE_RANGE_64 | derived=0 refused=1 hand-built=0 | named, but no row derives it
+6.18.68 op         53 FUSE_COPY_FILE_RANGE_64 | derived=1 refused=0 hand-built=0 | derived, no other row names it
 6.18.68 op       4096 CUSE_INIT | derived=0 refused=0 hand-built=0 | no row names it
 6.18.68 op    1048576 CUSE_INIT_BSWAP_RESERVED | derived=0 refused=0 hand-built=0 | no row names it
 6.18.68 op  436207616 FUSE_INIT_BSWAP_RESERVED | derived=0 refused=0 hand-built=0 | no row names it
@@ -392,6 +456,7 @@
 7.3.9 fs/fuse/dir.c:fuse_mkdir#1 derived | via=create_new_entry | op=9[FUSE_MKDIR] | in=8[sizeof(inarg)];cstr[entry->d_name];ext[ext] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:1,ext_idx:2,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/dir.c:fuse_mknod#1 derived | via=create_new_nondir | op=8[FUSE_MKNOD] | in=16[sizeof(inarg)];cstr[entry->d_name] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/dir.c:fuse_mknod#1 derived | via=create_new_nondir | op=8[FUSE_MKNOD] | in=16[sizeof(inarg)];cstr[entry->d_name];ext[ext] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:1,ext_idx:2,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/dir.c:fuse_readlink_folio#1 derived | via=fuse_simple_request | op=5[FUSE_READLINK] | in=- | out=any[desc.length] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/dir.c:fuse_rename_common#1 derived | via=fuse_simple_idmap_request | caller=fs/fuse/dir.c:fuse_rename2#1 | op=45[FUSE_RENAME2] | in=16[sizeof(struct fuse_rename2_in)];cstr[oldent->d_name];cstr[newent->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/dir.c:fuse_rename_common#1 derived | via=fuse_simple_idmap_request | caller=fs/fuse/dir.c:fuse_rename2#2 | op=12[FUSE_RENAME] | in=8[sizeof(struct fuse_rename_in)];cstr[oldent->d_name];cstr[newent->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/dir.c:fuse_rmdir#1 derived | via=fuse_simple_request | op=11[FUSE_RMDIR] | in=0[sizeof(struct fuse_zero_header)];cstr[entry->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -399,22 +464,54 @@
 7.3.9 fs/fuse/dir.c:fuse_symlink#1 derived | via=create_new_nondir | op=6[FUSE_SYMLINK] | in=0[sizeof(struct fuse_zero_header)];cstr[entry->d_name];cstr[link];ext[ext] | out=128[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:1,ext_idx:3,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/dir.c:fuse_unlink#1 derived | via=fuse_simple_request | op=10[FUSE_UNLINK] | in=0[sizeof(struct fuse_zero_header)];cstr[entry->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/dir.c:get_create_ext consumer not modelled
+7.3.9 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=47[FUSE_COPY_FILE_RANGE] | in=56[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=53[FUSE_COPY_FILE_RANGE_64] | in=56[sizeof(inarg)] | out=8[sizeof(outarg_64)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_bmap#1 derived | via=fuse_simple_request | op=37[FUSE_BMAP] | in=16[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_do_readfolio#1 derived | via=fuse_simple_request | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_file_fallocate#1 derived | via=fuse_simple_request | op=43[FUSE_FALLOCATE] | in=32[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_flush#1 derived | via=fuse_simple_request | op=25[FUSE_FLUSH] | in=24[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_fsync_common#1 derived | via=fuse_simple_request | caller=fs/fuse/dir.c:fuse_dir_fsync#1 | op=30[FUSE_FSYNCDIR] | in=16[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_fsync_common#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_fsync#1 | op=20[FUSE_FSYNC] | in=16[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_getlk#1 derived | via=fuse_simple_request | op=31[FUSE_GETLK] | in=48[sizeof(*inarg)] | out=24[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_lseek#1 derived | via=fuse_simple_request | op=46[FUSE_LSEEK] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+7.3.9 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
+7.3.9 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
+7.3.9 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.minor < 9) && opaque
 7.3.9 fs/fuse/file.c:fuse_send_open#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_file_open#1 | op=14[FUSE_OPEN] | in=8[sizeof(inarg)] | out=16[sizeof(*outargp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_send_open#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_file_open#1 | op=27[FUSE_OPENDIR] | in=8[sizeof(inarg)] | out=16[sizeof(*outargp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=32[FUSE_SETLK] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=33[FUSE_SETLKW] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/inode.c:fuse_send_destroy#1 derived | via=fuse_simple_request | op=38[FUSE_DESTROY] | in=- | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/inode.c:fuse_send_init#1 derived | via=fuse_simple_request | op=26[FUSE_INIT] | in=64[sizeof(ia->in)] | out=64[sizeof(ia->out)] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.sync_init && opaque
+7.3.9 fs/fuse/inode.c:fuse_send_init#2 derived | via=fuse_simple_background | op=26[FUSE_INIT] | in=64[sizeof(ia->in)] | out=64[sizeof(ia->out)] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.sync_init) && opaque
 7.3.9 fs/fuse/inode.c:fuse_statfs#1 derived | via=fuse_simple_request | op=17[FUSE_STATFS] | in=- | out=80[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/ioctl.c:fuse_priv_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)];bytes[len == arg0.fuse_ioctl_in.in_size] | out=16[sizeof(*outarg)];bytes[len == arg0.fuse_ioctl_in.out_size] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/poll.c:fuse_file_poll#1 derived | via=fuse_simple_request | op=40[FUSE_POLL] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=28[FUSE_READDIR] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=28[FUSE_READDIR] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=44[FUSE_READDIRPLUS] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=44[FUSE_READDIRPLUS] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/xattr.c:fuse_getxattr#1 derived | via=fuse_simple_request | op=22[FUSE_GETXATTR] | in=8[sizeof(inarg)];cstr[name] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/xattr.c:fuse_getxattr#1 derived | via=fuse_simple_request | op=22[FUSE_GETXATTR] | in=8[sizeof(inarg)];cstr[name] | out=bytes[len == arg0.fuse_getxattr_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/xattr.c:fuse_listxattr#1 derived | via=fuse_simple_request | op=23[FUSE_LISTXATTR] | in=8[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -422,12 +519,12 @@
 7.3.9 fs/fuse/xattr.c:fuse_removexattr#1 derived | via=fuse_simple_request | op=24[FUSE_REMOVEXATTR] | in=0[sizeof(struct fuse_zero_header)];cstr[name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/xattr.c:fuse_setxattr#1 derived | via=fuse_simple_request | op=21[FUSE_SETXATTR] | in=16[sizeof(inarg)];cstr[name];bytes[len == arg0.fuse_setxattr_in.size] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.setxattr_ext && opaque
 7.3.9 fs/fuse/xattr.c:fuse_setxattr#1 derived | via=fuse_simple_request | op=21[FUSE_SETXATTR] | in=8[FUSE_COMPAT_SETXATTR_IN_SIZE];cstr[name];bytes[len == arg0.fuse_setxattr_in.size] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(fuse_conn.setxattr_ext) && opaque
-7.3.9 incomplete opcodes: 2[FUSE_FORGET] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] 47[FUSE_COPY_FILE_RANGE] 53[FUSE_COPY_FILE_RANGE_64] | rows naming no opcode: 57
+7.3.9 incomplete opcodes: 2[FUSE_FORGET] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] | rows naming no opcode: 38
 7.3.9 op          1 FUSE_LOOKUP | derived=2 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op          2 FUSE_FORGET | derived=1 refused=0 hand-built=1 | derived, and other rows name it
 7.3.9 op          3 FUSE_GETATTR | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op          4 FUSE_SETATTR | derived=2 refused=0 hand-built=0 | derived, no other row names it
-7.3.9 op          5 FUSE_READLINK | derived=0 refused=0 hand-built=0 | no row names it
+7.3.9 op          5 FUSE_READLINK | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op          6 FUSE_SYMLINK | derived=2 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op          8 FUSE_MKNOD | derived=2 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op          9 FUSE_MKDIR | derived=2 refused=0 hand-built=0 | derived, no other row names it
@@ -436,8 +533,8 @@
 7.3.9 op         12 FUSE_RENAME | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         13 FUSE_LINK | derived=2 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         14 FUSE_OPEN | derived=1 refused=0 hand-built=0 | derived, no other row names it
-7.3.9 op         15 FUSE_READ | derived=0 refused=0 hand-built=0 | no row names it
-7.3.9 op         16 FUSE_WRITE | derived=0 refused=0 hand-built=0 | no row names it
+7.3.9 op         15 FUSE_READ | derived=7 refused=0 hand-built=0 | derived, no other row names it
+7.3.9 op         16 FUSE_WRITE | derived=16 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         17 FUSE_STATFS | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         18 FUSE_RELEASE | derived=0 refused=0 hand-built=0 | no row names it
 7.3.9 op         20 FUSE_FSYNC | derived=1 refused=0 hand-built=0 | derived, no other row names it
@@ -446,9 +543,9 @@
 7.3.9 op         23 FUSE_LISTXATTR | derived=2 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         24 FUSE_REMOVEXATTR | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         25 FUSE_FLUSH | derived=1 refused=0 hand-built=0 | derived, no other row names it
-7.3.9 op         26 FUSE_INIT | derived=0 refused=0 hand-built=0 | no row names it
+7.3.9 op         26 FUSE_INIT | derived=2 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         27 FUSE_OPENDIR | derived=1 refused=0 hand-built=0 | derived, no other row names it
-7.3.9 op         28 FUSE_READDIR | derived=0 refused=0 hand-built=0 | no row names it
+7.3.9 op         28 FUSE_READDIR | derived=2 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         29 FUSE_RELEASEDIR | derived=0 refused=0 hand-built=0 | no row names it
 7.3.9 op         30 FUSE_FSYNCDIR | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         31 FUSE_GETLK | derived=1 refused=0 hand-built=0 | derived, no other row names it
@@ -459,21 +556,21 @@
 7.3.9 op         36 FUSE_INTERRUPT | derived=0 refused=0 hand-built=1 | named, but no row derives it
 7.3.9 op         37 FUSE_BMAP | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         38 FUSE_DESTROY | derived=1 refused=0 hand-built=0 | derived, no other row names it
-7.3.9 op         39 FUSE_IOCTL | derived=0 refused=1 hand-built=0 | named, but no row derives it
+7.3.9 op         39 FUSE_IOCTL | derived=1 refused=5 hand-built=0 | derived, and other rows name it
 7.3.9 op         40 FUSE_POLL | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         41 FUSE_NOTIFY_REPLY | derived=0 refused=0 hand-built=0 | no row names it
 7.3.9 op         42 FUSE_BATCH_FORGET | derived=0 refused=0 hand-built=1 | named, but no row derives it
 7.3.9 op         43 FUSE_FALLOCATE | derived=1 refused=0 hand-built=0 | derived, no other row names it
-7.3.9 op         44 FUSE_READDIRPLUS | derived=0 refused=0 hand-built=0 | no row names it
+7.3.9 op         44 FUSE_READDIRPLUS | derived=2 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         45 FUSE_RENAME2 | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         46 FUSE_LSEEK | derived=1 refused=0 hand-built=0 | derived, no other row names it
-7.3.9 op         47 FUSE_COPY_FILE_RANGE | derived=0 refused=2 hand-built=0 | named, but no row derives it
+7.3.9 op         47 FUSE_COPY_FILE_RANGE | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         48 FUSE_SETUPMAPPING | derived=0 refused=0 hand-built=0 | no row names it
 7.3.9 op         49 FUSE_REMOVEMAPPING | derived=0 refused=0 hand-built=0 | no row names it
 7.3.9 op         50 FUSE_SYNCFS | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         51 FUSE_TMPFILE | derived=2 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op         52 FUSE_STATX | derived=1 refused=0 hand-built=0 | derived, no other row names it
-7.3.9 op         53 FUSE_COPY_FILE_RANGE_64 | derived=0 refused=1 hand-built=0 | named, but no row derives it
+7.3.9 op         53 FUSE_COPY_FILE_RANGE_64 | derived=1 refused=0 hand-built=0 | derived, no other row names it
 7.3.9 op       4096 CUSE_INIT | derived=0 refused=0 hand-built=0 | no row names it
 7.3.9 op    1048576 CUSE_INIT_BSWAP_RESERVED | derived=0 refused=0 hand-built=0 | no row names it
 7.3.9 op  436207616 FUSE_INIT_BSWAP_RESERVED | derived=0 refused=0 hand-built=0 | no row names it

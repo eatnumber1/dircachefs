@@ -1866,7 +1866,13 @@ branch's commits and report).
    before userspace read it), before it returns. The identity is by name:
    `KernelRows` fails when a named member is defined in no unit, and
    `extract_main` has no default (`--synchronous`, from the rows
-   genrules' `KERNELS`). Fixtures:
+   genrules' `KERNELS`). The member itself has the object and the live
+   request both, from the send to its sleep: a store in it, or in what it
+   calls, on a path after the send, or the post-funnel stage there, refuses
+   its sends (`ApplyCall`, `WaitedFor`; none of the three kernels has one).
+   One after the sleep is refused with it, as the analysis does not know which
+   call sleeps. Fixtures:
+   `AWaitingMemberThatStoresOnceItSentIsRefused`,
    `ASecondSendSeesOnlyTheStoresAfterTheFirst` (deletion shown),
    `AGotoBackAfterASendIsAFixpoint`,
    `ARetryLoopWithAnIncrementAndASendInACallee`,
@@ -1953,7 +1959,7 @@ branch's commits and report).
     value the object holds, and it is not used: a load of an in_args value, or
     of an element or the object whole, in the function, or in any function it
     hands the object to, the stage included, and an effect that is not
-    derived, make L unknown (`LoadsValues`). What the transport does with the
+    derived, make L unknown (`ValuesUsed`). What the transport does with the
     address, it does after the send, and only copies (list below, 5). Steps 2,
     3 and 5 of the closure hold for L's stores with the object's: one that the
     CFG does not hold, or C does not evaluate, or in no order with another of
@@ -2094,6 +2100,194 @@ branch's commits and report).
     `AnOpcodeFromAParameterIsARowForEachCall`,
     `AnOpcodeNoCallGivesAConstantForIsRefused`.
 
+### Objects a struct holds, and objects on the heap
+
+Written before the code, from fs/fuse of v6.12, v6.18 and v7.3-rc7, and kept
+as it was built; what is not built says so. Where each object that is not a
+local `struct fuse_args` lives:
+
+| op | the object | written by | sent by | its life |
+|---|---|---|---|---|
+| READLINK | `ap.args` of a local `struct fuse_args_pages`, dir.c `fuse_readlink_page`/`_folio` | that function; the initialiser sets other fields of `ap` | `fuse_simple_request` | the call |
+| READDIR, READDIRPLUS | `ia.ap.args` of a local `struct fuse_io_args`, by a local pointer `ap` (6.12, 7.3) or `args` (6.18), readdir.c `fuse_readdir_uncached` | that function, `fuse_readdir_alloc_buf` (7.3), `fuse_read_args_fill` (file.c, another unit) | `fuse_simple_request` | the call |
+| READ of one folio | `ia.ap.args`, file.c `fuse_do_readpage`/`_readfolio` | the initialiser (two flags), `fuse_read_args_fill` | `fuse_simple_request` | the call |
+| WRITE through the cache | `ia.ap.args` of a local in a loop, file.c `fuse_perform_write` | `fuse_fill_write_pages`, `fuse_write_args_fill` | `fuse_send_write_pages`, which is given `&ia` | one turn of the loop |
+| IOCTL | `ap.args`, ioctl.c `fuse_do_ioctl` | that function, `fuse_send_ioctl` | `fuse_send_ioctl`, again on a retry | the call |
+| INIT | heap, `struct fuse_init_args`, inode.c: `fuse_new_init` returns it, `fuse_send_init` sends it (6.18: allocated in `fuse_new_init` or `fuse_send_init`, as the version has it) | these two | `fuse_simple_background`; from 6.18 `fuse_simple_request` when `sync_init` | freed by `process_init_reply`, the request's `end` |
+| READ, WRITE by direct I/O | heap, `fuse_io_alloc` returns it to `fuse_direct_io`, whose pointer is given a new object each turn | `fuse_get_user_pages`, the two `_args_fill` | `fuse_simple_request` in `fuse_send_read`/`_write`, or `fuse_simple_background` in `fuse_async_req_send` | freed by `fuse_io_free`, or by `end` |
+| READ ahead | heap, kept between two calls of the iomap layer in `data->ia` | `fuse_send_readpages` | both funnels | the pointer is in memory between the fill and the send |
+| WRITE back | heap, `struct fuse_writepage_args`, put on the inode's `queued_writes` list | `fuse_writepage_args_setup`, then `fuse_send_writepage` (the payload's size) | `fuse_simple_background`, for what `list_entry` takes off the list | the list |
+| RELEASE, RELEASEDIR | heap, `ff->args->release_args`, in a union with the reply of OPEN | `fuse_prepare_release`, at the last close | `fuse_file_put`, by whoever drops the last reference | the file's |
+
+The rules, each the smallest found that is sound; each keeps to the
+object's shape, which dev.c and dev_uring.c share, and to nothing of how a
+request is copied out.
+
+- **O16, a struct that holds the object** (all of the first five rows). A
+  *carrier* is a struct (no union) that holds exactly one `struct fuse_args`
+  by value, through structs alone, in no array: so its type gives the one path
+  of fields to the object. A local carrier is a root, a parameter that points
+  to one is a subject, and every reference to the variable is classified by
+  its chain of fields: one that goes on along the path is a use of the object;
+  one that leaves it is a use of a *neighbour*, whose load or store changes no
+  slot, as C gives two members of a struct bytes of their own. The address of
+  the struct, or of a part on the path, is the object's address: any use of it
+  but the ones known (a callee's parameter, a send, a name, below) is an
+  escape of the whole. The address of a neighbour is not the object's, but
+  `container_of` could make it so: it is an escape too, unless the pointer is
+  *contained*: a value of an element of the object itself, which only the
+  transport reads, or a pointer whose every use, in the function or in the
+  callee it is given to, is a load or a store through it. A function that loads
+  an element's value could have that address back from it: when one that is
+  handed the object does, and one gives an element such an address, the object
+  escapes (`ValuesUsed`, `RowsOfRoot`). An initialiser's
+  lists are read along the path; a field of the object they give a constant
+  has it, one they give anything else is Top.
+  (`FindWay`, `NamesOf`, `UseOf`, `NeighbourUse`, `NeighbourAddress`,
+  `Contained`, `InitialFields`. Fixtures, of `carriers_test`:
+  `AnObjectAStructHoldsIsFollowed`, `AStructFilledAndSentByCalleesIsFollowed`,
+  `AStructThatEscapesIsRefused`, `AnObjectWithNoOnePathToItIsNotFollowed`,
+  `AnInitialisersFieldsAreTheObjects`.)
+- **O17, another name.** `struct fuse_args_pages *ap = &ia.ap;`: a local
+  pointer initialised with the address of a part on the path, and only ever
+  loaded, names the object wherever it is used. It is one value in the whole
+  function, as what it is initialised from is, so no order is asked. Any other
+  pointer (assigned later, chosen by a condition) stays an escape, and so does
+  one made from a pointer that may be given another object, by its fields or by
+  container_of. A neighbour is named in the same way
+  (`inarg = &ia->write.in`). The plan of an object classifies the references of
+  all its names, and the funnel closure (O3) asks the same table whether an
+  argument is one (`NamesOf`, `NameGiven`; `AUseOfTheStructBesideTheObjectChangesNothing`).
+- **O18, a count beside the object.** READ, READDIR and WRITE keep the
+  first argument's struct in the carrier, and `*_args_fill` stores its
+  parameter `count` in the struct's `size` and in an element's size. O11 asks
+  this of a local struct in one function. Here the shape itself remembers the
+  last neighbour field given an unchanged variable; a size that holds the same
+  variable when its function returns becomes `bytes[len == arg0.REC.F]`, which
+  names no variable, and any store that may touch that field (the unions of
+  the carrier counted) makes it Top. A field beside the object is known by how
+  many fields of the way are left where it leaves it, and its place in each
+  record from there: two structs with no name are then not taken for one, and
+  each unit's declarations give the same (`FieldOf`). The row asks, as O11
+  does, that the first argument be that struct, sent as far as the field
+  (`ApplyNeighbour`, `CountedBeside`, `CountedAsSent`, `Overlap`;
+  `ACountBesideTheObjectIsTheFieldsWhileItHolds`,
+  `FieldsOfStructsWithNoNameAreApart`).
+- **O19, a reply whose room is not derived.** READLINK's reply may be
+  `desc.length` bytes, a field of a struct whose address is kept. When
+  `out_argvar` is 1 the last reply is of any size up to that, so its item may
+  be `any[text]`: "of a size this row does not say". It says less, not
+  something wrong, and is no match for a consumer: decoder_check_test names
+  the ops whose reply it does not check. Only the last reply, only with
+  `out_argvar` (`IsUnsaid`;
+  `AReplysSizeIsLeftUnsaidOnlyWhenItMayBeShorter`).
+- **O20, a size read back from a field.** fuse_priv_ioctl stores
+  `inarg.in_size` in the element's size. That is the field's value, if no
+  store that may touch the field can run after that load and before the send:
+  the item is `bytes[len == arg0.REC.F]` by O11's other conditions. It is
+  O11's must-analysis once more, with the statement that stores the size for
+  the store that makes the field hold it (`ReadBack`;
+  `ASizeReadBackFromTheFirstArgumentIsItsField`, of `lifetimes_test`).
+- **O21, after a send that waited.** The object is the function's again when
+  the send returns (O7). Who may have written it while the sender slept? Not
+  the sender. Not anyone else by a name of the object: it is a local that does
+  not escape, so its one alias is the one the send made, `fuse_req::args`
+  (O1). So a writer has a pointer that came from there: the reader that
+  copies the request out (dev.c, dev_uring.c), the one that copies the
+  reply in, which shortens the last reply's size (`copy_out_args`), the
+  `end` callback, or anything else that is given `req->args`. In whatever unit
+  it is, it stores by an lvalue of C, whose last pointer is that one or was
+  made from it, and the rule looks at every store of every unit given
+  (`OthersSlots`, `StoredByOthers`): what the pointer is not known to be other
+  than the request's object (`LoneObject`) makes the slot it names unknown.
+  Known to be another's is: a name of a function's own object; one in a struct
+  that holds the object, as `&ra->args`, where the object followed is in none;
+  a parameter that no call, in any unit, gives one that may be the request's,
+  of a function whose address is not taken (`Exposed`). A pointer to an element
+  is a reply's when every store to it is `&x.out_args[i]`, else of either
+  array. What the rule cannot see a store of, a conversion to another type of
+  pointer, a function with no body, an address of a field, an asm, a member of
+  a union that may hold such a pointer (`UsesObjectUnion`), changes that field
+  or all. So a slot that nothing names keeps the value it had at the
+  send; the others are Top, as all were before. Today others name one group,
+  the sizes of a reply. The object must be a `struct fuse_args` in no struct:
+  for one that is held, `Pointee` would need the holder's type, and no row
+  needs it; all its slots are Top. Two things are not of the rule: the
+  post-funnel stage's own stores, of which the row's `compat=adjusted` says
+  that it holds where no branch of the stage ran; and a send that does not
+  wait, after which the object is unknown for good (`Finished`, `Apply`).
+  Fixtures: `AfterASendThatWaitedTheObjectIsAsItWas`,
+  `AStoreByOthersIsWhatMayHaveChanged`, `OtherObjectsAreUnknownAfterASend`.
+- **O22, an object made by an allocator.** A local pointer whose every store
+  is NULL or an allocation known to give zeroed memory (`kzalloc`, by its
+  function's name) of exactly the size of what it points to is a root: each
+  store starts an object of zeros, or leaves none. New memory has no other
+  name, so what the pointer had before, or has in another turn of a loop, is
+  another object. What the macros expand to is read, not their names: a
+  statement expression is its last value, and a variable is what each store
+  gives it (alloc_hooks of all three kernels, v7.3's kzalloc_obj) when it is
+  loaded once for each object it is given: at one place, which the CFG runs at
+  most once, or which is the value of the statement expression that declares
+  the variable (`LoadedOnce`). A load in a loop would give the same object
+  again, as it was left. What gives a pointer its object in its initialiser is
+  applied as the CFG holds it, without its parentheses, or refused
+  (`Checked`). A helper that returns one such pointer, or NULL, on each of its
+  returns gives its caller an object with the shape it has there
+  (`fuse_new_init`, `fuse_io_alloc`), and its own row for that object asks
+  nothing more. `kfree` ends the path of the object: a use after it is the
+  kernel's own fault. The pointer may be compared and tested; `container_of`
+  from the object back to its own carrier is a name (O17); any other use is
+  an escape, as the address of a local is.
+  A send that does not wait is derived for such an object only if, once it is
+  sent, no path of the function or of what it calls stores in the object or in
+  a field beside it that counts an argument, and the function does not return
+  it. Which field counts is settled at the send, as the shape remembers one
+  field alone (`ApplySend`). The bytes beside it that count nothing are an
+  argument's, of which a row says nothing, or the reply's: process_init_reply
+  gives INIT's reply to another function. A first argument that is a local
+  struct is not followed past such a send, so no size is counted by a field of
+  it (O11, O20: `SendRows`). The `end` callback, which the transport calls with
+  the request finished, is no store before the copy.
+  (`IsHeapRoot`, `MadeBy`, `MadeIn`, `IsZeroed`, `AllocatesZeros`,
+  `ObjectMade`, `MayUndo`. Fixtures, of `heap_test`:
+  `AnObjectOfZeroedMemoryIsFollowed`,
+  `APointerGivenAnObjectEachTurnIsFollowed`,
+  `OtherSourcesOfAPointerAreNotFollowed`, `UsesOfThePointerThatKeepTheObject`,
+  `AnObjectWhosePointerIsKeptEscapes`,
+  `AStoreAfterASendThatDoesNotWaitRefusesIt`,
+  `AnAllocationLoadedAgainIsNotANewObject`,
+  `AnInitialiserIsAppliedInAnyForm`,
+  `ALocalStructCountsOnlyForASendThatWaits`,
+  `AMakerWhoseObjectEscapesRefusesItsCallers`.)
+
+Which ops each gives, on all three kernels but where it says: O16 to O19
+READLINK, READDIR, READDIRPLUS, READ (the one folio) and WRITE (through the
+cache); O20 fuse_priv_ioctl's IOCTL; O21 COPY_FILE_RANGE and
+COPY_FILE_RANGE_64 (6.18 and 7.3; 6.12 has no fallback); O22 INIT, and READ
+and WRITE by direct I/O. The rows that name no opcode are then 29 / 31 / 38.
+`fuse_direct_io` gives rows no request has, as WRITE with `out_pages:1`: it
+tests `write` in fuse_get_user_pages and again before the send, and the
+engine does not relate the two.
+
+What stays out:
+
+- *Read ahead and write back*: the pointer is kept in memory (`data->ia`, a
+  list) between the fill and the send. The sends are of the ops above but not
+  followed: they stay refusals that name no op.
+- *IOCTL of fuse_do_ioctl*: its payload's size is a local assigned again on
+  each retry, with the field, in one chain of assignments; O11's variable must
+  be unchanged. A refusal that names IOCTL.
+- *RELEASE and RELEASEDIR*. "Every write of the program" to `release_args`
+  is one function's, but the object is all zero from `fuse_file_alloc` until
+  then, or holds OPEN's reply in the same bytes. That no one sends it before
+  `fuse_prepare_release` ran is the kernel's reference counting (`ff->count`
+  is 1 until a release), not a fact of any store: a rule would need it as an
+  assumption that is not on the list below, and it was ruled out
+  (2026-12-22). What would close it without: that function is the one writer
+  of the object's fields in the whole program, so a send sees either nothing
+  written or that shape. A row "zero or this shape" says so, and a consumer may
+  use it if its decoder refuses the zero one. Not built.
+
 ### What "complete" means
 
 Every path of the CFG from the function's entry gives a shape at each send
@@ -2102,8 +2296,8 @@ recorded. So a row may be infeasible (its guard says when it would hold),
 and none that a path gives is dropped. Where the analysis cannot derive a
 shape it says so in a row; it never drops one. Beyond 32 shapes at one
 point the rows of the sends after it are refusals. Objects it does not
-follow (a member of a local struct such as `ap.args`, heap objects) are
-refused at their sends by O3, not derived.
+follow (one kept in memory between its fill and its send, as read-ahead's)
+are refused at their sends by O3, not derived.
 
 A send site is derived whole or not at all (`WholeSites`, after the third
 reader found GETXATTR's size==0 arm in table.txt and its other arm only in
@@ -2132,8 +2326,8 @@ and the counts cannot disagree with the rows, being computed from them.
 What they do not promise: `no row names it` says no derived, refused
 or hand-built row names the op, not that the kernel never sends it, for a
 row that names no opcode (C) may send any, and a source of fs/fuse the
-config does not build has no row (READ, WRITE, OPEN and INIT are such ops
-on all three kernels, and the kernel sends them). No status says an op's
+config does not build has no row (RELEASE and RELEASEDIR are such ops on
+all three kernels, and the kernel sends them). No status says an op's
 rows are complete: that needs C to be 0 as well. An opcode the header never
 declares is not seen at all: a send of a value the enum lacks fails
 generation only if a row names it, and a literal sent by an untyped copy is
@@ -2236,8 +2430,12 @@ list is meant to be complete: a way that is not on it is a defect.
    the object (step 5), but is Clang's for everything else a row rests on.
 8. Names: the strlen+1 form matches the callee whose symbol is `strlen`
    (the kernel's may be a fortified inline), and O11's memset the one Clang
-   takes for its builtin; the post-funnel stages and the funnel members that
-   wait for the reply are named in `SliceOptions`
+   takes for its builtin; `kfree` is known by its symbol to end what it is
+   given, and `kzalloc_noprof`, `_kzalloc_noprof` in v7.3, to give zeroed
+   memory of its first argument's size or NULL, and new (O22; the flags must
+   be a constant without `___GFP_SKIP_ZERO_BIT`, where the unit has one), with
+   `size_mul`, which multiplies two sizes; the post-funnel stages and the
+   funnel members that wait for the reply are named in `SliceOptions`
    (one no unit defines fails the run), and the records `fuse_args`,
    `fuse_req`, `fuse_conn` and `qstr` are matched by their tag, and
    `fuse_req`'s `args` by its name.
@@ -2287,7 +2485,10 @@ list is meant to be complete: a way that is not on it is a defect.
     made of the address of another field of the request. Nor is a pun one
     pointer further off: a union, or a conversion, of pointers to records
     that in their turn point to a request (`MayPointTo` follows a record's
-    fields to no further pointer).
+    fields to no further pointer). The same holds of what others store in the
+    object of a request that waits (O21): the address of a variable that holds
+    a pointer to it, converted, is not seen, nor is a store by a pointer read
+    from memory as a pointer of another type.
 14. Assembly. In a function, one given the object, a request or a pointer to
     either is an escape or a row; one that reaches them with no operand (by
     a symbol, a register it does not name, the frame) is not seen. Outside
@@ -2465,9 +2666,10 @@ SETLKW, which dcfs does not serve. That is 29 derived rows a kernel more, each
 read against dir.c, file.c and xattr.c of v6.12, v6.18 and v7.3-rc7. The rows
 that name no opcode are 42 / 50 / 57. What still names one and is refused: the
 IOCTL of fuse_priv_ioctl (its size is read back from the struct's field) and
-COPY_FILE_RANGE's fallback (O7). No row yet derives READ, WRITE, READDIR,
-READDIRPLUS, READLINK, RELEASE, RELEASEDIR and INIT, whose object is on the
-heap or a member of a struct, nor the hand-built FORGETs and INTERRUPT.
+COPY_FILE_RANGE's fallback (O7). O16 to O22 (2026-12-22) derive those two,
+and READ, WRITE, READDIR, READDIRPLUS, READLINK and INIT, whose object is on
+the heap or a member of a struct ("Objects a struct holds", above). No row yet
+derives RELEASE and RELEASEDIR, nor the hand-built FORGETs and INTERRUPT.
 
 The consumers of a request's arguments are 5 / 7 / 8 functions
 (`fuse_dev_do_read` is the `wire:dev` one; `fuse_args_to_req`'s total_extlen,
@@ -2576,11 +2778,12 @@ words); COPY_FILE_RANGE's narrow clamp (`std::min(len, kNarrowCopyLimit)`),
 casts of LSEEK's and COPY_FILE_RANGE's offsets to `int64_t`, 0, 1, 2^63 - 1,
 2^63 and all ones; and every other field is a copy, read from distinct
 bytes. A whole struct of 0x00, 0x7f, 0x80 and 0xff is tried too. The
-places of the unchecked ops (`array.size() != count * 16`, WRITE's and
-IOCTL's counts) are not in this list. GETXATTR's and LISTXATTR's `size` is
+place of an unchecked op (BATCH_FORGET's `array.size() != count * 16`) is not
+in this list; WRITE's and IOCTL's counts are tried as SETXATTR's is (above),
+and INIT's flag words as GETATTR's. GETXATTR's and LISTXATTR's `size` is
 tried at 0 (the size query), 1, 65536 and all ones, with a valid name after
-the struct. 65,958 messages in all, 5,146 of them accepted, in about half a
-second. The flag and
+the struct. 104,430 messages in all, 8,373 of them accepted, in about two
+seconds. The flag and
 clamp values were each found by a decoder break that the first version of
 the test missed (`.size = false`, bit 16 for GETATTR's bit 0, always
 clamping, and `unnamed_bits` not excluding `FATTR_LOCKOWNER`); the
@@ -2648,22 +2851,27 @@ break-and-revert runs recorded with the commits, and the unit tests of
 are complete while some rows name no op (table.txt counts them). So the test
 shows the decoders agree with every DERIVED shape of an op, not that the
 kernel sends no other. An op is checked fully when every kernel that has it
-has a derived row for it, and no refusal or hand-built request names it: 27 of
-the 41 served (ACCESS, CREATE, DESTROY, FALLOCATE, FLUSH, FSYNC, FSYNCDIR,
-GETATTR, GETXATTR, LINK, LISTXATTR, LOOKUP, LSEEK, MKDIR, MKNOD, OPEN,
-OPENDIR, REMOVEXATTR, RENAME, RENAME2, RMDIR, SETATTR, SETXATTR, STATFS,
-SYMLINK, TMPFILE, UNLINK). FORGET (hand-built requests too) and
-COPY_FILE_RANGE (derived on 6.12, refused on 6.18 and 7.3)
-are compared with the rows they have and listed as
+has a derived row for it, no refusal or hand-built request names it, and no
+function known to send it is among the refusals (`kPathsNotFollowed`): 33 of
+the 41 served (ACCESS, COPY_FILE_RANGE, COPY_FILE_RANGE_64, CREATE, DESTROY,
+FALLOCATE, FLUSH, FSYNC, FSYNCDIR, GETATTR, GETXATTR, INIT, LINK, LISTXATTR,
+LOOKUP, LSEEK, MKDIR, MKNOD, OPEN, OPENDIR, READDIR, READDIRPLUS, READLINK,
+REMOVEXATTR, RENAME, RENAME2, RMDIR, SETATTR, SETXATTR, STATFS, SYMLINK,
+TMPFILE, UNLINK), but for the room of READLINK's reply, which no row says
+(O19). FORGET (hand-built requests too), IOCTL (a caller's is refused), READ
+(read-ahead is refused) and WRITE (write-back is refused) are compared with
+the rows they have and listed as
 `partly`; the test checks that each such line has rows, and each other
-line none. The 12 other served ops are listed,
-each with its reason, in `tools/fuse_extract/decoder_unchecked.txt`, which
-only shrinks: the test fails for a served op in neither place and for a
-listed op that is not served or is checked fully.
+line none. The four other served ops (RELEASE, RELEASEDIR, BATCH_FORGET and
+INTERRUPT) are listed, each with its reason, in
+`tools/fuse_extract/decoder_unchecked.txt`, which only shrinks: the test fails
+for a served op in neither place and for a listed op that is not served or is
+checked fully.
 
 **What is not done.** A row with a guard that is neither `opaque` nor on
-`fuse_conn.setxattr_ext` fails the test: resolving another against what dcfs
-replies in INIT is built with the first row that needs it. The
+`fuse_conn.setxattr_ext`, `fuse_conn.minor` or `fuse_conn.sync_init` (who
+waits for INIT, not what it is) fails the test: resolving another against what
+dcfs replies in INIT is built with the first row that needs it. The
 `compat minor < 4;9;12` row of every kernel is checked to be at or below
 `kFuseProtocolMinor`. Replies of `out=-` ops are header alone in
 `fuse_request.cc`, which this test does not read.
