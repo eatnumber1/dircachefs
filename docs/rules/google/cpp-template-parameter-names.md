@@ -2,7 +2,7 @@
 id: rule-cpp-template-parameter-names
 kind: law
 source: cpp#Template_Parameter_Names
-mechanized: none
+mechanized: //tools:style_checks_test
 audience: [author, style-review]
 strength: rule
 section: cpp

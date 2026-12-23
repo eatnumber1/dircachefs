@@ -205,12 +205,10 @@ rules that have one are in
 - [Naming](/docs/rules/google/cpp-naming.md)
 - [Choosing Names](/docs/rules/google/cpp-general-naming-rules.md)
 - [File Names](/docs/rules/google/cpp-file-names.md)
-- [Concept Names](/docs/rules/google/cpp-concept-names.md)
 - [Variable Names](/docs/rules/google/cpp-variable-names.md)
 - [Constant Names](/docs/rules/google/cpp-constant-names.md)
 - [Function Names](/docs/rules/google/cpp-function-names.md)
 - [Namespace Names](/docs/rules/google/cpp-namespace-names.md)
-- [Template Parameter Names](/docs/rules/google/cpp-template-parameter-names.md)
 - [Macro Names](/docs/rules/google/cpp-macro-names.md)
 - [Aliases](/docs/rules/google/cpp-naming-aliases.md)
 - [Exceptions to Naming
@@ -518,8 +516,6 @@ rules that have one are in
 - [std::string_view and
   std::optional](/docs/rules/style/std-optional-string-view.md)
 - [Function names](/docs/rules/style/function-names.md)
-- [Every pointer says whether it may be
-  null](/docs/rules/style/pointer-nullability.md)
 - [Macros are discouraged](/docs/rules/style/macros-discouraged.md)
 - [No function pointers for
   callables](/docs/rules/style/no-function-pointers.md)
@@ -549,7 +545,6 @@ rules that have one are in
 
 ## 1.4 Enums
 
-- [Enums are enum class](/docs/rules/style/enum-class.md)
 - [Express invariants in types, not
   comments](/docs/rules/style/types-over-comments.md)
 - [Parse, don't validate](/docs/rules/style/parse-dont-validate.md)
@@ -583,8 +578,6 @@ rules that have one are in
 
 - [Shape of a function that does several
   things](/docs/rules/style/function-shape.md)
-- [Do the thing, handle the failure, go
-  on](/docs/rules/style/do-thing-handle-return.md)
 - [Write the failure message where it is
   found](/docs/rules/style/failure-message-where-found.md)
 - [Blank lines separate a function's

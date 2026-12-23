@@ -75,8 +75,7 @@ the whole guide on one page.
   [style 1.3](/docs/rules/style/name-never-repeats-namespace.md)
 - Express invariants in the type system, not in comments (russ, 2026-10-17:
   "It's easy to ignore a comment. The compiler enforces types.").
-  [style 1.4](/docs/rules/style/types-over-comments.md),
-  [style 1.4](/docs/rules/style/enum-class.md)
+  [style 1.4](/docs/rules/style/types-over-comments.md)
 - Parse, don't validate: raw input becomes a typed value at the boundary,
   through a factory that returns StatusOr, so the code inside never sees
   unchecked data (russ, 2026-10-24: "I like your fourth measure of parse, don't
@@ -167,16 +166,12 @@ the whole guide on one page.
   [style 7](/docs/rules/style/commit-body.md)
 - No test-only things in production code (russ, 2026-10-09), and no test peers.
   [style 8](/docs/rules/style/no-test-only-things.md)
-- Narrowing Google's C++ rules, split out of larger rules: [Every pointer says
-  whether it may be null](/docs/rules/style/pointer-nullability.md) (russ,
-  2026-10-10),
+- Narrowing Google's C++ rules, split out of larger rules:
   [Optional read-only arguments](/docs/rules/style/optional-ref-arguments.md)
   (orchestrator ruling, 2026-10-18).
-- Function shape, split out of larger rules: [Do the thing, handle the failure,
-  go on](/docs/rules/style/do-thing-handle-return.md) (russ, 2026-10-10), [Write
-  the failure message where it is
-  found](/docs/rules/style/failure-message-where-found.md) (russ, 2026-10-11),
-  [Blank lines separate a function's
+- Function shape, split out of larger rules: [Write the failure message where it
+  is found](/docs/rules/style/failure-message-where-found.md) (russ,
+  2026-10-11), [Blank lines separate a function's
   things](/docs/rules/style/blank-lines-separate-things.md) (russ, 2026-10-11),
   [Rulings from the first style
   review](/docs/rules/style/first-review-rulings.md) (orchestrator ruling,

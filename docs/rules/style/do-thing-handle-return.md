@@ -1,7 +1,7 @@
 ---
 id: rule-do-thing-handle-return
 kind: local
-mechanized: none
+mechanized: [style_matcher:happy_path_nested, style_matcher:status_uninitialized, //tools:style_checks_test]
 audience: [author, style-review]
 strength: rule
 section: 1.6a
@@ -13,6 +13,12 @@ index_order: 770
 index_text: Function shape, split out of larger rules:
 index_note: (russ, 2026-10-10)
 ---
+
+Do the thing; if it broke, handle it and return; do the next thing: no
+`else` after a return, no nested happy path, a Status declared with its
+value.
+
+<!-- background -->
 
 **Do the thing; if it broke, handle and return; do the next thing**
 (rule). russ, 2026-10-10: "The general form for code should be:

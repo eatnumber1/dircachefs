@@ -2,7 +2,7 @@
 id: rule-cpp-concept-names
 kind: law
 source: cpp#Concept_Names
-mechanized: none
+mechanized: //tools:style_checks_test
 audience: [author, style-review]
 strength: rule
 section: cpp

@@ -311,44 +311,9 @@ use it as design guidance rather than firm rules."
     thin `syscalls::` free functions and `RawFd` it then recorded gave way
     to folding the thin layer into `RealSyscalls` ("Ok to Option 1."); see
     the 2026-10-19 entries in [the plan log](/docs/plan/log.md).
-- **Every pointer says whether it may be null; a pointer that may not be
-  null is usually a reference** (russ, 2026-10-10: "all pointers need
-  either `absl_nullable` or `absl_nonnull`, including both raw pointers
-  and smart pointers (e.g. `unique_ptr`). If you have a non-nullable
-  pointer, prefer a reference instead."). `absl/base/nullability.h`
-  (Abseil 20260817, pinned): the qualifier follows the pointer type,
-  `Backing* absl_nonnull b`, `const char* absl_nullable name`,
-  `std::unique_ptr<Connection> absl_nonnull db`,
-  `absl::StatusOr<Foo* absl_nonnull>`. Order of preference for a
-  parameter or member that is never null: a reference (`Backing &b`,
-  `const Credentials &caller`); a pointer only where a reference cannot
-  go (a member that is reseated, an optional-out parameter that is
-  present, an owning `unique_ptr`), and then `absl_nonnull`. A pointer
-  that may be null is `absl_nullable`, and the reader expects a null
-  check before every dereference of it. For an optional, non-owning,
-  read-only argument, `absl::optional_ref<const T>`
-  (`absl/types/optional_ref.h`) is allowed and preferred over
-  `const T* absl_nullable` (russ, 2026-10-10: "Allow it"): it cannot be
-  dereferenced without a check and says "optional" in the type. (A
-  `std::optional<T>` parameter copies; `optional_ref` does not.) A small
-  trivially copyable T (two words or less) is passed as `std::optional<T>` by
-  value; `absl::optional_ref<const T>` is for a larger or non-copyable T
-  (Abseil TotW #234 spirit; orchestrator ruling, 2026-10-18, from the 22.5
-  round 3 style review: `InterruptionPoint` is a 16-byte `string_view`
-  wrapper).
-  `absl_nullability_unknown` is
-  not used: it is the annotation that says nobody decided. Mechanically:
-  clang's `-Wnullability-completeness` and
-  `-Wnullable-to-nonnull-conversion` as errors (7.3's `-Weverything`
-  set: they stay off the deny-list), which refuse an unannotated pointer
-  in any file that annotates one; `pointer_without_nullability.query`
-  (25.21) fails the build for a raw pointer or `unique_ptr`/`shared_ptr`
-  parameter, field or return type without a qualifier (russ, 2026-12-23: the
-  rule is his, and the list holds the old code to it). The 1,095 lines of
-  `tools/style_checks_allow.txt` that name it are the old code, 2,360
-  pointers; plan step 25.16 annotates them and the list shrinks. A function on
-  the list that gains a pointer fails, so does a new function, and a function
-  that moves inside its file does not; 21 files annotate today.
+- Every pointer says whether it may be null, with `absl_nonnull` or
+  `absl_nullable`; one that may not be null is usually a
+  reference. [details](/docs/rules/style/pointer-nullability.md)
 - No `char *` for strings: `std::string` owned, `std::string_view` unowned;
   convert at once at an entry point (`argv`, a callback) and back only at an
   exit (`syscalls.h`, `sqlite.cc`). [details](/docs/rules/style/no-char-pointer-strings.md)
@@ -563,11 +528,9 @@ refuses identifiers matching `^Dcfs[A-Z]` in `dcfs/*.h` and `dcfs/*.cc`
 
 ### 1.4 Enums
 
-`enum class`, nested inside the type it belongs to when it belongs to one
-(`struct LookupResult { enum class Kind { kFound, ... }; Kind kind; };`),
-converted when touched. The four nested unscoped `enum Kind`s were
-converted in step 25.1. A scoped enum has no `operator<<`, so
-`RET_CHECK_EQ/NE` print its underlying value (`RetCheckStreamable`).
+`enum class`, nested inside the type it belongs to when it belongs to one,
+converted when touched; `cppcoreguidelines-use-enum-class` fails an unscoped
+one. [details](/docs/rules/style/enum-class.md)
 
 Express invariants in the type system, not in comments. A field meaningful
 only for some kinds or states is modelled with types (a distinct kind, or
@@ -995,29 +958,9 @@ is unmapped in the connection's user namespace: `fuse_simple_request`
 fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
 `dcfs::`-qualified names.
 
-- **Do the thing; if it broke, handle and return; do the next thing**
-  (rule). russ, 2026-10-10: "The general form for code should be:
-
-  ```c++
-  do thing;
-  if (thing broke) {
-    handle error
-    return error code;
-  }
-  do next thing;
-  ```
-
-  So the happy path is the unindented one. Then, if you don't need
-  special logic for handling the error, you can get rid of the `if` using
-  RETURN_IF_ERROR or ASSIGN_OR_RETURN. But the 'do thing, handle error,
-  do next thing' pattern is the pattern to follow." Preconditions and
-  invariants are `RET_CHECK`s at the top, which are the same shape with
-  the handling folded in. After them the body reads top to bottom as the
-  sequence of effects; every failure is handled right after the call that
-  can produce it, in an `if` that ends with a `return`, so there is no
-  `else`, no `if (ok) { next thing }` nesting, and no `status` carried
-  across statements to be checked later. A happy path that is indented
-  is failure handling written in the wrong place: move it.
+- Do the thing; if it broke, handle it and return; do the next thing: no
+  `else` after a return, no nested happy path, a Status declared with its
+  value. [details](/docs/rules/style/do-thing-handle-return.md)
 - **The message about a failure is written where the failure is found,
   even when the function carries on** (russ, 2026-10-11, on
   `RaiseFileLimit`'s `if (second.ok()) { LOG(WARNING) ... } else { LOG ...

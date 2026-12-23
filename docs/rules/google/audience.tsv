@@ -85,13 +85,13 @@ cpp#Naming	author,style-review	rule
 cpp#General_Naming_Rules	author,style-review	rule
 cpp#File_Names	author,style-review	rule
 cpp#Type_Names	author,style-review	rule	//tools:style_checks_test
-cpp#Concept_Names	author,style-review	rule
+cpp#Concept_Names	author,style-review	rule	//tools:style_checks_test
 cpp#Variable_Names	author,style-review	rule
 cpp#Constant_Names	author,style-review	rule
 cpp#Function_Names	author,style-review	rule
 cpp#Namespace_Names	author,style-review	rule
 cpp#Enumerator_Names	author,style-review	rule	//tools:style_checks_test
-cpp#Template_Parameter_Names	author,style-review	rule
+cpp#Template_Parameter_Names	author,style-review	rule	//tools:style_checks_test
 cpp#Macro_Names	author,style-review	rule
 cpp#Naming_Aliases	author,style-review	rule
 cpp#Exceptions_to_Naming_Rules	author,style-review	rule

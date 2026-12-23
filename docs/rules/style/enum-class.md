@@ -1,7 +1,7 @@
 ---
 id: rule-enum-class
 kind: local
-mechanized: none
+mechanized: //tools:style_checks_test
 audience: [author, style-review]
 strength: rule
 section: 1.4
@@ -12,6 +12,12 @@ index: style
 index_order: 330
 index_with: types-over-comments
 ---
+
+`enum class`, nested inside the type it belongs to when it belongs to one,
+converted when touched; `cppcoreguidelines-use-enum-class` fails an unscoped
+one.
+
+<!-- background -->
 
 `enum class`, nested inside the type it belongs to when it belongs to one
 (`struct LookupResult { enum class Kind { kFound, ... }; Kind kind; };`),

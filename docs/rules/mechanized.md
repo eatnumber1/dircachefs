@@ -10,6 +10,7 @@
 | [A guest has four virtio devices](/docs/rules/design/design-virtio-device-limit.md) | `//test/qemu:refusals_test_device_limit`, `//test/qemu:refusals_test_devices` |
 | [What depends on the file system stands in one place](/docs/rules/design/filesystem-choices-in-one-place.md) | `repo_shape:filesystem_choices` |
 | [Braced Initializer List Format](/docs/rules/google/cpp-braced-initializer-list-format.md) | `//tools:format_test` |
+| [Concept Names](/docs/rules/google/cpp-concept-names.md) | `//tools:style_checks_test` |
 | [Constructor Initializer Lists](/docs/rules/google/cpp-constructor-initializer-lists.md) | `//tools:format_test` |
 | [Enumerator Names](/docs/rules/google/cpp-enumerator-names.md) | `//tools:style_checks_test` |
 | [Lambda Expressions](/docs/rules/google/cpp-formatting-lambda-expressions.md) | `//tools:format_test` |
@@ -18,6 +19,7 @@
 | [Namespace Formatting](/docs/rules/google/cpp-namespace-formatting.md) | `//tools:format_test` |
 | [Preprocessor Directives](/docs/rules/google/cpp-preprocessor-directives.md) | `//tools:format_test` |
 | [Spaces vs. Tabs](/docs/rules/google/cpp-spaces-vs-tabs.md) | `//tools:format_test` |
+| [Template Parameter Names](/docs/rules/google/cpp-template-parameter-names.md) | `//tools:style_checks_test` |
 | [Type Names](/docs/rules/google/cpp-type-names.md) | `//tools:style_checks_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
 | [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |
@@ -33,6 +35,8 @@
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
 | [Carried third-party code](/docs/rules/style/carried-third-party.md) | `repo_shape:carried_copies` |
 | [A disabled check is a documented limitation](/docs/rules/style/disabled-checks-listed.md) | `repo_shape:disabled_checks_listed` |
+| [Do the thing, handle the failure, go on](/docs/rules/style/do-thing-handle-return.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//tools:style_checks_test` |
+| [Enums are enum class](/docs/rules/style/enum-class.md) | `//tools:style_checks_test` |
 | [Switches over our enums are exhaustive; the rest have a default](/docs/rules/style/exhaustive-switches.md) | `style_matcher:switch_exhaustive` |
 | [Existing retry loops](/docs/rules/style/existing-retry-loops.md) | `repo_shape:waiting_loops` |
 | [absl::FixedArray for a buffer sized once](/docs/rules/style/fixed-arrays.md) | `repo_shape:fixed_arrays` |
@@ -53,6 +57,7 @@
 | [No intentional crashes](/docs/rules/style/no-intentional-crashes.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production`, `style_matcher:exit_after_failed_restore` |
 | [No raw syscalls](/docs/rules/style/no-raw-syscalls.md) | `//tools:style_checks_test` |
 | [No test peers](/docs/rules/style/no-test-peers.md) | `style_matcher:friend_of_testonly`, `repo_shape:no_testonly_friends` |
+| [Every pointer says whether it may be null](/docs/rules/style/pointer-nullability.md) | `style_matcher:pointer_without_nullability` |
 | [A POSIX macro comes from its C header](/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
 | [A span of a pointer and a count comes from SpanOf](/docs/rules/style/span-of-factory.md) | `repo_shape:unsafe_buffer_pragma` |
 | [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `repo_shape:style_findings_last` |
