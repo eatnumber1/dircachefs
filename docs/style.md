@@ -448,6 +448,9 @@ use it as design guidance rather than firm rules."
   `metadata_cache.h:56`), `uint64_t` node ids, generations and backing
   inode numbers, `size_t` sizes, `off_t` offsets, `int` for flags and errnos
   (a descriptor is a `FileDescriptor`, see Ownership).
+- A pointer and a count from outside (argv, kernel, libc, SQLite) become a
+  span only through `dcfs::SpanOf` (`dcfs/span_of.h`), the one home of the
+  unsafe_buffer_usage pragma. [details](/docs/rules/style/span-of-factory.md)
 - **Ownership**: an owned descriptor is a `FileDescriptor` (`dcfs/fd.h`),
   passed by value to hand it over; a borrowed one is a `const FileDescriptor &`
   parameter, and an optional borrowed one an

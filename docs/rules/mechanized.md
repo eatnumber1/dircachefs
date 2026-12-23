@@ -51,5 +51,6 @@
 | [No raw syscalls](/docs/rules/style/no-raw-syscalls.md) | `//tools:style_checks_test` |
 | [No test peers](/docs/rules/style/no-test-peers.md) | `style_matcher:friend_of_testonly`, `repo_shape:no_testonly_friends` |
 | [A POSIX macro comes from its C header](/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
+| [A span of a pointer and a count comes from SpanOf](/docs/rules/style/span-of-factory.md) | `repo_shape:unsafe_buffer_pragma` |
 | [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `repo_shape:style_findings_last` |
 | [dcfs names are not qualified inside dcfs](/docs/rules/style/unqualified-dcfs-names.md) | `style_matcher:dcfs_qualified_inside_dcfs` |

@@ -5314,6 +5314,8 @@ MUTATIONS = {
         root, "dcfs/stale.cc", "// Asks the GoneThing.\n"),
     "ascii_only": lambda root: write(
         root, "dcfs/ascii.cc", "// \u2014\n"),
+    "unsafe_buffer_pragma": lambda root: write(
+        root, "dcfs/pragma.cc", "#pragma clang unsafe_buffer_usage begin\n"),
     "kernel_citation_form": lambda root: write(
         root, "dcfs/cite.cc", "// fs/ext4/namei.c:1768\n"),
     "explicit_test_tier": lambda root: write(
@@ -7624,6 +7626,45 @@ class NoAlpineLabelsTest(unittest.TestCase):
         self.assertEqual([], self.problems(
             "t/BUILD.bazel", 'data = ["//test/env:qemu_system"]\n'))
         self.assertEqual([], self.problems("t/x.cc", '"@alpine_x//:x"\n'))
+
+
+class UnsafeBufferPragmaTest(unittest.TestCase):
+    """The pragma that silences -Wunsafe-buffer-usage stands in
+    dcfs/span_of.h alone (docs/rules/style/span-of-factory.md)."""
+
+    PRAGMA = "#pragma clang unsafe_buffer_usage begin\n"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        self.addCleanup(self.dir.cleanup)
+
+    def problems(self, files):
+        for path, text in files.items():
+            write(self.root, path, text)
+        return repo_shape.unsafe_buffer_pragma(self.root,
+                                               tracked=sorted(files))
+
+    def test_the_factory_header_may_hold_it(self):
+        self.assertEqual([], self.problems({"dcfs/span_of.h": self.PRAGMA}))
+
+    def test_any_other_file_is_reported_with_its_fix(self):
+        for path in ("dcfs/a.cc", "tools/b.h", "bench/c.cc", "test/qemu/d.c"):
+            found = self.problems({path: "int x;\n" + self.PRAGMA})
+            self.assertEqual(1, len(found), path)
+            self.assertIn(path + ":2", found[0])
+            self.assertIn("SpanOf", found[0])
+            self.assertIn("docs/rules/style/span-of-factory.md", found[0])
+
+    def test_the_end_pragma_and_a_mention_in_a_comment_are_reported_once(self):
+        found = self.problems({
+            "dcfs/a.cc": "// a #pragma clang unsafe_buffer_usage begin\n"
+                         "#pragma clang unsafe_buffer_usage end\n"})
+        self.assertEqual(1, len(found))
+        self.assertIn("dcfs/a.cc:2", found[0])
+
+    def test_a_file_that_is_not_c_or_c_plus_plus_is_not_read(self):
+        self.assertEqual([], self.problems({"docs/x.md": self.PRAGMA}))
 
 
 if __name__ == "__main__":

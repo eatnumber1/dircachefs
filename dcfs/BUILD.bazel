@@ -3128,6 +3128,27 @@ cc_library(
     visibility = ["//dcfs:__subpackages__"],
 )
 
+# The factory that makes a std::span of a pointer and a count somebody else
+# gives us (the one use of the unsafe_buffer_usage pragma), and the copies
+# of a struct in and out of a byte span.
+cc_library(
+    name = "span_of",
+    hdrs = ["span_of.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_test(
+    name = "span_of_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["span_of_test.cc"],
+    deps = [
+        ":span_of",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A string literal as a value, joined at compile time (no macro splices one).
 cc_library(
     name = "fixed_string",

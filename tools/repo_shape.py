@@ -1922,6 +1922,33 @@ def ascii_only(root, tracked=None):
         lambda path: "docs/rules/style/ascii-only.md", root)
 
 
+UNSAFE_BUFFER_PRAGMA_RE = re.compile(r"^\s*#\s*pragma\s+clang\s+unsafe_buffer_usage\b")
+SPAN_OF_HEADER = "dcfs/span_of.h"
+
+
+def unsafe_buffer_pragma(root, tracked=None):
+    """The pragma that silences -Wunsafe-buffer-usage stands in
+    dcfs/span_of.h alone, round the one factory that makes a std::span of a
+    pointer and a count somebody else hands us
+    (docs/rules/style/span-of-factory.md)."""
+    problems = []
+    for path in tracked_files(root, tracked):
+        if not path.endswith((".c", ".cc", ".h")) or path == SPAN_OF_HEADER:
+            continue
+        for number, line in enumerate(read(root, path).splitlines(), 1):
+            if UNSAFE_BUFFER_PRAGMA_RE.match(line):
+                problems.append(problem(
+                    "%s:%d" % (path, number),
+                    "the unsafe_buffer_usage pragma outside "
+                    + SPAN_OF_HEADER,
+                    "make the span with dcfs::SpanOf(pointer, count) from "
+                    "dcfs/span_of.h, only for a pointer and a count "
+                    "somebody else hands us; a buffer of ours has a "
+                    "container to make its span from",
+                    "docs/rules/style/span-of-factory.md"))
+    return problems
+
+
 def citation_files(root, tracked):
     """Tracked files whose comments or prose are checked for kernel citation
     form: Markdown, C/C++, Python, shell, Starlark, BUILD and TLA+ files,
@@ -6464,7 +6491,8 @@ CHECKS = (
     agents_md_rules_say_when,
     no_alpine_labels, waiting_loops,
     rule_indexes_stale, refusal_clause,
-    fail_takes_refusals, repository_rules_reproducible)
+    fail_takes_refusals, repository_rules_reproducible,
+    unsafe_buffer_pragma)
 
 
 def all_problems(root):
