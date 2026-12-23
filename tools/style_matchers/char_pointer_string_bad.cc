@@ -81,3 +81,9 @@ void InstantiatedWithCharPointer() {
   Box<const char *> box{"box"};  // HIT
   (void)box;
 }
+
+// The span of argv is the boundary in main only.
+void ArgvSpanOutsideMain(char **argv) {  // HIT
+  std::span<char *> args(argv, 1);  // HIT
+  (void)args;
+}

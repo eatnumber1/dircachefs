@@ -79,5 +79,6 @@ void GoodLocals() {
 }
 
 // The entry point's own parameters are the boundary (declared, not defined: a
-// fixture library has one main already).
+// fixture library has one main already; the span of argv, made in main, is
+// char_pointer_string_exempt.cc).
 int main(int argc, char **argv);

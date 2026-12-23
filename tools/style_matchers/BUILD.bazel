@@ -73,6 +73,15 @@ cc_binary(
     deps = ["@absl//absl/flags:flag"],
 )
 
+# The known-good input of char_pointer_string.query that is a program too: the
+# span of argv in main.
+cc_binary(
+    name = "matcher_fixture_argv_span",
+    testonly = 1,
+    srcs = ["char_pointer_string_exempt.cc"],
+    deps = ["//dcfs:span_of"],
+)
+
 # The known-bad input whose main is in a header, a binary of its own so that no
 # target links two mains; testonly/flags_outside_main_entry.h holds the main.
 cc_binary(
@@ -103,6 +112,7 @@ style_findings(
     name = "matcher_findings",
     testonly = True,
     targets = [
+        ":matcher_fixture_argv_span",
         ":matcher_fixture_header_main",
         ":matcher_fixture_programs",
         ":matcher_fixtures",
