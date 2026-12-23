@@ -26,6 +26,9 @@
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __x86_64__
+#include <cpuid.h>
+#endif
 
 #include <algorithm>
 #include <cerrno>
@@ -57,6 +60,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/proc_file.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -69,6 +73,7 @@
 #include "test/qemu/skip_check.h"
 #include "test/qemu/sysrq_dump.h"
 #include "test/qemu/uml_console.h"
+#include "test/qemu/uml_host_procs.h"
 #include "test/qemu/uml_images.h"
 #include "test/qemu/uml_mconsole.h"
 #include "test/qemu/uml_start.h"
@@ -390,6 +395,28 @@ bool ParseArguments(const std::vector<std::string> &arguments,
                                                   !options->append.empty());
   if (!refusal.empty()) return Fail(refusal);
   return CheckTimeTravelOptions(options);
+}
+
+// The bytes of FPU state the host's CPU saves for every feature the system
+// enables (CPUID leaf 0xD, EBX), where the architecture says it.
+std::optional<std::uint32_t> HostXsaveBytes() {
+#ifdef __x86_64__
+  constexpr unsigned int kXsaveLeaf = 0xd;
+  unsigned int eax = 0;
+  unsigned int ebx = 0;
+  unsigned int ecx = 0;
+  unsigned int edx = 0;
+  if (__get_cpuid_count(kXsaveLeaf, 0, &eax, &ebx, &ecx, &edx) != 0) return ebx;
+#endif
+  return std::nullopt;
+}
+
+// The header line that names the host's CPU (HostCpuLine): a guest's memory
+// follows the host's CPU in ways not all known, so a red run says which it ran
+// on. A /proc/cpuinfo that cannot be read is no failure.
+std::string HostCpuHeader() {
+  absl::StatusOr<std::string> cpuinfo = dcfs::ReadProcFile("/proc/cpuinfo");
+  return dcfs::HostCpuLine(cpuinfo.ok() ? *cpuinfo : "", HostXsaveBytes());
 }
 
 // Refuses a test with a need that UML does not provide (test_needs.txt says
@@ -1273,6 +1300,7 @@ bool SetLimit(Options *options, std::string_view test_timeout) {
     }
     options->progress_slice = absl::Milliseconds(milliseconds);
   }
+  dcfs::UmlAnnounce(HostCpuHeader());
   dcfs::UmlAnnounce(absl::StrCat("uml_runner: guest limit ", seconds,
                                  " s (TEST_TIMEOUT '", test_timeout,
                                  "', --limit '", options->limit_text, "')\n"));

@@ -97,6 +97,14 @@ HostProcSnapshot TakeHostProcSnapshot(std::string_view proc, pid_t root,
 // failed read ends the line as `notes=[...]`.
 std::vector<std::string> HostProcLines(const HostProcSnapshot &snapshot);
 
+// The line of the runner's header about the host's CPU: the first `model name`
+// of `cpuinfo` (x86's /proc/cpuinfo; "unknown" where there is none, as on
+// arm64) and, when the host says it, the bytes of FPU state it saves
+// (`xsave_bytes`, CPUID leaf 0xD). Never fails: the guest's memory follows the
+// host's CPU in ways not yet all known, so a red run names the CPU it ran on.
+std::string HostCpuLine(std::string_view cpuinfo,
+                        std::optional<uint32_t> xsave_bytes);
+
 }  // namespace dcfs
 
 #endif  // TEST_QEMU_UML_HOST_PROCS_H_

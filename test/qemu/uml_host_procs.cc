@@ -16,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -242,6 +243,23 @@ std::vector<std::string> HostProcLines(const HostProcSnapshot &snapshot) {
                                  " processes"));
   }
   return lines;
+}
+
+std::string HostCpuLine(std::string_view cpuinfo,
+                        std::optional<uint32_t> xsave_bytes) {
+  std::string model = "unknown";
+  for (std::string_view line : absl::StrSplit(cpuinfo, '\n')) {
+    if (!absl::StartsWith(line, "model name")) continue;
+    std::size_t colon = line.find(':');
+    if (colon == std::string_view::npos) continue;
+    model = std::string(absl::StripAsciiWhitespace(line.substr(colon + 1)));
+    break;
+  }
+  std::string text = absl::StrCat("uml_runner: host CPU: ", model);
+  if (xsave_bytes.has_value()) {
+    absl::StrAppend(&text, ", XSAVE area ", *xsave_bytes, " bytes");
+  }
+  return absl::StrCat(text, "\n");
 }
 
 }  // namespace dcfs

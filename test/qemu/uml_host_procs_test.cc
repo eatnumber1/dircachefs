@@ -287,5 +287,27 @@ TEST_F(HostProcsTest, MoreProcessesThanTheBoundAreCutAndSaidSo) {
               HasSubstr(absl::StrCat("truncated at ", kMaxHostProcs)));
 }
 
+// The line of the runner's header that names the host's CPU, so that a red
+// run says which kind of host it ran on.
+TEST(HostCpuLineTest, NamesTheModelAndTheSaveArea) {
+  EXPECT_EQ(HostCpuLine("processor\t: 0\nmodel name\t: AMD EPYC 7763\n"
+                        "processor\t: 1\nmodel name\t: other\n",
+                        832),
+            "uml_runner: host CPU: AMD EPYC 7763, XSAVE area 832 bytes\n");
+}
+
+TEST(HostCpuLineTest, WithoutASaveAreaSaysNothingOfIt) {
+  EXPECT_EQ(HostCpuLine("model name\t: Intel(R) Xeon(R)\n", std::nullopt),
+            "uml_runner: host CPU: Intel(R) Xeon(R)\n");
+}
+
+// arm64's /proc/cpuinfo has no "model name": say what there is, never fail.
+TEST(HostCpuLineTest, WithoutAModelNameSaysSo) {
+  EXPECT_EQ(HostCpuLine("processor : 0\nCPU part : 0xd0c\n", std::nullopt),
+            "uml_runner: host CPU: unknown\n");
+  EXPECT_EQ(HostCpuLine("", 2696),
+            "uml_runner: host CPU: unknown, XSAVE area 2696 bytes\n");
+}
+
 }  // namespace
 }  // namespace dcfs
