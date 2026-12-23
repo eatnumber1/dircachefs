@@ -199,6 +199,18 @@ class StyleMatchersTest(unittest.TestCase):
         if problems:
             self.fail("\n" + "\n".join(problems))
 
+    def test_every_matcher_that_asks_for_a_type_has_an_alias_fixture(self):
+        texts = {
+            os.path.basename(path)[:-len(".query")]: read(path)
+            for path in ARGS["queries"]
+        }
+        sources = {
+            style_checks.normalize(path): read(path) for path in ARGS["sources"]
+        }
+        problems = style_checks.alias_fixture_problems(texts, sources)
+        if problems:
+            self.fail("\n" + "\n".join(problems))
+
 
 class QueryFormsTest(unittest.TestCase):
 

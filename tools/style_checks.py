@@ -1153,6 +1153,65 @@ def matcher_file_problems(query_texts):
     return problems
 
 
+# A matcher that asks for a type (hasType, returns, pointee, or the sugar-
+# removing hasCanonicalType and hasUnqualifiedDesugaredType) reads the type as
+# written unless it says otherwise: a `using` hides a table, a Status or an
+# enum from hasType(hasDeclaration(...)), which sees the alias (F4032: four
+# matchers missed that way).
+TYPE_QUESTION_RE = re.compile(
+    r"\b(?:hasType|returns|pointee|hasCanonicalType|"
+    r"hasUnqualifiedDesugaredType)\(")
+ALIAS_REASON_RE = re.compile(r"^#\s*alias:\s*\S", re.MULTILINE)
+ALIAS_LINE_RE = re.compile(r"\busing\s+(\w+)\s*=")
+# How far above a `// HIT` line the alias may be spelled (a signature, a
+# declaration of the variable that has the alias type).
+ALIAS_WINDOW = 10
+
+
+def alias_fixture_problems(query_texts, sources):
+    """A matcher file {name: text} that asks for a type (TYPE_QUESTION_RE in
+    its commands, not its comments) has a known-bad fixture {path: text} with
+    a `using NAME = ...;` alias that a `// HIT` line uses: the line itself or
+    one of the ten before it names the alias. Or the query says in a comment
+    `# alias: WHY` an alias cannot matter to it (banned_std reports the alias
+    itself)."""
+    problems = []
+    for name, text in sorted(query_texts.items()):
+        code = "\n".join(line for line in text.splitlines()
+                         if not line.lstrip().startswith("#"))
+        if (name == FUNCTIONS_FILE or not TYPE_QUESTION_RE.search(code) or
+                ALIAS_REASON_RE.search(text)):
+            continue
+        path = "tools/style_matchers/%s_bad.cc" % name
+        lines = sources.get(path, "").splitlines()
+        aliases = {m.group(1) for line in lines
+                   for m in [ALIAS_LINE_RE.search(line)] if m}
+        pattern = (re.compile(r"\b(?:%s)\b" % "|".join(map(re.escape, aliases)))
+                   if aliases else None)
+
+        def near(number):
+            """The line `number` and the ones before it, but not the line
+            that makes an alias (only the marked line itself may)."""
+            first = max(0, number - ALIAS_WINDOW)
+            return " ".join(line for index, line in enumerate(lines[first:number],
+                                                              first + 1)
+                            if index == number or not ALIAS_LINE_RE.search(line))
+
+        used = bool(pattern) and any(
+            pattern.search(near(number))
+            for number, line in enumerate(lines, 1) if HIT_RE.search(line))
+        if not used:
+            problems.append(
+                "tools/style_matchers/%s.query asks for a type, and %s has no "
+                "`// HIT` line that uses a `using` alias; fix: add to the "
+                "fixture an alias of the type (`using Name = ...;`) and a "
+                "marked line that goes through it, and make the query read "
+                "the canonical type (hasCanonicalType) if it misses; or write "
+                "`# alias: WHY` in the query where an alias cannot matter"
+                % (name, path))
+    return problems
+
+
 THIN_CALL_RE = re.compile(r"\bsyscalls::(\w+)")
 
 

@@ -629,6 +629,35 @@ class FixtureTest(unittest.TestCase):
         del texts["status_uninitialized"]
         self.assertEqual(3, len(style_checks.matcher_file_problems(texts)))
 
+    def test_a_matcher_that_asks_for_a_type_needs_an_alias_fixture(self):
+        bad = "tools/style_matchers/%s_bad.cc"
+        asks = "# docs/style.md 1.2\nmatch varDecl(hasType(recordDecl()))\n"
+        plain = "# docs/style.md 1.2\nmatch varDecl(hasName(\"x\"))\n"
+        comment_only = "# a note on hasType(x)\nmatch varDecl(isStatic())\n"
+        reason = "# alias: the type is desugared\n" + asks
+        used = ("using Name = Table;\nvoid F(Name &t) {\n"
+                "  for (auto x : t) {}  // HIT\n}\n")
+        unused = "using Name = Table;\nint other;  // HIT\n"
+        far = "using Name = Table;\n" + "int pad;\n" * 12 + "int x;  // HIT\n"
+
+        def problems(query, fixture=None, name="rule"):
+            sources = {} if fixture is None else {bad % name: fixture}
+            return style_checks.alias_fixture_problems({name: query}, sources)
+
+        self.assertEqual([], problems(plain))
+        self.assertEqual([], problems(comment_only))
+        self.assertEqual([], problems(reason))
+        self.assertEqual([], problems(asks, used))
+        self.assertEqual([], style_checks.alias_fixture_problems(
+            {"00_functions": asks}, {}))
+        for fixture in (None, "int x;  // HIT\n", unused, far,
+                        "using Name = Table;\nint x;\n"):
+            with self.subTest(fixture=fixture):
+                found = problems(asks, fixture)
+                self.assertEqual(1, len(found), found)
+                self.assertIn("rule.query asks for a type", found[0])
+                self.assertIn("`# alias: WHY`", found[0])
+
     def test_the_path_filter_of_the_matchers_is_one_copy_of_ours(self):
         let = 'let ours isExpansionInFileMatching("%s")\n' % (
             style_checks.OURS_FILTER)

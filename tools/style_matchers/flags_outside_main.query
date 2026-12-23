@@ -17,6 +17,8 @@
 # a flag of Abseil's own that a library reads through a header of Abseil,
 # and a main reached through a macro. A source file that is not compiled
 # into any target is not seen at all.
+# alias: the type of the expression is desugared (hasUnqualifiedDesugaredType)
+# before its class is read, so a flag behind a `using` is a flag.
 let isAFlag hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(cxxRecordDecl(matchesName("^::absl::([a-z_0-9]+::)*(Retired)?Flag$"))))))
 let inMainOfAMainTu allOf(isExpansionInMainFile(), hasAncestor(translationUnitDecl(hasDescendant(functionDecl(isMain(), isDefinition(), isExpansionInMainFile())))))
 match varDecl(isAFlag, unless(inMainOfAMainTu), ours).bind("flags_outside_main")

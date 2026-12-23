@@ -67,3 +67,11 @@ int ConstFromMacro(int a) {
   DECLARE_CONST_LOCAL(from_macro, a);  // HIT
   return from_macro;
 }
+
+// A const local of a type behind an alias is one too.
+using Count = int;
+
+int ConstAliased(int a) {
+  const Count counted = a + 1;  // HIT
+  return counted;
+}

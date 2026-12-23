@@ -61,6 +61,8 @@
 #   implicit node, so it is refused too.
 # What this does not see: what those four wrappers of dcfs/syscalls.cc
 # themselves run after the system call fails and before they return.
+# alias: it names Abseil's own log classes (LogMessage and the fatal ones),
+# which no code of ours aliases; a LOG macro expands to the class by name.
 let inExitAfterRestore hasAncestor(functionDecl(hasName("ExitAfterFailedCredentialRestore"), isDefinition()))
 let logMessageMember cxxMethodDecl(anyOf(allOf(ofClass(hasName("::absl::log_internal::LogMessage")), hasAnyName("InternalStream", "operator<<")), allOf(ofClass(hasName("::absl::log_internal::Voidify")), hasName("operator&&"))))
 match callExpr(inExitAfterRestore, unless(callee(functionDecl(hasAnyName("::absl::FlushLogSinks", "::dcfs::syscalls::_Exit")))), unless(callee(logMessageMember)), ours).bind("exit_after_failed_restore")
