@@ -2855,8 +2855,12 @@ void DirCacheFS::RemovedRecords::Erase(InodeId id) {
   table_.erase(it);
 }
 
+std::vector<InodeId> DirCacheFS::RemovedRecords::Ids() const {
+  return SortedKeys(table_);
+}
+
 void DirCacheFS::RemovedRecords::EraseInOrder() {
-  for (InodeId id : SortedKeys(table_)) Erase(id);
+  for (InodeId id : Ids()) Erase(id);
 }
 
 void DirCacheFS::SettleReinstated() {
@@ -2918,11 +2922,9 @@ void DirCacheFS::NoteRowBack(InodeId id, const Removed &removed) {
 }
 
 void DirCacheFS::ForgetEveryRecord() {
-  std::vector<InodeId> removed;
-  removed.reserve(removed_.size());
-  for (const auto &[id, record] : removed_) removed.push_back(id);
-  absl::c_sort(removed);
-  for (InodeId id : removed) ForgetRecord(id, ReinstatedHold::kWritten);
+  for (InodeId id : removed_.Ids()) {
+    ForgetRecord(id, ReinstatedHold::kWritten);
+  }
 }
 
 void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
@@ -5257,7 +5259,7 @@ void DirCacheFS::ForEachOpenForWrite(absl::FunctionRef<void(Ino)> each) const {
 }
 
 void DirCacheFS::ForEachRemoved(absl::FunctionRef<void(Ino)> each) const {
-  for (const auto &[id, removed] : removed_) each(id);
+  for (InodeId id : removed_.Ids()) each(id);
 }
 
 std::optional<Bookkeeping::SharedFile> DirCacheFS::SharedFileOf(Ino id) const {

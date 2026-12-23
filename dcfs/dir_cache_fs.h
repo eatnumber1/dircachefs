@@ -1274,8 +1274,13 @@ class DirCacheFS : private Bookkeeping {
    public:
     using Table = absl::flat_hash_map<InodeId, Removed>;
     Table::const_iterator Find(InodeId id) const { return table_.find(id); }
-    Table::const_iterator begin() const { return table_.begin(); }
+    // The end() that Find() answers are compared with. There is no begin():
+    // a walk of the records takes Ids().
     Table::const_iterator end() const { return table_.end(); }
+    // The ids of the records, in ascending order: the table's own order
+    // follows a hash seeded by an address, and what a caller does for each
+    // record may be I/O (a close, a request to the backing filesystem).
+    std::vector<InodeId> Ids() const;
     bool Contains(InodeId id) const { return table_.contains(id); }
     size_t size() const { return table_.size(); }
     // Keeps `removed` as id's record, in place of any it had.
