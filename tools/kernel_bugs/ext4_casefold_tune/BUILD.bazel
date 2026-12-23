@@ -10,6 +10,11 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
+# A target of this package includes only headers of its direct deps
+# (layering_check): the feature is on for the package, so that it cannot slide
+# back while other packages wait.
+package(features = ["layering_check"])
+
 cc_binary(
     name = "casefold_helper_with_debug",
     testonly = True,
