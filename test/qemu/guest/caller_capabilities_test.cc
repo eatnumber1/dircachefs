@@ -59,6 +59,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/trim_label_probes.h"
 
@@ -1424,15 +1425,19 @@ std::string OwnerAndFlags(std::string_view path) {
 // The outcome of `set` on `base`, and whether stat(2) of `base` right after it
 // shows a later ctime than right before it: "ok ctime later", "EPERM ctime
 // same". A set that succeeds changes the ctime (ext4_ioctl_setflags and
-// xfs_fileattr_set stamp it with inode_set_ctime_current), and the stat
-// before it marks the ctime queried, so the new one is later even within one
-// clock tick (fs/inode.c:inode_set_ctime_current; all Linux v7.3-rc7). Through
-// dcfs both stats are what the kernel shows, cached attributes included.
+// xfs_fileattr_set stamp it with inode_set_ctime_current). From Linux 6.13
+// the stat before it marks the ctime queried, so the new one is later even
+// within one clock tick (fs/inode.c:inode_set_ctime_current; Linux 7.3.9);
+// before, on 6.12, the stamp is the coarse clock's and two changes in one
+// tick get one time, so the set waits for a tick past the ctime read
+// (coarse_clock.h). Through dcfs both stats are what the kernel shows,
+// cached attributes included.
 absl::StatusOr<std::string> CtimeAround(
     std::string_view base,
     absl::FunctionRef<absl::Status(const FileDescriptor &fd)> set) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(base, O_RDONLY));
   ASSIGN_OR_RETURN(struct stat before, syscalls::stat(base));
+  RETURN_IF_ERROR(WaitOutACoarseStamp(before.st_ctim));
   std::string outcome = Outcome(set(fd));
   ASSIGN_OR_RETURN(struct stat after, syscalls::stat(base));
   bool later = std::pair(after.st_ctim.tv_sec, after.st_ctim.tv_nsec) >

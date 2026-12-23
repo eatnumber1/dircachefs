@@ -26,6 +26,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <memory>
 #include <optional>
 #include <string>
@@ -54,6 +55,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
 
@@ -453,6 +455,20 @@ absl::StatusOr<Before> Remember(std::string_view root,
   return before;
 }
 
+// The latest mtime or ctime of the remembered objects.
+struct timespec NewestTime(const Before &before) {
+  struct timespec newest = {};
+  for (const auto &[key, object] : before) {
+    for (const struct timespec &time : {object.st.st_mtim, object.st.st_ctim}) {
+      if (std::pair(time.tv_sec, time.tv_nsec) >
+          std::pair(newest.tv_sec, newest.tv_nsec)) {
+        newest = time;
+      }
+    }
+  }
+  return newest;
+}
+
 int TimeOrder(absl::Time after, absl::Time before) {
   if (after == before) return 0;
   return after < before ? -1 : 1;
@@ -573,7 +589,14 @@ void CheckCase(const Case &c) {
                        Observe(served, names));
   ASSERT_EQ(served_before, native_before) << "the fixtures differ";
 
+  // Each call after a tick past the times it is compared with: the
+  // orders below are whether the call moved a time, and until Linux 6.13
+  // a time moves with the tick (coarse_clock.h), which the native call,
+  // fast, and the one through dcfs, slower, otherwise often fall on either
+  // side of.
+  ASSERT_THAT(WaitOutACoarseStamp(NewestTime(native_objects)), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string native_outcome, Call(c, native, "native"));
+  ASSERT_THAT(WaitOutACoarseStamp(NewestTime(served_objects)), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served_outcome, Call(c, served, "dcfs"));
   EXPECT_THAT(c.errnos, ::testing::Contains(native_outcome)) << "the backing";
   EXPECT_EQ(served_outcome, native_outcome) << "dcfs";

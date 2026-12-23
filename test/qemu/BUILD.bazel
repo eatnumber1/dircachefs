@@ -8911,6 +8911,7 @@ qemu_cc_test(
         ("sdc", "btrfs", "320M"),
     ],
     deps = [
+        ":coarse_clock",
         ":trim_label_probes",
         ":guest",
         "//dcfs:status",
@@ -8947,6 +8948,7 @@ qemu_cc_test(
         dcfs = True,
         disks = [("vdb", fstype, "320M")],
         deps = [
+            ":coarse_clock",
             ":daemon_costs",
             ":guest",
             "//dcfs:backing_syscalls",
@@ -9425,6 +9427,38 @@ cc_library(
     deps = [
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+    ],
+)
+
+# Waits the kernel's tick out (guest/coarse_clock.h), for the tests that
+# compare whether an operation moved a time natively and through dcfs.
+cc_library(
+    name = "coarse_clock",
+    testonly = 1,
+    srcs = ["guest/coarse_clock.cc"],
+    hdrs = ["guest/coarse_clock.h"],
+    deps = [
+        "//dcfs:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "coarse_clock_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/coarse_clock_test.cc"],
+    deps = [
+        ":coarse_clock",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
