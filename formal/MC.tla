@@ -88,12 +88,17 @@ PlainRenameOnly == {"none"}
 (* section 14.3.3, p. 244) unless it is a congruence for the               *)
 (* specification and the properties.                                       *)
 (***************************************************************************)
+\* (A row a start may carry again, `carried`, is read as it is by a start
+\* after a crash of the daemon alone, so it is kept whole: CrashImage folds
+\* only the others. A start on another boot or over another instance
+\* carries none and reads no `carried`: Uncarried.)
+Uncarried(s) == [s EXCEPT !.carried = {}]
 CrashImageD(s) ==
-    IF s.dirty THEN [RecoverD(s) EXCEPT !.dirty = TRUE, !.epoch = s.epoch]
+    IF s.dirty /\ "D" \notin s.carried THEN [RecoverD(s) EXCEPT !.dirty = TRUE, !.epoch = s.epoch]
     ELSE s
 \* E's (P6-S7) likewise, when its row is dirty.
 CrashImageE(s) ==
-    IF s.edirty THEN [RecoverE(s) EXCEPT !.edirty = TRUE] ELSE s
+    IF s.edirty /\ "E" \notin s.carried THEN [RecoverE(s) EXCEPT !.edirty = TRUE] ELSE s
 \* F's attributes likewise, when its row is dirty (whatever the reason,
 \* which is kept: PowerLoss and the invariants read it). And the copy of
 \* F's attributes in its held_inodes row (fKnown) of a row dirty for a
@@ -103,7 +108,7 @@ CrashImageE(s) ==
 \* stays: the start reads it, Recover's `dheld`.)
 CrashImage(s) ==
     LET s2 == CrashImageE(CrashImageD(s)) IN
-    IF s.fDirty # "no"
+    IF s.fDirty # "no" /\ "F" \notin s.carried
     THEN [s2 EXCEPT !.fValid = FALSE, !.fAttr = 0,
                     !.fDent = IF @ = "present" THEN "unknown" ELSE @,
                     !.fCap = IF s.fDirty = "mut" THEN "unknown" ELSE @,
@@ -116,12 +121,56 @@ CrashImage(s) ==
 \* invariant reads one, so states that differ only there have the same
 \* futures. The current state's copy, which a daemon crash's start reads,
 \* is the view's own component.
-OptImage(s) == [CrashImage(s) EXCEPT !.fKnown = {}]
+OptImage(s) == [CrashImage(Uncarried(s)) EXCEPT !.fKnown = {}]
 \* The current state while dcfs is down: after a power loss (`reboot`) its
 \* copy is not read either, so that OptImage's merges stay merged across
 \* PowerLoss (else the view would not be a congruence, and the distinct
 \* count would depend on TLC's workers).
-DownImage(s) == IF fm.reboot THEN OptImage(s) ELSE CrashImage(s)
+\* CrashImage folds what RecoverDirty forgets, so it is exact only while
+\* the next start surely recovers. A start that trusts the cache
+\* (StartTrusts, dcfs_steps.tla) reads every row as it is, dirty ones
+\* included, so a state it may still meet is kept whole. While dcfs is
+\* down `clean` does not change, and `reboot` and `newinst` are only ever
+\* set (PowerLoss, Remount), so a state with ~clean, `reboot` or
+\* `newinst` is never met by a trusting start; any other may be (whether
+\* a dead connection still lives can change before the start: DeadGone).
+\* (Folding a state a trusting start meets merged states with different
+\* futures: TLC kept whichever its workers reached first, so the
+\* distinct-state count varied from run to run, and the behaviours of
+\* the other were not checked.)
+MayBeTrusted(s) == s.clean /\ ~fm.reboot /\ ~fm.newinst
+DownImage(s) ==
+    IF MayBeTrusted(s) THEN s
+    ELSE IF fm.reboot THEN OptImage(s)
+    ELSE CrashImage(IF fm.newinst THEN Uncarried(s) ELSE s)
+
+(***************************************************************************)
+(* D's epoch (directories.epoch) is read only by PopulateDirectory's phase *)
+(* B, which compares it with the slot's own snapshot of it (`esnap`), and  *)
+(* it only grows (MarkIncomplete, RecoverD). A snapshot below the epoch    *)
+(* stays below it, and every slot's snapshot is dropped at a crash and a  *)
+(* stop (ResetMemory) before a start can bump it, so what the future of a  *)
+(* state depends on is only which slots' snapshots equal the epoch: the    *)
+(* view keeps that and not the number. No invariant or property reads the *)
+(* epoch. Without it the epoch grows without bound in a configuration      *)
+(* whose stops do not end its recoveries: since the stop makes no sync, a  *)
+(* stop that leaves a writer's row (not clean: StopFlag) or a dead        *)
+(* connection is followed by a recovering start, and D's dirty row, which *)
+(* only a sync point clears, is recovered again at each one (RecoverD),    *)
+(* and nothing counts such restarts (MC_bad_time_file.cfg: depth 66 and    *)
+(* growing at the 60 s timeout; its epoch reached 4 at depth 12).         *)
+(***************************************************************************)
+(* The snapshot is read only at PD_commit (PDRead writes it on the way   *)
+(* there, and every way out of PD_commit leaves it unread until PDRead   *)
+(* writes it again), so everywhere else the view keeps 0: a bit kept at  *)
+(* other steps would tell apart states whose futures are the same (a     *)
+(* request arriving with esnap 0 at epoch 0 and at epoch 3), and the     *)
+(* distinct-state count would depend on which TLC's workers kept, as     *)
+(* FSnapView's first version did (step 23.8b, below).                    *)
+EpochView(s) == [s EXCEPT !.epoch = 0]
+ESnapView(r) ==
+    [r EXCEPT !.esnap = IF r.pc # "PD_commit" THEN 0
+                        ELSE IF r.esnap = dbCur.epoch THEN 0 ELSE 1]
 
 \* F's guard clock (step 23.8) is compared only with the snapshots the
 \* slots took of it (CanFillF, S2), and a snapshot is never above it, so
@@ -225,11 +274,12 @@ InitSomeNames == (SUBSET Names) \ {{}}
 \* View, given what it keeps of `running` and of the slots.
 ViewWith(run, slots) ==
     <<bCur, bSeq,
-      IF mode \in {"down", "recover"} THEN DownImage(dbCur) ELSE dbCur,
-      {OptImage(s) : s \in dbOpts},
+      EpochView(IF mode \in {"down", "recover"} THEN DownImage(dbCur)
+                ELSE dbCur),
+      {EpochView(OptImage(s)) : s \in dbOpts},
       mode, seq, inflight, eseq, durableD, run, slots, servedWrong,
       [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge, bStop>>
-SlotView(q) == IdleView(FSnapView(ps[q]))
+SlotView(q) == IdleView(ESnapView(FSnapView(ps[q])))
 View == ViewWith(running, [q \in Procs |-> SlotView(q)])
 
 (***************************************************************************)
@@ -247,10 +297,8 @@ View == ViewWith(running, [q \in Procs |-> SlotView(q)])
 (* depend on the order TLC's workers reached them: step 23.8b's problem).  *)
 (* SlotsView is sound where SYMMETRY was not adopted: it canonicalises the *)
 (* slots, every invariant is symmetric in Procs (no CHOOSE over Procs, no  *)
-(* named process), and its counts are equal at 1 and 3 workers (measured   *)
-(* 2026-12-22: MC_phase1 1,420,447; MC_long_names 254,391; MC_interrupt    *)
-(* 405,574; MC_small 814,907; MC_nolock_small 101,208; MC_rename2_small    *)
-(* 22,317).                                                                *)
+(* named process), and its counts are equal at 1 and 3 workers             *)
+(* (formal/BUILD.bazel pins them: PHASE1_DISTINCT_STATES and the rest).    *)
 (* Safety only, as View.                                                   *)
 (***************************************************************************)
 SlotBag ==

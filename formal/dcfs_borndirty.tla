@@ -111,7 +111,8 @@ FCRec(p) ==
                /\ Then(p, [r EXCEPT !.pc = "FC_mark",
                                      !.fheld = BornHere(r)])
                /\ UNCHANGED <<seq, inflight, eseq, durableD, ge, fm>>
-          ELSE /\ Commit([row EXCEPT !.fDirty = "mut"], FALSE)
+          ELSE /\ Commit([row EXCEPT !.fDirty = "mut",
+                                     !.carried = TouchRow(@, "F")], FALSE)
                /\ seq' = seq + 1 /\ inflight' = inflight - 1
                /\ eseq' = eseq + 1
                /\ fm' = [fm EXCEPT !.durable = @ \/ (BornDurable
@@ -121,7 +122,8 @@ FCRec(p) ==
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 FCMark(p) ==
     /\ At(p, "FC_mark")
-    /\ Commit([dbCur EXCEPT !.fDirty = "mut"], FALSE)
+    /\ Commit([dbCur EXCEPT !.fDirty = "mut",
+                            !.carried = TouchRow(@, "F")], FALSE)
     /\ seq' = seq + 1 /\ inflight' = inflight - 1 /\ eseq' = eseq + 1
     \* (`fheld` carries BornHere from the first transaction.)
     /\ fm' = [fm EXCEPT !.durable = @ \/ (BornDurable /\ ps[p].fheld)]
@@ -195,6 +197,8 @@ FLCommit(p) ==
              ELSE /\ Commit([FAttrs(dbCur, r, filled)
                                  EXCEPT !.fRow = TRUE,
                                         !.fDirty = mark,
+                                        !.carried = IF dbCur.fRow THEN @
+                                                    ELSE TouchRow(@, "F"),
                                         !.fDent = IF dirOk THEN "present"
                                                   ELSE @,
                                         !.fCap = ChildCap(r,

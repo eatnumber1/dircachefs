@@ -288,6 +288,7 @@ VARIABLES
     crashes,  \* crashes so far (for the bound)
     cut,      \* the removal a crash cut between its syscall and its phase 3
               \* (its row is in the dirty set at the next start), or 0
+    carried,  \* whether that row is one this run carries from an orderly stop
     queued,   \* the rows the start still has to probe (ProbeRecoveredRows's
               \* list, in memory)
     forgetErr, \* a FORGET forgot more than dcfs counted (history)
@@ -298,7 +299,7 @@ VARIABLES
               \* relink")
 
 subVars == <<sv, treeOf, nextTree>>
-crashVars == <<crashes, cut, queued>>
+crashVars == <<crashes, cut, queued, carried>>
 vars == <<st, obj, nextId, subVars, bName, bState, pend, run, clean,
           crashVars, forgetErr, lnkO>>
 
@@ -318,6 +319,7 @@ TypeOK ==
     /\ clean \in BOOLEAN
     /\ crashes \in 0..MaxCrashes
     /\ cut \in Ids \cup {0}
+    /\ carried \in BOOLEAN /\ (carried => cut # 0)
     /\ queued \subseteq Ids
     /\ forgetErr \in BOOLEAN
     /\ lnkO \subseteq Objs
@@ -377,7 +379,7 @@ Init ==
     /\ run = "up"
     /\ clean = TRUE
     /\ crashes = 0
-    /\ cut = 0
+    /\ cut = 0 /\ carried = FALSE
     /\ queued = {}
     /\ forgetErr = FALSE
     /\ lnkO = {}
@@ -574,14 +576,13 @@ ForgetMulti(f) ==
 \* DESTROY (DirCacheFS::Destroy), then FinishRun: the kernel let go of
 \* everything (it sends no FORGETs at unmount). With DestroyWithOpens,
 \* files may still be open (SIGTERM, or a lazy unmount: libfuse aborts the
-\* connection); dcfs exits and closes them. FinishRun records a clean
-\* shutdown only with nothing left dirty (ctx.dirty.any). Destroy stops
-\* counting every open as open, a writable one included: it ends its
-\* writes (EndWriting), leaving its attributes unknown as BeginWriting's
-\* phase 1 made them, so FinishRun's sync point clears its row and the
-\* shutdown is clean (F1555). BugWritableOpenUnclean puts back the code
-\* before it, which kept the row of a writable open dirty through the
-\* sync point, so that the next start was unclean.
+\* connection); dcfs exits and closes them. Destroy stops counting every
+\* open as open, a writable one included: it ends its writes (EndWriting),
+\* leaving its attributes unknown as BeginWriting's phase 1 made them, and
+\* here the shutdown is clean (F1555; BugWritableOpenUnclean puts back the
+\* code before it). The code records a stop that leaves a writer to the dead
+\* mount unclean (dcfs_steps.tla, StopKeepsF), which this model leaves out:
+\* the next start then recovers more rows, and no row's lifetime differs.
 Destroy ==
     /\ Up /\ (DestroyWithOpens \/ \A i \in AllIds : st[i].op = 0)
     /\ st' = [i \in AllIds |-> AfterDestroy(st[i], i \in Ids /\ Named(obj[i]))]
@@ -605,6 +606,9 @@ Crash ==
     \* with pend.id, which under-approximates: the code keeps both dirty and
     \* probes a superset, and a probe deletes only rows of freed objects.
     /\ cut' = IF pend.id # 0 THEN pend.id ELSE cut
+    \* (A removal's phase 1 marks its rows: none of them is carried any
+    \* more. dcfs_base.tla, TouchRow.)
+    /\ carried' = (carried /\ pend.id = 0)
     /\ queued' = {}
     /\ lnkO' = {}
     /\ UNCHANGED <<obj, nextId, subVars, bName, forgetErr>>
@@ -626,12 +630,20 @@ Crash ==
 \* NewTreeCounter.
 NewTreeCounter ==
     nextTree' \in {nextTree, LiveTreeMax + 1}
+\* After a clean shutdown the row may still be dirty (the stop makes no
+\* sync point: russ, 2026-12-22), and the start either carries it (the
+\* same boot and instance of the backing: StartRun's StartTrusts), probing
+\* nothing and keeping it dirty, or recovers and probes it (a reboot,
+\* another instance, a live dead connection): either may come. So it is
+\* after a crash of a run that carried it so and did not touch it
+\* (`carried`; dcfs_steps.tla, CarriedAcross).
 RestartWith(forget) ==
     /\ run = "down"
-    /\ LET q == IF clean \/ BugNoRecoveredProbe \/ cut = 0 THEN {} ELSE {cut}
-       IN /\ queued' = q
-          /\ run' = IF q = {} THEN "up" ELSE "probing"
+    /\ LET q == IF BugNoRecoveredProbe \/ cut = 0 THEN {} ELSE {cut}
+       IN /\ queued' \in IF clean \/ carried THEN {{}, q} ELSE {q}
+          /\ run' = IF queued' = {} THEN "up" ELSE "probing"
           /\ cut' = IF forget \/ q = {} THEN 0 ELSE cut
+          /\ carried' = (cut' # 0 /\ queued' = {})
     /\ st' = [i \in AllIds |->
                 IF i \notin Ids THEN st[i]
                 ELSE IF BugNoUnnamedSweep \/ (clean /\ BugSweepOnlyUnclean)
@@ -654,19 +666,19 @@ ProbeRow(i) ==
     /\ st' = [st EXCEPT ![i] = AfterProbe(@, bState[obj[i]] = "dead")]
     /\ queued' = queued \ {i}
     /\ UNCHANGED <<obj, nextId, subVars, bName, bState, pend, run, clean,
-                   crashes, cut, forgetErr, lnkO>>
+                   crashes, cut, carried, forgetErr, lnkO>>
 
 \* ... then the daemon serves; the probed rows stay dirty.
 ProbesDone ==
     /\ run = "probing" /\ queued = {}
     /\ run' = "up"
     /\ UNCHANGED <<st, obj, nextId, subVars, bName, bState, pend, clean,
-                   crashes, cut, queued, forgetErr, lnkO>>
+                   crashes, cut, queued, carried, forgetErr, lnkO>>
 
 \* A sync point (SyncBacking: syncfs, then ClearDirty) while serving takes
 \* the recovered row out of the dirty set.
 SyncPoint ==
-    /\ Up /\ cut # 0 /\ cut' = 0
+    /\ Up /\ cut # 0 /\ cut' = 0 /\ carried' = FALSE
     /\ UNCHANGED <<st, obj, nextId, subVars, bName, bState, pend, run, clean,
                    crashes, queued, forgetErr, lnkO>>
 

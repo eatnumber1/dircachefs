@@ -378,8 +378,8 @@ on the detail:
 - F1555, and option 1 (russ, 2026-12-19: "Ok to option 1"): the stop may
   come with F open for writing (`BeginShutdown`'s `DestroyWriting`: the
   writes end, F's `held_inodes` row is written, and its mutation's row
-  stays through the stop's clear, so the stop is not clean and the next
-  start forgets F's attributes and capability, `StopClear`), and so may a
+  stays, so the stop is not clean and the next start forgets F's
+  attributes and capability, `StopFlag`), and so may a
   daemon crash; the dead mount keeps every open of F (`fm.dlive`, of which
   `fm.dw` writable), and the kernel reads and writes F through them at
   any moment, the daemon up, down, recovering or stopping (`DeadRead`,
@@ -399,8 +399,8 @@ on the detail:
   current while a dead mount holds F. A late close after a power loss
   (`reboot`) reads nothing: the hold ends and F's attributes stay
   unknown, the row no dirtier than it was, since every access time the
-  backing has is then on its disk and F's first fill records it (a statx
-  per held file at the start would be a disk read nobody asked for). On
+  backing has is then on its disk and F's first fill records it (the
+  code's is the start's re-read, `RereadRecovered`: a getattr here). On
   the same boot it reads and compares as the last release would; the
   shortcut there is `known_bugs/recovery_skips_late_close` (`CrashSafe`).
   A writer's hold needs no durable flag of its own: it is
@@ -418,7 +418,7 @@ on the detail:
   (`MC_atime_reboot_crash.cfg`). Known bugs: a capability recorded while
   the dead connection lives (`known_bugs/adopted_cap_recorded` and its
   two siblings), the distrust ended before the connection has gone
-  (`known_bugs/late_close_before_gone`), the stop's clear dropping a
+  (`known_bugs/late_close_before_gone`), the stop recording clean over a
   writer's row (`stop_clears_writer_row`), a sync point clearing a row
   kept for a dead connection (`sync_clears_dead_held`), the late close
   recording clean after a daemon crash (`late_close_always_clean`), and
@@ -603,9 +603,9 @@ prints. A request's first step runs inside `Arrive`.
 | `InterruptArrives` | With `Interrupts` (step 22.5): the kernel's FUSE_INTERRUPT for a request in flight arrives, at any step, once (in the safety configurations, only where its next step reads it: `CanArriveWhereItMatters`). Nothing changes but the request's `intr`; it goes on to its next interruption point | Cancellation | libfuse's `do_interrupt` (`SessionLoop::Drain`) |
 | `Interrupt` | An interruption point, just before a backing syscall (`RN_probe`, `PD_read`, `PD_commit`: the population's reads abandoned, `PD_commit` standing for the checks between probe batches only; `GA_stat`: the refresh not taken; `C_sys`, `U_sys`, `R_sys`, `A_sys`; F's `FC_sys`, `FS_sys`, `FG_stat`, `FG_rstat`, a write's `W_sys`), finds the request's interrupt arrived: the request replies `EINTR`; a mutation past phase 1 `End`s (D's, or F's for F's setattr) without phase 3, its names and attributes left unknown and dirty, the backing unchanged. An obligation (step 22.5): at an interruption point an interrupted request has no other step (`Proceeds`, in `At`). Never between a syscall and its phase 3 | Cancellation | `CheckInterrupted` (`dcfs/interruption_point.h`), `SessionLoop` |
 | `Crash` | A kernel crash or power loss (`PowerLoss`: each disk keeps any of its possible states, the backing filesystem's from `BCrash` under its regime, and that is now all there is) or a daemon crash (`DaemonCrash`: the disks keep everything, but nothing more is durable than before, step 12.6b); memory is lost. `Next` takes it as `CrashServing`, `CrashRecovering` (from `Restart` to `ProbesDone`) and `CrashStopping`, so that coverage shows each fires. On `MC_small.cfg` (one crash, starting up) `CrashRecovering` can only follow a clean shutdown, an empty recovery; `MC_recovery.cfg` (two crashes) has a crash during the recovery of a dirty database (step 12.6). The locks a crashed daemon held go in this one step; `instance.tla` releases them one at a time ([The instance model](#the-instance-model)) | Crashes, power loss and recovery | |
-| `Restart`, `Recover`, `StartRun`, `ProbesDone` | Start again: `RecoverDirty` (one transaction; it may also make unknown any present dentry, standing for those that point at dirty children, which the model does not track: `RecoverForgetting`; it keeps the dirty set, which only a sync point clears: step 12.6b), then `clean_shutdown = 0` with kSync, then (after `InitRoot`'s fill) the probe of the recovered rows ends | Recovery; Startup | `StartRun`, `RecoverDirty`, `Startup` |
-| `BeginShutdown`, `StopSync`, `StopClear`, `StopCkpt`, `StopFlag` | Unmount, sync point, TRUNCATE checkpoint, `clean_shutdown = 1` with kSync, exit | Shutdown; What the clean-shutdown flag adds | `FinishRun` |
-| `BackingStop(flag)`, `StopSyncFails`, `Remount` | F1442: `FS_IOC_SHUTDOWN` through dcfs, at any moment no request is between two syscalls (`StopFlags`, none outside `MC_stop.cfg`): it fixes the state a remount will find (`StopStates`: `{bCur}` for `default`, which freezes first; `BCrash` for `logflush` and `nologflush`) and counts against `MaxCrashes`. While stopped, a sync point's steps all fail (`FailOpts`), and the clean shutdown's sync point fails and the process exits with the flag unset (`StopSyncFails`). The administrator's remount, while dcfs is down, makes the backing filesystem the stop's state; a power loss while stopped does the same (`PowerLoss`); a start over a filesystem still stopped counts against `MaxCrashes` too. The model keeps `bCur` moving after the stop (a mutation may still succeed in it), which only adds behaviours: neither a remount nor a power loss keeps it | `docs/plan/notes/fs-ioc-shutdown-2026-12-19.md` | `DirCacheFS::Ioctl` (to come), `SyncfsMadeDurable`, `FinishRun` |
+| `Restart`, `Recover`, `StartRun`, `ProbesDone` | Start again. After a clean stop on the same boot (`~fm.reboot`) over the same instance of the backing filesystem (`~fm.newinst`: the unique mount id), the start is as if dcfs had never stopped (`StartTrusts`): it forgets nothing and makes no request to the backing device; the dirty rows it carries are cleared by the running rules (a sync point at a request; an atime-only row by its own). Otherwise (an unclean stop, a power loss, a remount) `RecoverDirty` (one transaction; it may also make unknown any present dentry, standing for those that point at dirty children, which the model does not track: `RecoverForgetting`; after a crash of the daemon alone, on the same boot and instance with no dead connection alive, only for the rows the crashed run touched: the ones it carried from an orderly stop and never marked again, `carried`, are carried once more (`CarriedAcross`; `known_bugs/carry_touched_row`, `known_bugs/crash_rows_carried`); it keeps the dirty set, which only a sync point clears: step 12.6b). Then `clean_shutdown = 0` with kSync, then (after `InitRoot`'s fill) the probe of the recovered rows ends (russ, 2026-12-22: "Ok to your option 2 recommendation") | Recovery; Startup | `StartRun`, `RecoverDirty`, `Startup` |
+| `BeginShutdown`, `StopCkpt`, `StopFlag` | Unmount, TRUNCATE checkpoint, `clean_shutdown = 1` with kSync unless a writer's hold outlives the stop (`StopKeepsF`), exit. No sync of the backing filesystem: the dirty set stays (russ, 2026-12-22: "One thing we should optimize around here is avoiding spinups during shutdown") | Shutdown; What the clean-shutdown flag adds | `FinishRun` |
+| `BackingStop(flag)`, `Remount` | F1442: `FS_IOC_SHUTDOWN` through dcfs, at any moment no request is between two syscalls (`StopFlags`, none outside `MC_stop.cfg`): it fixes the state a remount will find (`StopStates`: `{bCur}` for `default`, which freezes first; `BCrash` for `logflush` and `nologflush`) and counts against `MaxCrashes`. While stopped, a sync point's steps all fail (`FailOpts`). The administrator's remount, while dcfs is down, makes the backing filesystem the stop's state and a new instance (`fm.newinst`); a power loss while stopped does the same (`PowerLoss`); a start over a filesystem still stopped counts against `MaxCrashes` too. The model keeps `bCur` moving after the stop (a mutation may still succeed in it), which only adds behaviours: neither a remount nor a power loss keeps it | `docs/plan/notes/fs-ioc-shutdown-2026-12-19.md` | `DirCacheFS::Ioctl`, `SyncfsMadeDurable`, `StartRun` |
 
 ## Properties
 
@@ -619,7 +619,7 @@ prints. A request's first step runs inside `Arrive`.
 | `CrashRefines` | invariant (step 12.8) | Yggdrasil's crash refinement: whatever a power loss leaves of the two disks, what dcfs serves of D once recovery has run (`Observed` of the recovered cache over the backing state) is a state the backing filesystem itself may be left in: dcfs adds no crash outcome. It follows from `CrashSafe` (redundant, not vacuous: a dcfs that served a wrong state would fail it), and is weaker: it would accept dcfs serving a different admissible state than the one the backing filesystem was actually left in, which `CrashSafe` rules out; stated for what it says. Checked by `MC_recovery.cfg`, `MC_crash_*.cfg` and the litmus configurations |
 | `DurableSetSound` | invariant | If `Context::dirty.durable` has D, every database state a crash may leave has D dirty (the fast path's premise); for F, its mark or no row of F (step 23.11: a born-dirty row) |
 | `BornDirty`, `LostRowProbed`, `DirtyBeforeChange`, `ClearOnlyAfterSync`, `RecoveryForgetsDirty` | invariants and action properties (step 23.11) | See [Born-dirty create](#born-dirty-create-step-2311) |
-| `CleanMeansNoDirty` | invariant | `clean_shutdown = 1` is never durable together with a dirty row |
+| `CleanMeansNoWriterRow` | invariant | `clean_shutdown = 1` is never durable together with a writer's row (a held_inodes row with a mutation's row) a dead mount may still write through. Since the stop makes no sync, it no longer means an empty dirty set |
 | `StopSafe` | invariant (F1442) | While the backing filesystem is stopped, every database state a crash may leave recovers to a correct cache of the state the stop left (`StopState`), which the remount gives the next start. A remount is not a `CrashStep`: `DirtyBeforeChange` and `ClearOnlyAfterSync` check it as any other step, and it passes them (it rewinds `bCur` only over changes whose marks are already dirty, and changes no mark) |
 | `NoClearWhileStopped` | action property (F1442) | While the backing filesystem stays stopped, a dirty mark goes only at the `ClearDirty` of a sync point whose steps ran before the stop (`sstop`, recorded at `S1From`) |
 | `GuardsBalanced` | invariant | `FillGuards::inflight` is the number of requests between their phase 1 and their `End` (an interrupted mutation releases its guard) |
@@ -1081,7 +1081,7 @@ it is dcfs's own sync point over a `syncfs` that persists nothing
 | `MC_litmus_fsync_dir_ext4`, `_metaprefix` | create f, write f, FSYNCDIR (step 11.2's directory fsync) | the fsync returned and f is absent | ext4, metaprefix, switch FALSE | D's fsync | holds: D's updates are ordered before D's fsync |
 | `no_stronger/ext4_fsync_dir_loses_data`, `metaprefix_fsync_dir_loses_data` | same | the fsync returned and f is there, empty | ext4, metaprefix, switch FALSE | D's fsync | `LitmusOK` violated |
 | `MC_litmus_fsync_dir_files_ext4` | same | the fsync returned and f is absent or empty | ext4, switch TRUE | D's fsync | holds |
-| `limitations/idle_journal_abort` (`limitation_idle_journal_abort_test`, small; 137 states, host TLC, 2026-11-16) | create f; a sync point; power loss | the sync point's `syncfs` returned and cleared the dirty set, yet the create is lost | ext4 | a `syncfs` that persists nothing (`SyncBarrier <- AbortedSyncfs`) | `CrashSafe` violated: the case is an ext4 whose journal aborted while idle and no journal handle started since. In Linux v6.18, a journal's own abort sets no emergency state until the next handle starts (`ext4_journal_check_start`), and `ext4_sync_fs` looks at that state; taking every `syncfs` so over-approximates, soundly for a limitation. By reading, the sync point has no signal to act on; whether `sync_blockdev`, the writeback error or the root's fsync reports the abort is open (d3-audit.md, item 2) |
+| `limitations/idle_journal_abort` (`limitation_idle_journal_abort_test`, small; 137 states, host TLC, 2026-11-16) | create f; a sync point; power loss | the sync point's `syncfs` returned and cleared the dirty set, yet the create is lost | ext4 | a `syncfs` that persists nothing (`SyncBarrier <- AbortedSyncfs`) | `CrashSafe` violated: the case is an ext4 whose journal aborted while idle and no journal handle started since. In Linux v6.18, a journal's own abort sets no emergency state until the next handle starts (`ext4_journal_check_start`), and `ext4_sync_fs` looks at that state; taking every `syncfs` so over-approximates, soundly for a limitation. Measured (`test/qemu/guest/kernel_facts_test.cc`, `AbortedJournalFactsTest`, Linux 6.12, 6.18 and 7.3): `sync_blockdev` reports the failed write once per device, to whichever `syncfs` reaches it first, by any process; the root's fsync and `statfs` report nothing. So the sync point has a signal only if nothing else synced the device first |
 
 So through dcfs: an fsync (of a file or of a directory) gives the caller
 exactly what the backing filesystem's own fsync gives (step 25.28b: dcfs
@@ -1366,7 +1366,7 @@ test checks another property first; seven needed a new variant.
 | `CompleteNeverHides` | dcfs | `tristate_f4_restore_complete` |
 | `CrashRefines` | dcfs | `crash_f1_phase1_not_durable` (two names, two mutations): it is not redundant by construction, as the audit feared it might be in one-name configurations |
 | `DurableSetSound` | dcfs | `borndirty_sync_keeps_durable` (F's clause) |
-| `CleanMeansNoDirty` | dcfs | new `stop_clear_skipped` (the clean shutdown's ClearDirty skipped) |
+| `CleanMeansNoWriterRow` | dcfs | `stop_clears_writer_row` (the stop recorded clean though a writer outlives it; its configuration checks what the rule is for, `CacheNeverWrong`) |
 | `CacheLearnsAtCommit` | dcfs | `interrupt_undo` |
 | `RecoveryTerminates` | dcfs | new `probes_wait_for_clean` (the start's probe waits, as a stutter, for an empty dirty set; no `VIEW`) |
 | `OpenExact`, `HeldFlagsLegit` | reval | `reval_no_recheck` |
@@ -1559,7 +1559,8 @@ right after the code the model's step stands for, with no backing syscall
 | `GetattrBegin` / `GetattrEnd` | `DirCacheFS::FreshAttr` | `attr_check`, `rdp_attr_check` | `Arrive` of a getattr (`GAFrom`); for Readdirplus's ".", part of its `RDFrom` (`T_ReaddirplusAttrCheck`) | Population policy; Concurrency (fill guards) |
 | `LookupBegin` / `LookupEnd` | `LookupOrPopulate` | | a LookupOrPopulate of a lookup, an unlink's or rename's resolve, or a failed mutation's re-resolve | Population policy |
 | `RefreshBegin` / `RefreshEnd` | `RefreshAttrs`, `RefreshAttrsFromFd` (also the refresh that ends `DirCacheFS::ReconcileWritten`, step 23.1: a file's, never a directory's, so no directory's trace has a line for it) | `attr_check` (a refresh of unknown attributes that no request of the directory expects) | the statx and fill that end a getattr, readdirplus or mutation; otherwise a getattr of its own | The write-through protocol: Phase 3 |
-| `SyncBegin` / `SyncEnd` | `SyncBacking` | | a sync request (or, in `FinishRun`, `StopSync`/`StopClear`) | Sync points |
+| `SyncBegin` / `SyncEnd` | `SyncBacking` | | a sync request | Sync points |
+| `RereadBegin` / `RereadEnd` | `Startup`'s `RereadRecovered`, around each re-read listing (`ListUntilComplete`), after `RecoveryDone` and only at a start that recovered | the readdir's own lines (`list_check`, `populate_read`, `populate_commit`, `reply`) | a readdir that arrives after `ProbesDone` and is answered (`T_ArriveReaddir` ... `T_Reply`): no action of its own | Startup |
 | `LookupDecided` | `LookupOrPopulate`, after the cache read | `lookup` | `LookupStep`, or the `Arrive` of a lookup, unlink or rename (`LKFrom`): served, `RN_probe` next, or `PD_read` next | Population policy |
 | `ResolveProbed` | `ProbeChild` (for `ResolveName`), after its openat and statx | `probe` | `ResolveProbe` | Population policy; Concurrency |
 | `ResolveCommitted` | `ResolveName`, after its transaction | `resolve_commit`; then the `child_fill` lines of its `ChildRowRecorded` | `ResolveCommit`; `T_GetattrWhole` (below) | Population policy |
@@ -1581,17 +1582,17 @@ right after the code the model's step stands for, with no backing syscall
 | `Reresolve` | `ReresolveAfterFailure`, per name | `reresolve` | `RenameFailed2` for a rename's second name | Phase 2 |
 | `WritesEnded` | `EndWrites` | | not modelled (a file's; the model has no writable opens) | Writable opens |
 | `FileOpened`, `FileReleased` | the end of `DirCacheFS::Open`, `Release`, and of a successful `Create` or `Tmpfile` | (a file's trace: `open`, `release`) | none in `dcfs.tla`; `reval.tla`'s `OpenF`, `ReleaseF` ([below](#trace-validation-of-files)) | Writable opens and the flags |
-| `SyncSnapshotTaken` | `SyncBacking`, after `BeginSync` | `sync_begin`, `stop_sync` | a sync's `Arrive` (`S1From`); `StopSync` | Sync points |
+| `SyncSnapshotTaken` | `SyncBacking`, after `BeginSync` | `sync_begin` | a sync's `Arrive` (`S1From`) | Sync points |
 | `SyncfsStarting` | `SyncBacking`, before the syncfs calls | (`unexplained` unless the snapshot came right before) | none: the recorder requires `SyncSnapshotTaken` to be the callback right before it | Sync points |
 | `SyncfsDone` | `SyncBacking`, after the syncfs calls | `syncfs` | nothing (the model's syncfs takes effect at S1) | Sync points |
-| `SyncCleared` | `SyncBacking`, after `ClearDirty` | `sync_clear`, `stop_clear` | `SyncClearDirty`; `StopClear` | Sync points |
+| `SyncCleared` | `SyncBacking`, after `ClearDirty` | `sync_clear` | `SyncClearDirty` | Sync points |
 | `CacheMadeDurable` | `DirCacheFS::MakeCacheDurable`, after the cache's durable point: the periodic sync point's, or an FSYNC's or FSYNCDIR's (step 25.28b) | `cache_durable`, in every directory's trace | `CacheDurable` | Sync points (the cache's durable point) |
 | `RunStarting` | `StartRun`, first | `crash` (if the clean-shutdown flag is 0), `restart` | `Crash`, `Restart` (`instance.tla`'s steps, a dying daemon's releases and the umount helper's wait, have no event: the code records none, and `StartRun` comes after the start's instance lock check) | Crashes, power loss and recovery |
 | `Recovered` | `StartRun`, after `RecoverDirty` | `recover`, with the keys of the inodes that were dirty (read at `RunStarting`) | `Recover`, a dentry made unknown in a clean D only if its object's key is among them | Recovery |
 | `RunStarted` | `StartRun`, after its kSync commit | `start_run` | `StartRun` | Startup |
 | `RecoveryDone` | `Startup`, after the probe of the recovered rows (step 12.6b) | `recovery_done` | `ProbesDone` | Startup |
 | `ShutdownBegin`, `Checkpointed`, `CleanShutdownRecorded` | `FinishRun` | `shutdown`, `checkpoint`, `clean` | `BeginShutdown`, `StopCkpt`, `StopFlag` | Shutdown |
-| `BackingStopped` | `DirCacheFS::StopBacking`, after a forwarded `FS_IOC_SHUTDOWN` stopped the backing filesystem (F1442) | `backing_stop` (`flag`: `default`, `logflush` or `nologflush`); after it, a shutdown's failed sync point writes `stop_fail` at its `SyncEnd` | `BackingStop(flag)`; `stop_fail` is `StopSyncFails` (its `stop_sync` no step), the next run's `crash` line `T_ExitedUnclean` (only after a run that did not end clean: `trace_crash_after_clean_test`); a `restart` may follow the remount (`RemountRestart`) | A crashed backing filesystem |
+| `BackingStopped` | `DirCacheFS::StopBacking`, after a forwarded `FS_IOC_SHUTDOWN` stopped the backing filesystem (F1442) | `backing_stop` (`flag`: `default`, `logflush` or `nologflush`) | `BackingStop(flag)`; the next run's `crash` line `T_ExitedUnclean` (only after a run that did not end clean: `trace_crash_after_clean_test`); a `restart` may follow the remount (`RemountRestart`) | A crashed backing filesystem |
 | `LifetimeChanged` | after every `++lookups_` (`ReplyEntry`, `Readdirplus`'s entries, `Create`, `Tmpfile`), a successful `Open`, the end of `Release`, each `Forget` and `ForgetMulti` entry, phase 3 of `RemoveChild` and of a rename over an object (`RefreshAfterRename`), and `Startup`'s probe of a recovered row | (a nodeid's trace: `lookup`, `create`, `tmpfile`, `open`, `release`, `forget`, `removed`) | none in `dcfs.tla`; `lifetime.tla`'s ([below](#trace-validation-of-nodeids)) | Row lifetime; mmap after close |
 | `Destroyed` | the end of `DirCacheFS::Destroy` | (every nodeid's trace: `destroy`) | `lifetime.tla`'s `Destroy` | mmap after close |
 | `Interrupted` | `CheckInterrupted` (`dcfs/interruption_point.h`), when the request being served was interrupted | `interrupt` (a mutation's with its `End`, after an `interrupt_arrives` line at the interruption point, step 22.5; a population's where it started, its reads abandoned; none for a request whose model request has replied, a listing's later entries: the code replies a short listing), the request's `EINTR` reply is its `reply` | `T_Interrupt` (the arrival and the act, unless an `interrupt_arrives` line came first); `T_InterruptArrives`: from then on the interruption point's only step is `Interrupt`, so a syscall line there is rejected (`trace_fault_interruption_point_ignored_test`) | Cancellation |
@@ -1806,14 +1807,13 @@ made each trace's TLC run two to four times longer (the harness's three
 shards: 101, 97 and 184 s of TLC time in all before, 302, 164 and 299 s
 after; the hand logs 57 s before, 213 s after; the longest trace 9 s
 before, 21 s after; one run each at load 8-14, 2026-10-10). Not
-`CleanMeansNoDirty`: the harness's database never has `StartRun`'s
+`CleanMeansNoWriterRow`: the harness's database never has `StartRun`'s
 `clean_shutdown = 0` (DirCacheFSTest starts with `Migrate` and
 `InitRoot`), so every harness trace begins with the flag set and goes on
-to make dirty rows; the flag is decorative in `dcfs.tla` anyway (the
-audit's G19). The
+to open files for writing. The
 guest tests also name the root directory's trace (`root`), which must have
 events and reach the end of the run, its last line the run's final event
-(`clean` or `stop_clear`, with no later line of the run but that step's
+(`clean`, with no later line of the run but that step's
 for other directories), or end at one of the cuts listed for it
 (`root_cuts`; a `gone` line or a cut whose category does not parse never
 qualifies). `formal/trace_tests/root_*.log` test these rules. The
@@ -2006,8 +2006,8 @@ the run of 2026-10-06). `Arrive` is split by request kind.
 | `SyncClearDirty` | harness, power, rename |
 | `CacheDurable` (step 25.28b; run of 2026-10-17) | harness, power, rename |
 | `Crash`, `Restart`, `Recover`, `StartRun` | crash, power (`Restart`, `Recover`, `StartRun` also rename, create) |
-| `BeginShutdown`, `StopSync` | crash, power, rename, create |
-| `StopClear`, `StopCkpt`, `StopFlag` | power, rename, create |
+| `BeginShutdown`, `StopCkpt`, `StopFlag` | crash, power, rename, create |
+| a recovering start's re-read (`T_ArriveReaddir` ... `T_Reply`, after `T_ProbesDone`) | crash, power |
 | composite `T_GetattrWhole` | harness, crash, power, rename, create |
 | `Arrive`: attrchange (`T_ArriveAttrChange`), `AttrChangeSyscall`, `AttrChangeDirStat`, `AttrChangePhase3` (step 12.11; phase 3 one transaction since row F1513) | harness (a chmod and an xattr set of a directory in `CommonRequestsMatchTheModel`), crash |
 | `Interrupt` (`T_Interrupt`) | harness (the cancellation tests: a lookup before its population, a population at its first probe batch, a readdir's population of an empty directory, a getattr before its refresh, a readdirplus before "."'s refresh, an unlink and a mkdir before their syscalls) |
@@ -2206,7 +2206,7 @@ F's cached attributes are never ahead of the backing filesystem's
 back to an earlier one); `FileExact` that while F is not held they are
 exact, unless a power loss left them behind (`fm.lost`), which a daemon
 crash never does; `ServedFromCacheIsCurrent` checks F's cached answers the
-same way; `DurableSetSound` and `CleanMeansNoDirty` cover F's row.
+same way; `DurableSetSound` and `CleanMeansNoWriterRow` cover F's row.
 
 The `View` (in `MC.tla`) keeps of F's guard clock only which slots'
 snapshots of it are still current: concurrent held fills can touch it
@@ -2299,11 +2299,13 @@ later moment, its mark from the holds then; DESTROY gives it back too
   (the mark beside a writer is harmless: the writer's mutation row covers
   F, and the mark is there when the last writer leaves), and DESTROY's
   reinstatement needs the mark for a writer's hold anyway.
-- On main, DESTROY's reinstatement of a relink whose record failed
-  (`RecordNamedRemoved`) writes the row current with no mark:
-  `known_bugs/relink_destroy_reinstated_current` (`DeadConnUnknown`:
-  retire, an open, the failed relink, the stop, the start serves F's row
-  current while the dead mount's reader may read).
+- DESTROY's reinstatement of a relink whose record failed
+  (`RecordNamedRemoved`) needs both the unknown attributes and the mark.
+  With the row current and unmarked
+  (`known_bugs/relink_destroy_reinstated_current`) the stop is recorded
+  clean though a writer is left; the writer writes and closes; the next
+  start finds no dead connection, trusts the row and serves F's old
+  attributes.
 - A held row with no hold is no error of the cache's: it only makes the
   late close mark F's row atime-dirty. `known_bugs/relink_held_mark_unheld`
   is red on `HeldMarkExact` alone; every other invariant and property of
@@ -2342,7 +2344,7 @@ writer's (`StopKeepsF`); the next start treats F as a dead connection's.
 | `MC_atime_relink.cfg` | `atime_relink_test` (large, eternal timeout) | no error | a removed F and its relink: 2 slots, opens, writable opens, releases, sync points, one retirement, the relink and its failed-record road, one read or write, no crash; every invariant of `MC_atime_crash.cfg` and `HeldMarkExact`, `WritableOpenUnknown`, `WrittenBitSound`. 3,105,290 distinct states, 8 min 19 s on remote with the executors shared, 2026-12-20 |
 | `MC_atime_relink_crash.cfg` | `atime_relink_crash_test` (large, eternal timeout) | no error | with getattrs, 1 slot, two retirements, 4 changes (a read and a write before and after a relink) and 1 crash. 14,005,930 distinct states, 21 min 18 s on remote, 2026-12-20 |
 | `MC_atime_relink_reach_*.cfg` | `atime_relink_reach_{writer,second,failed}_test` (small) | each its witness | a relink with a writer open (4 states); a second retirement after a relink with a read between (9); a relink whose record failed |
-| `known_bugs/relink_destroy_reinstated_current` | `known_bug_relink_destroy_reinstated_current_test` | `DeadConnUnknown` | DESTROY gives a relink whose record failed its row back current and unmarked (main's `RecordNamedRemoved`): 13 states: retire, an open, the failed relink, the stop, the start |
+| `known_bugs/relink_destroy_reinstated_current` | `known_bug_relink_destroy_reinstated_current_test` | `CacheNeverWrong` | DESTROY gives a relink whose record failed its row back current and unmarked: retirement, a writable open of the removed F, the failed relink, the stop (clean), a write through the dead mount, its close, a start that trusts the row |
 | `known_bugs/relink_held_unmarked` | `known_bug_relink_held_unmarked_test` | `CrashSafe` | the relink of a removed F held for reading writes no held_inodes row (`RelinkHeldMark <- FALSE`): 15 states: retirement, an open of the removed F, the relink, a sync point (clears the row), a read, a daemon crash, the start (no held row, no late close), a refresh that records the unwritten access time clean |
 | `known_bugs/relink_held_mark_unheld` | `known_bug_relink_held_mark_unheld_test` | `HeldMarkExact` | the relink writes a held_inodes row with no hold (`RelinkHeldMark <- TRUE`): 3 states, retirement and the relink |
 | `known_bugs/atime_held_fill_no_touch` | `known_bug_atime_held_fill_no_touch_test` | `CrashSafe` | the held fill records and marks the row dirty, but does not touch F's guard (`HeldFillMark <- HeldFillMarkNoTouch`): a sync point that took its snapshot before the release clears the row |
@@ -2352,7 +2354,7 @@ writer's (`StopKeepsF`); the next start treats F as a dead connection's.
 | `known_bugs/recovery_skips_late_close` | `known_bug_recovery_skips_late_close_test` | `CrashSafe` | the start drops a `held_inodes` row without the late close: a refresh after it records an unwritten access time clean |
 | `known_bugs/held_mark_cold_unknown_unmarked`, `known_bugs/held_mark_writer_leaves_unmarked` | `known_bug_held_mark_*_test` | `CrashSafe` | the cold open of a row already unknown, or a writer leaving a reader, writes no `held_inodes` row: the same |
 | `known_bugs/late_close_before_gone` | `known_bug_late_close_before_gone_test` | `DeadConnUnknown` | the run stops distrusting F while the dead connection lives (`DeadGoneWhen <- DeadGoneAnyTime`) |
-| `known_bugs/stop_clears_writer_row` | `known_bug_stop_clears_writer_row_test` | `ClearedMeansSynced` | the stop clears F's mutation's row though a writer's hold outlives it (`StopKeepsF <- StopKeepsFNever`) |
+| `known_bugs/stop_clears_writer_row` | `known_bug_stop_clears_writer_row_test` | `CacheNeverWrong` | the stop is recorded clean though a writer's hold outlives it (`StopKeepsF <- StopKeepsFNever`): a write through the dead mount removes F's capability, the writer closes, and the start trusts F's row and serves the capability |
 | `known_bugs/sync_clears_dead_held` | `known_bug_sync_clears_dead_held_test` | `ClearedMeansSynced` | a sync point clears F's row while the run keeps F for a dead connection (`SyncKeepsWriting <- SyncKeepsWritersOnly`) |
 | `known_bugs/late_close_always_clean` | `known_bug_late_close_always_clean_test` | `CrashSafe` | the late close after a daemon crash records clean whatever it read (`LateClose <- LateCloseAlwaysClean`) |
 | `known_bugs/reboot_kept_past_start` | `known_bug_reboot_kept_past_start_test` | `CrashSafe` | the boot mark kept past the start, so a later daemon crash's late close records an unwritten access time clean (`StartRun <- StartRunKeepsReboot`) |
@@ -2411,7 +2413,7 @@ the audit's G17):
 | Property | Kind | Says |
 |---|---|---|
 | `BornDirty` | invariant | While F's create may still be lost (some state of `bSeq` has no F), no database state a crash may leave holds F's row without its mark |
-| `LostRowProbed` | invariant | Its consequence: whatever a crash leaves, a row of F whose object the crash may have lost is in the dirty set for a mutation, so the start's probe (`ListDirty`'s mutations only) finds it and deletes it |
+| `LostRowProbed` | invariant | Its consequence: whatever a crash leaves, a row of F whose object the crash may have lost is in the dirty set for a mutation, so the start's probe (`RowsToRecover::mutated`) finds it and deletes it |
 | `DirtyBeforeChange` | action property | The dirty set's condition (i) per inode (step 23.10's, re-expressed): every change of the backing filesystem that D's records (its names, its attributes, F's name) or F's (its attributes but the access time) cover comes when every database state a crash may leave has that inode dirty for a mutation, or (for F) no row; an access time when F's mark is committed |
 | `ClearOnlyAfterSync` | action property | Condition (ii): a mark goes (or F's becomes atime-only) only when nothing it covers is unsynced and nothing of the inode is in flight; F's whole mark only when F is not open either |
 | `RecoveryForgetsDirty` | invariant | Condition (iii): recovery forgets D's names, F's name and D's attributes for a dirty D, F's attributes and dentry for a dirty F |
@@ -2766,7 +2768,7 @@ the mutation budget (`muts < MaxMutations`), so the kernel's reads of F
 stop once it is spent.
 
 Every protocol step's backing syscall reads what `SlotReads` says (a miss
-of `kc` is I/O); the periodic sync point's `syncfs`, the shutdown's and
+of `kc` is I/O); the periodic sync point's `syncfs` and
 an fsync are barriers, which ext4 sends to the disk even when nothing is
 dirty (ext4's `ext4_sync_fs`, Linux v6.18). The device's own
 steps are `IdleTimeout`, `Evict` (not F's inode while dcfs holds F),
@@ -2813,7 +2815,6 @@ cache's `filemap_read`).
 | `limitations/spinup_strictatime_writeback` | `limitation_spinup_strictatime_writeback_test` | `NoWritebackSpinup` | an open and a read from the page cache stamp F's access time; its writeback spins the idle disk up |
 | `limitations/spinup_relatime_writeback` | `limitation_spinup_relatime_writeback_test` | `NoWritebackSpinup` | the same under relatime (the first read after a change, or a day) |
 | `limitations/spinup_noatime_open_sync` | `limitation_spinup_noatime_open_sync_test` | `NoBarrierSpinup` | under noatime, an open of F whose attributes were unknown (a cold cache: no copy to compare with) ends with a release that marks the row atime-only; past the dirtytime expiry a sync point's `syncfs` flushes the idle disk |
-| `limitations/spinup_shutdown` | `limitation_spinup_shutdown_test` | `NoBarrierSpinup` | the clean shutdown's `syncfs` (`FinishRun`) flushes the idle disk |
 | `limitations/spinup_dir_relatime` | `limitation_spinup_dir_relatime_test` | `DirSpinOnce` | under relatime the population stamps D's access time, and its writeback spins the disk up a second time |
 
 The bound of `RecoverySpinBound`: D's row costs at most two read
@@ -3531,7 +3532,7 @@ dcfs counted).
 | `Release(i, w)` | the last release of a row with no link left retires it (into a removed record if dcfs counts lookups); that of a written file otherwise takes the held descriptor, or none (the cap) | `Release`, `RetireRemoved` |
 | `Remove(n, src)`, `Settle` | an unlink of n (or a rename of src over it): the resolve, `HoldForRemoval` if dcfs counts lookups, the syscall; then phase 3: an open object keeps its row (nlink 0 if no link is left), otherwise the row goes if no link is left, into a removed record if held, and the `written_` entry with it | `RemoveChild`, `RefreshAfterRename`, `SettleUnlinkedFile`, `RetireRemoved` |
 | `Forget(i, n)`, `ForgetMulti(f)` | the kernel gives back n lookups (all of them only with no file open); dcfs takes them off, and at its last ends the removed record and the `written_` entry (a batch: each entry's count, in one step) | `Forget`, `ForgetMulti`, `DropLookups`, `ReconcileWritten` |
-| `Destroy` | unmount: the kernel holds nothing (no `FORGET`s), dcfs's memory is cleared; the shutdown is clean, a writable open still outstanding included (`Destroy` ends its writes, its attributes left unknown, so `FinishRun`'s sync point clears its row: F1555; `BugWritableOpenUnclean` puts back the code before, which kept that row dirty and the flag unset). With `DestroyWithOpens`, files may still be open | `Destroy`, `FinishRun` |
+| `Destroy` | unmount: the kernel holds nothing (no `FORGET`s), dcfs's memory is cleared; the shutdown is clean, a writable open still outstanding included (`Destroy` ends its writes, its attributes left unknown: F1555; `BugWritableOpenUnclean` puts back the code before. The code records a stop that leaves a writer unclean, `dcfs_steps.tla`'s `StopKeepsF`, which this model leaves out). With `DestroyWithOpens`, files may still be open | `Destroy`, `FinishRun` |
 | `Crash`, `Restart`, `ProbeRow(i)`, `ProbesDone`, `SyncPoint` | the daemon dies (also between a removal's two steps, and during the start's probe): the kernel's and dcfs's memory go, the database stays; the next start sweeps rows with nlink 0 and no name and, after an unclean shutdown, lists the recovered rows (the row of a removal the crash cut), which stay dirty; it probes each listed row by handle (it goes once its object is freed) and serves; a sync point takes the row out of the dirty set (step 12.6b) | `StartRun`, `ProbeRecoveredRows`, `ForgetUnnamedRows`, `SyncBacking` |
 | `LookupSub(m)`, `SubDeleted(m)`, `SubMade(m)` | the stub of the subvolume at m, its nodeid derived (`SubBase` + tree id, nothing stored), handed out; with `OutOfBand`, the host deletes a subvolume, or makes one on the next tree id btrfs hands out (with `BugTreeReuseWhileUp`, on any tree id no live subvolume has), running or not; a start (`Restart`) may find the superblock mounted again, which hands tree ids out from past the highest live one (`NewTreeCounter`) | the plan's slices S5a and S5c (`docs/plan/notes/clone-of-source-plan-2026-12-15.md`) |
 
@@ -4362,6 +4363,7 @@ a discrete clock and keeps only what the question needs:
 | `Finish` | The request ends: its reply, then the durable point if one is due; not in a `poisoned` run, whose request ends the run | `DirCacheFS::FinishSyncPoint` |
 | `DurablePointFails` | The same with a durable point that fails (an I/O error of the cache disk): the run is `poisoned`, and its request's end is the run's | its WARNING, `SessionLoop::Run` |
 | `DiscardAndRestart` | A `poisoned` run ends with its cache renamed aside, and the next start makes a fresh one: nothing is left to lose, and no dirty row; the backing's changes not yet durable stay, so it owes a sync (`owedSync`; not under `BugDiscardSkipsSync`) | `main.cc`'s `DiscardIfPoisoned`, the first mount's path |
+| `StopAndCarry` | An orderly stop and a start on the same boot over the same instance of the backing: neither syncs it, so its changes not yet durable stay, and so does the dirty set (`CarriedDirty`), its age counted from the start; the stop's checkpoint and the start's kSync commit make every commit durable | `FinishRun`, `StartRun`'s `CarryDirty` |
 | `OwedSync` | A fresh database's start syncs the backing before it caches anything or serves (`Commit`, `Phase1` and `Start` wait for it) | `InitRoot`'s `SyncIfOwed` |
 | `Tick` | One tick of time passes (saturating at `MaxAge`) | the clock |
 | `Change` | The kernel's settings change (a write to `/proc/sys/vm`), queuing an event on dcfs's watch | an administrator's `sysctl` |
@@ -4438,9 +4440,9 @@ moment; the safety properties hold whatever they are, and with a change the
 watch misses too (`limitations/durability_missed_change.cfg` checks them
 there); only the rule can then fail, in the direction of a sync sooner than
 the kernel's. `MC_durability.cfg` checks all eight with periods of two and
-three ticks and expiries of none and two (18580 distinct states, 2026-12-18;
-578 before row F1062); `MC_durability_zero.cfg` with periods of zero and
-two, all but `BoundAtRequestEnd` (18635). Before row F1062,
+three ticks and expiries of none and two (578 distinct states before row
+F1062); `MC_durability_zero.cfg` with periods of zero and
+two, all but `BoundAtRequestEnd`. Before row F1062,
 `MC_durability.cfg` checked the six at an interval of three ticks (578
 distinct states). The limitation, a small test that expects its property
 violated:
@@ -4463,6 +4465,7 @@ configuration; small tests):
 | `durability_checkpoint_error_ignored` | before row F1581: SQLite's autocheckpoint under its own hook, which drops a failed checkpoint (`BugCheckpointErrorIgnored`) | `FsyncedDurable` | a fill, a failed autocheckpoint, a request whose FSYNC replies OK with the fill still losable |
 | `durability_commit_error_forgotten` | before row F1581: a kSync commit whose fsync of the WAL failed, rolled back and reported to its mutation only (`BugCommitErrorForgotten`) | `FsyncedDurable` | a fill, a failed phase 1, a request whose FSYNC replies OK with the fill still losable |
 | `durability_poisoned_run_goes_on` | before step 25.28d (row F1581's code): the connection holds a failed fsync of the WAL, but the run serves on (`BugPoisonedRunGoesOn`) | `BoundAtRequestEnd` | a fill, three ticks, a request whose sync point's durable point fails, and which ends with the fill still losable |
+| `durability_carry_drops_dirty` | not the code: the start after an orderly stop on the same boot and instance drops the dirty set, though the stop synced nothing (`CarriedDirty <- NothingCarried`) | `UnsyncedIsDirty` | a phase 1, the stop, the start |
 | `durability_discard_skips_sync` | not the code (review finding 1 on step 25.28d): the start after a poisoned run caches before it syncs the backing (`BugDiscardSkipsSync`) | `UnsyncedIsDirty` | the backing holds a change not yet durable at the first start, an autocheckpoint fails, and the fresh start leaves the change undirtied |
 | `durability_fill_before_owed_sync` | not the code (the poison's review): a fresh database's start fills before it pays the sync it owes, as `InitRoot` filled the root before `SyncIfOwed` (`BugFillBeforeOwedSync`) | `NoFillOfUnsynced` | the first start over a backing with a change not yet durable, and a fill |
 | `durability_durable_point_error_forgotten` | before row F1581: a durable point's failed fsync reported once, the next one fsyncing again (`BugDurablePointErrorForgotten`) | `FsyncedDurable` | a fill, a request whose FSYNC fails and then replies OK to a second FSYNC with the fill still losable |
@@ -4487,6 +4490,7 @@ bazel test //formal:durability_test //formal:known_bug_durability_never_checkpoi
            //formal:known_bug_durability_commit_error_forgotten_test \
            //formal:known_bug_durability_durable_point_error_forgotten_test \
            //formal:known_bug_durability_poisoned_run_goes_on_test \
+           //formal:known_bug_durability_carry_drops_dirty_test \
            //formal:known_bug_durability_discard_skips_sync_test \
            //formal:known_bug_durability_fill_before_owed_sync_test \
            //formal:premise_lost_only_since_sync_test \
@@ -4515,21 +4519,19 @@ says that a kind's promise was never broken:
 |---|---|---|
 | `fsync`, `fdatasync` of a file or a directory | `FsyncKept` | passed through: the backing's fsync of the object, no more (`dcfs.tla`'s `FsyncOnly`; `no_stronger/` pins the "no more") |
 | `sync(2)` | `SyncKept` | a premise: the kernel syncs every superblock, the backing's included (`ksys_sync`, `iterate_supers`) |
-| unmount | `UnmountKept` | dcfs's last sync point (`FinishRun`), which `umount.fuse.dcfs` waits for; not after the cache's storage failed (below) |
 | `mount -o remount,ro` through `mount.fuse.dcfs` | `RemountKept` | the kernel's remount first (no writer of the mount left, none can start), then the daemon's sync point by `DCFS_IOC_SYNC`; a failed sync fails the remount, leaving the mount read-only over a read-only backing and as it was otherwise |
 | `DCFS_IOC_SYNC` | `IoctlKept` | a sync point now: `syncfs` of every backing filesystem, the dirty set cleared, the cache's durable point |
 | `syncfs(2)` of the mount | `SyncfsKept` | not kept: the kernel answers 0 without asking dcfs (`fuse_sync_fs`, no `fc->sync_fs` for a `/dev/fuse` server) |
+| unmount | `UnmountKept` | not kept: the stop (`FinishRun`) makes no request to the backing's device (russ, 2026-12-22) |
 
-`MC_app_sync.cfg` checks the first five with the cache unable to fail
-(13,602 distinct states); `MC_app_sync_cache_fails.cfg` all but
-`UnmountKept` with it able to (57,784; 2026-12-20). The limitations, small
-tests that expect their property violated:
+`MC_app_sync.cfg` checks the first four, with the cache's storage able to
+fail. The limitations, small tests that expect their property violated:
 
 | Configuration | Property | What it shows |
 |---|---|---|
 | `limitations/app_sync_syncfs.cfg` | `SyncfsKept` | a write, `syncfs` of the mount, a power loss |
 | `limitations/app_sync_direct_remount.cfg` | `RemountKept` | a read-only remount by `mount(2)` with no helper (a program's own call, `mount -i`): `fuse_reconfigure` syncs nothing below dcfs |
-| `limitations/app_sync_unmount_cache_failed.cfg` | `UnmountKept` | a write, the cache's storage fails (the run ends with no last sync point), the unmount of the dead mount returns OK, a power loss |
+| `limitations/app_sync_unmount.cfg` | `UnmountKept` | a write, an unmount, a power loss |
 | `limitations/app_sync_queued_writes.cfg` | `RemountKept` | Linux before 6.16 without passthrough (`QueuedWrites`): a shared mapping's WRITE waits in FUSE's background queue after its page writeback ended (`fuse_writepage_locked`'s temporary folio, `fs/fuse/file.c`, v6.12; removed by 0c58a97f919c, v6.16), the remount's flip and sync, a power loss |
 
 Known bugs:
@@ -4541,17 +4543,19 @@ Known bugs:
 
 The guest tests that link it to the code are `remount_ro_durable_test_*`
 (a power cut right after the remount, and after `DCFS_IOC_SYNC`, keeps
-what was written) and `kernel_facts_remount_test_*` (natively, the same
-remount of ext4, xfs and btrfs does).
+what was written), `kernel_facts_remount_test_*` (natively, the same
+remount of ext4, xfs and btrfs does) and `kernel_facts_sync_calls_test`
+(each call of a dcfs mount, `syncfs(2)` and an unmount among them, whose
+cut loses what was written).
 
 ```sh
-bazel test //formal:app_sync_test //formal:app_sync_cache_fails_test \
+bazel test //formal:app_sync_test \
            //formal:known_bug_app_sync_remount_skips_sync_test \
            //formal:known_bug_app_sync_remount_syncs_before_flip_test \
            //formal:limitation_app_sync_syncfs_test \
            //formal:limitation_app_sync_queued_writes_test \
            //formal:limitation_app_sync_direct_remount_test \
-           //formal:limitation_app_sync_unmount_cache_failed_test
+           //formal:limitation_app_sync_unmount_test
 ```
 
 ## The cache filesystem's WAL
@@ -4773,9 +4777,9 @@ losses, finds nothing the three slots miss.
   dcfs closes a WAL with commits under its live header on: the clean
   stop, whose two kSync commits after the shutdown checkpoint
   (`SetCleanShutdown` in `FinishRun`, then `ClearHeldMounts` in
-  `dcfs/main.cc`) are both there at the close; a `SyncBacking` failure,
-  before the checkpoint; and a start that fails after `Migrate`'s
-  commits. Not on `FinishRun`'s dirty path: its TRUNCATE checkpoint left
+  `dcfs/main.cc`) are both there at the close; and a start that fails
+  after `Migrate`'s commits. Not on `FinishRun`'s dirty path: its
+  TRUNCATE checkpoint left
   the WAL at 0 bytes and nothing commits after it.
 - Salt and checksum collisions: two random generations never share salts,
   and a checksum never matches content it was not computed over.

@@ -16,8 +16,6 @@
 (*    compare with) ends with a release that marks F's row dirty, atime   *)
 (*    only; the dirtytime expiry passes (AtimeExpiry), and the periodic    *)
 (*    sync point runs (SyncDue): its syncfs flushes the idle disk.         *)
-(*  - spinup_shutdown, NoBarrierSpinup: the clean shutdown's syncfs        *)
-(*    (FinishRun) flushes the idle disk with nothing dirty.       *)
 (*  - spinup_dir_relatime, DirSpinOnce: D's first listing spins the disk   *)
 (*    up and stamps D's access time (iterate_dir, Linux v6.18); the disk   *)
 (*    idles; the writeback spins it up again.                              *)

@@ -60,12 +60,12 @@ MODEL = [
 # changes). The tests run at their class's workers (small: 4; rename2_small:
 # 1; the rest 2), the twins at 1 (rename2_small: 3). To update one, run both
 # and paste the count only if they agree; if not, that is the finding.
-PHASE1_DISTINCT_STATES = 1420447
-LONG_NAMES_DISTINCT_STATES = 254391
-INTERRUPT_DISTINCT_STATES = 405574
-SMALL_DISTINCT_STATES = 814907
-NOLOCK_SMALL_DISTINCT_STATES = 101208
-RENAME2_SMALL_DISTINCT_STATES = 22317
+PHASE1_DISTINCT_STATES = 1260061
+LONG_NAMES_DISTINCT_STATES = 212411
+INTERRUPT_DISTINCT_STATES = 405184
+SMALL_DISTINCT_STATES = 633786
+NOLOCK_SMALL_DISTINCT_STATES = 67451
+RENAME2_SMALL_DISTINCT_STATES = 24221
 
 # The real model. MC_small: every request kind and invariant, today's
 # kernel locking. MC_liveness: RecoveryTerminates. Timeout of small_test:
@@ -1080,20 +1080,28 @@ KNOWN_BUGS = {
     "held_mark_cold_unknown_unmarked": "Invariant CrashSafe is violated",
     "late_close_before_gone": "Invariant DeadConnUnknown is violated",
     # The review of F1630: what each rule that replaced a protection is for.
-    "stop_clears_writer_row": "Invariant ClearedMeansSynced is violated",
+    "stop_clears_writer_row": "Invariant CacheNeverWrong is violated",
     "sync_clears_dead_held": "Invariant ClearedMeansSynced is violated",
     "late_close_always_clean": "Invariant CrashSafe is violated",
     "reboot_kept_past_start": "Invariant CrashSafe is violated",
+    # The stop makes no sync (russ, 2026-12-22): what each of the start's
+    # two conditions to trust the rows it carries is for.
+    "start_trusts_new_instance": "Invariant CacheNeverWrong is violated",
+    "start_trusts_after_reboot": "Invariant CacheNeverWrong is violated",
+    # What a crash of the daemon alone may carry: the rows an orderly stop
+    # left that the crashed run did not touch, and no other.
+    "carry_touched_row": "Invariant CacheNeverWrong is violated",
+    "crash_rows_carried": "Invariant CacheNeverWrong is violated",
     "dead_open_unmarked": "Invariant ClearedMeansSynced is violated",
     # Not historical: the relink of a removed F (dcfs_atime.tla, "Removed F
     # and the relink") that writes no held_inodes row while a read-only
     # hold is open, and one that writes it with no hold.
     "relink_held_unmarked": "Invariant CrashSafe is violated",
     "relink_held_mark_unheld": "Invariant HeldMarkExact is violated",
-    # Main's code at DESTROY for a relink whose record failed: the row
-    # back current and unmarked.
+    # Not the code: DESTROY's row for a relink whose record failed, current
+    # and unmarked, which a start after the dead writer's close trusts.
     "relink_destroy_reinstated_current": (
-        "Invariant DeadConnUnknown is violated"
+        "Invariant CacheNeverWrong is violated"
     ),
     # Not historical: a getattr of F while it is open for writing that
     # records what it read as current (MC_atime_writable_*.cfg).
@@ -1539,6 +1547,7 @@ SPINUP = MODEL + ["spinup.tla"]
         "meta",  # NoSpinup: cached metadata requests under noatime
         "dir",  # DirSpinOnce: one spin-up per directory under noatime
         "recovery",  # RecoverySpinBound: the reads after a power loss
+        "shutdown",  # NoBarrierSpinup: the stop flushes nothing
     ]
 ]
 
@@ -1611,7 +1620,6 @@ SPINUP_LIMITATIONS = {
     "spinup_strictatime_writeback": "Invariant NoWritebackSpinup is violated",
     "spinup_relatime_writeback": "Invariant NoWritebackSpinup is violated",
     "spinup_noatime_open_sync": "Invariant NoBarrierSpinup is violated",
-    "spinup_shutdown": "Invariant NoBarrierSpinup is violated",
     "spinup_dir_relatime": "Invariant DirSpinOnce is violated",
 }
 
@@ -1850,6 +1858,19 @@ tlc_test(
     srcs = ["durability.tla"],
 )
 
+# Not the code: a start after an orderly stop that drops the dirty set the
+# stop left, though neither syncs the backing. UnsyncedIsDirty catches it.
+tlc_test(
+    name = "known_bug_durability_carry_drops_dirty_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/durability_carry_drops_dirty.cfg",
+    expect_violation = "Invariant UnsyncedIsDirty is violated",
+    spec = "known_bugs/durability_carry_drops_dirty.tla",
+    srcs = ["durability.tla"],
+)
+
 # Not the code: a fill before a fresh database's owed sync (the poison's
 # review). NoFillOfUnsynced catches it.
 tlc_test(
@@ -1962,17 +1983,14 @@ tlc_test(
 # Application sync calls (app_sync.tla; README.md, "Application sync
 # calls", row F1643): once a call a program makes for durability returns OK,
 # a power loss loses nothing it covered. Each test takes seconds.
-[
-    tlc_test(
-        name = "%s_test" % config,
-        resources = "small",
-        size = "small",
-        timeout = "short",
-        config = "MC_%s.cfg" % config,
-        spec = "app_sync.tla",
-    )
-    for config in ["app_sync", "app_sync_cache_fails"]
-]
+tlc_test(
+    name = "app_sync_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_app_sync.cfg",
+    spec = "app_sync.tla",
+)
 
 # Its known bugs: the read-only remount with no sync (the code before row
 # F1643), and with the sync before the kernel's remount.
@@ -1994,8 +2012,8 @@ tlc_test(
 ]
 
 # What it leaves out: syncfs(2) of the mount, which the kernel does not send
-# to dcfs; a remount by mount(2) with no helper; the unmount of a run whose
-# cache failed; WRITEs left queued by Linux before 6.16 without passthrough.
+# to dcfs; a remount by mount(2) with no helper; an unmount, whose stop syncs
+# nothing; WRITEs left queued by Linux before 6.16 without passthrough.
 [
     tlc_test(
         name = "limitation_%s_test" % limitation,
@@ -2009,7 +2027,7 @@ tlc_test(
     for limitation, invariant in [
         ("app_sync_syncfs", "SyncfsKept"),
         ("app_sync_direct_remount", "RemountKept"),
-        ("app_sync_unmount_cache_failed", "UnmountKept"),
+        ("app_sync_unmount", "UnmountKept"),
         ("app_sync_queued_writes", "RemountKept"),
     ]
 ]
@@ -2945,8 +2963,8 @@ TRACE_TESTS = {
 ]
 
 # The validator's root check (--root): the root trace must have events and
-# reach the run's final event (clean or stop_clear, with nothing of the run
-# after it), or end at a cut of a category in root_cuts.
+# reach the run's final event (clean, with nothing of the run after it), or
+# end at a cut of a category in root_cuts.
 ROOT_TESTS = {
     # Valid: begin, the shutdown's steps, clean.
     "root_reaches_clean": None,
@@ -3337,7 +3355,7 @@ tla_trace_log_test(
 # run view_w1 and view_w4 by name and paste the count only if the two
 # agree; if they differ, that is the finding (the view merges states that
 # are not equivalent), not a number to paste.
-VIEW_DISTINCT_STATES = 2365351
+VIEW_DISTINCT_STATES = 2419135
 
 # Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
 # MC.tla's View at 1 and 4 TLC workers, and with no VIEW (the ground truth;
@@ -3471,11 +3489,6 @@ ORACLE_PREMISES = {
         "known_bugs/ident_skip_identity_statx.tla",
         IDENT,
         "Invariant GoneIsStale is violated",
-    ),
-    "clean_means_no_dirty": (
-        "known_bugs/stop_clear_skipped.tla",
-        MODEL,
-        "Invariant CleanMeansNoDirty is violated",
     ),
     "recovery_terminates": (
         "known_bugs/probes_wait_for_clean.tla",

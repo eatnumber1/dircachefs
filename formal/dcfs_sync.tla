@@ -28,7 +28,7 @@ EXTENDS dcfs_ns_mutations
 (* its fast path too. WrittenFileSync is the open choice (russ's): "fsync" *)
 (* fsyncs F at the periodic point whenever F's row is dirty and the arm's  *)
 (* own step does not persist F; "keep" keeps the row dirty until a client  *)
-(* FSYNC of F, a FUSE_SYNCFS or a clean shutdown; "aged" fsyncs it as      *)
+(* FSYNC of F, a FUSE_SYNCFS or a later point; "aged" fsyncs it as         *)
 (* "fsync" does, but only once F's change is older than the kernel's       *)
 (* writeback horizon (the clock below), and keeps a younger row dirty      *)
 (* until a later point; the model leaves its test free (FsyncChoices).     *)
@@ -390,7 +390,12 @@ S2(p) ==
                                !.edirty = IF clearE THEN FALSE
                                           ELSE dbCur.edirty,
                                !.fDirty = nf,
-                               !.fWritten = @ /\ nf = "mut"],
+                               !.fWritten = @ /\ nf = "mut",
+                               !.carried =
+                                 @ \ ((IF clear THEN {"D"} ELSE {})
+                                      \cup (IF clearE THEN {"E"} ELSE {})
+                                      \cup (IF nf = "no" THEN {"F"}
+                                            ELSE {}))],
                  r.kind \in ClientSyncKinds)
     /\ durableD' = FALSE
     /\ fm' = [fm EXCEPT !.durable = SyncKeepsDurable /\ @, !.expired = FALSE]

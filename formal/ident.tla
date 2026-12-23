@@ -1048,7 +1048,7 @@ NfsTake(r) ==
                    mints, probe, run, clean, countVars, badMade>>
 
 \* The rows once the kernel lets go of every nodeid (DESTROY: Destroy's
-\* ForgetRecord of each removed record, before FinishRun's sync point):
+\* ForgetRecord of each removed record, before FinishRun):
 \* Evict's, for every record at once. The probe sees the object whole
 \* (IdentOf): the configurations with a failing LINK record have no
 \* BtimeMayDrop.

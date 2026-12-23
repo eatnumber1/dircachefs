@@ -18,11 +18,11 @@
 (*    (iterate_supers, fs/sync.c, Linux v7.3-rc7), the backing's included, *)
 (*    which the daemon's clone of SOURCE keeps alive in whichever mount    *)
 (*    namespace; it reports nothing (sync(2) has no failure).              *)
-(*  - unmount: dcfs's last sync point (FinishRun: SyncBacking), which      *)
-(*    umount.fuse.dcfs waits for (dcfs/umount_helper.h). The exception, as *)
-(*    the code has it: a run whose cache storage failed ends with no       *)
-(*    FinishRun (main.cc), and its mount is dead; its unmount still        *)
-(*    returns success (limitations/app_sync_unmount_cache_failed.cfg).     *)
+(*  - unmount: nothing. The stop (FinishRun) makes no request to the       *)
+(*    backing's device (russ, 2026-12-22: "avoiding spinups during         *)
+(*    shutdown"), so an unmount returns success with changes not yet       *)
+(*    durable, as syncfs(2) does (limitations/app_sync_unmount.cfg: the    *)
+(*    contract does not hold; README.md, "Making a dcfs mount durable").   *)
 (*  - a read-only remount of the dcfs mount through mount.fuse.dcfs        *)
 (*    (RemountDcfs): the kernel's remount first, which blocks every new    *)
 (*    writer of the mount and refuses one already there                    *)
@@ -192,17 +192,15 @@ Ioctl ==
     /\ pending' = {} /\ Promise("ioctl", Objects)
     /\ UNCHANGED <<mounted, ro, remount, cacheFailed, broken, queued>>
 
-\* umount: the daemon's last sync point (FinishRun), which the helper
-\* waits for; a run whose cache failed has ended without it, and the
-\* unmount of its dead mount returns OK all the same.
+\* umount: the daemon's stop syncs nothing (FinishRun), and no more does
+\* the unmount of a dead mount, whose cache failed.
 Unmount ==
     /\ mounted /\ remount = "none"
     \* (What an unmount does with queued WRITEs is not modelled.)
     /\ queued = {}
     /\ mounted' = FALSE /\ ro' = FALSE
-    /\ pending' = IF cacheFailed THEN pending ELSE {}
     /\ Promise("unmount", Objects)
-    /\ UNCHANGED <<remount, cacheFailed, broken, queued>>
+    /\ UNCHANGED <<remount, cacheFailed, pending, broken, queued>>
 
 \* A new mount: a fresh run (a poisoned cache was renamed aside).
 Mount ==
@@ -289,12 +287,11 @@ Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
 (* Properties: for each kind, a power loss after an OK return loses none   *)
-(* of what it covered. The first five hold (the unmount's only where the   *)
-(* cache cannot fail); SyncfsKept is the contract syncfs(2) does not keep. *)
+(* of what it covered. The first four hold; SyncfsKept and UnmountKept are *)
+(* the contract that syncfs(2) and an unmount do not keep.                 *)
 
 FsyncKept == "fsync" \notin broken
 SyncKept == "sync" \notin broken
-UnmountKept == "unmount" \notin broken
 \* Row F1643's fix (known_bugs/app_sync_remount_skips_sync and
 \* app_sync_remount_syncs_before_flip expect it violated without it, or in
 \* the other order; limitations/app_sync_direct_remount.cfg with mount(2),
@@ -303,4 +300,5 @@ UnmountKept == "unmount" \notin broken
 RemountKept == "remount_ro" \notin broken
 IoctlKept == "ioctl" \notin broken
 SyncfsKept == "syncfs" \notin broken
+UnmountKept == "unmount" \notin broken
 =============================================================================

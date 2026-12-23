@@ -17,7 +17,7 @@ MarkUnknown(d, names, attrs) ==
                                     ELSE d.dent[x]],
                         !.attrValid = IF attrs THEN FALSE ELSE d.attrValid,
                         !.attr = IF attrs THEN 0 ELSE d.attr,
-                        !.dirty = TRUE]
+                        !.dirty = TRUE, !.carried = TouchRow(@, "D")]
     IN IF BugRestoreComplete
        THEN [d1 EXCEPT !.complete = FALSE, !.epoch = d.epoch + 1]
        ELSE d1
@@ -31,7 +31,7 @@ MarkAbsentEarly(d, names, attrs) ==
                                        ELSE d.dent[x]],
               !.attrValid = IF attrs THEN FALSE ELSE d.attrValid,
               !.attr = IF attrs THEN 0 ELSE d.attr,
-              !.dirty = TRUE]
+              !.dirty = TRUE, !.carried = TouchRow(@, "D")]
 
 \* One transaction, committed durably (kSync: a WAL fsync) unless D is
 \* already durably dirty since the last sync point (the fast path, which

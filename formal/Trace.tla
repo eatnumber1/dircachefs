@@ -220,7 +220,11 @@ TraceInit ==
                     fn |-> FInitExists, fw |-> 0, fc |-> FALSE,
                     data |-> InitData]
     /\ bSeq = <<bCur>>
-    /\ dbCur = [dent |-> [x \in Names |->
+    \* (`carriedD`: whether this run carries D's row from an orderly stop,
+    \* which the log does not say: either, and the lines of a later start
+    \* tell which. Only a start reads it.)
+    /\ \E carriedD \in IF HDB.dirty THEN {{}, {"D"}} ELSE {{}} :
+       dbCur = [dent |-> [x \in Names |->
                             LET v == ObsVal(HDB, x) IN
                             CASE v = "none" -> NoRow
                               [] v = "unknown" -> Unknown
@@ -240,7 +244,8 @@ TraceInit ==
                 fHeldMark |-> FALSE, fKnown |-> {},
                 \* No directory E either (P6-S7: ENames = {}).
                 eattrValid |-> FALSE, eattr |-> 0, eattrBad |-> FALSE,
-                edirty |-> FALSE]
+                edirty |-> FALSE,
+                carried |-> carriedD]
     /\ dbOpts = {dbCur}
     /\ okey = [o \in {InitObj(x) : x \in {y \in Names : IsKey(ObsVal(HDB, y))}}
                  |-> ObsVal(HDB, CHOOSE x \in Names : InitObj(x) = o)]
@@ -406,6 +411,12 @@ T_PopulateCommit ==
     /\ PopulateCommit(P)
     /\ Matches(E, {})
 
+\* A readdir's arrival. A recovering start's re-read of a listing
+\* (dcfs/backing.cc, RereadRecovered; ProtocolEvents::RereadBegin) is one
+\* too: it comes after ProbesDone (mode "up") and before any request, and
+\* takes a readdir's steps (list check, population, list check, a reply
+\* with its status), so the recorder writes a readdir's lines for it and
+\* no model action is added; its attribute refreshes are getattrs.
 T_ArriveReaddir ==
     /\ Ev("list_check") /\ ps[P].pc = "idle"
     /\ E.req.k \in {"readdir", "readdirplus"}
@@ -669,14 +680,6 @@ T_RenamePhase1Absent ==
     /\ Matches(E, {})
 
 T_BeginShutdown == Ev("shutdown") /\ BeginShutdown /\ Matches(E, {})
-\* (F1442: over a stopped backing filesystem the snapshot line is no model
-\* step; its failure, "stop_fail", is StopSyncFails.)
-T_StopSync ==
-    /\ Ev("stop_sync")
-    /\ IF StopFailsSync
-       THEN Stutter /\ l' = l + 1 /\ UNCHANGED okey
-       ELSE StopSync /\ Matches(E, {})
-T_StopClear == Ev("stop_clear") /\ StopClear /\ Matches(E, {})
 T_StopCkpt == Ev("checkpoint") /\ StopCkpt /\ Matches(E, {})
 T_StopFlag == Ev("clean") /\ StopFlag /\ Matches(E, {})
 
@@ -686,10 +689,6 @@ T_Crash == Ev("crash") /\ Crash /\ Matches(E, {})
 \* caller's flag.
 T_BackingStop ==
     /\ Ev("backing_stop") /\ BackingStop(E.flag) /\ Matches(E, {})
-\* F1442: the clean shutdown's sync point failed over the stopped backing
-\* filesystem (the recorder's "stop_fail" line); the process exits, and the
-\* next one's first line says the run did not end clean (T_ExitedUnclean).
-T_StopSyncFails == Ev("stop_fail") /\ StopSyncFails /\ Matches(E, {})
 \* The crash line of a start after a run that exited without the
 \* clean-shutdown flag, the model's daemon being down already. Only after
 \* such a run: a crash line after StopFlag recorded the flag is no step of
@@ -703,7 +702,8 @@ T_ExitedUnclean ==
 RemountRestart ==
     /\ mode = "down" /\ Stopped /\ mode' = "recover"
     /\ bCur' = StopState /\ bSeq' = <<StopState>> /\ bStop' = NoStop
-    /\ fm' = [fm EXCEPT !.lost = @ \/ FBehind(dbCur, StopState)]
+    /\ fm' = [fm EXCEPT !.lost = @ \/ FBehind(dbCur, StopState),
+                        !.newinst = TRUE]
     /\ UNCHANGED <<dbCur, dbOpts, seq, inflight, eseq, durableD, ge, running,
                    ps, servedWrong, stamp, muts, crashes>>
 \* A new process: the object map starts over (see okey).
@@ -719,7 +719,7 @@ DirtyKeys(e) == IF Has(e, "dirty_keys")
 T_Recover ==
     /\ Ev("recover")
     /\ Recover
-    /\ LET rd == RecoverDirty(dbCur) IN
+    /\ LET rd == RecoverDirty(ToRecover(dbCur)) IN
        \A x \in Names :
          (rd.dent[x] \in Objs /\ dbCur'.dent[x] = Unknown) =>
            (rd.dent[x] \in DOMAIN okey /\ okey[rd.dent[x]] \in DirtyKeys(E))
@@ -751,10 +751,9 @@ TraceNext ==
     \/ T_RenameFailed2 \/ T_Reresolve
     \/ T_ArriveSync \/ T_Syncfs \/ T_SyncClearDirty \/ T_CacheDurable
     \/ T_Interrupt \/ T_InterruptArrives \/ T_Reply
-    \/ T_BeginShutdown \/ T_StopSync \/ T_StopClear \/ T_StopCkpt
-    \/ T_StopFlag
+    \/ T_BeginShutdown \/ T_StopCkpt \/ T_StopFlag
     \/ T_Crash \/ T_Restart \/ T_Recover \/ T_StartRun \/ T_ProbesDone
-    \/ T_BackingStop \/ T_StopSyncFails \/ T_ExitedUnclean
+    \/ T_BackingStop \/ T_ExitedUnclean
 
 TraceSpec == TraceInit /\ [][TraceNext]_<<vars, traceVars>>
 =============================================================================

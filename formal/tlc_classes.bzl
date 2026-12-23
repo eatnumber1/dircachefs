@@ -75,6 +75,10 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_sync_clears_dead_held_test": "small",  # not yet measured
     "known_bug_late_close_always_clean_test": "small",  # not yet measured
     "known_bug_reboot_kept_past_start_test": "small",  # not yet measured
+    "known_bug_start_trusts_new_instance_test": "small",  # not yet measured
+    "known_bug_start_trusts_after_reboot_test": "small",  # not yet measured
+    "known_bug_carry_touched_row_test": "small",  # not yet measured
+    "known_bug_crash_rows_carried_test": "small",  # not yet measured
     "known_bug_dead_open_unmarked_test": "small",  # not yet measured
     "known_bug_relink_held_unmarked_test": "small",  # not yet measured
     "known_bug_relink_held_mark_unheld_test": "small",  # not yet measured
@@ -272,7 +276,6 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_spinup_dir_relatime_test": "small",  # 19
     "limitation_spinup_noatime_open_sync_test": "small",  # 14
     "limitation_spinup_relatime_writeback_test": "small",  # 20
-    "limitation_spinup_shutdown_test": "small",  # 5
     "limitation_spinup_strictatime_writeback_test": "small",  # 20
     "litmus_create_seq_test": "small",  # 1,782
     "litmus_fsync_dir_ext4_test": "small",  # 1,073
@@ -289,7 +292,6 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_cache_learns_at_commit_e_test": "small",  # 1,733
     "premise_cache_learns_at_commit_test": "default",  # 296,414
     "premise_cached_mode_current_test": "small",  # 992
-    "premise_clean_means_no_dirty_test": "small",  # 1,586
     "premise_clear_only_after_sync_file_test": "small",  # 374
     "premise_clear_only_after_sync_test": "small",  # 806
     "premise_complete_never_hides_test": "small",  # 18,382
@@ -332,6 +334,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "spinup_dir_test": "small",  # 70
     "spinup_meta_test": "small",  # 12,800
     "spinup_recovery_test": "small",  # 24,855
+    "spinup_shutdown_test": "small",  # 5 (as limitation_spinup_shutdown_test)
     "stop_dead_conn_test": "small",  # not yet measured
     "stop_remount_held_test": "small",  # not yet measured
     "sync_btrfs_c_aged_atime_test": "small",  # 32,684
@@ -391,35 +394,35 @@ def tlc_class(name):
 # long_names, nolock_small, phase1 and interrupt pin their own constants
 # (SlotsView, in formal/BUILD.bazel) and are not listed.
 TLC_PINNED_DISTINCT_STATES = {
-    "atime_concurrent_test": 2228178,
-    "atime_relink_crash_test": 14005860,
-    "atime_relink_test": 3103138,
-    "atime_test": 2365351,
-    "atime_writable_none_test": 8761276,
-    "atime_writable_some_test": 8761276,
-    "borndirty_ext4_test": 4460134,
-    "borndirty_nolock_ext4_test": 158302,
-    "borndirty_nolock_test": 135172,
-    "borndirty_seq_test": 3666166,
-    "cap_dead_test": 196854,
-    "cap_test": 1633718,
-    "crash_ext4_test": 413009,
-    "crash_metaprefix_test": 345667,
-    "interrupt_muts2_test": 2440308,
-    "interrupt_nolock_test": 2349230,
-    "phase3_fail_test": 121195,
-    "rename2_erename_test": 499704,
-    "rename2_small_nolock_test": 280414,
-    "rename2_twice_nolock_test": 515783,
-    "rename2_twice_test": 37324,
-    "rename_nolock_test": 318054,
-    "rename_test": 217576,
-    "rename_whiteout_test": 312687,
-    "stop_atime_test": 161722,
-    "sync_ext4_a_fsync_born_test": 1025410,
-    "sync_ext4_a_fsync_test": 130769,
-    "sync_ext4_a_keep_test": 143326,
-    "sync_xfs_a_fsync_test": 117731,
+    "atime_concurrent_test": 2301758,
+    "atime_relink_crash_test": 11208678,
+    "atime_relink_test": 2949024,
+    "atime_test": 2419135,
+    "atime_writable_none_test": 8689249,
+    "atime_writable_some_test": 8689249,
+    "borndirty_ext4_test": 4195462,
+    "borndirty_nolock_ext4_test": 170708,
+    "borndirty_nolock_test": 144336,
+    "borndirty_seq_test": 3182478,
+    "cap_dead_test": 215740,
+    "cap_test": 1631062,
+    "crash_ext4_test": 383842,
+    "crash_metaprefix_test": 343560,
+    "interrupt_muts2_test": 2561780,
+    "interrupt_nolock_test": 2427426,
+    "phase3_fail_test": 84769,
+    "rename2_erename_test": 597660,
+    "rename2_small_nolock_test": 102595,
+    "rename2_twice_nolock_test": 237219,
+    "rename2_twice_test": 44492,
+    "rename_nolock_test": 271495,
+    "rename_test": 229229,
+    "rename_whiteout_test": 330004,
+    "stop_atime_test": 149050,
+    "sync_ext4_a_fsync_born_test": 1240610,
+    "sync_ext4_a_fsync_test": 180949,
+    "sync_ext4_a_keep_test": 193655,
+    "sync_xfs_a_fsync_test": 163388,
 }
 
 def tlc_pin(name):

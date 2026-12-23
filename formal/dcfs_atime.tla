@@ -156,7 +156,7 @@ FRead ==
 \*   HeldUnknown), a sync point keeps F's row (dcfs_sync.tla,
 \*   SyncKeepsWriting), and the hold ends only where no snapshot taken
 \*   during it can record afterwards: DeadGone advances the guard
-\*   (dcfs_steps.tla); a stop clears dheld (StopClear) only after every
+\*   (dcfs_steps.tla); a stop clears dheld (BeginShutdown) only once every
 \*   request is idle (BeginShutdown) and then resets memory (StopFlag); a
 \*   crash or a power loss resets fm to NoF and every slot; and no request
 \*   step runs outside mode "up". So no reader sees the touch. With it,
@@ -314,6 +314,7 @@ FSetFrom(p, r) ==
          IN /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
                                     !.fDirty = "mut",
                                     !.fWritten = @ \/ mark,
+                                    !.carried = TouchRow(@, "F"),
                                     !.fCap = cap],
                       sync)
             /\ fm' = [fm EXCEPT !.durable = @ \/ sync, !.seq = @ + 1,
@@ -331,7 +332,8 @@ FSetFrom(p, r) ==
 FSetCapFrom(p, r) ==
     /\ LET sync == FSetSync IN
        /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
-                               !.fDirty = "mut", !.fCap = "unknown"],
+                               !.fDirty = "mut", !.fCap = "unknown",
+                               !.carried = TouchRow(@, "F")],
                  sync)
        /\ fm' = [fm EXCEPT !.durable = @ \/ sync, !.seq = @ + 1,
                            !.inflight = @ + 1, !.lost = FALSE]
@@ -435,6 +437,7 @@ FOpenW(p, r) ==
        ELSE LET sync == FSetSync IN
             /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
                                     !.fDirty = "mut", !.fWritten = TRUE,
+                                    !.carried = TouchRow(@, "F"),
                                     !.fCap = "unknown", !.fKnown = {}],
                       sync)
             /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1,
@@ -555,8 +558,9 @@ FXFill(p) ==
 (* resolve's after its record failed, or DESTROY's. HeldMarkExact          *)
 (* (dcfs.tla) states the held row's half. known_bugs/relink_held_unmarked  *)
 (* writes no held row, known_bugs/relink_held_mark_unheld writes one with  *)
-(* no hold, known_bugs/relink_destroy_reinstated_current is main's DESTROY *)
-(* (the row current, unmarked).                                            *)
+(* no hold, known_bugs/relink_destroy_reinstated_current has DESTROY write *)
+(* the row current and unmarked: a start after the dead mount's last close *)
+(* trusts it.                                                              *)
 (***************************************************************************)
 
 \* F's row gone, with every row that hangs off it (its dirty row, its
@@ -566,6 +570,7 @@ RowGone(d) ==
     [d EXCEPT !.fRow = FALSE, !.fValid = FALSE, !.fAttr = 0,
               !.fattrBad = FALSE, !.fDirty = "no", !.fWritten = FALSE,
               !.fCap = "unknown", !.fHeldMark = FALSE, !.fKnown = {},
+              !.carried = @ \ {"F"},
               !.fDent = IF @ = "present" THEN "unknown" ELSE @]
 
 \* At most this many retirements in a run: the bound of the retire and
@@ -603,7 +608,8 @@ MaxRetires == 2
 \*   without the sweep and F's name.
 RemovePhase1(d) ==
     [d EXCEPT !.fValid = FALSE, !.fAttr = 0, !.fattrBad = FALSE,
-              !.fDirty = "mut", !.fCap = "unknown", !.fKnown = {}]
+              !.fDirty = "mut", !.fCap = "unknown", !.fKnown = {},
+              !.carried = TouchRow(@, "F")]
 FRetire ==
     /\ "fretire" \in Requests /\ mode = "up" /\ running = None
     /\ dbCur.fRow /\ bCur.fn /\ ~fm.rm
@@ -642,7 +648,8 @@ RelinkRow(d, mark) ==
     [d EXCEPT !.fRow = TRUE, !.fDent = "present", !.fValid = FALSE,
               !.fAttr = 0, !.fattrBad = FALSE, !.fDirty = "mut",
               !.fWritten = RelinkWrittenBit, !.fCap = "unknown",
-              !.fHeldMark = mark, !.fKnown = {}]
+              !.fHeldMark = mark, !.fKnown = {},
+              !.carried = TouchRow(@, "F")]
 
 \* LINK of the removed F (LinkRemoved), RecordRelinked's transaction; or,
 \* once a relink's record failed (`nm`), a later resolve of the name that
@@ -672,8 +679,7 @@ FRelinkFails ==
 \* DESTROY with F a removed object whose relink's record failed: the row
 \* back (RecordNamedRemoved), with the relink's mark (every hold goes on
 \* through the dead mount, a writer's as DestroyWriting marks it).
-\* known_bugs/relink_destroy_reinstated_current overrides it with the code
-\* on main (current, unmarked).
+\* known_bugs/relink_destroy_reinstated_current overrides it.
 DestroyReinstatesCode ==
     Commit(RelinkRow(dbCur, RelinkHeldMark), FALSE)
 DestroyReinstates == DestroyReinstatesCode

@@ -160,9 +160,9 @@ T_LifeForget ==
 
 \* DESTROY, a crash, a start after a clean shutdown: the kernel holds
 \* nothing, dcfs's memory is gone; the row stays. Whether the shutdown
-\* after a DESTROY is clean depends on FinishRun, whose sync point may fail
-\* (a backing filesystem gone read-only), not on this nodeid alone: the
-\* next run's crash or restart line says.
+\* after a DESTROY is clean depends on FinishRun (a writer left makes it
+\* unclean), not on this nodeid alone: the next run's crash or restart line
+\* says.
 T_LifeDestroy ==
     /\ Ev("destroy") /\ nd' = AfterDestroy(nd, named) /\ cln' \in BOOLEAN
     /\ UNCHANGED named
@@ -186,11 +186,14 @@ T_LifeStart ==
     /\ UNCHANGED <<named, cln>>
     /\ Step
 
-\* After an unclean shutdown, the start probed the row by handle
-\* (Startup, once the mount fds exist): it went (`gone`) iff its
-\* object was freed, which after a crash is iff it has no name.
+\* A start that recovered (after an unclean shutdown, or after a clean one
+\* on another boot or instance of the backing, or with a dead connection
+\* alive: the stop makes no sync point, so a clean shutdown may leave the
+\* row dirty; lifetime.tla's RestartWith) probed the row by handle
+\* (Startup, once the mount fds exist): it went (`gone`) iff its object was
+\* freed, which is iff it has no name.
 T_LifeProbe ==
-    /\ Ev("probe") /\ ~cln /\ nd.row /\ ~BugNoRecoveredProbe
+    /\ Ev("probe") /\ nd.row /\ ~BugNoRecoveredProbe
     /\ E.gone = ~named
     /\ nd' = AfterProbe(nd, E.gone)
     /\ UNCHANGED <<named, cln>>

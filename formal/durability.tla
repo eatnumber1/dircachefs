@@ -407,6 +407,27 @@ DiscardAndRestart ==
     /\ UNCHANGED filledUnsynced
     /\ Restarted
 
+\* The dirty set a start keeps after an orderly stop on the same boot over
+\* the same instance of the backing: all of it (backing.cc, StartRun's
+\* CarryDirty). known_bugs/durability_carry_drops_dirty overrides it.
+CarriedDirty == dirty
+
+\* Such a stop and start (FinishRun, StartRun). Neither syncs the backing
+\* (russ, 2026-12-22: "avoiding spinups during shutdown"), so what it holds
+\* not yet durable stays so (`unsynced`), and its rows stay dirty, their age
+\* counted from the start (Restarted): the next sync point comes at the
+\* first request an expiry after the start, or later. The kernel's own
+\* writeback, which dcfs's rule only follows, counts on from the change.
+\* The stop's checkpoint and the start's kSync commit make every commit
+\* durable. (Any other start recovers: PowerLossAndRestart.)
+StopAndCarry ==
+    /\ ~busy /\ ~failed /\ ~owedSync
+    /\ since' = 0 /\ oldest' = None /\ dirty' = CarriedDirty
+    /\ due' = FALSE /\ owed' = FALSE /\ ended' = FALSE
+    /\ UNCHANGED <<busy, failed, poisoned, fsynced, unsynced, owedSync>>
+    /\ UNCHANGED filledUnsynced
+    /\ Restarted
+
 \* A fresh database's start syncs the backing (InitRoot, SyncIfOwed) before
 \* it caches anything or serves.
 OwedSync ==
@@ -490,7 +511,7 @@ Next ==
     \/ Commit \/ Phase1 \/ Phase1Fails \/ AutoCheckpoint
     \/ AutoCheckpointFails
     \/ Start \/ Fsync \/ FsyncFails \/ Finish \/ DurablePointFails
-    \/ DiscardAndRestart \/ OwedSync
+    \/ DiscardAndRestart \/ StopAndCarry \/ OwedSync
     \/ Tick \/ PowerLossAndRestart
     \/ Change \/ MissedChange \/ SeeChange
 
@@ -510,7 +531,8 @@ NoFillOfUnsynced == ~filledUnsynced
 \* is covered by a dirty row: a cached row read from it cannot outlive it
 \* across a power loss unmarked. A fresh database has no dirty set, so its
 \* start syncs the backing first (known_bugs/durability_discard_skips_sync
-\* expects it violated without).
+\* expects it violated without). A stop syncs nothing, so the next start
+\* keeps the dirty set (known_bugs/durability_carry_drops_dirty).
 UnsyncedIsDirty == unsynced /\ ~owedSync => dirty
 
 \* Every failed fsync of the WAL poisons the run: dcfs knows of each.

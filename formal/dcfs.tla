@@ -140,9 +140,13 @@ DurableSetSound ==
     \* (P6-S7: and E.)
     /\ ge.durable => \A s \in dbOpts : s.edirty
 
-\* clean_shutdown = 1 is only ever durable with an empty dirty set.
-CleanMeansNoDirty ==
-    \A s \in dbOpts : s.clean => ~s.dirty /\ s.fDirty = "no" /\ ~s.edirty
+\* clean_shutdown = 1 is only ever durable with no writer's row (a
+\* held_inodes row with a mutation's row) that a dead mount may still
+\* write through. Since the stop makes no sync (russ, 2026-12-22) it no
+\* longer means an empty dirty set. (Not StopKeepsF, which
+\* known_bugs/stop_clears_writer_row overrides.)
+CleanMeansNoWriterRow ==
+    \A s \in dbOpts : s.clean => ~(s.fHeldMark /\ s.fDirty = "mut")
 
 \* Step 23.8: while dcfs holds no descriptor for F, its cached attributes are
 \* the backing filesystem's exactly (what a stat is served from), unless a
@@ -256,7 +260,7 @@ BornDirty ==
 
 \* Its consequence: whatever a crash leaves, a row of F whose object the
 \* crash may have lost is in the dirty set for a mutation, so the start's
-\* ProbeRecoveredRows (ListDirty's mutations_only) probes it and deletes
+\* ProbeRecoveredRows (RowsToRecover::mutated) probes it and deletes
 \* it.
 LostRowProbed ==
     \A s \in dbOpts, t \in MetaCrash : s.fRow /\ ~t.fn => s.fDirty = "mut"
@@ -289,8 +293,8 @@ CrashStep == crashes' # crashes
 DeadUnadopted == fm.dw > 0 /\ ~fm.dheld
 \* (Whenever dcfs is not serving, the row is judged as the start will make
 \* it: RecoverDirty, which forgets a mutation's row's capability, a daemon
-\* crash's case and a stop's with writers left, whose mutation's row the
-\* stop keeps: StopClear.)
+\* crash's case and a stop's with writers left, which is not clean:
+\* StopFlag.)
 DeadRowUnknown ==
     DeadUnadopted =>
         LET d == IF mode # "up" THEN RecoverDirty(dbCur) ELSE dbCur

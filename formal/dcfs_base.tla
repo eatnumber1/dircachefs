@@ -265,7 +265,21 @@ DBStates == [dent : [Names -> DentVals],  \* dentries rows (parent = D)
              eattrValid : BOOLEAN,        \* E's inodes.attrs_valid (P6-S7)
              eattr : 0..MaxStamp,         \* E's cached attributes
              eattrBad : BOOLEAN,          \* ghost: as attrBad, E's
-             edirty : BOOLEAN]            \* E is in the `dirty` table
+             edirty : BOOLEAN,            \* E is in the `dirty` table
+             \* The objects whose dirty row this run carries from an orderly
+             \* stop and has not touched since (dcfs_steps.tla,
+             \* CarriedAcross; in the code, the row's `carried`).
+             carried : SUBSET {"D", "E", "F"}]
+
+\* A mutation marks object `o`: its dirty row is no longer one carried
+\* untouched. In the commit of its phase 1 (in the code, the insert into
+\* `dirty` clears the row's `carried`), so before the backing changes. (An
+\* open for reading does not: its held_inodes row, with the attributes
+\* unknown, says all a start needs.)
+\* known_bugs/carry_touched_row overrides it.
+\* Models: dcfs/metadata_cache.cc InsertDirty
+TouchRowCode(carried, o) == carried \ {o}
+TouchRow(carried, o) == TouchRowCode(carried, o)
 
 \* What a request answered: an entry (found/neg), a listing, attributes.
 NoRes == [k |-> "none", name |-> None, o |-> NoObj, s |-> {}, v |-> 0]
@@ -287,8 +301,8 @@ Errnos == {"ok", "ENOENT", "EEXIST", "EAGAIN", "EINTR", "EREFUSED",
 Rep(e, a) == [e |-> e, a |-> a, k |-> None]
 NoRep == Rep(None, {})
 
-Modes == {"up", "down", "recover", "start", "probe",
-          "stop_sync", "stop_clear", "stop_ckpt", "stop_flag"}
+Modes == {"up", "down", "recover", "start", "probe", "stop_ckpt",
+          "stop_flag"}
 
 -----------------------------------------------------------------------------
 VARIABLES
@@ -379,7 +393,12 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* reads the backing directly between the boot and dcfs's start could
 \* leave an access time in memory that this records clean; direct access
 \* to the backing behind dcfs is outside the contract in every other state
-\* too (Product's ruling, 2026-12-19). `rm`, whether F is a removed object
+\* too (Product's ruling, 2026-12-19). `newinst`, whether the backing
+\* filesystem dcfs serves is another instance than the last start's (in
+\* the code, the unique mount id of SOURCE's mount, rewritten only at the
+\* start as the boot id is): the administrator's remount (Remount) makes
+\* one; a power loss's reboot says as much through `reboot`. The start
+\* reads it (StartTrusts). `rm`, whether F is a removed object
 \* (DirCacheFS::removed_: F has no row, the kernel still holds it;
 \* dcfs_atime.tla, "Removed F and the relink"); `nm`, whether that record
 \* notes a name a relink whose record failed gave F (removed_.NoteNamed);
@@ -389,8 +408,8 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
          durable |-> FALSE, lost |-> FALSE, expired |-> FALSE,
          young |-> FALSE, clk |-> "none", writers |-> 0, dlive |-> 0,
-         dw |-> 0, dheld |-> FALSE, reboot |-> FALSE, rm |-> FALSE,
-         nm |-> FALSE, rt |-> 0, rlw |-> FALSE, chg |-> FALSE]
+         dw |-> 0, dheld |-> FALSE, reboot |-> FALSE, newinst |-> FALSE,
+         rm |-> FALSE, nm |-> FALSE, rt |-> 0, rlw |-> FALSE, chg |-> FALSE]
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
@@ -461,7 +480,8 @@ TypeOK ==
               durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
               young : BOOLEAN, clk : {"none", "kw", "point", "ypoint"},
               writers : Nat, dlive : Nat, dw : Nat, dheld : BOOLEAN,
-              reboot : BOOLEAN, rm : BOOLEAN, nm : BOOLEAN, rt : Nat,
+              reboot : BOOLEAN, newinst : BOOLEAN, rm : BOOLEAN,
+              nm : BOOLEAN, rt : Nat,
               rlw : BOOLEAN, chg : BOOLEAN]
     /\ fm.rm => ~dbCur.fRow
     /\ fm.opens <= fm.held /\ fm.writers <= fm.opens /\ fm.dw <= fm.dlive

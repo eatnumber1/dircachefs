@@ -260,7 +260,8 @@ R0(p) ==
 \* MarkUnknownE.)
 MarkUnknownE(d, names) ==
     IF names \cap ENames # {}
-    THEN [d EXCEPT !.eattrValid = FALSE, !.eattr = 0, !.edirty = TRUE]
+    THEN [d EXCEPT !.eattrValid = FALSE, !.eattr = 0, !.edirty = TRUE,
+                   !.carried = TouchRow(@, "E")]
     ELSE d
 RenameMarks(r, d) == MarkUnknownE(MarkUnknown(d, {r.n, r.m}, TRUE), {r.n, r.m})
 R1(p) ==
@@ -426,7 +427,8 @@ REStatInPhase3(p) ==
 EA1From(p, r) ==
     LET sync == ~ge.durable /\ ~BugPhase1NotDurable
     IN /\ Commit([dbCur EXCEPT !.eattrValid = FALSE, !.eattr = 0,
-                               !.edirty = TRUE], sync)
+                               !.edirty = TRUE,
+                               !.carried = TouchRow(@, "E")], sync)
        /\ ge' = [seq |-> ge.seq + 1, inflight |-> ge.inflight + 1,
                  durable |-> ge.durable \/ sync]
        /\ UNCHANGED <<seq, inflight, eseq, durableD, fm>>

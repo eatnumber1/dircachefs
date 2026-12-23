@@ -307,7 +307,8 @@ PowerLoss ==
 DaemonCrash ==
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, bStop>>
     /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dlive = fm.dlive + fm.opens,
-                         !.dw = fm.dw + fm.writers, !.reboot = fm.reboot]
+                         !.dw = fm.dw + fm.writers, !.reboot = fm.reboot,
+                         !.newinst = fm.newinst]
 \* This crash drops every lock the daemon held in one step; the kernel lets
 \* go of them one at a time, in an order nothing promises. instance.tla
 \* (step 12.30) has those steps, and shows that the start after the umount
@@ -405,15 +406,14 @@ RecoverMore(d) == d
 \* CloseClean): clean if it is what the open found current, else with the
 \* row dirty, atime only. After a power loss (the machine has rebooted
 \* since: `reboot`, in the code the boot id) no statx: the hold ends and
-\* F's attributes stay unknown, the row as dirty as it was. Nothing of
-\* the crashed run is in memory any more, so the statx would be a disk
-\* read per held file at the start, for attributes nobody asked for; and
-\* every access time the backing has is durable, so the row needs no mark:
-\* F's first fill records what the backing durably has (its first read
+\* F's attributes stay unknown, the row as dirty as it was: every access
+\* time the backing has is durable, so the row needs no mark, and F's first
+\* fill (the code's: the start's re-read, a getattr here) records what the
+\* backing durably has (its first read
 \* comes after a cold open, which writes the held row first). A row dirty
 \* for a mutation is the recovery's own (RecoverDirty leaves it unknown, a sync
-\* point clears it; a writer's hold keeps it so through a stop,
-\* StopClear), and an F with no link left has nothing to record (its
+\* point clears it; a writer's hold left at a stop makes the stop
+\* unclean, StopFlag), and an F with no link left has nothing to record (its
 \* statx by handle fails); the late close only ends their hold.
 \* LateCloseIsAClose (dcfs.tla) checks it; known_bugs/
 \* recovery_skips_late_close takes it away.
@@ -456,7 +456,7 @@ DeadOpen == OpenAtCrash(dbCur) /\ DeadConnectionMayLive
 \* unknown, no sync point clears F's row, and nothing records them
 \* (`dheld`) until DeadGone; the start writes F's held_inodes row if it
 \* had none (a writer's), so that a later clear of the mutation's row
-\* (a clean stop's StopClear) leaves the next start the same knowledge.
+\* (a sync point's) leaves the next start the same knowledge.
 \* Else the late close now.
 \* First the start's TRUNCATE checkpoint (Migrate, before anything
 \* commits), a durable point: every frame the start then commits is of a
@@ -464,15 +464,65 @@ DeadOpen == OpenAtCrash(dbCur) /\ DeadConnectionMayLive
 \* loss dropped (cachefs_wal.tla's OpenRestart and Started;
 \* known_bugs/cachefs_wal_no_ckpt_at_open). A crash before it is a crash
 \* in mode "recover" before this step, with dbOpts as it was.
+\* The stop makes no sync (russ, 2026-12-22: "avoiding spinups during
+\* shutdown"; and "Ok to your option 2 recommendation"), so a clean flag
+\* no longer means an empty dirty set: it means the stop was orderly,
+\* with no writer's row left (StopFlag). A start after one on the same
+\* boot (~reboot: the boot id unchanged) over the same instance of the
+\* backing filesystem (~newinst: the unique mount id unchanged) is as if
+\* dcfs had never stopped (StartTrusts): what the cache holds is what that
+\* instance shows, which is all a dcfs that had kept running would know;
+\* its dirty rows are carried as they are, and the running rules clear
+\* them (a sync point at a request; an atime-only row by its own rule).
+\* The start makes no request to the backing device. Only another
+\* instance or another boot can show the backing's disk instead of its
+\* memory, and then the start recovers as ever, as it does after an
+\* unclean stop. (A sync point at the start would add nothing: over a
+\* stopped instance the cache still matches what it shows, and a failed
+\* ext4 journal commit passes a syncfs anyway, the stop's included.)
+\* With a dead connection alive the start recovers too: the code forgets
+\* its opens' rows whole (DeadOpenRow) and does not tell them apart.
+StartTrusts ==
+    dbCur.clean /\ ~fm.reboot /\ ~fm.newinst /\ ~DeadConnectionMayLive
+\* A start after a crash of the daemon alone, on the same boot over the same
+\* instance with no dead connection alive (CrashCarries), recovers only the
+\* rows the crashed run touched: one it carried from an orderly stop and
+\* never marked again (`carried`) is as that stop left it, and so are the
+\* object and what the instance shows of it, so carrying it once more is
+\* what StartTrusts would do (russ's standing order to minimise spin-ups:
+\* its recovery would read the disk for a run that wrote nothing). A row
+\* the crashed run did touch is recovered: a writer it had may have written
+\* on after the crash, unseen (known_bugs/carry_touched_row). `carried`
+\* grows only at a start that trusts, so the rows of a crashed run are
+\* recovered again by every start until a sync point clears them or a stop
+\* is orderly (known_bugs/crash_rows_carried). After a reboot, over another instance or with
+\* a dead connection alive everything is recovered and nothing is carried.
+CrashCarries == ~fm.reboot /\ ~fm.newinst /\ ~DeadConnectionMayLive
+DirtyObjects(d) ==
+    (IF d.dirty THEN {"D"} ELSE {}) \cup (IF d.edirty THEN {"E"} ELSE {})
+    \cup (IF d.fDirty # "no" THEN {"F"} ELSE {})
+CarriedAcross(d) ==
+    IF StartTrusts THEN DirtyObjects(d)
+    ELSE IF CrashCarries THEN d.carried ELSE {}
+\* The cache with only the rows that start recovers dirty.
+ToRecover(d) ==
+    LET kept == CarriedAcross(d)
+    IN [d EXCEPT !.dirty = @ /\ "D" \notin kept,
+                 !.edirty = @ /\ "E" \notin kept,
+                 !.fDirty = IF "F" \in kept THEN "no" ELSE @]
 Recover ==
     /\ mode = "recover"
-    /\ \E forget \in SUBSET PresentNames(RecoverDirty(dbCur)) :
+    /\ \E forget \in IF StartTrusts THEN {{}}
+                     ELSE SUBSET PresentNames(RecoverDirty(ToRecover(dbCur))) :
          CommitAfter({dbCur},
-                     LET r == [RecoverForgetting(dbCur, forget)
-                                 EXCEPT !.dirty = dbCur.dirty,
-                                        !.fDirty = dbCur.fDirty,
-                                        !.fWritten = dbCur.fWritten,
-                                        !.edirty = dbCur.edirty]
+                     LET r == [(IF StartTrusts THEN dbCur
+                                ELSE [RecoverForgetting(ToRecover(dbCur),
+                                                        forget)
+                                        EXCEPT !.dirty = dbCur.dirty,
+                                               !.fDirty = dbCur.fDirty,
+                                               !.fWritten = dbCur.fWritten,
+                                               !.edirty = dbCur.edirty])
+                                  EXCEPT !.carried = CarriedAcross(dbCur)]
                      IN RecoverMore(IF DeadOpen THEN DeadOpenRow(r)
                                     ELSE LateClose(r)),
                      DeadOpen)
@@ -487,7 +537,7 @@ StartRun ==
     /\ mode = "start"
     /\ Commit([dbCur EXCEPT !.clean = FALSE], TRUE)
     /\ mode' = "probe"
-    /\ fm' = [fm EXCEPT !.reboot = FALSE]
+    /\ fm' = [fm EXCEPT !.reboot = FALSE, !.newinst = FALSE]
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, running,
                    ps, servedWrong, stamp, muts, crashes, bStop>>
 
@@ -497,7 +547,7 @@ StartRun ==
 \* A configuration puts it in with Recover <- RecoverClearsDirtyFirst and
 \* Modes <- BugModes (the step between is mode "recover2").
 BugModes == {"up", "down", "recover", "recover2", "start", "probe",
-             "stop_sync", "stop_clear", "stop_ckpt", "stop_flag"}
+             "stop_ckpt", "stop_flag"}
 RecoverClearsDirtyFirst ==
     \/ /\ mode = "recover" /\ dbCur.dirty
        /\ Commit([dbCur EXCEPT !.dirty = FALSE], FALSE)
@@ -521,7 +571,7 @@ RecoverClearsDirtyFirst ==
 \* (ProbeRecoveredRows, not modelled for D) ends; the rows stay dirty until
 \* a sync point. Then the daemon serves.
 \* Step 23.11: for F, ProbeRecoveredRows is modelled: a row in the dirty
-\* set for a mutation (ListDirty's mutations_only) whose object is gone
+\* set for a mutation (RowsToRecover::mutated) whose object is gone
 \* (open_by_handle_at's ESTALE) is deleted (and the dentries pointing at
 \* it become unknown: the inode-delete trigger). In the code its dirty row
 \* stays until a sync point (it has no foreign key) and covers nothing any
@@ -533,6 +583,7 @@ ProbesDone ==
     /\ IF dbCur.fRow /\ dbCur.fDirty = "mut" /\ ~bCur.fn
        THEN Commit([dbCur EXCEPT !.fRow = FALSE, !.fValid = FALSE, !.fAttr = 0,
                                  !.fDirty = "no", !.fWritten = FALSE,
+                                 !.carried = @ \ {"F"},
                                  !.fCap = "unknown",
                                  !.fDent = IF @ = "present" THEN "unknown"
                                            ELSE @], FALSE)
@@ -559,8 +610,8 @@ ProbesDoneClearing ==
 \* opens left (none of them released), Destroy ends their writes
 \* (EndWriting, a guard event) and writes F's held_inodes row, keeping its
 \* mutation's row (F's attributes are unknown already:
-\* WritableOpenUnknown). StopClear leaves that row (StopKeepsF), so the
-\* stop is not clean, and the next start forgets F's attributes and its
+\* WritableOpenUnknown). That row (StopKeepsF) makes the stop not clean
+\* (StopFlag), and the next start forgets F's attributes and its
 \* security.capability (RecoverDirty), which the dead mount's writes may
 \* change on the backing alone (DeadWrite); a phase 1 of the capability
 \* at Destroy is not needed (known_bugs/stop_clears_writer_row is what
@@ -589,8 +640,11 @@ BeginShutdown ==
                         !.seq = IF fm.writers > 0 THEN @ + 1 ELSE @,
                         !.durable = @ \/ (fm.writers > 0 /\ FSetSync),
                         !.dlive = fm.dlive + fm.opens,
-                        !.dw = fm.dw + fm.writers]
-    /\ mode' = "stop_sync"
+                        !.dw = fm.dw + fm.writers,
+                        \* (From here the dead mount's writes are unseen
+                        \* again, as after any stop: DeadUnadopted.)
+                        !.dheld = FALSE]
+    /\ mode' = "stop_ckpt"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
@@ -655,61 +709,24 @@ DeadGone ==
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
-\* FinishRun: a sync point (syncfs, then ClearDirty) ...
-StopSync ==
-    /\ mode = "stop_sync" /\ ~StopFailsSync
-    /\ bSeq' = Syncfs /\ mode' = "stop_clear"
-    /\ UNCHANGED <<bCur, dbCur, dbOpts, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
-
-\* Whether the stop's clear keeps F's row: a writer's hold (a held_inodes
-\* row with a mutation's row). known_bugs/stop_clears_writer_row overrides
-\* it.
-StopKeepsFCode(d) == d.fHeldMark /\ d.fDirty = "mut"
-StopKeepsF(d) == StopKeepsFCode(d)
-StopClear ==
-    /\ mode = "stop_clear"
-    \* A writer's hold that outlives the stop (DestroyWriting's, or one this
-    \* run kept for a dead connection) keeps F's mutation row: the dead
-    \* mount may still write. The shutdown is then not clean (StopFlag).
-    /\ LET keepF == StopKeepsF(dbCur) IN
-       Commit([dbCur EXCEPT !.dirty = FALSE,
-                            !.fDirty = IF keepF THEN @ ELSE "no",
-                            !.fWritten = IF keepF THEN @ ELSE FALSE,
-                            !.edirty = FALSE],
-              FALSE)
-    /\ durableD' = FALSE /\ mode' = "stop_ckpt"
-    \* (From here the dead mount's writes are unseen again, as after any
-    \* stop: DeadUnadopted.)
-    /\ fm' = [fm EXCEPT !.durable = FALSE, !.dheld = FALSE]
-    /\ ge' = [ge EXCEPT !.durable = FALSE]
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, running, ps, servedWrong,
-                   stamp, muts, crashes, bStop>>
-
-\* F1442: over a stopped backing filesystem the sync point fails (its
-\* syncfs, or SyncfsMadeDurable's fsync of the source's root; the kernel
-\* facts of kernel_facts_shutdown_test.cc and kernel_facts_test.cc), so
-\* FinishRun returns before ClearDirty, the clean-shutdown flag stays 0 and
-\* the process exits: the dirty set is the next start's to recover.
-StopSyncFails ==
-    /\ mode = "stop_sync" /\ StopFailsSync
-    /\ mode' = "down"
-    /\ ResetMemory
-    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dlive = fm.dlive, !.dw = fm.dw]
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, servedWrong, stamp, muts, crashes,
-                   bStop>>
-
-\* ... a TRUNCATE checkpoint (everything committed is now durable) ...
+\* FinishRun makes no sync of the backing filesystem (russ, 2026-12-22:
+\* "avoiding spinups during shutdown"): the dirty set stays as it is. A
+\* TRUNCATE checkpoint (everything committed is now durable) ...
 StopCkpt ==
     /\ mode = "stop_ckpt" /\ dbOpts' = {dbCur} /\ mode' = "stop_flag"
     /\ UNCHANGED <<bCur, bSeq, dbCur, seq, inflight, eseq, durableD, ge, fm,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
-\* ... and clean_shutdown = 1, kSync (the dirty set is empty: Destroy
-\* ended every writable open's writes). The process exits.
+\* ... and clean_shutdown = 1, kSync, unless a writer's hold outlives the
+\* stop (a held_inodes row with a mutation's row: DestroyWriting's, or
+\* one this run kept for a dead connection): the dead mount may still
+\* write, so the next start must forget the row. known_bugs/
+\* stop_clears_writer_row overrides it. The process exits.
+StopKeepsFCode(d) == d.fHeldMark /\ d.fDirty = "mut"
+StopKeepsF(d) == StopKeepsFCode(d)
 StopFlag ==
     /\ mode = "stop_flag"
-    /\ Commit([dbCur EXCEPT !.clean = dbCur.fDirty = "no"], TRUE)
+    /\ Commit([dbCur EXCEPT !.clean = ~StopKeepsF(dbCur)], TRUE)
     /\ mode' = "down"
     /\ ResetMemory
     /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dlive = fm.dlive, !.dw = fm.dw]
@@ -727,7 +744,7 @@ StopFlag ==
 (* "succeed" in them): that is the backing filesystem's memory only, which *)
 (* neither a remount nor a power loss keeps, so it is more than the code   *)
 (* meets (whose calls fail with EIO), never less. Sync points fail         *)
-(* (FailOpts, StopSyncFails), as the code's SyncfsMadeDurable makes them;  *)
+(* (FailOpts), as the code's SyncfsMadeDurable makes them;                *)
 (* StoppedSyncFails <- StopIgnored puts back a sync point that "succeeds"  *)
 (* over the stop (known_bugs/stopped_sync_clears: 6.12's ext4 answers      *)
 (* syncfs with 0 once stopped).                                            *)
@@ -767,7 +784,8 @@ BackingStop(flag) ==
 Remount ==
     /\ mode = "down" /\ Stopped
     /\ bCur' = StopState /\ bSeq' = <<StopState>> /\ bStop' = NoStop
-    /\ fm' = [fm EXCEPT !.lost = @ \/ FBehind(dbCur, StopState)]
+    /\ fm' = [fm EXCEPT !.lost = @ \/ FBehind(dbCur, StopState),
+                        !.newinst = TRUE]
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, stamp, muts, crashes>>
 
@@ -786,7 +804,7 @@ NewDB(b) ==
      fWritten |-> FALSE, fCap |-> "unknown",
      fHeldMark |-> FALSE, fKnown |-> {},
      eattrValid |-> FALSE, eattr |-> 0, eattrBad |-> FALSE,
-     edirty |-> FALSE]
+     edirty |-> FALSE, carried |-> {}]
 
 \* The first state, with the database DB(b) for the backing filesystem's b.
 InitWith(DB(_)) ==
@@ -814,7 +832,7 @@ Init == InitWith(NewDB)
 \* StartRun), or during a clean shutdown: Crash, split only so that TLC's
 \* coverage shows each fires (step 12.6: a crash during recovery must be
 \* reachable for RecoveryIdempotent to mean anything).
-StopModes == {"stop_sync", "stop_clear", "stop_ckpt", "stop_flag"}
+StopModes == {"stop_ckpt", "stop_flag"}
 CrashServing == mode = "up" /\ Crash
 CrashRecovering == mode \notin {"up", "down"} \cup StopModes /\ Crash
 CrashStopping == mode \in StopModes /\ Crash
@@ -861,8 +879,7 @@ Next ==
     \/ FRead \/ FPWrite \/ AtimeExpiry \/ CacheDurable \/ Prune \/ KernelWriteback
     \/ CrashServing \/ CrashRecovering \/ CrashStopping
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
-    \/ BeginShutdown \/ StopSync \/ StopClear \/ StopCkpt \/ StopFlag
-    \/ StopSyncFails
+    \/ BeginShutdown \/ StopCkpt \/ StopFlag
     \/ DeadWrite \/ DeadRead \/ DeadEnd \/ DeadGone
     \/ \E flag \in StopFlags : BackingStop(flag)
     \/ Remount
@@ -872,8 +889,7 @@ Next ==
 Fairness ==
     /\ WF_vars(Restart) /\ WF_vars(Recover) /\ WF_vars(StartRun)
     /\ WF_vars(ProbesDone)
-    /\ WF_vars(StopSync) /\ WF_vars(StopClear) /\ WF_vars(StopCkpt)
-    /\ WF_vars(StopFlag)
+    /\ WF_vars(StopCkpt) /\ WF_vars(StopFlag)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 

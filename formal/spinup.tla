@@ -144,13 +144,16 @@ LateCloseRuns ==
 \* handle reads F's inode.
 ColdOpen == fm.held = 0 /\ fm'.held = 1 /\ fm'.opens = fm.opens + 1
 
-\* The start's probe of the recovered rows (ProbeRecoveredRows,
-\* by handle: the dirty rows' inodes), as it ends (ProbesDone).
+\* The start's reads of the inodes of the rows it recovered, by handle (the
+\* probe of the mutated ones, ProbeRecoveredRows, and the re-read of the
+\* attributes of the rest, RereadRecovered), as the probe ends (ProbesDone).
+\* None of a row it carries (dcfs_steps.tla, CarriedAcross).
 ProbeEnds == mode = "probe" /\ mode' = "up"
 ProbeReads ==
     IF ~ProbeEnds THEN {}
-    ELSE (IF dbCur.dirty THEN {"Di"} ELSE {})
-         \cup (IF dbCur.fRow /\ dbCur.fDirty # "no" THEN {"Fi"} ELSE {})
+    ELSE (IF dbCur.dirty /\ "D" \notin dbCur.carried THEN {"Di"} ELSE {})
+         \cup (IF /\ dbCur.fRow /\ dbCur.fDirty # "no"
+                  /\ "F" \notin dbCur.carried THEN {"Fi"} ELSE {})
 
 \* DirCacheFS::SyncDue: whether the periodic sync point runs. The code also
 \* waits for a mutation's row to reach the kernel's expiry
@@ -162,8 +165,8 @@ SyncRuns ==
     \/ (dbCur.fDirty = "atime" /\ fm.expired)
 SyncArrives(p) == ArrivesAt(p, "S2") /\ ps'[p].kind = "sync"
 FsyncArrives(p) == ArrivesAt(p, "Y_reply")
-\* FinishRun's syncfs: with or without anything dirty.
-StopSyncs == mode = "stop_sync" /\ mode' = "stop_clear"
+\* (The stop makes no syncfs, nor does the start: russ, 2026-12-22,
+\* "avoiding spinups during shutdown".)
 
 \* Whether a read of object x ("D", "F") stamps its access time.
 StampsAt(x) ==
@@ -204,7 +207,7 @@ DevFollows ==
     LET meta == UNION {SlotReads(p) : p \in Procs} \cup ProbeReads
                 \cup (IF LateCloseRuns THEN {"Fi"} ELSE {})
         reads == meta \cup (IF ColdOpen THEN {"Fi"} ELSE {})
-        syncfs == StopSyncs \/ \E p \in Procs : SyncArrives(p)
+        syncfs == \E p \in Procs : SyncArrives(p)
         barrier == syncfs \/ \E p \in Procs : FsyncArrives(p)
         stampD == (\E p \in Procs : Leaves(p, "PD_read")) /\ StampsAt("D")
         counted == ProbeEnds \/ LateCloseRuns

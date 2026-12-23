@@ -242,7 +242,7 @@ kcache_relink_reinstated_by_resolve | //dcfs:dir_cache_fs_test UnrecordedRelinkR
 kcache_relink_reinstated_by_readdirplus | //dcfs:dir_cache_fs_test DirCacheFSTest.AReaddirplusAfterAnUnrecordedRelinkHandsOutTheRow
 kcache_relink_unlink_drops_written | //dcfs:dir_cache_fs_test DirCacheFSTest.ALinkRetriedToAnotherNameAfterEexistMakesASecondName
 relink_destroy_reinstated_current | //dcfs:dir_cache_fs_test DirCacheFSTest.DestroyAfterAnUnrecordedRelinkGivesItsRowBack
-lifetime_relink_untracked | //dcfs:dir_cache_fs_test DirCacheFSTest.ARelinkedObjectsLastForgetRecordsIt
+lifetime_relink_untracked |//dcfs:dir_cache_fs_test DirCacheFSTest.ARelinkedObjectsLastForgetRecordsIt
 atime_open_keeps_attrs | //dcfs:dir_cache_fs_test AtimeTest.AColdReadOnlyOpenMakesTheAttributesUnknownAndCopiesThem
 atime_fill_while_held | //dcfs:dir_cache_fs_test AtimeTest.AFillWhileHeldRecordsNothingCurrent
 held_mark_cold_unknown_unmarked | //dcfs:dir_cache_fs_test AtimeTest.AColdOpenOfUnknownAttributesKeepsNoCopy
@@ -257,5 +257,10 @@ adopted_phase3_cap_recorded | //test/qemu:destroy_open_file_test DeadWriterTest.
 adopted_populate_cap_recorded | //test/qemu:destroy_open_file_test DeadWriterTest.ALookupAfterACrashDoesNotRecordTheCapability
 dead_open_unmarked | //dcfs:dir_cache_fs_test DeadConnectionTest.TheStartMarksAFileOpenWhenTheRunEnded
 late_close_before_gone | //dcfs:dir_cache_fs_test DeadConnectionTest.NothingIsClosedWhileTheConnectionLives
+durability_carry_drops_dirty | //dcfs:dir_cache_fs_test StopStartTest.StopsAndStartsKeepTheDirtySetAsItWas
+carry_touched_row | //dcfs:dir_cache_fs_test StopStartTest.ACrashRecoversTheCarriedRowsItsRunTouched
+crash_rows_carried | //dcfs:dir_cache_fs_test StopStartTest.ACrashedRunsRowsAreRecoveredByEveryStart
+start_trusts_after_reboot | //dcfs:dir_cache_fs_test StopStartTest.ANewBootRecoversTheCarriedRows
+start_trusts_new_instance | //dcfs:dir_cache_fs_test StopStartTest.AnotherInstanceRecoversTheCarriedRows | //test/qemu:shutdown_through_dcfs_test_ext4 ShutdownThroughDcfsTest.AStopThroughDcfsActsAsOnTheBacking
 stop_clears_writer_row | //dcfs:dir_cache_fs_test DeadConnectionTest.TheStopKeepsAWritersRow | //test/qemu:destroy_open_file_test DestroyWithOpenFileTest.TheShutdownWithAWriterLeftIsNotClean
 sync_clears_dead_held | //dcfs:dir_cache_fs_test DeadConnectionTest.ASyncPointKeepsAKeptFilesRow
