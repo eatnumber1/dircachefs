@@ -246,7 +246,7 @@ class ScopedVerdictTest(unittest.TestCase):
 
     def test_a_report_only_rule_never_fails(self):
         query = QUERY_A + custom("dcfs/a.cc", 14, 5,
-                                 "pointer_without_nullability", '    Foo();')
+                                 "door_twin_call", '    Foo();')
         self.assertEqual([], self.verdict({"dcfs/a.cc"}, query=query))
 
     def test_a_dropped_status_the_allowlist_does_not_list_is_refused(self):

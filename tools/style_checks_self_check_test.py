@@ -198,7 +198,7 @@ class AllowlistTest(unittest.TestCase):
         self.assertEqual(1, len(style_checks.compare({self.KEY: 1}, {})))
 
     def test_report_only_rules_never_fail(self):
-        report_key = ("dcfs/a.cc", "F", "pointer_without_nullability")
+        report_key = ("dcfs/a.cc", "F", "door_twin_call")
         enforced, report = style_checks.split_report_only(
             {self.KEY: 1, report_key: 4})
         self.assertEqual({self.KEY: 1}, enforced)
@@ -248,19 +248,41 @@ class AllowlistTest(unittest.TestCase):
         self.assertEqual(1, len(silent), silent)
         self.assertIn("status 139", silent[0])
 
+    def test_old_code_is_held_to_the_nullability_rule(self):
+        # pointer_without_nullability fails the build; the allowlist keys its
+        # lines by file and function, never by line, so a function of the
+        # list that gains a pointer fails, a new function fails, a function
+        # that moves inside its file does not (the key is the same), and one
+        # that loses a pointer must lower its line.
+        rule = "pointer_without_nullability"
+        listed = {("dcfs/a.cc", "Old", rule): 2}
+        self.assertEqual([], style_checks.compare(dict(listed), listed))
+        gained = style_checks.compare({("dcfs/a.cc", "Old", rule): 3}, listed)
+        self.assertEqual(1, len(gained))
+        self.assertTrue(gained[0].startswith("new: dcfs/a.cc|Old|"))
+        added = style_checks.compare(
+            {("dcfs/a.cc", "Old", rule): 2, ("dcfs/a.cc", "Fresh", rule): 1},
+            listed)
+        self.assertEqual(1, len(added))
+        self.assertTrue(added[0].startswith("new: dcfs/a.cc|Fresh|"))
+        lost = style_checks.compare({("dcfs/a.cc", "Old", rule): 1}, listed)
+        self.assertEqual(1, len(lost))
+        self.assertTrue(lost[0].startswith("stale: "))
+        self.assertNotIn(rule, style_checks.REPORT_ONLY)
+
     def test_the_status_matchers_fail_the_build(self):
         # status_dropped and status_uninitialized are enforced, their
-        # findings of the day on the allowlist; pointer_without_nullability
-        # (hundreds of findings) and door_twin_call (a list of calls, not of
-        # faults) are the report-only ones.
+        # findings of the day on the allowlist, as pointer_without_nullability
+        # is (its 1,095 lines of 2026-12-23); door_twin_call (a list of
+        # calls, not of faults) is the report-only one.
         counts = {("dcfs/a.cc", "F", "status_dropped"): 1,
-                  ("dcfs/a.cc", "G", "status_uninitialized"): 2}
+                  ("dcfs/a.cc", "G", "status_uninitialized"): 2,
+                  ("dcfs/a.cc", "H", "pointer_without_nullability"): 3}
         enforced, report = style_checks.split_report_only(counts)
         self.assertEqual(counts, enforced)
         self.assertEqual({}, report)
         self.assertEqual(
-            frozenset({"pointer_without_nullability", "door_twin_call"}),
-            style_checks.REPORT_ONLY)
+            frozenset({"door_twin_call"}), style_checks.REPORT_ONLY)
 
 
 THIN_HEADER = "absl::StatusOr<size_t> ReadPipe(int fd) {"

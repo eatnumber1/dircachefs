@@ -45,7 +45,10 @@ clang's `-Wnullability-completeness` and
 `-Wnullable-to-nonnull-conversion` as errors (7.3's `-Weverything`
 set: they stay off the deny-list), which refuse an unannotated pointer
 in any file that annotates one; `pointer_without_nullability.query`
-(25.21) reports a raw pointer or `unique_ptr`/`shared_ptr` parameter,
-field or return type without a qualifier, as a report-only count until
-plan step 25.16 annotates the tree and turns it into a gate (today 0
-annotations; the report counts them).
+(25.21) fails the build for a raw pointer or `unique_ptr`/`shared_ptr`
+parameter, field or return type without a qualifier (russ, 2026-12-23: the
+rule is his, and the list holds the old code to it). The 1,095 lines of
+`tools/style_checks_allow.txt` that name it are the old code, 2,360
+pointers; plan step 25.16 annotates them and the list shrinks. A function on
+the list that gains a pointer fails, so does a new function, and a function
+that moves inside its file does not; 21 files annotate today.

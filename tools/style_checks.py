@@ -91,11 +91,12 @@ THIN_TWIN_FIX = ("call the Backing* twin; a site on dcfs's own descriptors "
 STYLE_ALLOWLIST = "tools/style_checks_allow.txt"
 THIN_TWIN_ALLOWLIST = "tools/thin_syscall_twin_sites.txt"
 
-# Matcher rules that are reported and not enforced: one with too many
-# findings for an allowlist to be worth reading (pointer_without_nullability,
-# over 600 when the others were switched on), and one whose reports are not
+# Matcher rules that are reported and not enforced: one whose reports are not
 # faults but the list of calls twin_list_problems checks (door_twin_call).
-REPORT_ONLY = frozenset({"pointer_without_nullability", "door_twin_call"})
+# pointer_without_nullability was one too, with too many findings (over 600
+# when the others were switched on) for an allowlist; russ ruled the rule
+# (2026-10-10) and the list holds the old code to it, a new pointer fails.
+REPORT_ONLY = frozenset({"door_twin_call"})
 
 # The matchers (tools/style_matchers/<rule>.query), each with a known-bad and
 # a known-good fixture.

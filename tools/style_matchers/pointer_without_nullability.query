@@ -1,8 +1,8 @@
 # docs/style.md 1.2: every pointer says whether it may be null. A raw pointer
 # or a std::unique_ptr/shared_ptr that is a parameter, a field or a return
 # type must carry absl_nonnull or absl_nullable (clang: _Nonnull/_Nullable).
-# REPORT ONLY until plan step 25.16 annotates the tree (tools/style_checks.py
-# REPORT_ONLY); the count is that step's backlog. An annotation wraps the
+# A new finding fails; the old code is on tools/style_checks_allow.txt until
+# plan step 25.16 annotates the tree (the count is that step's backlog). An annotation wraps the
 # pointer's TypeLoc in an attributed one, so the pointer is unannotated when
 # its outermost TypeLoc (under cv-qualifiers) is the pointer or the template
 # specialization itself, or the alias that stands for one. A raw pointer
