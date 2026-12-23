@@ -3212,6 +3212,7 @@ WRAP_BINARIES = [
     "//dcfs:fsck_test_bin",
     "//dcfs:fusectl_test_bin",
     "//dcfs:instruction_counts_test_bin",
+    "//dcfs:main_static_checked",
     "//dcfs:main_static_hold",
     "//dcfs:main_static_traced_fault_forget_one_more",
     "//dcfs:main_static_traced_fault_generation_moves",
@@ -3234,6 +3235,11 @@ WRAP_BINARIES = [
 # must define __dcfs_wrapper_calls_X for each --wrap=X, and fails its run
 # when a wrapper never fires.
 UNCOUNTED_WRAP_BINARIES = {
+    "//dcfs:main_static_checked": (
+        "the checking daemon, not a gtest binary: its wraps count its own " +
+        "file I/O (dcfs/testonly/io_counts.h) as the cancel tests run it, " +
+        "a count of zero being a row of its own"
+    ),
     "//dcfs:main_static_hold": (
         "the daemon, not a gtest binary: test/qemu/guest/rename_crash_test.cc " +
         "and startup_window_test wait for the event its hold hooks send, and " +

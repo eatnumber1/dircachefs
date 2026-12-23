@@ -742,6 +742,39 @@ cc_library(
     ],
 )
 
+# What the daemon asks of its files (io_counts.h): the libc calls that read,
+# write, sync and resize, counted where they are made. Only a binary linked
+# with IO_COUNTS_WRAPS (dcfs/BUILD.bazel) sees them; in any other the counts
+# stay 0.
+cc_library(
+    name = "io_counts",
+    srcs = ["io_counts.cc"],
+    hdrs = [
+        "io_counts.h",
+        "io_counts_internal.h",
+    ],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The wrapped libc calls themselves (io_counts_wraps.cc): only a binary linked
+# with IO_COUNTS_WRAPS can resolve their __real_ symbols.
+cc_library(
+    name = "io_counts_wraps",
+    srcs = [
+        "io_counts_vfs.cc",
+        "io_counts_wraps.cc",
+    ],
+    visibility = ["//dcfs:__pkg__"],
+    alwayslink = True,
+    deps = [
+        ":io_counts",
+        "@sqlite//:sqlite3",
+    ],
+)
+
 cc_library(
     name = "cost_counter",
     srcs = ["cost_counter.cc"],
@@ -749,6 +782,7 @@ cc_library(
     visibility = ["//dcfs:__pkg__"],
     deps = [
         ":invariant_checker",
+        ":io_counts",
         "//dcfs:backing_syscalls",
         "//dcfs:context",
         "//dcfs:protocol_events",

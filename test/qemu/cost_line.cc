@@ -67,6 +67,12 @@ absl::StatusOr<std::optional<std::string>> DaemonCounterKey(
       name == "dead_connections_gone") {
     return std::nullopt;
   }
+  // The daemon's file I/O (dcfs/testonly/io_counts.h), by the file's kind.
+  if (absl::StartsWith(name, "io.")) {
+    std::string key = absl::StrCat("daemon_", name);
+    absl::c_replace(key, '.', '_');
+    return key;
+  }
   if (name == "steps" || name == "transactions" ||
       name == "durable_transactions" || name == "backing_calls" ||
       name == "cache_durable_points") {

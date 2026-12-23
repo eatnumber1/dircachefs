@@ -78,6 +78,13 @@ timed() {
 	report "$name" $(($(uptime_ms) - t0))
 }
 
+# timed_cold NAME CMD...: timed, the kernel's and the backing filesystem's
+# caches dropped first.
+timed_cold() {
+	drop_caches
+	timed "$@"
+}
+
 # start_timed NAME: starts dcfs and reports the time until it is mounted (the
 # same event wait as start_daemon's: testutil waitmount).
 start_timed() {
@@ -110,39 +117,33 @@ start_timed start-new-cache
 # LOOKUP of a name in an uncached directory three levels down: each level
 # is populated (getdents64, then a probe of every name: openat O_PATH,
 # statx, name_to_handle_at, generation, listxattr), 100 entries at the last.
-drop_caches
-timed cold-lookup-depth3 stat "$MNT/t/000/00/f00"
+timed_cold cold-lookup-depth3 stat "$MNT/t/000/00/f00"
 # The same directory's neighbour: answered from the cache.
-drop_caches
-timed warm-lookup stat "$MNT/t/000/00/f01"
+timed_cold warm-lookup stat "$MNT/t/000/00/f01"
 # READDIR of a BIG-entry directory never listed: one population (find
 # reads the names only: getdents64, no stat).
-drop_caches
-timed cold-populate-big find "$MNT/big" -maxdepth 1 -name nomatch
+timed_cold cold-populate-big find "$MNT/big" -maxdepth 1 -name nomatch
 # For comparison, the backing filesystem's own share: the same names and a
 # stat of each, straight on the (delayed) backing filesystem, cold.
-drop_caches
-timed backing-only-cold-ls-l-big ls -l "$SRC/big"
+timed_cold backing-only-cold-ls-l-big ls -l "$SRC/big"
 # Listed again with every entry's attributes (READDIRPLUS, then a stat of
 # each), from the cache (the kernel's caches dropped).
-drop_caches
-timed warm-readdirplus-stat-big ls -l "$MNT/big"
+timed_cold warm-readdirplus-stat-big ls -l "$MNT/big"
 # OPEN (and read) of a file whose backing inode is not cached.
-drop_caches
-timed cold-open-read cat "$MNT/t/000/01/f02"
+timed_cold cold-open-read cat "$MNT/t/000/01/f02"
 # CREATE, UNLINK, RENAME in a cached directory, backing caches dropped.
 ls "$MNT/t/000/02" >/dev/null
-drop_caches
-timed create sh -c ": >$MNT/t/000/02/new"
-drop_caches
-timed rename mv "$MNT/t/000/02/new" "$MNT/t/000/02/renamed"
-drop_caches
-timed unlink rm "$MNT/t/000/02/renamed"
+timed_cold create sh -c ": >$MNT/t/000/02/new"
+timed_cold rename mv "$MNT/t/000/02/new" "$MNT/t/000/02/renamed"
+timed_cold unlink rm "$MNT/t/000/02/renamed"
 # Writes go through passthrough (the kernel); FSYNC is the backing fsync
 # and the cache's durable point (step 25.28b: a sync point with no syncfs).
 timed write-32m dd if=/dev/zero of="$MNT/w/a" bs=1M count=32
 timed fsync-after-32m dd if=/dev/zero of="$MNT/w/b" bs=4096 count=1 conv=fsync
 timed write-fsync-32m dd if=/dev/zero of="$MNT/w/c" bs=1M count=32 conv=fsync
+# The 32 MiB file written above, read back cold, sequentially: the kernel's
+# read-ahead of a passthrough file from the delayed backing disk.
+timed_cold cold-read-32m cat "$MNT/w/a"
 
 # DESTROY with FILES written files to reconcile, then FinishRun's checkpoint
 # (no sync of the backing): SIGTERM to exit.

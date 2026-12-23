@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -525,11 +526,14 @@ std::string LogRow(const std::string &line) {
                       words[kValue]);
 }
 
-// The disk, kind and bytes of a TT-REQ line ("?" and 0 for what it lacks).
+// The disk, kind, first sector, bytes and submission instant of a TT-REQ line
+// ("?", 0 and nullopt for what it lacks).
 struct RequestFields {
   std::string disk = "?";
   std::string kind = "?";
   std::uint64_t bytes = 0;
+  std::optional<std::uint64_t> sector;
+  std::optional<std::uint64_t> submit_ns;
 };
 
 RequestFields ReadRequest(const std::string &line) {
@@ -537,32 +541,71 @@ RequestFields ReadRequest(const std::string &line) {
   for (std::string_view word : absl::StrSplit(line, ' ')) {
     if (absl::ConsumePrefix(&word, "disk=")) fields.disk = std::string(word);
     if (absl::ConsumePrefix(&word, "kind=")) fields.kind = std::string(word);
+    std::uint64_t number = 0;
     if (absl::ConsumePrefix(&word, "bytes=")) {
       static_cast<void>(absl::SimpleAtoi(word, &fields.bytes));
+    } else if (absl::ConsumePrefix(&word, "sector=")) {
+      if (absl::SimpleAtoi(word, &number)) fields.sector = number;
+    } else if (absl::ConsumePrefix(&word, "submit_ns=")) {
+      if (absl::SimpleAtoi(word, &number)) fields.submit_ns = number;
     }
   }
   return fields;
 }
 
-// The rows of the totals of `requests` (TT-REQ lines): requests and bytes of
-// each disk and kind, in the order each first appears.
+constexpr std::uint64_t kSectorBytes = 512;
+
+// How many requests a disk's lines of one kind count. Where the block layer
+// cuts a write or a read into requests follows where the guest's pages lie
+// (a bio ends where its pages stop being adjacent, and each is cut at the
+// ring's 254 segments from its own start), so the same run of sectors,
+// submitted at one instant, was 4 requests on one host and 5 on another. A run
+// counts once: requests of one disk and kind with one submission instant, each
+// starting where another ends, taken in order of sector (then size), so the
+// count follows continuity and not the order of the log. A flush, a request
+// that lacks a field and one that overlaps another are each their own run.
+std::uint64_t CountRuns(std::vector<RequestFields> requests) {
+  std::uint64_t runs = 0;
+  std::ranges::sort(requests,
+                    [](const RequestFields &a, const RequestFields &b) {
+                      return std::tie(a.submit_ns, a.sector, a.bytes) <
+                             std::tie(b.submit_ns, b.sector, b.bytes);
+                    });
+  const RequestFields *previous = nullptr;
+  for (const RequestFields &request : requests) {
+    bool joins =
+        previous != nullptr && request.kind != "flush" && request.bytes > 0 &&
+        previous->bytes > 0 && request.sector.has_value() &&
+        previous->sector.has_value() && request.submit_ns.has_value() &&
+        request.submit_ns == previous->submit_ns &&
+        *request.sector == *previous->sector + (previous->bytes / kSectorBytes);
+    if (!joins) ++runs;
+    previous = &request;
+  }
+  return runs;
+}
+
+// The rows of the totals of `requests` (TT-REQ lines): the runs of requests
+// (CountRuns) and the bytes of each disk and kind, in the order each first
+// appears.
 std::vector<std::string> RequestRows(const std::vector<std::string> &requests) {
   std::vector<std::string> names;
-  absl::btree_map<std::string, std::pair<std::uint64_t, std::uint64_t>> totals;
+  absl::btree_map<std::string, std::vector<RequestFields>> by_name;
   for (const std::string &line : requests) {
     if (!absl::StartsWith(line, "TT-REQ ")) continue;
     RequestFields fields = ReadRequest(line);
     std::string name = absl::StrCat("disk", fields.disk, "-", fields.kind);
-    auto [place, fresh] = totals.try_emplace(name);
+    auto [place, fresh] = by_name.try_emplace(name);
     if (fresh) names.push_back(name);
-    ++place->second.first;
-    place->second.second += fields.bytes;
+    place->second.push_back(std::move(fields));
   }
   std::vector<std::string> rows;
   rows.reserve(names.size() * 2);
   for (const std::string &name : names) {
-    rows.push_back(absl::StrCat(name, " | requests | ", totals[name].first));
-    rows.push_back(absl::StrCat(name, " | bytes | ", totals[name].second));
+    std::uint64_t bytes = 0;
+    for (const RequestFields &fields : by_name[name]) bytes += fields.bytes;
+    rows.push_back(absl::StrCat(name, " | runs | ", CountRuns(by_name[name])));
+    rows.push_back(absl::StrCat(name, " | bytes | ", bytes));
   }
   return rows;
 }
@@ -580,9 +623,9 @@ std::string RowKey(std::string_view row) {
 using ExpectedByBuild = absl::btree_map<std::string, std::vector<std::string>>;
 
 // Whether a max row of `step` and `metric` bounds a disk's requests of a
-// kind: "diskN-read", "diskN-write" or "diskN-flush", metric "requests".
+// kind: "diskN-read", "diskN-write" or "diskN-flush", metric "runs".
 bool IsDiskRequestBound(std::string_view step, std::string_view metric) {
-  if (metric != "requests" || !absl::ConsumePrefix(&step, "disk")) return false;
+  if (metric != "runs" || !absl::ConsumePrefix(&step, "disk")) return false;
   std::size_t digits = step.find_first_not_of("0123456789");
   if (digits == 0 || digits == std::string_view::npos) return false;
   step.remove_prefix(digits);
@@ -617,7 +660,7 @@ ExpectedByBuild ExpectedRows(std::string_view file_name,
       *problem = absl::StrCat(
           file_name, " line ", number,
           ": a max row bounds the requests of a disk and kind: diskN-read, "
-          "diskN-write or diskN-flush with the metric requests; see ",
+          "diskN-write or diskN-flush with the metric runs; see ",
           "test/qemu/README.md, \"Expected numbers\"");
       return {};
     }

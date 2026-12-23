@@ -148,9 +148,9 @@ class UmlRunnerExpectTest : public testing::Test {
 TEST_F(UmlRunnerExpectTest, BootsThatAreTheFilesRowsPass) {
   ASSERT_TRUE(WriteStringToFile(
                   Path("e"), absl::StrCat("plain | create | ms | 20\n"
-                                          "plain | disk0-read | requests | 1\n"
+                                          "plain | disk0-read | runs | 1\n"
                                           "plain | disk0-read | bytes | 4096\n"
-                                          "max | disk0-read | requests | 1\n",
+                                          "max | disk0-read | runs | 1\n",
                                           kCostRows))
                   .ok());
   Outcome outcome = Run(Path("e"));
@@ -162,7 +162,7 @@ TEST_F(UmlRunnerExpectTest, BootsThatAreTheFilesRowsPass) {
 TEST_F(UmlRunnerExpectTest, AMismatchFailsWithTheLinesToPaste) {
   ASSERT_TRUE(WriteStringToFile(
                   Path("e"), absl::StrCat("plain | create | ms | 19\n"
-                                          "plain | disk0-read | requests | 1\n"
+                                          "plain | disk0-read | runs | 1\n"
                                           "plain | disk0-read | bytes | 4096\n",
                                           kCostRows))
                   .ok());
@@ -178,11 +178,11 @@ TEST_F(UmlRunnerExpectTest, AMismatchFailsWithTheLinesToPaste) {
 // A build other than plain holds no rows (russ, 2026-12-20): the disk rows,
 // the bounds and the daemon's counts of the file may all differ.
 TEST_F(UmlRunnerExpectTest, ANonPlainBuildPassesWhateverTheRows) {
-  ASSERT_TRUE(WriteStringToFile(
-                  Path("e"), absl::StrCat("plain | create | ms | 19\n"
-                                          "plain | disk0-read | requests | 9\n"
-                                          "max | disk0-read | requests | 1\n",
-                                          kCostRows))
+  ASSERT_TRUE(WriteStringToFile(Path("e"),
+                                absl::StrCat("plain | create | ms | 19\n"
+                                             "plain | disk0-read | runs | 9\n"
+                                             "max | disk0-read | runs | 1\n",
+                                             kCostRows))
                   .ok());
   for (std::string_view build : {"asan", "ubsan", "coverage"}) {
     Outcome outcome = Run(Path("e"), std::string(build));
@@ -204,7 +204,7 @@ TEST_F(UmlRunnerExpectTest, AnUnlistedConfigurationFails) {
 TEST_F(UmlRunnerExpectTest, APlainBuildFailsWhenTheDaemonsCountsDiffer) {
   ASSERT_TRUE(WriteStringToFile(Path("e"),
                                 "plain | create | ms | 20\n"
-                                "plain | disk0-read | requests | 1\n"
+                                "plain | disk0-read | runs | 1\n"
                                 "plain | disk0-read | bytes | 4096\n"
                                 "cost | daemon | steps | 8\n"
                                 "cost | daemon | transactions | 56\n"
@@ -228,7 +228,7 @@ TEST_F(UmlRunnerExpectTest, AMissingDaemonLineFailsInPlain) {
           .ok());
   ASSERT_TRUE(WriteStringToFile(
                   Path("e"), absl::StrCat("plain | create | ms | 20\n"
-                                          "plain | disk0-read | requests | 1\n"
+                                          "plain | disk0-read | runs | 1\n"
                                           "plain | disk0-read | bytes | 4096\n",
                                           kCostRows))
                   .ok());
@@ -241,16 +241,16 @@ TEST_F(UmlRunnerExpectTest, AMissingDaemonLineFailsInPlain) {
 TEST_F(UmlRunnerExpectTest, ABackingCountAboveItsBoundFails) {
   ASSERT_TRUE(WriteStringToFile(
                   Path("e"), absl::StrCat("plain | create | ms | 20\n"
-                                          "plain | disk0-read | requests | 1\n"
+                                          "plain | disk0-read | runs | 1\n"
                                           "plain | disk0-read | bytes | 4096\n"
-                                          "max | disk0-read | requests | 0\n",
+                                          "max | disk0-read | runs | 0\n",
                                           kCostRows))
                   .ok());
   Outcome outcome = Run(Path("e"), "plain");
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
   EXPECT_TRUE(absl::StrContains(outcome.output,
-                                "\n-max | disk0-read | requests | 0\n"
-                                "+max | disk0-read | requests | 1"))
+                                "\n-max | disk0-read | runs | 0\n"
+                                "+max | disk0-read | runs | 1"))
       << outcome.output;
 }
 

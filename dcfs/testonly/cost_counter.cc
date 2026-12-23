@@ -30,6 +30,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/invariant_checker.h"
+#include "dcfs/testonly/io_counts.h"
 
 namespace dcfs {
 
@@ -108,6 +109,8 @@ void CostCounter::Write() const {
 
 absl::Status CostCounter::Publish() const {
   if (!dir_.has_value()) return absl::OkStatus();
+  // What the counters write to publish themselves is no I/O of the daemon.
+  IoCountsMute mute;
   std::string text = Text();
   // chosen: 0644 (rw for the root daemon, r for others), a test record that
   // the guests read back (test/qemu/guest/strace_lib.sh counter_value).
@@ -176,6 +179,7 @@ std::string CostCounter::Text() const {
   for (const auto &[op, n] : ok) {
     absl::StrAppendFormat(&text, "ok.%s %d\n", op, n);
   }
+  absl::StrAppend(&text, IoCountsText());
   absl::StrAppendFormat(&text, "lookup_nodes %d\n", LookupNodes());
   absl::StrAppendFormat(&text, "root_lookups %d\n", RootLookups());
   return text;

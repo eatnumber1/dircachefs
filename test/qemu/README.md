@@ -3175,13 +3175,50 @@ still refused.
   each FUSE operation), the line `cost_report` prints once at the end of the
   guest, summed over the test's daemon starts (one in `cancel`, three in
   `cancel_inventory`; no row per start). Measured on 2026-12-20 under UML
-  time travel the whole line is byte-identical in plain, asan, ubsan and
-  coverage in both tests, so no key is left out (the "varies between runs"
-  of `cost_line.h` is for QEMU, where the kernel's timing reaches the
-  daemon). A run that never prints it
+  time travel the line, without the `io_` keys, was byte-identical in
+  plain, asan, ubsan and coverage in both tests, so no key is left out (the
+  "varies between runs" of `cost_line.h` is for QEMU, where the kernel's
+  timing reaches the daemon). The `io_` keys exist only in the plain build:
+  in the other three they are 0 and nothing judges them. The line carries
+  what the daemon asks of its files, exact, as
+  `io_<kind>_<metric>` (dcfs/testonly/io_counts.h): `kind` is `cache`
+  (what SQLite asks of its VFS: a shim over the default VFS counts xRead,
+  xWrite, xSync and xTruncate) or `backing` (the daemon's own pread, pwrite,
+  preadv, pwritev, copy_file_range, fsync, fdatasync, syncfs, ftruncate and
+  fallocate, counted by link-time `--wrap`, SQLite's own muted; a few small
+  reads and syncs of procfs and the counters are in it), and the metrics are
+  `read_calls`, `read_bytes`, `write_calls`, `write_bytes`, `sync_calls` and
+  `resize_calls`, in the checking daemon only (plain build). The daemon
+  reads and writes backing file data with pread and pwrite (`ReadFile` and
+  `WriteFile`, dcfs/backing.cc); its read, write, readv and writev
+  (`BackingRead` and the like, dcfs/backing_syscalls.cc) serve the FUSE
+  device and the inotify and signal descriptors, and counting at that door
+  would count the device as the backing, so they are not counted: a change
+  of backing data from pread to read would move no `io_` row, and not
+  `backing_calls` either (its hook is per operation). The counters add
+  no system call to any I/O, so no strace golden or budget moves. The
+  backing's other operations are `backing_calls`. No counter of the daemon
+  sees what the kernel does to a backing file by itself (FUSE passthrough
+  reads and writes, SQLite's mmap of -shm): only the disk's rows say that.
+  What the tests cannot see, found by deliberate breaks:
+  `posix_fadvise(RANDOM)` on the descriptors dcfs opens moves nothing for
+  passthrough files, because the kernel reads them through a file of its own
+  (fs/fuse/passthrough.c, `fuse_passthrough_open`: `backing_file_open`, Linux
+  v6.18.68), nor for directories, because ext4 with `dir_index` (the
+  mke2fs.conf of the tests) reads a directory through `ext4_dx_readdir`,
+  never the `page_cache_sync_readahead` of `ext4_readdir` (fs/ext4/dir.c,
+  `is_dx_dir`). What dcfs can do to make the kernel read less is to decline
+  passthrough, and the step `cold-read-32m` (a cold sequential read of the
+  32 MiB file written before) shows that in `io_backing_read_calls` and in
+  the disks' rows. The directory `big` of 20,000 entries is indexed by the
+  kernel's own rules (fs/ext4/namei.c: `ext4_add_entry` calls
+  `make_indexed_dir` when the one block of a directory is full and the file
+  system has `dir_index`); no guest of the tests can ask (there is no
+  lsattr), so that is from the source. A run that never
+  prints it
   (a hung one: the daemon never exits) has no such row, so the file's rows
   show as `-` lines and the run fails;
-- `max`: upper bounds, checked in the plain build: the measured requests of the
+- `max`: upper bounds, checked in the plain build: the measured runs of the
   backing disk may be at most the value, a lower value passes, and a failure
   for any reason also offers the lower value as a `+` line to paste, so that a
   bound may only fall. The backing disk is disk 2 (`vdc`, the delay device's
@@ -3198,13 +3235,29 @@ The rows of the plain set are:
 
 - a `TT-LOG` step of the guest script (`cancel`: reads of the delay device
   of the interrupted `ls`, of the killed `find` and of the full listing;
-  `cancel_inventory`: the virtual milliseconds of each of sixteen steps, a
+  `cancel_inventory`: the virtual milliseconds of each of seventeen steps, a
   function of the requests, the delay target's 10 ms, the guest's sleeps and
   the scripts' clock, whose resolution is the 10 ms of `uptime`);
 - `diskN-KIND` (N the disk's number, 0 for vda; KIND read, write or flush),
-  with the metrics `requests` and `bytes`: the totals of the host's `TT-REQ`
+  with the metrics `runs` and `bytes`: the totals of the host's `TT-REQ`
   lines over the whole run, which the daemon's I/O moves (the cache disk's
-  and the backing disk's).
+  and the backing disk's). `bytes` is the sum of the lines. `runs` is what
+  the disk has to do, not how Linux sliced it: requests of one disk and kind
+  submitted at one virtual instant, each starting at the sector where another
+  ends, count once (taken in order of sector, so the log's order does not
+  matter; a flush, and a request that overlaps another, is a run of its
+  own). Where the block layer cuts one write into requests follows where the
+  guest's pages lie ("Segment size"): the same 982 pages were 4 requests on
+  the executors and 5 on a CI host (`disk1-write` 837 against 838, CI run
+  51236694270 and its `fast` job). A run is one thing the guest asked of the
+  disk at one instant. A cut can move a request to a later instant only if
+  the queue is full (256 entries, one descriptor a request with indirect
+  descriptors); the most requests in flight at once, from the `TT-REQ`
+  lines, is 6 on the cache disk and 33 on the backing disk in `cancel`, 32
+  and 42 in `cancel_inventory` (the 32 MiB written at once), so no cut
+  changes an instant. What a `runs` row cannot show: how many requests a run
+  was cut into. What dcfs asked for is the `cost` rows below: the daemon's
+  own calls on its files, exact.
 
 The disk and millisecond numbers differ by build (the interrupted `ls` reads
 136 plain, 136 under UBSan and coverage and 139 under ASan, and eight of the
@@ -3479,12 +3532,18 @@ MiB gave the same counts and bytes for every disk):
   `max_segment_size` from the DMA limit unless the device offers
   `SIZE_MAX`). The device offers `SIZE_MAX` of one page (`vhost_user_blk.cc`,
   `kSizeMax`), so each page is
-  a segment and a request is at most 254 pages: where it ends depends on
-  the sequence of pages written only. The request counts are therefore the
-  requests of this device shape, not what a virtio-blk that merges pages
-  would receive; the regressions they exist to catch (a worse write order,
-  unaligned or smaller writes, read-ahead defeated) change the sequence of
-  pages, so they still change the counts. With the device offering it, a
+  a segment and a request is at most 254 pages. That bounds a request, not
+  where it ends: a bio is allocated with `BIO_MAX_VECS` = 256 bvecs
+  (include/linux/bio.h; ext4's `io_submit_init_bio`, fs/ext4/page-io.c),
+  adjacent pages share a bvec (`bio_add_page`, `bvec_try_merge_page`,
+  block/bio.c), a bio is cut at 254 segments from its own start
+  (`bio_split_rw`, block/blk-merge.c), ext4 ends its bio at each extent it
+  maps (`ext4_do_writepages`, fs/ext4/inode.c) and the plug joins a piece with
+  the request before it only within 254 segments (`ll_back_merge_fn`,
+  `ll_new_hw_segment`), all Linux v6.18.68. So where a request ends, and
+  sometimes how many there are, follows the page allocator and not the
+  sequence of pages written. The disk rows count runs, not requests
+  ("Expected numbers"). With the device offering it, a
   one-page array added to the daemon (and a 150000-byte one) moved the
   first big writeback's boundary between two requests by a page: the
   clock, below, was the other lever.

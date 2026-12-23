@@ -15,33 +15,45 @@
 plain | ls-sigint-reads | count | 136
 plain | find-sigkill-reads | count | 5
 plain | full-listing-reads | count | 1389
-plain | disk0-read | requests | 1
+plain | disk0-read | runs | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | requests | 90
+plain | disk1-read | runs | 86
 plain | disk1-read | bytes | 5180416
-plain | disk2-read | requests | 1783
+plain | disk2-read | runs | 464
 plain | disk2-read | bytes | 7292928
-plain | disk1-write | requests | 82
+plain | disk1-write | runs | 74
 plain | disk1-write | bytes | 10321920
-plain | disk1-flush | requests | 36
+plain | disk1-flush | runs | 36
 plain | disk1-flush | bytes | 0
-plain | disk2-write | requests | 1361
+plain | disk2-write | runs | 1328
 plain | disk2-write | bytes | 200531968
-plain | disk2-flush | requests | 53
+plain | disk2-flush | runs | 53
 plain | disk2-flush | bytes | 0
 plain | clock-at-end | ns | 1700000008495168827
 plain | rng-at-end | hash | 9077797422723636222
 
-# Upper bounds, in the plain build: the backing disk's requests (disk 2, vdc)
+# Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
 # may only fall (plain's measurement).
-max | disk2-read | requests | 1783
-max | disk2-write | requests | 1361
-max | disk2-flush | requests | 53
+max | disk2-read | runs | 464
+max | disk2-write | runs | 1328
+max | disk2-flush | runs | 53
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
 # test's daemon starts), exact in the plain build.
 cost | daemon | backing_calls | 7
 cost | daemon | cache_durable_points | 0
 cost | daemon | durable_transactions | 3
+cost | daemon | io_backing_read_bytes | 61
+cost | daemon | io_backing_read_calls | 5
+cost | daemon | io_backing_resize_calls | 0
+cost | daemon | io_backing_sync_calls | 1
+cost | daemon | io_backing_write_bytes | 0
+cost | daemon | io_backing_write_calls | 0
+cost | daemon | io_cache_read_bytes | 4236
+cost | daemon | io_cache_read_calls | 5
+cost | daemon | io_cache_resize_calls | 1
+cost | daemon | io_cache_sync_calls | 7
+cost | daemon | io_cache_write_bytes | 132372
+cost | daemon | io_cache_write_calls | 66
 cost | daemon | steps | 59
 cost | daemon | transactions | 7

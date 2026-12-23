@@ -165,6 +165,19 @@ TEST(DaemonCountsTest, ARequestCountOfAnyOtherKernelGroupingIsLeftOut) {
   EXPECT_THAT(none, IsEmpty());
 }
 
+// What the daemon asks of its files (io_counts.h) is summed under a key a
+// COST-DAEMON row can name: the kind of file and the metric, dots to
+// underscores, and a zero is a count.
+TEST(DaemonCountsTest, TheDaemonsFileIoIsKeyedByKindAndMetric) {
+  ASSERT_OK_AND_ASSIGN(
+      auto counts,
+      SumDaemonCounters({"io.cache.read_bytes 4096\nio.backing.sync_calls 0\n",
+                         "io.cache.read_bytes 8\n"}));
+  EXPECT_THAT(counts, testing::ElementsAre(
+                          testing::Pair("daemon_io_backing_sync_calls", 0),
+                          testing::Pair("daemon_io_cache_read_bytes", 4104)));
+}
+
 // The lines guests wait on (ended.<OP>, lookup_nodes, root_lookups) say when
 // the daemon is quiet, not what it cost: COST-DAEMON keeps its keys.
 TEST(DaemonCountsTest, TheLinesGuestsWaitOnAreNotACost) {

@@ -20,53 +20,66 @@ plain | unlink | ms | 60
 plain | write-32m | ms | 90
 plain | fsync-after-32m | ms | 70
 plain | write-fsync-32m | ms | 120
+plain | cold-read-32m | ms | 60
 plain | destroy-finishrun-500 | ms | 120
 plain | start-clean | ms | 40
 plain | start-after-crash-500-dirty | ms | 90
-plain | disk0-read | requests | 1
+plain | disk0-read | runs | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | requests | 1359
-plain | disk1-read | bytes | 28703744
-plain | disk2-read | requests | 3232
-plain | disk2-read | bytes | 13228032
-plain | disk1-write | requests | 832
-plain | disk1-write | bytes | 95256576
-plain | disk1-flush | requests | 211
+plain | disk1-read | runs | 1412
+plain | disk1-read | bytes | 29015040
+plain | disk2-read | runs | 459
+plain | disk2-read | bytes | 46786560
+plain | disk1-write | runs | 761
+plain | disk1-write | bytes | 95326208
+plain | disk1-flush | runs | 213
 plain | disk1-flush | bytes | 0
-plain | disk2-write | requests | 1553
-plain | disk2-write | bytes | 177135616
-plain | disk2-flush | requests | 76
+plain | disk2-write | runs | 803
+plain | disk2-write | bytes | 177152000
+plain | disk2-flush | runs | 77
 plain | disk2-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000012175820431
-plain | rng-at-end | hash | 7224395913771118517
+plain | clock-at-end | ns | 1700000012305820431
+plain | rng-at-end | hash | 8578308949011865625
 
-# Upper bounds, in the plain build: the backing disk's requests (disk 2, vdc)
+# Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218
 # reads and 1557 writes, the guest's writeback, F4004; they are no longer
 # judged).
-max | disk2-read | requests | 3232
-max | disk2-write | requests | 1553
-max | disk2-flush | requests | 76
+max | disk2-read | runs | 459
+max | disk2-write | runs | 803
+max | disk2-flush | runs | 77
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
 # test's daemon starts), exact in the plain build.
-cost | daemon | backing_calls | 31533
+cost | daemon | backing_calls | 31537
 cost | daemon | cache_durable_points | 2
 cost | daemon | durable_transactions | 9
+cost | daemon | io_backing_read_bytes | 183
+cost | daemon | io_backing_read_calls | 15
+cost | daemon | io_backing_resize_calls | 0
+cost | daemon | io_backing_sync_calls | 3
+cost | daemon | io_backing_write_bytes | 0
+cost | daemon | io_backing_write_calls | 0
+cost | daemon | io_cache_read_bytes | 35966620
+cost | daemon | io_cache_read_calls | 8782
+cost | daemon | io_cache_resize_calls | 15
+cost | daemon | io_cache_sync_calls | 50
+cost | daemon | io_cache_write_bytes | 52970956
+cost | daemon | io_cache_write_calls | 25016
 cost | daemon | requests_CREATE | 504
-cost | daemon | requests_FLUSH | 1009
+cost | daemon | requests_FLUSH | 1010
 cost | daemon | requests_FSYNC | 2
 cost | daemon | requests_GETATTR | 1007
 cost | daemon | requests_GETXATTR | 503
-cost | daemon | requests_LOOKUP | 535
+cost | daemon | requests_LOOKUP | 537
 cost | daemon | requests_MKDIR | 1
-cost | daemon | requests_OPEN | 1
+cost | daemon | requests_OPEN | 2
 cost | daemon | requests_OPENDIR | 3
 cost | daemon | requests_READDIRPLUS | 202
-cost | daemon | requests_RELEASE | 505
+cost | daemon | requests_RELEASE | 506
 cost | daemon | requests_RELEASEDIR | 3
 cost | daemon | requests_RENAME | 1
 cost | daemon | requests_UNLINK | 1
-cost | daemon | steps | 471720
-cost | daemon | transactions | 3062
+cost | daemon | steps | 471744
+cost | daemon | transactions | 3064
