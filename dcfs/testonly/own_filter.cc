@@ -60,9 +60,13 @@ class OwnFilterEnvironment : public ::testing::Environment {
 };
 
 // Installed when the binary starts, before RUN_ALL_TESTS: the library is
-// alwayslink.
+// alwayslink. The main is gtest_main's, so only a global's constructor runs
+// before it.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wglobal-constructors"
 [[maybe_unused]] const ::testing::Environment *environment =
     ::testing::AddGlobalTestEnvironment(new OwnFilterEnvironment);
+#pragma clang diagnostic pop
 
 }  // namespace
 

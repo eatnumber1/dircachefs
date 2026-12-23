@@ -176,8 +176,13 @@ int Delete(sqlite3_vfs * /*vfs*/, FileName name, int sync_directory) {
 
 // Installs the shim as the default VFS, before main. This runs
 // sqlite3_initialize (sqlite3_vfs_find) before main, so a sqlite3_config of
-// dcfs would fail in this daemon only.
-[[gnu::constructor]] void Install() {
+// dcfs would fail in this daemon only. A constructor, since the daemon's main
+// is the shipped one, which knows no shim.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wglobal-constructors"
+[[gnu::constructor]] void Install();
+#pragma clang diagnostic pop
+void Install() {
   g_real = sqlite3_vfs_find(nullptr);
   if (g_real == nullptr) return;
   static sqlite3_vfs shim;

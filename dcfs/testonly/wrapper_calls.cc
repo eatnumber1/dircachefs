@@ -44,8 +44,8 @@ namespace {
 // A page of counters shared with the children this process forks, one for
 // each counter of the section: a wrapper that fires in a child (a daemon
 // that detaches, a process of a namespace) still counts for the run. Made
-// when the binary starts (shared_page below), before any wrapper of open can
-// count: making it opens a file, so a firing of such a wrapper during it
+// when the binary starts (WrapperCallsEnvironment), before any wrapper of open
+// can count: making it opens a file, so a firing of such a wrapper during it
 // would come back here. (A child that execs, as a threadsafe death test
 // does, starts a page of its own.)
 std::span<std::atomic<uint64_t>> SharedFires() {
@@ -99,6 +99,9 @@ int TotalShards() {
 // not.
 class WrapperCallsEnvironment : public ::testing::Environment {
  public:
+  // The shared page exists before any test forks.
+  WrapperCallsEnvironment() { SharedFires(); }
+
   void TearDown() override {
     WrapperFlags flags = ReadWrapperFlags(ReadSelf("cmdline"));
     const ::testing::UnitTest &unit = *::testing::UnitTest::GetInstance();
@@ -120,12 +123,13 @@ class WrapperCallsEnvironment : public ::testing::Environment {
 };
 
 // Installed when the binary starts, before RUN_ALL_TESTS: the object is
-// linked by any counter's Fired().
+// linked by any counter's Fired(). The main is gtest_main's, so only a
+// global's constructor runs before it.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wglobal-constructors"
 [[maybe_unused]] const ::testing::Environment *environment =
     ::testing::AddGlobalTestEnvironment(new WrapperCallsEnvironment);
-
-// The shared page exists before any test forks.
-[[maybe_unused]] const void *shared_page = SharedFires().data();
+#pragma clang diagnostic pop
 
 }  // namespace
 

@@ -1945,6 +1945,17 @@ SUPPRESSION_ENTRIES = (
      '#pragma clang diagnostic ignored "-Wint-conversion"',
      "the source text of one test case (a few lines)",
      "the case parses C that converts an integer to a pointer"),
+) + tuple(
+    (path, "#pragma clang diagnostic " + action, "one declaration", reason)
+    for path, reason in (
+        ("dcfs/testonly/io_counts_vfs.cc",
+         "the SQLite shim is installed before main, which is the shipped one"),
+        ("dcfs/testonly/own_filter.cc",
+         "a gtest Environment is registered before gtest_main's main"),
+        ("dcfs/testonly/wrapper_calls.cc",
+         "a gtest Environment is registered before gtest_main's main"),
+    )
+    for action in ("push", 'ignored "-Wglobal-constructors"', "pop")
 )
 # `#pragma` or _Pragma, of a diagnostic or making a header a system header.
 SUPPRESSION_PRAGMA_RE = re.compile(
