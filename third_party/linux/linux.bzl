@@ -34,6 +34,8 @@ What a QEMU kernel (F1338 S4) passes: `arch = "x86_64"`, `base =
 Debian tools of objtool and BTF (qemu_kernel.bzl).
 """
 
+load("//tools:remote_cpus.bzl", "remote_cpus")
+
 # Every action starts here: the PATH (the pinned clang's directory, then the
 # wrappers of the Debian tools: `$(execpath ...)` of a wrapper is
 # <bin>/third_party/debian/<tool>; the wrappers find their tree from their own
@@ -371,8 +373,9 @@ def linux_kernel(
                    (outputs[k], name, k)
                    for k in keys
                ])),
-        # The kernel's make is parallel: ask the executor for the cores.
-        exec_properties = {"EstimatedCPU": "16"},
+        # The kernel's make is parallel: ask the executor for the cores
+        # (remote_cpus: 16 gave 19 and 26 s of make where 3 took 141 s).
+        exec_properties = remote_cpus(16, 8192),
         tools = tools,
         visibility = visibility,
     )
@@ -534,7 +537,10 @@ def linux_prepared_tree_run(
                '  tail -40 "$$work/compile.log" >&2; exit 1; }\n' +
                'cd "$$work/build"\n' +
                cmd),
-        exec_properties = {"EstimatedCPU": "4"},
+        # No CPUs asked for: the parallel part is `make prepare`, 1 to 2 s,
+        # and the analysis that follows ran twice as long on the 6 CPUs that
+        # 4 compute units give as on the 3 an action gets by default
+        # (306 s against 140 s, two runs each, 2026-12-23).
         tags = tags,
         testonly = testonly,
         tools = kbuild_tools + llvm_binutils + tools,

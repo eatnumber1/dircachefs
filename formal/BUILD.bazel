@@ -2495,6 +2495,12 @@ SUBVOL_PINS_KNOWN_BUGS = {
     for bug, violation in SUBVOL_PINS_KNOWN_BUGS.items()
 ]
 
+# The workers of the three long kcache checks: none has a VIEW, so what they
+# explore, and the count of its states, is the same for any number. A machine
+# with fewer CPUs runs such a test alone (Bazel's `cpu:16` tag; tried with
+# --local_resources=cpu=4).
+KCACHE_WORKERS = 16
+
 # The kernel cache model (kcache.tla; README.md, "The kernel cache model";
 # plan 12.20a): what the kernel serves from its dentries and attributes with
 # no request is the backing's, under every fix dcfs makes (kcache-drops,
@@ -2512,6 +2518,7 @@ tlc_test(
     config = "MC_kcache.cfg",
     spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
+    workers = KCACHE_WORKERS,
 )
 
 # kcache_expiring_test: 1,532,034 distinct states, 2 min 35 s remotely
@@ -2524,11 +2531,13 @@ tlc_test(
     config = "MC_kcache_expiring.cfg",
     spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
+    workers = KCACHE_WORKERS,
 )
 
 # kcache_relink_test: removed objects and the relink (README.md, "The gaps,
-# and the fixes", 5): 5,513,189 distinct states, 10 min 34 s remotely with
-# the executors shared (2026-12-20), hence the eternal timeout.
+# and the fixes", 5): 5,513,189 distinct states, 98 s remotely with 16
+# workers (2026-12-23; 10 min 34 s with 3), and longer on a CI runner's 4
+# CPUs, hence the eternal timeout.
 tlc_test(
     name = "kcache_relink_test",
     resources = "default",
@@ -2537,6 +2546,7 @@ tlc_test(
     config = "MC_kcache_relink.cfg",
     spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
+    workers = KCACHE_WORKERS,
 )
 
 # Its reach witnesses (each expected violated): a relinked object with a
@@ -3375,16 +3385,10 @@ VIEW_DISTINCT_STATES = 2419135
         tags = ["manual"],
         workers = workers,
         expect_distinct_states = VIEW_DISTINCT_STATES if variant == "view" else 0,
-        # BuildBuddy sizes a test by what it measured before, up to 7.5 CPUs
-        # (3, here), and heeds EstimatedCPU only beside a request for compute
-        # units: with both, TLC reports 19 cores and takes an eighth. Measured
+        # tlc_test asks the executor for the workers' CPUs (remote_cpus): with
+        # them TLC reports 19 cores and the 16 workers take an eighth. Measured
         # so: unfolded 630 s, epoch 1045 s, of 3600; an executor that ignores
         # the request takes about seven times as long.
-        exec_properties = {
-            "EstimatedComputeUnits": str(workers),
-            "EstimatedCPU": str(workers),
-            "EstimatedMemory": "8GB",
-        } if workers > 4 else {},
     )
     for variant, workers in [
         ("view", 1),

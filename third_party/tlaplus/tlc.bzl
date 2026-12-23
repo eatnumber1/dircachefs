@@ -17,6 +17,7 @@ at all.
 
 load("@rules_java//java/common:java_common.bzl", "java_common")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//tools:remote_cpus.bzl", "remote_cpus")
 load(":refusals.bzl", "tlc_order_refusal", "tlc_outcomes_refusal", "tlc_resources_refusal")
 
 # Resource classes (step 12.25), as (workers, -Xmx, memory in MB for Bazel).
@@ -237,8 +238,15 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
     refusal = tlc_order_refusal(name, native.existing_rule("tlc_runs") != None)
     if refusal:
         fail(refusal)
+    exec_properties = {}
+    if resources in TLC_CLASSES and (workers or TLC_CLASSES[resources][0]) >= 2:
+        exec_properties = remote_cpus(
+            workers or TLC_CLASSES[resources][0],
+            TLC_CLASSES[resources][2],
+        )
     _tlc_test(
         name = name,
+        exec_properties = exec_properties,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         resources = resources,
         workers = workers or 0,

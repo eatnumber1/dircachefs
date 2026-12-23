@@ -172,8 +172,8 @@ process then crashes in seccomp mode; ld.lld could not be used for the final
 link (it places the libc's orphan sections after the data without page
 alignment, so segments share pages, and puts a static link's IRELATIVE
 relocations where glibc does not look).
-The action asks for 16 CPUs (`EstimatedCPU`). The kernel is linked
-statically (`CONFIG_STATIC_LINK`, against the sysroot's glibc 2.41
+The action asks for 16 CPUs (`remote_cpus`, `tools/remote_cpus.bzl`). The
+kernel is linked statically (`CONFIG_STATIC_LINK`, against the sysroot's glibc 2.41
 `libc.a`), so a cached copy runs on a host with another glibc; the smoke
 test checks that the ELF has no `PT_INTERP`. Two uncached remote builds of the same inputs gave
 the same sha256 (37f9b274...c95c1, measured 2026-12-13).

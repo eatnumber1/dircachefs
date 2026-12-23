@@ -3385,6 +3385,39 @@ cc_test(
     ],
 )
 
+# The rules that ask an executor for CPUs (`EstimatedCPU`) without asking for
+# the compute units beside it, for remote_cpus_exec_properties_test: the
+# service sizes such a task itself and ignores the CPUs (tools/remote_cpus.bzl).
+# Of the rules the tests of every package reach.
+genquery(
+    name = "exec_cpus_without_units",
+    expression = (
+        "attr(exec_properties, 'EstimatedCPU', deps(set(%s))) " +
+        "except attr(exec_properties, 'EstimatedComputeUnits', " +
+        "deps(set(%s)))"
+    ) % (" ".join(TEST_ROOTS), " ".join(TEST_ROOTS)),
+    opts = ["--output=label"],
+    scope = TEST_ROOTS,
+)
+
+# No exec_properties in the tree sets EstimatedCPU without remote_cpus's other
+# properties, which only remote_cpus (tools/remote_cpus.bzl) sets together.
+cc_test(
+    name = "remote_cpus_exec_properties_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["remote_cpus_exec_properties_test.cc"],
+    data = [":exec_cpus_without_units"],
+    env = {"ASKING_WITHOUT_UNITS": "$(rootpath :exec_cpus_without_units)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The guest tests of //tools:test_graph and what their own sources read, shared
 # by no_remote_exec_accel_test and test_needs_test.
 cc_library(
@@ -4740,6 +4773,7 @@ TREE_CHECKS = [
     "//tools:manual_tests_accounted_test",
     "//tools:no_remote_exec_accel_test",
     "//tools:no_remote_exec_budgets_test",
+    "//tools:remote_cpus_exec_properties_test",
     "//tools:repo_shape_self_check_test",
     "//tools:repo_shape_test",
     "//tools/sbom:sbom_test",
