@@ -2531,6 +2531,14 @@ TEST(GraphFilesTest, HoldsTheManualTests) {
   }
 }
 
+// The rules of the real tree. The graph is 22 MB: reading it for each case
+// was 14 s of this test's 27 (2026-12-23), and no case changes it.
+const absl::btree_map<std::string, GuestRule> &RealRules() {
+  static const absl::NoDestructor<absl::btree_map<std::string, GuestRule>>
+      kRules(dcfs::ReadGuestGraph(Slurp("TEST_GRAPH")));
+  return *kRules;
+}
+
 class RealTreeTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -2539,11 +2547,10 @@ class RealTreeTest : public ::testing::Test {
     std::optional<std::string> anchor = dcfs::TestVariable("TREE_ANCHOR");
     if (!anchor.has_value()) FAIL() << "TREE_ANCHOR is not set";
     root_ = fs::absolute(*anchor).parent_path();
-    rules_ = dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
   }
 
   fs::path root_;
-  absl::btree_map<std::string, GuestRule> rules_;
+  const absl::btree_map<std::string, GuestRule> &rules_ = RealRules();
 };
 
 TEST_F(RealTreeTest, TheNeedsFileMatchesTheTree) {
@@ -2784,18 +2791,6 @@ TEST_F(RealTreeTest, TheOwnFilesOfAComprehensionUmlTargetAreRead) {
       ::testing::Contains("//test/qemu:guest/time_travel_mounted_test.cc"));
 }
 
-// A helper that is handed the disk's name apart from the sysfs path hides
-// that the test names a disk by its kernel name: the path literal says it.
-TEST_F(RealTreeTest, TheCrossDiskTestsNeedTheDiskNames) {
-  EXPECT_THAT(
-      Problems(rules_, "", root_, XfstestsTests()),
-      ::testing::IsSupersetOf(
-          {::testing::HasSubstr("//test/qemu:time_travel_cross_disk_ruled_"
-                                "test_uml lacks need virtio_disk_names"),
-           ::testing::HasSubstr("//test/qemu:time_travel_cross_disk_unruled_"
-                                "test_uml lacks need virtio_disk_names")}));
-}
-
 // Every need of the file has a row of the table, which `baseline` joins.
 TEST_F(RealTreeTest, TheKernelConfigTableCoversTheNeeds) {
   std::vector<std::string> problems;
@@ -2989,7 +2984,14 @@ TEST_F(RealTreeTest, WithNoRowsItFindsTheNeeds) {
                "//test/qemu:flight_probe_test lacks need kprobes"),
            ::testing::HasSubstr(
                "//test/qemu:cancel_test_uml lacks need module_dm_delay"),
-           ::testing::HasSubstr("//test/qemu:cpus_test has 2 CPUs")}));
+           ::testing::HasSubstr("//test/qemu:cpus_test has 2 CPUs"),
+           // A helper that is handed the disk's name apart from the sysfs
+           // path hides that the test names a disk by its kernel name: the
+           // path literal says it.
+           ::testing::HasSubstr("//test/qemu:time_travel_cross_disk_ruled_"
+                                "test_uml lacks need virtio_disk_names"),
+           ::testing::HasSubstr("//test/qemu:time_travel_cross_disk_unruled_"
+                                "test_uml lacks need virtio_disk_names")}));
 }
 
 }  // namespace
