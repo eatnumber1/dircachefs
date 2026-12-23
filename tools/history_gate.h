@@ -41,7 +41,7 @@ std::vector<std::string> DeferredRefusals(
 
 // Whether the gate measures the coverage of a change to `path` itself: a C++
 // source or header, or a C guest helper, under tools/ (the check reads no
-// other kind), not under tools/agents/ (frozen: it has its own records) nor
+// other kind), not under tools/agents/ (it has its own records) nor
 // tools/kernel_bugs/ (hand-run reproducers, in no coverage object); and a C++
 // source or header under bench/ (F4042).
 bool IsDiffCoverageFile(std::string_view path);

@@ -132,8 +132,9 @@ code, not as rules. Each item below links the rule files it replaces.
 1. A rule is a check that fails the build. Anything else is advice and
    belongs on this page or nowhere.
 2. Before adding process, delete some.
-3. `tools/agents` is frozen
-   ([repository tools](docs/rules/process/repository-tools.md)). Effort
-   goes to dcfs, its tests and its model.
+3. Effort goes to dcfs, its tests and its model, not to more tooling
+   ([repository tools](docs/rules/process/repository-tools.md)).
+   `tools/agents` changes like any other code (russ, 2026-12-23: "I think
+   we can unfreeze tools/agents now").
 4. russ and a few sessions, with workers for bounded jobs. A worker gets a
    brief, does the job in a lane and reports; it does not coordinate.
