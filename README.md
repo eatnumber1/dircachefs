@@ -1034,11 +1034,14 @@ start on the same boot, over the same mount of the backing filesystem, keeps
 that list, as if dcfs had never stopped, and again makes no request to the
 disk. dcfs empties the list at the first request 30 seconds or more after
 the start (`vm.dirty_expire_centisecs`; 12 hours for an entry of which only
-the access time changed). If dcfs is restarted more often than that, the
-list keeps growing. A start after a reboot, or after the backing filesystem
-was unmounted and mounted again, reads the entries of the list again
-instead, as after a crash (below): their changes may never have reached the
-backing disk.
+the access time changed). An entry of a file a program changed through a
+shared `mmap` with no request to dcfs waits for the next time dcfs syncs for
+another reason, and one of a file still open on a dead mount until that has
+gone: for neither alone does dcfs wake the disk. If dcfs is restarted more
+often than that, the list keeps growing. A start after a reboot, or after
+the backing filesystem was unmounted and mounted again, reads the entries of
+the list again instead, as after a crash (below): their changes may never
+have reached the backing disk.
 
 `SIGTERM`, `SIGINT` or `SIGHUP` do the same,
 but dcfs never unmounts itself: the mount stays, dead
@@ -1067,7 +1070,7 @@ mount's FUSE connection in fusectl, which it mounts for itself (see
 other cost, until the last one is gone, which the next request after it
 notices; then those files are cached again. After a reboot no old
 connection is left, and nothing is looked up. A program whose only hold
-is a writable shared mapping whose descriptor it closed is not seen this
+is a writable shared mapping whose descriptor it closed is seen the same
 way ([Limitations](#limitations)). dcfs writes no line to `/etc/mtab`:
 the kernel's mount table (`/proc/self/mounts`, which `/etc/mtab` links to
 on current systems) is the record of the mount.
@@ -2073,8 +2076,8 @@ recovery protocol, concurrency, and the test strategy.
     cache) it is an out-of-band change, unseen until the cache is wiped
     (`subvolume_test`: `ASubvolumeMadeWhileRunningIsSeen`). A deleted one is
     gone at the next `stat`, as above.
-- **Writes through a shared writable `mmap` after the last `close()` are
-  seen late.** With passthrough, the mapping holds only the backing file,
+- **NFS clients see writes through a shared writable `mmap` after the last
+  `close()` late.** With passthrough, the mapping holds only the backing file,
   so the kernel releases the dcfs file at `close()` and later stores reach
   the backing file without dcfs hearing of them. dcfs re-reads the
   attributes of every file that was open for writing when the kernel
@@ -2084,19 +2087,24 @@ recovery protocol, concurrency, and the test strategy.
   at startup for these, and leaves half of it, at least 16,384 and at most
   65,536, for everything else; past that, or if the limit cannot be raised
   from the usual 1,024 (dcfs warns at startup then), the re-read waits for
-  the next access and reads the disk). Until then the file's cached mtime and ctime stay
-  as they were at `close()`, and NFS clients, which detect changes through
-  ctime, may serve stale data. A mapping that is still writing when dcfs
-  is unmounted keeps writing to the backing file afterwards, and the next
-  run does not know. A file still open on a dead mount is kept uncached
-  by the next start (above), but not when it is only a writable shared
-  mapping whose descriptor was closed: the next start sees such a file
-  only if no sync point came between that close and the end of the run
-  (row F3014). While the file is still
-  open for writing,
-  attributes are current. Fixing this fully needs a kernel
-  change (docs/design.md, "mmap after close"). Such a mapping can also
-  write after a read-only remount of dcfs (see "Remounting").
+  the next access and reads the disk). Until then every `stat` that reaches
+  dcfs reads the backing file's attributes as they are, but NFS clients,
+  which detect changes through ctime, are not told of a store and may serve
+  stale data. A mapping that is still writing when dcfs ends (a crash,
+  `SIGTERM`) keeps writing to the backing file through the dead mount: the
+  next start sees that the mount is still held, and does not cache the
+  files written in that run until it is gone (above). When dcfs is
+  unmounted or stopped by a signal, it asks the kernel of each file it knows
+  as written whether any program still has it open or mapped. If none has,
+  dcfs records the file as it stops, from memory, and the next start on the
+  same boot, over the same mount of the backing filesystem and with the old
+  dcfs mount gone, reads nothing of it. If one has, or dcfs keeps no
+  descriptor on the file (above), or the backing is an overlayfs, an
+  eCryptfs or a FUSE filesystem, that start
+  reads the file at its first access once the mapping is gone. Fixing this
+  fully needs a kernel change (docs/design.md, "mmap after close"). Such a
+  mapping can also write after a read-only remount of dcfs (see
+  "Remounting").
 - **Without passthrough, `sync(2)` and `DCFS_IOC_SYNC` may miss what a
   program wrote through a shared `mmap` it still holds, on every kernel.**
   They can return before those pages reach the backing filesystem, so a

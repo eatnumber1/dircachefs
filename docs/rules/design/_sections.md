@@ -1050,13 +1050,20 @@ changed since the backing filesystem was last synced. See
 foreign key, because a row may outlive its inode (recovery skips it) and
 must not vanish with it.
 
-`atime_only` (step 23.8, schema v6): 1 for a row that stands only for a
-regular file's access time, which the backing filesystem changes on its own
-reads (see [Access times](#access-times)): a last release's record that
-found the file read or changed, or a late close's that did, and this
-run's last release of a file kept for a dead connection. A mutation's phase 1
-sets it to 0. Recovery makes only such a row's attributes unknown
-(`RecoverDirty`); only rows with 0 make a sync point run.
+`reason` (schema v15; before it `atime_only`, step 23.8, schema v6):
+`atime` for a row that stands only for a regular file's access time, which
+the backing filesystem changes on its own reads (see
+[Access times](#access-times)): a last release's record that found the
+file read or changed, or a late close's that did, and this run's last
+release of a file kept for a dead connection; `store` for an unseen
+store's (row F3014: a written hold's late close, or the last `FORGET` of a
+written file whose row a sync point cleared); `mutation` otherwise, which
+a mutation's phase 1 sets whatever it was. Recovery makes an `atime` row's
+attributes unknown, a `store` row's attributes and `security.capability`
+(`RecoverDirty`). Only `mutation` rows make a sync point run, and `atime`
+rows once old. The row of a file kept for a dead connection makes none run
+while the connection lives (row F3020): no sync point clears it, so one run
+for it would wake the disk every expiry for nothing.
 
 ### `held_inodes`
 
@@ -1421,8 +1428,9 @@ released (phase 3), however often they are read meanwhile:
   unknown, which nothing reads as current, at the price of a write
   transaction per GETATTR (`formal/dcfs_atime.tla`, "Writable opens");
 - phase 3 of a SETATTR, FALLOCATE or COPY_FILE_RANGE of it whose phase 1
-  forgot no side-effect xattr (a change of times; or a size change,
-  fallocate or copy with `security.capability` held absent) records
+  forgot no side-effect xattr for it to read back (a change of times; or
+  a size change, fallocate or copy, whose `security.capability` is never
+  recorded while the file's written hold stands) records
   nothing and begins no transaction, for the same reason
   (`DirCacheFS::AttrChangePhase3`; `formal/dcfs_atime.tla`:
   `FSetRecordsNothing`: skipping only leaves records unknown, so no
@@ -1435,10 +1443,11 @@ released (phase 3), however often they are read meanwhile:
 
 `Flush` and `Fsync` record nothing: what they would record is stored
 unknown and read by nothing, since every reply reads the descriptor. The
-last writable `Release` reads the attributes from it, for the last
-`FORGET` to compare with, and reads `security.capability` back. The
-attributes stay unknown after it too, until the kernel's last `FORGET` of
-the file, since a `MAP_SHARED` mapping may outlive the open and store
+last writable `Release` reads the attributes only for the row's lifetime
+(a last link gone), records nothing, and reads no `security.capability`:
+nothing records either while the written hold stands. The attributes
+stay unknown after it too, until the kernel's last `FORGET` of the
+file, since a `MAP_SHARED` mapping may outlive the open and store
 unseen (plan step 26.40b: see
 [mmap after close](#mmap-after-close-held-fd-workaround)). A crash while
 the file is open leaves its attributes unknown, never the pre-write size
@@ -1527,7 +1536,7 @@ file", `formal/dcfs.tla`):
   changed the file while it was held, as for an open that reads nothing,
   `lsattr`'s), that is all: the row is what it was, durable or dirty for
   its own reason. Otherwise it marks the row
-  dirty with the reason `atime_only` (a mutation's row stays one) and
+  dirty with the reason `atime` (a mutation's row stays one) and
   touches the inode's fill guard, so that a sync point that began before
   keeps the row and a mutation in flight does not record attributes read
   before these reads. A power loss that keeps the record and loses the
@@ -1542,13 +1551,13 @@ file", `formal/dcfs.tla`):
   attributes stay unknown until the last `FORGET`, and there is no row to
   delete, so the record's transaction would change nothing
   (`HeldFillMarkCode` on a row already a mutation's).
-- An `atime_only` row does not make a sync point run (see there) until it
+- An `atime` row does not make a sync point run (see there) until it
   is older than the kernel's dirtytime expiry
   (`/proc/sys/vm/dirtytime_expire_seconds`, read at startup and on each
   change, 12 hours by default: `Context::dirty.atime_since`,
   `WritebackSettings::atime_expiry`), by which time the kernel writes access
   times back anyway.
-- Recovery after a crash makes an `atime_only` row's attributes unknown and
+- Recovery after a crash makes an `atime` row's attributes unknown and
   nothing else: its names, xattrs, symlink target and the listing it is in
   stay, and the start does not probe it (`RowsToRecover::accessed`). A
   read-mostly workload thus costs, after a crash, one `statx` per file read
@@ -1672,11 +1681,26 @@ file", `formal/dcfs.tla`):
     the commit that records the boot id, since no connection of an
     earlier boot lives (`AStartThatKeepsNoFileTracksNoConnection`,
     `AStartAfterARebootTracksNoConnection`).
-  - Known gaps. A program whose only hold is a writable shared mapping
-    whose descriptor is closed leaves no `held_inodes` row: the start sees
-    it only while its writable open's dirty row stands, so after a sync
-    point (a `SIGTERM` stop's included) a store through the mapping goes
-    unseen (row F3014; `destroy_open_file_test`'s `AMapping...` cases). A
+  - A program whose only hold is a writable shared mapping whose
+    descriptor is closed is seen by its file's written hold (row F3014: a
+    `held_inodes` row with `written` 1, from the writable open's phase 1
+    to the kernel's last `FORGET`), which no sync point and no stop ends:
+    the start keeps the file while a connection of the last run lives
+    (`destroy_open_file_test`'s `AMapping...IsKept` cases). With none
+    alive the late close ends each written hold reading nothing and, on
+    the same boot, marks its dirty row an unseen store's (`reason`
+    `store`: recovery forgets the attributes and `security.capability`;
+    it drives no sync point), in one transaction. A stop that leaves a
+    written hold is clean all the same: a mapping changes no name, not the
+    size, and no xattr but `security.capability`
+    (`kernel_facts_mapping_test`). So a start that trusts it carries every
+    other row and distrusts these files alone: each is read at its first
+    access. A start that recovers reads them again itself
+    (`RereadRecovered`), also one whose dirty row a sync point had cleared
+    (row F3056). Mostly there is none: the stop ends the written hold of
+    each file no mapping is left of (*The stop's proof*, under "mmap after
+    close").
+  - Known gaps. A
     poisoned cache's fresh database has no `held_mounts` rows, so files
     the dead mount still holds are not kept (row F1607). A lazy late
     close on the same boot, which would keep the `held_inodes` row past
@@ -1712,7 +1736,8 @@ it. The code marks each of its three parts with the comment
 set (`DirCacheFS::written_`), the descriptor held for each file in it
 (taken in `DirCacheFS::Release`), and the FORGET hook
 (`DirCacheFS::ReconcileWritten`, called from `Forget`, `ForgetMulti` and
-`Destroy`). The kernel change that makes it unnecessary is listed in
+`Destroy`'s `EndHoldsNothingCanStoreTo`).
+The kernel change that makes it unnecessary is listed in
 `docs/plan/README.md` ("Future work").
 
 **Why.** `mmap` of a passthrough file swaps the mapping's file to the
@@ -1723,10 +1748,12 @@ dcfs file, and the kernel sends RELEASE before `munmap`, while the mapping
 can still store. Stores through the mapping after it reach the backing
 file with no FUSE request at all and change its mtime, ctime and blocks
 (amendment 16), and `munmap` sends nothing either. Nothing tells dcfs
-whether a writable mapping exists (the backing inode's writer count is not
-readable from user space). The mapping's backing file does hold the dcfs file's
-*path* (`backing_file_open` takes a reference on its `user_path`), so the
-kernel cannot forget the dcfs inode while the mapping exists: its last
+when a writable mapping goes, and nothing cheap whether one is there: a
+write lease asks it (*The stop's proof*, below), but an open of another
+program waits while dcfs holds one, so dcfs asks only as it stops. The
+mapping's backing file does hold the dcfs file's *path*
+(`backing_file_open` takes a reference on its `user_path`), so the kernel
+cannot forget the dcfs inode while the mapping exists: its last
 `FORGET` comes after the last store, and it is the only later event dcfs
 sees. So every inode that had a writable open during this run is in
 `written_` until then, and while it is (plan step 26.40b,
@@ -1735,15 +1762,49 @@ as a writable open's do (every record of them marks them unknown:
 `Context::written`), every reply of them carries a zero attribute timeout
 (`DirCacheFS::AttrTimeoutFor`), and a stat reads the held descriptor below,
 recording nothing. The kernel thus never serves them from its cache, and
-dcfs never serves a record a store may have outdated. At the last `FORGET`
-(and at `DESTROY`, since the kernel sends no `FORGET`s at unmount) dcfs
-re-reads them (steps 23.1 and 23.6). If the fields a store changes (size,
-blocks, mtime, ctime) are what the last writable release read (kept in
-`written_`), nothing was stored since, and a fill records them. Otherwise
-they are recorded as a mutation records them: a phase 1
-(`BeginAttrChange`: unknown, durably dirty), then a refresh as a fill, so
-that a power loss before the next sync point cannot keep the new
-attributes and lose the stores. If the backing object has no link left
+dcfs never serves a record a store may have outdated; nor a present
+`security.capability`, which a mapping's `MADV_REMOVE` removes
+(`MayBePunched`). Its other xattrs no mapping changes, and the capability
+it can only remove (`kernel_facts_mapping_test`): so its last writer's
+release, a reader left or not, while the disk is up, reads its whole
+xattr set and records it in one transaction, a present capability left
+unknown, marked the record's own (`xattrs.recorded`; `RecordXattrSet`;
+`formal/dcfs_atime.tla`, `WriterCap`), and no xattr request after it
+reads the backing, but for a present capability's, before the last
+`FORGET` or after (row F3014; russ, 2026-12-22: "we should be optimizing
+on minimizing spinups"). The read is made once: a later last release that
+finds the set recorded whole (no name unknown but a capability the record
+itself kept unknown: `XattrsRecordedWhole`) reads nothing, nor does the
+release of a file kept for a dead connection (no fill records then) or of
+a relinked object not yet settled (no model with mappings has a relink);
+a record that failed leaves the set unknown, and the next last release
+reads it again. Each such file has a written hold
+(`held_inodes.written`) until then, for a crash or a stop (see "Access
+times"). One rule says when a capability may be recorded
+(`MayRecordCapability`): of a file that may be mapped, only an absent one,
+and only while the file is open for writing (that release counts) or at a
+mutation's phase 3, where a dirty row that no sync point clears too early
+covers it (`AbsentCapFillable`). A getxattr, a listxattr or a reader's last
+release after the last writer's may see what a punch took in memory only,
+and a power loss gives back: they leave the capability unknown. At the last
+`FORGET` dcfs re-reads the attributes
+(steps 23.1 and 23.6), and no xattr (an xattr read may need the disk where
+the `statx` below does not), and records them in one transaction per batch,
+which ends each written hold; the `FORGET` is a guard event. A row a sync
+point cleared since the open is marked an unseen store's in the same
+transaction, so that a power loss before the next sync point cannot keep
+the new attributes and lose the stores; a start after a reboot or a remount
+then reads the file again. Not a file that reads as the last release read
+it (mode, size, blocks, the three times: `WrittenFiles::StoreFields`) and
+whose capability is recorded absent: it is what the sync point made
+durable. (On a coarse clock a store, or a punch over a hole, in the tick of
+that release's read moves none of the six. The store then changes nothing
+dcfs records; the punch removes a capability, which is why one that was
+present asks for the mark: `formal/dcfs_atime.tla`, `ForgetMarks`;
+`known_bugs/forget_trusts_store_fields`.) The kernel sends no `FORGET`s
+at unmount: `DESTROY` ends the same way the written hold of each file that
+no program can store to any more (*The stop's proof*, below), and leaves
+the others, unread, for the next start. If the backing object has no link left
 (removed behind dcfs's back since), the row goes. A removed object leaves
 `written_` (its row is gone) but may still be mapped: dcfs answers it from
 its held descriptor, and with a zero timeout too.
@@ -1773,25 +1834,80 @@ limits:
   it has handed out (F1549): without a
   cap, enough cached written files would make every one of them fail with
   `EMFILE`. A file written beyond the cap holds none, and neither does one
-  whose descriptor cannot be opened (`EMFILE`): its reconciliation is the
-  phase 1 alone (its attributes unknown, no I/O), and the next access
-  re-reads them. A `FORGET` gives its descriptor's place back.
+  whose descriptor cannot be opened (`EMFILE`): its last `FORGET` reads
+  nothing and leaves its attributes unknown, its row marked an unseen
+  store's, and the next access re-reads them; a stop leaves it held. A
+  `FORGET` gives its descriptor's place back.
 - A file whose last link dcfs removes leaves the set at once
   (`RetireRemoved`) and its held descriptor is closed; if the kernel still
   holds the nodeid, the removed record's descriptor keeps the space
   allocated until the last `FORGET`, as the kernel's own reference would
   on a local filesystem. One unlinked behind dcfs's back stays allocated
   until its `FORGET` too.
-- The files one `FORGET` batch (`FORGET_MULTI`) lets go of, and those
-  `DESTROY` reconciles in batches of 4,096, share one phase 1 for every
-  file that needs one (changed attributes, or no held descriptor): one
-  durable transaction per batch, not one per file.
-- `DESTROY` reconciles every file left in the set: one `statx` through a
-  held descriptor each, no disk. Measured (`destroy_test`, review M2):
-  with 100,000 written files cached, SIGTERM to exit took 4.8 s, the
-  final sync point and checkpoint included, and dcfs held 100,010
-  descriptors; the test bounds it at 60 s. It only delays the daemon's
-  exit, never `umount(2)`.
+- The files one `FORGET` batch (`FORGET_MULTI`) lets go of, and those a
+  stop ends, are recorded in one transaction, not one per file.
+
+**The stop's proof** (row F3038; russ, 2026-12-22: "Hold the mapping fix
+until the stop-time proof exists. I do not accept this as a necessary
+spinup."). Any stop, by an unmount or by a signal, may end a file's written
+hold if no program can store to the file any more. dcfs asks the kernel so
+of each file (`NoOpenFileLeft`, `dcfs/backing.h`): it opens the backing file
+for reading, through the descriptor it holds, and asks for a write lease
+(`fcntl(2)`, `F_SETLEASE`), which the kernel grants only if that is the
+file's one open file. A mapping counts, as it keeps the file it was made
+from open, and a passthrough mapping's is the backing file itself, whatever
+the mapping's protection and wherever its mount is by then
+(`kernel_facts_lease_test`, on each tested kernel over ext4, xfs and
+btrfs). The invariant is the order (`DirCacheFS::EndHoldsNothingCanStoreTo`;
+`formal/dcfs_steps.tla`, `StopEndsHold`;
+`known_bugs/stop_ends_live_holds`): first the connection ends, so that no
+new open comes through dcfs; then the lease, which finds no open left; so
+the `statx` after it, through the held descriptor, reads what the file stays
+at; then the record, as the last `FORGET`'s, and the end of the hold, one
+transaction for all files. The open, the lease and the `statx` read memory
+only, and there is no xattr call, so the stop makes no request to the
+backing device. (ext4 does write its superblock at the first open of a
+regular file after a mount; a file dcfs wrote was opened before.) The next
+start on the same boot and mount trusts the rows and reads nothing
+(`stop_proof_test`; the spin-up ratchet's `walk-after-umount-start` and
+`walk-after-same-mount-start`).
+
+- Over a stacking filesystem the question is not asked, and every written
+  file stays held (`DirCacheFS::Options::backing_stack_depth`, unless it is
+  known to be 0). overlayfs's own `mmap` puts the file below in the mapping
+  (`fs/overlayfs/file.c:ovl_mmap`, `fs/backing-file.c:backing_file_mmap`),
+  so the overlayfs file dcfs would ask about counts as closed while the
+  mapping still stores (`kernel_facts_lease_test`). There a mapping also
+  need not keep the dead connection alive: before the kernel gave a backing
+  file the first file's path (`file_user_path`; 6.18 has it, 6.12 does not),
+  the file below holds the overlayfs path and nothing of dcfs's, so on 6.12
+  the kernel may forget the dcfs file, and a dead mount go, while the
+  mapping lives, and the hold ends too early. overlayfs as SOURCE is not
+  decided yet (rows F323, F630).
+- With no stacking the kernel may refuse the lease of a file nothing can
+  store to, never grant it for one something can: a program that reads the
+  file, a
+  filesystem without leases, `fs.leases-enable` 0, a program that has just
+  ended with the file mapped while another reads its `/proc/PID/status`
+  (`fs/proc/array.c:proc_pid_status`). Such a file stays held, as
+  does one with no descriptor (past the cap) or with an open whose `RELEASE`
+  never came, and the next start distrusts it.
+- The answer rests on the inode's two counts of open files, for writing
+  (`i_writecount`) and for reading alone (`i_readcount`). The kernel keeps
+  the second whenever it has file locking (`CONFIG_FILE_LOCKING`) since Linux
+  5.3 (387e3746d01c, "locks: eliminate false positive conflicts for write
+  lease"), so on every kernel dcfs supports (6.12 and later). A kernel built
+  without file locking has no leases and answers `EINVAL`
+  (`include/linux/filelock.h:fcntl_setlease`): every file then stays held.
+- A write lease asks for more than "no writer": also that nobody reads. So
+  the access time dcfs records is final too.
+- A lease lasts for one call of the stop, one file at a time (its descriptor
+  is closed at once). A program that opens the backing file in that moment,
+  even for reading, waits until it is given up, an instant later, or gets
+  `EWOULDBLOCK` with `O_NONBLOCK`. That is acceptable since only a program
+  that goes behind dcfs opens it, which dcfs assumes there is none of (README,
+  "Limitations"). dcfs would then be told by a signal that ends a process by
+  default (`SIGIO`), so it asks for one that does not (`F_SETSIG`).
 
 **What is still not covered.**
 
@@ -1801,15 +1917,15 @@ limits:
   held descriptor (no disk), or past the cap a refresh by handle. Before
   26.40b these were served from the kernel's cache, and stale after a
   store through a mapping until the inode was evicted.
-- A mapping still live at unmount. As root, libfuse's
-  `fuse_kern_unmount` closes `/dev/fuse` (which aborts the connection) and
-  then unmounts lazily, so a process's passthrough mapping keeps storing to
-  the backing file after dcfs has stopped. `DESTROY` reconciles what was
-  stored by then, `FinishRun` records a clean shutdown, and the next run
-  serves the attributes as of `DESTROY` with nothing to tell it otherwise.
-  (`DESTROY` also cannot wait for the mapping: the kernel sends it only for
-  fuseblk mounts, and dcfs runs it at the session's end,
-  `SessionLoop::Finish`.)
+- A file whose mapping outlives the run: it stays held, and the start after
+  the mapping has gone reads it at its first access. A crash of the daemon
+  asks nothing, so its start reads again each file written in the run that
+  the kernel had not forgotten.
+- A stop whose question is not free. With an IMA policy that measures the
+  files root reads (`ima_policy=tcb`) the open for reading may hash the
+  file, from the disk if it is not in memory
+  (`security/integrity/ima/ima_main.c:ima_file_check`), and a program that
+  listens for `FAN_OPEN_PERM` delays it until it answers.
 
 **When to remove it.** The fix belongs in the kernel: a passthrough
 mapping should keep the FUSE file referenced, so that RELEASE follows
@@ -2892,7 +3008,10 @@ contents bypass the cache.
   2026-12-14, to drop the read-back "after checking passthrough paths";
   the check found the nfsd path, and Product ruled the same day to keep it
   for a present or unknown capability and drop it for an absent one.
-  LSM relabeling and EVM/IMA rewrites are not covered.
+  LSM relabeling and EVM/IMA rewrites are not covered, among them IMA
+  appraisal's rewrite of `security.ima` at a written file's last writer
+  close, which comes after its last release's read of the set (see "mmap
+  after close"): the recorded value would be stale.
 
 ## File names are bytes
 

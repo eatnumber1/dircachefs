@@ -76,8 +76,9 @@ The checking build (`//dcfs:main_static_checked`, linking
   0, and a dentry is `refused` only with its stub and a stub's dentry is
   `refused` or `unknown` (`tri-state`); only the root has FUSE generation
   0 (`identity`); an inode in `Context::dirty.durable` has
-  its dirty row, `dirty.any` false means no row that is not `atime_only`
-  and `dirty.atime` false no `atime_only` row (`dirty-set`); an inode with
+  its dirty row, `dirty.any` false means no `mutation` row but those of the
+  files kept for a dead connection (`Context::dead_held`) and
+  `dirty.atime` false no `atime` row (`dirty-set`); an inode with
   an open backing file has its attributes unknown unless it is a removed
   object (`held-unknown`, `formal/dcfs.tla`'s `HeldUnknown`); a copy of
   attributes is only in a `held_inodes` row, of an inode with a row and

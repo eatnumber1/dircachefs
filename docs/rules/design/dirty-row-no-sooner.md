@@ -34,7 +34,7 @@ agreed to it.
   0, the kernel's periodic writeback off, dcfs runs no periodic sync point
   (russ, 2026-12-18: "No periodic sync"), only one a due row drives, at
   most once an expiry. Row F1062 holds russ's words of 2026-11-15.
-- **An access time on a `lazytime` mount** (an `atime_only` row) waits for
+- **An access time on a `lazytime` mount** (an `atime` row) waits for
   the dirtytime expiry (`dirtytime_expire_seconds`; at 0 every such row is
   due at once, as the kernel's next periodic flush then writes back every
   lazytime inode, `fs/fs-writeback.c:queue_io`, Linux v7.3-rc7), which

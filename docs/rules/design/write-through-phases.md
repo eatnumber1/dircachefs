@@ -43,7 +43,6 @@ WAL. The phase 1 of each mutation kind is one named function:
 | rename (incl. `RENAME_NOREPLACE`, `RENAME_EXCHANGE`) | both names unknown; attributes of both parents, the source and any replaced target unknown | all of those |
 | link | the new name unknown; new parent's and source's attributes unknown | new parent, source |
 | setattr, writable open, fallback write, fallocate, copy_file_range (its destination), an ioctl that sets flags | attributes unknown; side-effect xattrs unknown; an explicit access time on a directory or symlink also drops its cached stamp (`BeginAtimeSet`) | the inode |
-| a written file's attributes reconciled (its last `FORGET`, or `DESTROY`) | attributes unknown (`BeginAttrChanges`) | each such inode |
 | setxattr, removexattr | that one xattr name unknown; attributes unknown (ctime changes) | the inode |
 
 **The fast path.** If every inode a phase 1 names is already durably

@@ -128,7 +128,7 @@ file's entry lost after the file's fsync under Ferrite's ext4 model), and
 an fsync costs the backing fsync and at most one fsync of the cache's WAL
 (`syscall_budgets.txt`'s `fsync` and `fsync-clean`).
 
-An `atime_only` row does not make a sync point run on its own until it is
+An `atime` row does not make a sync point run on its own until it is
 older than the kernel's dirtytime expiry: the sync point's `syncfs` would
 force the backing filesystem's lazy write-back of access times, which an
 operator who mounts it `lazytime` deferred on purpose (the kernel writes
