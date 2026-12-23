@@ -19,8 +19,8 @@ unsafe_buffer_usage pragma.
 
 <!-- background -->
 
-**-Wunsafe-buffer-usage is on, and the one place it is silenced is
-`dcfs/span_of.h`.** russ, 2026-12-22, asked whether the exemption may be
+**-Wunsafe-buffer-usage goes on with -Weverything (step 7.3), and the one
+place that silences it is `dcfs/span_of.h`.** russ, 2026-12-22, asked whether the exemption may be
 used for turning a pointer and a count into a span and nowhere else:
 "Yes, using a factory function like your example." The factory is for a
 pointer and a count we are given (main's argv, a buffer the kernel or libc

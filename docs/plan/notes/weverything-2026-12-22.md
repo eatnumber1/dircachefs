@@ -464,27 +464,16 @@ says which flag and which text and exits 2 before anything is made or
 mounted (tools/dcfs_bench_args_test.cc), and a delay that does not fit an
 int is refused instead of cast.
 
-The edges (no pragma added; russ chooses the form). Each is a place where
-a kernel buffer, argv or envp gives a pointer without a length:
-
-- argv, as `std::vector<std::string_view> args(argv, argv + argc);` (the
-  warning is the pointer arithmetic): tools/buildbuddy_log_main.cc,
-  ci_kernel_key_main.cc, shard.cc (`all`), stage_probe_test.cc,
-  test_needs_fit.cc, trim_disk_cache_main.cc, unchanged_lines_main.cc.
-  tools/noisy_verdicts_main.cc reads `argv[1]` twice and was left as it
-  is (a changed line there would need a test of its usage branch).
-- envp: tools/gated_files_main.cc, `for (; *envp != nullptr; ++envp)` in
-  `Env`; `dcfs::ReadEnvironment` would remove it but fails differently.
-- bench/dcfs_bench.cc: `argv[i]` in `ParseBenchFlags` and main (20 sites):
-  `benchmark::Initialize(&argc, argv)` needs the `char **` and the removal
-  of the flags this file owns rewrites it in place.
-- The getdents64 record walk, a cast of `buf.data() + pos` to
-  `linux_dirent64`: bench/dcfs_bench.cc (ForEachEntry),
-  dcfs/testonly/files.h, tools/stage.cc, tools/trim_disk_cache.cc (the same
-  loop four times; one helper in dcfs/testonly would make it one edge).
-- bench/dm_delay.cc: the device-mapper ioctl buffer: the cast of
-  `buf.data()` to `dm_ioctl`, `buf.data() + io->data_start`, `spec + 1`, and
-  the span made over `io` to zero it in `Init`.
+The edges, settled (russ, 2026-12-22: "Yes, using a factory function like
+your example"): `dcfs::SpanOf(pointer, count)` in dcfs/span_of.h is the one
+place with the unsafe_buffer_usage pragma (`unsafe_buffer_pragma` in
+repo_shape.py refuses it anywhere else). main of dcfs_bench and of seven
+tools makes its argv span with it. The getdents64 walk is one function,
+`ForEachDirentName` in dcfs/dirents.h, over `Load` of the record's fields
+(five copies gone). gated_files reads `ReadEnvironment` instead of walking
+envp. bench/dm_delay.cc keeps the ioctl in a struct (`DmBuffer`) and writes
+the target spec with `Store`. dcfs/ is not converted yet (dcfs/backing.cc
+has a walk of its own, and the raw pointers of its callers).
 
 Diff coverage (`//tools/diff_coverage:check`, against the base of the
 branch): none uncovered after listing in docs/coverage.md the changed

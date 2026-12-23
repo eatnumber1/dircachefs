@@ -288,6 +288,14 @@ add its row here.
 | `tools/banned_symbols_fixture.cc` | `(no coverage record)` | the fixture is linked, never run: banned_symbols_self_check_test reads its symbols, and no instrumented binary contains it |
 | `tools/repro_date_fixture.cc` | `(no coverage record)` | the fixture is built twice by repro_compare_self_check_test and the two outputs compared; the coverage report has no record of it |
 | `tools/testutil.c` | `(no coverage record)` | the guest helper of the QEMU tests (waitexit, fhtest and the rest link it), run in guests; this host coverage run does not include them |
+| `tools/style_matchers/char_pointer_string_bad.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/char_pointer_string_exempt.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_DEV_CREATE>(control, &buffer.io),` | the false side is the ioctl of the device-mapper control failing, which a guest with the control node does not do; the failure prints its step and returns an empty name |
+| `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_TABLE_LOAD>(control, &buffer.io),` | as DM_DEV_CREATE: a failing ioctl of the control is not made by the bench guests |
+| `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_DEV_SUSPEND>(control, &buffer.io),` | as DM_DEV_CREATE: a failing ioctl of the control is not made by the bench guests |
+| `tools/gated_files_main.cc` | `return found == environment.end() ? "" : found->second;` | the glue of gated_files_tool, run by `bazel run` and by the history gate, not by a test: the name is missing from the environment only when BUILD_WORKSPACE_DIRECTORY is, outside bazel run, and the lookup is two map operations |
+| `tools/gated_files_main.cc` | `if (auto read = dcfs::ReadEnvironment(); read.ok()) {` | the glue of gated_files_tool: /proc/self/environ unreadable does not happen on a Linux that has /proc, and an empty environment is what the tool already does without it |
+| `tools/gated_files_main.cc` | `args.workspace = Env(environment, "BUILD_WORKSPACE_DIRECTORY");` | the glue of gated_files_tool: no test runs the binary without --workspace; gated_files_test covers the library it calls |
 
 ## Known coverage artifacts
 
