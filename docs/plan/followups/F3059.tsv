@@ -1,0 +1,1 @@
+F3059	2026-12-23	Product	later	After a cache write that failed, a written file whose held_inodes row is missing gets an ordinary open's row at its next read-only open (HoldInode), not a written one: the next start reads that file once more, never trusts it wrongly. Fix: HoldInode asks written_ which kind to write; a unit test with the failed write.	open
