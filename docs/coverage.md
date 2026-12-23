@@ -291,6 +291,7 @@ add its row here.
 | `tools/testutil.c` | `(no coverage record)` | the guest helper of the QEMU tests (waitexit, fhtest and the rest link it), run in guests; this host coverage run does not include them |
 | `tools/style_matchers/char_pointer_string_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/char_pointer_string_exempt.cc` | `(no coverage record)` | the fixture is input of clang-tidy in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `bench/dm_delay.cc` | `if (fd.ok()) return *std::move(fd);` | the false side is the control node missing, where devtmpfs made none and OpenControl makes it from /proc/misc: the bench guests run on a kernel whose devtmpfs makes it, and no test removes it |
 | `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_DEV_CREATE>(control, &buffer.io),` | the false side is the ioctl of the device-mapper control failing, which a guest with the control node does not do; the failure prints its step and returns an empty name |
 | `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_TABLE_LOAD>(control, &buffer.io),` | as DM_DEV_CREATE: a failing ioctl of the control is not made by the bench guests |
 | `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_DEV_SUSPEND>(control, &buffer.io),` | as DM_DEV_CREATE: a failing ioctl of the control is not made by the bench guests |
@@ -301,6 +302,15 @@ add its row here.
 | `tools/style_matchers/switch_exhaustive_good.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/kept_element_address_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/kept_element_address_good.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/testutil.c` | `if (map == MAP_FAILED) {` | the guest helper (mmapread): mmap(2) of a regular file, read-only and private, does not fail there, and no test makes it fail |
+| `tools/testutil.c` | `if (munmap(map, 4096) == -1) {` | the guest helper (mmapread): munmap(2) of the mapping it just made does not fail, and no test makes it fail |
+| `tools/ci_test_driver_main.cc` | `if (environment.ok()) {` | /proc/self/environ of the process unreadable: the driver ends with that error before it runs a job (it says which job); no test can make a process's own environment unreadable |
+| `tools/ci_test_driver_main.cc` | `if (started.ok()) started = dcfs::CiEnterWorkspace(variables);` | the false side is the unreadable environment of the line above, which ends the driver with its error; no test can make it so |
+| `tools/install_hooks.cc` | `std::string_view option = args.size() > 1 ? args[1] : "";` | the form with no option installs into the checkout it is run in: only githooks_test.py (Python, not instrumented) runs it, the instrumented tests run `--guard-main` and the usage errors |
+| `tools/install_hooks.cc` | `if (args.size() > 2 \|\| (!option.empty() && option != "--guard-main")) {` | the false side of `!option.empty()` is the form with no option, which installs into the checkout it is run in: only githooks_test.py (Python, not instrumented) runs it; the instrumented tests run `--guard-main` and the usage errors |
+| `tools/install_hooks.cc` | `if (absl::IsNotFound(removed)) removed = absl::OkStatus();` | the old history_gate.sh is absent in every test; one that exists and cannot be removed (unlink fails other than NotFound) needs a hooks directory the test cannot make unremovable as root |
+| `tools/install_hooks.cc` | `RETURN_IF_ERROR(removed);` | the error of an unlink that fails other than NotFound: as the line above |
+| `tools/weakens_lists.cc` | `if (!entry.has_value() \|\| entry->key.empty()) {` | no kind of expectation file gives an entry with an empty key once the whitespace of its line is stripped; the guard is for a kind that would |
 
 ## Known coverage artifacts
 

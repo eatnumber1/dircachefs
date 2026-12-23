@@ -23,18 +23,10 @@ void Passes(benchmark::State &state) {
 }
 
 void Fails(benchmark::State &state) {
-  for (auto _ : state) {
-    state.SkipWithError("the operation failed");
-    return;
-  }
+  state.SkipWithError("the operation failed");
 }
 
-void Skips(benchmark::State &state) {
-  for (auto _ : state) {
-    state.SkipWithMessage("not run here");
-    return;
-  }
-}
+void Skips(benchmark::State &state) { state.SkipWithMessage("not run here"); }
 
 // chosen: a resident set above none.
 constexpr uint64_t kSomeBytes = 4096;

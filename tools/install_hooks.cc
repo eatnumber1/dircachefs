@@ -12,6 +12,8 @@
 // GIT_COMMON_DIR/dcfs-hooks, in every checkout it installs the hooks in, and
 // that runs the weakens_tool and grows_tool put beside it.
 
+#include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,6 +24,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
@@ -96,7 +99,8 @@ absl::Status Install(std::string_view path, bool guard_main,
   // whoever types its old path.
   absl::Status removed =
       syscalls::unlink(absl::StrCat(hooks, "/history_gate.sh"));
-  if (!removed.ok() && !absl::IsNotFound(removed)) return removed;
+  if (absl::IsNotFound(removed)) removed = absl::OkStatus();
+  RETURN_IF_ERROR(removed);
   RETURN_IF_ERROR(Run(path, {"git", "config", "--local", "--type=bool",
                              "dcfs.guardMain", "true"}));
   // pack-refs (which `git gc` runs) prunes main's loose ref in a transaction
@@ -112,8 +116,11 @@ absl::Status Install(std::string_view path, bool guard_main,
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  std::string_view option = argc > 1 ? argv[1] : "";
-  if (argc > 2 || (!option.empty() && option != "--guard-main")) {
+  // The one place argv gets a length (dcfs/span_of.h).
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
+  std::string_view option = args.size() > 1 ? args[1] : "";
+  if (args.size() > 2 || (!option.empty() && option != "--guard-main")) {
     absl::FPrintF(stderr, "%s", kUsage);
     return 2;
   }

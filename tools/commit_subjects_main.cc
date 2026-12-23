@@ -21,6 +21,8 @@
 // Merge commits of a RANGE are skipped. Exit status 1 names every offending
 // commit by hash and subject, 2 is a usage error or a git that could not run.
 
+#include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -34,6 +36,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "tools/commit_subjects.h"
@@ -49,8 +52,8 @@ constexpr char kUsage[] =
     " --stdin-messages | --commit-msg\n";
 // The arguments of a run (the program's own name counts): the range or the
 // mode, and with `--workspace=DIR` before it.
-constexpr int kWithRange = 2;
-constexpr int kWithWorkspace = 3;
+constexpr size_t kWithRange = 2;
+constexpr size_t kWithWorkspace = 3;
 // A usage error, or a git that could not run: no verdict.
 constexpr int kNoVerdict = 2;
 // The id git writes for no commit (git-rev-parse(1): all zeros).
@@ -129,16 +132,17 @@ absl::StatusOr<int> Run(std::string_view mode, std::string_view path) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
+  // The one place argv gets a length (dcfs/span_of.h).
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   // The tool's `--workspace=DIR` first (the history gate runs it from the
   // runfiles of Bazel's script, which is not the checkout).
   std::string_view workspace;
-  if (argc == kWithWorkspace &&
-      std::string_view(argv[1]).starts_with("--workspace=")) {
-    workspace = std::string_view(argv[1]).substr(sizeof("--workspace=") - 1);
-    argv[1] = argv[2];
-    --argc;
+  if (args.size() == kWithWorkspace && args[1].starts_with("--workspace=")) {
+    workspace = args[1].substr(sizeof("--workspace=") - 1);
+    args.erase(args.begin() + 1);
   }
-  if (argc != kWithRange) {
+  if (args.size() != kWithRange) {
     absl::FPrintF(stderr, "%s", kUsage);
     return kNoVerdict;
   }
@@ -158,7 +162,7 @@ int main(int argc, char **argv) {
       return kNoVerdict;
     }
   }
-  absl::StatusOr<int> status = Run(argv[1], (*environment)["PATH"]);
+  absl::StatusOr<int> status = Run(args[1], (*environment)["PATH"]);
   if (!status.ok()) {
     absl::FPrintF(stderr, "commit_subjects: %s\n", status.status().ToString());
     return kNoVerdict;

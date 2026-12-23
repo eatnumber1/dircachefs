@@ -713,7 +713,7 @@ void ReadCommandLine(const simdjson::dom::object &line, EventsRead &read) {
     return;
   }
   read.command_line = true;
-  for (const simdjson::dom::element &element : sections) {
+  for (simdjson::dom::element element : sections) {
     simdjson::dom::object section;
     std::string_view name;
     simdjson::dom::array options;
@@ -723,7 +723,7 @@ void ReadCommandLine(const simdjson::dom::object &line, EventsRead &read) {
         section["optionList"]["option"].get(options) != simdjson::SUCCESS) {
       continue;
     }
-    for (const simdjson::dom::element &option : options) {
+    for (simdjson::dom::element option : options) {
       ReadFilterOption(option, read);
     }
   }
@@ -738,7 +738,7 @@ void ReadConfigured(const simdjson::dom::object &body, std::string_view label,
   test.size = absl::AsciiStrToLower(size);
   simdjson::dom::array tags;
   if (body["tag"].get(tags) != simdjson::SUCCESS) return;
-  for (const simdjson::dom::element &element : tags) {
+  for (simdjson::dom::element element : tags) {
     std::string_view tag;
     if (element.get(tag) == simdjson::SUCCESS) test.tags.emplace_back(tag);
   }

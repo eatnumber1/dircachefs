@@ -12,6 +12,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -110,6 +111,19 @@ class CommitSubjectsTest : public ::testing::Test {
   std::string script_;
   std::string work_;
 };
+
+// No argument, or three of which the first is not `--workspace=DIR`, is a
+// usage error (2), not a range.
+TEST_F(CommitSubjectsTest, AWrongNumberOfArgumentsIsAUsageError) {
+  for (const std::vector<std::string> &args :
+       {std::vector<std::string>{}, std::vector<std::string>{"a", "b"},
+        std::vector<std::string>{"--workspace=x", "a", "b"}}) {
+    absl::StatusOr<ScriptOutcome> run = RunScript(script_, args);
+    ASSERT_THAT(run, IsOk());
+    EXPECT_EQ(run->exit_code, 2) << absl::StrJoin(args, " ");
+    EXPECT_THAT(run->output, HasSubstr("usage: commit_subjects"));
+  }
+}
 
 // The commit-msg hook's mode: the message checks, then the tools of the
 // history gate (none is installed where this runs, so they are named).

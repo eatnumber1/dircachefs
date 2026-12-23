@@ -101,7 +101,7 @@ std::optional<ListRow> ReadRow(const ShrinkMarker &marker,
     return std::nullopt;
   }
   std::vector<std::string_view> rest;
-  for (int at = 1; at < marker.key_fields; ++at) {
+  for (size_t at = 1; std::cmp_less(at, marker.key_fields); ++at) {
     rest.push_back(absl::StripAsciiWhitespace(fields[at]));
   }
   row.rest = absl::StrJoin(rest, "|");
@@ -493,12 +493,15 @@ std::optional<RussCitation> ParseRussCitation(std::string_view reason) {
   if (date.size() != kDateLength) return std::nullopt;
   for (std::size_t at = 0; at < kDateLength; ++at) {
     bool dash = at == kFirstDash || at == kSecondDash;
-    if (dash ? date[at] != '-' : !absl::ascii_isdigit(date[at])) {
+    if (dash ? date[at] != '-'
+             : !absl::ascii_isdigit(static_cast<unsigned char>(date[at]))) {
       return std::nullopt;
     }
   }
   if (!absl::ConsumePrefix(&row, "F") || row.empty() ||
-      !absl::c_all_of(row, [](char c) { return absl::ascii_isdigit(c); })) {
+      !absl::c_all_of(row, [](char c) {
+        return absl::ascii_isdigit(static_cast<unsigned char>(c));
+      })) {
     return std::nullopt;
   }
   return RussCitation{.date = std::string(date), .row = absl::StrCat("F", row)};

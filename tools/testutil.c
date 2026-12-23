@@ -702,6 +702,7 @@ static int cmd_catnoatime(const char *path) {
 }
 
 static int cmd_mmapread(const char *path) {
+  void *map;
   volatile char *p;
   char c;
   int fd = open(path, O_RDONLY);
@@ -710,8 +711,8 @@ static int cmd_mmapread(const char *path) {
     print_err(errno);
     return 1;
   }
-  p = mmap(NULL, 4096, PROT_READ, MAP_PRIVATE, fd, 0);
-  if (p == MAP_FAILED) {
+  map = mmap(NULL, 4096, PROT_READ, MAP_PRIVATE, fd, 0);
+  if (map == MAP_FAILED) {
     print_err(errno);
     return 1;
   }
@@ -719,8 +720,9 @@ static int cmd_mmapread(const char *path) {
     print_err(errno);
     return 1;
   }
+  p = map;
   c = p[0];
-  if (munmap((void *)p, 4096) == -1) {
+  if (munmap(map, 4096) == -1) {
     print_err(errno);
     return 1;
   }
@@ -2071,6 +2073,7 @@ static int cmp_bytes(const void *a, const void *b) {
 /* The entries of a directory (not "." / ".."), sorted by bytes. */
 struct dlist {
   struct bytes *e;
+  char **names; /* the same bytes as e[].p, unsorted: what is freed */
   size_t n;
   int dot, dotdot;
   int err;
@@ -2079,12 +2082,13 @@ struct dlist {
 static void dlist_free(struct dlist *l) {
   size_t i;
 
-  for (i = 0; i < l->n; i++) free((void *)l->e[i].p);
+  for (i = 0; i < l->n; i++) free(l->names[i]);
+  free(l->names);
   free(l->e);
 }
 
 static struct dlist dlist_read(const char *path) {
-  struct dlist l = {NULL, 0, 0, 0, 0};
+  struct dlist l = {NULL, NULL, 0, 0, 0, 0};
   DIR *d = opendir(path);
   struct dirent *de;
   size_t cap = 0;
@@ -2107,8 +2111,10 @@ static struct dlist dlist_read(const char *path) {
     if (l.n == cap) {
       cap = cap ? 2 * cap : 64;
       l.e = realloc(l.e, cap * sizeof(*l.e));
+      l.names = realloc(l.names, cap * sizeof(*l.names));
     }
-    l.e[l.n].p = memcpy(malloc(n + 1), de->d_name, n + 1);
+    l.names[l.n] = memcpy(malloc(n + 1), de->d_name, n + 1);
+    l.e[l.n].p = l.names[l.n];
     l.e[l.n++].n = n;
   }
   closedir(d);

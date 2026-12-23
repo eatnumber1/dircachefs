@@ -20,6 +20,8 @@
 // macros to this C header (docs/style.md, "A POSIX macro").
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
+
+#include <span>
 // SIGTERM, SIGINT, SIGHUP and SIGKILL: misc-include-cleaner attributes them to
 // this C header.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the names are defined here.
@@ -41,6 +43,7 @@
 #include "absl/strings/str_join.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -163,7 +166,9 @@ int main(int argc, char **argv) {
     absl::FPrintF(stderr, "%s\n", environment.status().ToString());
     return kNoVerdict;
   }
-  std::vector<std::string> args(argv, argv + argc);
+  // The one place argv gets a length (dcfs/span_of.h).
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string> args(argv_span.begin(), argv_span.end());
   std::string_view full = args.front();
   std::string_view name = full.substr(full.rfind('/') + 1);
   if (name == "check") return DiffCoverageCheck(*environment, args);

@@ -7,13 +7,18 @@
 // usage.
 #include <fcntl.h>
 
+#include <cstddef>
+#include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "tools/weakens_input_keys_gen.h"
@@ -34,12 +39,15 @@ absl::StatusOr<std::string> SourceOf(const std::string &path) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  constexpr int kArguments = 2;  // the program and the table
-  if (argc != kArguments) {
+  // The one place argv gets a length (dcfs/span_of.h).
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
+  constexpr size_t kArguments = 2;  // the program and the table
+  if (args.size() != kArguments) {
     absl::FPrintF(stderr, "usage: weakens_input_keys_gen TABLE\n");
     return 2;
   }
-  absl::StatusOr<std::string> source = SourceOf(argv[1]);
+  absl::StatusOr<std::string> source = SourceOf(std::string(args[1]));
   if (!source.ok()) {
     absl::FPrintF(stderr, "weakens_input_keys_gen: %s\n",
                   source.status().ToString());

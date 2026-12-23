@@ -1030,6 +1030,7 @@ cc_binary(
     deps = [
         ":environment",
         ":process_runner",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -1162,6 +1163,7 @@ cc_binary(
         ":process_runner",
         ":refusal",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/status:status_macros",
@@ -1274,6 +1276,7 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "//dcfs:span_of",
     ],
 )
 
@@ -1560,6 +1563,7 @@ cc_binary(
         ":unchanged_lines_lib",
         ":weakens_lines",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/algorithm:container",
@@ -1592,6 +1596,7 @@ cc_binary(
     deps = [
         ":environment",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
@@ -1858,10 +1863,13 @@ cc_binary(
     deps = [
         ":ci_system_host",
         ":ci_driver",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
+        "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        ":environment",
     ],
 )
 
@@ -1880,10 +1888,13 @@ cc_binary(
     deps = [
         ":ci_system_host",
         ":ci_driver",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
+        "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        ":environment",
     ],
 )
 
@@ -3975,6 +3986,7 @@ cc_binary(
     srcs = ["weakens_input_keys_gen_main.cc"],
     deps = [
         ":weakens_input_keys_gen_lib",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/status",
@@ -4027,6 +4039,7 @@ cc_binary(
     linkstatic = True,
     deps = [
         ":weakens_input_keys_gen_lib",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/status",
@@ -4187,6 +4200,7 @@ qemu_cc_test(
     deps = [
         ":process_runner",
         ":command_runner",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
@@ -4371,6 +4385,7 @@ qemu_cc_test(
         ":command_runner",
         ":process_runner",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -4638,6 +4653,7 @@ qemu_cc_test(
         ":trace_validate",
         "//dcfs:subprocess",
         "//dcfs/testonly:files",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",

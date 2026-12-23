@@ -27,7 +27,8 @@ class CiHost {
   CiHost &operator=(const CiHost &) = delete;
   CiHost(CiHost &&) = delete;
   CiHost &operator=(CiHost &&) = delete;
-  virtual ~CiHost() = default;
+  // Out of line (ci_test_driver.cc), so that the vtable is emitted once.
+  virtual ~CiHost();
 
   // Runs `argv` to its end; argv[0] is looked up in PATH unless it has a '/'.
   // The child's standard error is the caller's. Its standard output is

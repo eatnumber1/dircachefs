@@ -128,6 +128,8 @@
 // Exit status: 0 passed, 1 refused, 2 no verdict (the gate could not run).
 
 #include <fcntl.h>
+
+#include <cstddef>
 // include-cleaner attributes sigset_t and CLOCK_MONOTONIC to these headers.
 #include <bits/time.h>
 #include <bits/types/sigset_t.h>
@@ -175,6 +177,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "tools/analyzer_dependents.h"
@@ -2729,5 +2732,8 @@ int main(int argc, char **argv) {
     return 2;
   }
   Gate gate(*std::move(environment), *std::move(signals));
-  return gate.Run(std::vector<std::string>(argv + 1, argv + argc));
+  // The one place argv gets a length (dcfs/span_of.h).
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  return gate.Run(
+      std::vector<std::string>(argv_span.begin() + 1, argv_span.end()));
 }

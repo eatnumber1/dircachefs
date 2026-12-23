@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -93,7 +94,7 @@ int64_t NewlineCount(std::string_view text) {
 std::string_view LineAt(std::string_view text, int64_t number) {
   std::vector<std::string_view> lines = Lines(text);
   if (std::cmp_greater(number, lines.size())) return "";
-  return lines[number - 1];
+  return lines[static_cast<size_t>(number - 1)];
 }
 
 // A trace's name made safe for a file name, injectively (SafeTraceName, as
@@ -479,7 +480,7 @@ std::vector<std::string_view> ErrorLines(
     auto last =
         static_cast<int64_t>(std::min(all.size() - 1, i + kErrorContext));
     for (int64_t j = std::max(first, printed + 1); j <= last; ++j) {
-      errors.push_back(all[j]);
+      errors.push_back(all[static_cast<size_t>(j)]);
     }
     printed = last;
   }
@@ -774,48 +775,19 @@ std::string CutCategory(std::string_view json) {
 
 namespace {
 
-// Moves `*at` past an optional sign of `text`.
-void SkipSign(std::string_view text, size_t *at) {
-  if (*at < text.size() && (text[*at] == '+' || text[*at] == '-')) ++*at;
-}
-
-// Moves `*at` past the digits of `text`; how many.
-size_t SkipDigits(std::string_view text, size_t *at) {
-  size_t start = *at;
-  while (*at < text.size() &&
-         std::isdigit(static_cast<unsigned char>(text[*at])) != 0) {
-    ++*at;
-  }
-  return *at - start;
-}
-
-// Moves `*at` past an optional exponent of `text`; false for an `e` that no
-// digits follow.
-bool SkipExponent(std::string_view text, size_t *at) {
-  if (*at >= text.size() || (text[*at] != 'e' && text[*at] != 'E')) {
-    return true;
-  }
-  ++*at;
-  SkipSign(text, at);
-  return SkipDigits(text, at) != 0;
-}
-
 // The value of `text` if awk reads it as a number: an optional sign, digits
-// with an optional fraction, an optional exponent, and nothing else.
+// with an optional fraction, an optional exponent, and nothing else. Only
+// these characters can be in one (no blank, no inf, nan or hex float, which
+// SimpleAtod would take); SimpleAtod reads the shape, and refuses what is not
+// one (`1e`, `.`, `1e5e5`). One too large for a double is infinity, as awk's
+// own conversion has it.
 std::optional<double> AwkNumber(std::string_view text) {
-  size_t at = 0;
-  SkipSign(text, &at);
-  size_t mantissa = SkipDigits(text, &at);
-  if (at < text.size() && text[at] == '.') {
-    ++at;
-    mantissa += SkipDigits(text, &at);
-  }
-  if (mantissa == 0 || !SkipExponent(text, &at) || at != text.size()) {
+  if (text.find_first_not_of("0123456789+-.eE") != std::string_view::npos) {
     return std::nullopt;
   }
-  // The shape is a decimal number, which strtod converts; one too large for a
-  // double gives infinity, as awk's own conversion does.
-  return std::strtod(std::string(text).c_str(), nullptr);
+  double value = 0;
+  if (!absl::SimpleAtod(text, &value)) return std::nullopt;
+  return value;
 }
 
 // awk's `==` on two fields: numerically when both look like numbers, else as
@@ -823,7 +795,7 @@ std::optional<double> AwkNumber(std::string_view text) {
 bool AwkEqual(std::string_view a, std::string_view b) {
   std::optional<double> x = AwkNumber(a);
   std::optional<double> y = AwkNumber(b);
-  if (x.has_value() && y.has_value()) return *x == *y;
+  if (x.has_value() && y.has_value()) return std::is_eq(*x <=> *y);
   return a == b;
 }
 

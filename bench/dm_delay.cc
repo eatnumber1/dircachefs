@@ -64,7 +64,7 @@ constexpr int64_t kNodePollMicros = 50'000;
 absl::StatusOr<FileDescriptor> OpenControl() {
   absl::StatusOr<FileDescriptor> fd =
       BackingOpenat(DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
-  if (fd.ok()) return fd;
+  if (fd.ok()) return *std::move(fd);
   // devtmpfs makes the node for the misc device on its own; this is the
   // fallback for a guest where it did not.
   absl::StatusOr<std::string> misc = ReadFileToString("/proc/misc");

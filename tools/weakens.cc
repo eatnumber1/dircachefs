@@ -223,10 +223,8 @@ std::optional<std::string> IdentityOf(std::string_view path,
   if (IsBuildFile(path)) {
     if (std::optional<std::string> macro = StarlarkTest(text)) {
       std::vector<std::string> call = CallLines(lines, i);
-      if (std::optional<std::string> name = NameAttribute(call)) {
-        return name;
-      }
-      return macro;
+      std::optional<std::string> name = NameAttribute(call);
+      return name.has_value() ? name : macro;
     }
   }
   return std::nullopt;
@@ -2182,11 +2180,11 @@ constexpr size_t kStatementKinds = 3;
 void AddUnpaired(const FileDiff &file, const std::string &function,
                  const Unpaired &unpaired, const FileDiff &partner_file,
                  std::vector<WeakensFinding> &findings) {
-  StatementList extras[kStatementKinds];
+  std::array<StatementList, kStatementKinds> extras;
   for (const AssertionStatement *extra : unpaired.extra) {
     extras[KindOf(*extra)].push_back(extra);
   }
-  size_t used[kStatementKinds] = {};
+  std::array<size_t, kStatementKinds> used = {};
   for (const AssertionStatement *lost : unpaired.lost) {
     size_t kind = KindOf(*lost);
     const AssertionStatement *partner =
@@ -3490,12 +3488,14 @@ std::string WaiverNote(const WeakensCommit &commit, size_t at) {
   }
   if (!commit.IsWaived(at)) return text;
   if (at >= commit.waived.size() || commit.waived[at].by.empty()) {
-    return absl::StrCat(text, "    waived by this commit's reason\n");
+    absl::StrAppend(&text, "    waived by this commit's reason\n");
+    return text;
   }
   const WeakensWaived &waived = commit.waived[at];
-  return absl::StrCat(text, "    waived by ", ShortId(waived.by),
-                      "'s reason that names ", waived.names, ": ",
-                      waived.reason, "\n");
+  absl::StrAppend(&text, "    waived by ", ShortId(waived.by),
+                  "'s reason that names ", waived.names, ": ", waived.reason,
+                  "\n");
+  return text;
 }
 
 // The findings of a commit as the report prints them; of the loosened

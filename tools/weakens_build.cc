@@ -67,7 +67,8 @@ std::optional<std::string> AssignedName(std::string_view code) {
   code = absl::StripLeadingAsciiWhitespace(code);
   size_t end = 0;
   while (end < code.size() &&
-         (absl::ascii_isalnum(code[end]) || code[end] == '_')) {
+         (absl::ascii_isalnum(static_cast<unsigned char>(code[end])) ||
+          code[end] == '_')) {
     ++end;
   }
   std::string_view rest = absl::StripLeadingAsciiWhitespace(code.substr(end));
@@ -82,7 +83,8 @@ std::optional<std::string> CalledMacro(std::string_view code) {
   code = absl::StripLeadingAsciiWhitespace(code);
   size_t end = 0;
   while (end < code.size() &&
-         (absl::ascii_isalnum(code[end]) || code[end] == '_')) {
+         (absl::ascii_isalnum(static_cast<unsigned char>(code[end])) ||
+          code[end] == '_')) {
     ++end;
   }
   if (end == 0 || end >= code.size() || code[end] != '(') return std::nullopt;
@@ -102,7 +104,8 @@ std::vector<std::string> OpenBrackets(
     const std::vector<std::string_view> &lines, int number) {
   std::vector<std::string> openers;
   int balance = 0;
-  for (int at = number - 2; at >= 0; --at) {
+  size_t above = number > 1 ? static_cast<size_t>(number - 1) : 0;
+  for (size_t at = above; at-- > 0;) {
     Code code = Strip(lines[at]);
     for (size_t i = code.text.size(); i-- > 0;) {
       char c = code.text[i];
@@ -135,7 +138,7 @@ Place PlaceOf(std::string_view contents, int number) {
   std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
   Place place;
   if (number < 1 || static_cast<size_t>(number) > lines.size()) return place;
-  Code own = Strip(lines[number - 1]);
+  Code own = Strip(lines[static_cast<size_t>(number) - 1]);
   std::optional<std::string> attribute = AssignedName(own.text);
   std::vector<std::string> openers = OpenBrackets(lines, number);
   // The openers up to the outermost `(`: those inside the target's call.
@@ -179,7 +182,8 @@ std::pair<size_t, size_t> CallOpen(const std::vector<std::string_view> &lines,
                                    int number) {
   std::optional<std::pair<size_t, size_t>> open;
   int balance = 0;
-  for (int at = number - 2; at >= 0; --at) {
+  size_t above = number > 1 ? static_cast<size_t>(number - 1) : 0;
+  for (size_t at = above; at-- > 0;) {
     Code code = Strip(lines[at]);
     for (size_t i = code.text.size(); i-- > 0;) {
       char c = code.text[i];
@@ -188,12 +192,12 @@ std::pair<size_t, size_t> CallOpen(const std::vector<std::string_view> &lines,
       } else if (balance > 0 && (c == '(' || c == '[' || c == '{')) {
         --balance;
       } else if (c == '(') {
-        open = std::make_pair(static_cast<size_t>(at), i);
+        open = std::make_pair(at, i);
       }
     }
   }
   if (open) return *open;
-  std::string own = Strip(lines[number - 1]).text;
+  std::string own = Strip(lines[static_cast<size_t>(number) - 1]).text;
   return std::make_pair(static_cast<size_t>(number - 1),
                         std::min(own.find('('), own.size()));
 }
@@ -222,7 +226,7 @@ std::string NameExpression(const Code &code) {
     if (text.substr(i).starts_with("\"\"")) {
       absl::StrAppend(&expression, "\"", code.strings[next++], "\"");
       ++i;
-    } else if (!absl::ascii_isspace(text[i])) {
+    } else if (!absl::ascii_isspace(static_cast<unsigned char>(text[i]))) {
       expression += text[i];
     }
   }
@@ -534,11 +538,13 @@ constexpr int kMaxAliasChain = 8;
 constexpr char kLabelMark = '\x01';
 
 bool IsNameChar(char c) {
-  return absl::ascii_isalnum(c) || absl::StrContains(kNameChars, c);
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) ||
+         absl::StrContains(kNameChars, c);
 }
 
 bool IsRepoChar(char c) {
-  return absl::ascii_isalnum(c) || absl::StrContains(kRepoChars, c);
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) ||
+         absl::StrContains(kRepoChars, c);
 }
 
 size_t SkipWhile(std::string_view text, size_t at, bool (*ok)(char)) {
@@ -610,8 +616,8 @@ std::optional<LabelSpan> ScanRelative(std::string_view package,
 std::optional<LabelSpan> ScanLabel(std::string_view package, bool relative_ok,
                                    std::string_view line, size_t at) {
   char before = line[at - 1];
-  bool inside =
-      absl::ascii_isalnum(before) || absl::StrContains(kInsideChars, before);
+  bool inside = absl::ascii_isalnum(static_cast<unsigned char>(before)) ||
+                absl::StrContains(kInsideChars, before);
   if (line[at] == '@') {
     return inside ? std::nullopt : ScanExternal(line, at);
   }
@@ -662,7 +668,10 @@ bool IsPlainStringArgument(std::string_view after) {
 
 // The identifier at `text[at]`, or empty.
 std::string_view ArgumentWord(std::string_view text, size_t at) {
-  if (!absl::ascii_isalpha(text[at]) && text[at] != '_') return "";
+  if (!absl::ascii_isalpha(static_cast<unsigned char>(text[at])) &&
+      text[at] != '_') {
+    return "";
+  }
   return text.substr(at, SkipWhile(text, at, IsNameChar) - at);
 }
 
@@ -708,7 +717,8 @@ std::string CallCode(const std::vector<std::string_view> &lines, size_t &at,
     depth += BracketBalance(code.text);
     if (depth <= 0) return joined;
   }
-  return "";  // a call that never closes is not read
+  joined.clear();  // a call that never closes is not read
+  return joined;
 }
 
 // The `name` to `actual` pairs of the top-level `alias(...)` calls of
@@ -844,7 +854,9 @@ std::optional<std::string_view> EntryValue(std::string_view rest) {
   return rest.substr(1, close - 1);
 }
 
-bool IsWordChar(char c) { return absl::ascii_isalnum(c) || c == '_'; }
+bool IsWordChar(char c) {
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_';
+}
 
 // Whether `text` names `word` as an identifier (not inside a longer one).
 bool NamesWord(std::string_view text, std::string_view word) {
@@ -881,7 +893,10 @@ std::vector<std::string> CallSources(std::string_view contents, int number) {
     Code code = Strip(lines[at]);
     std::string_view text = CallText(code, at, open);
     bool in_list = in_srcs || (depth == 1 && AssignedName(text) == "srcs");
-    if (in_list && !IsPlainList(code, "srcs")) return {};
+    if (in_list && !IsPlainList(code, "srcs")) {
+      sources.clear();
+      return sources;
+    }
     if (in_list) {
       for (std::string &s : code.strings) sources.push_back(std::move(s));
     }
@@ -1341,7 +1356,8 @@ std::vector<std::string> CalledNames(std::string_view code) {
   while (i < code.size()) {
     size_t start = i;
     while (i < code.size() &&
-           (absl::ascii_isalnum(code[i]) || code[i] == '_')) {
+           (absl::ascii_isalnum(static_cast<unsigned char>(code[i])) ||
+            code[i] == '_')) {
       ++i;
     }
     if (i == start) {
@@ -1379,8 +1395,10 @@ BzlFile ReadBzl(std::string_view text) {
   std::string current;  // the def whose block the line is in
   bool in_load = false;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
-    bool top_level = !line.empty() && !absl::ascii_isspace(line[0]) &&
-                     line[0] != ')' && line[0] != '#';
+    bool top_level =
+        !line.empty() &&
+        !absl::ascii_isspace(static_cast<unsigned char>(line[0])) &&
+        line[0] != ')' && line[0] != '#';
     if (in_load) {
       ReadAliases(line, file);
       in_load = !absl::StrContains(Strip(line).text, ')');

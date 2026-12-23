@@ -193,7 +193,7 @@ TEST(CiTestDriverShardTest, LongTestsAreSpreadOverTheShardsByTheirSeconds) {
       if (absl::StrContains(out, label + "\n")) ++heavy;
     }
     EXPECT_EQ(heavy, 1u) << "shard " << index << ":\n" << out;
-    dealt += std::ranges::count(out, '\n');
+    dealt += static_cast<size_t>(std::ranges::count(out, '\n'));
   }
   EXPECT_EQ(dealt, kTargets) << "every target is dealt to exactly one shard";
 }

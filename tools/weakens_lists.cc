@@ -235,11 +235,11 @@ std::optional<Entry> ParseLine(Kind kind, std::string_view text) {
     default: {
       std::vector<std::string_view> words = absl::StrSplit(
           text, absl::MaxSplits(absl::ByAnyChar(" \t"), 1), absl::SkipEmpty());
-      Entry entry{.key = std::string(words[0])};
+      std::string reason;
       if (words.size() > 1) {
-        entry.reason = std::string(absl::StripAsciiWhitespace(words[1]));
+        reason = std::string(absl::StripAsciiWhitespace(words[1]));
       }
-      return entry;
+      return Entry{.key = std::string(words[0]), .reason = std::move(reason)};
     }
   }
 }
@@ -250,14 +250,18 @@ std::optional<Entry> ParseLine(Kind kind, std::string_view text) {
 // counts the lines of each name so far.
 std::optional<Entry> ReadLine(Kind kind, std::string_view raw, int line,
                               absl::flat_hash_map<std::string, int> &seen) {
+  std::optional<Entry> entry;
   std::string_view text = absl::StripAsciiWhitespace(raw);
-  if (text.empty() || text.starts_with('#')) return std::nullopt;
+  if (text.empty() || text.starts_with('#')) return entry;
   if (kind == Kind::kRegex) text = raw;
-  std::optional<Entry> entry = ParseLine(kind, text);
+  entry = ParseLine(kind, text);
   bool counts = kind == Kind::kTransactions;
   bool unreadable = counts && !entry.has_value();
   if (unreadable) entry = Entry{.key = std::string(Words(text)[0])};
-  if (!entry.has_value() || entry->key.empty()) return std::nullopt;
+  if (!entry.has_value() || entry->key.empty()) {
+    entry.reset();
+    return entry;
+  }
   int again = seen[entry->key]++;
   if (kind == Kind::kGolden && again > 0) {
     absl::StrAppend(&entry->key, " [", again + 1, "]");

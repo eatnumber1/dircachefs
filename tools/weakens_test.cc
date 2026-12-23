@@ -4381,6 +4381,15 @@ TEST(WeakensBuild, TheJudgedMacrosAreTheDefsThatReachATestRule) {
   EXPECT_FALSE(macros.contains("d"));
 }
 
+TEST(WeakensBuild, ALoadOfSeveralLinesEndsAtItsClosingParenthesis) {
+  absl::flat_hash_set<std::string> macros =
+      JudgedMacros({"load(\n    '//x:y.bzl',\n    alias = 'sh_test',\n)\n"
+                    "def c(name):\n    alias(name = name)\n"
+                    "def d(name):\n    native.cc_library(name = name)\n"});
+  EXPECT_TRUE(macros.contains("c"));
+  EXPECT_FALSE(macros.contains("d"));
+}
+
 TEST(WeakensBuild, ANdebugDefineOnATestIsAFinding) {
   EXPECT_THAT(BuildChange(TargetWith("['-O2']", "['-O2', '-DNDEBUG']"),
                           "@@ -8 +8 @@\n-    copts = ['-O2'],\n"

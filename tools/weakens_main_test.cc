@@ -2,6 +2,8 @@
 // The command's exit contract (tools/weakens_main.cc), over a fake git on PATH.
 #include <fcntl.h>
 
+#include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,6 +16,7 @@
 #include "absl/strings/str_format.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -227,7 +230,9 @@ TEST_F(MainTest, AFailingGitIsNoVerdictNeverAPass) {
 // The fake git shares the test executable so the guest needs no interpreter.
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc escapes.
 int main(int argc, char **argv) {
-  std::vector<std::string> args(argv, argv + argc);
+  // The one place argv gets a length (dcfs/span_of.h).
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string> args(argv_span.begin(), argv_span.end());
   if (args.front() == "git") {
     absl::Status result = dcfs::FakeGit(args[1]);
     if (!result.ok()) {

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
@@ -34,8 +35,8 @@ using ::testing::Pair;
 
 constexpr int64_t kTraceLines = 7;
 constexpr size_t kFiles = 5;
-// The depth TLC reports for kTrace explained whole (its two events, plus one),
-// and the states its T_Launch coverage line counts.
+// The depth TLC reports for the trace explained whole (its two events, plus
+// one), and the states its T_Launch coverage line counts.
 constexpr int kValidDepth = 3;
 constexpr int kLaunchStates = 3;
 // TLC's exit status for a violated invariant of the model.
@@ -54,7 +55,7 @@ constexpr int kOutputLines = 250;
 // error lines than the 20 shown after it.
 constexpr int kFillerLines = 45;
 constexpr int kManyErrors = 30;
-// A depth past the end of kTrace.
+// A depth past the end of the trace.
 constexpr int kDepthPastTheTrace = 9;
 constexpr int kFirstShownLine = 50;
 
@@ -327,14 +328,18 @@ std::string TlcOutput(int depth) {
       "Finished in 01s at (2026-12-17 00:00:00)\n");
 }
 
-const TraceFile kTrace = {.name = "t@2",
-                          .module = "Trace",
-                          .contents = R"({"ev":"begin"})"
-                                      "\n"
-                                      R"({"ev":"a"})"
-                                      "\n"
-                                      R"({"ev":"b"})"
-                                      "\n"};
+const TraceFile &Trace() {
+  static const absl::NoDestructor<TraceFile> kTrace(
+      TraceFile{.name = "t@2",
+                .module = "Trace",
+                .contents = R"({"ev":"begin"})"
+                            "\n"
+                            R"({"ev":"a"})"
+                            "\n"
+                            R"({"ev":"b"})"
+                            "\n"});
+  return *kTrace;
+}
 
 TraceTally MakeTally(std::string_view trace, std::string_view event) {
   absl::StatusOr<TraceTally> tally =
@@ -345,7 +350,7 @@ TraceTally MakeTally(std::string_view trace, std::string_view event) {
 
 TEST(TraceTallyTest, ATraceTheModelExplainsWholeIsValid) {
   TraceTally tally = MakeTally("", "");
-  EXPECT_EQ(tally.Add(kTrace, 0, TlcOutput(kValidDepth)),
+  EXPECT_EQ(tally.Add(Trace(), 0, TlcOutput(kValidDepth)),
             "trace_validate: valid: t@2 (2 events, TLC 01s)\n");
   std::string verdict;
   EXPECT_TRUE(tally.Passed(0, &verdict));
@@ -357,9 +362,9 @@ TEST(TraceTallyTest, ATraceTheModelExplainsWholeIsValid) {
 
 TEST(TraceTallyTest, TheCoverageIsSummedOverTheTraces) {
   TraceTally tally = MakeTally("", "");
-  TraceFile second = kTrace;
+  TraceFile second = Trace();
   second.name = "t@3";
-  tally.Add(kTrace, 0, TlcOutput(kValidDepth));
+  tally.Add(Trace(), 0, TlcOutput(kValidDepth));
   tally.Add(second, 0, TlcOutput(kValidDepth));
   EXPECT_THAT(tally.Summary(),
               HasSubstr(absl::StrFormat("  %-24s %d\n", "T_Launch",
@@ -371,11 +376,11 @@ TEST(TraceTallyTest, TheCoverageIsSummedOverTheTraces) {
 // rejected, are not counted.
 TEST(TraceTallyTest, OnlyValidTracesAddToTheCoverage) {
   TraceTally tally = MakeTally("t@4", R"("ev":"b")");
-  TraceFile invalid = kTrace;
+  TraceFile invalid = Trace();
   invalid.name = "t@3";
-  TraceFile rejected = kTrace;
+  TraceFile rejected = Trace();
   rejected.name = "t@4";
-  tally.Add(kTrace, 0, TlcOutput(kValidDepth));
+  tally.Add(Trace(), 0, TlcOutput(kValidDepth));
   tally.Add(invalid, 0, TlcOutput(2));
   tally.Add(rejected, 0, TlcOutput(2));
   EXPECT_THAT(tally.Summary(), HasSubstr(absl::StrFormat(
@@ -387,7 +392,7 @@ TEST(TraceTallyTest, OnlyValidTracesAddToTheCoverage) {
 // hour prints the counts twice. Only the last block of a trace is counted.
 TEST(TraceTallyTest, OnlyTheLastCoverageBlockOfATraceIsCounted) {
   TraceTally tally = MakeTally("", "");
-  tally.Add(kTrace, 0,
+  tally.Add(Trace(), 0,
             absl::StrCat("The coverage statistics at 2026-12-19 01:00:00\n"
                          "<T_Launch line 96, col 1 to line 96, col 20 of "
                          "module Trace>: 1:2\n"
@@ -399,7 +404,7 @@ TEST(TraceTallyTest, OnlyTheLastCoverageBlockOfATraceIsCounted) {
 
 TEST(TraceTallyTest, ATraceThePrefixOfWhichIsExplainedIsInvalid) {
   TraceTally tally = MakeTally("", "");
-  EXPECT_EQ(tally.Add(kTrace, 0, TlcOutput(2)),
+  EXPECT_EQ(tally.Add(Trace(), 0, TlcOutput(2)),
             "trace_validate: INVALID: t@2: the model explains 1 of 2 events; "
             "the first it cannot (event 2):\n"
             R"(  {"ev":"b"})"
@@ -413,7 +418,7 @@ TEST(TraceTallyTest, ATraceThePrefixOfWhichIsExplainedIsInvalid) {
 
 TEST(TraceTallyTest, NoInitialStateMeansTheBeginLineIsTheFirstUnexplained) {
   TraceTally tally = MakeTally("", "");
-  EXPECT_EQ(tally.Add(kTrace, 0,
+  EXPECT_EQ(tally.Add(Trace(), 0,
                       absl::StrCat("Finished computing initial states: 0 "
                                    "distinct states generated at x\n",
                                    TlcOutput(1))),
@@ -426,7 +431,7 @@ TEST(TraceTallyTest, NoInitialStateMeansTheBeginLineIsTheFirstUnexplained) {
 
 TEST(TraceTallyTest, TheTraceToRejectMustBeRejectedAtAMatchingEvent) {
   TraceTally rejecting = MakeTally("t@2", R"("ev":"b")");
-  EXPECT_THAT(rejecting.Add(kTrace, 0, TlcOutput(2)),
+  EXPECT_THAT(rejecting.Add(Trace(), 0, TlcOutput(2)),
               HasSubstr("trace_validate: rejected: t@2: the model explains 1 "
                         "of 2 events"));
   std::string verdict;
@@ -435,7 +440,7 @@ TEST(TraceTallyTest, TheTraceToRejectMustBeRejectedAtAMatchingEvent) {
             "trace_validate: PASS: t@2 was rejected at the expected event\n");
 
   TraceTally elsewhere = MakeTally("t@2", R"("ev":"a")");
-  elsewhere.Add(kTrace, 0, TlcOutput(2));
+  elsewhere.Add(Trace(), 0, TlcOutput(2));
   verdict.clear();
   EXPECT_FALSE(elsewhere.Passed(0, &verdict));
   EXPECT_THAT(verdict, HasSubstr("FAIL: expected t@2 to be rejected at an "
@@ -443,7 +448,7 @@ TEST(TraceTallyTest, TheTraceToRejectMustBeRejectedAtAMatchingEvent) {
 
   // A trace that is valid is not rejected.
   TraceTally valid = MakeTally("t@2", R"("ev":"b")");
-  valid.Add(kTrace, 0, TlcOutput(kValidDepth));
+  valid.Add(Trace(), 0, TlcOutput(kValidDepth));
   verdict.clear();
   EXPECT_FALSE(valid.Passed(0, &verdict));
 }
@@ -451,7 +456,7 @@ TEST(TraceTallyTest, TheTraceToRejectMustBeRejectedAtAMatchingEvent) {
 TEST(TraceTallyTest, ATlcFailureIsAnErrorThatFailsTheRun) {
   TraceTally tally = MakeTally("", "");
   std::string out =
-      tally.Add(kTrace, kTlcInvariantViolated,
+      tally.Add(Trace(), kTlcInvariantViolated,
                 "Loading x\nError: Invariant Foo is violated.\nmore\n");
   EXPECT_THAT(out, Not(HasSubstr("Loading")));
   EXPECT_THAT(out, HasSubstr("Error: Invariant Foo is violated.\nmore\n"));
@@ -461,7 +466,7 @@ TEST(TraceTallyTest, ATlcFailureIsAnErrorThatFailsTheRun) {
   EXPECT_FALSE(tally.Passed(0, &verdict));
   // An error is no rejection either.
   TraceTally rejecting = MakeTally("t@2", "x");
-  rejecting.Add(kTrace, kTlcInvariantViolated, "Error: x\n");
+  rejecting.Add(Trace(), kTlcInvariantViolated, "Error: x\n");
   EXPECT_FALSE(rejecting.Passed(0, &verdict));
 }
 
@@ -481,7 +486,7 @@ TEST(TraceTallyTest, ATraceWithoutEventsIsCountedAndSaysNothing) {
 
 TEST(TraceTallyTest, ACutThatIsNotAllowedFailsAValidRun) {
   TraceTally tally = MakeTally("", "");
-  tally.Add(kTrace, 0, TlcOutput(kValidDepth));
+  tally.Add(Trace(), 0, TlcOutput(kValidDepth));
   std::string verdict;
   EXPECT_FALSE(tally.Passed(1, &verdict));
 }
@@ -787,13 +792,13 @@ std::string TlcOutputWith(std::string_view extra, int depth) {
 
 TEST(TraceTallyTest, ADepthPastTheTraceShowsNoEvent) {
   TraceTally tally = MakeTally("", "");
-  EXPECT_THAT(tally.Add(kTrace, 0, TlcOutput(kDepthPastTheTrace)),
+  EXPECT_THAT(tally.Add(Trace(), 0, TlcOutput(kDepthPastTheTrace)),
               HasSubstr("(event 9):\n  \n"));
 }
 
 TEST(TraceTallyTest, ATimeLineWithoutItsDateShowsNoTime) {
   TraceTally tally = MakeTally("", "");
-  EXPECT_THAT(tally.Add(kTrace, 0,
+  EXPECT_THAT(tally.Add(Trace(), 0,
                         "The depth of the complete state graph search is 3.\n"
                         "Finished in 05s\n"),
               HasSubstr("events, TLC )"));
@@ -803,7 +808,7 @@ TEST(TraceTallyTest, ADepthThatIsNotDigitsThenADotIsATlcError) {
   for (std::string_view depth : {"5", " 5.", "+5.", "-1.", "."}) {
     TraceTally tally = MakeTally("", "");
     EXPECT_THAT(
-        tally.Add(kTrace, 0,
+        tally.Add(Trace(), 0,
                   absl::StrCat("The depth of the complete state graph search "
                                "is ",
                                depth, "\n")),
@@ -814,7 +819,7 @@ TEST(TraceTallyTest, ADepthThatIsNotDigitsThenADotIsATlcError) {
 
 TEST(TraceTallyTest, CoverageLinesThatAreNoActionsAreNotCounted) {
   TraceTally tally = MakeTally("", "");
-  tally.Add(kTrace, 0,
+  tally.Add(Trace(), 0,
             TlcOutputWith("<T_X>: 1:1\n"
                           "<T_X line 1> 1:1\n"
                           "<T_X>: 1:1 line 5\n"
@@ -838,7 +843,7 @@ TEST(TraceTallyTest, AFailureShowsTheTailOfTheOutputAndTheErrorsWithContext) {
                   "Error: A\na1\na2\na3\na4\na5\nError: B\nb1\nError: C\n"
                   "c1\nc2\nc3\nc4\n");
   TraceTally tally = MakeTally("", "");
-  std::string shown = tally.Add(kTrace, kTlcInvariantViolated, output);
+  std::string shown = tally.Add(Trace(), kTlcInvariantViolated, output);
   EXPECT_THAT(shown, Not(HasSubstr("Loading")));
   EXPECT_THAT(shown, Not(HasSubstr("Parsing")));
   EXPECT_THAT(shown, Not(HasSubstr("Semantic")));
@@ -856,7 +861,7 @@ TEST(TraceTallyTest, TheErrorsShownAreTheFirstTwenty) {
     absl::StrAppend(&output, "Error: e", i, "\n");
   }
   TraceTally tally = MakeTally("", "");
-  std::string shown = tally.Add(kTrace, kTlcInvariantViolated, output);
+  std::string shown = tally.Add(Trace(), kTlcInvariantViolated, output);
   // Each is in the tail once; the first twenty are shown again.
   EXPECT_EQ(
       std::vector<std::string>(absl::StrSplit(shown, "Error: e19\n")).size(),
@@ -868,17 +873,17 @@ TEST(TraceTallyTest, TheErrorsShownAreTheFirstTwenty) {
 
 TEST(TraceTallyTest, ANonzeroTlcStatusOrNoDepthIsAnError) {
   TraceTally status = MakeTally("", "");
-  EXPECT_THAT(status.Add(kTrace, 1, TlcOutput(kValidDepth)),
+  EXPECT_THAT(status.Add(Trace(), 1, TlcOutput(kValidDepth)),
               HasSubstr("(exit status 1)"));
   TraceTally no_depth = MakeTally("", "");
-  EXPECT_THAT(no_depth.Add(kTrace, 0, "nothing\n"),
+  EXPECT_THAT(no_depth.Add(Trace(), 0, "nothing\n"),
               HasSubstr("(exit status 0)"));
 }
 
 TEST(TraceTallyTest, ARejectionAsExpectedDoesNotPassWithATlcErrorBesideIt) {
   TraceTally tally = MakeTally("t@2", R"("ev":"b")");
-  tally.Add(kTrace, 0, TlcOutput(2));
-  TraceFile other = kTrace;
+  tally.Add(Trace(), 0, TlcOutput(2));
+  TraceFile other = Trace();
   other.name = "t@3";
   tally.Add(other, kTlcInvariantViolated, "Error: x\n");
   std::string verdict;
@@ -933,7 +938,7 @@ TEST(SplitTracesTest, ASpaceRightAfterTheTagLeavesTheJsonTheWholeLine) {
 
 TEST(TraceTallyTest, ADepthLineThatIsNotADepthDoesNotHideALaterOne) {
   TraceTally tally = MakeTally("", "");
-  EXPECT_THAT(tally.Add(kTrace, 0,
+  EXPECT_THAT(tally.Add(Trace(), 0,
                         "The depth of the complete state graph search is x.\n"
                         "The depth of the complete state graph search is 3.\n"),
               HasSubstr("valid: t@2"));
@@ -1198,7 +1203,7 @@ TraceTally ValidOf(const std::vector<std::string> &modules) {
   for (const std::string &module : modules) {
     tally.Add(TraceFile{.name = absl::StrCat(module, "/t@2"),
                         .module = module,
-                        .contents = kTrace.contents},
+                        .contents = Trace().contents},
               0, TlcOutput(kValidDepth));
   }
   return tally;
@@ -1715,7 +1720,7 @@ TEST(TraceTallyTest, TheTableCountsEachKind) {
                                  R"(DCFS-TRACE t 2 {"ev":"c"})"
                                  "\n");
   TraceTally tally = MakeTally("", "");
-  tally.Add(kTrace, 0,
+  tally.Add(Trace(), 0,
             absl::StrCat(TlcOutput(kValidDepth),
                          "Finished in 01min 05s at (x)\n"
                          "40 states generated, 30 distinct states found\n"));

@@ -29,6 +29,8 @@
 #include "tools/ci_test_weights.h"
 
 namespace dcfs {
+
+CiHost::~CiHost() = default;
 namespace {
 
 // The exit status of a shell that could not run a command (bash(1), "Exit

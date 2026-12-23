@@ -1967,6 +1967,21 @@ TEST_F(HistoryGateTest, InstallHooksWithNoGitOnPathFailsNamingIt) {
             "unset");
 }
 
+// install_hooks takes `--guard-main` or nothing: another option, or a second
+// argument, is a usage error (2) that changes nothing.
+TEST_F(HistoryGateTest, InstallHooksWithAnotherOptionOrTwoIsAUsageError) {
+  for (const std::vector<std::string> &args :
+       {std::vector<std::string>{"--unknown"},
+        std::vector<std::string>{"--guard-main", "--guard-main"}}) {
+    Result run = Exec(ScriptPathFromEnv("INSTALL_HOOKS"), args);
+    EXPECT_EQ(run.code, 2) << run.out;
+    EXPECT_THAT(run.out, HasSubstr("usage: install_hooks"));
+  }
+  EXPECT_EQ(Trim(Run("git", {"-C", repo_, "config", "--local", "--default",
+                             "unset", "dcfs.guardMain"})),
+            "unset");
+}
+
 // install_hooks copies the tools that sit beside it: with one missing it
 // fails (1) naming what it could not copy, and sets nothing in the checkout.
 TEST_F(HistoryGateTest, InstallHooksWithNothingBesideItFailsNamingTheCopy) {
