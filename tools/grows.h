@@ -57,14 +57,15 @@ absl::StatusOr<std::optional<ShrinkMarker>> ParseShrinkMarker(
 bool HeaderSaysShrinkOnly(std::string_view contents);
 
 enum class GrowsFindingKind {
-  kGrew,           // a row or a count above what the list had
-  kMarkerRemoved,  // the commit takes the ratchet's marker away
-  kBadMarker,      // the marker cannot be read
-  kBadRow,         // a row that is not of the list's format
-  kUnmarked,       // the header says it only shrinks, and no marker
-  kBadWaiver,      // a Grows: trailer that cannot waive
-  kStaleWaiver,    // a Grows: trailer for a list that did not grow
-  kMarkerChanged,  // the commit changes the ratchet's format or options
+  kGrew,            // a row or a count above what the list had
+  kMarkerRemoved,   // the commit takes the ratchet's marker away
+  kBadMarker,       // the marker cannot be read
+  kBadRow,          // a row that is not of the list's format
+  kUnmarked,        // the header says it only shrinks, and no marker
+  kBadWaiver,       // a Grows: trailer that cannot waive
+  kStaleWaiver,     // a Grows: trailer for a list that did not grow
+  kMarkerChanged,   // the commit changes the ratchet's format or options
+  kMarkerNotInTxt,  // a marker line in a file that is not .txt: ignored
 };
 
 // A problem a commit has with a list.

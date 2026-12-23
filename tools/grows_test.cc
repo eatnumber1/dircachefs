@@ -813,6 +813,74 @@ TEST(CheckGrows, ARatchetRenamedOutOfDotTxtIsNeverReadAfterwardsSoItIsGrowth) {
   EXPECT_EQ(report.commits[0].findings[0].list, "tools/x.txt");
 }
 
+// The command that asks which of `paths` of commit `id` have a marker line.
+std::string MarkerGrep(std::string_view id, std::string_view paths) {
+  return absl::StrCat("git grep -l -z -e ^# shrink-only: ", id, " -- ", paths);
+}
+
+// A range whose second commit changes `changes` (and no list).
+ScriptedRunner CommitChanging(const std::vector<std::string_view> &changes) {
+  ScriptedRunner runner = TwoCommits("s\n");
+  runner.Say(DiffTree(kSecond), Nul(changes));
+  return runner;
+}
+
+TEST(CheckGrows, AMarkerInAFileThatIsNotDotTxtIsRefused) {
+  // grows.cc reads only .txt files, so a marker anywhere else is no ratchet:
+  // a raised count there would pass.
+  ScriptedRunner runner =
+      CommitChanging({"A", "tools/x.list", "M", "tools/y.tsv", ""});
+  runner.Say(MarkerGrep(kSecond, "tools/x.list tools/y.tsv"),
+             absl::StrCat(kSecond, ":tools/x.list", std::string(1, '\0')));
+  ASSERT_OK_AND_ASSIGN(GrowsReport report,
+                       CheckGrows(runner, {.first = kFirst, .last = "HEAD"}));
+  EXPECT_FALSE(report.Accepted());
+  ASSERT_THAT(report.commits, SizeIs(1));
+  ASSERT_THAT(report.commits[0].findings, SizeIs(1));
+  EXPECT_EQ(report.commits[0].findings[0].kind,
+            GrowsFindingKind::kMarkerNotInTxt);
+  EXPECT_EQ(report.commits[0].findings[0].list, "tools/x.list");
+  EXPECT_THAT(FormatGrowsReport(report), HasSubstr("fix: name the file .txt"));
+}
+
+TEST(CheckGrows, AMarkerInASourceOrDocFileIsNotLookedFor) {
+  // The sources, tests and docs of the check quote the marker.
+  ScriptedRunner runner = CommitChanging(
+      {"M", "tools/grows.h",     "A", "docs/a.md",       "M", "tools/b.py",
+       "M", "tools/BUILD.bazel", "M", "tools/c.bzl",     "M", "tools/d.sh",
+       "M", "tools/e.c",         "M", "tools/f.cpp",     "M", "tools/g.hpp",
+       "M", "tools/h.cc",        "D", "tools/gone.list", ""});
+  ASSERT_OK_AND_ASSIGN(GrowsReport report,
+                       CheckGrows(runner, {.first = kFirst, .last = "HEAD"}));
+  EXPECT_TRUE(report.Accepted());
+  for (const std::string &line : runner.asked) {
+    EXPECT_THAT(line, testing::Not(HasSubstr("git grep")));
+  }
+}
+
+TEST(CheckGrows, AFileWithNoMarkerLineIsAccepted) {
+  ScriptedRunner runner = CommitChanging({"M", "tools/y.tsv", ""});
+  runner.Say(MarkerGrep(kSecond, "tools/y.tsv"), "", 1);
+  ASSERT_OK_AND_ASSIGN(GrowsReport report,
+                       CheckGrows(runner, {.first = kFirst, .last = "HEAD"}));
+  EXPECT_TRUE(report.Accepted());
+}
+
+TEST(CheckGrows, AGrepThatCannotRunIsNoVerdict) {
+  // Nothing is scripted for the grep: the runner cannot run it.
+  ScriptedRunner runner = CommitChanging({"M", "tools/y.tsv", ""});
+  EXPECT_THAT(CheckGrows(runner, {.first = kFirst, .last = "HEAD"}),
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("unscripted command: git grep")));
+}
+
+TEST(CheckGrows, AGrepThatFailsIsNoVerdict) {
+  ScriptedRunner runner = CommitChanging({"M", "tools/y.tsv", ""});
+  runner.Say(MarkerGrep(kSecond, "tools/y.tsv"), "fatal: bad", 2);
+  EXPECT_THAT(CheckGrows(runner, {.first = kFirst, .last = "HEAD"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 2")));
+}
+
 // A range whose second commit grows a russ list (the real long path) and
 // cites F1234 twice, a row that is there with his quote.
 ScriptedRunner RussRunner() {

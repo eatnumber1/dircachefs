@@ -221,7 +221,7 @@ std::vector<Change> ParseChanges(std::string_view output) {
 
 // What a finding of each kind (in the order of GrowsFindingKind) says before
 // the list's path.
-constexpr std::array<std::string_view, 8> kFindingLabels = {
+constexpr std::array<std::string_view, 9> kFindingLabels = {
     "list grew",
     "list no longer shrink-only",
     "unreadable marker",
@@ -229,11 +229,12 @@ constexpr std::array<std::string_view, 8> kFindingLabels = {
     "header says the list only shrinks, no # shrink-only: line",
     "Grows: trailer cannot waive",
     "Grows: trailer for a list that did not grow",
-    "list's marker changed"};
+    "list's marker changed",
+    "marker in a file that is not .txt"};
 
 // The fix a finding of each kind is told, after the list's entry. A list
 // that grew has none here: kGrowsFix says what to do with it.
-constexpr std::array<std::string_view, 8> kFindingFixes = {
+constexpr std::array<std::string_view, 9> kFindingFixes = {
     "",
     "put the list back with its `# shrink-only:` line, or add a `Grows:` "
     "line for it as for growth; see docs/rules/process/test-weakening.md",
@@ -249,6 +250,8 @@ constexpr std::array<std::string_view, 8> kFindingFixes = {
     "take the `Grows:` line out of the message: the list did not grow",
     "write the marker back as it was, or waive the change with a `Grows:` "
     "line as for growth",
+    "name the file .txt: grows_tool reads the marker of .txt files only, so "
+    "in this file a raised count would pass",
 };
 
 // The report's lines of a finding.
@@ -653,6 +656,62 @@ absl::Status JudgeChange(CommandRunner &runner, const std::string &id,
   return absl::OkStatus();
 }
 
+// Whether `path` is a C or C++, Python, Starlark, shell or Markdown file, or
+// a BUILD file: the sources, tests and docs that quote the marker in
+// examples and fixtures, which are not lists.
+bool QuotesMarker(std::string_view path) {
+  constexpr std::array<std::string_view, 10> kSuffixes = {
+      ".cc", ".h", ".c", ".cpp", ".hpp", ".py", ".bzl", ".bazel", ".md", ".sh"};
+  return absl::c_any_of(kSuffixes, [&](std::string_view suffix) {
+    return path.ends_with(suffix);
+  });
+}
+
+// The files the commit adds or changes that may be a list with a marker the
+// check would ignore: not .txt (a list moved out of .txt is already a
+// finding), and no source or doc file.
+std::vector<std::string> ListLikeFiles(const std::vector<Change> &changes) {
+  std::vector<std::string> paths;
+  for (const Change &change : changes) {
+    bool moved_out =
+        change.status.starts_with('R') && change.old_path.ends_with(".txt");
+    if (change.status != "D" && !moved_out &&
+        !change.new_path.ends_with(".txt") && !QuotesMarker(change.new_path)) {
+      paths.push_back(change.new_path);
+    }
+  }
+  return paths;
+}
+
+// The files of `paths` at `id` that have a marker line, as grows.cc reads
+// one (at the start of a line); one `git grep` for all of them.
+absl::Status JudgeSuffixes(CommandRunner &runner, const std::string &id,
+                           const std::vector<std::string> &paths,
+                           ListVerdicts &lists) {
+  if (paths.empty()) return absl::OkStatus();
+  std::vector<std::string> argv = {
+      "git", "grep", "-l", "-z", "-e", absl::StrCat("^", kShrinkOnlyMarker),
+      id,    "--"};
+  argv.insert(argv.end(), paths.begin(), paths.end());
+  ASSIGN_OR_RETURN(CommandResult found, runner.Run(argv));
+  // git-grep(1): 1 is no match.
+  constexpr int kNoMatch = 1;
+  if (found.exit_code != 0 && found.exit_code != kNoMatch) {
+    return InternalErrorBuilder()
+           << "`" << absl::StrJoin(argv, " ") << "` exit " << found.exit_code
+           << ": " << found.output;
+  }
+  for (std::string_view hit :
+       absl::StrSplit(found.output, '\0', absl::SkipEmpty())) {
+    absl::ConsumePrefix(&hit, absl::StrCat(id, ":"));
+    ListVerdict verdict;
+    verdict.refused.push_back(
+        Finding(GrowsFindingKind::kMarkerNotInTxt, hit, ""));
+    lists[std::string(hit)] = std::move(verdict);
+  }
+  return absl::OkStatus();
+}
+
 // The verdicts on the lists (the .txt files) the commit changes.
 absl::StatusOr<ListVerdicts> CommitLists(CommandRunner &runner,
                                          const std::string &id) {
@@ -671,6 +730,7 @@ absl::StatusOr<ListVerdicts> CommitLists(CommandRunner &runner,
   for (const Change &change : changes) {
     RETURN_IF_ERROR(JudgeChange(runner, id, change, renames, lists));
   }
+  RETURN_IF_ERROR(JudgeSuffixes(runner, id, ListLikeFiles(changes), lists));
   return lists;
 }
 
