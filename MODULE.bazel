@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-module(name = "dircachefs", version = "0.1.0")
+module(name = "dircachefs", version = "0.2.0")
 
 bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name="absl")
 bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
@@ -1049,4 +1049,37 @@ http_file(
         "https://raw.githubusercontent.com/torvalds/linux/v7.3/include/uapi/linux/fuse.h",
         "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/plain/include/uapi/linux/fuse.h?h=v7.3.9",
     ],
+)
+
+# glibc's LGPL-2.1 text, COPYING.LIB of the upstream tag of the sysroot's glibc
+# (the Debian package does not carry it; its copyright file names
+# /usr/share/common-licenses). The release's THIRD_PARTY_NOTICES.md quotes it
+# (tools/release): one file, so that the text is pinned by its hash.
+http_file(
+    name = "glibc_copying_lib",
+    downloaded_file_path = "COPYING.LIB",
+    sha256 = "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+    urls = [
+        "https://raw.githubusercontent.com/bminor/glibc/glibc-2.41/COPYING.LIB",
+    ],
+)
+
+# The licence texts of the release's notices, copied byte for byte out of the
+# pinned archives that hold them (tools/release/licences.bzl).
+release_licences = use_repo_rule("//tools/release:licences.bzl", "release_licences")
+
+release_licences(
+    name = "release_licences",
+    files = {
+        "abseil-cpp/LICENSE": "@absl//:LICENSE",
+        "compiler-rt/LICENSE.TXT": "@llvm-raw//:compiler-rt/LICENSE.TXT",
+        "gloop/LICENSE": "@@gloop+//:LICENSE",
+        "glibc/COPYING.LIB": "@glibc_copying_lib//file:COPYING.LIB",
+        "libc6-dev/copyright": "@dcfs_llvm//sysroot:usr/share/doc/libc6-dev/copyright",
+        "libcxx/LICENSE.TXT": "@llvm-raw//:libcxx/LICENSE.TXT",
+        "libcxxabi/LICENSE.TXT": "@llvm-raw//:libcxxabi/LICENSE.TXT",
+        "libunwind/LICENSE.TXT": "@llvm-raw//:libunwind/LICENSE.TXT",
+        "linux/fuse.h": "@linux_uapi_fuse_h//file:fuse.h",
+        "llvm-project/LICENSE.TXT": "@llvm-raw//:LICENSE.TXT",
+    },
 )

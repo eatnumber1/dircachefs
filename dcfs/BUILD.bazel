@@ -94,7 +94,10 @@ cc_binary(
     name = "main",
     srcs = MAIN_SRCS,
     # //tools:shipped_glibc_test reads the shipped binary's dynamic dependencies.
-    visibility = ["//tools:__pkg__"],
+    visibility = [
+        "//tools:__pkg__",
+        "//tools/release:__pkg__",  # the release bundle ships it
+    ],
     deps = MAIN_PRODUCTION_DEPS,
 )
 
@@ -119,6 +122,7 @@ cc_library(
 cc_library(
     name = "version",
     hdrs = ["version.h"],
+    visibility = ["//tools/release:__pkg__"],
 )
 
 # A nodeid's lifetime: what dcfs keeps for it and the steps that change it
@@ -495,6 +499,7 @@ cc_library(
       "//tools:__pkg__",
       "//tools/agents:__pkg__",
       "//tools/fuse_extract:__pkg__",
+      "//tools/release:__pkg__",
     ],
     hdrs = [
       "syscalls.h",
@@ -693,6 +698,7 @@ cc_library(
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//tools:__pkg__",
+      "//tools/release:__pkg__",
     ],
     deps = [
       ":backing_fd",
@@ -3902,6 +3908,7 @@ genquery(
     scope = [":main"],
     visibility = [
         "//tools:__pkg__",  # //tools:shipped_deps_test (step 26.9)
+        "//tools/release:__pkg__",  # the release bundle's link graph
         "//tools/sbom:__pkg__",
     ],
 )

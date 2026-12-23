@@ -30,6 +30,7 @@ py_binary(
     name = "sbom",
     srcs = ["sbom.py"],
     main = "sbom.py",
+    visibility = ["//tools/release:__pkg__"],  # the release bundle's SBOMs
 )
 
 # Fails when a pin (bazel_dep, http_archive/http_file in

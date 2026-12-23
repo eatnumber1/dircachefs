@@ -2,6 +2,16 @@
 # under utils/bazel is a separate package; nothing else is a package here.
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
+# The licence texts of the LLVM runtimes the shipped binary links, for the
+# release's notices (tools/release/licences.bzl).
+exports_files([
+    "LICENSE.TXT",
+    "compiler-rt/LICENSE.TXT",
+    "libcxx/LICENSE.TXT",
+    "libcxxabi/LICENSE.TXT",
+    "libunwind/LICENSE.TXT",
+])
+
 # Compiled against the toolchain's own libc++ headers (the release's, same
 # version and __config_site as the code it will link with), not libcxx/include.
 _COMMON = [

@@ -521,9 +521,13 @@ one its binary packages ship, so no binary of the 117 is read apart.
   toolchain.
   Settled (russ, 2026-10-17: "No, it's fine since we're not shipping it"):
   these caches are not redistribution, because nothing from them ships.
-- **dcfs v0.1.0 is published as a binary.** The release bundle holds the
-  binary, `THIRD_PARTY_NOTICES.md`, `licenses/`, the SBOM files and
-  `SHA256SUMS`; the obligations below apply to it.
+- **dcfs v0.1.0 is published as a binary.** Its bundle was put together by
+  hand: the binary, `THIRD_PARTY_NOTICES.md`, `licenses/`, the SBOM files and
+  `SHA256SUMS`; the obligations below apply to it. Its `SHA256SUMS` listed
+  `RELEASE_NOTES.md`, which is not published, and the files inside the
+  licences archive, so `sha256sum -c` failed on a good download. From the next
+  release one target makes everything published, `//tools/release:bundle`
+  (below).
 
 ## Obligations if a dcfs binary is shipped
 
@@ -545,10 +549,34 @@ linked `main`); the static target stays for people who build by hand. The
 build change is step 7.9, parked late. The relink recipe stays unmeasured
 until then.
 
-The notices file of v0.1.0, `THIRD_PARTY_NOTICES.md`, is assembled by hand for
-the release; the build does not generate it. The planned generated version
-(7.8: Bazel assembling it from the pinned archives' licence files, with
-`http_file`s for LLVM's licence text) is not built.
+**The release bundle** (`//tools/release:bundle`, built optimized whatever the
+command line says) is a directory of exactly the published files: `dcfs` (the
+toolchain's `llvm-strip` of the optimized `//dcfs:main`),
+`THIRD_PARTY_NOTICES.md`, `dcfs-<version>.shipped.cdx.json`,
+`dcfs-<version>.shipped-debs.cdx.json`, `linked_deps.txt` and `SHA256SUMS` over
+those and nothing else, so that `sha256sum -c SHA256SUMS` passes in a directory
+that holds only them. The version is `kVersion` (`dcfs/version.h`), which the
+module version of `MODULE.bazel` must agree with (a `-dev` suffix aside:
+`//tools/release:bundle_test`). The notices are generated
+(`tools/release/notices.h`) from `tools/release/components.txt`, the SBOMs the
+build makes from the pins (the versions), `tools/licenses.json` (the licence of
+what the link graph holds) and the licence files of the pinned archives, which
+end the file verbatim, one section each, in code fences longer than any run of
+backticks in the text. `//tools/release:notices_test` ties the components to
+`//dcfs:linked_deps` and the shipped SBOM both ways (a linked repository that
+carries code, or an SBOM component, with no row fails, and so does a row for
+what is not linked), and `//tools/release:bundle_test` checks the files, the
+sums, that the binary is stripped, needs glibc `kGlibcFloor` at most and prints
+its version. Where the texts come from: abseil-cpp's and gloop's `LICENSE` and
+the five LLVM `LICENSE.TXT`s from the pinned archives (LLVM's from the source
+archive `llvm-project-22.1.8.src` of the same tag, so no `http_file` was
+needed), Debian's `libc6-dev` copyright file from the sysroot's package,
+`fuse.h` (the header carries its BSD text) from its pin, dcfs's own `LICENSE`
+from the tree; glibc's `COPYING.LIB` is the one text fetched for the purpose
+(`http_file` `glibc_copying_lib`, the upstream tag of the sysroot's glibc: the
+Debian package names `/usr/share/common-licenses/LGPL-2.1` and carries no
+copy); SQLite has no text to carry. The three glibc start-up objects v0.1.0
+shipped as files are not in the bundle (question 4 below).
 
 No AGPL, GPL or LGPL is statically linked into a shipped binary (the host's
 glibc is dynamic), so check a library's licence before choosing it. Declare each
@@ -663,10 +691,11 @@ return), which is an idea, not text.
 
 Pending russ's decision.
 
-1. **LLVM's licence text** is in the v0.1.0 release bundle, which is assembled
-   by hand; if sources or the toolchain are ever redistributed the text must
-   be pinned from the upstream tag (7.8's plan was `http_file`s of the five
-   `LICENSE.TXT`s).
+1. **LLVM's licence text** is now taken from the pinned source archive of the
+   same tag (`llvm-raw`), so it is pinned; the open part is whether a binary
+   alone needs it (the exception says no, above) and whether the five texts,
+   which are one text with the legacy licences added, are what russ wants
+   carried.
 2. **Unverified licences** (listed above): five unfetched Bazel modules, the
    toolchain's runtime `.deb`s, the Debian cloud
    image, the bundled libraries of the TLA+ jars and of the standalone Python,
@@ -675,6 +704,24 @@ Pending russ's decision.
    pass can close them.
 3. **The gate misses the `BUILD.<name>` overlays** and `.patch` files; making
    it read both is a small change to `tools/repo_shape.py`, not made yet.
+
+Questions the release bundle raises (no legal judgement made):
+
+4. **The glibc start-up objects.** v0.1.0 carried `Scrt1.o`, `crti.o` and
+   `crtn.o` as files in its licences archive. The bundle does not (no archive;
+   russ's 2026-12-22 ruling records no LGPL section 6 duty for them), and keeps
+   LGPL-2.1's text, Debian's copyright file and the corresponding-source
+   section of v0.1.0's notices. If russ wants the objects published, they are
+   one more input (and one more line of `SHA256SUMS`).
+5. **`fuse.h`.** The notices carry the whole header (33 KB), which holds the
+   BSD-2-Clause text the GPL-or-BSD choice elects; v0.1.0 did the same. Only
+   its licence comment would be shorter, but not a verbatim file.
+6. **dcfs's own licence in the notices.** PolyForm Noncommercial is the first
+   licence text of the notices; whether its terms (not an OSI licence) need a
+   stated copyright holder line there is russ's.
+7. **The notices name the build, not the commit.** v0.1.0's said "Built from
+   commit ..."; a stamp would make the bytes depend on the checkout, so the
+   generated file carries the version only.
 
 Settled by the no-linking ruling (russ, 2026-11-01: "GPL code is fine as
 long as we don't link against it ... If you use GPL software, add a test that

@@ -150,6 +150,7 @@ add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
+| `tools/release/bundle_main.cc` | `(no coverage record)` | the program the `bundle` rule runs on the executor to write the release directory; no test runs it, and no instrumented binary links it. What it does is in `tools/release/notices.cc`, which notices_test covers, and `bundle_test` checks the files it wrote, byte for byte against their sources |
 | `dcfs/subprocess.cc` | `BackingRead(forwarding.signals, &info, sizeof(info));` | Forward reads only after poll found the signalfd readable, and it is the one reader; signalfd(2) gives whole signalfd_siginfo records, so a failed or short read does not happen (F1615) |
 | `dcfs/subprocess.cc` | `absl::Status ForwardUntilExit(const Forwarding &forwarding) {` | the never-taken branch is the false side of its `while (true)`, which `true` has not; the loop is left only by its returns (F1615) |
 | `tools/fuse_extract/extract_main.cc` | `(no coverage record)` | the program the rows genrules run on the executor over a kernel's prepared tree; it links Clang, so no instrumented binary links it. table_check_test compares what it prints, byte for byte |

@@ -315,7 +315,10 @@ genrule(
     ],
     outs = ["sbom_debs.lock"],
     cmd = "cat $(SRCS) | LC_ALL=C sort -u > $@",
-    visibility = ["//tools/sbom:__pkg__"],
+    visibility = [
+        "//tools/release:__pkg__",  # the release bundle's SBOMs
+        "//tools/sbom:__pkg__",
+    ],
 )
 
 # Test first: the SBOM's input for each trixie set (the set's closure in

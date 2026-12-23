@@ -38,6 +38,7 @@ genrule(
     outs = ["dcfs.8"],
     cmd = "$(location @pandoc//:bin/pandoc) -s -f markdown-smart -t man $< -o $@",
     tools = ["@pandoc//:bin/pandoc"],
+    visibility = ["//tools/release:__pkg__"],  # the release bundle publishes it
 )
 
 filegroup(

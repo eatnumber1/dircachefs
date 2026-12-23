@@ -1,0 +1,23 @@
+# What the shipped dcfs binary holds of other people's code, for
+# THIRD_PARTY_NOTICES.md (tools/release/notices.h). A check ties it to the
+# link graph (//dcfs:linked_deps) and to the shipped SBOM both ways: a linked
+# repository that carries code, or a component of the SBOM, with no row fails
+# the bundle test.
+#
+# SBOM name | display name | linked repository (canonical) or - | licence (empty
+# for a linked repository: tools/licenses.json's) | note | texts
+#
+# A row is added with a component, and a component can leave the binary, so
+# the list does not only shrink.
+# shrink-only: no
+#
+# The version of each is the SBOM's, which the build makes from the pins. A
+# text is a name of tools/release/BUILD.bazel's `texts`, a file of the pinned
+# archive.
+dcfs | dcfs itself | - | PolyForm-Noncommercial-1.0.0 | | dcfs/LICENSE
+abseil-cpp | abseil-cpp | abseil-cpp+ | | no NOTICE file | abseil-cpp/LICENSE
+gloop | gloop (headers only) | gloop+ | | no NOTICE file | gloop/LICENSE
+sqlite | SQLite | sqlite3+ | public domain | nothing owed; no licence text exists (the source carries a blessing) |
+llvm-project | LLVM libc++, libc++abi, libunwind, compiler-rt builtins | - | Apache-2.0 WITH LLVM-exception | libc++, libc++abi, libunwind and compiler-rt each also carry the legacy dual licence (University of Illinois "BSD-Like" or MIT, at the user's choice) | llvm-project/LICENSE.TXT, llvm-project/libcxx/LICENSE.TXT, llvm-project/libcxxabi/LICENSE.TXT, llvm-project/libunwind/LICENSE.TXT, llvm-project/compiler-rt/LICENSE.TXT
+linux-kernel | Linux UAPI fuse.h (compile time only) | +http_file+linux_uapi_fuse_h, //third_party/linux_uapi | | the header's BSD-2-Clause alternative is elected; the text is in the header | linux/include/uapi/linux/fuse.h
+glibc | glibc start-up objects Scrt1.o, crti.o, crtn.o | - | LGPL-2.1-or-later, with a special exception for most of the files (below) | glibc's shared libraries are the installing host's and are not distributed | glibc/COPYING.LIB, debian/libc6-dev/copyright

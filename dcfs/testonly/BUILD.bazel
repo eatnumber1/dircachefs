@@ -243,6 +243,7 @@ cc_library(
         "//tools:__pkg__",
         "//tools/agents:__pkg__",
         "//tools/fuse_extract:__pkg__",
+        "//tools/release:__pkg__",
     ],
     deps = [
         "//dcfs:backing_syscalls",

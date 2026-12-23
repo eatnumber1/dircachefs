@@ -67,6 +67,7 @@ TREE_PACKAGES = [
     "tools/kernel_bugs/ext4_casefold_tune",
     "tools/man",
     "tools/mutation",
+    "tools/release",
     "tools/sbom",
     "tools/style_matchers",
     "tools/warnings",

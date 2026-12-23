@@ -34,6 +34,7 @@ TEST_ROOT_PACKAGES = [
     "tools/embeddings",
     "tools/fuse_extract",
     "tools/mutation",
+    "tools/release",
     "tools/sbom",
     "tools/warnings",
 ]

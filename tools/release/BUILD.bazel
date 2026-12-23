@@ -1,0 +1,224 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+load(":bundle.bzl", "release_bundle")
+
+tree_files()
+
+# What a dcfs release publishes, made by one target (docs/licenses.md, "The
+# release bundle"): //tools/release:bundle is a directory holding the stripped
+# optimized binary, THIRD_PARTY_NOTICES.md (generated, with the licence
+# texts), the two SBOMs, linked_deps.txt and SHA256SUMS over exactly those.
+exports_files([
+    "components.txt",
+    "notices_head.md",
+])
+
+cc_library(
+    name = "versions",
+    srcs = ["versions.cc"],
+    hdrs = ["versions.h"],
+)
+
+cc_test(
+    name = "versions_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["versions_test.cc"],
+    deps = [
+        ":versions",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "notices",
+    srcs = ["notices.cc"],
+    hdrs = ["notices.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+# testonly: a release is made by this tool and published by hand; it is no
+# shipped binary (//tools:shipped_glibc_test, SHIPPED_BINARIES).
+cc_binary(
+    name = "bundle_main",
+    testonly = 1,
+    srcs = ["bundle_main.cc"],
+    deps = [
+        ":notices",
+        "//dcfs:syscalls",
+        "//dcfs:version",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/log",
+        "@absl//absl/log:initialize",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The SBOMs of the pins, as the osv job makes them (tools/sbom/README.md); the
+# bundle publishes the shipped two and reads the test-only one for a version.
+genrule(
+    name = "sboms",
+    srcs = [
+        "//:MODULE.bazel",
+        "//:MODULE.bazel.lock",
+        "//dcfs:linked_deps",
+        "//third_party/debian:sbom_debs.lock",
+        "//tools/agents:bazel_gate.py",
+        "//tools/sbom:debian_sources.tsv",
+        "//tools/sbom:pins.json",
+    ],
+    outs = [
+        "sboms/shipped-debs.cdx.json",
+        "sboms/shipped.cdx.json",
+        "sboms/testonly.cdx.json",
+    ],
+    cmd = " ".join([
+        "$(location //tools/sbom:sbom) generate",
+        "--module=$(location //:MODULE.bazel)",
+        "--lock=$(location //:MODULE.bazel.lock)",
+        "--graph=$(location //dcfs:linked_deps)",
+        "--debs-lock=$(location //third_party/debian:sbom_debs.lock)",
+        "--debian-sources=$(location //tools/sbom:debian_sources.tsv)",
+        "--prepare-sh=$(location //tools/agents:bazel_gate.py)",
+        "--pins=$(location //tools/sbom:pins.json)",
+        "--out-dir=$(RULEDIR)/sboms >/dev/null",
+    ]),
+    tools = ["//tools/sbom:sbom"],
+)
+
+# The files of the notices' licence texts, by the names components.txt gives.
+TEXTS = {
+    "abseil-cpp/LICENSE": "@release_licences//:abseil-cpp/LICENSE",
+    "debian/libc6-dev/copyright": "@release_licences//:libc6-dev/copyright",
+    "dcfs/LICENSE": "//:LICENSE",
+    "glibc/COPYING.LIB": "@release_licences//:glibc/COPYING.LIB",
+    "gloop/LICENSE": "@release_licences//:gloop/LICENSE",
+    "linux/include/uapi/linux/fuse.h": "@release_licences//:linux/fuse.h",
+    "llvm-project/LICENSE.TXT": "@release_licences//:llvm-project/LICENSE.TXT",
+    "llvm-project/compiler-rt/LICENSE.TXT": "@release_licences//:compiler-rt/LICENSE.TXT",
+    "llvm-project/libcxx/LICENSE.TXT": "@release_licences//:libcxx/LICENSE.TXT",
+    "llvm-project/libcxxabi/LICENSE.TXT": "@release_licences//:libcxxabi/LICENSE.TXT",
+    "llvm-project/libunwind/LICENSE.TXT": "@release_licences//:libunwind/LICENSE.TXT",
+}
+
+release_bundle(
+    name = "bundle",
+    testonly = 1,
+    binary = "//dcfs:main",
+    components = "components.txt",
+    head = "notices_head.md",
+    licenses = "//tools:licenses.json",
+    linked_deps = "//dcfs:linked_deps",
+    man = "//man:dcfs.8",
+    sboms = [":sboms"],
+    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
+    texts = TEXTS,
+)
+
+cc_test(
+    name = "notices_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["notices_test.cc"],
+    data = [
+        "components.txt",
+        "//dcfs:linked_deps",
+        "//tools:licenses.json",
+        "sboms/shipped.cdx.json",
+    ],
+    env = {
+        "COMPONENTS": "$(rootpath components.txt)",
+        "LINKED_DEPS": "$(rootpath //dcfs:linked_deps)",
+        "LICENSES": "$(rootpath //tools:licenses.json)",
+        "SHIPPED_SBOM": "$(rootpath sboms/shipped.cdx.json)",
+    },
+    deps = [
+        ":notices",
+        "//dcfs/testonly:files",
+        "//tools:test_environment",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "bundle_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["bundle_test.cc"],
+    data = [
+        ":bundle",
+        "//:LICENSE",
+        "@dcfs_llvm//:bin/llvm-readelf",
+        "@dcfs_llvm//:runtime_libs",
+    ],
+    env = {
+        "BUNDLE": "$(rootpath :bundle)",
+        "DCFS_LICENSE": "$(rootpath //:LICENSE)",
+        "MODULE_VERSION": module_version(),
+        "READELF": "$(rootpath @dcfs_llvm//:bin/llvm-readelf)",
+    },
+    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
+    deps = [
+        ":versions",
+        "//dcfs:syscalls",
+        "//dcfs:version",
+        "//dcfs/testonly:files",
+        "//tools:command_runner",
+        "//tools:process_runner",
+        "//tools:shipped_glibc",
+        "//tools:test_environment",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Our C++ here: tools/repo_shape.py wants this group in every package with C++.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "*.cc",
+        "*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()

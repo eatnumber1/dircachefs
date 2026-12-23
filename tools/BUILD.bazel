@@ -8,6 +8,7 @@ load("//test/env:kernel.bzl", "KERNELS", "kernel_label", "kernel_names", "kernel
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
 load("//tools:first_party_objects.bzl", "linked_objects")
 load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
 load("//tools:shipped_sources.bzl", "shipped_sources")
@@ -299,16 +300,6 @@ py_test(
 
 # ---- Step 26.8: banned symbols in the shipped binary --------------------
 
-BANNED_SYMBOLS_COMPATIBLE = select({
-    "//test/qemu:asan_build": ["@platforms//:incompatible"],
-    "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
-    "//test/qemu:msan_build": ["@platforms//:incompatible"],
-    # An instrumented main is not the shipped binary, and the profile
-    # runtime may bring banned names of its own.
-    "//test/qemu:coverage_build": ["@platforms//:incompatible"],
-    "//conditions:default": [],
-})
-
 # Every compiled object linked into the shipped //dcfs:main, with its origin
 # (tools/first_party_objects.bzl), so a banned symbol is attributed to the
 # library or the first-party file that references it.
@@ -575,6 +566,18 @@ py_test(
 # shipped_glibc_test.cc). Read with the pinned llvm-readelf. Like
 # banned_symbols_test it is about the unsanitized shipped binaries, which a
 # sanitizer or coverage build is not.
+# What the shipped binary asks of glibc, read from llvm-readelf's output; the
+# floor (kGlibcFloor) is written here once.
+cc_library(
+    name = "shipped_glibc",
+    srcs = ["shipped_glibc.cc"],
+    hdrs = ["shipped_glibc.h"],
+    visibility = ["//tools/release:__pkg__"],
+    deps = [
+        "@absl//absl/strings",
+    ],
+)
+
 cc_test(
     name = "shipped_glibc_test",
     size = "small",
@@ -591,11 +594,23 @@ cc_test(
     },
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [
+        ":shipped_glibc",
         ":command_runner",
         ":process_runner",
         ":test_environment",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "shipped_glibc_parse_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["shipped_glibc_parse_test.cc"],
+    deps = [
+        ":shipped_glibc",
         "@googletest//:gtest_main",
     ],
 )
@@ -2195,7 +2210,8 @@ host_sh_test(
 # ---- Step 26.12: reproducible build -------------------------------------
 
 # The gate itself is `bazel run //tools:reproducible_build` (CI runs it): it
-# builds the shipped //dcfs:main and //man:dcfs.8 in two output bases
+# builds the release bundle (//tools/release:bundle: the shipped //dcfs:main
+# optimized and stripped, //man:dcfs.8 and the rest) in two output bases
 # and compares them with repro_compare.py. Since 7.1b the glibc, the headers
 # and the compiler's libraries are pinned (@dcfs_llvm); the host's glibc,
 # which runs clang and lld, is what is left of the host (two hosts: not yet
@@ -2674,6 +2690,7 @@ py_test(
         "$(rootpaths //bench:style_findings)",
         "$(rootpaths //tools/agents:style_findings)",
         "$(rootpaths //tools/fuse_extract:style_findings)",
+        "$(rootpaths //tools/release:style_findings)",
         "$(rootpaths //third_party/debian:style_findings)",
         "$(rootpaths //third_party/libcxx_msan:style_findings)",
         "$(rootpaths //third_party/linux:style_findings)",
@@ -2695,6 +2712,7 @@ py_test(
         "//test/qemu:style_findings",
         "//tools/agents:style_findings",
         "//tools/fuse_extract:style_findings",
+        "//tools/release:style_findings",
         "//third_party/debian:style_findings",
         "//third_party/libcxx_msan:style_findings",
         "//third_party/linux:style_findings",
@@ -2854,6 +2872,7 @@ py_test(
         "$(locations //test/qemu:all_cxx_sources)",
         "$(locations //tools/dedup:all_cxx_sources)",
         "$(locations //tools/fuse_extract:all_cxx_sources)",
+        "$(locations //tools/release:all_cxx_sources)",
         "$(locations //tools/mutation:all_cxx_sources)",
         "$(locations //tools/warnings:all_cxx_sources)",
         "$(locations :all_cxx_sources)",
@@ -2869,6 +2888,7 @@ py_test(
         "//test/qemu:all_cxx_sources",
         "//tools/dedup:all_cxx_sources",
         "//tools/fuse_extract:all_cxx_sources",
+        "//tools/release:all_cxx_sources",
         "//tools/mutation:all_cxx_sources",
         "//tools/warnings:all_cxx_sources",
     ],
@@ -3686,6 +3706,7 @@ cc_library(
     visibility = [
         "//test/qemu:__pkg__",
         "//tools/fuse_extract:__pkg__",
+        "//tools/release:__pkg__",
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -3881,7 +3902,10 @@ cc_library(
     name = "command_runner",
     srcs = ["command_runner.cc"],
     hdrs = ["command_runner.h"],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools/release:__pkg__",
+    ],
     deps = ["@absl//absl/status:statusor"],
 )
 
@@ -3890,7 +3914,10 @@ cc_library(
     name = "process_runner",
     srcs = ["process_runner.cc"],
     hdrs = ["process_runner.h"],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools/release:__pkg__",
+    ],
     deps = [
         ":command_runner",
         "//dcfs:status",
@@ -4796,6 +4823,8 @@ TREE_CHECKS = [
     "//tools:remote_cpus_exec_properties_test",
     "//tools:repo_shape_self_check_test",
     "//tools:repo_shape_test",
+    "//tools/release:bundle_test",
+    "//tools/release:notices_test",
     "//tools/sbom:sbom_test",
     "//tools:shipped_deps_self_check_test",
     "//tools:shipped_deps_test",

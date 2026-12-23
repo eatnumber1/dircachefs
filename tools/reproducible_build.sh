@@ -7,7 +7,11 @@
 #
 #   bazel run //tools:reproducible_build [-- <bazel build flags>]
 #
-# The outputs are //dcfs:main (the shipped binary, F1627) and //man:dcfs.8.
+# The output is //tools/release:bundle, the files a release publishes: the
+# optimized, stripped //dcfs:main (the shipped binary, F1627), //man:dcfs.8,
+# the notices, the SBOMs and the sums. It replaces the fastbuild //dcfs:main
+# and the page the gate built before; what it no longer compares is the
+# unstripped binary (symbols and debug information, which are not published).
 # Since step 7.1b the binary builds against a pinned glibc and Linux headers
 # (the Debian sysroot of @dcfs_llvm) and the
 # compiler runs on pinned libraries; what is left of the host is its glibc,
@@ -45,8 +49,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-targets=(//dcfs:main //man:dcfs.8)
-outputs=(dcfs/main man/dcfs.8)
+targets=(//tools/release:bundle)
 
 for x in a b; do
 	[ -d "$tmp/out_$x" ] && continue
@@ -81,16 +84,14 @@ for x in a b; do
 			--disk_cache= \
 			"${contents[@]}" "${profile[@]}" "$@" "${targets[@]}"
 		mkdir -p "$tmp/out_$x"
-		for o in "${outputs[@]}"; do
-			mkdir -p "$tmp/out_$x/$(dirname "$o")"
-			cp "bazel-bin/$o" "$tmp/out_$x/$o"
-		done
+		# The release bundle (tools/release): every file of its directory.
+		cp -r --no-preserve=mode bazel-bin/tools/release/bundle "$tmp/out_$x/bundle"
 	)
 done
 
 args=()
-for o in "${outputs[@]}"; do
-	args+=("$tmp/out_a/$o" "$tmp/out_b/$o")
+for f in "$tmp/out_a/bundle"/*; do
+	args+=("$f" "$tmp/out_b/bundle/${f##*/}")
 done
 "$compare" "${args[@]}"
-echo "reproducible: ${outputs[*]} are byte-identical across two builds"
+echo "reproducible: the release bundle is byte-identical across two builds"
