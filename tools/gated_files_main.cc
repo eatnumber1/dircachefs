@@ -10,14 +10,15 @@
 // one. 2 (usage, or the check could not be made) and 1 (a flag Abseil does
 // not know) mean there is no verdict.
 #include <string>
-#include <string_view>
+#include <utility>
 #include <vector>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/strip.h"
+#include "tools/environment.h"
 #include "tools/gated_files_cli.h"
 #include "tools/process_runner.h"
 
@@ -33,15 +34,12 @@ ABSL_FLAG(std::string, workspace, "",
 
 namespace {
 
-// The value of `name` in the environment `envp` (main's third argument), or "".
-std::string Env(char **envp, std::string_view name) {
-  for (; *envp != nullptr; ++envp) {
-    std::string_view entry = *envp;
-    if (absl::ConsumePrefix(&entry, name) && absl::ConsumePrefix(&entry, "=")) {
-      return std::string(entry);
-    }
-  }
-  return "";
+// The value of `name` in `environment`, or "".
+std::string Env(
+    const absl::flat_hash_map<std::string, std::string> &environment,
+    const std::string &name) {
+  auto found = environment.find(name);
+  return found == environment.end() ? "" : found->second;
 }
 
 }  // namespace
@@ -49,7 +47,7 @@ std::string Env(char **envp, std::string_view name) {
 // The standard library throws only on allocation failure, which this tool does
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
-int main(int argc, char **argv, char **envp) {
+int main(int argc, char **argv) {
   absl::SetProgramUsageMessage(dcfs::kGatedFilesUsage);
   const std::vector<char *> rest = absl::ParseCommandLine(argc, argv);
   if (rest.size() > 1) {
@@ -59,10 +57,15 @@ int main(int argc, char **argv, char **envp) {
   dcfs::GatedFilesToolArgs args = {.first = absl::GetFlag(FLAGS_first),
                                    .last = absl::GetFlag(FLAGS_last),
                                    .workspace = absl::GetFlag(FLAGS_workspace)};
-  if (args.workspace.empty()) {
-    args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");
+  // This process's environment; empty when it cannot be read.
+  absl::flat_hash_map<std::string, std::string> environment;
+  if (auto read = dcfs::ReadEnvironment(); read.ok()) {
+    environment = *std::move(read);
   }
-  dcfs::ProcessRunner runner(Env(envp, "PATH"));
+  if (args.workspace.empty()) {
+    args.workspace = Env(environment, "BUILD_WORKSPACE_DIRECTORY");
+  }
+  dcfs::ProcessRunner runner(Env(environment, "PATH"));
   const dcfs::GatedFilesToolResult result =
       dcfs::RunGatedFilesTool(args, runner);
   absl::PrintF("%s", result.out);

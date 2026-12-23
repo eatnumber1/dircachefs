@@ -1204,6 +1204,7 @@ cc_binary(
         ":environment",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
+        "//dcfs:span_of",
     ],
 )
 
@@ -1321,6 +1322,7 @@ cc_binary(
         ":buildbuddy_log_lib",
         ":environment",
         ":process_runner",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/status",
@@ -1492,6 +1494,7 @@ cc_binary(
         ":environment",
         ":process_runner",
         ":unchanged_lines_lib",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/algorithm:container",
@@ -1691,6 +1694,7 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "//dcfs:span_of",
     ],
 )
 
@@ -2390,6 +2394,7 @@ cc_binary(
         ":noisy_verdicts_lib",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
+        "//dcfs:span_of",
     ],
 )
 
@@ -3765,6 +3770,7 @@ cc_binary(
         ":refusal",
         ":test_needs_rows",
         "@absl//absl/strings",
+        "//dcfs:span_of",
     ],
 )
 
@@ -4204,8 +4210,10 @@ cc_binary(
     name = "gated_files_tool",
     srcs = ["gated_files_main.cc"],
     deps = [
+        ":environment",
         ":gated_files_cli",
         ":process_runner",
+        "@absl//absl/container:flat_hash_map",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
@@ -4999,6 +5007,7 @@ cc_test(
         ":environment",
         ":stage_lib",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "@absl//absl/container:flat_hash_map",
@@ -5092,6 +5101,7 @@ cc_test(
         ":environment",
         ":stage_lib",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "@absl//absl/container:flat_hash_map",

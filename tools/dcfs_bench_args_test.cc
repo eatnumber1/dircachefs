@@ -18,6 +18,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
+using ::testing::Not;
 
 constexpr int kUsageStatus = 2;
 
@@ -35,6 +36,15 @@ TEST(DcfsBenchArgsTest, AFlagThatIsNotANumberIsAUsageErrorNamingIt) {
     EXPECT_THAT(outcome.output, HasSubstr(absl::StrCat("--", flag))) << flag;
     EXPECT_THAT(outcome.output, HasSubstr("12x")) << flag;
   }
+}
+
+// A flag of google/benchmark is left for it, not taken for a bad one of ours:
+// the arguments after it are still read.
+TEST(DcfsBenchArgsTest, AFlagOfTheBenchmarkLibraryIsPassedOver) {
+  ScriptOutcome outcome = RunBench({"--benchmark_filter=Stat", "--big=12x"});
+  EXPECT_EQ(outcome.exit_code, kUsageStatus);
+  EXPECT_THAT(outcome.output, HasSubstr("--big"));
+  EXPECT_THAT(outcome.output, Not(HasSubstr("benchmark_filter")));
 }
 
 TEST(DcfsBenchArgsTest, TheMktreeCountsMustBeNumbers) {

@@ -51,6 +51,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/dirents.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 
 namespace dcfs {
@@ -497,21 +498,22 @@ void RegisterBenchmarks() {
 }  // namespace dcfs
 
 int main(int argc, char **argv) {
-  // The one place argv gets a length (an edge, tools/BUILD notes).
-  std::vector<std::string_view> arguments(argv, argv + argc);
+  // The one place argv gets a length (dcfs/span_of.h).
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> arguments(args.begin(), args.end());
   if (std::optional<int> helper = dcfs::RunBenchHelper(arguments)) {
     return *helper;
   }
   // The flags this file owns are taken out of argv before google/benchmark
   // sees it.
-  int kept = 1;
-  for (int i = 1; i < argc; ++i) {
+  size_t kept = 1;
+  for (size_t i = 1; i < args.size(); ++i) {
     dcfs::BenchFlag taken = dcfs::TakeBenchFlag(dcfs::Cfg(), arguments[i]);
     if (taken == dcfs::BenchFlag::kBad) return dcfs::kBenchUsageStatus;
-    if (taken == dcfs::BenchFlag::kNotOurs) argv[kept++] = argv[i];
+    if (taken == dcfs::BenchFlag::kNotOurs) args[kept++] = args[i];
   }
-  argc = kept;
-  benchmark::Initialize(&argc, argv);
+  int left = static_cast<int>(kept);
+  benchmark::Initialize(&left, args.data());
   int rc = 0;
   if (!dcfs::SetupBench()) {
     rc = 1;

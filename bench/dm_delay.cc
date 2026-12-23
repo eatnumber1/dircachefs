@@ -9,6 +9,8 @@
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -17,7 +19,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
@@ -27,6 +28,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
 
 namespace dcfs {
@@ -86,14 +88,22 @@ absl::StatusOr<FileDescriptor> OpenControl() {
   return fd.status();
 }
 
-void Init(dm_ioctl *io, size_t size, const std::string &name) {
-  absl::c_fill(std::span<char>(reinterpret_cast<char *>(io), size), 0);
-  io->version[0] = kDmVersionMajor;
-  io->version[1] = 0;
-  io->version[2] = 0;
-  io->data_size = static_cast<uint32_t>(size);
-  io->data_start = sizeof(dm_ioctl);
-  absl::SNPrintF(io->name, sizeof io->name, "%s", name);
+// What the dm ioctls read and write: the header, then the room for the table
+// that follows it (data_start is where). The kernel is given the header's
+// address and data_size, the size of all of it.
+struct DmBuffer {
+  dm_ioctl io;
+  std::array<char, kIoctlBufBytes - sizeof(dm_ioctl)> table;
+};
+static_assert(sizeof(DmBuffer) == kIoctlBufBytes);
+
+// A header for `name`, with an empty table.
+void Init(DmBuffer &buffer, const std::string &name) {
+  buffer = DmBuffer{};
+  buffer.io.version[0] = kDmVersionMajor;
+  buffer.io.data_size = static_cast<uint32_t>(sizeof(DmBuffer));
+  buffer.io.data_start = sizeof(dm_ioctl);
+  absl::SNPrintF(buffer.io.name, sizeof buffer.io.name, "%s", name);
 }
 
 bool Exists(const char *path) {
@@ -127,34 +137,39 @@ std::string CreateDelayDevice(const std::string &name,
   if (!Check(control_fd, "no /dev/mapper/control")) return "";
   const FileDescriptor &control = *control_fd;
 
-  std::vector<char> buf(kIoctlBufBytes);
-  auto *io = reinterpret_cast<dm_ioctl *>(buf.data());
+  DmBuffer buffer{};
 
-  Init(io, buf.size(), name);
-  if (!Check(BackingIoctl<DM_DEV_CREATE>(control, io), "DM_DEV_CREATE")) {
+  Init(buffer, name);
+  if (!Check(BackingIoctl<DM_DEV_CREATE>(control, &buffer.io),
+             "DM_DEV_CREATE")) {
     return "";
   }
-  const uint64_t dev = io->dev;
+  const uint64_t dev = buffer.io.dev;
 
-  Init(io, buf.size(), name);
-  io->target_count = 1;
-  auto *spec = reinterpret_cast<dm_target_spec *>(buf.data() + io->data_start);
-  spec->sector_start = 0;
-  spec->length = bytes / kSectorBytes;
-  spec->status = 0;
-  absl::SNPrintF(spec->target_type, sizeof spec->target_type, "delay");
-  char *params = reinterpret_cast<char *>(spec + 1);
-  int n = absl::SNPrintF(params, kParamsBytes, "%s 0 %d", device, delay_ms);
-  size_t used = sizeof(dm_target_spec) + static_cast<size_t>(n) + 1;
+  Init(buffer, name);
+  buffer.io.target_count = 1;
+  // The table: one target spec, then its parameters (a string, cut to
+  // kParamsBytes with its NUL, as snprintf did), the next spec's place
+  // aligned.
+  std::string params = absl::StrFormat("%s 0 %d", device, delay_ms);
+  params.resize(std::min(params.size(), kParamsBytes - 1));
+  dm_target_spec spec{};
+  spec.length = bytes / kSectorBytes;
+  absl::SNPrintF(spec.target_type, sizeof spec.target_type, "delay");
+  size_t used = sizeof(dm_target_spec) + params.size() + 1;
   used = (used + kDmAlign - 1) & ~(kDmAlign - 1);
-  spec->next = static_cast<uint32_t>(used);
-  if (!Check(BackingIoctl<DM_TABLE_LOAD>(control, io), "DM_TABLE_LOAD")) {
+  spec.next = static_cast<uint32_t>(used);
+  std::span<char> table = buffer.table;
+  Store(table, spec);
+  std::ranges::copy(params, table.subspan(sizeof(spec)).begin());
+  if (!Check(BackingIoctl<DM_TABLE_LOAD>(control, &buffer.io),
+             "DM_TABLE_LOAD")) {
     return "";
   }
 
-  Init(io, buf.size(), name);
+  Init(buffer, name);
   // flags 0: resume
-  if (!Check(BackingIoctl<DM_DEV_SUSPEND>(control, io),
+  if (!Check(BackingIoctl<DM_DEV_SUSPEND>(control, &buffer.io),
              "DM_DEV_SUSPEND (resume)")) {
     return "";
   }

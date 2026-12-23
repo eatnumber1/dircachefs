@@ -7,7 +7,9 @@
 // actions of each, or to what was used since EPOCH alone
 // (tools/trim_disk_cache.h). Exit status 1 is a trim that failed (the cache
 // must not be saved), 2 a usage error.
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -17,6 +19,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/strip.h"
+#include "dcfs/span_of.h"
 #include "tools/trim_disk_cache.h"
 
 namespace {
@@ -49,7 +52,9 @@ void Print(const dcfs::TrimDiskCacheReport &report, std::string_view limit) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  std::vector<std::string_view> arguments(argv, argv + argc);
+  // The one place argv gets a length (dcfs/span_of.h).
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> arguments(argv_span.begin(), argv_span.end());
   if (argc == kArguments && absl::StartsWith(arguments[1], kOlderThan)) {
     int64_t epoch = 0;
     if (arguments[2].empty() || !ParseEpoch(arguments[1], kOlderThan, epoch)) {

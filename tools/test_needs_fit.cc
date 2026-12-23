@@ -11,10 +11,12 @@
 #include <iostream>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "dcfs/span_of.h"
 #include "tools/guest_test_graph.h"
 #include "tools/refusal.h"
 #include "tools/test_needs_rows.h"
@@ -46,8 +48,9 @@ std::optional<std::string> Slurp(const std::string &path) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  // The one place argv gets a length: the rest of main indexes `args`.
-  std::vector<std::string_view> args(argv, argv + argc);
+  // The one place argv gets a length (dcfs/span_of.h).
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   if (argc != kArgumentCount) {
     std::cerr << "usage: test_needs_fit TEST_GRAPH TEST_NEEDS OUTPUT\n";
     return 2;

@@ -11,6 +11,7 @@
 // HEAD declares it. Exit status 2 is a usage error or a git that failed.
 
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -25,6 +26,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "tools/environment.h"
@@ -141,8 +143,9 @@ absl::Status Run(const std::vector<std::string> &arguments) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  // The one place argv gets a length: the rest of main indexes `args`.
-  std::vector<std::string_view> args(argv, argv + argc);
+  // The one place argv gets a length (dcfs/span_of.h).
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   absl::Status done =
       Run(std::vector<std::string>(args.begin() + 1, args.end()));
   if (done.ok()) return 0;
