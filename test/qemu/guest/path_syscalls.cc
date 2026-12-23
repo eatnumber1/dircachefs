@@ -124,6 +124,8 @@ constexpr PathSyscall kPathArguments[] = {
     Syscall("listxattrat", At(0, 1)),
     Syscall("removexattrat", At(0, 1)),
     Syscall("symlinkat", At(1, 2)),
+    // A path only with FSCONFIG_SET_PATH, from its last argument.
+    Syscall("fsconfig", At(4, 3)),
     Syscall("fanotify_mark", At(3, 4)),
     Syscall("renameat", At(0, 1), At(2, 3)),
     Syscall("renameat2", At(0, 1), At(2, 3)),

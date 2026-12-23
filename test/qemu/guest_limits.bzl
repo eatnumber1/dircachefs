@@ -106,6 +106,7 @@ GUEST_LIMITS = {
     "//dcfs:startup_channel_test": ("short", 105, 4.1, 11.8, "2026-12-19", "plain"),
     "//dcfs:subprocess_test": ("short", 99, 3.9, 10.4, "2026-12-19", "plain"),
     "//dcfs:subvolume_test": ("short", 50, 6.1, 12.5, "2026-12-19", "plain"),
+    "//dcfs:superblock_probe_test": ("short", 5, 4.0, 9.0, "2026-12-22", "plain"),
     "//dcfs:syscalls_process_test": ("short", 97, 3.6, 9.2, "2026-12-19", "plain"),
     "//dcfs:syscalls_signals_test": ("short", 98, 3.9, 9.5, "2026-12-19", "asan"),
     "//dcfs:syscalls_tcg_test": ("short", 96, 4.4, 10.4, "2026-12-19", "plain"),

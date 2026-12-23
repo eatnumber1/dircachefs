@@ -10,12 +10,15 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
+#include <sys/socket.h>
 #include <sys/sysmacros.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,12 +30,14 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
+#include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -44,6 +49,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
+using ::testing::Not;
 using ::testing::Pair;
 using ::testing::UnorderedElementsAre;
 
@@ -128,14 +134,68 @@ class StopProofTest : public ::testing::Test {
     }
   }
 
-  // Every served file's size and mtime are the backing's.
+  // Writes to w0 and closes it, but its RELEASE goes only with `in_flight_`:
+  // a descriptor in a socket's queue is a reference to the open file, whose
+  // end sends no FLUSH, which would wait for the daemon.
+  void WriteAndHoldTheReleaseBack() {
+    ASSERT_OK_AND_ASSIGN(auto sockets,
+                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                         syscalls::open(Served("w0"), O_WRONLY));
+    ASSERT_THAT(BackingWrite(file, "later", 5), IsOk());
+    std::array<std::byte, 1> byte = {};
+    std::array<const FileDescriptor *, 1> passed = {&file};
+    ASSERT_THAT(Sendmsg(sockets.first, byte, passed), IsOk());
+    ASSERT_THAT(file.Close(), IsOk());
+    in_flight_ = std::move(sockets);
+  }
+
+  // Ends the connection through fusectl, the mount left there.
+  void AbortTheConnection() const {
+    ASSERT_OK_AND_ASSIGN(struct stat root, syscalls::stat(spec_.mountpoint));
+    std::string fusectl = absl::StrCat(spec_.mountpoint, "_fusectl");
+    ASSERT_THAT(Mkdir(fusectl), IsOk());
+    ASSERT_THAT(BackingMount("fusectl", fusectl, "fusectl", 0, nullptr),
+                IsOk());
+    absl::Cleanup unmount_fusectl = [&fusectl] {
+      EXPECT_THAT(BackingUmount2(fusectl, 0), IsOk());
+    };
+    ASSERT_THAT(
+        WriteStringToFile(
+            absl::StrCat(fusectl, "/", minor(root.st_dev), "/abort"), "1"),
+        IsOk());
+  }
+
+  // The daemon has ended with `writer`, on w0, still open: its stop is not
+  // clean, and what is written after it is served by the next start.
+  void ExpectTheWriterKeepsTheStopFromBeingClean(FileDescriptor writer) {
+    ASSERT_THAT(daemon_->Reap(), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string log, daemon_->Log());
+    EXPECT_THAT(log, HasSubstr("A file is still open for writing"));
+    EXPECT_THAT(log, Not(HasSubstr("shutdown: clean")));
+    ASSERT_THAT(BackingWrite(writer, "after the stop", 14), IsOk());
+    writer.Close().IgnoreError();  // ENOTCONN, the dead mount's answer.
+    BackingUmount2(spec_.mountpoint, MNT_DETACH).IgnoreError();
+    ASSERT_NO_FATAL_FAILURE(StartDaemon());
+    ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+  }
+
+  // Every served file's size, blocks and times are the backing's.
   void ExpectServedAsBacked() {
     for (const std::string &name : names_) {
       ASSERT_OK_AND_ASSIGN(struct stat served, syscalls::stat(Served(name)));
       ASSERT_OK_AND_ASSIGN(struct stat backing, syscalls::stat(Backing(name)));
       EXPECT_EQ(served.st_size, backing.st_size) << name;
-      EXPECT_EQ(served.st_mtim.tv_sec, backing.st_mtim.tv_sec) << name;
-      EXPECT_EQ(served.st_mtim.tv_nsec, backing.st_mtim.tv_nsec) << name;
+      EXPECT_EQ(served.st_blocks, backing.st_blocks) << name;
+      EXPECT_EQ(absl::TimeFromTimespec(served.st_atim),
+                absl::TimeFromTimespec(backing.st_atim))
+          << name;
+      EXPECT_EQ(absl::TimeFromTimespec(served.st_mtim),
+                absl::TimeFromTimespec(backing.st_mtim))
+          << name;
+      EXPECT_EQ(absl::TimeFromTimespec(served.st_ctim),
+                absl::TimeFromTimespec(backing.st_ctim))
+          << name;
     }
   }
 
@@ -175,6 +235,8 @@ class StopProofTest : public ::testing::Test {
   DaemonCounters counters_;
   std::unique_ptr<DcfsMount> daemon_;
   void *mapping_ = nullptr;
+  // WriteAndHoldTheReleaseBack's sockets.
+  std::optional<std::pair<FileDescriptor, FileDescriptor>> in_flight_;
   int starts_ = 0;
 };
 
@@ -205,17 +267,7 @@ TEST_F(StopProofTest, AMappingThatOutlivesTheStopKeepsItsFileHeld) {
   ASSERT_NO_FATAL_FAILURE(StartDaemon());
   ASSERT_NO_FATAL_FAILURE(WriteTheFiles());
   ASSERT_NO_FATAL_FAILURE(MapAndClose());
-  ASSERT_OK_AND_ASSIGN(struct stat root, syscalls::stat(spec_.mountpoint));
-  std::string fusectl = absl::StrCat(TestTmp(), "/fusectl");
-  ASSERT_THAT(Mkdir(fusectl), IsOk());
-  ASSERT_THAT(BackingMount("fusectl", fusectl, "fusectl", 0, nullptr), IsOk());
-  absl::Cleanup unmount_fusectl = [&fusectl] {
-    EXPECT_THAT(BackingUmount2(fusectl, 0), IsOk());
-  };
-  ASSERT_THAT(
-      WriteStringToFile(
-          absl::StrCat(fusectl, "/", minor(root.st_dev), "/abort"), "1"),
-      IsOk());
+  ASSERT_NO_FATAL_FAILURE(AbortTheConnection());
   ASSERT_NO_FATAL_FAILURE(ExpectItStopped(kOneHeld));
   ASSERT_THAT(BackingUmount2(spec_.mountpoint, MNT_DETACH), IsOk());
 
@@ -280,6 +332,52 @@ TEST_F(StopProofTest, AfterAForcedUmountNoStatReadsTheBacking) {
   ASSERT_NO_FATAL_FAILURE(StartDaemon());
   ASSERT_NO_FATAL_FAILURE(ExpectTheStatsReadNothing(names_));
   ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+}
+
+// The RELEASE of a close is a background request, and an ordinary umount
+// ends the connection with no DESTROY, which drops a RELEASE still queued
+// (fs/fuse/inode.c:fuse_conn_destroy). A daemon held up over both never reads
+// it, but the superblock is gone (SuperblockProbe), so no file is open: the
+// stop is clean and records the file, and the start reads nothing.
+TEST_F(StopProofTest, AReleaseTheUmountDroppedLeavesNoFileOpen) {
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(WriteTheFiles());
+  ASSERT_NO_FATAL_FAILURE(WriteAndHoldTheReleaseBack());
+  ASSERT_THAT(daemon_->Stop(), IsOk());
+  in_flight_.reset();
+  absl::Status unmounted = BackingUmount2(spec_.mountpoint, 0);
+  ASSERT_THAT(daemon_->Continue(), IsOk());
+  ASSERT_THAT(unmounted, IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectItStopped("shutdown: recorded 4 of 4 files"));
+
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(ExpectTheStatsReadNothing({"w0", "w1", "w2", "w3"}));
+  ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+}
+
+// The connection's end alone says nothing of the kind: aborted through
+// fusectl, it ends the daemon with the file really open
+// (formal/known_bugs/stop_trusts_abort).
+TEST_F(StopProofTest, AnAbortWithAWriterLeftIsNotClean) {
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       syscalls::open(Served("w0"), O_WRONLY));
+  ASSERT_NO_FATAL_FAILURE(AbortTheConnection());
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectTheWriterKeepsTheStopFromBeingClean(std::move(writer)));
+}
+
+// Nor does a stop by a signal after a lazy unmount, which leaves the mount to
+// its open file.
+TEST_F(StopProofTest, ASignalAfterALazyUmountWithAWriterLeftIsNotClean) {
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       syscalls::open(Served("w0"), O_WRONLY));
+  ASSERT_THAT(BackingUmount2(spec_.mountpoint, MNT_DETACH), IsOk());
+  ASSERT_THAT(RunCommand({"/bin/kill", "-TERM", absl::StrCat(counters_.pid)}),
+              IsOk());
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectTheWriterKeepsTheStopFromBeingClean(std::move(writer)));
 }
 
 // Over an overlayfs a mapping is not seen by the question the stop asks

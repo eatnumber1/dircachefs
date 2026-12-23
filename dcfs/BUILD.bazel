@@ -53,6 +53,7 @@ MAIN_DEPS = [
     ":sqlite",
     ":sqlite_files_at",
     ":startup_channel",
+    ":superblock_probe",
     ":umount_helper",
     ":escape",
     ":fsck",
@@ -2848,6 +2849,42 @@ tla_trace_test(
     initramfs = ":dir_cache_fs_crash_during_recovery_test.cpio.gz",
     lock = False,
     unit = True,
+)
+
+# Whether the superblock of the daemon's own mount is gone, for its stop
+# (superblock_probe.h, row F3038): main's.
+cc_library(
+    name = "superblock_probe",
+    srcs = ["superblock_probe.cc"],
+    hdrs = ["superblock_probe.h"],
+    deps = [
+      ":backing_syscalls",
+      ":fusectl",
+      ":status",
+      ":syscalls",
+      "@absl//absl/log",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+qemu_cc_test(
+    name = "superblock_probe_test",
+    size = "small",
+    srcs = ["superblock_probe_test.cc"],
+    deps = [
+      ":backing_syscalls",
+      ":superblock_probe",
+      ":syscalls",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
 )
 
 # dcfs's own detached fusectl mount (fusectl.h, row F1630): main's.

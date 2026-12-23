@@ -184,6 +184,7 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
       // The connection is gone: an unmount (fs/fuse/dev.c:fuse_dev_do_read,
       // Linux v7.3-rc7), as libfuse took it.
       case ENODEV:
+        device_gone_ = true;
         return false;
       // Any other ends the loop with it: ECONNABORTED, the connection
       // aborted through fusectl (the same function). None else is known:

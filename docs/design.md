@@ -1495,9 +1495,10 @@ deleted by the last release's record or the late close. See
 this cache's runs (the minor of its mount's device, its directory's name
 in fusectl), which may outlive its run while a program holds a file open
 or mapped on the dead mount. A run adds its own once mounted, before it
-serves; a row goes when a start or a run finds its connection gone, when
-a start keeps no file for it, and after a reboot. See "The dead
-connection" under [Access times](#access-times).
+serves; a row goes with its own run's clean stop, if the mount is gone by
+then, when a start or a run finds its connection gone, when a start keeps
+no file for it, and after a reboot. See "The dead connection" under
+[Access times](#access-times).
 
 ### Completeness flags, summarized
 
@@ -3106,6 +3107,9 @@ file", `formal/dcfs.tla`):
   - Each run records its connection's number durably in `held_mounts`
     once mounted, before it serves (`main.cc`, `RecordHeldMount`; the
     minor of its mount's device, the name of its directory in fusectl).
+    The row goes with the run's own clean stop if the mount's superblock
+    is gone by then (*The stop's proof*, below), else when a later start
+    or run finds the connection gone.
     The connection's directory is looked up in fusectl, which dcfs mounts
     for itself, detached (`fsopen`, `fsconfig`, `fsmount`), first thing at
     its start, and holds for the run; a start that cannot make that mount
@@ -3326,8 +3330,48 @@ limits:
 **The stop's proof** (row F3038; russ, 2026-12-22: "Hold the mapping fix
 until the stop-time proof exists. I do not accept this as a necessary
 spinup."). Any stop, by an unmount or by a signal, may end a file's written
-hold if no program can store to the file any more. dcfs asks the kernel so
-of each file (`NoOpenFileLeft`, `dcfs/backing.h`): it opens the backing file
+hold if no program can store to the file any more. dcfs has two ways to
+know it, and needs both.
+
+*The mount's superblock is gone* (`SuperblockProbe`,
+`dcfs/superblock_probe.h`): then no open file and no mapping of any file is
+left through the mount, whatever dcfs still counts. It may count too many.
+The `RELEASE` of a `close(2)` is a background request, and an ordinary
+`umount` ends a plain FUSE connection by aborting it, with no `DESTROY`
+first, which drops what is queued (`fs/fuse/inode.c:fuse_conn_destroy`:
+`fc->destroy` is fuseblk's; the same on 6.12, 6.18 and the latest kernel).
+So a program that writes, closes and is followed at once by an umount can
+leave dcfs with a file open for writing that no program has: its stop was
+not clean, and the next start read the disk. When the superblock is gone the
+stop does for such a file what the lost `RELEASE` would have
+(`EndOpensOfAGoneMount`), ends every hold, is clean, and takes its own row
+out of `held_mounts` in the flag's commit (row F4045: the kernel gives the
+connection's number out again). The device's `ENODEV` does not say that the
+superblock is gone: an abort through fusectl, or `umount -f` of a busy
+mount, gives it too (`formal/known_bugs/stop_trusts_abort`); and it comes
+from inside the superblock's teardown, before the connection leaves
+fusectl, so one look there may be too early. So dcfs asks `quotactl(2)`
+(`Q_GETFMT`) of a block special file with the mount's device number: it
+takes the superblock's `s_umount`, which the teardown holds to its end, so
+the answer waits for the teardown with no timer, and reads no disk. `ENOSYS`
+is a live superblock (FUSE has no quota operations), `ENODEV` none. The
+probe is asked once of the live mount, before dcfs serves, and its later
+`ENODEV` counts only if that answer was `ENOSYS`: a kernel without a block
+layer always says `ENODEV`, and 6.12 and 6.18 say it of a live superblock
+while an older dying one with the same number is listed ahead of it. It is
+asked again only once the device read gave `ENODEV`: with the connection
+alive, a `syncfs(2)` that holds `s_umount` and waits for dcfs would never
+let it return (`kernel_facts_fusectl_test`; `stop_proof_test`). Two cases
+it misses, both on the safe side: `umount -f` aborts the connection while
+the superblock still lives, so a `RELEASE` it drops may still make the stop
+unclean; and a kernel without `CONFIG_QUOTACTL` answers `ENOSYS` always,
+so there the probe never says gone.
+
+*Else, file by file, no open file of it is left.* After a signal, a lazy
+unmount or an abort the mount may live on, held by one program, and says
+nothing of the other files; without this question each file written in the
+run would be read again. dcfs asks the kernel of each file it does not count
+as open (`NoOpenFileLeft`, `dcfs/backing.h`): it opens the backing file
 for reading, through the descriptor it holds, and asks for a write lease
 (`fcntl(2)`, `F_SETLEASE`), which the kernel grants only if that is the
 file's one open file. A mapping counts, as it keeps the file it was made
@@ -3348,10 +3392,11 @@ start on the same boot and mount trusts the rows and reads nothing
 (`stop_proof_test`; the spin-up ratchet's `walk-after-umount-start` and
 `walk-after-same-mount-start`).
 
-- Over a stacking filesystem the question is not asked, and every written
-  file stays held (`DirCacheFS::Options::backing_stack_depth`, unless it is
-  known to be 0). overlayfs's own `mmap` puts the file below in the mapping
-  (`fs/overlayfs/file.c:ovl_mmap`, `fs/backing-file.c:backing_file_mmap`),
+- Over a stacking filesystem neither answer ends a written hold, and every
+  written file stays held (`DirCacheFS::Options::backing_stack_depth`,
+  unless it is known to be 0). overlayfs's own `mmap` puts the file below
+  in the mapping (`fs/overlayfs/file.c:ovl_mmap`,
+  `fs/backing-file.c:backing_file_mmap`),
   so the overlayfs file dcfs would ask about counts as closed while the
   mapping still stores (`kernel_facts_lease_test`). There a mapping also
   need not keep the dead connection alive: before the kernel gave a backing
@@ -3366,8 +3411,8 @@ start on the same boot and mount trusts the rows and reads nothing
   filesystem without leases, `fs.leases-enable` 0, a program that has just
   ended with the file mapped while another reads its `/proc/PID/status`
   (`fs/proc/array.c:proc_pid_status`). Such a file stays held, as
-  does one with no descriptor (past the cap) or with an open whose `RELEASE`
-  never came, and the next start distrusts it.
+  does one with no descriptor (past the cap) or, while the superblock lives,
+  with an open dcfs still counts, and the next start distrusts it.
 - The answer rests on the inode's two counts of open files, for writing
   (`i_writecount`) and for reading alone (`i_readcount`). The kernel keeps
   the second whenever it has file locking (`CONFIG_FILE_LOCKING`) since Linux
@@ -5129,9 +5174,13 @@ fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
 
 1. end the FUSE connection, so that no request can come any more (a
    caller of the mount that needs the daemon gets `ENOTCONN`; what the
-   kernel cached still answers, below); run `DirCacheFS::Destroy` unless
-   a `DESTROY` already did (`SessionLoop::Finish`; it keeps the holds of
-   the files still open); remove the signal handlers and close the
+   kernel cached still answers, below); if the device said `ENODEV`, ask
+   whether the mount's superblock is gone (`SuperblockProbe::Gone`); run
+   `DirCacheFS::Destroy` unless a `DESTROY` already did
+   (`SessionLoop::Finish`; it keeps the holds of the files still open, or,
+   the superblock gone, ends every open: `EndOpensOfAGoneMount`; then it
+   ends the holds of the files nothing can store to: *The stop's proof*);
+   remove the signal handlers and close the
    device's descriptor (by then a `/dev/null`, which took its number so
    that no file opened meanwhile could).
    dcfs does not unmount (below): the mount stays, dead, until the
@@ -5141,9 +5190,9 @@ fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
    backing device (the dirty set stays), a `TRUNCATE` WAL checkpoint, and,
    unless a file is still open with a mutation's mark (a writer left: such
    a stop is not clean, "Access times"), `clean_shutdown = 1` committed
-   durably. A failure is logged and leaves the flag at 0, so the next
-   start recovers;
-   this run's `held_mounts` row stays, for the next start to look at;
+   durably, and with it, if the superblock is gone, the end of this run's
+   `held_mounts` row. A failure is logged and leaves the flag at 0, so the
+   next start recovers; a row that stays is the next start's to look at;
 3. set a poisoned cache aside (`DiscardIfPoisoned`) and close the
    database;
 4. if the mount is gone, remove the lock file's name in `/run/dcfs`; then

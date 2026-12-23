@@ -137,6 +137,10 @@ class DirCacheFS : private Bookkeeping {
   // dead connection that shows it has gone (ConnectionLives), and its
   // held_mounts row is this run's own.
   void NoteOwnConnection(uint32_t number) { own_connection_ = number; }
+  // Before Destroy, once this mount's superblock is proven gone
+  // (dcfs/superblock_probe.h): no file is open and nothing is mapped through
+  // it, whatever RELEASE never came (EndOpensOfAGoneMount).
+  void NoteMountGone() { mount_gone_ = true; }
   // Readable when an entry of the fusectl mount went (IN_DELETE, which
   // Linux sends from 6.17 on and 6.12 does not: kernel_facts_fusectl_test):
   // SessionLoop polls it beside /dev/fuse and calls OnDeadConnectionEvents;
@@ -593,6 +597,17 @@ class DirCacheFS : private Bookkeeping {
   // the set as it was, for a later release to read again: a reader's last
   // one does so in its own record (FillReleasedAttrs).
   void RecordReleasedXattrs(InodeId id, const FileDescriptor &fd);
+  // The end of `id`'s last open, whose shared descriptor is `fd`: ends the
+  // hold, and unless it was a writer's (`writes`) records what is read
+  // through `fd` (FillReleasedAttrs; design.md, "Access times"), its xattrs
+  // too if `xattrs`. `released` is what a writer's release read of the file,
+  // and gets what is read here. What fails is logged, and leaves `id` in
+  // open_files_held_.
+  void EndLastOpen(InodeId id, const FileDescriptor &fd, bool writes,
+                   bool xattrs, struct statx &released);
+  // Gives written file `id`, whose shared descriptor `fd` is about to be
+  // closed, the O_PATH one that written_ holds until its last FORGET.
+  void HoldUntilForget(InodeId id, const FileDescriptor &fd);
   // The descriptor to read `id`'s attributes from while the cache's
   // MayStoreUnseen holds: the shared one while it is open, else the O_PATH
   // one written_ holds from its last close. None otherwise, or past the
@@ -766,16 +781,21 @@ class DirCacheFS : private Bookkeeping {
   // WriterLeavesMarkCode). A failure is logged; the attributes stay
   // unknown either way.
   void KeepHolds();
+  // DESTROY's, once the mount is gone (NoteMountGone): every open dcfs still
+  // counts has ended, its RELEASE dropped with the connection
+  // (fs/fuse/inode.c:fuse_conn_destroy). Ends each as its last RELEASE
+  // would have (EndLastOpen, HoldUntilForget; formal/dcfs_steps.tla,
+  // GoneRow), but reads no xattr, which may need the disk. A file kept for
+  // an earlier run's dead connection stays that one's.
+  void EndOpensOfAGoneMount();
   // DESTROY's, after any stop (row F3038; formal/dcfs_steps.tla,
   // StopEndsHold): ends the written hold of each file that no program can
   // store to any more, as its last FORGET would, so that the next start has
-  // nothing to distrust. The connection is dead by now (main.cc), so no new
-  // open can come through dcfs; a file no open file of is left in the kernel
-  // (NoOpenFileLeft: a mapping has one) therefore stays as it is, and its
-  // statx, after that, is final. All of it reads memory only, through the
-  // descriptor held since before the last store: no request to the backing
-  // device, so no spin-up at the stop (russ, 2026-12-22). A file with no
-  // descriptor (past written_'s cap), or whose record fails, stays held.
+  // nothing to distrust: each once the mount is gone, else those with no open
+  // file left in the kernel (NoOpenFileLeft; the connection is dead, so none
+  // can come). Its statx after that is final. Reads memory only (design.md,
+  // "The stop's proof"). A file with no descriptor, or whose record fails,
+  // stays held.
   void EndHoldsNothingCanStoreTo();
   // Makes `id`'s held_inodes row what its holds want (the rule is at the
   // definition): writes it, with no copy, or deletes it, or nothing.
@@ -1180,6 +1200,7 @@ class DirCacheFS : private Bookkeeping {
   // inotify descriptor that wakes the loop when one may have gone.
   std::vector<DeadConnection> dead_connections_;
   std::optional<uint32_t> own_connection_;
+  bool mount_gone_ = false;  // NoteMountGone
   const FileDescriptor *connections_dir_ = nullptr;
   FileDescriptor dead_events_;
   // The kept inodes whose late close at the going has failed and been

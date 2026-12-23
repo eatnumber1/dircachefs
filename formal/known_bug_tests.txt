@@ -269,6 +269,7 @@ cap_filled_while_written | //dcfs:dir_cache_fs_test DirCacheFSTest.AWrittenFiles
 release_records_present_cap | //dcfs:dir_cache_fs_test DirCacheFSTest.AWrittenFilesCapabilityIsNotRecordedUntilItsLastForget
 dead_open_keeps_written_kind | //dcfs:dir_cache_fs_test DeadConnectionTest.AKeptFileHoldsAnOpensRowNotAWrittenHold
 stop_ends_live_holds | //dcfs:dir_cache_fs_test StopEndsHoldsTest.AFileAProgramCanStillStoreToStaysHeld
+stop_trusts_abort | //test/qemu:crashed_daemon_test CrashedDaemonTest.AStopForgetsItsConnectionOnlyWithItsMount | //dcfs:superblock_probe_test SuperblockProbeTest.GoneWithTheLastHolderOfTheMount
 stop_clears_writer_row | //dcfs:dir_cache_fs_test DeadConnectionTest.TheStopKeepsAWritersRow | //test/qemu:destroy_open_file_test DestroyWithOpenFileTest.TheShutdownWithAWriterLeftIsNotClean
 forget_marks_nothing | //dcfs:dir_cache_fs_test DeadConnectionTest.TheLastForgetOfAnUnchangedFileMarksNothing
 absent_cap_filled_while_mapped | //dcfs:dir_cache_fs_test DirCacheFSTest.AMappedFilesAbsentCapabilityIsNotRecorded | //dcfs:dir_cache_fs_test PunchUndoneTest.AMappedFilesListingRecordsNoAbsentCapability

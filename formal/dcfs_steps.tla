@@ -678,24 +678,53 @@ DestroyWriting ==
 \* DeadOpen), or delivers the late close if it has gone.
 \* (A removed F has no row: Destroy writes none for its writers; one whose
 \* relink's record failed gets its row back, DestroyReinstates.)
+\*
+\* Row F3038, the other proof: this mount's superblock may be gone (`gone`),
+\* which is why the daemon stops at all after an ordinary umount. Then no
+\* open file and no mapping of F through this mount is left (the kernel's
+\* fact: kernel_facts_fusectl_test), though the daemon may still count opens
+\* (`opens`): the RELEASE of a close(2) is a background request, and a plain
+\* FUSE superblock's end aborts the connection, which drops what is queued,
+\* with no DESTROY before it (fs/fuse/inode.c:fuse_conn_destroy: fc->destroy
+\* is fuseblk's; dev.c:fuse_abort_conn). So the dead mount holds nothing of
+\* F more than before, and what the daemon sees of it (`seen`) decides what
+\* it records: GoneRow, the releases and the last FORGET that never came.
+\* It may miss it (no answer), and then does as for a live one; it never
+\* sees a live one as gone: an abort through fusectl, or `umount -f` of a
+\* busy mount, ends the connection alone. known_bugs/stop_trusts_abort
+\* takes the connection's end for the superblock's.
+\* Models: dcfs/superblock_probe.cc SuperblockProbe::Gone
+StopSeesGoneCode(gone) == {FALSE, gone}
+StopSeesGone(gone) == StopSeesGoneCode(gone)
+\* (Kept for an earlier run's dead connection, `dheld`, F's row stays that
+\* connection's, whatever this mount's end says.)
+GoneRow(d) ==
+    IF fm.kh THEN FilledAtForget(ForgetStoreMark(d))
+    ELSE CloseRow(d, bCur.f, TRUE, CloseClean(d, bCur.f))
 BeginShutdown ==
     /\ mode = "up" /\ \A p \in Procs : ps[p].pc = "idle"
-    /\ IF fm.writers > 0 /\ ~fm.rm
-       THEN DestroyWriting
-       ELSE IF fm.rm /\ fm.nm
-       THEN DestroyReinstates
-       ELSE UNCHANGED <<dbCur, dbOpts>>
-    /\ fm' = [fm EXCEPT !.opens = 0, !.held = 0, !.writers = 0,
-                        !.rm = @ /\ ~fm.nm, !.nm = FALSE,
-                        !.seq = IF fm.writers > 0 THEN @ + 1 ELSE @,
-                        !.durable = @ \/ (fm.writers > 0 /\ FSetSync),
-                        !.dlive = fm.dlive + fm.opens,
-                        !.dw = fm.dw + fm.writers,
-                        !.kh = FALSE, !.map = FALSE,
-                        !.dmap = fm.dmap \/ fm.map,
-                        \* (From here the dead mount's writes are unseen
-                        \* again, as after any stop: DeadUnadopted.)
-                        !.dheld = FALSE]
+    /\ \E gone \in {g \in BOOLEAN : g => ~fm.map} :
+       \E seen \in StopSeesGone(gone) :
+         /\ IF fm.rm /\ fm.nm
+            THEN DestroyReinstates
+            ELSE IF /\ seen /\ dbCur.fRow /\ ~fm.dheld
+                    /\ fm.opens > 0 \/ fm.kh
+            THEN Commit(GoneRow(dbCur), FALSE)
+            ELSE IF fm.writers > 0 /\ ~fm.rm
+            THEN DestroyWriting
+            ELSE UNCHANGED <<dbCur, dbOpts>>
+         /\ fm' = [fm EXCEPT !.opens = 0, !.held = 0, !.writers = 0,
+                             !.rm = @ /\ ~fm.nm, !.nm = FALSE,
+                             !.seq = IF fm.writers > 0 THEN @ + 1 ELSE @,
+                             !.durable = @ \/ (fm.writers > 0 /\ FSetSync),
+                             !.dlive = @ + IF gone THEN 0 ELSE fm.opens,
+                             !.dw = @ + IF gone THEN 0 ELSE fm.writers,
+                             !.kh = FALSE, !.map = FALSE,
+                             !.dmap = fm.dmap \/ fm.map,
+                             \* (From here the dead mount's writes are
+                             \* unseen again, as after any stop:
+                             \* DeadUnadopted.)
+                             !.dheld = FALSE]
     /\ mode' = "stop_ckpt"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>

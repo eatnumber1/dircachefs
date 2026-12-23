@@ -418,7 +418,9 @@ CREATE TABLE held_inodes (
 -- open when a run stopped or crashed goes on reading or writing it through
 -- that run's dead mount. A run adds its own connection once mounted; a row
 -- goes when a start or a run finds the connection gone (main.cc,
--- LiveDeadConnections; DirCacheFS::CheckDeadConnections). connection is its
+-- LiveDeadConnections; DirCacheFS::CheckDeadConnections), or with its own
+-- run's clean stop if its mount's superblock is gone by then (FinishRun;
+-- dcfs/superblock_probe.h). connection is its
 -- number (the minor of the mount's device, the name of its directory in
 -- fusectl), which alone names it (dcfs/fusectl.h, ConnectionLives, says why
 -- no inode does): the directory exists exactly as long as the connection's

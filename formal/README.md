@@ -434,11 +434,16 @@ on the detail:
   row F3020; `PeriodicPointHasWork`). The stop ends the hold as that
   FORGET would if no open file and no mapping of F is left
   (`StopEndsHold`, row F3038; what the code asks for that, a write
-  lease, is a kernel fact: `kernel_facts_lease_test`), and else keeps it,
-  and is clean all the same (`CleanMeansNoWriterRow` leaves a written hold's row
-  out: it holds nothing a mapping can make wrong); the
-  next start's one question is whether a dead connection lives
-  (`DeadConnectionMayLive`): if so it keeps F; if not, the late close
+  lease, is a kernel fact: `kernel_facts_lease_test`), and else keeps it.
+  A stop that sees the mount's superblock gone (`StopSeesGone`, row
+  F3038; `kernel_facts_fusectl_test`) also ends the opens it still counts,
+  whose RELEASE the connection's abort dropped (`GoneRow`); it may miss
+  the end, and never takes an aborted connection for one
+  (`known_bugs/stop_trusts_abort`). The stop is clean all the
+  same (`CleanMeansNoWriterRow` leaves a written hold's row out: it holds
+  nothing a mapping can make wrong); the next start's one question is
+  whether a dead connection lives (`DeadConnectionMayLive`): if so it
+  keeps F; if not, the late close
   reads nothing and, on the same boot, marks the row an unseen store's
   ("store": recovery forgets F's attributes and capability; it drives
   no sync point). The mark leaves the clean flag alone, so a start that
@@ -449,10 +454,10 @@ on the detail:
   does for its access time; `WrittenUnknown` and `WrittenKindExact`
   check it. A start may see an earlier run's connection alive with no
   holder left (`stale`, Restart): it then only keeps F until its first
-  look, which every invariant allows. `MC_atime_mapping.cfg` (1,806,196
+  look, which every invariant allows. `MC_atime_mapping.cfg` (1,808,704
   distinct states, 116 s) and `MC_atime_mapping_cap.cfg`, with the
-  capability and F's name read (1,818,596, 177 s),
-  `MC_atime_mapping_cap_reader.cfg`, with read-only opens (1,169,672,
+  capability and F's name read (1,823,040, 177 s),
+  `MC_atime_mapping_cap_reader.cfg`, with read-only opens (1,170,618,
   75 s), and `MC_atime_mapping_cap_two_opens.cfg`, with two opens at once
   and a sync point in flight (17,476,101, 11 min 44 s), on remote,
   2026-12-23. ReleaseCap is a set of records, of which leaving the
@@ -490,7 +495,7 @@ on the detail:
   bit) a dead holder's unseen write is not covered, since DeadOpenRow
   sets no written bit (ClearedMeansSynced, 102,526 distinct states, 8 s,
   2026-12-21; the same holds for a dead writer's write, F1555). Two
-  crashes: `MC_atime_mapping_crashes2.cfg`, 3,096,244 distinct states,
+  crashes: `MC_atime_mapping_crashes2.cfg`, 3,102,014 distinct states,
   220 s. Without "fmap" the states are as before F3014 but for those of a
   sync point that ran for a kept row alone (F3020).
   `MC_cap_dead.cfg` checks every invariant with dead opens, a
@@ -2460,6 +2465,7 @@ writer's (`StopKeepsF`); the next start treats F as a dead connection's.
 | `known_bugs/held_mark_cold_unknown_unmarked`, `known_bugs/held_mark_writer_leaves_unmarked` | `known_bug_held_mark_*_test` | `CrashSafe` | the cold open of a row already unknown, or a writer leaving a reader, writes no `held_inodes` row: the same |
 | `known_bugs/late_close_before_gone` | `known_bug_late_close_before_gone_test` | `DeadConnUnknown` | the run stops distrusting F while the dead connection lives (`DeadGoneWhen <- DeadGoneAnyTime`) |
 | `known_bugs/stop_ends_live_holds` | `known_bug_stop_ends_live_holds_test` | `CacheNeverWrong` | the stop ends F's written hold without asking whether a mapping of F is left (`NoOpenFileLeft <- NotAsked`): a store through the mapping after the stop is not in what the next start trusts |
+| `known_bugs/stop_trusts_abort` | `known_bug_stop_trusts_abort_test` | `CacheNeverWrong` | the stop takes an aborted connection for a superblock that is gone (`StopSeesGone <- AbortIsTheEnd`): a write through an open left on the dead mount is not in what the next start trusts |
 | `known_bugs/stop_clears_writer_row` | `known_bug_stop_clears_writer_row_test` | `CacheNeverWrong` | the stop is recorded clean though a writer's hold outlives it (`StopKeepsF <- StopKeepsFNever`): a write through the dead mount removes F's capability, the writer closes, and the start trusts F's row and serves the capability |
 | `known_bugs/forget_marks_nothing` | `known_bug_forget_marks_nothing_test` | `ClearedMeansSynced` | the last FORGET of a written F never marks a row a sync point cleared (`ForgetMarks <- NoForgetMarks`) |
 | `known_bugs/absent_cap_filled_while_mapped` | `known_bug_absent_cap_filled_while_mapped_test` | `CrashSafe` | a getxattr records F's capability absent while F is only mapped (`AbsentCapFillable <- AbsentCapFillableIfMapped`): a power loss undoes the punch that took it |

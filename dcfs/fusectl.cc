@@ -31,17 +31,21 @@ constexpr std::string_view kWhy =
 
 }  // namespace
 
+absl::StatusOr<FileDescriptor> MountDetached(std::string_view fstype,
+                                             unsigned int attributes) {
+  ASSIGN_OR_RETURN(FileDescriptor context, syscalls::fsopen(fstype, 0));
+  RETURN_IF_ERROR(syscalls::fsconfig(context, FSCONFIG_CMD_CREATE));
+  return syscalls::fsmount(context, 0, attributes);
+}
+
 absl::StatusOr<FileDescriptor> MountFusectl() {
-  ASSIGN_OR_RETURN(FileDescriptor context, syscalls::fsopen("fusectl", 0),
-                   _ << kWhy);
-  RETURN_IF_ERROR(syscalls::fsconfig(context, FSCONFIG_CMD_CREATE)) << kWhy;
   // Read-only: dcfs only lists it and looks names up; a write to a
   // connection's `abort` or `max_background` through it is never meant.
-  ASSIGN_OR_RETURN(FileDescriptor mount,
-                   syscalls::fsmount(context, 0,
-                                     MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOSUID |
-                                         MOUNT_ATTR_NODEV | MOUNT_ATTR_NOEXEC),
-                   _ << kWhy);
+  ASSIGN_OR_RETURN(
+      FileDescriptor mount,
+      MountDetached("fusectl", MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOSUID |
+                                   MOUNT_ATTR_NODEV | MOUNT_ATTR_NOEXEC),
+      _ << kWhy);
   return mount;
 }
 

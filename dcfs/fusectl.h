@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
@@ -27,6 +28,12 @@ namespace dcfs {
 // fusectl's f_type: fs/fuse/control.c:FUSE_CTL_SUPER_MAGIC (Linux v6.12 and
 // v7.3-rc7), which no uapi header carries.
 inline constexpr int64_t kFusectlSuperMagic = 0x65735543;
+
+// A new mount of the filesystem type `fstype`, with no options and the
+// MOUNT_ATTR_* `attributes`, at no mount point: its root's descriptor, whose
+// close ends it. The error, if any, is the failed call's.
+absl::StatusOr<FileDescriptor> MountDetached(std::string_view fstype,
+                                             unsigned int attributes);
 
 // A detached, read-only mount of fusectl: its root's descriptor. The
 // error, if any, is the failed call's (fsopen, fsconfig or fsmount, with

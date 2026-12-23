@@ -130,6 +130,7 @@
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -164,6 +165,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
+#include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -442,6 +444,8 @@ class Scenario {
   absl::Status Forget();
   absl::Status StopByTerm();
   absl::Status MapAFile();
+  absl::Status WriteHoldingTheRelease();
+  absl::Status UmountDroppingTheRelease();
   std::string Name(std::string_view what) {
     return absl::StrFormat("w%02d-%s", ++number_, what);
   }
@@ -452,6 +456,8 @@ class Scenario {
   std::string disk_;    // its kernel name (vdc, ubdc)
   std::unique_ptr<DcfsMount> mount_;
   void *mapping_ = nullptr;  // MapAFile's.
+  // WriteHoldingTheRelease's: the one queues a closed file's last reference.
+  std::pair<FileDescriptor, FileDescriptor> in_flight_;
   DaemonCounters daemon_;
   std::vector<Observed> results_;
   int number_ = 0;
@@ -816,6 +822,32 @@ absl::Status Scenario::MapAFile() {
   return file.Close();
 }
 
+// Writes to a file written before and closes it, its RELEASE left to come with
+// the end of `in_flight_`: a descriptor in a socket's queue is a reference to
+// the open file, whose end sends no FLUSH, which would wait for the daemon.
+absl::Status Scenario::WriteHoldingTheRelease() {
+  ASSIGN_OR_RETURN(in_flight_, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSIGN_OR_RETURN(FileDescriptor file,
+                   syscalls::open(absl::StrCat(kMnt, "/d1/v1"), O_WRONLY));
+  RETURN_IF_ERROR(BackingWrite(file, "later", 5).status());
+  std::array<std::byte, 1> byte = {};
+  std::array<const FileDescriptor *, 1> passed = {&file};
+  RETURN_IF_ERROR(Sendmsg(in_flight_.first, byte, passed).status());
+  return file.Close();
+}
+
+// A plain umount(2) with the daemon held up from before the RELEASE to
+// after it; the daemon then ends by itself.
+absl::Status Scenario::UmountDroppingTheRelease() {
+  RETURN_IF_ERROR(mount_->Stop());
+  RETURN_IF_ERROR(in_flight_.first.Close());
+  RETURN_IF_ERROR(in_flight_.second.Close());
+  absl::Status unmounted = BackingUmount2(kMnt, 0);
+  RETURN_IF_ERROR(mount_->Continue());
+  RETURN_IF_ERROR(unmounted);
+  return mount_->Reap().status();
+}
+
 absl::Status Scenario::Run() {
   ASSIGN_OR_RETURN(std::string device, syscalls::realpath(device_));
   disk_ = device.substr(device.rfind('/') + 1);
@@ -1021,6 +1053,23 @@ absl::Status Scenario::Run() {
       [this] { return syscalls::munmap(mapping_, kFileBytes); }, true));
   RETURN_IF_ERROR(
       window("stop-umount-2", kAsleep, [this] { return mount_->Unmount(); }));
+  // A program writes and closes, and an ordinary umount follows at once,
+  // before the daemon has read the close's RELEASE: the kernel drops it. The
+  // stop is clean all the same (dcfs/superblock_probe.h), so neither it nor
+  // the start nor the walk reads.
+  // (A walk first, awake: it reads the xattrs of the file kept above, which
+  // no walk has asked for since.)
+  RETURN_IF_ERROR(start("start-3"));
+  RETURN_IF_ERROR(
+      window("walk-awake", kAwake, [] { return Walk(kMnt); }, true));
+  RETURN_IF_ERROR(window(
+      "write-one", kAwake, [this] { return WriteHoldingTheRelease(); }, true));
+  RETURN_IF_ERROR(window("stop-umount-release-lost", kAsleep,
+                         [this] { return UmountDroppingTheRelease(); }));
+  RETURN_IF_ERROR(start("start-after-release-lost"));
+  RETURN_IF_ERROR(walk("walk-after-release-lost"));
+  RETURN_IF_ERROR(
+      window("stop-umount-3", kAsleep, [this] { return mount_->Unmount(); }));
   RETURN_IF_ERROR(window(
       "umount-backing-final", kAsleep, [this] { return UnmountBacking(); },
       false, End::kNone));

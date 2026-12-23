@@ -152,6 +152,11 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // 3.18.2). Later calls do nothing.
   void Finish();
 
+  // Whether a read of the device returned ENODEV: the kernel has aborted the
+  // connection, so nothing waits for a reply of this daemon any more. False
+  // after a signal ended the loop, or another failure of the read.
+  bool DeviceGone() const { return device_gone_; }
+
   // Called once, from Run, after the kernel's FUSE_INIT was answered and the
   // session is still going: dcfs is serving. mount.dcfs's wrapper, waiting
   // for that, is told here (dcfs/startup_channel.h).
@@ -239,7 +244,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   ReplySink &sink_;
   RequestHandler &handler_;
   TerminationFlag &termination_;
-  // Whether a drain's read found the device gone (ENODEV).
+  // Whether a read found the device gone (ENODEV): DeviceGone.
   bool device_gone_ = false;
   // What the decoder accepts next: INIT until one is answered, and again
   // after a DESTROY (libfuse's got_init: lib/fuse_lowlevel.c:

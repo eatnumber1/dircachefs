@@ -31,7 +31,7 @@ plain | disk1-read | bytes | 28339200
 plain | disk2-read | runs | 459
 plain | disk2-read | bytes | 46786560
 plain | disk1-write | runs | 788
-plain | disk1-write | bytes | 101113856
+plain | disk1-write | bytes | 101105664
 plain | disk1-flush | runs | 225
 plain | disk1-flush | bytes | 0
 plain | disk2-write | runs | 803
@@ -40,7 +40,7 @@ plain | disk2-flush | runs | 77
 plain | disk2-flush | bytes | 0
 
 plain | clock-at-end | ns | 1700000012425820431
-plain | rng-at-end | hash | 9029124923938356750
+plain | rng-at-end | hash | 5180811836348027348
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218

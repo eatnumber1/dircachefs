@@ -690,6 +690,7 @@ tlc_test(
 # ... with read-only opens of F: a reader's last release after a punch.
 tlc_test(
     name = "atime_mapping_cap_reader_test",
+    expect_distinct_states = tlc_pin("atime_mapping_cap_reader_test"),
     resources = "default",
     size = "large",
     timeout = "eternal",
@@ -704,6 +705,7 @@ tlc_test(
 # done after 19 min with 2.
 tlc_test(
     name = "atime_mapping_cap_two_opens_test",
+    expect_distinct_states = tlc_pin("atime_mapping_cap_two_opens_test"),
     resources = "default",
     size = "large",
     timeout = "eternal",
@@ -745,6 +747,21 @@ tlc_test(
     timeout = "moderate",
     config = "MC_atime_mapping_reach_stopends.cfg",
     expect_violation = "Action property StopEndsUnreached is violated",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# Reach witness: a stop at the superblock's end with a RELEASE never read is
+# clean (BeginShutdown, row F3038).
+tlc_test(
+    name = "atime_mapping_reach_lostrelease_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_atime_mapping_reach_lostrelease.cfg",
+    expect_violation = (
+        "Action property WriterStopCleanUnreached is violated"
+    ),
     spec = "MC.tla",
     srcs = DCFS_MODULES,
 )
@@ -1221,6 +1238,8 @@ KNOWN_BUGS = {
     # Row F3038: the stop ends a written hold without asking whether a
     # mapping of the file is left.
     "stop_ends_live_holds": "Invariant CacheNeverWrong is violated",
+    # ... or takes an aborted connection for a superblock that is gone.
+    "stop_trusts_abort": "Invariant CacheNeverWrong is violated",
     # Not historical: the relink of a removed F (dcfs_atime.tla, "Removed F
     # and the relink") that writes no held_inodes row while a read-only
     # hold is open, and one that writes it with no hold.
@@ -3486,7 +3505,7 @@ tla_trace_log_test(
 # run view_w1 and view_w4 by name and paste the count only if the two
 # agree; if they differ, that is the finding (the view merges states that
 # are not equivalent), not a number to paste.
-VIEW_DISTINCT_STATES = 2397783
+VIEW_DISTINCT_STATES = 2412782
 
 # Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
 # MC.tla's View at 1 and 4 TLC workers; with only D's epoch folded (the

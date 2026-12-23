@@ -1101,8 +1101,13 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
 // backing device (no sync: the dirty set stays), a WAL checkpoint, and,
 // unless a writer may still change a dirty row's object through a dead
 // mount, records clean_shutdown 1 durably. Any failure is returned, and
-// leaves clean_shutdown 0, so the next start recovers.
-absl::Status FinishRun(Context &ctx);
+// leaves clean_shutdown 0, so the next start recovers. `gone_connection` is
+// this run's own FUSE connection if its superblock is proven gone (dcfs/
+// superblock_probe.h): its held_mounts row then goes in the flag's commit, as
+// no later start need look at it, and the kernel gives the number out again
+// (row F4045).
+absl::Status FinishRun(Context &ctx,
+                       std::optional<uint32_t> gone_connection = std::nullopt);
 
 // Applies the fields `update` selects (SetattrRequest::changes, from a
 // setattr request) to `id` on the backing filesystem, via an O_PATH fd

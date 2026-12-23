@@ -140,6 +140,8 @@ TEST(PathUsesAfterMountTest, APathFromTheCurrentDirectoryOrRootIsAUse) {
            "8 mkdir(\"/run/dcfs\", 0700) = 0",
            R"x(8 getxattr("/proc/self/fd/7/x", "user.a", NULL, 0) = 1)x",
            "8 openat(AT_FDCWD, \"/proc/self/fdinfo/7\", O_RDONLY) = 4",
+           "8 quotactl(0x80000400, \"/proc/self/fd/9/x\", 0, NULL) = 0",
+           R"x(8 fsconfig(9, FSCONFIG_SET_PATH, "d", "r", AT_FDCWD) = 0)x",
            "[pid 8] openat(AT_FDCWD, \"/x\", O_RDONLY <unfinished ...>",
        }) {
     EXPECT_THAT(Uses({line}), IsOkAndHolds(ElementsAre(line)));
@@ -180,6 +182,9 @@ TEST(PathUsesAfterMountTest, DescriptorsAndTheirMagicLinksAreNotUses) {
           "8 openat(AT_FDCWD, \"/proc/self/fd/7\", O_RDONLY) = 4",
           "8 getxattr(\"/proc/self/fd/7\", \"user.a\", NULL, 0) = 1",
           "8 fchmodat(AT_FDCWD, \"/proc/self/fd/12\", 0644) = 0",
+          "8 quotactl(0x80000400, \"/proc/self/fd/9\", 0, NULL) = 0",
+          "8 fsconfig(9, FSCONFIG_CMD_CREATE, NULL, NULL, 0) = 0",
+          R"x(8 fsconfig(9, FSCONFIG_SET_PATH, "dir", "below", 5) = 0)x",
           "8 utimensat(4, NULL, [UTIME_NOW, UTIME_NOW], 0) = 0",
           "8 symlinkat(\"/abs/target\", 5, \"link\") = 0",
           "8 renameat2(5, \"a\", 6, \"b\", RENAME_NOREPLACE) = 0",

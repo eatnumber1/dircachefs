@@ -20,12 +20,13 @@
 #include <bits/time.h>
 #include <fcntl.h>
 #include <linux/stat.h>
-#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
+#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros, MNT_FORCE)
 #include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -50,6 +51,7 @@
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -390,13 +392,50 @@ absl::Status RunSql(const std::string &path, std::string_view sql) {
   return db.Close();
 }
 
+// How many rows held_mounts has in the cache database at `path`.
+absl::StatusOr<int64_t> HeldMountRows(const std::string &path) {
+  ASSIGN_OR_RETURN(sqlite3::Connection db,
+                   sqlite3::ConnectionFactory{.path = path}.Open());
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement count,
+      sqlite3::Statement::Prepare(db, "SELECT count(*) FROM held_mounts"));
+  RETURN_IF_ERROR(count.Step().status());
+  return count.Column<int64_t>(0);
+}
+
+// A stop takes its own connection out of held_mounts only if its mount's
+// superblock is gone (row F4045): not when `umount -f` of a busy mount ended
+// the connection alone, whose file a program still has open
+// (formal/known_bugs/stop_trusts_abort).
+TEST_F(CrashedDaemonTest, AStopForgetsItsConnectionOnlyWithItsMount) {
+  std::string mnt = "/mnt";
+  std::string cache = "/cache/connection.db";
+  MountSpec spec = {.source = src_, .mountpoint = mnt, .cache_db = cache};
+  ASSERT_THAT(WriteFile(src_ + "/open", "open"), IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> aborted,
+                         DcfsMount::Start(spec));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
+                         syscalls::open(mnt + "/open", O_RDONLY));
+    EXPECT_EQ(StatusToErrno(BackingUmount2(mnt, MNT_FORCE)), EBUSY);
+    ASSERT_THAT(aborted->Reap(), IsOk());
+    EXPECT_THAT(HeldMountRows(cache), IsOkAndHolds(1));
+    reader.Close().IgnoreError();  // ENOTCONN, the dead mount's answer.
+    ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
+                       DcfsMount::Start(spec));
+  ASSERT_THAT(daemon->Unmount(), IsOk());
+  EXPECT_THAT(HeldMountRows(cache), IsOkAndHolds(0));
+}
+
 // A start over a database that holds a value dcfs never writes, where the
 // value decides what the whole mount serves, or over one of another source, is
 // refused before it changes anything: it names the file and says to delete it
 // once no earlier mount can still write, mounts nothing, lets go
 // of the database, leaves no lock file and no byte of the database changed
-// (its held_mounts row, of the stopped run, included, which a start that goes
-// on deletes). The same database with the value put back starts.
+// (its held_mounts row of a connection that is gone included, which a start
+// that goes on deletes). The same database with the value put back starts.
 TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
   std::string mnt = "/mnt";
   std::string cache = "/cache/damaged.db";
@@ -406,6 +445,10 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
                          DcfsMount::Start(spec));
     ASSERT_THAT(first->Unmount(), IsOk());
   }
+  // The largest minor, which no mount has (the kernel gives out the lowest
+  // free one).
+  ASSERT_THAT(RunSql(cache, "INSERT INTO held_mounts VALUES (1048575)"),
+              IsOk());
   struct Damage {
     std::string_view sql;
     std::string_view repair;

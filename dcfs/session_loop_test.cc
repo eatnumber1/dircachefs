@@ -116,6 +116,8 @@ struct Script {
   int notify_errno = 0;
   // Whether the termination flag was set when Run returned.
   bool exited = false;
+  // Whether Run found the device gone (SessionLoop::DeviceGone).
+  bool device_gone = false;
   // Whether the first draining statfs sends the process SIGTERM once its
   // drain has read a request ahead.
   bool term_after_drain = false;
@@ -612,6 +614,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
     }
     if (before.end_check) loop.SetEndCheck(std::move(before.end_check));
     served = loop.Run();
+    script.device_gone = loop.DeviceGone();
     for (int i = 0; i < script.finishes_after_run; ++i) loop.Finish();
     script.loop = nullptr;
   }
@@ -883,6 +886,26 @@ TEST(SessionLoopDrainTest, ADeviceGoneAtADrainEndsTheLoopAfterTheRequest) {
   EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst));
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write"));
   EXPECT_THAT(script.requests, ElementsAre(StatfsRequest(kAfter)));
+}
+
+// The loop says that the device was gone only if a read said ENODEV, its own
+// or a drain's: not after a read that failed with anything else, as the
+// abort of a mount with abort_err does. The stop asks the kernel about the
+// mount only then (dcfs/superblock_probe.h).
+TEST(SessionLoopDrainTest, OnlyEnodevSaysTheDeviceIsGone) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  Script at_its_own_read;
+  at_its_own_read.requests = {InitRequest()};
+  EXPECT_THAT(RunLoop(at_its_own_read), absl_testing::IsOk());
+  EXPECT_TRUE(at_its_own_read.device_gone);
+  Script at_a_drain;
+  at_a_drain.requests = {InitRequest(), StatfsRequest(kFirst), DeviceGone()};
+  EXPECT_THAT(RunLoop(at_a_drain), absl_testing::IsOk());
+  EXPECT_TRUE(at_a_drain.device_gone);
+  Script failed;
+  failed.requests = {InitRequest(), ReadFails(ECONNABORTED)};
+  EXPECT_THAT(RunLoop(failed), testing::Not(absl_testing::IsOk()));
+  EXPECT_FALSE(failed.device_gone);
 }
 
 // A failed or short read at a drain ends the drain alone: the request being

@@ -4318,7 +4318,7 @@ absl::StatusOr<bool> WriterOutlivesTheStop(Context &ctx) {
 
 }  // namespace
 
-absl::Status FinishRun(Context &ctx) {
+absl::Status FinishRun(Context &ctx, std::optional<uint32_t> gone_connection) {
   // Model: BeginShutdown. No sync of the backing filesystem, nor any other
   // request to its device (russ, 2026-12-22: "One thing we should optimize
   // around here is avoiding spinups during shutdown. Because the shutdown
@@ -4337,9 +4337,14 @@ absl::Status FinishRun(Context &ctx) {
               "the clean-shutdown flag unset, so the next start forgets "
               "what it may change";
   }
-  RETURN_IF_ERROR(
-      ctx.db.Transaction([&] { return SetCleanShutdown(ctx.db, true); },
-                         sqlite3::Durability::kSync));
+  RETURN_IF_ERROR(ctx.db.Transaction(
+      [&]() -> absl::Status {
+        if (gone_connection.has_value()) {
+          RETURN_IF_ERROR(RemoveHeldMount(ctx.db, *gone_connection));
+        }
+        return SetCleanShutdown(ctx.db, true);
+      },
+      sqlite3::Durability::kSync));
   // The process ends: no phase 1 follows that the known durable rows could
   // spare an fsync (formal/dcfs_steps.tla, StopFlag's ResetMemory).
   ctx.dirty.durable.clear();

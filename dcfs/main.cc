@@ -75,6 +75,7 @@
 #include "dcfs/sqlite_files_at.h"
 #include "dcfs/startup_channel.h"
 #include "dcfs/status.h"
+#include "dcfs/superblock_probe.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/syslog_sink.h"
@@ -821,6 +822,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   }
   // From here a dead connection that shows this run's number has gone.
   fs.NoteOwnConnection(*held);
+  // Asked once of the live mount here, before the loop serves, for the stop.
+  SuperblockProbe superblock = SuperblockProbe::Of(*held);
 
   // The session loop, draining /dev/fuse at an interruption point so that a
   // request sees its own FUSE_INTERRUPT (dcfs/session_loop.h). The wrapper
@@ -884,6 +887,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // gets no clean shutdown (DiscardIfPoisoned).
   AbortConnection(device, request.dirs.dev_null);
   handlers.reset();
+  // Whether the mount itself is gone, or only its connection
+  // (dcfs/superblock_probe.h): asked only once the device said ENODEV. After
+  // a signal the mount is there.
+  bool superblock_gone = loop.DeviceGone() && superblock.Gone();
+  if (superblock_gone) fs.NoteMountGone();
   // DirCacheFS::Destroy, if the INIT was answered: end_session's steps,
   // with Destroy before the device's close.
   loop.Finish();
@@ -893,7 +901,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                                          /*served=*/!last_error.has_value());
 
   if (db.StorageFailure().ok()) {
-    absl::Status finish_status = FinishRun(ctx);
+    absl::Status finish_status =
+        FinishRun(ctx, superblock_gone ? std::optional(*held) : std::nullopt);
     if (!finish_status.ok()) {
       LOG(WARNING) << "clean shutdown incomplete, the next start will "
                       "recover the dirty set: "

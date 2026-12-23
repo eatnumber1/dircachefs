@@ -5946,6 +5946,31 @@ TEST_F(AtimeTest, AnOpenJoiningAHoldWithNoRowWritesIt) {
   EXPECT_EQ(Release(f, ro_fh).error, 0);
 }
 
+// The last release of a writer whose hold has no row, and cannot get it back
+// (its insert is refused), leaves the file held, so that its row is written
+// by the next open.
+TEST_F(AtimeTest, ALastWriterWhoseRowCannotBeWrittenStaysHeld) {
+  MakeOldFile();
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [rw, rw_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  ASSERT_NO_FATAL_FAILURE(LoseTheHeldRowOf(f));
+  {
+    WarningCapture capture;
+    ASSERT_EQ(Release(f, rw_fh).error, 0);
+    EXPECT_THAT(capture.lines,
+                Contains(HasSubstr("could not end the hold of inode")));
+  }
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  EXPECT_TRUE(ctx_.open_files->contains(f));
+  auto [next, next_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(next.error, 0);
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EXPECT_EQ(Release(f, next_fh).error, 0);
+}
+
 // A read-only CREATE of a name a hard link made behind dcfs's back (an
 // out-of-band change, unsupported; row F3013) joins the hold of the file's
 // open as an OPEN joining it does: its held_inodes row written, or, while
@@ -25799,6 +25824,91 @@ TEST_F(StopEndsHoldsTest, AFailedRecordKeepsTheHold) {
   EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
 }
 
+// Once the mount's superblock is gone (NoteMountGone) no file is open, though
+// a RELEASE never came: the stop asks about none, records each, ends every
+// hold, for reading and for writing, and is clean.
+TEST_F(StopEndsHoldsTest, AGoneMountHasNoOpenFile) {
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_EQ(Open(f_, O_RDWR).first.error, 0);
+  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
+  StoreUnseen("f");
+  BackingCalls stop;
+  observers_->Add(&stop);
+  fs_->NoteMountGone();
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  observers_->Remove(&stop);
+  EXPECT_THAT(stop.calls, Not(Contains("NoOpenFileLeft")));
+  // f's shared descriptor, a writable one, is closed before its statx (an
+  // O_PATH one is left: the xfs preallocation goes with the close).
+  EXPECT_THAT(stop.calls, testing::IsSupersetOf({"ReopenFd", "StatFd"}));
+  EXPECT_THAT(HeldRow(f_), IsOkAndHolds(testing::Eq(std::nullopt)));
+  EXPECT_THAT(HeldRow(g_), IsOkAndHolds(testing::Eq(std::nullopt)));
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(f_, "f"));
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(g_, "g"));
+  EXPECT_THAT(FinishRun(ctx_), IsOk());
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+}
+
+// A written file's hold whose row a failed write left missing gets it back
+// before the stop ends it, as at a last release (ReconcileHold), so that a
+// descriptor past the cap leaves the file held, not forgotten.
+TEST_F(StopEndsHoldsTest, AGoneMountsWriterWithNoRowIsNotLost) {
+  options_.max_held_fds = 0;
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_EQ(Open(f_, O_RDWR).first.error, 0);
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("DELETE FROM held_inodes WHERE inode = ", f_)),
+      IsOk());
+  fs_->NoteMountGone();
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
+}
+
+// A hold for reading whose record fails (here its row's delete) stays, for
+// the next start's late close.
+TEST_F(StopEndsHoldsTest, AGoneMountsReaderWhoseRecordFailsStaysHeld) {
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  fs_->NoteMountGone();
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
+  EXPECT_THAT(HeldRow(g_), IsOkAndHolds(Ne(std::nullopt)));
+}
+
+// A file kept for an earlier run's dead connection stays that one's, though
+// this run had it open too: this mount's end says nothing of the other.
+TEST_F(StopEndsHoldsTest, AGoneMountLeavesAnEarlierMountsFilesKept) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  fs_->NoteMountGone();
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(false)));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
+  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+}
+
+// The clean stop of a gone mount takes its connection out of held_mounts in
+// the flag's commit (row F4045): the kernel gives the number out again. If
+// that fails, neither is done.
+TEST_F(StopEndsHoldsTest, ACleanStopOfAGoneMountForgetsItsConnection) {
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_THAT(AddHeldMount(db_, kConnection), IsOk());
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_forget BEFORE DELETE ON "
+                       "held_mounts BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_THAT(FinishRun(ctx_, kConnection), Not(IsOk()));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_forget"), IsOk());
+  EXPECT_THAT(FinishRun(ctx_, kConnection), IsOk());
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+  EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(IsEmpty()));
+}
+
 // The lease says nothing of a file on a stacking filesystem: overlayfs's
 // mmap puts its own lower or upper file in the mapping, so the file dcfs has
 // is not open while the mapping lives (kernel_facts_lease_test). So over one,
@@ -25825,6 +25935,19 @@ TEST_F(StopOverLayersTest, NothingIsAskedOverAStackingFilesystem) {
 
 TEST_F(StopOverLayersTest, NothingIsAskedWhereTheDepthIsNotKnown) {
   ExpectNothingIsAsked({.at_least = 0, .exact = false});
+}
+
+// A gone mount has no open file there either, so the stop is clean; but a
+// mapping may outlive it (Linux 6.12: the mapping holds overlayfs's path, not
+// this mount's), so the written hold stays.
+TEST_F(StopOverLayersTest, AGoneMountsWrittenFileStaysHeld) {
+  options_.backing_stack_depth = {.at_least = 1, .exact = true};
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_EQ(Open(f_, O_RDWR).first.error, 0);
+  fs_->NoteMountGone();
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
+  EXPECT_THAT(FinishRun(ctx_), IsOk());
 }
 
 // How far the stop got when the daemon died.
@@ -26107,6 +26230,23 @@ TEST_F(DeadConnectionTest, ARowBesideAKeptFilesIsSeenWithTheFlagFalse) {
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(), IsEmpty());
   ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0)"),
+              IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              Contains(HasSubstr("dirty-set: Context::dirty.any is false "
+                                 "but the dirty table has rows")));
+  ctx_.dirty.any = true;
+}
+
+// ... and one row in place of the kept file's too, though there are no more
+// rows than kept files.
+TEST_F(DeadConnectionTest, ARowInPlaceOfAKeptFilesIsSeenWithTheFlagFalse) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  checker_->RecordViolations(true);
+  ASSERT_FALSE(ctx_.dirty.any);
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE dirty SET inode = ", kRootInode,
+                                    " WHERE inode = ", f)),
               IsOk());
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),

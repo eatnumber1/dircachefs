@@ -758,6 +758,11 @@ DeadMapUnreached == [][~DeadMap]_vars
 \* F3038's (MC_atime_mapping_reach_stopends.cfg, expected violated): a stop
 \* ends a written hold.
 StopEndsUnreached == [][~StopEndsHold]_vars
+\* (MC_atime_mapping_reach_lostrelease.cfg, expected violated): a stop with
+\* F open for writing, as far as the daemon knows, may be clean.
+WriterStopCleanUnreached ==
+    [][~(/\ mode = "up" /\ mode' = "stop_ckpt" /\ fm.writers > 0
+         /\ ~StopKeepsF(dbCur'))]_vars
 
 \* Reach witnesses of step 25.28f's windows (MC_sync_*_window*.cfg; each
 \* is expected to be violated, the trace being the window). The write's:
