@@ -33,6 +33,19 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "assert_ok_and_assign_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["assert_ok_and_assign_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The order in which a cache connection writes the rows a mutation's phase 1
 # writes (dirty, xattrs and inodes), read from temp triggers
 # (phase1_order_log.h): what a test of "which inode first" observes without a

@@ -14,13 +14,15 @@
 //   ASSERT_OK_AND_ASSIGN(int fd, OpenSomething());
 //
 // Fails the test (ASSERT_THAT(..., IsOk())) and returns from the test body
-// when the StatusOr is not OK; otherwise declares or assigns `lhs`.
+// when the StatusOr is not OK; otherwise declares or assigns `lhs`. It asks
+// the status, which a failure prints as its text: a StatusOr of a type gtest
+// cannot print is shown as its bytes.
 #define ASSERT_OK_AND_ASSIGN(lhs, rexpr)                                   \
   DCFS_ASSERT_OK_AND_ASSIGN_IMPL(CONCAT(_status_or_value_, __LINE__), lhs, \
                                  rexpr)
 #define DCFS_ASSERT_OK_AND_ASSIGN_IMPL(statusor, lhs, rexpr) \
   auto statusor = (rexpr);                                   \
-  ASSERT_THAT(statusor, ::absl_testing::IsOk());             \
+  ASSERT_THAT((statusor).status(), ::absl_testing::IsOk());  \
   lhs = std::move(statusor).value()
 
 #endif  // DCFS_TESTONLY_ASSERT_OK_AND_ASSIGN_H_
