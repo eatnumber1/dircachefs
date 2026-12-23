@@ -135,8 +135,9 @@ inline absl::StatusOr<std::vector<std::string>> ListDirectory(
   while (true) {
     ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(dir, buf.data(), buf.size()));
     if (n == 0) break;
-    ForEachDirentName(std::span<const char>(buf).first(static_cast<size_t>(n)),
-                      [&](std::string_view name) { names.emplace_back(name); });
+    RETURN_IF_ERROR(ForEachDirentName(
+        std::span<const char>(buf).first(static_cast<size_t>(n)),
+        [&](std::string_view name) { names.emplace_back(name); }));
   }
   absl::c_sort(names);
   return names;

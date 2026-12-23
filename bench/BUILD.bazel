@@ -74,6 +74,7 @@ cc_binary(
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",

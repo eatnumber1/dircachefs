@@ -176,8 +176,9 @@ absl::StatusOr<std::vector<std::string>> StageOperations::ListOpen(
   ssize_t n = 0;
   do {
     ASSIGN_OR_RETURN(n, BackingGetdents64(dir, buf.data(), buf.size()));
-    ForEachDirentName(std::span<const char>(buf).first(static_cast<size_t>(n)),
-                      [&](std::string_view name) { names.emplace_back(name); });
+    RETURN_IF_ERROR(ForEachDirentName(
+        std::span<const char>(buf).first(static_cast<size_t>(n)),
+        [&](std::string_view name) { names.emplace_back(name); }));
   } while (n != 0);
   return names;
 }

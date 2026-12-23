@@ -9,6 +9,10 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "gmock/gmock.h"
@@ -17,7 +21,10 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 constexpr size_t kNameAt = offsetof(syscalls::linux_dirent64, d_name);
@@ -39,11 +46,18 @@ void Append(std::vector<char> &buffer, std::string_view name,
                     std::span<char>(buffer).subspan(at + kNameAt).begin());
 }
 
-std::vector<std::string> Names(const std::vector<char> &buffer) {
+absl::StatusOr<std::vector<std::string>> Names(
+    const std::vector<char> &buffer) {
   std::vector<std::string> names;
-  ForEachDirentName(buffer,
-                    [&](std::string_view name) { names.emplace_back(name); });
+  RETURN_IF_ERROR(ForEachDirentName(
+      buffer, [&](std::string_view name) { names.emplace_back(name); }));
   return names;
+}
+
+// Expects that a walk over `buffer` fails, and says of which call.
+void ExpectRefused(const std::vector<char> &buffer) {
+  EXPECT_THAT(Names(buffer),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("getdents64: ")));
 }
 
 TEST(DirentsTest, VisitsEachNameInOrder) {
@@ -51,7 +65,8 @@ TEST(DirentsTest, VisitsEachNameInOrder) {
   Append(buffer, "a");
   Append(buffer, "a_longer_name_that_pads");
   Append(buffer, "b");
-  EXPECT_THAT(Names(buffer), ElementsAre("a", "a_longer_name_that_pads", "b"));
+  EXPECT_THAT(Names(buffer),
+              IsOkAndHolds(ElementsAre("a", "a_longer_name_that_pads", "b")));
 }
 
 TEST(DirentsTest, LeavesOutDotAndDotDot) {
@@ -60,27 +75,50 @@ TEST(DirentsTest, LeavesOutDotAndDotDot) {
   Append(buffer, "..");
   Append(buffer, "x");
   Append(buffer, "...");
-  EXPECT_THAT(Names(buffer), ElementsAre("x", "..."));
+  EXPECT_THAT(Names(buffer), IsOkAndHolds(ElementsAre("x", "...")));
 }
 
 TEST(DirentsTest, AnEmptyBufferHasNoNames) {
-  EXPECT_THAT(Names({}), IsEmpty());
+  EXPECT_THAT(Names({}), IsOkAndHolds(IsEmpty()));
 }
 
-TEST(DirentsTest, ARecordTooShortForItsHeadEndsTheWalk) {
+TEST(DirentsTest, ARecordTooShortForItsHeadIsAnError) {
   std::vector<char> buffer;
   Append(buffer, "first");
   Append(buffer, "second", kNameAt);
   Append(buffer, "third");
-  EXPECT_THAT(Names(buffer), ElementsAre("first"));
+  ExpectRefused(buffer);
 }
 
-TEST(DirentsTest, ARecordPastTheEndOfTheBufferEndsTheWalk) {
+TEST(DirentsTest, ARecordOfNoLengthIsAnError) {
+  std::vector<char> buffer;
+  Append(buffer, "first");
+  Append(buffer, "second");
+  Store(std::span<char>(buffer).subspan(kReclenAt), uint16_t{0});
+  ExpectRefused(buffer);
+}
+
+TEST(DirentsTest, ARecordPastTheEndOfTheBufferIsAnError) {
   std::vector<char> buffer;
   Append(buffer, "first");
   Append(buffer, "second");
   buffer.resize(buffer.size() - kAlign);
-  EXPECT_THAT(Names(buffer), ElementsAre("first"));
+  ExpectRefused(buffer);
+}
+
+TEST(DirentsTest, BytesLeftThatHoldNoHeadAreAnError) {
+  std::vector<char> buffer;
+  Append(buffer, "first");
+  buffer.resize(buffer.size() + kNameAt);
+  ExpectRefused(buffer);
+}
+
+TEST(DirentsTest, ANameWithoutItsNulIsAnError) {
+  std::vector<char> buffer;
+  constexpr std::string_view kName = "no_nul";
+  Append(buffer, kName, kNameAt + kName.size());
+  buffer.resize(kNameAt + kName.size());
+  ExpectRefused(buffer);
 }
 
 }  // namespace

@@ -163,9 +163,9 @@ absl::StatusOr<std::vector<std::string>> ListNames(const std::string &path) {
     ASSIGN_OR_RETURN(auto count,
                      BackingGetdents64(*dir, buffer.data(), buffer.size()));
     if (count == 0) return names;
-    ForEachDirentName(
+    RETURN_IF_ERROR(ForEachDirentName(
         std::span<const char>(buffer).first(static_cast<size_t>(count)),
-        [&](std::string_view name) { names.emplace_back(name); });
+        [&](std::string_view name) { names.emplace_back(name); }));
   }
 }
 

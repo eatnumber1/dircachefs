@@ -7,32 +7,47 @@
 #ifndef DCFS_DIRENTS_H_
 #define DCFS_DIRENTS_H_
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
 
+#include "absl/status/status.h"
+#include "absl/strings/str_cat.h"
 #include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 
 namespace dcfs {
 
 // Calls `visit(name)` for the name of each record of `records` (the bytes
-// getdents64 returned) except "." and "..". A record whose length cannot be
-// right (shorter than its head, or past the end of the buffer) ends the walk.
+// getdents64 returned) except "." and "..". InternalError at bytes no kernel
+// writes: too few for a record's head, a length that is shorter than the head
+// or past the end, a name with no NUL. The names visited before them are then
+// no whole listing, which the caller must not take for one.
 template <typename Visit>
-void ForEachDirentName(std::span<const char> records, Visit visit) {
+absl::Status ForEachDirentName(std::span<const char> records, Visit visit) {
   constexpr size_t kReclenAt = offsetof(syscalls::linux_dirent64, d_reclen);
   constexpr size_t kNameAt = offsetof(syscalls::linux_dirent64, d_name);
-  while (records.size() > kNameAt) {
-    size_t reclen = Load<uint16_t>(records.subspan(kReclenAt));
-    if (reclen <= kNameAt || reclen > records.size()) return;
-    std::span<const char> field = records.subspan(kNameAt, reclen - kNameAt);
-    std::string_view name(field.begin(), std::ranges::find(field, '\0'));
+  while (!records.empty()) {
+    size_t reclen = records.size() > kNameAt
+                        ? Load<uint16_t>(records.subspan(kReclenAt))
+                        : 0;
+    if (reclen <= kNameAt || reclen > records.size()) {
+      return absl::InternalError(absl::StrCat("getdents64: a record of ",
+                                              reclen, " bytes in the ",
+                                              records.size(), " left"));
+    }
+    std::span<const char> rest = records.subspan(kNameAt, reclen - kNameAt);
+    std::string_view field(rest.begin(), rest.end());
+    size_t length = field.find('\0');
+    if (length == std::string_view::npos) {
+      return absl::InternalError("getdents64: a name without its NUL");
+    }
+    std::string_view name = field.substr(0, length);
     if (name != "." && name != "..") visit(name);
     records = records.subspan(reclen);
   }
+  return absl::OkStatus();
 }
 
 }  // namespace dcfs

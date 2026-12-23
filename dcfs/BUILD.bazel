@@ -3220,6 +3220,8 @@ cc_library(
     deps = [
         ":span_of",
         ":syscalls",
+        "@absl//absl/status",
+        "@absl//absl/strings",
     ],
 )
 
@@ -3232,6 +3234,10 @@ cc_test(
         ":dirents",
         ":span_of",
         ":syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],
 )

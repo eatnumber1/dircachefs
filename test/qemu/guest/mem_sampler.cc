@@ -23,6 +23,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -132,8 +133,9 @@ absl::StatusOr<std::vector<std::string>> Entries(std::string_view dir) {
     absl::StatusOr<int64_t> n = BackingGetdents64(*fd, buf.data(), buf.size());
     if (!n.ok()) return n.status();
     if (*n == 0) break;
-    ForEachDirentName(std::span<const char>(buf).first(static_cast<size_t>(*n)),
-                      [&](std::string_view name) { names.emplace_back(name); });
+    RETURN_IF_ERROR(ForEachDirentName(
+        std::span<const char>(buf).first(static_cast<size_t>(*n)),
+        [&](std::string_view name) { names.emplace_back(name); }));
   }
   return names;
 }

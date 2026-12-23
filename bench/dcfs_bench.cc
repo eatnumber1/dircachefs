@@ -41,6 +41,8 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bench/error_reporter.h"
@@ -127,18 +129,16 @@ uint64_t Stride(uint64_t n) {
 }
 
 // Calls `visit(name)` for every entry of the directory `dir_fd` except "."
-// and "..", read with getdents64. Returns false if the directory cannot be
-// read.
+// and "..", read with getdents64. The error if the directory cannot be read.
 template <typename Visit>
-bool ForEachEntry(const FileDescriptor &dir_fd, Visit visit) {
+absl::Status ForEachEntry(const FileDescriptor &dir_fd, Visit visit) {
   std::vector<char> buf(kDirentBufBytes);
   while (true) {
-    absl::StatusOr<ssize_t> n =
-        BackingGetdents64(dir_fd, buf.data(), buf.size());
-    if (!n.ok()) return false;
-    if (*n == 0) return true;
-    ForEachDirentName(std::span<const char>(buf).first(static_cast<size_t>(*n)),
-                      visit);
+    ASSIGN_OR_RETURN(ssize_t n,
+                     BackingGetdents64(dir_fd, buf.data(), buf.size()));
+    if (n == 0) return absl::OkStatus();
+    RETURN_IF_ERROR(ForEachDirentName(
+        std::span<const char>(buf).first(static_cast<size_t>(n)), visit));
   }
 }
 
@@ -146,12 +146,13 @@ bool ForEachEntry(const FileDescriptor &dir_fd, Visit visit) {
 // FTW_PHYS walk does; adds them to `walked`.
 void WalkDir(const FileDescriptor &dir_fd, uint64_t &walked) {
   std::vector<std::string> subdirs;
+  // A directory that cannot be read counts for what was read of it.
   ForEachEntry(dir_fd, [&](std::string_view name) {
     ++walked;
     absl::StatusOr<struct stat> st =
         BackingFstatat(dir_fd, name, AT_SYMLINK_NOFOLLOW);
     if (st.ok() && S_ISDIR(st->st_mode)) subdirs.emplace_back(name);
-  });
+  }).IgnoreError();
   for (const std::string &name : subdirs) {
     absl::StatusOr<FileDescriptor> sub =
         BackingOpenat(dir_fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
@@ -317,8 +318,9 @@ void BM_Readdir(benchmark::State &state, const Target *t) {
       return;
     }
     seen = 2;  // "." and ".."
-    if (!ForEachEntry(*d, [&](std::string_view) { ++seen; })) {
-      state.SkipWithError("getdents64 failed");
+    absl::Status read = ForEachEntry(*d, [&](std::string_view) { ++seen; });
+    if (!read.ok()) {
+      state.SkipWithError(absl::StrCat("getdents64: ", read));
       return;
     }
   }
