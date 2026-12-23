@@ -549,7 +549,7 @@ void TraceRecorder::Unexplained(Context &ctx, Ino dir, std::string_view why) {
   covered_.insert(dir);
 }
 
-void TraceRecorder::Cut(Context &ctx, Ino dir, std::string_view why) {
+void TraceRecorder::Cut(Context & /*ctx*/, Ino dir, std::string_view why) {
   if (!Traced(dir)) return;
   EndHeld(dir);
   Write(dir, CutJson(dir, why));
@@ -815,8 +815,8 @@ void TraceRecorder::LookupEnd(Context &ctx, const absl::Status &status) {
 }
 
 void TraceRecorder::LookupAnswered(Context &ctx, Ino parent,
-                                   std::string_view name, LookupOutcome answer,
-                                   Ino child) {
+                                   std::string_view /*name*/,
+                                   LookupOutcome answer, Ino child) {
   // A lookup request's answer, for its reply line (T_Reply compares it with
   // the model's). An unlink's or rename's resolve answers nothing they
   // reply but its ENOENT, which their errno says. Only noted, as Replied:
@@ -1015,8 +1015,8 @@ void TraceRecorder::ResolveProbed(Context &ctx, Ino parent,
 }
 
 void TraceRecorder::ResolveCommitted(Context &ctx, Ino parent,
-                                     std::string_view name, uint64_t snapshot,
-                                     bool recorded) {
+                                     std::string_view /*name*/,
+                                     uint64_t /*snapshot*/, bool recorded) {
   Enter("ResolveCommitted");
   if (Traced(parent)) {
     Req *req = Find(parent);
@@ -1034,7 +1034,7 @@ void TraceRecorder::ResolveCommitted(Context &ctx, Ino parent,
   filling_dir_ = 0;
 }
 
-void TraceRecorder::ChildRowRecorded(Context &ctx, Ino dir, Ino child,
+void TraceRecorder::ChildRowRecorded(Context & /*ctx*/, Ino dir, Ino child,
                                      bool filled, bool /*created*/) {
   Enter("ChildRowRecorded");
   // Inside the caller's transaction: its line once that committed.
@@ -1156,8 +1156,8 @@ void TraceRecorder::PopulateRead(Context &ctx, Ino dir, ListingFn listing) {
   After(ctx);
 }
 
-void TraceRecorder::PopulateCommitted(Context &ctx, Ino dir, uint64_t snapshot,
-                                      bool recorded) {
+void TraceRecorder::PopulateCommitted(Context &ctx, Ino dir,
+                                      uint64_t /*snapshot*/, bool recorded) {
   Enter("PopulateCommitted");
   if (Traced(dir)) {
     Req *req = Find(dir);
@@ -1283,7 +1283,7 @@ void TraceRecorder::ParentLookupStarted(Context &ctx, Ino dir) {
 }
 
 void TraceRecorder::ParentRecorded(Context &ctx, Ino dir, Ino parent,
-                                   uint64_t snapshot, bool filled) {
+                                   uint64_t /*snapshot*/, bool filled) {
   Enter("ParentRecorded");
   auto found = parent_marks_.find(dir);
   int64_t mark = found == parent_marks_.end() ? -1 : found->second;
@@ -1312,7 +1312,7 @@ std::string TraceRecorder::KeyOf(Context &ctx, Ino id) {
   return Key(attr->backing_ino, attr->btime.has_value(), bt.tv_sec, bt.tv_nsec);
 }
 
-void TraceRecorder::Resolved(Context &ctx, Ino dir, std::string_view name,
+void TraceRecorder::Resolved(Context & /*ctx*/, Ino dir, std::string_view name,
                              std::string key) {
   if (Frame *rf = InnermostRequest(); rf != nullptr) {
     rf->resolved[{dir, std::string(name)}] = std::move(key);
@@ -1462,7 +1462,7 @@ void TraceRecorder::NewChildProbed(Context &ctx, Ino parent,
   After(ctx);
 }
 
-void TraceRecorder::MutationEnding(Context &ctx, IdsFn ids,
+void TraceRecorder::MutationEnding(Context & /*ctx*/, IdsFn ids,
                                    absl::FunctionRef<bool(Ino)> owns) {
   Enter("MutationEnding");
   for (Ino dir : Distinct(ids)) {
