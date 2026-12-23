@@ -111,7 +111,7 @@ CrashImage(s) ==
     IF s.fDirty # "no" /\ "F" \notin s.carried
     THEN [s2 EXCEPT !.fValid = FALSE, !.fAttr = 0,
                     !.fDent = IF @ = "present" THEN "unknown" ELSE @,
-                    !.fCap = IF s.fDirty = "mut" THEN "unknown" ELSE @,
+                    !.fCap = IF CapForgetting(s.fDirty) THEN "unknown" ELSE @,
                     !.fKnown = IF s.fDirty = "mut" THEN {} ELSE @]
     ELSE s2
 \* A state a crash may leave other than the current one (dbOpts) is
@@ -278,7 +278,9 @@ ViewWith(run, slots) ==
                 ELSE dbCur),
       {EpochView(OptImage(s)) : s \in dbOpts},
       mode, seq, inflight, eseq, durableD, run, slots, servedWrong,
-      [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge, bStop>>
+      \* (`rel` only as what is asked of it: FHides, dcfs_atime.tla.)
+      [fm EXCEPT !.seq = 0, !.rel = IF FHides THEN 1 ELSE 0],
+      stamp, muts, crashes, ge, bStop>>
 SlotView(q) == IdleView(ESnapView(FSnapView(ps[q])))
 View == ViewWith(running, [q \in Procs |-> SlotView(q)])
 

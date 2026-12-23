@@ -241,7 +241,7 @@ TraceInit ==
                 fValid |-> FALSE, fAttr |-> 0, fattrBad |-> FALSE,
                 fDirty |-> "no",
                 fWritten |-> FALSE, fCap |-> "unknown",
-                fHeldMark |-> FALSE, fKnown |-> {},
+                fHeldMark |-> FALSE, fKnown |-> {}, fWHold |-> FALSE,
                 \* No directory E either (P6-S7: ENames = {}).
                 eattrValid |-> FALSE, eattr |-> 0, eattrBad |-> FALSE,
                 edirty |-> FALSE,

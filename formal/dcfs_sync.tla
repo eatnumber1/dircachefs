@@ -251,10 +251,18 @@ CoversF(r, done) ==
 \* cover it; or no row at all (one may run then, as it always could: it
 \* changes nothing). A row of F no step covers ("keep" on arm A; on arm C
 \* a row with a write in it and no flushoncommit) waits for a client's
-\* sync: a point run for it alone would clear nothing.
+\* sync: a point run for it alone would clear nothing. Nor would one for F's
+\* row while it is kept for a dead connection (`dheld`: SyncKeepsWriting
+\* keeps it), so it drives none, or the disk would be woken every expiry
+\* for as long as the connection lives (row F3020); once that has gone
+\* (DeadGone) it does. What the dead mount wrote meanwhile the kernel
+\* writes back by itself.
+\* Models: dcfs/metadata_cache.cc CountDirty
+DrivesWhileKeptCode == ~fm.dheld
+DrivesWhileKept == DrivesWhileKeptCode
 HasWork(steps) ==
     \/ dbCur.dirty \/ dbCur.edirty \/ dbCur.fDirty = "no"
-    \/ /\ dbCur.fDirty = "mut" \/ fm.expired
+    \/ /\ (dbCur.fDirty = "mut" /\ DrivesWhileKept) \/ fm.expired
        /\ CoversF([fwritten |-> dbCur.fWritten], steps)
 
 \* The sets of steps a sync point of kind `kind` may take, one per choice
@@ -390,7 +398,7 @@ S2(p) ==
                                !.edirty = IF clearE THEN FALSE
                                           ELSE dbCur.edirty,
                                !.fDirty = nf,
-                               !.fWritten = @ /\ nf = "mut",
+                               !.fWritten = @ /\ nf \in {"mut", "store"},
                                !.carried =
                                  @ \ ((IF clear THEN {"D"} ELSE {})
                                       \cup (IF clearE THEN {"E"} ELSE {})

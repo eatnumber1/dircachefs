@@ -80,6 +80,18 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_carry_touched_row_test": "small",  # not yet measured
     "known_bug_crash_rows_carried_test": "small",  # not yet measured
     "known_bug_dead_open_unmarked_test": "small",  # not yet measured
+    "known_bug_mapping_only_unmarked_test": "small",  # not yet measured
+    "known_bug_written_close_unmarked_test": "small",  # not yet measured
+    "known_bug_forget_not_a_guard_event_test": "small",  # not yet measured
+    "known_bug_forget_marks_nothing_test": "small",  # not yet measured
+    "known_bug_absent_cap_filled_while_mapped_test": "small",  # not yet measured
+    "known_bug_reader_release_records_absent_cap_test": "small",  # not yet measured
+    "known_bug_sync_kept_row_drives_test": "small",  # not yet measured
+    "known_bug_forget_trusts_store_fields_test": "small",  # not yet measured
+    "known_bug_cap_filled_while_written_test": "small",  # not yet measured
+    "known_bug_release_records_present_cap_test": "small",  # not yet measured
+    "known_bug_dead_open_keeps_written_kind_test": "small",  # not yet measured
+    "known_bug_stop_ends_live_holds_test": "small",  # not yet measured
     "known_bug_relink_held_unmarked_test": "small",  # not yet measured
     "known_bug_relink_held_mark_unheld_test": "small",  # not yet measured
     # Not yet measured:
@@ -393,18 +405,21 @@ def tlc_class(name):
 # long_names, nolock_small, phase1 and interrupt pin their own constants
 # (SlotsView, in formal/BUILD.bazel) and are not listed.
 TLC_PINNED_DISTINCT_STATES = {
-    "atime_concurrent_test": 2301758,
-    "atime_relink_crash_test": 11208678,
-    "atime_relink_test": 2949024,
-    "atime_test": 2419135,
-    "atime_writable_none_test": 8689249,
-    "atime_writable_some_test": 8689249,
-    "borndirty_ext4_test": 4195462,
+    "atime_concurrent_test": 2253786,
+    "atime_mapping_cap_test": 1818596,
+    "atime_mapping_crashes2_test": 3096244,
+    "atime_mapping_test": 1806196,
+    "atime_relink_crash_test": 11059574,
+    "atime_relink_test": 2918934,
+    "atime_test": 2397783,
+    "atime_writable_none_test": 8363912,
+    "atime_writable_some_test": 8363912,
+    "borndirty_ext4_test": 4181454,
     "borndirty_nolock_ext4_test": 170708,
     "borndirty_nolock_test": 144336,
-    "borndirty_seq_test": 3182478,
-    "cap_dead_test": 215740,
-    "cap_test": 1631062,
+    "borndirty_seq_test": 3170230,
+    "cap_dead_test": 195484,
+    "cap_test": 1409448,
     "crash_ext4_test": 383842,
     "crash_metaprefix_test": 343560,
     "interrupt_muts2_test": 2561780,
@@ -417,8 +432,8 @@ TLC_PINNED_DISTINCT_STATES = {
     "rename_nolock_test": 271495,
     "rename_test": 229229,
     "rename_whiteout_test": 330004,
-    "stop_atime_test": 149050,
-    "sync_ext4_a_fsync_born_test": 1240610,
+    "stop_atime_test": 143482,
+    "sync_ext4_a_fsync_born_test": 1236350,
     "sync_ext4_a_fsync_test": 180949,
     "sync_ext4_a_keep_test": 193655,
     "sync_xfs_a_fsync_test": 163388,

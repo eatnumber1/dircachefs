@@ -68,7 +68,9 @@ AllKinds == {"lookup", "readdir", "readdirplus", "getattr",
 \* below). Not in AllKinds: the configurations that leave them out keep
 \* F's state constant, and their state counts.
 FileKinds == {"fopen", "fopenw", "frelease", "fgetattr", "fset", "fcreate",
-              "flookup", "fgetcap", "fsetcap", "fretire", "frelink"}
+              "flookup", "fgetcap", "fsetcap", "fretire", "frelink", "fmap"}
+\* ("fmap": writable mappings of F, row F3014: dcfs_atime.tla, "Writable
+\* mappings"; no request slot's kind, as "fretire" is not.)
 \* ("fretire" and "frelink": F becomes a removed object, its row gone while
 \* the kernel still holds it, and a LINK gives it its row back:
 \* dcfs_atime.tla, "Removed F and the relink". The configurations without
@@ -228,7 +230,13 @@ DMeta(m) == [names |-> m.names, ver |-> m.ver, ever |-> m.ever, fn |-> m.fn]
 \* A cached dentry of F's name in D: present, absent, or unknown (no row).
 FDentVals == {"present", "absent", "unknown"}
 \* F's row in the `dirty` table: none, atime_only = 1, or a mutation's.
-FDirtyVals == {"no", "atime", "mut"}
+\* F3014: "store", an unseen store's (a written hold's late close on the
+\* same boot: a mapping may have stored and punched holes since the last
+\* sync point): recovery forgets F's attributes and security.capability,
+\* as a mutation's row, and the row drives no sync point (HasWork).
+FDirtyVals == {"no", "atime", "mut", "store"}
+\* The rows whose recovery forgets F's security.capability.
+CapForgetting(v) == v \in {"mut", "store"}
 \* A state of the cache database, as far as D (and F) is concerned.
 DBStates == [dent : [Names -> DentVals],  \* dentries rows (parent = D)
              complete : BOOLEAN,          \* directories.children_complete
@@ -262,6 +270,10 @@ DBStates == [dent : [Names -> DentVals],  \* dentries rows (parent = D)
              fKnown : SUBSET (0..MaxStamp), \* that row's copy of what F's
                                           \* attributes were current at
                                           \* the open (empty: unknown then)
+             fWHold : BOOLEAN,            \* that row's kind: a written hold
+                                          \* (F3014: from BeginWrites to the
+                                          \* kernel's last FORGET), not an
+                                          \* open's
              eattrValid : BOOLEAN,        \* E's inodes.attrs_valid (P6-S7)
              eattr : 0..MaxStamp,         \* E's cached attributes
              eattrBad : BOOLEAN,          \* ghost: as attrBad, E's
@@ -405,11 +417,24 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* `rt`, how many times this run retired F (the bound on retirements);
 \* and two ghosts of the reach witnesses: `rlw`, a relink came with a
 \* writer open, and `chg`, F was read or written after a relink.
+\* Row F3014 (with "fmap" in Requests: Mapping, dcfs_atime.tla, "Writable
+\* mappings"): `kh`, F is in DirCacheFS::written_ (a writable open of this
+\* run, and the kernel's last FORGET of F has not come); `map`, a ghost of
+\* the world: a shared writable mapping of F, made through this run's
+\* mount, lives; `dmap`, one made through a dead mount lives (a stop or a
+\* daemon crash left it; it keeps that mount's connection alive, as an
+\* open does); `stale`, from a restart to its recovery, that
+\* the start sees an earlier run's connection although nothing holds it
+\* (dcfs_steps.tla, Restart). `rel` (the code's WrittenFiles::StoreFields),
+\* the F the last writable release's statx read, plus one; 0, none was read
+\* since F's last writable open. It is compared, never served.
 NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
          durable |-> FALSE, lost |-> FALSE, expired |-> FALSE,
          young |-> FALSE, clk |-> "none", writers |-> 0, dlive |-> 0,
          dw |-> 0, dheld |-> FALSE, reboot |-> FALSE, newinst |-> FALSE,
-         rm |-> FALSE, nm |-> FALSE, rt |-> 0, rlw |-> FALSE, chg |-> FALSE]
+         rm |-> FALSE, nm |-> FALSE, rt |-> 0, rlw |-> FALSE, chg |-> FALSE,
+         kh |-> FALSE, map |-> FALSE, dmap |-> FALSE, stale |-> FALSE,
+         rel |-> 0]
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
@@ -482,7 +507,8 @@ TypeOK ==
               writers : Nat, dlive : Nat, dw : Nat, dheld : BOOLEAN,
               reboot : BOOLEAN, newinst : BOOLEAN, rm : BOOLEAN,
               nm : BOOLEAN, rt : Nat,
-              rlw : BOOLEAN, chg : BOOLEAN]
+              rlw : BOOLEAN, chg : BOOLEAN, kh : BOOLEAN, map : BOOLEAN,
+              dmap : BOOLEAN, stale : BOOLEAN, rel : Nat]
     /\ fm.rm => ~dbCur.fRow
     /\ fm.opens <= fm.held /\ fm.writers <= fm.opens /\ fm.dw <= fm.dlive
     /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations
@@ -1039,11 +1065,13 @@ EAttrs(d, r, ok) ==
 \* Unknown attributes hold no value here, so storing what a statx read
 \* while keeping it unknown, as WriteAttrs does, is the same row as
 \* storing nothing. FRecord is the record itself, for the last release,
-\* which ends the hold before it records (DirCacheFS::Release).
+\* which ends the hold before it records (DirCacheFS::Release). Nor while
+\* F is in the written-file set (`kh`: a mapping may store unseen until
+\* the kernel's last FORGET; MayStoreUnseen covers Context::written).
 FRecord(d, r, ok) ==
     [d EXCEPT !.fValid = ok, !.fAttr = IF ok THEN r.rdVer ELSE 0,
               !.fattrBad = ok /\ r.rdBad]
-FAttrs(d, r, ok) == FRecord(d, r, ok /\ fm.held = 0 /\ ~fm.dheld)
+FAttrs(d, r, ok) == FRecord(d, r, ok /\ fm.held = 0 /\ ~fm.dheld /\ ~fm.kh)
 \* The row a fill of D's attributes writes.
 DFillRow(r) == DAttrs(dbCur, r, TimeRecordable(r))
 BadTimeChoices == IF BadTimeMayBeChosen THEN BOOLEAN ELSE {FALSE}

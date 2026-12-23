@@ -174,7 +174,7 @@ FRead ==
 \* statx's stamp: the start's late close (dcfs_steps.tla, LateClose)
 \* uses them too, so that it records what the close would have.
 LastHold == fm.held = 1 /\ ~fm.dheld
-EndHeld(d) == [d EXCEPT !.fHeldMark = FALSE, !.fKnown = {}]
+EndHeld(d) == [d EXCEPT !.fHeldMark = FALSE, !.fKnown = {}, !.fWHold = FALSE]
 CloseClean(d, v) == v \in d.fKnown
 CloseRow(d, v, ok, clean) ==
     LET rec == [d EXCEPT !.fValid = ok, !.fAttr = IF ok THEN v ELSE 0,
@@ -195,8 +195,84 @@ ReleaseCleanCode(r) ==
     /\ CanFillF(r.fsnap) /\ ~r.rdBad /\ LastHold
     /\ CloseClean(dbCur, r.rdVer)
 ReleaseClean(r) == ReleaseCleanCode(r)
+\* When F's capability, read absent, may be recorded while a mapping may
+\* punch (`kh`; a present one: CapFillable, below). A mapping cannot add it,
+\* but one read absent may be what a punch left that no sync point has
+\* covered yet, so it is recorded only where F's row covers it: by a fill (a
+\* getxattr's; a listxattr's of the whole set, the same step here; a
+\* release's, WriterCap) while F is open for writing (every sync point keeps
+\* that row: SyncKeepsWriting), and by the phase 3 of a mutation (its own
+\* row). Else each getxattr of a file a program holds open and writes would
+\* read the backing. That F's row is a mutation's is not enough: a sync
+\* point whose syncfs began after the last writer's release and before the
+\* punch may still clear it. known_bugs/absent_cap_filled_while_mapped
+\* records it from a file that is only mapped too.
+\* Models: dcfs/metadata_cache.cc MayRecordCapability
+AbsentCapFillableCode == ~fm.dheld /\ fm.writers > 0
+AbsentCapFillable == AbsentCapFillableCode
+\* Row F3014 (russ, 2026-12-22: "we should be optimizing on minimizing
+\* spinups"): the last release of a written file (F in `kh`) reads its
+\* whole xattr set through the shared descriptor, while the disk is up
+\* (the file was just used), and records it, so that no request after
+\* reads the backing for it, before the last FORGET or after; the FORGET
+\* reads no xattr (FilledAtForget). The one xattr a mapping can change is
+\* security.capability, and only by removing it (MADV_REMOVE's
+\* file_remove_privs; a store changes no xattr:
+\* kernel_facts_mapping_test, RemoveRemovesTheCapabilityAndTheSetidBits,
+\* AStoreChangesTheDataAndTheTimesOnly); only a SETXATTR through dcfs can
+\* add it, a mutation, which is a guard event. So it is recorded absent if
+\* the read found it absent (r.rdCap, at FR_stat) and CanFill(F) (no guard
+\* event since the read's snapshot); found present it stays unknown (the
+\* writable open forgot it: FOpenW), for the first request after the last
+\* FORGET to read (FXFill: CapFillable). Not while a dead connection keeps
+\* F (CanFillXattrs refuses every fill then, as for FXFill), and without
+\* CapModelled the record is left as it is. (The other names, which no
+\* mapping changes, the model does not have: the code records them.)
+\* A set of records, HeldFill picks: leaving it as it was is always one
+\* (a failed read; or none made, the set recorded whole already:
+\* dcfs/backing.cc ReadReleasedXattrs; README.md, "Row F3014 adds").
+\* The absent one is recorded by the last writer's release, a reader left or
+\* not (WriterCap), while F still counts as open for writing: that is what
+\* keeps F's row for a punch no sync point has covered (AbsentCapFillable,
+\* the one rule every fill of the capability asks). A reader's last release
+\* asks it too, and records none once no writer is left (ReleaseCap).
+\* known_bugs/release_records_present_cap records a present one too,
+\* known_bugs/reader_release_records_absent_cap a reader's absent one.
+\* Not while dbCur has no row of F, nor one a mutation is in flight for.
+\* Models: dcfs/dir_cache_fs.cc DirCacheFS::RecordReleasedXattrs
+WriterCapCode(last) ==
+    IF /\ last /\ CapModelled /\ AbsentCapFillable
+       /\ dbCur.fRow /\ fm.inflight = 0 /\ ~bCur.fc
+    THEN {"absent", dbCur.fCap}
+    ELSE {dbCur.fCap}
+WriterCap(last) == WriterCapCode(last)
+\* Models: dcfs/metadata_cache.cc FillXattrs
+ReleaseCapCode(r) ==
+    IF /\ CapModelled /\ AbsentCapFillable
+       /\ CanFillF(r.fsnap) /\ ~r.rdCap
+    THEN {"absent", dbCur.fCap}
+    ELSE {dbCur.fCap}
+ReleaseCap(r) == ReleaseCapCode(r)
 HeldFill(r) ==
-    IF ReleaseClean(r)
+    \* F3014: F in the written-file set (`kh`): the last release records
+    \* no attributes; F's written hold keeps its row and its attributes
+    \* unknown until the kernel's last FORGET (FForget, below; in the code
+    \* the hold's row is wanted while written_ holds F: ReconcileHoldRow).
+    \* It marks the row dirty, atime only, with F's guard advanced, as any
+    \* release that is not clean does (there is no copy to be clean
+    \* against): the reads it ended moved the access time, which the
+    \* FORGET's fill then records (a writer's row is a mutation's already).
+    \* Its xattrs (ReleaseCap) in the same record. What the statx read stays
+    \* in memory, for the FORGET to compare with (`rel`: ForgetMarks).
+    IF fm.kh
+    THEN /\ \E cap \in ReleaseCap(r) :
+              LET d == [dbCur EXCEPT
+                          !.fDirty = IF @ = "no" THEN "atime" ELSE @,
+                          !.fCap = cap]
+              IN IF d # dbCur THEN Commit(d, FALSE) ELSE UnchangedDB
+         /\ fm' = [fm EXCEPT !.held = @ - 1, !.rel = r.rdVer + 1,
+                             !.seq = IF fm.dheld THEN @ ELSE @ + 1]
+    ELSE IF ReleaseClean(r)
     THEN /\ Commit(CloseRow(dbCur, r.rdVer, TRUE, TRUE), FALSE)
          /\ fm' = [fm EXCEPT !.held = @ - 1, !.lost = FALSE]
     ELSE HeldFillMark(r, CanFillF(r.fsnap) /\ TimeRecordable(r))
@@ -225,6 +301,18 @@ FStat(p, label, next) ==
                                        !.fsnap = fm.seq, !.rdBad = bad])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
+\* The last release's: FStat's, and, of a written file with the
+\* capability modelled, its xattrs' read (ReleaseCap; in the code after the
+\* statx, under the same snapshot).
+FRStat(p) ==
+    /\ At(p, "FR_stat")
+    /\ \E bad \in BadTimeChoices :
+         AfterSyscall(p, [ps[p] EXCEPT !.pc = "FR_fill", !.rdVer = bCur.f,
+                                       !.fsnap = fm.seq, !.rdBad = bad,
+                                       !.rdCap = IF CapModelled /\ fm.kh
+                                                 THEN bCur.fc ELSE @])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
 
 \* DirCacheFS::Release of F (one open): the kernel's file is gone. One that
 \* leaves another of the kernel's files of F open only drops its part of
@@ -237,7 +325,10 @@ FStat(p, label, next) ==
 \* (Writable opens, below: the release of a writable one, `w`, also ends
 \* its writes; the last such is EndWriting, EndWrites's guard event,
 \* before the held fill, so that a fill that read while F was written
-\* cannot record after it.)
+\* cannot record after it. The last writer's also reads and records F's
+\* xattrs first, WriterCap, in one step: the code reads and records them in
+\* one request, and a punch between the two only makes an absent capability
+\* stay absent.)
 \* (The release of a removed F records nothing, the last one included: it
 \* has no row, Release's RecordHeldAttrs and NoteReleased skip it.)
 FReleaseFrom(p, r) ==
@@ -248,7 +339,13 @@ FReleaseFrom(p, r) ==
                                       ELSE @,
                              !.writers = IF w THEN @ - 1 ELSE @,
                              !.seq = IF w /\ fm.writers = 1 THEN @ + 1 ELSE @]
-         /\ WriterLeavesMark(w /\ fm.writers = 1 /\ fm.opens > 1)
+         /\ \E cap \in WriterCap(w /\ fm.writers = 1) :
+              IF cap = dbCur.fCap
+              THEN WriterLeavesMark(w /\ fm.writers = 1 /\ fm.opens > 1)
+              ELSE Commit([(IF fm.opens > 1 /\ ~dbCur.fHeldMark
+                            THEN [dbCur EXCEPT !.fHeldMark = TRUE,
+                                               !.fKnown = {}]
+                            ELSE dbCur) EXCEPT !.fCap = cap], FALSE)
     /\ IF fm.opens > 1 \/ fm.rm
        THEN FReply(p, r)
        ELSE Syscall(p, [r EXCEPT !.pc = "FR_stat"])
@@ -379,8 +476,18 @@ FAttrsOwned(r) == fm.inflight = 1 /\ fm.seq = r.fsnap
 \* fill (FXFill), the populate's record (ChildCap) and phase 3's
 \* (Phase3Cap) all ask. known_bugs/adopted_cap_recorded overrides it for
 \* all three.
-CapFillableCode == ~fm.dheld
+\* F3014: nor while F is in the written-file set (`kh`, which a mapping
+\* implies: FMap needs a writer, whose FOpenW sets `kh`, and FForget, the
+\* one step that ends `kh` in a run, needs ~map): a mapping's MADV_REMOVE
+\* punches a hole through the backing file (mm/madvise.c:madvise_remove's
+\* vfs_fallocate), which removes it there alone (file_modified;
+\* kernel_facts_mapping_test). known_bugs/cap_filled_while_written leaves
+\* that out.
+\* Models: dcfs/metadata_cache.cc CanFillXattrs
+\* Models: dcfs/metadata_cache.cc MayBePunched
+CapFillableCode == ~fm.dheld /\ ~fm.kh
 CapFillable == CapFillableCode
+\* An absent one is another matter: AbsentCapFillable, above.
 FSetRecordsNothing(r) == fm.writers > 0 /\ ~r.capf
 \* The capability phase 3 records, if phase 1 forgot it: what it read
 \* back, but not while F was open at the crash and the dead connection
@@ -388,7 +495,7 @@ FSetRecordsNothing(r) == fm.writers > 0 /\ ~r.capf
 \* adopted_phase3_cap_recorded overrides it.
 Phase3CapCode(r) ==
     IF ~r.capf \/ ~CapModelled THEN dbCur.fCap
-    ELSE IF ~CapFillable THEN "unknown"
+    ELSE IF ~CapFillable /\ (r.rdCap \/ fm.dheld) THEN "unknown"
     ELSE IF r.rdCap THEN "present" ELSE "absent"
 Phase3Cap(r) == Phase3CapCode(r)
 \* The attributes phase 3 records (FAttrs: kept unknown while F is open
@@ -418,15 +525,32 @@ FSEnd(p) ==
 (* above 0, and every record of its attributes then keeps them unknown     *)
 (* (FAttrs). A getattr reads the shared descriptor and records nothing     *)
 (* (WritingFill). The last writable release ends the writes              *)
-(* (FReleaseFrom); the last release records them current (HeldFill; in    *)
-(* the code, kcache.tla's last FORGET, which this module does not have).   *)
+(* (FReleaseFrom); the last release records them current (HeldFill), or,  *)
+(* with mappings, the kernel's last FORGET does (FForget, below).          *)
 (***************************************************************************)
 
+\* Row F3014, with "fmap" in Requests (Mapping; "Writable mappings",
+\* below): the writable open's phase 1 (cache::BeginWrites) also writes
+\* F's held_inodes row, of the written kind (fWHold), with no copy, and F
+\* joins the written-file set (`kh`). Without "fmap" the model has no
+\* mapping, its last writable release is also the kernel's last FORGET
+\* (HeldFill records), and that row would only ever stand beside the
+\* writer's mutation row, which covers every use of it (OpenAtCrash,
+\* LateClose, StopKeepsF): so it is left out there, and the
+\* configurations without "fmap" are the states they were.
+\* known_bugs/mapping_only_unmarked takes the row away.
+Mapping == "fmap" \in Requests
+\* Models: dcfs/metadata_cache.cc BeginWrites
+WrittenHoldMarkCode(d) ==
+    IF Mapping THEN [d EXCEPT !.fHeldMark = TRUE, !.fWHold = TRUE] ELSE d
+WrittenHoldMark(d) == WrittenHoldMarkCode(d)
+
 \* DirCacheFS::Open of F for writing. The kernel's file holds F, as a
-\* read-only open's does. It writes no held_inodes row: while a writer
-\* holds F its row is a mutation's, which a crash leaves dirty and a sync
-\* point keeps (SyncKeepsWriting); WriterLeavesMark writes it if a
-\* read-only open keeps the hold after the last writer.
+\* read-only open's does. Without mappings it writes no held_inodes row:
+\* while a writer holds F its row is a mutation's, which a crash leaves
+\* dirty and a sync point keeps (SyncKeepsWriting); WriterLeavesMark writes
+\* it if a read-only open keeps the hold after the last writer. With them
+\* it writes F's written hold (WrittenHoldMark, above).
 \* (A removed F has no row to mark: BeginWriting puts it in
 \* open_for_write_ only. "Removed F and the relink", below.)
 FOpenW(p, r) ==
@@ -435,14 +559,16 @@ FOpenW(p, r) ==
             /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1,
                                 !.writers = @ + 1]
        ELSE LET sync == FSetSync IN
-            /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
-                                    !.fDirty = "mut", !.fWritten = TRUE,
-                                    !.carried = TouchRow(@, "F"),
-                                    !.fCap = "unknown", !.fKnown = {}],
+            /\ Commit(WrittenHoldMark(
+                          [dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
+                                        !.fDirty = "mut", !.fWritten = TRUE,
+                                        !.carried = TouchRow(@, "F"),
+                                        !.fCap = "unknown", !.fKnown = {}]),
                       sync)
             /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1,
                                 !.writers = @ + 1, !.durable = @ \/ sync,
-                                !.seq = @ + 1, !.lost = FALSE]
+                                !.seq = @ + 1, !.lost = FALSE,
+                                !.kh = @ \/ Mapping, !.rel = 0]
     /\ FReply(p, r)
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 
@@ -456,6 +582,148 @@ FPWrite ==
     /\ fm' = RelinkChg(Written(fm))
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, crashes, bStop>>
+
+(***************************************************************************)
+(* Writable mappings (row F3014; docs/design.md, "mmap after close").     *)
+(* A MAP_SHARED, PROT_WRITE mapping of F made through a writable open      *)
+(* (FMap) maps the backing file, so it outlives the open: after the last  *)
+(* writable release a store through it (FMapStore) changes F with no      *)
+(* request, until munmap (FMunmap), which sends nothing; the kernel's last *)
+(* FORGET of F comes only after that (FForget)                             *)
+(* (test/qemu/guest/kernel_facts_mapping_test.cc). dcfs keeps F in the    *)
+(* written-file set (`kh`) from the open's phase 1 to that FORGET: its    *)
+(* attributes unknown (FAttrs, HeldFill) and its written hold's row       *)
+(* written. The FORGET re-reads F through its held descriptor and records *)
+(* it, an unseen store's mark with it if a sync point cleared F's row     *)
+(* (FForget); the fill ends the written hold in its transaction. A crash  *)
+(* or a stop leaves a live mapping to the dead mount (`dmap`:             *)
+(* dcfs_steps.tla).                                                        *)
+(* No retirement and no relink with it (ASSUME below): the configurations *)
+(* that have those have no mapping.                                        *)
+(***************************************************************************)
+ASSUME Mapping => Requests \cap {"fretire", "frelink"} = {}
+
+FMap ==
+    /\ Mapping /\ mode = "up" /\ running = None
+    /\ fm.writers > 0 /\ ~fm.map
+    /\ fm' = [fm EXCEPT !.map = TRUE]
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+                   durableD, ge, running, ps, servedWrong, stamp, muts,
+                   crashes, bStop>>
+
+\* A store through the mapping with no writable open left (with one, it
+\* is FPWrite's), or its MADV_REMOVE (`punch`): the backing changes F's
+\* attributes and data, as a write does, and a punch also removes F's
+\* security.capability (and set-id bits, of the attributes); dcfs sees
+\* nothing of it. Neither changes a name or another xattr
+\* (kernel_facts_mapping_test enumerates what a mapping can reach).
+MapChange(b, punch) ==
+    [b EXCEPT !.f = stamp, !.fs = stamp, !.fw = stamp,
+              !.fc = @ /\ ~punch]
+\* A store or a punch in the clock tick of the last writable release's
+\* statx (`rel`), nothing else having changed F since: on a coarse clock
+\* (fs/inode.c:current_time at v6.12) it moves neither mtime nor ctime, and
+\* over a hole, or allocated blocks, not the blocks. So F reads the same,
+\* its set-id bits being fields of that statx too. A store then changes
+\* nothing the model has; a punch still removes the capability (HiddenPunch).
+FHides == fm.rel = bCur.f + 1
+HiddenPunch == FHides /\ bCur.fc
+MapChanges ==
+    {MapChange(bCur, punch) : punch \in BOOLEAN}
+    \cup (IF HiddenPunch THEN {[bCur EXCEPT !.fc = FALSE]} ELSE {})
+FMapStore ==
+    /\ mode = "up" /\ running = None /\ fm.map /\ fm.writers = 0
+    /\ muts < MaxMutations
+    /\ \E b \in MapChanges : BWrite(b)
+    /\ stamp' = stamp + 1 /\ muts' = muts + 1
+    /\ fm' = Written(fm)
+    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, crashes, bStop>>
+
+FMunmap ==
+    /\ fm.map
+    /\ fm' = [fm EXCEPT !.map = FALSE]
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+                   durableD, ge, running, ps, servedWrong, stamp, muts,
+                   crashes, bStop>>
+
+\* DirCacheFS::ReconcileWritten at the kernel's last FORGET of F: no open,
+\* no hold, no mapping. One request with no syscall but statx and no
+\* point where another request runs (the session loop's one thread), so
+\* one step, with one commit. The fill is the code's FillAttrsFromStatx:
+\* the statx is the backing as it is (bCur).
+\* The fill only if CanFill(F) (no setattr of F in flight: its snapshot is
+\* taken in this step); else the attributes stay unknown, and the written
+\* hold ends all the same (nothing of this run can store unseen once the
+\* kernel forgot F). Kept for a dead connection (`dheld`), F's row stays
+\* marked, the dead connection's hold's, and nothing is recorded
+\* (MayStoreUnseen): only the kind goes.
+\* It reads no xattr (row F3014: the FORGET may come long after the
+\* writes, when the backing disk sleeps, and an xattr read may need the
+\* disk where a statx through the held descriptor does not): F's xattrs
+\* were recorded at its last release (ReleaseCap, above), but for a
+\* present capability, which the first request after the FORGET reads.
+FilledAtForget(d) ==
+    IF fm.dheld
+    THEN [d EXCEPT !.fWHold = FALSE]
+    ELSE EndHeld(IF fm.inflight = 0
+                 THEN [d EXCEPT !.fValid = TRUE, !.fAttr = bCur.f,
+                                !.fattrBad = FALSE]
+                 ELSE d)
+\* What the FORGET may trust (row F3014's review, D1): it compares its statx
+\* with the last writable release's (mode, size, blocks, mtime, ctime:
+\* `rel`). That they read the same does not say that a mapping stored
+\* nothing since. The times come from a coarse clock (fs/inode.c:
+\* current_time's ktime_get_coarse_real_ts64 at v6.12; multigrain ctime only
+\* from v6.13, for the file systems that opt in), so a store, or a punch
+\* over a hole, in the tick of the release's statx moves none of them
+\* (FHides). But then what dcfs records of F is what the last sync point
+\* made durable, whatever a power loss undoes, except the capability,
+\* which the punch removes (file_modified's file_remove_privs). If the
+\* release recorded that absent (ReleaseCap), a punch had none to remove.
+\* No guest test pins it: whether two events share a tick is timing. So:
+\*  - it is a guard event (`fm.seq`), as a write's end is: a sync point
+\*    whose syncfs began before a mapping's last store must not clear F's
+\*    row, nor a fill that read before it record
+\*    (known_bugs/forget_not_a_guard_event);
+\*  - a row still a mutation's (no sync point cleared it since the open)
+\*    covers every store since, durably (the open's phase 1), and the fill
+\*    alone is recorded;
+\*  - a row a sync point cleared since gets none if F reads the same and its
+\*    capability is recorded absent: a start that recovers then reads
+\*    nothing of F (russ, 2026-12-22: "we should be optimizing on
+\*    minimizing spinups"); known_bugs/forget_trusts_store_fields leaves
+\*    the capability out;
+\*  - else it gets an unseen store's mark in the fill's own commit: a power loss then forgets what the fill records,
+\*    and the capability a later fill records (RecoverF's CapForgetting),
+\*    until a sync point covers the mapping's stores. One commit at normal
+\*    durability: the fill never survives without the mark, and the state
+\*    before it holds F unknown with its written hold (WrittenUnknown). The
+\*    mark alone drives no sync point (PeriodicPointHasWork); a row it
+\*    turns from an access time's that had passed the dirtytime expiry
+\*    (`expired`) still may, as in the code, whose Context::dirty.atime
+\*    stays set until the next recount (metadata_cache.cc:SetDirtyFlags):
+\*    a sync point that clears a row early costs a syncfs, nothing else.
+\*    known_bugs/forget_marks_nothing skips it.
+\* Models: dcfs/dir_cache_fs.cc DirCacheFS::ReconcileWritten
+ForgetMarksCode == ~(FHides /\ (CapModelled => dbCur.fCap = "absent"))
+ForgetMarks == ForgetMarksCode
+\* Models: dcfs/dir_cache_fs.cc DirCacheFS::ReconcileWritten
+ForgetGuardCode == TRUE
+ForgetGuard == ForgetGuardCode
+ForgetStoreMark(d) ==
+    IF ForgetMarks /\ d.fDirty # "mut"
+    THEN [d EXCEPT !.fDirty = "store", !.fWritten = TRUE]
+    ELSE d
+FForget ==
+    /\ Mapping /\ mode = "up" /\ running = None
+    /\ fm.kh /\ ~fm.map /\ fm.opens = 0 /\ fm.held = 0
+    /\ IF ~dbCur.fRow THEN UnchangedDB
+       ELSE Commit(FilledAtForget(ForgetStoreMark(dbCur)), FALSE)
+    /\ fm' = [fm EXCEPT !.kh = FALSE, !.lost = FALSE,
+                        !.seq = IF ForgetGuard THEN @ + 1 ELSE @]
+    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* The getattr's read while F is open for writing (DirCacheFS::FreshAttr,
 \* ReadAttrsFromFd): the reply is the statx; the row, unknown
@@ -517,7 +785,8 @@ FXStat(p) ==
 FXFill(p) ==
     /\ At(p, "FX_fill")
     /\ LET r == ps[p] IN
-       /\ IF CanFillF(r.fsnap) /\ CapFillable
+       /\ IF /\ CanFillF(r.fsnap)
+             /\ CapFillable \/ (AbsentCapFillable /\ ~r.rdCap)
           THEN Commit([dbCur EXCEPT !.fCap = IF r.rdCap THEN "present"
                                              ELSE "absent"], FALSE)
           ELSE UnchangedDB
@@ -552,7 +821,8 @@ FXFill(p) ==
 (* its row comes back unknown, with the written bit (RelinkWrittenBit;    *)
 (* step 25.28f's, which the code has no column for yet: it stands for     *)
 (* "written since the row was last cleared", which written_ implies), and  *)
-(* it has F's held_inodes row exactly when dcfs holds F (RelinkHeldMark),  *)
+(* it has F's held_inodes row exactly when dcfs holds F (RelinkHeldMark;  *)
+(* with mappings always, its written hold: row F3014),                     *)
 (* with no copy of the attributes (they were unknown), decided from the   *)
 (* holds at the transaction that writes the row: the relink's, a later    *)
 (* resolve's after its record failed, or DESTROY's. HeldMarkExact          *)
@@ -570,7 +840,7 @@ RowGone(d) ==
     [d EXCEPT !.fRow = FALSE, !.fValid = FALSE, !.fAttr = 0,
               !.fattrBad = FALSE, !.fDirty = "no", !.fWritten = FALSE,
               !.fCap = "unknown", !.fHeldMark = FALSE, !.fKnown = {},
-              !.carried = @ \ {"F"},
+              !.carried = @ \ {"F"}, !.fWHold = FALSE,
               !.fDent = IF @ = "present" THEN "unknown" ELSE @]
 
 \* At most this many retirements in a run: the bound of the retire and
@@ -624,7 +894,7 @@ FRetire ==
                           RowGone(dbCur), FALSE)
          ELSE ~dbCur.fValid /\ Commit(RowGone(dbCur), TRUE)
     /\ fm' = [fm EXCEPT !.rm = TRUE, !.rt = @ + 1, !.seq = @ + 1,
-                        !.lost = FALSE]
+                        !.lost = FALSE, !.kh = FALSE]
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
@@ -635,7 +905,18 @@ FRetire ==
 \* DESTROY's (DestroyReinstates). The rule with `fm.writers = 0` too
 \* passed the relink configurations as well (2026-12-20): neither form is
 \* wrong, and this one is the simpler.
-RelinkHeldMarkCode == fm.held > 0
+\* F3014: with mappings (Mapping) a relinked F is a written file as a
+\* writable open's is, and FOpenW's rule applies at the relink: the row is
+\* F's written hold whoever holds F, nobody included (a mapping made
+\* through the O_TMPFILE file's writable open outlives every open and
+\* stores to the relinked F unseen until its last FORGET), and F joins the
+\* written-file set (`kh`), which FForget ends. Without "fmap" the written
+\* hold is left out, as FOpenW's is ("Writable opens"), and the mark is the
+\* hold's. The ASSUME under "Writable mappings" keeps relinks out of the
+\* mapping configurations, so no configuration checks the Mapping arm
+\* (formal/README.md, limits).
+\* Models: dcfs/metadata_cache.cc ReinstateInode
+RelinkHeldMarkCode == fm.held > 0 \/ Mapping
 RelinkHeldMark == RelinkHeldMarkCode
 RelinkWrittenBitCode == TRUE
 RelinkWrittenBit == RelinkWrittenBitCode
@@ -648,7 +929,7 @@ RelinkRow(d, mark) ==
     [d EXCEPT !.fRow = TRUE, !.fDent = "present", !.fValid = FALSE,
               !.fAttr = 0, !.fattrBad = FALSE, !.fDirty = "mut",
               !.fWritten = RelinkWrittenBit, !.fCap = "unknown",
-              !.fHeldMark = mark, !.fKnown = {},
+              !.fHeldMark = mark, !.fWHold = Mapping, !.fKnown = {},
               !.carried = TouchRow(@, "F")]
 
 \* LINK of the removed F (LinkRemoved), RecordRelinked's transaction; or,
@@ -662,7 +943,7 @@ FRelink ==
     /\ "frelink" \in Requests /\ mode = "up" /\ running = None /\ fm.rm
     /\ Commit(RelinkRow(dbCur, RelinkHeldMark), FALSE)
     /\ fm' = [fm EXCEPT !.rm = FALSE, !.nm = FALSE, !.seq = @ + 1,
-                        !.rlw = @ \/ fm.writers > 0]
+                        !.rlw = @ \/ fm.writers > 0, !.kh = @ \/ Mapping]
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 

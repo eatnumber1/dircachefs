@@ -242,7 +242,7 @@ SyncClearDirty(p)  == S2(p) /\ F
 WriteSyscall(p)    == WSys(p) /\ F
 WriteReply(p)      == WReply(p) /\ F
 FsyncReply(p)      == FsyncDurable(p) /\ F
-FileReleaseStat(p) == FStat(p, "FR_stat", "FR_fill") /\ F
+FileReleaseStat(p) == FRStat(p) /\ F
 FileReleaseFill(p) == FRFill(p) /\ F
 FileGetattrStat(p) == FStat(p, "FG_stat", "FG_fill") /\ F
 FileGetattrFill(p) == FGFill(p) /\ F
@@ -304,11 +304,13 @@ PowerLoss ==
     /\ bStop' = NoStop
 \* (The dead mount keeps every open of F, the kernel's files outliving
 \* the daemon: dlive, dw.)
+\* (And its mapping of F: `dmap`, F3014.)
 DaemonCrash ==
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, bStop>>
     /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dlive = fm.dlive + fm.opens,
                          !.dw = fm.dw + fm.writers, !.reboot = fm.reboot,
-                         !.newinst = fm.newinst]
+                         !.newinst = fm.newinst,
+                         !.dmap = fm.dmap \/ fm.map]
 \* This crash drops every lock the daemon held in one step; the kernel lets
 \* go of them one at a time, in an order nothing promises. instance.tla
 \* (step 12.30) has those steps, and shows that the start after the umount
@@ -333,8 +335,15 @@ Restart ==
     /\ IF Stopped
        THEN crashes < MaxCrashes /\ crashes' = crashes + 1
        ELSE UNCHANGED crashes
+    \* F3014 (with "fmap"): the start may still see an earlier run's
+    \* connection with no holder left (`stale`: a dead mount left attached,
+    \* or a start that races the umount syscall); it then only keeps F
+    \* until its first look (DeadGone): an efficiency cost, which every
+    \* invariant must allow.
+    /\ \E stale \in IF Mapping THEN BOOLEAN ELSE {FALSE} :
+         fm' = [fm EXCEPT !.stale = stale]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD, ge,
-                   fm, running, ps, servedWrong, stamp, muts, bStop>>
+                   running, ps, servedWrong, stamp, muts, bStop>>
 
 \* RecoverDirty, one transaction at normal durability: for a dirty
 \* D, forget every dentry of it and mark its listing incomplete (epoch
@@ -356,13 +365,14 @@ RecoverD(d) ==
 \* (Step 23.11: and every dentry pointing at a dirty F, its name in D,
 \* becomes unknown.)
 \* (And F's xattrs, its security.capability, for a mutation's row:
-\* RecoverDirty's kSqlRecoverResetXattrs, rows with atime_only = 0.)
+\* RecoverDirty's kSqlRecoverResetXattrs, rows whose reason is 'mutation'; an
+\* unseen store's forgets the capability alone, CapForgetting.)
 RecoverF(d) ==
     IF d.fDirty # "no"
     THEN [d EXCEPT !.fValid = FALSE, !.fAttr = 0, !.fDirty = "no",
                    !.fWritten = FALSE,
                    !.fDent = IF @ = "present" THEN "unknown" ELSE @,
-                   !.fCap = IF d.fDirty = "mut" THEN "unknown" ELSE @]
+                   !.fCap = IF CapForgetting(d.fDirty) THEN "unknown" ELSE @]
     ELSE d
 \* (P6-S7: E's likewise, its own dirty row; its listing is never
 \* complete.)
@@ -417,9 +427,27 @@ RecoverMore(d) == d
 \* statx by handle fails); the late close only ends their hold.
 \* LateCloseIsAClose (dcfs.tla) checks it; known_bugs/
 \* recovery_skips_late_close takes it away.
+\* F3014: a written hold's close reads nothing, F's attributes and its
+\* capability being unknown already (WrittenUnknown). On the same boot it
+\* marks the row an unseen store's ("store"): a mapping's stores and
+\* punches since the last sync point may not be on the disk yet, so a
+\* later fill's record must not outlive a power loss that drops them
+\* (ClearedMeansSynced; known_bugs/written_close_unmarked). The mark drives
+\* no sync point (HasWork); any sync point clears it. After a power loss
+\* everything the backing has is durable, and the hold only ends. (The
+\* mark leaves the clean flag alone: a start that trusts carries a dirty
+\* row, so one that crashes right after this commit is trusted again.)
+\* Models: dcfs/backing.cc CloseWrittenHolds
+WrittenCloseCode(d) ==
+    EndHeld(IF fm.reboot THEN d
+            ELSE [d EXCEPT !.fDirty = IF @ \in {"no", "atime"} THEN "store"
+                                      ELSE @,
+                           !.fWritten = TRUE])
+WrittenClose(d) == WrittenCloseCode(d)
 LateCloseCode(d) ==
     IF ~dbCur.fRow \/ ~dbCur.fHeldMark THEN d
     ELSE IF dbCur.fDirty = "mut" \/ ~bCur.fn THEN EndHeld(d)
+    ELSE IF dbCur.fWHold THEN WrittenClose(d)
     \* After a power loss: no statx, the attributes unknown, no mark.
     ELSE IF fm.reboot
     THEN EndHeld([d EXCEPT !.fValid = FALSE, !.fAttr = 0, !.fattrBad = FALSE])
@@ -432,8 +460,17 @@ LateClose(d) == LateCloseCode(d)
 \* A running dcfs always sees its cache's dead connections: it mounts
 \* fusectl for itself, detached, at its start, and refuses to start if
 \* that fails (russ, 2026-12-19); the connections' directories are there
-\* while any of a dead mount's opens is (fm.dlive > 0).
-DeadConnectionMayLive == fm.dlive > 0
+\* while any of a dead mount's opens or mappings is (fm.dlive > 0,
+\* fm.dmap: kernel_facts_fusectl_test's kMapping). The kernel's chain for
+\* a mapping: its vma's file is the passthrough backing file, which holds
+\* the FUSE path it was opened by (fs/file_table.c, struct backing_file's
+\* user_path, put only in file_free), so the dead mount and its superblock
+\* stay, and fusectl's directory goes only at that superblock's kill
+\* (fs/fuse/inode.c: fuse_kill_sb_anon, fuse_conn_destroy's
+\* fuse_ctl_remove_conn; Linux v6.12).
+\* (`stale`: or it only seems to, at the start: Restart.) The start's one
+\* question for F3014's written holds too.
+DeadConnectionMayLive == fm.dlive > 0 \/ fm.dmap \/ fm.stale
 \* F's row says F was open at the crash: a held_inodes row (a read-only
 \* hold), or a mutation's row (a writable open's phase 1, kept dirty while
 \* it lasts: SyncKeepsWriting; or another mutation's, which keeping F
@@ -443,9 +480,13 @@ OpenAtCrash(d) == d.fRow /\ (d.fHeldMark \/ d.fDirty = "mut")
 \* (committed durably, Recover) with its held_inodes row and no copy (the
 \* copy means nothing once the row is a mutation's), the capability
 \* forgotten unless held absent. known_bugs/dead_open_unmarked overrides it.
+\* (F3014: an open's hold, not a written hold, whatever the row was: this
+\* run's written-file set is empty; known_bugs/dead_open_keeps_written_kind
+\* keeps the kind.)
+\* Models: dcfs/metadata_cache.cc RecoverDirty
 DeadOpenRowCode(r) ==
     [r EXCEPT !.fHeldMark = TRUE, !.fKnown = {}, !.fDirty = "mut",
-              !.fCap = CapPhase1(@), !.clean = FALSE]
+              !.fCap = CapPhase1(@), !.clean = FALSE, !.fWHold = FALSE]
 DeadOpenRow(r) == DeadOpenRowCode(r)
 DeadOpen == OpenAtCrash(dbCur) /\ DeadConnectionMayLive
 \* The start (option 1, russ, 2026-12-19): if F was open at the crash and
@@ -527,7 +568,8 @@ Recover ==
                                     ELSE LateClose(r)),
                      DeadOpen)
     /\ mode' = "start"
-    /\ fm' = [fm EXCEPT !.dheld = DeadOpen, !.durable = @ \/ DeadOpen]
+    /\ fm' = [fm EXCEPT !.dheld = DeadOpen, !.durable = @ \/ DeadOpen,
+                        !.stale = FALSE]
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, running,
                    ps, servedWrong, stamp, muts, crashes, bStop>>
 
@@ -616,10 +658,18 @@ ProbesDoneClearing ==
 \* change on the backing alone (DeadWrite); a phase 1 of the capability
 \* at Destroy is not needed (known_bugs/stop_clears_writer_row is what
 \* the protection is for).
+\* (F3014: the row is an open's from then on, not a written hold's, so
+\* that the stop keeps the mutation's row: KeepHolds's MarkHeld.)
 DestroyWriting ==
     /\ Commit([dbCur EXCEPT !.fDirty = "mut",
-                            !.fHeldMark = TRUE, !.fKnown = {}],
+                            !.fHeldMark = TRUE, !.fKnown = {},
+                            !.fWHold = FALSE],
               FSetSync)
+\* F3014: DESTROY by itself decides nothing for F in the written-file set:
+\* a mapping of F may outlive it, so F's written hold stays, its attributes
+\* and capability unknown, nothing read, unless no program can store to F
+\* any more (StopEndsHold); else the next start asks the one question
+\* (DeadConnectionMayLive). The stop is clean either way (StopKeepsF).
 \* Option 1 (russ, 2026-12-19): read-only opens left at the stop stay on
 \* the dead mount too, and the kernel goes on reading through them; F's
 \* held_inodes row stays (a read-only hold always has one: OpenMark,
@@ -641,6 +691,8 @@ BeginShutdown ==
                         !.durable = @ \/ (fm.writers > 0 /\ FSetSync),
                         !.dlive = fm.dlive + fm.opens,
                         !.dw = fm.dw + fm.writers,
+                        !.kh = FALSE, !.map = FALSE,
+                        !.dmap = fm.dmap \/ fm.map,
                         \* (From here the dead mount's writes are unseen
                         \* again, as after any stop: DeadUnadopted.)
                         !.dheld = FALSE]
@@ -666,6 +718,32 @@ DeadWrite ==
     /\ fm' = Written(fm)
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, crashes, bStop>>
+
+\* F3014: a store or a punch through a mapping of F that a dead mount's
+\* holder still has (`dmap`), at any moment, the daemon up or not, as
+\* FMapStore's (MapChange); dcfs sees nothing of it. Its munmap ends it
+\* (DeadMunmap), with no request either. A holder of a dead writable open
+\* may map F after the crash or the stop (DeadMap: fs/fuse/file.c:
+\* fuse_file_mmap's fuse_passthrough_mmap checks no connection).
+DeadMap ==
+    /\ Mapping /\ fm.dw > 0 /\ ~fm.dmap
+    /\ fm' = [fm EXCEPT !.dmap = TRUE]
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+                   durableD, ge, running, ps, servedWrong, stamp, muts,
+                   crashes, bStop>>
+DeadMapStore ==
+    /\ fm.dmap /\ running = None /\ muts < MaxMutations
+    /\ \E b \in MapChanges : BWrite(b)
+    /\ stamp' = stamp + 1 /\ muts' = muts + 1
+    /\ fm' = Written(fm)
+    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, crashes, bStop>>
+DeadMunmap ==
+    /\ fm.dmap
+    /\ fm' = [fm EXCEPT !.dmap = FALSE]
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+                   durableD, ge, running, ps, servedWrong, stamp, muts,
+                   crashes, bStop>>
 
 \* A read through an open of F that a dead mount holds and its holder
 \* still has open, at any moment, the daemon up or not: passthrough reads
@@ -698,15 +776,45 @@ DeadEnd ==
 \* clear the row), and F is no longer kept unknown.
 \* known_bugs/late_close_before_gone moves it
 \* before the connection has gone.
-DeadGoneWhen == fm.dlive = 0
+DeadGoneWhen == fm.dlive = 0 /\ ~fm.dmap
 DeadGone ==
     /\ mode = "up" /\ running = None
     /\ fm.dheld /\ DeadGoneWhen
     \* (If this run holds F now, the row's mark is that hold's: its last
     \* release records and ends it.)
-    /\ IF fm.held = 0 THEN Commit(LateClose(dbCur), FALSE) ELSE UnchangedDB
+    \* (F3014: nor if F is in this run's written-file set: the row's mark
+    \* is its written hold's, which its last FORGET ends.)
+    /\ IF fm.held = 0 /\ ~fm.kh THEN Commit(LateClose(dbCur), FALSE)
+       ELSE UnchangedDB
     /\ fm' = [fm EXCEPT !.dheld = FALSE, !.seq = @ + 1]
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
+
+\* Row F3038: the stop's proof (russ, 2026-12-22: "Hold the mapping fix
+\* until the stop-time proof exists. I do not accept this as a necessary
+\* spinup."). If no open file and no mapping of F is left anywhere
+\* (NoOpenFileLeft), nothing changes F with no request any more, and the
+\* stop ends F's written hold as its last FORGET would (FilledAtForget: F's
+\* attributes as its held descriptor's statx reads them, with the unseen
+\* store's mark unless the row is a mutation's). The next start on the same
+\* boot and instance then trusts the row (StartTrusts) and reads nothing. It
+\* need not happen (no descriptor held for F, an answer the kernel cannot
+\* give), and then the hold stands.
+\* The code asks, then reads, then records: one step here, since no step
+\* makes the answer untrue once it is true. The connection is dead, so no
+\* open comes through dcfs, and a dead mount's new mapping needs an open
+\* (DeadMap: fm.dw > 0).
+\* What tells the daemon is a write lease (dcfs/backing.cc NoOpenFileLeft;
+\* kernel_facts_lease_test). known_bugs/stop_ends_live_holds ends the hold
+\* without asking.
+\* Models: dcfs/dir_cache_fs.cc DirCacheFS::EndHoldsNothingCanStoreTo
+NoOpenFileLeftCode == fm.dlive = 0 /\ ~fm.dmap
+NoOpenFileLeft == NoOpenFileLeftCode
+StopEndsHold ==
+    /\ mode = "stop_ckpt" /\ NoOpenFileLeft
+    /\ dbCur.fRow /\ dbCur.fHeldMark /\ dbCur.fWHold /\ bCur.fn
+    /\ Commit(FilledAtForget(ForgetStoreMark(dbCur)), FALSE)
+    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge, fm,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* FinishRun makes no sync of the backing filesystem (russ, 2026-12-22:
@@ -722,14 +830,20 @@ StopCkpt ==
 \* one this run kept for a dead connection): the dead mount may still
 \* write, so the next start must forget the row. known_bugs/
 \* stop_clears_writer_row overrides it. The process exits.
-StopKeepsFCode(d) == d.fHeldMark /\ d.fDirty = "mut"
+\* Not a written hold's (F3014): its row holds F's attributes and
+\* capability unknown (WrittenUnknown), and a mapping changes nothing else
+\* the row holds (WrittenHeld), so the stop may be clean, and the next
+\* start distrusts F alone (WrittenClose).
+\* Models: dcfs/metadata_cache.cc ListHeldMutationRows
+StopKeepsFCode(d) == d.fHeldMark /\ d.fDirty = "mut" /\ ~d.fWHold
 StopKeepsF(d) == StopKeepsFCode(d)
 StopFlag ==
     /\ mode = "stop_flag"
     /\ Commit([dbCur EXCEPT !.clean = ~StopKeepsF(dbCur)], TRUE)
     /\ mode' = "down"
     /\ ResetMemory
-    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dlive = fm.dlive, !.dw = fm.dw]
+    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dlive = fm.dlive, !.dw = fm.dw,
+                         !.dmap = fm.dmap]
     /\ UNCHANGED <<bCur, bSeq, servedWrong, stamp, muts, crashes, bStop>>
 
 -----------------------------------------------------------------------------
@@ -802,7 +916,7 @@ NewDB(b) ==
      clean |-> FALSE, fRow |-> FInitExists, fDent |-> "unknown",
      fValid |-> FALSE, fAttr |-> 0, fattrBad |-> FALSE, fDirty |-> "no",
      fWritten |-> FALSE, fCap |-> "unknown",
-     fHeldMark |-> FALSE, fKnown |-> {},
+     fHeldMark |-> FALSE, fKnown |-> {}, fWHold |-> FALSE,
      eattrValid |-> FALSE, eattr |-> 0, eattrBad |-> FALSE,
      edirty |-> FALSE, carried |-> {}]
 
@@ -879,8 +993,10 @@ Next ==
     \/ FRead \/ FPWrite \/ AtimeExpiry \/ CacheDurable \/ Prune \/ KernelWriteback
     \/ CrashServing \/ CrashRecovering \/ CrashStopping
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
-    \/ BeginShutdown \/ StopCkpt \/ StopFlag
+    \/ BeginShutdown \/ StopEndsHold \/ StopCkpt \/ StopFlag
     \/ DeadWrite \/ DeadRead \/ DeadEnd \/ DeadGone
+    \/ FMap \/ FMapStore \/ FMunmap \/ FForget
+    \/ DeadMap \/ DeadMapStore \/ DeadMunmap
     \/ \E flag \in StopFlags : BackingStop(flag)
     \/ Remount
     \/ FRetire \/ FRelink \/ FRelinkFails

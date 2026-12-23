@@ -144,9 +144,12 @@ DurableSetSound ==
 \* held_inodes row with a mutation's row) that a dead mount may still
 \* write through. Since the stop makes no sync (russ, 2026-12-22) it no
 \* longer means an empty dirty set. (Not StopKeepsF, which
-\* known_bugs/stop_clears_writer_row overrides.)
+\* known_bugs/stop_clears_writer_row overrides.) (F3014: a written hold's
+\* row may be there: it holds nothing a mapping can make wrong,
+\* WrittenUnknown.)
 CleanMeansNoWriterRow ==
-    \A s \in dbOpts : s.clean => ~(s.fHeldMark /\ s.fDirty = "mut")
+    \A s \in dbOpts :
+        s.clean => ~(s.fHeldMark /\ s.fDirty = "mut" /\ ~s.fWHold)
 
 \* Step 23.8: while dcfs holds no descriptor for F, its cached attributes are
 \* the backing filesystem's exactly (what a stat is served from), unless a
@@ -178,7 +181,26 @@ HeldUnknown == fm.held > 0 \/ fm.dheld => ~dbCur.fValid
 \* lives, every holder of F on the dead mount may read or write it, so F's
 \* row is never current: from the start (Recover, `dheld`) to DeadGone.
 \* known_bugs/late_close_before_gone breaks it.
-DeadConnUnknown == mode = "up" /\ fm.dlive > 0 => ~dbCur.fValid
+\* (F3014: a dead mount's mapping of F, `dmap`, as its opens;
+\* known_bugs/mapping_only_unmarked breaks it.)
+DeadConnUnknown == mode = "up" /\ (fm.dlive > 0 \/ fm.dmap) => ~dbCur.fValid
+
+\* F3014: F's attributes are unknown while F is in the written-file set
+\* (`kh`: a mapping may store to F unseen until the kernel's last FORGET),
+\* and a written hold's row never holds them current, in any state a crash
+\* may leave (so that its late close may end it reading nothing).
+WrittenUnknown ==
+    /\ fm.kh => ~dbCur.fValid /\ dbCur.fCap # "present"
+    /\ \A s \in {dbCur} \cup dbOpts :
+         s.fHeldMark /\ s.fWHold => ~s.fValid /\ s.fCap # "present"
+
+\* F3014: while dcfs serves, F's row has a written hold exactly while F is
+\* in this run's written-file set (`kh`) and has a row: the kind is this
+\* run's, never a crashed run's (DeadOpenRow;
+\* known_bugs/dead_open_keeps_written_kind).
+WrittenKindExact ==
+    mode = "up" =>
+        (dbCur.fHeldMark /\ dbCur.fWHold <=> fm.kh /\ dbCur.fRow)
 
 \* The start's late close (dcfs_steps.tla, LateClose) on the same boot (a
 \* daemon crash) records what the last release would have (dcfs_atime.tla,
@@ -190,18 +212,21 @@ DeadConnUnknown == mode = "up" /\ fm.dlive > 0 => ~dbCur.fValid
 \* the backing has is durable then; CrashSafe and CleanNotBehind check
 \* what follows). (For a row a mutation left dirty, a writer's among them,
 \* or an F with no link, it only ends the hold: RecoverDirty's.)
+\* (F3014: a written hold's late close reads nothing, F's attributes
+\* unknown: WrittenUnknown.)
 LateCloseIsAClose ==
     [][/\ mode = "recover" /\ mode' = "start"
        /\ dbCur.fRow /\ dbCur.fHeldMark /\ dbCur.fDirty # "mut" /\ bCur.fn
        /\ ~DeadOpen
        => /\ ~dbCur'.fHeldMark
-          /\ IF fm.reboot
+          /\ dbCur.fWHold => ~dbCur'.fValid
+          /\ ~dbCur.fWHold =>
+             IF fm.reboot
              THEN /\ ~dbCur'.fValid
                   /\ dbCur'.fDirty \in {"no", dbCur.fDirty}
              ELSE /\ dbCur'.fValid /\ dbCur'.fAttr = bCur.f
                   /\ (dbCur'.fDirty = "no") =
                          (dbCur.fDirty = "no" /\ bCur.f \in dbCur.fKnown)]_vars
-
 \* The premise of MC.tla's view folds of fKnown (CrashImage, OptImage,
 \* DownImage): a copy of F's attributes exists only in F's held_inodes
 \* row, so only the late close and the last release read it.
@@ -227,9 +252,10 @@ RelinkWriterUnreached == ~fm.rlw
 SecondRetireUnreached == ~(fm.rt = MaxRetires /\ fm.chg)
 RelinkFailedUnreached == ~fm.nm
 
+\* (F3014: or while F is in the written-file set, `kh`: its written hold.)
 HeldMarkExact ==
     mode = "up" /\ fm.writers = 0 /\ ~fm.dheld /\ fm.held = fm.opens =>
-        (dbCur.fHeldMark <=> dbCur.fRow /\ fm.held > 0)
+        (dbCur.fHeldMark <=> dbCur.fRow /\ (fm.held > 0 \/ fm.kh))
 
 \* The fill guards are balanced: a mutation is in flight on D (inflight)
 \* exactly while some request is between its phase 1 and its End
@@ -290,7 +316,8 @@ CrashStep == crashes' # crashes
 \* conditions below leave F's clauses out while there are any, and
 \* DeadRowUnknown says why that is safe: F's row then holds nothing such
 \* a write could make wrong.
-DeadUnadopted == fm.dw > 0 /\ ~fm.dheld
+\* (F3014: and a dead mount's mapping's stores and punches, `dmap`.)
+DeadUnadopted == (fm.dw > 0 \/ fm.dmap) /\ ~fm.dheld
 \* (Whenever dcfs is not serving, the row is judged as the start will make
 \* it: RecoverDirty, which forgets a mutation's row's capability, a daemon
 \* crash's case and a stop's with writers left, which is not clean:
@@ -299,6 +326,17 @@ DeadRowUnknown ==
     DeadUnadopted =>
         LET d == IF mode # "up" THEN RecoverDirty(dbCur) ELSE dbCur
         IN ~d.fRow \/ (~d.fValid /\ d.fCap # "present")
+
+\* F3014: a row with F's written hold, F's attributes unknown and its
+\* capability not present holds nothing a mapping can make wrong (a store
+\* or a punch changes F's attributes, data and capability, and no name, no
+\* other xattr and not the size: kernel_facts_mapping_test enumerates the
+\* paths), and the hold makes the start keep F (a dead connection) or mark
+\* the row an unseen store's: it stands for a mutation's mark over F's
+\* attributes and capability, as an open's held row does over its access
+\* time. MC_atime_mapping*.cfg read names and the capability with it.
+WrittenHeld(s) ==
+    s.fHeldMark /\ s.fWHold /\ ~s.fValid /\ s.fCap # "present"
 
 \* (i) Every change of the backing filesystem a mark covers comes when every
 \* database state a crash may leave has that inode dirty for a mutation
@@ -312,7 +350,7 @@ DirtyBeforeChange ==
          /\ CoverPartE(bCur') # CoverPartE(bCur) =>
               \A s \in dbOpts : s.edirty
          /\ CoverPartF(bCur') # CoverPartF(bCur) /\ ~DeadUnadopted =>
-              \A s \in dbOpts : ~s.fRow \/ s.fDirty = "mut"
+              \A s \in dbOpts : ~s.fRow \/ s.fDirty = "mut" \/ WrittenHeld(s)
          /\ AtimePartF(bCur') # AtimePartF(bCur) /\ ~DeadUnadopted =>
               ~dbCur.fRow \/ dbCur.fDirty # "no"
               \/ (dbCur.fHeldMark /\ ~dbCur.fValid)
@@ -335,11 +373,10 @@ DirtyBeforeChange ==
 \* (DeadConnUnknown, `dheld`: no release records it clean), and a setattr marks F "mut" first. And that
 \* release's record is marked: a writable open cleared fKnown (FOpenW), so
 \* HeldFillMark records F atime-dirty with a guard touch. A writable
-\* MAP_SHARED mapping that outlives its close changes F with no open, and
-\* is outside this model on purpose: the code keeps such a file in the
-\* written-file set, its record unknown until the kernel's last FORGET
-\* (kcache.tla, "unknown_until_forget"; docs/design.md, "mmap after
-\* close (held-fd workaround)").
+\* MAP_SHARED mapping that outlives its close changes F with no open
+\* (FMapStore, with "fmap": dcfs_atime.tla, "Writable mappings"): F is in
+\* the written-file set then, its attributes unknown and its written hold
+\* standing for a mark (WrittenHeld), until the kernel's last FORGET.
 UnsyncedPart(part(_)) == \E i \in 1..Len(bSeq) : part(bSeq[i]) # part(bCur)
 \* (A step that makes F a removed object deletes F's row with its mark:
 \* no record of F is left for the mark to cover, so F's clauses leave it
@@ -354,11 +391,13 @@ ClearOnlyAfterSync ==
          /\ dbCur.fRow /\ dbCur.fDirty = "mut" /\ dbCur'.fDirty # "mut"
             /\ ~FRetires =>
               /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted
+                 \/ WrittenHeld(dbCur')
               /\ ~UnsyncedPart(FNamePartF)
               /\ fm.inflight = 0
          /\ dbCur.fRow /\ dbCur.fDirty # "no" /\ dbCur'.fDirty = "no"
             /\ ~FRetires =>
               /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted
+                 \/ WrittenHeld(dbCur')
               /\ \/ /\ ~UnsyncedPart(AtimePartF) \/ DeadUnadopted
                     /\ fm.opens = 0
                  \/ (dbCur'.fHeldMark /\ ~dbCur'.fValid)
@@ -461,10 +500,12 @@ EffectAtSyscall ==
 \* crash may undo unsynced changes, which is no request's effect).
 \* (F's backing attributes change at its setattr's syscall and at the
 \* kernel's reads and passthrough writes, FRead and FPWrite, and a dead
-\* mount's, DeadWrite (F1555) and DeadRead: the effect points of those.)
+\* mount's, DeadWrite (F1555) and DeadRead: the effect points of those;
+\* F3014: a mapping's stores, FMapStore and DeadMapStore.)
 BackingAtSyscall ==
     [][(Serving /\ bCur' # bCur)
          => SyscallStep \/ FRead \/ FPWrite \/ DeadWrite \/ DeadRead
+            \/ FMapStore \/ DeadMapStore
             \/ \E p \in Procs : FileSetSyscall(p)]_vars
 
 \* The cache learns (a name it did not know, or D's attributes) only at a
@@ -630,14 +671,16 @@ SyncPointEmpties ==
 \* steps it takes cover it (CoversF). With no row at all one may start, as
 \* it always could: it changes nothing. A row of F no step of the point
 \* covers ("keep" on arm A; on arm C a row with a write in it and no
-\* flushoncommit) waits for a client's sync and drives no point. (The code
+\* flushoncommit) waits for a client's sync and drives no point; nor does
+\* one kept for a dead connection, which no point clears (row F3020;
+\* known_bugs/sync_kept_row_drives). (The code
 \* also waits for a mutation's row to reach the kernel's expiry, row F1062;
 \* the model has no clock for it: durability.tla's NoEarlySyncfs.)
 PeriodicPointHasWork ==
     [][\A p \in Procs :
          (ps[p].pc = "idle" /\ ps'[p].pc = "S2" /\ ps'[p].kind = "sync")
            => \/ dbCur.dirty \/ dbCur.edirty \/ dbCur.fDirty = "no"
-              \/ /\ dbCur.fDirty = "mut" \/ fm.expired
+              \/ /\ (dbCur.fDirty = "mut" /\ ~fm.dheld) \/ fm.expired
                  /\ CoversF(ps'[p], ps'[p].steps)]_vars
 
 \* Step 25.28f (russ, 2026-11-15, on the window after the kernel's
@@ -687,20 +730,34 @@ ClearedMeansSynced ==
         /\ ~s.dirty => ~UnsyncedPart(CoverPartD)
         /\ ~s.edirty => ~UnsyncedPart(CoverPartE)
         /\ s.fRow /\ s.fDirty = "no" =>
-             /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted
+             /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted \/ WrittenHeld(s)
              /\ ~UnsyncedPart(FNamePartF)
 
 \* Step 25.28f: F's row's written bit is a mutation row's, in every state
 \* a crash may leave, and the cache's row has it whenever a write of F is
 \* not yet written back (FWritePending): what the code reads in place of
 \* the page cache covers every write, the fast path's too.
+\* (F3014: or an unseen store's row, which has it. A mapping's stores,
+\* which dcfs never sees, the second clause cannot hold for: the
+\* configurations with "fmap" check the first alone, WrittenBitRows;
+\* README, "Limits".)
+WrittenBitRows ==
+    \A s \in dbOpts : s.fWritten => s.fDirty \in {"mut", "store"}
 WrittenBitSound ==
-    /\ \A s \in dbOpts : s.fWritten => s.fDirty = "mut"
+    /\ WrittenBitRows
     \* (With "fretire", not while F has no row: removed, or after a crash
     \* while it was; the relink's row must have the bit, RelinkWrittenBit.
     \* Without it, every state as before.)
     /\ FWritePending /\ (dbCur.fRow \/ "fretire" \notin Requests)
          => dbCur.fWritten
+
+\* F3014's reach witness (MC_atime_mapping_reach_deadmap.cfg, expected
+\* violated): a dead writer maps F after the crash (DeadMap), so the
+\* mapping configurations check a mapping no run of dcfs saw made.
+DeadMapUnreached == [][~DeadMap]_vars
+\* F3038's (MC_atime_mapping_reach_stopends.cfg, expected violated): a stop
+\* ends a written hold.
+StopEndsUnreached == [][~StopEndsHold]_vars
 
 \* Reach witnesses of step 25.28f's windows (MC_sync_*_window*.cfg; each
 \* is expected to be violated, the trace being the window). The write's:

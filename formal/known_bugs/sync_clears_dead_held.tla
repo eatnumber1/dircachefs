@@ -6,7 +6,8 @@
 (*                                                                         *)
 (* Put in by SyncKeepsWriting <- SyncKeepsWritersOnly. Expected:         *)
 (* ClearedMeansSynced is violated: the sync point clears the row while a  *)
-(* dead writer's write is not synced.                                     *)
+(* dead writer's write is not synced. (A client's syncfs: the row drives  *)
+(* no point of dcfs's own, DrivesWhileKept.)                              *)
 (***************************************************************************)
 EXTENDS MC
 

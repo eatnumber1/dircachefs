@@ -649,6 +649,97 @@ tlc_test(
     for start in ["none", "some"]
 ]
 
+# Row F3014: writable mappings of F (dcfs_atime.tla, "Writable mappings"):
+# a file reached only through a mapping after its last writable release
+# keeps its written hold until the kernel's last FORGET, through a crash
+# or a stop, so the next start keeps it while the dead connection lives.
+tlc_test(
+    name = "atime_mapping_test",
+    expect_distinct_states = tlc_pin("atime_mapping_test"),
+    resources = "default",
+    size = "large",
+    timeout = "eternal",
+    config = "MC_atime_mapping.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# ... with F's capability and its name read: a mapping's MADV_REMOVE
+# removes the capability on the backing alone, so it is never recorded
+# while F may be mapped.
+tlc_test(
+    name = "atime_mapping_cap_test",
+    expect_distinct_states = tlc_pin("atime_mapping_cap_test"),
+    resources = "default",
+    size = "large",
+    timeout = "eternal",
+    config = "MC_atime_mapping_cap.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# ... with read-only opens of F: a reader's last release after a punch.
+tlc_test(
+    name = "atime_mapping_cap_reader_test",
+    resources = "default",
+    size = "large",
+    timeout = "eternal",
+    config = "MC_atime_mapping_cap_reader.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# ... with two opens of F at once: the last writer leaves while a reader
+# stays, and a sync point is in flight while a request fills. 17,476,101
+# distinct states, 11 min 44 s on remote with 16 workers (2026-12-23); not
+# done after 19 min with 2.
+tlc_test(
+    name = "atime_mapping_cap_two_opens_test",
+    resources = "default",
+    size = "large",
+    timeout = "eternal",
+    config = "MC_atime_mapping_cap_two_opens.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+    workers = 16,
+)
+
+# ... with two crashes in a behaviour.
+tlc_test(
+    name = "atime_mapping_crashes2_test",
+    expect_distinct_states = tlc_pin("atime_mapping_crashes2_test"),
+    resources = "default",
+    size = "large",
+    timeout = "eternal",
+    config = "MC_atime_mapping_crashes2.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# Reach witness: a dead writer maps F after the crash (DeadMap).
+tlc_test(
+    name = "atime_mapping_reach_deadmap_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_atime_mapping_reach_deadmap.cfg",
+    expect_violation = "Action property DeadMapUnreached is violated",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# Reach witness: a stop ends a written hold (StopEndsHold, row F3038).
+tlc_test(
+    name = "atime_mapping_reach_stopends_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_atime_mapping_reach_stopends.cfg",
+    expect_violation = "Action property StopEndsUnreached is violated",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 # F's security.capability (dcfs_atime.tla, "The capability xattr"): the
 # record stays exact when phase 1 forgets it unless it is held absent, and
 # a setattr of F open for writing with it absent records nothing.
@@ -1093,6 +1184,28 @@ KNOWN_BUGS = {
     "carry_touched_row": "Invariant CacheNeverWrong is violated",
     "crash_rows_carried": "Invariant CacheNeverWrong is violated",
     "dead_open_unmarked": "Invariant ClearedMeansSynced is violated",
+    # Row F3014: the code before it, a writable open with no held_inodes
+    # row, so a mapping-only holder goes unseen after a sync point.
+    "mapping_only_unmarked": "Invariant DeadConnUnknown is violated",
+    # ... and what each of its rules is for: the late close's unseen-store
+    # mark, the FORGET's guard event and its unseen-store mark on a cleared
+    # row (equal store fields prove nothing), no capability while F may be
+    # mapped, and
+    # the start's open hold in place of a crashed run's written hold.
+    "written_close_unmarked": "Invariant ClearedMeansSynced is violated",
+    "forget_not_a_guard_event": "Invariant CrashSafe is violated",
+    "forget_marks_nothing": "Invariant ClearedMeansSynced is violated",
+    "forget_trusts_store_fields": "Invariant CrashSafe is violated",
+    "absent_cap_filled_while_mapped": "Invariant CrashSafe is violated",
+    "reader_release_records_absent_cap": "Invariant CrashSafe is violated",
+    # Row F3020: a row kept for a dead connection drives sync points.
+    "sync_kept_row_drives": "Action property PeriodicPointHasWork is violated",
+    "cap_filled_while_written": "Invariant CacheNeverWrong is violated",
+    "release_records_present_cap": "Invariant CacheNeverWrong is violated",
+    "dead_open_keeps_written_kind": "Invariant WrittenKindExact is violated",
+    # Row F3038: the stop ends a written hold without asking whether a
+    # mapping of the file is left.
+    "stop_ends_live_holds": "Invariant CacheNeverWrong is violated",
     # Not historical: the relink of a removed F (dcfs_atime.tla, "Removed F
     # and the relink") that writes no held_inodes row while a read-only
     # hold is open, and one that writes it with no hold.
@@ -3363,7 +3476,7 @@ tla_trace_log_test(
 # run view_w1 and view_w4 by name and paste the count only if the two
 # agree; if they differ, that is the finding (the view merges states that
 # are not equivalent), not a number to paste.
-VIEW_DISTINCT_STATES = 2419135
+VIEW_DISTINCT_STATES = 2397783
 
 # Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
 # MC.tla's View at 1 and 4 TLC workers; with only D's epoch folded (the

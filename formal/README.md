@@ -407,7 +407,92 @@ on the detail:
   a `held_inodes` row with a mutation's row. Until the start,
   `DirtyBeforeChange`, `ClearOnlyAfterSync` and `ClearedMeansSynced` leave
   F's clauses out (`DeadUnadopted`), and `DeadRowUnknown` says why that
-  is safe. `MC_cap_dead.cfg` checks every invariant with dead opens, a
+  is safe. Row F3014 adds writable mappings of F, with "fmap" in
+  `Requests` only (`dcfs_atime.tla`, "Writable mappings"): a mapping
+  made through a writable open stores or punches a hole (MADV_REMOVE,
+  which removes the capability on the backing) after the last writable
+  release (`FMapStore`), lives on a dead mount after a crash or a stop,
+  or is made there by a dead writer (`dmap`, `DeadMap`,
+  `DeadMapStore`), and keeps that connection alive; F stays in the
+  written-file set (`kh`) until the kernel's last FORGET (`FForget`),
+  its attributes and capability unrecorded, and its `held_inodes` row,
+  of the written kind (`fWHold`), stands from the writable open's phase
+  1 to that FORGET. The FORGET is a guard event, and its fill comes, in
+  one commit, with an unseen store's mark if a sync point cleared F's row
+  since the open, unless F reads as its last writable release read it
+  (`rel`: mode, size, blocks, mtime, ctime) and its capability is
+  recorded absent (`ForgetMarks`). A store or a punch in the clock tick of
+  that release's statx moves none of the five on a coarse clock
+  (`FHides`), and is a step of the model where it changes anything
+  (`HiddenPunch`: the capability goes). An absent capability is recorded
+  while F is open for writing and at a mutation's phase 3, where F's row
+  covers it, not while F is only mapped (`AbsentCapFillable`); the last
+  writer's release reads and records it first (`WriterCap`), a reader left
+  or not, and a reader's last release records none. A row kept
+  for a dead connection drives no periodic sync point (`DrivesWhileKept`,
+  row F3020; `PeriodicPointHasWork`). The stop ends the hold as that
+  FORGET would if no open file and no mapping of F is left
+  (`StopEndsHold`, row F3038; what the code asks for that, a write
+  lease, is a kernel fact: `kernel_facts_lease_test`), and else keeps it,
+  and is clean all the same (`CleanMeansNoWriterRow` leaves a written hold's row
+  out: it holds nothing a mapping can make wrong); the
+  next start's one question is whether a dead connection lives
+  (`DeadConnectionMayLive`): if so it keeps F; if not, the late close
+  reads nothing and, on the same boot, marks the row an unseen store's
+  ("store": recovery forgets F's attributes and capability; it drives
+  no sync point). The mark leaves the clean flag alone, so a start that
+  trusts distrusts F alone and carries every other row. `WrittenHeld`
+  (F's attributes and capability unknown with that row) stands for a
+  mutation's mark in `DirtyBeforeChange`,
+  `ClearOnlyAfterSync` and `ClearedMeansSynced`, as an open's held row
+  does for its access time; `WrittenUnknown` and `WrittenKindExact`
+  check it. A start may see an earlier run's connection alive with no
+  holder left (`stale`, Restart): it then only keeps F until its first
+  look, which every invariant allows. `MC_atime_mapping.cfg` (1,806,196
+  distinct states, 116 s) and `MC_atime_mapping_cap.cfg`, with the
+  capability and F's name read (1,818,596, 177 s),
+  `MC_atime_mapping_cap_reader.cfg`, with read-only opens (1,169,672,
+  75 s), and `MC_atime_mapping_cap_two_opens.cfg`, with two opens at once
+  and a sync point in flight (17,476,101, 11 min 44 s), on remote,
+  2026-12-23. ReleaseCap is a set of records, of which leaving the
+  record as it was is always one: the code's read may fail (ERANGE), and
+  it reads nothing once the set is recorded whole (a capability found
+  present at an earlier release kept unknown, which a punch since could
+  only remove: review F1 of F3014); an unknown record is never served
+  wrong.
+  Known bugs:
+  `mapping_only_unmarked` (the code before F3014: `DeadConnUnknown`),
+  `written_close_unmarked`, `forget_marks_nothing`
+  (`ClearedMeansSynced`), `forget_trusts_store_fields`,
+  `forget_not_a_guard_event`, `absent_cap_filled_while_mapped` and
+  `reader_release_records_absent_cap` (`CrashSafe`),
+  `sync_kept_row_drives` (`PeriodicPointHasWork`),
+  `cap_filled_while_written` (`CacheNeverWrong`),
+  `release_records_present_cap` (the last release's record of the
+  xattrs it reads, which spares later requests the backing, keeping a
+  present capability, which a mapping's punch removes:
+  `CacheNeverWrong`)
+  and `dead_open_keeps_written_kind` (`WrittenKindExact`); a reach
+  witness, `MC_atime_mapping_reach_deadmap.cfg`, shows a dead writer's
+  mapping made after the crash (`DeadMapUnreached`). Limits: no
+  retirement or relink with mappings (ASSUME), so the relink's
+  written hold (`RelinkHeldMark`'s `Mapping` arm) is unchecked; the
+  FORGET's fill has no bad-time arm (the code's ReconcileWritten records
+  nothing for a statx time that is no time: LogBadTimes), and no mapping
+  configuration sets `BadTimeMayBeChosen`, so that case is unexplored;
+  `WrittenBitSound`'s second clause cannot hold for a mapping's stores,
+  which dcfs never
+  sees, so the configurations with "fmap" check its first,
+  `WrittenBitRows`, alone; and the sync arms of
+  step 25.28f other than syncfs (the code's) are not checked with
+  mappings: under arm C on btrfs (a commit covers a row with no written
+  bit) a dead holder's unseen write is not covered, since DeadOpenRow
+  sets no written bit (ClearedMeansSynced, 102,526 distinct states, 8 s,
+  2026-12-21; the same holds for a dead writer's write, F1555). Two
+  crashes: `MC_atime_mapping_crashes2.cfg`, 3,096,244 distinct states,
+  220 s. Without "fmap" the states are as before F3014 but for those of a
+  sync point that ran for a kept row alone (F3020).
+  `MC_cap_dead.cfg` checks every invariant with dead opens, a
   crash included, `MC_dead_write_power_loss.cfg` a power loss after a dead
   write the next run read, and `MC_dead_close_before_start.cfg` a dead
   writer that writes and closes before the next start (formerly a
@@ -2198,7 +2283,7 @@ counts unchanged; `MC_atime.cfg`, `MC_atime_concurrent.cfg` and
 | `KernelWriteback` | Step 25.28f, with `WritebackClock`: F's young change reaches the kernel's writeback horizon, and the inode's writeback and the backing's periodic commit make F's attributes durable (`fm.young` ends) | the kernel (`wb_check_old_data_flush`, then jbd2's commit, xfs's log worker or btrfs's `transaction_kthread`) |
 | (sync, first step) | Enabled only if D's or E's row or a mutation row of F may exist, or F's atime-only row has expired (`SyncDriven`): an atime-only row does not drive a sync point before that; step 25.28f: F's row drives one only if the point's steps cover it (`PointSteps`, `HasWork`) | `Context::dirty.any`, `MaybeSyncNow` |
 | `FRetire` | With `"fretire"`: nothing of dcfs's holds F and its last link has gone: its row goes with its dirty, held and xattr rows (`RowGone`): after an unlink's durable phase 1 at normal durability, or, a last release's of a row already unknown, durably (an abstraction: F keeps its name); a removed record answers for it; a guard event of F's; at most `MaxRetires` a run, not counted against `MaxMutations`. From then on `fopen` and `fopenw` of F (through `/proc/self/fd`) commit nothing and only count, a release records nothing, and `FRead` and `FPWrite` change F with no row | `Release`'s `delete_row`, `RetireRemoved`; `OpenInode`, `BeginWriting`, `RecordHeldAttrs` |
-| `FRelink` | With `"frelink"`: a LINK of the removed F: its row back, dirty for a mutation, at normal durability, its attributes unknown (a written file's), its held_inodes row exactly when dcfs holds F (`RelinkHeldMark`, no copy), its written bit (`RelinkWrittenBit`); a guard event of F's. Also a later resolve's reinstatement after `FRelinkFails` (a relink whose record failed: F stays removed, its name noted, `fm.nm`), and `DestroyReinstates` at DESTROY | `LinkRemoved`, `RecordRelinked`, `ReinstateInode`, `RecordNamedRemoved` (row F3004: the rule, not main's code) |
+| `FRelink` | With `"frelink"`: a LINK of the removed F: its row back, dirty for a mutation, at normal durability, its attributes unknown (a written file's), its held_inodes row exactly when dcfs holds F (`RelinkHeldMark`, no copy; with mappings always, its written hold, and F joins the written-file set: row F3014), its written bit (`RelinkWrittenBit`); a guard event of F's. Also a later resolve's reinstatement after `FRelinkFails` (a relink whose record failed: F stays removed, its name noted, `fm.nm`), and `DestroyReinstates` at DESTROY | `LinkRemoved`, `RecordRelinked`, `ReinstateInode`, `RecordNamedRemoved` (row F3004: the rule, not main's code) |
 
 Properties: `Correct` (so `CacheNeverWrong` and `CrashSafe`) also says
 F's cached attributes are never ahead of the backing filesystem's
@@ -2319,6 +2404,17 @@ later moment, its mark from the holds then; DESTROY gives it back too
   is red on `HeldMarkExact` alone; every other invariant and property of
   `MC_atime_relink_crash.cfg` held with it (2026-12-20, before the second
   round's changes).
+- Row F3014: with mappings a relinked F is a written file as a writable
+  open's is, so the relink writes F's written hold whoever holds F, and F
+  joins the written-file set (`RelinkHeldMark`'s `Mapping` arm, `FRelink`'s
+  `kh`): a mapping made through the O_TMPFILE file's writable open
+  outlives every open and stores to the relinked F unseen. The code
+  cannot tell whether a mapping exists, so it writes that row at every
+  relink; the configurations without "fmap" leave the written hold out,
+  as `FOpenW`'s, and there the row with no hold is
+  `known_bugs/relink_held_mark_unheld`'s bookkeeping finding, harmless as
+  said above. No configuration has both (the ASSUME of "Writable
+  mappings"), so the `Mapping` arm is unchecked: a limit.
 - Reach witnesses (`MC_atime_relink_reach_*.cfg`, each expected
   violated): a relink with a writer open (`RelinkWriterUnreached`), a
   second retirement after a relink with a read or write between
@@ -2362,7 +2458,12 @@ writer's (`StopKeepsF`); the next start treats F as a dead connection's.
 | `known_bugs/recovery_skips_late_close` | `known_bug_recovery_skips_late_close_test` | `CrashSafe` | the start drops a `held_inodes` row without the late close: a refresh after it records an unwritten access time clean |
 | `known_bugs/held_mark_cold_unknown_unmarked`, `known_bugs/held_mark_writer_leaves_unmarked` | `known_bug_held_mark_*_test` | `CrashSafe` | the cold open of a row already unknown, or a writer leaving a reader, writes no `held_inodes` row: the same |
 | `known_bugs/late_close_before_gone` | `known_bug_late_close_before_gone_test` | `DeadConnUnknown` | the run stops distrusting F while the dead connection lives (`DeadGoneWhen <- DeadGoneAnyTime`) |
+| `known_bugs/stop_ends_live_holds` | `known_bug_stop_ends_live_holds_test` | `CacheNeverWrong` | the stop ends F's written hold without asking whether a mapping of F is left (`NoOpenFileLeft <- NotAsked`): a store through the mapping after the stop is not in what the next start trusts |
 | `known_bugs/stop_clears_writer_row` | `known_bug_stop_clears_writer_row_test` | `CacheNeverWrong` | the stop is recorded clean though a writer's hold outlives it (`StopKeepsF <- StopKeepsFNever`): a write through the dead mount removes F's capability, the writer closes, and the start trusts F's row and serves the capability |
+| `known_bugs/forget_marks_nothing` | `known_bug_forget_marks_nothing_test` | `ClearedMeansSynced` | the last FORGET of a written F never marks a row a sync point cleared (`ForgetMarks <- NoForgetMarks`) |
+| `known_bugs/absent_cap_filled_while_mapped` | `known_bug_absent_cap_filled_while_mapped_test` | `CrashSafe` | a getxattr records F's capability absent while F is only mapped (`AbsentCapFillable <- AbsentCapFillableIfMapped`): a power loss undoes the punch that took it |
+| `known_bugs/reader_release_records_absent_cap` | `known_bug_reader_release_records_absent_cap_test` | `CrashSafe` | so does a reader's last release of a file only mapped (`ReleaseCap <- ReleaseCapWhileMapped`) |
+| `known_bugs/sync_kept_row_drives` | `known_bug_sync_kept_row_drives_test` | `PeriodicPointHasWork` | F's row, kept for a dead connection, drives a periodic sync point (`DrivesWhileKept <- KeptRowsDrive`), which cannot clear it |
 | `known_bugs/sync_clears_dead_held` | `known_bug_sync_clears_dead_held_test` | `ClearedMeansSynced` | a sync point clears F's row while the run keeps F for a dead connection (`SyncKeepsWriting <- SyncKeepsWritersOnly`) |
 | `known_bugs/late_close_always_clean` | `known_bug_late_close_always_clean_test` | `CrashSafe` | the late close after a daemon crash records clean whatever it read (`LateClose <- LateCloseAlwaysClean`) |
 | `known_bugs/reboot_kept_past_start` | `known_bug_reboot_kept_past_start_test` | `CrashSafe` | the boot mark kept past the start, so a later daemon crash's late close records an unwritten access time clean (`StartRun <- StartRunKeepsReboot`) |
@@ -3565,6 +3666,12 @@ which stand for one subvolume each only because btrfs does not hand a tree
 id out again while dcfs's clone keeps its superblock mounted
 (`known_bugs/lifetime_stub_nodeid_reused`), and the variants that break the
 counting.
+
+A limit: the lifetime model has no database failures, so
+`HeldOnlyWhileWritten` does not cover the code's path for a last `FORGET`
+whose record fails to commit: `DirCacheFS::ReconcileWritten` puts the
+file back in `written_` (no descriptor) with no lookup left, keeping its
+written hold for the next start's late close (row F3014).
 
 ### Configurations
 
