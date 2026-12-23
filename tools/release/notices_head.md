@@ -15,17 +15,6 @@ dynamically; the library is the host's. The object files are not in this
 release (they are in the binary); the licence text and Debian's copyright file
 for them are below.
 
-Corresponding source: Debian source package `glibc` {{GLIBC}}
-(https://tracker.debian.org/pkg/glibc, archive snapshot at
-https://snapshot.debian.org/package/glibc/), or the upstream tag
-`glibc-{{GLIBC_UPSTREAM}}`
-(https://sourceware.org/git/?p=glibc.git;a=tag;h=refs/tags/glibc-{{GLIBC_UPSTREAM}},
-mirror https://github.com/bminor/glibc/tree/glibc-{{GLIBC_UPSTREAM}}).
-
-Scrt1.o is built from `sysdeps/x86_64/start.S`, `csu/abi-note.c` and
-`csu/init.c`; crti.o from `sysdeps/x86_64/crti.S`; crtn.o from
-`sysdeps/x86_64/crtn.S`.
-
 `sysdeps/x86_64/start.S`, `sysdeps/x86_64/crti.S` and `sysdeps/x86_64/crtn.S`
 carry, after the LGPL grant, this special exception:
 

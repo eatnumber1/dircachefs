@@ -548,8 +548,8 @@ until then.
 
 **The release bundle** (`//tools/release:bundle`, built optimized whatever the
 command line says) is a directory of exactly the published files: `dcfs` (the
-toolchain's `llvm-strip` of the optimized `//dcfs:main`),
-`THIRD_PARTY_NOTICES.md`, `dcfs-<version>.shipped.cdx.json`,
+toolchain's `llvm-strip` of the optimized `//dcfs:main`), its manual page
+`dcfs.8`, `THIRD_PARTY_NOTICES.md`, `dcfs-<version>.shipped.cdx.json`,
 `dcfs-<version>.shipped-debs.cdx.json`, `linked_deps.txt` and `SHA256SUMS` over
 those and nothing else, so that `sha256sum -c SHA256SUMS` passes in a directory
 that holds only them. The version is `kVersion` (`dcfs/version.h`), which the
@@ -648,11 +648,10 @@ Pending russ's decision.
 Questions the release bundle raises (no legal judgement made):
 
 4. **The glibc start-up objects.** v0.1.0 carried `Scrt1.o`, `crti.o` and
-   `crtn.o` as files in its licences archive. The bundle does not (no archive;
-   russ's 2026-12-22 ruling records no LGPL section 6 duty for them), and keeps
-   LGPL-2.1's text, Debian's copyright file and the corresponding-source
-   section of v0.1.0's notices. If russ wants the objects published, they are
-   one more input (and one more line of `SHA256SUMS`).
+   `crtn.o` as files; the bundle has neither them nor their source, and keeps
+   glibc's licence text. Settled (russ, 2026-12-23): "For glibc's start-up
+   files, we don't modify them, so don't need to ship their source, and
+   shipping the glibc license is sufficient."
 5. **`fuse.h`.** The notices carry the whole header (33 KB), which holds the
    BSD-2-Clause text the GPL-or-BSD choice elects; v0.1.0 did the same. Only
    its licence comment would be shorter, but not a verbatim file.

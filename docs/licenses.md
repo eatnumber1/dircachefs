@@ -708,11 +708,10 @@ Pending russ's decision.
 Questions the release bundle raises (no legal judgement made):
 
 4. **The glibc start-up objects.** v0.1.0 carried `Scrt1.o`, `crti.o` and
-   `crtn.o` as files in its licences archive. The bundle does not (no archive;
-   russ's 2026-12-22 ruling records no LGPL section 6 duty for them), and keeps
-   LGPL-2.1's text, Debian's copyright file and the corresponding-source
-   section of v0.1.0's notices. Settled (russ, 2026-12-23): "Don't bother with
-   including the Glibc startup files."
+   `crtn.o` as files; the bundle has neither them nor their source, and keeps
+   glibc's licence text. Settled (russ, 2026-12-23): "For glibc's start-up
+   files, we don't modify them, so don't need to ship their source, and
+   shipping the glibc license is sufficient."
 5. **`fuse.h`.** The notices carry the whole header (33 KB), which holds the
    BSD-2-Clause text the GPL-or-BSD choice elects; v0.1.0 did the same. Only
    its licence comment would be shorter, but not a verbatim file.
