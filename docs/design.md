@@ -347,8 +347,11 @@ the slope at zero.
   work (russ, 2026-12-16; his words are in the commit that recorded this).
   The tested kernels are the project's own builds from kernel.org, each a
   test environment (`test/env/kernel.bzl`): 6.12 (the minimum), 6.18 (the
-  default, every test) and the newest stable release (`latest`: the kernel
-  facts, weekly). So every release from 6.12 to the newest stable one is
+  default, every test) and the newest stable release (`latest`). The other
+  two run a variant of each guest test, in CI alone: the push set on every
+  push to main, every variant nightly (russ, 2026-12-22: "run only against
+  6.18 in normal development, and use CI to detect regressions against other
+  kernel versions"). So every release from 6.12 to the newest stable one is
   covered by the assumption, 7.0 among them.
 
   What makes the assumption checkable is that a kernel fact which changes
