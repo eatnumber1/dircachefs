@@ -1267,12 +1267,10 @@ echo "run-qemu.sh: time: guest wall $(awk "BEGIN{printf \"%.1f\", $end-$start}")
 # CPU-time verdict, regardless of the pressure diagnostic.
 COST_LINE=$(grep -a '^COST ' "$LOG" | tail -n 1 | tr -d '\r')
 # The daemon's own counts (guest/cost_lib.sh, cost_report): lines of
-# "COST-DAEMON key=value...", one for the checked daemon's counters and one for
-# the VFS meter's per-file rows; of each kind the last, as the COST line is (a
-# second cost_report run prints them again).
+# "COST-DAEMON key=value...", the checked daemon's counters; of each kind the
+# last, as the COST line is (a second cost_report run prints them again).
 COST_DAEMON_LINES=$(grep -a '^COST-DAEMON\( \|$\)' "$LOG" | tr -d '\r' | awk '
 	{ kind = "other" }
-	/ daemon_vfs_/ { kind = "vfs" }
 	/ daemon_steps=/ { kind = "counters" }
 	{ last[kind] = $0 }
 	END { for (kind in last) print last[kind] }')

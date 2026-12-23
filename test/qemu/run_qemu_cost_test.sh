@@ -142,7 +142,7 @@ echo "PASS: the disks' counts and the daemon's are printed as reports"
 
 # Whatever the counts are, no verdict: a hundred times the disks' I/O, none of
 # the daemon's work counted, and a COST line with none of them.
-canned "COST cpu_us=400000 reads=5000 writes=700 sectors_read=40000 sectors_written=90000 flushes=3000 dcfs_reads=75200 dcfs_writes=1000 dcfs_read_bytes=409600 dcfs_write_bytes=409600 dcfs_vfs_reads=1 dcfs_vfs_write_bytes=1" "COST-DAEMON daemon_steps=0 daemon_transactions=0 daemon_durable_transactions=0 daemon_backing_calls=0"
+canned "COST cpu_us=400000 reads=5000 writes=700 sectors_read=40000 sectors_written=90000 flushes=3000 dcfs_reads=75200 dcfs_writes=1000 dcfs_read_bytes=409600 dcfs_write_bytes=409600" "COST-DAEMON daemon_steps=0 daemon_transactions=0 daemon_durable_transactions=0 daemon_backing_calls=0"
 run //t:unlisted
 [ "$RC" -eq 0 ] || fail "counts of any size failed a run: $(cat "$WORK/stdout")"
 grep -q "disk I/O (reported, not held) 5000 reads, 700 writes" "$WORK/stdout" || fail "the large counts are not reported: $(cat "$WORK/stdout")"
@@ -175,9 +175,9 @@ echo "PASS: disk counts that measured nothing fail, counters files that are mere
 # Two cost_report runs print two COST-DAEMON lines of each kind: the last of
 # each is the report, as the COST line's is.
 canned "COST cpu_us=1 $BLOCK_OK" "COST-DAEMON daemon_steps=1 daemon_transactions=1 daemon_durable_transactions=0 daemon_backing_calls=1
-COST-DAEMON daemon_vfs_read_calls.a=9
+COST-DAEMON daemon_requests_LOOKUP=9
 COST-DAEMON daemon_steps=7 daemon_transactions=2 daemon_durable_transactions=0 daemon_backing_calls=3
-COST-DAEMON daemon_vfs_read_calls.a=10"
+COST-DAEMON daemon_requests_LOOKUP=10"
 run //t:unlisted
 [ "$RC" -eq 0 ] || fail "two COST-DAEMON lines of a kind failed a run: $(cat "$WORK/stdout")"
 grep -q "daemon (reported, not held) 7 SQLite steps, 2 transactions (0 durable), 3 backing calls$" "$WORK/stdout" ||

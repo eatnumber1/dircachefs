@@ -244,25 +244,11 @@ GUEST_BIN = {
     "fsstress": "@xfstests//:fsstress",
     "fsx": "@xfstests//:fsx",
     "replay-log": "@xfstests//:replay-log",
-    "cost_attribution": ":cost_attribution",
-    "cost_bpf_bio_queue.bin": ":cost_bpf_bio_queue.bin",
-    "cost_bpf_file_open.bin": ":cost_bpf_file_open.bin",
-    "cost_bpf_vfs_entry.bin": ":cost_bpf_vfs_entry.bin",
-    "cost_bpf_vfs_read_return.bin": ":cost_bpf_vfs_read_return.bin",
-    "cost_bpf_vfs_write_return.bin": ":cost_bpf_vfs_write_return.bin",
 }
 
-# The programs of the image have no debug sections (stripped.bzl); the BPF
-# objects (.bin) are not programs of the guest's own and stay as built.
-[genrule(
-    name = "guest_bin_" + name.replace(".", "_"),
-    testonly = 1,
-    visibility = ["//visibility:public"],
-    srcs = [label],
-    outs = ["guest_bin/" + name],
-    cmd = "cp $< $@",
-) if name.endswith(".bin") else stripped(
-    name = "guest_bin_" + name.replace(".", "_"),
+# The programs of the image have no debug sections (stripped.bzl).
+[stripped(
+    name = "guest_bin_" + name,
     src = label,
     out = "guest_bin/" + name,
     visibility = ["//visibility:public"],
@@ -331,14 +317,7 @@ stripped(
         "//third_party/sibylfs:fs_test_posix",
         "//third_party/sibylfs:test_suite",
         "//tools/kernel_bugs:guest_files",  # step 26.15: /kernel_bugs/
-    ] + ([
-        ":guest_bin/cost_attribution",
-        ":guest_bin/cost_bpf_bio_queue.bin",
-        ":guest_bin/cost_bpf_file_open.bin",
-        ":guest_bin/cost_bpf_vfs_entry.bin",
-        ":guest_bin/cost_bpf_vfs_read_return.bin",
-        ":guest_bin/cost_bpf_vfs_write_return.bin",
-    ] if name == "initramfs_read_attribution" else []) +
+    ] +
            GUEST_IMAGE_SCRIPTS + glob(["guest/pjdfstest.*_failures"]) +
            ["guest/pjdfstest.checks"] +
            glob(["guest/sibylfs.*_divergences"]) + [
@@ -367,7 +346,6 @@ stripped(
 ) for name, dcfs in [
     ("initramfs", ":guest_main_static"),
     ("initramfs_checked", ":guest_main_static_checked"),
-    ("initramfs_read_attribution", ":guest_main_static_checked"),
     ("initramfs_no_dcfs", ":stripped/no_dcfs"),
     ("initramfs_sanitized", ":guest_main_static_sanitized"),
 ]]
@@ -459,7 +437,6 @@ guest_daemon_optimized_test(
     for image in [
         "initramfs",
         "initramfs_checked",
-        "initramfs_read_attribution",
         "initramfs_sanitized",
         "initramfs_traced",
     ]
@@ -666,11 +643,10 @@ qemu_cc_test(
 )
 
 cc_library(
-    name = "cost_attribution_lib",
+    name = "cost_line",
     testonly = 1,
-    visibility = ["//test/qemu/cost_attribution:__pkg__"],
-    srcs = ["cost_attribution.cc"],
-    hdrs = ["cost_attribution.h"],
+    srcs = ["cost_line.cc"],
+    hdrs = ["cost_line.h"],
     deps = [
         ":environment",
         ":environment_of_this_process",
@@ -679,7 +655,6 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
-        "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -727,13 +702,11 @@ cc_binary(
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
-        ":cost_attribution_lib",
+        ":cost_line",
         ":cost_cpu_stat",
-        "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
-        "//dcfs/testonly:process",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:status_macros",
@@ -743,101 +716,17 @@ cc_binary(
     ],
 )
 
-qemu_cc_test(
-    name = "cost_collection_test",
-    # Two CPUs: the collector attaches its programs once for every CPU
-    # (the noisy job gives every guest two, CI run 50808140897).
-    cpus = 2,
-    size = "small",
-    srcs = ["cost_collection_test.cc"],
-    data = [
-        ":cost_attribution",
-        ":cost_bpf_bio_queue.bin",
-        ":cost_bpf_file_open.bin",
-        ":cost_bpf_vfs_entry.bin",
-        ":cost_bpf_vfs_read_return.bin",
-        ":cost_bpf_vfs_write_return.bin",
-    ],
-    disks = [("vdb", "ext4", "32M")],
-    deps = [
-        ":environment_of_this_process",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls_process",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
-        "//dcfs/testonly:process",
-        "@absl//absl/cleanup",
-        "@absl//absl/container:flat_hash_set",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-alias(
-    name = "cost_attribution",
-    testonly = 1,
-    visibility = ["//visibility:public"],
-    actual = "//test/qemu/cost_attribution:cost_attribution",
-)
-
 exports_files(
     ["guest/observed_shapes.txt"],
     visibility = ["//tools/fuse_extract:__pkg__"],
 )
 
-exports_files(
-    ["cost_attribution_main.cc", "cost_bpf.h"],
-    visibility = ["//test/qemu/cost_attribution:__pkg__"],
-)
-
-# Raw instruction sections have only the documented map-FD placeholders;
-# the loader does not need an ELF library or a second copy of libbpf.
-genrule(
-    name = "cost_bpf",
-    srcs = ["cost_bpf.c", "cost_bpf.h"],
-    outs = [
-        "cost_bpf_file_open.bin",
-        "cost_bpf_bio_queue.bin",
-        "cost_bpf_vfs_entry.bin",
-        "cost_bpf_vfs_read_return.bin",
-        "cost_bpf_vfs_write_return.bin",
-    ],
-    cmd = "$(location @dcfs_llvm//:bin/clang) -target bpfel " +
-          "-O2 -Wall -Werror " +
-          "-c $(location cost_bpf.c) -o $(@D)/cost_bpf.o && " +
-          "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=file_open $(@D)/cost_bpf.o " +
-          "$(location cost_bpf_file_open.bin) && " +
-          "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=bio_queue $(@D)/cost_bpf.o " +
-          "$(location cost_bpf_bio_queue.bin) && " +
-          "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=vfs_entry $(@D)/cost_bpf.o " +
-          "$(location cost_bpf_vfs_entry.bin) && " +
-          "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=vfs_read_return $(@D)/cost_bpf.o " +
-          "$(location cost_bpf_vfs_read_return.bin) && " +
-          "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=vfs_write_return $(@D)/cost_bpf.o " +
-          "$(location cost_bpf_vfs_write_return.bin)",
-    testonly = 1,
-    tools = [
-        "@dcfs_llvm//:bin/clang",
-        "@dcfs_llvm//:bin/llvm-objcopy",
-        "@dcfs_llvm//:runtime_libs",
-    ],
-    visibility = ["//visibility:public"],
-)
-
 qemu_cc_test(
-    name = "cost_attribution_test",
+    name = "cost_line_test",
     size = "small",
-    srcs = ["cost_attribution_test.cc"],
+    srcs = ["cost_line_test.cc"],
     deps = [
-        ":cost_attribution_lib",
+        ":cost_line",
         ":environment",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -3257,7 +3146,6 @@ qemu_test_matrix(
 # dcfs_ace_sequences (op:event:event:event, comma-separated).
 qemu_test_matrix(
     name = "fault_ace_mixed_test",
-    read_attribution = True,
     checked_dcfs = True,
     cmdline = "dcfs_ace_kinds=mixedfixtures,mixed dcfs_ace_sequences=create:dropahead:crash3:lookup,create:dropahead:fail3:lookup,replace:listing:crash3:listing,create:handle:lookup:crash,unlink:crash3:cutahead:crash3,unlink:cutahead:crash:cutbehind,unlink:sync:sync:lookup,create:cutahead:crash:cutbehind,unlink:listing:fail3:crash3,replace:dropahead:cutahead:crash3,unlink:dropahead:dropahead:crash3,unlink:listing:crash3:listing,rename:sync:lookup:listing,replace:sync:cutbehind:crash3,create:handle:crash3:sync,create:cutahead:crash3:listing,unlink:cutbehind:sync:listing,create:lookup:listing:sync,create:sync:crash3:dropahead,rename:dropahead:crash3:dropahead,create:crash3:dropahead:handle,unlink:cutahead:lookup:dropahead",
     disks = [
@@ -9975,7 +9863,7 @@ cc_binary(
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
-        ":cost_attribution_lib",
+        ":cost_line",
         ":environment",
         ":environment_of_this_process",
         "@absl//absl/status:statusor",

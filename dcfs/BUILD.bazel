@@ -316,7 +316,6 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
-        "//test/qemu/cost_attribution:__pkg__",
     ],
     hdrs = ["escape.h"],
     srcs = ["escape.cc"],
@@ -371,7 +370,6 @@ cc_library(
 cc_library(
     name = "status",
     visibility = [
-      ":cost_attribution_fd_package",
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//third_party/linux:__pkg__",
@@ -445,18 +443,10 @@ cc_test(
 # The passkey of FileDescriptor's raw int (fd_raw.h): only the syscall layer
 # and the libc-boundary adapters depend on it, which dcfs/fd_raw_users.txt
 # pins (//tools:fd_raw_users_test).
-# Bazel package_group visibility is package-grained, not target-grained:
-# https://bazel.build/reference/be/functions#package_group. Isolate the BPF
-# adapter from other QEMU targets; fd_raw_users.txt remains the user pin.
-package_group(
-    name = "cost_attribution_fd_package",
-    packages = ["//test/qemu/cost_attribution"],
-)
-
 cc_library(
     name = "fd_raw",
     hdrs = ["fd_raw.h"],
-    visibility = ["//dcfs:__subpackages__", ":cost_attribution_fd_package"],
+    visibility = ["//dcfs:__subpackages__"],
 )
 
 # The ioctls dcfs answers itself (dcfs_ioctl.h, a C header for programs).
@@ -681,7 +671,6 @@ cc_library(
     srcs = ["backing_syscalls.cc"],
     hdrs = ["backing_syscalls.h"],
     visibility = [
-      ":cost_attribution_fd_package",
       "//bench:__pkg__",
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
@@ -3521,7 +3510,6 @@ qemu_cc_test(
 wrapped_qemu_cc_test(
     name = "backing_test",
     wrappers = "suite",
-    cost_attribution = True,
     size = "small",
     srcs = ["backing_test.cc"],
     # NameLimitTest's fake f_namelen; WritebackWatchTest's failed reads.

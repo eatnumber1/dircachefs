@@ -184,7 +184,7 @@ the same sha256 (37f9b274...c95c1, measured 2026-12-13).
   6.19). A test needing two CPUs runs under QEMU.
 - No modules (`# CONFIG_MODULES is not set`): everything is built in, so a
   guest has no `insmod` step and `modules = [...]` means nothing there.
-- No BTF and no kprobes: cost_attribution cannot run on UML.
+- No BTF and no kprobes: the tests that need them run under QEMU.
 - Disks are `ubdN=FILE` (`/dev/ubdX`), not virtio-blk (`/dev/vdX`).
 - Time travel is built in (`UML_TIME_TRAVEL_SUPPORT`, which needs `CONFIG_SMP`
   off, as 6.18 has it) and off: a guest that boots without `time-travel` on

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef TEST_QEMU_COST_ATTRIBUTION_H_
-#define TEST_QEMU_COST_ATTRIBUTION_H_
+#ifndef TEST_QEMU_COST_LINE_H_
+#define TEST_QEMU_COST_LINE_H_
 
 #include <array>
 #include <cstddef>
@@ -18,58 +18,6 @@
 #include "test/qemu/environment.h"
 
 namespace dcfs {
-
-using CostLayout = absl::flat_hash_map<std::string, uint32_t>;
-
-// Member byte offsets and enum values from the running kernel's BTF v1
-// (vmlinux's: the guest kernels have every driver built in).
-absl::StatusOr<CostLayout> ReadLayout(std::string_view btf);
-
-// How a tail page of a compound page names its head, as the running kernel's
-// struct page has it: where the word is and whether it is a mask (Linux 7.x,
-// head = page & word) or a pointer plus one (Linux 6.x, head = word - 1).
-struct PageHead {
-  uint32_t offset = 0;
-  bool mask = false;
-};
-
-// The encoding of `layout`'s kernel, from the BTF field it has (compound_head:
-// pointer; compound_info: 7.x), sizeof(struct page) ("sizeof.page") and
-// whether CONFIG_HUGETLB_PAGE_OPTIMIZE_VMEMMAP is built in. Never guessed from
-// a value. A kernel whose compound_info is not the mask form, and one with
-// neither field, are errors.
-absl::StatusOr<PageHead> ChoosePageHead(const CostLayout &layout,
-                                        bool hugetlb_vmemmap_optimized);
-
-struct Attribution {
-  uint64_t raw_bytes = 0;
-  uint64_t excluded_bytes = 0;
-  // Per-file sums: device, inode, generation, exclusion class, bytes.
-  // Shared filesystem metadata remains in raw_bytes, never excluded.
-  std::string ledger;
-  struct ReadCounts {
-    uint64_t bytes = 0;
-    uint64_t count = 0;
-  };
-  absl::flat_hash_map<std::string, ReadCounts> reads;
-};
-
-// Empty identity is the residual raw I/O without a regular-file attribution.
-void AddReadBio(Attribution &result, std::string_view file, uint64_t bytes,
-                uint64_t count);
-
-// The syscall (VFS) meter's totals: the read and write calls a cgroup's
-// processes issued and the bytes those calls returned, not asked for.
-struct VfsCounts {
-  uint64_t reads = 0;
-  uint64_t read_bytes = 0;
-  uint64_t writes = 0;
-  uint64_t write_bytes = 0;
-};
-
-// Fail closed: a partial attribution must never reduce a budget counter.
-absl::Status CheckProbeProfile(std::string_view profile);
-absl::Status ReconcileWrites(const Attribution &result, uint64_t counted);
 
 // Documentation/admin-guide/iostats.rst: completed plus merged requests,
 // sectors and flushes, never elapsed times or discards.
@@ -102,15 +50,13 @@ bool DiskCountersKnown(std::string_view named_disk,
 // The "COST ..." line of cost_report's report: `usage` microseconds of CPU,
 // the disks' counters since the baseline (absent when they are not known:
 // they and the daemon's io.stat sums, which are per disk, print `?`, not 0),
-// the daemon's cgroup io.stat sums (reads, writes and bytes) less `excluded`
-// write bytes, and the VFS meter's syscall counts and returned bytes. An
-// absent meter (attribution off) prints `?` for its four keys, not 0, so a
-// missing meter does not read as a measured "no I/O".
-std::string FormatCostLine(uint64_t usage,
-                           absl::optional_ref<const DiskCounts> counts,
-                           const absl::flat_hash_map<std::string, uint64_t> &io,
-                           uint64_t excluded,
-                           absl::optional_ref<const VfsCounts> vfs);
+// and the daemon's cgroup io.stat sums (reads, writes and bytes). They are the
+// bios the cgroup's own tasks submit: what a flusher, jbd2 or a syncfs writes
+// of the daemon's pages is charged to the root cgroup (docs/design.md, "Whose
+// cgroup a write is charged to"), so they are a report, held to nothing.
+std::string FormatCostLine(
+    uint64_t usage, absl::optional_ref<const DiskCounts> counts,
+    const absl::flat_hash_map<std::string, uint64_t> &io);
 
 // " shard=I/N" (I from 1) for shard I-1 of N, as gtest's variables
 // GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX give them, to follow the COST line
@@ -140,14 +86,6 @@ using DaemonCounts = absl::btree_map<std::string, uint64_t>;
 // must be decided about here, not ignored.
 absl::StatusOr<DaemonCounts> SumDaemonCounters(
     const std::vector<std::string> &files);
-
-// The VFS meter's per-file rows (the text ReadVfsCounts reads), summed by the
-// file's name: daemon_vfs_{read,write}_{calls,bytes}.<name>, the read and write
-// syscalls the daemon issued to it and the bytes they returned. Rows of a
-// file system with no block device (device major 0: /proc, whose byte counts
-// move by a byte or two between identical runs, /sys, and the guest's RAM)
-// are left out. A character of a name that cannot be in a key is `_`.
-absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file);
 
 // "COST-DAEMON key=value ..." in key order: run-qemu.sh reads the line beside
 // the COST line.
@@ -179,9 +117,5 @@ std::string DaemonCountsReport(
 // all failed to write would otherwise print nothing and pass.
 std::string MissingCountersVerdict(std::string_view cmdline, size_t files);
 
-absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger);
-absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs);
-absl::Status CheckAggregationErrors(uint64_t errors);
-
 }  // namespace dcfs
-#endif  // TEST_QEMU_COST_ATTRIBUTION_H_
+#endif  // TEST_QEMU_COST_LINE_H_

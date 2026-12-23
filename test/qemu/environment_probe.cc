@@ -10,7 +10,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
-#include "test/qemu/cost_attribution.h"
+#include "test/qemu/cost_line.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 

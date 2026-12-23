@@ -54,9 +54,6 @@
 //test/qemu:rename_diff_test_bin
 //test/qemu:rename_diff_test_btrfs_bin
 //test/qemu:rename_diff_test_xfs_bin
-//test/qemu/cost_attribution:cost_attribution
-//test/qemu:cost_collection_test_bin
-//test/qemu:cost_report
 //test/qemu:fds_never_paths_test_bin
 //test/qemu:shutdown_abort_test_bin
 //test/qemu:trace_fault_driver_forget_one_more_bin

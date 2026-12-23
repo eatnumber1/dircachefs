@@ -314,9 +314,7 @@ const std::vector<SwitchGroup> &SwitchGroups() {
       {.need = "kprobes",
        .switches = {{.name = "a kprobe", .words = {"kprobe"}},
                     {.name = "tracefs", .words = {"/sys/kernel/tracing"}},
-                    {.name = "a bpf(2) call", .words = {"Bpf("}},
-                    {.name = "the BPF cost attribution",
-                     .words = {"cost_bpf"}}}},
+                    {.name = "a bpf(2) call", .words = {"Bpf("}}}},
       {.need = "virtio_disk_names",
        .switches = {{.name = "a disk's kernel name in sysfs",
                      .words = {"/sys/block/vd"}},
@@ -411,26 +409,6 @@ void SourceNeeds(const GuestRule &rule, const std::vector<std::string> &own,
   }
 }
 
-// The needs of the attribution tool and its BPF programs, which reach a test
-// through its data or through the initramfs genrule qemu_cc_test makes beside
-// it.
-void AttributionNeeds(const std::string &label, const GuestRule &rule,
-                      const absl::btree_map<std::string, GuestRule> &rules,
-                      absl::btree_map<std::string, std::string> *needs) {
-  std::vector<std::string> inputs = rule.inputs;
-  if (const dcfs::GuestRule *initramfs = dcfs::GuestInitramfsOf(label, rules);
-      initramfs != nullptr) {
-    inputs.insert(inputs.end(), initramfs->inputs.begin(),
-                  initramfs->inputs.end());
-  }
-  for (const std::string &input : inputs) {
-    if (input == "//test/qemu:cost_attribution" ||
-        input == "//test/qemu:initramfs_read_attribution") {
-      (*needs)["kprobes"] = absl::StrCat("input ", input);
-    }
-  }
-}
-
 // The needs of the kernel modules the test's bundle loads.
 void ModuleNeeds(const std::string &label, const GuestRule &rule,
                  std::vector<std::string> *problems,
@@ -487,7 +465,6 @@ absl::btree_map<std::string, std::string> Derived(
     needs["thp"] = absl::StrCat(runs, ": it requires transparent huge pages");
     break;
   }
-  AttributionNeeds(label, rule, rules, &needs);
   ModuleNeeds(label, rule, problems, &needs);
   if (absl::c_linear_search(rule.args, "--flight-check")) {
     needs["virtio_devices"] = "--flight-check";
@@ -1109,25 +1086,6 @@ TEST_F(FixtureTest, ABpfCallInOwnSourcesNeedsKprobes) {
   }
   EXPECT_THAT(Check({guest}, {{"a.cc", "// testonly::Bpf(0, a, n)\n"}}, ""),
               IsEmpty());
-}
-
-TEST_F(FixtureTest, TheCostAttributionBinaryNeedsKprobes) {
-  Guest guest;
-  guest.data = {"//test/qemu:cost_attribution"};
-  EXPECT_THAT(Check({guest}, Quiet(), ""),
-              ElementsAre(absl::StrCat("//t:a_test lacks need kprobes: input "
-                                       "//test/qemu:cost_attribution",
-                                       AddRowFix("//t:a_test", "kprobes"))));
-}
-
-TEST_F(FixtureTest, TheCostAttributionBinaryInTheInitramfsNeedsKprobes) {
-  std::string initramfs =
-      "<rule class=\"genrule\" location=\"t:1:1\" name=\"//t:a_test_initramfs"
-      "\">\n<rule-input name=\"//test/qemu:cost_attribution\"/>\n</rule>\n";
-  EXPECT_THAT(Check({Guest{}}, Quiet(), "", initramfs),
-              ElementsAre(absl::StrCat("//t:a_test lacks need kprobes: input "
-                                       "//test/qemu:cost_attribution",
-                                       AddRowFix("//t:a_test", "kprobes"))));
 }
 
 // A test that names a disk by the kernel's name in sysfs, or takes the name

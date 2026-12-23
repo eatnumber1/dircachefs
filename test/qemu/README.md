@@ -1907,105 +1907,15 @@ say; its `syscr` and `syscw` are not counted, since `strace_op`'s counts of the
 daemon's syscalls (`syscall_budgets.txt`) are the budgets for those. The fsync
 counts of the traced operations stay there too (`sync`).
 
-**SQLite WAL-index exclusion (25.170).** Only tests declaring
-`qemu_cc_test(cost_attribution = True)` install the attribution helper.
-Today only `//dcfs:backing_test` asks for it, for its `dcfs_write_bytes` budget.
-Every other guest keeps main's raw `io.stat` totals and never starts tracing.
-For the opted-in test, the final `dcfs_write_bytes` excludes
-attributed ext4 data writes to basenames ending `-shm`; no other counter is
-normalized. russ (2026-10-24): "Since the -shm is not part of the SQLite
-user-visible contract, we can exclude it and set the budget to 561,152."
-[SQLite's WAL-format documentation](https://sqlite.org/walformat.html#shm)
-says the shm file "does not contain any database content and is not required
-to recover the database following a crash."
-
-The C++ `cost_report` reads the raw counters for every guest. Only when the
-declared attribute installed `/bin/cost_attribution` does it start that helper.
-Linux `Documentation/trace/histogram.rst`, sections 2 and 2.3, describes
-in-kernel sums and detection of full maps, but the kernel we build has
-`CONFIG_HIST_TRIGGERS` disabled. The helper therefore uses BPF non-LRU hash
-maps and atomic sums (Linux `Documentation/bpf/map_hash.rst`, "Examples" and
-"bpf_map_update_elem"). BTF-resolved programs at `security_file_open` and
-`blk_cgroup_bio_start` sum byte charges in the kernel, with no ring buffer or
-reader between the event and the sum.
-The suffix check runs in the kernel; keys are numeric device, inode and inode
-generation, so filenames cannot forge output records and inode reuse cannot
-transfer an old name. Ext4 data bios identify their inode through `bi_private`
-when their completion function is `ext4_end_bio`; shared filesystem metadata
-and already-accounted split bios are never subtracted.
-
-The helper's VFS meter adds four keys to the `COST` line,
-reported, not yet budgeted: `dcfs_vfs_reads`, `dcfs_vfs_read_bytes`,
-`dcfs_vfs_writes` and `dcfs_vfs_write_bytes`, the read and write calls the
-cgroup's processes issued and the bytes those calls returned. It counts at
-the return of `vfs_read`, `vfs_write` and their vectored twins, the four
-syscalls' common funnel (Linux v6.18 `fs/read_write.c`:
-`ksys_read` and `ksys_pread64` into `vfs_read`, `ksys_write` and
-`ksys_pwrite64` into `vfs_write`, `do_readv` and `do_preadv` into
-`vfs_readv`, `do_writev` and `do_pwritev` into `vfs_writev`), reached
-exactly once per call, so the meter sees every one of them and nothing
-twice. The one other caller of `vfs_read`, `read_code`
-(`fs/exec.c`), compiles only for `BINFMT_FLAT` or
-`BINFMT_ELF_FDPIC`, neither set in the x86_64 guest, and reads the loaded
-executable, not dcfs data, so it cannot reach the meter. `kernel_read` and
-`kernel_write` take their own path (`__kernel_read` and `__kernel_write`)
-and are not counted. A short read is its actual bytes; a call that
-reaches `vfs_read`, `vfs_write`, `vfs_readv` or `vfs_writev` and fails is
-a counted call of 0 bytes, because the return probe reads the return
-value, not the argument; a call refused before it reaches one of the four
-(by seccomp, or by dcfs itself) never reaches the return probe and is not
-counted. The per-file rows of `/tmp/cost-file-vfs` carry the same
-(device, inode, generation) identity as the bio attribution's. The meter
-does not count the paths that move bytes without one of the four calls:
-`copy_file_range`
-(dcfs implements it), `splice`, `sendfile` and io_uring's read and write;
-mmap'd access (SQLite's `-shm`) is not a read or write call at all and is
-not counted. The meter's totals are report lines; the per-file rows, summed by
-name, are what the `COST-DAEMON` lines report for the tests that run the meter.
-
-After sync the helper synchronously disables the perf events that run the
-BPF programs, checks the kernel-owned aggregation-error counter and the kprobe
-missed-hit counters and BPF's `recursion_misses`, and writes the sums to
-`/tmp/cost-file-writes`. Every
-failed map insertion or kernel read increments that error counter, including
-map exhaustion; non-LRU maps never evict an existing sum. The reporter
-requires the raw map sum to equal
-`io.stat` before subtracting anything. The sums live in two maps, the bio
-attribution's and the VFS meter's own, and the per-task identity in a third
-(the stash); each holds 2048 entries
-(cost_attribution_main.cc:Run). The mixed run reports 66 per-file read
-rows, one of them unattributed
-(docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log);
-the capture does not print the bio map's write and per-device entries or
-the VFS meter's map. A full sums map or a full stash map fails the run
-through the error counter. A missed
-kprobe hit, including a return probe that outgrew its MAXACTIVE
-(cost_attribution_main.cc:kReturnProbeMaxActive), fails it through the
-missed-hit count. Ring overruns are irrelevant to the count.
-`cost_collection_test` deliberately overruns a
-minimum-sized ring without a reader and checks the same repeated page-zero
-write count as with a large ring. It also forces a one-entry map to overflow
-and requires failure. No elapsed time or dirty-page count decides
-the subtraction. Interim `cost_cgroup_io` readings remain raw.
-
-The ledger begins with `raw_bytes=` and `excluded_bytes=`, followed by device,
-inode, generation, exclusion class and summed bytes for each ext4 data file.
-Other filesystems' writes remain counted and unattributed.
-
-A resident C++ child owns the perf-event descriptors and blocks on a one-shot
-control socket until `finish`. It reads no events, so stalling it cannot lose
-a byte charge. Keeping descriptors permits synchronous `PERF_EVENT_IOC_DISABLE`;
-closing pinned BPF links alone defers destruction and cannot define the end
-of counting. The child exits after reporting completion. Ordinary guests
-have neither this child nor any attribution setup.
-
-The backing-test probe forces `MS_SYNC` of just WAL-index page zero after the
-second `StartRun`, before teardown. Its failing-first raw count was 598016
-against the old 593920 budget. With attribution, the forced run measured
-598016 raw minus 36864 WAL-index bytes = 561152. Omitting only that forced
-sync for a normal-run measurement gave 593920 minus 32768 = 561152; the
-committed test retains the forced sync. This does not identify the cause of
-the historical unforced extra page or establish invariance of other writes.
+The `io.stat` numbers are the bios the cgroup's own tasks submit. The guests
+have no `CONFIG_MEMCG`, so no cgroup writeback: what a flusher, `jbd2` or a
+`syncfs` writes of the daemon's pages is charged to the root cgroup and counted
+nowhere (docs/design.md, "Whose cgroup a write is charged to"). They are a
+report, held to nothing. A tool that attributed each bio to a file, left the
+SQLite `-shm` writes out of a `dcfs_write_bytes` budget, and metered the read
+and write calls, ran on QEMU guests through BPF; it served that budget only,
+the budget went with russ's ruling below, and the tool, its VFS meter and
+`cost_collection_test` were deleted (rows F1439 and F2008).
 
 The guests' cost lines are reports, and no verdict reads them (russ,
 2026-12-13, to "gate on the daemon's own counts; make block-level numbers
@@ -2021,12 +1931,9 @@ counters (`dcfs/testonly/cost_counter.h`: `daemon_steps`,
 `daemon_cache_durable_points`, `daemon_backing_calls` and
 `daemon_requests_<OPCODE>`, summed over the daemons the guest started, one
 counters file each in `/tmp/cost-counters`, which `start_daemon` and
-`DcfsMount::Spawn` make) and, where the VFS meter runs, the read and write
-calls and bytes the daemon issued to each file
-(`daemon_vfs_{read,write}_{calls,bytes}.<name>`; files of a file system with no
-block device, `/proc` among them, are left out), on the guest's
-`COST-DAEMON` lines. FORGET and BATCH_FORGET are not counted: the kernel
-chooses how it groups them (6 or 8 in identical runs).
+`DcfsMount::Spawn` make), on the guest's `COST-DAEMON` lines. FORGET and
+BATCH_FORGET are not counted: the kernel chooses how it groups them (6 or 8
+in identical runs).
 
 What a request costs the daemon, in SQLite transactions and commits, is gated
 exactly, by case, in `dcfs/transaction_counts.txt`
@@ -3269,7 +3176,7 @@ still refused.
   `cancel_inventory`; no row per start). Measured on 2026-12-20 under UML
   time travel the whole line is byte-identical in plain, asan, ubsan and
   coverage in both tests, so no key is left out (the "varies between runs"
-  of `cost_attribution.h` is for QEMU, where the kernel's timing reaches the
+  of `cost_line.h` is for QEMU, where the kernel's timing reaches the
   daemon). A run that never prints it
   (a hung one: the daemon never exits) has no such row, so the file's rows
   show as `-` lines and the run fails;

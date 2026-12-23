@@ -28,7 +28,6 @@ TREE_PACKAGES = [
     "man",
     "test/env",
     "test/qemu",
-    "test/qemu/cost_attribution",
     "third_party/abseil_tips",
     "third_party/act",
     "third_party/buildozer",

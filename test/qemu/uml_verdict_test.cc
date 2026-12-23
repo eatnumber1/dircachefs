@@ -493,14 +493,14 @@ TEST(UmlVerdictOrderTest, AnInvariantViolationComesBeforeUmlsEnd) {
 
 // run-qemu.sh fails a run whose last COST line has no disk counts (`reads=?`:
 // the counters found none for a test that names a disk), after the invariant
-// check and before the exit line. The daemon's own `dcfs_reads=?` and the
-// VFS meter's `dcfs_vfs_reads=?` are no disk counts.
+// check and before the exit line. The daemon's own `dcfs_reads=?` is no disk
+// count.
 constexpr std::string_view kCostNoDisk =
     "COST cpu_us=7 reads=? writes=? sectors_read=? sectors_written=? "
     "flushes=? dcfs_reads=? dcfs_writes=?\n";
 constexpr std::string_view kCostDisk =
     "COST cpu_us=7 reads=3 writes=1 sectors_read=24 sectors_written=8 "
-    "flushes=0 dcfs_reads=? dcfs_writes=? dcfs_vfs_reads=?\n";
+    "flushes=0 dcfs_reads=? dcfs_writes=?\n";
 
 TEST(UmlVerdictCostTest, ACostLineWithoutDiskCountsFails) {
   EXPECT_THAT(Reason(Passed(kCostNoDisk)),

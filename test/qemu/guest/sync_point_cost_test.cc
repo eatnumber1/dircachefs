@@ -223,8 +223,7 @@ absl::Status Dirty(const SyncCase &spec, const Workload &work) {
 // Appends one command to kprobe_events: an O_TRUNC open would release every
 // probe, including one another instance's enabled event still holds
 // (kernel/trace/trace_dynevent.c:201, dyn_events_release_all, Linux v6.18; the
-// recorder note's EBUSY). test/qemu/cost_attribution_main.cc:AddKprobes
-// appends the same way.
+// recorder note's EBUSY).
 absl::Status AppendProbe(std::string_view command) {
   ASSIGN_OR_RETURN(
       auto fd,

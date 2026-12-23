@@ -28,20 +28,16 @@ class CovObjectsTest(unittest.TestCase):
     # The macro file is long: a failure says what is missing, not the file.
     longMessage = False
 
-    def test_read_attribution_coverage_uses_checked_daemon(self):
+    def test_checked_initramfs_coverage_uses_checked_daemon(self):
         # A sandboxed host py_test cannot run bazel query, so match text here.
         # The generated sh_test's select() exposes coverage data and arguments
         # to bazel query --output=build outside this test.
         macro = read(QEMU_MACRO)
         self.assertRegex(
             macro,
-            r'checked_initramfs\s*=\s*\(\s*":initramfs_checked",\s*'
-            r'":initramfs_read_attribution"\s*,?\s*\)')
-        self.assertRegex(
-            macro,
             r'"//dcfs:main_static_checked"\s+if\s+'
             r'o\s*==\s*"//dcfs:main_static"\s+and\s+'
-            r'initramfs\s+in\s+checked_initramfs\s+else\s+o')
+            r'initramfs\s*==\s*":initramfs_checked"\s+else\s+o')
 
     def test_macro_takes_cov_objects(self):
         self.assertRegex(

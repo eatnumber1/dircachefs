@@ -112,7 +112,6 @@ def qemu_cc_test(
         dmsetup = False,
         strace = False,
         snapraid = False,
-        cost_attribution = False,
         cov_objects = [],
         env = {},
         flight_check = None,
@@ -184,9 +183,6 @@ def qemu_cc_test(
             test/qemu/guest/guest.h).
         snapraid: put the statically linked SnapRAID v15.2 (@snapraid//:snapraid)
             in the guest at /usr/bin/snapraid (F1613); no other guest has it.
-        cost_attribution: exclude SQLite WAL-index writes from the final
-            dcfs_write_bytes budget. Only //dcfs:backing_test requests this;
-            ordinary tests keep raw io.stat totals and never trace.
         cov_objects: instrumented binaries of `data` that the test runs, so
             that `bazel coverage` reads their profiles too (the test binary
             always is, and `dcfs` when `dcfs` is true).
@@ -261,7 +257,7 @@ def qemu_cc_test(
             DCFS_FORCE_CPUS, DCFS_MEM or DCFS_WALFRAMES knob set (it honours
             none; DCFS_NOISY=1 it honours as the kernel word, with the one
             CPU UML has). Refused with cpus above 1, flight_check,
-            kill_on, rootfs, env, flight_recorder or cost_attribution
+            kill_on, rootfs, env or flight_recorder
             (uml_refusal); not built under a sanitizer or coverage (so
             `cov_objects` has nothing to carry). `modules` are checked, not
             refused: each is a module_<name> row of test_needs.txt, which the
@@ -436,20 +432,6 @@ def qemu_cc_test(
 
     # And guest/init's memory sampler.
     data_pairs.append("../../bin/mem_sampler:$(location //test/qemu:guest_bin/mem_sampler)")
-    attribution_data = []
-    if cost_attribution:
-        attribution_data = [
-            "//test/qemu:cost_attribution",
-            "//test/qemu:cost_bpf_file_open.bin",
-            "//test/qemu:cost_bpf_bio_queue.bin",
-            "//test/qemu:cost_bpf_vfs_entry.bin",
-            "//test/qemu:cost_bpf_vfs_read_return.bin",
-            "//test/qemu:cost_bpf_vfs_write_return.bin",
-        ]
-        for label in attribution_data:
-            data_pairs.append(
-                "../../bin/%s:$(location %s)" % (_relpath(label), label),
-            )
     debian_data = []
     debian_pairs = []
     if dmsetup:
@@ -502,7 +484,7 @@ def qemu_cc_test(
             "//test/qemu:guest_bin/quiet_kernel",
             "//test/qemu:guest_bin/mem_sampler",
             guest_bin,
-        ] + data + dcfs_label + attribution_data + debian_data + snapraid_data,
+        ] + data + dcfs_label + debian_data + snapraid_data,
         outs = [initramfs_out],
         cmd = " ".join([
             GUEST_LIBS_ENV,
@@ -667,7 +649,6 @@ def qemu_cc_test(
             rootfs,
             uml_env,
             flight_recorder,
-            cost_attribution,
         )
         if refusal:
             fail(refusal)

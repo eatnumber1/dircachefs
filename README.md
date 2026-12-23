@@ -2336,10 +2336,7 @@ recovery protocol, concurrency, and the test strategy.
 dcfs's own code is under the PolyForm Noncommercial License 1.0.0
 ([`LICENSE`](LICENSE)): free for noncommercial use. Commercial use needs a
 separate license; contact Russell Harmon <russ@har.mn>. Third-party code keeps
-its own license, and two test files of ours are not PolyForm alone:
-`test/qemu/cost_bpf.c` is `MIT OR GPL-2.0` because the kernel needs it, and
-`test/qemu/cost_bpf.h`, which it shares with its loader, is
-`MIT OR GPL-2.0 OR PolyForm-Noncommercial-1.0.0` (docs/licenses.md). dcfs links
+its own license (docs/licenses.md). dcfs links
 third-party libraries (Abseil, SQLite, the C++ runtime; glibc is the host's,
 linked dynamically), none of them LGPL but glibc; what
 each one is, under which licence, and what shipping a binary would oblige is

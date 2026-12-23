@@ -177,7 +177,6 @@
 //dcfs:backing_boundary_test | module_btrfs | the modules bundle has btrfs
 //dcfs:backing_fault_test | ext4_security | dcfs/backing_fault_test.cc:763 sets security.capability on an ext4 file
 //dcfs:backing_subvolume_fault_test | module_btrfs | the modules bundle has btrfs
-//dcfs:backing_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
 //dcfs:backing_test | virtio_disk_names | dcfs/backing_test.cc:1304 names a disk by its kernel name in sysfs
 //dcfs:device_id_test | module_btrfs | the modules bundle has btrfs
 //dcfs:dir_cache_fs_test | cross_memory_attach | the FS_IOC_SHUTDOWN tests (AShutdown*) have dcfs read the caller's flag with process_vm_readv(2)
@@ -227,10 +226,6 @@
 //test/qemu:copy_test_ext4 | unicode | the disk is made with -O casefold -E encoding=utf8, and chattr +F through dcfs is checked (guest/copy.sh casefold-refused)
 //test/qemu:copy_test_xfs | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
 //test/qemu:copy_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:cost_attribution_test | kprobes | opens a kprobe: test/qemu/cost_attribution.cc reads a kprobe
-//test/qemu:cost_collection_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
-//test/qemu:cost_collection_test | second_cpu | the collector attaches its programs once for every CPU; with a second CPU, one attach per CPU fails (EEXIST)
-//test/qemu:cost_collection_test | virtio_disk_names | cost_collection_test.cc:101 names a disk by its kernel name in sysfs
 //test/qemu:cpus_test | second_cpu | the test is that the guest reports 2 online CPUs
 //test/qemu:crash_test_btrfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
 //test/qemu:crash_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -300,7 +295,6 @@
 //test/qemu:fault_ace_mixed_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_ace_mixed_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_mixed_test_btrfs | module_loop | the modules bundle has loop
-//test/qemu:fault_ace_mixed_test_ext4 | kprobes | BPF cost attribution reaches the guest through //test/qemu:initramfs_read_attribution
 //test/qemu:fault_ace_mixed_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_mixed_test_ext4 | module_loop | the modules bundle has loop
 //test/qemu:fault_ace_mixed_test_xfs | module_dm_flakey | the modules bundle has dm_flakey

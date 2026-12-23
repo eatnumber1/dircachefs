@@ -19,5 +19,3 @@
 # the testonly wrappers of the calls only tests make: memfd_create, and sendmsg and recvmsg, which pass descriptor numbers in SCM_RIGHTS
 //dcfs/testonly:syscalls_extra
 
-# guest-only BPF/perf syscall adapter; numbers never escape its syscall boundary
-//test/qemu/cost_attribution:cost_attribution

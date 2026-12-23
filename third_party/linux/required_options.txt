@@ -204,8 +204,9 @@ CONFIG_NET_NS=y
 # TMPFS_XATTR/TMPFS_POSIX_ACL, {EXT4,XFS,BTRFS}_*_POSIX_ACL are already
 # enabled above for other reasons.
 CONFIG_CGROUPS=y
-# cost_attribution resolves kprobe offsets from BTF and attributes bytes
-# with ext4 writeback tracepoints; unsupported accounting must fail closed.
+# kprobe events and tracefs (the flight recorder, flight_probe_test and
+# sync_point_cost_test), bpf(2) (syscalls_extra_test) and BTF argument names
+# for kprobes (flight_probe_test, CONFIG_PROBE_EVENTS_BTF_ARGS).
 CONFIG_KPROBE_EVENTS=builtin
 CONFIG_BPF=builtin
 CONFIG_BPF_SYSCALL=builtin

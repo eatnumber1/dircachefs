@@ -673,7 +673,6 @@ def qemu_test(
         boots = 1,
         ram_disks = False,
         target_compatible_with = [],
-        read_attribution = False,
         expected_skips = {},
         expected_skips_asan = {},
         expected_skips_msan = {},
@@ -713,9 +712,6 @@ def qemu_test(
             for it in /tests, and guest/systemd_run.sh runs it, not a script.
             The test has no guest script, so no script closure; its archive
             holds the scripts of the systemd image alone.
-        read_attribution: report per-file ext4 reads without changing budgets.
-            Always boots the checked daemon, overriding tier, plain_dcfs and
-            checked_dcfs selection with :initramfs_read_attribution.
         disks: list of (device, fstype, size) tuples, e.g.
             ("vdb", "ext4", "256M"). device is a /dev/vd<letter> name
             (a virtio-blk disk) or a /dev/sd<letter> one (a SCSI disk
@@ -843,7 +839,7 @@ def qemu_test(
             kernel (uml_runner.cc; test/qemu/README.md). What the runner does
             not carry is refused (uml_qemu_test_refusal): more than one vCPU,
             `needs`, kernel_failure, power_cut, boots, ram_disks,
-            systemd_image, read_attribution, SCSI disks and a cmdline with a
+            systemd_image, SCSI disks and a cmdline with a
             quote. Honoured: guest_script, size, tags, disks, rootfs, mem,
             asan_mem, cmdline, plain_dcfs, checked_dcfs and
             target_compatible_with; `modules` are the guest's `module_<name>`
@@ -888,7 +884,7 @@ def qemu_test(
             whatever --config the invocation has (its other binaries are not);
             the guest gets the ASan build's memory and dcfs_sanitizer=asan.
             For the plain (:initramfs) tier only: size = "enormous", and
-            not with `uml`, no_dcfs, checked_dcfs or read_attribution
+            not with `uml`, no_dcfs or checked_dcfs
             (sanitized_refusal).
     """
     refusal = sanitized_refusal(
@@ -897,7 +893,6 @@ def qemu_test(
         uml,
         no_dcfs,
         checked_dcfs,
-        read_attribution,
         size,
     )
     if refusal:
@@ -966,7 +961,6 @@ def qemu_test(
             boots,
             ram_disks,
             systemd_image,
-            read_attribution,
             cmdline,
             disks,
         )
@@ -985,8 +979,6 @@ def qemu_test(
 
     kernel_failure_args = ["--expect-kernel-failure", test_word] if kernel_failure else []
     power_cut_args = ["--power-cut", ",".join(power_cut)] if power_cut else []
-    if read_attribution:
-        cmdline += " dcfs_read_attribution=1"
     power_cut_args += ["--cmdline", "'" + cmdline + "'"] if cmdline else []
 
     ram_disks_data = ["//test/qemu:fstools_cpio"] if ram_disks else []
@@ -1076,14 +1068,11 @@ def qemu_test(
     initramfs = initramfs_for(size, plain_dcfs, checked_dcfs, no_dcfs)
     if sanitized:
         initramfs = ":initramfs_sanitized"
-    if read_attribution:
-        initramfs = ":initramfs_read_attribution"
     # Under `bazel coverage`, the dcfs that wrote the profiles: the one this
     # guest boots.
-    checked_initramfs = (":initramfs_checked", ":initramfs_read_attribution")
     cov_objects = [
         ("//dcfs:main_static_checked"
-         if o == "//dcfs:main_static" and initramfs in checked_initramfs
+         if o == "//dcfs:main_static" and initramfs == ":initramfs_checked"
          else o)
         for o in E2E_COVERAGE_OBJECTS
         # A guest with no dcfs writes no profile of it, and must not depend
@@ -1216,7 +1205,6 @@ def qemu_test_matrix(
         cpus = E2E_CPUS,
         needs = [],
         ram_disks = False,
-        read_attribution = False,
         expected_skips = {},
         expected_skips_by_fstype = {},
         expected_skips_asan = {},
@@ -1258,7 +1246,6 @@ def qemu_test_matrix(
             by its name (e.g. {"btrfs": ["no-remote-exec"]}); a key is one
             of `fstypes` (tags_by_fstype_refusal).
         ram_disks: same as qemu_test.
-        read_attribution: enable read diagnostics on the ext4 variant only.
         expected_skips: same as qemu_test, for every variant.
         expected_skips_asan: same as qemu_test, for every variant.
         expected_skips_msan: same as qemu_test, for every variant.
@@ -1316,7 +1303,6 @@ def qemu_test_matrix(
             cpus = cpus,
             needs = needs,
             ram_disks = ram_disks,
-            read_attribution = read_attribution and fstype == "ext4",
             time_travel = time_travel,
             time_travel_request_log = time_travel_request_log,
             uml = uml,

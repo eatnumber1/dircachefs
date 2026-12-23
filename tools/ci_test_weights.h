@@ -53,7 +53,6 @@ inline constexpr std::pair<std::string_view, int> kTestSeconds[] = {
     {"//formal:subvol_pins_test", 35},
     {"//test/qemu:cancel_inventory_test_uml", 56},
     {"//test/qemu:cancel_test_uml", 40},
-    {"//test/qemu:cost_collection_test_6_12", 20},
     {"//test/qemu:cthon04_tlock1_ext4_nfs3", 31},
     {"//test/qemu:cthon04_tlock1_ext4_nfs3_6_12", 44},
     {"//test/qemu:cthon04_tlock1_ext4_nfs3_latest", 44},

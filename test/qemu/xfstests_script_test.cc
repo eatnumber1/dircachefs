@@ -885,7 +885,7 @@ TEST_F(XfstestsNotRunReasonTest, TheListsCheckRefusesAMixedLine) {
 
 // A single-case profile target boots the checking daemon and requires its
 // counters on the command line (BUILD: dcfs_counters=required; cost_report
-// fails a guest without them: cost_attribution_test).
+// fails a guest without them: cost_line_test).
 TEST(XfstestsCounterScriptTest, TheProfileTargetsBootTheCheckingDaemon) {
   std::string build = ReadFile(TestEnvironmentValue("XFSTESTS_BUILD"));
   size_t target = build.find("name = \"xfstests_slow_%s_test_%s\"");

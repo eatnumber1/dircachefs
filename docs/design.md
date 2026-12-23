@@ -5398,38 +5398,39 @@ on ext4, and `subvolume_test` on btrfs.
 
 The guests have no `CONFIG_MEMCG`, so no cgroup writeback: a bio is charged
 to the cgroup of the task that submits it (`bio_associate_blkg`, from
-`current`), not to the one that dirtied the page. The cost counters
-(`io.stat`'s `wbytes`, and the `blk_cgroup_bio_start` probe of
-`test/qemu/cost_bpf.c`, which count the same bios) therefore count the pages a
-task of the cgroup writes out itself, with `fsync` or `fdatasync`, and not
-the ones a flusher thread, `jbd2` or a `sync(2)` writes (`sync_inodes_sb`
-queues the work to the flusher): those are charged to the root cgroup, and
-no counter of the cgroup shows them. `cost_collection_test`'s loop of 128
-`pwrite` and `fsync` pairs of one page expects all 128 bios in the cgroup, so
-nothing else may write that page between the two calls.
+`current`), not to the one that dirtied the page. The COST line's
+`dcfs_writes` and `dcfs_write_bytes` (the cgroup's `io.stat`) therefore count
+the pages a task of the cgroup writes out itself, with `fsync` or
+`fdatasync`, and not the ones a flusher thread, `jbd2`, the xfs log or a
+`sync(2)` writes (`sync_inodes_sb` queues the work to the flusher): those are
+charged to the root cgroup, and no counter of the cgroup shows them. With
+`CONFIG_MEMCG` the inode's owner would be charged, by `wbc_init_bio`, for the
+file systems that set `SB_I_CGROUPWB`; the log and journal writes would still
+go to root. That is why these numbers are a report, held to nothing (russ,
+2026-12-13 and 14): what is held is the disks' own totals (the UML exact
+rows, the spin-up ratchet), the daemon's own counters and
+`dcfs/transaction_counts.txt`. A tool that attributed bios to files, and
+failed when bytes of a counted file were charged elsewhere, was weighed and
+dropped with the budget it served (rows F1439 and F2008).
 
-On Linux 6.12.122 something did, in 10 of 420 runs (2026-12-22): the first
-dirty inode of an idle disk wakes its flusher at once even with
+The one place the guests' own writeback matters to a count is Linux 6.12: the
+first dirty inode of an idle disk wakes its flusher at once even with
 `vm.dirty_writeback_centisecs` at 0 (`wb_wakeup_delayed` in
 `fs/fs-writeback.c` queues the work with a timeout of 0), the flusher's
 `wb_check_background_flush` writes in background writeback while
 `wb_over_bg_thresh` is true, and for a disk that has recorded no writeout the
 disk's share of the background threshold is 0 (`__wb_calc_thresh` in
-`mm/page-writeback.c`: the fraction `fprop_fraction_percpu` gives it, times the
-global threshold), so one dirty page is over it. One or two pages of the loop
-went out in a `kworker` bio, the `fsync` then found them clean, and the
-cgroup's `excluded_bytes` came out at 516096 instead of 524288, with
-`raw_bytes` and `io.stat` agreeing (the kernel never charged them to the
-cgroup). A trace of `block_bio_queue` and `writeback_start` showed the
-`kworker` bio (`W 12728 + 8 [kworker/u8:2]`) before the test's `fsync` had
-one. 6.18.68 and 7.3.9 did not wake the flusher in 400 loops each: from 6.18
-`__wb_calc_thresh` floors a bdi's share at an eighth of what is left of the
-threshold, which 6.12 lacks. So on a kernel older than 6.18 (read from
-`osrelease`; it goes when 6.12 is dropped) every quiet guest gives each disk
-that has a size an equal share of 40 percent of the threshold at boot, as its
+`mm/page-writeback.c`), so one dirty page is over it and the flusher takes the
+page before the test's `fsync` does (measured 2026-12-22: 10 of 420 runs of a
+loop of 128 `pwrite` and `fsync` pairs of one page came up 1 to 7 writes
+short; 6.18.68 and 7.3.9 did not wake the flusher in 400 loops each, since
+from 6.18 `__wb_calc_thresh` floors a bdi's share at an eighth of what is left
+of the threshold). So on a kernel older than 6.18 (read from `osrelease`; it
+goes when 6.12 is dropped) every quiet guest gives each disk that has a size
+an equal share of 40 percent of the threshold at boot, as its
 `min_ratio_fine` (`quiet_kernel`, `ReserveDiskWriteback` in
 `test/qemu/guest/guest.cc`; `quiet_disks_test` tries the choice on canned
-trees and reads the files back): `__wb_calc_thresh` adds it to the disk's
+trees and reads the files back). `__wb_calc_thresh` adds it to the disk's
 share, and `__bdi_set_min_ratio` keeps the sum of all bdis under 100 percent,
 so the 40 leaves room for the 50 that `kernel_facts_sync_calls_test` gives the
 FUSE mount, and two disks have 20 percent each, 383 of a QEMU guest's 1916
@@ -5441,15 +5442,6 @@ disk keeps the kernel's share: btrfs's own (`super_setup_bdi` in
 `fs/btrfs/super.c`), a loop or device-mapper device, the FUSE mount. A 6.12
 variant on btrfs that counts writes can therefore come up short, and its
 variants stay out of the gate. A noisy guest keeps the kernel's defaults.
-
-What this means for the exact rows of the cost line (`dcfs_write_bytes`,
-`dcfs_writes`): they are the bytes of the bios the daemon's own tasks submit
-(its `fsync` calls). They are exact for a run that is deterministic, as a UML
-time-travel run is, but they are not a count of what the daemon's pages cost
-the disk if a flusher or a `syncfs` writes some of them, and the rows do not
-say when that happened. Making the counters fail closed on it (a probe of the
-bios of other cgroups whose inode a task of the cgroup has opened) is row
-F2008.
 
 ## Known gaps
 

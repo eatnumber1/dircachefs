@@ -678,16 +678,15 @@ def _uml_impl(ctx):
     asserts.equals(
         env,
         None,
-        uml_refusal("c", 1, None, None, None, {}, None, False),
+        uml_refusal("c", 1, None, None, None, {}, None),
     )
     for what, args in [
-        ("cpus > 1", (2, None, None, None, {}, None, False)),
-        ("flight_check", (1, "//x:y", None, None, {}, None, False)),
-        ("kill_on", (1, None, "WORD", None, {}, None, False)),
-        ("rootfs", (1, None, None, "//x:r", {}, None, False)),
-        ("env", (1, None, None, None, {"DCFS_FORCE_TCG": "1"}, None, False)),
-        ("flight_recorder", (1, None, None, None, {}, "off", False)),
-        ("cost_attribution", (1, None, None, None, {}, None, True)),
+        ("cpus > 1", (2, None, None, None, {}, None)),
+        ("flight_check", (1, "//x:y", None, None, {}, None)),
+        ("kill_on", (1, None, "WORD", None, {}, None)),
+        ("rootfs", (1, None, None, "//x:r", {}, None)),
+        ("env", (1, None, None, None, {"DCFS_FORCE_TCG": "1"}, None)),
+        ("flight_recorder", (1, None, None, None, {}, "off")),
     ]:
         asserts.equals(
             env,
@@ -1117,7 +1116,7 @@ def _kernel_impl(ctx):
 def _uml_qemu_test_impl(ctx):
     env = unittest.begin(ctx)
     disks = [("vda", "ext4", "1G")]
-    ok = ("q", 1, [], None, [], 1, False, None, False, "", disks)
+    ok = ("q", 1, [], None, [], 1, False, None, "", disks)
     asserts.equals(env, None, uml_qemu_test_refusal(*ok))
     for what, index, value in [
         ("cpus > 1", 1, 2),
@@ -1127,9 +1126,8 @@ def _uml_qemu_test_impl(ctx):
         ("boots > 1", 5, 2),
         ("ram_disks", 6, True),
         ("systemd_image", 7, "//x:image"),
-        ("read_attribution", 8, True),
-        ("a cmdline with a quote", 9, "a='b c'"),
-        ("SCSI disks", 10, [("sda", "ext4", "1G")]),
+        ("a cmdline with a quote", 8, "a='b c'"),
+        ("SCSI disks", 9, [("sda", "ext4", "1G")]),
     ]:
         args = list(ok)
         args[index] = value
@@ -1267,24 +1265,23 @@ def _direct_fails_impl(ctx):
     env = unittest.begin(ctx)
 
     # The refusals that were literals in the macros' fail() calls.
-    ok = ("q", True, False, False, False, False, "enormous")
+    ok = ("q", True, False, False, False, "enormous")
     asserts.equals(env, None, sanitized_refusal(*ok))
     asserts.equals(
         env,
         None,
-        sanitized_refusal("q", False, True, True, True, True, "small"),
+        sanitized_refusal("q", False, True, True, True, "small"),
     )
     for args in [
-        (True, False, False, False, "small"),
-        (True, True, False, False, "enormous"),
-        (True, False, True, False, "enormous"),
-        (True, False, False, True, "enormous"),
+        (True, False, False, "small"),
+        (True, True, False, "enormous"),
+        (True, False, True, "enormous"),
     ]:
         asserts.equals(
             env,
             "qemu_test(q): sanitized needs enormous :initramfs; fix: set " +
-            "size = \"enormous\" and drop uml, no_dcfs, checked_dcfs and " +
-            "read_attribution, or drop sanitized; see " +
+            "size = \"enormous\" and drop uml, no_dcfs and checked_dcfs, " +
+            "or drop sanitized; see " +
             "test/qemu/qemu_test.bzl, \"qemu_test: sanitized\"",
             sanitized_refusal(
                 "q",
@@ -1293,16 +1290,15 @@ def _direct_fails_impl(ctx):
                 args[2],
                 False,
                 args[3],
-                args[4],
             ),
         )
     asserts.equals(
         env,
         "qemu_test(q): sanitized needs enormous :initramfs; fix: set " +
-        "size = \"enormous\" and drop uml, no_dcfs, checked_dcfs and " +
-        "read_attribution, or drop sanitized; see " +
+        "size = \"enormous\" and drop uml, no_dcfs and checked_dcfs, " +
+        "or drop sanitized; see " +
         "test/qemu/qemu_test.bzl, \"qemu_test: sanitized\"",
-        sanitized_refusal("q", True, False, False, True, False, "enormous"),
+        sanitized_refusal("q", True, False, False, True, "enormous"),
     )
     asserts.equals(env, None, uml_only_refusal("q", False, False))
     asserts.equals(env, None, uml_only_refusal("q", True, True))

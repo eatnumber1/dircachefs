@@ -551,11 +551,9 @@ dcfs/umount_helper_test.cc|ForkHolder|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/umount_helper_test.cc|ForkHolder|status_dropped|1
 dcfs/umount_helper_test.cc|LockDir|concurrency-mt-unsafe|1
 dcfs/umount_helper_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|4
-test/qemu/cost_attribution.cc|CostShardWordFromEnvironment|status_dropped|1
-test/qemu/cost_attribution.cc|DaemonCountsReport|status_dropped|1
-test/qemu/cost_attribution.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
-test/qemu/cost_bpf.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
-test/qemu/cost_bpf.h|<file scope>|google-runtime-int|14
+test/qemu/cost_line.cc|CostShardWordFromEnvironment|status_dropped|1
+test/qemu/cost_line.cc|DaemonCountsReport|status_dropped|1
+test/qemu/cost_line.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 test/qemu/environment_probe_test.cc|Probe|status_dropped|1
 test/qemu/fake_clock.cc|main|status_dropped|1
 test/qemu/fake_qemu.cc|main|status_dropped|1
@@ -714,13 +712,6 @@ test/qemu/busybox_shell.cc|BusyboxShell::AddCommand|raw_syscall|3
 test/qemu/busybox_shell.cc|BusyboxShell::Create|raw_syscall|5
 test/qemu/busybox_shell.cc|BusyboxShell::WriteFile|raw_syscall|3
 test/qemu/busybox_shell.cc|BusyboxShell::~BusyboxShell|raw_syscall|1
-test/qemu/cost_attribution_main.cc|Attach|raw_syscall|3
-test/qemu/cost_attribution_main.cc|Bpf|raw_syscall|1
-test/qemu/cost_attribution_main.cc|Collect|raw_syscall|1
-test/qemu/cost_attribution_main.cc|Finish|raw_syscall|1
-test/qemu/cost_attribution_main.cc|Run|raw_syscall|2
-test/qemu/cost_attribution_main.cc|StartCollector|raw_syscall|5
-test/qemu/cost_collection_test.cc|TEST|raw_syscall|4
 test/qemu/environment_of_this_process.cc|EnvironmentOfThisProcess|raw_syscall|1
 test/qemu/fake_clock.cc|main|raw_syscall|3
 test/qemu/fake_qemu.cc|AppendArguments|raw_syscall|1

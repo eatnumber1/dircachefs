@@ -199,17 +199,17 @@ TEST(CiTestDriverShardTest, LongTestsAreSpreadOverTheShardsByTheirSeconds) {
 }
 
 // The nightly kernels-nightly job's deal (//test/qemu:kernel_variants.bzl): the
-// 352 (6.12) and 362 (7.3) kernel variants over two shards each. Only the
+// 351 (6.12) and 362 (7.3) kernel variants over two shards each. Only the
 // variants that take 20 s or more on CI, and the long manual ones whose time
 // is assumed, have a row of tools/ci_test_weights.h; the rest are fillers of
 // the default weight. The lists are what the deal gives each shard by those
-// weights (the serial seconds of the shards, by the rows: 9608 s and 9605 s
+// weights (the serial seconds of the shards, by the rows: 9596 s and 9597 s
 // for 6.12, 9647 s and 9644 s for 7.3); dealt by position, 13 of the heavy
 // ones would be shard 0's and the stress_random tests all on one.
-// 6-12 shard 0: 13 heavy, 169 tests in all, 9608 s
+// 6-12 shard 0: 13 heavy, 165 tests in all, 9596 s
 constexpr std::string_view kKernel612Shard0[] = {
     "//dcfs:dir_cache_fs_test_6_12",
-    "//test/qemu:cost_collection_test_6_12",
+    "//test/qemu:fault_ace_b_test_6_12",
     "//test/qemu:fault_ace_mixed_long_test_btrfs_6_12",
     "//test/qemu:fault_ace_mixed_long_test_xfs_6_12",
     "//test/qemu:fault_ace_mixed_test_ext4_6_12",
@@ -222,13 +222,12 @@ constexpr std::string_view kKernel612Shard0[] = {
     "//test/qemu:stress_random_test_btrfs_6_12",
     "//test/qemu:stress_random_test_xfs_6_12",
 };
-// 6-12 shard 1: 28 heavy, 183 tests in all, 9605 s
+// 6-12 shard 1: 27 heavy, 186 tests in all, 9597 s
 constexpr std::string_view kKernel612Shard1[] = {
     "//test/qemu:cthon04_tlock1_ext4_nfs3_6_12",
     "//test/qemu:cthon04_tlock1_ext4_nfs4_6_12",
     "//test/qemu:deployment_systemd_test_6_12",
     "//test/qemu:fault_ace_a_test_6_12",
-    "//test/qemu:fault_ace_b_test_6_12",
     "//test/qemu:fault_ace_mixed_long_test_ext4_6_12",
     "//test/qemu:fault_ace_mixed_test_btrfs_6_12",
     "//test/qemu:fault_power_kill_test_btrfs_6_12",
@@ -254,8 +253,8 @@ constexpr std::string_view kKernel612Shard1[] = {
     "//test/qemu:sysrq_spin_test_6_12",
 };
 constexpr int kKernel612Fillers = 311;
-constexpr size_t kKernel612Shard0Size = 169;
-constexpr size_t kKernel612Shard1Size = 183;
+constexpr size_t kKernel612Shard0Size = 165;
+constexpr size_t kKernel612Shard1Size = 186;
 // 7-3 shard 0: 13 heavy, 177 tests in all, 9647 s
 constexpr std::string_view kKernel73Shard0[] = {
     "//dcfs:dir_cache_fs_test_latest",

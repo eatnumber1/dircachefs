@@ -438,16 +438,14 @@ def uml_refusal(
         kill_on,
         rootfs,
         env,
-        flight_recorder,
-        cost_attribution):
+        flight_recorder):
     """Why qemu_cc_test(name, uml = True, ...) refuses this call, or None.
 
     What uml_runner.cc does not carry into the guest or the run: the guest
     has one CPU and no virtio-serial port, the runner has no --kill-on and
     no rootfs disk, the test's `env` is that of the QEMU target (and the
     runner honours none of it), the kernel command-line word of
-    `flight_recorder` never reaches UML, and the cost attribution needs
-    kprobes, which UML has none of.
+    `flight_recorder` never reaches UML.
 
     `modules` is not refused: the guest has none, and every module of the
     bundle is a `module_<name>` row of test_needs.txt, which the runner checks
@@ -462,7 +460,6 @@ def uml_refusal(
         ("rootfs", rootfs),
         ("env", env),
         ("flight_recorder", flight_recorder),
-        ("cost_attribution", cost_attribution),
     ]:
         if given:
             return refusal(
@@ -832,7 +829,6 @@ def uml_qemu_test_refusal(
         boots,
         ram_disks,
         systemd_image,
-        read_attribution,
         cmdline,
         disks):
     """Why qemu_test(name, uml = True, ...) refuses this call, or None.
@@ -840,7 +836,7 @@ def uml_qemu_test_refusal(
     What uml_runner.cc does not carry into a shell-driven guest: the guest
     has one CPU (and so no `smp` need), the runner does not expect a kernel
     failure, cut the power, boot twice, hold the disks in RAM, boot a systemd
-    image or make the read attribution of the checking build, it names no SCSI
+    image, it names no SCSI
     disk (ubd disks only), and a command line with a quote would split the
     words it passes to the guest.
     """
@@ -852,7 +848,6 @@ def uml_qemu_test_refusal(
         ("boots > 1", boots > 1),
         ("ram_disks", ram_disks),
         ("systemd_image", systemd_image),
-        ("read_attribution", read_attribution),
         ("a cmdline with a quote", "'" in cmdline),
         ("SCSI disks", [d for d in disks if d[0].startswith("sd")]),
     ]:
@@ -1123,17 +1118,16 @@ def sanitized_refusal(
         uml,
         no_dcfs,
         checked_dcfs,
-        read_attribution,
         size):
     """Why qemu_test(name, sanitized = True, ...) refuses this call, or None."""
     if sanitized and (
-        uml or no_dcfs or checked_dcfs or read_attribution or
+        uml or no_dcfs or checked_dcfs or
         size != "enormous"
     ):
         return refusal(
             "qemu_test(%s): sanitized needs enormous :initramfs" % name,
-            "set size = \"enormous\" and drop uml, no_dcfs, checked_dcfs " +
-            "and read_attribution, or drop sanitized",
+            "set size = \"enormous\" and drop uml, no_dcfs and " +
+            "checked_dcfs, or drop sanitized",
             "test/qemu/qemu_test.bzl, \"qemu_test: sanitized\"",
         )
     return None
