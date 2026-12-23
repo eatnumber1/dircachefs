@@ -1700,36 +1700,6 @@ py_test(
     deps = ["//tools/diff_coverage:diff_coverage_lib"],
 )
 
-# Deals the suite's test targets out to CI shards (it was a bash script).
-cc_binary(
-    name = "shard",
-    testonly = True,
-    srcs = ["shard.cc"],
-    deps = [
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-    ],
-)
-
-# Self-check of :shard (step 7.4b): a partition, stable, size-balanced.
-cc_test(
-    name = "shard_test",
-    size = "small",
-    srcs = ["shard_test.cc"],
-    data = [":shard"],
-    env = {"SHARD": "$(rootpath :shard)"},
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        "//dcfs:status",
-        "//dcfs/testonly:assert_ok_and_assign",
-        ":script_test",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # The untagged targets that depend on the static analyzer's library: CI's
 # driver and the history gate refuse them with this one search.
 cc_library(
