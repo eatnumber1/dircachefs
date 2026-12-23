@@ -1,0 +1,21 @@
+# The guest tests that have no variant on a series kernel: each row is
+# `LABEL | KERNEL`, the test and the kernel it does not run on, and its reason
+# (the kernel change behind it) is in test/qemu/kernel_variants.bzl's NOT_ON.
+# //test/qemu:kernel_not_on_test keeps this list equal to NOT_ON. A test leaves
+# it by being fixed or by the kernel getting the change; a test that cannot run
+# on a kernel yet does not join it without a `Grows:` trailer.
+# shrink-only: lines
+
+//test/qemu:casefold_tune_oops_test | 6_12
+//test/qemu:deployment_systemd_test | 6_12
+//test/qemu:fault_recover_btrfs_unpinned_test | 6_12
+//test/qemu:idle_short_test_btrfs | 6_12
+//test/qemu:lifecycle_test | 6_12
+//test/qemu:nfs_backing_test | 6_12
+//test/qemu:readonly_test_btrfs | 6_12
+//test/qemu:rename_diff_test_btrfs | 6_12
+//test/qemu:spinup_ratchet_btrfs_lazytime_test | 6_12
+//test/qemu:spinup_ratchet_btrfs_noatime_test | 6_12
+//test/qemu:spinup_ratchet_btrfs_relatime_test | 6_12
+//test/qemu:sync_point_cost_test | latest
+//test/qemu:unbound_subvolume_idle_test | 6_12

@@ -1240,3 +1240,151 @@ def guest_margin_kind_refusal(name, kind):
         "teach guest_margin_test to read the new kind",
         "test/qemu/README.md, \"Guest image margin\"",
     )
+
+def kernel_series_refusal(name, off):
+    """Why kernel_series = `off` of the test `name` is refused, or None."""
+    if off != None and (type(off) != "string" or not off):
+        return refusal(
+            "%s: kernel_series is %s" % (
+                name,
+                "empty" if off == "" else str(off),
+            ),
+            "give the reason the test has no variants on the other " +
+            "kernels, or delete kernel_series",
+            "test/qemu/kernel_variants.bzl",
+        )
+    return None
+
+def kernel_tables_refusal(package, rules, push, not_on, kernels, push_tag):
+    """Why the tables of kernel_variants.bzl name something the package lacks.
+
+    manual_guest_tests_suite calls it last in a package, with its rules, so
+    that an entry cannot go stale. A push entry is a variant that exists,
+    carries the push tag and can be run by it: ci_test_driver --tag=TAG
+    --include-manual leaves out a test tagged llvm_static_analyzer.
+
+    Args:
+        package: the package being loaded.
+        rules: its rules, name -> tags.
+        push: the PUSH table (label -> kernel -> reason).
+        not_on: the NOT_ON table, of the same shape.
+        kernels: the names of the variant kernels.
+        push_tag: the tag of the push set.
+
+    Returns:
+        The refusal of the first entry in error, or None.
+    """
+    names = rules.keys()
+    why = {
+        "PUSH": "say in the entry why the test is on that kernel in every push",
+        "NOT_ON": "name the kernel and the change behind it, or the reason " +
+                  "the test cannot run there",
+    }
+    for table_name, table in [("PUSH", push), ("NOT_ON", not_on)]:
+        for label, entries in table.items():
+            if not label.startswith("//%s:" % package):
+                continue
+            base = label.split(":")[1]
+            if base not in names:
+                return refusal(
+                    "%s names %s, which is not a test declared in package %s" %
+                    (table_name, label, package),
+                    "name a declared test, or delete the entry",
+                    "test/qemu/kernel_variants.bzl",
+                )
+            for kernel, reason in entries.items():
+                if kernel not in kernels:
+                    return refusal(
+                        ("%s names kernel %s of %s, which is not a variant " +
+                         "kernel (%s)") % (
+                            table_name,
+                            kernel,
+                            label,
+                            ", ".join(kernels),
+                        ),
+                        "use one of them, or delete the entry",
+                        "test/qemu/kernel_variants.bzl",
+                    )
+                if not reason:
+                    return refusal(
+                        "%s gives %s on %s no reason" %
+                        (table_name, label, kernel),
+                        why[table_name],
+                        "test/qemu/kernel_variants.bzl",
+                    )
+                if table_name == "PUSH" and kernel in not_on.get(label, {}):
+                    return refusal(
+                        "%s is on kernel %s in PUSH and in NOT_ON" %
+                        (label, kernel),
+                        "delete one of the entries",
+                        "test/qemu/kernel_variants.bzl",
+                    )
+                if table_name == "PUSH" and base + "_" + kernel not in names:
+                    return refusal(
+                        "PUSH has %s on %s, but the package declares no %s_%s" %
+                        (label, kernel, base, kernel),
+                        "remove the entry, or declare the test with the " +
+                        "default kernel and no kernel_series",
+                        "test/qemu/kernel_variants.bzl",
+                    )
+                if table_name == "PUSH":
+                    tags = rules[base + "_" + kernel]
+                    if push_tag not in tags:
+                        return refusal(
+                            "PUSH has %s on %s, but %s_%s lacks the tag %s" %
+                            (label, kernel, base, kernel, push_tag),
+                            "declare the variant from the PUSH table, so " +
+                            "that it carries the tag CI selects it by",
+                            "test/qemu/kernel_variants.bzl",
+                        )
+                    if "llvm_static_analyzer" in tags:
+                        return refusal(
+                            "PUSH has %s on %s, but %s_%s is tagged " %
+                            (label, kernel, base, kernel) +
+                            "llvm_static_analyzer, which ci_test_driver " +
+                            "never runs by another tag",
+                            "remove the entry",
+                            "test/qemu/kernel_variants.bzl",
+                        )
+    return None
+
+def kernel_missing_refusal(
+        package,
+        rules,
+        not_on,
+        kernels,
+        default_tag,
+        off_tag):
+    """Why a guest test of the package is on the default kernel alone, or None.
+
+    manual_guest_tests_suite calls it last in a package: a test tagged with
+    the default kernel has a variant on each other kernel, or the opt-out
+    marker, or an entry in NOT_ON for the kernel.
+
+    Args:
+        package: the package being loaded.
+        rules: its rules, name -> tags.
+        not_on: the NOT_ON table.
+        kernels: the names of the variant kernels.
+        default_tag: the tag of a test on the default kernel.
+        off_tag: the tag of a test that gave a reason for having no variants.
+
+    Returns:
+        The refusal for the first test that lacks one, or None.
+    """
+    for name, tags in rules.items():
+        if default_tag not in tags or off_tag in tags:
+            continue
+        label = "//%s:%s" % (package, name)
+        for kernel in kernels:
+            if kernel in not_on.get(label, {}) or name + "_" + kernel in rules:
+                continue
+            return refusal(
+                "%s is on the default kernel only: it has no %s_%s, no " %
+                (label, name, kernel) +
+                "opt-out and no NOT_ON entry",
+                "declare it by a macro that makes its variants, or give " +
+                "kernel_series the reason it has none",
+                "test/qemu/kernel_variants.bzl",
+            )
+    return None

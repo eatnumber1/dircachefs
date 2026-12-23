@@ -29,6 +29,20 @@ struct NeedRow {
 std::vector<NeedRow> ParseNeedRows(const std::string &text,
                                    std::vector<Refusal> *problems);
 
+// The label of the test that the rule `label` is a kernel variant of, or the
+// label itself if it is none: a rule tagged dcfs-kernel-6-12 or
+// dcfs-kernel-7-3 is its base test, the rule of its name less `_6_12` or
+// `_latest`, on another kernel.
+std::string VariantBaseLabel(const std::string &label, const GuestRule &rule);
+
+// The rows with those of the kernel variants (test/qemu/kernel_variants.bzl)
+// added: a rule tagged dcfs-kernel-6-12 or dcfs-kernel-7-3 is its base test,
+// the rule of its name less `_6_12` or `_latest`, on another kernel, so it has
+// the base's rows, which the file holds once.
+std::vector<NeedRow> WithVariantRows(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    std::vector<NeedRow> rows);
+
 // The hash of a test's name that shards the xfstests lists
 // (guest/xfstests.shard.awk): Java's String.hashCode over the bytes.
 uint32_t NameHash(std::string_view name);
@@ -68,6 +82,23 @@ std::vector<Refusal> NeedVariantProblems(
     const absl::btree_map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels,
     std::string_view family);
+
+// The guest tests tagged for a series kernel (dcfs-kernel-6-12 or
+// dcfs-kernel-7-3, whatever their names) that do not run on it: each has that
+// series' kernel among its inputs, `//test/env:kernel` with the suffix
+// (`_6_12`, `_latest`) of its name's, and no other kernel of the list.
+std::vector<Refusal> KernelTagProblems(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const std::vector<NeedKernel> &kernels);
+
+// The tests that opt out of kernel variants (tagged dcfs-kernel-series-off, by
+// `kernel_series = "reason"`) against the rows of
+// test/qemu/kernel_series_off.txt, the list that only shrinks: a row is a label
+// or a family `PREFIX*`. A test with no row is a problem, so a new opt-out says
+// so in a `Grows:` trailer; so is a row that no test matches.
+std::vector<Refusal> KernelSeriesOffProblems(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    std::string_view text);
 
 // The guest tests of the graph with no row, or only cpus_faster rows: the
 // ones that can run in any environment, since cpus_faster is not a need.

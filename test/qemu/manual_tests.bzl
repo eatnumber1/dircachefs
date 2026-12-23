@@ -16,10 +16,28 @@ that does not or that declares a target after the call.
 """
 
 load(
+    "//test/qemu:kernel_variants.bzl",
+    "DEFAULT_KERNEL_TAG",
+    "KERNEL_TAGS",
+    "NOT_ON",
+    "OFF_TAG",
+    "PUSH",
+    "PUSH_TAG",
+    "VARIANT_KERNELS",
+)
+load(
     "//test/qemu:refusals.bzl",
+    "kernel_missing_refusal",
+    "kernel_tables_refusal",
     "not_daily_names_refusal",
     "not_daily_reason_refusal",
 )
+
+def _on_other_kernel(tags):
+    # Whether a test is a variant on a series kernel: CI selects those by their
+    # kernel's tag (ci_test_driver --tag=T --include-manual), no suite does,
+    # so that losing the tag shows in tools:manual_tests_accounted_test.
+    return [tag for tag in tags if tag in KERNEL_TAGS.values()]
 
 def manual_guest_tests_suite(name, visibility):
     """A manual test_suite of the manual tests declared above this call.
@@ -31,7 +49,29 @@ def manual_guest_tests_suite(name, visibility):
         visibility: its visibility.
     """
     tests = []
-    for rule in native.existing_rules().values():
+    rules = native.existing_rules()
+    tags_of = {name: rule.get("tags", []) for name, rule in rules.items()}
+    refusal = kernel_tables_refusal(
+        native.package_name(),
+        tags_of,
+        PUSH,
+        NOT_ON,
+        VARIANT_KERNELS,
+        PUSH_TAG,
+    )
+    if refusal:
+        fail(refusal)
+    refusal = kernel_missing_refusal(
+        native.package_name(),
+        tags_of,
+        NOT_ON,
+        VARIANT_KERNELS,
+        DEFAULT_KERNEL_TAG,
+        OFF_TAG,
+    )
+    if refusal:
+        fail(refusal)
+    for rule in rules.values():
         is_test = rule["kind"].endswith("_test")
         if is_test and "manual" in rule.get("tags", []):
             tests.append(":" + rule["name"])
@@ -58,7 +98,8 @@ def postsubmit_tests_suite(name):
     for rule in native.existing_rules().values():
         tags = rule.get("tags", [])
         is_test = rule["kind"].endswith("_test")
-        if is_test and "manual" in tags and "postsubmit" in tags:
+        postsubmit = "manual" in tags and "postsubmit" in tags
+        if is_test and postsubmit and not _on_other_kernel(tags):
             tests.append(":" + rule["name"])
     native.test_suite(
         name = name,
@@ -73,8 +114,10 @@ def daily_manual_tests_suite(name, not_daily, suites = []):
     are tagged `postsubmit` (postsubmit_tests_suite runs those), and the rest
     ran nowhere (row F1525: three of them were red for weeks, unseen). This
     is the rest, less `not_daily`:
-    one label for a daily run. Put it just above the manual_guest_tests_suite
-    call: it reads the targets of the package so far.
+    one label for a daily run. A variant on a series kernel is in neither
+    this suite nor the postsubmit one: CI selects it by its kernel's tag.
+    Put it just above the manual_guest_tests_suite call: it reads the
+    targets of the package so far.
 
     Args:
         name: the suite's name.
@@ -93,7 +136,7 @@ def daily_manual_tests_suite(name, not_daily, suites = []):
         tags = rule.get("tags", [])
         if not rule["kind"].endswith("_test") or "manual" not in tags:
             continue
-        if "postsubmit" in tags:
+        if "postsubmit" in tags or _on_other_kernel(tags):
             continue
         if rule["name"] in left:
             if not left.pop(rule["name"]):

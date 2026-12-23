@@ -12,8 +12,10 @@
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "tools/guest_test_graph.h"
@@ -52,6 +54,44 @@ std::vector<NeedRow> ParseNeedRows(const std::string &text,
                     .need = fields[1],
                     .evidence = fields[2]});
   }
+  return rows;
+}
+
+namespace {
+
+// The tag test/qemu/kernel_variants.bzl gives the variants of a kernel, and
+// the suffix of their names (and of the kernel's label).
+constexpr std::pair<std::string_view, std::string_view> kVariants[] = {
+    {"dcfs-kernel-6-12", "_6_12"}, {"dcfs-kernel-7-3", "_latest"}};
+
+}  // namespace
+
+std::string VariantBaseLabel(const std::string &label, const GuestRule &rule) {
+  for (const auto &[tag, suffix] : kVariants) {
+    if (absl::c_linear_search(rule.tags, tag) &&
+        absl::EndsWith(label, suffix)) {
+      return label.substr(0, label.size() - suffix.size());
+    }
+  }
+  return label;
+}
+
+std::vector<NeedRow> WithVariantRows(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    std::vector<NeedRow> rows) {
+  std::vector<NeedRow> inherited;
+  for (const auto &[label, rule] : rules) {
+    std::string base = VariantBaseLabel(label, rule);
+    if (base == label) continue;
+    for (const NeedRow &row : rows) {
+      if (row.label == base) {
+        NeedRow copy = row;
+        copy.label = label;
+        inherited.push_back(std::move(copy));
+      }
+    }
+  }
+  rows.insert(rows.end(), inherited.begin(), inherited.end());
   return rows;
 }
 
@@ -275,6 +315,106 @@ std::vector<Refusal> NeedVariantProblems(
     std::vector<Refusal> problems_of_kernel;
     if (&KernelOf(label, rule, kernels, problems_of_kernel) != &first) continue;
     MissingVariants(label, rules, kernels, needs, problems);
+  }
+  return problems;
+}
+
+namespace {
+
+// The labels of the kernels among the inputs of `rule`.
+std::vector<std::string> KernelsNamed(const GuestRule &rule,
+                                      const std::vector<NeedKernel> &kernels) {
+  std::vector<std::string> named;
+  for (const NeedKernel &kernel : kernels) {
+    if (absl::c_linear_search(rule.inputs, kernel.label)) {
+      named.push_back(kernel.label);
+    }
+  }
+  return named;
+}
+
+// The rows of a kernel_series_off.txt: the lines that are no comment.
+std::vector<std::string> ListRows(std::string_view text) {
+  std::vector<std::string> rows;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    if (!line.empty() && line.front() != '#') rows.emplace_back(line);
+  }
+  return rows;
+}
+
+// Whether the row, a label or a family `PREFIX*`, names the label.
+bool RowMatches(std::string_view row, std::string_view label) {
+  return absl::ConsumeSuffix(&row, "*") ? absl::StartsWith(label, row)
+                                        : label == row;
+}
+
+// The rows of `rows` that match `label`.
+std::vector<std::string> RowsOf(const std::vector<std::string> &rows,
+                                std::string_view label) {
+  std::vector<std::string> matching;
+  for (const std::string &row : rows) {
+    if (RowMatches(row, label)) matching.push_back(row);
+  }
+  return matching;
+}
+
+}  // namespace
+
+std::vector<Refusal> KernelTagProblems(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const std::vector<NeedKernel> &kernels) {
+  std::vector<Refusal> problems;
+  for (const auto &[label, rule] : rules) {
+    if (!IsGuestTest(rule) || IsUmlGuestTest(rule)) continue;
+    for (const auto &[tag, suffix] : kVariants) {
+      if (!absl::c_linear_search(rule.tags, tag)) continue;
+      std::string want = absl::StrCat("//test/env:kernel", suffix);
+      std::vector<std::string> named = KernelsNamed(rule, kernels);
+      if (named != std::vector<std::string>{want}) {
+        problems.emplace_back(
+            Phrase("test ", label, " is tagged ", tag,
+                   " but names the "
+                   "kernels [",
+                   absl::StrJoin(named, ", "), "], not ", want, " alone"),
+            Phrase("give it ", want,
+                   " as its kernel and no other, or drop "
+                   "the tag"),
+            Rule("test/qemu/kernel_variants.bzl"));
+      }
+    }
+  }
+  return problems;
+}
+
+std::vector<Refusal> KernelSeriesOffProblems(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    std::string_view text) {
+  constexpr std::string_view kOffTag = "dcfs-kernel-series-off";
+  std::vector<std::string> rows = ListRows(text);
+  std::vector<Refusal> problems;
+  absl::btree_set<std::string> used;
+  for (const auto &[label, rule] : rules) {
+    if (!absl::c_linear_search(rule.tags, kOffTag)) continue;
+    std::vector<std::string> listed = RowsOf(rows, label);
+    used.insert(listed.begin(), listed.end());
+    if (listed.empty()) {
+      problems.emplace_back(
+          Phrase("test ", label,
+                 " opts out of its variants on the series "
+                 "kernels (kernel_series) and is no row of "
+                 "test/qemu/kernel_series_off.txt"),
+          Phrase("give the test its variants, or add the row to the file "
+                 "with a `Grows:` trailer that says why it has none"),
+          Rule("test/qemu/kernel_series_off.txt"));
+    }
+  }
+  for (const std::string &row : rows) {
+    if (used.contains(row)) continue;
+    problems.emplace_back(
+        Phrase("test/qemu/kernel_series_off.txt has the row ", row,
+               ", which matches no test that opts out of its variants"),
+        Phrase("delete the row"), Rule("test/qemu/kernel_series_off.txt"));
   }
   return problems;
 }

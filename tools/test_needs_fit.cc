@@ -53,7 +53,8 @@ int main(int argc, char **argv) {
   if (!graph || !needs) return 1;
   auto rules = dcfs::ReadGuestGraph(*graph);
   std::vector<dcfs::Refusal> problems;
-  auto rows = dcfs::ParseNeedRows(*needs, &problems);
+  auto rows =
+      dcfs::WithVariantRows(rules, dcfs::ParseNeedRows(*needs, &problems));
   std::cerr << dcfs::Report(problems);
   if (!problems.empty()) return 1;
   std::ofstream out(argv[kOutputArgument]);

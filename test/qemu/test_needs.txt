@@ -256,6 +256,7 @@
 //test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsd | the modules bundle has nfsd
 //test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:cthon04_tlock1_ext4_nfs4 | nfs_server | the modules bundle has nfsd
+//test/qemu:deployment_systemd_test | drop_caches_evicts_btrfs_metadata | guest/deployment_systemd.cc:928 expects a cold listing of the btrfs pool to read sectors after the drop (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:deployment_systemd_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:deployment_systemd_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:deployment_systemd_test | module_nfsv4 | the modules bundle has nfsv4
@@ -356,6 +357,7 @@
 //test/qemu:fault_power_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_power_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:fault_power_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_recover_btrfs_unpinned_test | drop_caches_evicts_btrfs_metadata | guest/fault_recover.sh:120 drops the caches so that the failing reads are met; btrfs keeps its metadata before 3649833a58b6 (Linux 6.16), so no read reaches the device on 6.12
 //test/qemu:fault_recover_btrfs_unpinned_test | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
 //test/qemu:fault_recover_btrfs_unpinned_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_recover_btrfs_unpinned_test | module_dm_flakey | the modules bundle has dm_flakey
@@ -393,6 +395,7 @@
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:idle_long_test_uml | io_counters | guest/idle.sh:141 reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_short_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/idle.sh:208 expects a cold direct read of the backing directory to move the read counter (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:idle_short_test_btrfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:idle_short_test_ext4 | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
@@ -664,6 +667,7 @@
 //test/qemu:ram_disks_test | module_loop | the modules bundle has loop
 //test/qemu:ram_disks_test | module_xfs | the modules bundle has xfs
 //test/qemu:ram_disks_test | virtio_disk_names | guest/ram_disks.sh:73 names a disk by its kernel name in sysfs
+//test/qemu:readonly_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/readonly.sh:205 expects the sectors-read counter to move after the drop (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:readonly_test_btrfs | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
 //test/qemu:readonly_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:readonly_test_ext4 | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
@@ -690,6 +694,7 @@
 //test/qemu:rename_crash_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:rename_crash_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:rename_diff_test | io_counters | guest/rename_diff_test.cc:598 compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:rename_diff_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/rename_diff_test.cc:647 expects a stat after the drop to count as a read of the disk (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:rename_diff_test_btrfs | io_counters | guest/rename_diff_test.cc:598 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:rename_diff_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:rename_diff_test_xfs | io_counters | guest/rename_diff_test.cc:598 compares the cost cgroup's io.stat read count for a verdict
@@ -739,8 +744,6 @@
 //test/qemu:setid_diff_test_xfs_zero | module_xfs | the modules bundle has xfs
 //test/qemu:shutdown_through_dcfs_test_btrfs | cross_memory_attach | the daemon reads the stop's flag with process_vm_readv(2)
 //test/qemu:shutdown_through_dcfs_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:shutdown_through_dcfs_test_btrfs_latest | cross_memory_attach | the daemon reads the stop's flag with process_vm_readv(2)
-//test/qemu:shutdown_through_dcfs_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:shutdown_through_dcfs_test_ext4 | cross_memory_attach | the daemon reads the stop's flag with process_vm_readv(2)
 //test/qemu:shutdown_through_dcfs_test_xfs | cross_memory_attach | the daemon reads the stop's flag with process_vm_readv(2)
 //test/qemu:shutdown_through_dcfs_test_xfs | module_xfs | the modules bundle has xfs
@@ -760,10 +763,13 @@
 //test/qemu:sparse_copy_declined_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:sparse_copy_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:sparse_copy_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:spinup_ratchet_btrfs_lazytime_test | drop_caches_evicts_btrfs_metadata | guest/spinup_ratchet_test.cc:711 refuses a platform whose counters see no cold inode read (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:spinup_ratchet_btrfs_lazytime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
 //test/qemu:spinup_ratchet_btrfs_lazytime_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:spinup_ratchet_btrfs_noatime_test | drop_caches_evicts_btrfs_metadata | guest/spinup_ratchet_test.cc:711 refuses a platform whose counters see no cold inode read (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:spinup_ratchet_btrfs_noatime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
 //test/qemu:spinup_ratchet_btrfs_noatime_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:spinup_ratchet_btrfs_relatime_test | drop_caches_evicts_btrfs_metadata | guest/spinup_ratchet_test.cc:711 refuses a platform whose counters see no cold inode read (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:spinup_ratchet_btrfs_relatime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
 //test/qemu:spinup_ratchet_btrfs_relatime_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:spinup_ratchet_ext4_lazytime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file

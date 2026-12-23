@@ -10,6 +10,7 @@ the distinct archives, from small actions, never the guests.
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:kernel_variants.bzl", "KERNEL_TAGS")
 load(
     "//test/qemu:refusals.bzl",
     "guest_margin_kind_refusal",
@@ -102,6 +103,10 @@ def guest_margin_test(name, floor_mb, pins):
     archives = {}
     for rule_name, rule in native.existing_rules().items():
         if "e2e" not in rule["tags"]:
+            continue
+
+        # A kernel variant boots its base's image and archives: no row.
+        if [t for t in rule["tags"] if t in KERNEL_TAGS.values()]:
             continue
         if rule["kind"] == "_host_sh_test":
             args = str(rule["args"])

@@ -3,6 +3,7 @@
 // names runs nowhere (row F1525: three were red for weeks, unseen). Each
 // manual test of the graph is in a daily suite (the postsubmit suite is one),
 // or has a row of tools/manual_run_by.txt that names what runs it.
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -72,6 +73,56 @@ bool CiNames(std::string_view ci, std::string_view label) {
   return false;
 }
 
+// Whether `line` has the flag `flag` as a word of its own.
+bool HasFlag(std::string_view line, std::string_view flag) {
+  for (std::size_t at = line.find(flag); at != std::string_view::npos;
+       at = line.find(flag, at + 1)) {
+    std::size_t end = at + flag.size();
+    bool starts = at == 0 || absl::ascii_isspace(line[at - 1]) ||
+                  absl::StrContains("'\"", line[at - 1]);
+    bool ends = end == line.size() || absl::ascii_isspace(line[end]) ||
+                absl::StrContains("'\"", line[end]);
+    if (starts && ends) return true;
+  }
+  return false;
+}
+
+// The whole tag of each `--tag=T` in `line`.
+std::vector<std::string_view> TagsOf(std::string_view line) {
+  constexpr std::string_view kLead = "--tag=";
+  std::vector<std::string_view> tags;
+  for (std::size_t at = line.find(kLead); at != std::string_view::npos;
+       at = line.find(kLead, at + 1)) {
+    std::size_t end = at + kLead.size();
+    while (end < line.size() && (absl::ascii_isalnum(line[end]) ||
+                                 absl::StrContains("_/:.-", line[end]))) {
+      ++end;
+    }
+    std::string_view tag =
+        line.substr(at + kLead.size(), end - at - kLead.size());
+    if (!tag.empty()) tags.push_back(tag);
+  }
+  return tags;
+}
+
+// Whether a line of the workflow that is not a comment has `--tag=T`, the
+// whole tag, for a tag T of the rule, and `--include-manual`: the job runs
+// every manual test with the tag (ci_test_driver --tag=T --include-manual,
+// which without the flag leaves a manual test out).
+bool CiSelects(std::string_view ci, const GuestRule &rule) {
+  for (std::string_view line : absl::StrSplit(ci, '\n')) {
+    line = absl::StripLeadingAsciiWhitespace(line);
+    if (line.empty() || line.front() == '#') continue;
+    if (!HasFlag(line, "--include-manual")) continue;
+    if (absl::c_any_of(TagsOf(line), [&](std::string_view tag) {
+          return HasTag(rule, tag);
+        })) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // The labels that the daily suites hold, the suites they hold included.
 absl::btree_set<std::string> DailyTests(
     const absl::btree_map<std::string, GuestRule> &rules,
@@ -98,8 +149,8 @@ absl::btree_set<std::string> DailyTests(
 // in a daily suite (which holds the postsubmit suite). The `postsubmit` tag
 // alone is no run: a package's postsubmit_tests_suite is what names the test.
 bool Runs(const absl::btree_set<std::string> &daily, const std::string &label,
-          const GuestRule &rule) {
-  return !IsManualTest(rule) || daily.contains(label);
+          const GuestRule &rule, std::string_view ci) {
+  return !IsManualTest(rule) || daily.contains(label) || CiSelects(ci, rule);
 }
 
 // What is wrong with the row of `label`, or "".
@@ -109,7 +160,7 @@ std::string RowProblem(const absl::btree_map<std::string, GuestRule> &rules,
                        std::string_view ci) {
   auto test = rules.find(label);
   if (test == rules.end() || !IsManualTest(test->second) ||
-      Runs(daily, label, test->second)) {
+      Runs(daily, label, test->second, ci)) {
     return absl::StrCat(label,
                         " is not a manual test that runs nowhere else; fix: "
                         "delete the row");
@@ -122,7 +173,7 @@ std::string RowProblem(const absl::btree_map<std::string, GuestRule> &rules,
   auto user = rules.find(runner);
   bool is_test =
       user != rules.end() && absl::EndsWith(user->second.kind, "_test");
-  if (is_test && Runs(daily, runner, user->second)) return "";
+  if (is_test && Runs(daily, runner, user->second, ci)) return "";
   return absl::StrCat(label, " is run by ", runner,
                       ", which is not a test of the graph that runs");
 }
@@ -136,7 +187,7 @@ std::vector<std::string> Problems(
   absl::btree_set<std::string> daily = DailyTests(rules, roots);
   std::vector<std::string> problems;
   for (const auto &[label, rule] : rules) {
-    if (!IsManualTest(rule) || Runs(daily, label, rule) ||
+    if (!IsManualTest(rule) || Runs(daily, label, rule, ci) ||
         rows.contains(label)) {
       continue;
     }
@@ -232,6 +283,36 @@ TEST(ManualTestsAccountedTest, ACiRowNeedsTheWorkflowToNameTheTest) {
   EXPECT_THAT(Check(rules, rows, "run //t:a_test"), IsEmpty());
   EXPECT_THAT(Check(rules, rows, "nothing"),
               ElementsAre(::testing::HasSubstr("is not named in")));
+}
+
+// A CI job that selects a tag (`ci_test_driver --tag=T --include-manual`) runs
+// every manual test that carries it, as the weekly job of the kernel variants
+// runs those of dcfs-kernel-6-12 and dcfs-kernel-7-3: no row for each.
+TEST(ManualTestsAccountedTest, ATagACiJobSelectsRunsTheTestsThatCarryIt) {
+  absl::btree_map<std::string, GuestRule> rules = {
+      {"//t:a_test", Rule("cc_test", {"manual", "dcfs-kernel-6-12"})},
+      {"//t:b_test", Rule("cc_test", {"manual", "other"})}};
+  EXPECT_THAT(
+      Check(rules, {}, "run: driver --tag=dcfs-kernel-6-12 --include-manual\n"),
+      ElementsAre(::testing::HasSubstr("//t:b_test is manual")));
+  EXPECT_THAT(
+      Check(rules, {},
+            "run: driver --include-manual --tag=dcfs-kernel-6-12 --x\n"),
+      ElementsAre(::testing::HasSubstr("//t:b_test is manual")));
+  // Without --include-manual the driver leaves a manual test out.
+  EXPECT_THAT(Check(rules, {}, "run: driver --tag=dcfs-kernel-6-12\n"),
+              ElementsAre(::testing::HasSubstr("//t:a_test is manual"),
+                          ::testing::HasSubstr("//t:b_test is manual")));
+  EXPECT_THAT(Check(rules, {},
+                    "run: driver --tag=dcfs-kernel-6-12 --include-manual-x\n"),
+              ElementsAre(::testing::HasSubstr("//t:a_test is manual"),
+                          ::testing::HasSubstr("//t:b_test is manual")));
+  EXPECT_THAT(Check(rules, {}, "  # driver --tag=dcfs-kernel-6-12\n"),
+              ElementsAre(::testing::HasSubstr("//t:a_test is manual"),
+                          ::testing::HasSubstr("//t:b_test is manual")));
+  EXPECT_THAT(Check(rules, {}, "run: driver --tag=dcfs-kernel-6-123\n"),
+              ElementsAre(::testing::HasSubstr("//t:a_test is manual"),
+                          ::testing::HasSubstr("//t:b_test is manual")));
 }
 
 TEST(ManualTestsAccountedTest, ACommentInTheWorkflowIsNoRun) {

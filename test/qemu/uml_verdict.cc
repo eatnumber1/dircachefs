@@ -16,15 +16,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -278,7 +278,7 @@ std::string UmlMissingOption(
 
 std::string NeedsRefusal(std::string_view label, std::string_view needs_text,
                          std::string_view provides_text) {
-  std::set<std::string> provided;
+  absl::btree_set<std::string> provided;
   for (const auto &row : Rows(provides_text)) provided.insert(row[0]);
   std::string refusal;
   for (const auto &row : Rows(needs_text)) {
@@ -548,7 +548,7 @@ RequestFields ReadRequest(const std::string &line) {
 // each disk and kind, in the order each first appears.
 std::vector<std::string> RequestRows(const std::vector<std::string> &requests) {
   std::vector<std::string> names;
-  std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> totals;
+  absl::btree_map<std::string, std::pair<std::uint64_t, std::uint64_t>> totals;
   for (const std::string &line : requests) {
     if (!absl::StartsWith(line, "TT-REQ ")) continue;
     RequestFields fields = ReadRequest(line);
@@ -577,7 +577,7 @@ std::string RowKey(std::string_view row) {
 // The rows of an expectation file by the build column ("plain", "cost" or
 // "max"), each "step | metric | value", or why the file cannot be read
 // (`problem`).
-using ExpectedByBuild = std::map<std::string, std::vector<std::string>>;
+using ExpectedByBuild = absl::btree_map<std::string, std::vector<std::string>>;
 
 // Whether a max row of `step` and `metric` bounds a disk's requests of a
 // kind: "diskN-read", "diskN-write" or "diskN-flush", metric "requests".
@@ -593,7 +593,7 @@ ExpectedByBuild ExpectedRows(std::string_view file_name,
                              std::string_view file_text, std::string *problem) {
   constexpr std::size_t kFields = 4;
   ExpectedByBuild rows;
-  std::map<std::string, int> seen;
+  absl::btree_map<std::string, int> seen;
   int number = 0;
   for (std::string_view line : absl::StrSplit(file_text, '\n')) {
     ++number;
@@ -640,9 +640,9 @@ std::string DifferingLines(std::string_view build,
                            const std::vector<std::string> &expected,
                            const std::vector<std::string> &measured,
                            int *differing) {
-  std::map<std::string, std::string> wanted;
+  absl::btree_map<std::string, std::string> wanted;
   for (const std::string &row : expected) wanted[RowKey(row)] = row;
-  std::map<std::string, std::string> got;
+  absl::btree_map<std::string, std::string> got;
   for (const std::string &row : measured) got[RowKey(row)] = row;
   std::string lines;
   for (const std::string &row : expected) {
@@ -714,7 +714,7 @@ bool DiskIsMeasured(std::string_view step,
 // and its `bound` and the measured `value`. A kind of request a measured disk
 // made none of is 0.
 std::string BoundNote(const std::string &row,
-                      const std::map<std::string, std::string> &got,
+                      const absl::btree_map<std::string, std::string> &got,
                       const std::vector<std::string> &measured,
                       std::uint64_t *bound, std::uint64_t *value) {
   std::string key = RowKey(row);
@@ -741,7 +741,7 @@ std::string BoundNote(const std::string &row,
 std::string BoundLines(const std::vector<std::string> &bounds,
                        const std::vector<std::string> &measured,
                        bool offer_lower, int *exceeded) {
-  std::map<std::string, std::string> got;
+  absl::btree_map<std::string, std::string> got;
   for (const std::string &row : measured) got[RowKey(row)] = row;
   std::string lines;
   for (const std::string &row : bounds) {
@@ -772,7 +772,7 @@ constexpr std::string_view kSeeReadme =
 // refusal: one row of the file cannot hold both values.
 std::string RepeatedRowProblem(std::string_view file_name,
                                const std::vector<std::string> &measurements) {
-  std::set<std::string> keys;
+  absl::btree_set<std::string> keys;
   for (const std::string &row : measurements) {
     if (keys.insert(RowKey(row)).second) continue;
     return absl::StrCat(file_name, ": the boot measured '", RowKey(row),

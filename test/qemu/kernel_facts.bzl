@@ -8,12 +8,15 @@ series lacks (6.18's fuse_io_uring) has no variant there: it names the kernels
 it runs on, and tools:test_needs_test refuses a variant on a kernel that lacks
 a need, and a missing variant on one that has them all.
 
-They run in the default gate (russ, 2026-12-21: "Yes, move the whole family"):
-the kernels are pinned tarballs, so a result changes only when the test, its
-helper or a kernel does, and the gate serves a cached pass until then.
+The default kernel's runs in the default gate. The variants on 6.12 and the
+newest kernel are `manual` and tagged `dcfs-kernel-push` beside their
+kernel's tag (facts_variant_tags): CI runs them on every push to main (russ,
+2026-12-22: "run only against 6.18 in normal development, and use CI to
+detect regressions against other kernel versions").
 """
 
 load("//test/env:kernel.bzl", "DEFAULT_KERNEL", "kernel_label")
+load("//test/qemu:kernel_variants.bzl", "facts_variant_tags")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:refusals.bzl", "kernel_skips_refusal")
 
@@ -52,9 +55,17 @@ def kernel_facts_test(
             kwargs.get("expected_skips", {}),
             **expected_skips_by_kernel.get(kernel, {})
         )
+        base_tags = kwargs.get("tags", [])
+        args["tags"] = base_tags + [
+            tag
+            for tag in facts_variant_tags(kernel)
+            if tag not in base_tags
+        ]
         qemu_cc_test(
             name = name if kernel == DEFAULT_KERNEL else name + "_" + kernel,
             kernel = kernel_label(kernel),
+            kernel_series = "a kernel facts test declares its kernels itself " +
+                            "(kernel_facts_test)",
             size = size,
             **args
         )

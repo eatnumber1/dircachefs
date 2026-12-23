@@ -37,6 +37,7 @@ sysroot paths, so the dynamic loader finds them with no rpath surgery.
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
+load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
@@ -137,6 +138,7 @@ def qemu_cc_test(
         expected_skips_asan = {},
         shard_count = None,
         kernel = "//test/env:kernel",
+        kernel_series = None,
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
@@ -314,6 +316,10 @@ def qemu_cc_test(
             compared for the cases the shard ran. An integer of 2 or more;
             not with uml = True (shard_refusal). None
             (the default): one run of every case.
+        kernel_series: None: a test on the default kernel gets its variants
+            on the others (kernel_variants.bzl). Otherwise the reason it
+            has none (a native oracle, a harness self-test that starts no
+            dcfs, a test about one kernel, a test that declares its own).
         kernel: label of the guest kernel (//test/env:kernel, the default,
             or //test/env:kernel_no_nfs for a test that needs a guest with
             no NFS client). With uml = True only the default: the UML target
@@ -520,12 +526,14 @@ def qemu_cc_test(
     # in: the archive of the modules this test declares holds no file
     # (modules.bzl), and names them for the needs check.
     modules_archive = modules_cpio(test_modules(disks, modules, rootfs != None))
-    kernel_data = [kernel, modules_archive]
-    kernel_args = [
-        "--modules",
-        "$(location " + modules_archive + ")",
-        "$(location " + kernel + ")",
-    ]
+    series = plan_kernel_series(
+        name,
+        kernel,
+        tags,
+        kernel_series,
+        native.package_name(),
+    )
+    variants = series["variants"]
 
     # Step 4.4: the Debian QEMU and qboot ROM, passed explicitly --
     # run-qemu.sh does no host lookup of its own.
@@ -600,33 +608,47 @@ def qemu_cc_test(
         rootfs_args = ["--rootfs", "$(location " + rootfs + ")"]
     disk_data = flight_data + rootfs_data
 
+    # The test, then its variants on the other kernels (kernel_variants.bzl):
+    # the same binary and image, another kernel.
     # A time-travel test is UML's alone: it has no QEMU target.
-    if not time_travel:
+    targets = [] if time_travel else [{
+        "name": name,
+        "kernel": kernel,
+        "tags": series["tags"],
+        "target_compatible_with": [],
+        "base": None,
+    }] + [dict(variant, base = name) for variant in variants]
+    for target in targets:
         host_sh_test(
-            name = name,
+            name = target["name"],
             exec_properties = GUEST_TEST_EXEC_PROPERTIES,
             srcs = ["//test/qemu:scripts/run-qemu.sh"],
-            data = kernel_data + qemu_data + disk_data + [
+            data = [target["kernel"], modules_archive] + qemu_data +
+                   disk_data + [
                 ":" + initramfs_out,
             ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
             args = [
                 "--unit",
-            ] + expected_skips_select(expected_skips, expected_skips_asan) + qemu_args + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + kernel_args + [
+            ] + expected_skips_select(expected_skips, expected_skips_asan) + qemu_args + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + [
+                "--modules",
+                "$(location " + modules_archive + ")",
+                "$(location " + target["kernel"] + ")",
                 "$(location :" + initramfs_out + ")",
             ] + disk_args,
             # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.
             tags = [
                 cpu_tag,
                 "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
-            ] + smp_tags + tags,
+            ] + smp_tags + target["tags"],
             env = dict(
                 env,
                 DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)",
                 **dict(block_env, **dict(hang_env, **deadlock_env))
             ),
             size = size,
-            timeout = guest_timeout(name),
+            timeout = guest_timeout(target["name"], target["base"]),
             shard_count = shard_count,
+            target_compatible_with = target["target_compatible_with"],
         )
 
     if uml:

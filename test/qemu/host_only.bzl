@@ -83,3 +83,12 @@ NOT_COVERAGE_COMPATIBLE = select({
     "//test/qemu:coverage_ubsan_build": ["@platforms//:incompatible"],
     "//conditions:default": [],
 })
+
+# A guest test that runs in the plain build only: the kernel variants of
+# kernel_variants.bzl, which boot another kernel to see what differs there. A
+# sanitizer or coverage build finds what it finds in dcfs on the default
+# kernel, so the variants are incompatible with all of them.
+PLAIN_ONLY_COMPATIBLE = select({
+    "//test/qemu:plain_build": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})

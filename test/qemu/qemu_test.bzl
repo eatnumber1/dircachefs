@@ -13,8 +13,10 @@ test/qemu/guest/init for the guest side.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
+load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
 load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
 load("//test/qemu:guest_helpers.bzl", "RARE_GUEST_HELPERS", "guest_helpers")
@@ -683,11 +685,24 @@ def qemu_test(
         uml_boots = 1,
         uml_sanitizers = False,
         uml_expect = None,
-        sanitized = False):
+        sanitized = False,
+        kernel = "//test/env:kernel",
+        kernel_series = None,
+        kernel_release = False):
     """Declares a QEMU end-to-end test.
 
     Args:
         name: the test target's name.
+        kernel: label of the guest kernel (//test/env:kernel, the default).
+        kernel_series: None: a test on the default kernel gets its variants
+            on the others (kernel_variants.bzl). Otherwise the reason it has
+            none (a native oracle, a harness self-test that starts no dcfs, a
+            test about one kernel, an expensive family the CI owner sizes).
+        kernel_release: whether the guest is told the release of the kernel
+            its target boots, as the command line word dcfs_kernel_release=
+            (test/env/kernel.bzl's KERNEL_RELEASES: the base test's on the
+            default kernel, each variant's on its own), for a script that
+            compares `uname -r` to it (boot.sh).
         guest_script: label of the guest/*.sh script to run inside the
             guest. The guest gets it, and the scripts it needs, as an archive
             appended to the image (scripts_cpio).
@@ -998,18 +1013,16 @@ def qemu_test(
         systemd_image != None,
         guest_helpers(guest_script_basename),
     )
-    kernel_data = [
-        "//test/env:kernel",
-        modules_archive,
-        scripts_archive,
-    ]
-    kernel_args = [
-        "--modules",
-        "$(location " + modules_archive + ")",
-        "--scripts",
-        "$(location " + scripts_archive + ")",
-        "$(location //test/env:kernel)",
-    ]
+    if no_dcfs and kernel_series == None:
+        kernel_series = "a native oracle run: the guest holds no dcfs"
+    series = plan_kernel_series(
+        name,
+        kernel,
+        tags,
+        kernel_series,
+        native.package_name(),
+    )
+    variants = series["variants"]
 
     # Step 4.4: the Debian QEMU and qboot ROM, passed explicitly --
     # run-qemu.sh does no host lookup of its own. See run-qemu.sh's usage
@@ -1115,32 +1128,56 @@ def qemu_test(
         )
     if not targets["qemu"]:
         return
-    host_sh_test(
-        name = name,
-        exec_properties = GUEST_TEST_EXEC_PROPERTIES,
-        srcs = ["scripts/run-qemu.sh"],
-        data = kernel_data + qemu_data + [
-            initramfs,
-        ] + ([guest_script] if guest_script else []) + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
-        args = qemu_args + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_cmdline + kernel_args + [
-            "$(location " + initramfs + ")",
-            test_word,
-        ] + disk_args,
-        tags = [
-            "e2e",
-        ] + resource_tags + tags + concurrency_tags,
-        env = dict({
-            "DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)",
-        }, **dict(block_size_env, **env)),
-        size = size,
-        timeout = guest_timeout(name),
-        # uml_only: no platform runs the QEMU target, so a by-name run fails at
-        # once ("incompatible") and a wildcard skips it; the UML guest below
-        # keeps the caller's constraints.
-        target_compatible_with = target_compatible_with + (
-            ["@platforms//:incompatible"] if uml_only else []
-        ),
-    )
+    # The test, then its variants on the other kernels (kernel_variants.bzl):
+    # the same image and script, another kernel.
+    kernel_targets = [{
+        "name": name,
+        "kernel": kernel,
+        "tags": series["tags"],
+        "target_compatible_with": [],
+        "base": None,
+        "release": KERNEL_RELEASE,
+    }] + [dict(variant, base = name) for variant in variants]
+    for target in kernel_targets:
+        release_args = []
+        if kernel_release:
+            release_args = ["--cmdline", "dcfs_kernel_release=" + target["release"]]
+        host_sh_test(
+            name = target["name"],
+            exec_properties = GUEST_TEST_EXEC_PROPERTIES,
+            srcs = ["scripts/run-qemu.sh"],
+            data = [
+                target["kernel"],
+                modules_archive,
+                scripts_archive,
+            ] + qemu_data + [
+                initramfs,
+            ] + ([guest_script] if guest_script else []) + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
+            args = qemu_args + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_cmdline + release_args + [
+                "--modules",
+                "$(location " + modules_archive + ")",
+                "--scripts",
+                "$(location " + scripts_archive + ")",
+                "$(location " + target["kernel"] + ")",
+                "$(location " + initramfs + ")",
+                test_word,
+            ] + disk_args,
+            tags = [
+                "e2e",
+            ] + resource_tags + target["tags"] + concurrency_tags,
+            env = dict({
+                "DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)",
+            }, **dict(block_size_env, **env)),
+            size = size,
+            timeout = guest_timeout(target["name"], target["base"]),
+            # uml_only: no platform runs the QEMU target, so a by-name run
+            # fails at once ("incompatible") and a wildcard skips it; the UML
+            # guest below keeps the caller's constraints.
+            target_compatible_with = (
+                target_compatible_with + target["target_compatible_with"] +
+                (["@platforms//:incompatible"] if uml_only else [])
+            ),
+        )
 
 # Step 5.2: dcfs's own README/plan promise ext4, xfs and btrfs, but every
 # e2e test used to hard-code "ext4" in its disks= tuple. qemu_test_matrix

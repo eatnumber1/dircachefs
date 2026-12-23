@@ -44,6 +44,11 @@ def xfstests_shard_of(test_id, shards):
 # (generic/631 and the idmapped-mount tests). The UML kernel has both built in
 # (third_party/linux/uml/needs.config), so both environments give xfstests the
 # same features and one set of expected-outcome lists serves both.
+# The reason an xfstests shard has no variants on the other kernels (qemu_test's
+# kernel_series): they are the expensive tests, and the owner of CI sizes which
+# of them run on which kernel (a native shard also starts no dcfs).
+XFSTESTS_KERNEL_SERIES = "xfstests: expensive, which the owner of CI sizes"
+
 _KERNEL_MODULES = ["loop", "overlay"]
 
 def xfstests_test(
@@ -75,6 +80,7 @@ def xfstests_test(
     """
     qemu_test(
         name = name,
+        kernel_series = kwargs.pop("kernel_series", XFSTESTS_KERNEL_SERIES),
         sanitized = sanitized,
         disks = [("vda", fstype, "1G"), ("vdb", fstype, "1G")],
         cpus = cpus,

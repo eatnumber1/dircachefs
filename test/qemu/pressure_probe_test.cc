@@ -11,13 +11,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -957,7 +957,7 @@ TEST_F(SysrqAtTest, TheStatePrinterIsInAProcessGroupOfItsOwn) {
     int group = 0;
     std::string name;
   };
-  std::map<int, Process> processes;
+  absl::btree_map<int, Process> processes;
   for (std::string_view line : absl::StrSplit(
            ReadFileToString((work_ / "stats").string()).value_or(""), '\n')) {
     size_t open = line.find('(');
@@ -1214,8 +1214,9 @@ class FailedStatusTest : public PressureProbeTest {
   static constexpr std::string_view kRan =
       "[ RUN      ] SysrqHangGuest.Waits\n";
 
-  // The script's KERNEL_FAIL_RE as written (run-qemu.sh exports it): an ERE,
-  // with a "]" first in a bracket expression, which RE2 takes as it is.
+  // The script's KERNEL_FAIL_RE, character for character (run-qemu.sh exports
+  // it; kernel_failure_patterns_test fails if the two differ): an ERE, with a
+  // "]" first in a bracket expression, which RE2 takes as it is.
   static constexpr std::string_view kKernelFailRe =
       "^KERNEL-OOPS:|(^|[] ])(BUG:|Oops[: ]|kernel[[:space:]]BUG[[:space:]]at|"
       "WARNING:[[:space:]](CPU:|([^[:space:]]+:[0-9]+[[:space:]])?at"

@@ -43,6 +43,8 @@ load(
     "qemu_test_matrix",
     "uml_test_target",
 )
+load(":kernel_variants.bzl", "NOT_ON")
+load(":kernel_variants_test.bzl", "kernel_variants_test_suite")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":sanitized.bzl", "sanitized")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
@@ -148,6 +150,8 @@ exports_files([
     "scripts/check-lcov.sh",
     "guest_limits.bzl",
     "need_kernel_config.txt",
+    "kernel_series_off.txt",
+    "kernel_variants.bzl",
     "sanitized.bzl",
     "unsanitized.bzl",
     "test_needs.txt",
@@ -869,8 +873,8 @@ qemu_test(
         ("vdb", "ext4", "64M"),
         ("sda", "ext4", "64M"),
     ],
-    cmdline = "dcfs_kernel_release=" + KERNEL_RELEASE,
     guest_script = "guest/boot.sh",
+    kernel_release = True,
     size = "small",
 )
 
@@ -2834,6 +2838,8 @@ qemu_test(
     name = "noisy_kernel_test",
     env = {"DCFS_NOISY": "1"},
     guest_script = "guest/noisy_kernel.sh",
+    kernel_series = "it checks that the noisy run took effect (the command " +
+                    "line and sysctls it sets), not a kernel's behaviour",
     size = "small",
     tags = ["manual"],
 )
@@ -4377,39 +4383,32 @@ kernel_facts_test(
 # open_by_handle_at through dcfs after a removal, a rename and an inode-number
 # reuse gives what it gives natively (guest/handle_open_test.cc; plan 12.20,
 # "Handle opens go by identity, not names"), on the default kernel and the
-# 6.12 minimum.
-[
-    qemu_cc_test(
-        name = name,
-        size = "small",
-        srcs = ["guest/handle_open_test.cc"],
-        # testutil: waitcount waits on the daemon's counters file.
-        data = ["//tools:testutil"],
-        dcfs = True,
-        disks = [("vdb", "ext4", "64M")],
-        kernel = kernel,
-        deps = [
-            ":daemon_costs",
-            ":guest",
-            "//dcfs:backing_syscalls",
-            "//dcfs:status",
-            "//dcfs/testonly:files",
-            "//dcfs/testonly:process",
-            "@absl//absl/container:fixed_array",
-            "@absl//absl/functional:function_ref",
-            "@absl//absl/status",
-            "@absl//absl/status:status_macros",
-            "@absl//absl/status:status_matchers",
-            "@absl//absl/status:statusor",
-            "@absl//absl/strings",
-            "@googletest//:gtest_main",
-        ],
-    )
-    for name, kernel in [
-        ("handle_open_test", "//test/env:kernel"),
-        ("handle_open_test_6_12", "//test/env:kernel_6_12"),
-    ]
-]
+# 6.12 minimum (its variant, kernel_variants.bzl).
+qemu_cc_test(
+    name = "handle_open_test",
+    size = "small",
+    srcs = ["guest/handle_open_test.cc"],
+    # testutil: waitcount waits on the daemon's counters file.
+    data = ["//tools:testutil"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
 
 # The kernel facts that the backing overloads without a Backing* twin rest on
 # (guest/kernel_facts_backing_calls_test.cc): O_PATH descriptors and the f*
@@ -5452,6 +5451,7 @@ test_suite(
     cmdline = "dcfs_sibylfs=%d/16" % shard,
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/sibylfs.sh",
+    kernel_series = "sibylfs_full: expensive, which the owner of CI sizes",
     mem = 320,
     asan_mem = 1152,
     size = "enormous",
@@ -5676,6 +5676,7 @@ qemu_test(
 # failures (run-qemu.sh).
 qemu_test(
     name = "kernel_bug_ext4_casefold_tune_test",
+    kernel_series = "it reproduces a bug of the default kernel",
     cmdline = "dcfs_kernel_bug=ext4_casefold_tune",
     disks = [("vdb", "ext4", "64M")],
     guest_script = "guest/kernel_bug_repro.sh",
@@ -5686,6 +5687,7 @@ qemu_test(
 
 qemu_test(
     name = "kernel_bug_btrfs_failed_inode_read_test",
+    kernel_series = "it reproduces a bug of the default kernel",
     cmdline = "dcfs_kernel_bug=btrfs_failed_inode_read",
     disks = [("vdb", "btrfs", "320M")],
     guest_script = "guest/kernel_bug_repro.sh",
@@ -6436,6 +6438,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/test_filter_test.cc"],
     data = [":expected_skips_fixture_never"],
+    kernel_series = "a fixture that no platform runs: it holds made-up skips",
     expected_skips = {
         "alpha": "the fixture's reason",
         "beta": "may pass: the fixture's other reason",
@@ -6462,6 +6465,7 @@ qemu_test(
     },
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
     guest_script = "guest/mount_dcfs.sh",
+    kernel_series = "a fixture that no platform runs: it holds made-up skips",
     size = "small",
     target_compatible_with = ["@platforms//:incompatible"],
     uml = True,
@@ -6748,6 +6752,7 @@ qemu_test(
 
 qemu_test(
     name = "bench_full_test",
+    kernel_series = "a benchmark: it prints numbers and has no verdict",
     cpus = 2,
     disks = [
         ("vdb", "ext4", "4G"),
@@ -6782,6 +6787,7 @@ qemu_test(
 # the shipped binary's (as memory_test's).
 qemu_test(
     name = "bench_readdir_test",
+    kernel_series = "a benchmark: it prints numbers and has no verdict",
     cpus = 2,
     disks = [
         ("vdb", "ext4", "1G"),
@@ -6805,6 +6811,7 @@ qemu_test(
 # it is manual, and runs in daily_manual_tests (5 s on an executor, 2026-12-19).
 qemu_test(
     name = "bench_write_test",
+    kernel_series = "a benchmark: it prints numbers and has no verdict",
     cpus = 2,
     disks = [
         ("vdb", "ext4", "320M"),
@@ -6996,6 +7003,7 @@ TRACE_DAEMON_FAULTS = {
 [
     qemu_cc_test(
         name = "trace_fault_driver_" + fault,
+        kernel_series = "a driver that only builds the image of a trace test",
         size = "small",
         srcs = ["guest/trace_fault_driver_test.cc"],
         # testutil: waitcount waits on the daemon's counters file.
@@ -7052,6 +7060,7 @@ tla_trace_test(
 # removed_test_ext4 is the plain run; this one only makes the initramfs.
 qemu_cc_test(
     name = "removed_test_traced",
+    kernel_series = "a driver that only builds the image of a trace test",
     size = "small",
     srcs = [],
     dcfs = "//dcfs:main_static_traced",
@@ -8442,11 +8451,11 @@ qemu_cc_test(
 # the caller's flag, as the caller; dcfs then serves what it cached, fails
 # what reaches the backing filesystem, and after the remount serves what the
 # backing filesystem kept. vdc is the filesystem each case mounts, stops and
-# mounts again; vdb holds TestTmp(). btrfs stops only from Linux 7.1, so it
-# runs on the latest kernel as well.
+# mounts again; vdb holds TestTmp(). btrfs stops only from Linux 7.1, so
+# that case is its variant on 7.3.9 (PUSH, kernel_variants.bzl).
 [
     qemu_cc_test(
-        name = name,
+        name = "shutdown_through_dcfs_test_" + fstype,
         size = "small",
         srcs = ["guest/shutdown_through_dcfs_test.cc"],
         dcfs = True,
@@ -8454,7 +8463,6 @@ qemu_cc_test(
             ("vdb", "ext4", "64M"),
             ("vdc", fstype, "320M"),
         ],
-        kernel = kernel,
         deps = [
             ":guest",
             "//dcfs:backing_syscalls",
@@ -8471,12 +8479,7 @@ qemu_cc_test(
             "@googletest//:gtest_main",
         ],
     )
-    for name, fstype, kernel in [
-        ("shutdown_through_dcfs_test_ext4", "ext4", "//test/env:kernel"),
-        ("shutdown_through_dcfs_test_xfs", "xfs", "//test/env:kernel"),
-        ("shutdown_through_dcfs_test_btrfs", "btrfs", "//test/env:kernel"),
-        ("shutdown_through_dcfs_test_btrfs_latest", "btrfs", "//test/env:kernel_latest"),
-    ]
+    for fstype in ["ext4", "xfs", "btrfs"]
 ]
 
 # A failed fsync of the cache's WAL poisons the cache: the
@@ -9746,10 +9749,44 @@ refusals_test_suite(
     name = "refusals_test",
 )
 
+# The kernel variants of guest tests: which a test gets, and the checks of the
+# tables (kernel_variants.bzl).
+kernel_variants_test_suite(
+    name = "kernel_variants_test",
+)
+
+# NOT_ON, the variants that do not exist, and kernel_not_on.txt, the list of
+# them that only shrinks, are the same set.
+cc_test(
+    name = "kernel_not_on_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["kernel_not_on_test.cc"],
+    data = ["kernel_not_on.txt"],
+    env = {
+        "NOT_ON_FILE": "$(rootpath kernel_not_on.txt)",
+        "NOT_ON_ROWS": ";".join([
+            "%s|%s" % (label, kernel)
+            for label, kernels in NOT_ON.items()
+            for kernel in kernels
+        ]),
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A fixture, not a test to run: memory_selection_test_unit (below) reads its
 # memory choice and runs it. Alone it fails.
 qemu_cc_test(
     name = "memory_selection_test_unit_fixture_test",
+    kernel_series = "a fixture of a harness self-test",
     srcs = [],
     deps = ["@googletest//:gtest_main"],
     size = "small",
@@ -10467,6 +10504,7 @@ cc_library(
         ":skip_check",
         ":uml_boot_marker",
         ":uml_start",
+        "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
         "@re2",
@@ -11176,6 +11214,7 @@ qemu_cc_test(
         "//dcfs/testonly:files",
         ":environment",
         ":environment_of_this_process",
+        "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

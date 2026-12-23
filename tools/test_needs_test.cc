@@ -603,6 +603,15 @@ std::vector<std::string> Problems(
   std::vector<NeedRow> rows = ParseNeedRows(text, &problems);
   absl::btree_map<std::string, absl::btree_map<std::string, const NeedRow *>>
       declared = DeclaredRows(rules, rows, &problems);
+  // A kernel variant has the rows of its base, which the file holds once.
+  for (const auto &[label, rule] : rules) {
+    std::string base = dcfs::VariantBaseLabel(label, rule);
+    auto from = declared.find(base);
+    if (base == label || from == declared.end()) continue;
+    // A copy: an insert into a btree moves its elements, `from` with them.
+    absl::btree_map<std::string, const NeedRow *> inherited = from->second;
+    declared[label] = std::move(inherited);
+  }
   absl::StatusOr<std::vector<std::string>> listed = ThpCases(xfstests_tests);
   if (!listed.ok()) {
     problems.push_back(absl::StrCat("the xfstests tests can't be read: ",
@@ -616,7 +625,8 @@ std::vector<std::string> Problems(
     auto found = declared.find(label);
     const auto &mine = found == declared.end() ? none : found->second;
     absl::btree_map<std::string, std::string> derived =
-        Derived(label, rules, root, xfstests_tests, thp_cases, &problems);
+        Derived(dcfs::VariantBaseLabel(label, rule), rules, root,
+                xfstests_tests, thp_cases, &problems);
     DerivedProblems(label, derived, mine, &problems);
     CpuRowProblems(label, rule, mine, &problems);
   }
@@ -798,6 +808,8 @@ struct Guest {
   std::string bundle = "ext4_fuse_virtio_blk";
   int cpus = 1;
   std::string script = "a.sh";
+  // A tag of the rule: dcfs-kernel-6-12 marks the kernel variant of a test.
+  std::string tag;
   std::vector<std::string> flags;
   std::vector<std::string> data;
   std::string env;
@@ -926,8 +938,10 @@ std::string Xml(const Guest &guest) {
   return absl::StrCat(
       R"(<rule class="_host_sh_test" location="t:1:1" name=")",
       Label(guest.name),
-      "\">\n<list name=\"tags\">\n<string value=\"cpu:", guest.cpus,
-      "\"/>\n</list>\n<string name=\"generator_name\" value=\"", guest.name,
+      "\">\n<list name=\"tags\">\n<string value=\"cpu:", guest.cpus, "\"/>\n",
+      guest.tag.empty() ? ""
+                        : absl::StrCat("<string value=\"", guest.tag, "\"/>\n"),
+      "</list>\n<string name=\"generator_name\" value=\"", guest.name,
       "\"/>\n<string name=\"generator_location\" value=\"t:1:1\"/>\n",
       "<list name=\"srcs\">\n", data, "</list>\n<list name=\"data\">\n",
       "<label value=\"//t:", guest.script, "\"/>\n", files,
@@ -971,6 +985,28 @@ const absl::btree_map<std::string, std::string> kQuiet = {
 
 TEST_F(FixtureTest, ACleanTreePasses) {
   EXPECT_THAT(Check({Guest{}}, kQuiet, "# header\n"), IsEmpty());
+}
+
+// A kernel variant of a test (test/qemu/kernel_variants.bzl) is the same test
+// on another kernel: it has the rows of its base, written once.
+TEST_F(FixtureTest, AKernelVariantHasTheRowsOfItsBase) {
+  Guest base{.name = "a_test", .bundle = "ext4_fuse_virtio_blk_xfs"};
+  Guest variant{.name = "a_test_6_12",
+                .bundle = "ext4_fuse_virtio_blk_xfs",
+                .tag = "dcfs-kernel-6-12"};
+  EXPECT_THAT(Check({base, variant}, kQuiet, "//t:a_test | module_xfs | x\n"),
+              IsEmpty());
+}
+
+// A test that is no variant has none of another's rows.
+TEST_F(FixtureTest, ATestWithTheNameOfAVariantButNoTagHasNoInheritedRows) {
+  Guest base{.name = "a_test", .bundle = "ext4_fuse_virtio_blk_xfs"};
+  Guest other{.name = "a_test_6_12", .bundle = "ext4_fuse_virtio_blk_xfs"};
+  EXPECT_THAT(Check({base, other}, kQuiet, "//t:a_test | module_xfs | x\n"),
+              ElementsAre(absl::StrCat(
+                  "//t:a_test_6_12 lacks need module_xfs: the modules bundle "
+                  "has xfs",
+                  AddRowFix("//t:a_test_6_12", "module_xfs"))));
 }
 
 TEST_F(FixtureTest, AStaleRowFails) {
@@ -2161,6 +2197,101 @@ TEST(VariantTest, OnlyTheFamilyAndOnlySeriesKernelsHaveVariants) {
       IsEmpty());
 }
 
+// The kernels as the series tags see them: the default and the two series
+// kernels, named as test/env/kernel.bzl labels them.
+std::vector<dcfs::NeedKernel> SeriesKernels() {
+  return {{.label = "//test/env:kernel"},
+          {.label = "//test/env:kernel_6_12"},
+          {.label = "//test/env:kernel_latest"}};
+}
+
+std::vector<std::string> TagProblemsOf(const std::vector<Guest> &guests) {
+  return Texts(dcfs::KernelTagProblems(dcfs::ReadGuestGraph(Guests(guests)),
+                                       SeriesKernels()));
+}
+
+// A rule tagged for a series runs on that series' kernel and no other, whatever
+// its name is.
+TEST(KernelTagTest, ARuleTaggedForASeriesHasThatKernelAlone) {
+  EXPECT_THAT(TagProblemsOf({Guest{.name = "a_6_12",
+                                   .tag = "dcfs-kernel-6-12",
+                                   .data = {"//test/env:kernel_6_12"}},
+                             Guest{.name = "b_latest",
+                                   .tag = "dcfs-kernel-7-3",
+                                   .data = {"//test/env:kernel_latest"}},
+                             Guest{.name = "plain"}}),
+              IsEmpty());
+  EXPECT_THAT(
+      TagProblemsOf({Guest{.name = "a_6_12", .tag = "dcfs-kernel-6-12"}}),
+      ElementsAre("test //t:a_6_12 is tagged dcfs-kernel-6-12 but names the "
+                  "kernels [], not //test/env:kernel_6_12 alone; fix: give it "
+                  "//test/env:kernel_6_12 as its kernel and no other, or drop "
+                  "the tag; see test/qemu/kernel_variants.bzl"));
+  EXPECT_THAT(
+      TagProblemsOf({Guest{.name = "x_one",
+                           .tag = "dcfs-kernel-7-3",
+                           .data = {"//test/env:kernel_6_12"}}}),
+      ElementsAre("test //t:x_one is tagged dcfs-kernel-7-3 but names the "
+                  "kernels [//test/env:kernel_6_12], not "
+                  "//test/env:kernel_latest alone; fix: give it "
+                  "//test/env:kernel_latest as its kernel and no other, or "
+                  "drop the tag; see test/qemu/kernel_variants.bzl"));
+  EXPECT_THAT(
+      TagProblemsOf({Guest{
+          .name = "y_6_12",
+          .tag = "dcfs-kernel-6-12",
+          .data = {"//test/env:kernel_6_12", "//test/env:kernel_latest"}}}),
+      ElementsAre("test //t:y_6_12 is tagged dcfs-kernel-6-12 but names the "
+                  "kernels [//test/env:kernel_6_12, "
+                  "//test/env:kernel_latest], not //test/env:kernel_6_12 "
+                  "alone; fix: give it //test/env:kernel_6_12 as its kernel "
+                  "and no other, or drop the tag; see "
+                  "test/qemu/kernel_variants.bzl"));
+}
+
+// A rule tagged for a series whose name does not end as its variants' do is no
+// variant: it is its own base.
+TEST(KernelTagTest, ARuleTaggedForASeriesWithAnotherNameIsItsOwnBase) {
+  auto rules = dcfs::ReadGuestGraph(
+      Guests({Guest{.name = "odd", .tag = "dcfs-kernel-6-12"}}));
+  EXPECT_EQ(dcfs::VariantBaseLabel("//t:odd", rules.at("//t:odd")), "//t:odd");
+}
+
+std::vector<std::string> SeriesOffProblemsOf(const std::vector<Guest> &guests,
+                                             const std::string &list) {
+  return Texts(dcfs::KernelSeriesOffProblems(
+      dcfs::ReadGuestGraph(Guests(guests)), list));
+}
+
+Guest OptedOut(std::string name) {
+  return Guest{.name = std::move(name), .tag = "dcfs-kernel-series-off"};
+}
+
+// A test that opts out of its variants is a row of the list that only shrinks,
+// by its label or by its family, and every row names such a test.
+TEST(KernelSeriesOffTest, AnOptOutIsARowAndARowIsAnOptOut) {
+  EXPECT_THAT(SeriesOffProblemsOf({OptedOut("a_one"), OptedOut("fam_1"),
+                                   OptedOut("fam_2"), Guest{.name = "plain"}},
+                                  "# header\n\n//t:a_one\n//t:fam_*\n"),
+              IsEmpty());
+  EXPECT_THAT(
+      SeriesOffProblemsOf({OptedOut("a_one")}, "# none\n"),
+      ElementsAre("test //t:a_one opts out of its variants on the series "
+                  "kernels (kernel_series) and is no row of "
+                  "test/qemu/kernel_series_off.txt; fix: give the test its "
+                  "variants, or add the row to the file with a `Grows:` "
+                  "trailer that says why it has none; see "
+                  "test/qemu/kernel_series_off.txt"));
+  EXPECT_THAT(
+      SeriesOffProblemsOf({Guest{.name = "plain"}}, "//t:gone_*\n//t:plain\n"),
+      ElementsAre("test/qemu/kernel_series_off.txt has the row //t:gone_*, "
+                  "which matches no test that opts out of its variants; fix: "
+                  "delete the row; see test/qemu/kernel_series_off.txt",
+                  "test/qemu/kernel_series_off.txt has the row //t:plain, "
+                  "which matches no test that opts out of its variants; fix: "
+                  "delete the row; see test/qemu/kernel_series_off.txt"));
+}
+
 // A rule that is not a guest test is in neither set.
 TEST(FitTest, ARuleThatIsNotAGuestTestIsInNeitherSet) {
   auto rules = dcfs::ReadGuestGraph(
@@ -2524,15 +2655,32 @@ TEST_F(RealTreeTest, EveryKernelFactsTestHasAVariantOnEverySeriesItCanRunOn) {
   EXPECT_TRUE(rules_.contains("//test/qemu:kernel_facts_test_ext4_latest"));
 }
 
+// A rule of the real tree that is tagged for a series kernel has that series'
+// kernel image among its inputs and no other: the tag is what CI selects it
+// by, so one on the wrong image would pin the wrong kernel.
+TEST_F(RealTreeTest, EveryRuleTaggedForASeriesRunsOnThatKernel) {
+  EXPECT_THAT(Texts(dcfs::KernelTagProblems(rules_, RealKernels())), IsEmpty());
+}
+
+// A test that opts out of its kernel variants (`kernel_series = "reason"`) is
+// in test/qemu/kernel_series_off.txt, which only shrinks, so that the opt-out
+// is no free way around NOT_ON and its list.
+TEST_F(RealTreeTest, EveryKernelSeriesOptOutIsInTheListThatOnlyShrinks) {
+  EXPECT_THAT(
+      Texts(dcfs::KernelSeriesOffProblems(rules_, Slurp("KERNEL_SERIES_OFF"))),
+      IsEmpty());
+}
+
 // Every guest test runs on a kernel that provides the needs of its rows: a
 // test whose kernel (qemu_cc_test's `kernel`) lacks one would fail only when
 // it runs, and a test on the kernel with no NFS has the row that says so.
 TEST_F(RealTreeTest, EveryGuestTestRunsOnAKernelThatProvidesItsNeeds) {
   std::vector<std::string> problems;
-  std::vector<dcfs::NeedRow> rows =
-      ParseNeedRows(Slurp("TEST_NEEDS"), &problems);
+  std::vector<dcfs::NeedRow> rows = dcfs::WithVariantRows(
+      rules_, ParseNeedRows(Slurp("TEST_NEEDS"), &problems));
   ASSERT_THAT(problems, IsEmpty());
-  EXPECT_THAT(dcfs::NeedKernelProblems(rules_, rows, RealKernels()), IsEmpty());
+  EXPECT_THAT(Texts(dcfs::NeedKernelProblems(rules_, rows, RealKernels())),
+              IsEmpty());
   // The test the kernel with no NFS is for is on it, and declares why.
   EXPECT_THAT(rules_.at("//tools:nfs_stock_trace_no_client_test").inputs,
               Contains("//test/env:kernel_no_nfs"));
@@ -2616,6 +2764,11 @@ TEST_F(RealTreeTest, EveryE2eGuestOfTestQemuIsInTheGuestMarginTable) {
     if (rule.kind == "_tla_trace_test" && rule.unit) {
       continue;
     }
+    // A kernel variant boots its base's image and archives: no row of its own.
+    if (absl::c_linear_search(rule.tags, "dcfs-kernel-6-12") ||
+        absl::c_linear_search(rule.tags, "dcfs-kernel-7-3")) {
+      continue;
+    }
     ++guests;
     EXPECT_TRUE(table.contains(label))
         << label << " is not in guest_margin_test's table: declare it above "
@@ -2691,7 +2844,8 @@ TEST_F(RealTreeTest, TheKernelConfigTableCoversTheNeeds) {
 TEST_F(RealTreeTest, TheGeneratedFitFileHoldsTheGuestTestsWithNoNeeds) {
   std::vector<std::string> problems;
   absl::btree_set<std::string> needy;
-  for (const NeedRow &row : ParseNeedRows(Slurp("TEST_NEEDS"), &problems)) {
+  for (const NeedRow &row : dcfs::WithVariantRows(
+           rules_, ParseNeedRows(Slurp("TEST_NEEDS"), &problems))) {
     if (row.need != "cpus_faster") needy.insert(row.label);
   }
   ASSERT_THAT(problems, IsEmpty());

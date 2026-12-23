@@ -3791,6 +3791,7 @@ qemu_cc_test(
     name = "asan_runtime_test",
     size = "small",
     srcs = ["asan_runtime_test.cc"],
+    kernel_series = "it checks a sanitizer's runtime, not a kernel",
     target_compatible_with = select({
         "//test/qemu:asan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -3804,6 +3805,7 @@ qemu_cc_test(
     name = "ubsan_runtime_test",
     size = "small",
     srcs = ["ubsan_runtime_test.cc"],
+    kernel_series = "it checks a sanitizer's runtime, not a kernel",
     target_compatible_with = select({
         "//test/qemu:ubsan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -3818,6 +3820,7 @@ qemu_cc_test(
     name = "sanitizer_cmdline_test",
     size = "small",
     srcs = ["sanitizer_cmdline_test.cc"],
+    kernel_series = "it checks a sanitizer build's command line, not a kernel",
     target_compatible_with = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
