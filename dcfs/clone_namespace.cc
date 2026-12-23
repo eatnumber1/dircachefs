@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -84,7 +85,9 @@ absl::StatusOr<FileDescriptor> InPrivateMountNamespace(
   // Its error first: dcfs must never serve from the private namespace,
   // where a request could remove a name the host mounts on
   // (formal/ident.tla, HostMountsKept).
-  RETURN_IF_ERROR(ReturnTo(host, root, cwd));
+  if (absl::Status returned = ReturnTo(host, root, cwd); !returned.ok()) {
+    result = std::move(returned);
+  }
   return result;
 }
 

@@ -20,6 +20,7 @@ namespace {
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
+using ::testing::Field;
 using ::testing::HasSubstr;
 
 // A mount whose f_flag has the three flags `flags` names, and some other
@@ -33,9 +34,11 @@ struct statvfs StatvfsOf(const MountFlags &flags, bool others) {
   return vfs;
 }
 
-MATCHER_P(SameFlags, expected, "") {
-  return arg.nosuid == expected.nosuid && arg.nodev == expected.nodev &&
-         arg.noexec == expected.noexec;
+// Matches the MountFlags with the three flags `expected` names.
+auto SameFlags(const MountFlags &expected) {
+  return AllOf(Field("nosuid", &MountFlags::nosuid, expected.nosuid),
+               Field("nodev", &MountFlags::nodev, expected.nodev),
+               Field("noexec", &MountFlags::noexec, expected.noexec));
 }
 
 // Whether `actual` has the three flags `expected` names.

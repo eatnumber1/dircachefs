@@ -1516,7 +1516,7 @@ absl::Status InvariantChecker::CheckDentry(
               "WHERE d.rowid = ?")));
   RETURN_IF_ERROR(stmt->Bind(1, rowid));
   absl::Status found;
-  RETURN_IF_ERROR(
+  absl::Status read =
       stmt->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
         const InodeId parent = row.Column<int64_t>(0);
         const std::string name = row.Column<std::string>(1);
@@ -1539,7 +1539,8 @@ absl::Status InvariantChecker::CheckDentry(
                             " but has a stub");
         }
         return absl::OkStatus();
-      }));
+      });
+  if (!read.ok()) found = std::move(read);
   return found;
 }
 
@@ -1552,8 +1553,8 @@ absl::Status InvariantChecker::CheckBookkeeping(
   // `for_all` calls its argument with each id.
   auto for_each_id = [&](size_t entries, size_t limit, auto for_all,
                          auto contains, auto each) -> absl::Status {
-    absl::Status found;
     if (interest == nullptr || entries <= limit) {
+      absl::Status found;
       for (InodeId id : CollectSorted(for_all)) {
         if (found.ok()) found = each(id);
       }

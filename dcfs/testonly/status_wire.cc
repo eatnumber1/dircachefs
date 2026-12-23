@@ -35,10 +35,16 @@ void AppendField(std::string &bytes, std::string_view field) {
 std::vector<std::string_view> Fields(std::string_view bytes) {
   std::vector<std::string_view> fields;
   while (!bytes.empty()) {
-    if (bytes.size() < sizeof(size_t)) return {};
+    if (bytes.size() < sizeof(size_t)) {
+      fields.clear();
+      return fields;
+    }
     size_t length = Load<size_t>(bytes);
     bytes.remove_prefix(sizeof(size_t));
-    if (length > bytes.size()) return {};
+    if (length > bytes.size()) {
+      fields.clear();
+      return fields;
+    }
     fields.push_back(bytes.substr(0, length));
     bytes.remove_prefix(length);
   }

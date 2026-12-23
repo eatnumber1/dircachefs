@@ -311,13 +311,10 @@ absl::StatusOr<FileDescriptor> MountFuse(
     std::span<const std::string> options,
     const std::optional<ContextChoice> &context) {
   // O_CLOEXEC, as libfuse's.
-  absl::StatusOr<FileDescriptor> device =
-      BackingOpenat(DirFd::Cwd(), kFuseDevice, O_RDWR | O_CLOEXEC);
-  if (!device.ok()) {
-    return absl::StatusBuilder(device.status())
-           << "opening the FUSE device \"" << kFuseDevice << "\"";
-  }
-  std::string data = FuseMountData(options, syscalls::FuseDeviceOption(*device),
+  ASSIGN_OR_RETURN(FileDescriptor device,
+                   BackingOpenat(DirFd::Cwd(), kFuseDevice, O_RDWR | O_CLOEXEC),
+                   _ << "opening the FUSE device \"" << kFuseDevice << "\"");
+  std::string data = FuseMountData(options, syscalls::FuseDeviceOption(device),
                                    syscalls::getuid(), syscalls::getgid());
   std::string source_str(source);
   std::string type(kFuseMountType);

@@ -525,9 +525,9 @@ absl::Status Connection::Transaction(absl::FunctionRef<absl::Status()> body,
   sync_transaction_ = true;
   absl::Status status = RunTransaction(body);
   sync_transaction_ = false;
-  absl::Status restored = Exec("PRAGMA synchronous=NORMAL");
-  if (!status.ok()) return status;
-  return restored;
+  // The transaction's own failure, if any, is the one returned.
+  status.Update(Exec("PRAGMA synchronous=NORMAL"));
+  return status;
 }
 
 absl::Status Connection::RunTransaction(

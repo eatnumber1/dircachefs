@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "absl/status/status.h"
@@ -19,8 +20,10 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::Eq;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::Not;
+using ::testing::Optional;
 
 // The value goes to libfuse in double quotes, so that the kernel's SELinux
 // parser keeps an MLS range with its comma whole, and `\` and `,` are
@@ -87,8 +90,10 @@ class FakeModules {
   bool read_ = false;
 };
 
-MATCHER_P2(ChoiceIs, option, state, "") {
-  return arg.has_value() && arg->option == option && arg->state == state;
+// Matches the optional ContextChoice of `option` and `state`.
+auto ChoiceIs(std::string_view option, SelinuxState state) {
+  return Optional(AllOf(Field("option", &ContextChoice::option, Eq(option)),
+                        Field("state", &ContextChoice::state, state)));
 }
 
 // The label is read for only when there is one, and the list of modules is

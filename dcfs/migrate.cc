@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -66,7 +67,9 @@ absl::StatusOr<T> ReadCacheState(sqlite3::Connection &db, std::string_view sql,
            << "Corrupt cache: the cache_state row is missing";
   }
   absl::StatusOr<T> value = read_row(*stmt);
-  RETURN_IF_ERROR(stmt->Reset());
+  if (absl::Status reset = stmt->Reset(); !reset.ok()) {
+    value = std::move(reset);
+  }
   return value;
 }
 

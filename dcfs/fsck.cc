@@ -160,7 +160,6 @@ Finding Inspect(const std::string &path) {
     return Corrupt(absl::StrCat("has no readable schema version: ",
                                 StatusToString(version.status())));
   }
-  Finding found;
   if (*version > kSchemaVersion) {
     return Finding{.kind = Finding::Kind::kNewer,
                    .detail = absl::StrCat(
@@ -173,11 +172,12 @@ Finding Inspect(const std::string &path) {
   if (*version >= 1 && *version < kSchemaVersion) {
     // Nothing below is looked at: Migrate reads no more of such a cache, and
     // its schema need not have the tables and columns.
-    found.notes.push_back(absl::StrCat("the cache database has schema version ",
-                                       *version, ", older than this dcfs's ",
-                                       kSchemaVersion,
-                                       ": the next mount starts it cold"));
-    return found;
+    return Finding{.kind = Finding::Kind::kOk,
+                   .detail = "",
+                   .notes = {absl::StrCat(
+                       "the cache database has schema version ", *version,
+                       ", older than this dcfs's ", kSchemaVersion,
+                       ": the next mount starts it cold")}};
   }
 
   // The flags that are neither 0 nor 1, and the reasons (dirty.reason) of no
@@ -248,6 +248,7 @@ Finding Inspect(const std::string &path) {
     return Corrupt(
         absl::StrCat("flags unreadable: ", StatusToString(flags.status())));
   }
+  Finding found;
   // The stop makes no sync (russ, 2026-12-22), so a clean stop may leave
   // dirty rows: the next start on this boot over the same mount of the
   // backing carries them, any other start recovers them (StartRun).

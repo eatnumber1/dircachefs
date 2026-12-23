@@ -453,14 +453,14 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
 
 absl::StatusOr<HelperArgs> ParseHelperArgs(std::span<const std::string> args) {
   absl::StatusOr<HelperArgs> parsed = ParseHelperArgsImpl(args);
-  if (!parsed.ok()) return MarkUsageError(parsed.status());
+  if (!parsed.ok()) parsed = MarkUsageError(parsed.status());
   return parsed;
 }
 
 absl::StatusOr<HelperOptions> SplitHelperOptions(
     std::span<const std::string> options) {
   absl::StatusOr<HelperOptions> split = SplitHelperOptionsImpl(options);
-  if (!split.ok()) return MarkUsageError(split.status());
+  if (!split.ok()) split = MarkUsageError(split.status());
   return split;
 }
 
@@ -555,39 +555,46 @@ std::string EncodeStartupWarning(std::string_view warning) {
   return absl::StrCat("W", warning.size(), ":", warning);
 }
 
+namespace {
+
+StartupReport UnintelligibleReport() {
+  return {.ready = false,
+          .exit_status = kMountExitFailure,
+          .message = "dcfs sent an unintelligible startup report"};
+}
+
+}  // namespace
+
 StartupReport DecodeStartupReport(std::string_view bytes) {
-  StartupReport report;
-  StartupReport unintelligible = {
-      .ready = false,
-      .exit_status = kMountExitFailure,
-      .message = "dcfs sent an unintelligible startup report"};
+  std::vector<std::string> warnings;
   while (absl::ConsumePrefix(&bytes, "W")) {
     size_t colon = bytes.find(':');
     size_t length = 0;
     if (colon == std::string_view::npos ||
         !absl::SimpleAtoi(bytes.substr(0, colon), &length) ||
         length > bytes.size() - colon - 1) {
-      return unintelligible;
+      return UnintelligibleReport();
     }
-    report.warnings.emplace_back(bytes.substr(colon + 1, length));
+    warnings.emplace_back(bytes.substr(colon + 1, length));
     bytes.remove_prefix(colon + 1 + length);
   }
   if (bytes.empty()) {
-    report.exit_status = kMountExitFailure;
-    report.message = "dcfs exited before it was ready";
-    report.unreported = true;
-    return report;
+    return {.ready = false,
+            .exit_status = kMountExitFailure,
+            .message = "dcfs exited before it was ready",
+            .warnings = std::move(warnings),
+            .unreported = true};
   }
   if (bytes[0] == 'R') {
-    report.ready = true;
-    return report;
+    return {.ready = true, .message = "", .warnings = std::move(warnings)};
   }
   if (bytes[0] == 'E' && bytes.size() >= 2) {
-    report.exit_status = static_cast<unsigned char>(bytes[1]);
-    report.message = std::string(bytes.substr(2));
-    return report;
+    return {.ready = false,
+            .exit_status = static_cast<unsigned char>(bytes[1]),
+            .message = std::string(bytes.substr(2)),
+            .warnings = std::move(warnings)};
   }
-  return unintelligible;
+  return UnintelligibleReport();
 }
 
 std::optional<MountEntry> TopmostMountEntry(std::string_view mountinfo,

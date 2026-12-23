@@ -160,7 +160,10 @@ using ::testing::Ne;
 using ::testing::Not;
 using ::testing::Optional;
 
-MATCHER_P(IsLookup, kind, "") { return arg.kind == kind; }
+// Matches a LookupResult of `kind`.
+auto IsLookup(LookupResult::Kind kind) {
+  return Field("kind", &LookupResult::kind, kind);
+}
 
 // The time a statx field carries, as the cache holds it.
 absl::Time TimeOf(const struct statx_timestamp &t) {

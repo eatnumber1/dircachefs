@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -175,6 +176,12 @@ void Uninstall(sqlite3_vfs *unix_vfs) {
   delete std::exchange(g_held, nullptr);
 }
 
+// `status`, or OK if it says that the file was not there.
+absl::Status OkIfMissing(absl::Status status) {
+  if (StatusToErrno(status) == ENOENT) return absl::OkStatus();
+  return status;
+}
+
 }  // namespace
 
 absl::StatusOr<std::unique_ptr<SqliteFilesAt>> SqliteFilesAt::Install(
@@ -247,9 +254,8 @@ absl::Status SqliteFilesAt::RenameAside(std::string_view name) {
     std::string aside = absl::StrCat(file, ".poisoned");
     absl::Status renamed = BackingRenameat2(dir, file, dir, aside, 0);
     if (renamed.ok()) continue;
-    if (StatusToErrno(renamed) != ENOENT) return renamed;
-    absl::Status removed = BackingUnlinkat(dir, aside, 0);
-    if (!removed.ok() && StatusToErrno(removed) != ENOENT) return removed;
+    RETURN_IF_ERROR(OkIfMissing(std::move(renamed)));
+    RETURN_IF_ERROR(OkIfMissing(BackingUnlinkat(dir, aside, 0)));
   }
   return absl::OkStatus();
 }

@@ -140,8 +140,10 @@ absl::Status FuseRequest::Send(std::span<const struct iovec> parts,
   RET_CHECK(!replied_) << "FuseRequest already replied";
   replied_ = true;
   absl::Status written = sink_.Write(parts);
-  if (written.ok()) return written;
-  return ReplyOutcomeToStatus(StatusToErrno(written), what);
+  if (!written.ok()) {
+    written = ReplyOutcomeToStatus(StatusToErrno(written), what);
+  }
+  return written;
 }
 
 absl::Status FuseRequest::SendBody(std::span<const char> body,

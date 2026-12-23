@@ -457,12 +457,14 @@ absl::Status SessionLoop::DropAttributes(uint64_t ino) {
       EncodeInvalInode(ino, kAttributesOnly, /*length=*/0);
   std::array<struct iovec, 1> parts = {
       {{.iov_base = notification.data(), .iov_len = notification.size()}}};
-  absl::Status written = sink_.Write(parts);
   // ENOENT: the kernel holds no inode of `ino`, so it caches nothing of it
   // (fs/fuse/inode.c:fuse_reverse_inval_inode's fuse_ilookup, Linux
   // v7.3-rc7): an object a change replaced or removed that the kernel never
   // looked up, or has forgotten. Nothing is left to drop.
-  if (!written.ok() && StatusToErrno(written) != ENOENT) return written;
+  if (absl::Status written = sink_.Write(parts);
+      !written.ok() && StatusToErrno(written) != ENOENT) {
+    return written;
+  }
   return absl::OkStatus();
 }
 

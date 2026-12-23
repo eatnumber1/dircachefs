@@ -46,9 +46,13 @@ using ::absl_testing::IsOkAndHolds;
 using ::testing::_;
 using ::testing::AnyNumber;
 using ::testing::Contains;
+using ::testing::Field;
 using ::testing::HasSubstr;
 
-MATCHER_P(IsLookup, kind, "") { return arg.kind == kind; }
+// Matches a LookupResult of `kind`.
+auto IsLookup(LookupResult::Kind kind) {
+  return Field("kind", &LookupResult::kind, kind);
+}
 
 std::vector<std::string> ListNames(Context &ctx, InodeId dir) {
   std::vector<std::string> names;

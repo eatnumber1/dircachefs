@@ -129,13 +129,11 @@ absl::Status CostCounter::Publish() const {
     }
     return BackingRenameat2(*dir_, temp_name_, *dir_, name_, 0);
   }();
-  if (!published.ok()) {
-    // Best effort: the failure being returned is the one to report, and a
-    // temporary left behind is replaced by the next write.
-    BackingUnlinkat(*dir_, temp_name_, 0).IgnoreError();
-    return published;
-  }
-  return absl::OkStatus();
+  if (published.ok()) return published;
+  // Best effort: the failure being returned is the one to report, and a
+  // temporary left behind is replaced by the next write.
+  BackingUnlinkat(*dir_, temp_name_, 0).IgnoreError();
+  return published;
 }
 
 int64_t CostCounter::LookupNodes() const {
@@ -247,7 +245,8 @@ std::unique_ptr<CostCounter> MakeCostCounter(const std::string &path,
   absl::Status published = counter->Publish();
   if (!published.ok() && !named) {
     LOG(WARNING) << "no cost counters: " << published;
-    return std::make_unique<CostCounter>();
+    counter = std::make_unique<CostCounter>();
+    return counter;
   }
   CHECK_OK(published) << "writing the counters file " << path;
   // Never closed: the counter's directory is held for the life of the process.
