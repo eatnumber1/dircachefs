@@ -50,17 +50,7 @@ class BtrfsSourceTest : public BackingTest {
                 ::absl_testing::IsOk());
   }
 
-  // The clone holds the superblock: closed first. Unmounting the original
-  // mount needs only that no reference to it is left
-  // (kernel_facts_clone_test's C5). RemoveAll removes a subvolume as an
-  // rmdir does (fs/btrfs/inode.c:btrfs_rmdir).
-  void TearDown() override {
-    BackingTest::TearDown();
-    mounts_ = MountFds();
-    if (mounted_) {
-      EXPECT_THAT(BackingUmount2(mount_point_, 0), ::absl_testing::IsOk());
-    }
-  }
+  void TearDown() override;
 
   std::string SourceParent(std::string_view /*tmpdir*/) const override {
     return mount_point_;

@@ -32,7 +32,7 @@ class KernelCache {
   KernelCache &operator=(const KernelCache &) = delete;
   KernelCache(KernelCache &&) = delete;
   KernelCache &operator=(KernelCache &&) = delete;
-  virtual ~KernelCache() = default;
+  virtual ~KernelCache();
 
   // Drops the kernel's cached attributes of the FUSE inode `ino`, so that
   // its next stat(2) asks dcfs. Safe to call while serving a request on

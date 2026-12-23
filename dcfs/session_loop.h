@@ -83,7 +83,7 @@ class MessageSource {
   MessageSource &operator=(const MessageSource &) = delete;
   MessageSource(MessageSource &&) = delete;
   MessageSource &operator=(MessageSource &&) = delete;
-  virtual ~MessageSource() = default;
+  virtual ~MessageSource();
   // The descriptor the loop polls: readable while a message is there, or
   // once the connection is gone. The loop makes it non-blocking.
   virtual const FileDescriptor &fd() const = 0;
@@ -105,6 +105,9 @@ class DeviceMessageSource final : public MessageSource {
   const FileDescriptor &device_;
 };
 
+// KernelCache is an interface: its one method with a body is the destructor,
+// which is out of line for its vtable's sake (-Wweak-vtables).
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class SessionLoop final : public Interrupts, public KernelCache {
  public:
   // `source`, `unique_out`, `sink`, `handler` and `termination` are not

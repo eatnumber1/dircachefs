@@ -47,6 +47,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/base/no_destructor.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -317,7 +318,7 @@ class Bookkeeping {
   Bookkeeping &operator=(const Bookkeeping &) = default;
   Bookkeeping(Bookkeeping &&) = default;
   Bookkeeping &operator=(Bookkeeping &&) = default;
-  virtual ~Bookkeeping() = default;
+  virtual ~Bookkeeping();
 
   // The kernel's lookups dcfs counted for `id` (DirCacheFS::lookups_);
   // nullopt: no entry.
@@ -425,7 +426,7 @@ class ProtocolEvents {
   ProtocolEvents &operator=(const ProtocolEvents &) = delete;
   ProtocolEvents(ProtocolEvents &&) = delete;
   ProtocolEvents &operator=(ProtocolEvents &&) = delete;
-  virtual ~ProtocolEvents() = default;
+  virtual ~ProtocolEvents();
 
   // --- Frames ---------------------------------------------------------
   //
@@ -817,8 +818,8 @@ class ProtocolEvents {
 // empty): nothing is shared through it, which is why it may be one object
 // for every Context.
 inline ProtocolEvents &NoProtocolEvents() {
-  static ProtocolEvents none;
-  return none;
+  static absl::NoDestructor<ProtocolEvents> none;
+  return *none;
 }
 
 // The implementation main.cc installs: NoProtocolEvents() in production

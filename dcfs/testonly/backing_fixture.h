@@ -84,10 +84,8 @@ inline void WriteFixtureFile(const std::string &path,
 // sweep, which depend on every backing syscall being announced.
 class BackingCallNames final : public ProtocolEvents {
  public:
-  void BackingCall(Context &, std::string_view what,
-                   absl::SourceLocation) override {
-    names.emplace_back(what);
-  }
+  void BackingCall(Context &ctx, std::string_view what,
+                   absl::SourceLocation site) override;
   std::vector<std::string> names;
 };
 
@@ -128,10 +126,7 @@ class BackingTest : public ::testing::Test {
     source_device_ = root.device_id;  // The fd is now owned by mounts_.
   }
 
-  void TearDown() override {
-    Unlock();
-    if (!source_.empty()) RemoveAll(source_);
-  }
+  void TearDown() override;
 
   std::string Path(std::string_view rel) const {
     return absl::StrCat(source_, "/", rel);

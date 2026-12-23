@@ -30,9 +30,7 @@ class Observers final : public ProtocolEvents {
   void Add(ProtocolEvents *observer) { observers_.push_back(observer); }
   void Remove(ProtocolEvents *observer) { std::erase(observers_, observer); }
 
-  void RequestBegin(Context &ctx, const ProtocolRequest &request) override {
-    for (ProtocolEvents *o : observers_) o->RequestBegin(ctx, request);
-  }
+  void RequestBegin(Context &ctx, const ProtocolRequest &request) override;
   void RequestEnd(Context &ctx, const absl::Status &status) override {
     for (ProtocolEvents *o : observers_) o->RequestEnd(ctx, status);
   }

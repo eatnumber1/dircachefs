@@ -61,6 +61,10 @@ absl::Status ReplyOutcomeToStatus(int error_number, std::string_view message) {
 
 }  // namespace
 
+// Out of line, so that each vtable is emitted here alone (-Wweak-vtables).
+ReplySink::~ReplySink() = default;
+RequestHandler::~RequestHandler() = default;
+
 size_t AppendDirEntries(char *buf, size_t bufsize,
                         std::span<const FuseDirEntry> entries) {
   DirentWriter writer(std::span<char>(buf, bufsize));

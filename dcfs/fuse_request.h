@@ -38,7 +38,7 @@ class ReplySink {
   ReplySink &operator=(const ReplySink &) = delete;
   ReplySink(ReplySink &&) = delete;
   ReplySink &operator=(ReplySink &&) = delete;
-  virtual ~ReplySink() = default;
+  virtual ~ReplySink();
 
   // Writes one whole message, `parts` in order (a fuse_out_header first),
   // as one writev(2) of the device: OK, or the write's errno, which is the
@@ -57,7 +57,7 @@ class RequestHandler {
   RequestHandler &operator=(const RequestHandler &) = delete;
   RequestHandler(RequestHandler &&) = delete;
   RequestHandler &operator=(RequestHandler &&) = delete;
-  virtual ~RequestHandler() = default;
+  virtual ~RequestHandler();
 
   virtual void Serve(const DecodedRequest &request, ReplySink &sink) = 0;
   // The reply to the kernel's INIT `offer` (of protocol 7.41 or later), or

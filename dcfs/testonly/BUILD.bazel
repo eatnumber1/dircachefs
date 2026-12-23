@@ -182,6 +182,7 @@ cc_library(
 cc_library(
     name = "btrfs_source_fixture",
     testonly = 1,
+    srcs = ["btrfs_source_fixture.cc"],
     hdrs = ["btrfs_source_fixture.h"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
@@ -210,6 +211,7 @@ cc_library(
 cc_library(
     name = "backing_fixture",
     testonly = 1,
+    srcs = ["backing_fixture.cc"],
     hdrs = ["backing_fixture.h"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
@@ -677,6 +679,7 @@ cc_library(
 # A plain-data Bookkeeping that the invariant checker's tests edit.
 cc_library(
     name = "fake_bookkeeping",
+    srcs = ["fake_bookkeeping.cc"],
     hdrs = ["fake_bookkeeping.h"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
@@ -731,6 +734,7 @@ cc_library(
 # one, and the cost counters.
 cc_library(
     name = "observers",
+    srcs = ["observers.cc"],
     hdrs = ["observers.h"],
     visibility = ["//dcfs:__pkg__"],
     deps = [

@@ -19,6 +19,8 @@
 
 #include <cstdint>
 
+#include "absl/base/no_destructor.h"
+
 namespace dcfs {
 
 class Interrupts {
@@ -28,7 +30,7 @@ class Interrupts {
   Interrupts &operator=(const Interrupts &) = delete;
   Interrupts(Interrupts &&) = delete;
   Interrupts &operator=(Interrupts &&) = delete;
-  virtual ~Interrupts() = default;
+  virtual ~Interrupts();
 
   // The FUSE request of unique `unique` begins and ends being served
   // (fuse_dispatch.cc's Serve). They nest only in the forged-request
@@ -43,8 +45,8 @@ class Interrupts {
 
 // Never interrupted: what a Context starts with. Stateless.
 inline Interrupts &NoInterrupts() {
-  static Interrupts none;
-  return none;
+  static absl::NoDestructor<Interrupts> none;
+  return *none;
 }
 
 }  // namespace dcfs

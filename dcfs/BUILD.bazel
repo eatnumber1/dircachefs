@@ -108,10 +108,12 @@ cc_binary(
 cc_library(
     name = "protocol_events",
     visibility = ["//dcfs/testonly:__pkg__"],
+    srcs = ["protocol_events.cc"],
     hdrs = ["protocol_events.h"],
     deps = [
       ":escape",
       ":lifetime",
+      "@absl//absl/base:no_destructor",
       "@absl//absl/functional:function_ref",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
@@ -308,6 +310,7 @@ wrapped_qemu_cc_test(
     srcs = ["sqlite_durable_test.cc"],
     linkopts = ["-Wl,--wrap=fsync"],
     deps = [
+      "@absl//absl/base:no_destructor",
       "//dcfs/testonly:wrapper_calls",
       ":sqlite",
       ":status",
@@ -432,6 +435,7 @@ cc_library(
     name = "log_open_flags",
     hdrs = ["log_open_flags.h"],
     deps = [
+      "@absl//absl/base:no_destructor",
       "@absl//absl/container:btree",
       "@absl//absl/strings",
       "@absl//absl/strings:str_format",
@@ -3041,6 +3045,7 @@ wrapped_qemu_cc_test(
       "_ZN4dcfs15BackingFstatvfsERKNS_14FileDescriptorE",
     ]],
     deps = [
+      "@absl//absl/base:no_destructor",
       "//dcfs/testonly:wrapper_calls",
       ":backing_syscalls",
       ":clone_source",
@@ -3306,11 +3311,14 @@ qemu_cc_test(
 cc_library(
     name = "interrupts",
     visibility = ["//dcfs/testonly:__pkg__"],
+    srcs = ["interrupts.cc"],
     hdrs = ["interrupts.h"],
+    deps = ["@absl//absl/base:no_destructor"],
 )
 
 cc_library(
     name = "kernel_cache",
+    srcs = ["kernel_cache.cc"],
     hdrs = ["kernel_cache.h"],
     deps = [
       "@absl//absl/base:no_destructor",

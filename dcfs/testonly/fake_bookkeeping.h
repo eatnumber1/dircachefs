@@ -70,11 +70,7 @@ struct FakeBookkeeping final : Bookkeeping {
     return copy;
   }
 
-  std::optional<uint64_t> Lookups(Ino id) const override {
-    auto it = lookups.find(id);
-    if (it == lookups.end()) return std::nullopt;
-    return it->second;
-  }
+  std::optional<uint64_t> Lookups(Ino id) const override;
   size_t LookupEntries() const override { return lookups.size(); }
   void ForEachLookup(
       absl::FunctionRef<void(Ino, uint64_t)> each) const override {

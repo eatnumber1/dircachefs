@@ -88,6 +88,9 @@ absl::Status DeviceReplySink::Write(std::span<const struct iovec> parts) {
   return WriteFuseDevice(device_, parts);
 }
 
+// Out of line, so that the vtable is emitted here alone (-Wweak-vtables).
+MessageSource::~MessageSource() = default;
+
 absl::StatusOr<size_t> DeviceMessageSource::Read(std::span<char> buffer) {
   return ReadFuseDevice(device_, buffer);
 }
