@@ -29,16 +29,17 @@ any moment.
   next change's sync clears them too. So a restart alone never wakes a disk
   (russ, 2026-12-22: "we're allowed to have dirty sets that live
   indefinitely").
-- Due when that change's age is: the kernel's expiry (30 s by default), plus the
-  flusher's period (5 s), plus the backing's own commit interval (ext4
-  `commit=`, 5 s by default; btrfs `commit=`, 30 s; xfs's log worker, 30 s),
-  plus a small margin. A row whose only change is an access time on a
+- Due when that change's age is the kernel's expiry (30 s by default), plus the
+  flusher's period (5 s), plus 10 s: 45 s by default, on every filesystem.
+  With the defaults any wait from 35 s to 57.5 s finds the disk awake, whatever
+  the filesystem's commit interval (`formal/writeback_clock.tla`), so dcfs need
+  not read that interval. A row whose only change is an access time on a
   `lazytime` mount waits for the kernel's 12-hour expiry instead, as today.
 - If the kernel is late, the sync does the rest of the writing itself. That
   is safe, and the disk is busy anyway.
 - Step 1's `syncfs` covers younger rows too, as today's does. Step 2 leaves
-  rows younger than the kernel's expiry, and sets the timer again for the
-  oldest of them.
+  rows younger than the expiry and one flusher's period (the expiry alone would
+  be sooner than the kernel), and sets the timer again for the oldest of them.
 - Rows no sync can clear (a file open for writing, or kept for a dead mount)
   arm nothing.
 - A failed sync does not arm it again: no retry loop. The rows stay. After a
@@ -74,8 +75,9 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
 
 | Backing | Sync step | When rows are cleared | I/O when the kernel is done |
 |---|---|---|---|
+| generic: any other filesystem, and ext4 without a journal | `fsync` of each due directory and of each due file (russ, 2026-12-23: "For syncing, I think we can still do fsync"); a warning at the start that a failure the filesystem does not report cannot be seen | when both succeed | unknown |
 | ext4 | for each written file, `sync_file_range` with both waits; then one `fsync` of the root directory, a full journal commit that covers every change so far | when dcfs's next change that must start a journal handle succeeds (create, mkdir, link, unlink, rename, setxattr, a truncate that changes the size): an aborted journal refuses those | none |
-| xfs | `fsync` of each due directory and of each due file; `getxattr` as the shutdown signal, read after them | when both succeed | none for a directory; one flush for a file |
+| xfs | as generic, then `getxattr` as the shutdown signal | when both succeed | none for a directory; one flush for a file |
 | btrfs | `fsync` of each written file, then `BTRFS_IOC_START_SYNC` and `BTRFS_IOC_WAIT_SYNC` | when both succeed; `START_SYNC` fails on a stopped filesystem | none |
 
 - A row stands for metadata only: names, and a file's size, blocks, times,
@@ -106,8 +108,17 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
   same size and a plain write prove nothing: `ext4_dirty_inode` ignores the
   refused handle. The first chmod after the abort even returns 0.
 - So the test write is not needed, nor an attribute of dcfs's on the root.
-- ext4 without a journal has no such proof: decide in the model (a flush, or
-  today's `syncfs`).
+- A program's own sync (`DCFS_IOC_SYNC`) proves no more on ext4 than the root's
+  `fsync` does: its rows wait for the next change too.
+- Some objects cannot be synced: a symlink, a FIFO, a socket, a device node.
+  Their creation is covered by their directory's `fsync`. A later change of
+  one, on generic and xfs, keeps its row until a program's own sync: one
+  re-read after a crash, and rare.
+- Clearing on a directory's `fsync` alone rests on one premise: a name made
+  durable brings its object, no older than its creation.
+- A file whose own `fsync` failed (its data could not be written) keeps its row
+  for the rest of the run: the kernel tells of it once, and the next `fsync`
+  returns 0 although the size never reached the disk.
 - The root's descriptor must be a real one, kept open: `O_PATH` cannot be
   synced, and an inode dropped from memory costs reads.
 - A failed write of a block to its final place, after its commit, is seen by
@@ -118,26 +129,18 @@ On ext4 and btrfs the number of calls depends only on the files written, not
 on all that changed. Where many calls remain, the daemon does one at a time
 and serves waiting requests between them.
 
-## Open, to be settled in the model before step 2
+## Settled by the model, and what is left
 
-1. **Files written through `mmap`** and
-2. **writers left by a dead mount** (row F3025): settled in the present model,
-   by the rule above that they count as written. To be shown again in the new
-   one, with every phase of the kernel's writeback.
-3. **Do files need their own `fsync`?** One old note says directories only,
-   another says every object. `fsync(2)` promises a file's data and attributes
-   only for that file, so: yes, unless the model and a measurement show less
-   is enough.
-4. **Many files.** One flush each on ext4 and xfs. `sync_point_cost_test`
-   already counts 1, 100 and 10,000 directories right after the change (btrfs
-   at 10,000: 10,000 log syncs for an `fsync` each, against one commit and one
-   preflush). Missing: files, and both after the kernel's writeback. To be
-   counted before step 2 is chosen over keeping `syncfs` there.
-5. **The sticky failure record** (24.8) belongs to step 2. With the proof on
-   ext4, see first what of it is still needed.
+`formal/writeback.tla` (every phase, no clock) and `formal/writeback_clock.tla`
+(the wait) hold for the table above. Settled there: files written through
+`mmap` and the writers of a dead mount (row F3025); that a file needs its own
+`fsync` on generic and xfs; that no sticky failure record is needed for
+metadata on ext4, xfs and btrfs.
 
-6. **xfs: one flush for each changed file.** With the timer the disk is awake
-   for it. Counted by row F2014.
+Left before the code lands:
+
+1. **Many files** (row F2014): the cost of 10,000 `fsync`s on xfs and generic.
+2. **The kernel's facts** the schemes rest on, each with its guest test.
 
 ## The disk's spin-down time
 
@@ -145,19 +148,12 @@ russ, 2026-12-23: "we should assume some minimum spin-down timer. Let's say 60
 seconds". So a disk sleeps no sooner than 60 s after its last I/O. Only
 spin-ups rest on this, never safety.
 
-- The timer must fire less than 60 s after the change. The kernel may have
-  written and committed the change at once (the high-water mark), and then the
-  disk may sleep 60 s later.
-- The sum above gives about 45 s on ext4, but 70 s on xfs and btrfs: too late.
-  It is capped below 60 s there. dcfs may then commit a little before the
-  filesystem would have, on a disk its own write at 30 to 35 s keeps awake.
-- Fired in time, a file's flush and ext4's test write find the disk awake and
-  cost no spin-up. The scheme that clears rows at the next change is then
-  needed only for syncs run at a request, before the timer exists.
-- An expiry raised by the administrator can break the bound after an early
-  write.
-
-By hand; the clocked model is to confirm or refute it.
+- The timer must fire less than 60 s after the change: the kernel may have
+  written and committed it at once (the high-water mark), and then the disk may
+  sleep 60 s later. 45 s is well inside.
+- Fired in time, a file's flush finds the disk awake and costs no spin-up.
+- With an expiry raised above about 50 s no wait is safe for a point that
+  always sends I/O: it may wake the disk after an early write by the kernel.
 
 ## The kernel's side in the model
 
@@ -173,8 +169,6 @@ too."
   (`fs/fs-writeback.c:wb_writeback`, `for_background`, Linux v6.18).
 - These steps may fall between any two steps of a sync point or of a change.
   Each `fsync` is a step of its own.
-- Today's model is short of this: it takes the kernel's write and commit as one
-  step, for a file only, and lets neither fail.
 - A second, clocked model has both timers and the 60 s spin-down at every
   relative phase, for what only time decides: syncing too early, and finding
   the disk asleep.
