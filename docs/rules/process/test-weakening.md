@@ -366,11 +366,29 @@ check is what holds it; the text check above does not see it.
   table row, an expected-output literal) paired as in "What stays of the
   line pairing", when it is not free.
 
-Exit 0: no findings, or a commit of the range carries a non-empty
-`Weakens: REASON` trailer, which covers every finding of the range (the gate
-judges the range as one: `docs/style.md`), and the report names each finding
-and each reason. Exit 3: the report names each finding (commit, file, line,
-old and new text) without a waiver; the author answers the judge's question
+Exit 0: no findings, or every finding is waived by a reason. A commit's own
+`Weakens: REASON` trailer covers the findings of that commit. A reason on
+another commit of the range covers a finding only where it names its file
+(the path, or the base name when no `/` stands before it and no other file of
+the tree at the range's last commit has that base name, so `BUILD.bazel` names
+none) or its test (the whole `Suite.Case` or `Class::Function`, or a target
+name of more than one word that is no macro's name; the case or the function
+alone, `Works` or `Write`, and a macro's name, `qemu_cc_test`, are ordinary
+words), each as a whole word: the gate judges the range
+as one (russ, 2026-12-12: "A full stack should be tests-first, not each
+commit"), so a reason may sit on any commit of it, but it has to say what it
+is about. `Weakens: none` followed by nothing, or by punctuation or a dash
+only (`none.`, `none;`, `none -`, in any case), is a claim that nothing is
+weakened, not a reason: harmless when the commit has no finding, a refusal
+when it has one. A line that still ends in the `WHY` or `REASON` it was
+copied with is no reason either. `Weakens: none: WHY` and `Weakens: none; WHY`,
+with a reason in place of WHY, are the form for a finding that is no
+weakening. The report names each finding and what waived it: its own
+commit's reason, or the other commit's reason that names the file or the
+test. Exit 3: the report names each finding (commit, file, line,
+old and new text) without a waiver, and prints for each uncovered file the
+line to add, `Weakens: FILE TEST: WHY`, with the file and the test filled in;
+the author answers the judge's question
 (Main's, or russ's under "Who judges") and puts the reason in that
 commit's message. Once the change's review has started, that is the
 reword a history check demands, not an amend of the commit's tree,
@@ -398,7 +416,9 @@ not russ's words. Any other exit is no verdict.
 
 The trailer is the author's, one per commit, a line of the commit body's
 final paragraph, beside the `Co-Authored-By:` line, the only paragraph the
-check reads (`tools/weakens.cc`): `Weakens: REASON`. The reason says what
+check reads (`tools/weakens.cc`): `Weakens: REASON`. The reason names the
+file or the test it is about when it sits on another commit than the one it
+covers (above). The reason says what
 is being judged and why the weakening is right (the test was wrong, the
 behavior it pinned was a bug, the case is covered elsewhere); the judge
 under "Who judges" reads it, save a weakening a later commit undoes, which

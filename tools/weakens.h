@@ -2,13 +2,16 @@
 // The test-weakening check (followup F282): every commit of a slice lists the
 // test cases it deletes, the assertion statements it loses and the expected
 // values it changes in a looser assertion, and the slice is refused unless
-// each such commit carries a `Weakens:` trailer with a reason for its judge
-// (docs/rules/process/test-weakening.md). Statements are read whole from the
+// each finding is waived: by a `Weakens:` reason of its own commit, or by one
+// of another commit of the slice that names its file or its test; a bare
+// `none` is no reason (docs/rules/process/test-weakening.md). Statements are
+// read whole from the
 // files, not paired from the diff's lines. The logic only; the git processes
 // are run by a CommandRunner, so the unit tests script them.
 #ifndef DCFS_TOOLS_WEAKENS_H_
 #define DCFS_TOOLS_WEAKENS_H_
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -84,7 +87,12 @@ std::string NormalizeAssertion(std::string_view text);
 
 // The reason of the commit's `Weakens:` trailer, or none: the trailer is a
 // line `Weakens: REASON` of the message's last paragraph, with a non-empty
-// REASON.
+// REASON that is a reason. `none` followed by nothing or by punctuation or a
+// dash only (`none.`, `none -`, in any case) is a claim that nothing is
+// weakened, and a line that ends in the literal `WHY` or `REASON` of the
+// form it was copied from is no reason: neither waives. `none: WHY` and
+// `none; WHY`, with a reason in place of WHY, are the form for a finding that
+// is no weakening, and waive.
 std::optional<std::string> WeakensWaiver(std::string_view message);
 
 enum class WeakensFindingKind {
@@ -120,16 +128,37 @@ struct WeakensFinding {
   std::string test_case;
 };
 
+// What waives a finding: the reason of its own commit, or the reason of
+// another commit of the range that names its file or its test.
+struct WeakensWaived {
+  bool waived = false;
+  std::string by;      // the commit whose reason waives; empty: its own
+  std::string reason;  // that reason, when `by` is set
+  std::string names;   // what the reason names: the file or the test
+};
+
 // One commit of the slice that weakens a test.
 struct WeakensCommit {
   std::string id;
   std::vector<WeakensFinding> findings;
   std::optional<std::string> waiver;  // the Weakens: reason, when it waives
+  // For each finding, what waives it (empty in a commit made by hand: the
+  // waiver, if any, waives all).
+  std::vector<WeakensWaived> waived;
   // The message has a `Weakens:` line that is not read: it is outside the
   // last paragraph.
   bool misplaced_waiver = false;
+  // Its `Weakens:` line is a bare `none`, a claim that nothing is weakened,
+  // or still has the `WHY` or `REASON` it was copied with: neither is a
+  // reason.
+  bool bare_claim = false;
+  bool placeholder = false;
 
-  bool Accepted() const { return findings.empty() || waiver.has_value(); }
+  bool IsWaived(size_t finding) const {
+    return finding < waived.size() ? waived[finding].waived
+                                   : waiver.has_value();
+  }
+  bool Accepted() const;
 };
 
 struct WeakensOptions {
@@ -144,9 +173,6 @@ struct WeakensReport {
   std::string first;  // full commit ids
   std::string last;
   std::vector<WeakensCommit> commits;  // the commits that have findings
-  // When some finding has no trailer of its own: the Weakens: reasons of the
-  // range's commits, by commit id. One covers every finding of the range.
-  std::vector<std::pair<std::string, std::string>> range_waivers;
 
   bool Accepted() const;
 };

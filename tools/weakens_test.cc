@@ -34,6 +34,7 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::Contains;
@@ -643,22 +644,373 @@ TEST(Weakens, AWeakensLineOutsideTheLastParagraphIsNamedAsNotRead) {
 }
 
 // The gate judges a range as one (russ, 2026-12-12: "A full stack should be
-// tests-first, not each commit"): a Weakens: trailer on any commit of the
-// range covers the findings of the others.
-TEST(Weakens, AWeakensTrailerAnywhereInTheRangeAccepts) {
-  ScriptedRunner runner = TwoCommits(kDeletedFileDiff, "1.1: delete it\n");
-  runner.answers[std::string("git log -1 --format=%B ") + kFirst] = Exit(
-      0, "1.0: review fixes\n\nWeakens: the syscall it exercised is gone\n");
+// tests-first, not each commit"): the reason may sit on any commit of the
+// range, but it covers another commit's findings only where it names their
+// file or test.
+std::string FirstMessage(std::string_view reason) {
+  return absl::StrCat("1.0: review fixes\n\nWeakens: ", reason, "\n");
+}
 
-  ASSERT_OK_AND_ASSIGN(WeakensReport report,
-                       CheckWeakens(runner, MakeOptions()));
+// The report of the range whose first commit says `reason`, and whose last
+// commit deletes FooTest.Works of dcfs/foo_test.cc and says nothing.
+WeakensReport RangeWithReason(std::string_view reason,
+                              std::string_view diff = kDeletedFileDiff,
+                              std::string_view tree = "") {
+  ScriptedRunner runner = TwoCommits(std::string(diff), "1.1: delete it\n");
+  runner.answers[absl::StrCat("git ls-tree -r --name-only ", kLast)] =
+      Exit(0, std::string(tree));
+  runner.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, FirstMessage(reason));
+  absl::StatusOr<WeakensReport> report = CheckWeakens(runner, MakeOptions());
+  EXPECT_THAT(report, IsOk());
+  return *std::move(report);
+}
 
+TEST(Weakens, AReasonOfAnotherCommitThatNamesTheFileByPathWaivesAndSaysSo) {
+  WeakensReport report =
+      RangeWithReason("dcfs/foo_test.cc is replaced by bar_test.cc");
   EXPECT_TRUE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
   EXPECT_EQ(report.commits[0].waiver, std::nullopt);
   EXPECT_THAT(FormatWeakensReport(report),
-              HasSubstr("Weakens (" + std::string(kFirst).substr(0, 12) +
-                        "): the syscall it exercised is gone"));
+              HasSubstr("waived by " + std::string(kFirst).substr(0, 12) +
+                        "'s reason that names dcfs/foo_test.cc"));
+}
+
+TEST(Weakens, AReasonThatNamesTheFileByBaseNameWaives) {
+  EXPECT_TRUE(RangeWithReason("foo_test.cc is replaced").Accepted());
+  EXPECT_TRUE(RangeWithReason("see (foo_test.cc).").Accepted());
+}
+
+TEST(Weakens, AReasonThatNamesTheWholeTestWaives) {
+  EXPECT_TRUE(RangeWithReason("FooTest.Works is replaced").Accepted());
+  EXPECT_TRUE(RangeWithReason("(FooTest.Works)").Accepted());
+}
+
+// The case or the function alone (Works, Write, Open) is an ordinary word.
+TEST(Weakens, TheCaseAloneIsAnOrdinaryWordAndNamesNothing) {
+  EXPECT_FALSE(RangeWithReason("the Works case is replaced").Accepted());
+  EXPECT_FALSE(RangeWithReason("the FooTest suite is gone: Works").Accepted());
+  std::string diff = absl::StrReplaceAll(
+      kDeletedFileDiff, {{"FooTest, Works", "WaitcountTest, Write"}});
+  EXPECT_FALSE(RangeWithReason("Write the file again", diff).Accepted());
+  EXPECT_TRUE(
+      RangeWithReason("WaitcountTest.Write is replaced", diff).Accepted());
+}
+
+// A base name counts when no `/` stands before it: a reason about
+// tools/foo_test.cc is not one about dcfs/foo_test.cc.
+TEST(Weakens, ABaseNameAfterAnotherDirectoryNamesNothing) {
+  EXPECT_FALSE(RangeWithReason("tools/foo_test.cc is replaced").Accepted());
+  EXPECT_TRUE(RangeWithReason("dcfs/foo_test.cc is replaced").Accepted());
+  EXPECT_TRUE(RangeWithReason("foo_test.cc is replaced").Accepted());
+}
+
+// A base name that several files of the tree have names none of them.
+TEST(Weakens, ABaseNameTwoFilesShareNamesNeither) {
+  EXPECT_FALSE(RangeWithReason("foo_test.cc is replaced", kDeletedFileDiff,
+                               "tools/foo_test.cc\ndcfs/bar.cc\n")
+                   .Accepted());
+  EXPECT_TRUE(RangeWithReason("dcfs/foo_test.cc is replaced", kDeletedFileDiff,
+                              "tools/foo_test.cc\n")
+                  .Accepted());
+  // Another base name of the tree changes nothing.
+  EXPECT_TRUE(RangeWithReason("foo_test.cc is replaced", kDeletedFileDiff,
+                              "tools/bar_test.cc\n")
+                  .Accepted());
+}
+
+constexpr char kDeletedTargetDiff[] =
+    "diff --git a/tools/BUILD.bazel b/tools/BUILD.bazel\n"
+    "index 1234567..89abcde\n"
+    "--- a/tools/BUILD.bazel\n"
+    "+++ b/tools/BUILD.bazel\n"
+    "@@ -10,5 +9,0 @@\n"
+    "-qemu_cc_test(\n"
+    "-    name = \"foo_test\",\n"
+    "-    srcs = [\"foo_test.cc\"],\n"
+    "-)\n";
+
+// The path or the base name is the whole reason, or has a word character on
+// one side: only a whole word names.
+TEST(Weakens, APathAloneIsAReasonAndOneInsideAWordIsNot) {
+  EXPECT_TRUE(RangeWithReason("dcfs/foo_test.cc").Accepted());
+  EXPECT_TRUE(RangeWithReason("foo_test.cc").Accepted());
+  EXPECT_FALSE(RangeWithReason("Xdcfs/foo_test.cc").Accepted());
+  EXPECT_FALSE(RangeWithReason("dcfs/foo_test.cc2").Accepted());
+  EXPECT_FALSE(RangeWithReason("Xfoo_test.cc").Accepted());
+  // Its own path in the tree is no other file.
+  EXPECT_TRUE(
+      RangeWithReason("foo_test.cc", kDeletedFileDiff, "dcfs/foo_test.cc\n")
+          .Accepted());
+}
+
+TEST(Weakens, ATreeThatCannotBeListedIsAnError) {
+  ScriptedRunner runner = TwoCommits(kDeletedFileDiff, "1.1: delete it\n");
+  runner.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, FirstMessage("something"));
+  runner.answers[absl::StrCat("git ls-tree -r --name-only ", kLast)] =
+      Exit(kFatal, "fatal: bad tree\n");
+  EXPECT_THAT(CheckWeakens(runner, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("bad tree")));
+}
+
+TEST(Weakens, ABuildFileIsNamedByPathAndATargetByItsName) {
+  constexpr char kTree[] = "tools/BUILD.bazel\ndcfs/BUILD.bazel\n";
+  EXPECT_FALSE(
+      RangeWithReason("dcfs/BUILD.bazel is changed", kDeletedTargetDiff, kTree)
+          .Accepted());
+  EXPECT_FALSE(
+      RangeWithReason("BUILD.bazel is changed", kDeletedTargetDiff, kTree)
+          .Accepted());
+  EXPECT_TRUE(
+      RangeWithReason("tools/BUILD.bazel is changed", kDeletedTargetDiff, kTree)
+          .Accepted());
+  EXPECT_TRUE(
+      RangeWithReason("the foo_test target is gone", kDeletedTargetDiff, kTree)
+          .Accepted());
+}
+
+TEST(Weakens, ATargetNameOfOneWordOrAMacrosNameNamesNothing) {
+  std::string one_word = absl::StrReplaceAll(
+      kDeletedTargetDiff, {{"name = \"foo_test\"", "name = \"lib\""}});
+  EXPECT_FALSE(RangeWithReason("lib is retired", one_word).Accepted());
+  // A call with no name is judged by its macro, which is no name.
+  std::string macro = absl::StrReplaceAll(
+      kDeletedTargetDiff, {{"-    name = \"foo_test\",\n", ""}});
+  EXPECT_FALSE(
+      RangeWithReason("qemu_cc_test targets are retired", macro).Accepted());
+}
+
+TEST(Weakens, ABaseNameThatIsOnlyPartOfALongerWordNamesNothing) {
+  EXPECT_FALSE(RangeWithReason("my_foo_test.cc is replaced").Accepted());
+  EXPECT_FALSE(RangeWithReason("foo_test.cc2 is replaced").Accepted());
+  EXPECT_FALSE(RangeWithReason("the NetworksFoo case").Accepted());
+}
+
+TEST(Weakens, AnUnrelatedReasonOnAnotherCommitWaivesNothing) {
+  WeakensReport report = RangeWithReason("the syscall it exercised is gone");
+  EXPECT_FALSE(report.Accepted());
+  ASSERT_EQ(report.commits.size(), 1);
+  std::string text = FormatWeakensReport(report);
+  EXPECT_THAT(text, HasSubstr("dcfs/foo_test.cc"));
+  EXPECT_THAT(text, HasSubstr("not waived"));
+  // The line to add, and what it must name.
+  EXPECT_THAT(text, HasSubstr("`Weakens: REASON`"));
+  EXPECT_THAT(text, HasSubstr("names the file or the test"));
+}
+
+TEST(Weakens, AnOwnReasonCoversTheOwnFindingsWhateverItSays) {
+  ScriptedRunner runner =
+      TwoCommits(kDeletedFileDiff, "1.1: delete it\n\nWeakens: gone\n");
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_THAT(FormatWeakensReport(report),
+              HasSubstr("waived by this commit's reason"));
+}
+
+// `Weakens: none` followed by nothing or by punctuation only is a claim that
+// nothing is weakened, not a reason: harmless with no findings, a refusal with
+// findings.
+TEST(Weakens, ABareNoneWaivesNothingAndTheRefusalSaysTheClaimIsWrong) {
+  for (std::string_view claim :
+       {"none", "None", "NONE", "none.", "none;", "none -", "none:", "none -- ",
+        "none \xe2\x80\x94", "none \xe2\x80\x93", "none, ."}) {
+    ScriptedRunner runner =
+        TwoCommits(kDeletedFileDiff,
+                   absl::StrCat("1.1: delete it\n\nWeakens: ", claim, "\n"));
+    ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                         CheckWeakens(runner, MakeOptions()));
+    EXPECT_FALSE(report.Accepted()) << claim;
+    std::string text = FormatWeakensReport(report);
+    EXPECT_THAT(text, HasSubstr("claims nothing is weakened")) << claim;
+    EXPECT_THAT(text, HasSubstr("`Weakens: none: WHY`")) << claim;
+    EXPECT_THAT(text, HasSubstr("deleted test case: FooTest.Works")) << claim;
+  }
+}
+
+TEST(Weakens, ABareNoneWithNoFindingIsHarmless) {
+  std::string diff =
+      "diff --git a/docs/plan/note.md b/docs/plan/note.md\n"
+      "--- a/docs/plan/note.md\n+++ b/docs/plan/note.md\n"
+      "@@ -1,1 +1,1 @@\n-old text\n+new text\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: edit it\n\nWeakens: none\n");
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
+  EXPECT_TRUE(report.Accepted());
+}
+
+TEST(Weakens, NoneWithAReasonIsTheFormForAFindingThatIsNoWeakening) {
+  for (std::string_view line :
+       {"none: the case moved to bar_test.cc", "none; the case moved",
+        "None: why", "none - the case moved", "nonexistent syscall"}) {
+    ScriptedRunner runner =
+        TwoCommits(kDeletedFileDiff,
+                   absl::StrCat("1.1: delete it\n\nWeakens: ", line, "\n"));
+    ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                         CheckWeakens(runner, MakeOptions()));
+    EXPECT_TRUE(report.Accepted()) << line;
+  }
+}
+
+TEST(Weakens,
+     ABareNoneBesideAReasonAboutSomethingElseOnAnotherCommitIsRefused) {
+  ScriptedRunner runner =
+      TwoCommits(kDeletedFileDiff, "1.1: delete it\n\nWeakens: none\n");
+  runner.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, FirstMessage("the syscall it exercised is gone"));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(FormatWeakensReport(report), HasSubstr("claims nothing"));
+}
+
+TEST(Weakens, ABareNoneBesideAReasonThatNamesTheFileIsCovered) {
+  ScriptedRunner runner =
+      TwoCommits(kDeletedFileDiff, "1.1: delete it\n\nWeakens: none\n");
+  runner.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, FirstMessage("foo_test.cc is replaced"));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
+  EXPECT_TRUE(report.Accepted());
+}
+
+// The line the refusal prints for a file, with the file and the test filled
+// in: the shortest honest way is to copy it and say why.
+TEST(Weakens, TheRefusalPrintsTheLineToAddAndWithAReasonItWaives) {
+  ScriptedRunner refused = TwoCommits(kDeletedFileDiff, "1.1: delete it\n");
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(refused, MakeOptions()));
+  ASSERT_FALSE(report.Accepted());
+  std::string text = FormatWeakensReport(report);
+  EXPECT_THAT(text,
+              HasSubstr("Weakens: dcfs/foo_test.cc FooTest.Works: WHY\n"));
+  size_t at = text.find("Weakens: dcfs/foo_test.cc");
+  std::string line = text.substr(at, text.find('\n', at) - at);
+  // On the commit itself, and on another commit of the range.
+  std::string reason_line = absl::StrReplaceAll(line, {{"WHY", "it moved"}});
+  ScriptedRunner own = TwoCommits(
+      kDeletedFileDiff, absl::StrCat("1.1: delete it\n\n", reason_line, "\n"));
+  ASSERT_OK_AND_ASSIGN(WeakensReport own_report,
+                       CheckWeakens(own, MakeOptions()));
+  EXPECT_TRUE(own_report.Accepted());
+  EXPECT_TRUE(
+      RangeWithReason(reason_line.substr(sizeof("Weakens: ") - 1)).Accepted());
+}
+
+TEST(Weakens, ALineLeftWithTheLiteralWhyOrReasonIsNoReason) {
+  for (std::string_view line :
+       {"dcfs/foo_test.cc FooTest.Works: WHY", "none: WHY", "WHY", "REASON",
+        "dcfs/foo_test.cc: WHY."}) {
+    ScriptedRunner runner =
+        TwoCommits(kDeletedFileDiff,
+                   absl::StrCat("1.1: delete it\n\nWeakens: ", line, "\n"));
+    ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                         CheckWeakens(runner, MakeOptions()));
+    EXPECT_FALSE(report.Accepted()) << line;
+    EXPECT_THAT(FormatWeakensReport(report), HasSubstr("still says WHY"))
+        << line;
+  }
+  EXPECT_FALSE(RangeWithReason("dcfs/foo_test.cc: WHY").Accepted());
+}
+
+TEST(Weakens, TheLineToAddIsPrintedOncePerUncoveredFile) {
+  std::string diff = std::string(kDeletedFileDiff) +
+                     "diff --git a/dcfs/bar_test.cc b/dcfs/bar_test.cc\n"
+                     "deleted file mode 100644\n"
+                     "index 1234567..0000000\n"
+                     "--- a/dcfs/bar_test.cc\n"
+                     "+++ /dev/null\n"
+                     "@@ -1,3 +0,0 @@\n"
+                     "-TEST_F(BarTest, Holds) {\n"
+                     "-  EXPECT_EQ(a, 1);\n"
+                     "-}\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: delete both\n");
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
+  std::string text = FormatWeakensReport(report);
+  EXPECT_THAT(text, HasSubstr("Weakens: dcfs/foo_test.cc FooTest.Works: WHY"));
+  EXPECT_THAT(text, HasSubstr("Weakens: dcfs/bar_test.cc BarTest.Holds: WHY"));
+  // A reason that names one file leaves the other in the refusal.
+  ScriptedRunner partly = TwoCommits(diff, "1.1: delete both\n");
+  partly.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, FirstMessage("foo_test.cc moved"));
+  ASSERT_OK_AND_ASSIGN(WeakensReport rest, CheckWeakens(partly, MakeOptions()));
+  EXPECT_FALSE(rest.Accepted());
+  std::string rest_text = FormatWeakensReport(rest);
+  EXPECT_THAT(rest_text, HasSubstr("Weakens: dcfs/bar_test.cc BarTest.Holds"));
+  EXPECT_THAT(rest_text,
+              Not(HasSubstr("Weakens: dcfs/foo_test.cc FooTest.Works: WHY")));
+}
+
+// A line over the width of a message is printed wrapped, and the wrapped line
+// is read whole.
+TEST(Weakens, ALongLineToAddIsWrappedAndStillWaivesWithAReason) {
+  std::string diff = absl::StrReplaceAll(
+      kDeletedFileDiff,
+      {{"dcfs/foo_test.cc", "dcfs/a_rather_long_name_of_a_test_file_test.cc"},
+       {"FooTest, Works", "ALongSuiteName, AndALongCaseNameToo"}});
+  ScriptedRunner runner = TwoCommits(diff, "1.1: delete it\n");
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
+  std::string text = FormatWeakensReport(report);
+  EXPECT_THAT(text,
+              HasSubstr("    Weakens: dcfs/a_rather_long_name_of_a_test_file_"
+                        "test.cc\n      ALongSuiteName.AndALongCaseNameToo: "
+                        "WHY\n"));
+  ScriptedRunner wrapped = TwoCommits(
+      diff,
+      "1.1: delete it\n\nWeakens: dcfs/a_rather_long_name_of_a_test_file_test"
+      ".cc\n  ALongSuiteName.AndALongCaseNameToo: it moved\n");
+  ASSERT_OK_AND_ASSIGN(WeakensReport waived,
+                       CheckWeakens(wrapped, MakeOptions()));
+  EXPECT_TRUE(waived.Accepted());
+}
+
+// The line to add names the test of each kind of finding that has one, and
+// only the commits that are not waived are listed.
+TEST(Weakens, TheLineToAddNamesTheTestOfEachKindOfFinding) {
+  constexpr size_t kLongName = 80;
+  WeakensReport report{.first = kFirst, .last = kLast};
+  report.commits.push_back(
+      {.id = kFirst,
+       .findings = {{.kind = WeakensFindingKind::kDeletedTest,
+                     .name = "Waived.Case",
+                     .file = "w_test.cc"}},
+       .waiver = "a reason"});
+  std::string long_list = absl::StrCat(std::string(kLongName, 'x'), ".txt");
+  report.commits.push_back(
+      {.id = kLast,
+       .findings = {
+           {.kind = WeakensFindingKind::kRemovedAssertion,
+            .name = "Suite.Case",
+            .file = "a_test.cc"},
+           {.kind = WeakensFindingKind::kChangedValue,
+            .file = "b_test.cc",
+            .test_case = "Other.Case"},
+           {.kind = WeakensFindingKind::kChangedValue, .file = "c_test.cc"},
+           {.kind = WeakensFindingKind::kLoosened,
+            .name = "entry",
+            .file = long_list}}});
+  std::string text = FormatWeakensReport(report);
+  EXPECT_THAT(text, HasSubstr("    Weakens: a_test.cc Suite.Case: WHY\n"));
+  EXPECT_THAT(text, HasSubstr("    Weakens: b_test.cc Other.Case: WHY\n"));
+  EXPECT_THAT(text, HasSubstr("    Weakens: c_test.cc: WHY\n"));
+  // No test to name, so no wrapping however long the file.
+  EXPECT_THAT(text,
+              HasSubstr(absl::StrCat("    Weakens: ", long_list, ": WHY\n")));
+  EXPECT_THAT(text, Not(HasSubstr("Weakens: w_test.cc")));
+  EXPECT_THAT(text, Not(HasSubstr("not waived, commit aaaaaaaaaaaa")));
+}
+
+TEST(Weakens, WeakensWaiverIsNoneForABareClaim) {
+  EXPECT_EQ(WeakensWaiver("s\n\nWeakens: none\n"), std::nullopt);
+  EXPECT_EQ(WeakensWaiver("s\n\nWeakens: none.\n"), std::nullopt);
+  EXPECT_EQ(WeakensWaiver("s\n\nWeakens: none; why\n"), "none; why");
+  EXPECT_EQ(WeakensWaiver("s\n\nWeakens: none\nWeakens: why\n"), "why");
+  // Only punctuation after a word that is not `none` is still text.
+  EXPECT_EQ(WeakensWaiver("s\n\nWeakens: ...\n"), "...");
 }
 
 TEST(Weakens, AnEmptyWeakensTrailerIsNotAWaiver) {
@@ -2672,6 +3024,41 @@ TEST(WeakensLists, ATrailerWaivesTheLoosening) {
   EXPECT_EQ(report.commits[0].waiver, "the test now also writes");
 }
 
+TEST(Weakens, AFunctionIsNamedByItsWholeQualifiedName) {
+  ScriptedRunner runner = EditCommit({Edit(
+      "dcfs/x_test.cc", "void Waiter::Running() {\n  EXPECT_EQ(a, 1);\n}\n",
+      "void Waiter::Running() {\n}\n")});
+  runner.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, FirstMessage("Waiter::Running is gone"));
+  ASSERT_OK_AND_ASSIGN(WeakensReport named,
+                       CheckWeakens(runner, MakeOptions()));
+  ASSERT_EQ(named.commits.size(), 1);
+  EXPECT_EQ(named.commits[0].findings[0].name, "Waiter::Running");
+  EXPECT_TRUE(named.Accepted());
+  runner.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, FirstMessage("Running is gone"));
+  ASSERT_OK_AND_ASSIGN(WeakensReport alone,
+                       CheckWeakens(runner, MakeOptions()));
+  EXPECT_FALSE(alone.Accepted());
+}
+
+TEST(WeakensLists, AReasonOfAnotherCommitWaivesAListOnlyByNamingItsFile) {
+  ScriptedRunner unrelated =
+      EditCommit({Edit(kIoBudgets, "//t:a reads 43\n", "//t:a reads 44\n")});
+  unrelated.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, "1.0: base\n\nWeakens: an unrelated thing\n");
+  ASSERT_OK_AND_ASSIGN(WeakensReport refused,
+                       CheckWeakens(unrelated, MakeOptions()));
+  EXPECT_FALSE(refused.Accepted());
+  ScriptedRunner named =
+      EditCommit({Edit(kIoBudgets, "//t:a reads 43\n", "//t:a reads 44\n")});
+  named.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, absl::StrCat("1.0: base\n\nWeakens: ", kIoBudgets, " moves\n"));
+  ASSERT_OK_AND_ASSIGN(WeakensReport accepted,
+                       CheckWeakens(named, MakeOptions()));
+  EXPECT_TRUE(accepted.Accepted());
+}
+
 TEST(WeakensLists, AFileOfManyLoosenedEntriesIsReportedInPart) {
   constexpr int kMany = 25;  // five more than the report shows of a file
   std::string after;
@@ -4436,13 +4823,19 @@ std::string CmdlineHunk(bool comprehension, std::string_view from_first,
                       side("+", to_first, to_second));
 }
 
+// Where the findings of a printed report end: at what is not waived, or the
+// fix.
+size_t FindingsEnd(const std::string &text) {
+  return std::min(text.find("not waived, commit "), text.find("fix: "));
+}
+
 // The findings of a report, as it prints them (none: empty).
 std::string FindingsOf(const absl::StatusOr<WeakensReport> &report) {
   if (!report.ok()) return absl::StrCat("no report: ", report.status());
   if (report->commits.empty()) return "";
   std::string text = FormatWeakensReport(*report);
   size_t first = text.find("  changed expected value");
-  return text.substr(first, text.find("fix: ") - first);
+  return text.substr(first, FindingsEnd(text) - first);
 }
 
 // The findings of the change of a cmdline, as the report prints them.
@@ -4938,7 +5331,7 @@ std::string ReportText(std::vector<WeakensFinding> findings) {
   std::string text = FormatWeakensReport(report);
   text.erase(0, text.find("commit ") + 1);
   text.erase(0, text.find('\n') + 1);
-  return text.substr(0, text.find("fix: "));
+  return text.substr(0, FindingsEnd(text));
 }
 
 std::string StatementReport(std::string_view path, const std::string &before,

@@ -147,10 +147,12 @@ void Judge(CommandRunner &runner, const CommitToolsInput &input,
 
 Refusal RefusalOf(const HookTool &tool) {
   if (tool.name == "weakens_tool") {
-    return {Phrase("weakens_tool refuses this commit (its report is above)"),
-            Phrase("restore what the report names, or add a `Weakens: REASON` "
-                   "line to the message's last paragraph"),
-            Rule("docs/rules/process/test-weakening.md")};
+    return {
+        Phrase("weakens_tool refuses this commit (its report is above)"),
+        Phrase("restore what the report names, or add the `Weakens: FILE TEST: "
+               "WHY` line it prints, with the reason in place of WHY, to "
+               "the message's last paragraph"),
+        Rule("docs/rules/process/test-weakening.md")};
   }
   return {Phrase("grows_tool refuses this commit (its report is above)"),
           Phrase("take the new rows out of the list, or add a `Grows: PATH "
@@ -276,11 +278,12 @@ std::string RefreshMain(CommandRunner &runner) {
 // Whether weakens_tool, judging the whole branch the commit on `parent` ends
 // as the history gate judges the range, accepts it: there a test case an
 // earlier commit of the branch added and this one drops is no finding, and a
-// `Weakens:` line of any commit of the range waives. The branch starts after
-// the merge base of `parent` and the refreshed kMainRef. An empty range, the
-// commit being the first of its branch, is no branch to judge: the refusal
-// stands (false), as the gate's own judgement of one commit does. A merge
-// base or range git cannot give is main not known: a warning, and accepted.
+// `Weakens:` reason of any commit of the range waives the findings it names.
+// The branch starts after the merge base of `parent` and the refreshed
+// kMainRef. An empty range, the commit being the first of its branch, is no
+// branch to judge: the refusal stands (false), as the gate's own judgement of
+// one commit does. A merge base or range git cannot give is main not known: a
+// warning, and accepted.
 bool BranchAccepts(CommandRunner &runner, const CommitToolsInput &input,
                    const std::string &tree, const std::string &parent,
                    CommitToolsVerdict *verdict) {

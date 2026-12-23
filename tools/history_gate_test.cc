@@ -920,10 +920,12 @@ TEST_F(HistoryGateTest, AnAddedSkipNeedsAWeakensTrailer) {
   Result run = Refuses("weakens_tool refused");
   EXPECT_THAT(run.out, HasSubstr("BUILD.bazel:3: t expected_skips[b]"))
       << "the refusal does not name the added check";
-  // The range is judged as one: a trailer on its last commit also covers the
-  // skip the first commit added.
+  // The range is judged as one: a trailer on its last commit that names the
+  // file also covers the skip the first commit added.
   Git({"commit", "-q", "--amend", "-m", "allow b to skip", "-m",
-       "Weakens: a and b need a device the guest lacks\nCo-Authored-By: N/A"});
+       absl::StrCat("Weakens: test/qemu/BUILD.bazel: a and b need a device the "
+                    "guest lacks\n",
+                    kNoCoAuthor)});
   Passes();
 }
 

@@ -604,7 +604,7 @@ class GitHooksTest(unittest.TestCase):
         self.assertIn("weakens_tool", result.stderr)
         self.assertIn("exit 1", result.stderr)
 
-    def tests(self, *names):
+    def case_file(self, *names):
         return "class T:\n" + "".join(
             "    def test_%s(self):\n        self.assertEqual(1, 1)\n" % name
             for name in names)
@@ -620,32 +620,32 @@ class GitHooksTest(unittest.TestCase):
         self.commit_files({"tools/base.py": "x = 1\n"}, "base")
         self.set_main()
         self.commit_files(
-            {"tools/a_test.py": self.tests("one", "two")}, "add")
+            {"tools/a_test.py": self.case_file("one", "two")}, "add")
         self.commit_files({"tools/other.py": "y = 1\n"}, "touch")
         result = self.commit_files(
-            {"tools/a_test.py": self.tests("one")}, "drop")
+            {"tools/a_test.py": self.case_file("one")}, "drop")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_a_weakens_line_of_an_earlier_commit_of_the_branch_waives(self):
         self.commit_files(
-            {"tools/a_test.py": self.tests("one", "two", "three")}, "base")
+            {"tools/a_test.py": self.case_file("one", "two", "three")}, "base")
         self.set_main()
         done = self.commit_files(
-            {"tools/a_test.py": self.tests("two", "three")}, "drop one",
-            trailers="Weakens: it is covered\n")
+            {"tools/a_test.py": self.case_file("two", "three")}, "drop one",
+            trailers="Weakens: test_one and test_two are covered elsewhere\n")
         self.assertEqual(done.returncode, 0, done.stderr)
         result = self.commit_files(
-            {"tools/a_test.py": self.tests("three")}, "drop two")
+            {"tools/a_test.py": self.case_file("three")}, "drop two")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_an_ordinary_weakening_on_a_branch_is_still_refused(self):
         self.commit_files(
-            {"tools/a_test.py": self.tests("one", "two")}, "base")
+            {"tools/a_test.py": self.case_file("one", "two")}, "base")
         self.set_main()
         self.commit_files({"tools/other.py": "y = 1\n"}, "unrelated")
         before = self.head()
         result = self.commit_files(
-            {"tools/a_test.py": self.tests("one")}, "drop")
+            {"tools/a_test.py": self.case_file("one")}, "drop")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("weakens_tool refuses this commit", result.stderr)
         self.assertEqual(self.head(), before)
@@ -683,12 +683,12 @@ class GitHooksTest(unittest.TestCase):
             for name in ("commit-msg", "reference-transaction"):
                 shutil.copy2(self.repo / "tools/githooks" / name,
                              hooks / name)
-            Path(origin, "tools/a_test.py").write_text(self.tests("one", "two"))
-            Path(origin, "tools/z_test.py").write_text(self.tests("one", "two"))
+            Path(origin, "tools/a_test.py").write_text(self.case_file("one", "two"))
+            Path(origin, "tools/z_test.py").write_text(self.case_file("one", "two"))
             at("add", "-A")
             at("commit", "-q", "-m", "m0")
             old = at("rev-parse", "HEAD").stdout.strip()
-            Path(origin, "tools/z_test.py").write_text(self.tests("one"))
+            Path(origin, "tools/z_test.py").write_text(self.case_file("one"))
             at("commit", "-qam", "m1\n\nWeakens: unrelated\n")
             waived = at("rev-parse", "HEAD").stdout.strip()
             Path(origin, "tools/m2.py").write_text("m = 2\n")
@@ -705,7 +705,7 @@ class GitHooksTest(unittest.TestCase):
             self.commit_files({"tools/b.py": "b = 1\n"}, "unrelated")
             before = self.head()
             result = self.commit_files(
-                {"tools/a_test.py": self.tests("one")}, "drop")
+                {"tools/a_test.py": self.case_file("one")}, "drop")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("weakens_tool refuses this commit", result.stderr)
             self.assertEqual(self.head(), before)

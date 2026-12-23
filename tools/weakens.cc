@@ -3034,11 +3034,130 @@ bool HasLineStarting(std::string_view message, std::string_view prefix) {
                         });
 }
 
+// Whether `text` is `none` and nothing but punctuation, dashes and spaces
+// after it, in any case: a claim that nothing is weakened, not a reason.
+bool IsBareNone(std::string_view text) {
+  std::string lower =
+      absl::StrReplaceAll(absl::AsciiStrToLower(text),
+                          {{"\xe2\x80\x94", "-"}, {"\xe2\x80\x93", "-"}});
+  std::string_view rest = lower;
+  if (!absl::ConsumePrefix(&rest, "none")) return false;
+  return absl::c_all_of(rest, [](char c) {
+    return absl::ascii_isspace(static_cast<unsigned char>(c)) ||
+           absl::ascii_ispunct(static_cast<unsigned char>(c));
+  });
+}
+
+// Whether `text` still ends in the `WHY` or `REASON` the line was copied
+// with (ignoring the punctuation after it).
+bool EndsInPlaceholder(std::string_view text) {
+  while (!text.empty() &&
+         absl::ascii_ispunct(static_cast<unsigned char>(text.back()))) {
+    text.remove_suffix(1);
+  }
+  std::string_view last = text.substr(text.find_last_of(" \t") + 1);
+  if (text.find_last_of(" \t") == std::string_view::npos) last = text;
+  return last == "WHY" || last == "REASON";
+}
+
+// What a `Weakens:` line is: no text, a bare `none`, a placeholder, or a
+// reason.
+enum class LineKind { kEmpty, kBareNone, kPlaceholder, kReason };
+
+LineKind KindOf(const WeakensLine &line) {
+  if (line.first.empty()) return LineKind::kEmpty;
+  if (IsBareNone(line.text)) return LineKind::kBareNone;
+  if (EndsInPlaceholder(line.text)) return LineKind::kPlaceholder;
+  return LineKind::kReason;
+}
+
+// Whether `word` is in `text` as a whole word: not part of a longer one.
+bool HasWord(std::string_view text, std::string_view word) {
+  for (size_t at = text.find(word); at != std::string_view::npos;
+       at = text.find(word, at + 1)) {
+    size_t end = at + word.size();
+    if ((at == 0 || !IsWordChar(text[at - 1])) &&
+        (end == text.size() || !IsWordChar(text[end]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The files of the tree by base name: the paths that have it.
+using TreeFiles = absl::flat_hash_map<std::string, std::vector<std::string>>;
+
+std::string_view BaseName(std::string_view path) {
+  return path.substr(path.find_last_of('/') + 1);
+}
+
+// Whether `base` is in `text` as a whole word with no `/` before it: a reason
+// about tools/x names the file tools/x, not every file called x.
+bool HasBaseName(std::string_view text, std::string_view base) {
+  for (size_t at = text.find(base); at != std::string_view::npos;
+       at = text.find(base, at + 1)) {
+    size_t end = at + base.size();
+    if ((at == 0 || (!IsWordChar(text[at - 1]) && text[at - 1] != '/')) &&
+        (end == text.size() || !IsWordChar(text[end]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Whether `name` is more than an ordinary word: a qualified name (`Suite.Case`,
+// `Class::Function`), or a name of more than one word (the target `foo_test`)
+// that is not the macro the finding's own line calls.
+bool IsUsableName(const WeakensFinding &finding, std::string_view name) {
+  if (name.empty() || absl::StrContains(name, ' ')) return false;
+  if (absl::StrContains(name, '.') || absl::StrContains(name, "::")) {
+    return true;
+  }
+  if (!absl::StrContains(name, '_')) return false;
+  return !absl::StartsWith(absl::StripLeadingAsciiWhitespace(finding.old_text),
+                           absl::StrCat(name, "("));
+}
+
+// What `reason` names of `finding`: its file by path, or by base name when no
+// other file of the tree has it, or its test by its whole name (`Suite.Case`
+// or a target of more than one word that is no macro), as a whole word; empty
+// when it names none.
+std::string NamedBy(std::string_view reason, const WeakensFinding &finding,
+                    const TreeFiles &tree) {
+  if (HasWord(reason, finding.file)) return finding.file;
+  std::string_view base = BaseName(finding.file);
+  auto same = tree.find(base);
+  bool shared = same != tree.end() &&
+                absl::c_any_of(same->second, [&](const std::string &path) {
+                  return path != finding.file;
+                });
+  if (!shared && HasBaseName(reason, base)) return std::string(base);
+  for (const std::string &name : {finding.name, finding.test_case}) {
+    if (IsUsableName(finding, name) && HasWord(reason, name)) return name;
+  }
+  return "";
+}
+
+// The reasons of the `Weakens:` lines of a message, each whole.
+std::vector<std::string> ReasonsOf(std::string_view message) {
+  std::vector<std::string> reasons;
+  for (const WeakensLine &line : WeakensLinesOf(message)) {
+    if (KindOf(line) == LineKind::kReason) reasons.push_back(line.text);
+  }
+  return reasons;
+}
+
+bool HasKind(std::string_view message, LineKind kind) {
+  return absl::c_any_of(
+      WeakensLinesOf(message),
+      [kind](const WeakensLine &line) { return KindOf(line) == kind; });
+}
+
 }  // namespace
 
 std::optional<std::string> WeakensWaiver(std::string_view message) {
   for (const WeakensLine &line : WeakensLinesOf(message)) {
-    if (!line.first.empty()) return line.first;
+    if (KindOf(line) == LineKind::kReason) return line.first;
   }
   return std::nullopt;
 }
@@ -3076,12 +3195,83 @@ absl::StatusOr<std::vector<FileDiff>> ParseWeakensDiff(std::string_view diff) {
   return files;
 }
 
-bool WeakensReport::Accepted() const {
-  return !range_waivers.empty() ||
-         absl::c_all_of(commits, [](const WeakensCommit &commit) {
-           return commit.Accepted();
-         });
+bool WeakensCommit::Accepted() const {
+  for (size_t at = 0; at < findings.size(); ++at) {
+    if (!IsWaived(at)) return false;
+  }
+  return true;
 }
+
+bool WeakensReport::Accepted() const {
+  return absl::c_all_of(
+      commits, [](const WeakensCommit &commit) { return commit.Accepted(); });
+}
+
+namespace {
+
+using Said = std::vector<std::pair<std::string, std::vector<std::string>>>;
+
+// What of `said` (the reasons of each commit, by id) waives `finding` of the
+// commit `own`: the first reason of another commit that names it.
+std::optional<WeakensWaived> CoveredBy(const WeakensFinding &finding,
+                                       const std::string &own, const Said &said,
+                                       const TreeFiles &tree) {
+  for (const auto &[id, reasons] : said) {
+    if (id == own) continue;
+    for (const std::string &reason : reasons) {
+      std::string names = NamedBy(reason, finding, tree);
+      if (names.empty()) continue;
+      return WeakensWaived{
+          .waived = true, .by = id, .reason = reason, .names = names};
+    }
+  }
+  return std::nullopt;
+}
+
+// The files of the tree at `commit` by base name: one `git ls-tree`, asked
+// only when a reason of another commit is being matched, to tell a base name
+// that names a file from one that several files have.
+absl::StatusOr<TreeFiles> FilesOf(CommandRunner &runner,
+                                  const std::string &commit) {
+  ASSIGN_OR_RETURN(
+      std::string listing,
+      Capture(runner, {"git", "ls-tree", "-r", "--name-only", commit}));
+  TreeFiles tree;
+  for (std::string_view path :
+       absl::StrSplit(listing, '\n', absl::SkipEmpty())) {
+    tree[std::string(BaseName(path))].emplace_back(path);
+  }
+  return tree;
+}
+
+// Covers the findings of `report` that no reason of their own commit waives
+// with the reasons of the other commits of `ids` that name them.
+absl::Status CoverByOtherCommits(CommandRunner &runner,
+                                 const std::vector<std::string> &ids,
+                                 WeakensReport &report) {
+  Said said;
+  bool any = false;
+  for (const std::string &id : ids) {
+    ASSIGN_OR_RETURN(std::string message,
+                     Capture(runner, {"git", "log", "-1", "--format=%B", id}));
+    said.emplace_back(id, ReasonsOf(message));
+    any = any || !said.back().second.empty();
+  }
+  if (!any) return absl::OkStatus();
+  ASSIGN_OR_RETURN(TreeFiles tree, FilesOf(runner, report.last));
+  for (WeakensCommit &commit : report.commits) {
+    for (size_t at = 0; at < commit.findings.size(); ++at) {
+      if (commit.waived[at].waived) continue;
+      if (std::optional<WeakensWaived> by =
+              CoveredBy(commit.findings[at], commit.id, said, tree)) {
+        commit.waived[at] = *std::move(by);
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
 
 absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
                                            const WeakensOptions &options) {
@@ -3121,21 +3311,25 @@ absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
     commit.id = id;
     commit.findings = std::move(findings);
     commit.waiver = WeakensWaiver(message);
-    commit.misplaced_waiver =
-        !commit.waiver.has_value() && HasLineStarting(message, "Weakens:");
+    commit.waived.resize(commit.findings.size());
+    for (WeakensWaived &waived : commit.waived) {
+      waived.waived = commit.waiver.has_value();
+    }
+    commit.bare_claim =
+        !commit.waiver.has_value() && HasKind(message, LineKind::kBareNone);
+    commit.placeholder =
+        !commit.waiver.has_value() && HasKind(message, LineKind::kPlaceholder);
+    commit.misplaced_waiver = !commit.waiver.has_value() &&
+                              !commit.bare_claim && !commit.placeholder &&
+                              HasLineStarting(message, "Weakens:");
     report.commits.push_back(std::move(commit));
   }
   // The gate judges the range as one (russ, 2026-12-12: "A full stack should
-  // be tests-first, not each commit"): a trailer on any of its commits waives.
+  // be tests-first, not each commit"): the reason may sit on any commit of
+  // it, but it covers another commit's findings only where it names their
+  // file or their test.
   if (!report.Accepted()) {
-    for (const std::string &id : ids) {
-      ASSIGN_OR_RETURN(
-          std::string message,
-          Capture(runner, {"git", "log", "-1", "--format=%B", id}));
-      if (std::optional<std::string> waiver = WeakensWaiver(message)) {
-        report.range_waivers.emplace_back(id, *std::move(waiver));
-      }
-    }
+    RETURN_IF_ERROR(CoverByOtherCommits(runner, ids, report));
   }
   return report;
 }
@@ -3187,15 +3381,25 @@ constexpr int kLoosenedShownPerFile = 20;
 
 // The findings of a commit as the report prints them; of the loosened
 // expectations of one file it prints the first few and counts the rest.
-std::string FormatFindings(const std::vector<WeakensFinding> &findings) {
+std::string FormatFindings(const WeakensCommit &commit) {
   std::string text;
   absl::btree_map<std::string, int> loosened;
-  for (const WeakensFinding &finding : findings) {
+  for (size_t at = 0; at < commit.findings.size(); ++at) {
+    const WeakensFinding &finding = commit.findings[at];
     if (finding.kind == WeakensFindingKind::kLoosened &&
         ++loosened[finding.file] > kLoosenedShownPerFile) {
       continue;
     }
     absl::StrAppend(&text, FormatFinding(finding));
+    if (!commit.IsWaived(at)) continue;
+    if (at >= commit.waived.size() || commit.waived[at].by.empty()) {
+      absl::StrAppend(&text, "    waived by this commit's reason\n");
+      continue;
+    }
+    const WeakensWaived &waived = commit.waived[at];
+    absl::StrAppend(&text, "    waived by ", ShortId(waived.by),
+                    "'s reason that names ", waived.names, ": ", waived.reason,
+                    "\n");
   }
   for (const auto &[file, count] : loosened) {
     if (count > kLoosenedShownPerFile) {
@@ -3216,10 +3420,95 @@ constexpr std::string_view kWeakensFix =
     "fix: if the test is weakened by mistake, restore the case or the value. "
     "If it is meant, add one line `Weakens: REASON` (the true reason) to the "
     "last paragraph of the message of the commit that does it, beside its "
-    "other trailers. If nothing is weakened (the test got stricter, or the "
-    "line is no expected value), the line is `Weakens: none: WHY`. Either "
+    "other trailers, or to another commit of the range with a reason that "
+    "names the file or the test it is about. If nothing is weakened (the "
+    "test got stricter, or the line is no expected value), the line is "
+    "`Weakens: none: WHY`, with the reason in place of WHY: a bare `none`, or "
+    "a line that still says WHY or REASON, is no reason. Either "
     "way send the line to its judge: Main, or russ for a test under dcfs/. "
     "See docs/rules/process/test-weakening.md\n";
+
+}  // namespace
+
+namespace {
+
+// The name of a finding's test to put in the line to add, empty for a
+// finding of a list or of a case with none.
+std::string_view TestOf(const WeakensFinding &finding) {
+  if (finding.kind == WeakensFindingKind::kDeletedTest ||
+      finding.kind == WeakensFindingKind::kRemovedAssertion) {
+    return finding.name;
+  }
+  return finding.kind == WeakensFindingKind::kChangedValue
+             ? std::string_view(finding.test_case)
+             : std::string_view();
+}
+
+// The most tests the line to add names for one file.
+constexpr size_t kMostTestsNamed = 1;
+
+// The width of a line of a commit message (docs/style.md 7): a line the line
+// to add would overrun is wrapped, the wrapped part indented, which the check
+// that reads the trailer joins and the message check does not count.
+constexpr size_t kMessageColumns = 72;
+
+// The lines to add for the findings of `commit` that nothing waives: one per
+// file, with the file and the tests already in them.
+std::string LinesToAdd(const WeakensCommit &commit) {
+  absl::btree_map<std::string, std::vector<std::string>> tests;
+  for (size_t at = 0; at < commit.findings.size(); ++at) {
+    if (commit.IsWaived(at)) continue;
+    std::vector<std::string> &named = tests[commit.findings[at].file];
+    std::string test(TestOf(commit.findings[at]));
+    if (!test.empty() && !absl::c_linear_search(named, test)) {
+      named.push_back(std::move(test));
+    }
+  }
+  std::string text;
+  for (const auto &[file, named] : tests) {
+    std::string names;
+    for (size_t at = 0; at < named.size() && at < kMostTestsNamed; ++at) {
+      absl::StrAppend(&names, " ", named[at]);
+    }
+    std::string line = absl::StrCat("Weakens: ", file, names, ": WHY");
+    if (line.size() > kMessageColumns && !names.empty()) {
+      line = absl::StrCat("Weakens: ", file, "\n  ", names.substr(1), ": WHY");
+    }
+    absl::StrAppend(&text, "    ",
+                    absl::StrReplaceAll(line, {{"\n", "\n    "}}), "\n");
+  }
+  return text;
+}
+
+// What is left refused, by commit, and the line to add with the file and the
+// test of each uncovered finding already in it.
+std::string FormatNotWaived(const WeakensReport &report) {
+  std::string text;
+  for (const WeakensCommit &commit : report.commits) {
+    if (commit.Accepted()) continue;
+    absl::StrAppend(&text, "not waived, commit ", ShortId(commit.id), ":\n");
+    if (commit.bare_claim) {
+      absl::StrAppend(
+          &text,
+          "  its `Weakens: none` line claims nothing is weakened, and the "
+          "findings above say otherwise: `none` alone is no reason. "
+          "`Weakens: none: WHY` is the form for a finding that is no "
+          "weakening, `Weakens: REASON` for one that is\n");
+    }
+    if (commit.placeholder) {
+      absl::StrAppend(&text,
+                      "  its `Weakens:` line still says WHY or REASON: put "
+                      "the reason in its place\n");
+    }
+    absl::StrAppend(
+        &text,
+        "  add to its message, or to another commit of the range, one line "
+        "per file with the reason in place of WHY (the reason names the file "
+        "or the test it is about):\n",
+        LinesToAdd(commit));
+  }
+  return text;
+}
 
 }  // namespace
 
@@ -3233,7 +3522,7 @@ std::string FormatWeakensReport(const WeakensReport &report) {
   }
   for (const WeakensCommit &commit : report.commits) {
     absl::StrAppend(&text, "commit ", ShortId(commit.id), ":\n");
-    absl::StrAppend(&text, FormatFindings(commit.findings));
+    absl::StrAppend(&text, FormatFindings(commit));
     std::optional<std::string> waiver = commit.waiver;
     if (waiver.has_value()) {
       absl::StrAppend(&text, "  Weakens: ", *waiver, "\n");
@@ -3245,10 +3534,9 @@ std::string FormatWeakensReport(const WeakensReport &report) {
                       "reason; move it beside the other trailers\n");
     }
   }
-  for (const auto &[id, reason] : report.range_waivers) {
-    absl::StrAppend(&text, "Weakens (", ShortId(id), "): ", reason, "\n");
+  if (!report.Accepted()) {
+    absl::StrAppend(&text, FormatNotWaived(report), kWeakensFix);
   }
-  if (!report.Accepted()) absl::StrAppend(&text, kWeakensFix);
   return text;
 }
 
