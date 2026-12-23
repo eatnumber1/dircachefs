@@ -2019,6 +2019,32 @@ def warning_suppressions(root, tracked=None):
     return problems
 
 
+def code_after_main(root, tracked=None):
+    """The `if __name__ == "__main__":` block ends a Python file: main() runs
+    there and exits, so what follows is never defined. 21 of the 95 tests of
+    style_checks_self_check_test.py stood after it and never ran, and the
+    test passed (2026-12-23)."""
+    problems = []
+    for path in tracked_files(root, tracked):
+        if not path.endswith(".py"):
+            continue
+        try:
+            body = ast.parse(read(root, path)).body
+        except SyntaxError:
+            continue  # a fixture of code that does not parse
+        blocks = [i for i, node in enumerate(body) if isinstance(node, ast.If)
+                  and "__name__" in ast.unparse(node.test)
+                  and "__main__" in ast.unparse(node.test)]
+        if blocks and blocks[0] + 1 < len(body):
+            problems.append(problem(
+                "%s:%d" % (path, body[blocks[0] + 1].lineno),
+                'code after the `if __name__ == "__main__":` block: main() '
+                "has exited by then, so a test here never runs",
+                "move that block to the end of the file",
+                "docs/rules/style/python-style.md"))
+    return problems
+
+
 UNSAFE_BUFFER_PRAGMA_RE = re.compile(r"^\s*#\s*pragma\s+clang\s+unsafe_buffer_usage\b")
 SPAN_OF_HEADER = "dcfs/span_of.h"
 
@@ -6589,7 +6615,7 @@ CHECKS = (
     no_alpine_labels, waiting_loops,
     rule_indexes_stale, refusal_clause,
     fail_takes_refusals, repository_rules_reproducible,
-    unsafe_buffer_pragma, warning_suppressions)
+    unsafe_buffer_pragma, warning_suppressions, code_after_main)
 
 
 def all_problems(root):

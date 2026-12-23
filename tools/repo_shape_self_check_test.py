@@ -5317,6 +5317,9 @@ MUTATIONS = {
     "warning_suppressions": lambda root: write(
         root, "dcfs/BUILD.bazel",
         'cc_library(name = "x", copts = ["-Wno-foo"])\n'),
+    "code_after_main": lambda root: write(
+        root, "tools/late_test.py",
+        'if __name__ == "__main__":\n    main()\n\n\nclass T:\n    pass\n'),
     "unsafe_buffer_pragma": lambda root: write(
         root, "dcfs/pragma.cc", "#pragma clang unsafe_buffer_usage begin\n"),
     "kernel_citation_form": lambda root: write(
@@ -7629,6 +7632,31 @@ class NoAlpineLabelsTest(unittest.TestCase):
         self.assertEqual([], self.problems(
             "t/BUILD.bazel", 'data = ["//test/env:qemu_system"]\n'))
         self.assertEqual([], self.problems("t/x.cc", '"@alpine_x//:x"\n'))
+
+
+class CodeAfterMainTest(unittest.TestCase):
+    """The `if __name__ == "__main__":` block is the last of a Python file: a
+    test class after it is never run."""
+
+    BLOCK = 'if __name__ == "__main__":\n    unittest.main()\n'
+
+    def problems(self, text):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, "tools/x_test.py", text)
+            return repo_shape.code_after_main(root,
+                                              tracked=["tools/x_test.py"])
+
+    def test_a_class_after_it_is_reported(self):
+        found = self.problems("import unittest\n\n" + self.BLOCK +
+                              "\n\nclass Late(unittest.TestCase):\n    pass\n")
+        self.assertEqual(1, len(found))
+        self.assertIn("tools/x_test.py:7", found[0])
+        self.assertIn("never", found[0])
+
+    def test_nothing_after_it_or_no_such_block_is_right(self):
+        for text in ("class T:\n    pass\n\n\n" + self.BLOCK,
+                     self.BLOCK + "# a comment\n", "x = 1\n", ""):
+            self.assertEqual([], self.problems(text), text)
 
 
 class UnsafeBufferPragmaTest(unittest.TestCase):
