@@ -377,6 +377,40 @@ TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
   EXPECT_THAT(daemon->Reap(), IsOk());
 }
 
+// The helper given a symbolic link to the mount point, which names no mount as
+// it stands, finds the mount by the link's canonical path, and waits for its
+// daemon as for a mount given by its own (WhatToWaitFor,
+// dcfs/umount_helper.cc).
+TEST_F(CrashedDaemonTest, TheHelperGivenASymbolicLinkWaitsForTheDaemon) {
+  std::string mnt = "/mnt";
+  std::string link = "/mnt_link";
+  ASSERT_THAT(syscalls::symlink(mnt, link), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> daemon,
+      DcfsMount::Start(
+          {.source = src_, .mountpoint = mnt, .cache_db = "/cache/link.db"}));
+  ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
+  ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
+  ASSERT_OK_AND_ASSIGN(std::vector<FileDescriptor> copies,
+                       CopyDescriptorsOn(pid, pidfd, lock_file));
+  ASSERT_EQ(copies.size(), 1U);
+
+  ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(link, {"-v"}));
+  ASSERT_OK_AND_ASSIGN(std::string said,
+                       ReadUntil(helper.stderr_read, kWaiting));
+  EXPECT_THAT(said, HasSubstr(kWaiting))
+      << "the umount helper returned while the lock file was still locked";
+  // The daemon has let go of everything but the copies the test holds.
+  ASSERT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  EXPECT_THAT(syscalls::waitid(helper.pid, WEXITED | WNOHANG | WNOWAIT),
+              IsOkAndHolds(Field(&syscalls::WaitIdResult::pid, 0)))
+      << "the helper said it waits, then returned";
+  copies.clear();
+  EXPECT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
+  EXPECT_THAT(daemon->Reap(), IsOk());
+}
+
 // Without fusectl the helper cannot tell whether the unmount ended the
 // superblock, and does not wait: it ends while the flock of the daemon's lock
 // file is still held (by copies of its descriptors).
