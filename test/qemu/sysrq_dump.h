@@ -23,23 +23,36 @@
 
 namespace dcfs {
 
-// The sysrq keys a hung guest is sent, in order: 9 (the console shows every
-// message: the guest runs at loglevel 3), w (the blocked tasks) and t (every
-// task). The guest is killed after the last dump, so the loglevel is not set
-// back.
-inline constexpr std::string_view kSysrqKeys = "9wt";
+// A sysrq key a hung guest is sent, and the line of its log that says the
+// handler is done. The next key waits for it, not for the guest's echo: on
+// Linux 7.x's nbcon console a printer thread prints after the interrupt, so
+// the echo comes first, and a BREAK sent while it prints can be lost
+// (serial_lsr_in's BREAK flag, no lock against the interrupt). printk's order
+// makes an answer that is out the end of what came before it. (Two BREAKs in
+// one write do not work: QEMU's 16550 has one BREAK flag per batch.)
+struct SysrqKey {
+  char key;
+  std::string_view answer;
+};
+
+// The keys: 9 (the console shows every message: the guest runs at loglevel 3;
+// its handler's last line is "Loglevel set to 9") and t (every task:
+// sysrq_handle_showstate is show_state(), then show_all_workqueues(), whose
+// first line is the answer: drivers/tty/sysrq.c:sysrq_handle_showstate,
+// kernel/workqueue.c:show_all_workqueues, Linux 6.12.122, 6.18.68 and
+// 7.3.9). A key with no answer ends at the dump's allowance with what is in
+// the log, and the probe says which.
+inline constexpr SysrqKey kSysrqKeys[] = {
+    {.key = '9', .answer = "Loglevel set to 9"},
+    {.key = 't', .answer = "Showing busy workqueues and worker pools:"}};
 
 // What QEMU's console mux reads as a BREAK, then the key: Ctrl-A b, `key`.
 std::string BreakAndKey(char key);
 
-// The character sent after each key (a plain one, with no BREAK), and what
-// the guest's console echoes for it (Ctrl-_, ECHOCTL's "^_"). The kernel runs
-// the key's handler, the dump, in the console's interrupt, and echoes the
-// characters that came in after it only when it is over; so the echo is the
-// end of the dump, which no line of the dump is, and the next key (and the
-// kill) waits for it.
-inline constexpr char kSentinel = '\037';
-inline constexpr std::string_view kSentinelEcho = "^_";
+// After the last answer the dump's busy pools follow: the log is read on until
+// it has not grown for this long, or the allowance ends. That decides how much
+// is kept, never a verdict.
+inline constexpr absl::Duration kQuietAfterTheDump = absl::Milliseconds(500);
 
 // How long after the start of a run with the kill at `limit` the run is timed
 // out and the keys are sent: ten seconds before the kill, for a limit over
@@ -117,12 +130,13 @@ bool KillsAfterDump(absl::Duration limit);
 // --sysrq-at LIMIT COMMAND...: runs COMMAND as this process (its exit status
 // is the command's) with a socket for its standard input. SysrqWait(LIMIT)
 // after the start it makes `timed_out` and its note of the size of `log`,
-// sends the keys, each after the guest's echo (kSentinelEcho) of the one
-// before in `log`, and kills it (SIGTERM) after the echo of the last, the
-// dump's end; or `dump_allowance` after LIMIT for a guest that never echoes (a
-// run that is already a hang). None of it if the command has ended by then or
-// LIMIT is 20 s or less. A command that cannot run is status 127; one with no
-// slash is looked for in `path`, a PATH (an empty one: the current directory).
+// sends the keys, each after the answer to the one before is in `log`, and
+// kills it (SIGTERM) when the log has stopped growing after the answer to the
+// last, the dump's end; or `dump_allowance` after LIMIT for a guest that never
+// answers (a run that is already a hang). None of it if the command has ended
+// by then or LIMIT is 20 s or less. A command that cannot run is status 127;
+// one with no slash is looked for in `path`, a PATH (an empty one: the current
+// directory).
 int SysrqAt(absl::Duration limit, absl::Duration dump_allowance,
             std::string_view timed_out, std::string_view log,
             const std::vector<std::string> &command, std::string_view path);

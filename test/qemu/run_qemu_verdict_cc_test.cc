@@ -96,14 +96,14 @@ case "$*" in
   ;;
 esac
 if [ -f "$d/stay" ]; then
-  # The host's sysrq keys (each a BREAK, as Ctrl-A b, a key and the sentinel
-  # character) come on the console's input, one after the guest's echo of the
-  # sentinel of the one before; the fake answers each with the file
-  # "reply-KEY" (the kernel's lines and the echo "^_") and notes
-  # "keys-received" at the first. Then a guest that is not hung goes on: it
-  # prints what is in "late", and ends with "finish" or stays up until killed.
-  for key in 9 w t; do
-    keys=$(dd bs=1 count=4 2>/dev/null | tr -d '\001\037')
+  # The host's sysrq keys (each a BREAK, as Ctrl-A b and a key) come on the
+  # console's input, one after the answer to the one before is in the log;
+  # the fake answers each with the file "reply-KEY" (the kernel's lines, the
+  # last of them the answer) and notes "keys-received" at the first. Then a
+  # guest that is not hung goes on: it prints what is in "late", and ends with
+  # "finish" or stays up until killed.
+  for key in 9 t; do
+    keys=$(dd bs=1 count=3 2>/dev/null | tr -d '\001')
     [ "$keys" = "b$key" ] || exec sleep 60
     : >"$d/keys-received"
     cat "$d/reply-$key"
@@ -121,10 +121,6 @@ exit 0
 constexpr std::string_view kReplyNine =
     "sysrq: Changing Loglevel\n"
     "sysrq: Loglevel set to 9\n";
-constexpr std::string_view kReplyBlocked = "sysrq: Show Blocked State\n";
-// What the guest's console echoes for the sentinel character after a key,
-// when the key's handler is over.
-constexpr std::string_view kEcho = "^_";
 constexpr std::string_view kReplyTasks =
     "sysrq: Show State\n"
     "task:init            state:S stack:0     pid:1     tgid:1     ppid:0\n"
@@ -141,13 +137,11 @@ constexpr std::string_view kReplyTasks =
     "Call Trace:\n"
     " <TASK>\n"
     " ? __x64_sys_pause+0x2e/0x50\n"
-    " </TASK>\n";
+    " </TASK>\n"
+    "Showing busy workqueues and worker pools:\n";
 
-// What the host's three keys make the fake print, in order.
-std::string KernelsDump() {
-  return absl::StrCat(kReplyNine, kEcho, kReplyBlocked, kEcho, kReplyTasks,
-                      kEcho);
-}
+// What the host's two keys make the fake print, in order.
+std::string KernelsDump() { return absl::StrCat(kReplyNine, kReplyTasks); }
 
 constexpr std::string_view kNoPressure =
     "some avg10=0.00 avg60=0.00 avg300=0.00 total=";
@@ -169,9 +163,8 @@ class RunQemuVerdictTest : public testing::Test {
     fs::create_directories(work_ / "bin");
     fs::create_directories(work_ / "out");
     Write("bin/qemu", kFakeQemu, true);
-    Write("reply-9", absl::StrCat(kReplyNine, kEcho), false);
-    Write("reply-w", absl::StrCat(kReplyBlocked, kEcho), false);
-    Write("reply-t", absl::StrCat(kReplyTasks, kEcho), false);
+    Write("reply-9", std::string(kReplyNine), false);
+    Write("reply-t", std::string(kReplyTasks), false);
     Write("bin/qemu-img", "#!/bin/sh\n: >\"$4\"\n", true);
     for (std::string_view tool : {"mke2fs", "mkfs-xfs", "mkfs-btrfs"}) {
       Write(absl::StrCat("bin/", tool), "#!/bin/sh\nexit 0\n", true);
@@ -790,13 +783,15 @@ TEST_F(RunQemuVerdictTest, AHangMeantAndDumpedPasses) {
       << outcome.output;
 }
 
-// The dump is the kernel's header at the start of a line (after the echoes of
-// the host's sentinels): a line that has the words in it (a task's name) is
-// none, so a guest that lost the `w` key and has only the tasks' dump is no
-// hang as meant.
-TEST_F(RunQemuVerdictTest, AShowBlockedStateInsideALineIsNoDump) {
+// The dump is the kernel's header at the start of a line: a line that has the
+// words in it (a task's name) is none, so a guest whose log has no header of
+// the tasks is no hang as meant.
+TEST_F(RunQemuVerdictTest, AShowStateInsideALineIsNoDump) {
   env_ = env_.With("TIMEOUT", "21").With("DCFS_EXPECT_HANG", "1");
-  Write("reply-w", "task:sysrq: Show Blocked State state:S\n^_", false);
+  Write("reply-t",
+        "task:sysrq: Show State state:S\n"
+        "Showing busy workqueues and worker pools:\n",
+        false);
   Write("stay", "", false);
   Write("finish", "", false);
   Outcome outcome = UnitRun("[ RUN      ] SysrqHangGuest.Waits\n");

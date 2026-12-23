@@ -96,21 +96,17 @@ struct Tail {
 
 Tail ScanTail(std::string_view text) {
   Tail tail;
-  bool blocked = false;
+  bool header = false;
   bool task = false;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
-    // The echo of the sentinel of the key before may come first in the line.
-    while (absl::StartsWith(line, kSentinelEcho)) {
-      line.remove_prefix(kSentinelEcho.size());
-    }
     line = WithoutKernelStamp(line);
-    blocked = blocked || absl::StartsWith(line, "sysrq: Show Blocked");
+    header = header || absl::StartsWith(line, "sysrq: Show State");
     task = task || absl::StartsWith(line, "task:");
     if (absl::StrContains(line, "LLVM Profile Error")) {
       tail.kept.emplace_back(line);
     }
   }
-  tail.dumped = blocked && task;
+  tail.dumped = header && task;
   return tail;
 }
 
@@ -129,7 +125,7 @@ absl::Status MarkTimedOut(std::string_view timed_out, std::string_view log) {
 
 // The monotonic clock's time; InfiniteDuration() for a clock that cannot be
 // read (logged): a deadline made of it is never reached, and the wait ends
-// with the guest's echo or end, as without a deadline.
+// with the guest's answer or end, as without a deadline.
 absl::Duration Monotonic() {
   absl::StatusOr<struct timespec> now =
       syscalls::clock_gettime(CLOCK_MONOTONIC);
@@ -150,31 +146,30 @@ absl::Duration TimeLeft(absl::Duration deadline) {
   return deadline - now;
 }
 
-// The times `log` holds `echo` (0 for a log that cannot be read).
-size_t CountIn(std::string_view log, std::string_view echo) {
-  absl::StatusOr<std::string> text = ReadProcFile(log);
-  if (!text.ok()) {
-    LOG(ERROR) << "sysrq: reading " << log << ": " << text.status();
+// The times `log` holds `text` (0 for a log that cannot be read).
+size_t CountIn(std::string_view log, std::string_view text) {
+  absl::StatusOr<std::string> contents = ReadProcFile(log);
+  if (!contents.ok()) {
+    LOG(ERROR) << "sysrq: reading " << log << ": " << contents.status();
     return 0;
   }
   size_t count = 0;
-  for (size_t at = text->find(echo); at != std::string::npos;
-       at = text->find(echo, at + echo.size())) {
+  for (size_t at = contents->find(text); at != std::string::npos;
+       at = contents->find(text, at + text.size())) {
     ++count;
   }
   return count;
 }
 
-// Waits until `log` holds `echo` more than `before` times, or the command ends
+// Waits until `log` holds `text` more than `before` times, or the command ends
 // (`parent_gone`, a pidfd of it, is readable) or `deadline` passes (a guest
-// that never echoes: a lockup, a panic, a console with no echo; the deadline
-// ends a run that is already a hang, so it decides what is kept of the dump,
-// not the verdict). An inotify watch on the log
-// wakes it for each write there; it is made anew each time, as its events are
-// not read, and before the log is, so that no write between is missed. True
-// if the log has it.
-bool WaitForEcho(const FileDescriptor &parent_gone, std::string_view log,
-                 std::string_view echo, size_t before,
+// that never prints it: a lockup, a panic, a lost key; the deadline ends a run
+// that is already a hang, so it decides what is kept of the dump, not the
+// verdict). An inotify watch on the log wakes it for each write there; it is
+// made anew each time, as its events are not read, and before the log is, so
+// that no write between is missed. True if the log has it.
+bool WaitForText(const FileDescriptor &parent_gone, std::string_view log,
+                 std::string_view text, size_t before,
                  absl::Duration deadline) {
   for (;;) {
     absl::StatusOr<FileDescriptor> watch = syscalls::inotify_init1(0);
@@ -188,7 +183,7 @@ bool WaitForEcho(const FileDescriptor &parent_gone, std::string_view log,
       LOG(ERROR) << "sysrq: watching " << log << ": " << added.status();
       return false;
     }
-    if (CountIn(log, echo) > before) return true;
+    if (CountIn(log, text) > before) return true;
     std::array<syscalls::PollEntry, 2> entries = {
         syscalls::PollEntry{.fd = *watch, .events = POLLIN},
         syscalls::PollEntry{.fd = parent_gone, .events = POLLIN}};
@@ -203,39 +198,69 @@ bool WaitForEcho(const FileDescriptor &parent_gone, std::string_view log,
   }
 }
 
-// Sends the keys on `keys`, each followed by the sentinel character, and
-// waits after each for the guest's echo of the sentinel in `log`: the guest's
-// console driver reads the key and the sentinel, runs the key's handler (the
-// dump, in the interrupt) and only then, in the work that reads the console's
-// input, echoes the sentinel. So the echo says the dump is complete, and a
-// BREAK is never sent while the guest prints (the serial port loses a BREAK
-// that comes with the console's own writes, which read the line status the
-// BREAK is noted in: it was read as a NUL, and the key as a character).
-// The guest ending first (`parent_gone`) or `deadline` ends this.
+// Waits until `log` has not been written for kQuietAfterTheDump, or the
+// command ends or `deadline` passes: what follows a dump's end line (its busy
+// pools) is read on. The clock decides how much is kept, never a verdict.
+void WaitUntilQuiet(const FileDescriptor &parent_gone, std::string_view log,
+                    absl::Duration deadline) {
+  for (;;) {
+    absl::StatusOr<FileDescriptor> watch = syscalls::inotify_init1(0);
+    if (!watch.ok()) {
+      LOG(ERROR) << "sysrq: inotify_init1: " << watch.status();
+      return;
+    }
+    absl::StatusOr<int> added =
+        syscalls::inotify_add_watch(*watch, log, IN_MODIFY);
+    if (!added.ok()) {
+      LOG(ERROR) << "sysrq: watching " << log << ": " << added.status();
+      return;
+    }
+    std::array<syscalls::PollEntry, 2> entries = {
+        syscalls::PollEntry{.fd = *watch, .events = POLLIN},
+        syscalls::PollEntry{.fd = parent_gone, .events = POLLIN}};
+    absl::Duration left = TimeLeft(deadline);
+    if (left <= absl::ZeroDuration()) return;
+    absl::StatusOr<int> ready =
+        syscalls::poll(entries, std::min(left, kQuietAfterTheDump));
+    if (!ready.ok()) {
+      LOG(ERROR) << "sysrq: poll: " << ready.status();
+      return;
+    }
+    if (*ready == 0 || entries[1].revents != 0) return;
+  }
+}
+
+// Sends the keys on `keys` (kSysrqKeys), each after the answer to the one
+// before is in `log` (sysrq_dump.h says why not after the guest's echo), reads
+// on until the log is quiet after the last answer, which has the dump's end in
+// front of it, and says which key got none if one did not. The guest ending
+// first (`parent_gone`) or `deadline` ends this.
 void SendKeys(const FileDescriptor &keys, const FileDescriptor &parent_gone,
               std::string_view log, absl::Duration deadline) {
-  for (char key : kSysrqKeys) {
-    size_t before = CountIn(log, kSentinelEcho);
-    std::string bytes = BreakAndKey(key);
-    bytes.push_back(kSentinel);
+  for (const SysrqKey &step : kSysrqKeys) {
+    size_t before = CountIn(log, step.answer);
+    std::string bytes = BreakAndKey(step.key);
     absl::StatusOr<size_t> sent =
         syscalls::send(keys, bytes.data(), bytes.size(), MSG_NOSIGNAL);
     if (!sent.ok()) {
       LOG(ERROR) << "sysrq: the guest's keys were not sent: " << sent.status();
       return;
     }
-    if (!WaitForEcho(parent_gone, log, kSentinelEcho, before, deadline)) {
+    if (!WaitForText(parent_gone, log, step.answer, before, deadline)) {
+      LOG(ERROR) << "sysrq: no answer to the key '" << step.key << "' (\""
+                 << step.answer << "\" is not in the log)";
       return;
     }
   }
+  WaitUntilQuiet(parent_gone, log, deadline);
 }
 
 // Gathers QEMU's own state (qemu_monitor.h) from the monitor on `monitor` in a
 // process of its own, as the monitor may answer late or never, and prints it
 // in one piece once `keys_done` (the watcher's end of a socket, closed when it
-// has the guest's last echo) is readable or QEMU has ended (`parent_gone`):
+// has the guest's last answer) is readable or QEMU has ended (`parent_gone`):
 // the console is the log's pipe too, and a block in it among the kernel's
-// bytes would hide an echo from the watcher. Its end is the command's.
+// bytes would hide an answer from the watcher. Its end is the command's.
 [[noreturn]] void PrintQemuState(const FileDescriptor &monitor,
                                  const FileDescriptor &keys_done,
                                  const FileDescriptor &parent_gone) {
@@ -291,7 +316,7 @@ std::optional<FileDescriptor> StartPrinter(const FileDescriptor &monitor,
 
 // QEMU's threads (qemu_threads.h) read now: the lines of this sample, kept
 // to print with the other's, as a print among the guest's bytes could hide an
-// echo. `started` is the monotonic time the command started.
+// answer. `started` is the monotonic time the command started.
 struct ThreadSample {
   int number = 0;
   absl::Duration wall;
@@ -333,7 +358,7 @@ void PrintThreadSamples(const ThreadSample &first, const ThreadSample &second) {
 // The watcher: after `wait`, unless `parent_gone` (a pidfd of the command)
 // says the command has ended, makes `timed_out`, sends the keys on `keys` and
 // has QEMU's state (from the monitor on `monitor`) printed after the last
-// echo (or when `dump_allowance` past the limit has passed), then kills the
+// answer (or when `dump_allowance` past the limit has passed), then kills the
 // command (SIGTERM, as the limit's kill was); ends with the command.
 [[noreturn]] void Watch(const FileDescriptor &keys,
                         const FileDescriptor &monitor,
@@ -358,10 +383,9 @@ void PrintThreadSamples(const ThreadSample &first, const ThreadSample &second) {
     } else {
       LOG(ERROR) << "sysrq: no limit noted, no keys: " << marked;
     }
-    // The kill: the event it waits for is the dump's end (the echo of the
-    // sentinel after the last key, which the guest makes after the dump of
-    // the tasks) or the guest's end, never a time. A process that has gone is
-    // not an error.
+    // The kill: the event it waits for is the dump's end (the line after the
+    // tasks, then a log with nothing more written) or the guest's end. A
+    // process that has gone is not an error.
     static_cast<void>(syscalls::pidfd_send_signal(parent_gone, SIGTERM).ok());
     // The guest's keys are read as it takes them; the descriptor stays open
     // until the command ends.
