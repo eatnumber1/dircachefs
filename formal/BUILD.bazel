@@ -3356,16 +3356,17 @@ tla_trace_log_test(
 VIEW_DISTINCT_STATES = 2419135
 
 # Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
-# MC.tla's View at 1 and 4 TLC workers, and with no VIEW (the ground truth;
-# at 4 workers only: without a VIEW the count is exact whatever the
-# workers). Manual: the formal gate stage runs them when a model file they
-# depend on changes, and the daily job runs every manual test.
+# MC.tla's View at 1 and 4 TLC workers; with only D's epoch folded (the
+# ground truth of View's other folds); and with no VIEW while that epoch
+# moves at most three times (the ground truth of its fold). Manual: the
+# formal gate stage runs them when a model file they depend on changes, and
+# the daily job runs every manual test.
 [
     tlc_test(
         name = "atime_view_%s_w%s_test" % (variant, workers),
         # The class sets the heap; `workers` overrides its workers and the
         # cpu tag, since the number of workers is what this varies.
-        resources = "default",
+        resources = "largest" if workers > 4 else "default",
         size = "large",
         timeout = "eternal",
         config = "view_bisect/MC_atime_%s.cfg" % variant,
@@ -3374,11 +3375,22 @@ VIEW_DISTINCT_STATES = 2419135
         tags = ["manual"],
         workers = workers,
         expect_distinct_states = VIEW_DISTINCT_STATES if variant == "view" else 0,
+        # BuildBuddy sizes a test by what it measured before, up to 7.5 CPUs
+        # (3, here), and heeds EstimatedCPU only beside a request for compute
+        # units: with both, TLC reports 19 cores and takes an eighth. Measured
+        # so: unfolded 630 s, epoch 1045 s, of 3600; an executor that ignores
+        # the request takes about seven times as long.
+        exec_properties = {
+            "EstimatedComputeUnits": str(workers),
+            "EstimatedCPU": str(workers),
+            "EstimatedMemory": "8GB",
+        } if workers > 4 else {},
     )
     for variant, workers in [
         ("view", 1),
         ("view", 4),
-        ("noview", 4),
+        ("unfolded", 16),
+        ("epoch", 16),
     ]
 ]
 

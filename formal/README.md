@@ -2242,16 +2242,24 @@ copied the 2026-10 shape of `View`, before `ViewWith`, `OptImage` and
 `DownImage`. Each run's verdict was its invariants and action properties
 on the states it reached, and a `VIEW` only merges fingerprints: every
 state and transition TLC checks under one is a real one of `Spec`.
-`MC_atime_noview.cfg` had each variant's constants, invariants (and
-`FSnapNotAhead`) and action properties, with no `VIEW`, so
-`atime_view_noview_w4_test` checks every state and transition any of
-them checked. What stays: `atime_view_view_w1_test` and `_w4_test`
-(`View` itself, with `KnownCopyOnlyWhenHeld`, which the no-`VIEW` run
-lacks; under a `VIEW` that merged states that are not equivalent, the
-two worker counts would be different explorations), and
-`atime_view_noview_w4_test` (at 4 workers only: without a `VIEW` the
-count is exact whatever the workers, and the 1-worker run did not
-finish in 3600 s).
+The ground truth had each variant's constants, invariants (and
+`FSnapNotAhead`) and action properties, with no `VIEW`, so it checked every
+state and transition any of them checked. What stays:
+
+- `atime_view_view_w1_test` and `_w4_test`: `View` itself, with
+  `KnownCopyOnlyWhenHeld`, which the ground truth lacks; under a `VIEW` that
+  merged states that are not equivalent, the two worker counts would be
+  different explorations.
+- `atime_view_unfolded_w16_test`, the ground truth. It had no `VIEW` until
+  the stop stopped syncing (2026-12-22). Since then the states without one
+  have no end: a start that recovers D's dirty row moves D's epoch, and
+  nothing bounds how often dcfs stops and starts over a row that no sync
+  point cleared. So `UnfoldedView` keeps every variable whole but the number
+  of that epoch, which only a comparison with a slot's snapshot reads
+  (`EpochView`'s comment in `MC.tla`).
+- `atime_view_epoch_w16_test`: that one fold, checked with no `VIEW` at all
+  over every state whose path moved the epoch at most three times. One move
+  already makes a snapshot differ from the epoch, and more keep it so.
 
 The view also forgets the copy of F's attributes in its `held_inodes` row
 (`fKnown`) where nothing will read it: a mutation's row (`CrashImage`),
