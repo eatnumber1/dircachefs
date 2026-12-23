@@ -16,9 +16,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <cstdint>
-#include <cstring>
+#include <cstring>  // strerrorname_np
 #include <functional>
 #include <optional>
 #include <span>
@@ -111,6 +112,15 @@ DaemonLifetimes::Effects StepLifetime(DaemonLifetimes &table,
       table.Step(std::move(input));
   if (!stepped.ok()) LOG(ERROR) << "lifetime table: " << stepped.status();
   return std::move(stepped).value_or(DaemonLifetimes::Effects{});
+}
+
+// The inode flags (FS_*_FL) of `bytes`, what a FS_IOC_GETFLAGS answered or a
+// FS_IOC_SETFLAGS was sent: the int the kernel reads and writes there, any
+// byte that is missing taken as zero.
+int InodeFlagsIn(std::string_view bytes) {
+  std::array<char, sizeof(int)> raw{};
+  absl::c_copy(bytes.substr(0, raw.size()), raw.begin());
+  return std::bit_cast<int>(raw);
 }
 
 // Empties `table` one entry at a time in key order, so that the descriptors
@@ -3435,8 +3445,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     absl::StatusOr<std::string> got =
         IoctlFd(shared_file.fd, FS_IOC_GETFLAGS, "", sizeof(int));
     if (got.ok()) {
-      int flags = 0;
-      std::memcpy(&flags, got->data(), std::min(got->size(), sizeof(flags)));
+      int flags = InodeFlagsIn(*got);
       if ((flags & FS_IMMUTABLE_FL) ||
           ((flags & FS_APPEND_FL) && !(open_flags & O_APPEND))) {
         return ErrnoToStatus(
@@ -5013,14 +5022,13 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   // flags come from the backing file. FSSETXATTR cannot change it: its
   // xflags have no casefold bit, and the VFS keeps the other flags.
   if (cmd == FS_IOC_SETFLAGS) {
-    int wanted = 0;
-    std::memcpy(&wanted, in.data(), std::min(in.size(), sizeof(wanted)));
+    int wanted = InodeFlagsIn(in);
     BackingCall("IoctlFd");
     ASSIGN_OR_RETURN(std::string current,
                      IoctlFd(fd, FS_IOC_GETFLAGS, "", sizeof(int)));
-    int now = 0;
-    std::memcpy(&now, current.data(), sizeof(now));
-    if ((wanted ^ now) & FS_CASEFOLD_FL) return req.ReplyErrno(EOPNOTSUPP);
+    if ((wanted ^ InodeFlagsIn(current)) & FS_CASEFOLD_FL) {
+      return req.ReplyErrno(EOPNOTSUPP);
+    }
   }
   // The set goes as the caller: the backing filesystem's own checks on the
   // caller's capabilities (ext4's journal-data flag, xfs's setuid on
@@ -5093,9 +5101,8 @@ absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
   // so its memory is the call's.
   std::optional<uint32_t> sent;
   if (caller.capabilities.Has(CAP_SYS_ADMIN)) {
-    uint32_t flag = 0;
-    absl::Status read = req.ReadCallerMemory(
-        arg, std::span<char>(reinterpret_cast<char *>(&flag), sizeof(flag)));
+    std::array<char, sizeof(uint32_t)> flag{};
+    absl::Status read = req.ReadCallerMemory(arg, flag);
     // A kernel without CONFIG_CROSS_MEMORY_ATTACH has no process_vm_readv:
     // dcfs cannot read the flag, so it does not forward the ioctl, and
     // answers what it answered before it forwarded it, ENOTTY.
@@ -5115,8 +5122,10 @@ absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
     // there, a page it may not read, a flag that runs off its memory) goes
     // down as a null pointer, whose answer is the backing filesystem's own
     // for a bad pointer, and stops nothing (StopFilesystemFd).
-    if (!read.ok() && !absl::IsOutOfRange(read)) return read;
-    if (read.ok()) sent = flag;
+    if (!absl::IsOutOfRange(read)) {
+      RETURN_IF_ERROR(read);
+      sent = std::bit_cast<uint32_t>(flag);
+    }
   }
   BackingCall("StopFilesystemFd");
   ASSIGN_OR_RETURN(int result, StopFilesystemFd(caller, fd, sent));

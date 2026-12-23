@@ -77,6 +77,7 @@
 #include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
+#include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/subvolume.h"
@@ -1693,7 +1694,7 @@ class DirectIoBuffer {
     void *start = storage_.data();
     size_t space = storage_.size();
     // Never null: `storage_` has room for `size` bytes at any alignment.
-    bytes_ = std::span<char>(
+    bytes_ = SpanOf(
         static_cast<char *>(std::align(kDirectIoAlignment, size, start, space)),
         size);
   }
@@ -1729,14 +1730,15 @@ absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
     return std::string(buf.bytes().data(), n);
   }
   absl::FixedArray<char> buf(size);
-  size_t total = 0;
-  while (total < size) {
-    ASSIGN_OR_RETURN(size_t n, BackingPread(fd, buf.data() + total,
-                                            size - total, offset + total));
+  std::span<char> rest(buf);
+  while (!rest.empty()) {
+    ASSIGN_OR_RETURN(size_t n,
+                     BackingPread(fd, rest.data(), rest.size(), offset));
     if (n == 0) break;  // EOF short of `size`.
-    total += n;
+    rest = rest.subspan(n);
+    offset += static_cast<off_t>(n);
   }
-  return std::string(buf.data(), total);
+  return std::string(buf.data(), size - rest.size());
 }
 
 absl::StatusOr<size_t> WriteFile(const Credentials &caller,
@@ -1751,15 +1753,16 @@ absl::StatusOr<size_t> WriteFile(const Credentials &caller,
     });
   }
   return AsCallerKeepingCapFsetid(caller, [&]() -> absl::StatusOr<size_t> {
-    size_t total = 0;
-    while (total < buf.size()) {
+    std::span<const char> rest = buf;
+    off_t at = offset;
+    while (!rest.empty()) {
       ASSIGN_OR_RETURN(size_t n,
-                       BackingPwrite(fd, buf.data() + total, buf.size() - total,
-                                     offset + total));
+                       BackingPwrite(fd, rest.data(), rest.size(), at));
       if (n == 0) break;  // Should not happen for a regular file.
-      total += n;
+      rest = rest.subspan(n);
+      at += static_cast<off_t>(n);
     }
-    return total;
+    return buf.size() - rest.size();
   });
 }
 
@@ -2169,11 +2172,9 @@ absl::StatusOr<XattrReadBack> SetXattr(
     Context &ctx, const Credentials &caller, InodeId id, std::string_view name,
     std::string_view value, int flags,
     absl::optional_ref<const FileDescriptor> open_fd) {
-  std::span<const uint8_t> value_bytes(
-      reinterpret_cast<const uint8_t *>(value.data()), value.size());
   XattrReadBack read_back = std::nullopt;
   auto [apply_real, apply_opath] =
-      SetXattrOps(caller, name, value_bytes, flags);
+      SetXattrOps(caller, name, BlobOf(value), flags);
   RETURN_IF_ERROR(ApplyXattrOp(ctx, id, open_fd, name, apply_real, apply_opath,
                                &read_back));
   return read_back;
@@ -2182,10 +2183,8 @@ absl::StatusOr<XattrReadBack> SetXattr(
 absl::Status SetXattrFd(const Credentials &caller, const FileDescriptor &fd,
                         std::string_view name, std::string_view value,
                         int flags) {
-  std::span<const uint8_t> value_bytes(
-      reinterpret_cast<const uint8_t *>(value.data()), value.size());
   auto [apply_real, apply_opath] =
-      SetXattrOps(caller, name, value_bytes, flags);
+      SetXattrOps(caller, name, BlobOf(value), flags);
   return ApplyXattrOpOn(fd, std::nullopt, name, apply_real, apply_opath);
 }
 
@@ -3523,9 +3522,8 @@ struct WritebackFile {
   absl::Duration unit;
 };
 
-// In WritebackWatch::Setting's order.
 constexpr std::string_view kWritebackDir = "/proc/sys/vm/";
-const WritebackFile kWritebackFiles[] = {
+constexpr auto kWritebackFiles = std::to_array<WritebackFile>({
     {.name = "dirty_writeback_centisecs",
      .field = &WritebackSettings::period,
      .unit = absl::Milliseconds(10)},
@@ -3535,7 +3533,7 @@ const WritebackFile kWritebackFiles[] = {
     {.name = "dirtytime_expire_seconds",
      .field = &WritebackSettings::atime_expiry,
      .unit = absl::Seconds(1)},
-};
+});
 
 // `text`, a setting's file as the kernel prints it, as a duration. The
 // kernel keeps each in an unsigned int that proc_dointvec reads and writes
@@ -3559,9 +3557,10 @@ absl::StatusOr<absl::Duration> ParseWritebackValue(const WritebackFile &file,
 
 absl::StatusOr<WritebackWatch> WritebackWatch::Open(
     WritebackSettings &settings) {
+  static_assert(kWritebackFiles.size() == kSettings);
   WritebackWatch watch(settings);
   ASSIGN_OR_RETURN(watch.inotify_, syscalls::inotify_init1(IN_NONBLOCK));
-  for (int which = 0; which < kSettings; ++which) {
+  for (size_t which = 0; which < kSettings; ++which) {
     std::string path = absl::StrCat(kWritebackDir, kWritebackFiles[which].name);
     File &file = watch.files_[which];
     ASSIGN_OR_RETURN(file.fd, BackingOpenat(DirFd::Cwd(), path, O_RDONLY),
@@ -3570,7 +3569,7 @@ absl::StatusOr<WritebackWatch> WritebackWatch::Open(
         file.watch,
         syscalls::inotify_add_watch(watch.inotify_, path, IN_MODIFY),
         _ << path);
-    RETURN_IF_ERROR(watch.Read(static_cast<Setting>(which))) << path;
+    RETURN_IF_ERROR(watch.Read(which)) << path;
   }
   LOG(INFO) << "the kernel's writeback: every "
             << absl::FormatDuration(settings.period) << ", dirty data after "
@@ -3579,7 +3578,7 @@ absl::StatusOr<WritebackWatch> WritebackWatch::Open(
   return watch;
 }
 
-absl::Status WritebackWatch::Read(Setting which) {
+absl::Status WritebackWatch::Read(size_t which) {
   const WritebackFile &file = kWritebackFiles[which];
   // Enough for any int the kernel prints (11 characters), and its newline.
   constexpr size_t kValueBytes = 32;
@@ -3602,7 +3601,7 @@ absl::Status WritebackWatch::OnChanges() {
   // inotify(7) needs room for one event only; a page holds many.
   constexpr size_t kEventBytes = 4096;
   alignas(struct inotify_event) char buf[kEventBytes];
-  bool changed[kSettings] = {};
+  std::array<bool, kSettings> changed = {};
   while (true) {
     absl::StatusOr<size_t> n = ReadInotifyEvents(inotify_, buf, sizeof(buf));
     if (!n.ok()) {
@@ -3610,8 +3609,8 @@ absl::Status WritebackWatch::OnChanges() {
       return n.status();
     }
     for (const struct inotify_event *event :
-         InotifyEvents(std::span<const char>(buf, *n))) {
-      for (int which = 0; which < kSettings; ++which) {
+         InotifyEvents(std::span(buf).first(*n))) {
+      for (size_t which = 0; which < kSettings; ++which) {
         // An overflow lost some: read every one.
         changed[which] = changed[which] || (event->mask & IN_Q_OVERFLOW) != 0 ||
                          event->wd == files_[which].watch;
@@ -3619,8 +3618,8 @@ absl::Status WritebackWatch::OnChanges() {
     }
   }
   absl::Status status = absl::OkStatus();
-  for (int which = 0; which < kSettings; ++which) {
-    if (changed[which]) status.Update(Read(static_cast<Setting>(which)));
+  for (size_t which = 0; which < kSettings; ++which) {
+    if (changed[which]) status.Update(Read(which));
   }
   return status;
 }

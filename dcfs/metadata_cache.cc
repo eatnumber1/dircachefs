@@ -38,6 +38,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
+#include "dcfs/span_of.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
@@ -58,9 +59,7 @@ constexpr int64_t kListDirBatch = 64;
 // Every BLOB column in schema.sql is in a STRICT table, which rejects a
 // bound TEXT value outright, so byte strings must go through the
 // span<uint8_t> Bind() overload rather than the string_view one.
-std::span<const uint8_t> Blob(std::string_view s) {
-  return {reinterpret_cast<const uint8_t *>(s.data()), s.size()};
-}
+std::span<const uint8_t> Blob(std::string_view s) { return BlobOf(s); }
 
 // Returns ctx.db's cached statement for `sql` with `args` bound to its
 // parameters in order.

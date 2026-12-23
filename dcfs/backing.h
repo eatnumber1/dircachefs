@@ -9,6 +9,7 @@
 #include <sys/statvfs.h>
 #include <sys/types.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -1218,15 +1219,16 @@ class WritebackWatch {
     FileDescriptor fd;
     int watch = -1;
   };
-  enum Setting { kPeriod, kExpiry, kAtimeExpiry, kSettings };
+  // The settings: backing.cc's kWritebackFiles, by whose index `files_` goes.
+  static constexpr size_t kSettings = 3;
 
   explicit WritebackWatch(WritebackSettings &settings) : settings_(&settings) {}
   // Reads setting `which` again from its file into settings_.
-  absl::Status Read(Setting which);
+  absl::Status Read(size_t which);
 
   WritebackSettings *settings_;
   FileDescriptor inotify_;
-  File files_[kSettings];
+  std::array<File, kSettings> files_;
 };
 
 // The daemon's procfs, opened once at startup (Open): what it reads of a
