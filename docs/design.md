@@ -1300,7 +1300,7 @@ table; version 13 keyed `held_mounts` by the connection's number alone.
 | `id` | Always 1. |
 | `schema_version` | The schema version (`kSchemaVersion` in `dcfs/migrate.h`). |
 | `source_device_id` | `DeviceId::Serialize()` of the source filesystem, written once at creation. |
-| `clean_shutdown` | 1 after an orderly stop (WAL checkpointed, no writer's row left; the backing is not synced and the dirty set stays); set to 0, durably, at every start. 0 at the next start means the last run crashed. |
+| `clean_shutdown` | 1 after an orderly stop (WAL checkpointed, no writer's row left; the backing is not synced and the dirty set stays); set to 0, durably, at every start. 0 at the next start means the last run crashed, or stopped with a file still open for writing or without being able to record the stop. |
 | `boot_id` | `/proc/sys/kernel/random/boot_id` at the last start: a start whose boot id differs recovers the dirty set, and recovery logs whether the machine rebooted (a kernel crash or power loss) or only the daemon died. |
 | `mount_id` | The unique mount id (`statx` `STATX_MNT_ID_UNIQUE`) of SOURCE's mount at the last start: the instance of the backing filesystem that run served. A start after a clean stop on the same boot over the same instance carries the dirty set as it is. |
 | `sync_owed` | 1 in every fresh database: the start syncs the backing once before it caches anything, then clears it. |

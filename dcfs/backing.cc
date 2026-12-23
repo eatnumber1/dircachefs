@@ -3731,6 +3731,22 @@ absl::StatusOr<bool> ProbeRecoveredRow(Context &ctx, InodeId id) {
   return true;
 }
 
+// The probe of one row ProbeRecoveredRows lists: whether its object is
+// gone, or nullopt if its row went already (the sweep, or a cascade from its
+// directory's row). The root is not probed: it never goes.
+absl::StatusOr<std::optional<bool>> ProbeListedRow(Context &ctx, InodeId id) {
+  if (id == kRootInode) return false;
+  absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
+  if (absl::IsNotFound(row.status())) return std::nullopt;
+  RETURN_IF_ERROR(row.status());
+  ASSIGN_OR_RETURN(bool gone, ProbeRecoveredRow(ctx, id));
+  // The lifetime model's probe (formal/lifetime.tla's ProbeRow): a new
+  // process keeps nothing for the nodeid.
+  ctx.events->LifetimeChanged(ctx, id, LifetimeStep::kProbed, gone ? 1 : 0,
+                              [] { return Lifetime{}; });
+  return gone;
+}
+
 // At a start after an unclean shutdown: the rows that were dirty (a
 // mutation's phase 1, or a write, since the last sync point) may stand for
 // objects their mutation removed, if the crash fell between its backing
@@ -3755,22 +3771,6 @@ absl::StatusOr<bool> ProbeRecoveredRow(Context &ctx, InodeId id) {
 // Best effort, as the sweep: a row left behind only costs a probe later.
 // Returns the rows found alive (the root, which is not probed, included),
 // for the re-read: one the probe could not probe is left for the next start.
-// The probe of one row ProbeRecoveredRows lists: whether its object is
-// gone, or nullopt if its row went already (the sweep, or a cascade from its
-// directory's row). The root is not probed: it never goes.
-absl::StatusOr<std::optional<bool>> ProbeListedRow(Context &ctx, InodeId id) {
-  if (id == kRootInode) return false;
-  absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
-  if (absl::IsNotFound(row.status())) return std::nullopt;
-  RETURN_IF_ERROR(row.status());
-  ASSIGN_OR_RETURN(bool gone, ProbeRecoveredRow(ctx, id));
-  // The lifetime model's probe (formal/lifetime.tla's ProbeRow): a new
-  // process keeps nothing for the nodeid.
-  ctx.events->LifetimeChanged(ctx, id, LifetimeStep::kProbed, gone ? 1 : 0,
-                              [] { return Lifetime{}; });
-  return gone;
-}
-
 std::vector<InodeId> ProbeRecoveredRows(Context &ctx,
                                         std::span<const InodeId> dirty) {
   int64_t forgotten = 0;

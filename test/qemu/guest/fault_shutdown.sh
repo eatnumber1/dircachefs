@@ -21,16 +21,16 @@
 #    frozen) when the backing crashes. After the crash: the held create and
 #    new mutations fail; a file's contents cannot be read; nothing is
 #    served that was not served before the crash; the daemon lives (the
-#    checking build: a broken invariant aborts it). A clean shutdown over the
-#    crashed backing cannot sync it, so the dirty set survives; after the
-#    backing is remounted and dcfs restarted, everything served matches the
-#    backing. nologflush must have lost the unsynced create (else the case
+#    checking build: a broken invariant aborts it). A stop syncs nothing and
+#    keeps the dirty set, which the start over the new mount recovers: after
+#    the backing is remounted and dcfs restarted, everything served matches
+#    the backing. nologflush must have lost the unsynced create (else the case
 #    proves nothing); default and logflush must have kept it.
 # 2. A create held in phase 2 (the backing filesystem frozen) when it
 #    crashes: it fails, and is neither served nor on the backing afterwards.
 # 3. A crash while dcfs is idle (clean: the dirty set is empty), then a
-#    restart without remounting. The shutdown cannot sync the crashed
-#    filesystem, so the run does not end clean. Whether dcfs starts is
+#    restart without remounting. The stop makes no request to the crashed
+#    filesystem, so the run ends clean. Whether dcfs starts is
 #    recorded (no_remount_start: xfs fails the open of --source); if it does,
 #    it serves nothing new, and a create through it fails (the crashed
 #    filesystem refuses it). After the remount, everything
@@ -251,8 +251,8 @@ read_fails_or_right() {
 }
 
 # no_remount_start NAME DIR: a start over the crashed backing filesystem,
-# not remounted, after a run that could not shut down cleanly (its sync
-# point failed). xfs fails the open of --source, so dcfs refuses; ext4 and
+# not remounted, after a run whose sync points failed. xfs fails the open of
+# --source, so dcfs refuses; ext4 and
 # an aborted btrfs let it start. Started, it must serve nothing new under
 # DIR (a create through it fails: the crashed filesystem refuses it); its
 # recovery keeps the dirty set until a sync
@@ -283,8 +283,8 @@ served_equals_backing() {
 	fi
 }
 
-# dirty_set_survived NAME: the last start recovered dirty rows: the clean
-# shutdown over the crashed filesystem could not sync it, so it kept them.
+# dirty_set_survived NAME: the last start recovered dirty rows: no sync
+# point over the crashed filesystem cleared them, and the stop kept them.
 dirty_set_survived() {
 	if [ "$(fd_recovered "$LOG")" -ge 1 ]; then
 		pass "$1-dirty-set-survived"
