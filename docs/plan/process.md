@@ -492,7 +492,19 @@ copied with is no reason either. `Weakens: none: WHY` and `Weakens: none; WHY`,
 with a reason in place of WHY, are the form for a finding that is no
 weakening. The report names each finding and what waived it: its own
 commit's reason, or the other commit's reason that names the file or the
-test. Exit 3: the report names each finding (commit, file, line,
+test. A deleted test target of a BUILD file shows its label,
+`//PACKAGE:NAME`, and a reason that names the label names the test: the gate's
+run-set stage asks for each test that ran at BASE and not at TIP by its label
+in a `Weakens:` line (tools/test_label.h is the one matching code). A reason
+that waives such a target without naming its label is warned about (the gate
+will ask for the label), and refused at once when the rule is a native test
+rule (`cc_test`, `py_test`, `sh_test`, `java_test`) written at the top of its
+file with a literal name and still gone at the range's last commit; a macro
+(`qemu_cc_test`) may add suffixes or build its names in a comprehension, so
+what the gate will ask for is not known at commit time. A native test tagged
+`manual` has to be named too, though the gate, which never ran it, would not
+ask. Exit 3: the report
+names each finding (commit, file, line,
 old and new text) without a waiver, and prints for each uncovered file the
 line to add, `Weakens: FILE TEST: WHY`, with the file and the test filled in;
 the author answers the judge's question

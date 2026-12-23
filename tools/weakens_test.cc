@@ -61,6 +61,11 @@ class ScriptedRunner : public CommandRunner {
   absl::StatusOr<CommandResult> Run(
       std::span<const std::string> argv) override {
     std::string line = absl::StrJoin(argv, " ");
+    // A command asked again may answer otherwise (`again`).
+    bool repeated = !asked_before.insert(line).second;
+    if (auto second = again.find(line); repeated && second != again.end()) {
+      return second->second;
+    }
     if (std::optional<CommandResult> base = AtBase(line)) {
       return *base;
     }
@@ -69,6 +74,10 @@ class ScriptedRunner : public CommandRunner {
   }
 
   absl::flat_hash_map<std::string, CommandResult> answers;
+  // What a command answers the second time it is asked, and the commands
+  // asked so far.
+  absl::flat_hash_map<std::string, CommandResult> again;
+  absl::flat_hash_set<std::string> asked_before;
   // The lines each file's diff removes, by path: what the slice's base has of
   // a file when no test scripts it.
   absl::flat_hash_map<std::string, std::string> removed;
@@ -769,6 +778,132 @@ TEST(Weakens, ABuildFileIsNamedByPathAndATargetByItsName) {
   EXPECT_TRUE(
       RangeWithReason("the foo_test target is gone", kDeletedTargetDiff, kTree)
           .Accepted());
+}
+
+// The gate asks each test target that ran at BASE and not at TIP by its label
+// (//PACKAGE:NAME) in a `Weakens:` line: a finding of a deleted target shows
+// the label and the line to add has it, a reason that names it waives, and
+// one that waives without it is warned about, or refused when the rule is a
+// native one the diff shows whole.
+constexpr char kDeletedNativeDiff[] =
+    "diff --git a/tools/BUILD.bazel b/tools/BUILD.bazel\n"
+    "index 1234567..89abcde\n"
+    "--- a/tools/BUILD.bazel\n"
+    "+++ b/tools/BUILD.bazel\n"
+    "@@ -10,5 +9,0 @@\n"
+    "-cc_test(\n"
+    "-    name = \"foo_test\",\n"
+    "-    srcs = [\"foo_test.cc\"],\n"
+    "-)\n";
+
+// The range whose last commit deletes a target and says `own`, whose first
+// says `first`, and whose last commit's tools/BUILD.bazel is `at_tip`.
+WeakensReport LabelRange(std::string_view diff, std::string_view own,
+                         std::string_view first = "1.0: base\n",
+                         std::string_view at_tip = "") {
+  ScriptedRunner runner = TwoCommits(
+      std::string(diff), absl::StrCat("1.1: delete it\n\n", own, "\n"));
+  runner.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, std::string(first));
+  runner.answers[ShowFile(false, "tools/BUILD.bazel")] =
+      Exit(0, std::string(at_tip));
+  absl::StatusOr<WeakensReport> report = CheckWeakens(runner, MakeOptions());
+  EXPECT_THAT(report, IsOk());
+  return *std::move(report);
+}
+
+TEST(Weakens, ADeletedTargetShowsItsLabelAndTheLineToAddNamesIt) {
+  WeakensReport report = LabelRange(kDeletedTargetDiff, "Weakens: none");
+  ASSERT_EQ(report.commits.size(), 1);
+  EXPECT_EQ(report.commits[0].findings[0].label, "//tools:foo_test");
+  std::string text = FormatWeakensReport(report);
+  EXPECT_THAT(text, HasSubstr("deleted test case: foo_test at tools/BUILD."
+                              "bazel:10 (//tools:foo_test)"));
+  EXPECT_THAT(text,
+              HasSubstr("    Weakens: tools/BUILD.bazel //tools:foo_test: "
+                        "WHY\n"));
+}
+
+TEST(Weakens, AReasonThatNamesTheLabelNamesTheTest) {
+  WeakensReport report =
+      LabelRange(kDeletedTargetDiff, "Weakens: //tools:foo_test is retired");
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_THAT(FormatWeakensReport(report), Not(HasSubstr("warning")));
+  // Another commit's reason that names only the label waives too.
+  WeakensReport other =
+      LabelRange(kDeletedTargetDiff, "Weakens: none",
+                 "1.0: base\n\nWeakens: //tools:foo_test is retired\n");
+  EXPECT_TRUE(other.Accepted());
+}
+
+// A macro may add suffixes (_uml, _ext4, _test_uml) or build the name in a
+// comprehension, so what the gate asks for is not known at commit time: a
+// warning, and the reason waives as it does.
+TEST(Weakens, AReasonWithoutTheLabelWaivesAMacroTargetWithAWarning) {
+  WeakensReport report =
+      LabelRange(kDeletedTargetDiff, "Weakens: the test moved");
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_THAT(FormatWeakensReport(report),
+              HasSubstr("warning: the gate will ask for //tools:foo_test"));
+}
+
+// A native test rule with a literal name at the top of the file is the
+// target the gate lists: refused at once, with the label to name.
+TEST(Weakens, AReasonWithoutTheLabelRefusesANativeRuleAtOnce) {
+  WeakensReport report =
+      LabelRange(kDeletedNativeDiff, "Weakens: the test moved");
+  EXPECT_FALSE(report.Accepted());
+  std::string text = FormatWeakensReport(report);
+  EXPECT_THAT(text, HasSubstr("the gate will ask for //tools:foo_test"));
+  EXPECT_THAT(text, HasSubstr("Weakens: tools/BUILD.bazel //tools:foo_test: "
+                              "WHY"));
+  // Naming the label, on this commit or another, accepts it.
+  EXPECT_TRUE(LabelRange(kDeletedNativeDiff, "Weakens: //tools:foo_test moved")
+                  .Accepted());
+  EXPECT_TRUE(LabelRange(kDeletedNativeDiff, "Weakens: the test moved",
+                         "1.0: b\n\nWeakens: //tools:foo_test moved\n")
+                  .Accepted());
+}
+
+TEST(Weakens, ATargetNamedByAFormatHasNoLabel) {
+  std::string diff = absl::StrReplaceAll(
+      kDeletedNativeDiff, {{"name = \"foo_test\"", "name = \"foo_%s_test\""}});
+  WeakensReport report = LabelRange(diff, "Weakens: the test moved");
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_EQ(report.commits[0].findings[0].label, "");
+  EXPECT_THAT(FormatWeakensReport(report), Not(HasSubstr("warning")));
+}
+
+TEST(Weakens, ARootTargetHasTheEmptyPackage) {
+  std::string diff = absl::StrReplaceAll(
+      kDeletedNativeDiff, {{"tools/BUILD.bazel", "BUILD.bazel"}});
+  ScriptedRunner runner = TwoCommits(diff, "1.1: delete it\n");
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
+  EXPECT_EQ(report.commits[0].findings[0].label, "//:foo_test");
+}
+
+TEST(Weakens, ABuildFileThatCannotBeReadAtTheTipIsAnError) {
+  ScriptedRunner runner = TwoCommits(
+      kDeletedNativeDiff, "1.1: delete it\n\nWeakens: the test moved\n");
+  runner.again[ShowFile(false, "tools/BUILD.bazel")] = Exit(1, "boom\n");
+  EXPECT_THAT(CheckWeakens(runner, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("boom")));
+}
+
+TEST(Weakens, ARuleInsideACallOrOneStillAtTheTipIsOnlyWarnedAbout) {
+  std::string comprehension =
+      absl::StrReplaceAll(kDeletedNativeDiff, {{"-cc_test(", "-    cc_test("}});
+  WeakensReport warned = LabelRange(comprehension, "Weakens: the test moved");
+  EXPECT_TRUE(warned.Accepted());
+  EXPECT_THAT(FormatWeakensReport(warned), HasSubstr("warning"));
+  // The target is still in the file at the last commit: the gate loses
+  // nothing, so it asks nothing.
+  WeakensReport kept =
+      LabelRange(kDeletedNativeDiff, "Weakens: the test moved", "1.0: base\n",
+                 "cc_test(\n    name = \"foo_test\",\n)\n");
+  EXPECT_TRUE(kept.Accepted());
+  EXPECT_THAT(FormatWeakensReport(kept), Not(HasSubstr("warning")));
 }
 
 TEST(Weakens, ATargetNameOfOneWordOrAMacrosNameNamesNothing) {

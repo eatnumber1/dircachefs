@@ -126,6 +126,11 @@ struct WeakensFinding {
   // when none, or when the finding is of another kind). CheckWeakens drops a
   // finding whose case the slice's base lacks: the slice added it.
   std::string test_case;
+  // For a kDeletedTest of a target named in a BUILD file: its label,
+  // //PACKAGE:NAME, which the history gate asks for in a `Weakens:` line when
+  // the test ran at BASE and does not at TIP (tools/test_label.h). Empty when
+  // the call has no name attribute: a macro names what it builds.
+  std::string label;
 };
 
 // What waives a finding: the reason of its own commit, or the reason of
@@ -135,6 +140,10 @@ struct WeakensWaived {
   std::string by;      // the commit whose reason waives; empty: its own
   std::string reason;  // that reason, when `by` is set
   std::string names;   // what the reason names: the file or the test
+  // For a deleted target whose waiver does not name its label: the label the
+  // gate will ask for. A waiver that holds only warns; one the diff shows
+  // whole (a native rule with a literal name) does not hold.
+  std::string missing_label;
 };
 
 // One commit of the slice that weakens a test.

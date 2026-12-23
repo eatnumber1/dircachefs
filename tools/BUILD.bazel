@@ -1326,6 +1326,15 @@ cc_test(
     ],
 )
 
+# How a `Weakens:` line names a test target by its label, for the gate and
+# the weakens check (test_label.h).
+cc_library(
+    name = "test_label",
+    srcs = ["test_label.cc"],
+    hdrs = ["test_label.h"],
+    deps = ["@absl//absl/strings"],
+)
+
 # The history gate (history_gate.h, history_gate_main.cc): what its command
 # reads out of the files and of Bazel's output.
 cc_library(
@@ -1334,6 +1343,7 @@ cc_library(
     hdrs = ["history_gate.h"],
     deps = [
         ":command_runner",
+        ":test_label",
         ":verdict_lines",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -3913,6 +3923,7 @@ cc_library(
     ],
     deps = [
         ":command_runner",
+        ":test_label",
         ":test_needs_vocabulary",
         ":weakens_input_keys",
         ":weakens_lines",

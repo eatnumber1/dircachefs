@@ -24,6 +24,7 @@
 #include "absl/strings/strip.h"
 #include "simdjson.h"
 #include "tools/command_runner.h"
+#include "tools/test_label.h"
 #include "tools/verdict_lines.h"
 
 namespace dcfs {
@@ -907,41 +908,10 @@ std::vector<std::string> LostTests(const absl::btree_set<std::string> &base,
   return lost;
 }
 
-namespace {
-
-// Whether `c` can be part of a target name or label.
-bool InName(char c) {
-  return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_' ||
-         c == '.' || c == '/' || c == '-' || c == '+' || c == ':';
-}
-
-// Whether `line` holds `word` with no name character on either side; a full
-// stop that ends the sentence is none.
-bool HoldsWord(std::string_view line, std::string_view word) {
-  for (size_t at = line.find(word); at != std::string_view::npos;
-       at = line.find(word, at + 1)) {
-    bool before = at == 0 || !InName(line[at - 1]);
-    size_t end = at + word.size();
-    // A label has one colon, so one after it ends it only before a space or
-    // the end of the line (`//a:u: why`), and a full stop only so.
-    auto ends_sentence = [&](char c) {
-      return line[end] == c &&
-             (end + 1 == line.size() ||
-              absl::ascii_isspace(static_cast<unsigned char>(line[end + 1])));
-    };
-    bool after = end == line.size() || !InName(line[end]) ||
-                 ends_sentence(':') || ends_sentence('.');
-    if (before && after) return true;
-  }
-  return false;
-}
-
-}  // namespace
-
 std::optional<size_t> WaivingLine(std::string_view label,
                                   const std::vector<std::string> &lines) {
   for (size_t n = 0; n < lines.size(); ++n) {
-    if (HoldsWord(lines[n], label)) return n;
+    if (NamesLabel(lines[n], label)) return n;
   }
   return std::nullopt;
 }

@@ -32,6 +32,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
 #include "tools/command_runner.h"
+#include "tools/test_label.h"
 #include "tools/weakens_build.h"
 #include "tools/weakens_input_keys.h"
 #include "tools/weakens_lines.h"
@@ -2767,6 +2768,25 @@ std::vector<DeclaredCase> DeclaredCases(std::string_view path,
   return cases;
 }
 
+// Sets the label of a deleted target of a BUILD file, //PACKAGE:NAME, unless
+// the call has no name attribute: then its name is its macro's, and what the
+// macro builds is not known.
+void SetLabel(WeakensFinding &finding) {
+  if (finding.kind != WeakensFindingKind::kDeletedTest) return;
+  // A name with a format (`foo_%s_test`) is built by a comprehension: not a
+  // label.
+  if (absl::StartsWith(absl::StripLeadingAsciiWhitespace(finding.old_text),
+                       absl::StrCat(finding.name, "(")) ||
+      absl::StrContains(finding.name, '%')) {
+    return;
+  }
+  std::string_view package = finding.file;
+  size_t slash = package.find_last_of('/');
+  package = slash == std::string_view::npos ? std::string_view()
+                                            : package.substr(0, slash);
+  finding.label = absl::StrCat("//", package, ":", finding.name);
+}
+
 // Names, in the findings of a commit's non-BUILD test sources (a loosened
 // expectation is not among them), the test case
 // each is about (WeakensFinding::test_case): a deleted case itself, a changed
@@ -2777,6 +2797,7 @@ void NameCases(const std::vector<FileDiff> &files,
                std::vector<WeakensFinding> &findings) {
   for (WeakensFinding &finding : findings) {
     if (IsBuildFile(finding.file)) {
+      SetLabel(finding);
       continue;
     }
     if (finding.kind == WeakensFindingKind::kDeletedTest) {
@@ -3125,6 +3146,9 @@ bool IsUsableName(const WeakensFinding &finding, std::string_view name) {
 std::string NamedBy(std::string_view reason, const WeakensFinding &finding,
                     const TreeFiles &tree) {
   if (HasWord(reason, finding.file)) return finding.file;
+  if (!finding.label.empty() && NamesLabel(reason, finding.label)) {
+    return finding.label;
+  }
   std::string_view base = BaseName(finding.file);
   auto same = tree.find(base);
   bool shared = same != tree.end() &&
@@ -3244,8 +3268,77 @@ absl::StatusOr<TreeFiles> FilesOf(CommandRunner &runner,
   return tree;
 }
 
+// Whether the deleted target of `finding` is a native test rule written out
+// whole: at the top of the file (a call inside a list comprehension is
+// indented) with a literal name. What the gate lists as lost is then the
+// label itself. A macro (`qemu_cc_test`) may add suffixes (_uml, _ext4,
+// _test_uml) or build its names in a comprehension: what the gate will ask
+// for cannot be known at commit time, and neither can whether the test ran at
+// BASE (a `manual` tag keeps it out).
+bool IsNativeRule(const WeakensFinding &finding) {
+  return absl::c_any_of(
+      std::initializer_list<std::string_view>{"cc_test(", "py_test(",
+                                              "sh_test(", "java_test("},
+      [&](std::string_view rule) {
+        return absl::StartsWith(finding.old_text, rule);
+      });
+}
+
+// Whether a reason of the range (`said`: the reasons of each commit) names
+// `label`.
+bool LabelNamed(const Said &said, std::string_view label) {
+  return absl::c_any_of(said, [&](const auto &entry) {
+    return absl::c_any_of(entry.second, [&](const std::string &reason) {
+      return NamesLabel(reason, label);
+    });
+  });
+}
+
+// Judges the deleted targets of `report` that a reason waives: the gate asks
+// for each test target that ran at BASE and not at TIP by its label in a
+// `Weakens:` line of the range. A target still in its BUILD file at the last
+// commit is no loss. When no reason of the range names the label, the gate
+// will ask for it: a warning, and for a native rule the waiver does not hold.
+absl::Status CheckLabels(CommandRunner &runner, const Said &said,
+                         WeakensReport &report) {
+  for (WeakensCommit &commit : report.commits) {
+    for (size_t at = 0; at < commit.findings.size(); ++at) {
+      const WeakensFinding &finding = commit.findings[at];
+      if (finding.label.empty() || !commit.IsWaived(at) ||
+          LabelNamed(said, finding.label)) {
+        continue;
+      }
+      ASSIGN_OR_RETURN(std::string build,
+                       FileAt(runner, report.last, finding.file));
+      if (absl::StrContains(build,
+                            absl::StrCat("name = \"", finding.name, "\""))) {
+        continue;
+      }
+      commit.waived[at].missing_label = finding.label;
+      if (IsNativeRule(finding)) commit.waived[at].waived = false;
+    }
+  }
+  return absl::OkStatus();
+}
+
 // Covers the findings of `report` that no reason of their own commit waives
-// with the reasons of the other commits of `ids` that name them.
+// with the reasons of `said` that name them.
+void CoverFindings(const Said &said, const TreeFiles &tree,
+                   WeakensReport &report) {
+  for (WeakensCommit &commit : report.commits) {
+    for (size_t at = 0; at < commit.findings.size(); ++at) {
+      if (commit.waived[at].waived) continue;
+      if (std::optional<WeakensWaived> by =
+              CoveredBy(commit.findings[at], commit.id, said, tree)) {
+        commit.waived[at] = *std::move(by);
+      }
+    }
+  }
+}
+
+// Reads the reasons of every commit of `ids`; covers the findings of `report`
+// that no reason of their own commit waives with the reasons of the other
+// commits that name them, and judges the deleted targets.
 absl::Status CoverByOtherCommits(CommandRunner &runner,
                                  const std::vector<std::string> &ids,
                                  WeakensReport &report) {
@@ -3257,18 +3350,20 @@ absl::Status CoverByOtherCommits(CommandRunner &runner,
     said.emplace_back(id, ReasonsOf(message));
     any = any || !said.back().second.empty();
   }
-  if (!any) return absl::OkStatus();
-  ASSIGN_OR_RETURN(TreeFiles tree, FilesOf(runner, report.last));
-  for (WeakensCommit &commit : report.commits) {
-    for (size_t at = 0; at < commit.findings.size(); ++at) {
-      if (commit.waived[at].waived) continue;
-      if (std::optional<WeakensWaived> by =
-              CoveredBy(commit.findings[at], commit.id, said, tree)) {
-        commit.waived[at] = *std::move(by);
-      }
-    }
+  if (any && !report.Accepted()) {
+    ASSIGN_OR_RETURN(TreeFiles tree, FilesOf(runner, report.last));
+    CoverFindings(said, tree, report);
   }
-  return absl::OkStatus();
+  return CheckLabels(runner, said, report);
+}
+
+// Whether some finding of `report` is a deleted target with a label.
+bool HasLabel(const WeakensReport &report) {
+  return absl::c_any_of(report.commits, [](const WeakensCommit &commit) {
+    return absl::c_any_of(commit.findings, [](const WeakensFinding &finding) {
+      return !finding.label.empty();
+    });
+  });
 }
 
 }  // namespace
@@ -3328,7 +3423,7 @@ absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
   // be tests-first, not each commit"): the reason may sit on any commit of
   // it, but it covers another commit's findings only where it names their
   // file or their test.
-  if (!report.Accepted()) {
+  if (!report.Accepted() || HasLabel(report)) {
     RETURN_IF_ERROR(CoverByOtherCommits(runner, ids, report));
   }
   return report;
@@ -3345,9 +3440,11 @@ std::string Indented(std::string_view text) {
 std::string FormatFinding(const WeakensFinding &finding) {
   switch (finding.kind) {
     case WeakensFindingKind::kDeletedTest:
-      return absl::StrCat("  deleted test case: ", finding.name, " at ",
-                          finding.file, ":", finding.line, "\n    - ",
-                          finding.old_text, "\n");
+      return absl::StrCat(
+          "  deleted test case: ", finding.name, " at ", finding.file, ":",
+          finding.line,
+          finding.label.empty() ? "" : absl::StrCat(" (", finding.label, ")"),
+          "\n    - ", finding.old_text, "\n");
     case WeakensFindingKind::kLoosened: {
       std::string text = absl::StrCat(
           "  loosened expectation at ", finding.file, ":", finding.line, ": ",
@@ -3379,6 +3476,28 @@ std::string FormatFinding(const WeakensFinding &finding) {
 // the others).
 constexpr int kLoosenedShownPerFile = 20;
 
+// What waives finding `at` of `commit`, and what the gate will still ask for,
+// as the lines under the finding.
+std::string WaiverNote(const WeakensCommit &commit, size_t at) {
+  std::string text;
+  if (at < commit.waived.size() && !commit.waived[at].missing_label.empty()) {
+    absl::StrAppend(
+        &text, "    ", commit.IsWaived(at) ? "warning: " : "",
+        "the gate will ask for ", commit.waived[at].missing_label,
+        " named in a `Weakens:` line of the range if the test ran at BASE "
+        "and does not at TIP: the reason does not name it",
+        commit.IsWaived(at) ? " (a macro may build other names)" : "", "\n");
+  }
+  if (!commit.IsWaived(at)) return text;
+  if (at >= commit.waived.size() || commit.waived[at].by.empty()) {
+    return absl::StrCat(text, "    waived by this commit's reason\n");
+  }
+  const WeakensWaived &waived = commit.waived[at];
+  return absl::StrCat(text, "    waived by ", ShortId(waived.by),
+                      "'s reason that names ", waived.names, ": ",
+                      waived.reason, "\n");
+}
+
 // The findings of a commit as the report prints them; of the loosened
 // expectations of one file it prints the first few and counts the rest.
 std::string FormatFindings(const WeakensCommit &commit) {
@@ -3390,16 +3509,7 @@ std::string FormatFindings(const WeakensCommit &commit) {
         ++loosened[finding.file] > kLoosenedShownPerFile) {
       continue;
     }
-    absl::StrAppend(&text, FormatFinding(finding));
-    if (!commit.IsWaived(at)) continue;
-    if (at >= commit.waived.size() || commit.waived[at].by.empty()) {
-      absl::StrAppend(&text, "    waived by this commit's reason\n");
-      continue;
-    }
-    const WeakensWaived &waived = commit.waived[at];
-    absl::StrAppend(&text, "    waived by ", ShortId(waived.by),
-                    "'s reason that names ", waived.names, ": ", waived.reason,
-                    "\n");
+    absl::StrAppend(&text, FormatFinding(finding), WaiverNote(commit, at));
   }
   for (const auto &[file, count] : loosened) {
     if (count > kLoosenedShownPerFile) {
@@ -3435,6 +3545,7 @@ namespace {
 // The name of a finding's test to put in the line to add, empty for a
 // finding of a list or of a case with none.
 std::string_view TestOf(const WeakensFinding &finding) {
+  if (!finding.label.empty()) return finding.label;
   if (finding.kind == WeakensFindingKind::kDeletedTest ||
       finding.kind == WeakensFindingKind::kRemovedAssertion) {
     return finding.name;
