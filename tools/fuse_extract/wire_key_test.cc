@@ -102,6 +102,31 @@ TEST(WireKeyTest, ACountedPayloadIsTheRestOfTheBody) {
   EXPECT_EQ(KeyOf("WRITE", "40;eq[size]"), "WRITE fixed=40 rest == *");
 }
 
+// A name and its NUL in two items are one string on the wire; neither is
+// anything without the other. An extension is of no size a key can say.
+TEST(WireKeyTest, ANameAndItsNulAreOneString) {
+  EXPECT_EQ(KeyOf("LOOKUP", "0[sizeof(z)];chars[name];nul[\"\"]"),
+            "LOOKUP fixed=0 cstr=1");
+  EXPECT_EQ(KeyOf("X", "8;chars[name]"), "");
+  EXPECT_EQ(KeyOf("X", "8;chars[name];1"), "");
+  EXPECT_EQ(KeyOf("X", "8;nul[\"\"]"), "");
+  EXPECT_EQ(KeyOf("X", "8;cstr[name];ext[ext]"), "");
+}
+
+// A payload counted by a field is the observed key's, field and all.
+TEST(WireKeyTest, APayloadAFieldCountsNamesTheField) {
+  std::string key = KeyOf(
+      "SETXATTR", "8;cstr[name];bytes[len == arg0.fuse_setxattr_in.size]");
+  EXPECT_EQ(key, "SETXATTR fixed=8 cstr=1 rest == fuse_setxattr_in.size");
+  EXPECT_TRUE(
+      Explains(key, "SETXATTR fixed=8 cstr=1 rest == fuse_setxattr_in.size"));
+  EXPECT_FALSE(
+      Explains(key, "SETXATTR fixed=8 cstr=1 rest == fuse_setxattr_in.flags"));
+  EXPECT_EQ(KeyOf("X", "8;bytes[len == arg0.s.n];4"), "");
+  EXPECT_EQ(KeyOf("X", "8;bytes[len == other]"), "");
+  EXPECT_EQ(KeyOf("X", "8;bytes[len == arg0.s.n"), "");
+}
+
 TEST(WireKeyTest, ItemsInAnOrderTheKeysCannotSayGiveNoKey) {
   EXPECT_EQ(KeyOf("X", "cstr[a];8"), "");
   EXPECT_EQ(KeyOf("X", "8;eq[a];cstr[b]"), "");

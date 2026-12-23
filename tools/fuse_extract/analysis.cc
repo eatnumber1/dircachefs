@@ -41,6 +41,7 @@
 #include "clang/AST/ParentMapContext.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/Type.h"
+#include "clang/AST/TypeLoc.h"
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/SourceLocation.h"
@@ -141,31 +142,51 @@ consteval bool IsEnumerator() {
 }
 
 struct Value {
-  enum Kind : int { kEntry, kConst, kStrlen1, kEq, kTop };
+  enum Kind : int {
+    kConst,
+    kStrlen1,
+    kChars,    // the length of a string, without its terminator
+    kNul,      // a string literal that starts with a NUL; the size of its one
+               // byte, in a row
+    kEq,       // the value of an unchanged variable
+    kWraps,    // the same, in a size that does not hold each of its values
+    kAddress,  // the address of a local struct, `var`
+    kCounted,  // what a field of the first argument holds (Engine::Counted)
+    kCopied,   // the size of an element copied whole, from `path` (O13)
+    kTop
+  };
   static constexpr size_t kKinds = kTop + 1;
   Kind kind = kTop;
   int64_t number = 0;
-  std::string text;  // the source text, or why it is Top
-  int param = -1;    // the parameter an Eq or Strlen1 names, in a summary
-  // A Strlen1's string, or the Eq in an in_args value slot: the variable
-  // and the path of fields from it (Engine::PathOf) the value must be.
+  std::string text;  // the source text, or why it is Top or Copied
+  int param = -1;    // the parameter an Eq or a string names
+  // A string's, or the Eq's in an in_args value slot: the variable and the
+  // path of fields from it (Engine::PathOf) the value must be, and those
+  // fields, with a qstr's `len` when that is the length.
   const VarDecl *var = nullptr;
   std::string path;
+  std::vector<const clang::FieldDecl *> fields;
+  // The width and the sign of the field an Eq or a Wraps is stored in, to which
+  // C converts the variable (Fit); or the width of the narrowest variable a
+  // string's size was kept in, 0 when it was in none.
+  unsigned bits = 0;
+  bool is_signed = false;
   // Written out, not defaulted: the coverage build counts no execution of a
   // defaulted comparison's line, though the shapes' map calls it.
   friend auto operator<=>(const Value &a, const Value &b) {
-    return std::tie(a.kind, a.number, a.text, a.param, a.var, a.path) <=>
-           std::tie(b.kind, b.number, b.text, b.param, b.var, b.path);
+    return std::tie(a.kind, a.number, a.text, a.param, a.var, a.path, a.fields,
+                    a.bits, a.is_signed) <=>
+           std::tie(b.kind, b.number, b.text, b.param, b.var, b.path, b.fields,
+                    b.bits, b.is_signed);
   }
 };
 static_assert(
     IsEnumerator<Value::kTop>() &&
     !IsEnumerator<static_cast<Value::Kind>(static_cast<int>(Value::kKinds))>());
 
-// Where a value is from, for the rules that differ by it: Composed (a
+// Where a value is from, for the rules that differ by it: Returned (a
 // callee's value in its caller) and Fit (a value in a field).
 enum class Origin {
-  kCaller,    // the value its slot had when the function was entered
   kNumber,    // a constant, the same everywhere
   kString,    // the length of a string of the function's own
   kVariable,  // a variable of the function's own
@@ -182,9 +203,8 @@ struct ValueForm {
   std::string_view head = "?";
 };
 // A switch with no default, so a new kind does not compile (-Wswitch) until
-// it has a form here. An entry value reaches no row (a root's run starts
-// from Top, and Composed replaces a callee's entry values), and would be
-// refused in every slot.
+// it has a form here. A copied size is derived only where the shape calls its
+// element the extension (Refusal), in no slot by itself.
 consteval ValueForm FormOf(Value::Kind kind) {
   switch (kind) {
     case Value::kConst:
@@ -192,11 +212,22 @@ consteval ValueForm FormOf(Value::Kind kind) {
     case Value::kStrlen1:
       return {
           .origin = Origin::kString, .first_slot = kInSize0, .head = "cstr"};
+    case Value::kChars:
+      return {
+          .origin = Origin::kString, .first_slot = kInSize0, .head = "chars"};
+    case Value::kNul:
+      return {.origin = Origin::kNone, .first_slot = kInSize0, .head = "nul"};
     case Value::kEq:
       return {
           .origin = Origin::kVariable, .first_slot = kInSize0, .head = "eq"};
-    case Value::kEntry:
-      return {.origin = Origin::kCaller};
+    case Value::kWraps:
+    case Value::kAddress:
+      return {.origin = Origin::kVariable};
+    case Value::kCounted:
+      return {
+          .origin = Origin::kVariable, .first_slot = kInSize0, .head = "bytes"};
+    case Value::kCopied:
+      return {.origin = Origin::kNone, .head = "ext"};
     case Value::kTop:
       return {.origin = Origin::kNone};
   }
@@ -378,6 +409,9 @@ struct Nodes {
   // Every statement in an operand that Clang's CFG holds but C does not
   // evaluate (step 3), marked from the operand down.
   absl::flat_hash_set<const Stmt *> unevaluated;
+  // Every statement in an operand of sizeof, alignof or typeof, which neither
+  // evaluates (O12): a reference there is no use.
+  absl::flat_hash_set<const Stmt *> inert;
 };
 
 // Every statement under one node, declarations' initialisers and types
@@ -426,6 +460,18 @@ class Census final : public WholeTreeVisitor {
         below.TraverseStmt(call->getArg(i));
       }
     }
+    const auto *trait = llvm::dyn_cast<clang::UnaryExprOrTypeTraitExpr>(s);
+    if (trait != nullptr && !trait->isArgumentType()) {
+      Below(nodes_.inert).TraverseStmt(trait->getArgumentExpr());
+    }
+    return true;
+  }
+
+  // An operand of a variably modified type is evaluated (C11 6.5.3.4p2, and
+  // typeof's likewise), but a function with one is refused: its kind is not
+  // listed.
+  bool VisitTypeOfExprTypeLoc(clang::TypeOfExprTypeLoc loc) override {
+    Below(nodes_.inert).TraverseStmt(loc.getUnderlyingExpr());
     return true;
   }
 
@@ -484,16 +530,23 @@ std::vector<const clang::CFGBlock *> Targets(
   return targets;
 }
 
+// The blocks every edge out of `block` leads to.
+std::vector<const clang::CFGBlock *> Successors(const clang::CFGBlock &block) {
+  std::vector<const clang::CFGBlock *> targets;
+  for (const clang::CFGBlock::AdjacentBlock &succ : block.succs()) {
+    absl::c_move(Targets(succ), std::back_inserter(targets));
+  }
+  return targets;
+}
+
 // Whether `block` is on a cycle of its CFG: it reaches itself.
 bool OnCycle(const clang::CFGBlock &block) {
   std::vector<const clang::CFGBlock *> work;
   absl::flat_hash_set<const clang::CFGBlock *> seen;
   auto push = [&](const clang::CFGBlock &from) {
-    for (const clang::CFGBlock::AdjacentBlock &succ : from.succs()) {
-      for (const clang::CFGBlock *target : Targets(succ)) {
-        if (seen.insert(target).second) {
-          work.push_back(target);
-        }
+    for (const clang::CFGBlock *target : Successors(from)) {
+      if (seen.insert(target).second) {
+        work.push_back(target);
       }
     }
   };
@@ -648,6 +701,10 @@ struct Action {
   // at an index the analysis cannot evaluate; -1 without: every slot.
   int slot = -1;
   int group = -1;
+  // Where the index of `group` is what another slot holds, that slot, and how
+  // many elements the array has (O13).
+  int index_slot = -1;
+  int64_t elements = 0;
   Op op = kAssign;
   unsigned bits = 0;  // the width of the stored field
   bool field_signed = false;
@@ -661,13 +718,18 @@ static_assert(
     IsEnumerator<Action::kOtherOp>() &&
     !IsEnumerator<static_cast<Action::Op>(static_cast<int>(Action::kOps))>());
 Action Escape(std::string why) { return {.why = std::move(why)}; }
-Action Read() { return {.kind = Action::kRead}; }
+// A load, which changes nothing: of the slot group `group`, kInValues when it
+// is of a value of in_args or of what holds one.
+Action Read(int group = -1) { return {.kind = Action::kRead, .group = group}; }
 
 // The actions of one function on one object, keyed by the CFG element that
 // performs them, in source order.
 struct Plan {
   std::vector<std::pair<const Stmt *, Action>> actions;
   std::string refused;  // why the whole function is not analysed
+  // Whether the function loads a value of in_args, alone or in its element or
+  // the object: an address another object may be stored through (O11).
+  bool loads_values = false;
   const Action *Find(const Stmt *s) const {
     for (const auto &[key, action] : actions) {
       if (key == s) {
@@ -696,11 +758,18 @@ struct Plan {
 
 using Key = std::pair<const FunctionDecl *, int>;
 
+// What is known of a function's effect on one parameter wherever it is called:
+// whether it is derived, else why not; the plan its body is run by then;
+// whether it, or a function it hands the object to, sends the object or loads
+// a value of in_args; and the definitions that run with the object, by any
+// parameter, while it does: its own and those of every call down the chain.
 struct Summary {
   bool ok = false;
   std::string why;
-  Shapes sends;
-  Shapes exit;
+  Plan plan;
+  bool sends = false;
+  bool loads_values = false;
+  absl::flat_hash_set<const FunctionDecl *> reaches;
 };
 
 struct SendSite {
@@ -723,6 +792,29 @@ struct FlowResult {
   }
 };
 
+// A run of a function's body for one parameter, from one shape at its entry.
+using CalleeRun = std::pair<Key, Fields>;
+
+// What a statement stores in a local struct (O11): the field, null for a part
+// of one or more than one, and the unchanged variable whose value it holds
+// then, null for any other value.
+struct FieldStore {
+  const clang::FieldDecl *field = nullptr;
+  const VarDecl *var = nullptr;
+};
+using FieldStores = absl::flat_hash_map<const Stmt *, FieldStore>;
+// The fields of a local struct that hold an unchanged variable's value.
+using Held = absl::flat_hash_map<const clang::FieldDecl *, const VarDecl *>;
+
+// What one reference to a local struct does: a load, a store by the statement
+// `key`, or neither, which may make an alias of it.
+struct LocalUse {
+  enum Kind { kLoad, kStore, kEscape };
+  Kind kind = kEscape;
+  const Stmt *key = nullptr;
+  FieldStore store;
+};
+
 Action FieldUse(const clang::MemberExpr *me, const FunctionDecl *f,
                 const Stmt *&key);
 Action ElementUse(const clang::ArraySubscriptExpr *element, int slot, int group,
@@ -738,6 +830,20 @@ unsigned FieldBits(const clang::FieldDecl *field, const ASTContext &context);
 struct Path {
   const VarDecl *var = nullptr;
   std::string text;
+  std::vector<const clang::FieldDecl *> fields;  // the anonymous ones too
+};
+
+// Every call of a function by a symbol, with the function that makes it and
+// the declaration it is called by, and the declarations of that symbol whose
+// address is taken (O15).
+struct Call {
+  const clang::CallExpr *call = nullptr;
+  const FunctionDecl *caller = nullptr;
+};
+struct Uses {
+  std::vector<Call> calls;
+  std::vector<const FunctionDecl *> taken;
+  bool aliased = false;  // another symbol is an alias of it (attribute alias)
 };
 
 class Engine {
@@ -786,13 +892,45 @@ class Engine {
   std::string Literal(const Expr *cond, const FunctionDecl *f);
   std::vector<std::pair<const clang::CFGBlock *, std::string>> Edges(
       const clang::CFGBlock &block, const FunctionDecl *f);
-  std::optional<Value> StrlenPlusOne(const Expr *e, const FunctionDecl *f);
+  std::optional<Value> StringSize(const Expr *e, const FunctionDecl *f);
   Value StringOf(const Expr *e, const FunctionDecl *f);
   Value Classify(const Expr *e, const FunctionDecl *f);
+  std::vector<std::pair<Value, Guards>> Arms(const Expr *e,
+                                             const FunctionDecl *f);
   std::vector<std::pair<Value, Guards>> Alternatives(const Expr *e,
                                                      const FunctionDecl *f);
   Shapes ApplyStore(const Action &action, const Stmt *s, const FunctionDecl *f,
-                    const Shapes &state);
+                    const Plan &plan, const Shapes &state);
+
+  const VarDecl *UnchangedInteger(const Expr *e, const FunctionDecl *f);
+  LocalUse UseOfLocal(const clang::DeclRefExpr *ref, const Plan &plan,
+                      const FunctionDecl *f);
+  std::optional<FieldStores> StoresOf(const VarDecl *local, const Plan &plan,
+                                      const FunctionDecl *f);
+  Held HeldAt(const Stmt *site, const VarDecl *local, const FieldStores &stores,
+              const FunctionDecl *f);
+  bool LoadsValues(const Plan &plan) const;
+  Fields Counted(Fields fields, const Stmt *site, const Plan &plan,
+                 const FunctionDecl *f);
+
+  std::vector<Outcome> WithNumbers(const Fields &fields,
+                                   const FunctionDecl *callee,
+                                   const clang::CallExpr *call,
+                                   const FunctionDecl *f);
+  Value StringGiven(const Value &v, const FunctionDecl *callee,
+                    const clang::CallExpr *call, const FunctionDecl *f);
+  Shapes Returned(const Shapes &shapes, const Guards &guards,
+                  const FunctionDecl *callee, const clang::CallExpr *call,
+                  const FunctionDecl *f);
+  const Uses &UsesOf(const FunctionDecl *f);
+  FlowResult Evaluate(const FunctionDecl *f, const VarDecl *subject,
+                      const Plan &plan, const Shapes &initial);
+  void AddUses(const clang::Decl *decl, ASTContext &context);
+  void SendRows(const std::string &head, const SendSite &send, const Plan &plan,
+                const FunctionDecl *f, absl::btree_set<std::string> &rows);
+  void ExpandedRows(const std::string &head, const SendSite &send,
+                    const Fields &fields, const Guards &guards,
+                    const FunctionDecl *f, absl::btree_set<std::string> &rows);
 
   void Summarise(std::vector<Key> stack);
   Summary Compute(const FunctionDecl *body, int param);
@@ -802,7 +940,7 @@ class Engine {
                 const VarDecl *subject, const Plan &plan, Shapes &state,
                 FlowResult &result);
   void Apply(const Action &action, const Stmt *s, const FunctionDecl *f,
-             Shapes &state, FlowResult &result);
+             const Plan &plan, Shapes &state, FlowResult &result);
   void ApplyCall(const Action &action, const Stmt *s, const FunctionDecl *f,
                  Shapes &state, FlowResult &result);
 
@@ -821,6 +959,14 @@ class Engine {
   absl::btree_map<std::string, const FunctionDecl *> definitions_;
   // Node-based: FactsOf hands out references that later inserts keep.
   absl::node_hash_map<const FunctionDecl *, Facts> facts_;
+  // What each callee gave from each shape it was run from (O13), and the runs
+  // the last one asked for and did not find.
+  absl::btree_map<CalleeRun, FlowResult> runs_;
+  std::vector<CalleeRun> missing_;
+  // The uses of every function by symbol, read when one is first asked for:
+  // empty until then, as every unit that has a send has a call.
+  absl::flat_hash_map<std::string, Uses> uses_;
+  std::string root_;  // stripped from file names (Rows)
 };
 
 // The symbol the assembler knows `f` by: the label an asm or a `#pragma
@@ -880,13 +1026,15 @@ const Summary &Engine::SummaryFor(Key key) {
   return summaries_.find(key)->second;
 }
 
-// Every reference to `var` in all of `f`, by the census (step 1).
+// Every reference to `var` in all of `f`, by the census (step 1), but one in an
+// operand that is not evaluated, which is no use of it (O12).
 std::vector<const clang::DeclRefExpr *> Engine::RefsTo(const VarDecl *var,
                                                        const FunctionDecl *f) {
   std::vector<const clang::DeclRefExpr *> refs;
-  for (const Stmt *s : FactsOf(f).nodes.stmts) {
+  const Nodes &nodes = FactsOf(f).nodes;
+  for (const Stmt *s : nodes.stmts) {
     const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(s);
-    if (ref != nullptr && ref->getDecl() == var) {
+    if (ref != nullptr && ref->getDecl() == var && !nodes.inert.contains(ref)) {
       refs.push_back(ref);
     }
   }
@@ -1076,11 +1224,34 @@ bool ValueOnlyRead(const Expr *value, ASTContext &context) {
   }
 }
 
-// Whether the lvalue `x` is only read: the base of a member, or loaded or
-// decayed to a pointer whose value is only read (ValueOnlyRead).
+// Whether `parent` takes an lvalue's address to give it to a call whose
+// parameter points to const (fuse_lookup_init's `const struct qstr *`): a
+// promise not to store through it, and what a callee does with what a string
+// is reached by is not checked (design, the inherent list, 9).
+bool GivenAsConst(const Stmt *parent, ASTContext &context) {
+  const auto *address = llvm::dyn_cast_or_null<clang::UnaryOperator>(parent);
+  if (address == nullptr || address->getOpcode() != clang::UO_AddrOf) {
+    return false;
+  }
+  const Stmt *user = ParentStmt(address, context);
+  clang::QualType given = address->getType();
+  if (const auto *cast =
+          llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(user)) {
+    given = cast->getType();
+    user = ParentStmt(cast, context);
+  }
+  const auto *call = llvm::dyn_cast_or_null<clang::CallExpr>(user);
+  return call != nullptr && call->getDirectCallee() != nullptr &&
+         given->isPointerType() && given->getPointeeType().isConstQualified();
+}
+
+// Whether the lvalue `x` is only read: the base of a member, given to a call as
+// const, or loaded or decayed to a pointer whose value is only read
+// (ValueOnlyRead).
 bool OnlyRead(const Expr *x, ASTContext &context) {
   const Stmt *parent = ParentStmt(x, context);
-  if (llvm::isa_and_nonnull<clang::MemberExpr>(parent)) {
+  if (llvm::isa_and_nonnull<clang::MemberExpr>(parent) ||
+      GivenAsConst(parent, context)) {
     return true;  // a member's one child is its base
   }
   const auto *cast = llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(parent);
@@ -1148,11 +1319,13 @@ bool Engine::FieldUnchanged(const clang::FieldDecl *field,
 std::optional<Path> Engine::PathOf(const Expr *e, const FunctionDecl *f,
                                    const clang::FieldDecl *last) {
   std::vector<std::string> fields;
+  std::vector<const clang::FieldDecl *> declared;
   if (last != nullptr) {
     if (!FieldUnchanged(last, f)) {
       return std::nullopt;
     }
     fields.push_back(last->getName().str());
+    declared.push_back(last);
   }
   const Expr *at = e->IgnoreParenImpCasts();
   while (const auto *member = llvm::dyn_cast<clang::MemberExpr>(at)) {
@@ -1162,6 +1335,7 @@ std::optional<Path> Engine::PathOf(const Expr *e, const FunctionDecl *f,
     if (!FieldUnchanged(field, f)) {
       return std::nullopt;
     }
+    declared.push_back(field);
     if (!field->isAnonymousStructOrUnion()) {
       fields.insert(fields.begin(), field->getName().str());
     }
@@ -1177,7 +1351,9 @@ std::optional<Path> Engine::PathOf(const Expr *e, const FunctionDecl *f,
     return std::nullopt;
   }
   fields.insert(fields.begin(), var->getName().str());
-  return Path{.var = var, .text = absl::StrJoin(fields, ".")};
+  return Path{.var = var,
+              .text = absl::StrJoin(fields, "."),
+              .fields = std::move(declared)};
 }
 
 // Whether every value of an integer `from_bits` wide, signed or not, is a
@@ -1285,18 +1461,16 @@ const clang::FieldDecl *QstrName(const clang::FieldDecl *len) {
 }
 
 // `strlen(x) + 1`, or `q.len + 1` of a struct qstr q: the size of a C
-// string (D8). The string must be a path from a variable the function
+// string (D8); or `q.len`, the string without its terminator (O14). The string
+// must be a path from a variable the function
 // never changes, which the same element's value must be (Refusal): x, or
 // q's `name`; a form whose string is not such a path is Top.
-std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
-                                           const FunctionDecl *f) {
+std::optional<Value> Engine::StringSize(const Expr *e, const FunctionDecl *f) {
   ASTContext &context = f->getASTContext();
   const auto *add = llvm::dyn_cast<clang::BinaryOperator>(e);
-  if (add == nullptr || add->getOpcode() != clang::BO_Add ||
-      Int(add->getRHS(), context) != 1) {
-    return std::nullopt;
-  }
-  const Expr *len = add->getLHS()->IgnoreParenImpCasts();
+  bool whole = add != nullptr && add->getOpcode() == clang::BO_Add &&
+               Int(add->getRHS(), context) == 1;
+  const Expr *len = whole ? add->getLHS()->IgnoreParenImpCasts() : e;
   const auto *call = llvm::dyn_cast<clang::CallExpr>(len);
   const auto *member = llvm::dyn_cast<clang::MemberExpr>(len);
   const auto *field =
@@ -1310,7 +1484,7 @@ std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
   if (qstr) {
     string = Named(member->getBase());
     name = QstrName(field);
-  } else if (call != nullptr && call->getDirectCallee() != nullptr &&
+  } else if (whole && call != nullptr && call->getDirectCallee() != nullptr &&
              Symbol(call->getDirectCallee()) == "strlen" &&
              call->getNumArgs() == 1) {
     string = call->getArg(0);
@@ -1331,17 +1505,48 @@ std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
                             Text(string, context),
                             "` is not a variable the function never changes"));
   }
-  return Value{.kind = Value::kStrlen1,
+  if (qstr) {
+    path->fields.push_back(field);
+  }
+  return Value{.kind = whole ? Value::kStrlen1 : Value::kChars,
                .text = Text(string, context),
                .param = ParamIndex(string),
                .var = path->var,
-               .path = path->text};
+               .path = std::move(path->text),
+               .fields = std::move(path->fields)};
+}
+
+// The local struct whose address `e` is; null for anything else.
+const VarDecl *AddressedStruct(const Expr *e) {
+  const auto *address =
+      llvm::dyn_cast<clang::UnaryOperator>(e->IgnoreParenImpCasts());
+  if (address == nullptr || address->getOpcode() != clang::UO_AddrOf) {
+    return nullptr;
+  }
+  const auto *ref =
+      llvm::dyn_cast<clang::DeclRefExpr>(address->getSubExpr()->IgnoreParens());
+  const auto *var =
+      ref == nullptr ? nullptr : llvm::dyn_cast<VarDecl>(ref->getDecl());
+  return var != nullptr && var->hasLocalStorage() &&
+                 var->getType()->isStructureType()
+             ? var
+             : nullptr;
 }
 
 // What an in_args element's value is stored from: a path from a variable
-// the function never changes, the string a strlen+1 size may name (D8).
+// the function never changes, the string a strlen+1 size may name (D8), the
+// address of a local struct (O11), or a literal that starts with a NUL (O14).
 Value Engine::StringOf(const Expr *e, const FunctionDecl *f) {
   std::string text = Text(e, f->getASTContext());
+  if (const VarDecl *local = AddressedStruct(e)) {
+    return {.kind = Value::kAddress, .text = text, .var = local};
+  }
+  const auto *literal =
+      llvm::dyn_cast<clang::StringLiteral>(e->IgnoreParenImpCasts());
+  if (literal != nullptr && literal->getCharByteWidth() == 1 &&
+      (literal->getLength() == 0 || literal->getCodeUnit(0) == 0)) {
+    return {.kind = Value::kNul, .text = text};
+  }
   std::optional<Path> path = PathOf(e, f);
   if (!path) {
     return Top(absl::StrCat("`", text,
@@ -1351,7 +1556,19 @@ Value Engine::StringOf(const Expr *e, const FunctionDecl *f) {
   return {.kind = Value::kEq,
           .text = text,
           .var = path->var,
-          .path = std::move(path->text)};
+          .path = std::move(path->text),
+          .fields = std::move(path->fields)};
+}
+
+// The integer variable `e` loads, when the function never changes it.
+const VarDecl *Engine::UnchangedInteger(const Expr *e, const FunctionDecl *f) {
+  const auto *ref =
+      llvm::dyn_cast<clang::DeclRefExpr>(e->IgnoreParenImpCasts());
+  const auto *var =
+      ref == nullptr ? nullptr : llvm::dyn_cast<VarDecl>(ref->getDecl());
+  return var != nullptr && var->getType()->isIntegerType() && Invariant(var, f)
+             ? var
+             : nullptr;
 }
 
 Value Engine::Classify(const Expr *e, const FunctionDecl *f) {
@@ -1361,13 +1578,10 @@ Value Engine::Classify(const Expr *e, const FunctionDecl *f) {
     return Const(*n, text);
   }
   const Expr *bare = e->IgnoreParenImpCasts();
-  if (std::optional<Value> string = StrlenPlusOne(bare, f)) {
+  if (std::optional<Value> string = StringSize(bare, f)) {
     return *string;
   }
-  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(bare);
-  const auto *var =
-      ref == nullptr ? nullptr : llvm::dyn_cast<VarDecl>(ref->getDecl());
-  if (var != nullptr && var->getType()->isIntegerType() && Invariant(var, f)) {
+  if (const VarDecl *var = UnchangedInteger(bare, f)) {
     return {.kind = Value::kEq,
             .text = text,
             .param = ParamIndex(bare),
@@ -1380,8 +1594,8 @@ Value Engine::Classify(const Expr *e, const FunctionDecl *f) {
 
 // The values `e` may have, each with the conditions it has under: a
 // conditional operator is one value per arm.
-std::vector<std::pair<Value, Guards>> Engine::Alternatives(
-    const Expr *e, const FunctionDecl *f) {
+std::vector<std::pair<Value, Guards>> Engine::Arms(const Expr *e,
+                                                   const FunctionDecl *f) {
   std::vector<std::pair<Value, Guards>> out;
   std::vector<std::pair<const Expr *, Guards>> work = {{e, {}}};
   while (!work.empty()) {
@@ -1399,6 +1613,63 @@ std::vector<std::pair<Value, Guards>> Engine::Alternatives(
     guards.insert(Negated(literal));
     work.emplace_back(cond->getTrueExpr(), std::move(yes));
     work.emplace_back(cond->getFalseExpr(), std::move(guards));
+  }
+  return out;
+}
+
+// Whether `n` has at most `value_bits` bits, and no sign.
+bool FitsBits(int64_t n, unsigned value_bits) {
+  return n >= 0 && (value_bits >= std::numeric_limits<int64_t>::digits ||
+                    n >> value_bits == 0);
+}
+
+// Whether the integer variable `holder`, given `v`, holds what a size or an
+// opcode then takes from it as from `v` itself (O14): a number of its type, a
+// variable each of whose values is one, or a string's size when it has all the
+// bits of one, an `unsigned`.
+bool Keeps(const VarDecl *holder, const Value &v) {
+  const ASTContext &context = holder->getASTContext();
+  unsigned bits = context.getIntWidth(holder->getType());
+  bool is_signed = IsSigned(holder->getType());
+  Origin origin = kValueForms[v.kind].origin;
+  if (origin == Origin::kNumber) {
+    // The negative ones of a signed type mirror the others: -n - 1.
+    int64_t n = is_signed && v.number < 0 ? ~v.number : v.number;
+    return FitsBits(n, bits - static_cast<unsigned>(is_signed));
+  }
+  if (origin == Origin::kString) {
+    return bits >= context.getIntWidth(context.UnsignedIntTy);
+  }
+  return origin == Origin::kVariable &&
+         Preserves(v.var->getASTContext().getIntWidth(v.var->getType()),
+                   IsSigned(v.var->getType()), bits, is_signed);
+}
+
+// The values `e` may have, each with the conditions it has under: those of its
+// arms, and in the place of a local that never changes those its initialiser
+// gives it, when the local keeps each (O14).
+std::vector<std::pair<Value, Guards>> Engine::Alternatives(
+    const Expr *e, const FunctionDecl *f) {
+  std::vector<std::pair<Value, Guards>> out;
+  for (auto &[value, guards] : Arms(e, f)) {
+    std::vector<std::pair<Value, Guards>> given;
+    if (value.kind == Value::kEq && value.param < 0) {
+      given = Arms(value.var->getInit(), f);
+    }
+    bool known = !given.empty() && absl::c_all_of(given, [&](const auto &arm) {
+      return arm.first.kind != Value::kEq && Keeps(value.var, arm.first);
+    });
+    if (!known) {
+      out.emplace_back(std::move(value), std::move(guards));
+      continue;
+    }
+    for (auto &[arm, conditions] : given) {
+      if (kValueForms[arm.kind].origin == Origin::kString) {
+        arm.bits = f->getASTContext().getIntWidth(value.var->getType());
+      }
+      conditions.insert(guards.begin(), guards.end());
+      out.emplace_back(std::move(arm), std::move(conditions));
+    }
   }
   return out;
 }
@@ -1505,6 +1776,7 @@ Plan Engine::BuildPlan(const FunctionDecl *f, const VarDecl *subject) {
     const Stmt *key = ref;
     Action action = UseOf(ref, f, key);
     if (action.kind == Action::kRead) {
+      plan.loads_values = plan.loads_values || action.group == kInValues;
       continue;
     }
     action =
@@ -1515,6 +1787,17 @@ Plan Engine::BuildPlan(const FunctionDecl *f, const VarDecl *subject) {
   if (!plan.Escapes().empty()) {
     return plan;  // refused whatever the order
   }
+  for (auto &[key, action] : plan.actions) {
+    if (action.index_slot >= 0) {
+      // An index is loaded before or after what else the statement does.
+      absl::flat_hash_set<const Stmt *> below;
+      Below(below).TraverseStmt(key);
+      bool alone = absl::c_none_of(keys, [&](const Stmt *other) {
+        return other != key && below.contains(other);
+      });
+      action.index_slot = alone ? action.index_slot : -1;
+    }
+  }
   for (const Stmt *s : Unsequenced(keys, f->getASTContext())) {
     plan.actions.emplace_back(
         s, Escape(absl::StrCat("`", Text(s, f->getASTContext()),
@@ -1524,8 +1807,13 @@ Plan Engine::BuildPlan(const FunctionDecl *f, const VarDecl *subject) {
   return plan;
 }
 
-// The calls of `plan` whose callee has no summary, or one that is not
-// derived, made escapes; the callees are summarised first (O2).
+// The calls of `plan`, of `f`, whose callee has no summary, or one that is not
+// derived, or that leads back to `f`, made escapes; the callees are summarised
+// first (O2). A value of a shape names a variable, not the run of the function
+// it is of, so a function twice on one chain of calls would have its two runs'
+// values mixed up (Returned). With each call that leads back to its own
+// function refused, whatever the parameter, the functions of a chain that is
+// run are all different, the root's included (O13).
 void Engine::Resolve(Plan &plan, const FunctionDecl *f) const {
   for (auto &[key, action] : plan.actions) {
     if (action.kind != Action::kCall) {
@@ -1533,12 +1821,18 @@ void Engine::Resolve(Plan &plan, const FunctionDecl *f) const {
     }
     std::string name = action.callee->getName().str();
     auto it = summaries_.find(Key(Definition(action.callee), action.param));
-    if (it != summaries_.end() && it->second.ok) {
+    std::string why;
+    if (it == summaries_.end()) {
+      why = absl::StrCat(name, " calls itself with the object");
+    } else if (!it->second.ok) {
+      why = it->second.why;
+    } else if (it->second.reaches.contains(f)) {
+      why = absl::StrCat("the calls it makes lead back to ",
+                         std::string_view(f->getName()),
+                         ", whose two runs the analysis does not tell apart");
+    } else {
       continue;
     }
-    std::string why = it == summaries_.end()
-                          ? absl::StrCat(name, " calls itself with the object")
-                          : it->second.why;
     action = Escape(absl::StrCat("`", Text(action.call, f->getASTContext()),
                                  "` passes it to ", name, ": ", why));
   }
@@ -1550,8 +1844,8 @@ bool Engine::Sends(const Action &action) const {
     return true;
   }
   return action.kind == Action::kCall &&
-         !summaries_.find(Key(Definition(action.callee), action.param))
-              ->second.sends.empty();
+         summaries_.find(Key(Definition(action.callee), action.param))
+             ->second.sends;
 }
 
 // What the reference `ref` does, and in `key` the statement that does it.
@@ -1592,7 +1886,7 @@ Action Engine::ObjectUse(const clang::DeclRefExpr *ref, const FunctionDecl *f,
     return AddressUse(address, f, key);
   }
   if (IsLoad(parent)) {
-    return Read();  // a copy of the whole object out of it
+    return Read(kInValues);  // a copy of the whole object out of it
   }
   if (const clang::BinaryOperator *assign = Assignment(parent)) {
     key = assign;
@@ -1651,6 +1945,27 @@ Action Engine::CallUse(const clang::CallExpr *call, const Expr *e,
           .param = static_cast<int>(index)};
 }
 
+// The slot of the object `array` is a field of that `index` loads; -1 when it
+// is anything else. Each names the object by its variable (ObjectUse,
+// PointerUse).
+int SlotLoaded(const Expr *index, const clang::MemberExpr *array) {
+  auto object = [](const clang::MemberExpr *member) {
+    return llvm::dyn_cast<clang::DeclRefExpr>(
+        member->getBase()->IgnoreParenImpCasts());
+  };
+  const auto *member =
+      llvm::dyn_cast<clang::MemberExpr>(index->IgnoreParenImpCasts());
+  const clang::DeclRefExpr *base = member == nullptr ? nullptr : object(member);
+  if (base == nullptr || base->getDecl() != object(array)->getDecl()) {
+    return -1;
+  }
+  auto slot = static_cast<int>(std::distance(
+      kSlotNames.begin(),
+      absl::c_find(kSlotNames,
+                   std::string_view(member->getMemberDecl()->getName()))));
+  return slot < kInSize0 ? slot : -1;
+}
+
 // An access to a field of the object, `me`.
 Action FieldUse(const clang::MemberExpr *me, const FunctionDecl *f,
                 const Stmt *&key) {
@@ -1692,7 +2007,12 @@ Action FieldUse(const clang::MemberExpr *me, const FunctionDecl *f,
         absl::StrCat("`", Text(element, context), "` is outside the array"));
   }
   int slot = index ? GroupBase(group) + static_cast<int>(*index) : -1;
-  return ElementUse(element, slot, group, f, key);
+  Action action = ElementUse(element, slot, group, f, key);
+  if (!index) {
+    action.index_slot = SlotLoaded(element->getIdx(), me);
+    action.elements = static_cast<int64_t>(bound->getZExtSize());
+  }
+  return action;
 }
 
 // A use of `element`, in_args[i] or out_args[i].
@@ -1717,13 +2037,14 @@ Action ElementUse(const clang::ArraySubscriptExpr *element, int slot, int group,
     return SlotUse(part, -1, -2, field, f, key);  // out_args[i].value
   }
   if (IsLoad(parent)) {
-    return Read();
+    return Read(group == 0 ? kInValues : group);
   }
   if (const clang::BinaryOperator *assign = Assignment(parent)) {
     key = assign;
     return {.kind = Action::kClobber,
             .slot = slot,
             .group = group,
+            .rhs = assign->getRHS(),
             .why = absl::StrCat("a whole element is copied by `",
                                 Text(assign, context), "`")};
   }
@@ -1760,7 +2081,7 @@ Action SlotUse(const Expr *leaf, int slot, int group,
   ASTContext &context = f->getASTContext();
   const Stmt *parent = ParentStmt(leaf, context);
   if (IsLoad(parent)) {
-    return Read();
+    return Read(group);
   }
   Action action = {.kind = Action::kStore,
                    .slot = slot,
@@ -1785,30 +2106,35 @@ Action SlotUse(const Expr *leaf, int slot, int group,
 
 // `v` as the field `action` stores stores it, or Top when it cannot hold
 // it. An unchanged variable in a size is the size only when the field
-// holds every value of its type (the only slots an Eq is derived in).
+// holds every value of its type (the only slots an Eq is derived in); else it
+// wraps, and the size is known only by another field that holds the same.
 Value Fit(const Action &action, const Value &v, int slot) {
   unsigned bits = action.bits;
   Origin origin = kValueForms[v.kind].origin;
   if (origin == Origin::kString && slot < kInSize0) {
     return Top(absl::StrCat("a string length is stored in ", kSlotNames[slot]));
   }
-  if (origin == Origin::kVariable && slot >= kInSize0 && slot < kInValue0) {
+  if (origin == Origin::kString && v.bits != 0 && v.bits < bits) {
+    return Top(absl::StrCat("the size of `", v.text,
+                            "` was kept in a variable narrower than ",
+                            kSlotNames[slot]));
+  }
+  if (origin == Origin::kVariable && slot < kInValue0) {
     clang::QualType type = v.var->getType();
-    if (!Preserves(v.var->getASTContext().getIntWidth(type), IsSigned(type),
-                   bits, action.field_signed)) {
-      return Top(absl::StrCat("`", v.text, "` has values ", kSlotNames[slot],
-                              " cannot hold"));
-    }
+    Value stored = v;
+    bool wraps = slot >= kInSize0 &&
+                 !Preserves(v.var->getASTContext().getIntWidth(type),
+                            IsSigned(type), bits, action.field_signed);
+    stored.kind = wraps ? Value::kWraps : Value::kEq;
+    stored.bits = bits;
+    stored.is_signed = action.field_signed;
+    return stored;
   }
   if (origin != Origin::kNumber) {
     return v;
   }
   // A signed field has a bit for the sign: `int : 1` holds 0 and -1.
-  unsigned value_bits = bits - static_cast<unsigned>(action.field_signed);
-  bool fits =
-      v.number >= 0 && (value_bits >= std::numeric_limits<int64_t>::digits ||
-                        v.number >> value_bits == 0);
-  if (!fits) {
+  if (!FitsBits(v.number, bits - static_cast<unsigned>(action.field_signed))) {
     return Top(absl::StrCat("the value ", v.number, " does not fit ",
                             kSlotNames[slot]));
   }
@@ -1905,22 +2231,60 @@ Value Delta(const Action &action, const ASTContext &context) {
   return n ? Const(addend.sign * *n, "") : Top("");
 }
 
+// `action` with the element it stores in, where its index is what another slot
+// holds and that is a constant within the array (O13).
+Action Located(Action action, const Fields &fields) {
+  if (action.index_slot < 0) {
+    return action;
+  }
+  const Value &index = fields[action.index_slot];
+  if (index.kind == Value::kConst && index.number < action.elements) {
+    action.slot = GroupBase(action.group) + static_cast<int>(index.number);
+  }
+  return action;
+}
+
+// The value of `rhs` when it is `x++` or `x--` of a slot whose value is known:
+// what the slot held before. The operand is an element of the CFG before the
+// store that takes its value, so the slot holds the changed one by then.
+std::optional<Value> Before(const Expr *rhs, const Plan &plan,
+                            const Fields &fields, const ASTContext &context) {
+  const auto *unary =
+      llvm::dyn_cast<clang::UnaryOperator>(rhs->IgnoreParenImpCasts());
+  if (unary == nullptr || !unary->isPostfix()) {
+    return std::nullopt;
+  }
+  const Action *changed = plan.Find(unary);
+  if (changed == nullptr || changed->slot < 0 ||
+      fields[changed->slot].kind != Value::kConst) {
+    return std::nullopt;
+  }
+  int64_t added = unary->isIncrementOp() ? 1 : -1;
+  return Const(fields[changed->slot].number - added, Text(rhs, context));
+}
+
 Shapes Engine::ApplyStore(const Action &action, const Stmt *s,
-                          const FunctionDecl *f, const Shapes &state) {
+                          const FunctionDecl *f, const Plan &plan,
+                          const Shapes &state) {
   std::string text = Text(s, f->getASTContext());
   std::vector<std::pair<Value, Guards>> alternatives = {
       {Delta(action, f->getASTContext()), {}}};
-  if (action.op == Action::kAssign && action.group == kInValues) {
+  bool plain = action.op == Action::kAssign && action.group != kInValues;
+  if (action.op == Action::kAssign && !plain) {
     alternatives = {{StringOf(action.rhs, f), {}}};
-  } else if (action.op == Action::kAssign) {
+  } else if (plain) {
     alternatives = Alternatives(action.rhs, f);
   }
   return MapShapes(state, [&](const Fields &fields) {
+    Action at = Located(action, fields);
+    std::optional<Value> before =
+        plain ? Before(action.rhs, plan, fields, f->getASTContext())
+              : std::nullopt;
     std::vector<Outcome> outcomes;
     for (const auto &[value, literals] : alternatives) {
       Fields next = fields;
-      for (int slot : SlotsOf(action)) {
-        next[slot] = Stored(action, fields, value, slot, text);
+      for (int slot : SlotsOf(at)) {
+        next[slot] = Stored(at, fields, before ? *before : value, slot, text);
       }
       outcomes.emplace_back(std::move(next), literals);
     }
@@ -1928,67 +2292,228 @@ Shapes Engine::ApplyStore(const Action &action, const Stmt *s,
   });
 }
 
-// What a callee's effect `v` on `slot` leaves in the caller's `fields`: the
-// caller's value where the callee keeps its entry value; Top for a value of
-// the callee's own variables, and for a value it stores after the caller's
-// post-funnel stage, as a direct store after it is (D7, O8).
-Value Composed(const Value &v, const Fields &fields, int slot,
-               const std::string &callee) {
-  Origin origin = kValueForms[v.kind].origin;
-  if (origin == Origin::kCaller) {
-    return fields[slot];
+// What a whole element or object copied over `slot` leaves in it: the size of
+// one element is a copied one (O13), unless the post-funnel stage has run.
+Value Clobbered(const Action &action, const Fields &fields, int slot,
+                const ASTContext &context) {
+  bool size = action.slot >= 0 && action.group == 0 && slot < kInValue0;
+  if (!size || IsConst(fields[kStage], 1)) {
+    return Top(action.why);
   }
-  if (slot < kTracked && origin != Origin::kNone &&
-      IsConst(fields[kStage], 1)) {
-    return Top(absl::StrCat("stored by ", callee,
-                            " after the post-funnel stage ",
-                            fields[kStage].text));
-  }
-  if (origin == Origin::kVariable || origin == Origin::kString) {
-    return Top(absl::StrCat("the summary of ", callee, " gives `", v.text,
-                            "`, a value of its own"));
-  }
-  return v;
+  return {.kind = Value::kCopied,
+          .text = action.why,
+          .path = Text(action.rhs, context)};
 }
 
-// `effects`, a callee's shapes over its entry values, applied to `state`.
-Shapes Compose(const Shapes &state, const Shapes &effects,
-               const std::string &callee) {
-  return MapShapes(state, [&](const Fields &fields) {
-    std::vector<Outcome> outcomes;
-    for (const auto &[effect, effect_guards] : effects) {
-      Fields next;
-      for (int i = 0; i < kSlots; ++i) {
-        next[i] = Composed(effect[i], fields, i, callee);
+// `v`, a value of the variables of `callee`, where it is not known.
+Value OwnValue(const Value &v, const FunctionDecl *callee) {
+  return Top(absl::StrCat("the summary of ",
+                          std::string_view(callee->getName()), " gives `",
+                          v.text, "`, a value of its own"));
+}
+
+// The slots of `fields`, sizes, flags and opcode, that hold the integer
+// parameter `index` of `callee`.
+std::vector<int> SlotsOfParameter(const Fields &fields,
+                                  const FunctionDecl *callee, unsigned index) {
+  std::vector<int> slots;
+  for (int slot = 0; slot < kInValue0; ++slot) {
+    const Value &v = fields[slot];
+    if (v.var == callee->getParamDecl(index) &&
+        (v.kind == Value::kEq || v.kind == Value::kWraps)) {
+      slots.push_back(slot);
+    }
+  }
+  return slots;
+}
+
+// What `slot` holds when `old`, the parameter `index` of `callee`, is given
+// `value`: converted to the parameter and then to the field. A string's size
+// has the width of the narrowest variable it was kept in, the parameter among
+// them, which Fit sets against the field's.
+Value NumberGiven(const Value &old, Value value, int slot,
+                  const FunctionDecl *callee, unsigned index) {
+  const VarDecl *param = callee->getParamDecl(index);
+  if (!Keeps(param, value)) {
+    return OwnValue(old, callee);
+  }
+  if (kValueForms[value.kind].origin == Origin::kString) {
+    unsigned width = param->getASTContext().getIntWidth(param->getType());
+    value.bits = value.bits == 0 ? width : std::min(value.bits, width);
+  }
+  return Fit({.bits = old.bits, .field_signed = old.is_signed}, value, slot);
+}
+
+// `fields`, a shape `callee` gives, with each size, flag and opcode that is an
+// integer parameter of it replaced by what the call `call` in `f` gives for
+// it, all the slots of one parameter by the same value: a shape for each value
+// the arguments may have (O14).
+std::vector<Outcome> Engine::WithNumbers(const Fields &fields,
+                                         const FunctionDecl *callee,
+                                         const clang::CallExpr *call,
+                                         const FunctionDecl *f) {
+  std::vector<Outcome> outcomes = {{fields, {}}};
+  for (unsigned index = 0; index < callee->getNumParams(); ++index) {
+    std::vector<int> slots = SlotsOfParameter(fields, callee, index);
+    if (slots.empty()) {
+      continue;
+    }
+    // A definition in another unit may have more parameters than the call has
+    // arguments.
+    std::vector<std::pair<Value, Guards>> given = {{Top(""), {}}};
+    if (index < call->getNumArgs()) {
+      given = Alternatives(call->getArg(index), f);
+    }
+    std::vector<Outcome> next;
+    for (const Outcome &so_far : outcomes) {
+      for (const auto &[value, conditions] : given) {
+        Outcome outcome = so_far;
+        outcome.second.insert(conditions.begin(), conditions.end());
+        for (int slot : slots) {
+          outcome.first[slot] =
+              NumberGiven(fields[slot], value, slot, callee, index);
+        }
+        next.push_back(std::move(outcome));
       }
-      outcomes.emplace_back(std::move(next), effect_guards);
+    }
+    outcomes = std::move(next);
+  }
+  return outcomes;
+}
+
+// An argument a callee reads a string by: what it is a path to, `object`, and
+// whether it is that one's address.
+struct StringArgument {
+  const Expr *object = nullptr;  // null when a string cannot be reached so
+  bool addressed = false;
+};
+
+// The argument of `call` for `param`, whose string the callee reaches by
+// `fields` from it, a path's text or empty. The callee reads fields of the
+// record its parameter points to; another's, which a conversion on the way
+// made of it, are other bytes. And the address of a string's own variable is no
+// string.
+StringArgument ArgumentFor(const clang::CallExpr *call,
+                           const clang::ParmVarDecl *param,
+                           std::string_view fields) {
+  const Expr *arg =
+      call->getArg(param->getFunctionScopeIndex())->IgnoreParenImpCasts();
+  const auto *address = llvm::dyn_cast<clang::UnaryOperator>(arg);
+  bool addressed =
+      address != nullptr && address->getOpcode() == clang::UO_AddrOf;
+  bool same = fields.empty() ? !addressed
+                             : arg->getType()->isPointerType() &&
+                                   ASTContext::hasSameUnqualifiedType(
+                                       arg->getType()->getPointeeType(),
+                                       param->getType()->getPointeeType());
+  if (!same) {
+    return {};
+  }
+  return {.object = addressed ? address->getSubExpr()->IgnoreParens() : arg,
+          .addressed = addressed};
+}
+
+// `text`, a callee's of a string it reaches from `param`, with what the caller
+// writes for the parameter in its place; `path` where it does not begin with
+// the parameter's name.
+std::string TextGiven(std::string_view text, const clang::ParmVarDecl *param,
+                      const StringArgument &arg, const std::string &path,
+                      const ASTContext &context) {
+  if (!absl::ConsumePrefix(&text, std::string_view(param->getName()))) {
+    return path;
+  }
+  bool dot = arg.addressed && absl::ConsumePrefix(&text, "->");
+  return absl::StrCat(Text(arg.object, context), dot ? "." : "", text);
+}
+
+// `v`, a string or an element's value by a path from a variable of `callee`,
+// in its caller `f`: when the variable is a parameter whose argument in `call`
+// is a path from an unchanged variable of `f`, or the address of what one
+// leads to, the path goes on from there, if `f` leaves the fields the callee
+// read unchanged too (O14). Anything else is the callee's own.
+Value Engine::StringGiven(const Value &v, const FunctionDecl *callee,
+                          const clang::CallExpr *call, const FunctionDecl *f) {
+  const auto *param = llvm::dyn_cast<clang::ParmVarDecl>(v.var);
+  if (param == nullptr || v.path.empty() ||
+      param->getFunctionScopeIndex() >= call->getNumArgs() ||
+      &callee->getASTContext() != &f->getASTContext()) {
+    return OwnValue(v, callee);
+  }
+  std::string_view fields = v.path;
+  fields.remove_prefix(param->getName().size());
+  StringArgument arg = ArgumentFor(call, param, fields);
+  std::optional<Path> path =
+      arg.object == nullptr ? std::nullopt : PathOf(arg.object, f);
+  if (!path || !absl::c_all_of(v.fields, [&](const clang::FieldDecl *field) {
+        return FieldUnchanged(field, f);
+      })) {
+    return OwnValue(v, callee);
+  }
+  Value given = v;
+  given.var = path->var;
+  given.param = ParamIndex(arg.object);
+  given.path = absl::StrCat(path->text, fields);
+  given.text = TextGiven(v.text, param, arg, given.path, f->getASTContext());
+  given.fields.insert(given.fields.end(), path->fields.begin(),
+                      path->fields.end());
+  return given;
+}
+
+// `shapes`, a callee's at its exit or at a send, after the call `call` of it
+// in `f`, whose shape had `guards`: a value of the callee's parameters is the
+// arguments', and one of its other variables is not the caller's.
+Shapes Engine::Returned(const Shapes &shapes, const Guards &guards,
+                        const FunctionDecl *callee, const clang::CallExpr *call,
+                        const FunctionDecl *f) {
+  return MapShapes(shapes, [&](const Fields &fields) {
+    std::vector<Outcome> outcomes = WithNumbers(fields, callee, call, f);
+    for (auto &[next, conditions] : outcomes) {
+      for (Value &v : next) {
+        if (v.var != nullptr && v.var->getDeclContext() == callee) {
+          v = StringGiven(v, callee, call, f);
+        }
+      }
+      conditions.insert(guards.begin(), guards.end());
     }
     return outcomes;
   });
 }
 
-// A call whose callee's summary is derived (Resolve made every other one an
-// escape, and an escaped plan is not run). In a funnel member named as
-// waiting for the reply (SliceOptions::synchronous), the callee's sends
-// are marked as its: the request is finished when `f` returns (O7).
+// A call whose callee's effect is derived (Resolve made every other one an
+// escape, and an escaped plan is not run): what its body gives when run from
+// each shape of `state` by itself (O13). One that has not been run yet is
+// asked for and gives nothing: the run this call is in is then made again
+// (Evaluate). In a funnel member named as waiting for the reply
+// (SliceOptions::synchronous), the callee's sends are marked as its: the
+// request is finished when `f` returns (O7).
 void Engine::ApplyCall(const Action &action, const Stmt *s,
                        const FunctionDecl *f, Shapes &state,
                        FlowResult &result) {
-  std::string name = action.callee->getName().str();
-  const Summary &summary =
-      summaries_.find(Key(Definition(action.callee), action.param))->second;
-  if (!summary.sends.empty()) {
-    Shapes sends = Compose(state, summary.sends, name);
-    if (options_.synchronous.contains(f->getName().str())) {
-      sends = EachShape(sends, [&](const Fields &fields) {
-        Fields next = fields;
-        next[kSync] = Const(1, f->getName().str());
-        return next;
-      });
+  const FunctionDecl *body = Definition(action.callee);
+  Shapes sends;
+  Shapes exit;
+  for (const auto &[fields, guards] : state) {
+    CalleeRun wanted(Key(body, action.param), fields);
+    auto it = runs_.find(wanted);
+    if (it == runs_.end()) {
+      missing_.push_back(std::move(wanted));
+      continue;
     }
-    result.AddSend(s, name, sends);
+    const FlowResult &flow = it->second;
+    Merge(exit, Returned(flow.exit, guards, body, action.call, f));
+    for (const SendSite &send : flow.sends) {
+      Merge(sends, Returned(send.shapes, guards, body, action.call, f));
+    }
   }
-  state = Compose(state, summary.exit, name);
+  if (options_.synchronous.contains(f->getName().str())) {
+    sends = EachShape(sends, [&](const Fields &fields) {
+      Fields next = fields;
+      next[kSync] = Const(1, f->getName().str());
+      return next;
+    });
+  }
+  result.AddSend(s, action.callee->getName().str(), sends);
+  state = std::move(exit);
 }
 
 // Whether Apply has an arm for `kind` other than its last, which makes the
@@ -2014,7 +2539,7 @@ static_assert(HasArm(Action::kStore) && !HasArm(Action::kClobber));
 // The action of a plan that is run. The last arm refuses: a kind that came
 // to it unplanned would make its slots Top, never act as a store.
 void Engine::Apply(const Action &action, const Stmt *s, const FunctionDecl *f,
-                   Shapes &state, FlowResult &result) {
+                   const Plan &plan, Shapes &state, FlowResult &result) {
   if (action.kind == Action::kStage) {
     state = EachShape(state, [&](const Fields &fields) {
       Fields next = fields;
@@ -2035,12 +2560,13 @@ void Engine::Apply(const Action &action, const Stmt *s, const FunctionDecl *f,
   } else if (action.kind == Action::kCall) {
     ApplyCall(action, s, f, state, result);
   } else if (action.kind == Action::kStore) {
-    state = ApplyStore(action, s, f, state);
+    state = ApplyStore(action, s, f, plan, state);
   } else {
     state = EachShape(state, [&](const Fields &fields) {
+      Action at = Located(action, fields);
       Fields next = fields;
-      for (int slot : SlotsOf(action)) {
-        next[slot] = Top(action.why);
+      for (int slot : SlotsOf(at)) {
+        next[slot] = Clobbered(at, fields, slot, f->getASTContext());
       }
       return next;
     });
@@ -2055,7 +2581,7 @@ void Engine::Summarise(std::vector<Key> stack) {
   absl::btree_set<Key> entered;
   auto push_callees = [&](const Plan &of) {
     for (const auto &[key, action] : of.actions) {
-      if (action.kind != Action::kCall) {
+      if (action.callee == nullptr) {
         continue;
       }
       Key callee(Definition(action.callee), action.param);
@@ -2091,13 +2617,23 @@ Summary Engine::Compute(const FunctionDecl *body, int param) {
   if (std::vector<std::string> escapes = plan.Escapes(); !escapes.empty()) {
     return {.why = absl::StrJoin(escapes, "; ")};
   }
-  FlowResult flow =
-      Run(body, subject, plan, {{Filled(Value{.kind = Value::kEntry}), {}}});
-  Summary summary = {.ok = true, .exit = std::move(flow.exit)};
-  for (const SendSite &send : flow.sends) {
-    Merge(summary.sends, send.shapes);
+  bool sends = absl::c_any_of(
+      plan.actions, [&](const auto &keyed) { return Sends(keyed.second); });
+  bool loads_values = LoadsValues(plan);
+  absl::flat_hash_set<const FunctionDecl *> reaches = {body};
+  for (const auto &[key, action] : plan.actions) {
+    if (action.kind == Action::kCall) {
+      // Every callee's summary is there and derived, or the plan has an escape.
+      const Summary &callee =
+          summaries_.find(Key(Definition(action.callee), action.param))->second;
+      reaches.insert(callee.reaches.begin(), callee.reaches.end());
+    }
   }
-  return summary;
+  return {.ok = true,
+          .plan = std::move(plan),
+          .sends = sends,
+          .loads_values = loads_values,
+          .reaches = std::move(reaches)};
 }
 
 // The literal each edge out of `block` adds to the guards: the condition of
@@ -2192,7 +2728,7 @@ void Engine::Transfer(const clang::CFGBlock &block, const FunctionDecl *f,
     if (decl != nullptr && *decl->decl_begin() == subject) {
       state = {{InitialFields(subject, f->getASTContext()), {}}};
     } else if (const Action *action = plan.Find(s)) {
-      Apply(*action, s, f, state, result);
+      Apply(*action, s, f, plan, state, result);
     }
   }
 }
@@ -2225,10 +2761,281 @@ FlowResult Engine::Run(const FunctionDecl *f, const VarDecl *subject,
   return result;
 }
 
-// The item of a value a row prints.
+// What `address`, the address of a local struct, is taken for: the first
+// argument of a memset whose value is discarded, a store of the whole struct;
+// the value stored in an in_args element, no change of it; or an escape.
+LocalUse AddressOfLocal(const clang::UnaryOperator *address, const Plan &plan,
+                        ASTContext &context) {
+  const Stmt *user = ParentStmt(address, context);
+  while (llvm::isa_and_nonnull<clang::ImplicitCastExpr>(user)) {
+    user = ParentStmt(user, context);
+  }
+  const auto *call = llvm::dyn_cast_or_null<clang::CallExpr>(user);
+  if (call != nullptr && call->getBuiltinCallee() == clang::Builtin::BImemset &&
+      call->getArg(0)->IgnoreParenImpCasts() == address &&
+      ValueUnused(call, context)) {
+    return {.kind = LocalUse::kStore, .key = call};
+  }
+  const Action *action = user == nullptr ? nullptr : plan.Find(user);
+  bool stored = action != nullptr && action->kind == Action::kStore &&
+                action->group == kInValues && ValueUnused(user, context);
+  return {.kind = stored ? LocalUse::kLoad : LocalUse::kEscape};
+}
+
+// What the reference `ref` to a local struct does to it. `plan` is of the
+// object its address may be stored in.
+LocalUse Engine::UseOfLocal(const clang::DeclRefExpr *ref, const Plan &plan,
+                            const FunctionDecl *f) {
+  ASTContext &context = f->getASTContext();
+  const clang::FieldDecl *field = nullptr;
+  const Stmt *at = ref;
+  const Stmt *parent = ParentStmt(at, context);
+  // The field named, itself or a part of it: a member of its own, or of the
+  // anonymous record that it is.
+  while (const auto *member =
+             llvm::dyn_cast_or_null<clang::MemberExpr>(parent)) {
+    field = at == ref
+                ? llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl())
+                : nullptr;
+    at = member;
+    parent = ParentStmt(at, context);
+  }
+  if (IsLoad(parent)) {
+    return {.kind = LocalUse::kLoad};
+  }
+  if (const clang::BinaryOperator *assign = Assignment(parent)) {
+    // The value is the variable's in an integer field, converted to it.
+    bool kept = assign->getOpcode() == clang::BO_Assign && field != nullptr &&
+                field->getType()->isIntegerType();
+    return {.kind = LocalUse::kStore,
+            .key = assign,
+            .store = {
+                .field = field,
+                .var = kept ? UnchangedInteger(assign->getRHS(), f) : nullptr}};
+  }
+  const auto *unary = llvm::dyn_cast_or_null<clang::UnaryOperator>(parent);
+  if (unary != nullptr && unary->isIncrementDecrementOp()) {
+    return {.kind = LocalUse::kStore, .key = unary, .store = {.field = field}};
+  }
+  if (unary != nullptr && at == ref) {
+    // An lvalue's other unary operators take its address or are not listed.
+    return AddressOfLocal(unary, plan, context);
+  }
+  return {};
+}
+
+// Every store to the struct `local` by the statement that makes it, or nothing
+// when it has an alias but the one `plan`'s object holds, or a store that
+// steps 2, 3 or 5 of the closure refuse in the object.
+std::optional<FieldStores> Engine::StoresOf(const VarDecl *local,
+                                            const Plan &plan,
+                                            const FunctionDecl *f) {
+  const Facts &facts = FactsOf(f);
+  FieldStores stores;
+  std::vector<const Stmt *> keys;
+  keys.reserve(plan.actions.size());
+  for (const auto &[key, action] : plan.actions) {
+    keys.push_back(key);
+  }
+  for (const clang::DeclRefExpr *ref : RefsTo(local, f)) {
+    LocalUse use = UseOfLocal(ref, plan, f);
+    if (use.kind == LocalUse::kLoad) {
+      continue;
+    }
+    if (use.kind == LocalUse::kEscape || !facts.elements.contains(use.key) ||
+        facts.nodes.unevaluated.contains(ref)) {
+      return std::nullopt;
+    }
+    stores.emplace(use.key, use.store);
+    keys.push_back(use.key);
+  }
+  if (!Unsequenced(keys, f->getASTContext()).empty()) {
+    return std::nullopt;
+  }
+  return stores;
+}
+
+// `held` after the element `s` of the CFG, which may declare `local` or store
+// in it.
+void ApplyFieldStore(const Stmt *s, const VarDecl *local,
+                     const FieldStores &stores, Held &held) {
+  const auto *decl = llvm::dyn_cast<clang::DeclStmt>(s);
+  if (decl != nullptr && *decl->decl_begin() == local) {
+    held.clear();
+  }
+  auto it = stores.find(s);
+  if (it == stores.end()) {
+    return;
+  }
+  const auto &[field, var] = it->second;
+  if (field == nullptr) {
+    held.clear();
+    return;
+  }
+  held.erase(field);
+  if (var != nullptr) {
+    held.emplace(field, var);
+  }
+}
+
+// Takes out of `into` what `from` does not hold; whether it took anything.
+bool Intersect(Held &into, const Held &from) {
+  size_t before = into.size();
+  absl::erase_if(into, [&](const auto &entry) {
+    auto it = from.find(entry.first);
+    return it == from.end() || it->second != entry.second;
+  });
+  return into.size() != before;
+}
+
+// The fields of `local` that hold an unchanged variable's value whatever path
+// led to `site`: a worklist over every edge, as Run's, whose states only
+// shrink. The last visit of a block is with its last state.
+Held Engine::HeldAt(const Stmt *site, const VarDecl *local,
+                    const FieldStores &stores, const FunctionDecl *f) {
+  Held at_site;
+  const clang::CFGBlock &entry = FactsOf(f).cfg->getEntry();
+  absl::btree_map<unsigned, Held> in = {{entry.getBlockID(), {}}};
+  std::vector<const clang::CFGBlock *> work = {&entry};
+  while (!work.empty()) {
+    const clang::CFGBlock *block = work.back();
+    work.pop_back();
+    Held held = in.find(block->getBlockID())->second;
+    for (const clang::CFGElement &element : *block) {
+      const Stmt *s = element.castAs<clang::CFGStmt>().getStmt();
+      if (s == site) {
+        at_site = held;
+      }
+      ApplyFieldStore(s, local, stores, held);
+    }
+    for (const clang::CFGBlock *target : Successors(*block)) {
+      auto [it, fresh] = in.try_emplace(target->getBlockID(), held);
+      if (fresh || Intersect(it->second, held)) {
+        work.push_back(target);
+      }
+    }
+  }
+  return at_site;
+}
+
+// Whether a value of in_args, the address of a local struct, may be loaded by
+// the function of `plan` or one it hands the object to, a stage too; so may
+// one whose effect is not derived.
+bool Engine::LoadsValues(const Plan &plan) const {
+  return plan.loads_values ||
+         absl::c_any_of(plan.actions, [&](const auto &keyed) {
+           const Action &action = keyed.second;
+           if (action.callee == nullptr) {
+             return false;
+           }
+           auto it =
+               summaries_.find(Key(Definition(action.callee), action.param));
+           return it == summaries_.end() || !it->second.ok ||
+                  it->second.loads_values;
+         });
+}
+
+// The first field of the struct `local` that holds what the size `v` does: the
+// same variable's value converted to an integer of the same width and sign, in
+// the struct's first `sent` bytes. Null when there is none.
+const clang::FieldDecl *CountOf(const Value &v, const VarDecl *local,
+                                const Held &held, int64_t sent) {
+  const ASTContext &context = local->getASTContext();
+  // A local's type is complete: the definition.
+  for (const clang::FieldDecl *field :
+       local->getType()->getAsRecordDecl()->getDefinitionOrSelf()->fields()) {
+    auto it = held.find(field);
+    if (it != held.end() && it->second == v.var &&
+        FieldBits(field, context) == v.bits &&
+        IsSigned(field->getType()) == v.is_signed &&
+        context.getFieldOffset(field) + v.bits <=
+            static_cast<uint64_t>(sent) * context.getCharWidth()) {
+      return field;
+    }
+  }
+  return nullptr;
+}
+
+// `fields`, a shape at `site`, with each size that a field of the first
+// argument's struct holds too named by that field (O11).
+Fields Engine::Counted(Fields fields, const Stmt *site, const Plan &plan,
+                       const FunctionDecl *f) {
+  const Value &first = fields[kInValue0];
+  const Value &sent = fields[kInSize0];
+  if (first.kind != Value::kAddress || sent.kind != Value::kConst ||
+      fields[kInNumargs].number == 0 || LoadsValues(plan)) {
+    return fields;
+  }
+  std::optional<FieldStores> stores = StoresOf(first.var, plan, f);
+  if (!stores) {
+    return fields;
+  }
+  Held held = HeldAt(site, first.var, *stores, f);
+  for (int slot = kInSize1; slot < kInValue0; ++slot) {
+    Value &v = fields[slot];
+    if (v.kind != Value::kEq && v.kind != Value::kWraps) {
+      continue;
+    }
+    if (const clang::FieldDecl *field =
+            CountOf(v, first.var, held, sent.number)) {
+      v = {.kind = Value::kCounted,
+           .text = absl::StrCat("len == arg0.",
+                                std::string_view(field->getParent()->getName()),
+                                ".", std::string_view(field->getName()))};
+    }
+  }
+  return fields;
+}
+
+// `fields` with each size of one byte whose element's value is a literal that
+// starts with a NUL named as that NUL (O14).
+Fields Terminated(Fields fields) {
+  for (int i = 0; i < kInSizes; ++i) {
+    if (IsConst(fields[kInSize0 + i], 1) &&
+        fields[kInValue0 + i].kind == Value::kNul) {
+      fields[kInSize0 + i] = fields[kInValue0 + i];
+    }
+  }
+  return fields;
+}
+
+// The run of `f`, for one object, from `initial` at its entry, once every
+// callee it reaches has been run from the shape it is called with: a run that
+// asks for one is made again after it, with an explicit stack. It ends: no
+// callee whose effect is derived calls itself with the object (Summarise), and
+// each run asks for finitely many shapes (Run's own fixpoint).
+FlowResult Engine::Evaluate(const FunctionDecl *f, const VarDecl *subject,
+                            const Plan &plan, const Shapes &initial) {
+  for (;;) {
+    missing_.clear();
+    FlowResult result = Run(f, subject, plan, initial);
+    if (missing_.empty()) {
+      return result;
+    }
+    std::vector<CalleeRun> stack = std::move(missing_);
+    while (!stack.empty()) {
+      CalleeRun next = stack.back();
+      const auto &[key, fields] = next;
+      const FunctionDecl *body = key.first;
+      missing_.clear();
+      FlowResult flow =
+          Run(body, body->getParamDecl(static_cast<unsigned>(key.second)),
+              summaries_.find(key)->second.plan, {{fields, {}}});
+      if (missing_.empty()) {
+        runs_.insert_or_assign(next, std::move(flow));
+        stack.pop_back();
+      } else {
+        absl::c_move(missing_, std::back_inserter(stack));
+      }
+    }
+  }
+}
+
+// The item of a value a row prints: of a copied size, what is copied.
 std::string Item(const Value &v) {
   if (v.kind != Value::kConst) {
-    return absl::StrCat(kValueForms[v.kind].head, "[", v.text, "]");
+    return absl::StrCat(kValueForms[v.kind].head, "[",
+                        v.kind == Value::kCopied ? v.path : v.text, "]");
   }
   if (v.text == absl::StrCat(v.number)) {
     return v.text;
@@ -2238,8 +3045,12 @@ std::string Item(const Value &v) {
 
 // Why `v` in `slot` gives no row; nothing when it gives one.
 std::optional<std::string> SlotRefusal(const Value &v, int slot) {
-  if (v.kind == Value::kTop) {
+  if (v.kind == Value::kTop || v.kind == Value::kCopied) {
     return absl::StrCat(kSlotNames[slot], ": ", v.text);
+  }
+  if (v.kind == Value::kWraps) {
+    return absl::StrCat(kSlotNames[slot], ": `", v.text, "` has values ",
+                        kSlotNames[slot], " cannot hold");
   }
   if (v.kind == Value::kEq && v.param >= 0 && slot < kInSize0) {
     return absl::StrCat(kSlotNames[slot], ": `", v.text,
@@ -2257,7 +3068,7 @@ std::optional<std::string> SlotRefusal(const Value &v, int slot) {
 // that string's path (D8); a reply's element has no value slot.
 std::optional<std::string> StringRefusal(const Fields &fields, int slot) {
   const Value &v = fields[slot];
-  if (v.kind != Value::kStrlen1) {
+  if (v.kind != Value::kStrlen1 && v.kind != Value::kChars) {
     return std::nullopt;
   }
   bool request = slot < kInSize0 + kInSizes;
@@ -2266,8 +3077,27 @@ std::optional<std::string> StringRefusal(const Fields &fields, int slot) {
       value.path == v.path) {
     return std::nullopt;
   }
-  return absl::StrCat(kSlotNames[slot], ": strlen+1 of `", v.text,
-                      "`, but its element's value is not that string");
+  return absl::StrCat(
+      kSlotNames[slot],
+      v.kind == Value::kStrlen1 ? ": strlen+1 of `" : ": the length of `",
+      v.text, "`, but its element's value is not that string");
+}
+
+// Whether the size in `slot` is one of the request's extension, copied whole,
+// by what the shape itself says: a row may then say so and no more (O13).
+bool IsExtension(const Fields &fields, int slot) {
+  return fields[slot].kind == Value::kCopied && IsConst(fields[kIsExt], 1) &&
+         IsConst(fields[kExtIdx], slot - kInSize0);
+}
+
+// Why the size in `slot`, of an element the request or its reply has, gives no
+// row.
+std::optional<std::string> SizeRefusal(const Fields &fields, int slot) {
+  if (IsExtension(fields, slot)) {
+    return std::nullopt;
+  }
+  std::optional<std::string> why = SlotRefusal(fields[slot], slot);
+  return why ? why : StringRefusal(fields, slot);
 }
 
 // Why `fields` gives no row: the first slot, in slot order, that is not
@@ -2285,10 +3115,7 @@ std::optional<std::string> Refusal(const Fields &fields) {
                           " is more than the array holds");
     }
     for (int slot = GroupBase(group); slot < GroupBase(group) + count; ++slot) {
-      if (std::optional<std::string> why = SlotRefusal(fields[slot], slot)) {
-        return why;
-      }
-      if (std::optional<std::string> why = StringRefusal(fields, slot)) {
+      if (std::optional<std::string> why = SizeRefusal(fields, slot)) {
         return why;
       }
     }
@@ -2346,7 +3173,7 @@ void Engine::RowsOfRoot(const std::string &where, const FunctionDecl *f,
   Plan plan = BuildPlan(f, var);
   std::vector<Key> callees;
   for (const auto &[key, action] : plan.actions) {
-    if (action.kind == Action::kCall) {
+    if (action.callee != nullptr) {
       callees.emplace_back(Definition(action.callee), action.param);
     }
   }
@@ -2369,11 +3196,22 @@ void Engine::RowsOfRoot(const std::string &where, const FunctionDecl *f,
                       ? Top("the object is a parameter, whose fields its "
                             "caller gives")
                       : Top("the object is not initialised");
-  FlowResult flow = Run(f, var, plan, {{Filled(initial), {}}});
+  FlowResult flow = Evaluate(f, var, plan, {{Filled(initial), {}}});
   for (const SendSite &send : flow.sends) {
-    for (const auto &[fields, guards] : send.shapes) {
-      rows.insert(
-          RowOf(fields, guards, SiteHead(where, sites, send.site), send.via));
+    SendRows(SiteHead(where, sites, send.site), send, plan, f, rows);
+  }
+}
+
+// The rows of the shapes of one send in `f`.
+void Engine::SendRows(const std::string &head, const SendSite &send,
+                      const Plan &plan, const FunctionDecl *f,
+                      absl::btree_set<std::string> &rows) {
+  for (const auto &[fields, guards] : send.shapes) {
+    Fields named = Terminated(Counted(fields, send.site, plan, f));
+    if (named[kOpcode].kind == Value::kEq && named[kOpcode].param >= 0) {
+      ExpandedRows(head, send, named, guards, f, rows);
+    } else {
+      rows.insert(RowOf(named, guards, head, send.via));
     }
   }
 }
@@ -2392,7 +3230,7 @@ std::vector<const Stmt *> Engine::SendSites(const FunctionDecl *f) {
                          i < call->getNumArgs();
          ++i) {
       sends = sends || (IsArgsPointer(callee->getParamDecl(i)->getType()) &&
-                        !SummaryFor(Key(Definition(callee), i)).sends.empty());
+                        SummaryFor(Key(Definition(callee), i)).sends);
     }
     if (sends) {
       sites.push_back(s);
@@ -2442,8 +3280,9 @@ bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
 }
 
 // Why the cast `cast` may set a request's args unseen: it copies a whole
-// struct fuse_req, or turns a request's address into an integer or a
-// pointer to another type (memcpy's void *); empty otherwise.
+// struct fuse_req, or turns into an integer or a pointer to another type
+// (memcpy's void *) the address of a request, or of what holds a pointer to
+// one, whose bytes are then a pointer of another type; empty otherwise.
 std::string RequestCast(const clang::CastExpr *cast,
                         const ASTContext &context) {
   std::string text = absl::StrCat("`", Text(cast, context), "`");
@@ -2453,7 +3292,7 @@ std::string RequestCast(const clang::CastExpr *cast,
   }
   clang::QualType from = cast->getSubExpr()->getType();
   clang::QualType to = cast->getType();
-  if (!from->isPointerType() || !HoldsRequest(from->getPointeeType())) {
+  if (!from->isPointerType()) {
     return "";
   }
   bool other =
@@ -2461,10 +3300,16 @@ std::string RequestCast(const clang::CastExpr *cast,
       (to->isPointerType() &&
        to->getPointeeType().getCanonicalType().getUnqualifiedType() !=
            from->getPointeeType().getCanonicalType().getUnqualifiedType());
-  return other
-             ? absl::StrCat(text, " converts a struct fuse_req's address to `",
-                            to.getAsString(), "`")
-             : "";
+  if (!other) {
+    return "";
+  }
+  std::string_view what;
+  if (HoldsRequest(from->getPointeeType())) {
+    what = " converts a struct fuse_req's address to `";
+  } else if (MayPointTo(from->getPointeeType(), "fuse_req")) {
+    what = " converts the address of a pointer to a struct fuse_req to `";
+  }
+  return what.empty() ? "" : absl::StrCat(text, what, to.getAsString(), "`");
 }
 
 // Why the store `store` into a request's args is not a send the plan
@@ -2628,7 +3473,7 @@ void Engine::CallClosureRows(const std::string &where, const FunctionDecl *f,
       rows.insert(absl::StrCat(where, " not derived: ", sent, ", to ",
                                callee->getName().str(),
                                ", whose effect is not derived: ", summary.why));
-    } else if (!summary.sends.empty()) {
+    } else if (summary.sends) {
       rows.insert(
           absl::StrCat(SiteHead(where, sites, call), " not derived: ", sent));
     }
@@ -2659,6 +3504,104 @@ std::vector<const FunctionDecl *> CalledIndirectly(const clang::Decl *decl,
   return taken;
 }
 
+// Adds the uses of functions in `decl`: its calls, but those in operands that
+// are not evaluated (O12), its other references to one, and the one it is an
+// alias of.
+void Engine::AddUses(const clang::Decl *decl, ASTContext &context) {
+  for (const FunctionDecl *taken : CalledIndirectly(decl, context)) {
+    uses_[Symbol(taken)].taken.push_back(taken);
+  }
+  if (const auto *alias = decl->getAttr<clang::AliasAttr>()) {
+    uses_[alias->getAliasee().str()].aliased = true;
+  }
+  const auto *caller = llvm::dyn_cast<FunctionDecl>(decl);
+  if (caller == nullptr || !caller->doesThisDeclarationHaveABody()) {
+    return;
+  }
+  const Nodes &nodes = FactsOf(caller).nodes;
+  for (const Stmt *s : nodes.stmts) {
+    const auto *call = llvm::dyn_cast<clang::CallExpr>(s);
+    if (call != nullptr && call->getDirectCallee() != nullptr &&
+        !nodes.inert.contains(call)) {
+      uses_[Symbol(call->getDirectCallee())].calls.push_back(
+          {.call = call, .caller = caller});
+    }
+  }
+}
+
+// The uses of the functions of the symbol of `f` in every unit, each
+// function's calls in source order.
+const Uses &Engine::UsesOf(const FunctionDecl *f) {
+  if (uses_.empty()) {
+    for (ASTContext *context : units_) {
+      for (const clang::Decl *decl :
+           context->getTranslationUnitDecl()->decls()) {
+        AddUses(decl, *context);
+      }
+    }
+  }
+  return uses_[Symbol(f)];
+}
+
+// Whether `declared`, of the symbol of `f`, is `f`: its unit's definition, or,
+// where that has none, any definition of the symbol, as a linker finds it.
+bool Calls(const FunctionDecl *declared, const FunctionDecl *f) {
+  return declared->getDefinition() == nullptr || declared->getDefinition() == f;
+}
+
+// The rows of one shape of a send in `f` whose op is a parameter of `f`: one
+// for each call of `f` in any unit and each value it gives (O15).
+void Engine::ExpandedRows(const std::string &head, const SendSite &send,
+                          const Fields &fields, const Guards &guards,
+                          const FunctionDecl *f,
+                          absl::btree_set<std::string> &rows) {
+  auto refuse = [&](std::string_view why) {
+    rows.insert(absl::StrCat(head, " not derived: opcode: `",
+                             fields[kOpcode].text, "` is a parameter, and ",
+                             why));
+  };
+  const Uses &uses = UsesOf(f);
+  if (absl::c_any_of(uses.taken, [&](const FunctionDecl *declared) {
+        return Calls(declared, f);
+      })) {
+    refuse("the function's address is taken: it may be called with any");
+    return;
+  }
+  if (uses.aliased) {
+    refuse(
+        "the function has another symbol by an alias: it may be called with "
+        "any");
+    return;
+  }
+  // How many calls of `f` each caller makes, so far.
+  absl::flat_hash_map<const FunctionDecl *, int> made;
+  for (const auto &[call, caller] : uses.calls) {
+    if (!Calls(call->getDirectCallee(), f)) {
+      continue;
+    }
+    std::string place = Where(caller, root_);
+    std::string via =
+        absl::StrCat(send.via, " | caller=", place, "#", ++made[caller]);
+    if (FactsOf(caller).unlisted) {
+      refuse(absl::StrCat("`", Text(call, caller->getASTContext()), "` in ",
+                          place, " is in a function that is not analysed"));
+      continue;
+    }
+    for (auto &[given, conditions] : WithNumbers(fields, f, call, caller)) {
+      if (given[kOpcode].kind != Value::kConst) {
+        refuse(absl::StrCat("`", Text(call, caller->getASTContext()), "` in ",
+                            place, " gives no constant for it"));
+        continue;
+      }
+      conditions.insert(guards.begin(), guards.end());
+      rows.insert(RowOf(given, conditions, head, via));
+    }
+  }
+  if (made.empty()) {
+    refuse("no unit given calls the function");
+  }
+}
+
 // A function that sends, or whose effect is not derived, and that is called
 // other than by a call expression anywhere in the units, by a pointer or as
 // a variable's cleanup function: a send so made is one no row follows (O3).
@@ -2687,7 +3630,7 @@ bool Engine::MaySend(const FunctionDecl *fn) {
       continue;
     }
     const Summary &summary = SummaryFor(Key(Definition(fn), i));
-    if (!summary.ok || !summary.sends.empty()) {
+    if (!summary.ok || summary.sends) {
       return true;
     }
   }
@@ -2795,6 +3738,7 @@ void RowsOfDeclaration(const std::string &where, const clang::Decl *decl,
 
 std::vector<std::string> Engine::Rows(std::string_view kernel,
                                       std::string_view root) {
+  root_ = root;
   absl::btree_set<std::string> rows;
   for (ASTContext *context : units_) {
     for (const clang::Decl *decl : context->getTranslationUnitDecl()->decls()) {

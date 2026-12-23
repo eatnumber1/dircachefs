@@ -110,7 +110,7 @@ constexpr auto kStatements = std::to_array<Line>({
     {Stmt::DeclRefExprClass, "RefsTo, UseOf"},
     {Stmt::IntegerLiteralClass, "Int"},
     {Stmt::CharacterLiteralClass, "Int"},
-    {Stmt::StringLiteralClass, "an object of its own"},
+    {Stmt::StringLiteralClass, "an object of its own; StringOf"},
     {Stmt::PredefinedExprClass, "__func__: a string literal"},
     {Stmt::ParenExprClass, "Parent, IgnoreParens"},
     {Stmt::UnaryOperatorClass, "by operator, below"},
@@ -191,7 +191,7 @@ constexpr auto kBinaryOperators = std::to_array<Line>({
     {clang::BO_Mul, "CarriesValue"},
     {clang::BO_Div, "CarriesValue"},
     {clang::BO_Rem, "CarriesValue"},
-    {clang::BO_Add, "StrlenPlusOne, CarriesValue"},
+    {clang::BO_Add, "StringSize, CarriesValue"},
     {clang::BO_Sub, "CarriesValue"},
     {clang::BO_Shl, "CarriesValue"},
     {clang::BO_Shr, "CarriesValue"},
@@ -223,9 +223,9 @@ constexpr auto kBinaryOperators = std::to_array<Line>({
 // Of these no operand is evaluated: one of a variably modified type, the
 // exception (C11 6.5.3.4p2), has a kind that is not listed.
 constexpr auto kOperandTraits = std::to_array<Line>({
-    {clang::UETT_SizeOf, "Int; ConsumesHarmlessly"},
-    {clang::UETT_AlignOf, "Int; ConsumesHarmlessly"},
-    {clang::UETT_PreferredAlignOf, "Int; ConsumesHarmlessly"},
+    {clang::UETT_SizeOf, "Int; Census, RefsTo; ConsumesHarmlessly"},
+    {clang::UETT_AlignOf, "Int; Census, RefsTo; ConsumesHarmlessly"},
+    {clang::UETT_PreferredAlignOf, "Int; Census, RefsTo; ConsumesHarmlessly"},
 });
 
 constexpr auto kTypeTraits = std::to_array<Line>({
@@ -244,8 +244,9 @@ constexpr auto kTypes = std::to_array<Line>({
     {Type::Typedef, "sugar, looked through"},
     {Type::Decayed, "sugar of the pointer; the array it was is visited"},
     {Type::TypeOfExpr,
-     "sugar; a use in its operand has a type for parent, "
-     "so it is an escape and not only read (Parent)"},
+     "sugar; its operand is not evaluated, so a variable in it is not used "
+     "(Census, RefsTo), and a field in it, whose parent is a type, is not only "
+     "read (Parent)"},
     {Type::TypeOf, "sugar, looked through"},
     {Type::Auto, "sugar of the type deduced"},
     {Type::PredefinedSugar, "sugar of size_t and the like"},
@@ -373,7 +374,7 @@ constexpr auto kBuiltinFunctions = std::to_array<Line>({
     {ID::BIstrrchr, kLibraryCall},
     {ID::BIstrstr, kLibraryCall},
     {ID::BIstrlen,
-     "StrlenPlusOne, by its symbol; else CallUse, as a callee with no body; "
+     "StringSize, by its symbol; else CallUse, as a callee with no body; "
      "its argument is evaluated once (emitLibraryCall)"},
 });
 

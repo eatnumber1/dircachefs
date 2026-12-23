@@ -1436,12 +1436,12 @@ member of a `struct fuse_req` whose value is discarded (`SendStore`,
 `ValueUnused`; fs/fuse/dev.c `fuse_args_to_req`, the one such store at
 v6.12, v6.18 and v7.3, per the fact check). Every function that takes a
 `struct fuse_args *` is analysed
-by the same engine, with that parameter as its object, and its effect (its
-*summary*: the shapes at its sends and at its exit, over the values its
-caller gives) is applied where it is called (`Summarise`, `Compute`,
-`ApplyCall`, `Compose`). So the funnel (`__fuse_simple_request`,
+by the same engine, with that parameter as its object: its *summary* says
+whether its effect is derived and whether it sends (`Summarise`, `Compute`),
+and where it is called its body is run from the caller's shape
+(`ApplyCall`, O13). So the funnel (`__fuse_simple_request`,
 `fuse_simple_background`, ..., and `fuse_send_ioctl` around them) is
-whatever chain of summaries contains a send, and a helper that fills the
+whatever chain of calls contains a send, and a helper that fills the
 object (`fuse_set_zero_arg0`, `get_create_ext`) is applied the same way.
 
 Rows (`RowOf`):
@@ -1452,9 +1452,12 @@ KERNEL FILE:FUNC#N derived | via=CALLEE | op=N[TEXT] | in=A;B | out=A |
 ```
 
 where an item is `N[text]` (or `N` when the text is the number),
-`cstr[text]` (strlen+1 of a string the element's value is) or `eq[text]`
+`cstr[text]` (strlen+1 of a string the element's value is),
+`bytes[len == arg0.STRUCT.FIELD]` (O11), `ext[text]` (O13), `chars[text]`
+and `nul[text]` (O14) or `eq[text]`
 (an integer variable the function never changes, whose every value the
-field holds); or
+field holds), with ` | caller=FILE:FUNC#N` after `via` where a call gives the
+op (O15); or
 `FILE:FUNC#N not derived: SLOT: REASON [| op=...]`; or
 `FILE:FUNC not derived: ...` for an escape, a refused function or a
 closure finding (`FILE:VAR` for a
@@ -1486,9 +1489,10 @@ only on resolved atoms; `opaque` says only that some condition held.
 
 ### The lattice
 
-- A value (`Value`) is `Entry` (the caller's value, in a summary only),
-  `Const(n, text)`, `Strlen1(text, path)`, `Eq(text)` (in an in_args
-  value slot, `Eq(path)`) or `Top(reason)`.
+- A value (`Value`) is `Const(n, text)`, `Strlen1(text, path)`, `Eq(text)`
+  (in an in_args value slot, `Eq(path)`), `Wraps(text)` and `Address(L)`
+  (O11), `Copied(text)`, the size of an element copied whole (O13), or
+  `Top(reason)`.
 - A state (`Shapes`) is a set of shapes, each with its guard literals.
   The join (`Merge`) is set union; one shape reached on two paths keeps
   the literals both have (intersection). Guards only inform: a row with
@@ -1512,29 +1516,30 @@ action keyed by the CFG element that performs it:
   the value of `e` (`Classify`): an integer constant expression is
   `Const`; `strlen(x) + 1`, and `q.len + 1` of a `struct qstr q`, are
   `Strlen1` when the string (x, or q's `name`) is a path of fields from a
-  variable the function never changes (`StrlenPlusOne`, `PathOf`), else
+  variable the function never changes (`StringSize`, `PathOf`), else
   Top; an integer variable the function never changes is `Eq` (the
   unchanged variable, below); anything else is Top. A conditional
   operator is one alternative per arm, each with its condition as a guard
   literal (`Alternatives`). The value is fitted to the field's width; one
-  that does not fit is Top, and so is an `Eq` in a size whose field does
-  not hold every value of the variable's type (a `size_t` in a 32-bit
-  size, a signed `int` in an unsigned one; `Fit`, `Preserves`).
-- Store to `in_args[i].value`: the path it is stored from, `Eq(path)`,
+  that does not fit is Top. An `Eq` in a size whose field does not hold
+  every value of the variable's type (a `size_t` in a 32-bit size, a
+  signed `int` in an unsigned one) is `Wraps`, refused unless a field of the
+  first argument holds the same (`Fit`, `Preserves`; O11).
+- Store to `in_args[i].value`: the path it is stored from, `Eq(path)`, or
+  the address of a local struct (O11),
   or Top (`StringOf`). A row's strlen+1 size is derived only when the same
   element's value slot holds the same path (`StringRefusal`).
 - Compound store (`++`, `--`, `+=` and `-=` of a constant): computed when
   the slot holds a constant, Top otherwise; any other compound operator is
   Top (`Stored`, `Delta`).
-- Store at an index the analysis cannot evaluate: every size (or value)
-  of that array is Top. A whole-element copy (`in_args[i] = ext`) is Top
-  for that element's size and value (for every one when `i` is not a
-  constant). A whole-object store is Top for every slot.
-- Call with the object: the callee's summary composed with the state
-  (`Compose`, `Composed`): the callee's constants replace, its `Entry`
-  keep the caller's value, its own `Eq`/`Strlen1` become Top
-  (context-insensitive), and once the caller's stage has run every slot
-  the callee changes is Top (D7); its sends are sends at the call, `via`
+- Store at an index the analysis cannot evaluate, neither a constant nor a
+  slot that holds one (`Located`, O13): every size (or value)
+  of that array is Top. A whole-element copy (`in_args[i] = ext`) is
+  `Copied` for that element's size and Top for its value (Top for every one
+  when `i` is not known). A whole-object store is Top for every slot.
+- Call with the object: the callee's body run from each shape of the state
+  (`ApplyCall`, O13); a value of the callee's own variables that it leaves is
+  Top in the caller (`Returned`); its sends are sends at the call, `via`
   the callee. A callee without a derived summary (no body, recursion, its
   own escape or refusal) is an escape (`Resolve`, before the walk).
 - A post-funnel stage named in `SliceOptions.stages` (the kernel's
@@ -1544,8 +1549,8 @@ action keyed by the CFG element that performs it:
 - Send: the shapes are recorded; then every tracked slot is Top (O7). A
   call made in a funnel member named in `SliceOptions.synchronous` marks
   the callee's sends `synchronous` (`ApplyCall`); the mark is carried up
-  through every summary, and is not a store after the post-funnel stage
-  (`Composed`). A local root's send without it is refused: "the request
+  with the send's shape, and is not a store after the post-funnel stage. A
+  local root's send without it is refused: "the request
   outlives the call" (`Refusal`, O7).
 - Escape: any escape in the plan, wherever it is, refuses every send of
   the object: the walk is not run, each escape is a row, and each send of
@@ -1652,7 +1657,8 @@ enforces it and a fixture that fails without it:
    statement an action is keyed by) that is not an element of the
    function's CFG would never be applied: it is an escape ("is not an
    element of Clang's CFG"; `Checked`, `Facts::elements`). Clang's CFG
-   does not hold a `typeof` operand, a `sizeof` operand or an arm
+   does not hold a `typeof` operand or a `sizeof` operand, references in
+   which are no use (O12), nor an arm
    `_Generic` does not select (`CFGBuilder` visits through
    `Expr::IgnoreParens`, which steps over the selection), nor the
    argument of `__builtin_object_size` (clang/lib/Analysis/CFG.cpp,
@@ -1708,9 +1714,9 @@ enforces it and a fixture that fails without it:
    not checked, assumption 9), a copy (an assignment's right, an
    initialiser, a return, an initialiser list), a comparison, a logical
    operator, a condition, an operand of `sizeof`, or a value its
-   statement discards. An operand of `typeof` is not among them: its
-   parent is a type, not a statement, so the walk finds no consumer and
-   the use is not a read. Anything else, a store through
+   statement discards. A reference to the variable in an operand of `typeof`
+   is no use (O12); a field named in one, from any object, is not a read, as
+   its parent is a type, not a statement. Anything else, a store through
    `(char *)name + 1` or `((char *)name)[0]` or `b->s + 1` included, is
    not a read. Fixtures: `vm_eq`,
    `AVariableDeclaredInALoopIsNotUnchanged`, `str_moved`,
@@ -1752,7 +1758,8 @@ branch's commits and report).
    functions with bodies in the unit and are summarised. Fixtures:
    `AHelperThatStoresAFieldIsApplied` (fuse_set_zero_arg0),
    `AStoreThroughAPointerToAnElementIsAnEscape` (dev.c's `lastarg`),
-   `AWholeElementCopyAndAnUnknownCountAreTop` (get_create_ext),
+   `AWholeElementCopyIsTheExtensionOnlyWhereTheShapeSaysSo`
+   (get_create_ext),
    `AnAliasTakenBeforeAHelperStoresIsAnEscape`,
    `AnAliasFromTheSendsValueIsAnEscape`.
 2. **O2, escape.** Any use the classifiers do not recognise is an escape
@@ -1768,7 +1775,7 @@ branch's commits and report).
    parameters, each summary assuming no alias; deletion shown),
    `ASendThatIsAStatementExpressionsValueIsAnEscape` (`ValueUnused`;
    deletion shown). A callee's own `Eq` and `Strlen1` are Top in the
-   caller: `ACalleesOwnValuesAreTopInTheCaller` (`Composed`; deletion
+   caller: `ACalleesOwnValuesAreTopInTheCaller` (`Returned`; deletion
    shown).
 3. **O3, funnel closure.** The funnel is found, not named (`SendStore`),
    and every callee's sends come with its summary, so a wrapper of the
@@ -1785,8 +1792,10 @@ branch's commits and report).
      sets it to other than zero (`ArgsInitialised`);
    - a copy of a whole `struct fuse_req`, or of a type holding one, and a
      conversion of a request's address to an integer or to a pointer of
-     another type, by which memcpy and the like could set it
-     (`RequestCast`, `HoldsRequest`);
+     another type, by which memcpy and the like could set it; so is the same
+     conversion of the address of what holds a pointer to a request, whose
+     bytes read as another pointer's reach the request
+     (`RequestCast`, `HoldsRequest`, `MayPointTo`);
    - any member of a union whose type holds a request, or a pointer to
      what may hold one (`MayPointTo`), and any initialiser of one: another
      member overlays its args, or gives its address another type with no
@@ -1879,11 +1888,10 @@ branch's commits and report).
    send sites.
 8. **O8, consumers and the transport stage.** The rows are the call-site
    stage. A named stage marks the rows (`compat=adjusted`) and is not
-   applied; a store after it, direct or by a callee (`Stored`,
-   `Composed`), is Top. Fixture: `AStoreAfterThePostFunnelStageIsTop`
-   (the helper store fails without `Composed`'s rule; the direct store
-   pins `Stored`'s, deletion shown). The later stage must apply
-   fuse_adjust_compat to those rows. Per the fact check, it runs only in
+   applied; a store after it, direct or by a callee, whose run begins with
+   the stage passed (`Stored`), is Top. Fixture:
+   `AStoreAfterThePostFunnelStageIsTop` (deletion shown). The later stage must
+   apply fuse_adjust_compat to those rows. Per the fact check, it runs only in
    the synchronous funnel (fuse_chan_send at v7.3). The later stage must
    also model the hand-built FORGET, BATCH_FORGET and INTERRUPT (dev.c,
    virtio_fs.c), which never pass through fuse_args (each a
@@ -1898,7 +1906,7 @@ branch's commits and report).
    `name` and its `len` is a field the function never stores (nor
    `hash_len`, which overlays it), and the same element's value is stored
    from that very
-   path (`StrlenPlusOne`, `StringOf`, `StringRefusal`). Fixtures:
+   path (`StringSize`, `StringOf`, `StringRefusal`). Fixtures:
    `AStringSizeNeedsTheSameStringAsItsValue`,
    `AStoreToAStringsPathRefusesItsSize`. Two assumptions remain (list
    below, 9 and 10).
@@ -1911,6 +1919,180 @@ branch's commits and report).
     stored field; a callee's `struct fuse_conn *` parameter, which
     resolves), and the guards of `ATernarySizeGivesOneShapePerGuard` and
     `ABranchAndAnImpossiblePathAreBothShapes`.
+
+11. **O11, a counted payload.** An item `bytes[len == arg0.REC.F]` says the
+    element's size is the 32 bits the field F of the first in argument's
+    struct holds, as both reach the wire: xattr.c's `inarg.size = size;` and
+    `args.in_args[2].size = size;`, where `size` is a size_t neither field
+    holds in full, so that no item could name its value (`Fit`), and one that
+    names a variable of the kernel's would say nothing to a consumer. It is
+    derived when all of this holds (`Counted`):
+    - the size slot holds an unchanged variable V (step 4), as its field
+      converts it. The variable has one value in the function, so when it was
+      stored does not matter; a value the field does not hold is `kWraps`,
+      refused unless this rule takes it;
+    - in_args[0].value is `&L`, L a local struct (no union) (`kAddress`);
+    - F is a field of L itself that holds V on every path to the send
+      (`HeldAt`, below), of the size field's width and signedness, so that C
+      converts V to the same bits in both (C11 6.3.1.3);
+    - in_args[0].size is a constant that covers F, so F is sent;
+    - in_numargs is not 0, so the first argument is; and a request's element
+      comes after it (the first element's own size is not its).
+
+    *What L holds* (`StoresOf`, `HeldAt`) is a must-analysis over the same
+    CFG: at each point the fields known to hold a variable's value, the
+    intersection over the paths, empty at the entry and after L's
+    declaration. `L.F = V` adds F; any other store to F takes it out, and a
+    store to a part of a field, to the whole of L, and `memset(&L, ...)` take
+    out everything. L has its own closure, as the object has: each reference
+    to it is a load, a store by an assignment or an increment, an operand of
+    `sizeof`, the first argument of a memset whose value is discarded, or the
+    `&L` of a store to an in_args value whose own value is discarded. Any
+    other (a field's address, an array field, a call, an asm) is an escape,
+    and then nothing is known of L anywhere. So the one alias of L is the
+    value the object holds, and it is not used: a load of an in_args value, or
+    of an element or the object whole, in the function, or in any function it
+    hands the object to, the stage included, and an effect that is not
+    derived, make L unknown (`LoadsValues`). What the transport does with the
+    address, it does after the send, and only copies (list below, 5). Steps 2,
+    3 and 5 of the closure hold for L's stores with the object's: one that the
+    CFG does not hold, or C does not evaluate, or in no order with another of
+    L or an action on the object, makes L unknown.
+
+    The reply's size is the same rule (fuse_getxattr stores `size` in
+    `out_args[0].size`): the room the request offers is the field's.
+    Fixtures: `ASizeThatIsAFieldOfTheFirstArgumentIsCounted` and
+    `ASizeIsCountedOnlyByAFieldThatHoldsIt` (each condition above, one near
+    miss each). memset is known by its builtin, as strlen by its symbol (8).
+
+12. **O12, an operand that is not evaluated is no use.** A reference inside an
+    operand of `sizeof` or `alignof`, or inside a `typeof`, neither stores nor
+    makes an alias, whatever expression it stands in: C evaluates no such
+    operand unless its type is variably modified (C11 6.5.3.4p2; GCC and Clang
+    say the same of typeof, which `__builtin_types_compatible_p` takes its
+    types from), and a variably modified type has a kind no table lists, which
+    refuses the function first. So the census marks every statement in such an
+    operand, from the operand down (`Census`, `Nodes::inert`), and no rule is
+    given a reference it holds (`RefsTo`): the kernel's
+    `ARRAY_SIZE(args->in_args)`, which takes the address of an element in a
+    typeof, is then no escape. What stays a use: the operand of
+    `__builtin_constant_p` and `__builtin_object_size`, which are
+    calls, and the arm `_Generic` does not
+    select (steps 2 and 3 of the closure). The funnel closure (O3) keeps
+    its own, stricter, view: a request's args named in a typeof is still a
+    row. Fixture: `AnOperandThatIsNotEvaluatedIsNoUse`, with the near misses:
+    a store beside the operand, in an index of the array whose size is taken,
+    and in a variably modified operand.
+13. **O13, a callee is run where it is called.** `get_create_ext` stores a
+    count it finds, plus one, and an element at the index it found: over the
+    caller's unknown values its summary is Top. So a callee's effect is not a
+    summary over entry values composed with the caller's shape, but the run of
+    its body from that shape (`ApplyCall`, `Evaluate`), a transfer function's
+    ordinary meaning: every obligation holds in the callee as in the caller,
+    with the caller's object for the parameter. It ends, as the calls form no
+    cycle (`Summarise`; a callee in one has no plan that is run) and each run
+    is the fixpoint of O4. A summary keeps what does not depend on the
+    caller: whether the callee's effect is derived, whether it sends,
+    whether it loads a value (O11), and which functions its calls reach. What
+    the callee leaves in a slot of its own variables is not the caller's
+    (`Returned`).
+
+    *One frame a function.* A value names a variable by its declaration,
+    not by the call whose variable it is, so all of the above holds only
+    while no function runs twice at once on the chain of calls that hands
+    the object down: its two frames would share their variables, and the
+    first one's `op` be replaced by the second's argument. So a call is an
+    escape when the function that makes it is among those its callee's calls
+    reach with the object, by whatever parameter (`Resolve`,
+    `Summary::reaches`); the root's own function is one of them. The kernel
+    has no such chain. Fixture:
+    `AFunctionTwiceOnTheChainOfCallsIsAnEscape`.
+
+    Two forms are then constants (`Before`, `Located`): `x.f = x.g++`, the
+    value g had, which is one less than the slot now holds, since the operand
+    is an element before the store; and `x.in_args[x.g]`, the element g's slot
+    names, if the slot is a constant within the array. The index is read when
+    the store happens only if nothing in the statement changes it: a statement
+    with another action on the object inside is a store at an unknown index.
+
+    *The extension.* A whole element copied from a variable has a size no
+    rule derives. When the shape says that element is the extension (is_ext is
+    1 and ext_idx is its index) the item is `ext[text]`, and the row is
+    derived: it says that the request has an extension there, of a computed
+    size. Anywhere else the size is Top as before. So CREATE, MKDIR, MKNOD,
+    SYMLINK, LINK and TMPFILE have two rows a site, one with `is_ext:0` and
+    one with `is_ext:1`. A consumer must refuse the second, or show that it is
+    not sent: `get_create_ext` makes one only when `fc->init_security` or
+    `fc->create_supp_group` is set, which process_init_reply sets for the INIT
+    flags FUSE_SECURITY_CTX and FUSE_CREATE_SUPP_GROUP alone; the guard is
+    opaque, as the condition is on the size it computed. LINK's second row is
+    not feasible (`args->opcode != FUSE_LINK`): conditions are not decided.
+    Fixtures: `AWholeElementCopyIsTheExtensionOnlyWhereTheShapeSaysSo`,
+    `AnIndexReadFromTheObjectIsItsElement`, `ACalleeSeesItsCallersShape`.
+
+14. **O14, a variable is what it was given.** Two steps replace a variable
+    that never changes by what it holds, so that a row names no variable of
+    the kernel's where a consumer needs a number or a string.
+    - *Its initialiser* (`InitialValues`): a local that never changes holds
+      its initialiser's value, so `unsigned len = strlen(link) + 1`
+      (fuse_symlink) stores strlen(link)+1, and
+      `int opcode = c ? FUSE_SETLKW : FUSE_SETLK` one of two constants, each
+      with the condition as a guard, as if the initialiser stood where the
+      variable is loaded. It is used only when every arm is a constant the
+      variable's type holds (C converts the initialiser to it), or a string's
+      size and the variable is as wide as the size it is stored in, so that
+      both conversions cut the same bits. A string's path may not change in
+      the function, whichever moment its length was taken at (O9), and the
+      variable's own rule (step 4) says the initialiser runs once. Of any
+      other initialiser the variable stays what the row says.
+    - *A callee's parameter* (`Returned`, `Argument`): a value the callee
+      leaves that is its parameter's, unchanged there by step 4, is the
+      argument's: a constant of the parameter's type or the caller's own
+      unchanged variable, by the rules above; and a string's path from the
+      parameter goes on from the argument's path, `p->name` of
+      `&entry->d_name` being `entry->d_name.name`. The caller must keep that
+      whole path unchanged too, the fields the callee read among them
+      (`FieldUnchanged` in the caller), or a store of its own between the call
+      and the send would be missed. To take the address of a field is no
+      longer a use that may store it when a call's parameter points to const
+      (`GivenAsConst`): what a callee does with a string it is given is
+      assumed already (list below, 9). Refused, as before, "a value of its
+      own": a local of the callee, an argument that is none of these, a
+      parameter past the arguments, a pointer converted to another record's
+      (the callee would read other bytes), and, for a path, a callee of
+      another unit, whose fields are other declarations. The values of one
+      call are replaced together, one alternative of each argument at a time.
+      A string's size carries the width of the narrowest variable it went
+      through, a local or a parameter (`NumberGiven`), and is refused in a
+      size wider than that.
+      Fixtures: `ALocalIsWhatItsInitialiserGives`,
+      `ACalleesParameterIsItsArgument`, `ACalleesStringIsItsCallersPath`,
+      `AStringsSizeKeptInANarrowerVariableIsRefused`.
+
+    *A name and its NUL apart.* From v6.18 fuse_lookup_init sends the qstr's
+    `len` bytes and then `""`, one byte: the items are `chars[name]`, the
+    string's length without its terminator by the rules of `cstr` (O9, and
+    assumption 10: no NUL before `len`), and `nul`, a size of 1 whose value is
+    a string literal that starts with a NUL. Together they are one `cstr`; a
+    consumer that sees `chars` and no `nul` after it cannot tell where the
+    name ends. Fixture: `ANameSentWithoutItsNulIsNamedSo`.
+15. **O15, an op given by a caller.** fuse_send_open, fuse_fsync_common,
+    fuse_rename_common and fuse_create_open take the op as a parameter. The
+    function sends whatever its callers give, so its site has one row for each
+    call (`caller=FILE:FUNC#N`, the Nth call of it there) and each value of the
+    arguments (`Expanded`): the parameter replaced as O14 replaces a callee's,
+    a parameter that is a size with it (fuse_rename_common's argsize). This is
+    complete only if every call is found: the calls of every unit by the
+    symbol called (`CallsOf`; a declaration that no unit's definition answers
+    but has the symbol counts as one); a function whose address is taken
+    anywhere, or that an alias attribute gives another symbol, may be called
+    with anything, and its site is refused; so is one
+    with a call whose argument is not a constant or such a variable, or that is
+    in a function with a kind no table lists, and one no unit calls. A unit
+    not given may hold a call (ways to lose a path, 1), as it may hold a send.
+    The site is derived whole or not at all, over all its calls. Fixtures:
+    `AnOpcodeFromAParameterIsARowForEachCall`,
+    `AnOpcodeNoCallGivesAConstantForIsRefused`.
 
 ### What "complete" means
 
@@ -2030,7 +2212,8 @@ list is meant to be complete: a way that is not on it is a defect.
    bytes) was not checked against the kernel for this section.
 5. Another thread storing into the object before the send: the analysis
    is sequential. The kernel fills and sends a local object on one
-   thread.
+   thread. So for the struct the first argument is (O11), which the
+   transport only copies: its address is a `const void *` there.
 6. Undefined behaviour of the kernel's own: a noreturn callee that returns
    or `__builtin_unreachable()` reached (Clang's CFG ends the path there), a
    function declared `const`, `pure` or the like whose body is not, a store
@@ -2052,8 +2235,9 @@ list is meant to be complete: a way that is not on it is a defect.
    and Clang drops. And the order of evaluation C leaves open is refused for
    the object (step 5), but is Clang's for everything else a row rests on.
 8. Names: the strlen+1 form matches the callee whose symbol is `strlen`
-   (the kernel's may be a fortified inline), the post-funnel stages and the
-   funnel members that wait for the reply are named in `SliceOptions`
+   (the kernel's may be a fortified inline), and O11's memset the one Clang
+   takes for its builtin; the post-funnel stages and the funnel members that
+   wait for the reply are named in `SliceOptions`
    (one no unit defines fails the run), and the records `fuse_args`,
    `fuse_req`, `fuse_conn` and `qstr` are matched by their tag, and
    `fuse_req`'s `args` by its name.
@@ -2263,6 +2447,28 @@ ones of assembly outside every function in fs/fuse's files (the static calls,
 the tracepoints' pointers and 7.3's BTF ids of fuse_trace.h, and
 `module_init`'s entry), which the counts of rows that name no opcode include.
 
+A seventh reader (2026-12-22) found that a pointer to a request whose own
+address is converted was no row (`RequestCast`). The rule adds 3 / 9 / 10 rows
+that name no opcode, none a send: `fuse_copy_init`'s memset of the copy state,
+the ring entries of dev_uring.c given as a `void *` (to kfree, and kept in
+`req->ring_entry`), and the glue the trace macros make. No other row changed.
+The rule stays this wide: a narrower one would assume what a refusal says.
+A later rule must judge these rows, a record that holds a pointer to a
+request, converted to `void *` and back, by the type it is converted back to,
+before the count of rows that name no opcode can reach 0.
+
+The rules O11 to O15 (2026-12-22) give 16 ops their rows on every kernel:
+SETXATTR (both structs), GETXATTR and LISTXATTR (both arms) by O11; LOOKUP,
+MKNOD, MKDIR, SYMLINK and LINK by O12 to O14; CREATE, TMPFILE, OPEN, OPENDIR,
+FSYNC, FSYNCDIR, RENAME and RENAME2 by O15 with them; and GETLK, SETLK and
+SETLKW, which dcfs does not serve. That is 29 derived rows a kernel more, each
+read against dir.c, file.c and xattr.c of v6.12, v6.18 and v7.3-rc7. The rows
+that name no opcode are 42 / 50 / 57. What still names one and is refused: the
+IOCTL of fuse_priv_ioctl (its size is read back from the struct's field) and
+COPY_FILE_RANGE's fallback (O7). No row yet derives READ, WRITE, READDIR,
+READDIRPLUS, READLINK, RELEASE, RELEASEDIR and INIT, whose object is on the
+heap or a member of a struct, nor the hand-built FORGETs and INTERRUPT.
+
 The consumers of a request's arguments are 5 / 7 / 8 functions
 (`fuse_dev_do_read` is the `wire:dev` one; `fuse_args_to_req`'s total_extlen,
 `fuse_send_one`, the uring copy and `fuse_uring_args_to_ring`,
@@ -2289,17 +2495,28 @@ test sets it against the table. That test is
 `decoder_reference.{h,cc}`, about 90 lines that read a row's `in=` text
 themselves (no code of `fuse_wire.cc`, none of `ParseDerivedRow`).
 
-**What it compares.** For every op with a derived row, and for GETXATTR
-and LISTXATTR, whose refused site's `in=` shape is compared the same way
-(the refusal is of the reply's size; the size query, size 0, is among the
-values): the real
+**What it compares.** For every op with a derived row the real
 `DecodeDeviceMessage` and the reference say whether each message of a
 finite set fits, and must agree. When both accept, the decoded request
 must hold what the UAPI struct holds at the place the reference gives
-(every field of the struct, from bytes that are all distinct, so a field
+(from bytes that are all distinct, so a field
 read from the wrong offset or width differs) or, for a name, be a view
-at that place. The shape of an op is the one shape its derived rows give
-on the three kernels (a size-0 `fuse_zero_header` item dropped); two
+at that place. Not every field of a struct is in the decoded request.
+Which are not, and why, is one table of the test (`LeftOutFields`), and the
+test finds by itself which bits of each struct the comparison depends on, by
+changing one bit of an accepted message at a time: a bit neither compared
+nor in the table fails, as does one that is both. What it leaves out is
+padding, unnamed bits of two flag words, SETATTR's `lock_owner`, and
+`open_flags` of OPEN, OPENDIR, CREATE and TMPFILE. The one flag of that word,
+FUSE_OPEN_KILL_SUIDGID, asks the server to clear setuid and setgid of a file
+the open truncates. The kernel sets it in an OPEN only with O_TRUNC
+(fs/fuse/file.c, `fuse_send_open`, v6.12, v6.18 and v7.3-rc7), which it takes
+out of the flags unless the server was granted FUSE_ATOMIC_O_TRUNC, which
+dcfs is not. In a CREATE it may be set (fs/fuse/dir.c, `fuse_create_open`),
+but one is sent only for a name just found absent (`fuse_atomic_open`), so
+there is no file to truncate (docs/design.md says the same).
+The shape of an op is the one shape its derived rows give on the
+three kernels (a size-0 `fuse_zero_header` item dropped); two
 shapes fail the test. The tail rule is
 `docs/rules/design/older-build-newer-kernel.md`: bytes after a final
 struct, or after no item, are ignored; none after a name. The rows' reply
@@ -2323,6 +2540,30 @@ having a member of 3 bytes or fewer; with two strings the first NUL, the
 second and the tail need 3 + 3 + 2 bytes. That argument is about paths
 (accept or refuse, and where each part lies), not values.
 
+**Counted payloads.** SETXATTR's item `bytes[len == arg0.fuse_setxattr_in.size]`
+is read as exactly that many bytes, no more and no fewer. The decoder looks at
+one thing more, whether what is left is as long as the count, so the set has,
+for every string of up to 8 bytes after the struct (each split into a name and
+a payload), every count from 0 to 9, below, at and above each payload's length;
+the counts at which adding a length in 32 bits wraps, and those around the
+sign of an int; and payloads of 65,536 bytes with their count off by one each
+way. In a reply (GETXATTR, LISTXATTR) the item is the most the reply may hold:
+the size a handler is given is checked to be that field. That a handler
+replies no more is `dcfs/dir_cache_fs.cc`'s, not checked here.
+
+**A shape dcfs is not sent.** SETXATTR has two rows, by
+`fuse_conn.setxattr_ext`, which the kernel sets for `FUSE_SETXATTR_EXT` alone.
+The test
+asks `ChooseInit` what it grants a kernel that offers every flag, compares the
+row that needs the flag not granted, and requires of the other's messages, a
+16-byte struct, that the decoder refuse each: read as the 8-byte form its name
+is the added flags, ended by the padding, and more is left than the size says.
+That rests on the padding being zero, which `fuse_setxattr`'s memset makes it
+and no row says. The rows with an extension (`ext[ext]`, `is_ext:1`) are the
+same: they need FUSE_SECURITY_CTX or FUSE_CREATE_SUPP_GROUP, which ChooseInit
+grants no kernel, and the decoder refuses each message of theirs, a valid one
+with some bytes after its last name.
+
 **Values.** Where a decoder computes with a field the value matters, and
 branch coverage does not say so: a decoder that tests bit 16 for bit 0, or
 that always clamps, takes the same branches. The places the decoders
@@ -2338,7 +2579,8 @@ bytes. A whole struct of 0x00, 0x7f, 0x80 and 0xff is tried too. The
 places of the unchecked ops (`array.size() != count * 16`, WRITE's and
 IOCTL's counts) are not in this list. GETXATTR's and LISTXATTR's `size` is
 tried at 0 (the size query), 1, 65536 and all ones, with a valid name after
-the struct. About 16,700 messages in all, in under 0.1 s. The flag and
+the struct. 65,958 messages in all, 5,146 of them accepted, in about half a
+second. The flag and
 clamp values were each found by a decoder break that the first version of
 the test missed (`.size = false`, bit 16 for GETATTR's bit 0, always
 clamping, and `unnamed_bits` not excluding `FATTR_LOCKOWNER`); the
@@ -2352,10 +2594,16 @@ constant in `fuse_wire.h` shows.
 or fields. Which UAPI struct an op reads is the hand-written `Check` of the
 test, and its field offsets come from the `<linux/fuse.h>` the decoder
 includes (`third_party/linux_uapi`, 7.46): a wrong choice there is made by
-the same person twice. What is independent is the table's sizes, strings and
-tail rule, read by `decoder_reference.cc` from the row's text.
+the same person twice. The reference takes from that header too: where the
+count of a payload lies, `offsetof` of fuse_setxattr_in's and
+fuse_getxattr_in's `size` (`kCounts` in `decoder_reference.cc`), as
+the row names the field and gives no offset. What is independent is the
+table's sizes, strings, tail rule and which field counts a payload, read by
+`decoder_reference.cc` from the row's text.
 
-**Measured.** `bazel coverage` of `decoder_check_test` alone, over
+**Measured**, when the test was made (at b6fa0414e, before the rules O11 to
+O15 gave more ops their rows). `bazel coverage` of `decoder_check_test` alone,
+over
 `dcfs/fuse_wire.cc`: 187 of 280 branches and 327 of 616 lines. The test's
 probe of which opcodes are served calls the decoder with an empty and a
 one-NUL message for every opcode, so the first read of a listed op is
@@ -2399,23 +2647,23 @@ break-and-revert runs recorded with the commits, and the unit tests of
 **What "checked" means while C is above 0.** The table says no op's rows
 are complete while some rows name no op (table.txt counts them). So the test
 shows the decoders agree with every DERIVED shape of an op, not that the
-kernel sends no other. Eleven ops are checked fully (ACCESS, DESTROY,
-FALLOCATE, FLUSH, GETATTR, LSEEK, REMOVEXATTR, RMDIR, SETATTR, STATFS,
-UNLINK: a derived row on every kernel that has the op, and no refusal or
-hand-built request names it). FORGET (hand-built requests too),
-COPY_FILE_RANGE (derived on 6.12, refused on 6.18 and 7.3), and GETXATTR
-and LISTXATTR (the `in=` shape of a site refused only for its reply's size,
-on all three kernels) are compared with the rows they have and listed as
+kernel sends no other. An op is checked fully when every kernel that has it
+has a derived row for it, and no refusal or hand-built request names it: 27 of
+the 41 served (ACCESS, CREATE, DESTROY, FALLOCATE, FLUSH, FSYNC, FSYNCDIR,
+GETATTR, GETXATTR, LINK, LISTXATTR, LOOKUP, LSEEK, MKDIR, MKNOD, OPEN,
+OPENDIR, REMOVEXATTR, RENAME, RENAME2, RMDIR, SETATTR, SETXATTR, STATFS,
+SYMLINK, TMPFILE, UNLINK). FORGET (hand-built requests too) and
+COPY_FILE_RANGE (derived on 6.12, refused on 6.18 and 7.3)
+are compared with the rows they have and listed as
 `partly`; the test checks that each such line has rows, and each other
-line none. The 26 other served ops are listed,
+line none. The 12 other served ops are listed,
 each with its reason, in `tools/fuse_extract/decoder_unchecked.txt`, which
 only shrinks: the test fails for a served op in neither place and for a
 listed op that is not served or is checked fully.
 
-**What is not done.** A row with a guard that is not `opaque` fails the
-test: resolving one against what dcfs replies in INIT
-(`kFuseProtocolMinor`; `FUSE_SETXATTR_EXT` not granted) is built with the
-first row that needs it, and none of the compared ops has one. The
+**What is not done.** A row with a guard that is neither `opaque` nor on
+`fuse_conn.setxattr_ext` fails the test: resolving another against what dcfs
+replies in INIT is built with the first row that needs it. The
 `compat minor < 4;9;12` row of every kernel is checked to be at or below
 `kFuseProtocolMinor`. Replies of `out=-` ops are header alone in
 `fuse_request.cc`, which this test does not read.

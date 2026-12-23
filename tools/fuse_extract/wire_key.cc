@@ -62,14 +62,26 @@ constexpr size_t kMinFields = 8;
 struct Layout {
   uint64_t fixed = 0;
   int strings = 0;
-  bool rest = false;
+  // What counts the payload: a field, `*` for one that is not named, or
+  // nothing when there is no payload.
+  std::string_view rest;
+
+  // Whether the last item was a string's bytes without its NUL, which the next
+  // must be.
+  bool open = false;
 
   // Takes the next item; false when it is not where the keys can say it is
   // (anything after a payload, a size after a string) or is not an item.
   bool Add(std::string_view item) {
     uint64_t size = 0;
-    if (rest) {
+    bool nul = absl::StartsWith(item, "nul[");
+    if (!rest.empty() || nul != open) {
       return false;
+    }
+    open = absl::StartsWith(item, "chars[");
+    if (nul || open) {
+      strings += nul ? 1 : 0;
+      return true;
     }
     if (SizeOf(item, size)) {
       fixed += size;
@@ -79,8 +91,14 @@ struct Layout {
       ++strings;
       return true;
     }
-    rest = absl::StartsWith(item, "eq[");
-    return rest;
+    std::string_view count = item;
+    if (absl::ConsumePrefix(&count, "bytes[len == arg0.") &&
+        absl::ConsumeSuffix(&count, "]")) {
+      rest = count;
+    } else if (absl::StartsWith(item, "eq[")) {
+      rest = "*";
+    }
+    return !rest.empty();
   }
 };
 
@@ -118,13 +136,16 @@ std::string WireDevKey(const DerivedRow &row) {
       }
     }
   }
-  if (!layout.rest && layout.strings == 0) {
+  if (layout.open) {
+    return "";
+  }
+  if (layout.rest.empty() && layout.strings == 0) {
     return absl::StrCat(row.opcode, " len=", layout.fixed);
   }
   return absl::StrCat(
       row.opcode, " fixed=", layout.fixed,
       layout.strings == 0 ? "" : absl::StrCat(" cstr=", layout.strings),
-      layout.rest ? " rest == *" : "");
+      layout.rest.empty() ? "" : absl::StrCat(" rest == ", layout.rest));
 }
 
 bool Explains(std::string_view wire_key, std::string_view observed) {
