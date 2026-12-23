@@ -1039,7 +1039,8 @@ class KernelCacheTest(unittest.TestCase):
             "fast", "presubmit", "coverage", "full", "xfstests", "asan",
             "ubsan", "msan", "noisy", "sanitizers-weekly",
             "xfstests-sanitizers-weekly", "sibylfs-weekly",
-            "kernels-push", "kernels-nightly"})
+            "kernels-push", "kernels-nightly",
+            "kernels-sanitizers-nightly"})
 
     def test_the_kernel_targets_are_listed(self):
         self.assertTrue(KERNEL_TARGETS)
@@ -1218,9 +1219,11 @@ class AfterKernelsTest(unittest.TestCase):
 NIGHTLY_CRON = "11 8 * * *"
 WEEKLY_CRON = "17 5 * * 1"
 NIGHTLY_JOBS = ("mutation-nightly-range", "mutation-nightly",
-                "mutation-nightly-report", "kernels-nightly")
-# Those whose own condition names the cron; the other two follow the range job.
-NIGHTLY_CRON_JOBS = ("mutation-nightly-range", "kernels-nightly")
+                "mutation-nightly-report", "kernels-nightly",
+                "kernels-sanitizers-nightly")
+# Those whose own condition names the cron; the others follow the range job.
+NIGHTLY_CRON_JOBS = ("mutation-nightly-range", "kernels-nightly",
+                     "kernels-sanitizers-nightly")
 # Jobs that run on the weekly schedule, with the condition's cron test.
 WEEKLY_JOBS = ("lock-drift", "noisy", "sanitizers-weekly",
                "xfstests-sanitizers-weekly", "sibylfs-weekly")
@@ -1746,8 +1749,6 @@ def sibylfs_problems(text):
                    "tests are manual, so the listing would be empty")
     elif "--shard=${{ matrix.shard }}/" not in run_text(drivers[0]):
         out.append("the driver step takes no matrix shard")
-    if not re.search(r"^        shard: \[[\d, ]+\]\s*$", block, re.M):
-        out.append("the job has no shard matrix")
     if not re.search(r"^    timeout-minutes: (\d+)$", block, re.M) or int(
             re.search(r"^    timeout-minutes: (\d+)$", block, re.M).group(1)
     ) >= 360:
@@ -2181,9 +2182,11 @@ def kernels_problems(text):
             out.append(f"the step of {tag} does not run on its kernel's legs")
     if len(drivers) != len(KERNEL_TAGS):
         out.append("the job has a driver step that is not a kernel's")
-    if not re.search(r"^        shard: \[[\d, ]+\]\s*$", block, re.M) \
-            or not re.search(r"^        kernel: \[.*\]\s*$", block, re.M):
-        out.append("the job has no kernel x shard matrix")
+    # The shards are held for every job, by ShardsTest.
+    kernels = [t.replace("dcfs-kernel-", "") for t in KERNEL_TAGS]
+    listed = re.search(r"^        kernel: \[(.*)\]\s*$", block, re.M)
+    if not listed or re.findall(r"'([^']*)'", listed.group(1)) != kernels:
+        out.append(f"the job's kernels are not {kernels}")
     par = re.search(r"^      max-parallel: (\d+)$", block, re.M)
     if not par or int(par.group(1)) > KERNELS_MAX_PARALLEL:
         out.append(f"the job has no max-parallel of {KERNELS_MAX_PARALLEL} "
@@ -2228,6 +2231,7 @@ class KernelsNightlyTest(unittest.TestCase):
             ("max-parallel: 2", "max-parallel: 4"),
             ("timeout-minutes: ", "timeout-minutes: 3"),
             ("matrix.kernel == '7-3'", "matrix.kernel == '6-12'"),
+            ("kernel: ['6-12', '7-3']", "kernel: ['6-12']"),
             ("      - name: Upload the Bazel profile\n",
              "      - name: Save\n"
              "        uses: actions/cache/save@x\n"
@@ -2240,6 +2244,78 @@ class KernelsNightlyTest(unittest.TestCase):
         named = [j for j, b in job_texts(read(WORKFLOWS[0])).items()
                  if any(t in b for t in KERNEL_TAGS)]
         self.assertEqual(named, ["kernels-nightly"])
+
+
+def shard_problems(text):
+    """A job that deals its tests over a matrix runs every shard: the shards
+    of its matrix are 0 to N-1 for the /N of each of its driver runs. Else a
+    part of the tests is run by nothing, and every job is green."""
+    out = []
+    for job, block in job_texts(text).items():
+        counts = {int(n) for n in re.findall(
+            r"--shard=\$\{\{ matrix\.shard \}\}/(\d+)", block)}
+        if not counts:
+            if "--shard=${{ matrix.shard }}/" in block:
+                out.append(f"job {job} has a shard count that is no number")
+            continue
+        if len(counts) > 1:
+            out.append(f"job {job} deals over {sorted(counts)} shards at once")
+            continue
+        want = list(range(counts.pop()))
+        if re.search(r"^        exclude:", block, re.M):
+            out.append(f"job {job} excludes legs of its matrix")
+        listed = re.search(r"^        shard: \[([\d, ]*)\]\s*$", block, re.M)
+        if listed:
+            dealt = {job: [int(n) for n in
+                           re.findall(r"\d+", listed.group(1))]}
+        else:  # one `{suite: S, shard: I, ...}` a leg
+            dealt = {}
+            for leg in re.findall(r"^          - \{(.*)\}", block, re.M):
+                suite = re.search(r"suite: ([\w-]+)", leg)
+                shard = re.search(r"shard: (\d+)", leg)
+                if suite and shard:
+                    dealt.setdefault(suite.group(1), []).append(
+                        int(shard.group(1)))
+        if not dealt:
+            out.append(f"job {job} has no shard matrix this check can read")
+        for name, shards in dealt.items():
+            if sorted(shards) != want:
+                out.append(f"job {job} runs shards {shards} of {name}, not "
+                           f"{want}")
+    return out
+
+
+class ShardsTest(unittest.TestCase):
+    def test_every_sharded_job_runs_every_shard(self):
+        for path in WORKFLOWS:
+            self.assertEqual(shard_problems(read(path)), [], path)
+
+    def test_the_sharded_jobs_are_seen(self):
+        text = read(WORKFLOWS[0])
+        seen = {j for j, b in job_texts(text).items()
+                if "--shard=${{ matrix.shard }}/" in b}
+        self.assertLessEqual({"presubmit", "full", "asan", "ubsan", "msan",
+                              "noisy", "sibylfs-weekly", "kernels-nightly"},
+                             seen)
+
+    def test_a_missing_shard_is_rejected_in_every_job(self):
+        text = read(WORKFLOWS[0])
+        jobs = [j for j, b in job_texts(text).items()
+                if "--shard=${{ matrix.shard }}/" in b]
+        for job in jobs:
+            at = text.index(f"\n  {job}:\n")
+            for pattern, new in ((r"/(\d)( |\n)", r"/9\2"),
+                                 (r"shard: \[0, ", "shard: ["),
+                                 (r"shard: 0", "shard: 1")):
+                tail = re.sub(pattern if pattern[0] != "/" else
+                              r"(matrix\.shard \}\})/\d( |\n)",
+                              new if pattern[0] != "/" else r"\1/9\2",
+                              text[at:], count=1)
+                bad = text[:at] + tail
+                if job_texts(bad)[job] == job_texts(text)[job]:
+                    continue  # the other form of matrix
+                with self.subTest(job=job, new=new):
+                    self.assertTrue(shard_problems(bad))
 
 
 PUSH_KERNEL_TAG = "dcfs-kernel-push"
@@ -2293,6 +2369,59 @@ class KernelsPushTest(unittest.TestCase):
             self.assertIn(old, text[at:])
             bad = text[:at] + text[at:].replace(old, new, 1)
             self.assertTrue(kernels_push_problems(bad), old)
+
+
+def kernels_sanitizers_problems(text):
+    """The push set runs under both sanitizers every night: the only run of
+    dcfs under them on a kernel other than 6.18."""
+    block = job_block(text, "kernels-sanitizers-nightly")
+    if block is None:
+        return ["no job kernels-sanitizers-nightly"]
+    out = []
+    if not re.search(r"^        config: \[asan, ubsan\]\s*$", block, re.M):
+        out.append("the job's matrix is not asan and ubsan")
+    job_steps = [s for s in steps(text)
+                 if s["job"] == "kernels-sanitizers-nightly"]
+    drivers = [run_text(s) for s in job_steps
+               if "ci_test_driver" in run_text(s)]
+    if len(drivers) != 1:
+        out.append("the job has not one driver step")
+    for run in drivers:
+        for word in ("--config=${{ matrix.config }}",
+                     f"--tag={PUSH_KERNEL_TAG}", "--include-manual"):
+            if word not in run:
+                out.append(f"the driver step lacks {word}")
+        if "--shard" in run:
+            out.append("the driver step runs a part of the set")
+    if "continue-on-error" in block:
+        out.append("a red sanitizer would not fail the run")
+    for s in job_steps:
+        if (s["uses"] or "").startswith(("actions/cache/save@",
+                                         "actions/cache@")):
+            out.append(f"step {s['name']} saves a cache")
+    return out
+
+
+class KernelsSanitizersTest(unittest.TestCase):
+    def test_the_push_set_runs_under_both_sanitizers_nightly(self):
+        self.assertEqual(kernels_sanitizers_problems(read(WORKFLOWS[0])), [])
+
+    def test_bad_jobs_are_rejected(self):
+        text = read(WORKFLOWS[0])
+        at = text.index("\n  kernels-sanitizers-nightly:\n")
+        for old, new in (
+            ("\n  kernels-sanitizers-nightly:\n", "\n  kernels-other:\n"),
+            ("config: [asan, ubsan]", "config: [asan]"),
+            ("--config=${{ matrix.config }} --tag=", "--tag="),
+            ("--tag=dcfs-kernel-push", "--weekly"),
+            (" --include-manual", ""),
+            ("--include-manual", "--include-manual --shard=0/2"),
+            ("    timeout-minutes:",
+             "    continue-on-error: true\n    timeout-minutes:"),
+        ):
+            self.assertIn(old, text[at:])
+            bad = text[:at] + text[at:].replace(old, new, 1)
+            self.assertTrue(kernels_sanitizers_problems(bad), old)
 
 
 if __name__ == "__main__":

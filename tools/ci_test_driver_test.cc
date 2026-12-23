@@ -129,6 +129,39 @@ TEST(CiTestDriverTest, EveryCaseDoesWhatItsGoldenSays) {
   }
 }
 
+// On 2026-12-22 the nightly sanitizer job of the kernel variants would have run
+// 56 of its 81 tests, without the one it was written for, and been green.
+TEST(CiTestDriverTest, AManualTestOfTheTagThatCannotRunIsRefused) {
+  CiCanned canned;
+  canned.labels_of_size = {{"small", {"//t:a_test", "//t:b_test"}}};
+  canned.incompatible = {"//t:b_test"};
+  std::vector<std::string> args = {"--config=asan", "--tag=t",
+                                   "--include-manual", "--sizes=small"};
+  ScriptedHost host(canned);
+  int exit_code = DriveCiTest(args, {.kvm = true}, host);
+  CiOutcome outcome = host.Finish(exit_code);
+  EXPECT_EQ(exit_code, 1);
+  EXPECT_THAT(outcome.output,
+              HasSubstr("1 of the 2 tests of tag t cannot run in this "
+                        "configuration (--config=asan), and no other job runs "
+                        "them: //t:b_test\nfix: "));
+  EXPECT_THAT(outcome.calls, Not(HasSubstr("[test]")));
+}
+
+// Without --include-manual another job may run the test: Bazel skips it, as
+// it does of the whole suite.
+TEST(CiTestDriverTest, AnIncompatibleTestOfATagWithoutManualIsLeftOut) {
+  CiCanned canned;
+  canned.labels_of_size = {{"small", {"//t:a_test", "//t:b_test"}}};
+  canned.incompatible = {"//t:b_test"};
+  std::vector<std::string> args = {"--config=asan", "--tag=t", "--sizes=small",
+                                   "--list"};
+  ScriptedHost host(canned);
+  int exit_code = DriveCiTest(args, {.kvm = true}, host);
+  EXPECT_EQ(exit_code, 0);
+  EXPECT_EQ(host.Finish(exit_code).out, "//t:a_test\n");
+}
+
 // The three long tests of the table (tools/ci_test_weights.h) sit at positions
 // 0, 3 and 6 of the sorted listing: dealt by position they would all be shard
 // 0's (966 s of 972), dealt by weight each shard gets one. The run before

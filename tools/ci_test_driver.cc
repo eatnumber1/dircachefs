@@ -207,11 +207,19 @@ absl::StatusOr<std::string> Capture(CiHost &host,
   return std::move(result.output);
 }
 
-// The `SIZE LABEL` pairs of one size the configuration can build: the labels
-// `bazel query` lists, less the ones `bazel cquery` of exactly those labels
-// finds incompatible.
+// The tests a run may choose from.
+struct Listing {
+  std::vector<SuiteTest> tests;
+  // The labels listed that the configuration cannot build, which Bazel would
+  // skip.
+  std::vector<std::string> incompatible;
+};
+
+// Adds the tests of one size: the labels `bazel query` lists, each in `tests`
+// or, when `bazel cquery` of exactly those labels finds it incompatible, in
+// `incompatible`.
 absl::Status ListSize(const Options &options, std::string_view size,
-                      CiHost &host, std::vector<SuiteTest> &listing) {
+                      CiHost &host, Listing &listing) {
   ASSIGN_OR_RETURN(
       std::string output,
       Capture(host, {"query", Query(options, size), "--output=label"}));
@@ -235,13 +243,19 @@ absl::Status ListSize(const Options &options, std::string_view size,
   absl::StatusOr<std::string> compatible = Capture(host, std::move(cquery));
   host.RemoveFile(path);
   if (!compatible.ok()) return compatible.status();
+  absl::btree_set<std::string_view> kept;
   for (std::string_view line : absl::StrSplit(*compatible, '\n')) {
     std::vector<std::string_view> fields =
         absl::StrSplit(line, absl::ByAnyChar(" \t\r\f\v"), absl::SkipEmpty());
     if (fields.empty()) continue;
     std::string_view label = fields.front();
     absl::ConsumePrefix(&label, "@@");
-    listing.push_back({.size = std::string(size), .label = std::string(label)});
+    kept.insert(label);
+    listing.tests.push_back(
+        {.size = std::string(size), .label = std::string(label)});
+  }
+  for (std::string_view label : absl::StrSplit(names, '\n')) {
+    if (!kept.contains(label)) listing.incompatible.emplace_back(label);
   }
   return absl::OkStatus();
 }
@@ -252,9 +266,8 @@ absl::Status ListSize(const Options &options, std::string_view size,
 // by design, is only named and dropped by `except`; cquery of the expression
 // would analyse `tests(//...)` and fail. Either failing fails the listing (no
 // --keep_going: a test whose analysis breaks must not drop out).
-absl::StatusOr<std::vector<SuiteTest>> ListSuite(const Options &options,
-                                                 CiHost &host) {
-  std::vector<SuiteTest> listing;
+absl::StatusOr<Listing> ListSuite(const Options &options, CiHost &host) {
+  Listing listing;
   for (const std::string &size : SizeList(options)) {
     RETURN_IF_ERROR(ListSize(options, size, host, listing));
   }
@@ -365,8 +378,23 @@ std::optional<int> ChooseShard(const Options &options, std::string_view shard,
                                const std::vector<std::string> &excluded,
                                CiHost &host,
                                std::vector<std::string> &targets) {
-  absl::StatusOr<std::vector<SuiteTest>> listing = ListSuite(options, host);
-  if (!listing.ok()) return ListingFailed(options, listing.status(), host);
+  absl::StatusOr<Listing> listed = ListSuite(options, host);
+  if (!listed.ok()) return ListingFailed(options, listed.status(), host);
+  // Only the job that names the tag runs its manual tests: one it cannot
+  // build is run by nothing, and the job would be green without it.
+  if (!options.tag.empty() && options.include_manual &&
+      !listed->incompatible.empty()) {
+    host.Err(absl::StrCat(
+        kLogPrefix, listed->incompatible.size(), " of the ",
+        listed->incompatible.size() + listed->tests.size(), " tests of tag ",
+        options.tag, " cannot run in this configuration (",
+        absl::StrJoin(options.config_args, " "),
+        "), and no other job runs them: ",
+        absl::StrJoin(listed->incompatible, " "),
+        "\nfix: make them compatible with it, or take the tag off them\n"));
+    return 1;
+  }
+  std::vector<SuiteTest> *listing = &listed->tests;
   Filter(options, excluded, *listing);
   if (listing->empty()) {
     host.Err(absl::StrCat(
