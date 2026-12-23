@@ -111,6 +111,8 @@ struct TemplateParameter {
   t member;
 };
 
+enum Unscoped { kUnscopedOne, kUnscopedTwo };  // HIT cppcoreguidelines-use-enum-class
+
 template <typename T>
 concept bad_concept = std::is_object_v<T>;  // HIT readability-identifier-naming
 

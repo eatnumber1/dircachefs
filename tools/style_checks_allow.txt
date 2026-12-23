@@ -272,6 +272,7 @@ dcfs/main.cc|RaiseFileLimit|const_local_value|1
 dcfs/main.cc|ReadProcValue|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/main.cc|RunDaemon|const_local_value|1
 dcfs/main.cc|RunDaemon|readability-function-cognitive-complexity|1
+dcfs/metadata_cache.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 dcfs/metadata_cache.cc|BeginAttrChange|const_local_value|1
 dcfs/metadata_cache.cc|BeginCreate|const_local_value|2
 dcfs/metadata_cache.cc|BeginLink|const_local_value|2
@@ -450,6 +451,7 @@ dcfs/testonly/fault_syscall_before_phase1.cc|WrapBeginRemove|const_local_value|1
 dcfs/testonly/files.h|ListTree|const_local_value|1
 dcfs/testonly/files.h|ListTree|misc-no-recursion|1
 dcfs/testonly/files.h|RemoveAll|const_local_value|1
+dcfs/testonly/invariant_checker.cc|CheckSubvolume|cppcoreguidelines-use-enum-class|1
 dcfs/testonly/invariant_checker.cc|HasDirtyRow|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|HasMutationRow|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|capturing_mutating_lambda|1
@@ -526,6 +528,7 @@ dcfs/umount_helper_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|4
 test/qemu/cost_line.cc|CostShardWordFromEnvironment|status_dropped|1
 test/qemu/cost_line.cc|DaemonCountsReport|status_dropped|1
 test/qemu/cost_line.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
+test/qemu/cost_report.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 test/qemu/environment_probe_test.cc|Probe|status_dropped|1
 test/qemu/fake_clock.cc|main|status_dropped|1
 test/qemu/fake_qemu.cc|main|status_dropped|1
@@ -534,6 +537,7 @@ test/qemu/flight_channel_check_test.cc|Check|status_dropped|1
 test/qemu/flight_channel_check_test.cc|Run|status_dropped|1
 test/qemu/flight_check_binaries_test.cc|Run|status_dropped|1
 test/qemu/guest/dio_alignment_test.cc|StatxAlignment|status_dropped|1
+test/qemu/guest/kernel_facts_fusectl_test.cc|<file scope>|cppcoreguidelines-use-enum-class|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|ExpectTheConnectionLivesWhileHeld|switch_exhaustive|1
 test/qemu/guest/kernel_facts_sync_calls_test.cc|Unmaps|switch_exhaustive|1
 test/qemu/guest/mem_sampler.cc|RamdisksKib|status_dropped|2
@@ -550,6 +554,7 @@ test/qemu/guest/time_travel_iowait_test.cc|ReadOnce|status_dropped|1
 test/qemu/guest/xattr_limits_test.cc|TEST_F|status_dropped|3
 test/qemu/guest_margin.h|<file scope>|modernize-use-designated-initializers|14
 test/qemu/harness_waits_test.cc|Spawn|status_dropped|1
+test/qemu/judge_summary.cc|<file scope>|cppcoreguidelines-use-enum-class|3
 test/qemu/missing_source_test.cc|RunScript|status_dropped|1
 test/qemu/mkinitramfs_tree_test.cc|MakeTree|status_dropped|2
 test/qemu/mkinitramfs_tree_test.cc|Unpack|status_dropped|1
@@ -582,6 +587,7 @@ tools/banned_symbols_fixture.cc|main|misc-include-cleaner|1
 tools/banned_symbols_fixture.cc|main|readability-implicit-bool-conversion|1
 # the fixture defines the banned libc symbol by its name on purpose.
 tools/banned_symbols_fixture.cc|nftw64|function_names|1
+tools/fuse_extract/analysis.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 tools/gated_files.cc|CheckGatedFilesRange|const_local_value|1
 tools/gated_files_main.cc|main|const_local_value|2
 tools/gated_files_test.cc|HistoryRunner|const_local_value|2
@@ -666,6 +672,7 @@ dcfs/umount_helper_test.cc|LockDir|char_pointer_string|1
 test/qemu/guest/kernel_facts_test.cc|Describe|char_pointer_string|1
 tools/banned_symbols_fixture.cc|main|char_pointer_string|1
 tools/gated_files_main.cc|main|char_pointer_string|1
+tools/release/notices.cc|<file scope>|cppcoreguidelines-use-enum-class|1
 tools/testutil.h|<file scope>|char_pointer_string|2
 # raw_syscall (F1572, docs/style.md 1.5): the files that held raw libc calls,
 # std::filesystem or a file stream when //tools:raw_syscalls_test (a text scan,

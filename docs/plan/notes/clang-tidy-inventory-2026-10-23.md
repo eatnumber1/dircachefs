@@ -408,7 +408,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `cppcoreguidelines-slicing` | enabled |  |
 | `cppcoreguidelines-special-member-functions` | enabled |  |
 | `cppcoreguidelines-use-default-member-init` | off | alias of modernize-use-default-member-init, enabled |
-| `cppcoreguidelines-use-enum-class` | off | No rule of ours; the enums mirror kernel and libfuse constants. |
+| `cppcoreguidelines-use-enum-class` | enabled |  |
 | `cppcoreguidelines-virtual-class-destructor` | enabled |  |
 | `darwin-avoid-spinlock` | off | Apple platform rules; dcfs runs on Linux only. |
 | `darwin-dispatch-once-nonstatic` | off | Apple platform rules; dcfs runs on Linux only. |
