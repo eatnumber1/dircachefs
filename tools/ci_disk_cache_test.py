@@ -2756,6 +2756,106 @@ class PushJobsCoverEveryTestTest(unittest.TestCase):
             "if: ${{ matrix.shard == 0 }}", 1)))
 
 
+# The base of the coverage job's diff check and of the history job's gate is
+# the last commit of main whose own step passed (tools/last_judged.h), not
+# `github.event.before`: CI runs one push at a time and a newer push cancels
+# the pending one, so the range of a cancelled run was never judged and a red
+# check was forgotten by the next push (run 51236694270).
+JUDGED = (("coverage", "diff-coverage-judged", "diffcov"),
+          ("history", "history-judged", "gate"))
+# The last commit each step passed at before it left a marker (the coverage
+# job of run 51200366265, the history job of run 51236694270).
+JUDGED_FALLBACK = {
+    "diff-coverage-judged": "30e22cf623153dab24d5d397299dc0339d27d235",
+    "history-judged": "05d6d33c0c14520f6ef3b83e51ce41a3d5137937"}
+
+
+def judged_problems(text):
+    out = []
+    if "github.event.before" in text:
+        out.append("a job still takes github.event.before as its base")
+    all_steps = steps(text)
+    for job, marker, verdict_step in JUDGED:
+        block = job_block(text, job) or ""
+        if not re.search(r"^    permissions:\n      contents: read\n"
+                         r"      actions: read$", block, re.M):
+            out.append(f"{job}: no `actions: read` for the lookup")
+        found = [s for s in all_steps if s["job"] == job
+                 and "//tools:last_judged" in run_text(s)]
+        if len(found) != 1:
+            out.append(f"{job}: not one step that finds the last judged "
+                       "commit")
+            continue
+        find = found[0]
+        run = run_text(find)
+        for needle in (f"--marker={marker}", "--branch=main",
+                       f"--fallback={JUDGED_FALLBACK[marker]}",
+                       "--head=${{ github.sha }}", '>>"$GITHUB_OUTPUT"'):
+            if needle not in run:
+                out.append(f"{job}: the lookup lacks {needle}")
+        if "GH_TOKEN: ${{ github.token }}" not in find["body"]:
+            out.append(f"{job}: the lookup has no GH_TOKEN of the job")
+        if "echo" in run and "GH_TOKEN" in run:
+            out.append(f"{job}: the lookup could print the token")
+        if "github.event_name == 'push'" not in (find["if"] or ""):
+            out.append(f"{job}: a pull request keeps its own base, so the "
+                       "lookup runs on a push only")
+        verdict = [s for s in all_steps
+                   if s["job"] == job and s["id"] == verdict_step]
+        if len(verdict) != 1:
+            out.append(f"{job}: no step with id {verdict_step}")
+            continue
+        body = verdict[0]["body"]
+        if f"steps.{find['id']}.outputs.base" not in body:
+            out.append(f"{job}: the base is not the lookup's")
+        if "pull_request.base.sha" not in body:
+            out.append(f"{job}: a pull request lost its own base")
+        markers = [s for s in all_steps if s["job"] == job
+                   and (s["uses"] or "").startswith("actions/upload-artifact@")
+                   and f"name: {marker}" in s["body"]]
+        if len(markers) != 1:
+            out.append(f"{job}: not one upload of {marker}")
+        elif f"steps.{verdict_step}.outcome == 'success'" not in (
+                markers[0]["if"] or "") \
+                or "github.event_name == 'push'" not in markers[0]["if"]:
+            out.append(f"{job}: {marker} is uploaded without the verdict's "
+                       "success on a push")
+        if job == "coverage" and f"steps.{find['id']}.outcome == 'success'" \
+                not in (verdict[0]["if"] or ""):
+            out.append("coverage: the diff check runs after a failed lookup")
+    return out
+
+
+class LastJudgedBaseTest(unittest.TestCase):
+    def test_both_jobs_judge_from_the_last_run_that_passed(self):
+        self.assertEqual(judged_problems(read(WORKFLOWS[0])), [])
+
+    def mutated(self, old, new):
+        text = read(WORKFLOWS[0])
+        self.assertIn(old, text)
+        return text.replace(old, new, 1)
+
+    def test_bad_workflows_are_rejected(self):
+        for old, new in (
+            ("steps.diffbase.outputs.base }}", "github.event.before }}"),
+            ("--marker=history-judged", "--marker=diff-coverage-judged"),
+            (f"--fallback={JUDGED_FALLBACK['history-judged']} >>",
+             "--fallback= >>"),
+            ("      actions: read\n    steps:", "    steps:"),
+            ("          name: diff-coverage-judged\n",
+             "          name: other\n"),
+            ("if: ${{ github.event_name == 'push' && steps.gate.outcome == "
+             "'success' }}\n        uses: actions/upload-artifact",
+             "if: ${{ always() }}\n        uses: actions/upload-artifact"),
+            ("          GH_TOKEN: ${{ github.token }}\n        run: python3 -I"
+             " tools/agents/bazel_gate.py bazel run //tools:last_judged -- "
+             "--branch=main --marker=diff-coverage-judged", "        run: python3 -I"
+             " tools/agents/bazel_gate.py bazel run //tools:last_judged -- "
+             "--branch=main --marker=diff-coverage-judged"),
+        ):
+            self.assertTrue(judged_problems(self.mutated(old, new)), old)
+
+
 if __name__ == "__main__":
     args =[a for a in sys.argv[1:] if a.startswith("workflow=")]
     WORKFLOWS[:] = [a.split("=", 1)[1] for a in args]

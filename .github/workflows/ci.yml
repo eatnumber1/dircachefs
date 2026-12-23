@@ -599,6 +599,11 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/coverage.json.gz
     if: ${{ github.event_name != 'schedule' }}
+    # actions: read lets the step that finds the base list the artifacts of
+    # earlier runs (tools/last_judged.h); the token is gh's, never printed.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -706,10 +711,24 @@ jobs:
       # touches has a hit in the report just made, or is listed in
       # docs/coverage.md (tools/diff_coverage/BUILD.bazel). The diff is of the
       # base and the checked-out commit, the one the report measured.
-      - name: Diff coverage (step 25.39a)
-        if: ${{ !cancelled() && hashFiles('ci-coverage/coverage.lcov') != '' }}
+      # The base of the diff is the last commit of main whose diff check passed
+      # (the artifact `diff-coverage-judged` of its run), not the previous push:
+      # CI runs one push at a time and a newer push cancels the pending one, so
+      # the range of a cancelled run was never judged, and a red check was
+      # forgotten by the next push. With no such run, the base is
+      # 30e22cf62, the last commit whose coverage was green; a
+      # lookup that fails fails the job (tools/last_judged.h).
+      - name: Find the last judged commit (diff coverage)
+        id: diffbase
+        if: ${{ !cancelled() && github.event_name == 'push' && hashFiles('ci-coverage/coverage.lcov') != '' }}
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:last_judged -- --branch=main --marker=diff-coverage-judged --head=${{ github.sha }} --fallback=30e22cf623153dab24d5d397299dc0339d27d235 >>"$GITHUB_OUTPUT"
+      - name: Diff coverage (step 25.39a)
+        id: diffcov
+        if: ${{ !cancelled() && hashFiles('ci-coverage/coverage.lcov') != '' && (github.event_name != 'push' || steps.diffbase.outcome == 'success') }}
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.diffbase.outputs.base }}
         run: |
           if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
             echo "::notice::no base commit (a manual run or a new branch): nothing to check"
@@ -719,6 +738,15 @@ jobs:
           # algorithm whatever the user's diff.algorithm says, reads the report
           # the coverage step published and writes nothing into the checkout.
           python3 -I tools/agents/bazel_gate.py bazel run //tools/diff_coverage:check -- --base="$BASE" --lcov="$PWD/ci-coverage/coverage.lcov"
+      - name: Mark this commit judged (diff coverage)
+        if: ${{ github.event_name == 'push' && steps.diffcov.outcome == 'success' }}
+        run: echo "${{ github.sha }}" >diff-coverage-judged.txt
+      - name: Upload the diff-coverage marker
+        if: ${{ github.event_name == 'push' && steps.diffcov.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: diff-coverage-judged
+          path: diff-coverage-judged.txt
       - name: Badge (coverage, step 26.28)
         continue-on-error: true  # a badge never fails CI (step 26.28)
         if: ${{ !cancelled() && hashFiles('ci-coverage/gate.txt') != '' }}
@@ -1261,8 +1289,10 @@ jobs:
     # a coverage build of those files' tests, guest ones included: not measured
     # beyond that one run.
     timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: read
     env:
-      BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
       TIP: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
       PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
     steps:
@@ -1299,6 +1329,17 @@ jobs:
             bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
             bazel-disk-v2-presubmit-
             bazel-disk-v2-
+      # The range starts at the last commit of main this gate passed (the
+      # artifact `history-judged` of its run), not at the previous push, so a
+      # cancelled or red run's range is judged by the next (tools/last_judged.h).
+      # A pull request keeps its own base. With no such run: 05d6d33c0, whose
+      # history job passed before the marker was (run 51236694270).
+      - name: Find the last judged commit (history gate)
+        id: base
+        if: ${{ github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:last_judged -- --branch=main --marker=history-judged --head=${{ github.sha }} --fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 >>"$GITHUB_OUTPUT"
       - name: History gate over the pushed range
         run: |
           # --pushed and --pull-request pick the base (the script says how);
@@ -1330,6 +1371,18 @@ jobs:
             git checkout -q --detach "$TIP"
             bash "$RUNNER_TEMP/history_gate.sh" --local "$mode" "$BEFORE" "$TIP"
           fi
+        id: gate
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.base.outputs.base }}
+      - name: Mark this commit judged (history gate)
+        if: ${{ github.event_name == 'push' && steps.gate.outcome == 'success' }}
+        run: echo "$TIP" >"$RUNNER_TEMP/history-judged.txt"
+      - name: Upload the history marker
+        if: ${{ github.event_name == 'push' && steps.gate.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: history-judged
+          path: ${{ runner.temp }}/history-judged.txt
 
   full:
     # The large and enormous tiers (small and medium ran in `presubmit`), in three shards

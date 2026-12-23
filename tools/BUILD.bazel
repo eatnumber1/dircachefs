@@ -491,6 +491,7 @@ SHIPPED_BINARIES = [
     "//tools:grows_tool",
     "//tools:history_gate",
     "//tools:install_hooks",
+    "//tools:last_judged",
     "//tools:repro_date_fixture",
     "//tools:trim_disk_cache",
     "//tools:unchanged_lines",
@@ -1220,6 +1221,53 @@ cc_test(
         ":script_test",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The commit a CI step judges from: the last run of main that passed the step
+# (tools/last_judged.h). The command is the glue for the coverage job's diff
+# check and the history job's gate.
+cc_library(
+    name = "last_judged_lib",
+    srcs = ["last_judged.cc"],
+    hdrs = ["last_judged.h"],
+    deps = [
+        ":command_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_binary(
+    name = "last_judged",
+    srcs = ["last_judged_main.cc"],
+    deps = [
+        ":environment",
+        ":last_judged_lib",
+        ":process_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "last_judged_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["last_judged_test.cc"],
+    deps = [
+        ":command_runner",
+        ":last_judged_lib",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
