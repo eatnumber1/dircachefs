@@ -31,8 +31,8 @@ behind dcfs's back, for today's identity and Phase 14's: see
 A fifth, `durability.tla`, gives the cache database's durability a clock:
 how old a cache commit a power loss can take away, given when sync points
 make the cache durable: see [The durability model](#the-durability-model).
-One more, `writeback.tla`, puts the kernel's writeback and the disk beside
-dcfs's sync points: see
+Two more, `writeback.tla` and `writeback_clock.tla`, put the kernel's
+writeback and the disk beside dcfs's sync points: see
 [The writeback model](#the-writeback-model).
 
 A sixth, `instance.tla`, splits a crash's release of the daemon's locks into
@@ -4810,7 +4810,58 @@ shows the four). On xfs a file's flush comes on top
 (`limitations/writeback_count_xfs_chmod`: three for one chmod, where the
 kernel makes two). All of this lets the disk idle at any moment, which is
 right for a point at a request, hours after the change. With the timer it
-is a clock's question.
+is the next model's question.
+
+### The timer's wait
+
+`writeback_clock.tla` is the only model of the two with a clock, and says
+only what a clock can: how long after a change (`Wait`) the timer's point
+may come and always find the disk awake, if the disk sleeps no sooner than
+60 s after its last I/O (russ, 2026-12-23: "we should assume some minimum
+spin-down timer. Let's say 60 seconds"). Ticks are 5 s. The flusher's and
+the commit's phases are free in `Init`, a high-water write may come at any
+tick, a write may last a tick (`WriteTime`), and up to three changes come
+at any tick. A point covers the rows the expiry has passed for and leaves
+the younger; the timer is then due for the oldest of those. `NeverWakes`:
+every I/O of a point finds the disk awake. `NotSooner`: no point covers a
+change before its expiry and one flusher period.
+
+**The answer: 35 s to 57.5 s with the defaults** (expiry 30 s, flusher
+every 5 s), whatever the commit interval and whatever the point sends:
+`shortest` and `longest` hold, one tick less finds the kernel's write
+still to come (`limitations/writeback_clock_too_short`), and 60 s finds
+the disk asleep after a high-water write and its commit right after the
+change (`too_long`). A chain of changes and rows left for a second firing
+change nothing: each row's own change is what may have been the disk's
+last I/O.
+
+| Configuration | The wait | A point sends I/O | Distinct states |
+|---|---|---|---|
+| `MC_writeback_clock_ext4.cfg` | the kernel's sum and a margin, 45 s (commit every 5 s) | always | 879,398 |
+| `MC_writeback_clock_capped.cfg` | 55 s (commit every 30 s: xfs, btrfs) | always | 6,376,446 |
+| `MC_writeback_clock_btrfs_sum.cfg` | the sum, 70 s (commit every 30 s) | if something is left | 8,194,417 |
+| `MC_writeback_clock_shortest.cfg` | 35 s | always | 3,089,618 |
+| `MC_writeback_clock_longest.cfg` | 57.5 s | always | 6,775,156 |
+| `MC_writeback_clock_long_expiry.cfg` | the sum with an expiry of 65 s | if something is left | 1,100,293 |
+
+So the cap below 60 s is for the points that send I/O though nothing is
+left: an xfs file's flush, a `lazytime` file's, any call on generic. The
+sum, 70 s, wakes the disk for those (`known_bugs/writeback_clock_sum`);
+ext4's and btrfs's points then find nothing to write and send nothing,
+however long the wait.
+
+`known_bugs/writeback_clock_young`: a point that covers every row the
+expiry has passed for writes some of them sooner than the kernel, whose
+flusher wakes up to a period later; a point covers a row once its expiry
+and a period have passed (`OldEnough`).
+
+Limitations: with the expiry set above about 50 s no wait is both past it
+and under the disk's 60 s, so a point that always sends I/O wakes the disk
+after an early high-water write (`limitations/writeback_clock_long_expiry`;
+one that sends only what is left does not: `MC_writeback_clock_long_expiry.cfg`).
+And an expiry lowered while a change waits makes the timer due before the
+flusher's next wakeup (`writeback_clock_setting_lowered`): the point then
+wakes the disk in the kernel's place, once, not once more.
 
 ## Application sync calls
 

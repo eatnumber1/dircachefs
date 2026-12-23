@@ -2341,6 +2341,64 @@ tlc_test(
     ]
 ]
 
+# How long the sync timer may wait (writeback_clock.tla; README.md, "The
+# timer's wait"): the one question only a clock answers, and of efficiency
+# alone.
+[
+    tlc_test(
+        name = "writeback_clock_%s_test" % config,
+        resources = "default",
+        size = "medium",
+        timeout = "long",
+        config = "MC_writeback_clock_%s.cfg" % config,
+        spec = "writeback_clock.tla",
+        workers = LONG_WORKERS,
+    )
+    for config in [
+        "ext4",
+        "capped",
+        "btrfs_sum",
+        "shortest",
+        "longest",
+        "long_expiry",
+    ]
+]
+
+[
+    tlc_test(
+        name = "limitation_writeback_clock_%s_test" % limitation,
+        resources = "small",
+        size = "medium",
+        timeout = "moderate",
+        config = "limitations/writeback_clock_%s.cfg" % limitation,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "writeback_clock.tla",
+    )
+    for limitation, invariant in [
+        ("too_short", "NotSooner"),
+        ("too_long", "NeverWakes"),
+        ("long_expiry", "NeverWakes"),
+        ("setting_lowered", "NeverWakes"),
+    ]
+]
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        resources = "small",
+        size = "medium",
+        timeout = "moderate",
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = ["writeback_clock.tla"],
+    )
+    for bug, invariant in [
+        ("writeback_clock_sum", "NeverWakes"),
+        ("writeback_clock_young", "NotSooner"),
+    ]
+]
+
 # Application sync calls (app_sync.tla; README.md, "Application sync
 # calls", row F1643): once a call a program makes for durability returns OK,
 # a power loss loses nothing it covered. Each test takes seconds.

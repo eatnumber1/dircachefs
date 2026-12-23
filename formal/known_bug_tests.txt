@@ -235,6 +235,8 @@ unmapped: sync_written_bit_slow_path
 unmapped: sync_written_row_on_commit
 unmapped: writeback_chmod_proves
 unmapped: writeback_clears_at_fsync
+unmapped: writeback_clock_sum
+unmapped: writeback_clock_young
 unmapped: writeback_commit_before_size
 unmapped: writeback_commit_before_size_ext4
 unmapped: writeback_dir_covers_file
