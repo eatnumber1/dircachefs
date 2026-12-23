@@ -1,11 +1,19 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The guest kernels of //test/env, from one list."""
 
-# What `uname -r` of //test/env:kernel prints: the `release` of
-# //third_party/linux:qemu_6_18. test/qemu/guest/boot.sh compares the running
-# kernel to it exactly (boot_test), so a bump of the pin that leaves this
-# behind fails there.
-KERNEL_RELEASE = "6.18.68"
+# What `uname -r` of each series' kernel prints, the one place that names it:
+# //third_party/linux's qemu_kernel rules take their `release` from here.
+# test/qemu/guest/boot.sh compares the running kernel to the release of the
+# kernel its target boots exactly (boot_test, qemu_test's kernel_release), so
+# a bump of a pin fails there only if the kernel is not the one pinned.
+KERNEL_RELEASES = {
+    "6_18": "6.18.68",
+    "6_12": "6.12.122",
+    "latest": "7.3.9",
+}
+
+# What `uname -r` of //test/env:kernel prints: the default's release.
+KERNEL_RELEASE = KERNEL_RELEASES["6_18"]
 
 # The guest kernels: the name of each (the suffix of its aliases
 # //test/env:kernel_NAME and :kernel_NAME_provides) and the target of

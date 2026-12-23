@@ -51,4 +51,12 @@ absl::StatusOr<std::string> ExpandGolden(std::string_view golden,
   return expanded;
 }
 
+std::string BudgetOpOfGolden(std::string_view expanded, std::string_view op) {
+  constexpr std::string_view kRootFsync = "fsync(backing)";
+  for (std::string_view line : absl::StrSplit(expanded, '\n')) {
+    if (line == kRootFsync) return absl::StrCat(op, "-root-fsync");
+  }
+  return std::string(op);
+}
+
 }  // namespace dcfs

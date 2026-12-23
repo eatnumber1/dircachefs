@@ -16,11 +16,12 @@ FAILED=0
 KVER=$(uname -r)
 echo "boot.sh: kernel $KVER"
 
-# The kernel is //test/env:kernel, our own build of one kernel.org release
+# The kernel is one of //test/env's, our own build of one kernel.org release
 # (third_party/linux/README.md, "QEMU guest kernels"), so `uname -r` is that
-# release exactly, "6.18.68": the BUILD file passes the pin as
-# dcfs_kernel_release= on the command line (test/env/kernel.bzl). A kernel
-# of another release, or another distribution's, fails here, saying so.
+# release exactly, "6.18.68" on the default: qemu_test passes the release of
+# the kernel the target boots as dcfs_kernel_release= on the command line
+# (kernel_release, test/env/kernel.bzl's KERNEL_RELEASES). A kernel of another
+# release, or another distribution's, fails here, saying so.
 want=$(tr ' ' '\n' </proc/cmdline | sed -n 's/^dcfs_kernel_release=//p')
 if [ -n "$want" ] && [ "$KVER" = "$want" ]; then
 	pass kernel-release-is-pinned

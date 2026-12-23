@@ -336,8 +336,9 @@ strace_budget_compare() {
 # tolerance) hold (test/qemu/README.md, "Budgets in three parts", has the
 # measurements).
 
-# strace_budget CHECK NAME: the budget check of NAME's counts, reported as
-# TEST CHECK PASS/FAIL. The budgets file is $STRACE_BUDGETS.
+# strace_budget CHECK NAME [OP]: the budget check of NAME's counts, reported as
+# TEST CHECK PASS/FAIL, against the rows of OP (NAME by default) of the
+# budgets file, $STRACE_BUDGETS.
 strace_budget() {
   echo "  counts $2: $(tr '\n' ' ' <"$STRACE_DIR/$2.counts")"
   # The daemon's request counters that moved since strace_op's .before
@@ -345,5 +346,5 @@ strace_budget() {
   echo "  requests $2: $(command diff "$STRACE_DIR/$2.before" \
     "$STRACE_COUNTERS" | grep -o 'request[.][A-Z_]*' | tr '\n' ' ')"
   sb_out=$(strace_budget_compare "$STRACE_BUDGETS" \
-    "$STRACE_DIR/$2.counts" "$2") && pass "$1" || fail "$1" "$sb_out"
+    "$STRACE_DIR/$2.counts" "${3:-$2}") && pass "$1" || fail "$1" "$sb_out"
 }

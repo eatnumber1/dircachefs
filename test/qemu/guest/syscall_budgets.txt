@@ -138,11 +138,17 @@ held-stat sql_txns 2
 # after its syncfs, which a stopped ext4 fails though Linux 6.12's ext4
 # answers its syncfs with success. That fsync is made for an ext4 source
 # before Linux 6.13 only, so the pinned 6.18 makes 3 and 2 again for the
-# ext4 source (guest/sync_point.golden says which), and the budgets are the
-# pinned kernel's. A 6.12 tier (F613, the 24.2 branch) makes the fsync and
-# needs 4 and 3 there.
+# ext4 source (guest/sync_point.golden says which): these rows are the sync
+# point without it, the next ones the sync point with it (Linux 6.12 on
+# ext4), 4 backing calls and 3 syncs; the script picks the rows by whether the
+# golden it expands has the fsync.
 sync-point backing 3
 sync-point procfd 0
 sync-point sync 2
 sync-point sql_stmts 15
 sync-point sql_txns 1
+sync-point-root-fsync backing 4
+sync-point-root-fsync procfd 0
+sync-point-root-fsync sync 3
+sync-point-root-fsync sql_stmts 15
+sync-point-root-fsync sql_txns 1

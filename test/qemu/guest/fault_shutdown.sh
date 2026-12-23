@@ -601,7 +601,6 @@ echo "fault_shutdown.sh: ro: sync points: $(grep -c 'sync of the backing filesys
 # fsync guard's (6.12's syncfs succeeds; 6.13 and 6.14 fail it first). ext4
 # from 6.15 keeps failing syncfs, and xfs shuts down.
 guarded=$(grep -c "went read-only during the run" "$LOG")
-fsync_guarded=$(grep -c "refuses an fsync after its syncfs succeeded" "$LOG")
 if [ "$FSTYPE" = btrfs ]; then
 	if [ "$guarded" -ge 1 ]; then
 		pass ro-guard-fired
@@ -609,17 +608,25 @@ if [ "$FSTYPE" = btrfs ]; then
 		fail ro-guard-fired "no sync point failed for the read-only filesystem: the case did not reach the guard"
 	fi
 fi
+stop ro
+# On 6.12 the first sync point's syncfs itself fails with a one-shot EIO (the
+# daemon's log: "syncfs: Input/output error"), a later sync point's failures
+# have that errno too and are not logged again within a minute
+# (DirCacheFS::WarnFailedSync), so the guard shows at the shutdown's sync, the
+# stop above: its syncfs succeeds on the stopped ext4 (ext4_sync_fs returns 0
+# once EXT4_FLAGS_SHUTDOWN is set, v6.12 fs/ext4/super.c) and its fsync of the
+# root fails.
+fsync_guarded=$(grep -c "refuses an fsync after its syncfs succeeded" "$LOG")
 case "$FSTYPE $(uname -r)" in
 ext4\ 6.12.*)
 	if [ "$fsync_guarded" -ge 1 ]; then
 		pass ro-fsync-guard-fired
 	else
-		ro_why="no sync point failed at the fsync of the stopped ext4"
+		ro_why="no sync point or shutdown failed at the fsync of the stopped ext4"
 		fail ro-fsync-guard-fired "$ro_why: the case did not reach the guard"
 	fi
 	;;
 esac
-stop ro
 # Not remounted: a superblock read-only under a read-write mount went
 # read-only by itself; its memory may hold what its disk never gets, and
 # dcfs must refuse it (ext4 marks it "emergency_ro"; xfs shuts down

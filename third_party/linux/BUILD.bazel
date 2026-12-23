@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/env:kernel.bzl", "KERNEL_RELEASES")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load(":kernel_fragment.bzl", "kernel_fragment")
@@ -68,7 +69,7 @@ qemu_kernel(
         "qemu/provides_nfs.txt",
     ],
     boot_test = "qemu_boot_test_6_18",
-    release = "6.18.68",
+    release = KERNEL_RELEASES["6_18"],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
 )
@@ -87,7 +88,7 @@ qemu_kernel(
         "qemu/provides_no_nfs.txt",
     ],
     boot_test = "qemu_boot_test_6_18_no_nfs",
-    release = "6.18.68",
+    release = KERNEL_RELEASES["6_18"],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
 )
@@ -105,7 +106,7 @@ qemu_kernel(
         "qemu/provides_failslab.txt",
     ],
     boot_test = "qemu_boot_test_6_18_failslab",
-    release = "6.18.68",
+    release = KERNEL_RELEASES["6_18"],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
 )
@@ -121,7 +122,7 @@ qemu_kernel(
         "qemu/provides_nfs.txt",
     ],
     boot_test = "qemu_boot_test_6_12",
-    release = "6.12.122",
+    release = KERNEL_RELEASES["6_12"],
     tarball = "@linux_6_12_tarball//file",
     visibility = ["//visibility:public"],
 )
@@ -141,7 +142,7 @@ qemu_kernel(
     ],
     boot_test = "qemu_boot_test_latest",
     gone = "qemu/gone_latest.txt",
-    release = "7.3.9",
+    release = KERNEL_RELEASES["latest"],
     tarball = "@linux_latest_tarball//file",
     visibility = ["//visibility:public"],
 )

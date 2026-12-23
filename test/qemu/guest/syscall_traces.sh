@@ -422,7 +422,9 @@ strace_op sync-point stat -f "$MNT"
 strace_golden sync-point sync-point <<EOT
 $(/bin/golden_expand /tests/sync_point.golden)
 EOT
-strace_budget budget-sync-point sync-point
+# The budget of the sync point that the golden says it is: with the fsync of
+# the source's root (ext4 before Linux 6.13) or without it.
+strace_budget budget-sync-point sync-point "$(/bin/golden_expand -b sync-point /tests/sync_point.golden)"
 
 require_no_reclaim no-reclaim
 

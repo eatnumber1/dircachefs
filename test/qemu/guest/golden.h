@@ -25,6 +25,12 @@ namespace dcfs {
 absl::StatusOr<std::string> ExpandGolden(std::string_view golden,
                                          std::string_view release);
 
+// The operation whose rows of guest/syscall_budgets.txt bound a check whose
+// golden expanded to `expanded`: `op`, or `op` and "-root-fsync" when the
+// expansion has the fsync of the source's root, which makes one backing call
+// and one sync more.
+std::string BudgetOpOfGolden(std::string_view expanded, std::string_view op);
+
 }  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_GOLDEN_H_

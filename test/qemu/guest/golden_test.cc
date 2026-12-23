@@ -61,5 +61,18 @@ TEST(ExpandGoldenTest, TheSyncPointGoldenHasTheFsyncBeforeLinux6Point13Only) {
                            "fstatfs(backing)\n"));
 }
 
+// The budget rows of the sync point are those of the expansion it has: the one
+// with the fsync of the root has the 6.12 ext4 call counts (4 backing, 3
+// syncs).
+TEST(BudgetOpOfGoldenTest, TheFsyncOfTheRootSelectsItsOwnRows) {
+  ASSERT_OK_AND_ASSIGN(std::string golden,
+                       ReadFileToString("/test/data/guest/sync_point.golden"));
+  ASSERT_OK_AND_ASSIGN(std::string before, ExpandGolden(golden, kBefore));
+  ASSERT_OK_AND_ASSIGN(std::string after, ExpandGolden(golden, kAfter));
+  EXPECT_EQ(BudgetOpOfGolden(before, "sync-point"), "sync-point-root-fsync");
+  EXPECT_EQ(BudgetOpOfGolden(after, "sync-point"), "sync-point");
+  EXPECT_EQ(BudgetOpOfGolden("", "sync-point"), "sync-point");
+}
+
 }  // namespace
 }  // namespace dcfs
