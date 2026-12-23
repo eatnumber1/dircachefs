@@ -8,6 +8,11 @@ load(":bundle.bzl", "release_bundle")
 
 tree_files()
 
+# A target of this package includes only headers of its direct deps
+# (layering_check): the feature is on for the package, so that it cannot slide
+# back while other packages wait.
+package(features = ["layering_check"])
+
 # What a dcfs release publishes, made by one target (docs/licenses.md, "The
 # release bundle"): //tools/release:bundle is a directory holding the stripped
 # optimized binary, THIRD_PARTY_NOTICES.md (generated, with the licence
@@ -30,6 +35,7 @@ cc_test(
     srcs = ["versions_test.cc"],
     deps = [
         ":versions",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -157,8 +163,11 @@ cc_test(
         ":notices",
         "//dcfs/testonly:files",
         "//tools:test_environment",
+        "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -193,6 +202,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
