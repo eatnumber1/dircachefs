@@ -35,6 +35,10 @@ class ErrorNotingReporter : public benchmark::ConsoleReporter {
 // returns.
 bool BenchSkipWithoutRss(benchmark::State &state, uint64_t rss);
 
+// Sets how often `b` runs: once in a smoke run, else `full` times, or as often
+// as google/benchmark chooses when `full` is 0.
+void SetBenchIterations(benchmark::Benchmark *b, bool smoke, int full);
+
 // Says each of `errors` on standard error as a failed benchmark; the exit
 // status of the run: 1 if there was one, else 0.
 int ReportBenchErrors(const std::vector<std::string> &errors);

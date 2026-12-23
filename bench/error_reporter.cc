@@ -28,6 +28,14 @@ bool BenchSkipWithoutRss(benchmark::State &state, uint64_t rss) {
   return true;
 }
 
+void SetBenchIterations(benchmark::Benchmark *b, bool smoke, int full) {
+  if (smoke) {
+    b->Iterations(1);
+  } else if (full != 0) {
+    b->Iterations(full);
+  }
+}
+
 int ReportBenchErrors(const std::vector<std::string> &errors) {
   for (const std::string &error : errors) {
     absl::FPrintF(stderr, "dcfs_bench: benchmark failed: %s\n", error);

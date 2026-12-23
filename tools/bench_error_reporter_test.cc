@@ -92,6 +92,40 @@ TEST(ErrorNotingReporterTest, NoResidentSetSkipsWithAnErrorThatSaysSo) {
   EXPECT_THAT(ErrorsOf("^WithRss/"), IsEmpty());
 }
 
+// The names of the runs that `filter` matches; the library ends a name with
+// "/iterations:N" when their number was set.
+class NameNotingReporter : public benchmark::ConsoleReporter {
+ public:
+  void ReportRuns(const std::vector<Run> &runs) override {
+    for (const Run &run : runs) names_.push_back(run.benchmark_name());
+  }
+  const std::vector<std::string> &names() const { return names_; }
+
+ private:
+  std::vector<std::string> names_;
+};
+
+TEST(SetBenchIterationsTest, ASmokeRunIsOneAFullRunIsAsSaidOrTheLibrarys) {
+  // chosen: a number of iterations that is neither 1 nor the library's.
+  constexpr int kFull = 3;
+  // chosen: short, so that the library's own choice ends at once.
+  constexpr double kMinSeconds = 0.001;
+  SetBenchIterations(benchmark::RegisterBenchmark("SmokeOf3", Passes), true,
+                     kFull);
+  SetBenchIterations(benchmark::RegisterBenchmark("SmokeOf0", Passes), true, 0);
+  SetBenchIterations(benchmark::RegisterBenchmark("FullOf3", Passes), false,
+                     kFull);
+  SetBenchIterations(
+      benchmark::RegisterBenchmark("FullOf0", Passes)->MinTime(kMinSeconds),
+      false, 0);
+  NameNotingReporter reporter;
+  benchmark::RunSpecifiedBenchmarks(&reporter, "^(Smoke|Full)Of");
+  EXPECT_THAT(reporter.names(),
+              ElementsAre("SmokeOf3/iterations:1", "SmokeOf0/iterations:1",
+                          "FullOf3/iterations:3",
+                          testing::Not(testing::HasSubstr("iterations"))));
+}
+
 TEST(ErrorNotingReporterTest, ARunThatMatchesNothingNotesNothing) {
   EXPECT_THAT(ErrorsOf("^NoSuchBenchmark/"), IsEmpty());
 }

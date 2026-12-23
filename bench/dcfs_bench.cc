@@ -478,16 +478,13 @@ void RegisterBenchmarks() {
       auto *b = benchmark::RegisterBenchmark(std::string(c.name) + "/" + t.name,
                                              c.fn, &t);
       b->Unit(benchmark::kMicrosecond);
-      if (Cfg().smoke) {
-        b->Iterations(1);
-      } else if (c.full_iterations != 0) {
-        b->Iterations(c.full_iterations);
-      }
+      SetBenchIterations(b, Cfg().smoke, c.full_iterations);
     }
   }
   auto whole = [](const char *name, void (*fn)(benchmark::State &), int n) {
     auto *b = benchmark::RegisterBenchmark(name, fn);
-    b->Unit(benchmark::kMillisecond)->Iterations(Cfg().smoke ? 1 : n);
+    b->Unit(benchmark::kMillisecond);
+    SetBenchIterations(b, Cfg().smoke, n);
   };
   whole("Startup", BM_Startup, kWholeDaemonRuns);
   whole("Recovery", BM_Recovery, kWholeDaemonRuns);
