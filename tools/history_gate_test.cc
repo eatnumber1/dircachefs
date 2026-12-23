@@ -1965,6 +1965,22 @@ TEST_F(HistoryGateTest, InstallHooksWithNoGitOnPathFailsNamingIt) {
             "unset");
 }
 
+// install_hooks copies the tools that sit beside it: with one missing it
+// fails (1) naming what it could not copy, and sets nothing in the checkout.
+TEST_F(HistoryGateTest, InstallHooksWithNothingBesideItFailsNamingTheCopy) {
+  std::string lonely = absl::StrCat(root_, "/lonely");
+  Run("mkdir", {lonely});
+  Run("cp", {"-L", ScriptPathFromEnv("INSTALL_HOOKS"),
+             absl::StrCat(lonely, "/install_hooks")});
+  Result run = Exec(absl::StrCat(lonely, "/install_hooks"), {"--guard-main"});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("install_hooks: "));
+  EXPECT_THAT(run.out, HasSubstr("cp failed"));
+  EXPECT_EQ(Trim(Run("git", {"-C", repo_, "config", "--local", "--default",
+                             "unset", "dcfs.guardMain"})),
+            "unset");
+}
+
 // The gated-files tool given an argument that is no flag prints its usage and
 // exits 2 before it reads any commit.
 TEST_F(HistoryGateTest, TheGatedFilesToolRefusesAPositionalArgument) {

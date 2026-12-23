@@ -9,7 +9,8 @@
 // range, so a copy that is older than main is still the right judge.
 
 // The commit-msg hook runs the commit_subjects binary this puts in
-// GIT_COMMON_DIR/dcfs-hooks, in every checkout it installs the hooks in.
+// GIT_COMMON_DIR/dcfs-hooks, in every checkout it installs the hooks in, and
+// that runs the weakens_tool and grows_tool put beside it.
 
 #include <string>
 #include <string_view>
@@ -80,8 +81,11 @@ absl::Status Install(std::string_view path, bool guard_main,
       Git(path, {"rev-parse", "--path-format=absolute", "--git-common-dir"}));
   std::string private_dir = absl::StrCat(common, "/dcfs-hooks");
   RETURN_IF_ERROR(Run(path, {"mkdir", "-p", private_dir}));
-  RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/commit_subjects"),
-                          absl::StrCat(private_dir, "/commit_subjects")));
+  for (std::string_view name :
+       {"commit_subjects", "weakens_tool", "grows_tool"}) {
+    RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/", name),
+                            absl::StrCat(private_dir, "/", name)));
+  }
   if (!guard_main) return absl::OkStatus();
   std::string hooks = absl::StrCat(common, "/hooks");
   RETURN_IF_ERROR(Run(path, {"mkdir", "-p", hooks}));

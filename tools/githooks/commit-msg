@@ -12,14 +12,14 @@ set -euo pipefail
 
 checker="$(git rev-parse --path-format=absolute --git-common-dir)"
 checker+=/dcfs-hooks/commit_subjects
-check=("${checker}" --stdin-messages)
+check=("${checker}" --commit-msg)
 if [[ ! -x ${checker} || -n $(find tools -maxdepth 1 \
   -name 'commit_subjects*' -newer "${checker}" 2>/dev/null) ]]; then
   bazel=(python3 -I tools/agents/bazel_gate.py bazel run --config=remote)
   if [[ $(git config --type=bool dcfs.guardMain || :) == true ]]; then
     echo "commit-msg: ${checker} is missing or stale;" \
       "running //tools:commit_subjects through Bazel" >&2
-    check=("${bazel[@]}" //tools:commit_subjects -- --stdin-messages)
+    check=("${bazel[@]}" //tools:commit_subjects -- --commit-msg)
   else
     echo "commit-msg: ${checker} is missing or stale;" \
       "installing it (bazel run //tools:install_hooks)" >&2

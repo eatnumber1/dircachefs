@@ -1005,7 +1005,9 @@ cc_binary(
     # The binaries it installs sit beside it.
     data = [
         ":commit_subjects",
+        ":grows_tool",
         ":history_gate",
+        ":weakens_tool",
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -1031,8 +1033,10 @@ py_test(
         "githooks/commit-msg",
         "githooks/reference-transaction",
         ":commit_subjects",
+        ":grows_tool",
         ":history_gate",
         ":install_hooks",
+        ":weakens_tool",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -1094,11 +1098,48 @@ cc_library(
     ],
 )
 
+# What the commit-msg hook asks of the history gate's tools
+# (commit_subjects_hook.h).
+cc_library(
+    name = "commit_subjects_hook",
+    srcs = ["commit_subjects_hook.cc"],
+    hdrs = ["commit_subjects_hook.h"],
+    deps = [
+        ":command_runner",
+        ":commit_subjects_lib",
+        ":refusal",
+        "//dcfs:syscalls",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "commit_subjects_hook_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["commit_subjects_hook_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":command_runner",
+        ":commit_subjects_hook",
+        ":script_test",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_binary(
     name = "commit_subjects",
     srcs = ["commit_subjects_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        ":commit_subjects_hook",
         ":commit_subjects_lib",
         ":environment",
         ":process_runner",

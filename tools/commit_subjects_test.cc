@@ -111,6 +111,23 @@ class CommitSubjectsTest : public ::testing::Test {
   std::string work_;
 };
 
+// The commit-msg hook's mode: the message checks, then the tools of the
+// history gate (none is installed where this runs, so they are named).
+TEST_F(CommitSubjectsTest, TheHookModeRefusesABadMessage) {
+  ScriptOutcome run =
+      RunOver("--commit-msg", Message(Filler(kMaxColumns + 1), "Body."));
+  EXPECT_NE(run.exit_code, 0);
+  EXPECT_THAT(run.output, HasSubstr("subject is 73 columns"));
+}
+
+TEST_F(CommitSubjectsTest, TheHookModeLetsAGoodMessageThroughWithAWarning) {
+  ScriptOutcome run =
+      RunOver("--commit-msg",
+              Message("25.1: s", absl::StrCat("\nBody.\n\n", kNoCoAuthor)));
+  EXPECT_EQ(run.exit_code, 0) << run.output;
+  EXPECT_THAT(run.output, HasSubstr("bazel run //tools:install_hooks"));
+}
+
 TEST_F(CommitSubjectsTest, ASubjectIsAtMost72Columns) {
   Accepts(Filler(kMaxColumns));
   Accepts("Fix the thing");
