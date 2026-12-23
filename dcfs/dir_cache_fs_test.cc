@@ -265,6 +265,13 @@ absl::AnyInvocable<void()> &SyncfsHook() {
   return *hook;
 }
 
+// Whether every getdents64 of the backing answers a byte less than the kernel
+// wrote, so that its last record runs past the end, which no kernel's does.
+bool &ShortGetdents() {
+  static bool on = false;
+  return on;
+}
+
 // The inode whose every fsync fails with EIO (0: none): the cache
 // database's WAL (WalInode), for a durable point that fails, or its main
 // file (DbInode), for a checkpoint that fails (SQLite's unix VFS syncs with
@@ -1216,6 +1223,31 @@ absl::Status WrapSetfsgid(gid_t gid) {
       fault.err, absl::StrCat("setfsgid(", gid, ") did not take"));
 }
 
+// dcfs::BackingGetdents64(const FileDescriptor &, void *, size_t), mangled (as
+// BUILD.bazel's GETDENTS64).
+absl::StatusOr<ssize_t>
+RealGetdents64(const FileDescriptor &fd, void *dirp, size_t count) asm(
+    "__real__ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm");
+// NOLINTBEGIN(misc-use-internal-linkage): external linkage is the point, as
+// WrapSetgroups's.
+absl::StatusOr<ssize_t>
+WrapGetdents64(const FileDescriptor &fd, void *dirp, size_t count) asm(
+    "__wrap__ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm");
+// NOLINTEND(misc-use-internal-linkage)
+absl::StatusOr<ssize_t> WrapGetdents64(const FileDescriptor &fd, void *dirp,
+                                       size_t count) {
+  absl::StatusOr<ssize_t> read = RealGetdents64(fd, dirp, count);
+  if (!ShortGetdents() || !read.ok() || *read == 0) return read;
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm"){
+          WrapperScope::kSuite, ""};
+  calls.Fired();
+  --*read;
+  return read;
+}
+
 }  // namespace dcfs
 
 namespace dcfs {
@@ -1384,6 +1416,7 @@ class DirCacheFSTest : public ::testing::Test {
     OpenByHandleFailures().clear();
     NameToHandleHook() = {};
     SyncfsHook() = {};
+    ShortGetdents() = false;
     FsyncFailsFor() = 0;
     PreadFailsFor().clear();
     StatvfsReadOnly() = false;
@@ -3269,6 +3302,28 @@ TEST_F(DirCacheFSTest, ReaddirGivesUpWhenItsListingCannotBeRecorded) {
   // Nothing in flight any more: now it is listed.
   EXPECT_THAT(List(d, true),
               IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "m1")));
+}
+
+// A listing with a record that does not fit what getdents64 answered fails
+// (EIO) and records nothing: a listing taken for the whole directory without
+// the names after that record would make them absent.
+TEST_F(DirCacheFSTest, AListingWhoseWalkFailsIsEioAndNotRecorded) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/a"));
+  WriteFile(Path("d/b"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+
+  ShortGetdents() = true;
+  for (bool plus : {false, true}) {
+    EXPECT_EQ(ErrnoOf(List(d, plus).status()), EIO);
+  }
+  EXPECT_EQ(Lookup(d, "a").first.error, -EIO);
+  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
+
+  ShortGetdents() = false;
+  EXPECT_THAT(List(d, false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "b")));
 }
 
 // With nothing else running, one population of an incomplete directory is

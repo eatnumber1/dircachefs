@@ -62,6 +62,7 @@
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/device_id.h"
+#include "dcfs/dirents.h"
 #include "dcfs/escape.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
@@ -689,8 +690,8 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
 // and "..", with an interruption point before each getdents64.
 absl::StatusOr<std::vector<std::string>> ReadDirNames(
     Context &ctx, const FileDescriptor &dir_fd) {
-  // uint64_t elements keep the buffer 8-byte aligned, which the kernel's
-  // linux_dirent64 records (and so the casts below) rely on.
+  // uint64_t elements, not char: a FixedArray's destructor visits each one in
+  // an unoptimized build.
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
   std::vector<std::string> names;
   while (true) {
@@ -703,14 +704,13 @@ absl::StatusOr<std::vector<std::string>> ReadDirNames(
         ssize_t nbytes,
         BackingGetdents64(dir_fd, buf.data(), buf.size() * sizeof(uint64_t)));
     if (nbytes == 0) return names;
-    const char *base = reinterpret_cast<const char *>(buf.data());
-    for (ssize_t offset = 0; offset < nbytes;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(base + offset);
-      std::string_view name(entry->d_name);
-      if (name != "." && name != "..") names.emplace_back(name);
-      offset += entry->d_reclen;
-    }
+    // A record that does not fit fails the listing: the names before it are
+    // not all of them, and a listing recorded without the rest would make
+    // them absent.
+    RETURN_IF_ERROR(ForEachDirentName(
+        SpanOf(reinterpret_cast<const char *>(buf.data()),
+               static_cast<size_t>(nbytes)),
+        [&](std::string_view name) { names.emplace_back(name); }));
   }
 }
 

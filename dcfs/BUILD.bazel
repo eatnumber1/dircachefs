@@ -2290,6 +2290,8 @@ DIR_CACHE_FS_TEST_DEPS = [
 SETFSUID = "_ZN4dcfs8syscalls8setfsuidEj"
 SETFSGID = "_ZN4dcfs8syscalls8setfsgidEj"
 SETGROUPS = "_ZN4dcfs8syscalls9setgroupsENSt3__14spanIKjLm18446744073709551615EEE"
+# dcfs::BackingGetdents64(const FileDescriptor &, void *, size_t), mangled.
+GETDENTS64 = "_ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm"
 
 DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=name_to_handle_at",
@@ -2318,6 +2320,7 @@ DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=" + SETGROUPS,
     "-Wl,--wrap=" + SETFSUID,
     "-Wl,--wrap=" + SETFSGID,
+    "-Wl,--wrap=" + GETDENTS64,
 ] + [
     # Step 26.2: the backstop under the invariant checks' hooks (see
     # NoTransactionAt in dir_cache_fs_test.cc).
@@ -3574,6 +3577,7 @@ cc_library(
     hdrs = ["backing.h"],
     deps = [
       ":capability_set",
+      ":dirents",
       ":interruption_point",
       ":kernel_release",
       ":protocol_events",
