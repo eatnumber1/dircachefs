@@ -1,0 +1,45 @@
+# docs/style.md 1.2 (rule-hash-table-choice), russ, 2026-12-22: "No, follow
+# Abseil's rule, not what I said", the rule of Abseil's container guide
+# (https://abseil.io/docs/cpp/guides/container): "Use absl::flat_hash_map most
+# of the time"; "If pointer stability of values (but not keys) is needed, use
+# absl::flat_hash_map<Key, std::unique_ptr<Value>>"; "Use absl::node_hash_map
+# or absl::node_hash_set when pointer stability of both keys and values is
+# required (rare)".
+# An address of an element of a table that moves its elements (absl::flat_hash_*
+# and absl::btree_*: an insertion rehashes or splits and moves them) that is
+# KEPT is a fault waiting for the next insertion: `&map[k]`, `&map.at(k)`,
+# `&*it`, `&it->second` (or `&it->second.member`, or std::addressof of one),
+#  - stored in a member (`this->p_ = ...`, a member initializer, a default
+#    member initializer) or put in a member container (`members_.push_back`,
+#    `members_[k] = ...`); and
+#  - a reference member bound to the element itself.
+# Not reported: returning such an address (a lookup function: its caller uses
+# it at once, MountFds::Get), using it in the statement or the block, and
+# copying a pointer the table holds (map<K, V*>: the object lives elsewhere,
+# whoever owns it, so nothing is the address of an element). Not seen: an
+# address a caller keeps after a return, one that goes stale within a function
+# (kept in a local across an insertion), a reference or a pointer made by a
+# range-for or a structured binding, and a pointer held by a local struct that
+# is itself kept.
+# A test finds such a fault only in a sanitizer build: with AddressSanitizer
+# (or MemorySanitizer) Abseil's ShouldRehashForBugDetection moves even a small
+# flat_hash table on an insertion. Not every hash table test runs there: the
+# targets that link Clang's libraries (NOT_SANITIZER_COMPATIBLE in
+# test/qemu/host_only.bzl, the tools/fuse_extract tests) are skipped in the
+# sanitizer builds, and the plain build never moves a small table, so this
+# matcher finds the fault without a test.
+let movedTable cxxRecordDecl(isSameOrDerivedFrom(hasAnyName("::absl::flat_hash_map", "::absl::flat_hash_set", "::absl::btree_map", "::absl::btree_set", "::absl::btree_multimap", "::absl::btree_multiset")))
+let movedTableExpr expr(anyOf(hasType(hasCanonicalType(hasDeclaration(movedTable))), hasType(hasCanonicalType(pointerType(pointee(hasCanonicalType(hasDeclaration(movedTable))))))))
+let movedIterator cxxRecordDecl(anyOf(hasName("::absl::container_internal::btree_iterator"), allOf(hasAnyName("iterator", "const_iterator"), hasDeclContext(classTemplateSpecializationDecl(hasName("::absl::container_internal::raw_hash_set"), hasTemplateArgument(0, refersToType(hasDeclaration(namedDecl(hasAnyName("::absl::container_internal::FlatHashMapPolicy", "::absl::container_internal::FlatHashSetPolicy"))))))))))
+let movedIteratorExpr expr(hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(movedIterator)))))
+let movedElement ignoringParenImpCasts(expr(anyOf(cxxOperatorCallExpr(hasOverloadedOperatorName("[]"), hasArgument(0, ignoringParenImpCasts(movedTableExpr))), cxxMemberCallExpr(callee(cxxMethodDecl(hasName("at"))), on(ignoringParenImpCasts(movedTableExpr))), cxxOperatorCallExpr(hasOverloadedOperatorName("*"), argumentCountIs(1), hasArgument(0, ignoringParenImpCasts(movedIteratorExpr))), memberExpr(hasObjectExpression(ignoringParenImpCasts(cxxOperatorCallExpr(hasOverloadedOperatorName("->"), hasArgument(0, ignoringParenImpCasts(movedIteratorExpr)))))))))
+let movedPart anyOf(movedElement, memberExpr(unless(isArrow()), hasObjectExpression(movedElement)))
+let movedAddress expr(anyOf(unaryOperator(hasOperatorName("&"), hasUnaryOperand(movedPart)), callExpr(callee(functionDecl(hasName("::std::addressof"))), hasArgument(0, movedPart))))
+let ownMember memberExpr(hasObjectExpression(ignoringImpCasts(cxxThisExpr())))
+let ownMemberOrElement ignoringParenImpCasts(expr(anyOf(ownMember, cxxOperatorCallExpr(hasArgument(0, ignoringParenImpCasts(ownMember))))))
+let containerAdd hasAnyName("push_back", "emplace_back", "push_front", "emplace_front", "insert", "emplace", "try_emplace", "insert_or_assign")
+match cxxConstructorDecl(ours, forEachConstructorInitializer(cxxCtorInitializer(forField(fieldDecl()), withInitializer(ignoringParenImpCasts(expr(movedAddress).bind("kept_element_address"))))))
+match cxxConstructorDecl(ours, forEachConstructorInitializer(cxxCtorInitializer(forField(hasType(referenceType())), withInitializer(expr(movedElement).bind("kept_element_address")))))
+match fieldDecl(ours, hasInClassInitializer(ignoringParenImpCasts(expr(movedAddress).bind("kept_element_address"))))
+match binaryOperator(ours, isAssignmentOperator(), hasLHS(ownMemberOrElement), hasRHS(ignoringParenImpCasts(expr(movedAddress).bind("kept_element_address"))))
+match cxxMemberCallExpr(ours, callee(cxxMethodDecl(containerAdd)), on(ownMemberOrElement), hasAnyArgument(anyOf(ignoringParenImpCasts(expr(movedAddress).bind("kept_element_address")), hasDescendant(expr(movedAddress).bind("kept_element_address")))))

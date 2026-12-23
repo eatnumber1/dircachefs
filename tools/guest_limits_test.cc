@@ -120,6 +120,14 @@ TEST(GuestLimitsTest, ARowOfNoTestIsReportedOfBothLists) {
   EXPECT_THAT(problems[1], testing::HasSubstr("//a:new_test is in UNMEASURED"));
 }
 
+TEST(GuestLimitsTest, ARuleReadTwiceKeepsTheFirst) {
+  EXPECT_THAT(Problems(ReadTable(kBzl), dcfs::ReadGuestGraph(absl::StrCat(
+                                            Rule("//a:fast_test", "short"),
+                                            Rule("//a:fast_test", "eternal"),
+                                            Rule("//a:new_test", "eternal")))),
+              IsEmpty());
+}
+
 TEST(GuestLimitsTest, ATestThatTakesAnotherClassIsReported) {
   std::vector<std::string> problems = Problems(
       ReadTable(kBzl),

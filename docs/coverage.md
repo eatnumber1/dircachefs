@@ -299,6 +299,8 @@ add its row here.
 | `tools/gated_files_main.cc` | `args.workspace = Env(environment, "BUILD_WORKSPACE_DIRECTORY");` | the glue of gated_files_tool: no test runs the binary without --workspace; gated_files_test covers the library it calls |
 | `tools/style_matchers/switch_exhaustive_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/switch_exhaustive_good.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/kept_element_address_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/kept_element_address_good.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 
 ## Known coverage artifacts
 

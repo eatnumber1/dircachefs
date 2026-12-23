@@ -22,7 +22,6 @@
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
-#include "absl/container/node_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -1230,11 +1229,13 @@ class Engine {
   // null for a symbol that is a static function's in some unit, where a
   // reference by a label means that one and in another unit does not.
   absl::btree_map<std::string, const FunctionDecl *> definitions_;
-  // Node-based: FactsOf, NamesOf and WayFrom hand out references that later
+  // Owned apart: FactsOf, NamesOf and WayFrom hand out references that later
   // inserts keep.
-  absl::node_hash_map<const FunctionDecl *, Facts> facts_;
-  absl::node_hash_map<const FunctionDecl *, Names> names_;
-  absl::node_hash_map<const clang::RecordDecl *, std::optional<Way>> ways_;
+  absl::flat_hash_map<const FunctionDecl *, std::unique_ptr<Facts>> facts_;
+  absl::flat_hash_map<const FunctionDecl *, std::unique_ptr<Names>> names_;
+  absl::flat_hash_map<const clang::RecordDecl *,
+                      std::unique_ptr<std::optional<Way>>>
+      ways_;
   // What each callee gave from each shape it was run from (O13), and the runs
   // the last one asked for and did not find.
   absl::btree_map<CalleeRun, FlowResult> runs_;
@@ -1306,9 +1307,9 @@ const FunctionDecl *Engine::Definition(const FunctionDecl *f) const {
 const Facts &Engine::FactsOf(const FunctionDecl *f) {
   auto it = facts_.find(f);
   if (it == facts_.end()) {
-    it = facts_.emplace(f, FactsOfFunction(f)).first;
+    it = facts_.emplace(f, std::make_unique<Facts>(FactsOfFunction(f))).first;
   }
-  return it->second;
+  return *it->second;
 }
 
 const Summary &Engine::SummaryFor(Key key) {
@@ -1337,9 +1338,9 @@ const std::optional<Way> &Engine::WayFrom(clang::QualType type) {
   auto [it, fresh] =
       ways_.try_emplace(type.getCanonicalType()->getAsRecordDecl());
   if (fresh) {
-    it->second = FindWay(type);
+    it->second = std::make_unique<std::optional<Way>>(FindWay(type));
   }
-  return it->second;
+  return *it->second;
 }
 
 // Whether `type` points to a carrier: a struct fuse_args, or a struct that
@@ -1692,10 +1693,11 @@ std::optional<int64_t> Engine::SizeGiven(const Expr *e, const FunctionDecl *f) {
 // initialised from.
 const Names &Engine::NamesOf(const FunctionDecl *f) {
   auto [it, fresh] = names_.try_emplace(f);
-  Names &names = it->second;
   if (!fresh) {
-    return names;
+    return *it->second;
   }
+  it->second = std::make_unique<Names>();
+  Names &names = *it->second;
   for (const VarDecl *var : FactsOf(f).nodes.vars) {
     if (std::optional<Way> way = SubjectWay(var, f)) {
       names.emplace(var, Name{.subject = var, .way = *std::move(way)});

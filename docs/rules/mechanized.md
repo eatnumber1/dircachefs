@@ -40,6 +40,7 @@
 | [Formatting is enforced and is Google's](/docs/rules/style/formatting-enforced.md) | `//tools:format_test` |
 | [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized` |
 | [Every guest script is used](/docs/rules/style/guest-scripts-used.md) | `repo_shape:guest_scripts_used` |
+| [Which hash table, and no kept address of a moving element](/docs/rules/style/hash-table-choice.md) | `style_matcher:kept_element_address`, `repo_shape:node_hash_without_reason` |
 | [Include blocks](/docs/rules/style/include-blocks.md) | `//tools:format_test` |
 | [Locals are non-const by default](/docs/rules/style/locals-non-const.md) | `style_matcher:const_local_value` |
 | [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md) | `//tools/diff_coverage:diff_coverage_test`, `//tools:coverage_gate_self_check_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <regex>
 #include <string>
@@ -90,7 +91,7 @@ class GraphReader {
     } else if (rule_ != nullptr && absl::StartsWith(line, "<rule-input ")) {
       rule_->inputs.push_back(Attribute(line, " name"));
     } else if (line == "</rule>") {
-      rule_ = nullptr;
+      EndRule();
     } else if (rule_ != nullptr && !ReadScope(line)) {
       ReadAttribute(line);
     }
@@ -101,16 +102,23 @@ class GraphReader {
 
  private:
   void StartRule(std::string_view line) {
-    // The same rule in two graphs (their deps overlap) is read once.
+    // The same rule in two graphs (their deps overlap) is read once: the
+    // first is kept.
     std::string name = Attribute(line, " name");
-    if (rules_.contains(name)) {
-      duplicate_ = GuestRule();
-      rule_ = &duplicate_;
-      return;
-    }
-    rule_ = &rules_[name];
+    // The rule is read into current_ and moved into the table at its end:
+    // an address of an element of a btree_map is not kept.
+    current_ = GuestRule();
+    rule_ = &current_;
     rule_->name = name;
     rule_->kind = Attribute(line, "class");
+  }
+
+  // A rule that is in the table already is dropped (rules_.emplace keeps the
+  // first).
+  void EndRule() {
+    std::string name = current_.name;
+    rules_.emplace(std::move(name), std::move(current_));
+    rule_ = nullptr;
   }
 
   // The lines that open or close a list or the environment, and the pairs in
@@ -186,7 +194,7 @@ class GraphReader {
 
   absl::btree_map<std::string, GuestRule> rules_;
   GuestRule *rule_ = nullptr;
-  GuestRule duplicate_;
+  GuestRule current_;
   std::string list_;
   bool in_env_ = false;
   bool key_next_ = false;
@@ -521,13 +529,13 @@ bool GuestReader::Exists(const std::string &file) {
 
 const std::vector<std::string> &GuestReader::ReadsOf(const std::string &file) {
   auto [entry, added] = reads_.try_emplace(file);
-  if (!added) return entry->second;
+  if (!added) return *entry->second;
   fs::path path = GuestPathOf(file, root_);
   // A file that can't be read reads no switch.
-  entry->second =
+  entry->second = std::make_unique<std::vector<std::string>>(
       ReadsOfText(ReadFileToString(path.string()).value_or(""), IsCxx(path),
-                  path.lexically_relative(root_).string(), switches_);
-  return entry->second;
+                  path.lexically_relative(root_).string(), switches_));
+  return *entry->second;
 }
 
 const GuestRule *GuestInitramfsOf(

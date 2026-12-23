@@ -2045,6 +2045,54 @@ def code_after_main(root, tracked=None):
     return problems
 
 
+NODE_HASH_RE = re.compile(r"\bnode_hash_(?:map|set)\s*<")
+NODE_HASH_REASON_RE = re.compile(r"\bkeys?\b", re.IGNORECASE)
+NODE_HASH_TOPS = ("dcfs/", "bench/", "tools/", "test/")
+# The fixtures of the matchers are known-bad inputs, not code that runs.
+NODE_HASH_EXEMPT = "tools/style_matchers/"
+
+
+def node_hash_without_reason(root, tracked=None):
+    """A use of absl::node_hash_map or node_hash_set says in a comment why
+    the keys must keep their address too (the container guide calls that
+    rare: when only the values must, absl::flat_hash_map<Key,
+    std::unique_ptr<Value>> does it). The comment is on the line, or is the
+    block of comment lines just above it (above the first of several
+    declarations in a row), and mentions the key."""
+    problems = []
+    for path in tracked_files(root, tracked):
+        if (not path.endswith((".cc", ".h")) or
+                not path.startswith(NODE_HASH_TOPS) or
+                path.startswith(NODE_HASH_EXEMPT)):
+            continue
+        text = read(root, path)
+        uses = {number for number, line in
+                enumerate(code_only(text).splitlines(), 1)
+                if NODE_HASH_RE.search(line)}
+        if not uses:
+            continue
+        comments = {number: (piece, alone) for number, piece, alone
+                    in comment_lines(path, text)}
+        for number in sorted(uses):
+            above = number - 1
+            while above in uses:
+                above -= 1
+            said = [comments[number][0]] if number in comments else []
+            while above in comments and comments[above][1]:
+                said.append(comments[above][0])
+                above -= 1
+            if not NODE_HASH_REASON_RE.search(" ".join(said)):
+                problems.append(problem(
+                    "%s:%d" % (path, number),
+                    "uses node_hash_map or node_hash_set with no comment "
+                    "that says why the keys must keep their address too",
+                    "use absl::flat_hash_map<Key, std::unique_ptr<Value>> "
+                    "if only the values must keep theirs, or say in a "
+                    "comment above why the keys must stay put as well",
+                    "docs/rules/style/hash-table-choice.md"))
+    return problems
+
+
 UNSAFE_BUFFER_PRAGMA_RE = re.compile(r"^\s*#\s*pragma\s+clang\s+unsafe_buffer_usage\b")
 SPAN_OF_HEADER = "dcfs/span_of.h"
 
@@ -6615,7 +6663,8 @@ CHECKS = (
     no_alpine_labels, waiting_loops,
     rule_indexes_stale, refusal_clause,
     fail_takes_refusals, repository_rules_reproducible,
-    unsafe_buffer_pragma, warning_suppressions, code_after_main)
+    unsafe_buffer_pragma, warning_suppressions, code_after_main,
+    node_hash_without_reason)
 
 
 def all_problems(root):

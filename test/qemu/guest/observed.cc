@@ -264,22 +264,23 @@ class TableParser {
 
  private:
   absl::Status Kernel(std::string next) {
-    if (block_ != nullptr && next == release_) {
+    if (in_block_ && next == release_) {
       return absl::InvalidArgumentError(
           absl::StrCat("kernel ", next, " twice"));
     }
-    if (block_ != nullptr && next < release_) {
+    if (in_block_ && next < release_) {
       return absl::InvalidArgumentError(
           absl::StrCat("kernel ", next, " is not in sorted order"));
     }
     release_ = std::move(next);
-    block_ = &table_[release_];
+    table_.try_emplace(release_);
+    in_block_ = true;
     previous_key_.clear();
     return absl::OkStatus();
   }
 
   absl::Status Key(std::string key) {
-    if (block_ == nullptr) {
+    if (!in_block_) {
       return absl::InvalidArgumentError(
           absl::StrCat("a key before the first kernel line: ", key));
     }
@@ -292,13 +293,13 @@ class TableParser {
           absl::StrCat("the key `", key, "` of kernel ", release_,
                        " is not in sorted order"));
     }
-    block_->insert(key);
+    table_[release_].insert(key);
     previous_key_ = std::move(key);
     return absl::OkStatus();
   }
 
   ShapeTable table_;
-  ShapeSet *block_ = nullptr;
+  bool in_block_ = false;
   std::string release_;
   std::string previous_key_;
 };

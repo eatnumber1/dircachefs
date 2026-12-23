@@ -5320,6 +5320,9 @@ MUTATIONS = {
     "code_after_main": lambda root: write(
         root, "tools/late_test.py",
         'if __name__ == "__main__":\n    main()\n\n\nclass T:\n    pass\n'),
+    "node_hash_without_reason": lambda root: write(
+        root, "tools/node.cc",
+        "absl::node_hash_map<int, int> by_id;\n"),
     "unsafe_buffer_pragma": lambda root: write(
         root, "dcfs/pragma.cc", "#pragma clang unsafe_buffer_usage begin\n"),
     "kernel_citation_form": lambda root: write(
@@ -7657,6 +7660,69 @@ class CodeAfterMainTest(unittest.TestCase):
         for text in ("class T:\n    pass\n\n\n" + self.BLOCK,
                      self.BLOCK + "# a comment\n", "x = 1\n", ""):
             self.assertEqual([], self.problems(text), text)
+
+
+class NodeHashWithoutReasonTest(unittest.TestCase):
+    """A node_hash_map or node_hash_set says why the keys must stay put too
+    (docs/rules/style/hash-table-choice.md)."""
+
+    def problems(self, text, path="tools/x.cc"):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, path, text)
+            return repo_shape.node_hash_without_reason(root, tracked=[path])
+
+    def test_a_use_with_no_comment_is_reported(self):
+        found = self.problems("#include \"absl/container/node_hash_map.h\"\n"
+                              "\nabsl::node_hash_map<int, int> by_id;\n")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("tools/x.cc:3", found[0])
+        self.assertIn("flat_hash_map<Key, std::unique_ptr<Value>>", found[0])
+
+    def test_a_comment_that_names_only_the_values_is_reported(self):
+        self.assertEqual(1, len(self.problems(
+            "// A node map: Get returns a reference to a value.\n"
+            "absl::node_hash_set<int> ids;\n")))
+
+    def test_a_comment_above_or_on_the_line_that_names_the_keys_is_right(self):
+        self.assertEqual([], self.problems(
+            "// The keys stay put too: a view of each is held.\n"
+            "absl::node_hash_map<std::string, int> a;\n"))
+        self.assertEqual([], self.problems(
+            "absl::node_hash_map<int, int> b;  // keys are viewed\n"))
+        self.assertEqual([], self.problems(
+            "/* A key is\n   kept by address. */\n"
+            "absl::node_hash_set<int> c;\n"))
+
+    def test_one_comment_covers_the_declarations_that_follow_it(self):
+        self.assertEqual([], self.problems(
+            "// Each key is viewed by the others.\n"
+            "absl::node_hash_map<int, int> a;\n"
+            "absl::node_hash_map<int, int> b;\n"))
+        found = self.problems(
+            "// Each key is viewed by the others.\n"
+            "absl::node_hash_map<int, int> a;\n"
+            "int x;\n"
+            "absl::node_hash_map<int, int> b;\n")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("tools/x.cc:4", found[0])
+
+    def test_a_comment_after_code_is_not_the_block_above(self):
+        found = self.problems(
+            "int x;  // the key\n"
+            "absl::node_hash_map<int, int> a;\n")
+        self.assertEqual(1, len(found), found)
+
+    def test_a_name_in_a_comment_a_string_or_another_tree_is_not_a_use(self):
+        self.assertEqual([], self.problems(
+            "// absl::node_hash_map<int, int> is not used\n"
+            "const char *s = \"absl::node_hash_set<int>\";\n"))
+        self.assertEqual([], self.problems(
+            "absl::node_hash_map<int, int> a;\n",
+            path="tools/style_matchers/x_bad.cc"))
+        self.assertEqual([], self.problems(
+            "absl::node_hash_map<int, int> a;\n", path="other/x.cc"))
+        self.assertEqual([], self.problems(
+            "absl::node_hash_map<int, int> a;\n", path="tools/x.py"))
 
 
 class UnsafeBufferPragmaTest(unittest.TestCase):

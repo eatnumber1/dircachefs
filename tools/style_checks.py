@@ -114,6 +114,7 @@ MATCHER_RULES = (
     "function_names",
     "happy_path_nested",
     "iterator_pair_algorithm",
+    "kept_element_address",
     "nested_dcfs_namespace",
     "pointer_without_nullability",
     "raw_fd_access",
@@ -585,6 +586,15 @@ def format_line(key, count):
 # What to do about a finding of a matcher, and the rule file that says why:
 # {matcher: (fix, rule file)}. A matcher not here is read in its query file.
 MATCHER_FIXES = {
+    "kept_element_address": (
+        "a flat_hash_* or btree_* table moves its elements on an insertion, "
+        "so keep no address of one. Use absl::flat_hash_map most of the "
+        "time and look the element up again; if the value must keep its "
+        "address (not the key), use absl::flat_hash_map<Key, "
+        "std::unique_ptr<Value>>; absl::node_hash_map or node_hash_set only "
+        "when the key must keep its address too (rare), with a comment "
+        "that says why",
+        "docs/rules/style/hash-table-choice.md"),
     "switch_exhaustive": (
         "an enum of ours: name every enumerator and write no default (-Wswitch "
         "then refuses a case that is missing); anything else (an enum of "

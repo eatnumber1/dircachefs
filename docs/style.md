@@ -477,6 +477,9 @@ use it as design guidance rather than firm rules."
   hand.
 - A switch over an enum of ours names every enumerator and has no `default`; a
   switch over anything else (Linux, libc, Abseil, an integer) has one. [details](/docs/rules/style/exhaustive-switches.md)
+- Keep no address of an element of a `flat_hash_*` or `btree_*` table: it
+  moves. Use `absl::flat_hash_map` mostly; `node_hash_*` only for stable keys
+  too, with a comment saying why. [details](/docs/rules/style/hash-table-choice.md)
 - `TODO(topic): ...` names what the work waits for (4 uses, all
   `TODO(coroutines)`).
 - **`ReadOne` is for unique lookups only** (`metadata_cache.cc`): a primary

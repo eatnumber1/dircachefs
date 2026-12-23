@@ -6,6 +6,7 @@
 #define TOOLS_GUEST_TEST_GRAPH_H_
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,7 +15,6 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
-#include "absl/container/node_hash_map.h"
 
 namespace dcfs {
 
@@ -119,8 +119,10 @@ class GuestReader {
  private:
   std::filesystem::path root_;
   std::vector<GuestSwitch> switches_;
-  // By label. A node map: ReadsOf returns a reference to a value.
-  absl::node_hash_map<std::string, std::vector<std::string>> reads_;
+  // By label. The vectors are owned apart: ReadsOf returns a reference to one,
+  // which an insertion into the table does not move.
+  absl::flat_hash_map<std::string, std::unique_ptr<std::vector<std::string>>>
+      reads_;
   absl::flat_hash_map<std::string, bool> exists_;
 };
 
