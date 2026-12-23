@@ -47,3 +47,24 @@ int NoDefaultOnWiderInteger(uint64_t number) {
   }
   return 0;
 }
+
+// An enum of ours and an integer, each behind an alias.
+using ColorAlias = Color;
+using Number = int;
+
+int DefaultOnAliasedOurs(ColorAlias color) {
+  switch (color) {
+    case Color::kRed:
+      return 1;
+    default:  // HIT
+      return 2;
+  }
+}
+
+int NoDefaultOnAliasedInteger(Number number) {
+  switch (number) {  // HIT
+    case 1:
+      return 1;
+  }
+  return 0;
+}

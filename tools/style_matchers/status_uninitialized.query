@@ -3,4 +3,4 @@
 # later. A new finding fails //tools:style_checks_test; the findings of the
 # day it was switched on are in tools/style_checks_allow.txt, which only
 # shrinks.
-match varDecl(hasLocalStorage(), unless(parmVarDecl()), hasType(cxxRecordDecl(anyOf(hasName("::absl::Status"), hasName("::absl::StatusOr")))), hasInitializer(cxxConstructExpr(argumentCountIs(0), unless(isListInitialization()))), ours).bind("status_uninitialized")
+match varDecl(hasLocalStorage(), unless(parmVarDecl()), hasType(hasCanonicalType(hasDeclaration(cxxRecordDecl(anyOf(hasName("::absl::Status"), hasName("::absl::StatusOr")))))), hasInitializer(cxxConstructExpr(argumentCountIs(0), unless(isListInitialization()))), ours).bind("status_uninitialized")

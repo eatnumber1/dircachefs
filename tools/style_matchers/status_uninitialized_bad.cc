@@ -12,3 +12,15 @@ void UninitializedStatuses() {
   count = Count();
   status.IgnoreError();
 }
+
+// A Status behind an alias is one.
+using Outcome = absl::Status;
+using Counted = absl::StatusOr<int>;
+
+void UninitializedAliases() {
+  Outcome outcome;  // HIT
+  Counted counted;  // HIT
+  outcome = Fetch();
+  counted = Count();
+  outcome.IgnoreError();
+}

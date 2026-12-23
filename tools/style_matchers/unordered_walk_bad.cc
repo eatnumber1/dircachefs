@@ -77,3 +77,29 @@ void PassedTables(absl::flat_hash_set<int> &ids,
   WalksParameter(ids, out);
   WalksAny(ids, out);
 }
+
+// A table behind an alias: at namespace scope, as a class member, behind a
+// second alias, through a pointer, and handed whole to library code.
+using AliasedTable = absl::flat_hash_map<int, int>;
+using DoubleAlias = AliasedTable;
+using AliasedSet = absl::flat_hash_set<int>;
+
+struct AliasHolder {
+  using Member = absl::flat_hash_set<int>;
+  Member members;
+  AliasedTable table;
+};
+
+void AliasWalks(AliasedTable &table, DoubleAlias &twice, AliasedSet *pointer,
+                AliasHolder &holder, std::vector<int> &out,
+                std::string &text) {
+  for (const auto &[key, value] : table) out.push_back(key);  // HIT
+  for (const auto &[key, value] : twice) out.push_back(key);  // HIT
+  for (int id : holder.members) out.push_back(id);  // HIT
+  for (const auto &[key, value] : holder.table) out.push_back(key);  // HIT
+  out.assign(pointer->begin(), pointer->end());  // HIT
+  text = absl::StrJoin(*pointer, ", ");  // HIT
+  std::ranges::for_each(twice, [&](const auto &entry) {  // HIT
+    out.push_back(entry.first);
+  });
+}

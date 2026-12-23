@@ -12,4 +12,4 @@
 # friend class R;`): clang-query has no matcher for the file of their first
 # declaration. repo_shape's no_testonly_friends judges those two by name
 # (tools/repo_shape.py).
-match friendDecl(anyOf(hasType(hasDeclaration(namedDecl(isExpansionInFileMatching("(^|/)(testonly|test)/|_test[.](cc|h)$")))), has(cxxMethodDecl(ofClass(cxxRecordDecl(isExpansionInFileMatching("(^|/)(testonly|test)/|_test[.](cc|h)$")))))), ours, unless(isExpansionInFileMatching("(^|/)(testonly|test)/|_test[.](cc|h)$"))).bind("friend_of_testonly")
+match friendDecl(anyOf(hasType(hasCanonicalType(hasDeclaration(namedDecl(isExpansionInFileMatching("(^|/)(testonly|test)/|_test[.](cc|h)$"))))), has(cxxMethodDecl(ofClass(cxxRecordDecl(isExpansionInFileMatching("(^|/)(testonly|test)/|_test[.](cc|h)$")))))), ours, unless(isExpansionInFileMatching("(^|/)(testonly|test)/|_test[.](cc|h)$"))).bind("friend_of_testonly")
