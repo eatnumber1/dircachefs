@@ -4450,7 +4450,10 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
         self.assertEqual((1, [
             "dcfs/untracked.cc: has no SPDX-License-Identifier on line 1 "
             "(line 2 after a shebang); fix: add the header, as "
-            "docs/licenses.md (step 7.8) says; see "
+            "docs/licenses.md (step 7.8) says: ours is "
+            "PolyForm-Noncommercial-1.0.0, and code imported from "
+            "elsewhere keeps its original licence, with a row in "
+            "tools/third_party_files.txt; see "
             "docs/rules/licenses/spdx-licenses.md"]),
                          (code, out.splitlines()))
 

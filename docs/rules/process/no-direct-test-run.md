@@ -14,6 +14,13 @@ index_order: 158
 index_text: Run a test only through Bazel (`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a `*_test.py`, `*_test.sh` or test binary directly, nor `pytest` or `python3 -m unittest`; `tools/agents/bash_guard.py` refuses it (Main's ruling in F796, 2026-11-07).
 ---
 
+Run a test only through Bazel
+(`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a test
+script or binary, `pytest` or `python3 -m unittest` directly; bash_guard refuses
+it.
+
+<!-- background -->
+
 **No direct test run** (Main's ruling of 2026-11-07 in
 [F796](/docs/plan/followups/F796.tsv), on the stray row `api_credit_test` wrote to
 the real `~/.cache/dcfs` ledger): a Bash or Monitor command that runs a test

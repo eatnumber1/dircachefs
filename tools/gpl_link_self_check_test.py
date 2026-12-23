@@ -147,6 +147,14 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         problems = "\n".join(gpl_link.walk([label], self.decl, self.exempt))
         self.assertIn(label, problems)
         self.assertIn("declare it", problems)
+        self.assertIn("see docs/rules/licenses/gpl-no-linking.md", problems)
+
+    def test_a_forbidden_licence_says_to_drop_the_dependency(self):
+        label = "@@r+//:lib"
+        problems = "\n".join(gpl_link.walk(
+            [label], {"@@r+//:lib": "GPL-2.0-only"}, {}))
+        self.assertIn("fix: drop the dependency", problems)
+        self.assertIn("see docs/rules/licenses/gpl-no-linking.md", problems)
 
     def test_exempt_labels_are_skipped(self):
         labels = ["@@bazel_tools//tools/cpp:compiler", "@@platforms//os:linux"]

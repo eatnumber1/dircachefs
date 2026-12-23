@@ -13,6 +13,11 @@ index_order: 710
 index_with: no-test-only-things
 ---
 
+No production class declares a `friend` of anything in a `testonly` namespace;
+expose what a test or check reads as a feature of the class (a view, a fake).
+
+<!-- background -->
+
 **No test peers** (russ, 2026-10-09: "A test peer allows test code to
 reach into the private internals of a class. Don't do that."): no
 production class declares a `friend` of anything in a `testonly`

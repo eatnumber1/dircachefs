@@ -1,7 +1,7 @@
 ---
 id: rule-test-first
 kind: local
-mechanized: [//tools:history_gate_test]
+mechanized: none
 audience: [author, style-review, correctness]
 strength: rule
 purpose: russ, 2026-12-22: "This is general test-driven development. Furthermore, a test provides guidance for an AI that's embarking on a potentially complicated feature to stay on track."
@@ -15,6 +15,13 @@ index: tests
 index_order: 10
 index_text: Test first: write the test, show it failing on the current code, then fix; never weaken a test to make it pass.
 ---
+
+Test first: write the test, run it on the unchanged code, quote the failure in
+the commit message, then fix. Never weaken a test to make it faster or pass.
+The one review checks that each behaviour change has a test that fails without
+it; the gate does not.
+
+<!-- background -->
 
 **Test first.** Write the test, run it on the unchanged code, quote the
 failure in the commit message, then fix. Never weaken a test to make it

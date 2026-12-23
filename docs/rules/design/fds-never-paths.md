@@ -1,7 +1,7 @@
 ---
 id: rule-fds-never-paths
 kind: local
-mechanized: [repo_shape:fds_never_paths, //test/qemu:fds_never_paths_test]
+mechanized: none
 audience: [author, correctness]
 strength: rule
 section: fds-never-paths
@@ -12,6 +12,16 @@ index: code
 index_order: 120
 index_with: no-paths-after-startup
 ---
+
+After startup the daemon holds no path strings: reach objects through held
+descriptors and stored handles (`*at` calls, `open_by_handle_at`), so that dcfs
+can be mounted over the directory it caches. A backing mount fd is a real
+directory descriptor (`O_RDONLY|O_DIRECTORY`), not `O_PATH`, which
+`open_by_handle_at` rejects with `EBADF`; where a syscall rejects `O_PATH`
+descriptors, reopen through `/proc/self/fd/N`. repo_shape:fds_never_paths and
+the qemu fds_never_paths_test refuse a path use after the mount.
+
+<!-- background -->
 
 After startup the daemon holds no path strings. This is what makes
 mounting dcfs over the directory it caches a supported configuration: once

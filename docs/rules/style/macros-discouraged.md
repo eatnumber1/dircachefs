@@ -1,7 +1,7 @@
 ---
 id: rule-macros-discouraged
 kind: local
-mechanized: [//tools:approved_macros_test, repo_shape:scan_covers_cxx]
+mechanized: none
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -13,6 +13,13 @@ index_order: 150
 index_with: std-optional-string-view
 index_label: macros are discouraged; a new one needs russ's approval (russ, 2026-10-19)
 ---
+
+Macros are discouraged: use `constexpr`, a function or a template where one
+can express it, and report a new macro to russ for approval instead of adding
+it to `tools/approved_macros.txt`. //tools:approved_macros_test refuses an
+unlisted macro.
+
+<!-- background -->
 
 **Macros are discouraged** (Google's guide says the same; russ, 2026-10-19:
 "maybe I spoke too strongly. I'm not looking to fully ban all propositions of

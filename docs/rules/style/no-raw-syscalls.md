@@ -13,6 +13,12 @@ index_order: 160
 index_text: No raw syscalls anywhere (russ, 2026-10-07: a firm rule); one thin wrapper per syscall, named for its manpage.
 ---
 
+No raw syscalls anywhere: call the `syscalls::` wrappers (`dcfs/syscalls.h`,
+`Backing*` for the backing filesystem), no `std::filesystem` or file stream; add
+a missing wrapper, do not work around it.
+
+<!-- background -->
+
 **No raw syscalls anywhere** (russ, 2026-10-07: a firm rule). Syscalls go
 through `dcfs/syscalls.h` (and, for the backing filesystem, its `Backing*`
 twins in `dcfs/backing_syscalls.h`), where the failure is handled and

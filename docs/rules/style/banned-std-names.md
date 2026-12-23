@@ -14,6 +14,14 @@ index_with: pointer-nullability
 index_note: (russ, 2026-10-10)
 ---
 
+No `std::function`, `std::unordered_*` or `std::chrono`; use Abseil's:
+`flat_hash_map`/`set`, with `std::unique_ptr<V>` values if they must keep
+their address, `node_hash_*` only if keys must too.
+
+<!-- background -->
+
+Which table when: Abseil's container guide (russ, 2026-12-22: "follow Abseil's rule, not what I said"), https://abseil.io/docs/cpp/guides/container.
+
 **Banned: `std::function`, `std::unordered_map`/`std::unordered_set`,
 `std::chrono`** (russ, 2026-10-10: "These classes / functions are
 banned. Abseil's versions are always better."). In their place:

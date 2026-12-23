@@ -13,6 +13,12 @@ index_order: 120
 index_with: never-lower-coverage
 ---
 
+Never lower `dcfs/coverage_baseline.txt`; a raise merges only with a commit
+line `Coverage-run: lines X branches Y (CI run ID or URL)` that cites a run
+with those values, to two decimals.
+
+<!-- background -->
+
 Coverage baseline (russ, 2026-10-08, 2026-10-11): the gate fails on drops
 only; a rise prints the suggested bump. **Never lower the coverage baseline**
 (russ, 2026-10-11: "You must not lower the coverage baseline. That's why it

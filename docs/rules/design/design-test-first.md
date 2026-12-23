@@ -1,7 +1,7 @@
 ---
 id: rule-design-test-first
 kind: local
-mechanized: [//tools:history_gate_test]
+mechanized: none
 audience: [author]
 strength: rule
 purpose: The same bug cannot come back unnoticed, and it is test-driven development (russ, 2026-12-22: "Yes to your guess, also TDD.").
@@ -15,6 +15,13 @@ index: tests
 index_order: 20
 index_with: test-first
 ---
+
+Every bug found (by audit, review or test failure) gets a regression test first,
+shown to fail on the unfixed code, then the fix; where the bug cannot be
+reproduced deterministically, write the closest honest test and state its
+limits. The one review checks this; no check does.
+
+<!-- background -->
 
 Every bug found (by audits, review or test failures) gets a regression
 test first, shown to fail on the unfixed code, then the fix (amendment 19).

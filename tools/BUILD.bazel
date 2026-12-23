@@ -2640,6 +2640,7 @@ py_test(
     data = [
         "style_checks_allow.txt",
         "//:.clang-tidy",
+        "//:rule_files",
         "//tools/style_matchers:fixture_sources",
         "//tools/style_matchers:matcher_findings",
         "//tools/style_matchers:tidy_findings",
@@ -4614,6 +4615,7 @@ TREE_CHECKS = [
     "//tools/sbom:sbom_test",
     "//tools:shipped_deps_self_check_test",
     "//tools:shipped_deps_test",
+    "//tools:style_check_test",
     "//tools:style_checks_test",
     "//tools:test_needs_test",
     "//tools:test_scope_test",

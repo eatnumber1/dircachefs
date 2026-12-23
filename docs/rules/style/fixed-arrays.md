@@ -14,6 +14,11 @@ index_with: std-optional-string-view
 index_label: `absl::FixedArray`, not `std::vector`, for a buffer sized once (russ, 2026-10-10)
 ---
 
+A buffer whose size is known when it is made and never changes is an
+`absl::FixedArray`, not `std::vector<T> v(n)` or `std::string(n, '\0')`.
+
+<!-- background -->
+
 **`absl::FixedArray`, not `std::vector`, for a buffer whose size is known
 when it is made** (russ, 2026-10-10). A `std::vector<T> v(n)` that is
 never pushed to or resized says the wrong thing: it advertises growth

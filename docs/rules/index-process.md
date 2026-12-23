@@ -21,17 +21,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
   lanes 35-200"; Main reads that as russ trusting them in person, row F1105).
   [process](/docs/rules/process/numbered-trusted-lanes.md)
-- A direct commit to main is still made on a branch in the lane of the agent
-  doing the work, and only its merge reaches the main checkout, which is never
-  left dirty (Main, message 704, under lane clones; russ's permission,
-  2026-11-18: "they have my permission to skip all our normal tooling and commit
-  directly to main"); that merge is a fast-forward, git merge --ff-only (row
-  F1117). [process](/docs/rules/process/main-checkout-never-dirty.md)
-- Main moves only over a range whose affected tests, the readers of its files
-  through the test graph, pass at the tip (russ, 2026-10-24: "Don't eyeball the
-  test failures. Rule: If the main branch is broken, merges block on it getting
-  fixed."; amended 2026-10-27).
-  [process](/docs/rules/process/broken-main-blocks-merges.md)
 - A non-reproducible failure is cleared as green only after changes that make it
   more debuggable or observable (russ, 2026-10-30).
   [process](/docs/rules/process/nonreproducible-failure-ratchet.md)
@@ -49,17 +38,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   never be used again, once no build or run uses it; russ advised against
   cleaning a live lane's (russ, 2026-10-25).
   [process](/docs/rules/process/bazel-output-bases.md)
-- Run a test only through Bazel
-  (`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a
-  `*_test.py`, `*_test.sh` or test binary directly, nor `pytest` or
-  `python3 -m unittest`; `tools/agents/bash_guard.py` refuses it (Main's ruling
-  in F796, 2026-11-07). [process](/docs/rules/process/no-direct-test-run.md)
-- Signal only a process your own agent started (the nearest agent CLI above the
-  hook, or its descendants), a run your coordinator session launched (its
-  `DCFS_DISPATCHER_STATE`, in any lane) or one whose working directory is under
-  your own lane; `tools/agents/bash_guard.py` refuses a `kill`, `pkill` or
-  `killall` of anyone else's and names the owner's lane (Main's ruling in F838,
-  2026-11-10). [process](/docs/rules/process/kill-only-your-own.md)
 - Keep build and test output out of the context window: lanes run Bazel with
   `--config=agent`, the inner loop tests only changed targets, a subagent
   returns a summary (russ, 2026-10-18: "In general both pieces of advice are to
@@ -67,16 +45,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/quiet-output.md)
 - Run Bazel with `/dev/kvm`, never pipe it through `tail`, `head` or `grep` in
   an `&&` chain, and shut down servers you started in temporary worktrees.
-  [process](/docs/rules/process/bazel-kvm.md),
-  [process](/docs/rules/process/no-pipe-bazel.md)
-- Never `bazel run --config=fast` (a test-only config) and never
-  `git reset --hard` on a tree with uncommitted changes (plan step 25.67, russ
-  approved 2026-10-20: "Yes I agree. Also adopt the other ideas ..."); a
-  PreToolUse hook on Bash, `tools/agents/bash_guard.py`, refuses these,
-  `pkill -f` and `pgrep -f` of your own command line, Bazel in the main checkout
-  from a lane agent, and the `&&` pipe above.
-  [process](/docs/rules/process/no-bazel-run-fast.md),
-  [process](/docs/rules/process/no-reset-hard-dirty.md)
+  [process](/docs/rules/process/bazel-kvm.md)
 - Sanitizer runs do not block a step (russ, 2026-10-06).
   [process](/docs/rules/process/sanitizers-do-not-block.md)
 - Before proposing to remove, widen or change a restriction, find the mechanism
@@ -90,11 +59,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/confirm-destructive.md)
 - Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (russ,
   2026-09-27). [process](/docs/rules/process/dont-modify-linux.md)
-- No polling loop in checked-in code; no `pgrep -f` or `pkill -f` of your own
-  pattern (russ, 2026-10-20: "Polling loops are only banned in checked-in code.
-  Agents may use polling loops while working on a change.").
-  [AGENTS.md](/docs/rules/agents/no-polling-loops.md),
-  [AGENTS.md](/docs/rules/agents/no-pkill-self.md)
 - A problem is reported solved only when its outcome is observed against the
   intent, not when the parts of its mechanism have merged; a mechanism not yet
   deployed is named as such (russ, 2026-10-31).

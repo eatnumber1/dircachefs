@@ -57,52 +57,15 @@ use it as design guidance rather than firm rules."
 
 ### 1.1 Enforced mechanically
 
-- **Formatting is enforced, not requested, and it is Google's, with one
-  kept deviation.** `.clang-format` is `BasedOnStyle: Google` plus
-  `PointerAlignment: Right` (with `DerivePointerAlignment: false`, which it
-  needs) and nothing else (russ, 2026-10-11: "When we do a codebase-wide
-  reformat, I want Google's format rules to apply", then "keep the
-  PointerAlignment: Right"); so pointers stay `int *p`. The pinned LLVM's
-  clang-format runs behind `bazel run //tools:format` and a `small`
-  `//tools:format_test` checks every tracked C/C++ file in `--dry-run
-  -Werror` mode; buildifier for Bazel files and shfmt/shellcheck for shell
-  (Google shell style) follow in 7.6b with their pins. The one-time
-  reformat is one commit, listed in `.git-blame-ignore-revs`, made when no
-  lane holds an unmerged code branch, since it touches most lines.
+- Format C and C++ with the repository's `.clang-format` (Google style, pointers
+  as `int *p`) by `bazel run //tools:format`; //tools:format_test refuses an
+  unformatted file. [details](/docs/rules/style/formatting-enforced.md)
 - **A mechanical reformat commit** (clang-format, shfmt) may use the `style:`
   commit prefix (section 7) and is listed in `.git-blame-ignore-revs`
   (orchestrator ruling, 2026-10-18).
-- **Structural style rules are checked by the pinned LLVM's own tools, in a
-  test of tier `small`** (25.21): `//tools:style_checks_test` runs
-  clang-tidy (`.clang-tidy`: the `google-`, `abseil-`, `bugprone-`, `cert-`,
-  `concurrency-`, `misc-`, `modernize-`, `performance-`, `portability-` and
-  `readability-` groups minus a deny-list in which every entry has a reason)
-  and clang-query (one file per rule in `tools/style_matchers/`, each
-  beginning with the style section it enforces, with a known-bad and a
-  known-good fixture that `//tools:style_matchers_test` checks) over `dcfs/`,
-  `bench/` and `tools/` with the build's own flags (`tools/style_checks.bzl`:
-  Bazel actions, cached per file). So `bazel test --config=fast //tools/...`
-  finds a violation in a diff with no one reading it. The findings that
-  existed when a check was switched on are in `tools/style_checks_allow.txt`,
-  keyed by file, function and check (never a line): a new finding fails, a
-  fixed one must be taken off the list, and the list only shrinks.
-  `pointer_without_nullability` is report-only (printed in the test log:
-  over 600 findings). Fix a finding in the code you touch; do not add
-  a line for new code. The order is: fix the code so that it satisfies the
-  check; where it cannot (the link-time fakes of `dcfs/testonly/` must have
-  external linkage), a `NOLINT`, `NOLINTNEXTLINE` or `NOLINTBEGIN` naming
-  the check in parentheses with the reason beside it, on the same line or in
-  the comment directly above (russ, 2026-10-17: it is an apology for
-  breaking the guide, and it stays at the site). A bare `NOLINT`, a wildcard
-  and a check name with no reason fail `//tools:style_checks_test`. The
-  allowlist is legacy backlog only: it shrinks and never gains a line. Every
-  BUILD file that declares C or C++ targets ends with `style_findings_here()`
-  (it reads only the targets above it); `repo_shape:style_findings_last` fails otherwise, and the packages with
-  no call are listed in `tools/repo_shape_style_uncovered.txt`, which only
-  shrinks. A package with the call is also read by the test and inside
-  `tools/style_checks.py`'s `OURS`, or listed in
-  `tools/repo_shape_style_unjudged.txt` with a followup row. The edit loop's scoped run of the same checks is
-  [`rule-quiet-output`](/docs/rules/process/quiet-output.md).
+- Fix a clang-tidy or clang-query finding (//tools:style_checks_test) in the
+  code; only where impossible, `NOLINT(check)` with the reason beside it; never
+  add a line to `tools/style_checks_allow.txt`. [details](/docs/rules/style/structural-style-checks.md)
 - **A tool or check works from the authoritative model of its input** (russ,
   2026-10-19: "If you want to come up with fewer rules that are more broad,
   that's ok too", after 25.58's macro scan matched text where clang had the
@@ -119,10 +82,9 @@ use it as design guidance rather than firm rules."
   finds missing and unused includes, both with phase 7's clang toolchain
   (F6). Until then, state each direct dep in BUILD and add no include that
   nothing uses.
-- **A POSIX macro that include-cleaner attributes to a C header is included
-  from that header.** A macro such as `WIFEXITED`, `SIGKILL` or `SEEK_SET`
-  gets `NOLINTNEXTLINE(modernize-deprecated-headers)` on its include, with the
-  reason in the comment directly above it (orchestrator ruling, 2026-10-18).
+- Include a POSIX macro (`WIFEXITED`, `SIGKILL`, `SEEK_SET`) from the C header
+  include-cleaner names, with `NOLINTNEXTLINE(modernize-deprecated-headers)` and
+  the reason in the comment above. [details](/docs/rules/style/posix-macro-includes.md)
 - **No copies of UAPI definitions.** The pinned sysroot's headers
   (`<linux/fs.h>` and the rest of trixie's linux-libc-dev, step 7.1b, and the
   headers of the -dev packages pinned into the sysroot) are the only source of a
@@ -381,146 +343,18 @@ use it as design guidance rather than firm rules."
   field or return type without a qualifier, as a report-only count until
   plan step 25.16 annotates the tree and turns it into a gate (today 0
   annotations; the report counts them).
-- **No `char *` for strings** (russ, 2026-10-11, on `openlog(const char
-  *ident, ...)` in syscalls.h): "do not use `char*` to refer to strings.
-  For owned strings, use std::string, for unowned strings, use
-  std::string_view ... At all entry points to the program (such as `argv`
-  in main), convert first from `char*` to an approved type, and at all
-  exit points (such as `write`, in syscalls.h) convert back." Owned:
-  `std::string`; unowned: `std::string_view` (in our C++20 build
-  `absl::string_view` is an alias of it, so the `std::` spelling, as 1.2
-  already says); several: `std::span<const std::string_view>` or a vector.
-  Entry points convert at once: `main` turns `argv` into a
-  `std::span<const std::string_view>` (or the vector of strings it
-  already builds) before anything else reads it; a libfuse callback turns
-  its `const char *name` into a `std::string_view` on its first line; a
-  SQLite column read becomes a `string_view`/`string` in `sqlite.cc`.
-  Exit points convert back, and a `string_view` is not NUL-terminated, so
-  the conversion is a copy: `std::string(view).c_str()` (russ: "This
-  should mostly happen (or exclusively) in syscalls.h"); the other exits
-  are the SQLite C API in `sqlite.cc`, the unix VFS's system calls
-  `sqlite_files_at.cc` gives SQLite, and `fuse_reply_*` in
-  `fuse_request.cc`. Nothing between an entry and an exit
-  holds a `char *` to a string. (`char *` as a byte buffer handed to
-  `read(2)` is not a string: a `FixedArray<char>`, 1.2.) Mechanically: the
-  clang-query matcher `tools/style_matchers/char_pointer_string.query`
-  reports a `char *` or `const char *` of any cv (also a `char **`, an
-  array of them and a direct template argument, as in `std::vector<char *>`
-  or `std::array<const char *, N>`) that is a parameter, a return type, a
-  field or a variable (local, static or global) in `dcfs/`, `bench/`,
-  `tools/` and `test/qemu/`. It does not report a `char` array, an
-  `unsigned char *`, `signed char *` or `void *` byte pointer, a nested
-  template argument, a pointer to a container, a reference to a bare
-  `char *`, the parameters of `main` itself, or what a template
-  instantiation or a macro (an absl `CHECK_*`, `RET_CHECK_EQ`) declares.
-  It exempts by file only the exits `dcfs/syscalls.cc`, `syscalls_flock.cc`,
-  `syscalls_process.cc`, `sqlite.cc`, `sqlite_files_at.cc` and
-  `fuse_request.cc`, and by file `test/qemu/waitexit_test.cc`, which calls
-  testutil's C entry points in-process, whose argv is `char *const[]` by C's
-  ABI. The headers (`syscalls*.h`, `sqlite.h`,
-  `fuse_request.h`), `backing_syscalls.{h,cc}` and the tests get no
-  exemption (russ, 2026-10-23: "backing_syscalls.cc is *not* an exit, it
-  calls syscalls:: functions"). Sites not yet converted are listed in
-  `tools/style_checks_allow.txt`, which only shrinks.
-- **Macros are discouraged** (Google's guide says the same; russ, 2026-10-19:
-  "maybe I spoke too strongly. I'm not looking to fully ban all propositions of
-  a macro. Sometimes it's a significant improvement to have one (for example,
-  ASSIGN_OR_RETURN and RETURN_IF_ERROR are significant readability
-  improvements). But they're discouraged."). A new macro is justified only by a
-  significant improvement and needs russ's approval, which also settles its
-  name: the `DCFS_` prefix Google's guide asks for by default, or a name he
-  chooses ("if I'm granting an exception I'll likely want to exercise control
-  over the name it's given, so may choose to exempt the prefix rule too").
-  Names that mirror Google-internal macros stay unprefixed (russ: "Unprefixed
-  names are allowed if they mirror Google internal names. RET_CHECK (and
-  friends like RET_CHECK_EQ), RETURN_IF_ERROR, ASSIGN_OR_RETURN, etc., all
-  mirror Google internal names."; then "All the google-internal names you just
-  listed are approved."). Header guards need no approval (russ: "Header guards
-  are all approved. You'll need a general way to exempt them from needing to
-  appear in the allowlist at all."), and `CONCAT` (dcfs/concat.h) stands on its
-  own (russ: "preprocessor concatenation is useful for many macros (maybe we
-  only have one, but it is generally useful). So maybe it should stand on its
-  own and get an exemption? I'd actually exempt it from the DCFS_ rule too and
-  just call it CONCAT"), and third-party macro names (FUSE_USE_VERSION, CHECK,
-  LOG, ...) are exempt from the rule and the prefix (russ: "Third-party macros
-  (such as FUSE_USE_VERSION, CHECK, LOG, etc.) are all exempt from the rule"):
-  the list marks them `third_party` and names the library, and the check never
-  fires on a macro defined in a third-party header. A helper used only to
-  implement an approved macro may be approved by the orchestrator (russ:
-  "Internal helpers are something you have my permission to approve on your own
-  without asking me"); any other new macro needs russ. Approving an existing
-  macro reviews it like a new one: its name must fit its current home and
-  audience, and a generally useful macro stands on its own (as `CONCAT` does)
-  rather than hiding in one user's header (russ, 2026-10-19: "Agreed"). The
-  approved macros are `tools/approved_macros.txt`, one name per line with the
-  date and who approved it, and it changes only by such a ruling. The
-  approval is enforced by a scan:
-  `//tools:approved_macros_test` reads every C++ source of `dcfs/`, `bench/`,
-  `test/qemu/` and `tools/` (not the matchers' deliberately bad fixtures) and
-  fails on a macro that is neither on the list nor a header guard (`#ifndef N`
-  then `#define N` with no body as the file's first directives, closed by the
-  file's last `#endif`), and on a list entry nothing defines. `scan_covers_cxx`
-  in `tools/repo_shape.py` keeps every package in the scan. That is the
-  approval policy, one check; `cppcoreguidelines-macro-usage` is another and
-  does not depend on it (russ: "I knew cppcoreguidelines-macro-usage only
-  covers some kinds of macros. That one likely should go un-exempted, as it's
-  calling out macros that can be implemented using other language features
-  instead ... but also I want cppcoreguidelines-macro-usage in addition, with
-  only obvious allowances (third-party macros, etc.), so likely a much smaller
-  or zero-sized allowlist."). It reports a function-like, variadic or
-  all-literal macro (not one with `#` or `##` in its body, nor a non-literal
-  constant, nor an empty one), so a macro that `constexpr`, `consteval`, a
-  function, a template or `std::source_location` can express is converted, not
-  approved. Its `AllowedRegexp` holds only the names the list gives an
-  allowance (a field naming why no other language feature can express the
-  macro); a grant does not imply one. `CheckCapsOnly` is false, without which
-  `AllowedRegexp` is not consulted at all. `readability-identifier-naming`
-  wants the `DCFS_` prefix on every macro the list does not mark `exempt` or
-  `third_party`. Both regexes in `.clang-tidy` are generated from the list by
-  `bazel run //tools:approved_macros -- --write`, and the test fails if they
-  disagree. A new macro needs russ's approval: report it instead of adding it
-  to the list.
-- **Locals are non-const by default** (russ, 2026-10-11, on `const struct
-  rlimit limit = *current;`): "no const on local scalars (unless needed).
-  Our default is non-const. Sometimes const is needed or useful to code
-  readers (for instance to improve thread-safety, or when creating a
-  reference to someone else's pointer, etc.), but our _default_ is
-  non-const." So a local value (`int n = ...`, `struct rlimit limit =
-  ...`, `std::string path = ...`) is written without `const`; `const` on a
-  local says something and the reader should find what: a reference or
-  pointer to data owned elsewhere that must not be written through
-  (`const Credentials &caller`, `const char *absl_nullable name`), a value
-  shared between threads, a `constexpr` constant, or a value whose
-  immutability a later line relies on (then say so). `misc-const-
-  correctness` stays denied in `.clang-tidy` for the same reason: it
-  wants the opposite default. Mechanically: a clang-query matcher
-  `const_local_value` (a const-qualified local of non-reference,
-  non-pointer type, excluding `constexpr`, `static`, parameters and
-  the `gtest_` variables gtest's macros declare) under 25.21's
-  aspect, with today's sites allowlisted and shrinking (25.20; 706
-  sites in 270 allowlist lines when 25.45 switched it on, tests included).
-- **Flags are defined only in a program's main file** (TotW #103 "Flags Are
-  Globals"; russ, 2026-10-11, on `IsDcfsFlagFile` claiming every file
-  under `dcfs/`: "per https://abseil.io/tips/103 flags should only live in
-  main.cc anyway. So this is overly broad."). `ABSL_FLAG` appears in
-  `dcfs/main.cc` (and a tool's or bench's own main file), nowhere else;
-  code reads configuration through parameters and structs built in
-  `main`, never `absl::GetFlag` in a library. The usage-config predicate
-  that tells Abseil's `--help` which files hold flags names exactly the
-  main file, not a directory. Mechanically: the matcher
-  `tools/style_matchers/flags_outside_main.query` (run by
-  `//tools:style_checks_test`, with fixtures in `//tools:style_matchers_test`)
-  refuses a variable of type `absl::Flag<T>` (what `ABSL_FLAG` defines and
-  `ABSL_DECLARE_FLAG` declares), a use of one and a call of `absl::GetFlag`
-  or `absl::SetFlag`, unless it is written in the main file of a translation
-  unit, and that file defines a function named `main`. A flag in a library,
-  in a header, in a file whose `main` is in a header, or in a test's own
-  source (its main is gtest_main's) is refused; no allowlist (25.20). So
-  that a library cannot become a main file by gaining one, `repo_shape.py`
-  (`library_defines_main`, over the graph of `//tools:test_graph`) refuses a
-  `.cc` source of a `cc_library` that defines `main` and names a flag; a
-  library with a `main` and no flag is allowed by design (the runner of
-  generated tests, as `gtest_main` is).
+- No `char *` for strings: `std::string` owned, `std::string_view` unowned;
+  convert at once at an entry point (`argv`, a callback) and back only at an
+  exit (`syscalls.h`, `sqlite.cc`). [details](/docs/rules/style/no-char-pointer-strings.md)
+- Macros are discouraged: use `constexpr`, a function or a template where one
+  can express it, and report a new macro to russ for approval instead of adding
+  it to `tools/approved_macros.txt`. //tools:approved_macros_test refuses an
+  unlisted macro. [details](/docs/rules/style/macros-discouraged.md)
+- Locals are non-const by default: no `const` on a local value (it stays on
+  references and pointers to data owned elsewhere, and on `constexpr`). [details](/docs/rules/style/locals-non-const.md)
+- Define and read flags (`ABSL_FLAG`, `absl::GetFlag`) only in a program's main
+  file, and pass values down as parameters: a library, a header and a test
+  source have none. [details](/docs/rules/style/flags-in-main-only.md)
 - **No function pointers or pointers to members for callables** (russ,
   2026-10-11, on `Scope`'s `void (ProtocolEvents::*begin)(...)` in
   protocol_events.h: "In general function pointers should not be used,
@@ -541,17 +375,9 @@ use it as design guidance rather than firm rules."
   for such tables. Mechanically: a clang-query matcher for function-pointer
   and member-pointer types in parameters, members and locals, with that
   one site allowlisted (25.20).
-- **Banned: `std::function`, `std::unordered_map`/`std::unordered_set`,
-  `std::chrono`** (russ, 2026-10-10: "These classes / functions are
-  banned. Abseil's versions are always better."). In their place:
-  `absl::AnyInvocable` (owning) or `absl::FunctionRef` (a parameter that
-  is only called); `absl::flat_hash_map`/`flat_hash_set`
-  (`node_hash_*` when pointers into the table must stay valid);
-  `absl::Time`/`absl::Duration`/`absl::Now()` for time arithmetic (never
-  for waiting: 1.11). Everywhere, tests included. Mechanically:
-  `tools/style_matchers/banned_std.query` (25.21) reports every use of the
-  three names in `dcfs/`, `bench/` and `tools/`; the sites that existed are
-  in the shrinking `tools/style_checks_allow.txt`.
+- No `std::function`, `std::unordered_*` or `std::chrono`; use Abseil's:
+  `flat_hash_map`/`set`, with `std::unique_ptr<V>` values if they must keep
+  their address, `node_hash_*` only if keys must too. [details](/docs/rules/style/banned-std-names.md)
 - **Times are `absl::Time` and durations `absl::Duration` throughout** (russ,
   2026-10-17). A time arriving in a C struct (`statx`, `timespec`) is
   converted where it is pulled out of the struct. Provisional until 25.38
@@ -576,42 +402,11 @@ use it as design guidance rather than firm rules."
   Why: one familiar set of helpers keeps the code in the idiom its reviewers
   already know, and a helper written in the tree that gloop already has is a
   second copy to keep correct.
-- **Abseil's container algorithms, not iterator pairs** (russ, 2026-10-10,
-  on `std::copy(in.begin(), in.end(), buf.begin())` in `backing.cc`:
-  "There are helper functions in absl/algorithm/container.h that let you
-  do e.g. `absl::c_copy(in, buf.begin());`. Use those instead of functions
-  like std::copy."). `absl::c_copy`, `absl::c_sort`, `absl::c_find`,
-  `absl::c_any_of`, `absl::c_count`, `absl::c_equal` and the rest of
-  `absl/algorithm/container.h` (`@absl//absl/algorithm:container`) take
-  the range; `std::copy(x.begin(), x.end(), ...)` says the same thing
-  twice and lets the two ends disagree. A `std::` algorithm is written
-  only where no `absl::c_` form exists (a sub-range on purpose, which the
-  comment then names, or an algorithm Abseil does not wrap), and
-  `std::begin`/`std::end` only to build such a sub-range. Applies to
-  tests too. Mechanically: `tools/style_matchers/iterator_pair_algorithm.query`
-  (25.21) reports a `std::` call whose first two arguments are `begin()` and
-  `end()` (or `std::begin`/`std::end`) of one variable or member, in
-  `dcfs/`, `bench/` and `tools/`; the sites that existed are in the
-  shrinking `tools/style_checks_allow.txt`.
-- **`absl::FixedArray`, not `std::vector`, for a buffer whose size is known
-  when it is made** (russ, 2026-10-10). A `std::vector<T> v(n)` that is
-  never pushed to or resized says the wrong thing: it advertises growth
-  that never happens and pays for it (a heap allocation even for a few
-  elements, a capacity field, the push_back surface). `absl::FixedArray<T>
-  v(n)` says "n elements, decided once", keeps small arrays inline
-  (`absl/container/fixed_array.h`; `@absl//absl/container:fixed_array`),
-  and has no `push_back` to misuse. Rule of thumb: the size comes from a
-  syscall's answer, a header field or a count argument, and the array is
-  filled once and read: FixedArray. The size changes after construction,
-  or the container is returned to a caller who expects a vector: vector
-  (an `absl::InlinedVector` where the usual size is small and known).
-  `std::string(n, '\0')` as a byte buffer handed to a syscall is the same
-  smell when the result is not a string: a `FixedArray<char>` or
-  `FixedArray<uint8_t>`. The example that set the rule: `GetGroups`
-  (`backing.cc`, `std::vector<gid_t> groups(n)` for `getgroups(n, ...)`).
-  Mechanically: a repo-shape check refuses `std::vector<T> name(expr);`
-  in `dcfs/*.cc` and `dcfs/*.h` outside an allowlist that only shrinks
-  (plan step 25.12).
+- Use Abseil's container algorithms on a range (`absl::c_copy(in, out)`), not a
+  `std::` algorithm on an iterator pair
+  (`std::copy(in.begin(), in.end(), out)`); applies to tests too. [details](/docs/rules/style/absl-container-algorithms.md)
+- A buffer whose size is known when it is made and never changes is an
+  `absl::FixedArray`, not `std::vector<T> v(n)` or `std::string(n, '\0')`. [details](/docs/rules/style/fixed-arrays.md)
 - **ADL hooks** (`AbslStringify`, `AbslHashValue`, `operator<<`, `swap`)
   are hidden friends: defined inside the class they belong to, in that
   class's namespace, never in another namespace or file
@@ -629,38 +424,13 @@ use it as design guidance rather than firm rules."
   `status.h`), `protocol_events_main.cc`. A module's header comment says
   what it is for and which layering rule it obeys (`dcfs/backing.h`, from "The
   backing layer").
-- **ASCII only** in code and prose; a comment's dash is ` -- ` (219 uses). The
-  rule covers every tracked file but vendored code under `third_party/`,
-  displayed strings and `docs/plan/` included, and it has no exception
-  (Church, the rules foreman, 2026-11-06, answering Backus's question; the two
-  micro signs in the design sources became "microseconds"). The tracked files
-  that still hold non-ASCII text (em dashes, section signs, a set-union sign)
-  are listed in `tools/repo_shape_non_ascii.txt`; F554's `ascii_only` check in
-  `tools/repo_shape.py` refuses new non-ASCII text and lists the old, a list that
-  only shrinks.
-- **No exceptions** (0 `throw`/`catch`); a status dropped on purpose is
-  `.IgnoreError()` (15). russ approved `-fno-exceptions` throughout the
-  build on 2026-11-03: "Yes" to Main's recommendation (F471).
-  `.bazelrc` applies it to C++ in target and exec configurations,
-  including external source builds. Any dependency requiring exceptions
-  must be listed with its reason and the step that removes the exception;
-  no dependency is silently exempt.
-
-  The compiler check is `tools/warnings/no_exceptions_test.bzl`,
-  `_no_exceptions_test_impl`: replay the throwing library's compile action
-  and require Clang's exceptions-disabled diagnostic, not just any failure.
-  The fixture is manual so `bazel build //...` does not build invalid code.
-
-  [Clang's flag reference](
-  https://clang.llvm.org/docs/ClangCommandLineReference.html)
-  documents `-fexceptions` and `-fno-exceptions`.
-  [Bazel's command-line reference](
-  https://bazel.build/reference/command-line-reference)
-  documents `--cxxopt` for C++ sources and `--host_cxxopt` for exec tools.
-  Those global options avoid the warning filter's first-party-only scope.
-  The same reference documents `--per_file_copt` as a source regex filter
-  and `--features` as target-configuration feature selection; neither is
-  needed for this policy.
+- ASCII only in code and prose, in every tracked file but vendored
+  `third_party/` code, with no exception; a comment's dash is ` -- `. [details](/docs/rules/style/ascii-only.md)
+- No exceptions: no `throw` or `catch`, `-fno-exceptions` throughout the build
+  (external source builds too), and a status dropped on purpose is
+  `.IgnoreError()`. A dependency that needs exceptions is listed with its reason
+  and the step that removes them. //tools/warnings:no_exceptions_test checks the
+  build flags. [details](/docs/rules/style/no-exceptions.md)
 - **`[[nodiscard]]` goes on a function whose return type is not already
   must-use, and never on one that returns `Status` or `StatusOr`** (russ,
   2026-10-10, on `[[nodiscard]] absl::StatusOr<FsckArgs> ParseFsckArgs`:
@@ -756,20 +526,9 @@ namespaces, namespace aliases (`namespace fs = std::filesystem;`) and the
 empty `namespace absl {}` that `ABSL_FLAG` expands to. Its sites are in the
 shrink-only `tools/style_checks_allow.txt` as well.
 
-**Inside `namespace dcfs`, names of `dcfs` are not qualified** (russ,
-2026-10-10, on `dcfs::DcfsErrnoToStatus(...)` in `backing.cc`: "We're
-already inside the dcfs namespace, so unless ambiguous, you should not
-name it"). `ErrnoToStatus(errno, "...")`, not `dcfs::ErrnoToStatus(...)`.
-The two exceptions: a macro body, which expands anywhere and so qualifies
-fully (`::dcfs::ErrnoToStatus`, as `status_macros.h` does), and a real
-ambiguity, which is named in a comment at the call. Unqualified lookup
-inside `dcfs` finds `dcfs::ErrnoToStatus` before `absl::ErrnoToStatus`
-regardless, so the qualifier never did anything there. Mechanically:
-`tools/style_matchers/dcfs_qualified_inside_dcfs.query` (25.21) finds a
-`dcfs::` qualifier with no leading `::` inside `namespace dcfs` in `dcfs/`,
-`bench/` and `tools/`, from the AST (it replaced the regex of
-`tools/repo_shape.py`, which guessed the namespace from brace depth; today
-0 sites).
+Inside `namespace dcfs`, names of `dcfs` are not qualified
+(`ErrnoToStatus(...)`, not `dcfs::ErrnoToStatus(...)`), except in a macro body,
+which writes `::dcfs::` in full. [details](/docs/rules/style/unqualified-dcfs-names.md)
 
 **A name says what distinguishes the thing from its siblings, and never
 repeats the namespace.** The function now called `ProducedErrnoToStatus`
@@ -918,57 +677,9 @@ any other file. A proc directory has no `poll` operation, and a file with
 none reports ready at once (`include/linux/poll.h:80`). So a `/proc/<pid>`
 fd is for signalling only: wait on a `clone3` or `pidfd_open` fd.
 
-**No raw syscalls anywhere** (russ, 2026-10-07: a firm rule). Syscalls go
-through `dcfs/syscalls.h` (and, for the backing filesystem, its `Backing*`
-twins in `dcfs/backing_syscalls.h`), where the failure is handled and
-converted into a `Status`: no call of a libc syscall wrapper
-outside `dcfs/syscalls.cc`, `dcfs/syscalls_process.cc` and
-`dcfs/syscalls_flock.cc` (after step 25.41,
-outside `RealSyscalls`'s library, with no exceptions), in production code,
-tests, `dcfs/testonly/`, `bench/`, any C++ in `tools/` and any C++ under
-`test/qemu/` (orchestrator ruling, 2026-10-18, from the 17.6 style review);
-and no `std::filesystem` or file stream (`std::ifstream`, `std::ofstream`,
-`std::fstream`), which open and walk files behind the wrappers
-(`dcfs/testonly/files.h` has `ReadFileToString`, `ListDirectory`, `ListTree`,
-`RemoveAll` and `FileSize` over them). A test calls the `Backing*`
-functions for a backing file or name, the `syscalls::` wrappers for the rest
-(a thin function that has a `Backing*` twin is refused there too, 1.6b), and
-checks them with `ASSERT_OK`/`ASSERT_OK_AND_ASSIGN`, or
-`.IgnoreError()` where failure is irrelevant; a missing wrapper is added to
-`syscalls.h`, not worked around.
-The `-Wl,--wrap` fakes of a `*_test.cc` define `__wrap_name` and call
-`__real_name`, which are not calls of the libc name. Two exceptions, not
-judged: `tools/fhtest.c` is a copy of fuse-generation-qemu's
-`guest/fhtest.c` kept in sync by hand (third-party code, never restyled) and
-`tools/testutil.c` is a C program for the guest, kept in C alongside it;
-neither can use the C++ wrappers; and `tools/banned_symbols_fixture.cc`
-makes banned calls on purpose.
-
-The check is the clang-query matcher `tools/style_matchers/raw_syscall.query`
-(F1572), run by `//tools:style_checks_test` over every C++ file a build
-compiles. It judges by the callee, not by text: any mention of a function
-with C linkage whose name is in `tools/raw_syscalls_names.txt` is a raw
-syscall, also one declared `extern "C"` inside a namespace (it is the same
-entity as the global one), wherever it is declared (a
-system header, or a file of the repository: glibc declares `capget` in no
-header, so `dcfs/syscalls.cc` declares it itself): a call, `::name(`, an
-unqualified call, one in a lambda, an initializer or a template, and a
-function's address taken or passed. So is a declaration of such a function
-outside the wrapper files: it is the first step of a bypass. An overload of a
-thin name that `dcfs/backing_syscalls.h` declares in `dcfs::syscalls` on
-`BackingFd` or `BackingDirFd`, and a function of C++ linkage that shares a
-libc name, are not libc, so the header needs no exemption and is judged like any
-other file. The matcher also reports `std::filesystem`, the file streams and
-`absl::Now`. The names in the matcher and in the file are one list kept in
-two places; `//tools:style_checks_test` fails when they differ. Its findings
-that predate the matcher are in `tools/style_checks_allow.txt`, which only
-shrinks.
-
-What it does not see: code the build's configuration does not compile (an
-`#if` arm that is off), a macro defined and never expanded, a C file and a C++
-file no build compiles (the fixtures of the matchers' and other tests, whose
-raw calls run nowhere), and a name not in the list. `remove` is not a listed
-name (the file calls are `unlink` and `unlinkat`).
+No raw syscalls anywhere: call the `syscalls::` wrappers (`dcfs/syscalls.h`,
+`Backing*` for the backing filesystem), no `std::filesystem` or file stream; add
+a missing wrapper, do not work around it. [details](/docs/rules/style/no-raw-syscalls.md)
 
 A helper that composes wrappers (a command runner, for example) is CamelCase
 and lives in `dcfs/testonly/` when only tests use it, never in `dcfs::syscalls`
@@ -1178,113 +889,19 @@ its callers added; of `ReadContents`, `<callee's message>; while reading
 the file contents at offset 4096`. The text recurses readably without
 repeating itself, because each added piece says something new.
 
-**A Status is never dropped from a message** (russ, 2026-10-17: "*ALWAYS*
-include the Status if you have one in the message. Dropping a Status without
-logging or returning it silently suppresses the root cause of errors! Also an
-aside: Status implements AbslStringify. So it should be `StrCat("open ",
-path, ": ", status)`.").
-
-There are three kinds of message (russ: "there's three types of messages: 1. I
-succeeded in doing the thing 2. I failed in doing the thing 3. The infrastructure
-underneath me failed ... It's really 3 where the full debugging payload for a
-Status comes into play"; and "finding a corrupt database is fsck working, not
-failing. So `.ToString()` or even `.message()` is appropriate (assuming Status
-is warranted at all)"):
-1. **Success**: I succeeded in doing the thing.
-2. **Domain outcomes**: I failed in doing the thing (fsck findings, benchmark
-   skips). These stop carrying a Status where practical: fsck findings become
-   plain results (the `CacheReport`'s words), and benchmark skips say what could
-   not be measured. Where a lower layer's `Status` is itself the domain answer,
-   convert it through one helper, `StatusToString(const absl::Status&)`
-   returning its `.message()`, which the `status_message` matcher exempts;
-   nothing else calls `.message()`.
-3. **Infrastructure failures**: The infrastructure underneath me failed. A
-   failed `Status` that is not returned is logged or put into the message that
-   replaces it, whole: `absl::StrCat(what, ": ", status)` or `LOG(...) <<
-   status`, for a `StatusOr` its `.status()`, keeping the whole Status with its
-   full debugging payload in logs and in report lines alike. In one-line
-   console output where the trace cannot be split across lines (the invariant
-   checker), `status.ToString()`.
-
-Never call `status.message()` directly, which drops the code and payloads (the
-errno); and never use fixed text (`SkipWithError("open failed")`) where a
-status was an infrastructure failure in hand. Tests assert on a status with
-`StatusIs(code, message_matcher)`, not on `.message()`. Mechanical: the
-`status_message` matcher (`tools/style_matchers/status_message.query`) refuses
-every call of `absl::Status::message()` in `dcfs/`, `tools/` and `bench/`, with
-no allowlist except `StatusToString(const absl::Status&)` and `SerializeStatus`
-(`dcfs/testonly/status_wire`). Serializing a Status is an allowed use, but a
-Status carries payloads that must survive, so there is one place that serializes
-a Status (russ, 2026-10-18: "I'd rather we have one place that knows how to
-serialize a status, and it get used everywhere."):
-`SerializeStatus`/`ParseStatus` over a testonly protobuf message (code, message
-bytes, payloads), used everywhere a Status crosses a process boundary.
-`SerializeStatus` lands with 25.34 in `dcfs/testonly/status_wire`.
-Never rebuild a Status from its parts (`ErrnoToStatus` over a carried message
-doubles the strerror suffix). `status_dropped` reports
-a failure branch (`if (!s.ok()) return false;`) that never mentions the status;
-a new one fails `//tools:style_checks_test`, and the ones of the day it was
-switched on are in `tools/style_checks_allow.txt`.
-
-**Return a failed status or log it, never both** (1.7).
+Always put the whole failed Status into the message that replaces it
+(`absl::StrCat("open ", path, ": ", status)`, `LOG(...) << status`), never
+`status.message()`, and never rebuild a Status from its parts; serialize one
+only with `SerializeStatus`/`ParseStatus`. A Status that is itself the answer
+(an fsck finding, a benchmark skip) goes through `StatusToString`, and fixed
+text is never used where a failed Status is in hand. The matchers status_dropped
+and status_message refuse part of this. [details](/docs/rules/style/status-never-dropped.md)
 
 ### 1.6b No intentional crashes
 
-russ, 2026-10-09: "no intentional crashes. E.g. no use of `LOG(FATAL)` or
-`CHECK` (`RET_CHECK` is ok because it doesn't crash). I understand the
-necessity sometimes, but try hard to avoid it (for instance, another
-style rule that's in an Abseil TOTW somewhere: don't call methods that
-can fail inside constructors, instead add a static Create method). If
-you _really_ feel you need a crash, bring it to me for review and I'll
-consider on a case-by-case basis." (The rule lived only in plan step 25.9
-until 2026-10-10; this section is it.)
-
-- **Production code** (`dcfs/`, `bench/`, the shipped `tools/*.c`) has no
-  `LOG(FATAL)`/`LOG(QFATAL)`, `CHECK*`, `QCHECK*`, `DCHECK*`, `abort()`,
-  `assert()`, `std::terminate`, or an `exit()` standing in for an error
-  return. A failure is a `Status`; an invariant is a `RET_CHECK`, which
-  returns `kInternal`. Fallible construction is a static `Create`
-  returning `StatusOr` (TotW #42, and the Google style guide's "Doing Work
-  in Constructors").
-- **There is one crash site, and russ approved it**
-  (2026-12-17, row F1568). A restore of root's filesystem credentials that
-  fails (`setfsuid`, `setgroups` or `setfsgid` after a backing call)
-  leaves the calling thread running as the wrong user. russ: "Maybe we
-  should just _Exit in case the call to change
-  user fails?", then "I agree, and I permit this to be the only place in
-  dcfs with an intentional crash. Keep in mind too that future dcfs changes
-  may add other code during shutdown. Running as the wrong user is a huge
-  risk in that case since we won't remember."; and on why: "It's that the
-  calling thread itself is now poison because it's running as the wrong
-  user, and must not touch the backing again." So the process ends at once
-  and runs no destructor, `atexit` function or shutdown code, present or
-  added later. The site is `ExitAfterFailedCredentialRestore` in
-  `dcfs/backing.cc` (`[[noreturn, gnu::noinline]]`: it logs, calls
-  `absl::FlushLogSinks` and `syscalls::_Exit(kMountExitFailure)`). The
-  mechanism is `tools/banned_symbols.txt`: `_Exit` and the `syscalls::_Exit`
-  wrapper are banned, with an `allow` for the wrapper's own object and one
-  for that function in `backing`'s objects, so no other function of dcfs
-  can call it; and `tools/style_matchers/exit_after_failed_restore.query`
-  fails the build if that function does anything but log, flush the log
-  sinks and `_Exit` (code added there would run as the wrong user). Every
-  other site is banned: the null checks of dcfs's libfuse callbacks
-  (`fuse_ops.cc`, deleted with them) were removed (1.10a),
-  `FuseRequest::ReplyNone` refuses and logs a second reply,
-  and `ForkSplit`'s parent returns the exit status that `ForkSplit`
-  `_exit`s with. Any other fatal end of the daemon is a chain of failed
-  `Status` returned up to and from `main()`, with no `exit` call (built
-  by step 25.28d: a failed fsync of the cache's WAL ends the session loop
-  with that failure, `SessionLoop::SetEndCheck`, and `RunDaemon` returns
-  it after renaming the cache aside; russ, 2026-12-17: "because
-  the runtime state of the program isn't corrupt (e.g. we're still the
-  right user) we can do this by returning all the way up to and from
-  main(). So no _Exit or exit() call. Only a chain of failed Status.").
-- The third-party `abort` and `exit` paths in
-  the shipped binary (Abseil's raw logging, symbolizer, fatal log message
-  and flag parsing; libfuse's high-level API, signal, io_uring and mount
-  helpers; libnuma) are `allow` lines in `tools/banned_symbols.txt`, each
-  naming the object, why dcfs does not reach it, and russ's approval
-  (2026-10-17).
+No `CHECK`, `LOG(FATAL)`, `assert`, `abort` or `exit` in production code: return
+a `Status`, `RET_CHECK` an invariant, build fallibly in a static `Create`; a
+crash needs russ's review. [details](/docs/rules/style/no-intentional-crashes.md)
 
 - **Tests may crash on what is not under test, and must not ASSERT it**
   (russ, 2026-10-09): "crashes are permitted in tests when invariants
@@ -1299,22 +916,9 @@ until 2026-10-10; this section is it.)
   rule of thumb (section 1.6, item 6): `ASSERT_THAT(..., IsOk())` on a setup
   line is also fine. `ASSERT_*`/`EXPECT_*` are for the property the test is
   about.
-- **Mechanically** (25.9b): `tools/banned_symbols.txt` bans `abort`,
-  `exit`, `__assert_fail`, `std::terminate` and Abseil's fatal and
-  debug-fatal log messages (`CHECK*`, `LOG(FATAL)`, `DLOG(FATAL)`) in the
-  shipped binary. Abseil's headers put `__assert_fail` into first-party
-  objects, so those allow lines name the functions they cover (`via`). With
-  exceptions disabled, Abseil's `ThrowStd*` fallback references `abort`
-  and the prebuilt runtime still defines `std::terminate`; their allow
-  lines cover only that upstream object and the runtime, respectively.
-  `//tools:banned_symbols_test` checks the origins; a first-party call
-  remains a violation. `tools/style_matchers/check_in_production.query` (25.21)
-  reports a `CHECK`, `QCHECK`, `DCHECK`, `LOG(FATAL)`, `LOG(DFATAL)`,
-  `DLOG(FATAL)`, `ABSL_RAW_CHECK`, an `ABSL_RAW_LOG` or `LOG(LEVEL(...))`
-  whose severity is not INFO, WARNING or ERROR (or a choice between them),
-  `assert`, `abort`, `std::terminate`, `exit` or `quick_exit` (not a forked
-  child's `_exit`) in any file that is not `*_test.cc` or under
-  `testonly/`; its allowlist has no such site.
+- No `abort`, `exit`, `__assert_fail`, `std::terminate` or fatal Abseil log
+  (`CHECK`, `LOG(FATAL)`) in the shipped binary, and no `CHECK`, `assert` or
+  `exit` in production code. [details](/docs/rules/style/no-crashes-mechanized.md)
 
 ### 1.6a Shape of a function that does several things
 
@@ -1541,18 +1145,9 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
   fields). The output is interface, not logging, so it keeps its bytes and
   its stream; only the formatting call changes to the type-checked one
   (`absl::SNPrintF` takes the same buffer and size). Log lines are `LOG`.
-- **Mechanically** (25.21, 1.1): clang-tidy's `readability-else-after-return`
-  (which covers `return`, `break`, `continue` and `throw`),
-  `readability-misleading-indentation` and
-  `readability-function-cognitive-complexity` with `Threshold: 15` (tighten
-  as the tree allows, never loosen without russ; a finding reads "break up
-  this function"; the complexity of a macro's expansion is not counted).
-  `status_uninitialized.query` fails on a `Status` or `StatusOr` local
-  declared without an initializer (the ones of the day it was switched on are
-  in `tools/style_checks_allow.txt`), and
-  `happy_path_nested.query` an `if (x.ok())` with three or more statements in
-  its block, directly in a function body. The accumulator preference is not
-  enforced.
+- Function shape: no `else` after a return, cognitive complexity of at most 15
+  (never raise it without russ), a `Status` local declared with its initializer,
+  no `if (x.ok())` holding 3+ statements. [details](/docs/rules/style/function-shape-mechanized.md)
 
 ### 1.7 Logging
 
@@ -1671,16 +1266,9 @@ each.
   Only the three wrapper files call libc
   directly. The cache (`dcfs/metadata_cache.h`) is pure SQLite: it never
   sees a descriptor.
-- **A cache database is locked only through `InstanceLock`** (orchestrator
-  ruling, 2026-10-21, from the 26.46 reviews, under russ's "add a single
-  source of truth for the lock"). `dcfs/instance_lock.h` is the one
-  definition of what a new instance needs from the one before it: the daemon
-  and fsck.dcfs take the lock through it, and the umount helper waits for it
-  through it, so the helper cannot wait on anything but what the next start
-  checks. `flock(2)`'s wrapper is its own target, `//dcfs:syscalls_flock`, and
-  `//tools:flock_users_test` compares its direct dependents with
-  `dcfs/flock_users.txt`: in production code `instance_lock` and the umount
-  helper's lock files; a new dependent is a reviewed edit.
+- Lock a cache database only through `InstanceLock` (`dcfs/instance_lock.h`);
+  the direct dependents of `//dcfs:syscalls_flock` are the list
+  `dcfs/flock_users.txt`, and a new one is a reviewed edit. [details](/docs/rules/style/flock-gate.md)
 - **No transaction spans a backing syscall.** Backing I/O first, then one
   short synchronous transaction (`ctx.db.Transaction(...)`); no statement
   cursor held across a syscall; `AsCaller` wraps one syscall.
@@ -2038,43 +1626,11 @@ is not, submitted or not).
 
 ### 1.12 No retry loops
 
-russ, 2026-10-10: "no retry loops. I understand they may sometimes be
-necessary, but if you think one is necessary, come to me."
-
-- **An operation that failed is reported, not tried again.** A retry loop
-  (an attempt counter, "try again on EAGAIN/EINTR/EBUSY/ERANGE", a wrapper
-  that repeats a syscall or a transaction until it succeeds) hides the
-  cause of the failure, turns a bug into a slowdown, and is the no-timers
-  rule (1.11) in another shape: a retry budget is a timer counted in attempts
-  instead of seconds. Prefer waiting on the event that makes a second attempt
-  succeed (a lock, a `wait`, a read with no timeout), reporting the failure
-  with the errno the kernel should see (`EAGAIN` once, `EINTR` once), or a
-  design in which the first attempt cannot fail that way.
-- **A retry loop is added only with russ's approval, case by case.** Say what
-  fails, why it cannot be waited on and what bounds the loop; record the
-  approval in a comment at the loop that names it ("retry loop approved,
-  russ, YYYY-MM-DD: ...") and in `docs/plan/log.md`. The same holds for a
-  loop proposed by a reviewer or an agent: the agent stops and reports, it
-  does not add one.
-- **Mechanically**, `tools/repo_shape.py` (`waiting_loops`) reports, in Python
-  (read with `ast`), shell and C and C++ (scanned: a comment is not in an AST,
-  and the approval is a comment), each loop that calls `sleep` in its own body
-  or counts attempts: a `while` that compares a variable named for attempts,
-  retries or tries, a `for` over `range` or `count` with one, a C++ `for`,
-  `while` or `do` header that steps or compares one. The loop is excused by a
-  comment inside it or directly above it that says one of:
-  `retry loop approved, russ, YYYY-MM-DD: why` (the approval above);
-  `unknowable: SOURCE` (the source that shows the behaviour has no
-  authoritative model; see
-  [no statistics on the knowable](/docs/rules/style/no-statistics-on-the-knowable.md));
-  or, for a loop that sleeps and never for one that counts attempts,
-  `cannot signal: WHAT` and what the interval bounds (the permitted timeout of
-  [no timers](/docs/rules/style/no-timers.md): the thing waited for cannot
-  signal). A sleep in a guest script that `tools/repo_shape_sleeps.txt`
-  counts belongs to that list, which only shrinks, and is not reported twice.
-  The unexcused loops of the tree when the check was switched on are counted
-  per file in `tools/repo_shape_waiting_loops.txt`, which only shrinks; any
-  other fails `//tools:repo_shape_test`.
+No retry loops: an operation that failed is reported, not tried again. A retry
+loop needs russ's approval, recorded as
+`retry loop approved, russ, YYYY-MM-DD: why` in a comment at the loop and in
+`docs/plan/log.md`; repo_shape:waiting_loops refuses a loop that sleeps or
+counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
 
 - **No statistical methods on things which can be known definitively**
   (russ, 2026-10-23). The rules above hold because what a loop retries
@@ -2137,10 +1693,10 @@ necessary, but if you think one is necessary, come to me."
   retry of a failed open; an application retrying a request dcfs answered
   `EAGAIN` (that is the client's choice); a test that repeats an operation
   because repetition is its subject.
-- **Existing loops** are listed in `docs/plan/notes/retry-loops-2026-10-10.md`
-  for russ's ruling; the list only shrinks. The ones no comment excuses yet
-  are counted per file in `tools/repo_shape_waiting_loops.txt`, which only
-  shrinks too.
+- The existing retry loops are counted per file in
+  `tools/repo_shape_waiting_loops.txt` and listed in
+  `docs/plan/notes/retry-loops-2026-10-10.md` for russ's ruling; the count only
+  shrinks. [details](/docs/rules/style/existing-retry-loops.md)
 
 ### 1.13 Rely on library defaults, and test the ones we rely on
 
@@ -2152,58 +1708,16 @@ necessary, but if you think one is necessary, come to me."
 
 ## 2. Tests
 
-- **Test first.** Write the test, run it on the unchanged code, quote the
-  failure in the commit message, then fix. Never weaken a test to make it
-  faster or pass (`AGENTS.md`).
-
-  **Test-first is checked by the one review, not by the gate** (russ,
-  2026-12-14, asked "What should happen to the test-first proof?", chose
-  "Delete it now": "Remove the test-first proof outright (thousands of lines
-  and its tests). Test-first becomes a review question: one reader checks that
-  each behaviour change has a test that fails without it. Running every test on
-  the tip and the weakening check stay."). The history gate
-  (`//tools:history_gate`) judges a range BASE..TIP once (russ, 2026-12-12: "I
-  want to change how the gate works. A full stack should be tests-first, not
-  each commit"; and "Also, cached passes count"). It runs the range checks
-  (commit trailers, the coverage baseline, the weakens check, row F1520), then
-  AFTER: at TIP, the whole tree's tests run through Bazel with `//...`, which
-  builds every target too (a library no test depends on cannot break the build
-  unseen), and all pass, a result Bazel serves from its
-  cache counting as a pass. The commits may come
-  in any order and none need build or pass alone. `Weakens:` counts wherever in
-  the range it appears; `Local-tests-deferred:` applies to the range only if
-  every commit of it carries it (russ, 2026-12-12: "Every commit in the stack
-  needs the trailer"). AFTER keeps going past a failure (`--keep_going`), so
-  one attempt caches every pass and names every failure; the gate is then only
-  as green as main (russ, 2026-12-12, asked to accept that: "I'll take your
-  recommendation."), and a test that fails intermittently on main is a red test
-  on main and is fixed first.
-
-  **A gate exemption for moving tests off this machine** (russ, 2026-12-11:
-  "Yes. The trailer does not need my approval per commit, but only covers
-  this work to move tests off of local." And: "Yes though, I am granting a
-  gate exemption to work that moves tests off of local. The gate is *WAY* too
-  slow, and we need to fix that ASAP."). The trailer is
-  `Local-tests-deferred: <reason>`. It covers only work that moves tests off
-  local, and needs no approval of russ's per commit. The history gate
-  (`//tools:history_gate`) refuses it on a commit that changes anything
-  under `dcfs/`, whose reason names neither `no-remote-exec` nor a need, or
-  that changes nothing under `test/qemu/` or `third_party/linux/`; it leaves
-  the tests tagged `no-remote-exec` out of the range's BEFORE and AFTER
-  runs and prints them, if every commit of the range carries it; the named
-  tree checks are not left out. Each commit that carries it meets the
-  refusals above as stated, except that, for a commit that changes neither
-  code nor tests (docs or rows only), the change under `test/qemu/` or
-  `third_party/linux/` is not asked for: it needs the trailer with a
-  reason naming a need. (That is Mechanization's reading of "every
-  commit"; russ may correct it.) The tests left out are run on main after
-  the landing, and a red one is fixed first.
+- Test first: write the test, run it on the unchanged code, quote the failure in
+  the commit message, then fix. Never weaken a test to make it faster or pass.
+  The one review checks that each behaviour change has a test that fails without
+  it; the gate does not. [details](/docs/rules/style/test-first.md)
 - **Test against the minimum supported kernel.** See
   [design](/docs/rules/design/test-minimum-kernel.md).
-- **Every test of dcfs runs in a QEMU guest as root**: `qemu_cc_test` for
-  GoogleTest binaries, `qemu_test`/`qemu_test_matrix` for guest scripts
-  (`test/qemu/README.md`). Host-side tests need neither root nor a kernel
-  (Python, shell smoke tests of pinned tools, TLC, `//tools:format_test`).
+- Every test of dcfs runs in a QEMU guest as root: `qemu_cc_test` for GoogleTest
+  binaries, `qemu_test`/`qemu_test_matrix` for guest scripts; only checks that
+  need neither root nor a kernel run on the host. repo_shape refuses a host test
+  that links the FUSE-mounting source. [details](/docs/rules/style/tests-in-qemu.md)
 - **Suite-wide state.** State that tests read is a static
   `absl::NoDestructor<State>` reached through a function. A resource no test
   reads (a mount that only has to exist) is a `::testing::Environment`.
@@ -2394,18 +1908,9 @@ necessary, but if you think one is necessary, come to me."
   next, and a design can win by luck; the project's tests already hold that
   line (load-agnostic tests), and this extends it to the measures that pick
   designs and gate merges, and no further.
-- New code arrives covered, error paths included (from phase 7/8).
-  **Never lower the coverage baseline** (russ, 2026-10-11: "You must not lower
-  the coverage baseline. That's why it exists. Only ever increase it."). CI
-  fails if total coverage drops. A change that would drop coverage adds tests to
-  keep or raise the baseline, never lowers `dcfs/coverage_baseline.txt`. A raise
-  of it needs no approval of russ's per change: it merges only if every value is
-  greater than or equal to the old one and a coverage run whose values equal
-  every value that changed is cited in the merge record (russ, 2026-10-27 ~22:15
-  PDT: "Yes", to the proposal that a measured raise of
-  `dcfs/coverage_baseline.txt` needs no per-change approval under a mechanical
-  check; the check is `gated_files_tool`,
-  [the coverage baseline rule](/docs/rules/process/coverage-baseline.md)).
+- New code arrives covered, error paths included, and
+  `dcfs/coverage_baseline.txt` is never lowered; a raise merges when a coverage
+  run with the new values is cited in a `Coverage-run:` commit line. [details](/docs/rules/style/never-lower-coverage.md)
 - **A test ported from a script takes a behavior sentence as its name**, like
   any test (orchestrator ruling, 2026-10-18); the script's check name may
   appear in a comment.
@@ -2518,78 +2023,24 @@ necessary, but if you think one is necessary, come to me."
   `third_party/debian/README.md` says how.
   Third-party test-only code may instead be checked in, still pinned
   ([test-only code](/docs/rules/licenses/test-only-code.md)).
-- **No binary blobs in the repository without russ's permission** (russ,
-  2026-10-21: "no binary blobs in the repository without my permission").
-  A binary cannot be reviewed as a diff, carries content and a licence
-  nobody has read, and stays in history forever. An external artifact comes
-  in as a pinned Bazel external (sha256-checked, as
-  `rule-third-party-by-bazel` says), not as a file.
-  "Binary" is git's own classification: `git ls-files --eol` shows
-  `i/-text` for the index side. Every such tracked file is listed in
-  `tools/approved_binaries.txt` (path, approver and date, reason), and
-  `tools/repo_shape.py` fails on a binary that is not listed and on a row
-  whose file is gone or no longer binary (step 25.86).
-- Unmodified third-party code we carry copies of (like `fhtest.c`) is exempt
-  from all of our rules. If we modify it at all, all of it must be changed to
-  match our rules, including TDD testing (russ, 2026-10-19: "unmodified
-  third-party code we carry copies of (like fhtest.c) is exempt from all of
-  our rules. However, if we need to modify the code at all, it must all be
-  changed to match our rules (including TDD testing!!!!)."). Each carried copy
-  is a row of `tools/carried_copies.txt` with its upstream source, pin, sha256
-  and whether it is modified, and so is every `.c` file of ours under
-  `tools/` and `test/qemu/` and every `.c`, `.cc` and `.h` file under
-  `third_party/`. `tools/repo_shape.py`
-  fails on one with no row and on an `unmodified` copy whose sha256 is not
-  the recorded one; `format.py` and the SPDX check skip the `unmodified`
-  copies and read the rest. To change a copy, mark its row `modified` in the
-  same commit: it is then ours, test first, with every check (plan 25.63).
+- No binary file in the repository without russ's permission: bring an external
+  artifact in as a pinned Bazel external, and list an approved binary in
+  `tools/approved_binaries.txt`. [details](/docs/rules/style/no-binary-blobs.md)
+- Unmodified third-party code we carry is a row of `tools/carried_copies.txt`
+  and exempt from our rules; to change a copy, mark its row `modified` in the
+  same commit: it is then ours, test first. [details](/docs/rules/style/carried-third-party.md)
 - `MODULE.bazel`: a comment above a pin says what it is for and where its
   README is (7 of 13 `http_archive`s, 4 of 14 `bazel_dep`s; the others are
   self-evident). `MODULE.bazel.lock` is never rewritten silently
   (`--lockfile_mode=error`). `.bazelrc` flags carry the reason.
-- The repository has at most one copy of any library, to avoid diamond
-  dependency problems (russ, 2026-10-24: "Our repository should have at most
-  one copy of any library, to avoid diamond dependency problems like this").
-  The rule covers libraries the repository links or loads; guest userlands
-  and host tools are outside it until the repository links against them
-  (russ, 2026-10-24: "Linked/loaded only, however if we start linking against
-  something that we already use without linking (LLVM is today's example),
-  then the rule starts applying to the dependency.").
-
-  `repo_shape.one_copy_of_each_library` counts the providers of each
-  library: the modules `MODULE.bazel.lock` selects (transitive ones too), the
-  `http_archive` and `http_file` pins of `MODULE.bazel`, the toolchain tarball
-  and its Debian source packages, and what a provider bundles (Tcl's own zlib).
-  Every pin has a row in `tools/repo_shape_libraries.txt` that says which
-  library it supplies and whether it is linked or outside; a library with more
-  than one linked provider needs a row in `tools/repo_shape_one_copy.txt` with
-  its reason and the open row or plan step that removes the copy, and the list
-  only shrinks.
-
-  One copy means one ABI too (russ, 2026-11-02: "it's not just API issues that
-  the one version rule enforces, it's ABI issues too. So two compiles of the
-  same version of LLVM against two different libc++'es can still produce
-  different binary libraries which still cause an issue when used together.").
-  Within a linked binary each library is compiled once, from source, by the
-  toolchain, against the one libc++, with one set of ABI-relevant settings:
-
-  - the libc++ ABI version and hardening mode;
-  - `-fno-exceptions` (russ, 2026-11-03: "Yes" to the recommendation of F471;
-    the build sets it for every target, tools/warnings/no_exceptions_test.bzl)
-    and RTTI;
-  - `-funsigned-char` (russ, 2026-11-03: "Yes" to the recommendation of F468;
-    pending: the runtime moves in the same step as the libc++-from-source
-    change, so until that lands the check carries it as pending with row F468
-    as its reason);
-  - `LLVM_ENABLE_ABI_BREAKING_CHECKS` and `NDEBUG` across all LLVM libraries;
-  - `-fPIC` where it matters.
-
-  The only prebuilt objects allowed are the toolchain's own runtimes (libc++,
-  libc++abi, libunwind and the compiler-rt builtins). The check that fails a
-  prebuilt `.a`, `.so` or `.o` and a mixed-setting link in any linked binary
-  (every `cc_binary` and `cc_test`, not only dcfs's closure) is F432, and
-  `mechanized:` names it when it lands; until then this paragraph is reviewed,
-  not enforced.
+- The repository has at most one copy of any library it links or loads
+  (repo_shape:one_copy_of_each_library refuses a second without a row in
+  `tools/repo_shape_one_copy.txt`), and one ABI: each library in a linked binary
+  is compiled once, from source, against the one libc++ with the same
+  ABI-relevant settings (libc++ ABI version and hardening, `-fno-exceptions`,
+  RTTI, `-funsigned-char`, `LLVM_ENABLE_ABI_BREAKING_CHECKS`, `NDEBUG`,
+  `-fPIC`); only the toolchain's own runtimes are prebuilt. No check enforces
+  the ABI part yet (F432): review does. [details](/docs/rules/style/one-copy-of-each-library.md)
 - In general, leave third-party dependencies unmodified (russ, 2026-10-24:
   "In general I'd prefer leaving our third-party dependencies unmodified.").
   There are no carried patches against the LLVM overlay: 25.160's tablegen
@@ -2599,33 +2050,10 @@ necessary, but if you think one is necessary, come to me."
 
 ## 4. Shell
 
-**Minimize shell; new tools are C++** (russ, 2026-10-11: "We've got
-quite a few tools written in shell. I'd prefer they be in C++ since we
-don't have good style or tooling built around shell code. You don't have
-to ban shell, but let's minimize its use."). Today the tree holds about
-26,000 lines of shell against 11,000 of Python, most of it the QEMU
-guest test scripts (113 files under test/qemu) and the host-side
-`sh_test`s. The rule: a new tool, test or check is written in C++ (a
-`cc_binary`/`cc_test`, with the style checks, clang-tidy, the matchers
-and coverage that shell will never have), except that an existing Python
-tool and its tests may grow ([Python is
-frozen](/docs/rules/style/freeze-python.md)); shell is for what must be
-shell (the guest's `init` before anything else exists, a CI job's thin
-wrapper that invokes Bazel, a one-line `genrule` command) and is kept to
-the minimum that does that. Existing shell is converted as it is touched,
-and in bulk by 26.18 (the guest tests as googletest binaries with
-structured output) and its host-side counterpart for the `sh_test`s.
-Python remains for build-graph tooling that reads and writes text
-(repo_shape, sbom, the style checks' comparison), where C++ would add
-more than it checks; russ's preference between Python and C++ there is
-still C++ where a tool grows past a page.
-
-**The ban is never a reason to design around it** (russ, 2026-11-01: "The
-ban on more shell is never reason to design around it. The ban is there to
-force rewrites into C++, not change design decisions to avoid existing
-shell."). When this ratchet blocks a change, the change rewrites the shell
-it touches into C++, as much as it needs, and the design is chosen on its
-merits: "needs less shell" counts neither for a design nor against it.
+A new tool, test or check is written in C++, not shell; an existing Python tool
+and its tests may grow, and shell is only for what must be shell. When the shell
+ratchet blocks a change, rewrite the shell it touches into C++; do not design
+around the ban. repo_shape:shell_in_the_tree refuses new shell. [details](/docs/rules/style/cpp-over-shell.md)
 
 Google's shell guide applies: bash, 2-space indent (no tabs), `[[ ]]`,
 `local`, `lower_snake` functions, `UPPER_SNAKE` constants, a file header
@@ -2669,40 +2097,14 @@ spaces."). A tab-indented file is converted, in one commit, by
   to the script, and no new line is tab-indented. The conversion is a
   mechanical reformat (1.1): its commit uses the `style:` prefix and is listed
   in `.git-blame-ignore-revs`.
-- **A new guest script is thin glue, and guest shell only shrinks**
-  (orchestrator ruling, 2026-10-18, from the 17.6 style review; widened after
-  25.170's worker put 127 lines into `test/qemu/guest/cost_lib.sh` and grew
-  `guest/init` and `scripts/mkinitramfs.sh` with it, russ, 2026-10-25:
-  "Remember the rule about no new shell scripts" and "is this something the
-  code reviewer would have flagged, or a tool we have would have blocked?"):
-  a new guest script sources `lib.sh`, uses its helpers, defines no functions
-  and ends by running one C++ binary (until 25.34's helpers land, that binary
-  may go in the shared initramfs; afterwards it moves to its own
-  `qemu_cc_test`); and no shell under `test/qemu/` grows: every shell file
-  there, the guest's `init` included, holds no more code lines than
-  `tools/repo_shape_guest_shell_lines.txt` counts, a list that only shrinks,
-  so the new logic of a test goes into the C++ that serves it.
-
-  **The ban is never a reason to design around it** (russ, 2026-11-01: "The
-  ban on more shell is never reason to design around it. The ban is there to
-  force rewrites into C++, not change design decisions to avoid existing
-  shell."). When this ratchet blocks a change, the change rewrites the shell
-  it touches into C++, as much as it needs, and the design is chosen on its
-  merits: "needs less shell" counts neither for a design nor against it.
-- **Every guest script is used** (step 26.13, commit 218891b8): each
-  `test/qemu/guest/*.sh` is the `guest_script` of a test in
-  `test/qemu/BUILD.bazel` (a `%s` template counts), is sourced by another
-  guest script (a helper library), or is one of the named helpers in the
-  exception list of `tools/repo_shape.py`'s docstring (`lib.sh`,
-  `pjdfstest_lib.sh`, `init`, `systemd_install.sh`, `systemd_run.sh`). A
-  script that no test runs checks nothing and rots; `//tools:repo_shape_test`
-  refuses it.
-- **A disabled guest check is a documented limitation** (step 26.13, commit
-  218891b8): every `disabled NAME ...` check of the guest scripts is named
-  as `DISABLED_NAME` in the Limitations section of `README.md`, so a gap
-  that a user can meet is never only in a test script.
-  `//tools:repo_shape_test` refuses a disabled check that README.md does not
-  name.
+- A new guest test is a `qemu_cc_test`; a new guest script needs russ's approval
+  and is thin glue (sources `lib.sh`, defines no functions, ends in one C++
+  binary); `test/qemu/` shell only shrinks. [details](/docs/rules/style/new-guest-script-thin-glue.md)
+- Every `test/qemu/guest/*.sh` is the `guest_script` of a test, is sourced by
+  another guest script, or is a named helper in `tools/repo_shape.py`'s
+  exception list. [details](/docs/rules/style/guest-scripts-used.md)
+- Name every `disabled NAME` guest check as `DISABLED_NAME` in the Limitations
+  section of `README.md`. [details](/docs/rules/style/disabled-checks-listed.md)
 
 ## 5. Python
 
@@ -2774,30 +2176,10 @@ spaces."). A tab-indented file is converted, in one commit, by
     across a line break are checked.
   - **One `TotW #N` per cited tip**: citations of Abseil Tips of the Week use
     the canonical `TotW #N` form (bare `tips/N` is not accepted).
-- **No new Python tool; the Python that exists may grow** (russ, 2026-10-25:
-  "Let's freeze the Python code in our repository. Existing tools can get new
-  Python code added, but no new tools can be written in any language other
-  than C++."). A new tool is C++ ([new tools are
-  C++](/docs/rules/style/cpp-over-shell.md)). **How to apply** (Main's
-  reading, 2026-11-14, not russ's words): its tests may grow too, and
-  `tools/repo_shape_python_files.txt` lists every tracked `.py` file outside
-  the unmodified carried copies (the project-owned Python under `third_party/`
-  included) and every `py_binary` and `py_library` target as of the freeze,
-  and only shrinks: a port that lands removes its lines. The check sees only
-  the tree, not its history: a line added to that list is a new tool, and a
-  reviewer refuses it (the history check is row F953). A new `.py` file fails
-  unless a listed file imports it, directly or through other files it lets in
-  (by path: a name that is only a standard-library module or an imported
-  symbol matches nothing), or it is a test of one (a `*_test.py` file or a
-  file under `testonly/`); a new test lets in only the test files it imports,
-  and a new `py_binary` or `py_library` fails, read from the parsed BUILD and
-  `.bzl` files. A missing list, a line twice in it and a file that does not
-  parse fail too. A research note's one-off script is C++ or is not checked
-  in.
-
-  **Why** (Main's reading of russ's words of 2026-10-25, not his): every new
-  Python tool is one more to port, and a list that only shrinks stops the set
-  from growing without porting what exists at once.
+- No new Python tool: a new tool is C++, and the Python that exists and its
+  tests may grow. A reviewer refuses a line added to
+  `tools/repo_shape_python_files.txt`, since a check sees only the tree;
+  repo_shape:python_frozen refuses a new file or target that is not listed. [details](/docs/rules/style/freeze-python.md)
 
 ## 6. TLA+
 
@@ -2827,16 +2209,9 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   ("(russ, 2026-10-06)"). Headings are sentence case; a list item stating
   a rule may open with it in bold (`docs/design.md`, "Architecture and
   layering").
-- **No first person in this guide and the reference docs.** A rule or a
-  description says what the code, the tool or the repository does ("dcfs
-  runs as root", "a function returns a Status"), not what "we" or "I" do or
-  "our" tree has. The reference docs are the Markdown files directly under
-  `docs/`; the plan, log and notes under `docs/plan/` and the indexes under
-  `docs/rules/` are not. Words inside double quotes (russ's, quoted) and
-  inside code are exempt. `tools/repo_shape.py` refuses a new line in the first
-  person, except those counted in `tools/repo_shape_first_person.txt`, a list
-  that only shrinks. Source: plan step 25.45 item 4, 2026-10-18 (the entry's
-  words, not russ's).
+- The style guide and the reference docs (the Markdown files directly under
+  `docs/`) say what the code or tool does, never what "we" or "I" do; words in
+  double quotes or code are exempt. [details](/docs/rules/style/no-first-person-in-reference-docs.md)
 - **Markdown follows Google's docguide**: ATX headings (`#`), one H1 per file,
   `-` bullets, 80-column wrap (tables, links and code excepted), no trailing
   whitespace, and fenced code blocks with the language declared (`bash`, `text`,
@@ -2956,18 +2331,8 @@ for tests.
   name: the reviewer asks of every new knob "what does this do in
   production?".
 
-- **No test peers** (russ, 2026-10-09: "A test peer allows test code to
-  reach into the private internals of a class. Don't do that."): no
-  production class declares a `friend` of anything in a `testonly`
-  namespace, and a test never reaches a private member. What a check or a
-  test reads is a feature of the class: `DirCacheFS::bookkeeping()` hands
-  the invariant checks' hooks a `Bookkeeping` view
-  (`protocol_events.h`), and a test that needs a state the class never
-  reaches edits a copy (`FakeBookkeeping` (dcfs/testonly),
-  `InvariantChecker::TamperBookkeeping`).
-  `tools/style_matchers/friend_of_testonly.query` fails the build on such a
-  `friend` of a class, and `repo_shape:no_testonly_friends` on one of a class
-  template or a free function, by name.
+- No production class declares a `friend` of anything in a `testonly` namespace;
+  expose what a test or check reads as a feature of the class (a view, a fake). [details](/docs/rules/style/no-test-peers.md)
 
 ## Appendix A: Convergence
 

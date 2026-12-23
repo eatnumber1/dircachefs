@@ -66,7 +66,11 @@ the guide, down to a `<!-- background -->` line if it has one: what stands
 below is on no page, for a reader who opens the file. A rule a check enforces
 is one line above it (CHECKED_RULE_CHARS), since agents have limited context
 and a check speaks when it is broken (russ, 2026-12-22); no index and no
-authors' guide lists it. From the rule files this writes, in `--write` mode, and compares
+authors' guide lists it.
+So `mechanized` names a check only if it refuses every breach of the rule: one
+that refuses a part is named in the rule's text, and the rule stays `none`.
+
+From the rule files this writes, in `--write` mode, and compares
 with the committed files, in `--check` mode:
 
 - the topic's guide page (docs/style.md for the style rules, the document the
@@ -173,8 +177,11 @@ def checks(rule):
 
 
 def shown(rule):
-    """The rule's text as the pages have it: all of it above BACKGROUND."""
-    return rule.body.split(BACKGROUND, 1)[0].rstrip("\n") + "\n"
+    """The rule's text as the pages have it: all of it above BACKGROUND, and
+    a link to its file if it has a background."""
+    text, found, _ = rule.body.partition(BACKGROUND)
+    link = " [details](/%s)" % rule.path if found else ""
+    return text.rstrip("\n") + link + "\n"
 
 
 def body_problems(path, fields, body):
@@ -485,7 +492,8 @@ def read_rules(root):
                 rules.append(Rule(path, topic, name, fields, body))
     ids = {rule_id(rule) for rule in rules}
     problems += ["%s: exception_to %s is no rule" % (rule.path, one)
-                 for rule in rules for one in rule.fields.get("exception_to", [])
+                 for rule in rules
+                 for one in rule.fields.get("exception_to", [])
                  if one not in ids]
     return rules, (problems + index_problems(root, rules) +
                    slice_problems(root, rules))
@@ -602,8 +610,9 @@ def authors_guide(root, rules):
     own = [r for r in rules
            if "author" in r.fields["audience"] and not checks(r)]
     return (header(ALL_RULES) + "\n\n# Authors' guide to the rules\n\n"
-            "Every rule an author follows that no check enforces, by section of\n"
-            "the guide. A check says what to do when its rule is broken; the\n"
+            "Every rule an author follows that no check enforces, by\n"
+            "section of the guide. A check says what to do when its rule is "
+            "broken; the\n"
             "rules that have one are in\n"
             "[the table of checked rules](/docs/rules/mechanized.md).\n\n" +
             sectioned_list(root, own))

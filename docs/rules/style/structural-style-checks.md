@@ -13,6 +13,12 @@ index_order: 50
 index_with: formatting-enforced
 ---
 
+Fix a clang-tidy or clang-query finding (//tools:style_checks_test) in the
+code; only where impossible, `NOLINT(check)` with the reason beside it; never
+add a line to `tools/style_checks_allow.txt`.
+
+<!-- background -->
+
 **Structural style rules are checked by the pinned LLVM's own tools, in a
 test of tier `small`** (25.21): `//tools:style_checks_test` runs
 clang-tidy (`.clang-tidy`: the `google-`, `abseil-`, `bugprone-`, `cert-`,

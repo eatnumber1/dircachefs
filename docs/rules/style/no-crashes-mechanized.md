@@ -14,6 +14,12 @@ index_with: backing-syscalls-only-in-backing
 index_label: No intentional crashes: the checks
 ---
 
+No `abort`, `exit`, `__assert_fail`, `std::terminate` or fatal Abseil log
+(`CHECK`, `LOG(FATAL)`) in the shipped binary, and no `CHECK`, `assert` or
+`exit` in production code.
+
+<!-- background -->
+
 **Mechanically** (25.9b): `tools/banned_symbols.txt` bans `abort`,
 `exit`, `__assert_fail`, `std::terminate` and Abseil's fatal and
 debug-fatal log messages (`CHECK*`, `LOG(FATAL)`, `DLOG(FATAL)`) in the

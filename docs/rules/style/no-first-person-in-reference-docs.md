@@ -13,6 +13,12 @@ index_order: 520
 index_text: No first person in the style guide and the reference docs (plan step 25.45 item 4, 2026-10-18; the entry's words, not russ's).
 ---
 
+The style guide and the reference docs (the Markdown files directly under
+`docs/`) say what the code or tool does, never what "we" or "I" do; words in
+double quotes or code are exempt.
+
+<!-- background -->
+
 **No first person in this guide and the reference docs.** A rule or a
 description says what the code, the tool or the repository does ("dcfs
 runs as root", "a function returns a Status"), not what "we" or "I" do or

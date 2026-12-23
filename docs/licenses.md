@@ -550,90 +550,11 @@ the release; the build does not generate it. The planned generated version
 (7.8: Bazel assembling it from the pinned archives' licence files, with
 `http_file`s for LLVM's licence text) is not built.
 
-**No AGPL, GPL or LGPL is linked into a shipped binary, and nothing admits
-one** (russ, 2026-11-01: "GPL code is fine as long as we don't link
-against it. LGPL and MIT are fine. As long as the no-linking GPL rule holds,
-then we can use all of them. If you use GPL software, add a test that fails if
-our code links against it. Same goes for xfstests or any other GPL software we
-use.").
-
-`//tools:gpl_link_test` enforces it: it walks the link inputs of every
-shipped binary (the `cc_binary` rules that are not `testonly`, named in the
-`SHIPPED_BINARIES` list of `tools/BUILD.bazel`, which the link-inputs
-genqueries are built from) and checks every label against `tools/licenses.json`.
-The test also checks that list against a walk of the BUILD files, so a new
-binary that is not added to the list fails loudly. The walk matches the
-literal `cc_binary(` in `BUILD` and `BUILD.bazel` files only, so a
-macro-generated binary (such as `test/qemu/qemu_cc_test.bzl`) or a
-`BUILD.<name>` overlay is invisible to it, and non-`testonly` `sh_binary` and
-`py_binary` rules and the guest images are not walked (fine for a link rule);
-the authoritative model is
-`bazel query 'attr(testonly, 0, kind(cc_binary, //...))'`. The walk is
-`deps()` of each binary, a conservative superset of the actual link inputs.
-A label with no declared licence is a failure
-(declare it); a declared AGPL, GPL or LGPL id is a failure, the only exception
-being `GPL-2.0 WITH Linux-syscall-note` (the kernel UAPI headers, included at
-compile time, never linked). GPL software that is used but not linked
-(xfstests, gawk) is declared in the table too, so the test fails if it ever
-becomes a link input.
-
-To declare a licence, add a line to the `decl` of `tools/licenses.json`: a label
-prefix (a repository, or a target or file of a repository that mixes
-licences) and the SPDX id, read exactly as
-`docs/licenses.md` reads it. The longest matching prefix wins. The blanket
-`@@//` PolyForm-Noncommercial-1.0.0 (russ, 2026-11-18,
-`docs/rules/licenses/spdx-licenses.md`) covers the GPL-derived first-party files
-(`third_party/e2fsprogs/mke2fs.conf`, the `third_party/*` patches,
-`dcfs/syscalls.h`'s `struct linux_dirent64`, per `docs/licenses.md`): they are
-not link inputs today, but one that becomes a link input resolves
-PolyForm-Noncommercial-1.0.0 unless it is declared specifically. A label that
-carries no linked code (build configuration, generated headers, a data
-dependency that is exec'd at runtime, not linked) goes in `exempt` with the
-reason.
-
-**There is no ledger.** On 2026-11-18 russ ruled "Ignore GPL and LGPL static
-linking violations for now, but keep a ledger of them. We will need to address
-them later." (that LGPL linked into a static build is a violation is his
-earlier ruling, 2026-11-02, row F437: "Let's add a test that fails if any LGPL
-library gets linked in a static build."). The ledger was
-`tools/licenses_violations.txt`; its last rows (libfuse and numactl) ended with
-F440, when dcfs made its own FUSE mount, and the file, its parsing and the
-branch of the walk that admitted a listed link went on 2026-12-22 (russ: "maybe
-we can delete some exemption lists entirely now"). `.bazelrc` sets
-`--dynamic_mode=off`, so every Bazel `cc_library` a shipped binary reaches is
-linked statically, and each declared GPL, LGPL or AGPL id in the walk of that
-binary fails `//tools:gpl_link_test`, which names the label and the binary
-(`link_inputs_*` genqueries, one per `SHIPPED_BINARIES` entry). LGPL linked
-dynamically is not a violation (`main` uses the host's glibc dynamically).
-
-glibc is a sysroot input with no Bazel label, so the label walk cannot see it,
-and it is never admitted (russ, 2026-12-19, F1627: one binary ships, glibc
-linked dynamically and everything else static). Every shipped `cc_binary` whose
-rule asks for `fully_static_link` or `-static` takes the sysroot's `libc.a` and
-fails (`static_glibc_problems`). The
-fully static builds (`//dcfs:main_static`, `//test/qemu:pressure_probe`, the
-`tools/kernel_bugs` helpers) are `testonly`: the QEMU initramfs and the tests
-use them, and they are not shipped. That check reads the BUILD text (a literal
-`cc_binary(` rule, as the shipped-binaries walk does), so a binary that gets
-its static link from a macro or a flag set elsewhere is not seen.
-**The start-up objects of a dynamic glibc program are outside the ruling.** A
-dynamic link still takes three files of glibc's `libc6-dev` from the sysroot
-statically: the start-up objects `Scrt1.o`, `crti.o` and `crtn.o`, which any
-dynamic glibc program contains. Asked on 2026-12-19 how they should be treated
-under the 2026-11-02 ruling, russ chose "Allowed as they are": they are
-allowed, and the allowance does not rest on a link exception.
-`//tools:sysroot_objects_test` shows that no sysroot object defining a global
-or weak symbol beyond those of `tools/sysroot_objects.txt` is linked into any
-shipped binary, so such a new object fails the build; an object with no global
-symbol (`crtn.o`) is not seen by it and rests on the linker trace of
-2026-12-19 (`bazel build //dcfs:main --linkopt=-Wl,--trace`). docs/licenses.md
-says what the files are. Russ's 2026-12-22 ruling: "csu/init.c, or any other
-code linked in via the compiler doing dynamic linking of glibc, is
-license-exempt"; the three start files of 2026-12-19 are among that code.
-
-`//tools:shipped_glibc_test` reads the shipped `//dcfs:main` itself: its only
-dynamic dependencies are glibc's libraries, and its highest `GLIBC_` symbol
-version is the stated floor.
+No AGPL, GPL or LGPL is statically linked into a shipped binary (the host's
+glibc is dynamic), so check a library's licence before choosing it. Declare each
+linked label in `tools/licenses.json`, and a GPL-derived file inside the
+repository by its own label, since the check otherwise takes it for ours.
+//tools:gpl_link_test refuses the rest. [details](/docs/rules/licenses/gpl-no-linking.md)
 
 **Third-party test-only code may be checked into the repository, as long as
 the linking rules hold: no GPL code in the dcfs binary** (russ, 2026-11-19, on
@@ -688,45 +609,9 @@ static-linking walk.
 
 ## Our own tree
 
-russ, 2026-11-18: "I confirm. All code that I own in dcfs should be relicensed
-to PolyForm Noncommercial 1.0.0. Code we imported from elsewhere that I don't
-own remains its original license."
-
-`LICENSE` is PolyForm Noncommercial 1.0.0 with no other grant. The SPDX gate
-covers `.cc .h .c .py .sh
-.bzl .bazel .tla .java .tpl .sql .yml .yaml`, `BUILD`, `BUILD.bazel`,
-`MODULE.bazel`, `.bazelrc`, `.clang-format`, `.clang-tidy` and
-`test/qemu/guest/init`, minus fixtures and test data (`tools/repo_shape.py`,
-`SPDX_*`). Every covered file has an SPDX header (step 7.8) on line 1 (line 2
-after a shebang), naming a licence in `tools/licenses_allowed.txt`; every header
-other than `PolyForm-Noncommercial-1.0.0`, MIT included, is listed in
-`tools/third_party_files.txt` with a provenance. The gate reads a header's
-whole licence expression (ids joined by `AND`, `OR` or `WITH`), and a file
-whose expression has a GPL or LGPL id anywhere in it, inside parentheses
-too, must have role test-only there.
-
-Two files of ours are not PolyForm alone. `test/qemu/cost_bpf.c` is
-`MIT OR GPL-2.0` (russ's ruling of 2026-12-04, row F1380). The BPF
-program calls `bpf_probe_read_kernel` and `bpf_probe_read_kernel_str`,
-whose protos set `.gpl_only = true`
-(`kernel/trace/bpf_trace.c:bpf_probe_read_kernel_proto` and
-`kernel/trace/bpf_trace.c:bpf_probe_read_kernel_str_proto`, Linux v6.18,
-the release tag of the guest's pinned series), so it loads only under a
-licence string
-that `license_is_gpl_compatible` (`include/linux/license.h`) accepts; its
-loader declares `"Dual MIT/GPL"`, which this licence matches. It is test
-code, never shipped in dcfs: it is listed in `tools/third_party_files.txt`
-with role test-only, and the genrule that compiles it,
-`//test/qemu:cost_bpf`, is `testonly`, so no shipped target can depend on
-it.
-
-`test/qemu/cost_bpf.h`, the wire layout that `cost_bpf.c` and its PolyForm
-loader `test/qemu/cost_attribution_main.cc` both include, is tri-licensed
-(russ, 2026-12-07, row F1412: "Header becomes tri licensed as MIT GPL-2.0
-and PolyForm"). Its expression is
-`MIT OR GPL-2.0 OR PolyForm-Noncommercial-1.0.0`, so a recipient may take it
-under any of the three (Main's reading, recorded in the row). It is listed
-with role test-only too.
+Every source file has an SPDX header on line 1 (line 2 after a shebang): ours is
+`PolyForm-Noncommercial-1.0.0`; imported code keeps its licence and is listed in
+`tools/third_party_files.txt`. [details](/docs/rules/licenses/spdx-licenses.md)
 
 Outside the gate, by design, so that no header is required or checked
 there, though some carry one: Markdown, `*.txt` lists,

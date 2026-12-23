@@ -571,54 +571,13 @@ Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it
 on 2026-11-04 ("Yes, I agree") when the 2026-10-30 process cut of the
 history checks was revisited.
 
-**russ's permission to commit directly to main does not lift
-[lane clones](/docs/rules/process/lane-clones.md): the work is still done on
-a branch in the lane of the agent doing the work (a session's own lane, or a
-worker's), and only its merge reaches the main checkout, so the main checkout
-is never left dirty** (Main, message 704, row F1117, a ruling under
-lane clones, whose steps run in lanes and never in the main checkout). russ's
-words (2026-11-18): "they have my permission to skip all our normal tooling and
-commit directly to main"; and again, for the release-delay fix (2026-11-18, as
-Main's message 704 gives it): "Direct to main now". In Main's reading, the
-permission skips the usual tooling and its reviews; it does not make the main
-checkout a place to edit files.
+Never edit files in the main checkout: work on a branch in your lane and land it
+there only by `git merge --ff-only`; the guard on main refuses to move main
+unless the checkout equals the new tip. [details](/docs/rules/process/main-checkout-never-dirty.md)
 
-The form is Main's (message 704): edit, test and commit in the lane; then one
-merge of that branch in the main checkout, with nothing else written there.
-That merge is `git merge --ff-only` (an addition to message 704, which asks
-only for one merge; row F1117): a branch that does not fast-forward is rebased
-in its lane, never merged with a merge commit in the main checkout, since a
-conflicted merge leaves `MERGE_HEAD` and unmerged paths there, the dirt this
-rule forbids. It is the same fast-forward that
-the landing in AGENTS.md makes.
-
-Why: twice on the night of 2026-11-18, an agent working under that
-permission edited files in the main checkout and left them uncommitted
-(Main, message 704).
-
-Mechanized: the guard on main (`tools/githooks/reference-transaction`)
-refuses to move main unless the work tree and index equal the new tip
-exactly, with no untracked file (`git merge --ff-only` has written the
-tip's files by then); `//tools:githooks_test` shows a dirty checkout
-refused and a clean one allowed.
-
-Main moves only over a range whose affected tests pass at its tip. A test
-is affected by a change when it reads one of the change's files through the
-test graph (`bazel query rdeps` from the files, which `//tools:test_graph`
-holds), a docs change included (russ, 2026-11-01: "docs are code"). The
-history gate (`//tools:history_gate`) runs them and records the pass, and
-the guard on main (`tools/githooks/reference-transaction`) refuses a
-fast-forward over a range with no record.
-
-russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main
-branch is broken, merges block on it getting fixed." Amended 2026-10-27
-(russ: "Yes. Amendment approved."): a red test on `main` blocks the merges
-that can change its outcome, and no others, because the build graph decides
-"provably unrelated", not judgement.
-
-Large and enormous tests run in CI, not at the merge (russ, 2026-10-29:
-"Don't run large tests at every merge"), except the ones a step's own
-evidence needs ([test first](/docs/rules/style/test-first.md)).
+Main moves only over a range whose tests pass at its tip: the history gate runs
+them and records the pass, and the guard on main refuses a fast-forward over a
+range with no record. [details](/docs/rules/process/broken-main-blocks-merges.md)
 
 ## Docs are code
 
@@ -717,22 +676,14 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
   directly, so `sg kvm` is no longer needed anywhere (russ, 2026-10-11). A
   Bazel server started without KVM silently falls back to emulation:
   `bazel shutdown` first when switching.
-- Never pipe Bazel through `tail`/`head` in an `&&` chain.
-  `tools/agents/bash_guard.py` refuses `bazel ... | tail`, `| head` and
-  `| grep` when an `&&` follows the pipe; `set -o pipefail` first, or a
-  separate command, is allowed. The pipe makes the pager's status the
-  pipeline's, so `bazel test ... | tail -1 && git commit` commits when the
-  tests fail (the 17.2e final round's Bazel log had about 35 such pipes).
-- Never `bazel run --config=fast`: `fast` is defined only for `test`
-  (`test:fast` in `.bazelrc`), so `bazel run` fails with an undefined config.
-  To hand the flag to a tool, put it after `--`
-  (`bazel run //tools:some_tool -- --bazel_flag=--config=fast`).
-  Source: plan step 25.67, which russ approved on 2026-10-20 ("Yes I agree.
-  Also adopt the other ideas ..."); `tools/agents/bash_guard.py` enforces it.
-- Never run `git reset --hard` on a tree with uncommitted changes to tracked
-  files: it discards them with no way back. Commit or `git stash` first (a
-  clean tree is fine). Source: plan step 25.67 (russ approved 2026-10-20);
-  `tools/agents/bash_guard.py` refuses it when `git status` shows changes.
+- Never pipe Bazel through `tail`, `head` or `grep` in an `&&` chain (the
+  pager's status hides a failure): `set -o pipefail` first, or a separate
+  command; bash_guard refuses it. [details](/docs/rules/process/no-pipe-bazel.md)
+- Never `bazel run --config=fast` (it is defined only for `test`); hand the flag
+  to a tool after `--`:
+  `bazel run //tools:some_tool -- --bazel_flag=--config=fast`. [details](/docs/rules/process/no-bazel-run-fast.md)
+- Never `git reset --hard` on a tree with uncommitted changes to tracked files:
+  commit or `git stash` first; bash_guard refuses it. [details](/docs/rules/process/no-reset-hard-dirty.md)
 - Until Phase 6 lands: `bazel test //...` runs everything, about 30
   minutes for the full ext4/xfs/btrfs matrix; `bazel test //dcfs:...` or
   single targets during development; `--config=asan` at the end of each
@@ -747,32 +698,9 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
   large-tier failures by
   [red CI until ship](/docs/rules/process/red-ci-until-ship.md), russ,
   2026-10-17: "Until we ship, a red CI is not a problem.").
-- Coverage baseline (russ, 2026-10-08, 2026-10-11): the gate fails on drops
-  only; a rise prints the suggested bump. **Never lower the coverage baseline**
-  (russ, 2026-10-11: "You must not lower the coverage baseline. That's why it
-  exists. Only ever increase it."). If a change would drop coverage, write tests
-  to keep or raise the floor; never lower `dcfs/coverage_baseline.txt`.
-
-  A raise needs no per-change approval of russ's: a change to
-  `dcfs/coverage_baseline.txt` merges only if every value is greater than or
-  equal to the old value and a coverage run whose values equal every value
-  that changed is cited in the merge record (russ, 2026-10-27 ~22:15 PDT:
-  "Yes", to the proposal that a measured raise of `dcfs/coverage_baseline.txt`
-  needs no per-change approval under a mechanical check). The orchestrator
-  bumps the file to the values the gate's note names,
-  `raise dcfs/coverage_baseline.txt to X / Y`, and cites that run in a commit
-  message of the branch, at the start of a line:
-  `Coverage-run: lines X branches Y (CI run ID or URL)`, with the values the
-  coverage gate printed for the run, rounded to two decimals, the same values
-  its note names (the check compares them exactly: cite the printed value, not
-  one truncated). `gated_files_tool` (`tools/agents/README.md`) makes the
-  check at merge, over the whole branch: it
-  refuses a value that is lower than before (whatever is cited), a raise with
-  no `Coverage-run` line of the range that has the new value, a baseline that
-  is not `lines X` and `branches Y` with two decimals each, and a malformed
-  `Coverage-run` line. The tool cannot tell a run that happened from one that
-  did not; a baseline above what CI measures fails the coverage gate of CI,
-  which is what catches a false citation.
+- Never lower `dcfs/coverage_baseline.txt`; a raise merges only with a commit
+  line `Coverage-run: lines X branches Y (CI run ID or URL)` that cites a run
+  with those values, to two decimals. [details](/docs/rules/process/coverage-baseline.md)
 
 ## Sanitizer runs do not block steps (russ, 2026-10-06)
 
@@ -823,28 +751,11 @@ nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
     hours in Bazel on an oversubscribed host).
   - Shut down agents, background loops and Bazel servers that are no longer
     needed.
-**Every Bazel invocation in the repository's tools, CI and tests goes through
-the Bazel wrapper, so its disk-space check holds.** A
-script or tool that runs Bazel runs it as
-`python3 -I tools/agents/bazel_gate.py bazel ...`: the wrapper refuses a
-command that may run an action while the output base's disk is short of space
-(F1109). It queues nothing and limits nothing (russ, 2026-12-19: "Delete the
-queue."; "Keep it mandatory"). The check is always on: it has no switch (F214),
-so a CI runner runs the same commands under it.
-
-A program that runs Bazel plain is a client nothing covers. The check reads the
-command position of a shell or workflow line and the first element of a Python
-or C++ argv. A program held in a variable, or a command built from a string the
-check does not see, is routed by hand. `tools/repo_shape_bazel_clients.txt`
-lists the files that run Bazel another way, each with its reason; the list only
-shrinks.
-
-Reasoning: a client outside the wrapper skips the disk check that keeps a full
-output base from failing every run with ENOSPC (F1109). The check names each
-such file and line.
-
-russ, 2026-10-31: "Ok to your rule" (relayed by Main, which had the proposal
-from the orchestrator on 2026-10-31).
+Every script, tool, CI step and test runs Bazel as
+`python3 -I tools/agents/bazel_gate.py bazel ...`; a file that cannot is listed
+with its reason in `tools/repo_shape_bazel_clients.txt`. repo_shape does not see
+a command held in a variable or built from a string, nor any `*_test` file:
+route those by hand. [details](/docs/rules/process/every-bazel-client-through-the-gate.md)
 - **No backward compatibility until the first deployment** (russ,
   2026-10-10/11): moved to `docs/design.md`, "Assumptions".
 - **Tests, formal models and tooling come before features** (russ, 2026-10-19,
@@ -935,131 +846,14 @@ trace cheap. Whether a proposal came after a trace is review's: the
 - Never create, download or edit files outside your lane, the one your brief
   names.
 
-**No direct test run** (Main's ruling of 2026-11-07 in
-[F796](/docs/plan/followups/F796.tsv), on the stray row `api_credit_test` wrote to
-the real `~/.cache/dcfs` ledger): a Bash or Monitor command that runs a test
-outside Bazel is refused. That is `python3 tools/agents/x_test.py` (any
-`python`, with options, in a pipeline, `&&` chain, `sh -c` script or after
-`time`, `nohup` or `env`), `bash x_test.sh`, `./tools/x_test.py`, a test
-binary (`./bazel-bin/dcfs/foo_test`, `/abs/path/foo_test`), `pytest`, and
-`python3 -m unittest` or `-m pytest` or `-m pkg.x_test`. The message names the
-fix: `python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`.
+Run a test only through Bazel
+(`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a test
+script or binary, `pytest` or `python3 -m unittest` directly; bash_guard refuses
+it. [details](/docs/rules/process/no-direct-test-run.md)
 
-Why:
-[everything goes through Bazel](/docs/rules/style/everything-through-bazel.md)
-was a sentence an agent could break. Bazel gives every test `HOME=$TEST_TMPDIR`
-(measured on 2026-11-07, sandboxed and with `--spawn_strategy=local`) and a
-clean environment, so a test that forgets a path flag writes into a directory
-nobody reads. Run directly, the same test has the shell's `HOME`, and
-`api_credit_test` appended a row to the real credit ledger. The `.bazelrc` line
-`--test_env=HOME=...` that was proposed first could not have caught this: the
-run was not under Bazel.
-
-Not refused: reading, editing, listing or committing a test file (`cat`,
-`git add`, `wc`), `bazel test` and `bazel run` through the gate,
-`echo python3 x_test.py` (text), and a Python script whose name does not end
-in `_test` (the direct `python3 -I tools/repo_shape.py` route stays until
-F568).
-
-`tools/agents/bash_guard.py` enforces it and `//tools/agents:bash_guard_test`
-covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
-the OpenCode and agy adapters are F350's, and agy's gap is F621 (russ,
-2026-11-07: "Ok to the temporary gap."), so the gap for the rule is recorded
-there and not here.
-
-**Kill only your own processes** (Main's ruling of 2026-11-10 in
-[F838](/docs/plan/followups/F838.tsv): an agent killed another agent's
-`//tools/...` test run, PID 1381487, without checking whose it was, and the
-before-stop checklist was the only guard): a Bash or Monitor command that
-signals a process that is not the caller's is refused. A process is the
-caller's when its working directory is under the caller's lane (or that
-lane's `.gate` tree; for a session in the main checkout, under it but not
-under one of its lanes), or when it is the agent CLI that runs the hook
-(the nearest Claude Code, OpenCode or agy above it; Main's ruling of
-2026-11-10) or a descendant of it, or in a session that agent leads. For
-these two cases, no other agent CLI may sit between the process and the
-caller (a process's owner is the nearest Claude Code, OpenCode or agy above
-it). The top
-of a session does not count: it is russ's login or tmux shell, shared by Main,
-every interactive session and every worker started under it, so a
-process a worker started belongs to that worker, not to Main. A hook run by hand, with no agent CLI above it, has nothing to anchor
-on, and the guard says so in its context. It anchors on the hook's parent,
-and what that started, when the parent leads no session. When the parent
-leads a session (the top of a session, which does not count, as above;
-F852) or is gone, it anchors on nothing, and then only a process in your
-own lane or an orphan is yours. A process whose
-directory is outside every lane (a Bazel test runs in the output base)
-belongs to the lane of the nearest ancestor that has one (its Bazel server).
-The refusal names the process and the lane that owns it.
-
-A coordinator's runs are also its own, in every lane (russ, 2026-11-19: "I ran
-the kill, but I want to stop doing that. How can we make it so you can safely
-do it until the fix actually gets in?";
-[F1108](/docs/plan/followups/F1108.tsv)): a coordinator session puts its state
-file in `DCFS_DISPATCHER_STATE` of everything it starts, so a process whose
-`/proc/PID/environ` names the same state file as the hook's own environment
-was started by the caller's session, however deep in the run's tree, in
-whatever lane, detached by `setsid` or not, and the guard reads no working
-directory of it or of an ancestor. A process with no such entry, or an
-unreadable environment, is judged as before. Gap (Main,
-2026-11-19): a worker inside a coordinator's run inherits that state file, so
-its hook may stop the coordinator's other runs too; a follow-up row narrows it
-to the run's own descendants.
-
-What is checked: `kill [-SIG] PID...` (plain numbers; a variable, a command
-substitution, `0` or a process group cannot be checked and is refused, and so is
-any word that starts with `-` after the first PID, where bash reads `-1` as a
-process group), `pkill` and `killall` (the processes their pattern matches, as
-`pkill` matches: the command name, or with `-f` the whole command line; every
-name of a `killall`, a name cut to 15 characters, `-r` as a search; a selector
-other than a name, such as `-u`, `-P`, `-t`, `-s`, `-g` or `-F`, a `killall`
-name with a slash and a pattern with `\<`, `\>`, a bracket class or a backslash
-inside a bracket cannot be checked and is refused; a `killall` name without `-r`
-is compared whole, as text, so `c++` is a name), inside a pipeline, an `&&`
-chain, a loop or `if` body, a brace group or function body, or the script of
-`sh -c` and `eval`, and behind `sudo`, `env`, `nohup`, `time`, `timeout`,
-`nice`, `ionice`, `setsid`, `builtin`, `busybox`, `stdbuf`, `chrt`, `taskset`
-and `flock`, whatever those run (a kill, `sh -c`, `xargs`). A kill fed by
-`xargs` or `parallel` takes its PIDs from standard input and is refused.
-Patterns are Python regular expressions, not POSIX extended ones, so an unusual
-pattern may match differently from `pkill`'s. Gaps: a launcher this list does
-not name (`ssh host kill N`, a script that kills), a here-document, a backtick
-or `$(...)` command, `coproc kill N` and a kill in an option value the guard
-takes for text are not seen; nor is a kill behind an option cluster that takes a
-value (`sudo -iu root kill 4242`) or behind a variable (`$k 4242`). A Bazel
-server started by hand in a lane where no agent lives counts as an orphan, and a
-Bazel test run from the main checkout is never Main's by directory (the guard
-refuses it). An orphan may be killed by anyone (Main's ruling of 2026-11-10 in
-F838: otherwise a run whose owner is gone, as in the 2026-10-07 class of about
-90 orphaned loops, could be stopped only by russ). A process is an orphan when
-it is the caller's user's, its working directory is in a lane, its session
-leader is dead or it was reparented to init or a subreaper (`systemd`), and no
-agent (a Claude Code, OpenCode or agy CLI) is alive as that process, as one of
-its ancestors, in its session, or anywhere with that lane as its directory.
-The last condition matters: every Bash shell is its own session (measured on
-2026-11-10 in a Bash tool shell, not in the hook's own process: the shell's
-session is its own PID and its parent is Claude Code), so a backgrounded
-`bazel test &` or poll loop outlives the shell and is reparented while its agent
-is alive; reparenting alone is no proof the owner is gone, and such a run stays
-unkillable by anyone else. The permission says which case applied, as context to
-the agent: the PID, the command, the lane, and the case.
-
-Not refused: `kill -l`, `kill -0` (unless a later `-s` or `-n` changes the
-signal), `kill %1` (the shell's own jobs), `pgrep`,
-text that mentions kill (`echo kill 123`), and a PID that no longer exists.
-
-Fails closed (the F798 ruling): a `/proc` entry that exists but cannot be read
-(another user's `cwd`, a garbled `stat`) is refused, because nothing proves it
-is the caller's.
-
-Why: lanes run in parallel and a PID is only a number. Two agents on one
-machine share a PID space, and a `kill` that was right for the caller's own
-run is wrong for a neighbour's.
-
-`tools/agents/bash_guard.py` enforces it and `//tools/agents:bash_guard_test`
-covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
-the OpenCode and agy adapters are F350's, and agy's gap is F621, so the gap
-for the rule is recorded there and not here.
+Signal only processes you own (your lane's, your agent CLI's and its
+descendants, a coordinator run you launched) or orphans; bash_guard refuses a
+`kill`, `pkill` or `killall` of anyone else's. [details](/docs/rules/process/kill-only-your-own.md)
 
 - **Main may clean, without asking, the Bazel output base of a checkout that
   will never be used again** (russ, 2026-10-25: "From now on: you own the bazel
@@ -1189,29 +983,12 @@ property. If a guest or a host-static test can show it, use that instead.
 
 ## The formal model (russ, 2026-10-29)
 
-- **Model everything that is stateful or concurrent** (russ, 2026-10-29): the
-  dcfs protocol, the lanes, the caches and the merge gate all go
-  into the formal model in `formal/`, in the same change as the code or in an
-  earlier model step of it. Every built model is cross-checked against the
-  traces the real code emits in a test (the `IdentTrace`
-  pattern; `formal/README.md`, "Trace validation"): a model is
-  covered by an existing trace spec only if it adds just properties or
-  constants over a traced base with no new or changed actions; a model that
-  adds or changes actions gets its own `*Trace.tla`.
-
-  **The registry** (russ, 2026-10-30, "Yes", on P7, "The models are the spec,
-  checked against the real code"): `tools/repo_shape_models.txt` lists each
-  stateful or concurrent component with the model and trace spec that cover it,
-  or a `gap:` line with the reason it has none. A component missing from it is
-  a gap nobody can see, a gap line for a component that now has both is
-  reported (the list only shrinks), and a registry of no component is no answer
-  ([fail-no-answer](/docs/rules/process/fail-no-answer.md)). A model written for
-  a component with a `gap:` line goes into its row in the same change, and the
-  `gap:` line comes off. A row says the model and trace files exist and fit (the
-  trace spec's `EXTENDS` line names the model), not that the code emits the
-  trace: the comment above a row names where the events come from.
-  `repo_shape:formal_model_registry` checks it, and every message names this
-  file and the component.
+- Model everything stateful or concurrent in `formal/`, in the same change as
+  the code or in an earlier model step, and cross-check each model against the
+  traces the real code emits (a model that adds or changes actions gets its own
+  `*Trace.tla`). List each component in `tools/repo_shape_models.txt` with its
+  model and trace spec, or a `gap:` line with the reason;
+  repo_shape:formal_model_registry refuses a listed component with neither. [details](/docs/rules/process/formal-model-everything.md)
 
 ## Designs start from intent (russ, 2026-10-29)
 

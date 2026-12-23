@@ -128,10 +128,23 @@ Match #2:
         self.assertEqual(1, len(problems), problems)
         self.assertEqual(
             ["new: dcfs/a.cc|Backing::Open|banned_std|1 (0 known) -- fix it; "
-             "do not add it to tools/style_checks_allow.txt; fix: change the "
-             "code so the rule does not report it; see "
-             "tools/style_matchers/banned_std.query"],
+             "do not add it to tools/style_checks_allow.txt; fix: use "
+             "absl::AnyInvocable or absl::FunctionRef for std::function, "
+             "absl::flat_hash_map or flat_hash_set for std::unordered_* "
+             "(flat_hash_map<K, std::unique_ptr<V>> if values must keep "
+             "their address, node_hash_* only if the keys must too), "
+             "absl::Time and absl::Duration for std::chrono (never to "
+             "wait); "
+             "see docs/rules/style/banned-std-names.md"],
             problems)
+
+    def test_every_matcher_has_a_fix_and_a_rule_file_that_exists(self):
+        self.assertEqual(set(style_checks.MATCHER_RULES),
+                         set(style_checks.MATCHER_FIXES))
+        for rule, (fix, rule_file) in style_checks.MATCHER_FIXES.items():
+            self.assertTrue(fix, rule)
+            self.assertTrue(os.path.isfile(rule_file),
+                            "%s cites %s, which is no file" % (rule, rule_file))
 
     def test_a_flag_outside_main_finding_cites_its_rule_file(self):
         query = QUERY_A + """

@@ -1407,7 +1407,10 @@ def spdx_licenses(root, tracked=None):
                 path,
                 "has no SPDX-License-Identifier on line 1 (line 2 after a "
                 "shebang)",
-                "add the header, as docs/licenses.md (step 7.8) says",
+                "add the header, as docs/licenses.md (step 7.8) says: ours "
+                "is PolyForm-Noncommercial-1.0.0, and code imported from "
+                "elsewhere keeps its original licence, with a row in "
+                "tools/third_party_files.txt",
                 SPDX_FILE))
             continue
         if licence not in allowed:
@@ -4061,7 +4064,8 @@ def carried_row_problems(root, row, tracked):
             "is listed unmodified but its sha256 is %s, not the upstream's %s"
             % (actual, sha256),
             "restore the upstream bytes, or mark the row modified and make "
-            "the file match every rule of ours", CARRIED_ANCHOR)]
+            "the file match every rule of ours, tests first included",
+            CARRIED_ANCHOR)]
     return []
 
 

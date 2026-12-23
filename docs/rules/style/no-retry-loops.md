@@ -1,7 +1,7 @@
 ---
 id: rule-no-retry-loops
 kind: local
-mechanized: [repo_shape:waiting_loops]
+mechanized: none
 audience: [author, style-review, correctness]
 strength: rule
 section: 1.12
@@ -12,6 +12,14 @@ index: code
 index_order: 250
 index_text: No retry loops (russ, 2026-10-10: "if you think one is necessary, come to me").
 ---
+
+No retry loops: an operation that failed is reported, not tried again. A retry
+loop needs russ's approval, recorded as
+`retry loop approved, russ, YYYY-MM-DD: why` in a comment at the loop and in
+`docs/plan/log.md`; repo_shape:waiting_loops refuses a loop that sleeps or
+counts attempts without one.
+
+<!-- background -->
 
 russ, 2026-10-10: "no retry loops. I understand they may sometimes be
 necessary, but if you think one is necessary, come to me."

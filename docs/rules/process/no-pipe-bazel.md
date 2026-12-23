@@ -13,6 +13,12 @@ index_order: 210
 index_with: bazel-kvm
 ---
 
+Never pipe Bazel through `tail`, `head` or `grep` in an `&&` chain (the
+pager's status hides a failure): `set -o pipefail` first, or a separate
+command; bash_guard refuses it.
+
+<!-- background -->
+
 Never pipe Bazel through `tail`/`head` in an `&&` chain.
 `tools/agents/bash_guard.py` refuses `bazel ... | tail`, `| head` and
 `| grep` when an `&&` follows the pipe; `set -o pipefail` first, or a

@@ -87,5 +87,7 @@ while read -r old new ref; do
   git diff --quiet "${new}" && git diff --cached --quiet "${new}" \
     && [[ -z $(git ls-files --others --exclude-standard) ]] \
     || refuse "the main checkout is not clean: besides ${new}'s files it" \
-      "holds edits, staged changes or untracked files (\`git status\`)"
+      "holds edits, staged changes or untracked files (\`git status\`);" \
+      "fix: work in a lane and land only by \`git merge --ff-only\`; see" \
+      "docs/rules/process/main-checkout-never-dirty.md"
 done <<<"${updates}"

@@ -1,7 +1,7 @@
 ---
 id: rule-cpp-over-shell
 kind: local
-mechanized: repo_shape:shell_in_the_tree
+mechanized: none
 audience: [author, style-review]
 strength: rule
 section: 4
@@ -12,6 +12,13 @@ index: style
 index_order: 600
 index_text: Minimize shell: new tools are C++ (russ, 2026-10-11/17); host scripts are bash and guest scripts busybox sh.
 ---
+
+A new tool, test or check is written in C++, not shell; an existing Python tool
+and its tests may grow, and shell is only for what must be shell. When the shell
+ratchet blocks a change, rewrite the shell it touches into C++; do not design
+around the ban. repo_shape:shell_in_the_tree refuses new shell.
+
+<!-- background -->
 
 **Minimize shell; new tools are C++** (russ, 2026-10-11: "We've got
 quite a few tools written in shell. I'd prefer they be in C++ since we

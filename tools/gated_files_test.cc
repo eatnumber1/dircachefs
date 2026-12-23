@@ -190,6 +190,8 @@ TEST(BaselineTest, ALoweredValueIsRefusedEvenWhenARunIsCited) {
       report.reasons[0],
       HasSubstr(
           "; fix: put the old number back, and cover the change with tests"));
+  EXPECT_THAT(report.reasons[0],
+              HasSubstr("see docs/rules/process/coverage-baseline.md"));
 }
 
 TEST(BaselineTest, OneValueLoweredWhileTheOtherRisesIsRefused) {
@@ -211,6 +213,11 @@ TEST(BaselineTest, AnUnmeasuredRaiseIsRefused) {
   ASSERT_THAT(report.reasons, SizeIs(1));
   EXPECT_THAT(report.reasons[0], HasSubstr(kBaseline));
   EXPECT_THAT(report.reasons[0], HasSubstr("no Coverage-run line"));
+  EXPECT_THAT(report.reasons[0],
+              HasSubstr("fix: add the line, with the values the coverage "
+                        "gate printed"));
+  EXPECT_THAT(report.reasons[0],
+              HasSubstr("see docs/rules/process/coverage-baseline.md"));
 }
 
 TEST(BaselineTest, ARaiseThatDiffersFromTheCitedRunIsRefused) {

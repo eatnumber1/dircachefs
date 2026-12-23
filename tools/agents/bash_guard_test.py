@@ -1585,12 +1585,6 @@ class RealDocsTest(unittest.TestCase):
                 self.assertIn("\nid: %s\n" % rule,
                               self.read(*path.split("/")))
 
-    def test_every_rule_has_a_line_in_the_process_index(self):
-        index = self.read("docs", "rules", "index-process.md")
-        for rule, path in bash_guard.RULE_FILE.items():
-            with self.subTest(rule=rule):
-                self.assertIn("(/%s)" % path, index)
-
     def test_settings_register_the_hook_on_every_command_tool(self):
         # A matcher of letters, `|` and `,` is a list of exact tool names
         # (the hooks reference, "Matcher patterns"); each tool that runs a

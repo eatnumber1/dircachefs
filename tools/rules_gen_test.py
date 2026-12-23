@@ -263,6 +263,18 @@ class ProblemTest(unittest.TestCase):
 
     LONG = "**Gamma** " + "is said at length " * 20 + "here.\n"
 
+    def test_a_rule_with_background_links_its_file_on_the_pages(self):
+        write(self.root, "docs/rules/style/alpha.md", rule_text(
+            "alpha", order=20, extra="slice: [one]\n",
+            body="**Alpha** is first.\n\n<!-- background -->\n\nWhy so.\n"))
+        write(self.root, "docs/rules/slices/_one.md",
+              "---\napplies_to: [x/**]\nscreen: unscreened\n---\n\nOne.\n")
+        out = rules_gen.generate(self.root)
+        link = "**Alpha** is first. [details](/docs/rules/style/alpha.md)"
+        self.assertIn(link, out["docs/style.md"])
+        self.assertIn(link, out["docs/rules/slices/one.md"])
+        self.assertEqual(1, out["docs/style.md"].count("[details]"))
+
     def test_a_checked_rule_is_one_line_with_its_background_below(self):
         def problems(body, mechanized="//tools:gamma_test"):
             write(self.root, "docs/rules/style/long.md",

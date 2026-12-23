@@ -16,6 +16,12 @@ index_order: 94
 index_text: A direct commit to main is still made on a branch in the lane of the agent doing the work, and only its merge reaches the main checkout, which is never left dirty (Main, message 704, under lane clones; russ's permission, 2026-11-18: "they have my permission to skip all our normal tooling and commit directly to main"); that merge is a fast-forward, git merge --ff-only (row F1117).
 ---
 
+Never edit files in the main checkout: work on a branch in your lane and land it
+there only by `git merge --ff-only`; the guard on main refuses to move main
+unless the checkout equals the new tip.
+
+<!-- background -->
+
 **russ's permission to commit directly to main does not lift
 [lane clones](/docs/rules/process/lane-clones.md): the work is still done on
 a branch in the lane of the agent doing the work (a session's own lane, or a

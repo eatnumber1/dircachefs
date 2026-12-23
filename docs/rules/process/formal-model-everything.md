@@ -1,7 +1,7 @@
 ---
 id: rule-formal-model-everything
 kind: local
-mechanized: repo_shape:formal_model_registry
+mechanized: none
 audience: [author, orchestrator]
 strength: rule
 section: formal-model-everything
@@ -12,6 +12,15 @@ index: protocol
 index_order: 45
 index_with: protocol-change-updates-model
 ---
+
+Model everything stateful or concurrent in `formal/`, in the same change as
+the code or in an earlier model step, and cross-check each model against the
+traces the real code emits (a model that adds or changes actions gets its own
+`*Trace.tla`). List each component in `tools/repo_shape_models.txt` with its
+model and trace spec, or a `gap:` line with the reason;
+repo_shape:formal_model_registry refuses a listed component with neither.
+
+<!-- background -->
 
 **Model everything that is stateful or concurrent** (russ, 2026-10-29): the
 dcfs protocol, the lanes, the caches and the merge gate all go

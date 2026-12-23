@@ -14,6 +14,12 @@ index_with: std-optional-string-view
 index_label: flags only in main (russ, 2026-10-11)
 ---
 
+Define and read flags (`ABSL_FLAG`, `absl::GetFlag`) only in a program's main
+file, and pass values down as parameters: a library, a header and a test
+source have none.
+
+<!-- background -->
+
 **Flags are defined only in a program's main file** (TotW #103 "Flags Are
 Globals"; russ, 2026-10-11, on `IsDcfsFlagFile` claiming every file
 under `dcfs/`: "per https://abseil.io/tips/103 flags should only live in

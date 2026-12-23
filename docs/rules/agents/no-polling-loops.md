@@ -16,6 +16,11 @@ index_order: 320
 index_text: No polling loop in checked-in code; no `pgrep -f` or `pkill -f` of your own pattern (russ, 2026-10-20: "Polling loops are only banned in checked-in code. Agents may use polling loops while working on a change.").
 ---
 
+No polling loop in checked-in code (agents may poll while working on a
+change), and no `pgrep -f` or `pkill -f` of your own pattern.
+
+<!-- background -->
+
 No polling loop in checked-in code; no `pgrep -f` or `pkill -f` of your own
 pattern. russ, 2026-10-20: "Polling loops are only banned in checked-in
 code. Agents may use polling loops while working on a change." About 90

@@ -13,6 +13,12 @@ index_order: 41
 index_with: tests-in-qemu
 ---
 
+A guest has four virtio-mmio slots (a fifth collides with the RTC on IRQ 8 and
+panics the kernel), so a test target needing a fifth device is refused: put
+disks behind the virtio-scsi controller.
+
+<!-- background -->
+
 A guest has four usable virtio-mmio slots: a fifth device collides with the
 RTC on IRQ 8 and the kernel panics with `genirq: Flags mismatch irq 8`, and
 every target must leave one slot free for the coverage disk

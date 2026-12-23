@@ -14,6 +14,12 @@ index_with: adl-hooks-hidden-friends
 index_label: Function shape: the checks
 ---
 
+Function shape: no `else` after a return, cognitive complexity of at most 15
+(never raise it without russ), a `Status` local declared with its initializer,
+no `if (x.ok())` holding 3+ statements.
+
+<!-- background -->
+
 **Mechanically** (25.21, 1.1): clang-tidy's `readability-else-after-return`
 (which covers `return`, `break`, `continue` and `throw`),
 `readability-misleading-indentation` and

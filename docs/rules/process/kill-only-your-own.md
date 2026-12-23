@@ -16,6 +16,12 @@ index_order: 159
 index_text: Signal only a process your own agent started (the nearest agent CLI above the hook, or its descendants), a run your coordinator session launched (its `DCFS_DISPATCHER_STATE`, in any lane) or one whose working directory is under your own lane; `tools/agents/bash_guard.py` refuses a `kill`, `pkill` or `killall` of anyone else's and names the owner's lane (Main's ruling in F838, 2026-11-10).
 ---
 
+Signal only processes you own (your lane's, your agent CLI's and its
+descendants, a coordinator run you launched) or orphans; bash_guard refuses a
+`kill`, `pkill` or `killall` of anyone else's.
+
+<!-- background -->
+
 **Kill only your own processes** (Main's ruling of 2026-11-10 in
 [F838](/docs/plan/followups/F838.tsv): an agent killed another agent's
 `//tools/...` test run, PID 1381487, without checking whose it was, and the

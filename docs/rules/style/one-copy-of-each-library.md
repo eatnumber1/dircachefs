@@ -1,7 +1,7 @@
 ---
 id: rule-one-copy-of-each-library
 kind: local
-mechanized: repo_shape:one_copy_of_each_library
+mechanized: none
 audience: [author, style-review]
 strength: rule
 waits_for: [F432, F468]
@@ -14,6 +14,17 @@ index_order: 575
 index_text: One copy of each library, at most (russ, 2026-10-24: "Our repository should have at most one copy of any library, to avoid diamond dependency problems like this"); it covers what the repository links or loads.
 index_label: style 3
 ---
+
+The repository has at most one copy of any library it links or loads
+(repo_shape:one_copy_of_each_library refuses a second without a row in
+`tools/repo_shape_one_copy.txt`), and one ABI: each library in a linked binary
+is compiled once, from source, against the one libc++ with the same
+ABI-relevant settings (libc++ ABI version and hardening, `-fno-exceptions`,
+RTTI, `-funsigned-char`, `LLVM_ENABLE_ABI_BREAKING_CHECKS`, `NDEBUG`,
+`-fPIC`); only the toolchain's own runtimes are prebuilt. No check enforces
+the ABI part yet (F432): review does.
+
+<!-- background -->
 
 The repository has at most one copy of any library, to avoid diamond
 dependency problems (russ, 2026-10-24: "Our repository should have at most

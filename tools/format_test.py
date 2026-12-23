@@ -38,7 +38,8 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(
             [], bad,
             f"{len(bad)} of {len(files)} files need formatting; "
-            "run bazel run //tools:format")
+            "run bazel run //tools:format; see "
+            "docs/rules/style/formatting-enforced.md")
 
     def test_the_check_fails_on_the_known_bad_fixture(self):
         rc, bad, diagnostics = format.check(

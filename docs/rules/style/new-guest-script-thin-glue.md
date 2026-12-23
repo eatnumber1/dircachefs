@@ -13,6 +13,12 @@ index_order: 50
 index_text: No new shell for guest tests (from step 25.34): a new guest test is a `qemu_cc_test`, a new guest script is thin glue, and the shell under `test/qemu/` only shrinks (orchestrator ruling, 2026-10-18; F155, 2026-10-25).
 ---
 
+A new guest test is a `qemu_cc_test`; a new guest script needs russ's approval
+and is thin glue (sources `lib.sh`, defines no functions, ends in one C++
+binary); `test/qemu/` shell only shrinks.
+
+<!-- background -->
+
 **A new guest script is thin glue, and guest shell only shrinks**
 (orchestrator ruling, 2026-10-18, from the 17.6 style review; widened after
 25.170's worker put 127 lines into `test/qemu/guest/cost_lib.sh` and grew

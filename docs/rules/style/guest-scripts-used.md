@@ -13,6 +13,12 @@ index_order: 60
 index_text: Every guest script is used by a test, is a named helper or is sourced by another guest script (step 26.13), and every disabled guest check is named in README.md's Limitations (step 26.13).
 ---
 
+Every `test/qemu/guest/*.sh` is the `guest_script` of a test, is sourced by
+another guest script, or is a named helper in `tools/repo_shape.py`'s
+exception list.
+
+<!-- background -->
+
 **Every guest script is used** (step 26.13, commit 218891b8): each
 `test/qemu/guest/*.sh` is the `guest_script` of a test in
 `test/qemu/BUILD.bazel` (a `%s` template counts), is sourced by another

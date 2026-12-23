@@ -54,17 +54,11 @@ indexes to read for which task.
   [style 1.8](/docs/rules/style/no-txn-across-syscall.md)
 - No raw syscalls anywhere (russ, 2026-10-07: a firm rule); one thin wrapper per
   syscall, named for its manpage.
-  [style 1.5](/docs/rules/style/no-raw-syscalls.md),
   [style 1.5](/docs/rules/style/syscall-wrappers.md)
-- A cache database is locked only through `InstanceLock`; flock(2)'s users are a
-  golden list (orchestrator ruling, 2026-10-21, under russ's "add a single
-  source of truth for the lock"). [style 1.8](/docs/rules/style/flock-gate.md)
 - Prefer pidfds over plain pids (russ, 2026-10-18).
   [style 1.5](/docs/rules/style/pidfds-over-pids.md)
 - Syscall fault injection stays link-time (russ, 2026-10-16: "I agree. Revert
   it."). [design](/docs/rules/design/link-time-fault-injection.md)
-- No intentional crashes: no `CHECK`, `LOG(FATAL)` or `abort()` in production
-  (russ, 2026-10-09). [style 1.6b](/docs/rules/style/no-intentional-crashes.md)
 - A function that acquires a resource releases it on its own error paths (russ,
   2026-11-18: "Add the rule"; its scope, every resource in C++ and Python, is
   Main's reading, message 677); a fault that only today's callers mask is still
@@ -133,12 +127,9 @@ indexes to read for which task.
 - Conventions derived from the tree, not ratified rules: these texts had no
   marker, date or ruling before the split, so none is russ's ratified wording:
   [Backing syscalls are made only in
-  backing.cc](/docs/rules/style/backing-syscalls-only-in-backing.md), [No
-  intentional crashes: the checks](/docs/rules/style/no-crashes-mechanized.md),
-  [Branching is not error
-  handling](/docs/rules/style/branching-not-error-handling.md),
-  [What is not a retry loop](/docs/rules/style/not-retry-loops.md),
-  [Existing retry loops](/docs/rules/style/existing-retry-loops.md).
+  backing.cc](/docs/rules/style/backing-syscalls-only-in-backing.md), [Branching
+  is not error handling](/docs/rules/style/branching-not-error-handling.md),
+  [What is not a retry loop](/docs/rules/style/not-retry-loops.md).
 - dcfs never unmounts itself: on a backing failure or a signal it leaves a dead
   mount until the administrator's umount, and a start does what can fail before
   it mounts (russ, 2026-12-11).

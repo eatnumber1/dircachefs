@@ -118,14 +118,17 @@ def walk(labels, decl, exempt):
         status, value = resolve(label, decl, exempt)
         if status == "undeclared":
             problems.append(
-                "%s: no licence declared in tools/licenses.json "
-                "(declare it)" % label)
+                "%s: no licence declared in tools/licenses.json (declare "
+                "it: add its prefix and SPDX id to `decl`, or to `exempt` "
+                "with the reason if it carries no linked code); see "
+                "docs/rules/licenses/gpl-no-linking.md" % label)
         elif status == "declared":
             verdict = classify(value)
             if verdict == "forbidden":
                 problems.append(
-                    "%s: %s is linked: AGPL, GPL and LGPL are not linked "
-                    "(docs/rules/licenses/gpl-no-linking.md)"
+                    "%s: %s is linked: AGPL, GPL and LGPL are not linked; "
+                    "fix: drop the dependency (nothing admits one); see "
+                    "docs/rules/licenses/gpl-no-linking.md"
                     % (label, value))
             elif verdict == "unknown":
                 problems.append(

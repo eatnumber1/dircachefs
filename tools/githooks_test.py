@@ -243,6 +243,9 @@ class GitHooksTest(unittest.TestCase):
         self.assertIn("refused to move main", result.stderr)
         self.assertIn("not clean", result.stderr)
         self.assertIn("git stash", result.stderr)
+        self.assertIn(
+            "see docs/rules/process/main-checkout-never-dirty.md",
+            result.stderr)
         self.assertNotIn("reset", result.stderr)
         self.assertEqual(
             self.git("rev-parse", "main", check=True).stdout.strip(), old)

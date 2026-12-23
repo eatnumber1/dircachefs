@@ -14,6 +14,12 @@ index_with: pointer-nullability
 index_note: (russ, 2026-10-11 and 2026-10-23)
 ---
 
+No `char *` for strings: `std::string` owned, `std::string_view` unowned;
+convert at once at an entry point (`argv`, a callback) and back only at an
+exit (`syscalls.h`, `sqlite.cc`).
+
+<!-- background -->
+
 **No `char *` for strings** (russ, 2026-10-11, on `openlog(const char
 *ident, ...)` in syscalls.h): "do not use `char*` to refer to strings.
 For owned strings, use std::string, for unowned strings, use

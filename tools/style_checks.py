@@ -321,18 +321,119 @@ def format_line(key, count):
     return "%s|%s|%s|%d" % (key[0], key[1], key[2], count)
 
 
+# What to do about a finding of a matcher, and the rule file that says why:
+# {matcher: (fix, rule file)}. A matcher not here is read in its query file.
+MATCHER_FIXES = {
+    "backing_access": (
+        "call the Backing* function; a BackingFd is unwrapped only through "
+        "BackingAccess, in its holders (dcfs/backing_fd.h)",
+        "docs/rules/style/ownership.md"),
+    "banned_std": (
+        "use absl::AnyInvocable or absl::FunctionRef for std::function, "
+        "absl::flat_hash_map or flat_hash_set for std::unordered_* "
+        "(flat_hash_map<K, std::unique_ptr<V>> if values must keep their "
+        "address, node_hash_* only if the keys must too), absl::Time and "
+        "absl::Duration for std::chrono (never to wait)",
+        "docs/rules/style/banned-std-names.md"),
+    "capturing_mutating_lambda": (
+        "return the value or pass the state as a parameter, instead of "
+        "changing a captured variable from a lambda",
+        "docs/rules/style/structural-style-checks.md"),
+    "char_pointer_string": (
+        "use std::string for an owned string and std::string_view for an "
+        "unowned one; convert from char * at once at an entry point and "
+        "back only at an exit such as dcfs/syscalls.h",
+        "docs/rules/style/no-char-pointer-strings.md"),
+    "check_in_production": (
+        "return a Status (RET_CHECK for an invariant, a static Create for "
+        "fallible construction) instead of crashing; a crash needs russ's "
+        "review",
+        "docs/rules/style/no-intentional-crashes.md"),
+    "const_local_value": (
+        "drop the const from the local value (const stays on references "
+        "and pointers to data owned elsewhere, and on constexpr)",
+        "docs/rules/style/locals-non-const.md"),
+    "dcfs_qualified_inside_dcfs": (
+        "drop the dcfs:: qualifier inside namespace dcfs",
+        "docs/rules/style/unqualified-dcfs-names.md"),
+    "door_twin_call": (
+        "keep the thin calls of the Backing* layer in step with "
+        "tools/thin_syscall_twin_sites.txt",
+        "docs/rules/style/backing-syscalls-only-in-backing.md"),
+    "exit_after_failed_restore": (
+        "let ExitAfterFailedCredentialRestore do nothing but log, flush "
+        "the log sinks and _Exit",
+        "docs/rules/style/no-intentional-crashes.md"),
+    "flags_outside_main": (
+        "define and read flags only in the source file of a program's "
+        "main, and pass the value down as a parameter",
+        "docs/rules/style/flags-in-main-only.md"),
+    "friend_of_testonly": (
+        "expose what the test reads as a feature of the class instead of "
+        "befriending a testonly name",
+        "docs/rules/style/no-test-peers.md"),
+    "function_names": (
+        "name the function in CamelCase; only the thin syscall wrappers "
+        "keep their lower-case libc names",
+        "docs/rules/style/function-names.md"),
+    "happy_path_nested": (
+        "return the error first, so the success path stays unindented",
+        "docs/rules/style/function-shape.md"),
+    "iterator_pair_algorithm": (
+        "call the absl::c_ algorithm that takes the range, as "
+        "absl::c_copy(in, out) for std::copy(in.begin(), in.end(), out)",
+        "docs/rules/style/absl-container-algorithms.md"),
+    "nested_dcfs_namespace": (
+        "put the code in namespace dcfs itself (only dcfs::syscalls and "
+        "dcfs::sqlite3 are nested)",
+        "docs/rules/style/flat-namespaces.md"),
+    "pointer_without_nullability": (
+        "mark the pointer absl_nonnull or absl_nullable",
+        "docs/rules/style/pointer-nullability.md"),
+    "raw_fd_access": (
+        "keep the FileDescriptor and pass it on; take its int only inside "
+        "the syscall layer (dcfs/fd.*, syscalls*)",
+        "docs/rules/style/ownership.md"),
+    "raw_syscall": (
+        "call the syscalls:: wrapper (Backing* for a backing file, "
+        "dcfs/testonly/files.h in a test); add a missing wrapper to "
+        "dcfs/syscalls.h, do not work around it",
+        "docs/rules/style/no-raw-syscalls.md"),
+    "status_dropped": (
+        "return the failed Status or put it whole into the message, as "
+        "absl::StrCat(what, \": \", status); never fixed text where a "
+        "failed Status is in hand",
+        "docs/rules/style/status-never-dropped.md"),
+    "status_message": (
+        "put the whole Status into the message, as "
+        "absl::StrCat(what, \": \", status), not status.message(); a "
+        "Status that is itself the answer goes through StatusToString",
+        "docs/rules/style/status-never-dropped.md"),
+    "status_uninitialized": (
+        "declare the Status or StatusOr with its initializer, as "
+        "absl::Status s = Call();",
+        "docs/rules/style/function-shape.md"),
+    "thin_syscall_twin": (
+        "call the Backing* twin of the thin function",
+        "docs/rules/style/backing-syscalls-only-in-backing.md"),
+    "top_level_namespace": (
+        "put the code in namespace dcfs",
+        "docs/rules/style/flat-namespaces.md"),
+    "unordered_walk": (
+        "sort the walk, or list it with the reason its order cannot reach "
+        "I/O, a LOG or a counter in tools/unordered_walk_sites.txt",
+        "docs/rules/style/structural-style-checks.md"),
+}
+
+
 def new_way_out(rule):
     """The clause that ends the refusal of a new finding of `rule`: what to
     change, and where the rule is written. A matcher's rule is read in its
     query file, whose header says what it reports; any other rule is a
     clang-tidy check, which .clang-tidy enables or denies."""
-    if rule == "flags_outside_main":
-        return ("; fix: define and read flags only in the source file of "
-                "a program's main, and pass the value down as a parameter; "
-                "see docs/rules/style/flags-in-main-only.md")
-    if rule in MATCHER_RULES:
-        return ("; fix: change the code so the rule does not report it; see "
-                "tools/style_matchers/%s.query" % rule)
+    if rule in MATCHER_FIXES:
+        fix, rule_file = MATCHER_FIXES[rule]
+        return "; fix: %s; see %s" % (fix, rule_file)
     if rule == "cppcoreguidelines-macro-usage":
         return ("; fix: use no new macro: one needs russ's approval, "
                 "and is reported instead of added to "

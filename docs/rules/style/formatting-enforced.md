@@ -13,6 +13,12 @@ index_order: 40
 index_text: Format with the repository's `.clang-format`; clang-tidy and the clang-query matchers run on our code and their findings are errors.
 ---
 
+Format C and C++ with the repository's `.clang-format` (Google style, pointers
+as `int *p`) by `bazel run //tools:format`; //tools:format_test refuses an
+unformatted file.
+
+<!-- background -->
+
 **Formatting is enforced, not requested, and it is Google's, with one
 kept deviation.** `.clang-format` is `BasedOnStyle: Google` plus
 `PointerAlignment: Right` (with `DerivePointerAlignment: false`, which it

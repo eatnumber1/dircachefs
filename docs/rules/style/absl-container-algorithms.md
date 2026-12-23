@@ -14,6 +14,12 @@ index_with: std-optional-string-view
 index_label: container algorithms (russ, 2026-10-10)
 ---
 
+Use Abseil's container algorithms on a range (`absl::c_copy(in, out)`), not a
+`std::` algorithm on an iterator pair
+(`std::copy(in.begin(), in.end(), out)`); applies to tests too.
+
+<!-- background -->
+
 **Abseil's container algorithms, not iterator pairs** (russ, 2026-10-10,
 on `std::copy(in.begin(), in.end(), buf.begin())` in `backing.cc`:
 "There are helper functions in absl/algorithm/container.h that let you

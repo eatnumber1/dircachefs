@@ -7,10 +7,7 @@
 |---|---|
 | [No pkill self](/docs/rules/agents/no-pkill-self.md) | `//tools/agents:bash_guard_test` |
 | [No polling loops](/docs/rules/agents/no-polling-loops.md) | `repo_shape:waiting_loops`, `//tools:banned_symbols_test`, `//tools/agents:bash_guard_test` |
-| [Test-first](/docs/rules/design/design-test-first.md) | `//tools:history_gate_test` |
 | [A guest has four virtio devices](/docs/rules/design/design-virtio-device-limit.md) | `//test/qemu:refusals_test_device_limit`, `//test/qemu:refusals_test_devices` |
-| [File descriptors and handles, never paths](/docs/rules/design/fds-never-paths.md) | `repo_shape:fds_never_paths`, `//test/qemu:fds_never_paths_test` |
-| [An older dcfs works on a newer kernel](/docs/rules/design/older-build-newer-kernel.md) | `//dcfs:fuse_wire_test`, `//dcfs:fuse_init_policy_test`, `//dcfs:session_loop_test` |
 | [Braced Initializer List Format](/docs/rules/google/cpp-braced-initializer-list-format.md) | `//tools:format_test` |
 | [Constructor Initializer Lists](/docs/rules/google/cpp-constructor-initializer-lists.md) | `//tools:format_test` |
 | [Enumerator Names](/docs/rules/google/cpp-enumerator-names.md) | `//tools:style_checks_test` |
@@ -21,12 +18,9 @@
 | [Preprocessor Directives](/docs/rules/google/cpp-preprocessor-directives.md) | `//tools:format_test` |
 | [Spaces vs. Tabs](/docs/rules/google/cpp-spaces-vs-tabs.md) | `//tools:format_test` |
 | [Type Names](/docs/rules/google/cpp-type-names.md) | `//tools:style_checks_test` |
-| [No AGPL, GPL or LGPL is linked into a shipped binary](/docs/rules/licenses/gpl-no-linking.md) | `//tools:gpl_link_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
 | [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |
 | [Coverage baseline](/docs/rules/process/coverage-baseline.md) | `//tools:coverage_gate_self_check_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
-| [Every Bazel client goes through the gate](/docs/rules/process/every-bazel-client-through-the-gate.md) | `repo_shape:bazel_through_the_gate` |
-| [Model everything stateful or concurrent](/docs/rules/process/formal-model-everything.md) | `repo_shape:formal_model_registry` |
 | [Kill only your own processes](/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
 | [The main checkout is never dirty](/docs/rules/process/main-checkout-never-dirty.md) | `//tools:githooks_test` |
 | [No bazel run fast](/docs/rules/process/no-bazel-run-fast.md) | `//tools/agents:bash_guard_test` |
@@ -37,34 +31,25 @@
 | [ASCII only](/docs/rules/style/ascii-only.md) | `repo_shape:ascii_only` |
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
 | [Carried third-party code](/docs/rules/style/carried-third-party.md) | `repo_shape:carried_copies` |
-| [Minimize shell; new tools are C++](/docs/rules/style/cpp-over-shell.md) | `repo_shape:shell_in_the_tree` |
 | [A disabled check is a documented limitation](/docs/rules/style/disabled-checks-listed.md) | `repo_shape:disabled_checks_listed` |
 | [Existing retry loops](/docs/rules/style/existing-retry-loops.md) | `repo_shape:waiting_loops` |
 | [absl::FixedArray for a buffer sized once](/docs/rules/style/fixed-arrays.md) | `repo_shape:fixed_arrays` |
 | [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `style_matcher:flags_outside_main`, `repo_shape:library_defines_main`, `//tools:repo_shape_test` |
 | [A cache database is locked through InstanceLock](/docs/rules/style/flock-gate.md) | `//tools:flock_users_test` |
 | [Formatting is enforced and is Google's](/docs/rules/style/formatting-enforced.md) | `//tools:format_test` |
-| [Python is frozen](/docs/rules/style/freeze-python.md) | `repo_shape:python_frozen` |
 | [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized` |
 | [Every guest script is used](/docs/rules/style/guest-scripts-used.md) | `repo_shape:guest_scripts_used` |
 | [Include blocks](/docs/rules/style/include-blocks.md) | `//tools:format_test` |
 | [Locals are non-const by default](/docs/rules/style/locals-non-const.md) | `style_matcher:const_local_value` |
-| [Macros are discouraged](/docs/rules/style/macros-discouraged.md) | `//tools:approved_macros_test`, `repo_shape:scan_covers_cxx` |
 | [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md) | `//tools/diff_coverage:diff_coverage_test`, `//tools:coverage_gate_self_check_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
 | [A new guest script is thin glue](/docs/rules/style/new-guest-script-thin-glue.md) | `repo_shape:guest_shell_lines`, `repo_shape:new_guest_script_thin_glue` |
 | [No binary blobs](/docs/rules/style/no-binary-blobs.md) | `repo_shape:approved_binaries` |
 | [No char * for strings](/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |
 | [No intentional crashes, the checks](/docs/rules/style/no-crashes-mechanized.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
-| [No exceptions](/docs/rules/style/no-exceptions.md) | `//tools/warnings:no_exceptions_test` |
 | [No first person in reference docs](/docs/rules/style/no-first-person-in-reference-docs.md) | `repo_shape:first_person_in_docs` |
 | [No intentional crashes](/docs/rules/style/no-intentional-crashes.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production`, `style_matcher:exit_after_failed_restore` |
 | [No raw syscalls](/docs/rules/style/no-raw-syscalls.md) | `//tools:style_checks_test` |
-| [No retry loops](/docs/rules/style/no-retry-loops.md) | `repo_shape:waiting_loops` |
 | [No test peers](/docs/rules/style/no-test-peers.md) | `style_matcher:friend_of_testonly`, `repo_shape:no_testonly_friends` |
-| [One copy of each library](/docs/rules/style/one-copy-of-each-library.md) | `repo_shape:one_copy_of_each_library` |
 | [A POSIX macro comes from its C header](/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
-| [A Status is never dropped from a message](/docs/rules/style/status-never-dropped.md) | `style_matcher:status_dropped` |
 | [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `repo_shape:style_findings_last` |
-| [Test first](/docs/rules/style/test-first.md) | `//tools:history_gate_test` |
-| [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md) | `repo_shape:host_tests_kernel_layer` |
 | [dcfs names are not qualified inside dcfs](/docs/rules/style/unqualified-dcfs-names.md) | `style_matcher:dcfs_qualified_inside_dcfs` |

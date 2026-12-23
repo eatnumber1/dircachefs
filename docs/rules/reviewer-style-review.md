@@ -284,6 +284,8 @@ the guide. A rule a check enforces is in
 
 ## Obligations if a dcfs binary is shipped
 
+- [No AGPL, GPL or LGPL is linked into a shipped
+  binary](/docs/rules/licenses/gpl-no-linking.md)
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
@@ -323,6 +325,7 @@ the guide. A rule a check enforces is in
 - [Function names](/docs/rules/style/function-names.md)
 - [Every pointer says whether it may be
   null](/docs/rules/style/pointer-nullability.md)
+- [Macros are discouraged](/docs/rules/style/macros-discouraged.md)
 - [No function pointers for
   callables](/docs/rules/style/no-function-pointers.md)
 - [Abseil time types](/docs/rules/style/absl-time.md)
@@ -334,6 +337,7 @@ the guide. A rule a check enforces is in
   inheritance](/docs/rules/style/composition-over-inheritance.md)
 - [Where test-only code goes](/docs/rules/style/test-only-code-location.md)
 - [Module layout](/docs/rules/style/module-layout.md)
+- [No exceptions](/docs/rules/style/no-exceptions.md)
 - [Where \[\[nodiscard\]\] goes](/docs/rules/style/nodiscard.md)
 - [Integer types](/docs/rules/style/integer-types.md)
 - [Ownership](/docs/rules/style/ownership.md)
@@ -372,6 +376,8 @@ the guide. A rule a check enforces is in
   macros](/docs/rules/style/propagate-with-macros.md)
 - [Build a status with StatusBuilder](/docs/rules/style/statusbuilder.md)
 - [Status message accumulation](/docs/rules/style/status-messages.md)
+- [A Status is never dropped from a
+  message](/docs/rules/style/status-never-dropped.md)
 
 ## 1.6b No intentional crashes
 
@@ -464,6 +470,7 @@ the guide. A rule a check enforces is in
 
 ## 1.12 No retry loops
 
+- [No retry loops](/docs/rules/style/no-retry-loops.md)
 - [No statistics on the
   knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
 - [Measure, do not estimate](/docs/rules/style/measure-dont-estimate.md)
@@ -480,8 +487,10 @@ the guide. A rule a check enforces is in
 
 ## 2. Tests
 
+- [Test first](/docs/rules/style/test-first.md)
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
+- [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
 - [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md)
 - [GoogleTest](/docs/rules/style/googletest.md)
 - [Extend an existing test or write a new
@@ -520,11 +529,13 @@ the guide. A rule a check enforces is in
 - [Third-party code is fetched by
   Bazel](/docs/rules/style/third-party-by-bazel.md)
 - [MODULE.bazel pins](/docs/rules/style/module-bazel-pins.md)
+- [One copy of each library](/docs/rules/style/one-copy-of-each-library.md)
 - [Third-party dependencies stay
   unmodified](/docs/rules/style/third-party-unmodified.md)
 
 ## 4. Shell
 
+- [Minimize shell; new tools are C++](/docs/rules/style/cpp-over-shell.md)
 - [Google's shell guide applies](/docs/rules/style/google-shell-applies.md)
 - [Host-side scripts are bash](/docs/rules/style/host-scripts-bash.md)
 - [Guest scripts are busybox sh](/docs/rules/style/guest-scripts-busybox-sh.md)
@@ -546,6 +557,7 @@ the guide. A rule a check enforces is in
   release](/docs/rules/style/python-release-on-error.md)
 - [Host tooling has a style](/docs/rules/style/host-tooling-has-style.md)
 - [Python reviewer decisions](/docs/rules/style/python-reviewer-decisions.md)
+- [Python is frozen](/docs/rules/style/freeze-python.md)
 
 ## 6. TLA+
 

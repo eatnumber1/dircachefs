@@ -28,6 +28,8 @@ the guide. A rule a check enforces is in
 ## Assumptions
 
 - [Test minimum kernel](/docs/rules/design/test-minimum-kernel.md)
+- [An older dcfs works on a newer
+  kernel](/docs/rules/design/older-build-newer-kernel.md)
 - [Undocumented kernel behaviour only when nothing else
   serves](/docs/rules/design/undocumented-kernel-behaviour.md)
 - [Root required](/docs/rules/design/root-required.md)
@@ -40,6 +42,11 @@ the guide. A rule a check enforces is in
 ## Matching a row to a backing object
 
 - [Matching a row to a backing object](/docs/rules/design/identity-match.md)
+
+## File descriptors and handles, never paths
+
+- [File descriptors and handles, never
+  paths](/docs/rules/design/fds-never-paths.md)
 
 ## The write-through protocol
 
@@ -219,6 +226,8 @@ the guide. A rule a check enforces is in
 
 ## Obligations if a dcfs binary is shipped
 
+- [No AGPL, GPL or LGPL is linked into a shipped
+  binary](/docs/rules/licenses/gpl-no-linking.md)
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
@@ -294,6 +303,7 @@ the guide. A rule a check enforces is in
 
 ## 1.12 No retry loops
 
+- [No retry loops](/docs/rules/style/no-retry-loops.md)
 - [No statistics on the
   knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
 - [Measure, do not estimate](/docs/rules/style/measure-dont-estimate.md)
@@ -305,8 +315,10 @@ the guide. A rule a check enforces is in
 
 ## 2. Tests
 
+- [Test first](/docs/rules/style/test-first.md)
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
+- [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
 - [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md)
 - [GoogleTest](/docs/rules/style/googletest.md)
 - [Extend an existing test or write a new

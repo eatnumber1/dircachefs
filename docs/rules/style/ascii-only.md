@@ -13,6 +13,11 @@ index_order: 260
 index_with: std-optional-string-view
 ---
 
+ASCII only in code and prose, in every tracked file but vendored
+`third_party/` code, with no exception; a comment's dash is ` -- `.
+
+<!-- background -->
+
 **ASCII only** in code and prose; a comment's dash is ` -- ` (219 uses). The
 rule covers every tracked file but vendored code under `third_party/`,
 displayed strings and `docs/plan/` included, and it has no exception

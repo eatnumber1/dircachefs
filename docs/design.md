@@ -373,37 +373,13 @@ the slope at zero.
   exception to the headers rule is `USER_NS_INIT_INO`, copied as the constant
   `kInitUserNamespaceInode` in `dcfs/proc_status.cc` because the 6.12 headers
   predate it (russ, 2026-10-18).
-- **A dcfs built for an older kernel keeps working on newer kernels.**
-  russ, 2026-12-22: "let's add a new rule that dcfs built for an older
-  kernel keeps working on newer kernels, so long as the kernel's backwards
-  compatibility promise is kept". A kernel upgrade must not need a dcfs
-  upgrade.
-
-  What that asks of the FUSE protocol code:
-
-  - **A struct that grew at its end is read by the part dcfs knows.** The
-    kernel can send a longer struct whatever minor dcfs named, so where the
-    struct ends the request, bytes after it are ignored
-    (`ArgReader::LastStruct` in `dcfs/fuse_wire.cc`; `fuse_wire_test`'s
-    `ALongerHeaderWithNothingAfterItIsReadByItsPrefix`). Where a name or
-    data follows the struct, the size stays exact: a longer struct there
-    would break every server, so the kernel makes it depend on the minor
-    (`fuse_create_in`, `fuse_write_in`) or a flag (`FUSE_SETXATTR_EXT`).
-  - **An opcode dcfs does not know is answered `ENOSYS`,** which the kernel
-    takes as "not implemented"
-    (`AnUnknownOrUnservedOpcodeIsUnsupported`).
-  - **An INIT flag dcfs does not know is not granted, and a protocol minor
-    above dcfs's own is accepted;** neither stops the mount
-    (`AFlagDcfsDoesNotKnowIsNotGranted`, `AnInitOfANewerMinorIsServed`).
-  - **dcfs replies its own minor, never the kernel's.** The kernel chooses
-    struct layouts by the lower of the two, so a dcfs that repeated a newer
-    minor would be sent layouts it does not know
-    (`TheReplyCarriesTheGrantsAndTheLimits`).
-  - **dcfs does not refuse a kernel for its release being newer.**
-
-  The rule covers what the kernel promises. A new protocol major is not
-  promised, and dcfs refuses it. A kernel that lacks something dcfs needs
-  is refused too, whatever its age.
+- A dcfs built for an older kernel keeps working on newer kernels while the
+  kernel keeps its compatibility promise: the FUSE code reads a longer struct by
+  the part it knows (where nothing follows it), answers an unknown opcode
+  `ENOSYS`, grants no INIT flag it does not know, accepts a newer minor and
+  replies its own, and never refuses a kernel for its release being newer.
+  fuse_wire_test, fuse_init_policy_test and session_loop_test refuse all but the
+  last. [details](/docs/rules/design/older-build-newer-kernel.md)
 - **Undocumented kernel behaviour only when nothing else serves** (russ,
   2026-11-30, in the step 24.8 discussion: "As a general rule,
   it's ok to rely on kernel facts (1) only when no documented API is
@@ -729,51 +705,13 @@ which is safe.
 
 ## File descriptors and handles, never paths
 
-After startup the daemon holds no path strings. This is what makes
-mounting dcfs over the directory it caches a supported configuration: once
-the mount covers the path, the path leads back into dcfs.
-
-1. At startup, before mounting, SOURCE and `dcfs.cache_db` are
-   opened by path once, and SOURCE's mount is cloned (`CloneSource`).
-   `/proc/self/mountinfo` is read in the same window, for whether SOURCE's
-   own mount went read-only by itself and for its stack depth
-   (`dcfs/mounts_below.h`). `/proc/sys/kernel/random/boot_id` is read
-   once too. procfs's root (`ProcDir`, refused unless it is the
-   daemon's own pid namespace's), the lock directory `/run/dcfs` and
-   `/dev/null` are opened then, and the daemon reaches its callers' and
-   its own `/proc`
-   files and its lock file with `*at` calls on them (russ, 2026-12-11:
-   "FDs only.").
-2. Backing filesystems are reached through one **mount fd** per device id
-   (`MountFds`). It must be a real directory descriptor (`O_RDONLY |
-   O_DIRECTORY`), not `O_PATH`: `open_by_handle_at` resolves its mount fd
-   argument through the kernel's non-raw fd lookup (`fs/fhandle.c`,
-   `get_path_from_fd()`), which rejects `O_PATH` descriptors with `EBADF`.
-   The source's mount fd is the root of the clone of SOURCE's mount
-   (`CloneSource`, `dcfs/clone_source.h`).
-3. Objects are reopened from their stored handles with
-   `open_by_handle_at(mount_fd, handle, flags)` (`FileHandle::Open`,
-   wrapped by `OpenNode`, which also verifies identity). The root
-   is reached through the mount fd itself (`openat(mount_fd, ".")`).
-4. Children are reached with `openat(dir_fd, name, ...)`, never a joined
-   path. Everything else uses `*at` calls on descriptors: `statx` with
-   `AT_EMPTY_PATH`, `readlinkat`, `linkat` with `AT_EMPTY_PATH`,
-   `renameat2`, `unlinkat`, `mkdirat`, `mknodat`, `symlinkat`.
-5. Where a syscall rejects `O_PATH` descriptors (`fgetxattr`, `fchmod`,
-   `FS_IOC_GETVERSION`), dcfs reopens the descriptor through its
-   `/proc/self/fd/N` magic link, for regular files and directories only.
-   For symlinks and special files it uses the path-based `*xattr`,
-   `fchmodat` and `utimensat` calls on the same magic link. These are
-   derived from a descriptor, not from a stored path.
-6. Handles are stored serialized with their device id and are the only
-   durable reference to a backing object.
-7. No exemption. Until row F440, libfuse's mtab handling after its
-   mount(2) was the one (russ, 2026-12-11: "Let's not use IGNORE_MTAB,
-   and instead permit that as the one path exemption"): it lstat'ed
-   `/etc/mtab`, checked it and `/run/mount/utab` with access(2), took
-   the realpath(3) of the mount point's parent and ran
-   `/bin/mount --no-canonicalize -i -f`. dcfs makes its own mount
-   (`dcfs/fuse_mount.h`) and keeps no mtab: mountinfo is the table.
+After startup the daemon holds no path strings: reach objects through held
+descriptors and stored handles (`*at` calls, `open_by_handle_at`), so that dcfs
+can be mounted over the directory it caches. A backing mount fd is a real
+directory descriptor (`O_RDONLY|O_DIRECTORY`), not `O_PATH`, which
+`open_by_handle_at` rejects with `EBADF`; where a syscall rejects `O_PATH`
+descriptors, reopen through `/proc/self/fd/N`. repo_shape:fds_never_paths and
+the qemu fds_never_paths_test refuse a path use after the mount. [details](/docs/rules/design/fds-never-paths.md)
 
 ## Filesystem identity and submounts
 
@@ -5202,22 +5140,16 @@ the call chain added.
 
 ### A guest has four virtio devices
 
-A guest has four usable virtio-mmio slots: a fifth device collides with the
-RTC on IRQ 8 and the kernel panics with `genirq: Flags mismatch irq 8`, and
-every target must leave one slot free for the coverage disk
-(`test/qemu/coverage.bzl:coverage_args`). `qemu_test` and `qemu_cc_test`
-count the devices of each call (`test/qemu/refusals.bzl:virtio_devices`) and
-refuse a fifth (`device_refusal`) unless the target is on the shrink-only
-list `test/qemu/device_limit.bzl`; put disks behind the virtio-scsi
-controller instead.
+A guest has four virtio-mmio slots (a fifth collides with the RTC on IRQ 8 and
+panics the kernel), so a test target needing a fifth device is refused: put
+disks behind the virtio-scsi controller. [details](/docs/rules/design/design-virtio-device-limit.md)
 
 ### Test-first
 
-Every bug found (by audits, review or test failures) gets a regression
-test first, shown to fail on the unfixed code, then the fix (amendment 19).
-Where a bug cannot be reproduced deterministically (coroutine-only
-interleavings, a real power loss), the closest honest test is written and
-its limits are stated.
+Every bug found (by audit, review or test failure) gets a regression test first,
+shown to fail on the unfixed code, then the fix; where the bug cannot be
+reproduced deterministically, write the closest honest test and state its
+limits. The one review checks this; no check does. [details](/docs/rules/design/design-test-first.md)
 
 ### Runtime invariant checks
 

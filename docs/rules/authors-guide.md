@@ -3,13 +3,13 @@
 
 # Authors' guide to the rules
 
-Every rule an author follows, by section of the guide. The full
-text on one page is [docs/style.md](/docs/style.md).
+Every rule an author follows that no check enforces, by
+section of the guide. A check says what to do when its rule is broken; the
+rules that have one are in
+[the table of checked rules](/docs/rules/mechanized.md).
 
 ## Working on agents' habits
 
-- [No polling loops](/docs/rules/agents/no-polling-loops.md)
-- [No pkill self](/docs/rules/agents/no-pkill-self.md)
 - [Cd into lane](/docs/rules/agents/cd-into-lane.md)
 - [Read the docs](/docs/rules/agents/read-the-docs.md)
 
@@ -93,11 +93,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [dcfs never unmounts itself](/docs/rules/design/dcfs-never-unmounts.md)
 
-## A guest has four virtio devices
-
-- [A guest has four virtio
-  devices](/docs/rules/design/design-virtio-device-limit.md)
-
 ## Test-first
 
 - [Test-first](/docs/rules/design/design-test-first.md)
@@ -154,7 +149,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Classes](/docs/rules/google/cpp-classes.md)
 - [Doing Work in
   Constructors](/docs/rules/google/cpp-doing-work-in-constructors.md)
-- [Implicit Conversions](/docs/rules/google/cpp-implicit-conversions.md)
 - [Copyable and Movable Types](/docs/rules/google/cpp-copyable-movable-types.md)
 - [Structs vs. Classes](/docs/rules/google/cpp-structs-vs-classes.md)
 - [Structs vs. Pairs and Tuples](/docs/rules/google/cpp-structs-vs-tuples.md)
@@ -211,13 +205,11 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Naming](/docs/rules/google/cpp-naming.md)
 - [Choosing Names](/docs/rules/google/cpp-general-naming-rules.md)
 - [File Names](/docs/rules/google/cpp-file-names.md)
-- [Type Names](/docs/rules/google/cpp-type-names.md)
 - [Concept Names](/docs/rules/google/cpp-concept-names.md)
 - [Variable Names](/docs/rules/google/cpp-variable-names.md)
 - [Constant Names](/docs/rules/google/cpp-constant-names.md)
 - [Function Names](/docs/rules/google/cpp-function-names.md)
 - [Namespace Names](/docs/rules/google/cpp-namespace-names.md)
-- [Enumerator Names](/docs/rules/google/cpp-enumerator-names.md)
 - [Template Parameter Names](/docs/rules/google/cpp-template-parameter-names.md)
 - [Macro Names](/docs/rules/google/cpp-macro-names.md)
 - [Aliases](/docs/rules/google/cpp-naming-aliases.md)
@@ -236,14 +228,10 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Formatting](/docs/rules/google/cpp-formatting.md)
 - [Line Length](/docs/rules/google/cpp-line-length.md)
 - [Non-ASCII Characters](/docs/rules/google/cpp-non-ascii-characters.md)
-- [Spaces vs. Tabs](/docs/rules/google/cpp-spaces-vs-tabs.md)
 - [Function Declarations and
   Definitions](/docs/rules/google/cpp-function-declarations-and-definitions.md)
-- [Lambda Expressions](/docs/rules/google/cpp-formatting-lambda-expressions.md)
 - [Floating-point Literals](/docs/rules/google/cpp-floating-literals.md)
 - [Function Calls](/docs/rules/google/cpp-function-calls.md)
-- [Braced Initializer List
-  Format](/docs/rules/google/cpp-braced-initializer-list-format.md)
 - [Looping and Branching
   Statements](/docs/rules/google/cpp-formatting-looping-branching.md)
 - [Pointer and Reference Expressions and
@@ -252,12 +240,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Return Values](/docs/rules/google/cpp-return-values.md)
 - [Variable and Array
   Initialization](/docs/rules/google/cpp-variable-and-array-initialization.md)
-- [Preprocessor Directives](/docs/rules/google/cpp-preprocessor-directives.md)
 - [Class Format](/docs/rules/google/cpp-class-format.md)
-- [Constructor Initializer
-  Lists](/docs/rules/google/cpp-constructor-initializer-lists.md)
-- [Namespace Formatting](/docs/rules/google/cpp-namespace-formatting.md)
-- [Horizontal Whitespace](/docs/rules/google/cpp-horizontal-whitespace.md)
 - [Vertical Whitespace](/docs/rules/google/cpp-vertical-whitespace.md)
 - [Exceptions to the Rules](/docs/rules/google/cpp-exceptions-to-the-rules.md)
   (guidance)
@@ -432,10 +415,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
-## Our own tree
-
-- [SPDX licenses](/docs/rules/licenses/spdx-licenses.md)
-
 ## A step, start to finish
 
 - [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
@@ -448,9 +427,6 @@ text on one page is [docs/style.md](/docs/style.md).
 ## Running tests
 
 - [Bazel KVM](/docs/rules/process/bazel-kvm.md)
-- [No pipe bazel](/docs/rules/process/no-pipe-bazel.md)
-- [No bazel run fast](/docs/rules/process/no-bazel-run-fast.md)
-- [No reset hard dirty](/docs/rules/process/no-reset-hard-dirty.md)
 
 ## Parallelism and budget
 
@@ -469,8 +445,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Report only observed](/docs/rules/process/report-only-observed.md)
 - [Chesterton's fence](/docs/rules/process/chesterton-fence.md)
 - [Stay in lane](/docs/rules/process/stay-in-lane.md)
-- [No direct test run](/docs/rules/process/no-direct-test-run.md)
-- [Kill only your own processes](/docs/rules/process/kill-only-your-own.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
 - [Pronouns](/docs/rules/process/russ-pronouns.md)
 
@@ -525,20 +499,13 @@ text on one page is [docs/style.md](/docs/style.md).
 
 ## 1.1 Enforced mechanically
 
-- [Formatting is enforced and is
-  Google's](/docs/rules/style/formatting-enforced.md)
 - [A mechanical reformat commit](/docs/rules/style/reformat-commit.md)
-- [Structural style rules are checked by
-  LLVM](/docs/rules/style/structural-style-checks.md)
 - [A check works from the authoritative
   model](/docs/rules/style/authoritative-model.md)
 - [Include what you use, enforced](/docs/rules/style/include-what-you-use.md)
-- [A POSIX macro comes from its C
-  header](/docs/rules/style/posix-macro-includes.md)
 - [No copies of UAPI definitions](/docs/rules/style/no-uapi-copies.md)
 - [Kernel headers match the tested
   kernel](/docs/rules/style/kernel-headers-match-test-kernel.md)
-- [Include blocks](/docs/rules/style/include-blocks.md)
 - [Warnings are errors](/docs/rules/style/warnings-are-errors.md)
 - [Move logic to compile time](/docs/rules/style/compile-time-logic.md)
 - [Prefer consteval or constexpr](/docs/rules/style/prefer-consteval.md)
@@ -553,25 +520,18 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Function names](/docs/rules/style/function-names.md)
 - [Every pointer says whether it may be
   null](/docs/rules/style/pointer-nullability.md)
-- [No char * for strings](/docs/rules/style/no-char-pointer-strings.md)
 - [Macros are discouraged](/docs/rules/style/macros-discouraged.md)
-- [Locals are non-const by default](/docs/rules/style/locals-non-const.md)
-- [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md)
 - [No function pointers for
   callables](/docs/rules/style/no-function-pointers.md)
-- [Banned std names](/docs/rules/style/banned-std-names.md)
 - [Abseil time types](/docs/rules/style/absl-time.md)
 - [Reach for Abseil before writing a
   helper](/docs/rules/style/reach-for-abseil.md)
 - [Where gloop has a helper, use it](/docs/rules/style/reach-for-gloop.md)
-- [Abseil container algorithms](/docs/rules/style/absl-container-algorithms.md)
-- [absl::FixedArray for a buffer sized once](/docs/rules/style/fixed-arrays.md)
 - [ADL hooks are hidden friends](/docs/rules/style/adl-hooks-hidden-friends.md)
 - [Composition over
   inheritance](/docs/rules/style/composition-over-inheritance.md)
 - [Where test-only code goes](/docs/rules/style/test-only-code-location.md)
 - [Module layout](/docs/rules/style/module-layout.md)
-- [ASCII only](/docs/rules/style/ascii-only.md)
 - [No exceptions](/docs/rules/style/no-exceptions.md)
 - [Where \[\[nodiscard\]\] goes](/docs/rules/style/nodiscard.md)
 - [Integer types](/docs/rules/style/integer-types.md)
@@ -584,8 +544,6 @@ text on one page is [docs/style.md](/docs/style.md).
 ## 1.3 Namespaces
 
 - [Namespaces are flat](/docs/rules/style/flat-namespaces.md)
-- [dcfs names are not qualified inside
-  dcfs](/docs/rules/style/unqualified-dcfs-names.md)
 - [A name never repeats the
   namespace](/docs/rules/style/name-never-repeats-namespace.md)
 
@@ -600,7 +558,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [One thin wrapper per syscall](/docs/rules/style/syscall-wrappers.md)
 - [Prefer pidfds over pids](/docs/rules/style/pidfds-over-pids.md)
-- [No raw syscalls](/docs/rules/style/no-raw-syscalls.md)
 - [Helpers do not live in
   syscalls](/docs/rules/style/syscall-helpers-not-in-syscalls.md)
 
@@ -619,11 +576,8 @@ text on one page is [docs/style.md](/docs/style.md).
 
 ## 1.6b No intentional crashes
 
-- [No intentional crashes](/docs/rules/style/no-intentional-crashes.md)
 - [Tests may crash on what is not under
   test](/docs/rules/style/tests-may-crash.md)
-- [No intentional crashes, the
-  checks](/docs/rules/style/no-crashes-mechanized.md)
 
 ## 1.6a Shape of a function that does several things
 
@@ -646,7 +600,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Rulings from the first style
   review](/docs/rules/style/first-review-rulings.md)
 - [Program output is absl::PrintF](/docs/rules/style/program-output.md)
-- [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md)
 
 ## 1.7 Logging
 
@@ -662,8 +615,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [No paths after startup](/docs/rules/style/no-paths-after-startup.md)
 - [Backing syscalls are made only in
   backing.cc](/docs/rules/style/backing-syscalls-only-in-backing.md)
-- [A cache database is locked through
-  InstanceLock](/docs/rules/style/flock-gate.md)
 - [No transaction spans a backing
   syscall](/docs/rules/style/no-txn-across-syscall.md)
 - [Tri-state records](/docs/rules/style/tri-state-records.md)
@@ -723,7 +674,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [A FUSE operation keeps the backing
   contract](/docs/rules/style/fuse-keeps-backing-contract.md)
 - [What is not a retry loop](/docs/rules/style/not-retry-loops.md)
-- [Existing retry loops](/docs/rules/style/existing-retry-loops.md)
 
 ## 1.13 Rely on library defaults, and test the ones we rely on
 
@@ -756,7 +706,6 @@ text on one page is [docs/style.md](/docs/style.md).
   test](/docs/rules/style/kernel-invariants-pinned.md)
 - [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md)
 - [Deciding measures are load-agnostic](/docs/rules/style/deciding-measures.md)
-- [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md)
 - [A ported test takes a behavior
   sentence](/docs/rules/style/ported-test-names.md)
 - [Test each behaviour one
@@ -775,8 +724,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Bazel dependency lists](/docs/rules/style/bazel-dependency-lists.md)
 - [Third-party code is fetched by
   Bazel](/docs/rules/style/third-party-by-bazel.md)
-- [No binary blobs](/docs/rules/style/no-binary-blobs.md)
-- [Carried third-party code](/docs/rules/style/carried-third-party.md)
 - [MODULE.bazel pins](/docs/rules/style/module-bazel-pins.md)
 - [One copy of each library](/docs/rules/style/one-copy-of-each-library.md)
 - [Third-party dependencies stay
@@ -794,11 +741,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [A script's header comment](/docs/rules/style/script-header-comment.md)
 - [Converting a guest script to
   shfmt](/docs/rules/style/guest-script-shfmt-conversion.md)
-- [A new guest script is thin
-  glue](/docs/rules/style/new-guest-script-thin-glue.md)
-- [Every guest script is used](/docs/rules/style/guest-scripts-used.md)
-- [A disabled check is a documented
-  limitation](/docs/rules/style/disabled-checks-listed.md)
 
 ## 5. Python
 
@@ -821,8 +763,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Where things go](/docs/rules/style/where-things-go.md)
 - [Prose](/docs/rules/style/prose-style.md)
-- [No first person in reference
-  docs](/docs/rules/style/no-first-person-in-reference-docs.md)
 - [Markdown style](/docs/rules/style/markdown-style.md)
 - [Commit subject](/docs/rules/style/commit-subject.md)
 - [Commit body](/docs/rules/style/commit-body.md)
@@ -831,4 +771,3 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [No test-only things in production
   code](/docs/rules/style/no-test-only-things.md)
-- [No test peers](/docs/rules/style/no-test-peers.md)

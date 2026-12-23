@@ -1,7 +1,7 @@
 ---
 id: rule-no-exceptions
 kind: local
-mechanized: //tools/warnings:no_exceptions_test
+mechanized: none
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -13,6 +13,14 @@ index_order: 270
 index_with: std-optional-string-view
 index_label: no exceptions
 ---
+
+No exceptions: no `throw` or `catch`, `-fno-exceptions` throughout the build
+(external source builds too), and a status dropped on purpose is
+`.IgnoreError()`. A dependency that needs exceptions is listed with its reason
+and the step that removes them. //tools/warnings:no_exceptions_test checks the
+build flags.
+
+<!-- background -->
 
 **No exceptions** (0 `throw`/`catch`); a status dropped on purpose is
 `.IgnoreError()` (15). russ approved `-fno-exceptions` throughout the

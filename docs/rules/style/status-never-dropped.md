@@ -1,7 +1,7 @@
 ---
 id: rule-status-never-dropped
 kind: local
-mechanized: [style_matcher:status_dropped]
+mechanized: none
 audience: [author, style-review]
 strength: rule
 section: 1.6
@@ -12,6 +12,16 @@ index: style
 index_order: 390
 index_with: status-messages
 ---
+
+Always put the whole failed Status into the message that replaces it
+(`absl::StrCat("open ", path, ": ", status)`, `LOG(...) << status`), never
+`status.message()`, and never rebuild a Status from its parts; serialize one
+only with `SerializeStatus`/`ParseStatus`. A Status that is itself the answer
+(an fsck finding, a benchmark skip) goes through `StatusToString`, and fixed
+text is never used where a failed Status is in hand. The matchers status_dropped
+and status_message refuse part of this.
+
+<!-- background -->
 
 **A Status is never dropped from a message** (russ, 2026-10-17: "*ALWAYS*
 include the Status if you have one in the message. Dropping a Status without

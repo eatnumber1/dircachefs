@@ -13,6 +13,12 @@ index_order: 300
 index_with: flat-namespaces
 ---
 
+Inside `namespace dcfs`, names of `dcfs` are not qualified
+(`ErrnoToStatus(...)`, not `dcfs::ErrnoToStatus(...)`), except in a macro body,
+which writes `::dcfs::` in full.
+
+<!-- background -->
+
 **Inside `namespace dcfs`, names of `dcfs` are not qualified** (russ,
 2026-10-10, on `dcfs::DcfsErrnoToStatus(...)` in `backing.cc`: "We're
 already inside the dcfs namespace, so unless ambiguous, you should not

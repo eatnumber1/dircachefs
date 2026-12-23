@@ -13,6 +13,12 @@ index_order: 210
 index_text: No intentional crashes: no `CHECK`, `LOG(FATAL)` or `abort()` in production (russ, 2026-10-09).
 ---
 
+No `CHECK`, `LOG(FATAL)`, `assert`, `abort` or `exit` in production code: return
+a `Status`, `RET_CHECK` an invariant, build fallibly in a static `Create`; a
+crash needs russ's review.
+
+<!-- background -->
+
 russ, 2026-10-09: "no intentional crashes. E.g. no use of `LOG(FATAL)` or
 `CHECK` (`RET_CHECK` is ok because it doesn't crash). I understand the
 necessity sometimes, but try hard to avoid it (for instance, another

@@ -14,17 +14,7 @@ the date where there is one and a link to the section that holds its reasoning.
   [style 2](/docs/rules/style/test-first.md),
   [design](/docs/rules/design/design-test-first.md)
 - Every test of dcfs runs in a QEMU guest as root; only checks that need neither
-  run on the host. [style 2](/docs/rules/style/tests-in-qemu.md),
-  [design](/docs/rules/design/design-virtio-device-limit.md)
-- No new shell for guest tests (from step 25.34): a new guest test is a
-  `qemu_cc_test`, a new guest script is thin glue, and the shell under
-  `test/qemu/` only shrinks (orchestrator ruling, 2026-10-18; F155, 2026-10-25).
-  [style 4](/docs/rules/style/new-guest-script-thin-glue.md)
-- Every guest script is used by a test, is a named helper or is sourced by
-  another guest script (step 26.13), and every disabled guest check is named in
-  README.md's Limitations (step 26.13).
-  [style 4](/docs/rules/style/guest-scripts-used.md),
-  [style 4](/docs/rules/style/disabled-checks-listed.md)
+  run on the host. [style 2](/docs/rules/style/tests-in-qemu.md)
 - Fakes, not mocks; test-only code lives in `*_test.cc` or `testonly/`, and
   syscall fault injection uses link-time `--wrap` fakes.
   [style 2](/docs/rules/style/fakes-not-mocks.md)
@@ -33,13 +23,6 @@ the date where there is one and a link to the section that holds its reasoning.
 - Tests may crash on what is not under test, but ASSERT/EXPECT only the property
   under test (russ, 2026-10-09/11).
   [style 1.6b](/docs/rules/style/tests-may-crash.md)
-- Coverage (from phase 7/8): new code arrives covered, error paths included, and
-  the baseline is never lowered (russ, 2026-10-11: "You must not lower the
-  coverage baseline. That's why it exists. Only ever increase it."); a raise
-  merges when a coverage run with the new values is cited in the merge record,
-  with no per-change approval (russ, 2026-10-27 ~22:15 PDT: "Yes").
-  [style 2](/docs/rules/style/never-lower-coverage.md),
-  [process](/docs/rules/process/coverage-baseline.md)
 - Test sizes are tiers: every test declares `size` and `timeout`; `small` runs
   constantly, `medium` before submitting, `large` and `enormous` in CI.
   [style 2](/docs/rules/style/test-tiers.md)

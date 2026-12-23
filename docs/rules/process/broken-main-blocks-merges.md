@@ -16,6 +16,12 @@ index_order: 96
 index_text: Main moves only over a range whose affected tests, the readers of its files through the test graph, pass at the tip (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main branch is broken, merges block on it getting fixed."; amended 2026-10-27).
 ---
 
+Main moves only over a range whose tests pass at its tip: the history gate runs
+them and records the pass, and the guard on main refuses a fast-forward over a
+range with no record.
+
+<!-- background -->
+
 Main moves only over a range whose affected tests pass at its tip. A test
 is affected by a change when it reads one of the change's files through the
 test graph (`bazel query rdeps` from the files, which `//tools:test_graph`

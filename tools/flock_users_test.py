@@ -18,7 +18,9 @@ import backing_syscalls_users
 GOLDEN = "dcfs/flock_users.txt"
 MESSAGE = ("a target that depends on //dcfs:syscalls_flock is a deliberate "
            "edit of dcfs/flock_users.txt: a cache database is locked only "
-           "through //dcfs:instance_lock (dcfs/instance_lock.h)")
+           "through //dcfs:instance_lock (dcfs/instance_lock.h); fix: use "
+           "InstanceLock; only a reviewed new user is added to the list; "
+           "see docs/rules/style/flock-gate.md")
 
 ARGS = {}
 
@@ -48,6 +50,8 @@ class FlockUsersTest(unittest.TestCase):
         problem = compare(read("graph") + "//dcfs:fsck\n", read("golden"))
         self.assertIn("+//dcfs:fsck", problem)
         self.assertIn("deliberate edit of dcfs/flock_users.txt", problem)
+        self.assertIn("fix: use InstanceLock", problem)
+        self.assertIn("see docs/rules/style/flock-gate.md", problem)
 
     def test_a_golden_missing_a_line_fails(self):
         names = backing_syscalls_users.labels(read("golden"))

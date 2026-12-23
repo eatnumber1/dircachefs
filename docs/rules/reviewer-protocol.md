@@ -9,6 +9,8 @@ the guide. A rule a check enforces is in
 
 ## Assumptions
 
+- [An older dcfs works on a newer
+  kernel](/docs/rules/design/older-build-newer-kernel.md)
 - [Undocumented kernel behaviour only when nothing else
   serves](/docs/rules/design/undocumented-kernel-behaviour.md)
 - [No bounded delay](/docs/rules/design/no-bounded-delay.md)

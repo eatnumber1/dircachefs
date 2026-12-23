@@ -30,10 +30,6 @@ the whole guide on one page.
   are law; judgement only where the guides are ambiguous (obvious cases you
   settle, otherwise ask russ) (russ, 2026-10-19).
   [style](/docs/rules/style/google-is-law.md)
-- Format with the repository's `.clang-format`; clang-tidy and the clang-query
-  matchers run on our code and their findings are errors.
-  [style 1.1](/docs/rules/style/formatting-enforced.md),
-  [style 1.1](/docs/rules/style/structural-style-checks.md)
 - A mechanical reformat commit uses the `style:` prefix (orchestrator ruling,
   2026-10-18). [style 1.1](/docs/rules/style/reformat-commit.md)
 - Include what you use, and no copies of UAPI definitions.
@@ -60,28 +56,20 @@ the whole guide on one page.
   guide stands. Lowerecase getters and setters are
   permitted.")](/docs/rules/style/function-names.md), [macros are discouraged; a
   new one needs russ's approval (russ,
-  2026-10-19)](/docs/rules/style/macros-discouraged.md),
-  [non-const locals (russ, 2026-10-11)](/docs/rules/style/locals-non-const.md),
-  [flags only in main (russ,
-  2026-10-11)](/docs/rules/style/flags-in-main-only.md), [no function pointers
+  2026-10-19)](/docs/rules/style/macros-discouraged.md), [no function pointers
   (russ, 2026-10-11)](/docs/rules/style/no-function-pointers.md),
   [Abseil time types (russ, 2026-10-17)](/docs/rules/style/absl-time.md),
-  [container algorithms (russ,
-  2026-10-10)](/docs/rules/style/absl-container-algorithms.md),
-  [`absl::FixedArray`, not `std::vector`, for a buffer sized once (russ,
-  2026-10-10)](/docs/rules/style/fixed-arrays.md), [composition over inheritance
-  (russ, 2026-10-18)](/docs/rules/style/composition-over-inheritance.md),
+  [composition over inheritance (russ,
+  2026-10-18)](/docs/rules/style/composition-over-inheritance.md),
   [`[[nodiscard]]` (russ, 2026-10-10)](/docs/rules/style/nodiscard.md),
   [ownership: a descriptor is a `FileDescriptor`; a raw `int` only at the libc
   doors (russ, 2026-10-20)](/docs/rules/style/ownership.md),
   [module layout](/docs/rules/style/module-layout.md),
-  [ASCII only](/docs/rules/style/ascii-only.md),
   [no exceptions](/docs/rules/style/no-exceptions.md),
   [`ReadOne`](/docs/rules/style/readone-unique-lookups.md).
 - Namespaces are flat (russ, 2026-10-07) and `dcfs` names are not qualified
   inside `dcfs` (russ, 2026-10-10).
-  [style 1.3](/docs/rules/style/flat-namespaces.md),
-  [style 1.3](/docs/rules/style/unqualified-dcfs-names.md)
+  [style 1.3](/docs/rules/style/flat-namespaces.md)
 - A name says what distinguishes the thing and never repeats the namespace: no
   identifier in `dcfs/` begins with `Dcfs` (step 25.14).
   [style 1.3](/docs/rules/style/name-never-repeats-namespace.md)
@@ -127,9 +115,6 @@ the whole guide on one page.
   step 25.45 item 4, 2026-10-18, the entry's words, not russ's; sub-step forms
   and the docstring boundary by Church, the rules foreman, 2026-11-06).
   [style 1.9](/docs/rules/style/no-step-numbers-in-comments.md)
-- No first person in the style guide and the reference docs (plan step 25.45
-  item 4, 2026-10-18; the entry's words, not russ's).
-  [style 7](/docs/rules/style/no-first-person-in-reference-docs.md)
 - Sync-point terms (russ, 2026-10-18: "fsync _is_ a sync point, just not a
   syncfs point."). [style 1.9](/docs/rules/style/sync-point-terms.md)
 - Bazel files follow buildifier's BUILD style; everything goes through Bazel;
@@ -138,19 +123,11 @@ the whole guide on one page.
   [style 3](/docs/rules/style/bazel-style.md),
   [style 3](/docs/rules/style/everything-through-bazel.md),
   [style 3](/docs/rules/style/third-party-by-bazel.md)
-- No binary blobs in the repository without russ's permission (russ, 2026-10-21:
-  "no binary blobs in the repository without my permission"); each is listed in
-  `tools/approved_binaries.txt`. [style 3](/docs/rules/style/no-binary-blobs.md)
 - One copy of each library, at most (russ, 2026-10-24: "Our repository should
   have at most one copy of any library, to avoid diamond dependency problems
   like this"); it covers what the repository links or loads.
   [style 3](/docs/rules/style/one-copy-of-each-library.md),
   [style 3](/docs/rules/style/third-party-unmodified.md)
-- Every file `spdx_wanted` selects has an SPDX header (step 7.8) naming an
-  allowed licence; ours is `PolyForm-Noncommercial-1.0.0` (russ, 2026-11-18:
-  "All code that I own in dcfs should be relicensed to PolyForm Noncommercial
-  1.0.0"), any other, MIT included, is listed in `tools/third_party_files.txt`.
-  [licenses](/docs/rules/licenses/spdx-licenses.md)
 - A shipped binary links no AGPL, GPL or LGPL (the kernel UAPI id GPL-2.0 WITH
   Linux-syscall-note apart) and no ledger or exemption admits one (russ,
   2026-11-01: "GPL code is fine as long as we don't link against it"; LGPL:
@@ -165,11 +142,6 @@ the whole guide on one page.
   row F1133) its licence must allow distribution, and code with no licence or a
   restrictive notice is not checked in.
   [licenses](/docs/rules/licenses/test-only-code.md)
-- Unmodified third-party code we carry copies of is exempt from our rules; if we
-  modify it, all of it matches our rules, with TDD (russ, 2026-10-19: "However,
-  if we need to modify the code at all, it must all be changed to match our
-  rules (including TDD testing!!!!).").
-  [style 3](/docs/rules/style/carried-third-party.md)
 - Minimize shell: new tools are C++ (russ, 2026-10-11/17); host scripts are bash
   and guest scripts busybox sh. [style 4](/docs/rules/style/cpp-over-shell.md),
   [style 4](/docs/rules/style/host-scripts-bash.md),
@@ -194,18 +166,12 @@ the whole guide on one page.
   [style 7](/docs/rules/style/commit-subject.md),
   [style 7](/docs/rules/style/commit-body.md)
 - No test-only things in production code (russ, 2026-10-09), and no test peers.
-  [style 8](/docs/rules/style/no-test-only-things.md),
-  [style 8](/docs/rules/style/no-test-peers.md)
+  [style 8](/docs/rules/style/no-test-only-things.md)
 - Narrowing Google's C++ rules, split out of larger rules: [Every pointer says
   whether it may be null](/docs/rules/style/pointer-nullability.md) (russ,
   2026-10-10),
-  [No char * for strings](/docs/rules/style/no-char-pointer-strings.md) (russ,
-  2026-10-11 and 2026-10-23),
-  [Banned std names](/docs/rules/style/banned-std-names.md) (russ, 2026-10-10),
   [Optional read-only arguments](/docs/rules/style/optional-ref-arguments.md)
-  (orchestrator ruling, 2026-10-18), [A POSIX macro comes from its C
-  header](/docs/rules/style/posix-macro-includes.md) (orchestrator ruling,
-  2026-10-18).
+  (orchestrator ruling, 2026-10-18).
 - Function shape, split out of larger rules: [Do the thing, handle the failure,
   go on](/docs/rules/style/do-thing-handle-return.md) (russ, 2026-10-10), [Write
   the failure message where it is
@@ -243,12 +209,10 @@ the whole guide on one page.
   [Where test-only code goes](/docs/rules/style/test-only-code-location.md),
   [Integer types](/docs/rules/style/integer-types.md),
   [TODO names what it waits for](/docs/rules/style/todo-topic.md),
-  [Include blocks](/docs/rules/style/include-blocks.md),
   [Undo is an absl::Cleanup](/docs/rules/style/undo-is-cleanup.md),
   [Comments are facts at the line](/docs/rules/style/comments-are-facts.md),
   [Prefer a Status consumed by its
   statement](/docs/rules/style/prefer-status-consumed.md),
-  [Function shape: the checks](/docs/rules/style/function-shape-mechanized.md),
   [Abseil logging, nothing on top](/docs/rules/style/abseil-logging.md), [/* */
   only for argument names](/docs/rules/style/block-comments-argument-names.md),
   [Bazel target names](/docs/rules/style/bazel-target-names.md),

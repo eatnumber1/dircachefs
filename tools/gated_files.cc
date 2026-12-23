@@ -187,7 +187,9 @@ absl::Status CheckBaseline(CommandRunner &runner, const Collected &collected,
                                           " lowers the baseline; it only ever "
                                           "rises (rule-never-lower-coverage); "
                                           "fix: put the old number back, and "
-                                          "cover the change with tests"));
+                                          "cover the change with tests; see "
+                                          "docs/rules/process/"
+                                          "coverage-baseline.md"));
     return true;
   };
   bool lines_lowered = lowered("lines", before.lines, after->lines);
@@ -212,7 +214,10 @@ absl::Status CheckBaseline(CommandRunner &runner, const Collected &collected,
         " is a raise, and no Coverage-run line of the range cites a "
         "coverage "
         "run with the new values (the form is: ",
-        kRunForm, ")"));
+        kRunForm,
+        "); fix: add the line, with the values the coverage gate printed, to "
+        "a commit message of the range; see "
+        "docs/rules/process/coverage-baseline.md"));
     return absl::OkStatus();
   }
   report.baseline = {.before = before,
