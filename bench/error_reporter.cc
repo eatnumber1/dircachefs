@@ -3,9 +3,12 @@
 
 #include <benchmark/benchmark.h>
 
+#include <cstdint>
+#include <string>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 
 namespace dcfs {
 
@@ -17,6 +20,19 @@ void ErrorNotingReporter::ReportRuns(const std::vector<Run> &runs) {
     }
   }
   benchmark::ConsoleReporter::ReportRuns(runs);
+}
+
+bool BenchSkipWithoutRss(benchmark::State &state, uint64_t rss) {
+  if (rss != 0) return false;
+  state.SkipWithError("no resident set for the daemon (VmRSS)");
+  return true;
+}
+
+int ReportBenchErrors(const std::vector<std::string> &errors) {
+  for (const std::string &error : errors) {
+    absl::FPrintF(stderr, "dcfs_bench: benchmark failed: %s\n", error);
+  }
+  return errors.empty() ? 0 : 1;
 }
 
 }  // namespace dcfs

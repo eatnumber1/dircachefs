@@ -613,7 +613,6 @@ tools/gated_files_test.cc|Run|const_local_value|2
 tools/gated_files_test.cc|TEST|const_local_value|5
 tools/process_runner_test.cc|RunSh|const_local_value|1
 tools/process_runner_test.cc|TEST|const_local_value|4
-bench/dcfs_bench.cc|ParseBenchFlags|char_pointer_string|1
 bench/dcfs_bench.cc|RegisterBenchmarks|char_pointer_string|2
 bench/dcfs_bench.cc|StartDcfs|char_pointer_string|1
 bench/dm_delay.cc|Check|char_pointer_string|1

@@ -21,12 +21,16 @@ cc_library(
     srcs = [
         "dm_delay.cc",
         "error_reporter.cc",
+        "flags.cc",
+        "helper.cc",
         "process.cc",
         "tree.cc",
     ],
     hdrs = [
         "dm_delay.h",
         "error_reporter.h",
+        "flags.h",
+        "helper.h",
         "process.h",
         "tree.h",
     ],

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dcfs {
@@ -42,6 +43,11 @@ void BenchSleepMicros(long micros);
 
 // VmRSS of `pid` in bytes, or 0.
 uint64_t BenchRssBytes(pid_t pid);
+
+// The VmRSS of the text of `pid`'s /proc/PID/status, in bytes; 0 when it has
+// no such line, and 0 after saying so on standard error when the line holds
+// no number.
+uint64_t BenchRssFromStatus(std::string_view status, pid_t pid);
 
 // sync(); echo `what` > /proc/sys/vm/drop_caches.
 void BenchDropCaches(int what);

@@ -3,6 +3,7 @@
 // only that one.
 #include <benchmark/benchmark.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,12 +36,30 @@ void Skips(benchmark::State &state) {
   }
 }
 
+// chosen: a resident set above none.
+constexpr uint64_t kSomeBytes = 4096;
+
+// BM_Memory's skip when the daemon has no resident set (bench/process.h).
+void WithoutRss(benchmark::State &state) {
+  for (auto _ : state) {
+    if (BenchSkipWithoutRss(state, 0)) return;
+  }
+}
+
+void WithRss(benchmark::State &state) {
+  for (auto _ : state) {
+    if (BenchSkipWithoutRss(state, kSomeBytes)) return;
+  }
+}
+
 // The benchmark library has one registry for the process.
 void RegisterAll() {
   static bool registered = [] {
     benchmark::RegisterBenchmark("Passes", Passes)->Iterations(1);
     benchmark::RegisterBenchmark("Fails", Fails)->Iterations(1);
     benchmark::RegisterBenchmark("Skips", Skips)->Iterations(1);
+    benchmark::RegisterBenchmark("WithoutRss", WithoutRss)->Iterations(1);
+    benchmark::RegisterBenchmark("WithRss", WithRss)->Iterations(1);
     return true;
   }();
   (void)registered;
@@ -64,6 +83,13 @@ TEST(ErrorNotingReporterTest, ASkipWithAMessageIsNoError) {
 TEST(ErrorNotingReporterTest, ASkipWithAnErrorNamesTheBenchmarkAndMessage) {
   EXPECT_THAT(ErrorsOf("^(Passes|Fails)/"),
               ElementsAre("Fails/iterations:1: the operation failed"));
+}
+
+TEST(ErrorNotingReporterTest, NoResidentSetSkipsWithAnErrorThatSaysSo) {
+  EXPECT_THAT(ErrorsOf("^WithoutRss/"),
+              ElementsAre("WithoutRss/iterations:1: no resident set for the "
+                          "daemon (VmRSS)"));
+  EXPECT_THAT(ErrorsOf("^WithRss/"), IsEmpty());
 }
 
 TEST(ErrorNotingReporterTest, ARunThatMatchesNothingNotesNothing) {

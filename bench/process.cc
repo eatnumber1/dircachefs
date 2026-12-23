@@ -130,7 +130,11 @@ uint64_t BenchRssBytes(pid_t pid) {
   absl::StatusOr<std::string> status =
       ReadFileToString("/proc/" + absl::StrCat(pid) + "/status");
   if (!status.ok()) return 0;
-  for (std::string_view line : absl::StrSplit(*status, '\n')) {
+  return BenchRssFromStatus(*status, pid);
+}
+
+uint64_t BenchRssFromStatus(std::string_view status, pid_t pid) {
+  for (std::string_view line : absl::StrSplit(status, '\n')) {
     if (absl::ConsumePrefix(&line, "VmRSS:")) {
       // proc(5): the name, then a tab and spaces, the number, " kB".
       std::vector<std::string_view> fields =

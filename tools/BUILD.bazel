@@ -2545,6 +2545,43 @@ cc_test(
     ],
 )
 
+# bench/flags.h, helper.h and error_reporter.h: the command line of
+# dcfs_bench, its helper subcommands and the report of a failed benchmark, in
+# process.
+cc_test(
+    name = "bench_flags_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["bench_flags_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "//bench:bench_lib",
+        "//dcfs:syscalls",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# bench/tree.h: a write of the tree that stops short or fails is reported.
+cc_test(
+    name = "bench_tree_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["bench_tree_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "//bench:bench_lib",
+        "//dcfs:syscalls",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The command line of bench/dcfs_bench: a number that is not one is a usage
 # error before anything is made or mounted.
 cc_test(

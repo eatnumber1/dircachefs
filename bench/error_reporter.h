@@ -8,6 +8,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,15 @@ class ErrorNotingReporter : public benchmark::ConsoleReporter {
  private:
   std::vector<std::string> errors_;
 };
+
+// Whether `rss`, a daemon's resident set (BenchRssBytes), is no figure: then
+// the benchmark `state` is skipped with an error that says so, and the caller
+// returns.
+bool BenchSkipWithoutRss(benchmark::State &state, uint64_t rss);
+
+// Says each of `errors` on standard error as a failed benchmark; the exit
+// status of the run: 1 if there was one, else 0.
+int ReportBenchErrors(const std::vector<std::string> &errors);
 
 }  // namespace dcfs
 

@@ -40,15 +40,11 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
-#include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
-#include "bench/dm_delay.h"
 #include "bench/error_reporter.h"
+#include "bench/flags.h"
+#include "bench/helper.h"
 #include "bench/process.h"
 #include "bench/tree.h"
 #include "dcfs/backing_syscalls.h"
@@ -90,25 +86,11 @@ constexpr int kWholeDaemonRuns = 3;
 // chosen: the time for a daemon's RSS to settle after the inode cache drop.
 constexpr int64_t kRssSettleMicros = 2'000'000;
 
-struct Config {
-  std::string dcfs = "/bin/dcfs";
-  std::string src = "/src";
-  std::string slow_src;
-  std::string mnt_dir = "/mnt";
-  std::string cache_dir = "/cache";
-  uint64_t entries = 100000;
-  uint64_t slow_entries = 2000;
-  uint64_t big = 10000;
-  uint64_t dirty = 10000;
-  bool smoke = false;
-  // Extra flags for the daemons SetupBench starts (--dcfs_flags=--v=2,...).
-  std::vector<std::string> dcfs_flags;
-};
 // The run's settings, targets and daemons: function-local statics that are
 // never destroyed, so the file has no global constructor or exit-time
 // destructor (Google style, "Static and global variables").
-Config &Cfg() {
-  static absl::NoDestructor<Config> cfg;
+BenchConfig &Cfg() {
+  static absl::NoDestructor<BenchConfig> cfg;
   return *cfg;
 }
 
@@ -457,10 +439,7 @@ void BM_Memory(benchmark::State &state) {
     }
     BenchDcfsProcess *d = ByName()["memory"];
     uint64_t rss0 = BenchRssBytes(d->pid());
-    if (rss0 == 0) {
-      state.SkipWithError("no resident set for the daemon (VmRSS)");
-      return;
-    }
+    if (BenchSkipWithoutRss(state, rss0)) return;
     state.ResumeTiming();
     uint64_t found = Walk(d->mnt());
     state.PauseTiming();
@@ -518,139 +497,24 @@ void RegisterBenchmarks() {
   whole("Memory", BM_Memory, 1);
 }
 
-// Reads `text` as a decimal number into `*value`; says what `what` was and
-// what it held, on standard error, when it is not one.
-template <typename T>
-bool ReadNumber(std::string_view what, std::string_view text, T *value) {
-  if (absl::SimpleAtoi(text, value)) return true;
-  absl::FPrintF(stderr, "dcfs_bench: %s is %s, not a number that fits\n", what,
-                text);
-  return false;
-}
-
-// Removes `--name=value` flags this file owns from argv; true if `name`
-// matched.
-bool TakeFlag(std::string_view arg, std::string_view name, std::string *value) {
-  if (!absl::ConsumePrefix(&arg, "--") || !absl::ConsumePrefix(&arg, name)) {
-    return false;
-  }
-  // `arg` is what follows "--name".
-  if (absl::ConsumePrefix(&arg, "=")) {
-    *value = arg;
-    return true;
-  }
-  if (arg.empty()) {
-    value->clear();
-    return true;
-  }
-  return false;
-}
-
-// The exit status of a number that is not one.
-constexpr int kUsageStatus = 2;
-
-// What TakeNumberFlag did with one argument.
-enum class Taken { kNotOurs, kTaken, kBad };
-
-// The `--name=value` flags that hold text.
-bool TakeTextFlag(std::string_view arg) {
-  std::string v;
-  if (TakeFlag(arg, "dcfs", &v)) {
-    Cfg().dcfs = v;
-  } else if (TakeFlag(arg, "src", &v)) {
-    Cfg().src = v;
-  } else if (TakeFlag(arg, "slow_src", &v)) {
-    Cfg().slow_src = v;
-  } else if (TakeFlag(arg, "mnt_dir", &v)) {
-    Cfg().mnt_dir = v;
-  } else if (TakeFlag(arg, "cache_dir", &v)) {
-    Cfg().cache_dir = v;
-  } else if (TakeFlag(arg, "dcfs_flags", &v)) {
-    Cfg().dcfs_flags = absl::StrSplit(v, ',', absl::SkipEmpty());
-  } else if (TakeFlag(arg, "smoke", &v)) {
-    Cfg().smoke = true;
-  } else {
-    return false;
-  }
-  return true;
-}
-
-// The `--name=N` flags that hold a number.
-Taken TakeNumberFlag(std::string_view arg) {
-  struct NumberFlag {
-    std::string_view name;
-    uint64_t *field;
-  };
-  NumberFlag flags[] = {{.name = "entries", .field = &Cfg().entries},
-                        {.name = "slow_entries", .field = &Cfg().slow_entries},
-                        {.name = "big", .field = &Cfg().big},
-                        {.name = "dirty", .field = &Cfg().dirty}};
-  for (const NumberFlag &flag : flags) {
-    std::string v;
-    if (!TakeFlag(arg, flag.name, &v)) continue;
-    return ReadNumber(absl::StrCat("--", flag.name), v, flag.field)
-               ? Taken::kTaken
-               : Taken::kBad;
-  }
-  return Taken::kNotOurs;
-}
-
-// Removes the flags this file owns from argv; false (after saying why) for a
-// number that is not one.
-bool ParseBenchFlags(int *argc, char **argv) {
-  int out = 1;
-  for (int i = 1; i < *argc; ++i) {
-    if (TakeTextFlag(argv[i])) continue;
-    Taken taken = TakeNumberFlag(argv[i]);
-    if (taken == Taken::kBad) return false;
-    if (taken == Taken::kNotOurs) argv[out++] = argv[i];
-  }
-  *argc = out;
-  return true;
-}
-
-// The helper subcommands: argv[0], the subcommand, then three arguments:
-// "mktree ROOT ENTRIES BIG" and "dm-delay NAME DEV MS". The exit status when
-// argv is one, else nothing.
-std::optional<int> RunHelper(const std::vector<std::string_view> &argv) {
-  constexpr int kHelperArgc = 5;
-  constexpr int kHelperFirstArg = 2;   // ROOT, or NAME
-  constexpr int kHelperSecondArg = 3;  // ENTRIES, or DEV
-  constexpr int kHelperThirdArg = 4;   // BIG, or MS
-  if (argv.size() != kHelperArgc) return std::nullopt;
-  if (argv[1] == "mktree") {
-    uint64_t entries = 0;
-    uint64_t big = 0;
-    if (!ReadNumber("mktree ENTRIES", argv[kHelperSecondArg], &entries) ||
-        !ReadNumber("mktree BIG", argv[kHelperThirdArg], &big)) {
-      return kUsageStatus;
-    }
-    return MakeBenchTree(std::string(argv[kHelperFirstArg]), entries, big) ? 0
-                                                                           : 1;
-  }
-  if (argv[1] == "dm-delay") {
-    int delay_ms = 0;
-    if (!ReadNumber("dm-delay MS", argv[kHelperThirdArg], &delay_ms)) {
-      return kUsageStatus;
-    }
-    std::string node =
-        CreateDelayDevice(std::string(argv[kHelperFirstArg]),
-                          std::string(argv[kHelperSecondArg]), delay_ms);
-    if (node.empty()) return 1;
-    printf("%s\n", node.c_str());
-    return 0;
-  }
-  return std::nullopt;
-}
-
 }  // namespace
 }  // namespace dcfs
 
 int main(int argc, char **argv) {
   // The one place argv gets a length (an edge, tools/BUILD notes).
   std::vector<std::string_view> arguments(argv, argv + argc);
-  if (std::optional<int> helper = dcfs::RunHelper(arguments)) return *helper;
-  if (!dcfs::ParseBenchFlags(&argc, argv)) return dcfs::kUsageStatus;
+  if (std::optional<int> helper = dcfs::RunBenchHelper(arguments)) {
+    return *helper;
+  }
+  // The flags this file owns are taken out of argv before google/benchmark
+  // sees it.
+  int kept = 1;
+  for (int i = 1; i < argc; ++i) {
+    dcfs::BenchFlag taken = dcfs::TakeBenchFlag(dcfs::Cfg(), arguments[i]);
+    if (taken == dcfs::BenchFlag::kBad) return dcfs::kBenchUsageStatus;
+    if (taken == dcfs::BenchFlag::kNotOurs) argv[kept++] = argv[i];
+  }
+  argc = kept;
   benchmark::Initialize(&argc, argv);
   int rc = 0;
   if (!dcfs::SetupBench()) {
@@ -664,10 +528,7 @@ int main(int argc, char **argv) {
     // reporter.
     dcfs::ErrorNotingReporter reporter;
     benchmark::RunSpecifiedBenchmarks(&reporter);
-    for (const std::string &error : reporter.errors()) {
-      absl::FPrintF(stderr, "dcfs_bench: benchmark failed: %s\n", error);
-      rc = 1;
-    }
+    rc = dcfs::ReportBenchErrors(reporter.errors());
   }
   for (auto &d : dcfs::BenchDaemons()) d->Stop();
   benchmark::Shutdown();
