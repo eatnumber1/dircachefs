@@ -205,8 +205,8 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
 // else StatNode. Records nothing (RecordPhase3Attrs does). Model: the
 // mutations' dstat steps (C_dstat, U_dstat, R_dstat, R_estat, A_dstat).
 // As RefreshAttrsFromFd, with the statx the caller made after taking
-// `snapshot` (BeginFill): DirCacheFS::ReconcileWritten's, which compares
-// it first, so that recording it costs no second statx.
+// `snapshot` (BeginFill): DirCacheFS::ReconcileWritten's, read through
+// the held descriptor, so that recording it costs no second statx.
 absl::Status FillAttrsFromStatx(Context &ctx, InodeId id, FillSnapshot snapshot,
                                 const struct statx &stx);
 
@@ -288,10 +288,19 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
 // attributes unknown in that transaction (`fetched` says so). An error is a
 // record that did not commit: the hold did not end. `fetched`, if given,
 // receives the statx. No row (a removed object, or one invalidated
-// meanwhile): nothing recorded.
+// meanwhile): nothing recorded. `written`: `id` was written during this run
+// and the kernel has not forgotten it (DirCacheFS::written_, which the
+// caller owns): then the row is marked and the held_inodes row stays, its
+// written hold, which the kernel's last FORGET ends (row F3014). With
+// `xattrs` too (a written file that is no removed record: the caller
+// knows), its xattr set, read after the statx (ReadReleasedXattrs; none
+// when the statx failed or found no link) and recorded in the same
+// transaction (FillXattrs, a savepoint in it, under the same snapshot:
+// formal/dcfs_atime.tla, HeldFill's "in the same record"); a record of
+// them that fails fails the transaction, as any part of it does.
 absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
-                               const FileDescriptor &fd,
-                               struct statx *fetched = nullptr);
+                               const FileDescriptor &fd, bool written,
+                               bool xattrs, struct statx *fetched = nullptr);
 
 // How ReadFile and WriteFile move the bytes. kBuffered loops over short
 // transfers until all are moved (or, for a read, EOF). kDirect, for an
@@ -491,6 +500,24 @@ std::string XattrListBytes(std::vector<std::string> names);
 // (getxattr(2), listxattr(2)), which the callers answer for.
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
     Context &ctx, InodeId id);
+// The same through `fd`, any descriptor on the object (O_PATH included):
+// DirCacheFS::Release's read of a written file's xattrs through the shared
+// descriptor, which reopens nothing.
+absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
+    Context &ctx, const FileDescriptor &fd);
+
+// The last release's read of written file `id`'s whole xattr set through
+// `fd` (row F3014: while the disk is up, so that no request after it reads
+// the backing), for the release's record (FillXattrs), when it can learn
+// something: nullopt, with no read, while a dead connection keeps `id` (no
+// fill records then: CanFillXattrs) or once the set is recorded whole
+// (XattrsRecordedWhole: the read is made once, not at every later last
+// release, which may come long after the disk was last used); nullopt too
+// when the read fails (logged: ERANGE is a list or value that grew between
+// its sizing and its read), which leaves the set as it is, for the next
+// last release to read again. formal/dcfs_atime.tla, ReleaseCap.
+std::optional<std::vector<std::pair<std::string, std::string>>>
+ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd);
 
 // Refreshes `id`'s cached xattr set from the backing filesystem (ReadXattrs
 // followed by FillXattrs, as a fill: see CanFill). Called when
@@ -822,10 +849,12 @@ absl::StatusOr<struct statx> RecordRelinked(
 // (ReinstateInode, from a statx and probe of the record's descriptor `fd`,
 // on `device`), dirty, in one transaction, as RecordRelinked's would have,
 // with no dentry (the name stays unknown, as the failed link left it), so
-// that an NFS handle of the nodeid still reaches the object.
+// that an NFS handle of the nodeid still reaches the object. Also at
+// DESTROY, while the kernel may still hold the nodeid: `hold` says which
+// (ReinstateInode).
 absl::Status RecordNamedRemoved(Context &ctx, InodeId id, uint32_t fuse_gen,
                                 const FileDescriptor &fd,
-                                const DeviceId &device);
+                                const DeviceId &device, ReinstatedHold hold);
 
 // After LinkAt(src, newparent, newname) has succeeded, the link's phase 3
 // (row F1513): the statx of `src` (its nlink just changed) and of
@@ -964,6 +993,16 @@ absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
                            std::string_view name);
 absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync);
 absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags);
+
+// Whether no open file, and so no mapping, of the regular file `path_fd` (an
+// O_PATH descriptor) is left in the kernel, whoever has it: a write lease
+// (fcntl(2), F_SETLEASE) is granted only then
+// (test/qemu/guest/kernel_facts_lease_test.cc; design.md, "The stop's
+// proof"). False: one is left, or it cannot be told (no leases on this
+// filesystem or kernel, the open failed). The lease ends with this call; an
+// open of the file meanwhile, by a program that goes behind dcfs, would wait
+// for that. Reads no disk: the descriptor pins the inode.
+bool NoOpenFileLeft(const FileDescriptor &path_fd);
 
 // The calling thread's supplementary groups (getgroups(2): counted, then
 // read, once each; EINVAL if the list grew in between).

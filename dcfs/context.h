@@ -32,17 +32,19 @@ namespace dcfs {
 // schema.sql and the README's "Crash robustness"). Only BeginMutation,
 // MarkDirty, ClearDirty and RecoverDirty change it.
 struct DirtyState {
-  // Whether the dirty table may hold a row that is not atime_only (a
-  // mutation's). Conservatively true until startup recovery or a sync point
-  // has emptied it; lets the periodic sync (DirCacheFS::MaybeSyncNow)
-  // skip idle periods without a query per request. These rows drive a sync
-  // point's syncfs once the oldest is older than the kernel's expiry
-  // (any_since, WritebackSettings::expiry); an atime_only row once older
-  // than the dirtytime expiry, or with one that runs for another
+  // Whether the dirty table may hold a mutation's row (schema.sql's
+  // dirty.reason) that a sync point can clear: not one kept for a dead
+  // connection (Context::dead_held; row F3020). Conservatively true until
+  // startup recovery or a sync point has emptied it; lets the periodic sync
+  // (DirCacheFS::MaybeSyncNow) skip idle periods without a query per request.
+  // These rows drive a sync point's syncfs once the oldest is older than the
+  // kernel's expiry (any_since, WritebackSettings::expiry); an access time's
+  // row once older than the dirtytime expiry, or with one that runs for another
   // reason.
   bool any = true;
-  // Whether it may hold an atime_only row (MarkAtimeDirty), likewise
-  // conservative.
+  // Whether it may hold an access time's row (MarkAtimeDirty), likewise
+  // conservative. (An unseen store's row, MarkUnseenStore, has no flag: it
+  // drives nothing, schema.sql's dirty.reason.)
   bool atime = true;
   // The dirty table's clock (its `seq` column): the last value a row took.
   // Advanced by every insert into the table (MarkAtimeDirty, and every
@@ -198,9 +200,11 @@ class RemovedIdentities {
   }
   size_t size() const { return holders_.size(); }
 
-  // UpsertInode gave `id` its row back, inside a transaction that may
-  // still roll back: DirCacheFS::SettleReinstated reads whether the row
-  // is there, and lets the record go if it is.
+  // ReinstateInode gave `id` its row back with its written hold (from
+  // UpsertInode's resolve, a LINK's RecordRelinked, or DESTROY's
+  // RecordNamedRemoved), inside a transaction that may still roll back:
+  // DirCacheFS::SettleReinstated reads whether the row is there, and lets
+  // the record go if it is (a LINK that recorded lets it go itself).
   void NoteReinstated(int64_t id) { reinstated_.push_back(id); }
   std::vector<int64_t> TakeReinstated() {
     return std::exchange(reinstated_, {});

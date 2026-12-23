@@ -66,4 +66,6 @@ setattr kind IdentTrace valid 5 events 146
 write kind Trace valid 4 events 448
 write kind RevalTrace valid 13 events 67
 write kind LifetimeTrace valid 16 events 279
-write kind IdentTrace valid 16 events 332
+# Row F3014: 339 before 31d18312d; xf's listxattr and cap_write's getxattr
+# of its capability are served from the set its last release recorded.
+write kind IdentTrace valid 16 events 335

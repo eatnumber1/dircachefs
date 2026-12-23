@@ -136,7 +136,7 @@ void NoteBestEffort(std::string_view what, const absl::Status &status) {
 // The one place that lists the xattrs a backing filesystem changes as a
 // side effect of an operation other than setxattr/removexattr. Phase 1 of
 // each such operation marks them unknown (BeginAttrChange), and its
-// phase 3 reads them back (AttrChangePhase3, ResolveSideEffectXattrs),
+// phase 3 reads them back (AttrChangePhase3),
 // exactly as it does the attributes the operation changes; but for one the
 // operation can only remove (SideEffectXattrs's `removed`), whose
 // absent record phase 1 keeps and phase 3 does not read back.
@@ -174,10 +174,22 @@ void NoteBestEffort(std::string_view what, const absl::Status &status) {
 //    (formal/known_bugs/cap_kept_present_over_truncate). (All Linux
 //    v7.3-rc7.)
 //
+// A shared writable mapping that outlives its open (row F3014) reaches the
+// backing file with no request: its stores change the data and the times,
+// and its MADV_REMOVE also the set-id bits and security.capability, nothing
+// else (test/qemu/guest/kernel_facts_mapping_test.cc); so a written file's
+// attributes and capability stay unknown until the kernel's last FORGET
+// (its written hold: ReconcileWritten, MayBePunched).
+//
 // Not covered (not verified, and not something dcfs changes itself): LSM
-// relabeling, security.evm/security.ima rewrites.
+// relabeling, security.evm/security.ima rewrites (IMA appraisal rewrites
+// security.ima at the last writer's close, which a mapping's munmap can be,
+// and EVM's HMAC security.evm at a mode change, which a mapping's
+// MADV_REMOVE makes; neither is in a test kernel). So a written file's
+// last release, whose read of the xattr set comes before the backing
+// file's last writer close, may record a security.ima that IMA rewrites
+// after it: out of scope as the rest.
 constexpr std::string_view kAclAccessXattr = "system.posix_acl_access";
-constexpr std::string_view kCapabilityXattr = "security.capability";
 constexpr std::string_view kXattrsRemovedByWrite[] = {kCapabilityXattr};
 constexpr std::string_view kAclAccessXattrs[] = {kAclAccessXattr};
 
@@ -399,18 +411,18 @@ absl::Status DirCacheFS::Destroy() {
   // kernel sends no more requests, and passthrough reads and writes go on
   // without the daemon, so their attributes stay unknown and each keeps
   // its held_inodes row (KeepHolds), for the next start.
-  // Invariant: open_files_held_ keeps every hold until KeepHolds, below,
-  // has recorded them, so that what records an attribute or reinstates a
-  // row meanwhile (ReconcileWritten, ForgetEveryRecord's RecordNamedRemoved)
+  // Invariant: open_files_held_ and written_ keep every hold until
+  // KeepHolds, below, has recorded them, so that what records an attribute
+  // or reinstates a row meanwhile (ForgetEveryRecord's RecordNamedRemoved)
   // sees each file still held: unknown, and with its hold's row.
   for (InodeId id : SortedKeys(backing_files_)) {
     const BackingFile &backing_file = backing_files_.at(id);
     if (backing_file.writable_refs > 0) {
       // Still open for writing, through the dead mount too: its writes end
       // here for this run (a guard event: formal/dcfs_steps.tla,
-      // BeginShutdown's fm.seq), and KeepHolds below writes its held_inodes
-      // row beside its mutation's row (StopKeepsF): the stop is not clean
-      // (FinishRun), and the next start forgets the
+      // BeginShutdown's fm.seq), and KeepHolds below makes its written
+      // hold an open's beside its mutation's row (StopKeepsF): the stop is
+      // not clean (FinishRun), and the next start forgets the
       // file's attributes and capability (RecoverDirty), which the dead
       // mount's writes may change on the backing alone (DestroyWriting; no
       // phase 1 of the capability here: known_bugs/stop_clears_writer_row
@@ -418,20 +430,14 @@ absl::Status DirCacheFS::Destroy() {
       EndWriting(id);
     }
   }
-  // The kernel has let go of every nodeid (it sends no FORGETs at
-  // unmount): reconcile the written files it still held (see
-  // ReconcileWritten), before FinishRun.
-  // See design.md "mmap after close" (held-fd workaround).
-  // In batches, each one phase 1 (a transaction) for those that need it.
-  constexpr size_t kBatch = 4096;
-  std::vector<InodeId> written;
-  written.reserve(written_.entries());
-  written_.ForEach([&](InodeId id, bool) { written.push_back(id); });
-  absl::c_sort(written);
-  for (size_t i = 0; i < written.size(); i += kBatch) {
-    ReconcileWritten(std::span<const InodeId>(written).subspan(
-        i, std::min(kBatch, written.size() - i)));
-  }
+  // The written files the kernel still held (it sends no FORGETs at unmount):
+  // each ends its hold here if nothing can store to it any more. One a
+  // mapping may still store to keeps its written hold, its attributes and
+  // capability unknown, and is not read; the stop is clean all the same (a
+  // mapping changes nothing else dcfs records), and the next start decides
+  // (StartRun; formal/dcfs_steps.tla, StopEndsHold, StopKeepsF; design.md,
+  // "mmap after close").
+  EndHoldsNothingCanStoreTo();
   ForgetEveryRecord();
   KeepHolds();
   open_files_held_.clear();
@@ -450,9 +456,37 @@ absl::Status DirCacheFS::Destroy() {
   return absl::OkStatus();
 }
 
+void DirCacheFS::EndHoldsNothingCanStoreTo() {
+  std::vector<InodeId> ended;
+  size_t written = written_.entries();
+  // Over a stacking filesystem a mapping has the file below open, not the one
+  // asked about (fs/overlayfs/file.c:ovl_mmap; kernel_facts_lease_test,
+  // OverAnOverlayfsAMappingIsNotCounted): every file stays held.
+  bool tells = opts_.backing_stack_depth == StackDepth{};
+  written_.ForEach([&](InodeId id, bool /*holds*/) {
+    if (!tells) return;
+    // One still open here (its RELEASE never came) is held for its open
+    // (KeepHolds); one kept for a dead connection, until that has gone.
+    if (open_files_held_.contains(id) || ctx_.dead_held.contains(id)) return;
+    absl::optional_ref<const FileDescriptor> held = written_.HeldOf(id);
+    if (!held.has_value()) return;
+    BackingCall("NoOpenFileLeft");
+    if (NoOpenFileLeft(*held)) ended.push_back(id);
+  });
+  absl::c_sort(ended);
+  ReconcileWritten(ended);
+  // (A failed record leaves its files in written_: ReconcileWritten.)
+  LOG(INFO) << "shutdown: recorded " << written - written_.entries() << " of "
+            << written
+            << " files written in this run, which no program can change any "
+               "more; the others stay held for the next start";
+}
+
 void DirCacheFS::KeepHolds() {
   // A hold for reading has its row by ReconcileHold's rule; one open for
-  // writing may not (its mutation's row stood for it), and now wants one.
+  // writing has its written hold (BeginWrites), or none if a reconcile
+  // ended it, and now wants an open's, which the stop's clear keeps with
+  // its mutation's row (formal/dcfs_steps.tla, DestroyWriting, StopKeepsF).
   for (InodeId id : SortedKeys(backing_files_)) {
     // A writer's, at DestroyWriting's durability: durable unless its
     // mutation's row is known durable already (FSetSync).
@@ -509,18 +543,34 @@ absl::Status DirCacheFS::ReconcileHoldRow(InodeId id) {
   // an inode wants its held_inodes row exactly when it has an inodes row
   // (the row's to say, not removed_'s: MarkHeld writes nothing without
   // one) and an open of this run holds it (open_files_held_, a hold whose
-  // last record failed included), but with a writable open of this run
-  // (open_for_write_) the row may stand or not and is left as it is: the
-  // mutation's dirty row stands for the hold (WriterLeavesMarkCode). The
-  // model's mark at a relink is "iff held" (RelinkHeldMark): a mark beside
-  // a writer is harmless, so the two agree.
+  // last record failed included), or its written hold stands (written_:
+  // from the writable open's phase 1 to the kernel's last FORGET, row
+  // F3014), a removed record's whose row a resolve gave back included
+  // (IsWrittenFile).
+
+  // With a writable open of this run (open_for_write_) the row is left as
+  // it is: its phase 1 wrote the written hold, and the mutation's dirty row
+  // stands for it too (WriterLeavesMarkCode).
   if (open_for_write_.contains(id)) return absl::OkStatus();
   // Kept for a dead connection (Context::dead_held), the row is the
   // connection's late close's too, whatever this run's opens do
-  // (formal/dcfs_atime.tla, LastHold; the checker's held-row).
-  bool wanted = open_files_held_.contains(id) || ctx_.dead_held.contains(id);
+  // (formal/dcfs_atime.tla, LastHold; the checker's held-row). That alone
+  // decides only with no open of this run and no written file: a writable
+  // open's file stays in written_ past its last release, and a removed
+  // record's last release finds no row unless a resolve gave it back (a
+  // written file then), so only the undo of a failed read-only CREATE
+  // (GiveBackFailedOpen) comes here with a row, which reaches a kept file
+  // only through a link made behind dcfs (row F3013).
+  bool written = IsWrittenFile(id);
+  bool wanted =
+      open_files_held_.contains(id) || written || ctx_.dead_held.contains(id);
   ASSIGN_OR_RETURN(bool present, IsHeld(ctx_, id));
   if (wanted == present) return absl::OkStatus();
+  // Of the written kind while `id` is a written file (WrittenKindExact): a
+  // row a failed write of it left missing.
+  if (wanted && written) {
+    return ctx_.db.Transaction([&] { return MarkWrittenHeld(ctx_, id); });
+  }
   if (wanted) return MarkHeld(ctx_, id);
   return ctx_.db.Transaction([&] { return EndHold(ctx_, id); });
 }
@@ -529,10 +579,10 @@ void DirCacheFS::KeepForDeadConnections(std::vector<DeadConnection> connections,
                                         const FileDescriptor &fusectl) {
   if (ctx_.dead_held.empty()) {
     // Nothing to let go at their going (StartRun kept no file: none was
-    // open when those runs ended, or the machine has rebooted since), so
-    // nothing is tracked, and their rows go now. A program's mapping alone
-    // left no held_inodes row, so it goes unseen here (the known gap of
-    // row F3014).
+    // open or written and unforgotten when those runs ended, or the machine
+    // has rebooted since), so nothing is tracked, and their rows go now. (A
+    // program's mapping alone keeps its file's written hold to the start,
+    // which keeps the file: row F3014.)
     for (const DeadConnection &connection : connections) {
       ForgetHeldMount(ctx_.db, connection.number);
     }
@@ -594,6 +644,9 @@ void DirCacheFS::CheckDeadConnections() {
   // (DeadConnectionTest.NothingIsClosedUntilTheLastConnectionGoes).
   for (InodeId id : SortedKeys(ctx_.dead_held)) {
     ctx_.dead_held.erase(id);
+    // Its row, a mutation's, is one a sync point can clear now, and so one
+    // that drives it (row F3020).
+    NoteMutationRow(ctx_);
     // The model's DeadGone advances F's guard (`fm.seq`): a sync point
     // whose syncfs began before the dead mount's last writes must not clear
     // the row, nor a fill that read before them record. Here no test can
@@ -603,8 +656,10 @@ void DirCacheFS::CheckDeadConnections() {
     // code's steps the model's.
     AdvanceGuard(ctx_, id);
     // Held by this run now: the row's mark is that hold's, and its last
-    // release records and ends it.
-    if (open_files_held_.contains(id)) continue;
+    // release records and ends it; or written by this run: its written
+    // hold's, which the kernel's last FORGET ends (formal/dcfs_steps.tla,
+    // DeadGone).
+    if (open_files_held_.contains(id) || written_.Contains(id)) continue;
     if (absl::Status closed = LateClose(ctx_, id, /*rebooted=*/false);
         !closed.ok()) {
       // Kept, so the late close is tried again at the next end check and
@@ -1237,6 +1292,29 @@ bool DirCacheFS::KernelMayWrite(InodeId id) const {
          ctx_.dead_held.contains(id);
 }
 
+bool DirCacheFS::IsWrittenFile(InodeId id) const {
+  // Context::written and Context::removed are written_ and removed_'s
+  // identities (the constructor points them here).
+  return MayBePunched(ctx_, id);
+}
+
+bool DirCacheFS::ReleasedXattrsWanted(InodeId id) const {
+  return IsWrittenFile(id) && !removed_.Contains(id);
+}
+
+void DirCacheFS::RecordReleasedXattrs(InodeId id, const FileDescriptor &fd) {
+  if (!ReleasedXattrsWanted(id)) return;
+  FillSnapshot snapshot = BeginFill(ctx_);
+  std::optional<std::vector<std::pair<std::string, std::string>>> xattrs =
+      ReadReleasedXattrs(ctx_, id, fd);
+  if (!xattrs.has_value()) return;
+  absl::Status recorded = FillXattrs(ctx_, snapshot, id, *xattrs).status();
+  if (!recorded.ok()) {
+    LOG(WARNING) << "Release: could not record the xattrs of written inode "
+                 << id << ", leaving them as they are: " << recorded;
+  }
+}
+
 absl::optional_ref<const FileDescriptor> DirCacheFS::UnseenFdOf(
     InodeId id) const {
   // Held: its opens' descriptor (unknown on read), whether or not it is
@@ -1362,17 +1440,20 @@ absl::Status DirCacheFS::BeginWriting(InodeId id) {
   // A removed object has no row to mark (see Setattr); being in
   // open_for_write_ still gives its attribute replies a zero timeout.
   if (removed_.Contains(id)) return absl::OkStatus();
-  // Its last FORGET looks at it again (see ReconcileWritten); the held
-  // descriptor comes at its last close.
-  written_.Add(id);
   // Ends right away: for as long as the open lasts, open_for_write_ (not an
   // in-flight mutation) is what keeps the attributes unknown (see
   // RefreshAttrs), and the kernel itself removes
   // security.capability through the mount before any write. The copy a
   // read-only open's hold keeps goes in the same phase 1 (FOpenW).
-  return BeginWrites(ctx_, id,
-                     SideEffectXattrs{.changed = kXattrsRemovedByWrite})
-      .status();
+  RETURN_IF_ERROR(
+      BeginWrites(ctx_, id, SideEffectXattrs{.changed = kXattrsRemovedByWrite})
+          .status());
+  // Its last FORGET looks at it again (see ReconcileWritten); the held
+  // descriptor comes at its last close. Only once its phase 1 wrote the
+  // written hold: a failed one leaves the open failed and nothing to hold
+  // (written_ is what wants the row: ReconcileHoldRow).
+  written_.Add(id);
+  return absl::OkStatus();
 }
 
 void DirCacheFS::DropKernelAttrs(std::span<const InodeId> ids,
@@ -1456,15 +1537,6 @@ struct XattrRead {
 };
 
 }  // namespace
-
-void DirCacheFS::ResolveSideEffectXattrs(
-    InodeId id, std::span<const std::string_view> names,
-    absl::optional_ref<const FileDescriptor> fd, std::string_view op) {
-  for (std::string_view name : names) {
-    NoteXattrReadFailure(op, id, name,
-                         RefreshXattr(ctx_, id, name, fd).status());
-  }
-}
 
 struct statx DirCacheFS::AttrChangePhase3(
     Mutation &mutation, InodeId id, absl::optional_ref<const FileDescriptor> fd,
@@ -2139,42 +2211,53 @@ bool DropLookups(DaemonLifetimes &lookups, InodeId id, uint64_t n) {
   return last;
 }
 
+// The record a written file's last FORGET makes, in the caller's transaction,
+// its guard advanced before anything was read of it (AdvanceGuard;
+// known_bugs/forget_not_a_guard_event): its dirty row an unseen store's
+// unless it is `unchanged` (ReconcileWritten; known_bugs/
+// forget_marks_nothing); then `fill`, what was read of it, if anything; then
+// the end of its written hold. formal/dcfs_atime.tla, FForget. Every end of
+// one at a last FORGET goes this way: ReconcileWritten, and RecordNamedRow
+// for a relinked object that never reached written_.
+absl::Status RecordWrittenForgotten(Context &ctx, InodeId id, bool unchanged,
+                                    absl::FunctionRef<absl::Status()> fill) {
+  if (!unchanged) RETURN_IF_ERROR(MarkUnseenStore(ctx, id));
+  RETURN_IF_ERROR(fill());
+  return EndWrittenHold(ctx, id);
+}
+
 }  // namespace
 
 void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
-  // See design.md "mmap after close" (held-fd workaround).
-  //
-  // First each file alone: its held descriptor, its statx through it (no
-  // disk), and whether anything needs recording. A file nothing stored to
-  // since its last writable release is recorded by a fill alone. Then one
-  // phase 1 for all the others (one transaction, durable unless all were
-  // durably dirty already: review M-1), then each refresh. The held
-  // descriptors stay open until their refresh; every inode of a batch is
-  // distinct (the kernel forgets each once, and written_ holds each once).
-  // Each leaves written_ before its record, which is then current.
-  struct Changed {
-    InodeId id;
-    std::optional<FileDescriptor> held;
-    bool fresh;  // `held`'s statx succeeded: refresh through it.
-  };
-  std::vector<Changed> changed;
-  // A file nothing stored to since its release: the snapshot taken before
-  // its statx, and the statx, recorded as one fill (FillAttrsFromStatx).
-  struct Unchanged {
+  // See design.md "mmap after close" (held-fd workaround), and
+  // formal/dcfs_atime.tla, FForget (row F3014). The kernel forgot each of
+  // `ids` (distinct: it forgets each once, and written_ holds each once), so
+  // no mapping of it is left to store. A file that reads as its last release
+  // read it (StoreFields) and has no capability is as the sync point that
+  // cleared its row left it on the disk: no mark, and no start after a power
+  // loss reads it. (A capability may have gone unseen all the same:
+  // known_bugs/forget_trusts_store_fields; and one found absent after that
+  // sync point may come back at a power loss, so none is recorded then:
+  // MayRecordCapability.)
+
+  // First each file alone, with no transaction open: it leaves written_;
+  // its FORGET is a guard event (known_bugs/forget_not_a_guard_event); its
+  // held descriptor's statx (no disk). Then one transaction for the batch,
+  // at normal durability: each file's record, an unseen store's mark if a
+  // sync point cleared its row since the open (MarkUnseenStore), and the
+  // end of its written hold (EndWrittenHold).
+  struct Forgotten {
     InodeId id;
     FillSnapshot snapshot;
-    struct statx fresh;
+    std::optional<struct statx> fresh;
+    bool unchanged;
   };
-  std::vector<Unchanged> unchanged;
+  std::vector<Forgotten> forgotten;
   for (InodeId id : ids) {
     if (!written_.Contains(id)) continue;
     std::optional<WrittenFiles::StoreFields> released = written_.ReleasedOf(id);
     std::optional<FileDescriptor> held = written_.Take(id);
-    // Still open (the kernel cannot have forgotten it then, but DESTROY
-    // comes regardless): its attributes are served from its shared
-    // descriptor, and its last release records them (it has left
-    // written_).
-    if (HasOpenFiles(id)) continue;
+    AdvanceGuard(ctx_, id);
     absl::StatusOr<CachedAttr> cached = GetAttr(ctx_, id);
     if (!cached.ok()) {
       // NotFound: gone already (invalidated, or deleted with its last
@@ -2183,6 +2266,9 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
         LOG(ERROR) << "could not read the cached attributes of written "
                    << "inode " << id
                    << " to reconcile them: " << cached.status();
+        // Its written hold stays, and with it its entry (as a failed
+        // record's, below).
+        written_.Add(id);
       }
       continue;
     }
@@ -2205,80 +2291,59 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
     // own unlink retires the row and drops the held descriptor): nothing
     // reaches it any more, so the row goes, as the row-lifetime rule says.
     if (fresh.has_value() && fresh->stx_nlink == 0) {
-      LogPhase3Failure("FORGET reconciliation", ForgetRemoved(id));
+      // A failed delete leaves the row and its written hold: the entry
+      // stays with it, as a failed record's does (below).
+      if (absl::Status forgotten = ForgetRemoved(id); !forgotten.ok()) {
+        LogPhase3Failure("FORGET reconciliation", forgotten);
+        written_.Add(id);
+      }
       continue;
     }
-    // What a store through a mapping changes: the size (not past EOF, but
-    // the file may have been truncated or written before the last close),
-    // the blocks it allocates, mtime and ctime. The times are the fields'.
     // A statx time that is no time is no answer, as the failed statx above
-    // is: the row goes unknown below, nothing of it cached.
-    std::optional<StatxTimeSet> times;
-    if (fresh.has_value()) {
-      times = StatxTimes(*fresh);
-      if (!times.has_value()) {
-        // Logged as every reply path's is.
-        LogBadTimes(id, WithStatx(*cached, *fresh));
-        fresh = std::nullopt;
-      }
+    // is: the attributes stay unknown, for the next access to re-read, as
+    // they do with no held descriptor (past written_'s cap).
+    if (fresh.has_value() && !StatxTimes(*fresh).has_value()) {
+      // Logged as every reply path's is.
+      LogBadTimes(id, WithStatx(*cached, *fresh));
+      fresh = std::nullopt;
     }
-    // A current row is one whose open failed after BeginWriting (no write
-    // came). Every other is unknown (MayStoreUnseen) and is compared with
-    // what its last writable release read, when its row was durably dirty
-    // (BeginWriting; a sync point keeps a writer's row): unchanged, a fill
-    // records them (the common case: no mapping outlived the open).
-    if (fresh.has_value() && cached->valid) {
-      if (static_cast<uint64_t>(cached->st.st_size) == fresh->stx_size &&
-          static_cast<uint64_t>(cached->st.st_blocks) == fresh->stx_blocks &&
-          cached->times.has_value() && cached->times->mtime == times->mtime &&
-          cached->times->ctime == times->ctime) {
-        continue;
-      }
-    } else if (fresh.has_value() && released.has_value() &&
-               *released == WrittenFiles::StoreFields::Of(*fresh)) {
-      // `held` closes here: the fill below needs no descriptor.
-      unchanged.push_back(
-          Unchanged{.id = id, .snapshot = snapshot, .fresh = *fresh});
-      continue;
-    }
-    changed.push_back(
-        Changed{.id = id, .held = std::move(held), .fresh = fresh.has_value()});
+    bool unchanged =
+        fresh.has_value() && released.has_value() &&
+        *released == WrittenFiles::StoreFields::Of(*fresh) &&
+        absl::IsNotFound(GetXattr(ctx_, id, kCapabilityXattr).status());
+    forgotten.push_back(Forgotten{.id = id,
+                                  .snapshot = snapshot,
+                                  .fresh = fresh,
+                                  .unchanged = unchanged});
   }
-  for (const Unchanged &u : unchanged) {
-    if (absl::Status refreshed =
-            FillAttrsFromStatx(ctx_, u.id, u.snapshot, u.fresh);
-        !refreshed.ok() && !absl::IsNotFound(refreshed)) {
-      LOG(ERROR) << "could not record the attributes of written inode " << u.id
-                 << ", leaving them unknown: " << refreshed;
+  if (forgotten.empty()) return;
+  absl::Status recorded = ctx_.db.Transaction([&]() -> absl::Status {
+    for (const Forgotten &f : forgotten) {
+      // The row is there: the loop above read it (GetAttr), and nothing
+      // since deletes another inode's row (ForgetRemoved deletes only the
+      // one it is given), on the loop's one thread.
+      RETURN_IF_ERROR(RecordWrittenForgotten(
+          ctx_, f.id, f.unchanged, [&]() -> absl::Status {
+            if (!f.fresh.has_value()) return absl::OkStatus();
+            return FillAttrsFromStatx(ctx_, f.id, f.snapshot, *f.fresh);
+          }));
     }
-  }
-  if (changed.empty()) return;
-  // Phase 1, as for a setattr: the attributes unknown and the inodes
-  // durably dirty before anything new is recorded. There is no syscall of
-  // its own (the stores already happened); phase 3 is the refresh, an
-  // ordinary fill after the mutation's end, through the held descriptor.
-  // Without one (or if its statx failed) the attributes stay unknown, for
-  // the next access to re-read.
-  std::vector<InodeId> changed_ids;
-  changed_ids.reserve(changed.size());
-  for (const Changed &c : changed) changed_ids.push_back(c.id);
-  absl::StatusOr<Mutation> mutation = BeginAttrChanges(ctx_, changed_ids);
-  if (!mutation.ok()) {
-    LOG(ERROR) << "could not begin reconciling the attributes of "
-               << changed.size() << " written inode(s) (the first "
-               << changed.front().id
-               << "), leaving them as they are: " << mutation.status();
-    return;
-  }
-  mutation->End();
-  for (const Changed &c : changed) {
-    if (!c.fresh) continue;
-    if (absl::Status refreshed = RefreshAttrsFromFd(ctx_, c.id, *c.held);
-        !refreshed.ok() && !absl::IsNotFound(refreshed)) {
-      LOG(ERROR) << "could not record the reconciled attributes of "
-                 << "written inode " << c.id
-                 << ", leaving them unknown: " << refreshed;
-    }
+    return absl::OkStatus();
+  });
+  if (!recorded.ok()) {
+    // A failed commit (SQLITE_FULL, an I/O error): the written holds stay
+    // (undone whole), and so does each entry in written_ (no descriptor),
+    // as a failed last release keeps its hold: a later last FORGET records
+    // again, or the next start's late close marks the row an unseen
+    // store's (the conservative side). No lookup is left, which
+    // formal/lifetime.tla's HeldOnlyWhileWritten does not allow: that
+    // model has no database failures (formal/README.md).
+
+    for (const Forgotten &f : forgotten) written_.Add(f.id);
+    LOG(ERROR) << "could not record the attributes of " << forgotten.size()
+               << " written inode(s) forgotten by the kernel (the first "
+               << forgotten.front().id
+               << "), leaving them unknown: " << recorded;
   }
 }
 
@@ -2288,7 +2353,7 @@ void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
   // reconciles its attributes (see ReconcileWritten).
   // See design.md "mmap after close" (held-fd workaround).
   if (DropLookups(lookups_, id, nlookup)) {
-    ForgetRecord(id);
+    ForgetRecord(id, ReinstatedHold::kNone);
     placeholders_.erase(id);
     const InodeId ids[] = {id};
     ReconcileWritten(ids);
@@ -2302,14 +2367,14 @@ void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
 
 void DirCacheFS::ForgetMulti(FuseRequest &req,
                              std::span<const ForgetOne> forgets) {
-  // The batch's written files are reconciled together: one phase 1 for
-  // all that need one (see ReconcileWritten).
+  // The batch's written files are reconciled together: one transaction
+  // (see ReconcileWritten).
   std::vector<InodeId> forgotten;
   std::vector<InodeId> dropped;
   for (const ForgetOne &forget : forgets) {
     InodeId id = static_cast<InodeId>(forget.nodeid);
     if (DropLookups(lookups_, id, forget.nlookup)) {
-      ForgetRecord(id);
+      ForgetRecord(id, ReinstatedHold::kNone);
       placeholders_.erase(id);
       dropped.push_back(id);
       if (written_.Contains(id)) forgotten.push_back(id);
@@ -2795,7 +2860,11 @@ void DirCacheFS::NoteRowBack(InodeId id, const Removed &removed) {
   // Its row came back unknown (ReinstateInode: a relinked object is a
   // written file); its last FORGET reconciles it. A removed object has no
   // written_ entry until here (RetiredInMemory takes it, BeginWriting adds
-  // none), so it holds no descriptor.
+  // none), so it holds no descriptor. Its written hold committed with the
+  // row (ReinstateInode), and nothing since made it an open's: an open's
+  // HoldInode keeps a row's kind, and MarkHeld turns one into an open's
+  // only at DESTROY (KeepHolds; ReconcileHoldRow's writes only a missing
+  // row).
   written_.Add(id);
   if (!written_.HasRoom()) return;
   // Through an O_PATH descriptor of the object the record holds, as a
@@ -2813,8 +2882,7 @@ void DirCacheFS::NoteRowBack(InodeId id, const Removed &removed) {
   }
   // Hold refuses only an inode with no entry, one that holds a descriptor,
   // or no room, each excluded above: a refusal is a broken invariant,
-  // logged (as Release's NoteReleased), not replied, the link having
-  // happened.
+  // logged, not replied, the link having happened.
   if (absl::Status held = written_.Hold(id, *std::move(path_fd)); !held.ok()) {
     LOG(ERROR) << "NoteRowBack: " << held;
   }
@@ -2825,30 +2893,52 @@ void DirCacheFS::ForgetEveryRecord() {
   removed.reserve(removed_.size());
   for (const auto &[id, record] : removed_) removed.push_back(id);
   absl::c_sort(removed);
-  for (InodeId id : removed) ForgetRecord(id);
+  for (InodeId id : removed) ForgetRecord(id, ReinstatedHold::kWritten);
 }
 
-void DirCacheFS::ForgetRecord(InodeId id) {
+void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
   auto it = removed_.Find(id);
   if (it == removed_.end()) return;
   const Removed &removed = it->second;
-  if (removed.named) RecordNamedRow(id, removed);
+  if (removed.named) RecordNamedRow(id, removed, hold);
   removed_.Erase(id);
 }
 
-void DirCacheFS::RecordNamedRow(InodeId id, const Removed &removed) {
-  // The row may be there already: a resolve gave it back and
-  // SettleReinstated could not read that it had (its read failed).
+void DirCacheFS::RecordNamedRow(InodeId id, const Removed &removed,
+                                ReinstatedHold hold) {
+  // The row may be there already: a resolve gave it back, with a written
+  // hold (ReinstateInode), and SettleReinstated could not read that it had
+  // (its read failed), so the object never reached written_. From a last
+  // FORGET (kNone) that hold ends here as any written file's last FORGET
+  // ends its own (RecordWrittenForgotten: a guard event, the row an unseen
+  // store's, the hold's end, which keeps an open's row for a file kept for
+  // a dead connection): the kernel forgot the object, so no mapping of it
+  // is left, and nothing else would end it. Nothing was read of it, so
+  // nothing is recorded. From DESTROY (kWritten) the hold stays, for the
+  // next start's late close.
   absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
-  if (row.ok()) return;
+  if (row.ok()) {
+    if (hold == ReinstatedHold::kNone) {
+      AdvanceGuard(ctx_, id);
+      absl::Status ended = ctx_.db.Transaction([&] {
+        return RecordWrittenForgotten(ctx_, id, /*unchanged=*/false,
+                                      [] { return absl::OkStatus(); });
+      });
+      LOG_IF(ERROR, !ended.ok())
+          << "could not end the written hold of forgotten inode " << id
+          << ", which a resolve gave its row back (the next start's late "
+          << "close ends it): " << ended;
+    }
+    return;
+  }
   if (!absl::IsNotFound(row.status())) {
     LOG(ERROR) << "could not read whether inode " << id << ", which a link "
                << "named but could not record, has a row (if not, its NFS "
                << "handles will get ESTALE): " << row.status();
     return;
   }
-  absl::Status recorded = RecordNamedRemoved(ctx_, id, removed.row.fuse_gen,
-                                             removed.fd, removed.row.device);
+  absl::Status recorded = RecordNamedRemoved(
+      ctx_, id, removed.row.fuse_gen, removed.fd, removed.row.device, hold);
   LOG_IF(ERROR, !recorded.ok())
       << "inode " << id << " has a name on the backing filesystem that "
       << "a link gave it but could not record, and no row: its NFS "
@@ -2906,10 +2996,10 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   absl::StatusOr<struct statx> relinked =
       RecordRelinked(ctx_, mutation, src, row.fuse_gen, fd, newparent, newname);
   mutation.End();
-  // As Link's.
-  DropKernelAttrs(std::to_array({newparent}), "Link");
   // The object has a row again (or, if recording it failed, none: the
-  // record still answers for it until the last FORGET).
+  // record still answers for it until the last FORGET). Settled here, at
+  // once, while `removed` is valid: ReinstateInode noted the reinstatement,
+  // which the settle at the request's end then finds settled already.
   if (relinked.ok()) {
     NoteRowBack(src, removed->second);
     removed_.Erase(src);
@@ -2920,6 +3010,8 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
     // row back (row F1632; Removed::named).
     removed_.NoteNamed(src);
   }
+  // As Link's.
+  DropKernelAttrs(std::to_array({newparent}), "Link");
   // What the relink's statx read (its probe), or the row's last known
   // attributes when it read nothing usable: a failed RecordRelinked answers
   // from the row with no timeout, rather than failing a link that happened. A
@@ -3543,9 +3635,33 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId ino,
   // What this release read of the file, if it did (the last release's
   // record, or the last writable release's read): stx_mask 0 if not.
   struct statx released{};
+  // Its row: a last writer's release reads it before it ends the writes and
+  // changes none of its attributes after; any other last release, once its
+  // record is made.
+  std::optional<absl::StatusOr<CachedAttr>> attr;
   bool last = backing_file.refs == 0;
   bool writes_end = writable && backing_file.writable_refs == 0;
   if (writes_end) {
+    // For the row lifetime below, at the last release: a read of the
+    // still-open shared fd (the last writer's release records no attributes:
+    // its written hold keeps them unknown until the kernel's last FORGET).
+    if (last && !removed_.Contains(id)) {
+      if (absl::StatusOr<struct statx> read =
+              ReadAttrsFromFd(ctx_, id, backing_file.fd);
+          read.ok()) {
+        released = *read;
+      } else {
+        LOG(WARNING) << "Release: could not read the attributes of inode " << id
+                     << " from its open fd: " << read.status();
+      }
+    }
+    // Its xattrs, while the file still counts as open for writing: only then
+    // may a capability it has not got be recorded (MayRecordCapability). Not
+    // of a file whose row is gone, or goes with this release (no link left).
+    attr = GetAttr(ctx_, id);
+    if (attr->ok() && (released.stx_mask == 0 || released.stx_nlink > 0)) {
+      RecordReleasedXattrs(id, backing_file.fd);
+    }
     // The end of the passthrough writes (see BeginWriting), first, for the
     // fill guards (EndWriting): a fill that read the attributes before the
     // last writes must not record them, and a sync point whose syncfs began
@@ -3569,11 +3685,11 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId ino,
   // The last release ends the hold and records what the kernel's reads and
   // writes through passthrough left (FillReleasedAttrs; design.md, "Access
   // times"). A release that leaves another open only drops its count
-  // (FReleaseFrom). The last writer's own release has nothing to record
-  // but the hold's end (ReconcileHold): its row is a mutation's since
-  // BeginWriting, kept by every sync point while it was written,
-  // EndWriting has just touched the guard, and the attributes stay unknown
-  // until the last FORGET.
+  // (FReleaseFrom). The last writer's own release has nothing to record:
+  // its row is a mutation's since BeginWriting, kept by every sync point
+  // while it was written, EndWriting has just touched the guard, and the
+  // attributes stay unknown, with its written hold, until the last FORGET
+  // (ReconcileHold keeps the row while written_ holds the file).
   if (last && writes_end) {
     open_files_held_.erase(id);
     if (absl::Status ended = ReconcileHold(id); !ended.ok()) {
@@ -3590,9 +3706,11 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId ino,
     // Whether the inode has a row is the row's to say, not removed_'s: a
     // removed object that got its row back before its settle has both, and
     // its hold's row ends here too (FillReleasedAttrs records nothing for
-    // an inode with no row).
+    // an inode with no row). A written file's xattrs are recorded in the
+    // same record (ReleasedXattrsWanted).
     if (absl::Status filled =
-            FillReleasedAttrs(ctx_, id, backing_file.fd, &released);
+            FillReleasedAttrs(ctx_, id, backing_file.fd, IsWrittenFile(id),
+                              ReleasedXattrsWanted(id), &released);
         !filled.ok()) {
       // The record is the step that ends the hold (HeldFill), so a failed
       // one leaves the file held: no record makes its attributes current
@@ -3609,30 +3727,9 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId ino,
     }
     if (!open_files_held_.contains(id)) unmarked_holds_.erase(id);
   }
-  if (writes_end && !removed_.Contains(id)) {
-    // For the FORGET to compare with (written_'s StoreFields) and the row
-    // lifetime below: a read of the still-open shared fd (the last writer's
-    // release records nothing). A removed object has no written_ entry;
-    // every other file has the one its BeginWriting gave it, so a refusal
-    // is a broken invariant, logged; the FORGET then records the
-    // attributes as a mutation does.
-    if (absl::StatusOr<struct statx> read =
-            ReadAttrsFromFd(ctx_, id, backing_file.fd);
-        read.ok()) {
-      released = *read;
-    } else {
-      LOG(WARNING) << "Release: could not read the attributes of inode " << id
-                   << " from its open fd: " << read.status();
-    }
-    if (released.stx_mask != 0) {
-      if (absl::Status noted = written_.NoteReleased(
-              id, WrittenFiles::StoreFields::Of(released));
-          !noted.ok()) {
-        LOG(ERROR) << "Release: " << noted;
-      }
-    }
-    ResolveSideEffectXattrs(id, kXattrsRemovedByWrite, backing_file.fd,
-                            "Release");
+  // What a written file's last FORGET compares with (ReconcileWritten).
+  if (last && released.stx_mask != 0) {
+    written_.NoteReleased(id, WrittenFiles::StoreFields::Of(released));
   }
   if (!last) {
     // The revalidation model's ReleaseF (formal/reval.tla).
@@ -3651,13 +3748,13 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId ino,
   // row that is already gone (invalidated meanwhile) has nothing left to
   // delete.
   bool delete_row = false;
-  absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, id);
-  if (attr.ok() && !attr->valid && released.stx_mask != 0) {
+  if (!attr.has_value()) attr = GetAttr(ctx_, id);
+  if (attr->ok() && !(*attr)->valid && released.stx_mask != 0) {
     delete_row = released.stx_nlink == 0;
   }
-  if (!attr.ok() && !absl::IsNotFound(attr.status())) {
+  if (!attr->ok() && !absl::IsNotFound(attr->status())) {
     LOG(WARNING) << "Release: could not read the cached attributes of inode "
-                 << id << ", keeping its row: " << attr.status();
+                 << id << ", keeping its row: " << attr->status();
   }
 
   if (backing_file.backing_id > 0) {

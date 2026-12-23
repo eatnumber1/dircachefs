@@ -87,7 +87,9 @@
 //   held-unknown  an inode dcfs holds open (Context::open_files) has its
 //       attributes unknown (formal/dcfs.tla, HeldUnknown: unknown on read).
 //   held-row  a held_inodes row exists only for an inode this run's opens
-//       hold (after DESTROY, rows are the next start's), and every inode
+//       hold, or in written_, or a removed record a reinstatement gave its
+//       row back before its settle (after DESTROY, rows are the next
+//       start's), and every inode
 //       held, not open for writing, that has an inodes row has its
 //       held_inodes row; one open for writing may have one or not (its
 //       mutation's row stands for it until the last writer leaves).
@@ -97,6 +99,16 @@
 //       (Context::dead_held) that has a row has its held_inodes row and a
 //       mutation's dirty row (formal/dcfs_steps.tla, DeadOpenRow), checked
 //       also when a dirty row changed while any is kept.
+//   written-kind  a held_inodes row is a written hold (written = 1) exactly
+//       when its inode is in this run's written-file set (Context::written)
+//       and has an inodes row (formal/dcfs.tla, WrittenKindExact), save the
+//       code's one conservative excess: a written hold of an inode still a
+//       removed record (a resolve's reinstatement wrote it, and its settle,
+//       which adds the inode to written_, has not run or could not read the
+//       row: DirCacheFS::SettleReinstated). Checked with held-row, and when
+//       written_ changed; not after DESTROY (the model's "up" only), nor
+//       for an entry older than the run (a harness's StartRun under a live
+//       DirCacheFS, as for stale opens) until it leaves written_.
 //   dead-conn-unknown  an inode kept for a dead connection has its
 //       attributes unknown (formal/dcfs.tla, DeadConnUnknown).
 //   known-copy-only-when-held  a copy of an inode's attributes exists only
@@ -327,14 +339,23 @@ class InvariantChecker final : public ProtocolEvents {
   absl::Status CheckHeldRow(Context &ctx, InodeId id) const;
   // The ids held by this run's opens (Held), in order.
   std::vector<InodeId> Holds(const Context &ctx) const;
-  // Whether Holds, which of them are open for writing, or which have no
-  // open left in `fs` (none known with no `fs`), changed since last
-  // checked; updates last_holds_, last_writing_ and last_unopened_.
+  // Whether Holds, which of them are open for writing, which have no open
+  // left in `fs` (none known with no `fs`), the files kept for a dead
+  // connection, or the written-file set changed since last checked;
+  // updates the last_ fields.
   bool HoldsChanged(const Context &ctx, const Bookkeeping *fs);
   // held-row, given every held_inodes row's inode (`rows`, in order); after
-  // DESTROY (`destroyed`), rows without a hold are the next start's.
+  // DESTROY (`destroyed`), rows without a hold are the next start's. Then
+  // written-kind, unless `destroyed`.
   absl::Status CheckHolds(Context &ctx, const Bookkeeping *fs,
                           std::span<const InodeId> rows, bool destroyed);
+  // written-kind, given written_'s entries (`written`, in order).
+  absl::Status CheckWrittenKind(Context &ctx, const Bookkeeping *fs,
+                                std::span<const InodeId> written);
+  // written-kind for `id`, whose held_inodes row is a written hold
+  // (`row_written`) and which is in written_ (`in_set`), or not.
+  static absl::Status WrittenKindOf(Context &ctx, const Bookkeeping *fs,
+                                    InodeId id, bool row_written, bool in_set);
   // Drops from stale_opens_ what is no longer open (for writing, or at
   // all: Context::open_files).
   void ForgetReleasedStaleOpens(const Context &ctx);
@@ -352,7 +373,7 @@ class InvariantChecker final : public ProtocolEvents {
   absl::Status ReadDirtyRows(Context &ctx);
   absl::Status SeeDirtyChanges(Context &ctx,
                                const absl::flat_hash_set<int64_t> &changed);
-  void NoteDirtyRow(int64_t inode, bool atime_only);
+  void NoteDirtyRow(int64_t inode, size_t kind);
   void ForgetDirtyRow(int64_t inode);
   absl::Status DirtyFlagsHold(const Context &ctx) const;
   static void OnUpdate(void *self, int op, const char *db, const char *table,
@@ -384,6 +405,10 @@ class InvariantChecker final : public ProtocolEvents {
   // The inodes open (for writing or not) when the run started (see
   // CheckRunStarting).
   absl::flat_hash_set<InodeId> stale_opens_;
+  // The entries of Context::written when the run started (the harness's
+  // stand-in for a crash, as stale_opens_), left out of written-kind until
+  // they leave written_.
+  absl::flat_hash_set<InodeId> stale_written_;
   // no-phase-1-refusal's state: each directory's entries changes, and the
   // mutations in flight. A run starts with none (CheckRunStarting).
   absl::flat_hash_map<InodeId, Entries> entries_;
@@ -406,15 +431,20 @@ class InvariantChecker final : public ProtocolEvents {
   std::vector<InodeId> last_unopened_;
   // Context::dead_held as HoldsChanged last saw it, sorted.
   std::vector<InodeId> last_dead_held_;
+  // Context::written's entries as HoldsChanged last saw them, sorted.
+  std::vector<InodeId> last_written_;
   // dirty-set: the dirty table as the checker last saw it, each row's
-  // atime_only by rowid (its inode), and how many rows have atime_only 0 and
-  // 1. Read whole once (ReadDirtyRows: at the first request's end and at
-  // every full check), then kept in step from dirty_, the rows the update
-  // hook saw change, so that a request's end compares the flags with two
-  // counts and reads no table. Not known until the first read, and again
-  // after the connection changes (Attach).
-  absl::flat_hash_map<int64_t, bool> dirty_rows_;
-  std::array<int64_t, 2> dirty_counts_ = {0, 0};
+  // reason by rowid (its inode: 0 a mutation's, 1 an access time's, 2 an
+  // unseen store's), and how many rows have each. Read whole once
+  // (ReadDirtyRows: at the first request's end and at every full check),
+  // then kept in step from dirty_, the rows the update hook saw change, so
+  // that a request's end compares the flags with the counts and reads no
+  // table. Not known until the first read, and again after the connection
+  // changes (Attach).
+  absl::flat_hash_map<int64_t, size_t> dirty_rows_;
+  // schema.sql's dirty.reason CHECK: 'mutation', 'atime', 'store'.
+  static constexpr size_t kDirtyReasons = 3;
+  std::array<int64_t, kDirtyReasons> dirty_counts_ = {};
   bool dirty_rows_known_ = false;
 };
 

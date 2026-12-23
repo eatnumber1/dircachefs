@@ -447,7 +447,8 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
   ASSERT_THAT(
       db_.ExecScript("INSERT INTO dentries VALUES (1, x'64', 'present', 7); "
                      "INSERT INTO directories (inode) VALUES (7); "
-                     "INSERT INTO xattrs VALUES (7, x'6b', 'absent', NULL); "
+                     "INSERT INTO xattrs (inode, name, state, value) "
+                     "VALUES (7, x'6b', 'absent', NULL); "
                      "INSERT INTO dirty (inode, seq) VALUES (7, 1); "
                      "UPDATE cache_state SET clean_shutdown = 0;"),
       IsOk());

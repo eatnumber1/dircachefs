@@ -25,9 +25,10 @@ BY rowid
 DELETE FROM inodes WHERE id = ?
 | Foreign-key cascade check on unindexed filesystems.parent_inode (< 10 rows).
 
-SELECT d.inode, d.atime_only, COALESCE(r.children_complete, 0) FROM dirty AS d
-LEFT JOIN directories AS r ON r.inode = d.inode WHERE d.carried = 0 ORDER BY
-d.inode
+SELECT d.inode, CASE d.reason WHEN 'mutation' THEN 0 WHEN 'atime' THEN 1 WHEN
+'store' THEN 1 ELSE 2 END AS reason, COALESCE(r.children_complete, 0) FROM
+dirty AS d LEFT JOIN directories AS r ON r.inode = d.inode WHERE d.carried = 0
+ORDER BY d.inode
 | Scans table dirty to enumerate the rows a recovering start forgets.
 
 UPDATE dirty SET carried = 1 WHERE carried = 0
@@ -39,28 +40,28 @@ UPDATE dirty SET carried = 0 WHERE carried = 1
 DELETE FROM dirty WHERE seq <= ?
 | A sync point clears its snapshot's rows, most of table dirty, so it scans.
 
-SELECT inode FROM held_inodes ORDER BY inode
+SELECT inode, written FROM held_inodes ORDER BY inode
 | The start's late close lists the holds the last run left: all of held_inodes.
 
-INSERT INTO dirty (inode, atime_only, seq) SELECT inode, 0, ? FROM
-held_inodes WHERE true ON CONFLICT (inode) DO UPDATE SET atime_only = 0
+INSERT INTO dirty (inode, reason, seq) SELECT inode, 'mutation', ? FROM
+held_inodes WHERE true ON CONFLICT (inode) DO UPDATE SET reason = 'mutation'
 | A start with a dead connection marks every hold the last run left (F1630).
 
 INSERT INTO held_inodes (inode, copied) SELECT d.inode, 0 FROM dirty AS d
-JOIN inodes AS i ON i.id = d.inode WHERE d.atime_only = 0 AND (i.mode & ?) =
-? ON CONFLICT (inode) DO NOTHING
+JOIN inodes AS i ON i.id = d.inode WHERE d.reason = 'mutation' AND (i.mode &
+?) = ? ON CONFLICT (inode) DO NOTHING
 | A start with a dead connection holds every file a mutation marked (F1630).
 
-UPDATE held_inodes SET copied = 0 WHERE copied = 1
-| A start with a dead connection drops every hold's copy (F1630).
+UPDATE held_inodes SET copied = 0, written = 0 WHERE copied = 1 OR written = 1
+| A start with a dead connection makes every hold an open's, no copy (F3014).
 
 SELECT h.inode FROM held_inodes AS h JOIN dirty AS d ON d.inode = h.inode
-WHERE d.atime_only = 0 ORDER BY h.inode
+WHERE d.reason = 'mutation' AND h.written = 0 ORDER BY h.inode
 | The stop's clear keeps every hold with a mutation's row: held_inodes, a few.
 
-SELECT EXISTS (SELECT 1 FROM dirty WHERE atime_only = 0), EXISTS (SELECT 1
-FROM dirty WHERE atime_only = 1)
-| Table dirty has no index on atime_only; table is bounded by dirty set.
+SELECT EXISTS (SELECT 1 FROM dirty WHERE reason = 'mutation' LIMIT 1 OFFSET
+?), EXISTS (SELECT 1 FROM dirty WHERE reason = 'atime')
+| Table dirty has no index on reason; table is bounded by dirty set.
 
 DELETE FROM inodes WHERE id != ? AND nlink = 0 AND (mode & ?) != ? AND NOT
 EXISTS (SELECT 1 FROM dentries WHERE dentries.inode = inodes.id AND state =
@@ -74,31 +75,37 @@ SELECT COUNT(*) FROM dirty WHERE carried = 0
 | Scans table dirty to check if crash recovery has any dirty inodes.
 
 UPDATE directories SET children_complete = 0, epoch = epoch + 1 WHERE inode IN
-(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)
+(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
 | Subquery scans table dirty to reset completeness for dirty directories.
 
-DELETE FROM dentries WHERE parent IN (SELECT inode FROM dirty WHERE atime_only
-= 0 AND carried = 0)
+DELETE FROM dentries WHERE parent IN (SELECT inode FROM dirty WHERE reason =
+'mutation' AND carried = 0)
 | Subquery scans table dirty to drop dentries of dirty directories.
 
 UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode IN (SELECT
-inode FROM dirty WHERE atime_only = 0 AND carried = 0)
+inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
 | Subquery scans table dirty to mark dentries pointing to dirty inodes.
 
 UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 WHERE id IN (SELECT
-inode FROM dirty WHERE atime_only = 0 AND carried = 0)
+inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
 | Subquery scans table dirty to invalidate attributes of dirty inodes.
 
 UPDATE inodes SET attrs_valid = 0 WHERE id IN (SELECT inode FROM dirty WHERE
-atime_only = 1 AND carried = 0)
+reason != 'mutation' AND carried = 0)
 | Subquery scans table dirty to invalidate attributes of atime-dirty inodes.
 
-DELETE FROM xattrs WHERE inode IN (SELECT inode FROM dirty WHERE atime_only = 0
-AND carried = 0)
+INSERT INTO xattrs (inode, name, state) SELECT d.inode, ?, 'unknown' FROM dirty
+AS d JOIN inodes AS i ON i.id = d.inode WHERE d.reason = 'store' AND d.carried
+= 0 ON CONFLICT (inode, name) DO UPDATE SET state = 'unknown', value = NULL,
+recorded = 0
+| Recovery forgets the capability of each unseen store's row (F3014).
+
+DELETE FROM xattrs WHERE inode IN (SELECT inode FROM dirty WHERE reason =
+'mutation' AND carried = 0)
 | Subquery scans table dirty to drop cached xattrs of dirty inodes.
 
-DELETE FROM symlinks WHERE inode IN (SELECT inode FROM dirty WHERE atime_only =
-0 AND carried = 0)
+DELETE FROM symlinks WHERE inode IN (SELECT inode FROM dirty WHERE reason =
+'mutation' AND carried = 0)
 | Subquery scans table dirty to drop cached symlink targets of dirty inodes.
 
 SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?
@@ -112,10 +119,14 @@ SELECT inode, inode NOT IN (SELECT id FROM inodes) FROM dirty ORDER BY inode
 | Fsck inspects all rows in table dirty to verify referential integrity.
 
 SELECT format('dirty.carried of row %d is %d', inode, carried) FROM dirty WHERE
-carried NOT IN (0, 1) UNION ALL SELECT format('dirty.atime_only of row %d is
-%d', inode, atime_only) FROM dirty WHERE atime_only NOT IN (0, 1) UNION ALL
-SELECT format('held_inodes.copied of row %d is %d', inode, copied) FROM
-held_inodes WHERE copied NOT IN (0, 1) UNION ALL SELECT
+carried NOT IN (0, 1) UNION ALL SELECT format('dirty.reason of row %d is %s',
+inode, reason) FROM dirty WHERE reason NOT IN ('mutation', 'atime', 'store')
+UNION ALL SELECT format('held_inodes.copied of row %d is %d', inode, copied)
+FROM held_inodes WHERE copied NOT IN (0, 1) UNION ALL SELECT
+format('held_inodes.written of row %d is %d', inode, written) FROM held_inodes
+WHERE written NOT IN (0, 1) UNION ALL SELECT
+format('xattrs.recorded of row %d is %d', inode, recorded) FROM xattrs WHERE
+recorded NOT IN (0, 1) UNION ALL SELECT
 format('inodes.attrs_valid of row %d is %d', id, attrs_valid) FROM inodes WHERE
 attrs_valid NOT IN (0, 1) UNION ALL SELECT format('inodes.xattrs_complete of
 row %d is %d', id, xattrs_complete) FROM inodes WHERE xattrs_complete NOT IN

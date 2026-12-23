@@ -452,11 +452,17 @@ TEST(CheckCacheDatabaseTest, AFlagThatIsNeither0Nor1IsCorrupt) {
            Case{.sql = "INSERT INTO dirty (inode, seq, carried) "
                        "VALUES (1, 1, 2)",
                 .finding = "dirty.carried of row 1 is 2"},
-           Case{.sql = "INSERT INTO dirty (inode, seq, atime_only) "
-                       "VALUES (1, 1, 2)",
-                .finding = "dirty.atime_only of row 1 is 2"},
+           Case{.sql = "INSERT INTO dirty (inode, seq, reason) "
+                       "VALUES (1, 1, 'bogus')",
+                .finding = "dirty.reason of row 1 is bogus"},
            Case{.sql = "INSERT INTO held_inodes (inode, copied) VALUES (1, 2)",
                 .finding = "held_inodes.copied of row 1 is 2"},
+           Case{.sql = "INSERT INTO held_inodes (inode, copied, written) "
+                       "VALUES (1, 0, 2)",
+                .finding = "held_inodes.written of row 1 is 2"},
+           Case{.sql = "INSERT INTO xattrs (inode, name, state, recorded) "
+                       "VALUES (1, x'61', 'unknown', 2)",
+                .finding = "xattrs.recorded of row 1 is 2"},
            Case{.sql = "UPDATE inodes SET attrs_valid = 4294967296",
                 .finding = "inodes.attrs_valid of row 1 is 4294967296"},
            Case{.sql = "UPDATE inodes SET xattrs_complete = -1",
@@ -473,7 +479,7 @@ TEST(CheckCacheDatabaseTest, AFlagThatIsNeither0Nor1IsCorrupt) {
         MakeCache(
             "fsck_flag.db",
             absl::StrCat("PRAGMA ignore_check_constraints = ON; ", c.sql)),
-        absl::StrCat("holds a flag that is neither 0 nor 1: ", c.finding));
+        absl::StrCat("holds a flag dcfs never writes: ", c.finding));
   }
 }
 

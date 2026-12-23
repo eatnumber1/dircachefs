@@ -51,7 +51,13 @@ forget-written sync 0
 # from the last release. A mapping may outlive the open, so the record is
 # unknown until the last FORGET, whose fill records it current
 # (DirCacheFS::ReconcileWritten, formal/kcache.tla's unknown_until_forget).
-forget-written sql_stmts 8
+# Row F3014: 8 before. The FORGET ends the file's written hold in one
+# transaction with the fill (RecordWrittenForgotten): the row marked an
+# unseen store's (INSERT INTO dirty), the fill's own transaction now a
+# savepoint inside it (SAVEPOINT and RELEASE), the hold's end (DELETE
+# FROM held_inodes). And one SELECT: whether an unchanged file's capability
+# is recorded absent, so that it needs no mark (ReconcileWritten).
+forget-written sql_stmts 13
 forget-written sql_txns 1
 
 unlink backing 12
@@ -104,6 +110,11 @@ fsync sql_txns 7
 # last release commits its record (FillReleasedAttrs), so the FSYNC between
 # them finds a commit since the last durable point and makes it durable: a
 # WAL fsync (sync 1 before), and the two transactions (0 and 7 before).
+# Row F3014: 24 statements measured before (25 is main's ceiling). wr is
+# a written file (its last FORGET has not come), but its set was recorded
+# whole at its writer's last release, so this read-only last release
+# reads no xattr (ReadReleasedXattrs); it only asks whether the set is
+# recorded whole (XattrsRecordedWhole, one SELECT): 25.
 fsync-clean backing 10
 fsync-clean procfd 1
 fsync-clean sync 2

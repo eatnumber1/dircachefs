@@ -82,6 +82,7 @@
 #include "dcfs/subvolume.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "dcfs/termination_signals.h"
 #include "dcfs/time_convert.h"
 
 namespace dcfs {
@@ -723,8 +724,14 @@ struct ChildRecord {
 absl::Status RecordXattrs(Context &ctx, InodeId id, const ChildRecord &record) {
   // A dead mount's write of `id` removes security.capability on the backing
   // filesystem alone (DeadMountMayWrite; formal/dcfs_borndirty.tla,
-  // ChildCap): nothing read now stays true.
-  if (DeadMountMayWrite(ctx, id)) return MarkXattrsUnknown(ctx, id);
+  // ChildCap), as a mapping's punch does while `id`'s written hold stands
+  // (MayBePunched; formal/dcfs_atime.tla, CapFillable): nothing read now
+  // stays true. (A fill keeps only the capability unknown while the hold
+  // stands, MayRecordCapability; the probe of a relinked object, which no
+  // model with mappings has (dcfs_atime.tla's ASSUME), records nothing.)
+  if (DeadMountMayWrite(ctx, id) || MayBePunched(ctx, id)) {
+    return MarkXattrsUnknown(ctx, id);
+  }
   if (record.xattrs.has_value()) {
     return ReplaceXattrs(ctx, id, *record.xattrs);
   }
@@ -1576,8 +1583,8 @@ ReleaseRecord DecideReleaseRecord(Context &ctx, InodeId id,
 }  // namespace
 
 absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
-                               const FileDescriptor &fd,
-                               struct statx *fetched) {
+                               const FileDescriptor &fd, bool written,
+                               bool xattrs, struct statx *fetched) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
               &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
@@ -1604,6 +1611,15 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
       ctx.events->AttrsFilled(ctx, id, false);
       return absl::OkStatus();
     }
+    // The xattrs' read, after the statx (formal/dcfs_atime.tla, FRStat: the
+    // capability read under the statx's snapshot) and before the record is
+    // decided, which reads the guards with no syscall before its
+    // transaction. Not for an object with no link left: its row goes at
+    // this release (DirCacheFS::Release's row lifetime).
+    std::optional<std::vector<std::pair<std::string, std::string>>> set;
+    if (xattrs && stx.ok() && stx->stx_nlink > 0) {
+      set = ReadReleasedXattrs(ctx, id, fd);
+    }
     ReleaseRecord record =
         DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? &*stx : nullptr);
     // Model: HeldFill, the hold's end and its record in one step; not
@@ -1615,9 +1631,20 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
     // LastHold; known_bugs/stop_clears_writer_row is the shape of losing
     // it). DeadGone advances the guard (DirCacheFS::CheckDeadConnections).
     bool dead_held = ctx.dead_held.contains(id);
+    // Written during this run and not yet forgotten by the kernel
+    // (`written`): a mapping may store to it unseen, so the record keeps
+    // the attributes unknown (MayStoreUnseen) and its row marked, the guard
+    // advanced (the reads this hold allowed moved the access time), and the
+    // held_inodes row stays, its written hold, which the kernel's last
+    // FORGET ends (formal/dcfs_atime.tla, HeldFill's `kh`).
     RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
       if (record.fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));
+      // Guarded by the same snapshot as the attributes (CanFillXattrs).
+      if (set.has_value()) {
+        RETURN_IF_ERROR(FillXattrs(ctx, snapshot, id, *set).status());
+      }
       if (dead_held) return MarkAtimeRow(ctx, id);
+      if (written) return MarkAtimeDirty(ctx, id);
       if (!record.clean) RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));
       return EndHold(ctx, id);
     }));
@@ -1862,8 +1889,27 @@ absl::StatusOr<std::string> ReadSymlink(Context &ctx, InodeId id) {
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
     Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
+  return ReadXattrs(ctx, fd);
+}
+
+absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
+    Context &ctx, const FileDescriptor &fd) {
   BackingCall(ctx, "XattrsOf");
   return XattrsOf(fd);
+}
+
+std::optional<std::vector<std::pair<std::string, std::string>>>
+ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd) {
+  if (ctx.dead_held.contains(id)) return std::nullopt;
+  if (XattrsRecordedWhole(ctx, id)) return std::nullopt;
+  absl::StatusOr<std::vector<std::pair<std::string, std::string>>> read =
+      ReadXattrs(ctx, fd);
+  if (!read.ok()) {
+    LOG(WARNING) << "Release: could not read the xattrs of written inode " << id
+                 << ", leaving them as they are: " << read.status();
+    return std::nullopt;
+  }
+  return *std::move(read);
 }
 
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
@@ -1957,6 +2003,12 @@ absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
   // (DeadMountMayWrite; formal/dcfs_atime.tla, Phase3Cap): phase 1 forgot
   // the name, and it stays forgotten.
   if (DeadMountMayWrite(ctx, id)) return absl::OkStatus();
+  // Likewise a present capability while a mapping may punch a hole.
+  if (name == kCapabilityXattr &&
+      !MayRecordCapability(ctx, id, value.has_value(),
+                           CapabilityRecord::kPhase3)) {
+    return absl::OkStatus();
+  }
   if (value.has_value()) return CachedSetXattr(ctx, id, name, *value);
   return CachedRemoveXattr(ctx, id, name);
 }
@@ -2988,8 +3040,10 @@ absl::StatusOr<struct statx> RecordRelinked(
   absl::StatusOr<struct statx> parent_stx = ReadPhase3Attrs(ctx, newparent);
   LogPhase3Failure("Link", parent_stx.status());
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    // The kernel holds the nodeid (the LINK names it): a written hold.
     RETURN_IF_ERROR(ReinstateInode(ctx, id, fuse_gen, record.handle, record.stx,
-                                   record.backing_gen));
+                                   record.backing_gen,
+                                   ReinstatedHold::kWritten));
     // (ReinstateInode marks the row dirty, as a created row is:
     // RecordNewChild; a power loss that keeps this transaction and loses
     // the link must not serve the row.)
@@ -3012,7 +3066,7 @@ absl::StatusOr<struct statx> RecordRelinked(
 
 absl::Status RecordNamedRemoved(Context &ctx, InodeId id, uint32_t fuse_gen,
                                 const FileDescriptor &fd,
-                                const DeviceId &device) {
+                                const DeviceId &device, ReinstatedHold hold) {
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
@@ -3020,7 +3074,7 @@ absl::Status RecordNamedRemoved(Context &ctx, InodeId id, uint32_t fuse_gen,
   ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", device, stx));
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(ReinstateInode(ctx, id, fuse_gen, record.handle, record.stx,
-                                   record.backing_gen));
+                                   record.backing_gen, hold));
     // (Dirty as RecordRelinked's row: ReinstateInode.)
     return RecordXattrs(ctx, id, record);
   });
@@ -3215,6 +3269,18 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags) {
   // Opens /proc/self/fd/<fd> with the given flags (| O_CLOEXEC). This is
   // needed because xattr/ioctl syscalls reject O_PATH fds.
   return BackingOpenat(DirFd::Cwd(), ProcFdPath(fd), flags);
+}
+
+bool NoOpenFileLeft(const FileDescriptor &path_fd) {
+  absl::StatusOr<FileDescriptor> reader =
+      ReopenFd(path_fd, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  // First the signal that would tell of the lease's break, SIGIO unless set,
+  // which would end the daemon: no lease without it (ENOMEM: fs/fcntl.c:
+  // f_owner_sig).
+  return reader.ok() &&
+         syscalls::fcntl<F_SETSIG>(*reader, SignalIgnoredByDefault()).ok() &&
+         syscalls::fcntl<F_SETLEASE>(*reader, F_WRLCK).ok();
+  // (The close of `reader`, the lease's last descriptor, gives it up.)
 }
 
 absl::StatusOr<std::vector<gid_t>> GetGroups() {
@@ -3878,28 +3944,66 @@ std::string_view WhyACleanStopsRowsAreRecovered(bool rebooted,
   return "a FUSE connection of an earlier run lives";
 }
 
+std::vector<InodeId> IdsOf(std::span<const HeldRow> held) {
+  std::vector<InodeId> ids;
+  ids.reserve(held.size());
+  for (const HeldRow &row : held) ids.push_back(row.id);
+  return ids;
+}
+
 // Adds the files the last run left held (`held`), whose attributes are
 // unknown whatever their dirty rows, to rows.accessed: each once, and none
-// of rows.mutated, which are read again whole. All in inode order.
-void AddHeld(std::span<const InodeId> held, RowsToRecover &rows) {
+// of rows.mutated, which are read again whole. All in inode order. (A
+// written file whose mutation row a sync point cleared is among them by its
+// written hold alone: rows F3014, F3056.)
+void AddHeld(std::span<const HeldRow> held, RowsToRecover &rows) {
   std::vector<InodeId> unknown;
-  absl::c_set_union(rows.accessed, held, std::back_inserter(unknown));
+  absl::c_set_union(rows.accessed, IdsOf(held), std::back_inserter(unknown));
   rows.accessed.clear();
   absl::c_set_difference(unknown, rows.mutated,
                          std::back_inserter(rows.accessed));
 }
 
-// The holds the last run left, each closed now: no open of it is left.
-// Through the source's mount fd (Startup registers it first). A failure
-// fails the start before it writes its boot id, so the next start still
-// knows whether the machine rebooted (formal/MC_atime_reboot_crash.cfg).
-absl::Status CloseHolds(Context &ctx, std::span<const InodeId> held,
+// The start's late close of the written holds the last run left, with no
+// mapping left (formal/dcfs_steps.tla, WrittenCloseCode), in one
+// transaction. Reads nothing: the attributes and capability are unknown
+// already (WrittenUnknown). On the same boot a mapping's stores since the
+// last sync point may not be on the disk yet, so each row is marked an
+// unseen store's (a mutation's row stays one); after a power loss what the
+// backing has is durable. A stop that leaves a written hold is clean, so a
+// start that trusts it comes here too: it distrusts these files alone.
+absl::Status CloseWrittenHolds(Context &ctx, std::span<const InodeId> ids,
+                               bool rebooted) {
+  if (ids.empty()) return absl::OkStatus();
+  return ctx.db.Transaction([&]() -> absl::Status {
+    for (InodeId id : ids) {
+      if (!rebooted) RETURN_IF_ERROR(MarkUnseenStore(ctx, id));
+      RETURN_IF_ERROR(EndHold(ctx, id));
+    }
+    return absl::OkStatus();
+  });
+}
+
+// The holds the last run left, each closed now, with no connection of it
+// alive: no open or mapping of it is left. An open's hold by LateClose,
+// through the source's mount fd (Startup registers it first), the written
+// holds by CloseWrittenHolds. A failure fails the start before it writes its
+// boot id, so the next start still knows whether the machine rebooted
+// (formal/MC_atime_reboot_crash.cfg).
+absl::Status CloseHolds(Context &ctx, std::span<const HeldRow> held,
                         bool rebooted) {
-  for (InodeId id : held) {
-    RETURN_IF_ERROR(LateClose(ctx, id, rebooted))
-        << "the late close of inode " << id << ", held when the last run "
-        << "ended";
+  std::vector<InodeId> written;
+  for (const HeldRow &row : held) {
+    if (row.written) {
+      written.push_back(row.id);
+      continue;
+    }
+    RETURN_IF_ERROR(LateClose(ctx, row.id, rebooted))
+        << "the late close of inode " << row.id << ", held when the last "
+        << "run ended";
   }
+  RETURN_IF_ERROR(CloseWrittenHolds(ctx, written, rebooted))
+      << "the late close of " << written.size() << " written file(s)";
   return absl::OkStatus();
 }
 
@@ -3956,12 +4060,19 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   }
   ASSIGN_OR_RETURN(int64_t recovered,
                    trusted ? CarryDirty(ctx) : RecoverDirty(ctx, dead_open));
-  ASSIGN_OR_RETURN(std::vector<InodeId> held, ListHeld(ctx));
-  // A start that trusts reads the held files at their late closes below.
+  ASSIGN_OR_RETURN(std::vector<HeldRow> held, ListHeld(ctx));
+  // A start that trusts reads the files held for reading at their late
+  // closes below, and of a written file nothing: its first access does.
   if (!trusted) AddHeld(held, rows);
   ctx.dead_held.clear();
   if (dead_open) {
-    ctx.dead_held.insert(held.begin(), held.end());
+    // Every hold an open's now (RecoverDirty: DeadOpenRow), a written
+    // hold's included: a mapping that outlived the last run may be what
+    // keeps the connection alive (row F3014).
+    std::vector<InodeId> ids = IdsOf(held);
+    ctx.dead_held.insert(ids.begin(), ids.end());
+    // Their rows drive no sync point (row F3020).
+    RETURN_IF_ERROR(RecountDirty(ctx));
   } else {
     RETURN_IF_ERROR(CloseHolds(ctx, held, rebooted));
   }

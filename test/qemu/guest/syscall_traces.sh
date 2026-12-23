@@ -170,38 +170,17 @@ strace_budget budget-warm-readdir warm-readdir
 # parent's attributes (statx). Then, because the create is a writable open
 # ("Open and Create reopen the object by handle and register the
 # descriptor", "Writable opens"): open_by_handle_at O_RDWR, the identity
-# check (statx, generation), BeginWriting's and the open's attribute and
-# security.capability reads, and, at the release that follows within the
-# quiesce, the final attribute read, the capability read-back and the O_PATH
-# descriptor held for the FORGET hook ("mmap after close", held-fd
-# workaround). The close of the O_RDWR descriptor is the last line.
+# check (statx, generation), BeginWriting's and the open's attribute reads,
+# and, at the release that follows within the quiesce, the final attribute
+# read and the O_PATH descriptor held for the FORGET hook ("mmap after
+# close", held-fd workaround). Before that, the release reads the file's
+# whole xattr set (listxattr; none here) and records it, a present
+# security.capability excepted, which a mapping's punch may remove (row
+# F3014, "mmap after close"). The close of the O_RDWR descriptor is the
+# last line. The golden is a data file (guest/syscall_traces_create.golden),
+# as guest/sync_point.golden is, not shell.
 strace_op create sh -c ": >$MNT/new"
-strace_golden create create <<'EOT'
-openat(backing)
-openat(backing)
-close(backing)
-openat(backing)
-statx(backing)
-name_to_handle_at(backing)
-openat(procfd)
-ioctl(backing)
-close(backing)
-listxattr(procfd)
-close(backing)
-statx(backing)
-close(backing)
-open_by_handle_at(backing)
-statx(backing)
-openat(procfd)
-ioctl(backing)
-close(backing)
-statx(backing)
-statx(backing)
-statx(backing)
-getxattr(procfd) !ENODATA
-openat(procfd)
-close(backing)
-EOT
+strace_golden create create </tests/syscall_traces_create.golden
 strace_budget budget-create create
 
 # The last FORGET of a file written during the run: design.md "mmap after
@@ -284,9 +263,11 @@ strace_budget budget-rename rename
 
 # WRITE-THROUGH: dd opens for write, writes, closes. With passthrough the
 # writes bypass dcfs (no read/write line at all): the trace is the open
-# (the handle reopen O_RDWR, BeginWriting's reads) and the last writable
-# release (attributes read for the FORGET, security.capability read back,
-# the held O_PATH descriptor taken; the flush records nothing),
+# (the handle reopen O_RDWR, BeginWriting's reads), the write's
+# security.capability read (the kernel's GETXATTR: see FSYNC below) and the
+# last writable release (attributes read for the row lifetime, the held
+# O_PATH descriptor taken; the flush records nothing; no xattr read, as that
+# GETXATTR completed the recorded set: row F3014),
 # "Attributes while a file is open for writing".
 strace_op write dd if=/dev/zero of="$MNT/wr" bs=4096 count=4 conv=notrunc
 strace_golden write write <<'EOT'
@@ -297,7 +278,6 @@ ioctl(backing)
 close(backing)
 getxattr(procfd) !ENODATA
 statx(backing)
-getxattr(procfd) !ENODATA
 openat(procfd)
 close(backing)
 EOT
@@ -305,9 +285,9 @@ strace_budget budget-write write
 
 # FSYNC of a written file: first two GETATTRs, each a statx of the held
 # O_PATH descriptor (wr was written above and not forgotten: a zero timeout,
-# DirCacheFS::MayStoreUnseen); the backing fsync between the open's and the
-# release's reads (step 25.28b: no syncfs); then the cache's durable point.
-# As in the write above, the write reads security.capability back: the open
+# DirCacheFS::MayStoreUnseen); the backing fsync between the open's reads
+# and the release's statx (step 25.28b: no syncfs); then the cache's durable
+# point. As in the write above, the write reads security.capability: the open
 # drops the kernel's cached attributes (DirCacheFS::DropKernelAttrs,
 # formal/kcache.tla's drop_at_open), and the install of the fresh ones
 # clears the inode's S_NOSEC (fs/fuse/inode.c:fuse_change_attributes_common,
@@ -325,7 +305,6 @@ close(backing)
 getxattr(procfd) !ENODATA
 fsync(backing)
 statx(backing)
-getxattr(procfd) !ENODATA
 close(backing)
 EOT
 strace_budget budget-fsync fsync

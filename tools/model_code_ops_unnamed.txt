@@ -12,17 +12,13 @@ formal/dcfs_atime.tla:HeldFillMarkCode
 formal/dcfs_atime.tla:ReleaseCleanCode
 formal/dcfs_atime.tla:FillFCode
 formal/dcfs_atime.tla:CapPhase1Code
-formal/dcfs_atime.tla:CapFillableCode
 formal/dcfs_atime.tla:Phase3CapCode
 formal/dcfs_atime.tla:WritingFillCode
-formal/dcfs_atime.tla:RelinkHeldMarkCode
 formal/dcfs_atime.tla:RelinkWrittenBitCode
 formal/dcfs_atime.tla:DestroyReinstatesCode
 formal/dcfs_borndirty.tla:ChildCapCode
 formal/dcfs_ns_reads.tla:RDFromCode
 formal/dcfs_steps.tla:LateCloseCode
-formal/dcfs_steps.tla:DeadOpenRowCode
-formal/dcfs_steps.tla:StopKeepsFCode
 formal/instance.tla:RunsCode
 formal/kcache.tla:KeepsWrittenCode
 formal/kcache.tla:RelinkWrittenCode

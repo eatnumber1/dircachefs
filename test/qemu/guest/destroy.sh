@@ -4,11 +4,12 @@
 #
 # At unmount the kernel sends no FORGETs, so DESTROY reconciles every file
 # written during the run that the kernel still caches (design.md, "mmap
-# after close"): one statx through the descriptor dcfs holds on each, which
+# after close"): it asks whether an open file of it is left (NoOpenFileLeft),
+# then makes one statx, both through the descriptor dcfs holds on each, which
 # touches no disk, before FinishRun. This writes ENTRIES files
 # through dcfs (2000 by default), checks dcfs holds about that many
 # descriptors, stops it with SIGTERM, and requires the shutdown to finish,
-# to have made exactly one backing call (the statx) per written file, and to
+# to have made exactly those two backing calls per written file, and to
 # be recorded clean (the next start recovers nothing). What bounded the
 # reconciliation was never a clock: it is the count of those calls, which
 # the checking daemon's cost counter ($DCFS_COUNTERS_FILE) gives. The
@@ -159,13 +160,14 @@ if [ "$rc" -eq 0 ]; then
 else
 	fail clean-exit "dcfs exited $rc"
 fi
-# One statx through the held descriptor of each written file: the ENTRIES
-# files and the one at the bottom of deep/ (the holder's READY count).
+# The question and the statx through the held descriptor of each written file:
+# the ENTRIES files and the one at the bottom of deep/ (the holder's READY
+# count).
 echo "destroy.sh: $((calls1 - calls0)) backing calls, SIGTERM to exit"
-if [ "$((calls1 - calls0))" -eq $((ENTRIES + 1)) ]; then
+if [ "$((calls1 - calls0))" -eq $((2 * (ENTRIES + 1))) ]; then
 	pass shutdown-reconciles-each-file-once
 else
-	fail shutdown-reconciles-each-file-once "$((calls1 - calls0)) calls, want $((ENTRIES + 1))"
+	fail shutdown-reconciles-each-file-once "$((calls1 - calls0)) calls, want $((2 * (ENTRIES + 1)))"
 fi
 
 if start_daemon "$LOG2"; then

@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdarg>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -165,6 +166,11 @@ struct FaultState {
   std::vector<CapabilitySet> capset_effective;
   int capset_errno = 0;
   int capset_calls_before_errno = 0;
+
+  // fcntl: the F_SETLEASE calls so far, and, if nonzero, the errno F_SETSIG
+  // fails with (ENOMEM: fs/fcntl.c:f_owner_sig (Linux v7.3-rc7)).
+  int setsig_errno = 0;
+  int setlease_calls = 0;
 
   // getgroups: if set, the call after the first (the read that follows the
   // count) fails with EINVAL, as the kernel's does when the list has grown
@@ -417,6 +423,30 @@ int __wrap_statx(int dirfd, const char *pathname, int flags, unsigned int mask,
     statxbuf->stx_size = *st.fake_statx_size;
   }
   return rc;
+}
+
+int __real_fcntl64(int fd, int cmd, ...);
+
+// Every fcntl(2) of the program, SQLite's included: each command's argument,
+// if it has one, is an int or a pointer, passed on as it came.
+int __wrap_fcntl64(int fd, int cmd, ...) {
+  va_list args;
+  va_start(args, cmd);
+  void *arg = va_arg(args, void *);
+  va_end(args);
+  dcfs::FaultState &st = dcfs::GetFaultState();
+  if (cmd == F_SETLEASE) ++st.setlease_calls;
+  if (cmd == F_SETSIG && st.setsig_errno != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fcntl64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    errno = st.setsig_errno;
+    return -1;
+  }
+  return __real_fcntl64(fd, cmd, arg);
 }
 
 int __real_getgroups(int size, gid_t *list);
@@ -989,6 +1019,20 @@ TEST_F(BackingFaultTest, AnIoctlAsACallerGoesWithItsOwnCapabilitiesAlone) {
   want.Add(CAP_SETFCAP);
   EXPECT_EQ(sets[0].ToKernel(), want.ToKernel());
   EXPECT_THAT(HoldsRootsCapabilities(), IsOk());
+}
+
+// The stop's question of a written file asks for no lease whose break would
+// send SIGIO, which ends the daemon: without the signal in its place it
+// answers that an open file may be left.
+TEST_F(BackingFaultTest, NoLeaseWithoutItsSignal) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor path,
+                       BackingOpenat(DirFd::Cwd(), ProcPath(), O_PATH));
+  ASSERT_THAT(file_fd_.Close(), IsOk());
+  EXPECT_TRUE(NoOpenFileLeft(path));
+  EXPECT_EQ(GetFaultState().setlease_calls, 1);
+  GetFaultState().setsig_errno = ENOMEM;
+  EXPECT_FALSE(NoOpenFileLeft(path));
+  EXPECT_EQ(GetFaultState().setlease_calls, 1);
 }
 
 // Root keeps every capability, as natively, and its call reads and sets no

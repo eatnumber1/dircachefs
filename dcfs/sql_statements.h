@@ -158,6 +158,14 @@ inline constexpr std::string_view kSqlAnyXattrUnknown =
     "SELECT 1 FROM xattrs WHERE inode = ? AND state = 'unknown' "
     "LIMIT 1";
 
+// A row if inode ?1's xattr set is complete with no name unknown but ?2
+// where the record itself left it unknown (cache::XattrsRecordedWhole):
+// one step.
+inline constexpr std::string_view kSqlXattrsRecordedWhole =
+    "SELECT 1 FROM inodes WHERE id = ?1 AND xattrs_complete AND NOT EXISTS ("
+    "SELECT 1 FROM xattrs WHERE inode = ?1 AND state = 'unknown' "
+    "AND (name != ?2 OR recorded = 0))";
+
 inline constexpr std::string_view kSqlListPresentXattrs =
     "SELECT name FROM xattrs WHERE inode = ? AND state = 'present' "
     "ORDER BY name";
@@ -331,10 +339,17 @@ inline constexpr std::string_view kSqlUpsertSymlink =
     "ON CONFLICT (inode) DO UPDATE SET target = excluded.target";
 
 inline constexpr std::string_view kSqlPutXattr =
-    "INSERT INTO xattrs (inode, name, state, value) "
-    "VALUES (?, ?, ?, ?) "
+    "INSERT INTO xattrs (inode, name, state, recorded, value) "
+    "VALUES (?, ?, ?, ?, ?) "
     "ON CONFLICT (inode, name) DO UPDATE SET "
-    "state = excluded.state, value = excluded.value";
+    "state = excluded.state, value = excluded.value, "
+    "recorded = excluded.recorded";
+
+// The absent row of inode ?1's name ?2, if the set is complete
+// (cache::FillXattr).
+inline constexpr std::string_view kSqlDropImpliedAbsentXattr =
+    "DELETE FROM xattrs WHERE inode = ?1 AND name = ?2 AND state = 'absent' "
+    "AND EXISTS (SELECT 1 FROM inodes WHERE id = ?1 AND xattrs_complete)";
 
 inline constexpr std::string_view kSqlSetXattrsComplete =
     "UPDATE inodes SET xattrs_complete = ? WHERE id = ?";
@@ -354,12 +369,19 @@ inline constexpr std::string_view kSqlDeleteFilesystem =
     "DELETE FROM filesystems WHERE device_id = ?";
 
 inline constexpr std::string_view kSqlMarkAtimeDirty =
-    "INSERT INTO dirty (inode, atime_only, seq) "
-    "VALUES (?, 1, ?) ON CONFLICT (inode) DO NOTHING";
+    "INSERT INTO dirty (inode, reason, seq) "
+    "VALUES (?, 'atime', ?) ON CONFLICT (inode) DO NOTHING";
+
+// cache::MarkUnseenStore: a row an unseen store's, unless it is a
+// mutation's (formal/dcfs_steps.tla, WrittenCloseCode).
+inline constexpr std::string_view kSqlMarkUnseenStore =
+    "INSERT INTO dirty (inode, reason, seq) VALUES (?, 'store', ?) "
+    "ON CONFLICT (inode) DO UPDATE SET reason = 'store' "
+    "WHERE reason = 'atime'";
 
 inline constexpr std::string_view kSqlInsertDirty =
-    "INSERT INTO dirty (inode, atime_only, seq) VALUES (?, 0, ?) "
-    "ON CONFLICT (inode) DO UPDATE SET atime_only = 0, carried = 0";
+    "INSERT INTO dirty (inode, reason, seq) VALUES (?, 'mutation', ?) "
+    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', carried = 0";
 
 inline constexpr std::string_view kSqlCarryDirty =
     "UPDATE dirty SET carried = 1 WHERE carried = 0";
@@ -371,39 +393,65 @@ inline constexpr std::string_view kSqlIsInodeDirty =
     "SELECT 1 FROM dirty WHERE inode = ?";
 
 inline constexpr std::string_view kSqlIsInodeMutationDirty =
-    "SELECT 1 FROM dirty WHERE inode = ? AND atime_only = 0";
+    "SELECT 1 FROM dirty WHERE inode = ? AND reason = 'mutation'";
 
+// The reason as 0, a mutation's, or 1, another's; 2 for one the schema does
+// not have, which ListRowsToRecover refuses.
 inline constexpr std::string_view kSqlSelectRowsToRecover =
-    "SELECT d.inode, d.atime_only, COALESCE(r.children_complete, 0) "
+    "SELECT d.inode, CASE d.reason WHEN 'mutation' THEN 0 WHEN 'atime' THEN 1 "
+    "WHEN 'store' THEN 1 ELSE 2 END AS reason, "
+    "COALESCE(r.children_complete, 0) "
     "FROM dirty AS d LEFT JOIN directories AS r ON r.inode = d.inode "
     "WHERE d.carried = 0 ORDER BY d.inode";
 
+// Whether there are more than ? mutations' rows (CountDirty), and any access
+// time's.
 inline constexpr std::string_view kSqlHasDirtyRows =
-    "SELECT EXISTS (SELECT 1 FROM dirty WHERE atime_only = 0), "
-    "EXISTS (SELECT 1 FROM dirty WHERE atime_only = 1)";
+    "SELECT EXISTS (SELECT 1 FROM dirty WHERE reason = 'mutation' "
+    "LIMIT 1 OFFSET ?), "
+    "EXISTS (SELECT 1 FROM dirty WHERE reason = 'atime')";
 
 inline constexpr std::string_view kSqlKeepDirtyRow =
     "UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?";
 
 // schema.sql's held_inodes. cache::HoldInode: the row, with a copy of the
-// inode's attributes if they are current (copied = attrs_valid).
+// inode's attributes if they are current (copied = attrs_valid), of the
+// kind it was, if there was one (a cold read-only open of a file whose
+// written hold stands: formal/dcfs_atime.tla's OpenMark keeps fWHold).
 inline constexpr auto kSqlHoldInodeText =
-    FixedString("INSERT OR REPLACE INTO held_inodes (inode, copied, ") +
-    kAttrColumns + FixedString(") SELECT id, attrs_valid, ") + kAttrColumns +
-    FixedString(" FROM inodes WHERE id = ?");
+    FixedString(
+        "INSERT OR REPLACE INTO held_inodes "
+        "(inode, copied, written, ") +
+    kAttrColumns +
+    FixedString(
+        ") SELECT id, attrs_valid, COALESCE((SELECT h.written FROM "
+        "held_inodes AS h WHERE h.inode = inodes.id), 0), ") +
+    kAttrColumns + FixedString(" FROM inodes WHERE id = ?");
 inline constexpr std::string_view kSqlHoldInode = kSqlHoldInodeText;
 
-// cache::MarkHeld: the row, with no copy, unless there is one (whose copy,
-// if any, stays), for an inode with a row.
+// cache::MarkHeld: an open's hold, for an inode with a row: the row, with
+// no copy, unless there is one (whose copy, if any, stays); a written hold
+// becomes an open's (formal/dcfs_steps.tla, DestroyWriting).
 inline constexpr std::string_view kSqlMarkHeld =
     "INSERT INTO held_inodes (inode, copied) "
-    "SELECT id, 0 FROM inodes WHERE id = ? ON CONFLICT (inode) DO NOTHING";
+    "SELECT id, 0 FROM inodes WHERE id = ? "
+    "ON CONFLICT (inode) DO UPDATE SET written = 0";
+
+// cache::MarkWrittenHeld: a written hold, with no copy, for an inode with a
+// row (formal/dcfs_atime.tla, FOpenW's WrittenHoldMark).
+inline constexpr std::string_view kSqlMarkWrittenHeld =
+    "INSERT INTO held_inodes (inode, copied, written) "
+    "SELECT id, 0, 1 FROM inodes WHERE id = ? "
+    "ON CONFLICT (inode) DO UPDATE SET copied = 0, written = 1";
+
+// cache::EndWrittenHold for a file kept for a dead connection: the row
+// stays, the connection's, an open's (formal/dcfs_atime.tla,
+// FilledAtForget).
+inline constexpr std::string_view kSqlUnmarkWritten =
+    "UPDATE held_inodes SET written = 0 WHERE inode = ?";
 
 inline constexpr std::string_view kSqlIsHeld =
     "SELECT 1 FROM held_inodes WHERE inode = ?";
-
-inline constexpr std::string_view kSqlForgetHeldCopy =
-    "UPDATE held_inodes SET copied = 0 WHERE inode = ?";
 
 // cache::HeldCopy: the copy as DecodeAttr reads a row (copied in
 // attrs_valid's place), the identity columns the inode's own.
@@ -417,33 +465,38 @@ inline constexpr std::string_view kSqlHeldCopy =
 inline constexpr std::string_view kSqlEndHold =
     "DELETE FROM held_inodes WHERE inode = ?";
 
-// cache::ListHeld: the holds the last run left, for the start's late close.
+// cache::ListHeld: the holds the last run left, and their kinds, for the
+// start's late close.
 inline constexpr std::string_view kSqlListHeld =
-    "SELECT inode FROM held_inodes ORDER BY inode";
+    "SELECT inode, written FROM held_inodes ORDER BY inode";
 
 // The start's dead-open rows (RecoverDirty with a dead connection alive;
 // formal/dcfs_steps.tla, DeadOpenRow): every held inode's row a
-// mutation's, every regular file with a mutation's row held, and no copy.
+// mutation's, every regular file with a mutation's row held, and every
+// hold an open's with no copy (this run's written-file set is empty).
 inline constexpr std::string_view kSqlDeadOpenMark =
-    "INSERT INTO dirty (inode, atime_only, seq) "
-    "SELECT inode, 0, ? FROM held_inodes WHERE true "
-    "ON CONFLICT (inode) DO UPDATE SET atime_only = 0";
+    "INSERT INTO dirty (inode, reason, seq) "
+    "SELECT inode, 'mutation', ? FROM held_inodes WHERE true "
+    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation'";
 
 inline constexpr std::string_view kSqlDeadOpenHold =
     "INSERT INTO held_inodes (inode, copied) "
     "SELECT d.inode, 0 FROM dirty AS d JOIN inodes AS i ON i.id = d.inode "
-    "WHERE d.atime_only = 0 AND (i.mode & ?) = ? "
+    "WHERE d.reason = 'mutation' AND (i.mode & ?) = ? "
     "ON CONFLICT (inode) DO NOTHING";
 
-inline constexpr std::string_view kSqlDeadOpenForgetCopies =
-    "UPDATE held_inodes SET copied = 0 WHERE copied = 1";
+inline constexpr std::string_view kSqlDeadOpenOpensHolds =
+    "UPDATE held_inodes SET copied = 0, written = 0 "
+    "WHERE copied = 1 OR written = 1";
 
 // The stop's clear keeps these rows (FinishRun; formal/dcfs_steps.tla,
-// StopKeepsF): a hold with a mutation's row, a writer's or one kept for a
-// dead connection.
+// StopKeepsF): an open's hold with a mutation's row, a writer's or one
+// kept for a dead connection; not a written hold's, which keeps the file's
+// attributes and capability unknown itself.
 inline constexpr std::string_view kSqlHeldMutationRows =
     "SELECT h.inode FROM held_inodes AS h JOIN dirty AS d "
-    "ON d.inode = h.inode WHERE d.atime_only = 0 ORDER BY h.inode";
+    "ON d.inode = h.inode WHERE d.reason = 'mutation' AND h.written = 0 "
+    "ORDER BY h.inode";
 
 inline constexpr std::string_view kSqlClearSyncedDirty =
     "DELETE FROM dirty WHERE seq <= ?";
@@ -465,31 +518,43 @@ inline constexpr std::string_view kSqlCountDirtyToRecover =
 inline constexpr std::string_view kSqlRecoverResetDirectories =
     "UPDATE directories SET children_complete = 0, "
     "epoch = epoch + 1 WHERE inode IN "
-    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
+    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
 
 inline constexpr std::string_view kSqlRecoverResetDentries =
     "DELETE FROM dentries WHERE parent IN "
-    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
+    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
 
 inline constexpr std::string_view kSqlRecoverResetDentriesUnknown =
     "UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode IN "
-    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
+    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
 
 inline constexpr std::string_view kSqlRecoverInvalidateInodes =
     "UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 WHERE id IN "
-    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
+    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
 
+// An access time's and an unseen store's rows: the attributes alone.
 inline constexpr std::string_view kSqlRecoverInvalidateInodesAtime =
     "UPDATE inodes SET attrs_valid = 0 WHERE id IN "
-    "(SELECT inode FROM dirty WHERE atime_only = 1 AND carried = 0)";
+    "(SELECT inode FROM dirty WHERE reason != 'mutation' AND carried = 0)";
+
+// An unseen store's rows: and the one xattr (?, security.capability) a
+// mapping's MADV_REMOVE removes, unknown (formal/dcfs_base.tla,
+// CapForgetting). For an inode with a row (the xattrs foreign key).
+inline constexpr std::string_view kSqlRecoverForgetStoredXattr =
+    "INSERT INTO xattrs (inode, name, state) "
+    "SELECT d.inode, ?, 'unknown' FROM dirty AS d "
+    "JOIN inodes AS i ON i.id = d.inode "
+    "WHERE d.reason = 'store' AND d.carried = 0 "
+    "ON CONFLICT (inode, name) DO UPDATE SET state = 'unknown', value = NULL, "
+    "recorded = 0";
 
 inline constexpr std::string_view kSqlRecoverResetXattrs =
     "DELETE FROM xattrs WHERE inode IN "
-    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
+    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
 
 inline constexpr std::string_view kSqlRecoverResetSymlinks =
     "DELETE FROM symlinks WHERE inode IN "
-    "(SELECT inode FROM dirty WHERE atime_only = 0 AND carried = 0)";
+    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
 
 // CROSS JOIN keeps the partial index dentries_unknown the outer loop (SQLite,
 // "Manual Control Of Query Plans Using CROSS JOIN").
@@ -590,16 +655,21 @@ inline constexpr std::string_view kSqlFsckInspectDirty =
     "SELECT inode, inode NOT IN (SELECT id FROM inodes) "
     "FROM dirty ORDER BY inode";
 
-// The flags, of every column that holds one, that are neither 0 nor 1, each a
-// line that names its table, column, row and value (a NULL is
-// integrity_check's to find: every one of the columns is NOT NULL).
+// The flags, of every column that holds one, that are neither 0 nor 1 (and a
+// dirty row's reason that is none of its three), each a line that names its
+// table, column, row and value (a NULL is integrity_check's to find: every
+// one of the columns is NOT NULL).
 inline constexpr std::string_view kSqlFsckDamagedFlags =
     "SELECT format('dirty.carried of row %d is %d', inode, carried) FROM "
     "dirty WHERE carried NOT IN (0, 1) UNION ALL SELECT "
-    "format('dirty.atime_only of row %d is %d', inode, atime_only) FROM "
-    "dirty WHERE atime_only NOT IN (0, 1) UNION ALL SELECT "
+    "format('dirty.reason of row %d is %s', inode, reason) FROM "
+    "dirty WHERE reason NOT IN ('mutation', 'atime', 'store') UNION ALL SELECT "
     "format('held_inodes.copied of row %d is %d', inode, copied) FROM "
     "held_inodes WHERE copied NOT IN (0, 1) UNION ALL SELECT "
+    "format('held_inodes.written of row %d is %d', inode, written) FROM "
+    "held_inodes WHERE written NOT IN (0, 1) UNION ALL SELECT "
+    "format('xattrs.recorded of row %d is %d', inode, recorded) FROM "
+    "xattrs WHERE recorded NOT IN (0, 1) UNION ALL SELECT "
     "format('inodes.attrs_valid of row %d is %d', id, attrs_valid) FROM "
     "inodes WHERE attrs_valid NOT IN (0, 1) UNION ALL SELECT "
     "format('inodes.xattrs_complete of row %d is %d', id, xattrs_complete) "
@@ -628,6 +698,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlReadLink,
     kSqlXattrsComplete,
     kSqlAnyXattrUnknown,
+    kSqlXattrsRecordedWhole,
+    kSqlDropImpliedAbsentXattr,
     kSqlListPresentXattrs,
     kSqlGetXattr,
     kSqlGetHandle,
@@ -668,6 +740,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlInsertFilesystem,
     kSqlDeleteFilesystem,
     kSqlMarkAtimeDirty,
+    kSqlMarkUnseenStore,
     kSqlInsertDirty,
     kSqlCarryDirty,
     kSqlUncarryDirty,
@@ -678,14 +751,15 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlKeepDirtyRow,
     kSqlHoldInode,
     kSqlMarkHeld,
+    kSqlMarkWrittenHeld,
+    kSqlUnmarkWritten,
     kSqlIsHeld,
-    kSqlForgetHeldCopy,
     kSqlHeldCopy,
     kSqlEndHold,
     kSqlListHeld,
     kSqlDeadOpenMark,
     kSqlDeadOpenHold,
-    kSqlDeadOpenForgetCopies,
+    kSqlDeadOpenOpensHolds,
     kSqlHeldMutationRows,
     kSqlClearSyncedDirty,
     kSqlMaxDirtySeq,
@@ -697,6 +771,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlRecoverResetDentriesUnknown,
     kSqlRecoverInvalidateInodes,
     kSqlRecoverInvalidateInodesAtime,
+    kSqlRecoverForgetStoredXattr,
     kSqlRecoverResetXattrs,
     kSqlRecoverResetSymlinks,
     kSqlUnknownNamesInListings,

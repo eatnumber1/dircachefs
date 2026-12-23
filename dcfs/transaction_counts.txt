@@ -13,13 +13,13 @@
 # shrink-only: no
 init 0 0
 destroy 0 0
-destroy-reconciles-written 2 2
+destroy-reconciles-written 1 1
 lookup-cold 1 1
 lookup-warm 0 0
 forget 0 0
-forget-reconciles-written 2 2
+forget-reconciles-written 1 1
 batch-forget 0 0
-batch-forget-reconciles-written 2 2
+batch-forget-reconciles-written 1 1
 getattr 0 0
 getattr-open-for-writing 0 0
 setattr-mode 2 2
@@ -49,7 +49,7 @@ flush-after-reading 0 0
 flush-after-writing 0 0
 release-after-reading 1 1
 release-after-writing 1 1
-release-of-an-unlinked-file 2 2
+release-of-an-unlinked-file 1 1
 fsync 0 0
 opendir 0 0
 readdir-cold 2 2
@@ -67,8 +67,8 @@ listxattr-unknown 1 1
 removexattr 2 2
 access 0 0
 create 3 3
-fallocate 2 2
-copy-file-range 2 2
+fallocate 1 1
+copy-file-range 1 1
 fallocate-capability-absent 1 1
 copy-file-range-capability-absent 1 1
 setattr-size-open-for-writing 1 1

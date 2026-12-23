@@ -128,6 +128,7 @@
 // include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 
@@ -440,6 +441,7 @@ class Scenario {
   absl::Status Barrier();
   absl::Status Forget();
   absl::Status StopByTerm();
+  absl::Status MapAFile();
   std::string Name(std::string_view what) {
     return absl::StrFormat("w%02d-%s", ++number_, what);
   }
@@ -449,6 +451,7 @@ class Scenario {
   std::string device_;  // the backing disk's node (/dev/vdc)
   std::string disk_;    // its kernel name (vdc, ubdc)
   std::unique_ptr<DcfsMount> mount_;
+  void *mapping_ = nullptr;  // MapAFile's.
   DaemonCounters daemon_;
   std::vector<Observed> results_;
   int number_ = 0;
@@ -803,6 +806,16 @@ absl::Status Scenario::StopByTerm() {
   return absl::OkStatus();
 }
 
+// Maps a file written before for writing, and closes it.
+absl::Status Scenario::MapAFile() {
+  ASSIGN_OR_RETURN(FileDescriptor file,
+                   syscalls::open(absl::StrCat(kMnt, "/d1/v0"), O_RDWR));
+  ASSIGN_OR_RETURN(mapping_,
+                   syscalls::mmap(nullptr, kFileBytes, PROT_READ | PROT_WRITE,
+                                  MAP_SHARED, file, 0));
+  return file.Close();
+}
+
 absl::Status Scenario::Run() {
   ASSIGN_OR_RETURN(std::string device, syscalls::realpath(device_));
   disk_ = device.substr(device.rfind('/') + 1);
@@ -951,6 +964,61 @@ absl::Status Scenario::Run() {
       window("crash-carried", kAsleep, [this] { return mount_->Crash(); }));
   RETURN_IF_ERROR(start("start-recovery-carried"));
   RETURN_IF_ERROR(walk("walk-after-recovery-carried"));
+  // The common stop right after a burst: a plain umount. Once the mount is
+  // gone no mapping of a written file is left, so the stop records the
+  // files from memory and the start trusts them (row F3038): none of the
+  // three windows reads.
+  RETURN_IF_ERROR(burst("burst-5", "u", kSmallBurstFiles));
+  RETURN_IF_ERROR(window("stop-umount-after-burst", kAsleep,
+                         [this] { return mount_->Unmount(); }));
+  RETURN_IF_ERROR(start("start-after-umount"));
+  RETURN_IF_ERROR(walk("walk-after-umount-start"));
+  // Files written and closed, then covered by dcfs's own sync point, and
+  // nothing since, but the kernel still caches them; then a system shutdown.
+  // The stop finds each as its last close left it and marks none, so the
+  // start over the backing mounted anew reads none, nor does the walk
+  // (DirCacheFS::ReconcileWritten).
+  auto sync_point = [&](std::string_view what, Kind kind) {
+    return window(
+        what, kind,
+        []() -> absl::Status {
+          RETURN_IF_ERROR(StepClock());
+          return BackingFstatat(DirFd::Cwd(), kMnt, 0).status();
+        },
+        true);
+  };
+  RETURN_IF_ERROR(window(
+      "write-files", kAwake,
+      []() -> absl::Status {
+        std::string content(kFileBytes, 'v');
+        for (int file = 0; file < kSmallBurstFiles; ++file) {
+          RETURN_IF_ERROR(
+              WriteFile(absl::StrCat(kMnt, "/d1/v", file), content));
+        }
+        return absl::OkStatus();
+      },
+      true));
+  RETURN_IF_ERROR(sync_point("sync-point", kAwake));
+  RETURN_IF_ERROR(shutdown("-synced"));
+  RETURN_IF_ERROR(start("start-after-synced"));
+  RETURN_IF_ERROR(walk("walk-after-synced-start"));
+  // A mapping of a file outlives a restart. The start keeps the file, whose
+  // row no sync point clears while the mapping lives: none runs for it, a
+  // day on, with a request to wake dcfs (row F3020). (The start looks the
+  // kept file's name up again, as for a file open on the dead mount: awake.)
+  RETURN_IF_ERROR(
+      window("map-a-file", kAwake, [this] { return MapAFile(); }, true));
+  RETURN_IF_ERROR(
+      window("stop-term-mapped", kAsleep, [this] { return StopByTerm(); }));
+  RETURN_IF_ERROR(window("umount-dcfs-mapped", kAsleep,
+                         [] { return BackingUmount2(kMnt, MNT_DETACH); }));
+  RETURN_IF_ERROR(
+      window("start-mapped", kAwake, [this] { return StartDaemon(); }));
+  RETURN_IF_ERROR(sync_point("idle-a-day-mapped", kAsleep));
+  RETURN_IF_ERROR(sync_point("idle-a-day-mapped-2", kAsleep));
+  RETURN_IF_ERROR(window(
+      "unmap", kAwake,
+      [this] { return syscalls::munmap(mapping_, kFileBytes); }, true));
   RETURN_IF_ERROR(
       window("stop-umount-2", kAsleep, [this] { return mount_->Unmount(); }));
   RETURN_IF_ERROR(window(

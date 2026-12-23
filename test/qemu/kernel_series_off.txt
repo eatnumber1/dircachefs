@@ -31,6 +31,7 @@
 //test/qemu:sibylfs_full_*
 //test/qemu:sibylfs_native_test_*
 //test/qemu:sibylfs_sample_native_test
+//test/qemu:stop_proof_test_*
 //test/qemu:trace_fault_driver_forget_one_more
 //test/qemu:trace_fault_driver_generation_moves
 //test/qemu:trace_fault_driver_recheck_blind

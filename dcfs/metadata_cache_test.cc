@@ -39,6 +39,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/phase1_order_log.h"
+#include "dcfs/written_files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -1457,8 +1458,8 @@ TEST_F(MetadataCacheTest, AStoredFlagThatIsNeither0Nor1IsRefused) {
 
 // A start after a crash forgets the completeness of a dirty directory, so a
 // damaged flag of one does not keep the start from it: the directory is only
-// not listed again. A damaged atime_only, which would leave the row out of
-// the recovery, stops it.
+// not listed again. A damaged reason, which would leave the row out of the
+// recovery, stops it.
 TEST_F(MetadataCacheTest, RecoveryForgetsADamagedCompleteness) {
   constexpr uint64_t kDirIno = 69;
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kDirIno));
@@ -1476,11 +1477,26 @@ TEST_F(MetadataCacheTest, RecoveryForgetsADamagedCompleteness) {
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
 
   ASSERT_THAT(db_.ExecScript("PRAGMA ignore_check_constraints = ON; "
-                             "UPDATE dirty SET atime_only = 2"),
+                             "UPDATE dirty SET reason = 'bogus'"),
               IsOk());
-  EXPECT_THAT(ListRowsToRecover(ctx_),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("column atime_only: 2")));
+  EXPECT_THAT(
+      ListRowsToRecover(ctx_),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("reason: 2")));
+}
+
+// A hold of no kind is refused: a written one taken for an open's would be
+// read as current, and the other way round forgotten for nothing.
+TEST_F(MetadataCacheTest, AHoldOfNoKindIsRefused) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult r, Make(74));
+  ASSERT_THAT(MarkWrittenHeld(ctx_, r.id), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<HeldRow> held, ListHeld(ctx_));
+  ASSERT_EQ(held.size(), 1u);
+  EXPECT_TRUE(held[0].written);
+  ASSERT_THAT(db_.ExecScript("PRAGMA ignore_check_constraints = ON; "
+                             "UPDATE held_inodes SET written = 2"),
+              IsOk());
+  EXPECT_THAT(ListHeld(ctx_), StatusIs(absl::StatusCode::kInvalidArgument,
+                                       HasSubstr("written: 2")));
 }
 
 // The same for a stub row, which GetSubvolume reads with its own column list
@@ -2009,7 +2025,8 @@ TEST_F(MetadataCacheTest, ReinstateInodeIgnoresAnUnreportedBirthTime) {
   // ReinstateInode is an INSERT, so both must be free (schema.sql's
   // inodes: the id's primary key, the identity's UNIQUE).
   ASSERT_THAT(ReinstateInode(ctx_, 777, 7, Handle(kSource, "h777"),
-                             PoisonBtime(Stx(777, S_IFREG)), 0),
+                             PoisonBtime(Stx(777, S_IFREG)), 0,
+                             ReinstatedHold::kWritten),
               IsOk());
   EXPECT_THAT(CountRows(db_,
                         "inodes WHERE id = 777 AND btime_s IS NULL AND"
@@ -2341,26 +2358,6 @@ TEST_F(MetadataCacheTest, ForgetUnnamedRowsSearchesTheUnlinkedIndex) {
       << ::testing::PrintToString(details);
 }
 
-// The FORGET reconciliation's batch phase 1 marks every inode it names
-// that still has a row; one whose row went meanwhile (invalidated) costs
-// the others nothing.
-TEST_F(MetadataCacheTest, BeginAttrChangesSkipsAVanishedRow) {
-  ASSERT_OK_AND_ASSIGN(UpsertResult a, Make(70));
-  ASSERT_OK_AND_ASSIGN(UpsertResult b, Make(71));
-  const InodeId vanished = 7777;  // No such row.
-  ASSERT_THAT(GetAttr(ctx_, vanished), StatusIs(absl::StatusCode::kNotFound));
-  const InodeId ids[] = {a.id, vanished, b.id};
-  absl::StatusOr<Mutation> mutation = BeginAttrChanges(ctx_, ids);
-  ASSERT_THAT(mutation.status(), IsOk());
-  mutation->End();
-  for (InodeId id : {a.id, b.id}) {
-    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, id));
-    EXPECT_FALSE(attr.valid) << id;
-  }
-  EXPECT_THAT(ListDirty(ctx_),
-              IsOkAndHolds(::testing::IsSupersetOf({a.id, b.id})));
-}
-
 // Phase 1 of a change that can only remove an xattr reads that name's
 // record; a read that fails (here a row of a state the schema forbids,
 // which GetXattr refuses) fails the phase 1 whole, BeginAttrChange's and
@@ -2654,6 +2651,91 @@ TEST_F(MetadataCacheTest, XattrEmptySetIsComplete) {
   ASSERT_THAT(ReplaceXattrs(ctx_, r.id, {}), IsOk());
   EXPECT_THAT(ListXattrs(ctx_, r.id),
               IsOkAndHolds(Optional(::testing::IsEmpty())));
+}
+
+// Row F3014 (review F1): a written file's present capability, recorded
+// unknown and marked the record's own (RecordXattrSet), leaves the set recorded
+// whole; a mutation's phase 1 forgets a name with no value, which does not.
+TEST_F(MetadataCacheTest, XattrsRecordedWholeTellsTheRecordsUnknown) {
+  EXPECT_FALSE(XattrsRecordedWhole(ctx_, 999)) << "no row";
+  ASSERT_OK_AND_ASSIGN(UpsertResult r, Make(72));
+  EXPECT_FALSE(XattrsRecordedWhole(ctx_, r.id)) << "an incomplete set";
+  WrittenFiles written;
+  written.Add(r.id);
+  ctx_.written = &written;
+  std::vector<std::pair<std::string, std::string>> set = {
+      {std::string(kCapabilityXattr), "c"}, {"user.a", "1"}};
+  auto record = [&] {
+    return ctx_.db.Transaction([&] { return RecordXattrSet(ctx_, r.id, set); });
+  };
+  ASSERT_THAT(record(), IsOk());
+  EXPECT_THAT(GetXattr(ctx_, r.id, kCapabilityXattr),
+              IsOkAndHolds(std::nullopt));
+  EXPECT_TRUE(XattrsRecordedWhole(ctx_, r.id));
+  for (std::string_view forgotten :
+       {kCapabilityXattr, std::string_view("user.a")}) {
+    SCOPED_TRACE(forgotten);
+    ASSERT_THAT(record(), IsOk());
+    ASSERT_THAT(ForgetXattr(ctx_, r.id, forgotten), IsOk());
+    EXPECT_FALSE(XattrsRecordedWhole(ctx_, r.id));
+  }
+  ctx_.written = nullptr;
+}
+
+// Of a file that may be mapped a present capability is never recorded, and an
+// absent one only by a mutation's phase 3 or while the file is open for
+// writing; of any other file either is.
+TEST_F(MetadataCacheTest, WhenACapabilityMayBeRecorded) {
+  constexpr InodeId kFile = 72;  // No row is read.
+  using enum CapabilityRecord;
+  EXPECT_TRUE(MayRecordCapability(ctx_, kFile, /*present=*/true, kFill));
+  WrittenFiles written;
+  written.Add(kFile);
+  ctx_.written = &written;
+  EXPECT_FALSE(MayRecordCapability(ctx_, kFile, /*present=*/false, kFill));
+  absl::flat_hash_set<int64_t> open_for_write;
+  ctx_.open_for_write = &open_for_write;
+  EXPECT_FALSE(MayRecordCapability(ctx_, kFile, /*present=*/false, kFill));
+  EXPECT_TRUE(MayRecordCapability(ctx_, kFile, /*present=*/false, kPhase3));
+  open_for_write.insert(kFile);
+  EXPECT_TRUE(MayRecordCapability(ctx_, kFile, /*present=*/false, kFill));
+  EXPECT_FALSE(MayRecordCapability(ctx_, kFile, /*present=*/true, kFill));
+  EXPECT_FALSE(MayRecordCapability(ctx_, kFile, /*present=*/true, kPhase3));
+  ctx_.open_for_write = nullptr;
+  ctx_.written = nullptr;
+}
+
+// A name filled absent has a row only in an incomplete set: in a complete one
+// no row says so.
+TEST_F(MetadataCacheTest, ANameFilledAbsentInACompleteSetHasNoRow) {
+  auto rows = [&](InodeId id) -> absl::StatusOr<size_t> {
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                     db_.Prepared("SELECT inode FROM xattrs WHERE inode = ?"));
+    RETURN_IF_ERROR(stmt->Bind(1, id));
+    std::vector<int64_t> found;
+    RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
+      found.push_back(row.Column<int64_t>(0));
+      return absl::OkStatus();
+    }));
+    return found.size();
+  };
+  ASSERT_OK_AND_ASSIGN(UpsertResult r, Make(74));
+  ASSERT_THAT(FillXattr(ctx_, BeginFill(ctx_), r.id, "user.a", std::nullopt),
+              IsOkAndHolds(true));
+  EXPECT_THAT(rows(r.id), IsOkAndHolds(1)) << "an incomplete set";
+  ASSERT_THAT(ReplaceXattrs(ctx_, r.id, {}), IsOk());
+  ASSERT_THAT(ForgetXattr(ctx_, r.id, "user.a"), IsOk());
+  ASSERT_THAT(FillXattr(ctx_, BeginFill(ctx_), r.id, "user.a", std::nullopt),
+              IsOkAndHolds(true));
+  EXPECT_THAT(rows(r.id), IsOkAndHolds(0)) << "a complete one";
+  EXPECT_THAT(GetXattr(ctx_, r.id, "user.a"),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A set that cannot be read is not recorded whole: the release reads it.
+TEST_F(MetadataCacheTest, XattrsThatCannotBeReadAreNotRecordedWhole) {
+  ASSERT_THAT(db_.Exec("DROP TABLE xattrs"), IsOk());
+  EXPECT_FALSE(XattrsRecordedWhole(ctx_, 1));
 }
 
 TEST_F(MetadataCacheTest, XattrOpsOnMissingInode) {
@@ -3396,6 +3478,30 @@ TEST_F(MetadataCacheTest, RecoverDirtyForgetsExactlyTheDirtyEntries) {
   ASSERT_THAT(SyncClear(), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(::testing::IsEmpty()));
   EXPECT_THAT(RecoverDirty(ctx_), IsOkAndHolds(0));
+}
+
+// A recovery that cannot forget an unseen store's security.capability (row
+// F3014; here the write refused) is undone whole: the attributes it had
+// made unknown in the same transaction are current again, the capability is
+// still the recorded one, and the row stays for the next start's recovery.
+TEST_F(MetadataCacheTest, ARecoveryThatCannotForgetTheCapabilityIsUndone) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
+  std::vector<std::pair<std::string, std::string>> xattrs = {
+      {std::string(kCapabilityXattr), "c"}};
+  ASSERT_THAT(ReplaceXattrs(ctx_, f.id, xattrs), IsOk());
+  ASSERT_THAT(SyncClear(), IsOk());
+  ASSERT_THAT(ctx_.db.Transaction([&] { return MarkUnseenStore(ctx_, f.id); }),
+              IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_forget BEFORE INSERT ON "
+                       "xattrs BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_THAT(RecoverDirty(ctx_), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_forget"), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f.id));
+  EXPECT_TRUE(attr.valid);
+  EXPECT_THAT(GetXattr(ctx_, f.id, kCapabilityXattr),
+              IsOkAndHolds(Optional(std::string("c"))));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(f.id)));
 }
 
 // Audit F5: a create-family op changes the parent's mtime/ctime (and nlink,

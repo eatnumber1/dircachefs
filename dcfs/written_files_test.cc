@@ -160,36 +160,55 @@ TEST(WrittenFilesTest, HeldOfGivesTheHeldDescriptor) {
   EXPECT_FALSE(files.HeldOf(kNone).has_value()) << "no entry";
 }
 
-// What the last writable release read is noted until the next Add (a
-// writable open beginning), kept by Hold, and gone with the entry.
+// What the last release read is noted until the next Add (a writable open
+// beginning), kept by Hold, and gone with the entry; none is noted for an
+// inode with no entry. Each field counts, the mode for the set-id bits.
 TEST(WrittenFilesTest, ReleasedFieldsLastUntilTheNextAdd) {
   WrittenFiles files(kCap);
   files.Add(kFirst);
-  EXPECT_FALSE(files.ReleasedOf(kFirst).has_value());
+  EXPECT_EQ(files.ReleasedOf(kFirst), std::nullopt);
   // chosen: fields that differ from each other and from zero.
+  constexpr uint16_t kSetuidMode = 04755;
+  constexpr uint16_t kPlainMode = 0755;
   constexpr uint64_t kSize = 4;
   constexpr uint64_t kBlocks = 8;
   constexpr struct statx_timestamp kMtime = {.tv_sec = 1, .tv_nsec = 2};
   constexpr struct statx_timestamp kCtime = {.tv_sec = 3, .tv_nsec = 4};
-  constexpr uint32_t kLaterNsec = 5;  // chosen: not kCtime's
-  WrittenFiles::StoreFields fields = {
-      .size = kSize, .blocks = kBlocks, .mtime = kMtime, .ctime = kCtime};
-  ASSERT_THAT(files.NoteReleased(kFirst, fields), IsOk());
+  WrittenFiles::StoreFields fields = {.mode = kSetuidMode,
+                                      .size = kSize,
+                                      .blocks = kBlocks,
+                                      .mtime = kMtime,
+                                      .ctime = kCtime};
+  files.NoteReleased(kFirst, fields);
   ASSERT_THAT(HoldNew(files, kFirst).status, IsOk());
   EXPECT_EQ(files.ReleasedOf(kFirst), fields);
+  // Each field that differs alone makes them differ.
+  auto differs = [&](auto &&change) {
+    WrittenFiles::StoreFields changed = fields;
+    change(changed);
+    return files.ReleasedOf(kFirst) != changed;
+  };
+  using Fields = WrittenFiles::StoreFields;
+  EXPECT_TRUE(differs([](Fields &f) { f.mode = kPlainMode; }));
+  EXPECT_TRUE(differs([](Fields &f) { ++f.size; }));
+  EXPECT_TRUE(differs([](Fields &f) { ++f.blocks; }));
+  EXPECT_TRUE(differs([](Fields &f) { ++f.atime.tv_sec; }));
+  EXPECT_TRUE(differs([](Fields &f) { ++f.atime.tv_nsec; }));
+  EXPECT_TRUE(differs([](Fields &f) { ++f.mtime.tv_sec; }));
+  EXPECT_TRUE(differs([](Fields &f) { ++f.mtime.tv_nsec; }));
+  EXPECT_TRUE(differs([](Fields &f) { ++f.ctime.tv_sec; }));
+  EXPECT_TRUE(differs([](Fields &f) { ++f.ctime.tv_nsec; }));
   WrittenFiles::StoreFields later = fields;
-  later.ctime.tv_nsec = kLaterNsec;
-  EXPECT_NE(files.ReleasedOf(kFirst), later);
+  ++later.ctime.tv_nsec;
   files.Add(kFirst);
-  EXPECT_FALSE(files.ReleasedOf(kFirst).has_value());
+  EXPECT_EQ(files.ReleasedOf(kFirst), std::nullopt);
   EXPECT_TRUE(files.Holds(kFirst));
-  ASSERT_THAT(files.NoteReleased(kFirst, later), IsOk());
+  files.NoteReleased(kFirst, later);
   files.Take(kFirst);
-  EXPECT_FALSE(files.ReleasedOf(kFirst).has_value());
-  EXPECT_THAT(files.NoteReleased(kNone, fields),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("has no entry")));
-  EXPECT_FALSE(files.ReleasedOf(kNone).has_value());
+  EXPECT_EQ(files.ReleasedOf(kFirst), std::nullopt);
+  files.NoteReleased(kNone, fields);
+  EXPECT_EQ(files.ReleasedOf(kNone), std::nullopt);
+  EXPECT_FALSE(files.Contains(kNone));
 }
 
 TEST(WrittenFilesTest, HoldOfAnInodeWithNoEntryIsRefusedAndClosed) {

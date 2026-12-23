@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v12 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v15 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
@@ -280,13 +280,20 @@ CREATE TABLE symlinks (
 -- inodes.xattrs_complete says about names with no row: 'present' (with
 -- its value), 'absent' (known not to exist, even while the set is
 -- incomplete), or 'unknown' (e.g. phase 1 of a mutation that is about to
--- change it, even while the set is complete).
+-- change it, even while the set is complete). `recorded` (an 'unknown' row
+-- only): the whole-set record itself left the name unknown, the
+-- security.capability it read present while a mapping may remove it
+-- (cache::RecordXattrSet; row F3014). Nothing is served from it: it only
+-- tells that unknown from a mutation's (cache::XattrsRecordedWhole), and
+-- every other write of the row clears it.
 CREATE TABLE xattrs (
   inode INTEGER NOT NULL REFERENCES inodes (id) ON DELETE CASCADE,
   name BLOB NOT NULL,
   state TEXT NOT NULL CHECK (state IN ('present', 'absent', 'unknown')),
   value BLOB NULL,
+  recorded INTEGER NOT NULL DEFAULT 0 CHECK (recorded IN (0, 1)),
   CHECK ((state = 'present') = (value IS NOT NULL)),
+  CHECK (recorded = 0 OR state = 'unknown'),
   PRIMARY KEY (inode, name)
 ) STRICT;
 
@@ -302,15 +309,29 @@ CREATE TABLE xattrs (
 -- a sync point removes them. No foreign key: a row
 -- may outlive its inode (recovery skips it), and must not vanish with it.
 --
--- atime_only (step 23.8): 1 for a row that stands only for a regular
--- file's access time, which the backing filesystem changes on its own
--- reads and writes back lazily: a cold read-only open's row (the reads it
--- allows), and any record of the attributes of a file dcfs holds open
--- (they may carry an access time not written back yet). Such rows are
--- recovered like any other but do not by themselves make a sync point run
--- (Context::dirty.any counts the other rows only): its syncfs would force
--- the write-back the backing mount defers (lazytime: by a day). A mutation's
--- phase 1 makes a row 0 whatever it was.
+-- reason (formal/dcfs_base.tla's FDirtyVals): what the row stands for.
+--   'mutation'  a mutation's phase 1 (or a write's, or a file kept for a
+--               dead connection): recovery forgets everything cached about
+--               the inode, its names and listing included, and the start
+--               probes it. A mutation's phase 1 makes a row this, whatever
+--               it was.
+--   'atime'     (step 23.8) only a regular file's access time, which the
+--               backing filesystem changes on its own reads and writes back
+--               lazily: a cold read-only open's row (the reads it allows),
+--               and any record of the attributes of a file dcfs holds open
+--               (they may carry an access time not written back yet).
+--               Recovery forgets the attributes alone.
+--   'store'     (row F3014) an unseen store's: a written hold's late close
+--               on the same boot (cache::MarkUnseenStore), a mapping having
+--               maybe stored or punched a hole since the last sync point
+--               with no request. Recovery forgets the attributes and
+--               security.capability (a punch removes it), nothing else.
+--               Never made 'atime' again.
+-- Only 'mutation' rows make a sync point run (Context::dirty.any) once old;
+-- 'atime' rows once older than the dirtytime expiry; 'store' rows never by
+-- themselves: such a syncfs would force the write-back the backing mount
+-- defers (lazytime: by a day), and a 'store' row only covers what a power
+-- loss could undo, which any later sync point covers.
 --
 -- seq (row F150): the dirty table's clock (Context::dirty.seq) when the row
 -- was inserted, or when a sync point last kept it; an insert that finds the
@@ -329,7 +350,10 @@ CREATE TABLE xattrs (
 -- (formal/dcfs_steps.tla, CarriedAcross; known_bugs/carry_touched_row).
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
-  atime_only INTEGER NOT NULL DEFAULT 0 CHECK (atime_only IN (0, 1)),
+  -- (Not an IN list: SQLite builds a table for one of more than two values
+  -- each time a statement runs, in every phase 1.)
+  reason TEXT NOT NULL DEFAULT 'mutation'
+    CHECK (reason = 'mutation' OR reason = 'atime' OR reason = 'store'),
   seq INTEGER NOT NULL,
   carried INTEGER NOT NULL DEFAULT 0 CHECK (carried IN (0, 1))
 ) STRICT;
@@ -341,11 +365,10 @@ CREATE TABLE dirty (
 -- backing filesystem alone, so nothing records its attributes current
 -- while it is held, and its last release records what a statx reads then
 -- (DirCacheFS::Release). A cold read-only open writes the row, in the
--- transaction that makes the attributes unknown (cache::HoldInode); a
--- writer's open writes none (its mutation's dirty row covers it), but its
--- last release while a read-only open keeps the file held does
--- (cache::MarkHeld), and the last release deletes it in the transaction
--- that records (FillReleasedAttrs, dcfs/backing.h). A row the last run left
+-- transaction that makes the attributes unknown (cache::HoldInode), and the
+-- last release deletes it in the transaction that records
+-- (FillReleasedAttrs, dcfs/backing.h). A writable open writes a written
+-- hold (below) in its phase 1 (cache::BeginWrites). A row the last run left
 -- (a crash, a stop with the file open) names a file whose last release it
 -- never recorded: the start delivers that release late (LateClose), or,
 -- while a FUSE connection of an earlier run lives, keeps the file unknown
@@ -357,9 +380,21 @@ CREATE TABLE dirty (
 --            came since, whose writes move them); the columns mean
 --            nothing then.
 --   the attribute columns: as inodes', the copy's.
+--   written  1: a written hold (row F3014; formal/dcfs_atime.tla's fWHold),
+--            from a writable open's phase 1 to the kernel's last FORGET of
+--            the file (DirCacheFS::ReconcileWritten), not to its last
+--            release: a shared writable mapping outlives the open and
+--            stores to the backing file with no request
+--            (kernel_facts_mapping_test). Its attributes and
+--            security.capability are never recorded while it stands. A
+--            stop keeps it and stays clean; the next start keeps the file
+--            if a connection of the last run lives, else ends the hold
+--            reading nothing and, on the same boot, marks the dirty row an
+--            unseen store's (LateClose). 0: an open's hold.
 CREATE TABLE held_inodes (
   inode INTEGER PRIMARY KEY REFERENCES inodes (id) ON DELETE CASCADE,
   copied INTEGER NOT NULL CHECK (copied IN (0, 1)),
+  written INTEGER NOT NULL DEFAULT 0 CHECK (written IN (0, 1)),
   mode INTEGER,
   nlink INTEGER,
   uid INTEGER,

@@ -180,15 +180,16 @@ Finding Inspect(const std::string &path) {
     return found;
   }
 
-  // The flags that are neither 0 nor 1. PRAGMA integrity_check does not find
-  // them: most of the columns have no CHECK, and those of the ones that do
-  // (dirty, held_inodes) SQLite leaves out of the schema it reads on a
+  // The flags that are neither 0 nor 1, and the reasons (dirty.reason) of no
+  // kind. PRAGMA integrity_check does not find them: most of the columns have
+  // no CHECK, and those of the ones that do (dirty, held_inodes, xattrs)
+  // SQLite leaves out of the schema it reads on a
   // read-only connection, which this is (sqlite3.c, sqlite3AddCheckConstraint:
   // sqlite3BtreeIsReadonly, SQLite 3.53.4).
   absl::StatusOr<std::vector<std::string>> flags =
       FirstRows(db, kSqlFsckDamagedFlags, kMostNamed);
   if (flags.ok() && !flags->empty()) {
-    return Corrupt(absl::StrCat("holds a flag that is neither 0 nor 1: ",
+    return Corrupt(absl::StrCat("holds a flag dcfs never writes: ",
                                 absl::StrJoin(*flags, ", ")));
   }
 

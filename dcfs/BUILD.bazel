@@ -883,6 +883,7 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=statx",
       "-Wl,--wrap=capget",
       "-Wl,--wrap=capset",
+      "-Wl,--wrap=fcntl64",  # fcntl under _FILE_OFFSET_BITS=64
       "-Wl,--wrap=sqlite3_bind_int64",
       "-Wl,--wrap=sqlite3_prepare_v3",
       "-Wl,--wrap=sqlite3_step",
@@ -3428,6 +3429,7 @@ qemu_cc_test(
       ":ret_check",
       ":sqlite",
       ":subvolume",
+      ":written_files",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:cache_rows",
       "//dcfs/testonly:phase1_order_log",
@@ -3491,6 +3493,7 @@ cc_library(
       ":mount_flags",
       ":proc_status",
       ":ret_check",
+      ":termination_signals",
       ":status",
       ":subvolume",
       ":syscalls",

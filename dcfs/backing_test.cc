@@ -501,6 +501,27 @@ void ExpectFakeMountPurged(Context &ctx, MountFds &mounts,
   EXPECT_FALSE(filesystems[0].parent_inode.has_value());
 }
 
+// (Who else counts, a mapping above all: kernel_facts_lease_test.)
+TEST_F(BackingTest, NoOpenFileIsLeftOnlyWithoutAnotherOpen) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor path,
+                       BackingOpenat(DirFd::Cwd(), Path("file"), O_PATH));
+  EXPECT_TRUE(NoOpenFileLeft(path));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer, ReopenFd(path, O_RDWR));
+  EXPECT_FALSE(NoOpenFileLeft(path));
+  ASSERT_THAT(writer.Close(), IsOk());
+  EXPECT_TRUE(NoOpenFileLeft(path)) << "the lease was given up";
+}
+
+// One that cannot be asked about, here a symlink, which no open reopens
+// (ELOOP), may have an open file left.
+TEST_F(BackingTest, AnObjectThatCannotBeOpenedMayHaveAnOpenFileLeft) {
+  ASSERT_THAT(BackingSymlinkat("file", DirFd::Cwd(), Path("asked")), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor link,
+      BackingOpenat(DirFd::Cwd(), Path("asked"), O_PATH | O_NOFOLLOW));
+  EXPECT_FALSE(NoOpenFileLeft(link));
+}
+
 TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::Cwd(), Path("file"), O_PATH));

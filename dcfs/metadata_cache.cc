@@ -1029,7 +1029,7 @@ absl::StatusOr<UpsertResult> InsertNewRow(Context &ctx,
 
 absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
                             const FileHandle &handle, const struct statx &stx,
-                            uint64_t backing_gen) {
+                            uint64_t backing_gen, ReinstatedHold hold) {
   ASSIGN_OR_RETURN(Statement * insert, ctx.db.Prepared(kSqlReinstateInode));
   const std::string device = handle.device.Serialize();
   RETURN_IF_ERROR(insert->BindAll(id, Blob(device),
@@ -1048,15 +1048,21 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
   InodeId ids[] = {id};
   RETURN_IF_ERROR(MarkDirty(ctx, ids));
-  // Its hold's row, if a read-only open holds it and no writer does
-  // (formal/dcfs.tla's RelinkHeldMark: a removed object's hold had none,
-  // it having no row; a writer's hold is its mutation's row): the rule is
-  // DirCacheFS::ReconcileHold's.
-  bool held = ctx.open_files != nullptr && ctx.open_files->contains(id);
-  bool writing =
-      ctx.open_for_write != nullptr && ctx.open_for_write->contains(id);
-  if (!held || writing) return absl::OkStatus();
-  return MarkHeld(ctx, id);
+  // Its written hold, whoever holds it, nobody included (row F3014;
+  // formal/dcfs_atime.tla, RelinkHeldMark's Mapping arm): a shared
+  // mapping made through the O_TMPFILE file's writable open outlives
+  // every open (fs/backing-file.c:backing_file_mmap), and an O_PATH open
+  // of /proc/self/fd/N, which sends no OPEN, can link it. Committed with
+  // the row, so no crash leaves one without the other; NoteRowBack puts
+  // the inode in written_ once this commits.
+  if (hold == ReinstatedHold::kNone) return absl::OkStatus();
+  RETURN_IF_ERROR(MarkWrittenHeld(ctx, id));
+  // Written from here on (MayBePunched), before written_ has it: so that
+  // the caller's record of the probe's xattrs (RecordXattrs) leaves the
+  // capability unrecorded, as it stays while the written hold stands. The
+  // settle (DirCacheFS::SettleReinstated) takes the note.
+  if (ctx.removed != nullptr) ctx.removed->NoteReinstated(id);
+  return absl::OkStatus();
 }
 
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
@@ -1103,9 +1109,11 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
     if (ctx.removed != nullptr) {
       if (std::optional<RemovedIdentities::Holder> holder =
               ctx.removed->Holding(handle.device, ino)) {
+        // The kernel holds the nodeid (the record answers for it until its
+        // last FORGET): a written hold (which notes the reinstatement).
         RETURN_IF_ERROR(ReinstateInode(ctx, holder->id, holder->fuse_gen,
-                                       handle, stx, backing_gen));
-        ctx.removed->NoteReinstated(holder->id);
+                                       handle, stx, backing_gen,
+                                       ReinstatedHold::kWritten));
         result = UpsertResult{
             .id = holder->id, .fuse_gen = holder->fuse_gen, .created = true};
         return absl::OkStatus();
@@ -1468,18 +1476,17 @@ absl::Status SetSymlink(Context &ctx, InodeId id, std::string_view target) {
 namespace {
 
 // Sets the state of `id`'s xattr `name`: present with `value`, or (value
-// nullopt) `state` 'absent' or 'unknown'.
+// nullopt) `state` 'absent' or 'unknown'; `recorded` only for the unknown
+// a whole-set record leaves (schema.sql's xattrs.recorded), every other
+// write clearing it.
 absl::Status PutXattr(Context &ctx, InodeId id, std::string_view name,
                       std::string_view state,
-                      std::optional<std::string_view> value) {
-  ASSIGN_OR_RETURN(Statement * stmt,
-                   Query(ctx, kSqlPutXattr, id, Blob(name), state));
-  if (value.has_value()) {
-    RETURN_IF_ERROR(stmt->Bind(4, Blob(*value)));
-  } else {
-    RETURN_IF_ERROR(stmt->Bind(4, std::nullopt));
-  }
-  return stmt->ExecuteOnce();
+                      std::optional<std::string_view> value,
+                      bool recorded = false) {
+  std::optional<std::span<const uint8_t>> bytes;
+  if (value.has_value()) bytes = Blob(*value);
+  return Execute(ctx, kSqlPutXattr, id, Blob(name), state, recorded, bytes)
+      .status();
 }
 
 absl::Status SetXattrsComplete(Context &ctx, InodeId id, bool complete) {
@@ -1502,6 +1509,33 @@ absl::Status ReplaceXattrs(
     }
     return SetXattrsComplete(ctx, id, true);
   });
+}
+
+absl::Status RecordXattrSet(
+    Context &ctx, InodeId id,
+    std::span<const std::pair<std::string, std::string>> xattrs) {
+  // In the caller's transaction (FillXattrs's), so the two commit together;
+  // ReplaceXattrs required the row.
+  RETURN_IF_ERROR(ReplaceXattrs(ctx, id, xattrs));
+  bool present = std::ranges::any_of(xattrs, [](const auto &xattr) {
+    return xattr.first == kCapabilityXattr;
+  });
+  if (MayRecordCapability(ctx, id, present, CapabilityRecord::kFill)) {
+    return absl::OkStatus();
+  }
+  // Unknown, the record's own (XattrsRecordedWhole): what was read of it is
+  // not kept. An absent one needs the row too: with none, the complete set
+  // would say absent.
+  return PutXattr(ctx, id, kCapabilityXattr, "unknown", std::nullopt,
+                  /*recorded=*/true);
+}
+
+bool XattrsRecordedWhole(Context &ctx, InodeId id) {
+  absl::StatusOr<Statement *> stmt =
+      Query(ctx, kSqlXattrsRecordedWhole, id, Blob(kCapabilityXattr));
+  return stmt.ok() && ReadOne(**stmt, [](Statement &) {
+                        return absl::OkStatus();
+                      }).value_or(false);
 }
 
 absl::Status CachedSetXattr(Context &ctx, InodeId id, std::string_view name,
@@ -1722,18 +1756,12 @@ void RegisterMutation(Context &ctx, std::span<const InodeId> ids,
 
 }  // namespace
 
-namespace {
-
-// A mutation's row is in the dirty table: Context::dirty.any, and the
-// oldest such row's time if there was none.
 void NoteMutationRow(Context &ctx) {
   ctx.dirty.any = true;
   if (ctx.dirty.any_since == absl::InfiniteFuture()) {
     ctx.dirty.any_since = ctx.clock->TimeNow();
   }
 }
-
-}  // namespace
 
 absl::Status MarkAtimeRow(Context &ctx, InodeId id) {
   // A mutation's row stays one (its reason is the stronger), and keeps its
@@ -1749,6 +1777,17 @@ absl::Status MarkAtimeRow(Context &ctx, InodeId id) {
     ctx.dirty.atime_since = ctx.clock->TimeNow();
   }
   return absl::OkStatus();
+}
+
+absl::Status MarkUnseenStore(Context &ctx, InodeId id) {
+  // A mutation's row stays one, and an unseen store's stays as it is (its
+  // seq too); an access time's becomes one (it forgets more), keeping its
+  // seq as MarkAtimeRow's keep does; a new row takes the next seq.
+  // No flag and no age: such rows drive no sync point (schema.sql's
+  // dirty.reason).
+  return Execute(ctx, kSqlMarkUnseenStore, id,
+                 static_cast<int64_t>(++ctx.dirty.seq))
+      .status();
 }
 
 void AdvanceGuard(Context &ctx, InodeId id) { Touch(ctx.fills, id); }
@@ -1776,6 +1815,17 @@ absl::Status MarkHeld(Context &ctx, InodeId id,
                       sqlite3::Durability durability) {
   return ctx.db.Transaction(
       [&] { return Execute(ctx, kSqlMarkHeld, id).status(); }, durability);
+}
+
+absl::Status MarkWrittenHeld(Context &ctx, InodeId id) {
+  return Execute(ctx, kSqlMarkWrittenHeld, id).status();
+}
+
+absl::Status EndWrittenHold(Context &ctx, InodeId id) {
+  if (ctx.dead_held.contains(id)) {
+    return Execute(ctx, kSqlUnmarkWritten, id).status();
+  }
+  return EndHold(ctx, id);
 }
 
 absl::StatusOr<bool> IsHeld(Context &ctx, InodeId id) {
@@ -1869,6 +1919,19 @@ absl::StatusOr<bool> FillAttr(Context &ctx, FillSnapshot snapshot, InodeId id,
   return filled;
 }
 
+bool MayBePunched(const Context &ctx, InodeId id) {
+  return (ctx.written != nullptr && ctx.written->Contains(id)) ||
+         (ctx.removed != nullptr && ctx.removed->Reinstated(id));
+}
+
+bool MayRecordCapability(const Context &ctx, InodeId id, bool present,
+                         CapabilityRecord record) {
+  if (!MayBePunched(ctx, id)) return true;
+  if (present) return false;
+  return record == CapabilityRecord::kPhase3 ||
+         (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id));
+}
+
 namespace {
 
 // CanFill, and no dead mount may write `id` on the backing alone: it is not
@@ -1887,7 +1950,7 @@ absl::StatusOr<bool> FillXattrs(
   bool filled = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     if (!CanFillXattrs(ctx, snapshot, id)) return absl::OkStatus();
-    RETURN_IF_ERROR(ReplaceXattrs(ctx, id, xattrs));
+    RETURN_IF_ERROR(RecordXattrSet(ctx, id, xattrs));
     filled = true;
     return absl::OkStatus();
   }));
@@ -1900,10 +1963,20 @@ absl::StatusOr<bool> FillXattr(Context &ctx, FillSnapshot snapshot, InodeId id,
   bool filled = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     if (!CanFillXattrs(ctx, snapshot, id)) return absl::OkStatus();
+    if (name == kCapabilityXattr &&
+        !MayRecordCapability(ctx, id, value.has_value(),
+                             CapabilityRecord::kFill)) {
+      return absl::OkStatus();
+    }
     if (value.has_value()) {
       RETURN_IF_ERROR(CachedSetXattr(ctx, id, name, *value));
     } else {
       RETURN_IF_ERROR(CachedRemoveXattr(ctx, id, name));
+      // In a complete set no row says the same, and a row for each file ever
+      // written (the kernel asks each for its capability) is read again by
+      // every cold start.
+      RETURN_IF_ERROR(
+          Execute(ctx, kSqlDropImpliedAbsentXattr, id, Blob(name)).status());
     }
     filled = true;
     return absl::OkStatus();
@@ -2028,6 +2101,12 @@ absl::Status ForgetSideEffects(Context &ctx, InodeId id,
   if (xattrs.forgotten != nullptr) xattrs.forgotten->clear();
   auto forget = [&](std::string_view name) -> absl::Status {
     RETURN_IF_ERROR(ForgetXattr(ctx, id, name));
+    // Not for phase 3 to read back: the capability of a file a mapping may
+    // punch is never recorded (RecordPhase3Xattr), so its read would be a
+    // backing call for nothing.
+    if (name == kCapabilityXattr && MayBePunched(ctx, id)) {
+      return absl::OkStatus();
+    }
     if (xattrs.forgotten != nullptr) xattrs.forgotten->push_back(name);
     return absl::OkStatus();
   };
@@ -2060,7 +2139,7 @@ absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
   return BeginMutation(ctx, ids, [&]() -> absl::Status {
     RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
-    return Execute(ctx, kSqlForgetHeldCopy, id).status();
+    return MarkWrittenHeld(ctx, id);
   });
 }
 
@@ -2071,22 +2150,6 @@ absl::StatusOr<Mutation> BeginAtimeSet(Context &ctx, InodeId id,
     RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     return DropAtimeStamp(ctx, id);
-  });
-}
-
-absl::StatusOr<Mutation> BeginAttrChanges(Context &ctx,
-                                          std::span<const InodeId> ids) {
-  return BeginMutation(ctx, ids, [&]() -> absl::Status {
-    for (InodeId id : ids) {
-      // A row gone meanwhile (invalidated) has nothing to mark; the others
-      // still need their phase 1. Its dirty row is harmless (the next sync
-      // point clears it; recovery finds nothing to forget).
-      if (absl::Status marked = MarkAttrsUnknown(ctx, id);
-          !marked.ok() && !absl::IsNotFound(marked)) {
-        return marked;
-      }
-    }
-    return absl::OkStatus();
   });
 }
 
@@ -2121,8 +2184,8 @@ absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx) {
   RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) -> absl::Status {
     InodeId id = row.Column<int64_t>(0);
     // Refused if damaged: RecoverDirty would leave such a row out.
-    ASSIGN_OR_RETURN(bool atime_only, row.ColumnInRange<bool>(1));
-    if (atime_only) {
+    ASSIGN_OR_RETURN(bool attrs_alone, row.ColumnInRange<bool>(1));
+    if (attrs_alone) {
       rows.accessed.push_back(id);
       return absl::OkStatus();
     }
@@ -2153,8 +2216,14 @@ struct DirtyFlags {
   bool any = true;
   bool atime = true;
 };
+// A row kept for a dead connection is no reason for a sync point: none
+// clears it (SyncBacking's keep list), so it would wake the disk every expiry
+// for as long as the connection lives (row F3020; formal/dcfs_sync.tla,
+// DrivesWhileKept). Each file kept has a mutation's row (RecoverDirty,
+// DeadOpenRow), so `any` asks whether there are more of them than that.
 absl::StatusOr<DirtyFlags> CountDirty(Context &ctx) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlHasDirtyRows));
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlHasDirtyRows, ctx.dead_held.size()));
   DirtyFlags flags;
   RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
                     flags.any = row.Column<int64_t>(0) != 0;
@@ -2175,6 +2244,12 @@ void SetDirtyFlags(Context &ctx, const DirtyFlags &flags) {
 }
 
 }  // namespace
+
+absl::Status RecountDirty(Context &ctx) {
+  ASSIGN_OR_RETURN(DirtyFlags flags, CountDirty(ctx));
+  SetDirtyFlags(ctx, flags);
+  return absl::OkStatus();
+}
 
 absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
                         std::span<const InodeId> keep, int64_t *cleared) {
@@ -2271,11 +2346,12 @@ absl::StatusOr<int64_t> CountDirtyRows(Context &ctx) {
   return ReadAggregate(ctx, kSqlCountDirty);
 }
 
-absl::StatusOr<std::vector<InodeId>> ListHeld(Context &ctx) {
+absl::StatusOr<std::vector<HeldRow>> ListHeld(Context &ctx) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlListHeld));
-  std::vector<InodeId> held;
-  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
-    held.push_back(row.Column<int64_t>(0));
+  std::vector<HeldRow> held;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) -> absl::Status {
+    ASSIGN_OR_RETURN(bool written, row.ColumnInRange<bool>(1));
+    held.push_back(HeldRow{.id = row.Column<int64_t>(0), .written = written});
     return absl::OkStatus();
   }));
   return held;
@@ -2319,9 +2395,7 @@ absl::Status ResumeDirtyClock(Context &ctx) {
 // (formal/durability.tla's Restarted).
 absl::Status ResumeDirtyFlags(Context &ctx) {
   ctx.dirty.durable.clear();
-  ASSIGN_OR_RETURN(DirtyFlags flags, CountDirty(ctx));
-  SetDirtyFlags(ctx, flags);
-  return absl::OkStatus();
+  return RecountDirty(ctx);
 }
 
 }  // namespace
@@ -2355,7 +2429,7 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
                               static_cast<int64_t>(S_IFMT),
                               static_cast<int64_t>(S_IFREG))
                           .status());
-      RETURN_IF_ERROR(Execute(ctx, kSqlDeadOpenForgetCopies).status());
+      RETURN_IF_ERROR(Execute(ctx, kSqlDeadOpenOpensHolds).status());
     }
     ASSIGN_OR_RETURN(count, ReadAggregate(ctx, kSqlCountDirtyToRecover));
     if (count == 0) return absl::OkStatus();
@@ -2367,10 +2441,16 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
     // unlinked): unknown.
     RETURN_IF_ERROR(Execute(ctx, kSqlRecoverResetDentriesUnknown).status());
     RETURN_IF_ERROR(Execute(ctx, kSqlRecoverInvalidateInodes).status());
-    // An atime-only row (step 23.8: a file that was only read, or held open
-    // while recorded) stands for its attributes alone (the access time the
-    // backing filesystem may have lost or kept): nothing else is forgotten.
+    // An access time's row (step 23.8: a file that was only read, or held
+    // open while recorded) stands for its attributes alone (the access time
+    // the backing filesystem may have lost or kept): nothing else is
+    // forgotten. An unseen store's (row F3014: a mapping's stores and
+    // punches) for its attributes and kCapabilityXattr, which a punch
+    // removes (formal/dcfs_steps.tla, RecoverF's CapForgetting).
     RETURN_IF_ERROR(Execute(ctx, kSqlRecoverInvalidateInodesAtime).status());
+    RETURN_IF_ERROR(
+        Execute(ctx, kSqlRecoverForgetStoredXattr, Blob(kCapabilityXattr))
+            .status());
     // GetXattr serves a present or absent row even when the set is
     // incomplete, so the rows must go, not just the completeness flag.
     RETURN_IF_ERROR(Execute(ctx, kSqlRecoverResetXattrs).status());

@@ -123,6 +123,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/synchronization/notification.h"
+#include "absl/time/clock_interface.h"
 #include "absl/time/simulated_clock.h"
 #include "absl/time/time.h"
 #include "absl/types/source_location.h"
@@ -2206,6 +2207,33 @@ class DirCacheFSTest : public ::testing::Test {
     return HeldRowSeen{.copied = *copied,
                        .atime_s = (*stmt)->Column<std::optional<int64_t>>(1)};
   }
+  // Whether `id`'s held_inodes row is a written hold (row F3014: from the
+  // writable open's phase 1 to the kernel's last FORGET), or no row.
+  absl::StatusOr<std::optional<bool>> HeldWritten(InodeId id) {
+    absl::StatusOr<sqlite3::Statement *> stmt =
+        db_.Prepared("SELECT written FROM held_inodes WHERE inode = ?");
+    if (!stmt.ok()) return stmt.status();
+    absl::Cleanup reset = [&stmt] { (*stmt)->Reset().IgnoreError(); };
+    if (absl::Status bound = (*stmt)->Bind(1, id); !bound.ok()) return bound;
+    absl::StatusOr<bool> found = (*stmt)->Step();
+    if (!found.ok()) return found.status();
+    if (!*found) return std::nullopt;
+    return (*stmt)->Column<int64_t>(0) == 1;
+  }
+
+  // The reason of `id`'s dirty row (schema.sql's dirty.reason), or no row.
+  absl::StatusOr<std::optional<std::string>> DirtyReason(InodeId id) {
+    absl::StatusOr<sqlite3::Statement *> stmt =
+        db_.Prepared("SELECT reason FROM dirty WHERE inode = ?");
+    if (!stmt.ok()) return stmt.status();
+    absl::Cleanup reset = [&stmt] { (*stmt)->Reset().IgnoreError(); };
+    if (absl::Status bound = (*stmt)->Bind(1, id); !bound.ok()) return bound;
+    absl::StatusOr<bool> found = (*stmt)->Step();
+    if (!found.ok()) return found.status();
+    if (!*found) return std::nullopt;
+    return (*stmt)->Column<std::string>(0);
+  }
+
   // Matches HeldRow's result: a held_inodes row whose copy is there
   // (`copied`) or not.
   static auto IsHeldRow(bool copied) {
@@ -5716,6 +5744,20 @@ class AtimeTest : public DirCacheFSTest {
     return attr->times->atime;
   }
 
+  // Deletes `id`'s held_inodes row and refuses each write of one (trigger
+  // refuse_held, until the test drops it): the row a failed write of it
+  // leaves missing, which ReconcileHoldRow writes again (its writable open
+  // wrote the written hold, so the test makes the loss).
+  void LoseTheHeldRowOf(InodeId id) {
+    ASSERT_THAT(
+        db_.Exec(absl::StrCat("DELETE FROM held_inodes WHERE inode = ", id)),
+        IsOk());
+    ASSERT_THAT(
+        db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
+                 "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+        IsOk());
+  }
+
   // Opens `id` with `flags` and releases it.
   void OpenAndRelease(InodeId id, int flags) {
     auto [open, fh] = Open(id, flags);
@@ -5852,10 +5894,12 @@ TEST_F(AtimeTest, AWritableOpenJoiningAHoldClearsTheCopy) {
   EXPECT_EQ(Release(f, ro_fh).error, 0);
 }
 
-// A writable open writes no held_inodes row (its mutation's dirty row
-// covers it); the last writer leaving while a read-only open keeps the
-// file held writes one, with no copy (WriterLeavesMarkCode;
-// known_bugs/held_mark_writer_leaves_unmarked).
+// A writable open writes its written hold, with no copy, which a read-only
+// open joining it keeps (formal/dcfs_atime.tla, FOpenW's WrittenHoldMark).
+// The last writer leaving while the reader keeps the file held writes the
+// row if it is missing (WriterLeavesMarkCode;
+// known_bugs/held_mark_writer_leaves_unmarked): here the test deletes it,
+// as in the model's configurations with no mapping the open writes none.
 TEST_F(AtimeTest, AWriterLeavingWhileAReaderHoldsWritesTheHeldRow) {
   MakeOldFile();
   Start();
@@ -5864,16 +5908,20 @@ TEST_F(AtimeTest, AWriterLeavingWhileAReaderHoldsWritesTheHeldRow) {
   ASSERT_EQ(rw.error, 0);
   auto [ro, ro_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(ro.error, 0);
-  ASSERT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  ASSERT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("DELETE FROM held_inodes WHERE inode = ", f)),
+      IsOk());
   ASSERT_EQ(Release(f, rw_fh).error, 0);
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
   EXPECT_EQ(Release(f, ro_fh).error, 0);
 }
 
 // An open that joins a hold no writer keeps, and finds no held_inodes row
-// (the writer's leaving could not write it: here its insert is refused),
-// writes it (formal/dcfs_atime.tla, FOpen). The missing row in between is
-// the checker's held-row violation, recorded here.
+// (the writer's leaving could not write it again: here its insert is
+// refused), writes it (formal/dcfs_atime.tla, FOpen). The missing row in
+// between is the checker's held-row violation, recorded here.
 TEST_F(AtimeTest, AnOpenJoiningAHoldWithNoRowWritesIt) {
   MakeOldFile();
   Start();
@@ -5883,9 +5931,7 @@ TEST_F(AtimeTest, AnOpenJoiningAHoldWithNoRowWritesIt) {
   ASSERT_EQ(rw.error, 0);
   auto [ro, ro_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(ro.error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
+  ASSERT_NO_FATAL_FAILURE(LoseTheHeldRowOf(f));
   ASSERT_EQ(Release(f, rw_fh).error, 0);
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
   ASSERT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
@@ -5918,9 +5964,7 @@ TEST_F(AtimeTest, AnOutOfBandLinksReadOnlyCreateJoinsTheHold) {
   ASSERT_EQ(rw.error, 0);
   auto [ro, ro_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(ro.error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
+  ASSERT_NO_FATAL_FAILURE(LoseTheHeldRowOf(f));
   ASSERT_EQ(Release(f, rw_fh).error, 0);
   EXPECT_EQ(Create(kRootInode, "g", O_RDONLY | O_CREAT).reply.error, -EEXIST);
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
@@ -6096,11 +6140,11 @@ TEST_F(DirCacheFSTest, TmpfileAndCreateRepliesCarryTheirOpenPart) {
   }
 }
 
-// The writer leaving a reader whose held_inodes row cannot be written (its
-// insert refused) does not end the protection the writer's mutation row
-// gave the hold: a sync point keeps that row while the hold has none, and
-// a reconcile at a later request's end writes the row, after which a sync
-// point clears the mutation row as any.
+// The writer leaving a reader whose held_inodes row is missing and cannot
+// be written (its insert refused) does not end the protection the writer's
+// mutation row gave the hold: a sync point keeps that row while the hold
+// has none, and a reconcile at a later request's end writes the row, after
+// which a sync point clears the mutation row as any.
 TEST_F(AtimeTest, AHoldWhoseRowTheWriterCouldNotWriteKeepsItsDirtyRow) {
   MakeOldFile();
   Start();
@@ -6110,9 +6154,7 @@ TEST_F(AtimeTest, AHoldWhoseRowTheWriterCouldNotWriteKeepsItsDirtyRow) {
   ASSERT_EQ(rw.error, 0);
   auto [ro, ro_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(ro.error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
+  ASSERT_NO_FATAL_FAILURE(LoseTheHeldRowOf(f));
   ASSERT_EQ(Release(f, rw_fh).error, 0);
   ASSERT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   ASSERT_THAT(Dirty(), Contains(f));
@@ -6139,9 +6181,7 @@ TEST_F(AtimeTest, AHoldWithNoRowKeepsItsDirtyRowThroughTheStop) {
   auto [rw, rw_fh] = Open(f, O_RDWR);
   ASSERT_EQ(rw.error, 0);
   ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
+  ASSERT_NO_FATAL_FAILURE(LoseTheHeldRowOf(f));
   ASSERT_EQ(Release(f, rw_fh).error, 0);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   // Not clean: a hold outlives the stop (FinishRun says so).
@@ -6242,7 +6282,7 @@ TEST_F(AtimeTest, ALastReleaseOfAnInodeWithNoRowEndsTheHold) {
 
 // A last release whose record fails keeps the hold with no open left (its
 // record is the step that ends it), with whatever held_inodes row it had:
-// here none, the writer's leaving having failed to write it. That is the
+// here none, as a failed write of it leaves (the test deletes it). That is the
 // model's last release in flight (formal/dcfs.tla's HeldMarkExact asks for
 // nothing while fm.held # fm.opens), and held-row asks for no row either.
 TEST_F(AtimeTest, AHoldWithNoOpenLeftAsksForNoHeldRow) {
@@ -6250,17 +6290,15 @@ TEST_F(AtimeTest, AHoldWithNoOpenLeftAsksForNoHeldRow) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [rw, rw_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(rw.error, 0);
   auto [ro, ro_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(ro.error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  ASSERT_EQ(Release(f, rw_fh).error, 0);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("DELETE FROM held_inodes WHERE inode = ", f)),
+      IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
   ASSERT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  // The writer's leaving with no row: the violation the test above pins.
+  // The hold with no row: the violation AnOpenJoiningAHoldWithNoRowWritesIt
+  // pins.
   ASSERT_THAT(checker_->violations(), SizeIs(1));
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_dirty BEFORE INSERT ON "
                        "dirty BEGIN SELECT RAISE(FAIL, 'refused'); END"),
@@ -6278,32 +6316,130 @@ TEST_F(AtimeTest, AHoldWithNoOpenLeftAsksForNoHeldRow) {
   EXPECT_THAT(checker_->violations(), SizeIs(1));
 }
 
-// The last writer's release ends the hold (ReconcileHold); one whose end
-// fails keeps the hold, as a failed record does (the test above), so that
-// its held_inodes row stands for a hold until a later last release ends
-// it, and is never a row no hold has (formal/dcfs.tla's HeldMarkExact).
-TEST_F(AtimeTest, ALastWriterWhoseHoldsEndFailsKeepsTheHold) {
+// The kernel's last FORGET of a written file ends its written hold
+// (ReconcileWritten); one whose record fails (here the end of the row is
+// refused) keeps the hold, as a failed last release's record does (the test
+// above): the file stays in the written-file set, so that its held_inodes
+// row stands for a hold until a later last FORGET ends it, and is never a
+// row no hold has (formal/dcfs.tla's HeldMarkExact).
+TEST_F(AtimeTest, ALastForgetWhoseRecordFailsKeepsTheWrittenHold) {
   MakeOldFile();
   Start();
   checker_->RecordViolations(true);
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [ro, ro_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(ro.error, 0);
-  auto [rw, rw_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(rw.error, 0);
-  ASSERT_EQ(Release(f, ro_fh).error, 0);
-  ASSERT_THAT(HeldRow(f), IsOkAndHolds(Ne(std::nullopt)));
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  OpenAndRelease(f, O_RDWR);
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
                        "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
               IsOk());
-  EXPECT_EQ(Release(f, rw_fh).error, 0) << "a close does not fail over it";
+  Forget(f, 1);
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(Ne(std::nullopt)));
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  ASSERT_OK_AND_ASSIGN(CachedAttr kept, GetAttr(ctx_, f));
+  EXPECT_FALSE(kept.valid);
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
   EXPECT_THAT(checker_->violations(), IsEmpty());
-  auto [again, again_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(again.error, 0);
-  EXPECT_EQ(Release(f, again_fh).error, 0);
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  // (Its descriptor went with the failed FORGET: this one has nothing to
+  // read through, so the attributes stay unknown, as past the cap.)
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  Forget(f, 1);
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(checker_->violations(), IsEmpty());
+}
+
+// The same when the record itself is refused (here the inodes row's
+// update): the transaction is undone whole, the hold stays.
+TEST_F(AtimeTest, ALastForgetWhoseFillFailsKeepsTheWrittenHold) {
+  MakeOldFile();
+  Start();
+  checker_->RecordViolations(true);
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  OpenAndRelease(f, O_RDWR);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_fill BEFORE UPDATE ON "
+                       "inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  Forget(f, 1);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_fill"), IsOk());
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 1u);
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
+  EXPECT_THAT(checker_->violations(), IsEmpty());
+}
+
+// The same when the unseen store's mark that comes first in that
+// transaction is refused (its dirty insert): nothing is marked, the
+// attributes stay unknown, the hold stays.
+TEST_F(AtimeTest, ALastForgetWhoseMarkFailsKeepsTheWrittenHold) {
+  MakeOldFile();
+  Start();
+  checker_->RecordViolations(true);
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  OpenAndRelease(f, O_RDWR);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  AppendToFile(Path("f"), "stored");  // By a mapping: the FORGET marks it.
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_dirty BEFORE INSERT ON "
+                       "dirty BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  Forget(f, 1);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_dirty"), IsOk());
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 1u);
+  EXPECT_THAT(Dirty(), Not(Contains(f)));
+  ASSERT_OK_AND_ASSIGN(CachedAttr kept, GetAttr(ctx_, f));
+  EXPECT_FALSE(kept.valid);
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
+  EXPECT_THAT(checker_->violations(), IsEmpty());
+}
+
+// The same when the row cannot even be read at the FORGET (here its access
+// time is corrupted): nothing is recorded, and the written hold stays.
+TEST_F(AtimeTest, ALastForgetThatCannotReadTheRowKeepsTheWrittenHold) {
+  MakeOldFile();
+  Start();
+  checker_->RecordViolations(true);  // The corrupt row is its finding.
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  OpenAndRelease(f, O_RDWR);
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "UPDATE inodes SET atime_ns = 2000000000 WHERE id = ", f)),
+              IsOk());
+  Forget(f, 1);
+  RepairRows();
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 1u);
+}
+
+// The last FORGET of a written file whose last link went behind dcfs's
+// back since its last close (its held descriptor's statx says nlink 0)
+// forgets the row (ForgetRemoved); one whose delete fails (here refused)
+// keeps the file in the written-file set, as the FORGET's other failed
+// records do, so that the written hold the failed delete left stands for
+// one (formal/dcfs.tla, WrittenKindExact; the checker's written-kind)
+// until a later last FORGET or the next start ends it.
+TEST_F(AtimeTest, ALastForgetWhoseDeleteOfAnUnlinkedRowFailsKeepsTheHold) {
+  MakeOldFile();
+  Start();
+  checker_->RecordViolations(true);
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  OpenAndRelease(f, O_RDWR);
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_delete BEFORE DELETE ON "
+                       "inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  Forget(f, 1);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_delete"), IsOk());
+  EXPECT_TRUE(fs_->bookkeeping().IsWritten(f));
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
   EXPECT_THAT(checker_->violations(), IsEmpty());
 }
 
@@ -6866,6 +7002,30 @@ TEST_F(AtimeTest, AStartWhoseLateCloseFailsKeepsTheLastBootId) {
   EXPECT_THAT(GetBootId(db_), IsOkAndHolds(Optional(std::string("boot2"))));
 }
 
+// The same when the start cannot even read which holds the last run left
+// (here the table shadowed by a view each read of which fails: SQLite's
+// abs() of the least integer is an integer overflow error): the start
+// fails before any late close and before its boot id, so the hold stays
+// for the next start to close.
+TEST_F(AtimeTest, AStartThatCannotListTheHoldsFailsAndKeepsThem) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP VIEW held_inodes AS SELECT "
+                       "abs(-9223372036854775807 - 1) AS inode, 0 AS written"),
+              IsOk());
+  EXPECT_THAT(Restart("boot2"), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP VIEW temp.held_inodes"), IsOk());
+  EXPECT_THAT(HeldRow(f), IsHeldRow(true));
+  EXPECT_THAT(GetBootId(db_), IsOkAndHolds(Optional(std::string("boot"))));
+  ASSERT_THAT(Restart("boot2"), IsOk());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
 // The late close of a file whose last link went behind dcfs since the
 // crash (still pinned, so its statx by handle finds it with nlink 0):
 // recorded as the last release records it, its attributes unknown (a row
@@ -6961,11 +7121,13 @@ TEST_F(AtimeTest, ALateCloseOfATimeThatIsNoTimeIsNotClean) {
   EXPECT_FALSE(attr.valid);
 }
 
-// A hold a writer joined has no copy (its writable open forgot it): once
-// the writer has left and a sync point has cleared its mutation's row, the
-// hold's late close on the same boot records the attributes current, and
-// dirty.
-TEST_F(AtimeTest, ALateCloseOfAHoldWithNoCopyIsDirty) {
+// A hold a writer joined has no copy (its writable open forgot it) and is
+// a written hold from then on: once the writer has left and a sync point
+// has cleared its mutation's row, the hold's late close on the same boot
+// reads nothing, as a written hold's does, the reader beside it
+// notwithstanding: the row is an unseen store's and the attributes stay
+// unknown (formal/dcfs_steps.tla, WrittenClose).
+TEST_F(AtimeTest, ALateCloseOfAWrittenHoldAReaderJoinedReadsNothing) {
   MakeOldFile();
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
@@ -6978,10 +7140,14 @@ TEST_F(AtimeTest, ALateCloseOfAHoldWithNoCopyIsDirty) {
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
   ASSERT_THAT(Dirty(), Not(Contains(f)));
   ASSERT_THAT(HeldRow(f), IsHeldRow(false));
+  AttrsAtTheProbesEnd at_probe(f);
+  observers_->Add(&at_probe);
   ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&at_probe);
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(Dirty(), Contains(f));
-  EXPECT_EQ(CachedAtime(f), BackingAtime(Path("f")));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(false));
+  EXPECT_THAT(at_probe.valid, Optional(false));
 }
 
 // A clean stop with a reader left (DESTROY keeps its hold), a read through
@@ -7188,18 +7354,20 @@ TEST_F(DeadConnectionTest, TheStartMarksAFileOpenWhenTheRunEnded) {
   EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
 }
 
-// After a crash with a file open for writing (its mutation's row and no
-// held_inodes row) and a connection alive, the start gives the file a
-// held_inodes row too, so a later clear of its row leaves the next start
-// the same knowledge; a directory's mutation row gets none (only a file
-// is opened through passthrough).
-TEST_F(DeadConnectionTest, TheStartHoldsAWritersFile) {
+// After a crash with a regular file's mutation row and no held_inodes row
+// (here a chmod's; the start cannot tell it from a writer's) and a
+// connection alive, the start gives the file a held_inodes row too, so a
+// later clear of its row leaves the next start the same knowledge; a
+// directory's mutation row gets none (only a file is opened through
+// passthrough). (A writer's file has its written hold: the start makes it
+// an open's, AKeptFileHoldsAnOpensRowNotAWrittenHold.)
+TEST_F(DeadConnectionTest, TheStartHoldsAFileWithAMutationRow) {
   MakeOldFile();
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
-  ASSERT_EQ(Create(kRootInode, "n", O_RDWR).reply.error, 0);
+  ASSERT_EQ(Chmod(f, 0600).error, 0);
+  ASSERT_EQ(Mkdir(kRootInode, "n").first.error, 0);
   ASSERT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   ASSERT_THAT(Dirty(), Contains(kRootInode));
   ASSERT_THAT(Restart(
@@ -7508,23 +7676,24 @@ TEST_F(DeadConnectionTest, TheStopKeepsAWritersRow) {
   EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
 }
 
-// So does one whose writer's held_inodes row DESTROY could not write (its
-// insert refused): the mutation row is then all that says the file may
-// change, so the stop keeps it and is not clean.
+// So does one whose writer's held_inodes row DESTROY could not make an
+// open's (its update refused: the row stays the written hold, which the
+// stop's clear does not keep a row for): the mutation row is then all that
+// says the file may change, so the stop keeps it and is not clean.
 TEST_F(DeadConnectionTest, TheStopKeepsAWritersRowWhoseHoldFailed) {
   MakeOldFile();
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE UPDATE ON "
                        "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
               IsOk());
   EndSession(se_);
   se_ = nullptr;
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
   EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
   EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
@@ -7631,11 +7800,11 @@ TEST_F(AtimeTest, ARemovedFileHeldForReadingThatIsLinkedGetsItsHold) {
   EXPECT_EQ(CachedAtime(tmp.id), before);
 }
 
-// A relinked file held for reading gets its hold's row (above) as an
-// open's own, so that the hold ends with it: a writer that joins and
-// releases last ends the hold and deletes the row, as for a file never
-// removed.
-TEST_F(AtimeTest, ARelinkedHeldFileEndsItsHoldAtItsLastRelease) {
+// A relinked file held for reading gets its hold's row (above): a writer
+// that joins and releases last ends the hold, and the row stays, the
+// written hold's, as for a file never removed: to the kernel's last FORGET
+// (formal/dcfs_atime.tla, FOpenW and FForget).
+TEST_F(AtimeTest, ARelinkedHeldFileKeepsItsWrittenHoldPastItsLastRelease) {
   Start();
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
@@ -7647,13 +7816,15 @@ TEST_F(AtimeTest, ARelinkedHeldFileEndsItsHoldAtItsLastRelease) {
   ASSERT_EQ(rw.error, 0);
   ASSERT_EQ(Release(tmp.id, ro_fh).error, 0);
   ASSERT_EQ(Release(tmp.id, rw_fh).error, 0);
-  EXPECT_THAT(HeldRow(tmp.id), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
   EXPECT_FALSE(ctx_.open_files->contains(tmp.id));
 }
 
-// A removed object open for writing has a mutation's row standing for its
-// hold: a link gives it no held_inodes row.
-TEST_F(AtimeTest, ALinkOfARemovedFileHeldByAWriterWritesNoHeldRow) {
+// A relinked object is a written file whoever holds it (row F3014;
+// formal/dcfs_atime.tla, RelinkHeldMark's Mapping arm: FOpenW's rule at the
+// relink): a link of a removed object open for writing writes its written
+// hold, as the writable open's phase 1 does for a file never removed.
+TEST_F(AtimeTest, ALinkOfARemovedFileHeldByAWriterWritesItsWrittenHold) {
   Start();
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
@@ -7661,13 +7832,14 @@ TEST_F(AtimeTest, ALinkOfARemovedFileHeldByAWriterWritesNoHeldRow) {
   auto [rw, rw_fh] = Open(tmp.id, O_RDWR);
   ASSERT_EQ(rw.error, 0);
   ASSERT_EQ(Link(tmp.id, kRootInode, "named").error, 0);
-  EXPECT_THAT(HeldRow(tmp.id), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
   EXPECT_EQ(Release(tmp.id, rw_fh).error, 0);
 }
 
-// The same with a reader beside the writer: the link writes no row, and
-// the writer's leaving the reader writes it (WriterLeavesMarkCode).
-TEST_F(AtimeTest, ALinkOfARemovedFileHeldByAWriterAndAReaderWritesNoHeldRow) {
+// The same with a reader beside the writer: the written hold stays through
+// the writer's leaving, to the kernel's last FORGET.
+TEST_F(AtimeTest,
+       ALinkOfARemovedFileHeldByAWriterAndAReaderWritesItsWrittenHold) {
   Start();
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
@@ -7677,20 +7849,77 @@ TEST_F(AtimeTest, ALinkOfARemovedFileHeldByAWriterAndAReaderWritesNoHeldRow) {
   auto [ro, ro_fh] = Open(tmp.id, O_RDONLY);
   ASSERT_EQ(ro.error, 0);
   ASSERT_EQ(Link(tmp.id, kRootInode, "named").error, 0);
-  EXPECT_THAT(HeldRow(tmp.id), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
   ASSERT_EQ(Release(tmp.id, rw_fh).error, 0);
-  EXPECT_THAT(HeldRow(tmp.id), IsHeldRow(false));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
   EXPECT_EQ(Release(tmp.id, ro_fh).error, 0);
 }
 
-// A removed object nothing holds gets no held_inodes row from a link.
-TEST_F(AtimeTest, ALinkOfARemovedFileHeldByNobodyWritesNoHeldRow) {
+// A removed object nothing of dcfs's holds may still be mapped: a
+// MAP_SHARED mapping made through the O_TMPFILE file's writable open holds
+// the backing file past the last release (fs/backing-file.c:
+// backing_file_mmap), and an O_PATH open of /proc/self/fd/N, which sends no
+// OPEN, lets linkat(AT_EMPTY_PATH) name it (fs/namei.c:vfs_link's
+// I_LINKABLE). So the link writes its written hold all the same; a daemon
+// crash after a sync point cleared the relink's row leaves the start that
+// hold, whose late close on the same boot marks the row an unseen store's
+// (formal/dcfs_steps.tla, WrittenClose), where with no row the start would
+// trust a row the mapping may have made wrong.
+TEST_F(AtimeTest, ALinkOfARemovedFileHeldByNobodyWritesItsWrittenHold) {
   Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
   ASSERT_EQ(Link(tmp.id, kRootInode, "named").error, 0);
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), Not(Contains(tmp.id)));
+  ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(HeldRow(tmp.id), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(tmp.id));
+  EXPECT_THAT(HasMutationMark(ctx_, tmp.id), IsOkAndHolds(false));
+}
+
+// So does the reinstatement a LOOKUP of the name makes after a link whose
+// record failed (UpsertInode's holder), nothing of dcfs's holding the
+// object: in the reinstatement's own transaction.
+TEST_F(AtimeTest, AResolvesReinstatementOfAnUnheldObjectWritesItsWrittenHold) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+  ASSERT_EQ(Lookup(kRootInode, "named").first.error, 0);
+  ASSERT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id)) << "settled";
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+}
+
+// The same for a removed object a reader holds at the link: its row is the
+// written hold, which the reader's release leaves, and its late close marks
+// an unseen store.
+TEST_F(AtimeTest, ALinkOfARemovedFileHeldByAReaderWritesItsWrittenHold) {
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  auto [ro, ro_fh] = Open(tmp.id, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  ASSERT_EQ(Link(tmp.id, kRootInode, "named").error, 0);
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  ASSERT_EQ(Release(tmp.id, ro_fh).error, 0);
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  AttrsAtTheProbesEnd at_probe(tmp.id);
+  observers_->Add(&at_probe);
+  ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&at_probe);
+  EXPECT_THAT(Dirty(), Contains(tmp.id));
+  EXPECT_THAT(HasMutationMark(ctx_, tmp.id), IsOkAndHolds(false));
+  EXPECT_THAT(at_probe.valid, Optional(false));
 }
 
 // A writable open whose phase 1 fails (its dirty insert refused) does not
@@ -7735,17 +7964,63 @@ TEST_F(AtimeTest, AnOpenOfAnUnsettledReinstatedObjectHoldsItWithItsRow) {
   ASSERT_EQ(ro.error, 0);
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id)) << "settled since";
   EXPECT_THAT(HeldRow(tmp.id), IsHeldRow(false));
+  // Its written hold (formal/dcfs.tla, WrittenKindExact): it is in the
+  // written-file set since its settle.
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
   EXPECT_EQ(Release(tmp.id, ro_fh).error, 0);
-  EXPECT_THAT(HeldRow(tmp.id), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  // (The corrupt row is the checker's finding, recorded; no held-row one.)
+  // A relinked object is a written file (NoteRowBack): its row stays to its
+  // last FORGET.
+  EXPECT_THAT(HeldRow(tmp.id), IsOkAndHolds(Ne(std::nullopt)));
+  // (The corrupt row is the checker's finding, recorded; no held-row one,
+  // and no written-kind one while the settle is late.)
   EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("written-kind"))));
 }
 
-// Trace B: a removed object held for reading gets its row (and its hold's)
-// back from a LOOKUP's reinstatement whose settle cannot read the row, as
-// above; its last RELEASE, before the next settle, then ends the hold and
-// its held_inodes row, as for any file.
-TEST_F(AtimeTest, AReleaseOfAnUnsettledReinstatedObjectEndsItsHold) {
+// The same object's hold row is a written hold (row F3014) from the
+// resolve's reinstatement on, which the open before the settle keeps: its
+// late close on the same boot then reads nothing and marks the row an
+// unseen store's, as any written hold's does, instead of recording what a
+// mapping of the relinked object may still change (formal/dcfs_steps.tla,
+// WrittenClose).
+TEST_F(AtimeTest, AnUnsettledReinstatedObjectsHoldBecomesAWrittenHold) {
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  checker_->RecordViolations(true);
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
+  Lookup(kRootInode, "named");
+  observers_->Remove(corrupt.get());
+  RepairRows();
+  auto [ro, ro_fh] = Open(tmp.id, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  ASSERT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id)) << "settled since";
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  ASSERT_EQ(Release(tmp.id, ro_fh).error, 0);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  AttrsAtTheProbesEnd at_probe(tmp.id);
+  observers_->Add(&at_probe);
+  ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&at_probe);
+  EXPECT_THAT(HeldRow(tmp.id), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(tmp.id));
+  EXPECT_THAT(HasMutationMark(ctx_, tmp.id), IsOkAndHolds(false));
+  EXPECT_THAT(at_probe.valid, Optional(false))
+      << "the late close recorded the attributes";
+}
+
+// Trace B: a removed object held for reading gets its row (with a written
+// hold: ReinstateInode, a relinked object is a written file) back from a
+// LOOKUP's reinstatement whose settle cannot read the row, as above. Its
+// last RELEASE, before the next settle, keeps that written hold
+// (formal/dcfs_atime.tla, FOpenW's WrittenHoldMark: a mapping of the
+// object may still store to it), and the next request's settle puts it in
+// the written-file set beside its hold (formal/dcfs.tla, WrittenKindExact).
+TEST_F(AtimeTest, AReadersReleaseOfAnUnsettledRelinkKeepsItsWrittenHold) {
   Start();
   checker_->RecordViolations(true);  // The corrupt row, a finding.
   Created tmp = Tmpfile(kRootInode, O_RDWR);
@@ -7761,9 +8036,198 @@ TEST_F(AtimeTest, AReleaseOfAnUnsettledReinstatedObjectEndsItsHold) {
   observers_->Remove(corrupt.get());
   ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
   RepairRows();
-  ASSERT_THAT(HeldRow(tmp.id), IsHeldRow(false));
+  ASSERT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
   ASSERT_EQ(Release(tmp.id, ro_fh).error, 0);
-  EXPECT_THAT(HeldRow(tmp.id), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The next settle.
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id)) << "settled";
+  EXPECT_TRUE(fs_->bookkeeping().IsWritten(tmp.id));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("written-kind"))));
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
+}
+
+// The same through a writable open of the removed object, whose last
+// RELEASE reconciles its hold's row (ReconcileHoldRow) instead of
+// recording.
+TEST_F(AtimeTest, AWritersReleaseOfAnUnsettledRelinkKeepsItsWrittenHold) {
+  Start();
+  checker_->RecordViolations(true);  // The corrupt row, a finding.
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  auto [rw, rw_fh] = Open(tmp.id, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+  std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
+  Lookup(kRootInode, "named");
+  observers_->Remove(corrupt.get());
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
+  RepairRows();
+  ASSERT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  ASSERT_EQ(Release(tmp.id, rw_fh).error, 0);
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The next settle.
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id)) << "settled";
+  EXPECT_TRUE(fs_->bookkeeping().IsWritten(tmp.id));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("written-kind"))));
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
+}
+
+// The same unsettled relink's last RELEASE, through a read-only open
+// (`flags` O_RDONLY: the record, FillReleasedAttrs) or a writable one (the
+// writer's own last release), reads and records no xattr: a relinked
+// object a mapping may still punch is in no model with mappings
+// (formal/dcfs_atime.tla's ASSUME), so its set is not recorded at its
+// release, as RecordXattrs records none for it at a probe; the set stays
+// as it was, unknown, for a request to read.
+class UnsettledRelinkXattrsTest : public AtimeTest {
+ protected:
+  void ExpectItsLastReleaseReadsNoXattrs(int flags);
+};
+
+TEST_F(UnsettledRelinkXattrsTest, AReadersLastReleaseReadsNoXattrs) {
+  ExpectItsLastReleaseReadsNoXattrs(O_RDONLY);
+}
+
+TEST_F(UnsettledRelinkXattrsTest, AWritersLastReleaseReadsNoXattrs) {
+  ExpectItsLastReleaseReadsNoXattrs(O_RDWR);
+}
+
+void UnsettledRelinkXattrsTest::ExpectItsLastReleaseReadsNoXattrs(int flags) {
+  Start();
+  checker_->RecordViolations(true);  // The corrupt row, a finding.
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  auto [open, fh] = Open(tmp.id, flags);
+  ASSERT_EQ(open.error, 0);
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+  std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
+  Lookup(kRootInode, "named");
+  observers_->Remove(corrupt.get());
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
+  RepairRows();
+  ASSERT_THAT(ListXattrs(ctx_, tmp.id),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  Calls() = XattrCalls();
+  ASSERT_EQ(Release(tmp.id, fh).error, 0);
+  EXPECT_THAT(Calls().listxattr, IsEmpty());
+  EXPECT_THAT(Calls().getxattr, IsEmpty());
+  EXPECT_THAT(ListXattrs(ctx_, tmp.id),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// A2: the same unsettled reinstatement's last FORGET, before any settle:
+// its record goes (ForgetRecord), and so does the written hold the
+// reinstatement wrote with the row, which no written_ entry or record
+// stands for any more (formal/dcfs_atime.tla, FForget: the kernel forgot
+// it, so no mapping of it is left).
+TEST_F(AtimeTest, TheLastForgetOfAnUnsettledRelinkEndsItsWrittenHold) {
+  Start();
+  checker_->RecordViolations(true);  // The corrupt row, a finding.
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+  std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
+  Lookup(kRootInode, "named");
+  observers_->Remove(corrupt.get());
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
+  RepairRows();
+  ASSERT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  // A sync point clears the reinstatement's mutation row; a mapping of the
+  // object may store after it.
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(DirtyReason(tmp.id), IsOkAndHolds(std::nullopt));
+  uint64_t lookups = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  ASSERT_NE(lookups, 0u);
+  FillSnapshot before = BeginFill(ctx_);
+  Forget(tmp.id, lookups);
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_FALSE(fs_->bookkeeping().IsWritten(tmp.id));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(std::nullopt));
+  // As any written file's last FORGET (FForget): the row an unseen store's,
+  // and a guard event.
+  EXPECT_THAT(DirtyReason(tmp.id),
+              IsOkAndHolds(Optional(std::string("store"))));
+  EXPECT_FALSE(CanFill(ctx_, before, tmp.id));
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("written-kind"))));
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
+}
+
+// A LINK of a removed object whose reinstatement cannot write the written
+// hold (its insert refused) is undone whole (RecordRelinked's one
+// transaction): no row and no hold, and the record stays, named, so the
+// next resolve of the name gives the row back with its written hold.
+TEST_F(AtimeTest, ALinkWhoseWrittenHoldIsRefusedKeepsItsRecord) {
+  Start();
+  checker_->RecordViolations(true);
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  EXPECT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(GetAttr(ctx_, tmp.id), StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_EQ(Lookup(kRootInode, "named").first.error, 0);
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_TRUE(fs_->bookkeeping().IsWritten(tmp.id));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("written-kind"))));
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
+}
+
+// The same FORGET whose record cannot commit (here the end of the hold
+// refused): the written hold stays, with no record of the object left to
+// stand for it, and the failure is logged; the next start's late close
+// ends the hold and marks the row (WrittenClose).
+TEST_F(AtimeTest, TheLastForgetOfAnUnsettledRelinkWhoseRecordFailsKeepsIt) {
+  Start();
+  checker_->RecordViolations(true);  // The corrupt row, the left hold.
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
+  Lookup(kRootInode, "named");
+  observers_->Remove(corrupt.get());
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
+  RepairRows();
+  uint64_t lookups = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  ASSERT_NE(lookups, 0u);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  {
+    AllLogCapture log;
+    Forget(tmp.id, lookups);
+    EXPECT_EQ(log.Count(absl::LogSeverity::kError,
+                        absl::StrCat("could not end the written hold of "
+                                     "forgotten inode ",
+                                     tmp.id)),
+              1)
+        << log.Dump();
+  }
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(DirtyReason(tmp.id), IsOkAndHolds(Ne(std::nullopt)));
 }
 
 // Finding 4: DESTROY with a removed object held for reading that a link
@@ -7853,7 +8317,7 @@ TEST_F(AtimeTest, TheStartKeepsAHeldFilesMutationRow) {
   ASSERT_EQ(Chmod(f, 0600).error, 0);
   auto row = [&]() -> absl::StatusOr<std::pair<int64_t, int64_t>> {
     absl::StatusOr<sqlite3::Statement *> stmt =
-        db_.Prepared("SELECT atime_only, seq FROM dirty WHERE inode = ?");
+        db_.Prepared("SELECT reason = 'atime', seq FROM dirty WHERE inode = ?");
     if (!stmt.ok()) return stmt.status();
     absl::Cleanup reset = [&stmt] { (*stmt)->Reset().IgnoreError(); };
     if (absl::Status bound = (*stmt)->Bind(1, f); !bound.ok()) return bound;
@@ -9231,6 +9695,10 @@ TEST_F(DirCacheFSTest, TheLastForgetOfAnUnrecordedRelinkGivesItsRowBack) {
   EXPECT_EQ(attr.backing_ino, InoOf(Path("t")));
   EXPECT_EQ(attr.fuse_gen, linked.generation);
   EXPECT_THAT(Dirty(), Contains(tmp.id)) << "as RecordRelinked's row";
+  // No written hold, unlike a relink's: the kernel sends no FORGET while a
+  // mapping of the file stands (kernel_facts_mapping_test), so nothing can
+  // store to it unseen any more.
+  EXPECT_THAT(HeldRow(tmp.id), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_EQ(Lookup(kRootInode, "t").second.nodeid,
             static_cast<uint64_t>(tmp.id));
 }
@@ -9254,6 +9722,22 @@ TEST_F(DirCacheFSTest, DestroyAfterAnUnrecordedRelinkGivesItsRowBack) {
   // Unknown: a written file (formal/kcache.tla's RelinkKeepsUnknown), and
   // a mapping may outlive the dead mount.
   EXPECT_FALSE(attr.valid);
+}
+
+// ... with its written hold (row F3014): a mapping the kernel still holds
+// may store to it through the dead mount, so the next start's late close
+// decides it, as for any written file the stop keeps (formal/
+// dcfs_atime.tla, DestroyReinstates' RelinkHeldMark).
+TEST_F(DirCacheFSTest, DestroyAfterAnUnrecordedRelinkKeepsItsWrittenHold) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
 }
 
 // The same DESTROY with the object's probe failing: no row (its NFS handles
@@ -11358,34 +11842,6 @@ TEST_F(DirCacheFSTest, PastTheCapAWrittenFilesGetattrRecordsNothing) {
   EXPECT_FALSE(row.valid);
 }
 
-// Nothing changed since the last release: one statx, no mutation (the
-// inode stays clean), whether the FORGET comes alone or in a batch.
-TEST_F(DirCacheFSTest, LastForgetOfAnUnchangedFileChangesNothing) {
-  WriteFile(Path("f"));
-  WriteFile(Path("g"));
-  Start();
-  auto [lf, ef] = Lookup(kRootInode, "f");
-  auto [lg, eg] = Lookup(kRootInode, "g");
-  ASSERT_EQ(lf.error, 0);
-  ASSERT_EQ(lg.error, 0);
-  const InodeId f = static_cast<InodeId>(ef.nodeid);
-  const InodeId g = static_cast<InodeId>(eg.nodeid);
-  for (InodeId id : {f, g}) {
-    auto [open, fh] = Open(id, O_WRONLY);
-    ASSERT_EQ(open.error, 0);
-    ASSERT_EQ(Release(id, fh).error, 0);
-  }
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
-  AppendToFile(Path("g"), "stored");
-
-  BatchForget({{f, 1}, {g, 1}});
-  EXPECT_THAT(Dirty(), Not(Contains(f)));
-  EXPECT_THAT(Dirty(), Contains(g));
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr_g, GetAttr(ctx_, g));
-  EXPECT_TRUE(attr_g.valid);
-  EXPECT_EQ(attr_g.st.st_size, 6);
-}
-
 // A file that is gone from the backing filesystem by the time of its last
 // FORGET: the re-read finds its handle stale and forgets the row, as any
 // open by handle would.
@@ -11483,17 +11939,17 @@ TEST_F(DirCacheFSTest, HeldDescriptorsStopAtTheCap) {
   for (auto [id, fh] : opened) EXPECT_EQ(Release(id, fh).error, 0);
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved), IsOk());
 
-  // Within the cap: held, so its FORGET re-reads through it.
+  // Within the cap: held, so its FORGET re-reads through it, and finds it
+  // unchanged.
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
   Forget(written[0], 1);
+  EXPECT_THAT(Dirty(), Not(Contains(written[0])));
   ASSERT_OK_AND_ASSIGN(CachedAttr held, GetAttr(ctx_, written[0]));
   EXPECT_TRUE(held.valid);
-  EXPECT_THAT(Dirty(), Not(Contains(written[0])));
-  // Beyond it: the phase 1 alone.
+  // Beyond it: nothing to re-read through, so the attributes stay unknown.
   Forget(written[kCap], 1);
   ASSERT_OK_AND_ASSIGN(CachedAttr unheld, GetAttr(ctx_, written[kCap]));
   EXPECT_FALSE(unheld.valid);
-  EXPECT_THAT(Dirty(), Contains(written[kCap]));
   // written[0]'s FORGET gave its place back: a file written now is held.
   auto [open, fh] = Open(later, O_RDWR);
   ASSERT_EQ(open.error, 0);
@@ -11593,12 +12049,14 @@ class CountMutations : public ProtocolEvents {
   int ids_named = 0;
 };
 
-// The written files of one FORGET batch (or of DESTROY) that hold no
-// descriptor -- or whose attributes changed -- share one phase 1, not one
-// durable transaction each (review M-1).
-TEST_F(DirCacheFSTest, ForgetBatchReconcilesInOnePhase1) {
-  options_.max_held_fds = 0;
-  const std::vector<std::string> names = {"a", "b", "c", "d", "e", "f"};
+// The written files of one FORGET batch are recorded in one transaction at
+// normal durability, with no phase 1: each file's record (through its held
+// descriptor, if any: here one has none, past the cap), its unseen store's
+// mark and the end of its written hold (formal/dcfs_atime.tla, FForget;
+// review M-1: not one durable transaction each).
+TEST_F(DirCacheFSTest, ForgetBatchRecordsInOneTransaction) {
+  options_.max_held_fds = 2;
+  std::vector<std::string> names = {"a", "b", "c"};
   for (const std::string &name : names) WriteFile(Path(name));
   Start();
   std::vector<InodeId> ids;
@@ -11612,22 +12070,27 @@ TEST_F(DirCacheFSTest, ForgetBatchReconcilesInOnePhase1) {
     ASSERT_EQ(Release(id, fh).error, 0);
   }
   ASSERT_THAT(SyncBacking(ctx_), IsOk());  // A sync point: all clean.
+  AppendToFile(Path("b"), "stored");
   CountMutations count;
   observers_->Add(&count);
+  counter_.Reset();
   BatchForget({{ids[0], 1}, {ids[1], 1}, {ids[2], 1}});
-  EXPECT_EQ(count.begun, 1);
-  EXPECT_EQ(count.synced_begun, 1);
-  EXPECT_EQ(count.ids_named, 3);
-  // DESTROY likewise, for the rest.
-  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
-  EXPECT_EQ(count.begun, 2);
-  EXPECT_EQ(count.ids_named, 6);
   observers_->Remove(&count);
-  for (InodeId id : ids) {
-    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, id));
-    EXPECT_FALSE(attr.valid) << id;
-    EXPECT_THAT(Dirty(), Contains(id));
+  EXPECT_EQ(count.begun, 0);
+  EXPECT_EQ(counter_.counts().transactions, 1);
+  EXPECT_EQ(counter_.counts().durable_transactions, 0);
+  for (size_t i = 0; i < ids.size(); ++i) {
+    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, ids[i]));
+    EXPECT_EQ(attr.valid, i < 2) << names[i];
+    // a is unchanged since its release, b was stored to, and c, with no
+    // descriptor, cannot be read.
+    EXPECT_THAT(DirtyReason(ids[i]),
+                IsOkAndHolds(i == 0 ? std::nullopt
+                                    : std::optional<std::string>("store")));
+    EXPECT_THAT(HeldWritten(ids[i]), IsOkAndHolds(std::nullopt));
   }
+  ASSERT_OK_AND_ASSIGN(CachedAttr b, GetAttr(ctx_, ids[1]));
+  EXPECT_EQ(b.st.st_size, 6);
 }
 
 // A file written again after its last close keeps the descriptor it
@@ -14563,6 +15026,33 @@ TEST_F(StopStartTest, ALiveDeadConnectionRecoversTheCarriedRows) {
   EXPECT_FALSE(NewIsKnown());
 }
 
+// Such a start counts the dirty rows once more, when it knows which files it
+// keeps (RecountDirty); if the cache cannot be read then, it fails. The clock,
+// which the first count asks as its last step, takes the table away.
+class TakesTheDirtyTable : public absl::SimulatedClock {
+ public:
+  explicit TakesTheDirtyTable(sqlite3::Connection &db) : db_(db) {}
+  absl::Time TimeNow() override {
+    EXPECT_THAT(db_.Exec("ALTER TABLE dirty RENAME TO taken"), IsOk());
+    return absl::SimulatedClock::TimeNow();
+  }
+
+ private:
+  sqlite3::Connection &db_;
+};
+
+TEST_F(StopStartTest, AStartThatCannotCountItsRowsAgainFails) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  absl::Clock *clock = ctx_.clock;
+  TakesTheDirtyTable takes(db_);
+  ctx_.clock = &takes;
+  EXPECT_THAT(StartRun(ctx_, "boot", kMountId,
+                       /*dead_connection_lives=*/true),
+              StatusIs(::testing::_, HasSubstr("no such table")));
+  ctx_.clock = clock;
+  ASSERT_THAT(db_.Exec("ALTER TABLE taken RENAME TO dirty"), IsOk());
+}
+
 // Stops and starts on one boot and instance carry the rows a run dirtied
 // and add none: the set stays what the last run left until a sync point
 // clears it.
@@ -14956,7 +15446,8 @@ TEST_F(DirCacheFSTest, ADirtyRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 0, 1, 0)"), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0)"),
+              IsOk());
   ctx_.dirty.any = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -14969,7 +15460,7 @@ TEST_F(DirCacheFSTest, AnAtimeRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 1, 1, 0)"), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'atime', 1, 0)"), IsOk());
   ctx_.dirty.atime = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -15007,10 +15498,10 @@ TEST_F(DirCacheFSTest, AWriterWithACopyOfTheAttributesIsAViolation) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
-  ASSERT_THAT(
-      db_.Exec(absl::StrCat("INSERT INTO held_inodes (inode, copied) VALUES (",
-                            f, ", 1)")),
-      IsOk());
+  // The writable open wrote its written hold, with no copy.
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "UPDATE held_inodes SET copied = 1 WHERE inode = ", f)),
+              IsOk());
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
               Contains(HasSubstr(absl::StrCat(
@@ -15054,6 +15545,37 @@ TEST_F(DirCacheFSTest, AHeldRowNoOpenHoldsIsAViolation) {
               ElementsAre(HasSubstr(absl::StrCat(
                   "held-row: held_inodes row of inode ", std::min(f, g),
                   ", which no open of this run holds"))));
+}
+
+// held-row: a removed record's row stands for no hold of this run unless
+// it is the written hold a resolve's reinstatement wrote (ReinstateInode),
+// which the settle puts in written_. An open's hold there (the kind turned
+// behind dcfs here, as the reinstatement writes it, and the settle failing)
+// is a violation.
+TEST_F(DirCacheFSTest, AnOpensHeldRowOfAnUnsettledRelinkIsAViolation) {
+  Start();
+  checker_->RecordViolations(true);  // The corrupt row, a finding.
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER opens_kind AFTER INSERT ON "
+                       "held_inodes BEGIN UPDATE held_inodes SET written = 0 "
+                       "WHERE inode = NEW.inode; END"),
+              IsOk());
+  std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
+  Lookup(kRootInode, "named");  // The checker's look, at its end.
+  observers_->Remove(corrupt.get());
+  ASSERT_THAT(db_.Exec("DROP TRIGGER opens_kind"), IsOk());
+  RepairRows();
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
+  ASSERT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(false)));
+  EXPECT_THAT(checker_->violations(),
+              Contains(HasSubstr(
+                  absl::StrCat("held-row: held_inodes row of inode ", tmp.id,
+                               ", which no open of this run holds"))));
 }
 
 // held-row: a file held only for reading has its held_inodes row (here
@@ -16063,8 +16585,8 @@ class IoOrderTest : public DirCacheFSTest {
 };
 
 // DESTROY keeps the files still open for writing one inode after the
-// other: each gets its held_inodes row (KeepHolds), logged here beside the
-// phase-1 writes.
+// other: each one's written hold becomes an open's (KeepHolds), logged here
+// beside the phase-1 writes.
 TEST_F(IoOrderTest, DestroyKeepsTheOpenFilesInInodeOrder) {
   std::vector<std::string> names;
   std::vector<InodeId> ids;
@@ -16073,7 +16595,7 @@ TEST_F(IoOrderTest, DestroyKeepsTheOpenFilesInInodeOrder) {
     ASSERT_EQ(Open(id, O_WRONLY).first.error, 0);
   }
   ASSERT_THAT(StartPhase1OrderLog(db_), IsOk());
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER held_insert AFTER INSERT ON "
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER held_update AFTER UPDATE ON "
                        "main.held_inodes BEGIN INSERT INTO phase1_writes "
                        "(inode) VALUES (NEW.inode); END"),
               IsOk());
@@ -16083,7 +16605,8 @@ TEST_F(IoOrderTest, DestroyKeepsTheOpenFilesInInodeOrder) {
 }
 
 // DESTROY reconciles the written files the kernel still held (it sends no
-// FORGETs at unmount) in inode order.
+// FORGETs at unmount) in inode order: each one's dirty row, which a sync
+// point cleared, is logged as it is written.
 TEST_F(IoOrderTest, DestroyReconcilesWrittenFilesInInodeOrder) {
   std::vector<std::string> names;
   std::vector<InodeId> ids;
@@ -16093,6 +16616,7 @@ TEST_F(IoOrderTest, DestroyReconcilesWrittenFilesInInodeOrder) {
     ASSERT_EQ(open.error, 0);
     ASSERT_EQ(Release(id, fh).error, 0);
   }
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
   for (const std::string &name : names) AppendToFile(Path(name), "stored");
   ASSERT_THAT(StartPhase1OrderLog(db_), IsOk());
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
@@ -16395,7 +16919,8 @@ TEST_F(DirCacheFSTest, AFailedReadOfADirtyRowIsRedoneAtTheNextRequest) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);  // The table is read.
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 0, 1, 0)"), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0)"),
+              IsOk());
   {
     // The update, as the pages of the table are refused.
     PreadFailsFor() = {DbInode(), WalInode()};
@@ -16424,10 +16949,9 @@ TEST_F(DirCacheFSTest, ACheckerAttachedToAnotherConnectionStartsOver) {
   Context other_ctx{.db = other, .mounts = mounts_, .rng = bitgen_};
   checker_->BackingCall(other_ctx, "attach", absl::SourceLocation::current());
   ASSERT_THAT(checker_->CheckChanged(other_ctx, nullptr, {}), IsOk());
-  ASSERT_THAT(
-      other.Exec("INSERT OR REPLACE INTO dirty (inode, atime_only, seq) "
-                 "VALUES (1, 0, 1)"),
-      IsOk());
+  ASSERT_THAT(other.Exec("INSERT OR REPLACE INTO dirty (inode, reason, seq) "
+                         "VALUES (1, 'mutation', 1)"),
+              IsOk());
   ASSERT_THAT(checker_->CheckChanged(other_ctx, nullptr, {}), IsOk());
   ASSERT_THAT(other.Exec("DELETE FROM dirty"), IsOk());
   other_ctx.dirty.any = false;
@@ -18085,12 +18609,12 @@ class InFlightStatx {
   bool failed_ = false;
 };
 
-// A truncate of a file open for writing whose security.capability is held
-// absent: phase 1 keeps the absent record and forgets nothing, so phase 3
-// has nothing to record (AttrChangePhase3's quiet branch, no transaction,
-// no xattr read back) and only reads the attributes, for the reply. If that
-// read fails, the reply comes from a fresh read after the mutation's End
-// (EntryAfterPhase2's fallback), and the mutation has Ended
+// A truncate of a file open for writing whose security.capability is
+// recorded absent: phase 1 forgets nothing for phase 3 to read back, and
+// phase 3 has nothing to record (AttrChangePhase3's quiet branch, no
+// transaction, no xattr read) and only reads the attributes, for the reply.
+// If that read fails, the reply comes from a fresh read after the
+// mutation's End (EntryAfterPhase2's fallback), and the mutation has Ended
 // (formal/dcfs.tla's GuardsBalanced).
 TEST_F(DirCacheFSTest, AQuietPhase3WhoseStatxFailsRepliesFromAFreshRead) {
   WriteFile(Path("f"), "data");
@@ -18099,6 +18623,9 @@ TEST_F(DirCacheFSTest, AQuietPhase3WhoseStatxFailsRepliesFromAFreshRead) {
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
   ASSERT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+  ASSERT_THAT(GetXattr(ctx_, f, "security.capability"),
+              StatusIs(absl::StatusCode::kNotFound))
+      << "recorded absent";
   auto set_size = [&](uint64_t size) {
     struct fuse_setattr_in in = {};
     in.valid = FATTR_SIZE;
@@ -18123,8 +18650,9 @@ TEST_F(DirCacheFSTest, AQuietPhase3WhoseStatxFailsRepliesFromAFreshRead) {
   ASSERT_GT(in_flight_calls, 0);
 
   InFlightStatx failing(ctx_, in_flight_calls);
-  // The xattr reads of phase 3 (ReadPhase3Xattr): none, as phase
-  // 1 forgot nothing, which is what sends phase 3 down the quiet branch.
+  // The xattr reads of phase 3 (ReadPhase3Xattr): none, as phase 1 gave it
+  // nothing to read back, which is what sends phase 3 down the quiet
+  // branch.
   CountBackingCalls xattr_reads("XattrOf");
   observers_->Add(&xattr_reads);
   auto [reply, attr] = set_size(1);
@@ -18132,7 +18660,7 @@ TEST_F(DirCacheFSTest, AQuietPhase3WhoseStatxFailsRepliesFromAFreshRead) {
   EXPECT_EQ(xattr_reads.count, 0) << "phase 3 read an xattr back";
   EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
               StatusIs(absl::StatusCode::kNotFound))
-      << "the absent capability was not kept";
+      << "still recorded absent";
   EXPECT_EQ(reply.error, 0);
   EXPECT_EQ(failing.in_flight(), in_flight_calls);
   EXPECT_GT(failing.after_failure(), 0)
@@ -18141,28 +18669,6 @@ TEST_F(DirCacheFSTest, AQuietPhase3WhoseStatxFailsRepliesFromAFreshRead) {
   EXPECT_THAT(ctx_.fills.inflight, IsEmpty()) << "the truncate did not End";
   EXPECT_EQ(in_flight_at_reply_, 0u) << "the truncate replied before its End";
   EXPECT_EQ(Release(f, fh).error, 0);
-}
-
-// The FORGET reconciliation of a written file whose attributes it would
-// record unchanged is quiet and marks nothing dirty: the compare
-// reads the cached times, CachedAttr::times.
-TEST_F(DirCacheFSTest, AnUnchangedWrittenFilesLastForgetMarksNothingDirty) {
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  ASSERT_EQ(Release(f, fh).error, 0);
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
-  WarningCapture capture;
-  Forget(f, 1);
-  EXPECT_THAT(capture.lines, testing::IsEmpty())
-      << absl::StrJoin(capture.lines, "\n");
-  EXPECT_THAT(Dirty(), Not(Contains(f)));
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_TRUE(attr.valid);
 }
 
 // The reconciliation at a written file's last FORGET reports nothing when it
@@ -22375,6 +22881,26 @@ class SlopeRun : public DirCacheFSTest {
 // (DirCacheFS::ReconcileHold), reading whether it has a held_inodes row:
 // one SELECT more per release, so release 7 to 8, create 58 to 59 and 59
 // to 60.
+//
+// Row F3014 (a written file's written hold): nothing records a written
+// file's security.capability while a mapping may punch a hole in it
+// (MayBePunched), so the last writer's release no longer reads it back
+// (a getxattr) and records it (a transaction of six steps): release 8 to
+// 2 steps and 2 to 1 backing syscall, create 59 to 53 and 14 to 13, and
+// 60 to 54 and 16 to 15 in a subdirectory. Then (russ, 2026-12-22: "we
+// should be optimizing on minimizing spinups") the last release of a
+// written file reads its whole xattr set (one listxattr for the harness's
+// file, which has none) and records it (FillXattrs: BEGIN, SAVEPOINT,
+// RequireInode's SELECT, the DELETE of its xattrs, the UPDATE that marks
+// the set complete, RELEASE, COMMIT: seven steps), so that no xattr
+// request after it reads the backing: release 2 to 9 steps and 1 to 2
+// backing syscalls, create 53 to 60 and 13 to 14, and 54 to 61 and 15 to
+// 16 in a subdirectory (main's six-step record of the capability alone
+// was 8 and 2, 59 and 14, 60 and 16). The read is made once (review F1):
+// each last release first asks whether the set is recorded whole
+// (XattrsRecordedWhole, one SELECT); the harness's writer's is not (its
+// writable open forgot the capability), so it reads: release 9 to 10,
+// create 60 to 61 and 61 to 62.
 struct SlopeBound {
   const char *op;
   int64_t steps_a, steps_b;
@@ -22388,7 +22914,7 @@ struct SlopeBound {
 };
 constexpr SlopeBound kSlopeBounds[] = {
     {.op = "create",
-     .steps_a = 59,
+     .steps_a = 61,
      .steps_b = 3,
      .transaction_cases = "create+release-after-writing",
      .transactions_b = 0,
@@ -22442,7 +22968,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 13,
      .backing_b = 0},
     {.op = "create-sub",
-     .steps_a = 60,
+     .steps_a = 62,
      .steps_b = 3,
      .transaction_cases = "create+release-after-writing",
      .transactions_b = 0,
@@ -22487,7 +23013,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 13,
      .backing_b = 0},
     {.op = "release",
-     .steps_a = 8,
+     .steps_a = 10,
      .steps_b = 0,
      .transaction_cases = "release-after-writing",
      .transactions_b = 0,
@@ -22496,7 +23022,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 2,
      .backing_b = 64},
     {.op = "release-sub",
-     .steps_a = 8,
+     .steps_a = 10,
      .steps_b = 0,
      .transaction_cases = "release-after-writing",
      .transactions_b = 0,
@@ -22602,7 +23128,7 @@ TEST(SlopeTest, AnExtraCostPerOperationIsCaught) {
       run.Measure("create", 100, [](SlopeRun &r) { r.ExtraStep(); });
   bool within = true;
   EXPECT_NONFATAL_FAILURE(within = WithinBounds(kSlopeBounds[0], 100, s),
-                          "create n=100: steps 6103 > 59 * n + 3");
+                          "create n=100: steps 6303 > 61 * n + 3");
   EXPECT_FALSE(within);
 }
 
@@ -22695,7 +23221,8 @@ class TransactionRun : public DirCacheFSTest {
 
   // `f` written through a writable open and released, then changed behind
   // dcfs's back (the stores of a shared mapping after the close): its last
-  // FORGET, or the DESTROY, reconciles it (DirCacheFS::ReconcileWritten).
+  // FORGET reconciles it (DirCacheFS::ReconcileWritten); a DESTROY keeps
+  // its written hold and reads nothing (DirCacheFS::Destroy).
   void WrittenThenStored(InodeId f, const std::string &rel) {
     auto [open, fh] = Open(f, O_RDWR);
     EXPECT_EQ(open.error, 0);
@@ -23459,9 +23986,11 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              EXPECT_EQ(r.Release(f, in_fh).error, 0);
              EXPECT_EQ(r.Release(g, out_fh).error, 0);
            }},
-      // A file open for writing whose security.capability the cache holds
-      // absent (the kernel's GETXATTR before a write fills it): a change
-      // that can only remove it neither forgets it nor reads it back, and
+      // A file open for writing whose security.capability the kernel read
+      // (its GETXATTR before a write), which records nothing while the
+      // file is written (MayBePunched, row F3014), so the same path as the
+      // case above: a change that can only remove it does not read it back,
+      // and
       // the attributes phase 3 would store stay unknown while the file is
       // open for writing, so phase 3 records nothing (DirCacheFS::
       // AttrChangePhase3; formal/dcfs_atime.tla, "The capability xattr").
@@ -24065,6 +24594,1371 @@ TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
 }
 
 #endif  // DCFS_INSTRUCTION_COUNTS
+
+// Row F3014: a file a program reaches only through a shared writable mapping
+// after its last writable release keeps a held_inodes row of the written
+// kind from the writable open to the kernel's last FORGET, through every
+// sync point, so a start that finds the dead connection alive keeps it
+// (formal/dcfs_atime.tla, "Writable mappings"; known_bugs/
+// mapping_only_unmarked). The harness's file stands for the mapped one.
+TEST_F(DeadConnectionTest, AWrittenFileStaysHeldUntilItsLastForget) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  // The mapping's open of the backing file.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+  ASSERT_OK_AND_ASSIGN(DeadConnection conn, MakeConnection(kConnection));
+  StopAndStart("boot", {conn});
+  EXPECT_EQ(ctx_.dead_held.size(), 1u);
+  EXPECT_TRUE(ctx_.dead_held.contains(f));
+}
+
+// ... and the kernel's last FORGET ends the hold, in the transaction of its
+// reconciliation's record.
+TEST_F(DeadConnectionTest, TheLastForgetEndsAWrittenHold) {
+  MakeOldFile();
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  Forget(f, 1);
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(std::nullopt));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_TRUE(attr.valid);
+}
+
+// ... and is a guard event: a sync point or a fill that began before it
+// (before a mapping's last store) may not clear or record what it read
+// (formal/dcfs_atime.tla, FForget; known_bugs/forget_not_a_guard_event).
+TEST_F(DeadConnectionTest, TheLastForgetOfAWrittenFileIsAGuardEvent) {
+  MakeOldFile();
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  FillSnapshot before = BeginFill(ctx_);
+  Forget(f, 1);
+  EXPECT_FALSE(CanFill(ctx_, before, f));
+}
+
+// ... and when a sync point cleared the row since the last writable release
+// and the file had a capability then, the FORGET's record comes with an
+// unseen store's mark, though the file reads as that release read it: on a
+// coarse clock a punch through a mapping in the same tick moves nothing the
+// statx has yet removes the capability (formal/dcfs_atime.tla, FForget;
+// known_bugs/forget_trusts_store_fields).
+TEST_F(DeadConnectionTest, TheLastForgetOfAClearedRowMarksAnUnseenStore) {
+  MakeOldFile();
+  ASSERT_THAT(
+      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0),
+      IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  Forget(f, 1);
+  EXPECT_THAT(Dirty(), Contains(f));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(false));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_TRUE(attr.valid);
+}
+
+// A file that has no capability and reads at its last FORGET as at its last
+// writable release is as the sync point between them left it on the disk: no
+// mark, so that no start after a reboot or a remount reads it (russ,
+// 2026-12-22: "we should be optimizing on minimizing spinups"). One that a
+// mapping changed since gets one, alone or in the same batch: a store, or a
+// punch, which a change of the set-id bits alone shows here.
+TEST_F(DeadConnectionTest, TheLastForgetOfAnUnchangedFileMarksNothing) {
+  MakeOldFile();
+  MakeOldFileAt(Path("stored"));
+  MakeOldFileAt(Path("punched"));
+  constexpr mode_t kSetuidMode = 04755;
+  constexpr mode_t kPlainMode = 0755;
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("punched"), kSetuidMode, 0),
+              IsOk());
+  Start();
+  std::vector<InodeId> ids;
+  for (std::string_view name : {"f", "stored", "punched"}) {
+    auto [lookup, entry] = Lookup(kRootInode, name);
+    ASSERT_EQ(lookup.error, 0);
+    InodeId id = static_cast<InodeId>(entry.nodeid);
+    ids.push_back(id);
+    OpenAndRelease(id, O_WRONLY);
+  }
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), IsEmpty());
+  AppendToFile(Path("stored"), "stored");
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("punched"), kPlainMode, 0),
+              IsOk());
+  WarningCapture capture;
+  BatchForget({{ids[0], 1}, {ids[1], 1}, {ids[2], 1}});
+  EXPECT_THAT(capture.lines, testing::IsEmpty())
+      << absl::StrJoin(capture.lines, "\n");
+  EXPECT_THAT(DirtyReason(ids[0]), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(DirtyReason(ids[1]),
+              IsOkAndHolds(Optional(std::string("store"))));
+  EXPECT_THAT(DirtyReason(ids[2]),
+              IsOkAndHolds(Optional(std::string("store"))));
+  for (InodeId id : ids) {
+    EXPECT_THAT(GetAttr(ctx_, id),
+                IsOkAndHolds(Field(&CachedAttr::valid, true)));
+    EXPECT_THAT(HeldWritten(id), IsOkAndHolds(std::nullopt));
+  }
+}
+
+// With no connection of the last run alive, the start's late close of a
+// written hold reads nothing (its attributes are unknown already) and, on
+// the same boot, marks the row an unseen store's: not a mutation's (no
+// probe, no name forgotten), but its recovery forgets the attributes and
+// security.capability (formal/dcfs_steps.tla, WrittenClose; known_bugs/
+// written_close_unmarked).
+TEST_F(DeadConnectionTest, AWrittenHoldsLateCloseMarksAnUnseenStore) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  // A mapping's open of the backing file at the stop.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+  StopAndStart("boot", {});
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(Dirty(), Contains(f));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(false));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid);
+}
+
+// A file a dead connection may hold is kept with an open's hold, never the
+// crashed run's written hold: this run's written-file set is empty, so a
+// stop must keep its mutation's row (formal/dcfs.tla, WrittenKindExact;
+// known_bugs/dead_open_keeps_written_kind).
+TEST_F(DeadConnectionTest, AKeptFileHoldsAnOpensRowNotAWrittenHold) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  ASSERT_OK_AND_ASSIGN(DeadConnection conn, MakeConnection(kConnection));
+  StopAndStart("boot", {conn});
+  ASSERT_EQ(ctx_.dead_held.size(), 1u);
+  ASSERT_TRUE(ctx_.dead_held.contains(f));
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(false)));
+}
+
+// A kept file this run writes gets its written hold, and its last FORGET
+// ends only the kind: the row stays, the dead connection's open's, for its
+// late close, and nothing is recorded (formal/dcfs_atime.tla,
+// FilledAtForget's `dheld`).
+TEST_F(DeadConnectionTest, TheLastForgetOfAKeptWrittenFileLeavesAnOpensRow) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ASSERT_TRUE(ctx_.dead_held.contains(f));
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  OpenAndRelease(f, O_RDWR);
+  ASSERT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  Forget(f, 1);
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(false)));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid);
+}
+
+// ... nor its xattrs at its last release (ReleaseRecordsXattrsTest), not
+// even an absent capability: no fill records while the dead connection's
+// writers may write it (CanFillXattrs; formal/dcfs_atime.tla, ReleaseCap's
+// `dheld`).
+TEST_F(DeadConnectionTest, AKeptFilesLastReleaseRecordsNoXattrs) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ASSERT_TRUE(ctx_.dead_held.contains(f));
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  Calls() = XattrCalls();
+  OpenAndRelease(f, O_RDWR);
+  // Nor does it read them: a backing call that could record nothing.
+  EXPECT_THAT(Calls().listxattr, IsEmpty());
+  EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// The backing calls of a start up to its recovery (RunStarting to Recovered,
+// which takes in the late closes).
+class StartUntilRecovered final : public ProtocolEvents {
+ public:
+  void RunStarting(Context & /*ctx*/) override { starting_ = true; }
+  void BackingCall(Context & /*ctx*/, std::string_view /*what*/,
+                   absl::SourceLocation /*site*/) override {
+    if (starting_) ++backing_calls;
+  }
+  void Recovered(Context & /*ctx*/) override { starting_ = false; }
+  int backing_calls = 0;
+
+ private:
+  bool starting_ = false;
+};
+
+// After a reboot the start's late close of a written hold only ends it:
+// whatever a mapping stored before the power went is on the disk or gone,
+// so no unseen store's mark, and it reads nothing of the backing
+// (formal/dcfs_steps.tla, WrittenCloseCode).
+TEST_F(DeadConnectionTest, AWrittenHoldsLateCloseAfterARebootOnlyEndsIt) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());  // The fixture sets none.
+  OpenAndRelease(f, O_RDWR);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  // A mapping's open of the backing file at the stop.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+  StartUntilRecovered start;
+  observers_->Add(&start);
+  StopAndStart("another boot", {});
+  observers_->Remove(&start);
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(Dirty(), IsEmpty()) << "an unseen store's row";
+  EXPECT_EQ(start.backing_calls, 0);
+}
+
+// The start's late close of the written holds is one transaction
+// (CloseWrittenHolds): one that cannot commit (here the first file's
+// unseen store's mark refused, then the second file's end of its hold)
+// fails the start, undone whole: every written hold stands, no row is
+// marked, and the boot id stays the last start's, so the next start
+// closes them as this one would have (formal/dcfs_steps.tla,
+// WrittenCloseCode).
+TEST_F(DeadConnectionTest, AFailedLateCloseOfWrittenHoldsKeepsEveryOne) {
+  MakeOldFile();
+  MakeOldFileAt(Path("g"));
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId g, Id("g"));
+  OpenAndRelease(f, O_RDWR);
+  OpenAndRelease(g, O_RDWR);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), IsEmpty());
+  // The late closes go in inode order (ListHeld): the second's end is
+  // refused after the first's mark and end.
+  InodeId second = std::max(f, g);
+  for (const std::string &refused :
+       {std::string("BEFORE INSERT ON dirty"),
+        absl::StrCat("BEFORE DELETE ON held_inodes WHEN OLD.inode = ",
+                     second)}) {
+    SCOPED_TRACE(refused);
+    ASSERT_THAT(db_.Exec(absl::StrCat("CREATE TEMP TRIGGER refuse ", refused,
+                                      " BEGIN SELECT RAISE(FAIL, 'refused'); "
+                                      "END")),
+                IsOk());
+    EXPECT_THAT(Restart("boot"), Not(IsOk()));
+    ASSERT_THAT(db_.Exec("DROP TRIGGER refuse"), IsOk());
+    EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+    EXPECT_THAT(HeldWritten(g), IsOkAndHolds(Optional(true)));
+    EXPECT_THAT(Dirty(), IsEmpty());
+    EXPECT_THAT(GetBootId(db_), IsOkAndHolds(Optional(std::string("boot"))));
+  }
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(HeldWritten(g), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(Dirty(), UnorderedElementsAre(f, g));
+}
+
+// A start that finds a connection alive makes every hold an open's in its
+// recovery's transaction (DeadOpenRow); one that cannot (here the written
+// hold's update refused) fails, undone whole: the written hold stands and
+// no row is marked, as the last run left them, for the next start.
+TEST_F(DeadConnectionTest, AStartThatCannotMakeAWrittenHoldAnOpensFails) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  OpenAndRelease(f, O_RDWR);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), IsEmpty());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE UPDATE ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_THAT(Restart(
+                  "boot", [](Context &) {}, /*dead_connection_lives=*/true),
+              Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  EXPECT_THAT(Dirty(), IsEmpty());
+  EXPECT_THAT(GetBootId(db_), IsOkAndHolds(Optional(std::string("boot"))));
+  // The next start keeps it (DeadOpenRow): an open's hold, a mutation's
+  // row.
+  ASSERT_THAT(Restart(
+                  "boot", [](Context &) {}, /*dead_connection_lives=*/true),
+              IsOk());
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(false)));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
+}
+
+// A kept file this run writes keeps its written hold when the connections
+// go: no late close then (its row is this run's written hold's), and the
+// kernel's last FORGET ends the hold (formal/dcfs_steps.tla, DeadGone; the
+// checker's written-kind).
+TEST_F(DeadConnectionTest, AKeptFileThisRunWroteKeepsItsWrittenHoldAtTheGoing) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  OpenAndRelease(f, O_RDWR);
+  ASSERT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  EndConnection(kConnection);
+  fs_->CheckDeadConnections();
+  EXPECT_TRUE(ctx_.dead_held.empty());
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
+  Forget(f, 1);
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(std::nullopt));
+}
+
+// A kept file keeps its held_inodes row whatever this run's opens do
+// (ReconcileHoldRow's `wanted`; formal/dcfs_atime.tla, LastHold), a failed
+// read-only CREATE of it included, which only a link made behind dcfs lets
+// the kernel send (an out-of-band change, unsupported but survived: row
+// F3013; here the reply cannot be built, its row corrupted as the hold is
+// written): the undo (GiveBackFailedOpen) ends this run's hold, and the row
+// stays, an open's with no copy, which the connection's late close needs.
+TEST_F(DeadConnectionTest, AFailedCreateOfAKeptFileLeavesItsRow) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  checker_->RecordViolations(true);  // The corrupt row, a finding.
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER corrupt AFTER INSERT ON "
+                       "held_inodes BEGIN UPDATE inodes SET atime_ns = "
+                       "2000000000 WHERE id = NEW.inode; END"),
+              IsOk());
+  Created c = Create(kRootInode, "g", O_RDONLY);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER corrupt"), IsOk());
+  RepairRows();
+  EXPECT_EQ(c.reply.error, -EEXIST);
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+  EXPECT_FALSE(ctx_.open_files->contains(f));
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EXPECT_EQ(ctx_.dead_held.size(), 1u);
+  EXPECT_TRUE(ctx_.dead_held.contains(f));
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
+}
+
+// While a file is in the written-file set its security.capability is not
+// recorded: a mapping's MADV_REMOVE removes it on the backing alone
+// (kernel_facts_mapping_test; formal/dcfs_atime.tla, CapFillable;
+// known_bugs/cap_filled_while_written). Its last FORGET lets it be.
+TEST_F(DirCacheFSTest, AWrittenFilesCapabilityIsNotRecordedUntilItsLastForget) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(
+      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0),
+      IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_EQ(Getxattr(f, "security.capability").error, 0);
+  EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+  Forget(f, 1);
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  EXPECT_EQ(Getxattr(f, "security.capability").error, 0);
+  EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
+              IsOkAndHolds(Optional(::testing::_)));
+}
+
+// Row F3014 (russ, 2026-12-22: "we should be optimizing on minimizing
+// spinups"): the last release of a written file reads its whole xattr set
+// through the shared descriptor, while the disk is up, and records it, the
+// capability absent included (a mapping can only remove it:
+// kernel_facts_mapping_test; formal/dcfs_atime.tla, ReleaseCap), so that
+// no later request for them reads the backing, before the kernel's last
+// FORGET or after; the FORGET, which may come when the disk sleeps, reads
+// no xattr.
+constexpr uint8_t kValueA[] = {'v', 'a'};
+constexpr uint8_t kValueB[] = {'v', 'b'};
+constexpr uint8_t kLongerValueA[] = {'l', 'o', 'n', 'g', 'e', 'r'};
+
+class ReleaseRecordsXattrsTest : public DirCacheFSTest {
+ protected:
+  // "f", with user.a and no capability, opened for writing and released.
+  InodeId WriteAndRelease();
+  // Its list, a present name, an absent one and the capability, each
+  // served with no backing call.
+  void ExpectXattrsFromTheCache(InodeId f);
+  // The kernel's last FORGET of `f` (in a batch if `batch`): it reads no
+  // xattr; then a lookup, and `f`'s attributes and xattrs served with no
+  // backing call.
+  void ForgetAndExpectFromTheCache(InodeId f, bool batch);
+};
+
+InodeId ReleaseRecordsXattrsTest::WriteAndRelease() {
+  WriteFile(Path("f"));
+  EXPECT_THAT(BackingSetxattr(Path("f"), "user.a", kValueA, 0), IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  EXPECT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  EXPECT_EQ(open.error, 0);
+  EXPECT_EQ(Release(f, fh).error, 0);
+  return f;
+}
+
+void ReleaseRecordsXattrsTest::ExpectXattrsFromTheCache(InodeId f) {
+  counter_.Reset();
+  Reply list = Listxattr(f, kRoomyXattrBuffer);
+  EXPECT_EQ(list.error, 0);
+  EXPECT_THAT(XattrNamesIn(list.payload), ElementsAre("user.a"));
+  Reply present = Getxattr(f, "user.a", kRoomyXattrBuffer);
+  EXPECT_EQ(present.error, 0);
+  EXPECT_EQ(present.payload, "va");
+  EXPECT_EQ(Getxattr(f, "user.absent").error, -ENODATA);
+  EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+  EXPECT_EQ(counter_.counts().backing_calls, 0);
+}
+
+void ReleaseRecordsXattrsTest::ForgetAndExpectFromTheCache(InodeId f,
+                                                           bool batch) {
+  Calls() = XattrCalls();
+  if (batch) {
+    BatchForget({{f, 1}});
+  } else {
+    Forget(f, 1);
+  }
+  EXPECT_THAT(Calls().listxattr, ::testing::IsEmpty());
+  EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
+  EXPECT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  ExpectXattrsFromTheCache(f);
+  counter_.Reset();
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  EXPECT_EQ(counter_.counts().backing_calls, 0);
+}
+
+TEST_F(ReleaseRecordsXattrsTest, FromTheLastReleaseOnNothingReadsTheBacking) {
+  InodeId f = WriteAndRelease();
+  ExpectXattrsFromTheCache(f);
+  ForgetAndExpectFromTheCache(f, /*batch=*/false);
+}
+
+TEST_F(ReleaseRecordsXattrsTest, AfterABatchForgetNothingReadsTheBacking) {
+  ForgetAndExpectFromTheCache(WriteAndRelease(), /*batch=*/true);
+}
+
+// Review F1 of F3014: the record is made once. A later last release (here
+// a reader's, while the written hold stands) finds the set recorded whole
+// (DirCacheFS::ReleasedXattrsWanted) and reads no xattr of the backing:
+// a reader's last close can come long after the disk was last used, when
+// a listxattr may have to read it (ext4's in-inode xattrs: the inode
+// table's buffer). Its one transaction is the release's own record of the
+// hold's end (FillReleasedAttrs), as for any held file's last release.
+TEST_F(ReleaseRecordsXattrsTest, ALaterLastReleaseReadsNoXattrs) {
+  InodeId f = WriteAndRelease();
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  Calls() = XattrCalls();
+  counter_.Reset();
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(Calls().listxattr, IsEmpty());
+  EXPECT_THAT(Calls().getxattr, IsEmpty());
+  EXPECT_EQ(counter_.counts().transactions, 1);
+  ExpectXattrsFromTheCache(f);
+}
+
+// A record that failed (here a trigger refuses the UPDATE that marks the
+// set complete) left the set unknown: the next last release reads it again
+// and records it. One read per release, each at an event (a RELEASE), never
+// a loop: a set that cannot be recorded is read once per last release.
+TEST_F(ReleaseRecordsXattrsTest, ALastReleaseAfterAFailedRecordReadsAgain) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", kValueA, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [rw, rw_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_complete BEFORE UPDATE OF "
+                       "xattrs_complete ON inodes BEGIN SELECT RAISE(FAIL, "
+                       "'refused'); END"),
+              IsOk());
+  ASSERT_EQ(Release(f, rw_fh).error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_complete"), IsOk());
+  ASSERT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  // A reader's: all but the capability, which only a writer's may record
+  // absent (MayRecordCapability).
+  auto [ro, ro_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  Calls() = XattrCalls();
+  ASSERT_EQ(Release(f, ro_fh).error, 0);
+  EXPECT_THAT(Calls().listxattr, Not(IsEmpty()));
+  counter_.Reset();
+  EXPECT_EQ(Getxattr(f, "user.a", kRoomyXattrBuffer).payload, "va");
+  EXPECT_EQ(Getxattr(f, "user.absent").error, -ENODATA);
+  EXPECT_EQ(counter_.counts().backing_calls, 0);
+  EXPECT_THAT(GetXattr(ctx_, f, kCapabilityXattr), IsOkAndHolds(std::nullopt));
+  // A writer's: the whole set.
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  auto [again, again_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(again.error, 0);
+  ASSERT_EQ(Release(f, again_fh).error, 0);
+  ExpectXattrsFromTheCache(f);
+}
+
+// A last release reads no xattr where it could record none: its statx
+// failed (no link count to go by), the file has no link left (its row goes
+// with this release: RetireRemoved), or its row is gone (invalidated while
+// open). Each is a written file whose set is not recorded (its writable
+// open's phase 1 forgot the capability), so only these guards keep the
+// read away.
+class ReleaseReadsNoXattrsTest : public DirCacheFSTest {
+ protected:
+  // "f" written this run and opened for writing, its writer still open.
+  InodeId OpenWriter(uint64_t &fh);
+  void ExpectReleaseReadsNoXattrs(InodeId f, uint64_t fh);
+};
+
+InodeId ReleaseReadsNoXattrsTest::OpenWriter(uint64_t &fh) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  EXPECT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, writer_fh] = Open(f, O_RDWR);
+  EXPECT_EQ(open.error, 0);
+  fh = writer_fh;
+  return f;
+}
+
+void ReleaseReadsNoXattrsTest::ExpectReleaseReadsNoXattrs(InodeId f,
+                                                          uint64_t fh) {
+  Calls() = XattrCalls();
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(Calls().listxattr, IsEmpty());
+  EXPECT_THAT(Calls().getxattr, IsEmpty());
+}
+
+TEST_F(ReleaseReadsNoXattrsTest, AReadersWhoseStatxFails) {
+  uint64_t rw_fh = 0;
+  InodeId f = OpenWriter(rw_fh);
+  auto [ro, ro_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  ASSERT_EQ(Release(f, rw_fh).error, 0);  // Not the last: reads nothing.
+  StatxFailure() = EIO;
+  ExpectReleaseReadsNoXattrs(f, ro_fh);
+  StatxFailure() = 0;
+}
+
+TEST_F(ReleaseReadsNoXattrsTest, AReadersOfAFileWithNoLinkLeft) {
+  uint64_t rw_fh = 0;
+  InodeId f = OpenWriter(rw_fh);
+  auto [ro, ro_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  ASSERT_EQ(Release(f, rw_fh).error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ExpectReleaseReadsNoXattrs(f, ro_fh);
+}
+
+TEST_F(ReleaseReadsNoXattrsTest, AWritersOfAFileWithNoLinkLeft) {
+  uint64_t rw_fh = 0;
+  InodeId f = OpenWriter(rw_fh);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ExpectReleaseReadsNoXattrs(f, rw_fh);
+}
+
+TEST_F(ReleaseReadsNoXattrsTest, AWritersWhoseRowIsGone) {
+  uint64_t rw_fh = 0;
+  InodeId f = OpenWriter(rw_fh);
+  ASSERT_THAT(InvalidateInode(ctx_, f), IsOk());
+  ExpectReleaseReadsNoXattrs(f, rw_fh);
+}
+
+// A capability present at the record stays unknown (a punch may remove
+// it), and later last releases read nothing for it: the record marks the
+// unknown its own (RecordXattrSet, xattrs.recorded), which tells it from a
+// mutation's. A read could learn only that a
+// punch removed it since, and the first request for it after the last
+// FORGET reads it anyway. A later writable open forgets it as any
+// mutation's phase 1 does (its write may remove it, and it is no longer
+// the record's), so the release after it reads the set again.
+TEST_F(DirCacheFSTest, APresentCapabilitysLaterReleasesReadNoXattrs) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", kValueA, 0), IsOk());
+  ASSERT_THAT(
+      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0),
+      IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [rw, rw_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  ASSERT_EQ(Release(f, rw_fh).error, 0);
+  ASSERT_THAT(GetXattr(ctx_, f, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+  for (int reader = 0; reader < 2; ++reader) {
+    SCOPED_TRACE(reader);
+    auto [ro, ro_fh] = Open(f, O_RDONLY);
+    ASSERT_EQ(ro.error, 0);
+    Calls() = XattrCalls();
+    ASSERT_EQ(Release(f, ro_fh).error, 0);
+    EXPECT_THAT(Calls().listxattr, IsEmpty());
+    EXPECT_THAT(Calls().getxattr, IsEmpty());
+  }
+  EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(GetXattr(ctx_, f, "user.a"),
+              IsOkAndHolds(Optional(::testing::_)));
+  auto [again, again_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(again.error, 0);
+  Calls() = XattrCalls();
+  ASSERT_EQ(Release(f, again_fh).error, 0);
+  EXPECT_THAT(Calls().listxattr, Not(IsEmpty()));
+}
+
+// A capability present at the last release stays unknown while the written
+// hold stands: a punch through a mapping removes it on the backing alone,
+// which its getxattr then shows; the other names are served all the same.
+TEST_F(DirCacheFSTest, APresentCapabilityAtTheLastReleaseIsNotRecorded) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", kValueA, 0), IsOk());
+  ASSERT_THAT(
+      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0),
+      IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(GetXattr(ctx_, f, "user.a"),
+              IsOkAndHolds(Optional(::testing::_)));
+  ASSERT_THAT(BackingRemovexattr(Path("f"), "security.capability"), IsOk());
+  EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+}
+
+// A file with no xattrs: its empty set is recorded, complete.
+TEST_F(DirCacheFSTest, ALastReleaseRecordsAnEmptyXattrSet) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  counter_.Reset();
+  Reply list = Listxattr(f);
+  EXPECT_EQ(list.error, 0);
+  EXPECT_EQ(XattrSizeIn(list), 0u);
+  EXPECT_EQ(counter_.counts().backing_calls, 0);
+}
+
+// A list that grows between its sizing and its read at the last release
+// (ERANGE; here a change behind dcfs's back, the hook's) records no set: it
+// stays unknown, the capability with it, for the next request to read, and
+// the release succeeds all the same.
+TEST_F(DirCacheFSTest, ALastReleaseWhoseXattrReadRacesLeavesTheSetUnknown) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", kValueA, 0), IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ListxattrSizedHook() = [&] {
+    EXPECT_THAT(BackingSetxattr(Path("f"), "user.b", kValueB, 0), IsOk());
+  };
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_FALSE(ListxattrSizedHook()) << "the release listed no xattrs";
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+}
+
+// A record that fails (here a trigger refuses the UPDATE that marks the set
+// complete) leaves the set as the writable open left it, unknown, and the
+// release succeeds all the same.
+TEST_F(DirCacheFSTest, ALastReleaseWhoseXattrRecordFailsLeavesTheSetUnknown) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_complete BEFORE UPDATE OF "
+                       "xattrs_complete ON inodes BEGIN SELECT RAISE(FAIL, "
+                       "'refused'); END"),
+              IsOk());
+  EXPECT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_complete"), IsOk());
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// The same race at a value's read (a value that grows between its sizing
+// and its read): the set stays unknown too.
+TEST_F(DirCacheFSTest, ALastReleaseWhoseValueReadRacesLeavesTheSetUnknown) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", kValueA, 0), IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  GetxattrSizedHook() = [&] {
+    EXPECT_THAT(BackingSetxattr(Path("f"), "user.a", kLongerValueA, 0), IsOk());
+  };
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_FALSE(GetxattrSizedHook()) << "the release read no value";
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// The same for a relinked object, a written file from the reinstatement of
+// its row on (ReinstateInode's written hold), before the settle or the
+// LINK's own NoteRowBack puts it in the written-file set: the probe's read
+// of its xattrs records no capability (RecordXattrs, MayBePunched), so a
+// punch through a mapping of it, which removes the capability on the
+// backing alone, leaves nothing stale to serve. Through a LINK that records
+// (`record_fails` false: RecordRelinked) and through a LOOKUP's resolve
+// after one that does not (RecordChild's UpsertInode).
+class RelinkCapabilityTest : public DirCacheFSTest {
+ protected:
+  void RelinkAndPunch(bool record_fails);
+};
+
+TEST_F(RelinkCapabilityTest, ALinksRecordLeavesTheCapabilityUnrecorded) {
+  RelinkAndPunch(/*record_fails=*/false);
+}
+
+TEST_F(RelinkCapabilityTest, AResolvesReinstatementLeavesItUnrecorded) {
+  RelinkAndPunch(/*record_fails=*/true);
+}
+
+void RelinkCapabilityTest::RelinkAndPunch(bool record_fails) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(
+      Setxattr(tmp.id, "security.capability",
+               std::string_view(reinterpret_cast<const char *>(kFileCapability),
+                                sizeof(kFileCapability)))
+          .error,
+      0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  if (record_fails) StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  if (record_fails) {
+    ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+    ASSERT_EQ(Lookup(kRootInode, "named").first.error, 0);
+  }
+  ASSERT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  ASSERT_TRUE(fs_->bookkeeping().IsWritten(tmp.id));
+  EXPECT_THAT(GetXattr(ctx_, tmp.id, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+  // A punch through a mapping removes it on the backing alone.
+  ASSERT_THAT(BackingRemovexattr(Path("named"), "security.capability"), IsOk());
+  EXPECT_EQ(Getxattr(tmp.id, "security.capability").error, -ENODATA);
+}
+
+// ... and the last writable release reads the capability back no more on
+// its own: its read of the whole set (ReleaseRecordsXattrsTest) is the
+// one xattr read, recorded in one transaction.
+TEST_F(DirCacheFSTest, AWritersLastReleaseReadsItsXattrsOnce) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  CountBackingCalls name_reads("XattrOf");
+  CountBackingCalls set_reads("XattrsOf");
+  observers_->Add(&name_reads);
+  observers_->Add(&set_reads);
+  counter_.Reset();
+  ASSERT_EQ(Release(f, fh).error, 0);
+  observers_->Remove(&name_reads);
+  observers_->Remove(&set_reads);
+  EXPECT_EQ(name_reads.count, 0);
+  EXPECT_EQ(set_reads.count, 1);
+  EXPECT_EQ(counter_.counts().transactions, 1);
+}
+
+// Nor does the last writer's release with a reader left read the
+// attributes: nothing would record them (formal/dcfs_atime.tla, HeldFill's
+// `kh` branch: a written file's attributes stay unknown to its last
+// FORGET), and only a last release's row-lifetime check uses that read.
+TEST_F(DirCacheFSTest, ALastWritersReleaseWithAReaderLeftReadsNothing) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [ro, ro_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  auto [rw, rw_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  CountBackingCalls statx("statx");
+  observers_->Add(&statx);
+  ASSERT_EQ(Release(f, rw_fh).error, 0);
+  observers_->Remove(&statx);
+  EXPECT_EQ(statx.count, 0);
+  EXPECT_EQ(Release(f, ro_fh).error, 0);
+}
+
+// F3056: a file written and closed before a crash of the daemon, whose
+// mutation row a sync point then cleared, is read again by the start, while
+// the disk is up, for its written hold alone (AddHeld): no later request is
+// the one that wakes the disk for it.
+TEST_F(DeadConnectionTest, ACrashsStartRereadsAClearedWrittenFile) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  OpenAndRelease(f, O_RDWR);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  ASSERT_THAT(Restart("boot"), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_TRUE(attr.valid);
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(std::nullopt));
+}
+
+// A start that trusts the last stop distrusts a written file it left held,
+// and nothing else: every other row is carried, and the start reads
+// nothing (formal/dcfs_steps.tla, StopKeepsF, WrittenClose, StartTrusts).
+TEST_F(DeadConnectionTest, ATrustingStartDistrustsAWrittenFileAlone) {
+  MakeOldFile();
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  OpenAndRelease(f, O_RDWR);
+  // A mapping's open of the backing file at the stop, gone by the start (the
+  // harness's DeadConnection list is empty).
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+  StartUntilRecovered start;
+  observers_->Add(&start);
+  StopAndStart("boot", {});
+  observers_->Remove(&start);
+  EXPECT_EQ(start.backing_calls, 0);
+  ASSERT_OK_AND_ASSIGN(CachedAttr file, GetAttr(ctx_, f));
+  EXPECT_FALSE(file.valid);
+  ASSERT_OK_AND_ASSIGN(CachedAttr other, GetAttr(ctx_, d));
+  EXPECT_TRUE(other.valid);
+  EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
+}
+
+// Row F3038: a stop ends the written hold of each file that no program can
+// store to any more itself, from the descriptor it holds
+// (DirCacheFS::EndHoldsNothingCanStoreTo; formal/dcfs_steps.tla,
+// StopEndsHold), and the next start has nothing to distrust of it. An open
+// of the backing file for writing stands for a mapping through the dead
+// mount, which keeps one.
+class StopEndsHoldsTest : public DeadConnectionTest {
+ protected:
+  // A running daemon of boot "boot" over SOURCE's mount kMountId, serving
+  // the files "f" and "g".
+  void StartRunning() {
+    MakeOldFile();
+    MakeOldFileAt(Path("g"));
+    ASSERT_NO_FATAL_FAILURE(Start());
+    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+    ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+    ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+    ASSERT_OK_AND_ASSIGN(f_, Id("f"));
+    ASSERT_OK_AND_ASSIGN(g_, Id("g"));
+  }
+
+  // The stop's DESTROY.
+  void Destroy() { ASSERT_EQ(Send(FUSE_DESTROY, 0, "").error, 0); }
+
+  // What a mapping's store does: the backing file changes with no request.
+  void StoreUnseen(std::string_view name) {
+    ASSERT_THAT(WriteStringToFile(Path(name), "stored with no request"),
+                IsOk());
+  }
+
+  // `id`'s row holds the backing's attributes, current.
+  void ExpectKnown(InodeId id, std::string_view name) {
+    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, id));
+    ASSERT_OK_AND_ASSIGN(struct stat backing,
+                         BackingFstatat(DirFd::Cwd(), Path(name)));
+    EXPECT_TRUE(attr.valid) << name;
+    EXPECT_EQ(attr.st.st_size, backing.st_size) << name;
+    EXPECT_THAT(attr.times,
+                Optional(Field(&StatxTimeSet::mtime,
+                               absl::TimeFromTimespec(backing.st_mtim))))
+        << name;
+  }
+
+  InodeId f_ = 0;
+  InodeId g_ = 0;
+};
+
+// Each file is asked about, then read by one statx, through its held
+// descriptor; one transaction records them. The store that came after the
+// last close is in what it records. The stop is clean, and the start after
+// it reads nothing.
+TEST_F(StopEndsHoldsTest, TheStopRecordsEachWrittenFile) {
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  OpenAndRelease(f_, O_RDWR);
+  OpenAndRelease(g_, O_RDWR);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());  // Their rows cleared.
+  StoreUnseen("f");
+  BackingCalls stop;
+  observers_->Add(&stop);
+  counter_.Reset();
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  EXPECT_EQ(counter_.counts().transactions, 1);
+  observers_->Remove(&stop);
+  EXPECT_THAT(stop.calls, ElementsAre("NoOpenFileLeft", "NoOpenFileLeft",
+                                      "StatFd", "StatFd"));
+  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(std::nullopt));
+  // A power loss may still take the store back: an unseen store's row.
+  EXPECT_THAT(DirtyReason(f_), IsOkAndHolds(Optional(std::string("store"))));
+
+  StartUntilRecovered start;
+  observers_->Add(&start);
+  ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
+  observers_->Remove(&start);
+  EXPECT_EQ(start.backing_calls, 0);
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(f_, "f"));
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(g_, "g"));
+}
+
+// A file something still has open for writing stays held, unread, and the
+// others are recorded all the same. The stop is clean; the next start
+// distrusts that file alone, once the writer has gone, and reads nothing.
+TEST_F(StopEndsHoldsTest, AFileAProgramCanStillStoreToStaysHeld) {
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  OpenAndRelease(f_, O_RDWR);
+  OpenAndRelease(g_, O_RDWR);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+  BackingCalls stop;
+  observers_->Add(&stop);
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  observers_->Remove(&stop);
+  EXPECT_THAT(stop.calls,
+              ElementsAre("NoOpenFileLeft", "NoOpenFileLeft", "StatFd"));
+  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
+  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(std::nullopt));
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+  StoreUnseen("f");
+  ASSERT_THAT(mapping.Close(), IsOk());
+
+  StartUntilRecovered start;
+  observers_->Add(&start);
+  ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
+  observers_->Remove(&start);
+  EXPECT_EQ(start.backing_calls, 0);
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f_));
+  EXPECT_FALSE(attr.valid);
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(g_, "g"));
+}
+
+// A written file still open here, a writer's and a reader's, is held for
+// its open, and never asked about: its RELEASE has not come, so a program
+// may have it open on the dead mount (without passthrough a mapping keeps
+// it so: kernel_facts_lease_test), or the abort dropped it. The writer's
+// keeps the stop from being clean.
+TEST_F(StopEndsHoldsTest, AWrittenFileStillOpenIsNotAskedAbout) {
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_EQ(Open(f_, O_RDWR).first.error, 0);
+  OpenAndRelease(g_, O_RDWR);
+  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
+  BackingCalls stop;
+  observers_->Add(&stop);
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  observers_->Remove(&stop);
+  EXPECT_THAT(stop.calls, IsEmpty());
+  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(false)));
+  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(true)));
+  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+}
+
+// A written file with no descriptor (past Options::max_held_fds) stays
+// held, for the next start to distrust: reading it by its handle could need
+// the disk.
+TEST_F(StopEndsHoldsTest, AFileWithNoDescriptorStaysHeld) {
+  options_.max_held_fds = 1;
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  OpenAndRelease(f_, O_RDWR);
+  OpenAndRelease(g_, O_RDWR);
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(true)));
+  ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
+  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(std::nullopt));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, g_));
+  EXPECT_FALSE(attr.valid);
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(f_, "f"));
+}
+
+// A record that cannot commit leaves the hold as it was, for the next
+// start's late close.
+TEST_F(StopEndsHoldsTest, AFailedRecordKeepsTheHold) {
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  OpenAndRelease(f_, O_RDWR);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse BEFORE DELETE ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse"), IsOk());
+  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
+}
+
+// The lease says nothing of a file on a stacking filesystem: overlayfs's
+// mmap puts its own lower or upper file in the mapping, so the file dcfs has
+// is not open while the mapping lives (kernel_facts_lease_test). So over one,
+// or where a layer's depth is not known, no file is asked about, and each
+// stays held.
+class StopOverLayersTest : public StopEndsHoldsTest {
+ protected:
+  void ExpectNothingIsAsked(StackDepth depth) {
+    options_.backing_stack_depth = depth;
+    ASSERT_NO_FATAL_FAILURE(StartRunning());
+    OpenAndRelease(f_, O_RDWR);
+    BackingCalls stop;
+    observers_->Add(&stop);
+    ASSERT_NO_FATAL_FAILURE(Destroy());
+    observers_->Remove(&stop);
+    EXPECT_THAT(stop.calls, IsEmpty());
+    EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
+  }
+};
+
+TEST_F(StopOverLayersTest, NothingIsAskedOverAStackingFilesystem) {
+  ExpectNothingIsAsked({.at_least = 1, .exact = true});
+}
+
+TEST_F(StopOverLayersTest, NothingIsAskedWhereTheDepthIsNotKnown) {
+  ExpectNothingIsAsked({.at_least = 0, .exact = false});
+}
+
+// How far the stop got when the daemon died.
+enum class StopReached { kNothing, kRecord, kCheckpoint, kCleanFlag };
+
+// A crash of the daemon after each commit of a stop, and a start on the same
+// boot, or on another (a power loss came with it).
+class StopCrashTest : public StopEndsHoldsTest {
+ protected:
+  void ExpectTheTruthAfter(StopReached reached, std::string_view boot);
+};
+
+// f was stored to after a sync point cleared its row, g too but its row is
+// its mutation's still, and h is as the sync point left it. At the probe's
+// end the start trusts no row that a power loss may have made wrong, and,
+// once the stop recorded h, does trust h's: it was written, synced and not
+// changed since, so nothing needs to read it (DirCacheFS::ReconcileWritten).
+// After the start's own read each file is what the backing has.
+void StopCrashTest::ExpectTheTruthAfter(StopReached reached,
+                                        std::string_view boot) {
+  MakeOldFileAt(Path("h"));
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_OK_AND_ASSIGN(InodeId h, Id("h"));
+  OpenAndRelease(f_, O_RDWR);
+  OpenAndRelease(h, O_RDWR);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  OpenAndRelease(g_, O_RDWR);
+  StoreUnseen("f");
+  StoreUnseen("g");
+  if (reached >= StopReached::kRecord) ASSERT_NO_FATAL_FAILURE(Destroy());
+  if (reached == StopReached::kCheckpoint) {
+    ASSERT_THAT(db_.Checkpoint(), IsOk());
+  }
+  if (reached == StopReached::kCleanFlag) ASSERT_THAT(FinishRun(ctx_), IsOk());
+
+  AttrsAtTheProbesEnd f_probed(f_);
+  AttrsAtTheProbesEnd g_probed(g_);
+  AttrsAtTheProbesEnd h_probed(h);
+  for (AttrsAtTheProbesEnd *probed : {&f_probed, &g_probed, &h_probed}) {
+    observers_->Add(probed);
+  }
+  ASSERT_THAT(Restart(boot), IsOk());
+  for (AttrsAtTheProbesEnd *probed : {&f_probed, &g_probed, &h_probed}) {
+    observers_->Remove(probed);
+  }
+  bool trusted = reached == StopReached::kCleanFlag && boot == "boot";
+  EXPECT_THAT(f_probed.valid, Optional(trusted));
+  EXPECT_THAT(g_probed.valid, Optional(trusted));
+  EXPECT_THAT(h_probed.valid, Optional(reached != StopReached::kNothing));
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(f_, "f"));
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(g_, "g"));
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(h, "h"));
+}
+
+TEST_F(StopCrashTest, BeforeTheStop) {
+  ExpectTheTruthAfter(StopReached::kNothing, "boot");
+}
+TEST_F(StopCrashTest, BeforeTheStopWithAPowerLoss) {
+  ExpectTheTruthAfter(StopReached::kNothing, "another boot");
+}
+TEST_F(StopCrashTest, AfterTheHoldsRecord) {
+  ExpectTheTruthAfter(StopReached::kRecord, "boot");
+}
+TEST_F(StopCrashTest, AfterTheHoldsRecordWithAPowerLoss) {
+  ExpectTheTruthAfter(StopReached::kRecord, "another boot");
+}
+TEST_F(StopCrashTest, AfterTheCheckpoint) {
+  ExpectTheTruthAfter(StopReached::kCheckpoint, "boot");
+}
+TEST_F(StopCrashTest, AfterTheCheckpointWithAPowerLoss) {
+  ExpectTheTruthAfter(StopReached::kCheckpoint, "another boot");
+}
+TEST_F(StopCrashTest, AfterTheCleanFlag) {
+  ExpectTheTruthAfter(StopReached::kCleanFlag, "boot");
+}
+TEST_F(StopCrashTest, AfterTheCleanFlagWithAPowerLoss) {
+  ExpectTheTruthAfter(StopReached::kCleanFlag, "another boot");
+}
+
+// Row F3020: a file's row kept for a dead connection drives no sync point,
+// since none clears it (ASyncPointKeepsAKeptFilesRow): a syncfs each expiry
+// for as long as the connection lives would keep the disk awake for
+// nothing. Once the connection has gone the row drives one, which clears it
+// (formal/dcfs_sync.tla, DrivesWhileKept; known_bugs/sync_kept_row_drives).
+TEST_F(DeadConnectionTest, AKeptFilesRowDrivesNoSyncPoint) {
+  constexpr int64_t kStart = 1'800'000'000;  // chosen: any time will do
+  absl::SimulatedClock clock(absl::FromUnixSeconds(kStart));
+  ctx_.clock = &clock;
+  ctx_.writeback = {.period = kExpiry, .expiry = kExpiry};
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ASSERT_THAT(Dirty(), Contains(f));
+  SyncfsCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
+  auto an_expiry_later = [&] {
+    clock.AdvanceTime(2 * kExpiry);
+    ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  };
+  ASSERT_NO_FATAL_FAILURE(an_expiry_later());
+  EXPECT_EQ(syncs.count, 0) << "the start's rows";
+  // One of this run's rows drives one, and what it leaves none.
+  ASSERT_EQ(Mkdir(kRootInode, "n").first.error, 0);
+  ASSERT_NO_FATAL_FAILURE(an_expiry_later());
+  EXPECT_EQ(syncs.count, 1) << "a mutation's row";
+  EXPECT_THAT(Dirty(), ElementsAre(f));
+  ASSERT_NO_FATAL_FAILURE(an_expiry_later());
+  EXPECT_EQ(syncs.count, 1) << "the kept row alone";
+
+  EndConnection(kConnection);
+  fs_->CheckDeadConnections();
+  ASSERT_NO_FATAL_FAILURE(an_expiry_later());
+  EXPECT_EQ(syncs.count, 2) << "the connection has gone";
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// The capability of a file open for writing is read from the backing once
+// if it has none: a mapping can only remove one, and the file's dirty row
+// covers what was read for as long as the file is open
+// (formal/dcfs_atime.tla, AbsentCapFillable).
+TEST_F(DirCacheFSTest, AnOpenWrittenFilesAbsentCapabilityIsReadOnce) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  BackingCalls calls;
+  observers_->Add(&calls);
+  EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+  EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+  observers_->Remove(&calls);
+  EXPECT_THAT(calls.calls, ElementsAre("XattrOf"));
+}
+
+// Not of one that is only mapped: what was read absent may be a punch no
+// sync point has covered, and nothing marks it for a power loss that brings
+// the capability back (known_bugs/absent_cap_filled_while_mapped).
+TEST_F(DirCacheFSTest, AMappedFilesAbsentCapabilityIsNotRecorded) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(
+      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0),
+      IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(BackingRemovexattr(Path("f"), "security.capability"), IsOk());
+  EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+  EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+}
+
+// Nor by a whole set, which says it absent by completeness: a listxattr's,
+// or a reader's last release's. A power loss brings the capability back, and
+// a start that then said ENODATA would be wrong for good. (The reader's
+// release records the access time of the file as it reads after the punch,
+// so the FORGET finds it unchanged: known_bugs/
+// reader_release_records_absent_cap.)
+class PunchUndoneTest : public DeadConnectionTest {
+ protected:
+  // "f", with a capability, opened for writing and closed, a sync point past
+  // that close.
+  void WriteAndSync();
+  // A punch through a mapping left of that open: it takes the capability, in
+  // memory only.
+  void Punch();
+  // The munmap and the last FORGET; a power loss, which undoes the punch; and
+  // a start after it, which must serve the capability.
+  void ForgetLosePowerAndExpectTheCapability();
+
+  InodeId f_ = 0;
+};
+
+void PunchUndoneTest::WriteAndSync() {
+  MakeOldFile();
+  ASSERT_THAT(
+      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0),
+      IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  f_ = static_cast<InodeId>(entry.nodeid);
+}
+
+void PunchUndoneTest::Punch() {
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), Not(Contains(f_)));
+  ASSERT_THAT(BackingRemovexattr(Path("f"), "security.capability"), IsOk());
+}
+
+void PunchUndoneTest::ForgetLosePowerAndExpectTheCapability() {
+  Forget(f_, 1);
+  ASSERT_THAT(
+      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0),
+      IsOk());
+  // The clean flag a power loss leaves, and another boot.
+  ASSERT_NO_FATAL_FAILURE(StopAndStart("another boot", {}));
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  EXPECT_EQ(Getxattr(f, "security.capability").error, 0);
+}
+
+TEST_F(PunchUndoneTest, AMappedFilesListingRecordsNoAbsentCapability) {
+  ASSERT_NO_FATAL_FAILURE(WriteAndSync());
+  auto [open, fh] = Open(f_, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f_, fh).error, 0);
+  ASSERT_NO_FATAL_FAILURE(Punch());
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f_), IsOk());
+  EXPECT_EQ(Listxattr(f_, kRoomyXattrBuffer).error, 0);
+  EXPECT_THAT(GetXattr(ctx_, f_, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+  EXPECT_NO_FATAL_FAILURE(ForgetLosePowerAndExpectTheCapability());
+}
+
+TEST_F(PunchUndoneTest, AReadersLastReleaseRecordsNoAbsentCapability) {
+  ASSERT_NO_FATAL_FAILURE(WriteAndSync());
+  auto [reader, reader_fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(reader.error, 0);
+  auto [writer, writer_fh] = Open(f_, O_RDWR);
+  ASSERT_EQ(writer.error, 0);
+  ASSERT_EQ(Release(f_, writer_fh).error, 0);
+  ASSERT_NO_FATAL_FAILURE(Punch());
+  // The set unknown again, for the reader's release to have one to read.
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f_), IsOk());
+  ASSERT_EQ(Release(f_, reader_fh).error, 0);
+  EXPECT_TRUE(XattrsRecordedWhole(ctx_, f_));
+  EXPECT_THAT(GetXattr(ctx_, f_, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+  EXPECT_NO_FATAL_FAILURE(ForgetLosePowerAndExpectTheCapability());
+}
+
+// The last writer's release records the set though a reader stays, so that
+// the reader's own, which may come long after the disk was last used
+// (tail -f of a log), reads none.
+TEST_F(ReleaseRecordsXattrsTest, TheLastWritersReleaseRecordsForAReaderLeft) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", kValueA, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [reader, reader_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(reader.error, 0);
+  auto [writer, writer_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(writer.error, 0);
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  ASSERT_EQ(Release(f, writer_fh).error, 0);
+  ExpectXattrsFromTheCache(f);
+  Calls() = XattrCalls();
+  ASSERT_EQ(Release(f, reader_fh).error, 0);
+  EXPECT_THAT(Calls().listxattr, IsEmpty());
+  ExpectXattrsFromTheCache(f);
+}
+
+// A REMOVEXATTR of the capability of an open written file records it absent
+// at its phase 3 (its own row covers it: CapabilityRecord::kPhase3).
+TEST_F(DirCacheFSTest, ARemovedCapabilityOfAWrittenFileIsRecordedAbsent) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(
+      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0),
+      IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  ASSERT_EQ(Removexattr(f, "security.capability").error, 0);
+  BackingCalls calls;
+  observers_->Add(&calls);
+  EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+  observers_->Remove(&calls);
+  EXPECT_THAT(calls.calls, IsEmpty());
+}
+
+// Context::dirty.any may be false over the rows of the files kept for a dead
+// connection (row F3020), and over no more: one row beside them is seen.
+TEST_F(DeadConnectionTest, ARowBesideAKeptFilesIsSeenWithTheFlagFalse) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  checker_->RecordViolations(true);
+  ASSERT_THAT(Dirty(), ElementsAre(f));
+  ASSERT_FALSE(ctx_.dirty.any);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(), IsEmpty());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0)"),
+              IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              Contains(HasSubstr("dirty-set: Context::dirty.any is false "
+                                 "but the dirty table has rows")));
+  ctx_.dirty.any = true;
+}
 
 }  // namespace
 }  // namespace dcfs

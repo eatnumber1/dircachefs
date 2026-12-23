@@ -21,6 +21,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
@@ -67,6 +68,8 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::Pair;
+using ::testing::UnorderedElementsAre;
 
 TEST(DestroyWithOpenFileTest, TheShutdownWithAWriterLeftIsNotClean) {
   std::string src = absl::StrCat(TestTmp(), "/destroy_open_src");
@@ -618,12 +621,12 @@ absl::Status IoctlSync(const std::string &path, const std::string &counters,
 // maps the backing file (fs/fuse/passthrough.c, fuse_passthrough_mmap's
 // backing_file_mmap, Linux v6.12 and v6.18), so the FUSE file's last
 // reference goes with the descriptor, and the mapping alone holds the dead
-// mount (kernel_facts_fusectl_test's kMapping). Only the writable open's
-// dirty row stands for it: after `sync` (a DCFS_IOC_SYNC after the close)
-// the start keeps nothing (`kept` false; a store through the mapping goes
-// unseen, row F3014); without it, the row the stop keeps makes the start
-// keep the file (`kept` true).
-void ExpectTheMapping(Stop stop, bool sync, bool kept, std::string_view tag) {
+// mount (kernel_facts_fusectl_test's kMapping). The file's written hold
+// (row F3014: its held_inodes row from the writable open to the kernel's
+// last FORGET) stands through `sync` (a DCFS_IOC_SYNC after the close) and
+// the stop, so the start keeps the file and a store through the mapping is
+// served.
+void ExpectTheMapping(Stop stop, bool sync, std::string_view tag) {
   ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = DeadWriterSpec(tag);
   std::string m = absl::StrCat(spec.source, "/m");
@@ -664,46 +667,222 @@ void ExpectTheMapping(Stop stop, bool sync, bool kept, std::string_view tag) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        DcfsMount::Start(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
-  EXPECT_EQ(absl::StrContains(log, absl::StrCat("1 ", kKept)), kept) << log;
+  EXPECT_TRUE(absl::StrContains(log, absl::StrCat("1 ", kKept))) << log;
   ASSERT_THAT(BackingFstatat(DirFd::Cwd(), served_m), IsOk());
   // Through the dead mount: a store with its msync.
   static_cast<char *>(mapping)[0] = 'M';
   ASSERT_THAT(syscalls::msync(mapping, length, MS_SYNC), IsOk());
   EXPECT_THAT(ReadFileToString(m), IsOkAndHolds("Mapped"));
-  if (kept) {
-    ASSERT_OK_AND_ASSIGN(struct stat backing, BackingFstatat(DirFd::Cwd(), m));
-    ASSERT_OK_AND_ASSIGN(struct stat served,
-                         BackingFstatat(DirFd::Cwd(), served_m));
-    EXPECT_EQ(served.st_mtim.tv_sec, backing.st_mtim.tv_sec);
-    EXPECT_EQ(served.st_mtim.tv_nsec, backing.st_mtim.tv_nsec);
-  }
+  ASSERT_OK_AND_ASSIGN(struct stat backing, BackingFstatat(DirFd::Cwd(), m));
+  ASSERT_OK_AND_ASSIGN(struct stat served,
+                       BackingFstatat(DirFd::Cwd(), served_m));
+  EXPECT_EQ(served.st_mtim.tv_sec, backing.st_mtim.tv_sec);
+  EXPECT_EQ(served.st_mtim.tv_nsec, backing.st_mtim.tv_nsec);
   std::move(unmap).Invoke();
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
-// A crash with no sync point after the close: the open's dirty row tells
-// the start, which keeps the file.
+// A crash with no sync point after the close.
 TEST(DeadWriterTest, AMappingIsKeptAfterACrash) {
-  ExpectTheMapping(Stop::kCrash, /*sync=*/false, /*kept=*/true, "map_crash");
+  ExpectTheMapping(Stop::kCrash, /*sync=*/false, "map_crash");
 }
 
-// A sync point between the close and the crash: not kept (row F3014).
-TEST(DeadWriterTest, AMappingSyncedBeforeACrashIsNotKept) {
-  ExpectTheMapping(Stop::kCrash, /*sync=*/true, /*kept=*/false,
-                   "map_sync_crash");
+// A sync point between the close and the crash
+// (known_bugs/mapping_only_unmarked).
+TEST(DeadWriterTest, AMappingSyncedBeforeACrashIsKept) {
+  ExpectTheMapping(Stop::kCrash, /*sync=*/true, "map_sync_crash");
 }
 
-// The SIGTERM stop makes no sync point, so the open's dirty row stays and
-// tells the start, which keeps the file, as after a crash.
+// The SIGTERM stop, which makes no sync point.
 TEST(DeadWriterTest, AMappingIsKeptAfterADestroy) {
-  ExpectTheMapping(Stop::kDestroy, /*sync=*/false, /*kept=*/true,
-                   "map_destroy");
+  ExpectTheMapping(Stop::kDestroy, /*sync=*/false, "map_destroy");
 }
 
-// Nor with a sync point before that stop (row F3014).
-TEST(DeadWriterTest, AMappingSyncedBeforeADestroyIsNotKept) {
-  ExpectTheMapping(Stop::kDestroy, /*sync=*/true, /*kept=*/false,
-                   "map_sync_destroy");
+// And a sync point before that stop.
+TEST(DeadWriterTest, AMappingSyncedBeforeADestroyIsKept) {
+  ExpectTheMapping(Stop::kDestroy, /*sync=*/true, "map_sync_destroy");
+}
+
+// chosen: room for "user.a", "security.capability" and their values
+constexpr size_t kXattrBuffer = 64;
+
+// `file`'s listxattr and getxattrs of user.a, user.absent and
+// security.capability (present if `capability`, else absent); with `stat`,
+// its stat first.
+absl::Status LookAt(const std::string &file, bool stat, bool capability) {
+  if (stat) RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), file).status());
+  std::array<char, kXattrBuffer> list{};
+  RETURN_IF_ERROR(BackingListxattr(file, list.data(), list.size()).status());
+  std::array<char, kXattrBuffer> value{};
+  RETURN_IF_ERROR(
+      BackingGetxattr(file, "user.a", value.data(), value.size()).status());
+  if (capability) {
+    RETURN_IF_ERROR(
+        BackingGetxattr(file, "security.capability", value.data(), value.size())
+            .status());
+  }
+  std::vector<std::string_view> absent = {"user.absent"};
+  if (!capability) absent.emplace_back("security.capability");
+  for (std::string_view name : absent) {
+    absl::StatusOr<size_t> none =
+        BackingGetxattr(file, name, value.data(), value.size());
+    if (StatusToErrno(none.status()) != ENODATA) {
+      return absl::InternalError(
+          absl::StrCat("getxattr ", name, " of ", file, ": ", none.status()));
+    }
+  }
+  return absl::OkStatus();
+}
+
+// LookAt of each of `files`, none with a capability.
+absl::Status LookAtEach(const std::vector<std::string> &files, bool stat) {
+  for (const std::string &file : files) {
+    RETURN_IF_ERROR(LookAt(file, stat, /*capability=*/false));
+  }
+  return absl::OkStatus();
+}
+
+// A reader's open and close of each of `files`, its RELEASEs waited for.
+absl::Status ReadOpenEach(const std::vector<std::string> &files,
+                          const DaemonCounters &daemon) {
+  for (const std::string &file : files) {
+    ASSIGN_OR_RETURN(FileDescriptor reader, syscalls::open(file, O_RDONLY));
+    RETURN_IF_ERROR(reader.Close());
+  }
+  return WaitForReleases(daemon);
+}
+
+// Within one run (row F3014; russ, 2026-12-22: "we should be optimizing on
+// minimizing spinups"): files written and closed. The first last release
+// records each file's whole xattr set, read once, so its xattr requests
+// read no xattr of the backing, before the kernel's last FORGET (a
+// drop_caches; QueuedForgetsRead) and after; the FORGET records the
+// attributes through the held descriptor, so a stat after it is served
+// too. "c", whose capability is present at its last release (opened for
+// writing, no write), keeps it unknown while a punch could remove it: its
+// listxattr and getxattr of it go to the backing until the FORGET (review
+// F1 and F3 of F3014; design.md, "mmap after close").
+TEST(WrittenFileTest, AfterItsLastCloseNothingReadsTheBacking) {
+  constexpr int kFiles = 4;  // chosen: a few files, each counted
+  MountSpec spec = DeadWriterSpec("forgotten");
+  ASSERT_THAT(Mkdir(spec.source), IsOk());
+  constexpr uint8_t kValue[] = {'v'};
+  for (int i = 0; i < kFiles; ++i) {
+    std::string file = absl::StrCat(spec.source, "/w", i);
+    ASSERT_THAT(WriteStringToFile(file, "old"), IsOk());
+    ASSERT_THAT(BackingSetxattr(file, "user.a", kValue, 0), IsOk());
+  }
+  std::string c = absl::StrCat(spec.source, "/c");
+  ASSERT_THAT(WriteStringToFile(c, "old"), IsOk());
+  ASSERT_THAT(BackingSetxattr(c, "user.a", kValue, 0), IsOk());
+  ASSERT_THAT(SetCapability(c), IsOk());
+  std::string counters = "/tmp/forgotten-counters";
+  ASSERT_THAT(CountInto(counters), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
+                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
+  DaemonCounters served{
+      .counters = counters, .mount = spec.mountpoint, .pid = pid};
+  std::vector<std::string> written;
+  for (int i = 0; i < kFiles; ++i) {
+    written.push_back(absl::StrCat(spec.mountpoint, "/w", i));
+    ASSERT_THAT(WriteStringToFile(written.back(), "new"), IsOk());
+  }
+  std::string served_c = absl::StrCat(spec.mountpoint, "/c");
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                         syscalls::open(served_c, O_RDWR));
+    ASSERT_THAT(writer.Close(), IsOk());
+  }
+  ASSERT_THAT(WaitForReleases(served), IsOk());
+  ASSERT_EQ(Capability(c), "cap") << "no write removed it";
+  // A reader's open and close of each written file, c's included, while
+  // the written hold stands: each last release finds the set recorded and
+  // reads none of it. Each file's transactions are the open's and the
+  // release's record (dcfs/transaction_counts.txt, open-for-reading and
+  // release-after-reading: one each); without review F1's fix each release
+  // read the set again (XattrsOf, one more backing call) and recorded it
+  // in a transaction of its own.
+  std::vector<std::string> all = written;
+  all.push_back(served_c);
+  int64_t opened = kFiles + 1;
+  ASSERT_OK_AND_ASSIGN(int64_t transactions, Counter(served, "transactions"));
+  absl::StatusOr<Costs> reread =
+      CostsOf(served, [&] { return ReadOpenEach(all, served); });
+  ASSERT_THAT(reread, IsOk());
+  EXPECT_THAT(
+      WithoutForgets(*reread),
+      UnorderedElementsAre(
+          Pair("request.GETATTR", opened), Pair("request.OPEN", opened),
+          Pair("request.FLUSH", opened), Pair("request.RELEASE", opened),
+          Pair(std::string(kBackingCalls), 6 * opened)))
+      << "a reader's open and close";
+  EXPECT_THAT(Counter(served, "transactions"),
+              IsOkAndHolds(transactions + (2 * opened)));
+  // Before the FORGET a written file's attributes have a zero timeout (a
+  // mapping may store unseen: design.md, "mmap after close"), so the
+  // kernel revalidates each path with a GETATTR, which dcfs answers with a
+  // statx of the descriptor it holds (in memory: idle_short_test): one
+  // backing call each, and nothing else.
+  absl::StatusOr<Costs> held =
+      CostsOf(served, [&] { return LookAtEach(written, /*stat=*/false); });
+  ASSERT_THAT(held, IsOk());
+  EXPECT_THAT(
+      WithoutForgets(*held),
+      UnorderedElementsAre(Pair("request.GETATTR", 2 * kFiles),
+                           Pair("request.LISTXATTR", kFiles),
+                           Pair("request.GETXATTR", 3 * kFiles),
+                           Pair(std::string(kBackingCalls), 2 * kFiles)))
+      << "before the last FORGET";
+  // c's: its GETATTRs as the others' (a statx of the held descriptor
+  // each); its listxattr refreshes the set by handle (open_by_handle_at,
+  // the identity check's statx and generation read, then XattrsOf: four
+  // backing calls), whose record keeps the capability unknown again; and
+  // its getxattr of security.capability is two GETXATTRs, a sizing and a
+  // read (the kernel's cap_inode_getsecurity reads it through
+  // vfs_getxattr_alloc: security/commoncap.c, fs/xattr.c; Linux v7.3-rc7),
+  // each resolved by handle (open_by_handle_at, statx, generation read,
+  // XattrOf: four), since the capability stays unknown while a punch could
+  // remove it; user.a and user.absent are served from the cache.
+  absl::StatusOr<Costs> held_c = CostsOf(served, [&] {
+    return LookAt(served_c, /*stat=*/false, /*capability=*/true);
+  });
+  ASSERT_THAT(held_c, IsOk());
+  EXPECT_THAT(WithoutForgets(*held_c),
+              UnorderedElementsAre(
+                  Pair("request.GETATTR", 2), Pair("request.LISTXATTR", 1),
+                  Pair("request.GETXATTR", 4),
+                  Pair(std::string(kBackingCalls), 2 + 4 + (2 * 4))))
+      << "c, before the last FORGET";
+  ASSERT_OK_AND_ASSIGN(int64_t nodes, LookupNodes(served));
+  ASSERT_THAT(DropCaches(spec.source), IsOk());
+  ASSERT_THAT(QueuedForgetsRead(served), IsOk());
+  ASSERT_THAT(LookupNodes(served), IsOkAndHolds(nodes - kFiles - 1))
+      << "each file forgotten";
+  absl::StatusOr<Costs> later =
+      CostsOf(served, [&] { return LookAtEach(written, /*stat=*/true); });
+  ASSERT_THAT(later, IsOk());
+  EXPECT_THAT(WithoutForgets(*later),
+              UnorderedElementsAre(Pair("request.LOOKUP", kFiles),
+                                   Pair("request.LISTXATTR", kFiles),
+                                   Pair("request.GETXATTR", 3 * kFiles)))
+      << "after the last FORGET";
+  // c's after its last FORGET: its stat's LOOKUP is served (the FORGET
+  // recorded its attributes); its listxattr refreshes the set by handle
+  // (four backing calls, as above) and records it whole, the capability
+  // present with it, since no mapping can punch it now; its four GETXATTRs
+  // are served.
+  absl::StatusOr<Costs> later_c = CostsOf(served, [&] {
+    return LookAt(served_c, /*stat=*/true, /*capability=*/true);
+  });
+  ASSERT_THAT(later_c, IsOk());
+  EXPECT_THAT(WithoutForgets(*later_c),
+              UnorderedElementsAre(Pair("request.LOOKUP", 1),
+                                   Pair("request.LISTXATTR", 1),
+                                   Pair("request.GETXATTR", 4),
+                                   Pair(std::string(kBackingCalls), 4)))
+      << "c, after the last FORGET";
+  EXPECT_THAT(daemon->Unmount(), IsOk());
 }
 
 // D1, the populate: after a crash the file's name is unknown (its row was

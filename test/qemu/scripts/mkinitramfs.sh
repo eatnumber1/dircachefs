@@ -325,7 +325,7 @@ else
       cp "$f" "$ROOT/sibylfs/$(basename "$f")"
       ;;
     *.sh) cp "$f" "$ROOT/tests/$(basename "$f")" ;;
-    */syscall_budgets.txt | */request_budgets.txt | */sync_point.golden | */fault_ace_mixed.expected_failures)
+    */syscall_budgets.txt | */request_budgets.txt | */*.golden | */fault_ace_mixed.expected_failures)
       cp "$f" "$ROOT/tests/$(basename "$f")"
       ;;
     esac

@@ -19,20 +19,24 @@ namespace dcfs {
 // DirCacheFS::written_: the inodes that had a writable open during a run and
 // whose last FORGET has not come, each with the O_PATH descriptor held from
 // its last close, if any (design.md, "mmap after close"; at most `max_held`
-// hold one: review M-1), and what its last writable release read of the
-// fields a store through a mapping changes (ReconcileWritten compares its
-// re-read with them). The entries and the count of those holding a
+// hold one: review M-1). The entries and the count of those holding a
 // descriptor are one thing: only Add, Hold, Take and Clear change either,
 // so that no caller can break it and no check counts them again.
 // Not thread-safe.
 class WrittenFiles {
  public:
-  // What a store through a MAP_SHARED mapping changes, as a statx reads
-  // them: the size (not past EOF, but the file may have been truncated or
-  // written before), the blocks it allocates, mtime and ctime.
+  // What a mapping may change of a file and a statx shows: its stores the
+  // size (not past EOF, but the file may have been truncated or written
+  // before), the blocks, mtime and ctime, and MADV_REMOVE's punch the set-id
+  // bits of the mode too (kernel_facts_mapping_test); and the access time,
+  // which the FORGET records with them, and which remap_file_pages(2) of a
+  // mapping moves after the close: it maps the file again (mm/mmap.c, and
+  // the file system's mmap calls file_accessed; row F3026).
   struct StoreFields {
+    uint16_t mode = 0;
     uint64_t size = 0;
     uint64_t blocks = 0;
+    struct statx_timestamp atime{};
     struct statx_timestamp mtime{};
     struct statx_timestamp ctime{};
 
@@ -66,15 +70,12 @@ class WrittenFiles {
   // Calls `each` with every entry and whether it holds a descriptor.
   void ForEach(absl::FunctionRef<void(int64_t, bool)> each) const;
 
-  // Gives `id` an entry that holds no descriptor, if it has none. Either
-  // way the entry has no released fields: a writable open is beginning, so
-  // what an earlier release read is not what the next one will.
+  // A writable open of `id`: gives it an entry that holds no descriptor, if
+  // it has none, and forgets what a release read of it (NoteReleased).
   void Add(int64_t id) { entries_[id].released.reset(); }
-  // Notes the fields `id`'s last writable release read. FailedPrecondition
-  // if `id` has no entry; nothing changes then.
-  absl::Status NoteReleased(int64_t id, const StoreFields &fields);
-  // The fields NoteReleased noted for `id` since its entry's last Add, if
-  // any.
+  // Notes what `id`'s last release read, if it has an entry.
+  void NoteReleased(int64_t id, const StoreFields &fields);
+  // What NoteReleased noted for `id` since its entry's last Add, if anything.
   std::optional<StoreFields> ReleasedOf(int64_t id) const;
   // Gives `id`'s entry `fd`. A caller that has not checked what it needs
   // (an entry that holds none, room under the cap: Contains, Holds,

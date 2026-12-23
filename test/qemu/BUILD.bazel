@@ -325,6 +325,7 @@ stripped(
         "guest/request_budgets.txt",
         "guest/syscall_budgets.txt",
         "guest/sync_point.golden",
+        "guest/syscall_traces_create.golden",
     ],
     outs = [name + ".cpio.gz"],
     testonly = 1,
@@ -4501,6 +4502,47 @@ cc_library(
     disks = [("vdb", fstype, "320M")],
     deps = [
         ":kernel_facts_lease_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
+# What a stop leaves of the files written in the run (rows F3014 and F3038):
+# recorded once no program can store to them, held while a mapping lives. Its
+# answer is the kernel's, so it runs on every kernel as the facts do.
+cc_library(
+    name = "stop_proof_lib",
+    testonly = 1,
+    srcs = ["guest/stop_proof_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":backing_probes",
+        "//dcfs/testonly:process",
+        ":daemon_costs",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+[kernel_facts_test(
+    name = "stop_proof_test_" + fstype,
+    size = "small",
+    srcs = [],
+    dcfs = True,
+    # testutil: the barriers wait on the daemon's counters file.
+    data = ["//tools:testutil"],
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":stop_proof_lib",
         "@googletest//:gtest_main",
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]

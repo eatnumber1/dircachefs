@@ -567,6 +567,32 @@ class DirCacheFS : private Bookkeeping {
   // backing layer. (Whether its attributes stay unknown is the cache's
   // MayStoreUnseen, which also covers a hold: unknown on read.)
   bool KernelMayWrite(InodeId id) const;
+  // Whether `id` is a written file whose written hold stands to the
+  // kernel's last FORGET (row F3014; formal/dcfs_atime.tla, FOpenW's
+  // WrittenHoldMark): in written_, or a removed record whose row a resolve
+  // gave back, written hold and all (ReinstateInode: a relinked object is
+  // a written file), while the settle that puts it in written_ has not
+  // come (RemovedIdentities::Reinstated: until a request's end, or later
+  // if SettleReinstated could not read the row).
+  bool IsWrittenFile(InodeId id) const;
+  // Whether `id`'s last release reads and records its xattr set (row F3014;
+  // formal/dcfs_atime.tla, ReleaseCap; ReadReleasedXattrs decides whether
+  // the read can learn anything): a written file (IsWrittenFile) that is
+  // no removed record. Not a relinked object whose settle has not come
+  // (review F2 of F3014): a mapping of a relinked object is in no model
+  // (dcfs_atime.tla's ASSUME), and its probe records no set either
+  // (RecordXattrs); reached when the settle cannot read the row (a failed
+  // cache read), until a later request's settle puts it in written_.
+  bool ReleasedXattrsWanted(InodeId id) const;
+  // The last writer's release, a reader left or not: reads written file
+  // `id`'s whole xattr set through `fd` and records it, while the disk is
+  // up, so that no xattr request after it reads the backing and its FORGET
+  // reads none (design.md, "mmap after close"; formal/dcfs_atime.tla,
+  // WriterCap), once (ReadReleasedXattrs reads only what it can learn).
+  // Before EndWriting, for MayRecordCapability. A record that fails leaves
+  // the set as it was, for a later release to read again: a reader's last
+  // one does so in its own record (FillReleasedAttrs).
+  void RecordReleasedXattrs(InodeId id, const FileDescriptor &fd);
   // The descriptor to read `id`'s attributes from while the cache's
   // MayStoreUnseen holds: the shared one while it is open, else the O_PATH
   // one written_ holds from its last close. None otherwise, or past the
@@ -656,16 +682,6 @@ class DirCacheFS : private Bookkeeping {
   // it, recorded in the cache only (TouchAtime). A failure is logged.
   void StampAtime(InodeId id);
 
-  // Phase 3 for the side-effect xattrs `names` of a mutation of `id` (see
-  // XattrsChangedBySetattr in dir_cache_fs.cc): RefreshXattr of
-  // each, through `fd` if given. A failure is logged at ERROR and leaves
-  // that name unknown (phase 1's state), never failing the op, whose
-  // backing change already happened. `op` names the caller in the log line.
-  void ResolveSideEffectXattrs(InodeId id,
-                               std::span<const std::string_view> names,
-                               absl::optional_ref<const FileDescriptor> fd,
-                               std::string_view op);
-
   // Registers a writable open of `id` (phase 1 of the write-through rule
   // for writes the kernel makes through the passthrough fd, which dcfs
   // never sees): adds it to open_for_write_ and marks its cached attributes
@@ -722,26 +738,19 @@ class DirCacheFS : private Bookkeeping {
   // cannot come before munmap (the mapping's backing file holds the dcfs
   // file's path). So an inode that had a writable open during this run
   // (written_) keeps its attributes unknown until then (MayStoreUnseen,
-  // formal/kcache.tla), and its last FORGET -- and DESTROY, since the kernel
-  // sends no FORGETs at unmount -- re-reads them through the descriptor
-  // held since its last close (a statx the kernel answers from the pinned
-  // inode: no disk read, so a sleeping backing disk stays asleep). If the
-  // row is current and matches, nothing happens: only a file whose open
-  // failed after BeginWriting gave it its entry, so that no write came.
-  // Otherwise the row is unknown since the open's phase 1. If the fields a
-  // store changes are what the last writable release read (written_'s
-  // StoreFields: nothing stored since), a fill through the descriptor
-  // records them. Otherwise they are recorded as a mutation records: a
-  // phase 1 (attributes unknown, durably dirty), then a refresh as a fill
-  // through the same descriptor;
-  // the dirty row keeps a power loss from keeping the new attributes while
-  // losing the stores, until a sync point's syncfs has covered them.
-  // Without a held descriptor (none could be opened, or the cap) it is
-  // the phase 1 alone, no I/O: the next access re-reads them. The inode
-  // leaves written_, and its descriptor is closed, either way. `ids` (each
-  // once; those not in written_ are skipped) are reconciled together: the
-  // ones that need a phase 1 share one (review M-1), so a FORGET batch or
-  // DESTROY costs one durable transaction, not one per file.
+  // formal/kcache.tla), and its last FORGET -- or DESTROY, once no open file
+  // of it is left (EndHoldsNothingCanStoreTo) -- re-reads them through the
+  // descriptor held since its last close (a statx the kernel answers from
+  // the pinned inode: no disk read, so a sleeping backing disk stays
+  // asleep), records them as a fill, and ends the written hold. Its dirty
+  // row, marked an unseen store's if a sync point cleared it since the open,
+  // keeps a power loss from keeping the new attributes while losing the
+  // stores, until a sync point's syncfs has covered them. Without a held
+  // descriptor (none could be opened, or the cap) nothing is read: the next
+  // access re-reads them. The inode leaves written_, and its descriptor is
+  // closed, either way. `ids` (each once; those not in written_ are
+  // skipped) are reconciled together, in one transaction, so a FORGET batch
+  // or DESTROY costs one, not one per file.
   void ReconcileWritten(std::span<const InodeId> ids);
 
   // The other end: the last writable open of `id` is going away (Release,
@@ -757,6 +766,17 @@ class DirCacheFS : private Bookkeeping {
   // WriterLeavesMarkCode). A failure is logged; the attributes stay
   // unknown either way.
   void KeepHolds();
+  // DESTROY's, after any stop (row F3038; formal/dcfs_steps.tla,
+  // StopEndsHold): ends the written hold of each file that no program can
+  // store to any more, as its last FORGET would, so that the next start has
+  // nothing to distrust. The connection is dead by now (main.cc), so no new
+  // open can come through dcfs; a file no open file of is left in the kernel
+  // (NoOpenFileLeft: a mapping has one) therefore stays as it is, and its
+  // statx, after that, is final. All of it reads memory only, through the
+  // descriptor held since before the last store: no request to the backing
+  // device, so no spin-up at the stop (russ, 2026-12-22). A file with no
+  // descriptor (past written_'s cap), or whose record fails, stays held.
+  void EndHoldsNothingCanStoreTo();
   // Makes `id`'s held_inodes row what its holds want (the rule is at the
   // definition): writes it, with no copy, or deletes it, or nothing.
   // Idempotent; called where the holds of `id` change. Keeps
@@ -918,12 +938,14 @@ class DirCacheFS : private Bookkeeping {
   // The last FORGET of `id` lets its removed record go, if it has one
   // (Forget, ForgetMulti); a `named` one gives the nodeid its row back
   // first (RecordNamedRemoved), so that an NFS handle of it still reaches
-  // the object, which has a name.
-  void ForgetRecord(InodeId id);
+  // the object, which has a name. `hold` is the row's (kNone at a last
+  // FORGET: ReinstatedHold).
+  void ForgetRecord(InodeId id, ReinstatedHold hold);
   // DESTROY's: the kernel lets go of every nodeid with no FORGET, so each
   // removed record goes as at its last one (ForgetRecord), in nodeid order
   // (EraseInOrder's), before FinishRun; the row it gives back stays dirty
-  // until a later sync point makes it, and its link, durable.
+  // until a later sync point makes it, and its link, durable, and keeps its
+  // written hold: a mapping may outlive the dead mount.
   void ForgetEveryRecord();
   // Step 23.9: LINK of removed object `src` (its record holds a
   // descriptor) as (newparent, newname): the backing filesystem's answer;
@@ -1252,13 +1274,14 @@ class DirCacheFS : private Bookkeeping {
   };
   RemovedRecords removed_;
   // ForgetRecord's for a `named` record: gives `id` its row back
-  // (RecordNamedRemoved) unless it has one; a failure is logged at ERROR.
-  void RecordNamedRow(InodeId id, const Removed &removed);
+  // (RecordNamedRemoved, with `hold`) unless it has one; a failure is
+  // logged at ERROR.
+  void RecordNamedRow(InodeId id, const Removed &removed, ReinstatedHold hold);
   // Removed object `id` has its row back (a link, a resolve's settle),
   // before its record goes: a written file again (written_), holding an
   // O_PATH descriptor of the record's object if there is room, so that
-  // its last FORGET reconciles it. (Its hold's row, if any, came with the
-  // row: cache::ReinstateInode.)
+  // its last FORGET reconciles it. (Its written hold came with the row:
+  // ReinstateInode.)
   void NoteRowBack(InodeId id, const Removed &removed);
 
   // The unnamed files Tmpfile made that no link has named yet (see

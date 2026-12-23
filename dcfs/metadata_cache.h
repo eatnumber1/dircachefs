@@ -546,15 +546,74 @@ absl::Status MarkAttrsUnknown(Context &ctx, InodeId id);
 // copy of its attributes if they are current (never a statx: on a cold
 // cache one would make the last release clean where the model marks it),
 // and its attributes unknown (formal/dcfs_atime.tla, OpenMarkCode).
-// HoldInode replaces a row left before; nothing if `id` has no inodes row.
-// MarkHeld: the row with no copy (WriterLeavesMarkCode), unless `id` has
-// one (its copy stays) or has no inodes row (nothing to hold a row for).
-// IsHeld: whether `id` has its held_inodes row.
+// HoldInode replaces a row left before, keeping its kind (a written hold
+// stays one); nothing if `id` has no inodes row.
 absl::Status HoldInode(Context &ctx, InodeId id);
+// MarkHeld: an open's hold: the row with no copy (WriterLeavesMarkCode),
+// unless `id` has one (its copy stays; a written hold becomes an open's:
+// DestroyWriting) or has no inodes row (nothing to hold a row for).
 absl::Status MarkHeld(
     Context &ctx, InodeId id,
     sqlite3::Durability durability = sqlite3::Durability::kNormal);
+// MarkWrittenHeld: a written hold (row F3014: schema.sql's
+// held_inodes.written), with no copy, likewise; in the caller's
+// transaction.
+absl::Status MarkWrittenHeld(Context &ctx, InodeId id);
+// IsHeld: whether `id` has its held_inodes row.
 absl::StatusOr<bool> IsHeld(Context &ctx, InodeId id);
+
+// The xattr a mapping's MADV_REMOVE removes on the backing alone (mm/
+// madvise.c:madvise_remove's vfs_fallocate; kernel_facts_mapping_test):
+// recorded while the file's written hold stands only as MayRecordCapability
+// says, and forgotten by an unseen store's recovery (RecoverDirty).
+inline constexpr std::string_view kCapabilityXattr = "security.capability";
+
+// What a record of a kCapabilityXattr read from the backing is part of.
+enum class CapabilityRecord {
+  kFill,    // a population: FillXattr, RecordXattrSet
+  kPhase3,  // a mutation's phase 3, whose own row covers what it records
+};
+
+// Whether a kCapabilityXattr read of `id`, `present` or absent, may be
+// recorded: every record of one asks this. Any may, unless MayBePunched(id).
+// Then a present one never: a punch may remove it unseen. An absent one may
+// be what a punch left that a power loss undoes, so only where a dirty row
+// that no sync point clears too early covers it: a mutation's own, or, in a
+// fill, that of a file open for writing. (Not any mutation's row: a sync
+// point whose syncfs began before the punch may clear it.)
+// formal/dcfs_atime.tla, CapFillable, AbsentCapFillable and Phase3Cap.
+bool MayRecordCapability(const Context &ctx, InodeId id, bool present,
+                         CapabilityRecord record);
+
+// Records `xattrs`, the whole set read of `id`, complete (ReplaceXattrs),
+// but the kCapabilityXattr as unknown where what was read of it, present or
+// absent, may not be recorded (MayRecordCapability): a mapping can change
+// no other xattr (kernel_facts_mapping_test). That unknown row is marked
+// the record's own (schema.sql's xattrs.recorded). Row F3014; ReleaseCap.
+// Unguarded, as ReplaceXattrs; in the caller's transaction.
+absl::Status RecordXattrSet(
+    Context &ctx, InodeId id,
+    std::span<const std::pair<std::string, std::string>> xattrs);
+
+// Whether `id`'s xattr set is recorded whole: complete, no name unknown
+// but a kCapabilityXattr RecordXattrSet left unknown (`recorded`). A read
+// of a written file could then learn only that a punch removed it, which
+// no record may say while it may be punched, so its last release reads
+// nothing (ReadReleasedXattrs). Every other write of the row clears the
+// mark (ForgetXattr, a recovery), which serves no request. False if `id`
+// has no row, or if the cache cannot be read: the release then reads the
+// set, and its record, which reads the cache too, says what is wrong.
+bool XattrsRecordedWhole(Context &ctx, InodeId id);
+
+// Whether a mapping may still punch a hole in `id` with no request, which
+// removes kCapabilityXattr on the backing alone: `id` is a written file,
+// whose written hold stands until the kernel's last FORGET: in the
+// written-file set (Context::written), or a removed record's object whose
+// row ReinstateInode gave back with its written hold and whose settle has
+// not put it there yet (RemovedIdentities::Reinstated).
+// formal/dcfs_atime.tla, CapFillable's `kh`;
+// known_bugs/cap_filled_while_written. DirCacheFS::IsWrittenFile asks this.
+bool MayBePunched(const Context &ctx, InodeId id);
 
 // `id`'s held_inodes row: nullopt if none; else the copy, as a CachedAttr
 // whose `valid` says whether there is one (only then do its attributes
@@ -565,6 +624,18 @@ absl::StatusOr<std::optional<CachedAttr>> HeldCopy(Context &ctx, InodeId id);
 // Ends `id`'s hold: deletes its held_inodes row, if any (EndHeld). In the
 // caller's transaction, the one that records the last release.
 absl::Status EndHold(Context &ctx, InodeId id);
+
+// Ends `id`'s written hold at the kernel's last FORGET, in the caller's
+// transaction, the one that records it (DirCacheFS::ReconcileWritten;
+// formal/dcfs_atime.tla, FilledAtForget): the row goes, unless `id` is kept
+// for a dead connection (Context::dead_held), whose late close needs it:
+// then it stays, an open's.
+absl::Status EndWrittenHold(Context &ctx, InodeId id);
+
+// Marks `id`'s dirty row an unseen store's (schema.sql's dirty.reason),
+// unless it is a mutation's; in the caller's transaction (the start's late
+// close of a written hold: LateClose).
+absl::Status MarkUnseenStore(Context &ctx, InodeId id);
 
 // Replaces `id`'s cached attributes with `stx` and marks them current. A
 // birth time `stx` does not report keeps the row's known one (the keep rule
@@ -687,13 +758,21 @@ absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name);
 // nodeid `id` and FUSE generation `fuse_gen` still held by the kernel) that
 // was linked into a name again: the backing identity `handle`, `stx` and
 // `backing_gen`, its attributes unknown and its row dirty for a mutation
-// (a relinked object is a written file: the definition says why). Inside
-// the caller's transaction (the caller links the name in it). A row
-// already there for `id` or for the same backing identity is a constraint
-// error.
+// (a relinked object is a written file: the definition says why), with its
+// written hold if `hold` is kWritten. Inside the caller's transaction (the
+// caller links the name in it). A row already there for `id` or for the
+// same backing identity is a constraint error.
+enum class ReinstatedHold {
+  // The kernel holds the nodeid, so a mapping of the object may store to
+  // it unseen until its last FORGET (row F3014): a written hold.
+  kWritten,
+  // The kernel's last FORGET of the nodeid came (no mapping of it is left:
+  // the kernel sends none while one stands), so no hold.
+  kNone,
+};
 absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
                             const FileHandle &handle, const struct statx &stx,
-                            uint64_t backing_gen);
+                            uint64_t backing_gen, ReinstatedHold hold);
 
 // --- Fills vs. concurrent mutations (audit-tristate F1) --------------------
 //
@@ -779,7 +858,7 @@ void EndWrites(Context &ctx, InodeId id);
 // UpdateAttr:
 absl::StatusOr<bool> FillAttr(Context &ctx, FillSnapshot snapshot, InodeId id,
                               const struct statx &stx);
-// ReplaceXattrs:
+// RecordXattrSet:
 absl::StatusOr<bool> FillXattrs(
     Context &ctx, FillSnapshot snapshot, InodeId id,
     std::span<const std::pair<std::string, std::string>> xattrs);
@@ -883,12 +962,6 @@ absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
 // last release must not find them unchanged. Dirty: id.
 absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
                                      const SideEffectXattrs &xattrs);
-// The FORGET reconciliation of written files (DirCacheFS::ReconcileWritten)
-// of several inodes at once: marks the attributes of each of `ids` unknown,
-// in one phase 1, skipping any whose row is gone (no failure for it).
-// Dirty: ids.
-absl::StatusOr<Mutation> BeginAttrChanges(Context &ctx,
-                                          std::span<const InodeId> ids);
 // Setxattr/Removexattr of `name` on `id`: ForgetXattr(name) (only that
 // name unknown) and marks the attributes unknown (the syscall bumps
 // ctime). Dirty: id.
@@ -924,6 +997,13 @@ absl::Status MarkAtimeDirty(Context &ctx, InodeId id);
 // advances before anything can record it current again (formal/
 // dcfs_atime.tla, HeldFillMarkCode: no touch while `dheld`).
 absl::Status MarkAtimeRow(Context &ctx, InodeId id);
+// A mutation's row that a sync point can clear is in the dirty table:
+// Context::dirty.any, and the oldest such row's time if there was none.
+void NoteMutationRow(Context &ctx);
+// Context::dirty.any and .atime for the table as it is, the rows' age
+// counting from now: after a change of Context::dead_held, whose rows are not
+// counted (row F3020).
+absl::Status RecountDirty(Context &ctx);
 // Advances the fill guards for `id` (as a mutation's end does): a fill or
 // a sync point whose snapshot came before cannot record it or clear its
 // row. DeadGone's (DirCacheFS::CheckDeadConnections).
@@ -1022,8 +1102,11 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
 // recovered. With `dead_open` (a FUSE connection of an earlier run
 // lives), first, in the same transaction, committed durably: every inode
 // with a held_inodes row gets a mutation's row, every regular file with a
-// mutation's row gets a held_inodes row, and no held_inodes row keeps a
-// copy (formal/dcfs_steps.tla, DeadOpenRow; known_bugs/dead_open_unmarked).
+// mutation's row gets a held_inodes row, and every held_inodes row is an
+// open's with no copy (formal/dcfs_steps.tla, DeadOpenRow;
+// known_bugs/dead_open_unmarked, dead_open_keeps_written_kind). An unseen
+// store's row (schema.sql's dirty.reason) forgets the attributes and
+// kCapabilityXattr, an access time's the attributes alone.
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open = false);
 
 // The start that trusts the dirty set the last run left (StartRun: a clean
@@ -1041,14 +1124,20 @@ absl::StatusOr<int64_t> CarryDirty(Context &ctx);
 // makes the next start recover more.
 absl::Status UncarryDirty(Context &ctx);
 
-// The inodes with a held_inodes row, in inode order: at the start, the
-// holds the last run left (a crash, or a stop with files still open),
-// for the late close (StartRun).
-absl::StatusOr<std::vector<InodeId>> ListHeld(Context &ctx);
+// A held_inodes row: its inode, and whether it is a written hold.
+struct HeldRow {
+  InodeId id = 0;
+  bool written = false;
+};
 
-// The inodes with both a held_inodes row and a mutation's dirty row, in
-// inode order: a writer's hold the stop leaves, which makes it unclean
-// (FinishRun).
+// The held_inodes rows, in inode order: at the start, the holds the last
+// run left (a crash, a stop with files still open, or a file written and
+// not yet forgotten by the kernel), for the late close (StartRun).
+absl::StatusOr<std::vector<HeldRow>> ListHeld(Context &ctx);
+
+// The inodes with both an open's held_inodes row (not a written hold) and
+// a mutation's dirty row, in inode order: a writer's hold the stop leaves,
+// which makes it unclean (FinishRun; formal/dcfs_steps.tla, StopKeepsF).
 absl::StatusOr<std::vector<InodeId>> ListHeldMutationRows(Context &ctx);
 
 // Every unknown name in a directory whose listing is otherwise complete, by

@@ -104,6 +104,7 @@
 //test/qemu:kernel_facts_lib
 //test/qemu:kernel_facts_lease_lib
 //test/qemu:kernel_facts_mapping_lib
+//test/qemu:stop_proof_lib
 //test/qemu:removed_test_lib
 //test/qemu:scsi_disks_test_bin
 //test/qemu:setid_diff_lib_chown

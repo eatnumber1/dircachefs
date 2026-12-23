@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Rows F3014 and F3038 on a real mount: what a stop leaves of the files
+// written in the run. Each that no program can store to any more it records
+// from the descriptor it holds (NoOpenFileLeft in dcfs/backing.h), and the
+// next start and the stat after it read nothing of it; one that a mapping
+// can still store to stays held, and the next start distrusts it. On each
+// tested kernel (kernel_facts_lease_test has the facts), over ext4, xfs and
+// btrfs. (The device's requests in these stops are counted by the spin-up
+// ratchet, guest/spinup_ratchet_test.cc.)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
+#include <sys/sysmacros.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "dcfs/testonly/process.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
+using ::testing::Pair;
+using ::testing::UnorderedElementsAre;
+
+// chosen: a few files, each counted.
+constexpr int kFiles = 4;
+
+// What the daemon logs at a stop that recorded every file written in the run,
+// w0 to w3 and m, and at one that left m held (DirCacheFS::
+// EndHoldsNothingCanStoreTo), and at a start that keeps files for a dead
+// connection (DirCacheFS::KeepForDeadConnections).
+constexpr std::string_view kAllRecorded = "shutdown: recorded 5 of 5 files";
+constexpr std::string_view kOneHeld = "shutdown: recorded 4 of 5 files";
+constexpr std::string_view kKept =
+    "FUSE connection(s) of earlier runs of this cache live on";
+
+size_t PageSize() { return static_cast<size_t>(sysconf(_SC_PAGESIZE)); }
+
+// A served tree with the files w0 to w3 and m, the counters of the daemon
+// that serves it, and the backing's paths.
+class StopProofTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    std::string tag =
+        ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    spec_ = {.source = absl::StrCat(TestTmp(), "/", tag, "_src"),
+             .mountpoint = absl::StrCat(TestTmp(), "/", tag, "_mnt"),
+             .cache_db = absl::StrCat("/cache/", tag, ".db"),
+             .flags = {"stderrthreshold=0"}};
+    ASSERT_THAT(Mkdir(spec_.source), IsOk());
+    ASSERT_THAT(Mkdir(spec_.mountpoint), IsOk());
+    for (int i = 0; i < kFiles; ++i) {
+      ASSERT_THAT(WriteStringToFile(Backing(absl::StrCat("w", i)), "old"),
+                  IsOk());
+    }
+    ASSERT_THAT(WriteStringToFile(Backing("m"), "mapped"), IsOk());
+  }
+
+  std::string Backing(std::string_view name) const {
+    return absl::StrCat(spec_.source, "/", name);
+  }
+  std::string Served(std::string_view name) const {
+    return absl::StrCat(spec_.mountpoint, "/", name);
+  }
+
+  // Starts a daemon, counting into a file of its own.
+  void StartDaemon() {
+    counters_.counters = absl::StrCat(TestTmp(), "/counters", ++starts_);
+    ASSERT_THAT(CountInto(counters_.counters), IsOk());
+    ASSERT_OK_AND_ASSIGN(daemon_, DcfsMount::Start(spec_));
+    ASSERT_OK_AND_ASSIGN(counters_.pid, daemon_->Running());
+    counters_.mount = spec_.mountpoint;
+  }
+
+  // Writes and closes each of w0 to w3, the daemon's RELEASEs waited for.
+  void WriteTheFiles() {
+    for (int i = 0; i < kFiles; ++i) {
+      ASSERT_THAT(WriteStringToFile(Served(absl::StrCat("w", i)), "new"),
+                  IsOk());
+    }
+    ASSERT_THAT(WaitForReleases(counters_), IsOk());
+  }
+
+  // Maps m through the mount for writing and closes it; the mapping goes at
+  // `mapping_`'s end, or by Unmap.
+  void MapAndClose() {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         syscalls::open(Served("m"), O_RDWR));
+    ASSERT_OK_AND_ASSIGN(
+        mapping_, syscalls::mmap(nullptr, PageSize(), PROT_READ | PROT_WRITE,
+                                 MAP_SHARED, fd, 0));
+    ASSERT_THAT(fd.Close(), IsOk());
+    ASSERT_THAT(WaitForReleases(counters_), IsOk());
+  }
+  // A store through it, written back so that the backing's times are final.
+  void StoreThroughTheMapping(char c) {
+    static_cast<char *>(mapping_)[0] = c;
+    ASSERT_THAT(syscalls::msync(mapping_, PageSize(), MS_SYNC), IsOk());
+  }
+  void Unmap() {
+    if (void *mapping = std::exchange(mapping_, nullptr); mapping != nullptr) {
+      ASSERT_THAT(syscalls::munmap(mapping, PageSize()), IsOk());
+    }
+  }
+
+  // Every served file's size and mtime are the backing's.
+  void ExpectServedAsBacked() {
+    for (const std::string &name : names_) {
+      ASSERT_OK_AND_ASSIGN(struct stat served, syscalls::stat(Served(name)));
+      ASSERT_OK_AND_ASSIGN(struct stat backing, syscalls::stat(Backing(name)));
+      EXPECT_EQ(served.st_size, backing.st_size) << name;
+      EXPECT_EQ(served.st_mtim.tv_sec, backing.st_mtim.tv_sec) << name;
+      EXPECT_EQ(served.st_mtim.tv_nsec, backing.st_mtim.tv_nsec) << name;
+    }
+  }
+
+  // The first stat of each of `names` costs the daemon a LOOKUP and no
+  // backing call.
+  void ExpectTheStatsReadNothing(const std::vector<std::string> &names) {
+    absl::StatusOr<Costs> stats = CostsOf(counters_, [&]() -> absl::Status {
+      for (const std::string &name : names) {
+        RETURN_IF_ERROR(syscalls::stat(Served(name)).status());
+      }
+      return absl::OkStatus();
+    });
+    ASSERT_THAT(stats, IsOk());
+    EXPECT_THAT(WithoutForgets(*stats),
+                UnorderedElementsAre(Pair("request.LOOKUP", names.size())));
+  }
+
+  // The daemon has ended by itself, orderly, and logged `said`.
+  void ExpectItStopped(std::string_view said) {
+    ASSERT_OK_AND_ASSIGN(int wait_status, daemon_->Reap());
+    EXPECT_TRUE(WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0)
+        << "wait status " << wait_status;
+    ASSERT_OK_AND_ASSIGN(std::string log, daemon_->Log());
+    EXPECT_THAT(log, HasSubstr(said));
+    EXPECT_THAT(log, HasSubstr("shutdown: clean"));
+  }
+
+  void TearDown() override {
+    Unmap();
+    if (daemon_ != nullptr && daemon_->Running().ok()) {
+      EXPECT_THAT(daemon_->Unmount(), IsOk());
+    }
+  }
+
+  const std::vector<std::string> names_ = {"w0", "w1", "w2", "w3", "m"};
+  MountSpec spec_;
+  DaemonCounters counters_;
+  std::unique_ptr<DcfsMount> daemon_;
+  void *mapping_ = nullptr;
+  int starts_ = 0;
+};
+
+// The common case: files written and closed, one of them stored to through a
+// mapping after its close, the mapping gone; a plain umount. The stop records
+// each, so the start and each file's first stat make no backing call, and
+// the store after the last close is served.
+TEST_F(StopProofTest, AfterAPlainUmountNoStatReadsTheBacking) {
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(WriteTheFiles());
+  ASSERT_NO_FATAL_FAILURE(MapAndClose());
+  ASSERT_NO_FATAL_FAILURE(StoreThroughTheMapping('M'));
+  ASSERT_NO_FATAL_FAILURE(Unmap());
+  ASSERT_THAT(daemon_->Unmount(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string log, daemon_->Log());
+  EXPECT_THAT(log, HasSubstr(kAllRecorded));
+
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(ExpectTheStatsReadNothing(names_));
+  ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+}
+
+// The connection aborted through fusectl while a mapping lives: the stop
+// leaves the mapped file held (formal/known_bugs/stop_ends_live_holds). The
+// start finds the dead connection, and a store through the mapping after it
+// is served.
+TEST_F(StopProofTest, AMappingThatOutlivesTheStopKeepsItsFileHeld) {
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(WriteTheFiles());
+  ASSERT_NO_FATAL_FAILURE(MapAndClose());
+  ASSERT_OK_AND_ASSIGN(struct stat root, syscalls::stat(spec_.mountpoint));
+  std::string fusectl = absl::StrCat(TestTmp(), "/fusectl");
+  ASSERT_THAT(Mkdir(fusectl), IsOk());
+  ASSERT_THAT(BackingMount("fusectl", fusectl, "fusectl", 0, nullptr), IsOk());
+  absl::Cleanup unmount_fusectl = [&fusectl] {
+    EXPECT_THAT(BackingUmount2(fusectl, 0), IsOk());
+  };
+  ASSERT_THAT(
+      WriteStringToFile(
+          absl::StrCat(fusectl, "/", minor(root.st_dev), "/abort"), "1"),
+      IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectItStopped(kOneHeld));
+  ASSERT_THAT(BackingUmount2(spec_.mountpoint, MNT_DETACH), IsOk());
+
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_OK_AND_ASSIGN(std::string log, daemon_->Log());
+  EXPECT_THAT(log, HasSubstr(absl::StrCat("1 ", kKept)));
+  ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+  ASSERT_NO_FATAL_FAILURE(StoreThroughTheMapping('A'));
+  ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+}
+
+// A lazy unmount with a mapping alive ends nothing yet: the daemon serves on
+// until the mapping's munmap takes the superblock, and only then stops,
+// with what was stored meanwhile in its records.
+TEST_F(StopProofTest, ALazyUnmountsStopComesWithTheMappingsEnd) {
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(WriteTheFiles());
+  ASSERT_NO_FATAL_FAILURE(MapAndClose());
+  ASSERT_THAT(BackingUmount2(spec_.mountpoint, MNT_DETACH), IsOk());
+  ASSERT_THAT(daemon_->Alive(), IsOk());
+  ASSERT_NO_FATAL_FAILURE(StoreThroughTheMapping('L'));
+  ASSERT_NO_FATAL_FAILURE(Unmap());
+  ASSERT_NO_FATAL_FAILURE(ExpectItStopped(kAllRecorded));
+
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(ExpectTheStatsReadNothing(names_));
+  ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+}
+
+// A SIGTERM leaves the mount there, dead. The stop records the files that no
+// mapping is left of, so the start after the umount reads nothing of them,
+// and distrusts the mapped one alone: what the mapping stored after the stop
+// is served.
+TEST_F(StopProofTest, ASignalsStopLeavesOnlyTheMappedFileHeld) {
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(WriteTheFiles());
+  ASSERT_NO_FATAL_FAILURE(MapAndClose());
+  ASSERT_THAT(RunCommand({"/bin/kill", "-TERM", absl::StrCat(counters_.pid)}),
+              IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectItStopped(kOneHeld));
+  ASSERT_NO_FATAL_FAILURE(StoreThroughTheMapping('S'));
+  ASSERT_NO_FATAL_FAILURE(Unmap());
+  ASSERT_THAT(BackingUmount2(spec_.mountpoint, 0), IsOk());
+
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(ExpectTheStatsReadNothing({"w0", "w1", "w2", "w3"}));
+  ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+}
+
+// `umount -f`, as systemd-shutdown's last pass unmounts, aborts the
+// connection before it unmounts (fs/fuse/inode.c:fuse_umount_begin), so the
+// daemon may stop while the superblock is still there: the stop is orderly,
+// and as no mapping is left it records every file all the same.
+TEST_F(StopProofTest, AfterAForcedUmountNoStatReadsTheBacking) {
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(WriteTheFiles());
+  ASSERT_NO_FATAL_FAILURE(MapAndClose());
+  ASSERT_NO_FATAL_FAILURE(Unmap());
+  ASSERT_THAT(BackingUmount2(spec_.mountpoint, MNT_FORCE), IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectItStopped(kAllRecorded));
+
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(ExpectTheStatsReadNothing(names_));
+  ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+}
+
+// Over an overlayfs a mapping is not seen by the question the stop asks
+// (kernel_facts_lease_test), so the stop asks nothing and every written file
+// stays held: what the mapping stored after it is served.
+TEST_F(StopProofTest, OverAnOverlayfsEveryWrittenFileStaysHeld) {
+  std::string base = spec_.source;
+  ASSERT_OK_AND_ASSIGN(spec_.source, Overlay(TestTmp(), "overlaid", base));
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(WriteTheFiles());
+  ASSERT_NO_FATAL_FAILURE(MapAndClose());
+  ASSERT_THAT(RunCommand({"/bin/kill", "-TERM", absl::StrCat(counters_.pid)}),
+              IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectItStopped("shutdown: recorded 0 of 5 files"));
+  ASSERT_NO_FATAL_FAILURE(StoreThroughTheMapping('O'));
+  ASSERT_NO_FATAL_FAILURE(Unmap());
+  ASSERT_THAT(BackingUmount2(spec_.mountpoint, 0), IsOk());
+
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+  ASSERT_THAT(daemon_->Unmount(), IsOk());
+  EXPECT_THAT(BackingUmount2(spec_.source, 0), IsOk());
+}
+
+}  // namespace
+}  // namespace dcfs

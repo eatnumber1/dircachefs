@@ -17,18 +17,34 @@ namespace dcfs {
 
 WrittenFiles::StoreFields WrittenFiles::StoreFields::Of(
     const struct statx &stx) {
-  return {.size = stx.stx_size,
+  return {.mode = stx.stx_mode,
+          .size = stx.stx_size,
           .blocks = stx.stx_blocks,
+          .atime = stx.stx_atime,
           .mtime = stx.stx_mtime,
           .ctime = stx.stx_ctime};
 }
 
 bool operator==(const WrittenFiles::StoreFields &a,
                 const WrittenFiles::StoreFields &b) {
-  return a.size == b.size && a.blocks == b.blocks &&
+  return a.mode == b.mode && a.size == b.size && a.blocks == b.blocks &&
+         a.atime.tv_sec == b.atime.tv_sec &&
+         a.atime.tv_nsec == b.atime.tv_nsec &&
          a.mtime.tv_sec == b.mtime.tv_sec &&
          a.mtime.tv_nsec == b.mtime.tv_nsec &&
          a.ctime.tv_sec == b.ctime.tv_sec && a.ctime.tv_nsec == b.ctime.tv_nsec;
+}
+
+void WrittenFiles::NoteReleased(int64_t id, const StoreFields &fields) {
+  auto entry = entries_.find(id);
+  if (entry != entries_.end()) entry->second.released = fields;
+}
+
+std::optional<WrittenFiles::StoreFields> WrittenFiles::ReleasedOf(
+    int64_t id) const {
+  auto entry = entries_.find(id);
+  if (entry == entries_.end()) return std::nullopt;
+  return entry->second.released;
 }
 
 bool WrittenFiles::Holds(int64_t id) const {
@@ -45,23 +61,6 @@ absl::optional_ref<const FileDescriptor> WrittenFiles::HeldOf(
 
 void WrittenFiles::ForEach(absl::FunctionRef<void(int64_t, bool)> each) const {
   for (const auto &[id, entry] : entries_) each(id, entry.fd.has_value());
-}
-
-absl::Status WrittenFiles::NoteReleased(int64_t id, const StoreFields &fields) {
-  auto entry = entries_.find(id);
-  if (entry == entries_.end()) {
-    return FailedPreconditionErrorBuilder()
-           << "WrittenFiles::NoteReleased: inode " << id << " has no entry";
-  }
-  entry->second.released = fields;
-  return absl::OkStatus();
-}
-
-std::optional<WrittenFiles::StoreFields> WrittenFiles::ReleasedOf(
-    int64_t id) const {
-  auto entry = entries_.find(id);
-  if (entry == entries_.end()) return std::nullopt;
-  return entry->second.released;
 }
 
 absl::Status WrittenFiles::Hold(int64_t id, FileDescriptor fd) {
