@@ -31,6 +31,9 @@ behind dcfs's back, for today's identity and Phase 14's: see
 A fifth, `durability.tla`, gives the cache database's durability a clock:
 how old a cache commit a power loss can take away, given when sync points
 make the cache durable: see [The durability model](#the-durability-model).
+One more, `writeback.tla`, puts the kernel's writeback and the disk beside
+dcfs's sync points: see
+[The writeback model](#the-writeback-model).
 
 A sixth, `instance.tla`, splits a crash's release of the daemon's locks into
 one step per lock, in any order, and checks what the umount helper's wait for
@@ -78,11 +81,12 @@ Contents:
 20. [The lifetime model](#the-lifetime-model)
 21. [The identity model](#the-identity-model)
 22. [The durability model](#the-durability-model)
-23. [The cache filesystem's WAL](#the-cache-filesystems-wal)
-24. [The instance model](#the-instance-model)
-25. [The pinned subvolume roots model](#the-pinned-subvolume-roots-model)
-26. [The kernel cache model](#the-kernel-cache-model)
-27. [The flight-recorder model](README-flight-recorder.md)
+23. [The writeback model](#the-writeback-model)
+24. [The cache filesystem's WAL](#the-cache-filesystems-wal)
+25. [The instance model](#the-instance-model)
+26. [The pinned subvolume roots model](#the-pinned-subvolume-roots-model)
+27. [The kernel cache model](#the-kernel-cache-model)
+28. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -1081,7 +1085,9 @@ cover btrfs's. `MC_sync_ext4_a_keep_born.cfg`, `MC_sync_ext4_a_fsync_born.cfg`
 and `MC_sync_btrfs_c_keep_born.cfg` check born-dirty create with the
 arms.
 
-**The kernel's writeback clock (step 25.28f).** `"aged"` needs it
+**The kernel's writeback clock (step 25.28f).** ([The writeback
+model](#the-writeback-model) has the write, the commit and a failure of
+either apart, for every object.) `"aged"` needs it
 (`WritebackClock`). A write or setattr of F (`FSSys`, `FCSys`) makes F's change
 `young` (`fm.young`); `KernelWriteback`, a step of the kernel's and not of dcfs,
 persists F's attributes (its size and data with them) and ends `young`. It
@@ -4626,6 +4632,185 @@ bazel test //formal:durability_test //formal:known_bug_durability_never_checkpoi
            //formal:premise_lost_only_since_sync_test \
            //formal:limitation_durability_idle_test
 ```
+
+## The writeback model
+
+`writeback.tla` (row F3061) puts the kernel beside dcfs's sync points:
+the flusher, the filesystem's own commit, a failure of either, other
+programs, the holders of a file and the disk are actors of their own. It
+came from russ (2026-12-23: "Make sure the formal model properly covers
+the behavior for all possible phases of the two timers of dcfs's and the
+kernel's writeback. Also make sure that the kernel's high-water mark
+early-writeback is covered too"; "and also the model in covering those
+should reason about disk spinups"), and it decides what may replace the
+sync point's `syncfs`
+(`docs/plan/notes/sync-timer-design-2026-12-23.md`, step 2). It is ahead
+of the code, which runs `syncfs`.
+
+There is no clock, so every phase of one timer against another is an
+interleaving, and safety rests on none. A change is not kept as a value
+but as how far it has got: in memory (`"dirty"`), written with its size
+in no transaction yet (`"wrote"`), in the filesystem's transaction
+(`"trans"`) or durable (`"clean"`). That is all a clean row can be wrong
+about, and it makes the state space finite with no bound on changes,
+points or kernel steps. The items are D's and E's entries and attributes,
+a new F's name in D (`N`), F's metadata (`M`), F's size and blocks (`S`)
+and ext4's test write (`P`). dcfs caches no contents, so a row stands for
+none.
+
+| Action | What it does |
+|---|---|
+| `KWrite` | the flusher writes one dirty item, whatever its age: the high-water mark's background writeback, or an expired inode's; on a `lazytime` mount also times held back in memory |
+| `KSizes` | with `SizeLate` (btrfs), a written file's size joins a transaction, a step after its pages' writeback |
+| `KCommit` | the filesystem commits any part of its transaction |
+| `KCommitFails`, `KNotices` | a commit's I/O fails, at any moment; ext4 notices only when a journal handle next starts |
+| `KWriteFails`, `OtherSync` | a file's data is not written; another program's sync call is told of a failure in dcfs's place |
+| `Store`, `LastClose`, `Forget`, `DeadEnd`, `DeadGone` | what changes a file with no request, and its end (row F3025) |
+| `Phase1`, `Syscall`, `Phase3` | a mutation of dcfs's, the kernel's steps between them |
+| `FlightStart`, `FlightEnds` | a change of an object outside the model, under way while a point runs (`Overlap`) |
+| `SyncBegin`, `SyncStep`, `Clear`, `Durable` | a sync point, one step for each backing call |
+| `Dies`, `Starts`, `PowerLoss` | the daemon's crash and start, and a power loss, at any moment |
+| `KEvict`, `DiskIdle` | the kernel drops an inode from memory; the disk goes idle, at any moment (`disk.tla`, which `spinup.tla` shares) |
+
+**The filesystems.** `"generic"` is any Linux filesystem: `fsync(2)`
+makes a file's data and attributes durable and a directory's entries,
+`syncfs(2)` everything. One premise more: an entry made durable brings its
+object, no older than its create (`BornWithName`, which `ForceKinds` in
+`dcfs_base.tla` takes too). Nothing else covers anything, in no order, and
+a failure shows only as an error returned (russ, 2026-12-23: a fourth,
+generic one, "even if we have to have a few more spinups in the generic
+case"). The other three are that filesystem with more promises, which the
+module's header lists where each is used; what their calls answer after a
+failure is from `docs/plan/notes/fsync-without-spinups-2026-12-23.md` and
+the measurements of `24.8-remembering-a-failed-sync.md`.
+
+| Filesystem | The scheme (`Scheme = "new"`) | When rows go |
+|---|---|---|
+| generic | an `fsync` of each object with a row (russ, 2026-12-23: "For syncing, I think we can still do fsync") | when each succeeds |
+| ext4 | each written file's data waited for (`sync_file_range`), then one `fsync` of the root | when a later change of dcfs's that must start a journal handle succeeds (`Proofs`), if it began after that `fsync` returned |
+| xfs | as generic, then the shutdown signal | when both succeed |
+| btrfs | an `fsync` of each written file, then `START_SYNC` and `WAIT_SYNC` | when all succeed |
+
+A program's own sync (`Asked`) is one `syncfs` on every filesystem (on
+ext4 it proves no more than the root's `fsync`: the rows wait for the same
+proof). On generic and xfs a new object's row goes with its directory's
+`fsync`, and a change of it since needs the object's own (`own`). A
+symlink, a FIFO, a socket and a device node have none (`~Openable`): the
+row of one that was changed after its create stays until a program's sync
+(`limitations/writeback_unsyncable_row`), at the cost of a re-read after a
+crash. ext4's and btrfs's commits cover it.
+
+On each, a row of a file made while stores may come with no request has
+the written bit (`UnseenMark`, row F3025), and on a `lazytime` mount a
+written file gets its own `fsync` (`WrittenStep`): nothing else writes
+times the kernel holds back. An access-time row is the same case there (a
+time in memory alone) and gets the same; the model has no reads.
+A row its point would keep whatever it did (a file open for writing, or
+kept for a dead connection) gets no step and drives no point
+(`Clearable`).
+
+Safety: `ClearedMeansSynced` (no state of the cache a power loss may
+leave has a row clean while a part of its object is not durable, but for
+a file whose hold says it is unknown), `CrashSafe` (what the recovered
+cache knows is what the backing kept, whatever that is),
+`UnseenIsUnknown`, `UnseenHasBit` and `DirtyBeforeChange`. Distinct
+states, each run on remote on 2026-12-23:
+
+| Configuration | Distinct states | Time |
+|---|---|---|
+| `MC_writeback_generic.cfg` | 563,647 | 10 s |
+| `MC_writeback_generic_unsyncable.cfg` (F a symlink, a FIFO, a socket or a device node) | 27,343 | 2 s |
+| `MC_writeback_generic_syncfs.cfg` (today's scheme, for comparison) | 277,775 | 5 s |
+| `MC_writeback_ext4.cfg` | 758,283 | 10 s |
+| `MC_writeback_xfs.cfg` | 389,192 | 6 s |
+| `MC_writeback_xfs_unsyncable.cfg` | 33,292 | 1 s |
+| `MC_writeback_btrfs.cfg` | 518,919 | 7 s |
+| `MC_writeback_ext4_lazytime.cfg` | 1,023,870 | 20 s |
+| `MC_writeback_xfs_lazytime.cfg` | 511,136 | 7 s |
+| `MC_writeback_btrfs_lazytime.cfg` | 708,897 | 12 s |
+| `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 4,731 | 2 s |
+| `MC_writeback_ext4_data_error.cfg` (a file's data may fail to be written) | 1,603,892 | 17 s |
+
+**Why `dcfs.tla` needs no kernel step.** A kernel step that succeeds only
+takes away states a power loss may leave; every property quantifies over
+all of them, and no step of dcfs's reads how far a change has got. So a
+behaviour with such steps breaks a safety property only if the same
+behaviour without them does, and `BCrash` (what a power loss may keep) is
+enough. That is not so for a step that fails, since what a later call
+answers depends on it, nor for spin-ups, since a call's I/O depends on
+what is left to write. Hence this model.
+
+**Every phase is explored, not only allowed.** For each of the four
+filesystems a witness (`MC_writeback_reach_FS_PHASE.cfg`, expected
+violated) reaches: the kernel's write of a file as young as can be, not
+committed, before the point (`early_write`); a commit that leaves a dirty
+file behind (`commit_without_write`); the kernel's write between two
+calls of one point (`write_in_point`); a commit between the last call and
+`ClearDirty` (`commit_before_clear`); a failed commit between two points
+(`failed_between`); a point before any kernel step (`point_first`) and
+after all (`point_last`).
+
+**Known bugs** (`known_bugs/writeback_*`, each `ClearedMeansSynced`): the
+plans that were written down first, and what only one phase catches.
+
+| Variant | What it does | The counterexample |
+|---|---|---|
+| `clears_at_fsync` | ext4: the rows go at the root's `fsync`'s 0 | the journal's own commit fails with nothing running; the `fsync` finds no transaction |
+| `chmod_proves` | ext4: a chmod is taken as the proof | the same, then a chmod, which returns 0 the first time |
+| `old_proof` | ext4: a change that began before the `fsync` returned is taken as the proof | its handle starts, then the commit fails |
+| `signal_before`, `signal_before_ext4` | 24.8's order: the signal read before the `fsync`s | the signal, the failed commit, a directory's `fsync` returning 0 |
+| `dir_covers_file` | xfs: a directory's `fsync` covers a file's row (the log is one order) | the file's size is logged at its writeback, after the directory's last change |
+| `dir_covers_unsyncable` | generic: the same for a symlink changed since its create | a chown after the create's directory entry |
+| `name_without_object` | without the premise `BornWithName` | a create and its directory's `fsync`: the name is durable, the object not |
+| `wait_alone` | btrfs: only `WAIT_SYNC` is looked at | a failed commit; it returns 0 for a transaction already past |
+| `commit_before_size` | btrfs: `sync_file_range`, then the commit | the pages' writeback has ended and the size has joined no transaction |
+| `commit_before_size_ext4` | not ext4: its scheme, if sizes came as late there | the root's `fsync` before the size is in a transaction |
+| `lazytime_no_fsync` | ext4 with `lazytime`: no `fsync` of a written file | an overwrite in place changes times in memory alone |
+| `unseen_no_bit`, `unseen_no_bit_btrfs` | row F3025: no written bit on a row made while a mapping may store | a row cleared, marked again by a chmod, and cleared by the root's `fsync` (the commit) with a store's size in memory |
+| `trusts_expiry` | a row goes because the expiry has passed | a point before the kernel has written |
+| `trusts_write` | a row goes once the kernel has written its object | a point after the write and before the commit |
+
+**What no scheme gives** (`limitations/writeback_*`, `ClearedMeansSynced`):
+`generic_untold`, a filesystem that fails and tells no call (ext4's idle
+abort is one, known only by its journal); `no_journal`, ext4 mounted
+without one, where no later change is a proof; `data_error`, a file's data
+that could not be written on xfs or btrfs, so that its size never reaches
+the disk: its `fsync` says so once and then returns 0. `syncfs_idle_abort`
+is today's code on ext4: another program's `syncfs` is told of the abort
+and dcfs's returns 0. A failed write of a block to its final place, after
+the commit that logged it, is not modelled: no `fsync` tells it, `syncfs`
+once.
+
+**Spin-ups.** With `Disk` each step does the I/O its state asks for, with
+its cause. Two questions.
+
+*Does a point wake a sleeping disk once the kernel has written and
+committed everything?* (`PointWhen = "settled"`, at once after an early
+high-water write or hours later: the same states.) Not on ext4 and btrfs,
+whatever the rows (`MC_writeback_spin_ext4.cfg`, `spin_btrfs`), nor on xfs
+for directories (`spin_xfs_dirs`), if dcfs holds a descriptor of each
+object with a row (`HoldsDirs`). What does, each a counterexample by its
+cause:
+
+| Configuration (`limitations/`) | Cause |
+|---|---|
+| `writeback_spin_xfs_file` | xfs: a file's own `fsync` sends a cache flush |
+| `writeback_spin_lazytime_file` | ext4 with `lazytime`: the same |
+| `writeback_spin_dropped_inode` | no descriptor held: an inode dropped from memory is read back |
+| `writeback_spin_test_write` | ext4: 24.8's test write, whose transaction the journal commits |
+| `writeback_spin_syncfs` | ext4: today's `syncfs` flushes |
+| `writeback_spin_generic` | generic: any `fsync` may flush |
+
+*Does a point that comes before the kernel has finished make more
+spin-ups than the kernel makes alone?* No on ext4 and btrfs: a create costs
+at most two (the change's own read, the commit) and a file opened and
+stored to once at most four, with points at any moment
+(`count_FS_create`, `count_FS_store`) as with none (`count_baseline`
+shows the four). On xfs a file's flush comes on top
+(`limitations/writeback_count_xfs_chmod`: three for one chmod, where the
+kernel makes two). All of this lets the disk idle at any moment, which is
+right for a point at a request, hours after the change. With the timer it
+is a clock's question.
 
 ## Application sync calls
 

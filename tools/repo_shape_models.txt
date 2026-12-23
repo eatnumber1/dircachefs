@@ -55,6 +55,8 @@ gap: dcfs_subvol_pins | formal/subvol_pins.tla models the pins of subvolume root
 # formal/atime_matrix.tla, a module of its own, models the access-time
 # designs against the backing mount's options with the same kernel actions;
 # it models no code of dcfs/ (it compares designs), so it has no row.
+dcfs_writeback | dcfs | formal/writeback.tla | -
+gap: dcfs_writeback | formal/writeback.tla puts the kernel's writeback, commits and failures beside a sync point that runs no syncfs, which the code does not have yet (row F3061), and dcfs sees none of the kernel's steps; checked by TLC against its known bugs, limitations and a reach witness for each phase
 dcfs_spinup | dcfs | formal/spinup.tla | -
 gap: dcfs_spinup | formal/spinup.tla adds the device's idle timeout, the kernel's evictions, writeback and page-cache reads, which happen in the kernel and the drive and which dcfs emits no event for, so no *Trace.tla can replay them; checked by TLC against four known bugs and five limitation witnesses
 

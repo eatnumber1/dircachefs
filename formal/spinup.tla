@@ -13,7 +13,7 @@
 (* and filemap_read call file_accessed, and atime_needs_update with        *)
 (* relatime_need_update decides whether that stamps.                       *)
 (***************************************************************************)
-EXTENDS MC
+EXTENDS MC, disk
 
 CONSTANTS
     AtimeMode,             \* the backing mount's: "noatime", "relatime"
@@ -39,11 +39,9 @@ ASSUME /\ AtimeMode \in {"noatime", "relatime", "strictatime"}
        /\ ~Interrupts /\ ENames = {}
        /\ ~WritebackClock
 
+\* (disk.tla: `dev`, `spinups`, and `causes`, here "read" by dcfs,
+\* "content": the kernel's read of F's pages, "barrier", "writeback".)
 VARIABLES
-    dev,        \* the backing disk: "spun" or "idle"
-    spinups,    \* ghost: spin-ups so far (at most SatMax)
-    causes,     \* ghost: what spun it up ("read" by dcfs, "content": the
-                \* kernel's read of F's pages, "barrier", "writeback")
     kc,         \* the kernel's caches: the KItems it holds
     kdirty,     \* the kernel holds writes of the backing not written back
     fresh,      \* relatime: "D", "F" whose access time needs no update
@@ -56,9 +54,6 @@ VARIABLES
 devVars == <<dev, spinups, causes, kc, kdirty, fresh, owed, postReads,
              lossSeen>>
 varsS == <<vars, devVars>>
-
-SatMax == 4
-Sat(n) == IF n >= SatMax THEN SatMax ELSE n
 
 \* To turn a step or a rule off or on from a configuration (FRead <- Off,
 \* ...; MC.tla has On).
@@ -183,13 +178,10 @@ ReadKinds == {"lookup", "readdir", "readdirplus", "getattr", "fgetattr"}
 Spin(reads, barrier, cause, counted) ==
     LET io == barrier \/ reads \ kc # {}
     IN /\ kc' = kc \cup reads
-       /\ dev' = IF io THEN "spun" ELSE dev
-       /\ IF io /\ dev = "idle"
-          THEN /\ spinups' = Sat(spinups + 1)
-               /\ causes' = causes \cup {cause}
-               /\ postReads' = IF counted /\ lossSeen /\ cause = "read"
-                               THEN Sat(postReads + 1) ELSE postReads
-          ELSE UNCHANGED <<spinups, causes, postReads>>
+       /\ DiskIO(io, cause)
+       /\ postReads' = IF /\ io /\ dev = "idle" /\ counted /\ lossSeen
+                          /\ cause = "read"
+                       THEN Sat(postReads + 1) ELSE postReads
 
 \* The rows reads after a power loss may have to read again: those the
 \* crash left dirty, which the recovery must re-check, and those it left
@@ -239,9 +231,8 @@ DevPowerLoss ==
 
 \* The disk's idle timer runs out.
 IdleTimeout ==
-    /\ dev = "spun" /\ dev' = "idle"
-    /\ UNCHANGED <<vars, spinups, causes, kc, kdirty, fresh, owed, postReads,
-                   lossSeen>>
+    /\ DiskIdles
+    /\ UNCHANGED <<vars, kc, kdirty, fresh, owed, postReads, lossSeen>>
 
 \* The kernel drops its caches, between requests; an inode dcfs holds open
 \* stays.
@@ -252,7 +243,11 @@ Evict ==
     /\ UNCHANGED <<vars, dev, spinups, causes, kdirty, fresh, owed, postReads,
                    lossSeen>>
 
-\* The kernel writes back what is dirty in its memory.
+\* The kernel writes back what is dirty in its memory. (One step for the
+\* write and the filesystem's commit, which writeback.tla has apart: here
+\* a sync point's syncfs counts as I/O whatever they left, `syncfs` in
+\* DevFollows, and the properties ask whether a writeback wakes the disk,
+\* not how often.)
 KWriteback ==
     /\ kdirty /\ kdirty' = FALSE
     /\ Spin({}, TRUE, "writeback", FALSE)

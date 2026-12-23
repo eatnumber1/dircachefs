@@ -1731,7 +1731,9 @@ tlc_test(
 ]
 
 # The backing disk's spin-ups (spinup.tla; README.md, "Spin-ups").
-SPINUP = MODEL + ["spinup.tla"]
+SPINUP_MODULES = MODEL + ["disk.tla"]
+
+SPINUP = SPINUP_MODULES + ["spinup.tla"]
 
 # What holds: each configuration's property (MC_spinup_<name>.cfg).
 [
@@ -1742,7 +1744,7 @@ SPINUP = MODEL + ["spinup.tla"]
         timeout = "moderate",
         config = "MC_spinup_%s.cfg" % config,
         spec = "spinup.tla",
-        srcs = MODEL,
+        srcs = SPINUP_MODULES,
     )
     for config in [
         "meta",  # NoSpinup: cached metadata requests under noatime
@@ -1762,7 +1764,7 @@ tlc_test(
     config = "MC_spinup_meta_reach.cfg",
     expect_violation = "Invariant ColdMixUnreached is violated",
     spec = "spinup.tla",
-    srcs = MODEL,
+    srcs = SPINUP_MODULES,
 )
 
 # The access-time designs in each cell of the backing mount's options
@@ -1811,7 +1813,7 @@ SPINUP_CHOICES = {
         config = "MC_spinup_choice_%s.cfg" % choice,
         expect_violation = violation,
         spec = "spinup.tla",
-        srcs = MODEL,
+        srcs = SPINUP_MODULES,
     )
     for choice, (violation, size) in SPINUP_CHOICES.items()
 ]
@@ -2178,6 +2180,164 @@ tlc_test(
     for limitation, invariant in [
         ("durability_zero_period", "BoundAtRequestEnd"),
         ("durability_missed_change", "NoEarlySyncfs"),
+    ]
+]
+
+# The kernel's writeback beside dcfs's sync points (writeback.tla;
+# README.md, "The writeback model", row F3061): every phase of the two
+# against each other, for the fsync plan of each filesystem. Distinct states
+# and seconds with 16 workers on remote are in the README's table.
+WRITEBACK = ["disk.tla"]
+
+[
+    tlc_test(
+        name = "writeback_%s_test" % config,
+        resources = "default",
+        size = "medium",
+        timeout = "long",
+        config = "MC_writeback_%s.cfg" % config,
+        spec = "writeback.tla",
+        srcs = WRITEBACK,
+        workers = LONG_WORKERS,
+    )
+    for config in [
+        "generic",
+        "generic_syncfs",
+        "generic_unsyncable",
+        "xfs_unsyncable",
+        "ext4",
+        "xfs",
+        "btrfs",
+        "ext4_lazytime",
+        "xfs_lazytime",
+        "btrfs_lazytime",
+        "ext4_data_error",
+    ]
+]
+
+[
+    tlc_test(
+        name = "writeback_%s_test" % config,
+        resources = "small",
+        size = "small",
+        timeout = "moderate",
+        config = "MC_writeback_%s.cfg" % config,
+        spec = "writeback.tla",
+        srcs = WRITEBACK,
+    )
+    for config in [
+        "ext4_overlap",
+        "spin_ext4",
+        "spin_btrfs",
+        "spin_xfs_dirs",
+        "count_ext4_create",
+        "count_ext4_store",
+        "count_btrfs_create",
+        "count_btrfs_store",
+    ]
+]
+
+# What the count configurations compare with: the kernel alone.
+tlc_test(
+    name = "writeback_count_baseline_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_writeback_count_baseline.cfg",
+    expect_violation = "Invariant AtMostThree is violated",
+    spec = "writeback.tla",
+    srcs = WRITEBACK,
+)
+
+# That the phases are explored, not just allowed: one witness for each, for
+# each filesystem.
+[
+    tlc_test(
+        name = "writeback_reach_%s_%s_test" % (fs, phase),
+        resources = "small",
+        size = "small",
+        timeout = "moderate",
+        config = "MC_writeback_reach_%s_%s.cfg" % (fs, phase),
+        expect_violation = "Action property %s is violated" % unreached,
+        spec = "writeback.tla",
+        srcs = WRITEBACK,
+    )
+    for fs in [
+        "generic",
+        "ext4",
+        "xfs",
+        "btrfs",
+    ]
+    for phase, unreached in [
+        ("early_write", "EarlyWriteUnreached"),
+        ("commit_without_write", "CommitWithoutWriteUnreached"),
+        ("write_in_point", "WriteInPointUnreached"),
+        ("commit_before_clear", "CommitBeforeClearUnreached"),
+        ("failed_between", "FailedBetweenUnreached"),
+        ("point_first", "PointFirstUnreached"),
+        ("point_last", "PointLastUnreached"),
+    ]
+]
+
+# What the plans do not give, and what the other steps would cost: each
+# spin-up with its cause.
+[
+    tlc_test(
+        name = "limitation_writeback_%s_test" % limitation,
+        resources = "small",
+        size = "small",
+        timeout = "moderate",
+        config = "limitations/writeback_%s.cfg" % limitation,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "writeback.tla",
+        srcs = WRITEBACK,
+    )
+    for limitation, invariant in [
+        ("spin_xfs_file", "NoFlushSpinup"),
+        ("spin_lazytime_file", "NoFlushSpinup"),
+        ("spin_dropped_inode", "NoReadSpinup"),
+        ("spin_syncfs", "NoFlushSpinup"),
+        ("spin_test_write", "NoTestWriteSpinup"),
+        ("count_xfs_chmod", "AtMostTwo"),
+        ("no_journal", "ClearedMeansSynced"),
+        ("generic_untold", "ClearedMeansSynced"),
+        ("unsyncable_row", "SettledPointEmpties"),
+        ("spin_generic", "NoFlushSpinup"),
+        ("data_error", "ClearedMeansSynced"),
+        ("syncfs_idle_abort", "ClearedMeansSynced"),
+    ]
+]
+
+# Not the plan: each clears a row whose object is not durable, in a phase
+# only its own trace has. (Module, configuration.)
+[
+    tlc_test(
+        name = "known_bug_writeback_%s_test" % config,
+        resources = "small",
+        size = "medium",
+        timeout = "long",
+        config = "known_bugs/writeback_%s.cfg" % config,
+        expect_violation = "Invariant ClearedMeansSynced is violated",
+        spec = "known_bugs/writeback_%s.tla" % module,
+        srcs = ["writeback.tla"] + WRITEBACK,
+    )
+    for module, config in [
+        ("clears_at_fsync", "clears_at_fsync"),
+        ("chmod_proves", "chmod_proves"),
+        ("old_proof", "old_proof"),
+        ("signal_before", "signal_before"),
+        ("signal_before", "signal_before_ext4"),
+        ("dir_covers_file", "dir_covers_file"),
+        ("dir_covers_file", "dir_covers_unsyncable"),
+        ("name_without_object", "name_without_object"),
+        ("wait_alone", "wait_alone"),
+        ("commit_before_size", "commit_before_size"),
+        ("commit_before_size", "commit_before_size_ext4"),
+        ("lazytime_no_fsync", "lazytime_no_fsync"),
+        ("unseen_no_bit", "unseen_no_bit"),
+        ("unseen_no_bit", "unseen_no_bit_btrfs"),
+        ("trusts_expiry", "trusts_expiry"),
+        ("trusts_write", "trusts_write"),
     ]
 ]
 

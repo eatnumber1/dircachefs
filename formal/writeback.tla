@@ -1,0 +1,845 @@
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+------------------------------ MODULE writeback ------------------------------
+(***************************************************************************)
+(* The kernel's writeback beside dcfs's sync points (row F3061; russ,      *)
+(* 2026-12-23: "Make sure the formal model properly covers the behavior    *)
+(* for all possible phases of the two timers of dcfs's and the kernel's    *)
+(* writeback. Also make sure that the kernel's high-water mark             *)
+(* early-writeback is covered too"; "and also the model in covering those  *)
+(* should reason about disk spinups"). README.md ("The writeback model")   *)
+(* explains it; this comment says what is in it.                           *)
+(*                                                                         *)
+(* There is no clock. The kernel, other programs, dcfs, the holders of a   *)
+(* file and the disk are actors whose steps interleave freely, any number  *)
+(* of times, so every phase of the two timers against each other is an     *)
+(* interleaving, and no property rests on when anything runs. A point is   *)
+(* every backing step on its own: the kernel may write, commit or fail     *)
+(* between any two of them, and between a mutation's phases.               *)
+(*                                                                         *)
+(* The backing. One change of an object is not kept as a value but as how  *)
+(* far it has got (`st`), which is all a clean row may be wrong about; so  *)
+(* the state space is finite with no bound on mutations, points or kernel  *)
+(* steps:                                                                  *)
+(*   "dirty"  in memory only;                                              *)
+(*   "wrote"  (S, with SizeLate) its data written, its size in no          *)
+(*            transaction yet;                                             *)
+(*   "trans"  in the filesystem's open transaction or log;                 *)
+(*   "clean"  durable.                                                     *)
+(* The items, metadata all: dcfs caches no contents, so a row stands for   *)
+(* none (data written over in place and lost with a drive's cache is no    *)
+(* violation here).                                                        *)
+(*   D, E  a directory's entries and attributes;                           *)
+(*   N     F's name in D, for a new F (its create);                        *)
+(*   M     F's mode, owner, times and xattrs;                              *)
+(*   S     F's size and blocks. A delayed allocation puts them in a        *)
+(*         transaction only once the data is written back;                 *)
+(*   P     the ext4 test write's own transaction (a same-value xattr set). *)
+(*                                                                         *)
+(* The kernel (Linux v6.18).                                               *)
+(*   KWrite: the flusher writes one dirty item, whatever its age. Above    *)
+(*     vm.dirty_background_* every dirty inode is eligible                 *)
+(*     (fs/fs-writeback.c:wb_writeback, for_background: dirtied_before =   *)
+(*     jiffies) and it stops as soon as wb_over_bg_thresh is false, so a   *)
+(*     partial set is normal; the write of an expired inode (for_kupdate)  *)
+(*     is the same step for an old one. For safety the two are one.        *)
+(*   KSizes: with SizeLate, the end of a write puts F's size in a          *)
+(*     transaction in a step of its own, after the pages' writeback has    *)
+(*     ended: btrfs (fs/btrfs/extent_io.c:end_bbio_data_write queues       *)
+(*     btrfs_finish_one_ordered). ext4 logs the size as it maps the blocks *)
+(*     and xfs before it ends the pages' writeback                         *)
+(*     (fs/ext4/inode.c:mpage_map_and_submit_extent,                       *)
+(*     fs/xfs/xfs_aops.c:xfs_end_ioend).                                   *)
+(*   KCommit: the filesystem's own commit (jbd2's, xfs's log worker's,     *)
+(*     btrfs's transaction_kthread's) makes durable some of what is in the *)
+(*     transaction. Some, not all: a change made while a commit runs is in *)
+(*     the next one, and leaving an item behind is the only trace of that  *)
+(*     here. (More than xfs does, whose log is one order.)                 *)
+(*   KCommitFails: the commit's I/O fails, at any moment, also with        *)
+(*     nothing of dcfs's running. From then on nothing becomes durable     *)
+(*     until the filesystem is mounted again. ext4 does not notice by      *)
+(*     itself ("silent": jbd2's journal is aborted, ext4 sees it when a    *)
+(*     handle next starts, fs/ext4/ext4_jbd2.c:ext4_journal_check_start:   *)
+(*     KNotices); xfs and btrfs latch it at once ("latched").              *)
+(*   KWriteFails: the write of F's data fails (DataCanFail). ext4 has      *)
+(*     logged the size already; on xfs and btrfs it never reaches the disk *)
+(*     (`lost`: fs/xfs/xfs_aops.c:xfs_end_ioend leaves xfs_setfilesize     *)
+(*     out). One fsync of F is told (`ferr`), whoever makes it.            *)
+(* What dcfs's calls answer after a failure is measured on 6.18.65 or read *)
+(* from the source: docs/plan/notes/fsync-without-spinups-2026-12-23.md    *)
+(* and 24.8-remembering-a-failed-sync.md, "What the kernels do" (Says).    *)
+(*                                                                         *)
+(* The filesystem, FS. "generic" is any Linux filesystem: only what the    *)
+(* manual pages promise (fsync(2), syncfs(2)). An fsync of a file makes    *)
+(* its data and attributes durable, not its name; of a directory, its      *)
+(* entries; syncfs everything. One premise more, which every filesystem    *)
+(* that keeps names and inodes consistent across a crash keeps: an entry   *)
+(* made durable brings its object, no older than its creation              *)
+(* (BornWithName; known_bugs/writeback_name_without_object is without).    *)
+(* Anything else may become durable at any                                 *)
+(* moment or never, in any order, no object covers another, and a failure  *)
+(* shows only as an error returned (FailureTold: by every sync call after  *)
+(* it; one that no call reports cannot be seen,                            *)
+(* limitations/writeback_generic_untold.cfg). The others are that          *)
+(* filesystem with more promises, each where a scheme uses it:             *)
+(*   ext4   a directory's fsync commits the whole transaction ("fsync      *)
+(*          root" in Own); a failed commit refuses every later handle      *)
+(*          (Proofs, NeedsProof); a size is logged before the pages'       *)
+(*          writeback ends (SizeLate FALSE; "write F" in FileCovered);     *)
+(*   xfs    a shut down filesystem says so with no I/O ("signal" in Says); *)
+(*   btrfs  START_SYNC and WAIT_SYNC commit the whole transaction ("wait   *)
+(*          commit" in Own), and START_SYNC fails once a commit has        *)
+(*          (StartTells).                                                  *)
+(*                                                                         *)
+(* dcfs. Phase 1, the syscall and phase 3 of a mutation; a sync point      *)
+(* (SyncBegin, one step for each backing call, Clear, Durable) at any      *)
+(* moment no request runs, also before the kernel has written anything and *)
+(* long after; its daemon's crash and start; a power loss at any moment.   *)
+(* `Scheme`:                                                               *)
+(*   "syncfs"  the code: one syncfs;                                       *)
+(*   "fsyncs"  the plan before 2026-12-23: an fsync of each object with a  *)
+(*             row, and `Signal`, when the point asks the filesystem for   *)
+(*             its failure (24.8: ext4's test write, xfs's getxattr);      *)
+(*   "new"     the plan (docs/plan/notes/sync-timer-design-2026-12-23.md,  *)
+(*             step 2).                                                    *)
+(*     generic: an fsync of each object with a row (russ, 2026-12-23: "For *)
+(*     syncing, I think we can still do fsync"). A new object's creation   *)
+(*     is covered by its directory's; a change of it since by its own, so  *)
+(*     that the row of one that cannot be fsynced (~Openable: a symlink, a *)
+(*     FIFO, a socket, a device node) stays (`own`).                       *)
+(*     ext4: written files' data waited for (sync_file_range), one fsync   *)
+(*     of the root, a full journal commit; it answers 0 over an aborted    *)
+(*     journal too, so the rows it covered are only `pend`, and go when a  *)
+(*     later change of dcfs's that must start a journal handle succeeds    *)
+(*     (Proofs).                                                           *)
+(*     xfs: as generic, then the signal. No other row is                   *)
+(*     covered by another object's fsync: xfs_dir_fsync forces the log to  *)
+(*     that directory's last change only, and a file's size is logged at   *)
+(*     its writeback, whenever that is.                                    *)
+(*     btrfs: written files' own fsyncs, then the transaction's commit     *)
+(*     (START_SYNC, which fails on a failed filesystem, then WAIT_SYNC,    *)
+(*     which alone does not tell).                                         *)
+(* A point may keep F's row and take no step for it: `c` in StepsFor. With *)
+(* Asked a program may ask for a sync too, which is one syncfs on every    *)
+(* filesystem.                                                             *)
+(*                                                                         *)
+(* Writes no request shows (row F3025): `unseen`, who may still store to F *)
+(* with no request: a program with F open for writing ("writer"), or a     *)
+(* mapping after its last close until the kernel's last FORGET ("map"), or *)
+(* the same on a dead mount after the daemon's crash ("dead", then "gone"  *)
+(* once the last has ended and dcfs has not looked). `bit` is F's row's    *)
+(* written bit. With LazyTime (a lazytime mount) the times a store or an   *)
+(* overwrite changes stay in memory until the inode is written for another *)
+(* reason, its expiry or its own fsync (I_DIRTY_TIME).                     *)
+(*                                                                         *)
+(* The disk (disk.tla): each step does the I/O its state asks for, with    *)
+(* its cause; `Disk` FALSE leaves it out (the safety configurations).      *)
+(*                                                                         *)
+(* Left out, with why:                                                     *)
+(*  - A kernel step that succeeds need not be there for safety: it only    *)
+(*    takes away states a power loss may leave, which every property       *)
+(*    quantifies over, and no step of dcfs's reads how far a change has    *)
+(*    got. That is the argument for dcfs.tla's BCrash, which has no kernel *)
+(*    step but KernelWriteback. It fails for a step that fails (what later *)
+(*    calls answer depends on it) and for spin-ups (a call's I/O depends   *)
+(*    on what is left to write), so they are all here.                     *)
+(*  - The order in which a power loss keeps changes (dcfs.tla's regimes):  *)
+(*    here it may keep any part of what is not durable.                    *)
+(*  - The cache's commits a power loss may lose are here (`dbOpts`), but   *)
+(*    not its database's failures (durability.tla).                        *)
+(*  - One request at a time, as the code serves them, but for a change     *)
+(*    under way of an object outside the model (`flight`, Overlap):        *)
+(*    dcfs.tla interleaves mutations with a sync point.                    *)
+(*  - A failed write of a block to its final place, after the commit that  *)
+(*    logged it: no fsync tells it, syncfs once. No scheme covers it.      *)
+(***************************************************************************)
+EXTENDS FiniteSets, disk
+
+CONSTANTS
+    FS,           \* "generic", "ext4", "xfs" or "btrfs"
+    Journal,      \* FALSE: ext4 mounted without one
+    LazyTime,     \* a lazytime mount
+    Openable,     \* F can be fsynced: a file or a directory
+    SizeLate,     \* a write's size joins a transaction after its writeback
+    Scheme,       \* "syncfs", "fsyncs" or "new"
+    Signal,       \* "none", "before" or "after" the point's other steps
+    Changes,      \* the mutations: subset of "D", "E" (a change of that
+                  \* directory), "rename" (of both), "create" (F, in D),
+                  \* "chmod" (of F: any change with no proof), "setxattr"
+                  \* (of F), "open" (F for writing)
+    CommitCanFail, DataCanFail,
+    Others,       \* other programs' sync calls, which take error reports
+    DaemonDies,   \* crash and start of the daemon
+    Asked,        \* a program may ask for a sync (DCFS_IOC_SYNC)
+    Overlap,      \* a change of an object outside the model may be under
+                  \* way while a point runs
+    Disk,         \* count spin-ups
+    \* When a point may begin (spin-ups): "any", "settled" (the kernel has
+    \* written and committed everything) or "never" (the baseline).
+    PointWhen,
+    HoldsDirs,    \* dcfs keeps a descriptor of each object with a row
+    IdleInPoint,  \* the disk may go idle between two steps of one point
+    MaxChanges    \* 0: no bound
+
+Meta == {"D", "E", "N", "M", "P"}
+Items == Meta \cup {"S"}
+Rows == {"D", "E", "F"}
+
+ASSUME /\ FS \in {"generic", "ext4", "xfs", "btrfs"}
+       /\ Scheme \in {"syncfs", "fsyncs", "new"}
+       /\ Signal \in {"none", "before", "after"}
+       /\ Signal # "none" => FS \in {"ext4", "xfs"} /\ Scheme # "syncfs"
+       /\ ~Journal => FS = "ext4"
+       /\ Changes \subseteq {"D", "E", "rename", "create", "chmod",
+                             "setxattr", "open"}
+       /\ ~Openable => "open" \notin Changes
+       /\ {Journal, LazyTime, Openable, Asked, SizeLate, CommitCanFail, DataCanFail, Others,
+           DaemonDies, Overlap, Disk, HoldsDirs, IdleInPoint}
+            \subseteq BOOLEAN
+       /\ PointWhen \in {"any", "settled", "never"} /\ MaxChanges \in Nat
+
+VARIABLES
+    st,       \* how far each item's last change has got
+    born,     \* F's metadata has not changed since its create, whose name
+              \* is not durable yet
+    ab,       \* the filesystem: "ok", or failed: "silent" or "latched"
+    told,     \* a syncfs has been told of the failure (ext4: once)
+    lost,     \* some of F's size was not written, and never will be
+    ferr,     \* ... and no fsync of F has been told yet
+    unseen,   \* who may store to F with no request
+    db,       \* the cache: its dirty rows, F's written bit, whether F's row
+              \* needs F's own fsync (`own`, FsyncEach), the objects
+              \* whose attributes and names it knows, F's hold
+    dbOpts,   \* the cache's states a power loss may leave
+    at,       \* where the daemon is
+    op,       \* ... its mutation, or its sync point's local state
+    pend,     \* the rows a point has covered, their proof still to come
+    flight,   \* the change of another object under way: "no", or whether
+              \* it began ("new") after the last point's steps, or not
+    inmem,    \* the objects whose inode the kernel still has in memory
+    chg,      \* changes so far, at most MaxChanges (0 with no bound)
+    seen      \* ghost of the reach witnesses (Witness)
+
+diskVars == <<dev, spinups, causes>>
+backing == <<st, born, ab, told, lost, ferr>>
+daemon == <<db, dbOpts, at, op, pend, flight>>
+rest == <<inmem, chg, seen>>
+vars == <<backing, unseen, daemon, rest, diskVars>>
+
+NoOp == [kind |-> "none", todo |-> {}, done |-> {}, bad |-> FALSE,
+         cset |-> {}]
+
+\* The filesystems whose scheme is an fsync of each object.
+FsyncEach == FS \in {"generic", "xfs"} /\ Scheme = "new"
+
+TypeOK ==
+    /\ st \in [Items -> {"clean", "trans", "wrote", "dirty"}]
+    /\ ab \in {"ok", "silent", "latched"} /\ (ab = "silent" => FS \in {"ext4", "generic"})
+    /\ {born, told, lost, ferr} \subseteq BOOLEAN
+    /\ unseen \in {"no", "writer", "map", "dead", "gone"}
+    /\ \A d \in dbOpts \cup {db} :
+         /\ d.rows \subseteq Rows /\ d.known \subseteq Rows
+         /\ {d.bit, d.own, d.hold} \subseteq BOOLEAN
+         /\ (d.bit /\ FsyncEach => d.own)
+    /\ db \in dbOpts /\ pend \subseteq db.rows
+    /\ at \in {"idle", "sys", "rec", "sync", "durable", "down"}
+    /\ flight \in {"no", "old", "new"}
+    /\ inmem \subseteq Rows /\ chg \in 0..MaxChanges
+    /\ dev \in {"spun", "idle"} /\ spinups \in 0..SatMax
+
+\* The ghost of the reach witnesses, constant but where a configuration
+\* turns it on (Witness <- On): `k`, a kernel step has run; `last`, a point
+\* has ended ("point"), and a commit has failed since ("failed").
+Witness == FALSE
+On == TRUE
+Off == FALSE
+Note(k, last) == seen' = IF Witness THEN [k |-> k, last |-> last] ELSE seen
+KernelRan == Note(TRUE, seen.last)
+
+IO(io, cause) ==
+    IF Disk THEN DiskIO(io, cause) ELSE UNCHANGED diskVars
+NoIO == UNCHANGED diskVars
+
+Undone(set) == {i \in set : st[i] # "clean"}
+InTrans == {i \in Items : st[i] = "trans"}
+\* The premise: with F's name, F as its create left it.
+BornWithName == TRUE
+With(set) == set \cup (IF BornWithName /\ born /\ "N" \in set THEN {"M"}
+                      ELSE {})
+Cleaned(set) ==
+    [i \in Items |-> IF i \in With(set) THEN "clean" ELSE st[i]]
+\* `born` ends with the name's durability.
+StillBorn(set) == born /\ "N" \notin set
+\* The states F's metadata may have after a store: its times in memory
+\* alone on a lazytime mount (the inode may be written for another reason
+\* too, a grown file's say), else in the transaction.
+StoreTimes == IF LazyTime THEN {"dirty", "trans"} ELSE {"trans"}
+
+-----------------------------------------------------------------------------
+(* The kernel, other programs, the disk. Any of these may run at any       *)
+(* moment, the daemon up or down.                                          *)
+
+Kernel == UNCHANGED <<unseen, daemon, inmem, chg>>
+
+KWrite ==
+    /\ \E i \in {"M", "S"} :
+         /\ st[i] = "dirty" /\ (i = "S" => ab = "ok")
+         /\ st' = [st EXCEPT ![i] = IF i = "S" /\ SizeLate THEN "wrote"
+                                    ELSE "trans"]
+         /\ IO(i = "S", "write")
+    /\ KernelRan /\ Kernel /\ UNCHANGED <<born, ab, told, lost, ferr>>
+
+KSizes ==
+    /\ st["S"] = "wrote" /\ ab = "ok" /\ st' = [st EXCEPT !["S"] = "trans"]
+    /\ KernelRan /\ Kernel /\ NoIO /\ UNCHANGED <<born, ab, told, lost, ferr>>
+
+KWriteFails ==
+    /\ DataCanFail /\ st["S"] = "dirty"
+    /\ st' = [st EXCEPT !["S"] = IF FS = "ext4" THEN "trans" ELSE "clean"]
+    /\ lost' = (lost \/ FS # "ext4") /\ ferr' = TRUE
+    /\ IO(TRUE, "write") /\ KernelRan /\ Kernel /\ UNCHANGED <<born, ab, told>>
+
+\* (With Disk, the whole transaction: a part would count commits the
+\* filesystem does not make.)
+KCommit ==
+    /\ ab = "ok" /\ InTrans # {}
+    /\ \E set \in IF Disk THEN {InTrans} ELSE (SUBSET InTrans) \ {{}} :
+         /\ st' = Cleaned(set) /\ born' = StillBorn(set)
+         /\ IO(TRUE, IF set = {"P"} THEN "test write" ELSE "commit")
+    /\ KernelRan /\ Kernel /\ UNCHANGED <<ab, told, lost, ferr>>
+
+\* Whether a generic filesystem that has failed tells every later sync
+\* call. limitations/writeback_generic_untold.cfg turns it off.
+FailureTold == TRUE
+Failed == IF FS = "ext4" \/ (FS = "generic" /\ ~FailureTold) THEN "silent"
+          ELSE "latched"
+KCommitFails ==
+    /\ CommitCanFail /\ ab = "ok" /\ InTrans # {}
+    /\ ab' = Failed /\ told' = FALSE
+    /\ IO(TRUE, "commit") /\ Kernel /\ UNCHANGED <<st, born, lost, ferr>>
+    /\ Note(TRUE, IF seen.last = "point" THEN "failed" ELSE seen.last)
+
+\* Some program's change starts a journal handle on the aborted journal.
+KNotices ==
+    /\ ab = "silent" /\ FS = "ext4" /\ Journal /\ ab' = "latched"
+    /\ Kernel /\ NoIO /\ UNCHANGED <<st, born, told, lost, ferr, seen>>
+
+\* Another program's syncfs, or its fsync of F, is told of the failure in
+\* dcfs's place. (That its call also writes and commits is KWrite's and
+\* KCommit's.)
+OtherSync ==
+    /\ Others
+    /\ \/ ab # "ok" /\ ~told /\ told' = TRUE /\ UNCHANGED ferr
+       \/ ferr /\ ferr' = FALSE /\ UNCHANGED told
+    /\ Kernel /\ NoIO /\ UNCHANGED <<st, born, ab, lost, seen>>
+
+\* The kernel drops an inode from memory: not one with a change it has not
+\* written, nor F while a file, a mapping or dcfs's hold pins it.
+ItemsOf(o) == CASE o = "D" -> {"D", "N"} [] o = "E" -> {"E"}
+                [] o = "F" -> {"M", "S"}
+KEvict ==
+    /\ Disk
+    /\ \E o \in inmem :
+         /\ \A i \in ItemsOf(o) : st[i] \in {"clean", "trans"}
+         /\ o = "F" => unseen = "no"
+         /\ HoldsDirs => o \notin db.rows
+         /\ inmem' = inmem \ {o}
+    /\ UNCHANGED <<backing, unseen, daemon, chg, seen, diskVars>>
+
+InPoint == at = "sync"
+DiskIdle ==
+    /\ Disk /\ DiskIdles /\ (IdleInPoint \/ ~InPoint)
+    /\ UNCHANGED <<backing, unseen, daemon, rest>>
+
+-----------------------------------------------------------------------------
+(* Stores no request shows.                                                *)
+
+Counted == IF MaxChanges = 0 THEN 0 ELSE chg + 1
+MayChange == MaxChanges = 0 \/ chg < MaxChanges
+\* (Not inside a point that is to find everything settled: its next call
+\* would make the write the kernel would have made.)
+\* An overwrite in place changes F's times alone.
+Store ==
+    /\ unseen \in {"writer", "map", "dead"} /\ MayChange /\ chg' = Counted
+    /\ PointWhen = "settled" => ~InPoint
+    /\ \E t \in StoreTimes, grows \in BOOLEAN :
+         st' = [st EXCEPT !["S"] = IF grows THEN "dirty" ELSE @,
+                          !["M"] = t]
+    /\ born' = FALSE
+    \* (A btrfs commit already started takes neither change.)
+    /\ op' = [op EXCEPT !.cset = @ \ {"M", "S"}]
+    /\ UNCHANGED <<ab, told, lost, ferr, unseen, db, dbOpts, at, pend, flight,
+                   inmem, seen>>
+    /\ NoIO
+
+\* The last writable close: from here a mapping may be left, or none.
+LastClose ==
+    /\ at = "idle" /\ unseen = "writer" /\ unseen' = "map"
+    /\ UNCHANGED <<backing, daemon, rest, diskVars>>
+\* The dead mount's last holder ends; dcfs is not told.
+DeadEnd ==
+    /\ unseen = "dead" /\ unseen' = "gone"
+    /\ UNCHANGED <<backing, daemon, rest, diskVars>>
+
+-----------------------------------------------------------------------------
+(* The daemon.                                                             *)
+
+Commit(new, sync) ==
+    db' = new /\ dbOpts' = IF sync THEN {new} ELSE dbOpts \cup {new}
+
+\* The rule of row F3025: any row of F made while stores may come with no
+\* request has the written bit (dcfs_atime.tla, UnseenStoresMark).
+\* known_bugs/writeback_unseen_no_bit overrides it.
+UnseenMark == unseen # "no"
+
+RowsOf(k) == CASE k = "D" -> {"D"} [] k = "E" -> {"E"}
+               [] k = "rename" -> {"D", "E"} [] k = "create" -> {"D", "F"}
+               [] k \in {"chmod", "setxattr", "open"} -> {"F"} [] OTHER -> {}
+ChangedBy(k) == CASE k = "D" -> {"D"} [] k = "E" -> {"E"}
+                  [] k = "rename" -> {"D", "E"}
+                  [] k = "create" -> {"D", "N", "M"}
+                  [] k \in {"chmod", "setxattr"} -> {"M"} [] OTHER -> {}
+
+\* Phase 1: the rows dirty and the records unknown, durably. An open for
+\* writing also takes F's hold (its held_inodes row).
+Phase1 ==
+    /\ at = "idle" /\ MayChange /\ chg' = Counted
+    /\ \E k \in Changes :
+         /\ k = "create" => unseen = "no"
+         /\ k = "open" => unseen \in {"no", "map"}
+         /\ Commit([db EXCEPT
+                      !.rows = @ \cup RowsOf(k), !.known = @ \ RowsOf(k),
+                      !.bit = @ \/ k = "open"
+                                \/ ("F" \in RowsOf(k) /\ UnseenMark),
+                      !.own = @ \/ (FsyncEach /\
+                                    (k \in {"chmod", "setxattr", "open"}
+                                     \/ ("F" \in RowsOf(k) /\ UnseenMark))),
+                      !.hold = @ \/ k = "open"], TRUE)
+         /\ op' = [NoOp EXCEPT !.kind = k]
+         /\ pend' = pend \ RowsOf(k)
+    /\ at' = "sys"
+    /\ UNCHANGED <<backing, unseen, flight, inmem, seen, diskVars>>
+
+\* Which changes must start a journal handle, whose refusal they return
+\* (the note of 2026-12-23, A): not a chmod, which over an aborted journal
+\* returns 0 the first time (fs/ext4/inode.c:ext4_dirty_inode ignores it),
+\* its change in memory alone. (An open for writing starts none.)
+Proofs == {"D", "E", "rename", "create", "setxattr"}
+\* What dcfs takes as a proof. known_bugs/writeback_chmod_proves adds chmod.
+TakenAsProof == Proofs
+
+\* Its syscall. It reads the inodes it needs. The filesystem failed: it
+\* fails, and ext4 notices, but for a chmod before anyone has; with no
+\* journal nothing notices.
+Syscall ==
+    /\ at = "sys" /\ at' = "rec"
+    /\ LET k == op.kind
+           works == \/ ab = "ok" \/ k = "open" \/ ~Journal
+                    \/ ab = "silent" /\ FS = "generic"
+                    \/ ab = "silent" /\ k \notin Proofs
+       IN /\ unseen' = IF k = "open" THEN "writer" ELSE unseen
+          /\ st' = IF works THEN [i \in Items |-> IF i \in ChangedBy(k)
+                                                  THEN "trans" ELSE st[i]]
+                   ELSE st
+          /\ born' = IF works /\ "M" \in ChangedBy(k) THEN k = "create"
+                     ELSE born
+          /\ \/ ab' = IF ab = "silent" /\ FS = "ext4" /\ Journal /\ k # "open"
+                      THEN "latched" ELSE ab
+             \* (errors=continue: a refused handle leaves no mark.)
+             \/ ab = "silent" /\ k \notin Proofs /\ ab' = ab
+          /\ op' = [op EXCEPT !.bad = ~works]
+          /\ inmem' = IF Disk THEN inmem \cup RowsOf(k) ELSE inmem
+          /\ IO(~(RowsOf(k) \subseteq inmem), "change")
+    /\ UNCHANGED <<told, lost, ferr, db, dbOpts, pend, flight, chg, seen>>
+
+\* Phase 3: what the backing holds now is recorded, but not F's attributes
+\* while stores may come unseen; and the rows whose proof this is go.
+Phase3 ==
+    /\ at = "rec" /\ at' = "idle" /\ op' = NoOp
+    /\ LET proved == IF op.kind \in TakenAsProof /\ ~op.bad THEN pend ELSE {}
+       IN /\ Commit([db EXCEPT
+                       !.known = @ \cup (RowsOf(op.kind) \
+                                   (IF unseen = "no" THEN {} ELSE {"F"})),
+                       !.rows = @ \ proved,
+                       !.bit = @ /\ "F" \notin proved,
+                       !.own = @ /\ "F" \notin proved], FALSE)
+          /\ pend' = pend \ proved
+    /\ UNCHANGED <<backing, unseen, flight, rest, diskVars>>
+
+\* A change of an object outside the model, under way across a point: its
+\* handle starts, and its reply comes later. It proves only if it began
+\* once the point's steps had returned.
+FlightStart ==
+    /\ Overlap /\ flight = "no" /\ ab = "ok" /\ at # "down"
+    /\ flight' = "new"
+    /\ UNCHANGED <<backing, unseen, db, dbOpts, at, op, pend, rest,
+                   diskVars>>
+\* known_bugs/writeback_old_proof takes any.
+IsProof(f) == f = "new"
+FlightEnds ==
+    /\ flight # "no" /\ flight' = "no" /\ at = "idle"
+    /\ LET proved == IF IsProof(flight) THEN pend ELSE {}
+       IN /\ Commit([db EXCEPT !.rows = @ \ proved,
+                               !.bit = @ /\ "F" \notin proved,
+                       !.own = @ /\ "F" \notin proved], FALSE)
+          /\ pend' = pend \ proved
+    /\ UNCHANGED <<backing, unseen, at, op, rest, diskVars>>
+
+\* The kernel's last FORGET of F (its mapping, if any, gone): F's
+\* attributes recorded with an unseen store's row, which has the bit, if a
+\* sync point has cleared F's row since the open (dcfs_atime.tla, FForget).
+\* A guard event of F's: no point before it covers F's row.
+Forget ==
+    /\ at = "idle" /\ unseen = "map" /\ unseen' = "no"
+    /\ Commit([db EXCEPT !.known = @ \cup {"F"}, !.hold = FALSE,
+                         !.rows = @ \cup {"F"}, !.bit = @ \/ "F" \notin db.rows,
+                         !.own = @ \/ (FsyncEach /\ "F" \notin db.rows)],
+              FALSE)
+    /\ pend' = pend \ {"F"}
+    /\ UNCHANGED <<backing, at, op, flight, rest, diskVars>>
+
+\* The daemon dies: the backing goes on, whoever held F holds it on the
+\* dead mount.
+Dies ==
+    /\ DaemonDies /\ at # "down" /\ at' = "down" /\ op' = NoOp
+    /\ unseen' = IF unseen \in {"writer", "map"} THEN "dead" ELSE unseen
+    /\ pend' = {} /\ flight' = "no"
+    /\ UNCHANGED <<backing, db, dbOpts, rest, diskVars>>
+\* The start: what a dirty row names is unknown (RecoverDirty). F's hold: a
+\* row of F with the bit (DeadOpenRow while the dead mount may still store;
+\* else the late close's unseen store's mark, WrittenClose), F unknown.
+Starts ==
+    /\ at = "down" /\ at' = "idle"
+    /\ LET r == [db EXCEPT !.known = @ \ db.rows] IN
+       IF db.hold
+       THEN Commit([r EXCEPT !.known = @ \ {"F"}, !.rows = @ \cup {"F"},
+                             !.bit = TRUE, !.own = FsyncEach,
+                             !.hold = unseen = "dead"], TRUE)
+       ELSE Commit(r, TRUE)
+    /\ unseen' = IF unseen = "gone" THEN "no" ELSE unseen
+    /\ UNCHANGED <<backing, op, pend, flight, rest, diskVars>>
+\* A run that kept F for a dead connection finds it gone.
+DeadGone ==
+    /\ at = "idle" /\ unseen = "gone" /\ unseen' = "no"
+    /\ Commit([db EXCEPT !.hold = FALSE], FALSE)
+    /\ UNCHANGED <<backing, at, op, pend, flight, rest, diskVars>>
+
+\* The machine loses power, and starts again with a mounted, working
+\* filesystem whose changes are all durable (whatever part of them that is:
+\* CrashSafe judges it before), and a recovered cache. (Not with Disk: a
+\* reboot wakes the disk itself.)
+PowerLoss ==
+    /\ ~Disk
+    /\ \E d \in dbOpts :
+         LET k == (d.known \ d.rows) \ (IF d.hold THEN {"F"} ELSE {})
+             r == [d EXCEPT !.known = k, !.hold = FALSE]
+         IN db' = r /\ dbOpts' = {r}
+    /\ st' = [i \in Items |-> "clean"] /\ born' = FALSE
+    /\ ab' = "ok" /\ told' = FALSE
+    /\ lost' = FALSE /\ ferr' = FALSE /\ unseen' = "no"
+    /\ at' = "idle" /\ op' = NoOp /\ pend' = {}
+    /\ flight' = "no" /\ inmem' = {}
+    /\ UNCHANGED <<diskVars, chg, seen>>
+
+-----------------------------------------------------------------------------
+(* The sync point.                                                         *)
+
+\* F's row is kept, whatever the steps (dcfs_sync.tla, SyncKeepsWriting).
+KeepsF == unseen \in {"writer", "dead", "gone"}
+
+\* What a point does first for a written F, by scheme. On a lazytime mount
+\* its own fsync: nothing else writes its times (vfs_fsync_range does).
+\* known_bugs/writeback_lazytime_no_fsync and writeback_commit_before_size
+\* override it.
+WrittenStep == IF FS = "ext4" /\ ~LazyTime THEN "write F" ELSE "fsync F"
+
+\* The steps a point takes for the rows there are: `c`, whether it takes
+\* one for F or keeps its row (dcfs_sync.tla, FsyncChoices).
+\* A row it would keep whatever it did (KeepsF) gets no step and drives no
+\* point.
+Clearable == db.rows \ (IF KeepsF THEN {"F"} ELSE {})
+Of(row, step) == IF row \in Clearable THEN {step} ELSE {}
+StepsFor(c) ==
+    LET dirs == Of("D", "fsync D") \cup Of("E", "fsync E")
+        file == IF c /\ Openable THEN Of("F", "fsync F") ELSE {}
+    IN
+    CASE Scheme = "syncfs" -> {"syncfs"}
+      [] Scheme = "fsyncs" \/ FsyncEach -> dirs \cup file
+      [] FS = "ext4" -> {"fsync root"}
+                        \cup (IF c /\ db.bit THEN Of("F", WrittenStep) ELSE {})
+      [] FS = "btrfs" -> {"start commit"}
+                         \cup (IF c /\ db.bit THEN Of("F", WrittenStep) ELSE {})
+SignalSteps == IF Signal = "none" THEN {} ELSE {"signal"}
+
+Settled == \A i \in Items : st[i] = "clean"
+\* A row still to be proved needs no other point (`pend`), unless it is not
+\* the only one.
+SyncBegin ==
+    /\ at = "idle" /\ Clearable \ pend # {} /\ at' = "sync"
+    /\ PointWhen # "never" /\ (PointWhen = "settled" => Settled)
+    /\ \E c \in BOOLEAN :
+         \/ StepsFor(c) # {}
+            /\ op' = [NoOp EXCEPT !.kind = "sync",
+                               !.todo = StepsFor(c) \cup SignalSteps]
+         \* (A program's sync: one syncfs.)
+         \/ Asked /\ op' = [NoOp EXCEPT !.kind = "sync",
+                                        !.todo = {"syncfs"} \cup SignalSteps]
+    /\ UNCHANGED <<backing, unseen, db, dbOpts, pend, flight, rest,
+                   diskVars>>
+
+\* What step s answers over a failed filesystem: TRUE, success (having
+\* made nothing durable). The notes of 2026-12-23 and 24.8. ext4: a
+\* directory's fsync finds no transaction and returns 0
+\* (__jbd2_journal_force_commit), a file's too, but for dirty pages whose
+\* blocks need a journal handle; syncfs tells once. xfs: a directory's
+\* fsync does not look for the shutdown, a file's does. btrfs starts no
+\* transaction (join_transaction). dcfs also takes a filesystem found
+\* read-only for a failed syncfs (SyncfsMadeDurable). With no journal, only
+\* the write that failed was told.
+\* known_bugs/writeback_wait_alone overrides StartTells.
+StartTells == TRUE
+Says(s) ==
+    CASE ~Journal -> TRUE
+      [] FS = "generic" -> ~FailureTold
+      [] FS = "ext4" -> /\ ab = "silent"
+                        /\ s = "syncfs" => told /\ st["S"] # "dirty"
+                        /\ s \in {"fsync F", "write F"} => st["S"] # "dirty"
+                        /\ s # "signal"
+      [] FS = "xfs" -> s \in {"fsync D", "fsync E"}
+      [] FS = "btrfs" -> s \in {"start commit", "wait commit"} /\ ~StartTells
+
+\* What step s makes durable where it works: `Own`, what it promises, and
+\* with it (`Carried`) what its commit or log force takes along: any part
+\* of the transaction; with Disk, what the filesystem does:
+\* ext4 all of it if the object has a part in it, xfs all, btrfs's log
+\* tree the object alone, and with a directory its new entries' inodes.
+Own(s) == CASE s = "fsync D" -> {"D", "N"} [] s = "fsync E" -> {"E"}
+            [] s = "fsync F" -> {"M", "S"} [] s = "syncfs" -> Items
+            [] s = "fsync root" -> InTrans
+            [] s = "wait commit" -> op.cset [] OTHER -> {}
+Carried(s) ==
+    IF s \notin {"fsync D", "fsync E", "fsync F"} THEN {{}}
+    ELSE IF ~Disk THEN SUBSET InTrans
+    ELSE CASE FS = "ext4" /\ s # "fsync F" -> {InTrans}
+           [] FS = "btrfs" ->
+                {IF s = "fsync D" /\ st["N"] # "clean" THEN {"M"} ELSE {}}
+           [] OTHER -> {IF Undone(Own(s)) = {} THEN {} ELSE InTrans}
+
+\* The I/O of a step that finds nothing to write: a cache flush for a file's
+\* fsync on ext4 and xfs, and for ext4's syncfs (measured on 6.18.65: the
+\* 24.8 note, "The case for the added I/O").
+\* (Of a generic one nothing is known: every call may.)
+FlushesAlone(s) == \/ s = "fsync F" /\ FS \in {"ext4", "xfs"}
+                   \/ FS = "generic"
+                   \/ s = "syncfs" /\ FS = "ext4"
+\* The object it must have in memory (the root and written files dcfs holds
+\* are).
+Object(s) == CASE s = "fsync D" -> {"D"} [] s = "fsync E" -> {"E"}
+               [] s \in {"fsync F", "write F"} -> {"F"} [] OTHER -> {}
+
+After(s, ok) ==
+    op' = [op EXCEPT !.todo = (@ \ {s}) \cup (IF s = "start commit" /\ ok
+                                              THEN {"wait commit"} ELSE {}),
+                     !.done = IF ok THEN @ \cup {s} ELSE @,
+                     !.bad = @ \/ (s = "signal" /\ ~ok),
+                     !.cset = IF s = "start commit" /\ ok THEN InTrans
+                              ELSE @]
+
+\* May step s run now: the signal first, or last; F's step before the one
+\* fsync or commit that takes its size.
+InOrder(s) ==
+    /\ CASE s = "signal" -> Signal = "before" \/ op.todo = {"signal"}
+         [] OTHER -> ~(Signal = "before" /\ "signal" \in op.todo)
+    /\ s \in {"fsync root", "start commit"} =>
+          op.todo \cap {"fsync F", "write F"} = {}
+
+SyncStep ==
+    /\ at = "sync"
+    /\ \E s \in op.todo :
+         /\ InOrder(s)
+         /\ inmem' = IF Disk THEN inmem \cup Object(s) ELSE inmem
+         /\ \/ \* It works.
+               /\ ab = "ok" /\ ~(s \in {"fsync F", "write F"} /\ ferr)
+               /\ \E more \in Carried(s) :
+                    LET made == Undone(Own(s) \cup more)
+                        writes == made # {}
+                                  \/ (s = "write F" /\ st["S"] = "dirty")
+                    IN
+                    /\ born' = StillBorn(made)
+                    /\ st' = CASE s = "signal" /\ FS = "ext4" ->
+                                    [st EXCEPT !["P"] = "trans"]
+                               [] s = "write F" /\ st["S"] = "dirty" ->
+                                    [st EXCEPT !["S"] = IF SizeLate
+                                                        THEN "wrote"
+                                                        ELSE "trans"]
+                               [] OTHER -> Cleaned(made)
+                    /\ IO(~(Object(s) \subseteq inmem) \/ writes
+                            \/ FlushesAlone(s),
+                          IF ~(Object(s) \subseteq inmem) THEN "read"
+                          ELSE IF made = {"P"} THEN "test write"
+                          ELSE IF writes THEN "point's write"
+                          ELSE "flush")
+               /\ After(s, TRUE) /\ UNCHANGED <<ab, told, lost, ferr>>
+            \/ \* Its own I/O fails: it is told.
+               /\ CommitCanFail /\ ab = "ok"
+               /\ s \notin {"signal", "start commit", "write F"}
+               /\ Undone(Own(s)) # {}
+               /\ ab' = Failed /\ told' = (s = "syncfs")
+               /\ After(s, FALSE) /\ IO(TRUE, "point's write")
+               /\ UNCHANGED <<st, born, lost, ferr>>
+            \/ \* The filesystem has failed before.
+               /\ ab # "ok" /\ ~(s \in {"fsync F", "write F"} /\ ferr)
+               /\ After(s, Says(s))
+               /\ told' = (told \/ s = "syncfs")
+               /\ ab' = IF ~Says(s) /\ s # "syncfs" THEN "latched" ELSE ab
+               /\ UNCHANGED <<st, born, lost, ferr>> /\ NoIO
+            \/ \* F's step is told, once, of data that was not written.
+               /\ s \in {"fsync F", "write F"} /\ ferr /\ ferr' = FALSE
+               /\ After(s, FALSE)
+               /\ UNCHANGED <<st, born, ab, told, lost>> /\ IO(TRUE, "flush")
+    /\ UNCHANGED <<unseen, db, dbOpts, at, pend, flight, chg,
+                   seen>>
+
+\* What the steps that worked cover of the rows there were (nothing marks a
+\* row while a point runs: one request at a time). The name of a new F is
+\* D's (dcfs_sync.tla, FNameDurable). known_bugs/ override the parts.
+CommitCovers == {"syncfs", "wait commit", "fsync root"} \cap op.done # {}
+CoversD == CommitCovers \/ "fsync D" \in op.done
+CoversE == CommitCovers \/ "fsync E" \in op.done
+\* No other object's step covers F's row but a commit of the whole
+\* transaction and, of a new F not changed since, its directory's
+\* (BornWithName). known_bugs/writeback_dir_covers_file overrides it.
+FileCovered ==
+    \/ {"syncfs", "fsync F"} \cap op.done # {}
+    \/ CommitCovers /\ (~db.bit \/ "write F" \in op.done)
+    \/ FsyncEach /\ ~db.own /\ "fsync D" \in op.done
+Covered ==
+    {r \in {"D"} : CoversD} \cup {r \in {"E"} : CoversE}
+    \cup {r \in {"F"} : FileCovered /\ (CoversD \/ "D" \notin db.rows)}
+\* ext4: a success of the root's fsync is no proof yet.
+\* known_bugs/writeback_clears_at_fsync overrides it.
+NeedsProof == Scheme = "new" /\ FS = "ext4"
+
+\* ClearDirty, at normal durability; nothing if the signal says the
+\* filesystem has failed. With NeedsProof the rows only wait for it, and a
+\* change under way began too early to be it.
+Clear ==
+    /\ at = "sync" /\ op.todo = {} /\ at' = "durable" /\ op' = NoOp
+    /\ LET all == IF op.bad THEN {}
+                  ELSE Covered \cap Clearable
+           gone == IF NeedsProof THEN {} ELSE all
+       IN /\ Commit([db EXCEPT !.rows = @ \ gone,
+                               !.bit = @ /\ "F" \notin gone,
+                               !.own = @ /\ "F" \notin gone], FALSE)
+          /\ pend' = IF NeedsProof THEN pend \cup all ELSE pend
+    /\ flight' = IF flight = "new" THEN "old" ELSE flight
+    /\ UNCHANGED <<backing, unseen, rest, diskVars>>
+\* The cache's durable point.
+Durable ==
+    /\ at = "durable" /\ at' = "idle" /\ dbOpts' = {db}
+    /\ Note(seen.k, "point")
+    /\ UNCHANGED <<backing, unseen, db, op, pend, flight, inmem, chg,
+                   diskVars>>
+
+-----------------------------------------------------------------------------
+
+\* The first state: nothing to write, everything known.
+Init ==
+    /\ st = [i \in Items |-> "clean"] /\ born = FALSE /\ ab = "ok"
+    /\ told = FALSE /\ lost = FALSE /\ ferr = FALSE /\ unseen = "no"
+    /\ db = [rows |-> {}, bit |-> FALSE, own |-> FALSE, known |-> Rows,
+           hold |-> FALSE]
+    /\ dbOpts = {db} /\ at = "idle" /\ op = NoOp /\ pend = {}
+    /\ flight = "no"
+    /\ inmem = (IF Disk THEN Rows ELSE {}) /\ chg = 0
+    /\ seen = [k |-> FALSE, last |-> "none"]
+    /\ dev = "spun" /\ spinups = 0 /\ causes = {}
+
+Next ==
+    \/ KWrite \/ KSizes \/ KWriteFails \/ KCommit \/ KCommitFails
+    \/ KNotices \/ OtherSync \/ KEvict \/ DiskIdle
+    \/ Store \/ LastClose \/ DeadEnd
+    \/ Phase1 \/ Syscall \/ Phase3 \/ Forget \/ FlightStart \/ FlightEnds
+    \/ Dies \/ Starts \/ DeadGone \/ PowerLoss
+    \/ SyncBegin \/ SyncStep \/ Clear \/ Durable
+
+Spec == Init /\ [][Next]_vars
+
+-----------------------------------------------------------------------------
+(* Safety.                                                                 *)
+
+\* What a row stands for. (A new F's name is D's and F's.)
+Behind(r) == CASE r = "D" -> {"D", "N"} [] r = "E" -> {"E"}
+               [] r = "F" -> {"M", "S", "N"}
+Synced(r) == Undone(Behind(r)) = {} /\ (r = "F" => ~lost)
+
+\* In every state of the cache a power loss may leave, a row that is not
+\* dirty has nothing of its object's not durable, but for an F the row says
+\* nothing of, with its hold there to say so (dcfs.tla, ClearedMeansSynced,
+\* WrittenHeld).
+ClearedMeansSynced ==
+    \A d \in dbOpts : \A r \in Rows \ d.rows :
+        Synced(r) \/ (r = "F" /\ d.hold /\ "F" \notin d.known)
+
+\* What the recovered cache knows after a power loss is what the backing
+\* kept, whatever part of what was not durable that is.
+CrashSafe ==
+    \A d \in dbOpts : \A r \in d.known \ d.rows :
+        Synced(r) \/ (r = "F" /\ d.hold)
+
+\* While stores may come with no request, nothing is known of F's
+\* attributes, by the running daemon or by the row a start will read.
+UnseenIsUnknown == unseen \in {"writer", "map", "dead"} => "F" \notin db.known
+
+\* Row F3025: ... and F's row, if dirty, has the written bit.
+UnseenHasBit ==
+    unseen # "no" /\ at # "down" /\ "F" \in db.rows => db.bit
+
+\* Phase 1's kSync commit: a changed object's row is dirty in every state.
+DirtyBeforeChange ==
+    [][\A i \in Meta \ {"P"} :
+         st[i] = "clean" /\ st'[i] # "clean" /\ unseen = "no"
+           => \A d \in dbOpts : \E r \in d.rows : i \in Behind(r)]_vars
+
+-----------------------------------------------------------------------------
+(* Spin-ups.                                                               *)
+
+\* The spin-ups that would come with no dcfs sync: the kernel's writes, its
+\* commits, and what a request itself reads.
+KernelCauses == {"write", "commit", "change"}
+PointAddsNone == causes \subseteq KernelCauses
+\* One by one, what a point wakes a sleeping disk for.
+NoFlushSpinup == "flush" \notin causes
+NoTestWriteSpinup == "test write" \notin causes
+NoReadSpinup == "read" \notin causes
+AtMost(n) == spinups <= n
+AtMostTwo == AtMost(2)
+AtMostThree == AtMost(3)
+AtMostFour == AtMost(4)
+MoreSpinups == 6
+
+-----------------------------------------------------------------------------
+(* Reach witnesses: each is expected violated, the trace the phase.        *)
+
+\* The kernel has written F, whose change is as young as can be (high-water
+\* mark), but not committed it, when the point begins.
+EarlyWriteUnreached ==
+    [][~(SyncBegin /\ st["S"] = "trans" /\ "F" \in db.rows)]_vars
+\* A commit that leaves a dirty object behind.
+CommitWithoutWriteUnreached == [][~(KCommit /\ st["S"] = "dirty")]_vars
+\* The kernel's write between two of a point's fsyncs.
+WriteInPointUnreached ==
+    [][~(KWrite /\ at = "sync" /\ op.done # {}
+         /\ op.todo \ {"signal"} # {})]_vars
+\* A commit between a point's last fsync and its ClearDirty.
+CommitBeforeClearUnreached ==
+    [][~(KCommit /\ at = "sync" /\ op.todo = {} /\ op.done # {})]_vars
+\* A commit that fails between two points, and the next point.
+FailedBetweenUnreached == [][~(SyncBegin /\ seen.last = "failed")]_vars
+\* A point before any step of the kernel's, with its work still to do.
+PointFirstUnreached == [][~(SyncBegin /\ ~seen.k /\ ~Settled)]_vars
+\* A point after all of them.
+PointLastUnreached == [][~(SyncBegin /\ seen.k /\ Settled)]_vars
+\* A point that leaves a row though everything was durable: an object that
+\* cannot be fsynced (limitations/writeback_unsyncable_row.cfg).
+SettledPointEmpties == ~(at = "durable" /\ Settled /\ "F" \in db.rows)
+=============================================================================
