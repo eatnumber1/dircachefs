@@ -3149,6 +3149,30 @@ cc_test(
     ],
 )
 
+# The walk over a getdents64 buffer, one for every caller.
+cc_library(
+    name = "dirents",
+    hdrs = ["dirents.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":span_of",
+        ":syscalls",
+    ],
+)
+
+cc_test(
+    name = "dirents_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["dirents_test.cc"],
+    deps = [
+        ":dirents",
+        ":span_of",
+        ":syscalls",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A string literal as a value, joined at compile time (no macro splices one).
 cc_library(
     name = "fixed_string",

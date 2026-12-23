@@ -33,6 +33,7 @@
 #include <cstdio>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -48,6 +49,7 @@
 #include "bench/process.h"
 #include "bench/tree.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 
@@ -134,14 +136,8 @@ bool ForEachEntry(const FileDescriptor &dir_fd, Visit visit) {
         BackingGetdents64(dir_fd, buf.data(), buf.size());
     if (!n.ok()) return false;
     if (*n == 0) return true;
-    for (ssize_t pos = 0; pos < *n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
-      pos += entry->d_reclen;
-      const std::string_view name(entry->d_name);
-      if (name == "." || name == "..") continue;
-      visit(name);
-    }
+    ForEachDirentName(std::span<const char>(buf).first(static_cast<size_t>(*n)),
+                      visit);
   }
 }
 

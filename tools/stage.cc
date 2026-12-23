@@ -32,6 +32,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
@@ -175,13 +176,8 @@ absl::StatusOr<std::vector<std::string>> StageOperations::ListOpen(
   ssize_t n = 0;
   do {
     ASSIGN_OR_RETURN(n, BackingGetdents64(dir, buf.data(), buf.size()));
-    for (ssize_t pos = 0; pos < n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
-      pos += entry->d_reclen;
-      std::string_view name(entry->d_name);
-      if (name != "." && name != "..") names.emplace_back(name);
-    }
+    ForEachDirentName(std::span<const char>(buf).first(static_cast<size_t>(n)),
+                      [&](std::string_view name) { names.emplace_back(name); });
   } while (n != 0);
   return names;
 }

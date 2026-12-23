@@ -69,6 +69,7 @@ cc_binary(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":bench_lib",
+        "//dcfs:dirents",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "@absl//absl/status",

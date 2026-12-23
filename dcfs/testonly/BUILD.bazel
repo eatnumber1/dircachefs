@@ -248,6 +248,7 @@ cc_library(
     ],
     deps = [
         "//dcfs:backing_syscalls",
+        "//dcfs:dirents",
         "//dcfs:fd_raw",
         "//dcfs:status",
         "//dcfs:syscalls",
@@ -481,6 +482,7 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:backing_syscalls",
         "//dcfs:context",
+        "//dcfs:dirents",
         "//dcfs:escape",
         "//dcfs:file_handle",
         "//dcfs:metadata_cache",

@@ -1670,6 +1670,7 @@ cc_library(
     hdrs = ["trim_disk_cache.h"],
     deps = [
         "//dcfs:backing_syscalls",
+        "//dcfs:dirents",
         "//dcfs:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:fixed_array",
@@ -4969,6 +4970,7 @@ cc_library(
     deps = [
         ":environment",
         "//dcfs:backing_syscalls",
+        "//dcfs:dirents",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",

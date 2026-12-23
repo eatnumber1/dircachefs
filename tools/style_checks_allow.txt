@@ -11,7 +11,6 @@ bench/dcfs_bench.cc|BM_Readdir|status_dropped|1
 bench/dcfs_bench.cc|BM_SmallRead|status_dropped|1
 bench/dcfs_bench.cc|Cycle|const_local_value|2
 bench/dcfs_bench.cc|Cycle|readability-isolate-declaration|1
-bench/dcfs_bench.cc|ForEachEntry|const_local_value|1
 bench/dcfs_bench.cc|ForEachEntry|status_dropped|1
 bench/dcfs_bench.cc|RegisterBenchmarks|const_local_value|1
 bench/dcfs_bench.cc|StartDcfs|cert-err33-c|1
@@ -462,7 +461,6 @@ dcfs/testonly/assert_ok_and_assign.h|<file scope>|misc-include-cleaner|2
 dcfs/testonly/backing_fixture.h|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|concurrency-mt-unsafe|1
 dcfs/testonly/fault_syscall_before_phase1.cc|WrapBeginRemove|const_local_value|1
-dcfs/testonly/files.h|ListDirectory|const_local_value|1
 dcfs/testonly/files.h|ListTree|const_local_value|1
 dcfs/testonly/files.h|ListTree|misc-no-recursion|1
 dcfs/testonly/files.h|RemoveAll|const_local_value|1

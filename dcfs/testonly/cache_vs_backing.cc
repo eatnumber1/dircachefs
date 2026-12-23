@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,13 +28,13 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
+#include "dcfs/dirents.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 #include "dcfs/time_convert.h"
 
 namespace dcfs {
@@ -115,13 +116,8 @@ absl::StatusOr<Names> NamesIn(const FileDescriptor &dir) {
   while (true) {
     ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(dir, buf.data(), buf.size()));
     if (n == 0) break;
-    for (ssize_t pos = 0; pos < n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
-      pos += entry->d_reclen;
-      std::string_view name(entry->d_name);
-      if (name != "." && name != "..") names.emplace(name);
-    }
+    ForEachDirentName(std::span<const char>(buf).first(static_cast<size_t>(n)),
+                      [&](std::string_view name) { names.emplace(name); });
   }
   return names;
 }

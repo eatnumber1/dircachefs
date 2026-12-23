@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -22,8 +23,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
 namespace {
@@ -162,13 +163,9 @@ absl::StatusOr<std::vector<std::string>> ListNames(const std::string &path) {
     ASSIGN_OR_RETURN(auto count,
                      BackingGetdents64(*dir, buffer.data(), buffer.size()));
     if (count == 0) return names;
-    for (decltype(count) at = 0; at < count;) {
-      const auto *entry = reinterpret_cast<const syscalls::linux_dirent64 *>(
-          buffer.data() + at);
-      at += entry->d_reclen;
-      std::string_view name(entry->d_name);
-      if (name != "." && name != "..") names.emplace_back(name);
-    }
+    ForEachDirentName(
+        std::span<const char>(buffer).first(static_cast<size_t>(count)),
+        [&](std::string_view name) { names.emplace_back(name); });
   }
 }
 
