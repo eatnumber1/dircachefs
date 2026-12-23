@@ -157,13 +157,13 @@ Finding Inspect(const std::string &path) {
   }
   Finding found;
   if (*version > kSchemaVersion) {
-    return Finding{
-        .kind = Finding::Kind::kNewer,
-        .detail = absl::StrCat("has schema version ", *version,
-                               ", newer than the ", kSchemaVersion,
-                               " this dcfs knows: it was written by a newer "
-                               "dcfs and is not corrupt; use that dcfs, or "
-                               "delete the file to start cold")};
+    return Finding{.kind = Finding::Kind::kNewer,
+                   .detail = absl::StrCat(
+                       "has schema version ", *version, ", newer than the ",
+                       kSchemaVersion,
+                       " this dcfs knows: it was written by a newer "
+                       "dcfs and is not corrupt; use that dcfs; otherwise ",
+                       DeleteDatabaseAdvice(EscapeBytes(path)))};
   }
   if (*version < kSchemaVersion) {
     found.notes.push_back(
@@ -335,8 +335,9 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   if (mode == FsckMode::kReport) {
     report.status = kFsckUncorrected;
     report.lines.push_back(absl::StrCat(
-        "the cache database ", shown, " is corrupt (", found.detail,
-        "); fsck -y (or -a) deletes it, and the next mount starts cold"));
+        "the cache database ", shown, " is corrupt (", found.detail, "); ",
+        kUnmountBeforeDeleting,
+        ", then fsck -y (or -a) deletes it, and the next mount starts cold"));
     return report;
   }
   // A cache is rebuilt, not repaired: nothing in it is the only copy of

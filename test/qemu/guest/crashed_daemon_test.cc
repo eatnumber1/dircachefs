@@ -390,8 +390,9 @@ absl::Status RunSql(const std::string &path, std::string_view sql) {
 }
 
 // A start over a database that holds a value dcfs never writes, where the
-// value decides what the whole mount serves, is refused before it changes
-// anything: it names the file and says to delete it, mounts nothing, lets go
+// value decides what the whole mount serves, or over one of another source, is
+// refused before it changes anything: it names the file and says to delete it
+// once no earlier mount can still write, mounts nothing, lets go
 // of the database, leaves no lock file and no byte of the database changed
 // (its held_mounts row, of the stopped run, included, which a start that goes
 // on deletes). The same database with the value put back starts.
@@ -440,6 +441,16 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
                   .repair = "UPDATE directories SET children_complete = 0 "
                             "WHERE inode = 1",
                   .says = "column children_complete: 2"},
+           Damage{.sql = "UPDATE cache_state SET source_device_id = "
+                         "zeroblob(24)",
+                  .repair = "UPDATE cache_state SET source_device_id = "
+                            "(SELECT device_id FROM inodes WHERE id = 1)",
+                  .says = "was created for filesystem 00000000-"},
+           Damage{.sql = "UPDATE inodes SET backing_ino = backing_ino + 1 "
+                         "WHERE id = 1",
+                  .repair = "UPDATE inodes SET backing_ino = backing_ino - 1 "
+                            "WHERE id = 1",
+                  .says = "was created for a different source directory"},
        }) {
     SCOPED_TRACE(damage.sql);
     ASSERT_THAT(RunSql(cache, damage.sql), IsOk());
@@ -452,7 +463,10 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
     absl::StatusOr<std::unique_ptr<DcfsMount>> refused = DcfsMount::Start(spec);
     EXPECT_THAT(refused.status().ToString(),
                 AllOf(HasSubstr(damage.says),
-                      HasSubstr(absl::StrCat("delete the database ", cache))));
+                      HasSubstr(absl::StrCat(
+                          "first unmount every dcfs mount of this source "
+                          "(without -l), or reboot, then delete the database ",
+                          cache, " to start a cold cache"))));
 
     ASSERT_OK_AND_ASSIGN(std::string mountinfo, ReadMountinfo());
     EXPECT_EQ(MountDeviceOfFuseDcfs(mountinfo, mnt), std::nullopt);

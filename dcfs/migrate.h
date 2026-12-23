@@ -42,6 +42,18 @@ struct RootIdentity {
   std::optional<absl::Time> btime;
 };
 
+// What comes before a cache database is deleted, in every message that says to
+// delete one: the file holds the record of the FUSE connections of its
+// earlier mounts (held_mounts), so a new cache does not know that a program
+// may still write through one, and would keep the attributes it changes. A
+// lazy unmount (-l) leaves such a program its mount.
+inline constexpr std::string_view kUnmountBeforeDeleting =
+    "first unmount every dcfs mount of this source (without -l), or reboot";
+
+// How to start over without the cache database `cache_db`: the end of every
+// refusal that a cold cache cures.
+std::string DeleteDatabaseAdvice(std::string_view cache_db);
+
 // Why a start over the cache database `cache_db` is refused, from `status`, the
 // failure of a read of it: an InvalidArgument (a stored value dcfs never
 // writes: the file is damaged, or another program's) as a FailedPrecondition

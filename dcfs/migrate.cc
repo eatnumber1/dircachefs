@@ -164,8 +164,8 @@ absl::Status StartFreshIfOlder(sqlite3::Connection &db,
       return FailedPreconditionErrorBuilder()
              << "dcfs cache schema version mismatch: found " << version
              << ", this build understands 1 through " << kSchemaVersion
-             << "; use the dcfs that wrote it, or delete the database "
-             << DatabaseFile(db) << " to start a cold cache";
+             << "; use the dcfs that wrote it; otherwise "
+             << DeleteDatabaseAdvice(DatabaseFile(db));
     }
     if (version == kSchemaVersion) return absl::OkStatus();
     LOG(WARNING) << "the cache is of schema version " << version
@@ -210,14 +210,18 @@ absl::Status ValidateExistingSchema(sqlite3::Connection &db,
 
 }  // namespace
 
+std::string DeleteDatabaseAdvice(std::string_view cache_db) {
+  return absl::StrCat(kUnmountBeforeDeleting, ", then delete the database ",
+                      cache_db, " to start a cold cache");
+}
+
 absl::Status RefuseDamagedDatabase(std::string_view cache_db,
                                    const absl::Status &status) {
   if (!absl::IsInvalidArgument(status)) return status;
   return FailedPreconditionErrorBuilder()
          << "Cache database " << cache_db
          << " is damaged, or not dcfs's: it holds a value dcfs never writes ("
-         << status << "); delete the database " << cache_db
-         << " to start a cold cache";
+         << status << "); " << DeleteDatabaseAdvice(cache_db);
 }
 
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root) {

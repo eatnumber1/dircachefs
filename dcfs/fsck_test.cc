@@ -295,7 +295,9 @@ TEST(CheckCacheDatabaseTest, NotADatabaseIsReportedThenRebuilt) {
   }
   CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
   EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
-  EXPECT_THAT(Joined(report), HasSubstr("-y"));
+  EXPECT_THAT(Joined(report),
+              HasSubstr("; first unmount every dcfs mount of this source "
+                        "(without -l), or reboot, then fsck -y"));
   EXPECT_TRUE(Exists(path));
   report = CheckCacheDatabase(path, FsckMode::kRepair);
   EXPECT_EQ(report.status, kFsckCorrected) << Joined(report);
@@ -398,6 +400,10 @@ TEST(CheckCacheDatabaseTest, ANewerSchemaIsNeverDeleted) {
     CacheReport report = CheckCacheDatabase(path, mode);
     EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
     EXPECT_THAT(Joined(report), HasSubstr("newer"));
+    EXPECT_THAT(
+        Joined(report),
+        HasSubstr("first unmount every dcfs mount of this source "
+                  "(without -l), or reboot, then delete the database "));
     EXPECT_TRUE(Exists(path));
   }
 }

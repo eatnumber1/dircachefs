@@ -50,7 +50,7 @@ docs/plan/review-fixes.md 2
 docs/style.md 21
 docs/testing.md 1
 formal/README.md 3
-README.md 12
+README.md 10
 test/qemu/README.md 22
 tools/mutation/README.md 6
 tools/sbom/README.md 1

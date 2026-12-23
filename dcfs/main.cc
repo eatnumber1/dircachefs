@@ -733,8 +733,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     return FailedPreconditionErrorBuilder()
            << "Cache database " << cache_db << " was created for filesystem "
            << stored_device.ToString() << ", but SOURCE is on "
-           << root.device_id.ToString()
-           << "; delete the database to start a cold cache";
+           << root.device_id.ToString() << "; "
+           << DeleteDatabaseAdvice(cache_db);
   }
   RETURN_IF_ERROR(CheckRootMatchesCache(ctx, source_fd, root, cache_db));
   // Before anything reads the cache: after an unclean shutdown, forget

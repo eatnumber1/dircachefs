@@ -1113,7 +1113,9 @@ dcfs would otherwise try to open the dead mount as its source.
 Only one dcfs may use a cache database at a time: dcfs takes an exclusive
 lock on it at startup and refuses to start if another process holds it.
 dcfs also refuses a database that was built for a different filesystem or
-a different source directory; delete it to start with a cold cache.
+a different source directory; to start with a cold cache, delete it as
+[Wiping the cache of one instance](#wiping-the-cache-of-one-instance)
+says.
 
 ## Operations
 
@@ -1135,7 +1137,10 @@ sixth field, systemd does not (see [Running under systemd](#running-under-system
    opened, is **rebuilt, not repaired**: with `-a`, `-p` or `-y` the file (with
    its `-wal` and `-shm`) is deleted and one line on the standard error says
    that the next mount starts cold; with `-n`, or with no mode flag, it is only
-   reported. A cache a newer dcfs wrote is not corrupt and never deleted. No
+   reported. Before a repair, unmount every dcfs mount of the source, or
+   reboot, as before any deletion of the database
+   ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)).
+   A cache a newer dcfs wrote is not corrupt and never deleted. No
    cache file is nothing to check.
 
 The exit status is `fsck(8)`'s: 0 no errors, 1 errors corrected (the cache was
@@ -1168,6 +1173,12 @@ sudo umount -R /data/sub
 sudo rm -f /var/lib/dcfs/sub.db{,-wal,-shm}
 sudo mount /data/sub
 ```
+
+Unmount every dcfs mount of the source first, without `-l`, or reboot. The
+database also records the FUSE connections of its earlier mounts: after
+`umount -l`, or once a daemon has died, a program that held a file open can
+go on writing it through the old mount. A new cache does not know of that
+mount, and can go on serving the size and times from before such a write.
 
 The next start has a cold cache: the first listing of each directory reads
 the backing disk again. Nothing is lost on the backing filesystem. NFS
@@ -1216,7 +1227,9 @@ daemon down cleanly (see "Shutdown, crashes and restarts"), so the cache is
 kept; a version with a newer schema than the database's starts a cold cache
 in its place (dcfs keeps no migrations before it ships; a WARNING says so),
 and one refuses a database whose schema is newer than it knows (after a
-downgrade, delete the database). Exported instances need `sudo exportfs
+downgrade, delete the database as
+[Wiping the cache of one instance](#wiping-the-cache-of-one-instance)
+says). Exported instances need `sudo exportfs
 -f` afterwards (see "Exporting over NFS"). Programs using the mount have to
 be stopped, or the unmount fails with `EBUSY`.
 
@@ -1240,8 +1253,8 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | ERROR `could not probe recovered inode N ...` | During that recovery the backing filesystem could not be read for an entry (printed for the first ten). The entry stays dirty and is re-checked on access. Check the backing filesystem's health. |
 | WARNING `forgot N rows of objects removed by mutations the last run's end cut short` | Recovery housekeeping after a crash; informational. |
 | WARNING `periodic sync of the backing filesystems failed, keeping N dirty rows; the last sync point that succeeded was D ago (while it fails the same way, at most one such line a minute): ...` (or `no sync point has succeeded since the start D ago`) | `syncfs` of the backing filesystem failed: the filesystem has errors, went read-only or is gone, or a write-back error recurs at every `syncfs`. Nothing is lost in dcfs (the entries stay dirty and cost a larger re-read after a crash), but nothing written through dcfs since D ago is known durable on the backing filesystem, and the dirty rows grow by one per file changed or first opened, deleted ones included (about 9 to 15 bytes each in the cache database, derived from SQLite's file format for ids below 2^28 and the row's `seq` below 2^31, not measured). Look at the kernel log. dcfs tries again every `vm.dirty_writeback_centisecs`; the first failure after a success, and one with another error than the last line's, is always logged; the same failure again at most once a minute. |
-| ERROR `the cache database's storage failed (...) ... dcfs discarded the cache, renaming it to X.poisoned (and its -wal.poisoned and -shm.poisoned), and stops ...` (with `sync point: fsync of the cache's WAL failed; dcfs discards the cache and stops: ...` before it when a sync point's fsync failed) | The cache database's disk failed an fsync of its WAL (an I/O error), or a write of a commit. Linux reports a failed writeback to one fsync only; later fsyncs return 0 (`Documentation/filesystems/vfs.rst:718`, Linux v7.3-rc7), while the pages it could not write may never reach the disk (`fs/ext4/page-io.c:114` and `:137`, Linux v7.3-rc7), and SQLite's recovery stops at the first WAL frame that is missing, so no later commit could be trusted to survive a power loss. The request that hit it got `EIO` (an `fsync` through dcfs, or a change whose first step failed); dcfs serves nothing more, renames the cache database, its `-wal` and its `-shm` to `*.poisoned` (replacing an older set) for a later look, and exits with status 32, leaving its mount dead (`Transport endpoint is not connected`). Check the cache's disk, unmount the dead mount (`umount -l MOUNTPOINT` if it is busy) and mount again: the next start makes a fresh cache. Delete the `*.poisoned` files when you no longer want them. If the line says the rename failed, delete the cache database and its `-wal` and `-shm` before mounting again. |
-| ERROR `...: database disk image is malformed [...] [rus.har.mn/dcfs/status/errno='EIO'] ...` | SQLite could not read the cache database: its disk or filesystem refused a read (SQLite reports a read's I/O error as a malformed database; on Linux 6.6 to 6.14 an ext4 that hits an error under `errors=remount-ro` refuses every read after it), or the file is damaged. The request got `EIO`, as every request that needs the cache will. Fix the cache's disk and restart dcfs; if the database itself is damaged, stop dcfs and delete it (the next start begins with an empty cache). |
+| ERROR `the cache database's storage failed (...) ... dcfs discarded the cache, renaming it to X.poisoned (and its -wal.poisoned and -shm.poisoned), and stops ...` (with `sync point: fsync of the cache's WAL failed; dcfs discards the cache and stops: ...` before it when a sync point's fsync failed) | The cache database's disk failed an fsync of its WAL (an I/O error), or a write of a commit. Linux reports a failed writeback to one fsync only; later fsyncs return 0 (`Documentation/filesystems/vfs.rst:718`, Linux v7.3-rc7), while the pages it could not write may never reach the disk (`fs/ext4/page-io.c:114` and `:137`, Linux v7.3-rc7), and SQLite's recovery stops at the first WAL frame that is missing, so no later commit could be trusted to survive a power loss. The request that hit it got `EIO` (an `fsync` through dcfs, or a change whose first step failed); dcfs serves nothing more, renames the cache database, its `-wal` and its `-shm` to `*.poisoned` (replacing an older set) for a later look, and exits with status 32, leaving its mount dead (`Transport endpoint is not connected`). Check the cache's disk, unmount the dead mount (`umount -l MOUNTPOINT` if it is busy) and mount again: the next start makes a fresh cache. Delete the `*.poisoned` files when you no longer want them. If the line says the rename failed, unmount every dcfs mount of the source without `-l`, or reboot, and then delete the cache database and its `-wal` and `-shm` before mounting again. |
+| ERROR `...: database disk image is malformed [...] [rus.har.mn/dcfs/status/errno='EIO'] ...` | SQLite could not read the cache database: its disk or filesystem refused a read (SQLite reports a read's I/O error as a malformed database; on Linux 6.6 to 6.14 an ext4 that hits an error under `errors=remount-ro` refuses every read after it), or the file is damaged. The request got `EIO`, as every request that needs the cache will. Fix the cache's disk and restart dcfs; if the database itself is damaged, unmount every dcfs mount of the source without `-l`, or reboot, and then delete it (the next start begins with an empty cache). |
 | INFO `The daemon of an earlier mount (device M:N) is still shutting down (/run/dcfs/M_N.lock is locked); waiting for it to exit` | A mount got the device number an earlier mount had, and that mount's daemon is still finishing (closing its database). The new daemon waits for it, with no timeout, and goes on; the mount point is not served until then. Ctrl-C ends `mount`, not the daemon: `kill` it to cancel. See [Limitations](#limitations). |
 | WARNING `clean shutdown incomplete, the next start will recover the dirty set: ...` | The shutdown could not record a clean stop: a file was still open for writing through the mount (a program may go on writing it through the dead mount), or the cache database's checkpoint or commit failed. The next start recovers by itself. |
 | WARNING `the last run stopped cleanly, but (the machine rebooted meanwhile / the backing filesystem was mounted again meanwhile / a FUSE connection of an earlier run lives); recovered N dirty cache entries` | At start: the clean shutdown syncs nothing, so some changes may never have reached the backing disk: those entries are the N. dcfs forgot what it had cached about them and reads them again before it serves the mount. Nothing to do. |
@@ -1262,11 +1275,15 @@ common reasons:
   that database; two daemons cannot share one. After an unmount that did not
   wait for its daemon (see [Limitations](#limitations)) it is the old daemon,
   still finishing.
-- `Cache database X was created for filesystem A, but SOURCE is on B; delete
-  the database to start a cold cache`, and `... for a different source
-  directory ...`: the database belongs to another filesystem or directory
+- `Cache database X was created for filesystem A, but SOURCE is on B; ...`,
+  and `... for a different source directory ...`: the database belongs to
+  another filesystem or directory
   (wrong `dcfs.cache_db`, or the source was replaced); delete it only if the
   new source is the intended one.
+- `Cache database X is damaged, or not dcfs's: ...`: it holds a value dcfs
+  never writes. Do as the message says
+  ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)
+  has the commands and the reason). Nothing in the database was changed.
 - `... is not the directory dcfs opened as SOURCE`, and
   `... is another mount of SOURCE ...` (naming the flags): SOURCE's path was
   replaced, or a bind of it with other mount flags was made over it, between

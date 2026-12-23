@@ -986,7 +986,7 @@ absl::Status CheckRootMatchesCache(Context &ctx,
            << ", birth time " << birth_time(stored_root->btime)
            << ") than SOURCE (inode " << root.backing_ino << ", generation "
            << root.backing_gen << ", birth time " << birth_time(root.btime)
-           << "); delete the database to start a cold cache";
+           << "); " << DeleteDatabaseAdvice(cache_db);
   }
   return absl::OkStatus();
 }

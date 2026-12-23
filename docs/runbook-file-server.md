@@ -390,6 +390,11 @@ mount /mnt/btrfs.cached/media
 exportfs -ra
 ```
 
+Before the `rm`, every dcfs mount of the pool has to be gone, one
+unmounted with `umount -l` after a dead daemon included: end the programs
+that still hold files open on it, or reboot. The new cache does not know
+of that mount and would miss what they write (README).
+
 NFS clients holding handles get `ESTALE` (`EBADF` on a file held open);
 they never get another file. Nothing is lost on the pool. Then warm the
 cache again (step 5). Not tested.
