@@ -1,0 +1,553 @@
+# NFS as a backing: what of the 2026-10-17 design still holds
+
+Written by: Opus 5.6 (2026-12-23), a worker for Product. Row F1628.
+
+Status: a reading study. No code was changed and no guest was run. Read:
+dcfs at `836e43e5b`, the design (`docs/design.md`, "Backings without a
+filesystem UUID"), plan steps 14.10 and 14.10b, and Linux v6.18. Where
+v6.12 or v7.3-rc7 differ in a way that matters, the text says so.
+
+Marks: a claim with a citation was read there. **[I]** is inferred from
+what was read, and not measured. **[M1]** to **[M12]** name the
+measurements listed near the end. Kernel paths are v6.18 unless named.
+
+## The answer in short
+
+- The identity half of the design holds: `f_type` plus the root row's
+  handle check. The clone of SOURCE works with it.
+- The design has holes. They are not in identity. They are in what the NFS
+  client does with names, permissions and errors.
+- **Deleting a file is the largest hole, and the present protocol does not
+  handle it.** dcfs itself makes the client rename the file to `.nfsXXXX`,
+  because it takes an `O_PATH` descriptor before each unlink. The client
+  then changes the directory a second time, later, with no request that
+  dcfs sees. The cached attributes and the cached listing can both be wrong
+  from then on, for ever. In another common case the opposite happens: the
+  file is really removed while a program still has it open.
+- **Access lists on the server can be bypassed.** With NFSv4 dcfs sees only
+  the mode bits, and the kernel lets a caller in by them.
+- **A `crossmnt` child breaks the listing of its parent**, and dcfs makes
+  the kernel print a WARN.
+- One ruling no longer stands on its reason: soft mounts (question 8).
+
+So "only the identity check refuses NFS" is true, and removing that check
+alone would be wrong.
+
+## 1. Step 14.10b's code list against today's code
+
+| Item | State | Why |
+| --- | --- | --- |
+| 1. `SourceIdentity` | still needed, smaller | `dcfs/device_id.cc:GetDeviceId` still returns `Unimplemented` on `ENOTTY`. |
+| 1b. `FileHandle::FromDirEntry` | done another way | The mount-id branch is gone. It tags the handle with `GetDeviceId(dirfd)`. The clone has no mounts below it. |
+| 1b. `MountFds` | still a map, one entry | Only `dcfs/backing.cc:InitRoot` and `Startup` insert, both the source. The map should go. |
+| 1b. `filesystems`, `PurgeFilesystem` | table exists, only the source row is written | `AddFilesystem` has no caller outside tests (comment in `backing.cc:StartupPurge`). |
+| 1b. automounted child | **changed: the design's test does not work** | See below and question 2. |
+| 2. start compares identities | exists | `main.cc:RunDaemon`, `backing.cc:InitRoot`, `CheckRootMatchesCache`. Only the message for NFS is missing. |
+| 3. `EOVERFLOW` of SOURCE's handle | still needed | Today the bare errno comes from `CheckRootMatchesCache`. |
+| 4. the parent check | **still unsound** | `backing.cc:StaleOrUnreadable`: `if (err == ESTALE \|\| err == ENOENT) continue;`. `VerifyBackingIdentity` still returns its `statx` error unconfirmed. |
+
+Item 1's open question, whether to keep a device per handle: **drop it**.
+There is one filesystem per database, by design and now by construction
+(the clone). Remove the device from `FileHandle`, `inodes` and `MountFds`,
+and delete `filesystems`, `AddFilesystem`, `PurgeFilesystem` and
+`StartupPurge`. `docs/design.md` ("Boundary stubs") already names the last
+three as waiting for deletion. Two readers need a new home for the source's
+`f_type`: `dir_cache_fs.cc:TrustedNamesListedToCaller` and `migrate.cc`.
+The schema may change without a migration (not shipped).
+
+Every other use of `DeviceId`: `MountFds::Get` in `OpenRoot`,
+`StatFilesystem`, `FindSubvolumeNow` and `FileHandle::Open`; equality in
+`InitRoot`, `main.cc`, `ParentOf` (is this the root?), `RecordChild` (same
+object?) and the unique key of `inodes`; the hash key of the removed-object
+holders in `context.h`. All mean "the source" today. None can meet a second
+filesystem, except by an automounted child, which question 2 stops earlier.
+
+Item 4 needs the second of its two fixes: send the identity `statx`'s
+`ESTALE` through `StaleOrUnreadable`, so that `OpenNode` never returns an
+unconfirmed `ESTALE`. Then the `continue` is right as it stands. The first
+fix (look whether the parent's row is gone) leaves every other caller of
+`OpenNode` with an unconfirmed `ESTALE`, which `BackingNlink` also takes as
+"gone".
+
+## 2. The clone, a `crossmnt` child, and a referral
+
+**The clone works on an NFS mount [I, M1].** `open_tree` clones a mount and
+asks the filesystem nothing (`fs/namespace.c:get_detached_copy`). A SOURCE
+that is itself an automounted child is fine: the open of SOURCE mounts it,
+and the new namespace gets a copy of it. `STATX_MNT_ID_UNIQUE` is the
+mount's own. An automounted SOURCE expires when idle between two runs
+(`fs/nfs/namespace.c:nfs_expire_automounts`), so the next start sees another
+mount and recovers its dirty rows instead of carrying them. That is right,
+and costs reads.
+
+**No automount can happen inside the clone.** Closing the `O_PATH`
+descriptor in `clone_source.cc:CloneInNewNamespace` dissolves the clone's
+namespace (`fs/namespace.c:dissolve_on_fput`). A mount onto it then fails
+with `EINVAL` (`do_add_mount`: `if (!parent->mnt_ns) return -EINVAL`).
+
+**What stands there instead.** The client makes a directory inode with its
+own operations, `i_fop = NULL` and `S_AUTOMOUNT` (`fs/nfs/inode.c:nfs_fhget`).
+The same for a referral. What dcfs does with it, step by step:
+
+| dcfs step | Result |
+| --- | --- |
+| `openat(O_PATH \| O_NOFOLLOW)` | No automount: `fs/namei.c:follow_automount` returns `-EISDIR` when no open or directory flag is set. |
+| `statx` | `st_dev` of the parent. The inode number is `mounted_on_fileid`. `STATX_ATTR_AUTOMOUNT` is set (`fs/stat.c:vfs_getattr_nosec`). |
+| `IsBoundary` | **false**: it compares `st_dev` only. |
+| `FileHandle::FromFd` | A handle, with the child filesystem's server handle in it. |
+| `ReadGeneration`: reopen `O_RDONLY` | **`WARN_ON(!f->f_op)` and `ENODEV`** (`fs/open.c:do_dentry_open`). |
+| `PopulateDirectory` | Returns the error: the parent cannot be listed **[I, M2]**. |
+
+With `panic_on_warn` the machine stops. So the old item 1b, "the mount-id
+change itself must decide", would never fire: nothing changes.
+
+Fix: a child whose `statx` has `STATX_ATTR_AUTOMOUNT` is a boundary. Serve
+it as a stub, as a subvolume is. "One instance per filesystem" settles this,
+with the administrator binding the child over the stub. The stub needs an
+identity without btrfs. `dcfs/subvolume.h:Placeholder` has that already: a
+nodeid from a counter, and a random generation.
+
+## 3. Start checks and per-operation differences
+
+**The start.** Nothing but the identity check refuses NFS.
+
+| Check | On NFS |
+| --- | --- |
+| `CloneSource`, `SourceMountId` | Work **[I, M1]**. |
+| `RefuseIfForcedReadOnly` | Compares `ro` in mountinfo. No false refusal found. An export that is read-only on the server is not seen: writes get `EROFS`, as natively. |
+| `BackingStackDepth` | 0. |
+| `SuperblockProbe` (quotactl) | Asks about dcfs's own superblock, not the backing. |
+| `WarnIfOutsideCrashContract` | About the cache database's disk, not SOURCE. |
+| `Probe` (`f_namelen`) | The server's limit (`fs/nfs/super.c:nfs_statfs`). |
+| `RefuseReservedIno` | A server that hands out numbers from 2^63 up cannot be served. Unlikely, and refused loudly. |
+| `SyncIfOwed`, `SyncfsMadeDurable` | Pass. The root's fsync is a no-op (question 7). |
+
+**The version of the protocol.** Three facts:
+
+- NFSv4.1 and 4.2 open by handle (`NFS4_OPEN_CLAIM_FH`,
+  `fs/nfs/nfs4proc.c:_nfs4_do_open`).
+- NFSv4.0 cannot (`nfs4_map_atomic_open_claim`): it sends a name to the
+  parent. A file opened by handle with nothing in the client's dentry cache
+  has itself as parent and no name, so its open fails **[I, M3]**.
+- NFSv3 has no open and no birth time, but does carry POSIX ACLs.
+
+The existing test proves only `O_PATH` opens by handle (`tools/testutil.c`,
+`handle-stat`), and only with NFSv4.2.
+
+**Operations.** "As the backing" means that dcfs passes the backing's answer
+on, and needs nothing.
+
+| Operation | The backing (NFSv4.2) | dcfs now | Verdict |
+| --- | --- | --- | --- |
+| `FS_IOC_GETVERSION` | `ENOTTY` | 0 = unknown, but it first opens each file: an `OPEN` and a `CLOSE` per file listed | right, and wasteful: skip it on NFS |
+| `FS_IOC_GETFLAGS`, `FITRIM`, labels | `ENOTTY`; v7.3-rc7 has `nfs_fileattr_get` | passes on | as the backing |
+| `user.*` | works if the server has RFC 8276 | caches | right |
+| `trusted.*`, `security.capability` | `EOPNOTSUPP` to set | passes on | as the backing |
+| `system.posix_acl_*` | none on NFSv4; there on NFSv3 | `ENODATA` on NFSv4 | see "Permission" |
+| `system.nfs4_acl` | listed if the server has ACLs | read for every object, cached, **not forgotten by a chmod** | **wrong**, see below |
+| `RENAME_NOREPLACE`, `EXCHANGE`, `WHITEOUT` | `EINVAL` (`fs/nfs/dir.c:nfs_rename`) | passes on | as the backing |
+| `O_TMPFILE` | `EOPNOTSUPP` | passes on | as the backing |
+| `O_NOATIME` | no effect: the client never stamps (`S_NOATIME`) | passes on | see "Access times" |
+| `copy_file_range`, clone | `COPY`, `CLONE`, else a local copy | passes on | as the backing |
+| `fallocate` | mode 0, punch hole, zero range (`nfs42_fallocate`) | passes on | as the backing |
+| `SEEK_HOLE`, `SEEK_DATA` | `SEEK`, else the generic answer | passes on | as the backing |
+| locks | sent to the server | local to the kernel's FUSE | equal under exclusive access |
+| leases | need a delegation (`nfs4_add_lease`) | `NoOpenFileLeft` then says "not known" | safe: files stay held at a stop |
+| `name_to_handle_at` | type is the length in words | no flags used | right |
+| `statfs` | an RPC each time | passes on | as the backing |
+| `close(2)` of a written file | writes back, and **returns write errors** | `Flush` replies 0 and touches nothing | **wrong**, see below |
+| `O_DIRECT \| O_APPEND` | `EINVAL` | `EIO` from the passthrough open (`fs/fuse/iomode.c`) **[I]** | small |
+
+**`system.nfs4_acl` goes stale.** The server derives it from the mode when
+there is no ACL (`fs/nfsd/nfs4acl.c:nfsd4_get_nfs4_acl`). So a chmod changes
+it. `dir_cache_fs.cc:XattrsChangedBySetattr` knows only
+`system.posix_acl_access`. Do not cache `system.nfs4_*` at all.
+
+**Errors at `close`.** NFS reports `ENOSPC` and `EDQUOT` of a background
+write at `fsync` or `close` (`fs/nfs/nfs4file.c:nfs4_file_flush`). Over dcfs
+a passthrough write leaves its error on the backing file, and no one flushes
+it: the kernel only sends `FUSE_FLUSH`, and `DirCacheFS::Flush` replies 0. A
+program that checks `close` loses data without a word. `Flush` must flush the
+backing: a `dup` and a `close` of the shared writable descriptor runs the
+client's flush and returns its error (`fs/open.c:filp_flush`) **[I, M4]**.
+ext4, xfs and btrfs have no such flush, so nothing changes there.
+
+**Permission.** This is a security matter, and the old design does not
+mention it.
+
+- dcfs mounts with `default_permissions`: the kernel decides by the mode and
+  the POSIX ACL that dcfs reports.
+- Natively the server decides: `fs/nfs/dir.c:nfs_permission` sends `ACCESS`
+  as the caller, or leaves it to the `OPEN`.
+- With an ACL on the server, the group bits of the mode are the ACL's mask,
+  not the group's rights. knfsd sends the mode as it is
+  (`fs/nfsd/nfs4xdr.c:nfsd4_encode_fattr4_mode`). NFSv4 has no POSIX ACL to
+  show, so dcfs reports none.
+- Example: mode 0600, then `setfacl -m u:bob:r`. The mode reads 0640 and the
+  group's own entry is `---`. Natively a member of the group is refused.
+  Over dcfs the kernel sees 0640 and no ACL and lets the member in. The
+  passthrough file was opened by dcfs as root, so the read works
+  **[I, M5]**. bob, who may read, is refused.
+- An export that maps callers (`all_squash`, `root_squash`) has the same
+  shape: the server decides for another user than the kernel does.
+
+**Access times.** The client marks each inode `S_NOATIME`
+(`fs/nfs/inode.c:nfs_fhget`): only the server stamps, by its own mount's
+rule, and only when a request reaches it. `InitRoot` takes `relatime` from
+the NFS mount's flags, and `StampAtime` then predicts access times of
+directories and symlinks. On NFS the prediction has no basis: use
+`AtimePolicy::kNever`. A listing served from the client's own cache does not
+move the time natively either.
+
+## 4. Deleting a file that is open: `.nfsXXXX`
+
+**When the client renames.** `fs/nfs/dir.c:nfs_unlink` renames the file to
+`.nfs<fileid><counter>` if the *name's dentry* has another user
+(`d_count > 1`). Any descriptor on that dentry counts, `O_PATH` too.
+`nfs_rename` does the same to a file it replaces. The real `REMOVE` is sent
+when the last user of the dentry goes (`nfs_dentry_iput`,
+`nfs_complete_unlink`), and it is asynchronous. No kernel of the three
+escapes this: the client knows an NFSv4 flag with which a server keeps open
+files (`NFS_INO_PRESERVE_UNLINKED`), and knfsd never sends it.
+
+**dcfs triggers it itself, on an ordinary `rm`.**
+`DirCacheFS::HoldForRemoval` opens the object `O_PATH` just before
+`unlinkat`, whenever the kernel counts a lookup of it. An unlink has always
+just looked it up. The written-file hold (`HoldUntilForget`) and every open
+file count as well.
+
+**Unless the descriptor is on another dentry.** dcfs opens by handle.
+`fs/nfs/export.c:nfs_fh_to_dentry` ends in `d_obtain_alias`, which takes any
+dentry the inode has, or makes a nameless one. If the client's dentry cache
+was cold (a warm start, or memory pressure), the descriptor pins a nameless
+dentry. The unlink then finds the name with one user and **really removes the
+file, although it is open** (`d_splice_alias` merges directories only).
+
+So there are two cases, and dcfs cannot tell which it got.
+
+*Case A: renamed.*
+
+1. Phase 3 reads the parent: right at that moment.
+2. It reads the child through the held descriptor. The link count is still
+   1, so `ReadRemoval` keeps the row of an object that no name leads to.
+3. The held descriptor closes. The client sends `REMOVE`. The parent's
+   mtime, ctime and change counter move. dcfs has recorded the old ones as
+   current. **Wrong from here on**, until something opens the directory by
+   handle and `ReconcileAttrs` reports an "out-of-band change" that dcfs
+   made itself.
+4. If a program holds the file open, the same happens at its last close.
+
+The listing: the unlink leaves it complete, without the `.nfs` name. A
+native `ls` shows that name while it exists. The harmful order is the other
+one: a directory listed while a `.nfs` name is in it. `PopulateDirectory`
+records the name as present and the listing as complete. The file then goes
+and dcfs never hears of it: **a name that does not exist is served for
+ever**, and its stat fails. A daemon that dies and restarts at once can list
+its predecessor's `.nfs` names in the same way.
+
+*Case B: removed.* The descriptor's inode is gone on the server. Phase 3's
+`statx` gets `ESTALE` **[I, M6]**: an ERROR line for each `rm`, and a row
+never retired (`ReadRemoval` returns early). Worse, a program that still has
+the file open has lost what NFS gives it natively. knfsd with NFSv4 may keep
+serving it until the server restarts **[I, M6]**. With NFSv3 its next read is
+`ESTALE`.
+
+**`rmdir`.** The server holds `.nfs` files, so `rmdir` is `ENOTEMPTY` until
+the last user is gone. Natively too, and there `ls` shows why. For
+`rm -r` of files that no program has open, dcfs must have closed its hold
+before it serves the `rmdir`. The hold ends at `FORGET`. The kernel queues
+that before `unlink` returns, and `fs/fuse/dev.c:fuse_dev_do_read` serves
+forgets first, but only up to a batch: after 16 it lets up to 8 requests
+through. With a long queue of forgets an `rmdir` can pass its own `FORGET`
+and get a false `ENOTEMPTY` **[I, M7]**. The client itself is safe: `rmdir`
+waits for a `REMOVE` under way (`rmdir_sem`).
+
+**Plainly: the present protocol does not handle this.** It assumes that a
+directory changes only by a request dcfs serves. Here dcfs, or a program's
+close, changes it with no request at all.
+
+**What to build** (a direction for the step's own design, model first):
+
+1. *Hold by name, not by handle*, on NFS: `openat(parent, name, O_PATH)`,
+   checked against the row's handle. The hold is then on the name's dentry,
+   and the client always renames. Case B goes away. The hold must last until
+   the last `FORGET`, also when the link count is not 0: that covers every
+   open, and a mapping that outlives its open.
+2. *The end of the hold is a mutation of the parent.* Make the parent's
+   attributes, the child's attributes and the `.nfs` name unknown, durably,
+   before the close. Then close. Then look the `.nfs` name up: the lookup
+   waits for a `REMOVE` under way, because the client holds that name in
+   lookup (`fs/nfs/unlink.c:nfs_call_unlink`, `d_alloc_parallel`) until the
+   answer is in **[I, M8]**. Then read the parent. No timer is needed.
+3. *A name of the client's form is never recorded as present.* A listing
+   that meets one records it unknown, so the listing is served and not
+   complete (`MarkUnknown` does this for unidentified subvolumes). Unknown
+   names do not make other lookups list again.
+4. Show the `.nfs` names in listings, as NFS does.
+5. At a stop: record the unknowns, and let the next start resolve them. The
+   stop sends nothing to the backing.
+6. An `rmdir` that finds the directory in dcfs's books of holds first serves
+   the forgets already queued.
+
+The model (`formal/dcfs.tla`, `formal/lifetime.tla`) has no such step: a
+removal that changes the parent a second time. It comes first.
+
+An alternative was considered: dcfs renames the file itself, and unlinks it
+at the end. That makes both changes ordinary mutations. It does not remove
+the need for rules 2 and 3: a mapping or a dead mount can hold the dentry
+without dcfs knowing, and the client would rename again.
+
+## 5. The client's own caches
+
+**After dcfs's own change, `statx` and a listing are current** for each
+change that the client makes itself. dcfs asks for ctime and mtime in every
+`statx` (`kAttrMask`), and that decides:
+
+| Change | What the client does |
+| --- | --- |
+| create, mkdir, link, unlink, rename (NFSv4) | `nfs4_update_changeattr` marks the directory's ctime, mtime and data invalid, so the next `nfs_getattr` asks the server and the next `nfs_readdir` rereads (`nfs_revalidate_mapping`). |
+| the moved or removed file | `NFS_INO_INVALID_CTIME` and `_CHANGE` (`nfs_rename`, `nfs_drop_nlink`). |
+| setattr | takes the server's answer, and marks invalid what it lacks (`nfs_setattr_update_inode`). |
+| `user.*` xattrs | `nfs4_update_changeattr` (`fs/nfs/nfs42proc.c`). |
+| write | `nfs_getattr` first writes the file's dirty pages and waits. |
+
+So `acregmin` and its kin do not matter: they bound how long the client
+trusts what *another* client changed. `nconnect` changes no order the client
+relies on **[I]**. A delegation makes the client answer more by itself, for
+its own changes, correctly. v7.3-rc7 adds directory delegations: the same.
+
+**Exceptions:**
+
+- The deferred `REMOVE` of question 4: it is not a call that returned.
+- `softreval` (and `softerr`, which sets it): on a timeout `statx` returns
+  the *cached* attributes with success
+  (`fs/nfs/inode.c:__nfs_revalidate_inode`). dcfs would record them as read
+  after its change. See question 8.
+- Delegated times. A client with a write delegation of the new kind keeps
+  mtime and ctime itself and sends them when it returns the delegation. The
+  server vets them (`fs/nfsd/nfs4proc.c`, `nfsd4_vet_deleg_time`) and may
+  store others. What dcfs recorded then differs **[I, M9]**. In v6.18 knfsd
+  has it off by default (`NFSD_V4_DELEG_TIMESTAMPS`). In v7.3-rc7 the option
+  is gone.
+
+**FUSE passthrough works on an NFS file [I, M10].** `fs/fuse/backing.c`
+asks for a regular file and a stack depth below the limit. NFS has depth 0.
+Nothing in `fs/fuse/iomode.c` looks at the backing's type. Each open of a
+program opens the NFS file again (`fuse_passthrough_open`), as root, so it
+is one more `OPEN` to the server.
+
+**Size and mtime** differ from the row only while the file is open for
+writing, or mapped, and then the row is unknown, as on ext4. But one comment
+is false on NFS: "a `statx` of a held descriptor costs no disk access"
+(`FillReleasedAttrs`, `ReadAttrsFromFd`). There it writes the file's dirty
+pages to the server and waits. That is the native cost of a stat on NFS too.
+
+**Cost of a cold listing, per regular file [I, M11]:** a lookup, an
+attribute read, an `OPEN` and a `CLOSE` for a generation that never comes,
+and an ACL read. The last three are waste. `FromDirEntry` also calls
+`fstatfs`, an RPC, though only on the error path.
+
+## 6. Credentials
+
+| Matter | Finding |
+| --- | --- |
+| ids sent | `sec=sys` sends the fsuid, the fsgid and at most 16 groups (`net/sunrpc/auth_unix.c`). `AsCaller` sets exactly these, so the server sees the caller. |
+| capabilities | Not sent. Only uid 0 is privileged on the server. The same natively. |
+| more than 16 groups | Reads: dcfs's kernel uses all groups, and is more generous than a native mount. Changes: the server refuses, as natively. |
+| `root_squash` | **Cannot work.** dcfs lists, reads and changes modes as root (`ApplyMode`), and opens files as root. Required: `no_root_squash`. |
+| `all_squash` | **Cannot work** (question 3, "Permission"). The old README text does not say so. Add it. |
+| `sec=krb5` | Changes as the caller would use the caller's ticket. dcfs's own work as root uses the machine's, which most servers map to nobody **[I]**. Not supported at first. Say so. |
+| writes through passthrough | Sent as root, as the open is dcfs's. A server that exempts root from quotas does so here. ext4 has the same today. |
+
+Needed: nothing in the code, except the ACLs. To document: `no_root_squash`,
+no `all_squash`, `sec=sys`. dcfs cannot test for a squash without writing to
+the export.
+
+## 7. Durability
+
+| Call | On an NFS client |
+| --- | --- |
+| `fsync` of a file | Sends the dirty pages, then `COMMIT`, and returns the error (`fs/nfs/file.c:nfs_file_fsync`). |
+| `fsync` of a directory | **Does nothing, returns 0** (`fs/nfs/dir.c:nfs_fsync_dir`). |
+| `syncfs` | The generic path: all dirty pages, and a `COMMIT` per file (`nfs_write_inode`). Then the superblock's error since the descriptor last asked (`fs/sync.c`). |
+
+**Is the no-op right?** Yes, with a `sync` export. knfsd makes a create, a
+remove or a rename durable before it answers (`fs/nfsd/vfs.c:commit_metadata`,
+only if `EX_ISSYNC`). With `async` it does not, and the 2026-10-17 note about
+`async` covers that.
+
+**A failed background write** is kept in two places: the file's mapping and
+the superblock (`fs/nfs/write.c:nfs_mapping_set_error`). `syncfs` on dcfs's
+long-lived mount descriptor reports it once, so the sync point keeps the
+dirty rows. That holds as it is. `SyncfsMadeDurable`'s extra fsync of the
+root proves nothing on NFS, and costs nothing.
+
+**The start's and the stop's assumption** (same boot and same mount: carry
+the dirty rows) holds for data. The pages live in the client, which outlives
+dcfs, and the client sends uncommitted writes again after a server restart.
+It fails in one place: a stop closes the holds of question 4, and the
+directories change after the clean flag is written.
+
+**What F3061 needs for NFS** (fsyncs on one timer, not a `syncfs` on a
+request):
+
+- Changes of names and attributes need no fsync. The server had them durable
+  when it answered. A directory's fsync is free and does nothing.
+- Written files need theirs. After the kernel's own writeback most of it has
+  been committed already.
+- An fsync reports errors of its own file only. A file whose inode the client
+  dropped took its error with it. The superblock's record has it, and only
+  `syncfs` reads that. So either the descriptor is held from before the
+  write, or the error is lost.
+- Opening a file only to fsync it is an `OPEN` and a `CLOSE`.
+- During an outage a timer's fsync blocks the one thread, with it every
+  cached answer. Today only a request can do that.
+
+## 8. The rulings of 2026-10-17
+
+| Ruling | Now |
+| --- | --- |
+| Identity is `f_type` plus the root check, NFS only | holds |
+| No backing name, no mountinfo source | holds |
+| Exclusive access | holds; strengthened by russ, 2026-12-20: changes behind dcfs are assumed not to happen |
+| Unique, fixed fsid per export | holds |
+| No replica swap while dcfs runs | holds |
+| The server's handle changes when a number is reused | holds |
+| `no_root_squash` | holds; add no `all_squash` |
+| `async` exports: delete the cache after a server crash | holds |
+| Phase 14's generation is a digest of the handle | untouched: random generations stand (`fuse_gen`), and nothing here needs the abandoned FUSE work |
+| Infinite entry and attribute timeouts | fine, once question 4 is fixed: `DropKernelAttrs` must also run when a hold ends |
+| **Soft mounts: neither refused nor advised against** | **its reason fails** |
+
+The reason given was that a timeout is an ordinary backing error: unknown
+before, probed again after. Two things are wrong with it:
+
+- A request that timed out may still be on its way. The server can carry it
+  out *after* the new probe. dcfs then holds a wrong answer as known. Nothing
+  bounds the delay **[I]**. `ReresolveAfterFailure` probes at once.
+- With `softerr` or `softreval` the probe itself may be the client's old
+  answer (question 5).
+
+That breaks AGENTS.md's rule that nothing rests on finishing in time. A hard
+mount, the default, has neither. One exception, not on v6.12: with
+`fatal_neterrors` set, the default outside the first network namespace, a
+lost network is an error on a hard mount too. mountinfo shows it.
+
+Killing the daemon during a call on a hard mount leaves the first problem for
+a moment: the next start may probe before the server has done the last
+request **[I, M12]**.
+
+An outage on a hard mount is as described: the one thread waits, and with it
+every cached answer, and only a kill ends it.
+
+## 9. Tests
+
+**Exist.** `//test/qemu:nfs_backing_test` pins the identity facts on
+NFSv4.2: no UUID, `f_fsid` 0, handles, a server restart, a moved export, a
+changed fsid, one fsid number twice. It is a shell script. It stays, and does
+not grow. `device_id_fault_test.cc:NfsIsRefusedBecauseItHasNoFilesystemUuid`
+pins the refusal. The identity model has its NFS cases (`MC_ident_net` and
+its known bugs), and they match today's code, the unsound parent check
+included. On v6.12 the client has no birth time at all (no
+`NFS_INO_INVALID_BTIME`), so there the handle alone decides, as designed.
+
+**Asked for by 14.10b:**
+
+| Test | Now |
+| --- | --- |
+| unit tests of the identity, of jfs still refused, `EOVERFLOW`, the parent check | right |
+| the transient `ESTALE` window, and what it does to a held descriptor | right; now also for written-file holds, which would answer `ESTALE` until `FORGET` |
+| dcfs on a loopback mount: contents, warm pass without a round trip, write-through, restart, recycled inode | right |
+| server restart on a hard mount | right |
+| the same on a soft mount | goes, if soft mounts are refused |
+| fsid changed while running; identity at start | right |
+| systemd `_netdev` line | right; the cloud image has the NFS programs now (`test_needs.txt`, `deployment_systemd_test`) |
+| mutations showing that each test can fail | right |
+
+**New kind.** Guest tests in C++, on `test/qemu/guest/nfs_server.h`, which
+starts knfsd. It offers NFSv3 and 4.0 today and needs 4.2. Each behaviour
+test compares dcfs over NFS with the same steps on a second NFS mount of an
+equal tree: that is "as the backing". Counts come from
+`/proc/self/mountstats`, never from time.
+
+## Measurements to make
+
+Each is one case of a new `kernel_facts_nfs_test` (C++), on 6.18.
+
+| | Fact |
+| --- | --- |
+| M1 | `open_tree` clone of an NFS mount and of an automounted child: opens by handle, and its mount id. |
+| M2 | A `crossmnt` child in the clone: its `statx`, and `ENODEV` for `O_RDONLY`. The guest must allow one WARN, or the case asks only for the attribute. |
+| M3 | Open by handle `O_RDWR` with a cold dentry cache: works on 4.2, fails on 4.0. |
+| M4 | A server that is full: the error comes at `close` of a `dup` while a passthrough file wrote. |
+| M5 | The ACL example: natively refused, mode 0640 seen by the client. |
+| M6 | Unlink with a descriptor on a nameless dentry: a `REMOVE` and no rename; then `statx` and a read, before and after a server restart. |
+| M7 | A long queue of forgets, then an `rmdir`: which is served first. |
+| M8 | A lookup of a `.nfs` name waits for the `REMOVE` under way. |
+| M9 | mtime after a write, before and after the delegation goes back (7.3-rc7). |
+| M10 | Passthrough read, write and `mmap` on an NFS file. |
+| M11 | The RPCs of one cold listing, per file. |
+| M12 | A request in flight when its caller is killed: done or not after the next lookup. |
+
+## (a) What must be built, in order
+
+NFS stays refused until step 10. To make steps 3 to 9 testable, step 2 moves
+the refusal from the library to one line in `main.cc`: the library then runs
+on NFS in unit tests in a guest, and no test-only switch is needed.
+
+| | Step | First failing test |
+| --- | --- | --- |
+| 0 | `kernel_facts_nfs_test`: M1 to M12 | the facts themselves; one that fails changes this plan |
+| 1 | One filesystem per database: drop the device from handles, rows and `MountFds`, and delete `filesystems` and its purge | none: a deletion. The old tests of it go with it |
+| 2 | `SourceIdentity` with its NFS kind; the `EOVERFLOW` text; the refusal moves to `main.cc` | the identity of an NFS mount is `nfs`; jfs is still refused |
+| 3 | The parent check (item 4) | a parent whose `statx` says `ESTALE`: the child gets `EIO` and keeps its row |
+| 4 | An automount point is a boundary stub | listing a directory with a `crossmnt` child works and shows it |
+| 5 | No generation read, no `system.nfs4_*` in the cache, access times `kNever` | mountstats: no `OPEN` in a listing; the ACL after a chmod is the backing's |
+| 6 | Model: a removal that changes the parent again | a known-bug configuration of today's code that violates the listing's invariant |
+| 7 | Removal on NFS: the six rules of question 4. Two or three landings: hold by name; the end of the hold; the listing rule | the directory's mtime and listing after `rm`, equal to a native mount's; a file open in a program reads on after an unlink with a cold dentry cache |
+| 8 | `Flush` flushes the backing | `close` on a full server returns what a native `close` returns |
+| 9 | Permissions under an ACL (question R2) | the group member of M5 is refused through dcfs |
+| 10 | The start: refuse NFS other than 4.1 and later, and soft mounts (R1, R3); remove the refusal; README | the end-to-end guest test: contents, warm pass, restart, outage, changed fsid |
+| 11 | The systemd line on a real NFS mount | the unit order at boot |
+
+Steps 1 and 3 are worth having without NFS. Step 7 is the large one.
+
+## (b) Defects in the old design
+
+1. It never mentions `.nfsXXXX`. Its claim that the handle protocol carries
+   over unchanged is wrong (question 4).
+2. It never mentions who decides permission. Mode bits alone are not enough
+   on NFSv4, and can let in a caller the server refuses (question 3).
+3. A child filesystem is to be recognised by its mount id. In an `O_PATH`
+   probe nothing about the mount changes. The signal is
+   `STATX_ATTR_AUTOMOUNT` (question 2).
+4. Soft mounts are called harmless (question 8).
+5. Errors that NFS reports at `close` are lost (question 3).
+6. "`open_by_handle_at` works" was measured with `O_PATH` and NFSv4.2 only.
+   On NFSv4.0 a real open cannot work.
+7. `all_squash` is missing from the requirements on the server.
+
+## (c) Questions for russ
+
+**R1. Refuse a soft mount at the start?** Recommendation: yes, refuse
+`soft`, `softerr` and `softreval`, which mountinfo shows, and name `hard` as
+the remedy. This changes your ruling of 2026-10-17 ("neither refused nor
+recommended"). Its reason does not hold: after a timeout the server may still
+do the change, after dcfs has looked. Hard is the default.
+
+**R2. What about files with an access list on the server?** The kernel
+cannot see the list over NFSv4 and would decide by the mode alone, which can
+let in someone the server refuses. Recommendation: dcfs reads the list when
+it first meets an object. If it says more than the mode does, dcfs shows the
+mode narrowed to what the list gives the owner, the group and everyone, and
+logs it. No one gets in who should not. Users named in the list lose access
+through dcfs, and README says so. The other ways: refuse such objects; or
+only ask the administrator to have none, which leaves a silent hole.
+
+**R3. Only NFSv4.1 and later at first?** Recommendation: yes. NFSv4.0 cannot
+open files the way dcfs needs. NFSv3 could be added later, at the cost of a
+second set of tests.
+
+Settled without asking: `.nfs` names are shown as NFS shows them ("behave
+like the backing"); a child filesystem is a stub (one instance per
+filesystem); the stop sends nothing to the server.
