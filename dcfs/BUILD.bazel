@@ -3266,7 +3266,7 @@ cc_library(
     name = "termination_signals",
     srcs = ["termination_signals.cc"],
     hdrs = ["termination_signals.h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = ["//dcfs/testonly:__pkg__", "//test/qemu:__pkg__"],
     deps = [
       ":syscalls",
       "@absl//absl/base:nullability",

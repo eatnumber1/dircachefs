@@ -95,6 +95,11 @@ class TerminationSignals {
   absl::InlinedVector<int, kHandled> installed_;
 };
 
+// A signal the kernel drops unless a program asks for it (signal(7), "Ign"),
+// for a descriptor whose notices dcfs does not want: fcntl(2)'s F_SETSIG, in
+// place of SIGIO, which ends the process.
+int SignalIgnoredByDefault();
+
 }  // namespace dcfs
 
 #endif  // DCFS_TERMINATION_SIGNALS_H_

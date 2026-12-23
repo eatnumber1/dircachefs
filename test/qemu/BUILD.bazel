@@ -4426,6 +4426,99 @@ kernel_facts_test(
     ],
 )
 
+# What the kernel does with a shared writable mapping of a dcfs file whose
+# descriptor is closed (guest/kernel_facts_mapping_test.cc, F3014): every
+# path a mapping reaches the file by, and what each changes (a store the
+# data and times, MADV_REMOVE the capability and the set-id bits too, none
+# a name, the size or another xattr); no FORGET of the file while it is
+# mapped, even after drop_caches; munmap sends nothing. On 6.12, 6.18 and the
+# latest kernel, over ext4, xfs and btrfs.
+cc_library(
+    name = "kernel_facts_mapping_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_mapping_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:capabilities",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+# A write lease on a backing file is granted exactly when no open file and
+# no mapping of it is left (guest/kernel_facts_lease_test.cc, F3014, F3038):
+# what dcfs's stop asks of each file written in the run. On 6.12, 6.18 and
+# the latest kernel, over ext4, xfs and btrfs.
+cc_library(
+    name = "kernel_facts_lease_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_lease_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":backing_probes",
+        "//dcfs/testonly:process",
+        ":daemon_costs",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:termination_signals",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+[kernel_facts_test(
+    name = "kernel_facts_lease_test_" + fstype,
+    size = "small",
+    srcs = [],
+    dcfs = True,
+    # testutil: the barriers wait on the daemon's counters file.
+    data = ["//tools:testutil"],
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":kernel_facts_lease_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
+[kernel_facts_test(
+    name = "kernel_facts_mapping_test_" + fstype,
+    size = "small",
+    srcs = [],
+    dcfs = True,
+    # testutil: the barriers wait on the daemon's counters file.
+    data = ["//tools:testutil"],
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":kernel_facts_mapping_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
 # What a write to a virtio-blk disk does while the allocations of the virtio
 # ring fail (guest/kernel_facts_failslab_test.cc): it completes, with its data
 # intact; the fact behind kernel_oops.cc's KERNEL-ADVISORY rule. Part of the

@@ -62,6 +62,26 @@ inline constexpr std::string_view kBackingCalls = "backing_calls";
 absl::StatusOr<Costs> CostsOf(const DaemonCounters &daemon,
                               absl::FunctionRef<absl::Status()> fn);
 
+// Returns once the daemon has read and ended every FORGET the kernel queued
+// before the call: kForgetBarriers barriers in a row. A queued FORGET is
+// read before a pending request unless the queue's batch has run out, and
+// then at most eight requests are read first before the batch is set again
+// (fs/fuse/dev.c:fuse_dev_do_read, Linux v6.12 and v7.3-rc7:
+// `fiq->forget_batch-- > 0`, set to 16 at -8; it starts at 0). Each barrier
+// is one request, read after the one before it has ended, so the ninth is
+// read after every FORGET queued before the first.
+absl::Status QueuedForgetsRead(const DaemonCounters &daemon);
+inline constexpr int kForgetBarriers = 9;
+
+// The daemon's counter `name` (a line of its counters file:
+// dcfs/testonly/cost_counter.cc), after a barrier (as CostsOf's, a STATFS).
+absl::StatusOr<int64_t> Counter(const DaemonCounters &daemon,
+                                std::string_view name);
+
+// The daemon's "lookup_nodes" counter (the nodeids the kernel holds a lookup
+// of, the root's included: dcfs/testonly/cost_counter.h), after a barrier.
+absl::StatusOr<int64_t> LookupNodes(const DaemonCounters &daemon);
+
 // `costs` without the FORGETs and BATCH_FORGETs ("request.FORGET",
 // "request.BATCH_FORGET"): the kernel letting go of nodeids, which the FUSE
 // interface cannot order against a barrier, so one may fall in any window

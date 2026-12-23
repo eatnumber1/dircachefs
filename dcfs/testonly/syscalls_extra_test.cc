@@ -58,6 +58,35 @@ TEST(SyscallsExtraTest, PersonalityReadsAndSetsTheFlags) {
   EXPECT_EQ(restored, before);
 }
 
+// A mapping of /dev/zero is put through madvise, mprotect and mremap, and a
+// shared one through remap_file_pages; an advice, a protection of an address
+// that is not a page's, a new length of zero and a remap of a private mapping
+// are refused with EINVAL (mm/madvise.c, mm/mprotect.c, mm/mremap.c,
+// mm/mmap.c's remap_file_pages: VM_SHARED; Linux v6.12).
+TEST(SyscallsExtraTest, MadviseMprotectMremapAndRemapFilePages) {
+  size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor zero,
+                       BackingOpenat(DirFd::Cwd(), "/dev/zero", O_RDWR));
+  ASSERT_OK_AND_ASSIGN(void *mapped,
+                       syscalls::mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE,
+                                      MAP_PRIVATE, zero, 0));
+  EXPECT_THAT(Madvise(mapped, 2 * page, MADV_DONTNEED), IsOk());
+  EXPECT_EQ(StatusToErrno(Madvise(mapped, 2 * page, -1)), EINVAL);
+  EXPECT_EQ(StatusToErrno(RemapFilePages(mapped, page, 1)), EINVAL);
+  EXPECT_THAT(Mprotect(mapped, 2 * page, PROT_READ), IsOk());
+  EXPECT_EQ(
+      StatusToErrno(Mprotect(static_cast<char *>(mapped) + 1, page, PROT_READ)),
+      EINVAL);
+  EXPECT_EQ(StatusToErrno(Mremap(mapped, 2 * page, 0).status()), EINVAL);
+  ASSERT_OK_AND_ASSIGN(void *moved, Mremap(mapped, 2 * page, page));
+  EXPECT_THAT(syscalls::munmap(moved, page), IsOk());
+  ASSERT_OK_AND_ASSIGN(void *shared,
+                       syscalls::mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, zero, 0));
+  EXPECT_THAT(RemapFilePages(shared, page, 1), IsOk());
+  EXPECT_THAT(syscalls::munmap(shared, 2 * page), IsOk());
+}
+
 // io_setup(2) makes a context that io_destroy(2) takes back; zero events and
 // a context the kernel never made are EINVAL (Linux 6.18 fs/aio.c).
 TEST(SyscallsExtraTest, IoSetupAndDestroy) {

@@ -32,6 +32,8 @@ void OnSigpipe(int) {}
 
 }  // namespace
 
+int SignalIgnoredByDefault() { return SIGURG; }
+
 TerminationSignals TerminationSignals::Install(TerminationFlag &flag) {
   // One installation at a time (the header's comment): another living, this
   // one installs nothing.

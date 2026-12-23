@@ -100,6 +100,31 @@ absl::Status CountInto(const std::string &counters) {
   return absl::OkStatus();
 }
 
+absl::Status QueuedForgetsRead(const DaemonCounters &daemon) {
+  for (int i = 0; i < kForgetBarriers; ++i) RETURN_IF_ERROR(Barrier(daemon));
+  return absl::OkStatus();
+}
+
+absl::StatusOr<int64_t> Counter(const DaemonCounters &daemon,
+                                std::string_view name) {
+  RETURN_IF_ERROR(Barrier(daemon));
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString(daemon.counters));
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    std::pair<std::string_view, std::string_view> kv =
+        absl::StrSplit(line, ' ');
+    int64_t value = 0;
+    if (kv.first == name && absl::SimpleAtoi(kv.second, &value)) {
+      return value;
+    }
+  }
+  return absl::NotFoundError(
+      absl::StrCat("no ", name, " in ", daemon.counters));
+}
+
+absl::StatusOr<int64_t> LookupNodes(const DaemonCounters &daemon) {
+  return Counter(daemon, "lookup_nodes");
+}
+
 absl::StatusOr<Costs> CostsOf(const DaemonCounters &daemon,
                               absl::FunctionRef<absl::Status()> fn) {
   ASSIGN_OR_RETURN(Costs before, CostCounts(daemon));

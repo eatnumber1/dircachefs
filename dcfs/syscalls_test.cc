@@ -615,6 +615,23 @@ TEST_F(SyscallsTest, FcntlRefusesTheCommandsThatReturnADescriptor) {
   static_assert(!FcntlTakesNoArgument<F_DUPFD_CLOEXEC>);
 }
 
+// F_SETLEASE gives a write lease to the only descriptor of a file opened for
+// reading, and EAGAIN while another is open; F_SETSIG takes a signal and
+// refuses a number that is none.
+TEST_F(SyscallsTest, FcntlTakesALeaseAndItsSignal) {
+  std::string path = ProcFdPath(tmpdir_) + "/leased";
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       syscalls::open(path, O_CREAT | O_RDWR, 0600));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader, syscalls::open(path, O_RDONLY));
+  EXPECT_THAT(syscalls::fcntl<F_SETSIG>(reader, 0), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::fcntl<F_SETSIG>(reader, -1)), EINVAL);
+  EXPECT_EQ(StatusToErrno(syscalls::fcntl<F_SETLEASE>(reader, F_WRLCK)),
+            EAGAIN);
+  ASSERT_THAT(writer.Close(), IsOk());
+  EXPECT_THAT(syscalls::fcntl<F_SETLEASE>(reader, F_WRLCK), IsOk());
+  EXPECT_THAT(syscalls::fcntl<F_SETLEASE>(reader, F_UNLCK), IsOk());
+}
+
 TEST_F(SyscallsTest, RlimitFlockClockSleepAndPid) {
   ASSERT_OK_AND_ASSIGN(struct rlimit limit, syscalls::getrlimit(RLIMIT_NOFILE));
   EXPECT_GT(limit.rlim_cur, 0u);

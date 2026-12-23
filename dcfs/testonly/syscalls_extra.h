@@ -180,6 +180,18 @@ absl::StatusOr<FileDescriptor> BindUnixDatagram(std::string_view path);
 // bind(2)'s or connect(2)'s errno.
 absl::StatusOr<FileDescriptor> ConnectUnixDatagram(std::string_view path);
 
+// madvise(2) of `advice` on [`addr`, `addr` + `length`), mprotect(2) of it
+// to `prot`, and mremap(2) of it to `new_length` with MREMAP_MAYMOVE, which
+// returns where it is now: what a mapping of a file can be put through
+// (kernel_facts_mapping_test).
+absl::Status Madvise(void *addr, size_t length, int advice);
+absl::Status Mprotect(void *addr, size_t length, int prot);
+absl::StatusOr<void *> Mremap(void *addr, size_t length, size_t new_length);
+// remap_file_pages(2) of [`addr`, `addr` + `length`), a shared mapping, to
+// the file's page `pgoff`: since Linux 4.0 a new mapping of the vma's file
+// (mm/mmap.c, do_mmap), which runs that file's ->mmap.
+absl::Status RemapFilePages(void *addr, size_t length, size_t pgoff);
+
 // Takes ownership of descriptor number `fd`, which this process inherited
 // from its parent (a socket the parent made and left on standard input):
 // EBADF when it is not open. The caller must not own it already.

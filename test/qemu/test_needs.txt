@@ -450,6 +450,36 @@
 //test/qemu:kernel_facts_held_fd_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_held_fd_test_xfs_latest | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_held_fd_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_lease_test_btrfs | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
+//test/qemu:kernel_facts_lease_test_btrfs | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_lease_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_lease_test_btrfs_6_12 | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
+//test/qemu:kernel_facts_lease_test_btrfs_6_12 | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_lease_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_lease_test_btrfs_latest | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
+//test/qemu:kernel_facts_lease_test_btrfs_latest | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_lease_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_lease_test_ext4 | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
+//test/qemu:kernel_facts_lease_test_ext4 | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_lease_test_ext4_6_12 | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
+//test/qemu:kernel_facts_lease_test_ext4_6_12 | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_lease_test_ext4_latest | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
+//test/qemu:kernel_facts_lease_test_ext4_latest | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_lease_test_xfs | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
+//test/qemu:kernel_facts_lease_test_xfs | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_lease_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_lease_test_xfs_6_12 | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
+//test/qemu:kernel_facts_lease_test_xfs_6_12 | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_lease_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_lease_test_xfs_latest | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
+//test/qemu:kernel_facts_lease_test_xfs_latest | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_lease_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_mapping_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_mapping_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_mapping_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_mapping_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_mapping_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_mapping_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_mount_id_test | io_counters | guest/kernel_facts_mount_id_test.cc Requests compares the disk's request counters across the reads
 //test/qemu:kernel_facts_mount_id_test | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
 //test/qemu:kernel_facts_mount_id_test_6_12 | io_counters | guest/kernel_facts_mount_id_test.cc Requests compares the disk's request counters across the reads

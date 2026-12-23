@@ -210,14 +210,17 @@ pid_t gettid();
 // fcntl(2), one command per template argument as prctl above, the commands
 // dcfs uses: F_GETFD (the descriptor's flags, FD_CLOEXEC) and F_GETFL (the
 // file status flags) return the flags, and F_SETFL sets the file status
-// flags to `flags`. A command that returns a new descriptor (F_DUPFD) is not
-// one of them: `dup` below is the way to one.
+// flags to `argument`; F_SETLEASE takes or gives up a lease (F_RDLCK, F_WRLCK,
+// F_UNLCK), and F_SETSIG says which signal tells of its break. A command that
+// returns a new descriptor (F_DUPFD) is not one of them: `dup` below is the
+// way to one.
 template <int kCommand>
   requires(kCommand == F_GETFD || kCommand == F_GETFL)
 absl::StatusOr<int> fcntl(const FileDescriptor &fd);
 template <int kCommand>
-  requires(kCommand == F_SETFL)
-absl::Status fcntl(const FileDescriptor &fd, int flags);
+  requires(kCommand == F_SETFL || kCommand == F_SETLEASE ||
+           kCommand == F_SETSIG)
+absl::Status fcntl(const FileDescriptor &fd, int argument);
 
 // realpath(3): the canonical absolute path.
 absl::StatusOr<std::string> realpath(std::string_view path);

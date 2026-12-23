@@ -52,6 +52,33 @@ absl::StatusOr<uint64_t> Personality(uint64_t persona) {
   return static_cast<uint64_t>(previous);
 }
 
+absl::Status Madvise(void *addr, size_t length, int advice) {
+  if (::madvise(addr, length, advice) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("madvise(", advice, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status Mprotect(void *addr, size_t length, int prot) {
+  if (::mprotect(addr, length, prot) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("mprotect(", prot, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<void *> Mremap(void *addr, size_t length, size_t new_length) {
+  void *moved = ::mremap(addr, length, new_length, MREMAP_MAYMOVE);
+  if (moved == MAP_FAILED) return ErrnoToStatus(errno, "mremap");
+  return moved;
+}
+
+absl::Status RemapFilePages(void *addr, size_t length, size_t pgoff) {
+  if (::remap_file_pages(addr, length, 0, pgoff, 0) == -1) {
+    return ErrnoToStatus(errno, "remap_file_pages");
+  }
+  return absl::OkStatus();
+}
+
 absl::Status Cachestat(const FileDescriptor &fd,
                        const struct cachestat_range &range,
                        struct cachestat &cstat, unsigned int flags) {

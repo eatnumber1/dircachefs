@@ -384,8 +384,18 @@ absl::StatusOr<int> fcntl<F_GETFL>(const FileDescriptor &fd) {
 }
 
 template <>
-absl::Status fcntl<F_SETFL>(const FileDescriptor &fd, int flags) {
-  return FcntlStatus(fd, F_SETFL, flags).status();
+absl::Status fcntl<F_SETFL>(const FileDescriptor &fd, int argument) {
+  return FcntlStatus(fd, F_SETFL, argument).status();
+}
+
+template <>
+absl::Status fcntl<F_SETLEASE>(const FileDescriptor &fd, int argument) {
+  return FcntlStatus(fd, F_SETLEASE, argument).status();
+}
+
+template <>
+absl::Status fcntl<F_SETSIG>(const FileDescriptor &fd, int argument) {
+  return FcntlStatus(fd, F_SETSIG, argument).status();
 }
 
 absl::StatusOr<std::string> realpath(std::string_view path) {
