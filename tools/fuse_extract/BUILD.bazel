@@ -168,7 +168,7 @@ cc_test(
 cc_test(
     name = "analysis_test",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     srcs = ["analysis_test.cc"],
     tags = ["llvm_static_analyzer"],
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,

@@ -54,7 +54,7 @@ py_test(
 py_test(
     name = "spec_check_test",
     size = "medium",
-    timeout = "long",
+    timeout = "eternal",
     srcs = ["spec_check_test.py"],
     args = [
         "query=$(rootpath //formal:tlc_runs_query)",

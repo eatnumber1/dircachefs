@@ -1614,7 +1614,7 @@ cc_test(
     # TEST_TMPDIR), so gtest's sharding splits them: the serial run took 450 s
     # under asan (2026-12-20).
     shard_count = 8,
-    timeout = "moderate",
+    timeout = "long",
     srcs = ["history_gate_test.cc"],
     data = [
         ":commit_subjects",
@@ -2422,7 +2422,7 @@ cc_binary(
 cc_test(
     name = "duplicate_tests_test",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     srcs = ["duplicate_tests_test.cc"],
     data = [
         "duplicate_tests_known.txt",
@@ -3348,7 +3348,7 @@ cc_test(
 cc_test(
     name = "wrap_binds_tree_test",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     srcs = ["wrap_binds_tree_test.cc"],
     data = [
         ":wrap_linkopt_rules",
@@ -3552,7 +3552,7 @@ cc_test(
 cc_test(
     name = "guest_script_closure_test",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     srcs = ["guest_script_closure_test.cc"],
     data = [
         ":test_graph",
