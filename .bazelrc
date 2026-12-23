@@ -45,6 +45,10 @@ build --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
 # makes the rule create its empty repository.
 build --repo_env=ANDROID_HOME=
 build --copt -D_FILE_OFFSET_BITS=64
+# Each function and object of dcfs/ in a section of its own, so that a link
+# with --gc-sections can leave out what is not used (//tools:stage). Not of
+# external code, which does not change from commit to commit.
+build --per_file_copt=^dcfs/.*\\.cc$@-ffunction-sections,-fdata-sections
 # C++ policy, including external source builds and exec-configuration tools.
 # See docs/rules/style/no-exceptions.md for the compiler and Bazel references.
 build --cxxopt=-fno-exceptions

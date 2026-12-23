@@ -40,7 +40,6 @@
 #include <array>
 #include <bit>
 #include <cerrno>
-#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -66,6 +65,7 @@
 #include "dcfs/fd_raw.h"
 #include "dcfs/ioctl_fuse_backing_open.h"
 #include "dcfs/msan.h"
+#include "dcfs/poll_timeout.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 
@@ -444,22 +444,17 @@ absl::StatusOr<short> poll(const FileDescriptor &fd, short events,
 }
 
 absl::StatusOr<int> poll(std::span<PollEntry> fds, absl::Duration timeout) {
-  // poll(2) takes milliseconds in an int, and a negative one waits for ever.
-  RET_CHECK_GE(timeout, absl::ZeroDuration());
-  RET_CHECK(timeout == absl::InfiniteDuration() ||
-            timeout <= absl::Milliseconds(INT_MAX))
-      << "poll timeout " << timeout;
-  const int timeout_ms =
-      timeout == absl::InfiniteDuration()
-          ? -1
-          : static_cast<int>(absl::ToInt64Milliseconds(timeout));
+  // Not ASSIGN_OR_RETURN, which puts its line number into every binary that
+  // polls, //tools:stage among them (poll_timeout.cc).
+  absl::StatusOr<int> timeout_ms = PollMilliseconds(timeout);
+  if (!timeout_ms.ok()) return timeout_ms.status();
   absl::FixedArray<struct pollfd> polled(fds.size());
   for (size_t i = 0; i < fds.size(); ++i) {
     polled[i] = {.fd = fds[i].fd.has_value() ? FdAccess::Get(*fds[i].fd) : -1,
                  .events = fds[i].events,
                  .revents = 0};
   }
-  int n = ::poll(polled.data(), polled.size(), timeout_ms);
+  int n = ::poll(polled.data(), polled.size(), *timeout_ms);
   if (n == -1) {
     return ErrnoToStatus(errno, absl::StrCat("poll of ", fds.size(), " fds"));
   }

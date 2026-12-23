@@ -468,6 +468,18 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+# The timeout syscalls::poll gives poll(2).
+cc_library(
+    name = "poll_timeout",
+    hdrs = ["poll_timeout.h"],
+    srcs = ["poll_timeout.cc"],
+    deps = [
+        ":ret_check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
 # The thin wrappers (syscalls.h) and the FileDescriptor type. Those that take a
 # backing fd, file handle or name are called only by :backing_syscalls (the
 # thin_syscall_twin check), so any target may depend on this one.
@@ -500,6 +512,7 @@ cc_library(
       ":escape",
       ":fd_raw",
       ":msan",
+      ":poll_timeout",
       ":ret_check",
       ":status",
       "@absl//absl/base:core_headers",

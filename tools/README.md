@@ -23,6 +23,15 @@ than CI in one thing, on purpose: a source file among the runfiles is
 read-only too, where CI links it to the checkout's own writable file; a test
 that writes through to a source file is changing the tree it was given.
 
+Every remote test runs under the launcher (`.bazelrc`, `--run_under`), so its
+bytes are in every remote test's cache key: a launcher that changed runs all
+of them again. It is therefore linked without the code it does not use and
+without symbols, and stays the same when a wrapper it does not call is added
+to `//dcfs:syscalls`. A `RET_CHECK`, `ASSIGN_OR_RETURN` or `RETURN_IF_ERROR`
+puts its line number into the binary, so code the launcher uses keeps them
+out of files that change often (`dcfs/poll_timeout.cc`). A change to what the
+launcher does use still runs every test: land such changes together.
+
 The test and what it starts are in the launcher's process group, as in CI's
 sandbox, so Bazel's signals (a timeout's SIGTERM, then SIGKILL) reach them all.
 The tree is removed after the test itself has ended, and a process it started

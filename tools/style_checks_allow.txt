@@ -425,7 +425,7 @@ dcfs/syscalls.cc|mkstemp|misc-include-cleaner|1
 dcfs/syscalls.cc|mount|const_local_value|1
 dcfs/syscalls.cc|mount|google-runtime-int|1
 dcfs/syscalls.cc|nanosleep|misc-include-cleaner|1
-dcfs/syscalls.cc|poll|const_local_value|2
+dcfs/syscalls.cc|poll|const_local_value|1
 dcfs/syscalls.cc|poll|google-runtime-int|3
 dcfs/syscalls.cc|read|const_local_value|1
 dcfs/syscalls.cc|realpath|const_local_value|1

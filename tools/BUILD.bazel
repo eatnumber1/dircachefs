@@ -5052,6 +5052,22 @@ cc_binary(
     name = "stage",
     testonly = True,
     srcs = ["stage_main.cc"],
+    # Every remote test has this binary in its cache key (.bazelrc,
+    # --run_under), so its bytes change only when code it runs does: what it
+    # does not use of //dcfs:syscalls and the rest is left out, and so are the
+    # symbols, whose order moves with them.
+    # Not in the instrumented builds: a sanitizer's report needs the symbols,
+    # and a coverage record its own sections.
+    linkopts = select({
+        "//test/qemu:coverage_build": [],
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
+        "//conditions:default": [
+            "-Wl,--gc-sections",
+            "-Wl,--strip-all",
+        ],
+    }),
     visibility = ["//visibility:public"],
     deps = [
         ":stage_lib",
