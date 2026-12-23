@@ -232,17 +232,21 @@ StatxTimeSet TimesOf(const struct statx &stx) {
 // A fabricated statx with a distinct value in every field Upsert/UpdateAttr
 // store, derived from `ino` and `seed` so tests can tell versions apart.
 struct statx Stx(uint64_t ino, mode_t mode, int64_t seed = 0) {
+  // `seed` for the unsigned fields: a negative one takes from them, modulo
+  // their width.
+  auto seed32 = static_cast<uint32_t>(seed);
+  auto seed64 = static_cast<uint64_t>(seed);
   struct statx stx{};
   stx.stx_mask = STATX_BASIC_STATS | STATX_BTIME;
   stx.stx_ino = ino;
   stx.stx_mode = static_cast<uint16_t>(mode);  // type and permission bits fit.
-  stx.stx_nlink = 3 + seed;
-  stx.stx_uid = 1000 + seed;
-  stx.stx_gid = 2000 + seed;
+  stx.stx_nlink = 3 + seed32;
+  stx.stx_uid = 1000 + seed32;
+  stx.stx_gid = 2000 + seed32;
   stx.stx_rdev_major = 8;
-  stx.stx_rdev_minor = 17 + seed;
-  stx.stx_size = (uint64_t{1} << 40) + seed;
-  stx.stx_blocks = 4096 + seed;
+  stx.stx_rdev_minor = 17 + seed32;
+  stx.stx_size = (uint64_t{1} << 40) + seed64;
+  stx.stx_blocks = 4096 + seed64;
   stx.stx_blksize = 512;
   stx.stx_atime = {.tv_sec = kStxAtimeSeconds + seed,
                    .tv_nsec = kStxAtimeNanoseconds,
@@ -304,9 +308,14 @@ int64_t CountVmInstructions(sqlite3::Connection &db, Fn &&fn) {
   return count;
 }
 
-MATCHER_P(IsLookup, kind, "") { return arg.kind == kind; }
-MATCHER_P(IsFoundAs, id, "") {
-  return arg.kind == LookupResult::Kind::kFound && arg.id == id;
+// Matches a LookupResult of `kind`.
+auto IsLookup(LookupResult::Kind kind) {
+  return Field("kind", &LookupResult::kind, kind);
+}
+// Matches a LookupResult that found `id`.
+auto IsFoundAs(InodeId id) {
+  return AllOf(IsLookup(LookupResult::Kind::kFound),
+               Field("id", &LookupResult::id, id));
 }
 
 class MetadataCacheTest : public ::testing::Test {
@@ -422,12 +431,12 @@ TEST_F(MetadataCacheTest, ForgetBelowForgetsOnlyWhatIsBelow) {
 // the names, so that the order of the forgotten inodes is that of the names
 // only if the walk is.
 TEST_F(MetadataCacheTest, MountpointsAreNotedInNameOrder) {
-  constexpr int kMountpoints = 12;
-  constexpr int kStride = 5;  // Coprime to kMountpoints: every name once.
+  constexpr size_t kMountpoints = 12;
+  constexpr size_t kStride = 5;  // Coprime to kMountpoints: every name once.
   constexpr uint64_t kFirstIno = 100;
   std::vector<std::string> names;
   names.reserve(kMountpoints);
-  for (int i = 0; i < kMountpoints; ++i) {
+  for (size_t i = 0; i < kMountpoints; ++i) {
     names.push_back(absl::StrFormat("mp%02d", i));
   }
   std::vector<std::pair<std::string, InodeId>> child_of_name;
@@ -442,7 +451,7 @@ TEST_F(MetadataCacheTest, MountpointsAreNotedInNameOrder) {
   }
   absl::c_sort(child_of_name);
   MountpointsOnBacking found;
-  for (int i = 0; i < kMountpoints; ++i) {
+  for (size_t i = 0; i < kMountpoints; ++i) {
     // Neither in name order nor in the order of the rows.
     found[names[(i * kStride) % kMountpoints]] = std::nullopt;
   }
@@ -3012,8 +3021,9 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
 
   auto reset = [&]() -> absl::Status {
     RETURN_IF_ERROR(SyncClear());
-    for (auto [id, ino] : {std::pair{a, 20}, std::pair{b, 21},
-                           std::pair{f.id, 30}, std::pair{g.id, 31}}) {
+    using Row = std::pair<InodeId, uint64_t>;
+    for (auto [id, ino] :
+         {Row{a, 20}, Row{b, 21}, Row{f.id, 30}, Row{g.id, 31}}) {
       RETURN_IF_ERROR(UpdateAttr(ctx_, id, Stx(ino, S_IFREG)));
     }
     RETURN_IF_ERROR(MarkDirComplete(ctx_, a, true));

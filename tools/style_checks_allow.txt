@@ -534,7 +534,6 @@ dcfs/metadata_cache.h|<file scope>|pointer_without_nullability|4
 dcfs/metadata_cache.h|Mutation|pointer_without_nullability|1
 dcfs/metadata_cache_test.cc|<file scope>|misc-unused-using-decls|1
 dcfs/metadata_cache_test.cc|CountVmInstructions|pointer_without_nullability|1
-dcfs/metadata_cache_test.cc|MATCHER_P|pointer_without_nullability|2
 dcfs/metadata_cache_test.cc|Make|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache_test.cc|Stx|cppcoreguidelines-avoid-magic-numbers|10
 dcfs/metadata_cache_test.cc|TEST_F|capturing_mutating_lambda|10

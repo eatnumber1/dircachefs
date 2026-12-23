@@ -1546,7 +1546,7 @@ qemu_cc_test(
     srcs = ["written_files_test.cc"],
     deps = [
       ":backing_syscalls",
-      ":syscalls",
+      ":dirents",
       ":written_files",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/log:check",

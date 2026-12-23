@@ -8,7 +8,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -19,8 +21,8 @@
 #include "absl/status/statusor.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -67,22 +69,18 @@ size_t OpenDescriptors() {
   absl::StatusOr<FileDescriptor> dir = BackingOpenat(
       DirFd::Cwd(), "/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   CHECK_OK(dir);
-  size_t count = 0;
-  alignas(uint64_t) char buffer[kDirentBytes];
+  std::vector<std::string> names;
+  char buffer[kDirentBytes];
   while (true) {
     absl::StatusOr<ssize_t> read =
         BackingGetdents64(*dir, buffer, sizeof buffer);
     CHECK_OK(read);
     if (*read == 0) break;
-    for (ssize_t at = 0; at < *read;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buffer + at);
-      std::string name = entry->d_name;
-      if (name != "." && name != "..") ++count;
-      at += entry->d_reclen;
-    }
+    CHECK_OK(ForEachDirentName(
+        std::span(buffer).first(static_cast<size_t>(*read)),
+        [&](std::string_view name) { names.emplace_back(name); }));
   }
-  return count;
+  return names.size();
 }
 
 // Hold of a fresh descriptor: the status, the inode of the file, and
