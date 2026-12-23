@@ -2116,13 +2116,13 @@ std::string RecordedSince(uint32_t then, std::string_view sysfs) {
 // The next run over an ext4 whose journal aborted, on the live mount: a new
 // description of the root, opened after the error, finds no read-only
 // filesystem, and the lost change is still there to stat. An idle filesystem
-// has not stopped, so its first syncfs fails with the AS_EIO the failed writes
-// left, once, and the next succeeds; one that a write found aborted answers as
-// AnswersAfterTheAbortOn says by kernel. The failed writes are block-device
-// buffers, whose error lands in the block device's mapping (Linux v7.3-rc7:
-// fs/buffer.c: mark_buffer_write_io_error), not in the superblock's s_wb_err
-// that syncfs checks per description (fs/sync.c:ksys_syncfs,
-// errseq_check_and_advance).
+// has not stopped, so one syncfs, by any description, fails with the AS_EIO
+// the failed writes left on the block device's mapping (Linux v7.3-rc7:
+// fs/buffer.c:mark_buffer_write_io_error; not the superblock's s_wb_err that
+// syncfs checks per description), which sync_blockdev clears for all
+// (mm/filemap.c:filemap_check_errors): a dcfs sync point is fooled when
+// anything syncs first (formal/limitations/idle_journal_abort). One that a
+// write found aborted answers as AnswersAfterTheAbortOn says by kernel.
 TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
   AnswersAfterTheAbort answers = AnswersAfterTheAbortOn(uts.release);
@@ -2141,6 +2141,13 @@ TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
         EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
       };
       ASSERT_OK_AND_ASSIGN(at_mount, ReadErrorCount(SysfsDirectory()));
+      // Another program's description, opened before the error and still
+      // open: the error is the device's, so whichever description syncs
+      // first takes it, and this one, syncing second, is told nothing.
+      // Declared after the cleanup, so closed before the unmount.
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor other,
+          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
       {
         // The first run's description, declared after the cleanup, so closed
         // before the unmount.
@@ -2169,6 +2176,8 @@ TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
       steps.push_back(
           absl::StrCat("read-only in statvfs: ", ReadOnlyInStatvfs(root)));
       steps.push_back(absl::StrCat("syncfs: ", Result(BackingSyncfs(root))));
+      steps.push_back(absl::StrCat("another description's syncfs: ",
+                                   Result(BackingSyncfs(other))));
       steps.push_back(
           absl::StrCat("syncfs again: ", Result(BackingSyncfs(root))));
       steps.push_back(
@@ -2192,14 +2201,15 @@ TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
     // mount: jbd2's record of the abort never reached the failing disk
     // (fs/ext4/super.c:ext4_clear_journal_err).
     if (!writes) {
-      EXPECT_THAT(steps,
-                  ElementsAre("syncfs, which commits: EIO",
-                              "the next run: errors_count +0",
-                              "read-only in statvfs: no", "syncfs: EIO",
-                              "syncfs again: ok", "fsync of the root: ok",
-                              "stat of the change: ok",
-                              "after a remount: errors_count +0",
-                              "stat of the change: ENOENT"));
+      EXPECT_THAT(
+          steps,
+          ElementsAre("syncfs, which commits: EIO",
+                      "the next run: errors_count +0",
+                      "read-only in statvfs: no", "syncfs: EIO",
+                      "another description's syncfs: ok", "syncfs again: ok",
+                      "fsync of the root: ok", "stat of the change: ok",
+                      "after a remount: errors_count +0",
+                      "stat of the change: ENOENT"));
     } else {
       EXPECT_THAT(
           steps,
@@ -2207,6 +2217,8 @@ TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
               "syncfs, which commits: EIO", "the disk works; mkdir: EROFS",
               "the next run: errors_count +1", "read-only in statvfs: no",
               absl::StrCat("syncfs: ", answers.syncfs),
+              absl::StrCat("another description's syncfs: ",
+                           answers.syncfs_again),
               absl::StrCat("syncfs again: ", answers.syncfs_again),
               absl::StrCat("fsync of the root: ", answers.fsync),
               "stat of the change: ok", "after a remount: errors_count +1",

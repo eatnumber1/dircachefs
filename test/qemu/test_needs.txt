@@ -450,6 +450,12 @@
 //test/qemu:kernel_facts_held_fd_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_held_fd_test_xfs_latest | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_held_fd_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_mount_id_test | io_counters | guest/kernel_facts_mount_id_test.cc Requests compares the disk's request counters across the reads
+//test/qemu:kernel_facts_mount_id_test | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
+//test/qemu:kernel_facts_mount_id_test_6_12 | io_counters | guest/kernel_facts_mount_id_test.cc Requests compares the disk's request counters across the reads
+//test/qemu:kernel_facts_mount_id_test_6_12 | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
+//test/qemu:kernel_facts_mount_id_test_latest | io_counters | guest/kernel_facts_mount_id_test.cc Requests compares the disk's request counters across the reads
+//test/qemu:kernel_facts_mount_id_test_latest | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
 //test/qemu:kernel_facts_remount_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_remount_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_remount_test_btrfs | module_sd_mod | the modules bundle has sd_mod

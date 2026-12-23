@@ -3940,6 +3940,32 @@ cc_library(
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
+# The unique mount id dcfs's start compares (guest/kernel_facts_mount_id_test.cc):
+# new for every mount, kept for a descriptor's life and over a remount, read
+# with no request to the disk.
+kernel_facts_test(
+    name = "kernel_facts_mount_id_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_mount_id_test.cc"],
+    disks = [
+        ("vdb", "ext4", "64M"),
+        ("vdc", "ext4", "64M"),
+    ],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What a daemon under test did, by its counters file (guest/daemon_costs.h).
 cc_library(
     name = "daemon_costs",
