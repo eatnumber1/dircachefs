@@ -462,6 +462,39 @@ class SupervisorTest(unittest.TestCase):
                 self.assertEqual(self.run_main(executable, *args), 0)
                 self.assertEqual(self.calls(log), [args])
 
+    def test_a_test_limit_on_the_command_line_is_refused(self):
+        # A result made with another limit than the target's is another entry
+        # of the shared cache: every other lane and the gate run it again.
+        executable, log = self.logging_client()
+        for args in (["test", "--test_timeout=900", "//x"],
+                     ["test", "--test_timeout", "900", "//x"],
+                     ["--output_base=/x", "test", "--config=presubmit",
+                      "--test_timeout=60,300,900,3600", "//x"],
+                     ["coverage", "//x", "--test_timeout=900"]):
+            with self.subTest(args=args):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), \
+                        pinned(self.gate, executable):
+                    self.assertEqual(self.gate.main([executable] + args), 1)
+                self.assertFalse(log.exists())
+                self.assertIn("--test_timeout", err.getvalue())
+                self.assertIn("shared cache", err.getvalue())
+                self.assertIn("leave the flag out", err.getvalue())
+                self.assertIn("--nocache_test_results", err.getvalue())
+
+    def test_a_test_limit_passes_where_no_result_is_shared(self):
+        executable, log = self.logging_client()
+        for args in (["test", "--test_timeout=9", "--nocache_test_results",
+                      "//x"],
+                     ["build", "--test_timeout=9", "//x"],
+                     ["query", "//x", "--test_timeout=9"],
+                     ["test", "--test_timeout_filters=short", "//x"],
+                     ["test", "--config=remote", "//x"]):
+            with self.subTest(args=args):
+                log.unlink(missing_ok=True)
+                self.assertEqual(self.run_main(executable, *args), 0)
+                self.assertEqual(self.calls(log), [args])
+
     def test_no_command_runs_a_query_before_its_client(self):
         # The selection of a remote run was queried to weigh it: one more
         # Bazel invocation, and a wait for the server.

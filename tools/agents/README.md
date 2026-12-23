@@ -48,7 +48,14 @@ What `main` does, in order:
    `shutdown`, `version`, `help`, `license`, `clean`, `dump`,
    `canonicalize-flags`, `mod`, `fetch`, `vendor`), a command with startup
    options it cannot read included.
-   No client has started yet.
+   No client has started yet. It also refuses a `test` or `coverage` command
+   with `--test_timeout` (russ, 2026-12-23: "Yes you may"): the action the
+   executors cache holds the test's limit, so a result made with another limit
+   than the target's own is run again by every other lane and by the gate
+   (318 of the 321 tests one gate ran that day), while the lane that made it
+   shows it as cached. Allowed with `--nocache_test_results`, which shares
+   nothing. A limit in a bazelrc is not looked at (CI's `prepare.sh` sets one
+   for hosts without KVM).
 2. It resolves the launcher, and runs only a file whose sha256 is the pin:
    `PIN_VERSION`, `PIN_SHA256` and `PIN_URL` at the top of
    `bazel_gate.py` (bazelisk v1.29.0; the release's own `.sha256` agrees).

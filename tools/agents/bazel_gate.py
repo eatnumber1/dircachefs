@@ -6,7 +6,8 @@ Run with python3 -I tools/agents/bazel_gate.py [bazel|bazelisk|PATH] ARGS.
 The wrapper runs only the Bazel launcher (bazelisk) whose sha256 is the pin
 below, found on PATH or in ~/.cache/dcfs, or downloaded and verified
 (resolve_launcher). A command that may run an action is refused while the
-output base's disk is short of space (space_refusal); a refused or accepted
+output base's disk is short of space (space_refusal), and a test or coverage
+command that sets --test_timeout is refused (test_limit_refusal); an accepted
 command starts its client at once: nothing queues, nothing is counted. The
 wrapper forwards
 SIGINT, SIGTERM, SIGHUP and SIGQUIT to the client and returns its status;
@@ -291,6 +292,28 @@ def command_parts(argv):
     return argv[i], args
 
 
+def test_limit_refusal(argv):
+    """Why `argv` may not set --test_timeout, or None.
+
+    The action that the remote executors cache holds the test's limit, so a
+    result made with another limit than the target's own is an entry nobody
+    else looks up: every other lane and the history gate run the test again,
+    while this lane shows it as cached. Measured on 2026-12-23: 318 of the 321
+    tests one gate ran. With --nocache_test_results nothing is shared anyway.
+    """
+    command, args = command_parts(argv)
+    if command not in ("test", "coverage") or (
+            "--nocache_test_results" in args) or not any(
+                arg.split("=", 1)[0] == "--test_timeout" for arg in args):
+        return None
+    return ("--test_timeout makes results that no other lane and no gate can "
+            "take from the shared cache: they run every test again. Fix: "
+            "leave the flag out, each target has a limit; give a target that "
+            "needs longer a longer `timeout` in its BUILD file; to hunt a "
+            "hang, add --nocache_test_results (tools/agents/README.md, "
+            "bazel_gate)")
+
+
 def runs_program(argv):
     """Whether argv is a `bazel run` whose program the wrapper runs itself.
 
@@ -328,6 +351,10 @@ def main(argv):
             print("bazel_gate: refusing to start: " + refusal,
                   file=sys.stderr)
             return 1
+    refusal = test_limit_refusal(bazel_args)
+    if refusal:
+        print("bazel_gate: refusing to start: " + refusal, file=sys.stderr)
+        return 1
 
     # The launcher is resolved after the room is known and before any
     # handler or client: only a file with the pinned hash is ever run.
