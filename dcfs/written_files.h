@@ -73,7 +73,8 @@ class WrittenFiles {
   // A writable open of `id`: gives it an entry that holds no descriptor, if
   // it has none, and forgets what a release read of it (NoteReleased).
   void Add(int64_t id) { entries_[id].released.reset(); }
-  // Notes what `id`'s last release read, if it has an entry.
+  // Notes what `id`'s last release read, or the phase 3 of a later mutation
+  // of it, if it has an entry.
   void NoteReleased(int64_t id, const StoreFields &fields);
   // What NoteReleased noted for `id` since its entry's last Add, if anything.
   std::optional<StoreFields> ReleasedOf(int64_t id) const;

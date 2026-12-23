@@ -3557,6 +3557,7 @@ cc_library(
       ":backing_syscalls",
       ":exit_status",
       ":time_convert",
+      ":written_files",
       "@absl//absl/algorithm:container",
       "@absl//absl/base:nullability",
       "@absl//absl/cleanup",

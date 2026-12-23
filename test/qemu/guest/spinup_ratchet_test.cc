@@ -1023,9 +1023,14 @@ absl::Status Scenario::Run() {
       "write-files", kAwake,
       []() -> absl::Status {
         std::string content(kFileBytes, 'v');
+        // As rsync and most editors write one: a temporary file, renamed
+        // after its close, which moves its ctime.
         for (int file = 0; file < kSmallBurstFiles; ++file) {
+          std::string name = absl::StrCat(kMnt, "/d1/v", file);
+          std::string temporary = absl::StrCat(name, ".tmp");
+          RETURN_IF_ERROR(WriteFile(temporary, content));
           RETURN_IF_ERROR(
-              WriteFile(absl::StrCat(kMnt, "/d1/v", file), content));
+              BackingRenameat2(DirFd::Cwd(), temporary, DirFd::Cwd(), name, 0));
         }
         return absl::OkStatus();
       },

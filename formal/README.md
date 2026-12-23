@@ -420,10 +420,11 @@ on the detail:
   of the written kind (`fWHold`), stands from the writable open's phase
   1 to that FORGET. The FORGET is a guard event, and its fill comes, in
   one commit, with an unseen store's mark if a sync point cleared F's row
-  since the open, unless F reads as its last writable release read it
-  (`rel`: mode, size, blocks, mtime, ctime) and its capability is
-  recorded absent (`ForgetMarks`). A store or a punch in the clock tick of
-  that release's statx moves none of the five on a coarse clock
+  since the open, unless F reads as its last release read it, or the
+  phase 3 of a later mutation (`rel`, `NotedAgain`: mode, size, blocks, the
+  three times), and its capability is recorded absent (`ForgetMarks`). A
+  store or a punch in the clock tick of that statx moves none of the six
+  on a coarse clock
   (`FHides`), and is a step of the model where it changes anything
   (`HiddenPunch`: the capability goes). An absent capability is recorded
   while F is open for writing and at a mutation's phase 3, where F's row
@@ -454,9 +455,9 @@ on the detail:
   does for its access time; `WrittenUnknown` and `WrittenKindExact`
   check it. A start may see an earlier run's connection alive with no
   holder left (`stale`, Restart): it then only keeps F until its first
-  look, which every invariant allows. `MC_atime_mapping.cfg` (1,808,704
+  look, which every invariant allows. `MC_atime_mapping.cfg` (1,781,634
   distinct states, 116 s) and `MC_atime_mapping_cap.cfg`, with the
-  capability and F's name read (1,823,040, 177 s),
+  capability and F's name read (1,798,648, 177 s),
   `MC_atime_mapping_cap_reader.cfg`, with read-only opens (1,170,618,
   75 s), `MC_atime_mapping_cap_sync.cfg`, with a sync point in flight while
   a request fills (211,064, 5 s),
@@ -498,7 +499,7 @@ on the detail:
   bit) a dead holder's unseen write is not covered, since DeadOpenRow
   sets no written bit (ClearedMeansSynced, 102,526 distinct states, 8 s,
   2026-12-21; the same holds for a dead writer's write, F1555). Two
-  crashes: `MC_atime_mapping_crashes2.cfg`, 3,102,014 distinct states,
+  crashes: `MC_atime_mapping_crashes2.cfg`, 3,059,112 distinct states,
   220 s. Without "fmap" the states are as before F3014 but for those of a
   sync point that ran for a kept row alone (F3020).
   `MC_cap_dead.cfg` checks every invariant with dead opens, a

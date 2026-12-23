@@ -84,6 +84,7 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/termination_signals.h"
 #include "dcfs/time_convert.h"
+#include "dcfs/written_files.h"
 
 namespace dcfs {
 namespace {
@@ -1470,6 +1471,14 @@ absl::Status RecordPhase3Attrs(Context &ctx, const Mutation &mutation,
                    "of it overlapped this one";
     }
     return absl::OkStatus();
+  }
+  // What a written file's last FORGET compares with from now on: this read of
+  // it, as after a last release (formal/dcfs_atime.tla, NotedAgain; whatever
+  // becomes of the record, the mutation's row covers every store before it).
+  // Not while it is open for writing: its last release reads it again.
+  // (DirCacheFS sets both pointers, or neither is set.)
+  if (ctx.written != nullptr && !ctx.open_for_write->contains(id)) {
+    ctx.written->NoteReleased(id, WrittenFiles::StoreFields::Of(stx));
   }
   RETURN_IF_ERROR(WriteAttrs(ctx, id, stx));
   // Reported from inside the transaction, as AttrsFilled is on the listing

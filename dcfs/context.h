@@ -248,14 +248,14 @@ struct Context {
   const absl::flat_hash_set<int64_t> *open_for_write = nullptr;
   // The inodes that had a writable open during this run and whose last
   // FORGET has not come (DirCacheFS::written_), owned by DirCacheFS
-  // likewise; null means none. The kernel may store to such a file with
-  // no request after its last release, through a MAP_SHARED mapping that
-  // outlived the open (fs/backing-file.c:backing_file_mmap gives the
-  // mapping the backing file, not dcfs's), until it
-  // forgets the inode (the mapping holds dcfs's dentry). So the backing
-  // layer keeps its attributes unknown as it does open_for_write's
-  // (MayStoreUnseen in backing.cc), until DirCacheFS::ReconcileWritten.
-  const WrittenFiles *written = nullptr;
+  // likewise; null means none. The kernel may store to such a file with no
+  // request after its last release, through a mapping that outlived the open
+  // (design.md, "mmap after close"), until it forgets the inode. So the
+  // backing layer keeps its attributes unknown as it does open_for_write's
+  // (MayStoreUnseen in backing.cc), until DirCacheFS::ReconcileWritten. It
+  // adds and takes no entry; it notes what a mutation's phase 3 read of one
+  // (RecordPhase3Attrs).
+  WrittenFiles *written = nullptr;
   // The inode ids that currently have an open backing file (a passthrough
   // open, read-only or not: DirCacheFS::backing_files_), owned by DirCacheFS
   // likewise; null means none. The kernel may read such a file at any

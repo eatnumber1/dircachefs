@@ -205,8 +205,9 @@ ReleaseClean(r) == ReleaseCleanCode(r)
 \* row). Else each getxattr of a file a program holds open and writes would
 \* read the backing. That F's row is a mutation's is not enough: a sync
 \* point whose syncfs began after the last writer's release and before the
-\* punch may still clear it. known_bugs/absent_cap_filled_while_mapped
-\* records it from a file that is only mapped too.
+\* punch may still clear it (known_bugs/absent_cap_by_mutation_row).
+\* known_bugs/absent_cap_filled_while_mapped records it from a file that is
+\* only mapped too.
 \* Models: dcfs/metadata_cache.cc MayRecordCapability
 AbsentCapFillableCode == ~fm.dheld /\ fm.writers > 0
 AbsentCapFillable == AbsentCapFillableCode
@@ -238,7 +239,8 @@ AbsentCapFillable == AbsentCapFillableCode
 \* asks it too, and records none once no writer is left (ReleaseCap).
 \* known_bugs/release_records_present_cap records a present one too,
 \* known_bugs/reader_release_records_absent_cap a reader's absent one.
-\* Not while dbCur has no row of F, nor one a mutation is in flight for.
+\* Nothing is recorded if F has no row, or while a mutation of F is in
+\* flight.
 \* Models: dcfs/dir_cache_fs.cc DirCacheFS::RecordReleasedXattrs
 WriterCapCode(last) ==
     IF /\ last /\ CapModelled /\ AbsentCapFillable
@@ -502,6 +504,17 @@ Phase3Cap(r) == Phase3CapCode(r)
 \* for writing). known_bugs/fset_while_writing_records_current overrides
 \* it with one that records them current.
 FSetAttrs(d, r) == FAttrs(d, r, TimeRecordable(r))
+\* What phase 3 read of a written F that no program has open for writing is
+\* what its last FORGET compares with from then on (`rel`: ForgetMarks), as
+\* its last release's read was: a rename, a chmod or a utimensat after the
+\* close changes the ctime, and would else make F look stored to (rsync,
+\* dpkg and most editors write a temporary file and rename it). A store that
+\* came before is covered by the mutation's row, which no sync point clears
+\* before its syncfs has flushed both; one that comes after makes F differ.
+\* Models: dcfs/backing.cc RecordPhase3Attrs
+NotedAgainCode(r) ==
+    IF fm.kh /\ fm.writers = 0 THEN r.rdVer + 1 ELSE fm.rel
+NotedAgain(r) == NotedAgainCode(r)
 FSEnd(p) ==
     /\ At(p, "FS_end")
     /\ LET r == ps[p] IN
@@ -509,7 +522,7 @@ FSEnd(p) ==
           THEN /\ Commit([FSetAttrs(dbCur, r) EXCEPT !.fCap = Phase3Cap(r)],
                           FALSE)
                /\ fm' = [fm EXCEPT !.seq = @ + 1, !.inflight = @ - 1,
-                                   !.lost = FALSE]
+                                   !.lost = FALSE, !.rel = NotedAgain(r)]
           ELSE UnchangedDB /\ FEndMutation
        /\ UNCHANGED <<seq, inflight, eseq, durableD, ge>>
        /\ FReply(p, r)
@@ -671,9 +684,9 @@ FilledAtForget(d) ==
                                 !.fattrBad = FALSE]
                  ELSE d)
 \* What the FORGET may trust (row F3014's review, D1): it compares its statx
-\* with the last writable release's (mode, size, blocks, mtime, ctime:
-\* `rel`). That they read the same does not say that a mapping stored
-\* nothing since. The times come from a coarse clock (fs/inode.c:
+\* with the last release's, or a later mutation's (mode, size, blocks, the
+\* three times: `rel`, NotedAgain). That they read the same does not say that
+\* a mapping stored nothing since. The times come from a coarse clock (fs/inode.c:
 \* current_time's ktime_get_coarse_real_ts64 at v6.12; multigrain ctime only
 \* from v6.13, for the file systems that opt in), so a store, or a punch
 \* over a hole, in the tick of the release's statx moves none of them

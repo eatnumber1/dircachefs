@@ -24906,6 +24906,62 @@ TEST_F(DeadConnectionTest, TheLastForgetOfAnUnchangedFileMarksNothing) {
   }
 }
 
+// Nor does one that dcfs itself changed since its last close: rsync, dpkg and
+// most editors write a temporary file, close it, set its mode and times and
+// rename it, which moves the ctime. Each mutation's phase 3 reads the file,
+// and the FORGET compares with that (formal/dcfs_atime.tla, NotedAgain). A
+// store with no request after the mutation still gets a mark.
+TEST_F(DeadConnectionTest, TheLastForgetOfAFileDcfsChangedMarksNothing) {
+  struct Case {
+    std::string name;
+    absl::FunctionRef<int(InodeId, std::string_view)> change;
+    uint64_t lookups = 1;
+  };
+  auto rename = [&](InodeId, std::string_view name) {
+    return Rename(kRootInode, name, kRootInode, absl::StrCat(name, "_to"))
+        .error;
+  };
+  constexpr mode_t kOwnerOnly = 0600;
+  auto chmod = [&](InodeId id, std::string_view) {
+    return Chmod(id, kOwnerOnly).error;
+  };
+  auto setxattr = [&](InodeId id, std::string_view) {
+    return Setxattr(id, "user.k", "v").error;
+  };
+  auto link = [&](InodeId id, std::string_view name) {
+    return LinkEntry(id, kRootInode, absl::StrCat(name, "_link")).first.error;
+  };
+  Case cases[] = {{.name = "renamed", .change = rename},
+                  {.name = "chmoded", .change = chmod},
+                  {.name = "xattred", .change = setxattr},
+                  {.name = "linked", .change = link, .lookups = 2},
+                  {.name = "stored", .change = rename}};
+  for (const Case &c : cases) MakeOldFileAt(Path(c.name));
+  Start();
+  std::vector<InodeId> ids;
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    auto [lookup, entry] = Lookup(kRootInode, c.name);
+    ASSERT_EQ(lookup.error, 0);
+    ids.push_back(static_cast<InodeId>(entry.nodeid));
+    OpenAndRelease(ids.back(), O_WRONLY);
+    ASSERT_EQ(c.change(ids.back(), c.name), 0);
+  }
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), IsEmpty());
+  AppendToFile(Path("stored_to"), "stored with no request");
+  for (size_t i = 0; i < ids.size(); ++i) {
+    SCOPED_TRACE(cases[i].name);
+    Forget(ids[i], cases[i].lookups);
+    EXPECT_THAT(DirtyReason(ids[i]),
+                IsOkAndHolds(cases[i].name == "stored"
+                                 ? std::optional<std::string>("store")
+                                 : std::nullopt));
+    EXPECT_THAT(GetAttr(ctx_, ids[i]),
+                IsOkAndHolds(Field(&CachedAttr::valid, true)));
+  }
+}
+
 // With no connection of the last run alive, the start's late close of a
 // written hold reads nothing (its attributes are unknown already) and, on
 // the same boot, marks the row an unseen store's: not a mutation's (no
@@ -26201,8 +26257,9 @@ TEST_F(ReleaseRecordsXattrsTest, TheLastWritersReleaseRecordsForAReaderLeft) {
   ExpectXattrsFromTheCache(f);
 }
 
-// A REMOVEXATTR of the capability of an open written file records it absent
-// at its phase 3 (its own row covers it: CapabilityRecord::kPhase3).
+// A REMOVEXATTR of the capability of a written file records it absent at its
+// phase 3 (its own row covers it: CapabilityRecord::kPhase3), after the
+// file's last close too, when no fill may.
 TEST_F(DirCacheFSTest, ARemovedCapabilityOfAWrittenFileIsRecordedAbsent) {
   WriteFile(Path("f"));
   ASSERT_THAT(
@@ -26210,7 +26267,9 @@ TEST_F(DirCacheFSTest, ARemovedCapabilityOfAWrittenFileIsRecordedAbsent) {
       IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
   ASSERT_EQ(Removexattr(f, "security.capability").error, 0);
   BackingCalls calls;
   observers_->Add(&calls);

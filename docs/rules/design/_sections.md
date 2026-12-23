@@ -1799,10 +1799,12 @@ point cleared since the open is marked an unseen store's in the same
 transaction, so that a power loss before the next sync point cannot keep
 the new attributes and lose the stores; a start after a reboot or a remount
 then reads the file again. Not a file that reads as the last release read
-it (mode, size, blocks, the three times: `WrittenFiles::StoreFields`) and
-whose capability is recorded absent: it is what the sync point made
-durable. (On a coarse clock a store, or a punch over a hole, in the tick of
-that release's read moves none of the six. The store then changes nothing
+it, or the phase 3 of a mutation dcfs made of it since, such as the rename
+of a temporary file (`RecordPhase3Attrs`; `NotedAgain`): the same mode,
+size, blocks and three times (`WrittenFiles::StoreFields`), and its
+capability recorded absent. It is what the sync point made durable. (On a
+coarse clock a store, or a punch over a hole, in the tick of that read
+moves none of the six. The store then changes nothing
 dcfs records; the punch removes a capability, which is why one that was
 present asks for the mark: `formal/dcfs_atime.tla`, `ForgetMarks`;
 `known_bugs/forget_trusts_store_fields`.) The kernel sends no `FORGET`s
