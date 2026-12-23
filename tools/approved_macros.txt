@@ -15,11 +15,12 @@
 # may choose to exempt the prefix rule too."
 #
 # From this file `bazel run //tools:approved_macros -- --write` writes
-# .clang-tidy's cppcoreguidelines-macro-usage.AllowedRegexp (the names with an
-# allowance) and readability-identifier-naming.MacroDefinitionIgnoredRegexp
-# (the names not marked prefixed). //tools:approved_macros_test fails when they
-# disagree with this file, when a C++ source defines a macro that is neither a
-# header guard nor listed here, and when a name here is defined nowhere.
+# .clang-tidy's readability-identifier-naming.MacroDefinitionIgnoredRegexp
+# (the names not marked prefixed), and tools/style_checks.py drops the
+# cppcoreguidelines-macro-usage findings of the names with an allowance.
+# //tools:approved_macros_test fails when .clang-tidy disagrees with this
+# file, when a C++ source defines a macro that is neither a header guard nor
+# listed here, and when a name here is defined nowhere.
 # //tools:style_checks_test fails when an allowance names a macro that
 # cppcoreguidelines-macro-usage no longer reports. The check only reads C++;
 # the macros of the .c files are not listed.
@@ -36,8 +37,9 @@
 #              (russ, 2026-10-19: cppcoreguidelines-macro-usage "likely
 #              should go un-exempted, as it's calling out macros that can be
 #              implemented using other language features instead"); only
-#              names with an allowance are in AllowedRegexp. A grant does not
-#              imply one, and a name the check never reports needs none.
+#              names with an allowance have their findings dropped. A grant
+#              does not imply one, and a name the check never reports needs
+#              none.
 #   grant      russ's words, who approved it (an internal helper of an
 #              approved macro may be approved by the orchestrator), or
 #              `existing, pending 25.63 review`; for third_party, the library
