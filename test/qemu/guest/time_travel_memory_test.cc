@@ -3,6 +3,9 @@
 // spans of the zones followed the host's randomized brk (um_arch.c, Linux
 // v6.18) until third_party/linux/0003-um-no-exec-shield-gap.patch. The guest
 // logs them as `TT-LOG` lines and uml_runner fails unless two boots agree.
+// What a task costs is one of them too: the size of a task_struct followed the
+// host's CPU (the FPU state it saves) until
+// third_party/linux/0009-um-fixed-fpu-room.patch.
 #include <string>
 #include <string_view>
 
@@ -39,6 +42,19 @@ TEST(TimeTravelMemoryTest, ZoneSpansAreLogged) {
     }
   }
   EXPECT_GE(logged, 3);
+}
+
+// The size of one task_struct of the guest. UML added the host's FPU state to
+// it (arch_task_struct_size in arch/um/kernel/um_arch.c, Linux v6.18), so
+// every task, the slabs and the free memory followed the host's CPU: 4936
+// bytes on the executors. A value the same on every host is a constant of the
+// kernel's build: sizeof(struct task_struct) and UML_FP_RESERVE.
+TEST(TimeTravelMemoryTest, ATaskIsTheSameSizeOnEveryHost) {
+  ASSERT_OK_AND_ASSIGN(
+      std::string size,
+      ReadProcFile("/sys/kernel/slab/task_struct/object_size"));
+  absl::PrintF("TT-LOG task_struct object_size %s", size);
+  EXPECT_EQ(absl::StripAsciiWhitespace(size), "6592");
 }
 
 }  // namespace

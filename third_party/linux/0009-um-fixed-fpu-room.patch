@@ -1,0 +1,57 @@
+UML: a task has the same room for FPU state on every host.
+
+Linux v6.18, arch/um/kernel/um_arch.c, linux_main: arch_task_struct_size =
+sizeof(struct task_struct) + host_fp_size, and host_fp_size is the size of
+the FPU state of a signal frame of the host (arch/x86/um/os-Linux/
+mcontext.c, get_stub_state, from start_up.c's seccomp check): 2440 bytes
+on the executors (a task_struct of 4936 bytes, measured in the guest from
+/sys/kernel/slab/task_struct/object_size), and another size on a CPU with
+other XSAVE features. It is the size of every task_struct of the guest, so
+its slab, its free memory and the page frames its allocations get followed
+the host's CPU: a guest under time travel laid out its memory by the host.
+
+The room is now a constant, UML_FP_RESERVE (4096 bytes), and a host that
+saves more refuses to boot the guest. A signal frame holds the default
+features only: the dynamic ones (AMX's tile data) are left out
+(arch/x86/kernel/fpu/xstate.c: fpu_user_cfg.default_features is the
+maximum less XFEATURE_MASK_USER_DYNAMIC, host_default_mask, line 784;
+default_size from it, line 747), so a CPU with AMX saves what one with
+AVX-512 does (2696 bytes in the standard format). The ptrace fallback
+(seccomp=off) would size by fpu_user_cfg.max_size, with the tile data, and
+refuse; the runner always boots seccomp=on. Every size a real x86 CPU
+saves with the default features, 832 bytes (AVX2) to about 2700, fits.
+
+--- a/arch/um/kernel/um_arch.c
++++ b/arch/um/kernel/um_arch.c
+@@ -38,6 +38,9 @@
+ #define DEFAULT_COMMAND_LINE_ROOT "root=98:0"
+ #define DEFAULT_COMMAND_LINE_CONSOLE "console=tty0"
+ 
++/* The most FPU state of the host that a task has room for: 4 KiB. */
++#define UML_FP_RESERVE 4096
++
+ /* Changed in add_arg and setup_arch, which run before SMP is started */
+ static char __initdata command_line[COMMAND_LINE_SIZE] = { 0 };
+ 
+@@ -394,7 +397,20 @@
+ 		os_info("Kernel virtual memory size shrunk to %lu bytes\n",
+ 			virtmem_size);
+ 
+-	arch_task_struct_size = sizeof(struct task_struct) + host_fp_size;
++	/*
++	 * The room for the FPU state of a task is a constant, not what the
++	 * host's CPU saves (host_fp_size: 2440 bytes on the executors,
++	 * other sizes elsewhere): that sized every task_struct, so the
++	 * guest's slab and free memory followed the host's CPU, under time
++	 * travel too.
++	 */
++	if (host_fp_size > UML_FP_RESERVE) {
++		os_warn("The host saves %lu bytes of FPU state; the most this "
++			"kernel makes room for is %d\n", host_fp_size,
++			UML_FP_RESERVE);
++		exit(1);
++	}
++	arch_task_struct_size = sizeof(struct task_struct) + UML_FP_RESERVE;
+ 
+ 	os_flush_stdout();
+ 

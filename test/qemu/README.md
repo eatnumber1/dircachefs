@@ -3550,6 +3550,24 @@ MiB gave the same counts and bytes for every disk):
   runner fails a guest that has such a line unless the target declares it
   (`expect_bound`, `tt_bound_test_uml`). A step of 1000 ns would move no
   jiffy.
+- The room for FPU state.
+  `third_party/linux/0009-um-fixed-fpu-room.patch`: `arch_task_struct_size`
+  was `sizeof(struct task_struct) + host_fp_size`, the FPU state of a signal
+  frame of the host (2440 bytes on the executors), so every task, the slabs
+  and the guest's free memory followed the host's CPU. The room is now a
+  constant (`UML_FP_RESERVE`, 4096 bytes) and a host that saves more
+  refuses to boot the guest; a CPU with AMX saves the default features
+  only (its tile data is dynamic: `host_default_mask`,
+  arch/x86/kernel/fpu/xstate.c), so every size a real CPU saves there fits.
+  `time_travel_memory_test_uml` reads the size of a `task_struct` from
+  `/sys/kernel/slab`. This removes one dependence on the host. It is not
+  shown to be the cause of CI run 51236694270's one request more in
+  cancel_inventory_test_uml (`disk1-write` `requests` 838 against 837, the
+  bytes the same, both boots of the run the same; its MEM line had
+  `min_avail` 213920 kB against 213888 and `peak_slab` 32788 against
+  32884): sizes of 2440 to 4096 give 837 here. Any change of the kernel's
+  binary moved other rows (one that changed `ROUND_4M(&_end)` moved
+  `min_avail` by 2 MB), so the rows follow the whole of the guest's memory.
 - The scheduler's clock. `arch/um/os-Linux/skas/process.c`, `userspace`, adds
   a jiffy to `tt_extra_sched_jiffies`, which `sched_clock` reads, every
   `CONFIG_UML_MAX_USERSPACE_ITERATIONS` (10000) kernel/user switches of a
