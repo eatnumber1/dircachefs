@@ -8826,6 +8826,24 @@ TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
   uint64_t mp = entry.nodeid;
   EXPECT_EQ(Send(FUSE_STATFS, mp, "").error, 0);
   EXPECT_EQ(Mkdir(static_cast<InodeId>(mp), "x").first.error, -EROFS);
+  auto dir = static_cast<InodeId>(mp);
+  EXPECT_THAT(List(dir, false), IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  EXPECT_EQ(Unlink(dir, "x").error, -EROFS);
+  Created unnamed = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(unnamed.reply.error, 0);
+  EXPECT_EQ(LinkEntry(unnamed.id, dir, "x").first.error, -EROFS);
+  // A regular file's requests, which the kernel sends for no directory.
+  uint64_t fh = unnamed.fh;
+  EXPECT_EQ(Open(dir, O_RDONLY).first.error, -EROFS);
+  std::string read;
+  AppendBytes(read, fuse_read_in{});
+  EXPECT_EQ(Send(FUSE_READ, mp, read).error, -EROFS);
+  EXPECT_EQ(Write(dir, fh, "x", 0).error, -EROFS);
+  EXPECT_EQ(Fallocate(dir, fh, 0, 0, 1).error, -EROFS);
+  EXPECT_EQ(Lseek(dir, fh, 0, SEEK_DATA), -EROFS);
+  EXPECT_EQ(CopyFileRange(unnamed.id, fh, dir, fh, 1), -EROFS);
+  EXPECT_EQ(Release(unnamed.id, fh).error, 0);
+  // Its ACCESS is AccessFailsClosed's.
 }
 
 // The argument an FS_IOC_SETFLAGS carries to the request's protocol event
@@ -20827,9 +20845,17 @@ TEST_F(FuseRequestLiveTest, ForgetOfASpentRequestLogsOnce) {
 // The kernel sends ACCESS only when default_permissions is not in effect
 // (fuse_permission, fs/fuse/dir.c). dcfs checks no permissions itself, so
 // one arriving is denied, loudly: ENOSYS would make the kernel allow every
-// later access(2) without asking (fc->no_access).
+// later access(2) without asking (fc->no_access). One on a mountpoint's
+// directory is denied too, not told that the directory is read-only as a
+// change is. No other test in this process may send an ACCESS: the line is
+// logged at most once a minute, whichever test's it is (TransactionCountTest,
+// which sends one, has a target of its own).
 TEST_F(DirCacheFSTest, AccessFailsClosed) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ctx_.mountpoints.names.insert("mp");
   Start();
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
   WarningCapture capture;
   struct fuse_access_in in = {};
   in.mask = R_OK;
@@ -20840,6 +20866,7 @@ TEST_F(DirCacheFSTest, AccessFailsClosed) {
               Contains(HasSubstr(
                   "ACCESS received: default_permissions is not in effect")))
       << absl::StrJoin(capture.lines, "\n");
+  EXPECT_EQ(Send(FUSE_ACCESS, entry.nodeid, body).error, -EACCES);
 }
 
 // Interrupted at a failed mutation's re-resolve (after its syscall, whose

@@ -209,6 +209,13 @@ add its row here.
 | `tools/stage.cc` | `RETURN_IF_ERROR(ForEachDirentName(` | no kernel writes a record that does not fit; the walk's errors are tested in dirents_test |
 | `tools/trim_disk_cache.cc` | `RETURN_IF_ERROR(ForEachDirentName(` | no kernel writes a record that does not fit; the walk's errors are tested in dirents_test |
 | `dcfs/migrate.cc` | `if (!reset.ok()) value = std::move(reset);` | sqlite3_reset(3) repeats the error of the statement's last step, and the step before it gave the row; the RETURN_IF_ERROR it replaces had the same untaken branch |
+| `dcfs/backing.cc` | `if (absl::IsNotFound(status)) status = absl::OkStatus();` | ForgetStale: its callers read the row in the same request, and dcfs serves one request at a time, so the row is there to forget; the return it replaces had the same untaken branch |
+| `dcfs/backing.cc` | `if (!absl::IsAlreadyExists(inserted)) RETURN_IF_ERROR(inserted);` | AlreadyExists is the only error MountFds::Insert returns (dcfs/mount_fds.cc) |
+| `dcfs/backing.cc` | `RETURN_IF_ERROR(watch.Read(which)) << path;` | WritebackWatch::Open fails here only if a /proc/sys/vm file it has just opened cannot be read or holds no number, which no kernel shows; the change is the argument's type |
+| `dcfs/dir_cache_fs.cc` | `case Op::kForget:` | a FORGET is not served through Serve (fuse_dispatch.cc), so ServeMountpoint never sees one; the case is there because the switch names every Op |
+| `dcfs/dir_cache_fs.cc` | `case Op::kBatchForget:` | as `case Op::kForget:` |
+| `dcfs/dir_cache_fs.cc` | `case Op::kOther:` | no handler of fuse_dispatch.cc passes it; the case is there because the switch names every Op |
+| `dcfs/dir_cache_fs.cc` | `case Op::kCount:` | the number of operations, no operation (dcfs/protocol_events.h) |
 | `tools/unchanged_lines_main.cc` | `ASSIGN_OR_RETURN(` | the error branch of each macro has no input: the environment is /proc/self/environ (as in weakens_main.cc), and once the diff of BASE..HEAD succeeded the greps at HEAD and the spawn of git fail only on resource exhaustion; the failures that can be caused (no git on the path, a bad revision, no such workspace, a bad argument) are tested in unchanged_lines_test |
 | `tools/unchanged_lines_main.cc` | `if (run.wait_status == 0 \|\| (grep && run.wait_status == kExitedWithOne)) {` | the third operand is git grep exiting with a status other than 0 and 1, which only a bad pattern or a corrupt repository gives; a bad revision (git diff) and no match (exit 1) are tested |
 | `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,` | open(2) of /proc/self/environ fails only without procfs, which the guest and the host have; the error branch of the macro has no input |

@@ -139,7 +139,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::SharedFdOf|readability-avoid-nested-conditional
 dcfs/dir_cache_fs.cc|DirCacheFS::Tmpfile|const_local_value|1
 dcfs/dir_cache_fs.cc|ErrnoName|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::ServeMountpoint|switch_exhaustive|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
 dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/dir_cache_fs_test.cc|<file scope>|misc-include-cleaner|1

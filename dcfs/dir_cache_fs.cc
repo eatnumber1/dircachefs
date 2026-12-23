@@ -1226,7 +1226,10 @@ absl::Status DirCacheFS::ServeMountpoint(
   InodeId id = static_cast<InodeId>(request.ino);
   switch (request.op) {
     // Their handlers answer a mountpoint themselves (an empty listing, no
-    // xattrs), or read nothing of it (STATFS: its filesystem's).
+    // xattrs), or read nothing of it (STATFS: its filesystem's). ACCESS is
+    // denied as everywhere, and logged: none comes, since Init() refuses a
+    // mount without default_permissions.
+    case Op::kAccess:
     case Op::kOpendir:
     case Op::kReaddir:
     case Op::kReaddirplus:
@@ -1261,11 +1264,37 @@ absl::Status DirCacheFS::ServeMountpoint(
     case Op::kFsync:
     case Op::kFlush:
       return req.ReplyErrno(0);
-    default:
-      // A change at or below it (russ, 2026-12-18: "Empty dir, refuse
-      // changes"). EROFS: it cannot be changed here, which no permission
-      // would allow either; EACCES would send the caller after its
-      // permissions.
+    // A regular file's requests: none comes for a mountpoint, a directory.
+    case Op::kOpen:
+    case Op::kRead:
+    case Op::kLseek:
+    // The changes at or below it (russ, 2026-12-18: "Empty dir, refuse
+    // changes"). EROFS: it cannot be changed here, which no permission
+    // would allow either; EACCES would send the caller after its
+    // permissions.
+    case Op::kSetattr:
+    case Op::kMknod:
+    case Op::kMkdir:
+    case Op::kUnlink:
+    case Op::kRmdir:
+    case Op::kSymlink:
+    case Op::kRename:
+    case Op::kLink:
+    case Op::kLinkTmpfile:
+    case Op::kWrite:
+    case Op::kSetxattr:
+    case Op::kRemovexattr:
+    case Op::kCreate:
+    case Op::kFallocate:
+    case Op::kCopyFileRange:
+    case Op::kTmpfile:
+    // Never a request here: a FORGET has no reply and is not served through
+    // this, and the others are no operation. Refused, as before each had a
+    // name.
+    case Op::kForget:
+    case Op::kBatchForget:
+    case Op::kOther:
+    case Op::kCount:
       return req.ReplyErrno(EROFS);
   }
 }
