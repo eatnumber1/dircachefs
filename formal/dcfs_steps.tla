@@ -483,9 +483,13 @@ OpenAtCrash(d) == d.fRow /\ (d.fHeldMark \/ d.fDirty = "mut")
 \* (F3014: an open's hold, not a written hold, whatever the row was: this
 \* run's written-file set is empty; known_bugs/dead_open_keeps_written_kind
 \* keeps the kind.)
+\* (Row F3025: with the written bit: the dead holders' writes and stores,
+\* which no request shows, are what the row stands for, and a commit on arm
+\* C persists none of them. known_bugs/sync_dead_open_no_bit takes it away.)
 \* Models: dcfs/metadata_cache.cc RecoverDirty
 DeadOpenRowCode(r) ==
     [r EXCEPT !.fHeldMark = TRUE, !.fKnown = {}, !.fDirty = "mut",
+              !.fWritten = TRUE,
               !.fCap = CapPhase1(@), !.clean = FALSE, !.fWHold = FALSE]
 DeadOpenRow(r) == DeadOpenRowCode(r)
 DeadOpen == OpenAtCrash(dbCur) /\ DeadConnectionMayLive

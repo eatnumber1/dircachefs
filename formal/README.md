@@ -455,15 +455,15 @@ on the detail:
   does for its access time; `WrittenUnknown` and `WrittenKindExact`
   check it. A start may see an earlier run's connection alive with no
   holder left (`stale`, Restart): it then only keeps F until its first
-  look, which every invariant allows. `MC_atime_mapping.cfg` (1,781,634
-  distinct states, 116 s) and `MC_atime_mapping_cap.cfg`, with the
-  capability and F's name read (1,798,648, 177 s),
-  `MC_atime_mapping_cap_reader.cfg`, with read-only opens (1,170,618,
-  75 s), `MC_atime_mapping_cap_sync.cfg`, with a sync point in flight while
-  a request fills (211,064, 5 s),
-  `MC_atime_mapping_cap_two_opens.cfg`, with two opens at once (153,159,
-  5 s), and `MC_atime_mapping_cap_sync_two_opens.cfg`, with both
-  (17,476,101, 11 min 44 s; a manual test), on remote,
+  look, which every invariant allows. `MC_atime_mapping.cfg` (864,884
+  distinct states, 58 s) and `MC_atime_mapping_cap.cfg`, with the
+  capability and F's name read (814,540, 47 s),
+  `MC_atime_mapping_cap_reader.cfg`, with read-only opens (607,330,
+  40 s), `MC_atime_mapping_cap_sync.cfg`, with a sync point in flight while
+  a request fills (96,779, 3 s),
+  `MC_atime_mapping_cap_two_opens.cfg`, with two opens at once (96,992,
+  3 s), and `MC_atime_mapping_cap_sync_two_opens.cfg`, with both
+  (8,019,775, 5 min 33 s; a manual test), on remote,
   2026-12-23. ReleaseCap is a set of records, of which leaving the
   record as it was is always one: the code's read may fail (ERANGE), and
   it reads nothing once the set is recorded whole (a capability found
@@ -493,14 +493,16 @@ on the detail:
   `WrittenBitSound`'s second clause cannot hold for a mapping's stores,
   which dcfs never
   sees, so the configurations with "fmap" check its first,
-  `WrittenBitRows`, alone; and the sync arms of
-  step 25.28f other than syncfs (the code's) are not checked with
-  mappings: under arm C on btrfs (a commit covers a row with no written
-  bit) a dead holder's unseen write is not covered, since DeadOpenRow
-  sets no written bit (ClearedMeansSynced, 102,526 distinct states, 8 s,
-  2026-12-21; the same holds for a dead writer's write, F1555). Two
-  crashes: `MC_atime_mapping_crashes2.cfg`, 3,059,112 distinct states,
-  220 s. Without "fmap" the states are as before F3014 but for those of a
+  `WrittenBitRows`, alone. The sync arms of step 25.28f are checked with
+  mappings and a dead mount's writers in `MC_sync_*_mapping.cfg` (row
+  F3025): arm A was sound as it was, arm C (a commit covers a row with no
+  written bit) needs the bit on every row of F made while stores may come
+  with no request (`UnseenStoresMark`, `DeadOpenRow`; `UnseenStoreBit`
+  checks it; `known_bugs/sync_unseen_store_no_bit` and
+  `sync_dead_open_no_bit`). No row has to be kept for it: F's written
+  hold stands for a row a point has cleared (`WrittenHeld`). Two
+  crashes: `MC_atime_mapping_crashes2.cfg`, 1,499,340 distinct states,
+  171 s. Without "fmap" the states are as before F3014 but for those of a
   sync point that ran for a kept row alone (F3020).
   `MC_cap_dead.cfg` checks every invariant with dead opens, a
   crash included, `MC_dead_write_power_loss.cfg` a power loss after a dead
@@ -1308,6 +1310,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_sync_ext4_a_keep_bound.cfg`, `MC_sync_xfs_a_keep_bound.cfg`, `MC_sync_btrfs_c_keep_bound.cfg` | `sync_ext4_a_keep_bound_test` and the others (small) | reach witnesses: 1 slot, D's create (its row drives the point: F's row alone drives none), F's setattr (on arm C, F's write: `FSetWrites`, no flushoncommit), sync points, no crash; expected: `SyncPointEmpties` is violated (F's row left dirty by a sync point with nothing in flight) | 158 each | 3-4 s (thirty at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged.cfg`, `MC_sync_xfs_a_aged.cfg`, `MC_sync_btrfs_c_aged.cfg` | `sync_ext4_a_aged_test` and the others by name (medium) | step 25.28f: `WrittenFileSync` `"aged"` with the kernel's writeback clock (`WritebackClock`), its test the clock's (`AgedByClock`), F's row a write (arm C without flushoncommit), every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, F's writes, sync points, the client's FSYNC of F; no create of D's (with it and 2 slots, 328,615 states under btrfs in 5 min 09 s on one worker, load 18, 2026-11-16: the `aged_free` ones have it with 1 slot); every safety invariant and property, `CleanNotBehind`, `ClearedMeansSynced`, `SyncPointEmpties` and `PeriodicPointHasWork` | 21,454, 21,454, 32,026 | 25 s, 27 s, 32 s (twenty-six at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged_free.cfg`, `MC_sync_xfs_a_aged_free.cfg`, `MC_sync_btrfs_c_aged_free.cfg` | `sync_ext4_a_aged_free_test` and the others by name (medium) | `"aged"` with its test free (`FsyncChoices`: each periodic point may fsync F or keep its row, whatever the clock says), every fset a write (arm C without flushoncommit), every backing step able to fail; 1 name, 1 slot, 2 mutations, 1 crash, D's create (its row drives points that keep F's row), F's writes, sync points, the client's FSYNC of F; every safety invariant and property, `CleanNotBehind`, `ClearedMeansSynced`, `WrittenBitSound` and `PeriodicPointHasWork` (with `SyncPointEmpties` added, ext4's is violated at 1,926 states: the choice bites) | 9,650, 8,366, 9,411 | 11 s, 7 s, 10 s (fifteen at once, 2026-11-16) |
+| `MC_sync_ext4_a_mapping.cfg`, `MC_sync_xfs_a_mapping.cfg`, `MC_sync_btrfs_c_mapping.cfg` | `sync_ext4_a_mapping_test` and the others by name (large) | row F3025: `"aged"` with its test free, so that a point may fsync F or keep its row, with writable mappings of F and a dead mount's writers and mappings ("fmap"); 1 name, 1 slot, 2 mutations, 1 crash, D's create, opens for writing, writes and setattrs of F, sync points, the client's FSYNC of F, every backing step able to fail; every safety invariant and property of `MC_sync_*_aged_free.cfg` and `MC_atime_mapping.cfg`, and `UnseenStoreBit` | 1,402,568, 1,255,697, 1,325,260 | 33 s, 40 s, 34 s (16 workers, on remote, 2026-12-23) |
 | `MC_sync_ext4_a_aged_atime.cfg`, `MC_sync_xfs_a_aged_atime.cfg`, `MC_sync_btrfs_c_aged_atime.cfg` | `sync_ext4_a_aged_atime_test` and the others by name (medium) | as the `aged` ones with 1 slot and F's access time: getattrs, opens, reads, releases, writes, sync points, the client's FSYNC of F; the exception of `CleanNotBehind` is taken | 30,930, 30,930, 32,684 | 32 s, 30 s, 23 s (thirty at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged_window.cfg`, `MC_sync_xfs_a_aged_window.cfg`, `MC_sync_btrfs_c_aged_window.cfg` | `sync_ext4_a_aged_window_test` and the others (small) | reach witnesses: 1 slot, F's write, sync points; expected: `ClearDropUnreached` is violated (F's write durable through `KernelWriteback`, the point's fsync of F and its `ClearDirty`, which a power loss may still drop) | 91 each | 2-4 s (twenty-six at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged_atime_window.cfg`, `MC_sync_xfs_a_aged_atime_window.cfg`, `MC_sync_btrfs_c_aged_atime_window.cfg` | `sync_ext4_a_aged_atime_window_test` and the others (small) | reach witnesses: 1 slot, a getattr, a cold open, reads, sync points; expected: `AtimeLossUnreached` is violated (every power loss keeps an access time the database may drop the mark of) | 460 each | 3 s (load 14-18, 2026-11-16) |
@@ -1446,6 +1449,8 @@ FALSE in the real configurations.
 | `sync_born_row_on_file_fsync` | not the code (step 25.28f): F's born-dirty row cleared on F's fsync alone, while F's name in D may still be lost (`FNameDurable <- FNameDurableAlways`); a second configuration on arm A, `"fsync"`, with failing steps (`_dir_failed`) | `CrashSafe` | F's create, a client's FSYNC of F (or a periodic point whose fsync of D fails and fsync of F succeeds): F's row goes; a power loss keeps the database and loses F's name |
 | `sync_aged_clears_young` | not the code (step 25.28f): `"aged"` under `"ext4"`, arm A, F's row a write, the sync point clearing it without the fsync while F's write is younger than the writeback horizon (`SyncTrustsClock <- SyncTrustsClockWhenYoung`) | `CrashSafe` | F's write (young), a create in D, the sync point (D's row drives it): it skips F's fsync and `ClearDirty` takes F's row out; a power loss before `KernelWriteback` may keep that database and lose the write |
 | `sync_clears_before_return` | not the code (step 25.28f): arm A under `"ext4"` commits `ClearDirty` before its backing steps return; the steps have persisted nothing when the clear commits (`StepsPersist <- NotYetReturned`) | `ClearedMeansSynced` | create a in D, the sync point: its fsync of D has not returned and `ClearDirty` commits D's row clean while D's entry naming a is unsynced |
+| `sync_unseen_store_no_bit` | not the code (row F3025, the plan before it): arm C under `"btrfs"`, the row's written bit set by the writes dcfs sees alone (`UnseenStoresMark <- NoUnseenStoresMark`) | `ClearedMeansSynced` | F opened for writing, mapped and closed, a point fsyncs F and clears its row, a setattr marks it again with no bit, a store through the mapping, its munmap and the last FORGET, a point whose commit clears the row |
+| `sync_dead_open_no_bit` | not the code (row F3025, the plan before it): arm C, the start's row for a file a dead mount may store to made without the bit (`DeadOpenRow <- DeadOpenRowNoBit`) | `ClearedMeansSynced` | the same mapping, the row cleared, a daemon crash, the start, a store through the dead mapping, the dead connection gone, a point whose commit clears the row |
 | `sync_mark_no_allowance` | not the code (step 25.28f): `CleanNotBehind` without its exception (`AtimeMarkDropped <- NoMarkAllowance`), `"aged"` under `"ext4"`, arm A | `CleanNotBehind` | F's getattr (its row clean), a cold open marks the row at normal durability, a read stamps the access time; a power loss may keep the stamp and the database before the mark, clean and behind |
 
 ### Premises: every property bites (step 12.12a)

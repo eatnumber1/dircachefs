@@ -405,10 +405,17 @@ CapPhase1Code(c) == IF c = "absent" THEN "absent" ELSE "unknown"
 CapPhase1(c) == CapPhase1Code(c)
 FSetSync == ~fm.durable
 FSetMarksWritten(w, sync) == w
+\* Row F3025: while F may be stored to unseen (a writable mapping, until the
+\* kernel's last FORGET: `kh`; or a dead connection's holders: `dheld`), the
+\* row any phase 1 marks has the written bit too, whatever the op: a store
+\* no request shows is a write the row stands for, and a commit on arm C
+\* persists none of it (CommitCoversF). known_bugs/sync_unseen_store_no_bit
+\* leaves the bit to the writes dcfs sees.
+UnseenStoresMark == fm.kh \/ fm.dheld
 FSetFrom(p, r) ==
     /\ \E w \in FSetWrites :
          LET sync == FSetSync
-             mark == FSetMarksWritten(w, sync)
+             mark == FSetMarksWritten(w, sync) \/ UnseenStoresMark
              cap == CapPhase1(dbCur.fCap)
          IN /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
                                     !.fDirty = "mut",
@@ -432,6 +439,7 @@ FSetCapFrom(p, r) ==
     /\ LET sync == FSetSync IN
        /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
                                !.fDirty = "mut", !.fCap = "unknown",
+                               !.fWritten = @ \/ UnseenStoresMark,
                                !.carried = TouchRow(@, "F")],
                  sync)
        /\ fm' = [fm EXCEPT !.durable = @ \/ sync, !.seq = @ + 1,

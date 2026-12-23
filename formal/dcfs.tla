@@ -751,6 +751,14 @@ WrittenBitSound ==
     /\ FWritePending /\ (dbCur.fRow \/ "fretire" \notin Requests)
          => dbCur.fWritten
 
+\* Row F3025: while F may be stored to unseen (UnseenStoresMark: a mapping
+\* until the kernel's last FORGET, or a dead connection's holders), a
+\* mutation's row has the written bit, so no commit alone clears it (arm C,
+\* CommitCoversF): an fsync of F after the last such store does.
+UnseenStoreBit ==
+    (fm.kh \/ fm.dheld) /\ dbCur.fRow /\ dbCur.fDirty = "mut" =>
+        dbCur.fWritten
+
 \* F3014's reach witness (MC_atime_mapping_reach_deadmap.cfg, expected
 \* violated): a dead writer maps F after the crash (DeadMap), so the
 \* mapping configurations check a mapping no run of dcfs saw made.

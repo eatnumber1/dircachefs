@@ -225,10 +225,12 @@ unmapped: sync_born_row_on_file_fsync_dir_failed
 unmapped: sync_by_file_fsync
 unmapped: sync_clears_before_return
 unmapped: sync_clears_without_step
+unmapped: sync_dead_open_no_bit
 unmapped: sync_during_mutation
 unmapped: sync_file_row_on_dir_fsync
 unmapped: sync_mark_no_allowance
 unmapped: sync_straddles_attach
+unmapped: sync_unseen_store_no_bit
 unmapped: sync_written_bit_slow_path
 unmapped: sync_written_row_on_commit
 unmapped: tristate_f1_unguarded_fills

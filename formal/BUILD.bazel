@@ -66,7 +66,7 @@ MODEL = [
 # changes). The tests run at their class's workers (small: 4; rename2_small:
 # 1; the rest 2), the twins at 1 (rename2_small: 3). To update one, run both
 # and paste the count only if they agree; if not, that is the finding.
-PHASE1_DISTINCT_STATES = 1260061
+PHASE1_DISTINCT_STATES = 1323841
 LONG_NAMES_DISTINCT_STATES = 212411
 INTERRUPT_DISTINCT_STATES = 405184
 SMALL_DISTINCT_STATES = 633786
@@ -1009,6 +1009,26 @@ tlc_test(
     ]
 ]
 
+# Row F3025: the arms with writable mappings and a dead mount's writers.
+[
+    tlc_test(
+        name = "sync_%s_mapping_test" % config,
+        expect_distinct_states = tlc_pin("sync_%s_mapping_test" % config),
+        resources = "default",
+        size = "large",
+        timeout = "eternal",
+        config = "MC_sync_%s_mapping.cfg" % config,
+        spec = "MC.tla",
+        srcs = DCFS_MODULES,
+        workers = LONG_WORKERS,
+    )
+    for config in [
+        "ext4_a",
+        "xfs_a",
+        "btrfs_c",
+    ]
+]
+
 # WrittenFileSync = "keep"'s effect on the dirty set's bound,
 # as reach witnesses: where neither the arm's step nor an fsync persists
 # F's row, a periodic sync point with nothing in flight leaves it dirty.
@@ -1314,6 +1334,8 @@ KNOWN_BUGS = {
     "sync_file_row_on_dir_fsync": "Invariant CrashSafe is violated",
     "sync_written_row_on_commit": "Invariant CrashSafe is violated",
     "sync_aged_clears_young": "Invariant CrashSafe is violated",
+    "sync_unseen_store_no_bit": "Invariant ClearedMeansSynced is violated",
+    "sync_dead_open_no_bit": "Invariant ClearedMeansSynced is violated",
     "sync_clears_before_return": "Invariant ClearedMeansSynced is violated",
     "sync_mark_no_allowance": "Invariant CleanNotBehind is violated",
     "sync_straddles_attach": "Invariant CrashSafe is violated",
@@ -3537,7 +3559,7 @@ tla_trace_log_test(
 # run view_w1 and view_w4 by name and paste the count only if the two
 # agree; if they differ, that is the finding (the view merges states that
 # are not equivalent), not a number to paste.
-VIEW_DISTINCT_STATES = 2412782
+VIEW_DISTINCT_STATES = 2784850
 
 # Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
 # MC.tla's View at 1 and 4 TLC workers; with only D's epoch folded (the

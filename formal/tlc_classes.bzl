@@ -247,6 +247,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_subvol_pins_pin_dropped_at_forget_test": "small",  # 18
     "known_bug_subvol_pins_pin_without_row_test": "small",  # 64
     "known_bug_sync_aged_clears_young_test": "small",  # 1,259
+    "known_bug_sync_dead_open_no_bit_test": "default",
+    "known_bug_sync_unseen_store_no_bit_test": "default",
     "known_bug_sync_clears_before_return_test": "small",  # 106
     "known_bug_sync_born_row_on_file_fsync_dir_failed_test": "small",  # 100
     "known_bug_sync_born_row_on_file_fsync_test": "small",  # 87
@@ -407,23 +409,23 @@ def tlc_class(name):
 # long_names, nolock_small, phase1 and interrupt pin their own constants
 # (SlotsView, in formal/BUILD.bazel) and are not listed.
 TLC_PINNED_DISTINCT_STATES = {
-    "atime_concurrent_test": 2253786,
-    "atime_mapping_cap_reader_test": 1170618,
-    "atime_mapping_cap_sync_test": 211064,
-    "atime_mapping_cap_sync_two_opens_test": 17476101,
-    "atime_mapping_cap_test": 1798648,
-    "atime_mapping_cap_two_opens_test": 153159,
-    "atime_mapping_crashes2_test": 3059112,
-    "atime_mapping_test": 1781634,
-    "atime_relink_crash_test": 11077452,
-    "atime_relink_test": 2918992,
-    "atime_test": 2412782,
-    "atime_writable_none_test": 8373989,
-    "atime_writable_some_test": 8373989,
-    "borndirty_ext4_test": 4188096,
+    "atime_concurrent_test": 2769508,
+    "atime_mapping_cap_reader_test": 607330,
+    "atime_mapping_cap_sync_test": 96779,
+    "atime_mapping_cap_sync_two_opens_test": 8019775,
+    "atime_mapping_cap_test": 814540,
+    "atime_mapping_cap_two_opens_test": 96992,
+    "atime_mapping_crashes2_test": 1499340,
+    "atime_mapping_test": 864884,
+    "atime_relink_crash_test": 7136464,
+    "atime_relink_test": 1549176,
+    "atime_test": 2784850,
+    "atime_writable_none_test": 4695167,
+    "atime_writable_some_test": 4695167,
+    "borndirty_ext4_test": 4982724,
     "borndirty_nolock_ext4_test": 170708,
     "borndirty_nolock_test": 144336,
-    "borndirty_seq_test": 3176872,
+    "borndirty_seq_test": 3777954,
     "cap_dead_test": 195724,
     "cap_test": 1409628,
     "crash_ext4_test": 383842,
@@ -441,11 +443,14 @@ TLC_PINNED_DISTINCT_STATES = {
     "rename_nolock_test": 271495,
     "rename_test": 229229,
     "rename_whiteout_test": 330004,
-    "stop_atime_test": 144040,
-    "sync_ext4_a_fsync_born_test": 1237406,
+    "stop_atime_test": 70200,
+    "sync_btrfs_c_mapping_test": 1325260,
+    "sync_ext4_a_fsync_born_test": 1773386,
     "sync_ext4_a_fsync_test": 180949,
     "sync_ext4_a_keep_test": 193655,
+    "sync_ext4_a_mapping_test": 1402568,
     "sync_xfs_a_fsync_test": 163388,
+    "sync_xfs_a_mapping_test": 1255697,
 }
 
 def tlc_pin(name):
