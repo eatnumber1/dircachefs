@@ -48,9 +48,7 @@
 (* than dcfs counted (ForgetKnown); dcfs's count is the kernel's and      *)
 (* nothing it keeps outlives the kernel's references (LookupsExact,       *)
 (* NothingLeaks); after a crash the kernel holds nothing and the start    *)
-(* sweeps every unnamed row (KernelForgotAfterCrash, UnnamedRowsSwept);   *)
-(* a run that ends without a crash records a clean shutdown, files still  *)
-(* open or not (the action property DestroyRecordsClean).                 *)
+(* sweeps every unnamed row (KernelForgotAfterCrash, UnnamedRowsSwept).   *)
 (*                                                                         *)
 (* Abstractions:                                                         *)
 (*  - Each request is one step, except an unlink's or rename's removal,   *)
@@ -111,9 +109,7 @@ CONSTANTS
     BugTreeReuseWhileUp,        \* btrfs hands a tree id out again while
                                 \* dcfs's clone keeps it mounted
     BugNoRecoveredProbe,        \* no probe of recovered rows (12.4b)
-    BugSweepOnlyUnclean,        \* the sweep only after a crash (12.4b)
-    BugWritableOpenUnclean      \* a writable open at DESTROY keeps its
-                                \* row dirty (before F1555)
+    BugSweepOnlyUnclean         \* the sweep only after a crash (12.4b)
 
 None == "none"
 
@@ -578,17 +574,16 @@ ForgetMulti(f) ==
 \* files may still be open (SIGTERM, or a lazy unmount: libfuse aborts the
 \* connection); dcfs exits and closes them. Destroy stops counting every
 \* open as open, a writable one included: it ends its writes (EndWriting),
-\* leaving its attributes unknown as BeginWriting's phase 1 made them, and
-\* here the shutdown is clean (F1555; BugWritableOpenUnclean puts back the
-\* code before it). The code records a stop that leaves a writer to the dead
-\* mount unclean (dcfs_steps.tla, StopKeepsF), which this model leaves out:
-\* the next start then recovers more rows, and no row's lifetime differs.
+\* leaving its attributes unknown as BeginWriting's phase 1 made them. Here
+\* the shutdown is always clean. The code records one that leaves a writer to
+\* the dead mount as not clean, on purpose (dcfs_steps.tla, StopKeepsF;
+\* known_bugs/stop_clears_writer_row), which this model leaves out: the next
+\* start then recovers more rows, and no row's lifetime differs.
 Destroy ==
     /\ Up /\ (DestroyWithOpens \/ \A i \in AllIds : st[i].op = 0)
     /\ st' = [i \in AllIds |-> AfterDestroy(st[i], i \in Ids /\ Named(obj[i]))]
     /\ run' = "down"
-    /\ clean' = (~BugWritableOpenUnclean \/
-                 ~(\E i \in Ids : st[i].wo > 0 /\ st[i].row))
+    /\ clean' = TRUE
     /\ lnkO' = {}
     /\ UNCHANGED <<obj, nextId, subVars, bName, pend, crashVars, forgetErr>>
     /\ Freed(bState)
@@ -822,12 +817,5 @@ RowsNameLiveObjects ==
 \* probed is still in the dirty set (cut). Since step 12.6b
 \* (known_bugs/lifetime_probe_list_in_memory: before it).
 RecoveryIdempotent == \A i \in queued : i = cut
-
-\* (8) A run that ends without a crash (DESTROY, then FinishRun) records a
-\* clean shutdown, whatever files are still open (F1555): the next start
-\* recovers nothing. The run ends at Destroy or at Crash, and only Crash
-\* counts a crash.
-DestroyRecordsClean ==
-    [][run = "up" /\ run' = "down" /\ crashes' = crashes => clean']_vars
 
 =============================================================================

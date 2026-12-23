@@ -163,7 +163,6 @@ unmapped: lifetime_nonfinal_forget_drops_rec
 unmapped: lifetime_probe_list_in_memory
 unmapped: lifetime_stub_nodeid_reused
 unmapped: lifetime_tmpfile_row_survives_crash
-unmapped: lifetime_writable_open_unclean
 unmapped: linkcreate_failed_phase3_eexist
 unmapped: phase1_reads_every_guard_event
 unmapped: phase1_reads_every_guard_event_eagain

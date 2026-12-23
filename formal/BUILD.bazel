@@ -2422,8 +2422,6 @@ LIFETIME_KNOWN_BUGS = {
     "lifetime_destroy_with_open_files": "Invariant UnnamedRowsSwept is violated",
     # Found by step 12.6 (formerly findings/); fixed in step 12.6b.
     "lifetime_probe_list_in_memory": "Invariant RowsNameLiveObjects is violated",
-    # Before F1555: a writable open at DESTROY kept its row dirty.
-    "lifetime_writable_open_unclean": "Action property DestroyRecordsClean is violated",
     # Main's code (row F3004): a relinked object's row with no written_
     # entry.
     "lifetime_relink_untracked": "Invariant WrittenUntilLastForget is violated",
