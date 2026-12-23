@@ -204,6 +204,50 @@ class AllowlistTest(unittest.TestCase):
         self.assertEqual({self.KEY: 1}, enforced)
         self.assertEqual({report_key: 4}, report)
 
+    def test_a_header_that_does_not_compile_alone_is_a_failure(self):
+        # The parse of one header (tools/style_checks.bzl) ends with the
+        # compiler's status. A nonzero one is a failure: the first error of
+        # ours names the header, the line and what is lacking (the rest
+        # follow from it); a zero one, none.
+        text = ("dcfs/h.h:8:1: error: unknown type name 'size_t'\n"
+                "dcfs/h.h:9:3: error: use of undeclared identifier 'x'\n"
+                "status: 1\n")
+        found = style_checks.header_failures(text, "dcfs/h.h")
+        self.assertEqual(1, len(found), found)
+        self.assertTrue(found[0].startswith(
+            "dcfs/h.h:8: unknown type name 'size_t': this header does not "
+            "compile alone; fix: include what the header uses"), found)
+        self.assertEqual([], style_checks.header_failures("status: 0\n",
+                                                          "dcfs/h.h"))
+        fatal = ("dcfs/h.h:2:10: fatal error: 'dcfs/gone.h' file not found\n"
+                 "status: 1\n")
+        self.assertEqual(1, len(style_checks.header_failures(fatal, "dcfs/h.h")))
+
+    def test_a_parse_that_fails_in_any_other_way_is_a_failure_too(self):
+        # No status line (the compiler did not run to its end); a status
+        # with no error of ours (a flag the compiler refuses, an error in
+        # an external header that ours included wrongly before it); a
+        # nonzero status with no error line at all. Each names the header.
+        none = style_checks.header_failures("", "dcfs/h.h")
+        self.assertEqual(1, len(none), none)
+        self.assertIn("dcfs/h.h", none[0])
+        self.assertIn("no status", none[0])
+        flag = style_checks.header_failures(
+            "clang: error: unknown argument: '-fnope'\nstatus: 1\n",
+            "dcfs/h.h")
+        self.assertEqual(1, len(flag), flag)
+        self.assertIn("dcfs/h.h", flag[0])
+        self.assertIn("unknown argument: '-fnope'", flag[0])
+        outside = style_checks.header_failures(
+            "external/abseil/x.h:1:1: error: unknown type name 'y'\n"
+            "status: 1\n", "dcfs/h.h")
+        self.assertEqual(1, len(outside), outside)
+        self.assertIn("dcfs/h.h", outside[0])
+        self.assertIn("unknown type name 'y'", outside[0])
+        silent = style_checks.header_failures("status: 139\n", "dcfs/h.h")
+        self.assertEqual(1, len(silent), silent)
+        self.assertIn("status 139", silent[0])
+
     def test_the_status_matchers_fail_the_build(self):
         # status_dropped and status_uninitialized are enforced, their
         # findings of the day on the allowlist; pointer_without_nullability

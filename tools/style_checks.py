@@ -307,6 +307,69 @@ def is_allowed_macro(finding, allowed):
     return bool(named) and named.group(1) in allowed
 
 
+HEADER_ERROR_RE = re.compile(
+    r"^(?P<file>[^\s:][^:]*):(?P<line>\d+):(?P<col>\d+): "
+    r"(?:fatal )?error: (?P<message>.*)$")
+HEADER_FIX = ("this header does not compile alone; fix: include what the "
+              "header uses (what the line says is missing), or declare it; "
+              "see docs/rules/google/cpp-self-contained-headers.md")
+
+
+ANY_ERROR_RE = re.compile(r"^(?P<where>[^\s].*?)?:? ?(?:fatal )?error: "
+                          r"(?P<message>.*)$")
+STATUS_RE = re.compile(r"^status: (?P<status>\d+)$")
+
+
+def parse_header_of(path):
+    """The header a `<package>/_style/<target>/<header>.parse.txt` is the
+    parse of."""
+    tail = path.split("/_style/", 1)[-1]
+    tail = tail.split("/", 1)[-1]
+    return normalize(tail[:-len(".parse.txt")] if tail.endswith(
+        ".parse.txt") else tail)
+
+
+def header_failures(text, header):
+    """The failures of one `<header>.parse.txt` (tools/style_checks.bzl): the
+    header parsed alone by the compiler, which ends the output with its
+    status. A zero status is none. Any other outcome is one failure that
+    names the header: the first error of ours when there is one, naming the
+    line and what the compiler lacks (the ones after it follow from it);
+    else the first error line there is (a flag the compiler refuses, an
+    error in a header that is not ours); else the status; and an output
+    with no status, which means the compiler did not run to its end."""
+    lines = text.splitlines()
+    status = None
+    for line in lines:
+        match = STATUS_RE.match(line)
+        if match:
+            status = int(match.group("status"))
+    if status == 0:
+        return []
+    if status is None:
+        return ["%s: the parse of this header left no status, so the "
+                "compiler did not run to its end; fix: run the style lint "
+                "again, and if it stays, read the output of its StyleParse "
+                "action" % header]
+    for line in lines:
+        match = HEADER_ERROR_RE.match(line)
+        if match and OURS.match(normalize(match.group("file"))):
+            return ["%s:%s: %s: %s" % (
+                normalize(match.group("file")), match.group("line"),
+                match.group("message"), HEADER_FIX)]
+    for line in lines:
+        match = ANY_ERROR_RE.match(line)
+        if match:
+            return ["%s: the parse of this header failed: %s; fix: include "
+                    "what the header uses, in the order it needs, or the "
+                    "flag of the style lint is wrong; see "
+                    "docs/rules/google/cpp-self-contained-headers.md" %
+                    (header, line.strip())]
+    return ["%s: the parse of this header ended with status %d and no error "
+            "line; fix: read the output of its StyleParse action" %
+            (header, status)]
+
+
 def read_outputs(paths, allowed=frozenset(), sources=None):
     """Findings (deduplicated across the files that include one header),
     the failures, and the functions of ours as (file, first line, last line,
@@ -318,6 +381,9 @@ def read_outputs(paths, allowed=frozenset(), sources=None):
     for path in paths:
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
+        if path.endswith(".parse.txt"):
+            failures += header_failures(text, parse_header_of(path))
+            continue
         found, bad = parse_tidy(text)
         findings.update(f for f in found if OURS.match(f.file))
         failures += ["%s: %s" % (path, line) for line in bad]

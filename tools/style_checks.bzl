@@ -137,6 +137,46 @@ def _aspect_impl(target, ctx):
         # `--output_groups=style_tu@<path>` runs this file's clang-tidy and
         # nothing else of the target.
         groups["style_tu@" + source.short_path] = depset(tu_outputs)
+
+    # Google: a header compiles on its own. The headers of a target that has
+    # no source file are parsed by clang-tidy above; each header of one that
+    # has is parsed here, as the translation unit it would be alone, by the
+    # toolchain's compiler under the same flags (no checks: only the errors
+    # that mean it uses what it does not include are read). Asked for by the
+    # style lint alone, cached per header, so a build pays nothing.
+    if srcs:
+        compiler = cc_common.get_tool_for_action(
+            feature_configuration = feature_configuration,
+            action_name = CPP_COMPILE_ACTION_NAME,
+        )
+        parse_flags = [f for f in flags if f != "-fcolor-diagnostics"] + [
+            "-fno-color-diagnostics",
+        ]
+        for header in hdrs:
+            if header.extension != "h":
+                continue
+            parsed = ctx.actions.declare_file(
+                "_style/%s/%s.parse.txt" % (ctx.label.name, header.short_path),
+            )
+            ctx.actions.run_shell(
+                outputs = [parsed],
+                inputs = inputs,
+                command = '"$@" > %s 2>&1; echo "status: $?" >> %s; exit 0' % (
+                    parsed.path,
+                    parsed.path,
+                ),
+                arguments = [ctx.actions.args()
+                    .add(compiler)
+                    .add("-fsyntax-only")
+                    .add("-x")
+                    .add("c++-header")
+                    .add_all(parse_flags)
+                    .add(header)],
+                mnemonic = "StyleParse",
+                progress_message = "Parsing %s alone" % header.short_path,
+            )
+            outputs.append(parsed)
+            groups["style_parse@" + header.short_path] = depset([parsed])
     return [StyleInfo(outputs = depset(outputs)), OutputGroupInfo(**groups)]
 
 style_aspect = aspect(

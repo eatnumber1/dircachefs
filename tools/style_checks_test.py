@@ -72,7 +72,7 @@ def main():
                            "tidy_config",
                            "macros", "raw_names"):
             ARGS[key] = value
-        elif arg.endswith(".tidy.txt"):
+        elif arg.endswith((".tidy.txt", ".parse.txt")):
             ARGS["outputs"].append(arg)
         elif arg.endswith("thin_syscall_twin.query"):
             ARGS["twin_query"] = arg

@@ -20,7 +20,8 @@ import unittest
 
 import style_checks
 
-ARGS = {"outputs": [], "queries": [], "sources": [], "macros": ""}
+ARGS = {"outputs": [], "queries": [], "sources": [], "macros": "",
+        "outputs_parse": []}
 
 
 def read(path):
@@ -199,6 +200,22 @@ class StyleMatchersTest(unittest.TestCase):
         if problems:
             self.fail("\n" + "\n".join(problems))
 
+    def test_a_header_that_does_not_compile_alone_is_refused(self):
+        """The lint parses each header of a target that has a source file, as
+        its own translation unit (`-fsyntax-only -x c++-header`): the fixture
+        header uses size_t and includes nothing, and the refusal names the
+        header and says what to do."""
+        parsed = [path for path in ARGS["outputs_parse"]
+                  if path.endswith("not_self_contained.h.parse.txt")]
+        self.assertEqual(1, len(parsed), ARGS["outputs_parse"])
+        failures = style_checks.header_failures(
+            read(parsed[0]), "tools/warnings/testonly/not_self_contained.h")
+        self.assertEqual(1, len(failures), failures)
+        self.assertIn("tools/warnings/testonly/not_self_contained.h:9",
+                      failures[0])
+        self.assertIn("unknown type name 'size_t'", failures[0])
+        self.assertIn("include what the header uses", failures[0])
+
     def test_every_matcher_that_asks_for_a_type_has_an_alias_fixture(self):
         texts = {
             os.path.basename(path)[:-len(".query")]: read(path)
@@ -235,6 +252,10 @@ def main():
     for arg in sys.argv[1:]:
         if arg.startswith("macros="):
             ARGS["macros"] = arg[len("macros="):]
+        elif arg.endswith(".parse.txt"):
+            ARGS["outputs_parse"].append(arg)
+        elif arg.endswith(".tidy.txt") and "/not_self_contained" in arg:
+            continue  # the fixture of the header parse, read there
         elif arg.endswith(".tidy.txt"):
             ARGS["outputs"].append(arg)
         elif arg.endswith("query_forms.txt"):
