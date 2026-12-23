@@ -21,6 +21,8 @@
 extern "C" {
 
 int __real_sqlite3_step(sqlite3_stmt *stmt);
+// The prototype of the function the linker's --wrap calls instead.
+decltype(__real_sqlite3_step) __wrap_sqlite3_step;
 
 int __wrap_sqlite3_step(sqlite3_stmt *stmt) {
   [[gnu::section("dcfs_wrappers"),

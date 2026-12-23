@@ -43,6 +43,10 @@
 extern "C" pid_t __real_setsid();
 extern "C" ssize_t __real_read(int fd, void *buf, size_t count);
 extern "C" pid_t __real_waitpid(pid_t pid, int *wstatus, int options);
+// The prototype of each function the linker's --wrap calls instead.
+extern "C" decltype(__real_setsid) __wrap_setsid;
+extern "C" decltype(__real_read) __wrap_read;
+extern "C" decltype(__real_waitpid) __wrap_waitpid;
 
 namespace dcfs {
 namespace {

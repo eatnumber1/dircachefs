@@ -154,6 +154,8 @@ absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
 
 extern "C" {
 int __real_flock(int fd, int operation);
+// The prototype of the function the linker's --wrap calls instead.
+decltype(__real_flock) __wrap_flock;
 int __wrap_flock(int fd, int operation) {
   if (g_flock_error != 0 &&
       (g_flock_fail_at == 0 || FailsNow(g_flock_fail_at))) {

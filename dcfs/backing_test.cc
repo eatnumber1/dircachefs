@@ -87,6 +87,8 @@ bool g_fail_read = false;
 
 extern "C" {
 int __real_fstatfs64(int fd, struct statfs64 *buf);
+// The prototype of each function the linker's --wrap calls instead.
+decltype(__real_fstatfs64) __wrap_fstatfs64;
 int __wrap_fstatfs64(int fd, struct statfs64 *buf) {
   int rc = __real_fstatfs64(fd, buf);
   if (rc == 0 && (g_fake_namelen.has_value() || g_fake_f_type.has_value())) {
@@ -102,6 +104,7 @@ int __wrap_fstatfs64(int fd, struct statfs64 *buf) {
   return rc;
 }
 ssize_t __real_pread64(int fd, void *buf, size_t count, off_t offset);
+decltype(__real_pread64) __wrap_pread64;
 ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
   if (g_fail_pread) {
     [[gnu::section("dcfs_wrappers"),
@@ -116,6 +119,7 @@ ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
   return __real_pread64(fd, buf, count, offset);
 }
 ssize_t __real_read(int fd, void *buf, size_t count);
+decltype(__real_read) __wrap_read;
 ssize_t __wrap_read(int fd, void *buf, size_t count) {
   if (g_fail_read) {
     [[gnu::section("dcfs_wrappers"),

@@ -54,6 +54,14 @@ int __real_socketpair(int domain, int type, int protocol, int fds[2]);
 int __real_fork();
 int __real_dup2(int oldfd, int newfd);
 int __real_getppid();
+// The prototype of each function the linker's --wrap calls instead.
+decltype(__real_read) __wrap_read;
+decltype(__real_send) __wrap_send;
+decltype(__real_poll) __wrap_poll;
+decltype(__real_socketpair) __wrap_socketpair;
+decltype(__real_fork) __wrap_fork;
+decltype(__real_dup2) __wrap_dup2;
+decltype(__real_getppid) __wrap_getppid;
 }
 
 namespace {

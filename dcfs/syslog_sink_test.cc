@@ -43,6 +43,8 @@ int g_socket_error = 0;
 
 extern "C" {
 int __real_socket(int domain, int type, int protocol);
+// The prototype of the function the linker's --wrap calls instead.
+decltype(__real_socket) __wrap_socket;
 int __wrap_socket(int domain, int type, int protocol) {
   if (int error = std::exchange(g_socket_error, 0); error != 0) {
     [[gnu::section("dcfs_wrappers"),

@@ -30,6 +30,19 @@ int __real_ftruncate(int fd, off_t length);
 int __real_fallocate(int fd, int mode, off_t offset, off_t len);
 ssize_t __real_copy_file_range(int fd_in, off_t *off_in, int fd_out,
                                off_t *off_out, size_t len, unsigned flags);
+// The prototype of each function the linker calls instead.
+decltype(__real_pread) __wrap_pread;
+decltype(__real_pread64) __wrap_pread64;
+decltype(__real_preadv) __wrap_preadv;
+decltype(__real_pwrite) __wrap_pwrite;
+decltype(__real_pwrite64) __wrap_pwrite64;
+decltype(__real_pwritev) __wrap_pwritev;
+decltype(__real_fsync) __wrap_fsync;
+decltype(__real_fdatasync) __wrap_fdatasync;
+decltype(__real_syncfs) __wrap_syncfs;
+decltype(__real_ftruncate) __wrap_ftruncate;
+decltype(__real_fallocate) __wrap_fallocate;
+decltype(__real_copy_file_range) __wrap_copy_file_range;
 // NOLINTEND(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp)
 }
 

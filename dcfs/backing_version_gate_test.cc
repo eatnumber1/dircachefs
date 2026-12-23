@@ -138,6 +138,8 @@ TEST_F(BackingTest, InitRootFailsWhenTheKernelReleaseIsUnknown) {
 
 extern "C" {
 int __real_uname(struct utsname *names);
+// The prototype of each function the linker's --wrap calls instead.
+decltype(__real_uname) __wrap_uname;
 int __wrap_uname(struct utsname *names) {
   if (g_uname_fails) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
@@ -152,6 +154,7 @@ int __wrap_uname(struct utsname *names) {
 }
 
 int __real_fstatfs64(int fd, struct statfs *buf);
+decltype(__real_fstatfs64) __wrap_fstatfs64;
 int __wrap_fstatfs64(int fd, struct statfs *buf) {
   int rc = __real_fstatfs64(fd, buf);
   if (rc == 0 && g_fake_f_type.has_value()) {

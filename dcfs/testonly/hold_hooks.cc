@@ -63,6 +63,9 @@ extern "C" {
 ssize_t __real_pwrite64(int fd, const void *absl_nullable buf, size_t count,
                         off64_t offset);
 int __real_fsync(int fd);
+// The prototype of each function the linker's --wrap calls instead.
+decltype(__real_pwrite64) __wrap_pwrite64;
+decltype(__real_fsync) __wrap_fsync;
 }
 
 namespace dcfs {

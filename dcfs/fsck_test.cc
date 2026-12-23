@@ -45,6 +45,12 @@ pid_t __real_waitpid(pid_t pid, int *status, int options);
 int __real_dup2(int oldfd, int newfd);
 int __real_flock(int fd, int operation);
 int __real_unlinkat(int dirfd, const char *path, int flags);
+// The prototype of each function the linker's --wrap calls instead.
+decltype(__real_fork) __wrap_fork;
+decltype(__real_waitpid) __wrap_waitpid;
+decltype(__real_dup2) __wrap_dup2;
+decltype(__real_flock) __wrap_flock;
+decltype(__real_unlinkat) __wrap_unlinkat;
 }
 
 namespace {

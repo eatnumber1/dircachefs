@@ -72,6 +72,9 @@ extern "C" {
 
 int __real_ioctl(int fd, unsigned long request, ...);
 int __real_fstatfs64(int fd, struct statfs *buf);
+// The prototype of each function the linker's --wrap calls instead.
+decltype(__real_ioctl) __wrap_ioctl;
+decltype(__real_fstatfs64) __wrap_fstatfs64;
 
 int __wrap_fstatfs64(int fd, struct statfs *buf) {
   int rc = __real_fstatfs64(fd, buf);

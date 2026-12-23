@@ -239,6 +239,10 @@ int __real_sqlite3_prepare_v3(sqlite3 *db, const void *sql, int size,
 int __real_sqlite3_step(sqlite3_stmt *stmt);
 int __real_sqlite3_bind_int64(sqlite3_stmt *stmt, int index,
                               sqlite3_int64 value);
+// The prototype of each function the linker's --wrap calls instead.
+decltype(__real_sqlite3_prepare_v3) __wrap_sqlite3_prepare_v3;
+decltype(__real_sqlite3_step) __wrap_sqlite3_step;
+decltype(__real_sqlite3_bind_int64) __wrap_sqlite3_bind_int64;
 
 int __wrap_sqlite3_prepare_v3(sqlite3 *db, const void *sql, int size,
                               unsigned int flags, sqlite3_stmt **stmt,
@@ -291,6 +295,8 @@ int __wrap_sqlite3_bind_int64(sqlite3_stmt *stmt, int index,
 ssize_t __real_getxattr(const char *path, const char *name, void *value,
                         size_t size);
 ssize_t __real_listxattr(const char *path, char *list, size_t size);
+decltype(__real_getxattr) __wrap_getxattr;
+decltype(__real_listxattr) __wrap_listxattr;
 
 ssize_t __wrap_getxattr(const char *path, const char *name, void *value,
                         size_t size) {
@@ -352,6 +358,8 @@ ssize_t __real_readlinkat(int dirfd, const char *pathname, char *buf,
                           size_t bufsize);
 int __real_statx(int dirfd, const char *pathname, int flags, unsigned int mask,
                  struct statx *statxbuf);
+decltype(__real_readlinkat) __wrap_readlinkat;
+decltype(__real_statx) __wrap_statx;
 
 ssize_t __wrap_readlinkat(int dirfd, const char *pathname, char *buf,
                           size_t bufsize) {
@@ -427,6 +435,7 @@ int __wrap_statx(int dirfd, const char *pathname, int flags, unsigned int mask,
 }
 
 int __real_fcntl64(int fd, int cmd, ...);
+decltype(__real_fcntl64) __wrap_fcntl64;
 
 // Every fcntl(2) of the program, SQLite's included: each command's argument,
 // if it has one, is an int or a pointer, passed on as it came.
@@ -451,6 +460,7 @@ int __wrap_fcntl64(int fd, int cmd, ...) {
 }
 
 int __real_getgroups(int size, gid_t *list);
+decltype(__real_getgroups) __wrap_getgroups;
 
 int __wrap_getgroups(int size, gid_t *list) {
   dcfs::FaultState &st = dcfs::GetFaultState();
@@ -470,6 +480,7 @@ int __wrap_getgroups(int size, gid_t *list) {
 }
 
 int __real_capget(cap_user_header_t header, cap_user_data_t data);
+decltype(__real_capget) __wrap_capget;
 
 int __wrap_capget(cap_user_header_t header, cap_user_data_t data) {
   dcfs::FaultState &st = dcfs::GetFaultState();
@@ -492,6 +503,7 @@ int __wrap_capget(cap_user_header_t header, cap_user_data_t data) {
 }
 
 int __real_capset(cap_user_header_t header, cap_user_data_t data);
+decltype(__real_capset) __wrap_capset;
 
 int __wrap_capset(cap_user_header_t header, cap_user_data_t data) {
   dcfs::FaultState &st = dcfs::GetFaultState();

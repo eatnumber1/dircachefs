@@ -517,6 +517,8 @@ bool TermBeforeWaitLosesIt() {
 
 extern "C" {
 int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
+// The prototype of the function the linker's --wrap calls instead.
+decltype(__real_poll) __wrap_poll;
 
 // A wait in poll(2) without a timeout (a negative one): the loop's wait for
 // a request.

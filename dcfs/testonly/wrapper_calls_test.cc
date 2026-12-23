@@ -21,6 +21,7 @@
 // the InnerRun tests below run this binary again, as a target that declares
 // the suite, to see it fail.
 extern "C" int __real_getpid();
+extern "C" decltype(__real_getpid) __wrap_getpid;  // its prototype
 // NOLINTNEXTLINE(readability-identifier-naming): the linker's name
 extern "C" int __wrap_getpid() {
   [[gnu::section("dcfs_wrappers"),
@@ -32,6 +33,7 @@ extern "C" int __wrap_getpid() {
 }
 
 extern "C" int __real_getppid();
+extern "C" decltype(__real_getppid) __wrap_getppid;  // its prototype
 // NOLINTNEXTLINE(readability-identifier-naming): the linker's name
 extern "C" int __wrap_getppid() {
   [[gnu::section("dcfs_wrappers"),

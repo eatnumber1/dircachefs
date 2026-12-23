@@ -49,6 +49,8 @@ int &FsyncFailure() {
 extern "C" {
 
 int __real_fsync(int fd);
+// The prototype of the function the linker's --wrap calls instead.
+decltype(__real_fsync) __wrap_fsync;
 
 int __wrap_fsync(int fd) {
   dcfs::sqlite3::Fsyncs().push_back(fd);
