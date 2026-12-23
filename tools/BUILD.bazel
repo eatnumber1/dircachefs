@@ -2458,6 +2458,21 @@ cc_test(
     ],
 )
 
+# bench/error_reporter.h: a benchmark that skipped with an error is noted, so
+# that dcfs_bench exits non-zero (the library returns normally).
+cc_test(
+    name = "bench_error_reporter_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["bench_error_reporter_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bench:bench_lib",
+        "@google_benchmark//:benchmark",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # bench/process.h's reading of a daemon's resident set (BM_Memory's figures).
 cc_test(
     name = "bench_process_test",

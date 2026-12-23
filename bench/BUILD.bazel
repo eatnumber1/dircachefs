@@ -20,11 +20,13 @@ cc_library(
     ],
     srcs = [
         "dm_delay.cc",
+        "error_reporter.cc",
         "process.cc",
         "tree.cc",
     ],
     hdrs = [
         "dm_delay.h",
+        "error_reporter.h",
         "process.h",
         "tree.h",
     ],
@@ -38,6 +40,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@google_benchmark//:benchmark",
     ],
 )
 

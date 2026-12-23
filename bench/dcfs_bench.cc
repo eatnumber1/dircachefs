@@ -48,6 +48,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bench/dm_delay.h"
+#include "bench/error_reporter.h"
 #include "bench/process.h"
 #include "bench/tree.h"
 #include "dcfs/backing_syscalls.h"
@@ -656,7 +657,17 @@ int main(int argc, char **argv) {
     rc = 1;
   } else {
     dcfs::RegisterBenchmarks();
-    benchmark::RunSpecifiedBenchmarks();
+    // The library returns normally after a benchmark skipped itself with an
+    // error; the reporter notes each, and main fails. It is the console
+    // display without colour (--benchmark_color is not read); no caller
+    // passes --benchmark_format, and --benchmark_out has its own file
+    // reporter.
+    dcfs::ErrorNotingReporter reporter;
+    benchmark::RunSpecifiedBenchmarks(&reporter);
+    for (const std::string &error : reporter.errors()) {
+      absl::FPrintF(stderr, "dcfs_bench: benchmark failed: %s\n", error);
+      rc = 1;
+    }
   }
   for (auto &d : dcfs::BenchDaemons()) d->Stop();
   benchmark::Shutdown();
