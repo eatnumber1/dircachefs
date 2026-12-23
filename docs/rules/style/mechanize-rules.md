@@ -20,7 +20,7 @@ and `syscalls_process.h` were worth the extra headers
 (a fourth, `syscalls_flock.h`, since step 26.46):
 "Keep it. Mechanical invariant enforcement is more valuable."; russ,
 2026-10-17: "Remember to mechanize all of the style rules you can."). A
-rule that a Bazel target, a golden list, a clang-tidy check, a clang-query
+rule that a Bazel target, a golden list, a clang-tidy check, a matcher
 matcher or a gate with a known-bad self-check can enforce is enforced that
 way, not by a style sentence and a reviewer, even at the cost of extra
 structure; structure that exists to make an invariant mechanical (a split

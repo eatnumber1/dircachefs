@@ -13,9 +13,9 @@ index_order: 50
 index_with: formatting-enforced
 ---
 
-Fix a clang-tidy or clang-query finding (//tools:style_checks_test) in the
-code; only where impossible, `NOLINT(check)` with the reason beside it; never
-add a line to `tools/style_checks_allow.txt`.
+Fix a clang-tidy finding (//tools:style_checks_test) in the code; only where
+impossible `NOLINT(check)` with a reason, never of a `custom-` matcher; add no
+line to `tools/style_checks_allow.txt`.
 
 <!-- background -->
 
@@ -24,9 +24,11 @@ test of tier `small`** (25.21): `//tools:style_checks_test` runs
 clang-tidy (`.clang-tidy`: the `google-`, `abseil-`, `bugprone-`, `cert-`,
 `concurrency-`, `misc-`, `modernize-`, `performance-`, `portability-` and
 `readability-` groups minus a deny-list in which every entry has a reason)
-and clang-query (one file per rule in `tools/style_matchers/`, each
+and the matchers (one file per rule in `tools/style_matchers/`, each
 beginning with the style section it enforces, with a known-bad and a
-known-good fixture that `//tools:style_matchers_test` checks) over `dcfs/`,
+known-good fixture that `//tools:style_matchers_test` checks), which
+clang-tidy runs in the same pass as custom checks (`--experimental-custom-checks`,
+the configuration generated from the files at build time: F4044), over `dcfs/`,
 `bench/` and `tools/` with the build's own flags (`tools/style_checks.bzl`:
 Bazel actions, cached per file). So `bazel test --config=fast //tools/...`
 finds a violation in a diff with no one reading it. The findings that

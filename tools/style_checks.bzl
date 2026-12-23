@@ -1,22 +1,22 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""clang-tidy and clang-query over our C++ with the build's own flags (25.21).
+"""clang-tidy over our C++ with the build's own flags (25.21, F4044).
 
 `style_findings(name, targets)` applies an aspect to each cc_library,
 cc_binary and cc_test in `targets` (only those targets, not their deps) and
 runs, for every .cc file and for the headers of a target with no .cc file,
-
-- clang-tidy with the checked-in //:.clang-tidy, and
-- clang-query with every matcher file of //tools/style_matchers:matchers,
-
-as ordinary Bazel actions: the pinned LLVM (@dcfs_llvm) is the tool, the
-inputs are the file, its transitive headers and the toolchain's files, and
+clang-tidy with //tools/style_matchers:tidy_config: the checked-in
+//:.clang-tidy and, as custom checks (`--experimental-custom-checks`), every
+matcher file of //tools/style_matchers:matchers, which a build action turns
+into the configuration (tools/style_checks.py, gen_config). One parse serves
+the checks and the matchers. It runs as an ordinary Bazel action: the pinned
+LLVM (@dcfs_llvm) is the tool, the inputs are the file, its transitive headers and the toolchain's files, and
 the flags are the compile action's, from cc_common (the toolchain's flags,
 the --copt flags, the rule's copts, includes and defines). So the result is
 sandboxed, hermetic and cached per file, and `bazel test --config=fast
 //tools:style_checks_test` reruns only what a change touched.
 
-The outputs are `<package>/_style/<target>/<file>.tidy.txt` and `.query.txt`;
-//tools:style_checks.py reads them (see its docstring). The actions never fail
+The output is `<package>/_style/<target>/<file>.tidy.txt`;
+//tools:style_checks.py reads it (see its docstring). The actions never fail
 on a finding: the test decides, against the allowlist
 tools/style_checks_allow.txt.
 
@@ -33,7 +33,7 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(":refusals.bzl", "style_build_refusal", "style_constraint_refusal")
 
 StyleInfo = provider(
-    doc = "The clang-tidy and clang-query outputs of a target.",
+    doc = "The clang-tidy outputs of a target.",
     fields = {"outputs": "depset of File"},
 )
 
@@ -101,60 +101,40 @@ def _aspect_impl(target, ctx):
     headers = [] if srcs else [f for f in hdrs if f.extension == "h"]
     cc_ctx = target[CcInfo].compilation_context
     inputs = depset(
-        ctx.rule.files.srcs + hdrs + ctx.files._matchers + [ctx.file._tidy_config],
+        ctx.rule.files.srcs + hdrs + [ctx.file._tidy_config],
         transitive = [cc_ctx.headers, cc_toolchain.all_files],
     )
     tools = depset(
-        [ctx.file._tidy, ctx.file._query] + ctx.files._runtime,
+        [ctx.file._tidy] + ctx.files._runtime,
     )
     flags = compile_flags(ctx, target, cc_toolchain, feature_configuration)
-    script = []
-    for m in ctx.files._matchers:
-        script += ["-f", m.path]
+
+    # The matchers are checks of clang-tidy's (custom-*): "custom" runs only
+    # those, which is all the matchers' own fixtures want.
+    only_custom = ["--checks=-*,custom-*"] if ctx.attr.tidy == "custom" else []
     outputs = []
     groups = {}
     for source in srcs + headers:
         flags_of_source = ["-x", "c++-header"] + flags if source.extension == "h" else flags
         stem = "_style/%s/%s" % (ctx.label.name, source.short_path)
-        query = ctx.actions.declare_file(stem + ".query.txt")
+        tu_outputs = []
 
-        # clang-query: one parse for every matcher. It exits 0 whatever it
-        # matches; a file it cannot parse shows in the output, where
-        # style_checks.py reports it.
-        ctx.actions.run_shell(
-            outputs = [query],
-            inputs = inputs,
-            tools = tools,
-            command = '"$@" > %s 2>&1' % query.path,
-            arguments = [ctx.actions.args()
-                .add(ctx.file._query)
-                .add_all(script)
-                .add("--extra-arg=-fcaret-diagnostics-max-lines=1")
-                .add("--extra-arg=-fdiagnostics-print-source-range-info")
-                .add(source)
-                .add("--")
-                .add_all(flags_of_source)],
-            mnemonic = "StyleQuery",
-            progress_message = "clang-query %s" % source.short_path,
-        )
-        outputs.append(query)
-        tu_outputs = [query]
         # The flags, one per line, for tools/style_fix.py: the same list the
-        # two actions above take, so a fix runs under the build's own flags.
+        # tidy action takes, so a fix runs under the build's own flags.
         flags_file = ctx.actions.declare_file(stem + ".flags.txt")
         ctx.actions.write(flags_file, "\n".join(flags_of_source) + "\n")
         outputs.append(flags_file)
-        if ctx.attr.tidy == "yes":
-            tidy = ctx.actions.declare_file(stem + ".tidy.txt")
-
-            _tidy_action(
-                ctx, source, flags_of_source, inputs, tools, tidy,
-                ["--config-file", ctx.file._tidy_config], "StyleTidy", "clang-tidy")
-            outputs.append(tidy)
-            tu_outputs.append(tidy)
+        tidy = ctx.actions.declare_file(stem + ".tidy.txt")
+        _tidy_action(
+            ctx, source, flags_of_source, inputs, tools, tidy,
+            ["--config-file", ctx.file._tidy_config,
+             "--experimental-custom-checks"] + only_custom,
+            "StyleTidy", "clang-tidy")
+        outputs.append(tidy)
+        tu_outputs.append(tidy)
 
         # One output group per translation unit, for tools/style_check.py:
-        # `--output_groups=style_tu@<path>` runs this file's two tools and
+        # `--output_groups=style_tu@<path>` runs this file's clang-tidy and
         # nothing else of the target.
         groups["style_tu@" + source.short_path] = depset(tu_outputs)
     return [StyleInfo(outputs = depset(outputs)), OutputGroupInfo(**groups)]
@@ -162,16 +142,7 @@ def _aspect_impl(target, ctx):
 style_aspect = aspect(
     implementation = _aspect_impl,
     attrs = {
-        "tidy": attr.string(values = ["yes", "no"]),
-        "_matchers": attr.label(
-            default = "//tools/style_matchers:matchers",
-            allow_files = True,
-        ),
-        "_query": attr.label(
-            default = "@dcfs_llvm//:bin/clang-query",
-            allow_single_file = True,
-            cfg = "exec",
-        ),
+        "tidy": attr.string(values = ["yes", "custom"]),
         "_runtime": attr.label_list(
             default = ["@dcfs_llvm//:runtime_libs"],
             allow_files = True,
@@ -183,7 +154,7 @@ style_aspect = aspect(
             cfg = "exec",
         ),
         "_tidy_config": attr.label(
-            default = "//:.clang-tidy",
+            default = "//tools/style_matchers:tidy_config",
             allow_single_file = True,
         ),
     },
@@ -209,7 +180,7 @@ style_findings = rule(
             mandatory = True,
             providers = [CcInfo],
         ),
-        "tidy": attr.string(default = "yes", values = ["yes", "no"]),
+        "tidy": attr.string(default = "yes", values = ["yes", "custom"]),
         "expected": attr.string_list(
             doc = "`//pkg:target path` for each file of each C++ target " +
                   "of the package: tools/style_checks_test.py fails for " +
@@ -220,7 +191,7 @@ style_findings = rule(
             doc = "Every source and header of the package, for the NOLINT gate (25.30).",
         ),
     },
-    doc = "The clang-tidy and clang-query outputs for each of `targets`, and the sources.",
+    doc = "The clang-tidy outputs for each of `targets`, and the sources.",
 )
 
 def _build_of(name, compatible):
@@ -379,7 +350,7 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
 
     Args:
       name: the target's name.
-      tidy: "yes" runs clang-tidy too, "no" only clang-query.
+      tidy: "yes" runs every check, "custom" only the matchers (custom-*).
     """
     seen = {}
     targets = []

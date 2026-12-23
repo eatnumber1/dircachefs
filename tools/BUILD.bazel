@@ -2662,10 +2662,10 @@ py_library(
     deps = [":approved_macros_lib"],
 )
 
-# clang-tidy (//:.clang-tidy) and the clang-query matchers
-# (//tools/style_matchers) over the C++ of dcfs/, dcfs/testonly/, bench/ and
-# tools/, with the build's own flags (style_checks.bzl runs the pinned
-# LLVM's tools as Bazel actions, cached per file). Fails on a finding that
+# clang-tidy (//:.clang-tidy) and the matchers (//tools/style_matchers, the
+# custom checks of the same run) over the C++ of dcfs/, dcfs/testonly/, bench/
+# and tools/, with the build's own flags (style_checks.bzl runs the pinned
+# LLVM's clang-tidy as a Bazel action, cached per file). Fails on a finding that
 # tools/style_checks_allow.txt does not list, and on a listed one that is gone
 # (the list only shrinks); the sites of thin_syscall_twin have a list of their
 # own, tools/thin_syscall_twin_sites.txt, and so do those of unordered_walk,
@@ -2764,13 +2764,15 @@ py_library(
 )
 
 # `bazel run //tools:style_check -- <files or targets>`: clang-tidy and the
-# clang-query matchers on the named translation units only, through the same
-# aspect, allowlist and .clang-tidy as :style_checks_test, so a file that
-# passes here passes the repo-wide test. See style_check.py.
+# matchers (its custom checks) on the named translation units only, through
+# the same aspect, allowlist and .clang-tidy as :style_checks_test, so a file
+# that passes here passes the repo-wide test. See style_check.py. Its other
+# mode, `gen-config`, makes //tools/style_matchers:tidy_config.
 py_binary(
     name = "style_check",
     srcs = ["style_check.py"],
     main = "style_check.py",
+    visibility = ["//tools/style_matchers:__pkg__"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":style_checks_lib"],
 )

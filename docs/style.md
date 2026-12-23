@@ -63,9 +63,9 @@ use it as design guidance rather than firm rules."
 - **A mechanical reformat commit** (clang-format, shfmt) may use the `style:`
   commit prefix (section 7) and is listed in `.git-blame-ignore-revs`
   (orchestrator ruling, 2026-10-18).
-- Fix a clang-tidy or clang-query finding (//tools:style_checks_test) in the
-  code; only where impossible, `NOLINT(check)` with the reason beside it; never
-  add a line to `tools/style_checks_allow.txt`. [details](/docs/rules/style/structural-style-checks.md)
+- Fix a clang-tidy finding (//tools:style_checks_test) in the code; only where
+  impossible `NOLINT(check)` with a reason, never of a `custom-` matcher; add no
+  line to `tools/style_checks_allow.txt`. [details](/docs/rules/style/structural-style-checks.md)
 - **A tool or check works from the authoritative model of its input** (russ,
   2026-10-19: "If you want to come up with fewer rules that are more broad,
   that's ok too", after 25.58's macro scan matched text where clang had the
@@ -208,7 +208,7 @@ use it as design guidance rather than firm rules."
   (a fourth, `syscalls_flock.h`, since step 26.46):
   "Keep it. Mechanical invariant enforcement is more valuable."; russ,
   2026-10-17: "Remember to mechanize all of the style rules you can."). A
-  rule that a Bazel target, a golden list, a clang-tidy check, a clang-query
+  rule that a Bazel target, a golden list, a clang-tidy check, a matcher
   matcher or a gate with a known-bad self-check can enforce is enforced that
   way, not by a style sentence and a reviewer, even at the cost of extra
   structure; structure that exists to make an invariant mechanical (a split
@@ -236,7 +236,7 @@ use it as design guidance rather than firm rules."
   - Enforcing the exception (step 25.58): clang-tidy's
     `readability-identifier-naming` cannot scope a lower-case exception to
     a namespace or class (`FunctionIgnoredRegexp` is global), so it checks
-    no function names, and the clang-query matcher
+    no function names, and the matcher
     `tools/style_matchers/function_names.query` does: a function whose
     name starts with a lower-case letter or an underscore is reported
     unless it is in namespace `dcfs::syscalls` in one of
@@ -375,7 +375,7 @@ use it as design guidance rather than firm rules."
   `ValuesIn` copies, where `AnyInvocable` cannot go and a `FunctionRef`
   into a temporary table entry would dangle), which keeps a plain function
   pointer; this amends the 25.15 ruling that made that the general form
-  for such tables. Mechanically: a clang-query matcher for function-pointer
+  for such tables. Mechanically: a matcher for function-pointer
   and member-pointer types in parameters, members and locals, with that
   one site allowlisted (25.20).
 - No `std::function`, `std::unordered_*`, `std::map`/`set`, `std::bind`,

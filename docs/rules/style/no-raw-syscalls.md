@@ -45,7 +45,7 @@ judged: `tools/fhtest.c` is a copy of fuse-generation-qemu's
 neither can use the C++ wrappers; and `tools/banned_symbols_fixture.cc`
 makes banned calls on purpose.
 
-The check is the clang-query matcher `tools/style_matchers/raw_syscall.query`
+The check is the matcher `tools/style_matchers/raw_syscall.query`
 (F1572), run by `//tools:style_checks_test` over every C++ file a build
 compiles. It judges by the callee, not by text: any mention of a function
 with C linkage whose name is in `tools/raw_syscalls_names.txt` is a raw

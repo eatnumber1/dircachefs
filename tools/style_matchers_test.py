@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The fixtures of the clang-query matchers and of .clang-tidy (step 25.21).
+"""The fixtures of the matchers and of .clang-tidy (step 25.21, F4044).
 
 Each matcher in tools/style_matchers/ must report every line its known-bad
 fixture marks with `// HIT` and nothing in its known-good one; the
@@ -31,13 +31,16 @@ def read(path):
 class StyleMatchersTest(unittest.TestCase):
 
     def test_matchers_report_their_bad_fixture_and_not_their_good_one(self):
-        findings, _, failures = style_checks.read_outputs(
-            ARGS["outputs"], style_checks.allowed_macros(read(ARGS["macros"])))
-        if failures:
-            self.fail("\n".join(failures))
         sources = {
             style_checks.normalize(path): read(path) for path in ARGS["sources"]
         }
+        findings, _, failures = style_checks.read_outputs(
+            ARGS["outputs"], style_checks.allowed_macros(read(ARGS["macros"])),
+            sources)
+        if failures:
+            self.fail("\n".join(failures))
+        # `assert` is read from the sources (assert_findings), not matched.
+        findings = findings + style_checks.assert_findings(sources)
         problems = style_checks.fixture_problems(findings, sources)
         if problems:
             self.fail("\n" + "\n".join(problems))
@@ -50,9 +53,24 @@ class StyleMatchersTest(unittest.TestCase):
             style_checks.normalize(path) for path in ARGS["sources"]
             if style_checks.normalize(path) not in analysed)
         self.assertEqual(
-            [], missing, "no clang-query output for these fixtures; fix: "
+            [], missing, "no clang-tidy output for these fixtures; fix: "
             "make a target of tools/style_matchers/BUILD.bazel compile each "
             "one, and list it in :matcher_findings")
+
+    def test_the_generated_configuration_takes_every_matcher_file(self):
+        """The configuration clang-tidy gets is made from the files as they are
+        (style_checks.gen_config): a file with no match, a command a custom
+        check does not take, or a rule that is never bound is refused here,
+        and a check for each rule is in it."""
+        queries = {
+            os.path.basename(path)[:-len(".query")]: read(path)
+            for path in ARGS["queries"]
+        }
+        config = style_checks.gen_config("Checks: >\n  -*,\n  misc-*\n",
+                                         queries)
+        for rule in style_checks.MATCHER_RULES:
+            self.assertIn("  - Name: %s\n" % rule.replace("_", "-"), config)
+        self.assertIn("  - Name: function\n", config)
 
     def test_the_door_matchers_read_the_door_layer_files(self):
         """The file regex of door_twin_call.query must match the real Backing*
@@ -205,7 +223,7 @@ def main():
     for arg in sys.argv[1:]:
         if arg.startswith("macros="):
             ARGS["macros"] = arg[len("macros="):]
-        elif arg.endswith((".tidy.txt", ".query.txt")):
+        elif arg.endswith(".tidy.txt"):
             ARGS["outputs"].append(arg)
         elif arg.endswith("query_forms.txt"):
             ARGS["forms"] = arg

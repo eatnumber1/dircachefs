@@ -1,9 +1,14 @@
-# The function definitions of our code with their source ranges, bound as
-# "function": tools/style_checks.py uses them to name the function that holds
-# a finding (it keys the allowlist by file, function and check, never by
-# line). Not a style rule. The commands of this directory run in one
-# clang-query session, in file name order: this file sets the output.
-set output diag
-set bind-root false
+# The function definitions of our code, for tools/style_checks.py: it keys
+# the allowlist by file, function and check, never by line, and names the
+# function that holds a finding from these diagnostics (`function_listing`).
+# Not a style rule. The check `function` reports three kinds: the definition
+# of a function with a body (function_with_body, at its first token) and the
+# `{` of that body (function_body), which give the function's first line and,
+# by counting braces in the source, its last; and a definition with no body
+# (`= default`, `= delete`: function_bodiless). Its `let`s are the prelude of
+# every file of this directory (tools/style_checks.py, gen_config): `ours`,
+# the one path filter of the matchers.
 let ours isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
-match functionDecl(isDefinition(), unless(cxxMethodDecl(ofClass(isLambda()))), ours).bind("function")
+let ourFunction functionDecl(isDefinition(), unless(cxxMethodDecl(ofClass(isLambda()))), ours)
+match functionDecl(ourFunction, unless(isDefaulted()), unless(isDeleted()), hasBody(compoundStmt().bind("function_body"))).bind("function_with_body")
+match functionDecl(ourFunction, anyOf(isDefaulted(), isDeleted(), unless(hasBody(compoundStmt())))).bind("function_bodiless")

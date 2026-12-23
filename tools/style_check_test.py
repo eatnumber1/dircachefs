@@ -4,8 +4,8 @@
 Three groups of tests: the verdict over canned tool outputs
 (style_checks.run_scoped), the choice of targets, translation units and
 scope for the files and targets named on the command line (style_check.plan,
-with a scripted `bazel query`), and the verdict over the real clang-tidy and
-clang-query outputs of the matchers' known-bad and known-good fixtures.
+with a scripted `bazel query`), and the verdict over the real clang-tidy
+outputs of the matchers' known-bad and known-good fixtures.
 
 Arguments: allowlist=PATH tidy_config=PATH macros=PATH (the approved
 macros), then the output files of
@@ -30,13 +30,22 @@ TIDY_A = (
     "[readability-else-after-return,-warnings-as-errors]\n"
     "dcfs/other.cc:3:1: error: another file [misc-a,-warnings-as-errors]\n")
 
-QUERY_A = """\
-Match #1:
+def custom(path, line, col, rule, text, message=None):
+    """A custom check's diagnostic as clang-tidy prints it (rule `banned_std`
+    is the check `custom-banned-std`)."""
+    return ("%s:%d:%d: error: %s [custom-%s,-warnings-as-errors]\n"
+            "%5d | %s\n      | %s\n"
+            % (path, line, col, message or rule, rule.replace("_", "-"), line,
+               text, " " * (col - 1) + "^"))
 
-./dcfs/a.cc:10:1:{10:1-20:2}: note: "function" binds here
-   10 |  absl::Status Backing::Open(const Path &p) {
-      |  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-"""
+
+OPEN_HEADER = "absl::Status Backing::Open(const Path &p) {"
+A_SOURCE = "\n" * 9 + "\n".join(
+    [OPEN_HEADER] + ["  int x%d;" % i for i in range(9)] + ["}"]) + "\n"
+QUERY_A = (custom("dcfs/a.cc", 10, 1, "function", OPEN_HEADER,
+                  "function_with_body") +
+           custom("dcfs/a.cc", 10, OPEN_HEADER.index("{") + 1, "function",
+                  OPEN_HEADER, "function_body"))
 
 ALLOWLIST = """\
 # comment
@@ -59,16 +68,15 @@ class ScopedVerdictTest(unittest.TestCase):
                 sources=None, thin_allowlist="", walk_allowlist="",
                 macros=""):
         with tempfile.TemporaryDirectory() as root:
-            paths = []
-            for name, text in (("a.cc.tidy.txt", tidy),
-                               ("a.cc.query.txt", query)):
-                path = os.path.join(root, name)
-                with open(path, "w", encoding="utf-8") as f:
-                    f.write(text)
-                paths.append(path)
-            return style_checks.run_scoped(paths, scope, allowlist, CONFIG,
-                                           sources or {}, thin_allowlist,
-                                           walk_allowlist, macros)
+            # One output holds the checks and the matchers: query is what the
+            # custom checks printed, after the other checks' findings.
+            path = os.path.join(root, "a.cc.tidy.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(tidy + query)
+            return style_checks.run_scoped(
+                [path], scope, allowlist, CONFIG,
+                {"dcfs/a.cc": A_SOURCE} if sources is None else sources,
+                thin_allowlist, walk_allowlist, macros)
 
     def test_a_finding_the_allowlist_does_not_list_is_refused(self):
         problems = self.verdict({"dcfs/a.cc"}, allowlist="")
@@ -126,20 +134,15 @@ class ScopedVerdictTest(unittest.TestCase):
 
     def test_allowlist_lines_of_files_outside_the_scope_are_not_stale(self):
         self.assertEqual(
-            [], self.verdict({"dcfs/a.cc"}, tidy=TIDY_A.splitlines()[0]))
+            [], self.verdict({"dcfs/a.cc"}, tidy=TIDY_A.splitlines()[0] + "\n"))
 
     def test_a_header_in_the_scope_is_never_stale(self):
         # Its findings may come from the translation units of other targets.
         self.assertEqual([], self.verdict({"dcfs/a.h"}, tidy=""))
 
     def test_a_matcher_finding_is_refused(self):
-        query = QUERY_A + """
-Match #2:
-
-./dcfs/a.cc:14:5:{14:5-14:30}: note: "banned_std" binds here
-   14 |    std::function<void()> f;
-      |    ^~~~~~~~~~~~~~~~~~~~~~~
-"""
+        query = QUERY_A + custom("dcfs/a.cc", 14, 5, "banned_std",
+                           '    std::function<void()> f;')
         problems = self.verdict({"dcfs/a.cc"}, query=query)
         self.assertEqual(1, len(problems), problems)
         self.assertEqual(
@@ -170,13 +173,8 @@ Match #2:
                             "%s cites %s, which is no file" % (rule, rule_file))
 
     def test_a_flag_outside_main_finding_cites_its_rule_file(self):
-        query = QUERY_A + """
-Match #2:
-
-./dcfs/a.cc:14:5:{14:5-14:30}: note: "flags_outside_main" binds here
-   14 |    absl::GetFlag(FLAGS_x);
-      |    ^~~~~~~~~~~~~~~~~~~~~~~
-"""
+        query = QUERY_A + custom("dcfs/a.cc", 14, 5, "flags_outside_main",
+                           '    absl::GetFlag(FLAGS_x);')
         problems = self.verdict({"dcfs/a.cc"}, query=query)
         self.assertEqual(
             ["new: dcfs/a.cc|Backing::Open|flags_outside_main|1 (0 known) "
@@ -186,13 +184,8 @@ Match #2:
              "docs/rules/style/flags-in-main-only.md"],
             problems)
 
-    THIN_QUERY = QUERY_A + """
-Match #2:
-
-./dcfs/a.cc:14:5:{14:5-14:30}: note: "thin_syscall_twin" binds here
-   14 |    syscalls::read(fd, buf, 16);
-      |    ^~~~~~~~~~~~~~~~~~~~~~~~~~~
-"""
+    THIN_QUERY = QUERY_A + custom("dcfs/a.cc", 14, 5, "thin_syscall_twin",
+                                '    syscalls::read(fd, buf, 16);')
     THIN_LINE = "dcfs/a.cc|Backing::Open|thin_syscall_twin|1\n"
 
     def test_a_thin_twin_finding_in_the_scope_is_refused_by_its_own_list(self):
@@ -228,13 +221,8 @@ Match #2:
             {"dcfs/a.cc"},
             thin_allowlist="dcfs/other.cc|Elsewhere|thin_syscall_twin|1\n"))
 
-    WALK_QUERY = QUERY_A + """
-Match #2:
-
-./dcfs/a.cc:14:19:{14:19-14:25}: note: "unordered_walk" binds here
-   14 |    for (auto &x : files_) {
-      |                   ^~~~~~
-"""
+    WALK_QUERY = QUERY_A + custom("dcfs/a.cc", 14, 20, "unordered_walk",
+                                '    for (auto &x : files_) {')
     WALK_LINE = ("# a sum, order does not matter\n"
                  "dcfs/a.cc|Backing::Open(files_)|unordered_walk|1\n")
 
@@ -257,23 +245,13 @@ Match #2:
         self.assertIn("tools/unordered_walk_sites.txt", problems[0])
 
     def test_a_report_only_rule_never_fails(self):
-        query = QUERY_A + """
-Match #2:
-
-./dcfs/a.cc:14:5:{14:5-14:30}: note: "pointer_without_nullability" binds here
-   14 |    Foo();
-      |    ^~~~~
-"""
+        query = QUERY_A + custom("dcfs/a.cc", 14, 5,
+                                 "pointer_without_nullability", '    Foo();')
         self.assertEqual([], self.verdict({"dcfs/a.cc"}, query=query))
 
     def test_a_dropped_status_the_allowlist_does_not_list_is_refused(self):
-        query = QUERY_A + """
-Match #2:
-
-./dcfs/a.cc:14:5:{14:5-14:30}: note: "status_dropped" binds here
-   14 |    if (!s.ok()) return false;
-      |    ^~~~~
-"""
+        query = QUERY_A + custom("dcfs/a.cc", 14, 5, "status_dropped",
+                           '    if (!s.ok()) return false;')
         problems = self.verdict({"dcfs/a.cc"}, query=query)
         self.assertEqual(1, len(problems), problems)
         self.assertTrue(problems[0].startswith(
@@ -287,11 +265,12 @@ Match #2:
                         problems)
 
     def test_a_bare_nolint_in_the_scope_is_refused(self):
-        sources = {"dcfs/a.cc": "int x;  // NOLINT\n",
+        sources = {"dcfs/a.cc": A_SOURCE.replace("  int x0;",
+                                                 "  int x0;  // NOLINT"),
                    "dcfs/other.cc": "int y;  // NOLINT\n"}
         problems = self.verdict({"dcfs/a.cc"}, sources=sources)
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/a.cc:1", problems[0])
+        self.assertIn("dcfs/a.cc:11", problems[0])
 
     def test_the_tidy_config_denials_are_checked(self):
         with tempfile.TemporaryDirectory() as root:
@@ -417,10 +396,43 @@ class PlanTest(unittest.TestCase):
                  style_check.Unit("//:root", "root.cc")]
         self.assertEqual(
             ["/b/dcfs/_style/a/dcfs/a.cc.tidy.txt",
-             "/b/dcfs/_style/a/dcfs/a.cc.query.txt",
-             "/b/_style/root/root.cc.tidy.txt",
-             "/b/_style/root/root.cc.query.txt"],
+             "/b/_style/root/root.cc.tidy.txt"],
             style_check.output_paths("/b", units))
+
+
+class GenConfigModeTest(unittest.TestCase):
+    """`style_check.py gen-config OUT TIDY QUERY...`: the build action that
+    makes the configuration clang-tidy runs the matchers with."""
+
+    def run_mode(self, queries):
+        with tempfile.TemporaryDirectory() as root:
+            tidy = os.path.join(root, "clang-tidy")
+            with open(tidy, "w", encoding="utf-8") as f:
+                f.write("Checks: >\n  -*,\n  misc-*\nWarningsAsErrors: '*'\n")
+            paths = []
+            for name, text in queries.items():
+                path = os.path.join(root, name + ".query")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                paths.append(path)
+            out = os.path.join(root, "out.yaml")
+            code = style_check.main(["gen-config", out, tidy] + paths)
+            return code, read(out) if os.path.exists(out) else None
+
+    def test_it_writes_the_configuration(self):
+        code, text = self.run_mode({
+            "00_functions": 'let ours x()\nmatch a().bind("function_body")\n',
+            "banned_std": 'match b().bind("banned_std")\n'})
+        self.assertEqual(0, code)
+        self.assertIn("  - Name: banned-std\n", text)
+        self.assertIn("Checks: >\n  -*,\n  custom-*,\n  misc-*\n", text)
+
+    def test_a_refused_file_fails_the_action_and_writes_nothing(self):
+        code, text = self.run_mode({
+            "00_functions": 'let ours x()\nmatch a().bind("function_body")\n',
+            "banned_std": "let only x()\n"})
+        self.assertEqual(1, code)
+        self.assertIsNone(text)
 
 
 class GateTest(unittest.TestCase):
@@ -516,7 +528,7 @@ def main():
         key, sep, value = arg.partition("=")
         if sep and key in ("allowlist", "tidy_config", "macros"):
             ARGS[key] = value
-        elif arg.endswith((".tidy.txt", ".query.txt")):
+        elif arg.endswith(".tidy.txt"):
             ARGS["outputs"].append(arg)
         elif arg.endswith((".flags.txt", ".expected.txt")):
             continue

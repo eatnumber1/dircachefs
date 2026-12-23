@@ -1,6 +1,6 @@
 // Known-bad input of check_in_production.query: a production-shaped file
 // (not *_test.cc, not under testonly/) that crashes on purpose.
-#include <cassert>
+#include <cassert>  // HIT
 #include <cstdlib>
 #include <exception>
 

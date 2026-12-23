@@ -3,9 +3,12 @@
 
 `bazel run //tools:style_check -- dcfs/backing.cc dcfs/backing.h //dcfs:status`
 
+(`style_check.py gen-config OUT TIDY QUERY...` is the other mode: the build
+action of //tools/style_matchers:tidy_config.)
+
 //tools:style_checks_test judges every translation unit of the repository,
-which costs minutes when uncached. This runs clang-tidy and the clang-query
-matchers on the named translation units only, with the same aspect
+which costs minutes when uncached. This runs clang-tidy (the matchers are its
+custom checks) on the named translation units only, with the same aspect
 (tools/style_checks.bzl, so the same flags, tools and cache), the same
 tools/style_checks_allow.txt and the same .clang-tidy, and judges them with
 style_checks.run_scoped. A file that passes here passes the repo-wide test,
@@ -118,12 +121,12 @@ def build_command(plan_):
 
 
 def output_paths(bin_dir, units):
-    """Where the aspect declares the tidy and query outputs of each unit."""
+    """Where the aspect declares the tidy output of each unit."""
     paths = []
     for unit in units:
         package, _, name = unit.label[2:].partition(":")
         stem = os.path.join(bin_dir, package, "_style", name, unit.path)
-        paths += [stem + ".tidy.txt", stem + ".query.txt"]
+        paths.append(stem + ".tidy.txt")
     return paths
 
 
@@ -149,6 +152,10 @@ def read(path):
 
 
 def main(argv):
+    if argv[:1] == ["gen-config"]:
+        # The other mode: the build action that makes the configuration the
+        # style actions run clang-tidy with (tidy_config of style_matchers).
+        return style_checks.gen_config_main(argv[1:])
     workspace = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
     if not workspace:
         sys.exit("style_check: run it with `bazel run //tools:style_check`")

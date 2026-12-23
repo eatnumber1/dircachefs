@@ -124,8 +124,8 @@ CheckOptions:
   # docs/style.md 1.2, Google's naming (step 25.58). Functions and methods are
   # not here: clang-tidy can only exempt a lower-case name everywhere
   # (FunctionIgnoredRegexp), not in one namespace, so the CamelCase rule and
-  # its syscall-wrapper exception are the clang-query matcher
-  # tools/style_matchers/function_names.query.
+  # its syscall-wrapper exception are the matcher (a custom check, run
+  # by this clang-tidy) tools/style_matchers/function_names.query.
   readability-identifier-naming.ClassCase: CamelCase
   readability-identifier-naming.StructCase: CamelCase
   readability-identifier-naming.UnionCase: CamelCase

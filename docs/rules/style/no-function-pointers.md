@@ -31,6 +31,6 @@ cannot move (the gtest parameter table in dir_cache_fs_test.cc, which
 `ValuesIn` copies, where `AnyInvocable` cannot go and a `FunctionRef`
 into a temporary table entry would dangle), which keeps a plain function
 pointer; this amends the 25.15 ruling that made that the general form
-for such tables. Mechanically: a clang-query matcher for function-pointer
+for such tables. Mechanically: a matcher for function-pointer
 and member-pointer types in parameters, members and locals, with that
 one site allowlisted (25.20).

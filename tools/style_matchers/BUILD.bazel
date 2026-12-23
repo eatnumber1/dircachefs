@@ -4,12 +4,31 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# The commands of the clang-query matchers (*.query), run in file name order in
-# one clang-query session over every translation unit: //tools:style_checks.bzl.
+# The commands of the matchers (*.query): one check of clang-tidy each, custom
+# checks of the one clang-tidy run of every translation unit (tidy_config).
 filegroup(
     name = "matchers",
     srcs = glob(["*.query"]),
     visibility = ["//visibility:public"],
+)
+
+# The configuration clang-tidy runs with (//tools:style_checks.bzl): .clang-tidy
+# plus a custom check per matcher file, made from them by
+# `tools/style_check.py gen-config` at build time and never checked in, so it
+# cannot be stale. A query clang-tidy cannot take fails
+# //tools:style_checks_test (its refusal is read from the output), and a file
+# with no match, or that never binds its rule, fails here.
+genrule(
+    name = "tidy_config",
+    srcs = [
+        ":matchers",
+        "//:.clang-tidy",
+    ],
+    outs = ["tidy_config.yaml"],
+    cmd = "$(location //tools:style_check) gen-config $@ " +
+          "$(location //:.clang-tidy) $(locations :matchers)",
+    tools = ["//tools:style_check"],
+    visibility = ["//tools:__pkg__"],
 )
 
 # The fixtures' sources, for //tools:style_matchers_test.
@@ -117,7 +136,7 @@ style_findings(
         ":matcher_fixture_programs",
         ":matcher_fixtures",
     ],
-    tidy = "no",
+    tidy = "custom",
     visibility = ["//tools:__pkg__"],
 )
 

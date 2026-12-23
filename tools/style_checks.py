@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Reads the clang-tidy and clang-query outputs of //tools:style_checks_test.
+"""Reads the clang-tidy outputs of //tools:style_checks_test.
 
-//tools:style_checks.bzl runs the two tools over our C++ as Bazel actions and
-writes `<file>.tidy.txt` and `<file>.query.txt` per source file. This module
-turns them into findings, each keyed by (file, function, check) -- never by
-line, so an edit above a finding does not disturb the list -- and compares the
-keys with tools/style_checks_allow.txt:
+//tools:style_checks.bzl runs clang-tidy over our C++ as Bazel actions and
+writes `<file>.tidy.txt` per source file. The matchers of
+tools/style_matchers/*.query run in the same clang-tidy run, as custom checks
+(F4044): `gen_config` makes the configuration from .clang-tidy and the query
+files, `//tools/style_matchers:tidy_config` builds it. This module
+turns the outputs into findings, each keyed by (file, function, check) -- never
+by line, so an edit above a finding does not disturb the list -- and compares
+the keys with tools/style_checks_allow.txt:
 
     path|function|check|count
 
@@ -15,14 +18,20 @@ line) is a new finding and fails the test; a key with fewer is stale and fails
 it too, so whoever fixes a finding takes the line out.
 
 clang-tidy findings are lines `file:line:col: error: message [check]`
-(.clang-tidy makes every finding an error). clang-query prints, per match of a
-matcher with `.bind("rule")`, `file:line:col:{l1:c1-l2:c2}: note: "rule" binds
-here` and the first source line of the node. The matcher named `function`
-(tools/style_matchers/00_functions.query) lists every function definition of
-ours with its range; the function of a finding is the innermost one whose
+(.clang-tidy makes every finding an error), then the source line and the line
+of carets. A custom check is named `custom-<rule>` (`custom-banned-std`: rule
+`banned_std`) and its message is the name the match binds; the three
+diagnostics of the check `function` (tools/style_matchers/00_functions.query)
+list every function definition of ours, and `function_listing` reads them
+against the sources: the function of a finding is the innermost one whose
 range holds its line, named by the identifier before the first `(` of the
 definition's first line (`Backing::Open`), or that whole line when there is
-none. A finding outside every function is keyed `<file scope>`.
+none. A finding outside every function is keyed `<file scope>`. A query
+clang-tidy rejects prints `... [clang-tidy-config]`, which is a failure.
+
+`assert` is the one matcher that is not a check: what a macro of a system
+header expands to is skipped by clang-tidy, so `assert_findings` reads the
+sources (rule check_in_production, as the matcher did).
 
 Rules listed in REPORT_ONLY are counted and printed, never failed: one with
 too many findings for an allowlist, and door_twin_call, whose reports are the
@@ -59,6 +68,7 @@ flags the build uses.
 """
 
 import collections
+import os
 import re
 
 import approved_macros
@@ -119,10 +129,6 @@ MATCHER_RULES = (
 TIDY_RE = re.compile(
     r"^(?P<file>[^\s:][^:]*):(?P<line>\d+):(?P<col>\d+): "
     r"(?:warning|error): (?P<message>.*) \[(?P<checks>[^\]]+)\]$")
-QUERY_RE = re.compile(
-    r"^(?P<file>[^\s:][^:]*):(?P<line>\d+):(?P<col>\d+):"
-    r"\{(?P<first>\d+):\d+-(?P<last>\d+):\d+\}: "
-    r"note: \"(?P<rule>[^\"]+)\" binds here$")
 SOURCE_RE = re.compile(r"^\s*\d+ \|(?P<text>.*)$")
 CARET_RE = re.compile(r"^\s*\|(?P<text>.*)$")
 # A diagnostic line of clang itself, in either tool's output.
@@ -153,11 +159,35 @@ def function_name(first_line):
     return match.group(1) if match else first_line.strip()
 
 
+# A refusal of the generated configuration (a query clang-tidy cannot parse, a
+# command a custom check does not take): it names the check, never a file.
+CONFIG_ERROR_RE = re.compile(r"\[clang-tidy-config[,\]]")
+CUSTOM_PREFIX = "custom-"
+FUNCTION_RULE_KINDS = ("function_with_body", "function_body",
+                       "function_bodiless")
+
+
+def custom_rule(check):
+    """`banned_std` for the check `custom-banned-std` (a matcher's file is
+    named for its rule, with `_`; a check name has `-`)."""
+    return check[len(CUSTOM_PREFIX):].replace("-", "_")
+
+
 def parse_tidy(text):
-    """(findings, failures) of one clang-tidy output."""
+    """(findings, failures) of one clang-tidy output.
+
+    A diagnostic of a custom check (tools/style_matchers/<rule>.query, run by
+    clang-tidy: tools/style_checks.bzl) is a finding of its rule. Two rules
+    are read from the source line and the line of carets clang-tidy prints
+    under the diagnostic: door_twin_call (the call's source line) and
+    unordered_walk (the table, `container_at`). The function listing
+    (rule `function`, see function_listing) keeps the kind of the diagnostic
+    and the source line, as `kind:text`."""
     findings = []
     failures = []
-    for line in text.splitlines():
+    lines = text.splitlines()
+    printed = {}   # (file, line, col) -> (source line, caret line) printed
+    for number, line in enumerate(lines):
         match = TIDY_RE.match(line)
         if match and normalize(match.group("file")).startswith("/"):
             # Not under any exec root normalize knows: dropping it as
@@ -167,58 +197,52 @@ def parse_tidy(text):
             for check in match.group("checks").split(","):
                 if check == "-warnings-as-errors":
                     continue
+                message = match.group("message")
+                rule = check
+                if check.startswith(CUSTOM_PREFIX):
+                    rule = custom_rule(check)
+                    message = custom_text(
+                        rule, message, source_lines(
+                            lines, number, printed,
+                            (match.group("file"), match.group("line"),
+                             match.group("col"))))
                 findings.append(
                     Finding(normalize(match.group("file")),
                             int(match.group("line")), int(match.group("col")),
-                            check, match.group("message")))
-        elif ERROR_RE.search(line):
+                            rule, message))
+        elif ERROR_RE.search(line) or CONFIG_ERROR_RE.search(line):
             failures.append(line)
     return findings, failures
 
 
-def parse_query(text):
-    """(findings, functions, failures) of one clang-query output.
+def source_lines(lines, number, printed, where):
+    """The source line and the line of carets (what follows their `|`) of
+    the diagnostic on `lines[number]`, or None. clang-tidy prints them under
+    the first diagnostic of a location only: the later ones at `where` read
+    what `printed` kept."""
+    source = (SOURCE_RE.match(lines[number + 1])
+              if number + 1 < len(lines) else None)
+    if source:
+        caret = (CARET_RE.match(lines[number + 2])
+                 if number + 2 < len(lines) else None)
+        printed[where] = (source.group("text"),
+                          caret.group("text") if caret else "")
+    return printed.get(where)
 
-    functions is a list of (file, first line, last line, name)."""
-    findings = []
-    functions = []
-    failures = []
-    lines = text.splitlines()
-    for number, line in enumerate(lines):
-        match = QUERY_RE.match(line)
-        if not match:
-            if ERROR_RE.search(line):
-                failures.append(line)
-            continue
-        path = normalize(match.group("file"))
-        if path.startswith("/"):
-            failures.append(line)
-            continue
-        rule = match.group("rule")
-        if rule == FUNCTION_RULE:
-            source = SOURCE_RE.match(lines[number + 1])
-            functions.append((path, int(match.group("first")),
-                              int(match.group("last")),
-                              function_name(source.group("text"))))
-            continue
-        # A matcher also binds the nodes it names inside itself (a range, a
-        # captured variable); only the rule's own binding is a finding.
-        if rule in MATCHER_RULES:
-            # door_twin_call is read by its source line (the call itself).
-            text = ""
-            if rule == DOOR_CALL_RULE and number + 1 < len(lines):
-                source = SOURCE_RE.match(lines[number + 1])
-                text = source.group("text") if source else ""
-            if rule == UNORDERED_RULE and number + 1 < len(lines):
-                source = SOURCE_RE.match(lines[number + 1])
-                caret = (CARET_RE.match(lines[number + 2])
-                         if number + 2 < len(lines) else None)
-                text = container_at(source.group("text") if source else "",
-                                    caret.group("text") if caret else "")
-            findings.append(
-                Finding(path, int(match.group("line")),
-                        int(match.group("col")), rule, text))
-    return findings, functions, failures
+
+def custom_text(rule, message, source):
+    """What a custom check's finding carries besides its location: for the
+    function listing the kind of diagnostic and the source line; for
+    door_twin_call the call's source line; for unordered_walk the table
+    named under the caret; else nothing. `source` is source_lines'."""
+    text, caret = source if source else ("", "")
+    if rule == FUNCTION_RULE:
+        return "%s:%s" % (message, text)
+    if rule == DOOR_CALL_RULE:
+        return text
+    if rule == UNORDERED_RULE:
+        return container_at(text, caret)
+    return ""
 
 
 CONTAINER_RE = re.compile(
@@ -281,24 +305,19 @@ def is_allowed_macro(finding, allowed):
     return bool(named) and named.group(1) in allowed
 
 
-def read_outputs(paths, allowed=frozenset()):
+def read_outputs(paths, allowed=frozenset(), sources=None):
     """Findings (deduplicated across the files that include one header),
-    the failures, and the matches of the fixtures' `function` listing.
-    cppcoreguidelines-macro-usage findings of a macro in `allowed` are
-    dropped (see allowed_macros)."""
+    the failures, and the functions of ours as (file, first line, last line,
+    name), which `sources` ({path: text}) gives their extents
+    (function_listing; none without it). cppcoreguidelines-macro-usage
+    findings of a macro in `allowed` are dropped (see allowed_macros)."""
     findings = set()
-    functions = set()
     failures = []
     for path in paths:
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
-        if path.endswith(".tidy.txt"):
-            found, bad = parse_tidy(text)
-            more = []
-        else:
-            found, more, bad = parse_query(text)
+        found, bad = parse_tidy(text)
         findings.update(f for f in found if OURS.match(f.file))
-        functions.update(more)
         failures += ["%s: %s" % (path, line) for line in bad]
     failures += [
         "%s:%d: %s: the file does not compile cleanly under the build's flags"
@@ -306,10 +325,229 @@ def read_outputs(paths, allowed=frozenset()):
         for f in findings
         if f.rule.startswith("clang-diagnostic-")
     ]
+    functions = function_listing(
+        [f for f in findings if f.rule == FUNCTION_RULE], sources or {})
     findings = [f for f in findings
                 if not f.rule.startswith("clang-diagnostic-") and
+                f.rule != FUNCTION_RULE and
                 not is_allowed_macro(f, allowed)]
     return sorted(findings), functions, sorted(failures)
+
+
+def code_text(text):
+    """`text` with the inside of comments, string literals (raw ones too) and
+    character literals blanked, newlines kept, so that braces, parentheses
+    and names found in it are code."""
+    out = list(text)
+    size = len(text)
+
+    def blank(first, last):
+        for k in range(first, last):
+            if out[k] != "\n":
+                out[k] = " "
+
+    i = 0
+    while i < size:
+        two = text[i:i + 2]
+        if two == "//":
+            end = text.find("\n", i)
+            end = size if end < 0 else end
+            while end < size and text[end - 1] == "\\":
+                more = text.find("\n", end + 1)
+                end = size if more < 0 else more
+            blank(i, end)
+            i = end
+        elif two == "/*":
+            end = text.find("*/", i + 2)
+            end = size if end < 0 else end + 2
+            blank(i, end)
+            i = end
+        elif text[i] == '"':
+            raw = (RAW_STRING_RE.match(text, i - 1)
+                   if i and text[i - 1] == "R" else None)
+            if raw:
+                end = text.find(")" + raw.group(1) + '"', i)
+                end = size if end < 0 else end + len(raw.group(1)) + 2
+            else:
+                end = i + 1
+                while end < size and text[end] not in '"\n':
+                    end += 2 if text[end] == "\\" else 1
+                end += 1
+            blank(i, end)
+            i = end
+        elif text[i] == "'" and not (i and (text[i - 1].isalnum() or
+                                            text[i - 1] == "_")):
+            end = i + 1
+            while end < size and text[end] not in "'\n":
+                end += 2 if text[end] == "\\" else 1
+            blank(i, end + 1)
+            i = end + 1
+        else:
+            i += 1
+    return "".join(out)
+
+
+def _match_close(code, start, opener, closer):
+    """The offset of the `closer` that closes the `opener` at `start` in
+    `code` (see code_text), or None."""
+    depth = 0
+    for k in range(start, len(code)):
+        if code[k] == opener:
+            depth += 1
+        elif code[k] == closer:
+            depth -= 1
+            if depth == 0:
+                return k
+    return None
+
+
+def function_listing(findings, sources):
+    """{(file, first line, last line, name)} of the functions of ours that the
+    findings of rule `function` list (tools/style_matchers/00_functions.query:
+    three diagnostics, `function_with_body` at the definition, `function_body`
+    at the `{` of its body and `function_bodiless` for `= default` and
+    `= delete`), read against `sources` ({path: text}): the name is the
+    identifier before the first `(` of the line the definition begins on, the
+    last line the one of the `}` that closes the body, found by counting
+    braces over the code (code_text). A function whose body is not a `{` where
+    the diagnostic points is a macro's (`NAME(...)`: it runs to the `)` that
+    closes the invocation) or the compiler's (an implicit one: its line); one
+    whose body diagnostic never comes runs to the line before the next function
+    of the file. A bodiless one ends on its line (the macro's, if a macro spells
+    it)."""
+    order = {"function_with_body": 0, "function_body": 1,
+             "function_bodiless": 2}
+    events = collections.defaultdict(list)
+    for f in findings:
+        kind, _, text = f.message.partition(":")
+        if f.rule == FUNCTION_RULE and kind in order and f.file in sources:
+            events[f.file].append((f.line, f.col, order[kind], text))
+    listing = set()
+    for path, found in sorted(events.items()):
+        text = sources[path]
+        code = code_text(text)
+        starts = [0] + [m.end() for m in re.finditer("\n", text)]
+        lines = len(starts)
+
+        def offset(line, col):
+            return starts[line - 1] + col - 1 if line <= lines else len(code)
+
+        def line_of(at):
+            return code.count("\n", 0, at) + 1
+
+        def macro_end(at):
+            """The line of the `)` that closes the macro invocation
+            `NAME(` at offset `at`, or None."""
+            call = MACRO_CALL_RE.match(code, at) if at < len(code) else None
+            close = (_match_close(code, call.end() - 1, "(", ")")
+                     if call else None)
+            return line_of(close) if close is not None else None
+
+        def declaration_end(at, line):
+            """The last line of a definition with no `{` where it begins: a
+            macro's (the `)` that closes `NAME(...)`), a compiler-made one's
+            (a class: its line) or a `= default;` or `= delete;` (up to its `;`,
+            when that is a few lines on)."""
+            end = macro_end(at)
+            if end is not None:
+                return end
+            if CLASS_HEAD_RE.match(code, starts[line - 1]):
+                return line
+            semicolon = code.find(";", at)
+            if semicolon >= 0 and line_of(semicolon) <= line + 3:
+                return line_of(semicolon)
+            return line
+
+        source_lines_of = text.splitlines()
+
+        def named(line, printed):
+            """The name of the function whose definition begins on `line`:
+            read from the source, else from the printed line."""
+            return function_name(source_lines_of[line - 1]
+                                 if line <= len(source_lines_of) else printed)
+
+        stack = []
+        macro_bodies = []   # (first line, last line) of a macro's invocation
+        done = []   # [first, last or None, name, col, has a body]
+        for line, col, kind, printed in sorted(set(found)):
+            if kind == 0:
+                entry = [line, None, named(line, printed), col, False]
+                stack.append(entry)
+                done.append(entry)
+                # A function a macro spells begins at a name in the macro's
+                # arguments, after the diagnostic of its body, which is at
+                # the macro's name: the invocation holds the definition.
+                for body in macro_bodies:
+                    if body[0] <= line <= body[1]:
+                        entry[1], entry[4] = body[1], True
+                        macro_bodies.remove(body)
+                        break
+            elif kind == 2:
+                done.append([line, declaration_end(offset(line, col), line),
+                             named(line, printed), col, True])
+            else:
+                at = offset(line, col)
+                close = (_match_close(code, at, "{", "}")
+                         if at < len(code) and code[at] == "{" else None)
+                # The function this body belongs to: the last one begun
+                # before it that has no body yet, or has one the same macro
+                # invocation spells (clang-tidy prints one diagnostic for the
+                # functions of one location: a TEST_P is two, the generated
+                # one and the test's own).
+                open_ = []
+                for e in reversed(stack[-8:]):
+                    if (e[0], e[3]) <= (line, col) and (
+                            not e[4] or
+                            line <= (macro_end(offset(e[0], e[3])) or e[0])):
+                        open_.append(e)
+                        break
+                if not open_:
+                    end = macro_end(at)
+                    if end is not None:
+                        macro_bodies.append((line, end))
+                    continue
+                entry = open_[0]
+                entry[4] = True
+                end = (line_of(close) if close is not None else
+                       declaration_end(offset(entry[0], entry[3]), entry[0]))
+                entry[1] = max(entry[1] or 0, end)
+        firsts = sorted(e[0] for e in done)
+        for first, last, name, _col, _ in done:
+            if last is None:
+                later = [f for f in firsts if f > first]
+                last = later[0] - 1 if later else lines
+            listing.add((path, first, max(last, first), name))
+    return listing
+
+
+def assert_findings(sources):
+    """The findings of rule check_in_production that no compiler or matcher
+    sees (tools/style_matchers/check_in_production.query): clang-tidy skips
+    what a macro of a system header expands to, and `assert` is one, so the
+    sources are read: an include of <cassert> or <assert.h>, or a call
+    `assert(` (not `static_assert(`, not `x::assert(`), outside comments and
+    strings, in a file of ours that is not a test (`_test.cc`) or under
+    testonly/. `sources` is {path: text}."""
+    found = []
+    for path, text in sorted(sources.items()):
+        if not OURS.match(path) or re.search(ASSERT_EXEMPT, path):
+            continue
+        code = code_text(text)
+        for number, line in enumerate(code.splitlines(), 1):
+            hit = ASSERT_INCLUDE_RE.search(line) or ASSERT_CALL_RE.search(line)
+            if hit:
+                found.append(Finding(path, number, hit.start() + 1,
+                                     "check_in_production", ""))
+    return found
+
+
+MACRO_CALL_RE = re.compile(r"[A-Za-z_]\w*\s*\(")
+CLASS_HEAD_RE = re.compile(
+    r"[ \t]*(?:template\s*<[^>\n]*>\s*)?(?:(?:const|static|constexpr|inline|"
+    r"typedef)\s+)*(?:class|struct|union)\b")
+ASSERT_EXEMPT = r"_test[.]cc$|(^|/)testonly/"
+ASSERT_INCLUDE_RE = re.compile(r"^\s*#\s*include\s*<(?:cassert|assert\.h)>")
+ASSERT_CALL_RE = re.compile(r"(?<![\w:])assert\s*\(")
 
 
 def keyed(findings, functions):
@@ -752,6 +990,79 @@ def _effects(rest, lets):
     return includes, excludes
 
 
+FUNCTIONS_FILE = "00_functions"
+BIND_RE = re.compile(r'\.bind\("(\w+)"\)')
+
+
+def gen_config(tidy_text, queries):
+    """The configuration clang-tidy runs the matchers with (F4044): `tidy_text`
+    (.clang-tidy) with `custom-*` enabled and a custom check per file of
+    tools/style_matchers, `queries` {name: text}, each the file's own
+    commands behind the `let`s of 00_functions.query (which the clang-query
+    session of old gave every file). A file is a check named for its rule
+    (`banned_std`: `banned-std`) with a diagnostic for the name it binds as
+    that rule; 00_functions.query is the check `function`, one diagnostic
+    for each of FUNCTION_RULE_KINDS. A command a custom check does not take
+    (`set`), a file with no `match`, and a rule the file never binds are
+    ValueErrors: a check with no matcher would report nothing.
+
+    Each message is the name of its rule, so no two checks have one message:
+    clang-tidy prints diagnostics of one place and one message as one, with
+    the checks as aliases. The comment lines of .clang-tidy are left out: the
+    configuration is an input of every style action, and a comment that
+    changed would lint the whole tree again."""
+    problems = []
+    prelude = [("let", rest)
+               for word, rest in _commands(queries[FUNCTIONS_FILE])
+               if word in LET_WORDS]
+    checks = []
+    for name in sorted(queries):
+        where = "tools/style_matchers/%s.query" % name
+        commands = [("let", rest) if word in LET_WORDS else ("match", rest)
+                    for word, rest in _commands(queries[name])
+                    if word in LET_WORDS + MATCH_WORDS]
+        problems += ["%s: the command `%s` is not one a clang-tidy custom "
+                     "check takes; fix: remove it" % (where, word)
+                     for word, _ in _commands(queries[name])
+                     if word not in LET_WORDS + MATCH_WORDS]
+        if not [c for c in commands if c[0] == "match"]:
+            problems.append("%s has no `match` command, so its check would "
+                            "register no matcher" % where)
+            continue
+        own = [] if name == FUNCTIONS_FILE else prelude
+        text = "\n".join("%s %s" % c for c in own + commands)
+        bound = set(BIND_RE.findall(text))
+        if name == FUNCTIONS_FILE:
+            rule, wanted = FUNCTION_RULE, [k for k in FUNCTION_RULE_KINDS
+                                           if k in bound]
+        else:
+            rule, wanted = name, [name] if name in bound else []
+        if not wanted:
+            bound_name = (FUNCTION_RULE_KINDS[0] if name == FUNCTIONS_FILE
+                          else rule)
+            problems.append("%s never binds the name %s, so its check would "
+                            "report nothing; fix: end a match with "
+                            '.bind("%s")' % (where, bound_name, bound_name))
+            continue
+        checks.append((rule.replace("_", "-"), text, wanted))
+    if problems:
+        raise ValueError("\n".join(problems))
+    tidy_text = re.sub(r"^[ \t]*#[^\n]*\n", "", tidy_text, flags=re.MULTILINE)
+    enabled = re.sub(r"(^Checks:[^\n]*\n(\s+)-\*,\n)", r"\1\2custom-*,\n",
+                     tidy_text, count=1, flags=re.MULTILINE)
+    if enabled == tidy_text:
+        raise ValueError(".clang-tidy: Checks has no `-*,` line to follow")
+    out = [enabled.rstrip("\n"), "", "CustomChecks:"]
+    for name, text, wanted in checks:
+        out += ["  - Name: %s" % name, "    Query: |"]
+        out += ["      " + line for line in text.split("\n")]
+        out.append("    Diagnostic:")
+        for bind in wanted:
+            out += ["      - BindName: %s" % bind,
+                    '        Message: "%s"' % bind, "        Level: Warning"]
+    return "\n".join(out) + "\n"
+
+
 def path_filter_problems(query_texts):
     """Problems with the path filters of the matchers {name: text}. clang-query
     runs every file in one session, so a `let` of one file is seen by all
@@ -972,6 +1283,16 @@ def suppression_problems(sources):
                         "%s: NOLINT must name its check(s) in parentheses, "
                         "e.g. NOLINT(misc-no-recursion)" % where)
                     continue
+                custom = [c.strip() for c in checks.group("checks").split(",")
+                          if c.strip().startswith(CUSTOM_PREFIX)]
+                if custom:
+                    problems.append(
+                        "%s: NOLINT(%s) silences a custom check, a matcher of "
+                        "tools/style_matchers; the matchers have no "
+                        "suppression: change the code so that the matcher "
+                        "does not report it, or narrow its .query file"
+                        % (where, ", ".join(custom)))
+                    continue
                 above = lines[number - 2].strip() if number > 1 else ""
                 above_is_comment = above.startswith(("//", "/*")) or above.endswith("*/")
                 above_is_suppression = bool(SUPPRESSION_RE.search(above))
@@ -995,7 +1316,13 @@ def tidy_denials(text):
     denied = re.findall(r"(?:^|[,\s])-([a-z][a-z0-9-]*)(?=[,\s]|$)",
                         match.group(1))
     problems = []
+    customs = re.findall(r"(?:^|[,\s])-(custom-[^\s,]*)", match.group(1))
+    problems += [".clang-tidy denies %s, a custom check: the matchers of "
+                 "tools/style_matchers cannot be switched off there; fix: "
+                 "take it out of Checks" % check for check in customs]
     for check in denied:
+        if check in customs:
+            continue
         if not re.search(r"^#\s+%s: \S" % re.escape(check), text, re.MULTILINE):
             problems.append(
                 ".clang-tidy denies %s with no `#   %s: reason` line"
@@ -1021,7 +1348,8 @@ def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
     the macros `macros_text` (tools/approved_macros.txt) gives an allowance
     are not findings, as in `run`."""
     findings, functions, failures = read_outputs(
-        output_paths, allowed_macros(macros_text))
+        output_paths, allowed_macros(macros_text), sources)
+    findings = sorted(set(findings + assert_findings(sources)))
     counts = keyed([f for f in findings if f.file in scope], functions)
     enforced, _ = split_report_only(counts)
     enforced, thin = split_thin_twin(enforced)
@@ -1130,18 +1458,18 @@ def sanitized_transition_problems(bzl_text, bazelrc_text):
 
 
 def analysed_files(output_paths):
-    """The source files that have a clang-query output among `output_paths`
-    (`<package>/_style/<target>/<file>.query.txt`)."""
+    """The source files that have a clang-tidy output among `output_paths`
+    (`<package>/_style/<target>/<file>.tidy.txt`)."""
     files = set()
     for path in output_paths:
         path = normalize(path)
         marker = "/_style/"
-        if not path.endswith(".query.txt") or marker not in path:
+        if not path.endswith(".tidy.txt") or marker not in path:
             continue
         rest = path.split(marker, 1)[1]
         if "/" in rest:
             target, name = rest.split("/", 1)
-            files.add(name[:-len(".query.txt")])
+            files.add(name[:-len(".tidy.txt")])
             files.add("*" + target)
     return files
 
@@ -1165,7 +1493,7 @@ def unanalysed_problems(expected_text, output_paths):
         if path not in have:
             missing.setdefault(label, []).append(path)
     return ["%s is not analysed by the style checks "
-            "(no clang-query output for %s): the aspect made no output for "
+            "(no clang-tidy output for %s): the aspect made no output for "
             "the target; look at _shadow and _build_of in "
             "tools/style_checks.bzl (a target built only in a sanitizer "
             "configuration is analysed through them), and at its "
@@ -1197,7 +1525,8 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
             with open(path, encoding="utf-8", errors="replace") as f:
                 reported |= macro_names(f.read())
     findings, functions, failures = read_outputs(
-        output_paths, allowed_macros(macros_text))
+        output_paths, allowed_macros(macros_text), sources)
+    findings = sorted(set(findings + assert_findings(sources)))
     counts = keyed(findings, functions)
     enforced, report = split_report_only(counts)
     enforced, thin = split_thin_twin(enforced)
@@ -1283,3 +1612,27 @@ def unsanitized_transition_problems(bzl_text, bazelrc_text):
                 "test/qemu/unsanitized.bzl equal those lines, in order" %
                 (name, tables[name], option, want))
     return problems
+
+
+def gen_config_main(argv):
+    """`style_check.py gen-config OUT TIDY QUERY...`: writes the configuration
+    (gen_config) of .clang-tidy file TIDY and the matcher files QUERY to OUT:
+    the build action of //tools/style_matchers:tidy_config. 0, or 1 with the
+    refusal printed."""
+    if len(argv) < 3:
+        print("usage: style_check.py gen-config OUT TIDY QUERY...")
+        return 2
+    with open(argv[1], encoding="utf-8") as f:
+        tidy = f.read()
+    queries = {}
+    for path in argv[2:]:
+        with open(path, encoding="utf-8") as f:
+            queries[os.path.basename(path)[:-len(".query")]] = f.read()
+    try:
+        text = gen_config(tidy, queries)
+    except ValueError as e:
+        print(e)
+        return 1
+    with open(argv[0], "w", encoding="utf-8") as f:
+        f.write(text)
+    return 0

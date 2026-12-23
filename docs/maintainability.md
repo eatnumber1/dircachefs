@@ -209,9 +209,11 @@ Source: [`.clang-tidy`](../.clang-tidy),
 - **Where.** `//tools:style_checks_test` is a `small` Bazel test, so it runs
   in CI's `presubmit` job and in every local
   `bazel test --config=fast //tools/...`. It reads the output of Bazel
-  *actions* (`tools/style_checks.bzl`): the pinned LLVM's `clang-tidy` and
-  `clang-query` are run per source file over the real compile command, in the
-  sandbox, cached by content. A no-op rerun is seconds. At landing, a change
+  *actions* (`tools/style_checks.bzl`): the pinned LLVM's `clang-tidy`, with
+  the matchers of `tools/style_matchers` as its custom checks (one run per
+  source file, F4044; clang-query ran them in a second pass before), runs per
+  source file over the real compile command, in the sandbox, cached by
+  content. A no-op rerun is seconds. At landing, a change
   to a core header cost 9 minutes cold and a no-op 26 s (`docs/plan/log.md`, the 25.21 merge entry,
   2026-10-10); that figure is from before later steps changed the scope and
   the check set, and was not re-measured for this document.
@@ -280,7 +282,9 @@ Source: [`.clang-tidy`](../.clang-tidy),
 ### The clang-query matchers
 
 For structural rules that clang-tidy has no check for, one file per rule in
-`tools/style_matchers/<rule>.query` holds an AST matcher. Each file begins
+`tools/style_matchers/<rule>.query` holds an AST matcher (a script of
+clang-query's language, which clang-tidy runs as a custom check). Each file
+begins
 with the `docs/style.md` section it enforces, and each has a `_bad.cc` and a
 `_good.cc` fixture that `//tools:style_matchers_test` runs the matcher over
 (the bad fixture must be reported, the good one must not). `tidy_bad.cc` and

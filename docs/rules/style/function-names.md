@@ -30,7 +30,7 @@ exactly the thin kernel boundary.
 - Enforcing the exception (step 25.58): clang-tidy's
   `readability-identifier-naming` cannot scope a lower-case exception to
   a namespace or class (`FunctionIgnoredRegexp` is global), so it checks
-  no function names, and the clang-query matcher
+  no function names, and the matcher
   `tools/style_matchers/function_names.query` does: a function whose
   name starts with a lower-case letter or an underscore is reported
   unless it is in namespace `dcfs::syscalls` in one of

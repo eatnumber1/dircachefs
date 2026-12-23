@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The style checks over our C++ (plan step 25.21).
 
-Reads the clang-tidy and clang-query outputs that //tools:style_checks.bzl
+Reads the clang-tidy outputs that //tools:style_checks.bzl
 produced for the trees of OURS (style_checks.py): dcfs/, bench/, tools/,
 test/qemu/ and the C++ of third_party/ -- and fails on a
 finding that tools/style_checks_allow.txt does not list, and on a listed one
@@ -72,7 +72,7 @@ def main():
                            "tidy_config",
                            "macros", "raw_names"):
             ARGS[key] = value
-        elif arg.endswith((".tidy.txt", ".query.txt")):
+        elif arg.endswith(".tidy.txt"):
             ARGS["outputs"].append(arg)
         elif arg.endswith("thin_syscall_twin.query"):
             ARGS["twin_query"] = arg

@@ -32,7 +32,7 @@ pointer to data owned elsewhere that must not be written through
 shared between threads, a `constexpr` constant, or a value whose
 immutability a later line relies on (then say so). `misc-const-
 correctness` stays denied in `.clang-tidy` for the same reason: it
-wants the opposite default. Mechanically: a clang-query matcher
+wants the opposite default. Mechanically: a matcher
 `const_local_value` (a const-qualified local of non-reference,
 non-pointer type, excluding `constexpr`, `static`, parameters and
 the `gtest_` variables gtest's macros declare) under 25.21's

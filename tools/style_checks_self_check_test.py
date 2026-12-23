@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of tools/style_checks.py (plan step 25.21).
 
-Canned clang-tidy and clang-query outputs and fixture sources: the parsers,
+Canned clang-tidy outputs and fixture sources: the parsers,
 the function a finding is keyed by, the allowlist comparison (new findings
 and stale lines both fail), the deny-list reasons and the fixture rules must
 each report what they are for and nothing on a good input.
@@ -22,44 +22,46 @@ dcfs/a.cc:12:3: error: do not use 'else' after 'return' [readability-else-after-
 external/abseil-cpp+/absl/x.h:1:1: error: not ours [misc-a,-warnings-as-errors]
 """
 
-QUERY = """\
-Match #1:
+def diagnostic(path, line, col, check, message, text, caret=None):
+    """A custom check's diagnostic as clang-tidy prints it: the line, the
+    source line and the line of carets."""
+    caret = " " * (col - 1) + "^" if caret is None else caret
+    return ("%s:%d:%d: error: %s [custom-%s,-warnings-as-errors]\n"
+            "%5d | %s\n      | %s\n"
+            % (path, line, col, message, check, line, text, caret))
 
-./dcfs/a.cc:10:1:{10:1-20:2}: note: "function" binds here
-   10 |  absl::Status Backing::Open(const Path &p) {
-      |  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Match #2:
+def source_of(first_line, *lines):
+    """A file whose first line is `lines[0]`, on line `first_line`."""
+    return "\n" * (first_line - 1) + "\n".join(lines) + "\n"
 
-/work/execroot/_main/dcfs/a.cc:14:5:{14:5-14:30}: note: "banned_std" binds here
-   14 |    std::function<void()> f;
-      |    ^~~~~~~~~~~~~~~~~~~~~~~
 
-Match #3:
+def func_diags(path, first, header):
+    """The diagnostics of the function listing for the definition whose
+    header (first line, with the `{`) is on line `first`."""
+    return (diagnostic(path, first, 1, "function", "function_with_body",
+                       header) +
+            diagnostic(path, first, header.index("{") + 1, "function",
+                       "function_body", header))
 
-./dcfs/a.cc:15:5:{15:5-15:9}: note: "captured" binds here
-   15 |    int count;
-      |    ^~~~~~~~
-"""
+
+OPEN_HEADER = "absl::Status Backing::Open(const Path &p) {"
+A_CC = {"dcfs/a.cc": source_of(10, OPEN_HEADER, "  int a;", "  int b;",
+                               "  int c;", "  std::function<void()> f;",
+                               "  int d;", "  int e;", "  int g;", "  int h;",
+                               "}")}
+QUERY = (func_diags("dcfs/a.cc", 10, OPEN_HEADER) +
+         diagnostic("dcfs/a.cc", 14, 3, "banned-std", "banned_std",
+                    "  std::function<void()> f;"))
 
 # A thin_syscall_twin site outside OURS (any file outside its trees): the
 # twin rule's trees are the matcher's own filter, so its finding is judged
 # there, while every other rule's is not.
-TWIN_OUTSIDE_OURS = """\
-Match #1:
-
-./test/other/c.cc:273:39:{273:39-273:60}: note: \
-"thin_syscall_twin" binds here
-  273 |    dcfs::syscalls::readv(fd, &in, 1);
-      |    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Match #2:
-
-./test/other/c.cc:126:3:{126:3-126:30}: note: \
-"banned_std" binds here
-  126 |    std::function<void()> f;
-      |    ^~~~~~~~~~~~~~~~~~~~~~~
-"""
+TWIN_OUTSIDE_OURS = (
+    diagnostic("test/other/c.cc", 273, 3, "thin-syscall-twin",
+               "thin_syscall_twin", "  dcfs::syscalls::readv(fd, &in, 1);") +
+    diagnostic("test/other/c.cc", 126, 3, "banned-std", "banned_std",
+               "  std::function<void()> f;"))
 
 
 MACRO_USAGE = "[cppcoreguidelines-macro-usage]"
@@ -106,9 +108,9 @@ class ParsingTest(unittest.TestCase):
         findings, failures = style_checks.parse_tidy(line)
         self.assertEqual([], findings)
         self.assertEqual(1, len(failures))
-        query = ("/unknown-root/dcfs/a.cc:14:5:{14:5-14:30}: note: "
-                 "\"banned_std\" binds here\n")
-        findings, _, failures = style_checks.parse_query(query)
+        custom = ("/unknown-root/dcfs/a.cc:14:5: error: banned_std "
+                  "[custom-banned-std,-warnings-as-errors]\n")
+        findings, failures = style_checks.parse_tidy(custom)
         self.assertEqual([], findings)
         self.assertEqual(1, len(failures))
 
@@ -116,19 +118,6 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(
             "dcfs/a.cc",
             style_checks.normalize("/buildbuddy-execroot/dcfs/a.cc"))
-
-    def test_query_findings_and_functions(self):
-        # A name bound inside a matcher ("captured") is not a rule.
-        findings, functions, failures = style_checks.parse_query(QUERY)
-        self.assertEqual([], failures)
-        self.assertEqual([("dcfs/a.cc", 10, 20, "Backing::Open")], functions)
-        self.assertEqual([("dcfs/a.cc", 14, "banned_std")],
-                         [(f.file, f.line, f.rule) for f in findings])
-
-    def test_a_query_that_could_not_parse_the_file_is_a_failure(self):
-        _, _, failures = style_checks.parse_query(
-            "dcfs/a.cc:1:10: fatal error: 'x.h' file not found\n")
-        self.assertEqual(1, len(failures))
 
     def test_function_name_is_the_identifier_before_the_first_parenthesis(self):
         name = style_checks.function_name
@@ -158,25 +147,27 @@ class ReadOutputsTest(unittest.TestCase):
             for name, text in (
                     ("a.cc.tidy.txt",
                      "dcfs/a.h:5:1: error: x [misc-a,-warnings-as-errors]\n"
-                     "dcfs/a.h:9:1: error: y [clang-diagnostic-unused-variable]\n"),
+                     "dcfs/a.h:9:1: error: y "
+                     "[clang-diagnostic-unused-variable]\n"
+                     + QUERY),
                     ("b.cc.tidy.txt",
-                     "dcfs/a.h:5:1: error: x [misc-a,-warnings-as-errors]\n"),
-                    ("a.cc.query.txt", QUERY)):
+                     "dcfs/a.h:5:1: error: x [misc-a,-warnings-as-errors]\n")):
                 path = os.path.join(root, name)
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(text)
                 paths.append(path)
-            findings, functions, failures = style_checks.read_outputs(paths)
+            findings, functions, failures = style_checks.read_outputs(
+                paths, sources=A_CC)
         self.assertEqual(
             [("dcfs/a.cc", 14, "banned_std"), ("dcfs/a.h", 5, "misc-a")],
             [(f.file, f.line, f.rule) for f in findings])
-        self.assertEqual({("dcfs/a.cc", 10, 20, "Backing::Open")}, functions)
+        self.assertEqual({("dcfs/a.cc", 10, 19, "Backing::Open")}, functions)
         self.assertEqual(1, len(failures))
         self.assertIn("dcfs/a.h:9: clang-diagnostic-unused-variable", failures[0])
 
     def test_a_thin_syscall_twin_site_outside_ours_is_not_judged(self):
         with tempfile.TemporaryDirectory() as root:
-            path = os.path.join(root, "c.cc.query.txt")
+            path = os.path.join(root, "c.cc.tidy.txt")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(TWIN_OUTSIDE_OURS)
             findings, _, _ = style_checks.read_outputs([path])
@@ -228,19 +219,13 @@ class AllowlistTest(unittest.TestCase):
             style_checks.REPORT_ONLY)
 
 
-THIN_QUERY = """\
-Match #1:
-
-./dcfs/a.cc:10:1:{10:1-20:2}: note: "function" binds here
-   10 |  absl::StatusOr<size_t> ReadPipe(int fd) {
-      |  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Match #2:
-
-./dcfs/a.cc:14:5:{14:5-14:30}: note: "thin_syscall_twin" binds here
-   14 |    syscalls::read(fd, buf, 16);
-      |    ^~~~~~~~~~~~~~~~~~~~~~~~~~~
-"""
+THIN_HEADER = "absl::StatusOr<size_t> ReadPipe(int fd) {"
+THIN_SOURCES = {"dcfs/a.cc": source_of(10, THIN_HEADER, "  int a;", "  int b;",
+                                       "  syscalls::read(fd, buf, 16);",
+                                       "}")}
+THIN_QUERY = (func_diags("dcfs/a.cc", 10, THIN_HEADER) +
+              diagnostic("dcfs/a.cc", 13, 3, "thin-syscall-twin",
+                         "thin_syscall_twin", "  syscalls::read(fd, buf, 16);"))
 
 THIN_KEY = ("dcfs/a.cc", "ReadPipe", "thin_syscall_twin")
 
@@ -252,12 +237,12 @@ class ThinSyscallTwinTest(unittest.TestCase):
 
     def run_with(self, allowlist, thin_allowlist):
         with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "a.cc.query.txt")
+            path = os.path.join(tmp, "a.cc.tidy.txt")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(THIN_QUERY)
             problems, report = style_checks.run(
                 [path], allowlist, "Checks: 'misc-a'\nWarningsAsErrors: '*'\n",
-                {}, "", thin_allowlist)
+                THIN_SOURCES, "", thin_allowlist)
         return problems, report
 
     def test_the_rule_is_a_matcher_and_its_counts_are_split_off(self):
@@ -297,31 +282,27 @@ class ThinSyscallTwinTest(unittest.TestCase):
         self.assertIn("tools/thin_syscall_twin_sites.txt", problems[0])
 
 
-WALK_QUERY = """\
-Match #1:
+WALK_HEADER = "absl::Status Cache::Evict(int n) {"
+WALK_LINES = ["  for (const auto &[id, f] : files_) {}",
+              "  absl::c_for_each(*ctx.fills.inflight, Run);"]
+WALK_SOURCES = {
+    "dcfs/a.cc": source_of(10, WALK_HEADER, WALK_LINES[0], "  int a;",
+                           "  int b;", WALK_LINES[1], "}"),
+    "tools/b.cc": source_of(12, "  for (const auto &x : seen) {"),
+}
 
-./dcfs/a.cc:10:1:{10:1-20:2}: note: "function" binds here
-   10 |  absl::Status Cache::Evict(int n) {
-      |  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Match #2:
+def walk_diagnostic(path, line, text, name):
+    col = text.index(name) + 1
+    return diagnostic(path, line, col, "unordered-walk", "unordered_walk",
+                      text, caret=" " * (col - 1) + "^~~~")
 
-./dcfs/a.cc:12:31:{12:31-12:37}: note: "unordered_walk" binds here
-   12 |    for (const auto &[id, f] : files_) {
-      |                               ^~~~~~
 
-Match #3:
-
-./dcfs/a.cc:15:22:{15:22-15:40}: note: "unordered_walk" binds here
-   15 |    absl::c_for_each(*ctx.fills.inflight, Run);
-      |                      ^~~~~~~~~~~~~~~~~~
-
-Match #4:
-
-./tools/b.cc:12:25:{12:25-12:29}: note: "unordered_walk" binds here
-   12 |    for (const auto &x : seen) {
-      |                         ^~~~
-"""
+WALK_QUERY = (func_diags("dcfs/a.cc", 10, WALK_HEADER) +
+              walk_diagnostic("dcfs/a.cc", 11, WALK_LINES[0], "files_") +
+              walk_diagnostic("dcfs/a.cc", 14, WALK_LINES[1], "*ctx") +
+              walk_diagnostic("tools/b.cc", 12,
+                              "  for (const auto &x : seen) {", "seen"))
 WALK_FILES = ("dcfs/a.cc|Cache::Evict(files_)|unordered_walk|1\n"
               "dcfs/a.cc|Cache::Evict(ctx.fills.inflight)|unordered_walk|1\n")
 
@@ -333,12 +314,12 @@ class UnorderedWalkTest(unittest.TestCase):
 
     def run_with(self, walk_allowlist, allowlist=""):
         with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "a.cc.query.txt")
+            path = os.path.join(tmp, "a.cc.tidy.txt")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(WALK_QUERY)
             return style_checks.run(
                 [path], allowlist, "Checks: 'misc-a'\nWarningsAsErrors: '*'\n",
-                {}, "", "", walk_allowlist_text=walk_allowlist)
+                WALK_SOURCES, "", "", walk_allowlist_text=walk_allowlist)
 
     def test_the_rule_is_a_matcher_and_its_counts_are_split_off(self):
         self.assertIn("unordered_walk", style_checks.MATCHER_RULES)
@@ -350,7 +331,7 @@ class UnorderedWalkTest(unittest.TestCase):
 
     def test_the_container_is_read_under_the_caret(self):
         def read(line, name):
-            # The two lines clang-query prints, each after its `| `.
+            # The two lines clang-tidy prints, each after its `| `.
             return style_checks.container_at(
                 "  " + line, "  " + " " * line.index(name) + "^~~~")
 
@@ -425,19 +406,12 @@ class UnorderedWalkTest(unittest.TestCase):
         self.assertIn(":3:", problems[0])
 
 
-DOOR_QUERY = """\
-Match #1:
-
-./dcfs/backing_syscalls.cc:20:3:{20:3-20:30}: note: "door_twin_call" binds here
-   20 |   return syscalls::read(fd, buf, count);
-      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Match #2:
-
-./dcfs/backing_syscalls.h:30:10:{30:10-31:40}: note: "door_twin_call" binds here
-   30 |   return syscalls::name_to_handle_at(dirfd,
-      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-"""
+DOOR_QUERY = (
+    diagnostic("dcfs/backing_syscalls.cc", 20, 10, "door-twin-call",
+               "door_twin_call", "  return syscalls::read(fd, buf, count);") +
+    diagnostic("dcfs/backing_syscalls.h", 30, 10, "door-twin-call",
+               "door_twin_call",
+               "  return syscalls::name_to_handle_at(dirfd,"))
 
 
 class TwinListTest(unittest.TestCase):
@@ -454,7 +428,7 @@ class TwinListTest(unittest.TestCase):
 
     def called(self, text=DOOR_QUERY):
         with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "a.cc.query.txt")
+            path = os.path.join(tmp, "a.cc.tidy.txt")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)
             findings, _, _ = style_checks.read_outputs([path])
@@ -473,13 +447,9 @@ class TwinListTest(unittest.TestCase):
         # inline absl::Status Fdatasync(int fd) { ... }: a column-0
         # regex over the header never saw it; its call is in the matcher's
         # output, so its twin must be in the list.
-        text = DOOR_QUERY + """
-Match #3:
-
-./dcfs/backing_syscalls.cc:40:10:{40:10-40:36}: note: "door_twin_call" binds here
-   40 |   return syscalls::fdatasync(fd);
-      |          ^~~~~~~~~~~~~~~~~~~~
-"""
+        text = DOOR_QUERY + diagnostic(
+            "dcfs/backing_syscalls.cc", 40, 10, "door-twin-call",
+            "door_twin_call", "  return syscalls::fdatasync(fd);")
         problems = style_checks.twin_list_problems(self.QUERY,
                                                    self.called(text))
         self.assertEqual(1, len(problems), problems)
@@ -500,7 +470,7 @@ Match #3:
 
     def test_run_checks_the_list_when_given_the_query(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "a.cc.query.txt")
+            path = os.path.join(tmp, "a.cc.tidy.txt")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(DOOR_QUERY)
             config = "Checks: 'misc-a'\nWarningsAsErrors: '*'\n"
@@ -562,7 +532,7 @@ class RawNamesTest(unittest.TestCase):
 
     def test_run_checks_the_names_when_given_the_query(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "a.cc.query.txt")
+            path = os.path.join(tmp, "a.cc.tidy.txt")
             with open(path, "w", encoding="utf-8") as f:
                 f.write("")
             config = "Checks: 'misc-a'\nWarningsAsErrors: '*'\n"
@@ -859,10 +829,10 @@ class UnanalysedTargetTest(unittest.TestCase):
 
     def test_a_target_with_no_output_is_named(self):
         problems = style_checks.unanalysed_problems(
-            self.EXPECTED, ["dcfs/_style/a/dcfs/a.cc.query.txt"])
+            self.EXPECTED, ["dcfs/_style/a/dcfs/a.cc.tidy.txt"])
         self.assertEqual(
             ["//dcfs:ubsan_test is not analysed by the style checks (no "
-             "clang-query output for dcfs/ubsan_test.cc): the aspect made no "
+             "clang-tidy output for dcfs/ubsan_test.cc): the aspect made no "
              "output for the target; look at _shadow and _build_of in "
              "tools/style_checks.bzl (a target built only in a sanitizer "
              "configuration is analysed through them), and at its "
@@ -872,7 +842,7 @@ class UnanalysedTargetTest(unittest.TestCase):
     def test_a_target_with_the_sources_of_an_analysed_one_is_covered(self):
         problems = style_checks.unanalysed_problems(
             "//dcfs:a dcfs/a.cc\n//dcfs:a_variant dcfs/a.cc\n",
-            ["bazel-out/k8-fastbuild/bin/dcfs/_style/a/dcfs/a.cc.query.txt"])
+            ["bazel-out/k8-fastbuild/bin/dcfs/_style/a/dcfs/a.cc.tidy.txt"])
         self.assertEqual([], problems)
 
 
@@ -1042,6 +1012,355 @@ class UnsanitizedTransitionTest(unittest.TestCase):
             rc = f.read()
         self.assertEqual([], style_checks.unsanitized_transition_problems(
             bzl, rc))
+
+
+class CustomChecksTest(unittest.TestCase):
+    """The matchers run as clang-tidy custom checks (tools/style_matchers):
+    one run per file, a diagnostic per match (F4044)."""
+
+    def test_a_custom_diagnostic_is_a_finding_of_the_rule_it_is_named_for(self):
+        text = diagnostic("dcfs/a.cc", 14, 5, "banned-std", "banned_std",
+                          "std::function<void()> f;")
+        findings, failures = style_checks.parse_tidy(text)
+        self.assertEqual([], failures)
+        self.assertEqual([("dcfs/a.cc", 14, 5, "banned_std", "")],
+                         [tuple(f) for f in findings])
+
+    def test_the_source_line_and_caret_of_a_door_call_and_a_walk_are_read(self):
+        text = (diagnostic("dcfs/backing_syscalls.cc", 20, 3,
+                           "door-twin-call", "door_twin_call",
+                           "  syscalls::read(fd, buf, 16);") +
+                diagnostic("dcfs/a.cc", 12, 30, "unordered-walk",
+                           "unordered_walk",
+                           "  for (const auto &[id, f] : files_) {",
+                           caret=" " * 29 + "^~~~~~"))
+        findings, _ = style_checks.parse_tidy(text)
+        self.assertEqual(
+            [("door_twin_call", "   syscalls::read(fd, buf, 16);"),
+             ("unordered_walk", "files_")],
+            [(f.rule, f.message) for f in findings])
+
+    def test_a_query_that_clang_tidy_rejects_is_a_failure(self):
+        for text in (
+                "error: 1:1: Matcher not found: fooBar in 'banned-std' "
+                "[clang-tidy-config,-warnings-as-errors]\n",
+                "error: unsupported query kind 'SetOutputKind' in 'x' "
+                "[clang-tidy-config,-warnings-as-errors]\n"):
+            findings, failures = style_checks.parse_tidy(text)
+            self.assertEqual([], findings)
+            self.assertEqual(1, len(failures), text)
+
+    def test_the_function_listing_comes_from_three_diagnostics(self):
+        source = source_of(
+            3, "absl::Status Backing::Open(const Path &p) {",
+            "  struct Local {",
+            "    int Get() const { return 1; }",
+            "  };",
+            "  return absl::OkStatus();",
+            "}",
+            "Foo(const Foo &) = default;",
+            "int Last() { return 0; }")
+        text = "".join([
+            diagnostic("dcfs/a.cc", 3, 1, "function", "function_with_body",
+                       "absl::Status Backing::Open(const Path &p) {"),
+            diagnostic("dcfs/a.cc", 3, 43, "function", "function_body",
+                       "absl::Status Backing::Open(const Path &p) {"),
+            diagnostic("dcfs/a.cc", 5, 5, "function", "function_with_body",
+                       "    int Get() const { return 1; }"),
+            diagnostic("dcfs/a.cc", 5, 21, "function", "function_body",
+                       "    int Get() const { return 1; }"),
+            diagnostic("dcfs/a.cc", 9, 1, "function", "function_bodiless",
+                       "Foo(const Foo &) = default;"),
+            diagnostic("dcfs/a.cc", 10, 1, "function", "function_with_body",
+                       "int Last() { return 0; }"),
+            diagnostic("dcfs/a.cc", 10, 12, "function", "function_body",
+                       "int Last() { return 0; }")])
+        findings, _ = style_checks.parse_tidy(text)
+        self.assertEqual(
+            {("dcfs/a.cc", 3, 8, "Backing::Open"),
+             ("dcfs/a.cc", 5, 5, "Get"), ("dcfs/a.cc", 9, 9, "Foo"),
+             ("dcfs/a.cc", 10, 10, "Last")},
+            style_checks.function_listing(findings, {"dcfs/a.cc": source}))
+
+    def test_a_function_a_macro_spells_runs_to_the_end_of_the_invocation(self):
+        source = source_of(
+            1, "DEFINE_THING(Foo,",
+            "              int x = 1;",
+            "              return x);",
+            "int After() { return 2; }")
+        text = "".join([
+            diagnostic("dcfs/a.cc", 1, 1, "function", "function_with_body",
+                       "DEFINE_THING(Foo,"),
+            diagnostic("dcfs/a.cc", 1, 1, "function", "function_body",
+                       "DEFINE_THING(Foo,"),
+            diagnostic("dcfs/a.cc", 4, 1, "function", "function_with_body",
+                       "int After() { return 2; }"),
+            diagnostic("dcfs/a.cc", 4, 13, "function", "function_body",
+                       "int After() { return 2; }")])
+        findings, _ = style_checks.parse_tidy(text)
+        self.assertEqual(
+            {("dcfs/a.cc", 1, 3, "DEFINE_THING"), ("dcfs/a.cc", 4, 4, "After")},
+            style_checks.function_listing(findings, {"dcfs/a.cc": source}))
+
+    def test_braces_in_comments_strings_and_raw_strings_do_not_count(self):
+        source = source_of(
+            1, "int F() {",
+            "  // }",
+            "  const char *s = \"}\"; /* } */",
+            "  auto r = R\"x(})x\"; char c = '}';",
+            "  return 1;",
+            "}")
+        text = (diagnostic("dcfs/a.cc", 1, 1, "function",
+                           "function_with_body", "int F() {") +
+                diagnostic("dcfs/a.cc", 1, 9, "function", "function_body",
+                           "int F() {"))
+        findings, _ = style_checks.parse_tidy(text)
+        self.assertEqual({("dcfs/a.cc", 1, 6, "F")},
+                         style_checks.function_listing(
+                             findings, {"dcfs/a.cc": source}))
+
+    def test_read_outputs_names_the_function_of_a_custom_finding(self):
+        source = source_of(10, "absl::Status Cache::Evict(int n) {",
+                           "  for (const auto &[id, f] : files_) {}",
+                           "}")
+        text = (diagnostic("dcfs/a.cc", 10, 1, "function",
+                           "function_with_body",
+                           "absl::Status Cache::Evict(int n) {") +
+                diagnostic("dcfs/a.cc", 10, 34, "function", "function_body",
+                           "absl::Status Cache::Evict(int n) {") +
+                diagnostic("dcfs/a.cc", 11, 30, "unordered-walk",
+                           "unordered_walk",
+                           "  for (const auto &[id, f] : files_) {}",
+                           caret=" " * 29 + "^~~~~~"))
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "a.cc.tidy.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            findings, functions, failures = style_checks.read_outputs(
+                [path], sources={"dcfs/a.cc": source})
+        self.assertEqual([], failures)
+        self.assertEqual({("dcfs/a.cc", 10, 12, "Cache::Evict")}, functions)
+        self.assertEqual(
+            {("dcfs/a.cc", "Cache::Evict(files_)", "unordered_walk"): 1},
+            style_checks.keyed(findings, functions))
+
+    def test_assert_is_found_in_production_code_and_not_in_tests(self):
+        source = ("#include <cassert>\n"
+                  "#include <assert.h>\n"
+                  "void F(int x) {\n"
+                  "  assert(x > 0);\n"
+                  "  static_assert(sizeof(int) == 4);\n"
+                  "  // assert(x);\n"
+                  "  const char *s = \"assert(x)\";\n"
+                  "  my::assert (x);\n"
+                  "}\n")
+        sources = {"dcfs/a.cc": source, "dcfs/a_test.cc": source,
+                   "dcfs/testonly/b.cc": source, "bench/c.cc": source}
+        self.assertEqual(
+            [("bench/c.cc", 1), ("bench/c.cc", 2), ("bench/c.cc", 4),
+             ("dcfs/a.cc", 1), ("dcfs/a.cc", 2), ("dcfs/a.cc", 4)],
+            sorted((f.file, f.line)
+                   for f in style_checks.assert_findings(sources)))
+        self.assertEqual({"check_in_production"},
+                         {f.rule for f in
+                          style_checks.assert_findings(sources)})
+
+    def test_a_nolint_that_names_a_custom_check_is_refused(self):
+        for comment in ("// NOLINT(custom-banned-std) the reason is here",
+                        "// NOLINT(misc-a, custom-banned-std) the reason is x",
+                        "// NOLINTNEXTLINE(custom-function) because reasons",
+                        "// NOLINTBEGIN(custom-door-twin-call) because "
+                        "of reasons"):
+            problems = style_checks.suppression_problems(
+                {"dcfs/x.cc": "int a;  %s\n" % comment})
+            self.assertEqual(1, len(problems), comment)
+            self.assertIn("custom-", problems[0])
+        for comment in ("// NOLINT(custom-*) because of reasons here",
+                        "// NOLINT(*) because of reasons here",
+                        "// NOLINT because of reasons here"):
+            self.assertEqual(1, len(style_checks.suppression_problems(
+                {"dcfs/x.cc": "int a;  %s\n" % comment})), comment)
+        self.assertEqual([], style_checks.suppression_problems(
+            {"dcfs/x.cc": "int a;  // NOLINT(misc-a) the reason is here\n"}))
+
+    def test_a_denial_of_a_custom_check_is_refused(self):
+        config = "Checks: >\n  -*,\n  custom-*,\n  -custom-banned-std\nX: 1\n"
+        problems = style_checks.tidy_denials(config)
+        self.assertTrue([p for p in problems if "custom-banned-std" in p],
+                        problems)
+        self.assertIn("a custom check", " ".join(problems))
+
+
+CONFIG = ("Checks: >\n  -*,\n  google-*,\n  misc-*\nWarningsAsErrors: '*'\n"
+          "CheckOptions:\n  misc-a.B: 1\n")
+PRELUDE_QUERY = ("# the function listing\n"
+                 'let ours isExpansionInFileMatching("(^|/)dcfs/")\n'
+                 "match functionDecl(isDefinition(), ours, hasBody("
+                 'compoundStmt().bind("function_body"))).bind('
+                 '"function_with_body")\n')
+
+
+class GeneratedConfigTest(unittest.TestCase):
+    """The configuration that runs the matchers (F4044): .clang-tidy plus a
+    custom check per file of tools/style_matchers, generated at build time."""
+
+    def config(self, **queries):
+        queries.setdefault("00_functions", PRELUDE_QUERY)
+        return style_checks.gen_config(CONFIG, queries)
+
+    def test_the_custom_checks_are_enabled_after_the_catch_all_denial(self):
+        text = self.config()
+        self.assertIn("Checks: >\n  -*,\n  custom-*,\n  google-*,", text)
+        self.assertIn("CheckOptions:\n  misc-a.B: 1\n", text)
+
+    def test_a_file_is_a_check_named_for_its_rule_that_sees_the_prelude(self):
+        text = self.config(banned_std=(
+            "# comment\nlet bad namedDecl(hasName(\"x\"))\n"
+            'match varDecl(hasType(bad), ours).bind("banned_std")\n'))
+        self.assertIn("  - Name: banned-std\n    Query: |\n", text)
+        self.assertIn('      let ours isExpansionInFileMatching("(^|/)dcfs/")\n'
+                      "      let bad namedDecl(hasName(\"x\"))\n"
+                      "      match varDecl(hasType(bad), ours)"
+                      '.bind("banned_std")\n', text)
+        self.assertIn('    Diagnostic:\n      - BindName: banned_std\n'
+                      '        Message: "banned_std"\n'
+                      "        Level: Warning\n", text)
+
+    def test_the_comments_of_clang_tidy_are_left_out(self):
+        # The configuration is an input of every style action: a comment that
+        # changed would lint the whole tree again.
+        queries = {"00_functions": PRELUDE_QUERY}
+        commented = "# why\n" + CONFIG.replace(
+            "CheckOptions:\n", "# more\nCheckOptions:\n  # of this option\n")
+        self.assertNotEqual(CONFIG, commented)
+        self.assertEqual(style_checks.gen_config(CONFIG, queries),
+                         style_checks.gen_config(commented, queries))
+
+    def test_the_function_listing_has_its_three_diagnostics(self):
+        text = self.config(**{"00_functions": PRELUDE_QUERY.replace(
+            "match functionDecl",
+            'match functionDecl(isDefaulted()).bind("function_bodiless")\n'
+            "match functionDecl")})
+        self.assertIn("  - Name: function\n", text)
+        for kind in ("function_with_body", "function_body",
+                     "function_bodiless"):
+            self.assertIn("      - BindName: %s\n" % kind, text)
+
+    def test_the_prelude_is_not_given_twice_to_the_listing(self):
+        self.assertEqual(1, self.config().count("let ours"))
+
+    def test_a_command_a_custom_check_does_not_take_is_refused(self):
+        with self.assertRaises(ValueError) as why:
+            self.config(
+                banned_std='set output diag\nmatch x().bind("banned_std")\n')
+        self.assertIn("banned_std.query", str(why.exception))
+        self.assertIn("`set`", str(why.exception))
+
+    def test_a_file_with_no_match_or_no_binding_of_its_rule_is_refused(self):
+        for text in ("let a functionDecl()\n",
+                     'match functionDecl().bind("other")\n'):
+            with self.assertRaises(ValueError, msg=text) as why:
+                self.config(banned_std=text)
+            self.assertIn("banned_std.query", str(why.exception))
+
+
+class PrintedSourceTest(unittest.TestCase):
+    """clang-tidy prints the source line and the line of carets under the
+    first diagnostic of a location only: the next ones read them from it."""
+
+    def test_a_second_diagnostic_at_a_location_reads_the_first_ones_lines(self):
+        text = (diagnostic("bench/tree.h", 22, 1, "char-pointer-string",
+                           "char_pointer_string",
+                           "inline const char *BenchDeepPath() { return 1; }") +
+                "bench/tree.h:22:1: error: function_with_body "
+                "[custom-function,-warnings-as-errors]\n"
+                "bench/tree.h:22:1: error: door_twin_call "
+                "[custom-door-twin-call,-warnings-as-errors]\n")
+        findings, failures = style_checks.parse_tidy(text)
+        self.assertEqual([], failures)
+        self.assertEqual(
+            [("char_pointer_string", ""),
+             ("function", "function_with_body: inline const char *"
+                          "BenchDeepPath() { return 1; }"),
+             ("door_twin_call", " inline const char *BenchDeepPath() "
+                                "{ return 1; }")],
+            [(f.rule, f.message) for f in findings])
+
+    def test_an_implicit_function_and_a_bodiless_macro_one_are_one_line(self):
+        source = source_of(
+            1, "class Foo : public Bar {",
+            "  int a_;",
+            "};",
+            "TEST_F(Suite, Case) {",
+            "  int x = f(1);",
+            "}")
+        text = "".join([
+            diagnostic("dcfs/a.cc", 1, 1, "function", "function_with_body",
+                       "class Foo : public Bar {"),
+            diagnostic("dcfs/a.cc", 1, 1, "function", "function_body",
+                       "class Foo : public Bar {"),
+            diagnostic("dcfs/a.cc", 4, 1, "function", "function_bodiless",
+                       "TEST_F(Suite, Case) {"),
+            diagnostic("dcfs/a.cc", 4, 1, "function", "function_with_body",
+                       "TEST_F(Suite, Case) {"),
+            diagnostic("dcfs/a.cc", 4, 21, "function", "function_body",
+                       "TEST_F(Suite, Case) {")])
+        findings, _ = style_checks.parse_tidy(text)
+        self.assertEqual(
+            {("dcfs/a.cc", 1, 1, "class Foo : public Bar {"),
+             ("dcfs/a.cc", 4, 4, "TEST_F"), ("dcfs/a.cc", 4, 6, "TEST_F")},
+            style_checks.function_listing(findings, {"dcfs/a.cc": source}))
+
+    def test_a_macro_that_spells_a_function_names_it_in_its_arguments(self):
+        source = source_of(
+            1, "BACKSTOP(kSuite, int, unlinkat, (int d, int *p),",
+            "         (d, p))",
+            "  A &operator=(const A &) =",
+            "      delete;",
+            "int After() { return 2; }")
+        text = "".join([
+            diagnostic("dcfs/a.cc", 1, 1, "function", "function_body",
+                       "BACKSTOP(kSuite, int, unlinkat, (int d, int *p),"),
+            diagnostic("dcfs/a.cc", 1, 28, "function", "function_with_body",
+                       "BACKSTOP(kSuite, int, unlinkat, (int d, int *p),"),
+            diagnostic("dcfs/a.cc", 3, 3, "function", "function_bodiless",
+                       "  A &operator=(const A &) ="),
+            diagnostic("dcfs/a.cc", 5, 1, "function", "function_with_body",
+                       "int After() { return 2; }"),
+            diagnostic("dcfs/a.cc", 5, 13, "function", "function_body",
+                       "int After() { return 2; }")])
+        findings, _ = style_checks.parse_tidy(text)
+        self.assertEqual(
+            {("dcfs/a.cc", 1, 2, "BACKSTOP"),
+             ("dcfs/a.cc", 3, 4, "operator="),
+             ("dcfs/a.cc", 5, 5, "After")},
+            style_checks.function_listing(findings, {"dcfs/a.cc": source}))
+
+    def test_one_diagnostic_for_the_two_functions_of_a_macro_at_one_place(self):
+        # TEST_P is a generated function and the test's own, begun at the same
+        # place: clang-tidy prints the diagnostic of their begin once, and the
+        # bodies are two, the macro's name and the `{`.
+        source = source_of(
+            1, "TEST_P(Suite, Case) {",
+            "  int x = f(1);",
+            "}",
+            "const struct {",
+            "  int a;",
+            "} kTable = {};")
+        text = "".join([
+            diagnostic("dcfs/a.cc", 1, 1, "function", "function_with_body",
+                       "TEST_P(Suite, Case) {"),
+            diagnostic("dcfs/a.cc", 1, 1, "function", "function_body",
+                       "TEST_P(Suite, Case) {"),
+            diagnostic("dcfs/a.cc", 1, 21, "function", "function_body",
+                       "TEST_P(Suite, Case) {"),
+            diagnostic("dcfs/a.cc", 4, 14, "function", "function_bodiless",
+                       "const struct {")])
+        findings, _ = style_checks.parse_tidy(text)
+        self.assertEqual(
+            {("dcfs/a.cc", 1, 3, "TEST_P"),
+             ("dcfs/a.cc", 4, 4, "const struct {")},
+            style_checks.function_listing(findings, {"dcfs/a.cc": source}))
 
 
 if __name__ == "__main__":

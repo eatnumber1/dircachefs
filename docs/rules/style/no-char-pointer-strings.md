@@ -42,7 +42,7 @@ are the SQLite C API in `sqlite.cc`, the unix VFS's system calls
 `fuse_request.cc`. Nothing between an entry and an exit
 holds a `char *` to a string. (`char *` as a byte buffer handed to
 `read(2)` is not a string: a `FixedArray<char>`, 1.2.) Mechanically: the
-clang-query matcher `tools/style_matchers/char_pointer_string.query`
+matcher `tools/style_matchers/char_pointer_string.query`
 reports a `char *` or `const char *` of any cv (also a `char **`, an
 array of them and a direct template argument, as in `std::vector<char *>`
 or `std::array<const char *, N>`) that is a parameter, a return type, a

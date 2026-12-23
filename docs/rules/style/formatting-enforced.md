@@ -10,7 +10,7 @@ layout: bullet
 title: Formatting is enforced and is Google's
 index: style
 index_order: 40
-index_text: Format with the repository's `.clang-format`; clang-tidy and the clang-query matchers run on our code and their findings are errors.
+index_text: Format with the repository's `.clang-format`; clang-tidy and the matchers (its custom checks) run on our code and their findings are errors.
 ---
 
 Format C and C++ with the repository's `.clang-format` (Google style, pointers
