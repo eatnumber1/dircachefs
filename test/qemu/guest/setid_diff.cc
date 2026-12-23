@@ -27,9 +27,11 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 
+#include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <functional>
 #include <future>
 #include <memory>
@@ -157,9 +159,10 @@ absl::StatusOr<SetidFileState> SetidReadState(std::string_view path) {
   constexpr size_t kListBytes = 4096;
   absl::FixedArray<char> list(kListBytes);
   ASSIGN_OR_RETURN(size_t n, BackingListxattr(path, list.data(), list.size()));
-  for (size_t i = 0; i < n;) {
-    std::string name(list.data() + i);
-    i += name.size() + 1;
+  std::string_view names(list.data(), n);
+  while (!names.empty()) {
+    std::string name(names.substr(0, names.find('\0')));
+    names.remove_prefix(std::min(names.size(), name.size() + 1));
     absl::FixedArray<char> value(kListBytes);
     ASSIGN_OR_RETURN(size_t got,
                      BackingGetxattr(path, name, value.data(), value.size()));
@@ -432,11 +435,8 @@ absl::StatusOr<std::string> SetAclOutcome(std::string_view path) {
       .entries = {{.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_GROUP_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_OTHER, .e_perm = kReadWrite, .e_id = kNoId}}};
-  return Outcome(
-      BackingSetxattr(path, "system.posix_acl_access",
-                      std::span<const uint8_t>(
-                          reinterpret_cast<const uint8_t *>(&acl), sizeof(acl)),
-                      0));
+  auto bytes = std::bit_cast<std::array<uint8_t, sizeof(acl)>>(acl);
+  return Outcome(BackingSetxattr(path, "system.posix_acl_access", bytes, 0));
 }
 
 // A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data in
@@ -451,11 +451,9 @@ vfs_cap_data FileCapability() {
 
 absl::Status SetFileCapability(std::string_view path) {
   vfs_cap_data capability = FileCapability();
-  return BackingSetxattr(
-      path, "security.capability",
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
-                               sizeof(capability)),
-      0);
+  auto bytes =
+      std::bit_cast<std::array<uint8_t, sizeof(capability)>>(capability);
+  return BackingSetxattr(path, "security.capability", bytes, 0);
 }
 
 // The cells of the setid cross product pinned by name, by every axis of a

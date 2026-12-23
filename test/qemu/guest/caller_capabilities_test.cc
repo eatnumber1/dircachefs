@@ -24,9 +24,10 @@
 #include <sys/types.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cerrno>
 #include <cstdint>
-#include <cstring>
 #include <ctime>
 #include <functional>
 #include <future>
@@ -117,9 +118,7 @@ absl::Status SetFileCapability(std::string_view path) {
   vfs_cap_data capability = FileCapability();
   return BackingSetxattr(
       path, "security.capability",
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
-                               sizeof(capability)),
-      0);
+      std::bit_cast<std::array<uint8_t, sizeof(capability)>>(capability), 0);
 }
 
 // `path`'s mode in octal, setuid and setgid included, and whether it carries
@@ -135,7 +134,9 @@ std::string ModeAndCapability(std::string_view path) {
   if (!n.ok()) {
     capability = Outcome(n.status());
   } else {
-    capability = *n == sizeof(want) && std::memcmp(&got, &want, *n) == 0
+    capability = *n == sizeof(want) &&
+                         std::bit_cast<std::array<char, sizeof(want)>>(got) ==
+                             std::bit_cast<std::array<char, sizeof(want)>>(want)
                      ? "cap"
                      : "another capability";
   }
@@ -1564,7 +1565,7 @@ std::string XattrNames(ListXattrs list_xattrs) {
   std::string too_small = "none";
   if (*size > 0) {
     too_small =
-        Outcome(list_xattrs(std::span<char>(list.data(), *size - 1)).status());
+        Outcome(list_xattrs(std::span<char>(list).first(*size - 1)).status());
   }
   absl::StatusOr<size_t> n = list_xattrs(std::span<char>(list));
   if (!n.ok()) return Outcome(n.status());
@@ -1961,11 +1962,9 @@ absl::Status SetMinimalAcl(std::string_view path) {
       .entries = {{.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_GROUP_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_OTHER, .e_perm = kReadWrite, .e_id = kNoId}}};
-  return BackingSetxattr(
-      path, "system.posix_acl_access",
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&acl),
-                               sizeof(acl)),
-      0);
+  return BackingSetxattr(path, "system.posix_acl_access",
+                         std::bit_cast<std::array<uint8_t, sizeof(acl)>>(acl),
+                         0);
 }
 
 absl::StatusOr<std::string> SetMinimalAclOutcome(std::string_view base) {

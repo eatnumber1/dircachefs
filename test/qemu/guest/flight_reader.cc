@@ -37,12 +37,11 @@ constexpr size_t kReadBytes = 4096;
 // after writing nothing; both are completed inside. Any other error, a
 // closed pipe's EPIPE among them, is the caller's.
 absl::Status WriteFrame(const FileDescriptor &out, std::string_view frame) {
-  size_t done = 0;
-  while (done < frame.size()) {
+  while (!frame.empty()) {
     absl::StatusOr<size_t> written =
-        BackingWrite(out, frame.data() + done, frame.size() - done);
+        BackingWrite(out, frame.data(), frame.size());
     if (written.ok()) {
-      done += *written;
+      frame.remove_prefix(*written);
       continue;
     }
     if (StatusToErrno(written.status()) == EINTR) continue;

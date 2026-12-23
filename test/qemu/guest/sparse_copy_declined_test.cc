@@ -14,7 +14,6 @@
 
 #include <cerrno>
 #include <cstddef>
-#include <cstring>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -26,6 +25,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -99,7 +99,7 @@ TEST(SparseCopyDeclinedTest, AStoreThroughASharedMappingIsADataRange) {
       void *map, syscalls::mmap(nullptr, kFileSize, PROT_READ | PROT_WRITE,
                                 MAP_SHARED, writer, 0));
   // The store: in the page cache of the FUSE inode, not yet in the backing.
-  static_cast<char *>(map)[kStoreAt] = 'y';
+  SpanOf(static_cast<char *>(map), kFileSize)[kStoreAt] = 'y';
 
   ASSERT_OK_AND_ASSIGN(bool in_data, InADataRange(served, kStoreAt));
   EXPECT_TRUE(in_data) << "offset " << kStoreAt

@@ -22,6 +22,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -143,8 +144,9 @@ TEST(TimeTravelDeterminismTest, DiskRequestsLogTheirCompletionTimes) {
 
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
-  for (int index = 1; index < argc; ++index) {
-    if (std::string_view(argv[index]) == "--time-travel") {
+  for (std::string_view argument :
+       dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1)) {
+    if (argument == "--time-travel") {
       dcfs::built_for_time_travel = true;
     }
   }

@@ -7,11 +7,13 @@
 // Plain stdio: this runs in every guest image.
 #include <cstdint>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/strings/numbers.h"
+#include "dcfs/span_of.h"
 #include "test/qemu/guest/memory_verdicts.h"
 
 namespace {
@@ -33,7 +35,8 @@ constexpr size_t kSecond = 7;
 }  // namespace
 
 int main(int argc, char *argv[]) {
-  std::vector<std::string_view> args(argv, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   std::vector<int64_t> numbers;
   for (size_t i = 1; i < args.size(); ++i) {
     int64_t number = 0;

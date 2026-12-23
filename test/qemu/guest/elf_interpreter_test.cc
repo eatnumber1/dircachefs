@@ -5,12 +5,16 @@
 
 #include <elf.h>
 
+#include <algorithm>
 #include <cstdint>
-#include <cstring>
+#include <iterator>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "dcfs/span_of.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -25,7 +29,7 @@ using ::testing::HasSubstr;
 // header.
 std::string ElfWith(uint32_t type) {
   Elf64_Ehdr header = {};
-  std::memcpy(header.e_ident, ELFMAG, SELFMAG);
+  std::ranges::copy(std::string_view(ELFMAG), std::begin(header.e_ident));
   header.e_ident[EI_CLASS] = ELFCLASS64;
   header.e_phentsize = sizeof(Elf64_Phdr);
   header.e_phnum = 1;
@@ -33,16 +37,15 @@ std::string ElfWith(uint32_t type) {
   Elf64_Phdr program = {};
   program.p_type = type;
   std::string file(sizeof(header) + sizeof(program), '\0');
-  std::memcpy(file.data(), &header, sizeof(header));
-  std::memcpy(file.data() + sizeof(header), &program, sizeof(program));
+  Store(std::span<char>(file), header);
+  Store(std::span<char>(file).subspan(sizeof(header)), program);
   return file;
 }
 
 void SetPhoff(std::string &file, uint64_t phoff) {
-  Elf64_Ehdr header;
-  std::memcpy(&header, file.data(), sizeof(header));
+  Elf64_Ehdr header = Load<Elf64_Ehdr>(std::span<const char>(file));
   header.e_phoff = phoff;
-  std::memcpy(file.data(), &header, sizeof(header));
+  Store(std::span<char>(file), header);
 }
 
 TEST(HasInterpreterTest, ThePtInterpHeaderMakesAProgramDynamic) {

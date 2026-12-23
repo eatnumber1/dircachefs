@@ -15,7 +15,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <ctime>
 #include <iostream>
 #include <memory>
@@ -38,6 +37,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -617,8 +617,7 @@ TEST(KernelFactsFuseRequestsTest, AnIoctlWithAndWithoutInputIsDecodedAsSent) {
       });
   EXPECT_EQ(set.fh, kFileHandle + kFile);
   ASSERT_EQ(set.in.size(), sizeof(uint32_t));
-  uint32_t sent = 0;
-  std::memcpy(&sent, set.in.data(), sizeof(sent));
+  auto sent = Load<uint32_t>(std::span<const char>(set.in));
   EXPECT_EQ(sent, uint32_t{FS_NOATIME_FL});
   EXPECT_EQ(set.out_size, 0u);
 }

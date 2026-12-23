@@ -29,10 +29,10 @@
 #include <sys/statfs.h>
 #include <sys/uio.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <ctime>
 #include <memory>
 #include <string>
@@ -49,6 +49,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/syscalls_extra.h"
@@ -94,7 +95,7 @@ absl::StatusOr<std::vector<std::string>> DirectIoSteps(const Where &where,
   constexpr size_t kUnalignedBytes = 100;
   AlignedBuffer out = MakeAlignedBuffer(2 * kPage);
   AlignedBuffer in = MakeAlignedBuffer(2 * kPage);
-  std::memset(in.get(), 0, 2 * kPage);
+  std::ranges::fill(SpanOf(in.get(), 2 * kPage), 0);
   std::vector<std::string> steps;
   steps.push_back(
       absl::StrCat("pwrite 8192 at 0: ",
@@ -116,7 +117,8 @@ absl::StatusOr<std::vector<std::string>> DirectIoSteps(const Where &where,
       "pread 8192 at 0: ", Outcome(BackingPread(fd, in.get(), 2 * kPage, 0))));
   steps.push_back(
       absl::StrCat("read back equals written: ",
-                   YesNo(std::memcmp(in.get(), out.get(), 2 * kPage) == 0)));
+                   YesNo(std::ranges::equal(SpanOf(in.get(), 2 * kPage),
+                                            SpanOf(out.get(), 2 * kPage)))));
   steps.push_back(
       absl::StrCat("backing pages cached after the read: ",
                    Outcome(ResidentPages(Path(where.real, name), 2 * kPage))));

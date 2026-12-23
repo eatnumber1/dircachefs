@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +25,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "test/qemu/deadlock_verdict.h"
@@ -113,13 +115,8 @@ absl::StatusOr<std::vector<std::string>> NameListAt(DirFd dirfd,
     absl::StatusOr<ssize_t> n = BackingGetdents64(*dir, buf.data(), buf.size());
     if (!n.ok()) return n.status();
     if (*n <= 0) break;
-    for (ssize_t pos = 0; pos < *n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
-      pos += entry->d_reclen;
-      std::string name(entry->d_name);
-      if (name != "." && name != "..") names.push_back(std::move(name));
-    }
+    ForEachDirentName(std::span<const char>(buf).first(static_cast<size_t>(*n)),
+                      [&](std::string_view name) { names.emplace_back(name); });
   }
   return names;
 }

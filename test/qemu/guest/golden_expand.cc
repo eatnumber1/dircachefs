@@ -11,11 +11,16 @@
 // Exit status 0, or 1 with the reason on standard error.
 #include <sys/utsname.h>
 
+#include <cstddef>
+#include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "test/qemu/guest/golden.h"
@@ -23,9 +28,9 @@
 namespace {
 
 // The arguments of `golden_expand -b BUDGET_OP GOLDEN_FILE`.
-constexpr int kBudgetArguments = 4;
-constexpr int kBudgetOpIndex = 2;
-constexpr int kBudgetPathIndex = 3;
+constexpr size_t kBudgetArguments = 4;
+constexpr size_t kBudgetOpIndex = 2;
+constexpr size_t kBudgetPathIndex = 3;
 
 // Prints the golden at `path` for the running kernel, or, with `budget_op`,
 // the name of the budget rows that its expansion calls for.
@@ -49,11 +54,13 @@ absl::Status Expand(const std::string &path, const std::string &budget_op) {
 int main(int argc, char **argv) {
   std::string path;
   std::string budget_op;
-  if (argc == 2) {
-    path = argv[1];
-  } else if (argc == kBudgetArguments && std::string(argv[1]) == "-b") {
-    budget_op = argv[kBudgetOpIndex];
-    path = argv[kBudgetPathIndex];
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
+  if (args.size() == 2) {
+    path = args[1];
+  } else if (args.size() == kBudgetArguments && args[1] == "-b") {
+    budget_op = args[kBudgetOpIndex];
+    path = args[kBudgetPathIndex];
   } else {
     absl::FPrintF(stderr, "usage: golden_expand [-b BUDGET_OP] GOLDEN_FILE\n");
     return 1;

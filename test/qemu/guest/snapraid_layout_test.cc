@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -155,11 +156,8 @@ absl::Status SetMtime(std::string_view path, time_t seconds,
 
 absl::Status SetXattr(std::string_view path, std::string_view name,
                       std::string_view value) {
-  return BackingSetxattr(
-      path, name,
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(value.data()),
-                               value.size()),
-      0);
+  return BackingSetxattr(path, name,
+                         std::vector<uint8_t>(value.begin(), value.end()), 0);
 }
 
 // The extended attributes of `path` (not of a symlink's target), one
@@ -171,10 +169,10 @@ absl::StatusOr<std::string> XattrsOf(std::string_view path) {
                    BackingListxattr(path, names.data(), names.size()));
   names.resize(list_bytes);
   std::string out;
-  size_t at = 0;
-  while (at < names.size()) {
-    std::string name(names.c_str() + at);
-    at += name.size() + 1;
+  std::string_view rest = names;
+  while (!rest.empty()) {
+    std::string name(rest.substr(0, rest.find('\0')));
+    rest.remove_prefix(std::min(rest.size(), name.size() + 1));
     ASSIGN_OR_RETURN(size_t value_bytes,
                      BackingGetxattr(path, name, nullptr, 0));
     std::string value(value_bytes, '\0');

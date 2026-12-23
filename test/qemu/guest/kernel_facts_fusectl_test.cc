@@ -26,18 +26,19 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <ctime>
 #include <functional>
 #include <future>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -55,8 +56,10 @@
 #include "absl/strings/str_split.h"
 #include "absl/synchronization/notification.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/fusectl.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -143,13 +146,8 @@ absl::StatusOr<std::vector<std::string>> Names(const FileDescriptor &mount) {
   for (;;) {
     ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(dir, buf.data(), buf.size()));
     if (n == 0) break;
-    for (ssize_t at = 0; at < n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + at);
-      at += entry->d_reclen;
-      std::string_view name(entry->d_name);
-      if (name != "." && name != "..") names.emplace_back(name);
-    }
+    ForEachDirentName(std::span<const char>(buf).first(static_cast<size_t>(n)),
+                      [&](std::string_view name) { names.emplace_back(name); });
   }
   absl::c_sort(names);
   return names;
@@ -202,18 +200,23 @@ absl::StatusOr<FileDescriptor> WatchRemovals(const FileDescriptor &fusectl) {
 // The inotify events queued so far: "delete NAME" for a directory removed.
 absl::StatusOr<std::vector<std::string>> Drain(const FileDescriptor &notify) {
   std::vector<std::string> events;
-  alignas(inotify_event) char buf[kEventBuffer];
+  alignas(inotify_event) std::array<char, kEventBuffer> buf = {};
   for (;;) {
-    absl::StatusOr<size_t> n = BackingRead(notify, buf, sizeof(buf));
+    absl::StatusOr<size_t> n = BackingRead(notify, buf.data(), buf.size());
     if (!n.ok() && StatusToErrno(n.status()) == EAGAIN) return events;
     if (!n.ok()) return n.status();
-    for (size_t at = 0; at < *n;) {
-      const auto *e = reinterpret_cast<const inotify_event *>(buf + at);
-      std::string what = absl::StrCat("event ", e->mask);
-      if (e->mask == (IN_DELETE | IN_ISDIR)) what = "delete";
-      events.push_back(
-          absl::StrCat(what, " ", e->len > 0 ? std::string(e->name) : ""));
-      at += sizeof(inotify_event) + e->len;
+    std::span<const char> pending = std::span<const char>(buf).first(*n);
+    while (!pending.empty()) {
+      auto e = Load<inotify_event>(pending);
+      std::span<const char> name =
+          pending.subspan(sizeof(inotify_event), e.len);
+      std::string what = absl::StrCat("event ", e.mask);
+      if (e.mask == (IN_DELETE | IN_ISDIR)) what = "delete";
+      events.push_back(absl::StrCat(
+          what, " ",
+          e.len > 0 ? std::string(name.begin(), std::ranges::find(name, '\0'))
+                    : ""));
+      pending = pending.subspan(sizeof(inotify_event) + e.len);
     }
   }
 }
@@ -745,7 +748,7 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
     case Hold::kMapping:
       ASSERT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
       EXPECT_EQ(Lives(fusectl, conn), "ok") << "after umount -l";
-      std::memcpy(mapping, "X", 1);
+      *static_cast<char *>(mapping) = 'X';
       EXPECT_THAT(syscalls::msync(mapping, length, MS_SYNC), IsOk());
       EXPECT_THAT(ReadFileToString(Path(src, "f")),
                   IsOkAndHolds("Xest-data\n"));
@@ -1129,8 +1132,7 @@ void ServeHoldingTheFirstRead(RawFuse &server, absl::Notification &read_held,
   for (;;) {
     std::optional<std::string> message = server.Next();
     if (!message.has_value()) return;
-    fuse_in_header header = {};
-    std::memcpy(&header, message->data(), sizeof(header));
+    auto header = Load<fuse_in_header>(std::span<const char>(*message));
     bool is_read = header.opcode == FUSE_READ;
     if (is_read) {
       read_held.Notify();
@@ -1159,8 +1161,7 @@ void ServeUntilTheAbort(BareMount &bare, const FileDescriptor &fusectl,
       break;
     }
     if (first) {
-      fuse_in_header header = {};
-      std::memcpy(&header, buffer.data(), sizeof(header));
+      auto header = Load<fuse_in_header>(std::span<const char>(buffer));
       init.set_value(header.unique);
     }
     first = false;

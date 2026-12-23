@@ -7,6 +7,7 @@
 // and a read of vdc are in flight together: each completes at its own
 // latency of guest time, the read (the shorter) first, and the two overlap,
 // as they would on two real disks. The target passes `--time-travel`.
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string_view>
@@ -15,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -119,8 +121,9 @@ TEST_F(TimeTravelDisksTest, RequestsOnTwoDisksCompleteAtTheirOwnTimes) {
 
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
-  for (int index = 1; index < argc; ++index) {
-    if (std::string_view(argv[index]) == "--time-travel") {
+  for (std::string_view argument :
+       dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1)) {
+    if (argument == "--time-travel") {
       dcfs::built_for_time_travel = true;
     }
   }

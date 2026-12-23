@@ -16,14 +16,15 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,6 +44,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
@@ -760,17 +762,17 @@ absl::Status StopNfs() {
 class Handle {
  public:
   file_handle &get() {
-    return *reinterpret_cast<file_handle *>(buffer_.data());
+    return *reinterpret_cast<file_handle *>(&buffer_.front());
   }
   std::string Bytes() {
-    return {reinterpret_cast<const char *>(buffer_.data()),
+    return {reinterpret_cast<const char *>(&buffer_.front()),
             sizeof(file_handle) + get().handle_bytes};
   }
   absl::Status Load(std::string_view bytes) {
     if (bytes.size() > buffer_.size()) {
       return absl::InternalError("a saved handle that is too long");
     }
-    std::memcpy(buffer_.data(), bytes.data(), bytes.size());
+    std::ranges::copy(bytes, buffer_.begin());
     return absl::OkStatus();
   }
   void Reset() { get().handle_bytes = kMaxHandleBytes; }
@@ -952,7 +954,8 @@ int Main() {
 }  // namespace dcfs
 
 int main(int argc, char **argv) {
-  std::vector<std::string> args(argv, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string> args(argv_span.begin(), argv_span.end());
   std::string_view name = args[0];
   if (name.substr(name.rfind('/') + 1) == "systemctl") {
     return dcfs::AsSystemctl(args);

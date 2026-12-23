@@ -6,8 +6,10 @@
 // features the file system has.
 #include <fcntl.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -30,7 +32,7 @@ constexpr uint32_t kParentPointers = 1U << 7;
 constexpr uint32_t kMagic = 0x58465342;  // "XFSB"
 constexpr unsigned kByteBits = 8;
 
-uint32_t BigEndian32(const unsigned char *bytes) {
+uint32_t BigEndian32(std::span<const unsigned char> bytes) {
   uint32_t value = 0;
   for (size_t i = 0; i < sizeof(value); ++i) {
     value = (value << kByteBits) | bytes[i];
@@ -42,12 +44,13 @@ TEST(XfsFeaturesTest, TheDiskHasExchangeRangeAndParentPointers) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor disk,
       BackingOpenat(DirFd::Cwd(), "/dev/vdb", O_RDONLY | O_CLOEXEC, 0));
-  unsigned char superblock[kSuperblockBytes] = {};
-  ASSERT_OK_AND_ASSIGN(size_t got,
-                       BackingPread(disk, superblock, sizeof(superblock), 0));
-  ASSERT_EQ(got, sizeof(superblock));
+  std::array<unsigned char, kSuperblockBytes> superblock = {};
+  ASSERT_OK_AND_ASSIGN(
+      size_t got, BackingPread(disk, superblock.data(), superblock.size(), 0));
+  ASSERT_EQ(got, superblock.size());
   ASSERT_EQ(BigEndian32(superblock), kMagic) << "vdb is not an xfs";
-  uint32_t incompat = BigEndian32(superblock + kFeaturesIncompatOffset);
+  uint32_t incompat =
+      BigEndian32(std::span(superblock).subspan(kFeaturesIncompatOffset));
   EXPECT_NE(incompat & kExchangeRange, 0U) << "features_incompat " << incompat;
   EXPECT_NE(incompat & kParentPointers, 0U) << "features_incompat " << incompat;
 }

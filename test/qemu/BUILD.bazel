@@ -898,6 +898,7 @@ qemu_cc_test(
     deps = [
         "//dcfs:backing_syscalls",
         "//dcfs:proc_file",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status",
@@ -920,6 +921,7 @@ cc_library(
     deps = [
         "//dcfs:backing_syscalls",
         "//dcfs:proc_file",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -941,6 +943,7 @@ qemu_cc_test(
     deps = [
         ":time_travel_disk",
         ":uml_start",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
@@ -987,6 +990,7 @@ qemu_cc_test(
     deps = [
         ":time_travel_disk",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -1011,6 +1015,7 @@ qemu_cc_test(
         deps = [
             ":time_travel_disk",
             "//dcfs:proc_file",
+            "//dcfs:span_of",
             "//dcfs:status",
             "//dcfs:syscalls",
             "//dcfs/testonly:assert_ok_and_assign",
@@ -1049,6 +1054,7 @@ qemu_cc_test(
         ":time_travel_disk",
         "//dcfs:backing_syscalls",
         "//dcfs:proc_file",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
@@ -1079,6 +1085,7 @@ qemu_cc_test(
         deps = [
             ":time_travel_disk",
             "//dcfs:proc_file",
+            "//dcfs:span_of",
             "//dcfs:status",
             "//dcfs:syscalls",
             "//dcfs/testonly:assert_ok_and_assign",
@@ -1123,6 +1130,7 @@ qemu_cc_test(
     deps = [
         ":time_travel_disk",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -1333,6 +1341,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@absl//absl/types:span",
     ],
 )
@@ -1365,6 +1374,7 @@ cc_library(
     visibility = ["//tools/fuse_extract:__pkg__"],
     deps = [
         "//dcfs:linux_uapi_fuse",
+        "//dcfs:span_of",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
@@ -1386,6 +1396,7 @@ cc_test(
         "//dcfs:linux_uapi_fuse",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -1588,6 +1599,7 @@ qemu_cc_test(
     srcs = ["guest/flight_pages_test.cc"],
     deps = [
         ":flight_decoder",
+        ":pin_to_cpu",
         ":tracefs",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
@@ -1685,6 +1697,18 @@ qemu_cc_test(
 # The channel survives a kill (S1.1, the second red test): the guest sends the
 # pattern, drains, prints a marker and blocks; the host kills QEMU at the marker
 # and checks the file.
+# PinToCpu, for the guests that write markers from each CPU in turn.
+cc_library(
+    name = "pin_to_cpu",
+    testonly = 1,
+    hdrs = ["guest/pin_to_cpu.h"],
+    deps = [
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+    ],
+)
+
 cc_library(
     name = "flight_channel_sender",
     testonly = 1,
@@ -1819,8 +1843,10 @@ qemu_cc_test(
     deps = [
         ":flight_reader",
         ":flight_stream",
+        ":pin_to_cpu",
         ":tracefs",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
@@ -2181,6 +2207,7 @@ cc_binary(
     deps = [
         ":sibylfs_report_files",
         ":sibylfs_report_lib",
+        "//dcfs:span_of",
         "@absl//absl/status:statusor",
     ],
 )
@@ -2204,7 +2231,9 @@ cc_library(
         ":deadlock_verdict",
         ":flight_recorder_names",
         "//dcfs:backing_syscalls",
+        "//dcfs:dirents",
         "//dcfs:fusectl",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/base:nullability",
@@ -2347,6 +2376,7 @@ cc_binary(
     linkopts = ["-Wl,--strip-all"],
     deps = [
         ":memory_verdicts_lib",
+        "//dcfs:span_of",
         "@absl//absl/strings",
     ],
 )
@@ -2371,6 +2401,7 @@ cc_binary(
     deps = [
         ":mem_sampler_lib",
         "//dcfs:fusectl",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "@absl//absl/status",
@@ -2473,6 +2504,7 @@ cc_binary(
         ":mem_sampler_lib",
         ":tracefs",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
@@ -2558,6 +2590,7 @@ qemu_cc_test(
     deps = [
         ":flight_recorder_names",
         ":mem_sampler_lib",
+        ":pin_to_cpu",
         ":tracefs",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls_process",
@@ -3401,6 +3434,7 @@ cc_library(
         "//dcfs:mount_dcfs",
         "//dcfs:proc_file",
         "//dcfs:proc_status",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
@@ -3608,6 +3642,7 @@ cc_library(
         ":backing_probes",
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -3801,6 +3836,7 @@ cc_library(
         ":guest",
         ":source_clone",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -4067,6 +4103,7 @@ cc_library(
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:dcfs_ioctl",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -4142,6 +4179,7 @@ qemu_cc_test(
         ":daemon_costs",
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:subvolume",
         "//dcfs:syscalls",
@@ -4239,6 +4277,7 @@ kernel_facts_test(
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
@@ -4277,6 +4316,7 @@ kernel_facts_test(
         "//dcfs:backing_syscalls",
         "//dcfs:fuse_wire",
         "//dcfs:linux_uapi_fuse",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
@@ -4339,6 +4379,7 @@ kernel_facts_test(
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -4365,6 +4406,7 @@ kernel_facts_test(
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
@@ -4405,9 +4447,11 @@ kernel_facts_test(
         ":observed",
         ":mem_sampler_lib",
         "//dcfs:backing_syscalls",
+        "//dcfs:dirents",
         "//dcfs:fuse_wire",
         "//dcfs:fusectl",
         "//dcfs:linux_uapi_fuse",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
@@ -4444,6 +4488,7 @@ cc_library(
         ":daemon_costs",
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -4580,6 +4625,7 @@ qemu_cc_test(
         ":backing_probes",
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
@@ -4692,6 +4738,7 @@ cc_binary(
     linkstatic = True,
     deps = [
         ":golden",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "@absl//absl/status",
@@ -4792,6 +4839,7 @@ cc_binary(
         ":deployment_checks",
         ":nfs_server",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -4823,6 +4871,7 @@ cc_binary(
     linkstatic = True,
     visibility = ["//third_party/debian:__pkg__"],
     deps = [
+        "//dcfs:span_of",
                 "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
@@ -7676,6 +7725,7 @@ cc_binary(
         ":environment_of_this_process",
         ":xfstests_mount_options",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
@@ -8660,6 +8710,7 @@ cc_library(
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/cleanup",
@@ -8680,6 +8731,7 @@ qemu_cc_test(
     deps = [
         ":guest",
         "//dcfs:ret_check",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
@@ -9232,6 +9284,7 @@ kernel_facts_test(
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:dcfs_ioctl",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -9429,6 +9482,7 @@ cc_library(
     srcs = ["guest/elf_interpreter.cc"],
     hdrs = ["guest/elf_interpreter.h"],
     deps = [
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
     ],
@@ -9473,6 +9527,7 @@ cc_test(
     srcs = ["guest/elf_interpreter_test.cc"],
     deps = [
         ":elf_interpreter",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
@@ -9631,6 +9686,7 @@ qemu_cc_test(
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:proc_file",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status",
@@ -9658,6 +9714,7 @@ qemu_cc_test(
         ":backing_probes",
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:syscalls_extra",

@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -25,6 +26,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 
 namespace dcfs {
@@ -124,8 +126,9 @@ absl::StatusOr<std::unique_ptr<DirectDisk>> DirectDisk::Open(
   if (buffer == nullptr) return absl::ResourceExhaustedError("no buffer");
   // A fixed pattern, so that what a write puts on the disk is not the
   // allocator's leftovers.
+  std::span<std::byte> bytes = SpanOf(buffer.get(), kRequestBytes);
   for (std::size_t index = 0; index < kRequestBytes; ++index) {
-    buffer.get()[index] = static_cast<std::byte>(index);
+    bytes[index] = static_cast<std::byte>(index);
   }
   return std::unique_ptr<DirectDisk>(
       new DirectDisk(std::move(file), std::move(buffer)));

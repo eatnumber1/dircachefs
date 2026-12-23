@@ -76,6 +76,8 @@
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
 #include <unistd.h>
 
+#include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -98,6 +100,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -143,9 +146,7 @@ absl::Status SetFileCapability(std::string_view path) {
   capability.data[0].permitted = 1U << CAP_NET_RAW;
   return BackingSetxattr(
       path, kCapability,
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
-                               sizeof(capability)),
-      0);
+      std::bit_cast<std::array<uint8_t, sizeof(capability)>>(capability), 0);
 }
 
 // What dcfs could cache of the backing directory `dir` and its file `f`:
@@ -209,12 +210,8 @@ absl::StatusOr<Mapped> MapOnADeadMount(std::string_view tag,
       WriteStringToFile(file, std::string(kPages * PageSize(), 'x')));
   RETURN_IF_ERROR(syscalls::chmod(file, 06755));
   RETURN_IF_ERROR(SetFileCapability(file));
-  constexpr std::string_view kValue = "kept";
-  RETURN_IF_ERROR(BackingSetxattr(
-      file, kUserXattr,
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(kValue.data()),
-                               kValue.size()),
-      0));
+  constexpr std::array<uint8_t, 4> kValue = {'k', 'e', 'p', 't'};
+  RETURN_IF_ERROR(BackingSetxattr(file, kUserXattr, kValue, 0));
   RETURN_IF_ERROR(WriteStringToFile(Path(mapped.src, "g"), "other\n"));
   ASSIGN_OR_RETURN(
       std::unique_ptr<DcfsMount> daemon,
@@ -394,8 +391,8 @@ TEST(MappingFactsTest, AStorePastTheEndFaults) {
   ASSERT_OK_AND_ASSIGN(Seen before, Look(mapped.src));
   ASSERT_OK_AND_ASSIGN(FileDescriptor zero,
                        syscalls::open("/dev/zero", O_RDONLY));
-  std::span<std::byte> pages(static_cast<std::byte *>(mapped.addr),
-                             mapped.length);
+  std::span<std::byte> pages =
+      SpanOf(static_cast<std::byte *>(mapped.addr), mapped.length);
   size_t size = kPages * PageSize();
   EXPECT_THAT(BackingRead(zero, &pages[size - 1], 1), IsOkAndHolds(1u))
       << "the file's last byte takes one";

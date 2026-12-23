@@ -51,11 +51,11 @@ inline absl::Status DrainFlightPort(const FileDescriptor &port) {
 // Sends the whole pattern through `port`, then waits for the output to drain.
 inline absl::Status SendPatternAndDrain(const FileDescriptor &port) {
   std::string pattern = FlightPattern(kFlightPatternBytes);
-  size_t done = 0;
-  while (done < pattern.size()) {
-    ASSIGN_OR_RETURN(size_t written, BackingWrite(port, pattern.data() + done,
-                                                  pattern.size() - done));
-    done += written;
+  std::string_view rest = pattern;
+  while (!rest.empty()) {
+    ASSIGN_OR_RETURN(size_t written,
+                     BackingWrite(port, rest.data(), rest.size()));
+    rest.remove_prefix(written);
   }
   return DrainFlightPort(port);
 }

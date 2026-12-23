@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +39,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
@@ -105,7 +107,8 @@ absl::Status Run(const std::vector<std::string> &args) {
 }  // namespace dcfs
 
 int main(int argc, char **argv) {
-  std::vector<std::string> args(argv, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string> args(argv_span.begin(), argv_span.end());
   absl::Status status = dcfs::Run(args);
   std::cerr << "mount.fuse.dcfs (xfstests_mount_wrapper): " << status << "\n";
   return 1;

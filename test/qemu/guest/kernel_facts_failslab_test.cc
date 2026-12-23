@@ -36,10 +36,11 @@
 
 #include <fcntl.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -53,6 +54,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -65,7 +67,6 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::testing::Eq;
 using ::testing::Gt;
 
 constexpr std::string_view kDebugfs = "/sys/kernel/debug";
@@ -139,11 +140,12 @@ absl::Status WriteDurably(const std::string &path, int flags,
       FileDescriptor fd,
       BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | flags, 0644));
   size_t done = 0;
-  while (done < kBytes) {
-    ASSIGN_OR_RETURN(size_t n,
-                     BackingPwrite(fd, data.data() + done, kBytes - done,
-                                   static_cast<off_t>(done)));
+  std::string_view rest = data.substr(0, kBytes);
+  while (!rest.empty()) {
+    ASSIGN_OR_RETURN(size_t n, BackingPwrite(fd, rest.data(), rest.size(),
+                                             static_cast<off_t>(done)));
     done += n;
+    rest.remove_prefix(n);
   }
   return BackingFsync(fd);
 }
@@ -153,9 +155,10 @@ absl::StatusOr<AlignedBuffer> ReadFromDisk(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECT));
   AlignedBuffer buf = MakeAlignedBuffer(kBytes);
+  std::span<char> bytes = SpanOf(buf.get(), kBytes);
   size_t done = 0;
   while (done < kBytes) {
-    ASSIGN_OR_RETURN(size_t n, BackingPread(fd, buf.get() + done, kBytes - done,
+    ASSIGN_OR_RETURN(size_t n, BackingPread(fd, &bytes[done], kBytes - done,
                                             static_cast<off_t>(done)));
     if (n == 0) return absl::DataLossError(absl::StrCat(path, " is short"));
     done += n;
@@ -175,12 +178,16 @@ TEST(FailslabFactsTest, AWriteToTheDiskCompletesIntactWhileAllocationsFail) {
   AlignedBuffer shifted = MakeAlignedBuffer(kBytes + 1);
 
   ASSERT_OK_AND_ASSIGN(Injection injection, Injection::Start());
-  ASSERT_THAT(
-      WriteDurably(direct, O_DIRECT, std::string_view(pattern.get(), kBytes)),
-      IsOk());
-  ASSERT_THAT(
-      WriteDurably(buffered, 0, std::string_view(shifted.get() + 1, kBytes)),
-      IsOk());
+  std::span<char> pattern_bytes = SpanOf(pattern.get(), kBytes);
+  std::span<char> shifted_bytes = SpanOf(shifted.get(), kBytes + 1).subspan(1);
+  ASSERT_THAT(WriteDurably(
+                  direct, O_DIRECT,
+                  std::string_view(pattern_bytes.begin(), pattern_bytes.end())),
+              IsOk());
+  ASSERT_THAT(WriteDurably(
+                  buffered, 0,
+                  std::string_view(shifted_bytes.begin(), shifted_bytes.end())),
+              IsOk());
   ASSERT_OK_AND_ASSIGN(int64_t failures, injection.Stop());
 
   // The injection reached the kernel's allocations (the table of a request is
@@ -189,10 +196,11 @@ TEST(FailslabFactsTest, AWriteToTheDiskCompletesIntactWhileAllocationsFail) {
 
   ASSERT_THAT(DropCaches(TestTmp()), IsOk());
   ASSERT_OK_AND_ASSIGN(AlignedBuffer direct_back, ReadFromDisk(direct));
-  EXPECT_THAT(std::memcmp(direct_back.get(), pattern.get(), kBytes), Eq(0));
+  EXPECT_TRUE(
+      std::ranges::equal(SpanOf(direct_back.get(), kBytes), pattern_bytes));
   ASSERT_OK_AND_ASSIGN(AlignedBuffer buffered_back, ReadFromDisk(buffered));
-  EXPECT_THAT(std::memcmp(buffered_back.get(), shifted.get() + 1, kBytes),
-              Eq(0));
+  EXPECT_TRUE(
+      std::ranges::equal(SpanOf(buffered_back.get(), kBytes), shifted_bytes));
 }
 
 }  // namespace

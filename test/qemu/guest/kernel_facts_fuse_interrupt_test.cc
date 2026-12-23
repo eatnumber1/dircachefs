@@ -19,7 +19,6 @@
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <optional>
 #include <span>
@@ -147,7 +146,7 @@ void ExpectInterruptOf(RawFuse &fuse, uint64_t target) {
     return;
   }
   absl::StatusOr<DecodedRequest> decoded = DecodeDeviceMessage(
-      std::span(message->data(), message->size()), SessionState::kInitialized);
+      std::span<const char>(*message), SessionState::kInitialized);
   if (!decoded.ok()) {
     ADD_FAILURE() << decoded.status();
     return;

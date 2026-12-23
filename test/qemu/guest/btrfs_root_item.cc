@@ -5,9 +5,11 @@
 #include <linux/btrfs_tree.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -46,9 +48,15 @@ absl::StatusOr<T> At(const std::vector<uint8_t> &bytes, size_t offset) {
   if (offset > bytes.size() || bytes.size() - offset < sizeof(T)) {
     return Unsupported(absl::StrCat("a struct past the block at ", offset));
   }
-  T value{};
-  std::memcpy(&value, bytes.data() + offset, sizeof(T));
-  return value;
+  std::array<uint8_t, sizeof(T)> raw{};
+  std::ranges::copy(std::span(bytes).subspan(offset, sizeof(T)), raw.begin());
+  return std::bit_cast<T>(raw);
+}
+
+// The bytes of the struct `value`.
+template <typename T>
+std::array<uint8_t, sizeof(T)> BytesOf(const T &value) {
+  return std::bit_cast<std::array<uint8_t, sizeof(T)>>(value);
 }
 
 // A chunk: logical bytes [start, start + length), a copy of them at each
@@ -100,9 +108,9 @@ class Disk {
     if (super_.csum_type != BTRFS_CSUM_TYPE_CRC32) {
       return Unsupported("a checksum other than crc32c");
     }
-    return AddChunks(std::vector<uint8_t>(
-        super_.sys_chunk_array,
-        super_.sys_chunk_array + super_.sys_chunk_array_size));
+    std::span<const uint8_t> chunks =
+        std::span(super_.sys_chunk_array).first(super_.sys_chunk_array_size);
+    return AddChunks(std::vector<uint8_t>(chunks.begin(), chunks.end()));
   }
 
   // Every chunk item of the chunk tree.
@@ -112,8 +120,8 @@ class Disk {
       ASSIGN_OR_RETURN(std::vector<Item> items, ItemsOf(leaf));
       for (const auto &[item, data] : items) {
         if (item.key.type != BTRFS_CHUNK_ITEM_KEY) continue;
-        std::vector<uint8_t> array(sizeof(btrfs_disk_key));
-        std::memcpy(array.data(), &item.key, sizeof(item.key));
+        std::array<uint8_t, sizeof(btrfs_disk_key)> key = BytesOf(item.key);
+        std::vector<uint8_t> array(key.begin(), key.end());
         auto begin = leaf.block.begin() + static_cast<ptrdiff_t>(data);
         array.insert(array.end(), begin, begin + item.size);
         RETURN_IF_ERROR(AddChunks(array));
@@ -139,7 +147,8 @@ class Disk {
         ASSIGN_OR_RETURN(btrfs_root_item root_item,
                          At<btrfs_root_item>(leaf.block, data));
         edit(root_item);
-        std::memcpy(leaf.block.data() + data, &root_item, sizeof(root_item));
+        std::ranges::copy(BytesOf(root_item),
+                          leaf.block.begin() + static_cast<ptrdiff_t>(data));
         RETURN_IF_ERROR(WriteBlock(leaf.logical, leaf.block));
         ++found;
       }
@@ -207,7 +216,7 @@ class Disk {
                          block.size())
             .substr(BTRFS_CSUM_SIZE)));
     std::fill_n(block.begin(), BTRFS_CSUM_SIZE, 0);
-    std::memcpy(block.data(), &csum, sizeof(csum));
+    std::ranges::copy(BytesOf(csum), block.begin());
     ASSIGN_OR_RETURN(const Chunk *chunk, ChunkOf(logical));
     for (uint64_t physical : chunk->physical) {
       ASSIGN_OR_RETURN(size_t written,

@@ -13,8 +13,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,6 +26,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -67,11 +68,10 @@ TEST(FuseInitFactsTest, TheKernelsOfferIsTheRecordedOne) {
   ASSERT_OK_AND_ASSIGN(size_t n,
                        BackingRead(device, buffer.data(), buffer.size()));
   ASSERT_EQ(n, sizeof(fuse_in_header) + sizeof(fuse_init_in));
-  fuse_in_header header = {};
-  std::memcpy(&header, buffer.data(), sizeof(header));
+  std::span<const char> bytes(buffer);
+  auto header = Load<fuse_in_header>(bytes);
   ASSERT_EQ(header.opcode, FUSE_INIT);
-  fuse_init_in init = {};
-  std::memcpy(&init, buffer.data() + sizeof(header), sizeof(init));
+  auto init = Load<fuse_init_in>(bytes.subspan(sizeof(header)));
   ASSERT_NE(init.flags & FUSE_INIT_EXT, 0u);
   // flags2 is the upper half of the 64-bit flags (the header's comment).
   constexpr int kFlags2Shift = 32;

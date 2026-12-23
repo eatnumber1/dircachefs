@@ -21,8 +21,8 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,6 +43,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ret_check.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -107,11 +108,12 @@ TEST(InChildTest, WhatTheChildDoesStaysInTheChild) {
 TEST(InChildTest, RunsAsTheGivenUserAndGroups) {
   absl::StatusOr<std::string> got = InChild(
       []() -> absl::StatusOr<std::string> {
-        gid_t groups[kMaxGroups];
-        ASSIGN_OR_RETURN(int n, syscalls::getgroups(kMaxGroups, groups));
+        std::array<gid_t, kMaxGroups> groups = {};
+        ASSIGN_OR_RETURN(int n, syscalls::getgroups(kMaxGroups, groups.data()));
         std::string grp_str;
         for (int i = 0; i < n; ++i) {
-          absl::StrAppend(&grp_str, i == 0 ? "" : ",", groups[i]);
+          absl::StrAppend(&grp_str, i == 0 ? "" : ",",
+                          groups[static_cast<size_t>(i)]);
         }
         return absl::StrCat(syscalls::getuid(), ":", syscalls::geteuid(), ":",
                             syscalls::getgid(), ":", syscalls::getegid(), ":",
@@ -269,7 +271,7 @@ absl::StatusOr<fuse_in_header> ReadRequest(const FileDescriptor &device,
   ASSIGN_OR_RETURN(size_t n, BackingRead(device, buffer.data(), buffer.size()));
   fuse_in_header header = {};
   RET_CHECK_GE(n, sizeof(header)) << "a FUSE request has its header";
-  std::memcpy(&header, buffer.data(), sizeof(header));
+  header = Load<fuse_in_header>(std::span<const char>(buffer));
   if (header.opcode != opcode || header.nodeid != nodeid) {
     return FailedPreconditionErrorBuilder()
            << "the server read opcode " << header.opcode << " on node "

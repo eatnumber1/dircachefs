@@ -17,7 +17,9 @@
 #include <cstdlib>
 #include <ctime>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -34,6 +36,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -180,8 +183,9 @@ class TimeTravelIowaitTest : public ::testing::Test {
     buffer_.reset(
         static_cast<std::byte *>(std::aligned_alloc(kAlignment, kBytes)));
     ASSERT_NE(buffer_, nullptr);
+    std::span<std::byte> bytes = SpanOf(buffer_.get(), kBytes);
     for (size_t index = 0; index < kBytes; ++index) {
-      buffer_.get()[index] = static_cast<std::byte>(index % kPatternPeriod);
+      bytes[index] = static_cast<std::byte>(index % kPatternPeriod);
     }
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor file,
@@ -315,8 +319,9 @@ TEST_F(TimeTravelIowaitTest, AThirtySecondSleepCostsFewTimerInterrupts) {
 
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
-  for (int index = 1; index < argc; ++index) {
-    if (std::string_view(argv[index]) == "--time-travel") {
+  for (std::string_view argument :
+       dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1)) {
+    if (argument == "--time-travel") {
       dcfs::built_for_time_travel = true;
     }
   }

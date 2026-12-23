@@ -15,6 +15,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/types/span.h"
@@ -221,11 +222,10 @@ std::string Problem(std::string_view key, Req req, uint64_t got, uint64_t want,
 std::string JudgeWindow(std::string_view prefix, bool exact,
                         const Observed &window, Table &table, int *spinups) {
   std::string key = absl::StrCat(prefix, window.name);
-  std::printf("SPINUP-WINDOW %s %s raw %s | excess %s%s | %s\n", key.c_str(),
-              window.kind == Kind::kAsleep ? "asleep" : "awake",
-              window.seen.Words().c_str(), window.excess.Words().c_str(),
-              window.excess_ok ? "" : " (BELOW THE CONTROL)",
-              window.costs.c_str());
+  absl::PrintF("SPINUP-WINDOW %s %s raw %s | excess %s%s | %s\n", key,
+               window.kind == Kind::kAsleep ? "asleep" : "awake",
+               window.seen.Words(), window.excess.Words(),
+               window.excess_ok ? "" : " (BELOW THE CONTROL)", window.costs);
   if (window.kind != Kind::kAsleep) return "";
   if (!window.excess_ok) {
     return absl::StrCat(

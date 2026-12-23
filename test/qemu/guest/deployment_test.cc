@@ -22,7 +22,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <memory>
 #include <optional>
 #include <span>
@@ -45,6 +44,7 @@
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -1043,9 +1043,11 @@ absl::StatusOr<Dirent> NextDirent(const FileDescriptor &dir) {
                    BackingGetdents64(dir, buffer.data(), buffer.size()));
   if (n <= 0) return absl::NotFoundError("no entry left");
   Dirent entry;
-  std::memcpy(&entry.ino, buffer.data() + offsetof(struct dirent64, d_ino),
-              sizeof(entry.ino));
-  entry.name = std::string(buffer.data() + offsetof(struct dirent64, d_name));
+  std::span<const char> bytes(buffer);
+  entry.ino = Load<uint64_t>(bytes.subspan(offsetof(struct dirent64, d_ino)));
+  std::string_view name(
+      bytes.subspan(offsetof(struct dirent64, d_name)).begin(), bytes.end());
+  entry.name = std::string(name.substr(0, name.find('\0')));
   return entry;
 }
 
@@ -1079,13 +1081,8 @@ void ExpectChangesRefused(const Layout &l, const std::string &at) {
   erofs(BackingRenameat2(DirFd::Cwd(), absl::StrCat(l.cached, "/f"),
                          DirFd::Cwd(), at, kRenameExchange),
         "a rename exchanging it");
-  constexpr std::string_view kValue = "v";
-  erofs(BackingSetxattr(
-            at, "user.dcfs",
-            std::span(reinterpret_cast<const uint8_t *>(kValue.data()),
-                      kValue.size()),
-            0),
-        "a setxattr of it");
+  constexpr std::array<uint8_t, 1> kValue = {'v'};
+  erofs(BackingSetxattr(at, "user.dcfs", kValue, 0), "a setxattr of it");
   erofs(BackingRemovexattr(at, "user.dcfs"), "a removexattr of it");
   erofs(BackingOpenat(DirFd::Cwd(), at, O_TMPFILE | O_WRONLY, kOwnerOnly)
             .status(),

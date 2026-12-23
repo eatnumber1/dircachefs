@@ -23,12 +23,14 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,6 +48,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -76,9 +79,9 @@ constexpr uint32_t kMaxHandleBytes = 128;
 // A file handle of at most kMaxHandleBytes bytes.
 struct Handle {
   Handle() { get().handle_bytes = kMaxHandleBytes; }
-  file_handle &get() { return *reinterpret_cast<file_handle *>(buf.data()); }
+  file_handle &get() { return *reinterpret_cast<file_handle *>(&buf.front()); }
   const file_handle &get() const {
-    return *reinterpret_cast<const file_handle *>(buf.data());
+    return *reinterpret_cast<const file_handle *>(&buf.front());
   }
   alignas(file_handle)
       std::array<unsigned char, sizeof(file_handle) + kMaxHandleBytes> buf = {};
@@ -93,9 +96,9 @@ Handle FuseHandle(const SubvolumeIdentity &identity) {
   std::array<uint32_t, kFuseHandleBytes / sizeof(uint32_t)> words = {
       static_cast<uint32_t>(identity.nodeid >> (CHAR_BIT * sizeof(uint32_t))),
       static_cast<uint32_t>(identity.nodeid), identity.generation};
-  std::copy_n(reinterpret_cast<const unsigned char *>(words.data()),
-              sizeof(words),
-              handle.buf.begin() + offsetof(file_handle, f_handle));
+  std::ranges::copy(
+      std::bit_cast<std::array<unsigned char, sizeof(words)>>(words),
+      std::span(handle.buf).subspan(offsetof(file_handle, f_handle)).begin());
   return handle;
 }
 
@@ -118,9 +121,14 @@ absl::StatusOr<SubvolumeIdentity> FuseIdentityOf(std::string_view path) {
         path, ": handle type ", handle.get().handle_type, " of ",
         handle.get().handle_bytes, " bytes, not FUSE's nodeid and generation"));
   }
-  std::array<uint32_t, kFuseHandleBytes / sizeof(uint32_t)> words = {};
-  std::copy_n(handle.buf.begin() + offsetof(file_handle, f_handle),
-              sizeof(words), reinterpret_cast<unsigned char *>(words.data()));
+  std::array<unsigned char, kFuseHandleBytes> raw = {};
+  std::ranges::copy(
+      std::span(handle.buf)
+          .subspan(offsetof(file_handle, f_handle), kFuseHandleBytes),
+      raw.begin());
+  auto words =
+      std::bit_cast<std::array<uint32_t, kFuseHandleBytes / sizeof(uint32_t)>>(
+          raw);
   return SubvolumeIdentity{
       .nodeid =
           (uint64_t{words[0]} << (CHAR_BIT * sizeof(uint32_t))) | words[1],
@@ -187,6 +195,31 @@ absl::Status MakeSnapshot(std::string_view source, std::string_view dir,
       .status();
 }
 
+// Adds the name and inode of each record of `records` (what getdents64(2)
+// wrote), except "." and "..": an error if a record is cut short or its
+// length is wrong.
+absl::Status AddInos(std::span<const char> records,
+                     absl::flat_hash_map<std::string, uint64_t> &inos) {
+  constexpr size_t kInoAt = offsetof(syscalls::linux_dirent64, d_ino);
+  constexpr size_t kReclenAt = offsetof(syscalls::linux_dirent64, d_reclen);
+  constexpr size_t kNameAt = offsetof(syscalls::linux_dirent64, d_name);
+  while (!records.empty()) {
+    size_t reclen = records.size() > kNameAt
+                        ? Load<uint16_t>(records.subspan(kReclenAt))
+                        : 0;
+    if (reclen <= kNameAt || reclen > records.size()) {
+      return absl::InternalError("a getdents64 record of a wrong length");
+    }
+    std::span<const char> field = records.subspan(kNameAt, reclen - kNameAt);
+    std::string_view name(field.begin(), std::ranges::find(field, '\0'));
+    if (name != "." && name != "..") {
+      inos[name] = Load<uint64_t>(records.subspan(kInoAt));
+    }
+    records = records.subspan(reclen);
+  }
+  return absl::OkStatus();
+}
+
 // Each name in the directory `path` with the d_ino getdents64(2) gives it.
 absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> DirentInos(
     std::string_view path) {
@@ -200,13 +233,8 @@ absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> DirentInos(
   while (true) {
     ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(fd, buf.data(), buf.size()));
     if (n == 0) return inos;
-    for (ssize_t pos = 0; pos < n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
-      pos += entry->d_reclen;
-      std::string_view name(entry->d_name);
-      if (name != "." && name != "..") inos[name] = entry->d_ino;
-    }
+    RETURN_IF_ERROR(AddInos(
+        std::span<const char>(buf).first(static_cast<size_t>(n)), inos));
   }
 }
 

@@ -17,8 +17,8 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <ctime>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,6 +29,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -325,10 +326,9 @@ TEST_F(BackingCallsFactsTest, FusePassthroughRegistersRegularFilesOnly) {
   ASSERT_OK_AND_ASSIGN(size_t read_size,
                        BackingRead(device, request.data(), request.size()));
   ASSERT_GE(read_size, sizeof(fuse_in_header) + sizeof(fuse_init_in));
-  fuse_in_header header = {};
-  fuse_init_in in = {};
-  std::memcpy(&header, request.data(), sizeof header);
-  std::memcpy(&in, request.data() + sizeof header, sizeof in);
+  std::span<const char> bytes(request);
+  auto header = Load<fuse_in_header>(bytes);
+  auto in = Load<fuse_init_in>(bytes.subspan(sizeof header));
   ASSERT_EQ(header.opcode, static_cast<uint32_t>(FUSE_INIT));
   ASSERT_NE(in.flags & FUSE_INIT_EXT, 0u);
   ASSERT_NE(

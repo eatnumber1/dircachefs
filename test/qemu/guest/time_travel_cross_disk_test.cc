@@ -10,10 +10,10 @@
 // the write's event already in the ring.)
 #include <fcntl.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -29,6 +29,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/syscalls_extra.h"
@@ -95,14 +96,15 @@ TEST(TimeTravelCrossDiskTest, TheCompletionOrderFollowsTheRuleAcrossDisks) {
                        syscalls::open(kSecondDisk, O_RDWR | O_DIRECT));
   std::unique_ptr<std::byte, FreeDeleter> buffer(
       static_cast<std::byte *>(std::aligned_alloc(kAlignment, kRequestBytes)));
-  std::memset(buffer.get(), 0, kRequestBytes);
+  std::ranges::fill(SpanOf(buffer.get(), kRequestBytes), std::byte{0});
   ASSERT_OK_AND_ASSIGN(std::uint64_t context, IoSetup(kRequests));
-  ASSERT_THAT(IoSubmitWrite(context, first, {buffer.get(), kRequestBytes}, 0,
-                            kFirstDiskTag),
+  ASSERT_THAT(IoSubmitWrite(context, first, SpanOf(buffer.get(), kRequestBytes),
+                            0, kFirstDiskTag),
               IsOk());
-  ASSERT_THAT(IoSubmitWrite(context, second, {buffer.get(), kRequestBytes}, 0,
-                            kSecondDiskTag),
-              IsOk());
+  ASSERT_THAT(
+      IoSubmitWrite(context, second, SpanOf(buffer.get(), kRequestBytes), 0,
+                    kSecondDiskTag),
+      IsOk());
   ASSERT_OK_AND_ASSIGN(std::vector<IoEvent> events,
                        IoGetevents(context, kRequests, kRequests));
   ASSERT_THAT(IoDestroy(context), IsOk());
@@ -119,8 +121,8 @@ TEST(TimeTravelCrossDiskTest, TheCompletionOrderFollowsTheRuleAcrossDisks) {
 
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
-  for (int index = 1; index < argc; ++index) {
-    std::string_view argument = argv[index];
+  for (std::string_view argument :
+       dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1)) {
     if (argument == "--time-travel") dcfs::built_for_time_travel = true;
     if (argument == "--second-first") dcfs::second_first = true;
   }

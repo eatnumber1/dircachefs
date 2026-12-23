@@ -3,23 +3,26 @@
 
 #include <elf.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <span>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/span_of.h"
 
 namespace dcfs {
 
 absl::StatusOr<bool> HasInterpreter(std::string_view elf) {
-  Elf64_Ehdr header;
-  if (elf.size() < sizeof(header)) {
+  if (elf.size() < sizeof(Elf64_Ehdr)) {
     return absl::InvalidArgumentError("shorter than an ELF header");
   }
-  std::memcpy(&header, elf.data(), sizeof(header));
-  if (std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
+  std::span<const char> bytes(elf);
+  Elf64_Ehdr header = Load<Elf64_Ehdr>(bytes);
+  if (!std::ranges::equal(std::span(header.e_ident).first(SELFMAG),
+                          std::string_view(ELFMAG)) ||
       header.e_ident[EI_CLASS] != ELFCLASS64 ||
       header.e_phentsize != sizeof(Elf64_Phdr)) {
     return absl::InvalidArgumentError("not an ELF64 file");
@@ -31,9 +34,8 @@ absl::StatusOr<bool> HasInterpreter(std::string_view elf) {
     return absl::InvalidArgumentError("program headers past the file's end");
   }
   for (size_t i = 0; i < header.e_phnum; ++i) {
-    Elf64_Phdr program;
-    std::memcpy(&program, elf.data() + header.e_phoff + (i * sizeof(program)),
-                sizeof(program));
+    Elf64_Phdr program = Load<Elf64_Phdr>(
+        bytes.subspan(header.e_phoff + (i * sizeof(Elf64_Phdr))));
     if (program.p_type == PT_INTERP) return true;
   }
   return false;

@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -16,6 +17,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "test/qemu/guest/guest.h"
 
@@ -36,8 +38,9 @@ AlignedBuffer MakeAlignedBuffer(size_t size) {
   size_t allocation = (size + kPage - 1) / kPage * kPage;
   AlignedBuffer buf(static_cast<char *>(std::aligned_alloc(kPage, allocation)),
                     &std::free);
+  std::span<char> bytes = SpanOf(buf.get(), size);
   for (size_t i = 0; i < size; ++i) {
-    buf[i] = static_cast<char>('a' + (i % kLetters));
+    bytes[i] = static_cast<char>('a' + (i % kLetters));
   }
   return buf;
 }

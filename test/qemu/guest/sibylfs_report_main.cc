@@ -9,12 +9,15 @@
 // EXPECTED (the file; a missing one names none). Exit status: see
 // SibylfsExitStatus; 3 is also a wrong command line. Plain stdio: this runs
 // in every guest image, so it links nothing it can do without.
+#include <cstddef>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "dcfs/span_of.h"
 #include "test/qemu/guest/sibylfs_report.h"
 #include "test/qemu/guest/sibylfs_report_files.h"
 
@@ -61,7 +64,8 @@ int Report(const std::vector<std::string_view> &args) {
 }  // namespace
 
 int main(int argc, char *argv[]) {
-  std::vector<std::string_view> args(argv, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   if (args.size() == kListedArgc && args[1] == "listed") {
     return Listed(args[2]);
   }

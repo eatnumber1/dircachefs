@@ -34,6 +34,7 @@
 #include <cstdint>
 #include <ctime>
 #include <future>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -51,6 +52,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -111,10 +113,10 @@ class Handle {
   }
 
   file_handle &get() {
-    return *reinterpret_cast<file_handle *>(buffer_.data());
+    return *reinterpret_cast<file_handle *>(&buffer_.front());
   }
   const file_handle &get() const {
-    return *reinterpret_cast<const file_handle *>(buffer_.data());
+    return *reinterpret_cast<const file_handle *>(&buffer_.front());
   }
   uint64_t objectid() const { return At<uint64_t>(kFidObjectid); }
   uint64_t root() const { return At<uint64_t>(kFidRootObjectid); }
@@ -126,13 +128,14 @@ class Handle {
   template <typename T>
   T At(size_t offset) const {
     std::array<unsigned char, sizeof(T)> bytes = {};
-    std::copy_n(buffer_.begin() + kBytesAt + offset, sizeof(T), bytes.begin());
+    std::ranges::copy(std::span(buffer_).subspan(kBytesAt + offset, sizeof(T)),
+                      bytes.begin());
     return std::bit_cast<T>(bytes);
   }
   template <typename T>
   void Put(size_t offset, T value) {
     auto bytes = std::bit_cast<std::array<unsigned char, sizeof(T)>>(value);
-    absl::c_copy(bytes, buffer_.begin() + kBytesAt + offset);
+    absl::c_copy(bytes, std::span(buffer_).subspan(kBytesAt + offset).begin());
   }
 
   alignas(file_handle)
@@ -213,6 +216,31 @@ absl::StatusOr<uint64_t> SubvolOf(DirFd dir, std::string_view path) {
   return stx.stx_subvol;
 }
 
+// Adds the name and inode of each record of `records` (what getdents64(2)
+// wrote), except "." and "..": an error if a record is cut short or its
+// length is wrong.
+absl::Status AddInos(std::span<const char> records,
+                     absl::flat_hash_map<std::string, uint64_t> &inos) {
+  constexpr size_t kInoAt = offsetof(syscalls::linux_dirent64, d_ino);
+  constexpr size_t kReclenAt = offsetof(syscalls::linux_dirent64, d_reclen);
+  constexpr size_t kNameAt = offsetof(syscalls::linux_dirent64, d_name);
+  while (!records.empty()) {
+    size_t reclen = records.size() > kNameAt
+                        ? Load<uint16_t>(records.subspan(kReclenAt))
+                        : 0;
+    if (reclen <= kNameAt || reclen > records.size()) {
+      return absl::InternalError("a getdents64 record of a wrong length");
+    }
+    std::span<const char> field = records.subspan(kNameAt, reclen - kNameAt);
+    std::string_view name(field.begin(), std::ranges::find(field, '\0'));
+    if (name != "." && name != "..") {
+      inos[name] = Load<uint64_t>(records.subspan(kInoAt));
+    }
+    records = records.subspan(reclen);
+  }
+  return absl::OkStatus();
+}
+
 // Each name in the directory `path` under `dir` (without "." and "..") with
 // the d_ino getdents64(2) gives it.
 absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> DirentInos(
@@ -227,13 +255,8 @@ absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> DirentInos(
   while (true) {
     ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(fd, buf.data(), buf.size()));
     if (n == 0) return inos;
-    for (ssize_t pos = 0; pos < n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
-      pos += entry->d_reclen;
-      std::string_view name(entry->d_name);
-      if (name != "." && name != "..") inos[name] = entry->d_ino;
-    }
+    RETURN_IF_ERROR(AddInos(
+        std::span<const char>(buf).first(static_cast<size_t>(n)), inos));
   }
 }
 

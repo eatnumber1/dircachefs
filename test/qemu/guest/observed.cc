@@ -5,7 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/span_of.h"
 
 namespace dcfs {
 namespace {
@@ -136,9 +137,7 @@ const Opcode *Find(uint32_t number) {
 
 // The u32 at `offset` of `bytes`, which has it.
 uint32_t U32At(std::string_view bytes, size_t offset) {
-  uint32_t value = 0;
-  std::memcpy(&value, bytes.data() + offset, sizeof(value));
-  return value;
+  return Load<uint32_t>(std::span<const char>(bytes).subspan(offset));
 }
 
 size_t CountNuls(std::string_view bytes) {
@@ -222,8 +221,7 @@ std::string StringsKey(const Opcode &opcode, std::string_view body) {
 
 std::string ShapeKey(std::string_view message) {
   if (message.size() < sizeof(fuse_in_header)) return "unclassified";
-  fuse_in_header header = {};
-  std::memcpy(&header, message.data(), sizeof(header));
+  fuse_in_header header = Load<fuse_in_header>(std::span<const char>(message));
   const Opcode *opcode = Find(header.opcode);
   std::string name = opcode != nullptr ? std::string(opcode->name())
                                        : absl::StrCat("OPCODE-", header.opcode);

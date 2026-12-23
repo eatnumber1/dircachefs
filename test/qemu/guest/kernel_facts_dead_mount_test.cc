@@ -16,6 +16,7 @@
 #include <sys/sysmacros.h>
 
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
@@ -39,6 +40,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -108,9 +110,7 @@ absl::Status SetFileCapability(std::string_view path) {
   vfs_cap_data capability = FileCapability();
   return BackingSetxattr(
       path, "security.capability",
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
-                               sizeof(capability)),
-      0);
+      std::bit_cast<std::array<uint8_t, sizeof(capability)>>(capability), 0);
 }
 
 // "cap" if `path` carries a capability, else the errno of reading it.
@@ -174,7 +174,7 @@ absl::StatusOr<FdInfo> ReadFdInfo(const FileDescriptor &fd) {
 // /proc/self/fd/N, the open file's own dentry), as bytes.
 absl::StatusOr<std::string> HandleOf(std::string_view path) {
   std::array<unsigned char, sizeof(file_handle) + kMaxHandleBytes> buffer = {};
-  auto *handle = reinterpret_cast<file_handle *>(buffer.data());
+  auto *handle = reinterpret_cast<file_handle *>(&buffer.front());
   handle->handle_bytes = kMaxHandleBytes;
   int mount_id = 0;
   RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), path, *handle, mount_id,
@@ -229,15 +229,16 @@ std::string Describe(const inotify_event &e,
 absl::StatusOr<std::vector<std::string>> Drain(
     const FileDescriptor &notify, const std::vector<std::string> &names) {
   std::vector<std::string> events;
-  alignas(inotify_event) char buf[kEventBuffer];
+  alignas(inotify_event) std::array<char, kEventBuffer> buf = {};
   for (;;) {
-    absl::StatusOr<size_t> n = BackingRead(notify, buf, sizeof(buf));
+    absl::StatusOr<size_t> n = BackingRead(notify, buf.data(), buf.size());
     if (!n.ok() && StatusToErrno(n.status()) == EAGAIN) return events;
     if (!n.ok()) return n.status();
-    for (size_t at = 0; at < *n;) {
-      const auto *e = reinterpret_cast<const inotify_event *>(buf + at);
-      events.push_back(Describe(*e, names));
-      at += sizeof(inotify_event) + e->len;
+    std::span<const char> pending = std::span<const char>(buf).first(*n);
+    while (!pending.empty()) {
+      auto e = Load<inotify_event>(pending);
+      events.push_back(Describe(e, names));
+      pending = pending.subspan(sizeof(inotify_event) + e.len);
     }
   }
 }

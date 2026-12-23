@@ -23,6 +23,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -61,7 +62,7 @@ TEST(TimeTravelCutTest, TheCutKeepsTheSecondUnflushedWriteAlone) {
                        syscalls::open(kFirstDisk, O_RDWR | O_DIRECT));
   std::unique_ptr<std::byte, FreeDeleter> buffer(
       static_cast<std::byte *>(std::aligned_alloc(kAlignment, kRequestBytes)));
-  std::span<std::byte> block(buffer.get(), kRequestBytes);
+  std::span<std::byte> block = SpanOf(buffer.get(), kRequestBytes);
   if (after_cut) {
     ASSERT_THAT(BackingPread(disk, block.data(), block.size(), 0),
                 IsOkAndHolds(kRequestBytes));

@@ -14,6 +14,7 @@
 #include <ctime>
 #include <initializer_list>
 #include <ostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +32,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/syscalls.h"
@@ -130,12 +132,8 @@ absl::StatusOr<std::vector<std::string>> Entries(std::string_view dir) {
     absl::StatusOr<int64_t> n = BackingGetdents64(*fd, buf.data(), buf.size());
     if (!n.ok()) return n.status();
     if (*n == 0) break;
-    for (int64_t pos = 0; pos < *n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
-      pos += entry->d_reclen;
-      names.emplace_back(entry->d_name);
-    }
+    ForEachDirentName(std::span<const char>(buf).first(static_cast<size_t>(*n)),
+                      [&](std::string_view name) { names.emplace_back(name); });
   }
   return names;
 }

@@ -8,15 +8,16 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <initializer_list>
 #include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -203,14 +204,13 @@ TEST(ShapeKeyTest, LessThanAHeaderIsUnclassified) {
 TEST(ShapeKeyTest, NoIdOwnerOrUniqueChangesTheKey) {
   std::string first = Message(FUSE_OPEN, Zeros(sizeof(fuse_open_in)));
   std::string second = first;
-  fuse_in_header header = {};
-  std::memcpy(&header, second.data(), sizeof(header));
+  fuse_in_header header = Load<fuse_in_header>(std::span<const char>(second));
   header.unique += kGrowth;
   header.nodeid += 1;
   header.uid = 0;
   header.gid = 0;
   header.pid = 1;
-  std::memcpy(second.data(), &header, sizeof(header));
+  Store(std::span<char>(second), header);
   EXPECT_EQ(ShapeKey(first), ShapeKey(second));
 }
 

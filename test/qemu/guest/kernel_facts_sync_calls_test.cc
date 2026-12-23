@@ -73,6 +73,7 @@
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (DCFS_IOC_SYNC's)
+#include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -348,7 +349,7 @@ class SyncCallsFactsTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(
         void *map, syscalls::mmap(nullptr, kLength, PROT_READ | PROT_WRITE,
                                   MAP_SHARED, mapped_, 0));
-    map_ = std::span<char>(static_cast<char *>(map), kLength);
+    map_ = SpanOf(static_cast<char *>(map), kLength);
     // The children that switch the disk have no copy of it: taking a copy
     // down waits for the pages' writeback (fs/fuse/file.c:fuse_vma_close),
     // and so for a stopped daemon.

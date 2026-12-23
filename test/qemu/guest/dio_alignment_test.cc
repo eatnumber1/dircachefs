@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,6 +37,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/proc_file.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -199,11 +201,13 @@ absl::StatusOr<Layout> WriteOps(const FileDescriptor &fd, size_t alignment) {
   }
   layout.last_op.assign(layout.length / kSectorBytes, -1);
   AlignedBuffer buf = MakeAlignedBuffer(longest);
+  std::span<char> bytes = SpanOf(buf.get(), longest);
   for (size_t index = 0; index < kOps.size(); ++index) {
     Placed placed = Place(kOps[index], alignment);
     for (size_t at = 0; at < placed.length; at += kSectorBytes) {
       size_t sector = (placed.offset + at) / kSectorBytes;
-      std::fill_n(buf.get() + at, kSectorBytes, Pattern(index, sector));
+      std::ranges::fill(bytes.subspan(at, kSectorBytes),
+                        Pattern(index, sector));
       layout.last_op[sector] = static_cast<int>(index);
     }
     ASSIGN_OR_RETURN(size_t put,
@@ -218,6 +222,7 @@ absl::StatusOr<Layout> WriteOps(const FileDescriptor &fd, size_t alignment) {
 // sector against the op that last wrote it.
 absl::Status VerifyOps(const FileDescriptor &fd, const Layout &layout) {
   AlignedBuffer buf = MakeAlignedBuffer(kMiB);
+  std::span<char> bytes = SpanOf(buf.get(), kMiB);
   for (size_t pos = 0; pos < layout.length; pos += kMiB) {
     size_t want_bytes = std::min(kMiB, layout.length - pos);
     ASSIGN_OR_RETURN(size_t got, BackingPread(fd, buf.get(), want_bytes,
@@ -227,7 +232,7 @@ absl::Status VerifyOps(const FileDescriptor &fd, const Layout &layout) {
       size_t sector = (pos + at) / kSectorBytes;
       int op = layout.last_op[sector];
       char want = op < 0 ? '\0' : Pattern(static_cast<size_t>(op), sector);
-      if (buf.get()[at] != want || buf.get()[at + kSectorBytes - 1] != want) {
+      if (bytes[at] != want || bytes[at + kSectorBytes - 1] != want) {
         return absl::DataLossError(
             absl::StrCat("read back differs at ", pos + at));
       }

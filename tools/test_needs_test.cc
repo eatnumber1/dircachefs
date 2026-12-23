@@ -348,7 +348,9 @@ const std::vector<SwitchGroup> &SwitchGroups() {
            {.name = "the count of online CPUs",
             .words = {"_SC_NPROCESSORS_ONLN"}},
            {.name = "a thread pinned to a chosen CPU",
-            .words = {"CPU_SET(cpu,"}}}}};
+            .words = {"CPU_SET(cpu,"}},
+           {.name = "a thread pinned to a chosen CPU",
+            .words = {"PinToCpu("}}}}};
   return *kGroups;
 }
 
@@ -1738,6 +1740,21 @@ TEST_F(FixtureTest, WritingACpusOnlineFileNeedsASecondCpu) {
     EXPECT_THAT(Check({guest}, {{"a.sh", absl::StrCat(line, "\n")}},
                       "//t:a_test | cpus_faster | x\n"),
                 IsEmpty());
+  }
+}
+
+TEST_F(FixtureTest, PinningAThreadToAChosenCpuNeedsASecondCpu) {
+  Guest guest;
+  guest.cpus = 2;
+  guest.trace = true;
+  guest.trace_source = "a.cc";
+  for (std::string_view line :
+       {"CPU_SET(cpu, &mask);", "RETURN_IF_ERROR(PinToCpu(cpu));"}) {
+    SCOPED_TRACE(line);
+    EXPECT_THAT(Check({guest}, {{"a.cc", absl::StrCat(line, "\n")}},
+                      "//t:a_test | cpus_faster | x\n"),
+                ::testing::Contains(::testing::HasSubstr(
+                    "//t:a_test lacks need second_cpu: t/a.cc:1")));
   }
 }
 

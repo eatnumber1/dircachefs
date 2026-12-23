@@ -330,11 +330,8 @@ absl::Status Workload() {
   }
   // xattrs, which dcfs makes on a /proc/self/fd magic link where the
   // backing object is held by an O_PATH descriptor (the rule's item 5).
-  std::string value = "v";
-  RETURN_IF_ERROR(BackingSetxattr(
-      Mnt("new/f"), "user.dcfs",
-      std::span(reinterpret_cast<const uint8_t *>(value.data()), value.size()),
-      0));
+  std::array<uint8_t, 1> value = {'v'};
+  RETURN_IF_ERROR(BackingSetxattr(Mnt("new/f"), "user.dcfs", value, 0));
   constexpr size_t kXattrBuffer = 64;  // "v" and the one name set
   char buf[kXattrBuffer];
   RETURN_IF_ERROR(

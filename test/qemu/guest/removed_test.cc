@@ -97,8 +97,8 @@ std::array<struct timespec, 2> MutateTimes() {
           absl::ToTimespec(absl::FromUnixNanos(kSecondNanos))};
 }
 
-std::span<const uint8_t> Bytes(std::string_view text) {
-  return {reinterpret_cast<const uint8_t *>(text.data()), text.size()};
+std::vector<uint8_t> Bytes(std::string_view text) {
+  return {text.begin(), text.end()};
 }
 
 absl::Status Rmdir(const std::string &path) {

@@ -10,10 +10,10 @@
 // passes `--time-travel`.
 #include <fcntl.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -29,6 +29,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/syscalls_extra.h"
@@ -94,14 +95,14 @@ TEST(TimeTravelScheduleTest, TheCompletionOrderFollowsTheSchedule) {
       static_cast<std::byte *>(std::aligned_alloc(kAlignment, kRequestBytes)));
   std::unique_ptr<std::byte, FreeDeleter> read_buffer(
       static_cast<std::byte *>(std::aligned_alloc(kAlignment, kRequestBytes)));
-  std::memset(write_buffer.get(), 0, kRequestBytes);
+  std::ranges::fill(SpanOf(write_buffer.get(), kRequestBytes), std::byte{0});
   ASSERT_OK_AND_ASSIGN(std::uint64_t context, IoSetup(kRequests));
   auto submit_write = [&] {
-    return IoSubmitWrite(context, disk, {write_buffer.get(), kRequestBytes}, 0,
-                         kWriteTag);
+    return IoSubmitWrite(
+        context, disk, SpanOf(write_buffer.get(), kRequestBytes), 0, kWriteTag);
   };
   auto submit_read = [&] {
-    return IoSubmitRead(context, disk, {read_buffer.get(), kRequestBytes},
+    return IoSubmitRead(context, disk, SpanOf(read_buffer.get(), kRequestBytes),
                         kRequestBytes, kReadTag);
   };
   if (write_submitted_first) {
@@ -132,8 +133,8 @@ TEST(TimeTravelScheduleTest, TheCompletionOrderFollowsTheSchedule) {
 
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
-  for (int index = 1; index < argc; ++index) {
-    std::string_view argument = argv[index];
+  for (std::string_view argument :
+       dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1)) {
     if (argument == "--time-travel") dcfs::built_for_time_travel = true;
     if (argument == "--submit=write-first") {
       dcfs::write_submitted_first = true;

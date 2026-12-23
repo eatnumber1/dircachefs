@@ -10,7 +10,6 @@
 #include "test/qemu/guest/flight_recorder.h"
 
 #include <fcntl.h>
-#include <sched.h>
 
 #include <cstdint>
 #include <string>
@@ -25,12 +24,12 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/deadlock.h"
 #include "test/qemu/guest/mem_sampler.h"
+#include "test/qemu/guest/pin_to_cpu.h"
 #include "test/qemu/guest/tracefs.h"
 
 namespace dcfs {
@@ -39,10 +38,7 @@ namespace {
 using ::absl_testing::IsOk;
 
 absl::Status WriteMarkers(int cpu) {
-  cpu_set_t mask;
-  CPU_ZERO(&mask);
-  CPU_SET(cpu, &mask);
-  RETURN_IF_ERROR(syscalls::sched_setaffinity(0, mask));
+  RETURN_IF_ERROR(PinToCpu(cpu));
   ASSIGN_OR_RETURN(
       FileDescriptor marker,
       BackingOpenat(DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY));

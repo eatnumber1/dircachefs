@@ -27,7 +27,9 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,6 +45,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -346,11 +349,15 @@ int Stop() {
 }  // namespace dcfs
 
 int main(int argc, char **argv) {
-  std::string_view command = argc >= 2 ? argv[1] : "";
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::string_view command = args.size() >= 2 ? args[1] : "";
   // testutil waitexit, on each pid's pidfd, for guest/init in the guests
   // that have no testutil.
-  if (command == "waitexit") return cmd_waitexit(argv + 2, argc - 2);
-  if (argc != 2) command = "";
+  if (command == "waitexit") {
+    std::span<char *> pids = args.subspan(2);
+    return cmd_waitexit(pids.data(), static_cast<int>(pids.size()));
+  }
+  if (args.size() != 2) command = "";
   if (command == "start") return dcfs::Start();
   if (command == "stop") return dcfs::Stop();
   if (command == "flush") return dcfs::Flush();

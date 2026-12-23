@@ -8,17 +8,17 @@
 // descriptor without a reader answers the write error.
 
 #include <fcntl.h>
-#include <sched.h>
 // include-cleaner looks for sigaction and SIGPIPE in <signal.h>, not
 // <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header
 #include <signal.h>
 #include <sys/socket.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,15 +36,16 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/flight_stream.h"
 #include "test/qemu/guest/flight_reader.h"
+#include "test/qemu/guest/pin_to_cpu.h"
 #include "test/qemu/guest/tracefs.h"
 
 namespace dcfs {
@@ -108,15 +109,13 @@ constexpr size_t kFrameKindOffset = kFrameLengthOffset + sizeof(uint16_t);
 constexpr size_t kFrameHeaderBytes = kFrameKindOffset + sizeof(uint32_t);
 
 uint16_t U16At(std::string_view bytes, size_t at) {
-  uint16_t value = 0;
-  std::memcpy(&value, bytes.data() + at, sizeof(value));  // little-endian host
-  return value;
+  return Load<uint16_t>(
+      std::span<const char>(bytes).subspan(at));  // little-endian host
 }
 
 uint32_t U32At(std::string_view bytes, size_t at) {
-  uint32_t value = 0;
-  std::memcpy(&value, bytes.data() + at, sizeof(value));  // little-endian host
-  return value;
+  return Load<uint32_t>(
+      std::span<const char>(bytes).subspan(at));  // little-endian host
 }
 
 absl::StatusOr<std::string_view> ExtractMarkerText(std::string_view payload) {
@@ -169,10 +168,7 @@ absl::Status StartInstance() {
 
 // Writes `count` markers to trace_marker pinned to `cpu`.
 absl::Status WriteMarkers(int cpu, int count) {
-  cpu_set_t mask;
-  CPU_ZERO(&mask);
-  CPU_SET(cpu, &mask);
-  RETURN_IF_ERROR(syscalls::sched_setaffinity(0, mask));
+  RETURN_IF_ERROR(PinToCpu(cpu));
 
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
@@ -265,8 +261,8 @@ TEST(FlightReaderTest, DrainsEveryCpuIntoExactlyTheMarkersInCounterOrder) {
   EXPECT_FALSE(stream.cut);
   EXPECT_EQ(stream.missed_events, 0u);
   ASSERT_EQ(stream.events.size(), static_cast<size_t>(kCpus * kMarkersPerCpu));
-  int next_seq[kCpus] = {};
-  uint64_t prev_ts[kCpus] = {};
+  std::array<int, kCpus> next_seq = {};
+  std::array<uint64_t, kCpus> prev_ts = {};
   for (const FlightFrameEvent &event : stream.events) {
     ASSERT_OK_AND_ASSIGN(std::string_view text,
                          ExtractMarkerText(event.payload));
@@ -275,12 +271,13 @@ TEST(FlightReaderTest, DrainsEveryCpuIntoExactlyTheMarkersInCounterOrder) {
     EXPECT_EQ(text,
               absl::StrFormat("flight-cpu%d-%06d", marker.cpu, marker.seq));
     EXPECT_EQ(marker.cpu, event.cpu);
-    EXPECT_EQ(marker.seq, next_seq[marker.cpu]);
-    ++next_seq[marker.cpu];
+    auto cpu = static_cast<size_t>(marker.cpu);
+    EXPECT_EQ(marker.seq, next_seq[cpu]);
+    ++next_seq[cpu];
     if (marker.seq > 0) {
-      EXPECT_GT(event.timestamp, prev_ts[marker.cpu]);
+      EXPECT_GT(event.timestamp, prev_ts[cpu]);
     }
-    prev_ts[marker.cpu] = event.timestamp;
+    prev_ts[cpu] = event.timestamp;
   }
   for (int seq : next_seq) {
     EXPECT_EQ(seq, kMarkersPerCpu);

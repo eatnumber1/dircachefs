@@ -19,7 +19,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <deque>
 #include <future>
 #include <memory>
@@ -43,6 +42,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_wire.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
@@ -266,7 +266,7 @@ class RawFuse {
     for (size_t i = from; i < log_.size(); ++i) {
       const std::string &message = log_[i];
       absl::StatusOr<DecodedRequest> decoded =
-          DecodeDeviceMessage(std::span(message.data(), message.size()), state);
+          DecodeDeviceMessage(std::span<const char>(message), state);
       if (!decoded.ok()) {
         ADD_FAILURE() << decoded.status();
         continue;
@@ -363,9 +363,8 @@ class RawFuse {
 
   void Answer(const std::string &message) {
     absl::StatusOr<DecodedRequest> decoded =
-        DecodeDeviceMessage(std::span(message.data(), message.size()), state_);
-    fuse_in_header header = {};
-    std::memcpy(&header, message.data(), sizeof(header));
+        DecodeDeviceMessage(std::span<const char>(message), state_);
+    auto header = Load<fuse_in_header>(std::span<const char>(message));
     if (!decoded.ok()) {
       ADD_FAILURE() << "undecodable request: " << decoded.status();
       Fail(header.unique, EIO);

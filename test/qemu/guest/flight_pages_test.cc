@@ -5,8 +5,8 @@
 // several 4096-byte pages. The test decodes the pages with DecodeFlightPage and
 // verifies event ordering, completeness, and loss counters.
 #include <fcntl.h>
-#include <sched.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -31,12 +31,12 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/flight_decoder.h"
+#include "test/qemu/guest/pin_to_cpu.h"
 #include "test/qemu/guest/tracefs.h"
 
 namespace dcfs {
@@ -138,10 +138,7 @@ absl::StatusOr<int64_t> ParseStat(std::string_view stats,
 }
 
 absl::Status WriteMarkers(int cpu, int count) {
-  cpu_set_t mask;
-  CPU_ZERO(&mask);
-  CPU_SET(cpu, &mask);
-  RETURN_IF_ERROR(syscalls::sched_setaffinity(0, mask));
+  RETURN_IF_ERROR(PinToCpu(cpu));
 
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
@@ -258,8 +255,8 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
     return a.timestamp < b.timestamp;
   });
 
-  int next_seq[kCpus] = {};
-  uint64_t prev_ts[kCpus] = {};
+  std::array<int, kCpus> next_seq = {};
+  std::array<uint64_t, kCpus> prev_ts = {};
   for (const auto &ev : merged) {
     EXPECT_EQ(ev.seq, next_seq[ev.cpu]);
     next_seq[ev.cpu]++;

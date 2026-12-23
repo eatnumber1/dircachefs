@@ -67,10 +67,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <ctime>
 #include <future>
 #include <limits>
@@ -112,6 +112,7 @@
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/proc_status.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_flock.h"
@@ -199,7 +200,7 @@ absl::StatusOr<std::vector<std::string>> DirectIoSession(
   constexpr size_t kUnalignedBytes = 100;
   AlignedBuffer out = MakeAlignedBuffer(2 * kPage);
   AlignedBuffer in = MakeAlignedBuffer(2 * kPage);
-  std::memset(in.get(), 0, 2 * kPage);
+  std::ranges::fill(SpanOf(in.get(), 2 * kPage), 0);
   std::vector<std::string> steps;
   steps.push_back(
       absl::StrCat("pwrite 8192 at 0: ",
@@ -208,15 +209,16 @@ absl::StatusOr<std::vector<std::string>> DirectIoSession(
       "pread 8192 at 0: ", Outcome(BackingPread(fd, in.get(), 2 * kPage, 0))));
   steps.push_back(
       absl::StrCat("read back equals written: ",
-                   YesNo(std::memcmp(in.get(), out.get(), 2 * kPage) == 0)));
+                   YesNo(std::ranges::equal(SpanOf(in.get(), 2 * kPage),
+                                            SpanOf(out.get(), 2 * kPage)))));
   steps.push_back(absl::StrCat(
       "pwrite 4096 at 1: ", Outcome(BackingPwrite(fd, out.get(), kPage, 1))));
   steps.push_back(
       absl::StrCat("pwrite 100 at 0: ",
                    Outcome(BackingPwrite(fd, out.get(), kUnalignedBytes, 0))));
-  steps.push_back(
-      absl::StrCat("pwrite 4096 from an unaligned buffer at 0: ",
-                   Outcome(BackingPwrite(fd, out.get() + 1, kPage, 0))));
+  steps.push_back(absl::StrCat(
+      "pwrite 4096 from an unaligned buffer at 0: ",
+      Outcome(BackingPwrite(fd, &SpanOf(out.get(), 2 * kPage)[1], kPage, 0))));
   steps.push_back(
       absl::StrCat("pread 100 at 0: ",
                    Outcome(BackingPread(fd, in.get(), kUnalignedBytes, 0))));
@@ -420,19 +422,25 @@ class Notifier {
   absl::StatusOr<std::vector<Event>> Drain() {
     std::vector<Event> events;
     // chosen: a page of events. inotify(7) needs room for one event only.
-    alignas(inotify_event) char buf[kPage];
+    alignas(inotify_event) std::array<char, kPage> buf = {};
     for (;;) {
-      absl::StatusOr<size_t> n = BackingRead(fd_, buf, sizeof(buf));
+      absl::StatusOr<size_t> n = BackingRead(fd_, buf.data(), buf.size());
       if (!n.ok()) {
         if (StatusToErrno(n.status()) == EAGAIN) return events;
         return n.status();
       }
-      for (size_t at = 0; at < *n;) {
-        const auto *e = reinterpret_cast<const inotify_event *>(buf + at);
-        events.push_back({.mask = e->mask,
-                          .cookie = e->cookie,
-                          .name = e->len != 0 ? e->name : ""});
-        at += sizeof(inotify_event) + e->len;
+      std::span<const char> pending = std::span<const char>(buf).first(*n);
+      while (!pending.empty()) {
+        auto e = Load<inotify_event>(pending);
+        std::span<const char> name =
+            pending.subspan(sizeof(inotify_event), e.len);
+        events.push_back(
+            {.mask = e.mask,
+             .cookie = e.cookie,
+             .name = e.len != 0 ? std::string(name.begin(),
+                                              std::ranges::find(name, '\0'))
+                                : ""});
+        pending = pending.subspan(sizeof(inotify_event) + e.len);
       }
     }
   }
@@ -1114,9 +1122,7 @@ absl::Status SetFileCapability(std::string_view path) {
   vfs_cap_data capability = FileCapability();
   return BackingSetxattr(
       path, "security.capability",
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
-                               sizeof(capability)),
-      0);
+      std::bit_cast<std::array<uint8_t, sizeof(capability)>>(capability), 0);
 }
 
 // "cap" if `path` carries FileCapability(), else the errno of reading it.
@@ -1126,7 +1132,11 @@ std::string Capability(std::string_view path) {
   absl::StatusOr<size_t> n =
       BackingGetxattr(path, "security.capability", &got, sizeof(got));
   if (!n.ok()) return Result(n.status());
-  if (*n == sizeof(want) && std::memcmp(&got, &want, *n) == 0) return "cap";
+  if (*n == sizeof(want) &&
+      std::bit_cast<std::array<char, sizeof(want)>>(got) ==
+          std::bit_cast<std::array<char, sizeof(want)>>(want)) {
+    return "cap";
+  }
   return "another capability";
 }
 
@@ -1388,9 +1398,7 @@ TEST(SetidFactsTest, AChmodOfTheSetidBitsAloneLeavesTheAccessAclAsItWas) {
                    .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)}}};
   ASSERT_THAT(
       BackingSetxattr(path, "system.posix_acl_access",
-                      std::span<const uint8_t>(
-                          reinterpret_cast<const uint8_t *>(&acl), sizeof(acl)),
-                      0),
+                      std::bit_cast<std::array<uint8_t, sizeof(acl)>>(acl), 0),
       IsOk());
   auto read_acl = [&]() -> absl::StatusOr<std::string> {
     // chosen: room for the ACL; getxattr(2) fails with ERANGE on a smaller
@@ -1427,11 +1435,9 @@ absl::Status SetMinimalAcl(std::string_view path) {
       .entries = {{.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_GROUP_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_OTHER, .e_perm = kReadWrite, .e_id = kNoId}}};
-  return BackingSetxattr(
-      path, "system.posix_acl_access",
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&acl),
-                               sizeof(acl)),
-      0);
+  return BackingSetxattr(path, "system.posix_acl_access",
+                         std::bit_cast<std::array<uint8_t, sizeof(acl)>>(acl),
+                         0);
 }
 
 // Setting an access ACL clears setgid as a chmod does, by
@@ -2354,11 +2360,10 @@ TEST(FuseDeviceFactsTest, AKilledCallersUnreadRequestLeavesTheDevice) {
   ASSERT_OK_AND_ASSIGN(size_t n,
                        BackingRead(device, buffer.data(), buffer.size()));
   ASSERT_GE(n, sizeof(fuse_in_header) + sizeof(fuse_init_in));
-  fuse_in_header init = {};
-  std::memcpy(&init, buffer.data(), sizeof(init));
+  std::span<const char> bytes(buffer);
+  auto init = Load<fuse_in_header>(bytes);
   ASSERT_EQ(init.opcode, FUSE_INIT);
-  fuse_init_in init_in = {};
-  std::memcpy(&init_in, buffer.data() + sizeof(init), sizeof(init_in));
+  auto init_in = Load<fuse_init_in>(bytes.subspan(sizeof(init)));
   struct {
     fuse_out_header header;
     fuse_init_out out;
@@ -2674,11 +2679,10 @@ class RecordingFuseServer {
   static std::string ShutdownRecord(const fuse_in_header &header,
                                     const fuse_ioctl_in &in) {
     std::string flag;
-    uint32_t value = 0;
+    std::array<char, sizeof(uint32_t)> raw = {};
     absl::StatusOr<size_t> n = syscalls::process_vm_readv(
-        static_cast<pid_t>(header.pid),
-        std::span<char>(reinterpret_cast<char *>(&value), sizeof(value)),
-        in.arg);
+        static_cast<pid_t>(header.pid), std::span<char>(raw), in.arg);
+    auto value = std::bit_cast<uint32_t>(raw);
     if (!n.ok()) {
       flag = ErrnoToErrorName(StatusToErrno(n.status()));
     } else if (*n != sizeof(value)) {
@@ -2757,19 +2761,20 @@ class RecordingFuseServer {
         Record(absl::StrCat("a request of ", *n, " bytes"));
         return;
       }
-      fuse_in_header header = {};
-      std::memcpy(&header, buffer.data(), sizeof(header));
-      Answer(header, std::span<const char>(buffer.data() + sizeof(header),
-                                           *n - sizeof(header)));
+      std::span<const char> bytes(buffer);
+      Answer(
+          Load<fuse_in_header>(bytes),
+          bytes.subspan(sizeof(fuse_in_header), *n - sizeof(fuse_in_header)));
     }
   }
 
   // The request body `body` read as a `T` (zeroed past its end).
   template <typename T>
   static T BodyAs(std::span<const char> body) {
-    T value = {};
-    std::memcpy(&value, body.data(), std::min(sizeof(value), body.size()));
-    return value;
+    std::array<char, sizeof(T)> raw = {};
+    std::ranges::copy(body.first(std::min(sizeof(T), body.size())),
+                      raw.begin());
+    return std::bit_cast<T>(raw);
   }
 
   fuse_attr AttrOf(uint64_t node) const {
@@ -3451,11 +3456,9 @@ constexpr size_t kVmPageBytes = 4096;
 // "ok N" with the bytes read, or the errno's name, of a read of four bytes
 // at `address` in this process.
 std::string ReadFourAt(uint64_t address) {
-  uint32_t value = 0;
+  std::array<char, sizeof(uint32_t)> value = {};
   absl::StatusOr<size_t> n = syscalls::process_vm_readv(
-      syscalls::getpid(),
-      std::span<char>(reinterpret_cast<char *>(&value), sizeof(value)),
-      address);
+      syscalls::getpid(), std::span<char>(value), address);
   if (!n.ok()) return ErrnoToErrorName(StatusToErrno(n.status()));
   return absl::StrCat("ok ", *n);
 }
@@ -3480,14 +3483,15 @@ TEST(ProcessVmReadvFactsTest, AReadThatRunsOffTheReadableMemoryIsShort) {
       void *pages,
       syscalls::mmap(nullptr, 2 * kVmPageBytes, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS, FileDescriptor(), 0));
-  auto *first = static_cast<std::byte *>(pages);
-  ASSERT_THAT(syscalls::mmap(first + kVmPageBytes, kVmPageBytes, PROT_NONE,
+  std::span<std::byte> bytes =
+      SpanOf(static_cast<std::byte *>(pages), 2 * kVmPageBytes);
+  std::byte *second = &bytes[kVmPageBytes];
+  ASSERT_THAT(syscalls::mmap(second, kVmPageBytes, PROT_NONE,
                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
                              FileDescriptor(), 0)
                   .status(),
               IsOk());
-  EXPECT_EQ(ReadFourAt(reinterpret_cast<uint64_t>(first + kVmPageBytes - 2)),
-            "ok 2");
+  EXPECT_EQ(ReadFourAt(reinterpret_cast<uint64_t>(second) - 2), "ok 2");
   EXPECT_THAT(syscalls::munmap(pages, 2 * kVmPageBytes), IsOk());
 }
 
@@ -3495,10 +3499,9 @@ TEST(ProcessVmReadvFactsTest, NoSuchTaskIsEsrch) {
   // One above PID_MAX_LIMIT (include/linux/threads.h, 4 * 1024 * 1024 on
   // 64-bit, Linux v7.3-rc7): no task can have it.
   constexpr pid_t kNoTask = (4 * 1024 * 1024) + 1;
-  uint32_t value = 0;
+  std::array<char, sizeof(uint32_t)> value = {};
   absl::StatusOr<size_t> n = syscalls::process_vm_readv(
-      kNoTask, std::span<char>(reinterpret_cast<char *>(&value), sizeof(value)),
-      reinterpret_cast<uint64_t>(&value));
+      kNoTask, std::span<char>(value), reinterpret_cast<uint64_t>(&value));
   EXPECT_EQ(StatusToErrno(n.status()), ESRCH) << n.status();
 }
 

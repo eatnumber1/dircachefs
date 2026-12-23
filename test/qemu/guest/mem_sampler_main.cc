@@ -13,9 +13,11 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +33,7 @@
 #include "absl/time/clock.h"
 #include "dcfs/fd.h"
 #include "dcfs/fusectl.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "test/qemu/deadlock_verdict.h"
@@ -176,7 +179,8 @@ class Detector {
 }  // namespace
 
 int main(int argc, char *argv[]) {
-  std::vector<std::string_view> args(argv, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   dcfs::SamplerFlags flags = dcfs::ParseFlags(args);
   bool announce = flags.announce;
   if (argc != kArgcPlain + flags.count) {
@@ -184,8 +188,8 @@ int main(int argc, char *argv[]) {
                   "usage: mem_sampler [--announce] [--slow] OUT RAMDISKS\n");
     return kUsageStatus;
   }
-  std::string_view out = argv[argc - 2];
-  bool ramdisks = std::string_view(argv[argc - 1]) == "1";
+  std::string_view out = args[args.size() - 2];
+  bool ramdisks = args[args.size() - 1] == "1";
   dcfs::MemPeaks peaks;
   dcfs::Activity reported = dcfs::ReadActivity("/proc");
   double reported_at = 0;

@@ -39,8 +39,8 @@ constexpr size_t kOverExt4Value = 5000;
 constexpr size_t kAlphabet = 26;
 constexpr size_t kReadSlack = 1024;
 
-std::span<const uint8_t> Bytes(std::string_view text) {
-  return {reinterpret_cast<const uint8_t *>(text.data()), text.size()};
+std::vector<uint8_t> Bytes(std::string_view text) {
+  return {text.begin(), text.end()};
 }
 
 std::string Pattern(size_t len, char start) {

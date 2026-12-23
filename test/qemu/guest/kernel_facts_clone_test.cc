@@ -214,7 +214,7 @@ TEST_F(CloneFactsTest, TheCloneIsAnOPathDescriptor) {
   ASSERT_OK_AND_ASSIGN(int status_flags, syscalls::fcntl<F_GETFL>(clone));
   EXPECT_EQ(status_flags & O_PATH, O_PATH);
   std::array<unsigned char, sizeof(file_handle) + kMaxHandleBytes> buffer = {};
-  auto *handle = reinterpret_cast<file_handle *>(buffer.data());
+  auto *handle = reinterpret_cast<file_handle *>(&buffer.front());
   handle->handle_bytes = kMaxHandleBytes;
   int host_mount = 0;
   ASSERT_THAT(

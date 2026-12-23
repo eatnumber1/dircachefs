@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
@@ -180,11 +181,10 @@ TEST(DestroyWithOpenFileTest, ACapabilityAWriteAfterItRemovedIsNotServed) {
   ASSERT_THAT(WriteStringToFile(c, "content"), IsOk());
   vfs_cap_data capability = FileCapability();
   ASSERT_THAT(
-      BackingSetxattr(c, "security.capability",
-                      std::span<const uint8_t>(
-                          reinterpret_cast<const uint8_t *>(&capability),
-                          sizeof(capability)),
-                      0),
+      BackingSetxattr(
+          c, "security.capability",
+          std::bit_cast<std::array<uint8_t, sizeof(capability)>>(capability),
+          0),
       IsOk());
   MountSpec spec = {.source = src, .mountpoint = mnt, .cache_db = cache};
 
@@ -430,11 +430,10 @@ TEST(DeadWriterTest, TheCapabilityItsWriteRemovesIsNotServed) {
   ASSERT_THAT(WriteStringToFile(c, "content"), IsOk());
   vfs_cap_data capability = FileCapability();
   ASSERT_THAT(
-      BackingSetxattr(c, "security.capability",
-                      std::span<const uint8_t>(
-                          reinterpret_cast<const uint8_t *>(&capability),
-                          sizeof(capability)),
-                      0),
+      BackingSetxattr(
+          c, "security.capability",
+          std::bit_cast<std::array<uint8_t, sizeof(capability)>>(capability),
+          0),
       IsOk());
   MountSpec spec = {.source = src, .mountpoint = mnt, .cache_db = cache};
 
@@ -519,9 +518,7 @@ absl::Status SetCapability(std::string_view path) {
   vfs_cap_data capability = FileCapability();
   return BackingSetxattr(
       path, "security.capability",
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
-                               sizeof(capability)),
-      0);
+      std::bit_cast<std::array<uint8_t, sizeof(capability)>>(capability), 0);
 }
 
 // A dcfs over `src` with a writer of `src`/`name` that its stop (a SIGTERM,
