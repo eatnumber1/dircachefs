@@ -2244,6 +2244,7 @@ cc_library(
 # filesystem hands out. A target of its own, so the wraps affect nothing
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
+    ":span_of",
     "//dcfs/testonly:cache_rows",
     "//dcfs/testonly:wrapper_calls",
     ":backing",

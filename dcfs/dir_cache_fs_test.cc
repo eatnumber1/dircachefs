@@ -73,7 +73,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <ctime>
 #include <deque>
 #include <functional>
@@ -150,6 +149,7 @@
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/session_loop.h"
+#include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/subvolume.h"
@@ -429,8 +429,8 @@ FakePassthrough &Passthrough() {
 // failing with EBADF if `close_fails`. ioctl(2)'s return.
 int FakeBackingIoctl(FakePassthrough &fake, uint64_t request, const void *arg) {
   if (request == FUSE_DEV_IOC_BACKING_CLOSE) {
-    uint32_t backing_id = 0;
-    std::memcpy(&backing_id, arg, sizeof(backing_id));
+    auto backing_id = Load<uint32_t>(
+        SpanOf(static_cast<const char *>(arg), sizeof(uint32_t)));
     fake.closed.push_back(static_cast<int>(backing_id));
     if (fake.close_fails) {
       errno = EBADF;
@@ -461,13 +461,13 @@ struct FsIoctlProbe {
   uint32_t cmd = 0;
   int err = 0;
   size_t in_size = 0;
-  std::optional<std::string> answer;
+  std::optional<std::string> answer = std::nullopt;
   int calls = 0;
   uid_t fsuid = 0;
   bool cap_sys_admin = false;
   bool cap_sys_resource = false;
   struct stat object = {};
-  std::string in;
+  std::string in = {};
   // Whether the argument was a null pointer (F1442: a shutdown whose flag
   // the caller's memory did not give), whose bytes are then not read.
   bool arg_null = false;
@@ -674,6 +674,8 @@ extern "C" {
 // on.
 // The request is ioctl(2)'s unsigned long, which is uint64_t on the 64-bit
 // targets dcfs builds for.
+// (Before it, as before each wrapper below, its prototype.)
+decltype(dcfs::__real_ioctl) __wrap_ioctl;
 int __wrap_ioctl(int fd, uint64_t request, ...) {
   va_list args;
   va_start(args, request);
@@ -688,9 +690,7 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
             "ioctl"){dcfs::WrapperScope::kSuite, ""};
     calls.Fired();
   };
-  // Its low 32 bits: the kernel takes the command as an unsigned int, and
-  // dcfs passes it through an int (IoctlFd), which a command with
-  // its top bit set (_IOC_READ) sign-extends.
+  // Its low 32 bits: the kernel takes the command as an unsigned int.
   if (dcfs::FsIoctlProbe &probe = dcfs::FsIoctl();
       probe.enabled && static_cast<uint32_t>(request) == probe.cmd) {
     fired();
@@ -706,7 +706,7 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
     if (st.ok()) probe.object = *st;
     dcfs::RecordArgument(probe, arg);
     if (probe.answer.has_value()) {
-      std::memcpy(arg, probe.answer->data(), probe.answer->size());
+      absl::c_copy(*probe.answer, static_cast<char *>(arg));
     }
     if (probe.err != 0) {
       errno = probe.err;
@@ -723,6 +723,7 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
   return dcfs::FakeBackingIoctl(fake, request, arg);
 }
 int __real_close(int fd);
+decltype(__real_close) __wrap_close;
 int __wrap_close(int fd) {
   // Not counted: Fired() sets up the counters' shared page, which closes a
   // descriptor, so counting here recurses into the first call's setup.
@@ -744,6 +745,7 @@ int __wrap_close(int fd) {
 }
 int __real_open_by_handle_at(int mount_fd, struct file_handle *handle,
                              int flags);
+decltype(__real_open_by_handle_at) __wrap_open_by_handle_at;
 int __wrap_open_by_handle_at(int mount_fd, struct file_handle *handle,
                              int flags) {
   [[gnu::section("dcfs_wrappers"),
@@ -769,6 +771,7 @@ int __wrap_open_by_handle_at(int mount_fd, struct file_handle *handle,
 int __real_name_to_handle_at(int dirfd, const char *pathname,
                              struct file_handle *handle, int *mount_id,
                              int flags);
+decltype(__real_name_to_handle_at) __wrap_name_to_handle_at;
 int __wrap_name_to_handle_at(int dirfd, const char *pathname,
                              struct file_handle *handle, int *mount_id,
                              int flags) {
@@ -794,6 +797,7 @@ constexpr int64_t kNanosPerSecond = 1'000'000'000;
 
 int __real_statx(int dirfd, const char *path, int flags, unsigned int mask,
                  struct statx *buf);
+decltype(__real_statx) __wrap_statx;
 int __wrap_statx(int dirfd, const char *path, int flags, unsigned int mask,
                  struct statx *buf) {
   [[gnu::section("dcfs_wrappers"),
@@ -829,6 +833,7 @@ int __wrap_statx(int dirfd, const char *path, int flags, unsigned int mask,
   return ret;
 }
 int __real_syncfs(int fd);
+decltype(__real_syncfs) __wrap_syncfs;
 int __wrap_syncfs(int fd) {
   [[gnu::section("dcfs_wrappers"),
     gnu::used]] static constinit dcfs::WrapperCalls
@@ -844,6 +849,7 @@ int __wrap_syncfs(int fd) {
 }
 // Not a backstop: SQLite fsyncs its WAL inside a transaction.
 int __real_fsync(int fd);
+decltype(__real_fsync) __wrap_fsync;
 int __wrap_fsync(int fd) {
   if (dcfs::Syncs().recording) {
     absl::StatusOr<struct stat> st =
@@ -870,6 +876,7 @@ int __wrap_fsync(int fd) {
 }
 // Which of fsync and fdatasync an FSYNC's flag reached (dcfs::Syncs).
 int __real_fdatasync(int fd);
+decltype(__real_fdatasync) __wrap_fdatasync;
 int __wrap_fdatasync(int fd) {
   if (dcfs::Syncs().recording) {
     [[gnu::section("dcfs_wrappers"),
@@ -889,6 +896,7 @@ int __wrap_fdatasync(int fd) {
 ssize_t __real_process_vm_readv(pid_t pid, const struct iovec *local,
                                 uint64_t liovcnt, const struct iovec *remote,
                                 uint64_t riovcnt, uint64_t flags);
+decltype(__real_process_vm_readv) __wrap_process_vm_readv;
 ssize_t __wrap_process_vm_readv(pid_t pid, const struct iovec *local,
                                 uint64_t liovcnt, const struct iovec *remote,
                                 uint64_t riovcnt, uint64_t flags) {
@@ -906,6 +914,7 @@ ssize_t __wrap_process_vm_readv(pid_t pid, const struct iovec *local,
 }
 
 int __real_inotify_init1(int flags);
+decltype(__real_inotify_init1) __wrap_inotify_init1;
 int __wrap_inotify_init1(int flags) {
   if (dcfs::InotifyInitErrno() != 0) {
     [[gnu::section("dcfs_wrappers"),
@@ -923,6 +932,7 @@ int __wrap_inotify_init1(int flags) {
 // Not a backstop: SQLite reads its files inside transactions. pread64:
 // pread under _FILE_OFFSET_BITS=64.
 ssize_t __real_pread64(int fd, void *buf, size_t count, off_t offset);
+decltype(__real_pread64) __wrap_pread64;
 ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
   if (!dcfs::PreadFailsFor().empty()) {
     absl::StatusOr<struct stat> st =
@@ -947,6 +957,7 @@ ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
 // through (dcfs::BeneathProcfs).
 #define DCFS_BACKSTOP(scope, reason, ret, name, params, args)               \
   ret __real_##name params;                                                 \
+  decltype(__real_##name) __wrap_##name;                                    \
   ret __wrap_##name params {                                                \
     if (dcfs::BeneathProcfs args) return __real_##name args;                \
     [[gnu::section("dcfs_wrappers"),                                        \
@@ -993,6 +1004,7 @@ DCFS_BACKSTOP(kSuite, "", int, fremovexattr, (int d, const char *n), (d, n))
 // getxattr and listxattr also record their sizes and run the sizing hooks
 // (see dcfs::GetxattrSizedHook).
 ssize_t __real_getxattr(const char *p, const char *n, void *v, size_t s);
+decltype(__real_getxattr) __wrap_getxattr;
 ssize_t __wrap_getxattr(const char *p, const char *n, void *v, size_t s) {
   [[gnu::section("dcfs_wrappers"),
     gnu::used]] static constinit dcfs::WrapperCalls
@@ -1012,6 +1024,7 @@ ssize_t __wrap_getxattr(const char *p, const char *n, void *v, size_t s) {
   return ret;
 }
 ssize_t __real_listxattr(const char *p, char *l, size_t s);
+decltype(__real_listxattr) __wrap_listxattr;
 ssize_t __wrap_listxattr(const char *p, char *l, size_t s) {
   [[gnu::section("dcfs_wrappers"),
     gnu::used]] static constinit dcfs::WrapperCalls
@@ -1035,6 +1048,7 @@ DCFS_BACKSTOP(kSuite, "", int, setxattr,
               (p, n, v, s, f))
 DCFS_BACKSTOP(kSuite, "", int, removexattr, (const char *p, const char *n),
               (p, n))
+decltype(__real_fstatfs64) __wrap_fstatfs64;
 int __wrap_fstatfs64(int d, struct statfs64 *b) {
   if (dcfs::BeneathProcfs(d, b)) return __real_fstatfs64(d, b);
   [[gnu::section("dcfs_wrappers"),
@@ -1059,6 +1073,7 @@ int __wrap_fstatfs64(int d, struct statfs64 *b) {
 DCFS_BACKSTOP(kSuite, "", int, fstatat64,
               (int d, const char *p, struct stat64 *b, int f), (d, p, b, f))
 int __real_fstatvfs64(int d, struct statvfs64 *b);
+decltype(__real_fstatvfs64) __wrap_fstatvfs64;
 int __wrap_fstatvfs64(int d, struct statvfs64 *b) {
   [[gnu::section("dcfs_wrappers"),
     gnu::used]] static constinit dcfs::WrapperCalls
@@ -1081,6 +1096,7 @@ DCFS_BACKSTOP(kSuite, "", ssize_t, copy_file_range,
 
 // openat is variadic (the mode, with O_CREAT or O_TMPFILE).
 int __real_openat64(int dirfd, const char *path, int flags, ...);
+decltype(__real_openat64) __wrap_openat64;
 int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
   mode_t mode = 0;
   if ((flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE) {
@@ -1270,7 +1286,10 @@ using ::testing::Optional;
 using ::testing::SizeIs;
 using ::testing::UnorderedElementsAre;
 
-MATCHER_P(IsLookup, kind, "") { return arg.kind == kind; }
+// Matches a LookupResult of `kind`.
+auto IsLookup(LookupResult::Kind kind) {
+  return Field("kind", &LookupResult::kind, kind);
+}
 
 int ErrnoOf(const absl::Status &status) {
   return GetErrnoFromStatus(status).value_or(0);
@@ -1279,6 +1298,12 @@ int ErrnoOf(const absl::Status &status) {
 template <typename T>
 void AppendBytes(std::string &out, const T &value) {
   out.append(reinterpret_cast<const char *>(&value), sizeof(value));
+}
+
+// Reads `value` from `bytes`, which hold it from `at` on.
+template <typename T>
+void ReadBytes(std::string_view bytes, T &value, size_t at = 0) {
+  value = Load<T>(std::span(bytes).subspan(at));
 }
 
 void WriteFile(const std::string &path, std::string_view contents = "") {
@@ -1316,7 +1341,7 @@ uint64_t InoOf(const std::string &path) {
 // A reply as the kernel would receive it.
 struct Reply {
   int error = 0;  // fuse_out_header.error: 0 or a negative errno.
-  std::string payload;
+  std::string payload = {};
 };
 
 // A period no test lasts (DirCacheFSTest).
@@ -1680,7 +1705,7 @@ class DirCacheFSTest : public ::testing::Test {
     if (reply.error != 0 || reply.payload.size() < sizeof(out)) {
       return {reply, 0};
     }
-    std::memcpy(&out, reply.payload.data(), sizeof(out));
+    ReadBytes(reply.payload, out);
     return {reply, out.fh};
   }
 
@@ -1710,9 +1735,8 @@ class DirCacheFSTest : public ::testing::Test {
         created.reply.payload.size() < sizeof(entry) + sizeof(open)) {
       return created;
     }
-    std::memcpy(&entry, created.reply.payload.data(), sizeof(entry));
-    std::memcpy(&open, created.reply.payload.data() + sizeof(entry),
-                sizeof(open));
+    ReadBytes(created.reply.payload, entry);
+    ReadBytes(created.reply.payload, open, sizeof(entry));
     created.id = static_cast<InodeId>(entry.nodeid);
     created.fh = open.fh;
     created.backing_id = open.backing_id;
@@ -1748,7 +1772,7 @@ class DirCacheFSTest : public ::testing::Test {
     if (reply.error != 0 || reply.payload.size() < sizeof(entry)) {
       return {reply, 0};
     }
-    std::memcpy(&entry, reply.payload.data(), sizeof(entry));
+    ReadBytes(reply.payload, entry);
     return {reply, static_cast<InodeId>(entry.nodeid)};
   }
 
@@ -1790,7 +1814,7 @@ class DirCacheFSTest : public ::testing::Test {
     Reply reply = Send(FUSE_LOOKUP, static_cast<uint64_t>(parent), body);
     struct fuse_entry_out entry{};
     if (reply.error == 0 && reply.payload.size() >= sizeof(entry)) {
-      std::memcpy(&entry, reply.payload.data(), sizeof(entry));
+      ReadBytes(reply.payload, entry);
     }
     return {reply, entry};
   }
@@ -1803,7 +1827,7 @@ class DirCacheFSTest : public ::testing::Test {
     Reply reply = Send(FUSE_GETATTR, static_cast<uint64_t>(id), body);
     struct fuse_attr_out out{};
     if (reply.error == 0 && reply.payload.size() >= sizeof(out)) {
-      std::memcpy(&out, reply.payload.data(), sizeof(out));
+      ReadBytes(reply.payload, out);
     }
     return {reply, out.attr};
   }
@@ -1893,9 +1917,8 @@ class DirCacheFSTest : public ::testing::Test {
         created.reply.payload.size() < sizeof(entry) + sizeof(open)) {
       return created;
     }
-    std::memcpy(&entry, created.reply.payload.data(), sizeof(entry));
-    std::memcpy(&open, created.reply.payload.data() + sizeof(entry),
-                sizeof(open));
+    ReadBytes(created.reply.payload, entry);
+    ReadBytes(created.reply.payload, open, sizeof(entry));
     created.id = static_cast<InodeId>(entry.nodeid);
     created.fh = open.fh;
     created.backing_id = open.backing_id;
@@ -1924,7 +1947,7 @@ class DirCacheFSTest : public ::testing::Test {
     if (reply.error != 0) return reply.error;
     struct fuse_write_out written{};
     if (reply.payload.size() < sizeof(written)) return -EIO;
-    std::memcpy(&written, reply.payload.data(), sizeof(written));
+    ReadBytes(reply.payload, written);
     return written.size;
   }
 
@@ -1941,7 +1964,7 @@ class DirCacheFSTest : public ::testing::Test {
     if (reply.error != 0) return reply.error;
     struct fuse_lseek_out out{};
     if (reply.payload.size() < sizeof(out)) return -EIO;
-    std::memcpy(&out, reply.payload.data(), sizeof(out));
+    ReadBytes(reply.payload, out);
     return static_cast<int64_t>(out.offset);
   }
 
@@ -1949,9 +1972,9 @@ class DirCacheFSTest : public ::testing::Test {
                   uid_t uid = 0, gid_t gid = 0) {
     struct fuse_fallocate_in in = {};
     in.fh = fh;
-    in.offset = offset;
-    in.length = length;
-    in.mode = mode;
+    in.offset = static_cast<uint64_t>(offset);
+    in.length = static_cast<uint64_t>(length);
+    in.mode = static_cast<uint32_t>(mode);
     std::string body;
     AppendBytes(body, in);
     return Send(FUSE_FALLOCATE, static_cast<uint64_t>(id), body, uid, gid);
@@ -2030,7 +2053,7 @@ class DirCacheFSTest : public ::testing::Test {
     Reply reply = Link(id, newparent, newname);
     struct fuse_entry_out entry{};
     if (reply.error == 0 && reply.payload.size() >= sizeof(entry)) {
-      std::memcpy(&entry, reply.payload.data(), sizeof(entry));
+      ReadBytes(reply.payload, entry);
     }
     return {reply, entry};
   }
@@ -2085,7 +2108,7 @@ class DirCacheFSTest : public ::testing::Test {
     EXPECT_EQ(reply.error, 0);
     EXPECT_EQ(reply.payload.size(), sizeof(out));
     if (reply.payload.size() == sizeof(out)) {
-      std::memcpy(&out, reply.payload.data(), sizeof(out));
+      ReadBytes(reply.payload, out);
     }
     return out.size;
   }
@@ -2295,7 +2318,7 @@ class DirCacheFSTest : public ::testing::Test {
           plus ? pos + offsetof(struct fuse_direntplus, dirent) : pos;
       struct fuse_dirent d{};
       if (dirent_at + FUSE_NAME_OFFSET > p.size()) break;
-      std::memcpy(&d, p.data() + dirent_at, FUSE_NAME_OFFSET);
+      ReadBytes(p, d, dirent_at);
       names.emplace_back(p.substr(dirent_at + FUSE_NAME_OFFSET, d.namelen));
       pos += plus ? FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS + d.namelen)
                   : FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET + d.namelen);
@@ -2318,7 +2341,7 @@ class DirCacheFSTest : public ::testing::Test {
     const std::string &p = reply.payload;
     for (size_t pos = 0; pos + FUSE_NAME_OFFSET_DIRENTPLUS <= p.size();) {
       struct fuse_direntplus d{};
-      std::memcpy(&d, p.data() + pos, FUSE_NAME_OFFSET_DIRENTPLUS);
+      ReadBytes(p, d, pos);
       entries[p.substr(pos + FUSE_NAME_OFFSET_DIRENTPLUS, d.dirent.namelen)] =
           d.entry_out;
       pos += FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS + d.dirent.namelen);
@@ -2365,6 +2388,7 @@ class DirCacheFSTest : public ::testing::Test {
       .max_held_fds = 64,
       .mount_options = {std::string(kDefaultPermissions),
                         std::string(kAllowOther)},
+      .backing_stack_depth = {},
       .proc_dir = ProcDir::Open().value()};
   std::unique_ptr<DirCacheFS> fs_;
   // The bookkeeping the checker checks (null before Start).
@@ -2452,8 +2476,8 @@ class DirCacheFSTest : public ::testing::Test {
 
   ssize_t Capture(struct iovec *iov, int count) {
     std::string out;
-    for (int i = 0; i < count; ++i) {
-      out.append(static_cast<const char *>(iov[i].iov_base), iov[i].iov_len);
+    for (const struct iovec &part : SpanOf(iov, static_cast<size_t>(count))) {
+      out.append(static_cast<const char *>(part.iov_base), part.iov_len);
     }
     struct fuse_out_header hdr{};
     if (out.size() < sizeof(hdr)) {
@@ -2461,7 +2485,7 @@ class DirCacheFSTest : public ::testing::Test {
       errno = EINVAL;
       return -1;
     }
-    std::memcpy(&hdr, out.data(), sizeof(hdr));
+    ReadBytes(out, hdr);
     // The reply goes out from inside the handler: what is in flight then is
     // what the request left in flight when it replied (a Mutation's
     // destructor would End it only after).
@@ -2516,7 +2540,7 @@ class DirCacheFSTest : public ::testing::Test {
       return -1;
     }
     const size_t n = std::min(size, msg.size());
-    std::memcpy(buf, msg.data(), n);
+    std::copy_n(msg.data(), n, static_cast<char *>(buf));
     return static_cast<ssize_t>(n);
   }
 
@@ -2555,9 +2579,9 @@ class DirCacheFSTest : public ::testing::Test {
     drop_watch_ = std::make_unique<DropWatch>([this](InodeId id) {
       // Send takes each reply out as it returns, so a reply here is the
       // one of the request being served.
-      SeenDrop seen{.id = id, .after_reply = !replies_.empty()};
-      seen.getattr = Getattr(id).first;
-      return seen;
+      bool after_reply = !replies_.empty();
+      return SeenDrop{
+          .id = id, .after_reply = after_reply, .getattr = Getattr(id).first};
     });
     ctx_.kernel_cache = drop_watch_.get();
   }
@@ -2569,7 +2593,7 @@ class DirCacheFSTest : public ::testing::Test {
     if (reply.error != 0 || reply.payload.size() < sizeof(out)) {
       return absl::StrCat("error ", reply.error);
     }
-    std::memcpy(&out, reply.payload.data(), sizeof(out));
+    ReadBytes(reply.payload, out);
     const struct fuse_attr &a = out.attr;
     return absl::StrCat("timeout ", out.attr_valid, ".", out.attr_valid_nsec,
                         " ino ", a.ino, " size ", a.size, " blocks ", a.blocks,
@@ -3729,8 +3753,7 @@ TEST_F(DirCacheFSTest, WritableOpenAfterChattrThroughDcfsIsRefused) {
   Reply get = Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int));
   ASSERT_EQ(get.error, 0);
   int flags = 0;
-  std::memcpy(&flags, get.payload.data() + sizeof(struct fuse_ioctl_out),
-              sizeof(flags));
+  ReadBytes(get.payload, flags, sizeof(struct fuse_ioctl_out));
   const int immutable = flags | FS_IMMUTABLE_FL;
   auto as_bytes = [](const int &v) {
     return std::string(reinterpret_cast<const char *>(&v), sizeof(v));
@@ -3793,8 +3816,7 @@ TEST_F(DirCacheFSTest, ChmodAndChattrOfAnOpenFileMatchTheRevalModel) {
   Reply get = Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int));
   ASSERT_EQ(get.error, 0);
   int flags = 0;
-  std::memcpy(&flags, get.payload.data() + sizeof(struct fuse_ioctl_out),
-              sizeof(flags));
+  ReadBytes(get.payload, flags, sizeof(struct fuse_ioctl_out));
   auto as_bytes = [](const int &v) {
     return std::string(reinterpret_cast<const char *>(&v), sizeof(v));
   };
@@ -3828,8 +3850,7 @@ TEST_F(DirCacheFSTest, RefusedAndFsxattrFlagChangesMatchTheRevalModel) {
   Reply getx = Ioctl(f, FS_IOC_FSGETXATTR, "", sizeof(struct fsxattr));
   ASSERT_EQ(getx.error, 0);
   struct fsxattr fsx{};
-  std::memcpy(&fsx, getx.payload.data() + sizeof(struct fuse_ioctl_out),
-              sizeof(fsx));
+  ReadBytes(getx.payload, fsx, sizeof(struct fuse_ioctl_out));
   auto as_bytes = [](const struct fsxattr &v) {
     return std::string(reinterpret_cast<const char *>(&v), sizeof(v));
   };
@@ -4612,7 +4633,7 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   ASSERT_EQ(get.error, 0);
   int got = 0;
   ASSERT_EQ(output(get).size(), sizeof(got));
-  std::memcpy(&got, output(get).data(), sizeof(got));
+  ReadBytes(output(get), got);
   EXPECT_EQ(got, flags);
   // A set: the flags, and the attributes (ctime) refreshed after.
   const int nodump = flags | FS_NODUMP_FL;
@@ -4634,7 +4655,7 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   ASSERT_EQ(version.error, 0);
   ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx_, f));
   uint32_t gen = 0;
-  std::memcpy(&gen, output(version).data(), sizeof(gen));
+  ReadBytes(output(version), gen);
   EXPECT_EQ(gen, attr.backing_gen);
   // Not forwarded: ENOTTY; a set the backing filesystem refuses: its errno.
   EXPECT_EQ(Ioctl(f, FS_IOC_GET_ENCRYPTION_POLICY,
@@ -4749,7 +4770,7 @@ int IoctlResult(const Reply &reply) {
   if (reply.error != 0) return reply.error;
   struct fuse_ioctl_out out = {};
   if (reply.payload.size() < sizeof(out)) return -EPROTO;
-  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  ReadBytes(reply.payload, out);
   return out.result;
 }
 
@@ -4940,7 +4961,7 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsAnswerAsTheBacking) {
   ASSERT_EQ(trimmed.error, 0);
   ASSERT_EQ(IoctlOutput(trimmed).size(), sizeof(struct fstrim_range));
   struct fstrim_range back = {};
-  std::memcpy(&back, IoctlOutput(trimmed).data(), sizeof(back));
+  ReadBytes(IoctlOutput(trimmed), back);
   EXPECT_EQ(back.start, 0u);
   ASSERT_OK_AND_ASSIGN(struct statvfs vfs, BackingFstatvfs(native));
   EXPECT_LE(back.len, uint64_t{vfs.f_blocks} * vfs.f_frsize);
@@ -5107,8 +5128,9 @@ TEST_F(DirCacheFSTest, AShutdownWhoseFlagIsNotThereGoesDownAsANullPointer) {
       void *pages,
       syscalls::mmap(nullptr, 2 * kPageBytes, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS, FileDescriptor(), 0));
-  auto *first = static_cast<std::byte *>(pages);
-  ASSERT_THAT(syscalls::mmap(first + kPageBytes, kPageBytes, PROT_NONE,
+  auto both = SpanOf(static_cast<std::byte *>(pages), 2 * kPageBytes);
+  std::byte *second = &both[kPageBytes];
+  ASSERT_THAT(syscalls::mmap(second, kPageBytes, PROT_NONE,
                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
                              FileDescriptor(), 0)
                   .status(),
@@ -5119,9 +5141,9 @@ TEST_F(DirCacheFSTest, AShutdownWhoseFlagIsNotThereGoesDownAsANullPointer) {
   };
   for (const Pointer &p :
        {Pointer{.name = "PROT_NONE",
-                .address = reinterpret_cast<uint64_t>(first + kPageBytes)},
+                .address = reinterpret_cast<uint64_t>(second)},
         Pointer{.name = "half readable",
-                .address = reinterpret_cast<uint64_t>(first + kPageBytes - 2)},
+                .address = reinterpret_cast<uint64_t>(&both[kPageBytes - 2])},
         Pointer{.name = "above user space", .address = uint64_t{1} << 62},
         Pointer{.name = "the last address", .address = ~uint64_t{0}}}) {
     SCOPED_TRACE(p.name);
@@ -5446,8 +5468,7 @@ TEST_F(DirCacheFSTest, AFileAttributeSetDropsTheKernelsCachedAttributes) {
   Reply get = Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int));
   ASSERT_EQ(get.error, 0);
   int flags = 0;
-  std::memcpy(&flags, get.payload.data() + sizeof(struct fuse_ioctl_out),
-              sizeof(flags));
+  ReadBytes(get.payload, flags, sizeof(struct fuse_ioctl_out));
   EXPECT_THAT(kernel.dropped, IsEmpty());
 
   EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, as_bytes(flags | FS_NODUMP_FL), 0).error,
@@ -5527,11 +5548,12 @@ TEST_F(DirCacheFSTest, ACreateDropsItsParentsCachedAttributes) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   WatchDrops();
-  ASSERT_EQ(Send(FUSE_MKNOD, d, MknodBody("fifo")).error, 0);
+  auto dir = static_cast<uint64_t>(d);
+  ASSERT_EQ(Send(FUSE_MKNOD, dir, MknodBody("fifo")).error, 0);
   ExpectDrops({d});
   ASSERT_EQ(Mkdir(d, "sub").first.error, 0);
   ExpectDrops({d});
-  ASSERT_EQ(Send(FUSE_SYMLINK, d, NameBody("link") + NameBody("t")).error, 0);
+  ASSERT_EQ(Send(FUSE_SYMLINK, dir, NameBody("link") + NameBody("t")).error, 0);
   ExpectDrops({d});
   Created created = Create(d, "new", O_RDWR | O_CREAT);
   ASSERT_EQ(created.reply.error, 0);
@@ -5555,7 +5577,7 @@ TEST_F(DirCacheFSTest, ARemovalDropsTheParentsAndTheObjectsCachedAttributes) {
   WatchDrops();
   ASSERT_EQ(Unlink(d, "f").error, 0);
   ExpectDrops({d, f});
-  ASSERT_EQ(Send(FUSE_RMDIR, d, NameBody("e")).error, 0);
+  ASSERT_EQ(Send(FUSE_RMDIR, static_cast<uint64_t>(d), NameBody("e")).error, 0);
   ExpectDrops({d, e});
   EXPECT_EQ(Unlink(d, "f").error, -ENOENT);
   ExpectDrops({});
@@ -6304,8 +6326,7 @@ TEST_F(DirCacheFSTest, TmpfileAndCreateRepliesCarryTheirOpenPart) {
     struct fuse_open_out open{};
     ASSERT_GE(made.reply.payload.size(),
               sizeof(struct fuse_entry_out) + sizeof(open));
-    std::memcpy(&open, made.reply.payload.data() + sizeof(fuse_entry_out),
-                sizeof(open));
+    ReadBytes(made.reply.payload, open, sizeof(fuse_entry_out));
     EXPECT_EQ(open.fh, made.fh);
     EXPECT_EQ(open.open_flags, v.passthrough ? FOPEN_PASSTHROUGH : 0u);
     EXPECT_EQ(open.backing_id > 0, v.passthrough);
@@ -7576,7 +7597,7 @@ TEST_F(DeadConnectionTest, AKeptFileIsReadAndNotRecorded) {
   ASSERT_EQ(reply.error, 0);
   struct fuse_attr_out out{};
   ASSERT_GE(reply.payload.size(), sizeof(out));
-  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  ReadBytes(reply.payload, out);
   EXPECT_EQ(absl::FromUnixSeconds(static_cast<int64_t>(out.attr.atime)) +
                 absl::Nanoseconds(out.attr.atimensec),
             BackingAtime(Path("f")));
@@ -8604,7 +8625,7 @@ class ReaddirWorkTest : public DirCacheFSTest {
         const size_t at =
             plus ? pos + offsetof(struct fuse_direntplus, dirent) : pos;
         struct fuse_dirent d{};
-        std::memcpy(&d, p.data() + at, FUSE_NAME_OFFSET);
+        ReadBytes(p, d, at);
         std::string name = p.substr(at + FUSE_NAME_OFFSET, d.namelen);
         if (name != "." && name != "..") names.push_back(std::move(name));
         off = d.off;
@@ -8843,9 +8864,10 @@ TEST_F(DirCacheFSTest, TheDispatcherAnswersASessionsOwnMessageAsABug) {
   class LastError final : public ReplySink {
    public:
     absl::Status Write(std::span<const struct iovec> parts) override {
-      struct fuse_out_header out{};
-      std::memcpy(&out, parts[0].iov_base, sizeof(out));
-      error = out.error;
+      error = Load<fuse_out_header>(
+                  SpanOf(static_cast<const char *>(parts[0].iov_base),
+                         parts[0].iov_len))
+                  .error;
       return absl::OkStatus();
     }
     int error = 0;
@@ -9399,7 +9421,7 @@ TEST_F(DirCacheFSTest, ABackingStatxWithANotATimeIsRepliedAsReportedUncached) {
   ASSERT_EQ(reply.error, 0);
   struct fuse_attr_out out{};
   ASSERT_GE(reply.payload.size(), sizeof(out));
-  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  ReadBytes(reply.payload, out);
   EXPECT_EQ(out.attr.mtimensec, kNotATimeNanoseconds) << "as reported";
   EXPECT_EQ(out.attr_valid, 0u);
   EXPECT_EQ(out.attr_valid_nsec, 0u);
@@ -9447,7 +9469,7 @@ TEST_F(DirCacheFSTest, ALookupWithANotATimeRepliesAsReportedUncached) {
   int seen = 0;
   while (pos + sizeof(struct fuse_direntplus) <= plus.payload.size()) {
     struct fuse_direntplus entry_plus{};
-    std::memcpy(&entry_plus, plus.payload.data() + pos, sizeof(entry_plus));
+    ReadBytes(plus.payload, entry_plus, pos);
     std::string name = plus.payload.substr(pos + FUSE_NAME_OFFSET_DIRENTPLUS,
                                            entry_plus.dirent.namelen);
     pos += FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS +
@@ -9478,7 +9500,7 @@ TEST_F(DirCacheFSTest, ASetattrWhoseRefreshReadsANotATimeRepliesItUncached) {
   ASSERT_EQ(reply.error, 0) << "the truncate happened on the backing";
   struct fuse_attr_out out{};
   ASSERT_GE(reply.payload.size(), sizeof(out));
-  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  ReadBytes(reply.payload, out);
   EXPECT_EQ(out.attr.mtimensec, kNotATimeNanoseconds);
   EXPECT_EQ(out.attr_valid, 0u);
   EXPECT_EQ(out.attr_valid_nsec, 0u);
@@ -10280,7 +10302,7 @@ TEST_F(DirCacheFSTest, ASetattrWhoseStatxesFailRepliesWithNoTimeout) {
   ASSERT_EQ(reply.error, 0) << "the truncate happened on the backing";
   struct fuse_attr_out out{};
   ASSERT_GE(reply.payload.size(), sizeof(out));
-  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  ReadBytes(reply.payload, out);
   EXPECT_EQ(out.attr_valid, 0u);
   EXPECT_EQ(out.attr_valid_nsec, 0u);
 }
@@ -10353,7 +10375,7 @@ TEST_F(DirCacheFSTest, ACreateWhoseRefreshFailsRepliesTheProbedNotATime) {
   ASSERT_EQ(reply.error, 0) << "the mkdir happened on the backing";
   struct fuse_entry_out entry{};
   ASSERT_GE(reply.payload.size(), sizeof(entry));
-  std::memcpy(&entry, reply.payload.data(), sizeof(entry));
+  ReadBytes(reply.payload, entry);
   EXPECT_EQ(entry.attr.mtimensec, kNotATimeNanoseconds) << "as reported";
   EXPECT_EQ(entry.attr_valid, 0u);
   EXPECT_EQ(entry.attr_valid_nsec, 0u);
@@ -10396,7 +10418,7 @@ TEST_F(DirCacheFSTest, ASetattrWithNoTimesToReplyRepliesTheRefreshError) {
       << "the chmod reached the backing";
   struct fuse_attr_out out{};
   if (reply.error == 0 && reply.payload.size() >= sizeof(out)) {
-    std::memcpy(&out, reply.payload.data(), sizeof(out));
+    ReadBytes(reply.payload, out);
   }
   EXPECT_EQ(reply.error, -EIO)
       << "replied mtime " << out.attr.mtime << "." << out.attr.mtimensec;
@@ -10428,7 +10450,7 @@ TEST_F(DirCacheFSTest, ALinkWithNoTimesToReplyRepliesEexistAndDropsIt) {
       << "the link reached the backing";
   struct fuse_entry_out out{};
   if (reply.error == 0 && reply.payload.size() >= sizeof(out)) {
-    std::memcpy(&out, reply.payload.data(), sizeof(out));
+    ReadBytes(reply.payload, out);
   }
   EXPECT_EQ(reply.error, -EEXIST)
       << "replied mtime " << out.attr.mtime << "." << out.attr.mtimensec;
@@ -11953,7 +11975,7 @@ TEST_F(DirCacheFSTest, NamesAndAttributesAreRepliedWithTheLongestTimeout) {
   ASSERT_EQ(getattr.error, 0);
   struct fuse_attr_out out{};
   ASSERT_GE(getattr.payload.size(), sizeof(out));
-  std::memcpy(&out, getattr.payload.data(), sizeof(out));
+  ReadBytes(getattr.payload, out);
   EXPECT_EQ(std::make_tuple(out.attr_valid, out.attr_valid_nsec), kLongest);
 
   ASSERT_OK_AND_ASSIGN(auto listed, PlusEntries(kRootInode));
@@ -11986,7 +12008,7 @@ TEST_F(DirCacheFSTest, AWrittenFilesAttributesAreAskedForUntilItsLastForget) {
     EXPECT_EQ(reply.error, 0);
     EXPECT_GE(reply.payload.size(), sizeof(out));
     if (reply.payload.size() >= sizeof(out)) {
-      std::memcpy(&out, reply.payload.data(), sizeof(out));
+      ReadBytes(reply.payload, out);
     }
     return std::make_tuple(out.attr_valid, out.attr_valid_nsec, out.attr.size);
   };
@@ -12443,7 +12465,7 @@ TEST_F(DirCacheFSTest, RemovedFileCanBeChanged) {
   ASSERT_EQ(value.error, 0);
   struct fuse_getxattr_out size{};
   ASSERT_GE(value.payload.size(), sizeof(size));
-  std::memcpy(&size, value.payload.data(), sizeof(size));
+  ReadBytes(value.payload, size);
   EXPECT_EQ(size.size, 1u);
 
   std::string name = "user.k";
@@ -17637,8 +17659,8 @@ std::vector<gid_t> ThreadGroups() {
 [[nodiscard]] auto WithThreadGroups(const std::vector<gid_t> &groups) {
   std::vector<gid_t> saved = ThreadGroups();
   CHECK_OK(syscalls::setgroups(groups));
-  return absl::Cleanup([saved = std::move(saved)] {
-    EXPECT_THAT(syscalls::setgroups(saved), IsOk());
+  return absl::Cleanup([restored = std::move(saved)] {
+    EXPECT_THAT(syscalls::setgroups(restored), IsOk());
   });
 }
 
@@ -18224,8 +18246,26 @@ TEST_F(DirCacheFSTest, ASetattrsTimesAndHandleReachTheBackingAsSent) {
     CHECK_OK(BackingUtimensat(DirFd::Cwd(), Path(name), long_ago, 0));
   }
   Start();
-  auto set = [&](std::string_view name, const struct fuse_setattr_in &in) {
+  // The fields of a fuse_setattr_in these requests set.
+  struct Sent {
+    uint32_t valid = 0;
+    uint64_t fh = 0;
+    uint64_t size = 0;
+    uint64_t atime = 0;
+    uint64_t mtime = 0;
+    uint32_t atimensec = 0;
+    uint32_t mtimensec = 0;
+  };
+  auto set = [&](std::string_view name, const Sent &sent) {
     ASSERT_OK_AND_ASSIGN(InodeId f, Id(name));
+    struct fuse_setattr_in in = {};
+    in.valid = sent.valid;
+    in.fh = sent.fh;
+    in.size = sent.size;
+    in.atime = sent.atime;
+    in.mtime = sent.mtime;
+    in.atimensec = sent.atimensec;
+    in.mtimensec = sent.mtimensec;
     std::string body;
     AppendBytes(body, in);
     EXPECT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(f), body).error, 0);
@@ -18319,7 +18359,7 @@ TEST_F(DirCacheFSTest, MknodSymlinkSetxattrAndStatfsCarryTheirArguments) {
   ASSERT_EQ(stats.error, 0);
   struct fuse_statfs_out out{};
   ASSERT_GE(stats.payload.size(), sizeof(out));
-  std::memcpy(&out, stats.payload.data(), sizeof(out));
+  ReadBytes(stats.payload, out);
   EXPECT_EQ(out.st.bsize, static_cast<uint32_t>(backing.f_bsize));
   EXPECT_EQ(out.st.blocks, static_cast<uint64_t>(backing.f_blocks));
   EXPECT_EQ(out.st.namelen, static_cast<uint32_t>(backing.f_namelen));
@@ -18682,7 +18722,7 @@ TEST_F(DirCacheFSTest, PassthroughForEveryMode) {
   auto backing_id_of = [](const Reply &reply) {
     struct fuse_open_out out{};
     EXPECT_GE(reply.payload.size(), sizeof(out));
-    std::memcpy(&out, reply.payload.data(), sizeof(out));
+    ReadBytes(reply.payload, out);
     return out.backing_id;
   };
   for (const Case &c : cases) {
@@ -18732,7 +18772,8 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
   std::vector<gid_t> groups = ThreadGroups();
 
   Setgroups() = {.fail_at = 1, .err = EPERM};
-  Reply refused = Send(FUSE_MKDIR, pub, MkdirBody("d"), 1000, 1000);
+  auto in = static_cast<uint64_t>(pub);
+  Reply refused = Send(FUSE_MKDIR, in, MkdirBody("d"), 1000, 1000);
   Setgroups() = {};
   EXPECT_EQ(refused.error, -EPERM);
   EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("pub/d")).status(),
@@ -18741,7 +18782,7 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
   EXPECT_EQ(syscalls::fsgid(), 0u);
   EXPECT_EQ(ThreadGroups(), groups);
 
-  EXPECT_EQ(Send(FUSE_MKDIR, pub, MkdirBody("d"), 1000, 1000).error, 0);
+  EXPECT_EQ(Send(FUSE_MKDIR, in, MkdirBody("d"), 1000, 1000).error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat st,
                        BackingFstatat(DirFd::Cwd(), Path("pub/d")));
   EXPECT_EQ(st.st_uid, 1000u);
@@ -18768,8 +18809,9 @@ class FailedRestoreTest : public DirCacheFSTest {
               "of //dcfs:dir_cache_fs_failed_restore_test), which makes the "
               "setfsuid and setfsgid counters required; this binary has not "
               "got it";
-#endif
+#else
     DirCacheFSTest::SetUp();
+#endif
   }
 
   // The caller of the request whose restore fails: not root.
@@ -18835,7 +18877,8 @@ class FailedRestoreTest : public DirCacheFSTest {
     ASSERT_OK_AND_ASSIGN(InodeId pub, Id("pub"));
     ASSERT_THAT(List(pub, false), IsOk());
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-    QueueRequest(FUSE_MKDIR, pub, MkdirBody("d"), kCallerUid, kCallerGid);
+    QueueRequest(FUSE_MKDIR, static_cast<uint64_t>(pub), MkdirBody("d"),
+                 kCallerUid, kCallerGid);
     QueueDeviceGone();
     SessionLoop &loop = LoopFor(se_);
     fail_restore();
@@ -19019,7 +19062,7 @@ TEST_F(DirCacheFSTest, AQuietPhase3WhoseStatxFailsRepliesFromAFreshRead) {
     Reply reply = Send(FUSE_SETATTR, static_cast<uint64_t>(f), body);
     struct fuse_attr_out out{};
     if (reply.error == 0 && reply.payload.size() >= sizeof(out)) {
-      std::memcpy(&out, reply.payload.data(), sizeof(out));
+      ReadBytes(reply.payload, out);
     }
     return std::make_pair(reply, out.attr);
   };
@@ -19061,8 +19104,8 @@ TEST_F(DirCacheFSTest, ForgetReconciliationsAreQuiet) {
   WriteFile(Path("f"));
   WriteFile(Path("g"));
   Start();
-  InodeId ids[2];
-  for (int i = 0; i < 2; ++i) {
+  std::array<InodeId, 2> ids = {};
+  for (size_t i = 0; i < ids.size(); ++i) {
     auto [lookup, entry] = Lookup(kRootInode, i == 0 ? "f" : "g");
     ASSERT_EQ(lookup.error, 0);
     ids[i] = static_cast<InodeId>(entry.nodeid);
@@ -19103,7 +19146,7 @@ TEST_F(DirCacheFSTest, OpenRepliesWithTheGrantedBackingIdAndReleaseClosesIt) {
   auto backing_id_of = [](const Reply &reply) {
     struct fuse_open_out out{};
     EXPECT_GE(reply.payload.size(), sizeof(out));
-    std::memcpy(&out, reply.payload.data(), sizeof(out));
+    ReadBytes(reply.payload, out);
     return out.backing_id;
   };
 
@@ -19325,7 +19368,7 @@ TEST_F(DirCacheFSTest, PassthroughOffIsLoggedOnceAndNotAskedForAgain) {
     ASSERT_EQ(open.error, 0);
     struct fuse_open_out out{};
     ASSERT_GE(open.payload.size(), sizeof(out));
-    std::memcpy(&out, open.payload.data(), sizeof(out));
+    ReadBytes(open.payload, out);
     EXPECT_EQ(out.backing_id, 0);
     EXPECT_EQ(Release(id, fh).error, 0);
   }
@@ -19357,7 +19400,7 @@ TEST_F(DirCacheFSTest, ATooDeepBackingFileIsRefusedPerFileAndLoggedOnce) {
     EXPECT_EQ(open.error, 0);
     struct fuse_open_out out{};
     EXPECT_GE(open.payload.size(), sizeof(out));
-    std::memcpy(&out, open.payload.data(), sizeof(out));
+    ReadBytes(open.payload, out);
     EXPECT_EQ(Release(*id, fh).error, 0);
     return out.backing_id;
   };
@@ -19409,7 +19452,7 @@ TEST_F(DirCacheFSTest, AFailedReadAtTheLastWritableReleaseLeaksNothing) {
   ASSERT_EQ(open.error, 0);
   struct fuse_open_out out{};
   ASSERT_GE(open.payload.size(), sizeof(out));
-  std::memcpy(&out, open.payload.data(), sizeof(out));
+  ReadBytes(open.payload, out);
   ASSERT_GT(out.backing_id, 0);
   ASSERT_TRUE(Book()->SharedFileOf(f).has_value());
   WarningCapture capture;
@@ -19597,13 +19640,14 @@ TEST_F(DirCacheFSTest, ListxattrOfAnUnknownSetFillsTheCacheAndAnswersFromIt) {
 
   Calls() = XattrCalls();
   std::string_view names("user.a\0", sizeof("user.a"));
-  EXPECT_EQ(Listxattr(f, names.size() - 1).error, -ERANGE);
+  auto size = static_cast<uint32_t>(names.size());
+  EXPECT_EQ(Listxattr(f, size - 1).error, -ERANGE);
   EXPECT_THAT(Calls().listxattr, ElementsAre(0u, names.size()));
   EXPECT_THAT(ListXattrs(ctx_, f),
               IsOkAndHolds(::testing::Optional(ElementsAre("user.a"))));
   Calls() = XattrCalls();
   EXPECT_EQ(XattrSizeIn(Listxattr(f)), names.size());
-  Reply list = Listxattr(f, names.size());
+  Reply list = Listxattr(f, size);
   EXPECT_EQ(list.error, 0);
   EXPECT_EQ(list.payload, names);
   EXPECT_THAT(Calls().listxattr, ::testing::IsEmpty());
@@ -19628,7 +19672,7 @@ TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesPassesTheClientThrough) {
   };
 
   Calls() = XattrCalls();
-  size_t size = sizeof("user.a");
+  constexpr uint32_t size = sizeof("user.a");
   EXPECT_EQ(Listxattr(f, size).error, -ERANGE);
   EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
   // The refresh's sizing and read, then the client's request once.
@@ -20681,7 +20725,8 @@ TEST_F(DirCacheFSTest, AnInitBelowMinor41IsRefusedWithEproto) {
 // runs Destroy.
 TEST_F(DirCacheFSTest, AnInitOfAnotherMajorIsRefusedWithEproto) {
   Start();
-  for (uint32_t major : {FUSE_KERNEL_VERSION - 1, FUSE_KERNEL_VERSION + 1}) {
+  constexpr uint32_t kOurs = FUSE_KERNEL_VERSION;
+  for (uint32_t major : {kOurs - 1, kOurs + 1}) {
     SCOPED_TRACE(major);
     MountFds mounts;
     DestroyCounter counter;
@@ -20736,7 +20781,8 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
                          .flags = c.flags};
       ASSERT_OK_AND_ASSIGN(
           InitChoice choice,
-          ChooseInit(offer, depth.declared, syscalls::page_size()));
+          ChooseInit(offer, depth.declared,
+                     static_cast<uint32_t>(syscalls::page_size())));
       WireBytes<kFuseInitOutSize> expected =
           EncodeInit(choice.grants, choice.limits);
       struct fuse_init_in in = {};
@@ -20810,8 +20856,8 @@ struct LiveReplies {
   DirCacheFS *absl_nullable fs = nullptr;
 };
 LiveReplies &Live() {
-  static LiveReplies live;
-  return live;
+  static absl::NoDestructor<LiveReplies> live;
+  return *live;
 }
 
 // The test's own handlers: a GETATTR replies twice, a STATFS first calls
@@ -21124,7 +21170,7 @@ const CheckpointCase kCheckpointCases[] = {
      .needs_open = true},
     {.name = "ioctl",
      .send =
-         [](DirCacheFSTest &t, InodeId f, uint64_t fh, uint64_t) {
+         [](DirCacheFSTest &t, InodeId f, uint64_t /*fh*/, uint64_t) {
            const int flags = FS_NODUMP_FL;
            return static_cast<CheckpointTest &>(t).Ioctl(
                f, FS_IOC_SETFLAGS,
@@ -21220,8 +21266,8 @@ TEST_P(CheckpointTest, InterruptedAtItsFirstCheckpoint) {
 
 INSTANTIATE_TEST_SUITE_P(
     EveryCheckpoint, CheckpointTest, ::testing::ValuesIn(kCheckpointCases),
-    [](const ::testing::TestParamInfo<CheckpointCase> &info) {
-      return info.param.name;
+    [](const ::testing::TestParamInfo<CheckpointCase> &checkpoint) {
+      return checkpoint.param.name;
     });
 
 // --- The interrupt sweep -----------------------------------------------------
@@ -21588,13 +21634,8 @@ class FaultIteration : public DirCacheFSTest {
     WriteFile(Path("d/g1"));
     WriteFile(Path("d/g2"));
     const std::string value = "v";
-    ASSERT_THAT(
-        BackingSetxattr(
-            Path("f1"), "user.k",
-            std::span<const uint8_t>(
-                reinterpret_cast<const uint8_t *>(value.data()), value.size()),
-            0),
-        IsOk());
+    ASSERT_THAT(BackingSetxattr(Path("f1"), "user.k", BlobOf(value), 0),
+                IsOk());
     ASSERT_THAT(BackingSymlinkat("f1", DirFd::Cwd(), Path("s")), IsOk());
   }
 
@@ -21988,7 +22029,7 @@ class CacheDisagreementsTest : public DirCacheFSTest {
   }
 
   static std::span<const uint8_t> Bytes(std::string_view s) {
-    return {reinterpret_cast<const uint8_t *>(s.data()), s.size()};
+    return BlobOf(s);
   }
 
   void Sql(std::string_view sql) { ASSERT_THAT(db_.Exec(sql), IsOk()); }
@@ -22225,12 +22266,12 @@ TEST_F(CacheDisagreementsTest, ASymlinkTargetThatDiffers) {
 // tree, requests and code), so the n-th point recorded is the crashed run's.
 struct CrashSweep {
   bool recording = false;
-  std::vector<std::string> points;
+  std::vector<std::string> points = {};
   // Recording: the SQL of each write stepped outside any transaction.
-  std::vector<std::string> autocommit_writes;
+  std::vector<std::string> autocommit_writes = {};
   int target = -1;
   // The recording run's labels: each point up to `target` must be its.
-  std::span<const std::string> expected;
+  std::span<const std::string> expected = {};
   int seen = 0;
   // The crashed child's end of the channel it names a wrong point on.
   const FileDescriptor *report = nullptr;
@@ -22275,7 +22316,7 @@ void CrashPoint(std::string_view label) {
   int index = c.seen++;
   // Past the recorded points a run has taken another path too.
   std::string_view want = std::cmp_less(index, c.expected.size())
-                              ? std::string_view(c.expected[index])
+                              ? c.expected[static_cast<size_t>(index)]
                               : std::string_view(kNoRecordedPoint);
   if (label != want) {
     if (c.report != nullptr) {
@@ -22526,9 +22567,9 @@ class CrashIteration : public FaultIteration {
   // can drive that they leave out, and the traced crashes' one-mutation
   // workloads.
   void RunCrashWorkload(std::string_view workload) {
-    using Workload = void (CrashIteration::*)();
-    static const auto *const kWorkloads =
-        new absl::flat_hash_map<std::string_view, Workload>{
+    using Method = void (CrashIteration::*)();
+    static const auto *const kMethods =
+        new absl::flat_hash_map<std::string_view, Method>{
             {"mknod-symlink", &CrashIteration::MknodSymlink},
             {"link", &CrashIteration::Links},
             {"exchange", &CrashIteration::Exchange},
@@ -22556,7 +22597,7 @@ class CrashIteration : public FaultIteration {
             {"fails-in-child", &CrashIteration::FailsInTheChild},
             {"autocommit-write", &CrashIteration::AutocommitWrite},
         };
-    if (auto it = kWorkloads->find(workload); it != kWorkloads->end()) {
+    if (auto it = kMethods->find(workload); it != kMethods->end()) {
       (this->*(it->second))();
     } else {
       Run(workload);
@@ -22567,7 +22608,8 @@ class CrashIteration : public FaultIteration {
     Send(FUSE_MKNOD, kRootInode, MknodBody("n1"));
     Send(FUSE_SYMLINK, kRootInode, NameBody("l1") + NameBody("f1"));
     if (InodeId d = L(kRootInode, "d"); d != 0) {
-      Send(FUSE_SYMLINK, d, NameBody("l2") + NameBody("../f2"));
+      Send(FUSE_SYMLINK, static_cast<uint64_t>(d),
+           NameBody("l2") + NameBody("../f2"));
     }
   }
 
@@ -22603,8 +22645,7 @@ class CrashIteration : public FaultIteration {
     int flags = 0;
     if (get.error == 0 &&
         get.payload.size() >= sizeof(fuse_ioctl_out) + sizeof(flags)) {
-      std::memcpy(&flags, get.payload.data() + sizeof(fuse_ioctl_out),
-                  sizeof(flags));
+      ReadBytes(get.payload, flags, sizeof(fuse_ioctl_out));
       for (int set : {flags | FS_NOATIME_FL, flags}) {
         Ioctl(f, FS_IOC_SETFLAGS,
               std::string(reinterpret_cast<const char *>(&set), sizeof(set)),
@@ -22916,7 +22957,7 @@ std::vector<std::string> CrashOnce(
 
 struct CrashResult {
   int points = 0;
-  std::vector<std::string> findings;
+  std::vector<std::string> findings = {};
 };
 
 // A crash at each point `workload` reaches, and one after it. `breaker`
@@ -22936,7 +22977,8 @@ CrashResult SweepCrashes(
   for (int target = 0; target <= result.points; ++target) {
     std::string where = target == result.points
                             ? std::string("after the workload")
-                            : absl::StrCat("#", target, " ", points[target]);
+                            : absl::StrCat("#", target, " ",
+                                           points[static_cast<size_t>(target)]);
     for (const std::string &f :
          CrashOnce(workload, points, target, /*traced=*/false,
                    [&](sqlite3::Connection &db) { breaker(db); })) {
@@ -23178,6 +23220,7 @@ class SlopeRun : public DirCacheFSTest {
     WrappedCalls() = 0;
     for (int i = 0; i < n; ++i) {
       const std::string name = absl::StrCat("f", i);
+      auto at = static_cast<size_t>(i);  // in `ids` and `handles`
       if (op == "create") {
         Created c = Create(parent, name, O_WRONLY);
         EXPECT_EQ(c.reply.error, 0) << name;
@@ -23192,9 +23235,9 @@ class SlopeRun : public DirCacheFSTest {
       } else if (op == "cold-lookup" || op == "warm-lookup") {
         EXPECT_EQ(Lookup(parent, name).first.error, 0) << name;
       } else if (op == "getattr") {
-        EXPECT_EQ(Getattr(ids[i]).first.error, 0) << name;
+        EXPECT_EQ(Getattr(ids[at]).first.error, 0) << name;
       } else if (op == "release") {
-        EXPECT_EQ(Release(ids[i], handles[i]).error, 0) << name;
+        EXPECT_EQ(Release(ids[at], handles[at]).error, 0) << name;
       } else if (op == "setattr") {
         auto [lookup, entry] = Lookup(parent, name);
         EXPECT_EQ(Chmod(static_cast<InodeId>(entry.nodeid), 0600).error, 0)
@@ -23507,8 +23550,8 @@ TEST_P(SlopeClassTest, IsBoundedByANPlusB) {
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(Classes, SlopeClassTest,
                          testing::ValuesIn(kSlopeBounds),
-                         [](const testing::TestParamInfo<SlopeBound> &info) {
-                           std::string name(info.param.op);
+                         [](const testing::TestParamInfo<SlopeBound> &bound) {
+                           std::string name(bound.param.op);
                            absl::c_replace(name, '-', '_');
                            return name;
                          });
@@ -24628,7 +24671,7 @@ TEST_F(DirCacheFSTest, ReadWithoutPassthroughReadsTheBackingFile) {
   ASSERT_EQ(open.error, 0);
   struct fuse_open_out out{};
   ASSERT_GE(open.payload.size(), sizeof(out));
-  std::memcpy(&out, open.payload.data(), sizeof(out));
+  ReadBytes(open.payload, out);
   EXPECT_EQ(out.backing_id, 0);
   auto fuse_read = [&](uint64_t offset, uint32_t size) {
     struct fuse_read_in in = {};
@@ -24809,13 +24852,13 @@ class InstructionCountsChildTest : public DirCacheFSTest {
   }
 
   void Workload() {
-    constexpr int kN = 100;
+    constexpr size_t kN = 100;
     ASSERT_EQ(SyntheticCpu(), kSyntheticCpu)
         << "valgrind gave this program another CPU than the one the pins were "
            "measured on (a host without AVX2?): glibc picks other string "
            "functions, and every count moves";
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("many"), 0755), IsOk());
-    for (int i = 0; i < kN; ++i) {
+    for (size_t i = 0; i < kN; ++i) {
       WriteFile(Path(absl::StrFormat("many/m%03d", i)));
       WriteFile(Path(absl::StrFormat("src%03d", i)));
     }
@@ -24831,38 +24874,38 @@ class InstructionCountsChildTest : public DirCacheFSTest {
     ASSERT_GT(List(many, false)->size(), 0u);  // the directory is warm
     std::vector<InodeId> ids(kN);
     Begin();
-    for (int i = 0; i < kN; ++i) {
+    for (size_t i = 0; i < kN; ++i) {
       auto [reply, entry] = Lookup(kRootInode, absl::StrFormat("src%03d", i));
       ASSERT_EQ(reply.error, 0);
       ids[i] = static_cast<InodeId>(entry.nodeid);
     }
     End("lookup");
     Begin();
-    for (int i = 0; i < kN; ++i) ASSERT_EQ(Getattr(ids[i]).first.error, 0);
+    for (size_t i = 0; i < kN; ++i) ASSERT_EQ(Getattr(ids[i]).first.error, 0);
     End("getattr");
     std::vector<Created> created(kN);
     Begin();
-    for (int i = 0; i < kN; ++i) {
+    for (size_t i = 0; i < kN; ++i) {
       created[i] = Create(kRootInode, absl::StrFormat("new%03d", i), O_RDWR);
       ASSERT_EQ(created[i].reply.error, 0);
     }
     End("create");
     std::string data(kFourKiB, 'x');
     Begin();
-    for (int i = 0; i < kN; ++i) {
+    for (size_t i = 0; i < kN; ++i) {
       ASSERT_EQ(Write(created[i].id, created[i].fh, data, 0).error, 0);
     }
     End("write4k");
     Begin();
-    for (int i = 0; i < kN; ++i) {
+    for (size_t i = 0; i < kN; ++i) {
       ASSERT_EQ(Fsync(created[i].id, created[i].fh).error, 0);
     }
     End("fsync");
     Begin();
-    for (int i = 0; i < kN; ++i) ASSERT_GT(List(many, false)->size(), 0u);
+    for (size_t i = 0; i < kN; ++i) ASSERT_GT(List(many, false)->size(), 0u);
     End("readdir100");
     Begin();
-    for (int i = 0; i < kN; ++i) {
+    for (size_t i = 0; i < kN; ++i) {
       ASSERT_EQ(Rename(kRootInode, absl::StrFormat("src%03d", i), kRootInode,
                        absl::StrFormat("ren%03d", i))
                     .error,
@@ -24870,12 +24913,12 @@ class InstructionCountsChildTest : public DirCacheFSTest {
     }
     End("rename");
     Begin();
-    for (int i = 0; i < kN; ++i) {
+    for (size_t i = 0; i < kN; ++i) {
       ASSERT_EQ(Unlink(kRootInode, absl::StrFormat("ren%03d", i)).error, 0);
     }
     End("unlink");
     Begin();
-    for (int i = 0; i < kN; ++i) {
+    for (size_t i = 0; i < kN; ++i) {
       ASSERT_EQ(Release(created[i].id, created[i].fh).error, 0);
     }
     End("release");
@@ -25136,9 +25179,9 @@ TEST_F(DeadConnectionTest, TheLastForgetOfAFileDcfsChangedMarksNothing) {
     return Rename(kRootInode, name, kRootInode, absl::StrCat(name, "_to"))
         .error;
   };
-  constexpr mode_t kOwnerOnly = 0600;
+  constexpr mode_t kOwnerReadsWrites = 0600;
   auto chmod = [&](InodeId id, std::string_view) {
-    return Chmod(id, kOwnerOnly).error;
+    return Chmod(id, kOwnerReadsWrites).error;
   };
   auto setxattr = [&](InodeId id, std::string_view) {
     return Setxattr(id, "user.k", "v").error;
@@ -25154,12 +25197,12 @@ TEST_F(DeadConnectionTest, TheLastForgetOfAFileDcfsChangedMarksNothing) {
     EXPECT_EQ(StatxFailure(), 0) << "the release read nothing";
     return error;
   };
-  Case cases[] = {{.name = "renamed", .change = rename},
-                  {.name = "chmoded", .change = chmod},
-                  {.name = "xattred", .change = setxattr},
-                  {.name = "linked", .change = link, .lookups = 2},
-                  {.name = "unread", .change = reopen_unread},
-                  {.name = "stored", .change = rename}};
+  std::array cases = {Case{.name = "renamed", .change = rename},
+                      Case{.name = "chmoded", .change = chmod},
+                      Case{.name = "xattred", .change = setxattr},
+                      Case{.name = "linked", .change = link, .lookups = 2},
+                      Case{.name = "unread", .change = reopen_unread},
+                      Case{.name = "stored", .change = rename}};
   for (const Case &c : cases) MakeOldFileAt(Path(c.name));
   Start();
   std::vector<InodeId> ids;

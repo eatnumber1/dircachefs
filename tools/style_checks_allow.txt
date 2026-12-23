@@ -288,7 +288,6 @@ dcfs/dir_cache_fs.h|OpenForWriteSet|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
 dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/dir_cache_fs_test.cc|<file scope>|misc-include-cleaner|1
-dcfs/dir_cache_fs_test.cc|<file scope>|misc-unused-parameters|1
 dcfs/dir_cache_fs_test.cc|<file scope>|pointer_without_nullability|31
 dcfs/dir_cache_fs_test.cc|AddSession|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|AnswerFakeSubvolumeInfo|pointer_without_nullability|1
@@ -337,7 +336,6 @@ dcfs/dir_cache_fs_test.cc|ListAll|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs_test.cc|LiveSession|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|LongName|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|LoopFor|pointer_without_nullability|1
-dcfs/dir_cache_fs_test.cc|MATCHER_P|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|MakeTree|const_local_value|1
 dcfs/dir_cache_fs_test.cc|MakeTree|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Measure|const_local_value|3
