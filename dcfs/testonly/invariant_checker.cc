@@ -119,9 +119,39 @@ std::vector<InodeId> ParentsOf(const ProtocolRequest &request) {
     case Op::kLink:
     case Op::kLinkTmpfile:
       return {newparent};
-    default:
-      return {};
+    case Op::kOther:
+    case Op::kLookup:
+    case Op::kGetattr:
+    case Op::kSetattr:
+    case Op::kReadlink:
+    case Op::kOpen:
+    case Op::kRead:
+    case Op::kWrite:
+    case Op::kFlush:
+    case Op::kRelease:
+    case Op::kFsync:
+    case Op::kOpendir:
+    case Op::kReaddir:
+    case Op::kReaddirplus:
+    case Op::kReleasedir:
+    case Op::kFsyncdir:
+    case Op::kStatfs:
+    case Op::kSetxattr:
+    case Op::kGetxattr:
+    case Op::kListxattr:
+    case Op::kRemovexattr:
+    case Op::kAccess:
+    case Op::kFallocate:
+    case Op::kCopyFileRange:
+    case Op::kLseek:
+    case Op::kIoctl:
+    case Op::kTmpfile:
+    case Op::kForget:
+    case Op::kBatchForget:
+    case Op::kCount:
+      break;
   }
+  return {};
 }
 
 // Whether no-phase-1-refusal checks the phase 1 of an `op`.

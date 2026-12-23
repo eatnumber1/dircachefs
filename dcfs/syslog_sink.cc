@@ -88,8 +88,9 @@ int SyslogPriority(absl::LogSeverity severity) {
       return LOG_ERR;
     case absl::LogSeverity::kFatal:
       return LOG_CRIT;
+    default:
+      return LOG_ERR;
   }
-  return LOG_ERR;
 }
 
 }  // namespace dcfs

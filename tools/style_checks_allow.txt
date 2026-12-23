@@ -459,7 +459,6 @@ dcfs/syscalls_test.cc|TEST_F|const_local_value|25
 dcfs/syscalls_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/syscalls_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1
-dcfs/syslog_sink.cc|SyslogPriority|switch_exhaustive|1
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|bugprone-macro-parentheses|2
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|misc-include-cleaner|2
 dcfs/testonly/backing_fixture.h|SetUp|concurrency-mt-unsafe|1
@@ -490,7 +489,6 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::Fail|const_local_value|2
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|const_local_value|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::SeeEveryDirtyDelete|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::Seen|bugprone-return-const-ref-from-parameter|1
-dcfs/testonly/invariant_checker.cc|ParentsOf|switch_exhaustive|1
 dcfs/testonly/main_recorder.cc|MainProtocolEvents|concurrency-mt-unsafe|2
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|const_local_value|1
 dcfs/testonly/status_wire_test.cc|TEST|const_local_value|1
@@ -533,9 +531,7 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::RunStarting|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|capturing_mutating_lambda|3
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|readability-convert-member-functions-to-static|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::FileRequestEnd|switch_exhaustive|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupAnswered|switch_exhaustive|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::Map|switch_exhaustive|1
 dcfs/testonly/trace_recorder.h|<file scope>|readability-inconsistent-declaration-parameter-name|1
 dcfs/testonly/trace_recorder_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/trace_recorder_test.cc|TEST_F|const_local_value|22

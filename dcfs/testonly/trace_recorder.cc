@@ -212,7 +212,27 @@ TraceRecorder::Mapping TraceRecorder::Map(const Frame &r, Ino dir) {
       // A change of D's attributes (an xattr change changes its ctime).
       if (r.ino == dir) request("attrchange");
       break;
-    default:
+    case Op::kOther:
+    case Op::kReadlink:
+    case Op::kOpen:
+    case Op::kRead:
+    case Op::kWrite:
+    case Op::kFlush:
+    case Op::kRelease:
+    case Op::kFsync:
+    case Op::kReleasedir:
+    case Op::kFsyncdir:
+    case Op::kStatfs:
+    case Op::kGetxattr:
+    case Op::kListxattr:
+    case Op::kAccess:
+    case Op::kFallocate:
+    case Op::kCopyFileRange:
+    case Op::kLseek:
+    case Op::kTmpfile:
+    case Op::kForget:
+    case Op::kBatchForget:
+    case Op::kCount:
       break;
   }
   return m;
@@ -1970,7 +1990,40 @@ void TraceRecorder::FileRequestEnd(const Frame &request, int err) {
         FileLine(id, "write", errno_field);
       }
       break;
-    default:
+    case Op::kOther:
+    case Op::kLookup:
+    case Op::kGetattr:
+    case Op::kReadlink:
+    case Op::kMknod:
+    case Op::kMkdir:
+    case Op::kUnlink:
+    case Op::kRmdir:
+    case Op::kSymlink:
+    case Op::kRename:
+    case Op::kLink:
+    case Op::kOpen:
+    case Op::kRead:
+    case Op::kFlush:
+    case Op::kRelease:
+    case Op::kFsync:
+    case Op::kOpendir:
+    case Op::kReaddir:
+    case Op::kReaddirplus:
+    case Op::kReleasedir:
+    case Op::kFsyncdir:
+    case Op::kStatfs:
+    case Op::kSetxattr:
+    case Op::kGetxattr:
+    case Op::kListxattr:
+    case Op::kRemovexattr:
+    case Op::kAccess:
+    case Op::kCreate:
+    case Op::kLseek:
+    case Op::kTmpfile:
+    case Op::kLinkTmpfile:
+    case Op::kForget:
+    case Op::kBatchForget:
+    case Op::kCount:
       break;
   }
 }

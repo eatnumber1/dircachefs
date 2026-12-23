@@ -70,6 +70,13 @@ TEST(SyslogPriorityTest, EachSeverityHasItsOwnPriority) {
   EXPECT_EQ(SyslogPriority(absl::LogSeverity::kFatal), LOG_CRIT);
 }
 
+// A severity of a later Abseil's, which this one has no name for.
+TEST(SyslogPriorityTest, ASeverityWithoutANameIsAnError) {
+  constexpr int kPastFatal = static_cast<int>(absl::LogSeverity::kFatal) + 1;
+  EXPECT_EQ(SyslogPriority(static_cast<absl::LogSeverity>(kPastFatal)),
+            LOG_ERR);
+}
+
 // The one knob (dcfs.stderrthreshold) decides what reaches syslog.
 TEST(SyslogThresholdTest, OnlyMessagesAtOrAboveTheThresholdAreSent) {
   EXPECT_FALSE(SyslogSink::Wants(absl::LogSeverityAtLeast::kWarning,
