@@ -729,7 +729,7 @@ absl::StatusOr<CachedAttr> DirCacheFS::RequireAttr(InodeId id) {
     // retry after the first FUSE OPEN on a stale nodeid already replied
     // ESTALE and dropped the row -- a stale nodeid the kernel is about to
     // forget anyway): that is what ESTALE means to the kernel, not ENOENT.
-    return ErrnoToStatus(ESTALE, absl::StrCat("No cached row for nodeid ", id));
+    attr = ErrnoToStatus(ESTALE, absl::StrCat("No cached row for nodeid ", id));
   }
   return attr;
 }
@@ -1395,7 +1395,7 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryAfterPhase2(
     return entry;
   }
   absl::StatusOr<EntryReply> entry = EntryFor(id);
-  if (entry.ok()) return entry;
+  if (entry.ok()) return *entry;
   // Last resort: the row's last known attributes, marked unknown already
   // (phase 1), rather than failing an operation that happened. A new
   // object's are its probe's, which the row holds only if its times were
@@ -1696,8 +1696,8 @@ absl::Status DirCacheFS::SyncNow() {
   if (!synced.ok()) {
     WarnFailedSync(now, synced);
     failed_at_seq_ = seq_before;
-    return synced;
   }
+  RETURN_IF_ERROR(synced);
   last_good_sync_ = now;
   failed_at_seq_ = std::nullopt;
   // As FinishSyncPoint's: nothing repairs it, and the run ends.
@@ -1866,7 +1866,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     }
     return CreatedButNotCompleted(parent, name, child.status());
   }
-  return child;
+  return *std::move(child);
 }
 
 absl::Status DirCacheFS::Getattr(FuseRequest &req, InodeId id) {
@@ -2567,7 +2567,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   if (!unlinked.ok()) {
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
-    return unlinked;
+    return absl::StatusBuilder(std::move(unlinked));
   }
 
   // Phase 3, one transaction (row F1513; see Removal). The unlink has
@@ -2730,7 +2730,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, newnames));
-    return renamed;
+    return absl::StatusBuilder(std::move(renamed));
   }
 
   // The rename has happened: from here on each failure is logged and
@@ -2980,7 +2980,7 @@ void DirCacheFS::RecordNamedRow(InodeId id, const Removed &removed,
 absl::Status DirCacheFS::ForgetRemoved(InodeId id) {
   absl::Status status = DeleteInode(ctx_, id);
   // Already gone is fine: nothing else can be relying on the row.
-  if (absl::IsNotFound(status)) return absl::OkStatus();
+  if (absl::IsNotFound(status)) status = absl::OkStatus();
   return status;
 }
 
@@ -3016,7 +3016,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
     // or EINTR if a re-resolve is interrupted).
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, names));
     RefreshAttrs(ctx_, newparent).IgnoreError();
-    return linked;
+    return absl::StatusBuilder(std::move(linked));
   }
   // Phase 3, one transaction (row F1513): the object's row back under its
   // nodeid, the name linked to it, the row dirty, newparent's attributes
@@ -3122,14 +3122,14 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status linked = LinkAt(ctx_, src, newparent, newname);
   ctx_.events->MutationSyscall(ctx_, linked);
-  if (absl::Status status = linked; !status.ok()) {
+  if (!linked.ok()) {
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, names));
     // Best effort, as Setattr: the op's own error is what gets replied.
     NoteBestEffort("refresh after a failed link", RefreshAttrsOf(src));
     NoteBestEffort("refresh after a failed link",
                    RefreshAttrs(ctx_, newparent));
-    return status;
+    return absl::StatusBuilder(std::move(linked));
   }
 
   // Phase 3, one transaction (row F1513): the new dentry, the bumped nlink
@@ -3335,10 +3335,11 @@ absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
   const bool shared = backing_files_.contains(id);
   absl::Status status = OpenInode(req, id, request);
   ctx_.events->FileOpened(ctx_, id, open_flags, shared, status, SharedFdOf(id));
-  if (!status.ok()) return status;
-  NoteLifetime(id, LifetimeStep::kOpened,
-               (open_flags & O_ACCMODE) != O_RDONLY ? 1 : 0);
-  return absl::OkStatus();
+  if (status.ok()) {
+    NoteLifetime(id, LifetimeStep::kOpened,
+                 (open_flags & O_ACCMODE) != O_RDONLY ? 1 : 0);
+  }
+  return status;
 }
 
 absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
@@ -4565,7 +4566,7 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
     mutation.End();
     // As Setxattr: `name` stays unknown.
     NoteBestEffort("refresh after a failed removexattr", RefreshAttrsOf(id));
-    return remove_status;
+    return absl::StatusBuilder(std::move(remove_status));
   }
   NoteXattrRemoved(id, name);
 
@@ -4739,7 +4740,7 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
     mutation->End();
     NoteBestEffort("refresh after a failed fallocate",
                    RefreshAttrsFromFd(ctx_, id, fd));
-    return status;
+    return absl::StatusBuilder(std::move(status));
   }
 
   // Phase 3, at most one transaction (row F1513; AttrChangePhase3): the

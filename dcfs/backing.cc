@@ -559,7 +559,7 @@ absl::StatusOr<FileDescriptor> OpenRoot(Context &ctx, int flags) {
 // from the cache is fine: this is only ever cleanup on an error path.
 absl::Status ForgetStale(Context &ctx, InodeId id) {
   absl::Status status = InvalidateInode(ctx, id);
-  if (absl::IsNotFound(status)) return absl::OkStatus();
+  if (absl::IsNotFound(status)) status = absl::OkStatus();
   return status;
 }
 
@@ -1032,7 +1032,7 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
       SyncfsFailsOnStoppedSource(kernel.release, probe.identity.fstype);
   ctx.name_max = probe.name_max;
   absl::Status inserted = ctx.mounts.Insert(device, std::move(source_fd));
-  if (!inserted.ok() && !absl::IsAlreadyExists(inserted)) return inserted;
+  if (!absl::IsAlreadyExists(inserted)) RETURN_IF_ERROR(inserted);
   // Before the first fill, which the root's is: a commit of what the
   // backing holds could reach the cache's disk before the backing's own
   // writeback, and a power loss would leave the cache naming a state the
@@ -1507,11 +1507,13 @@ absl::Status Phase3Step(Context &ctx, std::string_view op,
   // No savepoint of its own: `step` is atomic already (see the header),
   // and its own savepoint or statement undoes it alone, at no added cost.
   absl::Status status = step();
-  // The failure ended the whole transaction: no statement may run after
+  if (status.ok() || ctx.db.InTransaction()) {
+    LogPhase3Failure(op, status);
+    status = absl::OkStatus();
+  }
+  // Else the failure ended the whole transaction: no statement may run after
   // it (one would run on its own, outside any transaction).
-  if (!status.ok() && !ctx.db.InTransaction()) return status;
-  LogPhase3Failure(op, status);
-  return absl::OkStatus();
+  return status;
 }
 
 absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
@@ -1615,11 +1617,12 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
     }
     // No row (invalidated meanwhile): nothing to record, and no dirty row
     // for an inode that has none (the held_inodes row went with it).
-    if (absl::Status row = GetAttr(ctx, id).status(); !row.ok()) {
-      if (!absl::IsNotFound(row)) return row;
+    absl::Status row = GetAttr(ctx, id).status();
+    if (absl::IsNotFound(row)) {
       ctx.events->AttrsFilled(ctx, id, false);
       return absl::OkStatus();
     }
+    RETURN_IF_ERROR(row);
     // The xattrs' read, after the statx (formal/dcfs_atime.tla, FRStat: the
     // capability read under the statx's snapshot) and before the record is
     // decided, which reads the guards with no syscall before its
