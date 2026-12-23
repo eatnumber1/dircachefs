@@ -471,7 +471,6 @@ cc_library(
     srcs = ["guest/sync_point_counts.cc"],
     hdrs = ["guest/sync_point_counts.h"],
     deps = [
-        "@absl//absl/algorithm:container",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
@@ -615,14 +614,14 @@ qemu_cc_test(
     tags = ["manual"],
     srcs = ["guest/sync_point_cost_test.cc"],
     data = [":fstools_cpio"],
-    disks = [("vdb", "ext4", "2G")],
+    disks = [("vdb", "btrfs", "512G")],
     modules = ["xfs", "btrfs"],
-    mem = 512,
-    # ASan peak_used 644 MiB at 2048 MiB (2026-12-21, reclaim_scans=0; the
-    # 64 MiB tracefs buffers are in it): (644 + 59 MiB kernel reservation)
-    # x 1.5 = 1055, rounded up to 64 MiB. At 512 tracefs's buffer_size_kb
-    # write failed with ENOMEM.
-    asan_mem = 1088,
+    # At 512, 10,000 directory fsyncs on btrfs dirtied enough to start vmscan
+    # writeback in the window (2026-12-23); peak in use 317 MiB.
+    mem = 1024,
+    # ASan peak_used 644 MiB at 2048 MiB (2026-12-21, reclaim_scans=0), kept
+    # at 2048 for the same writeback.
+    asan_mem = 2048,
     deps = [
         ":flight_reader",
         ":sync_point_counts",

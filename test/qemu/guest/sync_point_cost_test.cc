@@ -120,13 +120,21 @@ absl::Status Format(SyncFilesystem filesystem) {
       command.insert(command.end(), options.begin(), options.end());
       command.emplace_back("-l");
       command.emplace_back("size=256m");
+      command.emplace_back("-d");
+      command.emplace_back("size=2g");
       break;
     }
     case SyncFilesystem::kBtrfs:
+      // The whole disk (512 GiB, sparse): btrfs reclaims metadata space in
+      // the background once reservations pass a sixteenth of what is free
+      // (fs/btrfs/space-info.c, need_preemptive_reclaim, Linux v6.18), which
+      // 10,000 creations do on a small disk, in or out of the sync window as
+      // the worker is scheduled.
       command.insert(command.end(), {"/opt/fstools/usr/sbin/mkfs.btrfs", "-f"});
       break;
   }
   command.emplace_back(kDevice);
+  if (filesystem == SyncFilesystem::kExt4) command.emplace_back("2G");
   return RunCommand(command);
 }
 
@@ -542,7 +550,7 @@ std::vector<SyncArm> ArmsFor(SyncFilesystem filesystem) {
   return {SyncArm::kFsync, SyncArm::kSyncfs};
 }
 
-// The cell's name in the deferred-failure list: "btrfs N=10000 creates
+// The cell's name in the list of skipped cells: "btrfs N=10000 creates
 // arm=A" -- the SYNC_SKIP line's values without the "fs=" and "case="
 // names.
 std::string CellName(const SyncCase &spec) {
@@ -554,9 +562,7 @@ std::string CellName(const SyncCase &spec) {
 
 // A fail-closed precondition a cell trips is reported as SYNC_SKIP and the
 // remaining cells still run: one tripped cell must not hide the other arms'
-// measurements. The matrix then judges the tripped cells against the known
-// ones (JudgeTrippedCells), so that a cell that starts or stops tripping
-// fails the test and is named.
+// measurements. The test fails and names each.
 absl::Status RunOrSkip(const SyncCase &spec, const absl::Status &status,
                        std::vector<std::string> &skipped) {
   if (!absl::IsFailedPrecondition(status)) {
@@ -571,26 +577,8 @@ absl::Status RunOrSkip(const SyncCase &spec, const absl::Status &status,
   return absl::OkStatus();
 }
 
-// The cells that trip a fail-closed guard, so that no count is taken for
-// them, and are expected to: each entry is a cell the guard refuses for the
-// reason given. The matrix fails if the set of tripped cells changes (a cell
-// starting, or ceasing, to trip). They trip the same way at every run,
-// emulated or under KVM (docs/plan/notes/sync-point-cost-2026-11-10.md,
-// "Checks that tripped").
-std::vector<std::string> KnownTrippedCells() {
-  // Both are btrfs, arm A (N x fsync(dir_fd)), at N = 10,000, with either mix
-  // of operations. btrfs_preempt_reclaim_metadata_space, a worker the guard
-  // CheckWorker refuses, runs inside the sync window: 10,000 directory
-  // mutations and then 10,000 directory fsyncs, with no transaction commit,
-  // keep enough metadata reserved for need_preemptive_reclaim to queue it
-  // (fs/btrfs/space-info.c, need_preemptive_reclaim, Linux v6.18). A commit
-  // before the window would release the reservation and make the cells
-  // measurable.
-  return {"btrfs N=10000 creates arm=A",
-          "btrfs N=10000 creates-unlink-rename arm=A"};
-}
-
-absl::Status RunMatrix() {
+// The cells no count was taken for.
+absl::StatusOr<std::vector<std::string>> RunMatrix() {
   RETURN_IF_ERROR(SetUpGuest());
   std::vector<std::string> skipped;
   for (auto filesystem :
@@ -608,11 +596,11 @@ absl::Status RunMatrix() {
       }
     }
   }
-  return JudgeTrippedCells(skipped, KnownTrippedCells());
+  return skipped;
 }
 
 TEST(SyncPointCostTest, MatrixHasIdenticalExactCountsInTwoFreshRuns) {
-  EXPECT_THAT(RunMatrix(), absl_testing::IsOk());
+  EXPECT_THAT(RunMatrix(), absl_testing::IsOkAndHolds(testing::IsEmpty()));
 }
 
 }  // namespace

@@ -9,14 +9,12 @@
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
@@ -506,28 +504,6 @@ absl::Status CheckSyncCounts(const SyncCase &spec, const SyncCounts &counts) {
       return CheckBtrfs(spec, counts);
   }
   return InvalidArgumentErrorBuilder() << "unknown filesystem";
-}
-
-absl::Status JudgeTrippedCells(const std::vector<std::string> &tripped,
-                               const std::vector<std::string> &expected) {
-  std::vector<std::string> unexpected;
-  std::vector<std::string> missing;
-  for (const std::string &cell : tripped) {
-    if (!absl::c_linear_search(expected, cell)) {
-      unexpected.push_back(cell);
-    }
-  }
-  for (const std::string &cell : expected) {
-    if (!absl::c_linear_search(tripped, cell)) {
-      missing.push_back(cell);
-    }
-  }
-  if (unexpected.empty() && missing.empty()) return absl::OkStatus();
-  return FailedPreconditionErrorBuilder()
-         << "cells that tripped a fail-closed guard (no count was taken; not "
-            "a mismatch between runs) differ from the known ones; unexpected: ["
-         << absl::StrJoin(unexpected, "; ") << "]; no longer tripped: ["
-         << absl::StrJoin(missing, "; ") << "]";
 }
 
 absl::Status EqualExactSyncCounts(const SyncCase &spec, const SyncCounts &a,

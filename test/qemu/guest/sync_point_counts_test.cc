@@ -21,7 +21,6 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
-using ::testing::AllOf;
 using ::testing::HasSubstr;
 
 // docs/plan/notes/sync-point-counts-2026-11-07.md, S1.4 and S4.1.
@@ -727,27 +726,6 @@ TEST(BdiNameTest, BtrfsReadsTheBdiSymlinkAndFailsClosedWithoutOne) {
               IsOk());
   EXPECT_THAT(BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),
               IsOkAndHolds("btrfs-3"));
-}
-// The matrix's cells that trip a fail-closed check are judged against the
-// cells known to trip (btrfs N=10000 arm A: its sync window holds a
-// btrfs_preempt_reclaim_metadata_space worker, which docs/plan/notes/
-// sync-point-cost-2026-11-10.md records): the same cells passes, any other
-// set fails and names the difference.
-TEST(JudgeTrippedCellsTest, TheKnownCellsPassInAnyOrder) {
-  EXPECT_THAT(JudgeTrippedCells({"b", "a"}, {"a", "b"}), IsOk());
-  EXPECT_THAT(JudgeTrippedCells({}, {}), IsOk());
-}
-
-TEST(JudgeTrippedCellsTest, ANewTrippedCellFailsAndIsNamed) {
-  EXPECT_THAT(JudgeTrippedCells({"a", "c"}, {"a"}),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       AllOf(HasSubstr("unexpected"), HasSubstr("c"))));
-}
-
-TEST(JudgeTrippedCellsTest, AKnownCellThatDoesNotTripFailsAndIsNamed) {
-  EXPECT_THAT(JudgeTrippedCells({"a"}, {"a", "b"}),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       AllOf(HasSubstr("no longer"), HasSubstr("b"))));
 }
 
 }  // namespace
