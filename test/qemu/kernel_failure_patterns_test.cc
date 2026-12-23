@@ -85,8 +85,14 @@ constexpr std::string_view kNotWarnings[] = {
     "WARNING: at least one file was skipped",
     "WARNING: fs/x.c:9 is skipped",
     "WARNING: CPU is busy",
+    "TEST bug-reports PASS",
+    "NOWARNING: at fuse_lookup+0x10/0x20, CPU#0: kworker/0:1/5",
 };
 constexpr std::string_view kStamps[] = {"", "[    3.2] ", "[12345.678901] "};
+// The marker of a line that guest/init copies out of the kernel log, which
+// KERNEL_FAIL_RE fails on whatever follows it.
+constexpr std::string_view kMarkers[] = {"KERNEL-OOPS: [    3.2] ",
+                                         "KERNEL-LOG: [   13.3] "};
 
 class KernelFailurePatternsTest : public testing::Test {
  protected:
@@ -130,6 +136,18 @@ TEST_F(KernelFailurePatternsTest, WordsThatAreNoWarningDoNotFailARun) {
 
 TEST_F(KernelFailurePatternsTest,
        OnlyTheBtrfsInodeWarningIsToleratedInBothForms) {
+  for (std::string_view marker : kMarkers) {
+    for (std::string_view btrfs : {kBtrfsOld, kBtrfsNew}) {
+      std::string line = absl::StrCat(marker, btrfs);
+      EXPECT_TRUE(RE2::PartialMatch(line, *fail_)) << line;
+      EXPECT_TRUE(RE2::PartialMatch(line, *oops_only_)) << line;
+    }
+    for (std::string_view other :
+         {kOtherOld, kOtherNew, kNoFileOld, kNoFileNew}) {
+      EXPECT_FALSE(RE2::PartialMatch(absl::StrCat(marker, other), *oops_only_))
+          << other;
+    }
+  }
   for (std::string_view stamp : kStamps) {
     EXPECT_TRUE(RE2::PartialMatch(absl::StrCat(stamp, kBtrfsOld), *oops_only_));
     EXPECT_TRUE(RE2::PartialMatch(absl::StrCat(stamp, kBtrfsNew), *oops_only_));
