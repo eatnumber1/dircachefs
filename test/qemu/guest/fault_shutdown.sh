@@ -496,9 +496,6 @@ read_fails_or_right idle-read "$MNT/idle/a/keep"
 serves_nothing_new idle-serves-nothing-new idle
 if alive; then pass idle-daemon-alive; else fail idle-daemon-alive "the daemon died"; fi
 stop idle
-# The clean shutdown could not sync the crashed backing filesystem, so the
-# run did not end clean.
-echo "fault_shutdown.sh: idle: the shutdown said: $(grep -i syncfs "$LOG" | tail -1)"
 no_remount_start idle idle
 remount_backing idle
 if start; then pass idle-restart; else
@@ -609,24 +606,6 @@ if [ "$FSTYPE" = btrfs ]; then
 	fi
 fi
 stop ro
-# On 6.12 the first sync point's syncfs itself fails with a one-shot EIO (the
-# daemon's log: "syncfs: Input/output error"), a later sync point's failures
-# have that errno too and are not logged again within a minute
-# (DirCacheFS::WarnFailedSync), so the guard shows at the shutdown's sync, the
-# stop above: its syncfs succeeds on the stopped ext4 (ext4_sync_fs returns 0
-# once EXT4_FLAGS_SHUTDOWN is set, v6.12 fs/ext4/super.c) and its fsync of the
-# root fails.
-fsync_guarded=$(grep -c "refuses an fsync after its syncfs succeeded" "$LOG")
-case "$FSTYPE $(uname -r)" in
-ext4\ 6.12.*)
-	if [ "$fsync_guarded" -ge 1 ]; then
-		pass ro-fsync-guard-fired
-	else
-		ro_why="no sync point or shutdown failed at the fsync of the stopped ext4"
-		fail ro-fsync-guard-fired "$ro_why: the case did not reach the guard"
-	fi
-	;;
-esac
 # Not remounted: a superblock read-only under a read-write mount went
 # read-only by itself; its memory may hold what its disk never gets, and
 # dcfs must refuse it (ext4 marks it "emergency_ro"; xfs shuts down
@@ -659,6 +638,7 @@ if start; then
 	else
 		pass ro-no-remount-refused
 	fi
+	"$TESTUTIL" sync-point "$MNT" -- ls "$MNT/ro/a" >/dev/null 2>&1
 	stop ro-no-remount
 else
 	DAEMON_PID=""
@@ -671,6 +651,23 @@ else
 		fail ro-no-remount-refused "dcfs did not start, for another reason"
 	fi
 fi
+# On 6.12 the syncfs of a stopped ext4 succeeds (ext4_sync_fs returns 0 once
+# EXT4_FLAGS_SHUTDOWN is set, v6.12 fs/ext4/super.c), and the fsync of the
+# root after it fails. The run before met the write error itself first
+# ("syncfs: Input/output error"), and a later failure with that errno is not
+# logged within a minute (DirCacheFS::WarnFailedSync), so the guard shows at
+# the sync point of the run after it, over the same stopped ext4.
+fsync_guarded=$(grep -c "refuses an fsync after its syncfs succeeded" "$LOG")
+case "$FSTYPE $(uname -r)" in
+ext4\ 6.12.*)
+	if [ "$fsync_guarded" -ge 1 ]; then
+		pass ro-fsync-guard-fired
+	else
+		ro_why="no sync point failed at the fsync of the stopped ext4"
+		fail ro-fsync-guard-fired "$ro_why: the case did not reach the guard"
+	fi
+	;;
+esac
 remount_backing ro
 if start; then pass ro-restart; else
 	fail ro-restart "daemon did not mount within 10s"
