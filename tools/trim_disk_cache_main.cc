@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// trim_disk_cache DIR MAX_BYTES
+// trim_disk_cache [--used-since=EPOCH] DIR MAX_BYTES
 // trim_disk_cache --older-than=EPOCH DIR
 //
-// Trims the Bazel disk cache DIR to at most MAX_BYTES on disk, keeping the
-// lightest actions, or to what was used since EPOCH (seconds from the epoch;
-// tools/trim_disk_cache.h). Exit status 1 is a trim that failed (the cache
+// Trims the Bazel disk cache DIR to at most MAX_BYTES on disk, keeping what was
+// used since EPOCH (seconds from the epoch) before the rest and the lightest
+// actions of each, or to what was used since EPOCH alone
+// (tools/trim_disk_cache.h). Exit status 1 is a trim that failed (the cache
 // must not be saved), 2 a usage error.
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/strip.h"
 #include "tools/trim_disk_cache.h"
 
 namespace {
@@ -23,6 +26,14 @@ constexpr int kUsage = 2;
 // The arguments of a run, the program's own name counting.
 constexpr int kArguments = 3;
 constexpr std::string_view kOlderThan = "--older-than=";
+constexpr std::string_view kUsedSince = "--used-since=";
+
+// The seconds from the epoch that `argument` gives for `flag`, if it does.
+bool ParseEpoch(std::string_view argument, std::string_view flag,
+                int64_t &epoch) {
+  return absl::ConsumePrefix(&argument, flag) &&
+         absl::SimpleAtoi(argument, &epoch) && epoch >= 0;
+}
 
 void Print(const dcfs::TrimDiskCacheReport &report, std::string_view limit) {
   absl::FPrintF(stderr,
@@ -40,9 +51,7 @@ void Print(const dcfs::TrimDiskCacheReport &report, std::string_view limit) {
 int main(int argc, char **argv) {
   if (argc == kArguments && absl::StartsWith(argv[1], kOlderThan)) {
     int64_t epoch = 0;
-    std::string_view number =
-        std::string_view(argv[1]).substr(kOlderThan.size());
-    if (argv[2][0] == '\0' || !absl::SimpleAtoi(number, &epoch) || epoch < 0) {
+    if (argv[2][0] == '\0' || !ParseEpoch(argv[1], kOlderThan, epoch)) {
       absl::FPrintF(stderr, "usage: trim_disk_cache --older-than=EPOCH DIR\n");
       return kUsage;
     }
@@ -56,14 +65,22 @@ int main(int argc, char **argv) {
     Print(*report, absl::StrCat("used since ", epoch));
     return 0;
   }
+  std::vector<std::string_view> arguments(argv, argv + argc);
+  int64_t used_since = 0;
+  bool usable = true;
+  if (arguments.size() == kArguments + 1) {
+    usable = ParseEpoch(arguments[1], kUsedSince, used_since);
+    arguments.erase(arguments.begin());
+  }
   int64_t max_bytes = 0;
-  if (argc != kArguments || argv[1][0] == '\0' ||
-      !absl::SimpleAtoi(argv[2], &max_bytes) || max_bytes < 0) {
-    absl::FPrintF(stderr, "usage: trim_disk_cache DIR MAX_BYTES\n");
+  if (!usable || arguments.size() != kArguments || arguments[1].empty() ||
+      !absl::SimpleAtoi(arguments[2], &max_bytes) || max_bytes < 0) {
+    absl::FPrintF(
+        stderr, "usage: trim_disk_cache [--used-since=EPOCH] DIR MAX_BYTES\n");
     return kUsage;
   }
   absl::StatusOr<dcfs::TrimDiskCacheReport> report =
-      dcfs::TrimDiskCache(argv[1], max_bytes);
+      dcfs::TrimDiskCache(arguments[1], max_bytes, used_since);
   if (!report.ok()) {
     absl::FPrintF(stderr, "trim_disk_cache: %s\n", report.status().ToString());
     return kFailed;

@@ -38,8 +38,11 @@ PREPARE = []  # set from the command line: prepare=<path>
 PREFIX = "bazel-disk-v2-"
 # The script's two arguments: the directory and the limit that prepare.sh puts
 # in the environment (DCFS_DISK_CACHE_MAX_BYTES).
-TRIM_ARGS = (r'"\$RUNNER_TEMP/trim_disk_cache"\s+"\$HOME/\.cache/bazel-disk-cache"\s+'
+TRIM_ARGS = (r'"\$RUNNER_TEMP/trim_disk_cache"[\s\\]+'
+             r'--used-since=\$\{\{ steps\.trimtool\.outputs\.epoch \}\}[\s\\]+'
+             r'"\$HOME/\.cache/bazel-disk-cache"[\s\\]+'
              r'"\$DCFS_DISK_CACHE_MAX_BYTES"')
+RECORD_EPOCH = 'echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"'
 BUILD_TRIM = "bazel build //tools:trim_disk_cache"
 COPY_TRIM = 'cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"'
 TRIM_OUTCOME = " && steps.trim.outcome == 'success'"
@@ -107,6 +110,12 @@ def build_problems(all_steps, save, where):
     if COPY_TRIM not in job[built[0]]["body"]:
         return [f"{where}: the build step does not copy the program out of "
                 "bazel-bin"]
+    body = job[built[0]]["body"]
+    if job[built[0]]["id"] != "trimtool" or RECORD_EPOCH not in body or \
+            body.index(RECORD_EPOCH) > body.index(BUILD_TRIM):
+        return [f"{where}: the build step does not record first, as "
+                "`trimtool`, when the run began: the trim could not tell what "
+                "the run used from what old runs left"]
     tests = [i for i, s in enumerate(job) if "ci_test_driver" in s["body"]]
     if not tests or built[0] > tests[0]:
         return [f"{where}: the trim program is built after the tests"]
@@ -127,7 +136,7 @@ def problems(text):
             s
             for s in all_steps[: all_steps.index(save)]
             if s["job"] == save["job"]
-            and re.search(r'"\$RUNNER_TEMP/trim_disk_cache" +"', s["body"])
+            and re.search(r'"\$RUNNER_TEMP/trim_disk_cache" ', s["body"])
         ]
         if not before:
             out.append(f"{where}: saves its disk cache untrimmed")
@@ -139,8 +148,9 @@ def problems(text):
                        "the runner is too full for the gate to run an action")
         out.extend(build_problems(all_steps, save, where))
         if not re.search(TRIM_ARGS, run):
-            out.append(f"{where}: the trim step does not pass the cache "
-                       "directory and $DCFS_DISK_CACHE_MAX_BYTES")
+            out.append(f"{where}: the trim step does not pass when the run "
+                       "began, the cache directory and "
+                       "$DCFS_DISK_CACHE_MAX_BYTES")
         if "bazel shutdown" not in run:
             out.append(f"{where}: the trim step does not shut Bazel down")
         if trim["id"] != "trim":
@@ -163,7 +173,9 @@ jobs:
   fast:
     steps:
       - name: Build the disk-cache trim
+        id: trimtool
         run: |
+          echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
           bazel build //tools:trim_disk_cache
           cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
       - name: Test
@@ -173,7 +185,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           bazel shutdown
-          "$RUNNER_TEMP/trim_disk_cache" "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
+          "$RUNNER_TEMP/trim_disk_cache" \\
+            --used-since=${{ steps.trimtool.outputs.epoch }} \\
+            "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && steps.trim.outcome == 'success' }}
         uses: actions/cache/save@0000000000000000000000000000000000000000
@@ -287,22 +301,36 @@ class CiDiskCacheTest(unittest.TestCase):
             "          bazel build //tools:trim_disk_cache\n"
             "          bazel shutdown\n"), "the trim step builds")
 
+    def test_a_trim_that_is_not_told_when_the_run_began_is_rejected(self):
+        self.assertRejected(GOOD.replace(
+            "--used-since=${{ steps.trimtool.outputs.epoch }}", ""),
+            "does not pass when the run began")
+        self.assertRejected(GOOD.replace(
+            "steps.trimtool.outputs", "steps.other.outputs"),
+            "does not pass when the run began")
+
+    def test_a_job_that_does_not_record_when_it_began_is_rejected(self):
+        self.assertRejected(GOOD.replace(RECORD_EPOCH, "true"),
+                            "does not record first")
+        self.assertRejected(GOOD.replace("        id: trimtool\n", ""),
+                            "does not record first")
+
     def test_a_trim_step_that_does_not_shut_bazel_down_is_rejected(self):
         self.assertRejected(GOOD.replace("bazel shutdown", "true"),
                             "the trim step does not shut Bazel down")
 
     def test_a_trim_step_that_passes_no_limit_is_rejected(self):
         self.assertRejected(GOOD.replace(' "$DCFS_DISK_CACHE_MAX_BYTES"', ""),
-                            "does not pass the cache directory")
+                            "does not pass when the run began")
 
     def test_a_trim_step_that_passes_another_limit_is_rejected(self):
         self.assertRejected(GOOD.replace('"$DCFS_DISK_CACHE_MAX_BYTES"', "1"),
-                            "does not pass the cache directory")
+                            "does not pass when the run began")
 
     def test_a_trim_step_that_passes_another_directory_is_rejected(self):
         self.assertRejected(GOOD.replace(
             '"$HOME/.cache/bazel-disk-cache"', '"$HOME/.cache"'),
-            "does not pass the cache directory")
+            "does not pass when the run began")
 
     def test_a_trim_step_with_no_id_is_rejected(self):
         self.assertRejected(GOOD.replace("        id: trim\n", ""),

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Trims Bazel's disk cache (ac/ action results, cas/ blobs) to a budget of
 // bytes on disk before CI saves it. An action is its ac/ entry and the cas/
-// blobs it names (outputs, stdout, stderr, an output directory's tree and its
-// files); its weight is their bytes on disk (st_blocks). Lightest actions are
-// kept first, among equals the newest, while they fit (a shared blob counts
-// once); every other entry and unnamed blob goes, an entry whose result
-// or tree cannot be read in full too (its outputs are not known). Compiles,
-// lint and test results survive; guest images go first. By mtime alone, run
-// 50621104275 kept the last-written tests and images, and no Style hit of 1988.
+// blobs it names; its weight is their bytes on disk (st_blocks). What the run
+// used is kept first, and of that and of the rest the lightest, while it fits;
+// an entry not readable in full goes (its outputs are not known). By mtime
+// alone, run 50621104275 kept the last-written tests and images, and no Style
+// hit of 1988; by weight alone, run 51184973690 kept 43,925 actions, of which
+// a run hits some 10,700, and not the LLVM objects it had just compiled.
 #ifndef DCFS_TOOLS_TRIM_DISK_CACHE_H_
 #define DCFS_TOOLS_TRIM_DISK_CACHE_H_
 
@@ -29,11 +28,14 @@ struct TrimDiskCacheReport {
 };
 
 // Trims the disk cache at `directory` (a directory with ac/ and cas/, either
-// may be missing) to at most `max_bytes` on disk. Nothing outside ac/ and cas/
+// may be missing) to at most `max_bytes` on disk, what was used since
+// `used_since` (seconds from the epoch; the modification time, as
+// TrimDiskCacheOlderThan's) before all else. Nothing outside ac/ and cas/
 // is read or deleted. An error is a file it could not read, stat or delete;
 // the cache is then in no stated state, and the caller must not save it.
 absl::StatusOr<TrimDiskCacheReport> TrimDiskCache(std::string_view directory,
-                                                  int64_t max_bytes);
+                                                  int64_t max_bytes,
+                                                  int64_t used_since = 0);
 
 // Trims the disk cache at `directory` to what was used since `epoch_seconds`
 // (seconds from the epoch): Bazel's disk cache sets an entry's modification

@@ -672,6 +672,63 @@ TEST_F(TrimDiskCacheTest, TheProgramTrimsByAge) {
   EXPECT_EQ(broken.exit_code, 1);
 }
 
+// What the run used comes first, whatever its weight: light entries of old
+// runs, which nothing asks for again, had filled the cache and pushed out the
+// objects of this one (run 51184973690: 43,925 kept, 10,629 hit).
+TEST_F(TrimDiskCacheTest, WhatTheRunUsedIsKeptBeforeLighterLeftovers) {
+  Blob('o', kSmall);
+  FileAction('O', 'o', 0);
+  Blob('n', 2 * kSmall);
+  FileAction('N', 'n', kCutDays + 1);
+  int64_t room = (kEntryUnits + (2 * kSmall)) * unit_;
+  ASSERT_THAT(TrimDiskCache(cache_, room, kJan1 + (kCutDays * kDay)), IsOk());
+  EXPECT_TRUE(Has("ac", 'N'));
+  EXPECT_TRUE(Has("cas", 'n'));
+  EXPECT_FALSE(Has("ac", 'O'));
+  EXPECT_FALSE(Has("cas", 'o'));
+}
+
+// A run that ended early used little: what it did not reach stays while there
+// is room, lightest first.
+TEST_F(TrimDiskCacheTest, LeftoversFillTheRoomTheRunLeaves) {
+  Blob('o', kSmall);
+  FileAction('O', 'o', 0);
+  Blob('p', kLarge);
+  FileAction('P', 'p', 0);
+  Blob('n', 2 * kSmall);
+  FileAction('N', 'n', kCutDays);
+  int64_t room = ((2 * kEntryUnits) + (2 * kSmall) + kSmall) * unit_;
+  ASSERT_THAT(TrimDiskCache(cache_, room, kJan1 + (kCutDays * kDay)), IsOk());
+  EXPECT_TRUE(Has("ac", 'N')) << "used at the very start of the run";
+  EXPECT_TRUE(Has("ac", 'O'));
+  EXPECT_FALSE(Has("ac", 'P'));
+}
+
+TEST_F(TrimDiskCacheTest, TheProgramTakesWhenTheRunBegan) {
+  std::string program = ScriptPathFromEnv("TRIM_DISK_CACHE");
+  Blob('o', kSmall);
+  FileAction('O', 'o', 0);
+  Blob('n', 2 * kSmall);
+  FileAction('N', 'n', kCutDays + 1);
+  std::string room = absl::StrCat((kEntryUnits + (2 * kSmall)) * unit_);
+  std::string since = absl::StrCat("--used-since=", kJan1 + (kCutDays * kDay));
+  for (std::vector<std::string> misuse :
+       {std::vector<std::string>{"--used-since=", cache_, room},
+        {"--used-since=-1", cache_, room},
+        {since, cache_},
+        {since, "", room},
+        {since, cache_, "lots"},
+        {"--used-until=1", cache_, room}}) {
+    ASSERT_OK_AND_ASSIGN(ScriptOutcome refused, RunScript(program, misuse));
+    EXPECT_EQ(refused.exit_code, 2) << misuse.front();
+  }
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
+                       RunScript(program, {since, cache_, room}));
+  EXPECT_EQ(run.exit_code, 0) << run.output;
+  EXPECT_TRUE(Has("ac", 'N'));
+  EXPECT_FALSE(Has("ac", 'O'));
+}
+
 // The program: arguments are required, the limit is a number, and a trim
 // prints what it kept.
 TEST_F(TrimDiskCacheTest, TheProgramTrimsAndRefusesMisuse) {

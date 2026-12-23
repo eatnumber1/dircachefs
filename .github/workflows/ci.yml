@@ -64,8 +64,9 @@
 # The limit is enforced by the "Trim the Bazel disk cache" step before each save
 # (//tools:trim_disk_cache, built before the tests (at the end the
 # runner is too full for bazel_gate to run an action) and copied out of
-# bazel-bin, which keeps the lightest actions: the compiles, the
-# lint and the test results survive, the guest images go first), not by
+# bazel-bin, which keeps what the run used, the lightest actions first (the
+# compiles, the lint and the test results survive, the guest images go first),
+# and what older runs left only in the room that remains), not by
 # Bazel's own flag, which acts only
 # while the server idles. Untrimmed, `bazel-fast-*` reached 8.30 GB, and
 # restoring it (the archive and the tree at once, on a 14 GB runner) failed
@@ -475,6 +476,7 @@ jobs:
         id: trimtool
         if: ${{ inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
         run: |
+          echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
           python3 -I tools/agents/bazel_gate.py bazel build //tools:trim_disk_cache
           cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
       - name: Report disk use after the restores
@@ -569,7 +571,7 @@ jobs:
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
         run: |
           python3 -I tools/agents/bazel_gate.py bazel shutdown
-          "$RUNNER_TEMP/trim_disk_cache" "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
+          "$RUNNER_TEMP/trim_disk_cache" --used-since=${{ steps.trimtool.outputs.epoch }} "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.trim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -639,6 +641,7 @@ jobs:
         id: trimtool
         if: ${{ inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
         run: |
+          echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
           python3 -I tools/agents/bazel_gate.py bazel build //tools:trim_disk_cache
           cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
       - name: Compute the kernel cache key
@@ -706,7 +709,7 @@ jobs:
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
         run: |
           python3 -I tools/agents/bazel_gate.py bazel shutdown
-          "$RUNNER_TEMP/trim_disk_cache" "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
+          "$RUNNER_TEMP/trim_disk_cache" --used-since=${{ steps.trimtool.outputs.epoch }} "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.trim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1526,6 +1529,7 @@ jobs:
         id: trimtool
         if: ${{ inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
         run: |
+          echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
           python3 -I tools/agents/bazel_gate.py bazel build //tools:trim_disk_cache
           cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
       - name: Compute the kernel cache key
@@ -1613,7 +1617,7 @@ jobs:
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
         run: |
           python3 -I tools/agents/bazel_gate.py bazel shutdown
-          "$RUNNER_TEMP/trim_disk_cache" "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
+          "$RUNNER_TEMP/trim_disk_cache" --used-since=${{ steps.trimtool.outputs.epoch }} "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.trim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -223,6 +223,8 @@ struct Action {
   // The hashes of the blobs it names, each once.
   std::vector<std::string> hashes;
   int64_t weight = 0;
+  // Whether the run read or wrote it.
+  bool used = true;
   // False if its result or a tree it names could not be read in full: its
   // blobs are not known, so it must not stay to hit with outputs missing.
   bool complete = true;
@@ -346,15 +348,16 @@ absl::StatusOr<Action> ReadAction(DiskFile entry, const Cache &cache) {
   return action;
 }
 
-// Lightest first; among equal weights the newest first; then by path.
+// What the run used first, then lightest first; among equal weights the newest
+// first; then by path.
 bool KeptBefore(const Action &a, const Action &b) {
-  return std::make_tuple(a.weight, -a.entry.seconds, -a.entry.nanoseconds,
-                         a.entry.path) <
-         std::make_tuple(b.weight, -b.entry.seconds, -b.entry.nanoseconds,
-                         b.entry.path);
+  return std::make_tuple(!a.used, a.weight, -a.entry.seconds,
+                         -a.entry.nanoseconds, a.entry.path) <
+         std::make_tuple(!b.used, b.weight, -b.entry.seconds,
+                         -b.entry.nanoseconds, b.entry.path);
 }
 
-// What `actions` (sorted, lightest first) keep within `max_bytes`: the
+// What `actions` (sorted by KeptBefore) keep within `max_bytes`: the
 // hashes of the kept blobs go in `kept_hashes` and the actions that do not
 // fit in `dropped`.
 void Select(const std::vector<Action> &actions, const Cache &cache,
@@ -383,7 +386,8 @@ void Select(const std::vector<Action> &actions, const Cache &cache,
 }  // namespace
 
 absl::StatusOr<TrimDiskCacheReport> TrimDiskCache(std::string_view directory,
-                                                  int64_t max_bytes) {
+                                                  int64_t max_bytes,
+                                                  int64_t used_since) {
   std::string root(directory);
   std::vector<DiskFile> entries;
   RETURN_IF_ERROR(Scan(absl::StrCat(root, "/ac"), entries));
@@ -393,6 +397,7 @@ absl::StatusOr<TrimDiskCacheReport> TrimDiskCache(std::string_view directory,
   std::vector<Action> actions;
   for (DiskFile &entry : entries) {
     ASSIGN_OR_RETURN(Action action, ReadAction(std::move(entry), cache));
+    action.used = action.entry.seconds >= used_since;
     actions.push_back(std::move(action));
   }
   absl::c_sort(actions, KeptBefore);
