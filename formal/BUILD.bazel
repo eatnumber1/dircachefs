@@ -699,10 +699,22 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# ... with a sync point in flight while the last writer closes and a request
+# fills.
+tlc_test(
+    name = "atime_mapping_cap_sync_test",
+    expect_distinct_states = tlc_pin("atime_mapping_cap_sync_test"),
+    resources = "default",
+    size = "large",
+    timeout = "eternal",
+    config = "MC_atime_mapping_cap_sync.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+    workers = LONG_WORKERS,
+)
+
 # ... with two opens of F at once: the last writer leaves while a reader
-# stays, and a sync point is in flight while a request fills. 17,476,101
-# distinct states, 11 min 44 s on remote with 16 workers (2026-12-23); not
-# done after 19 min with 2.
+# stays.
 tlc_test(
     name = "atime_mapping_cap_two_opens_test",
     expect_distinct_states = tlc_pin("atime_mapping_cap_two_opens_test"),
@@ -712,7 +724,23 @@ tlc_test(
     config = "MC_atime_mapping_cap_two_opens.cfg",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
-    workers = 16,
+    workers = LONG_WORKERS,
+)
+
+# ... and with both, which neither has: 11 min 44 s on remote with 16 workers
+# (2026-12-23), past 3,600 s on a CI runner. Manual, as atime_view's: the
+# formal gate stage runs it when a model file changes, and the daily run.
+tlc_test(
+    name = "atime_mapping_cap_sync_two_opens_test",
+    expect_distinct_states = tlc_pin("atime_mapping_cap_sync_two_opens_test"),
+    resources = "default",
+    size = "large",
+    timeout = "eternal",
+    config = "MC_atime_mapping_cap_sync_two_opens.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+    tags = ["manual"],
+    workers = LONG_WORKERS,
 )
 
 # ... with two crashes in a behaviour.
@@ -1069,6 +1097,8 @@ tlc_test(
         name = "borndirty_%s_test" % config,
         expect_distinct_states = tlc_pin("borndirty_%s_test" % config),
         resources = tlc_class("borndirty_%s_test" % config),
+        # ext4: 490 s with the class's 3 (2026-12-23).
+        workers = LONG_WORKERS if config == "ext4" else None,
         size = "large" if config == "ext4" else "medium",
         timeout = "eternal" if config == "ext4" else "long",
         config = "MC_borndirty%s.cfg" % suffix,
@@ -1230,6 +1260,7 @@ KNOWN_BUGS = {
     "forget_trusts_store_fields": "Invariant CrashSafe is violated",
     "absent_cap_filled_while_mapped": "Invariant CrashSafe is violated",
     "reader_release_records_absent_cap": "Invariant CrashSafe is violated",
+    "absent_cap_by_mutation_row": "Invariant CrashSafe is violated",
     # Row F3020: a row kept for a dead connection drives sync points.
     "sync_kept_row_drives": "Action property PeriodicPointHasWork is violated",
     "cap_filled_while_written": "Invariant CacheNeverWrong is violated",
@@ -3866,7 +3897,8 @@ genquery(
 py_test(
     name = "dcfs_modules_test",
     size = "small",
-    timeout = "short",
+    # 37.6 s of "short"'s 60 on a CI runner (2026-12-23).
+    timeout = "moderate",
     srcs = ["dcfs_modules_test.py"],
     args = [
         "build=$(rootpath BUILD.bazel)",

@@ -458,8 +458,11 @@ on the detail:
   distinct states, 116 s) and `MC_atime_mapping_cap.cfg`, with the
   capability and F's name read (1,823,040, 177 s),
   `MC_atime_mapping_cap_reader.cfg`, with read-only opens (1,170,618,
-  75 s), and `MC_atime_mapping_cap_two_opens.cfg`, with two opens at once
-  and a sync point in flight (17,476,101, 11 min 44 s), on remote,
+  75 s), `MC_atime_mapping_cap_sync.cfg`, with a sync point in flight while
+  a request fills (211,064, 5 s),
+  `MC_atime_mapping_cap_two_opens.cfg`, with two opens at once (153,159,
+  5 s), and `MC_atime_mapping_cap_sync_two_opens.cfg`, with both
+  (17,476,101, 11 min 44 s; a manual test), on remote,
   2026-12-23. ReleaseCap is a set of records, of which leaving the
   record as it was is always one: the code's read may fail (ERANGE), and
   it reads nothing once the set is recorded whole (a capability found
@@ -471,8 +474,8 @@ on the detail:
   `written_close_unmarked`, `forget_marks_nothing`
   (`ClearedMeansSynced`), `forget_trusts_store_fields`,
   `forget_not_a_guard_event`, `absent_cap_filled_while_mapped` and
-  `reader_release_records_absent_cap` (`CrashSafe`),
-  `sync_kept_row_drives` (`PeriodicPointHasWork`),
+  `reader_release_records_absent_cap`, `absent_cap_by_mutation_row`
+  (`CrashSafe`), `sync_kept_row_drives` (`PeriodicPointHasWork`),
   `cap_filled_while_written` (`CacheNeverWrong`),
   `release_records_present_cap` (the last release's record of the
   xattrs it reads, which spares later requests the backing, keeping a
@@ -2469,6 +2472,7 @@ writer's (`StopKeepsF`); the next start treats F as a dead connection's.
 | `known_bugs/stop_clears_writer_row` | `known_bug_stop_clears_writer_row_test` | `CacheNeverWrong` | the stop is recorded clean though a writer's hold outlives it (`StopKeepsF <- StopKeepsFNever`): a write through the dead mount removes F's capability, the writer closes, and the start trusts F's row and serves the capability |
 | `known_bugs/forget_marks_nothing` | `known_bug_forget_marks_nothing_test` | `ClearedMeansSynced` | the last FORGET of a written F never marks a row a sync point cleared (`ForgetMarks <- NoForgetMarks`) |
 | `known_bugs/absent_cap_filled_while_mapped` | `known_bug_absent_cap_filled_while_mapped_test` | `CrashSafe` | a getxattr records F's capability absent while F is only mapped (`AbsentCapFillable <- AbsentCapFillableIfMapped`): a power loss undoes the punch that took it |
+| `known_bugs/absent_cap_by_mutation_row` | `known_bug_absent_cap_by_mutation_row_test` | `CrashSafe` | so does a getxattr of one whose row is a mutation's (`AbsentCapFillable <- ByTheMutationsRow`): a sync point in flight clears that row without having flushed the punch |
 | `known_bugs/reader_release_records_absent_cap` | `known_bug_reader_release_records_absent_cap_test` | `CrashSafe` | so does a reader's last release of a file only mapped (`ReleaseCap <- ReleaseCapWhileMapped`) |
 | `known_bugs/sync_kept_row_drives` | `known_bug_sync_kept_row_drives_test` | `PeriodicPointHasWork` | F's row, kept for a dead connection, drives a periodic sync point (`DrivesWhileKept <- KeptRowsDrive`), which cannot clear it |
 | `known_bugs/sync_clears_dead_held` | `known_bug_sync_clears_dead_held_test` | `ClearedMeansSynced` | a sync point clears F's row while the run keeps F for a dead connection (`SyncKeepsWriting <- SyncKeepsWritersOnly`) |

@@ -273,6 +273,7 @@ stop_trusts_abort | //test/qemu:crashed_daemon_test CrashedDaemonTest.AStopForge
 stop_clears_writer_row | //dcfs:dir_cache_fs_test DeadConnectionTest.TheStopKeepsAWritersRow | //test/qemu:destroy_open_file_test DestroyWithOpenFileTest.TheShutdownWithAWriterLeftIsNotClean
 forget_marks_nothing | //dcfs:dir_cache_fs_test DeadConnectionTest.TheLastForgetOfAnUnchangedFileMarksNothing
 absent_cap_filled_while_mapped | //dcfs:dir_cache_fs_test DirCacheFSTest.AMappedFilesAbsentCapabilityIsNotRecorded | //dcfs:dir_cache_fs_test PunchUndoneTest.AMappedFilesListingRecordsNoAbsentCapability
-reader_release_records_absent_cap | //dcfs:dir_cache_fs_test PunchUndoneTest.AReadersLastReleaseRecordsNoAbsentCapability
+absent_cap_by_mutation_row | //dcfs:metadata_cache_test MetadataCacheTest.WhenACapabilityMayBeRecorded
+reader_release_records_absent_cap |//dcfs:dir_cache_fs_test PunchUndoneTest.AReadersLastReleaseRecordsNoAbsentCapability
 sync_kept_row_drives | //dcfs:dir_cache_fs_test DeadConnectionTest.AKeptFilesRowDrivesNoSyncPoint
 sync_clears_dead_held |//dcfs:dir_cache_fs_test DeadConnectionTest.ASyncPointKeepsAKeptFilesRow

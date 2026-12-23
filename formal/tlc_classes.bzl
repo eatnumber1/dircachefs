@@ -86,6 +86,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_forget_marks_nothing_test": "small",  # not yet measured
     "known_bug_absent_cap_filled_while_mapped_test": "small",  # not yet measured
     "known_bug_reader_release_records_absent_cap_test": "small",  # not yet measured
+    "known_bug_absent_cap_by_mutation_row_test": "small",  # not yet measured
     "known_bug_sync_kept_row_drives_test": "small",  # not yet measured
     "known_bug_forget_trusts_store_fields_test": "small",  # not yet measured
     "known_bug_cap_filled_while_written_test": "small",  # not yet measured
@@ -408,8 +409,10 @@ def tlc_class(name):
 TLC_PINNED_DISTINCT_STATES = {
     "atime_concurrent_test": 2253786,
     "atime_mapping_cap_reader_test": 1170618,
+    "atime_mapping_cap_sync_test": 211064,
+    "atime_mapping_cap_sync_two_opens_test": 17476101,
     "atime_mapping_cap_test": 1823040,
-    "atime_mapping_cap_two_opens_test": 17476101,
+    "atime_mapping_cap_two_opens_test": 153159,
     "atime_mapping_crashes2_test": 3102014,
     "atime_mapping_test": 1808704,
     "atime_relink_crash_test": 11077452,
