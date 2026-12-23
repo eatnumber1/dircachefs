@@ -4,6 +4,11 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
+# A target of this package includes only headers of its direct deps
+# (layering_check): the feature is on for the package, so that it cannot slide
+# back while other packages wait.
+package(features = ["layering_check"])
+
 # The commands of the matchers (*.query): one check of clang-tidy each, custom
 # checks of the one clang-tidy run of every translation unit (tidy_config).
 filegroup(
@@ -63,6 +68,7 @@ cc_library(
     ),
     deps = [
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:log_severity",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
@@ -73,6 +79,7 @@ cc_library(
         "@absl//absl/functional:any_invocable",
         "@absl//absl/log",
         "@absl//absl/log:check",
+        "@absl//absl/log:log_sink",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
