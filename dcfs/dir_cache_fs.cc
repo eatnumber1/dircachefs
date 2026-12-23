@@ -3535,7 +3535,7 @@ absl::StatusOr<std::reference_wrapper<const FileDescriptor>> DirCacheFS::IoFd(
   return std::cref(*open.own_fd);
 }
 
-absl::Status DirCacheFS::Read(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Read(FuseRequest &req, InodeId /*ino*/,
                               const ReadRequest &request) {
   // The declined path: only reached when Open() did not get passthrough
   // for this inode (or, per fuse_passthrough_open()'s contract, in the
@@ -3556,7 +3556,7 @@ absl::Status DirCacheFS::Read(FuseRequest &req, InodeId ino,
   return req.ReplyBuf(buf);
 }
 
-absl::Status DirCacheFS::Write(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Write(FuseRequest &req, InodeId /*ino*/,
                                const WriteRequest &request) {
   // The declined path: with passthrough granted, the kernel writes through
   // its own backing file and WRITE is never sent for this inode; only
@@ -3621,7 +3621,7 @@ void DirCacheFS::StampAtime(InodeId id) {
   }
 }
 
-absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId /*ino*/,
                                const FlushRequest &request) {
   auto it = open_files_.find(request.fh);
   RET_CHECK(it != open_files_.end())
@@ -3717,7 +3717,7 @@ void DirCacheFS::HoldUntilForget(InodeId id, const FileDescriptor &fd) {
   }
 }
 
-absl::Status DirCacheFS::Release(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
                                  const ReleaseRequest &request) {
   // The kernel ignores RELEASE errors, so nothing below may skip any of
   // this open's bookkeeping: the open-file entry is always dropped, the
@@ -3864,7 +3864,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId ino,
   return req.ReplyErrno(0);
 }
 
-absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
                                const FsyncRequest &request) {
   auto it = open_files_.find(request.fh);
   RET_CHECK(it != open_files_.end())
@@ -4207,7 +4207,7 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, size_t size,
   return absl::OkStatus();
 }
 
-absl::Status DirCacheFS::Releasedir(FuseRequest &req, InodeId ino) {
+absl::Status DirCacheFS::Releasedir(FuseRequest &req, InodeId /*ino*/) {
   return req.ReplyErrno(0);
 }
 
@@ -4787,7 +4787,7 @@ absl::Status DirCacheFS::Lseek(FuseRequest &req, InodeId ino,
   return req.ReplyLseek(result);
 }
 
-absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId ino_in,
+absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
                                        const CopyFileRangeRequest &request) {
   auto in_it = open_files_.find(request.fh_in);
   auto out_it = open_files_.find(request.fh_out);
