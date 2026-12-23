@@ -487,6 +487,18 @@ TEST(DcfsMountTest, ADaemonThatExitsWithoutMountingIsReported) {
                                                HasSubstr("without mounting")));
 }
 
+// The helper looks at the mount point before anything is made
+// (MountHelperMain).
+TEST(DcfsMountTest, AMountPointThatDoesNotExistIsNamed) {
+  ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("nowhere"));
+  absl::StrAppend(&spec.mountpoint, "-missing");
+  EXPECT_THAT(
+      DcfsMount::Start(spec),
+      StatusIs(absl::StatusCode::kInternal,
+               AllOf(HasSubstr(absl::StrCat("MOUNTPOINT ", spec.mountpoint)),
+                     HasSubstr("No such file or directory"))));
+}
+
 TEST(DcfsMountTest, TheErrorCarriesWhatTheDaemonWrote) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("log"));
   spec.flags = {"no_such_option"};
