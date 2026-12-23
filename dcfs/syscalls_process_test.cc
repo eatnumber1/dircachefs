@@ -98,6 +98,29 @@ TEST(SyscallsProcessTest, KillStopsAChildAndWaitpidSeesTheSignal) {
   EXPECT_EQ(WTERMSIG(status), SIGKILL);
 }
 
+// pause(2): "only returns when a signal was caught and the signal-catching
+// function returned", with EINTR. The child sends the signal until it is
+// killed, so one comes after the call has begun, whichever is first; if this
+// process ends before it kills the child, the child ends too.
+TEST(SyscallsProcessTest, PauseReturnsEintrAfterACaughtSignal) {
+  ASSERT_THAT(syscalls::sigaction(SIGUSR1, [](int) {}), IsOk());
+  pid_t self = syscalls::getpid();
+  ASSERT_OK_AND_ASSIGN(pid_t sender, syscalls::fork());
+  if (sender == 0) {
+    while (syscalls::getppid() == self) {
+      syscalls::kill(self, SIGUSR1).IgnoreError();
+    }
+    syscalls::_exit(0);
+  }
+  absl::Status paused = syscalls::pause();
+  // The rest waits, and is not to be interrupted.
+  ASSERT_THAT(syscalls::sigaction(SIGUSR1, SIG_IGN), IsOk());
+  ASSERT_THAT(syscalls::kill(sender, SIGKILL), IsOk());
+  EXPECT_THAT(syscalls::waitpid(sender, nullptr, 0), IsOkAndHolds(sender));
+  EXPECT_THAT(syscalls::sigaction(SIGUSR1, SIG_DFL), IsOk());
+  EXPECT_EQ(StatusToErrno(paused), EINTR);
+}
+
 TEST(SyscallsProcessTest, ExecvOfAMissingProgramIsEnoent) {
   const std::vector<std::string> argv = {"no_such_program"};
   absl::Status status = syscalls::execv("/no/such/program", argv);
