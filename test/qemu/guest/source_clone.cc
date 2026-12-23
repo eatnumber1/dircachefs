@@ -28,7 +28,10 @@ absl::StatusOr<FileDescriptor> CloneOf(std::string_view path,
 
 absl::Status MakePrivate(const FileDescriptor &clone) {
   return syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
-                                 {.propagation = MS_PRIVATE});
+                                 {.attr_set = 0,
+                                  .attr_clr = 0,
+                                  .propagation = MS_PRIVATE,
+                                  .userns_fd = 0});
 }
 
 absl::StatusOr<FileDescriptor> OpenRoot(const FileDescriptor &clone) {

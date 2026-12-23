@@ -386,16 +386,16 @@ TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
 // Runs `sql` on the cache database at `path`, which no daemon has, and leaves
 // it as an orderly stop does: one file, no WAL.
 absl::Status RunSql(const std::string &path, std::string_view sql) {
-  ASSIGN_OR_RETURN(sqlite3::Connection db,
-                   sqlite3::ConnectionFactory{.path = path}.Open());
+  sqlite3::ConnectionFactory factory = {.path = path, .vfs_name = ""};
+  ASSIGN_OR_RETURN(sqlite3::Connection db, factory.Open());
   RETURN_IF_ERROR(db.ExecScript(sql));
   return db.Close();
 }
 
 // How many rows held_mounts has in the cache database at `path`.
 absl::StatusOr<int64_t> HeldMountRows(const std::string &path) {
-  ASSIGN_OR_RETURN(sqlite3::Connection db,
-                   sqlite3::ConnectionFactory{.path = path}.Open());
+  sqlite3::ConnectionFactory factory = {.path = path, .vfs_name = ""};
+  ASSIGN_OR_RETURN(sqlite3::Connection db, factory.Open());
   ASSIGN_OR_RETURN(
       sqlite3::Statement count,
       sqlite3::Statement::Prepare(db, "SELECT count(*) FROM held_mounts"));
@@ -585,7 +585,7 @@ constexpr std::string_view kAnotherBoot =
 TEST_F(CrashedDaemonTest, AnOlderCacheIsNotReplacedWhileItsMountLives) {
   ASSERT_OK_AND_ASSIGN(LeftByADeadMount left,
                        LeaveADeadMount(src_, "/cache/older.db"));
-  MountSpec spec = {.source = src_, .mountpoint = "/mnt"};
+  MountSpec spec = {.source = src_, .mountpoint = "/mnt", .cache_db = ""};
   constexpr std::string_view kLives =
       "in /sys/fs/fuse/connections, is still there); first unmount every dcfs "
       "mount of this source (without -l), or reboot, then mount again";

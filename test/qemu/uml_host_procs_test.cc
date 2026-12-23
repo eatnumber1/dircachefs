@@ -96,8 +96,8 @@ TEST(ParseHostProcStatTest, TextThatIsNoStatLineIsRefused) {
 // the children of each task.
 struct FakeProc {
   std::string stat;
-  std::string syscall;
-  std::string wchan;
+  std::string syscall = {};
+  std::string wchan = {};
   std::vector<std::string> task_children = {""};
 };
 

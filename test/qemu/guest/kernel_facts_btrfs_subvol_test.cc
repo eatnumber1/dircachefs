@@ -1022,7 +1022,7 @@ TEST_F(SubvolFactsTest, APlaceholderIsMadeAnewAtEachInstantiation) {
       IsOk());
   // chosen: an atime no clock gives now.
   constexpr struct timespec kAtime = {.tv_sec = 1000000000, .tv_nsec = 7};
-  struct timespec times[2] = {kAtime, {.tv_nsec = UTIME_OMIT}};
+  struct timespec times[2] = {kAtime, {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
   ASSERT_THAT(BackingUtimensat(root_, "snap", times, AT_SYMLINK_NOFOLLOW),
               IsOk());
   ASSERT_OK_AND_ASSIGN(

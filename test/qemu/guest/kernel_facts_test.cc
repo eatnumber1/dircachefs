@@ -1562,8 +1562,8 @@ TEST(ProcFactsTest, AStatusFileIsAnyonesButANamespaceLinkNeedsPtrace) {
 // A stopped child that has opened files and taken an exclusive flock on each.
 struct Holder {
   pid_t pid;
-  FileDescriptor pidfd;
-  std::vector<int> fds;  // the child's descriptors of the files, in order
+  FileDescriptor pidfd = {};
+  std::vector<int> fds = {};  // the child's descriptors of the files, in order
 };
 
 // Starts a child that opens `paths` read-only in order, locks each and stops

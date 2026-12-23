@@ -40,13 +40,13 @@ struct UmlTimeTravelHostOptions {
   // bytes.
   std::string time_travel_socket;
   // At least one. The disks share the controller and the latencies.
-  std::vector<UmlTimeTravelHostDisk> disks;
+  std::vector<UmlTimeTravelHostDisk> disks = {};
   VhostUserBlkLatencies latencies;
   // The completion order of the guest's requests, as RequestSchedule::Parse
   // reads it (the target's schedule); empty: every request completes at its
   // latency. A rule that cannot hold is InvalidArgument, before any socket.
   // One that did not hold at the end of the run is added to the failure.
-  std::string schedule;
+  std::string schedule = {};
   // What the guest's GET_TOD answers: nanoseconds since 1970.
   std::uint64_t epoch_ns = 0;
   // A descriptor that polls readable when the host is to stop (the signalfd
@@ -73,7 +73,7 @@ struct UmlTimeTravelHostOptions {
   // stopped shows the same words twice; a host stuck outside its poll does
   // too, which is as it should be. Empty: none. Not a sink of its own: no
   // error of writing it fails the run.
-  std::string progress_file;
+  std::string progress_file = {};
   // The number of this boot, from 1, which every line of the log carries as
   // `boot=N` (a cut run has a second boot, whose requests count from 0 again).
   std::uint64_t request_log_boot = 1;

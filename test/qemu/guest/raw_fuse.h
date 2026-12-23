@@ -95,7 +95,7 @@ inline struct stat StatOf(uint64_t ino, mode_t mode, uint64_t size) {
 
 struct Node {
   struct stat st = {};
-  std::string target;
+  std::string target = {};
 };
 
 // The shape key (guest/observed.h) of every message that any RawFuse of this
@@ -395,7 +395,8 @@ class RawFuse {
       auto it = s.names_.find({h.nodeid, std::string(r.name)});
       // A name the server does not have is a negative entry, which the
       // kernel keeps.
-      EntryReply entry = {.entry_timeout = absl::InfiniteDuration()};
+      EntryReply entry = {.entry_timeout = absl::InfiniteDuration(),
+                          .attr_timeout = absl::ZeroDuration()};
       if (it != s.names_.end()) entry = s.EntryOf(it->second);
       s.Send(h.unique, EncodeEntry(entry));
     }
@@ -468,10 +469,12 @@ class RawFuse {
       s.Send(h.unique, EncodeEntry(s.EntryOf(r.oldnodeid)));
     }
     void operator()(const OpenRequest &) {
-      s.Send(h.unique, EncodeOpen({.fh = kFileHandle + h.nodeid}));
+      s.Send(h.unique, EncodeOpen({.fh = kFileHandle + h.nodeid,
+                                   .backing_id = std::nullopt}));
     }
     void operator()(const OpendirRequest &) {
-      s.Send(h.unique, EncodeOpen({.fh = kDirHandle + h.nodeid}));
+      s.Send(h.unique, EncodeOpen({.fh = kDirHandle + h.nodeid,
+                                   .backing_id = std::nullopt}));
     }
     void operator()(const ReadRequest &r) {
       uint64_t end = std::min<uint64_t>(r.offset + r.size, kFileSize);
@@ -516,12 +519,14 @@ class RawFuse {
       uint64_t id = s.MakeNode(S_IFREG | (r.mode & kPermissionBits));
       s.names_[{h.nodeid, std::string(r.name)}] = id;
       s.Send(h.unique,
-             EncodeCreate(s.EntryOf(id), {.fh = kCreatedHandle + id}));
+             EncodeCreate(s.EntryOf(id), {.fh = kCreatedHandle + id,
+                                          .backing_id = std::nullopt}));
     }
     void operator()(const TmpfileRequest &r) {
       uint64_t id = s.MakeNode(S_IFREG | (r.mode & kPermissionBits));
       s.Send(h.unique,
-             EncodeCreate(s.EntryOf(id), {.fh = kCreatedHandle + id}));
+             EncodeCreate(s.EntryOf(id), {.fh = kCreatedHandle + id,
+                                          .backing_id = std::nullopt}));
     }
     void operator()(const FuseIoctlRequest &r) {
       s.Send(h.unique, EncodeIoctl(0, std::string(r.out_size, '\0')));
@@ -550,7 +555,9 @@ class RawFuse {
         if (plus) {
           // No node id: the kernel then takes the entry as a name only
           // (fs/fuse/readdir.c:fuse_direntplus_link).
-          EntryReply entry = {.attr = StatOf(ino, mode, 0)};
+          EntryReply entry = {.attr = StatOf(ino, mode, 0),
+                              .entry_timeout = absl::ZeroDuration(),
+                              .attr_timeout = absl::ZeroDuration()};
           fits = writer.AddPlus(kNames[i], entry, i + 1);
         } else {
           fits = writer.Add(kNames[i], ino, mode, i + 1);

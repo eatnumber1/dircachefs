@@ -55,9 +55,10 @@ TEST(TimeTravelTraceTest, EveryOpHasItsHeadersName) {
 TEST(TimeTravelTraceTest, ExactlyFullKeepsEveryMessage) {
   TimeTravelTrace trace;
   for (std::size_t i = 0; i < kTimeTravelTraceMessages; ++i) {
-    trace.Record(TimeTravelDirection::kGuestToHost,
-                 {.op = TimeTravelOp::kGet, .seq = static_cast<uint32_t>(i)},
-                 0);
+    trace.Record(
+        TimeTravelDirection::kGuestToHost,
+        {.op = TimeTravelOp::kGet, .seq = static_cast<uint32_t>(i), .time = 0},
+        0);
   }
   std::vector<std::string> lines = trace.Lines();
   ASSERT_EQ(lines.size(), kTimeTravelTraceMessages);
@@ -72,9 +73,10 @@ TEST(TimeTravelTraceTest, WrapsAroundDroppingTheOldest) {
   constexpr std::size_t kExtra = 3;
   TimeTravelTrace trace;
   for (std::size_t i = 0; i < kTimeTravelTraceMessages + kExtra; ++i) {
-    trace.Record(TimeTravelDirection::kHostToGuest,
-                 {.op = TimeTravelOp::kAck, .seq = static_cast<uint32_t>(i)},
-                 i);
+    trace.Record(
+        TimeTravelDirection::kHostToGuest,
+        {.op = TimeTravelOp::kAck, .seq = static_cast<uint32_t>(i), .time = 0},
+        i);
   }
   std::vector<std::string> lines = trace.Lines();
   ASSERT_EQ(lines.size(), kTimeTravelTraceMessages);

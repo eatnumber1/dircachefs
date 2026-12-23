@@ -514,7 +514,7 @@ struct TimeTravelHost {
   pid_t pid = -1;
   dcfs::FileDescriptor channel;
   // Its wait status, once ReportHost has reaped it.
-  std::optional<int> reaped;
+  std::optional<int> reaped = std::nullopt;
 };
 
 // The file the host keeps its virtual time and message count in, in the boot's

@@ -26,7 +26,7 @@ struct UmlDisk {
   char letter;
   std::string fstype;
   std::uint64_t bytes;
-  std::vector<std::string> mkfs_options;
+  std::vector<std::string> mkfs_options = {};
 };
 
 // "320M" as bytes: a number with an optional K, M or G of 1024 (truncate's).
@@ -329,7 +329,7 @@ struct UmlHostCommand {
   // (UmlTimeTravelHostOptions::unscheduled_disks): the coverage disk.
   std::size_t unscheduled_disks = 0;
   // The file the host keeps its progress in (--progress), "" for none.
-  std::string progress_file;
+  std::string progress_file = {};
 };
 
 // The host's argv: the program, then its flags, the disk latencies of

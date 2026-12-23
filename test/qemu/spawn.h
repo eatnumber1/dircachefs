@@ -23,14 +23,14 @@ struct SpawnOptions {
   SpawnCapture capture = SpawnCapture::kOutput;
   // The file the child reads as standard input: /dev/null if empty. Opened
   // as the child starts, so a relative path is relative to `directory`.
-  std::string_view stdin_file;
+  std::string_view stdin_file = {};
   // The directory the child starts in; empty for the test's.
-  std::string_view directory;
+  std::string_view directory = {};
   // Variables (name, value) added to, or replacing in, the test's
   // environment; with `replace_environment`, the child's whole environment.
   // The test's own is the environment it started with, not changes made
   // since (EnvironmentOfThisProcess).
-  std::span<const std::pair<std::string, std::string>> environment;
+  std::span<const std::pair<std::string, std::string>> environment = {};
   bool replace_environment = false;
 };
 

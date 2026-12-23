@@ -387,7 +387,7 @@ absl::Status Workload() {
 // the foreground (MountSpec::foreground).
 struct Traced {
   std::vector<std::string> trace = {"-e", std::string(kTracedCalls)};
-  std::vector<std::string> flags;
+  std::vector<std::string> flags = {};
   bool foreground = true;
 };
 

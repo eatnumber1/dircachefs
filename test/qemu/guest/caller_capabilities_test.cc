@@ -1143,7 +1143,7 @@ absl::Status WriteBlock(std::string_view path) {
 // directory `src`, which a dcfs mount at `mounted` serves.
 struct CaseDirs {
   std::string native;
-  std::string mounted;
+  std::string mounted = {};
   std::string src;
 };
 

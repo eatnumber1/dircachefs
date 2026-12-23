@@ -112,7 +112,7 @@ struct Item {
   enum class Kind { kFile, kDir, kSymlink, kHardlink, kChmod, kChown };
   Kind kind;
   std::string path;
-  std::string arg;  // a symlink's target, or the path a hard link joins
+  std::string arg = {};  // a symlink's target, or the path a hard link joins
   mode_t mode = 0;
   uid_t uid = 0;
   gid_t gid = 0;
@@ -149,14 +149,14 @@ struct Case {
   std::string old_path;  // relative to the case's directory
   std::string new_path;
   unsigned int flags = 0;
-  std::optional<Identity> caller;  // root if empty
-  bool read_only = false;          // the call goes through a read-only bind
+  std::optional<Identity> caller = std::nullopt;  // root if empty
+  bool read_only = false;  // the call goes through a read-only bind
   // Check that the fixture reaches its named outcome; the twin, not this list,
   // remains the oracle for dcfs.
   std::vector<std::string> errnos = {"ok"};
   // Names observed beyond the fixture's and the call's, such as `..` and the
   // children of a moved directory.
-  std::vector<std::string> extra_names;
+  std::vector<std::string> extra_names = {};
 };
 
 std::string LongName() {

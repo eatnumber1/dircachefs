@@ -38,7 +38,7 @@ inline constexpr absl::Duration kLongestLookSlice = absl::Seconds(30);
 // in clock ticks. Any of them changing between two looks is progress.
 struct UmlProgress {
   std::optional<std::uint64_t> time_ns;
-  std::optional<std::uint64_t> messages;
+  std::optional<std::uint64_t> messages = std::nullopt;
   std::int64_t cpu_ticks = 0;
   // The time the tree's tasks have waited on a run queue, in ns (the second
   // field of each task's schedstat, summed); nullopt when it cannot be read.
@@ -79,11 +79,11 @@ struct UmlLimitWatch {
   // look) and `expected` (a hang as meant) decide at the limit. `slice` is
   // the wait before the first look after the baseline, doubled each look up
   // to `max_slice`: it decides how often to look, never the verdict.
-  absl::AnyInvocable<UmlProgress()> sample;
+  absl::AnyInvocable<UmlProgress()> sample = {};
   absl::Duration slice = kFirstLookSlice;
   absl::Duration max_slice = kLongestLookSlice;
   // The baseline and when the next look is due, once the limit has passed.
-  std::optional<UmlProgress> last_sample;
+  std::optional<UmlProgress> last_sample = std::nullopt;
   absl::Duration next_look_at = absl::InfiniteDuration();
   bool expired = false;
   // When Bazel's own limit is near enough that a guest still being looked at
@@ -98,20 +98,20 @@ struct UmlLimitWatch {
   std::int64_t starved_ns = 0;
   // --expect-hang: the limit is reached as meant, not suspected.
   bool expected = false;
-  UmlHangDump dump;
-  std::string send_error;
+  UmlHangDump dump = {};
+  std::string send_error = {};
   // The UML kernel's host process (0 for none known) and, once the limit has
   // passed, its descendants as they were before the dump was asked for (the
   // guest's address spaces, uml_host_procs.h).
   pid_t kernel_pid = 0;
   // When the loop started reading the console, a reading of CLOCK_MONOTONIC:
   // the kernel was started just before, so the limit's age of it is from here.
-  std::optional<absl::Duration> read_from;
-  std::optional<HostProcSnapshot> host_procs;
+  std::optional<absl::Duration> read_from = std::nullopt;
+  std::optional<HostProcSnapshot> host_procs = std::nullopt;
   // Called once the dump is done and before the guest is killed, for a guest
   // past its limit: asks the time-travel host (ext mode) for its report, which
   // it can only give while the guest's socket is still open. Empty for none.
-  absl::AnyInvocable<void()> report_host;
+  absl::AnyInvocable<void()> report_host = {};
 };
 
 // Says `text` at once through write(2), in the order of the console's own

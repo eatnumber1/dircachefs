@@ -52,19 +52,20 @@ struct MountSpec {
   std::string source;      // the backing directory
   std::string mountpoint;  // an existing directory
   std::string cache_db;    // the cache database, in a directory that exists
-  std::vector<std::string> flags;  // e.g. "max_file_size=1G", no "dcfs." prefix
+  // e.g. "max_file_size=1G", no "dcfs." prefix.
+  std::vector<std::string> flags = {};
   // mount(8)'s generic flags, as given to the helper (e.g. "nosuid").
-  std::vector<std::string> generic_flags;
+  std::vector<std::string> generic_flags = {};
   // A command the daemon runs under (a tracer: strace ... --), empty for
   // none. Its last word is the program to run in place of kDcfsBinary, a
   // path whose last component is mount.dcfs, which the binary's argv[0]
   // dispatch reads; the mount helper's arguments follow it. The daemon's pid
   // is then the command's, and its exit status the command's.
-  std::vector<std::string> run_under;
+  std::vector<std::string> run_under = {};
   // A directory the daemon runs chrooted at (with kDcfsBinary below it), or
   // empty for none. `source`, `mountpoint` and `cache_db` are then paths
   // under it, given to the daemon as seen from it.
-  std::string root;
+  std::string root = {};
   // false: no dcfs.foreground, so the wrapper forks the daemon (which logs to
   // syslog) and exits once it serves. Only under a `run_under` tracer that
   // follows forks (strace -f), whose pid lives as long as the daemon does.

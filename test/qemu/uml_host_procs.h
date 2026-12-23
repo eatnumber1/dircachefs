@@ -55,18 +55,18 @@ std::optional<HostProcStat> ParseHostProcStat(std::string_view stat);
 // and the reason is in `notes`, as "syscall: PERMISSION_DENIED".
 struct HostProcSample {
   pid_t pid = 0;
-  std::string comm;
+  std::string comm = {};
   char state = '?';
-  std::optional<int64_t> cpu_ticks;
-  std::optional<int64_t> start_ticks;
-  std::optional<int64_t> min_faults;
-  std::optional<int64_t> maj_faults;
+  std::optional<int64_t> cpu_ticks = std::nullopt;
+  std::optional<int64_t> start_ticks = std::nullopt;
+  std::optional<int64_t> min_faults = std::nullopt;
+  std::optional<int64_t> maj_faults = std::nullopt;
   // /proc/PID/syscall without its newline: "running", "-1 SP PC" (not in a
   // syscall) or "NR ARGS... SP PC".
-  std::string syscall;
+  std::string syscall = {};
   // /proc/PID/wchan: the kernel function it sleeps in, or "0".
-  std::string wchan;
-  std::vector<std::string> notes;
+  std::string wchan = {};
+  std::vector<std::string> notes = {};
 };
 
 struct HostProcSnapshot {

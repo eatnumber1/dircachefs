@@ -82,7 +82,8 @@ absl::StatusOr<Event> ParseEvent(std::string_view line, std::string_view bdi) {
   }
   Event event{.line = line,
               .name = rest.substr(0, name_end),
-              .payload = rest.substr(name_end + separator.size())};
+              .payload = rest.substr(name_end + separator.size()),
+              .bio = {}};
   if (event.name == "writeback_single_inode" &&
       event.payload.starts_with(absl::StrCat("bdi ", bdi, ":"))) {
     ASSIGN_OR_RETURN(uint64_t ino, Ino(event.payload));

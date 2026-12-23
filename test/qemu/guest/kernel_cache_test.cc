@@ -72,7 +72,7 @@ constexpr struct timespec kOldTime = {.tv_sec = 1000000, .tv_nsec = 0};
 struct Served {
   std::string source;
   std::string mnt;
-  std::unique_ptr<DcfsMount> mount;
+  std::unique_ptr<DcfsMount> mount = {};
 };
 
 // The source for `name`, made by `fill` (given the source's path), then

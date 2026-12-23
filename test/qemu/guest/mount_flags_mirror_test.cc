@@ -125,10 +125,10 @@ struct MountLine {
   std::string options;  // the per-mount options, the sixth field
   // The optional fields, space separated, each without its peer group's
   // number (`shared:12` is `shared`): the number is the kernel's counter.
-  std::string optional;
-  std::string fstype;
-  std::string source;
-  std::string super_options;
+  std::string optional = {};
+  std::string fstype = {};
+  std::string source = {};
+  std::string super_options = {};
 
   friend bool operator==(const MountLine &, const MountLine &) = default;
   friend std::ostream &operator<<(std::ostream &os, const MountLine &line) {
@@ -347,8 +347,8 @@ TEST(MountFlagsMirrorTest, TheMountCallIsExactlyThis) {
   struct Case {
     std::string_view name;
     uint64_t backing_flags;
-    std::vector<std::string> flags;
-    std::vector<std::string> generic_flags;
+    std::vector<std::string> flags = {};
+    std::vector<std::string> generic_flags = {};
     std::string_view flag_word;
   };
   for (const Case &c : {

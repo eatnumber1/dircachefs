@@ -51,10 +51,10 @@ struct Observed {
   std::string name;
   Kind kind = Kind::kAsleep;
   End end = End::kSync;
-  Seen seen;              // what the device saw
-  Seen excess;            // what it saw over the control's
-  bool excess_ok = true;  // false: the window saw less than the control
-  std::string costs;      // the daemon's counters and log lines of the window
+  Seen seen;               // what the device saw
+  Seen excess;             // what it saw over the control's
+  bool excess_ok = true;   // false: the window saw less than the control
+  std::string costs = {};  // the daemon's counters and log lines of the window
 };
 
 // A window's counts over the control of its end: the quiescence of a clean

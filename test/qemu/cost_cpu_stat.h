@@ -15,8 +15,8 @@ namespace dcfs {
 struct CpuStat {
   uint64_t usage_usec = 0;
   // Absent where the file has no such line (a kernel without them).
-  std::optional<uint64_t> user_usec;
-  std::optional<uint64_t> system_usec;
+  std::optional<uint64_t> user_usec = std::nullopt;
+  std::optional<uint64_t> system_usec = std::nullopt;
 };
 
 // The usage_usec, user_usec and system_usec lines of the cpu.stat `text`; an

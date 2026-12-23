@@ -22,7 +22,8 @@ using ::testing::Not;
 
 // The judging, on made-up windows: no guest I/O.
 Observed Made(Seen excess) {
-  return {.name = "w01-made", .kind = Kind::kAsleep, .excess = excess};
+  return {
+      .name = "w01-made", .kind = Kind::kAsleep, .seen = {}, .excess = excess};
 }
 
 // A window's counts over its control: the arithmetic of CountWindow.

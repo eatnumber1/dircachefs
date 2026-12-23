@@ -28,14 +28,14 @@ inline constexpr std::string_view kThreadsPrefix = "QEMU-THREADS";
 // One thread of the process as read once.
 struct QemuThread {
   pid_t tid = 0;
-  std::string comm;
+  std::string comm = {};
   char state = '?';
-  std::optional<int64_t> utime_ticks;
-  std::optional<int64_t> stime_ticks;
+  std::optional<int64_t> utime_ticks = std::nullopt;
+  std::optional<int64_t> stime_ticks = std::nullopt;
   // /proc/PID/task/TID/schedstat, in ns, ns and slices.
-  std::optional<int64_t> run_ns;
-  std::optional<int64_t> wait_ns;
-  std::optional<int64_t> slices;
+  std::optional<int64_t> run_ns = std::nullopt;
+  std::optional<int64_t> wait_ns = std::nullopt;
+  std::optional<int64_t> slices = std::nullopt;
 };
 
 // Whether a thread of this name is a vCPU of QEMU: "CPU <n>/TCG" or

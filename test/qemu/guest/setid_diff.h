@@ -138,7 +138,7 @@ enum class SetidCacheKind { kWarm, kCold };
 // whose file belongs to someone else.
 struct SetidCaseSpec {
   std::string base;
-  std::vector<std::string> aliases;
+  std::vector<std::string> aliases = {};
   SetidCallerKind caller;
   SetidOpKind op;
   mode_t mode;  // the file's mode; for kChmodWhileHeld the chmod's target

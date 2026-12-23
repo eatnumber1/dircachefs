@@ -203,7 +203,10 @@ TEST_F(RemountFactsTest, AReconfigureLeavesTheMountsFlagAndSetattrClearsIt) {
   EXPECT_THAT(options->first, StartsWith("ro")) << "the mount's own flag";
   EXPECT_THAT(options->second, StartsWith("rw")) << "the superblock";
   ASSERT_THAT(syscalls::mount_setattr(DirFd::Cwd(), kSrc, 0,
-                                      {.attr_clr = MOUNT_ATTR_RDONLY}),
+                                      {.attr_set = 0,
+                                       .attr_clr = MOUNT_ATTR_RDONLY,
+                                       .propagation = 0,
+                                       .userns_fd = 0}),
               IsOk());
   options = SrcOptions();
   ASSERT_THAT(options.status(), IsOk());

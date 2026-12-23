@@ -60,6 +60,7 @@ class UmlTimeTravelHostTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(directory_, MakeTempDirectory("/tmp", "host"));
     options_ = {.time_travel_socket = absl::StrCat(directory_, "/tt.sock"),
                 .disks = {MakeDisk(0)},
+                .latencies = {},
                 .epoch_ns = kEpoch};
     ASSERT_THAT(
         WriteStringToFile(options_.disks[0].image, std::string(kImageBytes, 0)),
