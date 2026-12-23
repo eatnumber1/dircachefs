@@ -167,6 +167,9 @@ use it as design guidance rather than firm rules."
   one that is a real bug (an agent's inference, which he confirmed), "and
   because warnings are sometimes used when the tool has false positives. If we
   can fix all warnings the true positives are avoided".
+- A warning is suppressed at the narrowest scope that works: no
+  `#pragma diagnostic`, `-w` or `-Wno-` in code of ours without an entry that
+  names its scope and reason. [details](/docs/rules/style/suppress-narrowly.md)
 - **Move logic to compile time where you can** (russ, 2026-10-17): the
   type system, `constexpr`, `consteval`. An operation selector known at the
   call site (fcntl's `cmd`, an ioctl request) is a template argument; a

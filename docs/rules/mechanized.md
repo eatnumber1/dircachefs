@@ -53,4 +53,5 @@
 | [A POSIX macro comes from its C header](/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
 | [A span of a pointer and a count comes from SpanOf](/docs/rules/style/span-of-factory.md) | `repo_shape:unsafe_buffer_pragma` |
 | [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `repo_shape:style_findings_last` |
+| [A warning is suppressed at the narrowest scope that works](/docs/rules/style/suppress-narrowly.md) | `repo_shape:warning_suppressions` |
 | [dcfs names are not qualified inside dcfs](/docs/rules/style/unqualified-dcfs-names.md) | `style_matcher:dcfs_qualified_inside_dcfs` |

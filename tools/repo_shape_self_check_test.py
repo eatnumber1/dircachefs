@@ -5314,6 +5314,9 @@ MUTATIONS = {
         root, "dcfs/stale.cc", "// Asks the GoneThing.\n"),
     "ascii_only": lambda root: write(
         root, "dcfs/ascii.cc", "// \u2014\n"),
+    "warning_suppressions": lambda root: write(
+        root, "dcfs/BUILD.bazel",
+        'cc_library(name = "x", copts = ["-Wno-foo"])\n'),
     "unsafe_buffer_pragma": lambda root: write(
         root, "dcfs/pragma.cc", "#pragma clang unsafe_buffer_usage begin\n"),
     "kernel_citation_form": lambda root: write(
@@ -7665,6 +7668,102 @@ class UnsafeBufferPragmaTest(unittest.TestCase):
 
     def test_a_file_that_is_not_c_or_c_plus_plus_is_not_read(self):
         self.assertEqual([], self.problems({"docs/x.md": self.PRAGMA}))
+
+
+class WarningSuppressionsTest(unittest.TestCase):
+    """A warning is suppressed at the narrowest scope that works
+    (docs/rules/style/suppress-narrowly.md)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        self.addCleanup(self.dir.cleanup)
+
+    def problems(self, files, entries=()):
+        for path, text in files.items():
+            write(self.root, path, text)
+        with mock.patch.object(repo_shape, "SUPPRESSION_ENTRIES", entries):
+            return repo_shape.warning_suppressions(self.root,
+                                                   tracked=sorted(files))
+
+    def test_a_pragma_in_our_code_is_refused_with_its_fix(self):
+        for text in ('#pragma clang diagnostic ignored "-Wfoo"\n',
+                     '  #  pragma GCC diagnostic push\n',
+                     '#pragma GCC system_header\n',
+                     '#pragma clang system_header\n',
+                     '#define QUIET _Pragma("clang diagnostic push")\n',
+                     '_Pragma ( "GCC diagnostic ignored \\"-Wx\\"")\n'):
+            found = self.problems({"dcfs/a.cc": "int x;\n" + text})
+            self.assertEqual(1, len(found), text)
+            self.assertIn("dcfs/a.cc:2", found[0])
+            self.assertIn("SUPPRESSION_ENTRIES", found[0])
+            self.assertIn("docs/rules/style/suppress-narrowly.md", found[0])
+
+    def test_a_pragma_in_a_string_or_a_comment_is_not_one(self):
+        self.assertEqual([], self.problems({
+            "dcfs/a.cc": '"#pragma clang diagnostic ignored \\"-Wx\\"\\n"\n'
+                         '// #pragma GCC diagnostic ignored "-Wx"\n'}))
+
+    def test_a_no_flag_or_dash_w_in_a_build_file_is_refused(self):
+        for path, text in (
+                ("dcfs/BUILD.bazel", '    copts = ["-Wno-foo"],\n'),
+                ("tools/x.bzl", '    "-w",\n'),
+                (".bazelrc", "build --copt=-Wno-foo\n"),
+                (".bazelrc", "build --per_file_copt=.*,-external/.*@-w\n")):
+            found = self.problems({path: text})
+            self.assertEqual(1, len(found), (path, text))
+            self.assertIn(path + ":1", found[0])
+
+    def test_a_comment_or_another_flag_is_not_a_suppression(self):
+        self.assertEqual([], self.problems({
+            "dcfs/BUILD.bazel": '# -Wno-foo goes away\n'
+                                'copts = ["-Werror", "-Wall", "-wrapv"],\n'
+                                'x = 1  # -w means off\n'}))
+
+    def test_code_that_is_not_ours_is_not_judged(self):
+        self.assertEqual([], self.problems({
+            "third_party/cthon04/BUILD.cthon04": 'copts = ["-w"],\n',
+            "third_party/x/BUILD.bazel": 'copts = ["-Wno-foo"],\n',
+            ".bazelrc": "build --per_file_copt=liburing[+]/@-Wno-bar\n"}))
+
+    def test_an_entry_allows_its_line_and_a_stale_one_is_refused(self):
+        entries = (("tools/BUILD.bazel", "-Wno-foo", "target t", "why"),)
+        self.assertEqual([], self.problems(
+            {"tools/BUILD.bazel": 'copts = ["-Wno-foo"],\n'}, entries))
+        found = self.problems({"tools/BUILD.bazel": 'copts = [],\n'},
+                              entries)
+        self.assertEqual(1, len(found))
+        self.assertIn("tools/BUILD.bazel", found[0])
+        self.assertIn("suppresses nothing", found[0])
+
+    def test_an_entry_allows_its_flag_and_no_other_on_the_line(self):
+        entries = (("tools/BUILD.bazel", "-Wno-foo", "target t", "why"),)
+        for copts in ('["-Wno-foo", "-Wno-bar"]', '["-w", "-Wno-foo"]',
+                      '["-Wno-foo", "-Wno-foo-too"]'):
+            found = self.problems(
+                {"tools/BUILD.bazel": "copts = %s,\n" % copts}, entries)
+            self.assertEqual(1, len(found), copts)
+            self.assertIn("tools/BUILD.bazel:1", found[0])
+
+    def test_an_entry_allows_one_line_only(self):
+        entries = ((".bazelrc", "-Wno-foo", "one line", "why"),)
+        found = self.problems(
+            {".bazelrc": "build --copt=-Wno-foo\ntest --copt=-Wno-foo\n"},
+            entries)
+        self.assertEqual(1, len(found))
+        self.assertIn(".bazelrc:2", found[0])
+
+    def test_an_entry_of_a_file_that_is_not_there_is_not_judged(self):
+        self.assertEqual([], self.problems(
+            {"dcfs/a.cc": "int x;\n"},
+            (("tools/gone.cc", "#pragma", "scope", "why"),)))
+
+    def test_an_entry_of_a_file_gone_from_this_repository_is_refused(self):
+        found = self.problems(
+            {"tools/repo_shape.py": "", "dcfs/a.cc": "int x;\n"},
+            (("tools/gone.cc", "#pragma", "scope", "why"),))
+        self.assertEqual(1, len(found))
+        self.assertIn("tools/gone.cc", found[0])
 
 
 if __name__ == "__main__":

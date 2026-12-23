@@ -1922,6 +1922,103 @@ def ascii_only(root, tracked=None):
         lambda path: "docs/rules/style/ascii-only.md", root)
 
 
+# The suppressions of warnings that stay (docs/rules/style/suppress-narrowly.md):
+# (path, the flag or the whole pragma, scope, reason). One that no line of its
+# file holds any more suppresses nothing and is refused. Code that is not ours
+# needs no entry: the BUILD overlays under third_party/ and a `.bazelrc`
+# per_file_copt whose filter names an external repository.
+SUPPRESSION_ENTRIES = (
+    (".bazelrc", "-Wno-sign-compare", "every compile of ours, until step 7.3",
+     "the warning comes back with 7.3's -Weverything (1 site, test/qemu)"),
+    ("tools/style_matchers/BUILD.bazel", "-Wno-misleading-indentation",
+     "the target tidy_fixtures",
+     "tidy_bad.cc holds the code readability-misleading-indentation is to "
+     "find; the compiler's own warning, an error here, would refuse it"),
+    ("tools/warnings/BUILD.bazel", "-Wno-error",
+     "the absent list of the external_compile tests",
+     "the flags those tests require an external compile NOT to carry; none "
+     "is applied"),
+    ("tools/warnings/BUILD.bazel", "-Wno-sign-compare",
+     "the absent list of the external_compile tests",
+     "as -Wno-error: a flag an external compile must not carry"),
+    ("tools/fuse_extract/analysis_test.cc",
+     '#pragma clang diagnostic ignored "-Wint-conversion"',
+     "the source text of one test case (a few lines)",
+     "the case parses C that converts an integer to a pointer"),
+)
+# `#pragma` or _Pragma, of a diagnostic or making a header a system header.
+SUPPRESSION_PRAGMA_RE = re.compile(
+    r"^\s*#\s*pragma\s+(?:clang|GCC)\s+(?:diagnostic|system_header)\b|"
+    r"^(?!\s*//)[^\"]*\b_Pragma\s*\(\s*\"(?:clang|GCC)\s+"
+    r"(?:diagnostic|system_header)\b")
+SUPPRESSION_FLAG_RE = re.compile(r"(?<![\w-])-w(?![\w-])|-Wno-[\w+-]+")
+EXTERNAL_FILTER_RE = re.compile(r"--per_file_copt=[\w-]+\[\+\]/@")
+
+
+def warning_suppressions(root, tracked=None):
+    """A warning is suppressed at the narrowest scope that works
+    (docs/rules/style/suppress-narrowly.md): `#pragma clang|GCC diagnostic`
+    in our C and C++, and `-w` or `-Wno-X` in a BUILD file, a .bzl file or
+    .bazelrc, are refused unless the code is not ours or SUPPRESSION_ENTRIES
+    names the line with its scope and reason; an entry whose line is gone is
+    refused too."""
+    problems = []
+    unmodified = unmodified_copies(root)
+    used = set()
+    for path in tracked_files(root, tracked):
+        base = os.path.basename(path)
+        build = (base.startswith("BUILD") or base == ".bazelrc" or
+                 path.endswith(".bzl"))
+        if not (build or path.endswith((".c", ".cc", ".h"))):
+            continue
+        if path in unmodified or not os.path.isfile(os.path.join(root, path)):
+            continue
+        if build and path.startswith("third_party/"):
+            continue
+        for number, line in enumerate(read(root, path).splitlines(), 1):
+            if build:
+                code = line.split(" #")[0]
+                if code.lstrip().startswith("#"):
+                    continue
+                hits = ([] if EXTERNAL_FILTER_RE.search(code) else
+                        SUPPRESSION_FLAG_RE.findall(code))
+            else:
+                hits = ([line.strip()] if SUPPRESSION_PRAGMA_RE.match(line)
+                        else [])
+            # Each flag of the line needs an entry of its own, and an entry
+            # allows one flag on one line.
+            entries = []
+            for hit in hits:
+                entry = next((i for i, e in enumerate(SUPPRESSION_ENTRIES)
+                              if e[0] == path and e[1] == hit and
+                              i not in used), None)
+                entries.append(entry)
+                if entry is not None:
+                    used.add(entry)
+            if None not in entries:
+                continue
+            problems.append(problem(
+                "%s:%d" % (path, number),
+                "a suppression of a warning in code of ours",
+                "fix the warning; if it cannot be fixed, name the line with "
+                "its scope and reason in SUPPRESSION_ENTRIES in "
+                "tools/repo_shape.py, at the narrowest scope (one target, "
+                "one file, a few lines)",
+                "docs/rules/style/suppress-narrowly.md"))
+    ours = os.path.isfile(os.path.join(root, "tools", "repo_shape.py"))
+    for index, (path, needle, scope, _) in enumerate(SUPPRESSION_ENTRIES):
+        if index in used:
+            continue
+        if not os.path.isfile(os.path.join(root, path)) and not ours:
+            continue
+        problems.append(problem(
+            path, "the suppression `%s` (%s) suppresses nothing: no line "
+            "of the file holds it" % (needle, scope),
+            "delete its entry in SUPPRESSION_ENTRIES in tools/repo_shape.py",
+            "docs/rules/style/suppress-narrowly.md"))
+    return problems
+
+
 UNSAFE_BUFFER_PRAGMA_RE = re.compile(r"^\s*#\s*pragma\s+clang\s+unsafe_buffer_usage\b")
 SPAN_OF_HEADER = "dcfs/span_of.h"
 
@@ -6492,7 +6589,7 @@ CHECKS = (
     no_alpine_labels, waiting_loops,
     rule_indexes_stale, refusal_clause,
     fail_takes_refusals, repository_rules_reproducible,
-    unsafe_buffer_pragma)
+    unsafe_buffer_pragma, warning_suppressions)
 
 
 def all_problems(root):
