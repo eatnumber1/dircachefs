@@ -67,14 +67,15 @@ constexpr size_t kArg3 = 3;
 constexpr size_t kArg4 = 4;
 // The armed timers of /proc/timer_list known never to wake a task of the test;
 // any other is doubt (io_uring's timeouts, a perf clock, setitimer, timerfd,
-// a later kernel's). Listed by guests of Linux 6.18.68, 6.12.122 and UML
+// a later kernel's). Seen in guests of Linux 6.18.68, 6.12.122, 7.3.9 and UML
 // 6.18.68: tick_nohz_handler (kernel/time/tick-sched.c) is the tick;
-// dl_task_timer (kernel/sched/deadline.c), the deadline server, no test task
-// being SCHED_DEADLINE; hrtimer_wakeup (kernel/time/hrtimer.c), a sleeper's,
-// judged by its system call. README.md, "Deadlock detector", says why wheel
-// timers are not asked.
+// dl_task_timer (kernel/sched/deadline.c), the deadline server; hrtimer_wakeup
+// (kernel/time/hrtimer.c), a sleeper's, judged by its system call; hrtick
+// (kernel/sched/core.c), the slice timer, on in 7.3.9 (features.h: HRTICK
+// with CONFIG_HRTIMER_REARM_DEFERRED), which only reschedules the running
+// task. README.md, "Deadlock detector", says why wheel timers are not asked.
 constexpr std::string_view kHousekeepingTimers[] = {
-    "tick_nohz_handler", "dl_task_timer", "hrtimer_wakeup"};
+    "tick_nohz_handler", "dl_task_timer", "hrtimer_wakeup", "hrtick"};
 
 absl::StatusOr<std::string> ReadFileStatusAt(DirFd dirfd,
                                              std::string_view path) {

@@ -97,8 +97,8 @@ Snapshot RealHang() {
   snapshot.fuse_waiting = 0;
   snapshot.dirty_kib = 0;
   snapshot.sockets_busy = false;
-  snapshot.timers = std::vector<std::string>{"tick_nohz_handler",
-                                             "dl_task_timer", "hrtimer_wakeup"};
+  snapshot.timers = std::vector<std::string>{
+      "tick_nohz_handler", "dl_task_timer", "hrtimer_wakeup", "hrtick"};
   return snapshot;
 }
 
