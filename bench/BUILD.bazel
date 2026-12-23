@@ -6,6 +6,11 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
+# A target of this package includes only headers of its direct deps
+# (layering_check): the feature is on for the package, so that it cannot slide
+# back while other packages wait.
+package(features = ["layering_check"])
+
 # Phase 10: the benchmark suite. One statically linked binary, installed in
 # the QEMU guest initramfs as /bin/dcfs_bench (see //test/qemu:initramfs and
 # test/qemu/guest/bench_*.sh): google/benchmark cases for dcfs and the
@@ -35,6 +40,7 @@ cc_library(
         "tree.h",
     ],
     deps = [
+        "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls_process",

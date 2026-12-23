@@ -386,6 +386,7 @@ cc_library(
 cc_library(
     name = "status",
     visibility = [
+      "//bench:__pkg__",
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//third_party/linux:__pkg__",
