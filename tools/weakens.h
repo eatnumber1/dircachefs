@@ -28,7 +28,7 @@ namespace dcfs {
 // without the sign.
 struct DiffHunkLine {
   char marker = ' ';
-  std::string text;
+  std::string text = {};
   int old_line = 0;  // the line in the old file (a `-` or ` ` line)
   int new_line = 0;  // the line in the new file (a `+` or ` ` line)
 };
@@ -45,11 +45,11 @@ struct DiffHunk {
 // One file of a commit's diff.
 struct FileDiff {
   std::string path;
-  std::vector<DiffHunk> hunks;
+  std::vector<DiffHunk> hunks = {};
   // The file before and after the commit, read to see which multi-line
   // literal a hunk starts inside (empty when it is absent or not read).
-  std::string old_contents;
-  std::string new_contents;
+  std::string old_contents = {};
+  std::string new_contents = {};
 };
 
 // The files a commit changes, read from the `git diff-tree -p -U0` output of
@@ -109,28 +109,28 @@ enum class WeakensFindingKind {
 // an expectation it loosens (kLoosened).
 struct WeakensFinding {
   WeakensFindingKind kind;
-  std::string name;  // the test case, for kDeletedTest
+  std::string name = {};  // the test case, for kDeletedTest
   std::string file;
   int line = 0;  // the removed line, in the old file
-  std::string old_text;
-  std::string new_text;  // the added line, for kChangedValue
+  std::string old_text = {};
+  std::string new_text = {};  // the added line, for kChangedValue
   // For kRemovedAssertion: how many statements of the function have this
   // text (one finding is made for all of them).
   int count = 1;
   // For kLoosened (an expectation file, weakens_lists.h): the entry, in
   // `name`, the old and new line of it in the texts (the new one empty for a
   // removed budget), and the rule of the file's kind that it breaks.
-  std::string rule;
+  std::string rule = {};
   // For a kDeletedTest or kChangedValue of a test source other than a BUILD
   // file: the test case the removed line is in, in the commit's parent (empty
   // when none, or when the finding is of another kind). CheckWeakens drops a
   // finding whose case the slice's base lacks: the slice added it.
-  std::string test_case;
+  std::string test_case = {};
   // For a kDeletedTest of a target named in a BUILD file: its label,
   // //PACKAGE:NAME, which the history gate asks for in a `Weakens:` line when
   // the test ran at BASE and does not at TIP (tools/test_label.h). Empty when
   // the call has no name attribute: a macro names what it builds.
-  std::string label;
+  std::string label = {};
 };
 
 // What waives a finding: the reason of its own commit, or the reason of
@@ -143,17 +143,18 @@ struct WeakensWaived {
   // For a deleted target whose waiver does not name its label: the label the
   // gate will ask for. A waiver that holds only warns; one the diff shows
   // whole (a native rule with a literal name) does not hold.
-  std::string missing_label;
+  std::string missing_label = {};
 };
 
 // One commit of the slice that weakens a test.
 struct WeakensCommit {
   std::string id;
-  std::vector<WeakensFinding> findings;
-  std::optional<std::string> waiver;  // the Weakens: reason, when it waives
+  std::vector<WeakensFinding> findings = {};
+  // The Weakens: reason, when it waives.
+  std::optional<std::string> waiver = std::nullopt;
   // For each finding, what waives it (empty in a commit made by hand: the
   // waiver, if any, waives all).
-  std::vector<WeakensWaived> waived;
+  std::vector<WeakensWaived> waived = {};
   // The message has a `Weakens:` line that is not read: it is outside the
   // last paragraph.
   bool misplaced_waiver = false;
@@ -171,17 +172,19 @@ struct WeakensCommit {
 };
 
 struct WeakensOptions {
-  std::string first;  // the slice's first commit (any revision git resolves)
-  std::string last;   // the slice's last commit
+  // The slice's first commit (any revision git resolves) and its last; both
+  // are given.
+  std::string first;
+  std::string last;
 };
 
 // The commits of the slice that weaken a test, each with its findings and its
 // waiver. An error Status means the check could not be made; a slice that
 // fails it is a WeakensReport that is rejected.
 struct WeakensReport {
-  std::string first;  // full commit ids
+  std::string first = {};  // full commit ids
   std::string last;
-  std::vector<WeakensCommit> commits;  // the commits that have findings
+  std::vector<WeakensCommit> commits = {};  // the commits that have findings
 
   bool Accepted() const;
 };

@@ -39,7 +39,7 @@ std::vector<std::string_view> FinalParagraph(std::string_view message) {
 // A `Weakens:` line and what is wrapped under it, as it is read.
 struct Open {
   WeakensLine line;
-  std::vector<std::string> pieces;
+  std::vector<std::string> pieces = {};
 
   WeakensLine Done() {
     line.text = absl::StrJoin(pieces, " ");

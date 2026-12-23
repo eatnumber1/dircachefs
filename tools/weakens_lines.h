@@ -18,7 +18,7 @@ struct WeakensLine {
   std::string first;
   // The same with the lines indented under it joined by single spaces: the
   // whole of what the author wrote.
-  std::string text;
+  std::string text = {};
 };
 
 // The lines of the message's last paragraph (the one with its last non-blank

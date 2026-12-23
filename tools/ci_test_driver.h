@@ -17,7 +17,7 @@ namespace dcfs {
 
 struct CiProcessResult {
   int exit_code = 0;
-  std::string output;  // the standard output, when it was asked for
+  std::string output = {};  // the standard output, when it was asked for
 };
 
 class CiHost {
@@ -48,8 +48,8 @@ class CiHost {
 
 // The environment variables the driver reads.
 struct CiEnvironment {
-  bool kvm = false;     // DCFS_CI_KVM is 1
-  std::string profile;  // DCFS_CI_PROFILE, or empty
+  bool kvm = false;          // DCFS_CI_KVM is 1
+  std::string profile = {};  // DCFS_CI_PROFILE, or empty
 };
 
 // Runs the driver on `args` (the command line without the program's name);

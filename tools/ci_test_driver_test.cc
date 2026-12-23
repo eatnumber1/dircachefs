@@ -48,9 +48,9 @@ constexpr size_t kCommandIndex = 4;
 struct Faults {
   // The gate command (argv[4]) whose program cannot be started; the call is
   // recorded all the same.
-  std::string unstartable_command;
-  absl::Status make_directories;
-  absl::Status temporary_file;
+  std::string unstartable_command = {};
+  absl::Status make_directories = {};
+  absl::Status temporary_file = {};
 };
 
 // A CiHost whose programs are the CiGateDouble, whose files are in memory and

@@ -14,14 +14,15 @@ namespace dcfs {
 struct GrowsToolArgs {
   std::string first;
   std::string last;
-  std::string workspace;  // the directory to work in; empty: the current one
+  // The directory to work in; empty: the current one.
+  std::string workspace = {};
 };
 
 // What the command writes and returns.
 struct GrowsToolResult {
-  int exit_code = 0;  // 0 accepted, 3 refused; 2: no verdict
-  std::string out;    // the report, for standard output
-  std::string err;    // the reason it could not be made, for standard error
+  int exit_code = 0;     // 0 accepted, 3 refused; 2: no verdict
+  std::string out = {};  // the report, for standard output
+  std::string err = {};  // the reason it could not be made, for standard error
 };
 
 inline constexpr char kGrowsUsage[] =

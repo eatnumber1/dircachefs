@@ -1072,8 +1072,8 @@ struct Scope {
   Kind kind = Kind::kOther;
   // A container's name, a function's key, or (inside a function) the text
   // of the header of the block: its guard.
-  std::string name;
-  LoopItems loop;  // the loop it is the body of, if it is
+  std::string name = {};
+  LoopItems loop = {};  // the loop it is the body of, if it is
 };
 
 // The first word after `keyword`, which `header` starts with, or empty.
@@ -1641,9 +1641,9 @@ class CppReader {
 // header line, and what it is.
 struct PythonScope {
   size_t indent = 0;
-  std::string name;   // a class's name or a function's key; empty: another
-  std::string guard;  // a block's opening line (`if x:`), else empty
-  LoopItems loop;     // the loop it is the body of, if it is
+  std::string name = {};   // a class's name or a function's key; empty: another
+  std::string guard = {};  // a block's opening line (`if x:`), else empty
+  LoopItems loop = {};     // the loop it is the body of, if it is
 };
 
 // The word that starts at `text[at]` after spaces and tabs, and where it
@@ -2357,7 +2357,7 @@ std::vector<WeakensFinding> FileFindings(
     const absl::flat_hash_set<std::string> &added,
     const absl::flat_hash_set<std::string> &macros) {
   std::vector<WeakensFinding> findings;
-  std::vector<HunkSides> hunks;
+  std::vector<HunkSides> hunks = {};
   for (const DiffHunk &hunk : file.hunks) {
     HunkSides &sides = hunks.emplace_back();
     // What closes the literal open on each side, from the file's top to the

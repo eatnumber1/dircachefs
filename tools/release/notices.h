@@ -69,12 +69,12 @@ struct NoticesInput {
   std::vector<Component> components;
   // Version of each component, by SBOM name (SbomVersions of the shipped and
   // the test-only documents).
-  absl::flat_hash_map<std::string, std::string> versions;
+  absl::flat_hash_map<std::string, std::string> versions = {};
   // Licence of a linked repository, by canonical name (the first of a
   // component's, which has one).
-  absl::flat_hash_map<std::string, std::string> repo_licences;
+  absl::flat_hash_map<std::string, std::string> repo_licences = {};
   // Text files by name, as components.txt names them.
-  absl::flat_hash_map<std::string, std::string> texts;
+  absl::flat_hash_map<std::string, std::string> texts = {};
   // The head of the file, with {{VERSION}} (dcfs's), {{TABLE}}, {{GLIBC}} and
   // {{GLIBC_UPSTREAM}} to fill in.
   std::string head;
@@ -98,7 +98,7 @@ std::vector<std::string> CheckComponents(
 // The versions of the components of the shipped and the test-only SBOMs, and
 // the names in the shipped one. A name in both has the shipped version.
 struct Sboms {
-  absl::flat_hash_map<std::string, std::string> versions;
+  absl::flat_hash_map<std::string, std::string> versions = {};
   absl::flat_hash_set<std::string> shipped_names;
 };
 absl::StatusOr<Sboms> ReadSboms(std::string_view shipped_json,

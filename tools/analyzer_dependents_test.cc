@@ -53,9 +53,9 @@ TEST(UntaggedDependentsQuery, AManualTargetThatIsNoSuiteIsNotCut) {
 
 // Answers each round with the next of `rounds`, and records every query.
 struct Rounds {
-  std::vector<std::string> rounds;
+  std::vector<std::string> rounds = {};
   size_t fails_at = 0;  // the round (from 1) that fails, or none
-  std::vector<std::string> asked;
+  std::vector<std::string> asked = {};
   absl::StatusOr<std::string> operator()(std::span<const std::string> args) {
     asked.push_back(args[1]);
     EXPECT_EQ(args[0], "query");

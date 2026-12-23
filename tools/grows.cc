@@ -46,8 +46,8 @@ constexpr std::string_view kGroupSeparator = "\x1f";
 
 // A row of a ratchet: `path` is the part a rename of a file renames.
 struct ListRow {
-  std::string path;
-  std::string rest;
+  std::string path = {};
+  std::string rest = {};
   std::int64_t weight = 1;
   std::string text;
 };
@@ -128,7 +128,7 @@ ParsedRows ParseRows(std::string_view contents, const ShrinkMarker &marker) {
 }
 
 struct Group {
-  std::string name;  // for the report
+  std::string name = {};  // for the report
   std::int64_t weight = 0;
   std::vector<std::string> texts;
 };

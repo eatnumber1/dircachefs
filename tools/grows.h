@@ -43,7 +43,7 @@ struct ShrinkMarker {
   int key_fields = 1;       // for kBars
   std::string prefix;       // only rows that start with it are the ratchet
   bool needs_russ = false;  // `approval=russ`: a growth cites his words
-  std::string text;         // the marker's words, for a report
+  std::string text = {};    // the marker's words, for a report
 };
 
 // The marker of a file's contents: none when the file has no marker line; an
@@ -71,12 +71,12 @@ enum class GrowsFindingKind {
 // A problem a commit has with a list.
 struct GrowsFinding {
   GrowsFindingKind kind;
-  std::string list;         // the list's path
-  std::string entry;        // kGrew: the entry; the others: what is wrong
-  std::int64_t before = 0;  // kGrew: its weight before the commit
-  std::int64_t after = 0;   // and after
-  std::string old_text;     // kGrew: the rows of it before ...
-  std::string new_text;     // ... and after
+  std::string list;           // the list's path
+  std::string entry = {};     // kGrew: the entry; the others: what is wrong
+  std::int64_t before = 0;    // kGrew: its weight before the commit
+  std::int64_t after = 0;     // and after
+  std::string old_text = {};  // kGrew: the rows of it before ...
+  std::string new_text = {};  // ... and after
 };
 
 // The paths a commit renames, old to new: a row of the old path is the row of
@@ -89,10 +89,10 @@ struct ListVerdict {
   bool ratchet = false;     // the file is a ratchet (before or after)
   bool needs_russ = false;  // its marker asks for approval=russ
   // What a `Grows:` trailer naming the list waives.
-  std::vector<GrowsFinding> growth;
+  std::vector<GrowsFinding> growth = {};
   // What no trailer waives: a marker or row that cannot be read, and a
   // header that says it only shrinks with no marker.
-  std::vector<GrowsFinding> refused;
+  std::vector<GrowsFinding> refused = {};
 };
 
 ListVerdict JudgeList(std::string_view path, std::string_view before,
@@ -100,8 +100,8 @@ ListVerdict JudgeList(std::string_view path, std::string_view before,
 
 // One line of the commit message's last paragraph, `Grows: PATH REASON`.
 struct GrowsWaiver {
-  std::string path;
-  std::string reason;
+  std::string path = {};
+  std::string reason = {};
   bool too_long = false;  // the line is over kGrowsLineColumns
 };
 
@@ -136,8 +136,8 @@ ListVerdict JudgeRemovedList(std::string_view path, std::string_view before);
 // waives, and the lists a trailer did waive (`PATH: REASON`).
 struct GrowsCommit {
   std::string id;
-  std::vector<GrowsFinding> findings;
-  std::vector<std::string> waived;
+  std::vector<GrowsFinding> findings = {};
+  std::vector<std::string> waived = {};
   // The message has a `Grows:` line that is not read: it is outside the last
   // paragraph.
   bool misplaced_waiver = false;
@@ -151,14 +151,15 @@ GrowsCommit JudgeCommit(std::string_view id,
                         std::string_view message, const CitedRows &rows = {});
 
 struct GrowsOptions {
-  std::string first;  // the range's first commit (any revision git resolves)
+  // The range's first commit (any revision git resolves); both are given.
+  std::string first;
   std::string last;
 };
 
 struct GrowsReport {
-  std::string first;  // full commit ids
-  std::string last;
-  std::vector<GrowsCommit> commits;  // those with findings or waivers
+  std::string first = {};  // full commit ids
+  std::string last = {};
+  std::vector<GrowsCommit> commits = {};  // those with findings or waivers
 
   bool Accepted() const;
 };

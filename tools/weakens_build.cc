@@ -1145,7 +1145,7 @@ std::optional<Cmdline> CmdlineAt(std::string_view contents, int number) {
 // one.
 struct CmdlineWord {
   std::string key;
-  std::string text;
+  std::string text = {};
   bool has_value = false;
 
   bool operator==(const CmdlineWord &) const = default;

@@ -102,11 +102,11 @@ struct Entry {
   std::string key;
   int64_t number = 0;
   int64_t second = 0;  // the number before the last, when a line has two
-  std::string reason;
-  std::string text;  // the line, without the whitespace at its ends
+  std::string reason = {};
+  std::string text = {};  // the line, without the whitespace at its ends
   int line = 0;
   bool unread = false;  // a line of a counts file that is not a count
-  std::vector<std::string> options;  // the CONFIG_ words of a kernel row
+  std::vector<std::string> options = {};  // the CONFIG_ words of a kernel row
 };
 
 // The words of `text` that come before a comment's `#`.

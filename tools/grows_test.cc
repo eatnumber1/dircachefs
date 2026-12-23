@@ -1069,8 +1069,10 @@ TEST(RunGrowsTool, ExitsAsTheToolStatesIt) {
       TwoCommits("add\n\nGrows: tools/list.txt it is a new site\n");
   EXPECT_EQ(RunGrowsTool({.first = kFirst, .last = "HEAD"}, waived).exit_code,
             0);
-  EXPECT_EQ(RunGrowsTool({.first = kFirst}, runner).exit_code, kNoVerdict);
-  EXPECT_EQ(RunGrowsTool({.last = kFirst}, runner).exit_code, kNoVerdict);
+  EXPECT_EQ(RunGrowsTool({.first = kFirst, .last = ""}, runner).exit_code,
+            kNoVerdict);
+  EXPECT_EQ(RunGrowsTool({.first = "", .last = kFirst}, runner).exit_code,
+            kNoVerdict);
   GrowsToolResult broken = RunGrowsTool({.first = "x", .last = "y"}, runner);
   EXPECT_EQ(broken.exit_code, kNoVerdict);
   EXPECT_THAT(broken.err, HasSubstr("grows_tool:"));

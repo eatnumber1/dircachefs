@@ -48,7 +48,7 @@ constexpr std::string_view kUnreadableRule =
 struct Token {
   enum class Kind { kString, kWord, kPunct };
   Kind kind;
-  std::string text;  // a string's value; the word or the punctuation
+  std::string text = {};  // a string's value; the word or the punctuation
   int line;
 };
 
@@ -240,7 +240,7 @@ class Tokens {
 
 // What a skip list says of one check.
 struct Skip {
-  std::string reason;
+  std::string reason = {};
   bool may_pass = false;
   int line = 0;
 };
@@ -253,7 +253,7 @@ struct Site {
   bool readable = true;
   std::string text;  // the value's tokens, as the identity of an unread list
   int line = 0;
-  absl::btree_map<std::string, Skip> skips;
+  absl::btree_map<std::string, Skip> skips = {};
 };
 
 // The reason that is [begin, end): string literals, joined by `+` or by
@@ -265,7 +265,7 @@ std::optional<std::string> ReadReason(const Tokens &tokens, size_t begin,
     ++begin;
     --end;
   }
-  std::string reason;
+  std::string reason = {};
   bool any = false;
   for (size_t i = begin; i < end; ++i) {
     if (tokens.IsString(i)) {

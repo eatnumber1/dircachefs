@@ -545,7 +545,8 @@ class Gate {
   // reports it (128+N): false, for the callers to unwind. The destructor
   // puts the checkout back.
   bool Interrupted() {
-    struct signalfd_siginfo info = {.ssi_signo = SIGTERM};
+    struct signalfd_siginfo info = {};
+    info.ssi_signo = SIGTERM;
     dcfs::BackingRead(signals_, &info, sizeof(info)).IgnoreError();
     exit_ = kSignalStatusBase + static_cast<int>(info.ssi_signo);
     return false;

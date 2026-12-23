@@ -597,7 +597,7 @@ TEST(RunToolTest, ACheckThatCannotBeMadeExitsTwoAndSaysWhy) {
 TEST(RunToolTest, MissingRevisionsAreAUsageErrorBeforeAnyCommandRuns) {
   HistoryRunner runner(Slice("dcfs/a.cc"));
   const GatedFilesToolResult result =
-      RunGatedFilesTool({.first = "FIRST"}, runner);
+      RunGatedFilesTool({.first = "FIRST", .last = ""}, runner);
   EXPECT_EQ(result.exit_code, 2);
   EXPECT_THAT(result.err, HasSubstr("usage: gated_files_tool --first=REV"));
   EXPECT_THAT(runner.calls, IsEmpty());

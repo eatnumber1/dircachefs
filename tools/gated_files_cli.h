@@ -11,10 +11,10 @@
 namespace dcfs {
 
 struct GatedFilesToolArgs {
-  std::string first = {};
-  std::string last = {};
-  std::string workspace =
-      {};  // the directory to work in; empty: the current one
+  std::string first;
+  std::string last;
+  // The directory to work in; empty: the current one.
+  std::string workspace = {};
 };
 
 // What the command writes and returns.

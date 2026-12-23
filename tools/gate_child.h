@@ -28,10 +28,10 @@ enum class ChildStreams {
 
 struct ChildOptions {
   // Variables (name, value) added to, or replacing in, the gate's environment.
-  std::span<const std::pair<std::string, std::string>> environment;
+  std::span<const std::pair<std::string, std::string>> environment = {};
   ChildStreams streams = ChildStreams::kBoth;
   // The directories `ps` and the program names are searched for in.
-  std::string_view path;
+  std::string_view path = {};
 };
 
 struct ChildResult {
