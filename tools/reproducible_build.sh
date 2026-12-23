@@ -45,7 +45,10 @@ cleanup() {
 					--config=local >/dev/null 2>&1) || true
 		fi
 	done
-	[ -n "${REPRO_TMP:-}" ] || rm -rf "$tmp"
+	[ -n "${REPRO_TMP:-}" ] && return
+	# Bazel makes a directory output, as the bundle, read-only.
+	chmod -R u+w "$tmp"/ob_?/execroot/_main/bazel-out/*/bin/tools/release || true
+	rm -rf "$tmp"
 }
 trap cleanup EXIT
 

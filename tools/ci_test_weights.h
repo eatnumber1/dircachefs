@@ -42,7 +42,6 @@ inline constexpr std::pair<std::string_view, int> kTestSeconds[] = {
     {"//formal:atime_kernel_mark_sync_none_forget_relatime_ext4_lazy_test", 20},
     {"//formal:atime_mapping_cap_reader_test", 143},
     {"//formal:atime_mapping_cap_test", 218},
-    {"//formal:atime_mapping_cap_two_opens_test", 2449},
     {"//formal:atime_mapping_crashes2_test", 309},
     {"//formal:atime_mapping_test", 164},
     {"//formal:atime_relink_crash_test", 1080},
