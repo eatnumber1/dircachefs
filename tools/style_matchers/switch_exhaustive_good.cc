@@ -1,6 +1,6 @@
 // Known-good input of switch_exhaustive.query: every enumerator of an enum of
 // ours and no default; a default on a switch over an integer, a char or an
-// enum of another library.
+// enum of another library; the switch inside googletest's death-test macro.
 #include <fcntl.h>
 
 #include <cstddef>
@@ -43,3 +43,16 @@ int DefaultOnAnEnumOfTheStandardLibrary(std::byte value) {
       return 0;
   }
 }
+
+// googletest's macro switches over DeathTest::AssumeRole() without a default.
+struct DeathTest {
+  int AssumeRole() const { return 1; }
+};
+#define GTEST_DEATH_TEST_(test, statement) \
+  switch ((test)->AssumeRole()) {          \
+    case 1:                                \
+      statement;                           \
+  }                                        \
+  static_assert(true)
+
+void ADeathTest(const DeathTest *test) { GTEST_DEATH_TEST_(test, return); }

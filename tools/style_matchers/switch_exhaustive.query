@@ -8,8 +8,14 @@
 # (an enum of Linux, libc, Abseil, SQLite or libc++, an integer, a char) has
 # a `default`. clang's own -Wswitch-default, -Wswitch-enum and
 # -Wcovered-switch-default cannot tell the two apart, so they stay off.
-# A switch inside a macro expansion of a library is not ours. The finding of
-# the first kind is the `default` label, that of the second the switch.
+# A switch that a library's macro writes is not ours. The one that would be
+# reported is googletest's, `switch (gtest_dt->AssumeRole())` of
+# GTEST_DEATH_TEST_ (under EXPECT_DEATH and EXPECT_EXIT): it is known by its
+# condition too, since isExpandedFromMacro alone also holds for a switch of
+# ours in the macro's argument, the death test's statement.
+# The finding of the first kind is the `default` label, that of the second
+# the switch.
+let deathTestSwitch switchStmt(isExpandedFromMacro("GTEST_DEATH_TEST_"), hasCondition(ignoringImpCasts(cxxMemberCallExpr(callee(cxxMethodDecl(hasName("AssumeRole")))))))
 let ourEnumExpr ignoringImpCasts(expr(hasType(hasCanonicalType(enumType(hasDeclaration(enumDecl(ours)))))))
 match switchStmt(forEachSwitchCase(defaultStmt(ours).bind("switch_exhaustive")), hasCondition(ourEnumExpr))
-match switchStmt(ours, unless(hasCondition(ourEnumExpr)), unless(forEachSwitchCase(defaultStmt()))).bind("switch_exhaustive")
+match switchStmt(ours, unless(hasCondition(ourEnumExpr)), unless(forEachSwitchCase(defaultStmt())), unless(deathTestSwitch)).bind("switch_exhaustive")

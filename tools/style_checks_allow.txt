@@ -39,7 +39,6 @@ bench/tree.cc|MkdirP|cert-err33-c|1
 bench/tree.cc|WriteFile|cert-err33-c|2
 bench/tree.cc|WriteFile|const_local_value|1
 dcfs/absolute_paths_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/asan_runtime_test.cc|TEST|switch_exhaustive|2
 dcfs/backing.cc|<file scope>|bugprone-implicit-widening-of-multiplication-result|1
 dcfs/backing.cc|FillAttrs|capturing_mutating_lambda|1
 dcfs/backing.cc|FillAttrs|const_local_value|1
@@ -228,8 +227,6 @@ dcfs/dir_cache_fs_test.cc|WithinBounds|capturing_mutating_lambda|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|readability-math-missing-parentheses|1
 dcfs/dir_cache_fs_test.cc|__wrap_open_by_handle_at|const_local_value|1
 dcfs/dir_cache_fs_test.cc|class FakeInterrupts final : public Interrupts {|misc-include-cleaner|1
-dcfs/dir_cache_fs_test.cc|ExpectViolation|switch_exhaustive|1
-dcfs/dir_cache_fs_test.cc|TEST_F|switch_exhaustive|35
 dcfs/errno.cc|ErrnoToErrorName|misc-include-cleaner|1
 dcfs/errno.cc|NameToErrnoTable|misc-include-cleaner|5
 dcfs/escape.cc|AppendUnescapedBytes|readability-function-cognitive-complexity|1
@@ -536,8 +533,6 @@ dcfs/testonly/trace_recorder.h|<file scope>|readability-inconsistent-declaration
 dcfs/testonly/trace_recorder_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/trace_recorder_test.cc|TEST_F|const_local_value|22
 dcfs/testonly/trace_recorder_test.cc|TEST_F|misc-include-cleaner|1
-dcfs/testonly/trace_recorder_test.cc|TEST_F|switch_exhaustive|1
-dcfs/ubsan_runtime_test.cc|TEST|switch_exhaustive|3
 dcfs/umount_helper.cc|RunUmount|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/umount_helper_test.cc|ForkHolder|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/umount_helper_test.cc|ForkHolder|status_dropped|1

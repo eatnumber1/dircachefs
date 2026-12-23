@@ -68,3 +68,24 @@ int NoDefaultOnAliasedInteger(Number number) {
   }
   return 0;
 }
+
+// A switch of ours inside the statement of a death test. googletest's own,
+// around it, is not reported (switch_exhaustive_good.cc).
+struct DeathTest {
+  int AssumeRole() const { return 1; }
+};
+#define GTEST_DEATH_TEST_(statement) \
+  switch (DeathTest().AssumeRole()) { \
+    case 1:                           \
+      statement;                      \
+  }                                   \
+  static_assert(true)
+
+void InsideADeathTestsStatement(int number) {
+  GTEST_DEATH_TEST_({
+    switch (number) {  // HIT
+      case 1:
+        return;
+    }
+  });
+}
