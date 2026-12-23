@@ -221,6 +221,18 @@ common:remote --bes_results_url=https://app.buildbuddy.io/invocation/
 common:remote --bes_backend=grpcs://remote.buildbuddy.io
 common:remote --remote_cache=grpcs://remote.buildbuddy.io
 common:remote --remote_timeout=10m
+# What a build makes stays on BuildBuddy until something here uses it: a tool
+# that is run, a test that runs here. Bazel's default copies every result of a
+# named target here, so that a build of `//...` fetched all guest images and
+# binaries for nobody (2026-12-23: 90 GB for one day's sweep). The results of
+# tests (logs, a guest's serial.log), the coverage report and what is installed
+# or published (README.md, "Building"; tools/release) do come down. To open
+# anything else a build made, add --remote_download_outputs=toplevel. What
+# does travel is compressed (5.2 GB became 2.1).
+common:remote --remote_download_outputs=minimal
+common:remote --remote_download_regex=.*/(testlogs|_coverage)/.*
+common:remote --remote_download_regex=.*/bin/(dcfs/main|man/dcfs\\.8|tools/release/bundle(/.*)?)$
+common:remote --remote_cache_compression
 common:remote --remote_executor=grpcs://remote.buildbuddy.io
 # The pinned clang needs glibc 2.34 or later; BuildBuddy's default executor
 # image is Ubuntu 16.04, where it does not start (GLIBC_2.34 not found).
@@ -255,6 +267,8 @@ common:local --remote_executor=
 common:local --remote_cache=
 common:local --bes_backend=
 common:local --bes_results_url=
+common:local --remote_download_outputs=toplevel
+common:local --noremote_cache_compression
 
 try-import %workspace%/user.bazelrc
 

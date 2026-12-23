@@ -384,7 +384,7 @@ class PlanTest(unittest.TestCase):
 
     def test_the_build_command_applies_the_aspect_to_the_targets(self):
         self.assertEqual(
-            ["build",
+            ["build", "--remote_download_outputs=toplevel",
              "--aspects=//tools:style_checks.bzl%style_aspect",
              "--aspects_parameters=tidy=yes",
              "--output_groups=style_tu@dcfs/a.cc,style_tu@dcfs/b.cc",

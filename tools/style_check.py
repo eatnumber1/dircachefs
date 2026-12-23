@@ -114,8 +114,10 @@ def plan(args, workspace, query):
 
 def build_command(plan_):
     """The arguments of the `bazel build` that runs the aspect's two tools on
-    the units."""
-    return (["build", "--aspects=" + ASPECT,
+    the units. This tool reads what it makes, which .bazelrc would leave on
+    BuildBuddy."""
+    return (["build", "--remote_download_outputs=toplevel",
+             "--aspects=" + ASPECT,
              "--aspects_parameters=tidy=yes",
              "--output_groups=" + ",".join(plan_.groups)] + plan_.targets)
 
