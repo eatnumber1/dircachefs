@@ -181,10 +181,11 @@ else
 fi
 
 # The quiet kernel guest/init sets (step 26.14) is still set under systemd:
-# nothing in the image (systemd-sysctl, tmpfiles, udev) changes those.
+# nothing in the image (systemd-sysctl, tmpfiles, udev) changes those. A noisy
+# guest (dcfs_noisy=1) keeps the kernel's defaults: init set nothing to lose.
 quiet_ok=1
 for kv in dirty_writeback_centisecs=0 dirty_expire_centisecs=8640000 laptop_mode=0 vfs_cache_pressure=100; do
-	[ "$(cat "/proc/sys/vm/${kv%%=*}")" = "${kv#*=}" ] || quiet_ok=0
+	[ "$(cat "/proc/sys/vm/${kv%%=*}")" = "${kv#*=}" ] || grep -qw dcfs_noisy=1 /proc/cmdline || quiet_ok=0
 done
 if [ "$quiet_ok" -eq 1 ]; then
 	pass quiet-kernel-sysctls-survive-systemd
