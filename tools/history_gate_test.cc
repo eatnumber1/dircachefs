@@ -1288,8 +1288,8 @@ TEST_F(HistoryGateTest, CiModesJudgeWhatThePushOrThePullRequestAdds) {
   Expect(1, "weakens_tool refused", {"--pull-request", Rev("clean"), "HEAD"});
 }
 
-// CI's modes run no AFTER and no named tree check: the `fast` job runs the
-// eight on the same push (and pull request), and presubmit, full, asan and
+// CI's modes run no AFTER and no named tree check: presubmit runs the
+// eight on the same push (and pull request), and it, full, asan and
 // ubsan run the tests; the history job, whose runner restores only presubmit's
 // disk cache, took 95 to 99 minutes of its 100 on them (2026-12-22). The
 // range checks still run, and the gate says who runs the rest. A local landing
@@ -1307,10 +1307,10 @@ TEST_F(HistoryGateTest, CiModesRunNoAfterNoTreeChecksAndSayWhoRunsThem) {
     EXPECT_THAT(run.out, HasSubstr("PASSED")) << mode;
     EXPECT_THAT(run.out,
                 HasSubstr("history gate: tree checks: not run in CI's modes; "
-                          "CI's `fast` job runs them"))
+                          "CI's presubmit runs them"))
         << mode;
     EXPECT_THAT(run.out, Not(HasSubstr("same commit")))
-        << mode << ": a pull request's fast checks out the merge commit";
+        << mode << ": a pull request's presubmit checks out the merge commit";
     EXPECT_THAT(run.out, HasSubstr("presubmit, full, asan and ubsan run the "
                                    "tests"))
         << mode;
@@ -1417,7 +1417,7 @@ TEST_F(FakeBazelBuildsTest, ACiModePassIsNotRecordedAndRunsNoAfter) {
   // The gate built at BASE is the one that judged, and it knew the mode.
   EXPECT_THAT(run.out, HasSubstr("(CI's mode: not recorded)"));
   EXPECT_FALSE(Recorded(repo_, fakebase_)) << "a CI pass was recorded";
-  // No test run at all: the `fast` job runs the named tree checks.
+  // No test run at all: presubmit runs the named tree checks.
   EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 0u);
 }
 
@@ -2301,6 +2301,27 @@ TEST_F(DiffCoverageTest, AnUntakenBranchRefusesTheRangeWithTheChecksMessage) {
   EXPECT_EQ(Log(), "") << "AFTER ran after diff coverage refused";
 }
 
+// CI's coverage job judges the same files on the same push: here the stage was
+// 4551 of the 4649 s of run 51236694270, and the job has a limit. The check
+// would refuse this change (DIFF_COVERAGE_EXIT), and is not asked.
+TEST_F(DiffCoverageTest, CiModesLeaveItToTheCoverageJobAndSaySo) {
+  Change("a widget nothing covers",
+         [&] { Put("tools/widget.cc", "int Widget() { return 1; }\n"); });
+  Git({"update-ref", "refs/remotes/origin/main", base_});
+  for (std::string_view mode : {"--pushed", "--pull-request"}) {
+    ForgetLogs();
+    Result run = Expect(
+        0,
+        "history gate: diff coverage: not run in CI's modes; CI's "
+        "coverage job judges the changed files",
+        {std::string(mode), base_, "HEAD"},
+        Dependents("//tools:widget_test", {{"DIFF_COVERAGE_EXIT", "1"}}));
+    EXPECT_THAT(run.out, HasSubstr("PASSED")) << mode;
+    EXPECT_EQ(Log(".coverage"), "") << mode;
+    EXPECT_EQ(Log(".diffcov"), "") << mode;
+  }
+}
+
 TEST_F(DiffCoverageTest, ACoveredChangePassesAndSaysWhatItJudged) {
   Change("a widget and a file nothing tests", [&] {
     Put("tools/widget.cc", "int Widget() { return 1; }\n");
@@ -3142,7 +3163,7 @@ TEST_F(CoverageAnalysisTest, AMachineWithNoKeyNamesTheRemedy) {
 }
 
 // --local runs Bazel here; a CI mode (a push, a pull request) runs the
-// analysis as it runs diff coverage, and no AFTER.
+// analysis, and neither diff coverage nor AFTER.
 TEST_F(CoverageAnalysisTest, LocalAndCiModesRunTheAnalysisToo) {
   ChangeDocs();
   Succeeds({"--local", base_, "HEAD"});

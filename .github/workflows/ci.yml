@@ -1263,7 +1263,7 @@ jobs:
     # The history gate (tools/history_gate_main.cc) over the pushed range: the
     # coverage baseline never drops and the gated lists change only with
     # russ's approval (gated_files_tool), and no test is weakened without a
-    # `Weakens:` trailer (weakens_tool); diff coverage runs here too.
+    # `Weakens:` trailer (weakens_tool). Diff coverage is the coverage job's.
     # It runs neither the whole tree's tests (the gate's AFTER, in CI's modes
     # --pushed and --pull-request): presubmit, full, asan and ubsan run them,
     # and on this one runner with no remote cache they did not finish (run
@@ -1281,14 +1281,13 @@ jobs:
     # a push that rewrote main is refused.
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request') }}
     runs-on: ubuntu-24.04
-    # Only to end a hang; the limit is kept at 100. Without the tree checks
-    # the job took 2 min on a range that runs no diff coverage, and about
-    # 23 min on a1d935aec, where diff coverage took 1289 s (before, the tree
-    # checks alone took 95 to 99 min on dcdb020aa, 5a9a464ba and a491b1596,
-    # and a1d935aec was cancelled at 100). A range that changes tools/ C++ runs
-    # a coverage build of those files' tests, guest ones included: not measured
-    # beyond that one run.
-    timeout-minutes: 100
+    # Only to end a hang. The range starts at the last commit this job passed,
+    # so a job cut off by its limit makes the next range longer: the limit
+    # leaves room. The gate leaves diff coverage to the coverage job in CI's
+    # modes, and a range takes minutes; the gate that judges is the one of the
+    # range's start, and one from before 2026-12-23 still runs it (4551 of
+    # the 4649 s of run 51236694270, 63 commits).
+    timeout-minutes: 300
     permissions:
       contents: read
       actions: read

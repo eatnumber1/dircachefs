@@ -2826,9 +2826,28 @@ def judged_problems(text):
     return out
 
 
+def coverage_events_missed(text):
+    """The events of a change on which the coverage job does not run. The
+    history gate leaves diff coverage to it on both (Gate::DiffCoverage)."""
+    job_conditions(text)
+    condition = job_conditions.all["coverage"]["if"]
+    return [event for event in ("push", "pull_request")
+            if not runs(condition, "success", event)]
+
+
 class LastJudgedBaseTest(unittest.TestCase):
     def test_both_jobs_judge_from_the_last_run_that_passed(self):
         self.assertEqual(judged_problems(read(WORKFLOWS[0])), [])
+
+    def test_the_coverage_job_judges_every_push_and_pull_request(self):
+        text = read(WORKFLOWS[0])
+        self.assertEqual(coverage_events_missed(text), [])
+        start = text.index("\n  coverage:\n")
+        broken = text[:start] + text[start:].replace(
+            "github.event_name != 'schedule'",
+            "github.event_name == 'push'", 1)
+        self.assertNotEqual(text, broken)
+        self.assertEqual(coverage_events_missed(broken), ["pull_request"])
 
     def mutated(self, old, new):
         text = read(WORKFLOWS[0])

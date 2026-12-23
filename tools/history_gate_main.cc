@@ -51,7 +51,8 @@
 //     ones) has no record in CI either and is left to it, with a line saying
 //     why. It runs right after the range checks and their refusals, before
 //     AFTER: it costs a coverage run, and only a range that changes such a file
-//     pays it. The check is BASE's (//tools/diff_coverage:check);
+//     pays it. The check is BASE's (//tools/diff_coverage:check). Not in CI's
+//     modes, see below;
 
 //   - the manual formal model checks the range affects (FormalModels): `bazel
 //     test` of the manual tests that depend on a .tla or .cfg under formal/
@@ -67,7 +68,7 @@
 //     --keep_going` of the test roots (tools/test_roots.bzl) and `//...`: the
 //     tests build only what they need, so a library no test depends on could
 //     break the build unseen (3d568d441's did), and `//...` builds every
-//     target as CI's `fast` job does (it leaves out the targets tagged
+//     target as CI's presubmit does (it leaves out the targets tagged
 //     manual); a build failure refuses the range, naming the first few
 //     targets. Every test passes, and a result Bazel serves
 //     from its cache counts (russ, 2026-12-12: "Also, cached passes count").
@@ -79,16 +80,17 @@
 // gate's to judge (russ, 2026-12-14: "Test-first becomes a review question:
 // one reader checks that each behaviour change has a test that fails without
 // it. Running every test on the tip and the weakening check stay.").
-// CI's modes (--pushed and --pull-request) run everything above except AFTER
-// and the named checks of kAfterExtra, which CI's `fast` job runs on the same
-// push (and pull request; tools/ci_disk_cache_test.py pins that every one is
-// in its run), and presubmit, full, asan and ubsan run the tests, on runners
+// CI's modes (--pushed and --pull-request) run everything above except diff
+// coverage, which CI's coverage job runs over all changed files on the same
+// push (and pull request), AFTER and the named checks of kAfterExtra, which
+// presubmit runs there (tools/ci_disk_cache_test.py pins that every one is
+// in its run); presubmit, full, asan and ubsan run the tests, on runners
 // with a cache. One runner with none got 75 of 1487 tests in 40 minutes (run
 // 49463938087, cancelled at its limit), and the checks took 5690 s of the
 // 5805 s of run 51099173520 (history's runner restores presubmit's disk cache
 // alone, so it rebuilt style_checks_test's 4,321 actions). The gate says both
-// were not run. On a push `fast` checks out the commit the gate judges as TIP
-// (github.sha); on a pull request, GitHub's merge commit, not the head. A
+// were not run. On a push presubmit checks out the commit the gate judges as
+// TIP (github.sha); on a pull request, GitHub's merge commit, not the head. A
 // range passed so is no landing pass: it is never recorded, and --record-in
 // is refused with the modes. The mode is what skips AFTER, not a flag, so no
 // landing can skip it; the gate of BASE is handed the mode with the range.
@@ -1456,13 +1458,13 @@ bool Gate::OpenLog() {
 // tools/agents/bazel_gate.py, which starts it at once.
 bool Gate::After() {
   if (!mode_.empty()) {
-    // CI's modes run neither the named tree checks nor the tests. The `fast`
-    // job runs the eight checks on the same push and pull request (a
+    // CI's modes run neither the named tree checks nor the tests. presubmit
+    // runs the eight checks on the same push and pull request (a
     // runner with presubmit's disk cache only rebuilt nearly all of
     // style_checks_test here: 5690 s of the 5805 s of run 51099173520), and
-    // presubmit, full, asan and ubsan run the tests. TestStages has put TIP
+    // it, full, asan and ubsan run the tests. TestStages has put TIP
     // out already, and nothing after this reads Bazel's log.
-    Say("history gate: tree checks: not run in CI's modes; CI's `fast` job "
+    Say("history gate: tree checks: not run in CI's modes; CI's presubmit "
         "runs them");
     Say("history gate: AFTER: not run in CI's modes; presubmit, full, asan "
         "and ubsan run the tests");
@@ -1876,6 +1878,14 @@ bool Gate::SelectFile(
 // qualifier of a retired namespace, a reflow or a comment). The tests of the
 // others are not run for them; the check reads the same lines itself.
 bool Gate::DiffCoverage() {
+  if (!mode_.empty()) {
+    // The coverage job judges every changed C++ file, these among them, from
+    // the last commit it passed at, on the same push and pull request. Here it
+    // was 4551 of the 4649 s of run 51236694270.
+    Say("history gate: diff coverage: not run in CI's modes; CI's coverage "
+        "job judges the changed files");
+    return true;
+  }
   std::vector<std::string> files;
   if (!DiffCoverageFiles(&files)) return false;
   if (files.empty()) return true;
