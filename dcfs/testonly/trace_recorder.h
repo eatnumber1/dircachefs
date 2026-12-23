@@ -155,7 +155,7 @@ class TraceRecorder final : public ProtocolEvents {
   void LookupBegin(Context &ctx, Ino parent, std::string_view name) override;
   void LookupEnd(Context &ctx, const absl::Status &status) override;
   void LookupAnswered(Context &ctx, Ino parent, std::string_view name,
-                      LookupOutcome answer, Ino child) override;
+                      LookupAnswer answer, Ino child) override;
   void RefreshBegin(Context &ctx, Ino id) override;
   void RefreshEnd(Context &ctx, const absl::Status &status) override;
   void SyncBegin(Context &ctx) override;

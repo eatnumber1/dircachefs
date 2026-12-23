@@ -50,7 +50,7 @@ class Observers final : public ProtocolEvents {
     for (ProtocolEvents *o : observers_) o->LookupEnd(ctx, status);
   }
   void LookupAnswered(Context &ctx, Ino parent, std::string_view name,
-                      LookupOutcome answer, Ino child) override {
+                      LookupAnswer answer, Ino child) override {
     for (ProtocolEvents *o : observers_) {
       o->LookupAnswered(ctx, parent, name, answer, child);
     }

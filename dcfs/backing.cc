@@ -2540,10 +2540,10 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
   if (answer.ok()) {
     ctx.events->LookupAnswered(ctx, parent, name,
                                answer->kind == LookupResult::Kind::kFound
-                                   ? LookupOutcome::kFound
+                                   ? LookupAnswer::kFound
                                : answer->kind == LookupResult::Kind::kRefused
-                                   ? LookupOutcome::kRefused
-                                   : LookupOutcome::kNegative,
+                                   ? LookupAnswer::kRefused
+                                   : LookupAnswer::kNegative,
                                answer->id);
   }
   return scope.Finish(std::move(answer));

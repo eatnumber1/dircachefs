@@ -835,7 +835,7 @@ void TraceRecorder::LookupEnd(Context &ctx, const absl::Status &status) {
 
 void TraceRecorder::LookupAnswered(Context &ctx, Ino parent,
                                    std::string_view /*name*/,
-                                   LookupOutcome answer, Ino child) {
+                                   LookupAnswer answer, Ino child) {
   // A lookup request's answer, for its reply line (T_Reply compares it with
   // the model's). An unlink's or rename's resolve answers nothing they
   // reply but its ENOENT, which their errno says. Only noted, as Replied:
@@ -843,13 +843,13 @@ void TraceRecorder::LookupAnswered(Context &ctx, Ino parent,
   if (Req *req = Traced(parent) ? Find(parent) : nullptr;
       req != nullptr && req->kind == "lookup") {
     switch (answer) {
-      case LookupOutcome::kFound:
+      case LookupAnswer::kFound:
         req->answer = JsonStr(KeyOf(ctx, child));
         break;
-      case LookupOutcome::kNegative:
+      case LookupAnswer::kNegative:
         req->answer = JsonStr("neg");
         break;
-      default:
+      case LookupAnswer::kRefused:
         req->answer = JsonStr("refused");
         break;
     }

@@ -412,6 +412,13 @@ enum class LookupOutcome {
   kPopulate,  // unknown, listing incomplete: PopulateDirectory
 };
 
+// What LookupOrPopulate answers a name with.
+enum class LookupAnswer {
+  kFound,     // the child
+  kNegative,  // absent
+  kRefused,   // a refused boundary: its stub
+};
+
 // Calls `each(name, probe)` for every name a listing read.
 using ListingFn = absl::FunctionRef<void(
     absl::FunctionRef<void(std::string_view name, const NameProbe &probe)>
@@ -466,7 +473,7 @@ class ProtocolEvents {
   // request's reply carries (ReplyObservable, step 12.7b).
   virtual void LookupAnswered(Context & /*ctx*/, Ino /*parent*/,
                               std::string_view /*name*/,
-                              LookupOutcome /*answer*/, Ino /*child*/) {}
+                              LookupAnswer /*answer*/, Ino /*child*/) {}
 
   // RefreshAttrs/RefreshAttrsFromFd of `id`, from its fill
   // snapshot (taken right after this call) to its end. Model: the statx and

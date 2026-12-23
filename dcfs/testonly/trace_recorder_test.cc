@@ -805,7 +805,7 @@ TEST_F(TraceRecorderTest, ReplyLineCarriesTheErrnoSent) {
       Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
                    &ProtocolEvents::LookupEnd, d, std::string_view("x"));
       ctx_.events->LookupDecided(ctx_, d, "x", LookupOutcome::kNegative, 0);
-      ctx_.events->LookupAnswered(ctx_, d, "x", LookupOutcome::kNegative, 0);
+      ctx_.events->LookupAnswered(ctx_, d, "x", LookupAnswer::kNegative, 0);
     }
     ctx_.events->NameResolved(ctx_, d, "x", false);
     ctx_.events->Replied(ctx_, ENOENT);
@@ -862,7 +862,7 @@ TEST_F(TraceRecorderTest, LookupReplyLineCarriesItsAnswer) {
     Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
                  &ProtocolEvents::LookupEnd, d, std::string_view("x"));
     ctx_.events->LookupDecided(ctx_, d, "x", LookupOutcome::kNegative, 0);
-    ctx_.events->LookupAnswered(ctx_, d, "x", LookupOutcome::kNegative, 0);
+    ctx_.events->LookupAnswered(ctx_, d, "x", LookupAnswer::kNegative, 0);
   }
   EXPECT_THAT(Lines(d),
               Contains(AllOf(HasSubstr("\"ev\":\"reply\""),
@@ -891,7 +891,7 @@ TEST_F(TraceRecorderTest, KeyTellsAnUnknownBirthTimeFromEpochZero) {
     Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
                  &ProtocolEvents::LookupEnd, d, std::string_view("f"));
     ctx_.events->LookupDecided(ctx_, d, "f", LookupOutcome::kFound, f);
-    ctx_.events->LookupAnswered(ctx_, d, "f", LookupOutcome::kFound, f);
+    ctx_.events->LookupAnswered(ctx_, d, "f", LookupAnswer::kFound, f);
   }
   for (const std::string &line : Lines(d)) {
     constexpr std::string_view kAns = R"("ans":")";
