@@ -40,8 +40,8 @@ absl::StatusOr<std::string> MarginGunzip(std::string_view archive) {
   size_t offset = SkipZeros(archive, 0);
   absl::Status status = absl::OkStatus();
   while (offset < archive.size() && status.ok()) {
-    stream.next_in =
-        reinterpret_cast<Bytef *>(const_cast<char *>(archive.data() + offset));
+    stream.next_in = reinterpret_cast<Bytef *>(
+        const_cast<char *>(archive.substr(offset).data()));
     stream.avail_in = static_cast<uInt>(archive.size() - offset);
     int result = Z_OK;
     while (result == Z_OK) {

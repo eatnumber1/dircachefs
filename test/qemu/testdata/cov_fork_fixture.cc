@@ -23,11 +23,15 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cstddef>
 #include <cstring>
 #include <optional>
+#include <span>
+#include <string_view>
 
 #include "absl/status/statusor.h"
 #include "dcfs/fork_split.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls_process.h"
 
 namespace {
@@ -115,9 +119,11 @@ int ExecSplit() {
 }  // namespace
 
 int main(int argc, char *argv[]) {
-  if (argc == 2 && std::strcmp(argv[1], "twice") == 0) return Twice();
-  if (argc == 2 && std::strcmp(argv[1], "split") == 0) return Split();
-  if (argc == 2 && std::strcmp(argv[1], "exec") == 0) return Exec();
-  if (argc == 2 && std::strcmp(argv[1], "execsplit") == 0) return ExecSplit();
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::string_view mode = args.size() == 2 ? args[1] : "";
+  if (mode == "twice") return Twice();
+  if (mode == "split") return Split();
+  if (mode == "exec") return Exec();
+  if (mode == "execsplit") return ExecSplit();
   return 2;
 }

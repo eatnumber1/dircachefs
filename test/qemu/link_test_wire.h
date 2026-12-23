@@ -4,9 +4,12 @@
 #ifndef TEST_QEMU_LINK_TEST_WIRE_H_
 #define TEST_QEMU_LINK_TEST_WIRE_H_
 
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -20,16 +23,14 @@ namespace dcfs {
 using Bytes = std::vector<std::byte>;
 
 inline Bytes ToBytes(std::string_view text) {
-  Bytes bytes(text.size());
-  std::memcpy(bytes.data(), text.data(), text.size());
-  return bytes;
+  std::span<const std::byte> view = std::as_bytes(std::span(text));
+  return {view.begin(), view.end()};
 }
 
 template <typename T>
 Bytes AsBytes(const T &value) {
-  Bytes bytes(sizeof value);
-  std::memcpy(bytes.data(), &value, sizeof value);
-  return bytes;
+  auto raw = std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+  return Bytes(raw.begin(), raw.end());
 }
 
 inline Bytes Concat(Bytes first, const Bytes &second) {

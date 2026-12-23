@@ -696,7 +696,6 @@ test/qemu/environment_of_this_process.cc|EnvironmentOfThisProcess|raw_syscall|1
 test/qemu/fake_clock.cc|main|raw_syscall|3
 test/qemu/fake_qemu.cc|AppendArguments|raw_syscall|1
 test/qemu/fake_qemu.cc|BootLog|raw_syscall|1
-test/qemu/fake_qemu.cc|CopyToStdout|raw_syscall|1
 test/qemu/fake_taskset.cc|main|raw_syscall|1
 test/qemu/fake_tool.cc|main|raw_syscall|1
 test/qemu/fake_tools.cc|Append|raw_syscall|2

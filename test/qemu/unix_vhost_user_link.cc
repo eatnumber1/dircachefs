@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/unix_vhost_user_link.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -66,8 +67,7 @@ absl::Status Write(const FileDescriptor &socket,
   StoreLe<std::uint32_t>(wire, kSizeAt,
                          static_cast<std::uint32_t>(message.payload.size()));
   if (!message.payload.empty()) {
-    std::memcpy(wire.data() + kHeaderBytes, message.payload.data(),
-                message.payload.size());
+    std::ranges::copy(message.payload, wire.begin() + kHeaderBytes);
   }
   return WriteAll(socket, wire);
 }

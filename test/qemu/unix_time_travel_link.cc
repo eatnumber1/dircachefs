@@ -4,6 +4,7 @@
 #include <fcntl.h>
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstring>
 #include <memory>
@@ -35,9 +36,7 @@ UnixTimeTravelLink::UnixTimeTravelLink(FileDescriptor socket)
 absl::StatusOr<TimeTravelMessage> UnixTimeTravelLink::Receive() {
   std::array<std::byte, sizeof(TimeTravelMessage)> wire = {};
   RETURN_IF_ERROR(ReadMessage(socket_, wire));
-  TimeTravelMessage message = {};
-  std::memcpy(&message, wire.data(), wire.size());
-  return message;
+  return std::bit_cast<TimeTravelMessage>(wire);
 }
 
 absl::Status UnixTimeTravelLink::Send(const TimeTravelMessage &message) {

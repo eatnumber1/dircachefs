@@ -7,9 +7,13 @@
 #include <fcntl.h>
 #include <sys/types.h>
 
+#include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,8 +54,10 @@ constexpr std::string_view kCommand = "sysrq t";
 TEST(UmlMconsoleTest, RequestIsTheKernelsStruct) {
   std::string request = UmlMconsoleRequest(kCommand);
   ASSERT_EQ(request.size(), kHeaderBytes + kCommand.size());
-  std::uint32_t header[kHeaderWords];
-  std::memcpy(header, request.data(), sizeof header);
+  std::array<char, kHeaderWords * sizeof(std::uint32_t)> raw = {};
+  std::ranges::copy(std::string_view(request).substr(0, raw.size()),
+                    raw.begin());
+  auto header = std::bit_cast<std::array<std::uint32_t, kHeaderWords>>(raw);
   EXPECT_EQ(header[0], kMagic);
   EXPECT_EQ(header[1], kVersion);
   EXPECT_EQ(header[2], kCommand.size());
@@ -131,11 +137,13 @@ TEST(UmlMconsoleTest, SendsTheRequestsToTheSocketOfTheConsole) {
 
   std::vector<std::string> commands;
   for (std::size_t index = 0; index < UmlDumpRequests().size(); ++index) {
-    char buffer[kMaxRequestBytes];
+    std::array<char, kMaxRequestBytes> buffer = {};
     ASSERT_OK_AND_ASSIGN(std::size_t count,
-                         syscalls::read(server, buffer, sizeof buffer));
+                         syscalls::read(server, buffer.data(), buffer.size()));
     ASSERT_GE(count, kHeaderBytes);
-    commands.emplace_back(buffer + kHeaderBytes, count - kHeaderBytes);
+    std::span<const char> command = std::span<const char>(buffer).subspan(
+        kHeaderBytes, count - kHeaderBytes);
+    commands.emplace_back(command.begin(), command.end());
   }
   EXPECT_EQ(commands, UmlDumpRequests());
 }

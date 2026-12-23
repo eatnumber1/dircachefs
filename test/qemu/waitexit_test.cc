@@ -33,6 +33,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/wrapper_calls.h"
@@ -119,8 +120,8 @@ extern "C" int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
   calls.Fired();
   g_poll_calls++;
   if (g_poll_steps.empty()) {
-    for (nfds_t i = 0; i < nfds; ++i) {
-      fds[i].revents = POLLIN;
+    for (struct pollfd &entry : dcfs::SpanOf(fds, nfds)) {
+      entry.revents = POLLIN;
     }
     return static_cast<int>(nfds);
   }
@@ -132,8 +133,8 @@ extern "C" int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
     errno = step.err;
     return -1;
   }
-  for (nfds_t i = 0; i < nfds; ++i) {
-    fds[i].revents = step.revents;
+  for (struct pollfd &entry : dcfs::SpanOf(fds, nfds)) {
+    entry.revents = step.revents;
   }
   return step.rc;
 }

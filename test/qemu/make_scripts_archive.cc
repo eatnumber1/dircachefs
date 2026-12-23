@@ -8,10 +8,13 @@
 // programs too (the rare helpers of row F2007: --rare names every one), which
 // have to be exactly the rare ones the scripts name; each is a FILE of that
 // name, and is not read as a script.
+#include <cstddef>
 #include <cstdio>
 #include <fstream>
 #include <ios>
+#include <iostream>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +27,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
+#include "dcfs/span_of.h"
 #include "test/qemu/guest_closure.h"
 
 namespace {
@@ -92,8 +96,10 @@ absl::StatusOr<dcfs::GuestClosureTexts> ReadTexts(
 }  // namespace
 
 int main(int argc, char **argv) {
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::span<char *> rest = argv_span.subspan(1);
   Options options =
-      ParseArguments(std::vector<std::string>(argv + 1, argv + argc));
+      ParseArguments(std::vector<std::string>(rest.begin(), rest.end()));
   if (options.list.empty()) {
     return Fail("want --list");
   }
@@ -120,9 +126,9 @@ int main(int argc, char **argv) {
   std::ofstream out_list(options.list);
   out_list << absl::StrJoin(scripts->list, "\n") << "\n";
   if (!out_list) return Fail(absl::StrCat("cannot write ", options.list));
-  if (std::fwrite(scripts->archive.data(), 1, scripts->archive.size(),
-                  stdout) != scripts->archive.size() ||
-      std::fflush(stdout) != 0) {
+  std::cout.write(scripts->archive.data(),
+                  static_cast<std::streamsize>(scripts->archive.size()));
+  if (!std::cout.flush()) {
     return Fail("cannot write the archive");
   }
   return 0;

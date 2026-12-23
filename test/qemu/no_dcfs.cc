@@ -6,7 +6,7 @@
 // dcfs leaves the image as it was and Bazel serves the test from its cache.
 // A guest that runs it by mistake gets a failure that says why.
 
-#include <cstdio>
+#include <iostream>
 
 // chosen: 127 is the status a POSIX shell gives a command it cannot find, the
 // status a guest script would see from a missing dcfs.
@@ -14,6 +14,6 @@ constexpr int kMissingCommandStatus = 127;
 
 int main() {
   // puts to stderr; nothing here can fail in a way worth reporting.
-  (void)std::fputs("no dcfs in this image (:initramfs_no_dcfs)\n", stderr);
+  std::cerr << "no dcfs in this image (:initramfs_no_dcfs)\n";
   return kMissingCommandStatus;
 }

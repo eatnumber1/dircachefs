@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,9 +30,11 @@
 #include "absl/strings/str_format.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
+#include "test/qemu/null_terminated_span.h"
 #include "test/qemu/uml_boot_marker.h"
 #include "test/qemu/uml_start.h"
 
@@ -231,7 +234,8 @@ int Init(std::vector<std::string> args,
 }  // namespace
 
 int main(int argc, char **argv, char **envp) {
-  std::string_view name = argv[0];
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::string_view name = args[0];
   std::size_t slash = name.rfind('/');
   std::string_view base =
       slash == std::string_view::npos ? name : name.substr(slash + 1);
@@ -239,6 +243,8 @@ int main(int argc, char **argv, char **envp) {
   // guest/init's finish() runs this by its path: the shell would run its own
   // reboot applet (a restart of the UML kernel) for the name.
   std::vector<std::string> environment = {"DCFS_REBOOT=/bin/reboot"};
-  for (; *envp != nullptr; ++envp) environment.emplace_back(*envp);
-  return Init(std::vector<std::string>(argv, argv + argc), environment);
+  for (std::string_view entry : dcfs::NullTerminatedSpan(envp)) {
+    environment.emplace_back(entry);
+  }
+  return Init(std::vector<std::string>(args.begin(), args.end()), environment);
 }

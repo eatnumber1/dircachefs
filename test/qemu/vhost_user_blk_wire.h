@@ -7,6 +7,8 @@
 #ifndef TEST_QEMU_VHOST_USER_BLK_WIRE_H_
 #define TEST_QEMU_VHOST_USER_BLK_WIRE_H_
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -70,14 +72,15 @@ constexpr std::uint64_t UsedAreaBytes(std::uint64_t queue_size) {
 
 template <typename T>
 T LoadLe(std::span<const std::byte> bytes, std::size_t offset) {
-  T value{};
-  std::memcpy(&value, bytes.data() + offset, sizeof value);
-  return value;
+  std::array<std::byte, sizeof(T)> raw = {};
+  std::ranges::copy(bytes.subspan(offset, sizeof(T)), raw.begin());
+  return std::bit_cast<T>(raw);
 }
 
 template <typename T>
 void StoreLe(std::span<std::byte> bytes, std::size_t offset, T value) {
-  std::memcpy(bytes.data() + offset, &value, sizeof value);
+  std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(T)>>(value),
+                    bytes.subspan(offset, sizeof(T)).begin());
 }
 
 template <typename T>

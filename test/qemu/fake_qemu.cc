@@ -26,6 +26,7 @@
 #include "absl/strings/str_format.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
@@ -33,7 +34,6 @@
 namespace {
 
 constexpr std::string_view kBootKey = "dcfs_boot=";
-constexpr std::size_t kChunkBytes = 4096;
 
 // Appends the arguments, one to a line, to the file at `path`.
 bool AppendArguments(const std::string &path,
@@ -79,15 +79,12 @@ bool AppendShellEnvironment(const std::string &path,
 
 // Writes the file at `path` to the standard output, byte for byte.
 bool CopyToStdout(const std::string &path) {
-  FILE *serial = std::fopen(path.c_str(), "rb");
-  if (serial == nullptr) return false;
-  char buffer[kChunkBytes];
-  bool ok = true;
-  while (std::size_t got = std::fread(buffer, 1, sizeof buffer, serial)) {
-    ok = ok && std::fwrite(buffer, 1, got, stdout) == got;
+  absl::StatusOr<std::string> serial = dcfs::ReadFileToString(path);
+  if (!serial.ok()) {
+    absl::FPrintF(stderr, "fake_qemu: %v\n", serial.status());
+    return false;
   }
-  static_cast<void>(std::fclose(serial));
-  return ok && std::fflush(stdout) == 0;
+  return absl::PrintF("%s", *serial) >= 0 && std::fflush(stdout) == 0;
 }
 
 // Writes the file at `tar` over the start of the image of the coverage disk
@@ -131,7 +128,9 @@ void StayIfNamed(const std::optional<std::string> &stays_at,
 }  // namespace
 
 int main(int argc, char **argv) {
-  std::vector<std::string_view> args(argv + 1, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::span<char *> rest = argv_span.subspan(1);
+  std::vector<std::string_view> args(rest.begin(), rest.end());
   if (!args.empty() && args[0] == "--version") {
     std::puts("fake qemu 0");
     return 0;

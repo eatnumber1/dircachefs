@@ -15,7 +15,9 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <signal.h>
 
+#include <cstddef>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -26,6 +28,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
@@ -76,7 +79,9 @@ int main(int argc, char **argv) {
   absl::StatusOr<dcfs::FileDescriptor> runner =
       dcfs::AdoptInheritedDescriptor(kRunnerDescriptor);
   if (!environment.ok() || !runner.ok()) return 1;
-  std::vector<std::string> arguments(argv + 1, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::span<char *> rest = argv_span.subspan(1);
+  std::vector<std::string> arguments(rest.begin(), rest.end());
   std::string text = absl::StrCat(absl::StrJoin(arguments, "\n"), "\n");
   std::string path = environment->Get("FAKE_UML_HOST_ARGS").value_or("");
   if (path.empty() || !dcfs::WriteStringToFile(path, text).ok()) return 1;

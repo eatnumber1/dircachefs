@@ -8,6 +8,7 @@
 // script's exit status is the launcher's, since sh replaces it.
 #include <sys/stat.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -20,6 +21,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "test/qemu/environment.h"
@@ -128,7 +130,10 @@ int main(int argc, char **argv) {
   directory = *std::move(link);
 
   std::vector<std::string> args = {"sh"};
-  for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
+  for (std::string_view argument :
+       dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1)) {
+    args.emplace_back(argument);
+  }
   std::vector<std::string> variables;
   for (const auto &[name, value] :
        environment->With("PATH", directory)

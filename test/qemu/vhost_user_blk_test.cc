@@ -6,6 +6,8 @@
 #include "test/qemu/vhost_user_blk.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -28,6 +30,7 @@
 #include "test/qemu/request_schedule.h"
 #include "test/qemu/time_travel_controller.h"
 #include "test/qemu/time_travel_message.h"
+#include "test/qemu/vhost_user_blk_wire.h"
 
 namespace dcfs {
 namespace {
@@ -172,8 +175,8 @@ class Builder {
  private:
   template <typename T>
   Builder &Put(T v) {
-    const auto *p = reinterpret_cast<const std::byte *>(&v);
-    bytes_.insert(bytes_.end(), p, p + sizeof v);
+    auto raw = std::bit_cast<std::array<std::byte, sizeof(T)>>(v);
+    bytes_.insert(bytes_.end(), raw.begin(), raw.end());
     return *this;
   }
   Bytes bytes_;
@@ -187,8 +190,7 @@ T Load(const Bytes &bytes, std::size_t offset) {
                   << offset;
     return v;
   }
-  std::memcpy(&v, bytes.data() + offset, sizeof v);
-  return v;
+  return LoadLe<T>(bytes, offset);
 }
 
 bool Same(std::span<const std::byte> a, std::span<const std::byte> b) {
@@ -318,13 +320,11 @@ class FakeDriver : public VhostUserLink, public GuestMemory {
   }
   template <typename T>
   void Poke(std::uint64_t gpa, T v) {
-    std::memcpy(At(gpa, sizeof v).data(), &v, sizeof v);
+    StoreLe<T>(At(gpa, sizeof v), 0, v);
   }
   template <typename T>
   T Peek(std::uint64_t gpa) {
-    T v{};
-    std::memcpy(&v, At(gpa, sizeof v).data(), sizeof v);
-    return v;
+    return LoadLe<T>(At(gpa, sizeof(T)), 0);
   }
 
   Bytes buffer;

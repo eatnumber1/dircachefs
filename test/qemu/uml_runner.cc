@@ -61,6 +61,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -69,6 +70,7 @@
 #include "test/qemu/cpio_newc.h"
 #include "test/qemu/cut_boot.h"
 #include "test/qemu/gtest_filter_word.h"
+#include "test/qemu/null_terminated_span.h"
 #include "test/qemu/request_schedule.h"
 #include "test/qemu/skip_check.h"
 #include "test/qemu/sysrq_dump.h"
@@ -449,8 +451,9 @@ bool CheckNeeds(const Options &options) {
 // time-travel sockets are, by relative names). Returns only when it could
 // not exec, with the status to exit with.
 int ExecUml(const std::vector<std::string> &args,
-            const std::vector<std::string> &env, const int pipe_fds[2],
-            pid_t parent, const std::string &directory) {
+            const std::vector<std::string> &env,
+            std::span<const int, 2> pipe_fds, pid_t parent,
+            const std::string &directory) {
   prctl(PR_SET_PDEATHSIG, SIGKILL);
   if (getppid() != parent) return 1;
   int null = open("/dev/null", O_RDONLY);
@@ -501,7 +504,7 @@ bool CompareRequests(const Options &options) {
 std::string EchoRequestLog(const std::string &directory) {
   std::string text;
   if (ReadFile(absl::StrCat(directory, "/", kRequestLogName), &text)) {
-    static_cast<void>(std::fputs(text.c_str(), stderr));
+    absl::FPrintF(stderr, "%s", text);
   }
   return text;
 }
@@ -1012,7 +1015,7 @@ std::string CollectCoverage(const Options &options,
   absl::StatusOr<dcfs::ProgramRun> ran =
       dcfs::RunProgram(options.cov_collect, argv, dcfs::Capture::kOutput);
   if (!ran.ok()) return absl::StrCat("cov_collect: ", ran.status().ToString());
-  static_cast<void>(std::fputs(ran->output.c_str(), stdout));
+  absl::FPrintF(stdout, "%s", ran->output);
   if (ran->wait_status != 0) {
     return absl::StrCat(
         "the profiles could not be turned into lcov (cov_collect wait status ",
@@ -1321,15 +1324,10 @@ bool SetLimit(Options *options, std::string_view test_timeout) {
 int main(int argc, char **argv, char **envp) {
   // The arguments and the environment are copied at once: no function below
   // reads the C pointers.
-  std::vector<std::string> arguments;
-  arguments.reserve(static_cast<std::size_t>(argc));
-  for (int index = 0; index < argc; ++index) {
-    arguments.emplace_back(argv[index]);
-  }
-  Environment environment;
-  for (int index = 0; envp[index] != nullptr; ++index) {
-    environment.emplace_back(envp[index]);
-  }
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string> arguments(argv_span.begin(), argv_span.end());
+  std::span<char *> envp_span = dcfs::NullTerminatedSpan(envp);
+  Environment environment(envp_span.begin(), envp_span.end());
   auto get = [&environment](std::string_view name) {
     return Lookup(environment, name);
   };

@@ -8,6 +8,7 @@
 // script that could not export does.
 #include <cstddef>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
@@ -34,7 +36,9 @@ constexpr int kFailureStatus = 3;
 }  // namespace
 
 int main(int argc, char **argv) {
-  std::vector<std::string> arguments(argv + 1, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::span<char *> rest = argv_span.subspan(1);
+  std::vector<std::string> arguments(rest.begin(), rest.end());
   if (arguments.size() <= kFirstObject) return 2;
   if (arguments[kProfdata] == "fail") return kFailureStatus;
   absl::StatusOr<std::vector<std::string>> profiles =

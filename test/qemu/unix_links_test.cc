@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -231,7 +232,7 @@ TEST_F(VhostUserLinkTest, APayloadCutShortIsDataLoss) {
 TEST_F(VhostUserLinkTest, ADeclaredPayloadBeyondTheLimitIsRefused) {
   Bytes header = VhostMessage(kVhostUserSetMemTable, kVhostUserVersion, {});
   std::uint32_t huge = UnixVhostUserLink::kMaxPayloadBytes + 1;
-  std::memcpy(header.data() + kHeaderSizeAt, &huge, sizeof huge);
+  std::ranges::copy(AsBytes(huge), header.begin() + kHeaderSizeAt);
   ASSERT_THAT(WriteAll(peer_, header), IsOk());
   EXPECT_THAT(link_->ReceiveMessage().status(),
               StatusIs(absl::StatusCode::kInvalidArgument));

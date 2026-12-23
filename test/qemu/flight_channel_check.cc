@@ -7,6 +7,7 @@
 // differs otherwise.
 
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/span_of.h"
 #include "test/qemu/flight_channel_pattern.h"
 #include "test/qemu/flight_check_main.h"
 
@@ -41,6 +43,7 @@ absl::StatusOr<std::string> CheckPattern(std::string_view got) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  std::vector<std::string_view> args(argv, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   return dcfs::RunFlightCheck("flight_channel_check", args, CheckPattern);
 }

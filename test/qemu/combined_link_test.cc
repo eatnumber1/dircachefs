@@ -11,7 +11,9 @@
 #include <sys/poll.h>
 #include <sys/socket.h>
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -97,7 +99,8 @@ constexpr std::uint64_t kRequestedTime = 100'000;
 
 template <typename T>
 void Put(Bytes &page, std::uint64_t at, T value) {
-  std::memcpy(page.data() + at, &value, sizeof value);
+  std::ranges::copy(AsBytes(value),
+                    page.begin() + static_cast<std::ptrdiff_t>(at));
 }
 
 Bytes State(std::uint32_t index, std::uint32_t num) {
@@ -178,9 +181,10 @@ class CombinedLinkTest : public ::testing::Test {
   absl::StatusOr<TimeTravelMessage> ReadHost() {
     Bytes wire(kMessageBytes);
     RETURN_IF_ERROR(ReadMessage(time_travel_peer_, wire));
-    TimeTravelMessage message = {};
-    std::memcpy(&message, wire.data(), wire.size());
-    return message;
+    static_assert(kMessageBytes == sizeof(TimeTravelMessage));
+    std::array<std::byte, sizeof(TimeTravelMessage)> raw = {};
+    std::ranges::copy(wire, raw.begin());
+    return std::bit_cast<TimeTravelMessage>(raw);
   }
   // The host's next message is the ACK of `seq`, with `time`.
   void ExpectAck(std::uint32_t seq, std::uint64_t time) {

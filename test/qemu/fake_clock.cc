@@ -7,14 +7,18 @@
 // says what each reading of the clock is, and no real time decides it.
 #include <unistd.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <fstream>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "absl/strings/str_format.h"
+#include "dcfs/span_of.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 
@@ -25,9 +29,10 @@ int main(int argc, char **argv) {
   std::optional<std::string> real = environment->Get("FAKE_CLOCK_PROBE");
   std::optional<std::string> path = environment->Get("FAKE_CLOCK_FILE");
   if (!real.has_value() || !path.has_value()) return 1;
-  std::string_view mode = argc == 2 ? argv[1] : "";
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::string_view mode = args.size() == 2 ? args[1] : "";
   if (mode != "--now" && mode != "--epoch") {
-    argv[0] = real->data();
+    args[0] = real->data();
     execv(real->c_str(), argv);
     return 1;
   }
@@ -35,8 +40,7 @@ int main(int argc, char **argv) {
   std::ifstream in(*path);
   for (std::string line; std::getline(in, line);) readings.push_back(line);
   if (readings.empty()) return 1;
-  std::printf(mode == "--now" ? "%s.000000000\n" : "%s\n",
-              readings.front().c_str());
+  absl::PrintF("%s%s\n", readings.front(), mode == "--now" ? ".000000000" : "");
   if (readings.size() > 1) {
     std::ofstream out(*path);
     for (size_t i = 1; i < readings.size(); ++i) out << readings[i] << "\n";

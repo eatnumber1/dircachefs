@@ -6,18 +6,22 @@
 // would let it have (an executor's cpuset may be 4-6 and refuse 0,2).
 #include <unistd.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "absl/strings/str_format.h"
+#include "dcfs/span_of.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 
 namespace {
 
-constexpr int kCommandIndex = 3;  // argv: name, -c, LIST, COMMAND...
+constexpr size_t kCommandIndex = 3;  // argv: name, -c, LIST, COMMAND...
 constexpr int kUsageExit = 64;
 constexpr int kNotRunExit = 127;
 
@@ -28,14 +32,15 @@ int main(int argc, char **argv) {
       dcfs::EnvironmentOfThisProcess();
   std::string record =
       environment.ok() ? environment->Get("TASKSET_ARGS").value_or("") : "";
-  if (argc <= kCommandIndex || std::string_view(argv[1]) != "-c" ||
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  if (args.size() <= kCommandIndex || std::string_view(args[1]) != "-c" ||
       record.empty()) {
-    (void)std::fputs(
-        "usage: TASKSET_ARGS=FILE fake_taskset -c LIST COMMAND...\n", stderr);
+    absl::FPrintF(stderr,
+                  "usage: TASKSET_ARGS=FILE fake_taskset -c LIST COMMAND...\n");
     return kUsageExit;
   }
-  std::ofstream(record) << argv[1] << ' ' << argv[2] << '\n';
-  execvp(argv[kCommandIndex], argv + kCommandIndex);
-  std::perror(argv[kCommandIndex]);
+  std::ofstream(record) << args[1] << ' ' << args[2] << '\n';
+  execvp(args[kCommandIndex], &args[kCommandIndex]);
+  std::perror(args[kCommandIndex]);
   return kNotRunExit;
 }

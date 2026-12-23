@@ -9,11 +9,14 @@
 #include <sys/poll.h>
 #include <sys/socket.h>
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <future>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -163,8 +166,9 @@ TEST_F(UmlTimeTravelHostTest,
   ASSERT_OK_AND_ASSIGN(std::string bytes,
                        ReadFileToString(options_.progress_file));
   ASSERT_EQ(bytes.size(), 16u);
-  std::uint64_t words[2];
-  std::memcpy(words, bytes.data(), sizeof words);
+  std::array<char, 2 * sizeof(std::uint64_t)> raw = {};
+  std::ranges::copy(bytes, raw.begin());
+  auto words = std::bit_cast<std::array<std::uint64_t, 2>>(raw);
   EXPECT_EQ(words[0], 0u);
   EXPECT_EQ(words[1], 1u);
 }
@@ -343,7 +347,8 @@ constexpr std::uint64_t kProtocolFeatures =
 
 template <typename T>
 void Put(Bytes &page, std::uint64_t at, T value) {
-  std::memcpy(page.data() + at, &value, sizeof value);
+  std::ranges::copy(AsBytes(value),
+                    page.begin() + static_cast<std::ptrdiff_t>(at));
 }
 
 Bytes State(std::uint32_t index, std::uint32_t num) {
@@ -593,9 +598,10 @@ class UmlTimeTravelHostCutTest : public UmlTimeTravelHostTest {
   absl::StatusOr<TimeTravelMessage> ReadHost() {
     Bytes wire(kMessageBytes);
     RETURN_IF_ERROR(ReadMessage(time_travel_, wire));
-    TimeTravelMessage message = {};
-    std::memcpy(&message, wire.data(), wire.size());
-    return message;
+    static_assert(kMessageBytes == sizeof(TimeTravelMessage));
+    std::array<std::byte, sizeof(TimeTravelMessage)> raw = {};
+    std::ranges::copy(wire, raw.begin());
+    return std::bit_cast<TimeTravelMessage>(raw);
   }
   void Say(TimeTravelOp op, std::uint32_t seq, std::uint64_t time) {
     TimeTravelMessage message = {.op = op, .seq = seq, .time = time};
@@ -661,8 +667,10 @@ class UmlTimeTravelHostCutTest : public UmlTimeTravelHostTest {
     EXPECT_THAT(image, IsOk());
     if (!image.ok() || image->size() < kImageBytes) return {};
     Bytes bytes(kSectorBytes);
-    std::memcpy(bytes.data(), image->data() + (sector * kSectorBytes),
-                kSectorBytes);
+    std::span<const std::byte> sector_bytes =
+        std::as_bytes(std::span(*image))
+            .subspan(sector * kSectorBytes, kSectorBytes);
+    std::ranges::copy(sector_bytes, bytes.begin());
     return bytes;
   }
 

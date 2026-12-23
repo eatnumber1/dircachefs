@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,6 +28,7 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/syscalls_extra.h"
@@ -214,10 +216,11 @@ absl::Status KeepProgressFile(const UmlTimeTravelHostOptions &options,
   ASSIGN_OR_RETURN(void *mapped,
                    syscalls::mmap(nullptr, kProgressBytes,
                                   PROT_READ | PROT_WRITE, MAP_SHARED, file, 0));
-  auto *words = static_cast<std::uint64_t *>(mapped);
+  std::span<std::uint64_t> words =
+      SpanOf(static_cast<std::uint64_t *>(mapped), 2);
   controller->SetProgressHook(
       [words](std::uint64_t now, std::uint64_t messages) {
-        __atomic_store_n(&words[0], now, __ATOMIC_RELAXED);
+        __atomic_store_n(&words.front(), now, __ATOMIC_RELAXED);
         __atomic_store_n(&words[1], messages, __ATOMIC_RELAXED);
       });
   return absl::OkStatus();

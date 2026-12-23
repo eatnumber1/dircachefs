@@ -29,6 +29,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
@@ -289,7 +290,7 @@ void SendKeys(const FileDescriptor &keys, const FileDescriptor &parent_gone,
       syscalls::PollEntry{.fd = parent_gone, .events = POLLIN}};
   absl::StatusOr<int> ready = syscalls::poll(entries, absl::InfiniteDuration());
   if (!ready.ok()) LOG(ERROR) << "sysrq: poll: " << ready.status();
-  static_cast<void>(std::fputs(state.c_str(), stdout));
+  absl::PrintF("%s", state);
   static_cast<void>(std::fflush(stdout));
   syscalls::_exit(0);
 }
@@ -368,7 +369,7 @@ void PrintThreadSamples(const ThreadSample &first, const ThreadSample &second) {
   }
   std::string text;
   for (const std::string &line : lines) absl::StrAppend(&text, line, "\n");
-  static_cast<void>(std::fputs(text.c_str(), stdout));
+  absl::PrintF("%s", text);
   static_cast<void>(std::fflush(stdout));
 }
 

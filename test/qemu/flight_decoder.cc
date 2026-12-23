@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/span_of.h"
 
 namespace dcfs {
 namespace {
@@ -49,15 +51,11 @@ constexpr int kAbsoluteStampBits = 59;
 constexpr int kBitsPerByte = 8;
 
 uint32_t U32(std::string_view s, size_t at) {
-  uint32_t v = 0;
-  std::memcpy(&v, s.data() + at, sizeof(v));  // little-endian host
-  return v;
+  return Load<uint32_t>(std::span<const char>(s).subspan(at));
 }
 
 uint64_t U64(std::string_view s, size_t at) {
-  uint64_t v = 0;
-  std::memcpy(&v, s.data() + at, sizeof(v));
-  return v;
+  return Load<uint64_t>(std::span<const char>(s).subspan(at));
 }
 
 // ring_buffer.c:758-767, rb_fix_abs_ts: the 59 bits of an absolute time

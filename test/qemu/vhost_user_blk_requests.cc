@@ -328,7 +328,8 @@ std::uint8_t VhostUserBlk::ExecuteGetId(const Request &request,
   if (!bytes.has_value()) return kStatusIoErr;
   std::size_t count = std::min(bytes->size(), kIdBytes);
   std::vector<std::byte> id(kIdBytes);
-  std::memcpy(id.data(), kDeviceId, sizeof kDeviceId - 1);
+  std::ranges::copy(std::as_bytes(std::span(std::string_view(kDeviceId))),
+                    id.begin());
   std::ranges::copy(std::span(id).first(count), bytes->begin());
   written = static_cast<std::uint32_t>(count);
   return kStatusOk;

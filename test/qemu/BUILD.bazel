@@ -704,6 +704,7 @@ cc_binary(
     deps = [
         ":cost_line",
         ":cost_cpu_stat",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
@@ -1638,6 +1639,7 @@ cc_binary(
     deps = [
         ":flight_channel_pattern",
         ":flight_check_main",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
@@ -1697,6 +1699,14 @@ qemu_cc_test(
 # The channel survives a kill (S1.1, the second red test): the guest sends the
 # pattern, drains, prints a marker and blocks; the host kills QEMU at the marker
 # and checks the file.
+# The span of main's envp, up to its null entry.
+cc_library(
+    name = "null_terminated_span",
+    testonly = 1,
+    hdrs = ["null_terminated_span.h"],
+    deps = ["//dcfs:span_of"],
+)
+
 # PinToCpu, for the guests that write markers from each CPU in turn.
 cc_library(
     name = "pin_to_cpu",
@@ -1748,6 +1758,7 @@ cc_library(
     srcs = ["flight_decoder.cc"],
     hdrs = ["flight_decoder.h"],
     deps = [
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1945,6 +1956,7 @@ cc_binary(
     deps = [
         ":flight_check_main",
         ":flight_recorder_check_lib",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1960,6 +1972,7 @@ cc_binary(
     deps = [
         ":flight_check_main",
         ":flight_recorder_check_lib",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
     ],
@@ -1976,6 +1989,7 @@ cc_binary(
         ":flight_check_main",
         ":flight_recorder_check_lib",
         ":flight_recorder_names",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1992,6 +2006,7 @@ cc_binary(
         ":flight_check_main",
         ":flight_recorder_check_lib",
         ":flight_recorder_names",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -2696,6 +2711,7 @@ wrapped_qemu_cc_test(
     ],
     deps = [
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:wrapper_calls",
@@ -2819,8 +2835,13 @@ cc_binary(
     testonly = 1,
     srcs = ["fake_tools.cc"],
     deps = [
+        ":environment_of_this_process",
+        ":null_terminated_span",
+        "//dcfs:span_of",
         "//dcfs:syscalls_process",
         "@absl//absl/status",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -6215,7 +6236,9 @@ cc_binary(
     deps = [
         ":environment",
         ":environment_of_this_process",
+        "//dcfs:span_of",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -6239,7 +6262,9 @@ cc_binary(
     deps = [
         ":environment",
         ":environment_of_this_process",
+        "//dcfs:span_of",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -6266,8 +6291,10 @@ cc_binary(
         ":environment_of_this_process",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:files",
+        "//dcfs:span_of",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -7573,6 +7600,7 @@ cc_binary(
     srcs = ["testdata/cov_fork_fixture.cc"],
     deps = [
         "//dcfs:fork_split",
+        "//dcfs:span_of",
         "//dcfs:syscalls_process",
         "@absl//absl/status:statusor",
     ],
@@ -9822,6 +9850,7 @@ cc_binary(
     testonly = 1,
     srcs = ["make_scripts_archive.cc"],
     deps = [
+        "//dcfs:span_of",
         "@absl//absl/container:btree",
         ":guest_closure",
         "@absl//absl/status",
@@ -10125,6 +10154,7 @@ cc_binary(
         ":cost_line",
         ":environment",
         ":environment_of_this_process",
+        "//dcfs:span_of",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
     ],
@@ -10197,6 +10227,7 @@ cc_library(
     deps = [
         ":deadlock_verdict",
         "//dcfs:backing_syscalls",
+        "//dcfs:dirents",
         "//dcfs:proc_file",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
@@ -10207,6 +10238,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@absl//absl/time",
         "@re2",
     ],
@@ -10232,11 +10264,14 @@ cc_binary(
     deps = [
         ":deadlock_verdict",
         ":environment",
+        ":environment_of_this_process",
         ":gtest_filter_word",
+        ":null_terminated_span",
         ":seeded_uuid_lib",
         ":skip_check",
         ":sysrq_dump",
         "//dcfs:proc_file",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "@absl//absl/status:statusor",
         "@absl//absl/algorithm:container",
@@ -10268,6 +10303,7 @@ cc_library(
         ":cpio_newc",
         ":cut_boot",
         ":gtest_filter_word",
+        ":null_terminated_span",
         ":request_schedule",
         ":skip_check",
         ":sysrq_dump",
@@ -10277,6 +10313,7 @@ cc_library(
         ":uml_start",
         "//dcfs:backing_syscalls",
         "//dcfs:proc_file",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
@@ -10369,6 +10406,7 @@ cc_binary(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -10444,6 +10482,7 @@ cc_binary(
         ":environment",
         ":environment_of_this_process",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
@@ -10526,6 +10565,7 @@ cc_binary(
         ":cov_collect_lib",
         ":environment",
         ":environment_of_this_process",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
@@ -10543,6 +10583,7 @@ cc_binary(
         ":environment",
         ":environment_of_this_process",
         "//dcfs/testonly:files",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -10631,6 +10672,7 @@ cc_test(
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
+        "//dcfs:span_of",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -10897,6 +10939,7 @@ cc_library(
         ":request_schedule",
         ":vhost_user_blk",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:chunked_queue",
@@ -11011,6 +11054,7 @@ cc_library(
         ":vhost_user_blk",
         ":vhost_user_blk_io",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs/testonly:syscalls_extra",
         "@absl//absl/container:flat_hash_set",
@@ -11338,9 +11382,11 @@ cc_binary(
     linkstatic = True,
     visibility = ["//visibility:public"],
     deps = [
+        ":null_terminated_span",
         ":uml_boot_marker",
         ":uml_start",
         "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
@@ -11507,6 +11553,7 @@ cc_binary(
     deps = [
         ":gzip_unpacked_size_lib",
         ":tmpfs_pages",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
@@ -11637,11 +11684,13 @@ cc_binary(
     deps = [
         ":environment",
         ":environment_of_this_process",
+        "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@absl//absl/time",
     ],
 )

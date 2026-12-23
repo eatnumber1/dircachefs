@@ -13,18 +13,23 @@
 #include <unistd.h>
 
 #include <csignal>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/strings/str_format.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls_process.h"
+#include "test/qemu/null_terminated_span.h"
 
 namespace {
 
@@ -119,9 +124,9 @@ int Strace(const Environment &environment,
   static_cast<void>(signal(SIGTERM, OnTerm));
   std::optional<std::string_view> mode = environment.Get("FAKE_MODE");
   if (mode == std::string_view("refuse")) {
-    static_cast<void>(fputs(
-        "strace: attach: ptrace(PTRACE_SEIZE, 7): Operation not permitted\n",
-        stderr));
+    absl::FPrintF(
+        stderr,
+        "strace: attach: ptrace(PTRACE_SEIZE, 7): Operation not permitted\n");
     return 1;
   }
   std::string started_fifo = ValueOf(environment, "STARTED_FIFO");
@@ -161,8 +166,8 @@ int Pidof(const Environment &environment) {
 // What the instrumented process left in /cov when it exited.
 int Tar(const Environment &environment) {
   std::string profile = ValueOf(environment, "WORK") + "/profile";
-  static_cast<void>(
-      puts(access(profile.c_str(), F_OK) == 0 ? "complete" : "incomplete"));
+  absl::PrintF("%s\n",
+               access(profile.c_str(), F_OK) == 0 ? "complete" : "incomplete");
   return 0;
 }
 
@@ -194,11 +199,12 @@ std::string ArgumentsAfterTheName(const std::vector<std::string> &arguments) {
 
 int main(int argc, char **argv, char **envp) {
   std::vector<std::string> entries;
-  for (int i = 0; envp[i] != nullptr; ++i) entries.emplace_back(envp[i]);
+  for (std::string_view entry : dcfs::NullTerminatedSpan(envp)) {
+    entries.emplace_back(entry);
+  }
   Environment environment(std::move(entries));
-  std::vector<std::string> arguments;
-  arguments.reserve(static_cast<std::size_t>(argc));
-  for (int i = 0; i < argc; ++i) arguments.emplace_back(argv[i]);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string> arguments(argv_span.begin(), argv_span.end());
   // The name after the last slash; with no slash, npos + 1 is 0, the whole.
   size_t slash = arguments[0].rfind('/');
   std::string name = arguments[0].substr(slash + 1);

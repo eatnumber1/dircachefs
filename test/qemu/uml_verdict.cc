@@ -109,10 +109,10 @@ std::vector<std::vector<std::string>> Rows(std::string_view text) {
 // Writes all of `buffer` to `out`; 0, or the errno that stopped it.
 int WriteAll(int out, std::string_view buffer) {
   int code = 0;
-  for (std::size_t done = 0; done < buffer.size() && code == 0;) {
-    ssize_t written = write(out, buffer.data() + done, buffer.size() - done);
+  while (!buffer.empty() && code == 0) {
+    ssize_t written = write(out, buffer.data(), buffer.size());
     if (written < 0 && errno != EINTR) code = errno;
-    if (written > 0) done += static_cast<std::size_t>(written);
+    if (written > 0) buffer.remove_prefix(static_cast<std::size_t>(written));
   }
   return code;
 }

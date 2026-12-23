@@ -58,7 +58,7 @@ absl::StatusOr<std::string> ReadUpTo(const FileDescriptor &fd,
   std::size_t have = 0;
   while (have < bytes) {
     ASSIGN_OR_RETURN(std::size_t got,
-                     BackingRead(fd, data.data() + have, bytes - have));
+                     BackingRead(fd, &data[have], bytes - have));
     if (got == 0) break;
     have += got;
   }

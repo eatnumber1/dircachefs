@@ -7,6 +7,7 @@
 // profiles are kept below --lcov-copy too. Exits 0, or 1 having said why.
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/span_of.h"
 #include "test/qemu/cov_collect.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
@@ -84,7 +86,9 @@ std::optional<int> ReadEnvironment(dcfs::CoverageCollection *collection) {
 
 int main(int argc, char **argv) {
   dcfs::CoverageCollection collection;
-  if (!ParseArguments(std::vector<std::string>(argv + 1, argv + argc),
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::span<char *> rest = argv_span.subspan(1);
+  if (!ParseArguments(std::vector<std::string>(rest.begin(), rest.end()),
                       &collection)) {
     return kUsageStatus;
   }

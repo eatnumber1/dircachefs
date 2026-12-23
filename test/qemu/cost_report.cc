@@ -21,6 +21,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/types/optional_ref.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
@@ -251,7 +252,8 @@ absl::Status Run(std::span<const std::string_view> args) {
 // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failure can
 // escape.
 int main(int argc, char **argv) {
-  std::vector<std::string_view> args(argv, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   absl::Status status = Run(args);
   if (status.ok()) return 0;
   absl::FPrintF(stderr, "cost report: %s\n", status.ToString());

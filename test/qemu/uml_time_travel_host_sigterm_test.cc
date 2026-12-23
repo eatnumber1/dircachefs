@@ -12,6 +12,9 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 
+#include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -123,9 +126,10 @@ class HostSigtermTest : public ::testing::Test {
   TimeTravelMessage Receive() {
     Bytes bytes(kMessageBytes);
     EXPECT_THAT(ReadMessage(guest_, bytes), IsOk());
-    TimeTravelMessage message = {};
-    std::memcpy(&message, bytes.data(), sizeof message);
-    return message;
+    static_assert(kMessageBytes == sizeof(TimeTravelMessage));
+    std::array<std::byte, sizeof(TimeTravelMessage)> raw = {};
+    std::ranges::copy(bytes, raw.begin());
+    return std::bit_cast<TimeTravelMessage>(raw);
   }
 
   std::string directory_;

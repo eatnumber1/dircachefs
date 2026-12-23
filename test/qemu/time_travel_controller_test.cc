@@ -4,6 +4,9 @@
 // which ends Run() with an error.
 #include "test/qemu/time_travel_controller.h"
 
+#include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -149,8 +152,10 @@ TEST_F(ControllerTest, StartAcksWithAMessageModePageAndTheClientId) {
   EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kUnavailable);
   EXPECT_THAT(wire_.to_guest, ElementsAre(Msg(kAck, 1, 0)));
   ASSERT_EQ(wire_.shared_page.size(), kSchedshmHeaderBytes);
-  std::uint32_t version = 0;
-  std::memcpy(&version, wire_.shared_page.data(), sizeof(version));
+  std::array<std::byte, sizeof(std::uint32_t)> raw = {};
+  std::ranges::copy(std::span(wire_.shared_page).first(raw.size()),
+                    raw.begin());
+  auto version = std::bit_cast<std::uint32_t>(raw);
   EXPECT_NE(version, kSchedshmVersion);
 }
 

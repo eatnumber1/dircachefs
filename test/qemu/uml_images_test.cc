@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -213,9 +215,10 @@ TEST(UmlCopySparseImageTest, AFileWithDataAfterAHoleKeepsBoth) {
 
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
-  for (int index = 1; index + 1 < argc; index += 2) {
-    std::string_view name = argv[index];
-    std::string value = argv[index + 1];
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  for (size_t index = 1; index + 1 < args.size(); index += 2) {
+    std::string_view name = args[index];
+    std::string value = args[index + 1];
     if (name == "--mke2fs") dcfs::g_tools.mke2fs = value;
     if (name == "--mke2fs-conf") dcfs::g_tools.mke2fs_conf = value;
     if (name == "--mkfs-xfs-options") dcfs::g_tools.mkfs_xfs_options = value;

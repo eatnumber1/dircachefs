@@ -10,9 +10,11 @@
 // still advances does, and the dump is answered all the same.
 #include <sys/types.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -76,12 +78,14 @@ absl::Status Silent() {
 absl::Status Serve(const dcfs::FileDescriptor &socket) {
   dcfs::BorrowedFd out(1);
   while (true) {
-    char datagram[kDatagramBytes];
+    std::array<char, kDatagramBytes> datagram = {};
     absl::StatusOr<std::size_t> got =
-        dcfs::syscalls::read(socket, datagram, sizeof datagram);
+        dcfs::syscalls::read(socket, datagram.data(), datagram.size());
     if (!got.ok()) return got.status();
     if (*got < kHeaderBytes) return absl::DataLossError("a short request");
-    Answer(out, std::string_view(datagram + kHeaderBytes, *got - kHeaderBytes));
+    std::span<const char> request = std::span<const char>(datagram).subspan(
+        kHeaderBytes, *got - kHeaderBytes);
+    Answer(out, std::string_view(request.begin(), request.end()));
   }
 }
 

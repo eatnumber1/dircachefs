@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -25,9 +26,9 @@
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
 namespace {
@@ -92,15 +93,13 @@ absl::StatusOr<std::vector<pid_t>> ListTids(std::string_view tasks) {
         BackingGetdents64(*dir, buffer.data(), buffer.size());
     if (!got.ok()) return got.status();
     if (*got == 0) break;
-    for (ssize_t at = 0; at < *got;) {
-      const auto *entry = reinterpret_cast<const syscalls::linux_dirent64 *>(
-          buffer.data() + at);
-      at += entry->d_reclen;
-      int32_t tid = 0;
-      if (absl::SimpleAtoi(std::string_view(entry->d_name), &tid)) {
-        tids.push_back(tid);
-      }
-    }
+    absl::Status walked = ForEachDirentName(
+        std::span<const char>(buffer).first(static_cast<size_t>(*got)),
+        [&](std::string_view name) {
+          int32_t tid = 0;
+          if (absl::SimpleAtoi(name, &tid)) tids.push_back(tid);
+        });
+    if (!walked.ok()) return walked;
   }
   absl::c_sort(tids);
   return tids;
@@ -133,8 +132,8 @@ bool IsVcpuThread(std::string_view comm) {
       slash + 1 >= comm.size()) {
     return false;
   }
-  return std::all_of(comm.begin(), comm.begin() + static_cast<ptrdiff_t>(slash),
-                     [](char c) { return absl::ascii_isdigit(c); });
+  return std::ranges::all_of(comm.substr(0, slash),
+                             [](char c) { return absl::ascii_isdigit(c); });
 }
 
 absl::StatusOr<std::vector<QemuThread>> ReadQemuThreads(std::string_view proc,

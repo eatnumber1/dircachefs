@@ -43,10 +43,12 @@
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/gtest_filter_word.h"
+#include "test/qemu/null_terminated_span.h"
 #include "test/qemu/seeded_uuid.h"
 #include "test/qemu/skip_check.h"
 #include "test/qemu/sysrq_dump.h"
@@ -911,11 +913,12 @@ std::optional<int> RunSysrqMode(const Environment &env, std::string_view mode,
 // and --epoch: the wall clock (see Now).
 int main(int argc, char **argv, char **envp) {
   std::vector<std::string_view> assignments;
-  for (int index = 0; envp[index] != nullptr; ++index) {
-    assignments.emplace_back(envp[index]);
+  for (std::string_view entry : dcfs::NullTerminatedSpan(envp)) {
+    assignments.emplace_back(entry);
   }
   Environment env = Environment::FromAssignments(assignments);
-  std::vector<std::string_view> args(argv, argv + argc);
+  std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   std::string_view mode = args.size() > 1 ? args[1] : std::string_view();
   if (std::optional<int> status = RunStateModes(env, mode, args)) {
     return *status;
