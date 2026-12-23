@@ -294,32 +294,66 @@ absl::StatusOr<std::optional<StatxTimeSet>> ReadTimes(Statement &row,
 }
 }  // namespace
 
-// Decodes attrs_valid, fuse_gen, device_id, backing_ino, backing_gen and
-// kAttrColumns, starting at column `base` of `row`, into `attr`.
-absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
-  attr.valid = row.Column<bool>(base);
-  attr.fuse_gen = static_cast<uint32_t>(row.Column<int64_t>(base + 1));
-  ASSIGN_OR_RETURN(attr.device,
-                   DeviceId::Parse(row.Column<std::string>(base + 2)));
-  attr.backing_ino = row.Column<uint64_t>(base + 3);
-  attr.backing_gen = row.Column<uint64_t>(base + 4);
-  // Attribute columns are NULL until first set; Column<> reads NULL as 0,
-  // which is what an unset `st` should hold anyway.
-  StatFields &st = attr.st;
-  const int c = base + 5;
-  st.st_ino = attr.backing_ino;
-  st.st_mode = row.Column<int64_t>(c);
-  st.st_nlink = row.Column<int64_t>(c + 1);
-  st.st_uid = row.Column<int64_t>(c + 2);
-  st.st_gid = row.Column<int64_t>(c + 3);
-  st.st_rdev = row.Column<uint64_t>(c + 4);
-  st.st_size = row.Column<int64_t>(c + 5);
-  st.st_blocks = row.Column<int64_t>(c + 6);
-  st.st_blksize = row.Column<int64_t>(c + 7);
+namespace {
+// The columns DecodeAttr reads, in the order of kSqlGetAttr, from the column
+// a caller names (its `base`); the attribute columns (kAttrColumns) are from
+// kRowMode on.
+enum RowColumn : int {
+  kRowAttrsValid,
+  kRowFuseGen,
+  kRowDeviceId,
+  kRowBackingIno,
+  kRowBackingGen,
+  kRowMode,
+  kRowNlink,
+  kRowUid,
+  kRowGid,
+  kRowRdev,
+  kRowSize,
+  kRowBlocks,
+  kRowBlksize,
+};
+
+// The columns of a row that are not narrower than SQLite's integers: the
+// backing identity (kRowDeviceId, kRowBackingIno and kRowBackingGen) and the
+// times, into `attr`.
+absl::Status DecodeIdentityAndTimes(Statement &row, int base,
+                                    CachedAttr &attr) {
+  ASSIGN_OR_RETURN(
+      attr.device,
+      DeviceId::Parse(row.Column<std::string_view>(base + kRowDeviceId)));
+  attr.backing_ino = row.Column<uint64_t>(base + kRowBackingIno);
+  attr.backing_gen = row.Column<uint64_t>(base + kRowBackingGen);
   // Each pair once, into the fields; the reply boundary builds the struct
   // stat from them (StatOf).
-  ASSIGN_OR_RETURN(attr.times, ReadTimes(row, c + kAtimeColumn));
-  ASSIGN_OR_RETURN(attr.btime, ReadBtime(row, c + kBtimeColumn));
+  ASSIGN_OR_RETURN(attr.times, ReadTimes(row, base + kRowMode + kAtimeColumn));
+  ASSIGN_OR_RETURN(attr.btime, ReadBtime(row, base + kRowMode + kBtimeColumn));
+  return absl::OkStatus();
+}
+}  // namespace
+
+// Decodes the columns RowColumn names and the times after them, starting at
+// column `base` of `row`, into `attr`.
+absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
+  RETURN_IF_ERROR(DecodeIdentityAndTimes(row, base, attr));
+  attr.valid = row.Column<bool>(base + kRowAttrsValid);
+  ASSIGN_OR_RETURN(attr.fuse_gen,
+                   row.ColumnInRange<uint32_t>(base + kRowFuseGen));
+  // Attribute columns are NULL until first set; NULL reads as 0, which is
+  // what an unset `st` should hold anyway. The narrow ones are read as
+  // uint32_t, the widest BindAttrs stores there (a statx's fields), whatever
+  // struct stat's member holds.
+  StatFields &st = attr.st;
+  st.st_ino = attr.backing_ino;
+  ASSIGN_OR_RETURN(st.st_mode, row.ColumnInRange<uint32_t>(base + kRowMode));
+  ASSIGN_OR_RETURN(st.st_nlink, row.ColumnInRange<uint32_t>(base + kRowNlink));
+  ASSIGN_OR_RETURN(st.st_uid, row.ColumnInRange<uint32_t>(base + kRowUid));
+  ASSIGN_OR_RETURN(st.st_gid, row.ColumnInRange<uint32_t>(base + kRowGid));
+  st.st_rdev = row.Column<uint64_t>(base + kRowRdev);
+  st.st_size = row.Column<int64_t>(base + kRowSize);
+  st.st_blocks = row.Column<int64_t>(base + kRowBlocks);
+  ASSIGN_OR_RETURN(st.st_blksize,
+                   row.ColumnInRange<uint32_t>(base + kRowBlksize));
   return absl::OkStatus();
 }
 
@@ -332,6 +366,17 @@ absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id) {
                    }));
   if (!found) return NoInode(id);
   return attr;
+}
+
+absl::StatusOr<BackingIdentity> GetBackingIdentity(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetAttr, id));
+  CachedAttr attr;
+  ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
+                     return DecodeIdentityAndTimes(row, 0, attr);
+                   }));
+  if (!found) return NoInode(id);
+  return BackingIdentity{
+      .ino = attr.backing_ino, .gen = attr.backing_gen, .btime = attr.btime};
 }
 
 namespace {
@@ -360,18 +405,21 @@ absl::Status ReadSubvolumeRow(Statement &row, SubvolumeRow &subvolume) {
   subvolume.id = row.Column<int64_t>(kSubvolumeId);
   CachedAttr &attr = subvolume.attr;
   attr.valid = true;
-  attr.fuse_gen = static_cast<uint32_t>(row.Column<int64_t>(kSubvolumeFuseGen));
+  ASSIGN_OR_RETURN(attr.fuse_gen,
+                   row.ColumnInRange<uint32_t>(kSubvolumeFuseGen));
   attr.backing_ino = static_cast<uint64_t>(subvolume.id);
   StatFields &st = attr.st;
   st.st_ino = static_cast<ino_t>(static_cast<uint64_t>(subvolume.id));
-  st.st_mode = row.Column<int64_t>(kSubvolumeMode);
-  st.st_nlink = row.Column<int64_t>(kSubvolumeNlink);
-  st.st_uid = row.Column<int64_t>(kSubvolumeUid);
-  st.st_gid = row.Column<int64_t>(kSubvolumeGid);
+  // uint32_t as in DecodeAttr.
+  ASSIGN_OR_RETURN(st.st_mode, row.ColumnInRange<uint32_t>(kSubvolumeMode));
+  ASSIGN_OR_RETURN(st.st_nlink, row.ColumnInRange<uint32_t>(kSubvolumeNlink));
+  ASSIGN_OR_RETURN(st.st_uid, row.ColumnInRange<uint32_t>(kSubvolumeUid));
+  ASSIGN_OR_RETURN(st.st_gid, row.ColumnInRange<uint32_t>(kSubvolumeGid));
   st.st_rdev = row.Column<uint64_t>(kSubvolumeRdev);
   st.st_size = row.Column<int64_t>(kSubvolumeSize);
   st.st_blocks = row.Column<int64_t>(kSubvolumeBlocks);
-  st.st_blksize = row.Column<int64_t>(kSubvolumeBlksize);
+  ASSIGN_OR_RETURN(st.st_blksize,
+                   row.ColumnInRange<uint32_t>(kSubvolumeBlksize));
   // The time columns are NOT NULL (schema.sql), so a row always holds times.
   ASSIGN_OR_RETURN(attr.times, ReadTimes(row, kSubvolumeMode + kAtimeColumn));
   RET_CHECK(attr.times.has_value()) << "subvolume row " << subvolume.id;
@@ -562,8 +610,9 @@ absl::StatusOr<struct stat> StatOf(const CachedAttr &attr) {
 absl::StatusOr<uint32_t> GetGeneration(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetGeneration, id));
   uint32_t gen = 0;
-  ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
-                     gen = static_cast<uint32_t>(row.Column<int64_t>(0));
+  ASSIGN_OR_RETURN(bool found,
+                   ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+                     ASSIGN_OR_RETURN(gen, row.ColumnInRange<uint32_t>(0));
                      return absl::OkStatus();
                    }));
   if (!found) return NoInode(id);
@@ -740,7 +789,8 @@ absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &ctx, InodeId id) {
           return NotFoundErrorBuilder() << "No cached handle for inode " << id;
         }
         result.handle.device = result.attr.device;
-        result.handle.handle_type = row.Column<int>(handle_type);
+        ASSIGN_OR_RETURN(result.handle.handle_type,
+                         row.ColumnInRange<int>(handle_type));
         result.handle.bytes = row.Column<std::vector<uint8_t>>(handle_type + 1);
         return absl::OkStatus();
       }));
@@ -871,7 +921,15 @@ namespace {
 // this costs a syscall: the handle and statx (with STATX_BTIME) are already
 // in hand.
 struct MatchingRows {
-  std::optional<UpsertResult> existing;
+  struct Existing {
+    InodeId id = 0;
+    // An error if the stored one is out of range: for the caller that hands
+    // it out (UpsertInode), not for one that asks only which row it is
+    // (RowOfBackingObject, which a start calls). Which row matches does not
+    // depend on it.
+    absl::StatusOr<uint32_t> fuse_gen;
+  };
+  std::optional<Existing> existing;
   std::vector<InodeId> stale;
 };
 
@@ -900,10 +958,8 @@ absl::StatusOr<MatchingRows> FindMatchingRows(
       same = BtimesAgree(stored, probed_btime);
     }
     if (same) {
-      rows.existing = UpsertResult{
-          .id = id,
-          .fuse_gen = static_cast<uint32_t>(row.Column<int64_t>(1)),
-          .created = false};
+      rows.existing = MatchingRows::Existing{
+          .id = id, .fuse_gen = row.ColumnInRange<uint32_t>(1)};
     } else {
       rows.stale.push_back(id);
     }
@@ -1020,8 +1076,10 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
         FindMatchingRows(ctx, device, ino, handle, backing_gen, stx));
 
     if (rows.existing.has_value()) {
-      RETURN_IF_ERROR(UpdateMatchingRow(ctx, rows.existing->id, handle, stx));
-      result = *rows.existing;
+      InodeId id = rows.existing->id;
+      ASSIGN_OR_RETURN(uint32_t fuse_gen, rows.existing->fuse_gen);
+      RETURN_IF_ERROR(UpdateMatchingRow(ctx, id, handle, stx));
+      result = UpsertResult{.id = id, .fuse_gen = fuse_gen, .created = false};
       return absl::OkStatus();
     }
 

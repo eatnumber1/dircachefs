@@ -23,6 +23,7 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
@@ -248,6 +249,14 @@ absl::Status Statement::Bind(int index, std::nullopt_t) { return Null(index); }
 
 absl::Status Statement::Null(int index) {
   return StatusFromRc(sqlite3_bind_null(stmt_, index));
+}
+
+absl::Status Statement::OutOfRange(int index, int64_t value) const {
+  return InvalidArgumentErrorBuilder()
+         << "column "
+         // NULL if SQLite ran out of memory.
+         << absl::NullSafeStringView(sqlite3_column_name(stmt_, index)) << ": "
+         << value << " is out of range";
 }
 
 bool Statement::ColumnIsNull(int index) {

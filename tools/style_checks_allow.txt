@@ -296,8 +296,6 @@ dcfs/metadata_cache.cc|BeginXattrChange|const_local_value|1
 dcfs/metadata_cache.cc|BindAttrs|const_local_value|1
 dcfs/metadata_cache.cc|ChildrenComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|ClearDirty|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|DecodeAttr|const_local_value|1
-dcfs/metadata_cache.cc|DecodeAttr|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/metadata_cache.cc|DecodeAttr|misc-use-internal-linkage|1
 dcfs/metadata_cache.cc|DirEpoch|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|FillAttr|capturing_mutating_lambda|1

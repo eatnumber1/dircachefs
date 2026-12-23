@@ -1136,14 +1136,46 @@ TEST_F(RootCheckTest, ARefusalNamesAnUnknownBirthTime) {
                                 HasSubstr("birth time unknown")));
 }
 
+// An attribute of the root's row that is out of range does not keep the cache
+// from being mounted: the check reads only the identity, and InitRoot then
+// records the attributes anew.
+TEST_F(RootCheckTest, ARootAttributeOutOfRangeIsRecordedAnew) {
+  constexpr int64_t kNoUid = int64_t{UINT32_MAX} + 1;
+  Sql(absl::StrCat("UPDATE inodes SET uid = ", kNoUid,
+                   " WHERE id = ", kRootInode));
+  ASSERT_THAT(GetAttr(ctx_, kRootInode),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(Check(), IsOk());
+  ASSERT_THAT(InitRoot(ctx_, std::move(fd_)), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, kRootInode), IsOk());
+}
+
 TEST_F(RootCheckTest, AMissingRootRowIsAnError) {
   Sql("PRAGMA foreign_keys=OFF; DELETE FROM inodes;");
   EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kNotFound,
                                 HasSubstr("No cached inode")));
 }
 
-// GetAttr does not select the handle columns, so dropping one fails only
-// GetHandle's query: an error that is not NotFound, which the check returns.
+// The root's identity itself unreadable refuses the start: a device that is
+// none, and a row that cannot be queried.
+TEST_F(RootCheckTest, ARootWithAMalformedDeviceIsAnError) {
+  Sql(
+      absl::StrCat("PRAGMA foreign_keys=OFF; "
+                   "UPDATE inodes SET device_id = X'00' WHERE id = ",
+                   kRootInode));
+  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kInvalidArgument,
+                                HasSubstr("DeviceId::Parse")));
+}
+
+TEST_F(RootCheckTest, ARootRowThatCannotBeQueriedIsAnError) {
+  Sql("ALTER TABLE inodes DROP COLUMN blksize;");
+  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kInternal,
+                                HasSubstr("no such column: blksize")));
+}
+
+// GetBackingIdentity does not select the handle columns, so dropping one fails
+// only GetHandle's query: an error that is not NotFound, which the check
+// returns.
 TEST_F(RootCheckTest, AHandleThatCannotBeQueriedIsAnError) {
   Sql("ALTER TABLE inodes DROP COLUMN handle;");
   EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kInternal,

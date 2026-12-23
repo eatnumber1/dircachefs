@@ -271,8 +271,20 @@ absl::StatusOr<LookupResult> CachedLookup(Context &ctx, InodeId parent,
                                           std::string_view name);
 
 // NotFound if there is no row for `id` (e.g. it was invalidated; the FUSE
-// layer answers ESTALE).
+// layer answers ESTALE). InvalidArgument for a row that holds a value out
+// of its column's range, a corrupt or foreign one, as for a malformed device.
 absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id);
+
+// What a row's object is on its filesystem, with GetAttr's errors but for an
+// attribute out of its range, which this does not look at: the start's root
+// check (CheckRootMatchesCache) reads the root's before InitRoot records its
+// attributes anew, so a bad one there must not refuse the mount.
+struct BackingIdentity {
+  uint64_t ino = 0;
+  uint64_t gen = 0;
+  std::optional<absl::Time> btime;
+};
+absl::StatusOr<BackingIdentity> GetBackingIdentity(Context &ctx, InodeId id);
 
 // The row of stub `id` (IsStub): the one inserted last, if another name
 // holds it too. NotFound if it has none (its dentry is no longer refused, or

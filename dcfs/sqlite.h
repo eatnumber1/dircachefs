@@ -161,6 +161,14 @@ class Statement {
     requires IsOptional<T>::value
   T Column(int index);
 
+  // The integer in the column as a type narrower than SQLite's 64 bits, or
+  // the error a malformed column gives (InvalidArgument, naming the column
+  // and its value) if it does not fit: a value cut to T would pass for
+  // another one. NULL reads as 0, as Column<int64_t> reads it.
+  template <std::integral T>
+    requires(sizeof(T) < sizeof(int64_t) && !std::same_as<T, bool>)
+  absl::StatusOr<T> ColumnInRange(int index);
+
   bool ColumnIsNull(int index);
 
   // Advances to the next row. Returns true if a row is now available (and
@@ -199,6 +207,9 @@ class Statement {
   // owning connection (via sqlite3_db_handle). Returns OkStatus() for
   // SQLITE_OK.
   absl::Status StatusFromRc(int rc) const;
+
+  // ColumnInRange's error. Out of line: the success path is a compare.
+  absl::Status OutOfRange(int index, int64_t value) const;
 
   sqlite3_stmt *absl_nullable stmt_ = nullptr;
 };
@@ -484,6 +495,14 @@ T Statement::Column(int index) {
   if (blob == nullptr || len == 0) return std::vector<uint8_t>();
   const uint8_t *bytes = static_cast<const uint8_t *>(blob);
   return std::vector<uint8_t>(bytes, bytes + len);
+}
+
+template <std::integral T>
+  requires(sizeof(T) < sizeof(int64_t) && !std::same_as<T, bool>)
+absl::StatusOr<T> Statement::ColumnInRange(int index) {
+  int64_t value = sqlite3_column_int64(stmt_, index);
+  if (!std::in_range<T>(value)) return OutOfRange(index, value);
+  return static_cast<T>(value);
 }
 
 template <typename T>

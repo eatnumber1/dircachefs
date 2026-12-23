@@ -959,7 +959,8 @@ absl::Status CheckRootMatchesCache(Context &ctx,
                                    const FileDescriptor &source_fd,
                                    const RootIdentity &root,
                                    std::string_view cache_db) {
-  ASSIGN_OR_RETURN(CachedAttr stored_root, GetAttr(ctx, kRootInode));
+  ASSIGN_OR_RETURN(BackingIdentity stored_root,
+                   GetBackingIdentity(ctx, kRootInode));
   absl::StatusOr<FileHandle> stored_handle = GetHandle(ctx, kRootInode);
   if (!stored_handle.ok() && !absl::IsNotFound(stored_handle.status())) {
     return stored_handle.status();
@@ -967,9 +968,9 @@ absl::Status CheckRootMatchesCache(Context &ctx,
   BackingCall(ctx, "FileHandle::FromFd");
   ASSIGN_OR_RETURN(FileHandle handle,
                    FileHandle::FromFd(source_fd, root.device_id));
-  bool same = stored_root.backing_ino == root.backing_ino &&
-              (stored_root.backing_gen == 0 || root.backing_gen == 0 ||
-               stored_root.backing_gen == root.backing_gen) &&
+  bool same = stored_root.ino == root.backing_ino &&
+              (stored_root.gen == 0 || root.backing_gen == 0 ||
+               stored_root.gen == root.backing_gen) &&
               BtimesAgree(stored_root.btime, root.btime) &&
               (!stored_handle.ok() || *stored_handle == handle);
   if (!same) {
@@ -980,11 +981,10 @@ absl::Status CheckRootMatchesCache(Context &ctx,
     return FailedPreconditionErrorBuilder()
            << "Cache database " << cache_db
            << " was created for a different source directory (inode "
-           << stored_root.backing_ino << ", generation "
-           << stored_root.backing_gen << ", birth time "
-           << birth_time(stored_root.btime) << ") than SOURCE (inode "
-           << root.backing_ino << ", generation " << root.backing_gen
-           << ", birth time " << birth_time(root.btime)
+           << stored_root.ino << ", generation " << stored_root.gen
+           << ", birth time " << birth_time(stored_root.btime)
+           << ") than SOURCE (inode " << root.backing_ino << ", generation "
+           << root.backing_gen << ", birth time " << birth_time(root.btime)
            << "); delete the database to start a cold cache";
   }
   return absl::OkStatus();

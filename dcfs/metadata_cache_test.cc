@@ -1378,6 +1378,154 @@ TEST_F(MetadataCacheTest, AStubWithAStoredTimeOfASecondOrMoreIsACorruptRow) {
   EXPECT_THAT(GetSubvolume(ctx_, mp), IsOk());
 }
 
+// The columns dcfs reads into 32 unsigned bits, but `fuse_gen`: BindAttrs
+// binds each from a __u16 or __u32 of a statx (include/uapi/linux/stat.h).
+constexpr std::array<std::string_view, 5> kNarrowAttrColumns = {
+    "mode", "nlink", "uid", "gid", "blksize"};
+
+// 2^32 + 1000, which reads as 1000 if its high bits are cut.
+constexpr int64_t kWiderThan32Bits = (int64_t{1} << 32) + 1000;
+
+// The largest user id a file can have: 2^32 - 1 is no id
+// (include/linux/uidgid.h:uid_valid, Linux v6.18).
+constexpr int64_t kLargestUid = 4294967294;
+
+// A row whose stored value does not fit the field it is read into (a corrupt
+// or foreign row) is refused as one with a malformed device is, naming the
+// column, and never as the value its low bits make.
+TEST_F(MetadataCacheTest, AStoredAttributeOutOfRangeIsRefused) {
+  constexpr uint64_t kBadIno = 62;
+  ASSERT_OK_AND_ASSIGN(UpsertResult row, Make(kBadIno));
+  auto plant = [&](std::string_view column, int64_t value) {
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET ", column, " = ",
+                                      value, " WHERE id = ", row.id)),
+                IsOk());
+  };
+  for (int64_t bad : {kWiderThan32Bits, int64_t{-1}}) {
+    for (std::string_view column : kNarrowAttrColumns) {
+      plant(column, bad);
+      EXPECT_THAT(
+          GetAttr(ctx_, row.id),
+          StatusIs(absl::StatusCode::kInvalidArgument,
+                   HasSubstr(absl::StrCat("column ", column, ": ", bad))));
+      plant(column, 0);
+    }
+    plant("fuse_gen", bad);
+    EXPECT_THAT(GetAttr(ctx_, row.id),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr(absl::StrCat("column fuse_gen: ", bad))));
+    EXPECT_THAT(GetGeneration(ctx_, row.id),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr(absl::StrCat("column fuse_gen: ", bad))));
+    plant("fuse_gen", 1);
+  }
+  EXPECT_THAT(GetAttr(ctx_, row.id), IsOk());
+}
+
+// The same for a stub row, which GetSubvolume reads with its own column list
+// (schema.sql refuses a negative fuse_gen there).
+TEST_F(MetadataCacheTest, AStubWithAStoredAttributeOutOfRangeIsRefused) {
+  constexpr uint64_t kBadStubIno = 63;
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kBadStubIno));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId mp, SetRefused(ctx_, dir, "mp", Stx(2, kStubDirMode), Sub(300)));
+  auto plant = [&](std::string_view column, int64_t value) {
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE subvolumes SET ", column, " = ",
+                                      value, " WHERE id = ", mp)),
+                IsOk());
+  };
+  for (int64_t bad : {kWiderThan32Bits, int64_t{-1}}) {
+    for (std::string_view column : kNarrowAttrColumns) {
+      plant(column, bad);
+      EXPECT_THAT(
+          GetSubvolume(ctx_, mp),
+          StatusIs(absl::StatusCode::kInvalidArgument,
+                   HasSubstr(absl::StrCat("column ", column, ": ", bad))));
+      plant(column, 0);
+    }
+  }
+  plant("fuse_gen", kWiderThan32Bits);
+  EXPECT_THAT(
+      GetSubvolume(ctx_, mp),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr(absl::StrCat("column fuse_gen: ", kWiderThan32Bits))));
+  plant("fuse_gen", 1);
+  EXPECT_THAT(GetSubvolume(ctx_, mp), IsOk());
+}
+
+// The largest values the backing or dcfs itself can give each column read
+// back whole: the check refuses none of them.
+TEST_F(MetadataCacheTest, TheLargestStoredAttributesRead) {
+  constexpr uint64_t kLargeIno = 64;
+  struct statx stx = Stx(kLargeIno, S_IFREG);
+  stx.stx_mode = UINT16_MAX;
+  stx.stx_nlink = UINT32_MAX;
+  stx.stx_uid = kLargestUid;
+  stx.stx_gid = kLargestUid;
+  stx.stx_blksize = UINT32_MAX;
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle(kSource, "h64"), stx, 0));
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET fuse_gen = ", UINT32_MAX,
+                                    " WHERE id = ", row.id)),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  EXPECT_EQ(attr.fuse_gen, UINT32_MAX);
+  EXPECT_EQ(attr.st.st_mode, UINT16_MAX);
+  EXPECT_EQ(attr.st.st_nlink, UINT32_MAX);
+  EXPECT_EQ(attr.st.st_uid, kLargestUid);
+  EXPECT_EQ(attr.st.st_gid, kLargestUid);
+  EXPECT_EQ(attr.st.st_blksize, UINT32_MAX);
+  EXPECT_THAT(GetGeneration(ctx_, row.id), IsOkAndHolds(UINT32_MAX));
+}
+
+// An object found again under a row whose fuse_gen is out of range: the
+// probe's upsert is refused, as one that meets a bad birth time is, and
+// hands out no cut generation; the row stays as it was.
+TEST_F(MetadataCacheTest, AnUpsertRefusesAMatchingRowsGenerationOutOfRange) {
+  constexpr uint64_t kBadIno = 65;
+  ASSERT_OK_AND_ASSIGN(UpsertResult row, Make(kBadIno));
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET fuse_gen = ",
+                                    kWiderThan32Bits, " WHERE id = ", row.id)),
+              IsOk());
+  EXPECT_THAT(Make(kBadIno, kPlainFileMode),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("column fuse_gen")));
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
+                                  " AND fuse_gen = ", kWiderThan32Bits)),
+      IsOkAndHolds(1));
+  // The row is still the object's: a start that only asks which row it is
+  // (dcfs.mountpoints) hands out no generation and is not refused.
+  EXPECT_THAT(RowOfBackingObject(ctx_, Handle(kSource, "h65"), 0,
+                                 Stx(kBadIno, kPlainFileMode)),
+              IsOkAndHolds(Optional(row.id)));
+}
+
+// A handle type is an int (struct file_handle): one out of its range is
+// refused before anything opens the handle by it. A negative one is in
+// range, and the kernel's to judge.
+TEST_F(MetadataCacheTest, AStoredHandleTypeOutOfRangeIsRefused) {
+  constexpr uint64_t kBadIno = 66;
+  ASSERT_OK_AND_ASSIGN(UpsertResult row, Make(kBadIno));
+  auto plant = [&](int64_t value) {
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET handle_type = ", value,
+                                      " WHERE id = ", row.id)),
+                IsOk());
+  };
+  for (int64_t bad :
+       {kWiderThan32Bits, int64_t{INT32_MAX} + 1, int64_t{INT32_MIN} - 1}) {
+    plant(bad);
+    EXPECT_THAT(GetAttrAndHandle(ctx_, row.id),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr(absl::StrCat("column handle_type: ", bad))));
+  }
+  for (int good : {INT32_MIN, INT32_MAX}) {
+    plant(good);
+    ASSERT_OK_AND_ASSIGN(AttrAndHandle read, GetAttrAndHandle(ctx_, row.id));
+    EXPECT_EQ(read.handle.handle_type, good);
+  }
+}
+
 // The row's access, modification and change times, read back as absl::Time
 // from the seconds and nanoseconds the columns hold (as the birth
 // time is): the values Stx's statx carried, which UpsertInode stored.
