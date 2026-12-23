@@ -9,6 +9,14 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
+# layering_check stays off here: the clang headers come through
+# //third_party/llvm:clang_analysis and :clang_tooling, which are llvm_library
+# wrappers that export no headers of their own, so a target that includes
+# clang/... has no direct dep that exports it; the upstream targets
+# (@llvm-project//clang:ast, ...) would build LLVM again in this
+# configuration, and fail on zlib.h. On when the wrappers export the headers.
+package(features = ["-layering_check"])
+
 # The kinds of C the analysis below has been written for (kinds.h).
 cc_library(
     name = "kinds_lib",
