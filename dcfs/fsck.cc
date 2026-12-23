@@ -51,6 +51,9 @@ constexpr char kFindmntProgram[] = "/bin/findmnt";
 constexpr char kUsage[] =
     "usage: fsck.dcfs [-apynf] [-C[FD]] [-o OPTIONS] DEVICE";
 
+// chosen: how many findings of one kind a line names. The rest are as corrupt.
+constexpr size_t kMostNamed = 3;
+
 // Runs `path` as `argv0 words...`, its standard output collected in `captured`
 // when it is given (standard input and error are ours). The exit status, as
 // fsck(8) would see it from a checker: the program's own; kFsckOperational if
@@ -123,7 +126,7 @@ std::string_view StatusToString(const absl::Status &status) {
 
 // Opens the database read-only (a check changes nothing: a repair deletes the
 // whole thing) and looks: SQLite's integrity_check, the schema version, the
-// dirty set.
+// flags, the dirty set.
 Finding Inspect(const std::string &path) {
   absl::StatusOr<sqlite3::Connection> opened =
       sqlite3::ConnectionFactory{.path = path, .flags = SQLITE_OPEN_READONLY}
@@ -140,7 +143,7 @@ Finding Inspect(const std::string &path) {
   sqlite3::Connection &db = *opened;
 
   absl::StatusOr<std::vector<std::string>> integrity =
-      FirstRows(db, "PRAGMA integrity_check", 3);
+      FirstRows(db, "PRAGMA integrity_check", kMostNamed);
   if (!integrity.ok()) {
     return Corrupt(absl::StrCat("integrity_check failed: ",
                                 StatusToString(integrity.status())));
@@ -171,6 +174,22 @@ Finding Inspect(const std::string &path) {
                      "; the next mount will upgrade it to ", kSchemaVersion));
   }
 
+  // The flags that are neither 0 nor 1. PRAGMA integrity_check does not find
+  // them: most of the columns have no CHECK, and those of the ones that do
+  // (dirty, held_inodes) SQLite leaves out of the schema it reads on a
+  // read-only connection, which this is (sqlite3.c, sqlite3AddCheckConstraint:
+  // sqlite3BtreeIsReadonly, SQLite 3.53.4). Only this version's columns: an
+  // older cache is not read by its flags any more (the next mount starts a
+  // fresh one in its place).
+  absl::StatusOr<std::vector<std::string>> flags = std::vector<std::string>();
+  if (*version == kSchemaVersion) {
+    flags = FirstRows(db, kSqlFsckDamagedFlags, kMostNamed);
+  }
+  if (flags.ok() && !flags->empty()) {
+    return Corrupt(absl::StrCat("holds a flag that is neither 0 nor 1: ",
+                                absl::StrJoin(*flags, ", ")));
+  }
+
   // One pass over the dirty set: how many rows, and the first few that name
   // an inode which does not exist.
   size_t dirty = 0;
@@ -180,7 +199,7 @@ Finding Inspect(const std::string &path) {
                      db.Prepared(kSqlFsckInspectDirty));
     return stmt->ForEachRow([&](sqlite3::Statement &row) {
       ++dirty;
-      if (row.Column<int>(1) != 0 && missing.size() < 3) {
+      if (row.Column<int>(1) != 0 && missing.size() < kMostNamed) {
         missing.push_back(row.Column<std::string>(0));
       }
       return absl::OkStatus();
@@ -219,6 +238,12 @@ Finding Inspect(const std::string &path) {
     return Corrupt(absl::StrCat(
         "marks a clean shutdown with ", writers.size(),
         " files held open for writing (a clean stop leaves none)"));
+  }
+  // Last, so that a table or column lost that a check above reads is named by
+  // that check.
+  if (!flags.ok()) {
+    return Corrupt(
+        absl::StrCat("flags unreadable: ", StatusToString(flags.status())));
   }
   // The stop makes no sync (russ, 2026-12-22), so a clean stop may leave
   // dirty rows: the next start on this boot over the same mount of the

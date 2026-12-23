@@ -11,10 +11,11 @@
 //  1. the backing filesystem: dcfs serves a directory, so there is no device
 //     to check, and it says so;
 //  2. dcfs's own cache database (CheckCacheDatabase): that no daemon holds
-//     it, SQLite's integrity_check, the schema version, and the dirty set's
-//     sanity. A cache is rebuilt, not repaired: with -a, -p or -y a corrupt
-//     or unreadable one is deleted and the next mount starts cold; with -n
-//     (or no mode flag: there is nobody to ask) it is only reported.
+//     it, SQLite's integrity_check, the schema version, that every flag is 0
+//     or 1, and the dirty set's sanity. A cache is rebuilt, not repaired: with
+//     -a, -p or -y a corrupt or unreadable one is deleted and the next mount
+//     starts cold; with -n (or no mode flag: there is nobody to ask) it is only
+//     reported.
 // The exit status is fsck(8)'s, the backing's and the cache's combined as
 // fsck(8) combines them (bitwise or). No timer: a database a daemon holds is
 // reported, not waited for.

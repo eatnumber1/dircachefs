@@ -252,7 +252,6 @@ dcfs/fsck.cc|FsckMain|const_local_value|2
 dcfs/fsck.cc|FstabOptions|const_local_value|1
 dcfs/fsck.cc|FstabOptions|performance-no-automatic-move|1
 dcfs/fsck.cc|Inspect|capturing_mutating_lambda|2
-dcfs/fsck.cc|Inspect|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/fsck.cc|Inspect|readability-function-cognitive-complexity|1
 dcfs/fsck.cc|ParseFsckArgs|readability-function-cognitive-complexity|1
 dcfs/fuse_dispatch.cc|LogRequest|const_local_value|2

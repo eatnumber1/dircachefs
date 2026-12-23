@@ -590,6 +590,27 @@ inline constexpr std::string_view kSqlFsckInspectDirty =
     "SELECT inode, inode NOT IN (SELECT id FROM inodes) "
     "FROM dirty ORDER BY inode";
 
+// The flags, of every column that holds one, that are neither 0 nor 1, each a
+// line that names its table, column, row and value (a NULL is
+// integrity_check's to find: every one of the columns is NOT NULL).
+inline constexpr std::string_view kSqlFsckDamagedFlags =
+    "SELECT format('dirty.carried of row %d is %d', inode, carried) FROM "
+    "dirty WHERE carried NOT IN (0, 1) UNION ALL SELECT "
+    "format('dirty.atime_only of row %d is %d', inode, atime_only) FROM "
+    "dirty WHERE atime_only NOT IN (0, 1) UNION ALL SELECT "
+    "format('held_inodes.copied of row %d is %d', inode, copied) FROM "
+    "held_inodes WHERE copied NOT IN (0, 1) UNION ALL SELECT "
+    "format('inodes.attrs_valid of row %d is %d', id, attrs_valid) FROM "
+    "inodes WHERE attrs_valid NOT IN (0, 1) UNION ALL SELECT "
+    "format('inodes.xattrs_complete of row %d is %d', id, xattrs_complete) "
+    "FROM inodes WHERE xattrs_complete NOT IN (0, 1) UNION ALL SELECT "
+    "format('directories.children_complete of row %d is %d', inode, "
+    "children_complete) FROM directories WHERE children_complete NOT IN (0, "
+    "1) UNION ALL SELECT format('cache_state.clean_shutdown of row %d is "
+    "%d', id, clean_shutdown) FROM cache_state WHERE clean_shutdown NOT IN "
+    "(0, 1) UNION ALL SELECT format('cache_state.sync_owed of row %d is "
+    "%d', id, sync_owed) FROM cache_state WHERE sync_owed NOT IN (0, 1)";
+
 // All SQL statements prepared by dcfs against the real schema.
 inline constexpr std::array kAllSqlStatements = {
     kSqlRequireInode,
@@ -703,6 +724,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlAddHeldMount,
     kSqlRemoveHeldMount,
     kSqlFsckInspectDirty,
+    kSqlFsckDamagedFlags,
 };
 
 inline std::span<const std::string_view> AllSqlStatements() {

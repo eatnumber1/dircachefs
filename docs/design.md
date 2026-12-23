@@ -821,7 +821,8 @@ which kind it is):
 
 The database records it when it is created and the start refuses a
 mismatch, naming both values and saying that deleting the database starts
-a cold cache (which is always safe). For a backing without a UUID, what
+a cold cache (which is safe once every dcfs mount of the source is
+gone). For a backing without a UUID, what
 ties the database to the backing is the root row's check (inode number,
 generation, handle), which runs as before: the root's handle is the
 server's, so it changes when the export's fsid changes, and when another

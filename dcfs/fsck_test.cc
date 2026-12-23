@@ -267,6 +267,19 @@ std::string Joined(const CacheReport &report) {
   return absl::StrJoin(report.lines, "\n");
 }
 
+// Reports `path` with -n, then rebuilds it with -y: what the user sees of a
+// database that is corrupt in the way `sql` made it.
+void ExpectCorruptThenRebuilt(const std::string &path,
+                              const std::string &finding) {
+  CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
+  EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
+  EXPECT_THAT(Joined(report), HasSubstr(finding));
+  EXPECT_TRUE(Exists(path));
+  report = CheckCacheDatabase(path, FsckMode::kRepair);
+  EXPECT_EQ(report.status, kFsckCorrected) << Joined(report);
+  EXPECT_FALSE(Exists(path));
+}
+
 TEST(CheckCacheDatabaseTest, NoFileIsNothingToCheck) {
   const std::string path = TestFile("fsck_none.db");
   CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
@@ -351,6 +364,15 @@ TEST(CheckCacheDatabaseTest, ADirtyRowForAMissingInodeIsCorrupt) {
   EXPECT_FALSE(Exists(path));
 }
 
+// Every such row is as corrupt: three are named.
+TEST(CheckCacheDatabaseTest, ThreeMissingInodesAreNamed) {
+  ExpectCorruptThenRebuilt(
+      MakeCache("fsck_dirty_many.db",
+                "INSERT INTO dirty (inode, seq) "
+                "VALUES (91, 1), (92, 1), (93, 1), (94, 1);"),
+      "names inodes that do not exist (91, 92, 93))");
+}
+
 // FinishRun marks a clean shutdown only with no file held open for writing
 // (a held_inodes row with a mutation's row).
 TEST(CheckCacheDatabaseTest, CleanShutdownWithAWritersRowIsInconsistent) {
@@ -390,6 +412,51 @@ TEST(CheckCacheDatabaseTest, ACrashedRunsDirtySetIsRecoverable) {
   EXPECT_EQ(report.status, kFsckOk) << Joined(report);
   EXPECT_THAT(Joined(report), HasSubstr("recovers"));
   EXPECT_TRUE(Exists(path));
+}
+
+// A flag that is neither 0 nor 1 is damage, found in each column that holds
+// one and named with its row. (SQLite's integrity_check does not find it, not
+// even where the schema has a CHECK: fsck.cc, Inspect.)
+TEST(CheckCacheDatabaseTest, AFlagThatIsNeither0Nor1IsCorrupt) {
+  struct Case {
+    std::string_view sql;
+    std::string_view finding;
+  };
+  for (const Case &c : {
+           Case{.sql = "INSERT INTO dirty (inode, seq, carried) "
+                       "VALUES (1, 1, 2)",
+                .finding = "dirty.carried of row 1 is 2"},
+           Case{.sql = "INSERT INTO dirty (inode, seq, atime_only) "
+                       "VALUES (1, 1, 2)",
+                .finding = "dirty.atime_only of row 1 is 2"},
+           Case{.sql = "INSERT INTO held_inodes (inode, copied) VALUES (1, 2)",
+                .finding = "held_inodes.copied of row 1 is 2"},
+           Case{.sql = "UPDATE inodes SET attrs_valid = 4294967296",
+                .finding = "inodes.attrs_valid of row 1 is 4294967296"},
+           Case{.sql = "UPDATE inodes SET xattrs_complete = -1",
+                .finding = "inodes.xattrs_complete of row 1 is -1"},
+           Case{.sql = "UPDATE directories SET children_complete = 2",
+                .finding = "directories.children_complete of row 1 is 2"},
+           Case{.sql = "UPDATE cache_state SET clean_shutdown = 2",
+                .finding = "cache_state.clean_shutdown of row 1 is 2"},
+           Case{.sql = "UPDATE cache_state SET sync_owed = 2",
+                .finding = "cache_state.sync_owed of row 1 is 2"},
+       }) {
+    SCOPED_TRACE(c.sql);
+    ExpectCorruptThenRebuilt(
+        MakeCache(
+            "fsck_flag.db",
+            absl::StrCat("PRAGMA ignore_check_constraints = ON; ", c.sql)),
+        absl::StrCat("holds a flag that is neither 0 nor 1: ", c.finding));
+  }
+}
+
+// A flag's column that is lost: found although no other check reads it.
+TEST(CheckCacheDatabaseTest, ALostFlagColumnMeansUnreadableFlags) {
+  ExpectCorruptThenRebuilt(
+      MakeCache("fsck_no_xattrs_flag.db",
+                "ALTER TABLE inodes DROP COLUMN xattrs_complete;"),
+      "flags unreadable");
 }
 
 TEST(CheckCacheDatabaseTest, ANewerSchemaIsNeverDeleted) {
@@ -435,19 +502,6 @@ TEST(CheckCacheDatabaseTest, ARebuildRemovesTheWalAndSharedMemoryToo) {
   for (const char *suffix : {"", "-wal", "-shm"}) {
     EXPECT_FALSE(Exists(path + suffix)) << suffix;
   }
-}
-
-// Reports `path` with -n, then rebuilds it with -y: what the user sees of a
-// database that is corrupt in the way `sql` made it.
-void ExpectCorruptThenRebuilt(const std::string &path,
-                              const std::string &finding) {
-  CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
-  EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
-  EXPECT_THAT(Joined(report), HasSubstr(finding));
-  EXPECT_TRUE(Exists(path));
-  report = CheckCacheDatabase(path, FsckMode::kRepair);
-  EXPECT_EQ(report.status, kFsckCorrected) << Joined(report);
-  EXPECT_FALSE(Exists(path));
 }
 
 // An index dropped from the schema without its pages (what a half-applied
