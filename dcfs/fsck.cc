@@ -150,7 +150,7 @@ Finding Inspect(const std::string &path) {
                                 absl::StrJoin(*integrity, "; ")));
   }
 
-  absl::StatusOr<int> version = GetSchemaVersion(db);
+  absl::StatusOr<int64_t> version = GetSchemaVersion(db);
   if (!version.ok()) {
     return Corrupt(absl::StrCat("has no readable schema version: ",
                                 StatusToString(version.status())));

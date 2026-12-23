@@ -1163,8 +1163,10 @@ TEST_F(RootCheckTest, ARootWithAMalformedDeviceIsAnError) {
       absl::StrCat("PRAGMA foreign_keys=OFF; "
                    "UPDATE inodes SET device_id = X'00' WHERE id = ",
                    kRootInode));
-  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kInvalidArgument,
-                                HasSubstr("DeviceId::Parse")));
+  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                AllOf(HasSubstr("DeviceId::Parse"),
+                                      HasSubstr("delete the database "
+                                                "cache.db"))));
 }
 
 TEST_F(RootCheckTest, ARootRowThatCannotBeQueriedIsAnError) {

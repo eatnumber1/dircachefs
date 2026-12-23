@@ -1501,6 +1501,23 @@ TEST_F(MetadataCacheTest, AnUpsertRefusesAMatchingRowsGenerationOutOfRange) {
               IsOkAndHolds(Optional(row.id)));
 }
 
+// A row whose handle type is out of range is another object's to an upsert, as
+// one with any other type is, though its low bits are the probe's type: the
+// row goes and the object gets a new one.
+TEST_F(MetadataCacheTest, AnUpsertDoesNotMatchAHandleTypeOutOfRange) {
+  constexpr uint64_t kBadIno = 67;
+  ASSERT_OK_AND_ASSIGN(UpsertResult row, Make(kBadIno, kPlainFileMode));
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE inodes SET handle_type = "
+                            "handle_type + ",
+                            int64_t{UINT32_MAX} + 1, " WHERE id = ", row.id)),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(UpsertResult fresh, Make(kBadIno, kPlainFileMode));
+  EXPECT_TRUE(fresh.created);
+  EXPECT_NE(fresh.id, row.id);
+  EXPECT_THAT(GetAttr(ctx_, row.id), StatusIs(absl::StatusCode::kNotFound));
+}
+
 // A handle type is an int (struct file_handle): one out of its range is
 // refused before anything opens the handle by it. A negative one is in
 // range, and the kernel's to judge.
@@ -1516,6 +1533,9 @@ TEST_F(MetadataCacheTest, AStoredHandleTypeOutOfRangeIsRefused) {
        {kWiderThan32Bits, int64_t{INT32_MAX} + 1, int64_t{INT32_MIN} - 1}) {
     plant(bad);
     EXPECT_THAT(GetAttrAndHandle(ctx_, row.id),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr(absl::StrCat("column handle_type: ", bad))));
+    EXPECT_THAT(GetHandle(ctx_, row.id),
                 StatusIs(absl::StatusCode::kInvalidArgument,
                          HasSubstr(absl::StrCat("column handle_type: ", bad))));
   }

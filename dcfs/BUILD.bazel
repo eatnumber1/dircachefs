@@ -196,7 +196,11 @@ cc_library(
 
 cc_library(
     name = "sqlite",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    # crashed_daemon_test damages a cache database.
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     srcs = ["sqlite.cc"],
     hdrs = ["sqlite.h"],
     deps = [
@@ -3143,6 +3147,7 @@ cc_library(
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
       "@absl//absl/time",
+      "@sqlite//:sqlite3",
     ],
 )
 

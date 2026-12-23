@@ -42,7 +42,19 @@ struct RootIdentity {
   std::optional<absl::Time> btime;
 };
 
-// Creates or validates the dcfs schema in `db`.
+// Why a start over the cache database `cache_db` is refused, from `status`, the
+// failure of a read of it: an InvalidArgument (a stored value dcfs never
+// writes: the file is damaged, or another program's) as a FailedPrecondition
+// that says to delete the file; any other failure, which a new file might not
+// cure, as it is.
+absl::Status RefuseDamagedDatabase(std::string_view cache_db,
+                                   const absl::Status &status);
+
+// Creates or validates the dcfs schema in `db`. An existing database is
+// refused (FailedPrecondition, naming the file) before anything in it
+// changes if its version is not one this build knows, or if it holds a value
+// that no mount can be served over (RefuseDamagedDatabase): the root's FUSE
+// generation or a held_mounts row out of its range.
 //
 // First, before it or anything else commits, a TRUNCATE checkpoint
 // (Connection::Checkpoint), after which the next commit starts the WAL
@@ -83,7 +95,9 @@ absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root);
 // (Migrate() succeeded); a missing row is FailedPrecondition (corrupt
 // cache).
 
-absl::StatusOr<int> GetSchemaVersion(sqlite3::Connection &db);
+// The integer as it is stored, so that one of no int is a version this build
+// does not know, not another one.
+absl::StatusOr<int64_t> GetSchemaVersion(sqlite3::Connection &db);
 
 // cache_state.source_device_id, parsed back into a DeviceId.
 absl::StatusOr<DeviceId> GetSourceDeviceId(sqlite3::Connection &db);
@@ -111,7 +125,9 @@ absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
 
 // The held_mounts table (schema.sql; row F1630): the FUSE connections of
 // this cache's runs, which may outlive their run; one more, this run's;
-// one fewer (it is gone). Each a single statement.
+// one fewer (it is gone). Each a single statement. The list is
+// InvalidArgument if a row holds no connection number: which mount it stands
+// for, perhaps one that still writes, is then unknown.
 absl::StatusOr<std::vector<uint32_t>> ListHeldMounts(sqlite3::Connection &db);
 absl::Status AddHeldMount(sqlite3::Connection &db, uint32_t connection);
 absl::Status RemoveHeldMount(sqlite3::Connection &db, uint32_t connection);

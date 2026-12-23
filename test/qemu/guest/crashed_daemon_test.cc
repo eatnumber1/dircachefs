@@ -15,7 +15,8 @@
 // events.
 //
 // And the start after a crash, which recovers: its re-read of what the
-// recovery forgot moves no access time on the backing.
+// recovery forgot moves no access time on the backing. And the start over a
+// damaged database, which is refused.
 #include <bits/time.h>
 #include <fcntl.h>
 #include <linux/stat.h>
@@ -48,6 +49,7 @@
 #include "dcfs/instance_lock.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/sqlite.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -63,6 +65,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::Each;
 using ::testing::Field;
 using ::testing::HasSubstr;
@@ -375,6 +378,84 @@ TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
   copies.clear();
   EXPECT_THAT(HelperExit(last.pid), IsOkAndHolds(0)) << last_said;
   EXPECT_THAT(daemon->Reap(), IsOk());
+}
+
+// Runs `sql` on the cache database at `path`, which no daemon has, and leaves
+// it as an orderly stop does: one file, no WAL.
+absl::Status RunSql(const std::string &path, std::string_view sql) {
+  ASSIGN_OR_RETURN(sqlite3::Connection db,
+                   sqlite3::ConnectionFactory{.path = path}.Open());
+  RETURN_IF_ERROR(db.ExecScript(sql));
+  return db.Close();
+}
+
+// A start over a database that holds a value dcfs never writes, where the
+// value decides what the whole mount serves, is refused before it changes
+// anything: it names the file and says to delete it, mounts nothing, lets go
+// of the database, leaves no lock file and no byte of the database changed
+// (its held_mounts row, of the stopped run, included, which a start that goes
+// on deletes). The same database with the value put back starts.
+TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
+  std::string mnt = "/mnt";
+  std::string cache = "/cache/damaged.db";
+  MountSpec spec = {.source = src_, .mountpoint = mnt, .cache_db = cache};
+  {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> first,
+                         DcfsMount::Start(spec));
+    ASSERT_THAT(first->Unmount(), IsOk());
+  }
+  struct Damage {
+    std::string_view sql;
+    std::string_view repair;
+    std::string_view says;
+  };
+  // 4294967296 is 2^32: each value's low 32 bits are ones dcfs would take.
+  for (const Damage &damage : {
+           Damage{.sql = "UPDATE inodes SET fuse_gen = 4294967296 WHERE id = 1",
+                  .repair = "UPDATE inodes SET fuse_gen = 0 WHERE id = 1",
+                  .says = "column fuse_gen: 4294967296"},
+           Damage{.sql = "UPDATE inodes SET handle_type = "
+                         "handle_type + 4294967296 WHERE id = 1",
+                  .repair = "UPDATE inodes SET handle_type = "
+                            "handle_type - 4294967296 WHERE id = 1",
+                  .says = "column handle_type: 42949"},
+           Damage{.sql = "INSERT INTO held_mounts VALUES (4294967301)",
+                  .repair = "DELETE FROM held_mounts "
+                            "WHERE connection = 4294967301",
+                  .says = "column connection: 4294967301"},
+           Damage{.sql = "UPDATE cache_state SET schema_version = "
+                         "schema_version + 4294967296",
+                  .repair = "UPDATE cache_state SET schema_version = "
+                            "schema_version - 4294967296",
+                  .says = "schema version mismatch: found 42949"},
+       }) {
+    SCOPED_TRACE(damage.sql);
+    ASSERT_THAT(RunSql(cache, damage.sql), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string bytes, ReadFileToString(cache));
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> cache_files,
+                         ListDirectory("/cache"));
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> lock_files,
+                         ListDirectory(kDaemonLockDir));
+
+    absl::StatusOr<std::unique_ptr<DcfsMount>> refused = DcfsMount::Start(spec);
+    EXPECT_THAT(refused.status().ToString(),
+                AllOf(HasSubstr(damage.says),
+                      HasSubstr(absl::StrCat("delete the database ", cache))));
+
+    ASSERT_OK_AND_ASSIGN(std::string mountinfo, ReadMountinfo());
+    EXPECT_EQ(MountDeviceOfFuseDcfs(mountinfo, mnt), std::nullopt);
+    EXPECT_THAT(CacheIsFree(cache), IsOkAndHolds(true));
+    ASSERT_OK_AND_ASSIGN(std::string bytes_after, ReadFileToString(cache));
+    // Not EXPECT_EQ: a failure would print the whole database.
+    EXPECT_TRUE(bytes_after == bytes) << "the database changed";
+    EXPECT_THAT(ListDirectory("/cache"), IsOkAndHolds(cache_files));
+    EXPECT_THAT(ListDirectory(kDaemonLockDir), IsOkAndHolds(lock_files));
+    if (refused.ok()) ASSERT_THAT((*refused)->Unmount(), IsOk());
+    ASSERT_THAT(RunSql(cache, damage.repair), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
+                       DcfsMount::Start(spec));
+  EXPECT_THAT(again->Unmount(), IsOk());
 }
 
 // The helper given a symbolic link to the mount point, which names no mount as

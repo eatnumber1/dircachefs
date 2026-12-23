@@ -366,7 +366,8 @@ absl::StatusOr<std::optional<std::vector<std::string>>> ListXattrs(Context &ctx,
 absl::StatusOr<std::optional<std::string>> GetXattr(Context &ctx, InodeId id,
                                                     std::string_view name);
 
-// NotFound if there is no row for `id` or the row has no handle.
+// NotFound if there is no row for `id` or the row has no handle;
+// InvalidArgument as GetAttr if its device or handle type is no such value.
 absl::StatusOr<FileHandle> GetHandle(Context &ctx, InodeId id);
 
 // What GetAttr and GetHandle return for `id`, from one read of its row: the

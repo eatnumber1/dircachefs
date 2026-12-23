@@ -959,19 +959,20 @@ absl::Status CheckRootMatchesCache(Context &ctx,
                                    const FileDescriptor &source_fd,
                                    const RootIdentity &root,
                                    std::string_view cache_db) {
-  ASSIGN_OR_RETURN(BackingIdentity stored_root,
-                   GetBackingIdentity(ctx, kRootInode));
+  absl::StatusOr<BackingIdentity> stored_root =
+      GetBackingIdentity(ctx, kRootInode);
+  RETURN_IF_ERROR(RefuseDamagedDatabase(cache_db, stored_root.status()));
   absl::StatusOr<FileHandle> stored_handle = GetHandle(ctx, kRootInode);
   if (!stored_handle.ok() && !absl::IsNotFound(stored_handle.status())) {
-    return stored_handle.status();
+    return RefuseDamagedDatabase(cache_db, stored_handle.status());
   }
   BackingCall(ctx, "FileHandle::FromFd");
   ASSIGN_OR_RETURN(FileHandle handle,
                    FileHandle::FromFd(source_fd, root.device_id));
-  bool same = stored_root.ino == root.backing_ino &&
-              (stored_root.gen == 0 || root.backing_gen == 0 ||
-               stored_root.gen == root.backing_gen) &&
-              BtimesAgree(stored_root.btime, root.btime) &&
+  bool same = stored_root->ino == root.backing_ino &&
+              (stored_root->gen == 0 || root.backing_gen == 0 ||
+               stored_root->gen == root.backing_gen) &&
+              BtimesAgree(stored_root->btime, root.btime) &&
               (!stored_handle.ok() || *stored_handle == handle);
   if (!same) {
     auto birth_time = [](const std::optional<absl::Time> &btime) {
@@ -981,8 +982,8 @@ absl::Status CheckRootMatchesCache(Context &ctx,
     return FailedPreconditionErrorBuilder()
            << "Cache database " << cache_db
            << " was created for a different source directory (inode "
-           << stored_root.ino << ", generation " << stored_root.gen
-           << ", birth time " << birth_time(stored_root.btime)
+           << stored_root->ino << ", generation " << stored_root->gen
+           << ", birth time " << birth_time(stored_root->btime)
            << ") than SOURCE (inode " << root.backing_ino << ", generation "
            << root.backing_gen << ", birth time " << birth_time(root.btime)
            << "); delete the database to start a cold cache";

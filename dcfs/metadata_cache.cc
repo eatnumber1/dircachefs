@@ -812,7 +812,7 @@ absl::StatusOr<FileHandle> GetHandle(Context &ctx, InodeId id) {
         FileHandle fh;
         ASSIGN_OR_RETURN(fh.device,
                          DeviceId::Parse(row.Column<std::string>(0)));
-        fh.handle_type = row.Column<int>(1);
+        ASSIGN_OR_RETURN(fh.handle_type, row.ColumnInRange<int>(1));
         fh.bytes = row.Column<std::vector<uint8_t>>(2);
         handle = std::move(fh);
         return absl::OkStatus();
@@ -949,7 +949,9 @@ absl::StatusOr<MatchingRows> FindMatchingRows(
     bool same =
         stored_gen == backing_gen || stored_gen == 0 || backing_gen == 0;
     if (same && !row.ColumnIsNull(4)) {
-      same = row.Column<int>(3) == handle.handle_type &&
+      // In 64 bits: a type out of an int's range is no object's, so the row
+      // does not match, and goes with the stale ones.
+      same = row.Column<int64_t>(3) == handle.handle_type &&
              row.Column<std::vector<uint8_t>>(4) == handle.bytes;
     }
     // Columns 5 and 6 are the row's birth time (NULL when unknown).

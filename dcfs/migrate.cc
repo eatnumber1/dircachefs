@@ -16,16 +16,21 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
+#include "absl/strings/string_view.h"
 #include "dcfs/device_id.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/schema.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
+#include "sqlite3.h"
 
 namespace dcfs {
 
 namespace {
+
+// The root's row (schema.sql: FUSE_ROOT_ID).
+constexpr int64_t kRootId = 1;
 
 // Views the bytes of `s` as a blob for Statement::Bind(). Several schema
 // columns that hold raw bytes (e.g. filesystems.device_id) are declared
@@ -61,9 +66,14 @@ absl::StatusOr<T> ReadCacheState(sqlite3::Connection &db, std::string_view sql,
   return value;
 }
 
+// The path `db` was opened with, empty for an in-memory one.
+std::string_view DatabaseFile(sqlite3::Connection &db) {
+  return absl::NullSafeStringView(sqlite3_db_filename(db.Get(), "main"));
+}
+
 // The schema version of an existing database: cache_state's, or 1 for a
 // v1 database (which kept it in its key/value `meta` table instead).
-absl::StatusOr<int> ExistingSchemaVersion(sqlite3::Connection &db) {
+absl::StatusOr<int64_t> ExistingSchemaVersion(sqlite3::Connection &db) {
   ASSIGN_OR_RETURN(bool has_state, TableExists(db, "cache_state"));
   if (has_state) return GetSchemaVersion(db);
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
@@ -71,7 +81,7 @@ absl::StatusOr<int> ExistingSchemaVersion(sqlite3::Connection &db) {
   ASSIGN_OR_RETURN(bool has_row, stmt->Step());
   std::string value = has_row ? stmt->Column<std::string>(0) : "";
   RETURN_IF_ERROR(stmt->Reset());
-  int version = 0;
+  int64_t version = 0;
   if (!absl::SimpleAtoi(value, &version)) {
     return FailedPreconditionErrorBuilder()
            << "Corrupt cache: meta.schema_version is not an integer: '" << value
@@ -152,11 +162,13 @@ absl::Status DropAllTables(sqlite3::Connection &db) {
 absl::Status StartFreshIfOlder(sqlite3::Connection &db,
                                const RootIdentity &root) {
   return db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(int version, ExistingSchemaVersion(db));
+    ASSIGN_OR_RETURN(int64_t version, ExistingSchemaVersion(db));
     if (version < 1 || version > kSchemaVersion) {
       return FailedPreconditionErrorBuilder()
              << "dcfs cache schema version mismatch: found " << version
-             << ", this build understands 1 through " << kSchemaVersion;
+             << ", this build understands 1 through " << kSchemaVersion
+             << "; use the dcfs that wrote it, or delete the database "
+             << DatabaseFile(db) << " to start a cold cache";
     }
     if (version == kSchemaVersion) return absl::OkStatus();
     LOG(WARNING) << "the cache is of schema version " << version
@@ -164,6 +176,19 @@ absl::Status StartFreshIfOlder(sqlite3::Connection &db,
                  << ": starting a cold cache in its place";
     RETURN_IF_ERROR(DropAllTables(db));
     return CreateSchema(db, root);
+  });
+}
+
+// Reads the values of an existing database that decide what a whole mount
+// serves, for their errors alone: a start that met one later would have
+// changed the database already (StartRun), or would mount a root that fails
+// every request.
+absl::Status CheckStoredValues(sqlite3::Connection &db) {
+  RETURN_IF_ERROR(ListHeldMounts(db).status());
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlGetGeneration));
+  RETURN_IF_ERROR(stmt->Bind(1, kRootId));
+  return stmt->ForEachRow([](sqlite3::Statement &row) {
+    return row.ColumnInRange<uint32_t>(0).status();
   });
 }
 
@@ -177,10 +202,20 @@ absl::Status ValidateExistingSchema(sqlite3::Connection &db,
            << "Corrupt cache: root inode (id 1) is missing";
   }
 
-  return absl::OkStatus();
+  return RefuseDamagedDatabase(DatabaseFile(db), CheckStoredValues(db));
 }
 
 }  // namespace
+
+absl::Status RefuseDamagedDatabase(std::string_view cache_db,
+                                   const absl::Status &status) {
+  if (!absl::IsInvalidArgument(status)) return status;
+  return FailedPreconditionErrorBuilder()
+         << "Cache database " << cache_db
+         << " is damaged, or not dcfs's: it holds a value dcfs never writes ("
+         << status << "); delete the database " << cache_db
+         << " to start a cold cache";
+}
 
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root) {
   // First a TRUNCATE checkpoint, before anything commits (these
@@ -203,10 +238,10 @@ absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root) {
   return ValidateExistingSchema(db, root);
 }
 
-absl::StatusOr<int> GetSchemaVersion(sqlite3::Connection &db) {
-  return ReadCacheState<int>(
+absl::StatusOr<int64_t> GetSchemaVersion(sqlite3::Connection &db) {
+  return ReadCacheState<int64_t>(
       db, kSqlGetSchemaVersion,
-      [](sqlite3::Statement &row) { return row.Column<int>(0); });
+      [](sqlite3::Statement &row) { return row.Column<int64_t>(0); });
 }
 
 absl::StatusOr<DeviceId> GetSourceDeviceId(sqlite3::Connection &db) {
@@ -289,7 +324,8 @@ absl::StatusOr<std::vector<uint32_t>> ListHeldMounts(sqlite3::Connection &db) {
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlListHeldMounts));
   std::vector<uint32_t> connections;
   RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
-    connections.push_back(static_cast<uint32_t>(row.Column<int64_t>(0)));
+    ASSIGN_OR_RETURN(uint32_t connection, row.ColumnInRange<uint32_t>(0));
+    connections.push_back(connection);
     return absl::OkStatus();
   }));
   return connections;
