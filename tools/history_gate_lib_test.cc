@@ -3,6 +3,8 @@
 // RemoteFailureKinds, which names why a Bazel run ended with exit 34, from the
 // lines Bazel printed on 2026-12-16, and FirstErrors, which quotes the errors
 // of a failed analysis of the tree under coverage.
+#include <sys/types.h>
+
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -946,6 +948,35 @@ TEST(ScriptEnvironment, AScriptItCannotReadIsNone) {
               std::nullopt)
         << line;
   }
+}
+
+// What the gate takes from a workspace link, and what it asks systemd for.
+TEST(OutputBaseOfLink, IsWhatPrecedesExecroot) {
+  EXPECT_EQ(OutputBaseOfLink("/c/bazel/_bazel_u/ab12/execroot/_main/bazel-out"),
+            "/c/bazel/_bazel_u/ab12");
+  EXPECT_EQ(OutputBaseOfLink("/ob/execroot/_main/execroot/x"), "/ob");
+}
+
+TEST(OutputBaseOfLink, ALinkToAnythingElseHasNone) {
+  EXPECT_EQ(OutputBaseOfLink("/home/u/elsewhere"), std::nullopt);
+  EXPECT_EQ(OutputBaseOfLink("/execroot/_main"), std::nullopt);
+  EXPECT_EQ(OutputBaseOfLink(""), std::nullopt);
+}
+
+TEST(TransientScopeArguments, StartATransientScopeOfTheProcesses) {
+  constexpr pid_t kGate = 7;
+  constexpr pid_t kServer = 11;
+  constexpr pid_t kCoverageServer = 12;
+  constexpr int kWeight = 1000;
+  std::vector<pid_t> pids = {kGate, kServer, kCoverageServer};
+  EXPECT_THAT(
+      TransientScopeArguments("dcfs-landing-7.scope", pids, kWeight),
+      ::testing::ElementsAre(
+          "--user", "--timeout=10", "call", "org.freedesktop.systemd1",
+          "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+          "StartTransientUnit", "ssa(sv)a(sa(sv))", "dcfs-landing-7.scope",
+          "fail", "2", "PIDs", "au", "3", "7", "11", "12", "CPUWeight", "t",
+          "1000", "0"));
 }
 
 }  // namespace

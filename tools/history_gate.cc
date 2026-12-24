@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/history_gate.h"
 
+#include <sys/types.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -991,6 +994,39 @@ std::string FormatLostTests(const std::vector<std::string> &lost) {
                           ? " test the gate runs at BASE no longer runs"
                           : " tests the gate runs at BASE no longer run",
                       " at TIP:\n  ", absl::StrJoin(lost, "\n  "));
+}
+
+std::optional<std::string> OutputBaseOfLink(std::string_view target) {
+  size_t at = target.find("/execroot/");
+  if (at == std::string_view::npos || at == 0) return std::nullopt;
+  return std::string(target.substr(0, at));
+}
+
+std::vector<std::string> TransientScopeArguments(std::string_view name,
+                                                 std::span<const pid_t> pids,
+                                                 int cpu_weight) {
+  // How long busctl waits for the reply: the call returns before the move is
+  // done, and a user manager that does not answer must not hold the gate.
+  std::vector<std::string> arguments = {"--user",
+                                        "--timeout=10",
+                                        "call",
+                                        "org.freedesktop.systemd1",
+                                        "/org/freedesktop/systemd1",
+                                        "org.freedesktop.systemd1.Manager",
+                                        "StartTransientUnit",
+                                        "ssa(sv)a(sa(sv))",
+                                        std::string(name),
+                                        "fail",
+                                        "2",
+                                        "PIDs",
+                                        "au",
+                                        absl::StrCat(pids.size())};
+  for (pid_t pid : pids) arguments.push_back(absl::StrCat(pid));
+  for (const std::string &word : {std::string("CPUWeight"), std::string("t"),
+                                  absl::StrCat(cpu_weight), std::string("0")}) {
+    arguments.push_back(word);
+  }
+  return arguments;
 }
 
 }  // namespace dcfs

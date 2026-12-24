@@ -112,7 +112,15 @@ class HistoryGateTest : public ::testing::Test {
       Run("ln",
           {"-s", ScriptPathFromEnv("FIXTURE"), absl::StrCat(stub_, "/", tool)});
     }
+    // The busctl the gate asks for a CPU group of its own, and the program
+    // that runs the gate with servers.
+    for (std::string_view name : {"busctl", "history_gate_run"}) {
+      Run("ln",
+          {"-s", ScriptPathFromEnv("FIXTURE"), absl::StrCat(stub_, "/", name)});
+    }
     Run("git", {"init", "-q", "-b", "main", repo_});
+    // The links of Bazel's output bases, which a lane has and git ignores.
+    Put(".git/info/exclude", "bazel-out\nbazel-coverage-out\n");
     Put("dcfs/coverage_baseline.txt", "lines 90.00\nbranches 80.00\n");
     Put("lib.py", "def value():\n    return 1\n");
     Put("lib_test.py",
@@ -184,6 +192,8 @@ class HistoryGateTest : public ::testing::Test {
     return absl::StrCat(repo_, "/", relative);
   }
 
+  std::string BusctlLog() const { return absl::StrCat(root_, "/busctl_log"); }
+
   void Put(std::string_view relative, std::string_view text) {
     ASSERT_THAT(ScriptWriteFile(Path(relative), text), IsOk());
   }
@@ -214,6 +224,11 @@ class HistoryGateTest : public ::testing::Test {
             {"TREE_LOG", log_},
             {"FIXTURE_DIR", tools_},
             {"FIXTURE_LOG", cheap_},
+            {"FIXTURE_BUSCTL_LOG", BusctlLog()},
+            // No user bus to reach, whatever busctl a test finds.
+            {"XDG_RUNTIME_DIR", root_},
+            {"DBUS_SESSION_BUS_ADDRESS",
+             absl::StrCat("unix:path=", root_, "/no_bus")},
             {"HISTORY_GATE_TOOLS", stub_}};
   }
 
@@ -4994,6 +5009,274 @@ TEST_F(FormalModelsTest, ASigintWhileTheTestsRunEndsTheGate) {
   ExpectSignalEnds("INT", kSigintExit, {formal_base_, "HEAD"},
                    Tests(absl::StrCat("//formal:m.tla=", kViewA),
                          {{"FAKE_FORMAL_HANG", "1"}}));
+}
+
+// The CPU group the gate asks systemd for (history_gate_main.cc, "the CPU
+// group of a landing"): the fake busctl logs each call and "servers" stand in
+// for the lane's Bazel servers.
+class CpuGroupTest : public HistoryGateTest {
+ protected:
+  void SetUp() override {
+    HistoryGateTest::SetUp();
+    Branch("cpu_group", base_);
+    Append("README.md", "more\n");
+    Commit("docs", kNoCoAuthor);
+    Git({"update-ref", "refs/remotes/origin/main", base_});
+  }
+
+  // A server whose output base is reached by the checkout's link `link`
+  // (empty: no link), started in `directory` (empty: the checkout), with its
+  // pid file where Bazel writes it. Returns the pid file.
+  std::string Server(std::string_view name, std::string_view link,
+                     std::string_view directory = "") {
+    std::string base = absl::StrCat(root_, "/ob_", name);
+    Run("mkdir", {"-p", absl::StrCat(base, "/server")});
+    if (!link.empty()) {
+      Run("ln",
+          {"-s", absl::StrCat(base, "/execroot/_main/", link), Path(link)});
+    }
+    std::string pid_file = absl::StrCat(base, "/server/server.pid.txt");
+    servers_.push_back(absl::StrCat(
+        directory.empty() ? repo_ : std::string(directory), "|", pid_file));
+    return pid_file;
+  }
+
+  static std::string Pid(const std::string &pid_file) {
+    return Trim(ReadOrEmpty(pid_file));
+  }
+
+  Vars ServerVars(const Vars &extra = {}) const {
+    Vars vars = {{"FIXTURE_SERVERS", absl::StrJoin(servers_, ";")}};
+    for (const auto &entry : extra) vars.push_back(entry);
+    return vars;
+  }
+
+  // The gate, run with its servers started, and what it printed.
+  Result Landing(const std::vector<std::string> &args, const Vars &extra = {},
+                 std::string_view directory = "") {
+    std::vector<std::string> run = {gate_};
+    run.insert(run.end(), args.begin(), args.end());
+    Result result = Exec(absl::StrCat(stub_, "/history_gate_run"), run,
+                         ServerVars(extra), directory);
+    EXPECT_EQ(result.code, 0) << result.out;
+    return result;
+  }
+
+  // What each call of busctl was given, after its `ppid=` word.
+  std::vector<std::string> Calls() {
+    std::vector<std::string> calls;
+    for (std::string_view line :
+         absl::StrSplit(ReadOrEmpty(BusctlLog()), '\n', absl::SkipEmpty())) {
+      calls.emplace_back(line);
+    }
+    return calls;
+  }
+
+  // The gate's pid, which the fake busctl logged as its parent.
+  static std::string GateOf(const std::string &call) {
+    std::string_view rest = call;
+    absl::ConsumePrefix(&rest, "ppid=");
+    return std::string(rest.substr(0, rest.find(' ')));
+  }
+
+  // The call that puts `pids` into the scope `scope` with `weight`.
+  static std::string Call(const std::string &gate, std::string_view scope,
+                          const std::vector<std::string> &pids, int weight) {
+    return absl::StrCat(
+        "ppid=", gate,
+        " --user --timeout=10 call org.freedesktop.systemd1 "
+        "/org/freedesktop/systemd1 org.freedesktop.systemd1.Manager "
+        "StartTransientUnit ssa(sv)a(sa(sv)) ",
+        scope, "-", gate, ".scope fail 2 PIDs au ", pids.size(), " ",
+        absl::StrJoin(pids, " "), " CPUWeight t ", weight, " 0");
+  }
+
+  std::vector<std::string> servers_;
+};
+
+TEST_F(CpuGroupTest, TheLandingMovesItselfAndBothServersAndThenThemOut) {
+  std::string out = Server("a", "bazel-out");
+  std::string coverage = Server("b", "bazel-coverage-out");
+  Result run = Landing({base_, "HEAD"});
+  EXPECT_THAT(run.out, HasSubstr("gate_exit=0"));
+  EXPECT_THAT(run.out, HasSubstr("PASSED"));
+  std::vector<std::string> calls = Calls();
+  ASSERT_EQ(calls.size(), 2u) << absl::StrJoin(calls, "\n");
+  std::string gate = GateOf(calls[0]);
+  EXPECT_NE(gate, "");
+  EXPECT_EQ(calls[0],
+            Call(gate, "dcfs-landing", {gate, Pid(out), Pid(coverage)}, 1000));
+  EXPECT_EQ(calls[1], Call(gate, "dcfs-after", {Pid(out), Pid(coverage)}, 100));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
+                           "history gate: CPU group dcfs-landing-", gate,
+                           ".scope: itself, Bazel servers: 2")));
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat("history gate: CPU group dcfs-after-",
+                                     gate, ".scope: Bazel servers: 2")));
+}
+
+// CI's modes ask for no group: CI's runners are not this machine.
+TEST_F(CpuGroupTest, CiModesMakeNoCall) {
+  Server("a", "bazel-out");
+  for (std::string_view mode : {"--pushed", "--pull-request"}) {
+    Result run = Landing({std::string(mode), base_, "HEAD"});
+    EXPECT_THAT(run.out, HasSubstr("gate_exit=0")) << mode;
+    EXPECT_THAT(run.out, Not(HasSubstr("CPU group"))) << mode;
+  }
+  EXPECT_THAT(Calls(), ::testing::IsEmpty());
+}
+
+// The gate of BASE, which the gate started hands over to, is born in the
+// group: it asks for none, and the one that made it moves the servers out.
+TEST_F(FakeBazelBuildsTest, TheGateOfBaseAsksForNoGroupOfItsOwn) {
+  Result run =
+      Exec(absl::StrCat(stub_, "/history_gate_run"), {gate_, fakebase_, "HEAD"},
+           Built({{"PATH", absl::StrCat(stub_, ":", ScriptEnv("PATH"))}}));
+  EXPECT_THAT(run.out, HasSubstr("gate_exit=0")) << run.out;
+  std::string log = ReadOrEmpty(BusctlLog());
+  EXPECT_EQ(CountLines(log, "dcfs-landing-"), 1u) << log;
+  EXPECT_EQ(CountLines(log, "dcfs-after-"), 0u) << log;
+}
+
+// The links are in the checkout's top directory, wherever the gate is started.
+TEST_F(CpuGroupTest, StartedBelowTheTopItMovesTheServersToo) {
+  std::string out = Server("a", "bazel-out");
+  Landing({base_, "HEAD"}, {}, Path("tools"));
+  std::vector<std::string> calls = Calls();
+  ASSERT_EQ(calls.size(), 2u) << absl::StrJoin(calls, "\n");
+  std::string gate = GateOf(calls[0]);
+  EXPECT_EQ(calls[0], Call(gate, "dcfs-landing", {gate, Pid(out)}, 1000));
+}
+
+TEST_F(CpuGroupTest, AServerOfAnotherCheckoutIsLeftAlone) {
+  Server("a", "bazel-out", root_);
+  Landing({base_, "HEAD"});
+  std::vector<std::string> calls = Calls();
+  ASSERT_EQ(calls.size(), 1u) << absl::StrJoin(calls, "\n");
+  EXPECT_EQ(calls[0],
+            Call(GateOf(calls[0]), "dcfs-landing", {GateOf(calls[0])}, 1000));
+}
+
+// A lane with no link, a link that names no output base, a base with no pid
+// file, one with a pid file that holds no pid, and one whose process is gone:
+// there is no server, and no error.
+TEST_F(CpuGroupTest, WithNoServerItMovesOnlyItself) {
+  Run("ln", {"-s", "/elsewhere", Path("bazel-coverage-out")});
+  Landing({base_, "HEAD"});
+  Run("rm", {Path("bazel-coverage-out")});
+  Run("mkdir", {"-p", absl::StrCat(root_, "/ob_none")});
+  Run("ln", {"-s", absl::StrCat(root_, "/ob_none/execroot/_main/bazel-out"),
+             Path("bazel-out")});
+  Landing({base_, "HEAD"});
+  std::string pid_file = absl::StrCat(root_, "/ob_none/server/server.pid.txt");
+  EXPECT_THAT(ScriptWriteFile(pid_file, "no pid\n"), IsOk());
+  Landing({base_, "HEAD"});
+  EXPECT_THAT(ScriptWriteFile(pid_file, "2147483646\n"), IsOk());
+  Landing({base_, "HEAD"});
+  std::vector<std::string> calls = Calls();
+  ASSERT_EQ(calls.size(), 4u) << absl::StrJoin(calls, "\n");
+  for (const std::string &call : calls) {
+    EXPECT_EQ(call, Call(GateOf(call), "dcfs-landing", {GateOf(call)}, 1000));
+  }
+}
+
+TEST_F(CpuGroupTest, ALandingInsideAGroupAsksForNone) {
+  Server("a", "bazel-out");
+  Result run =
+      Landing({base_, "HEAD"}, {{"HISTORY_GATE_SCOPE", "dcfs-landing-1"}});
+  EXPECT_THAT(run.out, HasSubstr("PASSED"));
+  EXPECT_THAT(Calls(), ::testing::IsEmpty());
+}
+
+// No group is a missed speed-up, never a verdict: the line says why, and the
+// gate ends as it does without.
+TEST_F(CpuGroupTest, AFailingCallIsOneLineAndChangesNoVerdict) {
+  Server("a", "bazel-out");
+  Vars fails = {{"FIXTURE_BUSCTL_FAIL", "Failed to connect to bus"}};
+  Result run = Landing({base_, "HEAD"}, fails);
+  EXPECT_THAT(run.out, HasSubstr("gate_exit=0"));
+  EXPECT_EQ(CountLines(run.out, "history gate: no CPU group of its own: "), 2u)
+      << run.out;
+  EXPECT_EQ(CountLines(run.out, "busctl exited 1: Failed to connect to bus"),
+            2u)
+      << run.out;
+  fails.emplace_back("TREE_STATUS", "3");
+  run = Landing({base_, "HEAD"}, fails);
+  EXPECT_THAT(run.out, HasSubstr("gate_exit=1"));
+  fails.back().second = "1";
+  run = Landing({base_, "HEAD"}, fails);
+  EXPECT_THAT(run.out, HasSubstr("gate_exit=2"));
+}
+
+TEST_F(CpuGroupTest, WithNoBusctlItIsOneLineToo) {
+  Run("rm", {absl::StrCat(stub_, "/busctl")});
+  Result run = Landing({base_, "HEAD"});
+  EXPECT_THAT(run.out, HasSubstr("gate_exit=0"));
+  EXPECT_EQ(CountLines(run.out, "history gate: no CPU group of its own: "), 1u)
+      << run.out;
+}
+
+// The bus is the user's, where the session's login put it, whether or not the
+// shell that started the gate says so.
+TEST_F(CpuGroupTest, TheCallKnowsTheUsersBusWhateverTheShellSays) {
+  Landing({base_, "HEAD"});
+  EXPECT_THAT(ReadOrEmpty(absl::StrCat(BusctlLog(), ".env")),
+              HasSubstr(absl::StrCat("xdg=", root_, " bus=unix:path=", root_,
+                                     "/no_bus\n")));
+  Run("rm", {BusctlLog(), absl::StrCat(BusctlLog(), ".env")});
+  Landing({base_, "HEAD"},
+          {{"XDG_RUNTIME_DIR", ""}, {"DBUS_SESSION_BUS_ADDRESS", ""}});
+  std::string env = ReadOrEmpty(absl::StrCat(BusctlLog(), ".env"));
+  EXPECT_THAT(env, HasSubstr("xdg=/run/user/"));
+  EXPECT_THAT(env, HasSubstr(" bus=unix:path=/run/user/"));
+  EXPECT_THAT(env, HasSubstr("/bus\n"));
+}
+
+// A busctl that never answers is ended with the gate, by the signal.
+TEST_F(CpuGroupTest, ASigtermWhileBusctlWaitsEndsTheGate) {
+  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
+                   {{"FIXTURE_HANG", "busctl"}});
+  EXPECT_EQ(Calls().size(), 1u);
+}
+
+// Whatever ends the gate, the servers that are still there leave the group it
+// made; one that ended is left out, and with none there is no call.
+TEST_F(CpuGroupTest, AnExitByAPassOrARefusalOrNoVerdictMovesTheServersOut) {
+  std::string out = Server("a", "bazel-out");
+  std::string coverage = Server("b", "bazel-coverage-out");
+  size_t expected = 0;
+  for (const Vars &extra :
+       {Vars{}, Vars{{"TREE_STATUS", "3"}}, Vars{{"TREE_STATUS", "1"}}}) {
+    Landing({base_, "HEAD"}, extra);
+    std::vector<std::string> calls = Calls();
+    ASSERT_EQ(calls.size(), expected + 2) << absl::StrJoin(calls, "\n");
+    EXPECT_EQ(calls[expected + 1], Call(GateOf(calls[expected]), "dcfs-after",
+                                        {Pid(out), Pid(coverage)}, 100));
+    expected += 2;
+  }
+}
+
+TEST_F(CpuGroupTest, ASigtermMovesTheServersOutToo) {
+  std::string out = Server("a", "bazel-out");
+  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
+                   ServerVars({{"FAKE_TEST_HANG", "1"}}));
+  std::vector<std::string> calls = Calls();
+  ASSERT_EQ(calls.size(), 2u) << absl::StrJoin(calls, "\n");
+  EXPECT_EQ(calls[1], Call(GateOf(calls[0]), "dcfs-after", {Pid(out)}, 100));
+}
+
+TEST_F(CpuGroupTest, AServerThatEndedIsLeftOutAndNoneLeftIsNoCall) {
+  std::string out = Server("a", "bazel-out");
+  std::string coverage = Server("b", "bazel-coverage-out");
+  Landing({base_, "HEAD"}, {{"FIXTURE_BUSCTL_KILL", out}});
+  std::vector<std::string> calls = Calls();
+  ASSERT_EQ(calls.size(), 2u) << absl::StrJoin(calls, "\n");
+  EXPECT_EQ(calls[1],
+            Call(GateOf(calls[0]), "dcfs-after", {Pid(coverage)}, 100));
+  Run("rm", {BusctlLog()});
+  servers_.erase(servers_.begin() + 1);
+  Landing({base_, "HEAD"}, {{"FIXTURE_BUSCTL_KILL", out}});
+  EXPECT_EQ(Calls().size(), 1u) << "a call was made with no server left";
 }
 
 }  // namespace

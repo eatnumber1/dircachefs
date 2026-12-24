@@ -127,6 +127,16 @@
 // (//tools:history_gate_test) sets HISTORY_GATE_TOOLS to a directory holding
 // the tools, so that no Bazel builds them.
 
+// CPU group (default mode only): so that a landing is not starved by the
+// dozen Bazel commands of this machine, the gate asks the user's systemd once
+// (`busctl`, StartTransientUnit) for a scope dcfs-landing-PID.scope, weight
+// 1000, holding itself and the lane's running Bazel servers (the output bases
+// of the links bazel-out and bazel-coverage-out, by Bazel's pid file, and only
+// a server whose working directory is the checkout). Whatever ends the gate,
+// the servers still alive then go to dcfs-after-PID.scope, weight 100. A call
+// that fails is one line, and no verdict reads it. The gate of BASE, which it
+// hands over to, is told by HISTORY_GATE_SCOPE and asks for none.
+
 // Exit status: 0 passed, 1 refused, 2 no verdict (the gate could not run).
 
 #include <fcntl.h>
@@ -182,6 +192,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/span_of.h"
+#include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "tools/analyzer_dependents.h"
@@ -282,6 +293,19 @@ constexpr char kHeadVariable[] = "HISTORY_GATE_HEAD";
 constexpr char kCheckoutVariable[] = "HISTORY_GATE_CHECKOUT";
 constexpr char kStartVariable[] = "HISTORY_GATE_T0";
 constexpr char kToolsVariable[] = "HISTORY_GATE_TOOLS";
+// Set in what the gate starts, to the name of the CPU group it made: a gate it
+// hands over to is born in that group and asks for none.
+constexpr char kScopeVariable[] = "HISTORY_GATE_SCOPE";
+// The CPU weights of the landing's group and of the one the lane's servers
+// leave it for (systemd.resource-control(5): 1 to 10000, 100 the default).
+// Both are in user@UID.service, which weighs as much as all of the sessions'
+// work together. The second is no less than the default: beside a landing of
+// another lane it leaves a server a twentieth of the machine, about what each
+// of a dozen busy lanes gets, where a tenth of it would starve the lane.
+constexpr int kLandingCpuWeight = 1000;
+constexpr int kAfterCpuWeight = 100;
+// Where Bazel writes the pid of its server, under the output base.
+constexpr char kServerPidFile[] = "/server/server.pid.txt";
 constexpr char kUsage[] =
     "usage: history_gate [--local] [--record-in REPO]"
     " [--pushed|--pull-request] BASE TIP";
@@ -461,6 +485,39 @@ std::string CoverageRunQuery(std::string_view set) {
                       "attr(tags, 'manual', $t))");
 }
 
+// The pids of the Bazel servers of the lane `checkout` (its top directory): the
+// output bases the links bazel-out and bazel-coverage-out name, by the pid
+// Bazel wrote there, and only a server whose working directory is the checkout.
+std::vector<pid_t> LaneServers(const std::string &checkout) {
+  std::vector<pid_t> servers;
+  for (std::string_view link : {"bazel-out", kCoverageLink}) {
+    absl::StatusOr<std::string> target =
+        syscalls::readlink(absl::StrCat(checkout, "/", link));
+    std::optional<std::string> base =
+        dcfs::OutputBaseOfLink(target.value_or(""));
+    if (!base) continue;
+    absl::StatusOr<std::string> text =
+        ReadFile(absl::StrCat(*base, kServerPidFile));
+    int pid = 0;
+    if (!text.ok() || !absl::SimpleAtoi(Trimmed(*text), &pid)) continue;
+    absl::StatusOr<std::string> cwd =
+        syscalls::readlink(absl::StrCat("/proc/", pid, "/cwd"));
+    if (cwd.ok() && *cwd == checkout) servers.push_back(pid);
+  }
+  return servers;
+}
+
+// What a program says on standard error, as it arrives.
+struct Said {
+  std::string text;
+  void operator()(std::string_view chunk) { text.append(chunk); }
+};
+
+// `value`, or `fallback` if it is empty.
+std::string OrDefault(std::string value, std::string_view fallback) {
+  return value.empty() ? std::string(fallback) : std::move(value);
+}
+
 class Gate {
  public:
   Gate(absl::flat_hash_map<std::string, std::string> environment,
@@ -595,6 +652,10 @@ class Gate {
   std::vector<std::string> Outputs() const;
   bool Resolve();
   bool Handover();
+  bool EnterCpuGroup();
+  void LeaveCpuGroup();
+  absl::Status StartScope(std::string_view name, std::span<const pid_t> pids,
+                          int cpu_weight);
   bool Judge();
   bool Prepare();
   bool BuildTool(std::string_view name);
@@ -742,6 +803,10 @@ class Gate {
   // What env(1) is given for each tool the gate built (ScriptEnvironment).
   absl::btree_map<std::string, std::vector<std::string>> tool_environment_;
   bool prepared_ = false;
+  // The CPU group this gate made (EnterCpuGroup), "" if it made none, and the
+  // top of the checkout whose servers it holds.
+  std::string scope_;
+  std::string lane_;
   std::vector<std::string> commits_;
   std::vector<std::string> roots_;
   std::vector<std::string> tree_flags_;
@@ -2870,6 +2935,7 @@ bool Gate::Delegate(std::vector<std::string> command,
   if (!head.empty()) environment.emplace_back(kHeadVariable, head);
   // ToolCommand runs the gate from the runfiles of its binary.
   environment.emplace_back(kCheckoutVariable, wt_);
+  if (!scope_.empty()) environment.emplace_back(kScopeVariable, scope_);
   std::string program = command.back();
   command.insert(command.end(), args.begin(), args.end());
   absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
@@ -2946,13 +3012,84 @@ bool Gate::Handover() {
   return Delegate(ToolCommand("history_gate"), args, head_);
 }
 
+// One `busctl` call: the user's systemd makes the transient scope `name` of
+// `pids` (history_gate_main.cc's header, "CPU group"). The reply comes before
+// the move is done, which is no matter. A signal that arrives meanwhile ends
+// the call (RunWatched); the caller looks for it.
+absl::Status Gate::StartScope(std::string_view name,
+                              std::span<const pid_t> pids, int cpu_weight) {
+  // With HISTORY_GATE_TOOLS the self-check's own busctl, never the real one.
+  ASSIGN_OR_RETURN(
+      std::string busctl,
+      dcfs::ResolveProgram(
+          "busctl", Env(kToolsVariable).empty() ? path_ : Env(kToolsVariable)));
+  // The user's bus is where a session's login put it, which a shell of an
+  // agent may not say.
+  std::string runtime = absl::StrCat("/run/user/", syscalls::getuid());
+  Pairs environment = {
+      {"XDG_RUNTIME_DIR", OrDefault(Env("XDG_RUNTIME_DIR"), runtime)},
+      {"DBUS_SESSION_BUS_ADDRESS",
+       OrDefault(Env("DBUS_SESSION_BUS_ADDRESS"),
+                 absl::StrCat("unix:path=", runtime, "/bus"))}};
+  std::vector<std::string> argv =
+      dcfs::TransientScopeArguments(name, pids, cpu_weight);
+  argv.insert(argv.begin(), "busctl");
+  Said said;
+  ASSIGN_OR_RETURN(dcfs::ChildResult run,
+                   dcfs::RunWatched(busctl, argv,
+                                    {.environment = environment,
+                                     .streams = dcfs::ChildStreams::kStderr,
+                                     .path = path_},
+                                    signals_, said));
+  if (run.exit_code == 0) return absl::OkStatus();
+  return dcfs::InternalErrorBuilder()
+         << "busctl exited " << run.exit_code << ": "
+         << Trimmed(said.text.substr(0, said.text.find('\n')));
+}
+
+// Only in the gate's default mode, which CI's runners have no use for, and
+// only in the gate that is started: the one it hands over to is born inside.
+// False when a signal ended the call.
+bool Gate::EnterCpuGroup() {
+  if (!mode_.empty() || !Env(kScopeVariable).empty()) return true;
+  scope_ = absl::StrCat("dcfs-landing-", syscalls::getpid(), ".scope");
+  lane_ = Trimmed(Git({"rev-parse", "--show-toplevel"}).out);
+  std::vector<pid_t> pids = {syscalls::getpid()};
+  std::vector<pid_t> servers = LaneServers(lane_);
+  pids.insert(pids.end(), servers.begin(), servers.end());
+  absl::Status moved = StartScope(scope_, pids, kLandingCpuWeight);
+  if (SignalPending()) return Interrupted();
+  Say(moved.ok()
+          ? absl::StrCat("history gate: CPU group ", scope_,
+                         ": itself, Bazel servers: ", servers.size())
+          : absl::StrCat("history gate: no CPU group of its own: ", moved));
+  return true;
+}
+
+// However the gate ends, the servers that live on (the coverage one may have
+// started meanwhile) leave for a group of the default weight, so that the
+// lane's later work does not keep the share. The landing's group ends with its
+// last process.
+void Gate::LeaveCpuGroup() {
+  if (scope_.empty()) return;
+  std::vector<pid_t> servers = LaneServers(lane_);
+  if (servers.empty()) return;
+  std::string after = absl::StrCat("dcfs-after-", syscalls::getpid(), ".scope");
+  absl::Status moved = StartScope(after, servers, kAfterCpuWeight);
+  Say(moved.ok()
+          ? absl::StrCat("history gate: CPU group ", after,
+                         ": Bazel servers: ", servers.size())
+          : absl::StrCat("history gate: no CPU group of its own: ", moved));
+}
+
 int Gate::Run(const std::vector<std::string> &args) {
   if (!absl::SimpleAtoi(Env(kStartVariable), &start_)) start_ = Realtime();
   std::string checkout = Env(kCheckoutVariable);
   if (!checkout.empty() && !syscalls::chdir(checkout).ok()) {
     Die(absl::StrCat("cannot enter ", checkout));
   } else if (Parse(args) && Resolve()) {
-    Handover();
+    if (EnterCpuGroup()) Handover();
+    LeaveCpuGroup();
   }
   return exit_;
 }

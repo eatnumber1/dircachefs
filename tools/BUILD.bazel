@@ -1622,6 +1622,7 @@ cc_binary(
         ":weakens_lines",
         "//dcfs:backing_syscalls",
         "//dcfs:span_of",
+        "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/algorithm:container",
@@ -1667,6 +1668,7 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
     ],
 )
 

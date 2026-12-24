@@ -6,8 +6,11 @@
 #ifndef DCFS_TOOLS_HISTORY_GATE_H_
 #define DCFS_TOOLS_HISTORY_GATE_H_
 
+#include <sys/types.h>
+
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -215,6 +218,18 @@ std::string FormatLostTests(const std::vector<std::string> &lost);
 // shell would read otherwise than as it stands.
 std::optional<std::vector<std::string>> ScriptEnvironment(
     std::string_view script);
+
+// The output base a workspace link of Bazel (bazel-out) points into: what
+// precedes `/execroot/` in its target. nullopt for a target without it.
+std::optional<std::string> OutputBaseOfLink(std::string_view target);
+
+// The arguments of `busctl` that ask the user's systemd for a transient scope
+// `name` holding `pids`, with the CPU weight `cpu_weight`
+// (org.freedesktop.systemd1.Manager.StartTransientUnit). The call is bounded
+// by busctl's own timeout; its result never decides a verdict.
+std::vector<std::string> TransientScopeArguments(std::string_view name,
+                                                 std::span<const pid_t> pids,
+                                                 int cpu_weight);
 
 }  // namespace dcfs
 

@@ -13,13 +13,24 @@
 //     arguments and $HISTORY_GATE_JUDGE to $FIXTURE_LOG and refuses (exit 1);
 //   term GATE ARGS...: runs the gate, sends it SIGTERM ($FIXTURE_SIGNAL: INT
 //     or HUP) once the hanging tool has written its pid, and prints how the
-//     gate ended and whether the tool is still there.
+//     gate ended and whether the tool is still there;
+//   history_gate_run GATE ARGS...: runs the gate and prints how it ended;
+//   busctl: appends `ppid=PID ARGUMENTS` to $FIXTURE_BUSCTL_LOG (and the bus
+//     it was told of to $FIXTURE_BUSCTL_LOG.env); on its first call it hangs
+//     like a tool if $FIXTURE_HANG is busctl, and kills the process whose pid
+//     is in the file $FIXTURE_BUSCTL_KILL; says $FIXTURE_BUSCTL_FAIL on
+//     standard error and exits 1 if that is set.
+// `term` and `history_gate_run` first start the "servers" $FIXTURE_SERVERS
+// names, `DIR|FILE` each, separated by `;`: a process (history_gate_serve)
+// that waits in DIR, its pid written to FILE; they are killed when the gate
+// has ended.
 
 #include <fcntl.h>
 // WEXITSTATUS and WIFSIGNALED: misc-include-cleaner attributes the POSIX
 // macros to this C header (docs/style.md, "A POSIX macro").
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
+#include <sys/poll.h>
 
 #include <span>
 // SIGTERM, SIGINT, SIGHUP and SIGKILL: misc-include-cleaner attributes them to
@@ -60,6 +71,8 @@ namespace {
 // program that could not be run (127, as a shell reports it, and 128+N for
 // a death by signal N: bash(1), "Exit Status").
 constexpr int kNoVerdict = 5;
+// The mode of the pid files of the servers: rw-r--r--.
+constexpr mode_t kFileMode = 0644;
 constexpr int kNotExecuted = 127;
 constexpr int kSignalStatusBase = 128;
 // Where `term` finds the gate in its arguments.
@@ -134,6 +147,79 @@ int DiffCoverageCheck(const Environment &environment,
   return code;
 }
 
+// Kills `pid` and returns once it has exited, so that the gate's next look
+// finds it gone.
+void KillAndWait(pid_t pid) {
+  dcfs::FileDescriptor gone = syscalls::pidfd_open(pid).value();
+  syscalls::kill(pid, SIGKILL).IgnoreError();
+  syscalls::poll(gone, POLLIN, -1).IgnoreError();
+}
+
+// The call of the fake busctl: logs it, hangs, fails or kills a "server" as
+// the environment says.
+int Busctl(const Environment &environment,
+           const std::vector<std::string> &argv) {
+  std::string log = Get(environment, "FIXTURE_BUSCTL_LOG");
+  bool first = !dcfs::ReadFileToString(log).ok();
+  Append(log,
+         absl::StrCat("ppid=", syscalls::getppid(), " ",
+                      absl::StrJoin(argv.begin() + 1, argv.end(), " "), "\n"))
+      .IgnoreError();
+  Append(log + ".env",
+         absl::StrCat("xdg=", Get(environment, "XDG_RUNTIME_DIR"), " bus=",
+                      Get(environment, "DBUS_SESSION_BUS_ADDRESS"), "\n"))
+      .IgnoreError();
+  // A first call that never answers: the gate ends it with the signal.
+  bool hang = first && Get(environment, "FIXTURE_HANG") == "busctl";
+  if (hang) return Tool("busctl", environment, argv);
+  std::string failure = Get(environment, "FIXTURE_BUSCTL_FAIL");
+  if (!failure.empty()) {
+    absl::FPrintF(stderr, "%s\n", failure);
+    return 1;
+  }
+  int pid = 0;
+  static_cast<void>(absl::SimpleAtoi(
+      absl::StripAsciiWhitespace(
+          dcfs::ReadFileToString(Get(environment, "FIXTURE_BUSCTL_KILL"))
+              .value_or("")),
+      &pid));
+  if (first && pid > 0) KillAndWait(pid);
+  return 0;
+}
+
+// Starts the servers $FIXTURE_SERVERS names and returns their pids.
+std::vector<pid_t> StartServers(const Environment &environment) {
+  std::vector<pid_t> pids;
+  std::string self = syscalls::readlink("/proc/self/exe").value();
+  std::vector<std::string> serve = {"history_gate_serve"};
+  std::vector<std::string> envp;
+  for (const auto &[name, value] : environment) {
+    envp.push_back(absl::StrCat(name, "=", value));
+  }
+  for (std::string_view entry : absl::StrSplit(
+           Get(environment, "FIXTURE_SERVERS"), ';', absl::SkipEmpty())) {
+    std::vector<std::string> parts = absl::StrSplit(entry, '|');
+    std::vector<syscalls::SpawnAction> actions = {
+        syscalls::SpawnAction::Chdir(parts[0])};
+    pid_t pid = syscalls::posix_spawn(self, actions, serve, envp).value();
+    pids.push_back(pid);
+    dcfs::FileDescriptor file =
+        syscalls::open(parts[1], O_WRONLY | O_CREAT | O_TRUNC, kFileMode)
+            .value();
+    std::string text = absl::StrCat(pid, "\n");
+    dcfs::BackingWrite(file, text.data(), text.size()).IgnoreError();
+  }
+  return pids;
+}
+
+void EndServers(const std::vector<pid_t> &pids) {
+  for (pid_t pid : pids) {
+    syscalls::kill(pid, SIGKILL).IgnoreError();
+    int status = 0;
+    syscalls::waitpid(pid, &status, 0).IgnoreError();
+  }
+}
+
 int Handover(const Environment &environment,
              const std::vector<std::string> &argv) {
   std::string log = Get(environment, "FIXTURE_LOG");
@@ -152,6 +238,7 @@ int Handover(const Environment &environment,
 absl::Status Term(const Environment &environment,
                   const std::vector<std::string> &argv) {
   std::string fifo = Get(environment, "FIXTURE_FIFO");
+  std::vector<pid_t> servers = StartServers(environment);
   ASSIGN_OR_RETURN(pid_t gate, syscalls::fork());
   if (gate == 0) {
     std::vector<std::string> args(argv.begin() + kGateArgument, argv.end());
@@ -173,11 +260,30 @@ absl::Status Term(const Environment &environment,
   RETURN_IF_ERROR(syscalls::waitpid(gate, &status, 0).status());
   bool alive = syscalls::kill(tool, 0).ok();
   if (alive) RETURN_IF_ERROR(syscalls::kill(tool, SIGKILL));
+  EndServers(servers);
   absl::FPrintF(stdout, "gate_exit=%d tool_alive=%d\n",
                 WIFSIGNALED(status) ? kSignalStatusBase + WTERMSIG(status)
                                     : WEXITSTATUS(status),
                 alive ? 1 : 0);
   return absl::OkStatus();
+}
+
+// Runs the gate (argv[1] and the arguments after it) and says how it ended.
+int RunGate(const Environment &environment,
+            const std::vector<std::string> &argv) {
+  std::vector<pid_t> servers = StartServers(environment);
+  std::vector<std::string> args(argv.begin() + 1, argv.end());
+  std::vector<std::string> envp;
+  for (const auto &[name, value] : environment) {
+    envp.push_back(absl::StrCat(name, "=", value));
+  }
+  pid_t gate = syscalls::posix_spawn(args[0], {}, args, envp).value();
+  int status = 0;
+  syscalls::waitpid(gate, &status, 0).IgnoreError();
+  EndServers(servers);
+  absl::FPrintF(stdout, "gate_exit=%d gate_signal=%d\n", WEXITSTATUS(status),
+                WTERMSIG(status));
+  return 0;
 }
 
 }  // namespace
@@ -196,6 +302,14 @@ int main(int argc, char **argv) {
   std::string_view name = full.substr(full.rfind('/') + 1);
   if (name == "check") return DiffCoverageCheck(*environment, args);
   if (name == "history_gate") return Handover(*environment, args);
+  if (name == "busctl") return Busctl(*environment, args);
+  if (name == "history_gate_run") return RunGate(*environment, args);
+  // A server: waits where it was started, for the wrapper to kill it.
+  // NOLINTBEGIN(google-readability-braces-around-statements): the closing
+  // brace of a loop that never ends is a line no profile can count.
+  if (name == "history_gate_serve")
+    while (true) syscalls::pause().IgnoreError();
+  // NOLINTEND(google-readability-braces-around-statements)
   if (name == "history_gate_fixture") {
     if (args.size() <= kGateArgument || args[1] != "term") return kNoVerdict;
     absl::Status ended = Term(*environment, args);
