@@ -3670,5 +3670,98 @@ TEST_F(MetadataCacheTest, UnknownGenerationDoesNotSplitAnInode) {
   EXPECT_NE(other.id, first.id);
 }
 
+// The dirty set's statements fail with the statement's own error, which the
+// operation that made them returns, and leave no half of a change that the
+// operation made in one transaction: each failure here is a trigger that
+// refuses the write, as a failing disk refuses a statement (the idiom of
+// ARecoveryThatCannotForgetTheCapabilityIsUndone).
+
+// A relinked object's row is made dirty, and when it cannot be, the relink
+// fails (MarkDirty's statement, and ReinstateInode's use of it); the written
+// hold that follows it is not taken.
+TEST_F(MetadataCacheTest, ARelinkThatCannotMakeItsRowDirtyFails) {
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_dirty BEFORE INSERT ON "
+                       "dirty BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  constexpr InodeId kRelinked = 777;
+  constexpr uint32_t kFuseGeneration = 7;
+  absl::Status status =
+      ReinstateInode(ctx_, kRelinked, kFuseGeneration, Handle("h777"),
+                     Stx(kRelinked, S_IFREG), 0, ReinstatedHold::kWritten);
+  EXPECT_THAT(status.ToString(), HasSubstr("refused"));
+  EXPECT_THAT(CountRows(db_, absl::StrCat("dirty WHERE inode = ", kRelinked)),
+              IsOkAndHolds(0));
+  EXPECT_THAT(CountRows(db_, "held_inodes"), IsOkAndHolds(0));
+}
+
+// A mutation that finds its rows durable raises what they need, and when
+// that cannot be written the mutation is not begun: its row keeps what it
+// needed.
+TEST_F(MetadataCacheTest, AMutationRaisesItsRowsNeedsOrFailsWithoutBeginning) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
+  ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(31));
+  InodeId both[] = {f.id, g.id};
+  ASSERT_THAT(
+      BeginMutation(
+          ctx_, both, [] { return absl::OkStatus(); }, DirtyNeeds::kChanged),
+      IsOk());
+  InodeId just_f[] = {f.id};
+  ASSERT_THAT(
+      BeginMutation(
+          ctx_, just_f, [] { return absl::OkStatus(); }, DirtyNeeds::kWritten),
+      IsOk());
+  std::string changed =
+      absl::StrCat(" AND needs = ", static_cast<int>(DirtyNeeds::kChanged));
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("dirty WHERE inode = ", f.id, changed)),
+      IsOkAndHolds(0))
+      << "raised";
+
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_raise BEFORE UPDATE ON "
+                       "dirty BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  InodeId just_g[] = {g.id};
+  absl::StatusOr<Mutation> raised = BeginMutation(
+      ctx_, just_g, [] { return absl::OkStatus(); }, DirtyNeeds::kWritten);
+  EXPECT_THAT(raised.status().ToString(), HasSubstr("refused"));
+  EXPECT_EQ(ctx_.dirty.durable.at(g.id), DirtyNeeds::kChanged);
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("dirty WHERE inode = ", g.id, changed)),
+      IsOkAndHolds(1))
+      << "kept what it needed";
+}
+
+// The start of a write makes the attributes unknown, and when that cannot
+// be written no mutation begins and no row is made dirty.
+TEST_F(MetadataCacheTest, AWriteThatCannotMakeTheAttributesUnknownFails) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
+  ASSERT_THAT(SyncClear(), IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_unknown BEFORE UPDATE ON "
+                       "inodes WHEN NEW.attrs_valid = 0 BEGIN SELECT "
+                       "RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  absl::StatusOr<Mutation> begun = BeginWrites(ctx_, f.id, SideEffectXattrs{});
+  EXPECT_THAT(begun.status().ToString(), HasSubstr("refused"));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(IsEmpty()));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f.id));
+  EXPECT_TRUE(attr.valid);
+}
+
+// A start that finds dead mounts alive makes the dead-open rows first, and
+// when the rows cannot be made the recovery fails whole: the holds it took
+// in the same transaction are not kept.
+TEST_F(MetadataCacheTest, ARecoveryThatCannotMarkTheDeadOpenRowsIsUndone) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
+  InodeId ids[] = {f.id};
+  ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_mark BEFORE UPDATE ON "
+                       "dirty BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  absl::StatusOr<int64_t> recovered = RecoverDirty(ctx_, /*dead_open=*/true);
+  EXPECT_THAT(recovered.status().ToString(), HasSubstr("refused"));
+  EXPECT_THAT(CountRows(db_, "held_inodes"), IsOkAndHolds(0));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(f.id)));
+}
+
 }  // namespace
 }  // namespace dcfs

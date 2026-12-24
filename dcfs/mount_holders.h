@@ -69,11 +69,15 @@ struct HolderSearch {
   size_t unread = 0;
 };
 
+// Where the kernel's procfs is mounted.
+inline constexpr std::string_view kProcRoot = "/proc";
+
 // The programs that hold any of the mounts of the FUSE connections
-// `connections`, as /proc shows them. The error is that /proc's list of
-// programs could not be read.
+// `connections`, as the directory `proc_root` shows them: procfs (kProcRoot),
+// or a directory of the same shape. The error is that the list of programs
+// could not be read.
 absl::StatusOr<HolderSearch> FindMountHolders(
-    std::span<const uint32_t> connections);
+    std::span<const uint32_t> connections, std::string_view proc_root);
 
 // Text for a refusal, from its second line on, none of whose lines is
 // empty: one line a program ("  PID 123 (name): an open file, its working
@@ -83,7 +87,8 @@ std::string DescribeMountHolders(const HolderSearch &search, size_t limit);
 
 // FindMountHolders and DescribeMountHolders (kMostHoldersNamed), or why
 // nobody could be looked for.
-std::string NameMountHolders(std::span<const uint32_t> connections);
+std::string NameMountHolders(std::span<const uint32_t> connections,
+                             std::string_view proc_root);
 
 }  // namespace dcfs
 

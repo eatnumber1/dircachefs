@@ -29,6 +29,7 @@
 #include "dcfs/status.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/btrfs_source_fixture.h"
 #include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
@@ -194,6 +195,8 @@ absl::StatusOr<FileHandle> WrapFromFd(const FileDescriptor &fd) {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::Field;
 
 class SubvolumeFaultTest : public BtrfsSourceTest {
  protected:
@@ -304,6 +307,25 @@ TEST_F(SubvolumeFaultTest, ThePinnedRootsHandleFailureIsReturned) {
   g_fault = Fault{.call = "FromFd"};
   EXPECT_EQ(StatusToErrno(PinBoundary(ctx_, stub).status()), EIO);
   EXPECT_EQ(g_fault.call, "");
+  EXPECT_THAT(PinBoundary(ctx_, stub), IsOk()) << "once the fault is spent";
+}
+
+// A pin asks which subvolume a stub's name holds. When that cannot be read
+// the failure comes back as it is, and the name is not marked unknown: a
+// failure to read is no evidence that the subvolume has moved (as for the
+// decode above). The same pin made once the fault is spent succeeds.
+TEST_F(SubvolumeFaultTest,
+       APinThatCannotIdentifyItsSubvolumeReturnsTheFailure) {
+  ASSERT_OK_AND_ASSIGN(InodeId id,
+                       SetRefused(ctx_, kRootInode, "boundary",
+                                  StatPath(Path("boundary")), Boundary()));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow stub, GetSubvolume(ctx_, id));
+  g_fault = Fault{.call = "GetSubvolumeInfo"};
+  EXPECT_EQ(StatusToErrno(PinBoundary(ctx_, stub).status()), EIO);
+  EXPECT_EQ(g_fault.call, "");
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "boundary"),
+              IsOkAndHolds(Field("kind", &LookupResult::kind,
+                                 LookupResult::Kind::kRefused)));
   EXPECT_THAT(PinBoundary(ctx_, stub), IsOk()) << "once the fault is spent";
 }
 

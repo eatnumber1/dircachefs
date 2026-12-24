@@ -16,6 +16,7 @@
 //dcfs:fusectl_test_bin
 # F3058: the refused start lists the programs that keep a dead mount: openat and getdents64 of /proc, statx of /proc/PID/fd, cwd and root
 //dcfs:mount_holders
+//dcfs:mount_holders_test_bin
 # main's (row F3038): makes and opens a block special file in a tmpfs of its own, to ask about the mount's superblock at the stop
 //dcfs:superblock_probe
 //dcfs:superblock_probe_test_bin

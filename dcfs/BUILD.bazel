@@ -938,6 +938,7 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=sqlite3_bind_int64",
       "-Wl,--wrap=sqlite3_prepare_v3",
       "-Wl,--wrap=sqlite3_step",
+      "-Wl,--wrap=_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE",
     ],
     deps = [
       ":span_of",
@@ -3003,15 +3004,31 @@ cc_library(
     ],
 )
 
-cc_test(
+# MountHolders over a directory of the shape of /proc (processes that ended,
+# files that cannot be read) and when its listing fails, failed on demand by
+# the mangled name of BackingGetdents64.
+wrapped_qemu_cc_test(
     name = "mount_holders_test",
+    wrappers = "suite",
     size = "small",
-    timeout = "short",
     srcs = ["mount_holders_test.cc"],
+    linkopts = ["-Wl,--wrap=" + symbol for symbol in [
+      "_ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm",
+    ]],
     deps = [
-        ":mount_holders",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
+      ":backing_syscalls",
+      ":mount_holders",
+      ":status",
+      ":syscalls",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
+      "//dcfs/testonly:wrapper_calls",
+      "@absl//absl/base:nullability",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
     ],
 )
 
@@ -3745,6 +3762,7 @@ wrapped_qemu_cc_test(
       ":subvolume",
       ":syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:backing_fixture",
       "//dcfs/testonly:btrfs_source_fixture",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",

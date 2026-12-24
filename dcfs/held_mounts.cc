@@ -112,7 +112,7 @@ absl::Status RefuseColdStartOverLiveMount(sqlite3::Connection &db,
          << ", then mount again. If that connection is another filesystem's by "
             "now, delete the database "
          << cache_db << " instead\n"
-         << NameMountHolders(Numbers(live));
+         << NameMountHolders(Numbers(live), kProcRoot);
 }
 
 }  // namespace dcfs

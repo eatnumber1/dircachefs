@@ -66,6 +66,7 @@
 #include "dcfs/credentials.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -201,6 +202,9 @@ struct FaultState {
   int sqlite_repeats = 1;
   int sqlite_calls = 0;
   int sqlite_fail_at = 0;
+
+  // BackingFstat: if nonzero, every call fails with this errno.
+  int fstat_errno = 0;
 };
 
 FaultState &GetFaultState() {
@@ -526,6 +530,27 @@ int __wrap_capset(cap_user_header_t header, cap_user_data_t data) {
 }  // extern "C"
 
 namespace dcfs {
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
+// they must be external
+absl::StatusOr<struct stat> RealFstat(const FileDescriptor &) asm(
+    "__real__ZN4dcfs12BackingFstatERKNS_14FileDescriptorE");
+absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) asm(
+    "__wrap__ZN4dcfs12BackingFstatERKNS_14FileDescriptorE");
+absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) {
+  if (int error = GetFaultState().fstat_errno; error != 0) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return ErrnoToStatus(error, "fstat (failed by the test)");
+  }
+  return RealFstat(fd);
+}
+// NOLINTEND(misc-use-internal-linkage)
+
 namespace {
 
 class BackingFaultTest : public ::testing::Test {
@@ -677,6 +702,43 @@ TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
                        ::testing::AllOf(
                            ::testing::HasSubstr("PATH_MAX"),
                            ::testing::Not(::testing::HasSubstr("0 bytes")))));
+}
+
+// An unappended write to an append-only file lands as an append when its
+// offset is the end of the file (WriteAt); where the size cannot be read
+// the refusal stands, as it does for any other offset: the write is not
+// made, and the caller gets the EPERM the file's flag gives, not the
+// failure of the read that was only to decide.
+TEST_F(BackingFaultTest, AnUnappendedWriteWhoseSizeCannotBeReadIsRefused) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor appending,
+      BackingOpenat(tmpdir_fd_, "test_file", O_WRONLY | O_APPEND));
+  Credentials caller{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+  constexpr std::string_view kText = "xy";
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(file_fd_, &flags), IsOk());
+  int append_only = flags | FS_APPEND_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(file_fd_, &append_only), IsOk());
+
+  GetFaultState().fstat_errno = EIO;
+  absl::StatusOr<size_t> refused =
+      WriteFile(caller, appending, kText, 0, FileIo::kBuffered);
+  GetFaultState().fstat_errno = 0;
+  EXPECT_EQ(StatusToErrno(refused.status()), EPERM);
+  absl::StatusOr<struct stat> after_refusal = BackingFstat(file_fd_);
+  // The control: the same write, its size readable, is the append it is.
+  absl::StatusOr<size_t> appended =
+      WriteFile(caller, appending, kText, 0, FileIo::kBuffered);
+  absl::StatusOr<struct stat> after_append = BackingFstat(file_fd_);
+
+  // The file is the fixture's, shared by the tests: left as it was found.
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(file_fd_, &flags), IsOk());
+  ASSERT_THAT(BackingFtruncate(file_fd_, 0), IsOk());
+  ASSERT_THAT(after_refusal, IsOk());
+  EXPECT_EQ(after_refusal->st_size, 0);
+  EXPECT_THAT(appended, IsOkAndHolds(kText.size()));
+  ASSERT_THAT(after_append, IsOk());
+  EXPECT_EQ(after_append->st_size, static_cast<off_t>(kText.size()));
 }
 
 // A backing call that keeps CAP_FSETID reads the thread's capabilities

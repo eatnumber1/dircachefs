@@ -59,8 +59,10 @@ absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view path) {
 
 // Whether a failed read says only that the program ended meanwhile.
 bool Vanished(const absl::Status &status) {
-  int error = StatusToErrno(status);
-  return error == ENOENT || error == ESRCH;
+  // ESRCH: a read of /proc/PID/maps whose process ended after the open
+  // (fs/proc/task_mmu.c:m_start).
+  constexpr std::array<int, 2> kEnded = {ENOENT, ESRCH};
+  return absl::c_linear_search(kEnded, StatusToErrno(status));
 }
 
 // Whether the path `link` (a magic link of /proc) names a file on the device
@@ -79,17 +81,24 @@ absl::StatusOr<bool> LinkIsOn(std::string_view link, uint32_t connection) {
   return stx.stx_dev_major == 0 && stx.stx_dev_minor == connection;
 }
 
-// Whether some process descriptor of `base`/fd is on 0:`connection`.
+// Whether some process descriptor of `base`/fd is on 0:`connection`. A
+// descriptor that fails (and has not ended) does not stop the walk: a later
+// one may be on the connection. If none is, the failure is the walk's: the
+// first one.
 absl::StatusOr<bool> AnyFdIsOn(std::string_view base, uint32_t connection) {
   ASSIGN_OR_RETURN(std::vector<std::string> fds,
                    NamesIn(absl::StrCat(base, "/fd")));
+  absl::Status failed = absl::OkStatus();
   for (const std::string &fd : fds) {
     absl::StatusOr<bool> on =
         LinkIsOn(absl::StrCat(base, "/fd/", fd), connection);
+    if (on.ok() && *on) return true;
     // A descriptor closed since the listing is no failure.
-    if (!on.ok() && Vanished(on.status())) continue;
-    if (!on.ok() || *on) return on;
+    if (!on.ok() && !Vanished(on.status()) && failed.ok()) {
+      failed = on.status();
+    }
   }
+  RETURN_IF_ERROR(failed);
   return false;
 }
 
@@ -114,7 +123,7 @@ absl::StatusOr<bool> MountNamespaceHas(const std::string &base,
                                        uint32_t connection) {
   absl::StatusOr<bool> has =
       AnyLineIs(base + "/mountinfo", MountinfoLineIs, connection);
-  if (!has.ok() && StatusToErrno(has.status()) == EINVAL) return false;
+  if (!has.ok() && StatusToErrno(has.status()) == EINVAL) has = false;
   return has;
 }
 
@@ -151,42 +160,50 @@ std::vector<Probe> ProbesOf(const std::string &base) {
 
 // What process `pid` holds of `connections`; `unread` counts the reads that
 // failed.
-MountHolder Inspect(pid_t pid, std::span<const uint32_t> connections,
-                    size_t &unread) {
-  MountHolder holder = {.pid = pid};
-  for (const Probe &probe : ProbesOf(absl::StrCat("/proc/", pid))) {
+MountHolder Inspect(std::string_view proc_root, pid_t pid,
+                    std::span<const uint32_t> connections, size_t &unread) {
+  MountHolder holder;
+  holder.pid = pid;
+  for (const Probe &probe : ProbesOf(absl::StrCat(proc_root, "/", pid))) {
+    bool found = false;
+    bool failed = false;
     for (uint32_t connection : connections) {
       absl::StatusOr<bool> holds = probe.look(connection);
-      if (!holds.ok() && !Vanished(holds.status())) ++unread;
-      if (holds.ok() && *holds) {
-        holder.holds.push_back(probe.holding);
+      if (!holds.ok()) {
+        // The next connection may be the one it holds: ask on. A program
+        // that ended is no failed read.
+        failed = failed || !Vanished(holds.status());
+        continue;
+      }
+      if (*holds) {
+        found = true;
         break;
       }
+    }
+    if (found) {
+      holder.holds.push_back(probe.holding);
+    } else if (failed) {
+      // A hold that was found is no missing program; one that could not be
+      // looked for is counted once, whichever connections it failed for.
+      ++unread;
     }
   }
   return holder;
 }
 
-std::string_view Phrase(Holding holding) {
-  switch (holding) {
-    case Holding::kOpenFile:
-      return "an open file";
-    case Holding::kMapping:
-      return "a mapping";
-    case Holding::kWorkingDirectory:
-      return "its working directory";
-    case Holding::kRootDirectory:
-      return "its root directory";
-    case Holding::kMountNamespace:
-      return "its mount namespace";
-  }
-  return "";
-}
+// What a program holds, by the enumerators of Holding in their order.
+constexpr std::array<std::string_view, 5> kPhrases = {
+    "an open file", "a mapping", "its working directory", "its root directory",
+    "its mount namespace"};
+static_assert(static_cast<size_t>(Holding::kMountNamespace) + 1 ==
+              kPhrases.size());
 
 std::string Line(const MountHolder &holder) {
   std::vector<std::string_view> phrases;
   phrases.reserve(holder.holds.size());
-  for (Holding holding : holder.holds) phrases.push_back(Phrase(holding));
+  for (Holding holding : holder.holds) {
+    phrases.push_back(kPhrases[static_cast<size_t>(holding)]);
+  }
   // The name is chosen by the program: never raw in a message.
   return absl::StrCat("\n  PID ", holder.pid, " (", EscapeBytes(holder.name),
                       "): ", absl::StrJoin(phrases, ", "));
@@ -219,8 +236,8 @@ bool MountinfoLineIs(std::string_view line, uint32_t connection) {
 }
 
 absl::StatusOr<HolderSearch> FindMountHolders(
-    std::span<const uint32_t> connections) {
-  ASSIGN_OR_RETURN(std::vector<std::string> names, NamesIn("/proc"));
+    std::span<const uint32_t> connections, std::string_view proc_root) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names, NamesIn(proc_root));
   std::vector<pid_t> pids;
   for (const std::string &name : names) {
     pid_t pid = 0;
@@ -229,11 +246,11 @@ absl::StatusOr<HolderSearch> FindMountHolders(
   absl::c_sort(pids);
   HolderSearch search;
   for (pid_t pid : pids) {
-    MountHolder holder = Inspect(pid, connections, search.unread);
+    MountHolder holder = Inspect(proc_root, pid, connections, search.unread);
     if (holder.holds.empty()) continue;
     // A name that cannot be read is still a program that holds the mount.
     absl::StatusOr<std::string> comm =
-        ReadProcFile(absl::StrCat("/proc/", pid, "/comm"));
+        ReadProcFile(absl::StrCat(proc_root, "/", pid, "/comm"));
     holder.name =
         comm.ok() ? std::string(absl::StripAsciiWhitespace(*comm)) : "?";
     search.holders.push_back(std::move(holder));
@@ -266,8 +283,10 @@ std::string DescribeMountHolders(const HolderSearch &search, size_t limit) {
   return text;
 }
 
-std::string NameMountHolders(std::span<const uint32_t> connections) {
-  absl::StatusOr<HolderSearch> search = FindMountHolders(connections);
+std::string NameMountHolders(std::span<const uint32_t> connections,
+                             std::string_view proc_root) {
+  absl::StatusOr<HolderSearch> search =
+      FindMountHolders(connections, proc_root);
   if (!search.ok()) {
     return absl::StrCat("Which programs keep it could not be looked up: ",
                         search.status());
