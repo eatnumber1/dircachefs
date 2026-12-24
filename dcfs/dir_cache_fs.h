@@ -1302,19 +1302,19 @@ class DirCacheFS : private Bookkeeping {
   // period and an expiry of zero, RunDueSyncPoint runs none again until a row
   // is added.
   std::optional<uint64_t> failed_at_seq_;
-  // The sync point under way, if any; whether it syncs any object, not the
-  // cache alone; and Context::dirty.seq when it began.
+  // The sync point under way, if it syncs any object and not the cache alone;
+  // and Context::dirty.seq when the last began.
   std::optional<SyncPoint> sync_point_;
   // The sync timer, if the daemon has given one: when it is set for, by
-  // Context::clock; and whether it has come since the last point began.
+  // Context::clock, or never; and whether it has come since the last point
+  // began.
   absl::AnyInvocable<void(absl::Duration after)> set_timer_;
-  std::optional<absl::Time> timer_due_ = std::nullopt;
+  absl::Time timer_due_ = absl::InfiniteFuture();
   bool timer_came_ = false;
   // One that has committed and waits for a proof (SyncPoint::AwaitsProof).
   std::optional<SyncPoint> unproved_;
   // sync_point_ was that one, and goes on.
   bool point_was_proved_ = false;
-  bool point_syncs_ = false;
   uint64_t point_began_at_seq_ = 0;
   // When a request last reached the backing filesystem; InfinitePast before
   // the first (the start's own reads are not requests).

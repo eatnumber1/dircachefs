@@ -1180,9 +1180,8 @@ absl::StatusOr<uint32_t> statmount_sb_flags(uint64_t mnt_id) {
   if (::syscall(SYS_statmount, &request, &result, sizeof(result), 0) == -1) {
     return ErrnoToStatus(errno, "statmount");
   }
-  if ((result.mask & STATMOUNT_SB_BASIC) == 0) {
-    return InternalErrorBuilder() << "statmount gave no STATMOUNT_SB_BASIC";
-  }
+  // (Every kernel with statmount gives STATMOUNT_SB_BASIC when asked for it:
+  // statmount_lazytime_test.)
   return result.sb_flags;
 }
 

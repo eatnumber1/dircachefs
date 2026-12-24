@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -64,39 +65,9 @@ absl::StatusOr<bool> SyncPoint::LookOn(Context &ctx) {
   return true;
 }
 
-SyncPoint::Part SyncPoint::NextPart(SyncScheme scheme) const {
-  switch (part_) {
-    case Part::kStart:
-      return scheme == SyncScheme::kOneCommit ||
-                     scheme == SyncScheme::kOneCommitProvedLater
-                 ? Part::kWriteOut
-                 : Part::kChangedDirectories;
-    case Part::kChangedDirectories:
-      return new_objects_ ? Part::kNewObjects : Part::kOthers;
-    case Part::kNewObjects:
-      return Part::kOthers;
-    case Part::kWriteOut:
-      // With nothing due, no commit: it would write what other programs have
-      // changed.
-      return due_ ? Part::kCommit : Part::kEnd;
-    case Part::kCommit:
-      return scheme == SyncScheme::kOneCommit ? Part::kWrittenFiles
-                                              : Part::kProof;
-    case Part::kWrittenFiles:
-      return Part::kVerdict;
-    case Part::kVerdict:
-    case Part::kProof:
-      return Part::kCommitted;
-    case Part::kOthers:
-    case Part::kCommitted:
-    case Part::kEnd:
-      return Part::kEnd;
-  }
-}
-
-SyncPoint::Looked SyncPoint::GoOn(const Context &ctx) {
+SyncPoint::Looked SyncPoint::GoTo(Part next) {
   after_ = 0;
-  part_ = NextPart(ctx.filesystem.sync_scheme);
+  part_ = next;
   return part_ == Part::kEnd ? Looked::kNothingLeft : Looked::kPassedOne;
 }
 
@@ -106,13 +77,43 @@ SyncPoint::Looked SyncPoint::Pass(const DirtyRow &row) {
 }
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
+  absl::StatusOr<Looked> found = Looked::kNothingLeft;
+  Part next = Part::kEnd;
   switch (part_) {
-    case Part::kStart:
+    case Part::kStart: {
       began_ = BeginObjectSync(ctx);
       walked_from_ = began_;
       changes_ = ctx.dirty.changes;
       times_held_back_ = LookForHeldTimes(ctx);
-      return GoOn(ctx);
+      SyncScheme scheme = ctx.filesystem.sync_scheme;
+      next = scheme == SyncScheme::kOneCommit ||
+                     scheme == SyncScheme::kOneCommitProvedLater
+                 ? Part::kWriteOut
+                 : Part::kChangedDirectories;
+      break;
+    }
+    case Part::kChangedDirectories:
+      found = Walk(ctx, most, DirtyKind::kChangedDirectories,
+                   &SyncPoint::LookAtDirectory);
+      next = new_objects_ ? Part::kNewObjects : Part::kOthers;
+      break;
+    case Part::kNewObjects:
+      found = Walk(ctx, most, DirtyKind::kDirectories,
+                   &SyncPoint::LookAtDirectory);
+      next = Part::kOthers;
+      break;
+    case Part::kOthers:
+      found = Walk(ctx, most, DirtyKind::kOthers, &SyncPoint::LookAtOther);
+      break;
+    case Part::kWriteOut:
+      found = Walk(
+          ctx, most,
+          due_ && !times_held_back_ ? DirtyKind::kWritten : DirtyKind::kAll,
+          &SyncPoint::WriteOut);
+      // With nothing due, no commit: it would write what other programs have
+      // changed.
+      if (due_) next = Part::kCommit;
+      break;
     case Part::kCommit:
       // Everything there is now is in this commit, or an earlier one.
       began_ = BeginObjectSync(ctx);
@@ -120,24 +121,36 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
       committed_at_ = BeginFill(ctx);
       // Whatever it waited for, this commit covers too.
       unproved_ = nullptr;
-      GoOn(ctx);
+      GoTo(ctx.filesystem.sync_scheme == SyncScheme::kOneCommit
+               ? Part::kWrittenFiles
+               : Part::kProof);
       return Looked::kSynced;
+    case Part::kWrittenFiles:
+      found = Walk(ctx, most, DirtyKind::kWritten, &SyncPoint::SyncWritten);
+      next = Part::kVerdict;
+      break;
     case Part::kVerdict:
       RETURN_IF_ERROR(FilesystemHasNotFailed(ctx));
-      GoOn(ctx);
+      GoTo(Part::kCommitted);
       return Looked::kSynced;
     case Part::kProof:
-      return Proved(ctx) ? GoOn(ctx) : Looked::kNothingLeft;
-    case Part::kEnd:
-      return Looked::kNothingLeft;
-    case Part::kChangedDirectories:
-    case Part::kNewObjects:
-    case Part::kOthers:
-    case Part::kWriteOut:
-    case Part::kWrittenFiles:
+      if (!Proved(ctx)) return Looked::kNothingLeft;
+      next = Part::kCommitted;
+      break;
     case Part::kCommitted:
+      found = Walk(ctx, most, DirtyKind::kAll, &SyncPoint::LookAtCommitted);
+      break;
+    case Part::kEnd:
       break;
   }
+  // The part goes on, or it has come to its end.
+  if (!found.ok() || *found != Looked::kNothingLeft) return found;
+  return GoTo(next);
+}
+
+absl::StatusOr<SyncPoint::Looked> SyncPoint::Walk(Context &ctx, int most,
+                                                  DirtyKind kind,
+                                                  LookAtRow look) {
   ASSIGN_OR_RETURN(DirtyStretch stretch, StretchPast(ctx, after_, most));
   if (part_ == Part::kChangedDirectories && !new_objects_) {
     ASSIGN_OR_RETURN(new_objects_, HasNewObject(ctx, stretch));
@@ -145,61 +158,20 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
   if (part_ == Part::kNewObjects) {
     RETURN_IF_ERROR(ClearNewObjects(ctx, stretch));
   }
-  ASSIGN_OR_RETURN(std::vector<DirtyRow> rows,
-                   NextDirty(ctx, stretch, KindOfPart()));
+  ASSIGN_OR_RETURN(std::vector<DirtyRow> rows, NextDirty(ctx, stretch, kind));
   for (const DirtyRow &row : rows) {
-    ASSIGN_OR_RETURN(Looked found, LookAt(ctx, row));
+    ASSIGN_OR_RETURN(Looked found, std::invoke(look, this, ctx, row));
     if (found == Looked::kSynced || asked_backing_) return found;
   }
-  if (stretch.is_the_rest) return GoOn(ctx);
+  if (stretch.is_the_rest) return Looked::kNothingLeft;
   after_ = stretch.last;
   return Looked::kPassedOne;
 }
 
-DirtyKind SyncPoint::KindOfPart() const {
-  switch (part_) {
-    case Part::kChangedDirectories:
-      return DirtyKind::kChangedDirectories;
-    case Part::kNewObjects:
-      return DirtyKind::kDirectories;
-    case Part::kOthers:
-      return DirtyKind::kOthers;
-    case Part::kWriteOut:
-      return due_ && !times_held_back_ ? DirtyKind::kWritten : DirtyKind::kAll;
-    case Part::kWrittenFiles:
-      return DirtyKind::kWritten;
-    case Part::kCommitted:
-    case Part::kStart:
-    case Part::kCommit:
-    case Part::kVerdict:
-    case Part::kProof:
-    case Part::kEnd:
-      return DirtyKind::kAll;
-  }
-}
-
-absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAt(Context &ctx,
-                                                    const DirtyRow &row) {
-  switch (part_) {
-    case Part::kChangedDirectories:
-    case Part::kNewObjects:
-      return LookAtDirectory(ctx, row);
-    case Part::kOthers:
-      return LookAtOther(ctx, row);
-    case Part::kWriteOut:
-      return WriteOut(ctx, row);
-    case Part::kWrittenFiles:
-      return SyncWritten(ctx, row);
-    case Part::kCommitted:
-      if (Committed(ctx, row)) covered_.push_back(row.id);
-      return Pass(row);
-    case Part::kStart:
-    case Part::kCommit:
-    case Part::kVerdict:
-    case Part::kProof:
-    case Part::kEnd:
-      return Pass(row);
-  }
+absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtCommitted(
+    Context &ctx, const DirtyRow &row) {
+  if (Committed(ctx, row)) covered_.push_back(row.id);
+  return Pass(row);
 }
 
 bool SyncPoint::Due(const DirtyRow &row) const {
@@ -227,30 +199,32 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtDirectory(
   if (!cleared) failed_.insert(turn->id);
   // A directory above it went first: it is looked at again after.
   if (turn->id != row.id) return Looked::kSynced;
-  directory_left_ = directory_left_ || (!cleared && OldChange(row));
+  if (!cleared) directory_left_ = true;
   after_ = row.id;
   return Looked::kSynced;
 }
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtOther(Context &ctx,
                                                          const DirtyRow &row) {
-  bool can = Due(row) && !IsKept(ctx, row.id);
-  // (A mode of 0: a row that outlived its inode.)
-  if (can && row.mode != 0) {
-    can = S_ISREG(row.mode);
-    if (can) {
-      ASSIGN_OR_RETURN(can, FileNameDurable(ctx, row.id));
-    }
+  if (!Due(row) || IsKept(ctx, row.id)) return Pass(row);
+  if (row.mode == 0) {
+    // A row that outlived its inode stands for nothing: the cache holds nothing
+    // about it, and its names were its directories' rows'.
+    covered_.push_back(row.id);
+    Pass(row);
+    return Looked::kSynced;
   }
-  if (!can) return Pass(row);
-  after_ = row.id;
+  if (!S_ISREG(row.mode)) return Pass(row);
+  ASSIGN_OR_RETURN(bool named, FileNameDurable(ctx, row.id));
+  Pass(row);
+  if (!named) return Looked::kPassedOne;
   RETURN_IF_ERROR(Sync(ctx, row).status());
   return Looked::kSynced;
 }
 
 bool SyncPoint::NeedsOwnFsync(const DirtyRow &row) const {
-  return row.needs == DirtyNeeds::kWritten ||
-         (times_held_back_ && S_ISREG(row.mode));
+  return S_ISREG(row.mode) &&
+         (row.needs == DirtyNeeds::kWritten || times_held_back_);
 }
 
 void SyncPoint::NoteLeft(const DirtyRow &row) {
@@ -290,7 +264,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::WriteOut(Context &ctx,
   due_ = due_ || due;
   if (!due && !IsKept(ctx, row.id)) NoteLeft(row);
   if (!NeedsOwnFsync(row)) return Pass(row);
-  if (!due || !S_ISREG(row.mode)) {
+  if (!due) {
     failed_.insert(row.id);
     return Pass(row);
   }
@@ -315,7 +289,7 @@ absl::StatusOr<bool> SyncPoint::WriteData(Context &ctx, const DirtyRow &row) {
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
                                                          const DirtyRow &row) {
-  if (!Committed(ctx, row) || !S_ISREG(row.mode)) {
+  if (!Committed(ctx, row)) {
     // Not fsynced, whatever becomes of what kept it from that meanwhile.
     failed_.insert(row.id);
     return Pass(row);
@@ -338,9 +312,9 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
 }
 
 bool SyncPoint::Committed(const Context &ctx, const DirtyRow &row) const {
-  return row.needs != DirtyNeeds::kFailed && row.seq <= began_.seq &&
-         !IsKept(ctx, row.id) && !failed_.contains(row.id) &&
-         CanFill(ctx, began_.fills, row.id);
+  // (A walk of one commit meets no failed row: DirtyKind.)
+  return row.seq <= began_.seq && !IsKept(ctx, row.id) &&
+         !failed_.contains(row.id) && CanFill(ctx, began_.fills, row.id);
 }
 
 absl::Status SyncPoint::ClearNewObjects(Context &ctx,
@@ -409,17 +383,16 @@ absl::StatusOr<std::optional<DirtyRow>> SyncPoint::TopDirty(
   while (top.id != kRootInode) {
     absl::StatusOr<InodeId> above = Above(ctx, top.id);
     if (!above.ok()) {
-      // (Gone: ParentOf has forgotten it, as in FsyncAndClear.)
-      if (StatusToErrno(above.status()) != ESTALE) {
-        NoteFailure(top.id, above.status());
-      }
+      // (Never because it is gone: only a name could tell, and it has none.)
+      NoteFailure(top.id, above.status());
       return std::nullopt;
     }
     ASSIGN_OR_RETURN(uint64_t since, DirtySince(ctx, *above));
     if (NameDurable(ctx, top.id, since)) break;
-    // Not old enough yet, or moved during the point; or failed already.
-    if (since > old_.mutation || since > began_.seq ||
-        failed_.contains(*above) || !climbed.insert(*above).second) {
+    // Not old enough yet, as is any change since the point began; or failed
+    // already.
+    if (since > old_.mutation || failed_.contains(*above) ||
+        !climbed.insert(*above).second) {
       return std::nullopt;
     }
     top = {.id = *above, .mode = S_IFDIR, .seq = since};
@@ -428,14 +401,6 @@ absl::StatusOr<std::optional<DirtyRow>> SyncPoint::TopDirty(
 }
 
 absl::StatusOr<bool> SyncPoint::Sync(Context &ctx, const DirtyRow &object) {
-  // A row that outlived its inode stands for nothing: the cache holds nothing
-  // about it, and its names were its directories' rows'.
-  if (object.mode == 0) {
-    ASSIGN_OR_RETURN(bool cleared,
-                     ClearSynced(ctx, BeginObjectSync(ctx), object.id));
-    if (cleared) ++cleared_;
-    return cleared;
-  }
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
   return scope.Finish(FsyncAndClear(ctx, object));

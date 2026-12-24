@@ -1337,6 +1337,20 @@ TEST(SyscallsTimerfdTest, ItComesOnce) {
   EXPECT_THAT(syscalls::poll(timer, POLLIN, 0), IsOkAndHolds(0));
 }
 
+// None is made past the limit of descriptors, and nothing else is set.
+TEST(SyscallsTimerfdTest, AFailedCallSaysSo) {
+  ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE,
+                                  {.rlim_cur = 1, .rlim_max = saved.rlim_max}),
+              IsOk());
+  absl::StatusOr<FileDescriptor> none = syscalls::timerfd_create();
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved), IsOk());
+  EXPECT_EQ(StatusToErrno(none.status()), EMFILE);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor other, syscalls::eventfd(0));
+  EXPECT_EQ(StatusToErrno(syscalls::timerfd_settime(other, absl::Seconds(1))),
+            EINVAL);
+}
+
 // The page size is the kernel's, which it passes every process in its
 // auxiliary vector (getauxval(3), AT_PAGESZ).
 TEST(SyscallsPageSizeTest, IsTheKernelsPageSize) {

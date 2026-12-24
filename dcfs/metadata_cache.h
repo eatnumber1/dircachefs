@@ -1002,9 +1002,9 @@ absl::Status RecountDirty(Context &ctx);
 absl::Status RecountUntried(Context &ctx, const DirtyBounds &tried);
 // Rows have gone: what drove a point does still, if any row is left.
 absl::Status RecountCleared(Context &ctx);
-// When the sync timer is to come for the oldest rows that drive a point, if any
-// do; as for ones made `now` if none knows their age.
-std::optional<absl::Time> SyncTimerDue(Context &ctx, absl::Time now);
+// When the sync timer is to come for the oldest rows that drive a point, as for
+// ones made `now` if none knows their age; InfiniteFuture if no row does.
+absl::Time SyncTimerDue(Context &ctx, absl::Time now);
 
 // What a sync point of fsyncs asks of the dirty table (SyncPoint, in
 // dcfs/sync_point.h), a row at a time, so that it never holds the dirty set

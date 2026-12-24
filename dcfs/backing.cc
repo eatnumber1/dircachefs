@@ -3942,15 +3942,10 @@ absl::Status RootAnswers(Context &ctx, const FileDescriptor &root) {
 absl::Status CheckStillRunning(Context &ctx) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
   RETURN_IF_ERROR(NotGoneReadOnly(ctx, *fd));
-  switch (ctx.filesystem.sync_scheme) {
-    case SyncScheme::kEachObject:
-      return absl::OkStatus();
-    case SyncScheme::kEachObjectAndAsk:
-      return RootAnswers(ctx, *fd);
-    case SyncScheme::kOneCommit:
-    case SyncScheme::kOneCommitProvedLater:
-      return absl::OkStatus();
+  if (ctx.filesystem.sync_scheme != SyncScheme::kEachObjectAndAsk) {
+    return absl::OkStatus();
   }
+  return RootAnswers(ctx, *fd);
 }
 
 absl::Status CommitAll(Context &ctx) {

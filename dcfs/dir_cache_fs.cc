@@ -1813,7 +1813,6 @@ bool DirCacheFS::GoOnWithSyncPoint(absl::Time now) {
   if (!sync_point_.has_value() && unproved_.has_value() &&
       unproved_->Proved(ctx_)) {
     sync_point_ = std::exchange(unproved_, std::nullopt);
-    point_syncs_ = true;
     point_was_proved_ = true;
   }
   if (!sync_point_.has_value()) {
@@ -1849,9 +1848,9 @@ bool DirCacheFS::BeginDueSyncPoint(absl::Time now) {
   point_began_at_seq_ = ctx_.dirty.seq;
   // With no row due no backing syscall is made, and no row is looked at: the
   // disks may be spun down.
-  point_syncs_ = SyncDue(old);
-  sync_point_.emplace(point_syncs_ ? old : DirtyBounds{},
-                      unproved_.has_value() ? &*unproved_ : nullptr);
+  if (SyncDue(old)) {
+    sync_point_.emplace(old, unproved_.has_value() ? &*unproved_ : nullptr);
+  }
   return true;
 }
 
@@ -1876,7 +1875,7 @@ void DirCacheFS::EndSyncPoint(absl::Time now, const SyncPoint &point,
 }
 
 bool DirCacheFS::StepSyncPoint(absl::Time now) {
-  if (point_syncs_ && sync_point_.has_value()) {
+  if (sync_point_.has_value()) {
     SyncPoint &point = *sync_point_;
     absl::StatusOr<bool> stepped = point.Step(ctx_);
     if (stepped.ok() && *stepped) return true;
@@ -1923,21 +1922,18 @@ void DirCacheFS::SetSyncTimer(absl::Time now) {
   if (!set_timer_ || ctx_.writeback.period == absl::ZeroDuration()) return;
   if (!ctx_.dirty.any && !ctx_.dirty.atime) return;
   // As soon as it would for a change made now: soon enough for any.
-  if (timer_due_.has_value() &&
-      *timer_due_ <=
-          now + ctx_.writeback.Wait() + WritebackSettings::kAfterTheKernel) {
+  if (timer_due_ <=
+      now + ctx_.writeback.Wait() + WritebackSettings::kAfterTheKernel) {
     return;
   }
-  std::optional<absl::Time> due = SyncTimerDue(ctx_, now);
-  if (!due.has_value() || (timer_due_.has_value() && *timer_due_ <= *due)) {
-    return;
-  }
+  absl::Time due = SyncTimerDue(ctx_, now);
+  if (timer_due_ <= due) return;
   timer_due_ = due;
-  set_timer_(*due - now);
+  set_timer_(due - now);
 }
 
 void DirCacheFS::OnSyncTimer() {
-  timer_due_.reset();
+  timer_due_ = absl::InfiniteFuture();
   timer_came_ = true;
 }
 
@@ -5496,17 +5492,16 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   // The descriptor is the file's shared backing file (it is O_RDWR, and a
   // brand new inode cannot have another): registered once, as Create's.
   int backing_id = RegisterBackingFile(fd);
-  const bool writable = (open_flags & O_ACCMODE) != O_RDONLY;
   backing_files_.emplace(child.id,
                          BackingFile{.fd = std::move(fd),
                                      .backing_id = backing_id,
                                      .writable = true,
-                                     .writable_refs = writable ? 1 : 0,
+                                     .writable_refs = 1,
                                      .refs = 1});
   open_files_held_.insert(child.id);
   tmpfiles_.insert(child.id);
   auto undo = [&] {
-    if (writable) EndWriting(child.id, /*stored=*/true);
+    EndWriting(child.id, /*stored=*/true);
     if (backing_id > 0) CloseBackingFileOrLog(backing_id);
     backing_files_.erase(child.id);
     open_files_held_.erase(child.id);
@@ -5516,12 +5511,11 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
     LogPhase3Failure("Tmpfile undo", ForgetRemoved(child.id));
   };
   // Phase 1 for the writes the kernel will make through the passthrough
-  // fd, as in Create (O_TMPFILE always asks for write access).
-  if (writable) {
-    if (absl::Status status = BeginWriting(child.id); !status.ok()) {
-      undo();
-      return status;
-    }
+  // fd, as in Create (O_TMPFILE always asks for write access: open(2) fails
+  // with EINVAL otherwise, fs/open.c:build_open_flags).
+  if (absl::Status status = BeginWriting(child.id); !status.ok()) {
+    undo();
+    return status;
   }
   absl::StatusOr<EntryReply> entry = EntryFor(child.id);
   if (!entry.ok()) {
@@ -5533,7 +5527,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   uint64_t handle = next_handle_++;
   open_files_.emplace(
       handle, OpenFile{.ino = child.id,
-                       .writable = writable,
+                       .writable = true,
                        .write_errors_seen = SampleWriteError(ctx_, child.id)});
   opened.fh = handle;
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));

@@ -11,7 +11,6 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
@@ -56,7 +55,7 @@ class SyncPoint {
   // Whether rows wait for a proof, this one's or an earlier one's.
   bool SomeWait() const { return AwaitsProof() || unproved_ != nullptr; }
   bool Proved(const Context &ctx) const {
-    return AwaitsProof() && ctx.dirty.proved_at > committed_at_.seq;
+    return ctx.dirty.proved_at > committed_at_.seq;
   }
   // The oldest rows a point of one commit has left that a later one may sync,
   // those made or changed since it began among them.
@@ -90,14 +89,21 @@ class SyncPoint {
 
   // Whether there is more after this step's share.
   absl::StatusOr<bool> LookOn(Context &ctx);
-  // Looks at the next stretch, of `most` rows, up to one it syncs, or goes on
-  // to the next part.
+  // Does the next piece of the part it is in, a walk's next `most` rows, or
+  // goes on to the next part.
   absl::StatusOr<Looked> Look(Context &ctx, int most);
-  DirtyKind KindOfPart() const;
-  absl::StatusOr<Looked> LookAt(Context &ctx, const DirtyRow &row);
+  // What a part's walk does with a row: kPassedOne or kSynced.
+  using LookAtRow =
+      absl::StatusOr<Looked> (SyncPoint::*absl_nonnull)(Context &,
+                                                        const DirtyRow &);
+  // Looks at the rows of `kind` in the next stretch, of `most` rows, up to one
+  // it syncs; kNothingLeft at the table's end.
+  absl::StatusOr<Looked> Walk(Context &ctx, int most, DirtyKind kind,
+                              LookAtRow look);
   absl::StatusOr<Looked> LookAtDirectory(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> LookAtOther(Context &ctx, const DirtyRow &row);
   // One commit's.
+  absl::StatusOr<Looked> LookAtCommitted(Context &ctx, const DirtyRow &row);
   // Whether a regular file of `row` needs its own fsync, and the commit does
   // not do.
   bool NeedsOwnFsync(const DirtyRow &row) const;
@@ -105,8 +111,8 @@ class SyncPoint {
   absl::StatusOr<Looked> WriteOut(Context &ctx, const DirtyRow &row);
   absl::StatusOr<bool> WriteData(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> SyncWritten(Context &ctx, const DirtyRow &row);
-  Part NextPart(SyncScheme scheme) const;
-  Looked GoOn(const Context &ctx);
+  // Begins the part `next`: kNothingLeft if it is the end.
+  Looked GoTo(Part next);
   // `row` is done with, and the walk goes past it.
   Looked Pass(const DirtyRow &row);
 

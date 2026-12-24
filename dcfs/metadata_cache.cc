@@ -2245,10 +2245,10 @@ absl::Status RecountCleared(Context &ctx) {
   return absl::OkStatus();
 }
 
-std::optional<absl::Time> SyncTimerDue(Context &ctx, absl::Time now) {
+absl::Time SyncTimerDue(Context &ctx, absl::Time now) {
   NoteDirtyAges(ctx);
   const WritebackSettings &kernel = ctx.writeback;
-  std::optional<absl::Time> due;
+  absl::Time due = absl::InfiniteFuture();
   if (ctx.dirty.any) {
     due = ctx.dirty.ages.FirstSeen(ctx.dirty.any_seq).value_or(now) +
           kernel.Wait() + WritebackSettings::kAfterTheKernel;
@@ -2257,7 +2257,7 @@ std::optional<absl::Time> SyncTimerDue(Context &ctx, absl::Time now) {
     absl::Time atime =
         ctx.dirty.atime_ages.FirstSeen(ctx.dirty.atime_seq).value_or(now) +
         kernel.AtimeWait() + WritebackSettings::kAfterTheKernel;
-    due = due.has_value() ? std::min(*due, atime) : atime;
+    due = std::min(due, atime);
   }
   return due;
 }
@@ -2269,10 +2269,12 @@ namespace {
 absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql,
                                       const auto &...args) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql, args...));
-  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
-  ASSIGN_OR_RETURN(bool has_row, stmt->Step());
-  RET_CHECK(has_row) << sql << " returned no row";
-  return stmt->Column<int64_t>(0);
+  int64_t value = 0;
+  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
+                    value = row.Column<int64_t>(0);
+                    return absl::OkStatus();
+                  }).status());
+  return value;
 }
 
 }  // namespace
@@ -2750,17 +2752,10 @@ absl::Status ReviseNeeds(Context &ctx, LastRun last, bool same_instance) {
   auto revise = [&ctx](std::string_view sql) {
     return ctx.db.Transaction([&] { return Execute(ctx, sql).status(); });
   };
-  switch (last) {
-    case LastRun::kStopped:
-      break;
-    case LastRun::kDied:
-      RETURN_IF_ERROR(revise(kSqlMarkWrittenFailed));
-      RETURN_IF_ERROR(RecountDirty(ctx));
-      break;
-    case LastRun::kAnotherBoot:
-      RETURN_IF_ERROR(revise(kSqlRebootedNeeds));
-      RETURN_IF_ERROR(RecountDirty(ctx));
-      break;
+  if (last != LastRun::kStopped) {
+    RETURN_IF_ERROR(revise(last == LastRun::kDied ? kSqlMarkWrittenFailed
+                                                  : kSqlRebootedNeeds));
+    RETURN_IF_ERROR(RecountDirty(ctx));
   }
   if (!same_instance) RETURN_IF_ERROR(revise(kSqlForgetUntold));
   ctx.dirty.write_errors.clear();

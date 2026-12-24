@@ -112,6 +112,8 @@ struct Script {
   int after_request = 0;
   // How many pieces of work it has, each an event "work".
   int work = 0;
+  // Whether a SIGTERM comes during the first.
+  bool term_at_work = false;
   // The device (BeforeRun::pausing_device), which an empty read makes idle and
   // the end of the work readable again; null if it is another.
   const FileDescriptor *absl_nullable pausing = nullptr;
@@ -311,6 +313,9 @@ class FakeStatfs final : public RequestHandler {
     ++script_.after_request;
     if (script_.work == 0) return false;
     script_.events.emplace_back("work");
+    if (std::exchange(script_.term_at_work, false)) {
+      EXPECT_THAT(syscalls::kill(syscalls::getpid(), SIGTERM), IsOk());
+    }
     if (--script_.work > 0) return true;
     if (script_.pausing != nullptr) {
       EXPECT_THAT(syscalls::eventfd_write(*script_.pausing, 1), IsOk());
@@ -1422,6 +1427,22 @@ TEST(SessionLoopSignalTest, ATerminationSignalStartsNoFurtherRequest) {
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
   EXPECT_THAT(script.requests,
               ElementsAre(StatfsRequest(kFirst), StatfsRequest(kSecond)));
+  EXPECT_TRUE(script.exited);
+}
+
+// ... nor another piece of the daemon's own work: a stop waits for no disk.
+TEST(SessionLoopSignalTest, ATerminationSignalStartsNoFurtherWork) {
+  Script script;
+  script.requests = {InitRequest(), StatfsRequest(kInitUnique + kUniqueStep),
+                     ""};
+  script.draining_statfs = 0;
+  constexpr int kPieces = 3;
+  script.work = kPieces;
+  script.term_at_work = true;
+  EXPECT_THAT(RunLoop(script, /*set_callback=*/true,
+                      {.handle_signals = true, .pausing_device = true}),
+              IsOk());
+  EXPECT_THAT(absl::c_count(script.events, "work"), 1);
   EXPECT_TRUE(script.exited);
 }
 
