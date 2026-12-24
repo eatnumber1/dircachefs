@@ -2182,10 +2182,12 @@ void CountIn(const Context &ctx, const DirtyRow &row, OldestDirty &oldest) {
 absl::StatusOr<OldestDirty> FindOldestNotKept(Context &ctx) {
   constexpr int kRowsAtOnce = 256;
   OldestDirty oldest;
-  ASSIGN_OR_RETURN(std::vector<DirtyRow> rows, NextDirty(ctx, 0, kRowsAtOnce));
-  while (!rows.empty()) {
+  DirtyStretch stretch;
+  while (!stretch.is_the_rest) {
+    ASSIGN_OR_RETURN(stretch, StretchPast(ctx, stretch.last, kRowsAtOnce));
+    ASSIGN_OR_RETURN(std::vector<DirtyRow> rows,
+                     NextDirty(ctx, stretch, DirtyKind::kAll));
     for (const DirtyRow &row : rows) CountIn(ctx, row, oldest);
-    ASSIGN_OR_RETURN(rows, NextDirty(ctx, rows.back().id, kRowsAtOnce));
   }
   return oldest;
 }
@@ -2220,36 +2222,100 @@ absl::Status RecountDirty(Context &ctx) {
 
 namespace {
 
-absl::StatusOr<std::vector<DirtyRow>> ReadDirtyRows(Statement &stmt) {
+// The value of `sql`, an aggregate with no GROUP BY, which returns one row
+// on an empty table too.
+absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql,
+                                      const auto &...args) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql, args...));
+  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
+  ASSIGN_OR_RETURN(bool has_row, stmt->Step());
+  RET_CHECK(has_row) << sql << " returned no row";
+  return stmt->Column<int64_t>(0);
+}
+
+}  // namespace
+
+absl::StatusOr<DirtyStretch> StretchPast(Context &ctx, InodeId after,
+                                         int most) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlStretchEnd, after, most - 1));
+  DirtyStretch stretch = {.after = after,
+                          .last = std::numeric_limits<InodeId>::max()};
+  ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
+                     stretch.last = row.Column<int64_t>(0);
+                     return absl::OkStatus();
+                   }));
+  stretch.is_the_rest = !found;
+  return stretch;
+}
+
+namespace {
+
+std::string_view StretchSql(DirtyKind kind) {
+  switch (kind) {
+    case DirtyKind::kChangedDirectories:
+      return kSqlDirtyChangedDirectories;
+    case DirtyKind::kDirectories:
+      return kSqlDirtyDirectories;
+    case DirtyKind::kOthers:
+      return kSqlDirtyOthers;
+    case DirtyKind::kWritten:
+      return kSqlDirtyWritten;
+    case DirtyKind::kAll:
+      return kSqlDirtyAll;
+  }
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<DirtyRow>> NextDirty(Context &ctx,
+                                                const DirtyStretch &stretch,
+                                                DirtyKind kind) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, StretchSql(kind), stretch.after, stretch.last));
   std::vector<DirtyRow> rows;
-  RETURN_IF_ERROR(stmt.ForEachRow([&](Statement &row) {
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
     rows.push_back({
         .id = row.Column<int64_t>(0),
         .mode = static_cast<uint32_t>(row.Column<int64_t>(1)),
         .needs = static_cast<DirtyNeeds>(row.Column<int64_t>(2)),
         .seq = static_cast<uint64_t>(row.Column<int64_t>(3)),
         .reason = static_cast<DirtyReason>(row.Column<int64_t>(4)),
-        .covered = row.Column<int64_t>(5) != 0,
     });
     return absl::OkStatus();
   }));
   return rows;
 }
 
-}  // namespace
-
-absl::StatusOr<std::vector<DirtyRow>> NextDirty(Context &ctx, InodeId after,
-                                                int most) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlNextDirty, after, most));
-  return ReadDirtyRows(*stmt);
+absl::StatusOr<bool> HasNewObject(Context &ctx, const DirtyStretch &stretch) {
+  ASSIGN_OR_RETURN(int64_t found, ReadAggregate(ctx, kSqlHasNewObject,
+                                                stretch.after, stretch.last));
+  return found != 0;
 }
 
-absl::StatusOr<std::vector<DirtyRow>> NextDirtyCovered(Context &ctx,
-                                                       InodeId after, int most,
-                                                       uint64_t at) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlNextDirtyCovered, after,
-                                           most, static_cast<int64_t>(at)));
-  return ReadDirtyRows(*stmt);
+absl::StatusOr<std::vector<InodeId>> ListCoveredNew(Context &ctx,
+                                                    const DirtyStretch &stretch,
+                                                    uint64_t before) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlListCoveredNew, stretch.after, stretch.last,
+                         static_cast<int64_t>(before)));
+  std::vector<InodeId> ids;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+    ids.push_back(row.Column<int64_t>(0));
+    return absl::OkStatus();
+  }));
+  return ids;
+}
+
+absl::Status ClearCoveredNew(Context &ctx, const DirtyStretch &stretch,
+                             uint64_t before, std::span<const InodeId> found) {
+  RETURN_IF_ERROR(ctx.db.Transaction([&] {
+    return Execute(ctx, kSqlClearCoveredNew, stretch.after, stretch.last,
+                   static_cast<int64_t>(before))
+        .status();
+  }));
+  for (InodeId id : found) ctx.dirty.durable.erase(id);
+  return absl::OkStatus();
 }
 
 absl::StatusOr<Holders> HoldersOf(Context &ctx, InodeId id) {
@@ -2403,21 +2469,6 @@ absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx) {
   }));
   return count;
 }
-
-namespace {
-
-// The value of `sql`, an aggregate with no GROUP BY, which returns one row
-// on an empty table too.
-absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql,
-                                      const auto &...args) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql, args...));
-  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
-  ASSIGN_OR_RETURN(bool has_row, stmt->Step());
-  RET_CHECK(has_row) << sql << " returned no row";
-  return stmt->Column<int64_t>(0);
-}
-
-}  // namespace
 
 absl::StatusOr<uint64_t> DirtySince(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(int64_t seq, ReadAggregate(ctx, kSqlDirtySince, id));

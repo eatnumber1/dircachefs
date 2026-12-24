@@ -63,9 +63,10 @@ class SyncPoint {
 
   // Whether there is more after this step's share.
   absl::StatusOr<bool> LookOn(Context &ctx);
-  // Looks at the next `most` rows, up to one it syncs, or goes on to the next
-  // part.
+  // Looks at the next stretch, of `most` rows, up to one it syncs, or goes on
+  // to the next part.
   absl::StatusOr<Looked> Look(Context &ctx, int most);
+  static DirtyKind KindOf(Part part);
   absl::StatusOr<Looked> LookAt(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> LookAtDirectory(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> LookAtOther(Context &ctx, const DirtyRow &row);
@@ -106,6 +107,9 @@ class SyncPoint {
   absl::StatusOr<bool> FsyncAndClear(Context &ctx, const DirtyRow &object);
   // The point goes on past what failed for one object.
   void NoteFailure(InodeId id, absl::Status failed);
+  // Clears the rows of the new objects of a stretch that their directories'
+  // fsyncs have covered.
+  absl::Status ClearNewObjects(Context &ctx, const DirtyStretch &stretch);
   // Clears the rows of `covered_`.
   absl::Status ClearCoveredObjects(Context &ctx);
 

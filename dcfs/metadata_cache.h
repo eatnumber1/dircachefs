@@ -992,18 +992,39 @@ struct DirtyRow {
   DirtyNeeds needs = DirtyNeeds::kChanged;
   uint64_t seq = 0;
   DirtyReason reason = DirtyReason::kMutation;
-  // NextDirtyCovered alone says so: a new object not changed since its create,
-  // whose directory has had no row at some moment since the clock said `at`,
-  // before which it was made. That one's fsync brought it with it (formal/
-  // writeback.tla, SweepsCreated, BornWithName).
-  bool covered = false;
 };
-// The first `most` rows past `after`.
-absl::StatusOr<std::vector<DirtyRow>> NextDirty(Context &ctx, InodeId after,
-                                                int most);
-absl::StatusOr<std::vector<DirtyRow>> NextDirtyCovered(Context &ctx,
-                                                       InodeId after, int most,
-                                                       uint64_t at);
+// Which rows of a stretch: of directories changed since their create; of
+// directories; of anything else that has not failed; of written files; or all
+// that have not failed.
+enum class DirtyKind {
+  kChangedDirectories,
+  kDirectories,
+  kOthers,
+  kWritten,
+  kAll,
+};
+// A stretch of the dirty table, the rows in (after, last].
+struct DirtyStretch {
+  InodeId after = 0;
+  InodeId last = 0;
+  bool is_the_rest = false;  // There is no row past it.
+};
+// The stretch of the first `most` rows past `after`.
+absl::StatusOr<DirtyStretch> StretchPast(Context &ctx, InodeId after, int most);
+absl::StatusOr<std::vector<DirtyRow>> NextDirty(Context &ctx,
+                                                const DirtyStretch &stretch,
+                                                DirtyKind kind);
+// Whether a new object, not changed since its create, is among them.
+absl::StatusOr<bool> HasNewObject(Context &ctx, const DirtyStretch &stretch);
+// The new objects among them made before `before`, whose directory has had no
+// row at some moment since: its fsync brought them with it (formal/
+// writeback.tla, SweepsCreated, BornWithName). ClearCoveredNew removes the rows
+// ListCoveredNew has just found.
+absl::StatusOr<std::vector<InodeId>> ListCoveredNew(Context &ctx,
+                                                    const DirtyStretch &stretch,
+                                                    uint64_t before);
+absl::Status ClearCoveredNew(Context &ctx, const DirtyStretch &stretch,
+                             uint64_t before, std::span<const InodeId> found);
 // Whether the cache knows a directory that holds `id`, and the oldest
 // mutation's row of those that it knows (DirtySince).
 struct Holders {

@@ -10419,18 +10419,35 @@ TEST_F(ClockTest, PeriodicSyncPointFollowsTheInjectedClock) {
   EXPECT_EQ(attr.st.st_size, 5);
 }
 
+// SQLite's own work since the last call, in steps of its virtual machine, but
+// for the invariant checker's: a scan of a table is one step of its statement
+// (CostCounter), whatever it passes over.
+int64_t TakeVirtualMachineSteps(sqlite3::Connection &db) {
+  int64_t steps = 0;
+  for (sqlite3_stmt *absl_nullable stmt =
+           sqlite3_next_stmt(db.Get(), nullptr);
+       stmt != nullptr; stmt = sqlite3_next_stmt(db.Get(), stmt)) {
+    int64_t of_this =
+        sqlite3_stmt_status(stmt, SQLITE_STMTSTATUS_VM_STEP, /*resetFlg=*/1);
+    std::string_view sql = sqlite3_sql(stmt);
+    if (!sql.starts_with(InvariantChecker::kSqlMarker)) steps += of_this;
+  }
+  return steps;
+}
+
 // A sync point holds none of the dirty set in memory (docs/rules/design/
 // bounded-memory.md), and reads a bounded part of it at each step, between two
 // requests, on a backing that cannot be synced too, whose dirty set grows at
 // every sync point (row F150): the dearest step of a point over twice as many
-// rows makes the same SQLite steps. The rows are marks alone (MarkDirty: a row
-// may outlive its inode), and the line the first failure logs (with its count)
-// comes before both, a minute apart.
+// rows is as much work for SQLite. (But for the last step, which counts what is
+// left.) The rows are marks alone (MarkDirty: a row may outlive its inode), and
+// the line the first failure logs (with its count) comes before both, a minute
+// apart.
 TEST_F(ClockTest, AStepOfAFailingPointCostsTheSameWhateverTheDirtySetsSize) {
   Start();
   // Ids no inode has: past any this test's few files get.
   constexpr int64_t kFirst = int64_t{1} << 30;
-  constexpr int64_t kMany = 600;  // Chosen: more than one step reads.
+  constexpr int64_t kMany = 1500;  // Chosen: more than two steps read.
   ASSERT_THAT(MarkDirty(ctx_, std::vector<InodeId>{kRootInode}), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat source,
                        BackingFstatat(DirFd::Cwd(), source_));
@@ -10445,10 +10462,9 @@ TEST_F(ClockTest, AStepOfAFailingPointCostsTheSameWhateverTheDirtySetsSize) {
     ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
     clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
     int64_t most = 0;
-    for (bool more = true; more;) {
-      counter_.Reset();
-      more = fs_->RunDueSyncPoint();
-      most = std::max(most, counter_.counts().steps);
+    TakeVirtualMachineSteps(db_);
+    while (fs_->RunDueSyncPoint()) {
+      most = std::max(most, TakeVirtualMachineSteps(db_));
     }
     dearest.push_back(most);
   }

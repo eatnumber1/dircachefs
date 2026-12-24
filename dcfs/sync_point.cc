@@ -131,52 +131,65 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
     case Part::kCommitted:
       break;
   }
-  ASSIGN_OR_RETURN(std::vector<DirtyRow> rows,
-                   part_ == Part::kNewObjects
-                       ? NextDirtyCovered(ctx, after_, most, began_.seq)
-                       : NextDirty(ctx, after_, most));
-  if (rows.empty()) return GoOn(ctx);
-  Looked found = Looked::kPassedOne;
-  for (const DirtyRow &row : rows) {
-    ASSIGN_OR_RETURN(found, LookAt(ctx, row));
-    if (found == Looked::kSynced || asked_backing_) break;
+  ASSIGN_OR_RETURN(DirtyStretch stretch, StretchPast(ctx, after_, most));
+  if (part_ == Part::kChangedDirectories && !new_objects_) {
+    ASSIGN_OR_RETURN(new_objects_, HasNewObject(ctx, stretch));
   }
-  return found;
+  if (part_ == Part::kNewObjects) {
+    RETURN_IF_ERROR(ClearNewObjects(ctx, stretch));
+  }
+  ASSIGN_OR_RETURN(std::vector<DirtyRow> rows,
+                   NextDirty(ctx, stretch, KindOf(part_)));
+  for (const DirtyRow &row : rows) {
+    ASSIGN_OR_RETURN(Looked found, LookAt(ctx, row));
+    if (found == Looked::kSynced || asked_backing_) return found;
+  }
+  if (stretch.is_the_rest) return GoOn(ctx);
+  after_ = stretch.last;
+  return Looked::kPassedOne;
 }
 
-absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAt(Context &ctx,
-                                                    const DirtyRow &row) {
-  bool directory = S_ISDIR(row.mode);
-  bool created = row.needs == DirtyNeeds::kCreated;
-  switch (part_) {
+DirtyKind SyncPoint::KindOf(Part part) {
+  switch (part) {
+    case Part::kChangedDirectories:
+      return DirtyKind::kChangedDirectories;
+    case Part::kNewObjects:
+      return DirtyKind::kDirectories;
+    case Part::kOthers:
+      return DirtyKind::kOthers;
+    case Part::kWriteOut:
+    case Part::kWrittenFiles:
+      return DirtyKind::kWritten;
+    case Part::kCommitted:
     case Part::kStart:
     case Part::kCommit:
     case Part::kVerdict:
     case Part::kEnd:
-      break;
+      return DirtyKind::kAll;
+  }
+}
+
+absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAt(Context &ctx,
+                                                    const DirtyRow &row) {
+  switch (part_) {
+    case Part::kChangedDirectories:
+    case Part::kNewObjects:
+      return LookAtDirectory(ctx, row);
+    case Part::kOthers:
+      return LookAtOther(ctx, row);
     case Part::kWriteOut:
       return WriteOut(ctx, row);
     case Part::kWrittenFiles:
       return SyncWritten(ctx, row);
     case Part::kCommitted:
       if (Committed(ctx, row)) covered_.push_back(row.id);
-      break;
-    case Part::kChangedDirectories:
-      new_objects_ = new_objects_ || created;
-      if (directory && !created) return LookAtDirectory(ctx, row);
-      break;
-    case Part::kNewObjects:
-      if (row.covered) {
-        covered_.push_back(row.id);
-      } else if (directory) {
-        return LookAtDirectory(ctx, row);
-      }
-      break;
-    case Part::kOthers:
-      if (!directory) return LookAtOther(ctx, row);
-      break;
+      return Pass(row);
+    case Part::kStart:
+    case Part::kCommit:
+    case Part::kVerdict:
+    case Part::kEnd:
+      return Pass(row);
   }
-  return Pass(row);
 }
 
 bool SyncPoint::Due(const DirtyRow &row) const {
@@ -226,7 +239,6 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtOther(Context &ctx,
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::WriteOut(Context &ctx,
                                                       const DirtyRow &row) {
-  if (row.needs != DirtyNeeds::kWritten) return Pass(row);
   if (!Due(row) || Kept(ctx, row.id) || !S_ISREG(row.mode)) {
     failed_.insert(row.id);
     return Pass(row);
@@ -244,9 +256,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::WriteOut(Context &ctx,
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
                                                          const DirtyRow &row) {
-  if (row.needs != DirtyNeeds::kWritten || !Committed(ctx, row)) {
-    return Pass(row);
-  }
+  if (!Committed(ctx, row)) return Pass(row);
   after_ = row.id;
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
@@ -268,6 +278,22 @@ bool SyncPoint::Committed(const Context &ctx, const DirtyRow &row) const {
   return row.needs != DirtyNeeds::kFailed && row.seq <= began_.seq &&
          !Kept(ctx, row.id) && !failed_.contains(row.id) &&
          CanFill(ctx, began_.fills, row.id);
+}
+
+absl::Status SyncPoint::ClearNewObjects(Context &ctx,
+                                        const DirtyStretch &stretch) {
+  ASSIGN_OR_RETURN(std::vector<InodeId> covered,
+                   ListCoveredNew(ctx, stretch, began_.seq));
+  if (covered.empty()) return absl::OkStatus();
+  Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
+              &ProtocolEvents::SyncEnd);
+  ctx.events->ObjectsCovered(ctx, covered);
+  RETURN_IF_ERROR(
+      scope.Finish(ClearCoveredNew(ctx, stretch, began_.seq, covered)));
+  cleared_ += static_cast<int64_t>(covered.size());
+  // Model: SyncClearDirty.
+  ctx.events->SyncCleared(ctx);
+  return absl::OkStatus();
 }
 
 absl::Status SyncPoint::ClearCoveredObjects(Context &ctx) {
