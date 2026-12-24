@@ -1172,6 +1172,9 @@ def run(args):
                 return 2
         disk_cache = getattr(args, "trim_disk_cache", "")
         kept = disk_cache_entries(disk_cache) if disk_cache else set()
+        if disk_cache and not kept:
+            fail("no entry of a disk cache in %s after the baseline: name "
+                 "the directory of --disk_cache" % disk_cache)
         started = time.time()
         for i, m in enumerate(mutants, 1):
             deadline = getattr(args, "deadline", None)

@@ -1070,6 +1070,18 @@ class RunEndToEndTest(unittest.TestCase):
             "ac/bb/baseline", "ac/bb/restored", "cas/aa/baseline",
             "cas/aa/restored", "cas/cc/baseline", "gc/lock"])
 
+    def test_a_disk_cache_that_is_not_there_is_refused(self):
+        # A baseline leaves entries, so none is another directory than
+        # Bazel's: nothing would be taken out, and nothing said.
+        self.write_mutants(["ok"])
+        args = self.args()
+        args.trim_disk_cache = os.path.join(self.dir, "elsewhere")
+        with redirect_stdout(io.StringIO()), redirect_stderr(
+                io.StringIO()) as err, self.assertRaises(SystemExit) as end:
+            mutate.run(args)
+        self.assertEqual(end.exception.code, 2)
+        self.assertIn("elsewhere", err.getvalue())
+
     def test_the_disk_floor_is_above_the_gates_own_bound(self):
         # Below that bound the gate refuses each Bazel run, and every mutant
         # left is an error of its own (run 51616498612: 381 of them).
