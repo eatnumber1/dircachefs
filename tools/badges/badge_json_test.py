@@ -80,6 +80,12 @@ class MutationTest(unittest.TestCase):
         self.assertEqual(obj["message"], "killed 2/4 (50%)")
         self.assertEqual(obj["label"], "mutation")
 
+    def test_a_rotation_report_says_how_many_groups_it_rests_on(self):
+        text = (read(testdata("mutation_report.md"))
+                + "\nRests on 3 of 7 groups: 1, 2, 5.\n")
+        obj = badge_json.badge("mutation", text)
+        self.assertEqual(obj["message"], "killed 2/4 (50%), 3 of 7 groups")
+
     def test_nothing_ran_is_an_error(self):
         text = ("| operator | killed | survived | invalid | suppressed | error "
                 "| flaky | total |\n"

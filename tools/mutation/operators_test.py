@@ -269,6 +269,21 @@ class AridTest(Fixture):
         fns = list(self.functions.values())
         rules = [("all", [])]
         plain = mutate.collect_mutants(fns, self.source, "f.cc", rules)
+        # Overloads share a name, and may hold the same text: each mutant
+        # still has an identity of its own (its key and nth), the same one
+        # when only some of the functions are looked at.
+        same = [dict(fn, name="Overloaded") for fn in fns]
+        whole = mutate.collect_mutants(same, self.source, "f.cc", rules)
+        name = lambda m: (m["key"], m["nth"])
+        self.assertGreater(max(m["nth"] for m in whole), 1)
+        self.assertEqual(len(whole), len({name(m) for m in whole}))
+        lines = mutate.function_lines(same[-1], self.source)
+        part = mutate.collect_mutants(same, self.source, "f.cc", rules,
+                                      hunks=[lines])
+        self.assertTrue(part)
+        self.assertLessEqual(
+            {(m["start"],) + name(m) for m in part},
+            {(m["start"],) + name(m) for m in whole})
         pruned = mutate.collect_mutants(fns, self.source, "f.cc", rules,
                                         self.arid)
         self.assertLess(len(pruned), len(plain))

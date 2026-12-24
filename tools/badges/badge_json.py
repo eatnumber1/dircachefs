@@ -28,6 +28,9 @@ BASELINE = re.compile(r"^(lines|branches) (\d+\.\d+)$", re.M)
 REPRO_OK = re.compile(r"^reproducible: .+ are byte-identical across two builds$", re.M)
 REPRO_DIFF = re.compile(r"^NOT REPRODUCIBLE: .+ differ in \d+ bytes$", re.M)
 ALL_ROW = re.compile(r"^\| \*\*all\*\* \|(.*)\|$", re.M)
+# The rotation's report (mutate.py rotation): the score rests on the latest
+# result of each of the groups that exist.
+GROUPS = re.compile(r"^Rests on (\d+) of (\d+) groups", re.M)
 TLC_STATES = re.compile(
     r"^(\d+) states generated, (\d+) distinct states found, \d+ states left on queue\.$",
     re.M)
@@ -76,8 +79,12 @@ def mutation(text):
     killed, total = int(cells[0]), int(cells[-1])
     if total == 0:
         raise BadInput("no mutant ran (the total is 0)")
-    return ("killed %d/%d (%d%%)" % (killed, total, round(100 * killed / total)),
-            "blue")
+    message = "killed %d/%d (%d%%)" % (killed, total,
+                                       round(100 * killed / total))
+    g = GROUPS.search(text)
+    if g:
+        message += ", %s of %s groups" % (g.group(1), g.group(2))
+    return message, "blue"
 
 
 def tlc(text):

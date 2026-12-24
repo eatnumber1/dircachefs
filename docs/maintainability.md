@@ -804,7 +804,8 @@ question is only whether they keep untested or dead code out.
   separately). A mutant that no
   test kills is a missing test or unnecessary code. CI runs it nightly for
   the functions changed since the last nightly (`mutation-nightly`, every
-  mutant) and weekly in full (`mutation.yml`). **The limit:** the job lists
+  mutant) and in full over a week of nightly groups (`mutation.yml`).
+  **The limit:** the job lists
   survivors in the summary and fails only on a tooling error. `AGENTS.md`
   and style 1.10a say a survivor blocks the merge; today the block is
   applied by the orchestrator, not by the job (step 25.13 item 1 and 25.39

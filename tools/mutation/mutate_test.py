@@ -92,6 +92,278 @@ class ScopeTest(unittest.TestCase):
                          ("m.End()", "(void)0"))
 
 
+class GroupTest(unittest.TestCase):
+    """The seven groups of the rotation (russ, 2026-12-24)."""
+
+    def mutants(self, functions="abcdefgh"):
+        return [mutant(function=fn, line=line, before="x%d" % line,
+                       after="y%d" % op, file="dcfs/%s.cc" % fn)
+                for fn in functions for line in range(1, 40)
+                for op in range(3)]
+
+    def groups(self, ms, n=7):
+        return {k: [m for m in ms if mutate.group_of(m, n) == k]
+                for k in range(1, n + 1)}
+
+    def test_two_mutants_of_one_identity_are_refused(self):
+        # The rotation's report tells mutants apart by it: the group would be
+        # "in two slices" every week.
+        ms = self.mutants("a")
+        k = mutate.group_of(ms[0], 7)
+        self.assertTrue(mutate.generate_group(ms, [], k, 7))
+        with self.assertRaises(SystemExit) as refused:
+            mutate.generate_group(ms + [dict(ms[0], start=99, end=100)], [],
+                                  k, 7)
+        self.assertEqual(2, refused.exception.code)
+
+    def test_the_groups_tile_the_mutants_disjointly(self):
+        ms = self.mutants()
+        parts = self.groups(ms)
+        self.assertEqual(sum(len(v) for v in parts.values()), len(ms))
+        keys = [m["key"] for v in parts.values() for m in v]
+        self.assertEqual(sorted(keys), sorted(m["key"] for m in ms))
+
+    def test_a_group_depends_on_the_key_alone(self):
+        m = mutant()
+        moved = dict(m, line=500, start=5000, end=5001, id=9)
+        self.assertEqual(mutate.group_of(m, 7), mutate.group_of(moved, 7))
+        self.assertEqual(mutate.group_of(m, 7),
+                         mutate.group_of(dict(m, nth=2), 7))
+
+    def test_an_added_function_moves_no_other_mutant(self):
+        before = self.groups(self.mutants("abcd"))
+        after = self.groups(self.mutants("abcde"))
+        for k in before:
+            self.assertEqual([m["key"] for m in before[k]],
+                             [m["key"] for m in after[k]
+                              if m["function"] != "e"])
+
+    def test_the_sizes_are_roughly_even(self):
+        sizes = [len(v) for v in self.groups(self.mutants()).values()]
+        mean = sum(sizes) / 7
+        self.assertGreater(min(sizes), 0.7 * mean)
+        self.assertLess(max(sizes), 1.3 * mean)
+
+    def test_a_group_wants_k_of_n(self):
+        for bad in ("0/7", "8/7", "x", "1/", "1/2/3"):
+            with self.assertRaises(SystemExit), redirect_stderr(
+                    io.StringIO()):
+                mutate.parse_group(bad)
+        self.assertEqual(mutate.parse_group("3/7"), (3, 7))
+
+    def test_a_group_refuses_a_sample_a_seed_or_a_budget(self):
+        for kw in ({"seed": 1}, {"per_function": 2}, {"max_mutants": 5},
+                   {"all": True}, {"changed": "a..b"}):
+            args = mutate.argparse.Namespace(**dict(
+                {"group": "1/7", "seed": None, "per_function": None}, **kw))
+            with self.assertRaises(SystemExit), redirect_stderr(
+                    io.StringIO()):
+                mutate.check_group_args(args)
+
+    def test_equivalent_mutants_go_along_in_their_group_as_suppressed(self):
+        ms = self.mutants("ab")
+        entries = [{"file": "dcfs/a.cc", "function": "a", "op": "relational",
+                    "before": "x1", "after": "y0", "reason": "r"}]
+        found = []
+        for k in range(1, 8):
+            found.extend(mutate.generate_group(ms, entries, k, 7))
+        self.assertEqual(len(found), len(ms))
+
+
+class RotationTest(unittest.TestCase):
+    """`rotation`: the shards of a group, compared with the last run of it."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.shards = os.path.join(self.dir, "shards")
+        self.groups = os.path.join(self.dir, "groups")
+        os.makedirs(self.shards)
+        os.makedirs(self.groups)
+
+    def result(self, status, line, lang="cpp", **kw):
+        kw.setdefault("before", "x%d" % line)
+        m = mutant(line=line, **kw)
+        m.update(status=status, seconds=1, id=line)
+        if lang == "tla":
+            m["lang"] = "tla"
+        return m
+
+    def put_shard(self, lang, k, n, results, manifest=None, whole=None):
+        """A shard's result and manifest. `manifest` is the slice it was to
+        cover (default: what it did), `whole` the group's list before
+        slicing (default: the slice, right for a single shard)."""
+        stem = os.path.join(self.shards, "rotation-%s-%dof%d" % (lang, k, n))
+        slice_ = results if manifest is None else manifest
+        with open(stem + ".json", "w") as f:
+            json.dump(results, f)
+        mutate.write_manifest(stem + ".manifest.json", slice_, [],
+                              slice_ if whole is None else whole)
+
+    def put_group(self, g, results):
+        os.makedirs(os.path.join(self.groups, str(g)))
+        with open(os.path.join(self.groups, str(g), "group.json"), "w") as f:
+            json.dump(results, f)
+
+    def rotate(self, label="run 7"):
+        args = mutate.argparse.Namespace(
+            group="2/7", shards_dir=self.shards, groups_dir=self.groups,
+            previous_label=label,
+            merged_out=os.path.join(self.dir, "merged.json"),
+            survivors_out=os.path.join(self.dir, "survivors.txt"),
+            badge_out=os.path.join(self.dir, "badge.md"))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = mutate.rotation(args)
+        return code, out.getvalue()
+
+    def complete(self, cpp, tla=()):
+        self.put_shard("cpp", 1, 1, cpp)
+        self.put_shard("tla", 1, 1, list(tla))
+
+    def test_new_gone_and_standing_survivors_by_stable_key(self):
+        self.put_group(2, [self.result("survived", 1),
+                           self.result("survived", 2),
+                           self.result("killed", 3)])
+        # line 1 stands (and moved: the key has no line), 2 is killed, 3
+        # survives now, 4 is a new mutant that survives.
+        self.complete([self.result("survived", 11, before="x1"),
+                       self.result("killed", 2),
+                       self.result("survived", 3),
+                       self.result("survived", 4)])
+        code, text = self.rotate()
+        self.assertEqual(code, 0)  # a survivor is not a failure
+        self.assertIn("#### New survivors (2)", text)
+        self.assertIn("#### Survivors gone (1)", text)
+        self.assertIn("#### Standing survivors: 1", text)
+        self.assertIn("run 7", text)
+        self.assertLess(text.index("New survivors"),
+                        text.index("Survivors gone"))
+        self.assertLess(text.index("Survivors gone"),
+                        text.index("Standing survivors"))
+
+    def test_no_earlier_run_is_said_and_every_survivor_is_new(self):
+        self.complete([self.result("survived", 1)])
+        code, text = self.rotate()
+        self.assertEqual(code, 0)
+        self.assertIn("No earlier completed run of group 2", text)
+        self.assertIn("#### New survivors (1)", text)
+
+    def test_a_missing_shard_makes_the_run_red_and_says_so(self):
+        self.put_shard("cpp", 1, 2, [self.result("killed", 1)])
+        self.put_shard("tla", 1, 1, [])
+        code, text = self.rotate()
+        self.assertEqual(code, 2)
+        self.assertIn("cpp shard 2 of 2 never started", text)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "merged.json")))
+
+    def test_a_cut_shard_lacks_mutants_the_manifest_names(self):
+        a, b = self.result("killed", 1), self.result("killed", 2)
+        self.put_shard("cpp", 1, 1, [a], manifest=[a, b])
+        self.put_shard("tla", 1, 1, [])
+        code, text = self.rotate()
+        self.assertEqual(code, 2)
+        self.assertIn("missing 1 of its 2 mutants", text)
+
+    def two_shards(self, a, b, whole_a, whole_b):
+        self.put_shard("cpp", 1, 2, [a], whole=whole_a)
+        self.put_shard("cpp", 2, 2, [b], whole=whole_b)
+        self.put_shard("tla", 1, 1, [])
+
+    def test_shards_that_generated_different_lists_are_not_compared(self):
+        # Same size, one mutant differs: each slice looks complete, but the
+        # slices do not tile one list.
+        a, b = self.result("killed", 1), self.result("killed", 2)
+        c = self.result("killed", 3)
+        self.two_shards(a, b, [a, b], [a, c])
+        code, text = self.rotate()
+        self.assertEqual(code, 2)
+        self.assertIn("disagree on the group's list", text)
+        self.assertIn("Not compared", text)
+
+    def test_a_shard_with_a_shorter_list_is_not_compared(self):
+        a, b = self.result("killed", 1), self.result("killed", 2)
+        self.two_shards(a, b, [a, b], [b])
+        code, text = self.rotate()
+        self.assertEqual(code, 2)
+        self.assertIn("disagree on the group's list", text)
+
+    def test_a_mutant_in_two_slices_is_not_compared(self):
+        a, b = self.result("killed", 1), self.result("killed", 2)
+        # Both shards agree on the list [a, b] but both cover a.
+        self.put_shard("cpp", 1, 2, [a], whole=[a, b])
+        self.put_shard("cpp", 2, 2, [a], whole=[a, b])
+        self.put_shard("tla", 1, 1, [])
+        code, text = self.rotate()
+        self.assertEqual(code, 2)
+        self.assertIn("in two slices", text)
+        self.assertIn("Not compared", text)
+
+    def test_slices_that_tile_the_list_are_compared(self):
+        a, b = self.result("killed", 1), self.result("survived", 2)
+        self.two_shards(a, b, [a, b], [a, b])
+        code, text = self.rotate()
+        self.assertEqual(code, 0)
+        self.assertNotIn("Not compared", text)
+
+    def test_a_language_with_no_shard_is_missing(self):
+        self.put_shard("cpp", 1, 1, [self.result("killed", 1)])
+        code, text = self.rotate()
+        self.assertEqual(code, 2)
+        self.assertIn("no shard of tla", text)
+
+    def test_a_tooling_error_makes_the_run_red(self):
+        self.complete([self.result("error", 1)])
+        self.assertEqual(self.rotate()[0], 2)
+
+    def test_the_badge_rests_on_the_latest_result_of_each_group(self):
+        self.put_group(1, [self.result("killed", 1),
+                           self.result("survived", 2)])
+        self.put_group(2, [self.result("survived", 9)])  # replaced below
+        self.complete([self.result("killed", 1)],
+                      [self.result("survived", 5, lang="tla")])
+        code, _ = self.rotate()
+        self.assertEqual(code, 0)
+        badge = read_text(os.path.join(self.dir, "badge.md"))
+        self.assertIn("| **all** | 2 | 1 | 0 | 0 | 0 | 0 | 3 |", badge)
+        self.assertIn("Rests on 2 of 7 groups: 1, 2.", badge)
+
+    def test_an_incomplete_run_keeps_the_groups_last_result_for_the_badge(self):
+        self.put_group(2, [self.result("killed", 1), self.result("killed", 2)])
+        self.put_shard("cpp", 1, 1, [self.result("killed", 1)],
+                       manifest=[self.result("killed", 1),
+                                 self.result("killed", 2)])
+        self.put_shard("tla", 1, 1, [])
+        code, text = self.rotate()
+        self.assertEqual(code, 2)
+        self.assertIn("Not compared", text)
+        badge = read_text(os.path.join(self.dir, "badge.md"))
+        self.assertIn("| **all** | 2 | 0 | 0 | 0 | 0 | 0 | 2 |", badge)
+
+    def test_the_tla_note_says_candidates_not_gaps(self):
+        self.complete([self.result("killed", 1)])
+        self.assertIn("candidates, not gaps", self.rotate()[1])
+
+    def test_the_run_writes_the_manifest_it_was_asked_for(self):
+        # `run --manifest-out`: the slice it is to run (and the suppressed)
+        # and the size and digest of the whole group's list.
+        ms = [self.result("x", 1), self.result("x", 2)]
+        path = os.path.join(self.dir, "m.json")
+        mutate.write_manifest(path, ms[:1], ms[1:], ms)
+        self.assertEqual(read_json(path), {
+            "mutants": [mutate.ident(m) for m in ms],
+            "group_size": 2, "group_digest": mutate.group_digest(ms)})
+
+    def test_the_digest_follows_identity_order_and_position(self):
+        ms = [self.result("x", 1), self.result("x", 2)]
+        self.assertEqual(mutate.group_digest(ms), mutate.group_digest(ms))
+        self.assertNotEqual(mutate.group_digest(ms),
+                            mutate.group_digest(ms[::-1]))
+        moved = [dict(ms[0], start=ms[0]["start"] + 1), ms[1]]
+        self.assertNotEqual(mutate.group_digest(ms),
+                            mutate.group_digest(moved))
+
+
 class MacroSpellingTest(unittest.TestCase):
     """A node whose tokens spell in a header (a macro defined there) has
     header offsets: it must have no span in the .cc."""

@@ -1529,7 +1529,7 @@ the two sanitizer suites:
 | `presubmit` | `bazel test --config=presubmit //...` (small and medium), in 3 shards | `kernels` |
 | `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `kernels` |
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `kernels` |
-| `mutation-nightly` | nightly, not per push (the daily schedule): every mutant of the C++ and TLA+ functions changed since the last passing nightly, in up to 36 shards (12 C++, 24 TLA+; none for a language whose scope files it did not touch); survivors are the `mutation-nightly-survivors` artifact (one `FILE:LINE OPERATOR FUNCTION` line each), and only a tooling error fails a shard | `mutation-nightly-range` |
+| `mutation-nightly` | nightly, not per push (the daily schedule): every mutant of the C++ functions changed since the last passing nightly, in up to 12 shards (none when the range touches no C++ scope file; the TLA+ model is the rotation's); survivors are the `mutation-nightly-survivors` artifact (one `FILE:LINE OPERATOR FUNCTION` line each), and only a tooling error fails a shard | `mutation-nightly-range` |
 | `history` | the history gate (`//tools:history_gate`) over the pushed range, built at the range's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
 | `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `kernels` |
 | `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
@@ -1617,8 +1617,8 @@ than another shard; neither is done until a `cold` run measures the shards.
   `osv` (its fetch), `reproducible` (one profile per build), each shard of
   `presubmit`, `full`, `asan` and `ubsan` and each backing file system of `xfstests`. The test jobs add Bazel's compact execution log
   (`<job>.execlog.zst`; 0.9 MB for a warm small-tier run, not measured cold).
-  `mutation-nightly` and the weekly mutation run start a Bazel per mutant and
-  write none. `tools/ci_profile.py` (`bazel run //tools:ci_profile --
+  `mutation-nightly` and the nightly mutation rotation start a Bazel per
+  mutant and write none. `tools/ci_profile.py` (`bazel run //tools:ci_profile --
   <profiles>`; unit tested) sums a profile into total wall, repository
   fetches, the `@dcfs_llvm` extraction, third-party builds, our compile and
   link, test execution and the critical path, and `.github/ci/profile.sh`

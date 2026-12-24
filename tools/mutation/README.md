@@ -66,13 +66,17 @@ log stream is not generated and that every rule has a reason.
   (default 2) per function, the operators taking turns inside a function so a
   cut keeps each represented;
 - the choice is the order of a hash of `--seed` (default 1; printed; the
-  weekly job passes its run number so each week looks at different mutants)
-  and the mutant's stable id, so a mutant keeps its place when code elsewhere
+  scheduled job no longer passes one: see "The rotation") and the mutant's
+  stable id, so a mutant keeps its place when code elsewhere
   changes;
 - `--all` writes every candidate (to look at them, or to find equivalents).
 
 `run --sample N --seed S` (development) takes N of the mutants, operators
-taking turns. The nightly mode below has no budget.
+taking turns. Nothing scheduled samples any more: the nightly mode has no
+budget and the rotation has no choice at all. These options remain for a
+hand run (`generate` without `--group`, `changed` with a small
+`--max-mutants`, `run --sample`, `--time-budget`), which is why they were
+kept when the weekly sample went.
 
 ## Equivalent mutants
 
@@ -166,11 +170,11 @@ SURVIVOR dcfs/dir_cache_fs.cc:1738 in Release: relational: `<` -> `<=`
 ```
 
 (the diff is the tokens that changed). `report RESULT.json...` merges result
-files (the weekly job's `report` job puts its output in the job summary, so
+files (the rotation's `report` job puts its output in the job summary, so
 the next sweep can be judged against the last). `--survivors-out` and
 `--summary-out` write them to files.
 
-## Nightly and weekly (step 26.5b)
+## Nightly and the rotation (step 26.5b)
 
 - **Nightly** (`ci.yml`, the `mutation-nightly*` jobs; it left the per-push
   run on russ's ruling of 2026-12-21, after a push spent 2 h 58 min on 30 of
@@ -183,9 +187,10 @@ the next sweep can be judged against the last). `--survivors-out` and
   (given a number, it is the seeded sample's first N and the surplus is
   reported as "not run"; `--time-budget` does the same for the wall clock).
   Every shard makes the same selection (source order) and runs the K-th of
-  N contiguous id slices, so the slices tile it: 12 C++ and 24 TLA+ shards,
-  sized in the comment above `mutation-nightly-range`
-  in `ci.yml`. The range is the head of the last nightly that passed (the
+  N contiguous id slices, so the slices tile it: 12 C++ shards (the TLA+
+  model is the rotation's, below), sized in the comment above
+  `mutation-nightly-range` in `ci.yml`. The range is the head of the last
+  nightly that passed (the
   `mutation-nightly-done` artifact) to the scheduled commit, else the last
   commit 24 hours before to it. A mutant that survives is a finding, not a
   failure: the `mutation-nightly-survivors` artifact lists one per line
@@ -195,18 +200,91 @@ the next sweep can be judged against the last). `--survivors-out` and
   nothing in scope runs nothing. A base the checkout does not have means the
   tip against its parent (a new branch's all-zero base; the old tip of a
   force-push, on which `git diff` exits 128: CI run 39000396656, step 26.35).
-- **On a schedule** (`.github/workflows/mutation.yml`: weekly, and by
-  `workflow_dispatch`): the sampled scope (about 340 mutants), split into six
-  contiguous id ranges (`run --shard K/6`), one runner each. Survivors are
-  findings (the `mutation-survivors` artifact and the job summary), not
-  failures; a job fails only on a tooling error (exit status 2).
-- Estimate for a runner (4 idle vCPUs, from this machine's 91 s per mutant for
-  the small tier, 311 s more for the quarter that survives it): about 57
-  mutants and 2.7 hours per shard plus half an hour of cold build, under the
-  6-hour limit.
+- **The rotation** (`.github/workflows/mutation.yml`, every night and by
+  `workflow_dispatch`): see the next section. It replaced the weekly sample.
+
+## The rotation
+
+russ, 2026-12-24, on the weekly run that sampled with the run number as its
+seed: "Absolutely not; no random sampling. The tests must be deterministic.
+... however if you want you can partition it into 7 groups that run on each
+night in the week, so we get a full rotation by the end of the week."
+
+`generate --group K/7` writes **every** candidate of a language, minus those
+of `equivalent.txt` (which go along as `suppressed`), that belongs to group K.
+The group is a hash of the mutant's stable key (`stable_key`: file, function,
+operator, before and after text; never a line, a position or a seed), so an
+edit elsewhere moves no mutant to another night, and two mutants of one key
+(`nth`) share a group. It refuses `--seed`, `--max-mutants`, `--per-function`,
+`--all` and `--changed`. On 2026-12-24 the real scopes (2,392 C++ candidates,
+7,845 TLA+) split into groups of 311 to 370 C++ and 987 to 1,229 TLA+.
+
+`mutation.yml` runs one group a night, both languages, the whole scope:
+
+- the first job (`group`) computes K once: the UTC weekday (`date -u +%u`,
+  Monday 1 to Sunday 7) of the run's `created_at`, not of "now", so a run
+  that starts hours late or is re-run keeps its day; a dispatch may name a
+  group;
+- one matrix with `lang` (5 C++ and 23 TLA+ shards), `max-parallel: 6` over
+  both: C++ is about 342 mutants a night at about 2.6 machine-minutes each,
+  TLA+ about 1,121 at about 4.2 with `--tier small` (measured 2026-12-24);
+  for the largest group a C++ shard is 370 x 2.6 / 5 + 12 = 204 minutes and
+  a TLA+ shard 1,229 x 4.2 / 23 + 10 = 234, each under four hours (the
+  arithmetic is in the comment of `mutation.yml` and checked by
+  `tools/ci_disk_cache_test.py`). The largest group's night is 6,414
+  machine-minutes over 6 runners, 17.8 hours (an average night 16.4); the
+  kernel cache is linked in first, so a C++ baseline is not 35 to 56 minutes;
+- no time budget: the content of a run never depends on a clock. The
+  350-minute limit only ends a hung or mis-sized shard. Each shard writes a
+  manifest first (`run --manifest-out`), so the report names the mutants a cut
+  or dead shard left undone, and the run is red;
+- `mutate.py rotation` (the `report` job) merges the shards and compares with
+  the latest earlier completed run of the same group, by stable key: first
+  the new survivors (surviving now, not surviving or not present then), then
+  the survivors gone, then the count of the standing ones (the full list is
+  the artifact `mutation-group-K-survivors`). The comparison finds its
+  baseline by listing the unexpired artifacts `mutation-group-K` of runs on
+  `main` (only a complete run uploads one, retained 90 days); when there is
+  none (a first run, or the earlier one expired) the report says so and every
+  survivor is new. Only a tooling error or an incomplete shard makes the run
+  red, never a survivor;
+- the badge is the C++ score over the latest result of each of the seven
+  groups that exist (the other groups' `mutation-group-G` artifacts, and this
+  run's if complete), and says how many groups it rests on
+  (`killed K/TOTAL (P%), N of 7 groups`).
+
+**TLA+ survivors of the small tier are candidates, not gaps, and nothing
+scheduled runs a model mutant against the medium tests any more.** The
+rotation runs the small `//formal` tier only. The weekly `mutation-tla` it
+replaced ran without `--tier`, so what survived the small tests met the
+medium ones too; that run was a random sample, which russ has ruled out, and
+the rotation is not a superset of it for the model. The reason is cost: on a
+runner (2026-12-24) a survivor costs 8 machine-minutes in the small tier and
+56 more in the medium one, which a night of about 1,121 mutants does not
+fit. Of 20 TLA+ survivors drawn on 2026-12-24, 14 were killed by the medium
+and large tests, so read a TLA+ survivor as a mutant to check against the
+larger tiers before it is a missing test. Planned (row F2016, after the
+rotation's first full week): judge the rotation's new model survivors by the
+medium tier in a job after the report, in a fixed order and a fixed number a
+night so that it fits, once a first full week says how many a week brings.
+
+The nightly's TLA+ part (every changed definition, russ, 2026-12-21:
+"Nightly, exhaustive") went by his word of 2026-12-24, asked how the nightly
+should test the formal models and told that "nightly, exhaustive" does not
+work after a busy day and that a real gap may take several nights to show up:
+"Absolutely not; no random sampling. The tests must be deterministic. ...
+however if you want you can partition it into 7 groups that run on each night
+in the week, so we get a full rotation by the end of the week."
+
+The shards must agree on what they cut: each runs `generate` itself, so each
+manifest also carries the size and a sha256 digest of the whole group's list
+before slicing (identities in order: language, key, `nth`, start, end).
+`rotation` is red, and "Not compared", unless all shards of a language agree
+on both and the union of their slices has that size with no mutant twice.
 
 `mutate_test` covers the modes: sampling (one per line, the per-function
-bound, seeds, the budget), equivalents, the report, the hunk-to-function
+bound, seeds, the budget), the groups and the rotation report, equivalents,
+the report, the hunk-to-function
 mapping, the shards, the exit codes (survivor: 0 on the schedule and 1 per
 push, tooling error: 2), and `run` end to end over a throwaway git repository
 with a fake bazel.
@@ -383,17 +461,13 @@ sweep pass: a survivor is the next step's finding.
 
 ### On a schedule and nightly
 
-- **Nightly** (`ci.yml`, `mutation-nightly`, the `tla` shards): `changed
-  --lang tla --tier small --max-mutants 0 --time-budget 0 --shard K/8`
-  mutates every mutant of only the
-  definitions of the scope's modules whose lines the range touches (finer
-  than "the modules": a push that touches a comment or a cfg runs nothing, and
-  with no Bazel). Survivors are findings in the job summary and the
-  `mutation-nightly-survivors` artifact; only a tooling error (exit 2)
-  fails the job.
-- **Weekly** (`mutation.yml`, `mutation-tla` and `report-tla`): the sample of
-  90 (seeded with the run number), three shards, the small and medium tiers
-  per mutant, 300 minutes of time budget each.
+- **The rotation** (`mutation.yml`, the `tla` shards of `mutate`): every
+  TLA+ mutant once a week, a seventh of them a night, `run --tier small` (see
+  "The rotation" above). The nightly of `ci.yml` no longer sweeps the TLA+
+  model; `changed --lang tla` remains for a hand run, which mutates every
+  mutant of only the definitions whose lines a range touches (finer than "the
+  modules": a push that touches a comment or a cfg runs nothing, and with no
+  Bazel).
 
 ### First TLA+ run (2026-10-09, step 12.13)
 

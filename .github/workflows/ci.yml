@@ -1010,14 +1010,16 @@ jobs:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
 
-  # The nightly mutation sweep (russ, 2026-12-21, asked where mutation
-  # testing belongs after run 50719294952 spent 2 h 58 min of a push on 30 of
-  # 50 protocol mutants and 10 of 354 TLA+ ones: "Nightly, exhaustive
-  # (Recommended)"; the option read "Off the per-push run. A scheduled job
-  # mutates every changed function since the last nightly with no seed and no
-  # time budget (every mutant runs, deterministic), and each survivor becomes
-  # a follow-up row automatically. Per-push CI loses ~3 h."). It replaced the
-  # per-push `mutation-changed`.
+  # The nightly mutation sweep of the protocol code (russ, 2026-12-21, asked
+  # where mutation testing belongs after run 50719294952 spent 2 h 58 min of
+  # a push on 30 of 50 protocol mutants and 10 of 354 TLA+ ones: "Nightly,
+  # exhaustive (Recommended)"; the option read "Off the per-push run. A
+  # scheduled job mutates every changed function since the last nightly with
+  # no seed and no time budget (every mutant runs, deterministic), and each
+  # survivor becomes a follow-up row automatically. Per-push CI loses ~3
+  # h."). It replaced the per-push `mutation-changed`. The TLA+ model is not
+  # swept here: mutation.yml's rotation (russ, 2026-12-24) runs every TLA+
+  # mutant once a week, in seven nightly groups.
   #
   # Three jobs: `mutation-nightly-range` picks the range, `mutation-nightly`
   # runs it in shards, `mutation-nightly-report` merges the survivors.
@@ -1039,43 +1041,30 @@ jobs:
   # the code alone: each shard makes the same selection itself (source
   # order, minus the equivalent.txt ones, which count as suppressed) and
   # runs the K-th of N contiguous id slices (--shard K/N), so the slices
-  # tile it. A language none of whose scope files the range touches gets no
-  # shards at all (the range job's matrix), so a quiet night starts no
-  # runner.
+  # tile it. A range that touches none of the C++ scope files gets no shards
+  # at all (the range job's matrix), so a quiet night starts no runner.
   #
-  # Shard sizing. C++, from four shards of 63 mutants of run 51477798547:
-  # a baseline (the build and the killers on the unmutated tree) of 10 to 12
+  # Shard sizing, from four shards of 63 mutants of run 51477798547: a
+  # baseline (the build and the killers on the unmutated tree) of 10 to 12
   # minutes, a kill 50 to 88 s and a survivor 233 to 268 s at the median,
   # 427 s at most, 91 to 105 s on average; 1 h 50 to 2 h a shard. Its limit
   # is the disk, not the time: each mutant leaves about 1 GB in the disk
   # cache (56 to 66 GB a shard), which nothing trims, and of the 107 GB free
-  # at the start 32 to 42 were left once the scratch tree was gone. So a C++
+  # at the start 32 to 42 were left once the scratch tree was gone. So a
   # shard holds about 70 mutants; one that comes to mutate.py's
   # DISK_FLOOR_BYTES ends as an error, and the matrix then needs more shards.
-  # TLA+, from run 50719294952: small-tier mutants took 4 to 24 s when killed
-  # and 255 to 340 s when they survived (290 s taken as the worst case, all
-  # surviving), after a baseline of about 10 minutes. With the 350-minute
-  # limit less 35 minutes of start and a margin of 25, a TLA+ shard holds
-  # about 64.
-  # The whole C++ scope has 1582 candidates and the TLA+ model 1456 in the
-  # range of that run (a6cab6aee..a2c0388c7, which touched 50 C++ ones): 12
-  # C++ shards hold about 840, 24 TLA+ shards 1536. A night like that one runs 12
-  # C++ runners of about 4 mutants (about 47 minutes each) and 24 TLA+
-  # runners of about 61 (at worst 5 h each, a few minutes when killed
-  # quickly): 36 runners.
+  # The whole C++ scope has 1582 candidates in the range of that run
+  # (a6cab6aee..a2c0388c7, which touched 50 of them): 12 shards hold about
+  # 840. A night like that one runs 12 runners of about 4 mutants (about 47
+  # minutes each).
   #
   # `max-parallel: 8`. GitHub runs 20 jobs of the account at once and queues
   # the rest, and the push run alone peaks at 22 (presubmit 3,
   # coverage 1, reproducible 1, history 1, full 3, xfstests 3, asan 3, ubsan
-  # 3, msan 3, osv 1), so 36 nightly shards would starve push CI, which
-  # sessions run around the clock, for hours. Eight leave 12 slots. The
-  # shards go in matrix order, C++ first: 12 C++ runners are 2 rounds of
-  # about 47 minutes (1.6 h) and 24 TLA+ runners 3 rounds. Typical (about
-  # half the TLA+ mutants survive, 150 s on average: 2.5 h a shard): 3
-  # rounds of 2.7 h, so about 10 h. Worst (every TLA+ mutant survives, 290 s:
-  # 5 h a shard): 3 rounds of 5.2 h, so about 17 h. Both finish inside 24 h,
-  # so nights do not overlap. A night beyond the capacity fails its shards
-  # by the limit, visibly: more shards are the fix.
+  # 3, msan 3, osv 1), so 12 shards at once would starve push CI, which
+  # sessions run around the clock, for hours. Eight leave 12 slots, and the
+  # 12 runners are 2 rounds of about 47 minutes (1.6 h). A night beyond the
+  # capacity fails its shards by the limit, visibly: more shards are the fix.
   mutation-nightly-range:
     if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.nightly) }}
     runs-on: ubuntu-24.04
@@ -1128,10 +1117,9 @@ jobs:
             how="the last commit at or before $since"
           fi
           echo "range=$base..$tip" >>"$GITHUB_OUTPUT"
-          # A shard per slice of each language whose scope files the range
-          # touches (cheap: no AST dump); none for the others.
+          # A shard per slice if the range touches a C++ scope file (cheap:
+          # no AST dump); none otherwise.
           cpp_files=$(awk '$1 == "file" {print $2}' tools/mutation/scope.txt)
-          tla_files=$(awk '$1 == "module" {print $2}' tools/mutation/tla_scope.txt)
           include=
           add() { # LANG SHARDS
             for k in $(seq 1 "$2"); do
@@ -1140,8 +1128,6 @@ jobs:
           }
           # shellcheck disable=SC2086
           git diff --quiet "$base" "$tip" -- $cpp_files || add cpp 12
-          # shellcheck disable=SC2086
-          git diff --quiet "$base" "$tip" -- $tla_files || add tla 24
           echo "matrix={\"include\":[$include]}" >>"$GITHUB_OUTPUT"
           echo "any=$([ -n "$include" ] && echo true || echo false)" >>"$GITHUB_OUTPUT"
           echo "Nightly mutation range \`$base..$tip\`, from $how." >>"$GITHUB_STEP_SUMMARY"
@@ -1272,14 +1258,6 @@ jobs:
           --range "$MUTATION_RANGE" --max-mutants 0 --time-budget 0
           --shard "${{ matrix.shard }}/$MUTATION_SHARDS"
           --result mutation-nightly-cpp-${{ matrix.shard }}.json
-      - name: Mutation testing of the TLA+ model, shard ${{ matrix.shard }} of ${{ matrix.shards }}
-        if: ${{ matrix.lang == 'tla' }}
-        # The small //formal tier only (the medium tier is the weekly job's).
-        run: >
-          python3 tools/mutation/mutate.py changed --lang tla --tier small
-          --range "$MUTATION_RANGE" --max-mutants 0 --time-budget 0
-          --shard "${{ matrix.shard }}/$MUTATION_SHARDS"
-          --result mutation-nightly-tla-${{ matrix.shard }}.json
       - name: Disk left after the mutants
         # Every mutant adds its one-off entries to the disk cache, which
         # nothing trims here (run 41298435225 died with ENOSPC, F389): this

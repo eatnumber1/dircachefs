@@ -120,6 +120,16 @@ DCFS_MODULES = [
 
 # Step 12.13: the TLA+ operators, on constructs copied from formal/dcfs.tla
 # (testdata/snippets.tla) and on the real model.
+SCOPE_MODULES = DCFS_MODULES + [
+    "//formal:ident.tla",
+    "//formal:lifetime.tla",
+    "//formal:reval.tla",
+    "//formal:Trace.tla",
+    "//formal:IdentTrace.tla",
+    "//formal:LifetimeTrace.tla",
+    "//formal:RevalTrace.tla",
+]
+
 py_test(
     name = "tla_operators_test",
     size = "small",
@@ -165,6 +175,7 @@ py_test(
         "tiny_cfg=$(rootpath testdata/tiny.cfg)",
         "java_files=$(rootpaths @remotejdk21_linux//:jdk)",
         "jar=$(rootpath @tla2tools//file)",
+        "modules=" + ",".join(["$(rootpath %s)" % m for m in SCOPE_MODULES]),
         "e2e=none",
     ],
     data = [
@@ -175,7 +186,7 @@ py_test(
         "testdata/tiny.tla",
         "@remotejdk21_linux//:jdk",
         "@tla2tools//file",
-    ],
+    ] + SCOPE_MODULES,
     deps = [":mutate_lib"],
 )
 
@@ -195,6 +206,7 @@ py_test(
         "tiny_cfg=$(rootpath testdata/tiny.cfg)",
         "java_files=$(rootpaths @remotejdk21_linux//:jdk)",
         "jar=$(rootpath @tla2tools//file)",
+        "modules=" + ",".join(["$(rootpath %s)" % m for m in SCOPE_MODULES]),
         "e2e=only",
     ],
     data = [
@@ -205,7 +217,7 @@ py_test(
         "testdata/tiny.tla",
         "@remotejdk21_linux//:jdk",
         "@tla2tools//file",
-    ],
+    ] + SCOPE_MODULES,
     deps = [":mutate_lib"],
 )
 

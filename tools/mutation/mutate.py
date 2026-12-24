@@ -11,6 +11,8 @@
   mutate.py changed  --range A..B [--max-mutants 30] --result result.json
                      [--fail-on-survivor] [--survivors-out FILE]
   mutate.py report   RESULT.json...
+  mutate.py generate --group K/7 --out mutants.json   (the rotation)
+  mutate.py rotation --group K/7 --shards-dir D --groups-dir G ...
 
 `generate` finds the places to mutate with clang's AST (-ast-dump=json, the
 pinned clang, the file's own compile command from `bazel aquery`). The
@@ -43,6 +45,14 @@ operators taking turns; the surplus is reported as "not run").
 
 `report` merges result files and prints the per-operator table and the
 survivors grouped by function (the scheduled job's summary).
+
+`generate --group K/N` (the scheduled rotation, russ, 2026-12-24) writes every
+candidate of the language that belongs to group K of N, minus nothing but the
+equivalent.txt ones (which go along as `suppressed`): the group is a hash of
+the mutant's stable key, so no seed, sample or budget is involved and an
+unrelated edit moves no mutant to another day. `run --manifest-out` lists what
+a shard was to run, and `rotation` merges the shards of one group, compares
+them with the last run of the same group and rebuilds the badge's input.
 
 `--lang tla` (step 12.13) mutates the TLA+ model instead: `generate` and
 `changed` read tla_scope.txt (or one `--module`), the operators are
@@ -268,21 +278,21 @@ def collect_mutants(functions, source, path, rules, arid=None, hunks=None):
     `hunks` (the changed lines) restricts it to the functions they touch;
     `arid` (arid.Arid) removes the sites in arid nodes and functions. A
     mutant has `key` (stable_key) and `nth`, the order among the mutants of
-    its function with the same key (so equivalent.txt can name one of two
+    its file with the same key (so equivalent.txt can name one of two
     identical deletions).
     """
     mutants, seen = [], set()
+    counts = collections.Counter()
     for fn in functions:
         if not selected(fn, rules):
             continue
         if arid and arid.function_reason(fn.get("name")):
             continue
+        wanted = True
         if hunks is not None:
             lines = function_lines(fn, source)
-            if lines is None or not touches(lines, hunks):
-                continue
+            wanted = lines is not None and touches(lines, hunks)
         arid_spans = arid.spans(fn, source) if arid else ()
-        counts = collections.Counter()
         fn_span = span(fn)
         for site in operators.sites_in(fn, source):
             if fn_span and not (fn_span[0] <= site.start
@@ -300,9 +310,13 @@ def collect_mutants(functions, source, path, rules, arid=None, hunks=None):
                  "start": site.start, "end": site.end,
                  "replacement": site.replacement, "before": site.before}
             m["key"] = stable_key(m)
+            # Counted over the file, for overloads share their name, and in
+            # the functions that are not wanted too, so that a mutant has one
+            # nth however it is asked for.
             counts[m["key"]] += 1
             m["nth"] = counts[m["key"]]
-            mutants.append(m)
+            if wanted:
+                mutants.append(m)
     return mutants
 
 
@@ -370,6 +384,27 @@ def pick_budget(mutants, budget, seed):
     ordered = take_turns(mutants, seed)
     chosen = sorted(ordered[:budget], key=lambda m: (m["file"], m["start"]))
     return chosen, len(ordered) - len(chosen)
+
+
+# ---- groups: the scheduled rotation ----------------------------------------
+
+def parse_group(text):
+    """(k, n) of "K/N", 1 <= K <= N."""
+    try:
+        k, n = (int(x) for x in text.split("/"))
+    except ValueError:
+        fail("--group wants K/N, not %r" % text)
+    if not 1 <= k <= n:
+        fail("--group K/N wants 1 <= K <= N, not %r" % text)
+    return k, n
+
+
+def group_of(m, n):
+    """The group (1..n) of a mutant: a hash of its stable key alone. Never a
+    position or a seed, so code edited elsewhere moves no mutant to another
+    group; two mutants of one key (`nth`) share a group."""
+    digest = hashlib.sha256(m["key"].encode("utf-8")).hexdigest()
+    return int(digest, 16) % n + 1
 
 
 # ---- equivalent mutants ---------------------------------------------------
@@ -704,11 +739,42 @@ def count_by(mutants, field="operator"):
     return dict(sorted(collections.Counter(m[field] for m in mutants).items()))
 
 
+def check_group_args(args):
+    """(k, n); a sample, seed or budget has no place with a group."""
+    k, n = parse_group(args.group)
+    for name, given in (("--seed", getattr(args, "seed", None) is not None),
+                        ("--per-function",
+                         getattr(args, "per_function", None) is not None),
+                        ("--max-mutants", getattr(args, "max_mutants", 0)),
+                        ("--all", getattr(args, "all", False)),
+                        ("--changed", getattr(args, "changed", ""))):
+        if given:
+            fail("--group takes every mutant of the group: no %s" % name)
+    return k, n
+
+
+def generate_group(found, entries, k, n):
+    """The mutants of group K of N: every candidate, no choice."""
+    if len({(m["key"], m["nth"]) for m in found}) != len(found):
+        fail("two mutants share a key and nth, by which the rotation's report "
+             "tells them apart")
+    live, suppressed = split_suppressed(found, entries)
+    mine = [m for m in live + suppressed if group_of(m, n) == k]
+    return sorted(mine, key=lambda m: (m["file"], m["start"], m["end"]))
+
+
 def generate(args):
     args.changed = getattr(args, "changed", None)
     args.all = getattr(args, "all", False)
-    print("seed %d (--seed), per function %d (--per-function)" % (
-        args.seed, args.per_function), file=sys.stderr)
+    group = getattr(args, "group", "")
+    if group:
+        k, n = check_group_args(args)
+    else:
+        args.seed = DEFAULT_SEED if args.seed is None else args.seed
+        if args.per_function is None:
+            args.per_function = DEFAULT_PER_FUNCTION
+        print("seed %d (--seed), per function %d (--per-function)" % (
+            args.seed, args.per_function), file=sys.stderr)
     found = candidates(args)
     entries = load_equivalent(getattr(args, "equivalent", ""))
     # One equivalent.txt for both languages: an entry is for the mutants of
@@ -717,7 +783,9 @@ def generate(args):
     entries = [e for e in entries if e["file"].endswith(".tla") == is_tla]
     for warning in equivalent_warnings(entries, found):
         print(warning, file=sys.stderr)
-    if args.all:
+    if group:
+        mutants = generate_group(found, entries, k, n)
+    elif args.all:
         mutants = found
     else:
         live, suppressed = plan(found, entries, args.seed, args.per_function)
@@ -729,8 +797,9 @@ def generate(args):
                          key=lambda m: (m["file"], m["start"], m["end"]))
     number(mutants)
     json.dump(mutants, open(args.out, "w"), indent=1)
-    print("%d candidates, %d sampled: %s" % (
-        len(found), len(mutants), count_by(mutants)), file=sys.stderr)
+    print("%d candidates, %d %s: %s" % (
+        len(found), len(mutants), "in group " + group if group else "sampled",
+        count_by(mutants)), file=sys.stderr)
 
 
 # ---- run ------------------------------------------------------------------
@@ -817,6 +886,15 @@ def one_line(text, limit=70):
     return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
+def survivor_line(r):
+    """`SURVIVOR file:line in function: operator: old -> new`."""
+    diff = tla.token_diff if r.get("lang") == "tla" else operators.token_diff
+    old, new = diff(r["before"], r["replacement"])
+    return "SURVIVOR %s:%d in %s: %s: `%s` -> `%s`" % (
+        r["file"], r["line"], r["function"], r["op"], one_line(old),
+        one_line(new))
+
+
 def format_survivors(results):
     """Survivors (and errors) grouped by function: a header line per
     function, then `SURVIVOR file:line in function: operator: diff` for each,
@@ -830,12 +908,7 @@ def format_survivors(results):
         lines.append("== %s %s: %d survivor%s" % (
             path, function, len(rs), "" if len(rs) == 1 else "s"))
         for r in sorted(rs, key=lambda r: r["line"]):
-            diff = tla.token_diff if r.get("lang") == "tla" \
-                else operators.token_diff
-            old, new = diff(r["before"], r["replacement"])
-            lines.append("SURVIVOR %s:%d in %s: %s: `%s` -> `%s`" % (
-                r["file"], r["line"], function, r["op"], one_line(old),
-                one_line(new)))
+            lines.append(survivor_line(r))
     for r in results:
         if r["status"] == "invalid" and r.get("lang") == "tla":
             lines.append("INVALID %s:%d in %s: %s: %s" % (
@@ -1022,6 +1095,7 @@ def needs_confirm(lang, tail):
 def run(args):
     workspace = os.path.abspath(args.workspace)
     mutants = json.load(open(args.mutants))
+    whole = sorted(mutants, key=lambda m: m["id"])  # before any slicing
     if args.only:
         wanted = {int(x) for x in args.only.split(",")}
         mutants = [m for m in mutants if m["id"] in wanted]
@@ -1033,6 +1107,8 @@ def run(args):
     if args.sample and args.sample < len(mutants):
         mutants = [m for m in take_turns(mutants, args.seed)][:args.sample]
         mutants.sort(key=lambda m: m["id"])
+    if getattr(args, "manifest_out", ""):
+        write_manifest(args.manifest_out, mutants, suppressed, whole)
     install_sigterm()
     lang = mutants[0].get("lang", "cpp") if mutants else (
         suppressed[0].get("lang", "cpp") if suppressed else "cpp")
@@ -1171,6 +1247,222 @@ def report(args):
     return 0
 
 
+# ---- the rotation's report -------------------------------------------------
+
+LANGS = ("cpp", "tla")
+SHARD_FILE = re.compile(r"rotation-(cpp|tla)-(\d+)of(\d+)(\.manifest)?\.json$")
+
+
+def ident(m):
+    """What names a mutant from one run to the next: language, stable key
+    and `nth` (never its id or line)."""
+    return [m.get("lang", "cpp"), m["key"], m.get("nth", 1)]
+
+
+def group_digest(mutants):
+    """A sha256 over the identities of a group's list in order: language,
+    key, nth, start and end."""
+    h = hashlib.sha256()
+    for m in mutants:
+        h.update(("%s|%s|%d|%d|%d\n" % (
+            m.get("lang", "cpp"), m["key"], m.get("nth", 1), m["start"],
+            m["end"])).encode("utf-8"))
+    return h.hexdigest()
+
+
+def write_manifest(path, mutants, suppressed, whole):
+    """What a shard is to cover, written before anything can fail, so that
+    `rotation` finds what a cut or dead shard left undone; and the size and
+    digest of the whole group's list before slicing (`whole`), so that it
+    finds shards whose lists differ and slices that do not tile."""
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"mutants": [ident(m) for m in mutants + suppressed],
+                   "group_size": len(whole),
+                   "group_digest": group_digest(whole)}, f)
+
+
+def tiling_problems(lang, lists, slices):
+    """The shards of a language must have generated one list, and their
+    slices must tile it: its size, each mutant in one slice."""
+    if len(lists) > 1:
+        return ["the %s shards disagree on the group's list (%s): they did "
+                "not generate the same mutants" % (lang, "; ".join(
+                    "%d mutants, digest %s" % (n, d[:12])
+                    for n, d in sorted(lists)))]
+    if not lists:
+        return []
+    size = next(iter(lists))[0]
+    doubled = len(slices) - len(set(slices))
+    out = []
+    if doubled:
+        out.append("%d %s mutants are in two slices" % (doubled, lang))
+    if len(set(slices)) != size:
+        out.append("the %s slices hold %d of the group's %d mutants" % (
+            lang, len(set(slices)), size))
+    return out
+
+
+def read_shards(directory):
+    """(results, problems) of the shard files of one group's run. A shard
+    is missing when its result or manifest file is, and a mutant when the
+    manifest names it and the result does not (a cut or hung shard), and an
+    `error` result is a problem too."""
+    found = {}
+    for name in sorted(os.listdir(directory)):
+        m = SHARD_FILE.match(name)
+        if m:
+            lang, k, n, manifest = m.group(1), int(m.group(2)), \
+                int(m.group(3)), bool(m.group(4))
+            found.setdefault(lang, {}).setdefault(
+                (k, n), {})["manifest" if manifest else "result"] = \
+                os.path.join(directory, name)
+    results, problems = [], []
+    for lang in LANGS:
+        shards = found.get(lang, {})
+        lists, slices = set(), []
+        counts = {n for _, n in shards}
+        if not shards:
+            problems.append("no shard of %s reported at all" % lang)
+            continue
+        if len(counts) != 1:
+            problems.append("the %s shards disagree on their number: %s" % (
+                lang, sorted(counts)))
+            continue
+        n = counts.pop()
+        for k in range(1, n + 1):
+            files = shards.get((k, n), {})
+            if "manifest" not in files:
+                problems.append("%s shard %d of %d never started" % (
+                    lang, k, n))
+                continue
+            with open(files["manifest"], encoding="utf-8") as f:
+                manifest = json.load(f)
+            expected = [tuple(x) for x in manifest["mutants"]]
+            lists.add((manifest["group_size"], manifest["group_digest"]))
+            slices.extend(expected)
+            got = []
+            if "result" in files:
+                with open(files["result"], encoding="utf-8") as f:
+                    got = json.load(f)
+            results.extend(got)
+            have = collections.Counter(tuple(ident(r)) for r in got)
+            missing = collections.Counter(expected) - have
+            if missing:
+                problems.append(
+                    "%s shard %d of %d is missing %d of its %d mutants" % (
+                        lang, k, n, sum(missing.values()), len(expected)))
+        problems.extend(tiling_problems(lang, lists, slices))
+    errors = sum(1 for r in results if r["status"] == "error")
+    if errors:
+        problems.append("%d mutants ended in a tooling error" % errors)
+    return results, problems
+
+
+def survivors_of(results):
+    """{identity: result} of the survivors."""
+    return {tuple(ident(r)): r for r in results
+            if r["status"] == "survived"}
+
+
+def compare(current, previous):
+    """(new, gone, standing) of the survivors, by identity: new are those
+    that survive now and did not survive then (or were not there), gone
+    those that survived then and do not now (killed, or code changed)."""
+    now, then = survivors_of(current), survivors_of(previous)
+    new = [now[i] for i in now if i not in then]
+    gone = [then[i] for i in then if i not in now]
+    return new, gone, len(now.keys() & then.keys())
+
+
+def sorted_survivors(rs):
+    return sorted(rs, key=lambda r: (r["file"], r["line"], r["op"]))
+
+
+def rotation_report(group, results, problems, previous, label, groups):
+    """The job summary, in Markdown."""
+    k, n = group
+    out = ["## Mutation rotation: group %d of %d\n" % (k, n)]
+    if problems:
+        out.append("**Incomplete, so this run is red:**\n")
+        out.extend("- " + p for p in problems)
+        out.append("")
+    for lang in LANGS:
+        mine = [r for r in results if r.get("lang", "cpp") == lang]
+        out.append("### %s\n" % ("C++" if lang == "cpp" else "TLA+"))
+        out.append(format_summary(summarize(mine)))
+        out.append("")
+    out.append("TLA+ survivors of the small tier are candidates, not gaps: "
+               "the medium and large tests may still kill them (of 20 drawn "
+               "on 2026-12-24, 14 were).\n")
+    if problems:
+        out.append("### Against the last run of group %d\n" % k)
+        out.append("Not compared: this run is incomplete, and its missing "
+                   "mutants would all read as gone.\n")
+        new, gone, standing = [], [], 0
+    elif previous is None:
+        out.append("### Against the last run of group %d\n" % k)
+        out.append("No earlier completed run of group %d has an artifact "
+                   "(a first run, or the earlier one expired), so nothing "
+                   "is compared.\n" % k)
+        new, gone, standing = sorted_survivors(
+            survivors_of(results).values()), [], 0
+    else:
+        out.append("### Against the last run of group %d (%s)\n" % (
+            k, label or "date unknown"))
+        new, gone, standing = compare(results, previous)
+        new, gone = sorted_survivors(new), sorted_survivors(gone)
+    out.append("#### New survivors (%d)\n" % len(new))
+    out.extend("- " + survivor_line(r) for r in new)
+    out.append("\n#### Survivors gone (%d): killed now, or their code "
+               "changed\n" % len(gone))
+    out.extend("- " + survivor_line(r) for r in gone)
+    out.append("\n#### Standing survivors: %d\n" % standing)
+    out.append("The full list is in the artifact `mutation-group-%d-"
+               "survivors`.\n" % k)
+    out.append("The badge rests on %d of %d groups." % (len(groups), n))
+    return "\n".join(out) + "\n"
+
+
+def read_groups(directory, n):
+    """{g: results} of the latest result of each group present at
+    DIRECTORY/g/group.json."""
+    groups = {}
+    for g in range(1, n + 1):
+        path = os.path.join(directory, str(g), "group.json")
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                groups[g] = json.load(f)
+    return groups
+
+
+def rotation(args):
+    """Merge the shards of one group, compare with the last run of the same
+    group and write the badge's input. 2 when a shard is missing or cut or a
+    mutant ended in error; a survivor is not a failure."""
+    k, n = parse_group(args.group)
+    results, problems = read_shards(args.shards_dir)
+    groups = read_groups(args.groups_dir, n)
+    previous = groups.get(k)
+    if not problems:
+        groups[k] = results
+        with open(args.merged_out, "w", encoding="utf-8") as f:
+            json.dump(results, f)
+    lines = format_survivors(results)
+    with open(args.survivors_out, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + ("\n" if lines else ""))
+    print(rotation_report((k, n), results, problems, previous,
+                          args.previous_label, groups))
+    cpp = [r for g in groups.values() for r in g
+           if r.get("lang", "cpp") != "tla"]
+    if cpp:
+        with open(args.badge_out, "w", encoding="utf-8") as f:
+            f.write("## Mutation results\n\n")
+            f.write(format_summary(summarize(cpp)) + "\n\n")
+            f.write("Rests on %d of %d groups: %s.\n" % (
+                len(groups), n, ", ".join(str(g) for g in sorted(groups))))
+    return 2 if problems else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1221,9 +1513,15 @@ def main(argv=None):
                    "in turn; 0: all)")
     g.add_argument("--equivalent", default=equivalent)
     g.add_argument("--out", required=True)
-    g.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    g.add_argument("--per-function", type=int, default=DEFAULT_PER_FUNCTION,
-                   help="at most this many mutants per function (0: no bound)")
+    g.add_argument("--seed", type=int, default=None,
+                   help="the sample's seed (default 1; not with --group)")
+    g.add_argument("--per-function", type=int, default=None,
+                   help="at most this many mutants per function (0: no "
+                   "bound; default 2; not with --group)")
+    g.add_argument("--group", default="", metavar="K/N",
+                   help="every candidate of the language that falls in "
+                   "group K of N (a hash of the stable key): the rotation. "
+                   "No sample, seed or budget goes with it")
     g.add_argument("--all", action="store_true",
                    help="every candidate, unsampled (to look at them)")
     g.add_argument("--changed", default="", metavar="RANGE",
@@ -1243,6 +1541,9 @@ def main(argv=None):
     r.add_argument("--fail-on-survivor", action="store_true")
     r.add_argument("--survivors-out", default="")
     r.add_argument("--summary-out", default="")
+    r.add_argument("--manifest-out", default="",
+                   help="write the identities of the mutants this run is to "
+                   "cover (for `rotation`'s completeness check)")
     add_bazel(r)
     r.add_argument("--timeout", type=int, default=1800)
     r.add_argument("--baseline-timeout", type=int, default=7200,
@@ -1285,6 +1586,20 @@ def main(argv=None):
     c.add_argument("--no-baseline", dest="baseline", action="store_false")
     add_bazel(c)
     c.add_argument("--killers", default=killers)
+    o = sub.add_parser("rotation", help="merge one group's shards and "
+                       "compare with its last run")
+    o.add_argument("--group", required=True, metavar="K/N")
+    o.add_argument("--shards-dir", required=True,
+                   help="the rotation-LANG-KofN[.manifest].json files")
+    o.add_argument("--groups-dir", required=True,
+                   help="G/group.json: the latest result of each group "
+                   "(the own group's is the one to compare with)")
+    o.add_argument("--previous-label", default="")
+    o.add_argument("--merged-out", required=True,
+                   help="the group's merged result (only if complete)")
+    o.add_argument("--survivors-out", required=True)
+    o.add_argument("--badge-out", required=True,
+                   help="the C++ table over the latest result of each group")
     p = sub.add_parser("report", help="merge result files")
     p.add_argument("results", nargs="+")
     a = ap.parse_args(argv)
@@ -1296,6 +1611,8 @@ def main(argv=None):
         return 0
     if a.cmd == "report":
         return report(a)
+    if a.cmd == "rotation":
+        return rotation(a)
     if a.cmd == "changed":
         print("seed %d, budget %s mutants, %s minutes, shard %s" % (
             a.seed, a.max_mutants or "no", a.time_budget or "no",

@@ -1309,10 +1309,13 @@ def nightly_problems(text):
                          % re.escape(NIGHTLY_CRON), block, re.M):
             out.append(f"job {job} does not run on the nightly cron")
     shard = job_block(text, "mutation-nightly") or ""
-    for needle in ("--max-mutants 0", "--time-budget 0", "--shard",
-                   "--lang tla"):
+    for needle in ("--max-mutants 0", "--time-budget 0", "--shard"):
         if needle not in shard:
             out.append(f"the nightly shards lack {needle}")
+    if re.search(r"--lang tla|lang == 'tla'|add tla", job_block(
+            text, "mutation-nightly-range") + shard):
+        out.append("the nightly still sweeps the TLA+ model (the rotation "
+                   "of mutation.yml does)")
     if "fromJSON(needs.mutation-nightly-range.outputs.matrix)" not in shard:
         out.append("the nightly shards are not the range job's matrix")
     if not re.search(r"^      max-parallel: (\d|1[0-2])$", shard, re.M):
@@ -1434,6 +1437,284 @@ class NightlyMutationTest(unittest.TestCase):
             f"github.event.schedule == '{WEEKLY_CRON}'",
             "github.event_name == 'schedule'")
         self.assertTrue(nightly_problems(text))
+
+
+# The mutation rotation (russ, 2026-12-24: "no random sampling. The tests
+# must be deterministic. ... you can partition it into 7 groups that run on
+# each night in the week"): mutation.yml runs group K of seven every night,
+# K the UTC weekday of the run's created_at.
+ROTATION_CRON = "23 3 * * *"
+# The largest group of the real scopes (2026-12-24) and the measured cost of
+# a mutant and of a baseline, in machine-minutes: a shard must stay under four
+# hours by them.
+ROTATION_COST = {"cpp": (370, 2.6, 12), "tla": (1229, 4.2, 10)}
+ROTATION_SHARD_MINUTES = 240
+# The nightly C++ sweep (max-parallel 8) can overlap the rotation, and the
+# account runs 20 jobs at once: the rotation takes 6, and the night of the
+# largest group, over those runners, must fit in 20 hours.
+ROTATION_PARALLEL = 6
+ROTATION_NIGHT_HOURS = 20
+# What may not appear in anything the rotation runs.
+ROTATION_FORBIDDEN = ("--seed", "--sample", "--max-mutants",
+                      "--per-function", "--time-budget", "--all",
+                      "run_number")
+
+
+def code_lines(text):
+    return "\n".join(l for l in text.splitlines()
+                     if not l.lstrip().startswith("#"))
+
+
+def rotation_problems(text, ci):
+    out = []
+    jobs = {j: job_block(text, j) for j in ("group", "mutate", "report")}
+    for job, block in jobs.items():
+        if block is None:
+            out.append(f"no job {job}")
+    if out:
+        return out
+    code = code_lines(text)
+    crons = re.findall(r'^    - cron: "([^"]+)"', text, re.M)
+    if crons != [ROTATION_CRON]:
+        out.append(f"the schedule is {crons}, not every day at the weekly "
+                   f"run's time of day ({ROTATION_CRON})")
+    if not re.search(r"^      group:\n(?:        .*\n)*?        default: \"\"",
+                     text, re.M):
+        out.append("workflow_dispatch has no group input, empty by default")
+    for needle in ROTATION_FORBIDDEN:
+        if needle in code:
+            out.append(f"the rotation uses {needle}: it chooses mutants "
+                       f"by a seed, a sample or a clock")
+    pick = code_lines(jobs["group"])
+    if "--jq .created_at" not in pick:
+        out.append("the group does not read the run's created_at")
+    if not re.search(r'date -u -d "\$created" \+%u', pick):
+        out.append("the group is not the weekday (date -u -d \"$created\" "
+                   "+%u) of the run's created_at")
+    if "needs: group" not in jobs["mutate"] or \
+            "GROUP: ${{ needs.group.outputs.group }}" not in jobs["mutate"]:
+        out.append("the shards do not take the group from the first job")
+    mutate = code_lines(jobs["mutate"])
+    if len(re.findall(r'generate (?:--lang tla )?--group "\$GROUP/7"',
+                      " ".join(mutate.split()))) != 2:
+        out.append("the shards do not generate group $GROUP/7 of both "
+                   "languages")
+    if mutate.count("--manifest-out") != 2:
+        out.append("a language's shards write no manifest")
+    if not re.search(r"^      max-parallel: %d$" % ROTATION_PARALLEL,
+                     jobs["mutate"], re.M):
+        out.append(f"the shards have no max-parallel of {ROTATION_PARALLEL} "
+                   f"over both languages together")
+    if not re.search(r"^    timeout-minutes: 350$", jobs["mutate"], re.M):
+        out.append("the shards have no timeout-minutes of 350")
+    entries = re.findall(r"^          - \{lang: (\w+), shard: (\d+), "
+                         r"shards: (\d+)\}$", jobs["mutate"], re.M)
+    for lang, (mutants, cost, baseline) in ROTATION_COST.items():
+        mine = [(int(k), int(n)) for l, k, n in entries if l == lang]
+        counts = {n for _, n in mine}
+        if len(counts) != 1 or sorted(k for k, _ in mine) != list(
+                range(1, counts.copy().pop() + 1 if counts else 1)):
+            out.append(f"the {lang} shards are not 1..N of one N")
+            continue
+        n = counts.pop()
+        minutes = mutants * cost / n + baseline
+        if minutes >= ROTATION_SHARD_MINUTES:
+            out.append(f"a {lang} shard of {n} takes {minutes:.0f} minutes "
+                       f"by the sizing, not under four hours")
+    night = 0
+    for lang, (mutants, cost, baseline) in ROTATION_COST.items():
+        shards = sum(1 for l, _, _ in entries if l == lang)
+        night += mutants * cost + shards * baseline
+    parallel = re.search(r"^      max-parallel: (\d+)$", jobs["mutate"], re.M)
+    hours = night / int(parallel.group(1) if parallel else 1) / 60
+    if hours > ROTATION_NIGHT_HOURS:
+        out.append(f"the night of the largest group takes {hours:.1f} hours "
+                   f"over its runners, not within "
+                   f"{ROTATION_NIGHT_HOURS}")
+    out.extend(rotation_setup_problems(ci, jobs["mutate"]))
+    out.extend(rotation_fetch_problems(jobs["report"]))
+    report = code_lines(jobs["report"])
+    if "mutate.py rotation --group" not in " ".join(report.split()):
+        out.append("the report does not run `mutate.py rotation`")
+    if "needs: [group, mutate]" not in jobs["report"]:
+        out.append("the report does not wait for the group and the shards")
+    for name in ("mutation-group-${{ needs.group.outputs.group }}",
+                 "mutation-group-${{ needs.group.outputs.group }}-survivors"):
+        if f"name: {name}\n" not in jobs["report"]:
+            out.append(f"the report uploads no artifact {name}")
+    if "name: badge-mutation" not in jobs["report"]:
+        out.append("the report no longer uploads the mutation badge")
+    return out
+
+
+def rotation_setup_problems(ci, mutate):
+    """The shards run guests as the nightly's do: the kernel cache linked in
+    before the C++ mutants, no server trimming the disk cache under them, and
+    one restore per presubmit shard."""
+    out = []
+    shards = re.search(r"^        shard: \[([\d, ]+)\]",
+                       job_block(ci, "presubmit") or "", re.M)
+    if not shards:
+        out.append("presubmit's matrix has no `shard: [...]` line to hold "
+                   "the rotation's restores against")
+    if "build --experimental_disk_cache_gc_max_size=0" not in mutate:
+        out.append("the rotation's idle servers trim the disk cache the "
+                   "mutants use")
+    for shard in (shards.group(1).replace(" ", "").split(",")
+                  if shards else []):
+        if f"bazel-disk-v2-presubmit-{shard}-" not in mutate:
+            out.append(f"the rotation does not restore the disk cache of "
+                       f"presubmit shard {shard}")
+    for name in ("Compute the kernel cache key", "Restore the kernel cache",
+                 "Link the kernel cache into the disk cache"):
+        m = re.search(r"- name: %s\n(?:        .*\n)*?        if: (.*)\n"
+                      % re.escape(name), mutate)
+        if not m or "matrix.lang == 'cpp'" not in m.group(1):
+            out.append(f"no step '{name}' for the C++ shards")
+    if "- name: Disk left after the mutants" not in mutate:
+        out.append("the shards do not say how much disk the mutants left")
+    return out
+
+
+def rotation_fetch_problems(report):
+    """The fetch of the earlier results fails red: pipefail, and no command
+    that can fail is followed by `|| continue`."""
+    m = re.search(r"- name: Fetch the latest earlier result of each group\n"
+                  r"(.*?)(?=^      - |\Z)", report, re.M | re.S)
+    if not m:
+        return ["the report has no step that fetches the earlier results"]
+    code = code_lines(m.group(1))
+    out = []
+    if "set -euo pipefail" not in code:
+        out.append("the fetch of the earlier results has no pipefail, so "
+                   "a failed listing reads as no earlier run")
+    if re.search(r"gh .*\|\| *(continue|true|\{)", code):
+        out.append("the fetch of the earlier results swallows a failure "
+                   "of gh with `||`")
+    if re.search(r"gh api[^\n]*\|\s*jq", code):
+        out.append("the listing is piped into jq, which hides its failure")
+    return out
+
+
+class RotationTest(unittest.TestCase):
+    """mutation.yml is the rotation, with nothing chosen by chance."""
+
+    def text(self):
+        return read(WORKFLOWS[1])
+
+    def test_the_workflow_is_the_rotation(self):
+        self.assertEqual(rotation_problems(self.text(), read(WORKFLOWS[0])),
+                         [])
+
+    def refused(self, text, fragment):
+        problems = rotation_problems(text, read(WORKFLOWS[0]))
+        self.assertTrue(any(fragment in p for p in problems), problems)
+
+    def test_a_seed_in_the_scheduled_path_is_rejected(self):
+        text = self.text().replace(
+            '--group "$GROUP/7" --out mutants.json',
+            '--group "$GROUP/7" --seed ${{ github.run_number }} '
+            '--out mutants.json', 1)
+        self.refused(text, "--seed")
+        self.refused(text, "run_number")
+
+    def test_a_sample_in_the_scheduled_path_is_rejected(self):
+        for flag in ("--max-mutants 90", "--per-function 2", "--sample 30",
+                     "--all"):
+            text = self.text().replace(
+                'generate --lang tla\n          --group',
+                f'generate --lang tla {flag}\n          --group', 1)
+            self.assertNotEqual(text, self.text())
+            self.refused(text, flag.split()[0])
+
+    def test_a_group_not_from_created_at_is_rejected(self):
+        text = self.text().replace(' -d "$created"', "", 1)
+        self.refused(text, "weekday")
+        text = self.text().replace("--jq .created_at", "--jq .run_number", 1)
+        self.refused(text, "created_at")
+
+    def test_a_missing_weekday_is_rejected(self):
+        text = self.text().replace("+%u", "+%j", 1)
+        self.refused(text, "weekday")
+        text = self.text().replace('- cron: "23 3 * * *"',
+                                   '- cron: "23 3 * * 0"')
+        self.refused(text, "every day")
+
+    def test_a_time_budget_is_rejected(self):
+        text = self.text().replace(
+            "run --tier small", "run --tier small --time-budget 300", 1)
+        self.refused(text, "--time-budget")
+
+    def test_a_shard_that_would_pass_four_hours_is_rejected(self):
+        text = self.text().replace("shards: 5}", "shards: 4}")
+        self.refused(text, "cpp")
+        text = self.text().replace(
+            "          - {lang: tla, shard: 23, shards: 23}\n", "")
+        self.refused(text, "tla shards are not 1..N")
+
+    def test_a_shard_without_a_manifest_is_rejected(self):
+        text = self.text().replace(
+            "--manifest-out rotation-cpp", "--summary-out rotation-cpp", 1)
+        self.refused(text, "manifest")
+
+    def test_a_parallelism_other_than_six_is_rejected(self):
+        text = self.text().replace("max-parallel: 6", "max-parallel: 8", 1)
+        self.refused(text, "max-parallel")
+
+    def test_a_night_over_twenty_hours_is_rejected(self):
+        text = self.text().replace("max-parallel: 6", "max-parallel: 5", 1)
+        self.refused(text, "hours")
+
+    def test_a_rotation_without_the_kernel_cache_is_rejected(self):
+        text = self.text().replace(
+            "- name: Link the kernel cache into the disk cache",
+            "- name: Link the kernels", 1)
+        self.refused(text, "Link the kernel cache")
+
+    def test_a_rotation_whose_servers_trim_the_cache_is_rejected(self):
+        text = self.text().replace(
+            "build --experimental_disk_cache_gc_max_size=0", "", 1)
+        self.refused(text, "trim the disk cache")
+
+    def test_a_presubmit_shard_the_rotation_does_not_restore_is_rejected(
+            self):
+        text = read(WORKFLOWS[0]).replace(
+            "shard: [0, 1, 2]", "shard: [0, 1, 2, 3]", 1)
+        mutate = job_block(self.text(), "mutate")
+        problems = rotation_setup_problems(text, mutate)
+        self.assertEqual(problems, ["the rotation does not restore the disk "
+                                    "cache of presubmit shard 3"])
+
+    def test_a_rotation_with_no_disk_report_is_rejected(self):
+        text = self.text().replace("Disk left after the mutants", "Disk", 1)
+        self.refused(text, "how much disk")
+
+    def test_a_fetch_without_pipefail_is_rejected(self):
+        text = self.text().replace("set -euo pipefail\n          mkdir -p "
+                                   "groups", "mkdir -p groups", 1)
+        self.refused(text, "pipefail")
+
+    def test_a_download_that_may_fail_quietly_is_rejected(self):
+        text = self.text().replace(
+            '-D "groups/$g"\n', '-D "groups/$g" || continue\n', 1)
+        self.refused(text, "swallows")
+
+    def test_a_listing_piped_into_jq_is_rejected(self):
+        text = self.text().replace(
+            'per_page=100")\n', 'per_page=100" | cat\n', 1)
+        text = text.replace('per_page=100" | cat\n', 'per_page=100" | jq .\n')
+        self.refused(text, "piped into jq")
+
+    def test_a_report_that_does_not_compare_is_rejected(self):
+        text = self.text().replace("mutate.py rotation", "mutate.py report")
+        self.refused(text, "rotation")
+
+    def test_the_nightly_no_longer_sweeps_the_tla_model(self):
+        ci = read(WORKFLOWS[0])
+        self.assertEqual(nightly_problems(ci), [])
+        text = ci.replace("add cpp 12\n", "add cpp 12\n"
+                          "          git diff --quiet || add tla 24\n", 1)
+        self.assertTrue(any("TLA+" in p for p in nightly_problems(text)))
 
 
 # GitHub's cache quota is 10 GB for the repository (decimal, to be safe).

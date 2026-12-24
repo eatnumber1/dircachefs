@@ -204,7 +204,7 @@ for none (`tools/history_gate_main.cc`, "CPU group").
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
 | Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
 | CI (GitHub Actions) | every job, per push and weekly, with what each runs and needs | `README.md`, "Continuous integration"; `.github/workflows/ci.yml` |
-| Weekly mutation | C++ mutants over six shards and TLA+ mutants over three | `.github/workflows/mutation.yml` |
+| Mutation rotation | a seventh of all mutants a night | `mutation.yml` |
 | By name only | the `manual` targets: `bazel query 'attr(tags, manual, tests(//...))'` | |
 
 CI runs on pushes to main, on pull requests and on a weekly schedule
@@ -1056,17 +1056,24 @@ built; until then a survivor blocks a merge only if a reviewer holds the step to
 it.
 
 **When it runs.** Nightly (`mutation-nightly`, russ, 2026-12-21): every mutant
-of the C++ and TLA+ functions changed since the last nightly that passed, in
-up to 36 shards, with no budget, no sample and no seed; its survivors are the `mutation-nightly-survivors`
-artifact. Weekly (`mutation.yml`, Sundays): about 340 C++ mutants
-over six shards, `--per-function 2`, and 90 TLA+ mutants over three. The weekly
-job publishes the `mutation-survivors` artifact and the badge in `README.md`
-(`killed K/TOTAL`, total counting suppressed and invalid mutants).
+of the C++ functions changed since the last nightly that passed, in
+up to 12 shards, with no budget, no sample and no seed; its survivors are
+the `mutation-nightly-survivors` artifact. The rotation (`mutation.yml`,
+every night; russ, 2026-12-24: "no random sampling. The tests must be
+deterministic ... partition it into 7 groups that run on each night in the
+week"): the group of the UTC weekday of the run's creation, every C++ (about
+342) and TLA+ (about 1,121, small tier) mutant of it, with no sample, seed or
+time budget. It publishes the `mutation-group-K` and
+`mutation-group-K-survivors` artifacts, compares with the last run of the same
+group, and the badge in `README.md` (`killed K/TOTAL`, total counting
+suppressed and invalid mutants, over the latest result of each of the seven
+groups). TLA+ survivors of the small tier are candidates, not gaps (14 of 20
+drawn on 2026-12-24 were killed by medium and large tests).
 
 **Recorded results** (the C++ sample and the TLA+ run in
 `tools/mutation/README.md`, the 60-mutant sweep in
 `docs/plan/phases/08-coverage-to-100.md:102`; the repository records no later
-weekly result):
+scheduled result):
 
 | Run | Result |
 |---|---|

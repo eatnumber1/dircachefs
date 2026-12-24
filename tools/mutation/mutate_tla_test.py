@@ -101,6 +101,81 @@ class Repo(unittest.TestCase):
         return read_json(os.path.join(self.dir, "mutants.json"))
 
 
+class GroupTest(Repo):
+    """`generate --group K/N` (russ, 2026-12-24: "no random sampling. The
+    tests must be deterministic ... partition it into 7 groups that run on
+    each night in the week"): every candidate, in exactly one group."""
+
+    def group(self, k, n=7, **kw):
+        kw = dict({"seed": None, "per_function": None}, **kw)
+        return self.generate(group="%d/%d" % (k, n), **kw)
+
+    def test_the_groups_tile_every_candidate_disjointly(self):
+        everything = self.generate(all=True)
+        seen = []
+        for k in range(1, 8):
+            seen.extend((m["key"], m["nth"]) for m in self.group(k))
+        self.assertEqual(sorted(seen),
+                         sorted((m["key"], m["nth"]) for m in everything))
+
+    def test_the_same_input_gives_the_same_groups(self):
+        for k in (1, 4):
+            self.assertEqual(
+                [m["key"] for m in self.group(k)],
+                [m["key"] for m in self.group(k)])
+
+    def test_a_group_has_no_sample_a_seed_or_a_budget(self):
+        for kw in ({"seed": 1}, {"per_function": 2}, {"max_mutants": 5},
+                   {"all": True}, {"changed": "HEAD~1..HEAD"}):
+            with self.assertRaises(SystemExit), redirect_stderr(
+                    io.StringIO()):
+                self.group(1, **kw)
+
+    def test_a_bad_group_is_refused(self):
+        for bad in ("0/7", "8/7", "x", "1/"):
+            with self.assertRaises(SystemExit), redirect_stderr(
+                    io.StringIO()):
+                self.generate(group=bad, seed=None, per_function=None)
+
+    def test_an_added_function_moves_no_other_mutant(self):
+        before = {k: {(m["key"], m["nth"]) for m in self.group(k)}
+                  for k in range(1, 8)}
+        path = os.path.join(self.repo, "formal", "tiny.tla")
+        text = read_text(path).replace(
+            "Next == Inc", "Dec ==\n    /\\ x > 0\n    /\\ x' = x - 1\n"
+            "    /\\ log' = x\n\nNext == Inc")
+        with open(path, "w") as f:
+            f.write(text)
+        after = {k: {(m["key"], m["nth"]) for m in self.group(k)}
+                 for k in range(1, 8)}
+        for k in range(1, 8):
+            self.assertLessEqual(before[k], after[k])
+        self.assertGreater(sum(map(len, after.values())),
+                           sum(map(len, before.values())))
+
+    def test_the_real_scope_splits_into_roughly_even_groups(self):
+        modules = ARGS["modules"].split(",")
+        work = os.path.join(self.dir, "real")
+        os.makedirs(os.path.join(work, "formal"))
+        for path in modules:
+            with open(path, "rb") as f, open(os.path.join(
+                    work, "formal", os.path.basename(path)), "wb") as g:
+                g.write(f.read())
+        out = os.path.join(self.dir, "real.json")
+        sizes = []
+        for k in range(1, 8):
+            with redirect_stdout(io.StringIO()), redirect_stderr(
+                    io.StringIO()):
+                mutate.generate(self.gen_args(
+                    workspace=work, scope=ARGS["scope"], out=out,
+                    group="%d/7" % k, seed=None, per_function=None))
+            sizes.append(len(read_json(out)))
+        mean = sum(sizes) / 7
+        self.assertGreater(sum(sizes), 5000)  # the whole scope, not a corner
+        self.assertGreater(min(sizes), 0.75 * mean)
+        self.assertLess(max(sizes), 1.25 * mean)
+
+
 class ScopeTest(unittest.TestCase):
 
     @classmethod
@@ -458,7 +533,8 @@ if __name__ == "__main__":
     rest, files = [], []
     for a in sys.argv[1:]:
         k, _, v = a.partition("=")
-        if k in ("scope", "arid", "sets", "tiny", "tiny_cfg", "jar", "e2e"):
+        if k in ("scope", "arid", "sets", "tiny", "tiny_cfg", "jar", "e2e",
+                 "modules"):
             ARGS[k] = v
         elif k == "java_files":  # `$(rootpaths ...)`: first is `k=PATH`
             files.append(v)
