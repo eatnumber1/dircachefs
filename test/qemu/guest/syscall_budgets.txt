@@ -153,12 +153,13 @@ held-stat sql_txns 2
 # point without it, the next ones the sync point with it (Linux 6.12 on
 # ext4), 4 backing calls and 3 syncs; the script picks the rows by whether the
 # golden it expands has the fsync.
-sync-point backing 3
+# (Two STATFS: the second is answered once the first's point has ended.)
+sync-point backing 4
 sync-point procfd 0
 sync-point sync 2
 sync-point sql_stmts 15
 sync-point sql_txns 1
-sync-point-root-fsync backing 4
+sync-point-root-fsync backing 5
 sync-point-root-fsync procfd 0
 sync-point-root-fsync sync 3
 sync-point-root-fsync sql_stmts 15

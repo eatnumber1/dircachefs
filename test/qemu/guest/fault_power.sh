@@ -408,7 +408,8 @@ check_ahead() {
 # writes atime back lazily and nothing synced it. d7/r's atime is set two
 # days back through dcfs and made durable (a periodic sync point through dcfs,
 # which empties the dirty set: the clock moved past the interval, then an
-# FSYNC of d7/r, whose start runs it), so the read moves it. dm: the backing
+# FSYNC of d7/r: it follows the first request of that, the open's, and the
+# FSYNC waits for it), so the read moves it. dm: the backing
 # filesystem drops writes from then on; kill: its journal has not committed
 # the read's update. A create through dcfs in another directory (d8, so
 # that d7's own recovery does not forget d7/r's name) then makes a durable

@@ -46,11 +46,11 @@ struct DirtyState {
   // dirty.reason) that a sync point can clear: not one kept for a dead
   // connection (Context::dead_held; row F3020). Conservatively true until
   // startup recovery or a sync point has emptied it; lets the periodic sync
-  // (DirCacheFS::MaybeSyncNow) skip idle periods without a query per request.
-  // These rows drive a sync point's syncfs once the oldest is older than the
-  // kernel's expiry (any_since, WritebackSettings::expiry); an access time's
-  // row once older than the dirtytime expiry, or with one that runs for another
-  // reason.
+  // (DirCacheFS::RunDueSyncPoint) skip idle periods without a query per
+  // request. These rows drive a sync point's syncfs once the oldest is older
+  // than the kernel's expiry (any_since, WritebackSettings::expiry); an access
+  // time's row once older than the dirtytime expiry, or with one that runs for
+  // another reason.
   bool any = true;
   // Whether it may hold an access time's row (MarkAtimeDirty), likewise
   // conservative. (An unseen store's row, MarkUnseenStore, has no flag: it
@@ -304,7 +304,7 @@ struct Context {
   // (FillReleasedAttrs, DirCacheFS::ReconcileHoldRow).
   absl::flat_hash_set<int64_t> dead_held = {};
   FillGuards fills = {};
-  // What the sync points follow (DirCacheFS::MaybeSyncNow, SyncDue).
+  // What the sync points follow (DirCacheFS::RunDueSyncPoint, SyncDue).
   WritebackSettings writeback = {};
   // The device of the source filesystem, as cache_state.source_device_id
   // holds it: read once by InitRoot, which refuses a cache whose

@@ -53,16 +53,18 @@ TEST(ExpandGoldenTest, AnUnknownPredicateOrAMissingLineIsAnError) {
 TEST(ExpandGoldenTest, TheSyncPointGoldenHasTheFsyncBeforeLinux6Point13Only) {
   ASSERT_OK_AND_ASSIGN(std::string golden,
                        ReadFileToString("/test/data/guest/sync_point.golden"));
-  EXPECT_THAT(ExpandGolden(golden, kBefore),
-              IsOkAndHolds("syncfs(backing)\nfstatfs(backing)\n"
-                           "fsync(backing)\nfstatfs(backing)\n"));
-  EXPECT_THAT(ExpandGolden(golden, kAfter),
-              IsOkAndHolds("syncfs(backing)\nfstatfs(backing)\n"
-                           "fstatfs(backing)\n"));
+  EXPECT_THAT(
+      ExpandGolden(golden, kBefore),
+      IsOkAndHolds("fstatfs(backing)\nsyncfs(backing)\nfstatfs(backing)\n"
+                   "fsync(backing)\nfstatfs(backing)\n"));
+  EXPECT_THAT(
+      ExpandGolden(golden, kAfter),
+      IsOkAndHolds("fstatfs(backing)\nsyncfs(backing)\nfstatfs(backing)\n"
+                   "fstatfs(backing)\n"));
 }
 
 // The budget rows of the sync point are those of the expansion it has: the one
-// with the fsync of the root has the 6.12 ext4 call counts (4 backing, 3
+// with the fsync of the root has the 6.12 ext4 call counts (5 backing, 3
 // syncs).
 TEST(BudgetOpOfGoldenTest, TheFsyncOfTheRootSelectsItsOwnRows) {
   ASSERT_OK_AND_ASSIGN(std::string golden,

@@ -246,7 +246,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Listxattr|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Lookup|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|DirCacheFS::MakeBackingFile|pointer_without_nullability|1
-dcfs/dir_cache_fs.cc|DirCacheFS::MaybeSyncNow|const_local_value|1
+dcfs/dir_cache_fs.cc|DirCacheFS::RunDueSyncPoint|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Mkdir|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Mknod|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1

@@ -1678,7 +1678,7 @@ bool DirCacheFS::SyncDue(absl::Time now) const {
           now - ctx_.dirty.atime_since >= kernel.atime_expiry);
 }
 
-void DirCacheFS::MaybeSyncNow() {
+void DirCacheFS::RunDueSyncPoint() {
   const absl::Time now = ctx_.clock->TimeNow();
   const WritebackSettings &kernel = ctx_.writeback;
   // formal/durability.tla's PointDue. A period of zero turns the kernel's
@@ -1715,13 +1715,23 @@ void DirCacheFS::MaybeSyncNow() {
     failed_at_seq_ = synced.ok() ? std::nullopt : std::optional(seq_before);
   }
   // The durable point comes after the backing half, so that it covers the
-  // dirty set's clearing too, and after the request's reply
-  // (FinishSyncPoint), so that no request waits for it (step 25.28b).
-  durable_point_due_ = true;
+  // dirty set's clearing too.
+  absl::Status durable = MakeCacheDurable();
+  // Nothing repairs this: Linux reports a writeback error to one fsync only
+  // (Documentation/filesystems/vfs.rst:718, Linux v7.3-rc7), and the pages
+  // it could not write may never reach the disk (fs/ext4/page-io.c:114 and
+  // :137, Linux v7.3-rc7), so SQLite's recovery would stop at the gap. The
+  // connection holds the failure (sqlite3::Connection::MakeDurable), and
+  // the cache's poison follows: the session loop serves nothing more
+  // (main.cc's end check) and the daemon renames the cache aside and ends.
+  LOG_IF(ERROR, !durable.ok())
+      << "sync point: fsync of the cache's WAL failed; dcfs discards the "
+         "cache and stops: "
+      << durable;
 }
 
 absl::Status DirCacheFS::SyncNow() {
-  // Unconditional, unlike MaybeSyncNow's backing half: a change written
+  // Unconditional, unlike RunDueSyncPoint's backing half: a change written
   // through a passthrough file, or by a write the daemon served, may have no
   // due row (or none at all, once its row was cleared while the file stayed
   // open), and its pages are the backing's, which only a syncfs makes
@@ -1741,7 +1751,7 @@ absl::Status DirCacheFS::SyncNow() {
   RETURN_IF_ERROR(synced);
   last_good_sync_ = now;
   failed_at_seq_ = std::nullopt;
-  // As FinishSyncPoint's: nothing repairs it, and the run ends.
+  // As RunDueSyncPoint's: nothing repairs it, and the run ends.
   absl::Status durable = MakeCacheDurable();
   LOG_IF(ERROR, !durable.ok())
       << "DCFS_IOC_SYNC: fsync of the cache's WAL failed; dcfs discards the "
@@ -1763,7 +1773,7 @@ void DirCacheFS::WarnFailedSync(absl::Time now, const absl::Status &failed) {
   }
   last_sync_warning_ = now;
   last_sync_warning_errno_ = err;
-  // The ages below are never negative: MaybeSyncNow runs a sync point only
+  // The ages below are never negative: RunDueSyncPoint runs one only
   // at a `now` no earlier than last_sync_, which is no earlier than
   // started_ (its first value) and than any last_good_sync_ (a past value
   // of it); a clock set back holds sync points off until it catches up.
@@ -1805,23 +1815,6 @@ void DirCacheFS::NoteBackingAccess(std::string_view what, absl::Time at) {
               << absl::FormatDuration(absl::Trunc(idle, absl::Seconds(1)))
               << " idle (" << what << ")";
   }
-}
-
-void DirCacheFS::FinishSyncPoint() {
-  if (!durable_point_due_) return;
-  durable_point_due_ = false;
-  absl::Status durable = MakeCacheDurable();
-  // Nothing repairs this: Linux reports a writeback error to one fsync only
-  // (Documentation/filesystems/vfs.rst:718, Linux v7.3-rc7), and the pages
-  // it could not write may never reach the disk (fs/ext4/page-io.c:114 and
-  // :137, Linux v7.3-rc7), so SQLite's recovery would stop at the gap. The
-  // connection holds the failure (sqlite3::Connection::MakeDurable), and
-  // the cache's poison follows: the session loop serves nothing more
-  // (main.cc's end check) and the daemon renames the cache aside and ends.
-  LOG_IF(ERROR, !durable.ok())
-      << "sync point: fsync of the cache's WAL failed; dcfs discards the "
-         "cache and stops: "
-      << durable;
 }
 
 absl::StatusOr<NewChild> DirCacheFS::CreateChild(

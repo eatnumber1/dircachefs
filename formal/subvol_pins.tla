@@ -373,8 +373,8 @@ Next ==
     \/ \E s \in Subvols, n \in 1..MaxLookups : Forget(s, n)
     \/ Stop \/ Start
 
-\* The sweep is fair: a sync point runs at a request (MaybeSyncNow, the first
-\* request after each sync interval), so the fairness assumes requests keep
+\* The sweep is fair: a sync point follows a request (RunDueSyncPoint, the
+\* first after each sync interval), so the fairness assumes requests keep
 \* arriving; an idle dcfs holds the pin until the next request.
 Spec == Init /\ [][Next]_vars /\ \A s \in Subvols : WF_vars(Sweep(s))
 

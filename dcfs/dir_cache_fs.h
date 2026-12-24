@@ -284,11 +284,13 @@ class DirCacheFS : private Bookkeeping {
   // it as one to the protocol events: the model's "linkcreate").
   bool IsUnnamedTmpfile(InodeId id) const;
 
-  // Called at the start of every request (see fuse_dispatch.cc): once the
-  // kernel's writeback period (Context::writeback) has passed since the
-  // last one, runs a sync point: the backing filesystems' syncfs and the
-  // dirty set's clearing (if a row is due, SyncDue), and leaves the cache's
-  // durable point due after the reply (FinishSyncPoint). With a period of
+  // Called after every request, once it is answered (FuseDispatch::
+  // AfterRequest), so that none waits for a syncfs but one that comes while
+  // it runs: once the kernel's writeback period (Context::writeback) has
+  // passed since the last one, runs a sync point: the backing filesystems'
+  // syncfs and the dirty set's clearing (if a row is due, SyncDue), then the
+  // cache's durable point, whose failure is logged at ERROR and held by the
+  // connection, which ends the session loop (main.cc). With a period of
   // zero, the kernel's periodic writeback off, it runs one only for a due
   // row, at most once an expiry (after a failed syncfs with an expiry of
   // zero, not until a row is added). Logs a failure at WARNING
@@ -301,12 +303,7 @@ class DirCacheFS : private Bookkeeping {
   // a cache commit a power cut could lose is one period old ends with
   // every commit durable (no bound with no period); a durable point that
   // fails ends the daemon with the cache discarded.
-  void MaybeSyncNow();
-  // The sync point's last step, after the request's reply and before the
-  // next request is served (see fuse_dispatch.cc): the durable point
-  // MaybeSyncNow left due. A failure is logged at ERROR, and the connection
-  // holds it, which ends the session loop (main.cc).
-  void FinishSyncPoint();
+  void RunDueSyncPoint();
   // DCFS_IOC_SYNC (dcfs/dcfs_ioctl.h; formal/app_sync.tla's Ioctl, and the
   // read-only remount's RemountSync): a sync point a program asks for, now
   // and whatever is due: syncfs of every backing filesystem and the dirty
@@ -314,7 +311,7 @@ class DirCacheFS : private Bookkeeping {
   // once both succeeded: then everything written through dcfs before the
   // request is durable on the backing (and every cache commit so far in
   // the cache). A failed durable point poisons the run, as
-  // FinishSyncPoint's does. Run between requests, as MaybeSyncNow is
+  // RunDueSyncPoint's does. Run between requests, as RunDueSyncPoint is
   // (fuse_dispatch.cc): it is no step of a request on a node.
   absl::Status SyncNow();
   // At the end of every request (see fuse_dispatch.cc), and before an entry
@@ -330,9 +327,9 @@ class DirCacheFS : private Bookkeeping {
   // Nothing to do, and no query, if none is.
   void ReconcileUnmarked();
   // Whether a sync point's backing half has a reason to run now: a dirty
-  // row past the kernel's expiry for its kind (see MaybeSyncNow).
+  // row past the kernel's expiry for its kind (see RunDueSyncPoint).
   bool SyncDue(absl::Time now) const;
-  // MaybeSyncNow's WARNING for a sync point that failed at `now` with
+  // RunDueSyncPoint's WARNING for a sync point that failed at `now` with
   // `failed`, before failed_at_seq_ records it: how many dirty rows are
   // kept and how long since the last sync point that succeeded (or the
   // start). The first failure after a success, or of the run, is logged,
@@ -488,7 +485,7 @@ class DirCacheFS : private Bookkeeping {
   // as a row made again derives the same nodeid. Reads no disk (a pinned
   // root's handle reopens from memory), and makes one point read, and no
   // lookup of a pin, unless a row was dropped since the last sweep. Run at
-  // each sync point (MaybeSyncNow), which comes with a request;
+  // each sync point (RunDueSyncPoint), which comes with a request;
   // formal/subvol_pins.tla, Sweep.
   void SweepPins();
 
@@ -809,7 +806,7 @@ class DirCacheFS : private Bookkeeping {
   // The cache's durable point (step 25.28b): if anything committed since the
   // last one, fsyncs the cache database's WAL (sqlite3::Connection::
   // MakeDurable), after which a power cut loses no commit made so far. The
-  // periodic sync point's (FinishSyncPoint), and an FSYNC's or FSYNCDIR's
+  // periodic sync point's (RunDueSyncPoint), and an FSYNC's or FSYNCDIR's
   // before its reply.
   absl::Status MakeCacheDurable();
 
@@ -1215,19 +1212,16 @@ class DirCacheFS : private Bookkeeping {
   // logged (StatusToErrno); none yet at first.
   absl::Time last_sync_warning_ = absl::InfinitePast();
   int last_sync_warning_errno_ = 0;
-  // When the last sync point ran (or was attempted); see MaybeSyncNow.
-  // Set only by MaybeSyncNow, which leaves a durable point due: a reset
+  // When the last sync point ran (or was attempted); see RunDueSyncPoint.
+  // Set only by RunDueSyncPoint, which ends with a durable point: a reset
   // without one would let commits older than one period wait
   // (formal/known_bugs/durability_sync_point_skips_checkpoint.tla).
   absl::Time last_sync_;
   // The dirty table's clock (Context::dirty.seq) when the last sync
   // point's failed syncfs began, nullopt if it did not fail: with no
-  // period and an expiry of zero, MaybeSyncNow runs none again until a row
+  // period and an expiry of zero, RunDueSyncPoint runs none again until a row
   // is added.
   std::optional<uint64_t> failed_at_seq_;
-  // A sync point ran in this request, and its durable point is due after
-  // the reply (FinishSyncPoint).
-  bool durable_point_due_ = false;
   // When a request last reached the backing filesystem; InfinitePast before
   // the first (the start's own reads are not requests).
   absl::Time last_backing_access_ = absl::InfinitePast();

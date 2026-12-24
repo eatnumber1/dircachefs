@@ -8875,9 +8875,9 @@ TEST_F(ClockTest, PeriodicSyncPointMakesTheCacheDurable) {
 
 // The opcodes dcfs serves no operation for (fuse_wire's UnsupportedRequest:
 // here FUSE_POLL, and an opcode this protocol does not know) are answered
-// ENOSYS, as libfuse answered the ops dcfs did not fill: no sync point,
-// though one is due, and no request frame begins.
-TEST_F(ClockTest, AnUnsupportedOpcodeIsAnsweredEnosysAndRunsNothing) {
+// ENOSYS, as libfuse answered the ops dcfs did not fill: no request frame
+// begins. A due sync point follows as after any request.
+TEST_F(ClockTest, AnUnsupportedOpcodeIsAnsweredEnosysInNoFrame) {
   Start();
   auto [mkdir, d] = Mkdir(kRootInode, "d");
   ASSERT_EQ(mkdir.error, 0);
@@ -8894,7 +8894,7 @@ TEST_F(ClockTest, AnUnsupportedOpcodeIsAnsweredEnosysAndRunsNothing) {
   observers_->Remove(&recorder);
   EXPECT_THAT(recorder.checked, ::testing::IsEmpty());
   EXPECT_THAT(recorder.begun, ::testing::IsEmpty());
-  EXPECT_THAT(Dirty(), Contains(d)) << "no sync point ran";
+  EXPECT_THAT(Dirty(), IsEmpty()) << "the sync point ran";
 }
 
 // An ENOSYS the kernel no longer waits for (its write fails with ENOENT:
@@ -9120,7 +9120,7 @@ TEST_F(ClockTest, FsyncAndFsyncdirMakeTheCacheDurableBeforeTheReply) {
   clock_.AdvanceTime(absl::Seconds(1));
   order.order.clear();
   Tick();
-  EXPECT_THAT(order.order, ElementsAre("syncfs", "reply", "durable"))
+  EXPECT_THAT(order.order, ElementsAre("reply", "syncfs", "durable"))
       << "the periodic sync point, an interval after the last one";
   observers_->Remove(&order);
   ASSERT_EQ(Release(f, fh).error, 0);
@@ -9148,7 +9148,7 @@ TEST_F(ClockTest, FsyncWithNothingCommittedLeavesTheCacheAlone) {
 // An FSYNC or FSYNCDIR whose durable point fails (the WAL's fsync: an I/O
 // error of the cache disk) replies EIO: what dcfs cached about the file may
 // not survive a power loss. Nothing marked the commits durable, and no
-// later durable point can (DirCacheFS::FinishSyncPoint says why; row
+// later durable point can (DirCacheFS::RunDueSyncPoint says why; row
 // F1581): every later FSYNC and FSYNCDIR replies EIO too, though the WAL's
 // fsync would return 0.
 TEST_F(ClockTest, FailedDurablePointFailsTheFsync) {
@@ -9213,17 +9213,18 @@ TEST_F(DirCacheFSTest, RefusedCacheReadIsEio) {
   EXPECT_THAT(checker_->violations(), ::testing::IsEmpty());
 }
 
-// The request whose sync point it is does not wait for the durable point:
-// it runs after the reply of the request whose start ran the periodic sync
-// point, before the next request is served.
-TEST_F(ClockTest, ThePeriodicDurablePointComesAfterTheReply) {
+// No request waits for the periodic sync point (row F3061): a GETATTR
+// answered from the cache that finds a row due has its reply before the
+// syncfs, which may wake a disk and wait for it. The point ends, with the
+// cache's durable point, before the next request is served.
+TEST_F(ClockTest, ThePeriodicSyncPointComesAfterTheReply) {
   Start();
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ReplyAndDurableOrder order;
   observers_->Add(&order);
   clock_.AdvanceTime(absl::Seconds(5));
   Tick();
-  EXPECT_THAT(order.order, ElementsAre("syncfs", "reply", "durable"));
+  EXPECT_THAT(order.order, ElementsAre("reply", "syncfs", "durable"));
   observers_->Remove(&order);
 }
 
@@ -9298,7 +9299,7 @@ TEST_F(DirCacheFSTest, TheSyncIoctlIsASyncPointForAnyCaller) {
 
 // The cache's durable point failing under the ioctl (the WAL's fsync: an
 // I/O error of the cache disk) is answered EIO and logged at once, as a
-// periodic one's is (FinishSyncPoint).
+// periodic one's is (RunDueSyncPoint).
 TEST_F(DirCacheFSTest, TheSyncIoctlLogsAFailedDurablePoint) {
   Start();
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
@@ -10818,7 +10819,7 @@ TEST_F(DirCacheFSTest, ADestroyThatCannotWriteAHeldRowSaysSo) {
 // cache disk) is logged, and the sync point's backing half has still
 // cleared the dirty set. Every later durable point fails too, though its
 // fsync would return 0, and is logged again; none is recorded
-// (DirCacheFS::FinishSyncPoint says why; row F1581).
+// (DirCacheFS::RunDueSyncPoint says why; row F1581).
 TEST_F(ClockTest, FailedPeriodicDurablePointFailsEveryLaterOne) {
   Start();
   auto [mkdir, d] = Mkdir(kRootInode, "d");
@@ -10849,10 +10850,9 @@ TEST_F(ClockTest, FailedPeriodicDurablePointFailsEveryLaterOne) {
       << "the next sync point's durable point returns the failure";
 }
 
-// A FORGET or BATCH_FORGET that starts the periodic sync point (they have no
-// reply) finishes it too: the durable point runs after the handler, not at
-// the next request.
-TEST_F(ClockTest, ForgetsFinishTheSyncPointTheyStart) {
+// A FORGET or BATCH_FORGET, which has no reply, is followed by a due sync
+// point too, whole.
+TEST_F(ClockTest, ForgetsAreFollowedByADueSyncPoint) {
   WriteFile(Path("f"));
   WriteFile(Path("g"));
   Start();
@@ -11568,14 +11568,13 @@ TEST_F(ClockTest, AFailedClearDoesNotRepeatTheSyncAtEveryRequest) {
   ctx_.writeback = {.period = absl::ZeroDuration(),
                     .expiry = absl::ZeroDuration()};
   Start();
-  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_clear BEFORE DELETE ON dirty "
                        "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
               IsOk());
   SyncfsCount syncs;
   observers_->Add(&syncs);
   absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
-  Tick();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_EQ(syncs.count, 1);
   ASSERT_THAT(Dirty(), Contains(kRootInode)) << "the clear failed";
   Tick();
@@ -11641,11 +11640,10 @@ TEST_F(ClockTest, AFailedSyncfsWithNoPeriodAndNoExpiryWaitsForANewRow) {
   observers_->Add(&syncs);
   absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
   ctx_.syncfs_fails_if_stopped = false;  // The source's fsync follows.
-  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat source,
                        BackingFstatat(DirFd::Cwd(), source_));
   FsyncFailsFor() = source.st_ino;
-  Tick();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_EQ(syncs.count, 1);
   ASSERT_THAT(Dirty(), Contains(kRootInode)) << "the sync point failed";
   Tick();
@@ -11653,7 +11651,6 @@ TEST_F(ClockTest, AFailedSyncfsWithNoPeriodAndNoExpiryWaitsForANewRow) {
   EXPECT_EQ(syncs.count, 1) << "not again without a new row";
   FsyncFailsFor() = 0;
   ASSERT_EQ(Mkdir(kRootInode, "e").first.error, 0);
-  Tick();
   EXPECT_EQ(syncs.count, 2) << "again after one";
   EXPECT_THAT(Dirty(), ::testing::IsEmpty());
 }
@@ -11672,12 +11669,11 @@ TEST_F(ClockTest, ARowAddedDuringAFailedSyncfsCountsAsNew) {
   observers_->Add(&syncs);
   absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
   ctx_.syncfs_fails_if_stopped = false;  // The source's fsync follows.
-  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat source,
                        BackingFstatat(DirFd::Cwd(), source_));
   FsyncFailsFor() = source.st_ino;
   SyncfsHook() = [this, f] { EXPECT_THAT(MarkAtimeDirty(ctx_, f), IsOk()); };
-  Tick();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_EQ(syncs.count, 1);
   ASSERT_THAT(Dirty(), Contains(kRootInode)) << "the sync point failed";
   FsyncFailsFor() = 0;
@@ -11685,7 +11681,7 @@ TEST_F(ClockTest, ARowAddedDuringAFailedSyncfsCountsAsNew) {
   EXPECT_EQ(syncs.count, 2) << "the row is new";
 }
 
-// The period is the one ctx_.writeback holds when the request starts: a
+// The period is the one ctx_.writeback holds when the request ends: a
 // change (WritebackWatch, on the kernel's IN_MODIFY) moves the next
 // periodic sync point.
 TEST_F(ClockTest, ThePeriodicSyncPointFollowsAChangedPeriod) {
@@ -21066,6 +21062,7 @@ class LiveHandler final : public RequestHandler {
       fr.ReplyErrno(ENOSYS).IgnoreError();
     }
   }
+  void AfterRequest() override {}
   // The live session's INIT and end are DirCacheFS's, as the daemon's.
   absl::StatusOr<InitChoice> Init(const InitOffer &offer) override {
     return Live().fs->Init(offer);

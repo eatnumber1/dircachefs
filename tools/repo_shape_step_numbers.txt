@@ -19,7 +19,7 @@ dcfs/backing.h 8
 dcfs/backing_test.cc 6
 dcfs/context.h 2
 dcfs/device_id_test.cc 1
-dcfs/dir_cache_fs.cc 13
+dcfs/dir_cache_fs.cc 12
 dcfs/dir_cache_fs.h 10
 dcfs/dir_cache_fs_test.cc 45
 dcfs/fork_split.h 1
@@ -113,7 +113,7 @@ test/qemu/guest/sqlite_durability_lib.sh 1
 test/qemu/guest/strace_lib.sh 6
 test/qemu/guest/stress.sh 2
 test/qemu/guest/stress_lib.sh 1
-test/qemu/guest/syscall_traces.sh 5
+test/qemu/guest/syscall_traces.sh 4
 test/qemu/guest/systemd_install.sh 1
 test/qemu/guest/systemd_run.sh 1
 test/qemu/guest/write.sh 8

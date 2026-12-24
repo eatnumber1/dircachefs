@@ -344,17 +344,17 @@ When dcfs makes what it changed and cached durable has no flag: it follows
 the kernel's own writeback (`/proc/sys/vm`), so that it spins a disk up no
 sooner than the kernel would to write the same changes back by itself.
 
-- **The periodic sync point** runs at the first request a
-  `vm.dirty_writeback_centisecs` after the last one (5 s by default): if a
-  change through dcfs left a dirty cache entry older than
-  `vm.dirty_expire_centisecs` (30 s by default), a `syncfs` of the backing
-  filesystem, then the dirty set is cleared; and, after that request's
-  reply, if anything was cached since the cache was last made durable, an
-  fsync of the cache database's WAL, which makes it durable (such an fsync
-  that fails, an I/O error of the cache disk, ends dcfs with its cache
-  discarded; see "What the log messages mean"). An entry whose only change
-  is a `lazytime` access time waits for `vm.dirtytime_expire_seconds`
-  (12 hours by default) instead.
+- **The periodic sync point** follows the first request a
+  `vm.dirty_writeback_centisecs` after the last one (5 s by default), once
+  that request has its answer: if a change through dcfs left a dirty cache
+  entry older than `vm.dirty_expire_centisecs` (30 s by default), a `syncfs`
+  of the backing filesystem, then the dirty set is cleared; and, if anything
+  was cached since the cache was last made durable, an fsync of the cache
+  database's WAL, which makes it durable (such an fsync that fails, an I/O
+  error of the cache disk, ends dcfs with its cache discarded; see "What the
+  log messages mean"). An entry whose only change is a `lazytime` access
+  time waits for `vm.dirtytime_expire_seconds` (12 hours by default)
+  instead.
 - **`vm.dirty_writeback_centisecs = 0`** turns the kernel's periodic
   writeback off, and dcfs's periodic sync point with it: a sync point then
   runs only at a request that finds a dirty entry past its expiry (and at

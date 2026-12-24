@@ -290,6 +290,9 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
           [&](const auto &) {
             unanswered_.try_emplace(header->unique, false);
             handler_.Serve(*decoded, sink_);
+            // Not once the session has ended: a stop waits for no disk
+            // (docs/design.md, "Shutdown").
+            if (!Ended()) handler_.AfterRequest();
           }},
       decoded->body);
 }

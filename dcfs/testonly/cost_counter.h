@@ -132,7 +132,7 @@ class CostCounter final : public ProtocolEvents {
   void BackingCall(Context &ctx, std::string_view what,
                    absl::SourceLocation site) override;
   // Written then too: the periodic sync point's durable point comes after
-  // its request's end (DirCacheFS::FinishSyncPoint), and the next request's
+  // its request's end (DirCacheFS::RunDueSyncPoint), and the next request's
   // reply would otherwise go out before its count is written.
   void CacheMadeDurable(Context &ctx) override;
   // Written then too: the dead connections' going is seen between

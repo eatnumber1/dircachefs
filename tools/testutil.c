@@ -111,13 +111,15 @@
  *       Runs <cmd> with the kernel's periodic writeback off and its expiry
  *       at zero (vm.dirty_writeback_centisecs and vm.dirty_expire_centisecs
  *       0), then puts both back: dcfs, whose sync points follow the two
- *       (docs/rules/design/dirty-row-no-sooner.md), runs one at the first
- *       request of <cmd> while a mutation's row is dirty, and at each later
- *       one while a row stays (DirCacheFS::MaybeSyncNow). A statfs(2) of
- *       <mountpoint> first, a request dcfs serves after every one queued
- *       before it (an asynchronous RELEASE among them), so that the change
- *       is queued on dcfs's watch, which it serves before its next request,
- *       when no request is in flight. Nothing waits on a clock. Exits with
+ *       (docs/rules/design/dirty-row-no-sooner.md), runs one after the first
+ *       request of <cmd> while a mutation's row is dirty, and after each
+ *       later one while a row stays (DirCacheFS::RunDueSyncPoint). A
+ *       statfs(2) of <mountpoint> first, a request dcfs serves after every
+ *       one queued before it (an asynchronous RELEASE among them), so that
+ *       the change is queued on dcfs's watch, which it serves before its next
+ *       request, when no request is in flight. And one after <cmd>: dcfs
+ *       serves it once the sync point that followed <cmd>'s last request has
+ *       ended. Nothing waits on a clock. Exits with
  *       <cmd>'s status (128 + the signal if a signal ended it).
  *   testutil quiet-writeback
  *       Sets the kernel's writeback as the quiet kernel has it (guest/init):
@@ -1377,6 +1379,8 @@ static int cmd_sync_point(char *argv[]) {
     } else {
       status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
     }
+    // Its answer does not matter: a dcfs that <cmd> stopped runs no point.
+    (void)statfs(argv[2], &st);
   }
   for (int i = 0; i < kCount; i++) {
     if (write_proc(kSettings[i], saved[i]) == -1) {

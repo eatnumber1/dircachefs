@@ -81,19 +81,19 @@ so the result is the same, without a statement per row.
 
 Sync points run:
 
-- at the start of the first request the kernel's writeback period
-  (`vm.dirty_writeback_centisecs`, 5 s by default) after the previous sync
-  point (`DirCacheFS::MaybeSyncNow`, called from `fuse_dispatch.cc`); its
-  backing half (`syncfs`, `ClearDirty`) only for a row past the kernel's
-  expiry for its kind ([A dirty row drives no syncfs before the kernel's
-  own writeback](/docs/rules/design/dirty-row-no-sooner.md);
-  `DirCacheFS::SyncDue`), and it ends with the cache's durable point
-  (below), after its request's reply. A period of zero is the kernel's
-  periodic writeback turned off, and dcfs runs no periodic sync point
-  then (russ, 2026-12-18: "No periodic sync"): one runs only at a request
-  that finds a row due, at most once an expiry, and with an expiry of zero
-  not again after a failed `syncfs` until a row is added
-  (`formal/durability.tla`'s `NoPeriodicPointAtZero`);
+- after the reply of the first request that ends the kernel's writeback period
+  (`vm.dirty_writeback_centisecs`, 5 s by default) or more after the previous
+  sync point (`DirCacheFS::RunDueSyncPoint`, which the session loop runs after
+  each request, `RequestHandler::AfterRequest`); its backing half (`syncfs`,
+  `ClearDirty`) only for a row past the kernel's expiry for its kind ([A dirty
+  row drives no syncfs before the kernel's own
+  writeback](/docs/rules/design/dirty-row-no-sooner.md);
+  `DirCacheFS::SyncDue`), and it ends with the cache's durable point (below).
+  A period of zero is the kernel's periodic writeback turned off, and dcfs
+  runs no periodic sync point then (russ, 2026-12-18: "No periodic sync"): one
+  runs only after a request that finds a row due, at most once an expiry, and
+  with an expiry of zero not again after a failed `syncfs` until a row is
+  added (`formal/durability.tla`'s `NoPeriodicPointAtZero`);
 - never at the stop, nor at a start, except the first one of a fresh
   cache, which owes one `syncfs` (`SyncIfOwed`). The stop (`FinishRun`) makes no
   request to the backing device: "One thing we should optimize around
@@ -143,7 +143,7 @@ remount of the backing, recovered (their attributes only:
 **The clock.** dcfs reads the time only through `Context::clock`, an
 `absl::Clock`: the real clock in production, an `absl::SimulatedClock` in
 the tests (step 26.10). There are three readers: the periodic sync point
-(`DirCacheFS::MaybeSyncNow`, against `Context::writeback`), the relatime
+(`DirCacheFS::RunDueSyncPoint`, against `Context::writeback`), the relatime
 stamp of a directory's or symlink's access time
 ([Access times](#access-times)), and a subvolume placeholder's modify and
 change times (`DirCacheFS::PlaceholderAttr`, as btrfs stamps them).
@@ -232,13 +232,12 @@ The one effect a user can see is on inode rows minted then (by lookups and
 listings): an NFS client holding a handle to one gets `ESTALE` after the
 restart (README, "Shutdown, crashes and restarts").
 
-The periodic sync point's request does not wait for its durable point
-(`DirCacheFS::FinishSyncPoint`): it runs after the reply of the request
-whose start ran the sync point, and before dcfs serves the next request.
-A request that arrives meanwhile does wait for it (dcfs has one thread).
-It is a backing-free step between requests, so it needs no
-interruption point. An `FSYNC`'s does make its caller wait: the caller asked for
-durability.
+The request that finds the periodic sync point due does not wait for it
+(row F3061): a `GETATTR` answered from the cache would otherwise wait for a
+sleeping disk. It runs after the reply, whole, and before dcfs serves the
+next request. A request that arrives meanwhile does wait for it (dcfs has one
+thread), and cannot be interrupted while it does. An `FSYNC`'s durable point
+does make its caller wait: the caller asked for durability.
 
 A durable point that fails (the cache disk's I/O error) fails an `FSYNC`
 or `FSYNCDIR` with `EIO` (what dcfs cached about the file may not survive

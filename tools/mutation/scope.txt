@@ -16,12 +16,11 @@ file dcfs/metadata_cache.cc //dcfs:metadata_cache
 
 file dcfs/dir_cache_fs.cc //dcfs:dir_cache_fs
   calls ^(Begin|End|Mark)[A-Za-z]*$
-  names Forget ForgetRemoved Release ReconcileWritten MakeCacheDurable MaybeSyncNow FinishSyncPoint Fsync Fsyncdir HoldForRemoval RetireRemoved RefreshAttrsOf TakeWritten
+  names Forget ForgetRemoved Release ReconcileWritten MakeCacheDurable RunDueSyncPoint Fsync Fsyncdir HoldForRemoval RetireRemoved RefreshAttrsOf TakeWritten
 
-# Step 25.28b: the request handlers that end with the sync point's durable
-# point (dcfs/fuse_dispatch.cc, F440).
+# The request handlers with frames of their own (dcfs/fuse_dispatch.cc, F440).
 file dcfs/fuse_dispatch.cc //dcfs:fuse_dispatch
-  calls ^FinishSyncPoint$
+  names Serve Forget ForgetMulti SyncIoctl
 
 # Step 26.5d: the backing-filesystem layer (the mutations' syscalls and the
 # identity checks).

@@ -60,6 +60,10 @@ class RequestHandler {
   virtual ~RequestHandler();
 
   virtual void Serve(const DecodedRequest &request, ReplySink &sink) = 0;
+  // Work of the daemon's own, which that request need not wait for:
+  // SessionLoop calls it after each Serve, before the next message is served,
+  // unless the session has ended.
+  virtual void AfterRequest() = 0;
   // The reply to the kernel's INIT `offer` (of protocol 7.41 or later), or
   // why the INIT is refused, which SessionLoop answers EPROTO.
   virtual absl::StatusOr<InitChoice> Init(const InitOffer &offer) = 0;

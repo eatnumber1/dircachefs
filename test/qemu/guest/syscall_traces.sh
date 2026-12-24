@@ -388,16 +388,17 @@ close(backing)
 EOT
 strace_budget budget-held-stat held-stat
 
-# The periodic sync point (step 25.28b), at the first request once the
-# interval has passed (the clock moved past it; no sleep: the daemon reads
-# the real-time clock), with the dirty set non-empty (the chmod's row): the
-# STATFS's own fstatfs; syncfs, the read-only guard's fstatfs and, for an ext4
-# source before Linux 6.13 only, the fsync of the source's root
+# The periodic sync point, after the reply of the first request once the
+# interval has passed (the clock moved past it; no sleep: the daemon reads the
+# real-time clock), with the dirty set non-empty (the chmod's row): the
+# STATFS's own fstatfs; its reply; syncfs, the read-only guard's fstatfs and,
+# for an ext4 source before Linux 6.13 only, the fsync of the source's root
 # (guest/sync_point.golden says which, by dcfs/backing_filesystem.h); the dirty
-# set's clearing; and after the reply the cache's durable point (an fsync of
-# its WAL), one per interval.
+# set's clearing; and the cache's durable point (an fsync of its WAL), one per
+# interval. A second STATFS, with its fstatfs, is answered once all that is
+# done, so the trace holds it.
 date -s "@$(($(date +%s) + 1000001))" >/dev/null
-strace_op sync-point stat -f "$MNT"
+strace_op sync-point stat -f "$MNT" "$MNT"
 strace_golden sync-point sync-point <<EOT
 $(/bin/golden_expand /tests/sync_point.golden)
 EOT

@@ -143,7 +143,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // handler's Destroy (at most once a session) and then answered OK, an
   // INTERRUPT to the table, a message the decoder refuses
   // answered EIO (but one the kernel awaits no reply to) with its ERROR logged
-  // once per opcode, any other request to the handler; its unique is in
+  // once per opcode, any other request to the handler, whose AfterRequest
+  // follows unless the session has ended; its unique is in
   // `unique_out` meanwhile. `message` must outlive the call. A message whose
   // header the decoder refuses is answered nothing (ServeMessage's comment
   // says why), with its ERROR logged once per run.

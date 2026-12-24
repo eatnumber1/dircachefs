@@ -107,6 +107,8 @@ struct Script {
   // (Context::request_unique), and what it held as each op ran.
   uint64_t slot = 0;
   std::vector<uint64_t> uniques;
+  // How often the handler's AfterRequest ran.
+  int after_request = 0;
   bool refuse_init = false;
   // Whether each statfs drops the kernel's cached attributes of the root
   // (SessionLoop::DropAttributes), and what each drop returned.
@@ -296,6 +298,7 @@ class FakeStatfs final : public RequestHandler {
     return InitChoice{.grants = InitGrants(offer),
                       .limits = {.max_write = script_.init_max_write}};
   }
+  void AfterRequest() override { ++script_.after_request; }
   void Destroy() override { script_.events.emplace_back("destroy"); }
 
  private:
@@ -854,6 +857,17 @@ TEST(SessionLoopDrainTest, ARequestReadAheadIsServedWithoutAnotherPoll) {
                           "poll", "write", "poll"));
 }
 
+// The daemon's own work follows each request (RequestHandler::AfterRequest),
+// one read ahead too, and no INIT.
+TEST(SessionLoopDrainTest, TheDaemonsWorkFollowsEachRequest) {
+  Script script;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  script.requests = {InitRequest(), StatfsRequest(kFirst),
+                     StatfsRequest(kFirst + kUniqueStep)};
+  EXPECT_THAT(RunLoop(script, /*set_callback=*/true), absl_testing::IsOk());
+  EXPECT_EQ(script.after_request, 2);
+}
+
 // A request's decoded name points into the message being served (the
 // decoder's result points into it), and a drain inside the request reads
 // the next message ahead: into a buffer of its own, so the name served is
@@ -1374,6 +1388,8 @@ TEST(SessionLoopSignalTest, ARequestReadAheadIsAnsweredBeforeTheEnd) {
   EXPECT_THAT(script.requests,
               ElementsAre(StatfsRequest(kReadAhead + kUniqueStep)));
   EXPECT_TRUE(script.exited);
+  // The first request's: the signal is not known yet. None after it is.
+  EXPECT_EQ(script.after_request, 1);
 }
 
 // A termination signal the daemon inherited as ignored (nohup's SIGHUP),

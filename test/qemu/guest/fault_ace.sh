@@ -17,7 +17,8 @@
 #
 # Two persistence points, which leave different states for the cut to find:
 #   dcfs     a periodic sync point through dcfs (sync_point_dcfs: the clock
-#            moved past the interval, then an FSYNCDIR, whose start runs it):
+#            moved past the interval, then an FSYNCDIR: it follows the first
+#            request of that, and the FSYNCDIR waits for it):
 #            the backing filesystem is durable, and so is the dirty set's
 #            clearing in the cache (the FSYNCDIR's durable point); what came
 #            after is lost on both disks except the cache's durable phase 1

@@ -18,7 +18,7 @@ pinned clang as a Bazel data dependency.
 protocol paths of `dcfs/dir_cache_fs.cc` (every function that calls a
 `Begin*`/`End*`/`Mark*` function, plus the named Forget, ForgetRemoved,
 Release, the sync and reconcile helpers) and `dcfs/fuse_dispatch.cc` (the
-functions that call `FinishSyncPoint`). The sites come from clang's own AST
+request handlers with frames of their own). The sites come from clang's own AST
 (`-ast-dump=json`,
 the pinned clang 22, the file's compile command from `bazel aquery`), so macros
 and templates are not guessed at by a regex; a node of a header taken for one

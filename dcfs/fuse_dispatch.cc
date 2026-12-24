@@ -40,15 +40,6 @@ struct Incoming {
   Ino ino() const { return static_cast<Ino>(request.header.nodeid); }
 };
 
-// Every request handler goes through this, so it is also where the
-// periodic sync point runs: at the start of a request, never in the middle
-// of one (see DirCacheFS::MaybeSyncNow). Each caller ends with
-// DirCacheFS::FinishSyncPoint, after the reply.
-DirCacheFS &GetFS(const Incoming &in) {
-  in.fs.MaybeSyncNow();
-  return in.fs;
-}
-
 // The request's log lines after its handler ran, before the reply (the
 // failure line, if any, is FuseRequest::ReplyFailureAndLogIfNotOk's).
 // `backing_calls`: how many times it reached the backing filesystem. The
@@ -67,8 +58,8 @@ void LogRequest(DirCacheFS &fs, const ProtocolRequest &request,
 }
 
 // Serves one request as one frame of the protocol events (see
-// dcfs/protocol_events.h): it begins after GetFS's periodic sync point,
-// which is a frame of its own, and ends after the reply. `handler(fs, fr)`
+// dcfs/protocol_events.h), which ends after the reply; a periodic sync
+// point after it is a frame of its own (AfterRequest). `handler(fs, fr)`
 // returns the status to reply.
 //
 // It is also one frame of the runtime invariant checks
@@ -78,7 +69,7 @@ template <typename Handler>
 void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
            Handler handler) {
   FuseRequest fr(in.sink, in.request);
-  DirCacheFS &fs = GetFS(in);
+  DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
   // SessionLoop published the request's unique before it dispatched this.
   ProtocolRequest request = unnumbered;
@@ -109,7 +100,6 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
   }
   ctx.interrupts->End();
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
-  fs.FinishSyncPoint();
 }
 
 void Lookup(const Incoming &in, const LookupRequest &r) {
@@ -123,7 +113,7 @@ void Lookup(const Incoming &in, const LookupRequest &r) {
 // the model has), but they are invariant-check frames like any request.
 void Forget(const Incoming &in, const ForgetRequest &r) {
   FuseRequest fr(in.sink, in.request);
-  DirCacheFS &fs = GetFS(in);
+  DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
   ProtocolRequest request{
       .op = Op::kForget, .ino = in.ino(), .unique = ctx.request_unique};
@@ -132,12 +122,11 @@ void Forget(const Incoming &in, const ForgetRequest &r) {
                               r.nlookup);
   fs.Forget(fr, in.node(), r.nlookup);
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
-  fs.FinishSyncPoint();
 }
 
 void ForgetMulti(const Incoming &in, const BatchForgetRequest &r) {
   FuseRequest fr(in.sink, in.request);
-  DirCacheFS &fs = GetFS(in);
+  DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
   ProtocolRequest request{
       .op = Op::kBatchForget,
@@ -150,7 +139,6 @@ void ForgetMulti(const Incoming &in, const BatchForgetRequest &r) {
   }
   fs.ForgetMulti(fr, r.forgets);
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
-  fs.FinishSyncPoint();
 }
 
 void Getattr(const Incoming &in, const GetattrRequest & /*r*/) {
@@ -399,12 +387,12 @@ void Lseek(const Incoming &in, const LseekRequest &r) {
 
 // DCFS_IOC_SYNC, on any node and from a 32-bit caller too (it has no
 // argument): a sync point of its own, between requests as the periodic
-// one, which GetFS runs first, is (DirCacheFS::SyncNow). It is no step of a
+// one is (DirCacheFS::SyncNow). It is no step of a
 // request on a node, so it is no request frame of the protocol events,
 // whose sync point frame stands alone, and it touches no node of its own.
 void SyncIoctl(const Incoming &in) {
   FuseRequest fr(in.sink, in.request);
-  DirCacheFS &fs = GetFS(in);
+  DirCacheFS &fs = in.fs;
   absl::Status synced = fs.SyncNow();
   // The program asked and is told; the daemon carries on (unless the
   // cache's durable point failed, which ends the run as any does). SyncNow
@@ -415,7 +403,6 @@ void SyncIoctl(const Incoming &in) {
   absl::Status replied =
       synced.ok() ? fr.ReplyIoctl(0, "") : fr.ReplyFailure(synced);
   LOG_IF(ERROR, ProducedByDcfs(replied)) << "DCFS_IOC_SYNC: " << replied;
-  fs.FinishSyncPoint();
 }
 
 void Ioctl(const Incoming &in, const FuseIoctlRequest &r) {

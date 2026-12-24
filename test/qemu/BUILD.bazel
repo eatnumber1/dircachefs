@@ -8959,6 +8959,7 @@ qemu_cc_test(
         "//dcfs/testonly:process",
         "@absl//absl/cleanup",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

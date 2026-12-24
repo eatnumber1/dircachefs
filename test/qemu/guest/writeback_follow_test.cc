@@ -20,6 +20,7 @@
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -57,8 +58,12 @@ int SyncPoints(DcfsMount &mount) {
   return count;
 }
 
-// A request through the mount, the one the test's decision is made at.
-absl::Status Request() { return syscalls::statfs(kMnt).status(); }
+// A request through the mount, the one the test's decision is made at, and
+// one more, which dcfs answers once a sync point after the first has ended.
+absl::Status Request() {
+  RETURN_IF_ERROR(syscalls::statfs(kMnt).status());
+  return syscalls::statfs(kMnt).status();
+}
 
 TEST(WritebackFollowTest, TheSyncPointsFollowTheKernelsSettingsAsTheyChange) {
   // The quiet kernel's (test/qemu/README.md, "A quiet kernel"): periodic

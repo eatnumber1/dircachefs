@@ -3,7 +3,7 @@
 EXTENDS dcfs_ns_mutations
 (***************************************************************************)
 (* A sync point (SyncBacking), from the periodic                  *)
-(* DirCacheFS::MaybeSyncNow, or a client's FUSE_SYNCFS or FSYNC of F       *)
+(* DirCacheFS::RunDueSyncPoint, or a client's FUSE_SYNCFS or FSYNC of F    *)
 (* (step 25.28f). Other requests run while it waits on its backing steps,  *)
 (* as they will under coroutines. The kernel's FSYNC of a file a name of D *)
 (* holds and its FSYNCDIR are no sync point (step 25.28b): FsyncFrom       *)
@@ -436,9 +436,8 @@ S2(p) ==
 
 \* The periodic sync point's durable point of the cache (step 25.28b,
 \* DirCacheFS::MakeCacheDurable: an fsync of its WAL): every commit so far
-\* is durable. In the code it runs after the reply of the request whose
-\* start ran the sync point, before the next request is read
-\* (DirCacheFS::FinishSyncPoint); here it may run at any moment no request
+\* is durable. In the code it ends the sync point, after a request's reply
+\* and before the next request is read (DirCacheFS::RunDueSyncPoint); here it may run at any moment no request
 \* is between two syscalls, which covers that. When it runs, and the bound
 \* on what a power loss loses that this gives, is durability.tla's subject.
 CacheDurable ==

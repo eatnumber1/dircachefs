@@ -84,7 +84,7 @@ mount /dev/vdb /src
 sync
 
 mkdir -p /cache /mnt
-# DirCacheFS::MaybeSyncNow's periodic sync point never fires during the
+# DirCacheFS::RunDueSyncPoint's periodic sync point never fires during the
 # sqlite lock window below and competes for it: it follows the quiet
 # kernel's periodic writeback, which is off, pinned in a noisy guest too
 # (testutil quiet-writeback) -- this test wants only Flush's
