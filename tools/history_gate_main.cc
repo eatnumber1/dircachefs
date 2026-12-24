@@ -249,7 +249,7 @@ constexpr char kPushedFix[] =
 // with exit 1, and its exit 2 is no verdict).
 constexpr char kCoverageNoVerdict[] = "the coverage run gave no verdict";
 // The link to the output path of coverage's own output base, which the wrapper
-// has a coverage run leave in the checkout (bazel_gate.py, coverage_apart).
+// has a coverage run leave in the checkout (bazel_gate.py, apart).
 constexpr char kCoverageLink[] = "bazel-coverage-out";
 constexpr char kDiffCoverageTool[] = "diff_coverage/check";
 // How many errors of a failed analysis its refusal quotes: chosen, enough to
@@ -2881,7 +2881,7 @@ bool Gate::CoverageAnalysis() {
 // of the static analyzer, the analysis of the tree under coverage, diff
 // coverage, the formal models and AFTER. A refusal of the analysis or of diff
 // coverage ends the run before the tests. Coverage has a Bazel server of its
-// own (bazel_gate.py, coverage_apart), so its analysis costs AFTER nothing.
+// own (bazel_gate.py, apart), so its analysis costs AFTER nothing.
 bool Gate::TestStages() {
   // Every stage after this one reads the tree at TIP, and none leaves another
   // commit checked out: diff coverage's BuildAtBase puts TIP back, and the

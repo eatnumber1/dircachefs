@@ -506,6 +506,67 @@ class SupervisorTest(unittest.TestCase):
                 self.assertEqual(self.run_main(executable, *args), 0)
                 self.assertEqual(self.calls(log), [args])
 
+    def run_apart(self, executable, *args):
+        """Runs `args`; what the gate said."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), pinned(self.gate, executable), \
+                mock.patch.dict(os.environ):
+            os.environ.pop("GITHUB_ACTIONS", None)
+            self.assertEqual(self.gate.main([executable, *args]), 0)
+        return err.getvalue()
+
+    def test_a_sanitizer_build_has_an_output_base_of_its_own(self):
+        # 108 of the 189 analyses discarded in nine hours of 2026-12-24 were a
+        # switch between the plain build and a sanitizer's in one server.
+        executable, log = self.logging_client()
+        top, base = self.workspace()
+        startup = ["--output_base=%s-sanitizer" % base, "--max_idle_secs=1800"]
+        links = "--symlink_prefix=bazel-sanitizer-"
+        for args, seen in (
+                (["test", "--config=asan", "//..."],
+                 [*startup, "test", links, "--config=asan", "//..."]),
+                (["test", "--config=remote", "--config=ubsan", "--", "//x"],
+                 [*startup, "test", links, "--config=remote",
+                  "--config=ubsan", "--", "//x"]),
+                (["build", "--config", "msan", "//x"],
+                 [*startup, "build", links, "--config", "msan", "//x"]),
+                (["cquery", "--config=asan", "//x"],
+                 [*startup, "cquery", links, "--config=asan", "//x"])):
+            with self.subTest(args=args), contextlib.chdir(top):
+                log.unlink(missing_ok=True)
+                said = self.run_apart(executable, *args)
+                self.assertEqual(self.calls(log), [seen])
+                # bazel-testlogs still leads to the plain build's logs.
+                self.assertIn("bazel-sanitizer-testlogs", said)
+
+    def test_what_names_no_sanitizer_stays_in_the_lanes_base(self):
+        executable, log = self.logging_client()
+        top, _ = self.workspace()
+        for args in (["test", "--config=remote", "//x"],
+                     ["run", "//x", "--", "--config=asan"],
+                     ["test", "--config=asanlike", "//x"],
+                     ["--output_base=/x", "test", "--config=asan", "//x"]):
+            with self.subTest(args=args), contextlib.chdir(top):
+                log.unlink(missing_ok=True)
+                executable_args = args
+                if args[0] == "run":
+                    self.assertEqual(self.gate.apart(args, top), (args, ""))
+                    continue
+                self.assertEqual(self.run_apart(executable, *executable_args),
+                                 "")
+                self.assertEqual(self.calls(log), [args])
+
+    def test_on_a_runner_a_sanitizer_build_keeps_the_default_base(self):
+        # A job there has one configuration, and its toolchain is restored
+        # into the default base.
+        executable, log = self.logging_client()
+        top, _ = self.workspace()
+        args = ["test", "--config=asan", "//x"]
+        with contextlib.chdir(top), mock.patch.dict(
+                os.environ, {"GITHUB_ACTIONS": "true"}):
+            self.assertEqual(self.run_main(executable, *args), 0)
+        self.assertEqual(self.calls(log), [args])
+
     def test_coverage_outside_a_workspace_is_bazels_to_refuse(self):
         executable, log = self.logging_client()
         with contextlib.chdir(self.root):

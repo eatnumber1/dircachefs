@@ -131,15 +131,22 @@ own status for an interrupted build. bazelisk 1.25.0 (`/usr/bin/bazel`) was not
 measured: the wrapper refuses it, and Bazel may not be run another way.
 
 The only flags it ever adds are a run's `--script_path` and those that give a
-`coverage` command an output base of its own (`coverage_apart`): `--output_base`
-(the lane's own, with `-coverage` after it), `--max_idle_secs=1800` and
-`--symlink_prefix=bazel-coverage-`. One server holds the analysis of one
-configuration, so coverage in the lane's base discarded the analysis of every
-other command and the other way round. Measured on 2026-12-23 in one lane: the
-next test after coverage took 5 to 9 s with nothing discarded; coverage itself
-274 s the first time in its base, 90 s on a new server and 4 s on a live one,
-whose memory was 0.74 GB. A command that names its `--output_base` is left as it
-is (CI's `coverage.sh`). A lane's `-coverage` base goes when its own does.
+`coverage` command, and one with `--config=asan`, `ubsan` or `msan`, an output
+base of its own (`apart`): `--output_base` (the lane's own, with `-coverage` or
+`-sanitizer` after it), `--max_idle_secs=1800` and
+`--symlink_prefix=bazel-coverage-` or `bazel-sanitizer-`. So a sanitizer's logs
+are in `bazel-sanitizer-testlogs`, which the wrapper says each time;
+`bazel-testlogs` stays the plain build's. On a GitHub runner a sanitizer's job
+keeps the default base, where its toolchain is. One server holds the analysis of
+one configuration, so coverage in the lane's base discarded the analysis of
+every other command and the other way round. Measured on 2026-12-23 in one lane:
+the next test after coverage took 5 to 9 s with nothing discarded; coverage
+itself 274 s the first time in its base, 90 s on a new server and 4 s on a live
+one, whose memory was 0.74 GB. A command that names its `--output_base` is left
+as it is (CI's `coverage.sh`). A lane's `-coverage` and `-sanitizer` bases go
+when its own does. The sanitizers were 108 of the 189 analyses discarded in nine
+hours of 2026-12-24. A `--copt` on the command line is another configuration
+too, and was 52 of them: leave it out.
 
 The disk check and the pin are always on: no environment variable, argument or
 other switch turns either off (F214, "no escape hatch"; `NoSwitchTest` in

@@ -8,9 +8,9 @@ below, found on PATH or in ~/.cache/dcfs, or downloaded and verified
 (resolve_launcher). A command that may run an action is refused while the
 output base's disk is short of space (space_refusal), and a test or coverage
 command that sets --test_timeout is refused (test_limit_refusal); a coverage
-command runs in an output base of its own (coverage_apart); an accepted
-command starts its client at once: nothing queues, nothing is counted. The
-wrapper forwards
+command, and a sanitizer's, runs in an output base of its own (apart); an
+accepted command starts its client at once: nothing queues, nothing is
+counted. The wrapper forwards
 SIGINT, SIGTERM, SIGHUP and SIGQUIT to the client and returns its status;
 a `bazel run`'s program it runs itself, and a signal before the program may
 start cancels the program (exit 128+N).
@@ -316,45 +316,66 @@ def test_limit_refusal(argv):
             "bazel_gate)")
 
 
-# What keeps coverage apart. The links are the workspace's bazel-coverage-out
-# and so on: diff_coverage_run.py and history_gate_main.cc read the report
-# through them. The server ends after half an hour idle: a landing's coverage
-# analysis takes 4 s on a live server and took 150 to 440 s on a new one, and
-# of 38 restarts on 2026-12-24, at 300 s, 22 came within 30 minutes of the last
-# server's end. It holds 0.4 to 1.7 GB meanwhile, in five to seven lanes.
-COVERAGE_IDLE_SECS = 1800
-COVERAGE_LINKS = "bazel-coverage-"
+# What keeps coverage and the sanitizers apart. The links are the workspace's
+# bazel-coverage-out and so on: diff_coverage_run.py and history_gate_main.cc
+# read the report through them. The server ends after half an hour idle: a
+# landing's coverage analysis takes 4 s on a live server and took 150 to 440 s
+# on a new one, and of 38 restarts on 2026-12-24, at 300 s, 22 came within 30
+# minutes of the last server's end. It holds 0.4 to 1.7 GB meanwhile, in five
+# to seven lanes.
+APART_IDLE_SECS = 1800
+SANITIZERS = ("asan", "ubsan", "msan")
 
 
-def coverage_apart(argv, directory):
-    """`argv`, with a `coverage` command put in an output base of its own.
+def names_a_sanitizer(args):
+    """Whether a command's arguments, up to `--`, name a sanitizer's config."""
+    configs = {"--config=" + name for name in SANITIZERS}
+    before = args[:args.index("--")] if "--" in args else args
+    return any(arg in configs or (arg == "--config" and value in SANITIZERS)
+               for arg, value in zip(before, [*before[1:], ""]))
 
-    A Bazel server holds the analysis of one configuration. Coverage's is
-    another, so a run in the lane's own base discarded the analysis of every
-    other command, and the next command discarded coverage's: 66 of the 130
-    analyses discarded on 2026-12-23 between 21:18 and 23:00. A command that
+
+def apart(argv, directory):
+    """(argv, what to tell the user), a coverage or sanitizer command put in an
+    output base of its own.
+
+    A Bazel server holds the analysis of one configuration. Coverage's and a
+    sanitizer's are others, so a run in the lane's own base discarded the
+    analysis of every other command, and the next command discarded that one's:
+    coverage was 66 of the 130 analyses discarded on 2026-12-23 between 21:18
+    and 23:00, and the sanitizers 108 of 189 in nine hours of 2026-12-24. The
+    three share a base, since a lane mostly runs one of them. A command that
     names its --output_base keeps it and gets no links (CI's coverage.sh: its
-    runner has one configuration, and its toolchain is in the default base).
+    runner has one configuration, and its toolchain is in the default base);
+    for the same reason a sanitizer's job on a GitHub runner stays there.
     """
-    command, _ = command_parts(argv)
-    if command != "coverage":
-        return argv
+    command, args = command_parts(argv)
+    if command == "coverage":
+        kind = "coverage"
+    elif names_a_sanitizer(args) and "GITHUB_ACTIONS" not in os.environ:
+        kind = "sanitizer"
+    else:
+        return argv, ""
     at = startup_end(argv)
     if any(arg.startswith("--output_base=") for arg in argv[:at]):
-        return argv
+        return argv, ""
     # Bazel's own rule: the workspace is the nearest directory upwards with a
     # MODULE.bazel, and its output base is named by the MD5 of its path.
     # https://bazel.build/remote/output-directories#layout
     workspace = next((top for top in (directory, *directory.parents)
                       if (top / "MODULE.bazel").is_file()), None)
     if workspace is None:
-        return argv
+        return argv, ""
     digest = hashlib.md5(str(workspace).encode(), usedforsecurity=False)
     base = OUTPUT_ROOT / ("_bazel_" + getpass.getuser()) / (
-        digest.hexdigest() + "-coverage")
+        "%s-%s" % (digest.hexdigest(), kind))
+    links = "bazel-%s-" % kind
+    said = "" if kind == "coverage" else (
+        "bazel_gate: a sanitizer's build has its own output base: its logs "
+        "are in %stestlogs, not bazel-testlogs" % links)
     return ["--output_base=%s" % base,
-            "--max_idle_secs=%d" % COVERAGE_IDLE_SECS, *argv[:at + 1],
-            "--symlink_prefix=" + COVERAGE_LINKS, *argv[at + 1:]]
+            "--max_idle_secs=%d" % APART_IDLE_SECS, *argv[:at + 1],
+            "--symlink_prefix=" + links, *argv[at + 1:]], said
 
 
 def runs_program(argv):
@@ -399,7 +420,9 @@ def main(argv):
         print("bazel_gate: refusing to start: " + refusal, file=sys.stderr)
         return 1
 
-    bazel_args = coverage_apart(bazel_args, pathlib.Path.cwd())
+    bazel_args, said = apart(bazel_args, pathlib.Path.cwd())
+    if said:
+        print(said, file=sys.stderr)
 
     # The launcher is resolved after the room is known and before any
     # handler or client: only a file with the pinned hash is ever run.

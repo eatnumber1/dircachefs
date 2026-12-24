@@ -33,7 +33,7 @@ status=0
 # (a quarter of the old `fast` job's work in run 51122256060). The report is
 # the same without them.
 # The runner's default output base, named so that the gate leaves it alone: on
-# a developer's machine it gives coverage a base of its own (coverage_apart),
+# a developer's machine it gives coverage a base of its own (apart),
 # while this job has one configuration and its toolchain restored in this base.
 output_base="--output_base=$("${BAZEL[@]}" info output_base)"
 "${BAZEL[@]}" "$output_base" coverage --keep_going --build_tests_only "${profile_args[@]}" "$@" \
