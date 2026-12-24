@@ -3224,19 +3224,12 @@ TEST_F(CoverageAnalysisTest,
   EXPECT_THAT(run.out, HasSubstr("ERROR: Build did NOT complete"));
 }
 
-// A coverage build's flags make Bazel drop the analysis it holds, so a range
-// that measures no coverage has this analysis after AFTER, which then finds
-// what the run set's listing analysed. A test that fails in AFTER refuses the
-// range before it.
-TEST_F(CoverageAnalysisTest, ARangeWithNoFileToMeasureHasItAfterTheTests) {
+// The analysis takes a minute or two and the tests ten times that, so a tree
+// that cannot be analysed is refused before them, whatever the range changes.
+TEST_F(CoverageAnalysisTest, ARangeWithNoFileToMeasureHasItBeforeTheTests) {
   ChangeDocs();
   Refuses(BrokenRefusal(), Broken());
-  EXPECT_THAT(Log(), Not(Eq(""))) << "the analysis came before AFTER";
-  Forget();
-  Result failed = Gate({base_, "HEAD"},
-                       {{"TREE_FAIL", "//x:a_test"}, {"TREE_STATUS", "3"}});
-  EXPECT_EQ(failed.code, 1) << failed.out;
-  EXPECT_EQ(Log(".analysis"), "") << "the analysis ran after a failed AFTER";
+  EXPECT_EQ(Log(), "") << "AFTER ran before the analysis";
 }
 
 // With no link in the output the refusal names none, and an error that is

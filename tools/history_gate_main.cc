@@ -38,9 +38,8 @@
 //     of the tree"), on every range: at TIP, CI's `bazel coverage` with
 //     --nobuild over the tests AFTER runs. A tree that cannot be analysed
 //     fails CI's coverage job, which no build of the tests of a changed tools/
-//     file reads (F1609). It runs before diff coverage, or after AFTER in a
-//     range with no file for diff coverage (TestStages), in CI's modes and
-//     with --local too;
+//     file reads (F1609). It runs before diff coverage and AFTER, in CI's
+//     modes and with --local too;
 //   - diff coverage, a subset of CI's check by construction (docs/coverage.md,
 //     "Diff coverage"): for the changed .cc, .h and .c files of tools/
 //     (not tools/agents/ nor tools/kernel_bugs/) and .cc and .h files of
@@ -2480,27 +2479,22 @@ bool Gate::CoverageAnalysis() {
 
 // The stages that run tests, after the range checks: the untagged dependents
 // of the static analyzer, the analysis of the tree under coverage, diff
-// coverage, the formal models and AFTER. A refusal of diff coverage ends the
-// run before the tests. In a range that measures no coverage the analysis
-// comes last: the coverage build's flags make Bazel drop the analysis it
-// holds, so before AFTER the tree was analysed three times (61,000 targets
-// again, in a gate that ran three tests, 2026-12-23).
+// coverage, the formal models and AFTER. A refusal of the analysis or of diff
+// coverage ends the run before the tests. Coverage has a Bazel server of its
+// own (bazel_gate.py, coverage_apart), so its analysis costs AFTER nothing.
 bool Gate::TestStages() {
   // Every stage after this one reads the tree at TIP, and none leaves another
   // commit checked out: diff coverage's BuildAtBase puts TIP back, and the
   // stages that run tests only run them.
-  std::vector<std::string> measured;
-  if (!AtTip() || !AnalyzerDependents() ||
-      (mode_.empty() && !DiffCoverageFiles(&measured))) {
+  if (!AtTip() || !AnalyzerDependents() || !CoverageAnalysis() ||
+      !DiffCoverage()) {
     return false;
   }
-  bool analysis_last = mode_.empty() && measured.empty();
-  if ((!analysis_last && !CoverageAnalysis()) || !DiffCoverage()) return false;
   if (!refusals_.empty()) {
     FlushRefusals();
     return false;
   }
-  return FormalModels() && After() && (!analysis_last || CoverageAnalysis());
+  return FormalModels() && After();
 }
 
 // The tests of the events in `text` (a file that could not be read is its

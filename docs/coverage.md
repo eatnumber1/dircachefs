@@ -50,9 +50,8 @@ not analyse under coverage fails CI's coverage job before any test runs (on
 `coverage_build` did: "Label //test/qemu:host_tools is found more than once in
 'targets' list"). Diff coverage builds only the tests of the changed `tools/`
 files, so it cannot see that. The history gate therefore runs, on every
-range, at TIP, right before diff coverage or, in a range with no file for it,
-after the tests (the flags of a coverage build make Bazel drop the analysis
-the tests would have used), `bazel coverage --nobuild`
+range, at TIP, right before diff coverage and the tests (coverage has a Bazel
+server of its own, so the tests keep their analysis), `bazel coverage --nobuild`
 with the flags of `.github/ci/coverage.sh` and `--config=presubmit` over the
 tests AFTER runs (`//...`): nothing is built or run, the tree is only
 analysed. No list of the files that can change the analysis is complete (a
