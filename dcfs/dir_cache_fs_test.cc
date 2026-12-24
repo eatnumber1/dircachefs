@@ -5300,7 +5300,10 @@ TEST_F(DirCacheFSTest, TraceScenarioBackingStop) {
   }
   // The stop looks at nothing of the backing: clean (Trace.tla's StopFlag).
   // The start after the administrator's remount is over another instance
-  // (a new unique mount id: RemountRestart), so it recovers.
+  // (a new unique mount id: RemountRestart), so it recovers. DESTROY comes
+  // before the stop as the session loop's end sends it: the kernel holds no
+  // nodeid at the clean restart (LifetimeTrace.tla's T_LifeRestart).
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   StatvfsReadOnly() = true;
   EXPECT_THAT(FinishRun(ctx_), IsOk());
   StatvfsReadOnly() = false;

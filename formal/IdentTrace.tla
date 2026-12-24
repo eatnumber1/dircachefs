@@ -175,6 +175,7 @@ T_IdGone ==
 T_IdRun ==
     /\ \/ Ev("destroy") \/ Ev("crash") \/ Ev("restart") \/ Ev("start")
     /\ ~stale
+    /\ Ev("restart") => ~held
     /\ held' = FALSE
     /\ UNCHANGED <<gone, fgen, stale, retired>>
     /\ StepAny

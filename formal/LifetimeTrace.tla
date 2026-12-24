@@ -174,7 +174,7 @@ T_LifeCrash ==
     /\ named' \in BOOLEAN
     /\ Step
 T_LifeRestart ==
-    /\ Ev("restart") /\ nd' = AfterReset(nd) /\ cln' = TRUE
+    /\ Ev("restart") /\ nd.k = 0 /\ nd' = AfterReset(nd) /\ cln' = TRUE
     /\ UNCHANGED named
     /\ Step
 
