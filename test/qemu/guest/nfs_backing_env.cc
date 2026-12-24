@@ -35,8 +35,7 @@ class NfsBackingEnvironment : public ::testing::Environment {
         absl_testing::IsOk());
     // The server's own directory: where a test makes what the mount cannot
     // (an access list), before the client has seen it.
-    // NOLINTNEXTLINE(concurrency-mt-unsafe): SetUp runs before any test thread
-    ASSERT_EQ(::setenv("DCFS_BACKING_SERVER_DIR", TestTmp().c_str(), 1), 0);
+    SetBackingServerDir(TestTmp());
     // NOLINTNEXTLINE(concurrency-mt-unsafe): SetUp runs before any test thread
     ASSERT_EQ(::setenv("TEST_TMPDIR", kNfsTmp, 1), 0);
     active_ = true;

@@ -18,6 +18,12 @@ namespace dcfs {
 // The value of dcfs_backing= on the kernel command line, or empty.
 absl::StatusOr<std::string> BackingMode();
 
+// The server's own directory of what TestTmp() is the client's mount of (where
+// a test makes what the mount cannot, an access list, before the client has
+// seen it); TestTmp() itself where the backing is not NFS.
+std::string BackingServerDir();
+void SetBackingServerDir(std::string_view dir);
+
 // What the server exports: a disk to mount, or a directory already mounted
 // (the C++ tests' disk is mounted by guest/init), which is bound.
 struct NfsExport {

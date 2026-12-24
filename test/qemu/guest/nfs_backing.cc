@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -154,6 +155,21 @@ absl::StatusOr<std::string> ExportDevice() {
 absl::Status SyncExport() { return Busybox({"sync", "-f", Outside(kExport)}); }
 
 }  // namespace
+
+namespace {
+std::string &ServerDirectory() {
+  static absl::NoDestructor<std::string> directory;
+  return *directory;
+}
+}  // namespace
+
+std::string BackingServerDir() {
+  return ServerDirectory().empty() ? TestTmp() : ServerDirectory();
+}
+
+void SetBackingServerDir(std::string_view dir) {
+  ServerDirectory() = std::string(dir);
+}
 
 absl::StatusOr<std::string> BackingMode() {
   ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
