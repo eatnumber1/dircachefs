@@ -2397,14 +2397,14 @@ state and transition any of them checked. What stays:
   over every state whose path moved the epoch at most three times. One move
   already makes a snapshot differ from the epoch, and more keep it so.
 
-**The smaller pair** (row F3063). The two ground truths take 29 and 26
-minutes (70,167,022 and 115,033,149 distinct states, 2026-12-23), so only
-the daily job runs them (`tools/formal_stage_unbounded.txt`). When the model
-changes the history gate runs `atime_view_small_unfolded_w16_test` and
-`atime_view_small_epoch_w16_test`: the same constants but `MaxMutations` 2,
-not 3, and D's epoch at most 2, not 3 (9,030,176 and 11,539,463 distinct
-states; TLC took 112 to 123 s and 123 to 126 s on the executors). All four
-have the invariants and properties of `MC_atime.cfg`, and `FSnapNotAhead`.
+**The smaller pair** (row F3063). The two ground truths take 29 and 26 minutes
+(70,167,022 and 115,033,149 distinct states, 2026-12-23), so only CI's nightly
+job `formal-nightly` runs them (`tools/formal_stage_unbounded.txt`). When the
+model changes the history gate runs `atime_view_small_unfolded_w16_test` and
+`atime_view_small_epoch_w16_test`: the same constants but `MaxMutations` 2, not
+3, and D's epoch at most 2, not 3 (9,030,176 and 11,539,463 distinct states; TLC
+took 112 to 123 s and 123 to 126 s on the executors). All four have the
+invariants and properties of `MC_atime.cfg`, and `FSnapNotAhead`.
 
 Neither pair uses `View`, so neither sees an edit of `View` itself; the
 pinned counts do (`atime_view_view_*`, `atime_test`). What they see is a

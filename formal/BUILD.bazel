@@ -3930,8 +3930,8 @@ VIEW_DISTINCT_STATES = 2784850
 # pair of the last two (row F3063; README.md says what each constant must
 # reach). Manual: the formal gate stage runs them when a model file they
 # depend on changes, but for the two full ground truths, which
-# tools/formal_stage_unbounded.txt leaves to the daily job; it runs every
-# manual test.
+# tools/formal_stage_unbounded.txt leaves to CI's nightly job
+# (formal-nightly); it runs every manual test.
 [
     tlc_test(
         name = "atime_view_%s_w%s_test" % (variant, workers),

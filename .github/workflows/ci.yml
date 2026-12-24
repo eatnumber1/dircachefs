@@ -264,9 +264,9 @@ on:
         default: false
       manual:
         description: >-
-          Also run the `manual-nightly` job, which the nightly schedule always
-          runs: the manual guest tests that run nowhere else, in the plain
-          build and under ASan and UBSan.
+          Also run the `manual-nightly` and `formal-nightly` jobs, which the
+          nightly schedule always runs: the manual guest tests that run nowhere
+          else, in the plain build and under ASan and UBSan, and the models.
         type: boolean
         default: false
       cold:
@@ -302,7 +302,7 @@ on:
   # (Mondays) runs those jobs and the push gate's jobs stay skipped; the
   # nightly one runs only the mutation sweep (`mutation-nightly*`) and the
   # kernel variants (`kernels-nightly`, `kernels-sanitizers-nightly`) and the
-  # manual guest tests (`manual-nightly`), and
+  # manual tests (`manual-nightly` the guests, `formal-nightly` the models), and
   # every job that runs on the weekly one tests for it by its cron string.
   schedule:
     - cron: "17 5 * * 1"
@@ -2843,8 +2843,7 @@ jobs:
     # daily_manual_tests, which holds the postsubmit ones too), every night and
     # on demand (workflow_dispatch with `manual`), in the plain build and under
     # ASan and UBSan. Until 2026-12-24 only a script of a developer's session
-    # ran them, and nothing would have said so when it ended (row F2015); the
-    # models of //formal:daily_manual_tests still run only there.
+    # ran them, and nothing would have said so when it ended (row F2015).
     # Time: 223 tests took 45,900 s of guest time in plain, 62,200 under ASan
     # and 38,700 under UBSan on the executors, which emulate the CPU
     # (2026-12-23). A runner has KVM, and the kernel variants took 0.3 of the
@@ -2940,6 +2939,94 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-logs-manual-nightly-${{ matrix.build }}
+          path: ci-test-logs
+          if-no-files-found: ignore
+
+  formal-nightly:
+    # The models that run nowhere else (//formal:daily_manual_tests), every
+    # night and on demand (workflow_dispatch with `manual`). Until 2026-12-24
+    # only a script of a developer's session ran them (row F2015).
+    # The two ground truths of View (F3063) are `bazel run`, not `bazel test`:
+    # they took up to 1713 s on 19 cores, so over two hours on the 4 of a
+    # runner, and no test may run longer than 3600 s. The job's limit ends one
+    # that hangs. The others took 2 to 450 s there.
+    if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.manual) }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        models:
+          - others
+          - atime_view_epoch_w16_test
+          - atime_view_unfolded_w16_test
+    timeout-minutes: 350
+    env:
+      MODELS: ${{ matrix.models }}
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/formal-nightly-${{ matrix.models }}.json.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Restore Bazel caches (read-only)
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-formal-nightly-${{ matrix.models }}-restore-only-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-0-
+            bazel-disk-v2-presubmit-
+            bazel-disk-v2-
+      - name: Test (${{ matrix.models }})
+        run: |
+          mkdir -p "$(dirname "$DCFS_CI_PROFILE")"
+          profile=("--profile=$DCFS_CI_PROFILE" --generate_json_trace_profile
+            --experimental_profile_include_target_label)
+          if [ "$MODELS" != others ]; then
+            python3 -I tools/agents/bazel_gate.py bazel run "${profile[@]}" "//formal:$MODELS"
+            exit
+          fi
+          python3 -I tools/agents/bazel_gate.py bazel test --keep_going \
+            --test_output=errors "${profile[@]}" -- //formal:daily_manual_tests \
+            -//formal:atime_view_epoch_w16_test -//formal:atime_view_unfolded_w16_test || {
+              status=$?
+              ./.github/ci/collect-logs.sh formal-nightly
+              exit "$status"
+            }
+      - name: Where the time went (job summary)
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/profile.sh
+      - name: Upload the Bazel profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bazel-profile-formal-nightly-${{ matrix.models }}
+          path: ci-profile
+          if-no-files-found: ignore
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-logs-formal-nightly-${{ matrix.models }}
           path: ci-test-logs
           if-no-files-found: ignore
 

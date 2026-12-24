@@ -657,6 +657,10 @@ def restore_keys_problems(text, jobs):
     return out
 
 
+# Jobs whose tests boot no guest: TLC runs on the runner itself.
+NO_KERNEL_JOBS = ("formal-nightly",)
+
+
 def kernel_problems(text, bazelrc, targets):
     """What is wrong with the kernels' cache steps, as strings."""
     out = []
@@ -669,7 +673,7 @@ def kernel_problems(text, bazelrc, targets):
     only = test_only_configs(bazelrc)
     jobs = []
     for t in test_steps(text):
-        if t["job"] not in jobs:
+        if t["job"] not in jobs and t["job"] not in NO_KERNEL_JOBS:
             jobs.append(t["job"])
     for job in jobs:
         job_steps = [s for s in all_steps if s["job"] == job]
@@ -1073,7 +1077,8 @@ class KernelCacheTest(unittest.TestCase):
             "ubsan", "msan", "noisy", "sanitizers-weekly",
             "xfstests-sanitizers-weekly", "sibylfs-weekly",
             "kernels-push", "kernels-nightly",
-            "kernels-sanitizers-nightly", "manual-nightly"})
+            "kernels-sanitizers-nightly", "manual-nightly",
+            "formal-nightly"})
 
     def test_the_kernel_targets_are_listed(self):
         self.assertTrue(KERNEL_TARGETS)
@@ -1253,10 +1258,12 @@ NIGHTLY_CRON = "11 8 * * *"
 WEEKLY_CRON = "17 5 * * 1"
 NIGHTLY_JOBS = ("mutation-nightly-range", "mutation-nightly",
                 "mutation-nightly-report", "kernels-nightly",
-                "kernels-sanitizers-nightly", "manual-nightly")
+                "kernels-sanitizers-nightly", "manual-nightly",
+                "formal-nightly")
 # Those whose own condition names the cron; the others follow the range job.
 NIGHTLY_CRON_JOBS = ("mutation-nightly-range", "kernels-nightly",
-                     "kernels-sanitizers-nightly", "manual-nightly")
+                     "kernels-sanitizers-nightly", "manual-nightly",
+                "formal-nightly")
 # Jobs that run on the weekly schedule, with the condition's cron test.
 WEEKLY_JOBS = ("lock-drift", "noisy", "sanitizers-weekly",
                "xfstests-sanitizers-weekly", "sibylfs-weekly")
@@ -2497,6 +2504,56 @@ class ManualNightlyTest(unittest.TestCase):
                 self.assertIn(old, text[at:])
                 bad = text[:at] + text[at:].replace(old, new, 1)
                 self.assertNotEqual(manual_nightly_problems(bad), [])
+
+
+def formal_nightly_problems(text):
+    """The models that run nowhere else run every night (row F2015): all of the
+    daily suite, the ones it leaves out of its `bazel test` by `bazel run`."""
+    block = job_block(text, "formal-nightly")
+    if block is None:
+        return ["no job formal-nightly"]
+    out = []
+    matrix = re.search(r"^        models:\n((?:          - \S+\n)+)", block,
+                       re.M)
+    models = re.findall(r"- (\S+)", matrix.group(1)) if matrix else []
+    if "others" not in models:
+        out.append("the job's matrix lacks `others`")
+    runs = [run_text(s) for s in steps(text) if s["job"] == "formal-nightly"]
+    tests = [r for r in runs if "//formal:daily_manual_tests" in r]
+    if len(tests) != 1:
+        out.append("the job has not one step that runs the daily suite")
+    for run in tests:
+        left_out = re.findall(r"(?<= )-//formal:(\S+)", run)
+        if sorted(left_out) != sorted(m for m in models if m != "others"):
+            out.append("a model the suite leaves out is not in the matrix")
+        for word in ("bazel test --keep_going", 'exit "$status"',
+                     'bazel run "${profile[@]}" "//formal:$MODELS"'):
+            if word not in run:
+                out.append("the test step lacks " + word)
+    return out
+
+
+class FormalNightlyTest(unittest.TestCase):
+
+    def test_the_workflow_runs_the_daily_models_every_night(self):
+        self.assertEqual(formal_nightly_problems(read(WORKFLOWS[0])), [])
+
+    def test_bad_jobs_are_rejected(self):
+        text = read(WORKFLOWS[0])
+        at = text.index("\n  formal-nightly:\n")
+        for old, new in (
+            ("\n  formal-nightly:\n", "\n  formal-other:\n"),
+            ("          - others\n", ""),
+            ("          - atime_view_epoch_w16_test\n", ""),
+            ("-- //formal:daily_manual_tests", "-- //formal:every_test"),
+            (" -//formal:atime_view_unfolded_w16_test", ""),
+            ('"//formal:$MODELS"', '"//formal:$OTHER"'),
+            ("--keep_going", "--nokeep_going"),
+            ('exit "$status"', "true")):
+            with self.subTest(old=old):
+                self.assertIn(old, text[at:])
+                bad = text[:at] + text[at:].replace(old, new, 1)
+                self.assertNotEqual(formal_nightly_problems(bad), [])
 
 
 def kernels_sanitizers_problems(text):
