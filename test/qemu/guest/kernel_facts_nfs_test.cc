@@ -8,12 +8,12 @@
 // result of a call, never a time; a statx that must reach the server forces
 // it (AT_STATX_FORCE_SYNC). Each value is also logged as "FACT <name> <value>".
 #include <asm-generic/errno.h>
-#include <bits/time.h>
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/stat.h>
+#include <sched.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
@@ -21,6 +21,7 @@
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
 #include <sys/poll.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -69,10 +70,12 @@
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
+#include "dcfs/ret_check.h"
 #include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -81,6 +84,7 @@
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/nfs_server.h"
+#include "test/qemu/guest/source_clone.h"
 #include "test/qemu/guest/timestamps.h"
 
 namespace dcfs {
@@ -416,6 +420,20 @@ class NfsFactsTest : public testing::Test {
                                    inside, options))));
     mounts_.push_back(inside);
     return Outside(inside);
+  }
+
+  // Mounts the export again at `outside`, a mount point of this case as this
+  // process sees it, with `options` (a mount of another superblock needs
+  // nosharecache): over the mount that is there, or in its place. The case
+  // does not track it: whoever mounts it unmounts it.
+  absl::StatusOr<std::string> MountExportAgain(std::string_view outside,
+                                               NfsClientVersion version,
+                                               std::string_view options) {
+    std::string inside(outside.substr(kDebian.size()));
+    RETURN_IF_ERROR(InDebian(Command(
+        "/bin/mount", NfsMountArgs(version, absl::StrCat("127.0.0.1:", export_),
+                                   inside, options))));
+    return std::string(outside);
   }
 
   // Unmounts every mount of the case and mounts the export again: the client
@@ -1281,15 +1299,27 @@ TEST_F(NfsFactsTest, ARenameOverAFileNobodyHolds) {
 
 // What a removal did, by the client's own count: the silly renames the mount
 // counted across `action`, and whether `dir` has a .nfs name after it.
+absl::StatusOr<std::string> RemovalOutcomeBy(
+    absl::FunctionRef<absl::StatusOr<uint64_t>()> count, std::string_view dir,
+    absl::FunctionRef<absl::Status()> action) {
+  ASSIGN_OR_RETURN(uint64_t before, count());
+  ASSIGN_OR_RETURN(Names names_before, SplitNames(dir));
+  RETURN_IF_ERROR(action());
+  ASSIGN_OR_RETURN(uint64_t after, count());
+  ASSIGN_OR_RETURN(Names names, SplitNames(dir));
+  // A .nfs name that was not there before the action: one that an earlier
+  // removal made may go meanwhile, which says nothing of this one.
+  bool made = absl::c_any_of(names.silly, [&](const std::string &name) {
+    return !absl::c_linear_search(names_before.silly, name);
+  });
+  return absl::StrCat("count+", after - before,
+                      " silly_name=", made ? "new" : "no");
+}
+
 absl::StatusOr<std::string> RemovalOutcome(
     std::string_view mount, std::string_view dir,
     absl::FunctionRef<absl::Status()> action) {
-  ASSIGN_OR_RETURN(uint64_t before, SillyRenames(mount));
-  RETURN_IF_ERROR(action());
-  ASSIGN_OR_RETURN(uint64_t after, SillyRenames(mount));
-  ASSIGN_OR_RETURN(Names names, SplitNames(dir));
-  return absl::StrCat("count+", after - before,
-                      " silly_name=", names.silly.empty() ? "no" : "yes");
+  return RemovalOutcomeBy([&] { return SillyRenames(mount); }, dir, action);
 }
 
 // A file nobody has open: an unlink, and a rename over another, make no
@@ -1327,7 +1357,7 @@ absl::Status PinHeldRemovals(const std::string &nfs, std::string_view version,
                                             0);
                    }));
   Pin(absl::StrCat("silly.", version, ".unlink_of_a_file_held_by_", kind),
-      unlinked, "count+1 silly_name=yes");
+      unlinked, "count+1 silly_name=new");
   RETURN_IF_ERROR(ReleaseHolder(unlink_holder));
   RETURN_IF_ERROR(Settle(d));
 
@@ -1341,7 +1371,7 @@ absl::Status PinHeldRemovals(const std::string &nfs, std::string_view version,
                          absl::StrCat(e, "/f"), 0);
                    }));
   Pin(absl::StrCat("silly.", version, ".rename_over_a_file_held_by_", kind),
-      renamed, "count+1 silly_name=yes");
+      renamed, "count+1 silly_name=new");
   RETURN_IF_ERROR(ReleaseHolder(rename_holder));
   return Settle(e);
 }
@@ -1367,7 +1397,7 @@ absl::Status PinWarmHandleRemoval(const std::string &nfs,
                    }));
   Pin(absl::StrCat("silly.", version,
                    ".unlink_of_a_file_held_by_a_warm_handle"),
-      unlinked, "count+1 silly_name=yes");
+      unlinked, "count+1 silly_name=new");
   RETURN_IF_ERROR(held.Close());
   return Settle(d);
 }
@@ -1424,7 +1454,7 @@ TEST_F(NfsFactsTest, TheSillyRenameCountThroughACloneOfTheMount) {
   ASSERT_OK_AND_ASSIGN(std::string held, RemovalOutcome(nfs, through, [&] {
                          return BackingUnlinkat(root, "d/g", 0);
                        }));
-  Pin("silly.clone.unlink_of_a_held_file", held, "count+1 silly_name=yes");
+  Pin("silly.clone.unlink_of_a_held_file", held, "count+1 silly_name=new");
 
   // dcfs mounts its own file system on the source's path: another mount on
   // top of the original's.
@@ -1436,7 +1466,7 @@ TEST_F(NfsFactsTest, TheSillyRenameCountThroughACloneOfTheMount) {
                          return BackingUnlinkat(root, "d/k", 0);
                        }));
   Pin("silly.clone.unlink_of_a_held_file_under_another_mount", covered,
-      "count+1 silly_name=yes");
+      "count+1 silly_name=new");
   std::move(uncover).Invoke();
   ASSERT_THAT(held_g.Close(), IsOk());
   ASSERT_THAT(held_k.Close(), IsOk());
@@ -1450,59 +1480,488 @@ TEST_F(NfsFactsTest, TheSillyRenameCountThroughACloneOfTheMount) {
       Describe(BackingUnlinkat(root, "d/m", 0)), "OK");
 }
 
-// How long one read of /proc/self/mountstats takes, in the mean of `reads`.
-absl::StatusOr<int64_t> MeanMountstatsReadMicroseconds(int reads,
-                                                       size_t &bytes) {
-  constexpr int64_t kNanosPerSecond = 1'000'000'000;
-  constexpr int64_t kNanosPerMicrosecond = 1'000;
-  ASSIGN_OR_RETURN(struct timespec start,
-                   syscalls::clock_gettime(CLOCK_MONOTONIC));
-  for (int i = 0; i < reads; ++i) {
-    ASSIGN_OR_RETURN(std::string text,
-                     ReadFileToString("/proc/self/mountstats"));
-    bytes = text.size();
-  }
-  ASSIGN_OR_RETURN(struct timespec end,
-                   syscalls::clock_gettime(CLOCK_MONOTONIC));
-  int64_t nanos = ((end.tv_sec - start.tv_sec) * kNanosPerSecond) +
-                  (end.tv_nsec - start.tv_nsec);
-  return nanos / reads / kNanosPerMicrosecond;
+// A block found by the mount's path is another mount's when another mount of
+// the export, of a superblock of its own (nosharecache), stands at the path:
+// over the original, which is listed first, or in its place once the original
+// is unmounted. Through the clone, which keeps the original's superblock, a
+// held removal makes a .nfs name, and the count that the path gives is the
+// other superblock's: the read by path is unsafe whenever the user can mount
+// there.
+TEST_F(NfsFactsTest, TheBlockFoundByPathIsAnotherMountsWhereAnotherStands) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string d = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(MakeFiles(d, {"keep", "f", "g"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(nfs));
+  ASSERT_THAT(MakePrivate(clone), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+  std::string through = absl::StrCat(ProcFdPath(root), "/d");
+
+  // Over the original: the original's block is listed first, and is found.
+  ASSERT_THAT(MountExportAgain(nfs, NfsClientVersion::kV42, "nosharecache"),
+              IsOk());
+  absl::Cleanup unmount_the_top = [&] {
+    EXPECT_THAT(BackingUmount2(nfs, 0), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_f,
+                       BackingOpenat(root, "d/f", O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(std::string stacked, RemovalOutcome(nfs, through, [&] {
+                         return BackingUnlinkat(root, "d/f", 0);
+                       }));
+  Pin("silly.path.another_mount_over_the_original", stacked,
+      "count+1 silly_name=new");
+  ASSERT_THAT(held_f.Close(), IsOk());
+  ASSERT_THAT(Settle(through), IsOk());
+  std::move(unmount_the_top).Invoke();
+
+  // In its place: the block at the path is the other mount's.
+  ASSERT_THAT(UnmountAll(), IsOk());
+  ASSERT_THAT(MountExportAgain(nfs, NfsClientVersion::kV42, "nosharecache"),
+              IsOk());
+  absl::Cleanup unmount_the_other = [&] {
+    EXPECT_THAT(BackingUmount2(nfs, 0), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_g,
+                       BackingOpenat(root, "d/g", O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(std::string replaced, RemovalOutcome(nfs, through, [&] {
+                         return BackingUnlinkat(root, "d/g", 0);
+                       }));
+  Pin("silly.path.another_mount_in_its_place", replaced,
+      "count+0 silly_name=new");
 }
 
-// Information, no verdict: what a read of /proc/self/mountstats costs with
-// one mount of the NFS export in the namespace and with a hundred, of tmpfs
-// and of binds of the NFS mount (each of which has its own block).
-TEST_F(NfsFactsTest, WhatAReadOfMountstatsCostsWithManyMounts) {
-  constexpr int kReads = 20;
-  constexpr int kMounts = 100;
-  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
-  size_t bytes = 0;
-  ASSERT_OK_AND_ASSIGN(int64_t alone,
-                       MeanMountstatsReadMicroseconds(kReads, bytes));
-  Fact("mountstats.read.with_the_nfs_mount_alone",
-       absl::StrCat(alone, " us, ", bytes, " bytes"));
-  for (std::string_view kind : {"tmpfs", "bind"}) {
-    std::vector<std::string> targets;
-    absl::Cleanup unmount = [&] {
-      for (const std::string &target : std::views::reverse(targets)) {
-        EXPECT_THAT(BackingUmount2(target, 0), IsOk());
-      }
-    };
-    for (int i = 0; i < kMounts - 1; ++i) {
-      std::string target = absl::StrCat(TestTmp(), "/", kind, i);
-      ASSERT_THAT(Mkdir(target), IsOk());
-      ASSERT_THAT(
-          kind == "tmpfs"
-              ? BackingMount("tmpfs", target, "tmpfs", 0, nullptr)
-              : BackingMount(nfs.c_str(), target, nullptr, MS_BIND, nullptr),
-          IsOk());
-      targets.push_back(target);
+// A mount point of /proc/self/mountinfo with its octal escapes decoded (\040
+// for a space, \011, \012 and \134).
+absl::StatusOr<std::string> DecodeMountPoint(std::string_view escaped) {
+  constexpr size_t kDigits = 3;
+  constexpr int kBase = 8;
+  std::string decoded;
+  for (size_t i = 0; i < escaped.size(); ++i) {
+    if (escaped[i] != '\\') {
+      decoded.push_back(escaped[i]);
+      continue;
     }
-    ASSERT_OK_AND_ASSIGN(int64_t many,
-                         MeanMountstatsReadMicroseconds(kReads, bytes));
-    Fact(absl::StrCat("mountstats.read.with_", kMounts, "_mounts_", kind),
-         absl::StrCat(many, " us, ", bytes, " bytes"));
+    RET_CHECK_LE(i + kDigits + 1, escaped.size()) << escaped;
+    int value = 0;
+    for (char digit : escaped.substr(i + 1, kDigits)) {
+      RET_CHECK(digit >= '0' && digit <= '7') << escaped;
+      value = (value * kBase) + (digit - '0');
+    }
+    decoded.push_back(static_cast<char>(value));
+    i += kDigits;
   }
+  return decoded;
+}
+
+// The mount points of the namespace that a process of dcfs's own is to
+// detach, each once for each mount at it: all but the root, the mounts that
+// the new root's directory `base` lies in (a detach would take it along) and
+// what is below `base`.
+absl::StatusOr<std::vector<std::string>> MountPointsToDetach(
+    const FileDescriptor &mountinfo_file, std::string_view base) {
+  constexpr size_t kMountPointField = 4;  // proc(5): mountinfo's fifth field
+  ASSIGN_OR_RETURN(std::string mountinfo, ReadAllFrom(mountinfo_file));
+  std::vector<std::string> points;
+  for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    if (fields.size() <= kMountPointField) continue;
+    ASSIGN_OR_RETURN(std::string point,
+                     DecodeMountPoint(fields[kMountPointField]));
+    bool above =
+        point == "/" || absl::StartsWith(base, absl::StrCat(point, "/"));
+    bool inside =
+        point == base || absl::StartsWith(point, absl::StrCat(base, "/"));
+    if (!above && !inside) points.push_back(std::move(point));
+  }
+  return points;
+}
+
+// What the process that holds the clone alone does, in its own mount
+// namespace: mounts private, a tmpfs root with the clone moved into it, every
+// other mount detached (unshare copied the user's; each would keep its
+// superblock busy as long as the namespace lives), the tmpfs its root. Only
+// the topmost points go, once for each mount at one: MNT_DETACH takes the
+// subtree, and a walk of every point would meet stacked and hidden mounts, a
+// space in a name, an expiring automount, and the children of a dead NFS
+// server's mount. Not pivot_root (the guest's root is an initramfs). The tmpfs
+// stays beside the clone: a namespace of one mount never ends its mountstats
+// on 6.12 and 6.18.
+absl::Status MakeTheNamespaceOfTheClone(const FileDescriptor &clone) {
+  RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
+  RETURN_IF_ERROR(
+      BackingMount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
+  std::string base = absl::StrCat(TestTmp(), "/clone_alone");
+  RETURN_IF_ERROR(Mkdir(base));
+  RETURN_IF_ERROR(BackingMount("tmpfs", base, "tmpfs", 0, nullptr));
+  RETURN_IF_ERROR(Mkdir(absl::StrCat(base, "/nfs")));
+  constexpr unsigned kMoveMountFromEmptyPath = 0x4;  // MOVE_MOUNT_F_EMPTY_PATH
+  RETURN_IF_ERROR(syscalls::move_mount(clone, "", DirFd::Cwd(),
+                                       absl::StrCat(base, "/nfs"),
+                                       kMoveMountFromEmptyPath));
+  // Opened now, read again after the detach (/proc goes with the rest).
+  ASSIGN_OR_RETURN(
+      FileDescriptor mountinfo_file,
+      BackingOpenat(DirFd::Cwd(), "/proc/self/mountinfo", O_RDONLY));
+  ASSIGN_OR_RETURN(std::vector<std::string> points,
+                   MountPointsToDetach(mountinfo_file, base));
+  absl::btree_map<std::string, int> mounts_at;
+  for (const std::string &point : points) ++mounts_at[point];
+  for (const auto &[point, count] : mounts_at) {
+    bool below_another = absl::c_any_of(mounts_at, [&](const auto &other) {
+      return absl::StartsWith(point, absl::StrCat(other.first, "/"));
+    });
+    if (below_another) continue;
+    for (int i = 0; i < count; ++i) {
+      RETURN_IF_ERROR(BackingUmount2(point, MNT_DETACH));
+    }
+  }
+  ASSIGN_OR_RETURN(std::vector<std::string> left,
+                   MountPointsToDetach(mountinfo_file, base));
+  RET_CHECK(left.empty()) << "a mount of the user's is left: " << left.front();
+  RETURN_IF_ERROR(syscalls::chroot(base));
+  return syscalls::chdir("/");
+}
+
+// A process in a mount namespace that holds `clone`, and a descriptor of its
+// /proc/PID/mountstats, which lists the mounts below the process's root: the
+// tmpfs and the clone (fs/proc_namespace.c:show_vfsstat skips the rest). The
+// descriptor keeps the namespace and the root (mounts_open_common takes
+// both), so the process may end. It is a file of a process, not of a thread
+// (tid_base_stuff in fs/proc/base.c has none). The process says its pid on a
+// socket; one that ends without a word ends the wait too (the socket closes).
+struct CloneAlone {
+  std::unique_ptr<Background> absl_nullable holder;
+  FileDescriptor stats;
+};
+
+absl::StatusOr<CloneAlone> HoldTheCloneAlone(const FileDescriptor &clone) {
+  ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  FileDescriptor mine = std::move(ends.first);
+  FileDescriptor theirs = std::move(ends.second);
+  ASSIGN_OR_RETURN(
+      std::unique_ptr<Background> holder,
+      Background::Fork(
+          [&] {
+            absl::Status made = MakeTheNamespaceOfTheClone(clone);
+            if (!made.ok()) {
+              LOG(ERROR) << "the namespace of the clone: " << made;
+            }
+            std::string word =
+                made.ok() ? absl::StrCat(syscalls::getpid()) : "failed";
+            BackingWrite(theirs, word.data(), word.size()).IgnoreError();
+            syscalls::pause().IgnoreError();
+          },
+          "the holder of the clone"));
+  RETURN_IF_ERROR(theirs.Close());
+  std::array<syscalls::PollEntry, 1> events = {
+      syscalls::PollEntry{.fd = mine, .events = POLLIN}};
+  RETURN_IF_ERROR(syscalls::poll(events, absl::InfiniteDuration()).status());
+  std::array<char, kPage> word = {};
+  ASSIGN_OR_RETURN(size_t n, BackingRead(mine, word.data(), word.size()));
+  RET_CHECK_GT(n, 0u) << "the holder ended without a word";
+  std::string said(word.data(), n);
+  RET_CHECK_NE(said, "failed") << "the holder could not make its namespace";
+  ASSIGN_OR_RETURN(
+      FileDescriptor stats,
+      BackingOpenat(DirFd::Cwd(), absl::StrCat("/proc/", said, "/mountstats"),
+                    O_RDONLY));
+  return CloneAlone{.holder = std::move(holder), .stats = std::move(stats)};
+}
+
+// How many mounts the mountstats text lists.
+size_t DevicesListed(std::string_view text) {
+  size_t count = 0;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (absl::StartsWith(line, "device ")) ++count;
+  }
+  return count;
+}
+
+// A namespace that dcfs alone holds, with a second clone of the mount in it
+// for its block: the working clone stays dissolved, as CloneSource makes it,
+// so that a walk into an automount point does not mount, and the second has
+// the same superblock, so the same counters. The block counts what is done
+// through the working clone, whoever mounts at the original's path or
+// unmounts it; lists one NFS block however many mounts the user had; holds no
+// disk the user unmounts; and, read from offset 0 again, is fresh each time.
+TEST_F(NfsFactsTest, TheSillyRenameCountInANamespaceThatHoldsTheCloneAlone) {
+  constexpr std::string_view kUsbDevice = "/dev/dcfs-scsi/sdc";
+  ASSERT_THAT(MountBelow("/dev/dcfs-scsi/sdb", "child"), IsOk());
+  ASSERT_THAT(Export(",crossmnt"), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string d = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(MakeFiles(d, {"keep", "f", "g", "h"}), IsOk());
+
+  // The user's mounts before the namespace is made: binds of the NFS mount, and
+  // a disk.
+  std::vector<std::string> binds;
+  absl::Cleanup unbind = [&] {
+    for (const std::string &target : std::views::reverse(binds)) {
+      EXPECT_THAT(BackingUmount2(target, 0), IsOk());
+    }
+  };
+  constexpr int kBinds = 99;
+  for (int i = 0; i < kBinds; ++i) {
+    std::string target = absl::StrCat(TestTmp(), "/bind_", i);
+    ASSERT_THAT(Mkdir(target), IsOk());
+    ASSERT_THAT(BackingMount(nfs.c_str(), target, nullptr, MS_BIND, nullptr),
+                IsOk());
+    binds.push_back(target);
+  }
+  // The mounts that a walk of every point would not manage: a name with a
+  // space, a mount stacked on another, one nested in another, and one hidden
+  // under another that was mounted after it.
+  std::string users = absl::StrCat(TestTmp(), "/users");
+  std::vector<std::string> user_mounts;
+  absl::Cleanup unmount_users = [&] {
+    for (const std::string &point : std::views::reverse(user_mounts)) {
+      EXPECT_THAT(BackingUmount2(point, 0), IsOk());
+    }
+  };
+  ASSERT_THAT(Mkdir(users), IsOk());
+  auto mount_tmpfs = [&](const std::string &where) {
+    absl::Status mounted = BackingMount("tmpfs", where, "tmpfs", 0, nullptr);
+    if (mounted.ok()) user_mounts.push_back(where);
+    return mounted;
+  };
+  for (std::string_view name : {"a b", "stacked", "nested", "hidden"}) {
+    ASSERT_THAT(Mkdir(absl::StrCat(users, "/", name)), IsOk());
+  }
+  ASSERT_THAT(mount_tmpfs(absl::StrCat(users, "/a b")), IsOk());
+  ASSERT_THAT(mount_tmpfs(absl::StrCat(users, "/stacked")), IsOk());
+  ASSERT_THAT(mount_tmpfs(absl::StrCat(users, "/stacked")), IsOk());
+  ASSERT_THAT(mount_tmpfs(absl::StrCat(users, "/nested")), IsOk());
+  ASSERT_THAT(Mkdir(absl::StrCat(users, "/nested/inner")), IsOk());
+  ASSERT_THAT(mount_tmpfs(absl::StrCat(users, "/nested/inner")), IsOk());
+  ASSERT_THAT(mount_tmpfs(absl::StrCat(users, "/hidden")), IsOk());
+  ASSERT_THAT(Mkdir(absl::StrCat(users, "/hidden/sub")), IsOk());
+  ASSERT_THAT(mount_tmpfs(absl::StrCat(users, "/hidden/sub")), IsOk());
+  ASSERT_THAT(mount_tmpfs(absl::StrCat(users, "/hidden")), IsOk());
+  std::string usb = absl::StrCat(TestTmp(), "/usb");
+  ASSERT_THAT(Mkdir(usb), IsOk());
+  ASSERT_THAT(
+      BackingMount(std::string(kUsbDevice).c_str(), usb, "ext4", 0, nullptr),
+      IsOk());
+  bool usb_mounted = true;
+  absl::Cleanup unmount_usb = [&] {
+    if (usb_mounted) EXPECT_THAT(BackingUmount2(usb, 0), IsOk());
+  };
+
+  // As CloneSource: the working clone, a descriptor of its root, its own
+  // descriptor closed. And the second one, for the namespace.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor working, CloneOf(nfs));
+  ASSERT_THAT(MakePrivate(working), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(working));
+  ASSERT_THAT(working.Close(), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor second, CloneOf(nfs));
+  ASSERT_THAT(MakePrivate(second), IsOk());
+  ASSERT_OK_AND_ASSIGN(CloneAlone alone, HoldTheCloneAlone(second));
+  ASSERT_THAT(second.Close(), IsOk());
+  const FileDescriptor &stats = alone.stats;
+  std::string through = absl::StrCat(ProcFdPath(root), "/d");
+  constexpr std::string_view kInside = "/nfs";
+  auto count = [&] { return SillyRenamesThrough(stats, kInside); };
+
+  // The block is there, though 99 binds and a disk were mounted before, and the
+  // working clone still does not mount an automount point.
+  ASSERT_OK_AND_ASSIGN(std::string listed, ReadAllFrom(stats));
+  Pin("silly.ns.devices_listed", absl::StrCat(DevicesListed(listed)), "2");
+  Pin("silly.ns.block_is_found", Describe(count().status()), "OK");
+  Pin("silly.ns.the_working_clone_walks_into_no_automount",
+      Describe(BackingOpenat(root, "child", O_PATH | O_DIRECTORY)), "EINVAL");
+
+  // The user unmounts the disk: nothing of the namespace holds its device.
+  ASSERT_THAT(BackingUmount2(usb, 0), IsOk());
+  usb_mounted = false;
+  Pin("silly.ns.a_disk_unmounted_after_is_not_held",
+      Describe(BackingOpenat(DirFd::Cwd(), kUsbDevice, O_RDONLY | O_EXCL)),
+      "OK");
+
+  // A held removal through the working clone: the namespace's block counts
+  // it, and so does the user's block of the original.
+  ASSERT_OK_AND_ASSIGN(uint64_t users_before, SillyRenames(nfs));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_f,
+                       BackingOpenat(root, "d/f", O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(std::string held, RemovalOutcomeBy(count, through, [&] {
+                         return BackingUnlinkat(root, "d/f", 0);
+                       }));
+  Pin("silly.ns.held_unlink_by_the_working_clone", held,
+      "count+1 silly_name=new");
+  ASSERT_OK_AND_ASSIGN(uint64_t users_after, SillyRenames(nfs));
+  Pin("silly.ns.the_users_block_counts_it_too",
+      absl::StrCat("+", users_after - users_before), "+1");
+  ASSERT_THAT(held_f.Close(), IsOk());
+  ASSERT_THAT(Settle(through), IsOk());
+
+  // The user unmounts the original, and mounts another superblock at its path
+  // (the path read of the user's namespace is then the other's, as pinned in
+  // TheBlockFoundByPathIsAnotherMountsWhereAnotherStands): the namespace's
+  // block still counts the clone's removals.
+  ASSERT_THAT(UnmountAll(), IsOk());
+  ASSERT_THAT(MountExportAgain(nfs, NfsClientVersion::kV42, "nosharecache"),
+              IsOk());
+  absl::Cleanup unmount_the_other = [&] {
+    EXPECT_THAT(BackingUmount2(nfs, 0), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_g,
+                       BackingOpenat(root, "d/g", O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(uint64_t other_before, SillyRenames(nfs));
+  ASSERT_OK_AND_ASSIGN(std::string after_unmount,
+                       RemovalOutcomeBy(count, through, [&] {
+                         return BackingUnlinkat(root, "d/g", 0);
+                       }));
+  Pin("silly.ns.held_unlink_after_the_original_is_unmounted", after_unmount,
+      "count+1 silly_name=new");
+  ASSERT_OK_AND_ASSIGN(uint64_t other_after, SillyRenames(nfs));
+  Pin("silly.ns.the_block_at_the_path_then_is_the_others",
+      absl::StrCat("+", other_after - other_before), "+0");
+  ASSERT_THAT(held_g.Close(), IsOk());
+
+  // The holder ends: the descriptor keeps the namespace, and its block counts.
+  alone.holder.reset();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_h,
+                       BackingOpenat(root, "d/h", O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(std::string last, RemovalOutcomeBy(count, through, [&] {
+                         return BackingUnlinkat(root, "d/h", 0);
+                       }));
+  Pin("silly.ns.held_unlink_after_the_holder_ended", last,
+      "count+1 silly_name=new");
+}
+
+// nfs_rename silly-renames the target of a rename that is held, and then sends
+// the rename itself: a rename that fails at the server (the source is
+// immutable there: EPERM) still made the silly rename, so the syscall fails
+// and the count has risen, and the target's name is gone from the directory
+// with a .nfs name in its place. A reader of the count must read it after a
+// failed removal too.
+TEST_F(NfsFactsTest, ARenameThatFailsAtTheServerStillSillyRenamedTheTarget) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string d = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(MakeFiles(d, {"keep", "f", "g"}), IsOk());
+  // The server's own flag on the source: its rename is refused there.
+  std::string server_g = absl::StrCat(ServerDir(), "/d/g");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor flagged,
+                       BackingOpenat(DirFd::Cwd(), server_g, O_RDONLY));
+  int immutable = FS_IMMUTABLE_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(flagged, &immutable), IsOk());
+  absl::Cleanup clear_the_flag = [&] {
+    int none = 0;
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(flagged, &none), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(Holder holder, HoldFile("open", absl::StrCat(d, "/f")));
+  ASSERT_OK_AND_ASSIGN(uint64_t before, SillyRenames(nfs));
+  absl::Status renamed =
+      BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/g"), DirFd::Cwd(),
+                       absl::StrCat(d, "/f"), 0);
+  ASSERT_OK_AND_ASSIGN(uint64_t after, SillyRenames(nfs));
+  Pin("silly.failing_rename.syscall", Describe(renamed), "EPERM");
+  Pin("silly.failing_rename.count", absl::StrCat("+", after - before), "+1");
+  ASSERT_OK_AND_ASSIGN(std::string listed, Listing(d));
+  Pin("silly.failing_rename.names", listed, ".nfs*,g,keep");
+  Pin("silly.failing_rename.held_file_reads",
+      Describe(ReopenAndRead(holder.fd)), "OK");
+  ASSERT_THAT(ReleaseHolder(holder), IsOk());
+}
+
+// The count says what was made for a name that is held: a hard link of a file
+// that is held by its other name is removed plainly (no silly rename: the
+// dentry of the removed name has no other user) and the file lives.
+TEST_F(NfsFactsTest, AHardLinkHeldByItsOtherNameIsRemovedPlainly) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string d = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(MakeFiles(d, {"keep", "f"}), IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), DirFd::Cwd(),
+                            absl::StrCat(d, "/other"), 0),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(Holder holder,
+                       HoldFile("open", absl::StrCat(d, "/other")));
+  ASSERT_OK_AND_ASSIGN(uint64_t count_before, SillyRenames(nfs));
+  ASSERT_OK_AND_ASSIGN(OpCounts calls, Measure(nfs, [&] {
+                         return BackingUnlinkat(DirFd::Cwd(),
+                                                absl::StrCat(d, "/f"), 0);
+                       }));
+  ASSERT_OK_AND_ASSIGN(uint64_t count_after, SillyRenames(nfs));
+  Pin("silly.hard_link.count", absl::StrCat("+", count_after - count_before),
+      "+0");
+  Pin("silly.hard_link.calls",
+      absl::StrCat(CallsOf(calls, "REMOVE"), " REMOVE ",
+                   CallsOf(calls, "RENAME"), " RENAME"),
+      "1 REMOVE 0 RENAME");
+  ASSERT_OK_AND_ASSIGN(std::string listed, Listing(d));
+  Pin("silly.hard_link.names", listed, "keep,other");
+  absl::StatusOr<struct statx> sx = Fresh(holder.fd);
+  Pin("silly.hard_link.file_lives",
+      sx.ok() ? absl::StrCat("OK nlink=", sx->stx_nlink) : Describe(sx),
+      "OK nlink=1");
+  ASSERT_THAT(ReleaseHolder(holder), IsOk());
+}
+
+// Other targets of a held removal, each a count and a name: a held rename
+// across directories makes its .nfs name in the target's directory; a held
+// symlink is renamed like a file; a directory is never renamed away, held or
+// not (nfs_rmdir and nfs_rename of a directory send the call, and the held
+// descriptor is stale after it).
+TEST_F(NfsFactsTest, TheSillyRenameCountForOtherTargetsOfARemoval) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string src = absl::StrCat(nfs, "/src");
+  std::string dst = absl::StrCat(nfs, "/dst");
+  ASSERT_THAT(MakeFiles(src, {"keep", "g"}), IsOk());
+  ASSERT_THAT(MakeFiles(dst, {"keep", "f"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(Holder holder,
+                       HoldFile("open", absl::StrCat(dst, "/f")));
+  ASSERT_OK_AND_ASSIGN(std::string across, RemovalOutcome(nfs, dst, [&] {
+                         return BackingRenameat2(
+                             DirFd::Cwd(), absl::StrCat(src, "/g"),
+                             DirFd::Cwd(), absl::StrCat(dst, "/f"), 0);
+                       }));
+  Pin("silly.other.rename_across_directories_in_the_targets_directory", across,
+      "count+1 silly_name=new");
+  ASSERT_OK_AND_ASSIGN(Names in_src, SplitNames(src));
+  Pin("silly.other.rename_across_directories_in_the_sources_directory",
+      absl::StrCat(in_src.silly.size()), "0");
+  ASSERT_THAT(ReleaseHolder(holder), IsOk());
+  ASSERT_THAT(Settle(dst), IsOk());
+
+  std::string links = absl::StrCat(nfs, "/links");
+  ASSERT_THAT(MakeFiles(links, {"keep"}), IsOk());
+  ASSERT_THAT(BackingSymlinkat("keep", DirFd::Cwd(), absl::StrCat(links, "/l")),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_link,
+                       BackingOpenat(DirFd::Cwd(), absl::StrCat(links, "/l"),
+                                     O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(std::string symlink, RemovalOutcome(nfs, links, [&] {
+                         return BackingUnlinkat(DirFd::Cwd(),
+                                                absl::StrCat(links, "/l"), 0);
+                       }));
+  Pin("silly.other.unlink_of_a_held_symlink", symlink,
+      "count+1 silly_name=new");
+  ASSERT_THAT(held_link.Close(), IsOk());
+
+  std::string dirs = absl::StrCat(nfs, "/dirs");
+  ASSERT_THAT(MakeFiles(dirs, {"keep"}), IsOk());
+  ASSERT_THAT(Mkdir(absl::StrCat(dirs, "/empty")), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_dir,
+                       BackingOpenat(DirFd::Cwd(), absl::StrCat(dirs, "/empty"),
+                                     O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(std::string rmdir, RemovalOutcome(nfs, dirs, [&] {
+                         return BackingUnlinkat(DirFd::Cwd(),
+                                                absl::StrCat(dirs, "/empty"),
+                                                AT_REMOVEDIR);
+                       }));
+  Pin("silly.other.rmdir_of_a_held_directory", rmdir, "count+0 silly_name=no");
+  Pin("silly.other.the_held_directory_after_rmdir", Describe(Fresh(held_dir)),
+      "ESTALE");
+  ASSERT_THAT(Mkdir(absl::StrCat(dirs, "/over")), IsOk());
+  ASSERT_THAT(Mkdir(absl::StrCat(dirs, "/mover")), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_over,
+                       BackingOpenat(DirFd::Cwd(), absl::StrCat(dirs, "/over"),
+                                     O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(std::string moved_over, RemovalOutcome(nfs, dirs, [&] {
+                         return BackingRenameat2(
+                             DirFd::Cwd(), absl::StrCat(dirs, "/mover"),
+                             DirFd::Cwd(), absl::StrCat(dirs, "/over"), 0);
+                       }));
+  Pin("silly.other.rename_over_a_held_directory", moved_over,
+      "count+0 silly_name=no");
 }
 
 // The same file held by name instead of by handle, on NFSv3: the descriptor

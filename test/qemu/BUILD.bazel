@@ -5793,6 +5793,7 @@ cc_library(
     alwayslink = True,
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
+        ":source_clone",
         ":timestamps",
         
         ":kernel_facts_nfs_stack",
@@ -5809,10 +5810,12 @@ kernel_facts_test(
     size = "small",
     srcs = [],
     # SCSI disks, as nfs_backing_test has them: the second, with a file system
-    # of its own, is served below the first.
+    # of its own, is served below the first; the third is a disk that the
+    # user mounts and unmounts, for the case of the namespace that dcfs holds.
     disks = [
         ("sda", "ext4", "64M"),
         ("sdb", "ext4", "16M"),
+        ("sdc", "ext4", "8M"),
     ],
     mem = 320,
     modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],

@@ -27,6 +27,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ret_check.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -120,82 +121,82 @@ absl::Status WaitForEventfd(const FileDescriptor &fd) {
 }
 
 // What two threads on two CPUs pass between them: the writer asks the reader
-// to read the count after each unlink, and the reader answers with it.
+// to read the count once its unlink has returned, and the reader answers
+// with it.
 struct CountHandoff {
   FileDescriptor asked;
   FileDescriptor answered;
-  std::atomic<bool> done = false;
+  std::atomic<bool> really_asked = false;
   std::atomic<uint64_t> seen = 0;
 };
 
-// The reader: on CPU 1, reads the mount's silly rename count whenever it is
-// asked, until the writer is done.
+// The reader: on CPU 1, reads the mount's silly rename count when it is
+// asked. Whatever happens to it, the writer is woken: it waits for the answer
+// (a count it did not get is the failure that the test then names).
 absl::Status ReadTheCountOnCpu1(const std::string &nfs, CountHandoff &handoff) {
+  absl::Cleanup wake_the_writer = [&] {
+    EXPECT_THAT(syscalls::eventfd_write(handoff.answered, 1), IsOk());
+  };
   RETURN_IF_ERROR(PinToCpu(1));
-  while (true) {
-    RETURN_IF_ERROR(WaitForEventfd(handoff.asked));
-    if (handoff.done) return absl::OkStatus();
-    ASSIGN_OR_RETURN(uint64_t count, SillyRenames(nfs));
-    handoff.seen = count;
-    RETURN_IF_ERROR(syscalls::eventfd_write(handoff.answered, 1));
-  }
+  RETURN_IF_ERROR(WaitForEventfd(handoff.asked));
+  RET_CHECK(handoff.really_asked) << "the writer ended without an unlink";
+  ASSIGN_OR_RETURN(uint64_t count, SillyRenames(nfs));
+  handoff.seen = count;
+  return absl::OkStatus();
 }
 
-// The writer: on CPU 0, holds a file open and unlinks it, then waits for the
-// reader's count; returns the number of times that was not the count of
-// unlinks so far.
-absl::StatusOr<int> UnlinkOnCpu0(const std::string &nfs, const std::string &dir,
-                                 int rounds, CountHandoff &handoff) {
-  absl::Cleanup stop_the_reader = [&] {
-    handoff.done = true;
+// The writer: on CPU 0, holds a file open and unlinks it, asks the reader for
+// the count and waits for it; returns whether it was the count of the unlink.
+// If it ends early the reader is woken, to end.
+absl::StatusOr<bool> UnlinkOnCpu0(const std::string &nfs,
+                                  const std::string &path,
+                                  CountHandoff &handoff) {
+  absl::Cleanup wake_the_reader = [&] {
     EXPECT_THAT(syscalls::eventfd_write(handoff.asked, 1), IsOk());
   };
   RETURN_IF_ERROR(PinToCpu(0));
-  ASSIGN_OR_RETURN(uint64_t base, SillyRenames(nfs));
-  std::vector<FileDescriptor> held;
-  int wrong = 0;
-  for (int i = 0; i < rounds; ++i) {
-    std::string path = absl::StrCat(dir, "/f", i);
-    ASSIGN_OR_RETURN(FileDescriptor fd,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
-    held.push_back(std::move(fd));
-    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), path, 0));
-    RETURN_IF_ERROR(syscalls::eventfd_write(handoff.asked, 1));
-    RETURN_IF_ERROR(WaitForEventfd(handoff.answered));
-    if (handoff.seen != base + static_cast<uint64_t>(i) + 1) ++wrong;
-  }
-  return wrong;
+  ASSIGN_OR_RETURN(uint64_t before, SillyRenames(nfs));
+  ASSIGN_OR_RETURN(FileDescriptor held,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), path, 0));
+  handoff.really_asked = true;
+  RETURN_IF_ERROR(syscalls::eventfd_write(handoff.asked, 1));
+  RETURN_IF_ERROR(WaitForEventfd(handoff.answered));
+  return handoff.seen == before + 1;
 }
 
-// The count by the time the unlink returns, read on the other CPU: the
-// kernel sums the counters of every CPU without a lock
-// (fs/nfs/super.c:nfs_show_stats), and the increment of the unlinking CPU
-// is made before the syscall returns. The guest of this test has two CPUs.
+// The count by the time the unlink returns, read on the other CPU: the kernel
+// sums the counters of every CPU without a lock
+// (fs/nfs/super.c:nfs_show_stats), and the increment of the unlinking CPU is
+// made before the syscall returns. The eventfd's hand-off gives the order
+// (the writer's write of it follows its unlink, the reader's read of the
+// count follows that read), so one round shows it; more rounds would prove
+// nothing by their number. The guest of this test has two CPUs.
 TEST_F(NfsCpusTest, TheSillyRenameCountIsSeenAtOnceOnAnotherCpu) {
-  constexpr int kRounds = 100;
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport());
   std::string dir = absl::StrCat(nfs, "/d");
   ASSERT_THAT(Mkdir(dir), IsOk());
-  for (int i = 0; i < kRounds; ++i) {
-    ASSERT_THAT(WriteFile(absl::StrCat(dir, "/f", i), "x"), IsOk());
-  }
+  std::string path = absl::StrCat(dir, "/f");
+  ASSERT_THAT(WriteFile(path, "x"), IsOk());
   CountHandoff handoff;
   ASSERT_OK_AND_ASSIGN(handoff.asked, syscalls::eventfd(0));
   ASSERT_OK_AND_ASSIGN(handoff.answered, syscalls::eventfd(0));
   std::future<absl::Status> reader =
       std::async(std::launch::async,
                  [&nfs, &handoff] { return ReadTheCountOnCpu1(nfs, handoff); });
-  std::future<absl::StatusOr<int>> writer =
-      std::async(std::launch::async, [&nfs, &dir, &handoff] {
-        return UnlinkOnCpu0(nfs, dir, kRounds, handoff);
-      });
-  absl::StatusOr<int> wrong = writer.get();
+  std::future<absl::StatusOr<bool>> writer = std::async(
+      std::launch::async,
+      [&nfs, &path, &handoff] { return UnlinkOnCpu0(nfs, path, handoff); });
+  absl::StatusOr<bool> was_the_count = writer.get();
   absl::Status reader_status = reader.get();
+  // Both statuses are looked at: a failure of one is not the other's to hide.
+  EXPECT_THAT(reader_status, IsOk());
+  ASSERT_THAT(was_the_count, IsOk());
   ASSERT_THAT(reader_status, IsOk());
-  ASSERT_OK_AND_ASSIGN(int not_the_count, std::move(wrong));
-  LOG(INFO) << "FACT silly.other_cpu.reads_that_missed_an_unlink "
-            << not_the_count;
-  EXPECT_EQ(not_the_count, 0);
+  bool exact = *was_the_count;
+  LOG(INFO) << "FACT silly.other_cpu.read_is_the_unlinks_count "
+            << (exact ? "yes" : "no");
+  EXPECT_TRUE(exact);
 }
 
 }  // namespace

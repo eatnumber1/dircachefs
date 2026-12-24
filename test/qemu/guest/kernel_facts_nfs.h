@@ -5,6 +5,7 @@
 // What the two NFS kernel-facts tests share: the guest's NFS server stack, and
 // the parts of a mount's block of /proc/self/mountstats they read.
 
+#include <fcntl.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
@@ -28,6 +29,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
@@ -47,9 +49,8 @@ using OpCounts = absl::btree_map<std::string, uint64_t>;
 // and the lines under it. Another mount on the same path (one above it, or a
 // bind of it elsewhere) is not this block. NotFound if the namespace has no
 // such mount.
-inline absl::StatusOr<std::vector<std::string>> MountBlock(
-    std::string_view mount_point) {
-  ASSIGN_OR_RETURN(std::string text, ReadFileToString("/proc/self/mountstats"));
+inline absl::StatusOr<std::vector<std::string>> MountBlockIn(
+    std::string_view text, std::string_view mount_point) {
   std::string marker =
       absl::StrCat(" mounted on ", mount_point, " with fstype nfs");
   std::vector<std::string> block;
@@ -68,6 +69,12 @@ inline absl::StatusOr<std::vector<std::string>> MountBlock(
   return block;
 }
 
+inline absl::StatusOr<std::vector<std::string>> MountBlock(
+    std::string_view mount_point) {
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString("/proc/self/mountstats"));
+  return MountBlockIn(text, mount_point);
+}
+
 // The event counters of the block, in the order of enum nfs_stat_eventcounters
 // (include/linux/nfs_iostat.h, the same in Linux 6.12, 6.18 and 7.3): the
 // line "events:" of a block of statvers=1.1 holds one number for each of the
@@ -77,9 +84,8 @@ inline absl::StatusOr<std::vector<std::string>> MountBlock(
 constexpr size_t kEventCounters = 27;
 constexpr size_t kSillyRenameIndex = 21;
 
-inline absl::StatusOr<std::vector<uint64_t>> MountEvents(
-    std::string_view mount_point) {
-  ASSIGN_OR_RETURN(std::vector<std::string> block, MountBlock(mount_point));
+inline absl::StatusOr<std::vector<uint64_t>> MountEventsOf(
+    const std::vector<std::string> &block) {
   RET_CHECK(absl::StrContains(block.front(), " statvers=1.1")) << block.front();
   for (const std::string &line : block) {
     std::string_view stripped = absl::StripAsciiWhitespace(line);
@@ -94,12 +100,43 @@ inline absl::StatusOr<std::vector<uint64_t>> MountEvents(
     RET_CHECK_EQ(events.size(), kEventCounters) << line;
     return events;
   }
-  return NotFoundErrorBuilder() << "no events line for " << mount_point;
+  return NotFoundErrorBuilder() << "no events line in " << block.front();
+}
+
+inline absl::StatusOr<std::vector<uint64_t>> MountEvents(
+    std::string_view mount_point) {
+  ASSIGN_OR_RETURN(std::vector<std::string> block, MountBlock(mount_point));
+  return MountEventsOf(block);
 }
 
 // The client's count of silly renames of the mount.
 inline absl::StatusOr<uint64_t> SillyRenames(std::string_view mount_point) {
   ASSIGN_OR_RETURN(std::vector<uint64_t> events, MountEvents(mount_point));
+  return events[kSillyRenameIndex];
+}
+
+// The count of silly renames in the block of `mount_point` of the mountstats
+// file open on `stats`, read whole from offset 0 with pread: the file shows
+// the mounts of the namespace and the root it was opened with, as they are at
+// each read.
+inline absl::StatusOr<std::string> ReadAllFrom(const FileDescriptor &fd) {
+  constexpr size_t kChunk = size_t{64} * 1024;
+  std::string text;
+  while (true) {
+    std::string chunk(kChunk, '\0');
+    ASSIGN_OR_RETURN(size_t n, BackingPread(fd, chunk.data(), chunk.size(),
+                                            static_cast<off_t>(text.size())));
+    if (n == 0) return text;
+    text.append(chunk, 0, n);
+  }
+}
+
+inline absl::StatusOr<uint64_t> SillyRenamesThrough(
+    const FileDescriptor &stats, std::string_view mount_point) {
+  ASSIGN_OR_RETURN(std::string text, ReadAllFrom(stats));
+  ASSIGN_OR_RETURN(std::vector<std::string> block,
+                   MountBlockIn(text, mount_point));
+  ASSIGN_OR_RETURN(std::vector<uint64_t> events, MountEventsOf(block));
   return events[kSillyRenameIndex];
 }
 
