@@ -1006,7 +1006,7 @@ on BuildBuddy's executors, which have no `/dev/kvm`: `run-qemu.sh` finds it
 unwritable and picks TCG by itself (it prints `using tcg`). The config sets
 `--jobs=64` and `--local_test_jobs=2` (the limit for the tests that stay on this
 machine, below), and every remote test runs under `//tools:stage`
-(`test:remote --run_under=//tools:stage`), which builds the tree CI's sandbox
+(`build:remote --run_under=//tools:stage`), which builds the tree CI's sandbox
 gives a test and runs it as uid 1001 when it starts as root (`tools/README.md`,
 "stage"), so a test that is green on an executor is not red in CI for its files,
 paths or user. Every guest test without the tag below now runs under emulation

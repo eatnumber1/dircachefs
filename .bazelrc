@@ -257,7 +257,12 @@ common:remote --local_test_jobs=2
 # Every remote test runs under //tools:stage, which stages its runfiles as
 # CI's sandbox does and runs it as uid 1001 when it starts as root (F1612).
 # It passes straight through for a non-root Bazel. See tools/README.md "stage".
-test:remote --run_under=//tools:stage
+# On `build`, so that every command has it (test, run, cquery and aquery
+# inherit from build): --run_under is part of the key of Bazel's analysis
+# cache. While only `test` had it, each change between test and build threw
+# the analysis away: 124 s instead of 17 for //dcfs/... and //test/qemu/...
+# (2026-12-23), 117 times in the logs of that afternoon.
+build:remote --run_under=//tools:stage
 
 # `--config=local`: for a machine whose own rc makes remote the default, so
 # that nothing leaves it and nothing runs elsewhere. A command line is read
