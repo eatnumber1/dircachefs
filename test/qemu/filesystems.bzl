@@ -64,7 +64,7 @@ GENERAL_FAMILIES = [
 # before a landing. Each move takes its names out of this list; the last move
 # takes the list itself.
 NOT_YET_MOVED = [
-    "bench_smoke_test", "credentials_test", "names_random_test",
+    
     "pjdfstest_chown_native_test", "pjdfstest_chown_test",
     "pjdfstest_rename2_native_test", "pjdfstest_rename2_test",
     "pjdfstest_rename_native_test", "pjdfstest_rename_test",
@@ -74,8 +74,8 @@ NOT_YET_MOVED = [
     "setid_diff_test_fallocate", "setid_diff_test_otrunc",
     "setid_diff_test_punch", "setid_diff_test_setacl",
     "setid_diff_test_truncate", "setid_diff_test_write",
-    "setid_diff_test_zero", "sibylfs_native_test", "sibylfs_test",
-    "sparse_copy_declined_test", "sparse_copy_test", "stress_short_test",
+    "setid_diff_test_zero", "sibylfs_native_test", 
+    "sparse_copy_declined_test", "sparse_copy_test", 
     "xfstests_10_test", "xfstests_11_test", "xfstests_12_test",
     "xfstests_13_test", "xfstests_14_test", "xfstests_15_test",
     "xfstests_16_test", "xfstests_17_test", "xfstests_18_test",
