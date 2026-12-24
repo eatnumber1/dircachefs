@@ -52,9 +52,8 @@ class FormatTest(unittest.TestCase):
 UNFORMATTED = "int main( void ){return 0;}\n"
 
 
-class CarriedCopiesTest(unittest.TestCase):
-    """Step 25.63: tools/carried_copies.txt, docs/style.md
-    rule-carried-third-party."""
+class CheckoutCase(unittest.TestCase):
+    """A git tree of its own for each test."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -87,6 +86,11 @@ class CarriedCopiesTest(unittest.TestCase):
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
         return format.tracked_files(self.root)
 
+
+class CarriedCopiesTest(CheckoutCase):
+    """Step 25.63: tools/carried_copies.txt, docs/style.md
+    rule-carried-third-party."""
+
     def test_the_checkout_runs_no_background_git_work(self):
         self.checkout([], [])
         for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
@@ -114,6 +118,103 @@ class CarriedCopiesTest(unittest.TestCase):
         path = "third_party/x/shim.c"
         files = self.checkout([path + " | ours | - | - | -"], [path])
         self.assertEqual([path], files)
+
+
+class ChangedFilesTest(CheckoutCase):
+    """The files a plain run formats: what differs from the main commit the
+    branch began at, since every commit of main is formatted
+    (//tools:format_test, in the history gate)."""
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            cwd=self.root, capture_output=True, text=True,
+            check=True).stdout.strip()
+
+    def put(self, path, text=UNFORMATTED):
+        full = os.path.join(self.root, path)
+        os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
+        with open(full, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def lane(self):
+        """A lane on a branch of a main that has dcfs/a.cc, b.cc and c.cc."""
+        self.checkout([], ["dcfs/a.cc", "dcfs/b.cc", "dcfs/c.cc"])
+        self.git("commit", "-q", "-m", "main")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def test_a_run_takes_the_files_of_the_branch_and_the_tree_alone(self):
+        self.lane()
+        self.assertEqual([], format.changed_files(self.root))
+        self.put("dcfs/a.cc", "int a;\n")
+        self.git("commit", "-q", "-am", "committed on the branch")
+        self.put("dcfs/b.cc", "int b;\n")
+        self.put("dcfs/new.h")
+        self.git("add", "dcfs/new.h")
+        self.git("rm", "-q", "dcfs/c.cc")
+        self.put("dcfs/not_added_yet.cc")
+        self.put(".gitignore", "ignored.cc\n")
+        self.put("dcfs/ignored.cc")
+        self.put("docs/x.md", "x\n")
+        self.git("add", "docs/x.md")
+        self.assertEqual(["dcfs/a.cc", "dcfs/b.cc", "dcfs/new.h",
+                          "dcfs/not_added_yet.cc"],
+                         format.changed_files(self.root))
+
+    def test_what_main_got_since_is_not_the_branchs(self):
+        self.lane()
+        start = self.git("rev-parse", "HEAD")
+        self.put("dcfs/b.cc", "int main_only;\n")
+        self.git("commit", "-q", "-am", "main goes on")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("reset", "-q", "--hard", start)
+        self.put("dcfs/a.cc", "int a;\n")
+        self.assertEqual(["dcfs/a.cc"], format.changed_files(self.root))
+
+    def test_a_lane_that_has_not_fetched_main_lately_does_so_first(self):
+        # The lanes' origin is a checkout on the same disk, and nothing else
+        # refreshes their origin/main: with an old one, a style that main
+        # changed since looks like the branch's own change.
+        self.lane()
+        with tempfile.TemporaryDirectory() as lane:
+            self.git("branch", "-q", "-M", "main")
+            subprocess.run(["git", "clone", "-q", self.root, lane], check=True)
+            self.put(".clang-format", "x\n")
+            self.git("add", ".clang-format")
+            self.git("commit", "-q", "-m", "main has another style")
+            subprocess.run(["git", "pull", "-q", self.root, "main"], cwd=lane,
+                           check=True)
+            with open(os.path.join(lane, "dcfs/a.cc"), "w",
+                      encoding="utf-8") as f:
+                f.write("int a;\n")
+            self.assertEqual(["dcfs/a.cc"], format.changed_files(lane))
+
+    def test_another_style_or_clang_format_takes_every_file(self):
+        for path in (".clang-format", "MODULE.bazel", "MODULE.bazel.lock",
+                     "third_party/llvm/x.BUILD"):
+            with self.subTest(path=path):
+                self.lane()
+                self.put(path, "x\n")
+                self.git("add", path)
+                self.assertEqual(["dcfs/a.cc", "dcfs/b.cc", "dcfs/c.cc"],
+                                 format.changed_files(self.root))
+                self.tearDown()
+                self.dir = tempfile.TemporaryDirectory()
+                self.root = self.dir.name
+
+    def test_a_copy_that_becomes_ours_is_formatted(self):
+        # The manifest decides which files are formatted: a changed one may
+        # add files that are not themselves changed.
+        self.lane()
+        self.put("tools/carried_copies.txt", "# changed\n")
+        self.assertEqual(["dcfs/a.cc", "dcfs/b.cc", "dcfs/c.cc"],
+                         format.changed_files(self.root))
+
+    def test_a_checkout_that_knows_no_main_takes_every_file(self):
+        self.checkout([], ["dcfs/a.cc", "dcfs/b.cc"])
+        self.git("commit", "-q", "-m", "no main")
+        self.assertEqual(["dcfs/a.cc", "dcfs/b.cc"],
+                         format.changed_files(self.root))
 
 
 def main():

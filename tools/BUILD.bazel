@@ -263,7 +263,7 @@ sh_binary(
 
 # ---- Step 7.6a: the C and C++ format, with the pinned clang-format -----------
 
-# `bazel run //tools:format` rewrites every tracked C and C++ file in place;
+# `bazel run //tools:format` rewrites in place what differs from main;
 # `bazel run //tools:format -- --check` only reports (format.py).
 py_library(
     name = "format_lib",
