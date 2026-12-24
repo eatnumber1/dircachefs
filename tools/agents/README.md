@@ -132,7 +132,7 @@ measured: the wrapper refuses it, and Bazel may not be run another way.
 
 The only flags it ever adds are a run's `--script_path` and those that give a
 `coverage` command an output base of its own (`coverage_apart`): `--output_base`
-(the lane's own, with `-coverage` after it), `--max_idle_secs=300` and
+(the lane's own, with `-coverage` after it), `--max_idle_secs=1800` and
 `--symlink_prefix=bazel-coverage-`. One server holds the analysis of one
 configuration, so coverage in the lane's base discarded the analysis of every
 other command and the other way round. Measured on 2026-12-23 in one lane: the

@@ -972,11 +972,11 @@ TEST(TransientScopeArguments, StartATransientScopeOfTheProcesses) {
   EXPECT_THAT(
       TransientScopeArguments("dcfs-landing-7.scope", pids, kWeight),
       ::testing::ElementsAre(
-          "--user", "--timeout=10", "call", "org.freedesktop.systemd1",
-          "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
-          "StartTransientUnit", "ssa(sv)a(sa(sv))", "dcfs-landing-7.scope",
-          "fail", "2", "PIDs", "au", "3", "7", "11", "12", "CPUWeight", "t",
-          "1000", "0"));
+          "--user", "--quiet", "--timeout=10", "call",
+          "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+          "org.freedesktop.systemd1.Manager", "StartTransientUnit",
+          "ssa(sv)a(sa(sv))", "dcfs-landing-7.scope", "fail", "2", "PIDs", "au",
+          "3", "7", "11", "12", "CPUWeight", "t", "1000", "0"));
 }
 
 }  // namespace

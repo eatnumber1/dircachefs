@@ -1008,6 +1008,7 @@ std::vector<std::string> TransientScopeArguments(std::string_view name,
   // How long busctl waits for the reply: the call returns before the move is
   // done, and a user manager that does not answer must not hold the gate.
   std::vector<std::string> arguments = {"--user",
+                                        "--quiet",
                                         "--timeout=10",
                                         "call",
                                         "org.freedesktop.systemd1",

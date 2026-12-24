@@ -3076,10 +3076,9 @@ void Gate::LeaveCpuGroup() {
   if (servers.empty()) return;
   std::string after = absl::StrCat("dcfs-after-", syscalls::getpid(), ".scope");
   absl::Status moved = StartScope(after, servers, kAfterCpuWeight);
-  Say(moved.ok()
-          ? absl::StrCat("history gate: CPU group ", after,
-                         ": Bazel servers: ", servers.size())
-          : absl::StrCat("history gate: no CPU group of its own: ", moved));
+  // Silent when it went well: the verdict is the last word of the log.
+  if (moved.ok()) return;
+  Say(absl::StrCat("history gate: no CPU group of its own: ", moved));
 }
 
 int Gate::Run(const std::vector<std::string> &args) {

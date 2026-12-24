@@ -46,7 +46,6 @@ Create a lane once, by hand, since no tool does:
 ```
 git clone ~/Sources/dircachefs ~/Sources/dircachefs/lanes/lane-1
 cd ~/Sources/dircachefs/lanes/lane-1
-echo 'startup --max_idle_secs=10800' > user.bazelrc
 bazel run //tools:install_hooks
 ```
 
@@ -63,10 +62,8 @@ git switch -C my-branch FETCH_HEAD
 
 - `user.bazelrc` at the root of each lane, read by `.bazelrc` through a
   `try-import` and gitignored. It holds your machine's Bazel limits (`--jobs`,
-  `--local_resources`) and `startup --max_idle_secs=...`, which keeps a
-  lane's server warm between steps and lets it exit when idle. The `echo`
-  above writes the one line `docs/rules/process/lane-clones.md` requires;
-  add your own `--jobs` and `--local_resources` limits to it.
+  `--local_resources`), if it needs any. No `startup` line: how long a server
+  idles and how much heap it may take is `.bazelrc`'s, the same in every lane.
 - `AGENTS.local.md` and `CLAUDE.local.md` at the root (`/*.local.md` in
   `.gitignore`): your machine's rules for agents. `CLAUDE.local.md` is one
   line, `@AGENTS.local.md`, which makes Claude Code load the other file.

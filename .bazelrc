@@ -304,8 +304,8 @@ build:coverage_build --copt=-fprofile-update=atomic
 coverage:asan --config=asan
 coverage:ubsan --config=ubsan
 
-# Per-checkout settings that are not committed (e.g. the agent lane
-# clones' `startup --max_idle_secs=...`). See docs/plan/process.md.
+# Per-checkout settings that are not committed: a machine's limits, never a
+# `startup` line (docs/contributing.md, "Local files").
 # The Debian trees (third_party/debian, tree artifacts) come down whole when
 # built or found in a cache (F1558). A tree a local action only prefetched is
 # partial here, and Bazel then ran its unpack again on every invocation
