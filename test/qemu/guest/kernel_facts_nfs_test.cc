@@ -274,7 +274,6 @@ absl::StatusOr<struct statx> Fresh(const FileDescriptor &fd) {
   return BackingStatx(fd, "", kForce | AT_EMPTY_PATH, kMask);
 }
 
-// "<mtime> <ctime>" of a statx, to see whether a directory changed.
 // Sets the times of the server's own `path` back to a fixed old time. Linux
 // 6.12 has no multigrain timestamps (6.13 has), so the server stamps a change
 // with the time of the last clock tick: two changes within a tick leave
@@ -286,12 +285,12 @@ absl::Status AgeTheDirectory(std::string_view server_path) {
   constexpr time_t kOld = 1'000'000'000;
   struct timespec old[2] = {{.tv_sec = kOld, .tv_nsec = 0},
                             {.tv_sec = kOld, .tv_nsec = 0}};
-  ASSIGN_OR_RETURN(FileDescriptor dir,
-                   BackingOpenat(DirFd::Cwd(), server_path,
-                                 O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::Cwd(), server_path,
+                                                     O_RDONLY | O_DIRECTORY));
   return BackingFutimens(dir, old);
 }
 
+// "<mtime> <ctime>" of a statx, to see whether a directory changed.
 std::string Times(const struct statx &sx) {
   return absl::StrCat(sx.stx_mtime.tv_sec, ".", sx.stx_mtime.tv_nsec, " ",
                       sx.stx_ctime.tv_sec, ".", sx.stx_ctime.tv_nsec);
@@ -2282,41 +2281,68 @@ TEST_F(NfsFactsTest, WhichOpensGetPassthroughOnAnNfsFile) {
 // An inotify watch of a directory of the server, for the removal of a .nfs
 // name there: the event that the client's deferred REMOVE has been done,
 // which nothing else tells a program (no call of the client is a barrier).
+// The wait is on the state, the name's absence in the directory, which is
+// looked at after the watch exists; the events only wake it. A removal that
+// is done before the wait starts, or whose event an earlier wait read with
+// another's, leaves the name absent, so the wait does not depend on when the
+// removal came.
 class NfsRemovalWatch {
  public:
   static absl::StatusOr<NfsRemovalWatch> Of(std::string_view dir) {
     ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::inotify_init1(0));
     RETURN_IF_ERROR(syscalls::inotify_add_watch(fd, dir, IN_DELETE).status());
-    return NfsRemovalWatch(std::move(fd));
+    return NfsRemovalWatch(std::move(fd), std::string(dir));
   }
 
-  // Waits for the removal of the .nfs name `wanted`.
+  // Waits for the .nfs name `wanted` not to be in the directory.
   absl::Status WaitForRemoval(std::string_view wanted) {
-    LOG(INFO) << "waiting for the server to remove " << wanted;
-    std::array<char, kPage> buffer = {};
+    std::string path = absl::StrCat(dir_, "/", wanted);
     while (true) {
-      ASSIGN_OR_RETURN(size_t n,
-                       BackingRead(fd_, buffer.data(), buffer.size()));
-      std::span<const char> events = std::span<const char>(buffer).first(n);
-      for (size_t at = 0; at + sizeof(inotify_event) <= n;) {
-        std::span<const char> rest = events.subspan(at);
-        inotify_event event = Load<inotify_event>(rest);
-        std::span<const char> text =
-            rest.subspan(sizeof event).first(event.len);
-        std::string_view name(text.begin(), text.end());
-        name = name.substr(0, name.find('\0'));
-        if ((event.mask & IN_DELETE) != 0 && name == wanted) {
-          return absl::OkStatus();
-        }
-        at += sizeof event + event.len;
+      absl::StatusOr<struct statx> present =
+          BackingStatx(DirFd::Cwd(), path,
+                       AT_SYMLINK_NOFOLLOW | AT_STATX_FORCE_SYNC, STATX_TYPE);
+      if (!present.ok()) {
+        return StatusToErrno(present.status()) == ENOENT ? absl::OkStatus()
+                                                         : present.status();
       }
+      LOG(INFO) << "waiting for the server to remove " << wanted;
+      std::array<char, kPage> events = {};
+      // Wakes at an event of the directory; whose, the next look says.
+      RETURN_IF_ERROR(BackingRead(fd_, events.data(), events.size()).status());
     }
   }
 
  private:
-  explicit NfsRemovalWatch(FileDescriptor fd) : fd_(std::move(fd)) {}
+  NfsRemovalWatch(FileDescriptor fd, std::string dir)
+      : fd_(std::move(fd)), dir_(std::move(dir)) {}
   FileDescriptor fd_;
+  std::string dir_;
 };
+
+// The wait for a .nfs name's removal does not depend on the order of the
+// removal and the wait: a removal done before the watch exists, and one whose
+// event a wait for another name has read, are found at the wait, which does
+// not block.
+TEST_F(NfsFactsTest, TheWaitForARemovalFindsAnEarlierRemoval) {
+  std::string dir = absl::StrCat(ServerDir(), "/d");
+  ASSERT_THAT(Mkdir(dir), IsOk());
+  for (std::string_view name : {"a", "b"}) {
+    ASSERT_THAT(WriteFile(absl::StrCat(dir, "/", name), "x"), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(NfsRemovalWatch early, NfsRemovalWatch::Of(dir));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(dir, "/a"), 0),
+              IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(dir, "/b"), 0),
+              IsOk());
+  // The watch of a was made before its removal, and the wait for b reads the
+  // events of both: the wait for a must still return.
+  ASSERT_THAT(early.WaitForRemoval("b"), IsOk());
+  ASSERT_THAT(early.WaitForRemoval("a"), IsOk());
+  // A watch made after both removals has no event of them.
+  ASSERT_OK_AND_ASSIGN(NfsRemovalWatch late, NfsRemovalWatch::Of(dir));
+  ASSERT_THAT(late.WaitForRemoval("a"), IsOk());
+  ASSERT_THAT(late.WaitForRemoval("b"), IsOk());
+}
 
 // M10, the file after the server has let go: the program's passthrough open
 // is a user of the NFS file's dentry (the backing file was opened through
