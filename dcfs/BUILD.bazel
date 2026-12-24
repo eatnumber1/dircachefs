@@ -182,6 +182,12 @@ exports_files(
     visibility = ["//tools:__pkg__"],
 )
 
+# EXPERIMENT (klee-llvm22): the source the planted breaks are made from.
+exports_files(
+    ["fuse_wire.cc"],
+    visibility = ["//tools/klee_port/parser:__pkg__"],
+)
+
 qemu_cc_test(
     name = "lifetime_table_test",
     size = "small",
@@ -409,6 +415,7 @@ cc_library(
       "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
+      "//tools/klee_port/parser:__pkg__",
     ],
     # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every
     # dependent (style 1.6, russ 2026-10-10); dcfs/status.h refuses to build
@@ -1027,6 +1034,7 @@ cc_library(
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//tools/fuse_extract:__pkg__",
+      "//tools/klee_port/parser:__pkg__",
     ],
 )
 
@@ -1041,6 +1049,7 @@ cc_library(
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//tools/fuse_extract:__pkg__",
+      "//tools/klee_port/parser:__pkg__",
     ],
     deps = [
       ":span_of",

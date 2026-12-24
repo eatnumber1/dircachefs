@@ -1,0 +1,116 @@
+# EXPERIMENT (klee-llvm22): KLEE on the decoder, with lane 113's harnesses
+# (branch parser-proof-third-party, 415cc408e) and stubs.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//tools/klee_port:proof.bzl", "bitcode", "cut", "klee_run")
+
+cc_library(
+    name = "shim",
+    srcs = [
+        "shim.cc",
+        "@klee_src//:include",
+    ],
+    copts = ["-Iexternal/+http_archive+klee_src/include"],
+)
+
+cc_library(
+    name = "stubs",
+    srcs = [
+        "klee_stubs.cc",
+        "stubs.cc",
+    ],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+    ],
+)
+
+# (operation, lowest length, highest length)
+CASES = [
+    ("getattr", 0, 64),
+    ("getattr", 56, 56),
+    ("lookup", 0, 41),
+    ("lookup", 44, 44),
+    ("lookup", 48, 48),
+    ("lookup", 0, 48),
+    ("batch", 0, 88),
+]
+
+[
+    [
+        cc_library(
+            name = "harness_%s_%d_%d" % (op, lo, hi),
+            srcs = ["harness_%s.cc" % op],
+            local_defines = ["N_LO=%d" % lo, "N_HI=%d" % hi],
+            deps = [
+                ":shim",
+                "//dcfs:fuse_wire",
+                "//dcfs:linux_uapi_fuse",
+                "@llvm_libcxx_src//:c++_proof",
+            ],
+        ),
+        bitcode(
+            name = "%s_%d_%d_bc" % (op, lo, hi),
+            dep = ":harness_%s_%d_%d" % (op, lo, hi),
+            overrides = ":stubs",
+        ),
+        cut(
+            name = "%s_%d_%d_cut" % (op, lo, hi),
+            bc = ":%s_%d_%d_bc" % (op, lo, hi),
+        ),
+        klee_run(
+            name = "%s_%d_%d_klee" % (op, lo, hi),
+            cut_bc = ":%s_%d_%d_cut.bc" % (op, lo, hi),
+            max_time = 300,
+        ),
+    ]
+    for (op, lo, hi) in CASES
+]
+
+# Lane 113's two planted breaks, in a copy of dcfs/fuse_wire.cc made by sed
+# (the product's file is not changed): a refusal when getattr_in.dummy is 7,
+# and bit 40 of the handle lost when bit 41 is set.
+PLANTS = {
+    "a": "s/      GetattrRequest request;/      if (in.dummy == 7) return absl::InvalidArgumentError(\"planted\"); GetattrRequest request;/",
+    "b": "s/request.fh = in.fh;/request.fh = ((in.fh >> 41) \\& 1) ? (in.fh \\& ~(1ULL << 40)) : in.fh;/",
+}
+
+[
+    [
+        genrule(
+            name = "plant_%s_src" % k,
+            srcs = ["//dcfs:fuse_wire.cc"],
+            outs = ["plant_%s.cc" % k],
+            cmd = "sed -e '%s' $(location //dcfs:fuse_wire.cc) > $@" % v,
+        ),
+        cc_library(
+            name = "plant_%s" % k,
+            srcs = [
+                "klee_stubs.cc",
+                "stubs.cc",
+                ":plant_%s.cc" % k,
+            ],
+            features = ["-layering_check"],
+            deps = [
+                "//dcfs:fuse_wire",
+                "//dcfs:status",
+                "@absl//absl/status",
+                "@absl//absl/strings",
+            ],
+        ),
+        bitcode(
+            name = "getattr_56_56_plant_%s_bc" % k,
+            dep = ":harness_getattr_56_56",
+            overrides = ":plant_%s" % k,
+        ),
+        cut(
+            name = "getattr_56_56_plant_%s_cut" % k,
+            bc = ":getattr_56_56_plant_%s_bc" % k,
+        ),
+        klee_run(
+            name = "getattr_56_56_plant_%s_klee" % k,
+            cut_bc = ":getattr_56_56_plant_%s_cut.bc" % k,
+        ),
+    ]
+    for k, v in PLANTS.items()
+]

@@ -167,6 +167,26 @@ cmake(
     out_static_libs = ["libz3.a"],
 )
 
+cc_binary(
+    name = "ir_tool",
+    srcs = [
+        "ir_lists.h",
+        "ir_tool.cc",
+    ],
+    deps = [
+        ":bitwriter",
+        ":core",
+        ":ipo",
+        ":irreader",
+        ":passes",
+        ":support",
+        ":transformutils",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+    ],
+)
+
 cc_library(
     name = "klee_main",
     srcs = ["@klee_src//:tools_klee"],
@@ -194,33 +214,35 @@ cc_binary(
 _RT_FLAGS = "-O2 -DNDEBUG -D_FORTIFY_SOURCE=0 -Xclang -disable-O0-optnone -Iexternal/+http_archive+klee_src/include"
 
 _RT = {
-    "Intrinsic": ["dso_handle.c", "klee_choose.c", "klee_div_zero_check.c", "klee_int.c", "klee_is_replay.c", "klee_overshift_check.c", "klee_range.c"],
-    "Freestanding": ["fortify-fs.c", "memcmp_bcmp.c", "memcpy.c", "memmove.c", "memset.c"],
+    "Intrinsic": ("Intrinsic", ["dso_handle.c", "klee_choose.c", "klee_div_zero_check.c", "klee_int.c", "klee_is_replay.c", "klee_overshift_check.c", "klee_range.c"]),
+    "Freestanding": ("Freestanding", ["fortify-fs.c", "memcmp_bcmp.c", "memcpy.c", "memmove.c", "memset.c"]),
+    "KLEELibc": ("klee-libc", ["__cxa_atexit.c", "abort.c", "atexit.c", "atoi.c", "calloc.c", "fortify-klibc.c", "htonl.c", "memchr.c", "mempcpy.c", "putchar.c", "stpcpy.c", "strcat.c", "strchr.c", "strcmp.c", "strcoll.c", "strcpy.c", "strlen.c", "strncmp.c", "strncpy.c", "strrchr.c", "strtol.c", "strtoul.c", "tolower.c", "toupper.c", "errno.c"]),
 }
 
 [
     genrule(
         name = "rt_%s_%s" % (lib.lower(), src[:-2]),
         srcs = [
-            "@klee_src//:runtime/%s/%s" % (lib, src),
+            "@klee_src//:runtime/%s/%s" % (dir, src),
             "@klee_src//:include",
         ],
         outs = ["rt/%s_%s.bc" % (lib, src[:-2])],
-        cmd = "$(CC) -c -emit-llvm -std=gnu89 " + _RT_FLAGS + " $(location @klee_src//:runtime/%s/%s) -o $@" % (lib, src),
+        cmd = "$(CC) -c -emit-llvm -std=gnu89 -D__NO_INLINE__ " + _RT_FLAGS + " $(location @klee_src//:runtime/%s/%s) -o $@" % (dir, src),
         toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
     )
-    for lib, srcs in _RT.items()
-    for src in srcs
+    for lib, entry in _RT.items()
+    for dir in [entry[0]]
+    for src in entry[1]
 ]
 
 [
     genrule(
         name = "rt_" + lib.lower(),
-        srcs = [":rt_%s_%s" % (lib.lower(), s[:-2]) for s in srcs] + ["@dcfs_llvm//:bin/llvm-ar", "@dcfs_llvm//:lib"],
+        srcs = [":rt_%s_%s" % (lib.lower(), s[:-2]) for s in entry[1]] + ["@dcfs_llvm//:bin/llvm-ar", "@dcfs_llvm//:lib"],
         outs = ["rt/libkleeRuntime%s64_Release.bca" % lib],
-        cmd = "$(location @dcfs_llvm//:bin/llvm-ar) rcs $@ " + " ".join(["$(location :rt_%s_%s)" % (lib.lower(), s[:-2]) for s in srcs]),
+        cmd = "$(location @dcfs_llvm//:bin/llvm-ar) rcs $@ " + " ".join(["$(location :rt_%s_%s)" % (lib.lower(), s[:-2]) for s in entry[1]]),
     )
-    for lib, srcs in _RT.items()
+    for lib, entry in _RT.items()
 ]
 
 genrule(

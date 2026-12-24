@@ -1,0 +1,38 @@
+# EXPERIMENT (klee-llvm22): what KLEE 3.3 does with IR that LLVM 19 to 22
+# made new. Each probe is a main that reaches the bad branch only if KLEE got
+# the answer wrong; the log says what KLEE did.
+load("//tools/klee_port:proof.bzl", "klee_run")
+
+PROBES = [
+    "lifetime_one_arg",
+    "masked_load",
+    "nuw_wrap",
+    "ptrtoaddr_const",
+    "ptrtoaddr_inst",
+    "ucmp",
+]
+
+[
+    [
+        genrule(
+            name = "%s_bc" % p,
+            srcs = ["%s.ll" % p],
+            outs = ["%s.bc" % p],
+            cmd = "$(location @dcfs_llvm//:bin/llvm-as) -o $@ $(location %s.ll)" % p,
+            tools = [
+                "@dcfs_llvm//:bin/llvm-as",
+                "@dcfs_llvm//:lib",
+            ],
+        ),
+        klee_run(
+            name = "%s_none" % p,
+            cut_bc = ":%s.bc" % p,
+        ),
+        klee_run(
+            name = "%s_concrete" % p,
+            cut_bc = ":%s.bc" % p,
+            external = "concrete",
+        ),
+    ]
+    for p in PROBES
+]
