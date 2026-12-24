@@ -984,22 +984,26 @@ struct DirtyBounds {
 void NoteDirtyAges(Context &ctx);
 // The rows as old at `now` as the kernel's writeback waits for their kind.
 DirtyBounds OldEnough(const Context &ctx, absl::Time now);
-enum class DirtyKind {
-  kChangedDirectory,  // since its create
-  kDirectory,
-  kOther,
-};
-struct DirtyObject {
+// schema.sql's dirty.reason.
+enum class DirtyReason : int8_t { kMutation, kAtime, kStore };
+struct DirtyRow {
   InodeId id = 0;
   uint32_t mode = 0;  // 0: the row outlived its inode.
   DirtyNeeds needs = DirtyNeeds::kChanged;
+  uint64_t seq = 0;
+  DirtyReason reason = DirtyReason::kMutation;
+  // NextDirtyCovered alone says so: a new object not changed since its create,
+  // whose directory has had no row at some moment since the clock said `at`,
+  // before which it was made. That one's fsync brought it with it (formal/
+  // writeback.tla, SweepsCreated, BornWithName).
+  bool covered = false;
 };
-// The first object past `after` with a row that is `old` enough and has not
-// failed; nullopt if there is none.
-absl::StatusOr<std::optional<DirtyObject>> NextDirty(Context &ctx,
-                                                     DirtyKind kind,
-                                                     InodeId after,
-                                                     const DirtyBounds &old);
+// The first `most` rows past `after`.
+absl::StatusOr<std::vector<DirtyRow>> NextDirty(Context &ctx, InodeId after,
+                                                int most);
+absl::StatusOr<std::vector<DirtyRow>> NextDirtyCovered(Context &ctx,
+                                                       InodeId after, int most,
+                                                       uint64_t at);
 // Whether the cache knows a directory that holds `id`, and the oldest
 // mutation's row of those that it knows (DirtySince).
 struct Holders {
@@ -1007,11 +1011,10 @@ struct Holders {
   uint64_t dirty_since = 0;
 };
 absl::StatusOr<Holders> HoldersOf(Context &ctx, InodeId id);
-// The seq of directory `id`'s mutation row, and the oldest of any directory's;
-// 0: none. A row keeps the seq it was made with until it goes, so that every
-// name the directory had when the table's clock said less is durable.
+// The seq of directory `id`'s mutation row; 0: none. A row keeps the seq it was
+// made with until it goes, so that every name the directory had when the
+// table's clock said less is durable.
 absl::StatusOr<uint64_t> DirtySince(Context &ctx, InodeId id);
-absl::StatusOr<uint64_t> OldestDirtyDirectory(Context &ctx);
 // Taken as a point begins, and just before an object's fsync.
 struct ObjectSnapshot {
   FillSnapshot fills;
@@ -1022,12 +1025,7 @@ ObjectSnapshot BeginObjectSync(const Context &ctx);
 // unless a mutation of it began or ended since (CanFill). Whether it did.
 absl::StatusOr<bool> ClearSynced(Context &ctx, const ObjectSnapshot &before,
                                  InodeId id);
-// The first `limit` new objects past `after`, not changed since their create,
-// that were made before `before`, and whose directory has had no row at some
-// moment since: its fsync brought them with it (formal/writeback.tla,
-// SweepsCreated, BornWithName). ClearCovered removes their rows.
-absl::StatusOr<std::vector<InodeId>> ListCoveredNew(
-    Context &ctx, InodeId after, const ObjectSnapshot &before, int64_t limit);
+// Removes the rows of new objects found covered (DirtyRow).
 absl::Status ClearCovered(Context &ctx, std::span<const InodeId> ids);
 // An fsync of the file `id`, dcfs's or a program's, was told that its data
 // could not be written: its row, made now if there is none, stays until

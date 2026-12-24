@@ -573,28 +573,30 @@ inline constexpr std::string_view kSqlMarkSyncFailed =
     "VALUES (?, 'mutation', ?, 3) "
     "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 3";
 
-// NextDirty: the first dirty row past an inode that is old enough (an access
-// time's by a bound of its own) and that an fsync may clear, of a directory, of
-// one changed since its create, or of anything else; a row whose inode is gone
-// has a mode of 0.
-inline constexpr auto kSqlNextDirtyText = FixedString(
-    "SELECT d.inode, COALESCE(i.mode, 0), d.needs FROM dirty AS d "
-    "LEFT JOIN inodes AS i ON i.id = d.inode "
-    "WHERE d.inode > ?1 AND d.needs < 3 AND d.seq <= "
-    "CASE d.reason WHEN 'atime' THEN ?3 ELSE ?2 END "
-    "AND (COALESCE(i.mode, 0) & 61440 = 16384) = ");
-inline constexpr auto kSqlNextChangedDirectoryText =
-    kSqlNextDirtyText +
-    FixedString("1 AND d.needs > 0 ORDER BY d.inode LIMIT 1");
-inline constexpr std::string_view kSqlNextChangedDirectory =
-    kSqlNextChangedDirectoryText;
-inline constexpr auto kSqlNextDirtyDirectoryText =
-    kSqlNextDirtyText + FixedString("1 ORDER BY d.inode LIMIT 1");
-inline constexpr std::string_view kSqlNextDirtyDirectory =
-    kSqlNextDirtyDirectoryText;
-inline constexpr auto kSqlNextDirtyOtherText =
-    kSqlNextDirtyText + FixedString("0 ORDER BY d.inode LIMIT 1");
-inline constexpr std::string_view kSqlNextDirtyOther = kSqlNextDirtyOtherText;
+// NextDirty: the first dirty rows past an inode; one whose inode is gone has a
+// mode of 0. (No condition on the rows: a sync point looks at each, so that a
+// long run of rows it has nothing to do for holds up no request.)
+inline constexpr auto kSqlDirtyRowColumns = FixedString(
+    "SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, "
+    "CASE d.reason WHEN 'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END, ");
+inline constexpr auto kSqlDirtyRowsPast = FixedString(
+    "FROM dirty AS d LEFT JOIN inodes AS i ON i.id = d.inode "
+    "WHERE d.inode > ?1 ORDER BY d.inode LIMIT ?2");
+inline constexpr auto kSqlNextDirtyText =
+    kSqlDirtyRowColumns + FixedString("0 ") + kSqlDirtyRowsPast;
+inline constexpr std::string_view kSqlNextDirty = kSqlNextDirtyText;
+// NextDirtyCovered: the same, and whether each is a new object's, as it was
+// made at ?3 of the table's clock, in a directory with no row that old.
+inline constexpr auto kSqlNextDirtyCoveredText =
+    kSqlDirtyRowColumns +
+    FixedString(
+        "d.needs = 0 AND d.seq <= ?3 AND EXISTS (SELECT 1 FROM dentries AS n "
+        "WHERE n.inode = d.inode AND n.state = 'present' AND NOT EXISTS "
+        "(SELECT 1 FROM dirty AS h WHERE h.inode = n.parent "
+        "AND h.reason = 'mutation' AND h.seq <= ?3)) ") +
+    kSqlDirtyRowsPast;
+inline constexpr std::string_view kSqlNextDirtyCovered =
+    kSqlNextDirtyCoveredText;
 
 // HoldersOf: whether the cache knows a directory that holds the object, and the
 // oldest row of those (0: none has one). A row an access time alone made
@@ -605,27 +607,14 @@ inline constexpr std::string_view kSqlHolders =
     "(SELECT COALESCE(MIN(d.seq), 0) FROM dentries AS n JOIN dirty AS d "
     "ON d.inode = n.parent AND d.reason = 'mutation' "
     "WHERE n.inode = ?1 AND n.state = 'present')";
-// DirtySince, of one directory and of all.
+// DirtySince.
 inline constexpr std::string_view kSqlDirtySince =
     "SELECT COALESCE(MIN(seq), 0) FROM dirty "
     "WHERE inode = ? AND reason = 'mutation'";
-inline constexpr std::string_view kSqlOldestDirtyDirectory =
-    "SELECT COALESCE(MIN(d.seq), 0) FROM dirty AS d JOIN inodes AS i "
-    "ON i.id = d.inode WHERE d.reason = 'mutation' AND "
-    "i.mode & 61440 = 16384";
 
 // ClearSynced: the object's own row.
 inline constexpr std::string_view kSqlClearSynced =
     "DELETE FROM dirty WHERE inode = ? AND needs < 3";
-// ListCoveredNew: new objects past an inode, as they were made at ?2 of the
-// table's clock, in a directory with no row that old.
-inline constexpr std::string_view kSqlCoveredNew =
-    "SELECT d.inode FROM dirty AS d WHERE d.inode > ?1 AND d.needs = 0 "
-    "AND d.seq <= ?2 AND EXISTS (SELECT 1 FROM dentries AS n "
-    "WHERE n.inode = d.inode AND n.state = 'present' AND NOT EXISTS "
-    "(SELECT 1 FROM dirty AS h WHERE h.inode = n.parent "
-    "AND h.reason = 'mutation' AND h.seq <= ?2)) "
-    "ORDER BY d.inode LIMIT ?3";
 
 // RecountDirty: the oldest row that a sync point can clear, a mutation's and
 // an access time's (0: none).
@@ -919,14 +908,11 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlMarkWrittenFailed,
     kSqlMarkHeldFailed,
     kSqlMarkSyncFailed,
-    kSqlNextChangedDirectory,
-    kSqlNextDirtyDirectory,
-    kSqlNextDirtyOther,
+    kSqlNextDirty,
+    kSqlNextDirtyCovered,
     kSqlHolders,
     kSqlDirtySince,
-    kSqlOldestDirtyDirectory,
     kSqlClearSynced,
-    kSqlCoveredNew,
     kSqlOldestDirty,
     kSqlCarryDirty,
     kSqlUncarryDirty,

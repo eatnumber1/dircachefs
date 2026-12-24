@@ -2152,13 +2152,45 @@ namespace {
 // The oldest rows a sync point can clear, for Context::dirty's any, atime and
 // their seqs (in the caller's transaction, if any: assign them only once it
 // committed, so that a rollback cannot leave them false over rows that came
-// back). Not a failed row: none clears it, so it would wake a sync point for
-// ever (row F3020 for the files kept for a dead connection, which are such).
+// back). Not a failed row, nor a file's kept for a dead connection: none clears
+// it, so it would wake a sync point for ever (row F3020; formal/dcfs_sync.tla,
+// DrivesWhileKept).
 struct OldestDirty {
   uint64_t mutation = 0;
   uint64_t atime = 0;
 };
+// `row`, if it may drive a point, counted in.
+void CountIn(const Context &ctx, const DirtyRow &row, OldestDirty &oldest) {
+  if (row.needs == DirtyNeeds::kFailed || ctx.dead_held.contains(row.id)) {
+    return;
+  }
+  auto older = [](uint64_t a, uint64_t b) {
+    return a == 0 ? b : std::min(a, b);
+  };
+  switch (row.reason) {
+    case DirtyReason::kMutation:
+      oldest.mutation = older(oldest.mutation, row.seq);
+      break;
+    case DirtyReason::kAtime:
+      oldest.atime = older(oldest.atime, row.seq);
+      break;
+    case DirtyReason::kStore:
+      break;
+  }
+}
+// With files kept for a dead connection, which only memory knows.
+absl::StatusOr<OldestDirty> FindOldestNotKept(Context &ctx) {
+  constexpr int kRowsAtOnce = 256;
+  OldestDirty oldest;
+  ASSIGN_OR_RETURN(std::vector<DirtyRow> rows, NextDirty(ctx, 0, kRowsAtOnce));
+  while (!rows.empty()) {
+    for (const DirtyRow &row : rows) CountIn(ctx, row, oldest);
+    ASSIGN_OR_RETURN(rows, NextDirty(ctx, rows.back().id, kRowsAtOnce));
+  }
+  return oldest;
+}
 absl::StatusOr<OldestDirty> FindOldestDirty(Context &ctx) {
+  if (!ctx.dead_held.empty()) return FindOldestNotKept(ctx);
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlOldestDirty));
   OldestDirty oldest;
   RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
@@ -2188,36 +2220,36 @@ absl::Status RecountDirty(Context &ctx) {
 
 namespace {
 
-std::string_view NextDirtySql(DirtyKind kind) {
-  switch (kind) {
-    case DirtyKind::kChangedDirectory:
-      return kSqlNextChangedDirectory;
-    case DirtyKind::kDirectory:
-      return kSqlNextDirtyDirectory;
-    case DirtyKind::kOther:
-      return kSqlNextDirtyOther;
-  }
+absl::StatusOr<std::vector<DirtyRow>> ReadDirtyRows(Statement &stmt) {
+  std::vector<DirtyRow> rows;
+  RETURN_IF_ERROR(stmt.ForEachRow([&](Statement &row) {
+    rows.push_back({
+        .id = row.Column<int64_t>(0),
+        .mode = static_cast<uint32_t>(row.Column<int64_t>(1)),
+        .needs = static_cast<DirtyNeeds>(row.Column<int64_t>(2)),
+        .seq = static_cast<uint64_t>(row.Column<int64_t>(3)),
+        .reason = static_cast<DirtyReason>(row.Column<int64_t>(4)),
+        .covered = row.Column<int64_t>(5) != 0,
+    });
+    return absl::OkStatus();
+  }));
+  return rows;
 }
 
 }  // namespace
 
-absl::StatusOr<std::optional<DirtyObject>> NextDirty(Context &ctx,
-                                                     DirtyKind kind,
-                                                     InodeId after,
-                                                     const DirtyBounds &old) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, NextDirtySql(kind), after,
-                                           static_cast<int64_t>(old.mutation),
-                                           static_cast<int64_t>(old.atime)));
-  DirtyObject next;
-  ASSIGN_OR_RETURN(
-      bool found, ReadOne(*stmt, [&](Statement &row) -> absl::Status {
-        next.id = row.Column<int64_t>(0);
-        next.mode = static_cast<uint32_t>(row.Column<int64_t>(1));
-        next.needs = static_cast<DirtyNeeds>(row.Column<int64_t>(2));
-        return absl::OkStatus();
-      }));
-  if (!found) return std::nullopt;
-  return next;
+absl::StatusOr<std::vector<DirtyRow>> NextDirty(Context &ctx, InodeId after,
+                                                int most) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlNextDirty, after, most));
+  return ReadDirtyRows(*stmt);
+}
+
+absl::StatusOr<std::vector<DirtyRow>> NextDirtyCovered(Context &ctx,
+                                                       InodeId after, int most,
+                                                       uint64_t at) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlNextDirtyCovered, after,
+                                           most, static_cast<int64_t>(at)));
+  return ReadDirtyRows(*stmt);
 }
 
 absl::StatusOr<Holders> HoldersOf(Context &ctx, InodeId id) {
@@ -2241,19 +2273,6 @@ absl::StatusOr<bool> ClearSynced(Context &ctx, const ObjectSnapshot &before,
   if (!CanFill(ctx, before.fills, id)) return false;
   RETURN_IF_ERROR(ClearCovered(ctx, std::span(&id, 1)));
   return true;
-}
-
-absl::StatusOr<std::vector<InodeId>> ListCoveredNew(
-    Context &ctx, InodeId after, const ObjectSnapshot &before, int64_t limit) {
-  ASSIGN_OR_RETURN(Statement * stmt,
-                   Query(ctx, kSqlCoveredNew, after,
-                         static_cast<int64_t>(before.seq), limit));
-  std::vector<InodeId> ids;
-  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
-    ids.push_back(row.Column<int64_t>(0));
-    return absl::OkStatus();
-  }));
-  return ids;
 }
 
 absl::Status ClearCovered(Context &ctx, std::span<const InodeId> ids) {
@@ -2402,11 +2421,6 @@ absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql,
 
 absl::StatusOr<uint64_t> DirtySince(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(int64_t seq, ReadAggregate(ctx, kSqlDirtySince, id));
-  return static_cast<uint64_t>(seq);
-}
-
-absl::StatusOr<uint64_t> OldestDirtyDirectory(Context &ctx) {
-  ASSIGN_OR_RETURN(int64_t seq, ReadAggregate(ctx, kSqlOldestDirtyDirectory));
   return static_cast<uint64_t>(seq);
 }
 

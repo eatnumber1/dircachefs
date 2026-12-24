@@ -615,10 +615,15 @@ absl::Status InvariantChecker::SeeHeldChanges(
 }
 
 // dirty-set: Context::dirty.any false means the table has no mutation's row
-// but failed ones, and Context::dirty.atime false that it has no access
-// time's row. (An unseen store's row has no flag: it drives nothing.)
+// but failed ones and those of the files kept for a dead connection (row
+// F3020), and Context::dirty.atime false that it has no access time's row. (An
+// unseen store's row has no flag: it drives nothing.)
 absl::Status InvariantChecker::DirtyFlagsHold(const Context &ctx) const {
-  if (!ctx.dirty.any && dirty_counts_[0] > 0) {
+  int64_t kept = absl::c_count_if(SortedKeys(ctx.dead_held), [&](int64_t id) {
+    auto row = dirty_rows_.find(id);
+    return row != dirty_rows_.end() && row->second == 0;
+  });
+  if (!ctx.dirty.any && dirty_counts_[0] > kept) {
     return Violation(kDirtySet, "Context::dirty.",
                      "any is false but the dirty table has rows");
   }

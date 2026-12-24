@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
@@ -37,51 +38,66 @@ class SyncPoint {
   const absl::Status &object_failure() const { return object_failure_; }
 
  private:
-  // The parts of a point, in order. A new directory needs its own fsync only
-  // if dcfs does not know the one that holds it.
-  enum class Part {
-    kStart,
-    kChangedDirectories,
-    kNewObjects,
-    kNewDirectories,
-    kOthers,
-  };
+  // The parts of a point, in order, each a walk of the dirty table: the
+  // directories changed since their create; the new objects those cover, and
+  // the new directories none does; the rest.
+  enum class Part { kStart, kChangedDirectories, kNewObjects, kOthers };
   enum class Looked { kNothingLeft, kPassedOne, kSynced };
 
-  // Looks at the next row, or goes on to the next part.
-  absl::StatusOr<Looked> Look(Context &ctx);
-  absl::StatusOr<Looked> LookFor(Context &ctx, DirtyKind kind);
-  void GoOnTo(Part part);
-  // Which object to sync next for the sake of `object`: itself, or a directory
+  // Whether there is more after this step's share.
+  absl::StatusOr<bool> LookOn(Context &ctx);
+  // Looks at the next `most` rows, up to one it syncs, or goes on to the next
+  // part.
+  absl::StatusOr<Looked> Look(Context &ctx, int most);
+  absl::StatusOr<Looked> LookAt(Context &ctx, const DirtyRow &row);
+  absl::StatusOr<Looked> LookAtDirectory(Context &ctx, const DirtyRow &row);
+  absl::StatusOr<Looked> LookAtOther(Context &ctx, const DirtyRow &row);
+  Looked GoOn();
+  // `row` is done with, and the walk goes past it.
+  Looked Pass(const DirtyRow &row);
+
+  // Whether `row` may go with no more than an fsync, and is old enough for
+  // this point.
+  bool Due(const DirtyRow &row) const;
+  // Whether `row` was there when the point began, of a change that may have
+  // been of a name.
+  bool OldChange(const DirtyRow &row) const;
+  // Which directory to sync next for the sake of `directory`: itself, or one
   // above it whose turn comes first; nullopt if it has to wait.
-  absl::StatusOr<std::optional<DirtyObject>> Turn(Context &ctx,
-                                                  const DirtyObject &object);
-  absl::StatusOr<std::optional<DirtyObject>> TopDirty(
-      Context &ctx, const DirtyObject &directory);
+  absl::StatusOr<std::optional<DirtyRow>> TopDirty(Context &ctx,
+                                                   const DirtyRow &directory);
+  absl::StatusOr<InodeId> Above(Context &ctx, InodeId directory);
   // Whether every name that `id` has in directories whose oldest row is of
   // `dirty_since` (0: none has one) is durable.
   bool NameDurable(const Context &ctx, InodeId id, uint64_t dirty_since) const;
-  absl::Status Sync(Context &ctx, const DirtyObject &object);
-  absl::Status FsyncAndClear(Context &ctx, const DirtyObject &object);
+  absl::StatusOr<bool> FileNameDurable(Context &ctx, InodeId id) const;
+
+  // One object's part: whether its row went.
+  absl::StatusOr<bool> Sync(Context &ctx, const DirtyRow &object);
+  absl::StatusOr<bool> FsyncAndClear(Context &ctx, const DirtyRow &object);
   // The point goes on past what failed for one object.
   void NoteFailure(InodeId id, absl::Status failed);
-  // Clears the rows of the next new objects, if any.
-  absl::StatusOr<Looked> ClearNewObjects(Context &ctx);
+  // Clears the rows of `covered_`.
+  absl::Status ClearNewObjects(Context &ctx);
 
   DirtyBounds old_;
   Part part_ = Part::kStart;
-  // The last object of the part looked at.
+  // The last row of the walk looked at.
   InodeId after_ = 0;
   // As the point began. A directory whose row is younger had none then, or has
   // been synced since: the names it had are durable, whatever has come into it
   // after them. Nothing else is remembered of the directories synced.
   ObjectSnapshot began_ = {};
-  // The directories tried. One tried that still has its old row has failed, and
-  // is not tried again for each object below it.
-  absl::flat_hash_set<InodeId> tried_;
-  // OldestDirtyDirectory, once asked. It only gets younger.
-  uint64_t directories_dirty_since_ = 0;
-  bool asked_directories_ = false;
+  // The directories tried in vain: not tried again for each object below them.
+  absl::flat_hash_set<InodeId> failed_;
+  // Whether a new object was seen, and a directory whose old change is not
+  // durable.
+  bool new_objects_ = false;
+  bool directory_left_ = false;
+  // This step's: the new objects found covered, and whether it had to ask the
+  // backing filesystem for a name.
+  std::vector<InodeId> covered_;
+  bool asked_backing_ = false;
   int64_t cleared_ = 0;
   absl::Status object_failure_ = absl::OkStatus();
 };

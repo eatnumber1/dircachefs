@@ -627,6 +627,7 @@ bool FailsWith(int err) {
 // The failure asked for an openat(2) of `path` with `flags`, taken: 0 if none.
 int TakeReopenFailure(std::string_view path, int flags) {
   if (path == ".") return std::exchange(RootOpenFailure(), 0);
+  if (!OpenatFailsOf().empty() && path == OpenatFailsOf()) return EIO;
   if (!absl::StartsWith(path, "/proc/self/fd/")) return 0;
   if ((flags & O_PATH) != 0) return std::exchange(PathReopenFailure(), 0);
   return std::exchange((flags & O_ACCMODE) == O_RDONLY ? ReadReopenFailure()
@@ -1195,10 +1196,6 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
   if (dcfs::FailsWith(dcfs::TakeReopenFailure(path, flags))) return -1;
   if (dcfs::OnProcfs(dirfd)) {
     return __real_openat64(dirfd, path, flags, mode);
-  }
-  if (!dcfs::OpenatFailsOf().empty() && path == dcfs::OpenatFailsOf()) {
-    errno = EIO;
-    return -1;
   }
   [[gnu::section("dcfs_wrappers"),
     gnu::used]] static constinit dcfs::WrapperCalls
@@ -10362,46 +10359,41 @@ TEST_F(ClockTest, PeriodicSyncPointFollowsTheInjectedClock) {
   EXPECT_EQ(attr.st.st_size, 5);
 }
 
-// A sync point reads none of the dirty set's rows before its syncfs
-// (docs/rules/design/bounded-memory.md): what it may clear afterwards is
-// told by one number (the dirty table's clock at BeginSync), so a backing
-// that cannot be synced, whose dirty set grows at every sync point, costs
-// each attempt the same (row F150). Two failing sync points with 100 and
-// with 1000 dirty rows make the same SQLite steps. The rows are marks
-// alone (MarkDirty: a row may outlive its inode), and the line the first
-// failure logs (with its count) comes before both, a minute apart.
-TEST_F(ClockTest, AFailedSyncPointCostsTheSameWhateverTheDirtySetsSize) {
+// A sync point holds none of the dirty set in memory (docs/rules/design/
+// bounded-memory.md), and reads a bounded part of it at each step, between two
+// requests, on a backing that cannot be synced too, whose dirty set grows at
+// every sync point (row F150): the dearest step of a point over twice as many
+// rows makes the same SQLite steps. The rows are marks alone (MarkDirty: a row
+// may outlive its inode), and the line the first failure logs (with its count)
+// comes before both, a minute apart.
+TEST_F(ClockTest, AStepOfAFailingPointCostsTheSameWhateverTheDirtySetsSize) {
   Start();
   // Ids no inode has: past any this test's few files get.
   constexpr int64_t kFirst = int64_t{1} << 30;
-  constexpr int64_t kFew = 100;
-  constexpr int64_t kMany = 1000;
-  auto mark = [this](int64_t from, int64_t to) {
-    std::vector<InodeId> ids;
-    for (int64_t id = from; id < to; ++id) ids.push_back(id);
-    ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
-  };
-  mark(kRootInode, kRootInode + 1);
-  mark(kFirst, kFirst + kFew);
+  constexpr int64_t kMany = 600;  // Chosen: more than one step reads.
+  ASSERT_THAT(MarkDirty(ctx_, std::vector<InodeId>{kRootInode}), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat source,
                        BackingFstatat(DirFd::Cwd(), source_));
   FsyncFailsFor() = source.st_ino;
   clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   Tick();  // The first failure, logged.
-  ASSERT_THAT(Dirty(), testing::SizeIs(testing::Ge(kFew)));
-
-  auto failed_sync_steps = [this] {
+  EndSyncPoint();
+  std::vector<int64_t> dearest;
+  for (int64_t rows : {kMany, 2 * kMany}) {
+    std::vector<InodeId> ids(static_cast<size_t>(rows));
+    absl::c_iota(ids, kFirst);
+    ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
     clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
-    counter_.Reset();
-    Tick();
-    return counter_.counts().steps;
-  };
-  failed_sync_steps();  // The attributes the first Tick read.
-  int64_t with_few = failed_sync_steps();
-  mark(kFirst + kFew, kFirst + kMany);
-  int64_t with_many = failed_sync_steps();
+    int64_t most = 0;
+    for (bool more = true; more;) {
+      counter_.Reset();
+      more = fs_->RunDueSyncPoint();
+      most = std::max(most, counter_.counts().steps);
+    }
+    dearest.push_back(most);
+  }
   FsyncFailsFor() = 0;
-  EXPECT_EQ(with_many, with_few);
+  EXPECT_EQ(dearest[0], dearest[1]);
 }
 
 // The periodic sync point that a mutation's dirty row drives also makes the
@@ -29930,6 +29922,67 @@ TEST_F(SyncPointTest, ANewObjectOfAnUnknownDirectoryIsSyncedItself) {
   Watch();
   SyncAll();
   EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode, d));
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// The names of such a file are found durable by asking for every directory. The
+// answer holds for no file that changed its name during the point.
+TEST_F(SyncPointTest, AFileMovedDuringThePointWaitsWhateverWasAskedBefore) {
+  MakeOldFile();
+  MakeOldFileAt(Path("g"));
+  Start();
+  InodeId f = Look("f");
+  InodeId g = Look("g");
+  // A point takes them in this order.
+  InodeId unnamed = std::min(f, g);
+  InodeId moved = std::max(f, g);
+  std::string_view name = moved == f ? "f" : "g";
+  InodeId d = MadeDir("d");
+  SyncAll();
+  ASSERT_EQ(Chmod(f, 0600).error, 0);
+  ASSERT_EQ(Chmod(g, 0600).error, 0);
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE dentries SET state = 'unknown', "
+                                    "inode = NULL WHERE inode = ",
+                                    unnamed)),
+              IsOk());
+  Watch();
+  SyncPoint point = PointOfAll();
+  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  ASSERT_THAT(TakeSynced(), ElementsAre(unnamed));
+  // A rename whose new name the cache cannot record.
+  for (std::string_view change : {"INSERT", "UPDATE"}) {
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "CREATE TEMP TRIGGER no_name_", change, " BEFORE ", change,
+                    " ON dentries WHEN NEW.state = 'present' BEGIN "
+                    "SELECT RAISE(ABORT, 'refused'); END")),
+                IsOk());
+  }
+  ASSERT_EQ(Rename(kRootInode, name, d, name).error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_name_INSERT"), IsOk());
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_name_UPDATE"), IsOk());
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  EXPECT_THAT(Dirty(), UnorderedElementsAre(kRootInode, d, moved));
+}
+
+// Requests wait for a step, so one looks at a bounded number of rows, those
+// that have to wait too, and clears no more.
+TEST_F(SyncPointTest, AStepLooksAtABoundedNumberOfRows) {
+  Start();
+  constexpr int kMany = 300;  // chosen: more than one step's share
+  std::vector<InodeId> made;
+  made.reserve(kMany);
+  for (int i = 0; i < kMany; ++i) {
+    made.push_back(MadeDir(absl::StrCat("d", i)));
+  }
+  Watch();
+  SyncPoint point = PointOfAll();
+  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  ASSERT_THAT(TakeSynced(), ElementsAre(kRootInode));
+  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  EXPECT_THAT(Dirty(), Not(IsEmpty()));
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(TakeSynced(), IsEmpty());
   EXPECT_THAT(Dirty(), IsEmpty());
 }
 
