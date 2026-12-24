@@ -417,7 +417,7 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
   return choice;
 }
 
-absl::Status DirCacheFS::Destroy() {
+void DirCacheFS::Destroy() {
   // Files still open (SIGTERM, a lazy unmount). The kernel sends no more
   // requests, and passthrough reads and writes go on without the daemon, so
   // each file a program has open keeps its attributes unknown and its
@@ -454,7 +454,6 @@ absl::Status DirCacheFS::Destroy() {
   EndHoldsNothingCanStoreTo();
   ForgetEveryRecord();
   KeepHolds();
-  open_files_held_.clear();
   // unmarked_holds_ stays: a hold whose held_inodes row was never written
   // (KeepHolds tried it again) keeps FinishRun from recording the stop
   // clean.
@@ -462,12 +461,13 @@ absl::Status DirCacheFS::Destroy() {
   // file or record yet (dir_cache_fs.h, lookups_).
   StepLifetime(lookups_, DaemonLifetimes::Destroyed{});
   EraseInOrder(pins_);
-  placeholders_.clear();
-  bad_time_warned_.clear();
   written_.Clear();
   // The lifetime model's Destroy (formal/lifetime.tla).
+  // The sets this object keeps for the running mount (open_files_held_,
+  // placeholders_, bad_time_warned_) go with it: DESTROY is the last request
+  // (nothing between it and the destructor reads them: CheckDestroyed reads
+  // only Bookkeeping).
   ctx_.events->Destroyed(ctx_);
-  return absl::OkStatus();
 }
 
 void DirCacheFS::EndPassthrough() {

@@ -508,8 +508,7 @@ void FuseDispatch::Destroy() {
   // to record, and no invariant of it to check.
   if (!fs_.CacheFailure().ok()) return;
   fs_.context().events->CheckDestroying(fs_.context(), fs_.bookkeeping());
-  absl::Status destroyed = fs_.Destroy();
-  LOG_IF(ERROR, !destroyed.ok()) << destroyed;
+  fs_.Destroy();
   fs_.context().events->CheckDestroyed(fs_.context(), fs_.bookkeeping());
 }
 

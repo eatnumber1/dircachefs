@@ -4030,7 +4030,6 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   // A start that trusts reads the files held for reading at their late
   // closes below, and of a written file nothing: its first access does.
   if (!trusted) AddHeld(held, rows);
-  ctx.dead_held.clear();
   if (dead_open) {
     // Every hold an open's now (RecoverDirty: DeadOpenRow), a written
     // hold's included: a mapping that outlived the last run may be what

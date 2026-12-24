@@ -117,7 +117,7 @@ class DirCacheFS : private Bookkeeping {
   // mount dcfs refuses: options without default_permissions, an offer
   // without a flag dcfs requires.
   absl::StatusOr<InitChoice> Init(const InitOffer &offer);
-  absl::Status Destroy();
+  void Destroy();
   // The failure of the cache's storage its connection holds
   // (sqlite3::Connection::StorageFailure): OK while there is none.
   absl::Status CacheFailure() const { return ctx_.db.StorageFailure(); }
