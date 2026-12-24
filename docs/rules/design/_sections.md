@@ -1649,7 +1649,9 @@ file", `formal/dcfs.tla`):
     (`LiveDeadConnections`) and forgets the gone ones. With one alive,
     `RecoverDirty` gives every hold a mutation's row, every regular file
     with a mutation's row a `held_inodes` row, and drops every copy, in
-    one durable commit (`DeadOpenRow`), and the start keeps those files
+    one durable commit, which also stops the database saying clean
+    (`DeadOpenRow`; `known_bugs/dead_open_keeps_clean`), and the start keeps
+    those files
     (`Context::dead_held`) instead of closing them late. While kept, no
     record makes their attributes current (`MayStoreUnseen`: the
     checker's `DeadConnUnknown`), no xattr is recorded (`CanFillXattrs`:

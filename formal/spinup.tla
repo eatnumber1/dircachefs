@@ -400,7 +400,10 @@ CleanStartReadsNothing ==
     [][mode = "recover" /\ mode' = "start" /\ StartTrusts /\ ~closedLate
        => ~LateCloseRuns /\ DirtyObjects(dbCur') = dbCur'.carried]_varsS
 \* And a stop with no program's open left when it asked is clean, a writer's
-\* RELEASE never read or not, so that the start after it does trust.
+\* RELEASE never read or not, so that the start after it does trust. Not
+\* modelled: a file kept for an earlier run's dead connection that still
+\* lives, which the code does not ask about (EndOpensNoProgramHas) and
+\* which keeps its stop unclean.
 StopWithNoOpenIsClean ==
     [][mode = "stop_flag" /\ mode' = "down" /\ NoOpenFileLeft /\ ~closedLate
        => dbCur'.clean]_varsS

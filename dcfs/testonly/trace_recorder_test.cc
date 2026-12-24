@@ -949,8 +949,9 @@ std::string LastRecoverLine(const std::vector<std::string> &lines) {
 // A start's late closes, by what they read against the copies their opens
 // kept (formal/Trace.tla, TraceLateClose; row F3022): every file as it was is
 // "same"; one that changed, or whose hold has no copy, makes it "moved",
-// whatever a later one found; a hold ended with nothing read, or one that
-// stays (a dead connection's), says nothing.
+// whatever a later one found; a hold ended with nothing read says nothing;
+// one that stays is kept for a dead connection ("dead_open": TraceDeadOpen),
+// its file's key among those that were dirty.
 TEST_F(TraceRecorderTest, ARecoverLineSaysWhatTheLateClosesFound) {
   constexpr uint64_t kDirIno = 75;
   constexpr uint64_t kFIno = 76;
@@ -969,18 +970,16 @@ TEST_F(TraceRecorderTest, ARecoverLineSaysWhatTheLateClosesFound) {
   struct Case {
     bool copied = false;
     std::optional<struct statx> found;
-    // The line's field and what follows it.
-    std::string_view field;
+    // What the line has from its keys to its "db".
+    std::string_view fields;
   };
   std::vector<Case> cases = {
-      {.copied = true, .found = f_was, .field = R"(,"late_close":"same","db")"},
+      {.copied = true, .found = f_was, .fields = R"([],"late_close":"same")"},
+      {.copied = true, .found = f_read, .fields = R"([],"late_close":"moved")"},
+      {.copied = false, .found = f_was, .fields = R"([],"late_close":"moved")"},
       {.copied = true,
-       .found = f_read,
-       .field = R"(,"late_close":"moved","db")"},
-      {.copied = false,
-       .found = f_was,
-       .field = R"(,"late_close":"moved","db")"},
-      {.copied = true, .found = std::nullopt, .field = R"(,"db")"},
+       .found = std::nullopt,
+       .fields = R"(["k:77.1077.7"],"dead_open":true)"},
   };
   for (const Case &c : cases) {
     ASSERT_THAT(EndHold(ctx_, f), IsOk());
@@ -999,8 +998,9 @@ TEST_F(TraceRecorderTest, ARecoverLineSaysWhatTheLateClosesFound) {
     }
     ASSERT_THAT(EndHold(ctx_, f), IsOk());
     recorder_->Recovered(ctx_);
-    EXPECT_THAT(LastRecoverLine(Lines(d)),
-                HasSubstr(absl::StrCat(R"("dirty_keys":[])", c.field)));
+    EXPECT_THAT(
+        LastRecoverLine(Lines(d)),
+        HasSubstr(absl::StrCat(R"("dirty_keys":)", c.fields, R"(,"db":)")));
   }
 }
 

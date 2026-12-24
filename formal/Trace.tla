@@ -732,7 +732,8 @@ T_Restart ==
 \* open kept, or had no copy, else "same"; no field, no such close. The
 \* step is then the model's own for an F held so: LateCloseCode, with the
 \* cache it starts from (dbCur) one whose F has the hold, and the copy
-\* CloseClean compares. That a clean stop leaves such a hold and the start
+\* CloseClean compares (and no mutation's row, whose close reads nothing).
+\* That a clean stop leaves such a hold and the start
 \* takes this branch is LateCloseReach.tla's witness. Nothing else about D
 \* changes, and the flag must go exactly when the model's does
 \* (DbMatches): a flag gone with no late close, or with one that found the
@@ -742,11 +743,22 @@ T_Restart ==
 \* has no failing statx there.
 WithHold(known) ==
     INSTANCE dcfs WITH dbCur <- [dbCur EXCEPT !.fHeldMark = TRUE,
-                                              !.fKnown = known]
+                                              !.fKnown = known,
+                                              !.fDirty = "no"]
 TraceLateClose(d) ==
     IF ~(Ev("recover") /\ Has(E, "late_close")) THEN LateCloseCode(d)
     ELSE CASE E.late_close = "same" -> WithHold({bCur.f})!LateCloseCode(d)
            [] E.late_close = "moved" -> WithHold({})!LateCloseCode(d)
+\* A start that keeps files for a dead connection (dcfs_steps.tla, DeadOpen)
+\* says so on its recover line ("dead_open"): it recovers, whatever the last
+\* stop, and its commit takes the clean flag, as the model's own DeadOpenRow
+\* does for an F so held. The model's F keeps the mutation's row, and not the
+\* hold: the trace does not show the connection's going, which ends it, and a
+\* later line may stand for another file.
+\* (Trace.cfg: DeadConnectionMayLive, OpenAtCrash and DeadOpenRow <- these.)
+TraceDeadOpen == Ev("recover") /\ Has(E, "dead_open")
+TraceOpenAtCrash(d) == TraceDeadOpen
+TraceDeadOpenRow(r) == [DeadOpenRowCode(r) EXCEPT !.fHeldMark = FALSE]
 DirtyKeys(e) == IF Has(e, "dirty_keys")
                 THEN {e.dirty_keys[i] : i \in DOMAIN e.dirty_keys} ELSE {}
 T_Recover ==

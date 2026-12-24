@@ -1287,6 +1287,8 @@ KNOWN_BUGS = {
     "carry_touched_row": "Invariant CacheNeverWrong is violated",
     "crash_rows_carried": "Invariant CacheNeverWrong is violated",
     "dead_open_unmarked": "Invariant ClearedMeansSynced is violated",
+    # The start's row for a dead connection's file leaves the database clean.
+    "dead_open_keeps_clean": "Invariant CleanMeansNoWriterRow is violated",
     # Row F3014: the code before it, a writable open with no held_inodes
     # row, so a mapping-only holder goes unseen after a sync point.
     "mapping_only_unmarked": "Invariant DeadConnUnknown is violated",
@@ -3448,6 +3450,11 @@ TRACE_TESTS = {
     "late_close_none_unclean": "\"ev\":\"recover\"",
     "late_close_same_unclean": "\"ev\":\"recover\"",
     "late_close_moved_clean": "\"ev\":\"recover\"",
+    # A start that keeps a file for a dead connection takes the clean flag
+    # with the file's row (TraceDeadOpen): valid, and rejected if the flag
+    # stays.
+    "dead_open_unclean": None,
+    "dead_open_clean": "\"ev\":\"recover\"",
     # Step 12.7b, the reply's errno (T_Reply): a create whose syscall
     # failed with EEXIST replies EEXIST (17): valid.
     "reply_create_eexist": None,

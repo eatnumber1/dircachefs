@@ -7675,6 +7675,64 @@ TEST_F(DeadConnectionTest, TheStartResolvesTheNameOfAFileKeptForAReader) {
   EXPECT_THAT(GetAttr(ctx_, f), IsOkAndHolds(Field(&CachedAttr::valid, false)));
 }
 
+// A clean stop with a reader left, and a start that finds its connection
+// alive: the commit that makes the file's row a mutation's stops the database
+// saying clean (formal/dcfs_steps.tla, DeadOpenRow; CleanMeansNoWriterRow),
+// so a start that dies before its last commit (here its boot id's update is
+// refused) leaves it saying unclean, and the next one, the connection gone,
+// recovers the row rather than carry it (known_bugs/dead_open_keeps_clean).
+TEST_F(DeadConnectionTest, TheRowKeptForAConnectionEndsTheCleanShutdown) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  StartTrace();
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  EndSession(se_);  // DESTROY: the hold stays.
+  se_ = nullptr;
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_boot BEFORE UPDATE OF "
+                       "boot_id ON cache_state BEGIN SELECT RAISE(FAIL, "
+                       "'refused'); END"),
+              IsOk());
+  EXPECT_THAT(Restart(
+                  "boot", [](Context &) {}, /*dead_connection_lives=*/true),
+              Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_boot"), IsOk());
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+
+  AttrsAtTheProbesEnd at_probe(f);
+  observers_->Add(&at_probe);
+  ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&at_probe);
+  EXPECT_THAT(at_probe.valid, Optional(false));
+}
+
+// The two are one commit: if the flag cannot be cleared, the row is not marked
+// either, and the start fails.
+TEST_F(DeadConnectionTest, ARowIsNotKeptWithTheDatabaseStillClean) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  EndSession(se_);  // DESTROY: the hold stays.
+  se_ = nullptr;
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_unclean BEFORE UPDATE OF "
+                       "clean_shutdown ON cache_state BEGIN SELECT RAISE("
+                       "FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_THAT(Restart(
+                  "boot", [](Context &) {}, /*dead_connection_lives=*/true),
+              Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_unclean"), IsOk());
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(false));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+}
+
 // A connection of an earlier run lives at the start: a file held when that
 // run ended may be read or written through the dead mount at any moment,
 // so the start makes its row a mutation's, keeps its held_inodes row with

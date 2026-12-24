@@ -1805,6 +1805,12 @@ A step that depends on an object no directory's trace follows:
   take it in every run of `//dcfs:dir_cache_fs_trace_c_test`. A late close
   whose statx fails also takes the flag; the model has no failing statx
   there, and such a trace is refused.
+- a file kept for a dead connection (`TraceDeadOpen`). A start that finds
+  one takes the flag in the commit that makes the file's row a mutation's
+  (`DeadOpenRow`), and recovers whatever the last stop. The `recover` line
+  says `"dead_open":true` if a hold outlived the recovery, and the step is
+  then the model's with a dead connection and an F held; the flag must go
+  (`//formal:trace_dead_open_*_test`).
 
 Where the code's step is spread over syscalls and the model's is one:
 
@@ -2582,6 +2588,7 @@ writer's (`StopKeepsF`); the next start treats F as a dead connection's.
 | `known_bugs/sync_clears_dead_held` | `known_bug_sync_clears_dead_held_test` | `ClearedMeansSynced` | a sync point clears F's row while the run keeps F for a dead connection (`SyncKeepsWriting <- SyncKeepsWritersOnly`) |
 | `known_bugs/late_close_always_clean` | `known_bug_late_close_always_clean_test` | `CrashSafe` | the late close after a daemon crash records clean whatever it read (`LateClose <- LateCloseAlwaysClean`) |
 | `known_bugs/reboot_kept_past_start` | `known_bug_reboot_kept_past_start_test` | `CrashSafe` | the boot mark kept past the start, so a later daemon crash's late close records an unwritten access time clean (`StartRun <- StartRunKeepsReboot`) |
+| `known_bugs/dead_open_keeps_clean` | `known_bug_dead_open_keeps_clean_test` | `CleanMeansNoWriterRow` | the start that keeps F for a dead connection leaves the clean flag to its last commit (`DeadOpenRow <- DeadOpenRowClean`), as the code did until 2026-12-24: a crash between the two leaves a clean database with a mutation's held row |
 | `known_bugs/dead_open_unmarked` | `known_bug_dead_open_unmarked_test` | `ClearedMeansSynced` | the start keeps F's row from becoming a mutation's while a dead connection lives (`DeadOpenRow <- DeadOpenRowNoMut`) |
 | `limitations/atime_power_loss_while_open` | `limitation_atime_power_loss_while_open_test` (small) | `FileExactStrict` | a power loss that loses the open's commit and keeps a read's access time: the residue the README states |
 | `limitations/dir_atime_cache_only` | `limitation_dir_atime_cache_only_test` (small) | `CacheNeverWrong` | with a readdir that stamps D's cached attributes (`RDFrom <- RDFromStampingAtime`): directories' and symlinks' access times are the cache's own, which is why D's attributes leave the access time out and the fault tests' comparisons leave those two out |

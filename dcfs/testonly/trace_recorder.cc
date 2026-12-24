@@ -1770,8 +1770,27 @@ std::string TraceRecorder::LateCloseField(Context &ctx) const {
   return absl::StrCat(",\"late_close\":", JsonStr(moved ? "moved" : "same"));
 }
 
+std::string TraceRecorder::DeadOpenField(Context &ctx) {
+  absl::StatusOr<sqlite3::Statement *absl_nonnull> stmt = ctx.db.Prepared(
+      "SELECT i.backing_ino, i.btime_s, i.btime_ns FROM held_inodes h "
+      "JOIN inodes i ON i.id = h.inode");
+  CHECK_OK(stmt.status());
+  std::string_view field;
+  absl::StatusOr<bool> row = (*stmt)->Step();
+  for (; row.ok() && *row; row = (*stmt)->Step()) {
+    field = ",\"dead_open\":true";
+    dirty_keys_.push_back(
+        Key((*stmt)->Column<uint64_t>(0), !(*stmt)->ColumnIsNull(1),
+            (*stmt)->Column<int64_t>(1), (*stmt)->Column<int64_t>(2)));
+  }
+  CHECK_OK(row.status());
+  CHECK_OK((*stmt)->Reset());
+  return std::string(field);
+}
+
 void TraceRecorder::Recovered(Context &ctx) {
   Enter("Recovered");
+  std::string dead_open = DeadOpenField(ctx);
   // The keys of the inodes that were dirty (RunStarting read them): only a
   // dentry pointing at one of them may recovery make unknown in a clean
   // directory (Trace.tla's T_Recover).
@@ -1783,7 +1802,8 @@ void TraceRecorder::Recovered(Context &ctx) {
   for (Ino dir : AllDirs(ctx)) {
     Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
                             R"(,"ev":"recover","dirty_keys":[)", keys, "]",
-                            late_close, ",\"db\":", Snapshot(ctx, dir), "}"));
+                            late_close, dead_open,
+                            ",\"db\":", Snapshot(ctx, dir), "}"));
     RunLineWritten(ctx, dir);
   }
   dirty_keys_.clear();

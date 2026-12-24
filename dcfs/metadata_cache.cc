@@ -34,6 +34,7 @@
 #include "dcfs/context.h"
 #include "dcfs/escape.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/span_of.h"
@@ -2357,9 +2358,13 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
                               static_cast<int64_t>(S_IFMT),
                               static_cast<int64_t>(S_IFREG))
                           .status());
-      RETURN_IF_ERROR(
-          Execute(ctx, kSqlDeadOpenMark, static_cast<int64_t>(++ctx.dirty.seq))
-              .status());
+      ASSIGN_OR_RETURN(int64_t kept,
+                       Execute(ctx, kSqlDeadOpenMark,
+                               static_cast<int64_t>(++ctx.dirty.seq)));
+      // A clean database has no such row (dcfs_steps.tla, DeadOpenRow;
+      // known_bugs/dead_open_keeps_clean): a start that found one saying
+      // clean would carry it.
+      if (kept > 0) RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));
       RETURN_IF_ERROR(Execute(ctx, kSqlDeadOpenOpensHolds).status());
     }
     ASSIGN_OR_RETURN(count, ReadAggregate(ctx, kSqlCountDirtyToRecover));

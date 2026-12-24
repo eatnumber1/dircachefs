@@ -449,6 +449,11 @@ class TraceRecorder final : public ProtocolEvents {
   // with other attributes than its copy's (or had no copy), else "same"; ""
   // if none read its file. Read from the rows alone, not told by dcfs.
   std::string LateCloseField(Context &ctx) const;
+  // Its "dead_open" field: ,"dead_open":true if the start kept files for a
+  // dead connection, which are the holds it did not end; else "". Adds
+  // those files' keys to dirty_keys_: their rows were a mutation's before the
+  // recovery forgot what that covers, their names among it.
+  std::string DeadOpenField(Context &ctx);
   // Every phase1 (begun) and end line so far, of any directory.
   int64_t mutation_seq_ = 0;
   // mutation_seq_ at the snapshot event of the fill in progress: of a

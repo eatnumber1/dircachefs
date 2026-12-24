@@ -90,6 +90,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_start_trusts_after_reboot_test": "small",  # not yet measured
     "known_bug_carry_touched_row_test": "small",  # not yet measured
     "known_bug_crash_rows_carried_test": "small",  # not yet measured
+    "known_bug_dead_open_keeps_clean_test": "small",  # 93
     "known_bug_dead_open_unmarked_test": "small",  # not yet measured
     "known_bug_mapping_only_unmarked_test": "small",  # not yet measured
     "known_bug_written_close_unmarked_test": "small",  # not yet measured
@@ -430,7 +431,7 @@ TLC_PINNED_DISTINCT_STATES = {
     "atime_concurrent_test": 2769508,
     "atime_mapping_cap_reader_test": 607368,
     "atime_mapping_cap_sync_test": 96857,
-    "atime_mapping_cap_sync_two_opens_test": 8019775,
+    "atime_mapping_cap_sync_two_opens_test": 8019780,
     "atime_mapping_cap_test": 816076,
     "atime_mapping_cap_two_opens_test": 96995,
     "atime_mapping_crashes2_test": 1499442,

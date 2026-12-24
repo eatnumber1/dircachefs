@@ -3561,6 +3561,7 @@ cc_library(
     srcs = ["metadata_cache.cc"],
     hdrs = ["metadata_cache.h"],
     deps = [
+      ":migrate",
       ":protocol_events",
       ":escape",
       ":context",

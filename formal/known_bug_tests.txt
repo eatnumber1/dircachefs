@@ -298,6 +298,7 @@ recovery_skips_late_close | //dcfs:dir_cache_fs_test AtimeTest.AHoldACrashEndedI
 adopted_cap_recorded | //dcfs:dir_cache_fs_test DeadConnectionTest.AKeptFilesXattrIsNotRecorded | //test/qemu:destroy_open_file_test DeadWriterTest.TheCapabilityItsWriteRemovesIsNotServed
 adopted_phase3_cap_recorded | //test/qemu:destroy_open_file_test DeadWriterTest.ASetxattrDoesNotRecordTheCapability
 adopted_populate_cap_recorded | //test/qemu:destroy_open_file_test DeadWriterTest.ALookupAfterACrashDoesNotRecordTheCapability
+dead_open_keeps_clean | //dcfs:dir_cache_fs_test DeadConnectionTest.TheRowKeptForAConnectionEndsTheCleanShutdown
 dead_open_unmarked | //dcfs:dir_cache_fs_test DeadConnectionTest.TheStartMarksAFileOpenWhenTheRunEnded
 late_close_before_gone | //dcfs:dir_cache_fs_test DeadConnectionTest.NothingIsClosedWhileTheConnectionLives
 durability_carry_drops_dirty | //dcfs:dir_cache_fs_test StopStartTest.StopsAndStartsKeepTheDirtySetAsItWas
