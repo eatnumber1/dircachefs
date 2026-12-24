@@ -163,6 +163,11 @@ std::string &ServerDirectory() {
 }
 }  // namespace
 
+absl::Status ReexportBacking(std::string_view options) {
+  return RunInDebian({"/usr/sbin/exportfs", "-o", std::string(options),
+                      absl::StrCat(kServer, ":", kExport)});
+}
+
 std::string BackingServerDir() {
   return ServerDirectory().empty() ? TestTmp() : ServerDirectory();
 }

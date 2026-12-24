@@ -12357,6 +12357,44 @@ cc_library(
     ],
 ) for fstype in ["ext4", "xfs", "btrfs", "nfs"]]
 
+# An NFS export with root_squash: what dcfs, whose daemon opens as root, lets
+# through that the mount refuses, and what a user with full right gets.
+cc_library(
+    name = "root_squash_test_lib",
+    testonly = 1,
+    srcs = ["guest/root_squash_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        ":nfs_backing_lib",
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+qemu_cc_test(
+    name = "root_squash_test_nfs",
+    size = "medium",
+    srcs = [],
+    data = ["//tools:testutil"],
+    dcfs = True,
+    disks = [("vdb", "nfs", "320M")],
+    deps = [
+        ":root_squash_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 26.44: the same binary's tests under forced TCG, with the TCG checks
 # linked in: the end-to-end smoke that a mounted dcfs works on a host without
 # KVM. TCG boots and mounts several times slower, hence medium.

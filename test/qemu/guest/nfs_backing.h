@@ -39,6 +39,11 @@ absl::Status EnsureDebian();
 // `target`; prints the line NFS-BACKING with the mount's type and version.
 absl::Status MountNfsBacking(const NfsExport &source, std::string_view target);
 
+// Exports the export again with `options` (exportfs -o), as the server has it
+// from now on; the client's mount stays. The first export is rw,fsid=1,
+// no_subtree_check,no_root_squash.
+absl::Status ReexportBacking(std::string_view options);
+
 // Ends the server in order: the client's mounts, a sync of the export, the
 // export removed, nfsd, mountd and idmapd stopped, the export unmounted and
 // shown (dumpe2fs, and e2fsck -fn when `check_disk`: the export's disk is its
