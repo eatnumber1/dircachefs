@@ -2468,10 +2468,10 @@ use, its count pinned (`view_*_folded_test`), and with a plant:
 
 | Configuration | What it adds | Whole | Folded | Plant | Violated | Under the view |
 |---|---|---|---|---|---|---|
-| `mapping` | `"fmap"`, `"fopenw"`, `"fgetcap"`: `rel` kept as `FHides` | 21,056,370, 365 s | 395,758 | `mapping_rel` | `CrashSafe` | found |
+| `mapping` | `"fmap"`, `"fopenw"`, `"fgetcap"`: `rel` kept as `FHides` | 16,231,036, 277 s | 344,784 | `mapping_rel` | `CrashSafe` | found |
 | `dirs` | `ENames`, `"rename"`: `CrashImageE` | 263,162, 3 s | 70,695 | `dirs_names` | `CacheNeverWrong` | not found |
 | `born` | `"fcreate"`, `"flookup"`: F's dentry, in a dirty D's row and in a dirty F's | 31,209, 1 s | 16,165 | `born_absent`, `born_present` | `CacheNeverWrong`, `CrashSafe` | found |
-| `cap` | `"fgetcap"`: F's capability | 1,383,514, 35 s | 56,500 | `cap_kept` | `CacheNeverWrong` | found |
+| `cap` | `"fgetcap"`: F's capability | 945,562, 24 s | 48,516 | `cap_kept` | `CacheNeverWrong` | found |
 | `stop` | `StopFlags`: `Uncarried` after a remount | 1,342,717, 14 s | 117,570 | `stop_carried` | `CacheNeverWrong` | not found |
 | `slots` | two slots: `SlotsView` | 276,848, 7 s | 33,125 | `slots_named` | `TriState` | found |
 

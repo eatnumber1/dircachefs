@@ -2747,29 +2747,29 @@ absl::Status UncarryDirty(Context &ctx) {
 }
 
 absl::Status ReviseNeeds(Context &ctx, LastRun last, bool same_instance) {
-  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    switch (last) {
-      case LastRun::kStopped:
-        break;
-      case LastRun::kDied:
-        return Execute(ctx, kSqlMarkWrittenFailed).status();
-      case LastRun::kAnotherBoot:
-        return Execute(ctx, kSqlRebootedNeeds).status();
-    }
-    return absl::OkStatus();
-  }));
-  if (!same_instance) {
-    RETURN_IF_ERROR(ctx.db.Transaction(
-        [&] { return Execute(ctx, kSqlForgetUntold).status(); }));
+  auto revise = [&ctx](std::string_view sql) {
+    return ctx.db.Transaction([&] { return Execute(ctx, sql).status(); });
+  };
+  switch (last) {
+    case LastRun::kStopped:
+      break;
+    case LastRun::kDied:
+      RETURN_IF_ERROR(revise(kSqlMarkWrittenFailed));
+      RETURN_IF_ERROR(RecountDirty(ctx));
+      break;
+    case LastRun::kAnotherBoot:
+      RETURN_IF_ERROR(revise(kSqlRebootedNeeds));
+      RETURN_IF_ERROR(RecountDirty(ctx));
+      break;
   }
+  if (!same_instance) RETURN_IF_ERROR(revise(kSqlForgetUntold));
   ctx.dirty.write_errors.clear();
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlUntoldFailures));
-  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+  return stmt->ForEachRow([&](Statement &row) {
     ctx.dirty.write_errors[row.Column<int64_t>(0)].Fail(
         static_cast<int>(row.Column<int64_t>(1)));
     return absl::OkStatus();
-  }));
-  return RecountDirty(ctx);
+  });
 }
 
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {

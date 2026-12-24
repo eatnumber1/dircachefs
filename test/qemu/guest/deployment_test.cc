@@ -1303,18 +1303,18 @@ TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
   EXPECT_EQ(Occurrences(log, "dcfs.mountpoints: forgot "), 1);
   ExpectNoOutOfBandChange(log);
-  // Nothing is left below to forget at the next start, and the crashed
+  // Nothing is left below to forget at the next start, and of the crashed
   // run's dirty rows (the start recovered them: `started`), kept through
-  // the forgetting, were cleared by that sync point after its syncfs: the
-  // next start, on the same boot over the same mount, carries none (the
-  // stop that followed keeps what it finds).
+  // the forgetting, that sync cleared the two directories': the next start,
+  // on the same boot over the same mount, carries the two files that run had
+  // written, which stay in doubt until a reboot (DirtyNeeds::kFailed).
   EXPECT_THAT(started, HasSubstr("4 dirty entries made unknown"));
   {
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again, StartDaemon(l));
     ASSERT_THAT(again->Unmount(), IsOk());
     ASSERT_OK_AND_ASSIGN(std::string next, again->Log());
     EXPECT_THAT(next, Not(HasSubstr("dcfs.mountpoints: forgot ")));
-    EXPECT_THAT(next, HasSubstr("the last run ended cleanly; 0 dirty entries "
+    EXPECT_THAT(next, HasSubstr("the last run ended cleanly; 2 dirty entries "
                                 "carried as they are"));
   }
   EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());

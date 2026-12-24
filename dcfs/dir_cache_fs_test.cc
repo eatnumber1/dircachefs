@@ -5666,10 +5666,11 @@ TEST_F(GoneRowsTest, AStartThatCarriesDirtyRowsLooksForNoGoneRow) {
   AllLogCapture capture;
   ASSERT_THAT(Restart("boot"), IsOk());
   observers_->Remove(&counter);
-  // The statement steps of such a start before row F3078 (30, and 11 of row
-  // F3061's: the failures no program was told of, and which rows there are): a
-  // step more may read the cache's disk, which may sleep.
-  constexpr int64_t kSteps = 41;
+  // The statement steps of such a start before row F3078, and six of row
+  // F3061's (one for the failures no program was told of; two looks at the
+  // oldest rows, three steps each, for one at them all): a step more may read
+  // the cache's disk, which may sleep.
+  constexpr int64_t kSteps = 36;
   EXPECT_EQ(counter.counts().steps, kSteps);
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
                           "1 dirty entries carried as they are"),

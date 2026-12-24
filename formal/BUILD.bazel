@@ -4097,10 +4097,10 @@ VIEW_DISTINCT_STATES = 2784850
 # tools/formal_stage_unbounded.txt leaves it to CI's
 # formal-nightly job.
 VIEW_FOLDED_DISTINCT_STATES = {
-    "mapping": 395758,
+    "mapping": 344784,
     "dirs": 70695,
     "born": 16165,
-    "cap": 56500,
+    "cap": 48516,
     "stop": 117570,
     "slots": 33125,
 }

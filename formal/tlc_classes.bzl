@@ -462,7 +462,7 @@ TLC_PINNED_DISTINCT_STATES = {
     "atime_concurrent_test": 2769508,
     "atime_mapping_cap_reader_test": 605100,
     "atime_mapping_cap_sync_test": 88272,
-    "atime_mapping_cap_sync_two_opens_test": 8019780,
+    "atime_mapping_cap_sync_two_opens_test": 8012088,
     "atime_mapping_cap_test": 720566,
     "atime_mapping_cap_two_opens_test": 96995,
     "atime_mapping_crashes2_test": 1487026,

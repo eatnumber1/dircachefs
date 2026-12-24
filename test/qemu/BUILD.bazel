@@ -4151,7 +4151,7 @@ qemu_cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # The generic sync scheme on the one local filesystem here that gets it, an ext4
 # without a journal (guest/generic_sync_test.cc): a power cut and a failure.

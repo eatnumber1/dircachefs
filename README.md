@@ -1105,7 +1105,11 @@ from being clean: dcfs leaves its attributes unknown, and the next start
 reads them afresh. A file still open for writing does: the shutdown is
 recorded as not clean, and the next start treats that file as one open at
 a crash (below), forgetting what it cached of it. A shutdown that is not
-clean costs the next start what a crash does (below).
+clean costs the next start what a crash does (below). After one, on every
+filesystem, the files written before it stay in the list until the machine
+starts again, whatever is synced: dcfs may have been told that their data was
+not written, and the kernel tells of that once. Until then each start of dcfs
+that follows a crash looks at those files again.
 
 Until every program that had a file open through an old mount has closed
 it, the files that were open when that mount's run ended are not cached:
