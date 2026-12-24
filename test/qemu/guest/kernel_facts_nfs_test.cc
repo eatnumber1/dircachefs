@@ -29,6 +29,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <initializer_list>
 #include <limits>
 #include <memory>
@@ -274,6 +275,23 @@ absl::StatusOr<struct statx> Fresh(const FileDescriptor &fd) {
 }
 
 // "<mtime> <ctime>" of a statx, to see whether a directory changed.
+// Sets the times of the server's own `path` back to a fixed old time. Linux
+// 6.12 has no multigrain timestamps (6.13 has), so the server stamps a change
+// with the time of the last clock tick: two changes within a tick leave
+// equal times, and a comparison of the times before and after a change says
+// nothing. A directory aged first differs from itself after any change of
+// its entries, without a wait, and a comparison that finds it equal then
+// means that nothing changed it.
+absl::Status AgeTheDirectory(std::string_view server_path) {
+  constexpr time_t kOld = 1'000'000'000;
+  struct timespec old[2] = {{.tv_sec = kOld, .tv_nsec = 0},
+                            {.tv_sec = kOld, .tv_nsec = 0}};
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   BackingOpenat(DirFd::Cwd(), server_path,
+                                 O_RDONLY | O_DIRECTORY));
+  return BackingFutimens(dir, old);
+}
+
 std::string Times(const struct statx &sx) {
   return absl::StrCat(sx.stx_mtime.tv_sec, ".", sx.stx_mtime.tv_nsec, " ",
                       sx.stx_ctime.tv_sec, ".", sx.stx_ctime.tv_nsec);
@@ -916,6 +934,7 @@ TEST_F(NfsFactsTest,
   std::string path = absl::StrCat(dir, "/f");
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
                        BackingOpenat(DirFd::Cwd(), path, O_PATH));
+  ASSERT_THAT(AgeTheDirectory(absl::StrCat(ServerDir(), "/d")), IsOk());
   ASSERT_OK_AND_ASSIGN(struct statx dir_before, Fresh(dir));
   ASSERT_OK_AND_ASSIGN(OpCounts ops_before, MountOps(nfs));
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
@@ -941,6 +960,9 @@ TEST_F(NfsFactsTest,
   Pin("m6.rename.dir_times_moved_by_rename",
       Times(dir_renamed) != Times(dir_before) ? "yes" : "no", "yes");
 
+  ASSERT_THAT(AgeTheDirectory(absl::StrCat(ServerDir(), "/d")), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct statx dir_aged, Fresh(dir));
+
   // The close: the last user of the dentry goes. close(2) returns after the
   // client has queued the REMOVE (task work runs the dput before the return
   // to user space), which has not been counted yet.
@@ -953,7 +975,7 @@ TEST_F(NfsFactsTest,
       Describe(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR)), "ENOTEMPTY");
   ASSERT_OK_AND_ASSIGN(struct statx dir_after, Fresh(dir));
   Pin("m6.rename.dir_times_moved_by_close",
-      Times(dir_after) != Times(dir_renamed) ? "yes" : "no", "yes");
+      Times(dir_after) != Times(dir_aged) ? "yes" : "no", "yes");
   ASSERT_OK_AND_ASSIGN(Names names_after, SplitNames(dir));
   EXPECT_TRUE(names_after.silly.empty());
   EXPECT_EQ(StatusToErrno(Fresh(silly).status()), ENOENT);
@@ -1087,7 +1109,8 @@ absl::Status ReleaseHolder(Holder &holder) {
 // EBUSY from the VFS (fs/namei.c:may_delete, for a dentry with
 // DCACHE_NFSFS_RENAMED), before the client is asked. The close changes d, as
 // the REMOVE does.
-absl::Status MoveASillyName(const std::string &nfs, std::string_view kind) {
+absl::Status MoveASillyName(const std::string &nfs, std::string_view server_dir,
+                            std::string_view kind) {
   std::string tag = absl::StrCat("model.", kind);
   std::string d = absl::StrCat(nfs, "/d_", kind);
   std::string h = absl::StrCat(nfs, "/h_", kind);
@@ -1097,6 +1120,7 @@ absl::Status MoveASillyName(const std::string &nfs, std::string_view kind) {
   RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), 0));
   ASSIGN_OR_RETURN(Names names, SplitNames(d));
   if (names.silly.size() != 1) return absl::InternalError("no .nfs name");
+  RETURN_IF_ERROR(AgeTheDirectory(absl::StrCat(server_dir, "/d_", kind)));
   ASSIGN_OR_RETURN(struct statx d_before, Fresh(d));
   absl::Status renamed =
       BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/", names.silly[0]),
@@ -1107,6 +1131,8 @@ absl::Status MoveASillyName(const std::string &nfs, std::string_view kind) {
   Pin(absl::StrCat(tag, ".d_while_held"), d_while, ".nfs*,keep");
   Pin(absl::StrCat(tag, ".h_while_held"), h_while, "keep");
   ASSIGN_OR_RETURN(struct statx d_renamed, Fresh(d));
+  RETURN_IF_ERROR(AgeTheDirectory(absl::StrCat(server_dir, "/d_", kind)));
+  ASSIGN_OR_RETURN(struct statx d_aged, Fresh(d));
   RETURN_IF_ERROR(ReleaseHolder(holder));
   RETURN_IF_ERROR(Settle(d));
   ASSIGN_OR_RETURN(std::string d_after, Listing(d));
@@ -1116,7 +1142,7 @@ absl::Status MoveASillyName(const std::string &nfs, std::string_view kind) {
   Pin(absl::StrCat(tag, ".d_times_moved_by_the_rename"),
       Times(d_renamed) != Times(d_before) ? "yes" : "no", "no");
   Pin(absl::StrCat(tag, ".d_times_moved_by_the_close"),
-      Times(d_final) != Times(d_renamed) ? "yes" : "no", "yes");
+      Times(d_final) != Times(d_aged) ? "yes" : "no", "yes");
   return absl::OkStatus();
 }
 
@@ -1124,7 +1150,7 @@ absl::Status MoveASillyName(const std::string &nfs, std::string_view kind) {
 // .nfs names.
 TEST_F(NfsFactsTest, ARenameOfADotNfsNameToAnotherDirectory) {
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
-  ASSERT_THAT(MoveASillyName(nfs, "path"), IsOk());
+  ASSERT_THAT(MoveASillyName(nfs, ServerDir(), "path"), IsOk());
 }
 
 // (c): the rename of a held file that is not removed, into another
@@ -1330,6 +1356,7 @@ TEST_F(NfsFactsTest, ARenameOverAFileNobodyHolds) {
     ASSERT_THAT(w_open.Close(), IsOk());
   }
   for (std::string_view name : {"u", "v"}) {
+    ASSERT_THAT(AgeTheDirectory(absl::StrCat(ServerDir(), "/d")), IsOk());
     ASSERT_OK_AND_ASSIGN(struct statx before, Fresh(d));
     ASSERT_OK_AND_ASSIGN(OpCounts removed, Measure(nfs, [&] {
                            return BackingUnlinkat(
