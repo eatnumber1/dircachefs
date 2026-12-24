@@ -8661,6 +8661,47 @@ xfstests_test(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
+# The xfstests cases that shut the file system down (051, 392, 417, 461, 468,
+# 474, 505, 507, 599, 622, 635, 646 and 737), which judge what a restart finds
+# behind a sync scheme, and generic/020 and 525, which ext4 excuses and xfs
+# runs, in a guest of their own on ext4 WITH a journal and on xfs, before a
+# landing (row F3064): the shards, which a landing runs on ext4 without a
+# journal, hold them too, and every night runs them on all three. Each case
+# must have the outcome its file system's lists give (xfstests_gate=1). Two
+# guests by time (051 and 020, the longest, with 417, 392 and 468: about 150 s
+# on xfs under emulation; the other ten about 110 s), so that no gate waits on
+# one of 250 s.
+_XFSTESTS_SHUTDOWN_CASES = [
+    [
+        "generic/020",
+        "generic/051",
+        "generic/392",
+        "generic/417",
+        "generic/468",
+    ],
+    [
+        "generic/461",
+        "generic/474",
+        "generic/505",
+        "generic/507",
+        "generic/525",
+        "generic/599",
+        "generic/622",
+        "generic/635",
+        "generic/646",
+        "generic/737",
+    ],
+]
+
+[xfstests_test(
+    name = "xfstests_shutdown_%d_test_%s" % (part + 1, fstype),
+    cmdline = "xfstests_run=" + ",".join(_XFSTESTS_SHUTDOWN_CASES[part]) +
+              " xfstests_gate=1",
+    fstype = fstype,
+    guest_script = "guest/xfstests.sh",
+) for part in range(len(_XFSTESTS_SHUTDOWN_CASES))
+  for fstype in ["ext4", "xfs"]]
+
 [xfstests_test(
     name = "xfstests_dev_test_" + fstype,
     cmdline = "xfstests_run=generic/001,generic/002",

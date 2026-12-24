@@ -108,6 +108,8 @@ STAYING_FAMILIES = {
     # crash, power cut, failing disk or sync: what a restart finds, per sync
     # scheme (Product's fsync stack)
     "crash, power cut, failing disk or sync": [
+        "xfstests_shutdown_1_test",
+        "xfstests_shutdown_2_test",
         "enospc_backing_test", "fault_ace_fs_test", "fault_ace_mixed_test",
         "fault_backing_test", "fault_cache_test", "fault_freeze_test",
         "fault_lookup_test", "fault_power_kill_test", "fault_power_test",

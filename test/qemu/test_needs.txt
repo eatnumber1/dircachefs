@@ -1871,6 +1871,16 @@
 //test/qemu:xfstests_notrun_4_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_notrun_4_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:xfstests_notrun_4_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_shutdown_1_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:xfstests_shutdown_1_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_shutdown_1_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:xfstests_shutdown_1_test_xfs | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_shutdown_1_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_shutdown_2_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:xfstests_shutdown_2_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_shutdown_2_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:xfstests_shutdown_2_test_xfs | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_shutdown_2_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_slow_10_test_btrfs | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_slow_10_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..23_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_slow_10_test_btrfs | module_btrfs | the modules bundle has btrfs
