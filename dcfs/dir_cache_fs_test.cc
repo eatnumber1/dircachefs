@@ -14625,6 +14625,20 @@ TEST_F(DirCacheFSTest, DestroyLetsGoOfEveryNodeid) {
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
 }
 
+// A FORGET, which has no reply, ends as a request all the same: its end is
+// where the checks and the counters look (CheckRequestEnd).
+TEST_F(DirCacheFSTest, AForgetEndsLikeAnyRequest) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  counter_.Reset();
+  Forget(static_cast<InodeId>(entry.nodeid), 1);
+  auto ended = counter_.counts().ended.find("FORGET");
+  ASSERT_NE(ended, counter_.counts().ended.end());
+  EXPECT_EQ(ended->second, 1);
+}
+
 // The number of rows in `inodes`.
 absl::StatusOr<int64_t> InodeRows(sqlite3::Connection &db) {
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
@@ -25939,6 +25953,30 @@ TEST_F(DeadConnectionTest, ACleanStopsRecoveredRowsAreWarnedOf) {
               1)
         << log.Dump();
   }
+}
+
+// What a start re-reads once: a row whose access time a read moved while it
+// was held (the accessed rows) and that is held open again at the stop is in
+// both sets the start takes, and is read again once, not twice.
+TEST_F(DeadConnectionTest, AStartRereadsARowItForgotOnceWhateverSetsHoldIt) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [read, read_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(read.error, 0);
+  ReadBacking(Path("f"));  // The access time moves while it is held.
+  ASSERT_EQ(Release(f, read_fh).error, 0);
+  ASSERT_THAT(Dirty(), Contains(f));
+  auto [held, held_fh] = Open(f, O_RDONLY);  // Held at the stop.
+  ASSERT_EQ(held.error, 0);
+  AllLogCapture log;
+  StopAndStart("another boot", {});
+  EXPECT_EQ(log.Count(absl::LogSeverity::kInfo,
+                      "re-read what it forgot of 1 entries"),
+            1)
+      << log.Dump();
 }
 
 // The rows of unnamed or unlinked files a start forgets: one it cannot

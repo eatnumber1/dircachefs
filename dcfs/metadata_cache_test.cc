@@ -2378,6 +2378,25 @@ TEST_F(MetadataCacheTest, ForgetUnnamedRowsSearchesTheUnlinkedIndex) {
       << ::testing::PrintToString(details);
 }
 
+// The names a phase 1 reports forgotten are its own: a vector given again
+// for another phase 1 holds that one's names, not both.
+TEST_F(MetadataCacheTest, APhase1ReportsOnlyTheNamesItForgot) {
+  constexpr uint64_t kIno = 73;
+  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(kIno));
+  std::string_view changed[] = {"user.a"};
+  std::vector<std::string_view> forgotten;
+  for (int change = 0; change < 2; ++change) {
+    ASSERT_OK_AND_ASSIGN(
+        Mutation mutation,
+        BeginAttrChange(
+            ctx_, f.id,
+            SideEffectXattrs{
+                .changed = changed, .removed = {}, .forgotten = &forgotten}));
+    mutation.End();
+    EXPECT_THAT(forgotten, ::testing::ElementsAre("user.a")) << change;
+  }
+}
+
 // Phase 1 of a change that can only remove an xattr reads that name's
 // record; a read that fails (here a row of a state the schema forbids,
 // which GetXattr refuses) fails the phase 1 whole, BeginAttrChange's and
