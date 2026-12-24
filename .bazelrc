@@ -55,8 +55,11 @@ build --cxxopt=-fno-exceptions
 build --host_cxxopt=-fno-exceptions
 build --disk_cache=~/.cache/bazel-disk-cache
 # Keep the shared disk cache bounded: Bazel garbage-collects it down to
-# this size while the server is idle.
-build --experimental_disk_cache_gc_max_size=150G
+# this size while the server is idle. It held 161 GB on 2026-12-23, of which
+# 143 no build had used since a remote build's outputs stay on BuildBuddy
+# (the three hours before): what is left is what runs here (russ, 2026-12-23:
+# "let's clear the [Bazel] cache so it's not wasting 150 gigs on my machine").
+build --experimental_disk_cache_gc_max_size=40G
 
 # Warnings: every warning in our code is an error, compile and link, and
 # external repositories (abseil, liburing, SQLite, ...)
