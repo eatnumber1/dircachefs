@@ -25,9 +25,9 @@ namespace dcfs {
 // v7 a NULL unknown birth time; v8 `subvolumes` (a placeholder's id in
 // cache_state) for `stubs`, and sync_owed; v9 subvolume_rows_dropped; v10
 // `held_mounts`; v11 dirty.seq; v12 `held_inodes`; v13 held_mounts by
-// connection number alone; v14 cache_state.mount_id and dirty.carried; v15
-// held_inodes.written, xattrs.recorded, dirty.reason for its atime_only.
-inline constexpr int kSchemaVersion = 15;
+// connection alone; v14 cache_state.mount_id, dirty.carried; v15 dirty.reason,
+// held_inodes.written, xattrs.recorded; v16 dirty.needs.
+inline constexpr int kSchemaVersion = 16;
 
 // Identifies the root of the cache: the backing filesystem being cached,
 // and the backing (ino, generation) of its root directory. Only consulted

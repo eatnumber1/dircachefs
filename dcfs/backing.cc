@@ -2825,6 +2825,8 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name,
                                         bool open_for_write, bool *probed) {
+  DirtyNeeds needs =
+      open_for_write ? DirtyNeeds::kWritten : DirtyNeeds::kCreated;
   const FillSnapshot snapshot = BeginFill(ctx);
   // Phase A: I/O -- probe the object just created, exactly like ProbeChild
   // does for an existing directory entry, minus the boundary check (a
@@ -2901,8 +2903,10 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
     // attributes. (Its parent was made durably dirty by the caller's phase
     // 1; this insert cannot outlive the row, being in the same
     // transaction.)
+    // Its data may grow it once it is open for writing; else its directory's
+    // durability covers its create (schema.sql's dirty.needs).
     const InodeId new_id[] = {row.id};
-    RETURN_IF_ERROR(MarkDirty(ctx, new_id));
+    RETURN_IF_ERROR(MarkDirty(ctx, new_id, needs));
     if (open_for_write || MayStoreUnseen(ctx, row.id) || !child_ok) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
     }
@@ -2931,7 +2935,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
   // transaction, e.g. by a lookup) may have had its mark cleared by a sync
   // point since, and a mark this transaction writes again is not durable
   // until a later synced commit (formal/known_bugs/borndirty_not_born_here).
-  if (created) ctx.dirty.durable.insert(result.id);
+  if (created) ctx.dirty.durable.insert_or_assign(result.id, needs);
   return result;
 }
 
@@ -3001,7 +3005,7 @@ absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, InodeId parent,
     // Dirty as a created row is (RecordNewChild): a power loss that keeps
     // this transaction and loses the file must not serve its attributes.
     const InodeId ids[] = {row.id};
-    RETURN_IF_ERROR(MarkDirty(ctx, ids));
+    RETURN_IF_ERROR(MarkDirty(ctx, ids, DirtyNeeds::kWritten));
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
     result =
         NewChild{.id = row.id, .fuse_gen = row.fuse_gen, .stx = record.stx};

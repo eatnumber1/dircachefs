@@ -1048,7 +1048,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   // created object's is (formal/dcfs.tla's "frelink").
   RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
   InodeId ids[] = {id};
-  RETURN_IF_ERROR(MarkDirty(ctx, ids));
+  RETURN_IF_ERROR(MarkDirty(ctx, ids, DirtyNeeds::kWritten));
   // Its written hold, whoever holds it, nobody included (row F3014;
   // formal/dcfs_atime.tla, RelinkHeldMark's Mapping arm): a shared
   // mapping made through the O_TMPFILE file's writable open outlives
@@ -2001,7 +2001,18 @@ absl::StatusOr<bool> FillSymlink(Context &ctx, FillSnapshot snapshot,
 
 namespace {
 
-absl::Status InsertDirty(Context &ctx, std::span<const InodeId> ids) {
+// What a row of `id` needs, made for a change that needs `needs`: kWritten
+// while stores to the file may come with no request (row F3025;
+// formal/writeback.tla, UnseenMark).
+DirtyNeeds NeedsOf(const Context &ctx, InodeId id, DirtyNeeds needs) {
+  bool unseen =
+      MayBePunched(ctx, id) || ctx.dead_held.contains(id) ||
+      (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id));
+  return unseen ? DirtyNeeds::kWritten : needs;
+}
+
+absl::Status InsertDirty(Context &ctx, std::span<const InodeId> ids,
+                         DirtyNeeds needs) {
   // A new row is newer than any snapshot taken: a sync point running now
   // keeps it (the 12.12 audit's G15: MarkDirty's insert, RecordTmpfile's or
   // a fill's born-dirty row, advances no fill guard). A row already there
@@ -2011,7 +2022,9 @@ absl::Status InsertDirty(Context &ctx, std::span<const InodeId> ids) {
   // then rolls back: a value skipped is unused.
   int64_t seq = static_cast<int64_t>(++ctx.dirty.seq);
   for (InodeId id : ids) {
-    RETURN_IF_ERROR(Execute(ctx, kSqlInsertDirty, id, seq).status());
+    RETURN_IF_ERROR(Execute(ctx, kSqlInsertDirty, id, seq,
+                            static_cast<int64_t>(NeedsOf(ctx, id, needs)))
+                        .status());
   }
   return absl::OkStatus();
 }
@@ -2020,22 +2033,40 @@ absl::Status InsertDirty(Context &ctx, std::span<const InodeId> ids) {
 
 absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
-                                       absl::FunctionRef<absl::Status()> body) {
+                                       absl::FunctionRef<absl::Status()> body,
+                                       DirtyNeeds needs) {
   bool known = true;
   for (InodeId id : ids) known = known && ctx.dirty.durable.contains(id);
+  // Of rows known to be there: the ones that need more from now on.
+  auto raise = [&]() -> absl::Status {
+    for (InodeId id : ids) {
+      DirtyNeeds now = NeedsOf(ctx, id, needs);
+      auto durable = ctx.dirty.durable.find(id);
+      if (durable != ctx.dirty.durable.end() && durable->second >= now) {
+        continue;
+      }
+      RETURN_IF_ERROR(
+          Execute(ctx, kSqlRaiseDirtyNeeds, static_cast<int64_t>(now), id)
+              .status());
+    }
+    return absl::OkStatus();
+  };
   auto each_id = [&](absl::FunctionRef<void(InodeId)> each) {
     for (InodeId id : ids) each(id);
   };
   absl::Status committed = ctx.db.Transaction(
       [&]() -> absl::Status {
         RETURN_IF_ERROR(body());
-        if (known) return absl::OkStatus();
-        return InsertDirty(ctx, ids);
+        return known ? raise() : InsertDirty(ctx, ids, needs);
       },
       known ? sqlite3::Durability::kNormal : sqlite3::Durability::kSync);
   RETURN_IF_ERROR(committed);
   NoteMutationRow(ctx);
-  if (!known) ctx.dirty.durable.insert(ids.begin(), ids.end());
+  for (InodeId id : ids) {
+    DirtyNeeds now = NeedsOf(ctx, id, needs);
+    DirtyNeeds &durable = ctx.dirty.durable.try_emplace(id, now).first->second;
+    durable = std::max(durable, now);
+  }
   Mutation mutation(&ctx);
   RegisterMutation(ctx, ids, mutation.ids_);
   // Model: the BeginMutation branch of the mutation's first step (after
@@ -2137,11 +2168,14 @@ absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
 absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
                                      const SideEffectXattrs &xattrs) {
   InodeId ids[] = {id};
-  return BeginMutation(ctx, ids, [&]() -> absl::Status {
-    RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));
-    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
-    return MarkWrittenHeld(ctx, id);
-  });
+  return BeginMutation(
+      ctx, ids,
+      [&]() -> absl::Status {
+        RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));
+        RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+        return MarkWrittenHeld(ctx, id);
+      },
+      DirtyNeeds::kWritten);
 }
 
 absl::StatusOr<Mutation> BeginAtimeSet(Context &ctx, InodeId id,
@@ -2163,8 +2197,10 @@ absl::StatusOr<Mutation> BeginXattrChange(Context &ctx, InodeId id,
   });
 }
 
-absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids) {
-  RETURN_IF_ERROR(ctx.db.Transaction([&] { return InsertDirty(ctx, ids); }));
+absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids,
+                       DirtyNeeds needs) {
+  RETURN_IF_ERROR(
+      ctx.db.Transaction([&] { return InsertDirty(ctx, ids, needs); }));
   NoteMutationRow(ctx);
   return absl::OkStatus();
 }
@@ -2424,17 +2460,20 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
       // security.capability on the backing alone: CapPhase1 keeps only an
       // absence, and forgetting it too is the safe side). A regular file
       // alone: only a file is opened through passthrough.
-      RETURN_IF_ERROR(
-          Execute(ctx, kSqlDeadOpenMark, static_cast<int64_t>(++ctx.dirty.seq))
-              .status());
+      // The mark after the hold: every row it leaves held may still grow
+      // (dirty.needs; formal/known_bugs/sync_dead_open_no_bit).
       RETURN_IF_ERROR(Execute(ctx, kSqlDeadOpenHold,
                               static_cast<int64_t>(S_IFMT),
                               static_cast<int64_t>(S_IFREG))
                           .status());
+      RETURN_IF_ERROR(
+          Execute(ctx, kSqlDeadOpenMark, static_cast<int64_t>(++ctx.dirty.seq))
+              .status());
       RETURN_IF_ERROR(Execute(ctx, kSqlDeadOpenOpensHolds).status());
     }
     ASSIGN_OR_RETURN(count, ReadAggregate(ctx, kSqlCountDirtyToRecover));
     if (count == 0) return absl::OkStatus();
+    RETURN_IF_ERROR(Execute(ctx, kSqlRecoverCreated).status());
     // A dirty directory's listing: any name may have changed, including
     // ones nothing cached (only a directory has dentries of its own).
     RETURN_IF_ERROR(Execute(ctx, kSqlRecoverResetDirectories).status());

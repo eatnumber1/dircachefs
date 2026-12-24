@@ -498,6 +498,25 @@ void InvariantChecker::OnUpdate(void *self, int /*op*/, const char *db,
   }
 }
 
+// A mutation's row (`kind` 0) of a file the kernel may store to with no
+// request says that a write may have grown it (schema.sql's dirty.needs;
+// formal/writeback.tla, UnseenHasBit).
+absl::Status InvariantChecker::CheckDirtyNeeds(const Context &ctx,
+                                               int64_t inode, size_t kind,
+                                               int64_t needs) {
+  if (kind != 0 || needs >= static_cast<int64_t>(DirtyNeeds::kWritten)) {
+    return absl::OkStatus();
+  }
+  if (!OpenForWrite(ctx, inode) && !MayBePunched(ctx, inode) &&
+      !ctx.dead_held.contains(inode)) {
+    return absl::OkStatus();
+  }
+  return Violation(kDirtySet, "inode ", inode,
+                   " may grow with no request, but its dirty row says it "
+                   "needs no more than ",
+                   needs);
+}
+
 void InvariantChecker::NoteDirtyRow(int64_t inode, size_t kind) {
   dirty_rows_[inode] = kind;
   ++dirty_counts_[kind];
@@ -516,15 +535,20 @@ absl::Status InvariantChecker::ReadDirtyRows(Context &ctx) {
   dirty_rows_known_ = false;
   dirty_rows_.clear();
   dirty_counts_ = {};
-  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                   ctx.db.Prepared(kCheckerSql + FixedString("SELECT inode, ") +
-                                   kDirtyKind + FixedString(" FROM dirty")));
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * stmt,
+      ctx.db.Prepared(kCheckerSql + FixedString("SELECT inode, ") + kDirtyKind +
+                      FixedString(", needs FROM dirty")));
   absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
   while (true) {
     ASSIGN_OR_RETURN(bool has_row, stmt->Step());
     if (!has_row) break;
     NoteDirtyRow(stmt->Column<int64_t>(0),
                  static_cast<size_t>(stmt->Column<int64_t>(1)));
+    RETURN_IF_ERROR(
+        CheckDirtyNeeds(ctx, stmt->Column<int64_t>(0),
+                        static_cast<size_t>(stmt->Column<int64_t>(1)),
+                        stmt->Column<int64_t>(2)));
   }
   dirty_rows_known_ = true;
   return absl::OkStatus();
@@ -541,12 +565,15 @@ absl::Status InvariantChecker::SeeDirtyChanges(
     ASSIGN_OR_RETURN(
         sqlite3::Statement * stmt,
         ctx.db.Prepared(kCheckerSql + FixedString("SELECT ") + kDirtyKind +
-                        FixedString(" FROM dirty WHERE rowid = ?")));
+                        FixedString(", needs FROM dirty WHERE rowid = ?")));
     absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
     RETURN_IF_ERROR(stmt->Bind(1, inode));
     ASSIGN_OR_RETURN(bool has_row, stmt->Step());
     if (has_row) {
       NoteDirtyRow(inode, static_cast<size_t>(stmt->Column<int64_t>(0)));
+      RETURN_IF_ERROR(CheckDirtyNeeds(
+          ctx, inode, static_cast<size_t>(stmt->Column<int64_t>(0)),
+          stmt->Column<int64_t>(1)));
     }
   }
   dirty_rows_known_ = true;
@@ -1125,7 +1152,7 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
   }
   // Every inode with in-memory state about it.
   absl::flat_hash_set<InodeId> interest;
-  for (InodeId id : ctx.dirty.durable) interest.insert(id);
+  for (const auto &[id, needs] : ctx.dirty.durable) interest.insert(id);
   if (ctx.open_for_write != nullptr) {
     for (InodeId id : *ctx.open_for_write) interest.insert(id);
   }

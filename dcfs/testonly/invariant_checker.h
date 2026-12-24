@@ -71,7 +71,9 @@
 //       keeps in step, read whole at the first request's end and at each
 //       full check: a request does not read the table); a dirty row that
 //       went (only a sync point or recovery deletes one) was not of an
-//       inode with a mutation in flight, open for writing, or durable.
+//       inode with a mutation in flight, open for writing, or durable; and
+//       a mutation's row of a file the kernel may store to with no request
+//       says so (dirty.needs, row F3025).
 //   writable-open  an inode open for writing (Context::open_for_write) has
 //       its attributes unknown and its dirty row (BeginWriting's phase 1;
 //       a sync point keeps it), and is in DirCacheFS::written_ (its last
@@ -398,6 +400,8 @@ class InvariantChecker final : public ProtocolEvents {
   absl::Status SeeDirtyChanges(Context &ctx,
                                const absl::flat_hash_set<int64_t> &changed);
   void NoteDirtyRow(int64_t inode, size_t kind);
+  absl::Status CheckDirtyNeeds(const Context &ctx, int64_t inode, size_t kind,
+                               int64_t needs);
   // held-row (see held_rows_): folds in the rows `changed` (or reads every
   // row, if none were read yet, and then says so in `read_all`).
   absl::Status SeeHeldChanges(Context &ctx,

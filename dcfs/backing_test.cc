@@ -1498,7 +1498,7 @@ TEST_F(StoppedExt4Test, AFailedSyncPointEmptiesTheKnownDurableRows) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
-  ASSERT_THAT(ctx_.dirty.durable, Contains(file));
+  ASSERT_THAT(ctx_.dirty.durable, Contains(testing::Key(file)));
   ASSERT_NO_FATAL_FAILURE(Stop());
 
   ASSERT_THAT(SyncBacking(ctx_), Not(IsOk()));

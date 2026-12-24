@@ -29,6 +29,15 @@
 
 namespace dcfs {
 
+// What has to be made durable before a dirty row may go (schema.sql's
+// dirty.needs, which holds the numbers): a later value covers the earlier
+// ones, and a row's only rises.
+enum class DirtyNeeds : int8_t {
+  kCreated = 0,  // the directory that holds the new object
+  kChanged = 1,  // the object
+  kWritten = 2,  // the object, whose data may have grown it
+};
+
 // In-memory bookkeeping for the durable dirty set (the `dirty` table; see
 // schema.sql and the README's "Crash robustness"). Only BeginMutation,
 // MarkDirty, ClearDirty and RecoverDirty change it.
@@ -68,8 +77,11 @@ struct DirtyState {
   // sqlite3::Durability::kSync since the table was last cleared. A phase 1
   // touching only these needs no WAL fsync of its own, since startup
   // recovery will treat all of their cached state as unknown anyway (see
-  // BeginMutation).
-  absl::flat_hash_set<int64_t> durable;
+  // BeginMutation). With each, what its row says it needs at least: a phase
+  // 1 that needs more writes it, with no WAL fsync either (what a row needs
+  // says how a running daemon may clear it, and a power loss, which alone
+  // could take that write back, leaves nothing for a sync point to do).
+  absl::flat_hash_map<int64_t, DirtyNeeds> durable;
 };
 
 // The kernel's writeback settings, which dcfs's sync points follow

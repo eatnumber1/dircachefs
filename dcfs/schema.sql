@@ -348,6 +348,18 @@ CREATE TABLE xattrs (
 -- the same instance of the backing filesystem, recovers only the rows with
 -- 0: the crashed run did not change the others' objects
 -- (formal/dcfs_steps.tla, CarriedAcross; known_bugs/carry_touched_row).
+--
+-- needs (row F3061; cache::DirtyNeeds; formal/writeback.tla, Needs): what has
+-- to be made durable before the row may go, a higher value covering the
+-- lower ones, so a row's only rises while it is there:
+--   0  created: a new object not changed since its create, which its
+--      directory's durability brings with it.
+--   1  changed: any later change of the object, a rename and a link too.
+--   2  written: its data may have grown it, by an open for writing or by
+--      stores no request shows (row F3025: any row made while such stores may
+--      come).
+-- Nothing reads it yet: a sync point is still one syncfs, which covers every
+-- row.
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
   -- (Not an IN list: SQLite builds a table for one of more than two values
@@ -355,7 +367,8 @@ CREATE TABLE dirty (
   reason TEXT NOT NULL DEFAULT 'mutation'
     CHECK (reason = 'mutation' OR reason = 'atime' OR reason = 'store'),
   seq INTEGER NOT NULL,
-  carried INTEGER NOT NULL DEFAULT 0 CHECK (carried IN (0, 1))
+  carried INTEGER NOT NULL DEFAULT 0 CHECK (carried IN (0, 1)),
+  needs INTEGER NOT NULL DEFAULT 1 CHECK (needs BETWEEN 0 AND 2)
 ) STRICT;
 
 -- The regular files dcfs holds a backing descriptor for (a passthrough

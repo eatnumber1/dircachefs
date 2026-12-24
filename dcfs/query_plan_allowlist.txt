@@ -37,14 +37,18 @@ UPDATE dirty SET carried = 1 WHERE carried = 0
 UPDATE dirty SET carried = 0 WHERE carried = 1
 | A start that trusts none (a reboot, a remount) carries none any more.
 
+UPDATE dirty SET needs = 1 WHERE carried = 0 AND needs = 0
+| A recovering start forgets the names that covered new objects (F3061).
+
 DELETE FROM dirty WHERE seq <= ?
 | A sync point clears its snapshot's rows, most of table dirty, so it scans.
 
 SELECT inode, written FROM held_inodes ORDER BY inode
 | The start's late close lists the holds the last run left: all of held_inodes.
 
-INSERT INTO dirty (inode, reason, seq) SELECT inode, 'mutation', ? FROM
-held_inodes WHERE true ON CONFLICT (inode) DO UPDATE SET reason = 'mutation'
+INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 2
+FROM held_inodes WHERE true ON CONFLICT (inode) DO UPDATE SET
+reason = 'mutation', needs = 2
 | A start with a dead connection marks every hold the last run left (F1630).
 
 INSERT INTO held_inodes (inode, copied) SELECT d.inode, 0 FROM dirty AS d
@@ -121,7 +125,8 @@ SELECT inode, inode NOT IN (SELECT id FROM inodes) FROM dirty ORDER BY inode
 SELECT format('dirty.carried of row %d is %d', inode, carried) FROM dirty WHERE
 carried NOT IN (0, 1) UNION ALL SELECT format('dirty.reason of row %d is %s',
 inode, reason) FROM dirty WHERE reason NOT IN ('mutation', 'atime', 'store')
-UNION ALL SELECT format('held_inodes.copied of row %d is %d', inode, copied)
+UNION ALL SELECT format('dirty.needs of row %d is %d', inode, needs) FROM dirty
+WHERE needs NOT IN (0, 1, 2) UNION ALL SELECT format('held_inodes.copied of row %d is %d', inode, copied)
 FROM held_inodes WHERE copied NOT IN (0, 1) UNION ALL SELECT
 format('held_inodes.written of row %d is %d', inode, written) FROM held_inodes
 WHERE written NOT IN (0, 1) UNION ALL SELECT

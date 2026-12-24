@@ -234,14 +234,14 @@ unmapped: sync_born_row_on_file_fsync_dir_failed
 unmapped: sync_by_file_fsync
 unmapped: sync_clears_before_return
 unmapped: sync_clears_without_step
-unmapped: sync_dead_open_no_bit
+sync_dead_open_no_bit | //dcfs:dir_cache_fs_test DirtyNeedsTest.EveryFileADeadConnectionKeepsMayGrow
 unmapped: sync_each_keeps_durable
 unmapped: sync_during_mutation
 unmapped: sync_file_row_on_dir_fsync
 unmapped: sync_mark_no_allowance
 unmapped: sync_straddles_attach
-unmapped: sync_unseen_store_no_bit
-unmapped: sync_written_bit_slow_path
+sync_unseen_store_no_bit | //dcfs:dir_cache_fs_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
+sync_written_bit_slow_path | //dcfs:dir_cache_fs_test DirtyNeedsTest.AFileOpenForWritingMayGrow
 unmapped: sync_written_row_on_commit
 unmapped: writeback_chmod_proves
 unmapped: writeback_clears_at_fsync
@@ -260,15 +260,15 @@ unmapped: writeback_name_without_object
 unmapped: writeback_old_proof
 unmapped: writeback_one_start_sync
 unmapped: writeback_range_error_dropped
-unmapped: writeback_rename_leaves_created
+writeback_rename_leaves_created | //dcfs:dir_cache_fs_test DirtyNeedsTest.AChangeRightAfterTheCreateNeedsTheObjectToo
 unmapped: writeback_signal_before
 unmapped: writeback_signal_before_ext4
 unmapped: writeback_statvfs_signal
 unmapped: writeback_syncfs_clears_written
 unmapped: writeback_trusts_expiry
 unmapped: writeback_trusts_write
-unmapped: writeback_unseen_no_bit
-unmapped: writeback_unseen_no_bit_btrfs
+writeback_unseen_no_bit | //dcfs:dir_cache_fs_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
+writeback_unseen_no_bit_btrfs | //dcfs:dir_cache_fs_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
 unmapped: writeback_wait_alone
 unmapped: tristate_f1_unguarded_fills
 unmapped: tristate_f4_restore_complete

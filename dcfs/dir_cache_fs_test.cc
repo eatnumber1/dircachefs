@@ -6819,7 +6819,7 @@ TEST_F(AtimeTest, DestroyWritesAWritersHeldRowAsDurableAsItsMark) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
-  ASSERT_THAT(ctx_.dirty.durable, Contains(f));
+  ASSERT_THAT(ctx_.dirty.durable, Contains(Key(f)));
   counter_.Reset();
   EndSession(se_);
   se_ = nullptr;
@@ -6833,7 +6833,7 @@ TEST_F(AtimeTest, DestroyWritesAWritersHeldRowDurablyAfterASyncPoint) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
-  ASSERT_THAT(ctx_.dirty.durable, Not(Contains(f)));
+  ASSERT_THAT(ctx_.dirty.durable, Not(Contains(Key(f))));
   counter_.Reset();
   EndSession(se_);
   se_ = nullptr;
@@ -15585,7 +15585,7 @@ TEST_F(DirCacheFSDeathTest, MutationInFlightWithoutADirtyRow) {
   ASSERT_THAT(Dirty(), Not(Contains(kRootInode)));
   EXPECT_DEATH(
       {
-        ctx_.dirty.durable.insert(kRootInode);
+        ctx_.dirty.durable.insert({kRootInode, DirtyNeeds::kChanged});
         Mkdir(kRootInode, "d");
       },
       "invariant violated: FAILED_PRECONDITION: dirty-set: inode 1 has a "
@@ -15603,7 +15603,7 @@ TEST_F(DirCacheFSDeathTest, DurablyDirtyWithoutADirtyRow) {
   ASSERT_THAT(Dirty(), Not(Contains(f)));
   EXPECT_DEATH(
       {
-        ctx_.dirty.durable.insert(f);
+        ctx_.dirty.durable.insert({f, DirtyNeeds::kChanged});
         Getattr(f);
       },
       absl::StrCat("invariant violated: FAILED_PRECONDITION: dirty-set: inode ",
@@ -15680,7 +15680,7 @@ TEST_F(DirCacheFSTest, ADirtyRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0)"),
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1)"),
               IsOk());
   ctx_.dirty.any = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
@@ -15694,7 +15694,8 @@ TEST_F(DirCacheFSTest, AnAtimeRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'atime', 1, 0)"), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'atime', 1, 0, 1)"),
+              IsOk());
   ctx_.dirty.atime = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -17308,7 +17309,7 @@ TEST_F(DirCacheFSTest, AFailedReadOfADirtyRowIsRedoneAtTheNextRequest) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);  // The table is read.
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0)"),
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1)"),
               IsOk());
   {
     // The update, as the pages of the table are refused.
@@ -26536,7 +26537,7 @@ TEST_F(DeadConnectionTest, ARowBesideAKeptFilesIsSeenWithTheFlagFalse) {
   ASSERT_FALSE(ctx_.dirty.any);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(), IsEmpty());
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0)"),
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1)"),
               IsOk());
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -26560,6 +26561,181 @@ TEST_F(DeadConnectionTest, ARowInPlaceOfAKeptFilesIsSeenWithTheFlagFalse) {
               Contains(HasSubstr("dirty-set: Context::dirty.any is false "
                                  "but the dirty table has rows")));
   ctx_.dirty.any = true;
+}
+
+// Row F3061, what a dirty row needs before a sync point may clear it
+// (schema.sql's dirty.needs; formal/writeback.tla, Needs).
+class DirtyNeedsTest : public DeadConnectionTest {
+ protected:
+  // What `id`'s row needs, or no row.
+  absl::StatusOr<std::optional<DirtyNeeds>> NeedsOf(InodeId id) {
+    ASSIGN_OR_RETURN(sqlite3::Statement *absl_nonnull stmt,
+                     db_.Prepared("SELECT needs FROM dirty WHERE inode = ?"));
+    absl::Cleanup reset = [stmt] { stmt->Reset().IgnoreError(); };
+    RETURN_IF_ERROR(stmt->Bind(1, id));
+    ASSIGN_OR_RETURN(bool found, stmt->Step());
+    if (!found) return std::nullopt;
+    return static_cast<DirtyNeeds>(stmt->Column<int64_t>(0));
+  }
+  static auto Needs(DirtyNeeds needs) { return IsOkAndHolds(Optional(needs)); }
+  InodeId MadeDir(std::string_view name) {
+    auto [reply, id] = Mkdir(kRootInode, name);
+    EXPECT_EQ(reply.error, 0) << name;
+    return id;
+  }
+};
+
+TEST_F(DirtyNeedsTest, ANewObjectNeedsItsDirectoryAlone) {
+  Start();
+  InodeId d = MadeDir("d");
+  EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kCreated));
+  EXPECT_THAT(NeedsOf(kRootInode), Needs(DirtyNeeds::kChanged));
+  // What is made in it changes it.
+  auto [reply, inner] = Mkdir(d, "inner");
+  ASSERT_EQ(reply.error, 0);
+  EXPECT_THAT(NeedsOf(inner), Needs(DirtyNeeds::kCreated));
+  EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kChanged));
+}
+
+// A change right after the create, whose phase 1 finds the row durable and
+// commits with no fsync of the cache (BeginMutation's fast path), says so in
+// the row all the same: its directory's fsync brings the object as it was
+// made (known_bugs/writeback_rename_leaves_created).
+TEST_F(DirtyNeedsTest, AChangeRightAfterTheCreateNeedsTheObjectToo) {
+  Start();
+  InodeId chmodded = MadeDir("chmod");
+  InodeId renamed = MadeDir("rename");
+  InodeId tagged = MadeDir("setxattr");
+  for (InodeId id : {chmodded, renamed, tagged}) {
+    ASSERT_TRUE(ctx_.dirty.durable.contains(id));
+    ASSERT_THAT(NeedsOf(id), Needs(DirtyNeeds::kCreated));
+  }
+  EXPECT_EQ(Chmod(chmodded, 0700).error, 0);
+  EXPECT_EQ(Rename(kRootInode, "rename", kRootInode, "renamed").error, 0);
+  EXPECT_EQ(Setxattr(tagged, "user.a", "1").error, 0);
+  for (InodeId id : {chmodded, renamed, tagged}) {
+    EXPECT_THAT(NeedsOf(id), Needs(DirtyNeeds::kChanged));
+  }
+}
+
+TEST_F(DirtyNeedsTest, AFileOpenForWritingMayGrow) {
+  MakeOldFile();
+  Start();
+  Created made = Create(kRootInode, "new", O_RDWR);
+  ASSERT_EQ(made.reply.error, 0);
+  EXPECT_THAT(NeedsOf(made.id), Needs(DirtyNeeds::kWritten));
+  ASSERT_EQ(Release(made.id, made.fh).error, 0);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Chmod(f, 0600).error, 0);
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kChanged));
+  OpenAndRelease(f, O_WRONLY);
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
+  // A later change leaves it what it was.
+  ASSERT_EQ(Chmod(f, 0640).error, 0);
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
+}
+
+// Row F3025 (known_bugs/writeback_unseen_no_bit): a mapping may store to a
+// written file until its last FORGET, so a change after a sync point has
+// cleared its row makes a row that a write may have grown, whatever changed.
+TEST_F(DirtyNeedsTest, AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth) {
+  MakeOldFile();
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  OpenAndRelease(f, O_WRONLY);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(NeedsOf(f), IsOkAndHolds(std::nullopt));
+  ASSERT_EQ(Chmod(f, 0600).error, 0);
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
+  // Its last FORGET ends that.
+  Forget(f, 1);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_EQ(Chmod(f, 0640).error, 0);
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kChanged));
+}
+
+// ... and the row that FORGET itself writes for a store it found.
+TEST_F(DirtyNeedsTest, AnUnseenStoresRowMayHideAGrowth) {
+  MakeOldFile();
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  OpenAndRelease(f, O_WRONLY);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  AppendToFile(Path("f"), "stored");
+  Forget(f, 1);
+  ASSERT_THAT(DirtyReason(f), IsOkAndHolds(Optional(std::string("store"))));
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
+}
+
+// Nor does its directory's fsync bring the access time a read gave a new
+// object since.
+TEST_F(DirtyNeedsTest, AReadOfANewFileNeedsTheFileToo) {
+  Start();
+  InodeId d = MadeDir("d");
+  ASSERT_THAT(MarkAtimeDirty(ctx_, d), IsOk());
+  EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kChanged));
+  EXPECT_THAT(DirtyReason(d), IsOkAndHolds(Optional(std::string("mutation"))));
+}
+
+// A row a listing inserts under a directory with a mutation's mark: dcfs did
+// not see that object made.
+TEST_F(DirtyNeedsTest, ARowAListingInsertsNeedsItsObject) {
+  MakeOldFile();
+  Start();
+  ASSERT_EQ(Chmod(kRootInode, 0755).error, 0);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kChanged));
+}
+
+// A start that recovers forgets the names of a new object, so its
+// directory's fsync no longer says the object is covered; one that carries
+// the rows carries what they need.
+TEST_F(DirtyNeedsTest, ARecoveredObjectNeedsItsOwnSyncACarriedOneNot) {
+  Start();
+  InodeId d = MadeDir("d");
+  ASSERT_THAT(CarryDirty(ctx_), IsOk());
+  EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kCreated));
+  ASSERT_THAT(UncarryDirty(ctx_), IsOk());
+  ASSERT_THAT(RecoverDirty(ctx_, /*dead_open=*/false), IsOk());
+  EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kChanged));
+}
+
+// Every file a start keeps for a dead mount, which may still write it: one with
+// a mutation's row, and one with a hold alone (RecoverDirty's dead-open rows).
+TEST_F(DirtyNeedsTest, EveryFileADeadConnectionKeepsMayGrow) {
+  MakeOldFileAt(Path("changed"));
+  MakeOldFileAt(Path("held"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId changed, Id("changed"));
+  ASSERT_OK_AND_ASSIGN(InodeId held, Id("held"));
+  ASSERT_EQ(Chmod(changed, 0600).error, 0);
+  ASSERT_THAT(NeedsOf(changed), Needs(DirtyNeeds::kChanged));
+  ASSERT_THAT(MarkHeld(ctx_, held, sqlite3::Durability::kNormal), IsOk());
+  ASSERT_THAT(RecoverDirty(ctx_, /*dead_open=*/true), IsOk());
+  EXPECT_THAT(NeedsOf(changed), Needs(DirtyNeeds::kWritten));
+  EXPECT_THAT(NeedsOf(held), Needs(DirtyNeeds::kWritten));
+  ASSERT_THAT(db_.Exec("DELETE FROM held_inodes"), IsOk());
+}
+
+// The checker finds a file open for writing whose row says less.
+TEST_F(DirtyNeedsTest, TheCheckerSeesAWritersRowThatSaysLess) {
+  MakeOldFile();
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(checker_->violations(), IsEmpty());
+  ASSERT_THAT(db_.Exec("UPDATE dirty SET needs = 1"), IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              Contains(HasSubstr("may grow with no request")));
+  ASSERT_THAT(db_.Exec("UPDATE dirty SET needs = 2"), IsOk());
+  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 }  // namespace

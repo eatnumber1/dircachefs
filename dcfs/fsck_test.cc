@@ -464,6 +464,9 @@ TEST(CheckCacheDatabaseTest, AFlagThatIsNeither0Nor1IsCorrupt) {
            Case{.sql = "INSERT INTO dirty (inode, seq, reason) "
                        "VALUES (1, 1, 'bogus')",
                 .finding = "dirty.reason of row 1 is bogus"},
+           Case{.sql = "INSERT INTO dirty (inode, seq, needs) "
+                       "VALUES (1, 1, 3)",
+                .finding = "dirty.needs of row 1 is 3"},
            Case{.sql = "INSERT INTO held_inodes (inode, copied) VALUES (1, 2)",
                 .finding = "held_inodes.copied of row 1 is 2"},
            Case{.sql = "INSERT INTO held_inodes (inode, copied, written) "

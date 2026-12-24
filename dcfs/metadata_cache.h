@@ -831,7 +831,7 @@ class Mutation {
  private:
   friend absl::StatusOr<Mutation> BeginMutation(
       Context &ctx, std::span<const InodeId> ids,
-      absl::FunctionRef<absl::Status()> body);
+      absl::FunctionRef<absl::Status()> body, DirtyNeeds needs);
   explicit Mutation(Context *ctx) : ctx_(ctx) {}
 
   Context *ctx_;
@@ -889,9 +889,14 @@ absl::StatusOr<bool> FillSymlink(Context &ctx, FillSnapshot snapshot,
 //
 // On success the mutation is in flight on `ids` (see Mutation) until the
 // returned Mutation ends.
+//
+// Each row says it needs `needs` at least (DirtyNeeds), or kWritten for a
+// file the kernel may store to with no request (row F3025: a sync step that
+// covers what dcfs saw change does not cover those stores).
 absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
-                                       absl::FunctionRef<absl::Status()> body);
+                                       absl::FunctionRef<absl::Status()> body,
+                                       DirtyNeeds needs = DirtyNeeds::kChanged);
 
 // The phase 1 of each mutation kind, as DirCacheFS runs it: each is one
 // BeginMutation() naming exactly the inodes the mutation changes.
@@ -978,7 +983,8 @@ absl::StatusOr<Mutation> BeginXattrChange(Context &ctx, InodeId id,
 // RecordChild). Does not add to ctx.dirty.durable: a caller that
 // knows the mark is durable whenever the row is (RecordNewChild,
 // for a row its own transaction inserted) adds it there itself.
-absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids);
+absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids,
+                       DirtyNeeds needs = DirtyNeeds::kChanged);
 
 // Step 23.8: adds `id` to the dirty set as an atime-only row (a row that
 // stands for a regular file's access time, which the backing filesystem

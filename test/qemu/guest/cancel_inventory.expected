@@ -26,12 +26,12 @@ plain | start-clean | ms | 40
 plain | start-after-crash-500-dirty | ms | 90
 plain | disk0-read | runs | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | runs | 1409
-plain | disk1-read | bytes | 28339200
+plain | disk1-read | runs | 1413
+plain | disk1-read | bytes | 28347392
 plain | disk2-read | runs | 459
 plain | disk2-read | bytes | 46786560
-plain | disk1-write | runs | 788
-plain | disk1-write | bytes | 101105664
+plain | disk1-write | runs | 798
+plain | disk1-write | bytes | 101093376
 plain | disk1-flush | runs | 225
 plain | disk1-flush | bytes | 0
 plain | disk2-write | runs | 803
@@ -39,8 +39,8 @@ plain | disk2-write | bytes | 177152000
 plain | disk2-flush | runs | 77
 plain | disk2-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000012425820431
-plain | rng-at-end | hash | 5180811836348027348
+plain | clock-at-end | ns | 1700000012435820431
+plain | rng-at-end | hash | 8631975380052911378
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218
@@ -61,12 +61,12 @@ cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 3
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 35444196
-cost | daemon | io_cache_read_calls | 8655
+cost | daemon | io_cache_read_bytes | 35473036
+cost | daemon | io_cache_read_calls | 8662
 cost | daemon | io_cache_resize_calls | 15
 cost | daemon | io_cache_sync_calls | 51
-cost | daemon | io_cache_write_bytes | 54718612
-cost | daemon | io_cache_write_calls | 25896
+cost | daemon | io_cache_write_bytes | 54722732
+cost | daemon | io_cache_write_calls | 25898
 cost | daemon | requests_CREATE | 504
 cost | daemon | requests_FLUSH | 1010
 cost | daemon | requests_FSYNC | 2
@@ -81,5 +81,5 @@ cost | daemon | requests_RELEASE | 506
 cost | daemon | requests_RELEASEDIR | 3
 cost | daemon | requests_RENAME | 1
 cost | daemon | requests_UNLINK | 1
-cost | daemon | steps | 472761
+cost | daemon | steps | 472763
 cost | daemon | transactions | 2061

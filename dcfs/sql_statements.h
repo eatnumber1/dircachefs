@@ -368,20 +368,35 @@ inline constexpr std::string_view kSqlInsertFilesystem =
 inline constexpr std::string_view kSqlDeleteFilesystem =
     "DELETE FROM filesystems WHERE device_id = ?";
 
+// Of a row already there only what it needs may rise: a new object's directory
+// covers it as it was made, not a read since.
 inline constexpr std::string_view kSqlMarkAtimeDirty =
     "INSERT INTO dirty (inode, reason, seq) "
-    "VALUES (?, 'atime', ?) ON CONFLICT (inode) DO NOTHING";
+    "VALUES (?, 'atime', ?) ON CONFLICT (inode) DO UPDATE SET needs = 1 "
+    "WHERE needs = 0";
 
 // cache::MarkUnseenStore: a row an unseen store's, unless it is a
-// mutation's (formal/dcfs_steps.tla, WrittenCloseCode).
+// mutation's (formal/dcfs_steps.tla, WrittenCloseCode); either way one a
+// write may have grown (dirty.needs).
 inline constexpr std::string_view kSqlMarkUnseenStore =
-    "INSERT INTO dirty (inode, reason, seq) VALUES (?, 'store', ?) "
-    "ON CONFLICT (inode) DO UPDATE SET reason = 'store' "
-    "WHERE reason = 'atime'";
+    "INSERT INTO dirty (inode, reason, seq, needs) VALUES (?, 'store', ?, 2) "
+    "ON CONFLICT (inode) DO UPDATE SET needs = 2, "
+    "reason = CASE reason WHEN 'atime' THEN 'store' ELSE reason END "
+    "WHERE reason = 'atime' OR needs < 2";
 
+// (A CASE, not MAX: that is a call of a function, which alone makes a rename
+// 1% more instructions: dcfs/instruction_counts.txt.)
 inline constexpr std::string_view kSqlInsertDirty =
-    "INSERT INTO dirty (inode, reason, seq) VALUES (?, 'mutation', ?) "
-    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', carried = 0";
+    "INSERT INTO dirty (inode, reason, seq, needs) "
+    "VALUES (?, 'mutation', ?, ?) "
+    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', carried = 0, "
+    "needs = CASE WHEN needs < excluded.needs THEN excluded.needs "
+    "ELSE needs END";
+
+// A mutation's row that stays, for a phase 1 whose rows are durable already
+// (BeginMutation).
+inline constexpr std::string_view kSqlRaiseDirtyNeeds =
+    "UPDATE dirty SET needs = ?1 WHERE inode = ?2 AND needs < ?1";
 
 inline constexpr std::string_view kSqlCarryDirty =
     "UPDATE dirty SET carried = 1 WHERE carried = 0";
@@ -475,9 +490,9 @@ inline constexpr std::string_view kSqlListHeld =
 // mutation's, every regular file with a mutation's row held, and every
 // hold an open's with no copy (this run's written-file set is empty).
 inline constexpr std::string_view kSqlDeadOpenMark =
-    "INSERT INTO dirty (inode, reason, seq) "
-    "SELECT inode, 'mutation', ? FROM held_inodes WHERE true "
-    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation'";
+    "INSERT INTO dirty (inode, reason, seq, needs) "
+    "SELECT inode, 'mutation', ?, 2 FROM held_inodes WHERE true "
+    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 2";
 
 inline constexpr std::string_view kSqlDeadOpenHold =
     "INSERT INTO held_inodes (inode, copied) "
@@ -514,6 +529,11 @@ inline constexpr std::string_view kSqlCountDirty = "SELECT COUNT(*) FROM dirty";
 
 inline constexpr std::string_view kSqlCountDirtyToRecover =
     "SELECT COUNT(*) FROM dirty WHERE carried = 0";
+
+// A recovered object's names are forgotten, so no directory's durability
+// says it is covered any more (dirty.needs; formal/writeback.tla, Recovered).
+inline constexpr std::string_view kSqlRecoverCreated =
+    "UPDATE dirty SET needs = 1 WHERE carried = 0 AND needs = 0";
 
 inline constexpr std::string_view kSqlRecoverResetDirectories =
     "UPDATE directories SET children_complete = 0, "
@@ -664,6 +684,8 @@ inline constexpr std::string_view kSqlFsckDamagedFlags =
     "dirty WHERE carried NOT IN (0, 1) UNION ALL SELECT "
     "format('dirty.reason of row %d is %s', inode, reason) FROM "
     "dirty WHERE reason NOT IN ('mutation', 'atime', 'store') UNION ALL SELECT "
+    "format('dirty.needs of row %d is %d', inode, needs) FROM "
+    "dirty WHERE needs NOT IN (0, 1, 2) UNION ALL SELECT "
     "format('held_inodes.copied of row %d is %d', inode, copied) FROM "
     "held_inodes WHERE copied NOT IN (0, 1) UNION ALL SELECT "
     "format('held_inodes.written of row %d is %d', inode, written) FROM "
@@ -742,6 +764,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlMarkAtimeDirty,
     kSqlMarkUnseenStore,
     kSqlInsertDirty,
+    kSqlRaiseDirtyNeeds,
+    kSqlRecoverCreated,
     kSqlCarryDirty,
     kSqlUncarryDirty,
     kSqlIsInodeDirty,
