@@ -958,11 +958,31 @@ def cleanup(args, src, startup, scratch):
 
 # No mutant starts with less free than this. Each one leaves its object, the
 # programs and guest images linked from it and their results in the disk
-# cache, which Bazel trims only while a server idles. A test that meets a
-# full disk fails, and its confirming run too: a false kill. chosen: far
-# above what one mutant writes, far below what a runner starts with (111 GB,
-# run 51371972206).
-DISK_FLOOR_BYTES = 10 * 1024**3
+# cache, which Bazel trims only while a server idles (--trim-disk-cache takes
+# them out). A test that meets a full disk fails, and its confirming run too:
+# a false kill. chosen: above the bound below which bazel_gate.py refuses to
+# run Bazel, far below what a runner starts with (111 GB, run 51371972206).
+DISK_FLOOR_BYTES = 16 * 1024**3
+
+
+def disk_cache_entries(directory):
+    """The paths of the entries of the Bazel disk cache in `directory`."""
+    entries = set()
+    for kind in ("ac", "cas"):
+        for top, _, names in os.walk(os.path.join(directory, kind)):
+            entries.update(os.path.join(top, name) for name in names)
+    return entries
+
+
+def trim_disk_cache(directory, keep):
+    """Removes from the Bazel disk cache in `directory` what is not in `keep`:
+    what the mutant that has just ended built, which nothing asks for again.
+    An entry another program removed first is no error."""
+    for entry in disk_cache_entries(directory) - keep:
+        try:
+            os.remove(entry)
+        except FileNotFoundError:
+            pass
 
 
 def free_disk(path):
@@ -1150,6 +1170,8 @@ def run(args):
                       "no mutant can be judged:\n%s" % (rc, tail[-1500:]),
                       file=sys.stderr)
                 return 2
+        disk_cache = getattr(args, "trim_disk_cache", "")
+        kept = disk_cache_entries(disk_cache) if disk_cache else set()
         started = time.time()
         for i, m in enumerate(mutants, 1):
             deadline = getattr(args, "deadline", None)
@@ -1187,6 +1209,8 @@ def run(args):
             finally:
                 with open(path, "wb") as f:
                     f.write(original)
+            if disk_cache:
+                trim_disk_cache(disk_cache, kept)
             r = dict(m, status=status, seconds=round(time.time() - t, 1),
                      killer=killer)
             if status == "error":
@@ -1496,6 +1520,10 @@ def main(argv=None):
                        "bazel or bazelisk)")
         p.add_argument("--gate", default=gate,
                        help="the Bazel gate every Bazel run goes through")
+        p.add_argument("--trim-disk-cache", default="", metavar="DIR",
+                       help="after each mutant, remove from the Bazel disk "
+                       "cache in DIR what was added since the baseline; only "
+                       "for a cache that nothing else uses (CI's)")
 
     def add_tier(p):
         p.add_argument("--tier", choices=("small", "medium"),

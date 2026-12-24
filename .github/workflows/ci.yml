@@ -1048,15 +1048,11 @@ jobs:
   # baseline (the build and the killers on the unmutated tree) of 10 to 12
   # minutes, a kill 50 to 88 s and a survivor 233 to 268 s at the median,
   # 427 s at most, 91 to 105 s on average; 1 h 50 to 2 h a shard. Its limit
-  # is the disk, not the time: each mutant leaves about 1 GB in the disk
-  # cache (56 to 66 GB a shard), which nothing trims, and of the 107 GB free
-  # at the start 32 to 42 were left once the scratch tree was gone. So a
-  # shard holds about 70 mutants; one that comes to mutate.py's
-  # DISK_FLOOR_BYTES ends as an error, and the matrix then needs more shards.
-  # The whole C++ scope has 1582 candidates in the range of that run
-  # (a6cab6aee..a2c0388c7, which touched 50 of them): 12 shards hold about
-  # 840. A night like that one runs 12 runners of about 4 mutants (about 47
-  # minutes each).
+  # is the time, not the disk: the 1 GB that each mutant leaves in the disk
+  # cache is taken out after it (--trim-disk-cache). It was the disk until
+  # 2026-12-24, when a night of 1,526 mutants, 127 a shard, ran out of it
+  # after 57 to 75 (run 51616498612). At 100 s a mutant the limit of 350
+  # minutes holds about 200 a shard, 2,400 in 12, the whole C++ scope.
   #
   # `max-parallel: 4`. GitHub runs 20 jobs of the account at once and queues
   # the rest, and the push run alone peaks at 22 (presubmit 3,
@@ -1258,14 +1254,15 @@ jobs:
         if: ${{ matrix.lang == 'cpp' }}
         run: >
           python3 tools/mutation/mutate.py changed
+          --trim-disk-cache ~/.cache/bazel-disk-cache
           --range "$MUTATION_RANGE" --max-mutants 0 --time-budget 0
           --shard "${{ matrix.shard }}/$MUTATION_SHARDS"
           --result mutation-nightly-cpp-${{ matrix.shard }}.json
       - name: Disk left after the mutants
-        # Every mutant adds its one-off entries to the disk cache, which
-        # nothing trims here (run 41298435225 died with ENOSPC, F389): this
-        # line tells what a shard's mutants took. Their scratch output base
-        # is removed by mutate.py before this runs.
+        # mutate.py takes each mutant's one-off entries out of the disk cache
+        # again (--trim-disk-cache; run 41298435225 died with ENOSPC, F389):
+        # this line shows that they are gone. Its scratch output base is
+        # removed before this runs.
         if: ${{ always() }}
         run: |
           df -h /

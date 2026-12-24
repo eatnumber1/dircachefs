@@ -20,7 +20,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import mutate
 import operators
 
-ARGS = {}  # arid, equivalent: filled from the command line
+ARGS = {}  # arid, equivalent, gate: filled from the command line
 
 
 def read_text(path):
@@ -1032,6 +1032,52 @@ class RunEndToEndTest(unittest.TestCase):
         self.assertEqual(self.statuses(), ["killed"])
         self.assertIn("2 not run (disk nearly full)", err.getvalue())
 
+    def test_what_a_mutant_adds_to_the_disk_cache_goes_with_it(self):
+        # Every mutant's objects, programs and images, about 1 GB, are of no
+        # use after it: seven of the night's shards ran out of disk after 57
+        # to 75 mutants (run 51616498612).
+        cache = os.path.join(self.dir, "cache")
+
+        def put(*paths):
+            for path in paths:
+                full = os.path.join(cache, path)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w") as f:
+                    f.write("x")
+
+        put("cas/aa/restored", "ac/bb/restored", "gc/lock")
+        real, seen = mutate.run_phases, []
+
+        def run_phases(args, src, *rest):
+            who = "baseline" if "XXXX" in read_text(
+                os.path.join(src, "dcfs/a.cc")) else "mutant"
+            seen.append((who, os.path.exists(
+                os.path.join(cache, "cas/cc/mutant"))))
+            put(*(d + "/" + who for d in ("cas/aa", "ac/bb", "cas/cc")))
+            return real(args, src, *rest)
+
+        self.write_mutants(["ok", "ok"])
+        args = self.args()
+        args.trim_disk_cache = cache
+        with mock.patch.object(mutate, "run_phases", run_phases), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(mutate.run(args), 0)
+        self.assertEqual(seen, [("baseline", False), ("mutant", False),
+                                ("mutant", False)])
+        left = sorted(os.path.relpath(os.path.join(top, name), cache)
+                      for top, _, names in os.walk(cache) for name in names)
+        self.assertEqual(left, [
+            "ac/bb/baseline", "ac/bb/restored", "cas/aa/baseline",
+            "cas/aa/restored", "cas/cc/baseline", "gc/lock"])
+
+    def test_the_disk_floor_is_above_the_gates_own_bound(self):
+        # Below that bound the gate refuses each Bazel run, and every mutant
+        # left is an error of its own (run 51616498612: 381 of them).
+        bound = re.search(r"^MIN_FREE_BYTES = (\d+) \* 2\*\*30$",
+                          read_text(ARGS["gate"]), re.M)
+        self.assertGreater(mutate.DISK_FLOOR_BYTES,
+                           int(bound.group(1)) * 2**30)
+
     def statuses(self):
         results = read_json(os.path.join(self.dir, "res.json"))
         return [r["status"] for r in results]
@@ -1114,7 +1160,7 @@ if __name__ == "__main__":
     rest = []
     for arg in sys.argv[1:]:
         key, eq, value = arg.partition("=")
-        if eq and key in ("arid", "equivalent"):
+        if eq and key in ("arid", "equivalent", "gate"):
             ARGS[key] = value
         else:
             rest.append(arg)

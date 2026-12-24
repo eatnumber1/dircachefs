@@ -240,6 +240,7 @@ jobs:
         if: ${{ matrix.lang == 'cpp' }}
         run: >
           python3 tools/mutation/mutate.py run --mutants mutants.json
+          --trim-disk-cache ~/.cache/bazel-disk-cache
           --shard ${{ matrix.shard }}/${{ matrix.shards }}
           --result rotation-cpp-${{ matrix.shard }}of${{ matrix.shards }}.json
           --manifest-out rotation-cpp-${{ matrix.shard }}of${{ matrix.shards }}.manifest.json
@@ -249,15 +250,16 @@ jobs:
         # run, so a survivor here is a candidate, not a gap.
         run: >
           python3 tools/mutation/mutate.py run --tier small
+          --trim-disk-cache ~/.cache/bazel-disk-cache
           --mutants mutants.json
           --shard ${{ matrix.shard }}/${{ matrix.shards }}
           --result rotation-tla-${{ matrix.shard }}of${{ matrix.shards }}.json
           --manifest-out rotation-tla-${{ matrix.shard }}of${{ matrix.shards }}.manifest.json
       - name: Disk left after the mutants
-        # Every mutant adds its one-off entries to the disk cache, which
-        # nothing trims here (run 41298435225 died with ENOSPC, F389): this
-        # line tells what a shard's mutants took. Their scratch output base
-        # is removed by mutate.py before this runs.
+        # mutate.py takes each mutant's one-off entries out of the disk cache
+        # again (--trim-disk-cache; run 41298435225 died with ENOSPC, F389):
+        # this line shows that they are gone. Its scratch output base is
+        # removed before this runs.
         if: ${{ always() }}
         run: |
           df -h /

@@ -1309,7 +1309,8 @@ def nightly_problems(text):
                          % re.escape(NIGHTLY_CRON), block, re.M):
             out.append(f"job {job} does not run on the nightly cron")
     shard = job_block(text, "mutation-nightly") or ""
-    for needle in ("--max-mutants 0", "--time-budget 0", "--shard"):
+    for needle in ("--max-mutants 0", "--time-budget 0", "--shard",
+                   "--trim-disk-cache ~/.cache/bazel-disk-cache"):
         if needle not in shard:
             out.append(f"the nightly shards lack {needle}")
     if re.search(r"--lang tla|lang == 'tla'|add tla", job_block(
@@ -1499,6 +1500,9 @@ def rotation_problems(text, ci):
                       " ".join(mutate.split()))) != 2:
         out.append("the shards do not generate group $GROUP/7 of both "
                    "languages")
+    if mutate.count("--trim-disk-cache ~/.cache/bazel-disk-cache") != 2:
+        out.append("a shard leaves what its mutants built in the disk cache "
+                   "(--trim-disk-cache): about 1 GB each, of 110 free")
     if mutate.count("--manifest-out") != 2:
         out.append("a language's shards write no manifest")
     if not re.search(r"^      max-parallel: %d$" % ROTATION_PARALLEL,
@@ -1651,6 +1655,11 @@ class RotationTest(unittest.TestCase):
         text = self.text().replace(
             "          - {lang: tla, shard: 23, shards: 23}\n", "")
         self.refused(text, "tla shards are not 1..N")
+
+    def test_a_shard_that_leaves_its_builds_is_rejected(self):
+        text = self.text().replace(
+            "--trim-disk-cache ~/.cache/bazel-disk-cache", "", 1)
+        self.refused(text, "leaves what its mutants built")
 
     def test_a_shard_without_a_manifest_is_rejected(self):
         text = self.text().replace(

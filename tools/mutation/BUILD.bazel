@@ -60,11 +60,13 @@ py_test(
     args = [
         "arid=$(rootpath arid.txt)",
         "equivalent=$(rootpath equivalent.txt)",
+        "gate=$(rootpath //tools/agents:bazel_gate.py)",
     ],
     data = [
         "arid.txt",
         "equivalent.txt",
         "scope.txt",
+        "//tools/agents:bazel_gate.py",
     ],
     deps = [":mutate_lib"],
 )
