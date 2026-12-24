@@ -1286,7 +1286,6 @@ test/qemu/gzip_unpacked_size_main.cc|main|pointer_without_nullability|1
 test/qemu/harness_waits_test.cc|Spawn|status_dropped|1
 test/qemu/host_sh_launcher.cc|main|pointer_without_nullability|1
 test/qemu/host_sh_launcher.cc|Fail|program_output|1
-test/qemu/host_sh_launcher.cc|ShortLink|status_without_builder|2
 test/qemu/judge_summary.cc|<file scope>|cppcoreguidelines-use-enum-class|3
 test/qemu/judge_summary.cc|<file scope>|pointer_without_nullability|1
 test/qemu/judge_summary.cc|ParseStateResult|pointer_without_nullability|1

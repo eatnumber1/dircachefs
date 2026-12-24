@@ -17,7 +17,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -204,34 +203,6 @@ TEST(HostShLauncher, PathLeadsToTheToolsDirectoryWhateverItsLength) {
   EXPECT_EQ(
       syscalls::realpath(path).value_or(""),
       syscalls::realpath(applets.substr(0, applets.rfind('/'))).value_or("x"));
-}
-
-// The directory of the short links is the user's own: a symlink in its place,
-// which would lead PATH wherever its maker chose, is refused, not followed.
-TEST(HostShLauncher, ASymlinkWhereTheLinkDirectoryShouldBeIsRefused) {
-  std::string parent =
-      absl::StrCat("/tmp/dcfs-host-tools-", syscalls::geteuid());
-  // Bazel gives each test action a /tmp of its own: this removes only what an
-  // earlier launch of this test made.
-  if (absl::StatusOr<std::vector<std::string>> made = ListDirectory(parent);
-      made.ok()) {
-    for (const std::string &name : *made) {
-      ASSERT_TRUE(syscalls::unlink(absl::StrCat(parent, "/", name)).ok())
-          << name;
-    }
-    ASSERT_TRUE(syscalls::rmdir(parent).ok());
-  }
-  absl::StatusOr<std::string> mine = ScriptNewDirectory("mine");
-  ASSERT_TRUE(mine.ok()) << mine.status();
-  ASSERT_TRUE(syscalls::chmod(*mine, 0700).ok());
-  ASSERT_TRUE(syscalls::symlink(*mine, parent).ok()) << parent;
-  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, RelativeTools());
-  EXPECT_TRUE(syscalls::unlink(parent).ok());
-  EXPECT_EQ(outcome.exit_code, kRefused) << outcome.output;
-  EXPECT_THAT(outcome.output,
-              testing::HasSubstr("fix: remove " + parent +
-                                 " (another user or a stale run made it)"));
-  EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("ran")));
 }
 
 TEST(HostShLauncher, ArgumentsReachTheScript) {

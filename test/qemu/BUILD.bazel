@@ -12321,14 +12321,48 @@ cc_binary(
     deps = [
         ":environment",
         ":environment_of_this_process",
+        ":host_tools_link",
         "//dcfs:span_of",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
         "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "host_tools_link",
+    testonly = 1,
+    srcs = ["host_tools_link.cc"],
+    hdrs = ["host_tools_link.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "host_tools_link_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["host_tools_link_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":host_tools_link",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -12348,7 +12382,6 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:syscalls",
-        "//dcfs/testonly:files",
         "//tools:script_test",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
