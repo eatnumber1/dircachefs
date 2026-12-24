@@ -25,6 +25,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/ci_runners.h"
 #include "tools/guest_test_graph.h"
 #include "tools/test_environment.h"
 
@@ -174,9 +175,11 @@ std::optional<std::pair<std::string, std::string>> FamilyOf(
 // <name>_ext4 has no journal and is no manual test, every other target of it
 // is manual and in the daily suite, and its <name>_ext4_journal exists. A
 // family whose night is missing a target would go unrun.
-std::optional<std::string> TargetProblem(
-    const std::string &label, const GuestRule &rule, const std::string &family,
-    const absl::btree_set<std::string> &daily) {
+std::optional<std::string> TargetProblem(const std::string &label,
+                                         const GuestRule &rule,
+                                         const std::string &family,
+                                         std::string_view ci,
+                                         const dcfs::Suites &suites) {
   bool manual = absl::c_linear_search(rule.tags, "manual");
   if (label == absl::StrCat("//test/qemu:", family, "_ext4")) {
     bool no_journal = absl::c_any_of(rule.args, [](const std::string &arg) {
@@ -189,18 +192,20 @@ std::optional<std::string> TargetProblem(
         "; fix: it is run before a landing on ext4 without a journal "
         "(NO_JOURNAL_MKFS on its backing disk)");
   }
-  if (manual && daily.contains(label)) return std::nullopt;
+  if (manual && !dcfs::RunnerOf(label, rule, ci, suites).empty()) {
+    return std::nullopt;
+  }
   return absl::StrCat(
       label, " is a target of a moved family that no landing runs and ",
-      manual ? "the daily suite does not hold" : "is not manual",
-      ", so no night would run it; fix: tag it manual so that "
-      "daily_manual_tests holds it");
+      manual ? "no night runs (a scheduled job's suite or tag)"
+             : "is not manual",
+      "; fix: tag it manual so that daily_manual_tests holds it, or give it "
+      "the tag a scheduled job selects");
 }
 
 std::vector<std::string> MovedProblems(
-    const absl::btree_map<std::string, GuestRule> &rules,
-    const absl::btree_set<std::string> &daily,
-    const absl::btree_set<std::string> &moved,
+    const absl::btree_map<std::string, GuestRule> &rules, std::string_view ci,
+    const dcfs::Suites &suites, const absl::btree_set<std::string> &moved,
     const std::vector<std::string> &filesystems) {
   std::vector<std::string> problems;
   absl::btree_set<std::string> has_journal_target;
@@ -211,7 +216,7 @@ std::vector<std::string> MovedProblems(
       has_journal_target.insert(parsed->first);
     }
     if (std::optional<std::string> problem =
-            TargetProblem(label, rule, parsed->first, daily)) {
+            TargetProblem(label, rule, parsed->first, ci, suites)) {
       problems.push_back(*std::move(problem));
     }
   }
@@ -233,6 +238,26 @@ GuestRule Target(std::vector<std::string> tags,
   return rule;
 }
 
+// The workflow of the cases: a nightly job that runs a suite, and one that
+// runs the tests of a kernel by their tag.
+constexpr std::string_view kCi =
+    "on:\n"
+    "  schedule:\n"
+    "    - cron: \"11 8 * * *\"\n"
+    "jobs:\n"
+    "  nightly:\n"
+    "    if: ${{ github.event.schedule == '11 8 * * *' }}\n"
+    "    steps:\n"
+    "      - run: go -- //test/qemu:daily\n"
+    "  kernels:\n"
+    "    if: ${{ github.event.schedule == '11 8 * * *' }}\n"
+    "    steps:\n"
+    "      - run: go --tag=dcfs-kernel-6-12\n";
+
+dcfs::Suites DailySuite(absl::btree_set<std::string> tests) {
+  return {{"//test/qemu:daily", std::move(tests)}};
+}
+
 TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {
   std::vector<std::string> fss = {"ext4", "xfs", "btrfs"};
   absl::btree_map<std::string, GuestRule> rules = {
@@ -241,26 +266,35 @@ TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {
       {"//test/qemu:a_test_ext4_journal", Target({"manual"})},
       {"//test/qemu:a_test_xfs", Target({"manual"})},
       {"//test/qemu:a_test_btrfs", Target({"manual"})},
-      {"//test/qemu:a_test_xfs_6_12", Target({"manual"})},
+      // A kernel variant is no member of the daily suite: its tag is run.
+      {"//test/qemu:a_test_xfs_6_12", Target({"manual", "dcfs-kernel-6-12"})},
       {"//test/qemu:b_test_xfs", Target({})}};
-  absl::btree_set<std::string> daily = {
-      "//test/qemu:a_test_ext4_journal", "//test/qemu:a_test_xfs",
-      "//test/qemu:a_test_btrfs", "//test/qemu:a_test_xfs_6_12"};
-  EXPECT_THAT(MovedProblems(rules, daily, {"a_test"}, fss), IsEmpty());
+  dcfs::Suites daily =
+      DailySuite({"//test/qemu:a_test_ext4_journal", "//test/qemu:a_test_xfs",
+                  "//test/qemu:a_test_btrfs"});
+  EXPECT_THAT(MovedProblems(rules, kCi, daily, {"a_test"}, fss), IsEmpty());
   // b_test has not moved: nothing is asked of it.
-  EXPECT_THAT(MovedProblems(rules, daily, {}, fss), IsEmpty());
-  // A target the daily suite does not hold, one that is not manual, a landing
-  // ext4 with a journal, a manual one, and a family with no ext4_journal.
-  absl::btree_set<std::string> short_daily = daily;
-  short_daily.erase("//test/qemu:a_test_btrfs");
-  EXPECT_THAT(MovedProblems(rules, short_daily, {"a_test"}, fss),
+  EXPECT_THAT(MovedProblems(rules, kCi, daily, {}, fss), IsEmpty());
+  // A target no suite holds, one whose kernel tag no job selects, one that is
+  // not manual, a landing ext4 with a journal, a manual landing, and a
+  // family with no ext4 with a journal.
+  EXPECT_THAT(MovedProblems(rules, kCi,
+                            DailySuite({"//test/qemu:a_test_ext4_journal",
+                                        "//test/qemu:a_test_xfs"}),
+                            {"a_test"}, fss),
               ElementsAre(HasSubstr("a_test_btrfs is a target of a moved "
-                                    "family that no landing runs and the "
-                                    "daily suite does not hold")));
+                                    "family that no landing runs and no "
+                                    "night runs")));
   absl::btree_map<std::string, GuestRule> bad = rules;
+  bad["//test/qemu:a_test_xfs_6_12"] = Target({"manual", "dcfs-kernel-7-3"});
+  EXPECT_THAT(MovedProblems(bad, kCi, daily, {"a_test"}, fss),
+              ElementsAre(HasSubstr("a_test_xfs_6_12 is a target of a moved "
+                                    "family that no landing runs and no "
+                                    "night runs")));
+  bad = rules;
   bad["//test/qemu:a_test_xfs"] = Target({});
   bad["//test/qemu:a_test_ext4"] = Target({}, {"'vdb:ext4:64M'"});
-  EXPECT_THAT(MovedProblems(bad, daily, {"a_test"}, fss),
+  EXPECT_THAT(MovedProblems(bad, kCi, daily, {"a_test"}, fss),
               ElementsAre(HasSubstr("a_test_ext4 is the landing's ext4 of a "
                                     "moved family and has a journal"),
                           HasSubstr("a_test_xfs is a target of a moved family "
@@ -268,11 +302,11 @@ TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {
   bad = rules;
   bad["//test/qemu:a_test_ext4"] =
       Target({"manual"}, {"'vdb:ext4:64M:-O ^has_journal'"});
-  EXPECT_THAT(MovedProblems(bad, daily, {"a_test"}, fss),
+  EXPECT_THAT(MovedProblems(bad, kCi, daily, {"a_test"}, fss),
               ElementsAre(HasSubstr("is manual")));
   bad = rules;
   bad.erase("//test/qemu:a_test_ext4_journal");
-  EXPECT_THAT(MovedProblems(bad, daily, {"a_test"}, fss),
+  EXPECT_THAT(MovedProblems(bad, kCi, daily, {"a_test"}, fss),
               ElementsAre(HasSubstr("a_test has moved and has no "
                                     "a_test_ext4_journal")));
 }
@@ -348,16 +382,24 @@ TEST(MovedFamiliesTest,
   for (const std::string &family : general) {
     if (!absl::c_linear_search(not_yet, family)) moved.insert(family);
   }
-  absl::btree_set<std::string> daily;
-  for (std::string_view label :
-       absl::StrSplit(Slurp("DAILY_TESTS"), '\n', absl::SkipEmpty())) {
-    daily.insert(std::string(label));
+  dcfs::Suites suites;
+  for (std::string_view word : absl::StrSplit(
+           dcfs::RequiredVariable("SUITE_TESTS"), ' ', absl::SkipEmpty())) {
+    std::pair<std::string_view, std::string_view> pair =
+        absl::StrSplit(word, '=');
+    absl::StatusOr<std::string> text =
+        dcfs::ReadFileToString(std::string(pair.second));
+    EXPECT_TRUE(text.ok()) << pair.second << ": " << text.status();
+    for (std::string_view test :
+         absl::StrSplit(text.value_or(""), '\n', absl::SkipEmpty())) {
+      suites[std::string(pair.first)].insert(std::string(test));
+    }
   }
   absl::btree_map<std::string, GuestRule> rules =
       dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
-  EXPECT_THAT(
-      MovedProblems(rules, daily, moved, ListOf(bzl, "SUPPORTED_FILESYSTEMS")),
-      IsEmpty());
+  EXPECT_THAT(MovedProblems(rules, Slurp("CI_YML"), suites, moved,
+                            ListOf(bzl, "SUPPORTED_FILESYSTEMS")),
+              IsEmpty());
 }
 
 }  // namespace

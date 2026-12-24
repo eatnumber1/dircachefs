@@ -2408,6 +2408,20 @@ cc_test(
     ],
 )
 
+# What runs a test on its own, read from the workflow and the test graph:
+# shared by unrun_exact_pins_test and supported_filesystems_test.
+cc_library(
+    name = "ci_runners",
+    testonly = 1,
+    srcs = ["ci_runners.cc"],
+    hdrs = ["ci_runners.h"],
+    deps = [
+        ":guest_test_graph",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
 # A manual test that holds an exact pin (exact_list, uml_expect,
 # expect_distinct_states, a baseline list its guest script reads) must be run
 # by the formal stage or a CI job, or be a row of unrun_exact_pins.txt (F4028).
@@ -2437,6 +2451,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "@absl//absl/container:btree",
+        ":ci_runners",
         ":guest_test_graph",
         ":test_environment",
         "//dcfs/testonly:files",
@@ -3086,14 +3101,19 @@ cc_test(
     timeout = "short",
     srcs = ["supported_filesystems_test.cc"],
     data = [
-        ":daily_suite_tests_0",
         ":test_graph",
         ":test_list",
+        "//:.github/workflows/ci.yml",
         "//:README.md",
         "//test/qemu:filesystems.bzl",
-    ],
+    ] + [":daily_suite_tests_%d" % index for index in range(len(DAILY_TEST_ROOTS))],
     env = {
+        "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
         "DAILY_TESTS": "$(rootpath :daily_suite_tests_0)",
+        "SUITE_TESTS": " ".join([
+            "%s=$(rootpath :daily_suite_tests_%d)" % (suite, index)
+            for index, suite in enumerate(DAILY_TEST_ROOTS)
+        ]),
         "FILESYSTEMS_BZL": "$(rootpath //test/qemu:filesystems.bzl)",
         "LANDING_TESTS": "$(rootpath :test_list)",
         "README": "$(rootpath //:README.md)",
@@ -3101,6 +3121,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":ci_runners",
         ":guest_test_graph",
         ":test_environment",
         "//dcfs/testonly:files",
