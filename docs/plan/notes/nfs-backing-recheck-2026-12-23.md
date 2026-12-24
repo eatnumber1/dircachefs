@@ -383,17 +383,17 @@ alone; over a held file each raises it by 1; both seen in the block of the
 original mount for a syscall made through the clone, with a mount over it.
 
 **Where else dcfs takes `ESTALE` for "gone"** (read, not run, at
-`cee3d26ff`):
+`cee3d26ff`; the rows that step 3 changed say so):
 
 | Place | On NFS |
 | --- | --- |
 | `backing.cc:ReadRemovedAttrs`, `dir_cache_fs.cc:ReadRemoval` | **unsafe**: `ESTALE` and a known last link retire the row, and no name is asked. The rule for the row above decides instead. |
-| `backing.cc:VerifyBackingIdentity` | **unsafe**: its `statx` returns `ESTALE` unconfirmed. On NFS this is the usual place: an open by handle that finds the inode in the client's cache asks the server nothing (`fs/nfs/export.c:nfs_fh_to_dentry`), so the first word from the server is the `statx`'s. Step 3 sends it through `StaleOrUnreadable`. |
-| `backing.cc:LateClose` | **unsafe through the one above**: `ESTALE` ends the hold with the row still there. Right after step 3, as then `ESTALE` means that the row went. |
+| `backing.cc:VerifyBackingIdentity` | was unsafe, done in step 3 (`Reach`, `OpenNode`): its `statx` returned `ESTALE` unconfirmed. On NFS this is the usual place: an open by handle that finds the inode in the client's cache asks the server nothing (`fs/nfs/export.c:nfs_fh_to_dentry`), so the first word from the server is the `statx`'s. |
+| `backing.cc:LateClose` | was unsafe, done in step 3: `ESTALE` ended the hold with the row still there. It now asks whether the row is there. |
 | `backing.cc:StaleOrUnreadable` | asks the names. A name that now gives another handle counts as another object, so a file moved under `subtree_check` loses its row: safe (its names become unknown, the next lookup makes a new row), but the nodeid changes while a program may have the file open. An object with no name in the cache is taken for gone on `ESTALE` alone: nothing of a directory is recorded by it. |
-| `StaleOrUnreadable`'s "its directory is gone" | right after step 3; a directory's handle never holds its parent (`exportfs_encode_fh`), so a move does not make it stale |
-| `metadata_cache.cc:FindMatchingRows` | not `ESTALE`, the same cause: a known inode number with another handle deletes the old row. Under `subtree_check` two links of one file in two directories would take the row from each other at each lookup. |
-| `backing.cc:BackingNlink` (the start's probe) | through `OpenNode`, so the unknown names are asked first; safe after step 3 |
+| `StaleOrUnreadable`'s "its directory is gone" | done in step 3: it asks whether the directory's row is there; a directory's handle never holds its parent (`exportfs_encode_fh`), so a move does not make it stale |
+| `metadata_cache.cc:FindMatchingRows` | not `ESTALE`, the same cause: a known inode number with another handle deletes the old row. Under `subtree_check` two links of one file in two directories would take the row from each other at each lookup (row F3075). |
+| `backing.cc:BackingNlink` (the start's probe) | through `OpenNode`, so the unknown names are asked first; safe since step 3 |
 | `PinGone`, `CheckPinLive`, the stubs in `Readdirplus` | btrfs only |
 
 The rows about moved files are why README should ask for `no_subtree_check`,
@@ -702,7 +702,7 @@ on NFS in unit tests in a guest, and no test-only switch is needed.
 | 7 | Removal on NFS: the three rules of question 4, one landing each: open by name; close before the change; the mark | the directory's mtime and listing after `rm`, equal to a native mount's; a file open in a program reads on after an unlink with a cold dentry cache |
 | 8 | `Flush` flushes the backing | `close` on a full server returns what a native `close` returns |
 | 9 | Permissions under an ACL (question R2) | the group member of M5 is refused through dcfs |
-| 10 | The start: refuse NFS other than 4.1 and later, and soft mounts (R1, R3); remove the refusal; README | the end-to-end guest test: contents, warm pass, restart, outage, changed fsid |
+| 10 | The start: refuse NFS other than 4.1 and later, and soft mounts (R1, R3); remove the refusal; README, which asks for `no_subtree_check` (row F3075) | the end-to-end guest test: contents, warm pass, restart, outage, changed fsid |
 | 11 | The systemd line on a real NFS mount | the unit order at boot |
 
 Steps 1 and 3 are worth having without NFS. Step 7 is the large one.
