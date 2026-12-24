@@ -361,22 +361,14 @@ absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &ctx, InodeId id);
 absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &ctx,
                                                       InodeId dir);
 
-// The names to ask the backing filesystem about `id` when its handle fails
-// with ESTALE (OpenNode, and the start's probe): one present dentry pointing
-// at it, or, if it has none, the unknown dentries (whose rows do not say
-// which object they named: a mutation that failed left them unknown), up
-// to `limit`; `more` if there were more unknown ones than that.
+// A name in a directory.
 struct NamedIn {
   InodeId parent = 0;
   std::string name;
 };
-struct NamesToAsk {
-  std::vector<NamedIn> names;
-  bool present = false;  // names is the one present dentry of `id`
-  bool more = false;
-};
-absl::StatusOr<NamesToAsk> NamesToAskAbout(Context &ctx, InodeId id,
-                                           size_t limit);
+// A present dentry pointing at `id`, if there is one: the name to ask the
+// backing filesystem about when `id`'s handle fails with ESTALE (OpenNode).
+absl::StatusOr<std::optional<NamedIn>> PresentName(Context &ctx, InodeId id);
 
 // --- Writes (each is one transaction) --------------------------------------
 
@@ -466,6 +458,12 @@ absl::StatusOr<int64_t> DirEpoch(Context &ctx, InodeId dir);
 // none; an existing row, and so its completeness, is left alone. Used when
 // a directory is discovered, so that re-discovering an already-populated
 // one does not throw its listing away. NotFound if no row for `dir`.
+//
+// One discovered by a recovering start's re-read (Context::rereading), or while
+// a row is kept that a start could not decide (ListKeptRows), may be one that
+// a power loss gave back and whose row went with its removal: it begins as one
+// whose listing was forgotten (epoch 1), so that such a start asks it
+// (ListForgottenListings; formal/gone_rows.tla, RecordedAt).
 absl::Status EnsureDirectory(Context &ctx, InodeId dir);
 
 // Forgets every dentry of `dir`, positive, negative or refused, whose name
@@ -994,6 +992,8 @@ struct RowsToRecover {
   // StartRun adds the files that were held (ListHeld), whose attributes are
   // unknown as well.
   std::vector<InodeId> accessed;
+  // Whether the last run ended uncleanly (StartRun).
+  bool unclean = false;
 };
 absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx);
 
@@ -1130,6 +1130,59 @@ absl::StatusOr<int64_t> CountDirtyRows(Context &ctx);
 // handle to the old one gets ESTALE. Directories are left (a removed one's
 // row goes at once). Returns how many rows went. One transaction.
 absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx);
+
+// Phase 3 of a removal that happened, of an object that cannot be read: one
+// link off the row's count, whatever its attributes (schema.sql,
+// inodes.nlink). Inside the caller's transaction.
+absl::Status CountLinkOff(Context &ctx, InodeId id);
+
+// Whether a removal's phase 1 found the name it removes to be `id`'s only link
+// (schema.sql, inodes.removing_only_link). NotFound if `id` has no row.
+absl::StatusOr<bool> OnlyLinkRemoved(Context &ctx, InodeId id);
+
+// The rows that a recovering start says OnlyLinkRemoved of and could not
+// decide, for the next: `ids`' among them from now on, dirty or not. Whatever
+// finds a name of the object takes it out.
+absl::Status KeepUndecided(Context &ctx, std::span<const InodeId> ids);
+absl::StatusOr<std::vector<InodeId>> ListKeptRows(Context &ctx);
+
+// At the end of a recovering start's decision: no recovered row but the kept
+// ones says OnlyLinkRemoved any more, since its object was reached.
+absl::Status ForgetRemovalsOfTheReached(Context &ctx);
+
+// Whether the object with inode number `ino` has a row that no mutation left
+// dirty, so that is of what has the number now.
+absl::StatusOr<bool> HasCleanRowOfNumber(Context &ctx, uint64_t ino);
+
+// The directories, at most `limit`, that may hold a name the cache lost track
+// of: their listing is not complete, and a recovery forgot it once or a name
+// in it is unknown (formal/gone_rows.tla, Asked).
+absl::StatusOr<std::vector<InodeId>> ListForgottenListings(Context &ctx,
+                                                           size_t limit);
+
+// Whether every directory that has a name is listed whole, with no name in it
+// unknown (formal/gone_rows.tla, WholeKnown). Then a row no name holds is of an
+// object that is gone.
+enum class TreeKnown {
+  kNo,
+  // But for a directory of dcfs.mountpoints, which is never listed: a file no
+  // name holds may have another link there, a directory not.
+  kButMountpoints,
+  kWhole,
+};
+absl::StatusOr<TreeKnown> IsTreeKnown(Context &ctx);
+
+// Whether any row but the root's has no name: two counts, each a scan of an
+// index.
+absl::StatusOr<bool> HasNamelessRow(Context &ctx);
+
+// The rows after `after`, at most `limit`, in inode order, that no name holds
+// and no program had open when a run ended (held_inodes): all of them if
+// `known` is kWhole, else the directories'. A scan of the inodes table.
+absl::StatusOr<std::vector<InodeId>> ListNamelessRows(Context &ctx,
+                                                      TreeKnown known,
+                                                      InodeId after,
+                                                      size_t limit);
 
 }  // namespace dcfs
 

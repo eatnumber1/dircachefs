@@ -452,6 +452,7 @@ void DirCacheFS::Destroy() {
   EndPassthrough();
   EndOpensNoProgramHas();
   EndHoldsNothingCanStoreTo();
+  RetryRefusedDeletes();
   ForgetEveryRecord();
   KeepHolds();
   // unmarked_holds_ stays: a hold whose held_inodes row was never written
@@ -924,16 +925,6 @@ void DirCacheFS::RetiredInMemory(InodeId id,
   }
 }
 
-bool DirCacheFS::KnownLastLink(InodeId id) {
-  // Held over the removal for the kernel's lookups, except where nothing is
-  // (HoldForRemoval).
-  bool held = lookups_.Counted(id).has_value() &&
-              !ctx_.filesystem.removal_renames_held_files;
-  if (held || OpenFdOf(id).has_value()) return false;
-  absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, id);
-  return attr.ok() && attr->valid && attr->st.st_nlink <= 1;
-}
-
 void DirCacheFS::ReadAttrs(InodeId id,
                            absl::optional_ref<const FileDescriptor> fd,
                            std::string_view op, std::vector<AttrsRead> &reads) {
@@ -989,28 +980,35 @@ void DirCacheFS::ReadRemoval(Removal &removal, bool is_dir,
   absl::StatusOr<RemovedRead> read = fd.has_value()
                                          ? ReadThrough(ctx_, removal.id, *fd)
                                          : ReadRemovedAttrs(ctx_, removal.id);
-  if (!read.ok()) {
+  if (read.ok()) {
+    // Not open with no link left: gone but for a held descriptor (or
+    // something outside dcfs pins the inode, but nothing reaches it through
+    // dcfs any more). The row is retired.
+    if (!open && read->stx.has_value() && read->stx->stx_nlink == 0) {
+      removal.fate = Removal::Fate::kRetire;
+      return;
+    }
+    // An open object: the attributes kept unknown while its link count is 0
+    // (WriteAttrs), the row kept until its last release.
+    if (read->stx.has_value()) {
+      removal.fate = Removal::Fate::kAttrs;
+      removal.stx = *read->stx;
+      return;
+    }
+    removal.stale = read->stale;
+  } else {
     LogPhase3Failure(op, read.status());
-    return;
   }
-  // Gone (its handle no longer decodes, and the removed name was its last
-  // known link), or not open with no link left (gone but for a held
-  // descriptor; or something outside dcfs pins the inode, but nothing
-  // reaches it through dcfs any more): the row is retired.
-  removal.stale = read->stale;
-  if ((read->stale && removal.last_link) ||
-      (!open && read->stx.has_value() && read->stx->stx_nlink == 0)) {
-    removal.fate = Removal::Fate::kRetire;
-    return;
-  }
-  // A stale handle with other links possible (known, or the count unknown
-  // before phase 1): no evidence the object is gone (xfs and btrfs answer
-  // ESTALE for an inode they cannot read). Unknown, as phase 1 left it.
-  if (!read->stx.has_value()) return;
-  // An open object: the attributes kept unknown while its link count is 0
-  // (WriteAttrs), the row kept until its last release.
-  removal.fate = Removal::Fate::kAttrs;
-  removal.stx = *read->stx;
+  // Not read: its handle no longer decodes, which says nothing by itself
+  // (xfs and btrfs answer ESTALE for an inode they cannot read), or the read
+  // failed. The removal took one link all the same, and the row's count is
+  // never below the object's (schema.sql, inodes.nlink): with one or none
+  // left on it the object is gone, or lives on only through dcfs's open.
+  // (formal/gone_rows.tla, Phase3Unread.)
+  absl::StatusOr<CachedAttr> row = GetAttr(ctx_, removal.id);
+  bool last = row.ok() && row->st.st_nlink <= 1;
+  removal.fate =
+      last && !open ? Removal::Fate::kRetire : Removal::Fate::kCountOff;
 }
 
 absl::Status DirCacheFS::RecordRemoval(const Mutation &mutation,
@@ -1023,15 +1021,36 @@ absl::Status DirCacheFS::RecordRemoval(const Mutation &mutation,
       return Phase3Step(ctx_, op, [&] {
         return RecordPhase3Attrs(ctx_, mutation, removal.id, removal.stx);
       });
+    case Removal::Fate::kCountOff:
+      return Phase3Step(ctx_, op,
+                        [&] { return CountLinkOff(ctx_, removal.id); });
     case Removal::Fate::kNothing:
       return absl::OkStatus();
   }
   return absl::OkStatus();
 }
 
-void DirCacheFS::SettleRemoval(Removal &removal) {
-  if (!removal.retired) return;
+void DirCacheFS::SettleRemoval(Removal &removal, bool recorded) {
+  RetryRefusedDeletes();
+  if (removal.fate != Removal::Fate::kRetire) return;
+  if (!recorded || !removal.retired) {
+    refused_deletes_.insert(removal.id);
+    return;
+  }
   RetiredInMemory(removal.id, removal.retired_row, std::move(removal.held));
+}
+
+void DirCacheFS::RetryRefusedDeletes() {
+  for (InodeId id : SortedKeys(refused_deletes_)) {
+    if (absl::Status retired = RetireRemoved(id, /*held=*/std::nullopt);
+        !retired.ok()) {
+      LOG(WARNING) << "could not delete the row of removed inode " << id
+                   << " (tried again at the next removal and at the stop): "
+                   << retired;
+      continue;
+    }
+    refused_deletes_.erase(id);
+  }
 }
 
 absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
@@ -2635,7 +2654,6 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   RET_CHECK_EQ(child.kind, LookupResult::Kind::kFound);
   std::vector<std::string> names = {std::string(name)};
 
-  bool last_link = KnownLastLink(child.id);
   // Phase 1: mark (parent, name) unknown and mark the attributes that are
   // about to change (the parent's mtime/ctime/nlink, the child's
   // nlink/ctime) unknown, in one transaction.
@@ -2680,8 +2698,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   std::vector<AttrsRead> reads;
   ReadAttrs(parent, std::nullopt, kOp, reads);
   bool was_held = held.has_value();
-  Removal removal{
-      .id = child.id, .held = std::move(held), .last_link = last_link};
+  Removal removal{.id = child.id, .held = std::move(held)};
   ReadRemoval(removal, is_dir, kOp);
   absl::Status recorded = ctx_.db.Transaction([&]() -> absl::Status {
     if (mutation.Owns(parent)) {
@@ -2693,7 +2710,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   });
   LogPhase3Failure(kOp, recorded);
   mutation.End();
-  if (recorded.ok()) SettleRemoval(removal);
+  SettleRemoval(removal, recorded.ok());
   // The lifetime model's Remove and Settle (formal/lifetime.tla).
   NoteLifetime(child.id, LifetimeStep::kRemoved, was_held ? 1 : 0);
   // The kernel marks the parent's modify fields stale without moving its
@@ -2792,8 +2809,6 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   std::vector<std::string> names = {std::string(name)};
   std::vector<std::string> newnames = {std::string(newname)};
 
-  bool dst_last_link =
-      dst_exists && !same_inode && !exchange && KnownLastLink(dst.id);
   // Phase 1, one transaction: mark both names unknown, and every attribute
   // set the rename changes unknown.
   ASSIGN_OR_RETURN(
@@ -2852,8 +2867,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
     ReadAttrs(dst.id, std::nullopt, kOp, reads);
   }
   bool dst_was_held = held_dst.has_value();
-  Removal removal{
-      .id = dst.id, .held = std::move(held_dst), .last_link = dst_last_link};
+  Removal removal{.id = dst.id, .held = std::move(held_dst)};
   if (replaced) {
     // A replaced directory can only have been empty, and is gone for good;
     // a file follows Unlink's row-lifetime rule.
@@ -2887,7 +2901,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   });
   LogPhase3Failure(kOp, recorded);
   mutation.End();
-  if (recorded.ok()) SettleRemoval(removal);
+  SettleRemoval(removal, recorded.ok());
   if (replaced) {
     // The lifetime model's Remove and Settle (formal/lifetime.tla).
     NoteLifetime(dst.id, LifetimeStep::kRemoved, dst_was_held ? 1 : 0);
@@ -3241,6 +3255,8 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   // and the link is replied as not completed (LinkNotCompleted). An unnamed
   // file (Tmpfile) has its first name now.
   tmpfiles_.erase(src);
+  // Linked, so not removed (an O_TMPFILE file whose row's delete was refused).
+  refused_deletes_.erase(src);
   LogPhase3Failure(
       "Link", RecordNewLink(ctx_, mutation, src, newparent, newname).status());
   mutation.End();
@@ -3964,6 +3980,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
         !retired.ok()) {
       LOG(WARNING) << "Release: could not delete the row of unlinked inode "
                    << id << ": " << retired;
+      refused_deletes_.insert(id);
     }
   }
   // The lifetime model's Release (formal/lifetime.tla), after the

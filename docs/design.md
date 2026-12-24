@@ -661,7 +661,7 @@ dcfs for it.
 and dcfs used to forget the row and reply `ENOENT` for a name that
 exists: an unknown answered as negative. Now `OpenNode`, after an `ESTALE`
 of the open or of the identity check, asks the directory that the object's
-present name is in (`NamesToAskAbout`, `FileHandle::FromDirEntry`). If the
+present name is in (`PresentName`, `FileHandle::FromDirEntry`). If the
 name is gone (`ENOENT` from a readable directory) or holds another handle,
 the object is gone, the row is forgotten and the reply is `ESTALE`. If it
 holds the same handle, or cannot be read, the reply is `EIO` and the row
@@ -678,21 +678,40 @@ can go while another was never listed. So that is `EIO`, the row kept. Until
 
 If the object is there, a listing or a lookup of its name finds the row again
 by its handle and names it. If it is gone, the row costs its space and no
-more. It goes when the inode number comes back with another object, or at the
-probe below, which asks only about rows that are dirty: once a sync point has
-cleared the row's mark, no start looks at it again. No ordinary removal
-leaves such a row; one whose record failed does, and a crash whose probe
-cannot tell (row F3078).
+more. It goes when the inode number comes back with another object, or by one
+of three rules (row F3078; `formal/gone_rows.tla`):
 
-That probe, of the rows a crashed run left dirty (`ProbeRecoveredRows`), is
-the one place that takes such an object for gone, since every object that the
-crashed run removed looks so. It first asks the unknown names (at most 16):
-one that holds the object, one that cannot be checked, or more of them, keeps
-the row; so do more links than one when dcfs last knew, and a file that a
-dead mount may still have open. A live object that the backing cannot read
-just then loses its nodeid by it (`limitations/ident_recovered_nameless`) and
-nothing else: its attributes and names were unknown already, and the row that
-a listing gives it is born dirty, as its directory is dirty.
+- **A removal records what it knows.** `inodes.nlink` is never below the
+  object's link count while a name of it is known: a `LINK` raises it in its
+  phase 1. So a removal that cannot read the object (`ESTALE`, `EMFILE`)
+  takes one off it, and at 0 the row goes. A delete that the database refuses
+  is tried again at the next removal and at the stop.
+- **A start that recovers asks the names.** The phase 1 of a removal of an
+  object's only link says so in the row (`inodes.removing_only_link`): then
+  the object has no link but at a name the cache can still ask about. The
+  probe of the dirty rows (`ProbeRecoveredRows`) notes the ones that say
+  `ESTALE`. If there are any, the start looks every unknown name up and reads
+  the directories whose listing it lost, each once, comparing inode numbers
+  and then handles (`ForgetGoneRows`). A noted row with that mark that none
+  of them holds goes. One read that fails, a directory that says `ESTALE` and
+  may be there, or more than 256 directories or a million names to read keep
+  all of them for the next start that recovers, dirty or not; so one bad
+  directory keeps them for as long as it is bad.
+  A power loss may also give a removed directory back, with the object in it
+  and no row of it in the cache. So a directory that such a start first finds,
+  or that is found while a row is kept, is read too (`EnsureDirectory`), and
+  one that is only seen in another, with no row, keeps all of them.
+- **A tree known whole decides the rest.** If every named directory's listing
+  is complete, a row that no name holds is a gone object's, whatever its link
+  count (`ForgetNamelessRows`, at a start after an unclean stop or one that
+  recovered a row). It reads the cache alone, and leaves a file that a dead
+  mount may still have open. A directory of `dcfs.mountpoints` is never listed
+  and may hold a file's other link: with one, only the rows of directories go
+  so.
+
+A row stays that has no such mark (a power loss took back the records of its
+removals, or its other link was never listed), while some directory is not
+listed or there is a directory of `dcfs.mountpoints`.
 
 The checks cost a few opens and a `name_to_handle_at` per name, on an error
 path only, with no interruption point before them: `OpenNode` also runs
@@ -1054,14 +1073,15 @@ count of a file's other name is one too many, and the directory's times too
 early. So where `BackingFilesystem::removal_renames_held_files` is true, dcfs
 takes no descriptor over a removal or a rename over a file (`HoldForRemoval`):
 a removal is one request, and phase 3 reads the file by its handle. A file with
-another name answers with its true count. `ESTALE` retires the row only if it
-had one link left before (`KnownLastLink`), and leaves the attributes unknown
-otherwise: it is never taken for "gone" of a file that may have another name
-(`nfs_removal_test`). A file that a program has open, or that dcfs holds after
-a write, is not right yet. If dcfs's descriptor is on the name that goes, the
-client still makes a `.nfs` name, and what dcfs reads is again not the last. If
-it is on a nameless dentry, as an open by handle with a cold dentry cache is,
-the client removes the file at once, and the program's next read is `ESTALE`.
+another name answers with its true count. `ESTALE` takes one link off the row's
+count, which is never below the file's (`inodes.nlink`; `ReadRemoval`), and
+retires the row only if none is left: it is never taken for "gone" of a file
+that may have another name (`nfs_removal_test`). A file that a program has
+open, or that dcfs holds after a write, is not right yet. If dcfs's descriptor
+is on the name that goes, the client still makes a `.nfs` name, and what dcfs
+reads is again not the last. If it is on a nameless dentry, as an open by handle
+with a cold dentry cache is, the client removes the file at once, and the
+program's next read is `ESTALE`.
 The rules for both are in the model (`formal/nfs_removal.tla`), and the code is
 without them: `known_bugs/nfs_removal_keeps_own.cfg` (its own descriptors are
 to be closed before the removal), `nfs_removal_open_by_handle.cfg` (files are

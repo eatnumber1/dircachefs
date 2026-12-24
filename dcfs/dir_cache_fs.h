@@ -902,12 +902,13 @@ class DirCacheFS : private Bookkeeping {
 
   // What phase 3 makes of an object one of whose names a backing unlink or
   // rename-over removed (the row-lifetime rule), read before the
-  // transaction (ReadRemoval): nothing (its read failed), its row retired
-  // (a directory, or a file gone or with nlink 0 and no dcfs open), or its
-  // attributes recorded (a dcfs open keeps the row until Release retires
-  // it once the last open closes with nlink 0; or links remain).
+  // transaction (ReadRemoval): its row retired (a directory, or a file gone
+  // or with nlink 0 and no dcfs open), its attributes recorded (a dcfs open
+  // keeps the row until Release retires it once the last open closes with
+  // nlink 0; or links remain), or, if it could not be read, one link counted
+  // off. kNothing: ReadRemoval did not run.
   struct Removal {
-    enum class Fate { kNothing, kRetire, kAttrs };
+    enum class Fate { kNothing, kRetire, kAttrs, kCountOff };
     InodeId id = 0;
     Fate fate = Fate::kNothing;
     struct statx stx{};  // kAttrs
@@ -917,31 +918,24 @@ class DirCacheFS : private Bookkeeping {
     // had (nullopt: already gone): for the removed record, after the commit.
     bool retired = false;
     std::optional<CachedAttr> retired_row = std::nullopt;
-    // Whether the row knew, before phase 1 made its attributes unknown,
-    // that the removed name was the object's last link (KnownLastLink).
-    bool last_link = false;
     // Whether its handle no longer decoded (ReadRemovedAttrs).
     bool stale = false;
   };
-  // Whether `id`'s row knows it has one link left (valid attributes,
-  // nlink 1), read before a removal's phase 1: what lets a stale handle in
-  // its phase 3 retire the row. Read only where phase 3 will read the
-  // object by its handle: neither held (the kernel holds no nodeid of it, or
-  // HoldForRemoval holds none of this filesystem) nor open. A nodeid the kernel
-  // holds whose HoldForRemoval failed (its OpenNode, logged) also reaches
-  // ReadRemovedAttrs, with this false: the conservative side, a stale handle
-  // then leaves the row unknown.
-  bool KnownLastLink(InodeId id);
   // Decides `removal`'s fate from its reads, with the mutation in flight.
-  // A failed read is logged and leaves kNothing.
+  // A failed read is logged.
   void ReadRemoval(Removal &removal, bool is_dir, std::string_view op);
   // Inside phase 3's transaction: the row deleted or its attributes
   // recorded, as `removal` says (a Phase3Step).
   absl::Status RecordRemoval(const Mutation &mutation, Removal &removal,
                              std::string_view op);
-  // After phase 3 committed: a retired row's in-memory state
-  // (RetiredInMemory).
-  void SettleRemoval(Removal &removal);
+  // After phase 3's transaction, committed (`recorded`) or not: a retired
+  // row's in-memory state (RetiredInMemory). A delete that the database
+  // refused is kept in refused_deletes_, and the ones kept before are tried
+  // again.
+  void SettleRemoval(Removal &removal, bool recorded);
+  // Tries the deletes of refused_deletes_ again, each once: at the next
+  // removal and at the stop (formal/gone_rows.tla, retry).
+  void RetryRefusedDeletes();
 
   // RetireRemoved's two halves. In the cache: `id`'s row deleted, with the
   // row it had (nullopt: already gone) in `removal`.
@@ -1340,6 +1334,11 @@ class DirCacheFS : private Bookkeeping {
   // The unnamed files Tmpfile made that no link has named yet (see
   // IsUnnamedTmpfile).
   absl::flat_hash_set<InodeId> tmpfiles_;
+
+  // Removed objects whose row's delete the database refused
+  // (RetryRefusedDeletes). A crash loses them: the next start then finds the
+  // rows (dcfs/backing.cc, ForgetGoneRows).
+  absl::flat_hash_set<InodeId> refused_deletes_;
 
   // See design.md "mmap after close" (held-fd workaround).
   //

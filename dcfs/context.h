@@ -300,6 +300,11 @@ struct Context {
   // (SyncBacking) and no release ends its held_inodes row
   // (FillReleasedAttrs, DirCacheFS::ReconcileHoldRow).
   absl::flat_hash_set<int64_t> dead_held = {};
+  // Whether a recovering start's re-read is running (RereadRecovered). A
+  // directory first found now may be one that a power loss gave back, with
+  // names in it that the cache once knew (EnsureDirectory;
+  // formal/known_bugs/gone_rows_found_dir_not_asked).
+  bool rereading = false;
   FillGuards fills = {};
   // What the sync points follow (DirCacheFS::RunDueSyncPoint, SyncDue).
   WritebackSettings writeback = {};

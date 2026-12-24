@@ -3759,6 +3759,7 @@ cc_library(
       "@absl//absl/algorithm:container",
       "@absl//absl/base:nullability",
       "@absl//absl/cleanup",
+      "@absl//absl/container:btree",
       "@absl//absl/container:fixed_array",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/container:flat_hash_set",

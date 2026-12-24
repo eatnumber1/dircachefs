@@ -621,14 +621,15 @@ count of a file's other name is one too many, and the directory's times too
 early. So where `BackingFilesystem::removal_renames_held_files` is true, dcfs
 takes no descriptor over a removal or a rename over a file (`HoldForRemoval`):
 a removal is one request, and phase 3 reads the file by its handle. A file with
-another name answers with its true count. `ESTALE` retires the row only if it
-had one link left before (`KnownLastLink`), and leaves the attributes unknown
-otherwise: it is never taken for "gone" of a file that may have another name
-(`nfs_removal_test`). A file that a program has open, or that dcfs holds after
-a write, is not right yet. If dcfs's descriptor is on the name that goes, the
-client still makes a `.nfs` name, and what dcfs reads is again not the last. If
-it is on a nameless dentry, as an open by handle with a cold dentry cache is,
-the client removes the file at once, and the program's next read is `ESTALE`.
+another name answers with its true count. `ESTALE` takes one link off the row's
+count, which is never below the file's (`inodes.nlink`; `ReadRemoval`), and
+retires the row only if none is left: it is never taken for "gone" of a file
+that may have another name (`nfs_removal_test`). A file that a program has
+open, or that dcfs holds after a write, is not right yet. If dcfs's descriptor
+is on the name that goes, the client still makes a `.nfs` name, and what dcfs
+reads is again not the last. If it is on a nameless dentry, as an open by handle
+with a cold dentry cache is, the client removes the file at once, and the
+program's next read is `ESTALE`.
 The rules for both are in the model (`formal/nfs_removal.tla`), and the code is
 without them: `known_bugs/nfs_removal_keeps_own.cfg` (its own descriptors are
 to be closed before the removal), `nfs_removal_open_by_handle.cfg` (files are

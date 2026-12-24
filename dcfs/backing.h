@@ -924,12 +924,9 @@ absl::Status RenameAt(Context &ctx, const Credentials &caller, InodeId parent,
                       std::string_view newname, unsigned flags);
 
 // For the start's probe of a recovered row: the backing link count of `id`, or
-// nullopt if the object no longer exists at all: its handle no longer decodes
-// (ESTALE), i.e. its last link was removed and nothing holds it open. In that
-// case the row has ALREADY been invalidated, so the caller must not touch it
-// again. Unlike OpenNode it takes an object that no unknown name holds for
-// gone (backing.cc, ForgetRecoveredIfGone). Does not update the cache
-// otherwise.
+// nullopt if its handle answers ESTALE. That is no proof that the object is
+// gone, and the row stays, but for one whose handle reached another object,
+// whose row went (VerifyBackingIdentity). Does not update the cache otherwise.
 absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id);
 
 // What ReadRemovedAttrs learned: the attributes, if the handle decoded;

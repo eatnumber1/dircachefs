@@ -18,11 +18,11 @@ plain | full-listing-reads | count | 1389
 plain | disk0-read | runs | 1
 plain | disk0-read | bytes | 4096
 plain | disk1-read | runs | 68
-plain | disk1-read | bytes | 3869696
+plain | disk1-read | bytes | 3898368
 plain | disk2-read | runs | 464
 plain | disk2-read | bytes | 7292928
-plain | disk1-write | runs | 66
-plain | disk1-write | bytes | 4362240
+plain | disk1-write | runs | 64
+plain | disk1-write | bytes | 4390912
 plain | disk1-flush | runs | 30
 plain | disk1-flush | bytes | 0
 plain | disk2-write | runs | 1328
@@ -53,7 +53,7 @@ cost | daemon | io_cache_read_bytes | 4236
 cost | daemon | io_cache_read_calls | 5
 cost | daemon | io_cache_resize_calls | 1
 cost | daemon | io_cache_sync_calls | 7
-cost | daemon | io_cache_write_bytes | 124132
-cost | daemon | io_cache_write_calls | 62
+cost | daemon | io_cache_write_bytes | 128252
+cost | daemon | io_cache_write_calls | 64
 cost | daemon | steps | 51
 cost | daemon | transactions | 7

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for the crash sweep's self-check (CrashSitesTest in
 // dcfs/dir_cache_fs_test.cc): phase 1 no longer marks a row's attributes
-// unknown. The statement that does (kSqlInvalidateAttr in
-// dcfs/sql_statements.h, MarkAttrsUnknown's) is replaced by a no-op update
-// of the same row, so that sqlite3_changes() still says whether the row
-// exists (MarkAttrsUnknown reads it: NoInode on 0) and the request goes on
-// as it would; recovery's own mark (kSqlRecoverInvalidateInodes) is
-// another statement and runs. Linked, with -Wl,--wrap=sqlite3_step, only
-// into //dcfs:dir_cache_fs_crash_sites_attrs_fault_test.
+// unknown. The statements that do (kSqlInvalidateAttr, kSqlInvalidateRemoved
+// and kSqlInvalidateLinked in dcfs/sql_statements.h) are replaced by an update
+// of the same row that leaves its mark, so that sqlite3_changes() still says
+// whether the row exists (MarkAttrsUnknown reads it: NoInode on 0) and the
+// request goes on as it would; recovery's own marks
+// (kSqlRecoverInvalidateInodes) are other statements and run. Linked, with
+// -Wl,--wrap=sqlite3_step, only into
+// //dcfs:dir_cache_fs_crash_sites_attrs_fault_test.
 
 #include <memory>
 #include <string>
@@ -31,8 +32,9 @@ int __wrap_sqlite3_step(sqlite3_stmt *stmt) {
           "__dcfs_wrapper_calls_"
           "sqlite3_step"){dcfs::WrapperScope::kScenario, ""};
   calls.Fired();
-  if (absl::NullSafeStringView(sqlite3_sql(stmt)) !=
-      "UPDATE inodes SET attrs_valid = 0 WHERE id = ?") {
+  std::string_view sql = absl::NullSafeStringView(sqlite3_sql(stmt));
+  if (!sql.starts_with("UPDATE inodes SET attrs_valid = 0") ||
+      !sql.ends_with("WHERE id = ?")) {
     return __real_sqlite3_step(stmt);
   }
   // The same statement with the row's id bound, made a no-op.
