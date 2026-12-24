@@ -5815,6 +5815,22 @@ cc_library(
     ("btrfs", "128M"),
 ]]
 
+# What dcfs believes after a removal over NFS (guest/nfs_removal_test.cc).
+qemu_cc_test(
+    name = "nfs_removal_test",
+    size = "small",
+    srcs = ["guest/nfs_removal_test.cc"],
+    disks = [("sda", "ext4", "64M")],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs4"],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        "//dcfs/testonly:in_process_mount",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # What a cold listing over NFS asks the server for (guest/nfs_listing_test.cc).
 qemu_cc_test(
     name = "nfs_listing_test",

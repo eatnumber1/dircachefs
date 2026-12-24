@@ -907,6 +907,10 @@ made alike (their change times are the images'), and on a server that keeps
 change times coarsely (to the second, say) two different files can have the same
 one by chance. None of these makes dcfs refuse a cache that is SOURCE's own.
 
+**A removed file that a program has by `O_PATH` alone** answers `ESTALE` through
+dcfs. The NFS client by itself keeps such a file, under a `.nfs` name, until the
+last descriptor closes. (A removed working directory is `ESTALE` there too.)
+
 **Another export below SOURCE.** Where the server has a filesystem of its own
 below the export (`crossmnt`, `nohide`), an NFS client mounts it by itself when
 somebody walks into its directory. Through dcfs that directory is a stub, as a

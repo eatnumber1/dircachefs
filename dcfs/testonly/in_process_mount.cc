@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "dcfs/testonly/in_process_mount.h"
+
+#include <fcntl.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MNT_* macros)
+
+#include <memory>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "absl/functional/function_ref.h"
+#include "absl/random/random.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "dcfs/backing.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/context.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/fd.h"
+#include "dcfs/fuse_dispatch.h"
+#include "dcfs/fuse_mount.h"
+#include "dcfs/interrupts.h"
+#include "dcfs/kernel_cache.h"
+#include "dcfs/migrate.h"
+#include "dcfs/mount_fds.h"
+#include "dcfs/mount_options.h"
+#include "dcfs/session_loop.h"
+#include "dcfs/sqlite.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/termination_signals.h"
+
+namespace dcfs {
+namespace {
+
+// Serves the mount until its device is gone; calls `mounted` once it is there.
+absl::Status Serve(const std::string &source, const std::string &mountpoint,
+                   const std::string &cache_db,
+                   absl::FunctionRef<void()> mounted) {
+  ASSIGN_OR_RETURN(
+      FileDescriptor root,
+      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  ASSIGN_OR_RETURN(sqlite3::Connection db,
+                   sqlite3::ConnectionFactory{.path = cache_db}.Open());
+  MountFds mounts;
+  absl::BitGen rng;
+  Context ctx{.db = db, .mounts = mounts, .rng = rng};
+  ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, root));
+  RETURN_IF_ERROR(Migrate(db, identity));
+  RETURN_IF_ERROR(Startup(ctx, std::move(root), "boot", /*mount_id=*/1));
+  ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
+  std::vector<std::string> options = {std::string(kDefaultPermissions),
+                                      std::string(kAllowOther)};
+  FileDescriptor device;
+  DirCacheFS fs(
+      ctx,
+      {.mount_options = options, .backing_stack_depth = {}, .proc_dir = proc});
+  ASSIGN_OR_RETURN(
+      device, BackingOpenat(DirFd::Cwd(), kFuseDevice, O_RDWR | O_CLOEXEC));
+  std::string data = FuseMountData(options, syscalls::FuseDeviceOption(device),
+                                   syscalls::getuid(), syscalls::getgid());
+  std::string type(kFuseMountType);
+  RETURN_IF_ERROR(
+      BackingMount("in-process", mountpoint, type.c_str(), 0, data.c_str()));
+  mounted();
+  TerminationFlag termination;  // no handler sets it
+  fs.set_device(device);
+  DeviceMessageSource messages(device);
+  DeviceReplySink replies(device);
+  FuseDispatch dispatch(fs);
+  SessionLoop loop(messages, ctx.request_unique, replies, dispatch,
+                   termination);
+  ctx.interrupts = &loop;
+  ctx.kernel_cache = &loop;
+  absl::Status served = loop.Run();
+  ctx.interrupts = &NoInterrupts();
+  ctx.kernel_cache = &NoKernelCache();
+  return served;
+}
+
+}  // namespace
+
+absl::StatusOr<std::unique_ptr<InProcessMount>> InProcessMount::Start(
+    std::string source, std::string mountpoint, std::string cache_db) {
+  std::unique_ptr<InProcessMount> mount(
+      new InProcessMount(std::move(mountpoint)));
+  mount->thread_ = std::thread([raw = mount.get(), from = std::move(source),
+                                cache = std::move(cache_db)] {
+    raw->served_ = Serve(from, raw->mountpoint_, cache, [raw] {
+      raw->mounted_ = true;
+      raw->up_.Notify();
+    });
+    if (!raw->mounted_) raw->up_.Notify();
+  });
+  mount->up_.WaitForNotification();
+  if (mount->mounted_) return mount;
+  mount->thread_.join();
+  return mount->served_;
+}
+
+absl::Status InProcessMount::Stop() {
+  absl::Status result = BackingUmount2(mountpoint_, 0);
+  // Busy: what holds it is an error of the test's, and the thread ends all the
+  // same once that lets go.
+  if (!result.ok()) result.Update(BackingUmount2(mountpoint_, MNT_DETACH));
+  if (thread_.joinable()) {
+    thread_.join();
+    result.Update(served_);
+  }
+  return result;
+}
+
+InProcessMount::~InProcessMount() {
+  if (!thread_.joinable()) return;
+  // A test that ended early may have left something open there.
+  BackingUmount2(mountpoint_, MNT_DETACH).IgnoreError();
+  thread_.join();
+}
+
+}  // namespace dcfs

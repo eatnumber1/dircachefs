@@ -1354,6 +1354,7 @@ qemu_cc_test(
 # DirCacheFS (fuse_dispatch.h), and INIT's choice and the session's end.
 cc_library(
     name = "fuse_dispatch",
+    visibility = ["//dcfs/testonly:__pkg__"],
     hdrs = ["fuse_dispatch.h"],
     srcs = ["fuse_dispatch.cc"],
     deps = [
@@ -1589,6 +1590,7 @@ cc_test(
 # The data of the FUSE mount, which dcfs makes with mount(2) (fuse_mount.h).
 cc_library(
     name = "fuse_mount",
+    visibility = ["//dcfs/testonly:__pkg__"],
     hdrs = ["fuse_mount.h"],
     srcs = ["fuse_mount.cc"],
     deps = [
@@ -1646,6 +1648,7 @@ cc_test(
 # of default_permissions that Init makes.
 cc_library(
     name = "mount_options",
+    visibility = ["//dcfs/testonly:__pkg__"],
     hdrs = ["mount_options.h"],
     deps = [
       "@absl//absl/algorithm:container",
@@ -3486,6 +3489,7 @@ cc_library(
 
 cc_library(
     name = "kernel_cache",
+    visibility = ["//dcfs/testonly:__pkg__"],
     srcs = ["kernel_cache.cc"],
     hdrs = ["kernel_cache.h"],
     deps = [
@@ -3512,6 +3516,7 @@ cc_library(
 
 cc_library(
     name = "session_loop",
+    visibility = ["//dcfs/testonly:__pkg__"],
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
     deps = [

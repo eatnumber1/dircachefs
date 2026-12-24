@@ -51,6 +51,7 @@
 //dcfs/testonly:cost_counter
 //dcfs/testonly:files
 //dcfs/testonly:hold_hooks
+//dcfs/testonly:in_process_mount
 //dcfs/testonly:invariant_checker
 //dcfs/testonly:main_recorder
 //dcfs/testonly:process
@@ -166,6 +167,7 @@
 //test/qemu:kernel_facts_nfs_stack
 //test/qemu:nfs_automount_test_bin
 //test/qemu:nfs_listing_test_bin
+//test/qemu:nfs_removal_test_bin
 //test/qemu:nfs_source_test_btrfs_bin
 //test/qemu:nfs_source_test_ext4_bin
 //dcfs/testonly:files_test_bin

@@ -3365,8 +3365,14 @@ absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id) {
     if (err != ESTALE && err != ENOENT) return fd.status();
     return RemovedRead{.stx = std::nullopt, .stale = true};
   }
-  ASSIGN_OR_RETURN(struct statx stx, ReadPhase3Attrs(ctx, id, *fd));
-  return RemovedRead{.stx = stx};
+  absl::StatusOr<struct statx> stx = ReadPhase3Attrs(ctx, id, *fd);
+  // An NFS client that still has the inode opens it, and hears of the server
+  // that it is gone only here.
+  if (ErrnoOf(stx.status()) == ESTALE) {
+    return RemovedRead{.stx = std::nullopt, .stale = true};
+  }
+  RETURN_IF_ERROR(stx.status());
+  return RemovedRead{.stx = *stx};
 }
 
 absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd) {

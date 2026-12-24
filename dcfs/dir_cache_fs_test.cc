@@ -14507,6 +14507,29 @@ TEST_F(DirCacheFSTest, AListingKeepsTheOrderOfItsBoundaries) {
   EXPECT_THAT(refused.names, testing::ContainerEq(backing));
 }
 
+// Where the backing renames a removed file that something holds
+// (BackingFilesystem::removal_renames_held_files), dcfs holds none over the
+// removal: a name that is left still leads to the file, with its count, and
+// what the kernel keeps of one that is gone is ESTALE.
+TEST_F(DirCacheFSTest, ARemovalHoldsNothingWhereThatWouldRenameTheFile) {
+  WriteFile(Path("a"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("a"), DirFd::Cwd(), Path("b"), 0),
+      IsOk());
+  Start();
+  ctx_.filesystem.removal_renames_held_files = true;
+  auto [found, a] = Lookup(kRootInode, "a");
+  ASSERT_EQ(found.error, 0);
+  ASSERT_EQ(Lookup(kRootInode, "b").first.error, 0);
+  InodeId file = static_cast<InodeId>(a.nodeid);
+  EXPECT_EQ(Unlink(kRootInode, "b").error, 0);
+  auto [left, attr] = Getattr(file);
+  EXPECT_EQ(left.error, 0);
+  EXPECT_EQ(attr.nlink, 1u);
+  EXPECT_EQ(Unlink(kRootInode, "a").error, 0);
+  EXPECT_EQ(Getattr(file).first.error, -ESTALE);
+}
+
 // A directory that goes while it is listed: the listing is an error, and what
 // it had read is not recorded.
 TEST_F(DirCacheFSTest, AListingOfADirectoryThatGoesFails) {
@@ -16007,6 +16030,58 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
   ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
   EXPECT_FALSE(row.valid);
+}
+
+// The same where a removal holds nothing (BackingFilesystem::
+// removal_renames_held_files) and the kernel has the nodeid: ESTALE of a file
+// that had two links, or whose count was unknown, keeps its row, and the name
+// that is left leads to it.
+TEST_F(DirCacheFSTest, EstaleOfAnUnheldFileKeepsTheRowUnlessItHadOneLink) {
+  WriteFile(Path("two"));
+  WriteFile(Path("unknown"));
+  for (std::string_view name : {"two", "unknown"}) {
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(absl::StrCat(name, "_left")), 0),
+                IsOk());
+  }
+  Start();
+  ctx_.filesystem.removal_renames_held_files = true;
+  for (std::string_view name : {"two", "unknown"}) {
+    SCOPED_TRACE(name);
+    auto [found, entry] = Lookup(kRootInode, name);
+    ASSERT_EQ(found.error, 0);
+    InodeId file = static_cast<InodeId>(entry.nodeid);
+    if (name == "unknown") {
+      // As a LINK whose phase 3 failed leaves it.
+      ASSERT_OK_AND_ASSIGN(Mutation link, BeginAttrChange(ctx_, file));
+      link.End();
+    }
+    OpenByHandleFailures().push_back(ESTALE);
+    EXPECT_EQ(Unlink(kRootInode, name).error, 0);
+    EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
+    ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, file));
+    EXPECT_FALSE(row.valid);
+    auto [left, attr] = Getattr(file);
+    EXPECT_EQ(left.error, 0);
+    EXPECT_EQ(attr.nlink, 1u);
+    auto [other, same] = Lookup(kRootInode, absl::StrCat(name, "_left"));
+    EXPECT_EQ(other.error, 0);
+    EXPECT_EQ(same.nodeid, entry.nodeid);
+  }
+}
+
+// An NFS client that still has the inode opens the handle of a file that is
+// gone, and says ESTALE at the statx: the handle is as stale.
+TEST_F(DirCacheFSTest, AnEstaleOfTheStatxIsAStaleHandle) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  StatxFailure() = ESTALE;
+  ASSERT_OK_AND_ASSIGN(RemovedRead read, ReadRemovedAttrs(ctx_, f));
+  EXPECT_TRUE(read.stale);
+  EXPECT_FALSE(read.stx.has_value());
+  StatxFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(ReadRemovedAttrs(ctx_, f).status()), EIO);
 }
 
 // A stale handle whose row is kept (another link known) says nothing to the

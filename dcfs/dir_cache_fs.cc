@@ -857,6 +857,7 @@ absl::Status DirCacheFS::ReplyEntry(FuseRequest &req, const EntryReply &entry) {
 }
 
 std::optional<FileDescriptor> DirCacheFS::HoldForRemoval(InodeId id) {
+  if (ctx_.filesystem.removal_renames_held_files) return std::nullopt;
   if (!lookups_.Counted(id).has_value()) return std::nullopt;
   absl::StatusOr<FileDescriptor> fd = OpenNode(ctx_, id, O_PATH | O_NOFOLLOW);
   if (!fd.ok()) {
@@ -924,9 +925,11 @@ void DirCacheFS::RetiredInMemory(InodeId id,
 }
 
 bool DirCacheFS::KnownLastLink(InodeId id) {
-  if (lookups_.Counted(id).has_value() || OpenFdOf(id).has_value()) {
-    return false;
-  }
+  // Held over the removal for the kernel's lookups, except where nothing is
+  // (HoldForRemoval).
+  bool held = lookups_.Counted(id).has_value() &&
+              !ctx_.filesystem.removal_renames_held_files;
+  if (held || OpenFdOf(id).has_value()) return false;
   absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, id);
   return attr.ok() && attr->valid && attr->st.st_nlink <= 1;
 }

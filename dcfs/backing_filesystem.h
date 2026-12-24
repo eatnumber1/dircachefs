@@ -120,6 +120,15 @@ struct BackingFilesystem {
   // first, all of them.
   bool attributes_come_with_names = false;
 
+  // Whether the removal of a name of a file that a descriptor holds, dcfs's own
+  // O_PATH one too, only renames it, to be removed with a later request that
+  // nobody waits for: an NFS client's .nfsXXXX (fs/nfs/dir.c:nfs_unlink and
+  // nfs_rename, Linux v6.12 and v6.18). The link count and the directory's
+  // times that dcfs reads after the removal are then not the last
+  // (nfs_removal_test), so it takes no descriptor before one, and what else
+  // refers to the object by the kernel gets ESTALE.
+  bool removal_renames_held_files = false;
+
   // Whether the type has choices of its own above (and tests on them): false
   // for a type that is served the generic way, of which the start warns
   // (GenericWayWarning).

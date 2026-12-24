@@ -688,6 +688,38 @@ cc_library(
     ],
 )
 
+# A dcfs mount that a thread of the test serves (in_process_mount.h).
+cc_library(
+    name = "in_process_mount",
+    testonly = True,
+    srcs = ["in_process_mount.cc"],
+    hdrs = ["in_process_mount.h"],
+    visibility = ["//test/qemu:__pkg__"],
+    deps = [
+        "//dcfs:backing",
+        "//dcfs:backing_syscalls",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:fuse_dispatch",
+        "//dcfs:fuse_mount",
+        "//dcfs:interrupts",
+        "//dcfs:kernel_cache",
+        "//dcfs:migrate",
+        "//dcfs:mount_fds",
+        "//dcfs:mount_options",
+        "//dcfs:session_loop",
+        "//dcfs:sqlite",
+        "//dcfs:syscalls",
+        "//dcfs:termination_signals",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/synchronization",
+    ],
+)
+
 # A plain-data Bookkeeping that the invariant checker's tests edit.
 cc_library(
     name = "fake_bookkeeping",

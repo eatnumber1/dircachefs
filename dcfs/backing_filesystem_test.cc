@@ -38,7 +38,8 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
             empty_subvolume_dir_ino, inode_answers_from_memory,
             flushes_at_close, has_generations, derived_xattrs,
             mount_flags_rule_atime, attributes_come_with_names,
-            has_own_choices] = BackingFilesystemFor(f_type, release);
+            removal_renames_held_files, has_own_choices] =
+          BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(syncfs_fails_when_stopped) << f_type << " " << release;
       EXPECT_EQ(trusted_names, f_type == TMPFS_MAGIC
@@ -52,6 +53,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       EXPECT_EQ(derived_xattrs, "") << f_type;
       EXPECT_TRUE(mount_flags_rule_atime) << f_type;
       EXPECT_FALSE(attributes_come_with_names) << f_type;
+      EXPECT_FALSE(removal_renames_held_files) << f_type;
       EXPECT_EQ(has_own_choices, f_type == TMPFS_MAGIC) << f_type;
     }
   }
@@ -69,6 +71,7 @@ TEST(BackingFilesystemTest, TheDefaultsAreTheGenericAnswers) {
   EXPECT_EQ(generic.derived_xattrs, "");
   EXPECT_TRUE(generic.mount_flags_rule_atime);
   EXPECT_FALSE(generic.attributes_come_with_names);
+  EXPECT_FALSE(generic.removal_renames_held_files);
   EXPECT_FALSE(generic.has_own_choices);
 }
 
@@ -175,8 +178,8 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     auto [identity, syncfs_fails_when_stopped, trusted_names,
           empty_subvolume_dir_ino, inode_answers_from_memory, flushes_at_close,
           has_generations, derived_xattrs, mount_flags_rule_atime,
-          attributes_come_with_names, has_own_choices] =
-        BackingFilesystemFor(NFS_SUPER_MAGIC, release);
+          attributes_come_with_names, removal_renames_held_files,
+          has_own_choices] = BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
     EXPECT_FALSE(syncfs_fails_when_stopped) << release;
     EXPECT_EQ(trusted_names, TrustedNamesListedTo::kUnknown);
@@ -188,6 +191,7 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     EXPECT_EQ(derived_xattrs, "system.nfs4_");
     EXPECT_FALSE(mount_flags_rule_atime);
     EXPECT_TRUE(attributes_come_with_names);
+    EXPECT_TRUE(removal_renames_held_files);
     EXPECT_TRUE(has_own_choices);
   }
 }

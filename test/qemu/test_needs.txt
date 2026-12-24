@@ -782,6 +782,12 @@
 //test/qemu:nfs_listing_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_listing_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_listing_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_removal_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_removal_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_removal_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:nfs_removal_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_removal_test | nfs_server | the modules bundle has nfsd
+//test/qemu:nfs_removal_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_source_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:nfs_source_test_btrfs | module_lockd | the modules bundle has lockd
 //test/qemu:nfs_source_test_btrfs | module_nfsd | the modules bundle has nfsd

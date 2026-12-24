@@ -1046,6 +1046,28 @@ opens is told, as natively (`kernel_facts_nfs_test`,
 that answer (`fs/fuse/file.c:fuse_flush`, `force`); natively a fatal one ends the
 wait for the server's `COMMIT`, though not for the writes before it.
 
+**A removal.** The NFS client makes the removal of a name that a descriptor
+holds, `O_PATH` too, a rename to `.nfsXXXX`, and sends the `REMOVE` when the
+last descriptor closes, with no request that dcfs sees
+(`fs/nfs/dir.c:nfs_unlink`). What dcfs read after the first is then wrong: the
+count of a file's other name is one too many, and the directory's times too
+early. So where `BackingFilesystem::removal_renames_held_files` is true, dcfs
+takes no descriptor over a removal or a rename over a file (`HoldForRemoval`):
+a removal is one request, and phase 3 reads the file by its handle. A file with
+another name answers with its true count. `ESTALE` retires the row only if it
+had one link left before (`KnownLastLink`), and leaves the attributes unknown
+otherwise: it is never taken for "gone" of a file that may have another name
+(`nfs_removal_test`). A file that a program has open, or that dcfs holds after
+a write, is not right yet. If dcfs's descriptor is on the name that goes, the
+client still makes a `.nfs` name, and what dcfs reads is again not the last. If
+it is on a nameless dentry, as an open by handle with a cold dentry cache is,
+the client removes the file at once, and the program's next read is `ESTALE`.
+The rules for both are in the model (`formal/nfs_removal.tla`), and the code is
+without them: `known_bugs/nfs_removal_keeps_own.cfg` (its own descriptors are
+to be closed before the removal), `nfs_removal_open_by_handle.cfg` (files are
+to be opened by name) and `nfs_removal_no_proof.cfg` (the directory is to be
+marked until no `.nfs` name is left).
+
 **`ESTALE`, outages and what the cache does.**
 
 - *Server restart, persistent handles*: nothing changes in the cache. On

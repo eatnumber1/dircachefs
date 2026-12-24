@@ -926,10 +926,11 @@ class DirCacheFS : private Bookkeeping {
   // Whether `id`'s row knows it has one link left (valid attributes,
   // nlink 1), read before a removal's phase 1: what lets a stale handle in
   // its phase 3 retire the row. Read only where phase 3 will read the
-  // object by its handle: neither held (the kernel holds no nodeid of it)
-  // nor open. A nodeid the kernel holds whose HoldForRemoval failed (its
-  // OpenNode, logged) also reaches ReadRemovedAttrs, with this false: the
-  // conservative side, a stale handle then leaves the row unknown.
+  // object by its handle: neither held (the kernel holds no nodeid of it, or
+  // HoldForRemoval holds none of this filesystem) nor open. A nodeid the kernel
+  // holds whose HoldForRemoval failed (its OpenNode, logged) also reaches
+  // ReadRemovedAttrs, with this false: the conservative side, a stale handle
+  // then leaves the row unknown.
   bool KnownLastLink(InodeId id);
   // Decides `removal`'s fate from its reads, with the mutation in flight.
   // A failed read is logged and leaves kNothing.
