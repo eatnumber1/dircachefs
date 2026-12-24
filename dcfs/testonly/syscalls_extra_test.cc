@@ -167,6 +167,20 @@ TEST(SyscallsExtraTest, Cachestat) {
   EXPECT_EQ(StatusToErrno(Cachestat(file, range, cstat, 1)), EINVAL);
 }
 
+// sync_file_range(2) of a written file writes and waits for its page, and a
+// flag it does not know is EINVAL (fs/sync.c:ksys_sync_file_range).
+// A flag sync_file_range(2) does not know.
+constexpr unsigned kUnknownFlag = 0x80;
+
+TEST(SyscallsExtraTest, SyncFileRange) {
+  ASSERT_OK_AND_ASSIGN(std::string directory, MakeTempDirectory("/tmp", "x"));
+  std::string path = absl::StrCat(directory, "/file");
+  ASSERT_THAT(WriteStringToFile(path, "x"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::open(path, O_RDONLY));
+  EXPECT_THAT(SyncFileRangeAll(file), IsOk());
+  EXPECT_EQ(StatusToErrno(SyncFileRange(file, 0, 0, kUnknownFlag)), EINVAL);
+}
+
 // io_submit(2) of two reads and io_getevents(2) return each read's tag and
 // byte count (fs/aio.c: the event's data is the iocb's aio_data, res the
 // result of the read).

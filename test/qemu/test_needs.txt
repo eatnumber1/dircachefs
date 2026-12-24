@@ -463,6 +463,12 @@
 //test/qemu:kernel_facts_clone_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_clone_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_clone_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_ext4_append_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_ext4_append_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:kernel_facts_ext4_append_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_ext4_append_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:kernel_facts_ext4_append_test_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_ext4_append_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_ext4_fsync_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_ext4_fsync_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_ext4_fsync_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey

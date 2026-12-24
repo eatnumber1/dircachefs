@@ -58,6 +58,9 @@ absl::Status Cachestat(const FileDescriptor &fd,
 absl::Status SyncFileRange(const FileDescriptor &fd, int64_t offset,
                            int64_t nbytes, unsigned int flags);
 
+// SyncFileRange of the whole file with WAIT_BEFORE | WRITE | WAIT_AFTER.
+absl::Status SyncFileRangeAll(const FileDescriptor &fd);
+
 // statmount(2) of the mount whose unique id is `mnt_id` (statx's
 // STATX_MNT_ID_UNIQUE), asking for STATMOUNT_SB_BASIC: the superblock flags it
 // shows, `sb_flags` (SB_RDONLY, SB_SYNCHRONOUS, SB_DIRSYNC, SB_LAZYTIME, as

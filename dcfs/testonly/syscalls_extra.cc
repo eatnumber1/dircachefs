@@ -98,6 +98,15 @@ absl::Status SyncFileRange(const FileDescriptor &fd, int64_t offset,
   return absl::OkStatus();
 }
 
+// sync_file_range(2)'s flags (man sync_file_range(2); fs/sync.c).
+constexpr unsigned kWaitBefore = 1;
+constexpr unsigned kWrite = 2;
+constexpr unsigned kWaitAfter = 4;
+
+absl::Status SyncFileRangeAll(const FileDescriptor &fd) {
+  return SyncFileRange(fd, 0, 0, kWaitBefore | kWrite | kWaitAfter);
+}
+
 absl::StatusOr<uint32_t> StatmountSuperblockFlags(uint64_t mnt_id) {
   struct mnt_id_req request = {.size = MNT_ID_REQ_SIZE_VER0, .mnt_id = mnt_id};
   request.param = STATMOUNT_SB_BASIC;

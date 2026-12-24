@@ -9734,6 +9734,33 @@ kernel_facts_test(
     ],
 )
 
+# guest/kernel_facts_ext4_append_test.cc: after an append, the size and bytes
+# survive a power cut once sync_file_range of the file and one fsync of the
+# root directory have returned, and not without the fsync. vdc is the ext4
+# under the device-mapper device (FailingDiskTest).
+kernel_facts_test(
+    name = "kernel_facts_ext4_append_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_ext4_append_test.cc"],
+    disks = [
+        ("vdb", "ext4", "320M"),
+        ("vdc", "ext4", "320M"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The umount helper with real daemons (step 26.46): it returns only once the
 # cache database is free, also of a daemon killed by SIGKILL (the moment of a
 # dying daemon with one lock released and the database's still held, made to
