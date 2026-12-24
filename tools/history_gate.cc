@@ -138,6 +138,12 @@ bool IsProductFile(std::string_view path) {
   return absl::StartsWith(path, "dcfs/");
 }
 
+bool BringsOwnTests(std::string_view path) {
+  return !IsProductFile(path) && !absl::StartsWith(path, "tools/") &&
+         (absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".c") ||
+          absl::EndsWith(path, ".sh"));
+}
+
 bool IsDiffCoverageFile(std::string_view path) {
   bool cpp = absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h");
   if (absl::StartsWith(path, "bench/") || IsProductFile(path)) return cpp;

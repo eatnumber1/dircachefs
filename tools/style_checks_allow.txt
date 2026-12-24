@@ -1666,12 +1666,11 @@ tools/history_gate.cc|SizesOf|status_without_builder|2
 tools/history_gate.cc|TestsRunInEvents|status_without_builder|3
 tools/history_gate_fixture.cc|main|pointer_without_nullability|1
 tools/history_gate_fixture.cc|Term|status_without_builder|1
-tools/history_gate_main.cc|<file scope>|pointer_without_nullability|27
+tools/history_gate_main.cc|<file scope>|pointer_without_nullability|26
 tools/history_gate_main.cc|Gate::CheckerCalls|pointer_without_nullability|1
 tools/history_gate_main.cc|Gate::CheckerPinChanged|pointer_without_nullability|1
 tools/history_gate_main.cc|Gate::CoverageRunSet|pointer_without_nullability|2
 tools/history_gate_main.cc|Gate::DeferredReason|pointer_without_nullability|1
-tools/history_gate_main.cc|Gate::DiffCoverageFiles|pointer_without_nullability|1
 tools/history_gate_main.cc|Gate::DiffCoverageSkip|pointer_without_nullability|1
 tools/history_gate_main.cc|Gate::FormalLabels|pointer_without_nullability|1
 tools/history_gate_main.cc|Gate::FormalQuery|pointer_without_nullability|1

@@ -97,10 +97,16 @@ The history gate runs this check early, so that an untaken branch is refused
 before it reaches main (`tools/history_gate_main.cc`). For the `.cc` and `.h`
 files of `dcfs/` it measures in two rounds. Nearly every guest test runs the
 daemon, so about a thousand tests depend on each of these files; the first round
-is dcfs's own (`//dcfs:` and `//dcfs/...`), and only if they leave a changed
-line of `dcfs/` uncovered does the second run the others that CI's coverage job
-would. The verdict is then on both reports together, so a line that only an
-end-to-end test takes is covered, as in CI. What the first round covers CI
+is dcfs's own (`//dcfs:` and `//dcfs/...`) with the tests that the range
+itself brings (the tests among the others that depend on a file the range adds
+or changes outside `dcfs/` and `tools/`, a `.cc`, `.c` or `.sh` file, found by
+one Bazel query, at most 40: a change to `guest/init` brings hundreds, which are
+left to the second round, a bound that decides cost and never the verdict), and
+only if they leave a changed line of `dcfs/` uncovered does the second run the
+others that CI's coverage job would, without the ones the first measured. The
+log says how many of the range's own guests are in the first round. The
+verdict is then on both reports together, so a line that only an end-to-end
+test takes is covered, as in CI. What the first round covers CI
 covers: of 24,696 lines and branches on 2026-12-23 there was no exception, and 5
 of the last 20 landings that changed `dcfs/` had a line for the second round.
 

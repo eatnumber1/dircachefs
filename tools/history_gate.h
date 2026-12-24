@@ -63,6 +63,14 @@ struct CoverageRounds {
 };
 CoverageRounds RoundsOf(const std::vector<std::string> &tests);
 
+// Whether a changed file may bring tests of its own to the first round
+// (Gate::SelectProductTests): a source of a test, a .cc, .c or .sh file, and
+// not a file of dcfs/ (every guest depends on those) nor of tools/ (judged by
+// its own tests). A header, a BUILD file, a .bzl file or a data file such as
+// test_needs.txt is read by hundreds of guests, which the first round would
+// bring in a bound's worth, or none.
+bool BringsOwnTests(std::string_view path);
+
 // Of `tests`, the tests that depend on `file`, those that can cover it. For a
 // file of bench/: the tests outside //test/qemu (host tests) and the guest
 // tests named bench_*, since dcfs_bench is carried in the initramfs of every

@@ -319,6 +319,13 @@ constexpr int kAfterCpuWeight = 100;
 // Where Bazel writes the pid of its server, under the output base.
 constexpr char kServerPidFile[] = "/server/server.pid.txt";
 constexpr char kDiffCoverageOnlyFlag[] = "--diff-coverage-only";
+// The most tests that depend on the files a range itself changes (outside
+// dcfs/ and tools/, as BringsOwnTests says) that go to the first round of diff
+// coverage, with dcfs's own: a change to guest/init or another file nearly
+// every guest reads brings hundreds, which are left to the second round. The
+// bound decides cost only, never the verdict: either way the same tests are
+// measured when a line is left uncovered.
+constexpr size_t kMostRangeTests = 40;
 constexpr char kUsage[] =
     "usage: history_gate [--local] [--record-in REPO] [--diff-coverage-only]"
     " [--pushed|--pull-request] BASE TIP";
@@ -688,7 +695,12 @@ class Gate {
   bool RunLegacy();
   bool RangeChecks();
   absl::StatusOr<std::string> BazelOutput(std::vector<std::string> args) const;
-  bool DiffCoverageFiles(std::vector<std::string> *files);
+  bool ChangedFiles(std::vector<std::string> *absl_nonnull files);
+  bool OwnFileLabels(const std::vector<std::string> &changed,
+                     std::vector<std::string> *absl_nonnull labels);
+  bool RangeOwnTests(const std::vector<std::string> &changed,
+                     const std::vector<std::string> &others,
+                     std::vector<std::string> *absl_nonnull brought);
   absl::StatusOr<const absl::btree_set<std::string> *> PackageTargets(
       const std::string &package) const;
   absl::StatusOr<std::string> DiffCoverageSkip(
@@ -697,6 +709,8 @@ class Gate {
   std::optional<std::string> PackageOf(const std::string &file) const;
   // The files of a range's diff coverage, by what the gate does with each.
   struct Selection {
+    // Every file the range adds or changes.
+    std::vector<std::string> changed;
     std::vector<std::string> judged;
     std::vector<std::string> skipped;
     std::vector<std::string> unpackaged;
@@ -1800,10 +1814,10 @@ absl::StatusOr<std::string> Gate::BazelOutput(
   return output;
 }
 
-// The changed C++ files of dcfs/, tools/ and bench/ that diff coverage may
-// judge (the header). A git that fails to list them is no verdict: the range
-// would read as changing nothing.
-bool Gate::DiffCoverageFiles(std::vector<std::string> *files) {
+// The files the range adds or changes (a deleted one has nothing to cover). A
+// git that fails to list them is no verdict: the range would read as changing
+// nothing.
+bool Gate::ChangedFiles(std::vector<std::string> *absl_nonnull files) {
   GitResult names =
       Git({"-c", "core.quotePath=false", "diff", "--name-only", "--no-renames",
            "--diff-filter=AM", base_, tip_, "--"});
@@ -1813,9 +1827,6 @@ bool Gate::DiffCoverageFiles(std::vector<std::string> *files) {
                             "); fix: run the gate again"));
   }
   *files = SplitLines(names.out);
-  std::erase_if(*files, [](const std::string &file) {
-    return !dcfs::IsDiffCoverageFile(file);
-  });
   return true;
 }
 
@@ -2247,6 +2258,63 @@ bool Gate::SelectFile(
   return true;
 }
 
+// The labels of the files the range adds or changes that bring tests of their
+// own (BringsOwnTests) and that a Bazel target names; those no target names
+// have none. False once the gate ended.
+bool Gate::OwnFileLabels(const std::vector<std::string> &changed,
+                         std::vector<std::string> *absl_nonnull labels) {
+  for (const std::string &file : changed) {
+    if (!dcfs::BringsOwnTests(file)) continue;
+    std::optional<std::string> package = PackageOf(file);
+    if (!package) continue;
+    absl::StatusOr<const absl::btree_set<std::string> *> known =
+        PackageTargets(*package);
+    if (!known.ok()) {
+      if (SignalPending()) return Interrupted();
+      return Die(absl::StrCat(
+          file, ": its tests cannot be queried: ", known.status().ToString()));
+    }
+    std::string label = dcfs::SourceLabel(*package, file);
+    if ((*known)->contains(label)) labels->push_back(std::move(label));
+  }
+  return true;
+}
+
+// Of `others`, the tests that depend on a file the range itself adds or
+// changes outside dcfs/ and tools/, a .cc, .c or .sh file (BringsOwnTests): its
+// own guests, mostly. One query asks for them all; a file that no Bazel target
+// names has none. More than kMostRangeTests are left to the second round,
+// and `brought` stays empty. False once the gate ended.
+bool Gate::RangeOwnTests(const std::vector<std::string> &changed,
+                         const std::vector<std::string> &others,
+                         std::vector<std::string> *absl_nonnull brought) {
+  std::vector<std::string> labels;
+  if (!OwnFileLabels(changed, &labels)) return false;
+  if (labels.empty()) return true;
+  absl::StatusOr<std::string> found =
+      BazelOutput({"query", "--output=label",
+                   absl::StrCat("kind('.*_test rule', rdeps(//..., set(",
+                                absl::StrJoin(labels, " "), ")))")});
+  if (!found.ok()) {
+    if (SignalPending()) return Interrupted();
+    return Die(
+        absl::StrCat("the tests the range's own files bring cannot be "
+                     "queried: ",
+                     found.status().ToString()));
+  }
+  for (const std::string &test : NonBlankLines(*found)) {
+    if (absl::c_linear_search(others, test)) brought->push_back(test);
+  }
+  if (brought->size() > kMostRangeTests) {
+    Say(absl::StrCat("history gate: diff coverage: ", brought->size(),
+                     " guests depend on the files the range itself changes, "
+                     "more than ",
+                     kMostRangeTests, ": left to round two"));
+    brought->clear();
+  }
+  return true;
+}
+
 // The tests of the changed files of dcfs/, in the two rounds of RoundsOf:
 // nearly every guest test depends on each of the files, so one query asks for
 // all of them. The first round is narrowed to CI's coverage run here, the
@@ -2265,14 +2333,34 @@ bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
                      found.status().ToString()));
   }
   dcfs::CoverageRounds rounds = dcfs::RoundsOf(NonBlankLines(*found));
+  // The guests of the range's own files go to the first round, which then
+  // measures what the range itself tests; the second does not measure them
+  // again.
+  std::vector<std::string> brought;
+  if (!rounds.others.empty() &&
+      !RangeOwnTests(chosen->changed, rounds.others, &brought)) {
+    return false;
+  }
+  std::vector<std::string> first = rounds.own;
+  first.insert(first.end(), brought.begin(), brought.end());
+  std::erase_if(rounds.others, [&brought](const std::string &test) {
+    return absl::c_linear_search(brought, test);
+  });
   std::vector<std::string> own;
   std::vector<std::string> dropped;
-  if (!rounds.own.empty() && !CoverageRunSet(rounds.own, &own, &dropped)) {
-    return false;
+  if (!first.empty() && !CoverageRunSet(first, &own, &dropped)) return false;
+  std::string note;
+  if (!brought.empty()) {
+    auto guests = static_cast<size_t>(
+        absl::c_count_if(own, [&brought](const std::string &test) {
+          return absl::c_linear_search(brought, test);
+        }));
+    note = absl::StrCat("; the range's own guests in round one: ", guests,
+                        " of ", brought.size());
   }
   Say(absl::StrCat(
       "history gate: diff coverage: dcfs's own tests: ", own.size(),
-      " in CI's coverage run, ", dropped.size(), " not"));
+      " in CI's coverage run, ", dropped.size(), " not", note));
   chosen->judged.insert(chosen->judged.end(), chosen->product.begin(),
                         chosen->product.end());
   chosen->tests.insert(chosen->tests.end(), own.begin(), own.end());
@@ -2304,14 +2392,16 @@ bool Gate::DiffCoverage() {
         "job judges the changed files");
     return true;
   }
+  Selection chosen;
+  if (!ChangedFiles(&chosen.changed)) return false;
   std::vector<std::string> files;
-  if (!DiffCoverageFiles(&files)) return false;
+  absl::c_copy_if(chosen.changed, std::back_inserter(files),
+                  dcfs::IsDiffCoverageFile);
   if (files.empty()) return NoFileJudged();
   std::int64_t started = Monotonic();
   if (!AtTip()) return false;
   absl::btree_map<std::string, dcfs::AddedLines> rows;
   if (!UnchangedLines(&rows)) return false;
-  Selection chosen;
   for (const std::string &file : files) {
     if (!SelectFile(file, rows, &chosen)) return false;
   }

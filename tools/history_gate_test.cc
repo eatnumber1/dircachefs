@@ -2742,6 +2742,150 @@ TEST_F(ProductCoverageTest, AFileNoTargetNamesIsJudgedWithNoTests) {
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //dcfs:a_test\n"));
 }
 
+// A range that changes dcfs/ and also a guest of its own (F4051's neighbour):
+// the guests that depend on a file the range itself changes outside dcfs/,
+// tools/ and the headers go to the first round, with dcfs's own tests, so
+// that what the range's own tests cover needs no measuring of every guest.
+class OwnGuestsTest : public ProductCoverageTest {
+ protected:
+  void SetUp() override {
+    ProductCoverageTest::SetUp();
+    Change("a guest of its own", [&] {
+      Put("test/qemu/guest/new_guest.cc", "int NewGuest() { return 1; }\n");
+    });
+    ForgetLogs();
+    Remove({absl::StrCat(log_, ".diffcov"), absl::StrCat(log_, ".rdeps"),
+            absl::StrCat(log_, ".coverage"), absl::StrCat(log_, ".lcov"),
+            absl::StrCat(log_, ".outputs"), absl::StrCat(log_, ".targets")});
+  }
+
+  // Every guest depends on dcfs/a.cc; the new file's own guest is new_e2e.
+  static Vars Guests(const Vars &extra = {}) {
+    Vars vars = {{"FAKE_RDEPS",
+                  "//dcfs:a.cc=//dcfs:a_test,//test/qemu:a_e2e,"
+                  "//test/qemu:new_e2e "
+                  "//dcfs:b.h=//dcfs:b_test,//test/qemu:a_e2e,"
+                  "//test/qemu:new_e2e "
+                  "//test/qemu:guest/new_guest.cc=//test/qemu:new_e2e,"
+                  "//test/qemu:unrelated_e2e"},
+                 {"FAKE_COVERAGE_REPORT", "1"}};
+    for (const auto &entry : extra) vars.push_back(entry);
+    return vars;
+  }
+};
+
+TEST_F(OwnGuestsTest, TheGuestsOfTheRangeRunInRoundOneAndNoRoundTwoIsNeeded) {
+  Result run = Passes(Guests());
+  EXPECT_THAT(run.out, HasSubstr("the range's own guests in round one: 1"));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u) << Log(".coverage");
+  EXPECT_THAT(
+      Log(".coverage"),
+      HasSubstr("-- //dcfs:a_test //dcfs:b_test //test/qemu:new_e2e\n"));
+  EXPECT_THAT(run.out, Not(HasSubstr("measuring the")));
+  // The dcfs/ files and the guest's file: two queries, not one per file.
+  EXPECT_EQ(Count(Log(".rdeps"), "\n"), 2u) << Log(".rdeps");
+}
+
+TEST_F(OwnGuestsTest, WhatIsStillOpenRunsTheRestWithoutThoseMeasured) {
+  Result run = Passes(Guests({{"DIFF_COVERAGE_EXIT", "1,0"}}));
+  EXPECT_THAT(run.out, HasSubstr("measuring the 1 others"));
+  // Round two is a_e2e alone: new_e2e was measured in round one.
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 2u) << Log(".coverage");
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //test/qemu:a_e2e\n"));
+  // The verdict is on both rounds' reports.
+  EXPECT_EQ(Log(".lcov"), "SF:run-1\n--\nSF:run-1\nSF:run-2\n--\n");
+}
+
+TEST_F(OwnGuestsTest, WhatNeitherRoundCoversRefusesTheRangeOnce) {
+  Result run = Refuses("branch 0.1 was never taken",
+                       Guests({{"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_EQ(Count(run.out, "was never taken"), 1u) << run.out;
+}
+
+// The bound decides cost, never the verdict: more tests than it brings are
+// all left to round two.
+TEST_F(OwnGuestsTest, MoreGuestsThanTheBoundAreLeftToRoundTwo) {
+  constexpr int kMany = 41;
+  std::vector<std::string> many;
+  many.reserve(kMany);
+  for (int n = 0; n < kMany; ++n) {
+    many.push_back(absl::StrCat("//test/qemu:g", n, "_e2e"));
+  }
+  std::string all = absl::StrJoin(many, ",");
+  Vars vars = {
+      {"FAKE_RDEPS", absl::StrCat("//dcfs:a.cc=//dcfs:a_test,", all,
+                                  " //test/qemu:guest/new_guest.cc=", all)},
+      {"FAKE_COVERAGE_REPORT", "1"},
+      {"DIFF_COVERAGE_EXIT", "1,0"}};
+  Result run = Passes(vars);
+  EXPECT_THAT(run.out, HasSubstr("more than 40: left to round two"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //dcfs:a_test\n"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr(absl::StrCat("-- ", many[0], " ")));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("measuring the ", kMany)));
+}
+
+// A file of a package, a file of none, and a test that depends on the new
+// file but not on dcfs/ (it is no round-two test, so round one is not its).
+TEST_F(OwnGuestsTest, OnlyTheTestsThatDependOnDcfsAreBrought) {
+  Change("a file in no package and a data file", [&] {
+    Put("loose/thing.sh", "echo loose\n");
+    Append("test/qemu/guest/io_budgets.txt", "read 100\n");
+  });
+  ForgetLogs();
+  Remove({absl::StrCat(log_, ".rdeps"), absl::StrCat(log_, ".coverage")});
+  Result run = Passes(Guests());
+  EXPECT_THAT(
+      Log(".coverage"),
+      HasSubstr("-- //dcfs:a_test //dcfs:b_test //test/qemu:new_e2e\n"));
+  EXPECT_THAT(Log(".coverage"), Not(HasSubstr("unrelated")));
+  // A data file is no source of a test: it is not asked for.
+  EXPECT_THAT(Log(".rdeps"), Not(HasSubstr("io_budgets")));
+  EXPECT_THAT(run.out, HasSubstr("the range's own guests in round one: 1"));
+}
+
+TEST_F(OwnGuestsTest, APackageThatCannotBeListedIsNoVerdict) {
+  Expect(2, "test/qemu/guest/new_guest.cc: its tests cannot be queried",
+         {base_, "HEAD"}, Guests({{"FAKE_TARGETS_FAIL_PACKAGE", "test/qemu"}}));
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+TEST_F(OwnGuestsTest, ASigtermWhileThePackageIsListedEndsTheGate) {
+  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
+                   Guests({{"FAKE_TARGETS_HANG_PACKAGE", "test/qemu"}}));
+}
+
+TEST_F(OwnGuestsTest, AChangedFileNoTargetNamesBringsNothing) {
+  Result run =
+      Passes(Guests({{"FAKE_UNDECLARED", "//test/qemu:guest/new_guest.cc"}}));
+  EXPECT_EQ(Count(Log(".rdeps"), "\n"), 1u) << Log(".rdeps");
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //dcfs:a_test //dcfs:b_test\n"));
+  EXPECT_THAT(run.out, Not(HasSubstr("the range's own guests")));
+}
+
+TEST_F(OwnGuestsTest, ADeletedFileBringsNothing) {
+  Change("a guest gone", [&] { Remove({Path("test/qemu/guest/idle.sh")}); });
+  Remove({Path("test/qemu/guest/new_guest.cc")});
+  Git({"add", "-A"});
+  Git({"commit", "-q", "-m", "no guest of its own", "-m",
+       std::string(kNoCoAuthor)});
+  ForgetLogs();
+  Remove({absl::StrCat(log_, ".rdeps"), absl::StrCat(log_, ".coverage")});
+  Result run = Passes(Guests());
+  EXPECT_EQ(Count(Log(".rdeps"), "\n"), 1u) << Log(".rdeps");
+  EXPECT_THAT(run.out, Not(HasSubstr("the range's own guests")));
+}
+
+TEST_F(OwnGuestsTest, AQueryThatFailsIsNoVerdict) {
+  Expect(2, "the tests the range's own files bring cannot be queried",
+         {base_, "HEAD"}, Guests({{"FAKE_QUERY_STATUS_2", "7"}}));
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+TEST_F(OwnGuestsTest, ASigtermWhileTheyAreQueriedEndsTheGate) {
+  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
+                   Guests({{"FAKE_QUERY_HANG_2", "1"}}));
+}
+
 TEST_F(DiffCoverageTest, ATestThatCoverageSkipsIsNotMeasured) {
   ChangeWidget();
   Result run = Passes(Dependents(

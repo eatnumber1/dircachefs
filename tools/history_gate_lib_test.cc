@@ -836,6 +836,25 @@ TEST(IsDiffCoverageFile, IsASourceOrHeaderOfDcfs) {
   EXPECT_FALSE(IsProductFile("tools/dcfs/main.cc"));
 }
 
+// A file the range changes brings tests of its own to the first round unless
+// it is dcfs's (every guest depends on those), a tool's, or no source of a
+// test (a header, a BUILD file, a .bzl file, a data file).
+TEST(BringsOwnTests, OnlyASourceOutsideDcfsAndToolsDoes) {
+  EXPECT_TRUE(BringsOwnTests("test/qemu/guest/atime.cc"));
+  EXPECT_TRUE(BringsOwnTests("test/qemu/guest/atime.sh"));
+  EXPECT_TRUE(BringsOwnTests("bench/bench.cc"));
+  EXPECT_FALSE(BringsOwnTests("dcfs/main.cc"));
+  EXPECT_FALSE(BringsOwnTests("tools/widget.cc"));
+  EXPECT_TRUE(BringsOwnTests("test/qemu/waitexit.c"));
+  EXPECT_TRUE(BringsOwnTests("dcfsx/main.cc"));
+  for (std::string_view other :
+       {"test/qemu/guest/guest.h", "test/qemu/BUILD.bazel",
+        "test/qemu/guest_limits.bzl", "test/qemu/test_needs.txt",
+        "docs/coverage.md"}) {
+    EXPECT_FALSE(BringsOwnTests(other)) << other;
+  }
+}
+
 TEST(RoundsOf, DcfssOwnTestsComeFirstAndTheOthersSecond) {
   CoverageRounds rounds = RoundsOf(
       {"//dcfs:status_test", "//test/qemu:boot_test",
