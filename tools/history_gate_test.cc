@@ -3136,7 +3136,21 @@ TEST_F(CoverageAnalysisTest,
   Result run = Refuses(BrokenRefusal(), Broken());
   // The lines Bazel showed are the gate's to show, the rest of it is not.
   EXPECT_THAT(run.out, HasSubstr("ERROR: Build did NOT complete"));
-  EXPECT_EQ(Log(), "") << "AFTER ran after the analysis refused";
+}
+
+// A coverage build's flags make Bazel drop the analysis it holds, so a range
+// that measures no coverage has this analysis after AFTER, which then finds
+// what the run set's listing analysed. A test that fails in AFTER refuses the
+// range before it.
+TEST_F(CoverageAnalysisTest, ARangeWithNoFileToMeasureHasItAfterTheTests) {
+  ChangeDocs();
+  Refuses(BrokenRefusal(), Broken());
+  EXPECT_THAT(Log(), Not(Eq(""))) << "the analysis came before AFTER";
+  Forget();
+  Result failed = Gate({base_, "HEAD"},
+                       {{"TREE_FAIL", "//x:a_test"}, {"TREE_STATUS", "3"}});
+  EXPECT_EQ(failed.code, 1) << failed.out;
+  EXPECT_EQ(Log(".analysis"), "") << "the analysis ran after a failed AFTER";
 }
 
 // With no link in the output the refusal names none, and an error that is
@@ -3168,6 +3182,7 @@ TEST_F(CoverageAnalysisTest, AFailingAnalysisEndsTheGateBeforeDiffCoverage) {
   EXPECT_EQ(Count(Log(".analysis"), "\n"), 1u);
   EXPECT_EQ(Log(".coverage"), "") << "a coverage run followed the analysis";
   EXPECT_EQ(Log(".rdeps"), "") << "diff coverage began";
+  EXPECT_EQ(Log(), "") << "AFTER ran after the analysis refused";
   // And a passing analysis is followed by it.
   Forget();
   Passes(widget);
@@ -3206,7 +3221,6 @@ TEST_F(CoverageAnalysisTest, ARunThatGivesNoVerdictIsNoVerdict) {
           {"FAKE_ANALYSIS_OUT",
            "ERROR: /w/x/BUILD:1:8: Testing //x:t failed: Remote Execution "
            "Failure:\nUNAUTHENTICATED: x-buildbuddy-api-key: SECRETKEY"}});
-  EXPECT_EQ(Log(), "");
 }
 
 // A wrapper that exits 1 for its own reasons names no error of Bazel's: that
