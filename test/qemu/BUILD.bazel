@@ -12313,6 +12313,44 @@ cc_library(
     SUPPORTED_FILESYSTEMS + UNSUPPORTED_FILESYSTEMS,
 )]
 
+# Who may read, write and list what, through dcfs and natively on each backing
+# (guest/access_test.cc): one table of cases (an access list, a capability, a
+# 17th group, each on an object dcfs has not seen and on one it has cached),
+# and dcfs answers as the backing does. The objects are made on the backing
+# itself before dcfs mounts it, on NFS in the server's own directory.
+cc_library(
+    name = "access_test_lib",
+    testonly = 1,
+    srcs = ["guest/access_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        ":nfs_backing_lib",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+[qemu_cc_test(
+    name = "access_test_" + fstype,
+    size = "small",
+    srcs = [],
+    data = ["//tools:testutil"],
+    dcfs = True,
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":access_test_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs", "nfs"]]
+
 # Step 26.44: the same binary's tests under forced TCG, with the TCG checks
 # linked in: the end-to-end smoke that a mounted dcfs works on a host without
 # KVM. TCG boots and mounts several times slower, hence medium.
