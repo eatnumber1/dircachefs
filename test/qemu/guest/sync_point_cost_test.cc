@@ -29,6 +29,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -533,8 +534,9 @@ constexpr unsigned kMinorBits = 20;
 constexpr std::string_view kSettleInstance = "sync_point_settle";
 constexpr std::string_view kWritebackSysctl =
     "/proc/sys/vm/dirty_writeback_centisecs";
-// An hour, in centiseconds: the period the flusher is left re-arming itself
-// with until the sysctl is put back to 0.
+// An hour, in centiseconds: the flusher's period in the whole guest. Not 0,
+// with which the first dirty inode of a bdi wakes the flusher at once
+// (TheFirstFileOfAMountWakesNoFlusher).
 constexpr std::array<std::string_view, 2> kWakePeriods = {"360000", "360001"};
 // A bound on passes, a count and not a time: a filesystem that keeps writing
 // after twelve passes is not settling.
@@ -648,7 +650,6 @@ class Settle {
              << "the filesystem still wrote after " << kMaxSettlePasses
              << " passes (bios " << bios_ << ")";
     }
-    RETURN_IF_ERROR(Write(kWritebackSysctl, "0"));
     Step("timers-back", pass);
     RETURN_IF_ERROR(PutTimersBack());
     return FinalPasses(pass);
@@ -682,7 +683,6 @@ class Settle {
         quiet_since = bios_;
       }
     }
-    RETURN_IF_ERROR(Write(kWritebackSysctl, "0"));
     return Proof(pass + 1);
   }
 
@@ -697,11 +697,12 @@ class Settle {
         worker_runs_);
   }
 
-  // A write of a value the sysctl does not have wakes the flushers, so the
-  // two values alternate.
-  absl::Status WakeFlusher() {
-    return Write(kWritebackSysctl,
-                 kWakePeriods[wakes_++ % kWakePeriods.size()]);
+  // A write of a value the sysctl does not have wakes the flushers: the one of
+  // the two that it has not now.
+  static absl::Status WakeFlusher() {
+    ASSIGN_OR_RETURN(std::string now, ReadFileToString(kWritebackSysctl));
+    bool first = absl::StripAsciiWhitespace(now) == kWakePeriods[0];
+    return Write(kWritebackSysctl, kWakePeriods[first ? 1 : 0]);
   }
 
   bool OnDevice(std::string_view payload) const {
@@ -959,7 +960,6 @@ class Settle {
   bool show_events_;
   FileDescriptor pipe_;
   std::string pending_;
-  uint64_t wakes_ = 0;
   QueuedWork btrfs_work_;
   bool flusher_queued_ = false;
   bool flusher_running_ = false;
@@ -1267,7 +1267,7 @@ absl::Status SetUpGuest() {
   // mount.
   for (auto [path, value] :
        std::vector<std::pair<std::string_view, std::string_view>>{
-           {"/proc/sys/vm/dirty_writeback_centisecs", "0"},
+           {kWritebackSysctl, kWakePeriods[0]},
            {"/proc/sys/vm/dirty_expire_centisecs", "360000"},
            {"/proc/sys/vm/dirty_background_ratio", "90"},
            {"/proc/sys/vm/dirty_ratio", "95"},
@@ -1477,6 +1477,40 @@ std::vector<std::string> RunShapeMatrix(SyncFilesystem filesystem,
     }
   }
   return failures;
+}
+
+// Whether a file created in a filesystem just mounted queues the flusher's
+// work, which runs beside the rest of a case's set-up and writes what it finds
+// there: with vm.dirty_writeback_centisecs at 0 the first dirty inode of a bdi
+// queues it with no delay (fs/fs-writeback.c, wb_wakeup_delayed), and before
+// Linux 6.18 a bdi without a history is over its background threshold with one
+// page (mm/page-writeback.c, wb_bg_dirty_limits).
+absl::StatusOr<bool> AFirstFileWakesTheFlusher(SyncFilesystem filesystem) {
+  RETURN_IF_ERROR(Format(filesystem));
+  RETURN_IF_ERROR(Mount(filesystem, kLongCommitSeconds));
+  absl::Cleanup unmount = [] { BackingUmount2(kMount, 0).IgnoreError(); };
+  RETURN_IF_ERROR(NewInstance(kSettleInstance));
+  absl::Cleanup tracing = [] { RemoveInstance(kSettleInstance); };
+  Tracefs tracefs(kSettleInstance);
+  RETURN_IF_ERROR(
+      Write(tracefs.Path("events/workqueue/workqueue_queue_work/enable"), "1"));
+  RETURN_IF_ERROR(Write(tracefs.Path("tracing_on"), "1"));
+  ASSIGN_OR_RETURN(FileDescriptor root,
+                   BackingOpenat(DirFd::Cwd(), kMount, O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(Create(root, "first"));
+  RETURN_IF_ERROR(Write(tracefs.Path("tracing_on"), "0"));
+  ASSIGN_OR_RETURN(std::string trace, ReadFileToString(tracefs.Path("trace")));
+  return absl::StrContains(trace, "function=wb_workfn");
+}
+
+TEST(SyncPointCostTest, TheFirstFileOfAMountWakesNoFlusher) {
+  ASSERT_THAT(GuestReady(), absl_testing::IsOk());
+  for (SyncFilesystem filesystem :
+       {SyncFilesystem::kExt4, SyncFilesystem::kXfs, SyncFilesystem::kBtrfs}) {
+    EXPECT_THAT(AFirstFileWakesTheFlusher(filesystem),
+                absl_testing::IsOkAndHolds(false))
+        << FilesystemName(filesystem);
+  }
 }
 
 TEST(SyncPointCostTest, Ext4NewFilesRightAfter) {
