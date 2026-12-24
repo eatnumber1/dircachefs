@@ -151,6 +151,12 @@ TEST(ParseHelperArgsTest, NamespaceTakesAnArgument) {
                                  Optional(Eq("/proc/1/ns/mnt")))));
 }
 
+TEST(ParseHelperArgsTest, AnEmptyOptionOfTheListIsLeftOut) {
+  EXPECT_THAT(ParseHelperArgs(Strings{"-o", "ro,,nofail", "src", "mnt"}),
+              IsOkAndHolds(Field(&HelperArgs::options,
+                                 ElementsAre("ro", "nofail"))));
+}
+
 TEST(ParseHelperArgsTest, AttachedOptionArgument) {
   EXPECT_THAT(
       ParseHelperArgs(Strings{"s", "m", "-oro,sync"}),

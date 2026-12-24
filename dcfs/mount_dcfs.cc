@@ -277,81 +277,113 @@ absl::StatusOr<std::vector<std::string_view>> SplitOptions(
   return options;
 }
 
+// The -o list `list`, split at its commas, added to the options.
+absl::Status AddOptionList(HelperArgs &parsed, std::string_view list) {
+  ASSIGN_OR_RETURN(std::vector<std::string_view> options, SplitOptions(list));
+  for (std::string_view option : options) {
+    if (!option.empty()) parsed.options.emplace_back(option);
+  }
+  return absl::OkStatus();
+}
+
+// The flags that take no argument: -s, -f, -n, -v and -V. False for any
+// other.
+bool NoteHelperSwitch(HelperArgs &parsed, char flag) {
+  switch (flag) {
+    case 's':
+      parsed.sloppy = true;
+      return true;
+    case 'f':
+      parsed.fake = true;
+      return true;
+    case 'n':
+      parsed.no_mtab = true;
+      return true;
+    case 'v':
+      ++parsed.verbose;
+      return true;
+    case 'V':
+      parsed.version = true;
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Whether -flag of the mount helper takes an argument: -o (the options), -N
+// (the namespace) and -t (the fstype's subtype).
+bool HelperFlagTakesArgument(char flag) {
+  switch (flag) {
+    case 'o':
+    case 'N':
+    case 't':
+      return true;
+    default:
+      return false;
+  }
+}
+
+// The argument of the flag at arg[j] (-o, -N or -t): what follows it in the
+// word (-oro), else the next word (-o ro).
+absl::StatusOr<std::string> HelperFlagValue(const std::string &arg, size_t j,
+                                            std::span<const std::string> args,
+                                            size_t &i) {
+  if (j + 1 < arg.size()) return arg.substr(j + 1);
+  return NextWord(arg[j], args, i);
+}
+
+// A bundle of flags (-sfnv), ended by one that takes an argument.
+absl::Status ReadHelperFlags(HelperArgs &parsed,
+                             std::span<const std::string> args, size_t &i) {
+  const std::string &arg = args[i];
+  for (size_t j = 1; j < arg.size(); ++j) {
+    char flag = arg[j];
+    if (NoteHelperSwitch(parsed, flag)) continue;
+    if (!HelperFlagTakesArgument(flag)) {
+      return InvalidArgumentErrorBuilder()
+             << "Unknown option -" << flag << " in " << arg;
+    }
+    ASSIGN_OR_RETURN(std::string value, HelperFlagValue(arg, j, args, i));
+    if (flag == 'o') RETURN_IF_ERROR(AddOptionList(parsed, value));
+    if (flag == 'N') parsed.mount_namespace = std::move(value);
+    // -t TYPE (the fstype's subtype) names nothing dcfs needs.
+    break;
+  }
+  return absl::OkStatus();
+}
+
+// SOURCE and MOUNTPOINT: exactly two operands.
+absl::Status TakeSourceAndMountpoint(HelperArgs &parsed,
+                                     std::vector<std::string> &operands) {
+  if (operands.empty()) {
+    return InvalidArgumentErrorBuilder() << "Missing SOURCE and MOUNTPOINT";
+  }
+  if (operands.size() < 2) {
+    return InvalidArgumentErrorBuilder() << "Missing MOUNTPOINT";
+  }
+  if (operands.size() > 2) {
+    return InvalidArgumentErrorBuilder()
+           << "Unexpected argument " << operands[2];
+  }
+  parsed.spec = operands[0];
+  parsed.source = std::move(operands[0]);
+  parsed.mountpoint = std::move(operands[1]);
+  return absl::OkStatus();
+}
+
 absl::StatusOr<HelperArgs> ParseHelperArgsImpl(
     std::span<const std::string> args) {
   HelperArgs parsed;
-  std::vector<std::string> positionals;
-  auto add_options = [&parsed](std::string_view list) -> absl::Status {
-    ASSIGN_OR_RETURN(std::vector<std::string_view> options, SplitOptions(list));
-    for (std::string_view option : options) {
-      if (!option.empty()) parsed.options.emplace_back(option);
-    }
-    return absl::OkStatus();
-  };
+  std::vector<std::string> operands;
   for (size_t i = 0; i < args.size(); ++i) {
-    const std::string &arg = args[i];
-    if (arg.size() < 2 || arg[0] != '-') {
-      positionals.push_back(arg);
-      continue;
-    }
-    // A bundle of flags (-sfnv), ended by one that takes an argument, given
-    // attached (-oro) or as the next word (-o ro).
-    for (size_t j = 1; j < arg.size(); ++j) {
-      const char flag = arg[j];
-      switch (flag) {
-        case 's':
-          parsed.sloppy = true;
-          break;
-        case 'f':
-          parsed.fake = true;
-          break;
-        case 'n':
-          parsed.no_mtab = true;
-          break;
-        case 'v':
-          ++parsed.verbose;
-          break;
-        case 'V':
-          parsed.version = true;
-          break;
-        case 'o':
-        case 'N':
-        case 't': {
-          std::string value;
-          if (j + 1 < arg.size()) {
-            value = arg.substr(j + 1);
-          } else if (i + 1 < args.size()) {
-            value = args[++i];
-          } else {
-            return InvalidArgumentErrorBuilder()
-                   << "Option -" << flag << " needs an argument";
-          }
-          if (flag == 'o') RETURN_IF_ERROR(add_options(value));
-          if (flag == 'N') parsed.mount_namespace = std::move(value);
-          // -t TYPE (the fstype's subtype) names nothing dcfs needs.
-          j = arg.size();
-          break;
-        }
-        default:
-          return InvalidArgumentErrorBuilder()
-                 << "Unknown option -" << flag << " in " << arg;
-      }
+    if (IsOperand(args[i])) {
+      operands.push_back(args[i]);
+    } else {
+      RETURN_IF_ERROR(ReadHelperFlags(parsed, args, i));
     }
   }
   if (parsed.version) return parsed;
-  if (positionals.empty()) {
-    return InvalidArgumentErrorBuilder() << "Missing SOURCE and MOUNTPOINT";
-  }
-  if (positionals.size() < 2) {
-    return InvalidArgumentErrorBuilder() << "Missing MOUNTPOINT";
-  }
-  if (positionals.size() > 2) {
-    return InvalidArgumentErrorBuilder()
-           << "Unexpected argument " << positionals[2];
-  }
-  parsed.spec = positionals[0];
-  parsed.source = std::move(positionals[0]);
-  parsed.mountpoint = std::move(positionals[1]);
+  RETURN_IF_ERROR(TakeSourceAndMountpoint(parsed, operands));
   return parsed;
 }
 

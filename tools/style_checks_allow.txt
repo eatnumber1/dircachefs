@@ -517,8 +517,6 @@ dcfs/mount_context.cc|ExplainContextFailure|optional_ref_argument|1
 dcfs/mount_context.cc|SelinuxStateOf|optional_ref_argument|1
 dcfs/mount_context.h|<file scope>|optional_ref_argument|3
 dcfs/mount_dcfs.cc|GenericFlagRequest|pointer_without_nullability|1
-dcfs/mount_dcfs.cc|ParseHelperArgsImpl|const_local_value|1
-dcfs/mount_dcfs.cc|ParseHelperArgsImpl|readability-function-cognitive-complexity|32
 dcfs/mount_dcfs.cc|RemountFlags|google-runtime-int|2
 dcfs/mount_dcfs.h|<file scope>|google-runtime-int|1
 dcfs/mount_dcfs_test.cc|TEST|bugprone-unchecked-optional-access|2
