@@ -246,8 +246,11 @@ common:remote --remote_default_exec_properties=container-image=docker://gcr.io/f
 # here with KVM like every test without this config.
 # Nothing meters a run (tools/agents/bazel_gate.py checks disk space and
 # supervises; it limits nothing), so this config sets its own limits: many
-# remote actions, two tagged tests at a time on this machine.
-common:remote --jobs=64
+# remote actions, two tagged tests at a time on this machine. 128, not the 64
+# of before: a gate of 1,153 tests ran 61 to 64 remote actions at once for its
+# first seven minutes, and none of them waited in BuildBuddy's queue
+# (2026-12-23), so this number was the limit, not theirs.
+common:remote --jobs=128
 common:remote --local_test_jobs=2
 # Every remote test runs under //tools:stage, which stages its runfiles as
 # CI's sandbox does and runs it as uid 1001 when it starts as root (F1612).
