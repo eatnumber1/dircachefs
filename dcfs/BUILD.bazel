@@ -614,6 +614,7 @@ cc_library(
       ":status",
       ":syscalls",
         "@absl//absl/container:fixed_array",
+      "@absl//absl/base:nullability",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
@@ -635,11 +636,16 @@ cc_library(
     ],
     deps = [
       ":backing_syscalls",
+      ":span_of",
       ":status",
       ":syscalls",
       ":syscalls_process",
+      "@absl//absl/algorithm:container",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/time",
+      "@absl//absl/types:optional_ref",
     ],
 )
 

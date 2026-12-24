@@ -331,6 +331,14 @@ absl::StatusOr<SignalHandler> sigaction_handler(int sig);
 // that has given up root cannot take it back (EPERM).
 absl::Status setresuid(uid_t real, uid_t effective, uid_t saved);
 absl::Status setresgid(gid_t real, gid_t effective, gid_t saved);
+// The same two calls as the kernel has them, which change the credentials of
+// the calling thread only: glibc's wrappers above signal every thread of the
+// process to change theirs, under a lock of its thread list. For a child of
+// fork(2), which has the one thread and must take no lock before its exec
+// (RunProgram); not for a process that has more threads and wants all of
+// them changed.
+absl::Status setresuid_of_this_thread(uid_t real, uid_t effective, uid_t saved);
+absl::Status setresgid_of_this_thread(gid_t real, gid_t effective, gid_t saved);
 
 // --- The mount.dcfs wrapper (phase 15): process, mount and socket calls ----
 

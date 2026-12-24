@@ -6,11 +6,14 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
@@ -39,6 +42,33 @@ absl::Status execv(std::string_view path, std::span<const std::string> argv);
 // `NAME=value`. Returns only on failure.
 absl::Status execve(std::string_view path, std::span<const std::string> argv,
                     std::span<const std::string> envp);
+
+// What a child does between fork(2) and exec, made before the fork so that
+// the child allocates nothing and takes no lock: copies of the program's
+// path, argument array and whole environment (each entry `NAME=value`), as
+// the null-ended arrays execve(2) takes, and of the directory to enter. The
+// child calls Enter, then Exec: both are plain system calls, async-signal-safe
+// (fork(2), "async-signal-safe functions"). Neither copies nor moves, the
+// arrays pointing into the object.
+class ExecPlan {
+ public:
+  ExecPlan(std::string_view path, std::span<const std::string> argv,
+           std::span<const std::string> envp, std::string_view directory);
+  ExecPlan(const ExecPlan &) = delete;
+  ExecPlan &operator=(const ExecPlan &) = delete;
+  ExecPlan(ExecPlan &&) = delete;
+  ExecPlan &operator=(ExecPlan &&) = delete;
+  ~ExecPlan();
+
+  // chdir(2) to the directory, if there is one: 0, or the errno.
+  int Enter() const;
+  // execve(2): returns only on failure, with its errno.
+  int Exec() const;
+
+ private:
+  struct Image;
+  absl_nonnull std::unique_ptr<Image> image_;
+};
 
 // One step posix_spawn(3) takes in the child before the program runs, in
 // the order given (posix_spawn_file_actions_addchdir_np, _addopen and
@@ -80,7 +110,8 @@ absl::StatusOr<pid_t> posix_spawn(std::string_view path,
                                   std::span<const SpawnAction> actions,
                                   std::span<const std::string> argv,
                                   std::span<const std::string> envp);
-absl::StatusOr<pid_t> waitpid(pid_t pid, int *status, int options);
+absl::StatusOr<pid_t> waitpid(pid_t pid, int *absl_nullable status,
+                              int options);
 // What waitid(2) reports of a child: si_pid (0 when WNOHANG found nothing to
 // report), si_code (CLD_EXITED, CLD_KILLED or CLD_DUMPED) and si_status (the
 // exit status, or the signal that ended the child).

@@ -4,13 +4,8 @@
 #include <linux/prctl.h>
 #include <sys/poll.h>
 #include <sys/signalfd.h>
-#include <sys/types.h>
-
-// setenv(3) and clearenv(3): misc-include-cleaner attributes them to this C
-// header.
-// NOLINTNEXTLINE(modernize-deprecated-headers): it is defined here.
-#include <stdlib.h>
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 // include-cleaner attributes sigset_t to this header, and sigemptyset(3) and
@@ -23,19 +18,27 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/escaping.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -68,23 +71,55 @@ absl::Status Redirect(Capture capture, const FileDescriptor &fd) {
 // redirected.
 constexpr int kNotRedirected = 126;
 
-// In the child: adds `setting`'s environment to the one that execv(2) hands on
-// (execve(2) is banned, tools/banned_symbols.txt), or makes it that. An error
-// when a variable could not be set (setenv(3): ENOMEM, or EINVAL for a name
-// that is empty or has '='): the program must not run with part of its
-// environment.
-absl::Status SetEnvironment(const ProgramSetting &setting) {
-  // NOLINTBEGIN(concurrency-mt-unsafe): the child has one thread, and a caller
-  // that passes an environment had one when it forked (subprocess.h).
-  if (setting.replace_environment) clearenv();
-  // Stops at the first variable that fails, in order.
-  for (const auto &[name, value] : setting.environment) {
-    if (setenv(name.c_str(), value.c_str(), 1) != 0) {
-      return ErrnoToStatus(errno, "setenv " + name);
+// The environment this process was given or has made, each `NAME=value`.
+// environ is a null-ended array with no count: ranges::find walks it to the
+// null (the entries are the library's), and the span is over what it found.
+std::vector<std::string_view> InheritedEnvironment() {
+  std::vector<std::string_view> entries;
+  // Null after clearenv(3): an empty environment.
+  auto *const first = environ;
+  if (first == nullptr) return entries;
+  auto count = std::distance(
+      first, std::ranges::find(first, std::unreachable_sentinel, nullptr));
+  for (std::string_view entry : SpanOf(first, static_cast<size_t>(count))) {
+    entries.emplace_back(entry);
+  }
+  return entries;
+}
+
+// The child's whole environment, each entry `NAME=value`, made before the
+// fork: the caller's own with `setting`'s variables laid over it (a variable
+// the caller has is replaced where it stands, a repeated one is the last
+// given, a new one comes last), or, with replace_environment, those alone.
+// An error for a name that is empty or has '=' or a NUL (setenv(3) refuses the
+// first two): the program must not run with part of its environment.
+absl::StatusOr<std::vector<std::string>> ChildEnvironment(
+    const ProgramSetting &setting) {
+  std::vector<std::string> entries;
+  if (!setting.replace_environment) {
+    for (std::string_view entry : InheritedEnvironment()) {
+      entries.emplace_back(entry);
     }
   }
-  return absl::OkStatus();
-  // NOLINTEND(concurrency-mt-unsafe)
+  for (const auto &[name, value] : setting.environment) {
+    if (name.empty() ||
+        name.find_first_of(std::string_view("=\0", 2)) != std::string::npos) {
+      return InvalidArgumentErrorBuilder() << "an environment variable's name "
+                                              "is empty or has '=' or a NUL: \""
+                                           << absl::CEscape(name) << "\"";
+    }
+    std::string prefix = absl::StrCat(name, "=");
+    std::string entry = absl::StrCat(prefix, value);
+    auto found = absl::c_find_if(entries, [&prefix](const std::string &have) {
+      return absl::StartsWith(have, prefix);
+    });
+    if (found == entries.end()) {
+      entries.push_back(std::move(entry));
+    } else {
+      *found = std::move(entry);
+    }
+  }
+  return entries;
 }
 
 // In the child: becomes the user of `setting`, if it has one, and asks to be
@@ -98,8 +133,8 @@ absl::Status SetIdentity(const ProgramSetting &setting, pid_t caller) {
   if (setting.credentials.has_value()) {
     auto [uid, gid] = *setting.credentials;
     changed.Update(syscalls::setgroups({}));
-    changed.Update(syscalls::setresgid(gid, gid, gid));
-    changed.Update(syscalls::setresuid(uid, uid, uid));
+    changed.Update(syscalls::setresgid_of_this_thread(gid, gid, gid));
+    changed.Update(syscalls::setresuid_of_this_thread(uid, uid, uid));
   }
   if (setting.die_with_caller) {
     changed.Update(syscalls::prctl<PR_SET_PDEATHSIG>(SIGKILL));
@@ -111,16 +146,14 @@ absl::Status SetIdentity(const ProgramSetting &setting, pid_t caller) {
   return changed;
 }
 
-// In the child, its output redirected: enters `setting`'s directory, adds its
-// environment and executes the program; exits 127 when one of them fails.
-[[noreturn]] void Exec(std::string_view path, std::span<const std::string> argv,
+// In the child, its output redirected: enters the directory, and executes the
+// program with its environment, which `plan` made before the fork; exits 127
+// when one of them fails.
+[[noreturn]] void Exec(const syscalls::ExecPlan &plan,
                        const ProgramSetting &setting, pid_t caller) {
   // The status subprocess.h gives a program that cannot be executed.
   constexpr int kNotExecuted = 127;
-  if (!setting.directory.empty() && !syscalls::chdir(setting.directory).ok()) {
-    syscalls::_exit(kNotExecuted);
-  }
-  if (!SetEnvironment(setting).ok()) syscalls::_exit(kNotExecuted);
+  if (plan.Enter() != 0) syscalls::_exit(kNotExecuted);
   if (setting.forwarded_signals != nullptr) {
     sigset_t none;
     sigemptyset(&none);
@@ -128,7 +161,7 @@ absl::Status SetIdentity(const ProgramSetting &setting, pid_t caller) {
     syscalls::pthread_sigmask(SIG_SETMASK, none).IgnoreError();
   }
   if (!SetIdentity(setting, caller).ok()) syscalls::_exit(kNotExecuted);
-  syscalls::execv(path, argv).IgnoreError();
+  plan.Exec();
   syscalls::_exit(kNotExecuted);
 }
 
@@ -323,6 +356,10 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
     ASSIGN_OR_RETURN(standard_input,
                      syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   }
+  // Everything the child needs that allocates is made here, before the fork.
+  ASSIGN_OR_RETURN(std::vector<std::string> environment,
+                   ChildEnvironment(setting));
+  syscalls::ExecPlan plan(path, argv, environment, setting.directory);
   pid_t caller = syscalls::getpid();
   ASSIGN_OR_RETURN(auto child, syscalls::fork());
   if (child == 0) {
@@ -332,7 +369,7 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
         !RedirectInput(setting, standard_input.second).ok()) {
       syscalls::_exit(kNotRedirected);
     }
-    Exec(path, argv, setting, caller);
+    Exec(plan, setting, caller);
   }
   ProgramRun run;
   standard_input.second.Close().IgnoreError();

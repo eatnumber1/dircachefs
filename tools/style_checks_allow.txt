@@ -647,10 +647,12 @@ dcfs/status_test.cc|ExpectHelper|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/status_test.cc|TEST|misc-include-cleaner|2
 dcfs/status_test.cc|const struct {|const_local_value|1
+dcfs/subprocess.cc|InheritedEnvironment|char_pointer_string|1
 dcfs/subprocess.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/subprocess.cc|ForwardIfReady|optional_ref_argument|1
 dcfs/subprocess.cc|Signals|optional_ref_argument|1
 dcfs/subprocess.h|<file scope>|pointer_without_nullability|1
+dcfs/subprocess_test.cc|<file scope>|char_pointer_string|1
 dcfs/subprocess_test.cc|<file scope>|pointer_without_nullability|3
 dcfs/subprocess_test.cc|RunSh|const_local_value|1
 dcfs/subprocess_test.cc|RunSh|pointer_without_nullability|1
@@ -718,8 +720,6 @@ dcfs/syscalls.h|<file scope>|syscalls_helper|1
 dcfs/syscalls.h|ioctl|google-runtime-int|1
 dcfs/syscalls_process.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/syscalls_process.cc|execv|const_local_value|1
-dcfs/syscalls_process.cc|waitpid|pointer_without_nullability|1
-dcfs/syscalls_process.h|<file scope>|pointer_without_nullability|1
 dcfs/syscalls_process_test.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/syscalls_process_test.cc|TEST|const_local_value|2
 dcfs/syscalls_process_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2

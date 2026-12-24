@@ -42,15 +42,16 @@ struct ChildCredentials {
 struct ProgramSetting {
   // The directory it starts in; empty for the caller's.
   std::string_view directory = {};
-  // Variables (name, value) added to, or replacing in, the caller's
-  // environment. The child sets them with setenv(3), which is not
-  // async-signal-safe: "After a fork() in a multithreaded program, the child
-  // can safely call only async-signal-safe functions" (fork(2)). A caller
-  // that passes any, or replace_environment, has one thread when it calls
-  // RunProgram.
+  // Variables (name, value) laid over the caller's environment: a variable
+  // the caller has is replaced, a repeated one is the last given (as setenv(3)
+  // had it), a new one is added. RunProgram makes the child's whole
+  // environment before it forks and the child hands it to execve(2), so any
+  // number of threads may call RunProgram with an environment of its own: the
+  // child sets nothing and takes no lock. A name that is empty or has '=' or a
+  // NUL is an error of RunProgram, before anything is started.
   std::span<const std::pair<std::string, std::string>> environment = {};
-  // Whether `environment` is the child's whole environment: the child clears
-  // the one it inherited (clearenv(3)) before it sets them.
+  // Whether `environment` is the child's whole environment, with none of the
+  // caller's own.
   bool replace_environment = false;
   // What the child reads on its standard input, then the end of it: none
   // (not absent, but empty) is zero bytes and the end. Absent, the child
@@ -66,7 +67,9 @@ struct ProgramSetting {
   const FileDescriptor *forwarded_signals = nullptr;
   // The user the child becomes just before it executes the program, which the
   // caller must be privileged to allow: setgroups, setresgid and setresuid, in
-  // that order. If one fails the program does not run (exit 127).
+  // that order, as the kernel's system calls on the child's one thread (not
+  // glibc's, which take the lock of the thread list). If one fails the
+  // program does not run (exit 127).
   std::optional<ChildCredentials> credentials = std::nullopt;
   // Whether the child is killed (SIGKILL) when the caller ends, however it
   // ends, so that a caller that cannot clean up after itself leaves no
@@ -81,11 +84,13 @@ struct ProgramSetting {
 
 // Runs the program at `path` with `argv` (argv[0] is the name it sees for
 // itself; `path` is not searched for) and waits for it. A program that cannot
-// be executed, whose directory cannot be entered or whose environment cannot
-// be set (a name that setenv(3) refuses) exits 127 (126 when its output or
-// input could not be redirected). The error is that of starting the child,
-// reading its output or waiting for it; a child that was started is always
-// waited for.
+// be executed or whose directory cannot be entered exits 127 (126 when its
+// output or input could not be redirected). The error is that of starting the
+// child (a variable name that cannot be one, among others), reading its output
+// or waiting for it; a child that was started is always waited for. The child
+// allocates nothing and takes no lock before the program (syscalls::ExecPlan),
+// so threads may call this at once; a failed call in it builds its status
+// before it exits 127 or 126, and glibc's malloc is safe after a fork.
 absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                                       std::span<const std::string> argv,
                                       Capture capture,

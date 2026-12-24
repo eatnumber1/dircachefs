@@ -13,6 +13,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 // WIFEXITED, WEXITSTATUS, WIFSIGNALED and WTERMSIG: misc-include-cleaner
 // attributes the POSIX macros to this C header (docs/style.md, "A POSIX
 // macro").
@@ -24,6 +25,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -33,6 +35,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -186,6 +189,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -302,18 +306,113 @@ TEST(RunProgramTest, AReplacedEnvironmentIsOnlyTheVariablesGiven) {
   EXPECT_EQ(run->output, "|given\n");
 }
 
-// setenv(3) fails with EINVAL for a name that contains '=': the child must not
-// run the program with part of its environment, so it exits 127 like any
-// other program that cannot be executed.
-TEST(RunProgramTest, AnEnvironmentThatCannotBeSetExits127) {
+// A name the environment cannot hold (empty, with '=' or with a NUL) is the
+// error of RunProgram, before any child is made: not a program that exits 127
+// with part of its environment.
+TEST(RunProgramTest, AVariableNameThatCannotBeOneIsAnErrorOfTheRun) {
   std::vector<std::string> argv = {"sh", "-c", "exit 0"};
+  for (std::string_view name :
+       {std::string_view("NAME=WITH-EQUALS"), std::string_view(""),
+        std::string_view("A\0B", 3)}) {
+    std::vector<std::pair<std::string, std::string>> environment = {
+        {"DCFS_SUBPROCESS_TEST", "given"}, {std::string(name), "value"}};
+    EXPECT_THAT(RunProgram("/bin/sh", argv, Capture::kNothing,
+                           {.environment = environment}),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("name is empty or has")))
+        << name;
+    EXPECT_THAT(
+        RunProgram("/bin/sh", argv, Capture::kNothing,
+                   {.environment = environment, .replace_environment = true}),
+        StatusIs(absl::StatusCode::kInvalidArgument))
+        << name;
+  }
+}
+
+// A name given twice is the last value (setenv(3) set them in order), and a
+// variable the caller has is replaced, not set beside its own.
+TEST(RunProgramTest, ARepeatedVariableIsTheLastGivenAndReplacesTheCallers) {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
+  ASSERT_EQ(setenv("DCFS_SUBPROCESS_CALLERS", "the caller's", 1), 0);
+  std::vector<std::string> argv = {
+      "sh", "-c",
+      "echo \"$DCFS_SUBPROCESS_TEST|$DCFS_SUBPROCESS_CALLERS\"; env | grep -c "
+      "'^DCFS_SUBPROCESS_CALLERS='"};
   std::vector<std::pair<std::string, std::string>> environment = {
-      {"DCFS_SUBPROCESS_TEST", "given"}, {"NAME=WITH-EQUALS", "value"}};
-  ASSERT_OK_AND_ASSIGN(ProgramRun run,
-                       RunProgram("/bin/sh", argv, Capture::kNothing,
-                                  {.environment = environment}));
-  ASSERT_TRUE(WIFEXITED(run.wait_status));
-  EXPECT_EQ(WEXITSTATUS(run.wait_status), 127);
+      {"DCFS_SUBPROCESS_TEST", "first"},
+      {"DCFS_SUBPROCESS_CALLERS", "replaced once"},
+      {"DCFS_SUBPROCESS_TEST", "second"},
+      {"DCFS_SUBPROCESS_CALLERS", "replaced twice"}};
+  absl::StatusOr<ProgramRun> run = RunProgram("/bin/sh", argv, Capture::kStdout,
+                                              {.environment = environment});
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
+  ASSERT_EQ(unsetenv("DCFS_SUBPROCESS_CALLERS"), 0);
+  ASSERT_THAT(run, IsOk());
+  EXPECT_EQ(run->output, "second|replaced twice\n1\n");
+}
+
+// clearenv(3) leaves environ null, and the old child's execv took that as an
+// empty environment; RunProgram must too. Puts the pointer back at the end of
+// the scope, so that no other test sees it.
+class NullEnvironment {
+ public:
+  NullEnvironment() { std::swap(environ, saved_); }
+  ~NullEnvironment() { std::swap(environ, saved_); }
+  NullEnvironment(const NullEnvironment &) = delete;
+  NullEnvironment &operator=(const NullEnvironment &) = delete;
+  NullEnvironment(NullEnvironment &&) = delete;
+  NullEnvironment &operator=(NullEnvironment &&) = delete;
+
+ private:
+  decltype(environ) saved_ = nullptr;
+};
+
+TEST(RunProgramTest, ACallerWhoseEnvironIsNullGivesTheChildAnEmptyOne) {
+  // busybox's env applet, which prints its environment and adds none.
+  std::vector<std::string> argv = {"env"};
+  std::vector<std::pair<std::string, std::string>> only = {{"DCFS_ONLY", "1"}};
+  NullEnvironment null_environment;
+  absl::StatusOr<ProgramRun> run =
+      RunProgram("/bin/env", argv, Capture::kStdout);
+  absl::StatusOr<ProgramRun> with_one =
+      RunProgram("/bin/env", argv, Capture::kStdout, {.environment = only});
+  ASSERT_THAT(run, IsOk());
+  EXPECT_EQ(run->output, "");
+  ASSERT_THAT(with_one, IsOk());
+  EXPECT_EQ(with_one->output, "DCFS_ONLY=1\n");
+}
+
+// Threads that each pass a variable of their own get it back, each its
+// own. The old child called setenv(3) after the fork, and a fork that caught
+// a lock another thread held could hang it; nothing a test can make happen
+// without an interleaving shows that, so this one passes with the old code
+// as well, and only holds the new behaviour: every child's environment is
+// made before its fork.
+TEST(RunProgramTest, ThreadsThatEachPassAVariableGetTheirOwnBack) {
+  constexpr int kThreads = 4;
+  constexpr int kRunsEach = 3;
+  std::vector<std::string> results(kThreads);
+  std::vector<std::thread> threads;
+  threads.reserve(kThreads);
+  for (int t = 0; t < kThreads; ++t) {
+    threads.emplace_back([t, &results] {
+      std::vector<std::string> argv = {"sh", "-c", "echo \"$DCFS_THREAD_VAR\""};
+      for (int run = 0; run < kRunsEach; ++run) {
+        std::string value = absl::StrCat("thread-", t, "-run-", run);
+        std::vector<std::pair<std::string, std::string>> environment = {
+            {"DCFS_THREAD_VAR", value}};
+        absl::StatusOr<ProgramRun> done = RunProgram(
+            "/bin/sh", argv, Capture::kStdout, {.environment = environment});
+        if (!done.ok() || done->output != absl::StrCat(value, "\n")) return;
+        results[static_cast<size_t>(t)] = value;
+      }
+    });
+  }
+  for (std::thread &thread : threads) thread.join();
+  for (int t = 0; t < kThreads; ++t) {
+    EXPECT_EQ(results[static_cast<size_t>(t)],
+              absl::StrCat("thread-", t, "-run-", kRunsEach - 1));
+  }
 }
 
 // The child has far more output than a socket holds, so it blocks writing it;

@@ -588,6 +588,24 @@ absl::Status setresgid(gid_t real, gid_t effective, gid_t saved) {
   return absl::OkStatus();
 }
 
+absl::Status setresuid_of_this_thread(uid_t real, uid_t effective,
+                                      uid_t saved) {
+  if (::syscall(SYS_setresuid, real, effective, saved) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("setresuid(", real, ", ",
+                                             effective, ", ", saved, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status setresgid_of_this_thread(gid_t real, gid_t effective,
+                                      gid_t saved) {
+  if (::syscall(SYS_setresgid, real, effective, saved) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("setresgid(", real, ", ",
+                                             effective, ", ", saved, ")"));
+  }
+  return absl::OkStatus();
+}
+
 uid_t getuid() { return ::getuid(); }
 uid_t geteuid() { return ::geteuid(); }
 gid_t getgid() { return ::getgid(); }

@@ -18,9 +18,11 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
@@ -78,6 +80,46 @@ absl::Status execve(std::string_view path, std::span<const std::string> argv,
   absl::FixedArray<char *> environment = CStringArray(envp);
   ::execve(path_str.c_str(), args.data(), environment.data());
   return ErrnoToStatus(errno, absl::StrCat("execve(", path, ")"));
+}
+
+// What ExecPlan holds: the strings and, over them, the arrays execve takes.
+struct ExecPlan::Image {
+  Image(std::string_view path_in, std::span<const std::string> argv_in,
+        std::span<const std::string> envp_in, std::string_view directory_in)
+      : path(path_in),
+        directory(directory_in),
+        argv(argv_in.begin(), argv_in.end()),
+        envp(envp_in.begin(), envp_in.end()) {
+    for (std::string &entry : argv) argv_pointers.push_back(entry.data());
+    argv_pointers.push_back(nullptr);
+    for (std::string &entry : envp) envp_pointers.push_back(entry.data());
+    envp_pointers.push_back(nullptr);
+  }
+
+  std::string path;
+  std::string directory;
+  std::vector<std::string> argv;
+  std::vector<std::string> envp;
+  std::vector<char *> argv_pointers;
+  std::vector<char *> envp_pointers;
+};
+
+ExecPlan::ExecPlan(std::string_view path, std::span<const std::string> argv,
+                   std::span<const std::string> envp,
+                   std::string_view directory)
+    : image_(std::make_unique<Image>(path, argv, envp, directory)) {}
+
+ExecPlan::~ExecPlan() = default;
+
+int ExecPlan::Enter() const {
+  if (image_->directory.empty()) return 0;
+  return ::chdir(image_->directory.c_str()) == 0 ? 0 : errno;
+}
+
+int ExecPlan::Exec() const {
+  ::execve(image_->path.c_str(), image_->argv_pointers.data(),
+           image_->envp_pointers.data());
+  return errno;
 }
 
 absl::StatusOr<pid_t> posix_spawn(std::string_view path,

@@ -143,8 +143,9 @@ allow dcfs/_objs/syscalls/* realpath | the syscalls::realpath wrapper itself; it
 allow dcfs/_objs/syscalls/* getcwd | the syscalls::getcwd wrapper itself; its callers are gated by the wrapper's own ban
 allow dcfs/_objs/absolute_paths/* _ZN4dcfs8syscalls8realpath* | startup only: the wrapper makes SOURCE, MOUNTPOINT and the cache database absolute before it detaches (it has no working directory after)
 allow dcfs/_objs/remount/* _ZN4dcfs8syscalls8realpath* | startup only: the wrapper's remount canonicalizes MOUNTPOINT once before acting on it
-allow dcfs/_objs/syscalls_process/* execv | the umount.fuse.dcfs helper runs `umount -i` (step 15.6b) and fsck.dcfs runs the checkers (step 15.5): the callers are those helper entry points, never the daemon; nothing else execs
-allow dcfs/_objs/syscalls_process/* execve | the syscalls::execve wrapper, called by test and bench harness code that starts another program; the daemon never calls it
+allow dcfs/_objs/syscalls_process/* execv | the umount.fuse.dcfs helper runs `umount -i` (step 15.6b) through syscalls::execv: the caller is that helper entry point, never the daemon; fsck.dcfs's checkers go through RunProgram's ExecPlan (the execve line below), and the rest of the callers are test and bench harness code
+allow dcfs/_objs/syscalls_process/* execve | syscalls::ExecPlan::Exec, the exec of the child RunProgram forks, which fsck.dcfs runs its checkers through (step 15.5), and the syscalls::execve wrapper, called by test and bench harness code that starts another program; the daemon itself never execs
+allow dcfs/_objs/subprocess/* environ | pass-through to a child's exec (russ, 2026-12-22): RunProgram copies the process's environment for the environment of a child, whose entries it does not read, and lays the caller's variables over it
 allow dcfs/_objs/syscalls_process/* posix_spawn* | the syscalls::posix_spawn wrapper, called by test and bench harness code that starts another program; the daemon never calls it
 allow <runtime> _ZN4dcfs8syscalls6execve* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
 allow <runtime> _ZN4dcfs8syscalls11posix_spawn* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
