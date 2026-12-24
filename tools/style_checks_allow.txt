@@ -440,8 +440,6 @@ dcfs/main.cc|<file scope>|pointer_without_nullability|1
 dcfs/main.cc|CheckNoMoreAccessThanRoot|const_local_value|2
 dcfs/main.cc|CheckNoMoreAccessThanRoot|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/main.cc|Main|const_local_value|3
-dcfs/main.cc|MountHelperMain|readability-function-cognitive-complexity|41
-dcfs/main.cc|MountHelperMain|status_dropped|1
 dcfs/main.cc|MountHelperMain|program_output|1
 dcfs/main.cc|OpenHardenedCacheFile|const_local_value|1
 dcfs/main.cc|OpenHardenedCacheFile|cppcoreguidelines-avoid-magic-numbers|4

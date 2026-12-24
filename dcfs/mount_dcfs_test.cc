@@ -152,9 +152,9 @@ TEST(ParseHelperArgsTest, NamespaceTakesAnArgument) {
 }
 
 TEST(ParseHelperArgsTest, AnEmptyOptionOfTheListIsLeftOut) {
-  EXPECT_THAT(ParseHelperArgs(Strings{"-o", "ro,,nofail", "src", "mnt"}),
-              IsOkAndHolds(Field(&HelperArgs::options,
-                                 ElementsAre("ro", "nofail"))));
+  EXPECT_THAT(
+      ParseHelperArgs(Strings{"-o", "ro,,nofail", "src", "mnt"}),
+      IsOkAndHolds(Field(&HelperArgs::options, ElementsAre("ro", "nofail"))));
 }
 
 TEST(ParseHelperArgsTest, AttachedOptionArgument) {
@@ -855,9 +855,9 @@ TEST(ParseUmountArgsTest, TheLongOptionsThatTakeAWordTakeIt) {
                                        ElementsAre("--test-opts", "ro")))));
   // With no word left there is nothing to take.
   EXPECT_THAT(ParseUmountArgs(Strings{"/data", "--namespace"}),
-              IsOkAndHolds(AllOf(Field(&UmountArgs::other_namespace, true),
-                                 Field(&UmountArgs::forwarded,
-                                       ElementsAre("--namespace")))));
+              IsOkAndHolds(AllOf(
+                  Field(&UmountArgs::other_namespace, true),
+                  Field(&UmountArgs::forwarded, ElementsAre("--namespace")))));
 }
 
 TEST(ParseUmountArgsTest, VerboseIsTheHelpersAndTheInnerUmounts) {

@@ -332,6 +332,18 @@ TEST(CallerCapabilitiesTest, MountDcfsRefusesAChildUserNamespace) {
               IsOkAndHolds(HasSubstr("must run in the init user namespace")));
 }
 
+// -N would mount in another mount namespace, which dcfs does not do: the
+// helper refuses it as a usage error before it forks (dcfs/main.cc's
+// CheckMountRequest).
+TEST(CallerCapabilitiesTest, MountDcfsRefusesTheNamespaceOption) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SpareMount> spare,
+                       SpareMount::Make("optn"));
+  MountSpec spec = spare->spec();
+  spec.helper_flags = {"-N", "1"};
+  EXPECT_THAT(StartOutcome(spec),
+              IsOkAndHolds(HasSubstr("Option -N is not supported")));
+}
+
 // A daemon in a pid namespace of its own whose /proc is still the outer
 // namespace's would look a caller's pid up as another process's (FUSE sends
 // pids in the daemon's namespace, /proc names them in its own): mount.dcfs

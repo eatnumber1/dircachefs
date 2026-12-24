@@ -56,6 +56,8 @@ struct MountSpec {
   std::vector<std::string> flags = {};
   // mount(8)'s generic flags, as given to the helper (e.g. "nosuid").
   std::vector<std::string> generic_flags = {};
+  // Flags of the mount helper itself, before -o (e.g. "-N", "1").
+  std::vector<std::string> helper_flags = {};
   // A command the daemon runs under (a tracer: strace ... --), empty for
   // none. Its last word is the program to run in place of kDcfsBinary, a
   // path whose last component is mount.dcfs, which the binary's argv[0]

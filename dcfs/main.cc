@@ -992,6 +992,138 @@ absl::Status RequireInitUserNamespace(std::string_view program) {
             "CAP_FSETID)";
 }
 
+// A start that failed before the daemon's own report: logged, and the exit
+// status of its error.
+int FailedStart(const absl::Status &status) {
+  LOG(ERROR) << status;
+  return ExitStatusFor(status);
+}
+
+// What a mount needs of whoever runs the helper, in order: root, of the
+// host, with the privileges FUSE passthrough and the handles need.
+absl::Status RequireHelperPrivileges() {
+  RETURN_IF_ERROR(RequireRoot(kMountHelperName));
+  RETURN_IF_ERROR(RequireInitUserNamespace(kMountHelperName));
+  return RequireFullPrivileges(kMountHelperName);
+}
+
+// The Abseil flags the mount line set (dcfs.v=2, ...), applied in order.
+absl::Status ApplyFlagOptions(const HelperOptions &options) {
+  for (const auto &[name, value] : options.flags) {
+    RETURN_IF_ERROR(ApplyFlagOption(name, value));
+  }
+  return absl::OkStatus();
+}
+
+// A mount point that is not a directory (a file mount point is refused,
+// decision 9).
+absl::Status RequireDirectoryMountpoint(const HelperArgs &args) {
+  absl::StatusOr<struct stat> st =
+      BackingFstatat(DirFd::Cwd(), args.mountpoint);
+  if (!st.ok()) {
+    return absl::StatusBuilder(st.status()) << "MOUNTPOINT " << args.mountpoint;
+  }
+  if (!S_ISDIR(st->st_mode)) {
+    return MarkUsageError(
+        InvalidArgumentErrorBuilder()
+        << "MOUNTPOINT " << args.mountpoint
+        << " is not a directory: a file cannot be a dcfs mount point");
+  }
+  return absl::OkStatus();
+}
+
+// Whether the request can be served, in the order of what it asks for: its
+// options, who runs it, the unsupported -N, the flags, then (a first mount
+// only) the absolute paths and the mount point.
+absl::Status CheckMountRequest(HelperArgs &args,
+                               absl::StatusOr<HelperOptions> &options) {
+  RETURN_IF_ERROR(options.status());
+  RETURN_IF_ERROR(RequireHelperPrivileges());
+  if (args.mount_namespace.has_value()) {
+    return MarkUsageError(UnimplementedErrorBuilder()
+                          << "Option -N is not supported");
+  }
+  RETURN_IF_ERROR(ApplyFlagOptions(*options));
+  if (options->remount) return absl::OkStatus();
+  RETURN_IF_ERROR(MakePathsAbsolute(args, *options));
+  return RequireDirectoryMountpoint(args);
+}
+
+// A remount: libmount merges fstab's options into it; the underlying mount
+// is not reachable from here, so those are what the line always said.
+int RemountMain(const HelperArgs &args, const HelperOptions &options) {
+  if (std::vector<std::string> ignored = UnhonoredNativeOptions(options);
+      !ignored.empty()) {
+    LOG(WARNING) << "a remount of dcfs changes only the dcfs mount "
+                    "(dcfs.ro); ignoring the underlying mount's options "
+                 << absl::StrJoin(ignored, ", ");
+  }
+  absl::Status remounted = RemountDcfs(args.mountpoint, options.read_only);
+  if (!remounted.ok()) LOG(ERROR) << remounted;
+  return remounted.ok() ? 0 : ExitStatusFor(remounted);
+}
+
+// The daemon's log while it lives: syslog alone (its stderr is /dev/null),
+// and the one knob, the stderr threshold, governs it; a foreground dcfs logs
+// to stderr, and this does nothing.
+class DaemonLog {
+ public:
+  DaemonLog(StartupReporter &reporter, bool foreground) {
+    if (foreground) return;
+    sink_.emplace(absl::StderrThreshold());
+    if (!sink_->unreachable().ok()) {
+      // Through the waiting wrapper, on mount(8)'s stderr: the daemon's own
+      // stderr is /dev/null (DetachDaemon), and its log is what is lost.
+      reporter.Warn(absl::StrCat("the daemon's log is lost: ",
+                                 sink_->unreachable().ToString()));
+    }
+    absl::SetStderrThreshold(absl::LogSeverityAtLeast::kInfinity);
+    absl::AddLogSink(&*sink_);
+  }
+  DaemonLog(const DaemonLog &) = delete;
+  DaemonLog &operator=(const DaemonLog &) = delete;
+  DaemonLog(DaemonLog &&) = delete;
+  DaemonLog &operator=(DaemonLog &&) = delete;
+  ~DaemonLog() {
+    if (sink_.has_value()) absl::RemoveLogSink(&*sink_);
+  }
+
+ private:
+  std::optional<SyslogSink> sink_;
+};
+
+// The reporter of the daemon: forked first, before the database, the mount
+// or any thread, the daemon being the child and this process waiting for its
+// report and exiting with it. Returns in the daemon only; a foreground dcfs
+// forks nothing and reports to nobody.
+absl::StatusOr<StartupReporter> ReporterOfTheDaemon(
+    const HelperOptions &options) {
+  if (options.foreground) return StartupReporter();
+  return ForkDaemon();
+}
+
+// A first mount: the daemon, which serves until the mount is gone.
+int DaemonMain(const HelperArgs &args, const HelperOptions &options) {
+  absl::StatusOr<StartupReporter> forked = ReporterOfTheDaemon(options);
+  if (!forked.ok()) return FailedStart(forked.status());
+  StartupReporter reporter = *std::move(forked);
+  DaemonLog log(reporter, options.foreground);
+  absl::StatusOr<DaemonDirs> dirs = OpenDaemonDirs();
+  absl::StatusOr<int> ran = dirs.ok() ? RunDaemon({.args = args,
+                                                   .options = options,
+                                                   .reporter = reporter,
+                                                   .dirs = *dirs})
+                                      : absl::StatusOr<int>(dirs.status());
+  if (ran.ok()) return *ran;
+  if (reporter.pending()) {
+    // Not started: the waiting wrapper prints it and exits with its status.
+    reporter.Fail(ran.status());
+  } else {
+    LOG(ERROR) << ran.status();
+  }
+  return ExitStatusFor(ran.status());
+}
+
 // The wrapper: `mount.dcfs SOURCE MOUNTPOINT [-sfnv] [-N ns] [-o OPTIONS]`.
 // `words` are what follows its name. Returns its exit status.
 int MountHelperMain(std::span<const std::string> words) {
@@ -1006,101 +1138,11 @@ int MountHelperMain(std::span<const std::string> words) {
     return 0;
   }
   absl::StatusOr<HelperOptions> options = SplitHelperOptions(args->options);
-  absl::Status checked = options.status();
-  if (checked.ok()) checked = RequireRoot(kMountHelperName);
-  if (checked.ok()) checked = RequireInitUserNamespace(kMountHelperName);
-  if (checked.ok()) checked = RequireFullPrivileges(kMountHelperName);
-  if (checked.ok() && args->mount_namespace.has_value()) {
-    checked = MarkUsageError(UnimplementedErrorBuilder()
-                             << "Option -N is not supported");
-  }
-  if (checked.ok()) {
-    for (const auto &[name, value] : options->flags) {
-      checked = ApplyFlagOption(name, value);
-      if (!checked.ok()) break;
-    }
-  }
-  if (checked.ok() && !options->remount) {
-    checked = MakePathsAbsolute(*args, *options);
-  }
-  if (checked.ok() && !options->remount) {
-    // A mount point that is not a directory (a file mount point is refused,
-    // decision 9).
-    absl::StatusOr<struct stat> st =
-        BackingFstatat(DirFd::Cwd(), args->mountpoint);
-    if (!st.ok()) {
-      checked = absl::StatusBuilder(st.status())
-                << "MOUNTPOINT " << args->mountpoint;
-    } else if (!S_ISDIR(st->st_mode)) {
-      checked = MarkUsageError(
-          InvalidArgumentErrorBuilder()
-          << "MOUNTPOINT " << args->mountpoint
-          << " is not a directory: a file cannot be a dcfs mount point");
-    }
-  }
-  if (!checked.ok()) {
-    LOG(ERROR) << checked;
-    return ExitStatusFor(checked);
-  }
+  absl::Status checked = CheckMountRequest(*args, options);
+  if (!checked.ok()) return FailedStart(checked);
   if (args->fake) return 0;
-  if (options->remount) {
-    // libmount merges fstab's options into a remount; the underlying mount
-    // is not reachable from here, so those are what the line always said.
-    if (std::vector<std::string> ignored = UnhonoredNativeOptions(*options);
-        !ignored.empty()) {
-      LOG(WARNING) << "a remount of dcfs changes only the dcfs mount "
-                      "(dcfs.ro); ignoring the underlying mount's options "
-                   << absl::StrJoin(ignored, ", ");
-    }
-    absl::Status remounted = RemountDcfs(args->mountpoint, options->read_only);
-    if (!remounted.ok()) LOG(ERROR) << remounted;
-    return remounted.ok() ? 0 : ExitStatusFor(remounted);
-  }
-
-  // Fork first, before the database, the mount or any thread: the daemon is
-  // the child; this process waits for its report and exits with it.
-  StartupReporter reporter;
-  if (!options->foreground) {
-    // Returns in the daemon (the child) only; the wrapper exits inside.
-    absl::StatusOr<StartupReporter> forked = ForkDaemon();
-    if (!forked.ok()) {
-      LOG(ERROR) << forked.status();
-      return ExitStatusFor(forked.status());
-    }
-    reporter = *std::move(forked);
-  }
-  // A daemon logs to syslog alone (its stderr is /dev/null), and the one
-  // knob, the stderr threshold, governs it; a foreground dcfs logs to stderr.
-  std::optional<SyslogSink> syslog_sink;
-  if (!options->foreground) {
-    syslog_sink.emplace(absl::StderrThreshold());
-    if (!syslog_sink->unreachable().ok()) {
-      // Through the waiting wrapper, on mount(8)'s stderr: the daemon's own
-      // stderr is /dev/null (DetachDaemon), and its log is what is lost.
-      reporter.Warn(absl::StrCat("the daemon's log is lost: ",
-                                 syslog_sink->unreachable().ToString()));
-    }
-    absl::SetStderrThreshold(absl::LogSeverityAtLeast::kInfinity);
-    absl::AddLogSink(&*syslog_sink);
-  }
-  absl::Cleanup remove_sink = [&syslog_sink] {
-    if (syslog_sink.has_value()) absl::RemoveLogSink(&*syslog_sink);
-  };
-
-  absl::StatusOr<DaemonDirs> dirs = OpenDaemonDirs();
-  absl::StatusOr<int> ran = dirs.ok() ? RunDaemon({.args = *args,
-                                                   .options = *options,
-                                                   .reporter = reporter,
-                                                   .dirs = *dirs})
-                                      : absl::StatusOr<int>(dirs.status());
-  if (ran.ok()) return *ran;
-  if (reporter.pending()) {
-    // Not started: the waiting wrapper prints it and exits with its status.
-    reporter.Fail(ran.status());
-  } else {
-    LOG(ERROR) << ran.status();
-  }
-  return ExitStatusFor(ran.status());
+  if (options->remount) return RemountMain(*args, *options);
+  return DaemonMain(*args, *options);
 }
 
 // umount.fuse.dcfs and umount.fuse: `umount.fuse.dcfs TARGET [OPTIONS]`, as

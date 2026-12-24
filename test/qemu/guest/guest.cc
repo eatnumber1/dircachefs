@@ -246,6 +246,7 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
   }
   std::vector<std::string> argv = spec.run_under;
   if (argv.empty()) argv.emplace_back("mount.dcfs");
+  argv.insert(argv.end(), spec.helper_flags.begin(), spec.helper_flags.end());
   argv.emplace_back("-o");
   argv.push_back(std::move(options));
   argv.push_back(inside(spec.source));
