@@ -621,7 +621,10 @@ const std::vector<Scenario> &Scenarios() {
                      R"(done; (cd "$0/p/q" 2>/dev/null); echo cd=$?)",
                      user.objects, false});
     }
-    // user.* xattrs of a file whose contents the server refuses.
+    // user.* xattrs of a file whose contents the server refuses. This user
+    // has not touched it on the native side, so the client has not yet asked
+    // the server for their rights, and listxattr says EACCES (an access(2)
+    // before it did not change that, in four runs).
     std::vector<Obj> secret = {
         {"s", 'f', kAlice, kAlice, 0600, "data\n", true}};
     std::vector<Obj> group_secret = {
