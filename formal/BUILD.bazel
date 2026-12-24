@@ -3803,6 +3803,20 @@ IDENT_TRACE_TESTS = {
         None,
         "\"ev\":\"refresh\"",
     ),
+    # Synthetic: a known birth time becomes unknown only where the object
+    # goes or its row is new, or at a start (a rollback may forget it): a
+    # forget line that shows it lost is rejected (a refresh line left out
+    # cannot hide it), and one after a start is valid.
+    "ident_btime_lost_without_refresh": (
+        "ident_btime_lost_without_refresh",
+        None,
+        "\"ev\":\"forget\"",
+    ),
+    "ident_btime_forgotten_at_a_start": (
+        "ident_btime_forgotten_at_a_start",
+        None,
+        None,
+    ),
     # IdentityCheckRefusesAnotherObjectBehindTheHandle: a lookup, a
     # LOOKUP(".") answered from the row, a reopen that reaches an object
     # whose generation is not the row's (mismatch), the row gone, the last

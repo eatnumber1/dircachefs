@@ -64,13 +64,23 @@ Has(e, f) == f \in DOMAIN e
 
 \* What the code has equals the model's: the row, and dcfs's lookup count
 \* where the line has it. Old logs omit st.bt, leaving rowBt free.
-Step ==
+StepAny ==
     /\ row' = E.st.row
     /\ rowBt' \in {"known", "unknown"}
     /\ Has(E.st, "bt") => rowBt' = E.st.bt
     /\ Has(E.st, "lk") => (held' = (E.st.lk > 0))
     /\ l' = l + 1
     /\ UNCHANGED vars
+
+\* A known birth time becomes unknown only where the object goes (a "gone"
+\* line has no row) or its row is new (the row was gone), or at a start, a
+\* restart, a crash or DESTROY (T_IdRun: a start's rollback may forget it).
+\* So a refresh whose line was left out cannot hide a lost one: the next
+\* line of any kind shows it.
+KeepsBt == (row /\ E.st.row /\ rowBt = "known" /\ Has(E.st, "bt"))
+           => E.st.bt = "known"
+
+Step == StepAny /\ KeepsBt
 
 TraceInit ==
     /\ Init
@@ -167,7 +177,7 @@ T_IdRun ==
     /\ ~stale
     /\ held' = FALSE
     /\ UNCHANGED <<gone, fgen, stale, retired>>
-    /\ Step
+    /\ StepAny
 
 TraceNext == T_IdReply \/ T_IdForget \/ T_IdResolve \/ T_IdRefresh
              \/ T_IdGone \/ T_IdRun
