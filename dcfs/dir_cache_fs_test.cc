@@ -14494,7 +14494,10 @@ TEST_F(DirCacheFSTest, DestroyLetsGoOfEveryNodeid) {
   ASSERT_EQ(Release(f, fh).error, 0);
   ASSERT_EQ(Lookup(kRootInode, "g").first.error, 0);
   ASSERT_EQ(Unlink(kRootInode, "g").error, 0);
+  ASSERT_GT(fs_->bookkeeping().Lookups(f).value_or(0), 0u);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_EQ(fs_->bookkeeping().Lookups(f).value_or(0), 0u)
+      << "the kernel holds no nodeid after DESTROY";
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
@@ -25752,6 +25755,62 @@ TEST_F(DeadConnectionTest, AKeptFilesLastReleaseMarksItsAccessTimeRow) {
   OpenAndRelease(f, O_RDONLY);
   EXPECT_TRUE(ctx_.dirty.atime);
   EXPECT_THAT(Dirty(), Contains(f));
+}
+
+// What a start says of the rows it recovers after a stop that was clean:
+// nothing on the same boot and instance (it trusts the rows), a WARNING that
+// names the count where it cannot (another boot), and nothing again when it
+// has no row to recover.
+TEST_F(DeadConnectionTest, ACleanStopsRecoveredRowsAreWarnedOf) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  {
+    // Another boot, with no dirty row to recover.
+    AllLogCapture log;
+    StopAndStart("another boot", {});
+    EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "stopped cleanly"), 0)
+        << log.Dump();
+    EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not forget"), 0)
+        << log.Dump();
+  }
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Chmod(f, 0600).error, 0);  // f's row is dirty.
+  {
+    // The same boot and instance: the rows are trusted.
+    AllLogCapture log;
+    StopAndStart("another boot", {});
+    EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "stopped cleanly"), 0)
+        << log.Dump();
+  }
+  {
+    AllLogCapture log;
+    StopAndStart("a third boot", {});
+    EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "stopped cleanly, but"), 1)
+        << log.Dump();
+    EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "recovered 1 dirty"), 1)
+        << log.Dump();
+  }
+}
+
+// The rows of unnamed or unlinked files a start forgets: one it cannot
+// forget is a WARNING, and the start goes on.
+TEST_F(DeadConnectionTest, ARowTheStartCannotForgetIsWarnedOf) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);  // Open: no release, no name.
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_delete BEFORE DELETE ON "
+                       "inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  AllLogCapture log;
+  StopAndStart("boot", {});
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_delete"), IsOk());
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not forget the rows"),
+            1)
+      << log.Dump();
 }
 
 // ... nor its xattrs at its last release (ReleaseRecordsXattrsTest), not
