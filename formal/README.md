@@ -4925,27 +4925,27 @@ states, each run on remote on 2026-12-23:
 
 | Configuration | Distinct states | Time |
 |---|---|---|
-| `MC_writeback_generic.cfg` | 2,405,581 | 22 s |
-| `MC_writeback_generic_names.cfg` (F moved, linked, unlinked) | 471,838 | 5 s |
-| `MC_writeback_generic_unsyncable.cfg` (F a symlink, a FIFO, a socket or a device node) | 65,809 | 1 s |
-| `MC_writeback_generic_unsyncable_names.cfg` | 218,163 | 5 s |
-| `MC_writeback_generic_data_error.cfg` | 2,006,769 | 44 s |
+| `MC_writeback_generic.cfg` | 2,171,603 | 22 s |
+| `MC_writeback_generic_names.cfg` (F moved, linked, unlinked) | 472,370 | 5 s |
+| `MC_writeback_generic_unsyncable.cfg` (F a symlink, a FIFO, a socket or a device node) | 66,935 | 1 s |
+| `MC_writeback_generic_unsyncable_names.cfg` | 221,901 | 5 s |
+| `MC_writeback_generic_data_error.cfg` | 2,101,295 | 44 s |
 | `MC_writeback_generic_syncfs.cfg` (today's scheme, for comparison) | 669,233 | 12 s |
-| `MC_writeback_ext4.cfg` | 1,487,452 | 16 s |
-| `MC_writeback_ext4_names.cfg` | 366,923 | 5 s |
-| `MC_writeback_xfs.cfg` | 1,736,287 | 20 s |
-| `MC_writeback_xfs_names.cfg` | 626,629 | 5 s |
+| `MC_writeback_ext4.cfg` | 1,493,487 | 16 s |
+| `MC_writeback_ext4_names.cfg` | 376,263 | 5 s |
+| `MC_writeback_xfs.cfg` | 1,576,000 | 20 s |
+| `MC_writeback_xfs_names.cfg` | 619,141 | 5 s |
 | `MC_writeback_xfs_unsyncable.cfg` | 82,296 | 1 s |
-| `MC_writeback_xfs_data_error.cfg` | 1,222,530 | 30 s |
-| `MC_writeback_btrfs.cfg` | 3,396,555 | 35 s |
-| `MC_writeback_btrfs_names.cfg` | 547,734 | 5 s |
-| `MC_writeback_btrfs_data_error.cfg` | 1,704,324 | 24 s |
-| `MC_writeback_btrfs_range.cfg` (`sync_file_range` first) | 1,806,008 | 29 s |
-| `MC_writeback_ext4_lazytime.cfg` | 2,032,174 | 37 s |
-| `MC_writeback_xfs_lazytime.cfg` | 2,308,882 | 35 s |
-| `MC_writeback_btrfs_lazytime.cfg` | 4,674,551 | 57 s |
-| `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 7,706 | 2 s |
-| `MC_writeback_ext4_data_error.cfg` | 3,262,695 | 54 s |
+| `MC_writeback_xfs_data_error.cfg` | 1,305,234 | 30 s |
+| `MC_writeback_btrfs.cfg` | 3,310,413 | 35 s |
+| `MC_writeback_btrfs_names.cfg` | 562,692 | 5 s |
+| `MC_writeback_btrfs_data_error.cfg` | 1,834,048 | 24 s |
+| `MC_writeback_btrfs_range.cfg` (`sync_file_range` first) | 1,935,732 | 29 s |
+| `MC_writeback_ext4_lazytime.cfg` | 2,039,385 | 37 s |
+| `MC_writeback_xfs_lazytime.cfg` | 2,105,923 | 35 s |
+| `MC_writeback_btrfs_lazytime.cfg` | 4,565,001 | 57 s |
+| `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 7,826 | 2 s |
+| `MC_writeback_ext4_data_error.cfg` | 3,381,977 | 54 s |
 
 **Why `dcfs.tla` needs no kernel step.** A kernel step that succeeds only
 takes away states a power loss may leave; every property quantifies over
@@ -4984,6 +4984,8 @@ plans that were written down first, and what only one phase catches.
 | `failed_in_memory` | xfs: the mark is in memory alone | the same across an orderly stop and start |
 | `crash_forgets_failed` | xfs: a start after a crash of the daemon trusts written rows | the daemon dies between the error and the mark |
 | `syncfs_clears_written` | xfs: a program's `syncfs` clears written files' rows | F's data was not written, and the `syncfs` does not say so |
+| `syncfs_failure_unmarked` | xfs: a program's `syncfs` that fails leaves written files' rows to their own `fsync`s | the `syncfs` has used up the file's error |
+| `syncfs_failure_held` | xfs: ... and one that fails marks no file that has no row, though a mapping may store to it | the row its last FORGET makes hears nothing |
 | `name_without_object` | without the premise `BornWithName` | a create and its directory's `fsync`: the name is durable, the object not |
 | `wait_alone` | btrfs: only `WAIT_SYNC` is looked at | a failed commit; it returns 0 for a transaction already past |
 | `one_start_sync` | btrfs: one `START_SYNC` and `WAIT_SYNC` | the commit `START_SYNC` finds under way fails and is off the list before it looks: both return 0 |

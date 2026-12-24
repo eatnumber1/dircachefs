@@ -787,6 +787,15 @@ Object(s) == CASE s = "fsync D" -> {"D"} [] s = "fsync E" -> {"E"}
 \* file_fdatawait_range), so that the fsync after it answers 0.
 \* known_bugs/writeback_range_error_dropped overrides it.
 RangeErrorCounts == TRUE
+\* A syncfs that fails for a file's data may use its error up too (measured:
+\* on Linux 6.12 with ext4, 3 runs of 10, no fsync of the file told of it
+\* after), and it does not say whose data it was: after a failed syncfs every
+\* written row is marked. known_bugs/writeback_syncfs_failure_unmarked
+\* overrides it.
+SyncfsFailureMarks == Scheme # "syncfs"
+\* ... and every file held, row or none.
+\* known_bugs/writeback_syncfs_failure_held overrides it.
+HeldMarked == TRUE
 After(s, ok) ==
   \E wait \in {"wait commit"} \cup (IF StartRaces THEN {"join commit"} ELSE {}) :
     /\ s # "start commit" => wait = "wait commit"
@@ -795,7 +804,8 @@ After(s, ok) ==
                      !.done = IF ok THEN @ \cup {s} ELSE @,
                      !.bad = @ \/ (s = "signal" /\ ~ok),
                      !.fbad = @ \/ (s = "fsync F" /\ ~ok)
-                                \/ (s = "write F" /\ ~ok /\ RangeErrorCounts),
+                                \/ (s = "write F" /\ ~ok /\ RangeErrorCounts)
+                                \/ (s = "syncfs" /\ ~ok /\ SyncfsFailureMarks),
                      !.cset = IF s = "start commit" /\ ok THEN InTrans
                               ELSE @]
 
@@ -852,6 +862,10 @@ SyncStep ==
                /\ ab' = IF ~Says(s) /\ s # "syncfs" /\ ab = "silent"
                         THEN "latched" ELSE ab
                /\ UNCHANGED <<st, names, born, lost, ferr>> /\ NoIO
+            \/ \* A syncfs is told of F's data, in the fsync's place or not.
+               /\ s = "syncfs" /\ ferr /\ After(s, FALSE) /\ ferr' \in BOOLEAN
+               /\ UNCHANGED <<st, names, born, ab, told, lost>>
+               /\ IO(TRUE, "flush")
             \/ \* It is told, once, of data that was not written.
                /\ HasError(s) /\ After(s, FALSE)
                /\ ferr' = FALSE
@@ -909,9 +923,14 @@ Clear ==
     /\ LET all == IF op.bad THEN {} ELSE Covered \cap Clearable
            gone == IF NeedsProof THEN {} ELSE all
            d == Without(db, gone)
-       IN /\ Commit([d EXCEPT !.need = IF /\ op.fbad /\ MarksFailed
-                                          /\ "F" \in d.rows /\ Written(d)
-                                       THEN "failed" ELSE @], FALSE)
+           \* A file that may be stored to with no row yet too: its row, once
+           \* its last FORGET makes it, would hear nothing of the error.
+           marks == /\ op.fbad /\ MarksFailed
+                    /\ \/ "F" \in d.rows /\ Written(d)
+                       \/ d.hold /\ HeldMarked
+       IN /\ Commit([d EXCEPT !.need = IF marks THEN "failed" ELSE @,
+                              !.rows = IF marks THEN @ \cup {"F"} ELSE @],
+                    FALSE)
           /\ pend' = CASE NeedsProof -> pend \cup all
                        [] WaitsForCommit ->
                             IF left = {} THEN {}

@@ -2376,6 +2376,8 @@ tlc_test(
         ("failed_in_memory", "failed_in_memory"),
         ("crash_forgets_failed", "crash_forgets_failed"),
         ("syncfs_clears_written", "syncfs_clears_written"),
+        ("syncfs_failure_held", "syncfs_failure_held"),
+        ("syncfs_failure_unmarked", "syncfs_failure_unmarked"),
         ("wait_alone", "wait_alone"),
         ("commit_before_size", "commit_before_size"),
         ("commit_before_size", "commit_before_size_ext4"),

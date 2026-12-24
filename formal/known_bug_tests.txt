@@ -279,6 +279,8 @@ unmapped: writeback_signal_before
 unmapped: writeback_signal_before_ext4
 unmapped: writeback_statvfs_signal
 unmapped: writeback_syncfs_clears_written
+unmapped: writeback_syncfs_failure_held
+unmapped: writeback_syncfs_failure_unmarked
 unmapped: writeback_trusts_expiry
 unmapped: writeback_trusts_write
 writeback_unseen_no_bit | //dcfs:dir_cache_fs_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
