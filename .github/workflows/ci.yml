@@ -1035,23 +1035,23 @@ jobs:
   # shards at all (the range job's matrix), so a quiet night starts no
   # runner.
   #
-  # Shard sizing, from the log of run 50719294952 (the same runner class):
-  # C++ mutants took 46 to 687 s, 210 s on average (a kill 46 to 170 s, a
-  # survivor 210 to 260 s), after a baseline of about 33 minutes (the cold
-  # build and the killers on the unmutated tree); TLA+ small-tier mutants
-  # took 4 to 24 s when killed and 255 to 340 s when they survived (290 s
-  # taken as the worst case, all surviving), after a baseline of about 10
-  # minutes. (Run 51371972206, before the mutants shared the baseline's disk
-  # cache and the shard restored the kernel cache and every presubmit
-  # shard's: C++ baselines of 35 to 56 minutes, the first mutant of a shard
-  # 1,069 to 1,800 s and the others 81 to 118 s at the median; TLA+
-  # baselines of 17 to 45 minutes and a first mutant of 1,345 s. The
-  # figures here are not re-measured since.) With the 350-minute limit less
-  # 35 minutes of start and a margin of 25, a C++ shard holds about 83
-  # mutants and a TLA+ shard about 64.
+  # Shard sizing. C++, from four shards of 63 mutants of run 51477798547:
+  # a baseline (the build and the killers on the unmutated tree) of 10 to 12
+  # minutes, a kill 50 to 88 s and a survivor 233 to 268 s at the median,
+  # 427 s at most, 91 to 105 s on average; 1 h 50 to 2 h a shard. Its limit
+  # is the disk, not the time: each mutant leaves about 1 GB in the disk
+  # cache (56 to 66 GB a shard), which nothing trims, and of the 107 GB free
+  # at the start 32 to 42 were left once the scratch tree was gone. So a C++
+  # shard holds about 70 mutants; one that comes to mutate.py's
+  # DISK_FLOOR_BYTES ends as an error, and the matrix then needs more shards.
+  # TLA+, from run 50719294952: small-tier mutants took 4 to 24 s when killed
+  # and 255 to 340 s when they survived (290 s taken as the worst case, all
+  # surviving), after a baseline of about 10 minutes. With the 350-minute
+  # limit less 35 minutes of start and a margin of 25, a TLA+ shard holds
+  # about 64.
   # The whole C++ scope has 1582 candidates and the TLA+ model 1456 in the
   # range of that run (a6cab6aee..a2c0388c7, which touched 50 C++ ones): 12
-  # C++ shards hold 996, 24 TLA+ shards 1536. A night like that one runs 12
+  # C++ shards hold about 840, 24 TLA+ shards 1536. A night like that one runs 12
   # C++ runners of about 4 mutants (about 47 minutes each) and 24 TLA+
   # runners of about 61 (at worst 5 h each, a few minutes when killed
   # quickly): 36 runners.
