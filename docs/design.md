@@ -674,9 +674,15 @@ An object with no present name in the cache cannot be asked about, and that
 is no evidence either: a crash's recovery drops the names of a directory that
 the crashed run changed, live objects' too, and the one cached link of a file
 can go while another was never listed. So that is `EIO`, the row kept. Until
-2026-12-24 it was believed to be gone. A row that stays this way costs its
-space; it goes when a listing finds the object under another identity, or at
-a start that probes it.
+2026-12-24 it was believed to be gone.
+
+If the object is there, a listing or a lookup of its name finds the row again
+by its handle and names it. If it is gone, the row costs its space and no
+more. It goes when the inode number comes back with another object, or at the
+probe below, which asks only about rows that are dirty: once a sync point has
+cleared the row's mark, no start looks at it again. No ordinary removal
+leaves such a row; one whose record failed does, and a crash whose probe
+cannot tell (row F3078).
 
 That probe, of the rows a crashed run left dirty (`ProbeRecoveredRows`), is
 the one place that takes such an object for gone, since every object that the

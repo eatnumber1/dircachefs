@@ -3896,8 +3896,7 @@ std::vector<InodeId> ProbeRecoveredRows(Context &ctx,
       // The summary below counts them all; a few lines say why.
       LOG_FIRST_N(ERROR, 10)
           << "could not probe recovered inode " << id
-          << " (it stays dirty until the next sync point, and an access "
-             "finds it gone): "
+          << " (its row stays, dirty until the next sync point): "
           << gone.status();
       continue;
     }
