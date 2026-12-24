@@ -37,6 +37,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/fake_bookkeeping.h"
+#include "dcfs/testonly/invariant_rules.h"
 #include "sqlite3.h"
 
 namespace dcfs {
@@ -1116,28 +1117,21 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
   // absent with one; every subvolume row whose dentry is not refused or
   // unknown.
   {
-    ASSIGN_OR_RETURN(
-        sqlite3::Statement * stmt,
-        ctx.db.Prepared(
-            kCheckerSql +
-            FixedString(
-                "SELECT rowid FROM dentries AS d WHERE (d.state = 'refused') > "
-                "EXISTS (SELECT 1 FROM subvolumes AS s WHERE s.parent = "
-                "d.parent "
-                "AND "
-                "s.name = d.name) OR (d.state IN ('present', 'absent') AND "
-                "EXISTS (SELECT 1 FROM subvolumes AS s WHERE s.parent = "
-                "d.parent "
-                "AND "
-                "s.name = d.name))")));
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                     ctx.db.Prepared(kCheckerSql + kSqlStubRuleViolations));
     std::vector<int64_t> rowids;
+    std::vector<int64_t> stub_rowids;
     RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
-      rowids.push_back(row.Column<int64_t>(0));
+      (row.Column<std::string>(0) == "dentries" ? rowids : stub_rowids)
+          .push_back(row.Column<int64_t>(1));
       return absl::OkStatus();
     }));
     absl::flat_hash_set<InodeId> unused;
     for (int64_t rowid : rowids) {
       RETURN_IF_ERROR(CheckDentry(ctx, rowid, unused));
+    }
+    for (int64_t rowid : stub_rowids) {
+      RETURN_IF_ERROR(CheckSubvolume(ctx, rowid));
     }
   }
   {

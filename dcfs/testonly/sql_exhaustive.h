@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#ifndef DCFS_TESTONLY_SQL_EXHAUSTIVE_H_
+#define DCFS_TESTONLY_SQL_EXHAUSTIVE_H_
+
+// The exhaustive small-scope check of a dcfs function and the SQL it runs
+// (docs/plan/notes/sql-small-scope-study-2026-12-24.md; russ, 2026-12-24:
+// "Ok to your adjusted SQL rule": every statement with logic gets one).
+//
+// What a person writes for a function is its specification: what it returns
+// and what it does to the database as a whole, as a plain function over the
+// rows of the tables (SqlDb), and the tables it names. Everything else is
+// derived, from the schema, the values table (sql_values.cc) and the
+// statements the function prepares:
+//  - the tables of the plan: those the entry names, those the statements
+//    read or write (EXPLAIN, with the triggers and cascades the program has
+//    in it) and the inodes their foreign keys name. All of them are
+//    compared; EXPLAIN may add a table, never take one away;
+//  - the databases of at most `rows_max` rows in all, from the values of
+//    each column the values table lists (the columns the statements name
+//    take all of theirs, the others the first), up to a renaming of ids;
+//  - the check: every such database is loaded, and skipped if the invariant
+//    rules (invariant_rules.h, the checker's own text) find it impossible;
+//    the function runs in a transaction that is rolled back, and what it
+//    returned (its status code and rows) and every table of the plan are
+//    compared with the specification's, and the rules are asked again: a
+//    function that makes an impossible database of a possible one is found;
+//    a column the specification names that does not vary is a problem;
+//  - the mutants: the statements' texts changed one clause at a time (a
+//    conjunct dropped, a comparison to its neighbour, a literal to another
+//    value of its column, a key column to the other id column, an ORDER BY
+//    term dropped) and each trigger and cascade the program has in it
+//    dropped, run through the same function (the text is swapped where
+//    SQLite prepares it: a link-time --wrap); each must be found by some
+//    database, or be listed as changing nothing, with the reason. A
+//    statement no operator can change is a problem, not a pass.
+// Nothing is random; the verdict is a count.
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+#include "absl/functional/any_invocable.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/metadata_cache.h"
+
+namespace dcfs {
+
+// A value of a column: NULL, an integer, or text/bytes.
+using SqlCell = std::variant<std::monostate, int64_t, std::string>;
+using SqlCells = std::vector<SqlCell>;
+
+struct SqlTable {
+  std::vector<std::string> columns;
+  std::vector<SqlCells> rows;  // in the order they were inserted
+};
+// The tables of the plan, by name.
+using SqlDb = absl::btree_map<std::string, SqlTable>;
+
+// What a specification asked of the database that it does not hold (a
+// column or a table that is not there, a NULL read as a number): the check
+// reports them as its problems, and a specification goes on with a stand-in.
+std::vector<std::string> &SqlSpecProblems();
+
+// The columns, as `table.column`, a specification has named: the check
+// reports one that does not vary in the scope (what the specification says
+// of it would then be what the program under test left it).
+absl::btree_set<std::string> &SqlSpecColumns();
+
+// One row of a table, its cells by column name.
+class SqlRow {
+ public:
+  SqlRow(std::string_view table, const std::vector<std::string> &columns,
+         SqlCells &cells)
+      : table_(table), columns_(columns), cells_(cells) {}
+  SqlCell &operator[](std::string_view column) const {
+    SqlSpecColumns().insert(absl::StrCat(table_, ".", column));
+    auto at = std::ranges::find(columns_, column);
+    if (at == columns_.end()) {
+      SqlSpecProblems().push_back(
+          "the specification names a column that is not there: " +
+          std::string(column));
+      stand_in_ = std::monostate{};
+      return stand_in_;
+    }
+    return cells_[static_cast<size_t>(at - columns_.begin())];
+  }
+  // The integer in the column; a NULL is no number.
+  int64_t Int(std::string_view column) const {
+    const int64_t *value = std::get_if<int64_t>(&(*this)[column]);
+    if (value == nullptr) {
+      SqlSpecProblems().push_back("the specification reads NULL as a number: " +
+                                  std::string(column));
+      return 0;
+    }
+    return *value;
+  }
+
+ private:
+  std::string table_;
+  const std::vector<std::string> &columns_;
+  SqlCells &cells_;
+  mutable SqlCell stand_in_ = std::monostate{};  // for a column not there
+};
+
+// The rows of `table`, to read or to change in place; the table must be one
+// of the plan's.
+inline std::vector<SqlRow> SqlRowsOf(SqlDb &db, std::string_view table) {
+  auto at = db.find(table);
+  std::vector<SqlRow> rows;
+  if (at == db.end()) {
+    SqlSpecProblems().push_back(
+        "the specification names a table that is not in the plan: " +
+        std::string(table));
+    return rows;
+  }
+  rows.reserve(at->second.rows.size());
+  for (SqlCells &cells : at->second.rows) {
+    rows.emplace_back(table, at->second.columns, cells);
+  }
+  return rows;
+}
+// How many rows of `table` `matches` says so of.
+inline int64_t SqlCount(SqlDb &db, std::string_view table,
+                        absl::FunctionRef<bool(const SqlRow &)> matches) {
+  return std::ranges::count_if(SqlRowsOf(db, table), matches);
+}
+// Removes the rows of `table` `matches` says so of, and counts them.
+inline int64_t SqlEraseIf(SqlDb &db, std::string_view table,
+                          absl::FunctionRef<bool(const SqlRow &)> matches) {
+  auto at = db.find(table);
+  if (at == db.end()) {
+    SqlSpecProblems().push_back(
+        "the specification names a table that is not in the plan: " +
+        std::string(table));
+    return 0;
+  }
+  SqlTable &t = at->second;
+  size_t before = t.rows.size();
+  std::erase_if(t.rows, [&](SqlCells &cells) {
+    return matches(SqlRow(table, t.columns, cells));
+  });
+  return static_cast<int64_t>(before - t.rows.size());
+}
+
+// What a function does: the status code it returned, the rows it returned (a
+// number, a flag or a list as rows of cells) if it was OK, and the tables of
+// the plan afterwards.
+struct SqlOutcome {
+  absl::StatusCode code = absl::StatusCode::kOk;
+  std::vector<SqlCells> rows = {};
+  SqlDb after = {};
+};
+// The specification: the database before, the function's arguments. (An
+// entry holds one, so an entry is moved, not copied; the tests of the check
+// make each its own, SqlMakeEntries.)
+using SqlSpec = absl::AnyInvocable<SqlOutcome(const SqlDb &,
+                                              std::span<const SqlCell>) const>;
+// The function itself, through dcfs's own code: its binding, decoding, the
+// order and number of its statements and its transaction.
+using SqlFunction = absl::AnyInvocable<absl::StatusOr<std::vector<SqlCells>>(
+    Context &, std::span<const SqlCell>) const>;
+
+// The most rows in all of a database of a scope, unless an entry says more.
+constexpr int kSqlDefaultRowsMax = 4;
+
+// A mutant that changes nothing here, named exactly as the report names it,
+// and why.
+struct SqlEquivalent {
+  std::string_view mutant;
+  std::string_view reason;
+};
+
+struct SqlEntry {
+  std::string_view name;
+  // The tables the specification is about (the plan has these always).
+  std::vector<std::string_view> tables;
+  // The texts the function prepares (checked: no more, no fewer).
+  std::vector<std::string_view> statements;
+  // The kinds of its arguments: 'i' an inode id, 'k' a set of names (the
+  // letters of them, as text).
+  std::string_view arguments;
+  SqlFunction function;
+  SqlSpec spec;
+  // Where the default scope is too small (say why at the entry):
+  int rows_max = kSqlDefaultRowsMax;
+  // Columns, as `table.column`, that vary though no statement names them (a
+  // CHECK that joins them to one that does).
+  std::vector<std::string_view> vary = {};
+  std::vector<SqlEquivalent> equivalent = {};
+  // Tables of its own, for the tests of the check to give a column no line.
+  std::string_view schema = {};
+};
+
+struct SqlEntryReport {
+  std::vector<std::string> problems;  // empty: the entry holds
+  int64_t databases = 0;              // run for the baseline
+  int mutants = 0;
+  int found = 0;
+};
+
+// The value that stands for the row's own key in a column's line.
+constexpr int64_t kSqlOwnKey = std::numeric_limits<int64_t>::min();
+
+// The values of a column of a table, from the table of sql_values.cc, or
+// none if it has no line there.
+std::optional<std::vector<SqlCell>> SqlValuesOf(std::string_view table,
+                                                std::string_view column);
+
+// Runs the baseline and every mutant of `entry`.
+SqlEntryReport SqlCheckEntry(const SqlEntry &entry);
+
+// The entries of the tree (dcfs/testonly/sql_entries.cc): made once, and made
+// afresh for a test of the check that spoils one.
+const std::vector<SqlEntry> &SqlEntries();
+std::vector<SqlEntry> SqlMakeEntries();
+
+}  // namespace dcfs
+
+#endif  // DCFS_TESTONLY_SQL_EXHAUSTIVE_H_

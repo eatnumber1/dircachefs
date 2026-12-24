@@ -24,10 +24,6 @@ NULL, NULL, NULL, NULL FROM dentries d JOIN subvolumes s ON s.parent = d.parent
 AND s.name = d.name WHERE d.parent = ?1 AND d.rowid > ?2 AND d.state = 'refused'
 ORDER BY 1 LIMIT ?3
 | todo
-SELECT CASE children_complete WHEN 1 THEN NOT EXISTS (SELECT 1 FROM dentries
-WHERE parent = ?1 AND state = 'unknown') ELSE children_complete END AS
-children_complete FROM directories WHERE inode = ?1
-| todo
 SELECT 1 FROM xattrs WHERE inode = ? AND state = 'unknown' LIMIT 1
 | todo
 SELECT 1 FROM inodes WHERE id = ?1 AND xattrs_complete AND NOT EXISTS (SELECT 1
@@ -108,10 +104,6 @@ INSERT INTO directories (inode, children_complete, epoch) VALUES (?, 0, ? OR
 EXISTS (SELECT 1 FROM kept_rows AS k CROSS JOIN inodes AS i ON i.id = k.inode
 WHERE i.removing_only_link = 2)) ON CONFLICT (inode) DO NOTHING
 | todo
-SELECT name FROM dentries WHERE parent = ?
-| todo
-DELETE FROM dentries WHERE parent = ? AND name = ?
-| todo
 DELETE FROM dentries WHERE parent = ? AND state = 'absent'
 | todo
 UPDATE dentries SET state = 'unknown' WHERE parent = ? AND state = 'refused'
@@ -170,14 +162,13 @@ excluded.value, recorded = excluded.recorded
 | todo
 DELETE FROM xattrs WHERE inode = ?
 | todo
-DELETE FROM inodes WHERE id = ?
-| todo
 INSERT INTO dirty (inode, reason, seq) VALUES (?, 'atime', ?) ON CONFLICT
 (inode) DO UPDATE SET needs = 1 WHERE needs = 0
 | todo
 INSERT INTO dirty (inode, reason, seq, needs) VALUES (?, 'store', ?, 2) ON
-CONFLICT (inode) DO UPDATE SET needs = 2, reason = CASE reason WHEN 'atime' THEN
-'store' ELSE reason END WHERE reason = 'atime' OR needs < 2
+CONFLICT (inode) DO UPDATE SET needs = CASE WHEN needs < 2 THEN 2 ELSE needs
+END, reason = CASE reason WHEN 'atime' THEN 'store' ELSE reason END WHERE reason
+= 'atime' OR needs < 2
 | todo
 INSERT INTO dirty (inode, reason, seq, needs) VALUES (?, 'mutation', ?, ?) ON
 CONFLICT (inode) DO UPDATE SET reason = 'mutation', carried = 0, needs = CASE
@@ -185,7 +176,79 @@ WHEN needs < excluded.needs THEN excluded.needs ELSE needs END
 | todo
 UPDATE dirty SET needs = ?1 WHERE inode = ?2 AND needs < ?1
 | todo
-UPDATE dirty SET needs = 1 WHERE carried = 0 AND needs = 0
+UPDATE dirty SET needs = 1, untold = 0 WHERE needs > 1
+| todo
+UPDATE dirty SET needs = 3 WHERE needs = 2
+| todo
+INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 3
+FROM held_inodes WHERE written = 1 ON CONFLICT (inode) DO UPDATE SET reason =
+'mutation', needs = 3
+| todo
+INSERT INTO dirty (inode, reason, seq, needs, untold) VALUES (?, 'mutation', ?,
+3, ?) ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 3, untold =
+excluded.untold
+| todo
+UPDATE dirty SET needs = 3 WHERE needs < 3 AND reason = 'mutation' AND EXISTS
+(SELECT 1 FROM inodes WHERE id = dirty.inode AND mode & ? = ?)
+| todo
+SELECT inode, untold FROM dirty WHERE untold != 0
+| todo
+UPDATE dirty SET untold = 0 WHERE untold != 0
+| todo
+UPDATE dirty SET untold = 0 WHERE inode = ? AND untold != 0
+| todo
+SELECT inode FROM dirty WHERE inode > ? ORDER BY inode LIMIT 1 OFFSET ?
+| todo
+SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, CASE d.reason WHEN
+'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END FROM dirty AS d LEFT JOIN
+inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND d.needs >
+0 AND COALESCE(i.mode, 0) & 61440 = 16384 ORDER BY d.inode
+| todo
+SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, CASE d.reason WHEN
+'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END FROM dirty AS d LEFT JOIN
+inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND
+COALESCE(i.mode, 0) & 61440 = 16384 ORDER BY d.inode
+| todo
+SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, CASE d.reason WHEN
+'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END FROM dirty AS d LEFT JOIN
+inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND d.needs <
+3 AND NOT COALESCE(i.mode, 0) & 61440 = 16384 ORDER BY d.inode
+| todo
+SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, CASE d.reason WHEN
+'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END FROM dirty AS d LEFT JOIN
+inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND d.needs =
+2 ORDER BY d.inode
+| todo
+SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, CASE d.reason WHEN
+'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END FROM dirty AS d LEFT JOIN
+inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND d.needs <
+3 ORDER BY d.inode
+| todo
+SELECT EXISTS (SELECT 1 FROM dirty WHERE inode > ? AND inode <= ? AND needs = 0)
+| todo
+SELECT inode FROM dirty WHERE inode > ?1 AND inode <= ?2 AND needs = 0 AND seq
+<= ?3 AND EXISTS (SELECT 1 FROM dentries AS n WHERE n.inode = dirty.inode AND
+n.state = 'present' AND NOT EXISTS (SELECT 1 FROM dirty AS h WHERE h.inode =
+n.parent AND h.reason = 'mutation' AND (h.seq <= ?3 OR h.needs = 3))) ORDER BY
+inode
+| todo
+DELETE FROM dirty WHERE inode > ?1 AND inode <= ?2 AND needs = 0 AND seq <= ?3
+AND EXISTS (SELECT 1 FROM dentries AS n WHERE n.inode = dirty.inode AND n.state
+= 'present' AND NOT EXISTS (SELECT 1 FROM dirty AS h WHERE h.inode = n.parent
+AND h.reason = 'mutation' AND (h.seq <= ?3 OR h.needs = 3)))
+| todo
+SELECT EXISTS (SELECT 1 FROM dentries WHERE inode = ?1 AND state = 'present'),
+(SELECT COALESCE(MIN(CASE d.needs WHEN 3 THEN -1 ELSE d.seq END), 0) FROM
+dentries AS n JOIN dirty AS d ON d.inode = n.parent AND d.reason = 'mutation'
+WHERE n.inode = ?1 AND n.state = 'present')
+| todo
+SELECT COALESCE(MIN(CASE needs WHEN 3 THEN -1 ELSE seq END), 0) FROM dirty WHERE
+inode = ? AND reason = 'mutation'
+| todo
+DELETE FROM dirty WHERE inode = ? AND needs < 3
+| todo
+SELECT inode, seq FROM dirty WHERE reason = ? AND needs < 3 AND seq > ? ORDER BY
+seq LIMIT ?
 | todo
 UPDATE dirty SET carried = 1 WHERE carried = 0
 | todo
@@ -197,9 +260,6 @@ SELECT d.inode, CASE d.reason WHEN 'mutation' THEN 0 WHEN 'atime' THEN 1 WHEN
 'store' THEN 1 ELSE 2 END AS reason, COALESCE(r.children_complete, 0) FROM dirty
 AS d LEFT JOIN directories AS r ON r.inode = d.inode WHERE d.carried = 0 ORDER
 BY d.inode
-| todo
-SELECT EXISTS (SELECT 1 FROM dirty WHERE reason = 'mutation' LIMIT 1 OFFSET ?),
-EXISTS (SELECT 1 FROM dirty WHERE reason = 'atime')
 | todo
 UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?
 | todo
@@ -225,7 +285,7 @@ SELECT inode, written FROM held_inodes ORDER BY inode
 | todo
 INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 2
 FROM held_inodes WHERE true ON CONFLICT (inode) DO UPDATE SET reason =
-'mutation', needs = 2
+'mutation', needs = CASE WHEN needs < 2 THEN 2 ELSE needs END
 | todo
 INSERT INTO held_inodes (inode, copied) SELECT d.inode, 0 FROM dirty AS d JOIN
 inodes AS i ON i.id = d.inode WHERE d.reason = 'mutation' AND (i.mode & ?) = ?
@@ -236,7 +296,7 @@ UPDATE held_inodes SET copied = 0, written = 0 WHERE copied = 1 OR written = 1
 SELECT h.inode FROM held_inodes AS h JOIN dirty AS d ON d.inode = h.inode WHERE
 d.reason = 'mutation' AND h.written = 0 ORDER BY h.inode
 | todo
-DELETE FROM dirty WHERE seq <= ?
+DELETE FROM dirty WHERE seq <= ? AND needs < 2
 | todo
 SELECT COALESCE(MAX(seq), 0) FROM dirty
 | todo
@@ -273,10 +333,6 @@ DELETE FROM xattrs WHERE inode IN (SELECT inode FROM dirty WHERE reason =
 | todo
 DELETE FROM symlinks WHERE inode IN (SELECT inode FROM dirty WHERE reason =
 'mutation' AND carried = 0)
-| todo
-SELECT d.parent, d.name FROM dentries AS d CROSS JOIN directories AS r ON
-r.inode = d.parent WHERE d.state = 'unknown' AND r.children_complete = 1 ORDER
-BY d.parent, d.rowid
 | todo
 SELECT r.inode FROM directories AS r WHERE r.children_complete = 0 AND (r.epoch
 > 0 OR EXISTS (SELECT 1 FROM dentries AS d WHERE d.parent = r.inode AND d.state
@@ -324,9 +380,9 @@ SELECT format('dirty.carried of row %d is %d', inode, carried) FROM dirty WHERE
 carried NOT IN (0, 1) UNION ALL SELECT format('dirty.reason of row %d is %s',
 inode, reason) FROM dirty WHERE reason NOT IN ('mutation', 'atime', 'store')
 UNION ALL SELECT format('dirty.needs of row %d is %d', inode, needs) FROM dirty
-WHERE needs NOT IN (0, 1, 2) UNION ALL SELECT format('held_inodes.copied of row
-%d is %d', inode, copied) FROM held_inodes WHERE copied NOT IN (0, 1) UNION ALL
-SELECT format('held_inodes.written of row %d is %d', inode, written) FROM
+WHERE needs NOT IN (0, 1, 2, 3) UNION ALL SELECT format('held_inodes.copied of
+row %d is %d', inode, copied) FROM held_inodes WHERE copied NOT IN (0, 1) UNION
+ALL SELECT format('held_inodes.written of row %d is %d', inode, written) FROM
 held_inodes WHERE written NOT IN (0, 1) UNION ALL SELECT format('xattrs.recorded
 of row %d is %d', inode, recorded) FROM xattrs WHERE recorded NOT IN (0, 1)
 UNION ALL SELECT format('inodes.attrs_valid of row %d is %d', id, attrs_valid)

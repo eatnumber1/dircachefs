@@ -66,6 +66,7 @@
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/sql_exhaustive.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
 
@@ -714,10 +715,19 @@ absl::StatusOr<absl::btree_set<std::string>> ReadTodo() {
   return todo;
 }
 
-// The statements that have an exhaustive test (slice 2 names them here, by
-// their text, as the test that runs them is added).
+// The statements that have an exhaustive test: those the entries of
+// dcfs/testonly/sql_entries.cc declare, which sql_exhaustive_test checks
+// are the ones their function prepares.
 const absl::btree_set<std::string> &ExhaustivelyTested() {
-  static const absl::NoDestructor<absl::btree_set<std::string>> kTested;
+  static const absl::NoDestructor<absl::btree_set<std::string>> kTested([] {
+    absl::btree_set<std::string> tested;
+    for (const SqlEntry &entry : SqlEntries()) {
+      for (std::string_view sql : entry.statements) {
+        tested.insert(Normalize(sql));
+      }
+    }
+    return tested;
+  }());
   return *kTested;
 }
 
@@ -1221,7 +1231,7 @@ TEST_F(SqlSimpleTest, EveryStatementWithLogicHasATestOrIsOnTheList) {
     judged.push_back(Judged{.normalized = normalized,
                             .simple = verdict.Simple(),
                             .reasons = absl::StrJoin(verdict.reasons, "; ")});
-    if (!verdict.Simple()) {
+    if (!verdict.Simple() && !ExhaustivelyTested().contains(normalized)) {
       LOG(INFO) << "SQLSIMPLE TODOENTRY\n" << Wrap(normalized);
     }
   }

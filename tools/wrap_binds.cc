@@ -30,6 +30,8 @@ constexpr std::string_view kUncountedKind = "uncounted";
 constexpr std::string_view kGeneratorKind = "generator";
 // The macro that declares a target's check (dcfs/testonly/wrapper_calls.bzl).
 constexpr std::string_view kDeclaringMacro = "wrapped_qemu_cc_test";
+// The same, for a test that needs neither root nor a kernel: it runs natively.
+constexpr std::string_view kNativeDeclaringMacro = "wrapped_cc_test";
 // A manifest line: the kind, the label, and the path or the flag.
 constexpr size_t kManifestFields = 3;
 
@@ -79,21 +81,24 @@ std::vector<Refusal> CountingProblems(const WrapTarget &target,
     problems.emplace_back(
         Phrase("target ", target.label, ": has wraps and no ", kDeclaredPrefix,
                "<mode>: its target does not say what its wrappers' check "
-               "covers (wrapped_qemu_cc_test, "
+               "covers (wrapped_cc_test, wrapped_qemu_cc_test, "
                "dcfs/testonly/wrapper_calls.bzl), so the check may be off "
                "for it"),
-        Phrase("make the target with wrapped_qemu_cc_test and wrappers = "
+        Phrase("make the target with wrapped_cc_test (a native test) or "
+               "wrapped_qemu_cc_test (a guest's) and wrappers = "
                "\"suite\", \"scenario\" or \"off\""),
         Rule("dcfs/testonly/wrapper_calls.bzl"));
   }
-  if (!names.empty() && target.generator != kDeclaringMacro) {
+  if (!names.empty() && target.generator != kDeclaringMacro &&
+      target.generator != kNativeDeclaringMacro) {
     problems.emplace_back(
         Phrase("target ", target.label, ": was made by \"", target.generator,
-               "\", not ", kDeclaringMacro,
-               ": its guest gets no --dcfs_wrappers, so nothing is checked "
+               "\", not ", kNativeDeclaringMacro, " or ", kDeclaringMacro,
+               ": its run gets no --dcfs_wrappers, so nothing is checked "
                "whatever symbols the binary has"),
-        Phrase("make it with ", kDeclaringMacro,
-               " (dcfs/testonly/wrapper_calls.bzl) instead"),
+        Phrase("make it with ", kNativeDeclaringMacro, " (a native test) or ",
+               kDeclaringMacro,
+               " (a guest's) (dcfs/testonly/wrapper_calls.bzl) instead"),
         Rule("tools/wrap_binds.h"));
   }
   return problems;

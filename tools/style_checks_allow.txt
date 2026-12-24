@@ -498,7 +498,7 @@ dcfs/metadata_cache_test.cc|CountVmInstructions|pointer_without_nullability|1
 dcfs/metadata_cache_test.cc|Make|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache_test.cc|Stx|cppcoreguidelines-avoid-magic-numbers|10
 dcfs/metadata_cache_test.cc|TEST_F|capturing_mutating_lambda|10
-dcfs/metadata_cache_test.cc|TEST_F|const_local_value|30
+dcfs/metadata_cache_test.cc|TEST_F|const_local_value|29
 dcfs/metadata_cache_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|18
 dcfs/metadata_cache_test.cc|TEST_F|modernize-use-emplace|1
 dcfs/metadata_cache_test.cc|TEST_F|pointer_without_nullability|3

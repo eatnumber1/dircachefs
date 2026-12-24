@@ -172,11 +172,11 @@ TEST(CheckWrapBinary, ATargetThatDeclaredNothingIsNamed) {
   EXPECT_EQ(problems[0],
             "target //dcfs:t_bin: has wraps and no "
             "__dcfs_check_declared_<mode>: its target does not say what its "
-            "wrappers' check covers (wrapped_qemu_cc_test, "
+            "wrappers' check covers (wrapped_cc_test, wrapped_qemu_cc_test, "
             "dcfs/testonly/wrapper_calls.bzl), so the check may be off for "
-            "it; fix: make the target with wrapped_qemu_cc_test and wrappers "
-            "= \"suite\", \"scenario\" or \"off\"; see "
-            "dcfs/testonly/wrapper_calls.bzl");
+            "it; fix: make the target with wrapped_cc_test (a native test) or "
+            "wrapped_qemu_cc_test (a guest's) and wrappers = \"suite\", "
+            "\"scenario\" or \"off\"; see dcfs/testonly/wrapper_calls.bzl");
 }
 
 TEST(CheckWrapBinary, ASymbolFromAPlainTargetDoesNotDeclare) {
@@ -191,10 +191,22 @@ TEST(CheckWrapBinary, ASymbolFromAPlainTargetDoesNotDeclare) {
   ASSERT_EQ(problems.size(), 1);
   EXPECT_EQ(problems[0],
             "target //dcfs:t_bin: was made by \"qemu_cc_test\", not "
-            "wrapped_qemu_cc_test: its guest gets no --dcfs_wrappers, so "
-            "nothing is checked whatever symbols the binary has; fix: make it "
-            "with wrapped_qemu_cc_test (dcfs/testonly/wrapper_calls.bzl) "
-            "instead; see tools/wrap_binds.h");
+            "wrapped_cc_test or wrapped_qemu_cc_test: its run gets no "
+            "--dcfs_wrappers, so nothing is checked whatever symbols the "
+            "binary has; fix: make it with wrapped_cc_test (a native test) or "
+            "wrapped_qemu_cc_test (a guest's) "
+            "(dcfs/testonly/wrapper_calls.bzl) instead; see "
+            "tools/wrap_binds.h");
+}
+
+TEST(CheckWrapBinary, ANativeTargetMadeByTheNativeMacroDeclares) {
+  WrapTarget target = Counting({"-Wl,--wrap=read"});
+  target.generator = "wrapped_cc_test";
+  EXPECT_THAT(CheckWrapBinary(
+                  target, ReadNmSymbols("read T 1 1\n__wrap_read T 2 1\n"
+                                        "__dcfs_wrapper_calls_read d 3 1\n"
+                                        "__dcfs_check_declared_suite A 0\n")),
+              IsEmpty());
 }
 
 TEST(CheckWrapBinary, ABinaryWithNoWrapsNeedsNoDeclaration) {

@@ -686,57 +686,6 @@ TEST_F(MetadataCacheTest, UnlinkDentryLeavesInodeRow) {
   EXPECT_THAT(UnlinkDentry(ctx_, kRootInode, "f"), IsOk());
 }
 
-TEST_F(MetadataCacheTest, DeleteInodeRemovesEverything) {
-  ASSERT_OK_AND_ASSIGN(InodeId a, MakeDir(kRootInode, "a", 20));
-  ASSERT_OK_AND_ASSIGN(InodeId b, MakeDir(kRootInode, "b", 21));
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(a, "d", 22));
-  ASSERT_OK_AND_ASSIGN(UpsertResult child, Make(23));
-  ASSERT_THAT(LinkDentry(ctx_, d, "child", child.id), IsOk());
-  ASSERT_OK_AND_ASSIGN(UpsertResult link, Make(24, S_IFLNK | 0777));
-  ASSERT_THAT(LinkDentry(ctx_, a, "l1", link.id), IsOk());
-  ASSERT_THAT(LinkDentry(ctx_, b, "l2", link.id), IsOk());
-  ASSERT_THAT(SetSymlink(ctx_, link.id, "target"), IsOk());
-  ASSERT_THAT(CachedSetXattr(ctx_, link.id, "user.k", "v"), IsOk());
-  ASSERT_THAT(CachedSetXattr(ctx_, d, "user.k", "v"), IsOk());
-  ASSERT_THAT(MarkDirComplete(ctx_, a, true), IsOk());
-  ASSERT_THAT(MarkDirComplete(ctx_, b, true), IsOk());
-  ASSERT_THAT(MarkDirComplete(ctx_, d, true), IsOk());
-
-  ASSERT_THAT(DeleteInode(ctx_, link.id), IsOk());
-  EXPECT_THAT(GetAttr(ctx_, link.id), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(CachedReadlink(ctx_, link.id),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(CachedLookup(ctx_, a, "l1"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(CachedLookup(ctx_, b, "l2"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(IsDirComplete(ctx_, a), IsOkAndHolds(false));
-  EXPECT_THAT(IsDirComplete(ctx_, b), IsOkAndHolds(false));
-  EXPECT_THAT(CountRows(db_, absl::StrCat("xattrs WHERE inode = ", link.id)),
-              IsOkAndHolds(0));
-
-  // A directory takes its directories row, xattrs and child dentries with
-  // it, but not the child's inode row.
-  ASSERT_THAT(DeleteInode(ctx_, d), IsOk());
-  EXPECT_THAT(CachedLookup(ctx_, a, "d"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(CountRows(db_, absl::StrCat("directories WHERE inode = ", d)),
-              IsOkAndHolds(0));
-  EXPECT_THAT(CountRows(db_, absl::StrCat("dentries WHERE parent = ", d)),
-              IsOkAndHolds(0));
-  EXPECT_THAT(CountRows(db_, absl::StrCat("xattrs WHERE inode = ", d)),
-              IsOkAndHolds(0));
-  EXPECT_THAT(GetAttr(ctx_, child.id), IsOk());
-  // Nothing was ever turned into a negative entry.
-  EXPECT_THAT(CountRows(db_, "dentries WHERE state = 'absent'"),
-              IsOkAndHolds(0));
-
-  EXPECT_THAT(DeleteInode(ctx_, d), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(InvalidateInode(ctx_, kRootInode),
-              StatusIs(absl::StatusCode::kInternal));
-  EXPECT_THAT(GetAttr(ctx_, kRootInode), IsOk());
-}
-
 TEST_F(MetadataCacheTest, ForgetNegativeDentriesKeepsPositiveOnes) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 20));
   ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(30));
@@ -2903,36 +2852,6 @@ TEST_F(MetadataCacheTest, EnsureDirectoryKeepsExistingCompleteness) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
-TEST_F(MetadataCacheTest, PruneDentriesNotIn) {
-  ASSERT_OK_AND_ASSIGN(InodeId a, MakeDir(kRootInode, "a", 20));
-  ASSERT_OK_AND_ASSIGN(InodeId b, MakeDir(kRootInode, "b", 21));
-  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
-  ASSERT_THAT(LinkDentry(ctx_, a, "keep", f.id), IsOk());
-  ASSERT_THAT(LinkDentry(ctx_, a, "drop", f.id), IsOk());
-  ASSERT_THAT(SetNegative(ctx_, a, "neg_keep"), IsOk());
-  ASSERT_THAT(SetNegative(ctx_, a, "neg_drop"), IsOk());
-  ASSERT_THAT(LinkDentry(ctx_, b, "drop", f.id), IsOk());
-
-  const std::vector<std::string> names = {"keep", "neg_keep", "not_cached"};
-  ASSERT_THAT(PruneDentriesNotIn(ctx_, a, names), IsOk());
-  EXPECT_THAT(CachedLookup(ctx_, a, "keep"), IsOkAndHolds(IsFoundAs(f.id)));
-  EXPECT_THAT(CachedLookup(ctx_, a, "neg_keep"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-  EXPECT_THAT(CachedLookup(ctx_, a, "drop"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(CachedLookup(ctx_, a, "neg_drop"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  // Other directories and the inode row are untouched.
-  EXPECT_THAT(CachedLookup(ctx_, b, "drop"), IsOkAndHolds(IsFoundAs(f.id)));
-  EXPECT_THAT(GetAttr(ctx_, f.id), IsOk());
-
-  // An empty listing forgets everything.
-  ASSERT_THAT(PruneDentriesNotIn(ctx_, a, {}), IsOk());
-  EXPECT_THAT(ListNames(ctx_, a), ::testing::IsEmpty());
-  EXPECT_THAT(CountRows(db_, absl::StrCat("dentries WHERE parent = ", a)),
-              IsOkAndHolds(0));
-}
-
 // --- The durable dirty set
 // ----------------------------------------------------
 
@@ -3851,23 +3770,6 @@ TEST_F(MetadataCacheTest, FillWithNoConcurrentMutationCaches) {
   EXPECT_THAT(FillXattr(ctx_, fill, f.id, "user.b", std::nullopt),
               IsOkAndHolds(true));
   EXPECT_THAT(FillSymlink(ctx_, fill, f.id, "t"), IsOkAndHolds(true));
-}
-
-// Audit F8: deleting an inode row must never turn a dentry that pointed at
-// it into a negative ("absent") entry: the name still exists as far as
-// anyone knows, it is just no longer cached. Deleted directly, bypassing
-// InvalidateInode's own bookkeeping, as a cascade would.
-TEST_F(MetadataCacheTest, DeletingAnInodeRowLeavesItsDentriesUnknown) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 20));
-  ASSERT_OK_AND_ASSIGN(UpsertResult x, Make(21));
-  ASSERT_THAT(LinkDentry(ctx_, d, "x", x.id), IsOk());
-  ASSERT_THAT(MarkDirComplete(ctx_, d, true), IsOk());
-  ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM inodes WHERE id = ", x.id)),
-              IsOk());
-  EXPECT_THAT(CachedLookup(ctx_, d, "x"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  // A listing with an unknown name in it is not complete.
-  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
 }
 
 // Dentries have explicit per-name states: phase 1 of a create marks just

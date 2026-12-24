@@ -5,7 +5,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load(":refusals_test.bzl", "wrapper_refusals_test_suite")
-load(":wrapper_calls.bzl", "wrapped_qemu_cc_test")
+load(":wrapper_calls.bzl", "wrapped_cc_test", "wrapped_qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
@@ -739,6 +739,13 @@ cc_library(
 # The runtime invariant checks (step 26.2; docs/design.md, "Runtime
 # invariant checks"): the checks of the testonly observer.
 cc_library(
+    name = "invariant_rules",
+    hdrs = ["invariant_rules.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = ["//dcfs:fixed_string"],
+)
+
+cc_library(
     name = "invariant_checker",
     srcs = ["invariant_checker.cc"],
     hdrs = ["invariant_checker.h"],
@@ -750,6 +757,7 @@ cc_library(
     visibility = ["//dcfs:__pkg__"],
     deps = [
         ":fake_bookkeeping",
+        ":invariant_rules",
         "//dcfs:backing_syscalls",
         "//dcfs:context",
         "//dcfs:escape",
@@ -1257,6 +1265,97 @@ cc_library(
     ],
 )
 
+# What a dcfs function that runs SQL does, as an entry of dcfs/testonly/
+# sql_entries.cc: the types of an entry and the check of it.
+cc_library(
+    name = "sql_exhaustive_api",
+    srcs = ["sql_values.cc"],
+    hdrs = ["sql_exhaustive.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The entries: the functions with an exhaustive test, the statements each
+# prepares, and what each does.
+cc_library(
+    name = "sql_entries",
+    srcs = ["sql_entries.cc"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        ":sql_exhaustive_api",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sql_statements",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The check: every database of the scope derived from the schema and the
+# statements, the function run on each against its specification, and every
+# mutant of the statements (SQLite's prepare is wrapped to swap the text: the
+# test binary links with -Wl,--wrap=sqlite3_prepare_v3).
+cc_library(
+    name = "sql_exhaustive",
+    srcs = ["sql_exhaustive.cc"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        ":invariant_rules",
+        ":sql_exhaustive_api",
+        "//dcfs:device_id",
+        "//dcfs:migrate",
+        "//dcfs:sqlite",
+        "//dcfs:status",
+        "//dcfs:context",
+        "//dcfs:mount_fds",
+        ":wrapper_calls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@sqlite//:sqlite3",
+    ],
+)
+
+# The exhaustive tests of the functions that run statements with logic
+# (sql_simple_test.cc says which statements).
+wrapped_cc_test(
+    name = "sql_exhaustive_test",
+    wrappers = "suite",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["sql_exhaustive_test.cc"],
+    visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads its binary
+    linkopts = ["-Wl,--wrap=sqlite3_prepare_v3"],
+    deps = [
+        ":sql_entries",
+        ":sql_exhaustive",
+        ":sql_exhaustive_api",
+        "//dcfs:context",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "sql_simple_test",
     size = "small",
@@ -1266,6 +1365,8 @@ cc_test(
     deps = [
         ":assert_ok_and_assign",
         ":files",
+        ":sql_entries",
+        ":sql_exhaustive_api",
         "//dcfs:device_id",
         "//dcfs:migrate",
         "//dcfs:sql_statements",
