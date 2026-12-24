@@ -835,9 +835,16 @@ class Settle {
     while (true) {
       RETURN_IF_ERROR(Pump(false));
       ASSIGN_OR_RETURN(bool clean, IsClean());
-      if (clean && btrfs_work_.Empty()) {
-        ASSIGN_OR_RETURN(bool idle, NothingInFlight());
-        if (idle) return absl::OkStatus();
+      if (clean) {
+        // An end_bbio_data_write between the first read and Writeback's queues
+        // its work and ends the writeback: read the trace again, so that the
+        // work is seen before Empty() is asked. Not when pages are under
+        // writeback: the events that end it must be left to wake the wait.
+        RETURN_IF_ERROR(Pump(false));
+        if (btrfs_work_.Empty()) {
+          ASSIGN_OR_RETURN(bool idle, NothingInFlight());
+          if (idle) return absl::OkStatus();
+        }
       }
       Step("waiting", -1);
       RETURN_IF_ERROR(Pump(true));
@@ -926,10 +933,12 @@ class Settle {
     ASSIGN_OR_RETURN(bool clean, IsClean());
     ASSIGN_OR_RETURN(bool idle, NothingInFlight());
     ASSIGN_OR_RETURN(bool committed, Committed());
-    if (!clean || !idle || !committed) {
+    RETURN_IF_ERROR(Pump(false));
+    if (!clean || !idle || !committed || !btrfs_work_.Empty()) {
       return FailedPreconditionErrorBuilder()
              << "not settled: dirty " << dirty_kb_ << " kB, writeback "
-             << writeback_kb_ << " kB, idle " << idle;
+             << writeback_kb_ << " kB, idle " << idle << ", btrfs work "
+             << (btrfs_work_.Empty() ? "none" : "queued");
     }
     return Settled{.passes = passes,
                    .bios = bios_,
