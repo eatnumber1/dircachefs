@@ -2428,6 +2428,44 @@ struct WriteOutcome {
   }
 };
 
+// Fills the disk of the server's directory `dir` with the file `filler`, for
+// root too, and then with pages written to `pages`. A write of a page and a
+// fallocate meet one check (fs/ext4/balloc.c:ext4_has_free_clusters, which
+// counts what the server's journal has still to release and what delayed
+// allocation has reserved), but the fallocate stops where it would need more
+// than one cluster (an extent block with the data): a few clusters are left,
+// which the next page written takes. So the fill is made, committed (syncfs)
+// and made again, and then pages are written until one gives ENOSPC: the
+// server then refuses every write, nfsd's too.
+absl::Status FillTheServer(const FileDescriptor &filler, std::string_view dir,
+                           std::string_view pages) {
+  ASSIGN_OR_RETURN(FileDescriptor disk,
+                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  off_t filled = 0;
+  for (int pass = 0; pass < 2; ++pass) {
+    for (off_t step : {kMegabyte, static_cast<off_t>(kPage)}) {
+      while (BackingFallocate(filler, 0, filled, step).ok()) filled += step;
+    }
+    RETURN_IF_ERROR(BackingSyncfs(disk));
+  }
+  ASSIGN_OR_RETURN(
+      FileDescriptor pages_fd,
+      BackingOpenat(DirFd::Cwd(), pages, O_WRONLY | O_CREAT, 0644));
+  std::string page(kPage, 'p');
+  off_t at = 0;
+  while (BackingPwrite(pages_fd, page.data(), page.size(), at).ok()) {
+    at += static_cast<off_t>(kPage);
+  }
+  absl::Status refused =
+      BackingPwrite(pages_fd, page.data(), page.size(), at).status();
+  if (StatusToErrno(refused) != ENOSPC) {
+    return InternalErrorBuilder()
+           << "the server's disk is not full: a write of a page gave "
+           << Describe(refused);
+  }
+  return absl::OkStatus();
+}
+
 absl::StatusOr<WriteOutcome> WriteToAFullServer(FileDescriptor fd) {
   WriteOutcome outcome;
   std::string data(kPage, 'w');
@@ -2537,10 +2575,11 @@ TEST_F(NfsFactsTest, AFullServerThroughPassthroughIsTheBackings) {
   absl::Cleanup remove_filler = [&] {
     EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
   };
-  off_t filled = 0;
-  for (off_t step : {kMegabyte, static_cast<off_t>(kPage)}) {
-    while (BackingFallocate(filler_fd, 0, filled, step).ok()) filled += step;
-  }
+  std::string pages = absl::StrCat(ServerDir(), "/pages");
+  absl::Cleanup remove_pages = [&] {
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), pages, 0), IsOk());
+  };
+  ASSERT_THAT(FillTheServer(filler_fd, ServerDir(), pages), IsOk());
   // The server's leases off for the undelegated runs, on again after.
   absl::Cleanup leases_on = [] {
     EXPECT_THAT(WriteFile("/proc/sys/fs/leases-enable", "1"), IsOk());
@@ -2589,6 +2628,13 @@ TEST_F(NfsFactsTest, AFullServerThroughPassthroughIsTheBackings) {
                          WriteToAFullServer(std::move(fd)));
     outcomes[name] = outcome.ToString();
     Fact(absl::StrCat("m4.", name), outcome.ToString());
+    // The server refused the data: its file did not grow to hold the page.
+    ASSERT_OK_AND_ASSIGN(
+        struct statx on_server,
+        BackingStatx(DirFd::Cwd(), absl::StrCat(ServerDir(), "/d/", name), 0,
+                     STATX_SIZE));
+    Pin(absl::StrCat("m4.", name, ".server_holds_the_data"),
+        on_server.stx_size > 2 * kPage ? "yes" : "no", "no");
     if (server != nullptr) ASSERT_THAT(server->Unmount(), IsOk());
   }
   PinTheFullServerOutcomes(outcomes);
