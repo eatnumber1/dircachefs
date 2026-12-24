@@ -481,7 +481,27 @@ void DirCacheFS::EndPassthrough() {
   }
 }
 
+void DirCacheFS::HearWriteError(InodeId id, const FileDescriptor &fd,
+                                bool last) {
+  absl::Status unheard = UnheardWriteError(ctx_, fd);
+  if (unheard.ok()) return;
+  int error = StatusToErrno(unheard);
+  if (removed_.Contains(id)) {
+    // (Its last open leaves nobody to tell.)
+    if (!last) NoteWriteError(ctx_, id, error);
+    return;
+  }
+  absl::Status marked = MarkSyncFailed(ctx_, id, error);
+  LOG(WARNING) << "data of inode " << id << " was not written: " << unheard
+               << "; its row: " << marked;
+}
+
 bool DirCacheFS::NoProgramHasOpen(InodeId id, BackingFile &file) {
+  bool writes = file.writable_refs > 0;
+  if (mount_gone_) {
+    if (writes) HearWriteError(id, file.fd, /*last=*/true);
+    return true;
+  }
   // The lease counts a program's open only where the kernel opened the
   // backing file for it (passthrough), and a mapping's only with no stacking
   // (EndHoldsNothingCanStoreTo).
@@ -496,13 +516,23 @@ bool DirCacheFS::NoProgramHasOpen(InodeId id, BackingFile &file) {
                  << ", left held for the next start: " << path_fd.status();
     return false;
   }
+  // A program that still writes may be told of a failure (HearWriteError) up to
+  // its close. The open file that asks whether there is one is there before the
+  // shared descriptor is asked, so between them they hear each: an open file
+  // hears what fails after its open, whoever was told (lib/errseq.c:
+  // errseq_check_and_advance, Linux v6.12, v6.18).
+  BackingCall("OpenToAsk");
+  absl::StatusOr<FileDescriptor> reader = OpenToAsk(*path_fd);
+  if (writes) HearWriteError(id, file.fd, /*last=*/true);
   // What else of dcfs's own counts as an open file of it: the shared
   // descriptors (the registration has ended: EndPassthrough). An OpenFile's
   // own_fd, if a declined READ made one, keeps the file held.
   file.DropWriterState();
   file.fd = *std::move(path_fd);
   BackingCall("NoOpenFileLeft");
-  return NoOpenFileLeft(file.fd);
+  if (!reader.ok() || !NoOpenFileBeside(*reader)) return false;
+  if (writes) HearWriteError(id, *reader, /*last=*/true);
+  return true;
 }
 
 void DirCacheFS::EndOpensNoProgramHas() {
@@ -516,7 +546,7 @@ void DirCacheFS::EndOpensNoProgramHas() {
   for (InodeId id : SortedKeys(backing_files_)) {
     if (ctx_.dead_held.contains(id)) continue;
     BackingFile &file = backing_files_.at(id);
-    if (!mount_gone_ && !NoProgramHasOpen(id, file)) continue;
+    if (!NoProgramHasOpen(id, file)) continue;
     ++unowned;
     struct statx released{};
     EndLastOpen(id, file.fd, /*writes=*/file.writable_refs > 0,
@@ -4019,24 +4049,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
   if (last) EndWriteErrors(ctx_, id);
   bool writes_end = writable && backing_file.writable_refs == 0;
   if (writes_end) {
-    // A write that failed may have told its program alone (O_SYNC, RWF_DSYNC,
-    // an msync: past dcfs, to the open's own backing file), and a sync point's
-    // new descriptor would hear nothing (lib/errseq.c:errseq_sample): the row
-    // would go, and with it all that says the grown size is not on the disk.
-    // The shared descriptor hears it: it was opened before any open there is
-    // now, and is there as long as one is, so before every store of theirs.
-    // (Not of a mapping that outlives the last close: README.md,
-    // "Limitations".)
-    // The other opens are told of it as natively, of a file with no name left
-    // too, which has no row to mark; its last open leaves nobody to tell.
-    absl::Status unheard = UnheardWriteError(ctx_, backing_file.fd);
-    if (!unheard.ok() && removed_.Contains(id)) {
-      if (!last) NoteWriteError(ctx_, id, StatusToErrno(unheard));
-    } else if (!unheard.ok()) {
-      absl::Status marked = MarkSyncFailed(ctx_, id, StatusToErrno(unheard));
-      LOG(WARNING) << "data of inode " << id << " was not written: " << unheard
-                   << "; its row: " << marked;
-    }
+    HearWriteError(id, backing_file.fd, last);
     // For the row lifetime below, at the last release: a read of the
     // still-open shared fd (the last writer's release records no attributes:
     // its written hold keeps them unknown until the kernel's last FORGET).

@@ -1325,6 +1325,39 @@ absl::Status WrapWriteOut(const FileDescriptor &fd) {
   return ErrnoToStatus(EIO, "sync_file_range");
 }
 
+namespace {
+
+// The BackingUnheardError call that fails with EIO, counted from here: a
+// program's own write was told that its data could not be written. 0: none.
+int &UnheardErrorAtCall() {
+  static int call = 0;
+  return call;
+}
+
+}  // namespace
+
+// dcfs::BackingUnheardError, mangled (as BUILD.bazel's UNHEARD_ERROR).
+absl::Status RealUnheardError(const FileDescriptor &) asm(
+    "__real__ZN4dcfs19BackingUnheardErrorERKNS_14FileDescriptorE");
+// External linkage is the point, as WrapSetgroups's.
+// NOLINTBEGIN(misc-use-internal-linkage)
+absl::Status WrapUnheardError(const FileDescriptor &) asm(
+    "__wrap__ZN4dcfs19BackingUnheardErrorERKNS_14FileDescriptorE");
+// NOLINTEND(misc-use-internal-linkage)
+absl::Status WrapUnheardError(const FileDescriptor &fd) {
+  int &call = UnheardErrorAtCall();
+  if (call == 0) return RealUnheardError(fd);
+  --call;
+  if (call > 0) return RealUnheardError(fd);
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs19BackingUnheardErrorERKNS_14FileDescriptorE"){
+          WrapperScope::kSuite, ""};
+  calls.Fired();
+  return ErrnoToStatus(EIO, "sync_file_range");
+}
+
 // Only FailedRestoreTest makes the setfsuid and setfsgid wrappers inject.
 // //dcfs:dir_cache_fs_failed_restore_test, built with DCFS_FAILED_RESTORE,
 // runs it and requires them (the daemon is a forked child there, which
@@ -5633,9 +5666,10 @@ TEST_F(GoneRowsTest, AStartThatCarriesDirtyRowsLooksForNoGoneRow) {
   AllLogCapture capture;
   ASSERT_THAT(Restart("boot"), IsOk());
   observers_->Remove(&counter);
-  // The statement steps of such a start before row F3078: a step more may read
-  // the cache's disk, which may sleep.
-  constexpr int64_t kSteps = 30;
+  // The statement steps of such a start before row F3078 (30, and 11 of row
+  // F3061's: the failures no program was told of, and which rows there are): a
+  // step more may read the cache's disk, which may sleep.
+  constexpr int64_t kSteps = 41;
   EXPECT_EQ(counter.counts().steps, kSteps);
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
                           "1 dirty entries carried as they are"),
@@ -9064,6 +9098,18 @@ TEST_F(AtimeTest, ARemovedFileHeldAtAPowerLossIsNotReadAgain) {
   AllLogCapture log;
   ASSERT_THAT(Restart("boot2"), IsOk());
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not re-read"), 0);
+}
+
+// What `id`'s dirty row needs (dirty.needs), or nullopt if it has none.
+absl::StatusOr<std::optional<DirtyNeeds>> NeedsIn(sqlite3::Connection &db,
+                                                  InodeId id) {
+  ASSIGN_OR_RETURN(sqlite3::Statement *absl_nonnull stmt,
+                   db.Prepared("SELECT needs FROM dirty WHERE inode = ?"));
+  absl::Cleanup reset = [stmt] { stmt->Reset().IgnoreError(); };
+  RETURN_IF_ERROR(stmt->Bind(1, id));
+  ASSIGN_OR_RETURN(bool found, stmt->Step());
+  if (!found) return std::nullopt;
+  return static_cast<DirtyNeeds>(stmt->Column<int64_t>(0));
 }
 
 // Option 1 (row F1630; formal/dcfs_steps.tla): FUSE connections of earlier
@@ -28961,6 +29007,33 @@ TEST_F(StopEndsHoldsTest, AnOpenNoProgramHasEndsAtTheStop) {
   ASSERT_NO_FATAL_FAILURE(ExpectKnown(g_, "g"));
 }
 
+// A writer that was told itself that its data could not be written (O_SYNC),
+// and closed with its RELEASE unread. The stop is clean, so the next start
+// doubts nothing by itself: the file's row must say that its fsync failed, or a
+// sync point's new descriptor hears nothing and the row goes. The program may
+// have written last after the stop had asked its own descriptor: the second
+// call. Once the mount is gone there is no program, and one call.
+TEST_F(StopEndsHoldsTest, AnUnreadReleaseHidesNoFailedWrite) {
+  Passthrough().enabled = true;
+  MakeOldFileAt(Path("h"));
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_OK_AND_ASSIGN(InodeId h, Id("h"));
+  for (auto [id, call, gone] :
+       {std::tuple(f_, 1, false), std::tuple(g_, 2, false),
+        std::tuple(h, 1, true)}) {
+    SCOPED_TRACE(absl::StrCat("call ", call, gone ? ", the mount gone" : ""));
+    ASSERT_EQ(Open(id, O_RDWR).first.error, 0);
+    if (gone) fs_->NoteMountGone();
+    UnheardErrorAtCall() = call;
+    ASSERT_NO_FATAL_FAILURE(Destroy());
+    EXPECT_EQ(UnheardErrorAtCall(), 0);
+    ASSERT_THAT(FinishRun(ctx_), IsOk());
+    EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+    ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
+    EXPECT_THAT(NeedsIn(db_, id), IsOkAndHolds(Optional(DirtyNeeds::kFailed)));
+  }
+}
+
 // One whose descriptor cannot be made an O_PATH one (EMFILE) is not asked
 // about and stays held, the reader beside it none the worse.
 TEST_F(StopEndsHoldsTest, AnOpenWithNoRoomToAskStaysHeld) {
@@ -28974,8 +29047,8 @@ TEST_F(StopEndsHoldsTest, AnOpenWithNoRoomToAskStaysHeld) {
   observers_->Add(&stop);
   ASSERT_NO_FATAL_FAILURE(Destroy());
   observers_->Remove(&stop);
-  EXPECT_THAT(stop.calls,
-              ElementsAre("ReopenFd", "ReopenFd", "NoOpenFileLeft", "statx"));
+  EXPECT_THAT(stop.calls, ElementsAre("ReopenFd", "ReopenFd", "OpenToAsk",
+                                      "NoOpenFileLeft", "statx"));
   EXPECT_THAT(HeldRow(not_asked), IsHeldRow(true));
   EXPECT_THAT(HeldRow(asked), IsOkAndHolds(testing::Eq(std::nullopt)));
   EXPECT_THAT(FinishRun(ctx_), IsOk());
@@ -29014,8 +29087,14 @@ TEST_F(StopEndsHoldsTest, AnOpenAProgramHasStaysHeld) {
   observers_->Add(&stop);
   ASSERT_NO_FATAL_FAILURE(Destroy());
   observers_->Remove(&stop);
-  EXPECT_THAT(stop.calls, ElementsAre("ReopenFd", "NoOpenFileLeft", "ReopenFd",
-                                      "NoOpenFileLeft"));
+  // The writer's own is asked for errors too, once the open file that takes the
+  // lease is there (NoProgramHasOpen); the stop goes by id.
+  std::vector<std::string> calls = {"ReopenFd", "OpenToAsk", "NoOpenFileLeft"};
+  std::vector<std::string> writers = {"ReopenFd", "OpenToAsk",
+                                      "sync_file_range", "NoOpenFileLeft"};
+  calls.insert(g_ < f_ ? calls.begin() : calls.end(), writers.begin(),
+               writers.end());
+  EXPECT_THAT(stop.calls, testing::ElementsAreArray(calls));
   EXPECT_THAT(HeldRow(f_), IsHeldRow(true));
   EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(false)));
   EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
@@ -29584,13 +29663,7 @@ class DirtyNeedsTest : public DeadConnectionTest {
   }
   // What `id`'s row needs, or no row.
   absl::StatusOr<std::optional<DirtyNeeds>> NeedsOf(InodeId id) {
-    ASSIGN_OR_RETURN(sqlite3::Statement *absl_nonnull stmt,
-                     db_.Prepared("SELECT needs FROM dirty WHERE inode = ?"));
-    absl::Cleanup reset = [stmt] { stmt->Reset().IgnoreError(); };
-    RETURN_IF_ERROR(stmt->Bind(1, id));
-    ASSIGN_OR_RETURN(bool found, stmt->Step());
-    if (!found) return std::nullopt;
-    return static_cast<DirtyNeeds>(stmt->Column<int64_t>(0));
+    return NeedsIn(db_, id);
   }
   static auto Needs(DirtyNeeds needs) { return IsOkAndHolds(Optional(needs)); }
   InodeId MadeDir(std::string_view name) {

@@ -1037,6 +1037,11 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags);
 // open of the file meanwhile, by a program that goes behind dcfs, would wait
 // for that. Reads no disk: the descriptor pins the inode.
 bool NoOpenFileLeft(const FileDescriptor &path_fd);
+// Its two halves, for what has to happen between them: the open file that is to
+// take the lease; and whether it is the file's only one, which it stays until
+// it is closed.
+absl::StatusOr<FileDescriptor> OpenToAsk(const FileDescriptor &path_fd);
+bool NoOpenFileBeside(const FileDescriptor &reader);
 
 // The calling thread's supplementary groups (getgroups(2): counted, then
 // read, once each; EINVAL if the list grew in between).

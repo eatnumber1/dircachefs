@@ -3477,14 +3477,20 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags) {
 }
 
 bool NoOpenFileLeft(const FileDescriptor &path_fd) {
-  absl::StatusOr<FileDescriptor> reader =
-      ReopenFd(path_fd, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  absl::StatusOr<FileDescriptor> reader = OpenToAsk(path_fd);
+  return reader.ok() && NoOpenFileBeside(*reader);
+}
+
+absl::StatusOr<FileDescriptor> OpenToAsk(const FileDescriptor &path_fd) {
+  return ReopenFd(path_fd, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+}
+
+bool NoOpenFileBeside(const FileDescriptor &reader) {
   // First the signal that would tell of the lease's break, SIGIO unless set,
   // which would end the daemon: no lease without it (ENOMEM: fs/fcntl.c:
   // f_owner_sig).
-  return reader.ok() &&
-         syscalls::fcntl<F_SETSIG>(*reader, SignalIgnoredByDefault()).ok() &&
-         syscalls::fcntl<F_SETLEASE>(*reader, F_WRLCK).ok();
+  return syscalls::fcntl<F_SETSIG>(reader, SignalIgnoredByDefault()).ok() &&
+         syscalls::fcntl<F_SETLEASE>(reader, F_WRLCK).ok();
   // (The close of `reader`, the lease's last descriptor, gives it up.)
 }
 

@@ -2411,6 +2411,8 @@ SETGROUPS = "_ZN4dcfs8syscalls9setgroupsENSt3__14spanIKjLm18446744073709551615EE
 GETDENTS64 = "_ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm"
 # dcfs::BackingWriteOut(const FileDescriptor &), mangled.
 WRITE_OUT = "_ZN4dcfs15BackingWriteOutERKNS_14FileDescriptorE"
+# dcfs::BackingUnheardError(const FileDescriptor &), mangled.
+UNHEARD_ERROR = "_ZN4dcfs19BackingUnheardErrorERKNS_14FileDescriptorE"
 
 DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=name_to_handle_at",
@@ -2441,6 +2443,7 @@ DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=" + SETFSGID,
     "-Wl,--wrap=" + GETDENTS64,
     "-Wl,--wrap=" + WRITE_OUT,
+    "-Wl,--wrap=" + UNHEARD_ERROR,
 ] + [
     # Step 26.2: the backstop under the invariant checks' hooks (see
     # NoTransactionAt in dir_cache_fs_test.cc).
@@ -2508,6 +2511,7 @@ DIR_CACHE_FS_WRAPPER_COVER = [
     "DirCacheFSTest.FsyncAndFsyncdirFlagsPickFdatasyncOrFsync",
     "DeadConnectionTest.AStartThatCannotWatchStillLooks",
     "BtrfsSyncPointTest.AFileWhoseDataIsNotWrittenIsMarked",
+    "StopEndsHoldsTest.AnUnreadReleaseHidesNoFailedWrite",
 ]
 
 # Under ASan it peaks at 1041 MiB in use (MEM peak_used=1066008 KiB of

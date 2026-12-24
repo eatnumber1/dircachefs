@@ -1109,14 +1109,21 @@ class DirCacheFS : private Bookkeeping {
       capability_removed = false;
     }
   };
-  // Whether no program has `file`, `id`'s, open: no open file of it is left
-  // in the kernel (NoOpenFileLeft) once dcfs has let go of its own
-  // (EndPassthrough, and here the descriptors: `file.fd` is an O_PATH one
-  // from then on). The connection
-  // serves no more, so none can come and a statx after a yes is final. Waits
-  // for nothing and reads memory only: the descriptors pin the inode. false
-  // too where it cannot tell.
+  // Whether no program has `file`, `id`'s, open: none once the mount is gone;
+  // else no open file of it is left in the kernel (NoOpenFileLeft) once dcfs
+  // has let go of its own (EndPassthrough, and here the descriptors: `file.fd`
+  // is an O_PATH one from then on). The connection serves no more, so none can
+  // come and a statx after a yes is final. Waits for nothing and reads memory
+  // only: the descriptors pin the inode. false too where it cannot tell.
   bool NoProgramHasOpen(InodeId id, BackingFile &file);
+  // The writes of `id` end, at a RELEASE or without one: takes from `fd`, open
+  // since before the first, what a program alone was told of them (O_SYNC, an
+  // msync: past dcfs). A sync point's new descriptor would hear nothing
+  // (lib/errseq.c:errseq_sample), and the row, all that says the grown size is
+  // not on the disk, would go. The other opens are told too (WriteError),
+  // unless this was the `last`. (Not of a mapping that outlives the last close:
+  // README.md, "Limitations".) No I/O.
+  void HearWriteError(InodeId id, const FileDescriptor &fd, bool last);
   // The undo of a failing writable open (OPEN's or CREATE's) whose
   // BackingFile `file` has no writable ref of this run left: no Release
   // will come for it, so its writes end as a last release's would, and
