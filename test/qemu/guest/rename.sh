@@ -348,6 +348,7 @@ check_cold rename-noreplace-eexist '[ "$(ino /mnt/nr_a)" = "$NRA_INO" ] &&
 EXA_INO=$(ino /src/ex_a)
 EXB_INO=$(ino /src/ex_b)
 out=$("$TESTUTIL" rename2 "$MNT/ex_a" "$MNT/ex_b" exchange)
+EXA_NOW=$EXA_INO; [ -n "$out" ] || EXA_NOW=$EXB_INO
 if [ -z "$out" ]; then
 	check_src rename-exchange '[ "$(cat /src/ex_a)" = BBBB ] &&
 		[ "$(cat /src/ex_b)" = AAAA ] &&
@@ -451,13 +452,12 @@ drop_caches_quiesced 0
 before_vdb=$(sectors_read vdb)
 run_pass "$MNT"
 after_vdb=$(sectors_read vdb)
-if cmp -s /tmp/pass_before_restart.txt /tmp/pass_stat.txt &&
-	absent /mnt/f1 && absent /mnt/f3 && absent /mnt/e1 && absent /mnt/d1 &&
-	[ "$(ino /mnt/r4)" = "$R3_INO" ] && [ "$(ino /mnt/ex_a)" = "$EXB_INO" ]; then
-	pass restart-persists
-else
-	fail restart-persists "tree differs after restart"
-fi
+rp=$(diff -u /tmp/pass_before_restart.txt /tmp/pass_stat.txt 2>&1 | head -40)
+for p in f1 f3 e1 d1; do absent /mnt/$p || rp="$rp; /mnt/$p is back"; done
+[ "$(ino /mnt/r4)" = "$R3_INO" ] || rp="$rp; ino(r4) $(ino /mnt/r4) not $R3_INO"
+[ "$(ino /mnt/ex_a)" = "$EXA_NOW" ] ||
+	rp="$rp; ino(ex_a) $(ino /mnt/ex_a) not $EXA_NOW"
+[ -z "$rp" ] && pass restart-persists || fail restart-persists "$rp"
 if [ "$after_vdb" = "$before_vdb" ]; then
 	pass restart-warm
 else

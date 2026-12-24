@@ -108,6 +108,9 @@ NFS_SKIP_NOOP_CHOWN = "a chown of nothing leaves ctime on the NFS mount itself"
 NFS_SKIP_TRUSTED_XATTR = "the NFS mount answers EOPNOTSUPP to setting a trusted xattr"
 
 # On an NFS backing, a check with no subject: why it is skipped.
+NFS_SKIP_EXCHANGE = "the NFS mount answers EINVAL to RENAME_EXCHANGE"
+
+# On an NFS backing, a check with no subject: why it is skipped.
 NFS_SKIP_O_TMPFILE = (
     "NFS refuses O_TMPFILE (EOPNOTSUPP), so there is no tmpfile " +
     "to link"
@@ -6134,6 +6137,7 @@ qemu_test_matrix(
     expected_skips_by_fstype = {
         "nfs": {
             "phase3-failure-still-succeeds": "cannot freeze /src",
+            "rename-exchange": NFS_SKIP_EXCHANGE,
         },
     },
 )

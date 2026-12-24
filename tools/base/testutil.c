@@ -3307,6 +3307,18 @@ static int nfs_answers_setflags(void) {
   return rc < 0 && errno == ENOTTY;
 }
 
+/* rename_test's two files: the mount, asked now, answers EINVAL to exchanging
+ * them. If it took the exchange it is undone, and the check stays failed. */
+static int nfs_answers_exchange_einval(void) {
+  if (syscall(SYS_renameat2, AT_FDCWD, "/src/ex_a", AT_FDCWD, "/src/ex_b",
+              RENAME_EXCHANGE) == 0) {
+    syscall(SYS_renameat2, AT_FDCWD, "/src/ex_a", AT_FDCWD, "/src/ex_b",
+            RENAME_EXCHANGE);
+    return 0;
+  }
+  return errno == EINVAL;
+}
+
 static int cmd_nfs_skip(const char *name, const char *why) {
   struct statfs backing;
   const char *reason = NULL;
@@ -3330,6 +3342,9 @@ static int cmd_nfs_skip(const char *name, const char *why) {
   else if (strcmp(name, "chown-noop-ctime") == 0 &&
            nfs_noop_chown_keeps_ctime())
     reason = "a chown of nothing leaves ctime on the NFS mount itself";
+  else if (strcmp(name, "rename-exchange") == 0 &&
+           nfs_answers_exchange_einval())
+    reason = "the NFS mount answers EINVAL to RENAME_EXCHANGE";
   else if (strstr(name, "-warm-vdb") != NULL)
     reason =
         "a count of the sectors the NFS server's disk read: the client's "
