@@ -1265,6 +1265,42 @@ absl::Status WrapSetgroups(std::span<const gid_t> groups) {
   return ErrnoToStatus(fault.err, "setgroups");
 }
 
+namespace {
+
+// Whether every fgetxattr fails with EIO, as a shut down xfs's does.
+bool &FgetxattrFails() {
+  static bool fails = false;
+  return fails;
+}
+
+}  // namespace
+
+// dcfs::BackingFgetxattr, mangled (as BUILD.bazel's FGETXATTR).
+absl::StatusOr<size_t>
+RealFgetxattr(const FileDescriptor &, std::string_view, void *absl_nullable, size_t) asm(
+    "__real__ZN4dcfs16BackingFgetxattrERKNS_14FileDescriptorENSt3_"
+    "_117basic_string_viewIcNS3_11char_traitsIcEEEEPvm");
+// External linkage is the point, as WrapSetgroups's.
+// NOLINTBEGIN(misc-use-internal-linkage)
+absl::StatusOr<size_t>
+WrapFgetxattr(const FileDescriptor &, std::string_view, void *absl_nullable, size_t) asm(
+    "__wrap__ZN4dcfs16BackingFgetxattrERKNS_14FileDescriptorENSt3_"
+    "_117basic_string_viewIcNS3_11char_traitsIcEEEEPvm");
+// NOLINTEND(misc-use-internal-linkage)
+absl::StatusOr<size_t> WrapFgetxattr(const FileDescriptor &fd,
+                                     std::string_view name,
+                                     void *absl_nullable value, size_t size) {
+  if (!FgetxattrFails()) return RealFgetxattr(fd, name, value, size);
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls__ZN4dcfs16BackingFgetxattrERKNS_"
+          "14FileDescriptorENSt3__117"
+          "basic_string_viewIcNS3_11char_traitsIcEEEEPvm"){WrapperScope::kSuite,
+                                                           ""};
+  calls.Fired();
+  return ErrnoToStatus(EIO, "fgetxattr");
+}
+
 // Only FailedRestoreTest makes the setfsuid and setfsgid wrappers inject.
 // //dcfs:dir_cache_fs_failed_restore_test, built with DCFS_FAILED_RESTORE,
 // runs it and requires them (the daemon is a forked child there, which
@@ -30198,6 +30234,25 @@ TEST_F(SyncPointTest, AStopBetweenTwoFsyncsLeavesTheOtherRows) {
   ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
   EXPECT_THAT(Dirty(), UnorderedElementsAre(d, f));
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kChanged));
+}
+
+// xfs: a directory's fsync returns 0 once the filesystem is shut down, so it
+// is asked after each fsync, before the row goes: it may stop between the two
+// (known_bugs/writeback_signal_before).
+TEST_F(SyncPointTest, XfsIsAskedWhetherItStoppedAfterEachFsync) {
+  Start();
+  ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectOnXfs;
+  MadeDir("d");
+  std::vector<InodeId> before = Dirty();
+  DuringSyncOf stops(kRootInode, [] { FgetxattrFails() = true; });
+  observers_->Add(&stops);
+  EXPECT_THAT(GetErrnoFromStatus(PointOfAll().Step(ctx_).status()),
+              IsOkAndHolds(EIO));
+  observers_->Remove(&stops);
+  FgetxattrFails() = false;
+  EXPECT_EQ(Dirty(), before);
+  SyncAll();
+  EXPECT_THAT(Dirty(), IsEmpty());
 }
 
 // A clock that is set only moves when a row is synced: with each setting no

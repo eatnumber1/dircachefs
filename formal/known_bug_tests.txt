@@ -279,7 +279,7 @@ unmapped: writeback_one_start_sync
 unmapped: writeback_range_error_dropped
 writeback_remount_trusted | //dcfs:dir_cache_fs_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
 writeback_rename_leaves_created | //dcfs:dir_cache_fs_test DirtyNeedsTest.AChangeRightAfterTheCreateNeedsTheObjectToo
-unmapped: writeback_signal_before
+writeback_signal_before | //dcfs:dir_cache_fs_wrappers_test SyncPointTest.XfsIsAskedWhetherItStoppedAfterEachFsync
 unmapped: writeback_signal_before_ext4
 unmapped: writeback_statvfs_signal
 writeback_syncfs_clears_written | //dcfs:dir_cache_fs_test SyncPointTest.AProgramsSyncLeavesAWrittenFilesRow

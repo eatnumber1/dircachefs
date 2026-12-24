@@ -52,6 +52,17 @@ enum class TrustedNamesListedTo {
   kUnknown,
 };
 
+// How a sync point makes durable what dcfs changed (SyncPoint;
+// docs/plan/notes/sync-timer-design-2026-12-23.md, "What a sync is").
+enum class SyncScheme {
+  // An fsync of each object: all that fsync(2) promises.
+  kEachObject,
+  // The same on xfs, whose directory fsync returns 0 once the filesystem is
+  // shut down (fs/xfs/xfs_file.c:xfs_dir_fsync, Linux v6.18), so it is asked
+  // after each (CheckStillRunning).
+  kEachObjectOnXfs,
+};
+
 struct BackingFilesystem {
   DeviceIdentity identity = DeviceIdentity::kFsUuid;
 
@@ -128,6 +139,9 @@ struct BackingFilesystem {
   // (nfs_removal_test), so it takes no descriptor before one, and what else
   // refers to the object by the kernel gets ESTALE.
   bool removal_renames_held_files = false;
+
+  // Generically an fsync of each object.
+  SyncScheme sync_scheme = SyncScheme::kEachObject;
 
   // Whether the type has choices of its own above (and tests on them): false
   // for a type that is served the generic way, of which the start warns

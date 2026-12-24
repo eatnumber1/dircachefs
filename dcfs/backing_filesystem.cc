@@ -109,6 +109,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
     case XFS_SUPER_MAGIC:
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
+      fs.sync_scheme = SyncScheme::kEachObjectOnXfs;
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
       fs.inode_answers_from_memory = true;
       fs.flushes_at_close = false;

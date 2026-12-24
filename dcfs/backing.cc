@@ -3904,11 +3904,30 @@ absl::Status SyncEveryBacking(Context &ctx) {
   return absl::OkStatus();
 }
 
+// A name that the root does not have: ENODATA, but EIO once the filesystem is
+// shut down (fs/xfs/libxfs/xfs_attr.c:xfs_attr_get, Linux v6.18;
+// kernel_facts_xfs_fsync_test).
+absl::Status XfsStillRuns(Context &ctx, const FileDescriptor &root) {
+  constexpr std::string_view kAbsent = "trusted.dcfs.absent";
+  BackingCall(ctx, "fgetxattr");
+  absl::Status asked = BackingFgetxattr(root, kAbsent, nullptr, 0).status();
+  if (asked.ok() || ErrnoOf(asked) == ENODATA) return absl::OkStatus();
+  return absl::StatusBuilder(std::move(asked))
+         << "the backing xfs has shut down, so a sync makes nothing durable; "
+            "keeping the dirty set";
+}
+
 }  // namespace
 
 absl::Status CheckStillRunning(Context &ctx) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
-  return NotGoneReadOnly(ctx, *fd);
+  RETURN_IF_ERROR(NotGoneReadOnly(ctx, *fd));
+  switch (ctx.filesystem.sync_scheme) {
+    case SyncScheme::kEachObject:
+      return absl::OkStatus();
+    case SyncScheme::kEachObjectOnXfs:
+      return XfsStillRuns(ctx, *fd);
+  }
 }
 
 absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
