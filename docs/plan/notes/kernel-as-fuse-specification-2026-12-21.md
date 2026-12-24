@@ -2421,6 +2421,61 @@ IOCTL of fuse_do_ioctl; O23 READ ahead on 7.3, WRITE back, RELEASE and
 RELEASEDIR. The table then has a derived row for every op dcfs serves and no
 refusal names one.
 
+### The copy to the daemon
+
+The rows start at the store of a request's `args`, because what is sent is only
+there: the copy, in `fuse_dev_do_read`, has the request off a queue. So a
+request that got to the daemon another way would be missed at that end. The
+other end is read by itself (`CopyRows`, copies.cc, 2026-12-24): every place
+where fs/fuse copies bytes to user memory is a row, with what they are, and one
+that is in no class refuses.
+
+- *Which way.* Every copy goes by a `struct fuse_copy_state`, whose `write` says
+  the way. The store of it is followed to a constant, through the function that
+  sets the state up; it goes down the calls that are given the state, and a
+  function called by a pointer has both. What is not shown to be in is out.
+- *What.* The bytes are followed back to who chose them. A queued request's
+  header and arguments name the list the request is taken from, and the function
+  that puts it there: the two ends meet in the row. The other classes are a
+  request built by hand (`HandBuiltWire`), the pages a splice hands on after
+  the copies filled them, and the ring of 6.18 and 7.3, not modelled. To follow
+  the ring, dcfs would have to take its requests there: the same `req->args` by
+  `fuse_uring_copy_to_ring`, the header as a second buffer, and payloads that
+  are registered pages, in no copy at all.
+- *Whose memory.* The daemon's operations are those of the misc device "fuse".
+  Memory that no function they reach has, a call by a pointer being any function
+  of that type whose address is taken, is a caller's own; a ring's entry is the
+  daemon's wherever it is. A user pointer that such a function finds in memory
+  is refused.
+- *What the kernel's own functions do* with user memory is not derived, but of
+  those that only read a field. The rest a person read, with dev.c's functions
+  that use a state's pages, and the reading is data that is checked
+  (`user_memory_read.txt`, `ReadIn`): what each does, all the functions read for
+  it, and for each kernel the digest of their text. A changed body, or a
+  function that is not there, fails the rows with the line to write once it is
+  read. The first run asked for sixteen: the guests' kernels are stable
+  releases, and what had been read were the tags they start from.
+
+How much is copied is not in the rows: the functions that say it, from
+`fuse_dev_do_read` down, are on the read list for their text alone. A state that
+is cleared goes in only by `memset(X, 0, sizeof)`; whatever else has its address
+may make it go out.
+
+Open, for a kernel to come, as none of the three has any (F3090): requests given
+by another file than /dev/fuse's own, behind an `anon_inode_getfd` or a changed
+`f_op`; a mapping; an iov_iter or an iovec kept in memory and written where no
+operation reaches; a user address kept as an integer; pages taken by a number
+(`pin_user_pages_fast`). Left out: what goes to a `seq_file`
+(`fuse_dev_show_fdinfo` in 6.18 and 7.3, `fuse_show_options` in all three),
+which carries no request and is not read by /dev/fuse. A digest covers the
+functions its line names and no others, no macro, no config and no assembly.
+
+Taken for granted: what an `ops` pointer of a pipe's buffer calls is one of the
+kernel's own, those read with it; and that a function which takes a `void *` and
+is given an iov_iter or the like (`kfree`) does not know it for one. Assembly
+but `get_user`'s, a store by a user pointer and a conversion of one are refused
+where the memory may be the daemon's.
+
 ### What "complete" means
 
 Every path of the CFG from the function's entry gives a shape at each send
@@ -2463,8 +2518,8 @@ config does not build has no row (RELEASE and RELEASEDIR are such ops on
 all three kernels, and the kernel sends them). No status says an op's
 rows are complete: that needs C to be 0 as well. An opcode the header never
 declares is not seen at all: a send of a value the enum lacks fails
-generation only if a row names it, and a literal sent by an untyped copy is
-no row. An op's
+generation only if a row names it. A literal sent by an untyped copy is a row
+of the copy ("The copy to the daemon", below), not of an op. An op's
 meaning (the argument shapes, what the daemon must answer) is not in this
 row; it is only a name and a number the header gives. Two enumerators of one
 value both get a row and say so; CUSE_INIT (4096) and the two reserved
