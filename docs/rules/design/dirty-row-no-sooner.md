@@ -7,15 +7,16 @@ strength: rule
 section: sync-points
 order: 20
 layout: block
-title: A dirty row drives no syncfs before the kernel's own writeback
+title: A dirty row drives no sync before the kernel's own writeback
 index: protocol
 index_order: 145
-index_text: A dirty row never drives a sync point's syncfs before the kernel would write that state back by itself (russ, 2026-11-17: "yes agreed to that rule.").
+index_text: A dirty row never drives a sync point's sync before the kernel would write that state back by itself (russ, 2026-11-17: "yes agreed to that rule.").
 ---
 
-**A dirty row never drives a sync point's `syncfs` before the kernel
-would write that state back by itself.** A `syncfs` makes the backing
-filesystem write what it holds, at once. The rule was put to russ with
+**A dirty row never drives a sync point's sync before the kernel
+would write that state back by itself.** A sync (`fsync`, a commit of the
+filesystem, `syncfs`) makes the backing filesystem write what it holds, at
+once. The rule was put to russ with
 each kind of dirt named: "For a mutation that's the kernel's ordinary
 writeback; for a lazytime timestamp it's the expiry". russ answered on
 2026-11-17: "yes agreed to that rule."
@@ -27,21 +28,23 @@ agreed to it.
   data (`vm.dirty_expire_centisecs`). When the backing writes its metadata
   is the backing's own: ext4's journal commits every 5 s by default
   (`JBD2_DEFAULT_MAX_COMMIT_AGE` in jbd2's header, Linux v6.8), sooner
-  than the data, and that is not dcfs forcing it. The periodic sync point
-  runs every `vm.dirty_writeback_centisecs`, the kernel's flusher's period,
-  and its `syncfs` only for a row older than `vm.dirty_expire_centisecs`
-  (`DirCacheFS::SyncDue`, `Context::dirty.any_since`); with the period at
+  than the data, and that is not dcfs forcing it. The flusher looks once a
+  `vm.dirty_writeback_centisecs`, so a row is old enough once it is older than
+  `vm.dirty_expire_centisecs` and one such period (`WritebackSettings::Wait`,
+  `OldEnough`; `formal/known_bugs/writeback_clock_young`), and the sync timer
+  comes 10 s after that; with the period at
   0, the kernel's periodic writeback off, dcfs runs no periodic sync point
   (russ, 2026-12-18: "No periodic sync"), only one a due row drives, at
   most once an expiry. Row F1062 holds russ's words of 2026-11-15.
-- **An access time on a `lazytime` mount** (an `atime` row) waits for
+- **An access time on a `lazytime` mount** (an `atime` row; on any other mount
+  the kernel writes it as it does the rest, and so does dcfs) waits for
   the dirtytime expiry (`dirtytime_expire_seconds`; at 0 every such row is
   due at once, as the kernel's next periodic flush then writes back every
   lazytime inode, `fs/fs-writeback.c:queue_io`, Linux v7.3-rc7), which
   `DirCacheFS::SyncDue` keeps
   ([sync points](/docs/rules/design/sync-points.md)).
 - **A new kind of dirty row** must say when the kernel would write its
-  state back, and drives no `syncfs` before then.
+  state back, and drives no sync before then.
 
 **A write through another proc mount raises no event on dcfs's watch.**
 dcfs reads the three settings at its start and watches each file for
@@ -69,7 +72,7 @@ clean stop leaves are carried to the next start on the same boot and
 instance and drive its sync points under this rule, their age counted from
 that start.
 
-The rule is tested on a simulated clock that counts the `syncfs` calls a
+The rule is tested on a simulated clock that counts the syncs a
 dirty row drives (`ClockTest.AMutationsRowDrivesNoSyncfsBeforeTheKernelsExpiry`
 and `APeriodOfZeroRunsNoPeriodicSyncPoint` in `dcfs/dir_cache_fs_test.cc`;
 row F1063), and modelled (`formal/durability.tla`'s `NoEarlySyncfs`, which

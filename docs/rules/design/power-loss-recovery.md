@@ -40,8 +40,9 @@ The durable dirty set closes both:
 
 - **Behind:** phase 1's dirty rows are fsynced before the syscall is
   issued. If the syscall survived, the dirty rows did too.
-- **Ahead:** dirty rows are removed only by a sync point, after `syncfs`
-  has made the backing filesystem durable. If the syscall was lost, its
+- **Ahead:** dirty rows are removed only by a sync point, each after the
+  backing filesystem's own proof that what it stands for is durable ([Sync
+  points](#sync-points), "What a sync is"). If the syscall was lost, its
   dirty rows are still there (the phase 1 commit was durable, and nothing
   removed them since).
 
@@ -74,13 +75,13 @@ spinning disk can take seconds for thousands of dirty inodes. Start-up after a
 crash is slower by that much (`BM_Recovery`'s numbers move with it). The
 probed inodes stay in the dirty set, as every recovered one does: after a
 daemon crash the crashed run's backing changes may be in the page cache only,
-and a power loss before the next `syncfs` could still undo them, so only the
-first sync point (`syncfs`, then `ClearDirty`; `ctx.dirty.any` makes one run)
-takes them out. Recovery may therefore crash and start again any number of
-times: a crash during the probe leaves the inodes not yet probed to the next
-start, which recovers them again (the second pass finds them already unknown)
-and probes them (step 12.6b; before it the dirty set was emptied with
-recovery, and such a crash lost them:
+and a power loss before the next sync could still undo them, so only a
+sync point takes them out (the first that a change of the new run drives: a
+start alone sets no timer, and wakes no disk for them later). Recovery may
+therefore crash and start again any number of times: a crash during the probe
+leaves the inodes not yet probed to the next start, which recovers them again
+(the second pass finds them already unknown) and probes them (step 12.6b; before
+it the dirty set was emptied with recovery, and such a crash lost them:
 `formal/known_bugs/lifetime_probe_list_in_memory`).
 
 So a power loss costs re-reading the entries mutated since the last sync
@@ -95,9 +96,13 @@ including one already past phase 1 whose syscall fails (its names stay
 unknown), a create whose syscall succeeded but whose probe of the new
 object fails (it replies `EEXIST`, as in [Phase 3](#phase-3)), opens of
 file contents, and
-fills. Every sync point fails, so the dirty set survives: its `syncfs`
-fails (xfs, and ext4 from Linux 6.13), or the fsync of the source's root
-that follows a `syncfs` that succeeded does. The stop makes no sync and is
+fills. Every sync point fails or proves nothing, so the dirty set survives: a
+stopped xfs fails the `statx` after each `fsync`, btrfs its last `START_SYNC`,
+and ext4 the `fsync` of the root or, if its journal aborted while idle, every
+change that would prove the commit. A program's sync (`DCFS_IOC_SYNC`) is one
+`syncfs`, which fails (xfs, and ext4 from Linux 6.13), or the fsync of the
+source's root that follows a `syncfs` that succeeded does; the rest of this
+paragraph is about that `syncfs`. The stop makes no sync and is
 clean; the administrator's remount makes another instance of the
 filesystem (a new unique mount id of SOURCE's mount), so the next start
 recovers the dirty set (`formal/dcfs_steps.tla`, `StartTrusts`;
@@ -105,58 +110,54 @@ recovers the dirty set (`formal/dcfs_steps.tla`, `StartTrusts`;
 `syncfs` with success once shut down, writing nothing
 (`fs/ext4/super.c:6303-6304` at v6.12; 6.13 made it fail), and fails
 every fsync (`fs/ext4/fsync.c:135-136` at v6.12; `:134-136` at v7.3-rc7),
-so on a kernel before 6.13 a sync point fsyncs a writable source's root after
-its `syncfs`. Nothing clears the shutdown flag while the superblock lives (ext4
-at v6.12 only sets it: `fs/ext4/ioctl.c:825-836`, `fs/ext4/super.c:704`), so an
-fsync that succeeds after the `syncfs` means the filesystem was not stopped
-while the `syncfs` ran. It does not cover the window inside `sync_filesystem`
-after `ext4_sync_fs` checked the flag on 6.13 and later, where no fsync follows;
-a stop there goes unseen: the idle-abort case step 24.8 (D3) owns. From 6.13 on
-the fsync is not made for an ext4 source (russ, 2026-10-24: "let's only do that
-on 6.12 and not 6.13"): Linux 150c174a6053 (v6.13-rc1) made a stopped ext4's
-`syncfs` fail itself, so there the fsync would only cost a backing call per sync
-point. It is made for every other filesystem on every kernel, because a
-stopped f2fs answers `syncfs` with 0 (`f2fs_sync_fs`,
-`fs/f2fs/super.c:2139-2140` at v7.3-rc7) and fails every fsync
-(`f2fs_sync_file`, `fs/f2fs/file.c:474-475`, same version), and it is not
-read-only, so the `fstatvfs` guard does not see it. A stopped xfs fails
-`syncfs` itself since v5.17 (2d86293c7075 and 5679897eb104;
-`xfs_fs_sync_fs`,
-`fs/xfs/xfs_super.c:874-876`, and `xfs_log_force`,
+so on a kernel before 6.13 a program's sync fsyncs a writable source's root
+after its `syncfs`. Nothing clears the shutdown flag while the superblock lives
+(ext4 at v6.12 only sets it: `fs/ext4/ioctl.c:825-836`, `fs/ext4/super.c:704`),
+so an fsync that succeeds after the `syncfs` means the filesystem was not
+stopped while the `syncfs` ran. It does not cover the window inside
+`sync_filesystem` after `ext4_sync_fs` checked the flag on 6.13 and later, where
+no fsync follows; a stop there goes unseen by the program, and dcfs's rows stay
+(`formal/limitations/writeback_syncfs_idle_abort`). From 6.13 on the fsync is
+not made for an ext4 source (russ, 2026-10-24: "let's only do that on 6.12 and
+not 6.13"): Linux 150c174a6053 (v6.13-rc1) made a stopped ext4's `syncfs` fail
+itself, so there the fsync would only cost a backing call per sync point. It is
+made for every other filesystem on every kernel, because a stopped f2fs answers
+`syncfs` with 0 (`f2fs_sync_fs`, `fs/f2fs/super.c:2139-2140` at v7.3-rc7) and
+fails every fsync (`f2fs_sync_file`, `fs/f2fs/file.c:474-475`, same version),
+and it is not read-only, so the `fstatvfs` guard does not see it. A stopped xfs
+fails `syncfs` itself since v5.17 (2d86293c7075 and 5679897eb104;
+`xfs_fs_sync_fs`, `fs/xfs/xfs_super.c:874-876`, and `xfs_log_force`,
 `fs/xfs/xfs_log.c:2831-2832`, at v7.3-rc7; the guest pins it,
-`test/qemu/guest/kernel_facts_test.cc:ShutDownXfsFactsTest`; at v6.12 the
-same lines are read from the source, not run, until the 6.12 tier, F613), so a
-sync point skips the fsync of an xfs source (F752). An fsync of an idle xfs
-root would not catch a stop anyway: `xfs_dir_fsync` returns 0 without
-looking at the shutdown.
-Which kernel it is comes from its release
-(`uname`) and which filesystem from the source's `f_type`, both read once at the
-start (`BackingFilesystemFor`): no probe can stop the user's filesystem to
-ask. No 6.12.y release carries the change, to 6.12.114 (2026-10-21; the commit
-has no `Cc: stable` tag): git.kernel.org refused the fetch, and the stable
-tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux` (to
-6.12.113), has no backport among its commits to ext4's super-block source, whose
-`ext4_sync_fs` still returns 0, and 6.12.114's `ChangeLog-6.12.114` and patch
-from 6.12.113 (`cdn.kernel.org`) do not touch the file; on 6.12.114
-`backing_test`'s stopped ext4 keeps its dirty set only through the fsync.
-`kernel_facts_test` would fail on a 6.12.y that carries it. A read-only source
-is not fsynced: it has nothing to make durable, and some read-only filesystems
-have no fsync of a directory
+`test/qemu/guest/kernel_facts_test.cc:ShutDownXfsFactsTest`; at v6.12 the same
+lines are read from the source, not run, until the 6.12 tier, F613), so a sync
+point skips the fsync of an xfs source (F752). An fsync of an idle xfs root
+would not catch a stop anyway: `xfs_dir_fsync` returns 0 without looking at the
+shutdown. Which kernel it is comes from its release (`uname`) and which
+filesystem from the source's `f_type`, both read once at the start
+(`BackingFilesystemFor`): no probe can stop the user's filesystem to ask. No
+6.12.y release carries the change, to 6.12.114 (2026-10-21; the commit has no
+`Cc: stable` tag): git.kernel.org refused the fetch, and the stable tree's
+`linux-6.12.y`, read at its mirror `github.com/gregkh/linux` (to 6.12.113), has
+no backport among its commits to ext4's super-block source, whose `ext4_sync_fs`
+still returns 0, and 6.12.114's `ChangeLog-6.12.114` and patch from 6.12.113
+(`cdn.kernel.org`) do not touch the file; on 6.12.114 `backing_test`'s stopped
+ext4 keeps its dirty set only through the fsync. `kernel_facts_test` would fail
+on a 6.12.y that carries it. A read-only source is not fsynced: it has nothing
+to make durable, and some read-only filesystems have no fsync of a directory
 (erofs, `fs/erofs/dir.c:125` at v7.3-rc7: `EINVAL`) (`SyncfsMadeDurable` in
-`SyncBacking`, step 24.4: before it, `fault_shutdown_test_ext4`
-on 6.12 found the dirty set cleared by a sync point, and after the
-remount a file served with contents the backing filesystem had lost). A
-start over the crashed filesystem without a remount fails on xfs (the
-open of SOURCE fails) and over a filesystem that went read-only by itself
-(below); after an ext4 shutdown it succeeds, serves nothing new (a create
-through it fails: the filesystem refuses it), and what it re-reads of a
-dirty directory stays dirty (recovery keeps the rows until a sync point
-succeeds, and every sync point fails). Once the backing
-filesystem is mounted again, the next start recovers and everything served
-matches the backing filesystem (`fault_shutdown_test`, ext4, xfs and btrfs,
-each flavour of the ioctl; on the pre-12.6 code its "recrash" scenario, a
-daemon crash and a re-read before a `nologflush` shutdown, served a name the
-backing filesystem had lost).
+`SyncBacking`, step 24.4: before it, `fault_shutdown_test_ext4` on 6.12 found
+the dirty set cleared by a sync point, and after the remount a file served with
+contents the backing filesystem had lost). A start over the crashed filesystem
+without a remount fails on xfs (the open of SOURCE fails) and over a filesystem
+that went read-only by itself (below); after an ext4 shutdown it succeeds,
+serves nothing new (a create through it fails: the filesystem refuses it), and
+what it re-reads of a dirty directory stays dirty (recovery keeps the rows until
+a sync point succeeds, and every sync point fails). Once the backing filesystem
+is mounted again, the next start recovers and everything served matches the
+backing filesystem (`fault_shutdown_test`, ext4, xfs and btrfs, each flavour of
+the ioctl; on the pre-12.6 code its "recrash" scenario, a daemon crash and a
+re-read before a `nologflush` shutdown, served a name the backing filesystem had
+lost).
 
 A stop sent through dcfs ("Stopping the backing filesystem", under
 "Ioctls"; row F1442) lands between two requests, since dcfs serves one at a
@@ -187,11 +188,11 @@ on 6.12 to 6.14 does not go read-only: it stops, with the shutdown flag
 `FS_IOC_SHUTDOWN` sets and no mark that mountinfo or `statfs` shows
 (`fs/ext4/super.c:703-704` at v6.12; 6.12 stopped setting `SB_RDONLY`
 there), so to dcfs it is a shut-down ext4 (above: its sync points fail at
-the fsync of the root on 6.12, at `syncfs` on 6.13 and 6.14, and a start
+the fsync of the root, and a start
 over it succeeds). Two guards (step 11.5): a sync point fails, keeping the
 dirty set, when `fstatvfs` reports the source read-only and it was
 writable when the run started or at any sync point since
-(`SyncfsMadeDurable` in `SyncBacking`; a source read-only at the
+(`NotGoneReadOnly`, after each sync, a program's too; a source read-only at the
 start is exempt only until a sync point finds it writable, step 11.5b);
 and dcfs refuses to start over a source whose superblock is read-only (or
 `emergency_ro`) under a read-write mount (`ForcedReadOnly`,

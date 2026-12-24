@@ -149,12 +149,9 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
   refused handle. The first chmod after the abort even returns 0.
 - So the test write is not needed, nor an attribute of dcfs's on the root.
 - A program's own sync (`DCFS_IOC_SYNC`) proves no more on ext4 than the root's
-  `fsync` does. There dcfs makes the proof at once, by a change that needs the
-  journal and changes nothing: the removal of an xattr the root does not have.
-  An aborted journal refuses it (`EROFS`); a working one answers `ENODATA`. It
-  opens a transaction whose commit writes two blocks of the journal, so only
-  a sync that a program asked for, or that a fresh database owes, does it: the
-  disk is awake (`kernel_facts_ext4_fsync_test`).
+  `fsync` does. Planned: a proof at once, by removing an xattr the root does not
+  have. Dropped: any change waits while the filesystem is frozen, and with it
+  every request. The program has the `syncfs`'s answer; the rows wait.
 - A rename between two names of one inode proves nothing either: the VFS answers
   it itself (`fs/namei.c:vfs_rename`).
 - Some objects cannot be synced: a symlink, a FIFO, a socket, a device node.

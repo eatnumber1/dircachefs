@@ -43,10 +43,11 @@ which indexes to read for which task.
   F1414: "reconstruct as much state as possible and use normal code paths as
   much as possible. (e.g. minimize branching)").
   [design](/docs/rules/design/recovery-rebuilds-state.md)
-- FSYNC and FSYNCDIR are a file's sync points and run no syncfs; the periodic
-  sync point runs syncfs (russ, 2026-10-18).
+- FSYNC and FSYNCDIR are a file's sync points; the periodic sync point makes
+  each filesystem's cheapest proof that what a dirty row stands for is on the
+  disk, and clears a row only by it (russ, 2026-10-18, 2026-12-23).
   [design](/docs/rules/design/sync-points.md)
-- A dirty row never drives a sync point's syncfs before the kernel would write
+- A dirty row never drives a sync point's sync before the kernel would write
   that state back by itself (russ, 2026-11-17: "yes agreed to that rule.").
   [design](/docs/rules/design/dirty-row-no-sooner.md)
 - No design's correctness rests on any actor finishing within a bound (russ,

@@ -54,8 +54,9 @@ VFS. The code already follows the rules that make that safe:
   completeness meanwhile).
 - **Mutations own their phase-3 writes** only while no overlapping
   mutation of the same inode exists (`Mutation::Owns`).
-- **A sync point clears only what its `syncfs` covers**: rows in its
-  snapshot of the dirty set whose inode no mutation touched since (see
+- **A sync point clears only what its sync covers**: the row of an object whose
+  sync began after its last change, with no mutation of it since or under way
+  (see
   [Sync points](#sync-points)).
 - **A check and what it vouches for have no suspension point between
   them.** A directory listing is taken from the cache right after the

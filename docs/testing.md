@@ -106,9 +106,10 @@ tests dcfs under them, not against them.
   `third_party/linux`; every QEMU guest test also has a variant on the 6.12
   and one on the newest stable release, which only CI runs
   ([Other kernels](#other-kernels)).
-- The backing filesystem keeps its promises: `syncfs` makes earlier changes
-  durable, file handles reject stale inodes, inode numbers are unique. Nothing
-  is assumed about the order in which unsynced changes persist.
+- The backing filesystem keeps its promises: `fsync` makes the file or the
+  directory's names durable, `syncfs` all earlier changes, file handles reject
+  stale inodes, inode numbers are unique. Nothing is assumed about the order in
+  which unsynced changes persist.
 - Single-threaded request handling today. Concurrency is modelled (requests
   interleave at every backing syscall, as they will under the planned
   coroutines) but not exercised by the real daemon
@@ -121,7 +122,7 @@ tests dcfs under them, not against them.
 | Write-through | A mutation reaches the backing filesystem before the cache records it, in three phases: (1) mark the affected records unknown and insert the inodes into the durable `dirty` table, committed durably before the syscall; (2) the backing syscall, as the caller; (3) record the new state, then reply. | `docs/design.md`, "The write-through protocol" |
 | Tri-state records | Every cache record that mirrors the backing filesystem is present, absent or unknown. A mutation sets it unknown before the syscall and present or absent after. Nothing is served from an unknown record. | [tri-state records](/docs/rules/style/tri-state-records.md); `docs/design.md`, "The schema" |
 | Never serve what the backing does not have | Nothing served from the cache disagrees with the backing filesystem, also after a daemon crash, a kernel crash or a power loss. A crash may cost re-reading, never a wrong answer. | "Goals and non-goals" |
-| Dirty set and recovery | A dirty row may be cleared only after a `syncfs` that began after its mutation's syscall returned. Startup recovery forgets what the dirty set names, terminates, and is idempotent. | "Sync points"; "Crashes, power loss and recovery" |
+| Dirty set and recovery | A dirty row may be cleared only by a sync that covers it and began after its mutation's syscall returned, and by the filesystem's proof that the sync succeeded. Startup recovery forgets what the dirty set names, terminates, and is idempotent. | "Sync points"; "Crashes, power loss and recovery" |
 | Sync points | The periodic sync point and `FSYNC`/`FSYNCDIR` make the right things durable in the right order; the cache's durable point follows the backing sync. | "Sync points" |
 | Crash consistency | The cache database comes back as a prefix of its commits, an acknowledged synced commit is never lost, and the backing filesystem comes back as its own regime allows. | "A power loss or kernel crash" |
 | Identity | A `(nodeid, generation)` never stands for two objects; a handle reaches its object or `ESTALE`, never another object and never `EIO`. | "Identity model" |

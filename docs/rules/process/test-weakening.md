@@ -246,7 +246,7 @@ it and the paragraph after the list) are Church's reading, not russ's words
   systems, on fresh formats with no dcfs mounted), `cpus_test.cc`,
   `tcg_boot_test.cc`, `scsi_disks_test.cc`, `pmu.sh`,
   `quiet_kernel.sh`, `noisy_kernel.sh`, and the tests of helpers
-  (`guest_test.cc`, `golden_test.cc`, `sqlite_verdict_test.cc`,
+  (`guest_test.cc`, `sqlite_verdict_test.cc`,
   `sync_point_counts_test.cc`). These exceptions narrow russ's "the guest
   *_test.cc" to the ones that exercise dcfs.
 
@@ -259,8 +259,8 @@ it and the paragraph after the list) are Church's reading, not russ's words
   test), `sync_point_counts.cc`/`.h` and `tracefs.cc`/`.h`, which no member
   uses.
   So `lib.sh`, `init`, `cost_lib.sh` (it measures what the member budgets
-  check), `guest.cc`/`.h`, `golden.cc`/`.h`, `golden_expand.cc`,
-  `ramdisk_lib.sh`, `strace_lib.sh` and every other helper are members. A
+  check), `guest.cc`/`.h`, `ramdisk_lib.sh`, `strace_lib.sh` and every other
+  helper are members. A
   commit that adds a helper no member uses adds it to that list. A test of a
   helper is excluded above even when the helper is a member: it checks the
   harness, and the dcfs tests that use the helper still check dcfs;
@@ -305,8 +305,8 @@ it and the paragraph after the list) are Church's reading, not russ's words
   `:tcg_boot_lib` do not). Other
   than a label under `//third_party/pynfs`, a helper library in `deps`, a
   file in `data` (a golden or an expected list) and `dcfs = True` classify
-  nothing, so `golden_test` and `guest_test`, whose tests are tests of
-  helpers, are not members. The native runs (`xfstests_*_native_test_*`,
+  nothing, so `guest_test`, whose tests are tests of a
+  helper, is not a member. The native runs (`xfstests_*_native_test_*`,
   `xfstests_native=1`) run no dcfs and are not members. Such a file is a
   member only through those targets.
 

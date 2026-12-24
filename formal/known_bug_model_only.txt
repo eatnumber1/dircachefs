@@ -27,3 +27,5 @@ view_fold_stop_carried | reads what View forgets (Uncarried after a remount): th
 view_fold_slots_named | reads what View forgets (SlotsView): the view is TLC's, not the code's
 view_fold_mapping_clock | reads what View forgets (FSnapView): the view is TLC's, not the code's
 view_fold_cap_clock | reads what View forgets (FSnapView): the view is TLC's, not the code's
+writeback_trusts_expiry | a design never built: no code clears a row because time has passed (docs/rules/style/no-timers.md)
+writeback_trusts_write | a design never built: no code asks whether the kernel has written an object

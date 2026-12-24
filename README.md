@@ -86,7 +86,7 @@ The repository carries forward the history of a 2023 experiment called
   against the minimum supported kernel"). dcfs does not compare the release
   at start: a kernel without `FUSE_CAP_HANDLE_KILLPRIV_V2` is refused (see
   "Limitations"), and `dcfs/backing_filesystem.h` reads the release only to
-  choose how a sync point treats a stopped ext4 or xfs. dcfs
+  know whether a stopped ext4 or xfs fails a `syncfs`. dcfs
   declares its backing's own stack depth to the kernel, worked out at
   startup (no setting): over ext4, xfs or btrfs it is itself at depth 1,
   so overlayfs (Docker's overlay storage, for one) can use a directory of
@@ -345,21 +345,30 @@ When dcfs makes what it changed and cached durable has no flag: it follows
 the kernel's own writeback (`/proc/sys/vm`), so that it spins a disk up no
 sooner than the kernel would to write the same changes back by itself.
 
-- **The periodic sync point** follows the first request a
-  `vm.dirty_writeback_centisecs` after the last one (5 s by default), once
-  that request has its answer: if a change through dcfs left a dirty cache
-  entry older than `vm.dirty_expire_centisecs` (30 s by default), a `syncfs`
-  of the backing filesystem, then the dirty set is cleared; and, if anything
-  was cached since the cache was last made durable, an fsync of the cache
-  database's WAL, which makes it durable (such an fsync that fails, an I/O
-  error of the cache disk, ends dcfs with its cache discarded; see "What the
-  log messages mean"). An entry whose only change is a `lazytime` access
-  time waits for `vm.dirtytime_expire_seconds` (12 hours by default)
-  instead.
+- **The periodic sync point.** 10 seconds after the kernel itself should have
+  written a change back (`vm.dirty_expire_centisecs` and one
+  `vm.dirty_writeback_centisecs` after it: 45 s after the change by default)
+  a timer has dcfs make sure of it: the disk is awake then, for the kernel's
+  own write. A request that comes in between, a
+  `vm.dirty_writeback_centisecs` or more after the last sync point, does the
+  same for what is old enough. With no change there is no timer. dcfs asks
+  for each filesystem's cheapest proof that the changed files, names and
+  attributes are on the disk: an `fsync` of each on xfs and on a type it does
+  not know, one commit of the whole filesystem on ext4 and btrfs, with an
+  `fsync` of each file that was written on btrfs; on ext4 that commit counts
+  only once dcfs's next change has shown that the journal still works. What is
+  proved leaves the dirty set. Then, if anything was cached since the cache
+  was last made durable, comes an fsync of the cache database's WAL, which
+  makes it durable (such an fsync that fails, an I/O error of the cache disk,
+  ends dcfs with its cache discarded; see "What the log messages mean"). An
+  entry whose only change is an access time waits for
+  `vm.dirtytime_expire_seconds` (12 hours by default) instead if the backing
+  is mounted `lazytime`, or its mount flags cannot be read. dcfs does this a
+  file or directory at a time and serves requests in between.
 - **`vm.dirty_writeback_centisecs = 0`** turns the kernel's periodic
   writeback off, and dcfs's periodic sync point with it: a sync point then
   runs only at a request that finds a dirty entry past its expiry (and at
-  most once an expiry; with an expiry of 0, after a failed `syncfs`, not
+  most once an expiry; after one that failed, not
   again until a new change), so what was only cached waits for the next
   `fsync`, change or clean shutdown to become durable in the cache
   database (a shutdown makes nothing durable on the backing filesystem).
@@ -433,8 +442,8 @@ everything written through it durable on the backing filesystems, as a
 read-only remount of ext4, xfs or btrfs does for itself (row F1643): once the
 kernel has made the mount read-only, so that no file of it can be opened
 for writing, the helper asks the daemon for a sync point (`DCFS_IOC_SYNC`,
-below), which runs `syncfs` on every backing filesystem, clears the dirty
-set and makes the cache durable. What was written before the remount
+below), which runs `syncfs` on every backing filesystem
+and makes the cache durable. What was written before the remount
 returned is then durable; a writable shared mapping whose descriptor was
 closed can still write afterwards, as it can after an unmount (see the
 shared writable `mmap` limitation). It costs what a sync point costs: it
@@ -521,11 +530,14 @@ program that wants what `syncfs` of the backing would give makes the
 argument: `ioctl(fd, _IO(0xDC, 1))` in C (`<sys/ioctl.h>`), or
 `dcfs::kDcfsIocSync` from `dcfs/dcfs_ioctl.h` in C++:
 
-- dcfs runs a sync point at once: `syncfs` of every backing filesystem it
-  serves, then it clears its record of what changed since the last one and
-  makes its cache durable. The ioctl returns 0 only after all of that
-  succeeded: everything written through the mount before the call is then
-  durable on the backing filesystems.
+- dcfs runs `syncfs` of every backing filesystem it serves and makes its
+  cache durable. The ioctl returns 0 only after all of that succeeded:
+  everything written through the mount before the call is then durable on the
+  backing filesystems, as far as their own `syncfs` says so (see
+  "Limitations", "A failed ext4 journal commit"). Its record of what changed
+  since the last sync point dcfs clears only on btrfs and xfs, and there not
+  of files that were written; elsewhere one `syncfs` proves too little, and
+  the record waits for the next periodic sync point.
 - Any caller may make it: it only makes durable what is already written,
   which `sync(2)` already lets any user do, so dcfs asks for no privilege.
 - On failure it returns the first error: the backing's own (`EIO` from a
@@ -753,10 +765,11 @@ bind) and, booted under systemd from fstab lines like those above,
   contract**: creates, renames and deletes, subvolumes included, cost no
   request, and the dcfs path shows the raw directory itself. Nothing else
   dcfs serves changes, the rest stays cached, and nothing is logged. dcfs
-  does nothing on its own below the name: a sync point `syncfs`es the whole
-  filesystem, recovery and reopening by handle touch only rows a request
-  made, and no request is made below a bind. The directory's own times and
-  size change, and dcfs's row for it goes stale; nothing serves that row.
+  does nothing on its own below the name: a sync point syncs what a request
+  changed, or the whole filesystem, recovery and reopening by handle touch only
+  rows a request made, and no request is made below a bind. The directory's own
+  times and size change, and dcfs's row for it goes stale; nothing serves that
+  row.
 - **A name in `dcfs.mountpoints` is an empty directory of dcfs's own** when
   something reaches it through dcfs: before its bind is mounted (systemd
   lists it, to check it is empty, before mounting over it at every boot),
@@ -786,7 +799,7 @@ bind) and, booted under systemd from fstab lines like those above,
   row by its backing inode too). Logged at INFO,
   `dcfs.mountpoints: forgot N cached rows below .snapraid`. NFS handles of
   those objects then get `ESTALE`. The dirty rows of forgotten objects
-  stay until the next sync point's `syncfs`, as after any forgetting, so
+  stay until a sync point has made them durable, as after any forgetting, so
   nothing a crash could lose is dropped. A writer that a dead dcfs mount
   still holds open below the name (see "Shutdown, crashes and restarts")
   writes to the raw directory, outside dcfs's view.
@@ -1128,6 +1141,7 @@ sync point, at every sync point and every `fsync` (an fsync of its WAL) and at
 a start, and rows recorded after it (by lookups, listings, and the objects a
 change creates) are lost, with their NFS handles. Since a sync point runs at
 the first request a `vm.dirty_writeback_centisecs` after the last ("Flags"),
+and the timer's comes after the last change,
 that is about one period's rows before the last request's start, and with the
 kernel's periodic writeback off no bound holds. (If such an fsync fails, the
 cache disk's I/O error, dcfs discards the cache and stops: see "What the log
@@ -1324,7 +1338,10 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | ERROR `could not probe recovered inode N ...` | During that recovery the backing filesystem could not be read for an entry (printed for the first ten). The entry stays dirty and is re-checked on access. Check the backing filesystem's health. |
 | WARNING `forgot N rows of objects removed by mutations the last run's end cut short`, or `forgot N rows of objects that are gone` | Recovery housekeeping after a crash; informational. The second comes after a scan of the whole cache, which the INFO line `there are some; reading every row of the cache for them` announces: a few seconds for millions of files. |
 | WARNING `recovery: kept N rows whose handles answer ESTALE, not known to be gone (...)` | At a start after a crash: dcfs could not tell whether these entries' files are gone, and keeps them, which costs their space in the cache and nothing else. The message ends with why; if a directory could not be read, check the backing filesystem's health. |
-| WARNING `periodic sync of the backing filesystems failed, keeping N dirty rows; the last sync point that succeeded was D ago (while it fails the same way, at most one such line a minute): ...` (or `no sync point has succeeded since the start D ago`) | `syncfs` of the backing filesystem failed: the filesystem has errors, went read-only or is gone, or a write-back error recurs at every `syncfs`. Nothing is lost in dcfs (the entries stay dirty and cost a larger re-read after a crash), but nothing written through dcfs since D ago is known durable on the backing filesystem, and the dirty rows grow by one per file changed or first opened, deleted ones included (about 9 to 15 bytes each in the cache database, derived from SQLite's file format for ids below 2^28 and the row's `seq` below 2^31, not measured). Look at the kernel log. dcfs tries again every `vm.dirty_writeback_centisecs`; the first failure after a success, and one with another error than the last line's, is always logged; the same failure again at most once a minute. |
+| WARNING `periodic sync of the backing filesystems failed, keeping N dirty rows; the last sync point that succeeded was D ago (while it fails the same way, at most one such line a minute): ...` (or `no sync point has succeeded since the start D ago`) | A sync of the backing filesystem, or of one file or directory, failed: the filesystem has errors, went read-only or is gone. Nothing is lost in dcfs (the entries stay dirty and cost a larger re-read after a crash), but nothing written through dcfs since D ago is known durable on the backing filesystem, and the dirty rows grow by one per file changed or first opened, deleted ones included (about 9 to 15 bytes each in the cache database, derived from SQLite's file format for ids below 2^28 and the row's `seq` below 2^31, not measured). Look at the kernel log. dcfs tries again after the next change; the first failure after a success, and one with another error than the last line's, is always logged; the same failure again at most once a minute. |
+| WARNING `sync point: the data of inode N could not be written; its row stays dirty until the machine starts again: ...`, or `data of inode N was not written: ...; its row: ...` | A file's data (or, on a filesystem dcfs has no choices for, a directory's) did not reach the disk. In the first case dcfs's own sync was told, and tells the next `fsync` of each program that has or opens the file; in the second a program was told by its own write or `msync`, and dcfs heard of it when the file was closed. The file's size on the disk may be the old one. Look at the kernel log. |
+| WARNING `the source's mount has lazytime, or its flags cannot be read: each file that changes gets an fsync of its own at a sync point` | At start, on ext4: a commit of the journal does not write the times that `lazytime` holds back, so each changed file is synced by itself, which sends the disk more flushes. |
+| WARNING `no sync timer: ...` | The kernel gave dcfs no timer. Sync points then come only with requests, and one may wake a sleeping disk. |
 | ERROR `the cache database's storage failed (...) ... dcfs discarded the cache, renaming it to X.poisoned (and its -wal.poisoned and -shm.poisoned), and stops ...` (with `sync point: fsync of the cache's WAL failed; dcfs discards the cache and stops: ...` before it when a sync point's fsync failed) | The cache database's disk failed an fsync of its WAL (an I/O error), or a write of a commit. Linux reports a failed writeback to one fsync only; later fsyncs return 0 (`Documentation/filesystems/vfs.rst:718`, Linux v7.3-rc7), while the pages it could not write may never reach the disk (`fs/ext4/page-io.c:114` and `:137`, Linux v7.3-rc7), and SQLite's recovery stops at the first WAL frame that is missing, so no later commit could be trusted to survive a power loss. The request that hit it got `EIO` (an `fsync` through dcfs, or a change whose first step failed); dcfs serves nothing more, renames the cache database, its `-wal` and its `-shm` to `*.poisoned` (replacing an older set) for a later look, and exits with status 32, leaving its mount dead (`Transport endpoint is not connected`). Check the cache's disk, unmount the dead mount (`umount -l MOUNTPOINT` if it is busy) and mount again: the next start makes a fresh cache. Delete the `*.poisoned` files when you no longer want them. If the line says the rename failed, unmount every dcfs mount of the source without `-l`, or reboot, and then delete the cache database and its `-wal` and `-shm` before mounting again. |
 | ERROR `...: database disk image is malformed [...] [rus.har.mn/dcfs/status/errno='EIO'] ...` | SQLite could not read the cache database: its disk or filesystem refused a read (SQLite reports a read's I/O error as a malformed database; on Linux 6.6 to 6.14 an ext4 that hits an error under `errors=remount-ro` refuses every read after it), or the file is damaged. The request got `EIO`, as every request that needs the cache will. Fix the cache's disk and restart dcfs; if the database itself is damaged, unmount every dcfs mount of the source without `-l`, or reboot, and then delete it (the next start begins with an empty cache). |
 | INFO `The daemon of an earlier mount (device M:N) is still shutting down (/run/dcfs/M_N.lock is locked); waiting for it to exit` | A mount got the device number an earlier mount had, and that mount's daemon is still finishing (closing its database). The new daemon waits for it, with no timeout, and goes on; the mount point is not served until then. Ctrl-C ends `mount`, not the daemon: `kill` it to cancel. See [Limitations](#limitations). |
@@ -1776,23 +1793,26 @@ about to change as unknown and records the affected inodes in a durable
 dirty set, committed with an fsync of the WAL; (2) performs the backing
 syscall, as the calling user where that matters; (3) records the new
 state. A crash at any point leaves at worst unknown entries, which the
-next start reads again. Sync points (`syncfs`, then clearing the dirty set,
-while a mutation has left dirty state; then an fsync of the cache's WAL,
-if anything was cached since it was last made durable) run every few
-seconds while there is something to do, never at shutdown, nor at a start,
-except the first one of a fresh cache; an `fsync` through dcfs is the
+next start reads again. Sync points (making sure that what mutations changed
+is on the backing's disk, and taking it out of the dirty set; then an fsync of
+the cache's WAL, if anything was cached since it was last made durable) run
+after a change, no sooner than the kernel's own writeback, never at shutdown,
+nor at a start, except the first one of a fresh cache; an `fsync` through dcfs
+is the
 backing filesystem's own fsync, with the cache made durable too, and no
 sync point. A clean shutdown leaves the dirty set as it is: the next start
 on the same boot over the same mount of the backing filesystem keeps it,
 and any other start forgets everything still in it, as a start after an
 unclean shutdown does. This bounds what a power loss costs to re-reading
-the entries changed in about the last half minute, or more if dcfs was idle
-or restarted often, and what was cached in the last few seconds before its
+the entries changed in about the last minute, or more if dcfs was restarted
+often (on ext4, also the last ones changed, until dcfs changes something
+again), and what was cached in the last few seconds before its
 last request. A file that was only read is in the dirty set too, for its
-access time only: that alone makes no `syncfs` run until the kernel's own
-dirtytime expiry (12 hours by default, `fs/fs-writeback.c:64`, Linux
-v7.3-rc7), and after a crash it costs only that file's attributes. A new
-file or directory is created dirty until the next sync point, like a real
+access time only: on a `lazytime` mount that alone makes no sync point run until
+the kernel's own dirtytime expiry (12 hours by default,
+`fs/fs-writeback.c:64`, Linux v7.3-rc7), and after a crash it costs only that
+file's attributes. A new
+file or directory is created dirty until it is known durable, like a real
 filesystem's: a crash before then re-checks it at the next start (and
 forgets it if the backing filesystem lost it), and writing to a file just
 created costs no extra fsync of the cache's WAL.
@@ -1950,7 +1970,9 @@ recovery protocol, concurrency, and the test strategy.
   filesystem's. `SIGTERM` while frozen shuts the daemon down at once (the
   shutdown makes no request to the backing filesystem); with a change
   held it waits behind it, and the next start recovers the dirty entries.
-  A periodic sync point during a freeze runs and clears the dirty set.
+  A sync point during a freeze, a program's or a periodic one, keeps no request
+  waiting; on ext4 what it synced leaves the dirty set with the first change
+  after the thaw (`//test/qemu:frozen_sync_test_ext4`).
 - **A backing device that fails is met, not hidden, but a lost write can
   leave a stale size until a restart.** When the backing device fails reads
   or writes, a change through dcfs returns the filesystem's error (EIO, or
@@ -1963,13 +1985,44 @@ recovery protocol, concurrency, and the test strategy.
   what it cached (step 11.3b). One limit: a write through passthrough whose
   write-back later fails loses its pages in the backing filesystem, which
   then reports its old size once it re-reads the inode, while dcfs keeps
-  serving the size it read earlier (the file's inode stays in the dirty set)
-  until the next start of the daemon recovers it. The writer is told by
-  its `fsync` (EIO); a writer that never calls it is not told by anything,
-  as on any filesystem. On btrfs the kernel itself warns when it cannot
+  serving the size it read earlier. Once dcfs knows of the failure, the file
+  stays in the dirty set until the machine starts again: the kernel tells of it
+  once, so no later sync could show that the size is on the disk. The writer
+  is told by its `fsync` (EIO); a writer that never calls it is not told by
+  anything, as on any filesystem. Each open is told once, as natively, also of
+  what only dcfs's own sync was told ("Who is told of a failed write", below).
+  On btrfs the kernel itself warns when it cannot
   read a cold inode (`DISABLED_BTRFS_FAILED_INODE_READ_WARNS`,
   `//test/qemu:fault_recover_btrfs_unpinned_test`; a kernel bug, the test
   tolerates exactly that warning).
+- **Who is told of a failed write** is as natively, each open file once, by its
+  next `fsync`, but in these cases:
+  - Told once more than natively: after an `O_SYNC` or `RWF_DSYNC` write or an
+    `msync` that failed, whose program was told, the next program to open and
+    `fsync` the file hears `EIO` once. And on a filesystem type dcfs does not
+    know, a `close` of a file open for writing may answer `EIO` for a write that
+    dcfs's own sync found failed, where natively no `close` there does.
+  - Not told: what dcfs alone had been told is forgotten when the daemon is
+    killed between the kernel's answer and its own record of it, and when dcfs
+    is started again over another mount of SOURCE (a new bind mount of a
+    filesystem that stayed mounted). That of a file whose last name is gone is
+    dropped at its last close: a program that opens it again through an
+    `O_PATH` descriptor it kept hears nothing.
+  - A program that was told itself knows that its data failed. What dcfs may
+    then hold wrongly, after a crash of the machine, is the file's size and
+    times, and only where dcfs did not hear of the failure: a shared writable
+    mapping that outlives the file's last close, whose failure an `msync`
+    tells of after it; SOURCE on overlayfs, where the error stays with the
+    file of the layer below; and ext4 without a journal, where the `fsync` of
+    a new file writes its directory too and may be told of that one's failure
+    in its place (`fs/ext4/fsync.c:ext4_sync_parent`, Linux v6.18).
+- **On a filesystem dcfs has no choices for, and ext4 without a journal, the
+  dirty set can grow until a reboot.** There a directory's failure to be written
+  is told once too, so after a crash of the daemon alone every directory in the
+  dirty set stays in it, with what changes below it, until the machine starts
+  again: nothing is served wrongly, and the start after a power loss reads more.
+  A program's own sync (`DCFS_IOC_SYNC`) takes nothing out of the dirty set
+  there.
 - **Interrupting a request is prompt only between backing syscalls.** A
   signal to a process waiting on dcfs (Ctrl+C, `timeout`, even `kill -9`)
   ends the wait with `EINTR` at dcfs's next interruption point, just
@@ -2233,22 +2286,19 @@ recovery protocol, concurrency, and the test strategy.
   dcfs refuses to start over SOURCE then, and a running dcfs keeps
   every change dirty (its sync points fail); remount it read-write, or
   mount SOURCE read-only too.
-- **A failed ext4 journal commit can go unseen.** After an I/O error on
-  ext4's journal, dcfs may serve changes the disk lost. When ext4's journal
-  cannot write a commit (an I/O error), jbd2 aborts the journal, and ext4
-  notices only at its next change. After a failed ext4 journal commit,
-  exactly one later `syncfs` on the device, by any process, reports
-  `EIO`: the failed write marked the block device, not the descriptor,
-  and the first `syncfs` to reach the device clears the mark. A dcfs sync
-  point after it passes until ext4's next change detects the abort: its
-  `syncfs`, the fsync of SOURCE's root and `statfs` all succeed (Linux
-  6.12, 6.18 and 7.3; `test/qemu/guest/kernel_facts_test.cc`,
-  `AbortedJournalFactsTest`). So when anything else syncs that device
-  first, the sync point takes the entries that commit carried out of the
-  dirty set, though the disk never got them, and after the next power
-  loss, or an unmount and mount of the backing filesystem, dcfs serves
-  them while the backing filesystem has lost them. The model's
-  `formal/limitations/idle_journal_abort` is this case.
+- **A failed ext4 journal commit can go unseen by a program's sync.** When
+  ext4's journal cannot write a commit (an I/O error), jbd2 aborts the journal,
+  and ext4 notices only at its next change. Exactly one later `syncfs` on the
+  device, by any process, reports `EIO`: the failed write marked the block
+  device, not the descriptor, and the first `syncfs` to reach the device clears
+  the mark. `DCFS_IOC_SYNC` and a read-only remount of dcfs after it return
+  success until ext4's next change detects the abort: the `syncfs`, the fsync
+  of SOURCE's root and `statfs` all succeed, as they do natively (Linux 6.12,
+  6.18 and 7.3; `test/qemu/guest/kernel_facts_test.cc`,
+  `AbortedJournalFactsTest`; `formal/limitations/writeback_syncfs_idle_abort`).
+  dcfs itself is not misled: what it changed stays in its dirty set until a
+  later change of its own succeeds, which an aborted journal refuses, so it
+  serves nothing the disk lost.
 - **A full disk fails requests.** With the backing filesystem full, a
   change that needs space fails with `ENOSPC`, as on the backing
   filesystem itself, and nothing about it is cached (on btrfs, which
@@ -2296,15 +2346,16 @@ recovery protocol, concurrency, and the test strategy.
 - **Power loss re-reads recent changes.** After a power loss or kernel
   crash, everything cached about entries changed since the last sync point
   that cleared them, up to `vm.dirty_expire_centisecs` plus a
-  `vm.dirty_writeback_centisecs` ago (35 s by default; longer if dcfs was
-  idle since, or was restarted more often than that), is forgotten and
+  `vm.dirty_writeback_centisecs` plus 10 s ago (45 s by default; longer if
+  dcfs was restarted more often than that, and on ext4 the last entries
+  changed, however old, until dcfs changes something again), is forgotten and
   re-read from the backing filesystem, which spins it up; so is what the
   cache recorded in the last period (lookups and listings) and had not yet
   made durable (at a sync point or an `fsync`), and, with the kernel's
   periodic writeback off, all of it since the last `fsync`, change past its
-  expiry or start. An idle dcfs has no timer, so a dirty set and the cache's
-  unsynced work left by the last burst of activity are only made durable by
-  the next request (the cache's also by a shutdown); that is safe but makes
+  expiry or start. An idle dcfs has a timer for its changes alone, so what
+  lookups and listings cached last is only made durable by
+  the next request or a shutdown; that is safe but makes
   the re-read larger
   (`formal/durability.tla`; `limitations/durability_idle.cfg`,
   `durability_zero_period.cfg`). The start reads what it forgot at once:
@@ -2425,9 +2476,11 @@ recovery protocol, concurrency, and the test strategy.
   directory can cost a second spin-up. Mount the backing filesystem
   `noatime` to keep a sleeping disk asleep after reads; dcfs still supports
   atime, relatime and strictatime, as the backing mount sets them. Under
-  `noatime` a file opened for reading still leaves dcfs an access-time mark
-  that, after the dirtytime expiry, runs a sync point whose `syncfs` sends
-  the disk a cache flush. The formal model shows each case
+  `noatime` a file opened for reading still leaves dcfs an access-time mark,
+  and the sync point for it (after 45 s, or the dirtytime expiry on a
+  `lazytime` mount) is an `fsync` of the file on xfs and on a type dcfs does
+  not know, which sends the disk a cache flush even if nothing is unwritten.
+  The formal model shows each case
   (`formal/limitations/spinup_strictatime_writeback.cfg`,
   `spinup_relatime_writeback.cfg`, `spinup_dir_relatime.cfg` and
   `spinup_noatime_open_sync.cfg`; [`formal/README.md`](formal/README.md),

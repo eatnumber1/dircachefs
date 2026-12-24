@@ -68,7 +68,7 @@ the guide. A rule a check enforces is in
 ## Sync points
 
 - [Sync points](/docs/rules/design/sync-points.md)
-- [A dirty row drives no syncfs before the kernel's own
+- [A dirty row drives no sync before the kernel's own
   writeback](/docs/rules/design/dirty-row-no-sooner.md)
 
 ## Today

@@ -66,7 +66,7 @@ docs/rules/design/bounded-memory.md 2
 docs/rules/design/design-cancellation.md 1
 docs/rules/design/power-loss-recovery.md 9
 docs/rules/design/reuse-existing-paths.md 2
-docs/rules/design/sync-points.md 3
+docs/rules/design/sync-points.md 2
 docs/rules/style/pidfds-over-pids.md 5
 docs/testing.md 4
 formal/README.md 4

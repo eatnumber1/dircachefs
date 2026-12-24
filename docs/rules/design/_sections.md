@@ -116,18 +116,19 @@ Non-goals:
   - FUSE passthrough (Linux 6.9).
   - File handle support on the backing filesystem (`name_to_handle_at`,
     `open_by_handle_at`).
-- **The backing filesystem keeps its promises.** `syncfs` makes earlier
-  changes durable; file handles encode enough to reject a stale handle
-  (ext4, xfs and btrfs encode the inode generation); inode numbers are
-  unique within one filesystem. Nothing is assumed about the order in which
-  changes not yet synced persist: a sync point's barrier is always
-  `syncfs`, never the fsync of one file or directory. Under Ferrite's
-  specification of ext4 a file's fsync may leave its new entry behind, and
-  on ext4 itself an fsync of the directory alone left a new file's data
-  behind (step 11.2's ACE tests; `formal/README.md`, "The backing
-  filesystem's crash consistency"). The kernel's `FSYNC` and `FSYNCDIR`
-  get exactly that fsync: dcfs passes it through and adds no barrier
-  (step 25.28b; [Sync points](#sync-points)).
+- **The backing filesystem keeps its promises.** `fsync` makes a file's data
+  and attributes durable, and a directory's names, each with an object no older
+  than its create; `syncfs` everything before it; file handles encode enough to
+  reject a stale handle (ext4, xfs and btrfs encode the inode generation); inode
+  numbers are unique within one filesystem. Nothing is assumed about the order
+  in which changes not yet synced persist, but where a filesystem's own scheme
+  names it ([Sync points](#sync-points), "What a sync is"). Under Ferrite's
+  specification of ext4 a file's fsync may leave its new entry behind, and on
+  ext4 itself an fsync of the directory alone left a new file's data behind
+  (step 11.2's ACE tests; `formal/README.md`, "The backing filesystem's crash
+  consistency"). The kernel's `FSYNC` and `FSYNCDIR` get exactly that fsync:
+  dcfs passes it through and adds no barrier (step 25.28b; [Sync
+  points](#sync-points)).
 <!-- rules: no-bounded-delay -->
 
 ## Where dcfs is going
@@ -543,8 +544,8 @@ Two things are deliberately not required (russ, 2026-10-17):
   so, and that after such a crash the administrator probably wants to
   delete the cache database (a cold cache is always correct). With a `sync`
   export (knfsd's default) a change the server acknowledged survives its
-  crash, and the sync point's `syncfs` (which on the client writes back and
-  COMMITs the data) leaves nothing a server crash can lose.
+  crash, and the sync point's `fsync` of each file (which on the client writes
+  back and COMMITs the data) leaves nothing a server crash can lose.
 
 **Handles and generations.** Rows are matched as on ext4 (see [Matching a
 row to a backing object](#matching-a-row-to-a-backing-object)): inode
@@ -1324,9 +1325,9 @@ unknown, and, by design, nothing else.
 - **It does not fix "ahead".** Making every commit durable does nothing
   about a backing change that was lost after dcfs recorded it. That needs
   the backing change to be durable before the record is, which per
-  mutation means an fsync of the backing directory or a `syncfs`: roughly
+  mutation means an fsync of the backing directory: roughly
   10 to 30 ms per operation on spinning disks. The dirty set gets the same
-  guarantee with one `syncfs` per sync point that a due row drives.
+  guarantee from sync points that wait for the kernel's own writeback.
 - **It costs the read path.** Every fill (populating a directory, caching
   a negative lookup, refreshing attributes) commits; with `FULL` each would
   pay a flush.
@@ -1426,15 +1427,16 @@ btrfs alike):
   unlink is held leaves the old names on the disk and the dirty rows in the
   cache: the next start recovers them (`fault_power_kill_test`, `frozen_unlink`
   and `frozen_rename`).
-- **A sync point** during a freeze does not block: `syncfs(2)` of a frozen
-  filesystem returns at once (everything was flushed by the freeze), and the
-  dirty set is cleared. **Shutdown** by `SIGTERM` with nothing held completes
-  within a moment, with no sync of the backing, and is recorded as clean.
-  With a mutation held the signal waits behind it; after the thaw the mutation
-  completes. The shutdown is clean if the client's `RELEASE` of the created
-  file came before the loop ended; if not, the file is a writer left at
-  `DESTROY`, whose row the stop keeps, so the shutdown is not clean (see
-  [Access times](#access-times)).
+- **A sync point** during a freeze does not block: a sync of a frozen
+  filesystem returns at once (everything was flushed by the freeze), and dcfs
+  makes no change of its own, which would wait for the thaw. On ext4 the rows go
+  with the first change after it (`frozen_sync_test`). **Shutdown** by `SIGTERM`
+  with nothing held completes within a moment, with no sync of the backing, and
+  is recorded as clean. With a mutation held the signal waits behind it; after
+  the thaw the mutation completes. The shutdown is clean if the client's
+  `RELEASE` of the created file came before the loop ended; if not, the file is
+  a writer left at `DESTROY`, whose row the stop keeps, so the shutdown is not
+  clean (see [Access times](#access-times)).
 
 For the cancellation phase (22): an interruption point is before a backing
 syscall, so a request held inside one cannot be interrupted, and with one
@@ -1594,7 +1596,7 @@ The last writable `Release` first tells the fill guards the writes are over
 leaves `open_for_write` in the same synchronous step), and only then
 reads the attributes. A fill that read them while the file was open
 can then not record them over the release's fresher ones, and a sync point
-whose `syncfs` began before the last writes keeps the dirty row (see
+whose sync of the file began before the last writes keeps the dirty row (see
 [Sync points](#sync-points)). A writable `Create` runs `BeginWriting` as
 `Open` does, right after registering its `BackingFile` and before the
 reply: the new row is dirty from phase 3's `MarkDirty`, which no guard
@@ -1663,7 +1665,7 @@ file", `formal/dcfs.tla`):
   `Context::open_files`; `FAttrs`), and a sync point clears its dirty row
   like any other: there is nothing current in it to be behind the backing.
 - The backing filesystem writes the access time back lazily, and only a
-  `syncfs` makes it durable. So the last `RELEASE`'s record (`HeldFill`),
+  sync makes it durable. So the last `RELEASE`'s record (`HeldFill`),
   in one transaction that also deletes the `held_inodes` row, records the
   attributes its `statx` read (unknown if a mutation of the file began or
   ended since its snapshot or is in flight, if a time is no time, or if
@@ -3984,7 +3986,7 @@ dirty set: <reason>`, because the next start has work to do); and the
 first backing access after an idle period (`first backing access after
 1m12s idle (getdents64)`, the first backing call of that request). "Idle"
 is a gap of more than 60 seconds (`DirCacheFS::kIdleThreshold`, a constant of
-its own: the sync point's period is no good, since a sync point's syncfs
+its own: the sync point's period is no good, since a sync point's sync
 only runs while the dirty set holds a due row, so a read-only workload
 would log a line after every five-second pause) between two requests that
 reached the backing filesystem, measured from the clock at each request's
@@ -4144,7 +4146,7 @@ lists the user-visible ones.
   `st_blocks` may lag behind delayed allocation until the next attribute
   refresh, when dcfs no longer holds the file.
 - **A residual "ahead" window depends on the backing filesystem.** The
-  dirty-set argument assumes `syncfs` really makes earlier changes durable
+  dirty-set argument assumes that a sync really makes earlier changes durable
   on the backing device. A device that acks a flush and drops the write
   (dm-flakey `drop_writes`) defeats the dirty set: a sync point clears rows
   for changes a power cut then loses, and the cache keeps serving them.

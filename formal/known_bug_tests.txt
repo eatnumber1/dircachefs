@@ -259,8 +259,8 @@ unmapped: sync_written_row_on_commit
 writeback_changed_since_commit | //dcfs:dir_cache_fs_test BtrfsSyncPointTest.AChangeSinceTheCommitKeepsItsRow
 writeback_chmod_proves | //dcfs:dir_cache_fs_test Ext4SyncPointTest.OnlyAChangeThatNeedsTheJournalProvesIt
 writeback_clears_at_fsync | //dcfs:dir_cache_fs_test Ext4SyncPointTest.OneFsyncForAllAndTheNextChangeProvesIt
-unmapped: writeback_clock_sum
-unmapped: writeback_clock_young
+writeback_clock_sum | //dcfs:dir_cache_fs_test SyncTimerTest.ItComesOnceAfterTheKernelsWriteback
+writeback_clock_young | //dcfs:dir_cache_fs_test ClockTest.AMutationsRowDrivesNoSyncfsBeforeTheKernelsExpiry
 writeback_commit_before_size | //dcfs:dir_cache_fs_test BtrfsSyncPointTest.OneCommitAndAnFsyncOfEachWrittenFile
 unmapped: writeback_commit_before_size_ext4
 writeback_crash_forgets_failed | //dcfs:dir_cache_fs_test SyncPointTest.AStartAfterADeathDoubtsEveryWrittenFile
@@ -292,8 +292,6 @@ writeback_syncfs_clears_dirs | //dcfs:dir_cache_fs_test SyncPointTest.ADirectory
 writeback_syncfs_clears_written | //dcfs:dir_cache_fs_test SyncPointTest.AProgramsSyncLeavesAWrittenFilesRow
 writeback_syncfs_failure_held | //dcfs:dir_cache_fs_test SyncPointTest.AFailedSyncMarksAFileAMappingMayStoreToAsWell
 writeback_syncfs_failure_unmarked | //dcfs:dir_cache_fs_test SyncPointTest.AProgramsSyncLeavesAWrittenFilesRow
-unmapped: writeback_trusts_expiry
-unmapped: writeback_trusts_write
 writeback_unseen_no_bit | //dcfs:dir_cache_fs_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
 writeback_unseen_no_bit_btrfs | //dcfs:dir_cache_fs_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
 writeback_wait_alone | //dcfs:dir_cache_fs_test BtrfsSyncPointTest.NoRowGoesOverAFailedCallOfThePoint
