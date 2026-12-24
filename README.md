@@ -1188,6 +1188,31 @@ database also records the FUSE connections of its earlier mounts: after
 go on writing it through the old mount. A new cache does not know of that
 mount, and can go on serving the size and times from before such a write.
 
+For that reason dcfs refuses to start over a cache of an older schema (the
+first start after an upgrade that changed it) while such a mount lives. A
+mount detached with `umount -l` is in no mount table, and `stat` of a file
+on it fails with `ENOTCONN`, so `lsof` and `fuser` may name nobody; the
+refusal names the programs itself. It gives the connection's number in
+`/sys/fs/fuse/connections` and then one line for each program found, with
+all it holds, as in:
+
+```text
+PID 123 (name): an open file, its working directory
+```
+
+A program may hold an open file, a mapping, its working directory, its root
+directory or a mount namespace that still has the mount. The refusal lists
+ten programs and says how many more there are. It looks in `/proc`, asking
+the kernel about each program's descriptors, mappings, working and root
+directories and mount table, which sends no request to the dead mount's
+daemon. It says so when it finds no program. Stop the programs it names,
+or end their mount namespace, and start again. It cannot see a program in
+another PID namespace, a mount namespace kept alive only by a bind mount or
+an open namespace file, a file descriptor in flight on a socket, or a
+working directory that only one thread of a program has. `fsck.dcfs`
+refuses a repair while the mount lives, as above, and names the
+connection but no programs.
+
 The next start has a cold cache: the first listing of each directory reads
 the backing disk again. Nothing is lost on the backing filesystem. NFS
 clients holding handles from before the wipe get `ESTALE` (`EBADF`

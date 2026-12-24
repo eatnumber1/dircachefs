@@ -2965,6 +2965,40 @@ cc_library(
     ],
 )
 
+# The programs that keep a dead dcfs mount alive, found in /proc (F3058).
+cc_library(
+    name = "mount_holders",
+    srcs = ["mount_holders.cc"],
+    hdrs = ["mount_holders.h"],
+    deps = [
+      ":backing_syscalls",
+      ":dirents",
+      ":escape",
+      ":proc_file",
+      ":status",
+      ":syscalls",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/functional:any_invocable",
+      "@absl//absl/functional:function_ref",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "mount_holders_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mount_holders_test.cc"],
+    deps = [
+        ":mount_holders",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A cache database's earlier mounts that still live (held_mounts, F1630).
 cc_library(
     name = "held_mounts",
@@ -2973,6 +3007,7 @@ cc_library(
     deps = [
       ":fusectl",
       ":migrate",
+      ":mount_holders",
       ":proc_file",
       ":sqlite",
       ":status",

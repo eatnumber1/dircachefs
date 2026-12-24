@@ -14,6 +14,8 @@
 # startup: main opens --source and the cache database (openat, fstat, fstatat, mkdirat, fchmod); mounts_below statx's the source for its mount id; mountpoints (moved out of main) opens and statx's the dcfs.mountpoints directories of the source's root; fusectl (main's, row F1630) fstatat's a connection's number in the daemon's own fusectl mount
 //dcfs:fusectl
 //dcfs:fusectl_test_bin
+# F3058: the refused start lists the programs that keep a dead mount: openat and getdents64 of /proc, statx of /proc/PID/fd, cwd and root
+//dcfs:mount_holders
 # main's (row F3038): makes and opens a block special file in a tmpfs of its own, to ask about the mount's superblock at the stop
 //dcfs:superblock_probe
 //dcfs:superblock_probe_test_bin

@@ -16,6 +16,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/migrate.h"
+#include "dcfs/mount_holders.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
@@ -67,6 +68,18 @@ absl::StatusOr<std::vector<uint32_t>> HeldMountsOfThisBoot(
   return ListHeldMounts(db);
 }
 
+namespace {
+
+std::vector<uint32_t> Numbers(std::span<const DeadConnection> connections) {
+  std::vector<uint32_t> numbers;
+  for (const DeadConnection &connection : connections) {
+    numbers.push_back(connection.number);
+  }
+  return numbers;
+}
+
+}  // namespace
+
 std::string LiveMountsClause(std::span<const DeadConnection> live) {
   return absl::StrCat(
       "a program may still write through an earlier dcfs mount of it, which a "
@@ -98,7 +111,8 @@ absl::Status RefuseColdStartOverLiveMount(sqlite3::Connection &db,
          << LiveMountsClause(live) << "; " << kUnmountBeforeDeleting
          << ", then mount again. If that connection is another filesystem's by "
             "now, delete the database "
-         << cache_db << " instead";
+         << cache_db << " instead\n"
+         << NameMountHolders(Numbers(live));
 }
 
 }  // namespace dcfs

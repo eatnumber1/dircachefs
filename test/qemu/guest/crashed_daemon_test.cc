@@ -20,9 +20,12 @@
 #include <bits/time.h>
 #include <fcntl.h>
 #include <linux/stat.h>
+#include <sched.h>
+#include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros, MNT_FORCE)
 #include <sys/poll.h>
 #include <sys/socket.h>
+#include <sys/sysmacros.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -32,6 +35,7 @@
 #include <ctime>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -42,6 +46,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -69,6 +74,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
+using ::testing::AllOfArray;
 using ::testing::Each;
 using ::testing::Field;
 using ::testing::HasSubstr;
@@ -528,23 +534,148 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
-// The bytes of the cache database `cache` once its daemon was killed while a
-// program had a file open, whose descriptor is `reader`, and its mount was
-// detached (umount -l): the mount lives on in the program's file alone. No WAL
-// is left beside it (RunSql).
+// What a program holds on the mount, which keeps the mount alive once its
+// daemon is dead and it is detached (umount -l).
+enum class Hold {
+  kMapping,           // a writable shared mapping, its descriptor closed
+  kWorkingDirectory,  // the mount's root as its working directory
+  kRootDirectory,     // the mount's root as its root directory
+  kMountNamespace,    // a mount namespace of its own that has the mount
+  kFileAndWorkingDirectory,
+  kNothing,
+  // Has exited, and is not reaped until the holders end: a zombie, whose
+  // /proc/PID/mountinfo cannot be opened (EINVAL).
+  kExited,
+};
+
+// Takes `hold` in the calling process. A descriptor it keeps open goes in
+// `kept`.
+absl::Status BecomeHolder(Hold hold, std::vector<FileDescriptor> &kept) {
+  switch (hold) {
+    case Hold::kMapping: {
+      ASSIGN_OR_RETURN(FileDescriptor file,
+                       syscalls::open("/mnt/held", O_RDWR));
+      constexpr size_t kLength = 4096;
+      return syscalls::mmap(nullptr, kLength, PROT_READ | PROT_WRITE,
+                            MAP_SHARED, file, 0)
+          .status();
+    }
+    case Hold::kWorkingDirectory:
+      return syscalls::chdir("/mnt");
+    case Hold::kRootDirectory:
+      return syscalls::chroot("/mnt");
+    case Hold::kMountNamespace:
+      RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
+      // Not shared: the detaching umount in the test's namespace must not
+      // reach this one.
+      return BackingMount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr);
+    case Hold::kFileAndWorkingDirectory: {
+      ASSIGN_OR_RETURN(FileDescriptor file,
+                       syscalls::open("/mnt/held", O_RDONLY));
+      kept.push_back(std::move(file));
+      return syscalls::chdir("/mnt");
+    }
+    case Hold::kNothing:
+    case Hold::kExited:
+      return absl::OkStatus();
+  }
+  return absl::InternalError("a hold of no kind");
+}
+
+// Programs forked to hold something, each waiting on its end of a socket for
+// the test's end to close. Their destructor lets them go and reaps them.
+class Holders {
+ public:
+  Holders() = default;
+  Holders(Holders &&) = default;
+  Holders(const Holders &) = delete;
+  Holders &operator=(Holders &&) = delete;
+  Holders &operator=(const Holders &) = delete;
+  ~Holders() { End(); }
+
+  // Lets them go and waits until each has exited, so that the kernel has
+  // dropped everything they held.
+  void End() {
+    gates_.clear();
+    for (pid_t pid : pids_) {
+      int wait_status = 0;
+      syscalls::waitpid(pid, &wait_status, 0).IgnoreError();
+    }
+    pids_.clear();
+  }
+
+  // A program that takes `hold` and says so; its pid.
+  absl::StatusOr<pid_t> Start(Hold hold) {
+    ASSIGN_OR_RETURN(auto sockets,
+                     syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    auto &[ours, theirs] = sockets;
+    ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
+    if (pid == 0) {
+      // A bare fork copied every gate of the earlier programs: a gate that
+      // stayed open here would keep that program from ending.
+      gates_.clear();
+      ours.Close().IgnoreError();
+      std::vector<FileDescriptor> kept;
+      if (!BecomeHolder(hold, kept).ok()) syscalls::_exit(kExitSetupFailed);
+      constexpr char kReady = 'r';
+      if (!syscalls::send(theirs, &kReady, sizeof(kReady), MSG_NOSIGNAL).ok()) {
+        syscalls::_exit(kExitSetupFailed);
+      }
+      char byte = 0;
+      if (hold != Hold::kExited) {
+        BackingRead(theirs, &byte, sizeof(byte)).IgnoreError();
+      }
+      syscalls::_exit(0);
+    }
+    pids_.push_back(pid);
+    theirs.Close().IgnoreError();
+    char byte = 0;
+    ASSIGN_OR_RETURN(size_t said, BackingRead(ours, &byte, sizeof(byte)));
+    if (said != sizeof(byte)) {
+      return absl::InternalError("a holder ended before it held its mount");
+    }
+    gates_.push_back(std::move(ours));
+    if (hold == Hold::kExited) {
+      // Until it has exited, and no longer: it stays unreaped.
+      RETURN_IF_ERROR(syscalls::waitid(pid, WEXITED | WNOWAIT).status());
+    }
+    return pid;
+  }
+
+ private:
+  std::vector<pid_t> pids_;
+  std::vector<FileDescriptor> gates_;
+};
+
+// The bytes of the cache database `cache` once its daemon was killed while
+// the programs `holders` held the mount, and a program (this one) had a file
+// open, whose descriptor is `reader`, and its mount was detached (umount -l):
+// the mount lives on in their holds alone. `connection` is its FUSE
+// connection's number. No WAL is left beside it (RunSql).
 struct LeftByADeadMount {
   FileDescriptor reader;
   std::string bytes;
+  uint32_t connection = 0;
+  Holders holders;
+  absl::btree_map<Hold, pid_t> holder_pids;
 };
-absl::StatusOr<LeftByADeadMount> LeaveADeadMount(const std::string &src,
-                                                 const std::string &cache) {
+absl::StatusOr<LeftByADeadMount> LeaveADeadMount(
+    const std::string &src, const std::string &cache,
+    std::span<const Hold> holds = {}) {
   RETURN_IF_ERROR(WriteFile(src + "/held", "held"));
   ASSIGN_OR_RETURN(
       std::unique_ptr<DcfsMount> dead,
       DcfsMount::Start(
           {.source = src, .mountpoint = "/mnt", .cache_db = cache}));
   LeftByADeadMount left;
+  // Before the reader: a forked program would have a copy of it.
+  for (Hold hold : holds) {
+    ASSIGN_OR_RETURN(pid_t pid, left.holders.Start(hold));
+    left.holder_pids[hold] = pid;
+  }
   ASSIGN_OR_RETURN(left.reader, syscalls::open("/mnt/held", O_RDONLY));
+  ASSIGN_OR_RETURN(struct stat mount, syscalls::stat("/mnt"));
+  left.connection = minor(mount.st_dev);
   RETURN_IF_ERROR(dead->Crash());
   RETURN_IF_ERROR(RunSql(cache, "PRAGMA user_version"));
   ASSIGN_OR_RETURN(left.bytes, ReadFileToString(cache));
@@ -583,8 +714,44 @@ constexpr std::string_view kAnotherBoot =
 // serves as they were. So while one lives the start is refused, before it
 // changes anything, and once none does it goes cold as ever.
 TEST_F(CrashedDaemonTest, AnOlderCacheIsNotReplacedWhileItsMountLives) {
+  constexpr Hold kHolds[] = {Hold::kMapping,
+                             Hold::kWorkingDirectory,
+                             Hold::kRootDirectory,
+                             Hold::kMountNamespace,
+                             Hold::kFileAndWorkingDirectory,
+                             Hold::kNothing,
+                             Hold::kExited};
   ASSERT_OK_AND_ASSIGN(LeftByADeadMount left,
-                       LeaveADeadMount(src_, "/cache/older.db"));
+                       LeaveADeadMount(src_, "/cache/older.db", kHolds));
+  // The kernel prints a mapping's device in hex (show_vma_header_prefix):
+  // read as decimal, a connection of this number would not be found.
+  ASSERT_NE(absl::StrCat(absl::Hex(left.connection)),
+            absl::StrCat(left.connection));
+  // What the refusal says of the programs that keep the mount: one line each,
+  // with all they hold, found by the kernel's answers about the dead mount
+  // alone (a request to its daemon would fail: ENOTCONN).
+  auto line = [](pid_t pid, std::string_view holds) {
+    absl::StatusOr<std::string> comm =
+        ReadFileToString(absl::StrCat("/proc/", pid, "/comm"));
+    return absl::StrCat(
+        "\n  PID ", pid, " (",
+        absl::StripTrailingAsciiWhitespace(comm.ok() ? *comm : "?"),
+        "): ", holds, "\n");
+  };
+  absl::btree_map<Hold, pid_t> &pids = left.holder_pids;
+  std::vector<::testing::Matcher<const std::string &>> holders = {
+      HasSubstr(line(syscalls::getpid(), "an open file")),
+      HasSubstr(line(pids[Hold::kMapping], "a mapping")),
+      HasSubstr(line(pids[Hold::kWorkingDirectory], "its working directory")),
+      HasSubstr(line(pids[Hold::kRootDirectory], "its root directory")),
+      HasSubstr(line(pids[Hold::kMountNamespace], "its mount namespace")),
+      HasSubstr(line(pids[Hold::kFileAndWorkingDirectory],
+                     "an open file, its working directory")),
+      Not(HasSubstr(absl::StrCat("PID ", pids[Hold::kNothing], " "))),
+      // A program that has exited holds nothing, and is no read that failed.
+      Not(HasSubstr(absl::StrCat("PID ", pids[Hold::kExited], " "))),
+      Not(HasSubstr("Reads in /proc that failed")),
+  };
   MountSpec spec = {.source = src_, .mountpoint = "/mnt", .cache_db = ""};
   constexpr std::string_view kLives =
       "in /sys/fs/fuse/connections, is still there); first unmount every dcfs "
@@ -611,6 +778,9 @@ TEST_F(CrashedDaemonTest, AnOlderCacheIsNotReplacedWhileItsMountLives) {
     ASSERT_OK_AND_ASSIGN(std::string bytes, ReadFileToString(spec.cache_db));
     absl::StatusOr<std::unique_ptr<DcfsMount>> refused = DcfsMount::Start(spec);
     EXPECT_THAT(refused.status().ToString(), HasSubstr(refusal.says));
+    if (refusal.says == kLives) {
+      EXPECT_THAT(refused.status().ToString(), AllOfArray(holders));
+    }
     ASSERT_OK_AND_ASSIGN(std::string after, ReadFileToString(spec.cache_db));
     EXPECT_TRUE(after == bytes) << "the database changed";
     ASSERT_OK_AND_ASSIGN(std::string mountinfo, ReadMountinfo());
@@ -636,6 +806,7 @@ TEST_F(CrashedDaemonTest, AnOlderCacheIsNotReplacedWhileItsMountLives) {
   // FailedPrecondition: the dead mount's answer to the close (ENOTCONN).
   ASSERT_THAT(left.reader.Close(),
               StatusIs(absl::StatusCode::kFailedPrecondition));
+  left.holders.End();
   goes_cold("/cache/older-7.db", "");
 }
 
