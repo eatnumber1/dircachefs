@@ -191,8 +191,11 @@ The dirty table says what a row needs, a later value covering the earlier:
   now, by the cache's own names. A file created in D and renamed to E is
   `changed`, so neither directory's `fsync` clears it alone; a hard link makes
   its file `changed` too.
-- An object the cache has no name for (its directory was recovered) waits
-  until no directory is dirty.
+- An object the cache has no name for (its directory was recovered, or its
+  name could not be read again) waits until no directory is dirty, and needs
+  its own `fsync`, a created one too: dcfs cannot say which directory's
+  brings it. The rule is applied at the sync, not at the recovery, since a
+  name can become unknown without one.
 - The object whose row went, and it alone, leaves the set of rows known to be
   durable. The others stay in it, or each later change would pay an `fsync` of
   the cache.

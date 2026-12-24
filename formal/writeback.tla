@@ -582,11 +582,16 @@ DoubtsWritten == FS # "ext4"
 Recovered(need) ==
     CASE need = "created" -> "changed"
       [] need = "written" /\ DoubtsWritten -> "failed" [] OTHER -> need
+\* A created row that an orderly stop carried into the crashed run stays
+\* (dcfs_steps.tla, CarriedAcross), though the run changed the directory that
+\* holds the object and the start forgets its names: `carried`, which any
+\* created row may be here.
 Starts ==
+  \E carried \in {FALSE} \cup (IF db.need = "created" THEN {TRUE} ELSE {}) :
     /\ at = "down" /\ at' = "idle"
     /\ LET r == [db EXCEPT !.known = @ \ db.rows,
-                           !.need = IF "F" \in db.rows THEN Recovered(@)
-                                    ELSE @]
+                           !.need = IF "F" \in db.rows /\ ~carried
+                                    THEN Recovered(@) ELSE @]
        IN IF db.hold
           THEN Commit([r EXCEPT !.known = @ \ {"F"}, !.rows = @ \cup {"F"},
                                 !.need = More(@, Recovered("written")),
@@ -868,6 +873,10 @@ Holders == names \cap db.known
 \* known_bugs/writeback_name_not_durable overrides it.
 NameDurable == IF Holders # {} THEN Holders \cap db.rows = {}
                ELSE {"D", "E"} \cap db.rows = {}
+\* Whether the cache knows that directory d holds F. A created row that no
+\* directory is known to hold needs F's own fsync, as a changed one does.
+\* known_bugs/writeback_holder_unknown overrides it.
+KnownToHold(d) == d \in Holders
 \* No other object's step covers F's row but a commit of the whole
 \* transaction and, of a new F not changed since, the fsync of the directory
 \* that holds it now (BornWithName).
@@ -883,8 +892,8 @@ FileCovered ==
     \/ ~WaitsForCommit /\ "fsync F" \in op.done /\ (NameDurable \/ CommitCovers)
     \/ CommitCovers /\ (~Written(db) \/ "write F" \in op.done \/ "F" \in pend)
     \/ /\ FsyncEach /\ db.need = "created"
-       /\ \/ "fsync D" \in op.done /\ "D" \in Holders
-          \/ "fsync E" \in op.done /\ "E" \in Holders
+       /\ \/ "fsync D" \in op.done /\ KnownToHold("D")
+          \/ "fsync E" \in op.done /\ KnownToHold("E")
 Covered ==
     {r \in {"D"} : CoversD} \cup {r \in {"E"} : CoversE}
     \cup {r \in {"F"} : FileCovered}

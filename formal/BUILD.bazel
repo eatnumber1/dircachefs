@@ -2341,6 +2341,7 @@ tlc_test(
         ("old_proof", "old_proof"),
         ("signal_before", "signal_before"),
         ("signal_before", "signal_before_ext4"),
+        ("holder_unknown", "holder_unknown"),
         ("one_start_sync", "one_start_sync"),
         ("range_error_dropped", "range_error_dropped"),
         ("statvfs_signal", "statvfs_signal"),

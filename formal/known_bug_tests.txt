@@ -254,6 +254,7 @@ unmapped: writeback_dir_covers_file
 unmapped: writeback_dir_covers_unsyncable
 unmapped: writeback_failed_forgotten
 unmapped: writeback_failed_in_memory
+unmapped: writeback_holder_unknown
 unmapped: writeback_lazytime_no_fsync
 unmapped: writeback_name_not_durable
 unmapped: writeback_name_without_object
