@@ -1,0 +1,94 @@
+--- a/lib/Module/KModule.cpp
++++ b/lib/Module/KModule.cpp
+@@ -186,5 +186,5 @@
+     klee_error("Could not link KLEE files %s", error.c_str());
+ 
+-  targetData = std::unique_ptr<llvm::DataLayout>(new DataLayout(module.get()));
++  targetData = std::unique_ptr<llvm::DataLayout>(new DataLayout(module->getDataLayout()));
+ 
+   // Check if we linked anything
+--- a/lib/Module/Instrument.cpp
++++ b/lib/Module/Instrument.cpp
+@@ -83,5 +83,5 @@
+     OvershiftCheckPass().runOnModule(*module);
+ 
+-  llvm::DataLayout targetData(module);
++  llvm::DataLayout targetData(module->getDataLayout());
+   IntrinsicCleanerPass(targetData).runOnModule(*module);
+ }
+--- a/lib/Module/Optimize.cpp
++++ b/lib/Module/Optimize.cpp
+@@ -120,5 +120,5 @@
+   }
+ 
+-  DataLayout targetData(&M);
++  DataLayout targetData(M.getDataLayout());
+   IntrinsicCleanerPass(targetData).runOnModule(M);
+ 
+--- a/lib/Module/RaiseAsm.cpp
++++ b/lib/Module/RaiseAsm.cpp
+@@ -38,5 +38,5 @@
+ Function *RaiseAsmPass::getIntrinsic(llvm::Module &M, unsigned IID, Type **Tys,
+                                      unsigned NumTys) {
+-  return Intrinsic::getDeclaration(&M, (llvm::Intrinsic::ID) IID,
++  return Intrinsic::getOrInsertDeclaration(&M, (llvm::Intrinsic::ID) IID,
+                                    llvm::ArrayRef<llvm::Type*>(Tys, NumTys));
+ }
+@@ -58,6 +58,6 @@
+     return false;
+ 
+-  if (TLI->ExpandInlineAsm(ci))
+-    return true;
++  // LLVM 22 removed TargetLowering::ExpandInlineAsm: no inline assembly is
++  // expanded here; what is left reaches the executor, which refuses a call to it.
+ 
+   if ((triple.getArch() == llvm::Triple::x86 ||
+@@ -82,5 +82,5 @@
+ 
+   // Use target triple from the module if possible.
+-  std::string TargetTriple = M.getTargetTriple();
++  std::string TargetTriple = M.getTargetTriple().str();
+   if (TargetTriple.empty())
+     TargetTriple = llvm::sys::getDefaultTargetTriple();
+@@ -93,6 +93,6 @@
+   } else {
+ #if LLVM_VERSION_CODE >= LLVM_VERSION(16, 0)
+-    TM = Target->createTargetMachine(TargetTriple, "", "", TargetOptions(),
+-                                     std::nullopt);
++    TM = Target->createTargetMachine(llvm::Triple(TargetTriple), "", "",
++                                     TargetOptions(), std::nullopt);
+ #else
+     TM = Target->createTargetMachine(TargetTriple, "", "", TargetOptions(),
+--- a/lib/Core/Executor.cpp
++++ b/lib/Core/Executor.cpp
+@@ -5004,5 +5004,5 @@
+   std::string allocationSiteName(allocSite->getName().str());
+   if (const GlobalObject *GO = dyn_cast<GlobalObject>(allocSite)) {
+-    alignment = GO->getAlignment();
++    if (const GlobalVariable *GVar = dyn_cast<GlobalVariable>(GO)) alignment = GVar->getAlignment(); else if (const Function *Fn = dyn_cast<Function>(GO)) alignment = Fn->getAlign() ? Fn->getAlign()->value() : 0;
+     if (const GlobalVariable *globalVar = dyn_cast<GlobalVariable>(GO)) {
+       // All GlobalVariables's have pointer type
+--- a/lib/Solver/SolverCmdLine.cpp
++++ b/lib/Solver/SolverCmdLine.cpp
+@@ -115,10 +115,10 @@
+ void KCommandLine::KeepOnlyCategories(
+     std::set<llvm::cl::OptionCategory *> const &categories) {
+-  StringMap<cl::Option *> &map = cl::getRegisteredOptions();
++  auto &map = cl::getRegisteredOptions();
+ 
+   for (auto &elem : map) {
+-    if (elem.first() == "version" || elem.first() == "color" ||
+-        elem.first() == "help"    || elem.first() == "help-list")
++    if (elem.first == "version" || elem.first == "color" ||
++        elem.first == "help"    || elem.first == "help-list")
+       continue;
+ 
+     bool keep = false;
+--- a/tools/klee/main.cpp
++++ b/tools/klee/main.cpp
+@@ -1346,4 +1346,4 @@
+   llvm::Module *mainModule = M.get();
+ 
+-  const std::string &module_triple = mainModule->getTargetTriple();
++  const std::string module_triple = mainModule->getTargetTriple().str();
+   std::string host_triple = llvm::sys::getDefaultTargetTriple();

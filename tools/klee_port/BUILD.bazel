@@ -1,0 +1,240 @@
+# EXPERIMENT (klee-llvm22): KLEE 3.3's libraries by hand, as CMake builds them
+# (lib/*/CMakeLists.txt), against @llvm-project 22.1.8 through the wrappers
+# below. No solver in the first stage, no zlib, no uClibc, no POSIX runtime,
+# no kleaver. See docs/plan/notes/klee-llvm22-port-2026-12-24.md.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//third_party/llvm:overlay.bzl", "llvm_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "klee_src.BUILD",
+    "llvm22.patch",
+])
+
+[
+    llvm_library(
+        name = name,
+        dep = "@llvm-project//llvm:" + target,
+    )
+    for name, target in {
+        "analysis": "Analysis",
+        "bitreader": "BitReader",
+        "bitwriter": "BitWriter",
+        "codegen": "CodeGen",
+        "core": "Core",
+        "executionengine": "ExecutionEngine",
+        "instcombine": "InstCombine",
+        "ipo": "IPO",
+        "irreader": "IRReader",
+        "linker": "Linker",
+        "mcjit": "MCJIT",
+        "object": "Object",
+        "passes": "Passes",
+        "scalar": "Scalar",
+        "support": "Support",
+        "transformutils": "TransformUtils",
+        "x86": "X86CodeGen",
+        "x86asmparser": "X86AsmParser",
+    }.items()
+]
+
+_SRC = "external/+http_archive+klee_src"
+
+_COPTS = [
+    "-std=c++17",
+    "-w",
+    "-ferror-limit=0",
+    "-I" + _SRC + "/include",
+    "-Iexternal/+http_archive+z3_src/src/api",
+    "-D__STDC_LIMIT_MACROS",
+    "-D__STDC_CONSTANT_MACROS",
+    "-D_GNU_SOURCE",
+]
+
+genrule(
+    name = "config_h",
+    outs = ["gen/klee/Config/config.h"],
+    cmd = """cat > $@ <<'EOT'
+#ifndef KLEE_CONFIG_H
+#define KLEE_CONFIG_H
+#define ENABLE_Z3 1
+#define HAVE_MALLINFO2 1
+#define HAVE_SYSSTATFS_H 1
+#define LLVM_VERSION_MAJOR 22
+#define LLVM_VERSION_MINOR 1
+#define PACKAGE_NAME "KLEE"
+#define PACKAGE_STRING "KLEE 3.3"
+#define PACKAGE_VERSION "3.3"
+#define PACKAGE_BUGREPORT "klee-dev@imperial.ac.uk"
+#define PACKAGE_TARNAME "klee"
+#define PACKAGE_URL "https://klee-se.org"
+#define RUNTIME_CONFIGURATION "Release"
+#define KLEE_UCLIBC_BCA_NAME "klee-uclibc.bca"
+#define KLEE_DIR "/nonexistent"
+#define KLEE_INSTALL_BIN_DIR "/nonexistent/bin"
+#define KLEE_INSTALL_RUNTIME_DIR "/nonexistent/lib/klee"
+#endif
+EOT""",
+)
+
+genrule(
+    name = "compile_time_info_h",
+    outs = ["gen/klee/Config/CompileTimeInfo.h"],
+    cmd = """cat > $@ <<'EOT'
+#ifndef KLEE_COMPILETIMEINFO_H
+#define KLEE_COMPILETIMEINFO_H
+#define KLEE_BUILD_MODE "Release (Asserts: FALSE)"
+#define KLEE_BUILD_REVISION "v3.3"
+#endif
+EOT""",
+)
+
+# klee/Config/Version.h is in the source tree and includes the config.h above.
+cc_library(
+    name = "headers",
+    hdrs = [
+        ":compile_time_info_h",
+        ":config_h",
+        "@klee_src//:include",
+        "@z3_src//:all",
+    ],
+    copts = _COPTS,
+    includes = ["gen"],
+    deps = [":core", ":support", "@sqlite//:sqlite3"],
+)
+
+[
+    cc_library(
+        name = name,
+        srcs = ["@klee_src//:lib_" + dir],
+        copts = _COPTS,
+        deps = [":headers"] + deps,
+    )
+    for name, dir, deps in [
+        ("kleeBasic", "Basic", []),
+        ("kleeSupport", "Support", []),
+        ("kleaverExpr", "Expr", [":kleeSupport", ":kleeBasic"]),
+        ("kleaverSolver", "Solver", [":kleaverExpr", ":kleeSupport", ":kleeBasic"]),
+        ("kleeModule", "Module", [
+            ":kleeSupport",
+            ":analysis",
+            ":bitreader",
+            ":bitwriter",
+            ":codegen",
+            ":instcombine",
+            ":ipo",
+            ":irreader",
+            ":linker",
+            ":object",
+            ":passes",
+            ":scalar",
+            ":transformutils",
+        ]),
+        ("kleeCore", "Core", [
+            ":kleaverExpr",
+            ":kleaverSolver",
+            ":kleeBasic",
+            ":kleeModule",
+            ":kleeSupport",
+            ":executionengine",
+            ":mcjit",
+            ":x86",
+        ]),
+    ]
+]
+
+load("@rules_foreign_cc//foreign_cc:defs.bzl", "cmake")
+
+# Z3's C API headers (src/api), for compiling KLEE's Z3Builder and Z3Solver.
+filegroup(
+    name = "z3_api_headers",
+    srcs = ["@z3_src//:all"],
+)
+
+cmake(
+    name = "z3_static",
+    cache_entries = {
+        "BUILTIN_ATOMIC": "ON",
+        "Z3_BUILD_LIBZ3_SHARED": "OFF",
+        "Z3_BUILD_EXECUTABLE": "OFF",
+        "Z3_BUILD_TEST_EXECUTABLES": "OFF",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O2 -DNDEBUG -nostdinc++ -isystem $$EXT_BUILD_ROOT$$/external/+llvm_distribution+dcfs_llvm/include/c++/v1 -isystem $$EXT_BUILD_ROOT$$/external/+llvm_distribution+dcfs_llvm/include/x86_64-unknown-linux-gnu/c++/v1",
+    },
+    generate_args = ["-G Ninja"],
+    lib_source = "@z3_src//:all",
+    out_static_libs = ["libz3.a"],
+)
+
+cc_library(
+    name = "klee_main",
+    srcs = ["@klee_src//:tools_klee"],
+    copts = _COPTS,
+    deps = [
+        ":headers",
+        ":kleaverExpr",
+        ":kleaverSolver",
+        ":kleeBasic",
+        ":kleeCore",
+        ":kleeModule",
+        ":kleeSupport",
+        ":x86asmparser",
+        ":z3_static",
+    ],
+)
+
+cc_binary(
+    name = "klee",
+    deps = [":klee_main"],
+)
+
+# KLEE's runtime libraries as the CMake build makes them (runtime/CMakeLists.txt):
+# each C file to bitcode with -O2 -DNDEBUG (the "Release" build), then llvm-ar.
+_RT_FLAGS = "-O2 -DNDEBUG -D_FORTIFY_SOURCE=0 -Xclang -disable-O0-optnone -Iexternal/+http_archive+klee_src/include"
+
+_RT = {
+    "Intrinsic": ["dso_handle.c", "klee_choose.c", "klee_div_zero_check.c", "klee_int.c", "klee_is_replay.c", "klee_overshift_check.c", "klee_range.c"],
+    "Freestanding": ["fortify-fs.c", "memcmp_bcmp.c", "memcpy.c", "memmove.c", "memset.c"],
+}
+
+[
+    genrule(
+        name = "rt_%s_%s" % (lib.lower(), src[:-2]),
+        srcs = [
+            "@klee_src//:runtime/%s/%s" % (lib, src),
+            "@klee_src//:include",
+        ],
+        outs = ["rt/%s_%s.bc" % (lib, src[:-2])],
+        cmd = "$(CC) -c -emit-llvm -std=gnu89 " + _RT_FLAGS + " $(location @klee_src//:runtime/%s/%s) -o $@" % (lib, src),
+        toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
+    )
+    for lib, srcs in _RT.items()
+    for src in srcs
+]
+
+[
+    genrule(
+        name = "rt_" + lib.lower(),
+        srcs = [":rt_%s_%s" % (lib.lower(), s[:-2]) for s in srcs] + ["@dcfs_llvm//:bin/llvm-ar", "@dcfs_llvm//:lib"],
+        outs = ["rt/libkleeRuntime%s64_Release.bca" % lib],
+        cmd = "$(location @dcfs_llvm//:bin/llvm-ar) rcs $@ " + " ".join(["$(location :rt_%s_%s)" % (lib.lower(), s[:-2]) for s in srcs]),
+    )
+    for lib, srcs in _RT.items()
+]
+
+genrule(
+    name = "toy_bc",
+    srcs = ["toy.c", "@klee_src//:include"],
+    outs = ["toy.bc"],
+    cmd = "$(CC) -c -emit-llvm -O0 -Xclang -disable-O0-optnone -Iexternal/+http_archive+klee_src/include $(location toy.c) -o $@",
+    toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
+)
+
+genrule(
+    name = "toy_klee",
+    srcs = [":toy_bc", ":rt_intrinsic", ":rt_freestanding"],
+    outs = ["toy_klee.log"],
+    cmd = "KLEE_RUNTIME_LIBRARY_PATH=$$(dirname $(location :rt_intrinsic)) $(location :klee) --output-dir=$(@D)/toy_out --exit-on-error-type=Assert $(location :toy_bc) > $@ 2>&1; echo exit=$$? >> $@; ls $(@D)/toy_out >> $@",
+    tools = [":klee"],
+)
