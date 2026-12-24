@@ -11,7 +11,9 @@
 // a scenario's answer is one line of text and dcfs's equals the backing's.
 // The comments name the checks of the shell script this replaced.
 #include <fcntl.h>
+#include <linux/magic.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/types.h>
 
 #include <array>
@@ -25,6 +27,7 @@
 #include <vector>
 
 #include "absl/base/no_destructor.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -42,7 +45,9 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/kernel_facts_nfs.h"
 
 namespace dcfs {
 namespace {
@@ -274,12 +279,11 @@ absl::StatusOr<std::string> RemovedLink(const std::string &path) {
   return link.ok() ? "link=ok" : absl::StrCat("link=", ErrText(link));
 }
 
-absl::StatusOr<std::string> TmpfileLink(
-    const std::string &dir,
-    // chosen: rw-r--r--, as the other files these tests make.
-    constexpr mode_t kTmpfileMode = 0644;
+// chosen: rw-r--r--, as the other files these tests make.
+constexpr mode_t kTmpfileMode = 0644;
 
-    const std::string &name) {
+absl::StatusOr<std::string> TmpfileLink(const std::string &dir,
+                                        const std::string &name) {
   absl::StatusOr<FileDescriptor> made =
       syscalls::open(dir, O_TMPFILE | O_RDWR, kTmpfileMode);
   // A backing that refuses O_TMPFILE (NFS does) answers so, and dcfs answers
@@ -322,6 +326,7 @@ struct References {
 struct SuiteState {
   std::string src;
   References ref;
+  std::string counters;
   std::unique_ptr<DcfsMount> mount;
 };
 
@@ -338,6 +343,7 @@ std::string Src(std::string_view name) {
 absl::Status MeasureReferences() {
   References &ref = Suite().ref;
   RETURN_IF_ERROR(Mkdir(Suite().src));
+  RETURN_IF_ERROR(WriteFile(Src("silly_read"), "data\n"));
 
   RETURN_IF_ERROR(Mkdir(Src("ref_cwd")));
   ASSIGN_OR_RETURN(ref.working_directory,
@@ -375,6 +381,8 @@ class RemovedTest : public ::testing::Test {
  protected:
   static void SetUpTestSuite() {
     Suite().src = absl::StrCat(TestTmp(), "/src");
+    Suite().counters = absl::StrCat(TestTmp(), "/removed_counters");
+    ASSERT_THAT(CountInto(Suite().counters), IsOk());
     ASSERT_THAT(MeasureReferences(), IsOk());
     ASSERT_OK_AND_ASSIGN(Suite().mount,
                          DcfsMount::Start({.source = Suite().src,
@@ -557,6 +565,65 @@ TEST_F(RemovedTest, TheKernelNeverForgetsMoreLookupsThanDcfsCounted) {
               StatusIs(absl::StatusCode::kNotFound));
   ASSERT_OK_AND_ASSIGN(std::string log, Suite().mount->Log());
   EXPECT_THAT(log, Not(::testing::HasSubstr("lookups of nodeid")));
+}
+
+// F1628, red until dcfs holds nothing of a file it removes: on an NFS backing
+// a file the daemon still has open when it unlinks it is not removed but
+// renamed to .nfsXXXX (a silly rename), and the REMOVE follows when the last
+// descriptor is closed, so the directory is not empty at once and the name is
+// not gone from the server. The client counts its silly renames
+// (kernel_facts_nfs.h), and one made while dcfs unlinks a file closed
+// through dcfs, whose RELEASE the daemon has ended, is dcfs's own descriptor
+// (HoldUntilForget: a mapping may still store after the close). The count of
+// the mount must not move. Only an NFS backing has the count: on another
+// the cases skip.
+bool BackingIsNfs() {
+  absl::StatusOr<struct statfs> fs = syscalls::statfs(Suite().src);
+  return fs.ok() && static_cast<uint32_t>(fs->f_type) == NFS_SUPER_MAGIC;
+}
+
+void ExpectNoSillyRenameBy(
+    std::string_view name,
+    absl::FunctionRef<absl::Status(const std::string &)> make) {
+  if (!BackingIsNfs()) {
+    GTEST_SKIP() << "only the NFS client counts silly renames";
+  }
+  std::string mount_point = TestTmp();
+  ASSERT_OK_AND_ASSIGN(pid_t pid, Suite().mount->Running());
+  ASSERT_THAT(make(Mnt(name)), IsOk());
+  ASSERT_THAT(WaitForReleases({.counters = Suite().counters,
+                               .mount = std::string(kMnt),
+                               .pid = pid}),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t before, SillyRenames(mount_point));
+  ASSERT_THAT(syscalls::unlink(Mnt(name)), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t after, SillyRenames(mount_point));
+  EXPECT_EQ(after - before, 0u)
+      << name << ": dcfs unlinked a closed file it held a descriptor of";
+}
+
+TEST_F(RemovedTest, AWrittenClosedFileIsUnlinkedWithNoSillyRename) {
+  ExpectNoSillyRenameBy("silly_written", [](const std::string &path) {
+    return WriteFile(path, "data\n");
+  });
+}
+
+TEST_F(RemovedTest, ACreatedClosedFileIsUnlinkedWithNoSillyRename) {
+  ExpectNoSillyRenameBy("silly_created", [](const std::string &path) {
+    ASSIGN_OR_RETURN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_EXCL, 0644));
+    return absl::OkStatus();
+  });
+}
+
+TEST_F(RemovedTest, AReadClosedFileIsUnlinkedWithNoSillyRename) {
+  ExpectNoSillyRenameBy("silly_read", [](const std::string &path) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     BackingOpenat(DirFd::kCwd, path, O_RDONLY, 0));
+    char buf[kTextBufBytes];
+    return BackingPread(fd, buf, sizeof(buf), 0).status();
+  });
 }
 
 }  // namespace

@@ -110,6 +110,14 @@ NFS_SKIP_TRUSTED_XATTR = "the NFS mount answers EOPNOTSUPP to setting a trusted 
 # On an NFS backing, a check with no subject: why it is skipped.
 NFS_SKIP_EXCHANGE = "the NFS mount answers EINVAL to RENAME_EXCHANGE"
 
+# removed_test's three cases of the silly rename skip on a backing that is not
+# NFS: only the NFS client counts them.
+REMOVED_SILLY_SKIPS = {
+    "RemovedTest.AWrittenClosedFileIsUnlinkedWithNoSillyRename": "only the NFS client counts silly renames",
+    "RemovedTest.ACreatedClosedFileIsUnlinkedWithNoSillyRename": "only the NFS client counts silly renames",
+    "RemovedTest.AReadClosedFileIsUnlinkedWithNoSillyRename": "only the NFS client counts silly renames",
+}
+
 # On an NFS backing, a check with no subject: why it is skipped.
 NFS_SKIP_NOATIME = (
     "the NFS mount takes no noatime: its server stamps a read of a " +
@@ -1704,9 +1712,9 @@ cc_library(
         "//bedrock/testonly:process",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
-        "//bedrock:backing_syscalls",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -1715,7 +1723,6 @@ cc_library(
 cc_library(
     name = "nfs_backing_env",
     testonly = 1,
-        "@absl//absl/strings:str_format",
     srcs = ["guest/nfs_backing_env.cc"],
     alwayslink = True,
     visibility = ["//visibility:public"],
@@ -1723,6 +1730,7 @@ cc_library(
         ":guest",
         ":nfs_backing_lib",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@googletest//:gtest",
     ],
 )
@@ -1731,7 +1739,6 @@ cc_binary(
     name = "nfs_backing",
     testonly = 1,
     visibility = ["//visibility:public"],
-        "@absl//absl/status:statusor",
     srcs = ["guest/nfs_backing_main.cc"],
     features = select({
         ":asan_build": [],
@@ -1745,10 +1752,12 @@ cc_binary(
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
+        "@absl//absl/base:nullability",
         "@absl//absl/flags:parse",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -12262,7 +12271,10 @@ cc_library(
     srcs = ["guest/removed_test.cc"],
     alwayslink = True,
     deps = [
+        ":daemon_costs",
         ":guest",
+        ":kernel_facts_nfs_stack",
+        "@absl//absl/functional:function_ref",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:backing_syscalls",
@@ -12284,12 +12296,14 @@ cc_library(
     name = "removed_test_" + suffix,
     size = "small" if fstype == "ext4" else "medium",
     srcs = [],
+    # testutil: waithandles waits on the daemon's counters file.
+    data = ["//tools:testutil"],
     dcfs = True,
     tags = fs_tags,
     disks = [fs_disk(("vdb", fstype, "320M"), journal)],
     expected_skips = {
         "RemovedTest.ALinkedClosedTmpfileAnswersAsTheBackingDoes": NFS_SKIP_O_TMPFILE,
-    } if fstype == "nfs" else {},
+    } if fstype == "nfs" else REMOVED_SILLY_SKIPS,
     deps = [
         ":removed_test_lib",
         "@googletest//:gtest_main",
@@ -12309,6 +12323,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [fs_disk(("vdb", "ext4", "320M"), False)],
     env = {"DCFS_FORCE_TCG": "1"},
+    expected_skips = REMOVED_SILLY_SKIPS,
     deps = [
         ":removed_test_lib",
         ":tcg_boot_lib",
