@@ -57,10 +57,16 @@ enum class TrustedNamesListedTo {
 enum class SyncScheme {
   // An fsync of each object: all that fsync(2) promises.
   kEachObject,
-  // The same on xfs, whose directory fsync returns 0 once the filesystem is
-  // shut down (fs/xfs/xfs_file.c:xfs_dir_fsync, Linux v6.18), so it is asked
-  // after each (CheckStillRunning).
-  kEachObjectOnXfs,
+  // xfs: the same, and after each the filesystem is asked whether it has shut
+  // down (CheckStillRunning): a directory's fsync then returns 0 all the same
+  // (fs/xfs/xfs_file.c:xfs_dir_fsync, Linux v6.18).
+  kEachObjectAndAsk,
+  // btrfs: one commit of the whole filesystem (BTRFS_IOC_START_SYNC and
+  // _WAIT_SYNC), and an fsync of each written file, whose size may join a
+  // transaction only after its data is written; then START_SYNC again, which
+  // alone tells whether the filesystem had failed (fs/btrfs/transaction.c,
+  // Linux v6.12, v6.18, v7.3-rc7).
+  kOneCommit,
 };
 
 struct BackingFilesystem {
@@ -200,6 +206,17 @@ absl::StatusOr<BtrfsIdentity> GetBtrfsIdentity(const FileDescriptor &fd);
 // (kernel_facts_btrfs_subvol_test's
 // ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume).
 absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd);
+
+// SyncScheme::kOneCommit's two calls. StartFilesystemCommit starts a commit of
+// the running transaction, if there is one, and returns the transaction that
+// WaitFilesystemCommit is to wait for (BTRFS_IOC_START_SYNC,
+// BTRFS_IOC_WAIT_SYNC). It fails once the filesystem has, for good
+// (fs/btrfs/transaction.c:start_transaction, Linux v6.18), but for a commit
+// that fails while it looks for it: only the 0 of one begun later says that all
+// before it succeeded.
+absl::StatusOr<uint64_t> StartFilesystemCommit(const FileDescriptor &fd);
+absl::Status WaitFilesystemCommit(const FileDescriptor &fd,
+                                  uint64_t transaction);
 
 }  // namespace dcfs
 

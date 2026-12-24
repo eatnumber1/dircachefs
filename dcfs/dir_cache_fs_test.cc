@@ -504,6 +504,24 @@ FsIoctlProbe &FsIoctl() {
   return *probe;
 }
 
+// While enabled, BTRFS_IOC_START_SYNC and BTRFS_IOC_WAIT_SYNC succeed, as they
+// do on btrfs, but the `fail_at`-th of the two, counted from 1 (0: none),
+// which fails as one does over a btrfs that has failed.
+struct FakeBtrfsSync {
+  bool enabled = false;
+  int fail_at = 0;
+  int calls = 0;
+  bool Answers(uint64_t request) const {
+    return enabled &&
+           (request == BTRFS_IOC_START_SYNC || request == BTRFS_IOC_WAIT_SYNC);
+  }
+  int Call() { return ++calls == fail_at ? EROFS : 0; }
+};
+FakeBtrfsSync &BtrfsSync() {
+  static FakeBtrfsSync fake;
+  return fake;
+}
+
 // Records in `probe` the argument `arg` of a call it answers: its first
 // `in_size` bytes, or that it is null, whose bytes are not read.
 void RecordArgument(FsIoctlProbe &probe, const void *arg) {
@@ -512,6 +530,31 @@ void RecordArgument(FsIoctlProbe &probe, const void *arg) {
   if (arg != nullptr) {
     probe.in.assign(static_cast<const char *>(arg), probe.in_size);
   }
+}
+
+// What `probe`, if it asks for `request`, has recorded of the call and answers:
+// 0 or its errno, or nothing, and the kernel answers.
+std::optional<int> ProbeAnswer(FsIoctlProbe &probe, int fd, uint64_t request,
+                               void *absl_nullable arg) {
+  // Its low 32 bits: the kernel takes the command as an unsigned int.
+  if (!probe.enabled || static_cast<uint32_t>(request) != probe.cmd) {
+    return std::nullopt;
+  }
+  ++probe.calls;
+  probe.fsuid = syscalls::fsuid();
+  absl::StatusOr<syscalls::CapabilitySets> sets = syscalls::capget();
+  probe.cap_sys_admin = sets.ok() && sets->effective.Has(CAP_SYS_ADMIN);
+  probe.cap_sys_resource = sets.ok() && sets->effective.Has(CAP_SYS_RESOURCE);
+  BorrowedFd borrowed(fd);
+  absl::StatusOr<struct stat> st = BackingFstat(borrowed.get());
+  probe.object = {};
+  if (st.ok()) probe.object = *st;
+  RecordArgument(probe, arg);
+  if (probe.answer.has_value()) {
+    absl::c_copy(*probe.answer, static_cast<char *>(arg));
+  }
+  if (probe.err != 0 || probe.answer.has_value()) return probe.err;
+  return std::nullopt;
 }
 
 // Inode numbers every statx reports differently while set: a backing inode
@@ -794,29 +837,16 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
             "ioctl"){dcfs::WrapperScope::kSuite, ""};
     calls.Fired();
   };
-  // Its low 32 bits: the kernel takes the command as an unsigned int.
-  if (dcfs::FsIoctlProbe &probe = dcfs::FsIoctl();
-      probe.enabled && static_cast<uint32_t>(request) == probe.cmd) {
+  // What a fake answers, if one does: 0 or an errno.
+  std::optional<int> answer =
+      dcfs::BtrfsSync().Answers(request)
+          ? std::optional<int>(dcfs::BtrfsSync().Call())
+          : dcfs::ProbeAnswer(dcfs::FsIoctl(), fd, request, arg);
+  if (answer.has_value()) {
     fired();
-    ++probe.calls;
-    probe.fsuid = dcfs::syscalls::fsuid();
-    absl::StatusOr<dcfs::syscalls::CapabilitySets> sets =
-        dcfs::syscalls::capget();
-    probe.cap_sys_admin = sets.ok() && sets->effective.Has(CAP_SYS_ADMIN);
-    probe.cap_sys_resource = sets.ok() && sets->effective.Has(CAP_SYS_RESOURCE);
-    dcfs::BorrowedFd borrowed(fd);
-    absl::StatusOr<struct stat> st = dcfs::BackingFstat(borrowed.get());
-    probe.object = {};
-    if (st.ok()) probe.object = *st;
-    dcfs::RecordArgument(probe, arg);
-    if (probe.answer.has_value()) {
-      absl::c_copy(*probe.answer, static_cast<char *>(arg));
-    }
-    if (probe.err != 0) {
-      errno = probe.err;
-      return -1;
-    }
-    if (probe.answer.has_value()) return 0;
+    if (*answer == 0) return 0;
+    errno = *answer;
+    return -1;
   }
   dcfs::FakePassthrough &fake = dcfs::Passthrough();
   if (!fake.enabled || (request != FUSE_DEV_IOC_BACKING_OPEN &&
@@ -1267,38 +1297,32 @@ absl::Status WrapSetgroups(std::span<const gid_t> groups) {
 
 namespace {
 
-// Whether every fgetxattr fails with EIO, as a shut down xfs's does.
-bool &FgetxattrFails() {
+// Whether every BackingWriteOut fails with EIO: the file's data could not be
+// written, and this call was the one told.
+bool &WriteOutFails() {
   static bool fails = false;
   return fails;
 }
 
 }  // namespace
 
-// dcfs::BackingFgetxattr, mangled (as BUILD.bazel's FGETXATTR).
-absl::StatusOr<size_t>
-RealFgetxattr(const FileDescriptor &, std::string_view, void *absl_nullable, size_t) asm(
-    "__real__ZN4dcfs16BackingFgetxattrERKNS_14FileDescriptorENSt3_"
-    "_117basic_string_viewIcNS3_11char_traitsIcEEEEPvm");
+// dcfs::BackingWriteOut, mangled (as BUILD.bazel's WRITE_OUT).
+absl::Status RealWriteOut(const FileDescriptor &) asm(
+    "__real__ZN4dcfs15BackingWriteOutERKNS_14FileDescriptorE");
 // External linkage is the point, as WrapSetgroups's.
 // NOLINTBEGIN(misc-use-internal-linkage)
-absl::StatusOr<size_t>
-WrapFgetxattr(const FileDescriptor &, std::string_view, void *absl_nullable, size_t) asm(
-    "__wrap__ZN4dcfs16BackingFgetxattrERKNS_14FileDescriptorENSt3_"
-    "_117basic_string_viewIcNS3_11char_traitsIcEEEEPvm");
+absl::Status WrapWriteOut(const FileDescriptor &) asm(
+    "__wrap__ZN4dcfs15BackingWriteOutERKNS_14FileDescriptorE");
 // NOLINTEND(misc-use-internal-linkage)
-absl::StatusOr<size_t> WrapFgetxattr(const FileDescriptor &fd,
-                                     std::string_view name,
-                                     void *absl_nullable value, size_t size) {
-  if (!FgetxattrFails()) return RealFgetxattr(fd, name, value, size);
+absl::Status WrapWriteOut(const FileDescriptor &fd) {
+  if (!WriteOutFails()) return RealWriteOut(fd);
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
-          "__dcfs_wrapper_calls__ZN4dcfs16BackingFgetxattrERKNS_"
-          "14FileDescriptorENSt3__117"
-          "basic_string_viewIcNS3_11char_traitsIcEEEEPvm"){WrapperScope::kSuite,
-                                                           ""};
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs15BackingWriteOutERKNS_14FileDescriptorE"){
+          WrapperScope::kSuite, ""};
   calls.Fired();
-  return ErrnoToStatus(EIO, "fgetxattr");
+  return ErrnoToStatus(EIO, "sync_file_range");
 }
 
 // Only FailedRestoreTest makes the setfsuid and setfsgid wrappers inject.
@@ -30241,15 +30265,14 @@ TEST_F(SyncPointTest, AStopBetweenTwoFsyncsLeavesTheOtherRows) {
 // (known_bugs/writeback_signal_before).
 TEST_F(SyncPointTest, XfsIsAskedWhetherItStoppedAfterEachFsync) {
   Start();
-  ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectOnXfs;
+  ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
   MadeDir("d");
   std::vector<InodeId> before = Dirty();
-  DuringSyncOf stops(kRootInode, [] { FgetxattrFails() = true; });
+  DuringSyncOf stops(kRootInode, [] { StatxFailure() = EIO; });
   observers_->Add(&stops);
   EXPECT_THAT(GetErrnoFromStatus(PointOfAll().Step(ctx_).status()),
               IsOkAndHolds(EIO));
   observers_->Remove(&stops);
-  FgetxattrFails() = false;
   EXPECT_EQ(Dirty(), before);
   SyncAll();
   EXPECT_THAT(Dirty(), IsEmpty());
@@ -30288,6 +30311,167 @@ TEST_F(SyncPointTest, AClockThatIsSetClearsNothingUnsynced) {
       EXPECT_THAT(Dirty(), ElementsAre(f));
     }
   }
+}
+
+// Row F3061: btrfs's sync point (SyncScheme::kOneCommit; formal/
+// writeback.tla), over ext4, its two ioctls faked: which calls, in which order,
+// and which rows go when. What btrfs makes durable is its own guest's.
+class BtrfsSyncPointTest : public SyncPointTest {
+ protected:
+  // The calls that make things durable, in order.
+  class SyncCalls : public ProtocolEvents {
+   public:
+    void BackingCall(Context & /*ctx*/, std::string_view what,
+                     absl::SourceLocation /*site*/) override {
+      if (what == "sync_file_range" || what == "BTRFS_IOC_START_SYNC" ||
+          what == "BTRFS_IOC_WAIT_SYNC" || what == "fsync" ||
+          what == "syncfs") {
+        names.emplace_back(what);
+      }
+    }
+    std::vector<std::string> names;
+  };
+  void StartOnBtrfs() {
+    Start();
+    ctx_.filesystem.sync_scheme = SyncScheme::kOneCommit;
+    BtrfsSync() = {.enabled = true};
+    observers_->Add(&calls_);
+    Watch();
+  }
+  void TearDown() override {
+    observers_->Remove(&calls_);
+    BtrfsSync() = {};
+    WriteOutFails() = false;
+    SyncPointTest::TearDown();
+  }
+  std::vector<std::string> TakeCalls() {
+    return std::exchange(calls_.names, {});
+  }
+  // The point up to its commit, the commit included.
+  void StepToTheCommit(SyncPoint &point) {
+    while (!absl::c_linear_search(calls_.names, "BTRFS_IOC_WAIT_SYNC")) {
+      ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+    }
+  }
+  // A file written since the last point, by the name `name`.
+  InodeId Written(std::string_view name) {
+    InodeId id = Look(name);
+    OpenAndRelease(id, O_WRONLY);
+    return id;
+  }
+
+ private:
+  SyncCalls calls_;
+};
+
+// Whatever has changed, one commit; an fsync of a written file alone, after the
+// commit, since its size may have joined no transaction before; and START_SYNC
+// again. No fsync of the rest, a changed file's among them. An object that
+// cannot be fsynced is covered here.
+TEST_F(BtrfsSyncPointTest, OneCommitAndAnFsyncOfEachWrittenFile) {
+  MakeOldFile();
+  MakeOldFileAt(Path("g"));
+  MakeOldFileAt(Path("open"));
+  StartOnBtrfs();
+  InodeId f = Written("f");
+  ASSERT_EQ(Chmod(Look("g"), 0600).error, 0);
+  MadeDir("d");
+  ASSERT_EQ(Send(FUSE_SYMLINK, static_cast<uint64_t>(kRootInode),
+                 NameBody("link") + NameBody("target"))
+                .error,
+            0);
+  ASSERT_EQ(Rename(kRootInode, "link", kRootInode, "renamed").error, 0);
+  InodeId being_written = Look("open");
+  auto [open, fh] = Open(being_written, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  TakeCalls();
+  SyncAll();
+  EXPECT_THAT(
+      TakeCalls(),
+      ElementsAre("sync_file_range", "BTRFS_IOC_START_SYNC",
+                  "BTRFS_IOC_WAIT_SYNC", "fsync", "BTRFS_IOC_START_SYNC"));
+  EXPECT_THAT(TakeSynced(), ElementsAre(f));
+  EXPECT_THAT(Dirty(), ElementsAre(being_written));
+  ASSERT_EQ(Release(being_written, fh).error, 0);
+}
+
+// Requests are served between the commit and the last call. What changes then
+// is in no commit that has ended, and keeps its row
+// (known_bugs/writeback_changed_since_commit).
+TEST_F(BtrfsSyncPointTest, AChangeSinceTheCommitKeepsItsRow) {
+  MakeOldFile();
+  StartOnBtrfs();
+  InodeId f = Written("f");
+  InodeId d = MadeDir("d");
+  InodeId e = MadeDir("e");
+  SyncPoint point = PointOfAll();
+  StepToTheCommit(point);
+  ASSERT_EQ(Rename(kRootInode, "f", d, "f").error, 0);
+  InodeId later = MadeDir("later");
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(Dirty(), UnorderedElementsAre(kRootInode, f, d, later));
+  EXPECT_THAT(NeedsOf(e), IsOkAndHolds(std::nullopt));
+}
+
+// No row goes unless the last START_SYNC answers 0, and it begins once every
+// other call has: an fsync's 0 (known_bugs/writeback_fsync_trusted), and
+// START_SYNC's and WAIT_SYNC's own over a commit that fails under them
+// (known_bugs/writeback_one_start_sync), say nothing.
+TEST_F(BtrfsSyncPointTest, NoRowGoesOverAFailedCallOfThePoint) {
+  MakeOldFile();
+  StartOnBtrfs();
+  Written("f");
+  MadeDir("d");
+  std::vector<InodeId> before = Dirty();
+  constexpr int kCalls = 3;
+  for (int call = 1; call <= kCalls; ++call) {
+    SCOPED_TRACE(call);
+    BtrfsSync() = {.enabled = true, .fail_at = call};
+    EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EROFS));
+    EXPECT_EQ(Dirty(), before);
+  }
+  BtrfsSync() = {.enabled = true};
+  SyncAll();
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// sync_file_range uses up the file's error, so the fsync after it would answer
+// 0 (known_bugs/writeback_range_error_dropped).
+TEST_F(BtrfsSyncPointTest, AFileWhoseDataIsNotWrittenIsMarked) {
+  MakeOldFile();
+  StartOnBtrfs();
+  InodeId f = Written("f");
+  MadeDir("d");
+  WriteOutFails() = true;
+  EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EIO));
+  WriteOutFails() = false;
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
+  EXPECT_THAT(Dirty(), ElementsAre(f));
+}
+
+// A written file whose own fsync fails keeps its row; the others go.
+TEST_F(BtrfsSyncPointTest, AWrittenFileGoesOnlyWithItsOwnFsync) {
+  StartOnBtrfs();
+  MakeOldFile();
+  InodeId f = WrittenFileThatFails();
+  MadeDir("d");
+  EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EIO));
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
+  EXPECT_THAT(Dirty(), ElementsAre(f));
+}
+
+// A program's own sync, one syncfs, is trusted on the same terms.
+TEST_F(BtrfsSyncPointTest, AProgramsSyncEndsWithAStartSyncToo) {
+  StartOnBtrfs();
+  MadeDir("d");
+  std::vector<InodeId> before = Dirty();
+  BtrfsSync().fail_at = 1;
+  EXPECT_THAT(GetErrnoFromStatus(SyncBacking(ctx_)), IsOkAndHolds(EROFS));
+  EXPECT_EQ(Dirty(), before);
+  EXPECT_THAT(TakeCalls(), ElementsAre("syncfs", "BTRFS_IOC_START_SYNC"));
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(Dirty(), IsEmpty());
 }
 
 }  // namespace

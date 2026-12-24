@@ -77,8 +77,8 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
 |---|---|---|---|
 | generic: any other filesystem, and ext4 without a journal | `fsync` of each due directory and of each due file (russ, 2026-12-23: "For syncing, I think we can still do fsync"); a warning at the start that a failure the filesystem does not report cannot be seen | when both succeed | unknown |
 | ext4 | for each written file, `sync_file_range` with both waits; then one `fsync` of the root directory, a full journal commit that covers every change so far | when dcfs's next change that must start a journal handle succeeds (create, mkdir, link, unlink, rename, setxattr, a truncate that changes the size): an aborted journal refuses those | none at 1, 100 and 10,000 files, new or only chmodded, their inodes in memory or not (measured on 6.18); `syncfs` sends 1 empty flush there. See the two limits below |
-| xfs | as generic, then `getxattr` as the shutdown signal | when both succeed | none for a directory or the `getxattr`; one empty flush for a file: 10,000 files, new or only chmodded, are 10,000 flushes, 0 reads, 0 sectors, 0 FUA (measured on 6.18), and 316 reads once their inodes have left memory |
-| btrfs | `fsync` of each written file, then `BTRFS_IOC_START_SYNC`, `BTRFS_IOC_WAIT_SYNC` and `BTRFS_IOC_START_SYNC` again; a file that only changed gets no `fsync` | every row once the last `START_SYNC` has returned 0; see below why one is not enough | none, after the kernel's own writeback too (measured on 6.18); dropped inodes are read |
+| xfs | as generic, then `statx` of the root as the shutdown signal | when both succeed | none for a directory or the `statx`; one empty flush for a file: 10,000 files, new or only chmodded, are 10,000 flushes, 0 reads, 0 sectors, 0 FUA (measured on 6.18), and 316 reads once their inodes have left memory |
+| btrfs | `sync_file_range` of each written file; `BTRFS_IOC_START_SYNC` and `BTRFS_IOC_WAIT_SYNC`, one commit; `fsync` of each written file; `BTRFS_IOC_START_SYNC` again; a file that only changed gets no `fsync` | every row that nothing has changed since the commit, once the last `START_SYNC` has returned 0; see below why one is not enough | none, after the kernel's own writeback too (measured on 6.18); dropped inodes are read |
 
 - A row stands for metadata only: names, and a file's size, blocks, times,
   owner, mode and xattrs. dcfs caches no contents, so clearing a row says
@@ -106,7 +106,16 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
   `file_fdatawait_range`), so an `fsync` after it returns 0.
 - On btrfs `sync_file_range` is not enough: a file's writeback ends before its
   new size joins a transaction (`end_bbio_data_write` only queues that work,
-  `fs/btrfs/extent_io.c`, v6.18). Its `fsync` waits for it.
+  `fs/btrfs/extent_io.c`, v6.18). Its `fsync` waits for it. After the commit
+  the `fsync` costs nothing if the commit had the size: `btrfs_sync_file`
+  collects the file's ordered extents before it waits for its pages, and logs
+  nothing if there is none and the file's last transaction is committed
+  (`skip_inode_logging`; an ordered extent still pending forbids that;
+  `fs/btrfs/file.c`, the same in v6.12, v6.18 and v7.3-rc7). Only the cost
+  rests on this. The other order, the `fsync`s first, is right too and costs a
+  log write and a flush for each file.
+- Requests are served between the commit and the last `START_SYNC`. An object
+  that changes then keeps its row, for the next point.
 - On a `lazytime` mount, times that change alone stay in memory, and neither
   `sync_file_range` nor another object's `fsync` writes them. There a written
   file, and an access-time row, needs the file's own `fsync` (one flush on ext4
@@ -116,6 +125,15 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
   the schemes sound (row F3025).
 - The signal of a failed filesystem is read after the `fsync`, never before:
   the failure can come in between.
+- xfs's signal is a `statx` of the root: `EIO` once it has shut down
+  (`fs/xfs/xfs_iops.c:xfs_vn_getattr`, v6.12, v6.18, v7.3-rc7). It reads the
+  inode in memory alone, where a `getxattr` may read an attribute block, and
+  needs no capability. A limitation: xfs sets the log's flag before the mount's,
+  and `statx` tests the mount's (`fs/xfs/xfs_log.c:xlog_force_shutdown`). A
+  point whose `fsync` and `statx` both fall between those two statements, on a
+  disk whose log write has just failed, clears a row that is not durable
+  (`formal/limitations/writeback_flags_apart.cfg`). Not mended: only a `syncfs`
+  would tell, which writes other programs' files.
 - How "none" was measured on ext4 and btrfs: one mount a cell with `commit=1`
   kept through the counted window, so that no remount could sync first; three
   identical runs a cell (Main, row F2014).

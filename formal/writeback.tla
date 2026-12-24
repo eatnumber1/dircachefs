@@ -102,7 +102,7 @@
 (*   "syncfs"  the code: one syncfs;                                       *)
 (*   "fsyncs"  the plan before 2026-12-23: an fsync of each object with a  *)
 (*             row, and `Signal`, when the point asks the filesystem for   *)
-(*             its failure (24.8: ext4's test write, xfs's getxattr);      *)
+(*             its failure (24.8: ext4's test write, xfs's statx);         *)
 (*   "new"     the plan (docs/plan/notes/sync-timer-design-2026-12-23.md,  *)
 (*             step 2).                                                    *)
 (*     generic: an fsync of each object with a row (russ, 2026-12-23: "For *)
@@ -122,13 +122,17 @@
 (*     covered by another object's fsync: xfs_dir_fsync forces the log to  *)
 (*     that directory's last change only, and a file's size is logged at   *)
 (*     its writeback, whenever that is.                                    *)
-(*     btrfs: an fsync of each written file, one at a time; then           *)
-(*     START_SYNC, WAIT_SYNC and START_SYNC again. An fsync may answer 0   *)
-(*     over a failed filesystem, so the file's row only waits (`pend`),    *)
-(*     and every row goes when the last START_SYNC has answered 0: a       *)
-(*     failure is for good, so it says there was none before it began.     *)
-(*     What fails after that test, in the last one's own race too, takes   *)
-(*     away nothing the point claims (ClearedMeansSynced).                 *)
+(*     btrfs: each written file's data waited for (sync_file_range);       *)
+(*     START_SYNC and WAIT_SYNC, one commit; an fsync of each written      *)
+(*     file, which finds nothing left to log unless its size came late or  *)
+(*     it was written since; START_SYNC again. Requests are served between *)
+(*     any two. The commit covers every row there is then (`pend`), names  *)
+(*     and all, and a change since takes its row out again. An fsync may   *)
+(*     answer 0 over a failed filesystem, so the rows go only when the     *)
+(*     last START_SYNC has answered 0: a failure is for good, so it says   *)
+(*     there was none before it began. What fails after that test, in the  *)
+(*     last one's own race too, takes away nothing the point claims        *)
+(*     (ClearedMeansSynced).                                               *)
 (* A point may keep F's row and take no step for it: `c` in CallsFor. With *)
 (* Asked a program may ask for a sync too, which is one syncfs on every    *)
 (* filesystem.                                                             *)
@@ -231,7 +235,7 @@ VARIABLES
     left,     \* the point's objects still to come, a set of calls for each:
               \* requests are served between two of them
     pend,     \* the rows a point has covered, their proof still to come
-              \* (ext4), or their point's last call (btrfs, F's); on generic
+              \* (ext4), or their point's last call (btrfs); on generic
               \* and xfs the directories that had no row at some moment of
               \* this point since F last changed (Tag); and Unrecorded
     flight,   \* the change of another object under way: "no", or whether
@@ -253,19 +257,21 @@ NoOp == [kind |-> "none", todo |-> {}, done |-> {}, bad |-> FALSE,
 FsyncEach == \/ FS \in {"generic", "xfs"} /\ Scheme = "new"
              \/ Scheme = "fsyncs"
 
-\* On btrfs a file's row waits for its point's last call (`pend`), and no
-\* change of dcfs's proves anything.
+\* On btrfs a row waits for its point's last call (`pend`), and no change of
+\* dcfs's proves anything.
 WaitsForCommit == Scheme = "new" /\ FS = "btrfs"
 
 \* In `pend`: directory d had no row at some moment of this point, and F has
 \* not changed since, so the name d has of it is durable whatever came into d
 \* later. (dcfs: d's row is younger than the point, and the guards show no
-\* change of F since it began.) known_bugs/writeback_moved_in_point keeps
-\* them over a change of F.
+\* change of F since it began.)
 Tag(d) == IF d = "D" THEN "D synced" ELSE "E synced"
-Tags == {"D synced", "E synced"}
+\* ... and, on btrfs, F was fsynced since the commit, which `pend` has it for.
+Tags == {"D synced", "E synced", "F synced"}
 TagsFor(rows) == IF FsyncEach THEN {Tag(d) : d \in {"D", "E"} \ rows} ELSE {}
-ChangeEndsTags == TRUE
+\* What a change ends: known_bugs/writeback_moved_in_point (generic) and
+\* writeback_changed_since_commit (btrfs) override it.
+ChangeEndsCover == TRUE
 \* A failed fsync of F whose mark the cache's database refused: the daemon
 \* remembers it, and its stop is no orderly one.
 \* known_bugs/writeback_failure_unrecorded forgets it.
@@ -282,12 +288,20 @@ Rank(n) == CHOOSE i \in 1..4 : Needs[i] = n
 More(a, b) == IF Rank(a) < Rank(b) THEN b ELSE a
 Written(d) == Rank(d.need) >= 3
 
+\* xfs has two flags. A log write that fails sets the log's first and then the
+\* mount's (fs/xfs/xfs_log.c:xlog_force_shutdown, v6.18); between the two, a
+\* few statements, an fsync may return 0 over it and the mount's flag, which
+\* the signal reads, says nothing. limitations/writeback_flags_apart.cfg puts
+\* a moment between them.
+XfsFlagsApart == FALSE
+
 TypeOK ==
     /\ st \in [Items -> {"clean", "trans", "wrote", "dirty"}]
     /\ names \subseteq {"D", "E"} /\ names # {}
     /\ ab \in {"ok", "silent", "latched", "shut"}
     /\ ab = "shut" => FS = "btrfs"
-    /\ ab = "silent" => FS \in {"ext4", "generic"}
+    /\ ab = "silent" =>
+          FS \in {"ext4", "generic"} \cup (IF XfsFlagsApart THEN {"xfs"} ELSE {})
     /\ {born, told, ferr} \subseteq BOOLEAN
     /\ lost \in {"no", "lost", "evicted"}
     /\ unseen \in {"no", "writer", "map", "dead", "gone"}
@@ -381,7 +395,9 @@ KCommit ==
 \* Whether a generic filesystem that has failed tells every later sync
 \* call. limitations/writeback_generic_untold.cfg turns it off.
 FailureTold == TRUE
-Failed == IF FS = "ext4" \/ (FS = "generic" /\ ~FailureTold) THEN "silent"
+Failed == IF \/ FS = "ext4" \/ (FS = "generic" /\ ~FailureTold)
+             \/ (FS = "xfs" /\ XfsFlagsApart)
+          THEN "silent"
           ELSE "latched"
 KCommitFails ==
     /\ CommitCanFail /\ ab = "ok" /\ InTrans # {}
@@ -398,7 +414,7 @@ KShutdown ==
 
 \* Some program's change starts a journal handle on the aborted journal.
 KNotices ==
-    /\ ab = "silent" /\ FS = "ext4" /\ Journal /\ ab' = "latched"
+    /\ ab = "silent" /\ FS \in {"ext4", "xfs"} /\ Journal /\ ab' = "latched"
     /\ Kernel /\ NoIO /\ UNCHANGED <<st, names, born, told, lost, ferr, seen>>
 
 \* Another program's syncfs, or its fsync of F, is told of the failure in
@@ -496,8 +512,9 @@ NeedOf(k) == CASE k = "open" \/ UnseenMark -> "written"
 
 \* What change k leaves of `pend`.
 PendAfter(k) ==
-    (pend \ RowsOf(k))
-        \ (IF "F" \in RowsOf(k) /\ ChangeEndsTags THEN Tags ELSE {})
+    IF ChangeEndsCover
+    THEN pend \ (RowsOf(k) \cup IF "F" \in RowsOf(k) THEN Tags ELSE {})
+    ELSE pend
 
 \* Phase 1: the rows dirty and the records unknown, durably. An open for
 \* writing also takes F's hold (its held_inodes row).
@@ -726,10 +743,6 @@ Clearable ==
 \* for F or keeps its row (dcfs_sync.tla, FsyncChoices). In any order here;
 \* the directories first is what lets one point clear a new file too.
 Of(row, call) == IF row \in Clearable THEN {{call}} ELSE {}
-\* What a file's own sync is on btrfs; MC_writeback_btrfs_range.cfg writes
-\* its data first, through the same descriptor.
-FileSteps == {"fsync F"}
-RangeFirst == {"write F", "fsync F"}
 CallsFor(c) ==
     LET file == IF c /\ Openable THEN Of("F", "fsync F") ELSE {}
         first == IF c /\ Written(db) /\ WrittenStep = "write F"
@@ -743,12 +756,17 @@ CallsFor(c) ==
                            /\ "F" \in Clearable
                       THEN {"fsync F"} ELSE {})}
          [] FS = "btrfs" ->
-              {first \cup {"start commit"}}
-              \cup (IF Written(db) /\ WrittenStep = "fsync F" /\ file # {}
-                     THEN {FileSteps} ELSE {})
+              {{"start commit"}}
+              \cup (IF Signal = "none" THEN {} ELSE {{"signal"}})
+              \cup (IF Written(db) /\ file # {}
+                     THEN {{"write F"}, {WrittenStep}} ELSE {})
+\* (btrfs's is an object of its own, but after a syncfs.)
 SignalSteps(calls) ==
-    IF Signal = "none" \/ (WaitsForCommit /\ "fsync F" \in calls) THEN {}
+    IF Signal = "none" \/ (WaitsForCommit /\ calls # {"syncfs"}) THEN {}
     ELSE {"signal"}
+\* btrfs's order.
+Turn(calls) == CASE calls = {"write F"} -> 1 [] calls = {"start commit"} -> 2
+                 [] calls = {"fsync F"} -> 3 [] OTHER -> 4
 
 Settled == \A i \in Items : st[i] = "clean"
 \* A row still to be proved needs no other point (`pend`), unless it is not
@@ -764,12 +782,11 @@ SyncBegin ==
 \* The next object, unless what drove the call has gone meanwhile.
 Driven(calls) == /\ "fsync D" \in calls => "D" \in Clearable
                  /\ "fsync E" \in calls => "E" \in Clearable
-                 /\ calls = {"fsync F"} => "F" \in Clearable
+                 /\ calls \in {{"fsync F"}, {"write F"}} => "F" \in Clearable
 SyncNext ==
     /\ at = "idle" /\ left # {} /\ (PointWhen = "settled" => Settled)
     /\ \E calls \in left :
-         \* btrfs's commit after the files' fsyncs.
-         /\ "start commit" \in calls => left = {calls}
+         /\ WaitsForCommit => \A other \in left : Turn(calls) <= Turn(other)
          /\ left' = left \ {calls}
          /\ IF Driven(calls)
             THEN /\ at' = "sync"
@@ -807,7 +824,7 @@ Says(s) ==
                         /\ s = "syncfs" => told /\ st["S"] # "dirty"
                         /\ s \in {"fsync F", "write F"} => st["S"] # "dirty"
                         /\ s # "signal"
-      [] FS = "xfs" -> s \in {"fsync D", "fsync E"}
+      [] FS = "xfs" -> s \in {"fsync D", "fsync E"} \/ ab = "silent"
       [] FS = "btrfs" -> \/ s \in {"fsync D", "fsync E", "fsync F", "join commit"}
                          \/ s = "signal" /\ SignalIsStatvfs /\ ab = "shut"
                          \/ /\ s \in {"start commit", "wait commit"}
@@ -978,7 +995,7 @@ SyncfsLeavesWritten == MarksFailed /\ Scheme # "syncfs"
 FileCovered ==
     \/ "syncfs" \in op.done /\ (~Written(db) \/ ~SyncfsLeavesWritten)
     \/ ~WaitsForCommit /\ "fsync F" \in op.done /\ (NameDurable \/ CommitCovers)
-    \/ CommitCovers /\ (~Written(db) \/ "write F" \in op.done \/ "F" \in pend)
+    \/ CommitCovers /\ (~Written(db) \/ "write F" \in op.done)
     \/ /\ FsyncEach /\ db.need = "created"
        /\ \/ "fsync D" \in op.done /\ KnownToHold("D")
           \/ "fsync E" \in op.done /\ KnownToHold("E")
@@ -988,13 +1005,28 @@ Covered ==
 \* ext4: a success of the root's fsync is no proof yet.
 \* known_bugs/writeback_clears_at_fsync overrides it.
 NeedsProof == Scheme = "new" /\ FS = "ext4"
+\* btrfs: the rows go when the last START_SYNC has answered 0 (with no signal,
+\* at the point's end): those that the commit covered and nothing has changed
+\* since, a written file's once its own fsync has returned 0 as well.
+\* known_bugs/writeback_fsync_trusted overrides it.
+FsyncClears == FALSE
+CommitClears ==
+    LET covered == IF CommitCovers THEN pend \cup Clearable ELSE pend
+        last == "signal" \in op.done \/ (Signal = "none" /\ left = {})
+        synced == \/ ~Written(db) \/ WrittenStep # "fsync F"
+                  \/ "F synced" \in pend \/ "fsync F" \in op.done
+    IN IF "syncfs" \in op.done THEN Covered
+       ELSE IF last THEN {r \in covered \cap db.rows : r = "F" => synced}
+       ELSE IF FsyncClears /\ "fsync F" \in op.done THEN pend \cap {"F"} ELSE {}
 \* ClearDirty, at normal durability; nothing if the signal says the
 \* filesystem has failed. With NeedsProof the rows only wait for it, and a
 \* change under way began too early to be it.
 Clear ==
     /\ at = "sync" /\ op.todo = {} /\ op' = NoOp
     /\ at' = IF left = {} THEN "durable" ELSE "idle"
-    /\ LET all == IF op.bad THEN {} ELSE Covered \cap Clearable
+    /\ LET all == IF op.bad THEN {}
+                  ELSE Clearable \cap (IF WaitsForCommit THEN CommitClears
+                                       ELSE Covered)
            gone == IF NeedsProof THEN {} ELSE all
            d == Without(db, gone)
            \* A file that may be stored to with no row yet too: its row, once
@@ -1004,9 +1036,9 @@ Clear ==
                        \/ d.hold /\ HeldMarked
            p == CASE NeedsProof -> pend \cup all
                   [] WaitsForCommit ->
-                       IF left = {} THEN pend \cap {Unrecorded}
-                       ELSE IF "fsync F" \in op.done /\ ~op.fbad
-                       THEN pend \cup ({"F"} \cap Clearable) ELSE pend
+                       (IF CommitCovers THEN pend \cup (Clearable \ gone)
+                        ELSE IF "fsync F" \in op.done /\ "F" \in pend
+                        THEN pend \cup {"F synced"} ELSE pend) \ gone
                   [] OTHER -> pend \cup TagsFor(d.rows)
        IN IF marks THEN Marks(d) /\ pend' = PendMarked(p)
           ELSE Commit(d, FALSE) /\ pend' = p
@@ -1016,7 +1048,7 @@ Clear ==
 \* The cache's durable point.
 Durable ==
     /\ at = "durable" /\ at' = "idle" /\ dbOpts' = {db}
-    /\ pend' = pend \ Tags
+    /\ pend' = pend \ (Tags \cup IF WaitsForCommit THEN Rows ELSE {})
     /\ Note(seen.k, "point")
     /\ UNCHANGED <<backing, unseen, db, op, left, flight, inmem, chg, diskVars>>
 \* The new objects whose directory has been fsynced since they were made go

@@ -152,6 +152,11 @@ absl::Status BackingFsync(const FileDescriptor &fd);
 absl::Status BackingFdatasync(const FileDescriptor &fd);
 // syncfs(2): writes back and flushes the whole filesystem `fd` is on.
 absl::Status BackingSyncfs(const FileDescriptor &fd);
+absl::Status BackingSyncFileRange(const FileDescriptor &fd, int64_t offset,
+                                  int64_t nbytes, unsigned int flags);
+// The same of the whole file, waiting before and after: its data is written, or
+// fails to be.
+absl::Status BackingWriteOut(const FileDescriptor &fd);
 absl::Status BackingFallocate(const FileDescriptor &fd, int mode, off_t offset,
                               off_t len);
 absl::StatusOr<size_t> BackingPread(const FileDescriptor &fd, void *buf,

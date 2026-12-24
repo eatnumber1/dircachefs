@@ -5,7 +5,6 @@
 #include <fcntl.h>
 #include <linux/aio_abi.h>
 #include <linux/mman.h>
-#include <linux/mount.h>
 #include <sys/epoll.h>
 #include <sys/klog.h>
 #include <sys/mman.h>
@@ -88,39 +87,6 @@ absl::Status Cachestat(const FileDescriptor &fd,
     return ErrnoToStatus(errno, "cachestat");
   }
   return absl::OkStatus();
-}
-
-absl::Status SyncFileRange(const FileDescriptor &fd, int64_t offset,
-                           int64_t nbytes, unsigned int flags) {
-  if (::sync_file_range(DescriptorNumber(fd), offset, nbytes, flags) == -1) {
-    return ErrnoToStatus(errno, "sync_file_range");
-  }
-  return absl::OkStatus();
-}
-
-// sync_file_range(2)'s flags (man sync_file_range(2); fs/sync.c).
-constexpr unsigned kWaitBefore = 1;
-constexpr unsigned kWrite = 2;
-constexpr unsigned kWaitAfter = 4;
-
-absl::Status SyncFileRangeAll(const FileDescriptor &fd) {
-  return SyncFileRange(fd, 0, 0, kWaitBefore | kWrite | kWaitAfter);
-}
-
-absl::StatusOr<uint32_t> StatmountSuperblockFlags(uint64_t mnt_id) {
-  struct mnt_id_req request = {.size = MNT_ID_REQ_SIZE_VER0,
-                               .mnt_ns_fd = 0,
-                               .mnt_id = mnt_id,
-                               .param = STATMOUNT_SB_BASIC,
-                               .mnt_ns_id = 0};
-  struct statmount result = {};
-  if (::syscall(SYS_statmount, &request, &result, sizeof(result), 0) == -1) {
-    return ErrnoToStatus(errno, "statmount");
-  }
-  if ((result.mask & STATMOUNT_SB_BASIC) == 0) {
-    return absl::InternalError("statmount gave no STATMOUNT_SB_BASIC");
-  }
-  return result.sb_flags;
 }
 
 absl::Status MadviseDontFork(void *address, size_t length) {

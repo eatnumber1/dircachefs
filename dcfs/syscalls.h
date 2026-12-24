@@ -585,6 +585,19 @@ absl::Status fsync(const FileDescriptor &fd);
 absl::Status fdatasync(const FileDescriptor &fd);
 // syncfs(2): writes back and flushes the whole filesystem `fd` is on.
 absl::Status syncfs(const FileDescriptor &fd);
+// sync_file_range(2) of `nbytes` bytes (0: to the end) from `offset` of `fd`'s
+// file, with `flags` (SYNC_FILE_RANGE_WAIT_BEFORE | _WRITE | _WAIT_AFTER):
+// writes and waits for the pages, and makes no metadata durable and sends no
+// flush (man sync_file_range(2); fs/sync.c:ksys_sync_file_range, Linux
+// v7.3-rc7).
+absl::Status sync_file_range(const FileDescriptor &fd, int64_t offset,
+                             int64_t nbytes, unsigned int flags);
+// statmount(2) of the mount whose unique id is `mnt_id` (statx's
+// STATX_MNT_ID_UNIQUE), asking for STATMOUNT_SB_BASIC: the superblock flags it
+// shows, `sb_flags` (SB_RDONLY, SB_SYNCHRONOUS, SB_DIRSYNC, SB_LAZYTIME, as
+// MS_* values; fs/namespace.c:statmount_sb_basic, Linux v6.18). An error if the
+// kernel did not fill them.
+absl::StatusOr<uint32_t> statmount_sb_flags(uint64_t mnt_id);
 absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,
                        off_t len);
 absl::StatusOr<size_t> pread(const FileDescriptor &fd, void *buf, size_t count,

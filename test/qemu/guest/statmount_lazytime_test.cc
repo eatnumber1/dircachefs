@@ -22,7 +22,6 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -58,7 +57,7 @@ absl::StatusOr<bool> ShowsLazytime(const std::string &options) {
     if (!id.ok()) {
       shown = id.status();
     } else {
-      absl::StatusOr<uint32_t> flags = StatmountSuperblockFlags(*id);
+      absl::StatusOr<uint32_t> flags = syscalls::statmount_sb_flags(*id);
       shown = flags.ok() ? absl::StatusOr<bool>((*flags & MS_LAZYTIME) != 0)
                          : absl::StatusOr<bool>(flags.status());
     }

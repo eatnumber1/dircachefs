@@ -7,9 +7,12 @@
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
+#include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
 
 namespace dcfs {
@@ -17,10 +20,11 @@ namespace dcfs {
 // One sync point of the backing filesystem, done an object at a time (docs/
 // plan/notes/sync-timer-design-2026-12-23.md; formal/writeback.tla): the
 // session loop calls Step between two requests, and the point keeps no more of
-// an object across steps than its number. An fsync of each directory, which
-// covers the new objects it holds; then of each file. fsync(2) makes no name
-// durable, so an object is synced only once the directory that holds its name
-// has been. A row goes only once its fsync has returned 0.
+// an object across steps than its number. By default an fsync of each object,
+// the directories first: fsync(2) makes no name durable, so an object is synced
+// only once the directory that holds its name has been. A row goes only once
+// its fsync has returned 0. Or, of a filesystem that has one commit for all,
+// one commit (SyncScheme::kOneCommit).
 class SyncPoint {
  public:
   // Of the rows that are `old` enough.
@@ -38,10 +42,23 @@ class SyncPoint {
   const absl::Status &object_failure() const { return object_failure_; }
 
  private:
-  // The parts of a point, in order, each a walk of the dirty table: the
-  // directories changed since their create; the new objects those cover, and
-  // the new directories none does; the rest.
-  enum class Part { kStart, kChangedDirectories, kNewObjects, kOthers };
+  // The parts of a point, most of them a walk of the dirty table.
+  enum class Part {
+    kStart,
+    // An fsync of each object: the directories changed since their create; the
+    // new objects those cover, and the new directories none does; the rest.
+    kChangedDirectories,
+    kNewObjects,
+    kOthers,
+    // One commit: written files' data; the commit; the files' fsyncs; whether
+    // it all succeeded; the rows that nothing has changed since the commit.
+    kWriteOut,
+    kCommit,
+    kWrittenFiles,
+    kVerdict,
+    kCommitted,
+    kEnd,
+  };
   enum class Looked { kNothingLeft, kPassedOne, kSynced };
 
   // Whether there is more after this step's share.
@@ -52,7 +69,11 @@ class SyncPoint {
   absl::StatusOr<Looked> LookAt(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> LookAtDirectory(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> LookAtOther(Context &ctx, const DirtyRow &row);
-  Looked GoOn();
+  // One commit's.
+  absl::StatusOr<Looked> WriteOut(Context &ctx, const DirtyRow &row);
+  absl::StatusOr<Looked> SyncWritten(Context &ctx, const DirtyRow &row);
+  Part NextPart(SyncScheme scheme) const;
+  Looked GoOn(const Context &ctx);
   // `row` is done with, and the walk goes past it.
   Looked Pass(const DirtyRow &row);
 
@@ -67,34 +88,44 @@ class SyncPoint {
   absl::StatusOr<std::optional<DirtyRow>> TopDirty(Context &ctx,
                                                    const DirtyRow &directory);
   absl::StatusOr<InodeId> Above(Context &ctx, InodeId directory);
+  // Whether the commit covered `row`, nothing having changed it since.
+  bool Committed(const Context &ctx, const DirtyRow &row) const;
   // Whether every name that `id` has in directories whose oldest row is of
   // `dirty_since` (0: none has one) is durable.
   bool NameDurable(const Context &ctx, InodeId id, uint64_t dirty_since) const;
   absl::StatusOr<bool> FileNameDurable(Context &ctx, InodeId id) const;
 
+  // Runs `sync`, dcfs's call that may tell that `object`'s data was not
+  // written, on it: whether it succeeded. An error keeps the row, a written
+  // file's marked.
+  absl::StatusOr<bool> Try(
+      Context &ctx, const DirtyRow &object,
+      absl::FunctionRef<absl::Status(const FileDescriptor &)> sync);
   // One object's part: whether its row went.
   absl::StatusOr<bool> Sync(Context &ctx, const DirtyRow &object);
   absl::StatusOr<bool> FsyncAndClear(Context &ctx, const DirtyRow &object);
   // The point goes on past what failed for one object.
   void NoteFailure(InodeId id, absl::Status failed);
   // Clears the rows of `covered_`.
-  absl::Status ClearNewObjects(Context &ctx);
+  absl::Status ClearCoveredObjects(Context &ctx);
 
   DirtyBounds old_;
   Part part_ = Part::kStart;
   // The last row of the walk looked at.
   InodeId after_ = 0;
-  // As the point began. A directory whose row is younger had none then, or has
-  // been synced since: the names it had are durable, whatever has come into it
-  // after them. Nothing else is remembered of the directories synced.
+  // As the point began, or its commit (kCommit). A directory whose row is
+  // younger had none then, or has been synced since: the names it had are
+  // durable, whatever has come into it after them. Nothing else is remembered
+  // of the directories synced.
   ObjectSnapshot began_ = {};
-  // The directories tried in vain: not tried again for each object below them.
+  // What was tried in vain: a directory is not tried again for each object
+  // below it, and a written file's row does not go with the commit.
   absl::flat_hash_set<InodeId> failed_;
   // Whether a new object was seen, and a directory whose old change is not
   // durable.
   bool new_objects_ = false;
   bool directory_left_ = false;
-  // This step's: the new objects found covered, and whether it had to ask the
+  // This step's: the objects found durable, and whether it had to ask the
   // backing filesystem for a name.
   std::vector<InodeId> covered_;
   bool asked_backing_ = false;

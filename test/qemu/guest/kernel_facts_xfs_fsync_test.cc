@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What an xfs whose log write failed answers to the calls a sync step can
-// use as its signal (docs/plan/notes/fsync-without-spinups-2026-12-23.md, K8):
-// the failed write shuts the filesystem down before the log item of a change
-// is unpinned (fs/xfs/xfs_log.c:xlog_ioend_work, xlog_force_shutdown), so a
+// What an xfs whose log write failed answers to the calls a sync step can use
+// as its signal (docs/plan/notes/fsync-without-spinups-2026-12-23.md, K8): the
+// failed write shuts the filesystem down before the log item of a change is
+// unpinned (fs/xfs/xfs_log.c:xlog_ioend_work, xlog_force_shutdown), so a
 // directory's fsync, which only forces the log up to the directory's own last
 // change and does not look at the shutdown flag (fs/xfs/xfs_inode.c:
 // xfs_log_force_inode, fs/xfs/xfs_file.c:xfs_dir_fsync), returns 0, a file's
 // fsync fails (xfs_file_fsync tests xfs_is_shutdown), and a getxattr of a
 // cached inode fails with EIO before it looks the name up
-// (fs/xfs/libxfs/xfs_attr.c:xfs_attr_get). Citations are Linux v6.18.
+// (fs/xfs/libxfs/xfs_attr.c:xfs_attr_get), as does a statx, which needs no more
+// of the inode than is in memory (fs/xfs/xfs_iops.c:xfs_vn_getattr). Citations
+// are Linux v6.18.
 //
 // vdc is the test's own xfs, under a device-mapper device (FailingDiskTest).
 // The log write that fails is the one the first call after the change asks for
@@ -16,6 +18,7 @@
 // each scenario has its own first call, `trigger`.
 
 #include <fcntl.h>
+#include <linux/stat.h>
 
 #include <cstddef>
 #include <string>
@@ -56,8 +59,8 @@ class XfsLogFailureFactsTest : public FailingDiskTest {
   }
 
   // The answers after one change whose log write failed at `trigger`'s call:
-  // "trigger: X; fsync of the root: Y; getxattr: Z; fsync of a file: W". The
-  // change is the one `change` made (committed to the log only by the
+  // "trigger: X; fsync of the root: Y; getxattr: Z; statx: V; fsync of a file:
+  // W". The change is the one `change` made (committed to the log only by the
   // trigger), on a filesystem whose earlier state is all in the log.
   std::string AnswersAfterTheFailure(
       std::string_view name,
@@ -83,6 +86,9 @@ class XfsLogFailureFactsTest : public FailingDiskTest {
       EXPECT_EQ(
           Result(BackingFgetxattr(*root, kAbsentName, nullptr, 0).status()),
           "ENODATA");
+      EXPECT_EQ(
+          Result(BackingStatx(*root, "", AT_EMPTY_PATH, STATX_INO).status()),
+          "ok");
       EXPECT_THAT(change(mount_point_, *file), IsOk());
       EXPECT_THAT(FailWrites(), IsOk());
       absl::StrAppend(&answers, "trigger: ", Result(trigger(*root, *file)));
@@ -92,6 +98,9 @@ class XfsLogFailureFactsTest : public FailingDiskTest {
       absl::StrAppend(
           &answers, "; getxattr: ",
           Result(BackingFgetxattr(*root, kAbsentName, nullptr, 0).status()));
+      absl::StrAppend(
+          &answers, "; statx: ",
+          Result(BackingStatx(*root, "", AT_EMPTY_PATH, STATX_INO).status()));
       absl::StrAppend(&answers,
                       "; fsync of a file: ", Result(BackingFsync(*file)));
     }
@@ -124,9 +133,11 @@ absl::Status FsyncOfTheFile(const FileDescriptor &, const FileDescriptor &f) {
 
 // Whichever call forced the log, and failed with EIO itself: after it, a
 // directory's fsync returns 0, a getxattr of a name that does not exist on a
-// cached inode returns EIO (it was ENODATA before), and a file's fsync EIO.
+// cached inode returns EIO (it was ENODATA before), a statx of it too (it
+// succeeded before), and a file's fsync EIO.
 constexpr std::string_view kAfterTheFailure =
-    "trigger: EIO; fsync of the root: ok; getxattr: EIO; fsync of a file: EIO";
+    "trigger: EIO; fsync of the root: ok; getxattr: EIO; statx: EIO; "
+    "fsync of a file: EIO";
 
 TEST_F(XfsLogFailureFactsTest, ADirectoryFsyncAnswersZeroAfterASyncfsFailed) {
   EXPECT_EQ(AnswersAfterTheFailure("a", MakeADirectory, Syncfs),

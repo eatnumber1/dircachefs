@@ -2213,12 +2213,14 @@ cc_library(
     hdrs = ["sync_point.h"],
     deps = [
       ":backing",
+      ":backing_filesystem",
       ":context",
       ":metadata_cache",
       ":protocol_events",
       ":status",
       ":syscalls",
       "@absl//absl/container:flat_hash_set",
+      "@absl//absl/functional:function_ref",
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -2372,10 +2374,8 @@ SETFSGID = "_ZN4dcfs8syscalls8setfsgidEj"
 SETGROUPS = "_ZN4dcfs8syscalls9setgroupsENSt3__14spanIKjLm18446744073709551615EEE"
 # dcfs::BackingGetdents64(const FileDescriptor &, void *, size_t), mangled.
 GETDENTS64 = "_ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm"
-# dcfs::BackingFgetxattr(const FileDescriptor &, std::string_view, void *,
-# size_t), mangled with libc++.
-FGETXATTR = ("_ZN4dcfs16BackingFgetxattrERKNS_14FileDescriptorENSt3__117" +
-             "basic_string_viewIcNS3_11char_traitsIcEEEEPvm")
+# dcfs::BackingWriteOut(const FileDescriptor &), mangled.
+WRITE_OUT = "_ZN4dcfs15BackingWriteOutERKNS_14FileDescriptorE"
 
 DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=name_to_handle_at",
@@ -2405,7 +2405,7 @@ DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=" + SETFSUID,
     "-Wl,--wrap=" + SETFSGID,
     "-Wl,--wrap=" + GETDENTS64,
-    "-Wl,--wrap=" + FGETXATTR,
+    "-Wl,--wrap=" + WRITE_OUT,
 ] + [
     # Step 26.2: the backstop under the invariant checks' hooks (see
     # NoTransactionAt in dir_cache_fs_test.cc).
@@ -2472,7 +2472,7 @@ DIR_CACHE_FS_WRAPPER_COVER = [
     "DirCacheFSTest.AListingWhoseWalkFailsIsEioAndNotRecorded",
     "DirCacheFSTest.FsyncAndFsyncdirFlagsPickFdatasyncOrFsync",
     "DeadConnectionTest.AStartThatCannotWatchStillLooks",
-    "SyncPointTest.XfsIsAskedWhetherItStoppedAfterEachFsync",
+    "BtrfsSyncPointTest.AFileWhoseDataIsNotWrittenIsMarked",
 ]
 
 # Under ASan it peaks at 1041 MiB in use (MEM peak_used=1066008 KiB of

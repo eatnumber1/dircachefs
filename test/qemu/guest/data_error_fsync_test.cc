@@ -23,7 +23,6 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fsync_facts.h"
@@ -63,10 +62,11 @@ TEST_F(DataErrorFactsTest,
     auto step = [&](std::string_view what, const absl::Status &status) {
       steps.push_back(absl::StrCat(what, ": ", Result(status)));
     };
-    step("sync_file_range", SyncFileRange(file, 0, 0, kWriteAndWait));
+    step("sync_file_range", BackingSyncFileRange(file, 0, 0, kWriteAndWait));
     ASSERT_THAT(Works(), IsOk());
     step("fsync after it", BackingFsync(file));
-    step("sync_file_range again", SyncFileRange(file, 0, 0, kWriteAndWait));
+    step("sync_file_range again",
+         BackingSyncFileRange(file, 0, 0, kWriteAndWait));
     step("fsync again", BackingFsync(file));
   }
   ASSERT_THAT(Unmount(), IsOk());

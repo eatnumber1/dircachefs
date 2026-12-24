@@ -45,7 +45,6 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
-#include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/flight_reader.h"
@@ -1062,7 +1061,7 @@ absl::Status RangeFiles(const SyncCase &spec, const Workload &work) {
   for (const Handle &handle : work.files) {
     ASSIGN_OR_RETURN(auto fd,
                      BackingOpenByHandleAt(work.root, handle.Raw(), O_RDONLY));
-    RETURN_IF_ERROR(SyncFileRangeAll(fd));
+    RETURN_IF_ERROR(BackingWriteOut(fd));
   }
   return absl::OkStatus();
 }

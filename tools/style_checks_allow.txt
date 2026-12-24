@@ -846,7 +846,6 @@ dcfs/testonly/syscalls_extra.cc|Mremap|pointer_without_nullability|1
 dcfs/testonly/syscalls_extra.cc|RemapFilePages|pointer_without_nullability|1
 dcfs/testonly/syscalls_extra.cc|Rseq|pointer_without_nullability|1
 dcfs/testonly/syscalls_extra.cc|Recvmsg|status_without_builder|1
-dcfs/testonly/syscalls_extra.cc|StatmountSuperblockFlags|status_without_builder|1
 dcfs/testonly/syscalls_extra.cc|UnixAddress|status_without_builder|1
 dcfs/testonly/syscalls_extra.h|<file scope>|pointer_without_nullability|7
 dcfs/testonly/syscalls_extra_test.cc|SecondByteOf|pointer_without_nullability|2

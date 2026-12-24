@@ -213,6 +213,18 @@ absl::Status BackingSyncfs(const FileDescriptor &fd) {
   return syscalls::syncfs(fd);
 }
 
+absl::Status BackingSyncFileRange(const FileDescriptor &fd, int64_t offset,
+                                  int64_t nbytes, unsigned int flags) {
+  return syscalls::sync_file_range(fd, offset, nbytes, flags);
+}
+
+absl::Status BackingWriteOut(const FileDescriptor &fd) {
+  return BackingSyncFileRange(fd, 0, 0,
+                              SYNC_FILE_RANGE_WAIT_BEFORE |
+                                  SYNC_FILE_RANGE_WRITE |
+                                  SYNC_FILE_RANGE_WAIT_AFTER);
+}
+
 absl::Status BackingFallocate(const FileDescriptor &fd, int mode, off_t offset,
                               off_t len) {
   return syscalls::fallocate(fd, mode, offset, len);

@@ -6,7 +6,7 @@
 (*                                                                         *)
 (* Expected: ClearedMeansSynced is violated: a point fsyncs D and E, F     *)
 (* moves from D to E, and F's fsync clears its row with E's new name in    *)
-(* memory alone. (Put in by ChangeEndsTags <- Off.)                        *)
+(* memory alone. (Put in by ChangeEndsCover <- Off.)                       *)
 (***************************************************************************)
 EXTENDS writeback
 =============================================================================

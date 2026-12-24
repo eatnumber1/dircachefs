@@ -3862,6 +3862,11 @@ absl::Status NotGoneReadOnly(Context &ctx, const FileDescriptor &fd) {
   return absl::OkStatus();
 }
 
+absl::StatusOr<uint64_t> StartCommit(Context &ctx, const FileDescriptor &fd) {
+  BackingCall(ctx, "BTRFS_IOC_START_SYNC");
+  return StartFilesystemCommit(fd);
+}
+
 // After a sync point's syncfs succeeded on `fd`: whether that success means
 // what the sync point takes it to. Invariant: a dirty row goes only once a
 // syncfs has made its mutation durable, and two kinds of filesystem answer
@@ -3878,6 +3883,10 @@ absl::Status NotGoneReadOnly(Context &ctx, const FileDescriptor &fd) {
 absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
   RETURN_IF_ERROR(NotGoneReadOnly(ctx, fd));
   if (ctx.source_read_only_at_start) return absl::OkStatus();
+  // (The read-only flag shows no shutdown of such a one.)
+  if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommit) {
+    return StartCommit(ctx, fd).status();
+  }
   // The fsync only catches a stopped filesystem whose syncfs succeeded. Since
   // 150c174a6053 (v6.13-rc1) the syncfs of a stopped ext4 fails, and a stopped
   // xfs's from v5.17, so for them the fsync would only cost a backing
@@ -3904,17 +3913,17 @@ absl::Status SyncEveryBacking(Context &ctx) {
   return absl::OkStatus();
 }
 
-// A name that the root does not have: ENODATA, but EIO once the filesystem is
-// shut down (fs/xfs/libxfs/xfs_attr.c:xfs_attr_get, Linux v6.18;
-// kernel_facts_xfs_fsync_test).
-absl::Status XfsStillRuns(Context &ctx, const FileDescriptor &root) {
-  constexpr std::string_view kAbsent = "trusted.dcfs.absent";
-  BackingCall(ctx, "fgetxattr");
-  absl::Status asked = BackingFgetxattr(root, kAbsent, nullptr, 0).status();
-  if (asked.ok() || ErrnoOf(asked) == ENODATA) return absl::OkStatus();
+// A statx of the root, whose inode dcfs's descriptor keeps in memory, so with
+// no I/O: EIO once an xfs has shut down (fs/xfs/xfs_iops.c:xfs_vn_getattr,
+// Linux v6.12, v6.18, v7.3-rc7; kernel_facts_xfs_fsync_test).
+absl::Status RootAnswers(Context &ctx, const FileDescriptor &root) {
+  BackingCall(ctx, "statx");
+  absl::Status asked =
+      BackingStatx(root, "", AT_EMPTY_PATH, STATX_INO).status();
+  if (asked.ok() || ErrnoOf(asked) != EIO) return asked;
   return absl::StatusBuilder(std::move(asked))
-         << "the backing xfs has shut down, so a sync makes nothing durable; "
-            "keeping the dirty set";
+         << "the backing filesystem has shut down, so a sync makes nothing "
+            "durable; keeping the dirty set";
 }
 
 }  // namespace
@@ -3925,9 +3934,23 @@ absl::Status CheckStillRunning(Context &ctx) {
   switch (ctx.filesystem.sync_scheme) {
     case SyncScheme::kEachObject:
       return absl::OkStatus();
-    case SyncScheme::kEachObjectOnXfs:
-      return XfsStillRuns(ctx, *fd);
+    case SyncScheme::kEachObjectAndAsk:
+      return RootAnswers(ctx, *fd);
+    case SyncScheme::kOneCommit:
+      return absl::OkStatus();
   }
+}
+
+absl::Status CommitAll(Context &ctx) {
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
+  ASSIGN_OR_RETURN(uint64_t transaction, StartCommit(ctx, *fd));
+  BackingCall(ctx, "BTRFS_IOC_WAIT_SYNC");
+  return WaitFilesystemCommit(*fd, transaction);
+}
+
+absl::Status FilesystemHasNotFailed(Context &ctx) {
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
+  return StartCommit(ctx, *fd).status();
 }
 
 absl::Status SyncBacking(Context &ctx, SyncPointLog log) {

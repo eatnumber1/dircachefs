@@ -11,12 +11,15 @@
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/types/source_location.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
@@ -46,7 +49,7 @@ absl::StatusOr<bool> SyncPoint::Step(Context &ctx) {
   RETURN_IF_ERROR(RecordFailures(ctx));
   asked_backing_ = false;
   ASSIGN_OR_RETURN(bool more, LookOn(ctx));
-  RETURN_IF_ERROR(ClearNewObjects(ctx));
+  RETURN_IF_ERROR(ClearCoveredObjects(ctx));
   return more;
 }
 
@@ -68,21 +71,34 @@ absl::StatusOr<bool> SyncPoint::LookOn(Context &ctx) {
   return true;
 }
 
-SyncPoint::Looked SyncPoint::GoOn() {
-  after_ = 0;
+SyncPoint::Part SyncPoint::NextPart(SyncScheme scheme) const {
   switch (part_) {
     case Part::kStart:
-      part_ = Part::kChangedDirectories;
-      return Looked::kPassedOne;
+      return scheme == SyncScheme::kOneCommit ? Part::kWriteOut
+                                              : Part::kChangedDirectories;
     case Part::kChangedDirectories:
-      part_ = new_objects_ ? Part::kNewObjects : Part::kOthers;
-      return Looked::kPassedOne;
+      return new_objects_ ? Part::kNewObjects : Part::kOthers;
     case Part::kNewObjects:
-      part_ = Part::kOthers;
-      return Looked::kPassedOne;
+      return Part::kOthers;
+    case Part::kWriteOut:
+      return Part::kCommit;
+    case Part::kCommit:
+      return Part::kWrittenFiles;
+    case Part::kWrittenFiles:
+      return Part::kVerdict;
+    case Part::kVerdict:
+      return Part::kCommitted;
     case Part::kOthers:
-      return Looked::kNothingLeft;
+    case Part::kCommitted:
+    case Part::kEnd:
+      return Part::kEnd;
   }
+}
+
+SyncPoint::Looked SyncPoint::GoOn(const Context &ctx) {
+  after_ = 0;
+  part_ = NextPart(ctx.filesystem.sync_scheme);
+  return part_ == Part::kEnd ? Looked::kNothingLeft : Looked::kPassedOne;
 }
 
 SyncPoint::Looked SyncPoint::Pass(const DirtyRow &row) {
@@ -91,15 +107,35 @@ SyncPoint::Looked SyncPoint::Pass(const DirtyRow &row) {
 }
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
-  if (part_ == Part::kStart) {
-    began_ = BeginObjectSync(ctx);
-    return GoOn();
+  switch (part_) {
+    case Part::kStart:
+      began_ = BeginObjectSync(ctx);
+      return GoOn(ctx);
+    case Part::kCommit:
+      // Everything there is now is in this commit, or an earlier one.
+      began_ = BeginObjectSync(ctx);
+      RETURN_IF_ERROR(CommitAll(ctx));
+      GoOn(ctx);
+      return Looked::kSynced;
+    case Part::kVerdict:
+      RETURN_IF_ERROR(FilesystemHasNotFailed(ctx));
+      GoOn(ctx);
+      return Looked::kSynced;
+    case Part::kEnd:
+      return Looked::kNothingLeft;
+    case Part::kChangedDirectories:
+    case Part::kNewObjects:
+    case Part::kOthers:
+    case Part::kWriteOut:
+    case Part::kWrittenFiles:
+    case Part::kCommitted:
+      break;
   }
   ASSIGN_OR_RETURN(std::vector<DirtyRow> rows,
                    part_ == Part::kNewObjects
                        ? NextDirtyCovered(ctx, after_, most, began_.seq)
                        : NextDirty(ctx, after_, most));
-  if (rows.empty()) return GoOn();
+  if (rows.empty()) return GoOn(ctx);
   Looked found = Looked::kPassedOne;
   for (const DirtyRow &row : rows) {
     ASSIGN_OR_RETURN(found, LookAt(ctx, row));
@@ -114,6 +150,16 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAt(Context &ctx,
   bool created = row.needs == DirtyNeeds::kCreated;
   switch (part_) {
     case Part::kStart:
+    case Part::kCommit:
+    case Part::kVerdict:
+    case Part::kEnd:
+      break;
+    case Part::kWriteOut:
+      return WriteOut(ctx, row);
+    case Part::kWrittenFiles:
+      return SyncWritten(ctx, row);
+    case Part::kCommitted:
+      if (Committed(ctx, row)) covered_.push_back(row.id);
       break;
     case Part::kChangedDirectories:
       new_objects_ = new_objects_ || created;
@@ -178,11 +224,57 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtOther(Context &ctx,
   return Looked::kSynced;
 }
 
-absl::Status SyncPoint::ClearNewObjects(Context &ctx) {
+absl::StatusOr<SyncPoint::Looked> SyncPoint::WriteOut(Context &ctx,
+                                                      const DirtyRow &row) {
+  if (row.needs != DirtyNeeds::kWritten) return Pass(row);
+  if (!Due(row) || Kept(ctx, row.id) || !S_ISREG(row.mode)) {
+    failed_.insert(row.id);
+    return Pass(row);
+  }
+  after_ = row.id;
+  ASSIGN_OR_RETURN(bool written, Try(ctx, row, [&](const FileDescriptor &fd) {
+                     ctx.NoteBackingCall("sync_file_range");
+                     ctx.events->BackingCall(ctx, "sync_file_range",
+                                             absl::SourceLocation::current());
+                     return BackingWriteOut(fd);
+                   }));
+  if (!written) failed_.insert(row.id);
+  return Looked::kSynced;
+}
+
+absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
+                                                         const DirtyRow &row) {
+  if (row.needs != DirtyNeeds::kWritten || !Committed(ctx, row)) {
+    return Pass(row);
+  }
+  after_ = row.id;
+  Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
+              &ProtocolEvents::SyncEnd);
+  // The commit may have come before the end of the file's writeback had put its
+  // size in a transaction (fs/btrfs/extent_io.c:end_bbio_data_write, Linux
+  // v6.18). Its fsync waits for that; it logs nothing if the commit had it.
+  ASSIGN_OR_RETURN(
+      bool synced, scope.Finish(Try(ctx, row, [&](const FileDescriptor &fd) {
+        ctx.events->ObjectSyncing(ctx, row.id);
+        ctx.NoteBackingCall("fsync");
+        ctx.events->BackingCall(ctx, "fsync", absl::SourceLocation::current());
+        return FsyncFd(fd, /*datasync=*/false);
+      })));
+  if (!synced) failed_.insert(row.id);
+  return Looked::kSynced;
+}
+
+bool SyncPoint::Committed(const Context &ctx, const DirtyRow &row) const {
+  return row.needs != DirtyNeeds::kFailed && row.seq <= began_.seq &&
+         !Kept(ctx, row.id) && !failed_.contains(row.id) &&
+         CanFill(ctx, began_.fills, row.id);
+}
+
+absl::Status SyncPoint::ClearCoveredObjects(Context &ctx) {
   if (covered_.empty()) return absl::OkStatus();
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
-  ctx.events->NewObjectsCovered(ctx, covered_);
+  ctx.events->ObjectsCovered(ctx, covered_);
   RETURN_IF_ERROR(scope.Finish(ClearCovered(ctx, covered_)));
   cleared_ += static_cast<int64_t>(covered_.size());
   covered_.clear();
@@ -259,8 +351,9 @@ absl::StatusOr<bool> SyncPoint::Sync(Context &ctx, const DirtyRow &object) {
   return scope.Finish(FsyncAndClear(ctx, object));
 }
 
-absl::StatusOr<bool> SyncPoint::FsyncAndClear(Context &ctx,
-                                              const DirtyRow &object) {
+absl::StatusOr<bool> SyncPoint::Try(
+    Context &ctx, const DirtyRow &object,
+    absl::FunctionRef<absl::Status(const FileDescriptor &)> sync) {
   absl::StatusOr<FileDescriptor> fd =
       OpenNode(ctx, object.id,
                O_RDONLY | O_NONBLOCK | O_NOFOLLOW |
@@ -273,12 +366,7 @@ absl::StatusOr<bool> SyncPoint::FsyncAndClear(Context &ctx,
     RETURN_IF_ERROR(CheckStillRunning(ctx));
     return false;
   }
-  ObjectSnapshot before = BeginObjectSync(ctx);
-  // Model: the sync request's first step (S1From).
-  ctx.events->ObjectSyncing(ctx, object.id);
-  ctx.NoteBackingCall("fsync");
-  ctx.events->BackingCall(ctx, "fsync", absl::SourceLocation::current());
-  absl::Status synced = FsyncFd(*fd, /*datasync=*/false);
+  absl::Status synced = sync(*fd);
   if (!synced.ok() && object.needs == DirtyNeeds::kWritten) {
     LOG(WARNING) << "sync point: the data of inode " << object.id
                  << " could not be written; its row stays dirty until the "
@@ -286,14 +374,27 @@ absl::StatusOr<bool> SyncPoint::FsyncAndClear(Context &ctx,
                  << synced;
     RETURN_IF_ERROR(MarkSyncFailed(ctx, object.id));
   }
-  // After the fsync, not before: the filesystem may stop between the two.
+  // After the call, not before: the filesystem may stop between the two.
   RETURN_IF_ERROR(CheckStillRunning(ctx));
   // (One read-only from the start has nothing to make durable, and may have no
   // fsync of a directory: erofs says EINVAL.)
-  if (!synced.ok() && !ctx.source_read_only_at_start) {
-    NoteFailure(object.id, std::move(synced));
-    return false;
-  }
+  if (synced.ok() || ctx.source_read_only_at_start) return true;
+  NoteFailure(object.id, std::move(synced));
+  return false;
+}
+
+absl::StatusOr<bool> SyncPoint::FsyncAndClear(Context &ctx,
+                                              const DirtyRow &object) {
+  ObjectSnapshot before = BeginObjectSync(ctx);
+  ASSIGN_OR_RETURN(bool synced, Try(ctx, object, [&](const FileDescriptor &fd) {
+                     // Model: the sync request's first step (S1From).
+                     ctx.events->ObjectSyncing(ctx, object.id);
+                     ctx.NoteBackingCall("fsync");
+                     ctx.events->BackingCall(ctx, "fsync",
+                                             absl::SourceLocation::current());
+                     return FsyncFd(fd, /*datasync=*/false);
+                   }));
+  if (!synced) return false;
   ctx.events->ObjectSynced(ctx, object.id);
   ASSIGN_OR_RETURN(bool cleared, ClearSynced(ctx, before, object.id));
   if (cleared) ++cleared_;

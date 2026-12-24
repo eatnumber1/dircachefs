@@ -194,6 +194,16 @@ TEST_F(SyscallsTest, FsyncAndFdatasync) {
   EXPECT_THAT(BackingFdatasync(file_), IsOk());
 }
 
+// It writes and waits for the file's page, and a flag it does not know is
+// EINVAL (fs/sync.c:ksys_sync_file_range).
+TEST_F(SyscallsTest, SyncFileRange) {
+  constexpr unsigned kUnknownFlag = 0x80;
+  ASSERT_THAT(BackingWrite(file_, "x", 1), IsOk());
+  EXPECT_THAT(BackingWriteOut(file_), IsOk());
+  EXPECT_EQ(StatusToErrno(BackingSyncFileRange(file_, 0, 0, kUnknownFlag)),
+            EINVAL);
+}
+
 TEST_F(SyscallsTest, FchmodAndFstatat) {
   const mode_t new_mode = 0644;
   EXPECT_THAT(BackingFchmod(file_, new_mode), IsOk());

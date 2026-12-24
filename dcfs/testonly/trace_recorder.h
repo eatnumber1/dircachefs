@@ -201,7 +201,7 @@ class TraceRecorder final : public ProtocolEvents {
   void SyncSnapshotTaken(Context &ctx) override;
   void ObjectSyncing(Context &ctx, Ino id) override;
   void ObjectSynced(Context &ctx, Ino id) override;
-  void NewObjectsCovered(Context &ctx, std::span<const int64_t> ids) override;
+  void ObjectsCovered(Context &ctx, std::span<const int64_t> ids) override;
   void SyncfsStarting(Context &ctx) override;
   void SyncfsDone(Context &ctx) override;
   void SyncCleared(Context &ctx) override;

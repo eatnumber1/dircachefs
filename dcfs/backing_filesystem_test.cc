@@ -79,7 +79,9 @@ TEST(BackingFilesystemTest, TheDefaultsAreTheGenericAnswers) {
 
 TEST(BackingFilesystemTest, EachTypeIsSyncedItsOwnWay) {
   EXPECT_EQ(BackingFilesystemFor(XFS_SUPER_MAGIC, kNewKernel).sync_scheme,
-            SyncScheme::kEachObjectOnXfs);
+            SyncScheme::kEachObjectAndAsk);
+  EXPECT_EQ(BackingFilesystemFor(BTRFS_SUPER_MAGIC, kNewKernel).sync_scheme,
+            SyncScheme::kOneCommit);
 }
 
 // A type has choices of its own, and is not served the generic way, exactly

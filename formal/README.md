@@ -4872,7 +4872,7 @@ the measurements of `24.8-remembering-a-failed-sync.md`.
 | generic | an `fsync` of each object with a row (russ, 2026-12-23: "For syncing, I think we can still do fsync") | when each succeeds |
 | ext4 | each written file's data waited for (`sync_file_range`), then one `fsync` of the root | when a later change of dcfs's that must start a journal handle succeeds (`Proofs`), if it began after that `fsync` returned |
 | xfs | as generic, the shutdown signal read after each `fsync` | when both succeed |
-| btrfs | an `fsync` of each written file, then `START_SYNC`, `WAIT_SYNC` and `START_SYNC` again | when all succeed: every row waits for the last `START_SYNC` (`WaitsForCommit`) |
+| btrfs | each written file's data waited for (`sync_file_range`); `START_SYNC` and `WAIT_SYNC`; an `fsync` of each written file; `START_SYNC` again | when all succeed: every row waits for the last `START_SYNC` (`WaitsForCommit`), and one whose object has changed since the commit for the next point |
 
 **What a file's row needs** (`Needs`, the dirty table's column; a later
 value covers the earlier): `created`, a new object not changed since;
@@ -4948,13 +4948,12 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_xfs_names.cfg` | 687,040 | 12 s |
 | `MC_writeback_xfs_unsyncable.cfg` | 95,997 | 2 s |
 | `MC_writeback_xfs_data_error.cfg` | 3,901,082 | 53 s |
-| `MC_writeback_btrfs.cfg` | 4,384,412 | 42 s |
-| `MC_writeback_btrfs_names.cfg` | 562,692 | 7 s |
-| `MC_writeback_btrfs_data_error.cfg` | 4,317,568 | 23 s |
-| `MC_writeback_btrfs_range.cfg` (`sync_file_range` first) | 4,651,868 | 66 s |
+| `MC_writeback_btrfs.cfg` | 6,181,906 | 75 s |
+| `MC_writeback_btrfs_names.cfg` | 603,222 | 9 s |
+| `MC_writeback_btrfs_data_error.cfg` | 6,542,347 | 33 s |
 | `MC_writeback_ext4_lazytime.cfg` | 2,039,385 | 19 s |
 | `MC_writeback_xfs_lazytime.cfg` | 3,646,581 | 33 s |
-| `MC_writeback_btrfs_lazytime.cfg` | 6,029,974 | 63 s |
+| `MC_writeback_btrfs_lazytime.cfg` | 8,460,264 | 129 s |
 | `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 7,826 | 2 s |
 | `MC_writeback_ext4_data_error.cfg` | 3,381,977 | 65 s |
 
@@ -5005,8 +5004,10 @@ plans that were written down first, and what only one phase catches.
 | `wait_alone` | btrfs: only `WAIT_SYNC` is looked at | a failed commit; it returns 0 for a transaction already past |
 | `one_start_sync` | btrfs: one `START_SYNC` and `WAIT_SYNC` | the commit `START_SYNC` finds under way fails and is off the list before it looks: both return 0 |
 | `statvfs_signal` | btrfs: `statvfs` in place of the last `START_SYNC` | a shutdown in the same race; the filesystem stays writable |
-| `range_error_dropped` | btrfs: an error of the `sync_file_range` before the `fsync` is not counted | it used up the descriptor's error, and the `fsync` returns 0 |
-| `commit_before_size` | btrfs: `sync_file_range`, then the commit | the pages' writeback has ended and the size has joined no transaction |
+| `range_error_dropped` | btrfs: an error of the `sync_file_range` before the `fsync` is not counted | it used up the file's error, and the `fsync` returns 0 |
+| `changed_since_commit` | btrfs: the last `START_SYNC` clears every row that was there at the commit | a directory changes between the two |
+| `fsync_trusted` | btrfs: a written file's row goes at its `fsync`'s 0 after the commit | the commit fails under `START_SYNC` and `WAIT_SYNC`, and the `fsync` returns 0 over it |
+| `commit_before_size` | btrfs: `sync_file_range`, then the commit, and no `fsync` | the pages' writeback has ended and the size has joined no transaction |
 | `commit_before_size_ext4` | not ext4: its scheme, if sizes came as late there | the root's `fsync` before the size is in a transaction |
 | `lazytime_no_fsync` | ext4 with `lazytime`: no `fsync` of a written file | an overwrite in place changes times in memory alone |
 | `unseen_no_bit`, `unseen_no_bit_btrfs` | row F3025: no written bit on a row made while a mapping may store | a row cleared, marked again by a chmod, and cleared by the root's `fsync` (the commit) with a store's size in memory |
@@ -5016,7 +5017,9 @@ plans that were written down first, and what only one phase catches.
 **What no scheme gives** (`limitations/writeback_*`, `ClearedMeansSynced`):
 `generic_untold`, a filesystem that fails and tells no call (ext4's idle
 abort is one, known only by its journal); `no_journal`, ext4 mounted
-without one, where no later change is a proof; `error_taken`, above.
+without one, where no later change is a proof; `error_taken`, above;
+`flags_apart`, an xfs asked between its log's failure flag and its mount's, two
+neighbouring statements in the kernel.
 `syncfs_idle_abort`
 is today's code on ext4: another program's `syncfs` is told of the abort
 and dcfs's returns 0. A failed write of a block to its final place, after

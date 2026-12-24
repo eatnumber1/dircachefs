@@ -1663,11 +1663,10 @@ void TraceRecorder::ObjectSynced(Context &ctx, Ino /*id*/) {
   After(ctx);
 }
 
-// To a new directory's trace an fsync of its own: nothing of it has changed
-// since the create that its directory's fsync made durable.
-void TraceRecorder::NewObjectsCovered(Context &ctx,
-                                      std::span<const int64_t> ids) {
-  Enter("NewObjectsCovered");
+// To each directory's trace an fsync of its own: nothing of it has changed
+// since what made it durable.
+void TraceRecorder::ObjectsCovered(Context &ctx, std::span<const int64_t> ids) {
+  Enter("ObjectsCovered");
   CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kSync);
   for (int64_t covered : ids) {
     Ino id = static_cast<Ino>(covered);

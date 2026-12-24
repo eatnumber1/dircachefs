@@ -21,7 +21,6 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fsync_facts.h"
@@ -116,7 +115,7 @@ TEST_F(FileDataErrorFactsTest,
         step("syncfs", BackingSyncfs(root));
       } else {
         step("sync_file_range by another descriptor",
-             SyncFileRange(pusher, 0, 0, kWriteAndWait));
+             BackingSyncFileRange(pusher, 0, 0, kWriteAndWait));
       }
       ASSERT_THAT(Works(), IsOk());
       absl::StatusOr<FileDescriptor> unseen =

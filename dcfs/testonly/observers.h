@@ -198,8 +198,8 @@ class Observers final : public ProtocolEvents {
   void ObjectSyncing(Context &ctx, Ino id) override {
     for (ProtocolEvents *o : observers_) o->ObjectSyncing(ctx, id);
   }
-  void NewObjectsCovered(Context &ctx, std::span<const int64_t> ids) override {
-    for (ProtocolEvents *o : observers_) o->NewObjectsCovered(ctx, ids);
+  void ObjectsCovered(Context &ctx, std::span<const int64_t> ids) override {
+    for (ProtocolEvents *o : observers_) o->ObjectsCovered(ctx, ids);
   }
   void ObjectSynced(Context &ctx, Ino id) override {
     for (ProtocolEvents *o : observers_) o->ObjectSynced(ctx, id);

@@ -1162,6 +1162,30 @@ absl::Status syncfs(const FileDescriptor &fd) {
   return absl::OkStatus();
 }
 
+absl::Status sync_file_range(const FileDescriptor &fd, int64_t offset,
+                             int64_t nbytes, unsigned int flags) {
+  if (::sync_file_range(FdAccess::Get(fd), offset, nbytes, flags) == -1) {
+    return ErrnoToStatus(errno, "sync_file_range");
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<uint32_t> statmount_sb_flags(uint64_t mnt_id) {
+  struct mnt_id_req request = {.size = MNT_ID_REQ_SIZE_VER0,
+                               .mnt_ns_fd = 0,
+                               .mnt_id = mnt_id,
+                               .param = STATMOUNT_SB_BASIC,
+                               .mnt_ns_id = 0};
+  struct statmount result = {};
+  if (::syscall(SYS_statmount, &request, &result, sizeof(result), 0) == -1) {
+    return ErrnoToStatus(errno, "statmount");
+  }
+  if ((result.mask & STATMOUNT_SB_BASIC) == 0) {
+    return InternalErrorBuilder() << "statmount gave no STATMOUNT_SB_BASIC";
+  }
+  return result.sb_flags;
+}
+
 absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,
                        off_t len) {
   if (::fallocate(FdAccess::Get(fd), mode, offset, len) == -1) {

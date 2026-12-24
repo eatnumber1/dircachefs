@@ -2239,7 +2239,6 @@ WRITEBACK = ["disk.tla"]
         "xfs_data_error",
         "btrfs_names",
         "btrfs_data_error",
-        "btrfs_range",
         "generic_unsyncable",
         "xfs_unsyncable",
         "ext4",
@@ -2341,6 +2340,7 @@ tlc_test(
         ("unsyncable_row", "SettledPointEmpties"),
         ("spin_generic", "NoFlushSpinup"),
         ("error_taken", "ClearedMeansSynced"),
+        ("flags_apart", "ClearedMeansSynced"),
         ("syncfs_idle_abort", "ClearedMeansSynced"),
     ]
 ]
@@ -2367,6 +2367,8 @@ tlc_test(
         ("holder_unknown", "holder_unknown"),
         ("one_start_sync", "one_start_sync"),
         ("range_error_dropped", "range_error_dropped"),
+        ("changed_since_commit", "changed_since_commit"),
+        ("fsync_trusted", "fsync_trusted"),
         ("statvfs_signal", "statvfs_signal"),
         ("dir_covers_file", "dir_covers_file"),
         ("dir_covers_file", "dir_covers_unsyncable"),

@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "absl/algorithm/container.h"
+#include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -22,6 +23,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/ioctl_allowing_o_path.h"
@@ -96,6 +98,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.empty_subvolume_dir_ino = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
       fs.inode_answers_from_memory = true;
       fs.flushes_at_close = false;
+      fs.sync_scheme = SyncScheme::kOneCommit;
       fs.has_own_choices = true;
       break;
     case EXT4_SUPER_MAGIC:
@@ -109,7 +112,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
     case XFS_SUPER_MAGIC:
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
-      fs.sync_scheme = SyncScheme::kEachObjectOnXfs;
+      fs.sync_scheme = SyncScheme::kEachObjectAndAsk;
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
       fs.inode_answers_from_memory = true;
       fs.flushes_at_close = false;
@@ -225,6 +228,18 @@ FileHandle SubvolumeRootHandle(uint64_t tree_id) {
   handle.bytes.insert(handle.bytes.end(), root.begin(), root.end());
   handle.bytes.resize(handle.bytes.size() + sizeof(uint32_t));  // generation
   return handle;
+}
+
+absl::StatusOr<uint64_t> StartFilesystemCommit(const FileDescriptor &fd) {
+  uint64_t transaction = 0;
+  RETURN_IF_ERROR(
+      BackingIoctl<BTRFS_IOC_START_SYNC>(fd, &transaction).status());
+  return transaction;
+}
+
+absl::Status WaitFilesystemCommit(const FileDescriptor &fd,
+                                  uint64_t transaction) {
+  return BackingIoctl<BTRFS_IOC_WAIT_SYNC>(fd, &transaction).status();
 }
 
 }  // namespace dcfs

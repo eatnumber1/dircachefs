@@ -50,7 +50,6 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fsync_facts.h"
@@ -125,7 +124,7 @@ class AppendFactsTest : public FailingDiskTest {
       ASSERT_THAT(BackingPwrite(file, appended.data(), appended.size(),
                                 static_cast<off_t>(before)),
                   IsOkAndHolds(appended_bytes));
-      ASSERT_THAT(SyncFileRangeAll(file), IsOk());
+      ASSERT_THAT(BackingWriteOut(file), IsOk());
     }
     if (with_root_fsync) ASSERT_THAT(BackingFsync(root_), IsOk());
     ASSERT_THAT(DropWrites(), IsOk());

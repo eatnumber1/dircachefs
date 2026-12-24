@@ -1079,8 +1079,14 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
 
 // Asked after an fsync: fails if the backing filesystem has stopped, so that a
 // 0 may mean nothing, and a failure is not one object's: it went read-only by
-// itself, or is an xfs that shut down (SyncScheme). With no I/O.
+// itself, or has shut down (SyncScheme::kEachObjectAndAsk). With no I/O.
 absl::Status CheckStillRunning(Context &ctx);
+
+// SyncScheme::kOneCommit: one commit of all that has changed. Its success alone
+// clears nothing: a commit that fails under the two calls may leave both 0.
+// FilesystemHasNotFailed, begun later, tells.
+absl::Status CommitAll(Context &ctx);
+absl::Status FilesystemHasNotFailed(Context &ctx);
 
 // Startup, after Migrate() and before InitRoot(). After a
 // clean stop on the same boot (cache_state.boot_id is `boot_id`, the current

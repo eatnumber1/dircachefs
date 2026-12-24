@@ -1025,7 +1025,7 @@ ObjectSnapshot BeginObjectSync(const Context &ctx);
 // unless a mutation of it began or ended since (CanFill). Whether it did.
 absl::StatusOr<bool> ClearSynced(Context &ctx, const ObjectSnapshot &before,
                                  InodeId id);
-// Removes the rows of new objects found covered (DirtyRow).
+// Removes the rows of objects found durable by another's sync.
 absl::Status ClearCovered(Context &ctx, std::span<const InodeId> ids);
 // An fsync of the file `id`, dcfs's or a program's, was told that its data
 // could not be written: its row, made now if there is none, stays until
