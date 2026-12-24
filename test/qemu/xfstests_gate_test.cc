@@ -21,7 +21,6 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
-#include "absl/strings/string_view.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -75,9 +74,9 @@ constexpr char kListsName[] = "TEST xfstests-lists";
 // `got` has `first`, then later `second`, then ends with `last`: the shell
 // test's pattern *first*second*last.
 ::testing::AssertionResult InOrder(const std::string &got,
-                                   absl::string_view first,
-                                   absl::string_view second,
-                                   absl::string_view last) {
+                                   std::string_view first,
+                                   std::string_view second,
+                                   std::string_view last) {
   size_t at = got.find(first);
   if (at != std::string::npos) at = got.find(second, at + first.size());
   if (at != std::string::npos && absl::EndsWith(got, last)) {

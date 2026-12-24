@@ -16,6 +16,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -77,36 +78,38 @@ absl::Status MakeSnapshot(std::string_view source, std::string_view dir,
 
 // The paths of SOURCE, relative to it, by what they are to dcfs.
 const std::vector<std::string> &OrdinaryDirectories() {
-  static const std::vector<std::string> *dirs = new std::vector<std::string>{
-      "",      "d",       "plain",   "plain/p0", "plain/p1", "plain/p2",
-      "snaps", "snaps/1", "snaps/2", "s1",       "s2"};
-  return *dirs;
+  static const absl::NoDestructor<std::vector<std::string>>
+      kOrdinaryDirectories(std::vector<std::string>{
+          "", "d", "plain", "plain/p0", "plain/p1", "plain/p2", "snaps",
+          "snaps/1", "snaps/2", "s1", "s2"});
+  return *kOrdinaryDirectories;
 }
 const std::vector<std::string> &OrdinaryFiles() {
-  static const std::vector<std::string> *files = [] {
-    auto *names = new std::vector<std::string>{"f"};
+  static const absl::NoDestructor<std::vector<std::string>> kOrdinaryFiles([] {
+    std::vector<std::string> names{"f"};
     for (std::string_view dir : {"d", "plain/p0", "plain/p1", "plain/p2"}) {
       // chosen: names enough that a directory spans more than a node.
       constexpr int kFiles = 40;
       for (int i = 0; i < kFiles; ++i) {
-        names->push_back(absl::StrCat(dir, "/file-", i));
+        names.push_back(absl::StrCat(dir, "/file-", i));
       }
     }
     return names;
-  }();
-  return *files;
+  }());
+  return *kOrdinaryFiles;
 }
 // The subvolumes: stubs with a root of their own.
 const std::vector<std::string> &Subvolumes() {
-  static const std::vector<std::string> *names = new std::vector<std::string>{
-      "sv0", "sv1", "sv2", "sv3", "snaps/1/snapshot", "snaps/2/snapshot"};
-  return *names;
+  static const absl::NoDestructor<std::vector<std::string>> kSubvolumes(
+      std::vector<std::string>{"sv0", "sv1", "sv2", "sv3", "snaps/1/snapshot",
+                               "snaps/2/snapshot"});
+  return *kSubvolumes;
 }
 // The placeholders of the subvolumes SOURCE's own snapshot held.
 const std::vector<std::string> &Placeholders() {
-  static const std::vector<std::string> *names =
-      new std::vector<std::string>{"s1/n", "s2/n"};
-  return *names;
+  static const absl::NoDestructor<std::vector<std::string>> kPlaceholders(
+      std::vector<std::string>{"s1/n", "s2/n"});
+  return *kPlaceholders;
 }
 
 // What a measurement saw.

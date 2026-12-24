@@ -1,0 +1,11 @@
+# docs/style.md 1.2 (rule-adl-hooks-hidden-friends): the ADL hooks
+# (AbslStringify, AbslHashValue, operator<<, swap) are hidden friends:
+# defined inside the class they belong to, in that class's namespace. A
+# function of one of those names that is not inside a class (a declaration or
+# a definition at namespace scope, of ours) is a finding. A member function
+# is not one (a method `swap(other)` is not an ADL hook), nor is the hook of
+# an enum (it has no class to be a friend of; the canonical type is read, so
+# an enum behind an alias is one too).
+let ofAnEnum hasAnyParameter(hasType(hasCanonicalType(enumType())))
+match functionDecl(ours, hasAnyName("AbslStringify", "AbslHashValue", "swap"), unless(hasAncestor(cxxRecordDecl())), unless(cxxMethodDecl()), unless(isImplicit()), unless(ofAnEnum)).bind("adl_hook_not_hidden")
+match functionDecl(ours, hasOverloadedOperatorName("<<"), unless(hasAncestor(cxxRecordDecl())), unless(cxxMethodDecl()), unless(isImplicit()), unless(ofAnEnum)).bind("adl_hook_not_hidden")

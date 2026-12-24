@@ -1,0 +1,7 @@
+# docs/style.md 1.6b (rule-syscall-helpers-not-in-syscalls): dcfs::syscalls
+# holds one thin wrapper per documented syscall or libc call, named for its
+# manpage in lower case. A helper that composes wrappers is CamelCase and
+# lives elsewhere (in dcfs/testonly/ when only tests use it). A CamelCase
+# function in namespace dcfs::syscalls is a finding (the return type is not
+# read: a StatusOr, or a template of one, is what a wrapper returns).
+match functionDecl(ours, hasDeclContext(namespaceDecl(hasName("::dcfs::syscalls"))), unless(isImplicit()), unless(cxxMethodDecl()), matchesName("(^|::)[A-Z][A-Za-z0-9]*$")).bind("syscalls_helper")

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
@@ -31,12 +32,11 @@ constexpr size_t kReasonField = 2;
 constexpr size_t kRowField = 3;
 
 const absl::btree_set<std::string> &Tags() {
-  static const auto *const kTags = new absl::btree_set<std::string>{
-      "external",        "no-sandbox",
-      "no-remote-exec",  "requires-network",
-      "local",           "no-cache",
-      "no-remote-cache", "no-remote",
-      "exclusive",       std::string(kModuleFile)};
+  static const absl::NoDestructor<absl::btree_set<std::string>> kTags(
+      absl::btree_set<std::string>{"external", "no-sandbox", "no-remote-exec",
+                                   "requires-network", "local", "no-cache",
+                                   "no-remote-cache", "no-remote", "exclusive",
+                                   std::string(kModuleFile)});
   return *kTags;
 }
 

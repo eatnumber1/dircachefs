@@ -1,7 +1,7 @@
 ---
 id: rule-nodiscard
 kind: local
-mechanized: none
+mechanized: repo_shape:nodiscard_on_status
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -13,6 +13,11 @@ index_order: 230
 index_with: std-optional-string-view
 index_label: `[[nodiscard]]` (russ, 2026-10-10)
 ---
+
+`[[nodiscard]]` goes on a function whose return type is not already
+must-use, and never on one that returns `Status` or `StatusOr`.
+
+<!-- background -->
 
 **`[[nodiscard]]` goes on a function whose return type is not already
 must-use, and never on one that returns `Status` or `StatusOr`** (russ,

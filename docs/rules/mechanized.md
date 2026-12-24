@@ -30,10 +30,13 @@
 | [No direct test run](/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |
 | [No pipe bazel](/docs/rules/process/no-pipe-bazel.md) | `//tools/agents:bash_guard_test` |
 | [No reset hard dirty](/docs/rules/process/no-reset-hard-dirty.md) | `//tools/agents:bash_guard_test` |
+| [Abseil logging, nothing on top](/docs/rules/style/abseil-logging.md) | `repo_shape:debug_logging` |
 | [Abseil container algorithms](/docs/rules/style/absl-container-algorithms.md) | `style_matcher:iterator_pair_algorithm` |
+| [ADL hooks are hidden friends](/docs/rules/style/adl-hooks-hidden-friends.md) | `style_matcher:adl_hook_not_hidden` |
 | [ASCII only](/docs/rules/style/ascii-only.md) | `repo_shape:ascii_only` |
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
 | [Carried third-party code](/docs/rules/style/carried-third-party.md) | `repo_shape:carried_copies` |
+| [Context first](/docs/rules/style/context-first.md) | `style_matcher:context_not_first` |
 | [A disabled check is a documented limitation](/docs/rules/style/disabled-checks-listed.md) | `repo_shape:disabled_checks_listed` |
 | [Do the thing, handle the failure, go on](/docs/rules/style/do-thing-handle-return.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//tools:style_checks_test` |
 | [Enums are enum class](/docs/rules/style/enum-class.md) | `//tools:style_checks_test` |
@@ -57,9 +60,13 @@
 | [No intentional crashes](/docs/rules/style/no-intentional-crashes.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production`, `style_matcher:exit_after_failed_restore` |
 | [No raw syscalls](/docs/rules/style/no-raw-syscalls.md) | `//tools:style_checks_test` |
 | [No test peers](/docs/rules/style/no-test-peers.md) | `style_matcher:friend_of_testonly`, `repo_shape:no_testonly_friends` |
+| [Where \[\[nodiscard\]\] goes](/docs/rules/style/nodiscard.md) | `repo_shape:nodiscard_on_status` |
 | [Every pointer says whether it may be null](/docs/rules/style/pointer-nullability.md) | `style_matcher:pointer_without_nullability` |
 | [A POSIX macro comes from its C header](/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
 | [A span of a pointer and a count comes from SpanOf](/docs/rules/style/span-of-factory.md) | `repo_shape:unsafe_buffer_pragma` |
+| [std::string_view and std::optional](/docs/rules/style/std-optional-string-view.md) | `repo_shape:absl_std_aliases` |
 | [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `repo_shape:style_findings_last` |
+| [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md) | `style_matcher:static_new_state` |
 | [A warning is suppressed at the narrowest scope that works](/docs/rules/style/suppress-narrowly.md) | `repo_shape:warning_suppressions` |
+| [Helpers do not live in syscalls](/docs/rules/style/syscall-helpers-not-in-syscalls.md) | `style_matcher:syscalls_helper` |
 | [dcfs names are not qualified inside dcfs](/docs/rules/style/unqualified-dcfs-names.md) | `style_matcher:dcfs_qualified_inside_dcfs` |

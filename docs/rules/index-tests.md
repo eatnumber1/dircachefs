@@ -54,9 +54,6 @@ the date where there is one and a link to the section that holds its reasoning.
 - Review is the bottleneck, so tests are placed in CI waves by what they catch
   before review (russ, 2026-10-18).
   [process](/docs/rules/process/review-is-bottleneck.md)
-- Test conventions, split out of larger rules:
-  [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md)
-  (orchestrator ruling, 2026-10-18).
 - Conventions derived from the tree, not ratified rules: these texts had no
   marker, date or ruling before the split, so none is russ's ratified wording:
   [Test against the minimum

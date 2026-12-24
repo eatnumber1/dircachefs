@@ -122,6 +122,7 @@ dcfs/backing.h|<file scope>|pointer_without_nullability|10
 dcfs/backing_boundary_test.cc|TEST_F|pointer_without_nullability|3
 dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|17
 dcfs/backing_fault_test.cc|FailThisSqliteCall|pointer_without_nullability|1
+dcfs/backing_fault_test.cc|GetFaultState|static_new_state|1
 dcfs/backing_fault_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/backing_fault_test.cc|TEST_F|const_local_value|1
 dcfs/backing_fault_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|5
@@ -209,6 +210,7 @@ dcfs/device_id.cc|GetDeviceId|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/device_id.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/device_id_fault_test.cc|<file scope>|google-runtime-int|2
 dcfs/device_id_fault_test.cc|<file scope>|pointer_without_nullability|1
+dcfs/device_id_fault_test.cc|GetFaults|static_new_state|1
 dcfs/device_id_fault_test.cc|IdOf|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/device_id_fault_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|4
@@ -297,6 +299,7 @@ dcfs/dir_cache_fs_test.cc|BatchForgetOn|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|Book|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|CachedAtime|status_dropped|1
 dcfs/dir_cache_fs_test.cc|Cached|status_dropped|1
+dcfs/dir_cache_fs_test.cc|Calls|static_new_state|1
 dcfs/dir_cache_fs_test.cc|Capture|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|CheckAndRecover|readability-avoid-nested-conditional-operator|1
 dcfs/dir_cache_fs_test.cc|ClockNow|const_local_value|1
@@ -308,6 +311,7 @@ dcfs/dir_cache_fs_test.cc|ClockNow|const_local_value|1
 dcfs/dir_cache_fs_test.cc|ClockNow|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|CorruptRowAtLookupEnd|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|CountProbes|pointer_without_nullability|1
+dcfs/dir_cache_fs_test.cc|Crashes|static_new_state|1
 dcfs/dir_cache_fs_test.cc|DCFS_BACKSTOP|pointer_without_nullability|26
 dcfs/dir_cache_fs_test.cc|Dispatch|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|DuringAChmodOfTheFile|pointer_without_nullability|1
@@ -319,7 +323,10 @@ dcfs/dir_cache_fs_test.cc|EndSession|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|FailCommitsFromTheNextStatx|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|FailInjected|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|FakeBackingIoctl|pointer_without_nullability|1
+dcfs/dir_cache_fs_test.cc|FakeInodeNumbers|static_new_state|1
+dcfs/dir_cache_fs_test.cc|FakePlaceholders|static_new_state|1
 dcfs/dir_cache_fs_test.cc|FakeSubvolumeOrRealIoctl|pointer_without_nullability|1
+dcfs/dir_cache_fs_test.cc|FakeSubvolumes|static_new_state|1
 dcfs/dir_cache_fs_test.cc|ForgetOn|const_local_value|1
 dcfs/dir_cache_fs_test.cc|ForgetOn|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|INSTANTIATE_TEST_SUITE_P|modernize-type-traits|1
@@ -346,8 +353,12 @@ dcfs/dir_cache_fs_test.cc|MutateDuringFills|readability-convert-member-functions
 dcfs/dir_cache_fs_test.cc|MutationBegun|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|NewSession|pointer_without_nullability|3
 dcfs/dir_cache_fs_test.cc|NoTransactionAt|pointer_without_nullability|1
+dcfs/dir_cache_fs_test.cc|NotATime|static_new_state|1
+dcfs/dir_cache_fs_test.cc|OpenByHandleFailures|static_new_state|1
 dcfs/dir_cache_fs_test.cc|OpenReadOnlySharedFd|const_local_value|1
 dcfs/dir_cache_fs_test.cc|OpenReadOnlySharedFd|status_dropped|1
+dcfs/dir_cache_fs_test.cc|Passthrough|static_new_state|1
+dcfs/dir_cache_fs_test.cc|PreadFailsFor|static_new_state|1
 dcfs/dir_cache_fs_test.cc|Prepare|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/dir_cache_fs_test.cc|Prepare|pointer_without_nullability|5
 dcfs/dir_cache_fs_test.cc|ProcessInMemory|pointer_without_nullability|1
@@ -359,6 +370,7 @@ dcfs/dir_cache_fs_test.cc|RemountSource|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|Request|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Run|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|Run|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs_test.cc|RunCrashWorkload|static_new_state|1
 dcfs/dir_cache_fs_test.cc|SendOn|const_local_value|1
 dcfs/dir_cache_fs_test.cc|SendOn|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|SetAtime|const_local_value|1
@@ -368,9 +380,11 @@ dcfs/dir_cache_fs_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|Setattr|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/dir_cache_fs_test.cc|ShutdownIoctl|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|StartTrace|cert-err33-c|1
+dcfs/dir_cache_fs_test.cc|Sweep|static_new_state|1
 dcfs/dir_cache_fs_test.cc|SweepWorkload|const_local_value|4
 dcfs/dir_cache_fs_test.cc|SweepWorkload|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs_test.cc|SyncWithAMkdir|pointer_without_nullability|1
+dcfs/dir_cache_fs_test.cc|Syncs|static_new_state|1
 dcfs/dir_cache_fs_test.cc|TEST_F|pointer_without_nullability|112
 dcfs/dir_cache_fs_test.cc|TEST_F|status_dropped|1
 dcfs/dir_cache_fs_test.cc|TEST|const_local_value|3
@@ -410,6 +424,7 @@ dcfs/dir_cache_fs_test.cc|__wrap_pread64|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|__wrap_process_vm_readv|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|__wrap_statx|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|class FakeInterrupts final : public Interrupts {|misc-include-cleaner|1
+dcfs/dir_cache_fs_test.cc|void|static_new_state|6
 dcfs/errno.cc|ErrnoToErrorName|misc-include-cleaner|1
 dcfs/errno.cc|NameToErrnoTable|misc-include-cleaner|5
 dcfs/escape.cc|AppendUnescapedBytes|readability-function-cognitive-complexity|1
@@ -554,6 +569,8 @@ dcfs/mounts_below.cc|UnescapeMountinfoPath|readability-math-missing-parentheses|
 dcfs/mounts_below_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/mounts_below_test.cc|TEST_F|pointer_without_nullability|3
 dcfs/msan.h|KernelWrote|pointer_without_nullability|1
+dcfs/poll_timeout.cc|PollMilliseconds|syscalls_helper|1
+dcfs/poll_timeout.h|<file scope>|syscalls_helper|1
 dcfs/proc_file.cc|ReadProcFile|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
@@ -651,6 +668,7 @@ dcfs/subprocess_test.cc|__wrap_poll|pointer_without_nullability|1
 dcfs/subprocess_test.cc|__wrap_read|pointer_without_nullability|1
 dcfs/subprocess_test.cc|__wrap_send|pointer_without_nullability|1
 dcfs/subprocess_test.cc|signals|pointer_without_nullability|1
+dcfs/syscalls.cc|FuseDeviceOption|syscalls_helper|1
 dcfs/syscalls.cc|capget|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/syscalls.cc|capset|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/syscalls.cc|chdir|const_local_value|1
@@ -704,6 +722,7 @@ dcfs/syscalls.h|<file scope>|google-runtime-int|4
 dcfs/syscalls.h|<file scope>|pointer_without_nullability|25
 # linux_dirent64: the kernel's name for the getdents64 record, restated here.
 dcfs/syscalls.h|<file scope>|readability-identifier-naming|1
+dcfs/syscalls.h|<file scope>|syscalls_helper|1
 dcfs/syscalls.h|ioctl|google-runtime-int|1
 dcfs/syscalls_process.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/syscalls_process.cc|execv|const_local_value|1
@@ -1696,6 +1715,7 @@ tools/test_needs_test.cc|ParseNeedRows|pointer_without_nullability|1
 tools/test_needs_test.cc|RunsCase|pointer_without_nullability|1
 tools/test_needs_test.cc|SourceNeeds|pointer_without_nullability|1
 tools/test_needs_test.cc|absl::btree_map<std::string, absl::btree_map<std::string, const NeedRow *>>|pointer_without_nullability|1
+tools/test_needs_vocabulary.cc|NeedBaseline|static_new_state|1
 tools/testutil.h|<file scope>|char_pointer_string|2
 # raw_syscall (F1572, docs/style.md 1.5): the files that held raw libc calls,
 # std::filesystem or a file stream when //tools:raw_syscalls_test (a text scan,

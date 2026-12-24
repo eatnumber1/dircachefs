@@ -5323,6 +5323,10 @@ MUTATIONS = {
     "code_after_main": lambda root: write(
         root, "tools/late_test.py",
         'if __name__ == "__main__":\n    main()\n\n\nclass T:\n    pass\n'),
+    "debug_logging": lambda root: write(
+        root, "dcfs/dlog.cc", "void f() { DLOG(INFO) << 1; }\n"),
+    "absl_std_aliases": lambda root: write(
+        root, "dcfs/alias.cc", "absl::string_view f();\n"),
     "node_hash_without_reason": lambda root: write(
         root, "tools/node.cc",
         "absl::node_hash_map<int, int> by_id;\n"),
@@ -7793,6 +7797,64 @@ class NodeHashWithoutReasonTest(unittest.TestCase):
             "absl::node_hash_map<int, int> a;\n", path="other/x.cc"))
         self.assertEqual([], self.problems(
             "absl::node_hash_map<int, int> a;\n", path="tools/x.py"))
+
+
+class DebugLoggingTest(unittest.TestCase):
+    """DLOG, DVLOG and DCHECK are out: the shipped binary is the tested one
+    (docs/rules/style/abseil-logging.md)."""
+
+    def problems(self, text, path="dcfs/x.cc"):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, path, text)
+            return repo_shape.debug_logging(root, tracked=[path])
+
+    def test_each_debug_macro_is_reported_in_code(self):
+        for call in ("DLOG(INFO) << 1;", "DVLOG(2) << 1;",
+                     "DCHECK(x);", "DCHECK_EQ(a, b);", "DPLOG(ERROR) << 1;",
+                     "DLOG_IF(INFO, x) << 1;", "ABSL_DCHECK(x);"):
+            with self.subTest(call=call):
+                found = self.problems("void f() {\n  %s\n}\n" % call)
+                self.assertEqual(1, len(found), found)
+                self.assertIn("dcfs/x.cc:2", found[0])
+                self.assertIn("LOG", found[0])
+
+    def test_a_comment_a_string_a_longer_name_and_the_fixtures_are_not_uses(self):
+        self.assertEqual([], self.problems(
+            "// DLOG(INFO) is not used\nconst char *k = \"DCHECK(x)\";\n"
+            "void f() { MYDCHECK(x); LOG(INFO) << 1; CHECK(x); VLOG(1); }\n"))
+        self.assertEqual([], self.problems(
+            "void f() { DLOG(INFO) << 1; }\n",
+            path="tools/style_matchers/x_bad.cc"))
+        self.assertEqual([], self.problems(
+            "void f() { DLOG(INFO) << 1; }\n", path="third_party/x.cc"))
+
+
+class AbslStdAliasesTest(unittest.TestCase):
+    """absl::string_view and its kin are the std types: write the std name
+    (docs/rules/style/std-optional-string-view.md)."""
+
+    def problems(self, text, path="dcfs/x.cc"):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, path, text)
+            return repo_shape.absl_std_aliases(root, tracked=[path])
+
+    def test_each_alias_is_reported_where_it_is_written(self):
+        for text in ("absl::string_view f();", "absl::optional<int> g;",
+                     "auto x = absl::nullopt;", "using V = absl::variant<int>;",
+                     "absl::bad_optional_access e;"):
+            with self.subTest(text=text):
+                found = self.problems("%s\n" % text)
+                self.assertEqual(1, len(found), found)
+                self.assertIn("dcfs/x.cc:1", found[0])
+                self.assertIn("std::", found[0])
+
+    def test_the_std_names_comments_strings_and_other_absl_names_are_clean(self):
+        self.assertEqual([], self.problems(
+            "// absl::string_view was\nconst char *k = \"absl::optional\";\n"
+            "std::string_view f(std::optional<int>);\n"
+            "absl::Span<const int> s; absl::StatusOr<int> o;\n"))
+        self.assertEqual([], self.problems(
+            "absl::string_view f();\n", path="tools/style_matchers/x_bad.cc"))
 
 
 class UnsafeBufferPragmaTest(unittest.TestCase):

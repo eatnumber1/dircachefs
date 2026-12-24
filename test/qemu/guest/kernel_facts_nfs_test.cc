@@ -869,7 +869,7 @@ bool KernelAtLeast(KernelVersion least) {
     ADD_FAILURE() << "osrelease: " << release.status();
     return false;
   }
-  std::vector<absl::string_view> parts = absl::StrSplit(
+  std::vector<std::string_view> parts = absl::StrSplit(
       absl::StripAsciiWhitespace(*release), absl::ByAnyChar(".-"));
   int found_major = 0;
   int found_minor = 0;

@@ -1,7 +1,7 @@
 ---
 id: rule-abseil-logging
 kind: local
-mechanized: none
+mechanized: repo_shape:debug_logging
 audience: [author, style-review]
 strength: rule
 section: 1.7
@@ -12,6 +12,11 @@ index: style
 index_order: 970
 index_with: adl-hooks-hidden-friends
 ---
+
+Abseil logging, `absl/log/log.h` and `check.h`, with Abseil's own flags and
+nothing on top: no wrapper macros, no `DLOG`/`DCHECK`, no `--log_dir`.
+
+<!-- background -->
 
 Abseil logging, `absl/log/log.h` and `absl/log/check.h`, with Abseil's own
 semantics and flags and nothing on top: no wrapper macros, no `DLOG` (the

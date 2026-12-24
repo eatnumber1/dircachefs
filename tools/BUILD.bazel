@@ -3572,6 +3572,7 @@ cc_library(
     deps = [
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/strings",
@@ -3687,6 +3688,7 @@ cc_library(
     hdrs = ["cache_trust.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":guest_test_graph",
         ":refusal",
@@ -3890,6 +3892,7 @@ cc_library(
     srcs = ["test_needs_vocabulary.cc"],
     hdrs = ["test_needs_vocabulary.h"],
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
     ],

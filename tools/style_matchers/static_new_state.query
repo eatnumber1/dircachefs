@@ -1,0 +1,9 @@
+# docs/style.md 1.2 (rule-suite-wide-test-state): suite-wide state is a static
+# absl::NoDestructor<State> reached through a function (or a
+# ::testing::Environment for a resource no test reads), never a raw `new`
+# pointer. A variable with static storage (a namespace-scope one, a static
+# data member or a function-local static) initialised by `new`, or by `*new`
+# (a reference to a leaked object), is a finding. The initialiser decides, not
+# a type, so a type behind an alias is found as the type itself.
+match varDecl(ours, hasGlobalStorage(), unless(isImplicit()), hasInitializer(ignoringParenImpCasts(cxxNewExpr()))).bind("static_new_state")
+match varDecl(ours, hasGlobalStorage(), unless(isImplicit()), hasInitializer(ignoringParenImpCasts(unaryOperator(hasOperatorName("*"), hasUnaryOperand(ignoringParenImpCasts(cxxNewExpr())))))).bind("static_new_state")

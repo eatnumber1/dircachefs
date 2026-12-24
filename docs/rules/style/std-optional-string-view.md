@@ -1,7 +1,7 @@
 ---
 id: rule-std-optional-string-view
 kind: local
-mechanized: none
+mechanized: repo_shape:absl_std_aliases
 audience: [author, style-review]
 strength: rule
 section: 1.2

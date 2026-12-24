@@ -318,8 +318,6 @@ the guide. A rule a check enforces is in
 
 ## 1.2 Narrowing Google's rules
 
-- [std::string_view and
-  std::optional](/docs/rules/style/std-optional-string-view.md)
 - [Function names](/docs/rules/style/function-names.md)
 - [Macros are discouraged](/docs/rules/style/macros-discouraged.md)
 - [No function pointers for
@@ -328,13 +326,11 @@ the guide. A rule a check enforces is in
 - [Reach for Abseil before writing a
   helper](/docs/rules/style/reach-for-abseil.md)
 - [Where gloop has a helper, use it](/docs/rules/style/reach-for-gloop.md)
-- [ADL hooks are hidden friends](/docs/rules/style/adl-hooks-hidden-friends.md)
 - [Composition over
   inheritance](/docs/rules/style/composition-over-inheritance.md)
 - [Where test-only code goes](/docs/rules/style/test-only-code-location.md)
 - [Module layout](/docs/rules/style/module-layout.md)
 - [No exceptions](/docs/rules/style/no-exceptions.md)
-- [Where \[\[nodiscard\]\] goes](/docs/rules/style/nodiscard.md)
 - [Integer types](/docs/rules/style/integer-types.md)
 - [Ownership](/docs/rules/style/ownership.md)
 - [TODO names what it waits for](/docs/rules/style/todo-topic.md)
@@ -358,8 +354,6 @@ the guide. A rule a check enforces is in
 
 - [One thin wrapper per syscall](/docs/rules/style/syscall-wrappers.md)
 - [Prefer pidfds over pids](/docs/rules/style/pidfds-over-pids.md)
-- [Helpers do not live in
-  syscalls](/docs/rules/style/syscall-helpers-not-in-syscalls.md)
 
 ## 1.6 Errors
 
@@ -401,14 +395,12 @@ the guide. A rule a check enforces is in
 
 ## 1.7 Logging
 
-- [Abseil logging, nothing on top](/docs/rules/style/abseil-logging.md)
 - [Log levels](/docs/rules/style/logging-levels.md)
 - [Return a failed Status or log, never
   both](/docs/rules/style/status-or-log.md)
 
 ## 1.8 The dcfs invariants as code rules
 
-- [Context first](/docs/rules/style/context-first.md)
 - [No globals, singletons or thread_local](/docs/rules/style/no-globals.md)
 - [No paths after startup](/docs/rules/style/no-paths-after-startup.md)
 - [Backing syscalls are made only in
@@ -484,7 +476,6 @@ the guide. A rule a check enforces is in
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
 - [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
-- [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md)
 - [GoogleTest](/docs/rules/style/googletest.md)
 - [Extend an existing test or write a new
   one](/docs/rules/style/extend-or-new-test.md)

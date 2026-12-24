@@ -47,23 +47,20 @@ the whole guide on one page.
   [style 1.1](/docs/rules/style/numbers-cite-their-source.md)
 - Warnings are errors: `-Werror` today, `-Weverything -Werror` from phase 7.
   [style 1.1](/docs/rules/style/warnings-are-errors.md)
-- Narrowing Google's C++ rules:
-  [optional and string_view](/docs/rules/style/std-optional-string-view.md),
-  [function names: CamelCase, except the `Syscalls` interface's members
-  (lower-case man-page names, the thin layer in `RealSyscalls`); `Syscalls` is
-  the only seam, owning types are RAII at creation (russ, 2026-10-19);
-  lower-case accessors and `set_x` mutators (russ, 2026-10-19: "Google's style
-  guide stands. Lowerecase getters and setters are
+- Narrowing Google's C++ rules: [function names: CamelCase, except the
+  `Syscalls` interface's members (lower-case man-page names, the thin layer in
+  `RealSyscalls`); `Syscalls` is the only seam, owning types are RAII at
+  creation (russ, 2026-10-19); lower-case accessors and `set_x` mutators (russ,
+  2026-10-19: "Google's style guide stands. Lowerecase getters and setters are
   permitted.")](/docs/rules/style/function-names.md), [macros are discouraged; a
   new one needs russ's approval (russ,
   2026-10-19)](/docs/rules/style/macros-discouraged.md), [no function pointers
   (russ, 2026-10-11)](/docs/rules/style/no-function-pointers.md),
   [Abseil time types (russ, 2026-10-17)](/docs/rules/style/absl-time.md),
   [composition over inheritance (russ,
-  2026-10-18)](/docs/rules/style/composition-over-inheritance.md),
-  [`[[nodiscard]]` (russ, 2026-10-10)](/docs/rules/style/nodiscard.md),
-  [ownership: a descriptor is a `FileDescriptor`; a raw `int` only at the libc
-  doors (russ, 2026-10-20)](/docs/rules/style/ownership.md),
+  2026-10-18)](/docs/rules/style/composition-over-inheritance.md), [ownership: a
+  descriptor is a `FileDescriptor`; a raw `int` only at the libc doors (russ,
+  2026-10-20)](/docs/rules/style/ownership.md),
   [module layout](/docs/rules/style/module-layout.md),
   [no exceptions](/docs/rules/style/no-exceptions.md),
   [`ReadOne`](/docs/rules/style/readone-unique-lookups.md).
@@ -200,16 +197,14 @@ the whole guide on one page.
 - Conventions derived from the tree, not ratified rules (the style guide's
   introduction calls them that): these texts had no marker, date or ruling
   before the split, so none is russ's ratified wording:
-  [ADL hooks are hidden friends](/docs/rules/style/adl-hooks-hidden-friends.md),
   [Where test-only code goes](/docs/rules/style/test-only-code-location.md),
   [Integer types](/docs/rules/style/integer-types.md),
   [TODO names what it waits for](/docs/rules/style/todo-topic.md),
   [Undo is an absl::Cleanup](/docs/rules/style/undo-is-cleanup.md),
   [Comments are facts at the line](/docs/rules/style/comments-are-facts.md),
   [Prefer a Status consumed by its
-  statement](/docs/rules/style/prefer-status-consumed.md),
-  [Abseil logging, nothing on top](/docs/rules/style/abseil-logging.md), [/* */
-  only for argument names](/docs/rules/style/block-comments-argument-names.md),
+  statement](/docs/rules/style/prefer-status-consumed.md), [/* */ only for
+  argument names](/docs/rules/style/block-comments-argument-names.md),
   [Bazel target names](/docs/rules/style/bazel-target-names.md),
   [Bazel comments](/docs/rules/style/bazel-comments.md),
   [Bazel dependency lists](/docs/rules/style/bazel-dependency-lists.md),

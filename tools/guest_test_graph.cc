@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/strings/ascii.h"
@@ -30,24 +31,25 @@ namespace dcfs {
 namespace fs = std::filesystem;
 
 const std::vector<GuestSwitch> &GuestSwitches() {
-  static const auto *const kSwitches = new std::vector<GuestSwitch>{
-      {.name = "DCFS_FORCE_TCG", .words = {"DCFS_FORCE_TCG"}},
-      {.name = "DCFS_ACCEL", .words = {"DCFS_ACCEL"}},
-      {.name = "dcfs_accel= on the kernel command line",
-       .words = {"dcfs_accel"}},
-      {.name = "/dev/kvm", .words = {"/dev/kvm"}},
-      {.name = "run-qemu.sh's \"using tcg\" line", .words = {"using tcg"}},
-      {.name = "the CPUID hypervisor signature",
-       .words = {"HypervisorSignature"}},
-      {.name = "the CPUID hypervisor signature", .words = {"__cpuid"}},
-      {.name = "the CPUID hypervisor signature", .words = {"<cpuid.h>"}},
-      // An inline asm `cpuid` reads it as __cpuid does.
-      {.name = "the CPUID hypervisor signature", .words = {"\"cpuid\""}},
-      {.name = "the CPUID hypervisor signature", .words = {"KVMKVMKVM"}},
-      {.name = "the CPUID hypervisor signature", .words = {"TCGTCG"}},
-      {.name = "the hypervisor flag of /proc/cpuinfo",
-       .words = {"cpuinfo", "hypervisor"}},
-  };
+  static const absl::NoDestructor<std::vector<GuestSwitch>> kSwitches(
+      std::vector<GuestSwitch>{
+          {.name = "DCFS_FORCE_TCG", .words = {"DCFS_FORCE_TCG"}},
+          {.name = "DCFS_ACCEL", .words = {"DCFS_ACCEL"}},
+          {.name = "dcfs_accel= on the kernel command line",
+           .words = {"dcfs_accel"}},
+          {.name = "/dev/kvm", .words = {"/dev/kvm"}},
+          {.name = "run-qemu.sh's \"using tcg\" line", .words = {"using tcg"}},
+          {.name = "the CPUID hypervisor signature",
+           .words = {"HypervisorSignature"}},
+          {.name = "the CPUID hypervisor signature", .words = {"__cpuid"}},
+          {.name = "the CPUID hypervisor signature", .words = {"<cpuid.h>"}},
+          // An inline asm `cpuid` reads it as __cpuid does.
+          {.name = "the CPUID hypervisor signature", .words = {"\"cpuid\""}},
+          {.name = "the CPUID hypervisor signature", .words = {"KVMKVMKVM"}},
+          {.name = "the CPUID hypervisor signature", .words = {"TCGTCG"}},
+          {.name = "the hypervisor flag of /proc/cpuinfo",
+           .words = {"cpuinfo", "hypervisor"}},
+      });
   return *kSwitches;
 }
 
@@ -219,14 +221,15 @@ std::string Basename(const std::string &label) {
 // The files that define a switch, which a test only uses: every test links or
 // sources them, so a read there is not a read by the test.
 bool DefinesSwitch(const std::string &label) {
-  static const auto *const kDefiners = new absl::btree_set<std::string>{
-      "//test/qemu:guest/strace_lib.sh", "//test/qemu:guest/init",
-      "//dcfs/testonly:hypervisor.h", "//test/qemu:scripts/run-qemu.sh",
-      // Not a definer: it reads the brand and feature leaves valgrind
-      // synthesizes (the instruction-counts test), never the hypervisor's
-      // leaf 0x40000000. Only this file: the same code under another name
-      // is a read.
-      "//dcfs/testonly:synthetic_cpu.cc"};
+  static const absl::NoDestructor<absl::btree_set<std::string>> kDefiners(
+      absl::btree_set<std::string>{
+          "//test/qemu:guest/strace_lib.sh", "//test/qemu:guest/init",
+          "//dcfs/testonly:hypervisor.h", "//test/qemu:scripts/run-qemu.sh",
+          // Not a definer: it reads the brand and feature leaves valgrind
+          // synthesizes (the instruction-counts test), never the hypervisor's
+          // leaf 0x40000000. Only this file: the same code under another name
+          // is a read.
+          "//dcfs/testonly:synthetic_cpu.cc"});
   return kDefiners->contains(label);
 }
 

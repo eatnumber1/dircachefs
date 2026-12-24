@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -17,11 +18,11 @@ const absl::btree_set<std::string> &NeedBaseline() {
 }
 
 const std::vector<std::string> &NeedKnownModules() {
-  static const auto *const kModules = new std::vector<std::string>{
-      "dm_log_writes", "dm_snapshot", "dm_flakey", "dm_delay", "virtio_scsi",
-      "virtio_blk",    "overlay",     "lockd",     "btrfs",    "nfsv3",
-      "nfsv4",         "nfsd",        "sd_mod",    "ext4",     "fuse",
-      "loop",          "xfs"};
+  static const absl::NoDestructor<std::vector<std::string>> kModules(
+      std::vector<std::string>{
+          "dm_log_writes", "dm_snapshot", "dm_flakey", "dm_delay",
+          "virtio_scsi", "virtio_blk", "overlay", "lockd", "btrfs", "nfsv3",
+          "nfsv4", "nfsd", "sd_mod", "ext4", "fuse", "loop", "xfs"});
   return *kModules;
 }
 
@@ -78,10 +79,11 @@ const absl::btree_set<std::string> &NeedVocabulary() {
 }
 
 bool IsDerivedBothWays(const std::string &need) {
-  static const auto *const kNeeds = new absl::btree_set<std::string>{
-      "io_counters",    "killable_machine", Probes(),        "nfs_server",
-      "scsi",           "second_cpu",       "systemd_image", "thp",
-      "virtio_devices", "virtio_disk_names"};
+  static const absl::NoDestructor<absl::btree_set<std::string>> kNeeds(
+      absl::btree_set<std::string>{"io_counters", "killable_machine", Probes(),
+                                   "nfs_server", "scsi", "second_cpu",
+                                   "systemd_image", "thp", "virtio_devices",
+                                   "virtio_disk_names"});
   return kNeeds->contains(need) || absl::StartsWith(need, "module_");
 }
 

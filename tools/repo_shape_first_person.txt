@@ -10,5 +10,5 @@ docs/coverage.md 1
 docs/design.md 3
 docs/licenses.md 7
 docs/maintainability.md 6
-docs/style.md 16
+docs/style.md 15
 docs/testing.md 1

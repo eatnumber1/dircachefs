@@ -101,12 +101,14 @@ REPORT_ONLY = frozenset({"door_twin_call"})
 # The matchers (tools/style_matchers/<rule>.query), each with a known-bad and
 # a known-good fixture.
 MATCHER_RULES = (
+    "adl_hook_not_hidden",
     "backing_access",
     "banned_std",
     "capturing_mutating_lambda",
     "char_pointer_string",
     "check_in_production",
     "const_local_value",
+    "context_not_first",
     "dcfs_qualified_inside_dcfs",
     "door_twin_call",
     "exit_after_failed_restore",
@@ -122,8 +124,10 @@ MATCHER_RULES = (
     "raw_syscall",
     "status_dropped",
     "status_message",
+    "static_new_state",
     "status_uninitialized",
     "switch_exhaustive",
+    "syscalls_helper",
     "thin_syscall_twin",
     "top_level_namespace",
     "unordered_walk",
@@ -653,6 +657,25 @@ def format_line(key, count):
 # What to do about a finding of a matcher, and the rule file that says why:
 # {matcher: (fix, rule file)}. A matcher not here is read in its query file.
 MATCHER_FIXES = {
+    "adl_hook_not_hidden": (
+        "define the hook inside its class as a hidden friend (`friend void "
+        "swap(T &, T &) {...}`), in the class's namespace; not at namespace "
+        "scope, not in another file",
+        "docs/rules/style/adl-hooks-hidden-friends.md"),
+    "context_not_first": (
+        "make the `Context &ctx` the first parameter (the protocol-event "
+        "scopes take the recorder first, which is the rule's one exception)",
+        "docs/rules/style/context-first.md"),
+    "static_new_state": (
+        "make the state a static absl::NoDestructor<State> reached through a "
+        "function (or a ::testing::Environment for a resource no test "
+        "reads), never a raw `new` pointer",
+        "docs/rules/style/suite-wide-test-state.md"),
+    "syscalls_helper": (
+        "move the helper out of dcfs::syscalls (to dcfs/testonly/ when only "
+        "tests use it, or to the file that uses it) and name only thin "
+        "wrappers there, in lower case as their manpages",
+        "docs/rules/style/syscall-helpers-not-in-syscalls.md"),
     "kept_element_address": (
         "a flat_hash_* or btree_* table moves its elements on an insertion, "
         "so keep no address of one. Use absl::flat_hash_map most of the "

@@ -378,10 +378,8 @@ use it as design guidance rather than firm rules."
   (`std::copy(in.begin(), in.end(), out)`); applies to tests too. [details](/docs/rules/style/absl-container-algorithms.md)
 - A buffer whose size is known when it is made and never changes is an
   `absl::FixedArray`, not `std::vector<T> v(n)` or `std::string(n, '\0')`. [details](/docs/rules/style/fixed-arrays.md)
-- **ADL hooks** (`AbslStringify`, `AbslHashValue`, `operator<<`, `swap`)
-  are hidden friends: defined inside the class they belong to, in that
-  class's namespace, never in another namespace or file
-  (`FileHandle::AbslHashValue`, `file_handle.h:33`).
+- ADL hooks (`AbslStringify`, `AbslHashValue`, `operator<<`, `swap`) are hidden
+  friends: defined inside their class, in its namespace. [details](/docs/rules/style/adl-hooks-hidden-friends.md)
 - **Prefer composition over inheritance; inherit only from pure virtual
   interfaces** (russ, 2026-10-18). A fake or decorator implements the
   interface and holds what it wraps by reference, rather than deriving from
@@ -402,19 +400,8 @@ use it as design guidance rather than firm rules."
   `.IgnoreError()`. A dependency that needs exceptions is listed with its reason
   and the step that removes them. //tools/warnings:no_exceptions_test checks the
   build flags. [details](/docs/rules/style/no-exceptions.md)
-- **`[[nodiscard]]` goes on a function whose return type is not already
-  must-use, and never on one that returns `Status` or `StatusOr`** (russ,
-  2026-10-10, on `[[nodiscard]] absl::StatusOr<FsckArgs> ParseFsckArgs`:
-  "StatusOr already is marked [[nodiscard]], so putting it on the return
-  type of the method is redundant"). `absl::Status` and `StatusOr` carry
-  `ABSL_MUST_USE_RESULT` on the type, so every function returning them is
-  checked already; the attribute on such a function says nothing and is
-  removed (25.17: 38 sites). It stays, and is expected, where the type
-  itself is not must-use and dropping the value is a bug: an owned
-  `FileDescriptor` (a leak or a lost error), a report struct the caller
-  must act on (`CheckCacheDatabase`). Mechanically: `repo_shape.py`
-  refuses `[[nodiscard]]` (and `ABSL_MUST_USE_RESULT`) immediately before
-  `absl::Status` or `absl::StatusOr` in our C++ (25.17).
+- `[[nodiscard]]` goes on a function whose return type is not already
+  must-use, and never on one that returns `Status` or `StatusOr`. [details](/docs/rules/style/nodiscard.md)
 - **Integers**: `int64_t` row ids (`using InodeId = int64_t;`,
   `metadata_cache.h:56`), `uint64_t` node ids, generations and backing
   inode numbers, `size_t` sizes, `off_t` offsets, `int` for flags and errnos
@@ -658,9 +645,8 @@ No raw syscalls anywhere: call the `syscalls::` wrappers (`dcfs/syscalls.h`,
 `Backing*` for the backing filesystem), no `std::filesystem` or file stream; add
 a missing wrapper, do not work around it. [details](/docs/rules/style/no-raw-syscalls.md)
 
-A helper that composes wrappers (a command runner, for example) is CamelCase
-and lives in `dcfs/testonly/` when only tests use it, never in `dcfs::syscalls`
-(orchestrator ruling, 2026-10-18).
+A helper that composes wrappers is CamelCase and lives in `dcfs/testonly/`
+when only tests use it, never in `dcfs::syscalls`. [details](/docs/rules/style/syscall-helpers-not-in-syscalls.md)
 
 ### 1.6 Errors
 
@@ -1108,17 +1094,8 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
 
 ### 1.7 Logging
 
-Abseil logging, `absl/log/log.h` and `absl/log/check.h`, with Abseil's own
-semantics and flags and nothing on top: no wrapper macros, no `DLOG` (the
-shipped binary is the tested one), no `--log_dir`. `main.cc` sets the
-default stderr threshold to WARNING before flag parsing (russ: errors and
-warnings are visible by default); `--stderrthreshold=0` adds INFO,
-`--minloglevel` drops levels everywhere, `--v` and `--vmodule` turn on the
-verbose levels below. Rate-limit a site with `LOG_EVERY_N`,
-`LOG_EVERY_N_SEC` or `LOG_FIRST_N` where it can fire per request; there is
-no blanket rule. A daemonised dcfs's stderr is `/dev/null`: it logs to
-syslog, at or above the same `stderrthreshold` (docs/design.md,
-"Daemonization").
+Abseil logging, `absl/log/log.h` and `check.h`, with Abseil's own flags and
+nothing on top: no wrapper macros, no `DLOG`/`DCHECK`, no `--log_dir`. [details](/docs/rules/style/abseil-logging.md)
 
 **Levels (russ, 2026-10-08).**
 - `FATAL` (`CHECK`): dcfs cannot continue safely: a violated invariant, or
@@ -1164,11 +1141,9 @@ dropped from a message".
 
 The review checklist of `docs/plan/process.md`; the reviewer greps for
 each.
-- **`Context &ctx` first** in every function that reads or writes the
-  cache database, mount table, fill guards or dirty set (`const Context &`
-  to only read, `BeginFill`). Backing helpers that touch only a
-  descriptor take none (`ReadFile(int fd, ...)`). Exception: the
-  protocol-event scopes take the recorder first (`protocol_events.h:381`).
+- `Context &ctx` first in every function that touches the cache database,
+  mount table, fill guards or dirty set; the protocol-event scopes take the
+  recorder first. [details](/docs/rules/style/context-first.md)
 - **No globals, singletons or `thread_local`** (0 of each; the one global
   the daemon had, the backing door's poisoned flag, went with the door: russ,
   2026-12-17). Shared
@@ -1675,11 +1650,8 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
   binaries, `qemu_test`/`qemu_test_matrix` for guest scripts; only checks that
   need neither root nor a kernel run on the host. repo_shape refuses a host test
   that links the FUSE-mounting source. [details](/docs/rules/style/tests-in-qemu.md)
-- **Suite-wide state.** State that tests read is a static
-  `absl::NoDestructor<State>` reached through a function. A resource no test
-  reads (a mount that only has to exist) is a `::testing::Environment`.
-  Neither uses a raw `new` pointer (orchestrator ruling, 2026-10-18, from the
-  25.34 round-2 style review).
+- Suite-wide state is a static `absl::NoDestructor<State>` reached through a
+  function, or a `::testing::Environment`; never a raw `new` pointer. [details](/docs/rules/style/suite-wide-test-state.md)
 - **GoogleTest.** `TEST_F(<Subject>Test, ...)` with a fixture (220 of 299
   tests; plain `TEST` 79); a `PascalCase` sentence for the behavior
   (`RecycledInodeNumberGetsANewRow`). No `DISABLED_` (0 uses): fix or

@@ -211,7 +211,7 @@ std::vector<std::string> ListedIds(const fs::path &guest,
 // /sys/kernel/mm/transparent_hugepage/enabled), as ids (generic/759).
 absl::StatusOr<bool> RequiresThp(const fs::path &script) {
   ASSIGN_OR_RETURN(std::string text, dcfs::ReadFileToString(script.string()));
-  return absl::c_any_of(absl::StrSplit(text, '\n'), [](absl::string_view line) {
+  return absl::c_any_of(absl::StrSplit(text, '\n'), [](std::string_view line) {
     return absl::StripAsciiWhitespace(line) == "_require_thp";
   });
 }
@@ -310,47 +310,48 @@ const std::vector<SwitchGroup> &SwitchGroups() {
   // sources): the disk's sectors read, the cost self-check, the cost cgroup's
   // io.stat. A test that takes a CPU offline or online needs one to exist; it
   // does not need the parallelism.
-  static const auto *const kGroups = new std::vector<SwitchGroup>{
-      {.need = "kprobes",
-       .switches = {{.name = "a kprobe", .words = {"kprobe"}},
-                    {.name = "tracefs", .words = {"/sys/kernel/tracing"}},
-                    {.name = "a bpf(2) call", .words = {"Bpf("}}}},
-      {.need = "virtio_disk_names",
-       .switches = {{.name = "a disk's kernel name in sysfs",
-                     .words = {"/sys/block/vd"}},
-                    {.name = "a disk's kernel name in sysfs",
-                     .words = {"/sys/class/block/vd"}},
-                    {.name = "a disk's kernel name in sysfs",
-                     .words = {"/sys/fs/", "/vd"}},
-                    {.name = "a disk's kernel name from its path",
-                     .words = {"DiskSectors(", "\"vd"}}}},
-      {.need = "io_counters",
-       .switches = {{.name = "the disk's sectors read",
-                     .words = {"$(sectors_read"}},
-                    {.name = "the cost self-check",
-                     .words = {"$(cost_selfcheck"}},
-                    {.name = "the cost cgroup's io.stat",
-                     .words = {"CostCgroupReadRequests(", "ASSIGN"}},
-                    {.name = "the kernel's /proc/diskstats",
-                     .words = {"/proc/diskstats"}},
-                    {.name = "a block device's stat file",
-                     .words = {"/sys/block/", "/stat"}}}},
-      {.need = "second_cpu",
-       .switches = {
-           // A redirect into the file or tee with it; a read of it is none.
-           {.name = "a CPU's online file",
-            .words = {"/online"},
-            .regex = R"((>|tee)[^|;&]*/system/cpu/cpu[^/ ]*/online)"},
-           {.name = "a CPU's online file",
-            .words = {"/system/cpu/cpu", "/online", "Write"}},
-           // A test that counts the online CPUs or pins a thread to one of
-           // them needs the second to exist, not two running at once.
-           {.name = "the count of online CPUs",
-            .words = {"_SC_NPROCESSORS_ONLN"}},
-           {.name = "a thread pinned to a chosen CPU",
-            .words = {"CPU_SET(cpu,"}},
-           {.name = "a thread pinned to a chosen CPU",
-            .words = {"PinToCpu("}}}}};
+  static const absl::NoDestructor<std::vector<SwitchGroup>> kGroups(
+      std::vector<SwitchGroup>{
+          {.need = "kprobes",
+           .switches = {{.name = "a kprobe", .words = {"kprobe"}},
+                        {.name = "tracefs", .words = {"/sys/kernel/tracing"}},
+                        {.name = "a bpf(2) call", .words = {"Bpf("}}}},
+          {.need = "virtio_disk_names",
+           .switches = {{.name = "a disk's kernel name in sysfs",
+                         .words = {"/sys/block/vd"}},
+                        {.name = "a disk's kernel name in sysfs",
+                         .words = {"/sys/class/block/vd"}},
+                        {.name = "a disk's kernel name in sysfs",
+                         .words = {"/sys/fs/", "/vd"}},
+                        {.name = "a disk's kernel name from its path",
+                         .words = {"DiskSectors(", "\"vd"}}}},
+          {.need = "io_counters",
+           .switches = {{.name = "the disk's sectors read",
+                         .words = {"$(sectors_read"}},
+                        {.name = "the cost self-check",
+                         .words = {"$(cost_selfcheck"}},
+                        {.name = "the cost cgroup's io.stat",
+                         .words = {"CostCgroupReadRequests(", "ASSIGN"}},
+                        {.name = "the kernel's /proc/diskstats",
+                         .words = {"/proc/diskstats"}},
+                        {.name = "a block device's stat file",
+                         .words = {"/sys/block/", "/stat"}}}},
+          {.need = "second_cpu",
+           .switches = {
+               // A redirect into the file or tee with it; a read of it is none.
+               {.name = "a CPU's online file",
+                .words = {"/online"},
+                .regex = R"((>|tee)[^|;&]*/system/cpu/cpu[^/ ]*/online)"},
+               {.name = "a CPU's online file",
+                .words = {"/system/cpu/cpu", "/online", "Write"}},
+               // A test that counts the online CPUs or pins a thread to one of
+               // them needs the second to exist, not two running at once.
+               {.name = "the count of online CPUs",
+                .words = {"_SC_NPROCESSORS_ONLN"}},
+               {.name = "a thread pinned to a chosen CPU",
+                .words = {"CPU_SET(cpu,"}},
+               {.name = "a thread pinned to a chosen CPU",
+                .words = {"PinToCpu("}}}}});
   return *kGroups;
 }
 

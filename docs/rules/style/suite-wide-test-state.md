@@ -1,7 +1,7 @@
 ---
 id: rule-suite-wide-test-state
 kind: local
-mechanized: none
+mechanized: style_matcher:static_new_state
 audience: [author, style-review, correctness]
 strength: rule
 section: 2
@@ -13,6 +13,11 @@ index_order: 250
 index_text: Test conventions, split out of larger rules:
 index_note: (orchestrator ruling, 2026-10-18)
 ---
+
+Suite-wide state is a static `absl::NoDestructor<State>` reached through a
+function, or a `::testing::Environment`; never a raw `new` pointer.
+
+<!-- background -->
 
 **Suite-wide state.** State that tests read is a static
 `absl::NoDestructor<State>` reached through a function. A resource no test

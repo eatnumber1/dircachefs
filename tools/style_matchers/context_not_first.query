@@ -1,0 +1,10 @@
+# docs/style.md 1.8 (rule-context-first): `Context &ctx` is the first
+# parameter of a function that takes one. A function with a dcfs::Context
+# parameter (a reference to it, `const` or not, written through an alias or
+# not: the canonical type is read) whose first parameter is not that is a
+# finding. The rule's own exception is not one: the protocol-event scopes (and
+# the recorder helpers of the tests) take the recorder first, the first
+# parameter of a class derived from dcfs::ProtocolEvents.
+let contextRef hasType(hasCanonicalType(referenceType(pointee(hasDeclaration(cxxRecordDecl(hasName("::dcfs::Context")))))))
+let recorderRef hasType(hasCanonicalType(referenceType(pointee(hasDeclaration(cxxRecordDecl(isSameOrDerivedFrom(hasName("::dcfs::ProtocolEvents"))))))))
+match functionDecl(ours, unless(isImplicit()), hasAnyParameter(contextRef), unless(hasParameter(0, contextRef)), unless(hasParameter(0, recorderRef))).bind("context_not_first")

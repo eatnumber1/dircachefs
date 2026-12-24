@@ -49,8 +49,7 @@ indexes to read for which task.
   [style 1.8](/docs/rules/style/no-paths-after-startup.md),
   [design](/docs/rules/design/fds-never-paths.md)
 - `Context &ctx` first, no globals or `thread_local`, no database transaction
-  across a backing syscall. [style 1.8](/docs/rules/style/context-first.md),
-  [style 1.8](/docs/rules/style/no-globals.md),
+  across a backing syscall. [style 1.8](/docs/rules/style/no-globals.md),
   [style 1.8](/docs/rules/style/no-txn-across-syscall.md)
 - No raw syscalls anywhere (russ, 2026-10-07: a firm rule); one thin wrapper per
   syscall, named for its manpage.
@@ -116,10 +115,8 @@ indexes to read for which task.
   to come up with fewer rules that are more broad, that's ok too").
   [style 1.1](/docs/rules/style/authoritative-model.md)
 - Syscall wrappers, crashes, branches and retries, split out of larger rules:
-  [Helpers do not live in
-  syscalls](/docs/rules/style/syscall-helpers-not-in-syscalls.md) (orchestrator
-  ruling, 2026-10-18), [No Backing class](/docs/rules/style/no-backing-class.md)
-  (orchestrator ruling, 2026-10-11), [Contention is a mutex or an unbounded
+  [No Backing class](/docs/rules/style/no-backing-class.md) (orchestrator
+  ruling, 2026-10-11), [Contention is a mutex or an unbounded
   retry](/docs/rules/style/bounded-retry-contention.md) (russ, 2026-10-10), [A
   FUSE operation keeps the backing
   contract](/docs/rules/style/fuse-keeps-backing-contract.md) (russ, 2026-10-10

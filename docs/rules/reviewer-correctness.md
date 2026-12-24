@@ -279,7 +279,6 @@ the guide. A rule a check enforces is in
 
 ## 1.8 The dcfs invariants as code rules
 
-- [Context first](/docs/rules/style/context-first.md)
 - [No globals, singletons or thread_local](/docs/rules/style/no-globals.md)
 - [No paths after startup](/docs/rules/style/no-paths-after-startup.md)
 - [Backing syscalls are made only in
@@ -319,7 +318,6 @@ the guide. A rule a check enforces is in
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
 - [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
-- [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md)
 - [GoogleTest](/docs/rules/style/googletest.md)
 - [Extend an existing test or write a new
   one](/docs/rules/style/extend-or-new-test.md)

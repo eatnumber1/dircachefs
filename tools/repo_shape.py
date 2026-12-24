@@ -2125,6 +2125,63 @@ def code_after_main(root, tracked=None):
     return problems
 
 
+DEBUG_LOG_RE = re.compile(
+    r"\b(?:DLOG|DLOG_IF|DLOG_EVERY_N|DLOG_FIRST_N|DLOG_EVERY_N_SEC|"
+    r"DLOG_EVERY_POW_2|DVLOG|DPLOG|DCHECK|DCHECK_[A-Z]+|DQCHECK|"
+    r"ABSL_DLOG|ABSL_DCHECK|ABSL_DCHECK_[A-Z]+)\s*\(")
+ABSL_STD_RE = re.compile(
+    r"\babsl::(?:string_view|optional|nullopt_t|nullopt|make_optional|variant|"
+    r"monostate|bad_optional_access|bad_variant_access|holds_alternative|"
+    r"in_place_t|in_place)\b")
+# The checks over the code of dcfs/, bench/, tools/ and test/, as far as the
+# fixtures of the matchers (known-bad inputs) go.
+CODE_SCAN_TOPS = ("dcfs/", "bench/", "tools/", "test/")
+CODE_SCAN_EXEMPT = ("tools/style_matchers/", "third_party/")
+
+
+def code_scan(root, tracked, regex, what, fix, rule_file):
+    """One problem for each line of code (not of a comment or a string) of
+    our C++ that `regex` finds."""
+    problems = []
+    for path in tracked_files(root, tracked):
+        if (not path.endswith((".cc", ".h")) or
+                not path.startswith(CODE_SCAN_TOPS) or
+                path.startswith(CODE_SCAN_EXEMPT)):
+            continue
+        for number, line in enumerate(code_only(read(root, path)).splitlines(), 1):
+            found = regex.search(line)
+            if found:
+                problems.append(problem(
+                    "%s:%d" % (path, number),
+                    "%s (%s)" % (what, found.group(0).rstrip("( ")), fix,
+                    rule_file))
+    return problems
+
+
+def debug_logging(root, tracked=None):
+    """No DLOG, DVLOG, DCHECK or their kin: the shipped binary is the tested
+    one, so a check that is compiled out of it tests nothing there."""
+    return code_scan(
+        root, tracked, DEBUG_LOG_RE,
+        "uses a debug-only logging or check macro, which the shipped binary "
+        "does not run",
+        "use LOG, VLOG (rate-limited with LOG_EVERY_N where it can fire per "
+        "request), CHECK or, in a function that returns a Status, RET_CHECK",
+        "docs/rules/style/abseil-logging.md")
+
+
+def absl_std_aliases(root, tracked=None):
+    """The std name, not the absl alias of it, for string_view, optional,
+    nullopt, variant and their kin: the alias is the std type, and none is
+    left in production code."""
+    return code_scan(
+        root, tracked, ABSL_STD_RE,
+        "spells a std type through its absl alias",
+        "write the std name (std::string_view, std::optional, std::nullopt, "
+        "std::variant)",
+        "docs/rules/style/std-optional-string-view.md")
+
+
 NODE_HASH_RE = re.compile(r"\bnode_hash_(?:map|set)\s*<")
 NODE_HASH_REASON_RE = re.compile(r"\bkeys?\b", re.IGNORECASE)
 NODE_HASH_TOPS = ("dcfs/", "bench/", "tools/", "test/")
@@ -6744,7 +6801,8 @@ CHECKS = (
     rule_indexes_stale, refusal_clause,
     fail_takes_refusals, repository_rules_reproducible,
     unsafe_buffer_pragma, warning_suppressions, code_after_main,
-    node_hash_without_reason, filesystem_choices)
+    node_hash_without_reason, filesystem_choices, debug_logging,
+    absl_std_aliases)
 
 
 def all_problems(root):
