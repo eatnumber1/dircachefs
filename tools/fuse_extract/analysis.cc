@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,6 +25,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/container/node_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -224,37 +226,33 @@ struct Value {
   // statement that stores it (O20).
   const Stmt *absl_nullable load = nullptr;
   Place place = {};
+
+  bool operator==(const Value &other) const = default;
+  template <typename H>
+  friend H AbslHashValue(H h, const Value &v) {
+    return H::combine(std::move(h), v.kind, v.number, v.text, v.param, v.var,
+                      v.path, v.fields, v.bits, v.is_signed, v.load, v.place);
+  }
 };
 
-// Less than 0 when `a` is before `b`, 0 when they are the same.
-template <typename T>
-int Compare(const T &a, const T &b) {
-  return static_cast<int>(b < a) - static_cast<int>(a < b);
-}
-
-// Whether `a` is before `b`: less than 0; 0 when they are the same. In steps,
-// not by std::tie: the maps of shapes compare little else, and the tool is
-// built with no optimisation (asserting.bzl), where a tuple costs ten times as
-// much.
-int Order(const Value &a, const Value &b) {
+// Whether `a` is before `b`, which is another value. A field added to Value is
+// added here too: two values that differ in one left out are the same to the
+// maps of shapes, and one of two shapes is dropped.
+bool IsBefore(const Value &a, const Value &b) {
   if (a.kind != b.kind) {
-    return a.kind < b.kind ? -1 : 1;
+    return a.kind < b.kind;
   }
   if (a.number != b.number) {
-    return a.number < b.number ? -1 : 1;
+    return a.number < b.number;
   }
-  if (int text = a.text.compare(b.text); text != 0) {
-    return text;
+  if (int order = a.text.compare(b.text); order != 0) {
+    return order < 0;
   }
-  for (int order : {Compare(a.param, b.param), Compare(a.var, b.var),
-                    Compare(a.path, b.path), Compare(a.fields, b.fields),
-                    Compare(a.bits, b.bits), Compare(a.is_signed, b.is_signed),
-                    Compare(a.load, b.load), Compare(a.place, b.place)}) {
-    if (order != 0) {
-      return order;
-    }
-  }
-  return 0;
+  auto rest = [](const Value &v) {
+    return std::tie(v.param, v.var, v.path, v.fields, v.bits, v.is_signed,
+                    v.load, v.place);
+  };
+  return rest(a) < rest(b);
 }
 static_assert(
     IsEnumerator<Value::Kind::kTop>() &&
@@ -335,36 +333,53 @@ bool IsConst(const Value &v, int64_t n) {
   return v.kind == Value::Kind::kConst && v.number == n;
 }
 
-using Fields = std::array<Value, kSlots>;
-using Guards = absl::btree_set<std::string>;
-struct FieldsLess {
-  bool operator()(const Fields &a, const Fields &b) const {
-    for (size_t slot = 0; slot < a.size(); ++slot) {
-      if (int order = Order(a[slot], b[slot]); order != 0) {
-        return order < 0;
-      }
-    }
-    return false;
+// The one copy of `value`: two that are the same are at one address. The
+// pointers in it are only compared, so one of a unit that is gone does no harm.
+const Value *absl_nonnull Interned(Value value) {
+  // The keys stay put too: a shape has the address of each of its values.
+  static absl::NoDestructor<absl::node_hash_set<Value>> values;
+  return &*values->insert(std::move(value)).first;
+}
+
+// The value of each slot, by its one copy: the maps of shapes compare little
+// else, and nearly all they compare are the same.
+class Fields {
+ public:
+  explicit Fields(const Value &every) { values_.fill(Interned(every)); }
+
+  const Value &operator[](size_t slot) const { return *values_[slot]; }
+  void Set(size_t slot, Value value) {
+    values_[slot] = Interned(std::move(value));
   }
+  // Every slot of the object.
+  void SetTracked(const Value &value) {
+    std::fill_n(values_.begin(), kTracked, Interned(value));
+  }
+
+  friend bool operator<(const Fields &a, const Fields &b) {
+    if (a.values_ == b.values_) {
+      return false;
+    }
+    auto [in_a, in_b] = std::ranges::mismatch(a.values_, b.values_);
+    return IsBefore(**in_a, **in_b);
+  }
+
+ private:
+  std::array<const Value *, kSlots> values_ = {};
 };
-using Shapes = absl::btree_map<Fields, Guards, FieldsLess>;
+using Guards = absl::btree_set<std::string>;
+using Shapes = absl::btree_map<Fields, Guards>;
 using Outcome = std::pair<Fields, Guards>;
 
-Fields Filled(const Value &v) {
-  Fields f;
-  f.fill(v);
-  return f;
-}
 const Fields &Saturated() {
   static const absl::NoDestructor<Fields> kSaturated(
-      Filled(Top("more than 32 shapes reach this point")));
+      Fields(Top("more than 32 shapes reach this point")));
   return *kSaturated;
 }
 // `f` with every slot of the object Top, for a request had it.
 Fields Changed(Fields f) {
-  std::fill_n(f.begin(), kTracked,
-              Top("a send hands the object to the request, which may change "
-                  "it"));
+  f.SetTracked(
+      Top("a send hands the object to the request, which may change it"));
   return f;
 }
 
@@ -402,7 +417,7 @@ Shapes MapShapes(const Shapes &state,
   for (const auto &[fields, guards] : state) {
     for (auto &[next, extra] : step(fields)) {
       extra.insert(guards.begin(), guards.end());
-      Merge(out, {{std::move(next), std::move(extra)}});
+      Merge(out, {{next, std::move(extra)}});
     }
   }
   return out;
@@ -1071,13 +1086,6 @@ struct FlowResult {
 
 // A run of a function's body for one parameter, from one shape at its entry.
 using CalleeRun = std::pair<Key, Fields>;
-struct RunLess {
-  bool operator()(const CalleeRun &a, const CalleeRun &b) const {
-    return a.first != b.first ? a.first < b.first
-                              : FieldsLess()(a.second, b.second);
-  }
-};
-
 // A call in `f` of `body`, given the object: whether it is of a funnel member
 // that waits for the reply, whether it may send, and the records the object may
 // be found as when it gives others its pointer (Engine::RecordsDown).
@@ -1720,7 +1728,7 @@ class Engine {
       values_;
   // What each callee gave from each shape it was run from (O13), and the runs
   // the last one asked for and did not find.
-  absl::btree_map<CalleeRun, FlowResult, RunLess> runs_;
+  absl::btree_map<CalleeRun, FlowResult> runs_;
   std::vector<CalleeRun> missing_;
   // The uses of every function by symbol, read when one is first asked for:
   // empty until then, as every unit that has a send has a call.
@@ -4395,10 +4403,10 @@ Shapes Engine::ApplyStore(const Action &action, const Stmt *absl_nonnull s,
     for (const auto &[value, literals] : alternatives) {
       Fields next = fields;
       for (int slot : SlotsOf(at)) {
-        next[static_cast<size_t>(slot)] =
-            Stored(at, fields, before ? *before : value, slot, text);
+        next.Set(static_cast<size_t>(slot),
+                 Stored(at, fields, before ? *before : value, slot, text));
       }
-      outcomes.emplace_back(std::move(next), literals);
+      outcomes.emplace_back(next, literals);
     }
     return outcomes;
   });
@@ -4435,14 +4443,16 @@ Shapes Engine::ApplyNeighbour(const Action &action,
   return EachShape(state, [&](const Fields &fields) {
     Fields next = fields;
     for (int slot = kInSize0; slot < kInValue0; ++slot) {
-      Value &v = next[static_cast<size_t>(slot)];
+      const Value &v = next[static_cast<size_t>(slot)];
       if (v.kind == Value::Kind::kCounted && Overlap(v.place, action.place)) {
-        v = Top(absl::StrCat("a store may have changed `",
-                             CountingField(v.text), "`, which counts it"));
+        next.Set(
+            static_cast<size_t>(slot),
+            Top(absl::StrCat("a store may have changed `",
+                             CountingField(v.text), "`, which counts it")));
       }
     }
     if (var != nullptr || Overlap(next[kHeld].place, action.place)) {
-      next[kHeld] = held;
+      next.Set(kHeld, held);
     }
     return next;
   });
@@ -4454,14 +4464,14 @@ Shapes Engine::ApplyNeighbour(const Action &action,
 Fields CountedBeside(Fields fields) {
   const Value &held = fields[kHeld];
   for (int slot = kInSize1; slot < kInValue0; ++slot) {
-    Value &v = fields[static_cast<size_t>(slot)];
+    const Value &v = fields[static_cast<size_t>(slot)];
     // An integer variable, so `v` is its value too, a kEq or a kWraps.
     if (held.kind == Value::Kind::kEq && v.var == held.var &&
         v.bits == held.bits && v.is_signed == held.is_signed) {
-      v = {.kind = Value::Kind::kCounted,
-           .number = held.number,
-           .text = held.text,
-           .place = held.place};
+      fields.Set(static_cast<size_t>(slot), {.kind = Value::Kind::kCounted,
+                                             .number = held.number,
+                                             .text = held.text,
+                                             .place = held.place});
     }
   }
   return fields;
@@ -4547,8 +4557,9 @@ std::vector<Outcome> Engine::WithNumbers(
         Outcome outcome = so_far;
         outcome.second.insert(conditions.begin(), conditions.end());
         for (int slot : slots) {
-          outcome.first[static_cast<size_t>(slot)] = NumberGiven(
-              fields[static_cast<size_t>(slot)], value, slot, callee, index);
+          outcome.first.Set(static_cast<size_t>(slot),
+                            NumberGiven(fields[static_cast<size_t>(slot)],
+                                        value, slot, callee, index));
         }
         next.push_back(std::move(outcome));
       }
@@ -4652,7 +4663,7 @@ Value Engine::StringGiven(const Value &v,
 // `fields` with no variable that has kResult: it is one of another function.
 Fields Unbound(Fields fields) {
   if (fields[kResult].var != nullptr) {
-    fields[kResult] = Top("");
+    fields.Set(kResult, Top(""));
   }
   return fields;
 }
@@ -4672,10 +4683,12 @@ Shapes Engine::Returned(const Shapes &shapes, const Guards &guards,
         return v.var != nullptr && v.var->getDeclContext() == callee;
       };
       if (of_callee(next[kHeld])) {
-        next[kHeld] = Top("");  // CountedBeside has said what it holds
+        next.Set(kHeld, Top(""));  // CountedBeside has said what it holds
       }
-      for (Value &v : next) {
-        v = of_callee(v) ? StringGiven(v, callee, call, f) : v;
+      for (size_t slot = 0; slot < kSlots; ++slot) {
+        if (of_callee(next[slot])) {
+          next.Set(slot, StringGiven(next[slot], callee, call, f));
+        }
       }
       conditions.insert(guards.begin(), guards.end());
     }
@@ -4696,7 +4709,7 @@ Value WaitedFor(const FlowResult &flow, const std::string &name) {
 // record from the caller's down to what the callee was given.
 Fields KeptByCallee(Fields left, const Fields &before, const Called &called) {
   if (IsConst(left[kKept], 1) && left[kKept].text != before[kKept].text) {
-    left[kKept] = KeptAs(left[kKept], called.records);
+    left.Set(kKept, KeptAs(left[kKept], called.records));
   }
   return left;
 }
@@ -4731,9 +4744,9 @@ void Engine::ApplyCall(const Action &action, const Stmt *absl_nonnull s,
   for (const auto &[fields, guards] : state) {
     CalleeRun wanted(Key(body, action.param), fields);
     if (called.waits) {
-      wanted.second[kSync] = Const(kWaiting, "");
+      wanted.second.Set(kSync, Const(kWaiting, ""));
     }
-    wanted.second[kResult] = Top("");
+    wanted.second.Set(kResult, Top(""));
     auto it = runs_.find(wanted);
     if (it == runs_.end()) {
       missing_.push_back(std::move(wanted));
@@ -4755,9 +4768,9 @@ void Engine::ApplyCall(const Action &action, const Stmt *absl_nonnull s,
             EachShape(Returned(send.shapes, guards, body, called.call, f),
                       [&](const Fields &sent) {
                         Fields next = sent;
-                        next[kSync] =
-                            called.waits ? WaitedFor(flow, name) : sent[kSync];
-                        next[kResult] = Top("");
+                        next.Set(kSync, called.waits ? WaitedFor(flow, name)
+                                                     : sent[kSync]);
+                        next.Set(kResult, Top(""));
                         return next;
                       }));
     }
@@ -4777,23 +4790,24 @@ Fields Engine::AfterCall(const Fields &left, const Fields &before,
                          const Called &called) {
   Fields next = called.waits && IsConst(left[kSent], 1) ? Finished(left) : left;
   if (called.sends) {
-    next = WithoutLoads(std::move(next));
+    next = WithoutLoads(next);
   }
-  next[kSync] = before[kSync];
+  next.Set(kSync, before[kSync]);
   if (called.waits) {
-    next[kResult] = Top("");  // the reply's, whatever the body says
+    next.Set(kResult, Top(""));  // the reply's, whatever the body says
   }
-  return KeptByCallee(std::move(next), before, called);
+  return KeptByCallee(next, before, called);
 }
 
 // `fields`, of the object of the root `subject`, before any request has it and
 // its pointer is kept.
 Fields Unsent(Fields fields, const VarDecl *absl_nonnull subject) {
   for (int slot : {kStage, kSync, kSent, kKept}) {
-    fields[static_cast<size_t>(slot)] = Const(0, "");
+    fields.Set(static_cast<size_t>(slot), Const(0, ""));
   }
-  fields[kResult] = Top("");
-  fields[kAlone] = Const(IsRecord(subject->getType(), "fuse_args") ? 1 : 0, "");
+  fields.Set(kResult, Top(""));
+  fields.Set(kAlone,
+             Const(IsRecord(subject->getType(), "fuse_args") ? 1 : 0, ""));
   return fields;
 }
 
@@ -4807,10 +4821,10 @@ Shapes Engine::ObjectMade(const Action &action,
     return KeptFor(kept_[action.records[0]], action.records);
   }
   if (action.callee == nullptr) {
-    return {{Unsent(Filled(Const(0, "{}")), subject), {}}};
+    return {{Unsent(Fields(Const(0, "{}")), subject), {}}};
   }
   const FunctionDecl *body = Definition(CalleeOf(action));
-  CalleeRun wanted(Key(body, action.param), Fields{});
+  CalleeRun wanted(Key(body, action.param), Fields(Value{}));
   auto it = runs_.find(wanted);
   if (it == runs_.end()) {
     missing_.push_back(std::move(wanted));
@@ -4885,12 +4899,12 @@ bool MayUndo(const Action &action, const Fields &fields) {
            action.kind == Action::Kind::kStage ||
            action.kind == Action::Kind::kClear;
   }
-  return std::ranges::any_of(
-      std::span(fields).subspan(kInSize0, kInValue0 - kInSize0),
-      [&](const Value &v) {
-        return v.kind == Value::Kind::kCounted &&
-               Overlap(v.place, action.place);
-      });
+  return absl::c_any_of(std::views::iota(size_t{kInSize0}, size_t{kInValue0}),
+                        [&](size_t slot) {
+                          const Value &v = fields[slot];
+                          return v.kind == Value::Kind::kCounted &&
+                                 Overlap(v.place, action.place);
+                        });
 }
 
 // The store `s` of the object into a request.
@@ -4906,8 +4920,10 @@ void ApplySend(const Stmt *absl_nonnull s, Shapes &state, FlowResult &result) {
   // one field, and a later store may be to another (MayUndo).
   state = EachShape(state, [&](const Fields &fields) {
     Fields next = WithoutLoads(CountedBeside(fields));
-    next[kSent] = Const(1, "");
-    next[kStage].number *= 2;
+    next.Set(kSent, Const(1, ""));
+    Value stage = fields[kStage];
+    stage.number *= 2;
+    next.Set(kStage, std::move(stage));
     return next;
   });
 }
@@ -4921,11 +4937,10 @@ clang::QualType HolderOf(const VarDecl *absl_nonnull var) {
 // `fields` once all of what holds the object is set to zero.
 Fields Cleared(const Fields &fields) {
   Fields next = fields;
-  std::fill_n(next.begin(), kTracked,
-              IsConst(fields[kStage], 1)
-                  ? Top("cleared after the post-funnel stage")
-                  : Const(0, "{}"));
-  next[kHeld] = Top("");
+  next.SetTracked(IsConst(fields[kStage], 1)
+                      ? Top("cleared after the post-funnel stage")
+                      : Const(0, "{}"));
+  next.Set(kHeld, Top(""));
   return next;
 }
 
@@ -4933,7 +4948,7 @@ Fields Cleared(const Fields &fields) {
 Shapes KeptFor(const Shapes &shapes, const std::vector<std::string> &records) {
   return EachShape(shapes, [&](const Fields &fields) {
     Fields next = fields;
-    next[kKept] = KeptAs(fields[kKept], records);
+    next.Set(kKept, KeptAs(fields[kKept], records));
     return next;
   });
 }
@@ -4949,7 +4964,7 @@ void Engine::Apply(const Action &action, const Stmt *absl_nonnull s,
   if (action.kind == Action::Kind::kStage) {
     state = EachShape(state, [&](const Fields &fields) {
       Fields next = fields;
-      next[kStage] = Const(1, action.callee->getName().str());
+      next.Set(kStage, Const(1, action.callee->getName().str()));
       return next;
     });
   } else if (action.kind == Action::Kind::kSend) {
@@ -4967,8 +4982,8 @@ void Engine::Apply(const Action &action, const Stmt *absl_nonnull s,
       Action at = Located(action, fields);
       Fields next = fields;
       for (int slot : SlotsOf(at)) {
-        next[static_cast<size_t>(slot)] =
-            Clobbered(at, fields, slot, f->getASTContext());
+        next.Set(static_cast<size_t>(slot),
+                 Clobbered(at, fields, slot, f->getASTContext()));
       }
       return next;
     });
@@ -5258,11 +5273,11 @@ void Initialise(const clang::FieldDecl *absl_nonnull field,
   std::optional<int64_t> n =
       slots.size() == 1 && slots[0] != kEnd ? Int(init, context) : std::nullopt;
   for (int slot : slots) {
-    fields[static_cast<size_t>(slot)] =
-        n ? Fit({.bits = FieldBits(field, context),
-                 .field_signed = IsSigned(field->getType())},
-                Const(*n, Text(init, context)), slot)
-          : unknown;
+    fields.Set(static_cast<size_t>(slot),
+               n ? Fit({.bits = FieldBits(field, context),
+                        .field_signed = IsSigned(field->getType())},
+                       Const(*n, Text(init, context)), slot)
+                 : unknown);
   }
 }
 
@@ -5291,9 +5306,9 @@ Fields Engine::InitialFields(const VarDecl *absl_nonnull subject) {
   const ASTContext &context = subject->getASTContext();
   const Expr *init = ObjectInitialiser(
       subject->getInit(), WayFrom(subject->getType()).value_or(Way{}));
-  Fields fields = Filled(Const(0, "{}"));
+  Fields fields = Fields(Const(0, "{}"));
   if (init == nullptr) {
-    fields = Filled(Top("the object has no initialiser"));
+    fields = Fields(Top("the object has no initialiser"));
   } else if (const auto *list = llvm::dyn_cast<clang::InitListExpr>(init)) {
     for (const auto &[field, element] : Elements(list)) {
       if (!IsAllZero(element, context)) {
@@ -5301,10 +5316,10 @@ Fields Engine::InitialFields(const VarDecl *absl_nonnull subject) {
       }
     }
   } else if (!IsAllZero(init, context)) {
-    fields = Filled(Top(absl::StrCat("the initialiser `", Text(init, context),
+    fields = Fields(Top(absl::StrCat("the initialiser `", Text(init, context),
                                      "` is not a list")));
   }
-  return Unsent(std::move(fields), subject);
+  return Unsent(fields, subject);
 }
 
 // What the statement `s` does to the object: its action in the plan, if any,
@@ -5392,8 +5407,9 @@ void Engine::NoteResult(const Stmt *absl_nonnull s,
     bool given = IsFollowedCall(s, plan);
     state = EachShape(state, [&](const Fields &fields) {
       Fields next = fields;
-      next[kResult] =
-          given || fields[kResult].var != nullptr ? fields[kResult] : Top("");
+      next.Set(kResult, given || fields[kResult].var != nullptr
+                            ? fields[kResult]
+                            : Top(""));
       return next;
     });
     return;
@@ -5408,7 +5424,7 @@ void Engine::NoteResult(const Stmt *absl_nonnull s,
   }
   state = EachShape(state, [&](const Fields &fields) {
     Fields next = fields;
-    next[kResult] = ResultAfter(step, fields[kResult]);
+    next.Set(kResult, ResultAfter(step, fields[kResult]));
     return next;
   });
 }
@@ -5903,12 +5919,13 @@ Fields Engine::Counted(Fields fields, const Stmt *absl_nonnull site,
   }
   Held held = HeldAt(site, local, *stores, f);
   for (int slot = kInSize1; slot < kInValue0; ++slot) {
-    Value &v = fields[static_cast<size_t>(slot)];
+    const Value &v = fields[static_cast<size_t>(slot)];
     bool variable = v.kind == Value::Kind::kEq || v.kind == Value::Kind::kWraps;
     if (const clang::FieldDecl *field =
             variable ? CountOf(v, local, held, sent.number)
                      : ReadBack(v, local, *stores, site, sent.number, f)) {
-      v = {.kind = Value::Kind::kCounted, .text = CountedBy(field)};
+      fields.Set(static_cast<size_t>(slot),
+                 {.kind = Value::Kind::kCounted, .text = CountedBy(field)});
     }
   }
   return fields;
@@ -5926,7 +5943,7 @@ Fields Engine::CountedAsSent(Fields fields) {
                sent.kind == Value::Kind::kConst &&
                fields[kInNumargs].number != 0;
   for (int slot = kInSize1; slot < kInValue0; ++slot) {
-    Value &v = fields[static_cast<size_t>(slot)];
+    const Value &v = fields[static_cast<size_t>(slot)];
     if (v.kind != Value::Kind::kCounted || v.place.empty()) {
       continue;
     }
@@ -5938,9 +5955,10 @@ Fields Engine::CountedAsSent(Fields fields) {
             });
     if (!there || first.place != record ||
         v.number > sent.number * std::numeric_limits<uint8_t>::digits) {
-      v = Top(absl::StrCat("`", CountingField(v.text),
-                           "`, which counts it, is not in the first argument "
-                           "as it is sent"));
+      fields.Set(static_cast<size_t>(slot),
+                 Top(absl::StrCat("`", CountingField(v.text),
+                                  "`, which counts it, is not in the first "
+                                  "argument as it is sent")));
     }
   }
   return fields;
@@ -5953,7 +5971,7 @@ Fields Terminated(Fields fields) {
     auto size = static_cast<size_t>(kInSize0) + static_cast<size_t>(i);
     auto value = static_cast<size_t>(kInValue0) + static_cast<size_t>(i);
     if (IsConst(fields[size], 1) && fields[value].kind == Value::Kind::kNul) {
-      fields[size] = fields[value];
+      fields.Set(size, fields[value]);
     }
   }
   return fields;
@@ -6209,7 +6227,7 @@ void Engine::EscapeRows(const std::string &where, const Plan &plan,
                              plan.subject->getName().str(),
                              "` escapes: ", why));
   }
-  Fields top = Filled(Top(absl::StrCat("the object escapes: ", escapes[0])));
+  Fields top = Fields(Top(absl::StrCat("the object escapes: ", escapes[0])));
   for (const auto &[key, action] : plan.actions) {
     if (Sends(action)) {
       rows.insert(RowOf(top, {}, SiteHead(where, sites, key), "-"));
@@ -6251,7 +6269,7 @@ FlowResult Engine::RootFlow(const FunctionDecl *absl_nonnull f,
                       : Top("the object is not initialised");
   Shapes entry;  // of a pointer that has no object yet, none
   if (!OnHeap(var)) {
-    entry = {{Unsent(Filled(initial), var), {}}};
+    entry = {{Unsent(Fields(initial), var), {}}};
   }
   FlowResult flow = Evaluate(f, var, plan, entry);
   Keep(flow.exit, f);
@@ -6384,8 +6402,8 @@ void Engine::SendRows(const std::string &head, const SendSite &send,
     for (const std::string &literal : guards) {
       resolved.insert(Resolved(literal, fields, send.site, plan, f));
     }
-    named[kSync] = outlives ? Outlived(fields) : fields[kSync];
-    shapes.emplace_back(std::move(named), std::move(resolved));
+    named.Set(kSync, outlives ? Outlived(fields) : fields[kSync]);
+    shapes.emplace_back(named, std::move(resolved));
   }
   // One that is as another in all a row says, and has every guard of the
   // other's and more, is that one's row.
@@ -7477,7 +7495,7 @@ bool Engine::Freeing(const Key &key) {
   }
   Plan plan = summary.plan;  // a run may summarise more
   const VarDecl *param = SubjectOf(key);
-  Fields fields = Unsent(Filled(Top("a finished request's")), param);
+  Fields fields = Unsent(Fields(Top("a finished request's")), param);
   return Evaluate(key.first, param, plan, {{fields, {}}}).exit.empty();
 }
 
@@ -7903,12 +7921,12 @@ void Engine::Join(const Shapes &shapes) {
 
 // Any shape may be that of a kept `record`, for `why`.
 void Engine::Saturate(const std::string &record, std::string_view why) {
-  Fields fields = Filled(Top(absl::StrCat("the object is kept, and ", why)));
+  Fields fields = Fields(Top(absl::StrCat("the object is kept, and ", why)));
   for (int slot : {kStage, kSync, kAlone, kSent}) {
-    fields[static_cast<size_t>(slot)] = Const(0, "");
+    fields.Set(static_cast<size_t>(slot), Const(0, ""));
   }
-  fields[kResult] = Top("");
-  fields[kKept] = Const(1, absl::StrJoin(alike_[record], " "));
+  fields.Set(kResult, Top(""));
+  fields.Set(kKept, Const(1, absl::StrJoin(alike_[record], " ")));
   Join({{fields, {}}});
 }
 
@@ -7958,13 +7976,13 @@ Shapes Engine::Found(const Shapes &shapes) {
 Fields Engine::AsFound(const Fields &fields, bool finished) {
   Fields left = CountedBeside(fields);
   if (finished) {
-    left = GivenBack(std::move(left));
+    left = GivenBack(left);
   }
   for (int slot : {kStage, kSync, kSent}) {
-    left[static_cast<size_t>(slot)] = Const(0, "");
+    left.Set(static_cast<size_t>(slot), Const(0, ""));
   }
-  left[kHeld] = Top("");
-  left[kResult] = Top("");
+  left.Set(kHeld, Top(""));
+  left.Set(kResult, Top(""));
   return left;
 }
 
@@ -7975,9 +7993,9 @@ Shapes Engine::Unnamed(const Shapes &shapes,
   Shapes unnamed;
   for (const auto &[fields, guards] : shapes) {
     for (auto &[given, conditions] : GivenByCallers(fields, f)) {
-      for (Value &v : given) {
-        if (v.var != nullptr) {
-          v = OwnValue(v, f);
+      for (size_t slot = 0; slot < kSlots; ++slot) {
+        if (given[slot].var != nullptr) {
+          given.Set(slot, OwnValue(given[slot], f));
         }
       }
       conditions.insert(guards.begin(), guards.end());
@@ -8038,8 +8056,8 @@ void Engine::LetOthersRun(const clang::CallExpr *absl_nonnull call,
             EachShape(kept_[std::string(record)], [&](const Fields &fields) {
               Fields next = fields;
               for (int slot : {kStage, kSync, kSent, kResult}) {
-                next[static_cast<size_t>(slot)] =
-                    before[static_cast<size_t>(slot)];
+                next.Set(static_cast<size_t>(slot),
+                         before[static_cast<size_t>(slot)]);
               }
               return next;
             }));
@@ -8173,11 +8191,11 @@ void Engine::MakeUnfollowed(const Expr *absl_nonnull e, const KeptRecord &kept,
     return;
   }
   if (cast != nullptr && IsZeroed(e, e->getType()->getPointeeType(), f)) {
-    Fields zero = Filled(Const(0, "{}"));
+    Fields zero = Fields(Const(0, "{}"));
     for (int slot : {kStage, kSync, kAlone, kSent}) {
-      zero[static_cast<size_t>(slot)] = Const(0, "");
+      zero.Set(static_cast<size_t>(slot), Const(0, ""));
     }
-    zero[kResult] = Top("");
+    zero.Set(kResult, Top(""));
     Keep(KeptFor({{zero, {}}}, {kept.name}), f);
     return;
   }
@@ -8551,7 +8569,7 @@ bool Engine::Leaves(const FunctionDecl *absl_nonnull f,
   if (!plan.Escapes().empty()) {
     return true;
   }
-  Fields fields = Unsent(Filled(Top("a caller's")), subject);
+  Fields fields = Unsent(Fields(Top("a caller's")), subject);
   return !Evaluate(f, subject, plan, {{fields, {}}}).exit.empty();
 }
 
@@ -8627,7 +8645,7 @@ void Overlie(const clang::FieldDecl *absl_nonnull field,
     value = {.kind = Value::Kind::kOverlaid, .text = other};
   }
   for (int slot : SlotsOfField(field)) {
-    fields[static_cast<size_t>(slot)] = value;
+    fields.Set(static_cast<size_t>(slot), value);
   }
 }
 
@@ -8741,11 +8759,13 @@ std::vector<const FunctionDecl *> Engine::Bodies() const {
 // `fields` after a statement that may have sent the object: what a size was
 // read from is asked for at that send alone (HoldsSince).
 Fields WithoutLoads(Fields fields) {
-  for (Value &v : fields) {
-    if (v.load != nullptr) {
+  for (size_t slot = 0; slot < kSlots; ++slot) {
+    if (fields[slot].load != nullptr) {
+      Value v = fields[slot];
       v.load = nullptr;
       v.var = nullptr;
       v.fields.clear();
+      fields.Set(slot, std::move(v));
     }
   }
   return fields;
@@ -8757,15 +8777,17 @@ Fields Engine::GivenBack(Fields fields) {
   Whereabouts where = IsConst(fields[kAlone], 1) ? Whereabouts::kOnItsOwn
                                                  : Whereabouts::kInAStruct;
   for (const auto &[slot, who] : OthersSlots(where)) {
-    fields[static_cast<size_t>(slot)] =
+    fields.Set(
+        static_cast<size_t>(slot),
         Top(absl::StrCat("a request had the object, and others may store in "
                          "it, in ",
-                         who));
+                         who)));
   }
-  fields[kHeld] = Top("");
+  fields.Set(kHeld, Top(""));
   for (int slot = kInSize1; slot < kInValue0; ++slot) {
     if (fields[static_cast<size_t>(slot)].kind == Value::Kind::kCounted) {
-      fields[static_cast<size_t>(slot)] = Top("a request had what counts it");
+      fields.Set(static_cast<size_t>(slot),
+                 Top("a request had what counts it"));
     }
   }
   return fields;
@@ -8777,7 +8799,7 @@ Fields Engine::GivenBack(Fields fields) {
 // (O21). What is beside the object may have changed too.
 Fields Engine::Finished(const Fields &fields) {
   Fields next = GivenBack(fields);
-  next[kSent] = Const(0, "");
+  next.Set(kSent, Const(0, ""));
   return next;
 }
 // The rows of one shape of a send in `f` whose op is a parameter of `f`: one
