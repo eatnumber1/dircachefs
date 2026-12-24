@@ -194,6 +194,12 @@ class Observers final : public ProtocolEvents {
   void SyncSnapshotTaken(Context &ctx) override {
     for (ProtocolEvents *o : observers_) o->SyncSnapshotTaken(ctx);
   }
+  void ObjectSyncing(Context &ctx, Ino id) override {
+    for (ProtocolEvents *o : observers_) o->ObjectSyncing(ctx, id);
+  }
+  void ObjectSynced(Context &ctx, Ino id) override {
+    for (ProtocolEvents *o : observers_) o->ObjectSynced(ctx, id);
+  }
   void SyncfsStarting(Context &ctx) override {
     for (ProtocolEvents *o : observers_) o->SyncfsStarting(ctx);
   }

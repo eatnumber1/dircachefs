@@ -21,8 +21,8 @@ class FuseDispatch final : public RequestHandler {
   explicit FuseDispatch(DirCacheFS &fs) : fs_(fs) {}
 
   void Serve(const DecodedRequest &request, ReplySink &sink) override;
-  // The periodic sync point, if one is due.
-  void AfterRequest() override { fs_.RunDueSyncPoint(); }
+  // The periodic sync point's next step, if one is under way or due.
+  bool AfterRequest() override { return fs_.RunDueSyncPoint(); }
   // DirCacheFS::Init's choice.
   absl::StatusOr<InitChoice> Init(const InitOffer &offer) override {
     return fs_.Init(offer);

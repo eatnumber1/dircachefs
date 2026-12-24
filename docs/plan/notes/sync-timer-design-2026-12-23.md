@@ -76,9 +76,9 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
 | Backing | Sync step | When rows are cleared | I/O when the kernel is done |
 |---|---|---|---|
 | generic: any other filesystem, and ext4 without a journal | `fsync` of each due directory and of each due file (russ, 2026-12-23: "For syncing, I think we can still do fsync"); a warning at the start that a failure the filesystem does not report cannot be seen | when both succeed | unknown |
-| ext4 | for each written file, `sync_file_range` with both waits; then one `fsync` of the root directory, a full journal commit that covers every change so far | when dcfs's next change that must start a journal handle succeeds (create, mkdir, link, unlink, rename, setxattr, a truncate that changes the size): an aborted journal refuses those | none at 1, 100 and 10,000 files, new or only chmodded, their inodes in memory or not (measured on 6.18 after a remount that may itself sync; being measured again); `syncfs` sends 1 empty flush there. See the two limits below |
+| ext4 | for each written file, `sync_file_range` with both waits; then one `fsync` of the root directory, a full journal commit that covers every change so far | when dcfs's next change that must start a journal handle succeeds (create, mkdir, link, unlink, rename, setxattr, a truncate that changes the size): an aborted journal refuses those | none at 1, 100 and 10,000 files, new or only chmodded, their inodes in memory or not (measured on 6.18); `syncfs` sends 1 empty flush there. See the two limits below |
 | xfs | as generic, then `getxattr` as the shutdown signal | when both succeed | none for a directory or the `getxattr`; one empty flush for a file: 10,000 files, new or only chmodded, are 10,000 flushes, 0 reads, 0 sectors, 0 FUA (measured on 6.18), and 316 reads once their inodes have left memory |
-| btrfs | `fsync` of each written file, then `BTRFS_IOC_START_SYNC`, `BTRFS_IOC_WAIT_SYNC` and `BTRFS_IOC_START_SYNC` again; a file that only changed gets no `fsync` | every row once the last `START_SYNC` has returned 0; see below why one is not enough | none by the source; measured after a remount that may itself sync, and being measured again |
+| btrfs | `fsync` of each written file, then `BTRFS_IOC_START_SYNC`, `BTRFS_IOC_WAIT_SYNC` and `BTRFS_IOC_START_SYNC` again; a file that only changed gets no `fsync` | every row once the last `START_SYNC` has returned 0; see below why one is not enough | none, after the kernel's own writeback too (measured on 6.18); dropped inodes are read |
 
 - A row stands for metadata only: names, and a file's size, blocks, times,
   owner, mode and xattrs. dcfs caches no contents, so clearing a row says
@@ -116,6 +116,9 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
   the schemes sound (row F3025).
 - The signal of a failed filesystem is read after the `fsync`, never before:
   the failure can come in between.
+- How "none" was measured on ext4 and btrfs: one mount a cell with `commit=1`
+  kept through the counted window, so that no remount could sync first; three
+  identical runs a cell (Main, row F2014).
 - Two limits of ext4's "none". Dropped inodes cost no read because the
   inode table's buffers stay in memory until jbd2 checkpoints them, which a
   journal under pressure need not wait with (from the source, not measured).
@@ -150,7 +153,8 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
   has used the error up (Linux 6.12 with ext4: in 3 runs of 10 no `fsync` told
   of it after). So a failed one marks every written file, and one that a
   mapping may still store to even if it has no row then.
-- Left open: a program's `msync` of a mapping reaches the backing file with no
+- Left open: a program's `msync` of a mapping, or its `O_SYNC` write through a
+  passthrough descriptor, reaches the backing file with no
   request of dcfs's (`fs/backing-file.c:backing_file_mmap`, v6.18). If it is
   told of the error first, a descriptor dcfs opens later hears nothing
   (`lib/errseq.c:errseq_sample`), and the row goes. A real descriptor opened
@@ -217,6 +221,24 @@ Left before the code lands:
 
 1. **Many files** (row F2014): the cost of 10,000 `fsync`s on xfs and generic.
 2. **The kernel's facts** the schemes rest on, each with its guest test.
+
+## How old a row is
+
+A sync point leaves alone what the kernel should not have written yet. The
+dirty table's clock (`seq`) orders the rows; dcfs keeps, in memory, pairs of a
+time and that clock (`dcfs/dirty_ages.h`), at most eleven, and a row is old
+enough if its `seq` is no larger than that of a pair older than the expiry and
+one flusher's period.
+
+- The age counts from when the row was made, not from the last change. So does
+  the kernel's: `fs/fs-writeback.c:__mark_inode_dirty` sets `dirtied_when` only
+  of an inode that is not on a dirty list yet, and `redirty_tail_locked` moves
+  it only to keep the list in order (v6.18).
+- It decides which `fsync`s are tried when, never what may be cleared, so a
+  clock that is set moves a sync and no more.
+- After a start every row counts from the start, so no start syncs at once.
+- With `vm.dirty_expire_centisecs` and the period at 0 every row is old enough
+  at once.
 
 ## The disk's spin-down time
 

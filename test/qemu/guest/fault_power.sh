@@ -607,7 +607,8 @@ lag_setup() {
 	ls "$MNT/d9" >/dev/null
 	# Past the period and the row's expiry (the kernel's flusher runs on
 	# jiffies, which this does not move): the sync point syncs the row too.
-	lag_jump=$(($(cat /proc/sys/vm/dirty_expire_centisecs) / 100 + LAG_INTERVAL))
+	# A second more, for the part of one that date leaves out.
+	lag_jump=$(($(cat /proc/sys/vm/dirty_expire_centisecs) / 100 + LAG_INTERVAL + 1))
 	date -s "@$(($(date +%s) + lag_jump))" >/dev/null
 	ls "$MNT" >/dev/null
 	lag_dirty=$("$TESTUTIL" sql "$DB" "SELECT count(*) FROM dirty")

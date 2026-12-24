@@ -964,12 +964,69 @@ absl::Status MarkAtimeDirty(Context &ctx, InodeId id);
 // dcfs_atime.tla, HeldFillMarkCode: no touch while `dheld`).
 absl::Status MarkAtimeRow(Context &ctx, InodeId id);
 // A mutation's row that a sync point can clear is in the dirty table:
-// Context::dirty.any, and the oldest such row's time if there was none.
+// Context::dirty.any, and the oldest such row's seq if there was none.
 void NoteMutationRow(Context &ctx);
-// Context::dirty.any and .atime for the table as it is, the rows' age
-// counting from now: after a change of Context::dead_held, whose rows are not
-// counted (row F3020).
+// Context::dirty.any and .atime, and their seqs, for the table as it is.
 absl::Status RecountDirty(Context &ctx);
+
+// What a sync point of fsyncs asks of the dirty table (SyncPoint, in
+// dcfs/sync_point.h), a row at a time, so that it never holds the dirty set
+// in memory (docs/rules/design/bounded-memory.md).
+
+// The rows that are old enough for it: those with a seq at most these
+// (DirtyAges), for an access time's row and for any other.
+struct DirtyBounds {
+  uint64_t mutation = 0;
+  uint64_t atime = 0;
+};
+// Tells the ages of the dirty rows (Context::dirty.ages) when the table's clock
+// last moved: before they are asked.
+void NoteDirtyAges(Context &ctx);
+// The rows as old at `now` as the kernel's writeback waits for their kind.
+DirtyBounds OldEnough(const Context &ctx, absl::Time now);
+enum class DirtyKind { kDirectory, kOther };
+struct DirtyObject {
+  InodeId id = 0;
+  uint32_t mode = 0;  // 0: the row outlived its inode.
+  DirtyNeeds needs = DirtyNeeds::kChanged;
+};
+// The first object past `after` with a row that is `old` enough and has not
+// failed; nullopt if there is none.
+absl::StatusOr<std::optional<DirtyObject>> NextDirty(Context &ctx,
+                                                     DirtyKind kind,
+                                                     InodeId after,
+                                                     const DirtyBounds &old);
+// Whether the cache knows a directory that holds `id`, and whether one of
+// those is dirty.
+struct Holders {
+  bool known = false;
+  bool dirty = false;
+};
+absl::StatusOr<Holders> HoldersOf(Context &ctx, InodeId id);
+absl::StatusOr<bool> AnyDirectoryDirty(Context &ctx);
+// Taken just before an object's fsync.
+struct ObjectSnapshot {
+  FillSnapshot fills;
+  uint64_t seq = 0;  // Context::dirty.seq then.
+};
+ObjectSnapshot BeginObjectSync(const Context &ctx);
+// `id`'s own fsync, begun after `before`, has returned 0: removes its row,
+// unless a mutation of it began or ended since (CanFill); and, of a
+// directory, the rows of the new objects it holds that were there before,
+// not changed since their create, which its entries bring with them (formal/
+// writeback.tla, BornWithName). How many rows went.
+absl::StatusOr<int64_t> ClearSynced(Context &ctx, const ObjectSnapshot &before,
+                                    InodeId id);
+// An fsync of the file `id`, dcfs's or a program's, was told that its data
+// could not be written: its row, made now if there is none, stays until
+// another instance of the backing filesystem shows what the disk has
+// (DirtyNeeds::kFailed; formal/writeback.tla, MarksFailed).
+absl::Status MarkSyncFailed(Context &ctx, InodeId id);
+// The same for every written file, once a syncfs has failed: it does not say
+// for whose data, and the file's own fsync may then say nothing (Linux 6.12
+// with ext4, sometimes; formal/writeback.tla, SyncfsFailureMarks). One that a
+// mapping may still store to too, though it has no row (HeldMarked).
+absl::Status MarkWrittenFailed(Context &ctx);
 // Advances the fill guards for `id` (as a mutation's end does): a fill or
 // a sync point whose snapshot came before cannot record it or clear its
 // row. DeadGone's (DirCacheFS::CheckDeadConnections).
@@ -1076,6 +1133,14 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
 // store's row (schema.sql's dirty.reason) forgets the attributes and
 // kCapabilityXattr, an access time's the attributes alone.
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open = false);
+// What the rows need that RecoverDirty has just recovered (dirty.needs).
+// Of its own transaction: a start that dies between the two recovers again.
+enum class LastRun {
+  kStopped,          // in order, over this instance of the backing filesystem
+  kDied,             // the same instance, but not in order
+  kAnotherInstance,  // an earlier boot or mount
+};
+absl::Status ReviseNeeds(Context &ctx, LastRun last);
 
 // The start that trusts the dirty set the last run left (StartRun: a clean
 // stop on this boot over this instance of the backing filesystem): what

@@ -143,7 +143,10 @@ absl::Status SessionLoop::Run() {
     if (queued_.empty()) {
       ASSIGN_OR_RETURN(bool request_ready, WaitForRequest());
       RETURN_IF_ERROR(CheckEnd());
-      if (!request_ready) continue;
+      if (!request_ready) {
+        RETURN_IF_ERROR(GoOnWithWork());
+        continue;
+      }
     } else {
       // A request read ahead waits for no poll; an extra readable now is
       // served before it all the same, as before one the poll would report
@@ -278,6 +281,7 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
               handler_.Destroy();
             }
             state_ = SessionState::kAwaitingInit;
+            work_left_ = false;
             WireBytes<kFuseOutHeaderSize> reply =
                 EncodeReplyHeader(header->unique, 0);
             std::array<struct iovec, 1> parts = {
@@ -292,7 +296,7 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
             handler_.Serve(*decoded, sink_);
             // Not once the session has ended: a stop waits for no disk
             // (docs/design.md, "Shutdown").
-            if (!Ended()) handler_.AfterRequest();
+            work_left_ = !Ended() && handler_.AfterRequest();
           }},
       decoded->body);
 }
@@ -390,9 +394,17 @@ void SessionLoop::MarkInterrupted(uint64_t target) {
   }
 }
 
+absl::Status SessionLoop::GoOnWithWork() {
+  if (!work_left_ || Ended()) return absl::OkStatus();
+  work_left_ = handler_.AfterRequest();
+  return CheckEnd();
+}
+
 absl::StatusOr<bool> SessionLoop::WaitForRequest() {
   // The only wait for a message: the device is non-blocking (SetNonBlocking).
-  return PollAndServeExtras(/*with_device=*/true, absl::InfiniteDuration());
+  return PollAndServeExtras(
+      /*with_device=*/true,
+      work_left_ ? absl::ZeroDuration() : absl::InfiniteDuration());
 }
 
 absl::Status SessionLoop::ServeReadyExtras() {

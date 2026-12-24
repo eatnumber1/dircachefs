@@ -475,8 +475,9 @@ class InvariantChecker final : public ProtocolEvents {
   // table. Not known until the first read, and again after the connection
   // changes (Attach).
   absl::flat_hash_map<int64_t, size_t> dirty_rows_;
-  // schema.sql's dirty.reason CHECK: 'mutation', 'atime', 'store'.
-  static constexpr size_t kDirtyReasons = 3;
+  // schema.sql's dirty.reason CHECK: 'mutation', 'atime', 'store'; and a
+  // failed row (dirty.needs), which no flag speaks of.
+  static constexpr size_t kDirtyReasons = 4;
   std::array<int64_t, kDirtyReasons> dirty_counts_ = {};
   bool dirty_rows_known_ = false;
   // held-row, written-kind: the held_inodes table as the checker last saw

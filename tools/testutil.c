@@ -117,9 +117,10 @@
  *       statfs(2) of <mountpoint> first, a request dcfs serves after every
  *       one queued before it (an asynchronous RELEASE among them), so that
  *       the change is queued on dcfs's watch, which it serves before its next
- *       request, when no request is in flight. And one after <cmd>: dcfs
- *       serves it once the sync point that followed <cmd>'s last request has
- *       ended. Nothing waits on a clock. Exits with
+ *       request, when no request is in flight. And 256 after <cmd>: dcfs
+ *       syncs at least one object, or ends the sync point, after each, so a
+ *       sync point of fewer dirty objects has ended. Nothing waits on a
+ *       clock. Exits with
  *       <cmd>'s status (128 + the signal if a signal ended it).
  *   testutil quiet-writeback
  *       Sets the kernel's writeback as the quiet kernel has it (guest/init):
@@ -1340,6 +1341,7 @@ static int cmd_sync_point(char *argv[]) {
       "/proc/sys/vm/dirty_expire_centisecs",
   };
   enum { kCount = sizeof(kSettings) / sizeof(kSettings[0]) };
+  enum { kRequestsToEnd = 256 };
   char saved[kCount][32];
   struct statfs st;
   int status = 0;
@@ -1379,8 +1381,8 @@ static int cmd_sync_point(char *argv[]) {
     } else {
       status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
     }
-    // Its answer does not matter: a dcfs that <cmd> stopped runs no point.
-    (void)statfs(argv[2], &st);
+    // The answers do not matter: a dcfs that <cmd> stopped runs no point.
+    for (int i = 0; i < kRequestsToEnd; i++) (void)statfs(argv[2], &st);
   }
   for (int i = 0; i < kCount; i++) {
     if (write_proc(kSettings[i], saved[i]) == -1) {

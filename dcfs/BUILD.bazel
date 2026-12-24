@@ -1531,6 +1531,25 @@ qemu_cc_test(
 )
 
 cc_library(
+    name = "dirty_ages",
+    srcs = ["dirty_ages.cc"],
+    hdrs = ["dirty_ages.h"],
+    deps = ["@absl//absl/time"],
+)
+
+qemu_cc_test(
+    name = "dirty_ages_test",
+    size = "small",
+    srcs = ["dirty_ages_test.cc"],
+    deps = [
+      ":dirty_ages",
+      "@absl//absl/time",
+      "@googletest//:gtest",
+      "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "written_files",
     srcs = ["written_files.cc"],
     hdrs = ["written_files.h"],
@@ -1997,6 +2016,7 @@ wrapped_qemu_cc_test(
     ],
     deps = [
       ":span_of",
+      "@absl//absl/base:nullability",
       "@absl//absl/algorithm:container",
       ":fuse_init_policy",
       ":fuse_request",
@@ -2188,6 +2208,25 @@ qemu_cc_test(
 )
 
 cc_library(
+    name = "sync_point",
+    srcs = ["sync_point.cc"],
+    hdrs = ["sync_point.h"],
+    deps = [
+      ":backing",
+      ":context",
+      ":metadata_cache",
+      ":protocol_events",
+      ":status",
+      ":syscalls",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/types:source_location",
+    ],
+)
+
+cc_library(
     name = "dir_cache_fs",
     visibility = ["//dcfs/testonly:__pkg__"],
     srcs = ["dir_cache_fs.cc"],
@@ -2204,6 +2243,7 @@ cc_library(
       ":escape",
       ":backing",
       ":context",
+      ":sync_point",
       ":credentials",
       ":fusectl",
       ":migrate",
@@ -3584,6 +3624,7 @@ cc_library(
     hdrs = ["context.h"],
     deps = [
       ":backing_filesystem",
+      ":dirty_ages",
       ":interrupts",
       ":kernel_cache",
       ":mount_fds",

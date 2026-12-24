@@ -198,6 +198,8 @@ class TraceRecorder final : public ProtocolEvents {
   void WritesEnded(Context &ctx, Ino id) override;
 
   void SyncSnapshotTaken(Context &ctx) override;
+  void ObjectSyncing(Context &ctx, Ino id) override;
+  void ObjectSynced(Context &ctx, Ino id) override;
   void SyncfsStarting(Context &ctx) override;
   void SyncfsDone(Context &ctx) override;
   void SyncCleared(Context &ctx) override;
@@ -296,6 +298,9 @@ class TraceRecorder final : public ProtocolEvents {
     // The requests of directories' traces this frame owns.
     absl::btree_map<Ino, Req> reqs = {};
   };
+
+  // Whether `dir`'s dirty row is a new object's, which `parent` holds.
+  static bool CreatedIn(Context &ctx, Ino dir, Ino parent);
 
   // What a FUSE request is to directory `dir`'s trace.
   struct Mapping {

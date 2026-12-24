@@ -46,9 +46,11 @@ namespace {
 // kSqlMarker, which the cost counter leaves out).
 inline constexpr auto kCheckerSql = FixedString("/*invariant-checker*/ ");
 // A dirty row's reason as dirty_counts_'s index: 0 a mutation's, 1 an
-// access time's, 2 an unseen store's (schema.sql's CHECK allows no other).
+// access time's, 2 an unseen store's (schema.sql's CHECK allows no other);
+// or 3, whatever its reason, one whose fsync failed.
 inline constexpr auto kDirtyKind = FixedString(
-    "CASE reason WHEN 'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END");
+    "CASE WHEN needs = 3 THEN 3 WHEN reason = 'mutation' THEN 0 "
+    "WHEN reason = 'atime' THEN 1 ELSE 2 END");
 
 // The keys of the hash table `table` (a set's elements, a map's keys), in
 // ascending order. The checker's walks issue its SQL in this order: an absl
@@ -613,16 +615,10 @@ absl::Status InvariantChecker::SeeHeldChanges(
 }
 
 // dirty-set: Context::dirty.any false means the table has no mutation's row
-// but those of the files kept for a dead connection (row F3020: by inode, as
-// the code, which compares their number, does not), and Context::dirty.atime
-// false that it has no access time's row. (An unseen store's row has no
-// flag: it drives nothing.)
+// but failed ones, and Context::dirty.atime false that it has no access
+// time's row. (An unseen store's row has no flag: it drives nothing.)
 absl::Status InvariantChecker::DirtyFlagsHold(const Context &ctx) const {
-  int64_t kept = absl::c_count_if(SortedKeys(ctx.dead_held), [&](int64_t id) {
-    auto row = dirty_rows_.find(id);
-    return row != dirty_rows_.end() && row->second == 0;
-  });
-  if (!ctx.dirty.any && dirty_counts_[0] > kept) {
+  if (!ctx.dirty.any && dirty_counts_[0] > 0) {
     return Violation(kDirtySet, "Context::dirty.",
                      "any is false but the dirty table has rows");
   }

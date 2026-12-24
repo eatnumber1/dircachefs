@@ -235,7 +235,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|2
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|capturing_mutating_lambda|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|const_local_value|3
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|pointer_without_nullability|1
-dcfs/dir_cache_fs.cc|DirCacheFS::RunDueSyncPoint|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|const_local_value|1
@@ -355,7 +354,7 @@ dcfs/dir_cache_fs_test.cc|TEST|const_local_value|3
 dcfs/dir_cache_fs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-misplaced-widening-cast|1
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|6
-dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|14
+dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|11
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|119
 dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|167

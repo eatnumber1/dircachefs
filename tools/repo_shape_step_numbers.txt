@@ -19,7 +19,7 @@ dcfs/backing.h 8
 dcfs/backing_test.cc 6
 dcfs/context.h 2
 dcfs/device_id_test.cc 1
-dcfs/dir_cache_fs.cc 12
+dcfs/dir_cache_fs.cc 11
 dcfs/dir_cache_fs.h 10
 dcfs/dir_cache_fs_test.cc 45
 dcfs/fork_split.h 1

@@ -706,6 +706,11 @@ class ProtocolEvents {
   // The syncfs calls are about to be issued (no model step: a recorder
   // checks that the snapshot came right before, with nothing between).
   virtual void SyncfsStarting(Context & /*ctx*/) {}
+  // The same for one object `id` of a sync point that fsyncs each (SyncPoint):
+  // its fsync comes next; then it returned 0. ClearSynced, and SyncCleared,
+  // follow it.
+  virtual void ObjectSyncing(Context & /*ctx*/, Ino /*id*/) {}
+  virtual void ObjectSynced(Context & /*ctx*/, Ino /*id*/) {}
   // Every syncfs returned. Model: nothing (the model's syncfs takes effect
   // at S1, which only allows more crash outcomes).
   virtual void SyncfsDone(Context & /*ctx*/) {}

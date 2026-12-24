@@ -67,6 +67,7 @@
 #include "dcfs/ret_check.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
+#include "dcfs/sync_point.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/time_convert.h"
 
@@ -1750,57 +1751,82 @@ struct statx DirCacheFS::AttrChangePhase3(
   return reads.front().stx;
 }
 
-bool DirCacheFS::SyncDue(absl::Time now) const {
-  // docs/rules/design/dirty-row-no-sooner.md (formal/durability.tla's
-  // RowDue): a row drives a syncfs only once the kernel would have written
-  // its state back by itself. A mutation's row once older than
-  // vm.dirty_expire_centisecs; atime-only rows (step 23.8) once older than
-  // the dirtytime expiry: before that a syncfs would force the write-back
-  // lazytime defers.
-  const WritebackSettings &kernel = ctx_.writeback;
-  return (ctx_.dirty.any && now - ctx_.dirty.any_since >= kernel.expiry) ||
-         (ctx_.dirty.atime &&
-          now - ctx_.dirty.atime_since >= kernel.atime_expiry);
+bool DirCacheFS::SyncDue(const DirtyBounds &old) const {
+  auto due = [](uint64_t oldest, uint64_t bound) {
+    return oldest != 0 && oldest <= bound;
+  };
+  return due(ctx_.dirty.any_seq, old.mutation) ||
+         due(ctx_.dirty.atime_seq, old.atime);
 }
 
-void DirCacheFS::RunDueSyncPoint() {
-  const absl::Time now = ctx_.clock->TimeNow();
+bool DirCacheFS::RunDueSyncPoint() {
+  absl::Time now = ctx_.clock->TimeNow();
+  DirtyState &dirty = ctx_.dirty;
+  if (dirty.moved_seq != dirty.seq) {
+    dirty.moved_seq = dirty.seq;
+    dirty.moved_at = now;
+  }
+  absl::Duration period = ctx_.writeback.period;
+  if (!sync_point_.has_value()) {
+    bool within = period > absl::ZeroDuration() && now - last_sync_ < period;
+    if (within || !BeginDueSyncPoint(now)) return false;
+  }
+  return StepSyncPoint(now);
+}
+
+bool DirCacheFS::BeginDueSyncPoint(absl::Time now) {
   const WritebackSettings &kernel = ctx_.writeback;
+  NoteDirtyAges(ctx_);
+  DirtyBounds old = OldEnough(ctx_, now);
   // formal/durability.tla's PointDue. A period of zero turns the kernel's
   // periodic writeback off, and dcfs's periodic sync point with it (russ,
   // 2026-12-18: "No periodic sync"): then one runs only for a due row, and
-  // at most once an expiry, so that a syncfs that failed, which leaves the
+  // at most once an expiry, so that an fsync that failed, which leaves the
   // rows as old as they were, is not tried again at every request. With an
   // expiry of zero that spaces nothing: after a failure the next waits for
   // a new dirty row (Context::dirty.seq). Either way a clock decides
   // only how often a failing backing is asked again, not what is durable.
-  bool due = kernel.period > absl::ZeroDuration()
-                 ? now - last_sync_ >= kernel.period
-                 : SyncDue(now) && now - last_sync_ >= kernel.expiry &&
-                       (kernel.expiry > absl::ZeroDuration() ||
-                        failed_at_seq_ != ctx_.dirty.seq);
-  if (!due) return;
+  if (kernel.period == absl::ZeroDuration() &&
+      (!SyncDue(old) || now - last_sync_ < kernel.expiry ||
+       (kernel.expiry == absl::ZeroDuration() &&
+        failed_at_seq_ == ctx_.dirty.seq))) {
+    return false;
+  }
   last_sync_ = now;
   SweepPins();
-  // With no row due no backing syscall is made: the disks may be spun
-  // down.
-  // Counted before the syncfs: a row added during it (a cold open's) is a
-  // new one, which a failure must not hide.
-  uint64_t seq_before = ctx_.dirty.seq;
-  // Only a sync point that ran says whether syncing fails: one not due (a
-  // raised vm.dirty_expire_centisecs, with a period) leaves the last
-  // failure standing, so the next failure is still a repeat
-  // (WarnFailedSync). With no period it cannot happen: `due` needs SyncDue.
-  if (SyncDue(now)) {
-    absl::Status synced = SyncBacking(ctx_);
-    // Safe to carry on: the dirty entries stay, and only cost a larger
-    // re-read after a crash.
+  // Counted before the first fsync: a row added during the point (a cold
+  // open's) is a new one, which a failure must not hide.
+  point_began_at_seq_ = ctx_.dirty.seq;
+  // With no row due no backing syscall is made, and no row is looked at: the
+  // disks may be spun down.
+  point_syncs_ = SyncDue(old);
+  sync_point_.emplace(point_syncs_ ? old : DirtyBounds{});
+  return true;
+}
+
+bool DirCacheFS::StepSyncPoint(absl::Time now) {
+  if (point_syncs_ && sync_point_.has_value()) {
+    SyncPoint &point = *sync_point_;
+    absl::StatusOr<bool> stepped = point.Step(ctx_);
+    if (stepped.ok() && *stepped) return true;
+    absl::Status synced = stepped.status();
+    if (synced.ok()) synced = RecountDirty(ctx_);
+    if (synced.ok()) synced = point.file_failure();
+    LOG_IF(INFO, point.cleared() > 0)
+        << "sync point: cleared " << point.cleared() << " dirty rows in "
+        << absl::FormatDuration(now - last_sync_);
+    // Only a sync point that ran says whether syncing fails: one not due (a
+    // raised vm.dirty_expire_centisecs, with a period) leaves the last
+    // failure standing, so the next failure is still a repeat
+    // (WarnFailedSync). Safe to carry on after one: the dirty rows stay, and
+    // only cost a larger re-read after a crash.
     if (!synced.ok()) WarnFailedSync(now, synced);
     if (synced.ok()) last_good_sync_ = now;
-    failed_at_seq_ = synced.ok() ? std::nullopt : std::optional(seq_before);
+    failed_at_seq_ =
+        synced.ok() ? std::nullopt : std::optional(point_began_at_seq_);
   }
-  // The durable point comes after the backing half, so that it covers the
-  // dirty set's clearing too.
+  sync_point_.reset();
+  // The durable point comes last, so that it covers the rows' clearing too.
   absl::Status durable = MakeCacheDurable();
   // Nothing repairs this: Linux reports a writeback error to one fsync only
   // (Documentation/filesystems/vfs.rst:718, Linux v7.3-rc7), and the pages
@@ -1813,6 +1839,7 @@ void DirCacheFS::RunDueSyncPoint() {
       << "sync point: fsync of the cache's WAL failed; dcfs discards the "
          "cache and stops: "
       << durable;
+  return false;
 }
 
 absl::Status DirCacheFS::SyncNow() {
@@ -4008,7 +4035,15 @@ absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
   RETURN_IF_ERROR(
       CheckInterrupted(ctx_, InterruptionPoint("an fsync's syscall")));
   BackingCall("FsyncFd");
-  RETURN_IF_ERROR(FsyncFd(fd, request.datasync));
+  if (absl::Status synced = FsyncFd(fd, request.datasync); !synced.ok()) {
+    // The kernel says it once: dcfs's own fsync of the file would return 0
+    // (DirtyNeeds::kFailed). Without the mark a power loss could leave the
+    // cache a size the disk does not have, no more.
+    absl::Status marked = MarkSyncFailed(ctx_, id);
+    LOG_IF(WARNING, !marked.ok())
+        << "marking inode " << id << ", whose fsync failed: " << marked;
+    return synced;
+  }
   // The fsync makes durable what the backing filesystem's fsync does, no
   // more (a sync point that runs no syncfs, so the dirty set stays; step
   // 25.28b).

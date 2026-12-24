@@ -19,6 +19,7 @@
 #include "absl/time/clock_interface.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/dirty_ages.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/mount_fds.h"
@@ -35,6 +36,7 @@ enum class DirtyNeeds : int8_t {
   kCreated = 0,  // the directory that holds the new object
   kChanged = 1,  // the object
   kWritten = 2,  // the object, whose data may have grown it
+  kFailed = 3,   // nothing can: an fsync of it failed
 };
 
 // In-memory bookkeeping for the durable dirty set (the `dirty` table; see
@@ -46,10 +48,8 @@ struct DirtyState {
   // connection (Context::dead_held; row F3020). Conservatively true until
   // startup recovery or a sync point has emptied it; lets the periodic sync
   // (DirCacheFS::RunDueSyncPoint) skip idle periods without a query per
-  // request. These rows drive a sync point's syncfs once the oldest is older
-  // than the kernel's expiry (any_since, WritebackSettings::expiry); an access
-  // time's row once older than the dirtytime expiry, or with one that runs for
-  // another reason.
+  // request. These rows drive a sync point once the oldest is old enough
+  // (any_seq); an access time's row once older than the dirtytime expiry.
   bool any = true;
   // Whether it may hold an access time's row (MarkAtimeDirty), likewise
   // conservative. (An unseen store's row, MarkUnseenStore, has no flag: it
@@ -64,14 +64,21 @@ struct DirtyState {
   // value. Starts each run at the table's largest seq (RecoverDirty), so a
   // row the last run left is never newer than a snapshot of this one.
   uint64_t seq = 0;
-  // When the oldest mutation's row (`any`) may have been added
-  // (InfiniteFuture: none since a sync point or recovery left none): with
-  // WritebackSettings::expiry, when they drive a sync point
-  // (DirCacheFS::SyncDue; formal/durability.tla's `age`).
-  absl::Time any_since = absl::InfiniteFuture();
-  // Likewise for the oldest atime-only row, with
-  // WritebackSettings::atime_expiry.
-  absl::Time atime_since = absl::InfiniteFuture();
+  // The seq of the oldest mutation's row (`any`) there may be, or 0 if a sync
+  // point or recovery has left none since: with its age (DirtyAges), when
+  // they drive a sync point (DirCacheFS::SyncDue; formal/durability.tla's
+  // `age`).
+  uint64_t any_seq = 0;
+  // Likewise of the oldest atime-only row.
+  uint64_t atime_seq = 0;
+  // The rows' ages, for each of the two waits (NoteDirtyAges, OldEnough). From
+  // nothing at each start: a row that the last run left counts from there, so
+  // no start syncs at once.
+  DirtyAges ages;
+  DirtyAges atime_ages;
+  // `seq` after the last request that moved it, and when that ended.
+  uint64_t moved_seq = 0;
+  absl::Time moved_at = absl::InfinitePast();
   // Inodes whose dirty row is known to be durable: committed with
   // sqlite3::Durability::kSync since the table was last cleared. A phase 1
   // touching only these needs no WAL fsync of its own, since startup
@@ -114,6 +121,11 @@ struct WritebackSettings {
   static constexpr absl::Duration kKernelAtimeExpiry =
       absl::Hours(kKernelAtimeExpiryHours);
   absl::Duration atime_expiry = kKernelAtimeExpiry;
+  // How old a row is before dcfs syncs it (docs/rules/design/
+  // dirty-row-no-sooner.md): the flusher writes what has expired within one of
+  // its periods (formal/writeback_clock.tla).
+  absl::Duration Wait() const { return expiry + period; }
+  absl::Duration AtimeWait() const { return atime_expiry + period; }
 };
 
 // In-memory bookkeeping that keeps a cache fill (a population: reading the

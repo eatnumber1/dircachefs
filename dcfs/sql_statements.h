@@ -404,7 +404,8 @@ inline constexpr std::string_view kSqlMarkAtimeDirty =
 // write may have grown (dirty.needs).
 inline constexpr std::string_view kSqlMarkUnseenStore =
     "INSERT INTO dirty (inode, reason, seq, needs) VALUES (?, 'store', ?, 2) "
-    "ON CONFLICT (inode) DO UPDATE SET needs = 2, "
+    "ON CONFLICT (inode) DO UPDATE SET "
+    "needs = CASE WHEN needs < 2 THEN 2 ELSE needs END, "
     "reason = CASE reason WHEN 'atime' THEN 'store' ELSE reason END "
     "WHERE reason = 'atime' OR needs < 2";
 
@@ -442,13 +443,6 @@ inline constexpr std::string_view kSqlSelectRowsToRecover =
     "COALESCE(r.children_complete, 0) "
     "FROM dirty AS d LEFT JOIN directories AS r ON r.inode = d.inode "
     "WHERE d.carried = 0 ORDER BY d.inode";
-
-// Whether there are more than ? mutations' rows (CountDirty), and any access
-// time's.
-inline constexpr std::string_view kSqlHasDirtyRows =
-    "SELECT EXISTS (SELECT 1 FROM dirty WHERE reason = 'mutation' "
-    "LIMIT 1 OFFSET ?), "
-    "EXISTS (SELECT 1 FROM dirty WHERE reason = 'atime')";
 
 inline constexpr std::string_view kSqlKeepDirtyRow =
     "UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?";
@@ -516,7 +510,8 @@ inline constexpr std::string_view kSqlListHeld =
 inline constexpr std::string_view kSqlDeadOpenMark =
     "INSERT INTO dirty (inode, reason, seq, needs) "
     "SELECT inode, 'mutation', ?, 2 FROM held_inodes WHERE true "
-    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 2";
+    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = "
+    "CASE WHEN needs < 2 THEN 2 ELSE needs END";
 
 inline constexpr std::string_view kSqlDeadOpenHold =
     "INSERT INTO held_inodes (inode, copied) "
@@ -537,8 +532,11 @@ inline constexpr std::string_view kSqlHeldMutationRows =
     "ON d.inode = h.inode WHERE d.reason = 'mutation' AND h.written = 0 "
     "ORDER BY h.inode";
 
+// (Not a written file's: a syncfs fails for one file's data and does not say
+// whose, so the row stays for the file's own fsync, which still does:
+// formal/writeback.tla, SyncfsLeavesWritten.)
 inline constexpr std::string_view kSqlClearSyncedDirty =
-    "DELETE FROM dirty WHERE seq <= ?";
+    "DELETE FROM dirty WHERE seq <= ? AND needs < 2";
 
 inline constexpr std::string_view kSqlMaxDirtySeq =
     "SELECT COALESCE(MAX(seq), 0) FROM dirty";
@@ -554,10 +552,75 @@ inline constexpr std::string_view kSqlCountDirty = "SELECT COUNT(*) FROM dirty";
 inline constexpr std::string_view kSqlCountDirtyToRecover =
     "SELECT COUNT(*) FROM dirty WHERE carried = 0";
 
-// A recovered object's names are forgotten, so no directory's durability
-// says it is covered any more (dirty.needs; formal/writeback.tla, Recovered).
-inline constexpr std::string_view kSqlRecoverCreated =
-    "UPDATE dirty SET needs = 1 WHERE carried = 0 AND needs = 0";
+// ReviseNeeds, over the instance of the backing filesystem that the last run
+// had: a recovered object's names are forgotten, so no directory's fsync is
+// known to cover it; and a daemon that died may have done so between a written
+// file's failed fsync and the mark of it (formal/writeback.tla, Recovered).
+inline constexpr std::string_view kSqlDoubtNeeds =
+    "UPDATE dirty SET needs = CASE needs WHEN 0 THEN 1 ELSE ? END "
+    "WHERE carried = 0 AND needs IN (0, 2)";
+// The same over another instance: what it shows is what the disk has, so
+// nothing is left of a failure. A file still held may yet be written.
+inline constexpr std::string_view kSqlFreshNeeds =
+    "UPDATE dirty SET needs = CASE WHEN inode IN "
+    "(SELECT inode FROM held_inodes) THEN 2 ELSE 1 END "
+    "WHERE carried = 0 AND needs != 1";
+
+// MarkSyncFailed.
+inline constexpr std::string_view kSqlMarkWrittenFailed =
+    "UPDATE dirty SET needs = 3 WHERE needs = 2";
+inline constexpr std::string_view kSqlMarkHeldFailed =
+    "INSERT INTO dirty (inode, reason, seq, needs) "
+    "SELECT inode, 'mutation', ?, 3 FROM held_inodes WHERE written = 1 "
+    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 3";
+inline constexpr std::string_view kSqlMarkSyncFailed =
+    "INSERT INTO dirty (inode, reason, seq, needs) "
+    "VALUES (?, 'mutation', ?, 3) "
+    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 3";
+
+// NextDirty: the first dirty row past an inode that is old enough (an access
+// time's by a bound of its own) and that an fsync may clear, of a directory
+// or of anything else; a row whose inode is gone has a mode of 0.
+inline constexpr auto kSqlNextDirtyText = FixedString(
+    "SELECT d.inode, COALESCE(i.mode, 0), d.needs FROM dirty AS d "
+    "LEFT JOIN inodes AS i ON i.id = d.inode "
+    "WHERE d.inode > ?1 AND d.needs < 3 AND d.seq <= "
+    "CASE d.reason WHEN 'atime' THEN ?3 ELSE ?2 END "
+    "AND (COALESCE(i.mode, 0) & 61440 = 16384) = ");
+inline constexpr auto kSqlNextDirtyDirectoryText =
+    kSqlNextDirtyText + FixedString("1 ORDER BY d.inode LIMIT 1");
+inline constexpr std::string_view kSqlNextDirtyDirectory =
+    kSqlNextDirtyDirectoryText;
+inline constexpr auto kSqlNextDirtyOtherText =
+    kSqlNextDirtyText + FixedString("0 ORDER BY d.inode LIMIT 1");
+inline constexpr std::string_view kSqlNextDirtyOther = kSqlNextDirtyOtherText;
+
+// HoldersOf: whether the cache knows a directory that holds the object, and
+// whether one of those is dirty.
+inline constexpr std::string_view kSqlHolders =
+    "SELECT EXISTS (SELECT 1 FROM dentries WHERE inode = ?1 AND "
+    "state = 'present'), "
+    "EXISTS (SELECT 1 FROM dentries AS n JOIN dirty AS d ON d.inode = n.parent "
+    "WHERE n.inode = ?1 AND n.state = 'present')";
+inline constexpr std::string_view kSqlAnyDirectoryDirty =
+    "SELECT EXISTS (SELECT 1 FROM dirty AS d JOIN inodes AS i "
+    "ON i.id = d.inode WHERE i.mode & 61440 = 16384)";
+
+// ClearSynced: the object's own row, and those of the new objects a synced
+// directory holds.
+inline constexpr std::string_view kSqlClearSynced =
+    "DELETE FROM dirty WHERE inode = ? AND needs < 3";
+inline constexpr std::string_view kSqlClearCreatedIn =
+    "DELETE FROM dirty WHERE needs = 0 AND seq <= ?2 AND inode IN (SELECT "
+    "inode FROM dentries WHERE parent = ?1 AND state = 'present') "
+    "RETURNING inode";
+
+// RecountDirty: the oldest row that a sync point can clear, a mutation's and
+// an access time's (0: none).
+inline constexpr std::string_view kSqlOldestDirty =
+    "SELECT COALESCE(MIN(seq) FILTER (WHERE reason = 'mutation'), 0), "
+    "COALESCE(MIN(seq) FILTER (WHERE reason = 'atime'), 0) "
+    "FROM dirty WHERE needs < 3";
 
 inline constexpr std::string_view kSqlRecoverResetDirectories =
     "UPDATE directories SET children_complete = 0, "
@@ -756,7 +819,7 @@ inline constexpr std::string_view kSqlFsckDamagedFlags =
     "format('dirty.reason of row %d is %s', inode, reason) FROM "
     "dirty WHERE reason NOT IN ('mutation', 'atime', 'store') UNION ALL SELECT "
     "format('dirty.needs of row %d is %d', inode, needs) FROM "
-    "dirty WHERE needs NOT IN (0, 1, 2) UNION ALL SELECT "
+    "dirty WHERE needs NOT IN (0, 1, 2, 3) UNION ALL SELECT "
     "format('held_inodes.copied of row %d is %d', inode, copied) FROM "
     "held_inodes WHERE copied NOT IN (0, 1) UNION ALL SELECT "
     "format('held_inodes.written of row %d is %d', inode, written) FROM "
@@ -840,13 +903,23 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlMarkUnseenStore,
     kSqlInsertDirty,
     kSqlRaiseDirtyNeeds,
-    kSqlRecoverCreated,
+    kSqlDoubtNeeds,
+    kSqlFreshNeeds,
+    kSqlMarkWrittenFailed,
+    kSqlMarkHeldFailed,
+    kSqlMarkSyncFailed,
+    kSqlNextDirtyDirectory,
+    kSqlNextDirtyOther,
+    kSqlHolders,
+    kSqlAnyDirectoryDirty,
+    kSqlClearSynced,
+    kSqlClearCreatedIn,
+    kSqlOldestDirty,
     kSqlCarryDirty,
     kSqlUncarryDirty,
     kSqlIsInodeDirty,
     kSqlIsInodeMutationDirty,
     kSqlSelectRowsToRecover,
-    kSqlHasDirtyRows,
     kSqlKeepDirtyRow,
     kSqlHoldInode,
     kSqlMarkHeld,

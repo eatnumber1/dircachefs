@@ -368,8 +368,11 @@ CREATE TABLE xattrs (
 --   2  written: its data may have grown it, by an open for writing or by
 --      stores no request shows (row F3025: any row made while such stores may
 --      come).
--- Nothing reads it yet: a sync point is still one syncfs, which covers every
--- row.
+--   3  failed: an fsync of it was told that its data could not be written, so
+--      its size may never reach the disk, and the kernel says so once: the
+--      next fsync returns 0. No sync point tries or clears such a row, and
+--      only a start on another boot or over another instance of the backing
+--      filesystem, which shows what the disk has, makes it changed again.
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
   -- (Not an IN list: SQLite builds a table for one of more than two values
@@ -378,7 +381,7 @@ CREATE TABLE dirty (
     CHECK (reason = 'mutation' OR reason = 'atime' OR reason = 'store'),
   seq INTEGER NOT NULL,
   carried INTEGER NOT NULL DEFAULT 0 CHECK (carried IN (0, 1)),
-  needs INTEGER NOT NULL DEFAULT 1 CHECK (needs BETWEEN 0 AND 2)
+  needs INTEGER NOT NULL DEFAULT 1 CHECK (needs BETWEEN 0 AND 3)
 ) STRICT;
 
 -- The regular files dcfs holds a backing descriptor for (a passthrough

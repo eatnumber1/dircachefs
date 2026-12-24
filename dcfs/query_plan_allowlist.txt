@@ -59,10 +59,32 @@ UPDATE dirty SET carried = 1 WHERE carried = 0
 UPDATE dirty SET carried = 0 WHERE carried = 1
 | A start that trusts none (a reboot, a remount) carries none any more.
 
-UPDATE dirty SET needs = 1 WHERE carried = 0 AND needs = 0
-| A recovering start forgets the names that covered new objects (F3061).
+UPDATE dirty SET needs = CASE needs WHEN 0 THEN 1 ELSE ? END WHERE
+carried = 0 AND needs IN (0, 2)
+| A recovering start revises what each row it recovered needs (F3061).
 
-DELETE FROM dirty WHERE seq <= ?
+UPDATE dirty SET needs = CASE WHEN inode IN (SELECT inode FROM held_inodes)
+THEN 2 ELSE 1 END WHERE carried = 0 AND needs != 1
+| The same over another instance of the backing filesystem (F3061).
+
+UPDATE dirty SET needs = 3 WHERE needs = 2
+| After a failed syncfs, which speaks of any written file (F3061).
+
+INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 3
+FROM held_inodes WHERE written = 1 ON CONFLICT (inode) DO UPDATE SET
+reason = 'mutation', needs = 3
+| The same, for the files a mapping may still store to (F3061).
+
+SELECT COALESCE(MIN(seq) FILTER (WHERE reason = 'mutation'), 0),
+COALESCE(MIN(seq) FILTER (WHERE reason = 'atime'), 0) FROM dirty WHERE
+needs < 3
+| Once a start and once a sync point, whose steps read each row anyway.
+
+SELECT EXISTS (SELECT 1 FROM dirty AS d JOIN inodes AS i ON i.id = d.inode
+WHERE i.mode & 61440 = 16384)
+| For a file whose directory dcfs cannot name; kept until a row is added.
+
+DELETE FROM dirty WHERE seq <= ? AND needs < 2
 | A sync point clears its snapshot's rows, most of table dirty, so it scans.
 
 SELECT inode, written FROM held_inodes ORDER BY inode
@@ -70,7 +92,7 @@ SELECT inode, written FROM held_inodes ORDER BY inode
 
 INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 2
 FROM held_inodes WHERE true ON CONFLICT (inode) DO UPDATE SET
-reason = 'mutation', needs = 2
+reason = 'mutation', needs = CASE WHEN needs < 2 THEN 2 ELSE needs END
 | A start with a dead connection marks every hold the last run left (F1630).
 
 INSERT INTO held_inodes (inode, copied) SELECT d.inode, 0 FROM dirty AS d
@@ -84,10 +106,6 @@ UPDATE held_inodes SET copied = 0, written = 0 WHERE copied = 1 OR written = 1
 SELECT h.inode FROM held_inodes AS h JOIN dirty AS d ON d.inode = h.inode
 WHERE d.reason = 'mutation' AND h.written = 0 ORDER BY h.inode
 | The stop's clear keeps every hold with a mutation's row: held_inodes, a few.
-
-SELECT EXISTS (SELECT 1 FROM dirty WHERE reason = 'mutation' LIMIT 1 OFFSET
-?), EXISTS (SELECT 1 FROM dirty WHERE reason = 'atime')
-| Table dirty has no index on reason; table is bounded by dirty set.
 
 DELETE FROM inodes WHERE id != ? AND nlink = 0 AND (mode & ?) != ? AND NOT
 EXISTS (SELECT 1 FROM dentries WHERE dentries.inode = inodes.id AND state =
@@ -148,7 +166,7 @@ SELECT format('dirty.carried of row %d is %d', inode, carried) FROM dirty WHERE
 carried NOT IN (0, 1) UNION ALL SELECT format('dirty.reason of row %d is %s',
 inode, reason) FROM dirty WHERE reason NOT IN ('mutation', 'atime', 'store')
 UNION ALL SELECT format('dirty.needs of row %d is %d', inode, needs) FROM dirty
-WHERE needs NOT IN (0, 1, 2) UNION ALL SELECT format('held_inodes.copied of row %d is %d', inode, copied)
+WHERE needs NOT IN (0, 1, 2, 3) UNION ALL SELECT format('held_inodes.copied of row %d is %d', inode, copied)
 FROM held_inodes WHERE copied NOT IN (0, 1) UNION ALL SELECT
 format('held_inodes.written of row %d is %d', inode, written) FROM held_inodes
 WHERE written NOT IN (0, 1) UNION ALL SELECT

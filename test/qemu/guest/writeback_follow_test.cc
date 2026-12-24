@@ -59,10 +59,14 @@ int SyncPoints(DcfsMount &mount) {
 }
 
 // A request through the mount, the one the test's decision is made at, and
-// one more, which dcfs answers once a sync point after the first has ended.
+// enough more for a sync point after it to have ended: dcfs does one step of it
+// after each, and at most two directories are dirty here.
 absl::Status Request() {
-  RETURN_IF_ERROR(syscalls::statfs(kMnt).status());
-  return syscalls::statfs(kMnt).status();
+  constexpr int kSteps = 4;
+  for (int i = 0; i <= kSteps; ++i) {
+    RETURN_IF_ERROR(syscalls::statfs(kMnt).status());
+  }
+  return absl::OkStatus();
 }
 
 TEST(WritebackFollowTest, TheSyncPointsFollowTheKernelsSettingsAsTheyChange) {

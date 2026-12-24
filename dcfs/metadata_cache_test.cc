@@ -3469,7 +3469,8 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatWasOpenForWritingDuringTheSync) {
   open_for_write.erase(f.id);
   ASSERT_THAT(ClearDirty(ctx_, synced, {}), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(f.id)));
-  ASSERT_THAT(SyncClear(), IsOk());
+  // A written file's row, which its own fsync alone clears.
+  ASSERT_THAT(ClearSynced(ctx_, BeginObjectSync(ctx_), f.id), IsOkAndHolds(1));
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(::testing::IsEmpty()));
 
   // The guard event: g's release (EndWrites) comes after a BeginSync that

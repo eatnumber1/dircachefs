@@ -76,6 +76,7 @@ GUEST_LIMITS = {
     "//dcfs:dir_cache_fs_trace_a_test": ("long", 167, 48.3, 228.8, "2026-12-19", "plain"),
     "//dcfs:dir_cache_fs_trace_b_test": ("long", 166, 48.0, 174.2, "2026-12-19", "plain"),
     "//dcfs:dir_cache_fs_trace_c_test": ("eternal", 167, 209.0, 520.2, "2026-12-19", "plain"),
+    "//dcfs:dirty_ages_test": ("short", 5, 5.1, 8.1, "2026-12-24", "plain"),
     "//dcfs:fd_test": ("short", 99, 4.3, 21.2, "2026-12-19", "plain"),
     "//dcfs:file_handle_test": ("short", 100, 4.4, 16.4, "2026-12-19", "plain"),
     "//dcfs:fsck_test": ("short", 117, 4.4, 17.8, "2026-12-19", "plain"),

@@ -260,7 +260,7 @@ CoversF(r, done) ==
 \* for as long as the connection lives (row F3020); once that has gone
 \* (DeadGone) it does. What the dead mount wrote meanwhile the kernel
 \* writes back by itself.
-\* Models: dcfs/metadata_cache.cc CountDirty
+\* Models: dcfs/sync_point.cc Kept
 DrivesWhileKeptCode == ~fm.dheld
 DrivesWhileKept == DrivesWhileKeptCode
 HasWork(steps) ==

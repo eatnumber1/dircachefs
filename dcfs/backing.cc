@@ -3919,7 +3919,14 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
     // Model: the sync request's first step (S1From).
     ctx.events->SyncSnapshotTaken(ctx);
     ctx.events->SyncfsStarting(ctx);
-    RETURN_IF_ERROR(SyncEveryBacking(ctx));
+    if (absl::Status failed = SyncEveryBacking(ctx); !failed.ok()) {
+      if (absl::Status marked = MarkWrittenFailed(ctx); !marked.ok()) {
+        LOG(WARNING) << "marking the written files, one of which a failed "
+                        "syncfs may speak of: "
+                     << marked;
+      }
+      return failed;
+    }
     ctx.events->SyncfsDone(ctx);
     // Kept: open for writing now, held with no held_inodes row
     // (Context::unmarked_holds), or kept for a dead connection
@@ -4260,6 +4267,11 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   }
   ASSIGN_OR_RETURN(int64_t recovered,
                    trusted ? CarryDirty(ctx) : RecoverDirty(ctx, dead_open));
+  if (!trusted) {
+    RETURN_IF_ERROR(ReviseNeeds(ctx, !same_instance ? LastRun::kAnotherInstance
+                                     : clean        ? LastRun::kStopped
+                                                    : LastRun::kDied));
+  }
   ASSIGN_OR_RETURN(std::vector<HeldRow> held, ListHeld(ctx));
   // A start that trusts reads the files held for reading at their late
   // closes below, and of a written file nothing: its first access does.

@@ -13,6 +13,7 @@
 #include <sys/types.h>
 #include <sys/uio.h>
 
+#include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
@@ -109,6 +110,11 @@ struct Script {
   std::vector<uint64_t> uniques;
   // How often the handler's AfterRequest ran.
   int after_request = 0;
+  // How many pieces of work it has, each an event "work".
+  int work = 0;
+  // The device (BeforeRun::pausing_device), which an empty read makes idle and
+  // the end of the work readable again; null if it is another.
+  const FileDescriptor *absl_nullable pausing = nullptr;
   bool refuse_init = false;
   // Whether each statfs drops the kernel's cached attributes of the root
   // (SessionLoop::DropAttributes), and what each drop returned.
@@ -172,6 +178,9 @@ class FakeSource final : public MessageSource {
       EXPECT_THAT(flags, absl_testing::IsOk());
       script_.empty_reads.emplace_back(
           (flags.value_or(0) & O_NONBLOCK) != 0 ? "non-blocking" : "blocking");
+      if (script_.pausing != nullptr) {
+        EXPECT_THAT(syscalls::eventfd_read(*script_.pausing), IsOk());
+      }
       return ProducedErrnoToStatus(EAGAIN, "an empty device");
     }
     EXPECT_LE(request.size(), buffer.size());
@@ -298,7 +307,16 @@ class FakeStatfs final : public RequestHandler {
     return InitChoice{.grants = InitGrants(offer),
                       .limits = {.max_write = script_.init_max_write}};
   }
-  void AfterRequest() override { ++script_.after_request; }
+  bool AfterRequest() override {
+    ++script_.after_request;
+    if (script_.work == 0) return false;
+    script_.events.emplace_back("work");
+    if (--script_.work > 0) return true;
+    if (script_.pausing != nullptr) {
+      EXPECT_THAT(syscalls::eventfd_write(*script_.pausing, 1), IsOk());
+    }
+    return false;
+  }
   void Destroy() override { script_.events.emplace_back("destroy"); }
 
  private:
@@ -578,6 +596,8 @@ struct BeforeRun {
   // Whether the device is an idle mount's instead, never readable (an
   // eventfd whose counter stays 0).
   bool idle_device = false;
+  // Whether it is an eventfd that Script::pausing then names, readable first.
+  bool pausing_device = false;
 };
 
 // Runs a SessionLoop over `script`; returns Run()'s result.
@@ -585,10 +605,11 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
                      BeforeRun before = {}) {
   // The device the loop polls and reads (FakeSource).
   absl::StatusOr<FileDescriptor> device =
-      before.idle_device
-          ? syscalls::eventfd(0)
+      before.idle_device || before.pausing_device
+          ? syscalls::eventfd(before.pausing_device ? 1 : 0)
           : BackingOpenat(DirFd::Cwd(), "/dev/null", before.device_flags);
   EXPECT_THAT(device, absl_testing::IsOk());
+  if (before.pausing_device) script.pausing = &*device;
   FakeSource source(script, *device);
   TerminationFlag termination;
   if (before.exited) termination.Set();
@@ -866,6 +887,24 @@ TEST(SessionLoopDrainTest, TheDaemonsWorkFollowsEachRequest) {
                      StatfsRequest(kFirst + kUniqueStep)};
   EXPECT_THAT(RunLoop(script, /*set_callback=*/true), absl_testing::IsOk());
   EXPECT_EQ(script.after_request, 2);
+}
+
+// Work that is not done goes on a piece at a time: one after a request, then
+// the request that waits, then the next; and with no request waiting, without
+// a wait, until it is done.
+TEST(SessionLoopDrainTest, ARequestIsServedBetweenTwoPiecesOfWork) {
+  Script script;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  script.draining_statfs = 0;
+  script.requests = {InitRequest(), StatfsRequest(kFirst),
+                     StatfsRequest(kFirst + kUniqueStep), ""};
+  constexpr int kPieces = 4;
+  script.work = kPieces;
+  EXPECT_THAT(RunLoop(script, /*set_callback=*/true, {.pausing_device = true}),
+              absl_testing::IsOk());
+  EXPECT_THAT(script.events,
+              ElementsAre("init", "write", "on_init", "write", "work", "write",
+                          "work", "work", "work"));
 }
 
 // A request's decoded name points into the message being served (the

@@ -1621,11 +1621,22 @@ void RegisterMutation(Context &ctx, std::span<const InodeId> ids,
 
 }  // namespace
 
+void NoteDirtyAges(Context &ctx) {
+  DirtyState &dirty = ctx.dirty;
+  dirty.ages.Note(dirty.moved_at, dirty.moved_seq, ctx.writeback.Wait());
+  dirty.atime_ages.Note(dirty.moved_at, dirty.moved_seq,
+                        ctx.writeback.AtimeWait());
+}
+
+DirtyBounds OldEnough(const Context &ctx, absl::Time now) {
+  return {
+      .mutation = ctx.dirty.ages.OldEnough(now, ctx.writeback.Wait()),
+      .atime = ctx.dirty.atime_ages.OldEnough(now, ctx.writeback.AtimeWait())};
+}
+
 void NoteMutationRow(Context &ctx) {
   ctx.dirty.any = true;
-  if (ctx.dirty.any_since == absl::InfiniteFuture()) {
-    ctx.dirty.any_since = ctx.clock->TimeNow();
-  }
+  if (ctx.dirty.any_seq == 0) ctx.dirty.any_seq = ctx.dirty.seq;
 }
 
 absl::Status MarkAtimeRow(Context &ctx, InodeId id) {
@@ -1638,9 +1649,7 @@ absl::Status MarkAtimeRow(Context &ctx, InodeId id) {
                           static_cast<int64_t>(++ctx.dirty.seq))
                       .status());
   ctx.dirty.atime = true;
-  if (ctx.dirty.atime_since == absl::InfiniteFuture()) {
-    ctx.dirty.atime_since = ctx.clock->TimeNow();
-  }
+  if (ctx.dirty.atime_seq == 0) ctx.dirty.atime_seq = ctx.dirty.seq;
   return absl::OkStatus();
 }
 
@@ -2140,45 +2149,123 @@ SyncSnapshot BeginSync(Context &ctx) {
 
 namespace {
 
-// What Context::dirty.any and .atime are for the table as it is now (in
-// the caller's transaction, if any: assign them only once it committed, so
-// that a rollback cannot leave them false over rows that came back).
-struct DirtyFlags {
-  bool any = true;
-  bool atime = true;
+// The oldest rows a sync point can clear, for Context::dirty's any, atime and
+// their seqs (in the caller's transaction, if any: assign them only once it
+// committed, so that a rollback cannot leave them false over rows that came
+// back). Not a failed row: none clears it, so it would wake a sync point for
+// ever (row F3020 for the files kept for a dead connection, which are such).
+struct OldestDirty {
+  uint64_t mutation = 0;
+  uint64_t atime = 0;
 };
-// A row kept for a dead connection is no reason for a sync point: none
-// clears it (SyncBacking's keep list), so it would wake the disk every expiry
-// for as long as the connection lives (row F3020; formal/dcfs_sync.tla,
-// DrivesWhileKept). Each file kept has a mutation's row (RecoverDirty,
-// DeadOpenRow), so `any` asks whether there are more of them than that.
-absl::StatusOr<DirtyFlags> CountDirty(Context &ctx) {
-  ASSIGN_OR_RETURN(Statement * stmt,
-                   Query(ctx, kSqlHasDirtyRows, ctx.dead_held.size()));
-  DirtyFlags flags;
+absl::StatusOr<OldestDirty> FindOldestDirty(Context &ctx) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlOldestDirty));
+  OldestDirty oldest;
   RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
-                    flags.any = row.Column<int64_t>(0) != 0;
-                    flags.atime = row.Column<int64_t>(1) != 0;
+                    oldest.mutation =
+                        static_cast<uint64_t>(row.Column<int64_t>(0));
+                    oldest.atime =
+                        static_cast<uint64_t>(row.Column<int64_t>(1));
                     return absl::OkStatus();
                   }).status());
-  return flags;
+  return oldest;
 }
 
-// Context::dirty's flags for the table as CountDirty found it, the rows'
-// age counting from now.
-void SetDirtyFlags(Context &ctx, const DirtyFlags &flags) {
-  absl::Time now = ctx.clock->TimeNow();
-  ctx.dirty.any = flags.any;
-  ctx.dirty.atime = flags.atime;
-  ctx.dirty.any_since = flags.any ? now : absl::InfiniteFuture();
-  ctx.dirty.atime_since = flags.atime ? now : absl::InfiniteFuture();
+void SetOldestDirty(Context &ctx, const OldestDirty &oldest) {
+  ctx.dirty.any = oldest.mutation != 0;
+  ctx.dirty.any_seq = oldest.mutation;
+  ctx.dirty.atime = oldest.atime != 0;
+  ctx.dirty.atime_seq = oldest.atime;
 }
 
 }  // namespace
 
 absl::Status RecountDirty(Context &ctx) {
-  ASSIGN_OR_RETURN(DirtyFlags flags, CountDirty(ctx));
-  SetDirtyFlags(ctx, flags);
+  ASSIGN_OR_RETURN(OldestDirty oldest, FindOldestDirty(ctx));
+  SetOldestDirty(ctx, oldest);
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::optional<DirtyObject>> NextDirty(Context &ctx,
+                                                     DirtyKind kind,
+                                                     InodeId after,
+                                                     const DirtyBounds &old) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx,
+                         kind == DirtyKind::kDirectory ? kSqlNextDirtyDirectory
+                                                       : kSqlNextDirtyOther,
+                         after, static_cast<int64_t>(old.mutation),
+                         static_cast<int64_t>(old.atime)));
+  DirtyObject next;
+  ASSIGN_OR_RETURN(
+      bool found, ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+        next.id = row.Column<int64_t>(0);
+        next.mode = static_cast<uint32_t>(row.Column<int64_t>(1));
+        next.needs = static_cast<DirtyNeeds>(row.Column<int64_t>(2));
+        return absl::OkStatus();
+      }));
+  if (!found) return std::nullopt;
+  return next;
+}
+
+absl::StatusOr<Holders> HoldersOf(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlHolders, id));
+  Holders holders;
+  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
+                    holders.known = row.Column<int64_t>(0) != 0;
+                    holders.dirty = row.Column<int64_t>(1) != 0;
+                    return absl::OkStatus();
+                  }).status());
+  return holders;
+}
+
+ObjectSnapshot BeginObjectSync(const Context &ctx) {
+  return {.fills = BeginFill(ctx), .seq = ctx.dirty.seq};
+}
+
+absl::StatusOr<int64_t> ClearSynced(Context &ctx, const ObjectSnapshot &before,
+                                    InodeId id) {
+  bool own_covered = CanFill(ctx, before.fills, id);
+  std::vector<InodeId> gone;
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    gone.clear();
+    if (own_covered) {
+      ASSIGN_OR_RETURN(int64_t own, Execute(ctx, kSqlClearSynced, id));
+      if (own > 0) gone.push_back(id);
+    }
+    ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlClearCreatedIn, id,
+                                             static_cast<int64_t>(before.seq)));
+    return stmt->ForEachRow([&](Statement &row) {
+      gone.push_back(row.Column<int64_t>(0));
+      return absl::OkStatus();
+    });
+  }));
+  // The others' rows stay as durable as they were.
+  for (InodeId cleared : gone) ctx.dirty.durable.erase(cleared);
+  return static_cast<int64_t>(gone.size());
+}
+
+absl::Status MarkWrittenFailed(Context &ctx) {
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(Execute(ctx, kSqlMarkWrittenFailed).status());
+    return Execute(ctx, kSqlMarkHeldFailed,
+                   static_cast<int64_t>(++ctx.dirty.seq))
+        .status();
+  }));
+  return RecountDirty(ctx);
+}
+
+absl::Status MarkSyncFailed(Context &ctx, InodeId id) {
+  RETURN_IF_ERROR(ctx.db.Transaction([&] {
+    return Execute(ctx, kSqlMarkSyncFailed, id,
+                   static_cast<int64_t>(++ctx.dirty.seq))
+        .status();
+  }));
+  // A later phase 1 that needs less must not take the row for a lower one.
+  if (auto durable = ctx.dirty.durable.find(id);
+      durable != ctx.dirty.durable.end()) {
+    durable->second = DirtyNeeds::kFailed;
+  }
   return absl::OkStatus();
 }
 
@@ -2208,7 +2295,7 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
   // row again, touching it, unless its statx finds what the cold open
   // copied (formal/dcfs_sync.tla: a sync point clears a held file's row).
   int64_t removed = 0;
-  DirtyFlags flags;
+  OldestDirty oldest;
   // The stamp of the rows kept: the clock moves to it only once the clear
   // committed. A clear that fails (the cache disk full) leaves the clock
   // where it was, so it does not pass for a row added since the failed
@@ -2219,7 +2306,7 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
     // The guards forgot what moved since the snapshot (a prune): no row is
     // known to be covered, and every one stays.
     if (guards_forgot) {
-      ASSIGN_OR_RETURN(flags, CountDirty(ctx));
+      ASSIGN_OR_RETURN(oldest, FindOldestDirty(ctx));
       return absl::OkStatus();
     }
     // A kept row takes a value past the snapshot, so the delete below
@@ -2232,7 +2319,7 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
           Execute(ctx, kSqlKeepDirtyRow, stamp, id, snapshot).status());
     }
     ASSIGN_OR_RETURN(removed, Execute(ctx, kSqlClearSyncedDirty, snapshot));
-    ASSIGN_OR_RETURN(flags, CountDirty(ctx));
+    ASSIGN_OR_RETURN(oldest, FindOldestDirty(ctx));
     return absl::OkStatus();
   }));
   ctx.dirty.seq = kept_at;
@@ -2241,9 +2328,7 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
   // is; but ctx.dirty.durable is not tracked per row across a clear: start
   // over, which at worst costs a phase 1 a kSync commit it did not need.
   ctx.dirty.durable.clear();
-  // The rows left are kept or recorded since the snapshot: their age counts
-  // from now.
-  SetDirtyFlags(ctx, flags);
+  SetOldestDirty(ctx, oldest);
   if (cleared != nullptr) *cleared = removed;
   return absl::OkStatus();
 }
@@ -2276,6 +2361,11 @@ absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql) {
 }
 
 }  // namespace
+
+absl::StatusOr<bool> AnyDirectoryDirty(Context &ctx) {
+  ASSIGN_OR_RETURN(int64_t dirty, ReadAggregate(ctx, kSqlAnyDirectoryDirty));
+  return dirty != 0;
+}
 
 absl::StatusOr<int64_t> CountDirtyRows(Context &ctx) {
   return ReadAggregate(ctx, kSqlCountDirty);
@@ -2428,6 +2518,11 @@ absl::Status ResumeDirtyClock(Context &ctx) {
 // (formal/durability.tla's Restarted).
 absl::Status ResumeDirtyFlags(Context &ctx) {
   ctx.dirty.durable.clear();
+  ctx.dirty.ages = {};
+  ctx.dirty.atime_ages = {};
+  ctx.dirty.moved_seq = ctx.dirty.seq;
+  ctx.dirty.moved_at = ctx.clock->TimeNow();
+  NoteDirtyAges(ctx);
   return RecountDirty(ctx);
 }
 
@@ -2442,6 +2537,24 @@ absl::StatusOr<int64_t> CarryDirty(Context &ctx) {
 
 absl::Status UncarryDirty(Context &ctx) {
   return Execute(ctx, kSqlUncarryDirty).status();
+}
+
+absl::Status ReviseNeeds(Context &ctx, LastRun last) {
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    switch (last) {
+      case LastRun::kStopped:
+      case LastRun::kDied: {
+        DirtyNeeds written =
+            last == LastRun::kDied ? DirtyNeeds::kFailed : DirtyNeeds::kWritten;
+        return Execute(ctx, kSqlDoubtNeeds, static_cast<int64_t>(written))
+            .status();
+      }
+      case LastRun::kAnotherInstance:
+        return Execute(ctx, kSqlFreshNeeds).status();
+    }
+    return absl::OkStatus();
+  }));
+  return RecountDirty(ctx);
 }
 
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
@@ -2472,7 +2585,6 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
     }
     ASSIGN_OR_RETURN(count, ReadAggregate(ctx, kSqlCountDirtyToRecover));
     if (count == 0) return absl::OkStatus();
-    RETURN_IF_ERROR(Execute(ctx, kSqlRecoverCreated).status());
     // A dirty directory's listing: any name may have changed, including
     // ones nothing cached (only a directory has dentries of its own).
     RETURN_IF_ERROR(Execute(ctx, kSqlRecoverResetDirectories).status());

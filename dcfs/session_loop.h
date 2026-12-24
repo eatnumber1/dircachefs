@@ -257,6 +257,11 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // Whether the handler's Destroy has run (a DESTROY's or Finish's):
   // libfuse's got_destroy, which nothing clears. Destroy runs at most once.
   bool destroyed_ = false;
+  // The next piece of the handler's own work, if any is left, while no request
+  // waits; then the end check.
+  absl::Status GoOnWithWork();
+  // Whether the handler's AfterRequest has more to do.
+  bool work_left_ = false;
   absl::AnyInvocable<void()> on_init_;
   absl::AnyInvocable<absl::Status()> end_check_;
   struct Extra {
@@ -264,7 +269,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
     absl::AnyInvocable<void()> on_readable;
   };
   std::vector<Extra> extras_;
-  // Waits until /dev/fuse or a valid one of extras_ is readable, and serves
+  // Waits (or only looks, with work_left_) until /dev/fuse or a valid one of
+  // extras_ is readable, and serves
   // each of those that is (its on_readable): whether /dev/fuse is readable
   // now.
   absl::StatusOr<bool> WaitForRequest();

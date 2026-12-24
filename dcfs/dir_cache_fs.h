@@ -40,6 +40,7 @@
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/sync_point.h"
 #include "dcfs/written_files.h"
 
 namespace dcfs {
@@ -314,7 +315,10 @@ class DirCacheFS : private Bookkeeping {
   // a cache commit a power cut could lose is one period old ends with
   // every commit durable (no bound with no period); a durable point that
   // fails ends the daemon with the cache discarded.
-  void RunDueSyncPoint();
+  //
+  // One step of it at a time, requests served between two (SyncPoint):
+  // whether there is more to do.
+  bool RunDueSyncPoint();
   // DCFS_IOC_SYNC (dcfs/dcfs_ioctl.h; formal/app_sync.tla's Ioctl, and the
   // read-only remount's RemountSync): a sync point a program asks for, now
   // and whatever is due: syncfs of every backing filesystem and the dirty
@@ -339,7 +343,11 @@ class DirCacheFS : private Bookkeeping {
   void ReconcileUnmarked();
   // Whether a sync point's backing half has a reason to run now: a dirty
   // row past the kernel's expiry for its kind (see RunDueSyncPoint).
-  bool SyncDue(absl::Time now) const;
+  bool SyncDue(const DirtyBounds &old) const;
+  // Begins a sync point if one is due: whether it did.
+  bool BeginDueSyncPoint(absl::Time now);
+  // The next step of the one under way, or its end: whether more is left.
+  bool StepSyncPoint(absl::Time now);
   // RunDueSyncPoint's WARNING for a sync point that failed at `now` with
   // `failed`, before failed_at_seq_ records it: how many dirty rows are
   // kept and how long since the last sync point that succeeded (or the
@@ -1249,6 +1257,11 @@ class DirCacheFS : private Bookkeeping {
   // period and an expiry of zero, RunDueSyncPoint runs none again until a row
   // is added.
   std::optional<uint64_t> failed_at_seq_;
+  // The sync point under way, if any; whether it syncs any object, not the
+  // cache alone; and Context::dirty.seq when it began.
+  std::optional<SyncPoint> sync_point_;
+  bool point_syncs_ = false;
+  uint64_t point_began_at_seq_ = 0;
   // When a request last reached the backing filesystem; InfinitePast before
   // the first (the start's own reads are not requests).
   absl::Time last_backing_access_ = absl::InfinitePast();
