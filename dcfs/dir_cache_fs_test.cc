@@ -9719,10 +9719,15 @@ TEST_F(DirCacheFSTest, ALinkWhoseRelinkStatxFailsRepliesWithNoTimeout) {
   ASSERT_EQ(tmp.reply.error, 0);
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
   StatxFailure() = EIO;
+  AllLogCapture log;
   auto [reply, entry] = LinkEntry(tmp.id, kRootInode, "t");
   ASSERT_EQ(reply.error, 0) << "the link happened on the backing";
   EXPECT_EQ(entry.attr_valid, 0u);
   EXPECT_EQ(entry.attr_valid_nsec, 0u);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError,
+                      "Link: the backing change happened, but recording it"),
+            1)
+      << log.Dump();
 }
 
 // Row F1632: that link leaves the file no row and its new name unknown,
@@ -12759,11 +12764,17 @@ TEST_F(DirCacheFSTest, LinkOfARemovedObjectAnswersAsTheBacking) {
       Link(static_cast<InodeId>(entry_d.nodeid), kRootInode, "d-link").error,
       -d_backing)
       << "a removed directory";
-  // Neither name appeared, and the cache says so after the failed links.
+  // Neither name appeared, and the cache says so after the failed links:
+  // the failed link's mutation has ended, so the name's resolution after it
+  // recorded the negative entry, and newparent's attributes (which phase 1
+  // made unknown) were read again.
   EXPECT_EQ(
       ErrnoOf(BackingFstatat(DirFd::Cwd(), Path("f-link"), AT_SYMLINK_NOFOLLOW)
                   .status()),
       ENOENT);
+  EXPECT_EQ(Cached(kRootInode, "f-link").first, LookupResult::Kind::kNegative);
+  ASSERT_OK_AND_ASSIGN(CachedAttr root_attr, GetAttr(ctx_, kRootInode));
+  EXPECT_TRUE(root_attr.valid);
   EXPECT_EQ(Lookup(kRootInode, "f-link").second.nodeid, 0u)
       << "a negative entry (nodeid 0)";
   EXPECT_EQ(Lookup(kRootInode, "d-link").second.nodeid, 0u)
@@ -12800,6 +12811,13 @@ TEST_F(DirCacheFSTest, LinkOfAClosedTmpfileGivesItsNodeidAName) {
   auto [reply, entry] = LinkEntry(tmp.id, kRootInode, "t");
   ASSERT_EQ(reply.error, 0) << "as the backing filesystem";
   EXPECT_EQ(entry.nodeid, static_cast<uint64_t>(tmp.id)) << "its own nodeid";
+  // The name is cached for good, as every entry reply's (the kernel's cache
+  // is dropped on change); the attributes of the written file the relink
+  // made are asked for again.
+  EXPECT_EQ(std::make_tuple(entry.entry_valid, entry.entry_valid_nsec),
+            std::make_tuple(std::numeric_limits<uint64_t>::max(), 999'999'999u));
+  EXPECT_EQ(entry.attr_valid, 0u);
+  EXPECT_EQ(entry.attr_valid_nsec, 0u);
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
   EXPECT_EQ(attr.backing_ino, InoOf(Path("t")));
   EXPECT_EQ(Cached(kRootInode, "t"),
@@ -20713,6 +20731,31 @@ TEST_F(DirCacheFSTest, MutationInterruptedAfterItsSyscallCompletes) {
   EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("f")).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
+  ctx_.interrupts = &NoInterrupts();
+}
+
+// A link of a removed object interrupted at the interruption point before
+// its syscall replies EINTR, as any mutation does: the name was not made, is
+// left unknown with its directory dirty, and no guard is left; the same link,
+// not interrupted, then makes it.
+TEST_F(DirCacheFSTest, ALinkOfARemovedObjectInterruptedBeforeItsSyscall) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Closed, no name: retired.
+  FakeInterrupts interrupts;
+  ctx_.interrupts = &interrupts;
+  interrupts.at = 1;
+  EXPECT_EQ(Link(tmp.id, kRootInode, "t").error, -EINTR);
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("t")).status(),
+              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_EQ(Cached(kRootInode, "t").first, LookupResult::Kind::kUnknown);
+  EXPECT_THAT(Dirty(), Contains(kRootInode));
+  EXPECT_TRUE(ctx_.fills.inflight.empty());
+  EXPECT_FALSE(ctx_.db.InTransaction());
+  interrupts.at = 0;
+  EXPECT_EQ(Link(tmp.id, kRootInode, "t").error, 0);
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("t")), IsOk());
   ctx_.interrupts = &NoInterrupts();
 }
 
