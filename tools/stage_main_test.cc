@@ -157,6 +157,16 @@ TEST_F(StageMainTest, ATestRunsStagedAsCisUserAndItsExitCodeIsTheLaunchers) {
                        Launch(TestEnvironment(), {"./probe", report_, "7"}));
   ASSERT_TRUE(WIFEXITED(run.wait_status)) << run.output;
   EXPECT_EQ(WEXITSTATUS(run.wait_status), 7) << run.output;
+  // What the launcher says on its way: that it stages, and what it staged as
+  // it starts the test (the probe, a link; no dangling symlink).
+  EXPECT_THAT(run.output, StartsWith("stage: +"));
+  EXPECT_THAT(run.output, HasSubstr(absl::StrCat(" ms: staging ", runfiles_,
+                                                 "\nstage: +")));
+  EXPECT_THAT(run.output, HasSubstr(" ms: staged 1 files ("));
+  EXPECT_THAT(run.output, HasSubstr(" bytes; starting "));
+  EXPECT_THAT(run.output,
+              HasSubstr(" ms: the test ended, wait status 1792\nstage: +"));
+  EXPECT_THAT(run.output, HasSubstr(" ms: removed the staged tree\n"));
   EXPECT_EQ(Report("uid"), "1001");
   EXPECT_EQ(Report("euid"), "1001");
   EXPECT_EQ(Report("staged"), "1");
@@ -320,7 +330,12 @@ TEST_F(StageMainTest, AnUnprivilegedLauncherRunsTheTestAsItIs) {
   ASSERT_TRUE(WIFEXITED(run.wait_status)) << run.output;
   EXPECT_EQ(WEXITSTATUS(run.wait_status), kProbeExit) << run.output;
   EXPECT_EQ(Report("uid"), "1001");
-  // Staged once, by the outer launcher: the inner one added no tree.
+  // Staged once, by the outer launcher: the inner one added no tree and said
+  // nothing.
+  size_t first = run.output.find(" ms: staging ");
+  EXPECT_NE(first, std::string::npos) << run.output;
+  EXPECT_EQ(run.output.find(" ms: staging ", first + 1), std::string::npos)
+      << run.output;
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> left,
                        ListDirectory(absl::StrCat(kBase, "/parent")));
   EXPECT_THAT(left, ElementsAre("tmp"));

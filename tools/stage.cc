@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/stage.h"
 
+#include <bits/time.h>
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
 #include <linux/limits.h>
@@ -12,9 +13,14 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header.
 #include <signal.h>
 
+// struct timespec: misc-include-cleaner attributes it to this C header.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the declaration's header.
+#include <time.h>
+
 #include <algorithm>
 #include <cerrno>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <span>
 #include <string>
@@ -31,6 +37,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/dirents.h"
 #include "dcfs/fd.h"
@@ -201,6 +208,18 @@ absl::Status StageOperations::RemoveAt(DirFd parent, std::string_view name,
 absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
 StageOperations::Environment() const {
   return ReadEnvironment();
+}
+
+absl::Time StageOperations::Now() const {
+  // CLOCK_MONOTONIC cannot fail with a valid clock; a time that is only
+  // printed is the epoch if it did.
+  return absl::TimeFromTimespec(
+      syscalls::clock_gettime(CLOCK_MONOTONIC).value_or(timespec{}));
+}
+
+void StageOperations::Say(std::string_view line) const {
+  absl::FPrintF(stderr, "%s\n", line);
+  static_cast<void>(std::fflush(stderr));
 }
 
 absl::StatusOr<ProgramRun> StageOperations::Run(
@@ -446,6 +465,7 @@ class Stager {
   // copy.
   absl::Status File(const std::string &source, const std::string &store,
                     const struct stat &stat) {
+    counts_.bytes += stat.st_size;
     if (operations_.Link(source, store).ok()) {
       ++counts_.linked;
       return absl::OkStatus();
@@ -603,11 +623,30 @@ std::string Moved(std::string_view path, std::string_view from,
   return absl::StrCat(to, path.substr(from.size()));
 }
 
+// The lines the launcher says on its way, each with the milliseconds since the
+// launch began (printed, and deciding nothing).
+class Narrator {
+ public:
+  explicit Narrator(const StageOperations &operations)
+      : operations_(operations), began_(operations.Now()) {}
+
+  void Say(std::string_view what) const {
+    operations_.Say(absl::StrCat(
+        "stage: +", absl::ToInt64Milliseconds(operations_.Now() - began_),
+        " ms: ", what));
+  }
+
+ private:
+  const StageOperations &operations_;
+  absl::Time began_;
+};
+
 // The test, run in the tree `staged` of the runfiles `real`, as `request` says.
 absl::StatusOr<int> RunStaged(const StageOperations &operations,
                               const LaunchRequest &request,
                               const Staged &staged, std::string_view real,
-                              std::string_view workspace) {
+                              std::string_view workspace,
+                              const Narrator &narrator) {
   std::vector<std::pair<std::string, std::string>> environment = {
       {std::string(kStagedVariable), "1"}};
   for (std::string_view name :
@@ -627,6 +666,11 @@ absl::StatusOr<int> RunStaged(const StageOperations &operations,
   argv.front() = Moved(Moved(argv.front(), real, staged.runfiles),
                        request.environment.at("TEST_SRCDIR"), staged.runfiles);
   std::string directory = absl::StrCat(staged.runfiles, "/", workspace);
+  const StageCounts &counts = staged.counts;
+  narrator.Say(absl::StrCat(
+      "staged ", counts.linked + counts.copied, " files (", counts.linked,
+      " linked, ", counts.copied, " copied), ", counts.symlinks, " symlinks, ",
+      counts.bytes, " bytes; starting ", argv.front()));
   ASSIGN_OR_RETURN(
       ProgramRun run,
       operations.Run(argv.front(), argv,
@@ -668,6 +712,9 @@ absl::StatusOr<Launched> Launch(const LaunchRequest &request,
                    "run it with directory runfiles (--enable_runfiles); the "
                    "executors have them");
   }
+  // Said before any step, so that a launch that stops in one has a last line.
+  Narrator narrator(operations);
+  narrator.Say(absl::StrCat("staging ", *srcdir));
   ASSIGN_OR_RETURN(std::string real, operations.RealPath(*srcdir));
   ASSIGN_OR_RETURN(std::string parent,
                    StagingParent(operations, request.environment, real));
@@ -678,9 +725,15 @@ absl::StatusOr<Launched> Launch(const LaunchRequest &request,
   ASSIGN_OR_RETURN(Staged staged,
                    Stage(real, parent, operations, request.credentials));
   absl::StatusOr<int> status =
-      RunStaged(operations, request, staged, real, *workspace);
+      RunStaged(operations, request, staged, real, *workspace, narrator);
+  narrator.Say(status.ok()
+                   ? absl::StrCat("the test ended, wait status ", *status)
+                   : "the test did not run");
   absl::Status cleanup =
       RemoveTree(staged.root, operations, request.credentials);
+  narrator.Say(cleanup.ok() ? "removed the staged tree"
+                            : absl::StrCat("the staged tree stays: ",
+                                           cleanup.ToString()));
   if (!status.ok()) return WithCleanup(status.status(), cleanup);
   return Launched{.wait_status = *status, .cleanup = cleanup};
 }

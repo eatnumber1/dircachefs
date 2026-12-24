@@ -32,6 +32,15 @@ puts its line number into the binary, so code the launcher uses keeps them
 out of files that change often (`dcfs/poll_timeout.cc`). A change to what the
 launcher does use still runs every test: land such changes together.
 
+A launcher that stages says so on standard error, flushed, one line at each
+step, so that a run that stops has a last line in its log, each with the
+milliseconds since it began. The lines say that it begins to stage (a
+`+0 ms:` line with the runfiles), what it staged as it starts the test (files,
+links, copies, symlinks, bytes), that the test ended with its wait status, and
+that the staged tree is removed or stays. The times are printed and decide
+nothing. A launcher that does not stage (not root, as under `bazel run`) says
+nothing: it only passes the test through.
+
 The test and what it starts are in the launcher's process group, as in CI's
 sandbox, so Bazel's signals (a timeout's SIGTERM, then SIGKILL) reach them all.
 The tree is removed after the test itself has ended, and a process it started

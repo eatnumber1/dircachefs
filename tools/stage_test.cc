@@ -39,6 +39,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -54,10 +55,13 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::ContainsRegex;
 using ::testing::ElementsAre;
+using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::SizeIs;
 using ::testing::StartsWith;
 
 // chosen: the usual modes, rw-r--r-- and rwxr-xr-x.
@@ -78,6 +82,10 @@ constexpr int kFiles = 4;
 // throughfile.
 constexpr int kUnreachableLinks = 3;
 constexpr int kProbeExit = 5;
+// chosen: any step that shows in the milliseconds a line says.
+constexpr int kClockStepMilliseconds = 250;
+// The bytes of the four files of the tree above: data, tool, inner and far.
+constexpr int kFileBytes = 4 + 4 + 5 + 3;
 // "stage." and the six characters mkdtemp adds: what a root's name has beside
 // its padding.
 constexpr size_t kRootNameBytes = 12;
@@ -184,6 +192,8 @@ class FakeOperations : public StageOperations {
   int failed_chmod() const { return failed_chmod_; }
   const std::vector<std::string> &chowned() const { return chowned_; }
   const std::vector<std::string> &run() const { return run_; }
+  // The lines the launcher said, in order.
+  const std::vector<std::string> &said() const { return said_; }
 
   absl::StatusOr<struct stat> Stat(std::string_view path,
                                    int flags) const override {
@@ -315,6 +325,14 @@ class FakeOperations : public StageOperations {
     if (Fails("environment")) return ErrnoToStatus(EIO, "environment");
     return StageOperations::Environment();
   }
+  // A clock that is 250 ms later at each look, so that what a line says of
+  // the time is the same on every run.
+  absl::Time Now() const override {
+    absl::Time now = clock_;
+    clock_ += absl::Milliseconds(kClockStepMilliseconds);
+    return now;
+  }
+  void Say(std::string_view line) const override { said_.emplace_back(line); }
   absl::StatusOr<ProgramRun> Run(std::string_view path,
                                  std::span<const std::string> argv,
                                  const ProgramSetting &setting) const override {
@@ -344,6 +362,8 @@ class FakeOperations : public StageOperations {
   mutable int failed_chmod_ = 0;
   mutable std::vector<std::string> chowned_;
   mutable std::vector<std::string> run_;
+  mutable std::vector<std::string> said_;
+  mutable absl::Time clock_ = absl::UnixEpoch();
 };
 
 TEST_F(StageTest, EachFileIsAnAbsoluteLinkToAHardLinkOfTheFile) {
@@ -790,6 +810,93 @@ TEST_F(LaunchTest, ARelativeTestIsRunInTheFarmToo) {
   EXPECT_EQ(status, 0);
   ASSERT_OK_AND_ASSIGN(std::string cwd, Reported(report, "cwd"));
   EXPECT_THAT(cwd, HasSubstr("/sandbox/processwrapper-sandbox/"));
+}
+
+// What the launcher says on its way, so that a run that stops has a last line:
+// that it begins to stage, and what it staged as it starts the test. A test
+// that is not staged is run in silence (`bazel run` goes through the launcher
+// too).
+TEST_F(LaunchTest, AStagedTestSaysWhereItIsWithTheTimeSinceItBegan) {
+  FakeOperations operations;
+  operations.run_for_real = false;
+  LaunchRequest request = {.argv = {workspace_ + "/probe"},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true};
+  ASSERT_THAT(Launch(request, operations), IsOk());
+  // Each line is that many milliseconds later than the one before (the fake
+  // clock), and the last is said after the tree is removed.
+  ASSERT_THAT(operations.said(), SizeIs(4));
+  EXPECT_EQ(operations.said()[0],
+            absl::StrCat("stage: +", kClockStepMilliseconds, " ms: staging ",
+                         runfiles_));
+  EXPECT_THAT(operations.said()[1],
+              StartsWith(absl::StrCat(
+                  "stage: +", 2 * kClockStepMilliseconds, " ms: staged ",
+                  kFiles, " files (", kFiles, " linked, 0 copied), ",
+                  kUnreachableLinks, " symlinks, ", kFileBytes,
+                  " bytes; starting ", parent(), "/stage.")));
+  EXPECT_THAT(operations.said()[1], EndsWith("/probe"));
+  EXPECT_EQ(operations.said()[2],
+            absl::StrCat("stage: +", 3 * kClockStepMilliseconds,
+                         " ms: the test ended, wait status 0"));
+  EXPECT_EQ(operations.said()[3],
+            absl::StrCat("stage: +", 4 * kClockStepMilliseconds,
+                         " ms: removed the staged tree"));
+}
+
+TEST_F(LaunchTest, AStagingThatFailsHasSaidItBegan) {
+  FakeOperations operations;
+  operations.fail_at = 1;
+  LaunchRequest request = {.argv = {workspace_ + "/probe"},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true};
+  ASSERT_FALSE(Launch(request, operations).ok());
+  EXPECT_THAT(operations.said(), ElementsAre(StartsWith("stage: +")));
+  EXPECT_THAT(operations.said()[0], HasSubstr(" ms: staging "));
+}
+
+TEST_F(LaunchTest, ATreeThatCannotBeRemovedIsSaidToStay) {
+  FakeOperations operations;
+  operations.run_for_real = false;
+  operations.fail_removal = true;
+  LaunchRequest request = {.argv = {workspace_ + "/probe"},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true};
+  ASSERT_THAT(Launch(request, operations), IsOk());
+  ASSERT_THAT(operations.said(), SizeIs(4));
+  EXPECT_THAT(operations.said()[3],
+              ContainsRegex("ms: the staged tree stays: .*unlink"));
+}
+
+// A test the launcher could not start leaves no "ended" line, and the tree is
+// still removed and said so.
+TEST_F(LaunchTest, ATestThatCannotBeStartedSaysSoAndTheTreeIsRemoved) {
+  FakeOperations operations;
+  operations.fail_run = true;
+  LaunchRequest request = {.argv = {workspace_ + "/probe"},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true};
+  ASSERT_FALSE(Launch(request, operations).ok());
+  ASSERT_THAT(operations.said(), SizeIs(4));
+  EXPECT_THAT(operations.said()[2], EndsWith(" ms: the test did not run"));
+  EXPECT_THAT(operations.said()[3], EndsWith(" ms: removed the staged tree"));
+}
+
+TEST_F(LaunchTest, ATestThatIsNotStagedIsRunInSilence) {
+  FakeOperations operations;
+  operations.run_for_real = false;
+  ASSERT_THAT(Launch({.argv = {"probe"}}, operations), IsOk());
+  EXPECT_THAT(operations.said(), IsEmpty());
+}
+
+TEST(SayTest, ALineGoesToStandardErrorWithItsNewline) {
+  testing::internal::CaptureStderr();
+  StageOperations().Say("stage: hello");
+  EXPECT_EQ(testing::internal::GetCapturedStderr(), "stage: hello\n");
+}
+
+TEST(SayTest, TheClockTellsATimeAfterTheEpoch) {
+  EXPECT_GT(StageOperations().Now(), absl::UnixEpoch());
 }
 
 TEST_F(LaunchTest, AMissingTestDirectoryOrWorkspaceIsRefusedWithAFix) {

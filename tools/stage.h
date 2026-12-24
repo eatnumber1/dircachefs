@@ -19,6 +19,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
 
@@ -113,6 +114,11 @@ class StageOperations {
   // This process's own environment (tools/environment.h).
   virtual absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
   Environment() const;
+  // The time now, for the milliseconds a line says: it is only ever printed.
+  virtual absl::Time Now() const;
+  // One line on standard error, flushed, ending in a newline: what the
+  // launcher says it is doing, so that a run that stops has a last line.
+  virtual void Say(std::string_view line) const;
   // RunProgram (subprocess.h).
   virtual absl::StatusOr<ProgramRun> Run(std::string_view path,
                                          std::span<const std::string> argv,
@@ -124,6 +130,9 @@ struct StageCounts {
   int linked = 0;
   int copied = 0;
   int symlinks = 0;  // dangling ones, kept as they were
+  // The size of the files linked or copied, which the staging gives the test
+  // to read.
+  off_t bytes = 0;
 };
 
 // A staged tree: `root` holds all of it; `runfiles` is the tree a test sees.

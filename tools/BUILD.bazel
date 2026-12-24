@@ -5139,6 +5139,7 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/strings:cord",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
     ],
 )
 
@@ -5194,6 +5195,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
