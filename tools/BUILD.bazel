@@ -5053,8 +5053,9 @@ py_test(
 # `bazel test //tools:tree_checks` runs every check that judges the whole tree.
 # Criterion (:tree_check_candidates): a test in the closure of TEST_ROOTS that
 # depends on a genquery, a linked_objects target (every object of a binary),
-# or a tree-wide filegroup, named all_*_files, all_*_sources, *cxx_sources,
-# tree_*, rule_files or docs_for_totw. Data assembled any other way is not
+# a shipped_sources target (every source of one) or a tree-wide filegroup,
+# named all_*_files, all_*_sources, *cxx_sources, tree_*, rule_files or
+# docs_for_totw. Data assembled any other way is not
 # found: give it one of those names. `manual` tests are in it too (F1585).
 # The second criterion reads the graph, where a name cannot hide a test: a test
 # whose srcs and data reach the source files of three or more packages, through
@@ -5102,6 +5103,7 @@ TREE_CHECKS = [
     "//tools/sbom:sbom_test",
     "//tools:shipped_deps_self_check_test",
     "//tools:shipped_deps_test",
+    "//tools:shipped_sources_test",
     "//tools:style_check_test",
     "//tools:style_checks_test",
     "//tools:supported_filesystems_test",
@@ -5129,6 +5131,7 @@ genquery(
         "let all = deps(set(%s)) in " +
         "let inputs = kind('genquery rule', $all) + " +
         "kind('linked_objects rule', $all) + " +
+        "kind('shipped_sources rule', $all) + " +
         "kind('filegroup rule', filter(" +
         "':(all_[a-z_]*_(files|sources)|[a-z_]*cxx_sources|tree_[a-z]+|" +
         "rule_files|docs_for_totw)$', $all)) in " +

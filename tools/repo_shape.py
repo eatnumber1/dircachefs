@@ -3847,8 +3847,9 @@ STRING_DEFINE_RE = re.compile(
 # each name in the Abseil flags a mount may set is dcfs.<flag>), and the
 # command lines of the helpers mount(8), umount(8) and fsck(8) run (each
 # `case 'x':`, `flag == 'x'`, `name == "--x"` or `arg == "-x"` is an
-# argument). A rename makes every row of that parser stale, so the check
-# fails rather than misses them.
+# argument). A parser is the function named here and every function of its
+# file that it calls, one call or more away (parser_spans). A rename makes
+# every row of that parser stale, so the check fails rather than misses them.
 MOUNT_OPTION_PARSER = "SplitHelperOptionsImpl"
 MOUNT_OPTION_NAME_RE = re.compile(r"\bname\s*==\s*\"(\w+)\"")
 # mount(8)'s generic flags the helper reads (russ, 2026-12-21: "the mount
@@ -3913,6 +3914,29 @@ def parser_bodies(blank, name):
         if span is not None and ";" not in blank[match.end():span[0]]:
             spans.append(span)
     return spans
+
+
+CALLED_NAME_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+
+
+def parser_spans(blank, name):
+    """The spans of the bodies of function `name` and of every function of the
+    same file that it calls, one call or more away: a parser cut into parts
+    still reads each setting. A definition starts a line; what is indented (a
+    call, an `if (`) is none. Not seen: a part in another file, and an option
+    compared in another way than setting_sites looks for."""
+    defined = set()
+    for line in re.findall(r"^[^\s#}/].*", blank, re.MULTILINE):
+        defined.update(CALLED_NAME_RE.findall(line))
+    spans, seen, left = [], {name}, [name]
+    while left:
+        for span in parser_bodies(blank, left.pop()):
+            spans.append(span)
+            for called in CALLED_NAME_RE.findall(blank, *span):
+                if called in defined and called not in seen:
+                    seen.add(called)
+                    left.append(called)
+    return sorted(set(spans))
 
 
 BANNED_SYMBOLS_LIST = ("tools", "banned_symbols.txt")
@@ -4006,7 +4030,7 @@ def setting_sites(path, text, pass_through=False):
         sites.append(("env * " + path, line_of(match.start()), whole))
     if not whole:
         return sites
-    for span in parser_bodies(blank, MOUNT_OPTION_PARSER):
+    for span in parser_spans(blank, MOUNT_OPTION_PARSER):
         for name in MOUNT_OPTION_NAME_RE.finditer(code, span[0], span[1]):
             sites.append(("option dcfs." + name.group(1),
                           line_of(name.start()), False))
@@ -4014,7 +4038,7 @@ def setting_sites(path, text, pass_through=False):
         for name in GENERIC_FLAG_NAME_RE.finditer(code, span[0], span[1]):
             sites.append(("option " + name.group(1), line_of(name.start()),
                           False))
-    for span in parser_bodies(blank, MOUNT_OPTION_PARSER):
+    for span in parser_spans(blank, MOUNT_OPTION_PARSER):
         for name in GENERIC_FLAG_NAME_RE.finditer(code, span[0], span[1]):
             if name.group(1) not in NOT_SETTINGS:
                 sites.append(("option " + name.group(1),
@@ -4024,7 +4048,7 @@ def setting_sites(path, text, pass_through=False):
             sites.append(("option dcfs." + name.group(1),
                           line_of(match.start(1) + name.start()), False))
     for parser, program in ARGUMENT_PARSERS.items():
-        for span in parser_bodies(blank, parser):
+        for span in parser_spans(blank, parser):
             for match in SHORT_ARGUMENT_RE.finditer(code, span[0], span[1]):
                 sites.append(("arg %s -%s" % (
                     program, match.group(1) or match.group(2)),

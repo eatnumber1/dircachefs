@@ -5605,6 +5605,50 @@ class ApprovedSettingsTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("reads the setting `option ro`", problems[0])
 
+    def test_an_option_read_in_a_function_the_parser_calls_is_a_setting(self):
+        # SplitHelperOptionsImpl was one function of 73 until 2026-12-24;
+        # its parts read the options now, one call or two away.
+        parts = (
+            "absl::Status AddFlag(const NameValue &nv) {\n"
+            "  if (nv.name == \"deep\") return Refused(nv);\n"
+            "}\n"
+            "absl::Status Scan(Split &split, const NameValue &nv) {\n"
+            "  if (nv.name == \"near\") {\n"
+            "    split.near = true;\n"
+            "  }\n"
+            "  return AddFlag(nv);\n"
+            "}\n"
+            "void Unrelated(std::string_view name) {\n"
+            "  if (name == \"other\") Log(name);\n"
+            "}\n"
+            "absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(\n"
+            "    std::span<const std::string> options) {\n"
+            "  if (options.empty()) return Split();\n"
+            "  RETURN_IF_ERROR(Scan(split, SplitNameValue(options[0])));\n"
+            "  return split;\n"
+            "}\n")
+        problems = self.problems({"dcfs/mount_dcfs.cc": parts})
+        self.assertEqual(
+            ["dcfs/mount_dcfs.cc:2: reads the setting `option dcfs.deep`",
+             "dcfs/mount_dcfs.cc:5: reads the setting `option dcfs.near`"],
+            sorted(p.split(",")[0] for p in problems))
+
+    def test_an_argument_read_in_a_function_the_parser_calls_is_one(self):
+        problems = self.problems({
+            "dcfs/mount_dcfs.cc":
+            "std::function<void(int)> NoteSwitch(char flag) {\n"
+            "  switch (flag) {\n"
+            "    case 'q':\n"
+            "      break;\n"
+            "  }\n"
+            "}\n"
+            "Args ParseHelperArgsImpl(Span args) {\n"
+            "  for (char flag : args[0]) NoteSwitch(flag);\n"
+            "}\n"})
+        self.assertEqual(
+            ["dcfs/mount_dcfs.cc:3: reads the setting `arg mount.dcfs -q`"],
+            [p.split(",")[0] for p in problems])
+
     def test_a_call_of_the_parser_and_a_file_outside_dcfs_add_no_option(self):
         self.assertEqual([], self.problems({
             "dcfs/b.cc": "auto s = SplitHelperOptionsImpl(options);\n"
