@@ -77,8 +77,8 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
 |---|---|---|---|
 | generic: any other filesystem, and ext4 without a journal | `fsync` of each due directory and of each due file (russ, 2026-12-23: "For syncing, I think we can still do fsync"); a warning at the start that a failure the filesystem does not report cannot be seen | when both succeed | unknown |
 | ext4 | for each written file, `sync_file_range` with both waits; then one `fsync` of the root directory, a full journal commit that covers every change so far | when dcfs's next change that must start a journal handle succeeds (create, mkdir, link, unlink, rename, setxattr, a truncate that changes the size): an aborted journal refuses those | none |
-| xfs | as generic, then `getxattr` as the shutdown signal | when both succeed | none for a directory; one flush for a file |
-| btrfs | `fsync` of each written file, then `BTRFS_IOC_START_SYNC` and `BTRFS_IOC_WAIT_SYNC` | when both succeed; `START_SYNC` fails on a stopped filesystem | none |
+| xfs | as generic, then `getxattr` as the shutdown signal | when both succeed | none for a directory or the `getxattr`; one empty flush for a file: 10,000 files, new or only chmodded, are 10,000 flushes, 0 reads, 0 sectors, 0 FUA (measured on 6.18), and 316 reads once their inodes have left memory |
+| btrfs | `fsync` of each written file, then `BTRFS_IOC_START_SYNC`, `BTRFS_IOC_WAIT_SYNC` and `BTRFS_IOC_START_SYNC` again; a file that only changed gets no `fsync` | every row once the last `START_SYNC` has returned 0; see below why one is not enough | none |
 
 - A row stands for metadata only: names, and a file's size, blocks, times,
   owner, mode and xattrs. dcfs caches no contents, so clearing a row says
@@ -92,6 +92,18 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
   was logged and synced (`xfs_dir_fsync` forces the log only up to the
   directory's own last change; Main's finding, 2026-12-23). For a chmod it
   would, but one rule for every file is simpler: its own `fsync`.
+- On btrfs only a `START_SYNC` begun after everything else tells whether the
+  filesystem had failed (`fs/btrfs/transaction.c`, v6.12, v6.18, v7.3-rc7). An
+  `fsync` fails there once at most and then returns 0. A `START_SYNC` that
+  finds the last transaction committing returns 0 if that commit fails and
+  leaves the list before `btrfs_wait_for_commit` looks for it, and
+  `WAIT_SYNC` then does too. `statvfs` shows a failed commit but not a
+  shutdown, by the ioctl or a lost device (`btrfs_force_shutdown`, v7.3-rc7;
+  not in v6.18). A failure stays until the next mount, so the last
+  `START_SYNC`'s 0 covers all that came before it.
+- An error of `sync_file_range` counts as its file's failed `fsync`: it uses up
+  the descriptor's error (`fs/sync.c:sync_file_range`,
+  `file_fdatawait_range`), so an `fsync` after it returns 0.
 - On btrfs `sync_file_range` is not enough: a file's writeback ends before its
   new size joins a transaction (`end_bbio_data_write` only queues that work,
   `fs/btrfs/extent_io.c`, v6.18). Its `fsync` waits for it.

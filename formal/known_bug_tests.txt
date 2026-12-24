@@ -258,9 +258,12 @@ unmapped: writeback_lazytime_no_fsync
 unmapped: writeback_name_not_durable
 unmapped: writeback_name_without_object
 unmapped: writeback_old_proof
+unmapped: writeback_one_start_sync
+unmapped: writeback_range_error_dropped
 unmapped: writeback_rename_leaves_created
 unmapped: writeback_signal_before
 unmapped: writeback_signal_before_ext4
+unmapped: writeback_statvfs_signal
 unmapped: writeback_syncfs_clears_written
 unmapped: writeback_trusts_expiry
 unmapped: writeback_trusts_write

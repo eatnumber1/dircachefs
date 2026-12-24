@@ -7,7 +7,7 @@
 (*                                                                         *)
 (* Expected: ClearedMeansSynced is violated: a directory changes, its      *)
 (* commit fails, START_SYNC's error is ignored and WAIT_SYNC returns 0.    *)
-(* (Put in by StartTells <- StartIgnored.)                                 *)
+(* (Put in by StartTells <- StartIgnored, with no signal read after it.)   *)
 (***************************************************************************)
 EXTENDS writeback
 

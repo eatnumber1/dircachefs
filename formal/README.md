@@ -4683,6 +4683,7 @@ contents, so a row stands for none.
 | `FlightStart`, `FlightEnds` | a change of an object outside the model, under way while a point runs (`Overlap`) |
 | `SyncBegin`, `SyncNext`, `SyncStep`, `Clear`, `Durable` | a sync point: its objects, then for each the backing calls, a step each, and its row cleared; requests run between two objects (`left`). On ext4 the whole filesystem is one object |
 | `Dies`, `Starts`, `Carries`, `PowerLoss` | the daemon's crash and start, an orderly stop and start on the same instance, and a power loss, at any moment |
+| `KShutdown` | btrfs shuts down: every transaction fails, and `statvfs` does not say so |
 | `FsyncTold` | a program's `FSYNC`, passed on, is told of data of F's that was not written |
 | `KEvict`, `DiskIdle` | the kernel drops an inode from memory; the disk goes idle, at any moment (`disk.tla`, which `spinup.tla` shares) |
 
@@ -4703,7 +4704,7 @@ the measurements of `24.8-remembering-a-failed-sync.md`.
 | generic | an `fsync` of each object with a row (russ, 2026-12-23: "For syncing, I think we can still do fsync") | when each succeeds |
 | ext4 | each written file's data waited for (`sync_file_range`), then one `fsync` of the root | when a later change of dcfs's that must start a journal handle succeeds (`Proofs`), if it began after that `fsync` returned |
 | xfs | as generic, the shutdown signal read after each `fsync` | when both succeed |
-| btrfs | `START_SYNC` and `WAIT_SYNC`, then an `fsync` of each written file | when each succeeds |
+| btrfs | an `fsync` of each written file, then `START_SYNC`, `WAIT_SYNC` and `START_SYNC` again | when all succeed: every row waits for the last `START_SYNC` (`WaitsForCommit`) |
 
 **What a file's row needs** (`Needs`, the dirty table's column; a later
 value covers the earlier): `created`, a new object not changed since;
@@ -4771,12 +4772,13 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_xfs_names.cfg` | 593,095 | 5 s |
 | `MC_writeback_xfs_unsyncable.cfg` | 72,850 | 1 s |
 | `MC_writeback_xfs_data_error.cfg` | 1,217,985 | 30 s |
-| `MC_writeback_btrfs.cfg` | 1,438,866 | 17 s |
-| `MC_writeback_btrfs_names.cfg` | 182,433 | 2 s |
-| `MC_writeback_btrfs_data_error.cfg` | 1,469,698 | 22 s |
+| `MC_writeback_btrfs.cfg` | 3,379,723 | 35 s |
+| `MC_writeback_btrfs_names.cfg` | 532,594 | 5 s |
+| `MC_writeback_btrfs_data_error.cfg` | 1,701,240 | 24 s |
+| `MC_writeback_btrfs_range.cfg` (`sync_file_range` first) | 1,802,924 | 29 s |
 | `MC_writeback_ext4_lazytime.cfg` | 2,020,776 | 37 s |
 | `MC_writeback_xfs_lazytime.cfg` | 2,287,928 | 35 s |
-| `MC_writeback_btrfs_lazytime.cfg` | 1,984,309 | 32 s |
+| `MC_writeback_btrfs_lazytime.cfg` | 4,657,719 | 57 s |
 | `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 7,706 | 2 s |
 | `MC_writeback_ext4_data_error.cfg` | 3,237,365 | 54 s |
 
@@ -4818,6 +4820,9 @@ plans that were written down first, and what only one phase catches.
 | `syncfs_clears_written` | xfs: a program's `syncfs` clears written files' rows | F's data was not written, and the `syncfs` does not say so |
 | `name_without_object` | without the premise `BornWithName` | a create and its directory's `fsync`: the name is durable, the object not |
 | `wait_alone` | btrfs: only `WAIT_SYNC` is looked at | a failed commit; it returns 0 for a transaction already past |
+| `one_start_sync` | btrfs: one `START_SYNC` and `WAIT_SYNC` | the commit `START_SYNC` finds under way fails and is off the list before it looks: both return 0 |
+| `statvfs_signal` | btrfs: `statvfs` in place of the last `START_SYNC` | a shutdown in the same race; the filesystem stays writable |
+| `range_error_dropped` | btrfs: an error of the `sync_file_range` before the `fsync` is not counted | it used up the descriptor's error, and the `fsync` returns 0 |
 | `commit_before_size` | btrfs: `sync_file_range`, then the commit | the pages' writeback has ended and the size has joined no transaction |
 | `commit_before_size_ext4` | not ext4: its scheme, if sizes came as late there | the root's `fsync` before the size is in a transaction |
 | `lazytime_no_fsync` | ext4 with `lazytime`: no `fsync` of a written file | an overwrite in place changes times in memory alone |

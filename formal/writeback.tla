@@ -89,7 +89,10 @@
 (*   xfs    a shut down filesystem says so with no I/O ("signal" in Says); *)
 (*   btrfs  START_SYNC and WAIT_SYNC commit the whole transaction ("wait   *)
 (*          commit" in Own), and START_SYNC fails once a commit has        *)
-(*          (StartTells).                                                  *)
+(*          (StartTells) and once it is shut down (KShutdown), which       *)
+(*          statvfs does not show. But one that finds the transaction      *)
+(*          committing answers 0 if that commit fails under it             *)
+(*          (StartRaces), so only one begun later tells ("signal").        *)
 (*                                                                         *)
 (* dcfs. Phase 1, the syscall and phase 3 of a mutation; a sync point      *)
 (* (SyncBegin, one step for each backing call, Clear, Durable) at any      *)
@@ -119,9 +122,13 @@
 (*     covered by another object's fsync: xfs_dir_fsync forces the log to  *)
 (*     that directory's last change only, and a file's size is logged at   *)
 (*     its writeback, whenever that is.                                    *)
-(*     btrfs: the transaction's commit, then written files' own fsyncs     *)
-(*     (START_SYNC, which fails on a failed filesystem, then WAIT_SYNC,    *)
-(*     which alone does not tell).                                         *)
+(*     btrfs: an fsync of each written file, one at a time; then           *)
+(*     START_SYNC, WAIT_SYNC and START_SYNC again. An fsync may answer 0   *)
+(*     over a failed filesystem, so the file's row only waits (`pend`),    *)
+(*     and every row goes when the last START_SYNC has answered 0: a       *)
+(*     failure is for good, so it says there was none before it began.     *)
+(*     What fails after that test, in the last one's own race too, takes   *)
+(*     away nothing the point claims (ClearedMeansSynced).                 *)
 (* A point may keep F's row and take no step for it: `c` in CallsFor. With *)
 (* Asked a program may ask for a sync too, which is one syncfs on every    *)
 (* filesystem.                                                             *)
@@ -193,7 +200,7 @@ Rows == {"D", "E", "F"}
 ASSUME /\ FS \in {"generic", "ext4", "xfs", "btrfs"}
        /\ Scheme \in {"syncfs", "fsyncs", "new"}
        /\ Signal \in {"none", "before", "after"}
-       /\ Signal # "none" => FS \in {"ext4", "xfs"} /\ Scheme # "syncfs"
+       /\ Signal # "none" => FS # "generic" /\ Scheme # "syncfs"
        /\ ~Journal => FS = "ext4"
        /\ Changes \subseteq {"D", "E", "rename", "create", "chmod",
                              "setxattr", "open", "move", "link", "unlink"}
@@ -222,6 +229,7 @@ VARIABLES
     left,     \* the point's objects still to come, a set of calls for each:
               \* requests are served between two of them
     pend,     \* the rows a point has covered, their proof still to come
+              \* (ext4), or their point's last call (btrfs, F's)
     flight,   \* the change of another object under way: "no", or whether
               \* it began ("new") after the last point's steps, or not
     inmem,    \* the objects whose inode the kernel still has in memory
@@ -241,6 +249,10 @@ NoOp == [kind |-> "none", todo |-> {}, done |-> {}, bad |-> FALSE,
 FsyncEach == \/ FS \in {"generic", "xfs"} /\ Scheme = "new"
              \/ Scheme = "fsyncs"
 
+\* On btrfs a file's row waits for its point's last call (`pend`), and no
+\* change of dcfs's proves anything.
+WaitsForCommit == Scheme = "new" /\ FS = "btrfs"
+
 \* What F's row needs, a later one covering the earlier: "created", a new
 \* object not changed since; "changed"; "written", its data may have grown
 \* it; "failed", an fsync of it failed, and nothing dcfs can call in this
@@ -253,7 +265,8 @@ Written(d) == Rank(d.need) >= 3
 TypeOK ==
     /\ st \in [Items -> {"clean", "trans", "wrote", "dirty"}]
     /\ names \subseteq {"D", "E"} /\ names # {}
-    /\ ab \in {"ok", "silent", "latched"}
+    /\ ab \in {"ok", "silent", "latched", "shut"}
+    /\ ab = "shut" => FS = "btrfs"
     /\ ab = "silent" => FS \in {"ext4", "generic"}
     /\ {born, told, lost, ferr} \subseteq BOOLEAN
     /\ unseen \in {"no", "writer", "map", "dead", "gone"}
@@ -339,6 +352,13 @@ KCommitFails ==
     /\ ab' = Failed /\ told' = FALSE
     /\ IO(TRUE, "commit") /\ Kernel /\ UNCHANGED <<st, names, born, lost, ferr>>
     /\ Note(TRUE, IF seen.last = "point" THEN "failed" ELSE seen.last)
+
+\* btrfs, from some release after 6.18: a shutdown, by its ioctl or a lost
+\* device, at any moment. It fails every transaction and does not make the
+\* filesystem read-only (fs/btrfs/fs.h:btrfs_force_shutdown, v7.3-rc7).
+KShutdown ==
+    /\ CommitCanFail /\ FS = "btrfs" /\ ab = "ok" /\ ab' = "shut"
+    /\ Kernel /\ NoIO /\ UNCHANGED <<st, names, born, told, lost, ferr, seen>>
 
 \* Some program's change starts a journal handle on the aborted journal.
 KNotices ==
@@ -496,7 +516,8 @@ Without(d, gone) == [d EXCEPT !.rows = @ \ gone,
 \* while stores may come unseen; and the rows whose proof this is go.
 Phase3 ==
     /\ at = "rec" /\ at' = "idle" /\ op' = NoOp
-    /\ LET proved == IF op.kind \in TakenAsProof /\ ~op.bad THEN pend ELSE {}
+    /\ LET proved == IF ~WaitsForCommit /\ op.kind \in TakenAsProof /\ ~op.bad
+                     THEN pend ELSE {}
        IN /\ Commit([Without(db, proved) EXCEPT
                        !.known = @ \cup (RowsOf(op.kind) \
                                    (IF unseen = "no" THEN {} ELSE {"F"}))],
@@ -516,7 +537,7 @@ FlightStart ==
 IsProof(f) == f = "new"
 FlightEnds ==
     /\ flight # "no" /\ flight' = "no" /\ at = "idle"
-    /\ LET proved == IF IsProof(flight) THEN pend ELSE {}
+    /\ LET proved == IF ~WaitsForCommit /\ IsProof(flight) THEN pend ELSE {}
        IN /\ Commit(Without(db, proved), FALSE)
           /\ pend' = pend \ proved
     /\ UNCHANGED <<backing, unseen, at, op, left, rest, diskVars>>
@@ -636,6 +657,10 @@ Clearable ==
 \* for F or keeps its row (dcfs_sync.tla, FsyncChoices). In any order here;
 \* the directories first is what lets one point clear a new file too.
 Of(row, call) == IF row \in Clearable THEN {{call}} ELSE {}
+\* What a file's own sync is on btrfs; MC_writeback_btrfs_range.cfg writes
+\* its data first, through the same descriptor.
+FileSteps == {"fsync F"}
+RangeFirst == {"write F", "fsync F"}
 CallsFor(c) ==
     LET file == IF c /\ Openable THEN Of("F", "fsync F") ELSE {}
         first == IF c /\ Written(db) /\ WrittenStep = "write F"
@@ -650,8 +675,11 @@ CallsFor(c) ==
                       THEN {"fsync F"} ELSE {})}
          [] FS = "btrfs" ->
               {first \cup {"start commit"}}
-              \cup (IF Written(db) /\ WrittenStep = "fsync F" THEN file ELSE {})
-SignalSteps == IF Signal = "none" THEN {} ELSE {"signal"}
+              \cup (IF Written(db) /\ WrittenStep = "fsync F" /\ file # {}
+                     THEN {FileSteps} ELSE {})
+SignalSteps(calls) ==
+    IF Signal = "none" \/ (WaitsForCommit /\ "fsync F" \in calls) THEN {}
+    ELSE {"signal"}
 
 Settled == \A i \in Items : st[i] = "clean"
 \* A row still to be proved needs no other point (`pend`), unless it is not
@@ -672,11 +700,13 @@ Driven(calls) == /\ "fsync D" \in calls => "D" \in Clearable
 SyncNext ==
     /\ at = "idle" /\ left # {} /\ (PointWhen = "settled" => Settled)
     /\ \E calls \in left :
+         \* btrfs's commit after the files' fsyncs.
+         /\ "start commit" \in calls => left = {calls}
          /\ left' = left \ {calls}
          /\ IF Driven(calls)
             THEN /\ at' = "sync"
                  /\ op' = [NoOp EXCEPT !.kind = "sync",
-                                       !.todo = calls \cup SignalSteps]
+                                       !.todo = calls \cup SignalSteps(calls)]
             ELSE /\ at' = IF left' = {} THEN "durable" ELSE "idle"
                  /\ UNCHANGED op
     /\ UNCHANGED <<backing, unseen, db, dbOpts, pend, flight, rest, diskVars>>
@@ -687,11 +717,21 @@ SyncNext ==
 \* (__jbd2_journal_force_commit), a file's too, but for dirty pages whose
 \* blocks need a journal handle; syncfs tells once. xfs: a directory's
 \* fsync does not look for the shutdown, a file's does. btrfs starts no
-\* transaction (join_transaction). dcfs also takes a filesystem found
+\* transaction (start_transaction), but an fsync tells of the failure once
+\* at most, whoever's it is, and then returns 0
+\* (kernel_facts_btrfs_fsync_test); its signal is START_SYNC
+\* (known_bugs/writeback_statvfs_signal). dcfs also takes a filesystem found
 \* read-only for a failed syncfs (SyncfsMadeDurable). With no journal, only
 \* the write that failed was told.
 \* known_bugs/writeback_wait_alone overrides StartTells.
 StartTells == TRUE
+SignalIsStatvfs == FALSE
+\* START_SYNC finds no transaction running while the last one commits, and
+\* looks for that one only then ("join commit"): if it has failed and is off
+\* the list it answers 0 with the last committed id, of which WAIT_SYNC says
+\* 0 too (fs/btrfs/transaction.c:btrfs_attach_transaction_barrier,
+\* cleanup_transaction, v6.12 to v7.3-rc7).
+StartRaces == TRUE
 Says(s) ==
     CASE ~Journal -> TRUE
       [] FS = "generic" -> ~FailureTold
@@ -700,7 +740,10 @@ Says(s) ==
                         /\ s \in {"fsync F", "write F"} => st["S"] # "dirty"
                         /\ s # "signal"
       [] FS = "xfs" -> s \in {"fsync D", "fsync E"}
-      [] FS = "btrfs" -> s \in {"start commit", "wait commit"} /\ ~StartTells
+      [] FS = "btrfs" -> \/ s \in {"fsync D", "fsync E", "fsync F", "join commit"}
+                         \/ s = "signal" /\ SignalIsStatvfs /\ ab = "shut"
+                         \/ /\ s \in {"start commit", "wait commit"}
+                            /\ ~StartTells
 
 \* What step s makes durable where it works: `Own`, what it promises, and
 \* with it (`Carried`) what its commit or log force takes along: any part
@@ -710,7 +753,10 @@ Says(s) ==
 Own(s) == CASE s = "fsync D" -> {"D", "ND"} [] s = "fsync E" -> {"E", "NE"}
             [] s = "fsync F" -> {"M", "S"} [] s = "syncfs" -> Items
             [] s = "fsync root" -> InTrans
-            [] s = "wait commit" -> op.cset [] OTHER -> {}
+            [] s \in {"wait commit", "join commit"} -> op.cset
+            \* The last START_SYNC commits what has come since.
+            [] s = "signal" /\ FS = "btrfs" /\ Disk -> InTrans
+            [] OTHER -> {}
 Carried(s) ==
     IF s \notin {"fsync D", "fsync E", "fsync F"} THEN {{}}
     ELSE IF ~Disk THEN SUBSET InTrans
@@ -731,12 +777,20 @@ FlushesAlone(s) == \/ s = "fsync F" /\ FS \in {"ext4", "xfs"}
 Object(s) == CASE s = "fsync D" -> {"D"} [] s = "fsync E" -> {"E"}
                [] s \in {"fsync F", "write F"} -> {"F"} [] OTHER -> {}
 
+\* An error of the call that writes the data alone counts for the file too:
+\* it uses up the descriptor's (fs/sync.c:sync_file_range,
+\* file_fdatawait_range), so that the fsync after it answers 0.
+\* known_bugs/writeback_range_error_dropped overrides it.
+RangeErrorCounts == TRUE
 After(s, ok) ==
-    op' = [op EXCEPT !.todo = (@ \ {s}) \cup (IF s = "start commit" /\ ok
-                                              THEN {"wait commit"} ELSE {}),
+  \E wait \in {"wait commit"} \cup (IF StartRaces THEN {"join commit"} ELSE {}) :
+    /\ s # "start commit" => wait = "wait commit"
+    /\ op' = [op EXCEPT !.todo = (@ \ {s}) \cup (IF s = "start commit" /\ ok
+                                              THEN {wait} ELSE {}),
                      !.done = IF ok THEN @ \cup {s} ELSE @,
                      !.bad = @ \/ (s = "signal" /\ ~ok),
-                     !.fbad = @ \/ (s \in {"fsync F", "write F"} /\ ~ok),
+                     !.fbad = @ \/ (s = "fsync F" /\ ~ok)
+                                \/ (s = "write F" /\ ~ok /\ RangeErrorCounts),
                      !.cset = IF s = "start commit" /\ ok THEN InTrans
                               ELSE @]
 
@@ -747,6 +801,7 @@ InOrder(s) ==
          [] OTHER -> ~(Signal = "before" /\ "signal" \in op.todo)
     /\ s \in {"fsync root", "start commit"} =>
           op.todo \cap {"fsync F", "write F"} = {}
+    /\ s = "fsync F" => "write F" \notin op.todo
 
 \* Call s has yet to tell that data of F was not written.
 HasError(s) == s \in {"fsync F", "write F"} /\ ferr
@@ -789,7 +844,8 @@ SyncStep ==
                /\ ab # "ok" /\ ~HasError(s)
                /\ After(s, Says(s))
                /\ told' = (told \/ s = "syncfs")
-               /\ ab' = IF ~Says(s) /\ s # "syncfs" THEN "latched" ELSE ab
+               /\ ab' = IF ~Says(s) /\ s # "syncfs" /\ ab = "silent"
+                        THEN "latched" ELSE ab
                /\ UNCHANGED <<st, names, born, lost, ferr>> /\ NoIO
             \/ \* It is told, once, of data that was not written.
                /\ HasError(s) /\ After(s, FALSE)
@@ -800,7 +856,8 @@ SyncStep ==
 
 \* What the calls that worked cover of the rows there are (nothing marks a
 \* row while an object's calls run). known_bugs/ override the parts.
-CommitCovers == {"syncfs", "wait commit", "fsync root"} \cap op.done # {}
+CommitCovers ==
+    {"syncfs", "wait commit", "join commit", "fsync root"} \cap op.done # {}
 CoversD == CommitCovers \/ "fsync D" \in op.done
 CoversE == CommitCovers \/ "fsync E" \in op.done
 \* The directories the cache knows to hold a name of F (its dentries).
@@ -823,8 +880,8 @@ NameDurable == IF Holders # {} THEN Holders \cap db.rows = {}
 SyncfsLeavesWritten == MarksFailed /\ Scheme # "syncfs"
 FileCovered ==
     \/ "syncfs" \in op.done /\ (~Written(db) \/ ~SyncfsLeavesWritten)
-    \/ "fsync F" \in op.done /\ (NameDurable \/ CommitCovers)
-    \/ CommitCovers /\ (~Written(db) \/ "write F" \in op.done)
+    \/ ~WaitsForCommit /\ "fsync F" \in op.done /\ (NameDurable \/ CommitCovers)
+    \/ CommitCovers /\ (~Written(db) \/ "write F" \in op.done \/ "F" \in pend)
     \/ /\ FsyncEach /\ db.need = "created"
        /\ \/ "fsync D" \in op.done /\ "D" \in Holders
           \/ "fsync E" \in op.done /\ "E" \in Holders
@@ -846,7 +903,12 @@ Clear ==
        IN /\ Commit([d EXCEPT !.need = IF /\ op.fbad /\ MarksFailed
                                           /\ "F" \in d.rows /\ Written(d)
                                        THEN "failed" ELSE @], FALSE)
-          /\ pend' = IF NeedsProof THEN pend \cup all ELSE pend
+          /\ pend' = CASE NeedsProof -> pend \cup all
+                       [] WaitsForCommit ->
+                            IF left = {} THEN {}
+                            ELSE IF "fsync F" \in op.done /\ ~op.fbad
+                            THEN pend \cup ({"F"} \cap Clearable) ELSE pend
+                       [] OTHER -> pend
     /\ flight' = IF flight = "new" THEN "old" ELSE flight
     /\ Note(seen.k, "mid")
     /\ UNCHANGED <<backing, unseen, left, inmem, chg, diskVars>>
@@ -872,7 +934,7 @@ Init ==
     /\ dev = "spun" /\ spinups = 0 /\ causes = {}
 
 Next ==
-    \/ KWrite \/ KSizes \/ KWriteFails \/ KCommit \/ KCommitFails
+    \/ KWrite \/ KSizes \/ KWriteFails \/ KCommit \/ KCommitFails \/ KShutdown
     \/ KNotices \/ OtherSync \/ KEvict \/ DiskIdle
     \/ Store \/ LastClose \/ DeadEnd
     \/ Phase1 \/ Syscall \/ Phase3 \/ Forget \/ FlightStart \/ FlightEnds
