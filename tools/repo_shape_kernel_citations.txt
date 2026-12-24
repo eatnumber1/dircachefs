@@ -23,8 +23,6 @@ dcfs/dir_cache_fs.cc 12
 dcfs/dir_cache_fs_test.cc 11
 dcfs/fuse_request.cc 5
 dcfs/fuse_request_channel_test.cc 3
-dcfs/kernel_release.h 2
-dcfs/kernel_release_test.cc 1
 dcfs/metadata_cache.h 3
 dcfs/metadata_cache_test.cc 2
 dcfs/mount_dcfs.cc 3

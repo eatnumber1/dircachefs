@@ -13,7 +13,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/kernel_release.h"
+#include "dcfs/backing_filesystem.h"
 
 namespace dcfs {
 namespace {
@@ -22,7 +22,8 @@ namespace {
 // not a predicate.
 std::optional<bool> Holds(std::string_view name, std::string_view release) {
   if (name == "SyncfsReportsStoppedExt4") {
-    return SyncfsFailsOnStoppedSource(release, EXT4_SUPER_MAGIC);
+    return BackingFilesystemFor(EXT4_SUPER_MAGIC, release)
+        .syncfs_fails_when_stopped;
   }
   return std::nullopt;
 }

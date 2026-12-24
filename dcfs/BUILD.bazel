@@ -357,6 +357,7 @@ cc_test(
 # What dcfs does differently for one backing file system, in one place.
 cc_library(
     name = "backing_filesystem",
+    visibility = ["//test/qemu:__pkg__"],
     hdrs = [
         "backing_filesystem.h",
         "ioctl_allowing_o_path.h",
@@ -385,25 +386,6 @@ cc_test(
     srcs = ["backing_filesystem_test.cc"],
     deps = [
         ":backing_filesystem",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_library(
-    name = "kernel_release",
-    visibility = ["//test/qemu:__pkg__"],
-    hdrs = ["kernel_release.h"],
-    srcs = ["kernel_release.cc"],
-    deps = [":backing_filesystem"],
-)
-
-# The tests of the predicates of dcfs/kernel_release.h.
-qemu_cc_test(
-    name = "kernel_release_test",
-    size = "small",
-    srcs = ["kernel_release_test.cc"],
-    deps = [
-        ":kernel_release",
         "@googletest//:gtest_main",
     ],
 )
@@ -2192,6 +2174,7 @@ cc_library(
     srcs = ["dir_cache_fs.cc"],
     hdrs = ["dir_cache_fs.h"],
     deps = [
+      ":backing_filesystem",
       ":fuse_init_policy",
       ":linux_uapi_fuse",
       ":lifetime_table",
@@ -2248,6 +2231,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:cache_rows",
     "//dcfs/testonly:wrapper_calls",
     ":backing",
+    ":backing_filesystem",
     ":dcfs_ioctl",
     ":device_id",
     ":exit_status",
@@ -3506,6 +3490,7 @@ cc_library(
     visibility = ["//dcfs/testonly:__pkg__"],
     hdrs = ["context.h"],
     deps = [
+      ":backing_filesystem",
       ":device_id",
       ":interrupts",
       ":kernel_cache",
@@ -3649,7 +3634,7 @@ cc_library(
       ":capability_set",
       ":dirents",
       ":interruption_point",
-      ":kernel_release",
+      ":backing_filesystem",
       ":protocol_events",
       ":escape",
       ":context",
@@ -3852,7 +3837,7 @@ wrapped_qemu_cc_test(
         "//dcfs/testonly:wrapper_calls",
         ":backing",
         ":context",
-        ":kernel_release",
+        ":backing_filesystem",
         ":protocol_events",
         ":syscalls",
         "//dcfs/testonly:assert_ok_and_assign",

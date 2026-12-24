@@ -2,11 +2,11 @@
 #include "dcfs/backing_filesystem.h"
 
 #include <linux/btrfs.h>
+#include <linux/btrfs_tree.h>  // BTRFS_FIRST_FREE_OBJECTID
 #include <linux/magic.h>
-#include <sys/statfs.h>
-#include <sys/vfs.h>
 
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -20,7 +20,6 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_allowing_o_path.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
@@ -87,13 +86,22 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
                                        std::string_view kernel_release) {
   BackingFilesystem fs{.identity = DeviceIdentityFor(f_type)};
   switch (f_type) {
+    case BTRFS_SUPER_MAGIC:
+      fs.trusted_names = TrustedNamesListedTo::kAnyone;
+      fs.empty_subvolume_dir_ino = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
+      break;
     case EXT4_SUPER_MAGIC:
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedExt4From);
+      fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
       break;
     case XFS_SUPER_MAGIC:
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
+      fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
+      break;
+    case TMPFS_MAGIC:
+      fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
       break;
     default:
       break;
@@ -163,10 +171,17 @@ absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd) {
   return info;
 }
 
-absl::StatusOr<BackingFilesystem> ProbeBackingFilesystem(
-    const FileDescriptor &source, std::string_view kernel_release) {
-  ASSIGN_OR_RETURN(struct statfs sf, BackingFstatfs(source));
-  return BackingFilesystemFor(static_cast<int64_t>(sf.f_type), kernel_release);
+HandleBytes SubvolumeRootHandleBytes(uint64_t tree_id) {
+  // include/linux/exportfs.h:fid_type, which is not UAPI.
+  constexpr int kFileidBtrfsWithoutParent = 0x4d;
+  auto objectid = std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(
+      uint64_t{BTRFS_FIRST_FREE_OBJECTID});
+  auto root = std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(tree_id);
+  HandleBytes handle{.handle_type = kFileidBtrfsWithoutParent, .bytes = {}};
+  handle.bytes.insert(handle.bytes.end(), objectid.begin(), objectid.end());
+  handle.bytes.insert(handle.bytes.end(), root.begin(), root.end());
+  handle.bytes.resize(handle.bytes.size() + sizeof(uint32_t));  // generation
+  return handle;
 }
 
 }  // namespace dcfs

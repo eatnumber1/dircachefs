@@ -4,12 +4,11 @@
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
-#include <linux/btrfs_tree.h>  // BTRFS_EMPTY_SUBVOL_DIR_OBJECTID
 #include <linux/capability.h>  // CAP_FSETID
 #include <linux/fs.h>
 #include <linux/fuse.h>    // FS_IOC_GETVERSION, FSLABEL_MAX
 #include <linux/limits.h>  // PATH_MAX, XATTR_*
-#include <linux/magic.h>   // PROC_SUPER_MAGIC, BTRFS_SUPER_MAGIC
+#include <linux/magic.h>   // PROC_SUPER_MAGIC
 #include <linux/stat.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
@@ -20,7 +19,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -71,7 +69,6 @@
 #include "dcfs/interruption_point.h"
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
-#include "dcfs/kernel_release.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_flags.h"
@@ -855,18 +852,19 @@ struct RefusedBoundary {
 };
 
 // The identity of the stub served for the boundary open as `fd` (statx'd
-// into `stx`): on btrfs, inode 2 is a snapshot's placeholder of a nested
-// subvolume, with no subvolume of its own to ask (on the superblock's
-// st_dev, so IsBoundary takes it for one; kernel_facts_btrfs_subvol_test's
-// ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume); elsewhere inode 2
-// may be anything (ext4's root). A subvolume's is derived from its tree id
-// and uuid.
-absl::StatusOr<BoundaryIdentity> IdentifyBoundary(const FileDescriptor &fd,
-                                                  const struct statx &stx) {
-  if (stx.stx_ino == BTRFS_EMPTY_SUBVOL_DIR_OBJECTID) {
-    ASSIGN_OR_RETURN(struct statfs fs, BackingFstatfs(fd));
-    if (std::cmp_equal(fs.f_type, BTRFS_SUPER_MAGIC)) return Placeholder{};
-  }
+// into `stx`): where the file system has a placeholder for a nested
+// subvolume in a snapshot (`filesystem.empty_subvolume_dir_ino`, on the
+// superblock's st_dev, so IsBoundary takes it for a subvolume;
+// kernel_facts_btrfs_subvol_test's
+// ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume), an inode of that
+// number is one, with no subvolume of its own to ask. (Another file system's
+// root may have that number too, ext4's has, but none is met here: the clone
+// of SOURCE that is served has no mount below it.) A subvolume's identity is
+// derived from its tree id and uuid.
+absl::StatusOr<BoundaryIdentity> IdentifyBoundary(
+    const BackingFilesystem &filesystem, const FileDescriptor &fd,
+    const struct statx &stx) {
+  if (filesystem.empty_subvolume_dir_ino == stx.stx_ino) return Placeholder{};
   ASSIGN_OR_RETURN(SubvolumeInfo info, GetSubvolumeInfo(fd));
   return DeriveSubvolumeIdentity(info);
 }
@@ -907,8 +905,8 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
                    BackingStatx(*child, "", AT_EMPTY_PATH, kAttrMask));
 
   if (IsBoundary(dir_stx, stx)) {
-    refused =
-        RefusedBoundary{.root = stx, .identity = IdentifyBoundary(*child, stx)};
+    refused = RefusedBoundary{
+        .root = stx, .identity = IdentifyBoundary(ctx.filesystem, *child, stx)};
     LogRefusedBoundary(dir, name);
     on_read({.kind = NameProbe::Kind::kRefused});
     return std::nullopt;
@@ -1033,8 +1031,8 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   // below it, and a subvolume is refused), so this one value serves every
   // mount fd the sync point visits.
   ASSIGN_OR_RETURN(struct utsname kernel, syscalls::uname());
-  ctx.syncfs_fails_if_stopped =
-      SyncfsFailsOnStoppedSource(kernel.release, probe.identity.fstype);
+  ctx.filesystem = BackingFilesystemFor(probe.identity.fstype, kernel.release);
+  ctx.syncfs_fails_if_stopped = ctx.filesystem.syncfs_fails_when_stopped;
   ctx.name_max = probe.name_max;
   absl::Status inserted = ctx.mounts.Insert(device, std::move(source_fd));
   if (!absl::IsAlreadyExists(inserted)) RETURN_IF_ERROR(inserted);
@@ -2634,25 +2632,13 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
   return parent;
 }
 
-// include/linux/exportfs.h:fid_type, which is not UAPI: a btrfs handle of an
-// objectid, its tree's objectid and its generation, the first 20 bytes of
-// fs/btrfs/export.h:struct btrfs_fid (packed, native byte order;
-// fs/btrfs/export.c:btrfs_encode_fh, BTRFS_FID_SIZE_NON_CONNECTABLE, v6.18).
-constexpr int kFileidBtrfsWithoutParent = 0x4d;
-
-// The btrfs handle of tree `tree_id`'s root directory on `device`: objectid
-// 256 and generation 0, which fs/btrfs/export.c:btrfs_get_dentry does not
-// check (kernel_facts_btrfs_subvol_test's B4).
+// The handle of tree `tree_id`'s root directory on `device`, whose layout is
+// the file system's (SubvolumeRootHandleBytes).
 FileHandle SubvolumeRootHandle(const DeviceId &device, uint64_t tree_id) {
-  auto objectid = std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(
-      uint64_t{BTRFS_FIRST_FREE_OBJECTID});
-  auto root = std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(tree_id);
-  FileHandle handle{
-      .device = device, .handle_type = kFileidBtrfsWithoutParent, .bytes = {}};
-  handle.bytes.insert(handle.bytes.end(), objectid.begin(), objectid.end());
-  handle.bytes.insert(handle.bytes.end(), root.begin(), root.end());
-  handle.bytes.resize(handle.bytes.size() + sizeof(uint32_t));  // generation
-  return handle;
+  HandleBytes layout = SubvolumeRootHandleBytes(tree_id);
+  return FileHandle{.device = device,
+                    .handle_type = layout.handle_type,
+                    .bytes = std::move(layout.bytes)};
 }
 
 bool SameDevice(const struct statx &a, const struct statx &b) {
@@ -3226,7 +3212,8 @@ absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, const SubvolumeRow &stub) {
   BackingCall(ctx, "statx, BTRFS_IOC_GET_SUBVOL_INFO, name_to_handle_at");
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(*root, "", AT_EMPTY_PATH, kAttrMask));
-  ASSIGN_OR_RETURN(BoundaryIdentity found, IdentifyBoundary(*root, stx));
+  ASSIGN_OR_RETURN(BoundaryIdentity found,
+                   IdentifyBoundary(ctx.filesystem, *root, stx));
   if (found != want) return StubNameMoved(ctx, stub);
   // Reopened through the clone of SOURCE, as every handle is.
   ASSIGN_OR_RETURN(DeviceId source, SourceDevice(ctx));
@@ -3705,13 +3692,12 @@ namespace {
 // the run (a btrfs transaction abort, or a remount of another mount of it),
 // and a stopped ext4 on Linux 6.12, or a stopped f2fs, whose root then fails
 // fsync. From 6.13 on a stopped ext4's syncfs fails itself, and a stopped
-// xfs's from 5.17 (SyncfsFailsOnStoppedSource), so the root of any other
-// source is fsynced.
-// docs/design.md, "A crashed backing filesystem" and "A filesystem that went
-// read-only by itself", has the kernel's code for both. A source read-only from
-// the start never had a change to lose, until it is remounted read-write
-// (step 11.5b), and is not fsynced: some read-only filesystems have no fsync of
-// a directory (erofs: EINVAL).
+// xfs's from 5.17 (BackingFilesystem::syncfs_fails_when_stopped), so the root
+// of any other source is fsynced. docs/design.md, "A crashed backing
+// filesystem" and "A filesystem that went read-only by itself", has the
+// kernel's code for both. A source read-only from the start never had a change
+// to lose, until it is remounted read-write (step 11.5b), and is not fsynced:
+// some read-only filesystems have no fsync of a directory (erofs: EINVAL).
 absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
   BackingCall(ctx, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(fd));
@@ -3728,7 +3714,7 @@ absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
   // The fsync only catches a stopped filesystem whose syncfs succeeded. Since
   // 150c174a6053 (v6.13-rc1) the syncfs of a stopped ext4 fails, and a stopped
   // xfs's from v5.17, so for them the fsync would only cost a backing
-  // call (SyncfsFailsOnStoppedSource, dcfs/kernel_release.h); every other
+  // call (BackingFilesystem::syncfs_fails_when_stopped); every other
   // filesystem keeps it.
   if (ctx.syncfs_fails_if_stopped) return absl::OkStatus();
   BackingCall(ctx, "fsync");

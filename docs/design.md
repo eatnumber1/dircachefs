@@ -1969,7 +1969,7 @@ root would not catch a stop anyway: `xfs_dir_fsync` returns 0 without
 looking at the shutdown.
 Which kernel it is comes from its release
 (`uname`) and which filesystem from the source's `f_type`, both read once at the
-start (`SyncfsFailsOnStoppedSource`): no probe can stop the user's filesystem to
+start (`BackingFilesystemFor`): no probe can stop the user's filesystem to
 ask. No 6.12.y release carries the change, to 6.12.114 (2026-10-21; the commit
 has no `Cc: stable` tag): git.kernel.org refused the fetch, and the stable
 tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux` (to
@@ -4477,8 +4477,8 @@ contents bypass the cache.
   and the caller is neither root nor shown holding `CAP_SYS_ADMIN`
   ([Caller credentials](#caller-credentials)), `DirCacheFS::Listxattr`
   applies the rule of the backing filesystem's type itself
-  (`TrustedNamesListedBy`, on the `f_type` the `filesystems` row recorded
-  when dcfs first met the filesystem: no syscall per request): for a type
+  (`BackingFilesystem::trusted_names`, made at the start from the source's
+  `f_type`: no syscall and no cache read per request): for a type
   that hides them it leaves the `trusted.*` names out of the cached list
   and out of the size a size-0 request gets, so a buffer that fits the
   shorter list is enough and a smaller one is `ERANGE`, as natively; for

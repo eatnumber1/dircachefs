@@ -128,6 +128,7 @@
 #include "absl/types/source_location.h"
 #include "absl/types/span.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
@@ -327,15 +328,6 @@ SubvolumeUuid FakeUuid(uint64_t tree) {
     uuid[i] = static_cast<uint8_t>(tree >> (CHAR_BIT * (i % sizeof(tree))));
   }
   return uuid;
-}
-
-// The (device, inode) pairs of the fake subvolume roots fstatfs reports on
-// btrfs: with FakeInodeNumbers giving one inode 2, it is a snapshot's
-// placeholder (IdentifyBoundary; FakePlaceholder).
-absl::flat_hash_set<std::pair<dev_t, ino_t>> &FakePlaceholders() {
-  static auto *placeholders =
-      new absl::flat_hash_set<std::pair<dev_t, ino_t>>();
-  return *placeholders;
 }
 
 extern "C" int __real_ioctl(int fd, uint64_t request, ...);
@@ -1059,16 +1051,7 @@ int __wrap_fstatfs64(int d, struct statfs64 *b) {
   calls.Fired();
   dcfs::NoTransactionAt("fstatfs64");
   if (dcfs::FailInjected("fstatfs64")) return -1;
-  int ret = __real_fstatfs64(d, b);
-  if (ret == 0 && !dcfs::FakePlaceholders().empty()) {
-    dcfs::BorrowedFd borrowed(d);
-    absl::StatusOr<struct stat> st = dcfs::BackingFstat(borrowed.get());
-    if (st.ok() &&
-        dcfs::FakePlaceholders().contains({st->st_dev, st->st_ino})) {
-      b->f_type = BTRFS_SUPER_MAGIC;
-    }
-  }
-  return ret;
+  return __real_fstatfs64(d, b);
 }
 DCFS_BACKSTOP(kSuite, "", int, fstatat64,
               (int d, const char *p, struct stat64 *b, int f), (d, p, b, f))
@@ -1460,7 +1443,6 @@ class DirCacheFSTest : public ::testing::Test {
     Passthrough() = FakePassthrough();
     FsIoctl() = {};
     FakeSubvolumes().clear();
-    FakePlaceholders().clear();
     // TearDown's own requests (the DESTROY) are not watched.
     ctx_.kernel_cache = &NoKernelCache();
     if (se_ != nullptr) EndSession(se_);
@@ -2159,13 +2141,14 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   // Makes the directory `rel` a snapshot's placeholder to dcfs's probe: a
-  // boundary (FakeSubvolume's device), inode 2, on btrfs.
+  // boundary (FakeSubvolume's device), inode 2, on a source that has such
+  // placeholders (btrfs).
   void FakePlaceholder(std::string_view rel) {
     FakeSubvolume(rel);
     absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path(rel));
     ASSERT_THAT(st, IsOk());
     FakeInodeNumbers()[st->st_ino] = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
-    FakePlaceholders().insert({st->st_dev, st->st_ino});
+    ctx_.filesystem = BackingFilesystemFor(BTRFS_SUPER_MAGIC, "");
   }
 
   Reply Unlink(InodeId parent, std::string_view name) {
@@ -19723,9 +19706,9 @@ TEST_F(DirCacheFSTest, ARemovedObjectsXattrsAreReadWithTheClientsSize) {
 // (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list (Linux v7.3-rc7)). The
 // cached set answers both callers with no backing call, the caller's without
 // the trusted.* names in the list or its size; so after a refresh. The row's
-// type decides: btrfs's leaves them in, an unknown one sends the caller's
-// request to the backing as the caller. A removed object is listed by the
-// backing, as the caller.
+// type decides (the Context's BackingFilesystem): btrfs's leaves them in, an
+// unknown one sends the caller's request to the backing as the caller. A
+// removed object is listed by the backing, as the caller.
 TEST_F(DirCacheFSTest, ACachedListingLeavesOutTrustedNamesAsTheBackingDoes) {
   WriteFile(Path("f"));
   WriteFile(Path("g"));
@@ -19735,6 +19718,7 @@ TEST_F(DirCacheFSTest, ACachedListingLeavesOutTrustedNamesAsTheBackingDoes) {
     ASSERT_THAT(BackingSetxattr(Path(file), "trusted.a", v, 0), IsOk());
   }
   Start();
+  ctx_.filesystem = BackingFilesystemFor(EXT4_SUPER_MAGIC, "");
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   constexpr uid_t kCaller = 1000;
   constexpr size_t kBoth = sizeof("trusted.a") + sizeof("user.a");
@@ -19764,21 +19748,17 @@ TEST_F(DirCacheFSTest, ACachedListingLeavesOutTrustedNamesAsTheBackingDoes) {
       IsOkAndHolds(::testing::Optional(ElementsAre("trusted.a", "user.a"))));
 
   // A type that lists trusted.* to anyone: the cache's whole set.
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE filesystems SET fstype = ",
-                                    BTRFS_SUPER_MAGIC)),
-              IsOk());
+  ctx_.filesystem = BackingFilesystemFor(BTRFS_SUPER_MAGIC, "");
   Calls() = XattrCalls();
   EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kBoth);
   EXPECT_THAT(Calls().listxattr, IsEmpty());
   // A type dcfs does not know: the backing's answer to the caller.
-  ASSERT_THAT(db_.Exec("UPDATE filesystems SET fstype = 0"), IsOk());
+  ctx_.filesystem = BackingFilesystemFor(0, "");
   EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kUser);
   EXPECT_EQ(Listxattr(f, kUser - 1, kCaller).error, -ERANGE);
   EXPECT_EQ(XattrSizeIn(Listxattr(f)), kBoth);
   EXPECT_THAT(Calls().listxattr, ElementsAre(0u, kUser - 1));
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE filesystems SET fstype = ",
-                                    EXT4_SUPER_MAGIC)),
-              IsOk());
+  ctx_.filesystem = BackingFilesystemFor(EXT4_SUPER_MAGIC, "");
 
   // Removed: through its descriptor, as the caller.
   auto [lookup, entry] = Lookup(kRootInode, "g");

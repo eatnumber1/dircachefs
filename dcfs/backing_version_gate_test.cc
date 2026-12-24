@@ -11,10 +11,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
-#include "dcfs/kernel_release.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -60,8 +60,9 @@ TEST_F(BackingTest, ASyncPointFsyncsTheRootOnlyIfSyncfsMissesAStoppedExt4) {
 TEST_F(BackingTest, InitRootReadsWhetherSyncfsFailsOnTheStoppedSource) {
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
   ASSERT_OK_AND_ASSIGN(struct statfs source_fs, BackingFstatfs(SourceFd()));
-  bool reports = SyncfsFailsOnStoppedSource(
-      uts.release, static_cast<int64_t>(source_fs.f_type));
+  bool reports =
+      BackingFilesystemFor(static_cast<int64_t>(source_fs.f_type), uts.release)
+          .syncfs_fails_when_stopped;
   ctx_.syncfs_fails_if_stopped = !reports;
   ASSERT_OK_AND_ASSIGN(FileDescriptor again, syscalls::dup(SourceFd()));
   ASSERT_THAT(InitRoot(ctx_, std::move(again)), IsOk());

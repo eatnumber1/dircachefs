@@ -11,8 +11,10 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
@@ -28,6 +30,23 @@ enum class DeviceIdentity {
   kBtrfsFsInfo,
 };
 
+// To whom a backing file system's listxattr(2) lists trusted.* names. The VFS
+// filters nothing in a listing (fs/xattr.c:vfs_listxattr); each file system
+// decides (all Linux v7.3-rc7).
+enum class TrustedNamesListedTo {
+  // btrfs: fs/btrfs/xattr.c:btrfs_listxattr lists every name it holds.
+  kAnyone,
+  // capable(CAP_SYS_ADMIN): ext2, ext3 and ext4, which share one magic
+  // (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list,
+  // fs/ext2/xattr_trusted.c:ext2_xattr_trusted_list), xfs
+  // (fs/xfs/xfs_xattr.c:xfs_xattr_put_listent) and tmpfs
+  // (mm/shmem.c:shmem_listxattr, fs/xattr.c:simple_xattr_list's
+  // ns_capable_noaudit(&init_user_ns, CAP_SYS_ADMIN)).
+  kCapSysAdmin,
+  // Any other: dcfs does not know, and asks the backing as the caller.
+  kUnknown,
+};
+
 struct BackingFilesystem {
   DeviceIdentity identity = DeviceIdentity::kFsUuid;
 
@@ -37,7 +56,35 @@ struct BackingFilesystem {
   // its fsync of the source's root (a stopped f2fs answers syncfs with 0:
   // f2fs_sync_fs, fs/f2fs/super.c, Linux v7.3-rc7).
   bool syncfs_fails_when_stopped = false;
+
+  // To whom listxattr lists trusted.* names. Generically not known, and the
+  // listing is asked of the backing as the caller each time.
+  TrustedNamesListedTo trusted_names = TrustedNamesListedTo::kUnknown;
+
+  // The inode number of the empty directory that stands in for a nested
+  // subvolume in a snapshot, which has no subvolume of its own to ask
+  // (btrfs: BTRFS_EMPTY_SUBVOL_DIR_OBJECTID; kernel_facts_btrfs_subvol_test's
+  // ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume). Generically none: a
+  // directory on another st_dev is then a subvolume to ask.
+  std::optional<uint64_t> empty_subvolume_dir_ino = std::nullopt;
 };
+
+// A kernel file handle, as name_to_handle_at(2) returns it.
+struct HandleBytes {
+  int handle_type = 0;
+  std::vector<uint8_t> bytes;
+};
+
+// The btrfs handle of the root directory of the subvolume whose tree id is
+// `tree_id`: objectid 256 (BTRFS_FIRST_FREE_OBJECTID) and generation 0, which
+// fs/btrfs/export.c:btrfs_get_dentry does not check
+// (kernel_facts_btrfs_subvol_test's B4). The layout is
+// include/linux/exportfs.h's fid_type FILEID_BTRFS_WITHOUT_PARENT (0x4d, not
+// UAPI) and the first 20 bytes of fs/btrfs/export.h:struct btrfs_fid (packed,
+// native byte order; btrfs_encode_fh, BTRFS_FID_SIZE_NON_CONNECTABLE, v6.18).
+// On any other file system the handle names no object, and the kernel
+// answers ESTALE.
+HandleBytes SubvolumeRootHandleBytes(uint64_t tree_id);
 
 // How the file system whose statfs(2) f_type is `f_type` identifies itself:
 // the one choice that needs no kernel release (BackingFilesystemFor's
@@ -50,11 +97,6 @@ DeviceIdentity DeviceIdentityFor(int64_t f_type);
 // any change).
 BackingFilesystem BackingFilesystemFor(int64_t f_type,
                                        std::string_view kernel_release);
-
-// The choices for the file system of `source`, made once at the start. A
-// choice that only the mount can tell (not the f_type) is made here.
-absl::StatusOr<BackingFilesystem> ProbeBackingFilesystem(
-    const FileDescriptor &source, std::string_view kernel_release);
 
 // A name for statfs(2)'s f_type, e.g. "ext2/3/4", and "fstype 0x<hex>" for
 // one not in the table. For log and error messages only: no answer depends on

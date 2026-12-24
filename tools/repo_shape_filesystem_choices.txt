@@ -1,8 +1,6 @@
 # Lines of dcfs/'s product code that name one backing file system: the choices
 # that move to one place, each an exception to a generic way that works on any
 # (row F3062; docs/rules/design/filesystem-choices-in-one-place.md). FORMAT:
-# path count. A count must equal the file's; when the last one goes, so does
-# this list.
+# path count. A count must equal the file's. The last one went with the
+# second half of row F3062: a new one needs a Grows: trailer.
 # shrink-only: count
-dcfs/backing.cc 3
-dcfs/dir_cache_fs.cc 3

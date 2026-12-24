@@ -84,7 +84,7 @@ The repository carries forward the history of a 2023 experiment called
   kernel between two tested ones is assumed to work (`docs/design.md`, "Test
   against the minimum supported kernel"). dcfs does not compare the release
   at start: a kernel without `FUSE_CAP_HANDLE_KILLPRIV_V2` is refused (see
-  "Limitations"), and `dcfs/kernel_release.h` reads the release only to
+  "Limitations"), and `dcfs/backing_filesystem.h` reads the release only to
   choose how a sync point treats a stopped ext4 or xfs. dcfs
   declares its backing's own stack depth to the kernel, worked out at
   startup (no setting): over ext4, xfs or btrfs it is itself at depth 1,

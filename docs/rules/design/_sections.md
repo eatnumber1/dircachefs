@@ -3001,8 +3001,8 @@ contents bypass the cache.
   and the caller is neither root nor shown holding `CAP_SYS_ADMIN`
   ([Caller credentials](#caller-credentials)), `DirCacheFS::Listxattr`
   applies the rule of the backing filesystem's type itself
-  (`TrustedNamesListedBy`, on the `f_type` the `filesystems` row recorded
-  when dcfs first met the filesystem: no syscall per request): for a type
+  (`BackingFilesystem::trusted_names`, made at the start from the source's
+  `f_type`: no syscall and no cache read per request): for a type
   that hides them it leaves the `trusted.*` names out of the cached list
   and out of the size a size-0 request gets, so a buffer that fits the
   shorter list is enough and a smaller one is `ERANGE`, as natively; for

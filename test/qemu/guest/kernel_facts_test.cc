@@ -105,10 +105,10 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/kernel_release.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/proc_status.h"
@@ -1749,13 +1749,15 @@ TEST_F(StoppedExt4FactsTest, FsyncOfItsRootFails) {
 // since 6.15 ext4_emergency_state's EIO or EROFS at
 // fs/ext4/super.c:6472-6474 (ext4_emergency_state, Linux v7.3-rc7), which
 // syncfs returns at fs/sync.c:159 and :164 (ksys_syncfs, Linux v7.3-rc7).
-// SyncfsFailsOnStoppedSource says which, by the release: a 6.12.y that took
-// the change fails here, and then the version gate must move.
+// BackingFilesystem::syncfs_fails_when_stopped says which, by the release:
+// a 6.12.y that took the change fails here, and then the version gate must
+// move.
 TEST_F(StoppedExt4FactsTest, SyncfsFailsFromLinux6Point13On) {
   ASSERT_EQ(Result(BackingSyncfs(root_)), "ok");
   ASSERT_NO_FATAL_FAILURE(Stop());
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
-  if (SyncfsFailsOnStoppedSource(uts.release, EXT4_SUPER_MAGIC)) {
+  if (BackingFilesystemFor(EXT4_SUPER_MAGIC, uts.release)
+          .syncfs_fails_when_stopped) {
     EXPECT_THAT(Result(BackingSyncfs(root_)), AnyOf("EIO", "EROFS"))
         << uts.release;
   } else {
@@ -2019,12 +2021,13 @@ AnswersAfterTheAbort AnswersAfterTheAbortOn(std::string_view release) {
             .fsync = "EROFS"};
   }
   // Before 6.15, with syncfs reporting a stopped ext4 (6.13 on, or a 6.12.y
-  // that took 150c174a6053; SyncfsFailsOnStoppedSource): the shutdown flag, so
+  // that took 150c174a6053; syncfs_fails_when_stopped): the shutdown flag, so
   // ext4_setattr and ext4_sync_file return EIO (fs/ext4/inode.c:ext4_setattr,
   // fs/ext4/fsync.c:ext4_sync_file, Linux v6.12) and so does ext4_sync_fs
   // (fs/ext4/super.c:ext4_sync_fs, Linux v6.13): no later sync point sees
   // success either.
-  if (SyncfsFailsOnStoppedSource(release, EXT4_SUPER_MAGIC)) {
+  if (BackingFilesystemFor(EXT4_SUPER_MAGIC, release)
+          .syncfs_fails_when_stopped) {
     return {
         .chmod = "EIO", .syncfs = "EIO", .syncfs_again = "EIO", .fsync = "EIO"};
   }

@@ -4,6 +4,8 @@
 #include <linux/magic.h>
 
 #include <cstdint>
+#include <cstring>
+#include <optional>
 #include <string_view>
 
 #include "gmock/gmock.h"
@@ -13,6 +15,9 @@ namespace dcfs {
 namespace {
 
 using ::testing::HasSubstr;
+
+// A snapshot's placeholder of a nested subvolume has inode 2.
+constexpr uint64_t kEmptySubvolumeDirIno = 2;
 
 constexpr std::string_view kNewKernel = "6.18.58-0-virt";
 constexpr std::string_view kReleases[] = {kNewKernel, "7.0.0", "5.0.0", ""};
@@ -26,10 +31,15 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
                          int64_t{F2FS_SUPER_MAGIC}, int64_t{TMPFS_MAGIC},
                          int64_t{NFS_SUPER_MAGIC}, int64_t{PROC_SUPER_MAGIC}}) {
     for (std::string_view release : kReleases) {
-      auto [identity, syncfs_fails_when_stopped] =
-          BackingFilesystemFor(f_type, release);
+      auto [identity, syncfs_fails_when_stopped, trusted_names,
+            empty_subvolume_dir_ino] = BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(syncfs_fails_when_stopped) << f_type << " " << release;
+      EXPECT_EQ(trusted_names, f_type == TMPFS_MAGIC
+                                   ? TrustedNamesListedTo::kCapSysAdmin
+                                   : TrustedNamesListedTo::kUnknown)
+          << f_type;
+      EXPECT_FALSE(empty_subvolume_dir_ino.has_value()) << f_type;
     }
   }
 }
@@ -38,6 +48,8 @@ TEST(BackingFilesystemTest, TheDefaultsAreTheGenericAnswers) {
   BackingFilesystem generic;
   EXPECT_EQ(generic.identity, DeviceIdentity::kFsUuid);
   EXPECT_FALSE(generic.syncfs_fails_when_stopped);
+  EXPECT_EQ(generic.trusted_names, TrustedNamesListedTo::kUnknown);
+  EXPECT_FALSE(generic.empty_subvolume_dir_ino.has_value());
 }
 
 // Ext4's syncfs reports a stopped file system from 150c174a6053 (v6.13-rc1),
@@ -79,7 +91,7 @@ TEST(BackingFilesystemTest, NotAReleaseIsNotKnownToHaveTheChange) {
   for (int64_t f_type : {int64_t{EXT4_SUPER_MAGIC}, int64_t{XFS_SUPER_MAGIC}}) {
     for (std::string_view release :
          {"", "7", "7.", ".13", "x.13", "6.x", "7-rc1", "seven.0", "7-0",
-          "6-13", "+7.0", " 7.0", "7.+0", "7. 0", "-7.0",
+          "6-13", "+7.0", " 7.0", "7.+0", "7. 0", "-7.0", "not a release",
           // Only digits, but more than an int holds.
           "99999999999.1", "6.99999999999"}) {
       EXPECT_FALSE(
@@ -94,11 +106,70 @@ TEST(BackingFilesystemTest, NotAReleaseIsNotKnownToHaveTheChange) {
 TEST(BackingFilesystemTest, BtrfsHasItsOwnIdentity) {
   BackingFilesystem btrfs = BackingFilesystemFor(BTRFS_SUPER_MAGIC, kNewKernel);
   EXPECT_EQ(btrfs.identity, DeviceIdentity::kBtrfsFsInfo);
-  EXPECT_FALSE(btrfs.syncfs_fails_when_stopped);
+  for (std::string_view release : kReleases) {
+    EXPECT_FALSE(BackingFilesystemFor(BTRFS_SUPER_MAGIC, release)
+                     .syncfs_fails_when_stopped)
+        << release;
+  }
   EXPECT_EQ(BackingFilesystemFor(EXT4_SUPER_MAGIC, kNewKernel).identity,
             DeviceIdentity::kFsUuid);
   EXPECT_EQ(BackingFilesystemFor(XFS_SUPER_MAGIC, kNewKernel).identity,
             DeviceIdentity::kFsUuid);
+}
+
+// Whom listxattr lists trusted.* names (the sources are in the header's enum):
+// btrfs lists them to anyone, ext4, xfs and tmpfs to CAP_SYS_ADMIN, and
+// any other is not known.
+TEST(BackingFilesystemTest, TrustedNamesAreListedAsTheTypeDecides) {
+  for (std::string_view release : kReleases) {
+    EXPECT_EQ(BackingFilesystemFor(BTRFS_SUPER_MAGIC, release).trusted_names,
+              TrustedNamesListedTo::kAnyone);
+    for (int64_t f_type : {int64_t{EXT4_SUPER_MAGIC}, int64_t{XFS_SUPER_MAGIC},
+                           int64_t{TMPFS_MAGIC}}) {
+      EXPECT_EQ(BackingFilesystemFor(f_type, release).trusted_names,
+                TrustedNamesListedTo::kCapSysAdmin)
+          << f_type;
+    }
+  }
+}
+
+// A btrfs snapshot stands an empty directory of inode 2 in for a nested
+// subvolume, and no other type has such a directory.
+TEST(BackingFilesystemTest, OnlyBtrfsHasAnEmptySubvolumePlaceholder) {
+  for (std::string_view release : kReleases) {
+    EXPECT_EQ(BackingFilesystemFor(BTRFS_SUPER_MAGIC, release)
+                  .empty_subvolume_dir_ino,
+              std::optional<uint64_t>(kEmptySubvolumeDirIno));
+    for (int64_t f_type : {int64_t{EXT4_SUPER_MAGIC}, int64_t{XFS_SUPER_MAGIC},
+                           int64_t{TMPFS_MAGIC}, int64_t{F2FS_SUPER_MAGIC}}) {
+      EXPECT_FALSE(BackingFilesystemFor(f_type, release)
+                       .empty_subvolume_dir_ino.has_value())
+          << f_type;
+    }
+  }
+}
+
+// The btrfs handle of a subvolume's root directory
+// (kernel_facts_btrfs_subvol_test's B4): handle type 0x4d, then the objectid
+// 256, the tree id (both native order) and a generation of 0.
+TEST(BackingFilesystemTest, TheSubvolumeRootHandleIsABtrfsHandleOfObjectid256) {
+  constexpr int kFileidBtrfsWithoutParent = 0x4d;
+  constexpr uint64_t kFirstFreeObjectid = 256;
+  constexpr uint64_t kTree = 0x0102030405060708;
+  HandleBytes handle = SubvolumeRootHandleBytes(kTree);
+  EXPECT_EQ(handle.handle_type, kFileidBtrfsWithoutParent);
+  ASSERT_EQ(handle.bytes.size(), (2 * sizeof(uint64_t)) + sizeof(uint32_t));
+  uint64_t objectid = 0;
+  uint64_t tree = 0;
+  uint32_t generation = 1;
+  std::memcpy(&objectid, handle.bytes.data(), sizeof(objectid));
+  std::memcpy(&tree, handle.bytes.data() + sizeof(objectid), sizeof(tree));
+  std::memcpy(&generation,
+              handle.bytes.data() + sizeof(objectid) + sizeof(tree),
+              sizeof(generation));
+  EXPECT_EQ(objectid, kFirstFreeObjectid);
+  EXPECT_EQ(tree, kTree);
+  EXPECT_EQ(generation, 0u);
 }
 
 TEST(BackingFilesystemTest, FstypeNameKnown) {

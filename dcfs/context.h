@@ -18,6 +18,7 @@
 #include "absl/random/bit_gen_ref.h"
 #include "absl/time/clock_interface.h"
 #include "absl/time/time.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/device_id.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
@@ -310,9 +311,13 @@ struct Context {
   // not, a sync point that finds it read-only fails (SyncBacking,
   // steps 11.5, 11.5b).
   bool source_read_only_at_start = false;
+  // What dcfs does differently for the source's file system, made once by
+  // InitRoot (BackingFilesystemFor its f_type and the kernel's release). The
+  // default is the generic way, which a Context nothing has initialised has.
+  BackingFilesystem filesystem = {};
   // Whether the source filesystem is known to fail syncfs once stopped on the
-  // running kernel (SyncfsFailsOnStoppedSource of its release and f_type, read
-  // by InitRoot): ext4 from Linux 6.13, xfs from 5.17. If not, a sync point
+  // running kernel (`filesystem.syncfs_fails_when_stopped`, copied by
+  // InitRoot): ext4 from Linux 6.13, xfs from 5.17. If not, a sync point
   // fsyncs the source's root after its syncfs, which a stopped filesystem fails
   // (SyncBacking). The default is what a Context nothing has
   // initialised has: the fsync stays.

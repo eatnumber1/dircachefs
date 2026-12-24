@@ -131,7 +131,7 @@ root would not catch a stop anyway: `xfs_dir_fsync` returns 0 without
 looking at the shutdown.
 Which kernel it is comes from its release
 (`uname`) and which filesystem from the source's `f_type`, both read once at the
-start (`SyncfsFailsOnStoppedSource`): no probe can stop the user's filesystem to
+start (`BackingFilesystemFor`): no probe can stop the user's filesystem to
 ask. No 6.12.y release carries the change, to 6.12.114 (2026-10-21; the commit
 has no `Cc: stable` tag): git.kernel.org refused the fetch, and the stable
 tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux` (to

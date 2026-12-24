@@ -627,7 +627,7 @@ qemu_cc_test(
         ":sync_point_counts",
         ":tracefs",
         "//dcfs:backing_syscalls",
-        "//dcfs:kernel_release",
+        "//dcfs:backing_filesystem",
         "//dcfs:status",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
@@ -3454,7 +3454,7 @@ cc_library(
     deps = [
         ":backing_probes",
         ":guest",
-        "//dcfs:kernel_release",
+        "//dcfs:backing_filesystem",
         "//dcfs:linux_uapi_fuse",
         "//dcfs:mount_dcfs",
         "//dcfs:proc_file",
@@ -4736,7 +4736,7 @@ _SETID_DIFF_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
 
 # A golden that depends on the kernel, as data (guest/golden.h), and the
 # program that prints it for the running kernel, which guest/syscall_traces.sh
-# runs. The kernel rule is dcfs/kernel_release.h's.
+# runs. The kernel rule is dcfs/backing_filesystem.h's.
 cc_library(
     name = "golden",
     testonly = 1,
@@ -4744,7 +4744,7 @@ cc_library(
     hdrs = ["guest/golden.h"],
     visibility = ["//visibility:private"],
     deps = [
-        "//dcfs:kernel_release",
+        "//dcfs:backing_filesystem",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

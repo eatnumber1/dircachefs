@@ -5,7 +5,6 @@
 #include <linux/capability.h>
 #include <linux/fs.h>  // FS_IOC_*, RENAME_*
 #include <linux/fuse.h>
-#include <linux/magic.h>
 #include <linux/stat.h>
 #include <sys/inotify.h>
 #include <sys/resource.h>
@@ -48,6 +47,7 @@
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/escape.h"
@@ -4432,36 +4432,6 @@ bool IsTrustedXattr(std::string_view name) {
   return absl::StartsWith(name, kTrustedXattrPrefix);
 }
 
-// To whom a backing filesystem's listxattr(2) lists trusted.* names, by its
-// type (statfs(2)'s f_type). The VFS filters nothing in a listing
-// (fs/xattr.c:vfs_listxattr); each filesystem decides (all Linux v7.3-rc7).
-enum class TrustedNamesListedTo {
-  // btrfs: fs/btrfs/xattr.c:btrfs_listxattr lists every name it holds.
-  kAnyone,
-  // capable(CAP_SYS_ADMIN): ext2, ext3 and ext4, which share one magic
-  // (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list,
-  // fs/ext2/xattr_trusted.c:ext2_xattr_trusted_list), xfs
-  // (fs/xfs/xfs_xattr.c:xfs_xattr_put_listent) and tmpfs
-  // (mm/shmem.c:shmem_listxattr, fs/xattr.c:simple_xattr_list's
-  // ns_capable_noaudit(&init_user_ns, CAP_SYS_ADMIN)).
-  kCapSysAdmin,
-  // Any other: dcfs does not know, and asks the backing as the caller.
-  kUnknown,
-};
-
-TrustedNamesListedTo TrustedNamesListedBy(int64_t f_type) {
-  switch (f_type) {
-    case BTRFS_SUPER_MAGIC:
-      return TrustedNamesListedTo::kAnyone;
-    case EXT4_SUPER_MAGIC:
-    case XFS_SUPER_MAGIC:
-    case TMPFS_MAGIC:
-      return TrustedNamesListedTo::kCapSysAdmin;
-    default:
-      return TrustedNamesListedTo::kUnknown;
-  }
-}
-
 // Whether a backing listxattr(2) made as `caller` lists the trusted.* names
 // root does: for root, whose backing calls keep the daemon's capabilities
 // (backing.cc's AsCaller), and for a caller /proc shows holding
@@ -4492,16 +4462,13 @@ absl::StatusOr<std::optional<std::vector<std::string>>> RefreshedXattrNames(
   return names;
 }
 
-// Whether the backing filesystem `id` is on lists its trusted.* names to
-// `caller`: kAnyone for a caller that ListsTrustedXattrs, else the rule of
-// that filesystem's type (the source's, now that no other filesystem is
-// served), from its row in the cache: two cache reads, no backing call.
-absl::StatusOr<TrustedNamesListedTo> TrustedNamesListedToCaller(
-    Context &ctx, const Credentials &caller, InodeId id) {
+// Whether the backing filesystem lists its trusted.* names to `caller`:
+// kAnyone for a caller that ListsTrustedXattrs, else the rule of the source's
+// file system (the only one served), made at the start: no read at all.
+TrustedNamesListedTo TrustedNamesListedToCaller(const Context &ctx,
+                                                const Credentials &caller) {
   if (ListsTrustedXattrs(caller)) return TrustedNamesListedTo::kAnyone;
-  ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
-  ASSIGN_OR_RETURN(FilesystemRow fs, GetFilesystem(ctx, attr.device));
-  return TrustedNamesListedBy(fs.fstype);
+  return ctx.filesystem.trusted_names;
 }
 
 }  // namespace
@@ -4512,8 +4479,8 @@ absl::StatusOr<TrustedNamesListedTo> TrustedNamesListedToCaller(
 // request through once, as the caller. A caller that may be listed fewer
 // names than root (ListsTrustedXattrs) is answered without the trusted.*
 // names where the backing filesystem's type hides them from it
-// (TrustedNamesListedBy), and, for a type dcfs does not know, by the
-// backing, as the caller. A removed object's names are listed as the
+// (BackingFilesystem::trusted_names), and, for a type dcfs does not know, by
+// the backing, as the caller. A removed object's names are listed as the
 // caller, through its descriptor.
 absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   // See Getxattr(): establishes the row exists (ESTALE via RequireAttr()
@@ -4550,14 +4517,13 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   }
   // The cache holds the names root lists. A caller without CAP_SYS_ADMIN
   // may be listed fewer, as the backing filesystem's type decides
-  // (TrustedNamesListedBy): its sizing and its read alike are answered
-  // without the trusted.* names where the type hides them, from the cache;
-  // where dcfs does not know the type, by the backing, as the caller, and
-  // recorded nowhere.
+  // (BackingFilesystem::trusted_names): its sizing and its read alike are
+  // answered without the trusted.* names where the type hides them, from the
+  // cache; where dcfs does not know the type, by the backing, as the caller,
+  // and recorded nowhere.
   if (std::ranges::any_of(*names, IsTrustedXattr)) {
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-    ASSIGN_OR_RETURN(TrustedNamesListedTo listed,
-                     TrustedNamesListedToCaller(ctx_, caller, id));
+    TrustedNamesListedTo listed = TrustedNamesListedToCaller(ctx_, caller);
     if (listed == TrustedNamesListedTo::kUnknown) return list_as_caller(caller);
     if (listed == TrustedNamesListedTo::kCapSysAdmin) {
       std::erase_if(*names, IsTrustedXattr);

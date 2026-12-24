@@ -29,10 +29,10 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/kernel_release.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
@@ -409,7 +409,9 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
                    BdiName(spec.filesystem, disk_major, disk_minor));
   ASSIGN_OR_RETURN(auto fs, BackingFstatfs(work.root));
   ASSIGN_OR_RETURN(auto kernel, syscalls::uname());
-  bool root_fsync = !SyncfsFailsOnStoppedSource(kernel.release, fs.f_type);
+  bool root_fsync =
+      !BackingFilesystemFor(static_cast<int64_t>(fs.f_type), kernel.release)
+           .syncfs_fails_when_stopped;
   Tracefs tracefs(kInstance);
   ASSIGN_OR_RETURN(auto probes, SetUpTrace(tracefs, spec.filesystem, disk_major,
                                            disk_minor));

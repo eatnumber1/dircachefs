@@ -17,7 +17,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 
 // Alpine's 6.12, which predates the change the predicate names, and the
-// pinned kernel's 6.18 (dcfs/kernel_release_test.cc has the others).
+// pinned kernel's 6.18 (dcfs/backing_filesystem_test.cc has the others).
 constexpr char kBefore[] = "6.12.114-0-virt";
 constexpr char kAfter[] = "6.18.58-0-virt";
 
