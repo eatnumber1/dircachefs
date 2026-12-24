@@ -30182,11 +30182,58 @@ TEST_F(SyncPointTest, AProgramsFailedFsyncMarksTheFile) {
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
 }
 
-// The kernel tells of data it could not write once, and dcfs's own sync was the
-// one told: a program that opens the file after and calls fsync would hear
-// nothing, where natively it hears. So dcfs tells it, once, after a stop and a
-// start too; not over another boot, which has forgotten as well.
-TEST_F(SyncPointTest, AFailureOnlyDcfsHeardOfIsToldToTheNextFsync) {
+// The opens of a file share one backing descriptor, which the kernel tells once
+// of data it could not write; and dcfs's own sync may be the one told. Each
+// open is told as if it had its own (WriteError): every one there was, and a
+// later one if nobody has been told by then; after a stop and a start too, but
+// not over another boot, which has forgotten as well.
+TEST_F(SyncPointTest, EveryOpenIsToldOnceOfDataThatWasNotWritten) {
+  MakeOldFile();
+  Start();
+  InodeId f = Look("f");
+  auto [open, one] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  auto [again, other] = Open(f, O_RDONLY);
+  ASSERT_EQ(again.error, 0);
+  FsyncFailsFor() = InoOf(Path("f"));
+  EXPECT_EQ(Fsync(f, one).error, -EIO);
+  FsyncFailsFor() = 0;
+  auto [later, late] = Open(f, O_RDONLY);
+  ASSERT_EQ(later.error, 0);
+  EXPECT_EQ(Fsync(f, other).error, -EIO);
+  for (uint64_t fh : {one, other, late}) {
+    EXPECT_EQ(Fsync(f, fh).error, 0);
+    EXPECT_EQ(Release(f, fh).error, 0);
+  }
+
+  // Told to dcfs, before the open.
+  ASSERT_THAT(MarkSyncFailed(ctx_, f, ENOSPC), IsOk());
+  auto [reopen, after] = Open(f, O_RDONLY);
+  ASSERT_EQ(reopen.error, 0);
+  EXPECT_EQ(Fsync(f, after).error, -ENOSPC);
+  EXPECT_EQ(Fsync(f, after).error, 0);
+  EXPECT_EQ(Release(f, after).error, 0);
+
+  auto told_after_a_start = [&ctx = ctx_,
+                             f](std::string_view boot) -> absl::StatusOr<int> {
+    RETURN_IF_ERROR(FinishRun(ctx));
+    RETURN_IF_ERROR(StartRun(ctx, boot, kMountId).status());
+    uint64_t seen = SampleWriteError(ctx, f);
+    return TellWriteError(ctx, f, seen);
+  };
+  Forget(f, 1);
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  EXPECT_THAT(told_after_a_start("boot"), IsOkAndHolds(0));
+  ASSERT_THAT(MarkSyncFailed(ctx_, f, ENOSPC), IsOk());
+  EXPECT_THAT(told_after_a_start("boot"), IsOkAndHolds(ENOSPC));
+  EXPECT_THAT(told_after_a_start("boot"), IsOkAndHolds(0));
+  ASSERT_THAT(MarkSyncFailed(ctx_, f, EIO), IsOk());
+  EXPECT_THAT(told_after_a_start("another boot"), IsOkAndHolds(0));
+}
+
+// ... by a sync point that ran before the program's fsync.
+TEST_F(SyncPointTest, AFailureASyncPointHeardOfIsToldToAProgram) {
   MakeOldFile();
   Start();
   InodeId f = WrittenFileThatFails();
@@ -30198,18 +30245,6 @@ TEST_F(SyncPointTest, AFailureOnlyDcfsHeardOfIsToldToTheNextFsync) {
   EXPECT_EQ(Fsync(f, fh).error, 0);
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
   ASSERT_EQ(Release(f, fh).error, 0);
-
-  ASSERT_THAT(MarkSyncFailed(ctx_, f, ENOSPC), IsOk());
-  Forget(f, 1);
-  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
-  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
-  EXPECT_EQ(TakeUntoldFailure(ctx_, f), ENOSPC);
-  ASSERT_THAT(MarkSyncFailed(ctx_, f, EIO), IsOk());
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, "another boot", kMountId), IsOk());
-  EXPECT_EQ(TakeUntoldFailure(ctx_, f), 0);
 }
 
 // A daemon that died may have done so between the failure and the mark

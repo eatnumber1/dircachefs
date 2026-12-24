@@ -1084,14 +1084,17 @@ absl::Status ClearCovered(Context &ctx, std::span<const InodeId> ids);
 // writeback.tla, MarksFailed). Another mount does not: the superblock may be
 // the one that failed. If the database refuses it, that is remembered
 // (DirtyState::unrecorded_failures) for RecordFailures.
-// `untold`: the errno, if dcfs alone was told of it, else 0. The kernel tells
-// a descriptor opened after that nothing (lib/errseq.c:errseq_sample), where a
-// program that opens the file and calls fsync would have been told; so dcfs
-// tells it (TakeUntoldFailure).
-absl::Status MarkSyncFailed(Context &ctx, InodeId id, int untold);
-// The errno that the next fsync of `id` by a program is to be told, 0 if none:
-// once, as the kernel says it, the row staying as it is.
-int TakeUntoldFailure(Context &ctx, InodeId id);
+// `error` is what it was told, which the kernel then tells no descriptor of
+// dcfs's again: dcfs tells the opens (TellWriteError).
+absl::Status MarkSyncFailed(Context &ctx, InodeId id, int error);
+// WriteError's rule for `id`: what an open made now starts from; and the errno
+// that the fsync of one that has got as far as `seen` is told, 0 if none. While
+// nobody has been told, the row says so (dirty.untold), so that the first fsync
+// after a restart is; a crash of the daemon between the two can lose that.
+uint64_t SampleWriteError(const Context &ctx, InodeId id);
+int TellWriteError(Context &ctx, InodeId id, uint64_t &seen);
+// No open of `id` is left.
+void EndWriteErrors(Context &ctx, InodeId id);
 // The same for every written file, once a syncfs has failed: it does not say
 // for whose data, and the file's own fsync may then say nothing (Linux 6.12
 // with ext4, sometimes; formal/writeback.tla, SyncfsFailureMarks). One that a

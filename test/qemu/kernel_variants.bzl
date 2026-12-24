@@ -177,6 +177,11 @@ NOT_ON = {
                   "7.3 (row F3051)",
     },
     "//test/qemu:unbound_subvolume_idle_test": {"6_12": _DROP_CACHES},
+    "//test/qemu:write_error_test": {
+        "6_12": "its xfs writes its log while the disk fails (20 of 20 runs) " +
+                "and shuts down, natively too; what the kernel tells there, " +
+                "file_data_error_test pins",
+    },
 }
 
 def facts_variant_tags(series):

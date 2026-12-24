@@ -1567,6 +1567,23 @@ qemu_cc_test(
     ],
 )
 
+# Which opens of an inode are told of a write that failed (write_error.h).
+cc_library(
+    name = "write_error",
+    hdrs = ["write_error.h"],
+)
+
+qemu_cc_test(
+    name = "write_error_test",
+    size = "small",
+    srcs = ["write_error_test.cc"],
+    deps = [
+      ":write_error",
+      "@googletest//:gtest",
+      "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "written_files",
     srcs = ["written_files.cc"],
@@ -3650,6 +3667,7 @@ cc_library(
     deps = [
       ":backing_filesystem",
       ":dirty_ages",
+      ":write_error",
       ":interrupts",
       ":kernel_cache",
       ":mount_fds",

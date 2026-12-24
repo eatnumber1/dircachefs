@@ -3705,7 +3705,10 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   if (backing_id > 0) opened.backing_id = backing_id;
 
   uint64_t handle = next_handle_++;
-  open_files_.emplace(handle, OpenFile{.ino = id, .writable = writable});
+  open_files_.emplace(
+      handle, OpenFile{.ino = id,
+                       .writable = writable,
+                       .write_errors_seen = SampleWriteError(ctx_, id)});
   opened.fh = handle;
 
   return req.ReplyOpen(opened);
@@ -3996,6 +3999,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
   // record is made.
   std::optional<absl::StatusOr<CachedAttr>> attr;
   bool last = backing_file.refs == 0;
+  if (last) EndWriteErrors(ctx_, id);
   bool writes_end = writable && backing_file.writable_refs == 0;
   if (writes_end) {
     // For the row lifetime below, at the last release: a read of the
@@ -4131,19 +4135,21 @@ absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
   RETURN_IF_ERROR(
       CheckInterrupted(ctx_, InterruptionPoint("an fsync's syscall")));
   BackingCall("FsyncFd");
-  if (absl::Status synced = FsyncFd(fd, request.datasync); !synced.ok()) {
+  absl::Status synced = FsyncFd(fd, request.datasync);
+  if (!synced.ok()) {
     // The kernel says it once: dcfs's own fsync of the file would return 0
     // (DirtyNeeds::kFailed). Without the mark a power loss could leave the
     // cache a size the disk does not have, no more.
-    absl::Status marked = MarkSyncFailed(ctx_, id, /*untold=*/0);
+    absl::Status marked = MarkSyncFailed(ctx_, id, StatusToErrno(synced));
     LOG_IF(WARNING, !marked.ok())
         << "marking inode " << id << ", whose fsync failed: " << marked;
-    return synced;
   }
-  // An error of the file's data that only dcfs has heard of, at a sync point:
-  // without that the kernel would have told this fsync.
-  if (int untold = TakeUntoldFailure(ctx_, id); untold != 0) {
-    return ErrnoToStatus(untold, "an earlier write of the file's data failed");
+  // To each open its own: the descriptor that was told is that of all of them,
+  // or a sync point's.
+  int told = TellWriteError(ctx_, id, it->second.write_errors_seen);
+  RETURN_IF_ERROR(synced);
+  if (told != 0) {
+    return ErrnoToStatus(told, "an earlier write of the file's data failed");
   }
   // The fsync makes durable what the backing filesystem's fsync does, no
   // more (a sync point that runs no syncfs, so the dirty set stays; step
@@ -4940,7 +4946,10 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   if (counted->backing_id > 0) opened.backing_id = counted->backing_id;
 
   uint64_t handle = next_handle_++;
-  open_files_.emplace(handle, OpenFile{.ino = child.id, .writable = writable});
+  open_files_.emplace(
+      handle, OpenFile{.ino = child.id,
+                       .writable = writable,
+                       .write_errors_seen = SampleWriteError(ctx_, child.id)});
   opened.fh = handle;
 
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
@@ -5446,7 +5455,10 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   OpenReply opened;
   if (backing_id > 0) opened.backing_id = backing_id;
   uint64_t handle = next_handle_++;
-  open_files_.emplace(handle, OpenFile{.ino = child.id, .writable = writable});
+  open_files_.emplace(
+      handle, OpenFile{.ino = child.id,
+                       .writable = writable,
+                       .write_errors_seen = SampleWriteError(ctx_, child.id)});
   opened.fh = handle;
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
   StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});

@@ -1131,6 +1131,8 @@ class DirCacheFS : private Bookkeeping {
     // it was opened with.
     std::optional<FileDescriptor> own_fd = std::nullopt;
     int own_fd_flags = 0;
+    // How far this open has been told of writes that failed (WriteError).
+    uint64_t write_errors_seen = 0;
   };
 
   // The descriptor a declined READ or WRITE of `open` goes through, given

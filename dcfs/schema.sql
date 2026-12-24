@@ -374,9 +374,9 @@ CREATE TABLE xattrs (
 --      only a start on another boot, which shows what the disk has, makes it
 --      changed again: another mount may show the superblock that failed.
 --
--- untold: the errno of that failure while dcfs alone has been told of it, which
--- the next fsync of the file by a program is told, once
--- (cache::TakeUntoldFailure); else 0.
+-- untold: the errno of that failure while no program has been told of it, which
+-- the next fsync of the file by one is told
+-- (cache::TellWriteError); else 0.
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
   -- (Not an IN list: SQLite builds a table for one of more than two values

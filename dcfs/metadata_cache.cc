@@ -2406,26 +2406,41 @@ absl::Status MarkWrittenFailed(Context &ctx) {
   return RecountDirty(ctx);
 }
 
-int TakeUntoldFailure(Context &ctx, InodeId id) {
-  auto failure = ctx.dirty.untold.find(id);
-  if (failure == ctx.dirty.untold.end()) return 0;
-  int error = failure->second;
-  ctx.dirty.untold.erase(failure);
-  absl::Status told = ctx.db.Transaction(
-      [&] { return Execute(ctx, kSqlFailureTold, id).status(); });
-  LOG_IF(WARNING, !told.ok())
-      << "inode " << id
-      << ": after a restart its failed write will be told of once more: "
-      << told;
-  return error;
+uint64_t SampleWriteError(const Context &ctx, InodeId id) {
+  auto error = ctx.dirty.write_errors.find(id);
+  return error == ctx.dirty.write_errors.end() ? 0 : error->second.Sample();
 }
 
-absl::Status MarkSyncFailed(Context &ctx, InodeId id, int untold) {
-  if (untold != 0) {
-    ctx.dirty.untold[id] = untold;
-  } else {
-    ctx.dirty.untold.erase(id);
+int TellWriteError(Context &ctx, InodeId id, uint64_t &seen) {
+  auto error = ctx.dirty.write_errors.find(id);
+  if (error == ctx.dirty.write_errors.end()) return 0;
+  bool first = error->second.Untold() != 0;
+  int told = error->second.Tell(seen);
+  if (told != 0 && first) {
+    absl::Status recorded = ctx.db.Transaction(
+        [&] { return Execute(ctx, kSqlFailureTold, id).status(); });
+    LOG_IF(WARNING, !recorded.ok())
+        << "inode " << id
+        << ": after a restart its failed write will be told of once more: "
+        << recorded;
   }
+  return told;
+}
+
+void EndWriteErrors(Context &ctx, InodeId id) {
+  auto error = ctx.dirty.write_errors.find(id);
+  if (error != ctx.dirty.write_errors.end() && error->second.Untold() == 0) {
+    ctx.dirty.write_errors.erase(error);
+  }
+}
+
+namespace {
+
+// The mark in the database.
+absl::Status RecordSyncFailed(Context &ctx, InodeId id) {
+  auto error = ctx.dirty.write_errors.find(id);
+  int untold =
+      error == ctx.dirty.write_errors.end() ? 0 : error->second.Untold();
   ctx.dirty.unrecorded_failures.insert(id);
   RETURN_IF_ERROR(ctx.db.Transaction([&] {
     return Execute(ctx, kSqlMarkSyncFailed, id,
@@ -2441,16 +2456,20 @@ absl::Status MarkSyncFailed(Context &ctx, InodeId id, int untold) {
   return absl::OkStatus();
 }
 
+}  // namespace
+
+absl::Status MarkSyncFailed(Context &ctx, InodeId id, int error) {
+  ctx.dirty.write_errors[id].Fail(error);
+  return RecordSyncFailed(ctx, id);
+}
+
 absl::Status RecordFailures(Context &ctx) {
   if (ctx.dirty.unrecorded_failed_syncfs) {
     RETURN_IF_ERROR(MarkWrittenFailed(ctx));
   }
   absl::btree_set<int64_t> &files = ctx.dirty.unrecorded_failures;
   while (!files.empty()) {
-    InodeId id = *files.begin();
-    auto untold = ctx.dirty.untold.find(id);
-    RETURN_IF_ERROR(MarkSyncFailed(
-        ctx, id, untold == ctx.dirty.untold.end() ? 0 : untold->second));
+    RETURN_IF_ERROR(RecordSyncFailed(ctx, *files.begin()));
   }
   return absl::OkStatus();
 }
@@ -2723,11 +2742,11 @@ absl::Status ReviseNeeds(Context &ctx, LastRun last) {
     }
     return absl::OkStatus();
   }));
-  ctx.dirty.untold.clear();
+  ctx.dirty.write_errors.clear();
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlUntoldFailures));
   RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
-    ctx.dirty.untold[row.Column<int64_t>(0)] =
-        static_cast<int>(row.Column<int64_t>(1));
+    ctx.dirty.write_errors[row.Column<int64_t>(0)].Fail(
+        static_cast<int>(row.Column<int64_t>(1)));
     return absl::OkStatus();
   }));
   return RecountDirty(ctx);

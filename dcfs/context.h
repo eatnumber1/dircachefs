@@ -26,6 +26,7 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/write_error.h"
 #include "dcfs/written_files.h"
 
 namespace dcfs {
@@ -93,9 +94,9 @@ struct DirtyState {
   // whether a syncfs has with the same end (RecordFailures).
   absl::btree_set<int64_t> unrecorded_failures;
   bool unrecorded_failed_syncfs = false;
-  // Of the files whose data could not be written, those of which dcfs alone has
-  // been told, with the errno (dirty.untold, TakeUntoldFailure).
-  absl::flat_hash_map<int64_t, int> untold;
+  // The files whose data could not be written, while an open or a later one may
+  // have to be told (cache::TellWriteError).
+  absl::flat_hash_map<int64_t, WriteError> write_errors;
   // How many changes have asked for a sync point (NoteMutationRow,
   // MarkAtimeRow): what a point sees of the requests served in it.
   uint64_t changes = 0;

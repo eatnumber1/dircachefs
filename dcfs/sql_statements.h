@@ -573,7 +573,7 @@ inline constexpr std::string_view kSqlMarkSyncFailed =
     "VALUES (?, 'mutation', ?, 3, ?) "
     "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 3, "
     "untold = excluded.untold";
-// ReviseNeeds, TakeUntoldFailure.
+// ReviseNeeds, TellWriteError.
 inline constexpr std::string_view kSqlUntoldFailures =
     "SELECT inode, untold FROM dirty WHERE untold != 0";
 inline constexpr std::string_view kSqlFailureTold =

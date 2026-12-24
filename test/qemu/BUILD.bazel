@@ -4150,6 +4150,34 @@ qemu_cc_test(
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
+# Who is told that a file's data could not be written, through dcfs and natively
+# on the same disk (guest/write_error_test.cc).
+qemu_cc_test(
+    name = "write_error_test",
+    size = "small",
+    srcs = ["guest/write_error_test.cc"],
+    data = ["//tools:testutil"],
+    dcfs = True,
+    disks = [
+        ("vdb", "xfs", "320M"),
+        ("vdc", "xfs", "320M"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What statmount(2) shows of a lazytime mount (guest/statmount_lazytime_test.cc).
 qemu_cc_test(
     name = "statmount_lazytime_test",
