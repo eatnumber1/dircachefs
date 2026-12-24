@@ -2400,8 +2400,8 @@ state and transition any of them checked. What stays:
   have no end: a start that recovers D's dirty row moves D's epoch, and
   nothing bounds how often dcfs stops and starts over a row that no sync
   point cleared. So `UnfoldedView` keeps every variable whole but the number
-  of that epoch, which only a comparison with a slot's snapshot reads
-  (`EpochView`'s comment in `MC.tla`).
+  of that epoch and the slots' snapshots of it (`EpochView`'s comment in
+  `MC.tla`).
 - `atime_view_epoch_w16_test`: that one fold, checked with no `VIEW` at all
   over every state whose path moved the epoch at most three times. One move
   already makes a snapshot differ from the epoch, and more keep it so.
@@ -2487,14 +2487,23 @@ constraint leaves out: what a run of dcfs does once the clock has passed 4
 since its start, a second writable open of F after a FORGET for one. Those
 states are checked with the clock folded only.
 
-What is left with no ground truth:
+What is left with no ground truth is `SlotsView` with F open: with `"fopen"`
+and `"frelease"` too, one mutation and one crash, the slots kept whole had not
+ended after 213 million distinct states and 55 minutes (7,983,284 under
+`SlotsView`).
 
-- `SlotsView` with F open: with `"fopen"` and `"frelease"` too, one mutation
-  and one crash, the slots kept whole had not ended after 213 million distinct
-  states and 55 minutes (7,983,284 under `SlotsView`);
-- a snapshot of the epoch that is behind it (`ESnapView`'s 1): none reaches
-  it. Only a recovery moves the epoch (`RecoverD`), and every slot is empty by
-  then.
+`View` forgets a slot's snapshot of D's epoch whole: it is the epoch wherever
+it is read, since the population takes it on its way to `PD_commit`, only a
+recovery moves the epoch (`RecoverD`), and every slot is empty by then.
+`EpochSnapshotCurrent` checks that, in every configuration with the view but
+the known bugs (`formal/dcfs_modules_test.py`, `EpochFoldTest`), whose tests
+show that they still find their violation. It is a property of steps: the view
+does not tell a state where a snapshot had fallen behind from the one before
+it, and TLC checks an invariant only in a state new to the view, but a
+property of steps on every step it takes. It has two ways to fail, each shown:
+a step moves the epoch under a population
+(`premise_epoch_snapshot_overtaken_test`), or a population comes to its commit
+with an old snapshot (`premise_epoch_snapshot_entry_test`).
 
 The view also forgets the copy of F's attributes in its `held_inodes` row
 (`fKnown`) where nothing will read it: a mutation's row (`CrashImage`),

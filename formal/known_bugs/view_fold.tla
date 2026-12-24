@@ -32,6 +32,20 @@ PopulateReadsEpochNumber(p) ==
        ELSE PDCommit(p)
     /\ F
 
+\* The second way EpochSnapshotCurrent may fail (premise_epoch_snapshot_entry;
+\* the first, a step that moves the epoch under a population, is
+\* tristate_f4_restore_complete's): a population goes to its commit with the
+\* snapshot its slot had. Expected: after a recovery it is not the epoch.
+PopulateWithOldSnapshot(p) ==
+    /\ At(p, "PD_read")
+    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "PD_commit", !.snap = seq,
+                                     !.rdList = [x \in Names |->
+                                                  IF x \in ENames THEN NoObj
+                                                  ELSE bCur.names[x]]])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
+    /\ F
+
 \* FSnapView: F's guard clock saturates at 1, and a snapshot taken there is
 \* current ever after. Expected: a setattr moves the clock, a getattr's
 \* statx of F, a dead mount's read, the dead connection goes, and the

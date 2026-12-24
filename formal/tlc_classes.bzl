@@ -328,6 +328,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "no_stronger_than_ext4_fsync_dir_loses_data_test": "small",  # 737
     "no_stronger_than_ext4_fsync_file_loses_entry_test": "small",  # 785
     "no_stronger_than_metaprefix_fsync_dir_loses_data_test": "small",  # 373
+    "premise_epoch_snapshot_entry_test": "small",  # 14,205 (2026-12-24)
+    "premise_epoch_snapshot_overtaken_test": "small",  # 36 (2026-12-24)
     "premise_born_dirty_fill_test": "small",  # 610
     "premise_born_dirty_test": "small",  # 172
     "premise_cache_learns_at_commit_e_test": "small",  # 1,733

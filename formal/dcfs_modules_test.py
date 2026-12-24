@@ -839,6 +839,30 @@ def read_text(path):
         return f.read()
 
 
+EPOCH_PROPERTY = "EpochSnapshotCurrent"
+
+
+def missing_epoch_property(cfgs):
+    """A problem for each configuration (`cfgs`, label to text) with a VIEW
+    that does not check EPOCH_PROPERTY: every view of the dcfs.tla model
+    forgets D's epoch and the slots' snapshots of it (formal/MC.tla,
+    EpochView), and that property is what makes it sound. Not a known bug's:
+    its model is not the code's, and its test fails if the view hides the
+    bug."""
+    problems = []
+    for label in sorted(cfgs):
+        if "known_bugs/" in label:
+            continue
+        cfg = parse_cfg(cfgs[label])
+        if cfg["view"] and EPOCH_PROPERTY not in cfg["properties"]:
+            problems.append(
+                f"{label} has a VIEW and does not check {EPOCH_PROPERTY}; "
+                f"fix: add {EPOCH_PROPERTY} to its PROPERTIES; see "
+                "formal/MC.tla, EpochView"
+            )
+    return problems
+
+
 class RealChainTest(unittest.TestCase):
     """The repository's formal/ directory satisfies section 4.3 and 4.5."""
 
@@ -1240,6 +1264,33 @@ class SubsumedTlcTest(unittest.TestCase):
             )
         problems += check_subsumed_known(pairs, read_text(ARGS["subsumed"]))
         self.assertEqual(problems, [])
+
+
+class EpochFoldTest(unittest.TestCase):
+    """Every configuration with a VIEW checks the epoch fold's premise."""
+
+    def test_a_view_without_the_property_is_refused(self):
+        self.assertEqual(
+            missing_epoch_property({
+                "//formal:a.cfg": CFG_BASE + "VIEW V\n",
+                "//formal:b.cfg": CFG_BASE + "    EpochSnapshotCurrent\nVIEW V\n",
+                "//formal:c.cfg": CFG_BASE,
+                "//formal:known_bugs/d.cfg": CFG_BASE + "VIEW V\n",
+            }),
+            ["//formal:a.cfg has a VIEW and does not check EpochSnapshotCurrent; "
+             "fix: add EpochSnapshotCurrent to its PROPERTIES; see "
+             "formal/MC.tla, EpochView"],
+        )
+
+    def test_the_real_configurations_check_it(self):
+        cfgs = {}
+        for path in ARGS["files"].split():
+            if path.endswith(".cfg"):
+                cfgs["//formal:" + path.partition("formal/")[2]] = read_text(
+                    path
+                )
+        self.assertTrue(any(parse_cfg(t)["view"] for t in cfgs.values()))
+        self.assertEqual(missing_epoch_property(cfgs), [])
 
 
 CODE_OP_RE = re.compile(r"^([A-Za-z0-9_]*Code)\b[^\n=]*==", re.M)

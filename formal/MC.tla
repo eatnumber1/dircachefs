@@ -150,27 +150,32 @@ DownImage(s) ==
 (* it only grows (MarkIncomplete, RecoverD). A snapshot below the epoch    *)
 (* stays below it, and every slot's snapshot is dropped at a crash and a  *)
 (* stop (ResetMemory) before a start can bump it, so what the future of a  *)
-(* state depends on is only which slots' snapshots equal the epoch: the    *)
-(* view keeps that and not the number. No invariant or property reads the *)
-(* epoch. Without it the epoch grows without bound in a configuration      *)
-(* whose stops do not end its recoveries: since the stop makes no sync, a  *)
-(* stop that leaves a writer's row (not clean: StopFlag) or a dead        *)
-(* connection is followed by a recovering start, and D's dirty row, which *)
-(* only a sync point clears, is recovered again at each one (RecoverD),    *)
-(* and nothing counts such restarts (MC_bad_time_file.cfg: depth 66 and    *)
-(* growing at the 60 s timeout; its epoch reached 4 at depth 12).         *)
+(* state depends on is not the number. No invariant or property reads it   *)
+(* but to see it move. Without the fold the epoch grows without bound in a *)
+(* configuration whose stops do not end its recoveries: since the stop     *)
+(* makes no sync, a stop that leaves a writer's row (not clean: StopFlag)  *)
+(* or a dead connection is followed by a recovering start, and D's dirty   *)
+(* row, which only a sync point clears, is recovered again at each one     *)
+(* (RecoverD), and nothing counts such restarts (MC_bad_time_file.cfg:     *)
+(* depth 66 and growing at the 60 s timeout; its epoch reached 4 at depth  *)
+(* 12).                                                                    *)
+(*                                                                         *)
+(* A snapshot is read only at PD_commit, and there it is the epoch: PDRead *)
+(* takes it on the way in, only a recovery moves the epoch, and every slot *)
+(* is empty by then. So the view forgets both, and EpochSnapshotCurrent    *)
+(* says why it may: after every step a slot at PD_commit has the epoch as  *)
+(* its snapshot, whether the step brought it there or found it there.      *)
+(* Every configuration with the view checks it                             *)
+(* (formal/dcfs_modules_test.py). It is a property of steps and not an     *)
+(* invariant, since the view does not tell a state with an old snapshot    *)
+(* from the same with a current one, and TLC checks an invariant only in a *)
+(* state new to the view.                                                  *)
 (***************************************************************************)
-(* The snapshot is read only at PD_commit (PDRead writes it on the way   *)
-(* there, and every way out of PD_commit leaves it unread until PDRead   *)
-(* writes it again), so everywhere else the view keeps 0: a bit kept at  *)
-(* other steps would tell apart states whose futures are the same (a     *)
-(* request arriving with esnap 0 at epoch 0 and at epoch 3), and the     *)
-(* distinct-state count would depend on which TLC's workers kept, as     *)
-(* FSnapView's first version did (step 23.8b, below).                    *)
 EpochView(s) == [s EXCEPT !.epoch = 0]
-ESnapView(r) ==
-    [r EXCEPT !.esnap = IF r.pc # "PD_commit" THEN 0
-                        ELSE IF r.esnap = dbCur.epoch THEN 0 ELSE 1]
+ESnapView(r) == [r EXCEPT !.esnap = 0]
+EpochSnapshotCurrent ==
+    [][\A p \in Procs :
+         ps'[p].pc = "PD_commit" => ps'[p].esnap = dbCur'.epoch]_vars
 
 \* F's guard clock (step 23.8) is compared only with the snapshots the
 \* slots took of it (CanFillF, S2), and a snapshot is never above it, so

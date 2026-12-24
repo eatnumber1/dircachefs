@@ -4079,6 +4079,19 @@ VIEW_FOLD_BUGS = {
 # (an existing known bug or limitation where one does; else a new variant),
 # checking that property alone, expected to report its violation.
 ORACLE_PREMISES = {
+    # Row F3063: what lets View forget D's epoch and the snapshots of it, in
+    # the two ways it may fail: a step moves the epoch under a population, or
+    # a population comes to its commit with an old snapshot.
+    "epoch_snapshot_overtaken": (
+        "known_bugs/tristate_f4_restore_complete.tla",
+        MODEL,
+        "Action property EpochSnapshotCurrent is violated",
+    ),
+    "epoch_snapshot_entry": (
+        "known_bugs/view_fold.tla",
+        ["MCview.tla"] + MODEL,
+        "Action property EpochSnapshotCurrent is violated",
+    ),
     "complete_never_hides": (
         "known_bugs/tristate_f4_restore_complete.tla",
         MODEL,
