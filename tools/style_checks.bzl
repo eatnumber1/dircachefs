@@ -252,7 +252,9 @@ def _build_of(name, compatible):
                 Label("//conditions:default"): (...)}). Only a select()
         one of whose arms has an empty value and is keyed
         //conditions:default (the plain build), @platforms//cpu:x86_64 (the
-        CPU the checks run on), //test/qemu:asan_build or
+        CPU the checks run on; an arm for it decides before the default
+        arm, so one that is incompatible there leaves no plain build),
+        //test/qemu:asan_build or
         //test/qemu:ubsan_build is accepted: a list, or a select with no
         such arm, fails the loading of the package. An absent or empty
         attribute is not passed here: the target is analysed as it is.
@@ -260,24 +262,58 @@ def _build_of(name, compatible):
     text = str(compatible)
     if not text.startswith("select("):
         fail(style_constraint_refusal(name, text))
-    arms = text.removeprefix("select({").removesuffix("})").split("): ")
-    holds = [
-        arm.split('"')[-2]
-        for i, arm in enumerate(arms[:-1])
-        if arms[i + 1].startswith("()")
+    builds = _builds_of(text)
+    if not builds:
+        fail(style_build_refusal(name, text))
+    return builds[0]
+
+# The builds style_findings knows, in the order it prefers them: the plain
+# build on x86-64, and the sanitizers'. What each setting says in each (the
+# builds are exclusive; the checks run on x86-64).
+_BUILDS = ("", "asan", "ubsan", "msan")
+_SETTINGS = {
+    "@@platforms//cpu:x86_64": _BUILDS,
+    "//test/qemu:plain_build": ("",),
+    "//test/qemu:asan_build": ("asan",),
+    "//test/qemu:ubsan_build": ("ubsan",),
+    "//test/qemu:msan_build": ("msan",),
+}
+
+def _term_holds_in(term, build):
+    """Whether one select, as str() prints it, is compatible in `build`: the
+    arm that build takes has no constraint (an empty value) or none is taken
+    by a select with no default arm, which Bazel refuses. A key this knows
+    nothing of (coverage_build) is false, and two keys that are true at once
+    are no arm."""
+    arms = term.removeprefix("select({").removesuffix("})").split("): ")
+    keys = [arm.split('"')[-2] for arm in arms[:-1]]
+    empty = [arms[i + 1].startswith("()") for i in range(len(keys))]
+    taken = [
+        i
+        for i, key in enumerate(keys)
+        if key != "//conditions:default" and build in _SETTINGS.get(key, ())
     ]
-    # The checks run on x86-64: a select on the CPU that holds there is the
-    # plain build (the arm the other CPUs take is incompatible).
-    if "//conditions:default" in holds or "@@platforms//cpu:x86_64" in holds:
-        return ""
-    for key, build in (
-        ("//test/qemu:asan_build", "asan"),
-        ("//test/qemu:ubsan_build", "ubsan"),
-        ("//test/qemu:msan_build", "msan"),
-    ):
-        if key in holds:
-            return build
-    fail(style_build_refusal(name, text))
+    if len(taken) > 1:
+        return False
+    if taken:
+        return empty[taken[0]]
+    return "//conditions:default" in keys and empty[keys.index("//conditions:default")]
+
+def _builds_of(text):
+    """The builds `text`, a target_compatible_with as str() prints it (a
+    select, or a sum of selects, each list a select over //conditions:default
+    and an empty one among them), holds in: a sum holds in a build only if
+    every term does, the first being the one the checks analyse the target
+    in. An empty list when it holds in none."""
+    terms = text.split(" + ")
+    return [
+        build
+        for build in _BUILDS
+        if all([_term_holds_in(term, build) for term in terms])
+    ]
+
+# For tools/refusals_test.bzl.
+style_builds_of = _builds_of
 
 # What --config=asan and --config=ubsan (.bazelrc) pass the compiler: the
 # `build:asan --copt` and `build:ubsan --copt` lines, in order.
@@ -420,9 +456,6 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
         else:
             for f in ccs or hs:
                 expected.append("%s %s" % (label, _path_of(f)))
-        build = ""
-        if r.get("target_compatible_with"):
-            build = _build_of(r["name"], r["target_compatible_with"])
 
         # Header-only libraries all have `srcs = None`: tell them apart by
         # their headers, or only the first of a package is analysed.
@@ -430,6 +463,12 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
         if key in seen:
             continue
         seen[key] = True
+
+        # Only a target that is analysed needs a build it holds in: one left
+        # out above (the same sources as an earlier one) never is.
+        build = ""
+        if r.get("target_compatible_with"):
+            build = _build_of(r["name"], r["target_compatible_with"])
         targets.append(_shadow(r, build) if build else ":" + r["name"])
     style_findings(
         name = name,

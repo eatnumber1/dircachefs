@@ -39,14 +39,17 @@ def style_constraint_refusal(name, constraint):
 
 def style_build_refusal(name, constraint):
     """Why style_findings_here refuses a select() with no arm that holds in
-    the plain, asan or ubsan build."""
+    the plain (x86-64), asan or ubsan build: a target incompatible with the
+    CPU the checks run on is one of them, since analysed as it is it would
+    make //tools:style_checks_test incompatible, which Bazel skips."""
     return refusal(
         "%s: target_compatible_with %s holds in no build " % (
             name,
             constraint,
-        ) + "style_findings knows (plain, asan, ubsan)",
+        ) + "style_findings knows (plain on x86-64, asan, ubsan)",
         "make an arm of the select one of those builds: " +
         "//conditions:default, //test/qemu:asan_build or " +
-        "//test/qemu:ubsan_build",
+        "//test/qemu:ubsan_build (a sum of selects and lists holds in a " +
+        "build only if every term does: write one select, the arms merged)",
         "tools/style_checks.bzl, \"_build_of: compatible\"",
     )

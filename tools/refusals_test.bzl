@@ -6,6 +6,7 @@ One skylib unit test per refusal, each asserting the exact message
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load(":style_checks.bzl", "style_builds_of")
 load(
     ":refusals.bzl",
     "style_build_refusal",
@@ -44,10 +45,11 @@ def _style_impl(ctx):
     asserts.equals(
         env,
         "t: target_compatible_with select() holds in no build " +
-        "style_findings knows (plain, asan, ubsan); fix: make an arm of " +
-        "the select one of those builds: //conditions:default, " +
-        "//test/qemu:asan_build or //test/qemu:ubsan_build; see " +
-        "tools/style_checks.bzl, " +
+        "style_findings knows (plain on x86-64, asan, ubsan); fix: make an " +
+        "arm of the select one of those builds: //conditions:default, " +
+        "//test/qemu:asan_build or //test/qemu:ubsan_build (a sum of " +
+        "selects and lists holds in a build only if every term does: write " +
+        "one select, the arms merged); see tools/style_checks.bzl, " +
         "\"_build_of: compatible\"",
         style_build_refusal("t", "select()"),
     )
@@ -55,9 +57,84 @@ def _style_impl(ctx):
 
 _style_test = unittest.make(_style_impl)
 
+# `str(select)` as native.existing_rules() returns it. The checks run on
+# x86-64 in a plain build: a target is analysed as it is only if its
+# constraint holds there.
+_INCOMPATIBLE = '("@platforms//:incompatible",)'
+
+def _select(arms):
+    return "select({" + ", ".join([
+        'Label("%s"): %s' % (key, value)
+        for key, value in arms
+    ]) + "})"
+
+def _build_impl(ctx):
+    env = unittest.begin(ctx)
+    cpu = "@@platforms//cpu:x86_64"
+    default = "//conditions:default"
+    asan_build = "//test/qemu:asan_build"
+    everywhere = ["", "asan", "ubsan", "msan"]
+    one = _select([(cpu, "()"), (default, _INCOMPATIBLE)])
+    asan = _select([(asan_build, "()"), (default, _INCOMPATIBLE)])
+    empty = _select([(default, "()")])
+
+    # The builds a select holds in; the first is where it is analysed.
+    for text, builds in (
+        (_select([(asan_build, _INCOMPATIBLE), (default, "()")]),
+         ["", "ubsan", "msan"]),
+        (one, everywhere),
+        (_select([(cpu, "()"), (default, "()")]), everywhere),
+        (asan, ["asan"]),
+        (_select([("//test/qemu:plain_build", "()"), (default, _INCOMPATIBLE)]),
+         [""]),
+    ):
+        asserts.equals(env, builds, style_builds_of(text))
+
+    # Incompatible with x86-64, where the checks run: no build holds it, and
+    # the default arm's `()` is for the other CPUs. Analysed as it is it
+    # would make //tools:style_checks_test incompatible, which Bazel skips and
+    # `bazel test //tools:tree_checks` reports as passed.
+    for arms in (
+        [(cpu, _INCOMPATIBLE), (default, "()")],
+        [("//test/qemu:coverage_build", "()"), (cpu, _INCOMPATIBLE), (default, "()")],
+    ):
+        asserts.equals(env, [], style_builds_of(_select(arms)))
+
+    # What str() prints of a sum, as native.existing_rules() returns it: each
+    # list is a select over //conditions:default, an empty one among them. A
+    # sum holds in a build only if every term does: this one is incompatible
+    # in the plain build by its first term, whatever its second says of
+    # x86-64.
+    asserts.equals(env, ["asan"], style_builds_of(asan + " + " + one))
+    asserts.equals(
+        env,
+        [],
+        style_builds_of(one + " + " + _select([(default, _INCOMPATIBLE)])),
+    )
+    asserts.equals(
+        env,
+        [],
+        style_builds_of(
+            _select([(default, '("@@platforms//os:linux",)')]) + " + " + one,
+        ),
+    )
+
+    # The empty lists the macros add are no term.
+    asserts.equals(env, everywhere, style_builds_of(one + " + " + empty))
+    asserts.equals(
+        env,
+        everywhere,
+        style_builds_of(empty + " + " + one + " + " + empty),
+    )
+    asserts.equals(env, ["asan"], style_builds_of(asan + " + " + empty))
+    return unittest.end(env)
+
+_build_test = unittest.make(_build_impl)
+
 _TESTS = {
     "wrap": _wrap_test,
     "style": _style_test,
+    "build": _build_test,
 }
 
 def tools_refusals_test_suite(name):
