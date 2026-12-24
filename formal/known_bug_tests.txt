@@ -99,6 +99,7 @@ unmapped: ident_files_subvols_wrap
 unmapped: ident_generation_from_counter
 unmapped: ident_net_forget_on_error
 unmapped: ident_net_no_source_check
+ident_nameless_estale | //dcfs:dir_cache_fs_test DirCacheFSTest.EstaleWithNoNameKeepsTheRow
 ident_net_unconfirmed_estale | //dcfs:dir_cache_fs_test EstaleParentTest.AParentWhoseStatxIsStaleKeepsTheChild
 unmapped: ident_placeholder_fixed_generation
 unmapped: ident_probe_by_name_gen_first

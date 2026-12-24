@@ -441,7 +441,7 @@ GetattrDir ==
     /\ UNCHANGED <<serverVars, holderVars, kfile, pc, cur, marked, runVars>>
 
 (* A GETATTR of file 1 by a name it still has. If the row is unknown and   *)
-(* the handle says ESTALE, dcfs asks for the name (StaleOrUnreadable):     *)
+(* the handle says ESTALE, dcfs asks for the name (ForgetIfGone):          *)
 (* the name gives the file, under a new handle, which is not modelled as a *)
 (* new row (README.md).                                                    *)
 GetattrFile ==

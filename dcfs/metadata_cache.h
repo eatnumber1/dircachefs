@@ -377,7 +377,7 @@ absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &ctx,
                                                       InodeId dir);
 
 // The names to ask the backing filesystem about `id` when its handle fails
-// with ESTALE (step 11.3b, OpenNode): one present dentry pointing
+// with ESTALE (OpenNode, and the start's probe): one present dentry pointing
 // at it, or, if it has none, the unknown dentries (whose rows do not say
 // which object they named: a mutation that failed left them unknown), up
 // to `limit`; `more` if there were more unknown ones than that.

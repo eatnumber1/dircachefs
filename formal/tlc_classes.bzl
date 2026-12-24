@@ -167,6 +167,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_generation_from_counter_test": "small",  # 2,248
     "known_bug_ident_net_forget_on_error_test": "small",  # 990
     "known_bug_ident_net_no_source_check_test": "small",  # 605
+    "known_bug_ident_nameless_estale_test": "small",  # 371
     "known_bug_ident_net_unconfirmed_estale_test": "small",  # 828
     "known_bug_ident_probe_by_name_gen_first_test": "small",  # 311
     "known_bug_ident_probe_by_name_handle_first_test": "small",  # 494
@@ -293,6 +294,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_ident_target_out_of_band_test": "small",  # 236
     "limitation_ident_target_uncached_nodeid_test": "small",  # 437
     "limitation_ident_wipe_test": "small",  # 1,057
+    "limitation_ident_recovered_nameless_test": "small",  # 2,961
     "limitation_ident_relink_crash_test": "small",  # 1,337
     "limitation_idle_journal_abort_test": "small",  # 137
     "limitation_litmus_create_ext4_test": "small",  # 1,801

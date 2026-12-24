@@ -660,24 +660,37 @@ dcfs for it.
 11.3b). xfs and btrfs also return it for an inode the device cannot read,
 and dcfs used to forget the row and reply `ENOENT` for a name that
 exists: an unknown answered as negative. Now `OpenNode`, after an `ESTALE`
-of the open or of the identity check's statx, asks the parent, through its
-own descriptor, about the object's name
-(`NamesToAskAbout`, `FileHandle::FromDirEntry`): if its present name
-is gone (`ENOENT` from a readable parent) or names another handle, the
-object is gone, the row is forgotten and the reply is `ESTALE`, as before;
-if it names the same handle, or the parent cannot be opened or read, the
-reply is `EIO` and the row stays, its attributes unknown. An object whose
-names a failed mutation left unknown has no present name, and an unknown
-dentry does not say which object it named: the unknown names (at most 16)
-are asked instead, and one that names the same handle, one that cannot be
-checked, or more unknown names than that, is `EIO`. With no name at all
-the `ESTALE` is believed. The parent is opened with `OpenNode`, which may
-ask its own parent the same way: the recursion climbs the cached
-ancestors one level per call, so it is bounded by the depth, and ends at
-the root, which is opened through the mount fd (no handle). The checks
-cost a parent open and a `name_to_handle_at` per name, on an error path
-only, with no interruption point before them: `OpenNode` also runs inside
-some mutations' phase 3 (Setattr's attribute refresh), where an
+of the open or of the identity check, asks the directory that the object's
+present name is in (`NamesToAskAbout`, `FileHandle::FromDirEntry`). If the
+name is gone (`ENOENT` from a readable directory) or holds another handle,
+the object is gone, the row is forgotten and the reply is `ESTALE`. If it
+holds the same handle, or cannot be read, the reply is `EIO` and the row
+stays, its attributes unknown. If the directory answers `ESTALE` itself, its
+own name is asked for in the next directory up, and so on: the way up asks
+each directory once, in a loop, so it ends whatever the cache holds. The
+highest one's answer is every one's below it.
+
+An object with no present name in the cache cannot be asked about, and that
+is no evidence either: a crash's recovery drops the names of a directory that
+the crashed run changed, live objects' too, and the one cached link of a file
+can go while another was never listed. So that is `EIO`, the row kept. Until
+2026-12-24 it was believed to be gone. A row that stays this way costs its
+space; it goes when a listing finds the object under another identity, or at
+a start that probes it.
+
+That probe, of the rows a crashed run left dirty (`ProbeRecoveredRows`), is
+the one place that takes such an object for gone, since every object that the
+crashed run removed looks so. It first asks the unknown names (at most 16):
+one that holds the object, one that cannot be checked, or more of them, keeps
+the row; so do more links than one when dcfs last knew, and a file that a
+dead mount may still have open. A live object that the backing cannot read
+just then loses its nodeid by it (`limitations/ident_recovered_nameless`) and
+nothing else: its attributes and names were unknown already, and the row that
+a listing gives it is born dirty, as its directory is dirty.
+
+The checks cost a few opens and a `name_to_handle_at` per name, on an error
+path only, with no interruption point before them: `OpenNode` also runs
+inside some mutations' phase 3 (Setattr's attribute refresh), where an
 interruption must not happen.
 
 ### Why handles survive restarts but not a cache wipe

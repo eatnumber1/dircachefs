@@ -147,15 +147,13 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
                             const struct statx &fresh);
 
 // Reopens inode `id` with open(2) `flags`, after checking that the object
-// reached is still the one the row describes (same inode number, and same
-// generation when both are known). If it is not, or the handle is stale and
-// no name holds the object any more, the row is invalidated and the result is
-// an ESTALE status: ESTALE always means that the row went. A stale handle of
-// an object that a name still holds, or that could not be checked, is EIO,
-// the row kept with its attributes unknown.
-// The identity check's statx fetches every cached attribute (same single
-// syscall), so a still-matching object is also passed through
-// ReconcileAttrs.
+// reached is still the one the row describes (VerifyBackingIdentity). ESTALE
+// always means that the row went: another object was reached, or the handle is
+// stale and the object's cached name holds it no more. A stale handle whose
+// name still holds the object, cannot be checked or is not cached is EIO, the
+// row kept, its attributes unknown; so is an ESTALE of the root. The check's
+// statx fetches every cached attribute, so a matching object is also passed
+// through ReconcileAttrs.
 absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags);
 
 // Fresh attributes of `id` from the backing filesystem (STATX_BASIC_STATS
@@ -895,12 +893,13 @@ absl::Status RenameAt(Context &ctx, const Credentials &caller, InodeId parent,
                       std::string_view name, InodeId newparent,
                       std::string_view newname, unsigned flags);
 
-// The backing link count of `id` (OpenNode O_PATH|O_NOFOLLOW + statx), or
-// nullopt if the object no longer exists at all: its handle no longer
-// decodes (ESTALE/ENOENT), i.e. its last link was removed and nothing holds
-// it open. In that case the row has ALREADY been invalidated (by OpenNode
-// for ESTALE, here for ENOENT), so the caller must not touch it again.
-// Does not update the cache otherwise.
+// For the start's probe of a recovered row: the backing link count of `id`, or
+// nullopt if the object no longer exists at all: its handle no longer decodes
+// (ESTALE), i.e. its last link was removed and nothing holds it open. In that
+// case the row has ALREADY been invalidated, so the caller must not touch it
+// again. Unlike OpenNode it takes an object that no unknown name holds for
+// gone (backing.cc, ForgetRecoveredIfGone). Does not update the cache
+// otherwise.
 absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id);
 
 // What ReadRemovedAttrs learned: the attributes, if the handle decoded;

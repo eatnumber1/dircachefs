@@ -2,7 +2,7 @@
 --------------------- MODULE ident_net_forget_on_error ---------------------
 (***************************************************************************)
 (* Step 14.10: a row forgotten on any error from the backing, not only on  *)
-(* an ESTALE the parent check confirms (backing.cc's StaleOrUnreadable).   *)
+(* an ESTALE the parent check confirms (backing.cc's ForgetIfGone).        *)
 (* During a server outage a request reaching the backing fails (EIO, or a  *)
 (* transient ESTALE the check cannot confirm); forgetting the row then     *)
 (* loses a live object's identity.                                         *)

@@ -14,7 +14,7 @@
 .github/ci/profile.sh 1
 dcfs/BUILD.bazel 37
 dcfs/asan_runtime_test.cc 1
-dcfs/backing.cc 11
+dcfs/backing.cc 9
 dcfs/backing.h 8
 dcfs/backing_test.cc 6
 dcfs/context.h 2
@@ -28,7 +28,7 @@ dcfs/fsck_test.cc 1
 dcfs/fuse_request_channel_test.cc 1
 dcfs/main.cc 2
 dcfs/metadata_cache.cc 2
-dcfs/metadata_cache.h 7
+dcfs/metadata_cache.h 6
 dcfs/metadata_cache_test.cc 5
 dcfs/migrate_test.cc 2
 dcfs/mount_dcfs.cc 1

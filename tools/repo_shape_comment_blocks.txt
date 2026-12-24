@@ -11,7 +11,7 @@
 .github/ci/profile.sh 1
 bench/dcfs_bench.cc 1
 dcfs/BUILD.bazel 2
-dcfs/backing.cc 8
+dcfs/backing.cc 7
 dcfs/backing.h 11
 dcfs/device_id_test.cc 1
 dcfs/dir_cache_fs.cc 5

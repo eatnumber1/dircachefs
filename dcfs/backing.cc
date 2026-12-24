@@ -28,6 +28,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1290,129 +1291,154 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(Context &ctx,
   return std::move(reached.fd);
 }
 
-// After `id`'s handle answered ESTALE (Reach): OK if the object is
-// positively gone, so that the caller forgets the row (ESTALE, as before);
-// EIO, the row kept and its attributes made unknown, if it may still
-// exist. Invariant (tri-state): a record goes absent only on evidence of
-// absence. ESTALE is not that evidence on xfs and btrfs, which also return
-// it for an inode the device cannot read (fault_recover_test, step 11.3b);
-// so the parent is asked by name, through its fd. For the object's present
-// name: ENOENT from a readable parent, or the name holding another handle
-// (not inode number: a number can be reused by a new object at once, the
-// handle's generation cannot), is a positive absence; the same handle, or a
-// parent that cannot be opened or read, is not. An object with no present
-// name (a failed mutation left its names unknown, and an unknown dentry does
-// not say which object it named) is looked for among the unknown names, at
-// most kUnknownNamesToAsk: found, or a name that cannot be checked (or more
-// unknown names than that), is EIO; none of them naming it, ESTALE is
-// believed, as it is for an object with no name at all.
-//
-// The parent is opened with OpenNode, which may land here again for it: the
-// recursion climbs the cached ancestors, one level per call, and ends at the
-// root, which OpenRoot opens through the mount fd (no handle, no ESTALE).
-//
-// No interruption point (dcfs/interruption_point.h) before these backing
-// calls: OpenNode runs inside some mutations' phase 3 (Setattr's RefreshAttrs
-// -> StatNode records the outcome), where an interruption must not happen, and
-// this is an error path whose cost is a few opens.
-constexpr size_t kUnknownNamesToAsk = 16;
+// What opening an object once gave: its descriptor or why not, and the row it
+// was opened by (none for the root, or if the row cannot be read).
+struct OpenedOnce {
+  AttrAndHandle row;
+  absl::StatusOr<FileDescriptor> fd;
+};
 
-absl::Status StaleOrUnreadable(Context &ctx, InodeId id,
-                               const FileHandle &handle) {
-  ASSIGN_OR_RETURN(NamesToAsk ask,
-                   NamesToAskAbout(ctx, id, kUnknownNamesToAsk));
-  if (ask.names.empty() && !ask.more) return absl::OkStatus();
-  // The first name that still holds the object, or that could not be
-  // checked (with why).
-  const NamedIn *still = nullptr;
-  const NamedIn *unchecked = nullptr;
-  std::string why;
-  for (const NamedIn &named : ask.names) {
-    absl::StatusOr<FileDescriptor> parent =
-        OpenNode(ctx, named.parent, O_PATH | O_DIRECTORY);
-    if (!parent.ok()) {
-      // Its directory is gone if its row is: OpenNode forgot it, now or for a
-      // name asked before (formal/ident.tla, Confirmed).
-      if (absl::IsNotFound(GetAttr(ctx, named.parent).status())) continue;
-      if (unchecked == nullptr) {
-        unchecked = &named;
-        why = absl::StrCat("opening its directory: ", parent.status());
-      }
-      continue;
-    }
-    BackingCall(ctx, "FileHandle::FromDirEntry");
-    absl::StatusOr<FileHandle> now =
-        FileHandle::FromDirEntry(*parent, named.name);
-    if (now.ok() && *now == handle) {
-      still = &named;
-      break;
-    }
-    if (!now.ok() && ErrnoOf(now.status()) != ENOENT && unchecked == nullptr) {
-      unchecked = &named;
-      why = absl::StrCat("reading its handle: ", now.status());
-    }
-  }
-  if (still == nullptr && unchecked == nullptr && !ask.more) {
-    return absl::OkStatus();
-  }
-  // Best effort: a row gone meanwhile has nothing to keep unknown.
-  if (absl::Status marked = MarkAttrsUnknown(ctx, id);
-      !marked.ok() && !absl::IsNotFound(marked)) {
-    return marked;
-  }
-  if (still != nullptr) {
+// Opens `id` once: by its handle, read and compared with its row, or the root
+// through the mount's descriptor. An ESTALE is the backing's bare answer if
+// `id`'s row is still there after it (IsBareEstale); if not,
+// VerifyBackingIdentity found another object and forgot the row.
+OpenedOnce OpenOnce(Context &ctx, InodeId id, int flags) {
+  if (id == kRootInode) return {.row = {}, .fd = OpenRoot(ctx, flags)};
+  // ReconcileAttrs compares the row with a statx taken after the open's I/O.
+  FillSnapshot snapshot = BeginFill(ctx);
+  absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx, id);
+  if (!row.ok()) return {.row = {}, .fd = row.status()};
+  absl::StatusOr<Reached> reached = Reach(ctx, row->handle, flags);
+  absl::StatusOr<FileDescriptor> fd =
+      reached.ok() ? VerifyBackingIdentity(ctx, snapshot, id, row->attr,
+                                           *std::move(reached))
+                   : absl::StatusOr<FileDescriptor>(reached.status());
+  return {.row = *std::move(row), .fd = std::move(fd)};
+}
+
+// Whether `status` is a bare ESTALE for `id` (OpenOnce), which says nothing
+// yet: xfs and btrfs answer it also for an inode the device cannot read
+// (fault_recover_test), an NFS server for an export it has not loaded yet.
+bool IsBareEstale(Context &ctx, InodeId id, const absl::Status &status) {
+  return ErrnoOf(status) == ESTALE &&
+         !absl::IsNotFound(GetAttr(ctx, id).status());
+}
+
+// OK if `name` in the open directory `dir` does not hold the object of
+// `handle`, a positive absence: the name is gone (ENOENT), or holds another
+// handle (not inode number: a number can be reused by a new object at once, the
+// handle's generation cannot). Else EIO: the name holds it still, so the
+// backing cannot read the object, or the name could not be read.
+absl::Status CheckNameHoldsAnother(Context &ctx, const FileDescriptor &dir,
+                                   const NamedIn &named,
+                                   const FileHandle &handle) {
+  BackingCall(ctx, "FileHandle::FromDirEntry");
+  absl::StatusOr<FileHandle> now = FileHandle::FromDirEntry(dir, named.name);
+  if (ErrnoOf(now.status()) == ENOENT) return absl::OkStatus();
+  if (now.ok() && *now != handle) return absl::OkStatus();
+  if (!now.ok()) {
     return absl::StatusBuilder(ProducedErrnoToStatus(
                EIO,
-               "the handle answers ESTALE for an object its directory "
-               "still names (the backing cannot read it)"))
-           << "inode " << id << ", " << EscapeBytes(still->name)
-           << " in directory " << still->parent;
-  }
-  if (unchecked != nullptr) {
-    return absl::StatusBuilder(ProducedErrnoToStatus(
-               EIO,
-               "the handle answers ESTALE, and the name that "
-               "would show whether the object is gone could not be "
-               "checked"))
-           << "inode " << id << ", " << EscapeBytes(unchecked->name)
-           << " in directory " << unchecked->parent << ", " << why;
+               "the name that would show whether it is gone cannot be "
+               "read"))
+           << EscapeBytes(named.name) << " in directory " << named.parent
+           << ": " << now.status();
   }
   return absl::StatusBuilder(ProducedErrnoToStatus(
-             EIO,
-             "the handle answers ESTALE, and the object has no "
-             "cached name and more unknown names than are asked"))
-         << "inode " << id;
+             EIO, "its directory still names it (the backing cannot read it)"))
+         << EscapeBytes(named.name) << " in directory " << named.parent;
+}
+
+// Forgets `id`, whose row holds `attr`: its handle answers ESTALE and its
+// object is gone.
+absl::Status ForgetGone(Context &ctx, InodeId id, const CachedAttr &attr) {
+  // Model: as in VerifyBackingIdentity (nothing was reached).
+  ctx.events->IdentityResolved(ctx, id,
+                               {.outcome = IdentityCheck::Outcome::kStaleHandle,
+                                .row_ino = attr.backing_ino,
+                                .row_gen = attr.backing_gen,
+                                .row_btime_known = attr.btime.has_value(),
+                                .row_btime_sec = BtimeOrZero(attr).tv_sec,
+                                .row_btime_nsec = BtimeOrZero(attr).tv_nsec});
+  return ForgetStale(ctx, id);
+}
+
+// An object whose handle answers a bare ESTALE, and its row.
+struct StaleRow {
+  InodeId id = 0;
+  AttrAndHandle row;
+};
+
+// The way up from `lowest`: it and the directories above it whose handles
+// answer a bare ESTALE too, lowest first, if the highest of them is gone, and
+// all below it with it; else EIO. Each one's present name is asked for in the
+// next directory up (docs/design.md, "Matching a row to a backing object").
+// One with no present name in the cache, as the root, cannot be asked about.
+// The loop ends whatever the cache holds: it asks about each id once.
+absl::StatusOr<std::vector<StaleRow>> GoneWithItsName(Context &ctx,
+                                                      StaleRow lowest) {
+  absl::flat_hash_set<InodeId> asked;
+  std::vector<StaleRow> stale;
+  stale.push_back(std::move(lowest));
+  while (asked.insert(stale.back().id).second) {
+    ASSIGN_OR_RETURN(NamesToAsk ask,
+                     NamesToAskAbout(ctx, stale.back().id, /*limit=*/0));
+    if (!ask.present) break;
+    const NamedIn &named = ask.names.front();
+    OpenedOnce dir = OpenOnce(ctx, named.parent, O_PATH | O_DIRECTORY);
+    if (dir.fd.ok()) {
+      RETURN_IF_ERROR(
+          CheckNameHoldsAnother(ctx, *dir.fd, named, stale.back().row.handle));
+      return stale;
+    }
+    // Replaced, or its row went otherwise: gone, and what it held with it.
+    if (absl::IsNotFound(GetAttr(ctx, named.parent).status())) return stale;
+    if (ErrnoOf(dir.fd.status()) != ESTALE) {
+      return absl::StatusBuilder(ProducedErrnoToStatus(
+                 EIO,
+                 "the directory that would show whether it is gone "
+                 "cannot be opened"))
+             << EscapeBytes(named.name) << " in directory " << named.parent
+             << ": " << dir.fd.status();
+    }
+    stale.push_back({.id = named.parent, .row = std::move(dir.row)});
+  }
+  return absl::StatusBuilder(ProducedErrnoToStatus(
+             EIO, "no cached name can show whether it is gone"))
+         << "inode " << stale.back().id;
+}
+
+// After a bare ESTALE for `stale`: OK, and its row gone, if its object is;
+// else EIO, the row kept and its attributes unknown. Invariant (tri-state): a
+// record goes absent only on evidence of absence.
+//
+// No interruption point (dcfs/interruption_point.h) before the backing calls:
+// OpenNode runs inside some mutations' phase 3 (Setattr's RefreshAttrs), where
+// an interruption must not happen, and this is an error path of a few opens.
+absl::Status ForgetIfGone(Context &ctx, StaleRow stale) {
+  InodeId id = stale.id;
+  absl::StatusOr<std::vector<StaleRow>> gone =
+      GoneWithItsName(ctx, std::move(stale));
+  if (!gone.ok()) {
+    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+    return absl::StatusBuilder(gone.status())
+           << "the handle of inode " << id << " answers ESTALE";
+  }
+  for (const StaleRow &row : std::views::reverse(*gone)) {
+    RETURN_IF_ERROR(ForgetGone(ctx, row.id, row.row.attr));
+  }
+  return absl::OkStatus();
 }
 
 }  // namespace
 
 absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
-  if (id == kRootInode) return OpenRoot(ctx, flags);
-  // ReconcileAttrs compares `attr` with a statx taken after the open's I/O.
-  const FillSnapshot snapshot = BeginFill(ctx);
-  ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, id));
-  const CachedAttr &attr = row.attr;
-  const FileHandle &handle = row.handle;
-
-  absl::StatusOr<Reached> reached = Reach(ctx, handle, flags);
-  if (ErrnoOf(reached.status()) == ESTALE) {
-    // xfs and btrfs answer ESTALE also for an inode the device cannot read
-    // (step 11.3b), an NFS server for an export it has not loaded yet: only a
-    // positive absence forgets the row.
-    RETURN_IF_ERROR(StaleOrUnreadable(ctx, id, handle));
-    // Model: as in VerifyBackingIdentity (nothing was reached).
-    ctx.events->IdentityResolved(
-        ctx, id,
-        {.outcome = IdentityCheck::Outcome::kStaleHandle,
-         .row_ino = attr.backing_ino,
-         .row_gen = attr.backing_gen,
-         .row_btime_known = attr.btime.has_value(),
-         .row_btime_sec = BtimeOrZero(attr).tv_sec,
-         .row_btime_nsec = BtimeOrZero(attr).tv_nsec});
-    RETURN_IF_ERROR(ForgetStale(ctx, id));
+  OpenedOnce opened = OpenOnce(ctx, id, flags);
+  if (IsBareEstale(ctx, id, opened.fd.status())) {
+    RETURN_IF_ERROR(
+        ForgetIfGone(ctx, {.id = id, .row = std::move(opened.row)}));
   }
-  RETURN_IF_ERROR(reached.status());
-  return VerifyBackingIdentity(ctx, snapshot, id, attr, *std::move(reached));
+  return std::move(opened.fd);
 }
 
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id) {
@@ -3156,20 +3182,53 @@ absl::Status RenameAt(Context &ctx, const Credentials &caller, InodeId parent,
   });
 }
 
-absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id) {
-  absl::StatusOr<FileDescriptor> fd = OpenNode(ctx, id, O_PATH | O_NOFOLLOW);
-  if (!fd.ok()) {
-    int err = ErrnoOf(fd.status());
-    // ESTALE: OpenNode has already invalidated the row. ENOENT is not one
-    // OpenNode handles itself, so the row is forgotten here to give the
-    // caller the same "already gone" contract either way.
-    if (err == ESTALE) return std::nullopt;
-    if (err == ENOENT) {
-      RETURN_IF_ERROR(ForgetStale(ctx, id));
-      return std::nullopt;
-    }
-    return fd.status();
+namespace {
+
+constexpr size_t kUnknownNamesToAsk = 16;
+
+// After a bare ESTALE for `id`, which the crashed run left dirty: OK, and the
+// row gone, if no unknown name holds the object; else an error, the row kept.
+// The recovery left no name of it present, so every object that the crashed run
+// removed looks so. A live one that the backing cannot read just then loses its
+// nodeid by it, and nothing cached is wrong (docs/design.md, "Matching a row to
+// a backing object"). Kept as well: one that had another link, whose directory
+// may not be dirty, and one a dead mount may write (Context::dead_held).
+absl::Status ForgetRecoveredIfGone(Context &ctx, InodeId id,
+                                   const AttrAndHandle &row) {
+  ASSIGN_OR_RETURN(NamesToAsk ask,
+                   NamesToAskAbout(ctx, id, kUnknownNamesToAsk));
+  bool linked = !S_ISDIR(row.attr.st.st_mode) && row.attr.st.st_nlink > 1;
+  if (ask.more || linked || ctx.dead_held.contains(id)) {
+    return absl::StatusBuilder(ProducedErrnoToStatus(
+               EIO,
+               "the handle answers ESTALE, and the object may have a name "
+               "that cannot be asked for"))
+           << "inode " << id;
   }
+  for (const NamedIn &named : ask.names) {
+    absl::StatusOr<FileDescriptor> dir =
+        OpenNode(ctx, named.parent, O_PATH | O_DIRECTORY);
+    // A directory whose row went is gone: OpenNode forgot it, now or for a
+    // name asked before.
+    if (!dir.ok() && absl::IsNotFound(GetAttr(ctx, named.parent).status())) {
+      continue;
+    }
+    RETURN_IF_ERROR(dir.status());
+    RETURN_IF_ERROR(CheckNameHoldsAnother(ctx, *dir, named, row.handle));
+  }
+  return ForgetGone(ctx, id, row.attr);
+}
+
+}  // namespace
+
+absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id) {
+  OpenedOnce opened = OpenOnce(ctx, id, O_PATH | O_NOFOLLOW);
+  const absl::StatusOr<FileDescriptor> &fd = opened.fd;
+  if (IsBareEstale(ctx, id, fd.status())) {
+    RETURN_IF_ERROR(ForgetRecoveredIfGone(ctx, id, opened.row));
+  }
+  if (ErrnoOf(fd.status()) == ESTALE) return std::nullopt;
+  RETURN_IF_ERROR(fd.status());
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(*fd, "", AT_EMPTY_PATH, STATX_NLINK));
@@ -3808,7 +3867,7 @@ absl::StatusOr<std::optional<bool>> ProbeListedRow(Context &ctx, InodeId id) {
 // step 12.4b): no name leads to them any more (RecoverDirty made every
 // name of a dirty inode unknown, so none has a present dentry), and their
 // nlink column is not 0, so ForgetUnnamedRows keeps them. Each is probed by
-// handle: gone (ESTALE, ENOENT: BackingNlink forgets the row) or with no
+// handle: gone (ESTALE: BackingNlink forgets the row) or with no
 // link left, its row goes, directories included; one that still exists
 // keeps its row, its attributes unknown since RecoverDirty, for the next
 // access to read (a refresh here would be a fill outside any request).

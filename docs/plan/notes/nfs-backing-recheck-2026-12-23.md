@@ -390,10 +390,10 @@ original mount for a syscall made through the clone, with a mount over it.
 | `backing.cc:ReadRemovedAttrs`, `dir_cache_fs.cc:ReadRemoval` | **unsafe**: `ESTALE` and a known last link retire the row, and no name is asked. The rule for the row above decides instead. |
 | `backing.cc:VerifyBackingIdentity` | was unsafe, done in step 3 (`Reach`, `OpenNode`): its `statx` returned `ESTALE` unconfirmed. On NFS this is the usual place: an open by handle that finds the inode in the client's cache asks the server nothing (`fs/nfs/export.c:nfs_fh_to_dentry`), so the first word from the server is the `statx`'s. |
 | `backing.cc:LateClose` | was unsafe, done in step 3: `ESTALE` ended the hold with the row still there. It now asks whether the row is there. |
-| `backing.cc:StaleOrUnreadable` | asks the names. A name that now gives another handle counts as another object, so a file moved under `subtree_check` loses its row: safe (its names become unknown, the next lookup makes a new row), but the nodeid changes while a program may have the file open. An object with no name in the cache is taken for gone on `ESTALE` alone: nothing of a directory is recorded by it. |
-| `StaleOrUnreadable`'s "its directory is gone" | done in step 3: it asks whether the directory's row is there; a directory's handle never holds its parent (`exportfs_encode_fh`), so a move does not make it stale |
+| `backing.cc:ForgetIfGone` (was `StaleOrUnreadable`) | asks the present name; with none it keeps the row (step 3; before, it took the object for gone). A name that now gives another handle counts as another object, so a live file moved under `subtree_check` loses its row and its nodeid, perhaps while a program has it open. **Step 3 leaves that as it is**: row F3075, one cause with `FindMatchingRows`. |
+| `ForgetIfGone`'s directories above | done in step 3: a directory's `ESTALE` is asked about like the object's own, each once, in a loop; a directory's handle never holds its parent (`exportfs_encode_fh`), so a move does not make it stale |
 | `metadata_cache.cc:FindMatchingRows` | not `ESTALE`, the same cause: a known inode number with another handle deletes the old row. Under `subtree_check` two links of one file in two directories would take the row from each other at each lookup (row F3075). |
-| `backing.cc:BackingNlink` (the start's probe) | through `OpenNode`, so the unknown names are asked first; safe since step 3 |
+| `backing.cc:BackingNlink` (the start's probe) | the one place that takes an object with no name for gone, after asking the unknown names (`ForgetRecoveredIfGone`) |
 | `PinGone`, `CheckPinLive`, the stubs in `Readdirplus` | btrfs only |
 
 The rows about moved files are why README should ask for `no_subtree_check`,

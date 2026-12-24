@@ -3242,6 +3242,7 @@ IDENT_KNOWN_BUGS = {
     "ident_net_forget_on_error": "Invariant ServedWhileLive is violated",
     # Step 14.10's review: a row forgotten on an unconfirmed ESTALE (today's
     # parent check at depth two; 14.10b fixes it).
+    "ident_nameless_estale": "Invariant ServedWhileLive is violated",
     "ident_net_unconfirmed_estale": "Invariant ServedWhileLive is violated",
     # Row F332 (docs/plan/notes/btime-design-2026-11-02.md section 5): the
     # birth time, one cell per case, each today's behaviour put back by a
@@ -3328,6 +3329,7 @@ IDENT_LIMITATIONS = {
     "ident_wipe": "Invariant ServedWhileLive is violated",
     "ident_power_loss": "Invariant ServedWhileLive is violated",
     # Row F1632: a crash after a LINK whose record failed.
+    "ident_recovered_nameless": "Invariant ServedWhileLive is violated",
     "ident_relink_crash": "Invariant ServedWhileLive is violated",
     "ident_no_generations": "Invariant ReuseDetected is violated",
     "ident_target_out_of_band": "Invariant NoBadInode is violated",

@@ -2,7 +2,7 @@
 -------------------- MODULE ident_net_unconfirmed_estale --------------------
 (***************************************************************************)
 (* Step 14.10's review (H1): a row forgotten on an ESTALE the parent check *)
-(* did not confirm. StaleOrUnreadable (backing.cc) takes a parent's ESTALE *)
+(* did not confirm. The parent check (backing.cc) took a parent's ESTALE   *)
 (* as "that directory is gone"; on an NFS client a parent's                *)
 (* open_by_handle_at can succeed from the client's inode cache while the   *)
 (* identity statx after it gets a transient ESTALE (the export not loaded *)

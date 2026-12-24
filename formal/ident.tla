@@ -229,13 +229,18 @@ CONSTANTS
                        \* a new row and nodeid, as before the row) and
                        \* "relink_unrecorded_evict_drops" (the last FORGET
                        \* of a record whose object has a name again drops
-                       \* it with no row, as before the row)
+                       \* it with no row, as before the row), or row
+                       \* F1628's "nameless_estale_believed" (an ESTALE is
+                       \* believed for an object with no cached name)
     Unassume,          \* assumptions taken back, by name:
                        \* "tree_reuse_while_up" (treeSeen),
                        \* "zero_uuid_later" (ZeroFirstOnTree),
                        \* "relink_record_fails" (a LINK's record may fail
                        \* after its linkat: RelinkUnrecorded; no other
-                       \* record of the model fails)
+                       \* record of the model fails),
+                       \* "recovered_nameless_unreadable" (at the start after
+                       \* a crash the backing answers ESTALE for a live
+                       \* object whose cached name the recovery dropped)
     BugRowIdFromMax,   \* a row's id is MAX(id) + 1, not AUTOINCREMENT
     BugNoSourceCheck,  \* the start does not compare the backing's identity
     BugForgetOnError,  \* a row goes on any error from the backing, not only
@@ -937,24 +942,42 @@ Rename(n, m) ==
     /\ UNCHANGED <<bState, rows, nextId, rec, kin, nfs, mints, probe, run,
                    clean, countVars, badMade>>
 
-\* ESTALE the parent check confirms (StaleOrUnreadable asks the parent, by
-\* name, whether the object is gone). Abstracted: the check gives an answer
+\* ESTALE the parent check confirms (ForgetIfGone asks the parent, by the
+\* cached name, whether the object is gone). Abstracted: the check answers
 \* only while the server answers; during an outage its lookups fail too, a
 \* name that cannot be checked, and the row stays. A parent's own ESTALE is
 \* "gone" only once its row was forgotten this way (OpenNode);
 \* BugUnconfirmedEstale is the code before that, at depth two.
-Confirmed(r) == Resolve(r) = Estale /\ (Answering \/ BugUnconfirmedEstale)
+\* `named`: the cache has a name of the object. It may have none of a live one
+\* at any moment (a crash's recovery drops the names of a dirty directory; the
+\* one cached link of a file goes), and then there is nobody to ask, and the
+\* row stays; "nameless_estale_believed" is the code before that.
+\* Not modelled: the way up over several directories, each asked once.
+Confirmed(r, named) ==
+    /\ Resolve(r) = Estale
+    /\ IF named THEN Answering \/ BugUnconfirmedEstale
+       ELSE "nameless_estale_believed" \in SubvolBugs
+\* The start's probe of a recovered row, whose names the recovery made unknown
+\* or dropped (ForgetRecoveredIfGone): one that no unknown name holds goes, as
+\* that is how every object looks that the crashed run removed. For a live
+\* object that the backing cannot read just then that is wrong, and costs it
+\* its nodeid ("recovered_nameless_unreadable";
+\* limitations/ident_recovered_nameless).
+ProbedGone(r) ==
+    /\ Resolve(r) = Estale
+    /\ Answering \/ "recovered_nameless_unreadable" \in Unassume
 
 \* A request on nodeid r that reaches the backing filesystem (a refresh, an
 \* open, ParentOf) and resolves to a confirmed ESTALE: the row goes
 \* (ForgetStale). A request that is served changes nothing here, nor does
 \* one that fails during an outage (EIO, or an unconfirmed ESTALE:
-\* StaleOrUnreadable keeps the row), unless BugForgetOnError.
+\* ForgetIfGone keeps the row), unless BugForgetOnError.
 Access(r) ==
     /\ Up /\ Idle
     /\ kin[r].held \/ \E h \in nfs : h.id = r
     /\ rows[r].ex
-    /\ Confirmed(r) \/ (BugForgetOnError /\ Resolve(r) = Eio)
+    /\ \/ \E named \in BOOLEAN : Confirmed(r, named)
+       \/ BugForgetOnError /\ Resolve(r) = Eio
     /\ rows' = [rows EXCEPT ![r] = NoRow]
     /\ UNCHANGED <<bName, bState, nextId, dirty, dur, rec, kin, nfs,
                    mints, probe, run, clean, countVars, badMade>>
@@ -1389,8 +1412,9 @@ RootChecked(p) ==
 \* written from the root's probe (UpsertRoot); RecoverDirty empties
 \* the dirty set, StartRun's commit is durable, and after an unclean
 \* shutdown every row that was dirty is probed by handle
-\* (ProbeRecoveredRows: OpenNode) and goes if that resolves to a confirmed
-\* ESTALE (no removed record exists yet, so a live object is a named one: no nlink-0
+\* (ProbeRecoveredRows) and goes if it is taken for gone
+\* (ProbedGone; no removed record exists yet, so a live object is a named
+\* one: no nlink-0
 \* case).
 Start ==
     /\ run = "down" /\ srcMounted /\ TakeHold
@@ -1405,7 +1429,7 @@ Start ==
     /\ rows' = IF clean THEN rows
                ELSE [r \in Ids |->
                        IF r \in dirty /\ rows[r].ex
-                          /\ Confirmed(r)
+                          /\ ProbedGone(r)
                        THEN NoRow ELSE rows[r]]
     /\ NewClone
     /\ UNCHANGED <<bName, bState, nextId, rec, kin, nfs, mints,
