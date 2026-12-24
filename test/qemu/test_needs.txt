@@ -530,17 +530,6 @@
 //test/qemu:idle_short_test_btrfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:idle_short_test_ext4 | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
-//test/qemu:idle_short_test_nfs | io_counters | test/qemu/guest/idle.sh:139 reads the kernel's /proc/diskstats
-//test/qemu:idle_short_test_nfs | module_nfsd | the modules bundle has nfsd
-//test/qemu:idle_short_test_nfs | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:idle_short_test_nfs | nfs_server | nfsd
-//test/qemu:idle_short_test_nfs_6_12 | io_counters | test/qemu/guest/idle.sh:139 reads the kernel's /proc/diskstats
-//test/qemu:idle_short_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
-//test/qemu:idle_short_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:idle_short_test_nfs_6_12 | nfs_server | nfsd
-//test/qemu:idle_short_test_nfs_latest | io_counters | test/qemu/guest/idle.sh:139 reads the kernel's /proc/diskstats
-//test/qemu:idle_short_test_nfs_latest | module_nfsd | the modules bundle has nfsd
-//test/qemu:idle_short_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:idle_short_test_xfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
@@ -969,15 +958,6 @@
 //test/qemu:listing_atime_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:listing_atime_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:memory_test_nfs | module_nfsd | the modules bundle has nfsd
-//test/qemu:memory_test_nfs | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:memory_test_nfs | nfs_server | nfsd
-//test/qemu:memory_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
-//test/qemu:memory_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:memory_test_nfs_6_12 | nfs_server | nfsd
-//test/qemu:memory_test_nfs_latest | module_nfsd | the modules bundle has nfsd
-//test/qemu:memory_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:memory_test_nfs_latest | nfs_server | nfsd
 //test/qemu:memory_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:mount_dcfs_systemd_test | io_counters | guest/mount_dcfs_systemd.sh:921 compares the disk's sectors-read counter for a verdict
 //test/qemu:mount_dcfs_systemd_test | module_btrfs | the modules bundle has btrfs

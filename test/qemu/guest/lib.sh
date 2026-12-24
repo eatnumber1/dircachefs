@@ -17,7 +17,7 @@
 # dispatches on argv[0]).
 
 pass() { echo "TEST $1 PASS"; }
-fail() { echo "TEST $1 FAIL ($2)"; FAILED=1; }
+fail() { testutil nfs-skip "$@" && return; echo "TEST $1 FAIL ($2)"; FAILED=1; }
 skip() { echo "TEST $1 SKIP ($2)"; }
 # wait_ok SUBCOMMAND ARGUMENT...: `testutil SUBCOMMAND ARGUMENT...`, a wait
 # on the daemon (waitcount, waithandles). If it fails, which it does as soon

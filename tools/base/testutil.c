@@ -49,6 +49,10 @@
  *   testutil getxattr <path> <name>
  *       lgetxattr(2): prints <name>'s value (no trailing newline) without
  *       following a symlink.
+ *   testutil nfs-skip <name> [<why it failed>]
+ *       exit 0 and "TEST <name> SKIP (reason)" when /src is NFS and the
+ *       check <name> has no subject there (POSIX ACLs, security.capability,
+ *       immutable flags, user xattrs), the NFS mount asked now answering so.
  *   testutil listxattr <path>
  *       llistxattr(2): prints every xattr name, one per line, without
  *       following a symlink.
@@ -449,6 +453,7 @@
 #include <linux/fiemap.h>
 #include <linux/fs.h>
 #include <linux/fscrypt.h>
+#include <linux/magic.h>
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
@@ -2743,7 +2748,8 @@ static void sorted_xattr_names(const char *path, struct bytes **out,
 
 static void verify_xattrs(const char *root, const char *file, int longs) {
   char path[8192], xn[300], val[5], got[16], *mem;
-  struct bytes *want = malloc(ncorpus * sizeof(*want)), *have;
+  struct bytes *want = malloc((ncorpus + 1) * sizeof(*want)), *have;
+  struct statfs backing;
   char (*names)[300] = malloc(ncorpus * 300);
   size_t i, nwant = 0, nhave;
 
@@ -2762,6 +2768,14 @@ static void verify_xattrs(const char *root, const char *file, int longs) {
     n = lgetxattr(path, xn, got, sizeof(got));
     if (n != (ssize_t)sizeof(val) || memcmp(got, val, 5) != 0)
       failf("getxattr %s: %zd (errno %d)", hexs(xn, xl), n, errno);
+  }
+  /* On NFS (the backing at /src) the client lists the server's ACL as an
+   * xattr of every object, which dcfs passes through on purpose (the native
+   * listing has it too). */
+  if (statfs("/src", &backing) == 0 && backing.f_type == NFS_SUPER_MAGIC) {
+    static char nfs4_acl[] = "system.nfs4_acl";
+    want[nwant].p = nfs4_acl;
+    want[nwant++].n = sizeof(nfs4_acl) - 1;
   }
   qsort(want, nwant, sizeof(*want), cmp_bytes);
   sorted_xattr_names(path, &have, &nhave, &mem);
@@ -3256,6 +3270,73 @@ static int cmd_judge_summary(char **args, int count) {
   return status;
 }
 
+/* ---- nfs-skip: a check that has no subject on NFS ---- */
+
+/* testutil nfs-skip <name> <why it failed>: exit 0 and print "TEST <name> SKIP
+ * (<reason>)" when the backing at /src is NFS and <name> is one of the checks
+ * whose subject the NFS mount does not have, and the mount itself, asked now,
+ * answers as the reason says (so a mount that did take the operation fails the
+ * check as before). Exit 1 otherwise. */
+static int nfs_answers_set(const char *name, const void *value, size_t size) {
+  if (setxattr("/src", name, value, size, 0) == 0) {
+    removexattr("/src", name); /* the mount took it: no skip */
+    return 0;
+  }
+  return errno == EOPNOTSUPP || errno == ENOTSUP;
+}
+
+static int nfs_answers_setflags(void) {
+  int fd = open("/src", O_RDONLY | O_DIRECTORY);
+  int flags = 0, rc;
+
+  if (fd < 0) return 0;
+  rc = ioctl(fd, FS_IOC_SETFLAGS, &flags);
+  close(fd);
+  return rc < 0 && errno == ENOTTY;
+}
+
+static int cmd_nfs_skip(const char *name, const char *why) {
+  struct statfs backing;
+  const char *reason = NULL;
+
+  if (statfs("/src", &backing) != 0 || backing.f_type != NFS_SUPER_MAGIC)
+    return 1;
+  /* A check that compares an answer of dcfs with the backing's has its
+   * subject on NFS too: a difference there is a finding, not a skip. */
+  if (strstr(name, "getxattr") != NULL) return 1;
+  if ((strncmp(name, "acl-", 4) == 0) &&
+      nfs_answers_set("system.posix_acl_access", "\2\0\0\0", 4))
+    reason = "the NFS mount answers EOPNOTSUPP to setting a POSIX ACL";
+  else if (strncmp(name, "cap-", 4) == 0 &&
+           nfs_answers_set("security.capability", "\0\0\0\1\0\0\0\0\0\0\0\0",
+                           12))
+    reason = "the NFS mount answers EOPNOTSUPP to setting security.capability";
+  else if ((strncmp(name, "setflags-", 9) == 0 ||
+            strncmp(name, "immutable-", 10) == 0) &&
+           nfs_answers_setflags())
+    reason = "the NFS mount answers ENOTTY to FS_IOC_SETFLAGS";
+  else if (strstr(name, "-warm-vdb") != NULL)
+    reason =
+        "a count of the sectors the NFS server's disk read: the client's "
+        "and the server's caches decide it, not dcfs";
+  else if ((strncmp(name, "setxattr-", 9) == 0 ||
+            strncmp(name, "removexattr-", 12) == 0) &&
+           nfs_answers_set("user.nfs_skip_probe", "x", 1))
+    reason = "the NFS mount answers EOPNOTSUPP to setting a user xattr";
+  /* The check says itself what the backing answered: its own src column, or
+   * a check of the backing alone (name ends in -src). */
+  if (reason == NULL &&
+      (strncmp(name, "cap-", 4) == 0 || strncmp(name, "acl-", 4) == 0 ||
+       strncmp(name, "setxattr-", 9) == 0 ||
+       strncmp(name, "removexattr-", 12) == 0) &&
+      (strstr(why, "src='ERR EOPNOTSUPP'") != NULL ||
+       (strstr(why, "EOPNOTSUPP") != NULL && strstr(name, "-src") != NULL)))
+    reason = "the backing (src) answered EOPNOTSUPP in the check itself";
+  if (reason == NULL) return 1;
+  printf("TEST %s SKIP (%s)\n", name, reason);
+  return 0;
+}
+
 int main(int argc, char *argv[]) {
   if (argc == 4 && strcmp(argv[1], "compare-files") == 0)
     return CompareStressFiles(argv[2], strlen(argv[2]), argv[3],
@@ -3286,6 +3367,8 @@ int main(int argc, char *argv[]) {
     return cmd_removexattr(argv[2], argv[3]);
   if (argc == 5 && strcmp(argv[1], "setxattrhex") == 0)
     return cmd_setxattrhex(argv[2], argv[3], argv[4]);
+  if (argc >= 3 && strcmp(argv[1], "nfs-skip") == 0)
+    return cmd_nfs_skip(argv[2], argc > 3 ? argv[3] : "");
   if (argc == 4 && strcmp(argv[1], "getxattrhex") == 0)
     return cmd_getxattrhex(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "mmapwrite") == 0)

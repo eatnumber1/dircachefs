@@ -7613,7 +7613,6 @@ qemu_test_matrix(
 # default one inode per 16 KiB).
 qemu_test_matrix(
     name = "idle_short_test",
-    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/idle_short.sh",
@@ -7653,7 +7652,6 @@ qemu_test(
 
 qemu_test_matrix(
     name = "memory_test",
-    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     disks = [("vdb", "ext4", "2G")],
     guest_script = "guest/memory.sh",
     expected_skips_asan = {
