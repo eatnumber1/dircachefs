@@ -17,6 +17,8 @@ the rules that say when they apply are here.
   [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
 - You are about to change behaviour or add a feature:
   [Test first](/docs/rules/style/test-first.md)
+- You are about to edit a file from a shell command:
+  [No sed in place](/docs/rules/agents/no-sed-in-place.md)
 - You are about to push, open a pull request, send mail or publish anything:
   [Only Main pushes and publishes](/docs/rules/process/never-push.md)
 - You are about to stop or signal a process:

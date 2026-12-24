@@ -7,6 +7,7 @@
 |---|---|
 | [No pkill self](/docs/rules/agents/no-pkill-self.md) | `//tools/agents:bash_guard_test` |
 | [No polling loops](/docs/rules/agents/no-polling-loops.md) | `repo_shape:waiting_loops`, `//tools:banned_symbols_test`, `//tools/agents:bash_guard_test` |
+| [No sed in place](/docs/rules/agents/no-sed-in-place.md) | `//tools/agents:bash_guard_test` |
 | [A guest has four virtio devices](/docs/rules/design/design-virtio-device-limit.md) | `//test/qemu:refusals_test_device_limit`, `//test/qemu:refusals_test_devices` |
 | [What depends on the file system stands in one place](/docs/rules/design/filesystem-choices-in-one-place.md) | `repo_shape:filesystem_choices` |
 | [Braced Initializer List Format](/docs/rules/google/cpp-braced-initializer-list-format.md) | `//tools:format_test` |

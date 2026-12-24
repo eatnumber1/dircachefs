@@ -28,6 +28,7 @@ directory for the hook configuration.
                               what it started or a session it leads
                               (no other agent CLI between),
                               or a directory under its lane
+    rule-no-sed-in-place      sed -i or --in-place
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
@@ -73,6 +74,7 @@ RULE_FILE = {
         "docs/rules/process/parallelism-and-budget.md",
     "rule-no-direct-test-run": "docs/rules/process/no-direct-test-run.md",
     "rule-kill-only-your-own": "docs/rules/process/kill-only-your-own.md",
+    "rule-no-sed-in-place": "docs/rules/agents/no-sed-in-place.md",
 }
 
 # What each rule asks of an agent, in one sentence, so an agent can learn the
@@ -108,6 +110,9 @@ RULE_SUMMARY = {
         "Signal only a process your own agent started (the nearest agent "
         "CLI above the hook, or its descendants) or one whose working "
         "directory is under your own lane; never kill another lane's run.",
+    "rule-no-sed-in-place":
+        "Never `sed -i` or `--in-place`, not even as a no-op on /dev/null: "
+        "edit with the Edit tool.",
 }
 
 OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
@@ -954,6 +959,68 @@ def check_kill(simple, procs, project_dir):
         fix)
 
 
+FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
+SED_LONG_WITH_VALUE = {"--expression", "--file", "--line-length"}
+
+
+def edits_in_place(args):
+    """Whether sed's arguments hold -i or --in-place, in any way GNU sed
+    takes it: with a suffix, in a cluster (-Ei), shortened (--in-pl) or after
+    the files. The value of -e, -f and -l is no option."""
+    i = 0
+    while i < len(args) and args[i] != "--":
+        arg = args[i]
+        i += 1
+        if arg.startswith("--"):
+            option = arg.split("=")[0]
+            if len(option) > 2 and "--in-place".startswith(option):
+                return True
+            i += arg in SED_LONG_WITH_VALUE
+        elif arg.startswith("-"):
+            for at, letter in enumerate(arg[1:], 1):
+                if letter == "i":
+                    return True
+                if letter in "efl":
+                    i += at == len(arg) - 1  # its value is the next word
+                    break
+    return False
+
+
+def check_sed_in_place(simple):
+    """rule-no-sed-in-place, also through xargs, find -exec, `sh -c` and
+    `eval`: the permission check refuses the whole command with no reason."""
+    words = real_command(simple.words)
+    if not words:
+        return None
+    name, args = os.path.basename(words[0]), words[1:]
+    script = shell_script(name, args)
+    inner = list((parse(script) if script else None) or [])
+    if name in FEEDERS:
+        j = 0
+        while j < len(args) and args[j].startswith("-") and len(args[j]) > 1:
+            j += 2 if args[j] in FEEDERS[name] else 1
+        inner.append(Simple(args[j:], simple.op_before))
+    elif name == "find":
+        for at, word in enumerate(args):
+            if word in FIND_EXEC:
+                run = args[at + 1:]
+                ends = [k for k, w in enumerate(run) if w in (";", "+")]
+                inner.append(Simple(run[:ends[0]] if ends else run,
+                                    simple.op_before))
+    for command in inner:
+        found = check_sed_in_place(command)
+        if found:
+            return found
+    if name != "sed" or not edits_in_place(args):
+        return None
+    return refuse(
+        "rule-no-sed-in-place",
+        "`%s` edits in place with sed, which has no allow rule." %
+        " ".join(words),
+        "edits go through the Edit tool (Write for a whole file); if it "
+        "edits nothing, leave it out and run the rest again.")
+
+
 def bazel_command(simple):
     """Returns (command, arguments before `--`) of a bazel command line."""
     command, args = bazel_gate.command_parts(args_of(simple))
@@ -1246,6 +1313,7 @@ def decide(hook, project_dir, home, tree_is_dirty, procs=None):
             pipefail = pipefail_after_set(simple.words, pipefail)
         refusals.append(check_direct_test(simple))
         refusals.append(check_kill(simple, procs, project_dir))
+        refusals.append(check_sed_in_place(simple))
         if name == "cd":
             cwd = resolve_cd(simple, cwd, home)
         elif name in ("pkill", "pgrep"):

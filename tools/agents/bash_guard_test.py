@@ -34,8 +34,9 @@ PIPE_BAZEL = "rule-no-pipe-bazel"
 ADMISSION = "rule-parallelism-and-budget"
 DIRECT_TEST = "rule-no-direct-test-run"
 KILL_OTHERS = "rule-kill-only-your-own"
+SED_IN_PLACE = "rule-no-sed-in-place"
 ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL, ADMISSION,
-             DIRECT_TEST, KILL_OTHERS]
+             DIRECT_TEST, KILL_OTHERS, SED_IN_PLACE]
 GATE = "python3 -I tools/agents/bazel_gate.py "
 
 REAL = {}
@@ -162,6 +163,26 @@ REFUSED = [
     # A process that belongs to another lane.
     ("kill %d" % FOREIGN, KILL_OTHERS),
     ("pkill sleep", KILL_OTHERS),
+    # An edit in place, in each way GNU sed takes the option.
+    ("sed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("sed -i.bak s/a/b/ x.cc", SED_IN_PLACE),
+    ("sed -i_x s/a/b/ x.cc", SED_IN_PLACE),
+    ("sed --in-place s/a/b/ x.cc", SED_IN_PLACE),
+    ("sed --in-place=.bak s/a/b/ x.cc", SED_IN_PLACE),
+    ("sed --in-pl s/a/b/ x.cc", SED_IN_PLACE),
+    ("sed -Ei s/a/b/ x.cc", SED_IN_PLACE),
+    ("sed s/a/b/ x.cc -i", SED_IN_PLACE),
+    ("sed -e s/a/b/ -i x.cc", SED_IN_PLACE),
+    ("/usr/bin/sed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("git status && sed -i '' /dev/null", SED_IN_PLACE),
+    ("git status; sed -i.bak '' /dev/null || true", SED_IN_PLACE),
+    ("for f in a b; do sed -i s/a/b/ $f; done", SED_IN_PLACE),
+    ("LC_ALL=C timeout 5 sed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("grep -l a *.cc | xargs -n 1 sed -i s/a/b/", SED_IN_PLACE),
+    ("find . -name '*.cc' -exec sed -i s/a/b/ {} +", SED_IN_PLACE),
+    ("find . -exec grep -q a {} \\; -exec sed -i s/a/b/ {} \\;",
+     SED_IN_PLACE),
+    ("bash -c 'sed -i s/a/b/ x.cc'", SED_IN_PLACE),
 ]
 
 # (command, dirty), run in the lane: all allowed.
@@ -238,6 +259,22 @@ ALLOWED = [
     ("python3 -I tools/agents/dashboard_lanes.py stop", False),
     (GATE + "test //tools/agents:api_credit_test", False),
     (GATE + "run //tools:test_first_tool -- --first=a", False),
+    # sed that writes no file is the permission check's to judge, and a
+    # word that only looks like the option is none.
+    ("sed -n 1,5p x.cc", False),
+    ("sed -e -i x.cc", False),
+    ("sed -ne -i x.cc", False),
+    ("sed -f -i x.cc", False),
+    ("sed -fi x.cc", False),
+    ("sed --expression -i x.cc", False),
+    ("sed -n -- -i", False),
+    ("grep -i sed x.cc", False),
+    ("echo sed -i x.cc", False),
+    ("git commit -m 'no sed -i here'", False),
+    ("ls | xargs grep -i sed", False),
+    ("find . -name sed -exec grep -i a {} +", False),
+    ("find . -exec sed -n 1p {} \\; -iname x", False),
+    ("cat <<EOF\nsed -i s/a/b/ x.cc\nEOF", False),
 ]
 
 
