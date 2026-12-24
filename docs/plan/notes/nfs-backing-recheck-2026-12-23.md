@@ -318,7 +318,7 @@ The ways to know, for an `rm` that nobody else holds:
 
 | Evidence | Requests more | Sound? |
 | --- | --- | --- |
-| The client's `sillyrenames` count in `/proc/self/mountstats` | 0 | yes: `fs/nfs/unlink.c:nfs_sillyrename` raises it first of all, for unlink and rename, and nothing else makes a `.nfs` name |
+| The client's `sillyrenames` count, in the mountstats of the namespace dcfs holds alone | 0 | yes: `fs/nfs/unlink.c:nfs_sillyrename` raises it first of all, for unlink and rename, and nothing else makes a `.nfs` name |
 | `ESTALE`, after the handle worked earlier in the request | 1 or 2 | no: the server may forget in between |
 | A link count that dropped, both read from the server | 2 | yes, but only for a file with another link; the last link's inode answers `ESTALE` |
 | A descriptor by name, held over the syscall, and its `/proc/self/fd` | 1 or more | it makes the `.nfs` name itself, and a rename two requests |
@@ -330,8 +330,10 @@ The ways to know, for an `rm` that nobody else holds:
 **Chosen: the count, and a listing when the count moved or cannot be read.**
 It costs an `rm` no request. The parent's `GETATTR` stays. The rest is local:
 one read of
-`/proc/self/mountstats` for each removal, as the count that the last removal
-read is the one before this one. How long that takes is not measured.
+the mountstats file of the namespace that dcfs holds alone (below) for each
+removal, as the count that the last removal read is the one before this one.
+It costs the clone's block only: one NFS block, about 0.2 ms, and nothing
+for the user's other mounts.
 
 **It does not prove the file gone, and the file's row needs no such proof.**
 An NFSv4.1 server may promise, in the reply to an `OPEN`, to keep an open file
@@ -369,18 +371,109 @@ For the code:
   (`include/linux/nfs_iostat.h`: "User-space visible declarations"; the same
   in v6.12, v6.18 and v7.3-rc7).
   Refuse the count for another `statvers`.
-- The clone of SOURCE is in no namespace, so it has no block. The mount it
-  was cloned from has one, with the same superblock and so the same counters,
-  also when dcfs is mounted over it. It goes if the user unmounts it. So the
-  block must be shown to be that mount's, before and after:
-  `statmount(2)` by the unique id that dcfs took at the start still finds it
-  at PATH, and one NFS block has PATH. Else the count is not known.
+- **Where the count is read: a mount namespace that dcfs holds alone.** The
+  working clone of SOURCE is in no namespace, so it has no block, and the
+  mount it was cloned from belongs to the user: read by its path, the block is
+  another mount's the moment the user unmounts it and mounts the export again
+  (`nosharecache` gives another superblock): a held removal through the
+  clone then makes a `.nfs` name and the count read at PATH says +0
+  **[M, `TheBlockFoundByPathIsAnotherMountsWhereAnotherStands`]**. A mount
+  stacked over the original is found right only because the original is
+  listed first. So at the start, after the working clone is made and its own
+  descriptor closed (dissolved, as `CloneSource` makes it: a clone that is
+  in a real namespace follows an automount point, and the walk into a
+  `crossmnt` child that step 4 rests on, `EINVAL` today, would mount), dcfs
+  makes a **second clone** of the same mount, for its block alone: the same
+  superblock, so the same counters. A short-lived process (a fork of dcfs):
+  1. `unshare(CLONE_NEWNS)` and makes every mount private;
+  2. mounts a tmpfs on a directory of its own, makes a directory in it and
+     `move_mount`s the second clone there (`MOVE_MOUNT_F_EMPTY_PATH`);
+  3. detaches the **topmost** mount points only (`MNT_DETACH`, from
+     `/proc/self/mountinfo`, the escapes of a mount point decoded: `\040`
+     is a space): those below no other point on the list, once for each
+     mount at exactly that point, so that a stacked mount goes with its
+     second call. `MNT_DETACH` takes the subtree with it (`umount_tree`).
+     Not the root, nor the mounts that the tmpfs's directory lies in.
+     `unshare` copied all of the user's mounts, and the chroot alone would
+     hide them and keep them: a disk or another export that the user
+     unmounts later would stay busy for as long as dcfs lives. A walk of
+     every point, children first, would fail or hang on an ordinary system:
+     a mount point with a space, a mount hidden under another that was
+     mounted after it, a mount below an NFS mount whose server is dead (the
+     walk waits for it), an automounted child that expires in between.
+     Nothing is read or waited on below a point this way. (Not a
+     `pivot_root`: it refuses the initramfs root of the guest, and the test
+     cannot use it.) **[M: a disk mounted before the namespace and unmounted
+     after opens `O_EXCL`, and EBUSY without the detach; a stacked, a
+     nested, a hidden mount and one with a space in its name, and 99
+     binds, all before, leave 2 devices listed and nothing of the user's
+     in the namespace]**;
+  4. `chroot`s to the tmpfs and tells dcfs its pid on a socket. A process that
+     ends without a word ends dcfs's wait too (the socket closes).
+
+  dcfs then opens `/proc/PID/mountstats` once, from outside, and the
+  process may end. The file lists the mounts of the namespace that lie below
+  the root the file was opened with (`fs/proc_namespace.c:show_vfsstat`
+  skips the rest), so it lists two devices, the tmpfs and the clone, however
+  many mounts the user has; and the open file keeps the namespace and the
+  root (`mounts_open_common` takes both), so it outlives the user's unmount
+  of the original and the process itself. It is a file of a process, not a
+  thread (`tid_base_stuff` in `fs/proc/base.c` has no `mountstats`), and a
+  `pread` from offset 0 on the one descriptor gives the counters of that
+  moment each time. The block there counted every held removal through the
+  working clone: +1 in the first read, +1 after the user's unmount and
+  another `nosharecache` mount at the path, +1 after the holder had ended,
+  and the user's block of the original counts the same removals (one
+  superblock)
+  **[M, `TheSillyRenameCountInANamespaceThatHoldsTheCloneAlone`; 6.12, 6.18
+  and 7.3]**. Take the clone's mount point in that namespace as the key, not
+  a path of the user's.
+- **The tmpfs root must stay beside the clone.** In a namespace with exactly
+  one mount, the mountstats file never ends on 6.12 and 6.18 (`m_next` leaves
+  the position, `m_start` finds the same mount again; mended in 7.3: Main's
+  reading of `fs/namespace.c`, not run). Two mounts do not meet it, and the
+  tmpfs is what the process has as a root anyway.
+- **If making it fails**, dcfs on NFS does not start, and says which of the
+  calls failed: `unshare`, `mount`, `move_mount`, `umount2` (it may fail:
+  a mount that went meanwhile) or `chroot`. The other way, a mark that stays
+  until a listing shows no `.nfs` name, needs a listing after each removal
+  when the count cannot be read: a second path to test, for an environment
+  that dcfs does not run in anyway (it requires full root). Once dcfs runs,
+  a read of the count that fails counts as "moved": the mark and the
+  listing, as the chosen rule says.
+- **Where the tmpfs's directory goes decides what stays held**: the mounts
+  that it lies in stay in the namespace, with their superblocks. So it is
+  under `/run`, or directly on `/`; never under `/var` or on a data disk.
 - A count that moved for another reason only keeps a mark. Nothing else makes
   it miss a silly rename: dcfs removes one name at a time.
 
-**To measure:** a plain `rm` and a plain rename over a file leave the count
-alone; over a held file each raises it by 1; both seen in the block of the
-original mount for a syscall made through the clone, with a mount over it.
+**Measured for the count** (`kernel_facts_nfs_test`; 6.12, 6.18 and 7.3,
+NFSv4.2, 4.1 and 3, except where said): it is the 22nd of 27 numbers of
+`events:` in a `statvers=1.1` block. A plain unlink and a plain rename over a
+file nobody holds leave it alone and make no `.nfs` name. Held (an `O_PATH`
+descriptor, an open one, a mapping, or an `open_by_handle_at` on a client
+that has the name's dentry), each raises it by exactly 1 and makes a `.nfs`
+name; an open by handle on a client with nothing cached is a nameless dentry
+and the file is removed: +0. NFSv4.2 only: a hard link held by its other name
+is removed plainly (one `REMOVE`, no `RENAME`, the file lives); a held rename
+across directories makes its `.nfs` name in the target's directory; a held
+symlink is renamed like a file (+1); a directory is never renamed away (+0,
+`rmdir` and rename over a held directory, whose descriptor is then `ESTALE`).
+The count read on the other CPU than the unlink's is the unlink's at once
+(`kernel_facts_nfs_cpus_test`, two CPUs). knfsd never sets
+`NFS4_OPEN_RESULT_PRESERVE_UNLINKED`, so the skip of the silly rename in
+`nfs_unlink` never applied in these runs.
+
+**A rename that fails may already have made the `.nfs` name** (item 4;
+`ARenameThatFailsAtTheServerStillSillyRenamedTheTarget`). `nfs_rename`
+silly-renames a held target first and sends its own `RENAME` after. With
+the source immutable on the server and the target held: the syscall fails
+with `EPERM`, the count is +1, the target's name is gone and a `.nfs` name
+stands in its place, and the held file reads. So the count is read after a
+failed removal too, and a failure is not "nothing changed". **Requirements:
+`formal/nfs_removal.tla` gets a syscall that fails after the target is
+renamed, before step 7; and step 7 reads the count after a failure, and
+keeps the mark if it moved.**
 
 **Where else dcfs takes `ESTALE` for "gone"** (read, not run, at
 `cee3d26ff`; the rows that step 3 changed say so):
@@ -698,8 +791,8 @@ on NFS in unit tests in a guest, and no test-only switch is needed.
 | 3 | The parent check (item 4). Done | a parent whose `statx` says `ESTALE`: the child gets `EIO` and keeps its row |
 | 4 | An automount point is a boundary stub | listing a directory with a `crossmnt` child works and shows it |
 | 5 | No generation read, no `system.nfs4_*` in the cache, access times `kNever` | mountstats: no `OPEN` in a listing; the ACL after a chmod is the backing's |
-| 6 | Model: a removal that changes the parent again (done: `formal/nfs_removal.tla`) | a known-bug configuration of today's code that violates the listing's invariant |
-| 7 | Removal on NFS: the three rules of question 4, one landing each: open by name; close before the change; the mark | the directory's mtime and listing after `rm`, equal to a native mount's; a file open in a program reads on after an unlink with a cold dentry cache |
+| 6 | Model: a removal that changes the parent again (done: `formal/nfs_removal.tla`); and a syscall that fails after the target went to a `.nfs` name, with the count up (to do, before 7) | a known-bug configuration of today's code that violates the listing's invariant |
+| 7 | Removal on NFS: the three rules of question 4, one landing each: open by name; close before the change; the mark, with the count read in the namespace that dcfs holds alone (made at the start) and also after a failed rename | the directory's mtime and listing after `rm`, equal to a native mount's; a file open in a program reads on after an unlink with a cold dentry cache |
 | 8 | `Flush` flushes the backing | `close` on a full server returns what a native `close` returns |
 | 9 | Permissions under an ACL (question R2) | the group member of M5 is refused through dcfs |
 | 10 | The start: refuse NFS other than 4.1 and later, and soft mounts (R1, R3); remove the refusal; README, which asks for `no_subtree_check` (row F3075) | the end-to-end guest test: contents, warm pass, restart, outage, changed fsid |
