@@ -159,8 +159,10 @@ std::optional<std::pair<std::string, std::string>> FamilyOf(
     at = where;
   }
   if (found != 1) return std::nullopt;
-  std::string family =
-      absl::StrCat(name.substr(0, at), name.substr(at + found_fs.size() + 1));
+  std::string_view after =
+      std::string_view(name).substr(at + found_fs.size() + 1);
+  absl::ConsumePrefix(&after, "_journal");
+  std::string family = absl::StrCat(name.substr(0, at), after);
   std::string_view rest = family;
   for (size_t round = 0; round < std::size(kFamilySuffixes); ++round) {
     for (std::string_view suffix : kFamilySuffixes) {
@@ -217,10 +219,9 @@ std::vector<std::string> MovedProblems(
   for (const auto &[label, rule] : rules) {
     auto parsed = FamilyOf(label, filesystems);
     if (!parsed.has_value() || !moved.contains(parsed->first)) continue;
-    // <name>_ext4_journal, or its runner's (a UML target is <name>_ext4_
-    // journal_uml).
-    if (absl::StrContains(label,
-                          absl::StrCat(parsed->first, "_ext4_journal"))) {
+    // <name>_ext4_journal, its runner's (<name>_ext4_journal_uml), or the
+    // file system before the name's end (setid_diff_test_ext4_journal_op).
+    if (absl::StrContains(label, "_ext4_journal")) {
       has_journal_target.insert(parsed->first);
     }
     if (std::optional<std::string> problem =

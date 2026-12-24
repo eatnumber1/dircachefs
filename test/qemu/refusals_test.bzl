@@ -1400,6 +1400,8 @@ def _fs_families_impl(ctx):
     asserts.equals(env, ("a", "xfs"), fs_family_of("a_xfs", fss))
     asserts.equals(env, ("a", "xfs"), fs_family_of("a_xfs_6_12_uml", fss))
     asserts.equals(env, ("t_x", "ext4"), fs_family_of("t_ext4_x", fss))
+    asserts.equals(env, ("t_x", "ext4"), fs_family_of("t_ext4_journal_x", fss))
+    asserts.equals(env, ("t", "ext4"), fs_family_of("t_ext4_journal_uml", fss))
     asserts.equals(env, None, fs_family_of("a", fss))
     asserts.equals(env, None, fs_family_of("a_ext4_xfs", fss))
     twofold = fs_families_refusal(["a_ext4_xfs"], fss, [], [], [], [])

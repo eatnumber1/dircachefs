@@ -1222,7 +1222,10 @@ def fs_family_of(name, filesystems):
     if len(found) != 1:
         return None
     fs, at = found[0]
-    family = name[:at] + name[at + len(fs) + 1:]
+    rest = name[at + len(fs) + 1:]
+    if rest.startswith("_journal"):
+        rest = rest[len("_journal"):]
+    family = name[:at] + rest
     for _ in range(len(_FS_SUFFIXES)):
         for suffix in _FS_SUFFIXES:
             if family.endswith(suffix):

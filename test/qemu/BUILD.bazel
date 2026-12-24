@@ -5096,16 +5096,21 @@ _SETID_DIFF_OPS = [
 _SETID_DIFF_FILESYSTEMS = SUPPORTED_FILESYSTEMS
 
 [qemu_cc_test(
-    name = "setid_diff_test_" + fs + "_" + op,
+    name = "setid_diff_test_" + suffix + "_" + op,
     size = "small" if fs == "ext4" else "medium",
     srcs = [],
     dcfs = True,
-    disks = [("vdb", fs, "320M")],
+    disks = [fs_disk(("vdb", fs, "320M"), journal)],
+    tags = fs_tags,
     deps = [
         ":setid_diff_lib_" + op,
         "@googletest//:gtest_main",
     ],
-) for fs in _SETID_DIFF_FILESYSTEMS for op in _SETID_DIFF_OPS]
+) for op in _SETID_DIFF_OPS
+  for suffix, fs, journal, fs_tags in fs_variants(
+      "setid_diff_test_" + op,
+      _SETID_DIFF_FILESYSTEMS,
+  )]
 
 [test_suite(
     name = "setid_diff_test_" + fs,
@@ -6114,14 +6119,18 @@ test_suite(
 # guest/sibylfs.<fstype>.backing_divergences lists. The image holds no dcfs,
 # so these run again when the kernel or the suite changes, not when dcfs does.
 [qemu_test(
-    name = "sibylfs_native_test_" + fstype,
+    name = "sibylfs_native_test_" + suffix,
     cmdline = "dcfs_sibylfs=adhoc dcfs_sibylfs_native=1",
-    disks = [("vdb", fstype, "512M")],
+    disks = [fs_disk(("vdb", fstype, "512M"), journal)],
     guest_script = "guest/sibylfs.sh",
     mem = 320,
     no_dcfs = True,
     size = "medium",
-) for fstype in SUPPORTED_FILESYSTEMS]
+    tags = fs_tags,
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "sibylfs_native_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 qemu_test(
     name = "sibylfs_sample_native_test",

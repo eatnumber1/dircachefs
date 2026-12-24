@@ -70,11 +70,11 @@ NOT_YET_MOVED = [
     
     
     
-    "setid_diff_test_chown", "setid_diff_test_copy_file_range",
-    "setid_diff_test_fallocate", "setid_diff_test_otrunc",
-    "setid_diff_test_punch", "setid_diff_test_setacl",
-    "setid_diff_test_truncate", "setid_diff_test_write",
-    "setid_diff_test_zero", "sibylfs_native_test", 
+    
+    
+    
+    
+    
     
     "xfstests_10_test", "xfstests_11_test", "xfstests_12_test",
     "xfstests_13_test", "xfstests_14_test", "xfstests_15_test",
