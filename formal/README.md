@@ -2406,13 +2406,13 @@ state and transition any of them checked. What stays:
   over every state whose path moved the epoch at most three times. One move
   already makes a snapshot differ from the epoch, and more keep it so.
 
-**The smaller pair** (row F3063). The two ground truths take 29 and 26 minutes
-(70,167,022 and 115,033,149 distinct states, 2026-12-23), so only CI's nightly
+**The smaller pair** (row F3063). The two ground truths take 27 and 26 minutes
+(70,191,983 and 115,087,755 distinct states, 2026-12-24), so only CI's nightly
 job `formal-nightly` runs them (`tools/formal_stage_unbounded.txt`). When the
 model changes the history gate runs `atime_view_small_unfolded_w16_test` and
 `atime_view_small_epoch_w16_test`: the same constants but `MaxMutations` 2, not
-3, and D's epoch at most 2, not 3 (9,030,176 and 11,539,463 distinct states; TLC
-took 112 to 123 s and 123 to 126 s on the executors). All four have the
+3, and D's epoch at most 2, not 3 (9,035,811 and 11,547,960 distinct states; TLC
+took 112 to 123 s and 123 to 148 s on the executors). All four have the
 invariants and properties of `MC_atime.cfg`, and `FSnapNotAhead`.
 
 Neither pair uses `View`, so neither sees an edit of `View` itself; the
@@ -2453,17 +2453,48 @@ it), and it is wrong only if F changes after the statx (a read). With
 or none, and one crash is enough for all. The epoch's bound of 2 is
 the 1 at which a snapshot can first differ, and one recovery more.
 
-What neither pair vouches for: folds no configuration here reaches, so the
-configurations that do reach them run under `View` or `SlotsView` with no
-ground truth. Each with what would reach it:
+**What the pair does not reach** (row F3063). Neither pair has a mapping, a
+second directory, F's name, its capability, a remount or a second slot, so
+the folds of those have configurations of their own, each with the variables
+whole (`view_*_unfolded_test`), under the view the model's configurations
+use, its count pinned (`view_*_folded_test`), and with a plant:
 
-- `rel`, kept only as `FHides`: `"fmap"` (with `"fopenw"`) in `Requests`;
-- E's dirty row (`CrashImageE`): `ENames` not empty, and `"rename"`;
-- F's dentry (`CrashImageD`, `CrashImage`): `"flookup"` or `"fcreate"`;
-- F's capability (`CrashImage`): `"fgetcap"`;
-- `Uncarried` after a remount (`newinst`): `StopFlags` not empty;
-- a snapshot of the epoch that is behind it (`ESnapView`'s 1): none. Only a
-  recovery moves the epoch (`RecoverD`), and every slot is empty by then.
+| Configuration | What it adds | Whole | Folded | Plant | Violated | Under the view |
+|---|---|---|---|---|---|---|
+| `mapping` | `"fmap"`, `"fopenw"`, `"fgetcap"`: `rel` kept as `FHides` | 21,056,370, 365 s | 395,758 | `mapping_rel` | `CrashSafe` | found |
+| `dirs` | `ENames`, `"rename"`: `CrashImageE` | 263,162, 3 s | 70,695 | `dirs_names` | `CacheNeverWrong` | not found |
+| `born` | `"fcreate"`, `"flookup"`: F's dentry, in a dirty D's row and in a dirty F's | 31,209, 1 s | 16,165 | `born_absent`, `born_present` | `CacheNeverWrong`, `CrashSafe` | found |
+| `cap` | `"fgetcap"`: F's capability | 1,383,514, 35 s | 56,500 | `cap_kept` | `CacheNeverWrong` | found |
+| `stop` | `StopFlags`: `Uncarried` after a remount | 1,342,717, 14 s | 117,570 | `stop_carried` | `CacheNeverWrong` | not found |
+| `slots` | two slots: `SlotsView` | 276,848, 7 s | 33,125 | `slots_named` | `TriState` | found |
+
+(Distinct states and TLC's time at 16 workers, 2026-12-24.) The formal stage
+of the history gate runs them all but `view_mapping_unfolded_test`, which CI's
+`formal-nightly` job runs. In `mapping` and `cap`, "whole" is
+`UnfoldedButClockView`: a writable open moves F's guard clock and nothing
+bounds how many there are, so there the clock is folded as in `View`.
+
+The clock's own ground truth in those two is `view_mapping_clock_test` and
+`view_cap_clock_test`: the clock whole as well, while it is at most 4
+(`ClockBounded`; 2,549,808 distinct states in 34 s and 432,384 in 5 s; the
+second also has `"fsetcap"`, without which F has no capability left to lose
+once the clock has moved). The plants `mapping_clock` and `cap_clock` have the
+clock saturate, as `clock` above, and are found in 12 and 17 steps
+(`CacheNeverWrong`). The bound is the least that a snapshot taken after a
+writable open, its release and its held fill needs to be overtaken by the last
+FORGET: with 3, and `MaxMutations` 1, `mapping_clock` passes. What the
+constraint leaves out: what a run of dcfs does once the clock has passed 4
+since its start, a second writable open of F after a FORGET for one. Those
+states are checked with the clock folded only.
+
+What is left with no ground truth:
+
+- `SlotsView` with F open: with `"fopen"` and `"frelease"` too, one mutation
+  and one crash, the slots kept whole had not ended after 213 million distinct
+  states and 55 minutes (7,983,284 under `SlotsView`);
+- a snapshot of the epoch that is behind it (`ESnapView`'s 1): none reaches
+  it. Only a recovery moves the epoch (`RecoverD`), and every slot is empty by
+  then.
 
 The view also forgets the copy of F's attributes in its `held_inodes` row
 (`fKnown`) where nothing will read it: a mutation's row (`CrashImage`),

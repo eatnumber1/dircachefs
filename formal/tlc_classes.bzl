@@ -87,6 +87,15 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_view_fold_reboot_attrs_test": "small",  # 4,100 (2026-12-23)
     "known_bug_view_fold_reboot_copy_test": "small",  # 2,378 (2026-12-23)
     "known_bug_view_fold_reboot_carried_test": "small",  # 32,892 (2026-12-23)
+    "known_bug_view_fold_mapping_clock_test": "small",  # 40,088 (2026-12-24)
+    "known_bug_view_fold_cap_clock_test": "default",  # 121,158 (2026-12-24)
+    "known_bug_view_fold_mapping_rel_test": "small",  # 26,003 (2026-12-24)
+    "known_bug_view_fold_dirs_names_test": "small",  # 33,812 (2026-12-24)
+    "known_bug_view_fold_born_absent_test": "small",  # 755 (2026-12-24)
+    "known_bug_view_fold_born_present_test": "small",  # 2,369 (2026-12-24)
+    "known_bug_view_fold_cap_kept_test": "small",  # 9,824 (2026-12-24)
+    "known_bug_view_fold_stop_carried_test": "default",  # 151,046 (2026-12-24)
+    "known_bug_view_fold_slots_named_test": "small",  # 338 (2026-12-24)
     "known_bug_start_trusts_after_reboot_test": "small",  # not yet measured
     "known_bug_carry_touched_row_test": "small",  # not yet measured
     "known_bug_crash_rows_carried_test": "small",  # not yet measured

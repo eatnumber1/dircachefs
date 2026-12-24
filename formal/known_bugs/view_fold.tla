@@ -35,7 +35,9 @@ PopulateReadsEpochNumber(p) ==
 \* FSnapView: F's guard clock saturates at 1, and a snapshot taken there is
 \* current ever after. Expected: a setattr moves the clock, a getattr's
 \* statx of F, a dead mount's read, the dead connection goes, and the
-\* getattr records the statx it has (FileExact).
+\* getattr records the statx it has (FileExact). With a mapping, a store and
+\* the last FORGET overtake it (mapping_clock), and with a capability a dead
+\* mount's write overtakes a getxattr (cap_clock): CacheNeverWrong.
 ClockSaturates(s) == fm.inflight = 0 /\ (fm.seq <= s \/ s >= 1)
 
 \* IdleView: a slot whose last request was a sync point answers the next one
@@ -105,4 +107,64 @@ RebootRecordsCopy(d) ==
 \* Expected: a create, an orderly stop, a start that carries D's row, a power
 \* loss that drops the create, and the name is served (CacheNeverWrong).
 RebootCarries == ~fm.newinst /\ ~DeadConnectionMayLive
+
+\* The folds that need more than the access-time pair's requests, each under
+\* the constants of view_bisect/MC_NAME_unfolded.cfg.
+
+\* `rel`, kept only as FHides (NAME: mapping): the last FORGET of F takes any
+\* release's statx for proof that no mapping stored since. Expected: the
+\* attributes a store after a sync point left are recorded with no mark, and
+\* a power loss may drop the store (CrashSafe).
+AnyReleaseTrusted == fm.rel = 0
+
+\* CrashImageE (dirs): recovery keeps the names of a dirty E. Expected: a
+\* power loss drops a rename into E, and the name is served
+\* (CacheNeverWrong).
+RebootKeepsENames(d) ==
+    IF dbCur.edirty /\ Rebooted
+    THEN [d EXCEPT !.dent = [x \in Names |-> IF x \in ENames
+                                            THEN dbCur.dent[x] ELSE @[x]]]
+    ELSE d
+
+\* CrashImageD's F dentry (born): recovery records present the name of F a
+\* dirty D held absent. Expected: CacheNeverWrong.
+CrashedAbsentPresent(d) ==
+    IF dbCur.dirty /\ dbCur.fDent = "absent" /\ Crashed
+    THEN [d EXCEPT !.fDent = "present"]
+    ELSE d
+
+\* CrashImage's F dentry (born): recovery records absent the name a dirty F
+\* had, D being clean. Expected: CrashSafe.
+CrashedPresentAbsent(d) ==
+    IF ~dbCur.dirty /\ dbCur.fDirty = "mut" /\ dbCur.fDent = "present"
+       /\ Crashed
+    THEN [d EXCEPT !.fDent = "absent"]
+    ELSE d
+
+\* CrashImage's capability (cap): recovery keeps the capability a mutation's
+\* row of F holds. Expected: a power loss drops the setattr that removed it,
+\* and it is served absent (CacheNeverWrong).
+RebootKeepsCap(d) ==
+    IF CapForgetting(dbCur.fDirty) /\ Rebooted
+    THEN [d EXCEPT !.fCap = dbCur.fCap]
+    ELSE d
+
+\* Uncarried after a remount (stop): a start over another instance of the
+\* backing filesystem carries the rows the last run carried. Expected: the
+\* remount drops the change a dirty row stands for, and the row is served
+\* (CacheNeverWrong).
+RemountCarries == ~fm.reboot /\ ~DeadConnectionMayLive
+
+\* SlotsView, which forgets which slot is which (slots): slot p2's refresh of
+\* F records what it read without asking the guard. Expected: p1's setattr
+\* overtakes p2's getattr, which records the old attributes (TriState).
+SecondSlotUnguarded(p) ==
+    /\ At(p, "FG_rfill")
+    /\ IF p = "p2"
+       THEN /\ Commit(FAttrs(dbCur, ps[p], TRUE), FALSE)
+            /\ UNCHANGED fm
+       ELSE FillF(ps[p])
+    /\ FReply(p, ps[p])
+    /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
+    /\ F
 =============================================================================

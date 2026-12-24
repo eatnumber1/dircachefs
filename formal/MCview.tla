@@ -24,6 +24,21 @@ UnfoldedView ==
       inflight, eseq, durableD, running, [p \in Procs |-> ESnapView(ps[p])],
       servedWrong, fm, stamp, muts, crashes, ge, bStop>>
 
+\* The same with F's guard clock folded too (FSnapView, whose ground truth is
+\* the pair above), where a writable open moves the clock: nothing bounds how
+\* often F is opened for writing, so under UnfoldedView the states are without
+\* end.
+UnfoldedButClockView ==
+    <<bCur, bSeq, EpochView(dbCur), {EpochView(s) : s \in dbOpts}, mode, seq,
+      inflight, eseq, durableD, running,
+      [p \in Procs |-> ESnapView(FSnapView(ps[p]))], servedWrong,
+      [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge, bStop>>
+
+\* F's guard clock whole, while it is at most this: enough for a writable
+\* open, its release, the held fill and the last FORGET, each of which moves
+\* it, to overtake a snapshot (MC_mapping_clock.cfg, MC_cap_clock.cfg).
+ClockBounded == fm.seq <= 4
+
 \* The fold of the epoch itself, checked with no VIEW: every state whose
 \* path moved D's epoch at most this often. A snapshot differs from the
 \* epoch after one move, and stays below it after more.

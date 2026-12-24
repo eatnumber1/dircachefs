@@ -10,3 +10,4 @@
 # shrink-only: bars:1
 //formal:atime_view_unfolded_w16_test | F3063: 1713 s; the stage runs atime_view_small_unfolded_w16_test
 //formal:atime_view_epoch_w16_test | F3063: 1548 s; the stage runs atime_view_small_epoch_w16_test
+//formal:view_mapping_unfolded_test | F3063: 361 s; the stage runs known_bug_view_fold_mapping_rel_test and the folded twin

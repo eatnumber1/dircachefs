@@ -18,3 +18,12 @@ view_fold_reboot_names | reads what View forgets (OptImage, D's row): the view i
 view_fold_reboot_attrs | reads what View forgets (OptImage, F's row): the view is TLC's, not the code's
 view_fold_reboot_copy | reads what View forgets (OptImage's fKnown): the view is TLC's, not the code's
 view_fold_reboot_carried | reads what View forgets (Uncarried): the view is TLC's, not the code's
+view_fold_mapping_rel | reads what View forgets (rel): the view is TLC's, not the code's
+view_fold_dirs_names | reads what View forgets (CrashImageE): the view is TLC's, not the code's
+view_fold_born_absent | reads what View forgets (CrashImageD's fDent): the view is TLC's, not the code's
+view_fold_born_present | reads what View forgets (CrashImage's fDent): the view is TLC's, not the code's
+view_fold_cap_kept | reads what View forgets (CrashImage's fCap): the view is TLC's, not the code's
+view_fold_stop_carried | reads what View forgets (Uncarried after a remount): the view is TLC's, not the code's
+view_fold_slots_named | reads what View forgets (SlotsView): the view is TLC's, not the code's
+view_fold_mapping_clock | reads what View forgets (FSnapView): the view is TLC's, not the code's
+view_fold_cap_clock | reads what View forgets (FSnapView): the view is TLC's, not the code's
