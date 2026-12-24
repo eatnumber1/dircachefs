@@ -949,6 +949,28 @@ std::optional<size_t> WaivingLine(std::string_view label,
   return std::nullopt;
 }
 
+std::optional<std::vector<std::string>> ScriptEnvironment(
+    std::string_view script) {
+  constexpr std::string_view kStart = "  exec env \\\n";
+  constexpr std::string_view kIndent = "    ";
+  constexpr std::string_view kEnd = " \\";
+  size_t at = script.find(kStart);
+  if (at == std::string_view::npos) return std::nullopt;
+  std::vector<std::string> words;
+  for (std::string_view line :
+       absl::StrSplit(script.substr(at + kStart.size()), '\n')) {
+    // The program comes next, with less of an indent.
+    if (!absl::ConsumePrefix(&line, kIndent)) return words;
+    if (!absl::ConsumeSuffix(&line, kEnd) ||
+        line.find_first_of("'\"\\$`") != std::string_view::npos) {
+      return std::nullopt;
+    }
+    if (absl::ConsumePrefix(&line, "-u ")) words.emplace_back("-u");
+    words.emplace_back(line);
+  }
+  return std::nullopt;
+}
+
 std::string FormatLostTests(const std::vector<std::string> &lost) {
   return absl::StrCat(lost.size(),
                       lost.size() == 1

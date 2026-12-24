@@ -1481,7 +1481,8 @@ TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
                     Built({{"BEFORE", fakebase_},
                            {"TIP", tip},
                            {"PULL_REQUEST", "false"},
-                           {"RUNNER_TEMP", runner}}));
+                           {"RUNNER_TEMP", runner},
+                           {"FAKE_NO_LAUNCHER", "1"}}));
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("judged by the gate of")) << run.out;
   EXPECT_EQ(ReadOrEmpty(absl::StrCat(root_, "/fake.head")),
@@ -1624,6 +1625,8 @@ TEST_F(BuiltCheckTest, TheCheckIsBuiltAtBaseAndRunOverTheTipsReport) {
   EXPECT_THAT(Log(".coverage"), HasSubstr(tip_));
   EXPECT_THAT(Log(".diffcov"), HasSubstr(absl::StrCat("--base=", fakebase_)));
   EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/widget.cc"));
+  // With the `env` of its target, which only Bazel's script names.
+  EXPECT_EQ(Log(".diffenv"), "diff_coverage/check");
 }
 
 TEST_F(BuiltCheckTest, ACheckThatCannotBeBuiltIsNoVerdict) {
@@ -1643,6 +1646,10 @@ TEST_F(BuiltCheckTest, AScriptOfAnotherShapeIsNoVerdict) {
          "cannot read the script bazel wrote for //tools/diff_coverage:check",
          {fakebase_, "HEAD"},
          Judged({{"FAKE_BAD_SCRIPT", "diff_coverage/check"}}));
+  Expect(2,
+         "cannot read the script bazel wrote for //tools/diff_coverage:check",
+         {fakebase_, "HEAD"},
+         Judged({{"FAKE_QUOTED_ENV", "diff_coverage/check"}}));
 }
 
 // Building the check leaves a file at BASE that TIP also has: TIP cannot be

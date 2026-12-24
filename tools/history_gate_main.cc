@@ -563,8 +563,8 @@ class Gate {
   bool ParseRecordIn(const std::vector<std::string> &args, size_t at);
   void CopyAgents();
   bool BazelRun(std::string_view name, std::string_view script);
-  bool CopyTool(std::string_view name, const std::string &bin,
-                std::string_view text);
+  bool CopyTool(std::string_view name, const std::string &bin);
+  std::vector<std::string> ToolCommand(std::string_view name) const;
   bool RunRangeTools();
   bool RunSetStage();
   bool WeakensLines(std::vector<std::pair<std::string, std::string>> *lines);
@@ -594,8 +594,8 @@ class Gate {
                     int refusal_code, bool *refused,
                     std::string *output = nullptr);
   bool BuildAtBase(std::string_view name);
-  bool Delegate(std::string_view program, std::vector<std::string> args,
-                const std::string &head);
+  bool Delegate(std::vector<std::string> command,
+                const std::vector<std::string> &args, const std::string &head);
   bool RunLegacy();
   bool RangeChecks();
   absl::StatusOr<std::string> BazelOutput(std::vector<std::string> args) const;
@@ -705,6 +705,8 @@ class Gate {
   std::string head_;
   std::string scratch_;
   std::string tools_;
+  // What env(1) is given for each tool the gate built (ScriptEnvironment).
+  absl::btree_map<std::string, std::vector<std::string>> tool_environment_;
   bool prepared_ = false;
   std::vector<std::string> commits_;
   std::vector<std::string> roots_;
@@ -923,10 +925,8 @@ std::string ScriptBin(std::string_view text, std::string_view name) {
   return "";
 }
 
-// Copies the binary of `name` and its runfiles out of `bin`, and writes the
-// script, pointed at the copy, as the tool the gate runs.
-bool Gate::CopyTool(std::string_view name, const std::string &bin,
-                    std::string_view text) {
+// Copies the binary of `name` and its runfiles out of `bin`, for ToolCommand.
+bool Gate::CopyTool(std::string_view name, const std::string &bin) {
   std::string target = ToolTarget(name);
   // The directory of a name with one (`diff_coverage/check`), with its slash.
   size_t slash = name.rfind('/');
@@ -935,7 +935,6 @@ bool Gate::CopyTool(std::string_view name, const std::string &bin,
                               : absl::StrCat("/", name.substr(0, slash));
   std::string copy = absl::StrCat(tools_, "/bin/tools", directory);
   MakeDirectories(copy);
-  MakeDirectories(absl::StrCat(tools_, directory));
   absl::StatusOr<std::string> cp = dcfs::ResolveProgram("cp", path_);
   std::string uncopied = absl::StrCat("cannot copy ", target, " out of ", bin);
   if (!cp.ok()) {
@@ -950,38 +949,54 @@ bool Gate::CopyTool(std::string_view name, const std::string &bin,
         dcfs::RunProgram(*cp, argv, dcfs::Capture::kNothing);
     if (!copied.ok() || copied->wait_status != 0) return Die(uncopied);
   }
-  std::string pointed = absl::StrReplaceAll(
-      text, {{absl::StrCat(bin, "/"), absl::StrCat(tools_, "/bin/")}});
-  if (!WriteFile(absl::StrCat(tools_, "/", name), pointed, kExecutableMode)
-           .ok()) {
-    return Die(uncopied);
-  }
-  if (absl::StrContains(pointed, absl::StrCat(bin, "/tools/"))) {
-    return Die(
-        absl::StrCat("the script for ", target, " still runs it from ", bin));
-  }
   return true;
 }
 
 // The tool, built at BASE through the gate. `bazel run --script_path=FILE`
-// writes a script that runs the target with its arguments and runfiles,
-// without Bazel's lock (`bazel help run --long`): with Bazel 9.2.0 it is `cd
-// BIN/tools/NAME.runfiles/_main && exec env ... BIN/tools/NAME ARGS "$@"`, BIN
-// in the worktree's output base. AFTER's `bazel test` of TIP runs in that same
+// builds the target and writes a script that begins, with Bazel 9.2.0, `cd
+// BIN/tools/NAME.runfiles/_main && exec env ...`, BIN in the worktree's output
+// base. Only BIN and what env(1) is given (ScriptEnvironment) are read of it:
+// under a --run_under, which .bazelrc may set for every command, it ends in
+// `/bin/bash -c 'LAUNCHER TOOL' "$@"`, which hands the script's arguments to
+// the shell and not to the tool. AFTER's `bazel test` of TIP runs in that same
 // output base, which may rebuild the tools there; so each binary and its
-// runfiles are copied out (cp -L follows the runfiles' symlinks) and the
-// script is pointed at the copy. A script of another shape is no verdict.
+// runfiles are copied out (cp -L follows the runfiles' symlinks), and
+// ToolCommand starts the copy. A script of another shape is no verdict.
 bool Gate::BuildTool(std::string_view name) {
   std::string script = absl::StrCat(
       scratch_, "/", absl::StrReplaceAll(name, {{"/", "_"}}), ".bazel");
   if (!BazelRun(name, script)) return false;
   absl::StatusOr<std::string> text = ReadFile(script);
   std::string bin = text.ok() ? ScriptBin(*text, name) : "";
-  if (bin.empty() || !IsExecutable(absl::StrCat(bin, "/tools/", name))) {
+  // A path into BIN is one into the copy.
+  std::optional<std::vector<std::string>> environment =
+      bin.empty()
+          ? std::nullopt
+          : dcfs::ScriptEnvironment(absl::StrReplaceAll(
+                *text,
+                {{absl::StrCat(bin, "/"), absl::StrCat(tools_, "/bin/")}}));
+  if (!environment.has_value()) {
     return Die(absl::StrCat("cannot read the script bazel wrote for ",
                             ToolTarget(name)));
   }
-  return CopyTool(name, bin, *text);
+  tool_environment_[std::string(name)] = *std::move(environment);
+  return CopyTool(name, bin);
+}
+
+// The command that runs the tool `name`, which its arguments follow: the one a
+// self-check brought, or env(1), which starts the copy in its runfiles with
+// what Bazel's script gives env(1) (BuildTool).
+std::vector<std::string> Gate::ToolCommand(std::string_view name) const {
+  if (!Env(kToolsVariable).empty()) return {absl::StrCat(tools_, "/", name)};
+  std::string tool = absl::StrCat(tools_, "/bin/tools/", name);
+  std::vector<std::string> command = {"/usr/bin/env", "-C",
+                                      absl::StrCat(tool, ".runfiles/_main")};
+  // BuildTool has run: nothing else gives the gate a tool of its own.
+  for (const std::string &word : tool_environment_.at(std::string(name))) {
+    command.push_back(word);
+  }
+  command.push_back(std::move(tool));
+  return command;
 }
 
 // Builds the tool `name` at BASE and puts TIP back (a self-check brings its
@@ -1001,11 +1016,12 @@ bool Gate::RunBuiltTool(std::string_view name, std::vector<std::string> args,
   std::string errors;
   std::string *sink = output == nullptr ? &errors : output;
   args.insert(args.begin(), absl::StrCat("--workspace=", wt_));
-  args.insert(args.begin(), absl::StrCat(tools_, "/", name));
+  std::vector<std::string> command = ToolCommand(name);
+  command.insert(command.end(), args.begin(), args.end());
   dcfs::ChildStreams streams = output == nullptr ? dcfs::ChildStreams::kStderr
                                                  : dcfs::ChildStreams::kStdout;
   absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
-      args.front(), args, {.streams = streams, .path = path_}, signals_,
+      command.front(), command, {.streams = streams, .path = path_}, signals_,
       [sink](std::string_view chunk) { sink->append(chunk); });
   if (!run.ok()) {
     return Die(
@@ -2605,16 +2621,18 @@ bool Gate::Judge() {
 
 // Runs another gate (BASE's) on the same range and ends as it does. `head` is
 // where this checkout was.
-bool Gate::Delegate(std::string_view program, std::vector<std::string> args,
+bool Gate::Delegate(std::vector<std::string> command,
+                    const std::vector<std::string> &args,
                     const std::string &head) {
   Pairs environment = {{kJudgeVariable, base_},
                        {kStartVariable, absl::StrCat(start_)}};
   if (!head.empty()) environment.emplace_back(kHeadVariable, head);
-  // Bazel's script runs the gate from the runfiles of its binary.
+  // ToolCommand runs the gate from the runfiles of its binary.
   environment.emplace_back(kCheckoutVariable, wt_);
-  args.insert(args.begin(), std::string(program));
+  std::string program = command.back();
+  command.insert(command.end(), args.begin(), args.end());
   absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
-      program, args,
+      command.front(), command,
       {.environment = environment,
        .streams = dcfs::ChildStreams::kStderr,
        .path = path_},
@@ -2654,7 +2672,7 @@ bool Gate::RunLegacy() {
   }
   args.push_back(base_);
   args.push_back(tip_);
-  bool done = Delegate(*bash, {args.begin() + 1, args.end()}, "");
+  bool done = Delegate({*bash}, {args.begin() + 1, args.end()}, "");
   syscalls::unlink(pattern).IgnoreError();
   return done;
 }
@@ -2677,14 +2695,14 @@ bool Gate::Handover() {
   if (!tools.empty()) {
     // The self-check's own gate of BASE, if it brings one.
     std::string judge = absl::StrCat(tools, "/history_gate");
-    return IsExecutable(judge) ? Delegate(judge, args, "") : Judge();
+    return IsExecutable(judge) ? Delegate({judge}, args, "") : Judge();
   }
   if (Git({"cat-file", "-e", absl::StrCat(base_, ":tools/history_gate.cc")})
           .code != 0) {
     return RunLegacy();
   }
   if (!Prepare() || !BuildTool("history_gate")) return false;
-  return Delegate(absl::StrCat(tools_, "/history_gate"), args, head_);
+  return Delegate(ToolCommand("history_gate"), args, head_);
 }
 
 int Gate::Run(const std::vector<std::string> &args) {

@@ -95,12 +95,16 @@ int Tool(std::string_view name, const Environment &environment,
   return kNotExecuted;
 }
 
-// The diff-coverage check: logs its arguments to $TREE_LOG.diffcov, and exits
+// The diff-coverage check: logs its arguments to $TREE_LOG.diffcov and the
+// variable of its target's own to $TREE_LOG.diffenv, and exits
 // $DIFF_COVERAGE_EXIT after a line of the message of a refusal.
 int DiffCoverageCheck(const Environment &environment,
                       const std::vector<std::string> &argv) {
   Append(Get(environment, "TREE_LOG") + ".diffcov",
          absl::StrCat(absl::StrJoin(argv.begin() + 1, argv.end(), " "), "\n"))
+      .IgnoreError();
+  Append(Get(environment, "TREE_LOG") + ".diffenv",
+         Get(environment, "FAKE_TARGET_ENV"))
       .IgnoreError();
   int code = 0;
   if (!absl::SimpleAtoi(Get(environment, "DIFF_COVERAGE_EXIT", "0"), &code) ||

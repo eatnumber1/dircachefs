@@ -194,6 +194,14 @@ std::optional<size_t> WaivingLine(std::string_view label,
 // line of its own, all of them: a deleted package names every test.
 std::string FormatLostTests(const std::vector<std::string> &lost);
 
+// What the script of `bazel run --script_path` gives env(1) before the
+// program: each `-u NAME` as two words and each `NAME=VALUE`, among them the
+// target's own `env`. With Bazel 9.2.0 the script has `exec env \` and then
+// one of them to a line. nullopt when it has no such line, or a value that the
+// shell would read otherwise than as it stands.
+std::optional<std::vector<std::string>> ScriptEnvironment(
+    std::string_view script);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_HISTORY_GATE_H_

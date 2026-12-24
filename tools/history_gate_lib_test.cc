@@ -899,5 +899,34 @@ TEST(AttemptsOf, OnlyAnErrorLineThatNamesLostInputsCounts) {
   EXPECT_EQ(attempts.lost_inputs, 1);
 }
 
+// What Bazel 9.2.0 wrote for //tools/diff_coverage:check under a --run_under
+// (2026-12-23), some lines left out and the paths cut short.
+TEST(ScriptEnvironment, TheVariablesOfARealScript) {
+  EXPECT_THAT(
+      ScriptEnvironment(
+          "cd /b/bin/tools/diff_coverage/check.runfiles/_main && \\\n"
+          "  exec env \\\n"
+          "    -u JAVA_RUNFILES \\\n"
+          "    -u TEST_SRCDIR \\\n"
+          "    BUILD_WORKSPACE_DIRECTORY=/home/w/lane-27 \\\n"
+          "    UNCHANGED_LINES=tools/unchanged_lines \\\n"
+          "  /bin/bash -c '/b/bin/tools/stage /b/bin/tools/diff_coverage/check'"
+          " \"$@\""),
+      ::testing::Optional(
+          ::testing::ElementsAre("-u", "JAVA_RUNFILES", "-u", "TEST_SRCDIR",
+                                 "BUILD_WORKSPACE_DIRECTORY=/home/w/lane-27",
+                                 "UNCHANGED_LINES=tools/unchanged_lines")));
+}
+
+TEST(ScriptEnvironment, AScriptItCannotReadIsNone) {
+  EXPECT_EQ(ScriptEnvironment("exit 0\n"), std::nullopt);
+  for (std::string_view line : {"    A='b c' \\\n  /b/x \"$@\"",
+                                "    A=b\n  /b/x \"$@\"", "    A=b \\"}) {
+    EXPECT_EQ(ScriptEnvironment(absl::StrCat("  exec env \\\n", line)),
+              std::nullopt)
+        << line;
+  }
+}
+
 }  // namespace
 }  // namespace dcfs
