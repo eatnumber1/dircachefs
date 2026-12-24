@@ -102,6 +102,12 @@ NFS_SKIP_DISK_COUNT = (
 )
 
 # On an NFS backing, a check with no subject: why it is skipped.
+NFS_SKIP_NOOP_CHOWN = "a chown of nothing leaves ctime on the NFS mount itself"
+
+# On an NFS backing, a check with no subject: why it is skipped.
+NFS_SKIP_TRUSTED_XATTR = "the NFS mount answers EOPNOTSUPP to setting a trusted xattr"
+
+# On an NFS backing, a check with no subject: why it is skipped.
 NFS_SKIP_O_TMPFILE = (
     "NFS refuses O_TMPFILE (EOPNOTSUPP), so there is no tmpfile " +
     "to link"
@@ -6088,6 +6094,11 @@ qemu_test_matrix(
             "removexattr-p1-gone-src": NFS_SKIP_SRC_ANSWERED,
             "setxattr-l1-matches-src": NFS_SKIP_SRC_ANSWERED,
             "removexattr-l1-gone-src": NFS_SKIP_SRC_ANSWERED,
+            "chown-noop-ctime": NFS_SKIP_NOOP_CHOWN,
+            "setxattr-p1-tool": NFS_SKIP_TRUSTED_XATTR,
+            "removexattr-p1-tool": NFS_SKIP_TRUSTED_XATTR,
+            "setxattr-l1-tool": NFS_SKIP_TRUSTED_XATTR,
+            "removexattr-l1-tool": NFS_SKIP_TRUSTED_XATTR,
         },
     },
 )

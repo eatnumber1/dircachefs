@@ -3285,6 +3285,18 @@ static int nfs_answers_set(const char *name, const void *value, size_t size) {
   return errno == EOPNOTSUPP || errno == ENOTSUP;
 }
 
+/* A chown that changes nothing: on NFS the client sends no request for it, so
+ * the native ctime stays. */
+static int nfs_noop_chown_keeps_ctime(void) {
+  struct statx before, after;
+
+  if (statx(AT_FDCWD, "/src", 0, STATX_CTIME, &before) != 0) return 0;
+  if (lchown("/src", (uid_t)-1, (gid_t)-1) != 0) return 0;
+  if (statx(AT_FDCWD, "/src", 0, STATX_CTIME, &after) != 0) return 0;
+  return before.stx_ctime.tv_sec == after.stx_ctime.tv_sec &&
+         before.stx_ctime.tv_nsec == after.stx_ctime.tv_nsec;
+}
+
 static int nfs_answers_setflags(void) {
   int fd = open("/src", O_RDONLY | O_DIRECTORY);
   int flags = 0, rc;
@@ -3315,14 +3327,17 @@ static int cmd_nfs_skip(const char *name, const char *why) {
             strncmp(name, "immutable-", 10) == 0) &&
            nfs_answers_setflags())
     reason = "the NFS mount answers ENOTTY to FS_IOC_SETFLAGS";
+  else if (strcmp(name, "chown-noop-ctime") == 0 &&
+           nfs_noop_chown_keeps_ctime())
+    reason = "a chown of nothing leaves ctime on the NFS mount itself";
   else if (strstr(name, "-warm-vdb") != NULL)
     reason =
         "a count of the sectors the NFS server's disk read: the client's "
         "and the server's caches decide it, not dcfs";
   else if ((strncmp(name, "setxattr-", 9) == 0 ||
             strncmp(name, "removexattr-", 12) == 0) &&
-           nfs_answers_set("user.nfs_skip_probe", "x", 1))
-    reason = "the NFS mount answers EOPNOTSUPP to setting a user xattr";
+           nfs_answers_set("trusted.nfs_skip_probe", "x", 1))
+    reason = "the NFS mount answers EOPNOTSUPP to setting a trusted xattr";
   /* The check says itself what the backing answered: its own src column, or
    * a check of the backing alone (name ends in -src). */
   if (reason == NULL &&
