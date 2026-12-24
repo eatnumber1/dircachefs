@@ -316,7 +316,7 @@ else
       cp "$f" "$ROOT/bin/$(basename "$f")"
       copy_deps "$ROOT/bin/$(basename "$f")"
       ;;
-    */pjdfstest.*_failures | */pjdfstest.checks)
+    */pjdfstest.*_failures | */pjdfstest.checks | */pjdfstest.shards)
       cp "$f" "$ROOT/pjdfstest/$(basename "$f")"
       ;;
     */sibylfs.*_divergences)

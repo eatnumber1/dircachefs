@@ -320,7 +320,7 @@ stripped(
         "//tools/kernel_bugs:guest_files",  # step 26.15: /kernel_bugs/
     ] +
            GUEST_IMAGE_SCRIPTS + glob(["guest/pjdfstest.*_failures"]) +
-           ["guest/pjdfstest.checks"] +
+           ["guest/pjdfstest.checks", "guest/pjdfstest.shards"] +
            glob(["guest/sibylfs.*_divergences"]) + [
         "guest/fault_ace_mixed.expected_failures",  # step 26.14e
         "guest/request_budgets.txt",
@@ -5754,9 +5754,10 @@ kernel_facts_test(
 # at runtime from the detected backing filesystem.
 #
 # Step 6.2: one guest per shard, named on the kernel command line (pjd_shard=;
-# guest/pjdfstest.sh fixes the assignment in shard_of()): rename and rename2
+# guest/pjdfstest.shards fixes the assignment): rename and rename2
 # (rename/ in two by file number, chmod/ with the second), chown (chown/) and
-# rest (every other directory). In one guest the suite took 14-16 minutes on
+# rest and rest2 (every other directory, in two by the seconds each takes:
+# guest/pjdfstest.shards). In one guest the suite took 14-16 minutes on
 # a loaded host (ext4 989 s, btrfs 755 s, xfs 685 s, all three at once); the
 # shards take 3-4 minutes each (docs/plan/log.md, step 6.2). The tier was
 # enormous: three shards per filesystem would add about ten minutes to
@@ -5766,7 +5767,7 @@ kernel_facts_test(
 # so they are medium, nine of them about 23 minutes of test time.
 # `pjdfstest_test_<fstype>` and `pjdfstest_test` are test_suites over the
 # shards, so the old names still run everything.
-PJDFSTEST_SHARDS = ["rename", "rename2", "chown", "rest"]
+PJDFSTEST_SHARDS = ["rename", "rename2", "chown", "rest", "rest2"]
 
 # The chown shards run on UML under time-travel=ext (row F1540): their time
 # is mostly the suite's own one-second sleeps between timestamps, which the
@@ -5802,7 +5803,7 @@ PJDFSTEST_UML_SHARDS = ["chown"]
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",
-) for shard in ["rename", "rename2", "rest"]]
+) for shard in ["rename", "rename2", "rest", "rest2"]]
 
 # What the backing answers with no dcfs (guest/pjdfstest.sh, pjd_native=1):
 # the listed failures and check counts are what the kernel gives. The image
@@ -8679,6 +8680,51 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# guest/pjdfstest.shards against the pjdfstest tests' tree, PJDFSTEST_SHARDS
+# and guest/pjdfstest.checks: every .t file is in exactly one shard, and so is
+# every entry of the lists of failures.
+cc_test(
+    name = "pjdfstest_shards_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pjdfstest_shards_test.cc"],
+    data = [
+        "guest/pjdfstest.checks",
+        "guest/pjdfstest.shards",
+        "guest/pjdfstest.sh",
+        _BUSYBOX,
+        "@pjdfstest//:tests",
+    ] + glob(["guest/pjdfstest.*_failures"]),
+    env = {
+        "PJDFSTEST_BUSYBOX": "$(location %s)" % _BUSYBOX,
+        "PJDFSTEST_CHECKS": "$(location guest/pjdfstest.checks)",
+        "PJDFSTEST_LISTS": " ".join([
+            "$(location guest/pjdfstest.%s_failures)" % kind
+            for kind in [
+                "%s.%s" % (fstype, list_name)
+                for fstype in ["ext4", "xfs", "btrfs"]
+                for list_name in ["backing", "expected"]
+            ]
+        ]),
+        "PJDFSTEST_SCRIPT": "$(location guest/pjdfstest.sh)",
+        "PJDFSTEST_SHARDS": " ".join(PJDFSTEST_SHARDS),
+        "PJDFSTEST_TABLE": "$(location guest/pjdfstest.shards)",
+        "PJDFSTEST_TESTS": "$(locations @pjdfstest//:tests)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:files",
+        ":spawn",
+        ":test_environment_value",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )

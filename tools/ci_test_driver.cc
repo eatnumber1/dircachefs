@@ -62,8 +62,11 @@ constexpr std::string_view kSanitizerWeeklyTests[] = {
     "//test/qemu:pjdfstest_rename2_test_xfs",
     "//test/qemu:pjdfstest_rename2_test_btrfs",
     "//test/qemu:pjdfstest_rest_test_ext4",
+    "//test/qemu:pjdfstest_rest2_test_ext4",
     "//test/qemu:pjdfstest_rest_test_xfs",
+    "//test/qemu:pjdfstest_rest2_test_xfs",
     "//test/qemu:pjdfstest_rest_test_btrfs",
+    "//test/qemu:pjdfstest_rest2_test_btrfs",
 };
 
 // Without KVM the QEMU pjdfstest shards run on ext4 only: under TCG it takes
@@ -76,7 +79,9 @@ constexpr std::string_view kWithoutKvmExcluded[] = {
     "//test/qemu:pjdfstest_rename2_test_xfs",
     "//test/qemu:pjdfstest_rename2_test_btrfs",
     "//test/qemu:pjdfstest_rest_test_xfs",
+    "//test/qemu:pjdfstest_rest2_test_xfs",
     "//test/qemu:pjdfstest_rest_test_btrfs",
+    "//test/qemu:pjdfstest_rest2_test_btrfs",
 };
 
 // The rank of each size in a shard's order, `bazel`'s `size` attribute.

@@ -28,6 +28,12 @@
 //test/qemu:memory_selection_test_unit_fixture_test
 //test/qemu:mount_dcfs_systemd_test
 //test/qemu:noisy_kernel_test
+//test/qemu:pjdfstest_rest2_native_test_btrfs
+//test/qemu:pjdfstest_rest2_native_test_ext4
+//test/qemu:pjdfstest_rest2_native_test_xfs
+//test/qemu:pjdfstest_rest2_test_btrfs
+//test/qemu:pjdfstest_rest2_test_ext4
+//test/qemu:pjdfstest_rest2_test_xfs
 //test/qemu:removed_test_traced
 //test/qemu:shutdown_through_dcfs_test_btrfs
 //test/qemu:shutdown_through_dcfs_test_btrfs_latest

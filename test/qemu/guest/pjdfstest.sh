@@ -42,21 +42,24 @@
 # meaningful together, never the number alone.
 #
 # Shards (step 6.2): the whole suite takes about 14 minutes in one guest on
-# a loaded host, so test/qemu runs it as four guests, one per shard, named by
+# a loaded host, so test/qemu runs it as five guests, one per shard, named by
 # the kernel command line's pjd_shard= word (BUILD.bazel, PJDFSTEST_SHARDS):
 #
 #   rename:  the .t files of rename/ whose number is even
 #   rename2: the others of rename/, and chmod/
 #   chown:   chown/
-#   rest:    every other directory (open, unlink, link, truncate, ...)
+#   rest:    unlink, link, mknod, utimensat, chflags, granular, posix_fallocate
+#   rest2:   open, mkdir, mkfifo, ftruncate, truncate, rmdir, symlink
 #
-# Assignment is by a test file's path, fixed in shard_of() below, so it never
-# depends on the order or number of files; a path that is not named there
-# lands in "rest", so no check can fall out of every shard. rename/ is in two
-# because it alone took 278 s of a guest's 335 s on xfs under emulation
-# (2026-12-13; chmod/ 47 s). With no pjd_shard= the script refuses to run. Each
-# shard runs the same two-run comparison on its own directories and uses the
-# part of the expected_failures baseline that names them.
+# Assignment is by a test file's path, in guest/pjdfstest.shards (which
+# //test/qemu:pjdfstest_shards_test holds to the tests' tree, so that no check
+# falls out of every shard or is in two), so it never depends on the order or
+# number of files. rename/ is in two because it alone took 278 s of a guest's
+# 335 s on xfs under emulation (2026-12-13; chmod/ 47 s), and rest in two
+# because it took 275 to 539 s on xfs in the gates. With no pjd_shard= the
+# script refuses to run. Each shard runs the same two-run comparison on its
+# own directories and uses the part of the lists (the expected failures and
+# the backing's) that names them.
 #
 # Run as /tests/pjdfstest.sh by guest/init when booted with
 # dcfs_test=pjdfstest.sh.
@@ -83,28 +86,18 @@ echo "pjdfstest.sh: kernel $(uname -r)"
 # --- shards ---------------------------------------------------------------
 
 
-# shard_of PATH: the shard that runs the .t file tests/PATH ("<dir>/<file>.t",
-# or a baseline entry "<dir>/<file>.t:<n>").
-shard_of() {
-	case "$1" in
-	rename/*[02468].t*) echo rename ;;
-	rename/* | chmod/*) echo rename2 ;;
-	chown/*) echo chown ;;
-	*) echo rest ;;
-	esac
-}
-
-# in_shard PATH: true if the .t file or "<dir>/<file>.t:<n>" baseline entry
-# PATH belongs to this guest's shard.
-in_shard() {
-	[ "$(shard_of "$1")" = "$PJD_SHARD" ]
-}
-
-# filter_shard FILE: FILE's lines that in_shard() accepts, on stdout.
+# filter_shard: the lines of stdin ("<dir>/<file>.t", or a list entry
+# "<dir>/<file>.t:<n>") that this guest's shard runs, by pjdfstest.shards.
 filter_shard() {
-	while IFS= read -r fs_line; do
-		if in_shard "$fs_line"; then echo "$fs_line"; fi
-	done <"$1"
+	awk -v s="$PJD_SHARD" '
+		NR == FNR {
+			if ($1 != "" && $1 !~ /^#/) { n[++m] = $1; r[m] = $2 }
+			next
+		}
+		{ for (i = 1; i <= m; i++) if ($0 ~ "^" r[i]) {
+			if (n[i] == s) print
+			break
+		} }' "$PJD_ROOT/pjdfstest.shards" -
 }
 
 PJD_SHARD=$(sed -n 's/.*\bpjd_shard=\([^ ]*\).*/\1/p' /proc/cmdline)
@@ -129,9 +122,8 @@ run_suite() {
 	mkdir -p "$root"
 	: >"$outfile"
 	: >"$outfile.times"
-	(cd "$TESTS_DIR" && find . -name '*.t' | sed 's#^\./##') | sort |
+	(cd "$TESTS_DIR" && find . -name '*.t' | cut -c3-) | sort | filter_shard |
 		while IFS= read -r t; do
-			in_shard "$t" || continue
 			t_start=$(cut -d' ' -f1 /proc/uptime)
 			(cd "$root" && sh "$TESTS_DIR/$t") 2>>/tmp/pjd-stderr.log |
 				tap_results "$t"
@@ -170,7 +162,7 @@ mkdir -p /etc
 # dcfs does not pay for the backing's run.
 failing() { awk -F: '$3 == "notok" { print $1 ":" $2 }' "$1" | sort -u; }
 grep '^[a-z]' "$PJD_ROOT/pjdfstest.$FSTYPE.backing_failures" | sort -u >/tmp/k
-filter_shard /tmp/k >/tmp/fail_backing.txt
+filter_shard </tmp/k >/tmp/fail_backing.txt
 N=$(sed -n "s/^$PJD_SHARD //p" "$PJD_ROOT/pjdfstest.checks")
 if grep -q 'pjd_native=1' /proc/cmdline; then
 	run_suite "/src/$FSTYPE-work" /tmp/r
@@ -228,7 +220,7 @@ set_diff /tmp/fail_backing.txt /tmp/fail_dcfs.txt /tmp/dcfs_specific.txt
 EXPECTED_FAILURES="$PJD_ROOT/pjdfstest.$FSTYPE.expected_failures"
 grep -v '^#' "$EXPECTED_FAILURES" 2>/dev/null |
 	grep -v '^$' | sort -u >/tmp/expected_all.txt
-filter_shard /tmp/expected_all.txt >/tmp/expected_clean.txt
+filter_shard </tmp/expected_all.txt >/tmp/expected_clean.txt
 
 set_diff /tmp/expected_clean.txt /tmp/dcfs_specific.txt /tmp/new_regressions.txt
 set_diff /tmp/dcfs_specific.txt /tmp/expected_clean.txt /tmp/now_passing.txt
