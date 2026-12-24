@@ -42,9 +42,11 @@
 //     modes and with --local too;
 //   - diff coverage, a subset of CI's check by construction (docs/coverage.md,
 //     "Diff coverage"): for the changed .cc, .h and .c files of tools/
-//     (not tools/agents/ nor tools/kernel_bugs/) and .cc and .h files of
-//     bench/ (judged by the host tests and the bench_ guests alone: the other
-//     guests run its helper subcommands at most), one `bazel coverage
+//     (not tools/agents/ nor tools/kernel_bugs/), .cc and .h files of dcfs/
+//     (its own tests first; the others that depend on them, nearly every
+//     guest, only if those leave a changed line uncovered) and of bench/
+//     (judged by the host tests and the bench_ guests alone: the other guests
+//     run its helper subcommands at most), one `bazel coverage
 //     --config=presubmit` of the tests CI's coverage job would run for them
 //     (guest tests included), then the check's own run over those files. A file
 //     none of whose tests CI runs (no test, only HOST_ONLY ones, or only large
@@ -149,6 +151,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -159,6 +162,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
@@ -616,7 +620,15 @@ class Gate {
     std::vector<std::string> skipped;
     std::vector<std::string> unpackaged;
     std::vector<std::string> tests;
+    // The files of dcfs/ and their labels, whose tests are asked for at once
+    // (SelectProductTests), and of those tests the ones for a second round.
+    std::vector<std::string> product;
+    std::vector<std::string> product_labels;
+    std::vector<std::string> others;
   };
+  bool SelectProductFile(const std::string &file, const std::string &package,
+                         Selection *absl_nonnull chosen);
+  bool SelectProductTests(Selection *absl_nonnull chosen);
   bool SelectFile(const std::string &file,
                   const absl::btree_map<std::string, dcfs::AddedLines> &rows,
                   Selection *chosen);
@@ -661,8 +673,22 @@ class Gate {
   bool MeasureCoverage(const std::vector<std::string> &judged,
                        const std::vector<std::string> &tests,
                        std::string *report);
+  bool JudgeCoverage(const std::vector<std::string> &judged,
+                     const std::string &report, bool *absl_nonnull refused,
+                     std::string *absl_nonnull verdict);
+  bool MeasureOthers(const std::vector<std::string> &judged,
+                     const std::vector<std::string> &others,
+                     std::string *absl_nonnull report);
+  bool ProductUncovered(const std::vector<std::string> &judged,
+                        const std::string &report,
+                        bool *absl_nonnull uncovered);
+  bool SecondRound(const std::vector<std::string> &judged,
+                   const std::vector<std::string> &others,
+                   std::string *absl_nonnull report, bool *absl_nonnull refused,
+                   std::string *absl_nonnull verdict);
   bool CheckDiffCoverage(const std::vector<std::string> &judged,
-                         std::vector<std::string> tests);
+                         std::vector<std::string> tests,
+                         const std::vector<std::string> &others);
   bool UnchangedLines(absl::btree_map<std::string, dcfs::AddedLines> *files);
   bool DiffCoverage();
   bool DeferRange(std::string_view reasons);
@@ -1660,10 +1686,9 @@ absl::StatusOr<std::string> Gate::BazelOutput(
   return output;
 }
 
-// The changed C++ files of tools/ and bench/ that diff coverage may judge (the
-// header).
-// A git that fails to list them is no verdict: the range would read as
-// changing nothing.
+// The changed C++ files of dcfs/, tools/ and bench/ that diff coverage may
+// judge (the header). A git that fails to list them is no verdict: the range
+// would read as changing nothing.
 bool Gate::DiffCoverageFiles(std::vector<std::string> *files) {
   GitResult names =
       Git({"-c", "core.quotePath=false", "diff", "--name-only", "--no-renames",
@@ -1863,35 +1888,133 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &judged,
   return true;
 }
 
-// The check of CI's coverage job, over `judged` and the combined report of
-// their `tests`: its refusal refuses the range, its no verdict is the gate's.
-bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
-                             std::vector<std::string> tests) {
-  absl::c_sort(tests);
-  tests.erase(std::ranges::unique(tests).begin(), tests.end());
-  // The check is built at BASE like the other tools.
-  if (!BuildAtBase(kDiffCoverageTool)) return false;
-  std::string report;
-  if (tests.empty()) {
-    // Files in no package have no test, so no record: the check reads an
-    // empty report (a write that fails leaves it no report, which is no
-    // verdict).
-    report = absl::StrCat(scratch_, "/no_coverage.dat");
-    WriteFile(report, "", kFileMode).IgnoreError();
-  } else if (!MeasureCoverage(judged, tests, &report)) {
-    return false;
-  }
-  if (report.empty()) return true;
+// The check's own run over `judged` and the `report` of their tests, its
+// findings in `verdict`. False when it gives no verdict.
+bool Gate::JudgeCoverage(const std::vector<std::string> &judged,
+                         const std::string &report, bool *absl_nonnull refused,
+                         std::string *absl_nonnull verdict) {
   std::vector<std::string> args = {absl::StrCat("--base=", base_),
                                    absl::StrCat("--head=", tip_),
                                    absl::StrCat("--lcov=", report)};
   for (const std::string &file : judged) {
     args.push_back(absl::StrCat("--prefix=", file));
   }
-  bool refused = false;
-  if (!RunBuiltTool(kDiffCoverageTool, args, kSubjectsRefusal, &refused)) {
+  *refused = false;
+  return RunBuiltTool(kDiffCoverageTool, args, kSubjectsRefusal, refused,
+                      verdict);
+}
+
+// The second round of a range that changes dcfs/: measures `others`, the tests
+// outside dcfs/ that depend on its files, and puts what they and the `report`
+// of the first round (empty if there was none) cover into one report, which
+// takes the place of `report`: a line is covered if either round took it (the
+// check adds the counts of a file listed twice). `report` is empty when a test
+// that failed has refused the range. False once the gate ended.
+bool Gate::MeasureOthers(const std::vector<std::string> &judged,
+                         const std::vector<std::string> &others,
+                         std::string *absl_nonnull report) {
+  std::vector<std::string> run;
+  std::vector<std::string> dropped;
+  if (!CoverageRunSet(others, &run, &dropped)) return false;
+  Say(
+      absl::StrCat("history gate: diff coverage: dcfs's own tests leave a "
+                   "changed line uncovered: measuring the ",
+                   run.size(), " others CI's coverage run holds"));
+  if (run.empty()) return true;
+  std::string first;
+  if (!report->empty()) {
+    // The second run writes its report where the first one's is.
+    absl::StatusOr<std::string> text = ReadFile(*report);
+    if (!text.ok()) {
+      return Die(absl::StrCat(kCoverageNoVerdict, " (",
+                              text.status().ToString(), ")"));
+    }
+    first = *std::move(text);
+    // A second run that wrote no report must not leave the first to be read
+    // as its own.
+    syscalls::unlink(*report).IgnoreError();
+  }
+  size_t refusals = refusals_.size();
+  std::string second;
+  if (!MeasureCoverage(judged, run, &second)) return false;
+  if (refusals_.size() != refusals) report->clear();
+  if (second.empty()) return true;
+  absl::StatusOr<std::string> text = ReadFile(second);
+  std::string both = absl::StrCat(scratch_, "/coverage_rounds.dat");
+  absl::Status put = text.status();
+  put.Update(
+      WriteFile(both, absl::StrCat(first, text.value_or("")), kFileMode));
+  if (!put.ok()) {
+    return Die(absl::StrCat(kCoverageNoVerdict,
+                            " (the reports of the two rounds could not be put "
+                            "together: ",
+                            put.ToString(), ")"));
+  }
+  *report = both;
+  return true;
+}
+
+// Whether, of the changed lines that `report` leaves uncovered, one is in dcfs/
+// (`uncovered`). The second round covers no other: the tests of a tool are all
+// in the first. False when the check gives no verdict.
+bool Gate::ProductUncovered(const std::vector<std::string> &judged,
+                            const std::string &report,
+                            bool *absl_nonnull uncovered) {
+  std::vector<std::string> product;
+  absl::c_copy_if(judged, std::back_inserter(product), dcfs::IsProductFile);
+  *uncovered = true;
+  std::string verdict;
+  return product.size() == judged.size() ||
+         JudgeCoverage(product, report, uncovered, &verdict);
+}
+
+// The second round, and the verdict on both. False once the gate ended.
+bool Gate::SecondRound(const std::vector<std::string> &judged,
+                       const std::vector<std::string> &others,
+                       std::string *absl_nonnull report,
+                       bool *absl_nonnull refused,
+                       std::string *absl_nonnull verdict) {
+  *refused = false;
+  verdict->clear();
+  if (!MeasureOthers(judged, others, report)) return false;
+  return report->empty() || JudgeCoverage(judged, *report, refused, verdict);
+}
+
+// The check of CI's coverage job, over `judged` and the combined report of
+// their `tests`, and of `others` too if those leave a line of dcfs/ uncovered:
+// its refusal refuses the range, its no verdict is the gate's.
+bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
+                             std::vector<std::string> tests,
+                             const std::vector<std::string> &others) {
+  absl::c_sort(tests);
+  tests.erase(std::ranges::unique(tests).begin(), tests.end());
+  // The check is built at BASE like the other tools.
+  if (!BuildAtBase(kDiffCoverageTool)) return false;
+  std::string report;
+  if (tests.empty() && others.empty()) {
+    // Files in no package have no test, so no record: the check reads an
+    // empty report (a write that fails leaves it no report, which is no
+    // verdict).
+    report = absl::StrCat(scratch_, "/no_coverage.dat");
+    WriteFile(report, "", kFileMode).IgnoreError();
+  } else if (!tests.empty() && !MeasureCoverage(judged, tests, &report)) {
     return false;
   }
+  if (!refusals_.empty()) return true;  // A test failed under coverage.
+  bool refused = false;
+  std::string verdict;
+  if (!report.empty() && !JudgeCoverage(judged, report, &refused, &verdict)) {
+    return false;
+  }
+  bool again = report.empty();
+  if (refused && !others.empty() && !ProductUncovered(judged, report, &again)) {
+    return false;
+  }
+  if (!others.empty() && again &&
+      !SecondRound(judged, others, &report, &refused, &verdict)) {
+    return false;
+  }
+  absl::FPrintF(stderr, "%s", verdict);
   if (refused) {
     refusals_.push_back(
         absl::StrCat(kDiffCoverageTool, " refused ", base_, "..", tip_,
@@ -1937,6 +2060,29 @@ bool Gate::NarrowToCoverageRun(const std::string &file,
   return true;
 }
 
+// Puts `file`, of dcfs/ and in `package`, among the files whose tests are asked
+// for together, or, if no target names it, among those judged with none. False
+// once the gate ended.
+bool Gate::SelectProductFile(const std::string &file,
+                             const std::string &package,
+                             Selection *absl_nonnull chosen) {
+  absl::StatusOr<const absl::btree_set<std::string> *> known =
+      PackageTargets(package);
+  if (!known.ok()) {
+    if (SignalPending()) return Interrupted();
+    return Die(absl::StrCat(
+        file, ": its tests cannot be queried: ", known.status().ToString()));
+  }
+  std::string label = dcfs::SourceLabel(package, file);
+  if (!(*known)->contains(label)) {
+    chosen->unpackaged.push_back(file);
+    return true;
+  }
+  chosen->product.push_back(file);
+  chosen->product_labels.push_back(std::move(label));
+  return true;
+}
+
 // Sorts `file` into `chosen`: skipped, judged with its tests, or judged with
 // none (no package or target names it). False once the gate has ended: its
 // tests cannot be queried, or a signal came.
@@ -1960,6 +2106,9 @@ bool Gate::SelectFile(
     chosen->unpackaged.push_back(file);
     return true;
   }
+  if (dcfs::IsProductFile(file)) {
+    return SelectProductFile(file, *package, chosen);
+  }
   std::vector<std::string> own;
   absl::StatusOr<std::string> why = DiffCoverageSkip(file, *package, &own);
   if (!why.ok()) {
@@ -1981,6 +2130,39 @@ bool Gate::SelectFile(
   }
   chosen->judged.push_back(file);
   chosen->tests.insert(chosen->tests.end(), own.begin(), own.end());
+  return true;
+}
+
+// The tests of the changed files of dcfs/, in the two rounds of RoundsOf:
+// nearly every guest test depends on each of the files, so one query asks for
+// all of them. The first round is narrowed to CI's coverage run here, the
+// second only once it is needed (MeasureOthers). False once the gate ended.
+bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
+  if (chosen->product.empty()) return true;
+  absl::StatusOr<std::string> found = BazelOutput(
+      {"query", "--output=label",
+       absl::StrCat("kind('.*_test rule', rdeps(//..., set(",
+                    absl::StrJoin(chosen->product_labels, " "), ")))")});
+  if (!found.ok()) {
+    if (SignalPending()) return Interrupted();
+    return Die(
+        absl::StrCat("the tests of the changed files of dcfs/ cannot be "
+                     "queried: ",
+                     found.status().ToString()));
+  }
+  dcfs::CoverageRounds rounds = dcfs::RoundsOf(NonBlankLines(*found));
+  std::vector<std::string> own;
+  std::vector<std::string> dropped;
+  if (!rounds.own.empty() && !CoverageRunSet(rounds.own, &own, &dropped)) {
+    return false;
+  }
+  Say(absl::StrCat(
+      "history gate: diff coverage: dcfs's own tests: ", own.size(),
+      " in CI's coverage run, ", dropped.size(), " not"));
+  chosen->judged.insert(chosen->judged.end(), chosen->product.begin(),
+                        chosen->product.end());
+  chosen->tests.insert(chosen->tests.end(), own.begin(), own.end());
+  chosen->others = std::move(rounds.others);
   return true;
 }
 
@@ -2009,6 +2191,7 @@ bool Gate::DiffCoverage() {
   for (const std::string &file : files) {
     if (!SelectFile(file, rows, &chosen)) return false;
   }
+  if (!SelectProductTests(&chosen)) return false;
   std::vector<std::string> &judged = chosen.judged;
   std::vector<std::string> &skipped = chosen.skipped;
   std::vector<std::string> &unpackaged = chosen.unpackaged;
@@ -2029,8 +2212,8 @@ bool Gate::DiffCoverage() {
   Say(absl::StrCat("history gate: diff coverage: ",
                    absl::StrJoin(parts, "; ")));
   judged.insert(judged.end(), unpackaged.begin(), unpackaged.end());
-  bool done =
-      judged.empty() || CheckDiffCoverage(judged, std::move(chosen.tests));
+  bool done = judged.empty() ||
+              CheckDiffCoverage(judged, std::move(chosen.tests), chosen.others);
   StageTime("diff coverage", Monotonic() - started);
   return done;
 }

@@ -46,6 +46,20 @@ std::vector<std::string> DeferredRefusals(
 // source or header under bench/ (F4042).
 bool IsDiffCoverageFile(std::string_view path);
 
+// Whether `path` is of dcfs/, whose changed lines diff coverage judges in two
+// rounds (RoundsOf).
+bool IsProductFile(std::string_view path);
+
+// The tests that depend on files of dcfs/, in the order diff coverage measures
+// them: dcfs's own, and the others (nearly every guest test runs the daemon),
+// which run only if the first leave a changed line uncovered. What the first
+// cover, all of them together do, so a pass of the first is a pass.
+struct CoverageRounds {
+  std::vector<std::string> own;
+  std::vector<std::string> others;
+};
+CoverageRounds RoundsOf(const std::vector<std::string> &tests);
+
 // Of `tests`, the tests that depend on `file`, those that can cover it. For a
 // file of bench/: the tests outside //test/qemu (host tests) and the guest
 // tests named bench_*, since dcfs_bench is carried in the initramfs of every

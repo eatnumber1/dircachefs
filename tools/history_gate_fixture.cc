@@ -27,11 +27,13 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the names are defined here.
 #include <signal.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -41,12 +43,15 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/files.h"
 #include "tools/environment.h"
 
 namespace {
@@ -106,11 +111,25 @@ int DiffCoverageCheck(const Environment &environment,
   Append(Get(environment, "TREE_LOG") + ".diffenv",
          Get(environment, "FAKE_TARGET_ENV"))
       .IgnoreError();
-  int code = 0;
-  if (!absl::SimpleAtoi(Get(environment, "DIFF_COVERAGE_EXIT", "0"), &code) ||
-      code == 0) {
-    return 0;
+  // The report it is given, after the ones before it.
+  for (const std::string &arg : argv) {
+    std::string_view path = arg;
+    if (!absl::ConsumePrefix(&path, "--lcov=")) continue;
+    absl::StatusOr<std::string> report = dcfs::ReadFileToString(path);
+    Append(Get(environment, "TREE_LOG") + ".lcov",
+           absl::StrCat(report.value_or("no report\n"), "--\n"))
+        .IgnoreError();
   }
+  // "1,0": the exits of the first run and of the ones after it.
+  std::vector<std::string> exits =
+      absl::StrSplit(Get(environment, "DIFF_COVERAGE_EXIT", "0"), ',');
+  absl::StatusOr<std::string> runs =
+      dcfs::ReadFileToString(Get(environment, "TREE_LOG") + ".diffcov");
+  size_t run = static_cast<size_t>(absl::c_count(runs.value_or(""), '\n'));
+  // One digit each.
+  int code =
+      exits[std::min(std::max<size_t>(run, 1), exits.size()) - 1][0] - '0';
+  if (code == 0) return 0;
   absl::FPrintF(stdout, "tools/widget.cc:3: branch 0.1 was never taken\n");
   return code;
 }

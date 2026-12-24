@@ -131,9 +131,13 @@ std::vector<std::string> DeferredRefusals(
   return {};
 }
 
+bool IsProductFile(std::string_view path) {
+  return absl::StartsWith(path, "dcfs/");
+}
+
 bool IsDiffCoverageFile(std::string_view path) {
   bool cpp = absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h");
-  if (absl::StartsWith(path, "bench/")) return cpp;
+  if (absl::StartsWith(path, "bench/") || IsProductFile(path)) return cpp;
   if (!absl::StartsWith(path, "tools/") ||
       absl::StartsWith(path, "tools/agents/") ||
       absl::StartsWith(path, "tools/kernel_bugs/")) {
@@ -155,6 +159,16 @@ std::vector<std::string> TestsThatCover(std::string_view file,
     }
   }
   return kept;
+}
+
+CoverageRounds RoundsOf(const std::vector<std::string> &tests) {
+  CoverageRounds rounds;
+  for (const std::string &test : tests) {
+    bool own =
+        absl::StartsWith(test, "//dcfs:") || absl::StartsWith(test, "//dcfs/");
+    (own ? rounds.own : rounds.others).push_back(test);
+  }
+  return rounds;
 }
 
 std::vector<std::string> FirstErrors(std::string_view output, size_t limit) {

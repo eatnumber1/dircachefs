@@ -2497,6 +2497,195 @@ TEST_F(DiffCoverageTest, AGuestTestAmongTheDependentsIsRunWithTheRest) {
 
 // Under `bazel coverage` a test that is incompatible with a coverage build
 // (HOST_ONLY_COMPATIBLE) is skipped, in CI as here: it makes no hit.
+// The changed files of dcfs/ (docs/coverage.md, "Diff coverage"): their tests
+// are asked for in one query, dcfs's own run first, and the others only if
+// those leave a changed line uncovered.
+class ProductCoverageTest : public DiffCoverageTest {
+ protected:
+  void SetUp() override {
+    DiffCoverageTest::SetUp();
+    Put("dcfs/BUILD.bazel", "");
+    Put("dcfs/a.cc", "int A() { return 1; }\n");
+    Put("dcfs/b.h", "int B();\n");
+    Change("two files of the product", [] {});
+    ForgetLogs();
+    Remove({absl::StrCat(log_, ".diffcov"), absl::StrCat(log_, ".rdeps"),
+            absl::StrCat(log_, ".coverage"), absl::StrCat(log_, ".lcov"),
+            absl::StrCat(log_, ".outputs")});
+  }
+
+  static Vars Tests(const Vars &extra = {}) {
+    Vars vars = {{"FAKE_RDEPS",
+                  "//dcfs:a.cc=//dcfs:a_test,//test/qemu:a_e2e "
+                  "//dcfs:b.h=//dcfs:b_test,//test/qemu:a_e2e"},
+                 {"FAKE_COVERAGE_REPORT", "1"}};
+    for (const auto &entry : extra) vars.push_back(entry);
+    return vars;
+  }
+};
+
+TEST_F(ProductCoverageTest, WhatItsOwnTestsCoverRunsNoOther) {
+  Result run = Passes(Tests());
+  EXPECT_THAT(run.out, HasSubstr("judged dcfs/a.cc, dcfs/b.h"));
+  EXPECT_EQ(Count(Log(".rdeps"), "\n"), 1u) << Log(".rdeps");
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u) << Log(".coverage");
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //dcfs:a_test //dcfs:b_test\n"));
+  EXPECT_THAT(Log(".diffcov"),
+              HasSubstr("--prefix=dcfs/a.cc --prefix=dcfs/b.h"));
+  EXPECT_THAT(run.out, Not(HasSubstr("measuring the")));
+}
+
+TEST_F(ProductCoverageTest, WhatTheyLeaveIsJudgedOnBothRoundsReports) {
+  Result run = Passes(Tests({{"DIFF_COVERAGE_EXIT", "1,0"}}));
+  EXPECT_THAT(run.out, HasSubstr("dcfs's own tests leave a changed line "
+                                 "uncovered: measuring the 1 others"));
+  EXPECT_THAT(run.out, Not(HasSubstr("was never taken")))
+      << "the first round's findings are no verdict";
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //test/qemu:a_e2e\n"));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 2u);
+  EXPECT_EQ(Log(".lcov"), "SF:run-1\n--\nSF:run-1\nSF:run-2\n--\n");
+}
+
+TEST_F(ProductCoverageTest, WhatNeitherRoundCoversRefusesTheRangeOnce) {
+  Result run = Refuses("branch 0.1 was never taken",
+                       Tests({{"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_EQ(Count(run.out, "was never taken"), 1u) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("diff_coverage/check refused"));
+  EXPECT_EQ(Log(), "") << "AFTER ran after diff coverage refused";
+}
+
+// The others cover lines of dcfs/ alone (a tool's own tests are all in the
+// first round), so an uncovered line of a tool does not start them.
+TEST_F(ProductCoverageTest, AnUncoveredLineOfAToolAloneRunsNoOther) {
+  ChangeWidget();
+  Vars tests = Tests({{"DIFF_COVERAGE_EXIT", "1,0"}});
+  tests[0].second += " //tools:widget.cc=//tools:widget_test";
+  Result run = Refuses("branch 0.1 was never taken", tests);
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc, dcfs/a.cc"));
+  EXPECT_EQ(Count(run.out, "was never taken"), 1u) << run.out;
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u) << Log(".coverage");
+  EXPECT_THAT(Log(".diffcov"), HasSubstr("_coverage_report.dat "
+                                         "--prefix=dcfs/a.cc "
+                                         "--prefix=dcfs/b.h\n"));
+}
+
+TEST_F(ProductCoverageTest, AnUncoveredLineOfBothRunsTheOthers) {
+  ChangeWidget();
+  Vars tests = Tests({{"DIFF_COVERAGE_EXIT", "1"}});
+  tests[0].second += " //tools:widget.cc=//tools:widget_test";
+  Result run = Refuses("branch 0.1 was never taken", tests);
+  EXPECT_EQ(Count(run.out, "was never taken"), 1u) << run.out;
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 2u) << Log(".coverage");
+}
+
+TEST_F(ProductCoverageTest, NoAnswerWhoseTheUncoveredLinesAreIsNoVerdict) {
+  ChangeWidget();
+  Vars tests = Tests({{"DIFF_COVERAGE_EXIT", "1,2"}});
+  tests[0].second += " //tools:widget.cc=//tools:widget_test";
+  Expect(2, "gave no verdict (exit 2)", {base_, "HEAD"}, tests);
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u) << Log(".coverage");
+}
+
+TEST_F(ProductCoverageTest, WithNoOtherTestTheFirstRoundIsTheVerdict) {
+  Refuses("branch 0.1 was never taken",
+          {{"FAKE_RDEPS", "//dcfs:a.cc=//dcfs:a_test"},
+           {"FAKE_COVERAGE_REPORT", "1"},
+           {"DIFF_COVERAGE_EXIT", "1"}});
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u);
+}
+
+TEST_F(ProductCoverageTest, OthersThatCiDoesNotRunAreNotMeasured) {
+  Result run = Refuses("branch 0.1 was never taken",
+                       Tests({{"DIFF_COVERAGE_EXIT", "1"},
+                              {"FAKE_COVERAGE_DROPPED", "//test/qemu:a_e2e"}}));
+  EXPECT_THAT(run.out, HasSubstr("measuring the 0 others"));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u);
+}
+
+TEST_F(ProductCoverageTest, AFileThatOnlyOtherTestsReachIsJudgedOnThem) {
+  Passes({{"FAKE_RDEPS", "//dcfs:a.cc=//test/qemu:a_e2e"},
+          {"FAKE_COVERAGE_REPORT", "1"}});
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //test/qemu:a_e2e\n"));
+  EXPECT_EQ(Log(".lcov"), "SF:run-1\n--\n");
+}
+
+TEST_F(ProductCoverageTest, AFileNoTestDependsOnIsJudgedWithNone) {
+  Refuses("branch 0.1 was never taken", {{"DIFF_COVERAGE_EXIT", "1"}});
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+TEST_F(ProductCoverageTest, ATestThatFailsInEitherRoundRefusesTheRange) {
+  Refuses("fail under coverage", Tests({{"FAKE_COVERAGE_STATUS", "3"}}));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u);
+  Remove({absl::StrCat(log_, ".coverage"), absl::StrCat(log_, ".diffcov")});
+  Refuses("fail under coverage", Tests({{"DIFF_COVERAGE_EXIT", "1"},
+                                        {"FAKE_COVERAGE_STATUS_2", "3"}}));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 2u);
+}
+
+TEST_F(ProductCoverageTest, AnyOtherFailureOfEitherRoundIsNoVerdict) {
+  Expect(
+      2, "diff coverage", {base_, "HEAD"},
+      Tests({{"DIFF_COVERAGE_EXIT", "1"}, {"FAKE_COVERAGE_STATUS_2", "36"}}));
+  Remove({absl::StrCat(log_, ".coverage"), absl::StrCat(log_, ".diffcov")});
+  // The second round leaves no test: what the first says stands.
+  Refuses(
+      "branch 0.1 was never taken",
+      Tests({{"DIFF_COVERAGE_EXIT", "1"}, {"FAKE_COVERAGE_STATUS_2", "4"}}));
+}
+
+TEST_F(ProductCoverageTest, AReportThatCannotBeReadIsNoVerdict) {
+  // The first round's, and then the second's: what the first left behind is
+  // not taken for it.
+  Vars tests = Tests({{"DIFF_COVERAGE_EXIT", "1"}});
+  tests[1] = {"FAKE_COVERAGE_REPORT", ""};
+  Expect(2, "the coverage run gave no verdict", {base_, "HEAD"}, tests);
+  Remove({absl::StrCat(log_, ".coverage"), absl::StrCat(log_, ".diffcov")});
+  tests[1] = {"FAKE_COVERAGE_REPORT", "once"};
+  Expect(2, "the reports of the two rounds could not be put together",
+         {base_, "HEAD"}, tests);
+}
+
+TEST_F(ProductCoverageTest, TheChecksExitTwoOnBothRoundsIsNoVerdict) {
+  Expect(2, "gave no verdict (exit 2)", {base_, "HEAD"},
+         Tests({{"DIFF_COVERAGE_EXIT", "1,2"}}));
+}
+
+TEST_F(ProductCoverageTest, TestsThatCannotBeAskedForAreNoVerdict) {
+  Expect(2, "the tests of the changed files of dcfs/ cannot be queried",
+         {base_, "HEAD"}, Tests({{"FAKE_QUERY_STATUS", "7"}}));
+  Expect(2, "dcfs/a.cc: its tests cannot be queried", {base_, "HEAD"},
+         Tests({{"FAKE_TARGETS_STATUS", "7"}}));
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+TEST_F(ProductCoverageTest, ARunSetThatCannotBeListedIsNoVerdict) {
+  Vars listing = {{"FAKE_LISTING_STATUS", "1"},
+                  {"FAKE_LISTING_OUT", "ERROR: cannot analyse"}};
+  Expect(2, "history gate:", {base_, "HEAD"}, Tests(listing));
+  // The second round's.
+  listing.emplace_back("FAKE_RDEPS", "//dcfs:a.cc=//test/qemu:a_e2e");
+  Expect(2, "history gate:", {base_, "HEAD"}, listing);
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+TEST_F(ProductCoverageTest, ASigtermWhileTheTestsAreAskedForEndsTheGate) {
+  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
+                   Tests({{"FAKE_QUERY_HANG", "1"}}));
+}
+
+TEST_F(ProductCoverageTest, ASigtermWhileTheTargetsAreListedEndsTheGate) {
+  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
+                   Tests({{"FAKE_TARGETS_HANG", "1"}}));
+}
+
+TEST_F(ProductCoverageTest, AFileNoTargetNamesIsJudgedWithNoTests) {
+  Result run = Passes(Tests({{"FAKE_UNDECLARED", "//dcfs:b.h"}}));
+  EXPECT_THAT(run.out, HasSubstr("judged with no tests (no Bazel package or "
+                                 "target names it) dcfs/b.h"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //dcfs:a_test\n"));
+}
+
 TEST_F(DiffCoverageTest, ATestThatCoverageSkipsIsNotMeasured) {
   ChangeWidget();
   Result run = Passes(Dependents(
@@ -2590,11 +2779,11 @@ TEST_F(DiffCoverageTest, TheListingOfTheCoverageRunIsJudgedLikeTheAnalysis) {
       Dependents("//tools:widget_test", {{"FAKE_LISTING_HANG", "1"}}));
 }
 
-TEST_F(DiffCoverageTest, ARangeWithNoCppChangeUnderToolsPaysNothing) {
+TEST_F(DiffCoverageTest, ARangeWithNoCppChangeItJudgesPaysNothing) {
   Change("not what is judged", [&] {
     Put("tools/helper.py", "def helper(): pass\n");
     Put("tools/agents/frozen.cc", "int Frozen() { return 1; }\n");
-    Put("dcfs/widget.cc", "int Widget() { return 1; }\n");
+    Put("dcfs/widget.sql", "SELECT 1;\n");
     Replace("lib.py", "return 1", "return 2");
   });
   ForgetLogs();

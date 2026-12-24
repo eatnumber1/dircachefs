@@ -822,7 +822,27 @@ TEST(IsDiffCoverageFile, IsASourceOrHeaderOfToolsIncludingTheGuestHelpers) {
   EXPECT_FALSE(IsDiffCoverageFile(
       "tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c"));
   EXPECT_FALSE(IsDiffCoverageFile("tools/testutil.sh"));
-  EXPECT_FALSE(IsDiffCoverageFile("dcfs/main.cc"));
+}
+
+// dcfs's own files are judged as CI judges them, in two rounds of tests.
+TEST(IsDiffCoverageFile, IsASourceOrHeaderOfDcfs) {
+  EXPECT_TRUE(IsDiffCoverageFile("dcfs/main.cc"));
+  EXPECT_TRUE(IsDiffCoverageFile("dcfs/testonly/files.h"));
+  EXPECT_FALSE(IsDiffCoverageFile("dcfs/schema.sql"));
+  EXPECT_FALSE(IsDiffCoverageFile("dcfsx/main.cc"));
+  EXPECT_TRUE(IsProductFile("dcfs/main.cc"));
+  EXPECT_FALSE(IsProductFile("tools/dcfs/main.cc"));
+}
+
+TEST(RoundsOf, DcfssOwnTestsComeFirstAndTheOthersSecond) {
+  CoverageRounds rounds = RoundsOf(
+      {"//dcfs:status_test", "//test/qemu:boot_test",
+       "//dcfs/testonly:files_test", "//dcfsx:a_test", "//tools:b_test"});
+  EXPECT_THAT(rounds.own, ::testing::ElementsAre("//dcfs:status_test",
+                                                 "//dcfs/testonly:files_test"));
+  EXPECT_THAT(rounds.others,
+              ::testing::ElementsAre("//test/qemu:boot_test", "//dcfsx:a_test",
+                                     "//tools:b_test"));
 }
 
 // The benchmarks' own code is judged too (F4042): the tests that run it are

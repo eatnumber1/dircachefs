@@ -93,24 +93,32 @@ writes, so a line that only a large test reaches counts as uncovered: list it
 below, or cover it in a small or medium test. The commands, inputs and cost
 are in `docs/testing.md` ("Coverage") and `docs/plan/process.md` (4a).
 
-The history gate runs this check early, so that an untaken branch in a
-`tools/` change is refused before it reaches main
-(`tools/history_gate_main.cc`). For each `.cc` and `.h` file of `tools/` the
-range changes (not `tools/agents/`), and each `.cc` and `.h` file of `bench/`,
-it takes the tests CI's coverage job would run for it: the tests that depend on
-it, small and medium (`--config=presubmit`), not tagged manual and not
-incompatible with a coverage build, guest (QEMU) tests included. For a file of
-`bench/` those are the host tests and the guest tests named `bench_*` only:
-`dcfs_bench` is carried in the initramfs of every guest test, which makes about
-760 of them depend on it, and the others run at most its helper subcommands
-(`mktree`, `dm-delay`), which the host tests and `bench.sh` cover (F4042). A
-line of a helper that is refused here needs a host test. The gate runs
-`bazel coverage` of their union with the flags of
-`.github/ci/coverage.sh`, then this check, BASE's version, over those files
-alone: the same tests, tiers and check as CI's. A file none of whose tests CI
-would run (no test, or only `HOST_ONLY_COMPATIBLE` ones) has no record there
-either, and the gate leaves it to CI with a line saying why. Its refusal
-refuses the range, with the check's own message; its "no verdict" is the
+The history gate runs this check early, so that an untaken branch is refused
+before it reaches main (`tools/history_gate_main.cc`). For the `.cc` and `.h`
+files of `dcfs/` it measures in two rounds. Nearly every guest test runs the
+daemon, so about a thousand tests depend on each of these files; the first round
+is dcfs's own (`//dcfs:` and `//dcfs/...`), and only if they leave a changed
+line of `dcfs/` uncovered does the second run the others that CI's coverage job
+would. The verdict is then on both reports together, so a line that only an
+end-to-end test takes is covered, as in CI. What the first round covers CI
+covers: of 24,696 lines and branches on 2026-12-23 there was no exception, and 5
+of the last 20 landings that changed `dcfs/` had a line for the second round.
+
+For each `.cc` and `.h` file of `tools/` the range changes (not
+`tools/agents/`), and each `.cc` and `.h` file of `bench/`, it takes the tests
+CI's coverage job would run for it: the tests that depend on it, small and
+medium (`--config=presubmit`), not tagged manual and not incompatible with a
+coverage build, guest (QEMU) tests included. For a file of `bench/` those are
+the host tests and the guest tests named `bench_*` only: `dcfs_bench` is carried
+in the initramfs of every guest test, which makes about 760 of them depend on
+it, and the others run at most its helper subcommands (`mktree`, `dm-delay`),
+which the host tests and `bench.sh` cover (F4042). A line of a helper that is
+refused here needs a host test. The gate runs `bazel coverage` of their union
+with the flags of `.github/ci/coverage.sh`, then this check, BASE's version,
+over those files alone: the same tests, tiers and check as CI's. A file none of
+whose tests CI would run (no test, or only `HOST_ONLY_COMPATIBLE` ones) has no
+record there either, and the gate leaves it to CI with a line saying why. Its
+refusal refuses the range, with the check's own message; its "no verdict" is the
 gate's. A range that changes no such file pays nothing.
 
 A change that only drops the qualifier of a namespace the range retires
