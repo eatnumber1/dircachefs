@@ -1285,8 +1285,13 @@ def qemu_test_matrix(
     for suffix, fstype, journal, fs_tags in fs_variants(name, fstypes):
         # The mkfs options (a fourth element) are ext4's: the other variants
         # drop them. A landing's ext4 of a general family has no journal.
+        # "nfs" is ext4 on the disk, exported by the guest's own knfsd and
+        # mounted back over loopback by guest/nfs_backing_main.cc as the
+        # backing (NFS 4.2, the version is part of the value). Its targets are
+        # manual (nightly) and run in the Debian guest the NFS tests use.
+        nfs = fstype == "nfs"
         first = (disks[0][0], fstype, disks[0][2])
-        if fstype == "ext4":
+        if fstype == "ext4" or nfs:
             first = tuple(disks[0])
             if not journal:
                 first = with_mkfs_options(first, NO_JOURNAL_MKFS)
@@ -1298,15 +1303,15 @@ def qemu_test_matrix(
             guest_script = guest_script,
             disks = varied_disks,
             size = size if suffix == fstypes[0] else other_size,
-            rootfs = rootfs,
-            mem = mem,
+            rootfs = "//third_party/debian:rootfs" if nfs and not rootfs else rootfs,
+            mem = max(mem or 0, 320) if nfs else mem,
             asan_mem = asan_mem,
-            modules = modules,
+            modules = list(modules) + ["nfsd", "nfsv4"] if nfs else modules,
             plain_dcfs = plain_dcfs,
             power_cut = power_cut,
-            cmdline = cmdline,
+            cmdline = (cmdline + " " if cmdline else "") + "dcfs_backing=nfs42" if nfs else cmdline,
             checked_dcfs = checked_dcfs,
-            tags = tags + fs_tags + tags_by_fstype.get(fstype, []),
+            tags = tags + fs_tags + tags_by_fstype.get(fstype, []) + (["manual", "nfs"] if nfs else []),
             cpus = cpus,
             needs = needs,
             ram_disks = ram_disks,

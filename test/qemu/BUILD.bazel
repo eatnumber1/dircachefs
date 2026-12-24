@@ -189,6 +189,7 @@ GUEST_BIN = {
     "memory_verdicts": ":memory_verdicts",
     "sibylfs_report": ":sibylfs_report",
     "drop_caches": ":drop_caches",
+    "nfs_backing": ":nfs_backing",
     "dcfs_bench": "//bench:dcfs_bench",
     "fsstress": "@xfstests//:fsstress",
     "fsx": "@xfstests//:fsx",
@@ -263,6 +264,7 @@ stripped(
         "//test/env:fstools_root",
         "//test/env:flock_root",  # busybox has no flock: usr/bin/flock
         ":guest_bin/drop_caches",  # guest/lib.sh's drop_caches
+        ":guest_bin/nfs_backing",  # guest/init: mount in an NFS-backed guest
         "//third_party/sibylfs:fs_test_check",  # step 12.18b
         "//third_party/sibylfs:fs_test_posix",
         "//third_party/sibylfs:test_suite",
@@ -1636,6 +1638,37 @@ cc_test(
     deps = [
         ":flush_devices_lib",
         "@googletest//:gtest_main",
+    ],
+)
+
+# /usr/sbin/mount of a guest booted with dcfs_backing=nfs42: it mounts the
+# test's disk as an NFS export of the guest's own knfsd (guest/nfs_backing_main.cc).
+cc_binary(
+    name = "nfs_backing",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = ["guest/nfs_backing_main.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        ":msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkopts = ["-Wl,--strip-all"],
+    deps = [
+        ":guest",
+        ":nfs_server",
+        "//bedrock:ret_check",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 
@@ -6078,6 +6111,7 @@ qemu_test_matrix(
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/credentials.sh",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     size = "small",
     other_size = "medium",
 )
@@ -7551,6 +7585,7 @@ qemu_test_matrix(
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/names.sh",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",

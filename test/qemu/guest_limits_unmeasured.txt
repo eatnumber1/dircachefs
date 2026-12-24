@@ -17,6 +17,7 @@
 //test/qemu:bench_full_test
 //test/qemu:bench_readdir_test
 //test/qemu:bench_write_test
+//test/qemu:credentials_test_nfs
 //test/qemu:expected_skips_fixture_cc_test
 //test/qemu:forget_harness_row_by_row_test
 //test/qemu:forget_harness_test
@@ -33,6 +34,7 @@
 //test/qemu:kernel_facts_reclaim_test_latest
 //test/qemu:memory_selection_test_unit_fixture_test
 //test/qemu:mount_dcfs_systemd_test
+//test/qemu:names_test_nfs
 //test/qemu:noisy_kernel_test
 //test/qemu:pjdfstest_rest2_native_test_btrfs
 //test/qemu:pjdfstest_rest2_native_test_ext4
