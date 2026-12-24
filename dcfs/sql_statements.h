@@ -644,12 +644,10 @@ inline constexpr std::string_view kSqlDirtySince =
 inline constexpr std::string_view kSqlClearSynced =
     "DELETE FROM dirty WHERE inode = ? AND needs < 3";
 
-// RecountDirty: the oldest row that a sync point can clear, a mutation's and
-// an access time's (0: none).
+// RecountDirty: the oldest rows of a reason that an fsync may clear.
 inline constexpr std::string_view kSqlOldestDirty =
-    "SELECT COALESCE(MIN(seq) FILTER (WHERE reason = 'mutation'), 0), "
-    "COALESCE(MIN(seq) FILTER (WHERE reason = 'atime'), 0) "
-    "FROM dirty WHERE needs < 3";
+    "SELECT inode, seq FROM dirty WHERE reason = ? AND needs < 3 "
+    "ORDER BY seq LIMIT ?";
 
 inline constexpr std::string_view kSqlRecoverResetDirectories =
     "UPDATE directories SET children_complete = 0, "

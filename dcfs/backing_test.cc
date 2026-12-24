@@ -928,7 +928,7 @@ TEST_F(BackingTest, SyncBackingClearsTheDirtySetExceptOpenWriters) {
   ctx_.open_for_write = &open_for_write;
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::ElementsAre(hl1)));
-  EXPECT_TRUE(ctx_.dirty.any);
+  EXPECT_FALSE(ctx_.dirty.any) << "none a point could clear";
   EXPECT_TRUE(ctx_.dirty.durable.empty());
 
   open_for_write.clear();

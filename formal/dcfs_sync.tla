@@ -255,13 +255,13 @@ CoversF(r, done) ==
 \* changes nothing). A row of F no step covers ("keep" on arm A; on arm C
 \* a row with a write in it and no flushoncommit) waits for a client's
 \* sync: a point run for it alone would clear nothing. Nor would one for F's
-\* row while it is kept for a dead connection (`dheld`: SyncKeepsWriting
-\* keeps it), so it drives none, or the disk would be woken every expiry
-\* for as long as the connection lives (row F3020); once that has gone
-\* (DeadGone) it does. What the dead mount wrote meanwhile the kernel
-\* writes back by itself.
-\* Models: dcfs/sync_point.cc Kept
-DrivesWhileKeptCode == ~fm.dheld
+\* row while it is kept, F open for writing or for a dead connection
+\* (SyncKeepsWriting), so it drives none, or the disk would be woken every
+\* expiry for as long as that lasts (rows F3020, F3061); once it ends (the
+\* last writable release, DeadGone) it does. What is written meanwhile the
+\* kernel writes back by itself.
+\* Models: dcfs/metadata_cache.cc IsKept
+DrivesWhileKeptCode == ~(fm.writers > 0 \/ fm.dheld)
 DrivesWhileKept == DrivesWhileKeptCode
 HasWork(steps) ==
     \/ dbCur.dirty \/ dbCur.edirty \/ dbCur.fDirty = "no"

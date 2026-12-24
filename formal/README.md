@@ -473,15 +473,15 @@ on the detail:
   does for its access time; `WrittenUnknown` and `WrittenKindExact`
   check it. A start may see an earlier run's connection alive with no
   holder left (`stale`, Restart): it then only keeps F until its first
-  look, which every invariant allows. `MC_atime_mapping.cfg` (864,884
+  look, which every invariant allows. `MC_atime_mapping.cfg` (857,208
   distinct states, 58 s) and `MC_atime_mapping_cap.cfg`, with the
-  capability and F's name read (814,540, 47 s),
-  `MC_atime_mapping_cap_reader.cfg`, with read-only opens (607,330,
+  capability and F's name read (719,030, 47 s),
+  `MC_atime_mapping_cap_reader.cfg`, with read-only opens (605,062,
   40 s), `MC_atime_mapping_cap_sync.cfg`, with a sync point in flight while
-  a request fills (96,779, 3 s),
+  a request fills (88,194, 3 s),
   `MC_atime_mapping_cap_two_opens.cfg`, with two opens at once (96,992,
   3 s), and `MC_atime_mapping_cap_sync_two_opens.cfg`, with both
-  (8,019,775, 5 min 33 s; a manual test), on remote,
+  (8,012,083, 5 min 33 s; a manual test), on remote,
   2026-12-23. ReleaseCap is a set of records, of which leaving the
   record as it was is always one: the code's read may fail (ERANGE), and
   it reads nothing once the set is recorded whole (a capability found
@@ -519,7 +519,7 @@ on the detail:
   checks it; `known_bugs/sync_unseen_store_no_bit` and
   `sync_dead_open_no_bit`). No row has to be kept for it: F's written
   hold stands for a row a point has cleared (`WrittenHeld`). Two
-  crashes: `MC_atime_mapping_crashes2.cfg`, 1,499,340 distinct states,
+  crashes: `MC_atime_mapping_crashes2.cfg`, 1,486,924 distinct states,
   171 s. Without "fmap" the states are as before F3014 but for those of a
   sync point that ran for a kept row alone (F3020).
   `MC_cap_dead.cfg` checks every invariant with dead opens, a
@@ -1336,7 +1336,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_sync_ext4_a_aged.cfg`, `MC_sync_xfs_a_aged.cfg`, `MC_sync_btrfs_c_aged.cfg` | `sync_ext4_a_aged_test` and the others by name (medium) | step 25.28f: `WrittenFileSync` `"aged"` with the kernel's writeback clock (`WritebackClock`), its test the clock's (`AgedByClock`), F's row a write (arm C without flushoncommit), every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, F's writes, sync points, the client's FSYNC of F; no create of D's (with it and 2 slots, 328,615 states under btrfs in 5 min 09 s on one worker, load 18, 2026-11-16: the `aged_free` ones have it with 1 slot); every safety invariant and property, `CleanNotBehind`, `ClearedMeansSynced`, `SyncPointEmpties` and `PeriodicPointHasWork` | 21,454, 21,454, 32,026 | 25 s, 27 s, 32 s (twenty-six at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged_free.cfg`, `MC_sync_xfs_a_aged_free.cfg`, `MC_sync_btrfs_c_aged_free.cfg` | `sync_ext4_a_aged_free_test` and the others by name (medium) | `"aged"` with its test free (`FsyncChoices`: each periodic point may fsync F or keep its row, whatever the clock says), every fset a write (arm C without flushoncommit), every backing step able to fail; 1 name, 1 slot, 2 mutations, 1 crash, D's create (its row drives points that keep F's row), F's writes, sync points, the client's FSYNC of F; every safety invariant and property, `CleanNotBehind`, `ClearedMeansSynced`, `WrittenBitSound` and `PeriodicPointHasWork` (with `SyncPointEmpties` added, ext4's is violated at 1,926 states: the choice bites) | 9,650, 8,366, 9,411 | 11 s, 7 s, 10 s (fifteen at once, 2026-11-16) |
 | `MC_sync_ext4_each.cfg`, `MC_sync_xfs_each.cfg`, `MC_sync_ext4_each_born.cfg`, `MC_sync_ext4_each_mapping.cfg` | `sync_ext4_each_test` and the others by name | row F3061: arm `"each"` in the bounds of `MC_sync_ext4_a_fsync.cfg`, `MC_sync_xfs_a_fsync.cfg`, `MC_sync_ext4_a_fsync_born.cfg` and `MC_sync_ext4_a_mapping.cfg`; every safety invariant and property of theirs but `SyncPointEmpties` (a point empties one object's row) | 127,410, 113,966, 1,412,654, 1,047,569 | 9 s, 8 s, 99 s, 30 s (on remote, 2026-12-23) |
-| `MC_sync_ext4_a_mapping.cfg`, `MC_sync_xfs_a_mapping.cfg`, `MC_sync_btrfs_c_mapping.cfg` | `sync_ext4_a_mapping_test` and the others by name (large) | row F3025: `"aged"` with its test free, so that a point may fsync F or keep its row, with writable mappings of F and a dead mount's writers and mappings ("fmap"); 1 name, 1 slot, 2 mutations, 1 crash, D's create, opens for writing, writes and setattrs of F, sync points, the client's FSYNC of F, every backing step able to fail; every safety invariant and property of `MC_sync_*_aged_free.cfg` and `MC_atime_mapping.cfg`, and `UnseenStoreBit` | 1,402,568, 1,255,697, 1,325,260 | 33 s, 40 s, 34 s (16 workers, on remote, 2026-12-23) |
+| `MC_sync_ext4_a_mapping.cfg`, `MC_sync_xfs_a_mapping.cfg`, `MC_sync_btrfs_c_mapping.cfg` | `sync_ext4_a_mapping_test` and the others by name (large) | row F3025: `"aged"` with its test free, so that a point may fsync F or keep its row, with writable mappings of F and a dead mount's writers and mappings ("fmap"); 1 name, 1 slot, 2 mutations, 1 crash, D's create, opens for writing, writes and setattrs of F, sync points, the client's FSYNC of F, every backing step able to fail; every safety invariant and property of `MC_sync_*_aged_free.cfg` and `MC_atime_mapping.cfg`, and `UnseenStoreBit` | 1,355,821, 1,212,290, 1,262,499 | 33 s, 40 s, 34 s (16 workers, on remote, 2026-12-23) |
 | `MC_sync_ext4_a_aged_atime.cfg`, `MC_sync_xfs_a_aged_atime.cfg`, `MC_sync_btrfs_c_aged_atime.cfg` | `sync_ext4_a_aged_atime_test` and the others by name (medium) | as the `aged` ones with 1 slot and F's access time: getattrs, opens, reads, releases, writes, sync points, the client's FSYNC of F; the exception of `CleanNotBehind` is taken | 30,930, 30,930, 32,684 | 32 s, 30 s, 23 s (thirty at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged_window.cfg`, `MC_sync_xfs_a_aged_window.cfg`, `MC_sync_btrfs_c_aged_window.cfg` | `sync_ext4_a_aged_window_test` and the others (small) | reach witnesses: 1 slot, F's write, sync points; expected: `ClearDropUnreached` is violated (F's write durable through `KernelWriteback`, the point's fsync of F and its `ClearDirty`, which a power loss may still drop) | 91 each | 2-4 s (twenty-six at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged_atime_window.cfg`, `MC_sync_xfs_a_aged_atime_window.cfg`, `MC_sync_btrfs_c_aged_atime_window.cfg` | `sync_ext4_a_aged_atime_window_test` and the others (small) | reach witnesses: 1 slot, a getattr, a cold open, reads, sync points; expected: `AtimeLossUnreached` is violated (every power loss keeps an access time the database may drop the mark of) | 460 each | 3 s (load 14-18, 2026-11-16) |
@@ -5019,7 +5019,8 @@ plans that were written down first, and what only one phase catches.
 abort is one, known only by its journal); `no_journal`, ext4 mounted
 without one, where no later change is a proof; `error_taken`, above;
 `flags_apart`, an xfs asked between its log's failure flag and its mount's, two
-neighbouring statements in the kernel.
+neighbouring statements in the kernel; `error_unheard`, a btrfs whose error of
+a file's data reaches no `fsync`, dcfs's or any program's.
 `syncfs_idle_abort`
 is today's code on ext4: another program's `syncfs` is told of the abort
 and dcfs's returns 0. A failed write of a block to its final place, after

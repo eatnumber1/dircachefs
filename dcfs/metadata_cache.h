@@ -963,8 +963,13 @@ absl::Status MarkAtimeDirty(Context &ctx, InodeId id);
 // advances before anything can record it current again (formal/
 // dcfs_atime.tla, HeldFillMarkCode: no touch while `dheld`).
 absl::Status MarkAtimeRow(Context &ctx, InodeId id);
-// A mutation's row that a sync point can clear is in the dirty table:
-// Context::dirty.any, and the oldest such row's seq if there was none.
+// Whether the kernel may be writing to `id` now, or still may for a mount that
+// is gone, or its hold has no row: no sync point clears its row, whatever its
+// steps (formal/dcfs_sync.tla, SyncKeepsWriting), nor does the row drive one.
+bool IsKept(const Context &ctx, InodeId id);
+// A mutation's row that a sync point can clear is in the dirty table, or one
+// is no longer kept: Context::dirty.any, and the oldest such row's seq if there
+// was none.
 void NoteMutationRow(Context &ctx);
 // Context::dirty.any and .atime, and their seqs, for the table as it is.
 absl::Status RecountDirty(Context &ctx);

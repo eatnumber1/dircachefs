@@ -612,6 +612,7 @@ absl::Status DirCacheFS::ReconcileHold(InodeId id) {
                    << "can be: " << reconciled;
     }
   } else if (unmarked_holds_.erase(id) == 1) {
+    NoteMutationRow(ctx_);
     LOG(INFO) << "inode " << id << " no longer keeps its dirty row for its "
               << "hold: "
               << (reconciled.ok() ? "its row is written" : "the hold ended");
@@ -1634,6 +1635,7 @@ void DirCacheFS::DropKernelAttrs(std::span<const InodeId> ids,
 void DirCacheFS::EndWriting(InodeId id) {
   EndWrites(ctx_, id);
   open_for_write_.erase(id);
+  NoteMutationRow(ctx_);
 }
 
 void DirCacheFS::EndFailedWriter(InodeId id, BackingFile &file) {
@@ -3826,7 +3828,9 @@ void DirCacheFS::EndLastOpen(InodeId id, const FileDescriptor &fd, bool writes,
       LOG(WARNING) << "Release: could not read the attributes of inode " << id
                    << " through its held descriptor; recorded them unknown";
     }
-    if (!open_files_held_.contains(id)) unmarked_holds_.erase(id);
+    if (!open_files_held_.contains(id) && unmarked_holds_.erase(id) == 1) {
+      NoteMutationRow(ctx_);
+    }
   }
   // What a written file's last FORGET compares with (ReconcileWritten).
   if (released.stx_mask != 0) {

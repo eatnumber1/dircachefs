@@ -10472,6 +10472,31 @@ TEST_F(ClockTest, AStepOfAFailingPointCostsTheSameWhateverTheDirtySetsSize) {
   EXPECT_EQ(dearest[0], dearest[1]);
 }
 
+// A file held open for writing, a log or a database, has a row that no point
+// clears, so its row drives none: the next is due once it is closed.
+TEST_F(ClockTest, AFileHeldOpenForWritingDrivesNoPoint) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  SyncCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [&observers = *observers_, &syncs] {
+    observers.Remove(&syncs);
+  };
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  EXPECT_FALSE(ctx_.dirty.any);
+  EXPECT_EQ(syncs.count, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_TRUE(ctx_.dirty.any);
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  EXPECT_EQ(syncs.count, 1);
+  EXPECT_THAT(Dirty(), ::testing::IsEmpty());
+}
+
 // The periodic sync point that a mutation's dirty row drives also makes the
 // cache durable (its WAL fsynced), so the commits since the last durable
 // point stop depending on SQLite's autocheckpoint to become durable.
@@ -15813,6 +15838,15 @@ class SyncfsCalls final : public ProtocolEvents {
   int count = 0;
 };
 
+// Takes the source of a start for btrfs's, once the start has looked.
+class SourceOnBtrfs final : public ProtocolEvents {
+ public:
+  void BackingCall(Context &ctx, std::string_view what,
+                   absl::SourceLocation /*loc*/) override {
+    if (what == "syncfs") ctx.filesystem.sync_scheme = SyncScheme::kOneCommit;
+  }
+};
+
 // A fresh start over an older cache first makes the backing durable, once
 // (one syncfs): a fresh cache has no dirty set to say what an earlier run
 // changed, so nothing the new cache reads may be lost by a power loss after
@@ -15954,8 +15988,16 @@ TEST_F(DirCacheFSTest, AnOwedSyncThatFailsFailsTheStartAndStaysOwed) {
   EXPECT_EQ(ErrnoOf(Restart("boot")), EROFS);
   EXPECT_EQ(failed.count, 1);
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
-
   StatvfsReadOnly() = false;
+
+  // On btrfs the START_SYNC after it tells (SyncScheme::kOneCommit).
+  BtrfsSync() = {.enabled = true, .fail_at = 1};
+  SourceOnBtrfs on_btrfs;
+  ctx_.events = &on_btrfs;
+  EXPECT_EQ(ErrnoOf(Restart("boot")), EROFS);
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
+  BtrfsSync() = {};
+
   SyncfsCalls paid;
   ctx_.events = &paid;
   ASSERT_THAT(Restart("boot"), IsOk());
@@ -30474,6 +30516,64 @@ TEST_F(BtrfsSyncPointTest, AWrittenFileGoesOnlyWithItsOwnFsync) {
   MadeDir("d");
   EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EIO));
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
+  EXPECT_THAT(Dirty(), ElementsAre(f));
+}
+
+// A commit writes what every program has changed, so a point with nothing to
+// sync makes none: a log held open for writing is no reason, nor is a row that
+// outlived its inode, as a deleted temporary file's does, which just goes. (On
+// no scheme does such a point call the backing.)
+TEST_F(BtrfsSyncPointTest, NothingToSyncIsNoCallOfTheBacking) {
+  MakeOldFile();
+  MakeOldFileAt(Path("gone"));
+  StartOnBtrfs();
+  InodeId f = Look("f");
+  auto [open, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  for (SyncScheme scheme :
+       {SyncScheme::kEachObject, SyncScheme::kEachObjectAndAsk,
+        SyncScheme::kOneCommit}) {
+    ctx_.filesystem.sync_scheme = scheme;
+    constexpr InodeId kNone = InodeId{1} << 30;
+    ASSERT_THAT(
+        MarkDirty(ctx_, std::vector<InodeId>{kNone}, DirtyNeeds::kWritten),
+        IsOk());
+    TakeCalls();
+    counter_.Reset();
+    SyncAll();
+    EXPECT_EQ(counter_.counts().backing_calls, 0);
+    EXPECT_THAT(TakeCalls(), IsEmpty());
+    EXPECT_THAT(Dirty(), ElementsAre(f));
+  }
+  // With something to sync beside it, one.
+  InodeId gone = Written("gone");
+  ASSERT_EQ(Unlink(kRootInode, "gone").error, 0);
+  Forget(gone, 1);
+  SyncAll();
+  EXPECT_THAT(absl::c_count(TakeCalls(), "BTRFS_IOC_WAIT_SYNC"), 1);
+  EXPECT_THAT(Dirty(), ElementsAre(f));
+  ASSERT_EQ(Release(f, fh).error, 0);
+}
+
+// A written file that its turn to be fsynced finds kept has had no fsync,
+// though nothing keeps it any more when the rows go.
+TEST_F(BtrfsSyncPointTest, AFilePassedAtItsTurnKeepsItsRow) {
+  MakeOldFile();
+  StartOnBtrfs();
+  InodeId f = Written("f");
+  MadeDir("d");
+  SyncPoint point = PointOfAll();
+  StepToTheCommit(point);
+  TakeCalls();
+  const absl::flat_hash_set<int64_t> *absl_nullable was = ctx_.unmarked_holds;
+  absl::flat_hash_set<int64_t> holds = {f};
+  ctx_.unmarked_holds = &holds;
+  while (TakeCalls().empty()) {
+    ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  }
+  ctx_.unmarked_holds = was;
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(TakeSynced(), IsEmpty());
   EXPECT_THAT(Dirty(), ElementsAre(f));
 }
 

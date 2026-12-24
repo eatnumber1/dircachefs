@@ -364,10 +364,13 @@ KSizes ==
     /\ KernelRan /\ Kernel /\ NoIO 
     /\ UNCHANGED <<names, born, ab, told, lost, ferr>>
 
+\* limitations/writeback_error_unheard.cfg: the error reaches no fsync.
+WriteErrorHeard == TRUE
 KWriteFails ==
     /\ DataCanFail /\ st["S"] = "dirty"
     /\ st' = [st EXCEPT !["S"] = IF FS = "ext4" THEN "trans" ELSE "clean"]
-    /\ lost' = (IF FS # "ext4" THEN "lost" ELSE lost) /\ ferr' = TRUE
+    /\ lost' = (IF FS # "ext4" THEN "lost" ELSE lost)
+    /\ ferr' = WriteErrorHeard
     /\ IO(TRUE, "write") /\ KernelRan /\ Kernel
     /\ UNCHANGED <<names, born, ab, told>>
 

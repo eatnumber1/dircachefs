@@ -66,7 +66,7 @@ class SyncPoint {
   // Looks at the next stretch, of `most` rows, up to one it syncs, or goes on
   // to the next part.
   absl::StatusOr<Looked> Look(Context &ctx, int most);
-  static DirtyKind KindOf(Part part);
+  DirtyKind KindOfPart() const;
   absl::StatusOr<Looked> LookAt(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> LookAtDirectory(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> LookAtOther(Context &ctx, const DirtyRow &row);
@@ -125,8 +125,9 @@ class SyncPoint {
   // What was tried in vain: a directory is not tried again for each object
   // below it, and a written file's row does not go with the commit.
   absl::flat_hash_set<InodeId> failed_;
-  // Whether a new object was seen, and a directory whose old change is not
-  // durable.
+  // Whether a row that can be synced was seen, a new object, and a directory
+  // whose old change is not durable.
+  bool due_ = false;
   bool new_objects_ = false;
   bool directory_left_ = false;
   // This step's: the objects found durable, and whether it had to ask the

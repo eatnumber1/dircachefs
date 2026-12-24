@@ -2239,6 +2239,7 @@ WRITEBACK = ["disk.tla"]
         "xfs_data_error",
         "btrfs_names",
         "btrfs_data_error",
+        "btrfs_failures",
         "generic_unsyncable",
         "xfs_unsyncable",
         "ext4",
@@ -2341,6 +2342,7 @@ tlc_test(
         ("spin_generic", "NoFlushSpinup"),
         ("error_taken", "ClearedMeansSynced"),
         ("flags_apart", "ClearedMeansSynced"),
+        ("error_unheard", "ClearedMeansSynced"),
         ("syncfs_idle_abort", "ClearedMeansSynced"),
     ]
 ]

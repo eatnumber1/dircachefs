@@ -70,9 +70,8 @@ FROM held_inodes WHERE written = 1 ON CONFLICT (inode) DO UPDATE SET
 reason = 'mutation', needs = 3
 | The same, for the files a mapping may still store to (F3061).
 
-SELECT COALESCE(MIN(seq) FILTER (WHERE reason = 'mutation'), 0),
-COALESCE(MIN(seq) FILTER (WHERE reason = 'atime'), 0) FROM dirty WHERE
-needs < 3
+SELECT inode, seq FROM dirty WHERE reason = ? AND needs < 3 ORDER BY seq
+LIMIT ?
 | Once a start and once a sync point, whose steps read each row anyway.
 
 DELETE FROM dirty WHERE seq <= ? AND needs < 2

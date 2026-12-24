@@ -19,6 +19,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_set.h"
@@ -1634,6 +1635,12 @@ DirtyBounds OldEnough(const Context &ctx, absl::Time now) {
       .atime = ctx.dirty.atime_ages.OldEnough(now, ctx.writeback.AtimeWait())};
 }
 
+bool IsKept(const Context &ctx, InodeId id) {
+  return (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
+         (ctx.unmarked_holds != nullptr && ctx.unmarked_holds->contains(id)) ||
+         ctx.dead_held.contains(id);
+}
+
 void NoteMutationRow(Context &ctx) {
   ctx.dirty.any = true;
   if (ctx.dirty.any_seq == 0) ctx.dirty.any_seq = ctx.dirty.seq;
@@ -2152,56 +2159,35 @@ namespace {
 // The oldest rows a sync point can clear, for Context::dirty's any, atime and
 // their seqs (in the caller's transaction, if any: assign them only once it
 // committed, so that a rollback cannot leave them false over rows that came
-// back). Not a failed row, nor a file's kept for a dead connection: none clears
-// it, so it would wake a sync point for ever (row F3020; formal/dcfs_sync.tla,
-// DrivesWhileKept).
+// back). Not a failed row, nor one kept (IsKept): none clears it, so it would
+// wake a sync point for ever (row F3020; formal/dcfs_sync.tla,
+// DrivesWhileKept). What ends its keeping calls NoteMutationRow.
 struct OldestDirty {
   uint64_t mutation = 0;
   uint64_t atime = 0;
 };
-// `row`, if it may drive a point, counted in.
-void CountIn(const Context &ctx, const DirtyRow &row, OldestDirty &oldest) {
-  if (row.needs == DirtyNeeds::kFailed || ctx.dead_held.contains(row.id)) {
-    return;
-  }
-  auto older = [](uint64_t a, uint64_t b) {
-    return a == 0 ? b : std::min(a, b);
-  };
-  switch (row.reason) {
-    case DirtyReason::kMutation:
-      oldest.mutation = older(oldest.mutation, row.seq);
-      break;
-    case DirtyReason::kAtime:
-      oldest.atime = older(oldest.atime, row.seq);
-      break;
-    case DirtyReason::kStore:
-      break;
-  }
+// The oldest row of `reason`, 'mutation' or 'atime', that a point may clear.
+absl::StatusOr<uint64_t> OldestSeq(Context &ctx, std::string_view reason) {
+  // One more than may be kept: one of them is not, if there is one.
+  size_t kept = ctx.dead_held.size();
+  if (ctx.open_for_write != nullptr) kept += ctx.open_for_write->size();
+  if (ctx.unmarked_holds != nullptr) kept += ctx.unmarked_holds->size();
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlOldestDirty, reason, kept + 1));
+  std::vector<std::pair<InodeId, int64_t>> rows;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+    rows.emplace_back(row.Column<int64_t>(0), row.Column<int64_t>(1));
+    return absl::OkStatus();
+  }));
+  auto oldest = absl::c_find_if(
+      rows, [&ctx](const auto &row) { return !IsKept(ctx, row.first); });
+  return oldest == rows.end() ? 0 : static_cast<uint64_t>(oldest->second);
 }
-// With files kept for a dead connection, which only memory knows.
-absl::StatusOr<OldestDirty> FindOldestNotKept(Context &ctx) {
-  constexpr int kRowsAtOnce = 256;
-  OldestDirty oldest;
-  DirtyStretch stretch;
-  while (!stretch.is_the_rest) {
-    ASSIGN_OR_RETURN(stretch, StretchPast(ctx, stretch.last, kRowsAtOnce));
-    ASSIGN_OR_RETURN(std::vector<DirtyRow> rows,
-                     NextDirty(ctx, stretch, DirtyKind::kAll));
-    for (const DirtyRow &row : rows) CountIn(ctx, row, oldest);
-  }
-  return oldest;
-}
+
 absl::StatusOr<OldestDirty> FindOldestDirty(Context &ctx) {
-  if (!ctx.dead_held.empty()) return FindOldestNotKept(ctx);
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlOldestDirty));
   OldestDirty oldest;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
-                    oldest.mutation =
-                        static_cast<uint64_t>(row.Column<int64_t>(0));
-                    oldest.atime =
-                        static_cast<uint64_t>(row.Column<int64_t>(1));
-                    return absl::OkStatus();
-                  }).status());
+  ASSIGN_OR_RETURN(oldest.mutation, OldestSeq(ctx, "mutation"));
+  ASSIGN_OR_RETURN(oldest.atime, OldestSeq(ctx, "atime"));
   return oldest;
 }
 

@@ -29,15 +29,6 @@
 namespace dcfs {
 namespace {
 
-// Whether the kernel may be writing to `id` now, or still may for a mount that
-// is gone, or its hold has no row: no sync point clears its row, whatever its
-// steps (formal/dcfs_sync.tla, SyncKeepsWriting).
-bool Kept(const Context &ctx, InodeId id) {
-  return (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
-         (ctx.unmarked_holds != nullptr && ctx.unmarked_holds->contains(id)) ||
-         ctx.dead_held.contains(id);
-}
-
 // About how many rows one step looks at, and at most clears: requests wait.
 constexpr int kLooksPerStep = 256;
 
@@ -81,7 +72,9 @@ SyncPoint::Part SyncPoint::NextPart(SyncScheme scheme) const {
     case Part::kNewObjects:
       return Part::kOthers;
     case Part::kWriteOut:
-      return Part::kCommit;
+      // With nothing due, no commit: it would write what other programs have
+      // changed.
+      return due_ ? Part::kCommit : Part::kEnd;
     case Part::kCommit:
       return Part::kWrittenFiles;
     case Part::kWrittenFiles:
@@ -139,7 +132,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
     RETURN_IF_ERROR(ClearNewObjects(ctx, stretch));
   }
   ASSIGN_OR_RETURN(std::vector<DirtyRow> rows,
-                   NextDirty(ctx, stretch, KindOf(part_)));
+                   NextDirty(ctx, stretch, KindOfPart()));
   for (const DirtyRow &row : rows) {
     ASSIGN_OR_RETURN(Looked found, LookAt(ctx, row));
     if (found == Looked::kSynced || asked_backing_) return found;
@@ -149,8 +142,8 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
   return Looked::kPassedOne;
 }
 
-DirtyKind SyncPoint::KindOf(Part part) {
-  switch (part) {
+DirtyKind SyncPoint::KindOfPart() const {
+  switch (part_) {
     case Part::kChangedDirectories:
       return DirtyKind::kChangedDirectories;
     case Part::kNewObjects:
@@ -158,6 +151,7 @@ DirtyKind SyncPoint::KindOf(Part part) {
     case Part::kOthers:
       return DirtyKind::kOthers;
     case Part::kWriteOut:
+      return due_ ? DirtyKind::kWritten : DirtyKind::kAll;
     case Part::kWrittenFiles:
       return DirtyKind::kWritten;
     case Part::kCommitted:
@@ -223,7 +217,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtDirectory(
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtOther(Context &ctx,
                                                          const DirtyRow &row) {
-  bool can = Due(row) && !Kept(ctx, row.id);
+  bool can = Due(row) && !IsKept(ctx, row.id);
   // (A mode of 0: a row that outlived its inode.)
   if (can && row.mode != 0) {
     can = S_ISREG(row.mode);
@@ -239,7 +233,15 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtOther(Context &ctx,
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::WriteOut(Context &ctx,
                                                       const DirtyRow &row) {
-  if (!Due(row) || Kept(ctx, row.id) || !S_ISREG(row.mode)) {
+  bool can = Due(row) && !IsKept(ctx, row.id);
+  if (can && row.mode == 0) {
+    // A row that outlived its inode stands for nothing.
+    covered_.push_back(row.id);
+    return Pass(row);
+  }
+  due_ = due_ || can;
+  if (row.needs != DirtyNeeds::kWritten) return Pass(row);
+  if (!can || !S_ISREG(row.mode)) {
     failed_.insert(row.id);
     return Pass(row);
   }
@@ -256,7 +258,11 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::WriteOut(Context &ctx,
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
                                                          const DirtyRow &row) {
-  if (!Committed(ctx, row)) return Pass(row);
+  if (!Committed(ctx, row) || !S_ISREG(row.mode)) {
+    // Not fsynced, whatever becomes of what kept it from that meanwhile.
+    failed_.insert(row.id);
+    return Pass(row);
+  }
   after_ = row.id;
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
@@ -276,7 +282,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
 
 bool SyncPoint::Committed(const Context &ctx, const DirtyRow &row) const {
   return row.needs != DirtyNeeds::kFailed && row.seq <= began_.seq &&
-         !Kept(ctx, row.id) && !failed_.contains(row.id) &&
+         !IsKept(ctx, row.id) && !failed_.contains(row.id) &&
          CanFill(ctx, began_.fills, row.id);
 }
 
