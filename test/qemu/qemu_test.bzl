@@ -14,7 +14,13 @@ test/qemu/guest/init for the guest side.
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/env:kernel.bzl", "KERNEL_RELEASE")
-load("//test/qemu:filesystems.bzl", "SUPPORTED_FILESYSTEMS")
+load(
+    "//test/qemu:filesystems.bzl",
+    "NO_JOURNAL_MKFS",
+    "SUPPORTED_FILESYSTEMS",
+    "fs_variants",
+    "with_mkfs_options",
+)
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
@@ -1278,20 +1284,22 @@ def qemu_test_matrix(
     refusal = tags_by_fstype_refusal(name, tags_by_fstype, fstypes)
     if refusal:
         fail(refusal)
-    for fstype in fstypes:
+    for suffix, fstype, journal, fs_tags in fs_variants(name, fstypes):
         # The mkfs options (a fourth element) are ext4's: the other variants
-        # drop them.
+        # drop them. A landing's ext4 of a general family has no journal.
         first = (disks[0][0], fstype, disks[0][2])
         if fstype == "ext4":
             first = tuple(disks[0])
+            if not journal:
+                first = with_mkfs_options(first, NO_JOURNAL_MKFS)
         varied_disks = [first] + list(disks[1:])
         if time_travel == "ext":
             varied_disks = [("vda", "raw", "16M")] + varied_disks
         qemu_test(
-            name = name + "_" + fstype,
+            name = name + "_" + suffix,
             guest_script = guest_script,
             disks = varied_disks,
-            size = size if fstype == fstypes[0] else other_size,
+            size = size if suffix == fstypes[0] else other_size,
             rootfs = rootfs,
             mem = mem,
             asan_mem = asan_mem,
@@ -1300,7 +1308,7 @@ def qemu_test_matrix(
             power_cut = power_cut,
             cmdline = cmdline,
             checked_dcfs = checked_dcfs,
-            tags = tags + tags_by_fstype.get(fstype, []),
+            tags = tags + fs_tags + tags_by_fstype.get(fstype, []),
             cpus = cpus,
             needs = needs,
             ram_disks = ram_disks,

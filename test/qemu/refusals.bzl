@@ -1194,7 +1194,7 @@ def not_daily_names_refusal(name, left):
 
 # What a target's name may carry after its file system: the kernel it runs on
 # and the runner.
-_FS_SUFFIXES = ["_uml", "_tcg", "_6_12", "_7_3", "_latest"]
+_FS_SUFFIXES = ["_uml", "_tcg", "_6_12", "_7_3", "_latest", "_journal"]
 
 def fs_names_in(name, filesystems):
     """The file systems a target's name carries, with where each starts."""
@@ -1228,6 +1228,24 @@ def fs_family_of(name, filesystems):
             if family.endswith(suffix):
                 family = family[:-len(suffix)]
     return (family, fs)
+
+def fs_variants_refusal(family, filesystems, landing):
+    """Why a general family that moved cannot have its landing target, or None.
+
+    Args:
+        family: the family's name.
+        filesystems: the file systems it has.
+        landing: the file system a landing runs a general family on.
+    """
+    if landing not in filesystems:
+        return refusal(
+            ("%s is general and has moved, and has no %s target for a " +
+             "landing") % (family, landing),
+            ("declare the family with a %s target, or move it to " +
+             "STAYING_FAMILIES") % landing,
+            "test/qemu/filesystems.bzl",
+        )
+    return None
 
 def fs_families_refusal(names, filesystems, general, not_yet, staying, nightly):
     """Why a package's families are not all declared, or None.

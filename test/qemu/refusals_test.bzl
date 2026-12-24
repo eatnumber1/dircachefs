@@ -6,6 +6,12 @@ One skylib unit test per refusal, each asserting the exact message
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load(
+    "//test/qemu:filesystems.bzl",
+    "NIGHTLY_TAGS",
+    "fs_variants",
+    "with_mkfs_options",
+)
 load("//test/qemu:guest_limits.bzl", "guest_class")
 load(
     "//test/qemu:refusals.bzl",
@@ -14,6 +20,7 @@ load(
     "device_refusal",
     "expected_skips_args",
     "fs_families_refusal",
+    "fs_variants_refusal",
     "fs_family_of",
     "expect_hang_refusal",
     "expected_skips_refusal",
@@ -1427,6 +1434,44 @@ def _fs_families_impl(ctx):
                       "GENERAL_FAMILIES: [\"c\"]" in moved)
     return unittest.end(env)
 
+def _fs_variants_impl(ctx):
+    env = unittest.begin(ctx)
+    fss = ["ext4", "xfs", "btrfs"]
+    asserts.equals(
+        env,
+        [(fs, fs, True, []) for fs in fss],
+        fs_variants("a", fss, moved = False),
+    )
+    asserts.equals(
+        env,
+        [
+            ("ext4", "ext4", False, []),
+            ("ext4_journal", "ext4", True, NIGHTLY_TAGS),
+            ("xfs", "xfs", True, NIGHTLY_TAGS),
+            ("btrfs", "btrfs", True, NIGHTLY_TAGS),
+        ],
+        fs_variants("a", fss, moved = True),
+    )
+    asserts.equals(env, None, fs_variants_refusal("a", ["ext4", "xfs"], "ext4"))
+    asserts.equals(
+        env,
+        "a is general and has moved, and has no ext4 target for a landing; " +
+        "fix: declare the family with a ext4 target, or move it to " +
+        "STAYING_FAMILIES; see test/qemu/filesystems.bzl",
+        fs_variants_refusal("a", ["xfs", "btrfs"], "ext4"),
+    )
+    asserts.equals(
+        env,
+        ("vdb", "ext4", "64M", "-O ^has_journal"),
+        with_mkfs_options(("vdb", "ext4", "64M"), "-O ^has_journal"),
+    )
+    asserts.equals(
+        env,
+        ("vdb", "ext4", "64M", "-b 1024 -O ^has_journal"),
+        with_mkfs_options(("vdb", "ext4", "64M", "-b 1024"), "-O ^has_journal"),
+    )
+    return unittest.end(env)
+
 # unittest.make calls rule(), which only works at the top of a .bzl.
 _scripts_cpio_names_test = unittest.make(_scripts_cpio_names_impl)
 _scripts_cpio_refusals_test = unittest.make(_scripts_cpio_refusals_impl)
@@ -1474,6 +1519,7 @@ _block_size_test = unittest.make(_block_size_impl)
 _direct_fails_test = unittest.make(_direct_fails_impl)
 _refusal_test = unittest.make(_refusal_impl)
 _fs_families_test = unittest.make(_fs_families_impl)
+_fs_variants_test = unittest.make(_fs_variants_impl)
 
 _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
@@ -1522,6 +1568,7 @@ _TESTS = {
     "direct_fails": _direct_fails_test,
     "refusal": _refusal_test,
     "fs_families": _fs_families_test,
+    "fs_variants": _fs_variants_test,
 }
 
 def refusals_test_suite(name):

@@ -9,7 +9,7 @@ holds the three to each other. A file system joins the list when dcfs may
 start on it, not before its harness exists.
 """
 
-load("//test/qemu:refusals.bzl", "fs_families_refusal")
+load("//test/qemu:refusals.bzl", "fs_families_refusal", "fs_variants_refusal")
 
 SUPPORTED_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
 
@@ -169,6 +169,57 @@ NIGHTLY_FAMILIES = [
     "xfstests_slow_generic_642_test", "xfstests_slow_generic_707_test",
     "xfstests_slow_generic_750_test",
 ]
+
+# The tags of a target that runs at night only (every non-landing target of a
+# general family that has moved). The daily suite holds all manual tests, so
+# the tag is for a reader and for a query.
+NIGHTLY_TAGS = ["manual", "fs-nightly"]
+
+# mke2fs's options for the ext4 a landing runs a general family on.
+NO_JOURNAL_MKFS = "-O ^has_journal"
+
+def is_moved(family):
+    """Whether a general family has moved: a landing runs only its ext4."""
+    return family in GENERAL_FAMILIES and family not in NOT_YET_MOVED
+
+def fs_variants(family, filesystems, moved = None):
+    """The targets of a family: [(name suffix, file system, journal, tags)].
+
+    A family that is not moved has one target per file system. A moved
+    general family has the landing's (ext4 without a journal, named
+    <name>_ext4) and, manual and at night, ext4 with a journal
+    (<name>_ext4_journal) and the others.
+
+    Args:
+        family: the family's name.
+        filesystems: the file systems it has, in order.
+        moved: whether the family has moved, for a test; by default whether
+            is_moved says so.
+
+    Returns:
+        A list of (name suffix, file system, journal, tags), the landing's
+        first.
+    """
+    if moved == None:
+        moved = is_moved(family)
+    if not moved:
+        return [(fs, fs, True, []) for fs in filesystems]
+    refusal = fs_variants_refusal(family, filesystems, LANDING_FILESYSTEM)
+    if refusal:
+        fail(refusal)
+    variants = [(LANDING_FILESYSTEM, LANDING_FILESYSTEM, False, [])]
+    journal = LANDING_FILESYSTEM + "_journal"
+    variants.append((journal, LANDING_FILESYSTEM, True, NIGHTLY_TAGS))
+    for fs in filesystems:
+        if fs != LANDING_FILESYSTEM:
+            variants.append((fs, fs, True, NIGHTLY_TAGS))
+    return variants
+
+def with_mkfs_options(disk, options):
+    """A disk tuple (name, fstype, size[, mkfs options]) with options added."""
+    if len(disk) > 3 and disk[3]:
+        return (disk[0], disk[1], disk[2], disk[3] + " " + options)
+    return (disk[0], disk[1], disk[2], options)
 
 def check_fs_families():
     """Fails at load for a family the lists above do not name."""
