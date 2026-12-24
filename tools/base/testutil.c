@@ -103,6 +103,12 @@
  *       open(2)s <path> O_RDONLY, maps its first page MAP_PRIVATE, close(2)s
  *       the descriptor, reads one byte through the mapping and unmaps it: a
  *       read that is no read(2) (step 23.8).
+ *   testutil mmapread-late <path> <counters> <pid>
+ *       As mmapread, but after the close it waits until the dcfs daemon <pid>
+ *       has ended the RELEASE (waithandles of <counters>, a snapshot of which
+ *       it takes before the open), and drops the page cache, so the fault of
+ *       the mapping goes to the file system under dcfs (F1628). mmapread
+ *       takes the same two arguments after the path and ignores them.
  *   testutil removed-link <path>
  *       Holds <path> (a file or a directory) with an O_PATH descriptor,
  *       removes it (unlink(2) or rmdir(2)), and links it back as
@@ -923,12 +929,53 @@ static int cmd_catnoatime(const char *path) {
   return 0;
 }
 
-static int cmd_mmapread(const char *path) {
+/* Copies the file <from> to <to>. */
+static int copy_file_to(const char *from, const char *to) {
+  char buf[4096];
+  ssize_t n;
+  int in = open(from, O_RDONLY),
+      out = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  int ok = in >= 0 && out >= 0;
+
+  while (ok && (n = read(in, buf, sizeof buf)) > 0)
+    ok = write(out, buf, (size_t)n) == n;
+  if (in >= 0) close(in);
+  if (out >= 0) close(out);
+  return ok ? 0 : -1;
+}
+
+/* The wait of mmapread-late: until the daemon has ended the RELEASE of the
+ * descriptor just closed (waithandles of the counters since the snapshot
+ * taken before the open), then the page cache is dropped, so the fault of the
+ * mapping goes to the file system under dcfs. */
+static int release_then_drop(char *counters, char *before, char *pid) {
+  static char dashes[] = "--";
+  char *const args[] = {counters, before, dashes, pid};
+  int fd;
+
+  if (cmd_waithandles(args, 4) != 0) return -1;
+  sync();
+  fd = open("/proc/sys/vm/drop_caches", O_WRONLY);
+  if (fd < 0) return -1;
+  if (write(fd, "3", 1) != 1) {
+    close(fd);
+    return -1;
+  }
+  return close(fd);
+}
+
+static int cmd_mmapread(const char *path, char *counters, char *pid) {
+  static char before[] = "/tmp/mmapread_late.before";
   void *map;
   volatile char *p;
   char c;
-  int fd = open(path, O_RDONLY);
+  int fd;
 
+  if (counters != NULL && copy_file_to(counters, before) != 0) {
+    print_err(errno);
+    return 1;
+  }
+  fd = open(path, O_RDONLY);
   if (fd == -1) {
     print_err(errno);
     return 1;
@@ -940,6 +987,10 @@ static int cmd_mmapread(const char *path) {
   }
   if (close(fd) == -1) {
     print_err(errno);
+    return 1;
+  }
+  if (counters != NULL && release_then_drop(counters, before, pid) != 0) {
+    fprintf(stderr, "testutil mmapread-late: no release, or no drop\n");
     return 1;
   }
   p = map;
@@ -3319,6 +3370,37 @@ static int nfs_answers_exchange_einval(void) {
   return errno == EINVAL;
 }
 
+/* A read with O_NOATIME of a file that is not in the page cache, on the NFS
+ * mount itself: the server stamps the atime all the same when it moved. A file
+ * of its own is made in /src and removed. */
+static int nfs_noatime_read_moves(void) {
+  static const char path[] = "/src/nfs_noatime_probe";
+  struct timespec stamps[2] = {{.tv_sec = 1000000, .tv_nsec = 0},
+                               {.tv_sec = 1000000, .tv_nsec = 0}};
+  struct statx after;
+  char byte;
+  int fd, dropped = 0, moved = 0;
+
+  fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+  if (fd < 0) return 0;
+  if (write(fd, "x", 1) == 1 && futimens(fd, stamps) == 0) {
+    close(fd);
+    sync();
+    fd = open("/proc/sys/vm/drop_caches", O_WRONLY);
+    if (fd >= 0) {
+      dropped = write(fd, "3", 1) == 1;
+      close(fd);
+    }
+    fd = open(path, O_RDONLY | O_NOATIME);
+    if (dropped && fd >= 0 && read(fd, &byte, 1) == 1 &&
+        statx(fd, "", AT_EMPTY_PATH, STATX_ATIME, &after) == 0)
+      moved = after.stx_atime.tv_sec != stamps[0].tv_sec;
+  }
+  if (fd >= 0) close(fd);
+  unlink(path);
+  return moved;
+}
+
 static int cmd_nfs_skip(const char *name, const char *why) {
   struct statfs backing;
   const char *reason = NULL;
@@ -3335,6 +3417,12 @@ static int cmd_nfs_skip(const char *name, const char *why) {
            nfs_answers_set("security.capability", "\0\0\0\1\0\0\0\0\0\0\0\0",
                            12))
     reason = "the NFS mount answers EOPNOTSUPP to setting security.capability";
+  else if ((strcmp(name, "noatime-flag-backing") == 0 &&
+            nfs_answers_setflags()) ||
+           (strcmp(name, "o-noatime-backing") == 0 && nfs_noatime_read_moves()))
+    reason =
+        "the NFS mount takes no noatime: its server stamps a read of a "
+        "file out of the client's cache all the same";
   else if ((strncmp(name, "setflags-", 9) == 0 ||
             strncmp(name, "immutable-", 10) == 0) &&
            nfs_answers_setflags())
@@ -3413,8 +3501,10 @@ int main(int argc, char *argv[]) {
     return cmd_reclaim_check(argv[2]);
   if (argc == 3 && strcmp(argv[1], "catnoatime") == 0)
     return cmd_catnoatime(argv[2]);
-  if (argc == 3 && strcmp(argv[1], "mmapread") == 0)
-    return cmd_mmapread(argv[2]);
+  if ((argc == 3 || argc == 5) && strcmp(argv[1], "mmapread") == 0)
+    return cmd_mmapread(argv[2], NULL, NULL);
+  if (argc == 5 && strcmp(argv[1], "mmapread-late") == 0)
+    return cmd_mmapread(argv[2], argv[3], argv[4]);
   if (argc == 3 && strcmp(argv[1], "heldstat") == 0)
     return cmd_heldstat(argv[2]);
   if (argc == 3 && strcmp(argv[1], "removed-link") == 0)

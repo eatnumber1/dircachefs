@@ -61,11 +61,7 @@ close_to() {
 }
 
 expect_eq() {
-	if [ "$2" = "$3" ]; then
-		pass "$1"
-	else
-		fail "$1" "want '$2', got '$3'"
-	fi
+	[ "$2" = "$3" ] && pass "$1" || fail "$1" "want '$2', got '$3'"
 }
 
 expect_ne() {
@@ -79,15 +75,15 @@ expect_ne() {
 # atime PATH: PATH's access time to the nanosecond (a symlink's own).
 atime() { stat -c %x "$1"; }
 
-# same_atime NAME FILE: what dcfs serves for FILE is the backing file's atime
-# exactly (dcfs's first: a stat on the backing filesystem changes nothing).
+# same_atime NAME FILE [WANT]: what dcfs serves for FILE is the backing file's
+# atime exactly (dcfs's first: a stat on the backing filesystem changes
+# nothing), or WANT if one is given.
 same_atime() {
 	sa_served=$(atime "$MNT/$2")
-	expect_eq "$1" "$(atime "$SRC/$2")" "$sa_served"
+	expect_eq "$1" "${3:-$(atime "$SRC/$2")}" "$sa_served"
 }
 
 /bin/nfs_backing mount /dev/vdb /src
-grep " /src " /proc/mounts
 now=$(date +%s)
 old=$((now - 172800))
 older=$((now - 259200))
@@ -101,7 +97,10 @@ done
 mkdir "$SRC/d"
 echo x >"$SRC/d/x"
 ln -s nothing "$SRC/l"
-sync
+# Written, stamped and synced; then out of the page cache, so each read below
+# reaches the backing (on NFS the client would serve it, and no server would
+# see a read to stamp).
+drop_caches
 
 case "$(atime "$SRC/read")" in
 *.?????????*) pass atime-has-nanoseconds ;;
@@ -154,9 +153,14 @@ expect_eq o-noatime-backing "$before" "$(atime "$SRC/onoatime")"
 same_atime o-noatime-served onoatime
 
 # A read through a mapping, closed before the read.
+# On NFS the server moves the atime when it sends the pages, at a fault that
+# may come after dcfs's RELEASE, and dcfs cannot learn of a mapping's end: the
+# fault is made after the RELEASE and a drop, and dcfs serves the old stamp.
 before=$(atime "$SRC/mmap")
-"$TESTUTIL" mmapread "$MNT/mmap" >/dev/null
-same_atime mmap-read mmap
+mm=mmapread late=
+[ "$(backing_fstype "$SRC")" != 6969 ] || { mm=mmapread-late; late=$before; }
+"$TESTUTIL" $mm "$MNT/mmap" "$DCFS_COUNTERS_FILE" "$DAEMON_PID" >/dev/null
+same_atime mmap-read mmap "$late"
 expect_ne mmap-moved-it "$before" "$(atime "$SRC/mmap")"
 
 # lsattr: its open and the private open the kernel makes for the ioctl
@@ -181,6 +185,8 @@ expect_eq cached-is-backing "$(atime "$SRC/cached")" "$served"
 # own population (a read on the backing filesystem); an atime set through
 # dcfs puts both back two days, then a listing from the cache stamps the
 # relatime rule's "now" in dcfs's database and leaves the backing alone.
+# On an NFS backing dcfs stamps nothing (the server moves access times by
+# its own mount's flags), so the two stay what they were set to.
 ls "$MNT/d" >/dev/null
 "$TESTUTIL" utimens "$MNT/l" "$old" 0
 "$TESTUTIL" utimes2 "$MNT/d" "$old" "$older"  # last: it waits out the tick
@@ -188,8 +194,9 @@ d_backing=$(atime "$SRC/d")
 l_backing=$(atime "$SRC/l")
 ls "$MNT/d" >/dev/null
 readlink "$MNT/l" >/dev/null
-close_to dir-listing-stamps "$(date +%s)" "$(stat -c %X "$MNT/d")"
-close_to symlink-readlink-stamps "$(date +%s)" "$(stat -c %X "$MNT/l")"
+want=$old; [ "$(backing_fstype "$SRC")" = 6969 ] || want=$(date +%s)
+close_to dir-listing-stamps "$want" "$(stat -c %X "$MNT/d")"
+close_to symlink-readlink-stamps "$want" "$(stat -c %X "$MNT/l")"
 expect_eq dir-backing-untouched "$d_backing" "$(atime "$SRC/d")"
 expect_eq symlink-backing-untouched "$l_backing" "$(atime "$SRC/l")"
 # Within the day, after the change time: a second listing changes nothing.
@@ -207,7 +214,8 @@ restart_daemon restart "$LOG" || exit "$FAILED"
 expect_eq dir-stamp-survives-restart "$d_stamp" "$(atime "$MNT/d")"
 expect_eq symlink-stamp-survives-restart "$l_stamp" "$(atime "$MNT/l")"
 for f in nothing read held flag onoatime mmap lsattr; do
-	same_atime "after-restart-$f" "$f"
+	w=; [ "$f" != mmap ] || w=$late
+	same_atime "after-restart-$f" "$f" "$w"
 done
 
 require_no_reclaim no-reclaim
