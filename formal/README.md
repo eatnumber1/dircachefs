@@ -1343,8 +1343,8 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_sync_ext4_a_clock_*.cfg`, `MC_sync_xfs_a_clock_*.cfg`, `MC_sync_btrfs_c_clock_*.cfg` | `sync_ext4_a_clock_wb_loss_test` and the others by name (small) | reach witnesses of the kernel's clock, `"aged"` with its test free: 1 slot, F's writes, sync points; expected, one each: `WritebackInPointLossUnreached` (`KernelWriteback` between a young point's steps and its `ClearDirty`, then a power loss), `YoungPointsUnreached` (two points while F's change stays young; `ClockWitness`), `WritebackTwiceUnreached` (two `KernelWriteback`s with no point between; `ClockWitness`) is violated | 137, 155, 251 each | 3-7 s (nine at once, 2026-11-16) |
 | `MC_litmus_*.cfg` | `litmus_*_test` (small) | step 12.8: the litmus tests that must hold (`MClitmus.tla`; [the table](#the-backing-filesystems-crash-consistency)); 1 slot, 1-2 names, a fixed program of 2-3 mutations and an fsync or FSYNCDIR, 1 crash; every invariant and property besides | 761-1,874 each | seconds |
 | `no_stronger/*.cfg` | `no_stronger_than_*_test` (small) | step 25.28b: what those fsyncs do not guarantee, pinned ([Changing the model](#changing-the-model)); the same bounds, `LitmusOK` alone, the counterexample expected | 761-1,037 each | seconds |
-| `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 18580 (578 before row F1062's writeback settings, 2026-12-18; 472 before the owed sync, 558 before step 25.28d's poison, 2026-12-18; 764 before row F1581's `stuck`, 2026-12-17; 440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
-| `MC_durability_zero.cfg` | `durability_zero_test` (small) | row F1062: the same with the kernel's periodic writeback off and on | 18635 | seconds |
+| `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 66350 (18580 before a point had steps, 2026-12-23; 578 before row F1062's writeback settings, 2026-12-18; 472 before the owed sync, 558 before step 25.28d's poison, 2026-12-18; 764 before row F1581's `stuck`, 2026-12-17; 440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
+| `MC_durability_zero.cfg` | `durability_zero_test` (small) | row F1062: the same with the kernel's periodic writeback off and on | 66650 (18635 before a point had steps, 2026-12-23) | seconds |
 | `MC_cachefs_wal_ext4.cfg`, `MC_cachefs_wal_xfs.cfg`, `MC_cachefs_wal_btrfs.cfg`, `MC_cachefs_wal_btrfs_nocow.cfg` | `cachefs_wal_ext4_test` and the others by name (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal): 2 database pages, 3 frame slots, 3 commits, 2 power losses, repeated commits, the start's checkpoint | 58,103, 58,103, 38,398, 58,103 | 4-5 s (remote, 2026-12-17) |
 | `limitations/cachefs_wal_ext4_writeback.cfg`, `limitations/cachefs_wal_ext4_nojournal.cfg` | `limitation_cachefs_wal_ext4_writeback_test`, `limitation_cachefs_wal_ext4_nojournal_test` (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal), regimes the contract does not name: 1 database page, 2 frame slots, 3 commits, 1 power loss; `CrashSound` expected violated | see the tests | seconds |
 | `MC_cachefs_wal_ext4_larger.cfg` | `cachefs_wal_ext4_larger_test` (medium) | the same on ext4 with 4 slots and 4 commits | 1,142,506 | 58 s (remote, 2026-12-17) |
@@ -4648,7 +4648,7 @@ a discrete clock and keeps only what the question needs:
 | `since` | ticks since the last sync point | `DirCacheFS::last_sync_` |
 | `oldest` | ticks since the first commit a power loss may lose (`None`: nothing to lose) | the WAL frames since its last fsync |
 | `dirty` | the dirty set may be non-empty | `DirCacheFS::SyncDue` |
-| `busy`, `due` | a request is being served, or the sync point after it runs; that point's durable point is due | `SessionLoop::ServeMessage` |
+| `busy`, `due` | a request is being served; a sync point is under way, its durable point to come | `SessionLoop::ServeMessage`; `DirCacheFS`'s sync point |
 | `failed` | an fsync of the WAL failed since the start, a durable point's, a kSync commit's or SQLite's checkpoint's; stays set until the run ends | its WARNING, or the request's `EIO` |
 | `poisoned` | the run knows that failure (row F1581) and ends (step 25.28d): it serves no other request, makes no kSync commit and replies OK to no FSYNC | `sqlite3::Connection`'s `wal_->failure`, `SessionLoop::Run`'s end |
 | `unsynced` | the backing holds a change not yet durable on its disk (a phase 1's syscall; a sync point's syncfs, or a power loss, ends it) | the backing's page cache |
@@ -4671,7 +4671,8 @@ a discrete clock and keeps only what the question needs:
 | `Start` | A request starts; not in a `poisoned` run | `SessionLoop::ServeMessage` |
 | `Fsync` | An FSYNC or FSYNCDIR (step 25.28b): a sync point of a file that runs no `syncfs` (the clock and the dirty set stay), but the cache's durable point before its reply; only while not `poisoned` | `DirCacheFS::Fsync`, `Fsyncdir`, `MakeCacheDurable` |
 | `FsyncFails` | The same with a durable point that fails (its fsync, or the failure the connection holds): the request replies `EIO`, and the run is `poisoned` | the same |
-| `Finish` | The request ends: its reply, then the sync point if one is due (`PointDue`: a period since the last; with a period of zero, only for a due row, at most once an expiry), whose backing half runs only for a row as old as the expiry (`RowDue`, `SyncNow`); not in a `poisoned` run, whose request ends the run | `DirCacheFS::RunDueSyncPoint`, `SyncDue` |
+| `Finish` | The request ends: its reply; if a sync point is due (`PointDue`: a period since the last; with a period of zero, only for a due row, at most once an expiry) and none is under way, one begins, with the rows as old as the expiry (`RowDue`, `PointBegins`); not in a `poisoned` run, whose request ends the run | `DirCacheFS::RunDueSyncPoint`, `SyncDue` |
+| `PointStep` | The sync point syncs one object and clears its row (a normal commit); requests are served between two steps | the same |
 | `PointEnds` | The sync point ends with its durable point | the same, `MakeCacheDurable` |
 | `DurablePointFails` | The same with a durable point that fails (an I/O error of the cache disk): the run is `poisoned`, and its request's end is the run's | its WARNING, `SessionLoop::Run` |
 | `DiscardAndRestart` | A `poisoned` run ends with its cache renamed aside, and the next start makes a fresh one: nothing is left to lose, and no dirty row; the backing's changes not yet durable stay, so it owes a sync (`owedSync`; not under `BugDiscardSkipsSync`) | `main.cc`'s `DiscardIfPoisoned`, the first mount's path |
@@ -4683,12 +4684,10 @@ a discrete clock and keeps only what the question needs:
 | `SeeChange` | Between requests, dcfs reads the queued event and both values again | `WritebackWatch::OnChanges` |
 | `PowerLossAndRestart` | The commits a power loss may lose are lost; the next process's clock starts | `StartRun` |
 
-`SyncNow` resets the clock, clears the dirty set (`ClearDirty`, a normal
-commit) if it may be non-empty, and leaves the durable point due, which
-ends the point. Commits may come at any moment, not only inside
+Commits may come at any moment, not only inside
 requests, in any number: a request may run for many intervals on a slow
 backing. That only adds behaviors. Requests do not overlap: dcfs serves
-one at a time, and the sync point ends before it serves the next.
+one at a time, and none during a sync point's step.
 
 A durable point that fails is not repaired by a later one. Linux reports
 a writeback error to one fsync only: "After an error has been reported on
@@ -4731,9 +4730,12 @@ covered by a dirty row (`unsynced /\ ~owedSync => dirty`), so a fresh
 database, which has none, syncs the backing first; `BoundAtRequestEnd`, the bound,
 says that a request that starts while a commit a power loss may lose is
 an interval old (`owed`) ends with every commit durable
-(`oldest = None`); `LostOnlySinceSync`, the reason, says that between
+(`oldest = None`), or with a sync point under way (`due`), whose end makes
+them so: the point is as many steps as it has objects, and the loop does one
+after each request; `LostOnlySinceSync`, the reason, says that between
 requests every commit a power loss may lose came after the last sync
-point (`oldest <= since`); `FsyncedDurable` says that once an FSYNC has
+point began (`oldest <= since`), or that point has yet to end;
+`FsyncedDurable` says that once an FSYNC has
 replied OK, and
 until the next commit, a power loss loses nothing (`oldest = None`): what
 the FSYNC's durable point is for, the inode rows an NFS client's handles

@@ -18,29 +18,28 @@
 (*                                                                         *)
 (* What makes them durable besides a kSync commit (a mutation's phase 1)   *)
 (* is the cache's durable point (DirCacheFS::MakeCacheDurable). The        *)
-(* periodic sync point follows the first request that ends once the kernel's*)
-(* writeback period (vm.dirty_writeback_centisecs, as dcfs last read it)   *)
-(* has passed since the last one (DirCacheFS::RunDueSyncPoint): after its  *)
-(* reply and before the next request is served, so that none waits for it. *)
-(* It ends with the durable point. Its backing half                        *)
-(* (syncfs) runs only for a dirty row older than the kernel's expiry       *)
-(* (vm.dirty_expire_centisecs; DirCacheFS::SyncDue): a row drives no       *)
-(* syncfs before the kernel would write its state back itself              *)
-(* (docs/rules/design/dirty-row-no-sooner.md; NoEarlySyncfs). A period of  *)
-(* zero turns the kernel's periodic writeback off, and dcfs's periodic     *)
-(* sync point with it: then a sync point runs only for a due row, at most  *)
-(* once an expiry (NoPeriodicPointAtZero), and the bound below has no      *)
-(* period to be (limitations/durability_zero_period.cfg). An               *)
-(* FSYNC or FSYNCDIR is a sync point that runs no syncfs: it makes the     *)
-(* durable point before its reply (Fsync). There is no timer               *)
-(* (docs/style.md, "No timers"): an                                        *)
-(* idle daemon runs nothing, so the bound is at requests                   *)
-(* (LostWithinInterval, the same bound at every moment, does not hold:     *)
-(* limitations/durability_idle.cfg).                                       *)
+(* periodic sync point begins after the reply of the first request that    *)
+(* ends once the kernel's writeback period (vm.dirty_writeback_centisecs,  *)
+(* as dcfs last read it) has passed since the last one                     *)
+(* (DirCacheFS::RunDueSyncPoint). It syncs one object at a time, requests  *)
+(* served between two, and ends with the durable point. It syncs only a    *)
+(* dirty row older than the kernel's expiry (vm.dirty_expire_centisecs;    *)
+(* DirCacheFS::SyncDue): none is synced before the kernel would write its  *)
+(* state back itself (docs/rules/design/dirty-row-no-sooner.md;            *)
+(* NoEarlySyncfs). A period of zero turns the kernel's periodic writeback  *)
+(* off, and dcfs's periodic sync point with it: then a sync point runs     *)
+(* only for a due row, at most once an expiry (NoPeriodicPointAtZero), and *)
+(* the bound below has no period to be                                     *)
+(* (limitations/durability_zero_period.cfg). An FSYNC or FSYNCDIR is a     *)
+(* sync point of one file: it makes the durable point before its reply     *)
+(* (Fsync). There is no timer (docs/style.md, "No timers"): an idle daemon *)
+(* runs nothing, so the bound is at requests (LostWithinInterval, the same *)
+(* bound at every moment, does not hold: limitations/durability_idle.cfg). *)
 (* BoundAtRequestEnd: a request that starts while a commit a power loss    *)
-(* may lose is a period old ends with every commit durable.                *)
-(* LostOnlySinceSync, the reason: between requests, every commit a power   *)
-(* loss may lose came after the last sync point. FsyncedDurable: once an   *)
+(* may lose is a period old ends with every commit durable, or with a sync *)
+(* point under way whose end makes them so. LostOnlySinceSync, the reason: *)
+(* between requests, every commit a power loss may lose came after the     *)
+(* last sync point began, or it has yet to end. FsyncedDurable: once an    *)
 (* FSYNC has replied, a power loss loses nothing committed before it.      *)
 (*                                                                         *)
 (* A durable point that fails (an I/O error of the cache disk): Linux      *)
@@ -76,7 +75,7 @@
 (*  - Commits may happen at any moment, not only inside requests, and in   *)
 (*    any number (a request may run for many intervals on a slow backing). *)
 (*    That only adds behaviors. Requests do not overlap: dcfs serves one   *)
-(*    at a time, and the durable point comes before it serves the next.    *)
+(*    at a time, and between two of a point's steps, not during one.       *)
 (*  - The clock saturates: `since`, `oldest` and `age` at MaxAge stand     *)
 (*    for "MaxAge ticks or more"; every period and expiry is at most       *)
 (*    MaxAge.                                                              *)
@@ -165,8 +164,8 @@ VARIABLES
     since,    \* ticks since the last sync point (DirCacheFS::last_sync_)
     oldest,   \* ticks since the first commit a power loss may lose, or None
     dirty,    \* the dirty set may be non-empty (DirCacheFS::SyncDue)
-    busy,     \* a request is being served, or the sync point after it runs
-    due,      \* the sync point after its reply has its durable point to do
+    busy,     \* a request is being served
+    due,      \* a sync point is under way: its durable point is to come
     failed,   \* an fsync of the WAL failed since the start
     poisoned, \* the run knows it (Connection's wal_) and ends
     owed,     \* the request started with a losable commit a period old
@@ -284,11 +283,11 @@ AutoCheckpointFails ==
 PoisonedAfterFailure == poisoned \/ ~BugDurablePointErrorForgotten
 
 -----------------------------------------------------------------------------
-(* The sync point, after a request's reply and before the next request is  *)
-(* served (DirCacheFS::RunDueSyncPoint; row F3061).                        *)
-(* SyncNow: the backing half, if the dirty set may be non-empty (syncfs,   *)
-(* then ClearDirty, a normal commit), and the durable point left due.      *)
-(* PointEnds: the durable point, if anything committed since the last      *)
+(* The sync point (DirCacheFS::RunDueSyncPoint; row F3061): decided after a  *)
+(* request's reply (Finish), and then done between requests, one object at *)
+(* a time (PointStep: its fsync, then its row's clearing, a normal         *)
+(* commit). Requests are served between two of them. It ends with the      *)
+(* durable point (PointEnds), which, if anything committed since the last  *)
 (* one, makes every commit so far durable, or fails (DurablePointFails).   *)
 
 DurablePointDue(wasDirty) ==
@@ -306,26 +305,31 @@ PointDue ==
     THEN since >= seenPeriod
     ELSE RowDue /\ since >= seenExpiry
 
-\* The sync point: its syncfs, only for a due row, makes the backing
-\* durable and clears the dirty set (ClearDirty, a normal commit).
-SyncNow ==
-    LET backing == RowDue
-    IN /\ since' = 0
-       /\ dirty' = (dirty /\ ~backing)
-       /\ age' = IF backing THEN 0 ELSE age
-       /\ unsynced' = (unsynced /\ ~backing)
-       /\ oldest' = IF backing THEN NormalCommit(oldest) ELSE oldest
-       /\ fsynced' = (fsynced /\ ~backing)
-       \* (The bugs' sync point, whose request ends with no durable point.)
-       /\ due' = DurablePointDue(backing)
-       /\ early' = (early \/ (backing /\ ~changed /\ age < expiry))
-       /\ zeroPoint' = (zeroPoint \/ (period = 0 /\ ~changed
-                                      /\ ~(dirty /\ age >= expiry)))
+\* A sync point begins. Which rows are old enough for it is settled here, by
+\* the settings dcfs read last: a change it reads while the point runs is
+\* for the next.
+PointBegins ==
+    /\ since' = 0
+    \* (The bugs' sync point ends with no durable point.)
+    /\ due' = DurablePointDue(RowDue)
+    /\ early' = (early \/ (RowDue /\ ~changed /\ age < expiry))
+    /\ zeroPoint' = (zeroPoint \/ (period = 0 /\ ~changed
+                                   /\ ~(dirty /\ age >= expiry)))
 
-\* A request starts. The bound is the period: `owed`, a request starts while a commit a power
-\* loss may lose is a period old; with no period, MaxAge old (no bound
-\* holds then: limitations/durability_zero_period.cfg). A poisoned run
-\* serves none (SessionLoop::Run returns its failure).
+\* One object of it: the rows that stay are of any age up to the oldest's.
+PointStep ==
+    /\ ~busy /\ due /\ ~poisoned /\ dirty
+    /\ dirty' \in BOOLEAN /\ age' \in IF dirty' THEN 0..age ELSE {0}
+    /\ unsynced' = (unsynced /\ dirty')
+    /\ oldest' = NormalCommit(oldest) /\ fsynced' = FALSE /\ ended' = FALSE
+    /\ UNCHANGED <<since, busy, due, failed, poisoned, owed, owedSync,
+                   filledUnsynced, period, expiry, seenPeriod, seenExpiry,
+                   changed, early, zeroPoint>>
+
+\* A request starts. The bound is the period: `owed`, a request starts while
+\* a commit a power loss may lose is a period old; with no period, MaxAge
+\* old (no bound holds then: limitations/durability_zero_period.cfg). A
+\* poisoned run serves none (SessionLoop::Run returns its failure).
 Start ==
     /\ ~busy /\ busy' = TRUE /\ Serving /\ ~owedSync
     /\ owed' = (oldest >= IF seenPeriod > 0 THEN seenPeriod ELSE MaxAge)
@@ -356,39 +360,37 @@ FsyncFails ==
     /\ UNCHANGED filledUnsynced
     /\ UNCHANGED clockVars
 
-\* The request ends: its reply, then the sync point if one is due
-\* (PointDue); `busy` holds until the point has ended. Not a poisoned run's:
-\* its request ends the run (DiscardAndRestart), after a syncfs more if one
-\* is due, whose clear the poisoned connection refuses.
+\* The request ends: its reply. If a sync point is due (PointDue) and none is
+\* under way, one begins. Not a poisoned run's: its request ends the run
+\* (DiscardAndRestart).
 Finish ==
-    /\ busy /\ ~due /\ Serving
-    /\ IF PointDue
-       THEN SyncNow /\ ended' = ~due' /\ busy' = due'
-       ELSE /\ busy' = FALSE /\ ended' = TRUE
-            /\ UNCHANGED <<since, oldest, dirty, due, fsynced, unsynced, age,
-                           early, zeroPoint>>
-    /\ UNCHANGED <<failed, poisoned, owed, owedSync, filledUnsynced>>
-    /\ UNCHANGED <<period, expiry, seenPeriod, seenExpiry, changed>>
+    /\ busy /\ Serving /\ busy' = FALSE /\ ended' = TRUE
+    /\ IF PointDue /\ ~due THEN PointBegins
+       ELSE UNCHANGED <<since, due, early, zeroPoint>>
+    /\ UNCHANGED <<oldest, dirty, failed, poisoned, owed, fsynced, unsynced,
+                   owedSync, filledUnsynced, age, period, expiry, seenPeriod,
+                   seenExpiry, changed>>
 
-\* The sync point ends with its durable point.
+\* The sync point ends with its durable point (`owed`: BoundAtRequestEnd
+\* judges it as a request that owes one).
 PointEnds ==
-    /\ busy /\ busy' = FALSE /\ due /\ ~poisoned
+    /\ ~busy /\ due /\ ~poisoned
     /\ oldest' = Durable(oldest)
-    /\ due' = FALSE /\ ended' = TRUE
-    /\ UNCHANGED <<since, dirty, failed, poisoned, owed, fsynced>>
+    /\ due' = FALSE /\ ended' = TRUE /\ owed' = TRUE
+    /\ UNCHANGED <<since, dirty, busy, failed, poisoned, fsynced>>
     /\ UNCHANGED <<unsynced, owedSync>>
     /\ UNCHANGED filledUnsynced
     /\ UNCHANGED clockVars
 
-\* The same, with a durable point that fails: the run's end (busy stays:
-\* SessionLoop::Run returns the failure before it serves anything else),
-\* unless the run serves on.
+\* The same, with a durable point that fails: the run's end (`busy`, so that
+\* it serves nothing: SessionLoop::Run returns the failure), unless the run
+\* serves on.
 DurablePointFails ==
-    /\ busy /\ due
+    /\ ~busy /\ due
     /\ failed' = TRUE /\ poisoned' = PoisonedAfterFailure
     /\ busy' = (poisoned' /\ ~BugPoisonedRunGoesOn) /\ ended' = ~busy'
-    /\ due' = FALSE
-    /\ UNCHANGED <<since, oldest, dirty, owed, fsynced, unsynced, owedSync>>
+    /\ due' = FALSE /\ owed' = TRUE
+    /\ UNCHANGED <<since, oldest, dirty, fsynced, unsynced, owedSync>>
     /\ UNCHANGED filledUnsynced
     /\ UNCHANGED clockVars
 
@@ -519,7 +521,8 @@ Init ==
 Next ==
     \/ Commit \/ Phase1 \/ Phase1Fails \/ AutoCheckpoint
     \/ AutoCheckpointFails
-    \/ Start \/ Fsync \/ FsyncFails \/ Finish \/ PointEnds \/ DurablePointFails
+    \/ Start \/ Fsync \/ FsyncFails \/ Finish
+    \/ PointStep \/ PointEnds \/ DurablePointFails
     \/ DiscardAndRestart \/ StopAndCarry \/ OwedSync
     \/ Tick \/ PowerLossAndRestart
     \/ Change \/ MissedChange \/ SeeChange
@@ -548,13 +551,15 @@ UnsyncedIsDirty == unsynced /\ ~owedSync => dirty
 FailureKnown == failed => poisoned
 
 \* The bound: a request that starts while a commit a power loss may lose is
-\* a period old ends with every commit durable (with no period, none:
-\* limitations/durability_zero_period.cfg).
-BoundAtRequestEnd == ended /\ owed => oldest = None
+\* a period old ends with every commit durable, or with a sync point under
+\* way, whose end makes them so (with no period, none:
+\* limitations/durability_zero_period.cfg). The point is a number of steps,
+\* not of ticks: the loop does one after each request (SessionLoop::Run).
+BoundAtRequestEnd == ended /\ owed => oldest = None \/ due
 
 \* Why: between requests, every commit a power loss may lose came after the
-\* last sync point.
-LostOnlySinceSync == ~busy /\ oldest # None => oldest <= since
+\* last sync point began, or that point has yet to end.
+LostOnlySinceSync == ~busy /\ oldest # None => oldest <= since \/ due
 
 \* An FSYNC's durable point: once it has replied OK, and until the next
 \* commit, a power loss loses nothing (the inode rows an NFS client's
