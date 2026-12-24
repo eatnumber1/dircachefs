@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -23,6 +24,7 @@ namespace {
 
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
+using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::SizeIs;
@@ -346,6 +348,41 @@ TEST(InstructionPinsTest, TheFunctionsKeptAreTheTwentyWithTheMost) {
   ASSERT_THAT(pins.at("x").top, SizeIs(kPinnedFunctionCount));
   EXPECT_EQ(pins.at("x").top.front().first, "f30");
   EXPECT_EQ(pins.at("x").top.back().first, "f11");
+}
+
+// Two names that agree up to the cut are two rows, each with its own count.
+TEST(InstructionPinsTest, ALongNameIsCutInItsRow) {
+  constexpr std::array<std::string_view, 1> kOrder = {"x"};
+  std::string whole(kPinnedNameBytes, 'w');
+  std::string prefix(kPinnedNameBytes, 'v');
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["x"] = Profile("x", kPinned,
+                          {{absl::StrCat(prefix, "::One"), kBusy},
+                           {absl::StrCat(prefix, "::Two"), kQuiet},
+                           {whole, kSmall}});
+  std::string cut = absl::StrCat(prefix, "...");
+  EXPECT_EQ(RenderPins("", kOrder, measured),
+            absl::StrCat("op/x ", kPinned, "\n",             //
+                         "fn/x\t", kBusy, "\t", cut, "\n",   //
+                         "fn/x\t", kQuiet, "\t", cut, "\n",  //
+                         "fn/x\t", kSmall, "\t", whole, "\n"));
+}
+
+// A report compares such rows one by one, the most instructions first: here
+// the first moved, and the second did not.
+TEST(InstructionPinsTest, RowsOfOneCutNameAreComparedEachWithItsOwn) {
+  std::string prefix(kPinnedNameBytes, 'v');
+  std::string cut = absl::StrCat(prefix, "...");
+  absl::btree_map<std::string, Pin> pins;
+  pins["x"] = Pin{.served = kPinned, .top = {{cut, kMoved}, {cut, kQuiet}}};
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["x"] = Profile("x", kPastTheLimitAbove,
+                          {{absl::StrCat(prefix, "::One"), kMovedTo},
+                           {absl::StrCat(prefix, "::Two"), kQuiet}});
+  std::vector<std::string> failures = ComparePins(pins, measured);
+  ASSERT_THAT(failures, SizeIs(1));
+  EXPECT_THAT(failures[0], EndsWith(absl::StrCat("\n    +", kBusy, "  ", cut)));
+  EXPECT_EQ(absl::c_count(failures[0], '\n'), 1) << failures[0];
 }
 
 TEST(InstructionPinsTest, WithinOnePercentHoldsEitherWay) {

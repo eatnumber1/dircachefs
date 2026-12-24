@@ -28,6 +28,12 @@ inline constexpr uint64_t kInstructionPolicyPercent = 1;
 // the pins file keeps, to say what moved.
 inline constexpr size_t kPinnedFunctionCount = 20;
 
+// How many bytes of a function's name a row or a report has; a longer name is
+// cut there and ends in "...". The rows are for a reader, and a visitor's
+// mangled name, thousands of characters, changes with every handler. chosen:
+// two lines of a wide terminal.
+inline constexpr size_t kPinnedNameBytes = 200;
+
 // One dump of callgrind (`CALLGRIND_DUMP_STATS_AT(name)`): one operation.
 struct OperationProfile {
   std::string name;

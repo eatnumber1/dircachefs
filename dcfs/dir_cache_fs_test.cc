@@ -24788,7 +24788,8 @@ constexpr std::string_view kPinsHeader =
     "# `-c opt` build). The test fails when one is more than\n"
     "# kInstructionPolicyPercent above or below its pin. The `fn/` rows are\n"
     "# the 20 functions with the most instructions of their own, to say\n"
-    "# what moved. Rewrite with the command the failure prints.\n"
+    "# what moved; a name longer than kPinnedNameBytes is cut (\"...\").\n"
+    "# Rewrite with the command the failure prints.\n"
     "# shrink-only: count prefix=op/\n"
     "# op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION\n";
 

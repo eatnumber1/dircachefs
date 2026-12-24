@@ -101,6 +101,7 @@ cc_test(
     deps = [
         ":assert_ok_and_assign",
         ":instruction_pins",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",

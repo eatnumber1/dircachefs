@@ -4,7 +4,8 @@
 # `-c opt` build). The test fails when one is more than
 # kInstructionPolicyPercent above or below its pin. The `fn/` rows are
 # the 20 functions with the most instructions of their own, to say
-# what moved. Rewrite with the command the failure prints.
+# what moved; a name longer than kPinnedNameBytes is cut ("...").
+# Rewrite with the command the failure prints.
 # shrink-only: count prefix=op/
 # op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION
 op/lookup 2447456
@@ -45,7 +46,7 @@ fn/getattr	31014	__memcpy_avx_unaligned_erms
 fn/getattr	29400	sqlite3_column_type
 fn/getattr	29265	sqlite3BtreeTableMoveto
 fn/getattr	25600	pthread_mutex_lock
-fn/getattr	23300	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::__grow_by_and_replace(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, char const*)
+fn/getattr	23300	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::__grow_by_and_replace(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, c...
 fn/getattr	22200	btreeBeginTrans
 fn/getattr	19900	releaseMemArray
 fn/getattr	18600	unixShmLock
@@ -55,7 +56,7 @@ fn/getattr	14500	absl::lts_20260817::hash_internal::(anonymous namespace)::LowLe
 fn/getattr	14100	dcfs::DecodeDeviceMessage(std::__1::span<char const, 18446744073709551615ul>, dcfs::SessionState)
 fn/getattr	13500	getPageNormal
 fn/getattr	13400	vdbeCommit
-fn/getattr	13000	_ZNSt3__116__variant_detail12__visitation6__base12__dispatcherIJLm5EEE10__dispatchB9nqn220108IONS1_9__variant15__value_visitorIN4absl12lts_202608178OverloadIJZN4dcfs12FuseDispatch5ServeERKNSB_14DecodedRequestERNSB_9ReplySinkEE3$_0ZNSC_5ServeESF_SH_E3$_1ZNSC_5ServeESF_SH_E3$_2ZNSC_5ServeESF_SH_E3$_3ZNSC_5ServeESF_SH_E3$_4ZNSC_5ServeESF_SH_E3$_5ZNSC_5ServeESF_SH_E3$_6ZNSC_5ServeESF_SH_E3$_7ZNSC_5ServeESF_SH_E3$_8ZNSC_5ServeESF_SH_E3$_9ZNSC_5ServeESF_SH_E4$_10ZNSC_5ServeESF_SH_E4$_11ZNSC_5ServeESF_SH_E4$_12ZNSC_5ServeESF_SH_E4$_13ZNSC_5ServeESF_SH_E4$_14ZNSC_5ServeESF_SH_E4$_15ZNSC_5ServeESF_SH_E4$_16ZNSC_5ServeESF_SH_E4$_17ZNSC_5ServeESF_SH_E4$_18ZNSC_5ServeESF_SH_E4$_19ZNSC_5ServeESF_SH_E4$_20ZNSC_5ServeESF_SH_E4$_21ZNSC_5ServeESF_SH_E4$_22ZNSC_5ServeESF_SH_E4$_23ZNSC_5ServeESF_SH_E4$_24ZNSC_5ServeESF_SH_E4$_25ZNSC_5ServeESF_SH_E4$_26ZNSC_5ServeESF_SH_E4$_27ZNSC_5ServeESF_SH_E4$_28ZNSC_5ServeESF_SH_E4$_29ZNSC_5ServeESF_SH_E4$_30ZNSC_5ServeESF_SH_E4$_31ZNSC_5ServeESF_SH_E4$_32ZNSC_5ServeESF_SH_E4$_33ZNSC_5ServeESF_SH_E4$_34ZNSC_5ServeESF_SH_E4$_35ZNSC_5ServeESF_SH_E4$_36ZNSC_5ServeESF_SH_E4$_37ZNSC_5ServeESF_SH_E4$_38ZNSC_5ServeESF_SH_E4$_39EEEEEJRKNS0_6__baseILNS0_6_TraitE1EJNSB_11InitRequestENSB_14DestroyRequestENSB_13LookupRequestENSB_13ForgetRequestENSB_18BatchForgetRequestENSB_14GetattrRequestENSB_14SetattrRequestENSB_15ReadlinkRequestENSB_14SymlinkRequestENSB_12MknodRequestENSB_12MkdirRequestENSB_13UnlinkRequestENSB_12RmdirRequestENSB_13RenameRequestENSB_11LinkRequestENSB_11OpenRequestENSB_14OpendirRequestENSB_11ReadRequestENSB_14ReaddirRequestENSB_18ReaddirplusRequestENSB_12WriteRequestENSB_13StatfsRequestENSB_14ReleaseRequestENSB_17ReleasedirRequestENSB_12FsyncRequestENSB_15FsyncdirRequestENSB_15SetxattrRequestENSB_15GetxattrRequestENSB_16ListxattrRequestENSB_18RemovexattrRequestENSB_12FlushRequestENSB_13AccessRequestENSB_13CreateRequestENSB_14TmpfileRequestENSB_16InterruptRequestENSB_16FuseIoctlRequestENSB_16FallocateRequestENSB_12LseekRequestENSB_20CopyFileRangeRequestENSB_18UnsupportedRequestEEEEEEEDcT_DpT0_
+fn/getattr	13000	_ZNSt3__116__variant_detail12__visitation6__base12__dispatcherIJLm5EEE10__dispatchB9nqn220108IONS1_9__variant15__value_visitorIN4absl12lts_202608178OverloadIJZN4dcfs12FuseDispatch5ServeERKNSB_14Decode...
 fn/create	7441526	sqlite3VdbeExec
 fn/create	3901824	walChecksumBytes
 fn/create	3853796	__memset_avx2_unaligned_erms
@@ -97,23 +98,23 @@ fn/write4k	91100	sqlite3_reset
 fn/write4k	89100	sqlite3VdbeHalt
 fn/write4k	83753	sqlite3BtreeTableMoveto
 fn/fsync	25600	free
-fn/fsync	15500	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::__grow_by_and_replace(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, char const*)
+fn/fsync	15500	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::__grow_by_and_replace(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, c...
 fn/fsync	15200	malloc
 fn/fsync	14100	dcfs::DecodeDeviceMessage(std::__1::span<char const, 18446744073709551615ul>, dcfs::SessionState)
-fn/fsync	13300	_ZNSt3__116__variant_detail12__visitation6__base12__dispatcherIJLm24EEE10__dispatchB9nqn220108IONS1_9__variant15__value_visitorIN4absl12lts_202608178OverloadIJZN4dcfs12FuseDispatch5ServeERKNSB_14DecodedRequestERNSB_9ReplySinkEE3$_0ZNSC_5ServeESF_SH_E3$_1ZNSC_5ServeESF_SH_E3$_2ZNSC_5ServeESF_SH_E3$_3ZNSC_5ServeESF_SH_E3$_4ZNSC_5ServeESF_SH_E3$_5ZNSC_5ServeESF_SH_E3$_6ZNSC_5ServeESF_SH_E3$_7ZNSC_5ServeESF_SH_E3$_8ZNSC_5ServeESF_SH_E3$_9ZNSC_5ServeESF_SH_E4$_10ZNSC_5ServeESF_SH_E4$_11ZNSC_5ServeESF_SH_E4$_12ZNSC_5ServeESF_SH_E4$_13ZNSC_5ServeESF_SH_E4$_14ZNSC_5ServeESF_SH_E4$_15ZNSC_5ServeESF_SH_E4$_16ZNSC_5ServeESF_SH_E4$_17ZNSC_5ServeESF_SH_E4$_18ZNSC_5ServeESF_SH_E4$_19ZNSC_5ServeESF_SH_E4$_20ZNSC_5ServeESF_SH_E4$_21ZNSC_5ServeESF_SH_E4$_22ZNSC_5ServeESF_SH_E4$_23ZNSC_5ServeESF_SH_E4$_24ZNSC_5ServeESF_SH_E4$_25ZNSC_5ServeESF_SH_E4$_26ZNSC_5ServeESF_SH_E4$_27ZNSC_5ServeESF_SH_E4$_28ZNSC_5ServeESF_SH_E4$_29ZNSC_5ServeESF_SH_E4$_30ZNSC_5ServeESF_SH_E4$_31ZNSC_5ServeESF_SH_E4$_32ZNSC_5ServeESF_SH_E4$_33ZNSC_5ServeESF_SH_E4$_34ZNSC_5ServeESF_SH_E4$_35ZNSC_5ServeESF_SH_E4$_36ZNSC_5ServeESF_SH_E4$_37ZNSC_5ServeESF_SH_E4$_38ZNSC_5ServeESF_SH_E4$_39EEEEEJRKNS0_6__baseILNS0_6_TraitE1EJNSB_11InitRequestENSB_14DestroyRequestENSB_13LookupRequestENSB_13ForgetRequestENSB_18BatchForgetRequestENSB_14GetattrRequestENSB_14SetattrRequestENSB_15ReadlinkRequestENSB_14SymlinkRequestENSB_12MknodRequestENSB_12MkdirRequestENSB_13UnlinkRequestENSB_12RmdirRequestENSB_13RenameRequestENSB_11LinkRequestENSB_11OpenRequestENSB_14OpendirRequestENSB_11ReadRequestENSB_14ReaddirRequestENSB_18ReaddirplusRequestENSB_12WriteRequestENSB_13StatfsRequestENSB_14ReleaseRequestENSB_17ReleasedirRequestENSB_12FsyncRequestENSB_15FsyncdirRequestENSB_15SetxattrRequestENSB_15GetxattrRequestENSB_16ListxattrRequestENSB_18RemovexattrRequestENSB_12FlushRequestENSB_13AccessRequestENSB_13CreateRequestENSB_14TmpfileRequestENSB_16InterruptRequestENSB_16FuseIoctlRequestENSB_16FallocateRequestENSB_12LseekRequestENSB_20CopyFileRangeRequestENSB_18UnsupportedRequestEEEEEEEDcT_DpT0_
+fn/fsync	13300	_ZNSt3__116__variant_detail12__visitation6__base12__dispatcherIJLm24EEE10__dispatchB9nqn220108IONS1_9__variant15__value_visitorIN4absl12lts_202608178OverloadIJZN4dcfs12FuseDispatch5ServeERKNSB_14Decod...
 fn/fsync	12653	sqlite3_file_control
 fn/fsync	9400	dcfs::SessionLoop::ServeMessage(std::__1::span<char const, 18446744073709551615ul>)
 fn/fsync	8200	dcfs::DirCacheFS::Fsync(dcfs::FuseRequest&, long, dcfs::FsyncRequest const&)
 fn/fsync	7000	dcfs::(anonymous namespace)::ReadInHeader(std::__1::span<char const, 18446744073709551615ul>)
 fn/fsync	6414	__memcpy_avx_unaligned_erms
 fn/fsync	6100	dcfs::FuseDispatch::Serve(dcfs::DecodedRequest const&, dcfs::ReplySink&)
-fn/fsync	5500	absl::lts_20260817::container_internal::btree_container<absl::lts_20260817::container_internal::btree<absl::lts_20260817::container_internal::map_params_impl<unsigned long, dcfs::(anonymous namespace)::Reply> > >::erase(absl::lts_20260817::container_internal::btree_iterator<absl::lts_20260817::container_internal::btree_node<absl::lts_20260817::container_internal::map_params_impl<unsigned long, dcfs::(anonymous namespace)::Reply> >, std::__1::pair<unsigned long const, dcfs::(anonymous namespace)::Reply>&, std::__1::pair<unsigned long const, dcfs::(anonymous namespace)::Reply>*>)
-fn/fsync	5310	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<long, dcfs::DirCacheFS::BackingFile>>::iterator absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<long, dcfs::DirCacheFS::BackingFile>>::find<long>(long const&)
-fn/fsync	5200	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<unsigned long, dcfs::DirCacheFS::OpenFile>>::iterator absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<unsigned long, dcfs::DirCacheFS::OpenFile>>::find<unsigned long>(unsigned long const&)
+fn/fsync	5500	absl::lts_20260817::container_internal::btree_container<absl::lts_20260817::container_internal::btree<absl::lts_20260817::container_internal::map_params_impl<unsigned long, dcfs::(anonymous namespace)...
+fn/fsync	5310	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<long, dcfs::DirCacheFS::BackingFile>>::iterator absl::lts_20260817::container_internal::r...
+fn/fsync	5200	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<unsigned long, dcfs::DirCacheFS::OpenFile>>::iterator absl::lts_20260817::container_inter...
 fn/fsync	5000	absl::lts_20260817::Now()
 fn/fsync	4633	absl::lts_20260817::Duration::operator-=(absl::lts_20260817::Duration)
 fn/fsync	4500	dcfs::(anonymous namespace)::DecodeBody(dcfs::(anonymous namespace)::ArgReader&, unsigned int)
-fn/fsync	4400	_ZNSt3__116__variant_detail12__visitation6__base12__dispatcherIJLm24EEE10__dispatchB9nqn220108IONS1_9__variant15__value_visitorIN4absl12lts_202608178OverloadIJZN4dcfs11SessionLoop12ServeMessageENS_4spanIKcLm18446744073709551615EEEE3$_1ZNSC_12ServeMessageESF_E3$_2ZNSC_12ServeMessageESF_E3$_3ZNSC_12ServeMessageESF_E3$_4EEEEEJRNS0_6__baseILNS0_6_TraitE1EJNSB_11InitRequestENSB_14DestroyRequestENSB_13LookupRequestENSB_13ForgetRequestENSB_18BatchForgetRequestENSB_14GetattrRequestENSB_14SetattrRequestENSB_15ReadlinkRequestENSB_14SymlinkRequestENSB_12MknodRequestENSB_12MkdirRequestENSB_13UnlinkRequestENSB_12RmdirRequestENSB_13RenameRequestENSB_11LinkRequestENSB_11OpenRequestENSB_14OpendirRequestENSB_11ReadRequestENSB_14ReaddirRequestENSB_18ReaddirplusRequestENSB_12WriteRequestENSB_13StatfsRequestENSB_14ReleaseRequestENSB_17ReleasedirRequestENSB_12FsyncRequestENSB_15FsyncdirRequestENSB_15SetxattrRequestENSB_15GetxattrRequestENSB_16ListxattrRequestENSB_18RemovexattrRequestENSB_12FlushRequestENSB_13AccessRequestENSB_13CreateRequestENSB_14TmpfileRequestENSB_16InterruptRequestENSB_16FuseIoctlRequestENSB_16FallocateRequestENSB_12LseekRequestENSB_20CopyFileRangeRequestENSB_18UnsupportedRequestEEEEEEEDcT_DpT0_
+fn/fsync	4400	_ZNSt3__116__variant_detail12__visitation6__base12__dispatcherIJLm24EEE10__dispatchB9nqn220108IONS1_9__variant15__value_visitorIN4absl12lts_202608178OverloadIJZN4dcfs11SessionLoop12ServeMessageENS_4sp...
 fn/fsync	4400	dcfs::DirCacheFS::MaybeSyncNow()
 fn/fsync	4300	dcfs::FuseRequest::ReplyErrno(int)
 fn/readdir100	30760900	sqlite3VdbeExec
@@ -193,6 +194,6 @@ fn/release	101506	sqlite3_reset
 fn/release	95000	sqlite3_column_int64
 fn/release	94296	sqlite3VdbeSerialGet
 fn/release	93100	releaseMemArray
-fn/release	88448	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, std::__1::unique_ptr<dcfs::sqlite3::Statement, std::__1::default_delete<dcfs::sqlite3::Statement> > >>::iterator absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, std::__1::unique_ptr<dcfs::sqlite3::Statement, std::__1::default_delete<dcfs::sqlite3::Statement> > >>::find_large<std::__1::basic_string_view<char, std::__1::char_traits<char> > >(std::__1::basic_string_view<char, std::__1::char_traits<char> > const&)
+fn/release	88448	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, st...
 fn/release	85500	getPageNormal
 fn/release	72394	walIndexAppend

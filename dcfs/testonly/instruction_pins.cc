@@ -2,6 +2,7 @@
 #include "dcfs/testonly/instruction_pins.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
@@ -56,7 +57,15 @@ bool CostOf(std::string_view line, uint64_t &cost) {
 
 using FunctionCounts = std::vector<std::pair<std::string, uint64_t>>;
 
-// The functions with the most instructions of their own, the most first.
+// `function` as a row has it (kPinnedNameBytes).
+std::string RowName(std::string function) {
+  if (function.size() <= kPinnedNameBytes) return function;
+  function.resize(kPinnedNameBytes);
+  return absl::StrCat(function, "...");
+}
+
+// The functions with the most instructions of their own, the most first, each
+// a row of its own even where two cut names are the same.
 FunctionCounts Top(const absl::btree_map<std::string, uint64_t> &self) {
   FunctionCounts all(self.begin(), self.end());
   // Equal counts by name, so that the order is the same every time.
@@ -64,7 +73,22 @@ FunctionCounts Top(const absl::btree_map<std::string, uint64_t> &self) {
     return a.second != b.second ? a.second > b.second : a.first < b.first;
   });
   if (all.size() > kPinnedFunctionCount) all.resize(kPinnedFunctionCount);
+  for (auto &[function, count] : all) function = RowName(std::move(function));
   return all;
+}
+
+// A row's name, and how many rows of the same name come before it.
+using RowKey = std::pair<std::string, size_t>;
+
+// The rows `top` by their keys, so that the rows of one cut name pair up with
+// another run's in their order.
+absl::btree_map<RowKey, uint64_t> ByRow(const FunctionCounts &top) {
+  absl::btree_map<std::string, size_t> seen;
+  absl::btree_map<RowKey, uint64_t> rows;
+  for (const auto &[function, count] : top) {
+    rows[{function, seen[function]++}] = count;
+  }
+  return rows;
 }
 
 std::string Percent(uint64_t measured, uint64_t pin) {
@@ -237,16 +261,16 @@ std::optional<std::string> Judge(const std::string &name, const Pin &pin,
 // Each function's instructions less its pin's, those that differ, the largest
 // change first, as report lines.
 std::string MovedFunctions(const Pin &pin, const OperationProfile &run) {
-  absl::btree_map<std::string, std::pair<uint64_t, uint64_t>> moved;
-  for (const auto &[function, count] : pin.top) moved[function].first = count;
-  for (const auto &[function, count] : Top(run.self)) {
-    moved[function].second = count;
+  absl::btree_map<RowKey, std::pair<uint64_t, uint64_t>> moved;
+  for (const auto &[row, count] : ByRow(pin.top)) moved[row].first = count;
+  for (const auto &[row, count] : ByRow(Top(run.self))) {
+    moved[row].second = count;
   }
   std::vector<std::pair<int64_t, std::string>> deltas;
-  for (const auto &[function, counts] : moved) {
+  for (const auto &[row, counts] : moved) {
     int64_t delta = static_cast<int64_t>(counts.second) -
                     static_cast<int64_t>(counts.first);
-    if (delta != 0) deltas.emplace_back(delta, function);
+    if (delta != 0) deltas.emplace_back(delta, row.first);
   }
   absl::c_sort(deltas, [](const auto &a, const auto &b) {
     return std::llabs(a.first) != std::llabs(b.first)
