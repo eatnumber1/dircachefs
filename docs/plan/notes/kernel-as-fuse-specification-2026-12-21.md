@@ -2260,6 +2260,153 @@ request is copied out.
   `ALocalStructCountsOnlyForASendThatWaits`,
   `AMakerWhoseObjectEscapesRefusesItsCallers`.)
 
+- **O17 again, a name given later** (2026-12-23). fuse_readahead of v6.12 and
+  v6.18 declares `ap` before it has an object and stores `&ia->ap` in it each
+  turn. A pointer each of whose stores is the address of one part of one object
+  names it where every path to each load of it ran such a store after the
+  object's own pointer was last given one: a must-analysis over the CFG
+  (`NameAssigned`, `NamedAtEach`). A conditional whose other arm is NULL is its
+  one arm (`ButNull`): `args = ra ? &ra->args : NULL`. On the edge on which the
+  object's own pointer is tested NULL there is no object (`NullEdge`).
+  Fixtures, of `heap_test`: `APointerGivenTheObjectsAddressLaterNamesIt`,
+  `APointerThatMayBeGivenAnotherObjectNamesNone`.
+- **O20 again, what a variable held.** fuse_do_ioctl stores one value in a local
+  and in a field of the first argument, `inarg.in_size = in_size = ...`, and the
+  local in the size, all again on each retry. O11 asked for a variable that
+  never changes. A field holds a variable's value from the store of it to the
+  next of either (`HeldAt`, `VariableStored`); the size is the field's when the
+  field held the variable where the size was stored and no path from there to
+  the send stores in the field (`HoldsSince`, which follows the paths from that
+  store alone: what a shape has of it, it has from the last time it ran). A size
+  taken beside the object, `args->in_args[1].size = inarg->size`, is that
+  field's until a store may touch it (`SizeBeside`). Fixtures, of
+  `lifetimes_test`: `ARequestSentAgainWithOtherSizesIsFollowed`,
+  `ASizeThatIsNoLongerTheFieldsIsRefused`.
+- **O10 again, a condition on a variable** that such a field holds is a
+  condition on the field: the row of an IOCTL with no payload says
+  `!(arg0.fuse_ioctl_in.in_size)`, and a consumer knows that the field is 0
+  (`VariableTested`, `Resolved`). That it is not 0 is said only when the field
+  holds each value of the variable: a size_t of 2^32 is 0 in 32 bits.
+- **O21 again, an object in a struct** that waited. Its slots are as they were
+  but for what others may have stored in them, by the same rule with one more
+  way to the object: container_of, from the request's pointer, to the struct it
+  is in (`RequestsObject`, `kInAStruct`). A pointer to that struct read from
+  memory is never to it, as it did not escape. What is beside the object is
+  unknown. Fixture: `AStoreByOthersInAStructIsWhatMayHaveChanged`.
+- **O23, an object whose pointer is kept** (2026-12-23). Read-ahead of v7.3,
+  write-back and the releases keep the pointer in memory, in a field or by a
+  list entry, between the stores that make a request and the send. A function
+  that takes one from there may have any object of that struct. So the engine
+  computes, for each struct, the shapes an object of it may have *whenever a
+  function takes its pointer from memory* (`kept_`), as the least fixpoint of
+  what all functions of the units do (`SettleKept`):
+  - It is asked only of a struct of which some object is made, all zero, and its
+    pointer stored in what is no local (`FindKeepable`); an object of any other
+    is refused where its pointer is stored, as before.
+  - A store of the pointer, a return of it, or a call given the address of what
+    is beside the object (`list_add_tail(&wpa->queue_entry, ...)`) *keeps* it,
+    as an object of the pointer's struct, or of each struct around that place on
+    the way to the object, which container_of may give back (`Keeping`,
+    `RecordsDown`). From then on its shape is a kept one whenever another
+    function may run: at each call that may reach a function with such a pointer
+    (`TouchesKept`), when the function's own pointer is given another object,
+    and at its end (`Found`, `Keep`). After such a call it may have any kept
+    shape (`LetOthersRun`).
+  - A local pointer that is only ever given objects from memory, new ones or
+    NULL is a root, as O22's: it starts with every kept shape (`Made::kTaken`),
+    and its function's stores are applied in order, so the shape a release
+    leaves is whole. A pointer used where it is read, `data.ia`, runs its callee
+    from every kept shape (`RunOnKept`). A followed pointer that is given the
+    object of another is given it as from memory: that store keeps it
+    (`SubjectGiven`).
+  - Every other expression of every function whose type is a pointer to such a
+    struct, or to the union one is in, is a *handle* (`HandlesOf`), but for what
+    only passes one on: a parenthesis, a conditional, a statement expression, a
+    conversion to the same type. What becomes of a handle is one of one closed
+    list (`UseOfPointer`; `UseOfMember` for `p->...`): it is only looked at; it
+    is copied as what it is, so that whoever loads the copy has a handle again;
+    it gives a followed name a part; it is given to a function known by name,
+    which is run from every kept shape; a field is loaded; what is beside the
+    object is stored in, as O18 says, or its address taken; another member of
+    the union is stored in. Whatever else, by its kind or its place, makes every
+    slot of the struct's shapes unknown, there and nowhere else (`Saturate`),
+    and with it the shapes of each struct it is in or holds: an object may be
+    found by a pointer to either (`alike_`). So does an object from anywhere but
+    zeroed memory, and the value of an element of a kept object, loaded: that is
+    the address of what may be beside the object. So the list of what is
+    followed need not be complete for the rows to be right.
+  - The plan of a pointer has the uses of that pointer alone. So where a
+    function stores in an object by one pointer, or beside it what counts a
+    size, or sends it, every followed pointer of the function that may be to it
+    is refused when the function stores or sends by that one too, or gives it to
+    a function, or when its
+    object is a caller's as well: given to the function and not freed on each
+    path, or given back (`FindMixed`, `Acts`, `Leaves`). By their types two
+    pointers may be to one object when one's struct is in the other's on the way
+    to it. What counts a size is in a struct that some function sends
+    (`FindSent`).
+  - A completion that does not free its object is run from the objects of every
+    request found that names it, as the request leaves them, and what it does is
+    a kept shape like any other's (`NoteCompleted`, `Complete`). A function that
+    is given such an object and is called by a pointer in any other way may be
+    given any: refused, unless it only sends, which has a refusal row of its
+    own. Of one that frees the object on every path nothing is kept, and an
+    object whose request has such a completion is found by others as it was: if
+    that request was queued, a second one of the object frees it twice, the
+    kernel's own fault, and if it was not, no reply changed it (`Found`).
+  - An object of a kept struct is looked for where a pointer to that struct or
+    to the union it is in leads. One in an array, in a struct that is no kept
+    one itself, or in a variable that is no function's own makes the struct's
+    shapes unknown (`RefuseUnrecognised`). So does one that container_of finds
+    from a request's `args`, in the function that has it or in one it gives it
+    to, but for a completion's own: that object may be one that was never kept
+    (`RefuseRequests`).
+  - Another member of a union the struct is in (`union fuse_file_args`) lies
+    over the object: a store there, or its address, leaves the slots in its
+    bytes unknown (`StoreOverlaid`), and memset of the whole to zero, by the
+    pointer the object was reached by, clears them (`AddClears`).
+  - The send of a kept object that is not waited for has a row only when its
+    completion, `end`, frees it on every path (`FindFreeing`, `SendRows`): else
+    others may take it from memory and store in it while the request has it.
+  - **O24, what a send returned** (2026-12-24). A second send of an object that
+    a request may still have is refused, always. fuse_send_writepage's, after
+    -ENOMEM, is not one: the members return that constant only where they have
+    sent nothing, and other constants after they have. So a shape holds the
+    constant the last call given the object returned, and the variable that has
+    it (`kResult`, `NoteResult`), and does not take the edge of a test it fails
+    (`Taking`). Of a call that waited nothing is known: that is the reply's.
+
+  *What was never filled.* The object of RELEASE is in the memory OPEN's reply
+  was put in, and fuse_file_put sends it when the last reference goes: that
+  fuse_prepare_release came first is the kernel's counting, no fact of a store,
+  and it is not assumed. So the site has, beside the rows of RELEASE and
+  RELEASEDIR, a row `opcode=0[never stored]` of the object as it was made and
+  one `opcode=any[fuse_open_out.open_flags]`, of it with that reply in it, which
+  says no more than that. They name no op and are counted among the rows that
+  name none. Whoever uses the table shows what it does with one: dcfs answers
+  opcode 0, and each value its own replies to OPEN have in that field, with
+  ENOSYS (`AnObjectSentUnfilledIsNoOpDcfsServes`).
+
+  Fixtures, of `kept_test`: `AnObjectAFieldKeepsIsFollowed`,
+  `AnObjectTakenOffAListIsTheOnePutOnIt`,
+  `AnObjectOnAnothersListIsSentByItsCompletion` (v6.12's tree and lists),
+  `AnObjectSentByWhoeverDropsItLastIsFollowed`,
+  `WhatOneFunctionStoresInAKeptObjectAnotherSends`,
+  `AKeptObjectOthersMayStoreInUnseenIsRefused`,
+  `AnotherNameOfTheObjectSentIsRefused`,
+  `AnotherNameWhereTheObjectIsOnlyPassedOnIsRefused`,
+  `APointerOverTheCountingFieldCounts`,
+  `WhatACompletionKeepsOthersFind`, `AnObjectFoundFromItsRequestIsRefused`,
+  `OthersMayStoreInAnObjectWhoseSendFailed`,
+  `AKeptObjectItsCompletionLeavesIsNotSentInTheBackground`,
+  `AKeptStructInWhatIsNotRecognisedIsRefused`,
+  `ASizeReadBesideTheObjectIsItsFieldsUntilAStore`,
+  `AUnionsOtherMemberIsBytesOfTheObject`,
+  `WhatIsDoneByAPointerToAPartIsDoneToTheWhole`,
+  `APointerGivenOneOfTwoObjectsMayBeToEither`,
+  `AValueLoadedFromAKeptObjectIsAPointerBesideIt`,
+  `AUnionsBytesOverAFieldNobodyKnowsAreAnyFields`.
+
 Which ops each gives, on all three kernels but where it says: O16 to O19
 READLINK, READDIR, READDIRPLUS, READ (the one folio) and WRITE (through the
 cache); O20 fuse_priv_ioctl's IOCTL; O21 COPY_FILE_RANGE and
@@ -2269,24 +2416,10 @@ and WRITE by direct I/O. The rows that name no opcode are then 29 / 31 / 38.
 tests `write` in fuse_get_user_pages and again before the send, and the
 engine does not relate the two.
 
-What stays out:
-
-- *Read ahead and write back*: the pointer is kept in memory (`data->ia`, a
-  list) between the fill and the send. The sends are of the ops above but not
-  followed: they stay refusals that name no op.
-- *IOCTL of fuse_do_ioctl*: its payload's size is a local assigned again on
-  each retry, with the field, in one chain of assignments; O11's variable must
-  be unchanged. A refusal that names IOCTL.
-- *RELEASE and RELEASEDIR*. "Every write of the program" to `release_args`
-  is one function's, but the object is all zero from `fuse_file_alloc` until
-  then, or holds OPEN's reply in the same bytes. That no one sends it before
-  `fuse_prepare_release` ran is the kernel's reference counting (`ff->count`
-  is 1 until a release), not a fact of any store: a rule would need it as an
-  assumption that is not on the list below, and it was ruled out
-  (2026-12-22). What would close it without: that function is the one writer
-  of the object's fields in the whole program, so a send sees either nothing
-  written or that shape. A row "zero or this shape" says so, and a consumer may
-  use it if its decoder refuses the zero one. Not built.
+O17's second half gives READ ahead on 6.12 and 6.18; O20's, O10's and O21's the
+IOCTL of fuse_do_ioctl; O23 READ ahead on 7.3, WRITE back, RELEASE and
+RELEASEDIR. The table then has a derived row for every op dcfs serves and no
+refusal names one.
 
 ### What "complete" means
 
@@ -2359,10 +2492,35 @@ replaced by a point release that gains a backported op (6.12.122 to 6.12.130
 gaining op 53). Labels order as dotted numbers, then any other label after
 them all, so that the order is total.
 
-The requests the kernel builds by hand, outside `struct fuse_args`
-(dev.c's `fuse_read_interrupt`, `fuse_read_single_forget`,
-`fuse_read_batch_forget`), are found structurally (`HandBuiltRows`,
-survey.cc): every declaration that stores a `struct fuse_in_header`'s
+The requests the kernel builds by hand, outside `struct fuse_args` (dev.c's
+`fuse_read_interrupt`, `fuse_read_single_forget`, `fuse_read_batch_forget`), are
+found structurally (`HandBuiltRows`, survey.cc), and what each is on the wire is
+read from its function (`HandBuiltWire`, hand_built.cc, 2026-12-23) by a closed
+grammar (2026-12-24): each statement, in order, is one of a few forms, and each
+expression in it one of theirs. First come the declarations and stores that give
+each variable its value, once, and `if (VALUE) return -ERROR;`; then the copies:
+the header, whole and zero but for what it was given; one struct, the same, if
+that copy did not fail; and in BATCH_FORGET one struct for each link of a list,
+in a loop of one form; then the return of the first error or of what the
+header's `len` says, which must be what was copied, and is what read(2) gives
+the daemon. A function called for what it does to something else is one of a
+list (`kElsewhere`), and is given neither the state, nor the list, nor the
+address of a variable of the function's own. What is left over, whatever it is,
+gives the row `not modelled`, with it. As first written it looked for the forms
+it knew and stepped over what touched none of the structs; the coverage work
+found some twenty changes of the three functions that were derived and should
+not have been, a goto among them. None is in v6.12, v6.18 or v7.3-rc7, and no
+row changed.
+Fixtures, of `hand_built_test`: `TheKernelsThreeAreDerived` and the
+near misses of `ANearMissIsNotDerived`. The table says what an INTERRUPT is, not
+when one comes: that none is read for a request already answered is dev.c's
+(`fuse_request_end` takes it off the queue under the queue's lock) and dcfs's,
+whose one thread both reads and replies, and a guest pins it
+(test/qemu/guest/kernel_facts_fuse_interrupt_test.cc,
+`AfterTheReplyNoInterruptIsReadable`).
+
+A function whose copies are not derived, or that makes none, is found so: every
+declaration that stores a `struct fuse_in_header`'s
 `opcode`, by an assignment or an initialiser, other than from a
 `struct fuse_args`'s opcode (`fuse_args_to_req`, the funnel's own header),
 is a
@@ -2496,6 +2654,41 @@ list is meant to be complete: a way that is not on it is a defect.
     `EXPORT_SYMBOL` (`ExportsASymbol`); in any other file, a header of the
     kernel included, and in a `.S` file, it is assumed neither to send nor
     to define a function fs/fuse calls.
+15. Who takes a kept object from memory while a request has it stores nothing
+    there that reaches the wire: not in the object, and not in a field that
+    counts an argument of it (O23). It would race with the reader that copies
+    the request out, under no lock of theirs (dev.c, `fuse_dev_do_read`), a
+    fault as in 6; a store by the function that sent it is checked (O22), and
+    one whose completion does not free it is refused. They are taken: on 6.12
+    `fuse_writepage_add` and `fuse_insert_writeback` find write-back's in a tree
+    under `fi->lock`, and store in `next`, a pointer beside the object.
+16. By hand (`HandBuiltWire`): that `fuse_copy_one` copies as many bytes as it
+    is told, from where it is told, and is 0 when it did; and that the list a
+    call gives has as many links as that call says in its `&count`
+    (`fuse_dequeue_forget`), read from dev.c of v6.12, v6.18 and v7.3-rc7 by a
+    person. A reply to one is no request's: `fuse_dev_do_write` finds none by
+    its unique, or, of an INTERRUPT's, the one that was interrupted.
+17. A store through another member of a union (O23) stays within that member:
+    the transport puts no more in OPEN's reply than the size its row says, 16
+    bytes.
+18. Kept objects are shared between threads, and the engine has others run in a
+    call that may reach a function with such a pointer, or a call by a pointer
+    (`LetOthersRun`), and nowhere else. So it is assumed that no other thread
+    stores in an object between two such calls: that who fills or sends one
+    holds what keeps others off it, a lock (`fi->lock`), or its being on no list
+    and in no struct others see. That releasing a lock lets others in is not
+    modelled: `spin_unlock` has no body that reaches fs/fuse. The one place of
+    the three kernels where that matters is fuse_send_writepage's, which
+    releases `fi->lock` before it sends again after -ENOMEM: by then the object
+    is off `fi->queued_writes`, and on 6.12, where it is in the tree still, what
+    others do to it is item 15's. RELEASE's object is under no lock:
+    fuse_prepare_release fills `ff->args` after it has released `fi->lock` and
+    `fc->lock`, and what keeps others off is the file's reference count: only
+    the open, the one release and the last fuse_file_put touch it, one after the
+    other.
+19. It is assumed that a function with no body in the units given, called while
+    an object is kept, does not call back into them to store in that one. The
+    list and the locks of the kernel's headers have bodies and are looked at.
 
 The second reader's inherent list, as stated assumptions, each above:
 other threads (5); callees or aliases of objects that are not subjects
@@ -2847,31 +3040,26 @@ values list above (reviewed with each decoder change), the decoder
 break-and-revert runs recorded with the commits, and the unit tests of
 `fuse_wire_test` for the values it names.
 
-**What "checked" means while C is above 0.** The table says no op's rows
-are complete while some rows name no op (table.txt counts them). So the test
-shows the decoders agree with every DERIVED shape of an op, not that the
-kernel sends no other. An op is checked fully when every kernel that has it
-has a derived row for it, no refusal or hand-built request names it, and no
-function known to send it is among the refusals (`kPathsNotFollowed`): 33 of
-the 41 served (ACCESS, COPY_FILE_RANGE, COPY_FILE_RANGE_64, CREATE, DESTROY,
-FALLOCATE, FLUSH, FSYNC, FSYNCDIR, GETATTR, GETXATTR, INIT, LINK, LISTXATTR,
-LOOKUP, LSEEK, MKDIR, MKNOD, OPEN, OPENDIR, READDIR, READDIRPLUS, READLINK,
-REMOVEXATTR, RENAME, RENAME2, RMDIR, SETATTR, SETXATTR, STATFS, SYMLINK,
-TMPFILE, UNLINK), but for the room of READLINK's reply, which no row says
-(O19). FORGET (hand-built requests too), IOCTL (a caller's is refused), READ
-(read-ahead is refused) and WRITE (write-back is refused) are compared with
-the rows they have and listed as
-`partly`; the test checks that each such line has rows, and each other
-line none. The four other served ops (RELEASE, RELEASEDIR, BATCH_FORGET and
-INTERRUPT) are listed, each with its reason, in
-`tools/fuse_extract/decoder_unchecked.txt`, which only shrinks: the test fails
-for a served op in neither place and for a listed op that is not served or is
-checked fully.
+**What "checked" means while C is above 0.** The table says no op's rows are
+complete while some rows name no op (table.txt counts them). So the test shows
+the decoders agree with every DERIVED shape of an op, not that the kernel sends
+no other. An op is checked fully when every kernel that has it has a derived row
+for it and no refusal or hand-built request names it: since 2026-12-23 all 41
+served, and `tools/fuse_extract/decoder_unchecked.txt`, which only shrinks, is
+empty: the test fails for a served op in neither place. What no row says is the
+room of READLINK's reply (O19) and of an IOCTL's data
+(`TheRepliesWhoseSizeIsNotCheckedAreTheseAlone`). A path that sends without a
+wait, or sends what another function filled, is where a lost row would be least
+noticed, so each known one is looked for by name on every kernel
+(`EachKnownPathOfTheAsynchronousOpsHasARow`), and no refusal in a file that
+sends READ or WRITE may leave its op unsaid
+(`NoRefusalWhereDataIsSentLeavesItsOpUnsaid`).
 
 **What is not done.** A row with a guard that is neither `opaque` nor on
-`fuse_conn.setxattr_ext`, `fuse_conn.minor` or `fuse_conn.sync_init` (who
-waits for INIT, not what it is) fails the test: resolving another against what
-dcfs replies in INIT is built with the first row that needs it. The
+`fuse_conn.setxattr_ext`, `fuse_conn.minor`, a field of the request that counts
+its payload, or `fuse_conn.sync_init` and `fuse_conn.async_read` (who waits for
+INIT and for a READ ahead, not what it is) fails the test: resolving another
+against what dcfs replies in INIT is built with the first row that needs it. The
 `compat minor < 4;9;12` row of every kernel is checked to be at or below
 `kFuseProtocolMinor`. Replies of `out=-` ops are header alone in
 `fuse_request.cc`, which this test does not read.
