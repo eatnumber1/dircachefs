@@ -299,14 +299,106 @@ though no program held the file. The rules are now:
    another one fails with `EIO` (`fs/fuse/iomode.c`:
    `fuse_inode_uncached_io_start`, `fuse_file_io_open`).
 3. *Mark, and prove.* Phase 1 marks the parent durably as one that may hold a
-   `.nfs` name; the mark covers the file's attributes. It ends when phase 3's
-   read by handle finds the file gone, or when a later listing shows no
+   `.nfs` name; the mark covers the file's attributes. It ends when the
+   client's count of silly renames did not move over the syscall and there
+   was no mark before, or when a later listing shows no
    `.nfs` name. Until then nothing of the two is recorded, and the kernel
    gets a timeout of 0. No open that dcfs knows of is no proof: a mapping
    outlives its `RELEASE` under passthrough.
 
 An `rm` of a file nobody uses is then one request. `.nfs` names are shown in
 listings, as NFS shows them. A stop and a start do nothing.
+
+**What proves that no `.nfs` name was made** (rule 3; it first read "phase
+3's read by handle finds the file gone"). `ESTALE` proves nothing: B4
+measured it for a file that is there (`subtree_check`, a move, a server that
+dropped the dentry), and the server answers it for an inode it cannot read
+too (`fs/nfsd/nfsfh.c:nfsd_set_fh_dentry` maps every error but two to it).
+The ways to know, for an `rm` that nobody else holds:
+
+| Evidence | Requests more | Sound? |
+| --- | --- | --- |
+| The client's `sillyrenames` count in `/proc/self/mountstats` | 0 | yes: `fs/nfs/unlink.c:nfs_sillyrename` raises it first of all, for unlink and rename, and nothing else makes a `.nfs` name |
+| `ESTALE`, after the handle worked earlier in the request | 1 or 2 | no: the server may forget in between |
+| A link count that dropped, both read from the server | 2 | yes, but only for a file with another link; the last link's inode answers `ESTALE` |
+| A descriptor by name, held over the syscall, and its `/proc/self/fd` | 1 or more | it makes the `.nfs` name itself, and a rename two requests |
+| A lookup of the `.nfs` name | 1 | the name ends in a counter of the client's that nobody shows |
+| No open of the file since dcfs met it | 0 | no: a dead mount's holders, and a read or write under way keeps the dentry after the close |
+| inotify's `IN_DELETE_SELF` before the parent's `IN_DELETE` | 0 | for the last link and `unlink` only; a rename does not tell |
+| A listing | 1 or more | yes, and it reads the whole directory |
+
+**Chosen: the count, and a listing when the count moved or cannot be read.**
+It costs an `rm` no request. The parent's `GETATTR` stays. The rest is local:
+one read of
+`/proc/self/mountstats` for each removal, as the count that the last removal
+read is the one before this one. How long that takes is not measured.
+
+**It does not prove the file gone, and the file's row needs no such proof.**
+An NFSv4.1 server may promise, in the reply to an `OPEN`, to keep an open file
+whose name is removed (`NFS4_OPEN_RESULT_PRESERVE_UNLINKED`;
+`fs/nfs/nfs4proc.c:_nfs4_open_and_get_state` then sets
+`NFS_INO_PRESERVE_UNLINKED`). `nfs_unlink` then removes the name of a held
+file as well, and the count stands still; `nfs_rename` does not ask, and
+makes its `.nfs` name. knfsd never makes the promise (no use of the flag in
+`fs/nfsd` of v6.12, v6.18 or v7.3-rc7), but another server may. So the row
+goes by who may still ask dcfs for it:
+
+| Holder of a file with no name | Needs the row? |
+| --- | --- |
+| An open that dcfs has (`BackingFile`) | yes: `GETATTR`, `SETATTR`, `FSYNC` by nodeid. The row stays, unknown, until the last `RELEASE`, as today. |
+| A mapping past its `RELEASE` | no: it reads and writes the backing file in the kernel, and sends dcfs nothing but the `FORGET` |
+| A program of a dead mount | no: its requests fail in the kernel, its passthrough I/O asks nobody. `dead_held` and the `held_inodes` row stand for stores that would make cached attributes wrong, and no name shows these. Their end finds no row and goes on (`LateClose`, `NotFound`). |
+| An `O_PATH` descriptor on dcfs's mount | an `fstat` is answered by the removed record. Today that record is made only with a descriptor held (`RetiredInMemory`); here it must be made without one and answer from the row it copied. |
+
+On ext4 the code already deletes the row so: `ReadRemoval` retires a file
+with a link count of 0 that dcfs has not open, whoever else pins its inode.
+
+**The rule for the row**, no request in it: phase 3 deletes it if the count
+did not move, the row knew a link count of 1, and dcfs has no open of the
+file. With other links it reads the attributes by the handle, as today; an
+`ESTALE` leaves them unknown. In every other case the row stays, unknown.
+Keeping one is harmless and costs its space. It goes with the listing that
+ends the mark, if the file has no other name and no open; so the mark must
+say which files it covers. The start's sweep takes only a row whose link
+count says 0 (`ForgetUnnamedRows`), so it does not find these.
+
+For the code:
+
+- The count is the 22nd number of the line `events:`, in the block that
+  starts `device ... mounted on PATH with fstype nfs4 statvers=1.1`
+  (`include/linux/nfs_iostat.h`: "User-space visible declarations"; the same
+  in v6.12, v6.18 and v7.3-rc7).
+  Refuse the count for another `statvers`.
+- The clone of SOURCE is in no namespace, so it has no block. The mount it
+  was cloned from has one, with the same superblock and so the same counters,
+  also when dcfs is mounted over it. It goes if the user unmounts it. So the
+  block must be shown to be that mount's, before and after:
+  `statmount(2)` by the unique id that dcfs took at the start still finds it
+  at PATH, and one NFS block has PATH. Else the count is not known.
+- A count that moved for another reason only keeps a mark. Nothing else makes
+  it miss a silly rename: dcfs removes one name at a time.
+
+**To measure:** a plain `rm` and a plain rename over a file leave the count
+alone; over a held file each raises it by 1; both seen in the block of the
+original mount for a syscall made through the clone, with a mount over it.
+
+**Where else dcfs takes `ESTALE` for "gone"** (read, not run, at
+`cee3d26ff`):
+
+| Place | On NFS |
+| --- | --- |
+| `backing.cc:ReadRemovedAttrs`, `dir_cache_fs.cc:ReadRemoval` | **unsafe**: `ESTALE` and a known last link retire the row, and no name is asked. The rule for the row above decides instead. |
+| `backing.cc:VerifyBackingIdentity` | **unsafe**: its `statx` returns `ESTALE` unconfirmed. On NFS this is the usual place: an open by handle that finds the inode in the client's cache asks the server nothing (`fs/nfs/export.c:nfs_fh_to_dentry`), so the first word from the server is the `statx`'s. Step 3 sends it through `StaleOrUnreadable`. |
+| `backing.cc:LateClose` | **unsafe through the one above**: `ESTALE` ends the hold with the row still there. Right after step 3, as then `ESTALE` means that the row went. |
+| `backing.cc:StaleOrUnreadable` | asks the names. A name that now gives another handle counts as another object, so a file moved under `subtree_check` loses its row: safe (its names become unknown, the next lookup makes a new row), but the nodeid changes while a program may have the file open. An object with no name in the cache is taken for gone on `ESTALE` alone: nothing of a directory is recorded by it. |
+| `StaleOrUnreadable`'s "its directory is gone" | right after step 3; a directory's handle never holds its parent (`exportfs_encode_fh`), so a move does not make it stale |
+| `metadata_cache.cc:FindMatchingRows` | not `ESTALE`, the same cause: a known inode number with another handle deletes the old row. Under `subtree_check` two links of one file in two directories would take the row from each other at each lookup. |
+| `backing.cc:BackingNlink` (the start's probe) | through `OpenNode`, so the unknown names are asked first; safe after step 3 |
+| `PinGone`, `CheckPinLive`, the stubs in `Readdirplus` | btrfs only |
+
+The rows about moved files are why README should ask for `no_subtree_check`,
+the default of `exportfs`: not for rule 3, which needs nothing of the export,
+but because identity by handle does not survive a move without it.
 
 **Compared, and not chosen: dcfs renames the file into a hidden directory of
 its own**, and unlinks it there at the last `FORGET`; a file that is replaced

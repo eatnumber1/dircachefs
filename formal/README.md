@@ -5802,12 +5802,44 @@ as can be of dcfs's.
    opens, with its backing id, stays until the last `RELEASE` is served.
 3. Phase 1 marks the parent, durably, as one that may hold a `.nfs` name
    (`db.pend`), and the mark covers the file's attributes, which a second
-   name may show. It goes with a proof only: phase 3 reads the file by its
-   handle and finds it gone (`ESTALE`, or a link fewer), and there was no
-   mark before; or a listing of the parent, at any later time, shows no
+   name may show. It goes with a proof only: the client's own count of its
+   silly renames did not move over the syscall, and there was no mark
+   before; or a listing of the parent, at any later time, shows no
    `.nfs` name. While the mark is there nothing of the parent or the file is
    recorded, and the kernel gets their attributes with no timeout. A listing
    with a `.nfs` name in it is served, sets the mark and is not recorded.
+
+The count is `NFSIOS_SILLYRENAME`, which `nfs_sillyrename` raises before it
+does anything, for an unlink and for a rename alike
+(`fs/nfs/unlink.c`; v6.12, v6.18 and v7.3-rc7 the same). It is the 22nd
+number of the mount's `events:` line in `/proc/self/mountstats`
+(`include/linux/nfs_iostat.h`: "User-space visible declarations",
+`statvers=1.1`). Reading it asks the server nothing. If it cannot be read
+(the user has unmounted the mount that SOURCE was cloned from), the mark
+stays until a listing.
+
+`ESTALE` is no proof. On an export with `subtree_check` a file's handle names
+the directory it was read in; once the file has moved and the server has
+dropped its dentry, the handle answers `ESTALE` and the file is there
+(`fs/exportfs/expfs.c:exportfs_decode_fh_raw`). On any export the server also
+says `ESTALE` for an inode that it cannot read
+(`fs/nfsd/nfsfh.c:nfsd_set_fh_dentry`). `handle` is that in the model, and
+`ServerForgets` comes at any moment.
+
+A count that did not move proves that no `.nfs` name was made. It does not
+prove the file gone. A server may promise, in the reply to an `OPEN`, to keep
+an open file whose name is removed; the client then removes the name of a
+held file too (`NFS_INO_PRESERVE_UNLINKED`, `fs/nfs/dir.c:nfs_unlink`), and
+the file lives on for whoever holds it. knfsd never promises it
+(`fs/nfsd/nfs4state.c` sets no such flag in v6.18). `Preserves` is that
+server. The file's row needs no such proof either: it is deleted when the
+file has no name left and dcfs has it open for nobody (`RetiredUnused`). The
+other holders are a mapping past its `RELEASE` and a dead mount's programs;
+both read and write the backing file with no request to dcfs, and a file
+with no name shows nobody its attributes. So the row may go while the file
+lives, which the witness `retired_alive` reaches. With an open the row stays,
+unknown, until the last `RELEASE`. A row that a mark kept goes with the
+listing that ends the mark.
 
 Nothing is left to do at a `FORGET`, a stop or a start. The removal of a
 file that no program uses is one request to the server, and the parent is
@@ -5828,13 +5860,16 @@ What it gives up, each pinned by a `limitations/nfs_removal_*.cfg`:
 Not in the model: failures of the syscalls; a `REMOVE` of a client that lost
 its power, carried out after the client is back; a file that dcfs opens by
 its handle as it knows no name of it (`open_by_handle` shows what that
-loses); and what a program of a dead mount reads.
+loses); the new row that a lookup makes for a file whose handle has changed;
+and what a program of a dead mount reads.
 
 | Variable | Meaning | In dcfs or the kernel |
 |---|---|---|
 | `name` | where each entry (a name of a file, and the client's dentry of it) is now | the server |
 | `silly`, `late` | dentries whose last user's end sends a `REMOVE`; those whose `REMOVE` is on its way | `DCACHE_NFSFS_RENAMED`, `nfs_do_call_unlink` |
 | `dir` | the directory, there or removed | |
+| `handle` | dcfs's handle of the file: read in this directory, read in another one the file was moved from, or that and no longer good | `subtree_check` |
+| `counted` | the client made a silly rename in this request | `NFSIOS_SILLYRENAME` |
 | `ust`, `uat` | each program's use of the file (an `O_PATH` descriptor, an open, a mapping, or a file dcfs does not know of) and the dentry it is on | passthrough files |
 | `serving`, `held` | the descriptor for the opens, and dcfs's others | `BackingFile`; `HoldForRemoval`, `HoldUntilForget` |
 | `kdir`, `kfile` | the attributes the kernel has cached | |
@@ -5844,13 +5879,14 @@ loses); and what a program of a dead mount reads.
 
 `LateRemove` (the client's `REMOVE`), `EndUse` (a holder's end, also of a
 file the kernel lets go of after the `FORGET`, or of a dead mount),
-`Release`, `Forget`, `Crash`, `PowerLoss` and `Flush` may come at any moment,
-or never; `ReleaseInOrder` serves a `RELEASE` before a removal, a replacement
-or an rmdir that began after it.
+`Release`, `Forget`, `ServerForgets`, `Crash`, `PowerLoss` and `Flush` may
+come at any moment, or never; `ReleaseInOrder` serves a `RELEASE` before a
+removal, a replacement or an rmdir that began after it.
 
 | Property | Says |
 |---|---|
 | `DirAttrsTrue`, `FileAttrsTrue` | attributes recorded as known are the backing's at every moment |
+| `RetiredUnused` | the file's row is deleted only when the file has no name, a `.nfs` one included, and dcfs has it open for nobody |
 | `NoGhostName`, `NoMissingName` | a listing recorded as complete names what is there and nothing else |
 | `KernelTrue` | so are the attributes in the kernel's cache, but for a request under way |
 | `UsedFileExists` | a file that a program of this mount uses is still there |
@@ -5866,15 +5902,19 @@ directory is removed.
 
 | Configuration | Checks | States | Time |
 |---|---|---|---|
-| `MC_nfs_removal.cfg` | every property | 407,661 | 6 s |
-| `MC_nfs_removal_served.cfg` | every property, without passthrough: dcfs's descriptor is all an open has | 58,709 | 1 s |
-| `MC_nfs_removal_rmdir.cfg` | every property | 11,197 | 1 s |
-| `MC_nfs_removal_overtaken.cfg` | `RELEASE`s that are passed, and `O_PATH` users; without the three properties of the limitations | 1,738,008 | 23 s |
-| `MC_nfs_removal_overtaken_rmdir.cfg` | the same without passthrough | 12,497 | 1 s |
+| `MC_nfs_removal.cfg` | every property | 1,244,526 | 21 s |
+| `MC_nfs_removal_preserved.cfg` | every property, with a server that keeps open files whose name is removed | 1,568,474 | 21 s |
+| `MC_nfs_removal_served.cfg` | every property, without passthrough: dcfs's descriptor is all an open has | 180,292 | 3 s |
+| `MC_nfs_removal_rmdir.cfg` | every property | 33,849 | 1 s |
+| `MC_nfs_removal_overtaken.cfg` | `RELEASE`s that are passed, and `O_PATH` users; without the three properties of the limitations | 5,312,307 | 80 s |
+| `MC_nfs_removal_overtaken_rmdir.cfg` | the same without passthrough | 40,035 | 1 s |
 
 The witnesses, `MC_nfs_removal_reach_*.cfg`: a mark that stays as a program
-holds the file (`mark_kept`), one that a listing ends (`mark_ended`), and a
-file open by one of two names that are both removed (`second_name`).
+holds the file (`mark_kept`), one that a listing ends (`mark_ended`), a
+file open by one of two names that are both removed (`second_name`), a
+file with a stale handle whose removal is recorded with the reply
+(`stale_proved`), and a row deleted while a holder that dcfs does not know of
+keeps the file (`retired_alive`).
 
 ### Known bugs and limitations
 
@@ -5892,6 +5932,10 @@ out.
 | `keeps_own_rmdir` | `RmdirHonest` | an open, an unlink, the close, a descriptor kept; an rmdir (rule 2) |
 | `closes_serving` | `UsedFileExists` | an open without passthrough, its descriptor closed, the unlink (rule 2) |
 | `no_proof` | `DirAttrsTrue` | an open, an unlink, the parent recorded, the close, the `REMOVE` (rule 3) |
+| `stale_is_proof` | `DirAttrsTrue` | a file moved here is open; an unlink; the server drops its dentry; phase 3 gets `ESTALE` and records the parent; the close, the `REMOVE` (rule 3) |
+| `stale_retires` | `RetiredUnused` | the same up to phase 3, which deletes the row of a file in use (rule 3) |
+| `count_retires` | `RetiredUnused` | a server that preserves; an open, an unlink; the count did not move, and the row of the open file is deleted |
+| `count_missing` | `DirAttrsTrue` | an open, an unlink; the count cannot be read and is taken for one that did not move (rule 3) |
 | `trusts_release` | `DirAttrsTrue` | a mapping past its `RELEASE`; the unlink, the parent recorded; the mapping ends, the `REMOVE` (rule 3) |
 | `mark_lost` | `DirAttrsTrue` | an open, an unlink, a crash, a start that forgets the mark, a `GETATTR`, the `REMOVE` (rule 3) |
 | `kernel_caches` | `KernelTrue` | a `GETATTR` of the marked parent, the close, the `REMOVE` (rule 3) |

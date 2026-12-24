@@ -30,9 +30,16 @@
 (*    its names, so that it is on the dentry of that name; before a        *)
 (*    removal or a replacement it closes each descriptor of the file that  *)
 (*    serves no open; and from phase 1 the directory is marked as one that *)
-(*    may hold a .nfs name (db.pend), until the file is seen to be gone or *)
-(*    a listing shows no .nfs name. While it is marked nothing of it is    *)
-(*    recorded.                                                            *)
+(*    may hold a .nfs name (db.pend), until the client's count of its      *)
+(*    silly renames shows that this syscall made none, or a listing shows  *)
+(*    no .nfs name. While it is marked nothing of it is recorded.          *)
+(*                                                                         *)
+(* A handle that answers ESTALE proves nothing. On an export with          *)
+(* subtree_check it names the directory it was read in, and a server that  *)
+(* has dropped the file's dentry finds the file in no other                *)
+(* (fs/exportfs/expfs.c:exportfs_decode_fh_raw); on any export the server  *)
+(* says ESTALE too when it cannot read the inode                           *)
+(* (fs/nfsd/nfsfh.c:nfsd_set_fh_dentry). `handle` is file 1's.             *)
 (*                                                                         *)
 (* Steps nobody waits for, each free to come at any moment or never: the   *)
 (* client's REMOVE (LateRemove), a holder's end, a dead holder's end (a    *)
@@ -63,6 +70,10 @@ CONSTANTS
                    \* it. FALSE: it may be passed, as when more than
                    \* max_background requests are queued behind it
                    \* (fs/fuse/dev.c:flush_bg_queue)
+    Preserves,     \* the server keeps an open file whose name is removed,
+                   \* and says so in each OPEN: the client then removes the
+                   \* name of a held file (NFS_INO_PRESERVE_UNLINKED;
+                   \* knfsd never says so)
     Bugs           \* the rules left out: a subset of the names below
 
 \* dcfs keeps the descriptors that serve no open.
@@ -73,6 +84,14 @@ BugClosesServing == "closes_serving" \in Bugs
 BugOpenByHandle == "open_by_handle" \in Bugs
 \* The mark goes in phase 3, whether the file is gone or not.
 BugNoProof == "no_proof" \in Bugs
+\* The mark goes in phase 3, and the file's row, if its handle answers
+\* ESTALE.
+BugStaleIsProof == "stale_is_proof" \in Bugs
+\* The file's row goes if the count did not move, also while the file is
+\* open.
+BugCountRetires == "count_retires" \in Bugs
+\* A count that could not be read is taken for one that did not move.
+BugCountMissing == "count_missing" \in Bugs
 \* The mark goes in phase 3 if dcfs has no descriptor left.
 BugTrustsRelease == "trusts_release" \in Bugs
 \* A start clears the mark.
@@ -84,12 +103,12 @@ BugRecordsSilly == "records_silly" \in Bugs
 
 ASSUME /\ Scheme \in {"today", "close"}
        /\ MaxDowns \in Nat
-       /\ {HasSource, HasSecond, PathUsers, Passthrough, ReleaseInOrder}
-            \subseteq BOOLEAN
+       /\ {HasSource, HasSecond, PathUsers, Passthrough, ReleaseInOrder,
+           Preserves} \subseteq BOOLEAN
        /\ Bugs \subseteq
             {"keeps_own", "closes_serving", "open_by_handle", "no_proof",
-             "trusts_release", "mark_lost", "kernel_caches",
-             "records_silly"}
+             "stale_is_proof", "count_retires", "count_missing",
+             "trusts_release", "mark_lost", "kernel_caches", "records_silly"}
 
 Close == Scheme = "close"
 
@@ -118,6 +137,12 @@ VARIABLES
               \* their last holder goes (DCACHE_NFSFS_RENAMED)
     late,     \* the dentries whose REMOVE is on its way
     dir,      \* "there" or "gone" (rmdir)
+    handle,   \* the handle that dcfs has of file 1: "home" (it was read in
+              \* D), "moved" (read in another directory before the file was
+              \* moved to D), "stale" (moved, and the server has forgotten
+              \* the file's dentry)
+    counted,  \* the client's count of silly renames has moved in the
+              \* request being served (FALSE between requests)
     (* Holders of file 1.                                                  *)
     ust,      \* ust[u]: "none"; "path" (an O_PATH descriptor on dcfs's
               \* mount); "open"; "map" (a mapping whose descriptor is
@@ -140,7 +165,7 @@ VARIABLES
               \* file that was replaced, where NFS itself has a gap
     lied      \* an rmdir failed over a file that only dcfs held
 
-serverVars == <<name, silly, late, dir>>
+serverVars == <<name, silly, late, dir, handle, counted>>
 holderVars == <<ust, uat, serving, held>>
 kernelVars == <<kdir, kfile>>
 dcfsVars == <<pc, cur, marked, db, disk>>
@@ -148,19 +173,27 @@ runVars == <<downs, excused, lied>>
 vars == <<serverVars, holderVars, kernelVars, dcfsVars, runVars>>
 
 Tri == {"unknown", "good", "stale"}
+TriFile == Tri \cup {"retired"}    \* file 1's row is deleted
 Live == {"path", "open", "map"}
 
 Content(nm) == {<<e, nm[e]>> : e \in {x \in Entries : nm[x] # "none"}}
 Silly == {e \in Entries : name[e] = "silly"}
 Served1 == \E e \in Entries1 : name[e] \in {"b", "c"}
-Exists1 == \E e \in Entries1 : name[e] # "none"
+Named1 == \E e \in Entries1 : name[e] # "none"
 LiveUser == \E u \in Users : ust[u] \in Live
 OpenUser == \E u \in Users : ust[u] = "open"
+(* File 1 is on the server: it has a name, or the server keeps it for an   *)
+(* open one, this client's or a dead mount's.                              *)
+Exists1 ==
+    \/ Named1
+    \/ Preserves /\ \/ serving # Nowhere
+                    \/ \E u \in Users : ust[u] \in {"open", "map", "dead"}
 
 TypeOK ==
     /\ name \in [Entries -> Names]
     /\ silly \subseteq Entries1 /\ late \subseteq Entries1
     /\ dir \in {"there", "gone"}
+    /\ handle \in {"home", "moved", "stale"} /\ counted \in BOOLEAN
     /\ ust \in [Users -> {"none", "dead"} \cup Live]
     /\ uat \in [Users -> Places]
     /\ serving \in Places /\ held \subseteq Places \ {Nowhere}
@@ -168,7 +201,8 @@ TypeOK ==
     /\ pc \in {"idle", "down", "u_hold", "u_syscall", "r_hold", "r_syscall",
                "r_syscall2", "record", "close"}
     /\ cur \in Entries1
-    /\ {db.attr, db.file, disk.attr, disk.file} \subseteq Tri
+    /\ {db.attr, disk.attr} \subseteq Tri
+    /\ {db.file, disk.file} \subseteq TriFile
     /\ \A d \in {db, disk} : /\ d.list = Unknown
                                 \/ d.list \subseteq Entries \X Names
                              /\ {d.pend, d.dirty} \subseteq BOOLEAN
@@ -186,6 +220,7 @@ Init ==
                    [] e = Second /\ HasSecond -> "c"
                    [] OTHER -> "none"]
     /\ silly = {} /\ late = {} /\ dir = "there"
+    /\ handle \in {"home", "moved"} /\ counted = FALSE
     /\ ust = [u \in Users |-> "none"]
     /\ uat = [u \in Users |-> Nowhere]
     /\ serving = Nowhere /\ held = {}
@@ -222,6 +257,9 @@ Commit(new, durable) ==
 
 Marked(d) == [d EXCEPT !.attr = "unknown", !.file = "unknown",
                        !.list = Unknown, !.dirty = TRUE]
+
+(* What a read of file 1 by its handle says: the server's answer.          *)
+SaysStale == handle = "stale" \/ ~Exists1
 
 (* The dentries that something holds: a program's own file, an open's with *)
 (* passthrough only, and dcfs's descriptors.                               *)
@@ -272,7 +310,7 @@ BeginReplace ==
     /\ excused' = (excused \/ BusyByUser(Target))
 
 (* Before the syscall: HoldForRemoval, by handle, today. "close": dcfs     *)
-(* closes what serves no open.                                             *)
+(* closes what serves no open, and knows the count of silly renames.       *)
 Hold ==
     /\ pc \in {"u_hold", "r_hold"}
     /\ IF Close
@@ -280,17 +318,21 @@ Hold ==
                     IF BugKeepsOwn THEN held ELSE {})
        ELSE \E d \in ByHandle : Holders(ust, uat, serving, held \cup {d})
     /\ pc' = IF pc = "u_hold" THEN "u_syscall" ELSE "r_syscall"
-    /\ UNCHANGED <<name, dir, kernelVars, cur, marked, db, disk, runVars>>
+    /\ UNCHANGED <<name, dir, handle, counted, kernelVars, cur, marked, db,
+                   disk, runVars>>
 
 Moved == [name EXCEPT ![Source] = "b"]
 
 (* unlinkat: a REMOVE, or a rename to a .nfs name if the dentry is held    *)
-(* (fs/nfs/dir.c:nfs_unlink).                                              *)
+(* (fs/nfs/dir.c:nfs_unlink), which the client counts                      *)
+(* (fs/nfs/unlink.c:nfs_sillyrename, NFSIOS_SILLYRENAME). A rename over a  *)
+(* held file does not ask what the server preserves.                       *)
 UnlinkSyscall(e) ==
-    IF Busy(e)
+    IF Busy(e) /\ ~(Preserves /\ pc = "u_syscall")
     THEN /\ ServerNames([name EXCEPT ![e] = "silly"])
-         /\ silly' = silly \cup {e}
-    ELSE ServerNames([name EXCEPT ![e] = "none"]) /\ UNCHANGED silly
+         /\ silly' = silly \cup {e} /\ counted' = TRUE
+    ELSE /\ ServerNames([name EXCEPT ![e] = "none"])
+         /\ UNCHANGED <<silly, counted>>
 
 (* fs/nfs/dir.c:nfs_rename: one RENAME; or, if the target's dentry has a   *)
 (* holder, a silly rename of the target first and then the RENAME, so that *)
@@ -303,41 +345,61 @@ Syscall ==
           /\ UnlinkSyscall(cur)
           /\ pc' = "r_syscall2"
        \/ /\ pc = "r_syscall" /\ ~Busy(cur)
-          /\ ServerNames([Moved EXCEPT ![cur] = "none"]) /\ UNCHANGED silly
+          /\ ServerNames([Moved EXCEPT ![cur] = "none"])
+          /\ UNCHANGED <<silly, counted>>
           /\ pc' = "record"
-    /\ UNCHANGED <<late, dir, holderVars, cur, marked, runVars>>
+    /\ UNCHANGED <<late, dir, handle, holderVars, cur, marked, runVars>>
 
 Syscall2 ==
     /\ pc = "r_syscall2"
     /\ ServerNames(Moved)
     /\ pc' = "record"
-    /\ UNCHANGED <<silly, late, dir, holderVars, cur, marked, runVars>>
+    /\ UNCHANGED <<silly, late, dir, handle, counted, holderVars, cur, marked,
+                   runVars>>
 
 (* Phase 3 and the reply; the kernel drops what it had of D and the file   *)
 (* (DropKernelAttrs). Today a removed name goes from the listing and the   *)
 (* rest of it stays, so a .nfs name is not in it; a directory that was     *)
-(* never listed as a whole stays so. "close": phase 3 reads the file by    *)
-(* its handle, as today; ESTALE, or a link fewer, proves that it is gone.  *)
-(* Else a .nfs name is there, and the mark stays. One that an earlier      *)
-(* request left stays too: only a listing says that there is no other.     *)
+(* never listed as a whole stays so. "close": the count of silly renames,  *)
+(* read after the syscall, says whether this one made a .nfs name. If it   *)
+(* did not, or if it cannot be read (`readable`: any moment may be such a  *)
+(* one), the mark stays. One that an earlier request left stays too: only  *)
+(* a listing says that there is no other.                                  *)
 NoSilly == {x \in Content(name) : x[2] # "silly"}
-Proved ==
-    \/ name[cur] = "none" /\ ~marked
+Proved(readable) ==
+    \/ ~marked /\ readable /\ ~counted
+    \/ BugCountMissing /\ ~marked /\ (~readable \/ ~counted)
+    \/ BugStaleIsProof /\ ~marked /\ SaysStale
     \/ BugNoProof
     \/ BugTrustsRelease /\ serving = Nowhere
 
+(* File 1's row in the end (ReadRemoval). Today it goes if the handle says *)
+(* ESTALE. "close": it goes if no name of the file is left and dcfs has no *)
+(* open of it. That is no proof that the file is gone, and none is needed: *)
+(* a holder that dcfs does not know of never asks dcfs (README.md). With   *)
+(* an open it stays, unknown.                                              *)
+FileAfter ==
+    IF Served1 THEN IF SaysStale THEN "unknown" ELSE "good"
+    ELSE IF IF Close /\ ~BugStaleIsProof
+            THEN serving = Nowhere \/ BugCountRetires
+            ELSE SaysStale
+    THEN "retired"
+    ELSE "unknown"
+
 Record ==
     /\ pc = "record"
-    /\ IF Close /\ ~Proved
-       THEN UNCHANGED <<db, disk>>
-       ELSE \E list \in {NoSilly, Unknown} :
-                Commit([db EXCEPT
-                          !.attr = "good", !.list = list, !.pend = FALSE,
-                          !.file = IF Served1 THEN "good" ELSE "unknown"],
-                       FALSE)
+    /\ \E readable \in BOOLEAN :
+         IF Close /\ ~Proved(readable)
+         THEN UNCHANGED <<db, disk>>
+         ELSE \E list \in {NoSilly, Unknown} :
+                  Commit([db EXCEPT !.attr = "good", !.list = list,
+                                    !.pend = FALSE, !.file = FileAfter],
+                         FALSE)
     /\ kdir' = "none" /\ kfile' = "none"
+    /\ counted' = FALSE
     /\ pc' = IF Close THEN "idle" ELSE "close"
-    /\ UNCHANGED <<serverVars, holderVars, cur, marked, runVars>>
+    /\ UNCHANGED <<name, silly, late, dir, handle, holderVars, cur, marked,
+                   runVars>>
 
 (* Today: the link count is still 1 or the statx says ESTALE, so the row   *)
 (* is not retired (ReadRemoval), and the descriptor closes as the request  *)
@@ -346,7 +408,8 @@ TodayClose ==
     /\ pc = "close"
     /\ Holders(ust, uat, serving, {})
     /\ pc' = "idle"
-    /\ UNCHANGED <<name, dir, kernelVars, cur, marked, db, disk, runVars>>
+    /\ UNCHANGED <<name, dir, handle, counted, kernelVars, cur, marked, db,
+                   disk, runVars>>
 
 (* rmdir of D, once nothing in it is served (else ENOTEMPTY, rightly). The *)
 (* client's rmdir waits for a REMOVE under way (rmdir_sem, fs/nfs/dir.c:   *)
@@ -361,8 +424,8 @@ Rmdir ==
             /\ lied' = (lied \/ (~LiveUser /\ \A e \in Silly :
                                    Busy(e) /\ ~BusyByUser(e)))
     /\ kdir' = "none"
-    /\ UNCHANGED <<name, silly, late, holderVars, kfile, dcfsVars, downs,
-                   excused>>
+    /\ UNCHANGED <<name, silly, late, handle, counted, holderVars, kfile,
+                   dcfsVars, downs, excused>>
 
 (* A GETATTR of D: from the row; else read, and recorded, with a timeout   *)
 (* that never ends, unless D is marked.                                    *)
@@ -377,7 +440,10 @@ GetattrDir ==
        ELSE kdir' = "good" /\ Commit([db EXCEPT !.attr = "good"], FALSE)
     /\ UNCHANGED <<serverVars, holderVars, kfile, pc, cur, marked, runVars>>
 
-(* A GETATTR of file 1 by a name it still has.                             *)
+(* A GETATTR of file 1 by a name it still has. If the row is unknown and   *)
+(* the handle says ESTALE, dcfs asks for the name (StaleOrUnreadable):     *)
+(* the name gives the file, under a new handle, which is not modelled as a *)
+(* new row (README.md).                                                    *)
 GetattrFile ==
     /\ Idle /\ dir = "there" /\ Served1
     /\ IF db.file # "unknown"
@@ -389,13 +455,17 @@ GetattrFile ==
     /\ UNCHANGED <<serverVars, holderVars, kdir, pc, cur, marked, runVars>>
 
 (* A listing of D that is not known. "close": it shows a .nfs name, and    *)
-(* records nothing then; one with none proves that D is settled.           *)
+(* records nothing then; one with none proves that D is settled, and that  *)
+(* a file removed under the mark has no name left: its row goes too.       *)
 List ==
     /\ Idle /\ dir = "there" /\ db.list = Unknown
     /\ IF Close /\ Silly # {} /\ ~BugRecordsSilly
        THEN Commit([Marked(db) EXCEPT !.pend = TRUE], FALSE)
-       ELSE Commit([db EXCEPT !.list = Content(name),
-                              !.pend = @ /\ Silly # {}], FALSE)
+       ELSE Commit([db EXCEPT
+                      !.list = Content(name), !.pend = @ /\ Silly # {},
+                      !.file = IF Close /\ db.pend /\ ~Served1
+                                  /\ serving = Nowhere
+                               THEN "retired" ELSE @], FALSE)
     /\ kdir' = "none" /\ kfile' = "none"
     /\ UNCHANGED <<serverVars, holderVars, pc, cur, marked, runVars>>
 
@@ -418,13 +488,13 @@ Open(u) ==
     /\ \/ /\ PathUsers
           /\ Holders([ust EXCEPT ![u] = "path"], uat, serving, held)
        \/ OpenOn(u, IF Close /\ ~BugOpenByHandle THEN ByName ELSE ByHandle)
-    /\ UNCHANGED <<name, dir, kernelVars, dcfsVars, runVars>>
+    /\ UNCHANGED <<name, dir, handle, counted, kernelVars, dcfsVars, runVars>>
 
 (* It opens what its O_PATH descriptor is on, which may have no name left. *)
 Reopen(u) ==
     /\ Idle /\ ust[u] = "path" /\ Exists1
     /\ OpenOn(u, ByHandle)
-    /\ UNCHANGED <<name, dir, kernelVars, dcfsVars, runVars>>
+    /\ UNCHANGED <<name, dir, handle, counted, kernelVars, dcfsVars, runVars>>
 
 (* A mapping of a passthrough file outlives the descriptor and its RELEASE *)
 (* (fs/backing-file.c:backing_file_mmap gives the mapping the backing      *)
@@ -432,7 +502,7 @@ Reopen(u) ==
 CloseButMapped(u) ==
     /\ Passthrough /\ ust[u] = "open"
     /\ Holders([ust EXCEPT ![u] = "map"], uat, serving, held)
-    /\ UNCHANGED <<name, dir, kernelVars, dcfsVars, runVars>>
+    /\ UNCHANGED <<name, dir, handle, counted, kernelVars, dcfsVars, runVars>>
 
 (* The use ends; or the program's part of it does and the kernel lets the  *)
 (* backing file go some time after it ("dead").                            *)
@@ -443,7 +513,7 @@ EndUse(u) ==
        \/ /\ \/ ust[u] = "map"
              \/ ust[u] = "open" /\ Passthrough
           /\ Holders([ust EXCEPT ![u] = "dead"], uat, serving, held)
-    /\ UNCHANGED <<name, dir, kernelVars, dcfsVars, runVars>>
+    /\ UNCHANGED <<name, dir, handle, counted, kernelVars, dcfsVars, runVars>>
 
 (* The last RELEASE is served. A written file keeps a descriptor until its *)
 (* FORGET (HoldUntilForget); "close": not one that was removed.            *)
@@ -452,27 +522,35 @@ Release ==
     /\ \/ Holders(ust, uat, Nowhere, held)
        \/ /\ ~Close \/ BugKeepsOwn \/ serving \in ByName
           /\ Holders(ust, uat, Nowhere, held \cup {serving})
-    /\ UNCHANGED <<name, dir, kernelVars, dcfsVars, runVars>>
+    /\ UNCHANGED <<name, dir, handle, counted, kernelVars, dcfsVars, runVars>>
 
 (* The last FORGET.                                                        *)
 Forget ==
     /\ Idle /\ held # {}
     /\ Holders(ust, uat, serving, {})
-    /\ UNCHANGED <<name, dir, kernelVars, dcfsVars, runVars>>
+    /\ UNCHANGED <<name, dir, handle, counted, kernelVars, dcfsVars, runVars>>
+
+(* The server drops what it has cached of file 1 (a restart, or memory     *)
+(* pressure): a handle read in another directory finds the file no more.   *)
+ServerForgets ==
+    /\ handle = "moved" /\ handle' = "stale"
+    /\ UNCHANGED <<name, silly, late, dir, counted, holderVars, kernelVars,
+                   dcfsVars, runVars>>
 
 (* The client's REMOVE of a .nfs name arrives.                             *)
 LateRemove(e) ==
     /\ e \in late
     /\ late' = late \ {e}
     /\ ServerNames([name EXCEPT ![e] = "none"])
-    /\ UNCHANGED <<silly, dir, holderVars, pc, cur, marked, runVars>>
+    /\ UNCHANGED <<silly, dir, handle, counted, holderVars, pc, cur, marked,
+                   runVars>>
 
 -----------------------------------------------------------------------------
 (* Down and up.                                                            *)
 
 Stopped ==
     /\ downs < MaxDowns /\ downs' = downs + 1
-    /\ pc' = "down" /\ marked' = FALSE
+    /\ pc' = "down" /\ marked' = FALSE /\ counted' = FALSE
     /\ kdir' = "none" /\ kfile' = "none"
     /\ UNCHANGED <<cur, excused, lied>>
 
@@ -486,7 +564,7 @@ Crash ==
        IN Holders([u \in Users |-> IF lives(u) THEN "dead" ELSE "none"],
                   [u \in Users |-> IF lives(u) THEN uat[u] ELSE Nowhere],
                   Nowhere, {})
-    /\ UNCHANGED <<name, dir, db, disk>>
+    /\ UNCHANGED <<name, dir, handle, db, disk>>
 
 Recovered(d) == IF d.dirty THEN Marked(d) ELSE d
 
@@ -500,7 +578,7 @@ PowerLoss ==
     /\ serving' = Nowhere /\ held' = {}
     /\ silly' = {} /\ late' = {}
     /\ db' = Recovered(disk) /\ disk' = Recovered(disk)
-    /\ UNCHANGED <<name, dir>>
+    /\ UNCHANGED <<name, dir, handle>>
 
 (* The start has nothing to do for this scheme: the mark is in the row.    *)
 Start ==
@@ -535,7 +613,7 @@ Next ==
     \/ BeginReplace \/ Hold \/ Syscall \/ Syscall2 \/ Record \/ TodayClose
     \/ Rmdir \/ GetattrDir \/ GetattrFile \/ List
     \/ \E u \in Users : Open(u) \/ Reopen(u) \/ CloseButMapped(u) \/ EndUse(u)
-    \/ Release \/ Forget
+    \/ Release \/ Forget \/ ServerForgets
     \/ Crash \/ PowerLoss \/ Start
     \/ Flush \/ SyncPoint \/ Over
 
@@ -547,6 +625,10 @@ Spec == Init /\ [][Next]_vars
 (* Attributes recorded as known are the backing's, at every moment.        *)
 DirAttrsTrue == dir = "there" => db.attr # "stale"
 FileAttrsTrue == Served1 => db.file # "stale"
+
+(* A row is deleted only when nothing can ask for it any more: the file    *)
+(* has no name, and dcfs has it open for nobody.                           *)
+RetiredUnused == db.file = "retired" => ~Named1 /\ serving = Nowhere
 
 (* A listing recorded as complete names nothing that is not there, and     *)
 (* everything that is.                                                     *)
@@ -581,6 +663,12 @@ RmdirHonest == ~lied
 NoMarkKeptReached == ~(Idle /\ db.pend /\ Silly # {} /\ LiveUser)
 \* A listing ended a mark that an earlier request had left.
 NoMarkEndedReached == ~(Idle /\ ~db.pend /\ marked /\ db.list # Unknown)
+\* The removal of a file whose handle is stale, with nobody using it, is
+\* recorded with its reply.
+NoStaleProvedReached ==
+    ~(Idle /\ handle = "stale" /\ db.file = "retired" /\ db.attr = "good")
+\* A row is deleted while the file lives, for a holder dcfs does not know of.
+NoRetiredAliveReached == ~(db.file = "retired" /\ Exists1)
 \* A program has file 1 open by one of its names; the other was removed
 \* outright, and the one it was opened by became the .nfs name.
 NoSecondNameReached ==

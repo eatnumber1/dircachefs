@@ -2970,6 +2970,7 @@ SUBVOL_PINS_KNOWN_BUGS = {
         "",
         "_overtaken",
         "_overtaken_rmdir",
+        "_preserved",
         "_rmdir",
         "_served",
     ]
@@ -2980,6 +2981,8 @@ SUBVOL_PINS_KNOWN_BUGS = {
 # states its rules are about. Each stops within a second or two.
 NFS_REMOVAL_VIOLATIONS = {
     "known_bugs/nfs_removal_closes_serving": "UsedFileExists",
+    "known_bugs/nfs_removal_count_missing": "DirAttrsTrue",
+    "known_bugs/nfs_removal_count_retires": "RetiredUnused",
     "known_bugs/nfs_removal_keeps_own": "ReplaceAtomic",
     "known_bugs/nfs_removal_keeps_own_rmdir": "RmdirHonest",
     "known_bugs/nfs_removal_kernel_caches": "KernelTrue",
@@ -2987,6 +2990,8 @@ NFS_REMOVAL_VIOLATIONS = {
     "known_bugs/nfs_removal_no_proof": "DirAttrsTrue",
     "known_bugs/nfs_removal_open_by_handle": "UsedFileExists",
     "known_bugs/nfs_removal_records_silly": "NoGhostName",
+    "known_bugs/nfs_removal_stale_is_proof": "DirAttrsTrue",
+    "known_bugs/nfs_removal_stale_retires": "RetiredUnused",
     "known_bugs/nfs_removal_today_attrs": "DirAttrsTrue",
     "known_bugs/nfs_removal_today_listing": "NoGhostName",
     "known_bugs/nfs_removal_today_removed": "UsedFileExists",
@@ -2997,7 +3002,9 @@ NFS_REMOVAL_VIOLATIONS = {
     "limitations/nfs_removal_path_user": "UsedFileExists",
     "MC_nfs_removal_reach_mark_ended": "NoMarkEndedReached",
     "MC_nfs_removal_reach_mark_kept": "NoMarkKeptReached",
+    "MC_nfs_removal_reach_retired_alive": "NoRetiredAliveReached",
     "MC_nfs_removal_reach_second_name": "NoSecondNameReached",
+    "MC_nfs_removal_reach_stale_proved": "NoStaleProvedReached",
 }
 
 [
