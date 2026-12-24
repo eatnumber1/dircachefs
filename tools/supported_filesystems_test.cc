@@ -7,10 +7,14 @@
 // nor declared in UNSUPPORTED_FILESYSTEMS is refused: README names as
 // supported exactly what the matrix runs.
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -21,11 +25,14 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/guest_test_graph.h"
 #include "tools/test_environment.h"
 
 namespace {
 
+using ::dcfs::GuestRule;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 // File systems a test target may be named for (<name>_<file system>) besides
@@ -128,6 +135,148 @@ std::vector<std::string> Problems(std::string_view readme, std::string_view bzl,
   return problems;
 }
 
+// What a name may carry after its file system, as refusals.bzl's
+// fs_family_of leaves it off.
+constexpr std::string_view kFamilySuffixes[] = {"_uml", "_tcg",    "_6_12",
+                                                "_7_3", "_latest", "_journal"};
+
+// The family and the file system of a target's name (fs_family_of of
+// test/qemu/refusals.bzl), or nothing for a name that carries none or two.
+std::optional<std::pair<std::string, std::string>> FamilyOf(
+    std::string_view label, const std::vector<std::string> &filesystems) {
+  if (!absl::ConsumePrefix(&label, "//test/qemu:")) return std::nullopt;
+  std::string name(label);
+  std::string padded = absl::StrCat(name, "_");
+  std::string found_fs;
+  size_t at = 0;
+  int found = 0;
+  for (const std::string &fs : filesystems) {
+    size_t where = padded.find(absl::StrCat("_", fs, "_"));
+    if (where == std::string::npos) continue;
+    ++found;
+    found_fs = fs;
+    at = where;
+  }
+  if (found != 1) return std::nullopt;
+  std::string family =
+      absl::StrCat(name.substr(0, at), name.substr(at + found_fs.size() + 1));
+  std::string_view rest = family;
+  for (size_t round = 0; round < std::size(kFamilySuffixes); ++round) {
+    for (std::string_view suffix : kFamilySuffixes) {
+      absl::ConsumeSuffix(&rest, suffix);
+    }
+  }
+  return std::make_pair(std::string(rest), found_fs);
+}
+
+// A moved general family (GENERAL_FAMILIES less NOT_YET_MOVED) is run before
+// a landing on ext4 without a journal and at night on all the others: its
+// <name>_ext4 has no journal and is no manual test, every other target of it
+// is manual and in the daily suite, and its <name>_ext4_journal exists. A
+// family whose night is missing a target would go unrun.
+std::optional<std::string> TargetProblem(
+    const std::string &label, const GuestRule &rule, const std::string &family,
+    const absl::btree_set<std::string> &daily) {
+  bool manual = absl::c_linear_search(rule.tags, "manual");
+  if (label == absl::StrCat("//test/qemu:", family, "_ext4")) {
+    bool no_journal = absl::c_any_of(rule.args, [](const std::string &arg) {
+      return absl::StrContains(arg, "^has_journal");
+    });
+    if (!manual && no_journal) return std::nullopt;
+    return absl::StrCat(
+        label, " is the landing's ext4 of a moved family and ",
+        manual ? "is manual" : "has a journal",
+        "; fix: it is run before a landing on ext4 without a journal "
+        "(NO_JOURNAL_MKFS on its backing disk)");
+  }
+  if (manual && daily.contains(label)) return std::nullopt;
+  return absl::StrCat(
+      label, " is a target of a moved family that no landing runs and ",
+      manual ? "the daily suite does not hold" : "is not manual",
+      ", so no night would run it; fix: tag it manual so that "
+      "daily_manual_tests holds it");
+}
+
+std::vector<std::string> MovedProblems(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const absl::btree_set<std::string> &daily,
+    const absl::btree_set<std::string> &moved,
+    const std::vector<std::string> &filesystems) {
+  std::vector<std::string> problems;
+  absl::btree_set<std::string> has_journal_target;
+  for (const auto &[label, rule] : rules) {
+    auto parsed = FamilyOf(label, filesystems);
+    if (!parsed.has_value() || !moved.contains(parsed->first)) continue;
+    if (label == absl::StrCat("//test/qemu:", parsed->first, "_ext4_journal")) {
+      has_journal_target.insert(parsed->first);
+    }
+    if (std::optional<std::string> problem =
+            TargetProblem(label, rule, parsed->first, daily)) {
+      problems.push_back(*std::move(problem));
+    }
+  }
+  for (const std::string &family : moved) {
+    if (!has_journal_target.contains(family)) {
+      problems.push_back(absl::StrCat(
+          family, " has moved and has no ", family,
+          "_ext4_journal, so no night runs it on ext4 with a journal"));
+    }
+  }
+  return problems;
+}
+
+GuestRule Target(std::vector<std::string> tags,
+                 std::vector<std::string> args = {}) {
+  GuestRule rule;
+  rule.tags = std::move(tags);
+  rule.args = std::move(args);
+  return rule;
+}
+
+TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {
+  std::vector<std::string> fss = {"ext4", "xfs", "btrfs"};
+  absl::btree_map<std::string, GuestRule> rules = {
+      {"//test/qemu:a_test_ext4",
+       Target({}, {"'vdb:ext4:64M:-O ^has_journal'"})},
+      {"//test/qemu:a_test_ext4_journal", Target({"manual"})},
+      {"//test/qemu:a_test_xfs", Target({"manual"})},
+      {"//test/qemu:a_test_btrfs", Target({"manual"})},
+      {"//test/qemu:a_test_xfs_6_12", Target({"manual"})},
+      {"//test/qemu:b_test_xfs", Target({})}};
+  absl::btree_set<std::string> daily = {
+      "//test/qemu:a_test_ext4_journal", "//test/qemu:a_test_xfs",
+      "//test/qemu:a_test_btrfs", "//test/qemu:a_test_xfs_6_12"};
+  EXPECT_THAT(MovedProblems(rules, daily, {"a_test"}, fss), IsEmpty());
+  // b_test has not moved: nothing is asked of it.
+  EXPECT_THAT(MovedProblems(rules, daily, {}, fss), IsEmpty());
+  // A target the daily suite does not hold, one that is not manual, a landing
+  // ext4 with a journal, a manual one, and a family with no ext4_journal.
+  absl::btree_set<std::string> short_daily = daily;
+  short_daily.erase("//test/qemu:a_test_btrfs");
+  EXPECT_THAT(MovedProblems(rules, short_daily, {"a_test"}, fss),
+              ElementsAre(HasSubstr("a_test_btrfs is a target of a moved "
+                                    "family that no landing runs and the "
+                                    "daily suite does not hold")));
+  absl::btree_map<std::string, GuestRule> bad = rules;
+  bad["//test/qemu:a_test_xfs"] = Target({});
+  bad["//test/qemu:a_test_ext4"] = Target({}, {"'vdb:ext4:64M'"});
+  EXPECT_THAT(MovedProblems(bad, daily, {"a_test"}, fss),
+              ElementsAre(HasSubstr("a_test_ext4 is the landing's ext4 of a "
+                                    "moved family and has a journal"),
+                          HasSubstr("a_test_xfs is a target of a moved family "
+                                    "that no landing runs and is not manual")));
+  bad = rules;
+  bad["//test/qemu:a_test_ext4"] =
+      Target({"manual"}, {"'vdb:ext4:64M:-O ^has_journal'"});
+  EXPECT_THAT(MovedProblems(bad, daily, {"a_test"}, fss),
+              ElementsAre(HasSubstr("is manual")));
+  bad = rules;
+  bad.erase("//test/qemu:a_test_ext4_journal");
+  EXPECT_THAT(MovedProblems(bad, daily, {"a_test"}, fss),
+              ElementsAre(HasSubstr("a_test has moved and has no "
+                                    "a_test_ext4_journal")));
+}
+
 constexpr std::string_view kReadme = "x\nSupported file systems: ext4, xfs.\n";
 constexpr std::string_view kBzl =
     "\nSUPPORTED_FILESYSTEMS = [\"ext4\", \"xfs\"]\n"
@@ -188,6 +337,27 @@ TEST(SupportedFilesystemsTest, TheTreeNamesExactlyWhatItRuns) {
   }
   EXPECT_THAT(Problems(Slurp("README"), Slurp("FILESYSTEMS_BZL"), labels),
               IsEmpty());
+}
+
+TEST(MovedFamiliesTest,
+     EveryMovedFamilyOfTheTreeIsRunBeforeALandingAndEveryNight) {
+  std::string bzl = Slurp("FILESYSTEMS_BZL");
+  std::vector<std::string> general = ListOf(bzl, "GENERAL_FAMILIES");
+  std::vector<std::string> not_yet = ListOf(bzl, "NOT_YET_MOVED");
+  absl::btree_set<std::string> moved;
+  for (const std::string &family : general) {
+    if (!absl::c_linear_search(not_yet, family)) moved.insert(family);
+  }
+  absl::btree_set<std::string> daily;
+  for (std::string_view label :
+       absl::StrSplit(Slurp("DAILY_TESTS"), '\n', absl::SkipEmpty())) {
+    daily.insert(std::string(label));
+  }
+  absl::btree_map<std::string, GuestRule> rules =
+      dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
+  EXPECT_THAT(
+      MovedProblems(rules, daily, moved, ListOf(bzl, "SUPPORTED_FILESYSTEMS")),
+      IsEmpty());
 }
 
 }  // namespace

@@ -3282,6 +3282,7 @@ cc_test(
     srcs = ["supported_filesystems_test.cc"],
     data = [
         ":daily_suite_tests_0",
+        ":test_graph",
         ":test_list",
         "//:README.md",
         "//test/qemu:filesystems.bzl",
@@ -3291,11 +3292,14 @@ cc_test(
         "FILESYSTEMS_BZL": "$(rootpath //test/qemu:filesystems.bzl)",
         "LANDING_TESTS": "$(rootpath :test_list)",
         "README": "$(rootpath //:README.md)",
+        "TEST_GRAPH": "$(rootpath :test_graph)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":guest_test_graph",
         ":test_environment",
         "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
