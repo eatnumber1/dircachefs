@@ -15,68 +15,19 @@
 // every pinned kernel that has it in its enum the table has a derived row for
 // it and no refusal or hand-built request names it. An op checked only
 // against some of its rows is also listed in decoder_unchecked.txt as `partly`;
-// an op with no row is only listed. Every expectation below must have been
-// compared with an accepted message, and the file's reasons must match the
-// rows, or the test fails.
+// an op with no row is only listed. The file's reasons must match the rows, or
+// the test fails.
 
 // NO SILENT GAPS. Every op the decoder serves (any opcode that is not
 // answered ENOSYS) is checked fully or named in decoder_unchecked.txt with
 // its reason. A served op in neither fails; so does a listed op that is not
 // served or is checked fully, so the file only shrinks.
 
-// THE COMPARISON. For each op with derived rows the test forges every
-// message of a finite set (below) and asks both the real decoder
-// (DecodeDeviceMessage) and the reference reading of the table
-// (decoder_reference.h, which shares no code with fuse_wire.cc) whether it
-// fits. The two must agree on accept or refuse. When both accept, the
-// decoded request must hold, for each part the reference places, what the
-// UAPI struct at that place holds (a struct's fields) or lie at that place
-// (a string's view into the message). The bytes of a struct are all distinct,
-// so a field read from the wrong offset, or the wrong width, shows up as the
-// wrong value. Not every field is held: LeftOutFields is the one list of those
-// the decoded form drops, bit by bit, each with the reason, and the test fails
-// when a bit of a struct is neither compared nor listed. Of the strings only
-// TMPFILE's name is dropped (CheckTmpfile).
-//
-// THE MESSAGES. A decoder is a few ArgReader reads, each of which looks at
-// one thing: a struct (Struct, LastStruct) at whether its size is left, a
-// string (Name) at where the first NUL of what is left lies, the end (End)
-// at whether anything is left. So a message matters only by its length
-// against the struct sizes and by where the first NUL after them lies and
-// what follows. The set holds every length from 0 to twice the struct sizes
-// plus 16, and after a full struct part every string of 0 to kMaxRegion
-// bytes over {NUL, not NUL}, all 2^n of each length n. That covers every
-// accept-or-refuse path of the decoders (the design note,
-// kernel-as-fuse-specification-2026-12-21.md, argues it). Branch coverage
-// says nothing about VALUES, so it is not the argument for them (below).
-
-// VALUES. Struct bytes start at each of kStarts and count up, so no two
-// fields hold the same byte. Where a decoder computes with a field, only some
-// values show it, so each such field is set to those (ValueCase): a flag
-// word to none, each bit alone and all (every bit is asserted seen set and
-// clear), an offset's sign, COPY_FILE_RANGE's length around the clamp. Whole
-// structs of 0x00, 0x7f, 0x80 and 0xff are tried too. A decoder that gains a
-// check on a value that no ValueCase names is not caught by this test.
-
-// NOT INDEPENDENT. The table gives a struct's size, not its type or fields: the
-// UAPI struct an op reads is the hand-written Check's, and its field offsets
-// come from the same <linux/fuse.h> the decoder includes. What is independent
-// is the table's sizes, strings and tail rule, which the reference reads.
-
-// COUNTED PAYLOADS. The rows of SETXATTR, WRITE and IOCTL say which field of
-// the struct counts the payload (`bytes[len == arg0.STRUCT.FIELD]`), so every
-// string of up to kMaxRegion bytes is tried with every count around its length,
-// and with the counts at which a sum in 32 bits or a signed size wraps. An
-// IOCTL whose guard says that field is 0 has the struct alone: a payload of no
-// bytes. BATCH_FORGET's counts structs (`FIELD*N`), and lists of a few are
-// tried, each a byte shorter and longer too, with the counts around theirs and
-// those at which the product in 32 bits wraps. `eq[var]` names no field, the
-// reference refuses it, and a derived row that gains one fails this test rather
-// than pass unchecked. A counted item in a reply (GETXATTR, LISTXATTR, READ,
-// READDIR, READDIRPLUS) is the most the reply may hold: the size decoded is
-// that field, and that a handler replies no more is not this test's. An
-// `any[text]` item says nothing of the reply's size, so READLINK's and an
-// IOCTL's are not checked (TheRepliesWhoseSizeIsNotCheckedAreTheseAlone).
+// THE COMPARISON of what each decoded request holds with what the table's
+// shape places, over a finite set of messages, was here; the crux proofs of
+// tools/parser_proof (F3074) replaced it, for every message up to a bound.
+// What stays: the rows are comparable, the shapes dcfs does not grant are
+// refused, the replies' sizes, and the lists below.
 
 // REQUESTS THAT ARE NONE. RELEASE's object is in the memory an OPEN's reply was
 // put in, and whoever drops the last reference to the file sends it: that the
@@ -86,6 +37,12 @@
 // with that reply in it. The opcode is then 0 or what dcfs's own OPEN reply
 // says there, and the decoder must answer each of those with ENOSYS, whatever
 // follows (AnObjectSentUnfilledIsNoOpDcfsServes).
+
+// COUNTED ITEMS IN A REPLY (GETXATTR, LISTXATTR, READ, READDIR, READDIRPLUS)
+// are the most the reply may hold: the size decoded is that field, and that a
+// handler replies no more is not this test's. An `any[text]` item says nothing
+// of the reply's size, so READLINK's and an IOCTL's are not checked
+// (TheRepliesWhoseSizeIsNotCheckedAreTheseAlone).
 
 // KERNELS AND GUARDS. The rows of every pinned kernel are compared, with one
 // shape for each op: two shapes of one op, on one kernel or two, fail the
@@ -122,7 +79,6 @@
 #include <cstdint>
 #include <cstring>
 #include <iostream>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -174,9 +130,6 @@ constexpr std::array<uint8_t, 4> kUniformBytes = {0x00, 0x7f, 0x80, 0xff};
 // A name of one byte and its NUL, which ends the messages of a shape with a
 // string.
 constexpr std::string_view kNameTail("a\0", 2);
-// The clamp of a narrow COPY_FILE_RANGE's length, spelled out here (a page
-// short of 4 GiB) so that a wrong kNarrowCopyLimit in dcfs/fuse_wire.h shows.
-constexpr uint64_t kClampOfANarrowCopy = 0xfffff000;
 // Past every opcode of the pinned kernels' enums, for the search for the
 // opcodes the decoder serves.
 constexpr uint32_t kProbedOpcodes = 100;
@@ -635,22 +588,6 @@ absl::btree_map<std::string, std::string> ReadUnchecked() {
   return listed;
 }
 
-// ---- What a decoded request must hold ----
-
-// The mismatches of one decoded request, by field.
-class Mismatches {
- public:
-  void Expect(bool holds, std::string_view field) {
-    if (!holds) {
-      fields_.emplace_back(field);
-    }
-  }
-  std::string Text() const { return absl::StrJoin(fields_, ", "); }
-
- private:
-  std::vector<std::string> fields_;
-};
-
 // The UAPI struct at `part`, the rest of it zero when the part is its start
 // (the 8 bytes of a fuse_setxattr_in).
 template <typename T>
@@ -659,482 +596,6 @@ T Load(std::string_view args, const Part &part) {
   std::ranges::copy(args.substr(part.offset, std::min(sizeof(T), part.size)),
                     raw.begin());
   return std::bit_cast<T>(raw);
-}
-
-bool ViewIs(std::string_view view, std::string_view args, const Part &part) {
-  return view.data() == args.substr(part.offset).data() &&
-         view.size() == part.size;
-}
-
-// A check of one op: the decoded `body` against `args`, where `layout` says
-// each part lies. Empty when it holds.
-using Check = std::string (*)(const RequestBody &body, std::string_view args,
-                              const Layout &layout);
-
-template <typename Request>
-const Request *As(const RequestBody &body, Mismatches &mismatches) {
-  const Request *request = std::get_if<Request>(&body);
-  mismatches.Expect(request != nullptr, "the type of request");
-  return request;
-}
-
-std::string CheckGetattr(const RequestBody &body, std::string_view args,
-                         const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<GetattrRequest>(body, m)) {
-    auto in = Load<fuse_getattr_in>(args, layout[0]);
-    bool has_fh = (in.getattr_flags & FUSE_GETATTR_FH) != 0;
-    m.Expect(r->fh.has_value() == has_fh, "fh present");
-    m.Expect(!has_fh || (r->fh.has_value() && *r->fh == in.fh), "fh");
-  }
-  return m.Text();
-}
-
-constexpr uint32_t kNamedAttrBits = FATTR_MODE | FATTR_UID | FATTR_GID |
-                                    FATTR_SIZE | FATTR_ATIME | FATTR_MTIME |
-                                    FATTR_ATIME_NOW | FATTR_MTIME_NOW |
-                                    FATTR_CTIME | FATTR_KILL_SUIDGID;
-
-std::string CheckSetattr(const RequestBody &body, std::string_view args,
-                         const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<SetattrRequest>(body, m)) {
-    auto in = Load<fuse_setattr_in>(args, layout[0]);
-    auto bit = [&](bool changed, uint32_t flag, std::string_view name) {
-      m.Expect(changed == ((in.valid & flag) != 0), name);
-    };
-    bit(r->changes.mode, FATTR_MODE, "mode bit");
-    bit(r->changes.uid, FATTR_UID, "uid bit");
-    bit(r->changes.gid, FATTR_GID, "gid bit");
-    bit(r->changes.size, FATTR_SIZE, "size bit");
-    bit(r->changes.atime, FATTR_ATIME, "atime bit");
-    bit(r->changes.mtime, FATTR_MTIME, "mtime bit");
-    bit(r->changes.atime_now, FATTR_ATIME_NOW, "atime_now bit");
-    bit(r->changes.mtime_now, FATTR_MTIME_NOW, "mtime_now bit");
-    bit(r->changes.ctime, FATTR_CTIME, "ctime bit");
-    bit(r->changes.kill_suidgid, FATTR_KILL_SUIDGID, "kill_suidgid bit");
-    m.Expect(
-        r->changes.unnamed_bits ==
-            ((in.valid & ~(kNamedAttrBits | FATTR_FH | FATTR_LOCKOWNER)) != 0),
-        "unnamed bits");
-    bool has_fh = (in.valid & FATTR_FH) != 0;
-    m.Expect(r->fh.has_value() == has_fh, "fh present");
-    m.Expect(!has_fh || (r->fh.has_value() && *r->fh == in.fh), "fh");
-    m.Expect(r->mode == in.mode, "mode");
-    m.Expect(r->uid == in.uid, "uid");
-    m.Expect(r->gid == in.gid, "gid");
-    m.Expect(r->size == in.size, "size");
-    m.Expect(r->atime == in.atime, "atime");
-    m.Expect(r->atimensec == in.atimensec, "atimensec");
-    m.Expect(r->mtime == in.mtime, "mtime");
-    m.Expect(r->mtimensec == in.mtimensec, "mtimensec");
-    m.Expect(r->ctime == in.ctime, "ctime");
-    m.Expect(r->ctimensec == in.ctimensec, "ctimensec");
-  }
-  return m.Text();
-}
-
-std::string CheckAccess(const RequestBody &body, std::string_view args,
-                        const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<AccessRequest>(body, m)) {
-    m.Expect(r->mask == Load<fuse_access_in>(args, layout[0]).mask, "mask");
-  }
-  return m.Text();
-}
-
-std::string CheckFlush(const RequestBody &body, std::string_view args,
-                       const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<FlushRequest>(body, m)) {
-    auto in = Load<fuse_flush_in>(args, layout[0]);
-    m.Expect(r->fh == in.fh, "fh");
-    m.Expect(r->lock_owner == in.lock_owner, "lock_owner");
-  }
-  return m.Text();
-}
-
-std::string CheckFallocate(const RequestBody &body, std::string_view args,
-                           const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<FallocateRequest>(body, m)) {
-    auto in = Load<fuse_fallocate_in>(args, layout[0]);
-    m.Expect(r->fh == in.fh, "fh");
-    m.Expect(r->offset == in.offset, "offset");
-    m.Expect(r->length == in.length, "length");
-    m.Expect(r->mode == in.mode, "mode");
-  }
-  return m.Text();
-}
-
-std::string CheckLseek(const RequestBody &body, std::string_view args,
-                       const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<LseekRequest>(body, m)) {
-    auto in = Load<fuse_lseek_in>(args, layout[0]);
-    m.Expect(r->fh == in.fh, "fh");
-    m.Expect(std::bit_cast<uint64_t>(r->offset) == in.offset, "offset");
-    m.Expect(r->whence == in.whence, "whence");
-  }
-  return m.Text();
-}
-
-std::string CheckForget(const RequestBody &body, std::string_view args,
-                        const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<ForgetRequest>(body, m)) {
-    m.Expect(r->nlookup == Load<fuse_forget_in>(args, layout[0]).nlookup,
-             "nlookup");
-  }
-  return m.Text();
-}
-
-std::string CheckBatchForget(const RequestBody &body, std::string_view args,
-                             const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<BatchForgetRequest>(body, m)) {
-    size_t count = Load<fuse_batch_forget_in>(args, layout[0]).count;
-    m.Expect(r->forgets.size() == count, "count");
-    for (size_t i = 0; i < std::min(count, r->forgets.size()); ++i) {
-      auto one = Load<fuse_forget_one>(
-          args, {.offset = layout[1].offset + (i * sizeof(fuse_forget_one)),
-                 .size = sizeof(fuse_forget_one)});
-      m.Expect(r->forgets[i].nodeid == one.nodeid, "nodeid");
-      m.Expect(r->forgets[i].nlookup == one.nlookup, "nlookup");
-    }
-  }
-  return m.Text();
-}
-
-std::string CheckInterrupt(const RequestBody &body, std::string_view args,
-                           const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<InterruptRequest>(body, m)) {
-    m.Expect(r->target == Load<fuse_interrupt_in>(args, layout[0]).unique,
-             "unique");
-  }
-  return m.Text();
-}
-
-std::string CheckRelease(const RequestBody &body, std::string_view args,
-                         const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<ReleaseRequest>(body, m)) {
-    auto in = Load<fuse_release_in>(args, layout[0]);
-    m.Expect(r->fh == in.fh, "fh");
-    m.Expect(r->flags == in.flags, "flags");
-    m.Expect(r->flush == ((in.release_flags & FUSE_RELEASE_FLUSH) != 0),
-             "flush");
-    m.Expect(r->flock_unlock ==
-                 ((in.release_flags & FUSE_RELEASE_FLOCK_UNLOCK) != 0),
-             "flock_unlock");
-    m.Expect(r->lock_owner == in.lock_owner, "lock_owner");
-  }
-  return m.Text();
-}
-
-std::string CheckReleasedir(const RequestBody &body, std::string_view args,
-                            const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<ReleasedirRequest>(body, m)) {
-    auto in = Load<fuse_release_in>(args, layout[0]);
-    m.Expect(r->fh == in.fh, "fh");
-    m.Expect(r->flags == in.flags, "flags");
-  }
-  return m.Text();
-}
-
-template <CopyWidth kWidth>
-std::string CheckCopyFileRange(const RequestBody &body, std::string_view args,
-                               const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<CopyFileRangeRequest>(body, m)) {
-    auto in = Load<fuse_copy_file_range_in>(args, layout[0]);
-    m.Expect(r->fh_in == in.fh_in, "fh_in");
-    m.Expect(std::bit_cast<uint64_t>(r->off_in) == in.off_in, "off_in");
-    m.Expect(r->nodeid_out == in.nodeid_out, "nodeid_out");
-    m.Expect(r->fh_out == in.fh_out, "fh_out");
-    m.Expect(std::bit_cast<uint64_t>(r->off_out) == in.off_out, "off_out");
-    bool wide = kWidth == CopyWidth::kWide;
-    m.Expect(
-        r->length == (wide ? in.len : std::min(in.len, kClampOfANarrowCopy)),
-        "length");
-    m.Expect(r->flags == in.flags, "flags");
-    m.Expect(r->width == kWidth, "width");
-  }
-  return m.Text();
-}
-
-std::string CheckIoctl(const RequestBody &body, std::string_view args,
-                       const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<FuseIoctlRequest>(body, m)) {
-    auto in = Load<fuse_ioctl_in>(args, layout[0]);
-    m.Expect(r->fh == in.fh, "fh");
-    m.Expect(r->flags == in.flags, "flags");
-    m.Expect(r->cmd == in.cmd, "cmd");
-    m.Expect(r->arg == in.arg, "arg");
-    m.Expect(ViewIs({r->in.data(), r->in.size()}, args, layout[1]), "in");
-    m.Expect(r->out_size == in.out_size, "out_size");
-  }
-  return m.Text();
-}
-
-std::string CheckStatfs(const RequestBody &body, std::string_view,
-                        const Layout &) {
-  Mismatches m;
-  As<StatfsRequest>(body, m);
-  return m.Text();
-}
-
-std::string CheckDestroy(const RequestBody &body, std::string_view,
-                         const Layout &) {
-  Mismatches m;
-  As<DestroyRequest>(body, m);
-  return m.Text();
-}
-
-std::string CheckUnlink(const RequestBody &body, std::string_view args,
-                        const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<UnlinkRequest>(body, m)) {
-    m.Expect(ViewIs(r->name, args, layout[0]), "name");
-  }
-  return m.Text();
-}
-
-std::string CheckRmdir(const RequestBody &body, std::string_view args,
-                       const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<RmdirRequest>(body, m)) {
-    m.Expect(ViewIs(r->name, args, layout[0]), "name");
-  }
-  return m.Text();
-}
-
-std::string CheckRemovexattr(const RequestBody &body, std::string_view args,
-                             const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<RemovexattrRequest>(body, m)) {
-    m.Expect(ViewIs(r->name, args, layout[0]), "name");
-  }
-  return m.Text();
-}
-
-std::string CheckLookup(const RequestBody &body, std::string_view args,
-                        const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<LookupRequest>(body, m)) {
-    m.Expect(ViewIs(r->name, args, layout[0]), "name");
-  }
-  return m.Text();
-}
-
-std::string CheckSymlink(const RequestBody &body, std::string_view args,
-                         const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<SymlinkRequest>(body, m)) {
-    m.Expect(ViewIs(r->name, args, layout[0]), "name");
-    m.Expect(ViewIs(r->target, args, layout[1]), "target");
-  }
-  return m.Text();
-}
-
-std::string CheckMknod(const RequestBody &body, std::string_view args,
-                       const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<MknodRequest>(body, m)) {
-    auto in = Load<fuse_mknod_in>(args, layout[0]);
-    m.Expect(r->mode == in.mode, "mode");
-    m.Expect(r->rdev == in.rdev, "rdev");
-    m.Expect(r->umask == in.umask, "umask");
-    m.Expect(ViewIs(r->name, args, layout[1]), "name");
-  }
-  return m.Text();
-}
-
-std::string CheckMkdir(const RequestBody &body, std::string_view args,
-                       const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<MkdirRequest>(body, m)) {
-    auto in = Load<fuse_mkdir_in>(args, layout[0]);
-    m.Expect(r->mode == in.mode, "mode");
-    m.Expect(r->umask == in.umask, "umask");
-    m.Expect(ViewIs(r->name, args, layout[1]), "name");
-  }
-  return m.Text();
-}
-
-std::string CheckLink(const RequestBody &body, std::string_view args,
-                      const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<LinkRequest>(body, m)) {
-    m.Expect(r->oldnodeid == Load<fuse_link_in>(args, layout[0]).oldnodeid,
-             "oldnodeid");
-    m.Expect(ViewIs(r->newname, args, layout[1]), "newname");
-  }
-  return m.Text();
-}
-
-std::string CheckCreate(const RequestBody &body, std::string_view args,
-                        const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<CreateRequest>(body, m)) {
-    auto in = Load<fuse_create_in>(args, layout[0]);
-    m.Expect(r->flags == in.flags, "flags");
-    m.Expect(r->mode == in.mode, "mode");
-    m.Expect(r->umask == in.umask, "umask");
-    m.Expect(ViewIs(r->name, args, layout[1]), "name");
-  }
-  return m.Text();
-}
-
-// Its name is the dentry's, which names nothing: the request has none.
-std::string CheckTmpfile(const RequestBody &body, std::string_view args,
-                         const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<TmpfileRequest>(body, m)) {
-    auto in = Load<fuse_create_in>(args, layout[0]);
-    m.Expect(r->flags == in.flags, "flags");
-    m.Expect(r->mode == in.mode, "mode");
-    m.Expect(r->umask == in.umask, "umask");
-  }
-  return m.Text();
-}
-
-std::string CheckRename(const RequestBody &body, std::string_view args,
-                        const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<RenameRequest>(body, m)) {
-    m.Expect(r->newdir == Load<fuse_rename_in>(args, layout[0]).newdir,
-             "newdir");
-    m.Expect(r->flags == 0, "flags");
-    m.Expect(ViewIs(r->oldname, args, layout[1]), "oldname");
-    m.Expect(ViewIs(r->newname, args, layout[2]), "newname");
-  }
-  return m.Text();
-}
-
-std::string CheckRename2(const RequestBody &body, std::string_view args,
-                         const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<RenameRequest>(body, m)) {
-    auto in = Load<fuse_rename2_in>(args, layout[0]);
-    m.Expect(r->newdir == in.newdir, "newdir");
-    m.Expect(r->flags == in.flags, "flags");
-    m.Expect(ViewIs(r->oldname, args, layout[1]), "oldname");
-    m.Expect(ViewIs(r->newname, args, layout[2]), "newname");
-  }
-  return m.Text();
-}
-
-template <typename Request>
-std::string CheckOpen(const RequestBody &body, std::string_view args,
-                      const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<Request>(body, m)) {
-    m.Expect(r->flags == Load<fuse_open_in>(args, layout[0]).flags, "flags");
-  }
-  return m.Text();
-}
-
-template <typename Request>
-std::string CheckFsync(const RequestBody &body, std::string_view args,
-                       const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<Request>(body, m)) {
-    auto in = Load<fuse_fsync_in>(args, layout[0]);
-    m.Expect(r->fh == in.fh, "fh");
-    m.Expect(r->datasync == ((in.fsync_flags & FUSE_FSYNC_FDATASYNC) != 0),
-             "datasync");
-  }
-  return m.Text();
-}
-
-std::string CheckSetxattr(const RequestBody &body, std::string_view args,
-                          const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<SetxattrRequest>(body, m)) {
-    m.Expect(r->flags == Load<fuse_setxattr_in>(args, layout[0]).flags,
-             "flags");
-    m.Expect(ViewIs(r->name, args, layout[1]), "name");
-    m.Expect(ViewIs({r->value.data(), r->value.size()}, args, layout[2]),
-             "value");
-  }
-  return m.Text();
-}
-
-std::string CheckGetxattr(const RequestBody &body, std::string_view args,
-                          const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<GetxattrRequest>(body, m)) {
-    m.Expect(r->size == Load<fuse_getxattr_in>(args, layout[0]).size, "size");
-    m.Expect(ViewIs(r->name, args, layout[1]), "name");
-  }
-  return m.Text();
-}
-
-// A READ, a READDIR or a READDIRPLUS, whose arguments are one struct's.
-template <typename Request>
-std::string CheckRead(const RequestBody &body, std::string_view args,
-                      const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<Request>(body, m)) {
-    auto in = Load<fuse_read_in>(args, layout[0]);
-    m.Expect(r->fh == in.fh, "fh");
-    m.Expect(r->offset == in.offset, "offset");
-    m.Expect(r->size == in.size, "size");
-    if constexpr (std::is_same_v<Request, ReadRequest>) {
-      m.Expect(r->flags == in.flags, "flags");
-    }
-  }
-  return m.Text();
-}
-
-std::string CheckWrite(const RequestBody &body, std::string_view args,
-                       const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<WriteRequest>(body, m)) {
-    auto in = Load<fuse_write_in>(args, layout[0]);
-    m.Expect(r->fh == in.fh, "fh");
-    m.Expect(r->offset == in.offset, "offset");
-    m.Expect(ViewIs({r->data.data(), r->data.size()}, args, layout[1]), "data");
-    m.Expect(r->flags == in.flags, "flags");
-    m.Expect(r->cache == ((in.write_flags & FUSE_WRITE_CACHE) != 0), "cache");
-  }
-  return m.Text();
-}
-
-std::string CheckInit(const RequestBody &body, std::string_view args,
-                      const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<InitRequest>(body, m)) {
-    auto in = Load<fuse_init_in>(args, layout[0]);
-    m.Expect(r->offer.major == in.major, "major");
-    m.Expect(r->offer.minor == in.minor, "minor");
-    m.Expect(r->offer.max_readahead == in.max_readahead, "max_readahead");
-    bool extended = (in.flags & FUSE_INIT_EXT) != 0;
-    uint64_t upper = extended ? in.flags2 : 0;
-    constexpr int kUpperShift = std::numeric_limits<uint32_t>::digits;
-    m.Expect(r->offer.flags == ((upper << kUpperShift) | in.flags), "flags");
-  }
-  return m.Text();
-}
-
-std::string CheckReadlink(const RequestBody &body, std::string_view,
-                          const Layout &) {
-  Mismatches m;
-  As<ReadlinkRequest>(body, m);
-  return m.Text();
-}
-
-std::string CheckListxattr(const RequestBody &body, std::string_view args,
-                           const Layout &layout) {
-  Mismatches m;
-  if (const auto *r = As<ListxattrRequest>(body, m)) {
-    m.Expect(r->size == Load<fuse_getxattr_in>(args, layout[0]).size, "size");
-  }
-  return m.Text();
 }
 
 // A field of a struct set to each of `values`, in messages that otherwise
@@ -1150,35 +611,11 @@ ValueCase Field(size_t offset, size_t width, std::vector<uint64_t> values) {
   return {.offset = offset, .width = width, .values = std::move(values)};
 }
 
-// The values of a 32-bit flag word: none, each bit alone, all.
-std::vector<uint64_t> FlagValues() {
-  std::vector<uint64_t> values = {0, std::numeric_limits<uint32_t>::max()};
-  for (int bit = 0; bit < std::numeric_limits<uint32_t>::digits; ++bit) {
-    values.push_back(uint64_t{1} << bit);
-  }
-  return values;
-}
-
 // The values of a 64-bit offset: small, the sign bit and what is below it,
 // and all ones (-1).
 std::vector<uint64_t> OffsetValues() {
   constexpr uint64_t kSign = uint64_t{1} << 63;
   return {0, 1, kSign - 1, kSign, std::numeric_limits<uint64_t>::max()};
-}
-
-// A narrow COPY_FILE_RANGE's length is clamped to kNarrowCopyLimit: the
-// values around it, and around the 32 bits it stands for.
-std::vector<uint64_t> CopyLengthValues() {
-  constexpr uint64_t kSomeLength = 0x123456;
-  constexpr uint64_t kFourGiB = uint64_t{1} << 32;
-  return {0,
-          1,
-          kSomeLength,
-          kClampOfANarrowCopy - 1,
-          kClampOfANarrowCopy,
-          kClampOfANarrowCopy + 1,
-          kFourGiB,
-          std::numeric_limits<uint64_t>::max()};
 }
 
 // The size a request asks for in its reply: 0, which is a (LIST|GET)XATTR's
@@ -1189,402 +626,44 @@ std::vector<uint64_t> RoomValues() {
   return {0, 1, kLargeBuffer, std::numeric_limits<uint32_t>::max()};
 }
 
-// What is known of each checked op beyond the table: the sizeof of the UAPI
-// struct it decodes (0 for none), which the table's size must be, the check
-// of its decoded request, the struct fields whose values matter, and the
-// 32-bit flag word, if any, whose every bit must be seen set and clear in an
-// accepted message.
+// The struct fields of an op whose values matter to a decision of the decoder
+// (an offset's sign, a flag word, a size), which the messages of the replies'
+// room test vary.
 struct Expectation {
-  size_t uapi_struct_size;
-  Check check;
   std::vector<ValueCase> values = {};
-  std::optional<size_t> flag_word = std::nullopt;
 };
 
-Expectation FsyncExpectation(Check check) {
-  return {.uapi_struct_size = sizeof(fuse_fsync_in),
-          .check = check,
-          .values = {Field(offsetof(fuse_fsync_in, fsync_flags),
-                           sizeof(fuse_fsync_in::fsync_flags), FlagValues())},
-          .flag_word = offsetof(fuse_fsync_in, fsync_flags)};
-}
-
-Expectation CopyExpectation(Check check) {
-  return {.uapi_struct_size = sizeof(fuse_copy_file_range_in),
-          .check = check,
-          .values =
-              {Field(offsetof(fuse_copy_file_range_in, off_in),
-                     sizeof(fuse_copy_file_range_in::off_in), OffsetValues()),
-               Field(offsetof(fuse_copy_file_range_in, off_out),
-                     sizeof(fuse_copy_file_range_in::off_out), OffsetValues()),
-               Field(offsetof(fuse_copy_file_range_in, len),
-                     sizeof(fuse_copy_file_range_in::len), CopyLengthValues())},
-          .flag_word = std::nullopt};
-}
-
-Expectation ReadExpectation(Check check) {
-  return {.uapi_struct_size = sizeof(fuse_read_in),
-          .check = check,
-          .values = {Field(offsetof(fuse_read_in, offset),
+Expectation ReadExpectation() {
+  return {.values = {Field(offsetof(fuse_read_in, offset),
                            sizeof(fuse_read_in::offset), OffsetValues()),
                      Field(offsetof(fuse_read_in, size),
-                           sizeof(fuse_read_in::size), RoomValues())},
-          .flag_word = std::nullopt};
+                           sizeof(fuse_read_in::size), RoomValues())}};
 }
 
 const absl::btree_map<std::string, Expectation> &Expectations() {
   static const absl::NoDestructor<absl::btree_map<std::string, Expectation>>
       kExpectations(absl::btree_map<std::string, Expectation>{
-          {"GETATTR",
-           {.uapi_struct_size = sizeof(fuse_getattr_in),
-            .check = CheckGetattr,
-            .values = {Field(offsetof(fuse_getattr_in, getattr_flags),
-                             sizeof(fuse_getattr_in::getattr_flags),
-                             FlagValues())},
-            .flag_word = offsetof(fuse_getattr_in, getattr_flags)}},
-          {"SETATTR",
-           {.uapi_struct_size = sizeof(fuse_setattr_in),
-            .check = CheckSetattr,
-            .values = {Field(offsetof(fuse_setattr_in, valid),
-                             sizeof(fuse_setattr_in::valid), FlagValues())},
-            .flag_word = offsetof(fuse_setattr_in, valid)}},
-          {"ACCESS",
-           {.uapi_struct_size = sizeof(fuse_access_in), .check = CheckAccess}},
-          {"FLUSH",
-           {.uapi_struct_size = sizeof(fuse_flush_in), .check = CheckFlush}},
-          {"FALLOCATE",
-           {.uapi_struct_size = sizeof(fuse_fallocate_in),
-            .check = CheckFallocate}},
-          {"LSEEK",
-           {.uapi_struct_size = sizeof(fuse_lseek_in),
-            .check = CheckLseek,
-            .values = {Field(offsetof(fuse_lseek_in, offset),
-                             sizeof(fuse_lseek_in::offset), OffsetValues())}}},
-          {"FORGET",
-           {.uapi_struct_size = sizeof(fuse_forget_in), .check = CheckForget}},
-          {"BATCH_FORGET",
-           {.uapi_struct_size = sizeof(fuse_batch_forget_in),
-            .check = CheckBatchForget}},
-          {"INTERRUPT",
-           {.uapi_struct_size = sizeof(fuse_interrupt_in),
-            .check = CheckInterrupt}},
-          {"RELEASE",
-           {.uapi_struct_size = sizeof(fuse_release_in),
-            .check = CheckRelease,
-            .values = {Field(offsetof(fuse_release_in, release_flags),
-                             sizeof(fuse_release_in::release_flags),
-                             FlagValues())},
-            .flag_word = offsetof(fuse_release_in, release_flags)}},
-          {"RELEASEDIR",
-           {.uapi_struct_size = sizeof(fuse_release_in),
-            .check = CheckReleasedir}},
-          {"COPY_FILE_RANGE",
-           CopyExpectation(CheckCopyFileRange<CopyWidth::kNarrow>)},
-          {"COPY_FILE_RANGE_64",
-           CopyExpectation(CheckCopyFileRange<CopyWidth::kWide>)},
           {"IOCTL",
-           {.uapi_struct_size = sizeof(fuse_ioctl_in),
-            .check = CheckIoctl,
-            .values = {Field(offsetof(fuse_ioctl_in, out_size),
+           {.values = {Field(offsetof(fuse_ioctl_in, out_size),
                              sizeof(fuse_ioctl_in::out_size), RoomValues())}}},
-          {"LOOKUP", {.uapi_struct_size = 0, .check = CheckLookup}},
-          {"SYMLINK", {.uapi_struct_size = 0, .check = CheckSymlink}},
-          {"MKNOD",
-           {.uapi_struct_size = sizeof(fuse_mknod_in), .check = CheckMknod}},
-          {"MKDIR",
-           {.uapi_struct_size = sizeof(fuse_mkdir_in), .check = CheckMkdir}},
-          {"LINK",
-           {.uapi_struct_size = sizeof(fuse_link_in), .check = CheckLink}},
-          {"CREATE",
-           {.uapi_struct_size = sizeof(fuse_create_in), .check = CheckCreate}},
-          {"TMPFILE",
-           {.uapi_struct_size = sizeof(fuse_create_in), .check = CheckTmpfile}},
-          {"RENAME",
-           {.uapi_struct_size = sizeof(fuse_rename_in), .check = CheckRename}},
-          {"RENAME2",
-           {.uapi_struct_size = sizeof(fuse_rename2_in),
-            .check = CheckRename2}},
-          {"OPEN",
-           {.uapi_struct_size = sizeof(fuse_open_in),
-            .check = CheckOpen<OpenRequest>}},
-          {"OPENDIR",
-           {.uapi_struct_size = sizeof(fuse_open_in),
-            .check = CheckOpen<OpendirRequest>}},
-          {"FSYNC", FsyncExpectation(CheckFsync<FsyncRequest>)},
-          {"FSYNCDIR", FsyncExpectation(CheckFsync<FsyncdirRequest>)},
-          {"SETXATTR",
-           {.uapi_struct_size = FUSE_COMPAT_SETXATTR_IN_SIZE,
-            .check = CheckSetxattr}},
           {"GETXATTR",
-           {.uapi_struct_size = sizeof(fuse_getxattr_in),
-            .check = CheckGetxattr,
-            .values = {Field(offsetof(fuse_getxattr_in, size),
+           {.values = {Field(offsetof(fuse_getxattr_in, size),
                              sizeof(fuse_getxattr_in::size), RoomValues())}}},
           {"LISTXATTR",
-           {.uapi_struct_size = sizeof(fuse_getxattr_in),
-            .check = CheckListxattr,
-            .values = {Field(offsetof(fuse_getxattr_in, size),
+           {.values = {Field(offsetof(fuse_getxattr_in, size),
                              sizeof(fuse_getxattr_in::size), RoomValues())}}},
-          {"READ", ReadExpectation(CheckRead<ReadRequest>)},
-          {"READDIR", ReadExpectation(CheckRead<ReaddirRequest>)},
-          {"READDIRPLUS", ReadExpectation(CheckRead<ReaddirplusRequest>)},
-          {"WRITE",
-           {.uapi_struct_size = sizeof(fuse_write_in),
-            .check = CheckWrite,
-            .values = {Field(offsetof(fuse_write_in, offset),
-                             sizeof(fuse_write_in::offset), OffsetValues()),
-                       Field(offsetof(fuse_write_in, write_flags),
-                             sizeof(fuse_write_in::write_flags), FlagValues())},
-            .flag_word = offsetof(fuse_write_in, write_flags)}},
-          {"INIT",
-           {.uapi_struct_size = sizeof(fuse_init_in),
-            .check = CheckInit,
-            .values = {Field(offsetof(fuse_init_in, flags),
-                             sizeof(fuse_init_in::flags), FlagValues())},
-            .flag_word = offsetof(fuse_init_in, flags)}},
-          {"READLINK", {.uapi_struct_size = 0, .check = CheckReadlink}},
-          {"STATFS", {.uapi_struct_size = 0, .check = CheckStatfs}},
-          {"DESTROY", {.uapi_struct_size = 0, .check = CheckDestroy}},
-          {"UNLINK", {.uapi_struct_size = 0, .check = CheckUnlink}},
-          {"RMDIR", {.uapi_struct_size = 0, .check = CheckRmdir}},
-          {"REMOVEXATTR", {.uapi_struct_size = 0, .check = CheckRemovexattr}},
+          {"READ", ReadExpectation()},
+          {"READDIR", ReadExpectation()},
+          {"READDIRPLUS", ReadExpectation()},
       });
   return *kExpectations;
 }
 
-// ---- What the decoded requests leave out ----
-
-// The bits of one field of the UAPI struct of `ops` that a decoded request
-// does not hold, and why dcfs needs none of them.
-struct LeftOut {
-  std::vector<std::string_view> ops;
-  std::string_view field;
-  size_t offset;
-  size_t width;  // 4 or 8 bytes
-  uint64_t bits;
-  std::string_view reason;
-  // An INIT flag dcfs must not grant for the reason to hold, or 0.
-  uint64_t not_granted;
-  size_t times = 1;  // the elements of an array, each `width` bytes
-};
-
-constexpr uint64_t kWholeWord = std::numeric_limits<uint32_t>::max();
-constexpr std::string_view kNoMeaning =
-    "padding: the protocol's header gives it no meaning";
-constexpr std::string_view kOneFlag =
-    "the header names one flag of the word, which is compared";
-constexpr std::string_view kNoLocks =
-    "whose locks the data meets, for a server that keeps locks: dcfs keeps "
-    "none, the kernel does";
-
-LeftOut Padding(std::vector<std::string_view> ops, std::string_view field,
-                size_t offset, size_t times = 1) {
-  return {.ops = std::move(ops),
-          .field = field,
-          .offset = offset,
-          .width = sizeof(uint32_t),
-          .bits = kWholeWord,
-          .reason = kNoMeaning,
-          .not_granted = 0,
-          .times = times};
-}
-
-// The one place that says what of a struct dcfs drops. It is complete:
-// CompareOp finds by itself which bits of the struct each Check depends on, and
-// fails for one that is neither compared nor here, or both. So a field a later
-// header adds or renames fails here or does not compile, and so does one a
-// Check stops comparing.
-const std::vector<LeftOut> &LeftOutFields() {
-  static const absl::NoDestructor<std::vector<LeftOut>> kLeftOut({
-      Padding({"GETATTR"}, "dummy", offsetof(fuse_getattr_in, dummy)),
-      {.ops = {"GETATTR"},
-       .field = "getattr_flags",
-       .offset = offsetof(fuse_getattr_in, getattr_flags),
-       .width = sizeof(fuse_getattr_in::getattr_flags),
-       .bits = kWholeWord & ~uint64_t{FUSE_GETATTR_FH},
-       .reason = kOneFlag,
-       .not_granted = 0},
-      Padding({"SETATTR"}, "padding", offsetof(fuse_setattr_in, padding)),
-      Padding({"SETATTR"}, "unused4", offsetof(fuse_setattr_in, unused4)),
-      Padding({"SETATTR"}, "unused5", offsetof(fuse_setattr_in, unused5)),
-      {.ops = {"SETATTR"},
-       .field = "valid",
-       .offset = offsetof(fuse_setattr_in, valid),
-       .width = sizeof(fuse_setattr_in::valid),
-       .bits = FATTR_LOCKOWNER,
-       .reason = "says that lock_owner is set, which is left out",
-       .not_granted = FUSE_POSIX_LOCKS},
-      {.ops = {"SETATTR"},
-       .field = "lock_owner",
-       .offset = offsetof(fuse_setattr_in, lock_owner),
-       .width = sizeof(fuse_setattr_in::lock_owner),
-       .bits = std::numeric_limits<uint64_t>::max(),
-       .reason = "whose locks a truncate meets, for a server that keeps locks "
-                 "(fs/fuse/dir.c, fuse_do_setattr, Linux v6.12 and v7.3-rc7): "
-                 "dcfs keeps none, the kernel does",
-       .not_granted = FUSE_POSIX_LOCKS},
-      Padding({"ACCESS"}, "padding", offsetof(fuse_access_in, padding)),
-      Padding({"FLUSH"}, "unused", offsetof(fuse_flush_in, unused)),
-      Padding({"FLUSH"}, "padding", offsetof(fuse_flush_in, padding)),
-      Padding({"FALLOCATE"}, "padding", offsetof(fuse_fallocate_in, padding)),
-      Padding({"LSEEK"}, "padding", offsetof(fuse_lseek_in, padding)),
-      Padding({"BATCH_FORGET"}, "dummy", offsetof(fuse_batch_forget_in, dummy)),
-      {.ops = {"RELEASE"},
-       .field = "release_flags",
-       .offset = offsetof(fuse_release_in, release_flags),
-       .width = sizeof(fuse_release_in::release_flags),
-       .bits = kWholeWord &
-               ~uint64_t{FUSE_RELEASE_FLUSH | FUSE_RELEASE_FLOCK_UNLOCK},
-       .reason = "the header names two flags of the word, which are compared",
-       .not_granted = 0},
-      // fuse_file_release (fs/fuse/file.c, Linux v6.12, v6.18 and v7.3-rc7)
-      // sets both for a file or directory that was locked by flock(2) through
-      // the server (`ff->flock`).
-      {.ops = {"RELEASEDIR"},
-       .field = "release_flags",
-       .offset = offsetof(fuse_release_in, release_flags),
-       .width = sizeof(fuse_release_in::release_flags),
-       .bits = kWholeWord,
-       .reason = "the one the kernel sets is of an flock(2) the server keeps",
-       .not_granted = FUSE_FLOCK_LOCKS},
-      {.ops = {"RELEASEDIR"},
-       .field = "lock_owner",
-       .offset = offsetof(fuse_release_in, lock_owner),
-       .width = sizeof(fuse_release_in::lock_owner),
-       .bits = std::numeric_limits<uint64_t>::max(),
-       .reason = "the owner of that flock(2)",
-       .not_granted = FUSE_FLOCK_LOCKS},
-      Padding({"MKNOD"}, "padding", offsetof(fuse_mknod_in, padding)),
-      Padding({"RENAME2"}, "padding", offsetof(fuse_rename2_in, padding)),
-      Padding({"GETXATTR", "LISTXATTR"}, "padding",
-              offsetof(fuse_getxattr_in, padding)),
-      Padding({"FSYNC", "FSYNCDIR"}, "padding",
-              offsetof(fuse_fsync_in, padding)),
-      {.ops = {"FSYNC", "FSYNCDIR"},
-       .field = "fsync_flags",
-       .offset = offsetof(fuse_fsync_in, fsync_flags),
-       .width = sizeof(fuse_fsync_in::fsync_flags),
-       .bits = kWholeWord & ~uint64_t{FUSE_FSYNC_FDATASYNC},
-       .reason = kOneFlag,
-       .not_granted = 0},
-      // The one flag of both words, FUSE_OPEN_KILL_SUIDGID, asks the server to
-      // clear setuid and setgid of a file the open truncates (kernel source of
-      // Linux v6.12, v6.18 and v7.3-rc7).
-      {.ops = {"OPEN", "OPENDIR"},
-       .field = "open_flags",
-       .offset = offsetof(fuse_open_in, open_flags),
-       .width = sizeof(fuse_open_in::open_flags),
-       .bits = kWholeWord,
-       .reason = "fuse_send_open (fs/fuse/file.c) sets the flag only with "
-                 "O_TRUNC, which it takes out without FUSE_ATOMIC_O_TRUNC",
-       .not_granted = FUSE_ATOMIC_O_TRUNC},
-      {.ops = {"CREATE", "TMPFILE"},
-       .field = "open_flags",
-       .offset = offsetof(fuse_create_in, open_flags),
-       .width = sizeof(fuse_create_in::open_flags),
-       .bits = kWholeWord,
-       .reason = "the file is new, so nothing is truncated: fuse_atomic_open "
-                 "(fs/fuse/dir.c) sends a CREATE only for a name just found "
-                 "absent, and a TMPFILE has no name",
-       .not_granted = 0},
-      Padding({"INIT"}, "unused", offsetof(fuse_init_in, unused),
-              std::size(fuse_init_in{}.unused)),
-      Padding({"READ", "READDIR", "READDIRPLUS"}, "padding",
-              offsetof(fuse_read_in, padding)),
-      {.ops = {"READ", "READDIR", "READDIRPLUS"},
-       .field = "read_flags",
-       .offset = offsetof(fuse_read_in, read_flags),
-       .width = sizeof(fuse_read_in::read_flags),
-       .bits = kWholeWord,
-       .reason = "its one flag says that lock_owner is set, which is left out",
-       .not_granted = FUSE_POSIX_LOCKS},
-      {.ops = {"READ", "READDIR", "READDIRPLUS"},
-       .field = "lock_owner",
-       .offset = offsetof(fuse_read_in, lock_owner),
-       .width = sizeof(fuse_read_in::lock_owner),
-       .bits = std::numeric_limits<uint64_t>::max(),
-       .reason = kNoLocks,
-       .not_granted = FUSE_POSIX_LOCKS},
-      {.ops = {"READDIR", "READDIRPLUS"},
-       .field = "flags",
-       .offset = offsetof(fuse_read_in, flags),
-       .width = sizeof(fuse_read_in::flags),
-       .bits = kWholeWord,
-       .reason = "the open flags of a directory, which change no reading of "
-                 "it: dcfs has them from OPENDIR",
-       .not_granted = 0},
-      Padding({"WRITE"}, "padding", offsetof(fuse_write_in, padding)),
-      // FUSE_WRITE_KILL_SUIDGID: the kernel sends the removal as a SETATTR
-      // before the write (docs/design.md, "Write"), and a test of dir_cache_fs
-      // holds that dcfs's write does the same with the flag as without.
-      {.ops = {"WRITE"},
-       .field = "write_flags",
-       .offset = offsetof(fuse_write_in, write_flags),
-       .width = sizeof(fuse_write_in::write_flags),
-       .bits = kWholeWord & ~uint64_t{FUSE_WRITE_CACHE},
-       .reason =
-           "of the two other flags one says that lock_owner is set, which "
-           "is left out, and one asks for what a SETATTR did before",
-       .not_granted = FUSE_POSIX_LOCKS},
-      {.ops = {"WRITE"},
-       .field = "lock_owner",
-       .offset = offsetof(fuse_write_in, lock_owner),
-       .width = sizeof(fuse_write_in::lock_owner),
-       .bits = std::numeric_limits<uint64_t>::max(),
-       .reason = kNoLocks,
-       .not_granted = FUSE_POSIX_LOCKS},
-  });
-  return *kLeftOut;
-}
-
-// The bits of `value`, `width` bytes, as they lie in memory.
-std::vector<uint8_t> InMemory(uint64_t value, size_t width) {
-  std::vector<uint8_t> bytes(width);
-  if (width == sizeof(uint32_t)) {
-    auto narrow = std::bit_cast<std::array<uint8_t, sizeof(uint32_t)>>(
-        static_cast<uint32_t>(value));
-    std::ranges::copy(narrow, bytes.begin());
-  } else {
-    std::ranges::copy(std::bit_cast<std::array<uint8_t, sizeof(value)>>(value),
-                      bytes.begin());
-  }
-  return bytes;
-}
-
-// The bits LeftOutFields names of the struct of `name`, `size` bytes.
-std::vector<uint8_t> LeftOutBits(std::string_view name, size_t size) {
-  std::vector<uint8_t> bits(size);
-  for (const LeftOut &left_out : LeftOutFields()) {
-    if (std::ranges::find(left_out.ops, name) == left_out.ops.end()) {
-      continue;
-    }
-    std::vector<uint8_t> field = InMemory(left_out.bits, left_out.width);
-    for (size_t i = 0; i < field.size() * left_out.times; ++i) {
-      bits[left_out.offset + i] |= field[i % field.size()];
-    }
-  }
-  return bits;
-}
-
-// The bits of each byte of the struct of `name` that are neither in `compared`
-// nor left out, and those that are both; empty when there are none.
-std::string WronglyAccounted(std::string_view name,
-                             const std::vector<uint8_t> &compared) {
-  std::vector<uint8_t> left_out = LeftOutBits(name, compared.size());
-  std::string text;
-  for (size_t i = 0; i < compared.size(); ++i) {
-    uint8_t both = compared[i] & left_out[i];
-    auto neither = static_cast<uint8_t>(~(compared[i] | left_out[i]));
-    if (neither != 0) {
-      absl::StrAppend(&text, "byte ", i, ": bits 0x", absl::Hex(neither),
-                      " neither compared nor in LeftOutFields\n");
-    }
-    if (both != 0) {
-      absl::StrAppend(&text, "byte ", i, ": bits 0x", absl::Hex(both),
-                      " in LeftOutFields and compared\n");
-    }
-  }
-  return text;
+// The values to vary in the messages of `op`'s counted reply, if it has any.
+const std::vector<ValueCase> &ValuesOf(const std::string &op) {
+  static const absl::NoDestructor<std::vector<ValueCase>> kNone;
+  auto found = Expectations().find(op);
+  return found == Expectations().end() ? *kNone : found->second.values;
 }
 
 // ---- The messages ----
@@ -1840,72 +919,6 @@ Shape ShapeOf(const std::string &name, const Op &op) {
   return shape;
 }
 
-// How the decoder and the reference differ on `args`, if they do; and whether
-// both accepted it.
-struct Verdict {
-  std::string difference;
-  bool accepted = false;
-};
-
-// Adds to `compared`, one byte for each of the struct's, the bits of the
-// accepted message `args` that its comparison depends on: with that bit alone
-// changed, and `body` as it was decoded, the reference places the parts
-// elsewhere or `check` finds a mismatch.
-void MarkCompared(const Shape &shape, Check check, const RequestBody &body,
-                  const Layout &layout, std::span<char> args,
-                  std::vector<uint8_t> &compared) {
-  std::string_view changed(args.data(), args.size());
-  for (size_t i = 0; i < compared.size(); ++i) {
-    for (int bit = 0; bit < std::numeric_limits<uint8_t>::digits; ++bit) {
-      auto mask = static_cast<uint8_t>(1U << static_cast<unsigned>(bit));
-      if ((compared[i] & mask) != 0) {
-        continue;
-      }
-      char original = args[i];
-      args[i] = static_cast<char>(static_cast<uint8_t>(original) ^ mask);
-      if (PlaceInRow(shape, changed) != layout ||
-          !check(body, changed, layout).empty()) {
-        compared[i] |= mask;
-      }
-      args[i] = original;
-    }
-  }
-}
-
-// The verdict on the message `args` that both accepted, as `body` and as
-// `layout`.
-Verdict CompareAccepted(const Shape &shape, Check check,
-                        const RequestBody &body, const Layout &layout,
-                        std::span<char> args, std::vector<uint8_t> &compared) {
-  Verdict verdict = {
-      .difference =
-          check(body, std::string_view(args.data(), args.size()), layout),
-      .accepted = true};
-  if (verdict.difference.empty()) {
-    MarkCompared(shape, check, body, layout, args, compared);
-  }
-  return verdict;
-}
-
-Verdict Compare(uint32_t opcode, const Shape &shape, Check check,
-                std::string_view args, std::vector<uint8_t> &compared) {
-  std::vector<char> storage;
-  absl::StatusOr<DecodedRequest> decoded = Decode(opcode, args, storage);
-  std::optional<Layout> layout = PlaceInRow(shape, args);
-  if (decoded.ok() != layout.has_value()) {
-    return {.difference = decoded.ok()
-                              ? "the decoder accepts, the table refuses"
-                              : "the decoder refuses, the table accepts"};
-  }
-  if (decoded.ok()) {
-    return CompareAccepted(
-        shape, check, decoded->body, layout.value_or(Layout{}),
-        std::span(storage).subspan(sizeof(fuse_in_header), args.size()),
-        compared);
-  }
-  return {};
-}
-
 TEST(DecoderCheckTest, TheDerivedRowsOfEveryKernelAreComparable) {
   Table table = LoadTable();
   ASSERT_FALSE(table.ops.empty());
@@ -2054,6 +1067,28 @@ TEST(DecoderCheckTest, EveryOpTheDecoderServesIsCheckedOrListed) {
             << "); listed: " << listed.size() << "\n";
 }
 
+// The shape dcfs asks of each op it serves is one, on every pinned kernel:
+// ShapeOf reads the rows dcfs is sent (and the guard of a row that only some
+// sends have, such as IOCTL's struct alone for an `in_size` of 0) and fails
+// where two rows disagree. The proofs take the shape of each op from the table
+// too (row_shapes.h), but not this guard, so a send the kernel makes with
+// different bytes than the one dcfs reads would be refused with every proof
+// green.
+TEST(DecoderCheckTest, EveryServedOpHasOneShapeDcfsIsSent) {
+  Table table = LoadTable();
+  size_t shapes = 0;
+  for (const auto &[name, opcode] : ServedOps(table)) {
+    auto op = table.ops.find(name);
+    if (op == table.ops.end() || op->second.rows.empty()) {
+      continue;
+    }
+    SCOPED_TRACE(name);
+    ShapeOf(name, op->second);
+    ++shapes;
+  }
+  EXPECT_GT(shapes, 30u);
+}
+
 // Each way the kernel is known to send these ops has a row on each kernel: one
 // whose object the extractor stopped following would be a refusal that names no
 // op, which no count of the op shows.
@@ -2152,94 +1187,6 @@ TEST(DecoderCheckTest, NoRefusalWhereDataIsSentLeavesItsOpUnsaid) {
     EXPECT_FALSE(!line.starts_with('#') && files.contains(FileOf(line)) &&
                  !absl::StrContains(line, " | op="))
         << line;
-  }
-}
-
-struct OpOutcome {
-  size_t cases = 0;
-  size_t accepted = 0;
-};
-
-// Every message of the op's set against the decoder and the reference, and,
-// where the op has a flag word, whether each of its bits was seen set and
-// clear in an accepted message.
-OpOutcome CompareOp(const std::string &name, uint32_t opcode,
-                    const Shape &shape, const Expectation &expectation) {
-  OpOutcome outcome;
-  size_t failures = 0;
-  uint32_t seen_set = 0;
-  uint32_t seen_clear = 0;
-  std::vector<uint8_t> compared(expectation.uapi_struct_size);
-  for (const std::string &args : Messages(shape, expectation.values)) {
-    Verdict verdict = Compare(opcode, shape, expectation.check, args, compared);
-    ++outcome.cases;
-    outcome.accepted += verdict.accepted ? 1 : 0;
-    if (verdict.accepted && expectation.flag_word.has_value()) {
-      auto word = Load<uint32_t>(
-          args, {.offset = *expectation.flag_word, .size = sizeof(uint32_t)});
-      seen_set |= word;
-      seen_clear |= ~word;
-    }
-    if (!verdict.difference.empty() && failures++ < kMaxReported) {
-      ADD_FAILURE() << name << ": " << verdict.difference << " on "
-                    << args.size() << " bytes: " << Hex(args);
-    }
-  }
-  if (expectation.flag_word.has_value()) {
-    EXPECT_EQ(seen_set, std::numeric_limits<uint32_t>::max())
-        << name << ": a flag bit never set in an accepted message";
-    EXPECT_EQ(seen_clear, std::numeric_limits<uint32_t>::max())
-        << name << ": a flag bit never clear in an accepted message";
-  }
-  EXPECT_EQ(WronglyAccounted(name, compared), "") << name;
-  return outcome;
-}
-
-TEST(DecoderCheckTest, TheDecodersAgreeWithTheTable) {
-  Table table = LoadTable();
-  absl::btree_map<std::string, uint32_t> served = ServedOps(table);
-  size_t cases = 0;
-  size_t accepted = 0;
-  absl::btree_map<std::string, size_t> accepted_by_op;
-  for (const auto &[name, opcode] : served) {
-    auto op = table.ops.find(name);
-    if (op == table.ops.end() || op->second.rows.empty()) {
-      continue;
-    }
-    SCOPED_TRACE(name);
-    Shape shape = ShapeOf(name, op->second);
-    auto expectation = Expectations().find(name);
-    ASSERT_NE(expectation, Expectations().end())
-        << "no expectations for " << name << ": say what its decoded request "
-        << "holds";
-    ASSERT_EQ(StructBytes(shape), expectation->second.uapi_struct_size)
-        << "the table's struct is not the UAPI struct dcfs reads";
-    OpOutcome outcome = CompareOp(name, opcode, shape, expectation->second);
-    cases += outcome.cases;
-    accepted += outcome.accepted;
-    accepted_by_op[name] += outcome.accepted;
-  }
-  // An expectation of an op that was not compared, or never with a message
-  // both took, checks nothing.
-  for (const auto &[name, expectation] : Expectations()) {
-    EXPECT_GT(accepted_by_op[name], 0u)
-        << name << " has an expectation and no message of it was accepted";
-  }
-  std::cout << cases << " messages, " << accepted << " accepted\n";
-  EXPECT_GT(accepted, 0u);
-}
-
-// A field is left out for a reason, and some reasons rest on an INIT flag dcfs
-// does not grant.
-TEST(DecoderCheckTest, TheReasonsOfTheFieldsLeftOutHold) {
-  uint64_t granted = Granted();
-  EXPECT_NE(granted, 0u);
-  for (const LeftOut &left_out : LeftOutFields()) {
-    EXPECT_EQ(left_out.not_granted & granted, 0u)
-        << left_out.field << ": " << left_out.reason;
-    for (std::string_view op : left_out.ops) {
-      EXPECT_TRUE(Expectations().contains(op)) << op << " is not compared";
-    }
   }
 }
 
@@ -2373,8 +1320,7 @@ TEST(DecoderCheckTest, ACountedReplysRoomIsTheSizeDecoded) {
       }
       const RowItem &payload = *row.out_payload;
       ++rows;
-      for (const std::string &args :
-           Messages(row.in, Expectations().at(name).values)) {
+      for (const std::string &args : Messages(row.in, ValuesOf(name))) {
         // Of another op than the two, nothing says where the room is decoded.
         std::optional<size_t> expected;
         if (PlaceInRow(row.in, args).has_value()) {

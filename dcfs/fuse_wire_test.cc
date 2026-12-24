@@ -9,10 +9,13 @@
 #include <sys/statvfs.h>
 #include <sys/sysmacros.h>
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,13 +24,13 @@
 #include <variant>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "dcfs/span_of.h"
 #include "dcfs/status.h"
-#include "dcfs/testonly/fuse_wire_cases.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -35,7 +38,6 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::testing::Optional;
 
 // chosen: distinct values for the fields of each struct, so that a field
 // read from or written to the wrong place shows.
@@ -49,39 +51,15 @@ constexpr uint64_t kOtherFh = 12;
 constexpr uint64_t kOtherNode = 13;
 constexpr uint64_t kOffset = 8192;
 constexpr uint32_t kSize = 4096;
-constexpr uint32_t kOpenFlags = 0100002;  // O_LARGEFILE | O_RDWR
 constexpr uint32_t kMode = 0640;
-constexpr uint32_t kUmask = 022;
-constexpr uint32_t kRdev = 0x0801;
 constexpr uint64_t kNlookup = 3;
-constexpr uint64_t kOtherNlookup = 9;
-constexpr uint64_t kLockOwner = 17;
 constexpr uint64_t kTime = 1700000000;
 constexpr uint32_t kNanoseconds = 999999999;
-constexpr uint32_t kRenameFlags = 4;        // RENAME_WHITEOUT
-constexpr uint32_t kAccessMask = 4;         // R_OK
-constexpr uint32_t kXattrFlags = 1;         // XATTR_CREATE
-constexpr uint32_t kIoctlCmd = 0x80086601;  // FS_IOC_GETFLAGS
-constexpr uint64_t kIoctlArg = 0x1000;
-constexpr uint32_t kIoctlOutSize = 8;
-constexpr uint32_t kFallocateMode = 3;  // FALLOC_FL_KEEP_SIZE | PUNCH_HOLE
-constexpr uint32_t kWhence = 3;         // SEEK_DATA
 constexpr uint32_t kMaxReadahead = 131072;
-constexpr uint32_t kMinor = 46;
 constexpr uint64_t kGeneration = 28;
 constexpr int32_t kBackingId = 31;
 constexpr uint64_t kLarge = uint64_t{1} << 40;
 constexpr std::string_view kData = "hello";
-// Body fields that a header field of the same type must not equal, so that
-// a decoder reading the header's in their place fails: a SETATTR's new
-// owner and group (not the caller's kUid and kGid), a BATCH_FORGET's node
-// (not the header's kNode), an INTERRUPT's target (not its own kUnique).
-constexpr uint32_t kOwnerUid = 2000;
-constexpr uint32_t kOwnerGid = 200;
-constexpr uint64_t kForgetNode = 21;
-constexpr uint64_t kTargetUnique = 44;
-// COPY_FILE_RANGE's flags, unlike every other field of it.
-constexpr uint64_t kCopyFlags = 5;
 // The largest device numbers glibc's and the kernel's encodings agree on:
 // a 12-bit major and a 20-bit minor (include/linux/kdev_t.h:new_encode_dev,
 // Linux v7.3-rc7).
@@ -143,32 +121,28 @@ T DecodeAs(const std::string &message) {
 template <typename T>
 T DecodeAs(std::string &&message) = delete;
 
+// `message` in a heap block of exactly its size: the decoder reading past the
+// end of the message is then an overflow, which AddressSanitizer reports. The
+// proofs of tools/parser_proof (F3074) hold for every message up to a bound
+// but run on no sanitizer's allocator and on x86-64 only, so this and the next
+// sweep stay: they are what runs the decoder under ASan and on arm64.
+std::unique_ptr<char[]> absl_nonnull ExactCopy(const std::string &message) {
+  auto block = std::make_unique<char[]>(message.size());
+  std::ranges::copy(message, block.get());
+  return block;
+}
+
 // A refused message gets EIO, and the refusal is dcfs's own.
 void ExpectRefused(const std::string &message,
                    SessionState state = SessionState::kInitialized) {
-  absl::StatusOr<DecodedRequest> decoded = Decode(message, state);
+  std::unique_ptr<char[]> block = ExactCopy(message);
+  absl::StatusOr<DecodedRequest> decoded =
+      DecodeDeviceMessage(SpanOf(block.get(), message.size()), state);
   EXPECT_EQ(StatusToErrno(decoded.status()), EIO) << decoded.status();
   EXPECT_TRUE(ProducedByDcfs(decoded.status()));
 }
 
-std::string_view View(std::span<const char> data) {
-  return {data.data(), data.size()};
-}
-
 // ---- The header and the session's state ----
-
-TEST(FuseWireDecodeTest, TheHeaderIsDecoded) {
-  std::string message = Message(FUSE_READLINK, "");
-  absl::StatusOr<DecodedRequest> decoded = Decode(message);
-  ASSERT_THAT(decoded, IsOk());
-  EXPECT_EQ(decoded->header.opcode, FUSE_READLINK);
-  EXPECT_EQ(decoded->header.unique, kUnique);
-  EXPECT_EQ(decoded->header.nodeid, kNode);
-  EXPECT_EQ(decoded->header.uid, kUid);
-  EXPECT_EQ(decoded->header.gid, kGid);
-  EXPECT_EQ(decoded->header.pid, kPid);
-  EXPECT_TRUE(std::holds_alternative<ReadlinkRequest>(decoded->body));
-}
 
 // The header of a message whose body is refused still names the request,
 // so that the refusal can answer it.
@@ -208,103 +182,6 @@ TEST(FuseWireDecodeTest, OnlyForgetsAndInterruptsAwaitNoReply) {
   }
 }
 
-TEST(FuseWireDecodeTest, AMessageShorterThanItsHeaderIsRefused) {
-  std::string message = Message(FUSE_READLINK, "");
-  ExpectRefused(message.substr(0, sizeof(fuse_in_header) - 1));
-}
-
-TEST(FuseWireDecodeTest, AHeaderWhoseLenIsNotTheMessagesIsRefused) {
-  ExpectRefused(Message(FUSE_READLINK, "") + "x");
-}
-
-TEST(FuseWireDecodeTest, AnExtensionIsRefused) {
-  std::string message = Message(FUSE_READLINK, "");
-  auto in = Load<fuse_in_header>(message);
-  in.total_extlen = 1;
-  ExpectRefused(Raw(in));
-}
-
-TEST(FuseWireDecodeTest, OnlyInitComesBeforeInit) {
-  fuse_init_in init = {.major = FUSE_KERNEL_VERSION,
-                       .minor = kMinor,
-                       .max_readahead = 0,
-                       .flags = 0,
-                       .flags2 = 0,
-                       .unused = {}};
-  std::string message = Message(FUSE_INIT, Raw(init));
-  EXPECT_THAT(Decode(message, SessionState::kAwaitingInit), IsOk());
-  ExpectRefused(Message(FUSE_READLINK, ""), SessionState::kAwaitingInit);
-  ExpectRefused(Message(FUSE_INIT, Raw(init)), SessionState::kInitialized);
-}
-
-TEST(FuseWireDecodeTest, InitJoinsFlags2OnlyUnderInitExt) {
-  fuse_init_in init = {
-      .major = FUSE_KERNEL_VERSION,
-      .minor = kMinor,
-      .max_readahead = kMaxReadahead,
-      .flags = FUSE_ASYNC_READ | FUSE_INIT_EXT,
-      .flags2 = static_cast<uint32_t>(FUSE_PASSTHROUGH >> kFlags2Shift),
-      .unused = {}};
-  std::string message = Message(FUSE_INIT, Raw(init));
-  absl::StatusOr<DecodedRequest> decoded =
-      Decode(message, SessionState::kAwaitingInit);
-  ASSERT_THAT(decoded, IsOk());
-  InitOffer offer = std::get<InitRequest>(decoded->body).offer;
-  EXPECT_EQ(offer.major, FUSE_KERNEL_VERSION);
-  EXPECT_EQ(offer.minor, kMinor);
-  EXPECT_EQ(offer.max_readahead, kMaxReadahead);
-  EXPECT_EQ(offer.flags, FUSE_ASYNC_READ | FUSE_INIT_EXT | FUSE_PASSTHROUGH);
-  EXPECT_TRUE(offer.Offers(InitFlag::kPassthrough));
-
-  init.flags = FUSE_ASYNC_READ;
-  std::string plain_message = Message(FUSE_INIT, Raw(init));
-  decoded = Decode(plain_message, SessionState::kAwaitingInit);
-  ASSERT_THAT(decoded, IsOk());
-  EXPECT_EQ(std::get<InitRequest>(decoded->body).offer.flags, FUSE_ASYNC_READ);
-}
-
-TEST(FuseWireDecodeTest, ALongerInitIsReadByItsPrefix) {
-  fuse_init_in init = {.major = FUSE_KERNEL_VERSION,
-                       .minor = kMinor,
-                       .max_readahead = kMaxReadahead,
-                       .flags = FUSE_ASYNC_READ,
-                       .flags2 = 0,
-                       .unused = {}};
-  // chosen: what a later kernel could append to fuse_init_in.
-  std::string grown = Raw(init) + std::string(sizeof(uint64_t), '\x7f');
-  std::string message = Message(FUSE_INIT, grown);
-  absl::StatusOr<DecodedRequest> decoded =
-      Decode(message, SessionState::kAwaitingInit);
-  ASSERT_THAT(decoded, IsOk());
-  InitOffer offer = std::get<InitRequest>(decoded->body).offer;
-  EXPECT_EQ(offer.minor, kMinor);
-  EXPECT_EQ(offer.max_readahead, kMaxReadahead);
-  EXPECT_EQ(offer.flags, FUSE_ASYNC_READ);
-  // A shorter one is still refused.
-  ExpectRefused(Message(FUSE_INIT, Raw(init).substr(0, sizeof(init) - 1)),
-                SessionState::kAwaitingInit);
-}
-
-TEST(FuseWireDecodeTest, AnOpcodeHeaderCutShortIsRefused) {
-  fuse_open_in open = {};
-  ExpectRefused(Message(FUSE_OPEN, Raw(open).substr(0, sizeof(open) - 1)));
-}
-
-// Bytes past a name: a later argument comes as an extension
-// (fuse_in_header's total_extlen, struct fuse_ext_header:
-// include/uapi/linux/fuse.h, Linux v7.3-rc7), never as bytes after the last
-// one.
-// Bytes past an opcode header with nothing after it are a grown header
-// (ALongerHeaderWithNothingAfterItIsReadByItsPrefix).
-TEST(FuseWireDecodeTest, BytesPastTheLastArgumentAreRefused) {
-  ExpectRefused(Message(FUSE_LOOKUP, Name("a") + "x"));
-}
-
-TEST(FuseWireDecodeTest, ANameWithoutItsNulIsRefused) {
-  ExpectRefused(Message(FUSE_LOOKUP, "abc"));
-  ExpectRefused(Message(FUSE_SYMLINK, Name("link") + "target"));
-}
-
 TEST(FuseWireDecodeTest, AnUnknownOrUnservedOpcodeIsUnsupported) {
   // chosen: an opcode no protocol minor has.
   constexpr uint32_t kUnknownOpcode = 9999;
@@ -322,36 +199,6 @@ TEST(FuseWireDecodeTest, AnUnknownOrUnservedOpcodeIsUnsupported) {
 
 // ---- Requests with no opcode header ----
 
-TEST(FuseWireDecodeTest, RequestsWithNoArguments) {
-  std::string readlink_message = Message(FUSE_READLINK, "");
-  DecodeAs<ReadlinkRequest>(readlink_message);
-  std::string statfs_message = Message(FUSE_STATFS, "");
-  DecodeAs<StatfsRequest>(statfs_message);
-  std::string destroy_message = Message(FUSE_DESTROY, "");
-  DecodeAs<DestroyRequest>(destroy_message);
-}
-
-TEST(FuseWireDecodeTest, NamedRequests) {
-  std::string lookup_message = Message(FUSE_LOOKUP, Name("a"));
-  EXPECT_EQ(DecodeAs<LookupRequest>(lookup_message).name, "a");
-  std::string unlink_message = Message(FUSE_UNLINK, Name("bb"));
-  EXPECT_EQ(DecodeAs<UnlinkRequest>(unlink_message).name, "bb");
-  std::string rmdir_message = Message(FUSE_RMDIR, Name("ccc"));
-  EXPECT_EQ(DecodeAs<RmdirRequest>(rmdir_message).name, "ccc");
-  std::string removexattr_message = Message(FUSE_REMOVEXATTR, Name("user.x"));
-  EXPECT_EQ(DecodeAs<RemovexattrRequest>(removexattr_message).name, "user.x");
-  std::string symlink_message =
-      Message(FUSE_SYMLINK, Name("link") + Name("../target"));
-  SymlinkRequest symlink = DecodeAs<SymlinkRequest>(symlink_message);
-  EXPECT_EQ(symlink.name, "link");
-  EXPECT_EQ(symlink.target, "../target");
-}
-
-TEST(FuseWireDecodeTest, AnEmptyNameIsAName) {
-  std::string lookup_message = Message(FUSE_LOOKUP, Name(""));
-  EXPECT_EQ(DecodeAs<LookupRequest>(lookup_message).name, "");
-}
-
 // A name has no maximum length here: one longer than NAME_MAX (255) is
 // taken whole, as libfuse 3.18.2 took it (strlen of the name);
 // the kernel refuses such a name before FUSE sees it (fs/namei.c, Linux
@@ -362,463 +209,6 @@ TEST(FuseWireDecodeTest, ANameLongerThanNameMaxIsTakenWhole) {
   std::string name(kLongName, 'n');
   std::string lookup_message = Message(FUSE_LOOKUP, Name(name));
   EXPECT_EQ(DecodeAs<LookupRequest>(lookup_message).name, name);
-}
-
-// The header's padding is not read: a nonzero one changes nothing, as
-// libfuse 3.18.2 never read it either.
-TEST(FuseWireDecodeTest, TheHeadersPaddingIsNotRead) {
-  std::string message = Message(FUSE_LOOKUP, Name("a"));
-  auto in = Load<fuse_in_header>(message);
-  // chosen: every bit set.
-  constexpr uint16_t kEveryBit = 0xffff;
-  in.padding = kEveryBit;
-  std::string padded = Raw(in) + message.substr(sizeof(in));
-  EXPECT_EQ(DecodeAs<LookupRequest>(padded).name, "a");
-}
-
-// ---- Requests on nodes ----
-
-TEST(FuseWireDecodeTest, Forgets) {
-  fuse_forget_in forget = {.nlookup = kNlookup};
-  std::string forget_message = Message(FUSE_FORGET, Raw(forget));
-  EXPECT_EQ(DecodeAs<ForgetRequest>(forget_message).nlookup, kNlookup);
-
-  fuse_batch_forget_in batch = {.count = 2, .dummy = 0};
-  fuse_forget_one one = {.nodeid = kForgetNode, .nlookup = kNlookup};
-  fuse_forget_one two = {.nodeid = kOtherNode, .nlookup = kOtherNlookup};
-  std::string batch_message =
-      Message(FUSE_BATCH_FORGET, Raw(batch) + Raw(one) + Raw(two));
-  BatchForgetRequest forgets = DecodeAs<BatchForgetRequest>(batch_message);
-  ASSERT_EQ(forgets.forgets.size(), 2u);
-  EXPECT_EQ(forgets.forgets[0].nodeid, kForgetNode);
-  EXPECT_EQ(forgets.forgets[0].nlookup, kNlookup);
-  EXPECT_EQ(forgets.forgets[1].nodeid, kOtherNode);
-  EXPECT_EQ(forgets.forgets[1].nlookup, kOtherNlookup);
-}
-
-TEST(FuseWireDecodeTest, ABatchForgetWhoseCountIsNotItsArrayIsRefused) {
-  fuse_forget_one one = {.nodeid = kNode, .nlookup = kNlookup};
-  fuse_batch_forget_in batch = {.count = 1, .dummy = 0};
-  ExpectRefused(Message(FUSE_BATCH_FORGET, Raw(batch) + Raw(one) + Raw(one)));
-  batch.count = 2;
-  ExpectRefused(Message(FUSE_BATCH_FORGET, Raw(batch) + Raw(one)));
-}
-
-TEST(FuseWireDecodeTest, AnInterruptNamesItsTarget) {
-  fuse_interrupt_in interrupt = {.unique = kTargetUnique};
-  std::string interrupt_message = Message(FUSE_INTERRUPT, Raw(interrupt));
-  EXPECT_EQ(DecodeAs<InterruptRequest>(interrupt_message).target,
-            kTargetUnique);
-}
-
-TEST(FuseWireDecodeTest, GetattrHasAHandleOnlyUnderGetattrFh) {
-  fuse_getattr_in getattr = {.getattr_flags = 0, .dummy = 0, .fh = kFh};
-  std::string plain_message = Message(FUSE_GETATTR, Raw(getattr));
-  EXPECT_EQ(DecodeAs<GetattrRequest>(plain_message).fh, std::nullopt);
-  getattr.getattr_flags = FUSE_GETATTR_FH;
-  std::string fh_message = Message(FUSE_GETATTR, Raw(getattr));
-  EXPECT_THAT(DecodeAs<GetattrRequest>(fh_message).fh, Optional(kFh));
-}
-
-fuse_setattr_in SomeSetattr(uint32_t valid) {
-  fuse_setattr_in in = {};
-  in.valid = valid;
-  in.fh = kFh;
-  in.size = kOffset;
-  in.mode = kMode;
-  in.uid = kOwnerUid;
-  in.gid = kOwnerGid;
-  in.atime = kTime;
-  in.atimensec = kNanoseconds;
-  in.mtime = kTime + 1;
-  in.mtimensec = kNanoseconds - 1;
-  in.ctime = kTime + 2;
-  in.ctimensec = kNanoseconds - 2;
-  return in;
-}
-
-TEST(FuseWireDecodeTest, SetattrCarriesItsValues) {
-  std::string mode_message =
-      Message(FUSE_SETATTR, Raw(SomeSetattr(FATTR_MODE)));
-  SetattrRequest request = DecodeAs<SetattrRequest>(mode_message);
-  EXPECT_EQ(request.size, kOffset);
-  EXPECT_EQ(request.mode, kMode);
-  EXPECT_EQ(request.uid, kOwnerUid);
-  EXPECT_EQ(request.gid, kOwnerGid);
-  EXPECT_EQ(request.atime, kTime);
-  EXPECT_EQ(request.atimensec, kNanoseconds);
-  EXPECT_EQ(request.mtime, kTime + 1);
-  EXPECT_EQ(request.mtimensec, kNanoseconds - 1);
-  EXPECT_EQ(request.ctime, kTime + 2);
-  EXPECT_EQ(request.ctimensec, kNanoseconds - 2);
-}
-
-TEST(FuseWireDecodeTest, SetattrChangesAreTheKernelsBitsButLockownerAndFh) {
-  std::string changes_message = Message(
-      FUSE_SETATTR, Raw(SomeSetattr(FATTR_MODE | FATTR_SIZE | FATTR_MTIME_NOW |
-                                    FATTR_LOCKOWNER | FATTR_KILL_SUIDGID)));
-  SetattrRequest request = DecodeAs<SetattrRequest>(changes_message);
-  EXPECT_TRUE(request.changes.mode);
-  EXPECT_TRUE(request.changes.size);
-  EXPECT_TRUE(request.changes.mtime_now);
-  EXPECT_TRUE(request.changes.kill_suidgid);
-  EXPECT_FALSE(request.changes.uid);
-  EXPECT_FALSE(request.changes.gid);
-  EXPECT_FALSE(request.changes.atime);
-  EXPECT_FALSE(request.changes.mtime);
-  EXPECT_FALSE(request.changes.atime_now);
-  EXPECT_FALSE(request.changes.ctime);
-  EXPECT_EQ(request.fh, std::nullopt);
-
-  std::string fh_message =
-      Message(FUSE_SETATTR,
-              Raw(SomeSetattr(FATTR_FH | FATTR_UID | FATTR_GID | FATTR_ATIME |
-                              FATTR_MTIME | FATTR_ATIME_NOW | FATTR_CTIME)));
-  request = DecodeAs<SetattrRequest>(fh_message);
-  EXPECT_THAT(request.fh, Optional(kFh));
-  EXPECT_TRUE(request.changes.uid);
-  EXPECT_TRUE(request.changes.gid);
-  EXPECT_TRUE(request.changes.atime);
-  EXPECT_TRUE(request.changes.mtime);
-  EXPECT_TRUE(request.changes.atime_now);
-  EXPECT_TRUE(request.changes.ctime);
-  EXPECT_FALSE(request.changes.mode);
-  EXPECT_FALSE(request.changes.size);
-  EXPECT_FALSE(request.changes.mtime_now);
-  EXPECT_FALSE(request.changes.kill_suidgid);
-}
-
-// libfuse 3.18.2's FUSE_SET_ATTR_KILL_SGID, a bit of the valid word no
-// FATTR_* names, which libfuse passes on (lib/fuse_lowlevel.c:_do_setattr).
-constexpr uint32_t kKillSgidBit = uint32_t{1} << 12;
-// chosen: a bit above every FATTR_* (the highest is FATTR_KILL_SUIDGID, bit
-// 11: include/uapi/linux/fuse.h, Linux v7.3-rc7), which libfuse masks off.
-constexpr uint32_t kLaterBit = uint32_t{1} << 20;
-
-// A valid bit AttrChanges does not name makes the request one that changes
-// something dcfs does not make (AttrChanges::unnamed_bits), so it is never
-// a SETATTR that sets nothing, which runs a chown(-1, -1)
-// (dcfs/backing.h:SetsNothing): bit 12, as libfuse passes it on, and every
-// bit above 11, which libfuse would mask off and no kernel sends today. Of
-// the FATTR_* bits, FATTR_FH is the handle and FATTR_LOCKOWNER is dropped,
-// as libfuse drops it: neither is a change.
-TEST(FuseWireDecodeTest, AValidBitNoChangeNamesIsAnUnnamedChange) {
-  for (uint32_t bit : {kKillSgidBit, kLaterBit}) {
-    SCOPED_TRACE(bit);
-    std::string message = Message(FUSE_SETATTR, Raw(SomeSetattr(bit)));
-    EXPECT_TRUE(DecodeAs<SetattrRequest>(message).changes.unnamed_bits);
-  }
-  for (uint32_t bits :
-       {uint32_t{0}, uint32_t{FATTR_FH}, uint32_t{FATTR_LOCKOWNER},
-        uint32_t{FATTR_MODE | FATTR_UID | FATTR_GID | FATTR_SIZE | FATTR_ATIME |
-                 FATTR_MTIME | FATTR_ATIME_NOW | FATTR_MTIME_NOW | FATTR_CTIME |
-                 FATTR_KILL_SUIDGID}}) {
-    SCOPED_TRACE(bits);
-    std::string message = Message(FUSE_SETATTR, Raw(SomeSetattr(bits)));
-    EXPECT_FALSE(DecodeAs<SetattrRequest>(message).changes.unnamed_bits);
-  }
-}
-
-TEST(FuseWireDecodeTest, NamedValidBitsAreTheKernelsBitsOfTheChanges) {
-  uint32_t named = FATTR_MODE | FATTR_UID | FATTR_GID | FATTR_SIZE |
-                   FATTR_ATIME | FATTR_MTIME | FATTR_ATIME_NOW |
-                   FATTR_MTIME_NOW | FATTR_CTIME | FATTR_KILL_SUIDGID;
-  for (uint32_t bits :
-       {named, uint32_t{FATTR_MODE | FATTR_SIZE}, uint32_t{FATTR_UID}}) {
-    std::string message =
-        Message(FUSE_SETATTR, Raw(SomeSetattr(bits | FATTR_FH | kLaterBit)));
-    EXPECT_EQ(NamedValidBits(DecodeAs<SetattrRequest>(message).changes), bits);
-  }
-}
-
-TEST(FuseWireDecodeTest, MknodAndMkdirCarryTheUmask) {
-  fuse_mknod_in mknod = {
-      .mode = S_IFIFO | kMode, .rdev = kRdev, .umask = kUmask, .padding = 0};
-  std::string mknod_message = Message(FUSE_MKNOD, Raw(mknod) + Name("p"));
-  MknodRequest node = DecodeAs<MknodRequest>(mknod_message);
-  EXPECT_EQ(node.name, "p");
-  EXPECT_EQ(node.mode, S_IFIFO | kMode);
-  EXPECT_EQ(node.rdev, kRdev);
-  EXPECT_EQ(node.umask, kUmask);
-
-  fuse_mkdir_in mkdir = {.mode = kMode, .umask = kUmask};
-  std::string mkdir_message = Message(FUSE_MKDIR, Raw(mkdir) + Name("d"));
-  MkdirRequest dir = DecodeAs<MkdirRequest>(mkdir_message);
-  EXPECT_EQ(dir.name, "d");
-  EXPECT_EQ(dir.mode, kMode);
-  EXPECT_EQ(dir.umask, kUmask);
-}
-
-TEST(FuseWireDecodeTest, RenamesAndLink) {
-  fuse_rename_in rename = {.newdir = kOtherNode};
-  std::string rename_message =
-      Message(FUSE_RENAME, Raw(rename) + Name("old") + Name("new"));
-  RenameRequest plain = DecodeAs<RenameRequest>(rename_message);
-  EXPECT_EQ(plain.newdir, kOtherNode);
-  EXPECT_EQ(plain.flags, 0u);
-  EXPECT_EQ(plain.oldname, "old");
-  EXPECT_EQ(plain.newname, "new");
-
-  fuse_rename2_in rename2 = {
-      .newdir = kOtherNode, .flags = kRenameFlags, .padding = 0};
-  std::string rename2_message =
-      Message(FUSE_RENAME2, Raw(rename2) + Name("a") + Name("b"));
-  RenameRequest second = DecodeAs<RenameRequest>(rename2_message);
-  EXPECT_EQ(second.newdir, kOtherNode);
-  EXPECT_EQ(second.flags, kRenameFlags);
-  EXPECT_EQ(second.oldname, "a");
-  EXPECT_EQ(second.newname, "b");
-  ExpectRefused(Message(FUSE_RENAME2, Raw(rename2) + Name("a")));
-
-  fuse_link_in link = {.oldnodeid = kOtherNode};
-  std::string link_message = Message(FUSE_LINK, Raw(link) + Name("l"));
-  LinkRequest linked = DecodeAs<LinkRequest>(link_message);
-  EXPECT_EQ(linked.oldnodeid, kOtherNode);
-  EXPECT_EQ(linked.newname, "l");
-}
-
-TEST(FuseWireDecodeTest, CreateAndTmpfile) {
-  fuse_create_in create = {
-      .flags = kOpenFlags, .mode = kMode, .umask = kUmask, .open_flags = 0};
-  std::string create_message = Message(FUSE_CREATE, Raw(create) + Name("f"));
-  CreateRequest created = DecodeAs<CreateRequest>(create_message);
-  EXPECT_EQ(created.name, "f");
-  EXPECT_EQ(created.flags, kOpenFlags);
-  EXPECT_EQ(created.mode, kMode);
-  EXPECT_EQ(created.umask, kUmask);
-
-  std::string tmpfile_message = Message(FUSE_TMPFILE, Raw(create) + Name("/"));
-  TmpfileRequest tmpfile = DecodeAs<TmpfileRequest>(tmpfile_message);
-  EXPECT_EQ(tmpfile.flags, kOpenFlags);
-  EXPECT_EQ(tmpfile.mode, kMode);
-  EXPECT_EQ(tmpfile.umask, kUmask);
-  ExpectRefused(Message(FUSE_TMPFILE, Raw(create)));
-}
-
-TEST(FuseWireDecodeTest, AccessAndXattrs) {
-  fuse_access_in access = {.mask = kAccessMask, .padding = 0};
-  std::string access_message = Message(FUSE_ACCESS, Raw(access));
-  EXPECT_EQ(DecodeAs<AccessRequest>(access_message).mask, kAccessMask);
-
-  fuse_getxattr_in getxattr = {.size = kSize, .padding = 0};
-  std::string getxattr_message =
-      Message(FUSE_GETXATTR, Raw(getxattr) + Name("user.a"));
-  GetxattrRequest get = DecodeAs<GetxattrRequest>(getxattr_message);
-  EXPECT_EQ(get.name, "user.a");
-  EXPECT_EQ(get.size, kSize);
-  std::string listxattr_message = Message(FUSE_LISTXATTR, Raw(getxattr));
-  EXPECT_EQ(DecodeAs<ListxattrRequest>(listxattr_message).size, kSize);
-}
-
-TEST(FuseWireDecodeTest, SetxattrHasTheShortHeaderAndItsValue) {
-  fuse_setxattr_in in = {.size = static_cast<uint32_t>(kData.size()),
-                         .flags = kXattrFlags,
-                         .setxattr_flags = 0,
-                         .padding = 0};
-  std::string header = Raw(in).substr(0, FUSE_COMPAT_SETXATTR_IN_SIZE);
-  std::string setxattr_message =
-      Message(FUSE_SETXATTR, header + Name("user.v") + std::string(kData));
-  SetxattrRequest request = DecodeAs<SetxattrRequest>(setxattr_message);
-  EXPECT_EQ(request.name, "user.v");
-  EXPECT_EQ(View(request.value), kData);
-  EXPECT_EQ(request.flags, kXattrFlags);
-  ExpectRefused(Message(FUSE_SETXATTR, header + Name("user.v") + "hell"));
-  ExpectRefused(Message(FUSE_SETXATTR, header + Name("user.v") + "hello!"));
-}
-
-// ---- Requests on handles ----
-
-TEST(FuseWireDecodeTest, Opens) {
-  fuse_open_in open = {.flags = kOpenFlags,
-                       .open_flags = FUSE_OPEN_KILL_SUIDGID};
-  std::string open_message = Message(FUSE_OPEN, Raw(open));
-  EXPECT_EQ(DecodeAs<OpenRequest>(open_message).flags, kOpenFlags);
-  std::string opendir_message = Message(FUSE_OPENDIR, Raw(open));
-  EXPECT_EQ(DecodeAs<OpendirRequest>(opendir_message).flags, kOpenFlags);
-}
-
-TEST(FuseWireDecodeTest, Reads) {
-  fuse_read_in read = {.fh = kFh,
-                       .offset = kOffset,
-                       .size = kSize,
-                       .read_flags = 0,
-                       .lock_owner = 0,
-                       .flags = kOpenFlags,
-                       .padding = 0};
-  std::string read_message = Message(FUSE_READ, Raw(read));
-  ReadRequest file = DecodeAs<ReadRequest>(read_message);
-  EXPECT_EQ(file.fh, kFh);
-  EXPECT_EQ(file.offset, kOffset);
-  EXPECT_EQ(file.size, kSize);
-  EXPECT_EQ(file.flags, kOpenFlags);
-
-  std::string readdir_message = Message(FUSE_READDIR, Raw(read));
-  ReaddirRequest dir = DecodeAs<ReaddirRequest>(readdir_message);
-  EXPECT_EQ(dir.fh, kFh);
-  EXPECT_EQ(dir.offset, kOffset);
-  EXPECT_EQ(dir.size, kSize);
-  std::string readdirplus_message = Message(FUSE_READDIRPLUS, Raw(read));
-  ReaddirplusRequest plus = DecodeAs<ReaddirplusRequest>(readdirplus_message);
-  EXPECT_EQ(plus.fh, kFh);
-  EXPECT_EQ(plus.offset, kOffset);
-  EXPECT_EQ(plus.size, kSize);
-}
-
-TEST(FuseWireDecodeTest, AWriteCarriesItsData) {
-  fuse_write_in write = {.fh = kFh,
-                         .offset = kOffset,
-                         .size = static_cast<uint32_t>(kData.size()),
-                         .write_flags = FUSE_WRITE_CACHE,
-                         .lock_owner = 0,
-                         .flags = kOpenFlags,
-                         .padding = 0};
-  std::string write_message =
-      Message(FUSE_WRITE, Raw(write) + std::string(kData));
-  WriteRequest request = DecodeAs<WriteRequest>(write_message);
-  EXPECT_EQ(request.fh, kFh);
-  EXPECT_EQ(request.offset, kOffset);
-  EXPECT_EQ(View(request.data), kData);
-  EXPECT_EQ(request.flags, kOpenFlags);
-  EXPECT_TRUE(request.cache);
-
-  write.write_flags = FUSE_WRITE_KILL_SUIDGID;
-  std::string uncached_message =
-      Message(FUSE_WRITE, Raw(write) + std::string(kData));
-  EXPECT_FALSE(DecodeAs<WriteRequest>(uncached_message).cache);
-}
-
-TEST(FuseWireDecodeTest, AWriteWhoseSizeIsNotItsDataIsRefused) {
-  fuse_write_in write = {.fh = 0,
-                         .offset = 0,
-                         .size = static_cast<uint32_t>(kData.size()),
-                         .write_flags = 0,
-                         .lock_owner = 0,
-                         .flags = 0,
-                         .padding = 0};
-  ExpectRefused(Message(FUSE_WRITE, Raw(write) + "hell"));
-  ExpectRefused(Message(FUSE_WRITE, Raw(write) + "hello!"));
-}
-
-TEST(FuseWireDecodeTest, Releases) {
-  fuse_release_in release = {
-      .fh = kFh,
-      .flags = kOpenFlags,
-      .release_flags = FUSE_RELEASE_FLUSH | FUSE_RELEASE_FLOCK_UNLOCK,
-      .lock_owner = kLockOwner};
-  std::string release_message = Message(FUSE_RELEASE, Raw(release));
-  ReleaseRequest file = DecodeAs<ReleaseRequest>(release_message);
-  EXPECT_EQ(file.fh, kFh);
-  EXPECT_EQ(file.flags, kOpenFlags);
-  EXPECT_TRUE(file.flush);
-  EXPECT_TRUE(file.flock_unlock);
-  EXPECT_EQ(file.lock_owner, kLockOwner);
-  release.release_flags = 0;
-  std::string plain_release_message = Message(FUSE_RELEASE, Raw(release));
-  file = DecodeAs<ReleaseRequest>(plain_release_message);
-  EXPECT_FALSE(file.flush);
-  EXPECT_FALSE(file.flock_unlock);
-
-  std::string releasedir_message = Message(FUSE_RELEASEDIR, Raw(release));
-  ReleasedirRequest dir = DecodeAs<ReleasedirRequest>(releasedir_message);
-  EXPECT_EQ(dir.fh, kFh);
-  EXPECT_EQ(dir.flags, kOpenFlags);
-}
-
-TEST(FuseWireDecodeTest, SyncsAndFlush) {
-  fuse_fsync_in fsync = {
-      .fh = kFh, .fsync_flags = FUSE_FSYNC_FDATASYNC, .padding = 0};
-  std::string fsync_message = Message(FUSE_FSYNC, Raw(fsync));
-  FsyncRequest file = DecodeAs<FsyncRequest>(fsync_message);
-  EXPECT_EQ(file.fh, kFh);
-  EXPECT_TRUE(file.datasync);
-  std::string fsyncdir_message = Message(FUSE_FSYNCDIR, Raw(fsync));
-  FsyncdirRequest dir = DecodeAs<FsyncdirRequest>(fsyncdir_message);
-  EXPECT_EQ(dir.fh, kFh);
-  EXPECT_TRUE(dir.datasync);
-  fsync.fsync_flags = 0;
-  std::string plain_fsync_message = Message(FUSE_FSYNC, Raw(fsync));
-  EXPECT_FALSE(DecodeAs<FsyncRequest>(plain_fsync_message).datasync);
-  std::string plain_fsyncdir_message = Message(FUSE_FSYNCDIR, Raw(fsync));
-  EXPECT_FALSE(DecodeAs<FsyncdirRequest>(plain_fsyncdir_message).datasync);
-
-  fuse_flush_in flush = {
-      .fh = kFh, .unused = 0, .padding = 0, .lock_owner = kLockOwner};
-  std::string flush_message = Message(FUSE_FLUSH, Raw(flush));
-  FlushRequest flushed = DecodeAs<FlushRequest>(flush_message);
-  EXPECT_EQ(flushed.fh, kFh);
-  EXPECT_EQ(flushed.lock_owner, kLockOwner);
-}
-
-TEST(FuseWireDecodeTest, AnIoctlCarriesItsInput) {
-  fuse_ioctl_in ioctl = {.fh = kFh,
-                         .flags = FUSE_IOCTL_DIR,
-                         .cmd = kIoctlCmd,
-                         .arg = kIoctlArg,
-                         .in_size = static_cast<uint32_t>(kData.size()),
-                         .out_size = kIoctlOutSize};
-  std::string ioctl_message =
-      Message(FUSE_IOCTL, Raw(ioctl) + std::string(kData));
-  FuseIoctlRequest request = DecodeAs<FuseIoctlRequest>(ioctl_message);
-  EXPECT_EQ(request.fh, kFh);
-  EXPECT_EQ(request.flags, FUSE_IOCTL_DIR);
-  EXPECT_EQ(request.cmd, kIoctlCmd);
-  EXPECT_EQ(request.arg, kIoctlArg);
-  EXPECT_EQ(View(request.in), kData);
-  EXPECT_EQ(request.out_size, kIoctlOutSize);
-  ExpectRefused(Message(FUSE_IOCTL, Raw(ioctl) + "hell"));
-}
-
-TEST(FuseWireDecodeTest, FallocateAndLseek) {
-  fuse_fallocate_in fallocate = {.fh = kFh,
-                                 .offset = kOffset,
-                                 .length = kSize,
-                                 .mode = kFallocateMode,
-                                 .padding = 0};
-  std::string fallocate_message = Message(FUSE_FALLOCATE, Raw(fallocate));
-  FallocateRequest allocated = DecodeAs<FallocateRequest>(fallocate_message);
-  EXPECT_EQ(allocated.fh, kFh);
-  EXPECT_EQ(allocated.offset, kOffset);
-  EXPECT_EQ(allocated.length, kSize);
-  EXPECT_EQ(allocated.mode, kFallocateMode);
-
-  fuse_lseek_in lseek = {
-      .fh = kFh, .offset = kOffset, .whence = kWhence, .padding = 0};
-  std::string lseek_message = Message(FUSE_LSEEK, Raw(lseek));
-  LseekRequest sought = DecodeAs<LseekRequest>(lseek_message);
-  EXPECT_EQ(sought.fh, kFh);
-  EXPECT_EQ(sought.offset, static_cast<int64_t>(kOffset));
-  EXPECT_EQ(sought.whence, kWhence);
-}
-
-TEST(FuseWireDecodeTest, ANarrowCopyIsClampedAndAWideOneIsNot) {
-  fuse_copy_file_range_in copy = {.fh_in = kFh,
-                                  .off_in = kOffset,
-                                  .nodeid_out = kOtherNode,
-                                  .fh_out = kOtherFh,
-                                  .off_out = kSize,
-                                  .len = kNarrowCopyLimit + 1,
-                                  .flags = kCopyFlags};
-  std::string narrow_message = Message(FUSE_COPY_FILE_RANGE, Raw(copy));
-  CopyFileRangeRequest narrow = DecodeAs<CopyFileRangeRequest>(narrow_message);
-  EXPECT_EQ(narrow.flags, kCopyFlags);
-  EXPECT_EQ(narrow.fh_in, kFh);
-  EXPECT_EQ(narrow.off_in, static_cast<int64_t>(kOffset));
-  EXPECT_EQ(narrow.nodeid_out, kOtherNode);
-  EXPECT_EQ(narrow.fh_out, kOtherFh);
-  EXPECT_EQ(narrow.off_out, static_cast<int64_t>(kSize));
-  EXPECT_EQ(narrow.length, kNarrowCopyLimit);
-  EXPECT_EQ(narrow.width, CopyWidth::kNarrow);
-
-  copy.len = kNarrowCopyLimit;
-  std::string clamped_message = Message(FUSE_COPY_FILE_RANGE, Raw(copy));
-  EXPECT_EQ(DecodeAs<CopyFileRangeRequest>(clamped_message).length,
-            kNarrowCopyLimit);
-
-  copy.len = kLarge;
-  std::string wide_message = Message(FUSE_COPY_FILE_RANGE_64, Raw(copy));
-  CopyFileRangeRequest wide = DecodeAs<CopyFileRangeRequest>(wide_message);
-  EXPECT_EQ(wide.length, kLarge);
-  EXPECT_EQ(wide.width, CopyWidth::kWide);
 }
 
 // ---- Refusals, opcode by opcode ----
@@ -872,7 +262,9 @@ TEST(FuseWireDecodeTest, EveryFixedRequestIsAcceptedWhole) {
   for (const Fixed &request : FixedRequests()) {
     SCOPED_TRACE(request.opcode);
     std::string message = Message(request.opcode, request.args);
-    absl::StatusOr<DecodedRequest> decoded = Decode(message);
+    std::unique_ptr<char[]> block = ExactCopy(message);
+    absl::StatusOr<DecodedRequest> decoded = DecodeDeviceMessage(
+        SpanOf(block.get(), message.size()), SessionState::kInitialized);
     EXPECT_THAT(decoded, IsOk());
     if (decoded.ok()) {
       EXPECT_FALSE(std::holds_alternative<UnsupportedRequest>(decoded->body));
@@ -889,234 +281,35 @@ TEST(FuseWireDecodeTest, EveryOpcodeHeaderCutShortIsRefused) {
   }
 }
 
-// Whether a payload follows `opcode`'s header: WRITE's data, IOCTL's input,
-// BATCH_FORGET's array (empty in FixedRequests).
-bool APayloadFollows(uint32_t opcode) {
-  return opcode == FUSE_WRITE || opcode == FUSE_IOCTL ||
-         opcode == FUSE_BATCH_FORGET;
-}
-
-// What a later kernel appends to a struct it grows at its end.
-std::string Grown(std::string_view args) {
-  // chosen: one 64-bit field's worth, none of whose bytes is zero.
-  constexpr size_t kGrowth = sizeof(uint64_t);
-  return std::string(args) + std::string(kGrowth, '\x7f');
-}
-
-// The kernel grows a struct at its end and sends it grown to a daemon of
-// any minor where nothing follows it (fuse_read_in at 7.9 has no
-// FUSE_COMPAT_*_IN_SIZE: include/uapi/linux/fuse.h, Linux v7.3-rc7); libfuse
-// 3.18.2 reads the prefix. Where a name or data follows, the kernel sends
-// the size the daemon's minor knows (fs/fuse/dev.c:fuse_adjust_compat,
-// fs/fuse/file.c:fuse_write_args_fill, fs/fuse/xattr.c:fuse_setxattr), and
-// a longer header could not be told from the payload: such a request is
-// taken at its exact size (AGrownHeaderBeforeAPayloadIsRefused).
-TEST(FuseWireDecodeTest, ALongerHeaderWithNothingAfterItIsReadByItsPrefix) {
-  std::vector<Fixed> requests = FixedRequests();
-  for (uint32_t opcode : {uint32_t{FUSE_READLINK}, uint32_t{FUSE_STATFS},
-                          uint32_t{FUSE_DESTROY}}) {
-    requests.emplace_back(opcode, "");
+// NamedValidBits gives each flag of the changes its own bit of the kernel's
+// valid word, and no other: each alone, and all together.
+TEST(FuseWireDecodeTest, NamedValidBitsAreTheKernelsBitsOfTheChanges) {
+  constexpr std::array<std::pair<bool AttrChanges::*, uint32_t>, 10> kBits = {{
+      {&AttrChanges::mode, FATTR_MODE},
+      {&AttrChanges::uid, FATTR_UID},
+      {&AttrChanges::gid, FATTR_GID},
+      {&AttrChanges::size, FATTR_SIZE},
+      {&AttrChanges::atime, FATTR_ATIME},
+      {&AttrChanges::mtime, FATTR_MTIME},
+      {&AttrChanges::atime_now, FATTR_ATIME_NOW},
+      {&AttrChanges::mtime_now, FATTR_MTIME_NOW},
+      {&AttrChanges::ctime, FATTR_CTIME},
+      {&AttrChanges::kill_suidgid, FATTR_KILL_SUIDGID},
+  }};
+  EXPECT_EQ(NamedValidBits(AttrChanges{}), 0u);
+  AttrChanges all;
+  uint32_t every = 0;
+  for (const auto &[field, bit] : kBits) {
+    AttrChanges one;
+    one.*field = true;
+    EXPECT_EQ(NamedValidBits(one), bit);
+    all.*field = true;
+    every |= bit;
   }
-  for (const Fixed &request : requests) {
-    if (APayloadFollows(request.opcode)) continue;
-    SCOPED_TRACE(request.opcode);
-    std::string whole = Message(request.opcode, request.args);
-    std::string grown = Message(request.opcode, Grown(request.args));
-    absl::StatusOr<DecodedRequest> want = Decode(whole);
-    ASSERT_THAT(want, IsOk());
-    absl::StatusOr<DecodedRequest> got = Decode(grown);
-    ASSERT_THAT(got, IsOk());
-    EXPECT_EQ(Describe(*got), Describe(*want));
-  }
-}
-
-// A header followed by data or an array is taken at its exact size: a
-// longer one is refused, its bytes being taken for the payload's.
-TEST(FuseWireDecodeTest, AGrownHeaderBeforeAPayloadIsRefused) {
-  for (const Fixed &request : FixedRequests()) {
-    if (!APayloadFollows(request.opcode)) continue;
-    SCOPED_TRACE(request.opcode);
-    ExpectRefused(Message(request.opcode, request.args + "x"));
-  }
-}
-
-// An opcode whose arguments are an opcode header (maybe empty), then `names`
-// names.
-struct Named {
-  Named(uint32_t opcode_in, std::string header_in, int names_in)
-      : opcode(opcode_in), header(std::move(header_in)), names(names_in) {}
-  uint32_t opcode;
-  std::string header;
-  int names;
-};
-
-std::vector<Named> NamedRequests() {
-  return {
-      {FUSE_LOOKUP, "", 1},
-      {FUSE_UNLINK, "", 1},
-      {FUSE_RMDIR, "", 1},
-      {FUSE_REMOVEXATTR, "", 1},
-      {FUSE_SYMLINK, "", 2},
-      {FUSE_MKNOD, Raw(fuse_mknod_in{}), 1},
-      {FUSE_MKDIR, Raw(fuse_mkdir_in{}), 1},
-      {FUSE_RENAME, Raw(fuse_rename_in{}), 2},
-      {FUSE_RENAME2, Raw(fuse_rename2_in{}), 2},
-      {FUSE_LINK, Raw(fuse_link_in{}), 1},
-      {FUSE_CREATE, Raw(fuse_create_in{}), 1},
-      {FUSE_TMPFILE, Raw(fuse_create_in{}), 1},
-      {FUSE_GETXATTR, Raw(fuse_getxattr_in{}), 1},
-  };
-}
-
-std::string Names(int count) {
-  std::string names;
-  for (int i = 0; i < count; ++i) names += Name("n");
-  return names;
-}
-
-TEST(FuseWireDecodeTest, EveryNamedRequestTakesExactlyItsNames) {
-  for (const Named &request : NamedRequests()) {
-    SCOPED_TRACE(request.opcode);
-    std::string whole = request.header + Names(request.names);
-    std::string whole_message = Message(request.opcode, whole);
-    EXPECT_THAT(Decode(whole_message), IsOk());
-    // One name too many, one too few, and the last without its NUL.
-    ExpectRefused(Message(request.opcode, whole + Name("n")));
-    ExpectRefused(
-        Message(request.opcode, request.header + Names(request.names - 1)));
-    ExpectRefused(Message(request.opcode, whole.substr(0, whole.size() - 1)));
-    // The opcode header cut short, with no name after it.
-    if (!request.header.empty()) {
-      ExpectRefused(Message(
-          request.opcode, request.header.substr(0, request.header.size() - 1)));
-    }
-  }
-}
-
-// A grown opcode header before a name cannot be told from the name: the
-// kernel sends such a header at the size the daemon's minor knows
-// (FUSE_COMPAT_MKNOD_IN_SIZE: fs/fuse/dev.c:fuse_adjust_compat, Linux
-// v7.3-rc7), so none comes from a correct kernel. If one came, its new
-// fields are read as the name: zeros end the (empty) first name early and
-// leave bytes after the last, refused; other bytes start the name, which
-// is then misread.
-TEST(FuseWireDecodeTest, AGrownHeaderBeforeANameIsReadAsTheName) {
-  for (const Named &request : NamedRequests()) {
-    if (request.header.empty()) continue;
-    SCOPED_TRACE(request.opcode);
-    // chosen: one 64-bit field's worth of growth.
-    constexpr size_t kGrowth = sizeof(uint64_t);
-    std::string names = Names(request.names);
-    ExpectRefused(Message(request.opcode,
-                          request.header + std::string(kGrowth, '\0') + names));
-    std::string misread_message = Message(
-        request.opcode, request.header + std::string(kGrowth, 'g') + names);
-    EXPECT_THAT(Decode(misread_message), IsOk());
-  }
-}
-
-TEST(FuseWireDecodeTest, ABatchForgetOfNoForgetsIsEmpty) {
-  fuse_batch_forget_in batch = {.count = 0, .dummy = 0};
-  std::string message = Message(FUSE_BATCH_FORGET, Raw(batch));
-  EXPECT_TRUE(DecodeAs<BatchForgetRequest>(message).forgets.empty());
-}
-
-TEST(FuseWireDecodeTest, ALengthThatOverrunsTheMessageIsRefused) {
-  fuse_forget_one one = {.nodeid = kNode, .nlookup = kNlookup};
-  fuse_batch_forget_in batch = {.count = std::numeric_limits<uint32_t>::max(),
-                                .dummy = 0};
-  ExpectRefused(Message(FUSE_BATCH_FORGET, Raw(batch) + Raw(one)));
-  ExpectRefused(Message(FUSE_BATCH_FORGET, Raw(batch)));
-  // A half forget at the end of the array.
-  batch.count = 1;
-  ExpectRefused(
-      Message(FUSE_BATCH_FORGET, Raw(batch) + Raw(one) + std::string(1, 'x')));
-
-  fuse_write_in write = {.fh = 0,
-                         .offset = 0,
-                         .size = std::numeric_limits<uint32_t>::max(),
-                         .write_flags = 0,
-                         .lock_owner = 0,
-                         .flags = 0,
-                         .padding = 0};
-  ExpectRefused(Message(FUSE_WRITE, Raw(write) + std::string(kData)));
-  fuse_ioctl_in ioctl = {.fh = 0,
-                         .flags = 0,
-                         .cmd = 0,
-                         .arg = 0,
-                         .in_size = std::numeric_limits<uint32_t>::max(),
-                         .out_size = 0};
-  ExpectRefused(Message(FUSE_IOCTL, Raw(ioctl) + std::string(kData)));
-  fuse_setxattr_in setxattr = {.size = std::numeric_limits<uint32_t>::max(),
-                               .flags = 0,
-                               .setxattr_flags = 0,
-                               .padding = 0};
-  std::string header = Raw(setxattr).substr(0, FUSE_COMPAT_SETXATTR_IN_SIZE);
-  ExpectRefused(
-      Message(FUSE_SETXATTR, header + Name("user.v") + std::string(kData)));
-}
-
-TEST(FuseWireDecodeTest, AnIoctlWithNoInputHasNoData) {
-  fuse_ioctl_in ioctl = {.fh = kFh,
-                         .flags = 0,
-                         .cmd = kIoctlCmd,
-                         .arg = kIoctlArg,
-                         .in_size = 0,
-                         .out_size = kIoctlOutSize};
-  std::string message = Message(FUSE_IOCTL, Raw(ioctl));
-  FuseIoctlRequest request = DecodeAs<FuseIoctlRequest>(message);
-  EXPECT_EQ(request.cmd, kIoctlCmd);
-  EXPECT_TRUE(request.in.empty());
-  EXPECT_EQ(request.out_size, kIoctlOutSize);
-  // Data the header does not announce.
-  ExpectRefused(Message(FUSE_IOCTL, Raw(ioctl) + std::string(kData)));
-}
-
-TEST(FuseWireDecodeTest, ASetxattrWithNoValueHasNoData) {
-  fuse_setxattr_in in = {
-      .size = 0, .flags = kXattrFlags, .setxattr_flags = 0, .padding = 0};
-  std::string header = Raw(in).substr(0, FUSE_COMPAT_SETXATTR_IN_SIZE);
-  std::string message = Message(FUSE_SETXATTR, header + Name("user.e"));
-  SetxattrRequest request = DecodeAs<SetxattrRequest>(message);
-  EXPECT_EQ(request.name, "user.e");
-  EXPECT_TRUE(request.value.empty());
-}
-
-// The kernel sends the longer fuse_setxattr_in only where the INIT reply
-// granted FUSE_SETXATTR_EXT, which dcfs never does; if one came, its
-// setxattr_flags and padding would sit where the name starts, and the sizes
-// would not add up.
-TEST(FuseWireDecodeTest, TheGrantedLongSetxattrHeaderIsRefused) {
-  fuse_setxattr_in in = {.size = static_cast<uint32_t>(kData.size()),
-                         .flags = kXattrFlags,
-                         .setxattr_flags = 1,
-                         .padding = 0};
-  ExpectRefused(
-      Message(FUSE_SETXATTR, Raw(in) + Name("user.v") + std::string(kData)));
-  // And a header cut short of even the short form.
-  ExpectRefused(Message(FUSE_SETXATTR,
-                        Raw(in).substr(0, FUSE_COMPAT_SETXATTR_IN_SIZE - 1)));
-}
-
-TEST(FuseWireDecodeTest, ANegativeCopyOrSeekOffsetIsNegative) {
-  fuse_lseek_in lseek = {.fh = kFh,
-                         .offset = static_cast<uint64_t>(int64_t{-1}),
-                         .whence = kWhence,
-                         .padding = 0};
-  std::string lseek_message = Message(FUSE_LSEEK, Raw(lseek));
-  EXPECT_EQ(DecodeAs<LseekRequest>(lseek_message).offset, -1);
-  fuse_copy_file_range_in copy = {.fh_in = 0,
-                                  .off_in = static_cast<uint64_t>(int64_t{-1}),
-                                  .nodeid_out = 0,
-                                  .fh_out = 0,
-                                  .off_out = static_cast<uint64_t>(int64_t{-2}),
-                                  .len = 1,
-                                  .flags = 0};
-  std::string copy_message = Message(FUSE_COPY_FILE_RANGE, Raw(copy));
-  CopyFileRangeRequest request = DecodeAs<CopyFileRangeRequest>(copy_message);
-  EXPECT_EQ(request.off_in, -1);
-  EXPECT_EQ(request.off_out, -2);
-  EXPECT_EQ(request.length, 1u);
+  EXPECT_EQ(NamedValidBits(all), every);
+  AttrChanges unnamed;
+  unnamed.unnamed_bits = true;
+  EXPECT_EQ(NamedValidBits(unnamed), 0u);
 }
 
 // ---- Timeouts and errors ----

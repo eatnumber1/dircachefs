@@ -250,10 +250,6 @@ struct InitOffer {
   // flags, and flags2 as the upper 32 bits when FUSE_INIT_EXT is offered,
   // as libfuse joins them (lib/fuse_lowlevel.c:_do_init, libfuse 3.18.2).
   uint64_t flags = 0;
-
-  bool Offers(InitFlag flag) const {
-    return (flags & static_cast<uint64_t>(flag)) != 0;
-  }
 };
 
 // The flags an INIT reply grants: only ever offered ones, which is

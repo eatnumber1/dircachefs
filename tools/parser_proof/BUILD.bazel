@@ -72,6 +72,27 @@ cc_library(
     ],
 )
 
+# The expectations, natively, on messages of each kind (expectations_test.cc).
+# It runs in every build, the sanitizers' and the coverage's included.
+cc_test(
+    name = "expectations_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["expectations_test.cc"],
+    deps = [
+        ":expectations",
+        "//dcfs:fuse_init_policy",
+        "//dcfs:fuse_wire",
+        "//dcfs:linux_uapi_fuse",
+        "//dcfs:span_of",
+        "//dcfs:status",
+        "//tools/fuse_extract:decoder_reference_lib",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "row_shapes_text_test",
     size = "small",

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The expectation of a decoded request: the table's row of each opcode and,
-// per opcode, what each field must hold of the message's bytes.
-// `check(condition, tag)` is the caller's, so that this file has no tool of its
-// own: for the crux-llvm harnesses (harness_ops.cc) a failed one is a disproof.
-// Each request is bound whole, so that a field added to it fails the build
-// here.
+// The expectation of a decoded request: the table's row of each opcode and what
+// each field must hold of the message's bytes. `check(condition, tag)` is the
+// caller's: a disproof for the crux-llvm harnesses, a test failure for
+// expectations_test (every build, the proofs' skipped ones too). Each request
+// is bound whole: a field added to it fails the build here. This is the one
+// text of what each field must hold, for the proofs and the native test alike:
+// a field named wrongly the same way here and in the decoder passes both, and
+// only the guests' real messages would show it. Whoever adds an opcode writes
+// its CheckOp from the UAPI struct, not from fuse_wire.cc, and has it read.
 #ifndef TOOLS_PARSER_PROOF_EXPECTATIONS_H_
 #define TOOLS_PARSER_PROOF_EXPECTATIONS_H_
 
@@ -36,9 +39,158 @@ constexpr int kFlags2Shift = 32;  // fuse_init_in::flags2 is the upper word
 // Where `flags` lies in the 8 bytes of a SETXATTR's compat struct: after size.
 constexpr size_t kSetxattrFlagsAt = sizeof(uint32_t);
 
+// Every field of each UAPI struct dcfs reads, named once: a field added to one
+// breaks the build here (its binding has one name too few), and each field no
+// request holds is named `dropped_` with the reason beside it. A field that
+// only some ops drop (a flag word's other bits; RELEASEDIR's lock_owner, which
+// goes with FUSE_FLOCK_LOCKS) is read by the others and named plain.
+template <typename... T>
+void Used(const T &...) {}
+
+inline void NameEveryField(const fuse_init_in &fields) {
+  const auto &[major, minor, max_readahead, flags, flags2, dropped_unused] =
+      fields;  // dropped_unused: reserved, zero from the kernel
+  Used(major, minor, max_readahead, flags, flags2, dropped_unused);
+  Used(fields.unused);  // by name: a renamed field breaks the build
+}
+inline void NameEveryField(const fuse_forget_in &fields) {
+  const auto &[nlookup] = fields;
+  Used(nlookup);
+}
+inline void NameEveryField(const fuse_batch_forget_in &fields) {
+  const auto &[count, dropped_dummy] = fields;  // dropped_dummy: padding
+  Used(count, dropped_dummy);
+  Used(fields.dummy);
+}
+inline void NameEveryField(const fuse_interrupt_in &fields) {
+  const auto &[unique] = fields;
+  Used(unique);
+}
+inline void NameEveryField(const fuse_getattr_in &fields) {
+  const auto &[getattr_flags, dropped_dummy, fh] = fields;  // dummy: padding
+  Used(getattr_flags, dropped_dummy, fh);
+  Used(fields.dummy);
+}
+// dropped_lock_owner: whose locks a truncate meets; dcfs keeps none
+// (FUSE_POSIX_LOCKS is not granted). The paddings and unused are unused.
+inline void NameEveryField(const fuse_setattr_in &fields) {
+  const auto &[valid, dropped_padding, fh, size, dropped_lock_owner, atime,
+               mtime, ctime, atimensec, mtimensec, ctimensec, mode,
+               dropped_unused4, uid, gid, dropped_unused5] = fields;
+  Used(valid, dropped_padding, fh, size, dropped_lock_owner, atime, mtime,
+       ctime, atimensec, mtimensec, ctimensec, mode, dropped_unused4, uid, gid,
+       dropped_unused5);
+  Used(fields.padding, fields.lock_owner, fields.unused4, fields.unused5);
+}
+inline void NameEveryField(const fuse_access_in &fields) {
+  const auto &[mask, dropped_padding] = fields;  // padding
+  Used(mask, dropped_padding);
+  Used(fields.padding);
+}
+inline void NameEveryField(const fuse_mknod_in &fields) {
+  const auto &[mode, rdev, umask, dropped_padding] = fields;  // padding
+  Used(mode, rdev, umask, dropped_padding);
+  Used(fields.padding);
+}
+inline void NameEveryField(const fuse_mkdir_in &fields) {
+  const auto &[mode, umask] = fields;
+  Used(mode, umask);
+}
+inline void NameEveryField(const fuse_rename_in &fields) {
+  const auto &[newdir] = fields;
+  Used(newdir);
+}
+inline void NameEveryField(const fuse_rename2_in &fields) {
+  const auto &[newdir, flags, dropped_padding] = fields;  // padding
+  Used(newdir, flags, dropped_padding);
+  Used(fields.padding);
+}
+inline void NameEveryField(const fuse_link_in &fields) {
+  const auto &[oldnodeid] = fields;
+  Used(oldnodeid);
+}
+// dropped_open_flags: the file is new, so nothing is truncated.
+inline void NameEveryField(const fuse_create_in &fields) {
+  const auto &[flags, mode, umask, dropped_open_flags] = fields;
+  Used(flags, mode, umask, dropped_open_flags);
+  Used(fields.open_flags);
+}
+// dropped_open_flags: FUSE_OPEN_KILL_SUIDGID, set only with O_TRUNC, which
+// FUSE_ATOMIC_O_TRUNC (not granted) lets through.
+inline void NameEveryField(const fuse_open_in &fields) {
+  const auto &[flags, dropped_open_flags] = fields;
+  Used(flags, dropped_open_flags);
+  Used(fields.open_flags);
+}
+// dropped_read_flags: its one flag says lock_owner is set; dropped_lock_owner:
+// dcfs keeps no locks (FUSE_POSIX_LOCKS is not granted). Of READDIR and
+// READDIRPLUS `flags` is dropped too: a directory's open flags change no
+// reading of it, dcfs has them from OPENDIR (READ reads it).
+inline void NameEveryField(const fuse_read_in &fields) {
+  const auto &[fh, offset, size, dropped_read_flags, dropped_lock_owner, flags,
+               dropped_padding] = fields;
+  Used(fh, offset, size, dropped_read_flags, dropped_lock_owner, flags,
+       dropped_padding);
+  Used(fields.read_flags, fields.lock_owner, fields.padding);
+}
+// Of RELEASEDIR `release_flags` and `lock_owner` are dropped: the one the
+// kernel sets is of an flock(2) the server keeps (FUSE_FLOCK_LOCKS is not
+// granted), and lock_owner is that flock's owner. RELEASE reads both.
+inline void NameEveryField(const fuse_release_in &fields) {
+  const auto &[fh, flags, release_flags, lock_owner] = fields;
+  Used(fh, flags, release_flags, lock_owner);
+}
+inline void NameEveryField(const fuse_fsync_in &fields) {
+  const auto &[fh, fsync_flags, dropped_padding] = fields;  // padding
+  Used(fh, fsync_flags, dropped_padding);
+  Used(fields.padding);
+}
+inline void NameEveryField(const fuse_flush_in &fields) {
+  const auto &[fh, dropped_unused, dropped_padding, lock_owner] = fields;
+  Used(fh, dropped_unused, dropped_padding, lock_owner);
+  Used(fields.unused, fields.padding);
+}
+// dropped_lock_owner: dcfs keeps no locks (FUSE_POSIX_LOCKS is not granted).
+inline void NameEveryField(const fuse_write_in &fields) {
+  const auto &[fh, offset, size, write_flags, dropped_lock_owner, flags,
+               dropped_padding] = fields;
+  Used(fh, offset, size, write_flags, dropped_lock_owner, flags,
+       dropped_padding);
+  Used(fields.lock_owner, fields.padding);
+}
+inline void NameEveryField(const fuse_ioctl_in &fields) {
+  const auto &[fh, flags, cmd, arg, in_size, out_size] = fields;
+  Used(fh, flags, cmd, arg, in_size, out_size);
+}
+inline void NameEveryField(const fuse_fallocate_in &fields) {
+  const auto &[fh, offset, length, mode, dropped_padding] = fields;  // padding
+  Used(fh, offset, length, mode, dropped_padding);
+  Used(fields.padding);
+}
+inline void NameEveryField(const fuse_lseek_in &fields) {
+  const auto &[fh, offset, whence, dropped_padding] = fields;  // padding
+  Used(fh, offset, whence, dropped_padding);
+  Used(fields.padding);
+}
+inline void NameEveryField(const fuse_copy_file_range_in &fields) {
+  const auto &[fh_in, off_in, nodeid_out, fh_out, off_out, len, flags] = fields;
+  Used(fh_in, off_in, nodeid_out, fh_out, off_out, len, flags);
+}
+inline void NameEveryField(const fuse_getxattr_in &fields) {
+  const auto &[size, dropped_padding] = fields;  // padding
+  Used(size, dropped_padding);
+  Used(fields.padding);
+}
+
+// The bytes of `bytes` at `offset` as a T. A UAPI struct is read whole, with
+// every field named above.
 template <typename T>
-inline T At(std::span<const char> bytes, size_t offset) {
-  return Load<T>(bytes.subspan(offset));
+T At(std::span<const char> bytes, size_t offset) {
+  T value = Load<T>(bytes.subspan(offset));
+  if constexpr (requires { NameEveryField(value); }) {
+    NameEveryField(value);
+  }
+  return value;
 }
 
 // The address of bytes[offset].
@@ -52,6 +204,7 @@ template <typename Checker>
 void CheckHeaderWith(Checker check, const RequestHeader &decoded,
                      std::span<const char> message) {
   auto header = Load<fuse_in_header>(message);
+  Used(header.padding);  // by name: a renamed field breaks the build
   const auto &[opcode, unique, nodeid, uid, gid, pid] = decoded;
   check(opcode == header.opcode, "header.opcode");
   check(unique == header.unique, "header.unique");

@@ -1554,16 +1554,8 @@ tools/fuse_extract/analysis.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 tools/fuse_extract/analysis.cc|KernelRows|status_without_builder|2
 tools/fuse_extract/analysis.cc|ParseUnit|status_without_builder|2
 tools/fuse_extract/decoder_check_test.cc|AddValueMessages|pointer_without_nullability|1
-tools/fuse_extract/decoder_check_test.cc|As|pointer_without_nullability|1
 tools/fuse_extract/decoder_check_test.cc|ItemOf|pointer_without_nullability|1
-tools/fuse_extract/decoder_check_test.cc|<file scope>|function_pointer|2
-tools/fuse_extract/decoder_check_test.cc|Compare|function_pointer|1
-tools/fuse_extract/decoder_check_test.cc|CompareAccepted|function_pointer|1
-tools/fuse_extract/decoder_check_test.cc|CopyExpectation|function_pointer|1
-tools/fuse_extract/decoder_check_test.cc|FsyncExpectation|function_pointer|1
-tools/fuse_extract/decoder_check_test.cc|MarkCompared|function_pointer|1
-tools/fuse_extract/decoder_check_test.cc|ReadExpectation|function_pointer|1
-tools/fuse_extract/decoder_check_test.cc|TEST|program_output|3
+tools/fuse_extract/decoder_check_test.cc|TEST|program_output|2
 tools/fuse_extract/decoder_reference.cc|ParseItems|status_without_builder|3
 tools/fuse_extract/extract_main.cc|main|pointer_without_nullability|1
 tools/fuse_extract/extract_main.cc|ParseFlags|status_without_builder|2
