@@ -409,6 +409,9 @@ TEST(InstructionPinsTest,
   EXPECT_THAT(failures[0],
               HasSubstr(absl::StrCat("getattr: ", kPastTheLimitAbove)));
   EXPECT_THAT(failures[0], HasSubstr("above"));
+  EXPECT_THAT(failures[0],
+              HasSubstr("a change that clearly simplifies the code may cost "
+                        "up to 2% more per operation"));
   EXPECT_THAT(failures[0], HasSubstr(absl::StrCat("+", kBusy, "  walk()")));
   EXPECT_FALSE(absl::StrContains(failures[0], "x()"));
 }

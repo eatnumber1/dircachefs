@@ -300,7 +300,11 @@ std::optional<std::string> Judge(const std::string &name, const Pin &pin,
   return absl::StrCat(name, ": ", counted, " instructions against the pin of ",
                       pinned, " (", Percent(counted, pinned), "), more than ",
                       kInstructionPolicyPercent, "% ",
-                      above ? "above: explain the added work or remove it"
+                      above ? "above: explain the added work or remove it "
+                              "(a change that clearly simplifies the code "
+                              "may cost up to 2% more per operation if its "
+                              "commit says so; raise the pin with its Grows "
+                              "line)"
                             : "below: lower the pin to keep the gain",
                       MovedFunctions(pin, run));
 }

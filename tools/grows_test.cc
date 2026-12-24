@@ -197,6 +197,19 @@ TEST(JudgeList, ABarCountSumsTheFunctionsOfAFileAndCheck) {
               ElementsAre("a.cc check_three", "b.cc check_one"));
 }
 
+// The rows of a function's complexity hold its value (style_checks_allow.txt):
+// a raised value is growth, a lowered one is not.
+TEST(JudgeList, ARaisedComplexityValueIsGrowth) {
+  std::string check = "readability-function-cognitive-complexity";
+  std::string before = Marked("bar-count", "a.cc|Old|" + check + "|40\n");
+  EXPECT_THAT(
+      Grew(Judge(before, Marked("bar-count", "a.cc|Old|" + check + "|41\n"))),
+      ElementsAre("a.cc " + check));
+  EXPECT_THAT(
+      Judge(before, Marked("bar-count", "a.cc|Old|" + check + "|39\n")).growth,
+      IsEmpty());
+}
+
 TEST(JudgeList, AFileRenamedByTheCommitKeepsItsRows) {
   std::string before = Marked("bar-count", "old.cc|F|check|2\n");
   std::string after = Marked("bar-count", "new.cc|F|check|2\n");

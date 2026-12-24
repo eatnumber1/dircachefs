@@ -1,7 +1,7 @@
 ---
 id: rule-function-shape-mechanized
 kind: local
-mechanized: [style_matcher:happy_path_nested, style_matcher:status_uninitialized]
+mechanized: [style_matcher:happy_path_nested, style_matcher:status_uninitialized, //tools:style_check_test]
 audience: [author, style-review]
 strength: rule
 section: 1.6a
@@ -32,3 +32,13 @@ in `tools/style_checks_allow.txt`), and
 `happy_path_nested.query` an `if (x.ok())` with three or more statements in
 its block, directly in a function body. The accumulator preference is not
 enforced.
+
+**Readability may cost instructions** (russ, 2026-12-24, asked "May
+readability win when the two conflict? I'd suggest that a change which makes
+the code clearly simpler may cost up to 2% more instructions per operation, as
+long as the commit says so. Disk accesses and wake-ups would stay
+untouchable. Is that all right with you?": "Yes"). The pins of
+`dcfs/testonly/instruction_pins.*` stay exact to 1%; the raise needs its
+`Grows:` line as before. A listed function's row in
+`tools/style_checks_allow.txt` holds its measured complexity and only goes
+down: a function that gets worse fails with the two numbers.

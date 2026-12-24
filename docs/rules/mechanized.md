@@ -47,7 +47,7 @@
 | [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `style_matcher:flags_outside_main`, `repo_shape:library_defines_main`, `//tools:repo_shape_test` |
 | [A cache database is locked through InstanceLock](/docs/rules/style/flock-gate.md) | `//tools:flock_users_test` |
 | [Formatting is enforced and is Google's](/docs/rules/style/formatting-enforced.md) | `//tools:format_test` |
-| [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized` |
+| [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//tools:style_check_test` |
 | [Every guest script is used](/docs/rules/style/guest-scripts-used.md) | `repo_shape:guest_scripts_used` |
 | [Which hash table, and no kept address of a moving element](/docs/rules/style/hash-table-choice.md) | `style_matcher:kept_element_address`, `repo_shape:node_hash_without_reason` |
 | [Include blocks](/docs/rules/style/include-blocks.md) | `//tools:format_test` |

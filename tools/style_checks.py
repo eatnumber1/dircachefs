@@ -12,6 +12,10 @@ the keys with tools/style_checks_allow.txt:
 
     path|function|check|count
 
+(for readability-function-cognitive-complexity the last field is the
+function's measured complexity, one row per function, so that it can only go
+down: see complexity_problems)
+
 The allowlist is the backlog of findings that existed when a check was
 switched on. It only shrinks: a key with more findings than its count (or no
 line) is a new finding and fails the test; a key with fewer is stale and fails
@@ -76,6 +80,12 @@ import approved_macros
 OURS = re.compile(r"^(dcfs|tools|bench|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
 FILE_SCOPE = "<file scope>"
 FUNCTION_RULE = "function"
+# The check whose allowlist rows hold the measured value, not a count
+# (russ, 2026-12-24): a function listed there may not get worse unseen.
+COMPLEXITY_RULE = "readability-function-cognitive-complexity"
+COMPLEXITY_RE = re.compile(r"cognitive complexity of (\d+)")
+COMPLEXITY_THRESHOLD = 15
+COMPLEXITY_RULE_FILE = "docs/rules/style/function-shape-mechanized.md"
 THIN_TWIN_RULE = "thin_syscall_twin"
 DOOR_CALL_RULE = "door_twin_call"
 UNORDERED_RULE = "unordered_walk"
@@ -631,6 +641,8 @@ def keyed(findings, functions):
     """{(file, function, check): count}."""
     counts = collections.Counter()
     for f in findings:
+        if f.rule == COMPLEXITY_RULE:
+            continue
         name = enclosing_function(functions, f.file, f.line)
         if f.rule == UNORDERED_RULE:
             if not f.file.startswith(UNORDERED_SCOPE):
@@ -640,18 +652,90 @@ def keyed(findings, functions):
     return counts
 
 
-def parse_allowlist(text):
-    """{(file, function, check): count}, for the lines of the allowlist."""
-    allowed = {}
+def allowlist_rows(text):
+    """[(file, function, check, last field)] of the lines of an allowlist."""
+    rows = []
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         # A function name may hold `|` (operator|), a path and a check not.
         path, rest = line.split("|", 1)
-        function, check, count = rest.rsplit("|", 2)
-        allowed[(path, function, check)] = int(count)
-    return allowed
+        function, check, last = rest.rsplit("|", 2)
+        rows.append((path, function, check, int(last)))
+    return rows
+
+
+def parse_allowlist(text):
+    """{(file, function, check): count}, for the lines of the allowlist
+    that hold a count (not those of the complexity check)."""
+    return {(path, function, check): last
+            for path, function, check, last in allowlist_rows(text)
+            if check != COMPLEXITY_RULE}
+
+
+def parse_complexities(text):
+    """{(file, function): [value, ...]} (largest first) of the allowlist's
+    rows of the complexity check: one row per function, so two functions of
+    one name have a row each."""
+    rows = {}
+    for path, function, check, value in allowlist_rows(text):
+        if check == COMPLEXITY_RULE:
+            rows.setdefault((path, function), []).append(value)
+    return {key: sorted(values, reverse=True) for key, values in rows.items()}
+
+
+def complexities(findings, functions):
+    """{(file, function): [value, ...]} (largest first) of the complexity
+    findings, read from clang-tidy's "has cognitive complexity of N"."""
+    found = {}
+    for f in findings:
+        match = COMPLEXITY_RE.search(f.message)
+        if f.rule == COMPLEXITY_RULE and match:
+            key = (f.file, enclosing_function(functions, f.file, f.line))
+            found.setdefault(key, []).append(int(match.group(1)))
+    return {key: sorted(values, reverse=True) for key, values in found.items()}
+
+
+def complexity_row(key, value):
+    return "%s|%s|%s|%d" % (key[0], key[1], COMPLEXITY_RULE, value)
+
+
+def complexity_problems(found, allowed, listname=STYLE_ALLOWLIST,
+                        stale_suffixes=("",)):
+    """Problems of the complexity rows: a function whose complexity is above
+    its row (raised), one with no row (new), a row above the function's now
+    or with no function over the threshold (stale). Several functions of one
+    name in a file are paired largest to largest."""
+    problems = []
+    for key in sorted(set(found) | set(allowed)):
+        have, rows = found.get(key, []), allowed.get(key, [])
+        for value, row in zip(have, rows):
+            if value > row:
+                problems.append(
+                    "raised: %s has cognitive complexity %d, the row says "
+                    "%d; fix: break the function up until it is at most %d, "
+                    "do not raise the row; see %s" %
+                    (complexity_row(key, row)[:-len("|%d" % row)], value, row,
+                     COMPLEXITY_THRESHOLD, COMPLEXITY_RULE_FILE))
+            elif value < row and key[0].endswith(stale_suffixes):
+                problems.append(
+                    "stale: %s is now %d: write `%s` in %s (the list only "
+                    "shrinks)" % (complexity_row(key, row), value,
+                                  complexity_row(key, value), listname))
+        for value in have[len(rows):]:
+            problems.append(
+                "new: %s -- the function is over the threshold of %d and has "
+                "no row; fix: break it up, do not add it to %s; see %s" %
+                (complexity_row(key, value), COMPLEXITY_THRESHOLD, listname,
+                 COMPLEXITY_RULE_FILE))
+        if key[0].endswith(stale_suffixes):
+            for row in rows[len(have):]:
+                problems.append(
+                    "stale: %s has no function over the threshold now: "
+                    "delete the row in %s (the list only shrinks)" %
+                    (complexity_row(key, row), listname))
+    return problems
 
 
 def format_line(key, count):
@@ -1545,6 +1629,11 @@ def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
     allowed = {key: count
                for key, count in parse_allowlist(allowlist_text).items()
                if key[0] in scope}
+    scoped = [f for f in findings if f.file in scope]
+    complexity_allowed = {
+        key: values
+        for key, values in parse_complexities(allowlist_text).items()
+        if key[0] in scope}
     thin_allowed = {
         key: count
         for key, count in parse_allowlist(thin_allowlist_text).items()
@@ -1558,6 +1647,9 @@ def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
                                   if path in scope}) +
             compare(enforced, allowed, stale_suffixes=(".cc",),
                     way_out=new_way_out) +
+            complexity_problems(complexities(scoped, functions),
+                                complexity_allowed,
+                                stale_suffixes=(".cc",)) +
             compare(thin, thin_allowed, THIN_TWIN_ALLOWLIST, THIN_TWIN_FIX,
                     stale_suffixes=(".cc",)) +
             compare(walks, walk_allowed, UNORDERED_ALLOWLIST, UNORDERED_FIX,
@@ -1723,6 +1815,8 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
                 suppression_problems(sources) +
                 compare(enforced, parse_allowlist(allowlist_text),
                         way_out=new_way_out) +
+                complexity_problems(complexities(findings, functions),
+                                    parse_complexities(allowlist_text)) +
                 compare(thin, parse_allowlist(thin_allowlist_text),
                         THIN_TWIN_ALLOWLIST, THIN_TWIN_FIX) +
                 compare(walks, parse_allowlist(walk_allowlist_text),
@@ -1739,6 +1833,8 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
     per_rule = collections.Counter()
     for key, count in counts.items():
         per_rule[key[2]] += count
+    for values in complexities(findings, functions).values():
+        per_rule[COMPLEXITY_RULE] += len(values)
     lines = ["%6d %s%s" % (count, rule,
                            " (report only)" if rule in REPORT_ONLY else "")
              for rule, count in sorted(per_rule.items())]

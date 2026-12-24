@@ -5,6 +5,10 @@
 # fails //tools:style_checks_test, and so does a line whose count is higher
 # than the file's now (take it out or lower it when you fix a finding). Do not
 # add a line for new code; fix the code.
+# For readability-function-cognitive-complexity the last field is the
+# function's measured complexity (threshold 15), one row per function (two of
+# one name: a row each), not a count: a function that gets worse fails, and
+# one that gets better fails until its row says so (russ, 2026-12-24).
 # shrink-only: bar-count
 bench/dcfs_bench.cc|BM_Lookup|pointer_without_nullability|1
 bench/dcfs_bench.cc|BM_OpenClose|pointer_without_nullability|1
@@ -79,7 +83,7 @@ dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
 dcfs/backing.cc|LogRefusedBoundary|pointer_without_nullability|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
-dcfs/backing.cc|LookupOrPopulate|readability-function-cognitive-complexity|1
+dcfs/backing.cc|LookupOrPopulate|readability-function-cognitive-complexity|28
 dcfs/backing.cc|ParentOf|capturing_mutating_lambda|1
 dcfs/backing.cc|ParentOf|const_local_value|3
 dcfs/backing.cc|ParentOf|pointer_without_nullability|1
@@ -93,7 +97,7 @@ dcfs/backing.cc|ReadGeneration|const_local_value|1
 dcfs/backing.cc|ReadGeneration|pointer_without_nullability|1
 dcfs/backing.cc|ReadInotifyEvents|pointer_without_nullability|1
 dcfs/backing.cc|RecordChild|const_local_value|3
-dcfs/backing.cc|RecordChild|readability-function-cognitive-complexity|1
+dcfs/backing.cc|RecordChild|readability-function-cognitive-complexity|16
 dcfs/backing.cc|RecordNewChild|capturing_mutating_lambda|1
 dcfs/backing.cc|RecordNewChild|const_local_value|3
 dcfs/backing.cc|RecordNewChild|pointer_without_nullability|1
@@ -116,7 +120,7 @@ dcfs/backing.cc|ResolveName|pointer_without_nullability|2
 dcfs/backing.cc|SetAttr|pointer_without_nullability|1
 dcfs/backing.cc|SetAttrFd|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing.cc|SetAttrFd|pointer_without_nullability|1
-dcfs/backing.cc|SetAttrFd|readability-function-cognitive-complexity|1
+dcfs/backing.cc|SetAttrFd|readability-function-cognitive-complexity|19
 dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|SyncBacking|const_local_value|1
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
@@ -226,7 +230,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Forget|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::FreshAttr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Init|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|34
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|2
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|capturing_mutating_lambda|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|const_local_value|3
@@ -235,14 +239,14 @@ dcfs/dir_cache_fs.cc|DirCacheFS::RunDueSyncPoint|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|readability-function-cognitive-complexity|47
 dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|readability-implicit-bool-conversion|4
 dcfs/dir_cache_fs.cc|DirCacheFS::Readlink|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|readability-function-cognitive-complexity|30
 dcfs/dir_cache_fs.cc|DirCacheFS::RefreshAttrsOf|pointer_without_nullability|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Release|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs.cc|DirCacheFS::Release|readability-function-cognitive-complexity|38
 dcfs/dir_cache_fs.cc|DirCacheFS::Releasedir|readability-convert-member-functions-to-static|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Rename|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs.cc|DirCacheFS::Rename|readability-function-cognitive-complexity|38
 dcfs/dir_cache_fs.cc|DirCacheFS::RequireAttr|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::SharedFdOf|readability-avoid-nested-conditional-operator|1
@@ -298,14 +302,14 @@ dcfs/dir_cache_fs_test.cc|InodeRows|status_without_builder|1
 dcfs/dir_cache_fs_test.cc|List|const_local_value|1
 dcfs/dir_cache_fs_test.cc|List|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/dir_cache_fs_test.cc|ListAll|const_local_value|1
-dcfs/dir_cache_fs_test.cc|ListAll|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs_test.cc|ListAll|readability-function-cognitive-complexity|18
 dcfs/dir_cache_fs_test.cc|LiveSession|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|LongName|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|LoopFor|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|MakeTree|const_local_value|1
 dcfs/dir_cache_fs_test.cc|MakeTree|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Measure|const_local_value|3
-dcfs/dir_cache_fs_test.cc|Measure|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs_test.cc|Measure|readability-function-cognitive-complexity|35
 dcfs/dir_cache_fs_test.cc|Measure|program_output|1
 dcfs/dir_cache_fs_test.cc|Measured|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|Mkdir|cppcoreguidelines-avoid-magic-numbers|1
@@ -329,7 +333,7 @@ dcfs/dir_cache_fs_test.cc|RemountSource|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|RemountSource|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|Request|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Run|cppcoreguidelines-avoid-magic-numbers|3
-dcfs/dir_cache_fs_test.cc|Run|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs_test.cc|Run|readability-function-cognitive-complexity|64
 dcfs/dir_cache_fs_test.cc|RunCrashWorkload|static_new_state|1
 dcfs/dir_cache_fs_test.cc|RunCrashWorkload|function_pointer|1
 dcfs/dir_cache_fs_test.cc|SendOn|const_local_value|1
@@ -343,7 +347,7 @@ dcfs/dir_cache_fs_test.cc|ShutdownIoctl|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|StartTrace|cert-err33-c|1
 dcfs/dir_cache_fs_test.cc|Sweep|static_new_state|1
 dcfs/dir_cache_fs_test.cc|SweepWorkload|const_local_value|4
-dcfs/dir_cache_fs_test.cc|SweepWorkload|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs_test.cc|SweepWorkload|readability-function-cognitive-complexity|24
 dcfs/dir_cache_fs_test.cc|Syncs|static_new_state|1
 dcfs/dir_cache_fs_test.cc|TEST_F|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|TEST_F|status_dropped|1
@@ -387,11 +391,11 @@ dcfs/dir_cache_fs_test.cc|class FakeInterrupts final : public Interrupts {|misc-
 dcfs/dir_cache_fs_test.cc|void|static_new_state|6
 dcfs/errno.cc|ErrnoToErrorName|misc-include-cleaner|1
 dcfs/errno.cc|NameToErrnoTable|misc-include-cleaner|5
-dcfs/escape.cc|AppendUnescapedBytes|readability-function-cognitive-complexity|1
+dcfs/escape.cc|AppendUnescapedBytes|readability-function-cognitive-complexity|18
 dcfs/escape_test.cc|HexForMessage|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/escape_test.cc|TEST|capturing_mutating_lambda|1
 dcfs/escape_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|7
-dcfs/escape_test.cc|TEST|readability-function-cognitive-complexity|1
+dcfs/escape_test.cc|TEST|readability-function-cognitive-complexity|18
 dcfs/escape_test.cc|TEST|readability-isolate-declaration|1
 dcfs/fd_test.cc|OpenTmpdir|concurrency-mt-unsafe|1
 dcfs/fd_test.cc|TEST|bugprone-use-after-move|2
@@ -408,8 +412,8 @@ dcfs/fsck.cc|FsckMain|program_output|2
 dcfs/fsck.cc|FstabOptions|const_local_value|1
 dcfs/fsck.cc|FstabOptions|performance-no-automatic-move|1
 dcfs/fsck.cc|Inspect|capturing_mutating_lambda|2
-dcfs/fsck.cc|Inspect|readability-function-cognitive-complexity|1
-dcfs/fsck.cc|ParseFsckArgs|readability-function-cognitive-complexity|1
+dcfs/fsck.cc|Inspect|readability-function-cognitive-complexity|28
+dcfs/fsck.cc|ParseFsckArgs|readability-function-cognitive-complexity|18
 dcfs/fsck.cc|RunChecker|pointer_without_nullability|1
 dcfs/fsck_test.cc|<file scope>|pointer_without_nullability|2
 dcfs/fsck_test.cc|__wrap_unlinkat|pointer_without_nullability|1
@@ -440,7 +444,7 @@ dcfs/main.cc|<file scope>|pointer_without_nullability|1
 dcfs/main.cc|CheckNoMoreAccessThanRoot|const_local_value|2
 dcfs/main.cc|CheckNoMoreAccessThanRoot|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/main.cc|Main|const_local_value|3
-dcfs/main.cc|MountHelperMain|readability-function-cognitive-complexity|1
+dcfs/main.cc|MountHelperMain|readability-function-cognitive-complexity|41
 dcfs/main.cc|MountHelperMain|status_dropped|1
 dcfs/main.cc|MountHelperMain|program_output|1
 dcfs/main.cc|OpenHardenedCacheFile|const_local_value|1
@@ -449,7 +453,7 @@ dcfs/main.cc|RaiseFileLimit|const_local_value|1
 dcfs/main.cc|ReadProcValue|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/main.cc|ReadProcValue|pointer_without_nullability|1
 dcfs/main.cc|RunDaemon|const_local_value|1
-dcfs/main.cc|RunDaemon|readability-function-cognitive-complexity|1
+dcfs/main.cc|RunDaemon|readability-function-cognitive-complexity|21
 dcfs/metadata_cache.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 dcfs/metadata_cache.cc|BeginAttrChange|const_local_value|1
 dcfs/metadata_cache.cc|BeginCreate|const_local_value|2
@@ -518,12 +522,12 @@ dcfs/mount_context.cc|SelinuxStateOf|optional_ref_argument|1
 dcfs/mount_context.h|<file scope>|optional_ref_argument|3
 dcfs/mount_dcfs.cc|GenericFlagRequest|pointer_without_nullability|1
 dcfs/mount_dcfs.cc|ParseHelperArgsImpl|const_local_value|1
-dcfs/mount_dcfs.cc|ParseHelperArgsImpl|readability-function-cognitive-complexity|1
+dcfs/mount_dcfs.cc|ParseHelperArgsImpl|readability-function-cognitive-complexity|32
 dcfs/mount_dcfs.cc|ParseUmountArgs|const_local_value|1
-dcfs/mount_dcfs.cc|ParseUmountArgs|readability-function-cognitive-complexity|1
+dcfs/mount_dcfs.cc|ParseUmountArgs|readability-function-cognitive-complexity|49
 dcfs/mount_dcfs.cc|RemountFlags|google-runtime-int|2
 dcfs/mount_dcfs.cc|SplitHelperOptionsImpl|const_local_value|1
-dcfs/mount_dcfs.cc|SplitHelperOptionsImpl|readability-function-cognitive-complexity|1
+dcfs/mount_dcfs.cc|SplitHelperOptionsImpl|readability-function-cognitive-complexity|73
 dcfs/mount_dcfs.h|<file scope>|google-runtime-int|1
 dcfs/mount_dcfs_test.cc|TEST|bugprone-unchecked-optional-access|2
 dcfs/mount_dcfs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
@@ -750,7 +754,7 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckAll|pointer_without_nu
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|const_local_value|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|pointer_without_nullability|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|readability-function-cognitive-complexity|1
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|readability-function-cognitive-complexity|53
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|status_uninitialized|3
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckChanged|pointer_without_nullability|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|capturing_mutating_lambda|1
@@ -851,10 +855,10 @@ dcfs/testonly/trace_recorder.cc|Compare|pointer_without_nullability|1
 dcfs/testonly/trace_recorder.cc|FdJson|readability-avoid-nested-conditional-operator|2
 dcfs/testonly/trace_recorder.cc|ModeOf|pointer_without_nullability|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::After|const_local_value|5
-dcfs/testonly/trace_recorder.cc|TraceRecorder::After|readability-function-cognitive-complexity|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::After|readability-function-cognitive-complexity|34
 dcfs/testonly/trace_recorder.cc|TraceRecorder::AllDirs|readability-convert-member-functions-to-static|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|const_local_value|2
-dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|readability-function-cognitive-complexity|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|readability-function-cognitive-complexity|31
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Emit|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Emit|pointer_without_nullability|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Enter|pointer_without_nullability|1
@@ -862,31 +866,31 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::FileOpened|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::FileRequestEnd|const_local_value|2
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Find|pointer_without_nullability|2
 dcfs/testonly/trace_recorder.cc|TraceRecorder::GetattrBegin|const_local_value|2
-dcfs/testonly/trace_recorder.cc|TraceRecorder::GetattrBegin|readability-function-cognitive-complexity|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::GetattrBegin|readability-function-cognitive-complexity|20
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentRowJson|status_dropped|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|const_local_value|4
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-avoid-nested-conditional-operator|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-function-cognitive-complexity|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-function-cognitive-complexity|25
 dcfs/testonly/trace_recorder.cc|TraceRecorder::InnermostRequest|pointer_without_nullability|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::Interrupted|readability-function-cognitive-complexity|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::Interrupted|readability-function-cognitive-complexity|20
 dcfs/testonly/trace_recorder.cc|TraceRecorder::ItselfOrUnexplained|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|readability-convert-member-functions-to-static|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|status_dropped|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LifetimeChanged|const_local_value|2
-dcfs/testonly/trace_recorder.cc|TraceRecorder::LifetimeChanged|readability-function-cognitive-complexity|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::LifetimeChanged|readability-function-cognitive-complexity|23
 dcfs/testonly/trace_recorder.cc|TraceRecorder::ListChecked|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupDecided|bugprone-branch-clone|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupDecided|const_local_value|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupDecided|readability-function-cognitive-complexity|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::Map|readability-function-cognitive-complexity|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupDecided|readability-function-cognitive-complexity|34
+dcfs/testonly/trace_recorder.cc|TraceRecorder::Map|readability-function-cognitive-complexity|45
 dcfs/testonly/trace_recorder.cc|TraceRecorder::MutatedDirs|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::MutationBegun|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::MutationSyscall|const_local_value|3
-dcfs/testonly/trace_recorder.cc|TraceRecorder::MutationSyscall|readability-function-cognitive-complexity|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::MutationSyscall|readability-function-cognitive-complexity|23
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Origin|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::PopulateRead|capturing_mutating_lambda|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::PopulateRead|readability-function-cognitive-complexity|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::RefreshBegin|readability-function-cognitive-complexity|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::PopulateRead|readability-function-cognitive-complexity|21
+dcfs/testonly/trace_recorder.cc|TraceRecorder::RefreshBegin|readability-function-cognitive-complexity|17
 dcfs/testonly/trace_recorder.cc|TraceRecorder::RequestEnd|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::RequestReq|pointer_without_nullability|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::RunStarting|const_local_value|1

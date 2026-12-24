@@ -284,6 +284,78 @@ class ScopedVerdictTest(unittest.TestCase):
         self.assertIn("denies misc-a", problems[0])
 
 
+COMPLEXITY = "readability-function-cognitive-complexity"
+
+
+def complexity_tidy(*values):
+    """clang-tidy's report of functions of dcfs/a.cc over the threshold, one
+    per value, all at the line of Backing::Open."""
+    return "".join(
+        "dcfs/a.cc:10:19: error: function 'Backing::Open' has cognitive "
+        "complexity of %d (threshold 15) [%s,-warnings-as-errors]\n" %
+        (value, COMPLEXITY) for value in values)
+
+
+class ComplexityValueTest(unittest.TestCase):
+    """The allowlist rows of readability-function-cognitive-complexity hold
+    the measured value, not a count: it can only go down, and a function
+    over the threshold that is not listed is refused (russ, 2026-12-24)."""
+
+    ROW = "dcfs/a.cc|Backing::Open|%s|%d\n" % (COMPLEXITY, 73)
+
+    def verdict(self, tidy, allowlist):
+        return ScopedVerdictTest.verdict(
+            self, {"dcfs/a.cc"}, tidy=tidy,
+            allowlist="# c\n" + allowlist)
+
+    def test_a_value_that_is_right_passes(self):
+        self.assertEqual([], self.verdict(complexity_tidy(73), self.ROW))
+
+    def test_a_value_that_rises_is_refused_with_both_numbers(self):
+        self.assertEqual(
+            ["raised: dcfs/a.cc|Backing::Open|%s has cognitive complexity "
+             "80, the row says 73; fix: break the function up until it is at "
+             "most 15, do not raise the row; see "
+             "docs/rules/style/function-shape-mechanized.md" % COMPLEXITY],
+            self.verdict(complexity_tidy(80), self.ROW))
+
+    def test_a_value_that_falls_is_stale_with_the_line_to_write(self):
+        self.assertEqual(
+            ["stale: dcfs/a.cc|Backing::Open|%s|73 is now 60: write "
+             "`dcfs/a.cc|Backing::Open|%s|60` in "
+             "tools/style_checks_allow.txt (the list only shrinks)" %
+             (COMPLEXITY, COMPLEXITY)],
+            self.verdict(complexity_tidy(60), self.ROW))
+
+    def test_a_function_at_or_under_the_threshold_leaves_its_row_stale(self):
+        problems = self.verdict("", self.ROW)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("stale: dcfs/a.cc|Backing::Open|", problems[0])
+        self.assertIn("delete the row", problems[0])
+
+    def test_two_functions_of_one_name_have_a_row_each(self):
+        rows = self.ROW + "dcfs/a.cc|Backing::Open|%s|20\n" % COMPLEXITY
+        self.assertEqual([], self.verdict(complexity_tidy(20, 73), rows))
+        problems = self.verdict(complexity_tidy(20, 75), rows)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("has cognitive complexity 75, the row says 73",
+                      problems[0])
+
+    def test_a_new_function_over_the_threshold_is_refused(self):
+        self.assertEqual(
+            ["new: dcfs/a.cc|Backing::Open|%s|16 -- the function is over the "
+             "threshold of 15 and has no row; fix: break it up, do not add "
+             "it to tools/style_checks_allow.txt; see "
+             "docs/rules/style/function-shape-mechanized.md" % COMPLEXITY],
+            self.verdict(complexity_tidy(16), ""))
+
+    def test_a_second_function_of_a_listed_name_is_new(self):
+        problems = self.verdict(complexity_tidy(73, 30), self.ROW)
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("new: "), problems)
+        self.assertIn("|30 --", problems[0])
+
+
 class FakeQuery:
     """A scripted `bazel query`: expression -> labels, in order."""
 
