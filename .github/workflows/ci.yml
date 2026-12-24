@@ -1058,13 +1058,16 @@ jobs:
   # 840. A night like that one runs 12 runners of about 4 mutants (about 47
   # minutes each).
   #
-  # `max-parallel: 8`. GitHub runs 20 jobs of the account at once and queues
+  # `max-parallel: 4`. GitHub runs 20 jobs of the account at once and queues
   # the rest, and the push run alone peaks at 22 (presubmit 3,
   # coverage 1, reproducible 1, history 1, full 3, xfstests 3, asan 3, ubsan
   # 3, msan 3, osv 1), so 12 shards at once would starve push CI, which
-  # sessions run around the clock, for hours. Eight leave 12 slots, and the
-  # 12 runners are 2 rounds of about 47 minutes (1.6 h). A night beyond the
-  # capacity fails its shards by the limit, visibly: more shards are the fix.
+  # sessions run around the clock, for hours. Eight did: beside the night's
+  # other jobs the push run of 2026-12-24 (51616326511) waited 30 minutes for
+  # its first runner and its jobs then came one by one. The last two full
+  # nights (754 mutants on the busier) took 54 to 259 minutes a shard, 29
+  # and 31 machine-hours: 8 hours on four. A night beyond the capacity fails its
+  # shards by the limit, visibly: more shards are the fix.
   mutation-nightly-range:
     if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.nightly) }}
     runs-on: ubuntu-24.04
@@ -1141,7 +1144,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.mutation-nightly-range.outputs.matrix) }}
     env:
       MUTATION_RANGE: ${{ needs.mutation-nightly-range.outputs.range }}
@@ -2635,8 +2638,8 @@ jobs:
     # tests per leg if the long ones take their bounds, plus a cold start of
     # up to 45: 85 minutes; a single 3,600 s test makes it 105. Limit 180
     # (about 2x), under the 360-minute job limit. Four legs, two at a time
-    # (max-parallel): the night's mutation shards take up to 12 of the
-    # account's 20 jobs.
+    # (max-parallel): the night's mutation shards take up to 4 and
+    # the rotation 6 of the account's 20 jobs.
     if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.kernels) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180

@@ -1318,8 +1318,8 @@ def nightly_problems(text):
                    "of mutation.yml does)")
     if "fromJSON(needs.mutation-nightly-range.outputs.matrix)" not in shard:
         out.append("the nightly shards are not the range job's matrix")
-    if not re.search(r"^      max-parallel: (\d|1[0-2])$", shard, re.M):
-        out.append("the nightly shards have no max-parallel of 12 or fewer "
+    if not re.search(r"^      max-parallel: 4$", shard, re.M):
+        out.append("the nightly shards have no max-parallel of 4 "
                    "(the push run needs the account's other slots)")
     if "--seed" in shard:
         out.append("the nightly shards pass a seed")
@@ -1449,7 +1449,7 @@ ROTATION_CRON = "23 3 * * *"
 # hours by them.
 ROTATION_COST = {"cpp": (370, 2.6, 12), "tla": (1229, 4.2, 10)}
 ROTATION_SHARD_MINUTES = 240
-# The nightly C++ sweep (max-parallel 8) can overlap the rotation, and the
+# The nightly C++ sweep (max-parallel 4) can overlap the rotation, and the
 # account runs 20 jobs at once: the rotation takes 6, and the night of the
 # largest group, over those runners, must fit in 20 hours.
 ROTATION_PARALLEL = 6
