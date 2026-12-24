@@ -913,6 +913,7 @@
 //test/qemu:sqlite_durability_test_btrfs | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_btrfs | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_ext4 | cpus_faster | judges the states of an epoch in one worker per CPU: 3 CPUs against 1 under TCG, remotely, 126 to 182 s against 197 to 308 s; 2026-12-23
 //test/qemu:sqlite_durability_test_ext4 | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_ext4 | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_ext4 | module_loop | the modules bundle has loop

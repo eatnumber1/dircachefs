@@ -3067,12 +3067,13 @@ qemu_test_matrix(
 # of the run (btrfs: the replay, mount and judge of 1300 states, 860 of 980 s
 # on one CPU under TCG). Measured remotely under TCG with 3 vCPUs, two runs:
 # btrfs 163 and 268 s against 856 s with one, xfs 78 and 141 s against 341 s;
-# an executor gives a test three CPUs. ext4 takes 158 s on one: not worth two
-# more.
+# an executor gives a test three CPUs. ext4 on one was 197, 202 and 308 s on
+# the executors (2026-12-23, three runs), on three 126, 130 and 182 s; six
+# CPUs on xfs and btrfs gave nothing (135 to 142 s, 158 to 200 s).
 [qemu_test(
     name = "sqlite_durability_test_" + fstype,
     checked_dcfs = True,
-    cpus = 1 if fstype == "ext4" else 3,
+    cpus = 3,
     disks = [
         ("vdb", "ext4", "64M"),
         ("vdc", fstype, "320M"),
