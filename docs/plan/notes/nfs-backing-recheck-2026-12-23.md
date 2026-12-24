@@ -795,7 +795,7 @@ on NFS in unit tests in a guest, and no test-only switch is needed.
 | 7 | Removal on NFS: the three rules of question 4, one landing each: open by name; close before the change; the mark, with the count read in the namespace that dcfs holds alone (made at the start) and also after a failed rename | the directory's mtime and listing after `rm`, equal to a native mount's; a file open in a program reads on after an unlink with a cold dentry cache |
 | 8 | `Flush` flushes the backing | `close` on a full server returns what a native `close` returns |
 | 9 | Permissions under an ACL (question R2) | the group member of M5 is refused through dcfs |
-| 10 | The start: refuse NFS other than 4.1 and later, and soft mounts (R1, R3); remove the refusal; README, which asks for `no_subtree_check` (row F3075) | the end-to-end guest test: contents, warm pass, restart, outage, changed fsid |
+| 10 | The start: refuse NFS other than 4.1 and later, and soft mounts (R1, R3); remove the refusal; README, which asks for `no_subtree_check` (row F3075). Then `nfs_removal_test` and the ACL guests run the daemon as every guest test does, and `test/qemu/guest/in_process_mount.cc`, a second way to start dcfs that is there only while the daemon refuses NFS, goes; the NFS harness (F3064) lands with it. NFSv3 follows (F1628) | the end-to-end guest test: contents, warm pass, restart, outage, changed fsid |
 | 11 | The systemd line on a real NFS mount | the unit order at boot |
 
 Steps 1 and 3 are worth having without NFS. Step 7 is the large one.
