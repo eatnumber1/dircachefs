@@ -72,14 +72,14 @@ EOF
 # The same sanitizer opt-out as pjdfstest and xfstests: a separate process in
 # the guest, never linked into dcfs.
 _NO_SAN = select({
-    "@dircachefs//test/qemu:asan_build": ["-fno-sanitize=address"],
-    "@dircachefs//test/qemu:ubsan_build": ["-fno-sanitize=undefined"],
+    "@dircachefs//tools/build_settings:asan_build": ["-fno-sanitize=address"],
+    "@dircachefs//tools/build_settings:ubsan_build": ["-fno-sanitize=undefined"],
     "//conditions:default": [],
 })
 
 _STATIC = select({
-    "@dircachefs//test/qemu:asan_build": [],
-    "@dircachefs//test/qemu:ubsan_build": [],
+    "@dircachefs//tools/build_settings:asan_build": [],
+    "@dircachefs//tools/build_settings:ubsan_build": [],
     "//conditions:default": ["fully_static_link"],
 })
 

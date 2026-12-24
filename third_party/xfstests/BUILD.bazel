@@ -22,7 +22,7 @@ cc_library(
     visibility = ["//visibility:public"],
     # Every xfstests program depends on this target (BUILD.xfstests).
     deps = select({
-        "//test/qemu:asan_build": [":no_leak_check"],
+        "//tools/build_settings:asan_build": [":no_leak_check"],
         "//conditions:default": [],
     }),
 )

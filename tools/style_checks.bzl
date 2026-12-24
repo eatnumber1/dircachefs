@@ -248,14 +248,14 @@ def _build_of(name, compatible):
       name: the target's name.
       compatible: the target's non-empty `target_compatible_with` as
         existing_rules() returns it: a list, or a select, which prints as
-        select({Label("//test/qemu:asan_build"): (),
+        select({Label("//tools/build_settings:asan_build"): (),
                 Label("//conditions:default"): (...)}). Only a select()
         one of whose arms has an empty value and is keyed
         //conditions:default (the plain build), @platforms//cpu:x86_64 (the
         CPU the checks run on; an arm for it decides before the default
         arm, so one that is incompatible there leaves no plain build),
-        //test/qemu:asan_build or
-        //test/qemu:ubsan_build is accepted: a list, or a select with no
+        //tools/build_settings:asan_build or
+        //tools/build_settings:ubsan_build is accepted: a list, or a select with no
         such arm, fails the loading of the package. An absent or empty
         attribute is not passed here: the target is analysed as it is.
     """
@@ -273,10 +273,10 @@ def _build_of(name, compatible):
 _BUILDS = ("", "asan", "ubsan", "msan")
 _SETTINGS = {
     "@@platforms//cpu:x86_64": _BUILDS,
-    "//test/qemu:plain_build": ("",),
-    "//test/qemu:asan_build": ("asan",),
-    "//test/qemu:ubsan_build": ("ubsan",),
-    "//test/qemu:msan_build": ("msan",),
+    "//tools/build_settings:plain_build": ("",),
+    "//tools/build_settings:asan_build": ("asan",),
+    "//tools/build_settings:ubsan_build": ("ubsan",),
+    "//tools/build_settings:msan_build": ("msan",),
 }
 
 def _term_holds_in(term, build):
@@ -385,11 +385,11 @@ def _shadow(r, build):
         name = name,
         testonly = True,
         target_compatible_with = select({
-            Label("//test/qemu:msan_build"): ["@platforms//:incompatible"],
-            Label("//test/qemu:asan_build"): (
+            Label("//tools/build_settings:msan_build"): ["@platforms//:incompatible"],
+            Label("//tools/build_settings:asan_build"): (
                 ["@platforms//:incompatible"] if build == "msan" else []
             ),
-            Label("//test/qemu:ubsan_build"): (
+            Label("//tools/build_settings:ubsan_build"): (
                 ["@platforms//:incompatible"] if build == "msan" else []
             ),
             "//conditions:default": [],

@@ -58,9 +58,9 @@ cc_binary(
     name = "runner",
     srcs = ["pynfs_runner.cc"],
     features = ["-coverage"] + select({
-        "//test/qemu:asan_build": [],
-        "//test/qemu:ubsan_build": [],
-        "//test/qemu:msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     testonly = 1,

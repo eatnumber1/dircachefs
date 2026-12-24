@@ -1009,9 +1009,9 @@ class SanitizedTransitionTest(unittest.TestCase):
 
     def test_what_the_transition_reproduces_besides_the_tables_passes(self):
         rc = (self.RC + "build:asan --strip=never\n"
-              "build:asan --//test/qemu:sanitizer=asan\n"
+              "build:asan --//tools/build_settings:sanitizer=asan\n"
               "build:ubsan --strip=never\n"
-              "build:ubsan --//test/qemu:sanitizer=ubsan\n")
+              "build:ubsan --//tools/build_settings:sanitizer=ubsan\n")
         self.assertEqual([], style_checks.sanitized_transition_problems(
             self.BZL, rc))
 
@@ -1021,7 +1021,7 @@ class SanitizedTransitionTest(unittest.TestCase):
                      "build:asan --per_file_copt=a@-O0\n",
                      "build:asan --host_copt -g\n",
                      "build:ubsan --strip=sometimes\n",
-                     "build:asan --//test/qemu:sanitizer=ubsan\n"):
+                     "build:asan --//tools/build_settings:sanitizer=ubsan\n"):
             problems = style_checks.sanitized_transition_problems(
                 self.BZL, self.RC + line)
             self.assertEqual(1, len(problems), (line, problems))
@@ -1057,7 +1057,7 @@ class UnsanitizedTransitionTest(unittest.TestCase):
           "build:msan --copt -g\n"
           "build:msan --linkopt -fsanitize=memory\n"
           "build:msan --custom_malloc=//x:y\n"
-          "build:msan --//test/qemu:sanitizer=msan\n")
+          "build:msan --//tools/build_settings:sanitizer=msan\n")
 
     def test_matching_lines_pass(self):
         self.assertEqual([], style_checks.unsanitized_transition_problems(

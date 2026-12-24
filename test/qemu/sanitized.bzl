@@ -6,7 +6,7 @@ configuration, and a second invocation with another --config would throw away
 Bazel's analysis cache. `sanitized` forwards the files of its `files` target
 (a dcfs daemon) built in a configuration that adds the flags of both
 sanitizers (.bazelrc's build:asan and build:ubsan) and the flag that selects
-the guest's sanitizer handling (//test/qemu:asan_build). Only the daemon and
+the guest's sanitizer handling (//tools/build_settings:asan_build). Only the daemon and
 what it links (Abseil, SQLite) are transitioned: the rest of the
 guest image (busybox, the test helpers, fhtest, testutil) keeps the
 invocation's configuration, so UB in a helper never reads as a dcfs fault.
@@ -65,7 +65,7 @@ def _sanitize_impl(settings, _attr):
         "//command_line_option:copt": list(settings["//command_line_option:copt"]) + _both(SANITIZER_COPTS),
         "//command_line_option:linkopt": list(settings["//command_line_option:linkopt"]) + _both(SANITIZER_LINKOPTS),
         "//command_line_option:strip": "never",
-        "//test/qemu:sanitizer": "asan",
+        "//tools/build_settings:sanitizer": "asan",
     }
 
 _sanitize = transition(
@@ -78,7 +78,7 @@ _sanitize = transition(
         "//command_line_option:copt",
         "//command_line_option:linkopt",
         "//command_line_option:strip",
-        "//test/qemu:sanitizer",
+        "//tools/build_settings:sanitizer",
     ],
 )
 

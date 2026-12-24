@@ -66,8 +66,8 @@ cc_library(
     ] + select({
         # Like every xfstests helper (BUILD.xfstests, _NO_SAN): a guest
         # program, never linked into dcfs; upstream's handle structs are packed.
-        "@dircachefs//test/qemu:asan_build": ["-fno-sanitize=address"],
-        "@dircachefs//test/qemu:ubsan_build": ["-fno-sanitize=undefined"],
+        "@dircachefs//tools/build_settings:asan_build": ["-fno-sanitize=address"],
+        "@dircachefs//tools/build_settings:ubsan_build": ["-fno-sanitize=undefined"],
         "//conditions:default": [],
     }),
     includes = [

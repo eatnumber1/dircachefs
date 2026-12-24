@@ -34,8 +34,8 @@ def _style_impl(ctx):
         env,
         "t: target_compatible_with (\"@@platforms//os:linux\",) holds in no " +
         "build; fix: write it " +
-        "as a select() over //conditions:default, //test/qemu:asan_build " +
-        "or //test/qemu:ubsan_build; see tools/style_checks.bzl, " +
+        "as a select() over //conditions:default, //tools/build_settings:asan_build " +
+        "or //tools/build_settings:ubsan_build; see tools/style_checks.bzl, " +
         "\"_build_of: compatible\"",
         style_constraint_refusal(
             "t",
@@ -47,7 +47,7 @@ def _style_impl(ctx):
         "t: target_compatible_with select() holds in no build " +
         "style_findings knows (plain on x86-64, asan, ubsan); fix: make an " +
         "arm of the select one of those builds: //conditions:default, " +
-        "//test/qemu:asan_build or //test/qemu:ubsan_build (a sum of " +
+        "//tools/build_settings:asan_build or //tools/build_settings:ubsan_build (a sum of " +
         "selects and lists holds in a build only if every term does: write " +
         "one select, the arms merged); see tools/style_checks.bzl, " +
         "\"_build_of: compatible\"",
@@ -72,7 +72,7 @@ def _build_impl(ctx):
     env = unittest.begin(ctx)
     cpu = "@@platforms//cpu:x86_64"
     default = "//conditions:default"
-    asan_build = "//test/qemu:asan_build"
+    asan_build = "//tools/build_settings:asan_build"
     everywhere = ["", "asan", "ubsan", "msan"]
     one = _select([(cpu, "()"), (default, _INCOMPATIBLE)])
     asan = _select([(asan_build, "()"), (default, _INCOMPATIBLE)])
@@ -85,7 +85,7 @@ def _build_impl(ctx):
         (one, everywhere),
         (_select([(cpu, "()"), (default, "()")]), everywhere),
         (asan, ["asan"]),
-        (_select([("//test/qemu:plain_build", "()"), (default, _INCOMPATIBLE)]),
+        (_select([("//tools/build_settings:plain_build", "()"), (default, _INCOMPATIBLE)]),
          [""]),
     ):
         asserts.equals(env, builds, style_builds_of(text))
@@ -96,7 +96,7 @@ def _build_impl(ctx):
     # `bazel test //tools:tree_checks` reports as passed.
     for arms in (
         [(cpu, _INCOMPATIBLE), (default, "()")],
-        [("//test/qemu:coverage_build", "()"), (cpu, _INCOMPATIBLE), (default, "()")],
+        [("//tools/build_settings:coverage_build", "()"), (cpu, _INCOMPATIBLE), (default, "()")],
     ):
         asserts.equals(env, [], style_builds_of(_select(arms)))
 

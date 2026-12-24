@@ -241,11 +241,11 @@ build:asan --linkopt -fsanitize=address
 # the runtime; the C++ part (alloc-dealloc-mismatch, new-delete-type-mismatch)
 # needs this (//dcfs:asan_runtime_test).
 build:asan --linkopt -fsanitize-link-c++-runtime
-# Read by test/qemu:asan_build (see test/qemu/qemu_cc_test.bzl): glibc
+# Read by tools/build_settings:asan_build (see test/qemu/qemu_cc_test.bzl): glibc
 # cannot be fully statically linked with ASan, so qemu_cc_test links
 # dynamically under this config instead and ships its libraries and loader,
 # from the toolchain's glibc sysroot, in the initramfs.
-build:asan --//test/qemu:sanitizer=asan
+build:asan --//tools/build_settings:sanitizer=asan
 
 build:ubsan --strip=never
 build:ubsan --copt -fsanitize=undefined
@@ -264,7 +264,7 @@ build:ubsan --linkopt -fsanitize-link-c++-runtime
 build:ubsan --linkopt -fno-sanitize-recover=all
 # See test:asan's --define above; UBSan's runtime has the same problem in
 # practice.
-build:ubsan --//test/qemu:sanitizer=ubsan
+build:ubsan --//tools/build_settings:sanitizer=ubsan
 
 # Step 7.2: `bazel coverage //...` measures our code (dcfs, bench, tools; not
 # tests and not external repositories) with clang's source-based coverage
@@ -422,7 +422,7 @@ build:msan --copt -fno-omit-frame-pointer
 build:msan --linkopt -fsanitize=memory
 build:msan --linkopt -fsanitize-link-c++-runtime
 build:msan --custom_malloc=//third_party/libcxx_msan:msan_stdlib
-build:msan --//test/qemu:sanitizer=msan
+build:msan --//tools/build_settings:sanitizer=msan
 # A report ends the process at once (halt_on_error=1, the build has no
 # -fsanitize-recover=memory) with exit status 77: a child that reports and then
 # leaves by _exit or a signal fails too (dcfs:msan_runtime_test).

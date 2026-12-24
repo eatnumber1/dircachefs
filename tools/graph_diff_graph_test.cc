@@ -68,7 +68,8 @@ TEST(RealGraph, KeepsTheBranchesOfAnEnvSelect) {
     for (const DictElement &element : record.env) {
       if (element.size() < 2) continue;
       ++selected;
-      EXPECT_TRUE(element.contains("//test/qemu:coverage_build")) << label;
+      EXPECT_TRUE(element.contains("//tools/build_settings:coverage_build"))
+          << label;
     }
   }
   EXPECT_GT(selected, 0);

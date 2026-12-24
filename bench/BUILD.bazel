@@ -61,9 +61,9 @@ cc_binary(
         "dcfs_bench.cc",
     ],
     features = select({
-        "//test/qemu:asan_build": [],
-        "//test/qemu:ubsan_build": [],
-        "//test/qemu:msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,

@@ -137,8 +137,8 @@ guest_helper_binary(
         "-w",
     ],
     features = select({
-        "@dircachefs//test/qemu:asan_build": [],
-        "@dircachefs//test/qemu:ubsan_build": [],
+        "@dircachefs//tools/build_settings:asan_build": [],
+        "@dircachefs//tools/build_settings:ubsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = [

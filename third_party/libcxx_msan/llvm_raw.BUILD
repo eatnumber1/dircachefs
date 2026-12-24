@@ -50,7 +50,7 @@ cc_library(
     alwayslink = True,
     # Their own -fsanitize=memory would meet another build's sanitizer flags.
     target_compatible_with = select({
-        "@@//test/qemu:msan_build": [],
+        "@@//tools/build_settings:msan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     visibility = ["//visibility:public"],
@@ -80,7 +80,7 @@ cc_library(
     alwayslink = True,
     # Their own -fsanitize=memory would meet another build's sanitizer flags.
     target_compatible_with = select({
-        "@@//test/qemu:msan_build": [],
+        "@@//tools/build_settings:msan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     visibility = ["//visibility:public"],

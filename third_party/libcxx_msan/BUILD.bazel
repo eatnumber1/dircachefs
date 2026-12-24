@@ -24,15 +24,15 @@ cc_library(
     # A report is symbolized by the pinned llvm-symbolizer, which comes to every
     # test's runfiles through here (.bazelrc: MSAN_SYMBOLIZER_PATH).
     data = select({
-        "//test/qemu:msan_build": ["@dcfs_llvm//:symbolizer"],
+        "//tools/build_settings:msan_build": ["@dcfs_llvm//:symbolizer"],
         "//conditions:default": [],
     }),
     linkopts = select({
-        "//test/qemu:msan_build": ["-nostdlib++"],
+        "//tools/build_settings:msan_build": ["-nostdlib++"],
         "//conditions:default": [],
     }),
     deps = select({
-        "//test/qemu:msan_build": [":c++_msan", ":c++abi_msan"],
+        "//tools/build_settings:msan_build": [":c++_msan", ":c++abi_msan"],
         "//conditions:default": [],
     }),
     visibility = ["//visibility:public"],

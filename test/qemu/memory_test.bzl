@@ -27,7 +27,7 @@ def _memory_impl(ctx):
     )
     return analysistest.end(env)
 
-_SANITIZER = str(Label("//test/qemu:sanitizer"))
+_SANITIZER = str(Label("//tools/build_settings:sanitizer"))
 _COVERAGE = "//command_line_option:collect_code_coverage"
 
 # One rule per build whose --mem differs: analysistest.make takes one

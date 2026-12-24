@@ -105,13 +105,13 @@ guest_helper_binary(
         # this (contrast the abseil-cpp case .bazelrc's comment
         # documents: that *is* linked into dcfs and must stay sanitized
         # with it).
-        "@dircachefs//test/qemu:asan_build": ["-fno-sanitize=address"],
-        "@dircachefs//test/qemu:ubsan_build": ["-fno-sanitize=undefined"],
+        "@dircachefs//tools/build_settings:asan_build": ["-fno-sanitize=address"],
+        "@dircachefs//tools/build_settings:ubsan_build": ["-fno-sanitize=undefined"],
         "//conditions:default": [],
     }),
     features = select({
-        "@dircachefs//test/qemu:asan_build": [],
-        "@dircachefs//test/qemu:ubsan_build": [],
+        "@dircachefs//tools/build_settings:asan_build": [],
+        "@dircachefs//tools/build_settings:ubsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     # NOT fixed, and left undone deliberately (see below): the copts

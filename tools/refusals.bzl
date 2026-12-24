@@ -33,7 +33,7 @@ def style_constraint_refusal(name, constraint):
             constraint,
         ),
         "write it as a select() over //conditions:default, " +
-        "//test/qemu:asan_build or //test/qemu:ubsan_build",
+        "//tools/build_settings:asan_build or //tools/build_settings:ubsan_build",
         "tools/style_checks.bzl, \"_build_of: compatible\"",
     )
 
@@ -48,8 +48,8 @@ def style_build_refusal(name, constraint):
             constraint,
         ) + "style_findings knows (plain on x86-64, asan, ubsan)",
         "make an arm of the select one of those builds: " +
-        "//conditions:default, //test/qemu:asan_build or " +
-        "//test/qemu:ubsan_build (a sum of selects and lists holds in a " +
+        "//conditions:default, //tools/build_settings:asan_build or " +
+        "//tools/build_settings:ubsan_build (a sum of selects and lists holds in a " +
         "build only if every term does: write one select, the arms merged)",
         "tools/style_checks.bzl, \"_build_of: compatible\"",
     )

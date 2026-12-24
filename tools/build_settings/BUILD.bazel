@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Which build this is: what a select() asks. A package of its own, and nothing
+# else in it: a change to a BUILD file makes Bazel analyse anew every target of
+# its package and every target above those, and these are under almost all of
+# the tree. While they stood in test/qemu/BUILD.bazel, 3,185 of the 7,055
+# targets outside it that //tools:tree_checks reads were analysed anew for any
+# line changed there (2026-12-24).
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("//tools:tree_files.bzl", "tree_files")
+
+package(default_visibility = ["//visibility:public"])
+
+# Set by --//tools/build_settings:sanitizer=asan/ubsan (see .bazelrc's build:asan /
+# build:ubsan; a flag and not a --define, because a configuration transition
+# can set a flag: sanitized.bzl). qemu_cc_test uses these to skip the
+# fully_static_link feature under a sanitizer: glibc cannot be fully
+# statically linked with ASan (and in practice UBSan's runtime has the same
+# problem), so those builds link dynamically and mkinitramfs.sh copies the
+# libraries and the loader from the toolchain's glibc sysroot into the
+# initramfs instead.
+string_flag(
+    name = "sanitizer",
+    build_setting_default = "",
+    values = [
+        "",
+        "asan",
+        "ubsan",
+        "msan",
+    ],
+)
+
+config_setting(
+    name = "msan_build",
+    flag_values = {":sanitizer": "msan"},
+)
+
+config_setting(
+    name = "asan_build",
+    flag_values = {":sanitizer": "asan"},
+)
+
+# `bazel coverage`: the QEMU test macros then
+# ship the LLVM tools and the instrumented binaries to run-qemu.sh
+# (coverage.bzl).
+config_setting(
+    name = "coverage_build",
+    values = {"collect_code_coverage": "true"},
+)
+
+# None of ASan, UBSan and coverage: the build the "plain" rows of an expected
+# numbers file are for (qemu_test.bzl's uml_expect names any other
+# configuration "unlisted", which has no rows).
+config_setting(
+    name = "plain_build",
+    flag_values = {":sanitizer": ""},
+    values = {"collect_code_coverage": "false"},
+)
+
+config_setting(
+    name = "ubsan_build",
+    flag_values = {":sanitizer": "ubsan"},
+)
+
+# Coverage with sanitizers: combining coverage instrumentation
+# with ASan/UBSan roughly doubles the initramfs size (instrumented binaries and
+# sysroot libraries), requiring extra guest RAM to unpack and run.
+config_setting(
+    name = "coverage_asan_build",
+    flag_values = {":sanitizer": "asan"},
+    values = {"collect_code_coverage": "true"},
+)
+
+config_setting(
+    name = "coverage_ubsan_build",
+    flag_values = {":sanitizer": "ubsan"},
+    values = {"collect_code_coverage": "true"},
+)
+
+tree_files()

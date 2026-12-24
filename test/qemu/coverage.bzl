@@ -7,7 +7,7 @@ an extra virtio disk, and run-qemu.sh turns them into an lcov file in
 COVERAGE_DIR (scripts/cov-lcov.sh). In any other build these return nothing.
 """
 
-COVERAGE_BUILD = "//test/qemu:coverage_build"
+COVERAGE_BUILD = "//tools/build_settings:coverage_build"
 
 # The binaries of the shared e2e initramfs that are our code.
 E2E_COVERAGE_OBJECTS = [

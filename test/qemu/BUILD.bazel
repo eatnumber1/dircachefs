@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
@@ -162,72 +161,6 @@ exports_files([
     "uml_provides.txt",
 ])
 
-# Set by --//test/qemu:sanitizer=asan/ubsan (see .bazelrc's build:asan /
-# build:ubsan; a flag and not a --define, because a configuration transition
-# can set a flag: sanitized.bzl). qemu_cc_test uses these to skip the
-# fully_static_link feature under a sanitizer: glibc cannot be fully
-# statically linked with ASan (and in practice UBSan's runtime has the same
-# problem), so those builds link dynamically and mkinitramfs.sh copies the
-# libraries and the loader from the toolchain's glibc sysroot into the
-# initramfs instead.
-string_flag(
-    name = "sanitizer",
-    build_setting_default = "",
-    values = [
-        "",
-        "asan",
-        "ubsan",
-        "msan",
-    ],
-)
-
-config_setting(
-    name = "msan_build",
-    flag_values = {":sanitizer": "msan"},
-)
-
-config_setting(
-    name = "asan_build",
-    flag_values = {":sanitizer": "asan"},
-)
-
-# `bazel coverage` (step 7.2): the QEMU test macros then
-# ship the LLVM tools and the instrumented binaries to run-qemu.sh
-# (coverage.bzl).
-config_setting(
-    name = "coverage_build",
-    values = {"collect_code_coverage": "true"},
-)
-
-# None of ASan, UBSan and coverage: the build the "plain" rows of an expected
-# numbers file are for (qemu_test.bzl's uml_expect names any other
-# configuration "unlisted", which has no rows).
-config_setting(
-    name = "plain_build",
-    flag_values = {":sanitizer": ""},
-    values = {"collect_code_coverage": "false"},
-)
-
-config_setting(
-    name = "ubsan_build",
-    flag_values = {":sanitizer": "ubsan"},
-)
-
-# Coverage with sanitizers (step 7.2/7.4): combining coverage instrumentation
-# with ASan/UBSan roughly doubles the initramfs size (instrumented binaries and
-# sysroot libraries), requiring extra guest RAM to unpack and run.
-config_setting(
-    name = "coverage_asan_build",
-    flag_values = {":sanitizer": "asan"},
-    values = {"collect_code_coverage": "true"},
-)
-
-config_setting(
-    name = "coverage_ubsan_build",
-    flag_values = {":sanitizer": "ubsan"},
-    values = {"collect_code_coverage": "true"},
-)
-
 # The guest's helper programs (what guest/init and the scripts run from
 # /bin), each staged at guest_bin/<name>: mkinitramfs.sh installs every file
 # of a guest_bin directory in the image's /bin with its libraries, one arm
@@ -336,7 +269,7 @@ stripped(
     # invocation says, which --config=msan's would meet (sanitized.bzl); the
     # rule's own transition hides the build from a select() on it.
     target_compatible_with = select({
-        "//test/qemu:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }) if name == "initramfs_sanitized" else [],
     cmd = GUEST_LIBS_ENV + " $(location scripts/mkinitramfs.sh) $@ " +
@@ -422,10 +355,10 @@ guest_daemon_optimized_test(
     size = "small",
     timeout = "short",
     target_compatible_with = select({
-        ":asan_build": ["@platforms//:incompatible"],
-        ":ubsan_build": ["@platforms//:incompatible"],
-        ":msan_build": ["@platforms//:incompatible"],
-        ":coverage_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     target_under_test = ":guest_main_static_checked",
@@ -460,9 +393,9 @@ cc_binary(
     testonly = 1,
     srcs = ["no_dcfs.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -708,9 +641,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["cost_report.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -760,9 +693,9 @@ cc_binary(
     testonly = 1,
     srcs = ["crash_states.c"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -1570,9 +1503,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/drop_caches_main.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2225,9 +2158,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/sibylfs_report_main.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2397,9 +2330,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/memory_verdicts_main.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2421,9 +2354,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/mem_sampler_main.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2456,9 +2389,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/kernel_oops_main.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2480,9 +2413,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/quiet_kernel_main.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2521,9 +2454,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/flight_recorder.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -5106,9 +5039,9 @@ cc_binary(
     testonly = 1,
     srcs = ["guest/golden_expand.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -5204,9 +5137,9 @@ cc_binary(
     testonly = 1,
     srcs = ["guest/deployment_systemd.cc"],
     features = ["-coverage"] + select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -5239,9 +5172,9 @@ cc_binary(
     testonly = 1,
     srcs = ["guest/mount_libmount_options_test.cc"],
     features = ["-coverage"] + select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -5265,9 +5198,9 @@ qemu_test(
     size = "small",
     systemd_image = "//third_party/debian:cloud_nfs",
     target_compatible_with = select({
-        ":asan_build": ["@platforms//:incompatible"],
-        ":ubsan_build": ["@platforms//:incompatible"],
-        ":msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
 )
@@ -5289,9 +5222,9 @@ qemu_test(
     size = "medium",
     systemd_image = "//third_party/debian:cloud_nfs",
     target_compatible_with = select({
-        ":asan_build": ["@platforms//:incompatible"],
-        ":ubsan_build": ["@platforms//:incompatible"],
-        ":msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
 )
@@ -5477,9 +5410,9 @@ qemu_test(
 # -coverage at third_party/pynfs/BUILD.bazel, so the coverage build is still
 # fully static.)
 PYNFS_COMPATIBLE = select({
-    "//test/qemu:asan_build": ["@platforms//:incompatible"],
-    "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
-    "//test/qemu:msan_build": ["@platforms//:incompatible"],
+    "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+    "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+    "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
     "//conditions:default": [],
 })
 
@@ -6612,9 +6545,9 @@ cc_test(
     # The sanitizer builds compile with -g; the others have no debug info, but
     # for the daemon of :initramfs_sanitized, which every build gives them.
     local_defines = select({
-        ":asan_build": ["EXPECT_DEBUG=true"],
-        ":msan_build": ["EXPECT_DEBUG=true"],
-        ":ubsan_build": ["EXPECT_DEBUG=true"],
+        "//tools/build_settings:asan_build": ["EXPECT_DEBUG=true"],
+        "//tools/build_settings:msan_build": ["EXPECT_DEBUG=true"],
+        "//tools/build_settings:ubsan_build": ["EXPECT_DEBUG=true"],
         "//conditions:default": ["EXPECT_DEBUG=" + default_debug],
     }),
     data = [
@@ -6635,10 +6568,10 @@ cc_test(
     # The sanitized image is not built under MSan (:initramfs_sanitized), nor
     # for coverage, as for its guest, :xfstests_smoke_sanitizers_test_ext4.
     target_compatible_with = select({
-        ":coverage_asan_build": ["@platforms//:incompatible"],
-        ":coverage_build": ["@platforms//:incompatible"],
-        ":coverage_ubsan_build": ["@platforms//:incompatible"],
-        ":msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:coverage_asan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:coverage_ubsan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }) if name.endswith("sanitized_test") else HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -8285,9 +8218,9 @@ cc_binary(
     testonly = 1,
     srcs = ["guest/xfstests_mount_wrapper.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -8533,7 +8466,7 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     # xfs one took 2664 s), busy and not hung: too slow for its class: F1490
     # (shard 5 over its class) lifts it.
     target_compatible_with = select({
-        "//test/qemu:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }) if shard == 5 and fstype != "xfs" else [],
     uml = shard == 1 and fstype == "ext4",
@@ -8549,9 +8482,9 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
 xfstests_test(
     name = "xfstests_smoke_sanitizers_test_ext4",
     target_compatible_with = select({
-        ":coverage_build": ["@platforms//:incompatible"],
-        ":coverage_asan_build": ["@platforms//:incompatible"],
-        ":coverage_ubsan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:coverage_asan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:coverage_ubsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     cmdline = _XFSTESTS_SHARD_FLAGS % 1,
@@ -9513,17 +9446,17 @@ cc_test(
     # allowance by an extra the floor check cannot see (qemu_test.bzl
     # mem_args_for).
     target_compatible_with = select({
-        "//test/qemu:coverage_build": ["@platforms//:incompatible"],
-        "//test/qemu:coverage_asan_build": ["@platforms//:incompatible"],
-        "//test/qemu:coverage_ubsan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:coverage_asan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:coverage_ubsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     defines = select({
-        "//test/qemu:asan_build": ["LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_ASAN_MEM],
-        "//test/qemu:ubsan_build": [
+        "//tools/build_settings:asan_build": ["LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_ASAN_MEM],
+        "//tools/build_settings:ubsan_build": [
             "LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_ASAN_MEM,
         ],
-        "//test/qemu:msan_build": [
+        "//tools/build_settings:msan_build": [
             "LTP_ALLOWANCE_MIB=%d" % (LTP_LOCKS_ASAN_MEM + MSAN_EXTRA_MEM),
         ],
         "//conditions:default": ["LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_MEM],
@@ -10212,9 +10145,9 @@ qemu_cc_test(
     # What dcfs/BUILD.bazel's :main_static is linked as in this build (its
     # select, here): the test asserts that the binary it reads is.
     local_defines = select({
-        ":asan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
-        ":ubsan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
-        ":msan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
+        "//tools/build_settings:asan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
+        "//tools/build_settings:ubsan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
+        "//tools/build_settings:msan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
         "//conditions:default": [],
     }),
     deps = [
@@ -10779,9 +10712,9 @@ cc_binary(
     testonly = 1,
     srcs = ["environment_probe.cc"],
     features = ["-coverage"] + select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -10915,9 +10848,9 @@ cc_binary(
         "@absl//absl/time",
     ],
     features = ["-coverage"] + select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     visibility = ["//visibility:public"],
@@ -12010,9 +11943,9 @@ cc_binary(
     testonly = 1,
     srcs = ["uml_guest.cc"],
     features = select({
-        "//test/qemu:asan_build": [],
-        "//test/qemu:ubsan_build": [],
-        "//test/qemu:msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,

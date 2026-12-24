@@ -98,14 +98,14 @@ _COMMON_COPTS = [
 # BUILD.pjdfstest has the reasoning): a separate guest process, never linked
 # into dcfs, so no ABI coupling.
 _NO_SAN = select({
-    "@dircachefs//test/qemu:asan_build": ["-fno-sanitize=address"],
-    "@dircachefs//test/qemu:ubsan_build": ["-fno-sanitize=undefined"],
+    "@dircachefs//tools/build_settings:asan_build": ["-fno-sanitize=address"],
+    "@dircachefs//tools/build_settings:ubsan_build": ["-fno-sanitize=undefined"],
     "//conditions:default": [],
 })
 
 _STATIC = select({
-    "@dircachefs//test/qemu:asan_build": [],
-    "@dircachefs//test/qemu:ubsan_build": [],
+    "@dircachefs//tools/build_settings:asan_build": [],
+    "@dircachefs//tools/build_settings:ubsan_build": [],
     "//conditions:default": ["fully_static_link"],
 })
 
@@ -255,7 +255,7 @@ guest_helper_binary(
         # What xfs_shim links under asan for every other helper: the leak
         # check at exit dies in a program that holds the fshandle of
         # jdm_getfshandle (third_party/xfstests/BUILD.bazel, no_leak_check).
-        "@dircachefs//test/qemu:asan_build": ["@dircachefs//third_party/xfstests:no_leak_check"],
+        "@dircachefs//tools/build_settings:asan_build": ["@dircachefs//third_party/xfstests:no_leak_check"],
         "//conditions:default": [],
     }),
 )

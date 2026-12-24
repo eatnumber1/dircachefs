@@ -27,7 +27,7 @@ fully_static_link: normal builds link `<name>_bin` fully statically (no
 dynamic loader in the initramfs). glibc cannot be fully statically linked
 with ASan (or UBSan's runtime, which has the same problem in practice), so
 under `--config=asan`/`--config=ubsan` (detected via the sanitizer
-config_settings below, set by --//test/qemu:sanitizer=... in .bazelrc)
+config_settings below, set by --//tools/build_settings:sanitizer=... in .bazelrc)
 the binary is linked dynamically instead, and mkinitramfs.sh copies its
 shared libraries and the ELF interpreter from the toolchain's glibc sysroot
 (step 7.1b: the host's libraries are not used) into the initramfs at their
@@ -389,9 +389,9 @@ def qemu_cc_test(
         ],
         linkstatic = True,
         features = select({
-            "//test/qemu:asan_build": [],
-            "//test/qemu:ubsan_build": [],
-            "//test/qemu:msan_build": [],
+            "//tools/build_settings:asan_build": [],
+            "//tools/build_settings:ubsan_build": [],
+            "//tools/build_settings:msan_build": [],
             "//conditions:default": ["fully_static_link"],
         }),
         **kwargs

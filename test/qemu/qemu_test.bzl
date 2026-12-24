@@ -90,7 +90,7 @@ GUEST_TEST_EXEC_PROPERTIES = {"termination-grace-period": "20s"}
 # dcfs's resident set grows several times over, and so does the benchmark
 # and test binaries'. mem= is the plain build's allowance and asan_mem= the
 # --config=asan and --config=ubsan builds' (picked by select() on
-# //test/qemu:asan_build and :ubsan_build; the UBSan runtime is a smaller
+# //tools/build_settings:asan_build and :ubsan_build; the UBSan runtime is a smaller
 # version of the same, so it shares ASan's number).
 #
 # The ASan initramfs has a floor of its own (step 26.37): the kernel unpacks
@@ -239,21 +239,21 @@ def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 256):
     sanitizer_args = ["--mem", str(asan_mem)]
     sanitizer_cov_args = ["--mem", str(asan_mem + cov_extra)]
     return select({
-        "//test/qemu:coverage_build": ["--mem", str(mem + plain_cov_extra)],
-        "//test/qemu:coverage_asan_build": sanitizer_cov_args,
-        "//test/qemu:coverage_ubsan_build": sanitizer_cov_args,
-        "//test/qemu:asan_build": sanitizer_args,
-        "//test/qemu:ubsan_build": sanitizer_args,
-        "//test/qemu:msan_build": ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
+        "//tools/build_settings:coverage_build": ["--mem", str(mem + plain_cov_extra)],
+        "//tools/build_settings:coverage_asan_build": sanitizer_cov_args,
+        "//tools/build_settings:coverage_ubsan_build": sanitizer_cov_args,
+        "//tools/build_settings:asan_build": sanitizer_args,
+        "//tools/build_settings:ubsan_build": sanitizer_args,
+        "//tools/build_settings:msan_build": ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
         "//conditions:default": ["--mem", str(mem)],
     })
 
 def sanitizer_args():
     """run-qemu.sh --cmdline dcfs_sanitizer=<asan|ubsan> (a select()); guest/init exports it as DCFS_SANITIZER."""
     return select({
-        "//test/qemu:asan_build": ["--cmdline", "dcfs_sanitizer=asan"],
-        "//test/qemu:ubsan_build": ["--cmdline", "dcfs_sanitizer=ubsan"],
-        "//test/qemu:msan_build": ["--cmdline", "dcfs_sanitizer=msan"],
+        "//tools/build_settings:asan_build": ["--cmdline", "dcfs_sanitizer=asan"],
+        "//tools/build_settings:ubsan_build": ["--cmdline", "dcfs_sanitizer=ubsan"],
+        "//tools/build_settings:msan_build": ["--cmdline", "dcfs_sanitizer=msan"],
         "//conditions:default": [],
     })
 
@@ -263,10 +263,10 @@ def expected_skips_select(
         expected_skips_msan = {}):
     """run-qemu.sh --expected-skips=, with a sanitizer build's skips added."""
     return select({
-        "//test/qemu:asan_build": expected_skips_args(
+        "//tools/build_settings:asan_build": expected_skips_args(
             dict(expected_skips, **expected_skips_asan),
         ),
-        "//test/qemu:msan_build": expected_skips_args(
+        "//tools/build_settings:msan_build": expected_skips_args(
             dict(expected_skips, **expected_skips_msan),
         ),
         "//conditions:default": expected_skips_args(expected_skips),
@@ -347,15 +347,15 @@ def uml_runner_args(
     rootfs_args = ["--rootfs", "$(rootpath " + rootfs + ")"] if rootfs else []
     plain_append = ["--append", "'" + cmdline + "'"] if cmdline else []
     append_args = select({
-        "//test/qemu:asan_build": [
+        "//tools/build_settings:asan_build": [
             "--append",
             "'" + cmdline + " dcfs_sanitizer=asan'",
         ],
-        "//test/qemu:ubsan_build": [
+        "//tools/build_settings:ubsan_build": [
             "--append",
             "'" + cmdline + " dcfs_sanitizer=ubsan'",
         ],
-        "//test/qemu:msan_build": [
+        "//tools/build_settings:msan_build": [
             "--append",
             "'" + cmdline + " dcfs_sanitizer=msan'",
         ],
@@ -372,13 +372,13 @@ def uml_runner_args(
     ] + select({
         # Host side: the runner's own arguments: the rows differ by build and
         # the host's select() names it. The most specific condition wins.
-        "//test/qemu:coverage_asan_build": ["coverage-asan"],
-        "//test/qemu:coverage_ubsan_build": ["coverage-ubsan"],
-        "//test/qemu:asan_build": ["asan"],
-        "//test/qemu:ubsan_build": ["ubsan"],
-        "//test/qemu:msan_build": ["msan"],
+        "//tools/build_settings:coverage_asan_build": ["coverage-asan"],
+        "//tools/build_settings:coverage_ubsan_build": ["coverage-ubsan"],
+        "//tools/build_settings:asan_build": ["asan"],
+        "//tools/build_settings:ubsan_build": ["ubsan"],
+        "//tools/build_settings:msan_build": ["msan"],
         COVERAGE_BUILD: ["coverage"],
-        "//test/qemu:plain_build": ["plain"],
+        "//tools/build_settings:plain_build": ["plain"],
         # Any other configuration has no rows: the run fails, naming it.
         "//conditions:default": ["unlisted"],
     }) if expect else []

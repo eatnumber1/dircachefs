@@ -1706,7 +1706,7 @@ def sanitized_transition_problems(bzl_text, bazelrc_text):
     problems = []
     for config in ("asan", "ubsan"):
         reproduced = ("--strip=never",
-                      "--//test/qemu:sanitizer=%s" % config)
+                      "--//tools/build_settings:sanitizer=%s" % config)
         prefix = "build:%s " % config
         for line in bazelrc_text.splitlines():
             if not line.startswith(prefix):
@@ -1877,7 +1877,7 @@ def unsanitized_transition_problems(bzl_text, bazelrc_text):
                     "%s" % line.strip())
             continue
         if (flag.startswith(("--copt ", "--linkopt ", "--custom_malloc=")) or
-                flag in ("--strip=never", "--//test/qemu:sanitizer=msan")):
+                flag in ("--strip=never", "--//tools/build_settings:sanitizer=msan")):
             continue
         problems.append(
             "msan: unsanitized.bzl does not reproduce this line (add it to "

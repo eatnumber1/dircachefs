@@ -2182,8 +2182,8 @@ systemd test has no budget of its own to show it).
 bazel test --config=asan //dcfs:sqlite_test //dcfs:metadata_cache_test //dcfs:backing_test
 ```
 
-works the same way: `test/qemu:asan_build`/`test/qemu:ubsan_build`
-(`config_setting`s matched on `--//test/qemu:sanitizer=asan`/`ubsan`, set
+works the same way: `tools/build_settings:asan_build`/`tools/build_settings:ubsan_build`
+(`config_setting`s matched on `--//tools/build_settings:sanitizer=asan`/`ubsan`, set
 by `.bazelrc`'s `build:asan`/`build:ubsan`) tell `qemu_cc_test` to skip the
 `fully_static_link` feature, and `mkinitramfs.sh` to copy the dynamically
 linked test binary's shared-library closure (and ELF interpreter) into the

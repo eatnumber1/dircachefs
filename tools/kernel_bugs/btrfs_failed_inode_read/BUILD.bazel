@@ -21,9 +21,9 @@ cc_binary(
     testonly = True,
     srcs = ["handle_helper.c"],
     features = select({
-        "//test/qemu:asan_build": [],
-        "//test/qemu:ubsan_build": [],
-        "//test/qemu:msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
