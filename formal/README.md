@@ -48,6 +48,10 @@ serves as stubs: every reply carries the current ones, from a descriptor
 pinned on the subvolume's root until dcfs stops: see
 [The pinned subvolume roots model](#the-pinned-subvolume-roots-model).
 
+`gone_rows.tla` covers the rows of objects that are gone, each of which goes
+in the end, and of live ones that the backing cannot read, none of which
+goes: see [The gone rows model](#the-gone-rows-model).
+
 `nfs_removal.tla` covers the removal and the replacement of a file on an
 NFS backing, where the kernel's client changes the directory a second time
 with no request of dcfs's: see
@@ -91,8 +95,9 @@ Contents:
 25. [The instance model](#the-instance-model)
 26. [The pinned subvolume roots model](#the-pinned-subvolume-roots-model)
 27. [The NFS removal model](#the-nfs-removal-model)
-28. [The kernel cache model](#the-kernel-cache-model)
-29. [The flight-recorder model](README-flight-recorder.md)
+28. [The gone rows model](#the-gone-rows-model)
+29. [The kernel cache model](#the-kernel-cache-model)
+30. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -4496,7 +4501,6 @@ tier, a few seconds each).
 | `known_bugs/ident_net_unproven_kept` | row F1628: a cache with nothing to try is served, its rows left to the recovery's probes by handle | `HandlesResolveToTheirObject` | look a up; the client takes its handle; dcfs crashes; the same swap; start: the rows stay, and the client's handle reaches o4 |
 | `known_bugs/ident_net_forget_on_error` | step 14.10: a row forgotten on any error during a server outage, not only on a confirmed `ESTALE` | `ServedWhileLive` | look a up; the client takes its handle; the server goes down; a request on row 1 fails and the row goes; the server comes back: the client's handle of the live o1 is `ESTALE` |
 | `known_bugs/ident_nameless_estale` | row F1628: an `ESTALE` believed for an object with no cached name, as nobody can be asked (the code since step 11.3b) | `ServedWhileLive` | look a up; the client takes its handle; the server goes out answering `ESTALE`; a request on row 1, its name not cached, forgets the row; the server comes back: the client's handle of the live o1 is `ESTALE` |
-| `limitations/ident_recovered_nameless` | row F1628: the start after a crash probes a live object that the backing cannot read just then, and whose cached name the recovery dropped (every object the crashed run removed looks the same) | `ServedWhileLive` | look a up; the client takes its handle; a mutation marks row 1; crash; the server goes out answering `ESTALE`; the start forgets the row; the server comes back: the client's handle of the live o1 is `ESTALE` |
 | `known_bugs/ident_net_unconfirmed_estale` | step 14.10's review: a row forgotten on an `ESTALE` the parent check did not confirm (the code before row F1628, at depth two: a parent's `ESTALE` taken as "gone", while on NFS a parent opens from the client's inode cache and its statx gets the transient `ESTALE`) | `ServedWhileLive` | look a up; the client takes its handle; the server goes out answering `ESTALE`; a request on row 1 forgets the row; the server comes back: the client's handle of the live o1 is `ESTALE` |
 | `limitations/ident_net_same_identity` | the backing swapped between runs for a copy of itself (a replica, a disk image): the same root, handles and change times (`Unassume`'s `"copied_change_time"`; the guarantee of no replacement by another copy) | `HandlesResolveToTheirObject` | as `ident_net_root_alone_proves`, with the start's proof passing |
 | `limitations/ident_net_swap_while_running` | step 14.10: the swap while dcfs runs (the guarantee of no replacement) | `HeldResolvesToItsObject` | look a up; the backing is swapped: the nodeid the kernel holds for o1 decodes to o4 |
@@ -6028,6 +6032,108 @@ out.
 | `path_user` | `UsedFileExists` | an `O_PATH` descriptor, an unlink |
 | `overtaken_replace` | `ReplaceAtomic` | an open, its close, a replacement before the `RELEASE` |
 | `overtaken_rmdir` | `RmdirHonest` | an open, an unlink, the close, an rmdir before the `RELEASE` |
+
+## The gone rows model
+
+`gone_rows.tla` (row F3078) covers the rows whose objects are gone and which
+no phase 3 deleted: its delete was refused, it could not read the object, or
+a crash or power loss came first. Such a row's handle says `ESTALE`, and so
+may a live object's that the backing cannot read, so `ESTALE` alone decides
+nothing (`docs/design.md`, "Matching a row to a backing object"). Three rules
+find the gone ones:
+
+1. **A removal records what it knows.** The recorded link count is never
+   below the object's: a `LINK` raises it in phase 1. A removal whose phase 3
+   cannot read the object takes one off it, and at 0 the row goes. A refused
+   delete is tried again at the next removal and at the stop.
+2. **A recovering start asks the names.** The phase 1 of a removal of an
+   object's only link says so in the row (`sole`, in phase 1's own commit,
+   so before the syscall): whatever became of it, the object has no link but
+   at a name the cache can still ask about. A `LINK`'s phase 1 takes it back
+   (but says it of an unnamed `O_TMPFILE` file, whose first link is its only
+   one), and so does whatever finds a name of the object again. The start's
+   probe notes the dirty rows that say `ESTALE`; once the re-read is done, a
+   noted row with `sole` goes if no such name holds the object. Those names
+   are the unknown ones of complete listings, which the re-read looked up,
+   and the names in directories that are not complete and hold an unknown name
+   or may have been forgotten (`directories.epoch` above 0): each such
+   directory is read once.
+   - A power loss may give a removed directory back, with the object in it,
+     and the cache has no row of it. So a directory that a recovering start
+     first finds, or that is found while a row is kept, counts as forgotten;
+     and one seen in a directory that is asked, with no row, may hold any.
+   - One failed read, one such directory, or one that says `ESTALE` and is not
+     gone itself keeps every one of the rows (`kept`), dirty or not, for the
+     next start that recovers.
+3. **A tree known whole decides the rest.** At a start that recovers, with
+   every named directory's listing complete and no unknown name in one, a
+   row no name holds is a gone object's, whatever its link count. A directory
+   of `dcfs.mountpoints` is never listed (`Covered`), and a file may have
+   another link in it: with one, only directories' rows go so.
+
+The model has a file f with up to three links, or not yet made, and a
+directory g. It starts from every tree of them (`AllTrees`, but for A and B
+changed for each other), with nothing cached: a hole hid behind two chosen
+trees, from which three mutations could not reach it. A power loss
+leaves the backing in any state since the last sync point, and the database
+in any since its last durable commit. Opens, the kernel's references and the
+rows a dead mount may reach are the lifetime model's and `dcfs_steps.tla`'s:
+rules 2 and 3 leave those rows alone, which this model leaves out.
+
+| Action | The code |
+|---|---|
+| `List(d)` | a listing, or the resolve of its unknown names |
+| `ListRaced(d)` | a listing that a mutation of the directory overlapped: rows and no names (`RecordChild`) |
+| `Tmpfile` | an `O_TMPFILE` file: a row with no name and no link |
+| `Link`, `Remove`, `Move`, `Touch` | a mutation's phase 1 and its syscall, which may not happen |
+| `Phase3` | the object read, or not, or the transaction failed; the delete refused, or not |
+| `Sync` | a sync point |
+| `Stop`, `Crash`, `PowerLoss` | the ends of a run |
+| `StartTrusting`, `StartRecovering` | `StartRun`, and the probe, which notes |
+| `Reread` | `RereadRecovered`, any read of which may fail |
+| `Decide` | rules 2 and 3 |
+
+| Property | Says |
+|---|---|
+| `NoLiveRowGoes` | no row goes while its object has a name, but for one whose removal dcfs did and a power loss undid |
+| `CountIsABound` | the recorded link count of an object with a known name is never below its links |
+| `UndecidedHaveNoName` | where rule 2 decides, no row with `sole` has a name in the cache, so it need not look |
+| `KnownIsTrue` | what the cache knows of a name is so |
+| `GoneRowsGo` | (liveness) a row whose object is gone goes in the end, whatever left it, if starts keep coming that recover, read all they ask for, and find every directory listed |
+| `KeptRowsGo` | (liveness) a gone row with `sole` that a start came to decide, or kept, goes in the end, dirty or not and whatever of the tree is listed, if starts keep coming that recover, can probe it and can ask every name |
+| `RemovedRowsGo` | (liveness, no crash) the row of an object whose only link a removal took goes at the latest at the next stop, whatever of the tree is known |
+
+**What stays**: a gone row without `sole` (a file whose last removals' records
+a power loss undid, or whose other link's name was never cached), while some
+directory of the tree is not listed or a directory of `dcfs.mountpoints` is
+there; and every kept row, while a directory the start must ask cannot be read
+or holds a directory the cache does not know.
+
+| Configuration | Test (tier) | Checks | States |
+|---|---|---|---|
+| `MC_gone_rows.cfg` | `gone_rows_test` (default) | three mutations, crashes and power losses, from every tree without g; every invariant | 508,754 |
+| `MC_gone_rows_file_by_dir.cfg` | `gone_rows_file_by_dir_test` (default) | the same, from every tree with g empty | 12,122,859 |
+| `MC_gone_rows_file_in_dir.cfg` | `gone_rows_file_in_dir_test` (default) | the same, from every tree with f in g | 18,197,659 |
+| `MC_gone_rows_covered.cfg` | `gone_rows_covered_test` (default) | two mutations, B a name of `dcfs.mountpoints` with a link of f, from every such tree | 26,863 |
+| `MC_gone_rows_liveness.cfg` | `gone_rows_liveness_test` (default) | two mutations, no power loss, from every tree; every invariant, `GoneRowsGo` and `KeptRowsGo` | 127,405 |
+| `MC_gone_rows_orderly.cfg` | `gone_rows_orderly_test` (default) | three mutations, no crash, from every tree; `RemovedRowsGo` | 57,479 |
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/gone_rows_count_for_sole` | a noted row goes on a recorded count of 1, whether or not its link was at a name the cache knew (`BugCountForSole`) | `NoLiveRowGoes` | f's row is there, and no name of it (a listing that a mutation overlapped); a mutation by its nodeid; crash; the backing cannot read f; no name asked holds it, and its row goes, though a name does |
+| `known_bugs/gone_rows_covered_ignored` | rule 3 drops a file's row too where a directory of `dcfs.mountpoints` is never listed (`BugCoveredIgnored`) | `NoLiveRowGoes` | f has links in A and in B, which is covered; the one in A is removed; crash; A is listed, no name holds f, and its row goes, though B names it |
+| `known_bugs/gone_rows_failed_reads_ignored` | the start decides though a read of it failed (`BugFailedReadsIgnored`) | `NoLiveRowGoes` | an unlink of f fails, and its name stays unknown; a later mutation of f; crash; the backing cannot read f, and the re-read of its name fails: f's row goes |
+| `known_bugs/gone_rows_forgotten_dirs_unread` | the start asks only the names marked unknown, not the directories whose listing a recovery forgot (`BugForgottenDirsUnread`) | `NoLiveRowGoes` | an unlink of f fails; crash; the start forgets A's listing, and its re-read fails; the backing cannot read f, no name is unknown, and f's row goes, though A names it |
+| `known_bugs/gone_rows_found_dir_not_asked` | a directory that a recovering start first finds is taken for one whose names the cache never knew (`BugFoundDirNotAsked`) | `NoLiveRowGoes` | f is moved out of g; its unlink begins and fails; g is removed; a power loss gives g back, with f in it; the start lists B again and finds g, which has no row; the backing cannot read f, g is not asked, and f's row goes |
+| `known_bugs/gone_rows_kept_once` | a row that a start could not decide is decided by a later one only if it is still dirty (`BugKeptOnce`) | `KeptRowsGo` | f's only link is removed; crash; the start cannot read all it asks for and keeps f's row; a sync point clears its dirty row: no later start looks at it again |
+| `known_bugs/gone_rows_link_not_counted` | a `LINK`'s phase 1 leaves the recorded link count as it was (`BugLinkNotCounted`) | `NoLiveRowGoes` | f, an `O_TMPFILE` file, is linked at a; crash before phase 3; its count still says 0, and the start's sweep takes its row, though a names it (or: a second link not recorded, and the first one's removal counted off) |
+| `known_bugs/gone_rows_no_count_off` | a removal that cannot read the object records nothing of its link count (the code before row F3078) (`BugNoCountOff`) | `RemovedRowsGo` | f's only link is removed and phase 3 cannot read it (`EMFILE`); a sync point clears its dirty row; no stop or start finds the row |
+| `known_bugs/gone_rows_no_retry` | a refused delete is not tried again (the code before row F3078) (`BugNoRetry`) | `RemovedRowsGo` | f's last link is removed and the database refuses the delete; a sync point clears its dirty row; no stop or start finds the row |
+| `known_bugs/gone_rows_no_whole` | no rule for a tree known whole (the code before row F3078) (`BugNoWhole`) | `GoneRowsGo` | f, an `O_TMPFILE` file, is gone, and its row is left with no dirty row (a `LINK` of it failed, its count is 1, and the stop's delete was refused): every directory is listed, and the row stays for ever |
+| `known_bugs/gone_rows_unprobed_lost` | a row whose probe failed is taken for one whose object was reached: nothing says any more that a removal took its only link (`BugUnprobedLost`) | `KeptRowsGo` | f's only link is removed; crash; the start's probe of f's row fails (`EMFILE`), and the start goes on; while B is not listed, no later start can decide the row |
+| `known_bugs/gone_rows_unread_dir_ignored` | rule 2 decides past a directory that says `ESTALE` and is not known to be gone (`BugUnreadDirIgnored`) | `NoLiveRowGoes` | an unlink of f in g fails; crash; the backing can read neither: g has its name in B, f is found nowhere, and its row goes, though g names it |
+| `known_bugs/gone_rows_unrowed_dir_ignored` | rule 2 decides past a directory that it sees and that the cache has no row of (`BugUnrowedDirIgnored`) | `NoLiveRowGoes` | as `gone_rows_found_dir_not_asked`, but B's re-read fails: B is asked, and g seen in it, with no row; f's row goes, though g names it |
+| `known_bugs/gone_rows_whole_unknown` | the rule for a tree known whole does not ask whether a name is unknown (`BugWholeUnknown`) | `NoLiveRowGoes` | A and B are listed, each naming f; its link in A is removed; crash; the re-read of its name in B fails: no name holds f, and its row goes, though B names it |
 
 ## The kernel cache model
 

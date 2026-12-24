@@ -251,10 +251,7 @@ CONSTANTS
                        \* a copy of the filesystem, a replica),
                        \* "relink_record_fails" (a LINK's record may fail
                        \* after its linkat: RelinkUnrecorded; no other
-                       \* record of the model fails),
-                       \* "recovered_nameless_unreadable" (at the start after
-                       \* a crash the backing answers ESTALE for a live
-                       \* object whose cached name the recovery dropped)
+                       \* record of the model fails)
     BugRowIdFromMax,   \* a row's id is MAX(id) + 1, not AUTOINCREMENT
     BugNoSourceCheck,  \* the start does not compare the backing's identity
     BugForgetOnError,  \* a row goes on any error from the backing, not only
@@ -975,15 +972,12 @@ Confirmed(r, named) ==
     /\ Resolve(r) = Estale
     /\ IF named THEN Answering \/ BugUnconfirmedEstale
        ELSE "nameless_estale_believed" \in SubvolBugs
-\* The start's probe of a recovered row, whose names the recovery made unknown
-\* or dropped (ForgetRecoveredIfGone): one that no unknown name holds goes, as
-\* that is how every object looks that the crashed run removed. For a live
-\* object that the backing cannot read just then that is wrong, and costs it
-\* its nodeid ("recovered_nameless_unreadable";
-\* limitations/ident_recovered_nameless).
-ProbedGone(r) ==
-    /\ Resolve(r) = Estale
-    /\ Answering \/ "recovered_nameless_unreadable" \in Unassume
+\* The start's decision of a recovered row whose handle says ESTALE, its names
+\* made unknown or dropped (ForgetGoneRows): it goes only if a removal took
+\* the object's only link and no name the cache lost holds it, each asked, so
+\* never while the backing does not answer (gone_rows.tla, NotedGone and
+\* NoLiveRowGoes, which has the names).
+ProbedGone(r) == Resolve(r) = Estale /\ Answering
 
 \* A request on nodeid r that reaches the backing filesystem (a refresh, an
 \* open, ParentOf) and resolves to a confirmed ESTALE: the row goes

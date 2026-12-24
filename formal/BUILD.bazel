@@ -2906,6 +2906,95 @@ LIFETIME_KNOWN_BUGS = {
     for bug, violation in LIFETIME_KNOWN_BUGS.items()
 ]
 
+# The gone rows model (gone_rows.tla; README.md, "The gone rows model"; row
+# F3078): a row whose object is gone goes in the end, and no live object's
+# row goes on missing knowledge.
+tlc_test(
+    name = "gone_rows_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_gone_rows.cfg",
+    spec = "gone_rows.tla",
+)
+
+tlc_test(
+    name = "gone_rows_file_by_dir_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",  # 323 s on a runner
+    config = "MC_gone_rows_file_by_dir.cfg",
+    spec = "gone_rows.tla",
+)
+
+tlc_test(
+    name = "gone_rows_file_in_dir_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",  # 489 s on a runner
+    config = "MC_gone_rows_file_in_dir.cfg",
+    spec = "gone_rows.tla",
+)
+
+tlc_test(
+    name = "gone_rows_covered_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_gone_rows_covered.cfg",
+    spec = "gone_rows.tla",
+)
+
+tlc_test(
+    name = "gone_rows_liveness_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_gone_rows_liveness.cfg",
+    spec = "gone_rows.tla",
+)
+
+tlc_test(
+    name = "gone_rows_orderly_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_gone_rows_orderly.cfg",
+    spec = "gone_rows.tla",
+)
+
+# Its known bugs: each rule, and each condition of a rule, left out.
+GONE_ROWS_KNOWN_BUGS = {
+    "gone_rows_count_for_sole": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_covered_ignored": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_forgotten_dirs_unread": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_failed_reads_ignored": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_found_dir_not_asked": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_kept_once": "Temporal properties were violated",
+    "gone_rows_link_not_counted": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_no_count_off": "Temporal properties were violated",
+    "gone_rows_no_retry": "Temporal properties were violated",
+    "gone_rows_no_whole": "Temporal properties were violated",
+    "gone_rows_unprobed_lost": "Temporal properties were violated",
+    "gone_rows_unread_dir_ignored": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_unrowed_dir_ignored": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_whole_unknown": "Invariant NoLiveRowGoes is violated",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        resources = tlc_class("known_bug_%s_test" % bug),
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = violation,
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = ["gone_rows.tla"],
+    )
+    for bug, violation in GONE_ROWS_KNOWN_BUGS.items()
+]
+
 # The pinned subvolume roots model (subvol_pins.tla; README.md, "The pinned
 # subvolume roots model"; the clone-of-SOURCE plan's slice S5d): a stub's
 # replies carry its root's current attributes, from a pin kept until dcfs
@@ -3337,7 +3426,6 @@ IDENT_LIMITATIONS = {
     "ident_wipe": "Invariant ServedWhileLive is violated",
     "ident_power_loss": "Invariant ServedWhileLive is violated",
     # Row F1632: a crash after a LINK whose record failed.
-    "ident_recovered_nameless": "Invariant ServedWhileLive is violated",
     "ident_relink_crash": "Invariant ServedWhileLive is violated",
     "ident_no_generations": "Invariant ReuseDetected is violated",
     "ident_target_out_of_band": "Invariant NoBadInode is violated",

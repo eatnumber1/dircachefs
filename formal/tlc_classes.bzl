@@ -160,6 +160,20 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_fset_while_writing_records_current_test": "small",  # not yet measured
     "known_bug_file_setattr_end_skipped_test": "small",  # 24
     "known_bug_fsync_skips_durable_point_test": "small",  # 456
+    "known_bug_gone_rows_count_for_sole_test": "small",
+    "known_bug_gone_rows_covered_ignored_test": "small",
+    "known_bug_gone_rows_forgotten_dirs_unread_test": "small",
+    "known_bug_gone_rows_failed_reads_ignored_test": "small",
+    "known_bug_gone_rows_found_dir_not_asked_test": "small",
+    "known_bug_gone_rows_kept_once_test": "small",
+    "known_bug_gone_rows_link_not_counted_test": "small",
+    "known_bug_gone_rows_no_count_off_test": "small",
+    "known_bug_gone_rows_no_retry_test": "small",
+    "known_bug_gone_rows_no_whole_test": "small",
+    "known_bug_gone_rows_unprobed_lost_test": "small",
+    "known_bug_gone_rows_unread_dir_ignored_test": "small",
+    "known_bug_gone_rows_unrowed_dir_ignored_test": "small",
+    "known_bug_gone_rows_whole_unknown_test": "small",
     "known_bug_ident_btime_overwrite_test": "small",  # 37
     "known_bug_ident_btime_unmasked_kept_test": "small",  # 49
     "known_bug_ident_btime_unmasked_match_test": "small",  # 8
@@ -308,7 +322,6 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_ident_target_out_of_band_test": "small",  # 236
     "limitation_ident_target_uncached_nodeid_test": "small",  # 437
     "limitation_ident_wipe_test": "small",  # 1,057
-    "limitation_ident_recovered_nameless_test": "small",  # 2,961
     "limitation_ident_relink_crash_test": "small",  # 1,337
     "limitation_idle_journal_abort_test": "small",  # 137
     "limitation_litmus_create_ext4_test": "small",  # 1,801
