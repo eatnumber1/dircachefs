@@ -84,15 +84,11 @@ absl::StatusOr<DeviceId> GetDeviceId(const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(f_type, GetFsType(fd));
 
   DeviceId id;
-  switch (DeviceIdentityFor(f_type)) {
-    case DeviceIdentity::kBtrfsFsInfo: {
-      ASSIGN_OR_RETURN(BtrfsIdentity btrfs, GetBtrfsIdentity(fd));
-      id.uuid = btrfs.fsid;
-      id.subvol_id = btrfs.tree_id;
-      return id;
-    }
-    case DeviceIdentity::kFsUuid:
-      break;
+  if (DeviceIdentityFor(f_type) == DeviceIdentity::kBtrfsFsInfo) {
+    ASSIGN_OR_RETURN(BtrfsIdentity btrfs, GetBtrfsIdentity(fd));
+    id.uuid = btrfs.fsid;
+    id.subvol_id = btrfs.tree_id;
+    return id;
   }
 
   struct fsuuid2 fsuuid{};
