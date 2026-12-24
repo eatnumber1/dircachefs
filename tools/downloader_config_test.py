@@ -111,7 +111,7 @@ class BazelServerMemoryTest(unittest.TestCase):
         self.assertGreater(int(found[0][len(prefix) :]), 0)
 
     def test_an_idle_server_exits(self):
-        self.assertIn("startup --max_idle_secs=900", read_lines(BAZELRC))
+        self.assertIn("startup --max_idle_secs=2700", read_lines(BAZELRC))
 
 
 if __name__ == "__main__":

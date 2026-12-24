@@ -22,7 +22,12 @@ startup --host_jvm_args=-Djava.net.preferIPv4Stack=true
 # The periodic G1 collection returns a freed idle heap to the OS.
 startup --host_jvm_args=-Xmx2g
 startup --host_jvm_args=-XX:G1PeriodicGCInterval=60000
-startup --max_idle_secs=900
+# 45 minutes, not 15: in the 24 hours to 2026-12-24 09:00, 109 servers were
+# started again after idling out, 49 of them within 30 minutes of the last
+# one's end, each 4 CPU minutes or more of analysis on 8 cores that were the
+# bottleneck; the heap's bound above keeps the price at 1 to 3 GB a server,
+# with 24 GB available.
+startup --max_idle_secs=2700
 
 # Rewrite the download host that no longer resolves
 # (tools/bazel_downloader.cfg). 2026-10-21: libpfm (google_benchmark's
