@@ -4131,6 +4131,41 @@ TEST_F(DirCacheFSTest, CreateWhoseObjectIsGoneRepliesEnoent) {
       << "the model's CreateProbe found nothing";
 }
 
+// What each lookup's probe found, as ResolveProbed reports it to the trace
+// model (formal/Trace.tla's ResolveProbe).
+class ProbesSeen : public ProtocolEvents {
+ public:
+  void ResolveProbed(Context & /*ctx*/, Ino /*parent*/, std::string_view name,
+                     const NameProbe &probe) override {
+    probes.emplace_back(std::string(name), probe.kind);
+  }
+  std::vector<std::pair<std::string, NameProbe::Kind>> probes;
+};
+
+// A lookup's probe reports the name present, absent (ENOENT) or refused (a
+// subvolume boundary), each as what it found.
+TEST_F(DirCacheFSTest, ALookupReportsWhatItsProbeFound) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  FakeSubvolume("mp");
+  // A complete listing, whose unknown names are resolved one by one.
+  ASSERT_THAT(List(kRootInode, false), IsOk());
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode,
+                          std::vector<std::string>{"f", "missing", "mp"}),
+              IsOk());
+  ProbesSeen seen;
+  observers_->Add(&seen);
+  EXPECT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  EXPECT_EQ(Lookup(kRootInode, "missing").first.error, 0);
+  EXPECT_EQ(Lookup(kRootInode, "mp").first.error, 0);
+  observers_->Remove(&seen);
+  EXPECT_THAT(seen.probes,
+              ElementsAre(::testing::Pair("f", NameProbe::Kind::kPresent),
+                          ::testing::Pair("missing", NameProbe::Kind::kAbsent),
+                          ::testing::Pair("mp", NameProbe::Kind::kRefused)));
+}
+
 // Takes away the row of the object at `path` once a create's phase 3 has
 // recorded it, so that the reply's read of the row (EntryAfterPhase2)
 // fails: ESTALE, as a row that is gone reads (RequireAttr).
@@ -6122,6 +6157,39 @@ TEST_F(AtimeTest, AnOpenJoiningAHoldWithNoRowWritesIt) {
   EXPECT_EQ(Release(f, ro_fh).error, 0);
 }
 
+// The same for a hold only readers keep: the row written is a read hold's,
+// not a written file's (no writer of this run left it), and while its insert
+// is refused the open fails with that error and does not join.
+TEST_F(AtimeTest, AnOpenJoiningAReadersHoldWithNoRowWritesItAsAReadHold) {
+  MakeOldFile();
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [ro, ro_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("DELETE FROM held_inodes WHERE inode = ", f)),
+      IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  auto [refused, refused_fh] = Open(f, O_RDONLY);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  EXPECT_NE(refused.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              Contains(HasSubstr(absl::StrCat(
+                  "held-row: inode ", f,
+                  " is held for reading but has no held_inodes row"))));
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 0));
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  auto [joined, joined_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(joined.error, 0);
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(false)));
+  EXPECT_EQ(Release(f, joined_fh).error, 0);
+  EXPECT_EQ(Release(f, ro_fh).error, 0);
+}
+
 // A writable open joining such a hold writes the row in its phase 1, its one
 // transaction.
 TEST_F(AtimeTest, AWritableOpenJoiningAHoldWithNoRowWritesItOnce) {
@@ -6684,8 +6752,10 @@ TEST_F(AtimeTest, ALastForgetWhoseDeleteOfAnUnlinkedRowFailsKeepsTheHold) {
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_delete BEFORE DELETE ON "
                        "inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
               IsOk());
+  WarningCapture log;
   Forget(f, 1);
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_delete"), IsOk());
+  EXPECT_THAT(log.errors, Contains(HasSubstr("FORGET reconciliation")));
   EXPECT_TRUE(fs_->bookkeeping().IsWritten(f));
   EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
@@ -20420,8 +20490,10 @@ TEST_F(DirCacheFSTest, InterruptedPopulationRecordsNothing) {
   interrupts.at = 5;
   std::shared_ptr<int> probes = CountProbes();
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  EXPECT_GT(*probes, 0);
-  EXPECT_LT(*probes, kNames);
+  // The interruption point of the second batch is seen after the first
+  // batch's probes, which are kProbesPerInterruptionPoint (not the one
+  // before it, nor a probe later).
+  EXPECT_EQ(*probes, static_cast<int>(kProbesPerInterruptionPoint));
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_EQ(Cached(d, "f0").first, LookupResult::Kind::kUnknown);
   EXPECT_TRUE(ctx_.fills.inflight.empty());
@@ -25632,6 +25704,22 @@ TEST_F(DeadConnectionTest, TheLastForgetOfAKeptWrittenFileLeavesAnOpensRow) {
   EXPECT_FALSE(attr.valid);
 }
 
+// A kept file's last release marks its row's access time (the guard's advance
+// aside, which the dead connection's late close needs: formal/dcfs_atime.tla,
+// HeldFillMark's LastHold): the dirty row stands for the reads the hold
+// allowed, which a sync point must not clear before the late close.
+TEST_F(DeadConnectionTest, AKeptFilesLastReleaseMarksItsAccessTimeRow) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ASSERT_TRUE(ctx_.dead_held.contains(f));
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_FALSE(ctx_.dirty.atime);
+  OpenAndRelease(f, O_RDONLY);
+  EXPECT_TRUE(ctx_.dirty.atime);
+  EXPECT_THAT(Dirty(), Contains(f));
+}
+
 // ... nor its xattrs at its last release (ReleaseRecordsXattrsTest), not
 // even an absent capability: no fill records while the dead connection's
 // writers may write it (CanFillXattrs; formal/dcfs_atime.tla, ReleaseCap's
@@ -26049,6 +26137,21 @@ TEST_F(ReleaseReadsNoXattrsTest, AWritersOfAFileWithNoLinkLeft) {
   InodeId f = OpenWriter(rw_fh);
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
   ExpectReleaseReadsNoXattrs(f, rw_fh);
+}
+
+// The last link went behind dcfs's back since the open (the statx says nlink
+// 0), which dcfs has no record of (no removed object): nothing reaches the
+// file any more, and nothing of it is read.
+TEST_F(ReleaseReadsNoXattrsTest, AReadersOfAFileWhoseLastLinkWentBehindDcfs) {
+  uint64_t rw_fh = 0;
+  InodeId f = OpenWriter(rw_fh);
+  auto [ro, ro_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  ASSERT_EQ(Release(f, rw_fh).error, 0);
+  // The set unknown, so that a release with a link left would read it.
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ExpectReleaseReadsNoXattrs(f, ro_fh);
 }
 
 TEST_F(ReleaseReadsNoXattrsTest, AWritersWhoseRowIsGone) {
