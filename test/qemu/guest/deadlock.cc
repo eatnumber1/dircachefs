@@ -510,15 +510,19 @@ Decision Decide(const Snapshot &snapshot, const std::vector<int64_t> &harness) {
     if (IsExcluded(task, harness)) continue;
     if (std::optional<std::string> why =
             WaiterDoubt(snapshot, task, *init, harness, &decision)) {
-      return Doubt(*why);
+      decision = Doubt(*why);
+      return decision;
     }
   }
-  if (decision.waiters.empty()) return Doubt("the test has no task");
+  if (decision.waiters.empty()) {
+    decision = Doubt("the test has no task");
+    return decision;
+  }
   bool fuse_unread = false;
   if (std::optional<std::string> why = InFlightDoubt(snapshot, &fuse_unread)) {
-    Decision doubt = Doubt(*why);
-    doubt.fuse_unread = fuse_unread;
-    return doubt;
+    decision = Doubt(*why);
+    decision.fuse_unread = fuse_unread;
+    return decision;
   }
   decision.deadlocked = true;
   return decision;
@@ -693,15 +697,20 @@ std::optional<bool> TcpBusy(std::string_view text) {
 }
 
 std::optional<bool> SocketsBusy(std::string_view proc) {
-  std::optional<bool> v4 =
+  std::optional<bool> busy =
       TcpBusy(ReadFileText(absl::StrCat(proc, "/net/tcp")));
-  if (!v4.has_value()) return std::nullopt;
+  if (!busy.has_value()) return busy;
   std::string v6_text = ReadFileText(absl::StrCat(proc, "/net/tcp6"));
-  if (v6_text.empty()) return v4;  // a kernel without IPv6 has no such file
-  std::optional<bool> v6 = TcpBusy(v6_text);
-  if (!v6.has_value()) return std::nullopt;
-  bool busy = v4.value() || v6.value();
-  return std::make_optional(busy);
+  // A kernel without IPv6 has no such file.
+  if (!v6_text.empty()) {
+    std::optional<bool> v6 = TcpBusy(v6_text);
+    if (v6.has_value()) {
+      busy = *busy || *v6;
+    } else {
+      busy.reset();
+    }
+  }
+  return busy;
 }
 
 std::optional<std::vector<std::string>> TimerFunctions(std::string_view proc) {

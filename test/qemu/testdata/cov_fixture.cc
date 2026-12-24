@@ -3,8 +3,10 @@
 // Covered() with hits and Uncovered() with none.
 #include <cstdio>
 
+extern "C" int Covered(int x);
 extern "C" int Covered(int x) { return x + 1; }
 
+extern "C" int Uncovered(int x);
 extern "C" int Uncovered(int x) { return x - 1; }
 
 int main() {

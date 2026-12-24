@@ -1192,7 +1192,7 @@ TEST(SetidFactsTest, AChangeClearsSetidBitsByTheCallersCapFsetid) {
       {"copy", Change::kCopyFileRange}};
   for (const Caller &caller : callers) {
     for (auto [name, change] : changes) {
-      for (mode_t mode : {06666, 06676}) {
+      for (mode_t mode : {mode_t{06666}, mode_t{06676}}) {
         std::string path =
             Path(Native(),
                  absl::StrFormat("setid-%s-%s-%o", caller.name, name, mode));
@@ -1323,7 +1323,7 @@ TEST(SetidFactsTest, ARootChownOfNothingClearsSetuidAndSetgidByTheGroupRule) {
 // outside its group, fails with EPERM and changes nothing: the setid removal
 // is a mode change, which only the owner may make.
 TEST(SetidFactsTest, ANonOwnersChownOfNothingOfASetidFileFails) {
-  for (mode_t mode : {04666, 02666}) {
+  for (mode_t mode : {mode_t{04666}, mode_t{02666}}) {
     std::string path = Path(Native(), absl::StrFormat("chown-bob-%o", mode));
     ASSERT_THAT(MakeFile(path, 0, 2000, mode), IsOk());
     EXPECT_EQ(ResultAs(
@@ -2507,6 +2507,15 @@ struct RecordingGrants {
   gid_t file_gid = 0;
 };
 
+// clang's -Wthread-safety-negative reads `!mutex_` in an annotation through
+// an operator! that answers the mutex itself, which absl::Mutex lacks (clang's
+// thread safety analysis documentation, "Negative capabilities").
+[[maybe_unused]] const absl::Mutex &operator!(const absl::Mutex &mutex) {
+  // The analysis wants the mutex itself back, not a copy.
+  // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
+  return mutex;
+}
+
 // A FUSE server, on a thread of its own, of a root directory holding one
 // regular file, both root's. It records each READ, WRITE and FSYNC with the
 // flags the kernel sent (Take), and each xattr request, SETATTR, MKNOD and
@@ -2556,14 +2565,14 @@ class RecordingFuseServer {
   }
 
   // The records made since the last call, in order.
-  std::vector<std::string> Take() {
+  std::vector<std::string> Take() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     return std::exchange(records_, {});
   }
 
   // From now on the served file carries FileCapability() as its
   // security.capability, until a REMOVEXATTR of it.
-  void GiveCapability() {
+  void GiveCapability() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     capability_ = true;
   }
@@ -2575,7 +2584,8 @@ class RecordingFuseServer {
   // its own, a GETXATTR of security.capability before a write or a chown
   // (security/commoncap.c:cap_inode_need_killpriv), which a test filters out
   // with `part`.
-  std::vector<std::string> TakeChecked(std::string_view part) {
+  std::vector<std::string> TakeChecked(std::string_view part)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     std::vector<std::string> taken;
     for (std::string &record : std::exchange(checked_, {})) {
@@ -2587,7 +2597,7 @@ class RecordingFuseServer {
   // The LOOKUPs ("LOOKUP f") and GETATTRs ("GETATTR 1", of a node id) made
   // since the last call, in order: what a walk or a stat asked. Not a
   // failure when left untaken: every test's walks make some.
-  std::vector<std::string> TakeWalks() {
+  std::vector<std::string> TakeWalks() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     return std::exchange(walks_, {});
   }
@@ -2600,23 +2610,24 @@ class RecordingFuseServer {
         grants_(grants),
         serving_([this] { Serve(); }) {}
 
-  void Record(std::string record) {
+  void Record(std::string record) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     records_.push_back(std::move(record));
   }
 
-  bool HasCapability() {
+  bool HasCapability() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     return capability_;
   }
 
-  void RecordWalk(std::string record) {
+  void RecordWalk(std::string record) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     walks_.push_back(std::move(record));
   }
 
   // Records `what` of the request `header` for TakeChecked, with its uid.
-  void RecordChecked(const fuse_in_header &header, std::string_view what) {
+  void RecordChecked(const fuse_in_header &header, std::string_view what)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     checked_.push_back(absl::StrCat(what, " by ", header.uid));
   }
@@ -2634,7 +2645,8 @@ class RecordingFuseServer {
   // Grants `flag` (named `name`) in `out` where `wanted`, recording a
   // failure if the kernel's INIT `in` does not offer it.
   void Grant(const fuse_init_in &in, bool wanted, uint32_t flag,
-             std::string_view name, fuse_init_out &out) {
+             std::string_view name, fuse_init_out &out)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     if (!wanted) return;
     if ((in.flags & flag) == 0) {
       Record(absl::StrCat("the kernel offers no ", name));
@@ -2701,7 +2713,8 @@ class RecordingFuseServer {
   // bytes for what the caller reads (no attribute set, for
   // FS_IOC_FSGETXATTR): fs/fuse/ioctl.c:fuse_priv_ioctl takes a reply of
   // exactly that size.
-  void AnswerIoctl(const fuse_in_header &header, std::span<const char> body) {
+  void AnswerIoctl(const fuse_in_header &header, std::span<const char> body)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     auto in = BodyAs<fuse_ioctl_in>(body);
     fuse_ioctl_out out = {};
     if (in.cmd == kFsIocShutdown) {
@@ -2718,8 +2731,8 @@ class RecordingFuseServer {
   // A GETXATTR: kServedXattrValue for either served name, FileCapability()
   // for security.capability while the file carries it (GiveCapability),
   // else ENODATA.
-  void AnswerGetxattr(const fuse_in_header &header,
-                      std::span<const char> body) {
+  void AnswerGetxattr(const fuse_in_header &header, std::span<const char> body)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     auto in = BodyAs<fuse_getxattr_in>(body);
     std::string_view name =
         NameAt(body.subspan(std::min(body.size(), sizeof(in))));
@@ -2745,7 +2758,7 @@ class RecordingFuseServer {
   }
 
   // Serves until the device is gone (ENODEV once the connection is aborted).
-  void Serve() {
+  void Serve() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::FixedArray<char> buffer(sizeof(fuse_in_header) +
                                   sizeof(fuse_write_in) + kMaxWrite);
     while (true) {
@@ -2792,7 +2805,8 @@ class RecordingFuseServer {
     return attr;
   }
 
-  void Answer(const fuse_in_header &header, std::span<const char> body) {
+  void Answer(const fuse_in_header &header, std::span<const char> body)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     switch (header.opcode) {
       case FUSE_INIT: {
         auto in = BodyAs<fuse_init_in>(body);
@@ -2937,7 +2951,8 @@ class RecordingFuseServer {
     }
   }
 
-  void Reply(const fuse_in_header &header, const void *out, size_t size) {
+  void Reply(const fuse_in_header &header, const void *out, size_t size)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     fuse_out_header reply = {};
     reply.len = static_cast<uint32_t>(sizeof(reply) + size);
     reply.unique = header.unique;
@@ -2951,7 +2966,8 @@ class RecordingFuseServer {
   // ERANGE if it is too small, else `value` (fs/fuse/xattr.c:fuse_getxattr
   // and fuse_listxattr).
   void ReplySized(const fuse_in_header &header, uint32_t size,
-                  std::string_view value) {
+                  std::string_view value)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     if (size == 0) {
       fuse_getxattr_out out = {};
       out.size = static_cast<uint32_t>(value.size());
@@ -2963,7 +2979,8 @@ class RecordingFuseServer {
     }
   }
 
-  void ReplyError(const fuse_in_header &header, int error) {
+  void ReplyError(const fuse_in_header &header, int error)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     fuse_out_header reply = {};
     reply.len = sizeof(reply);
     reply.error = -error;
@@ -2972,7 +2989,8 @@ class RecordingFuseServer {
                                    sizeof(reply)));
   }
 
-  void WriteReply(const fuse_in_header &header, const std::string &bytes) {
+  void WriteReply(const fuse_in_header &header, const std::string &bytes)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::StatusOr<size_t> written =
         BackingWrite(device_, bytes.data(), bytes.size());
     // ENOENT: the request was interrupted or aborted meanwhile.
@@ -3594,11 +3612,11 @@ std::string ThreadMarks(pid_t pid, pid_t tid) {
       !absl::SimpleAtoi(fields[kFlagsAfterName], &flags)) {
     return *stat;
   }
+  absl::StatusOr<std::string> status = ReadProcFile(Path(dir, "status"));
+  if (!status.ok()) return Result(status.status());
   std::string marks = stat->substr(open + 1, close - open - 1);
   if ((flags & kPfKthread) != 0) absl::StrAppend(&marks, " PF_KTHREAD");
   if ((flags & kPfIoWorker) != 0) absl::StrAppend(&marks, " PF_IO_WORKER");
-  absl::StatusOr<std::string> status = ReadProcFile(Path(dir, "status"));
-  if (!status.ok()) return Result(status.status());
   for (std::string_view line : absl::StrSplit(*status, '\n')) {
     if (absl::ConsumePrefix(&line, "Kthread:")) {
       absl::StrAppend(&marks, " Kthread:", absl::StripAsciiWhitespace(line));

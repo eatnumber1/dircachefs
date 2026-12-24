@@ -272,7 +272,7 @@ class FakeImage : public BlockStore {
   Bytes bytes;
   bool fail = false;
   bool fail_flush = false;
-  int writes = 0;
+  std::uint64_t writes = 0;
   int flushes = 0;
   std::vector<std::uint64_t> flush_points;
 };

@@ -54,6 +54,7 @@ Faults faults;
 
 extern "C" {
 pid_t __real_fork();
+pid_t __wrap_fork();
 pid_t __wrap_fork() {
   [[gnu::section("dcfs_wrappers"),
     gnu::used]] static constinit dcfs::WrapperCalls
@@ -69,6 +70,7 @@ pid_t __wrap_fork() {
 }
 
 ssize_t __real_write(int fd, const void *absl_nonnull data, size_t size);
+ssize_t __wrap_write(int fd, const void *absl_nonnull data, size_t size);
 ssize_t __wrap_write(int fd, const void *absl_nonnull data, size_t size) {
   [[gnu::section("dcfs_wrappers"),
     gnu::used]] static constinit dcfs::WrapperCalls
@@ -91,6 +93,7 @@ ssize_t __wrap_write(int fd, const void *absl_nonnull data, size_t size) {
 }
 
 int __real_poll(pollfd *absl_nonnull fds, nfds_t size, int timeout);
+int __wrap_poll(pollfd *absl_nonnull fds, nfds_t size, int timeout);
 int __wrap_poll(pollfd *absl_nonnull fds, nfds_t size, int timeout) {
   [[gnu::section("dcfs_wrappers"),
     gnu::used]] static constinit dcfs::WrapperCalls
@@ -113,6 +116,7 @@ int __wrap_poll(pollfd *absl_nonnull fds, nfds_t size, int timeout) {
 }
 
 ssize_t __real_read(int fd, void *absl_nonnull data, size_t size);
+ssize_t __wrap_read(int fd, void *absl_nonnull data, size_t size);
 ssize_t __wrap_read(int fd, void *absl_nonnull data, size_t size) {
   [[gnu::section("dcfs_wrappers"),
     gnu::used]] static constinit dcfs::WrapperCalls

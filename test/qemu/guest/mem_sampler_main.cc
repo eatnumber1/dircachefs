@@ -183,7 +183,7 @@ int main(int argc, char *argv[]) {
   std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   dcfs::SamplerFlags flags = dcfs::ParseFlags(args);
   bool announce = flags.announce;
-  if (argc != kArgcPlain + flags.count) {
+  if (args.size() != kArgcPlain + flags.count) {
     absl::FPrintF(stderr,
                   "usage: mem_sampler [--announce] [--slow] OUT RAMDISKS\n");
     return kUsageStatus;

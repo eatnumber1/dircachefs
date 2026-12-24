@@ -139,8 +139,9 @@ std::string SleepToTheStart() {
   if (!boot.ok()) {
     return dcfs::UmlUnknownRefusal("the clock", boot.status().ToString());
   }
-  std::string refusal = dcfs::UmlStartRefusal(*boot);
-  if (!refusal.empty()) return refusal;
+  if (std::string refusal = dcfs::UmlStartRefusal(*boot); !refusal.empty()) {
+    return refusal;
+  }
   std::int64_t wait = dcfs::kUmlStartNs - *boot;
   timespec duration = {.tv_sec = wait / kNsPerSecond,
                        .tv_nsec = wait % kNsPerSecond};
@@ -150,8 +151,10 @@ std::string SleepToTheStart() {
   if (!landed.ok()) {
     return dcfs::UmlUnknownRefusal("the clock", landed.status().ToString());
   }
-  refusal = dcfs::UmlStartLandingRefusal(*landed);
-  if (!refusal.empty()) return refusal;
+  if (std::string refusal = dcfs::UmlStartLandingRefusal(*landed);
+      !refusal.empty()) {
+    return refusal;
+  }
   // Where the guest's tests read where the start landed (kUmlStartLandedFile).
   absl::Status written = dcfs::WriteStringToFile(dcfs::kUmlStartLandedFile,
                                                  absl::StrCat(*landed, "\n"));

@@ -411,8 +411,7 @@ std::string UmlCutBootsProblem(const std::vector<bool> &cuts) {
 std::string UmlVerdict::StartFailureReason() const {
   if (Rebooted()) return "the guest rebooted (its /init ran twice)";
   if (!oom_.empty()) return absl::StrCat("guest out of memory: ", oom_);
-  std::string bound = BoundFailureReason();
-  if (!bound.empty()) return bound;
+  if (std::string bound = BoundFailureReason(); !bound.empty()) return bound;
   if (!memory_gap_.empty()) {
     return absl::StrCat(
         "the kernel added the host's brk gap to the guest's memory ('",
@@ -425,8 +424,7 @@ std::string UmlVerdict::StartFailureReason() const {
 }
 
 std::string UmlVerdict::CutFailureReason() const {
-  std::string start = StartFailureReason();
-  if (!start.empty()) return start;
+  if (std::string start = StartFailureReason(); !start.empty()) return start;
   // A kernel failure first: one ArmCut found is printed before the marker.
   if (!first_failure_.empty() &&
       !absl::StrContains(first_failure_, kUmlDeadLinkPanic)) {
@@ -647,14 +645,16 @@ ExpectedByBuild ExpectedRows(std::string_view file_name,
       *problem = absl::StrCat(file_name, " line ", number,
                               " is not '<build> | <step> | <metric> | "
                               "<value>'");
-      return {};
+      rows.clear();
+      return rows;
     }
     auto [place, fresh] = seen.try_emplace(
         absl::StrCat(fields[0], " | ", fields[1], " | ", fields[2]), number);
     if (!fresh) {
       *problem = absl::StrCat(file_name, " line ", number,
                               " repeats the row of line ", place->second);
-      return {};
+      rows.clear();
+      return rows;
     }
     if (fields[0] == "max" && !IsDiskRequestBound(fields[1], fields[2])) {
       *problem = absl::StrCat(
@@ -662,14 +662,16 @@ ExpectedByBuild ExpectedRows(std::string_view file_name,
           ": a max row bounds the requests of a disk and kind: diskN-read, "
           "diskN-write or diskN-flush with the metric runs; see ",
           "test/qemu/README.md, \"Expected numbers\"");
-      return {};
+      rows.clear();
+      return rows;
     }
     if (fields[0] != "plain" && fields[0] != "cost" && fields[0] != "max") {
       *problem =
           absl::StrCat(file_name, " line ", number, ": the build '", fields[0],
                        "' has no rows: only plain, cost and max do; see "
                        "test/qemu/README.md, \"Expected numbers\"");
-      return {};
+      rows.clear();
+      return rows;
     }
     rows[std::string(fields[0])].push_back(
         absl::StrCat(fields[1], " | ", fields[2], " | ", fields.back()));
@@ -841,18 +843,25 @@ std::string NoRowsProblem(std::string_view file_name, std::string_view name,
   return problem;
 }
 
-}  // namespace
+// The rows of the plain build and of the cost build that the boot's
+// measurements do not match by count, or "".
+std::string CountProblem(std::string_view file_name, ExpectedByBuild &file,
+                         const std::vector<std::string> &others,
+                         const std::vector<std::string> &daemon) {
+  std::string problem =
+      NoRowsProblem(file_name, "plain", file["plain"], others);
+  if (problem.empty()) {
+    problem = NoRowsProblem(file_name, "cost", file["cost"], daemon);
+  }
+  return problem;
+}
 
-std::string UmlExpectationProblem(std::string_view file_name,
-                                  std::string_view file_text,
-                                  std::string_view build,
-                                  const std::vector<std::string> &measurements,
-                                  bool noisy) {
-  std::string problem;
-  ExpectedByBuild file = ExpectedRows(file_name, file_text, &problem);
-  if (!problem.empty()) return problem;
-  problem = RepeatedRowProblem(file_name, measurements);
-  if (!problem.empty()) return problem;
+// What UmlExpectationProblem says of the rows of `file` against the boot's
+// measurements, once the file and the measurements are each well formed.
+std::string RowsProblem(std::string_view file_name, ExpectedByBuild &file,
+                        std::string_view build,
+                        const std::vector<std::string> &measurements,
+                        bool noisy) {
   if (build != "plain" && build != "asan" && build != "ubsan" &&
       build != "coverage") {
     // A configuration that is none of the four has no rows to hold.
@@ -867,11 +876,10 @@ std::string UmlExpectationProblem(std::string_view file_name,
   for (const std::string &row : measurements) {
     (IsDaemonRow(row) ? daemon : others).push_back(row);
   }
-  problem = NoRowsProblem(file_name, "plain", file["plain"], others);
-  if (problem.empty()) {
-    problem = NoRowsProblem(file_name, "cost", file["cost"], daemon);
+  if (std::string problem = CountProblem(file_name, file, others, daemon);
+      !problem.empty()) {
+    return problem;
   }
-  if (!problem.empty()) return problem;
   int differing = 0;
   std::string lines =
       DifferingLines("plain", file["plain"], others, &differing);
@@ -887,6 +895,22 @@ std::string UmlExpectationProblem(std::string_view file_name,
                       " place of the - lines of ",
                       file_name, " (a - line with no + line is deleted); see ",
                       kSeeReadme, lines);
+}
+
+}  // namespace
+
+std::string UmlExpectationProblem(std::string_view file_name,
+                                  std::string_view file_text,
+                                  std::string_view build,
+                                  const std::vector<std::string> &measurements,
+                                  bool noisy) {
+  std::string problem;
+  ExpectedByBuild file = ExpectedRows(file_name, file_text, &problem);
+  if (problem.empty()) problem = RepeatedRowProblem(file_name, measurements);
+  if (problem.empty()) {
+    problem = RowsProblem(file_name, file, build, measurements, noisy);
+  }
+  return problem;
 }
 
 std::string UmlBootsDifference(
@@ -1150,8 +1174,7 @@ std::string UmlVerdict::BoundFailureReason() const {
 }
 
 std::string UmlVerdict::HangFailureReason(bool require_run) const {
-  std::string start = StartFailureReason();
-  if (!start.empty()) return start;
+  if (std::string start = StartFailureReason(); !start.empty()) return start;
   if (!first_failure_.empty()) {
     return absl::StrCat("kernel failure in the guest: ", first_failure_);
   }
@@ -1209,9 +1232,12 @@ std::string UmlHangReason(const UmlVerdict &verdict, bool expect_hang,
     problems.push_back(dump_problem);
   }
   std::string joined = absl::StrJoin(problems, "; ");
-  if (expect_hang) return joined;
-  return absl::StrCat("HANG-SUSPECTED (guest limit ", limit_seconds, " s",
-                      joined.empty() ? "" : absl::StrCat("; ", joined), ")");
+  if (!expect_hang) {
+    joined =
+        absl::StrCat("HANG-SUSPECTED (guest limit ", limit_seconds, " s",
+                     joined.empty() ? "" : absl::StrCat("; ", joined), ")");
+  }
+  return joined;
 }
 
 std::string UmlBazelLimitReason(const UmlVerdict &verdict,
@@ -1237,8 +1263,7 @@ std::string UmlBazelLimitReason(const UmlVerdict &verdict,
 }
 
 std::string UmlVerdict::FailureReason(int wait_status) const {
-  std::string start = StartFailureReason();
-  if (!start.empty()) return start;
+  if (std::string start = StartFailureReason(); !start.empty()) return start;
   // The guest ends itself at a deadlock, before its MEM line: its verdict is
   // the reason, not that missing line.
   if (!deadlock_.empty()) return DeadlockVerdictText(deadlock_);
@@ -1256,8 +1281,9 @@ std::string UmlVerdict::FailureReason(int wait_status) const {
     return "the COST line has no disk counts (reads=?) for a test that names "
            "a disk: the counters found none (test/qemu/cost_report.cc)";
   }
-  std::string ended = WaitStatusFailure(wait_status);
-  if (!ended.empty()) return ended;
+  if (std::string ended = WaitStatusFailure(wait_status); !ended.empty()) {
+    return ended;
+  }
   // run-qemu.sh without --unit: `grep -q ^ALL-TESTS-PASSED && ! grep -q
   // ^TEST-FAILED`.
   if (mode_ == UmlMode::kShell) {

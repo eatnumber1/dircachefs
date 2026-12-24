@@ -104,7 +104,7 @@ void WaitForLine(const Environment &environment, std::string_view variable) {
 char g_terminated_file[kTerminatedPathCapacity];
 
 // What a strace that is told to stop leaves behind.
-void OnTerm(int) {
+[[noreturn]] void OnTerm(int) {
   close(open(g_terminated_file, O_CREAT | O_WRONLY, kCreatedFileMode));
   _exit(0);
 }

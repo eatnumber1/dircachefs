@@ -36,7 +36,7 @@ namespace dcfs {
 namespace {
 
 constexpr size_t kReadBytes = size_t{64} << 10;
-constexpr int kReads = 100;
+constexpr size_t kReads = 100;
 constexpr size_t kAlignment = 4096;
 constexpr uint64_t kSectorBytes = 512;
 // /sys/block/<disk>/stat: reads completed, reads merged, sectors read.
@@ -132,7 +132,7 @@ TEST(DiskCountersTest, KnownDirectReadsAreCounted) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor disk,
                        syscalls::open(path, O_RDONLY | O_DIRECT));
   ASSERT_OK_AND_ASSIGN(Counters before, Snapshot(name, path, node));
-  for (int index = 0; index < kReads; ++index) {
+  for (size_t index = 0; index < kReads; ++index) {
     ASSERT_OK_AND_ASSIGN(size_t got,
                          BackingPread(disk, buffer.get(), kReadBytes,
                                       static_cast<off_t>(index * kReadBytes)));
@@ -142,7 +142,7 @@ TEST(DiskCountersTest, KnownDirectReadsAreCounted) {
   std::printf(
       "IO-COUNTERS disk=%s stat_reads=%lu stat_sectors=%lu "
       "diskstats_reads=%lu diskstats_sectors=%lu cgroup_rios=%lu "
-      "cgroup_rbytes=%lu (workload: %d reads, %lu sectors, %lu bytes)\n",
+      "cgroup_rbytes=%lu (workload: %zu reads, %lu sectors, %lu bytes)\n",
       name.c_str(), after.stat_reads - before.stat_reads,
       after.stat_sectors - before.stat_sectors,
       after.diskstats_reads - before.diskstats_reads,

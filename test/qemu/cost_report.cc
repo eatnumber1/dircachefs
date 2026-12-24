@@ -201,11 +201,8 @@ absl::Status RunCounts(const DiskSet &disks) {
   return absl::OkStatus();
 }
 
-absl::Status RunReport(std::span<const std::string_view> args,
-                       const DiskSet &disks, bool disks_known,
-                       std::string_view cmdline) {
-  dcfs::syscalls::sync();
-  absl::Status counters = PrintDaemonCounts(cmdline);
+absl::Status PrintCost(std::span<const std::string_view> args,
+                       const DiskSet &disks, bool disks_known) {
   ASSIGN_OR_RETURN(auto io, Counters(args[2], disks.devices));
   ASSIGN_OR_RETURN(auto counts, Counts(disks.disks));
   std::vector<std::string_view> before =
@@ -230,6 +227,16 @@ absl::Status RunReport(std::span<const std::string_view> args,
       dcfs::FormatCostLine(
           usage, absl::optional_ref<const DiskCounts>(disk_counts), io),
       dcfs::CostShardWordFromEnvironment());
+  return absl::OkStatus();
+}
+
+absl::Status RunReport(std::span<const std::string_view> args,
+                       const DiskSet &disks, bool disks_known,
+                       std::string_view cmdline) {
+  dcfs::syscalls::sync();
+  absl::Status counters = PrintDaemonCounts(cmdline);
+  absl::Status cost = PrintCost(args, disks, disks_known);
+  if (!cost.ok()) counters = std::move(cost);
   return counters;
 }
 

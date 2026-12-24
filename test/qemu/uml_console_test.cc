@@ -126,8 +126,8 @@ class UmlProgressTest : public testing::Test {
         .limit_at = absl::ZeroDuration()};
     watch.slice = absl::Milliseconds(1);
     watch.max_slice = absl::Milliseconds(2);
-    watch.sample = [this, sample = std::move(sample)]() mutable {
-      return sample(calls_++);
+    watch.sample = [this, sampler = std::move(sample)]() mutable {
+      return sampler(calls_++);
     };
     return watch;
   }

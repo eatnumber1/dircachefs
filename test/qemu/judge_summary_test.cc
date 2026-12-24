@@ -85,7 +85,7 @@ JudgeSummary Totals(const std::vector<StateResult> &states) {
 // The same states in `workers` files: state i in file i % workers, each file
 // in the order its worker wrote it, then the files in the given order.
 std::vector<StateResult> Divided(const std::vector<StateResult> &states,
-                                 int workers, bool reversed) {
+                                 size_t workers, bool reversed) {
   std::vector<std::vector<StateResult>> files(workers);
   for (size_t i = 0; i < states.size(); ++i) {
     files[i % workers].push_back(states[i]);
@@ -143,7 +143,7 @@ TEST(JudgeSummaryTest, EachViolationIsAFailLineInSequenceOrder) {
 TEST(JudgeSummaryTest, TheTotalsAreTheSameInAnyDivisionOfTheStates) {
   std::vector<StateResult> one = Canned();
   JudgeSummary expected = Totals(one);
-  for (int workers : {1, 2, 3, 5, 13}) {
+  for (size_t workers : std::vector<size_t>{1, 2, 3, 5, 13}) {
     for (bool reversed : {false, true}) {
       SCOPED_TRACE(absl::StrCat(workers, " workers, reversed: ", reversed));
       JudgeSummary divided = Totals(Divided(one, workers, reversed));

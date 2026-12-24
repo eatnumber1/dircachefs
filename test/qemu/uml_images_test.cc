@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -37,7 +38,7 @@ using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
-UmlMkfsTools g_tools;
+absl::NoDestructor<UmlMkfsTools> g_tools;
 
 constexpr char kSeed[] = "1234abcd";
 constexpr std::uint64_t kMiB = std::uint64_t{1} << 20;
@@ -78,7 +79,7 @@ UmlDisk DiskOf(std::string_view fstype, std::uint64_t bytes,
 
 // The image of `disk` made at `path`; the test fails when it cannot be made.
 void Make(const UmlDisk &disk, const std::string &path, std::string_view seed) {
-  std::string problem = UmlMakeImage(g_tools, {}, disk, path, seed);
+  std::string problem = UmlMakeImage(*g_tools, {}, disk, path, seed);
   ASSERT_THAT(problem, IsEmpty());
 }
 
@@ -140,7 +141,7 @@ TEST(UmlMakeImageTest, ARawDiskIsAllHole) {
 }
 
 TEST(UmlMakeImageTest, AnXfsDiskWithoutItsOptionsIsRefused) {
-  UmlMkfsTools without = g_tools;
+  UmlMkfsTools without = *g_tools;
   without.mkfs_xfs_options = "";
   EXPECT_THAT(UmlMakeImage(without, {}, DiskOf("xfs", kXfsBytes),
                            PathOf("xfs_refused.img"), kSeed),
@@ -148,7 +149,7 @@ TEST(UmlMakeImageTest, AnXfsDiskWithoutItsOptionsIsRefused) {
 }
 
 TEST(UmlMakeImageTest, AnUnknownFstypeIsRefused) {
-  EXPECT_THAT(UmlMakeImage(g_tools, {}, DiskOf("zfs", kExt4Bytes),
+  EXPECT_THAT(UmlMakeImage(*g_tools, {}, DiskOf("zfs", kExt4Bytes),
                            PathOf("zfs.img"), kSeed),
               HasSubstr("unknown fstype 'zfs'"));
 }
@@ -219,9 +220,9 @@ int main(int argc, char **argv) {
   for (size_t index = 1; index + 1 < args.size(); index += 2) {
     std::string_view name = args[index];
     std::string value = args[index + 1];
-    if (name == "--mke2fs") dcfs::g_tools.mke2fs = value;
-    if (name == "--mke2fs-conf") dcfs::g_tools.mke2fs_conf = value;
-    if (name == "--mkfs-xfs-options") dcfs::g_tools.mkfs_xfs_options = value;
+    if (name == "--mke2fs") dcfs::g_tools->mke2fs = value;
+    if (name == "--mke2fs-conf") dcfs::g_tools->mke2fs_conf = value;
+    if (name == "--mkfs-xfs-options") dcfs::g_tools->mkfs_xfs_options = value;
   }
   return RUN_ALL_TESTS();
 }

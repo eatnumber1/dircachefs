@@ -132,8 +132,9 @@ bool IsVcpuThread(std::string_view comm) {
       slash + 1 >= comm.size()) {
     return false;
   }
-  return std::ranges::all_of(comm.substr(0, slash),
-                             [](char c) { return absl::ascii_isdigit(c); });
+  return std::ranges::all_of(comm.substr(0, slash), [](char c) {
+    return absl::ascii_isdigit(static_cast<unsigned char>(c));
+  });
 }
 
 absl::StatusOr<std::vector<QemuThread>> ReadQemuThreads(std::string_view proc,

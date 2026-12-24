@@ -190,7 +190,8 @@ absl::StatusOr<TimeTravelMessage> CombinedLink::ReceiveTimeTravel() {
   // The guest closing the socket is the clean end of a run only when it has
   // nothing in the devices: otherwise it left I/O unfinished.
   if (absl::IsOutOfRange(message.status()) && AnyIoInFlight()) {
-    return absl::DataLossError("time-travel socket closed with I/O in flight");
+    message =
+        absl::DataLossError("time-travel socket closed with I/O in flight");
   }
   return message;
 }

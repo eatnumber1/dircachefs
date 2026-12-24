@@ -150,9 +150,9 @@ class UnboundSubvolumeIdleTest : public ::testing::Test {
     for (const std::string &file : OrdinaryFiles()) {
       ASSERT_THAT(WriteFile(Src(file), "data"), IsOk());
     }
-    for (std::string_view name : {"sv0", "sv1", "sv2", "sv3"}) {
-      ASSERT_THAT(MakeSubvolume(Src(), name), IsOk());
-      ASSERT_THAT(WriteFile(Src(absl::StrCat(name, "/inner")), "inner"),
+    for (std::string_view subvolume : {"sv0", "sv1", "sv2", "sv3"}) {
+      ASSERT_THAT(MakeSubvolume(Src(), subvolume), IsOk());
+      ASSERT_THAT(WriteFile(Src(absl::StrCat(subvolume, "/inner")), "inner"),
                   IsOk());
     }
     for (std::string_view dir : {"snaps/1", "snaps/2"}) {

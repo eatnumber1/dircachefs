@@ -88,8 +88,9 @@ absl::Status BusyboxShell::WriteFile(std::string_view name,
 absl::Status BusyboxShell::AddCommand(std::string_view name,
                                       std::string_view body) const {
   std::string relative = absl::StrCat("bin/", name);
-  absl::Status written = WriteFile(relative, body);
-  if (!written.ok()) return written;
+  if (absl::Status written = WriteFile(relative, body); !written.ok()) {
+    return written;
+  }
   std::error_code error;
   fs::permissions(Path(relative), fs::perms::owner_exec, fs::perm_options::add,
                   error);

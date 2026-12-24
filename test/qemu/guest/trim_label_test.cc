@@ -217,7 +217,7 @@ TEST_F(TrimLabelTest, ATrimWithoutCapSysAdminIsRefusedAsNatively) {
 TEST_F(TrimLabelTest, ADiskWithoutDiscardIsNotSupportedAsNatively) {
   ASSERT_THAT(TakeDiscardAway(kNoDiscardDisk), IsOk());
   ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
-  std::string_view fstype = FilesystemType(fs.f_type);
+  std::string_view fstype = FilesystemType(static_cast<uint64_t>(fs.f_type));
   ASSERT_THAT(MountDisk(absl::StrCat("/dev/", kNoDiscardDisk), fstype,
                         kNoDiscardDir, btrfs_ ? "nodiscard" : ""),
               IsOk());

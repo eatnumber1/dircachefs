@@ -35,7 +35,10 @@ bool StartsWithKernelWarning(std::string_view text) {
   if (cpu == std::string_view::npos) return false;
   text.remove_prefix(cpu + kCpu.size());
   std::size_t digits = 0;
-  while (digits < text.size() && absl::ascii_isdigit(text[digits])) ++digits;
+  while (digits < text.size() &&
+         absl::ascii_isdigit(static_cast<unsigned char>(text[digits]))) {
+    ++digits;
+  }
   return digits != 0 && text.substr(digits).starts_with(": ");
 }
 

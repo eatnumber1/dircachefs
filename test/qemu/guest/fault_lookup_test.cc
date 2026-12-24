@@ -78,18 +78,17 @@ constexpr int kXfsInodesPerChunk = 64;
 // and btrfs take commit=2147483 seconds (tools/testutil.c,
 // cmd_mount_long_commit, has the bounds), ext4 also mounts without its
 // background reads of block bitmaps; xfs has no such option.
+constexpr std::string_view MountOptions() {
+  if (kFstype == "xfs") return {};
+  if (kFstype == "ext4") return "commit=2147483,no_prefetch_block_bitmaps";
+  return "commit=2147483";
+}
+
 absl::Status MountBacking(const FaultDisk &disk) {
   Mkdir(kSrc).IgnoreError();  // the guest may have it
-  if (kFstype == "xfs") {
-    return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
-                        0, nullptr);
-  }
-  if (kFstype == "ext4") {
-    return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
-                        0, "commit=2147483,no_prefetch_block_bitmaps");
-  }
+  std::string options(MountOptions());
   return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
-                      0, "commit=2147483");
+                      0, options.empty() ? nullptr : options.c_str());
 }
 
 absl::Status MakePadding(std::string_view dir, int files) {

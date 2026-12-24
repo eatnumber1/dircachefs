@@ -749,7 +749,7 @@ std::optional<char> MakeRootfs(const Options &options,
   std::optional<char> letter = dcfs::UmlRootfsLetter(disks, &error);
   if (!letter.has_value()) {
     Fail(error);
-    return std::nullopt;
+    return letter;
   }
   // A time-travel=ext guest's rootfs is the host program's image of its
   // letter, as the other disks are; otherwise a ubd file.
@@ -764,7 +764,8 @@ std::optional<char> MakeRootfs(const Options &options,
   }
   if (!error.empty()) {
     Fail(error);
-    return std::nullopt;
+    letter.reset();
+    return letter;
   }
   std::optional<std::string> ubd =
       dcfs::UmlUbdWord(options.time_travel_ext, *letter, image);
@@ -1165,8 +1166,8 @@ std::string BootsProblem(
     const Options &options, const std::vector<bool> &cuts,
     const std::vector<std::vector<std::string>> &logs,
     const std::vector<std::vector<std::string>> &requests) {
-  std::string unchecked = dcfs::UmlCutBootsProblem(cuts);
-  if (!unchecked.empty() || absl::c_linear_search(cuts, true)) {
+  if (std::string unchecked = dcfs::UmlCutBootsProblem(cuts);
+      !unchecked.empty() || absl::c_linear_search(cuts, true)) {
     return unchecked;
   }
   if (options.unseeded) {
@@ -1209,16 +1210,16 @@ std::string RunProblem(const Options &options, bool noisy,
                        const std::vector<std::vector<std::string>> &requests,
                        const std::vector<std::string> &cost_daemons) {
   std::vector<std::string> notes;
-  std::string skipped =
+  std::string problem =
       dcfs::UmlSkipsProblem(options.expected_skips, skips, &notes);
   absl::c_for_each(notes, [](const std::string &note) {
     std::printf("uml_runner: %s\n", note.c_str());
   });
-  if (!skipped.empty()) return skipped;
-  std::string problem = BootsProblem(options, cuts, logs, requests);
-  return problem.empty()
-             ? ExpectationProblem(options, logs, requests, cost_daemons, noisy)
-             : problem;
+  if (problem.empty()) problem = BootsProblem(options, cuts, logs, requests);
+  if (problem.empty()) {
+    problem = ExpectationProblem(options, logs, requests, cost_daemons, noisy);
+  }
+  return problem;
 }
 
 // The end of a run whose boot failed with `reason`: the verdict, and the exit
@@ -1335,11 +1336,15 @@ int main(int argc, char **argv, char **envp) {
   if (!ParseArguments(arguments, &options)) return 2;
   if (!CheckNeeds(options)) return 2;
   std::string knob = dcfs::UnsupportedKnob(get);
-  if (!knob.empty()) return Fail(knob), 2;
+  if (!knob.empty()) {
+    Fail(knob);
+    return 2;
+  }
   absl::StatusOr<std::string> filter_word = dcfs::GuestFilterWord(
       get("TESTBRIDGE_TEST_ONLY"), !options.e2e_script.empty());
   if (!filter_word.ok()) {
-    return Fail(filter_word.status().ToString()), 2;
+    Fail(filter_word.status().ToString());
+    return 2;
   }
   options.filter_word = *filter_word;
   if (!SetLimit(&options, get("TEST_TIMEOUT").value_or(""))) return 2;
@@ -1351,11 +1356,13 @@ int main(int argc, char **argv, char **envp) {
   // here, so it must not be mounted noexec.
   std::optional<std::string> test_tmpdir = get("TEST_TMPDIR");
   if (!test_tmpdir.has_value() || test_tmpdir->empty()) {
-    return Fail("TEST_TMPDIR is not set (Bazel sets it)"), 2;
+    Fail("TEST_TMPDIR is not set (Bazel sets it)");
+    return 2;
   }
   std::string work = absl::StrCat(*test_tmpdir, "/uml");
   if (mkdir(work.c_str(), kOwnerRwxOthersRxMode) != 0 && errno != EEXIST) {
-    return Fail(absl::StrCat("cannot make ", work, ": ", ErrnoText(errno))), 2;
+    Fail(absl::StrCat("cannot make ", work, ": ", ErrnoText(errno)));
+    return 2;
   }
 
   dcfs::UmlSetEnvironment(&environment, "TMPDIR", work);

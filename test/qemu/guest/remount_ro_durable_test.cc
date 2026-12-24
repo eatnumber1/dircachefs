@@ -75,16 +75,21 @@ constexpr std::string_view kData = "written through dcfs with no fsync\n";
 
 // The backing filesystem commits only when asked (commit=2147483 for ext4 and
 // btrfs, as fault_lookup_test mounts it; xfs has no such option).
+constexpr std::string_view kMountOptions =
+    kFstype == "xfs" ? "" : "commit=2147483";
+
 absl::Status MountBacking(const FaultDisk &disk) {
+  std::string options(kMountOptions);
   return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
-                      0, kFstype == "xfs" ? nullptr : "commit=2147483");
+                      0, options.empty() ? nullptr : options.c_str());
 }
 
 // The backing filesystem itself remounted read-only or read-write again.
 absl::Status RemountBacking(const FaultDisk &disk, bool read_only) {
+  std::string options(kMountOptions);
   return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
                       read_only ? MS_REMOUNT | MS_RDONLY : MS_REMOUNT,
-                      kFstype == "xfs" ? nullptr : "commit=2147483");
+                      options.empty() ? nullptr : options.c_str());
 }
 
 // `mount -o OPTIONS` of the dcfs mount, as mount(8) runs the helper for it

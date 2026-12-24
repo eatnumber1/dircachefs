@@ -113,11 +113,11 @@ struct Disk {
   // own, so a descriptor on a file inside one shows it).
   absl::flat_hash_set<dev_t> never_held_devices;
 
-  std::string RawIn(std::string_view name) const {
-    return absl::StrCat(raw, "/", name);
+  std::string RawIn(std::string_view file) const {
+    return absl::StrCat(raw, "/", file);
   }
-  std::string CachedIn(std::string_view name) const {
-    return absl::StrCat(cached, "/", name);
+  std::string CachedIn(std::string_view file) const {
+    return absl::StrCat(cached, "/", file);
   }
   DaemonCounters Counters() const {
     return {.counters = counters, .mount = cached, .pid = pid};

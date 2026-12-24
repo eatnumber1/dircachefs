@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/match.h"
@@ -122,8 +123,8 @@ inline absl::Status MountPynfsDebian() {
 
 // Mounts the image once for the test binary.
 inline absl::Status PreparePynfsDebian() {
-  static const absl::Status kMounted = MountPynfsDebian();
-  return kMounted;
+  static const absl::NoDestructor<absl::Status> kMounted(MountPynfsDebian());
+  return *kMounted;
 }
 
 // Runs `script` with python3 -I chrooted in the image, with `file` (a path

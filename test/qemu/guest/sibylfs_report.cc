@@ -67,12 +67,14 @@ bool SuiteSane(std::string_view fstype,
                const std::vector<SibylfsVerdict> &verdicts,
                SibylfsReport &report) {
   size_t total = verdicts.size();
-  size_t unjudged = absl::c_count_if(verdicts, [](const auto &verdict) {
-    return verdict.dcfs == kNoVerdict || verdict.backing == kNoVerdict;
-  });
-  size_t accepted = absl::c_count_if(verdicts, [](const auto &verdict) {
-    return verdict.backing == kAccepted;
-  });
+  auto unjudged =
+      static_cast<size_t>(absl::c_count_if(verdicts, [](const auto &verdict) {
+        return verdict.dcfs == kNoVerdict || verdict.backing == kNoVerdict;
+      }));
+  auto accepted =
+      static_cast<size_t>(absl::c_count_if(verdicts, [](const auto &verdict) {
+        return verdict.backing == kAccepted;
+      }));
   if (total > 0 && unjudged == 0 && accepted * 2 >= total) {
     report.lines.push_back(Pass("sibylfs-suite-sane"));
     return true;

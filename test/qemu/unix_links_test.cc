@@ -310,7 +310,9 @@ TEST(MappedGuestMemoryTest, MapsAtANonZeroOffsetAndSeesThePeersWrites) {
   ASSERT_OK_AND_ASSIGN(std::span<std::byte> mapped,
                        memory.Map(number, kPageBytes, 2 * kPageBytes));
   ASSERT_EQ(mapped.size(), 2 * kPageBytes);
-  EXPECT_EQ(Bytes(mapped.begin(), mapped.begin() + marker.size()), marker);
+  EXPECT_EQ(Bytes(mapped.begin(),
+                  mapped.begin() + static_cast<std::ptrdiff_t>(marker.size())),
+            marker);
 
   // MAP_SHARED: the device's write is the file's.
   mapped[kPageBytes] = kDeviceWrote;

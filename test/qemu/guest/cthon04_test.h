@@ -338,7 +338,7 @@ inline absl::Status AddRpcUser() {
 class Serving {
  public:
   Serving() = default;
-  virtual ~Serving() = default;
+  virtual ~Serving() = 0;
   Serving(const Serving &) = delete;
   Serving &operator=(const Serving &) = delete;
   Serving(Serving &&) = delete;
@@ -350,6 +350,13 @@ class Serving {
 
 class LocalServing : public Serving {
  public:
+  LocalServing() = default;
+  ~LocalServing() override;
+  LocalServing(const LocalServing &) = delete;
+  LocalServing &operator=(const LocalServing &) = delete;
+  LocalServing(LocalServing &&) = delete;
+  LocalServing &operator=(LocalServing &&) = delete;
+
   absl::StatusOr<std::string> Serve(std::string_view dir,
                                     int /*fsid*/) override {
     return absl::StrCat(dir, "/t");
@@ -364,12 +371,7 @@ class NfsServing : public Serving {
  public:
   explicit NfsServing(NfsVersion version) : version_(version) {}
 
-  // NOLINTNEXTLINE(bugprone-exception-escape): dcfs does not use exceptions
-  ~NfsServing() override {
-    if (mounted_) {
-      EXPECT_THAT(InDebian({"/bin/umount", "-f", std::string(kNfs)}), IsOk());
-    }
-  }
+  ~NfsServing() override;
   NfsServing(const NfsServing &) = delete;
   NfsServing &operator=(const NfsServing &) = delete;
   NfsServing(NfsServing &&) = delete;
@@ -417,6 +419,14 @@ class NfsServing : public Serving {
 };
 
 class Cthon04Test : public testing::Test {
+ public:
+  Cthon04Test() = default;
+  ~Cthon04Test() override;
+  Cthon04Test(const Cthon04Test &) = delete;
+  Cthon04Test &operator=(const Cthon04Test &) = delete;
+  Cthon04Test(Cthon04Test &&) = delete;
+  Cthon04Test &operator=(Cthon04Test &&) = delete;
+
  protected:
   // The cell: lock test `test` of tlock.c, run on the backing and through
   // dcfs, each directly (no `version`) or over a loopback NFS mount of

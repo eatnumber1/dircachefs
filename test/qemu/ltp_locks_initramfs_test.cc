@@ -144,10 +144,14 @@ double Mib(uint64_t bytes) {
 // The 8-hex-digit field at the start of `field`.
 uint64_t Hex8(std::string_view field) {
   uint64_t value = 0;
-  for (char c : field.substr(0, kFieldDigits)) {
-    uint64_t digit = absl::ascii_isdigit(c) ? c - '0'
-                                            : (absl::ascii_tolower(c) - 'a') +
-                                                  kDigitsBeforeLetters;
+  for (char character : field.substr(0, kFieldDigits)) {
+    auto c = static_cast<unsigned char>(character);
+    uint64_t digit =
+        absl::ascii_isdigit(c)
+            ? uint64_t{c} - '0'
+            : (uint64_t{static_cast<unsigned char>(absl::ascii_tolower(c))} -
+               'a') +
+                  kDigitsBeforeLetters;
     value = (value * kHexBase) + digit;
   }
   return value;

@@ -861,7 +861,7 @@ void ReportUnsyncedWrite() {
 
 absl::Status RemoveThePowerCut() {
   absl::Status status = BackingUnlinkat(DirFd::Cwd(), kWrapperPath, 0);
-  if (StatusToErrno(status) == ENOENT) return absl::OkStatus();
+  if (StatusToErrno(status) == ENOENT) status = absl::OkStatus();
   return status;
 }
 

@@ -31,7 +31,7 @@ constexpr size_t kAlignment = 4;
 
 // Header field `index` (0 is c_ino): eight hexadecimal digits after the
 // six of the magic number.
-bool Field(std::string_view header, int index, uint64_t *value) {
+bool Field(std::string_view header, size_t index, uint64_t *value) {
   return absl::SimpleHexAtoi(
       header.substr(kMagicDigits + (kFieldDigits * index), kFieldDigits),
       value);

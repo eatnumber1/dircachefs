@@ -240,7 +240,8 @@ absl::Status MapUserNamespace(const FileDescriptor &socket,
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/uid_map"), "0 0 1"));
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/gid_map"), gid_map));
   absl::Status done = once_mapped();
-  RETURN_IF_ERROR(BackingWrite(socket, "m", 1).status());
+  absl::Status told = BackingWrite(socket, "m", 1).status();
+  if (!told.ok()) done = std::move(told);
   return done;
 }
 
@@ -279,7 +280,8 @@ absl::StatusOr<std::string> InUserNamespace(
     // `there` is left: the child's went with it.
     FileDescriptor closing = std::move(there);
   }
-  RETURN_IF_ERROR(mapped.get());
+  absl::Status mapper = mapped.get();
+  if (!mapper.ok()) result = std::move(mapper);
   return result;
 }
 
@@ -1119,9 +1121,10 @@ absl::StatusOr<std::string> FillToTheReserve(std::string_view path) {
   ASSIGN_OR_RETURN(struct statfs before, BackingFstatfs(fd));
   if (before.f_bavail > 0) {
     ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));
-    RETURN_IF_ERROR(
-        BackingFallocate(fd, 0, st.st_size,
-                         static_cast<off_t>(before.f_bavail * before.f_bsize)));
+    RETURN_IF_ERROR(BackingFallocate(
+        fd, 0, st.st_size,
+        static_cast<off_t>(before.f_bavail *
+                           static_cast<uint64_t>(before.f_bsize))));
   }
   ASSIGN_OR_RETURN(struct statfs after, BackingFstatfs(fd));
   return absl::StrCat("available blocks ", after.f_bavail, ", free blocks ",

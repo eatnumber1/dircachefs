@@ -755,7 +755,7 @@ absl::StatusOr<std::vector<std::string>> DaemonFilesLeft() {
   absl::StatusOr<std::vector<std::string>> names =
       ListDirectory(kDaemonLockDir);
   if (!names.ok() && StatusToErrno(names.status()) == ENOENT) {
-    return std::vector<std::string>();
+    names = std::vector<std::string>();
   }
   return names;
 }

@@ -22,8 +22,9 @@ inline bool IsLtpCaseName(std::string_view name) {
         absl::ConsumePrefix(&rest, "flock"))) {
     return false;
   }
-  return rest.size() == 2 && absl::ascii_isdigit(rest[0]) &&
-         absl::ascii_isdigit(rest[1]);
+  return rest.size() == 2 &&
+         absl::ascii_isdigit(static_cast<unsigned char>(rest[0])) &&
+         absl::ascii_isdigit(static_cast<unsigned char>(rest[1]));
 }
 
 }  // namespace dcfs

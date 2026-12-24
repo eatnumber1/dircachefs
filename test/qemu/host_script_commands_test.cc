@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/strings/ascii.h"
@@ -37,19 +38,21 @@ using testing::ElementsAre;
 using testing::IsEmpty;
 
 const absl::btree_set<std::string_view> &Builtins() {
-  static const absl::btree_set<std::string_view> kWords = {
-      ":",     ".",      "[",        "echo",  "printf",  "cd",    "pwd",
-      "exit",  "return", "set",      "shift", "eval",    "exec",  "export",
-      "unset", "read",   "wait",     "kill",  "trap",    "times", "true",
-      "false", "test",   "continue", "break", "command", "local"};
-  return kWords;
+  static const absl::NoDestructor<absl::btree_set<std::string_view>> kWords(
+      absl::btree_set<std::string_view>{
+          ":",     ".",      "[",        "echo",  "printf",  "cd",    "pwd",
+          "exit",  "return", "set",      "shift", "eval",    "exec",  "export",
+          "unset", "read",   "wait",     "kill",  "trap",    "times", "true",
+          "false", "test",   "continue", "break", "command", "local"});
+  return (*kWords);
 }
 
 const absl::btree_set<std::string_view> &Keywords() {
-  static const absl::btree_set<std::string_view> kWords = {
-      "if", "then", "elif", "else", "fi", "for", "while", "until",
-      "do", "done", "case", "esac", "!",  "{",   "}"};
-  return kWords;
+  static const absl::NoDestructor<absl::btree_set<std::string_view>> kWords(
+      absl::btree_set<std::string_view>{"if", "then", "elif", "else", "fi",
+                                        "for", "while", "until", "do", "done",
+                                        "case", "esac", "!", "{", "}"});
+  return (*kWords);
 }
 
 bool IsAssignment(std::string_view word) {
@@ -628,17 +631,18 @@ std::string BaseName(std::string_view path) {
 // library's own commands run in guests (and, on the host, in the self-check
 // that sources it, which fails if one is missing there).
 absl::btree_set<std::string> SourcedFunctions(const std::string &script) {
-  static const absl::btree_map<std::string_view, std::string_view> kLibraries =
-      {
+  static const absl::NoDestructor<
+      absl::btree_map<std::string_view, std::string_view>>
+      kLibraries(absl::btree_map<std::string_view, std::string_view>{
           {"run-qemu.sh", "STRACE_LIB"},
           {"run_qemu_verdict_test.sh", "GUEST_INIT"},
           {"cost_report_test.sh", "COST_LIB"},
           {"identity_oracle_test.sh", "FAULT_LIB"},
           {"kernel_mode_test.sh", "KERNEL_MODE_LIB"},
           {"ram_disks_lib_test.sh", "RAM_DISKS_LIB"},
-      };
-  auto library = kLibraries.find(BaseName(script));
-  if (library == kLibraries.end()) return {};
+      });
+  auto library = (*kLibraries).find(BaseName(script));
+  if (library == (*kLibraries).end()) return {};
   return Functions(ReadFile(TestEnvironmentValue(library->second)));
 }
 

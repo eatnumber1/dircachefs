@@ -18,6 +18,8 @@
 #include "test/qemu/time_travel_trace.h"
 
 namespace dcfs {
+
+TimeTravelLink::~TimeTravelLink() = default;
 namespace {
 
 // The START ACK's memfd: the header of struct um_timetravel_schedshm, 4096

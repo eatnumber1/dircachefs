@@ -64,7 +64,7 @@ struct SamplerFlags {
   bool announce = false;
   bool slow = false;  // --slow
   absl::Duration period;
-  int count = 0;
+  size_t count = 0;
 };
 SamplerFlags ParseFlags(const std::vector<std::string_view> &args);
 

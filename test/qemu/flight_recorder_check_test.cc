@@ -283,7 +283,7 @@ TEST(FlightRecorderCheckTest, RefusesACpuNumberThatWrapsOntoARealOne) {
 // Two CPUs with `count` markers each, one page per CPU.
 std::string MarkerPages(int count) {
   std::string pages;
-  for (int cpu = 0; cpu < 2; ++cpu) {
+  for (uint16_t cpu = 0; cpu < 2; ++cpu) {
     std::string records;
     for (int i = 0; i < count; ++i) records += MarkerEvent(cpu, i);
     pages += EncodeFlightFrame(cpu, Page(kTime20 + cpu, records));

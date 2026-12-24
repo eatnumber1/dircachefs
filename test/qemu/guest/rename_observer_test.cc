@@ -115,7 +115,7 @@ void RunScenario(std::string_view side, std::string_view root) {
   // an observer-visible defect. Either original object is legal at b. The
   // barriers split the concurrent probe from the post-writer probe.
   constexpr int kParticipants = 3;  // one writer and two observers
-  std::barrier phase(kParticipants);
+  std::barrier<> phase(kParticipants);
   absl::Status writer_result;
   absl::Status first_result;
   absl::Status second_result;

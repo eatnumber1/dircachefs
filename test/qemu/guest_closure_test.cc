@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -84,11 +85,12 @@ GuestClosureTexts Guest() {
           {"idle.sh", ". lib.sh\n"}};
 }
 
-const std::vector<std::string> kImage = {"cost_lib.sh"};
+const absl::NoDestructor<std::vector<std::string>> kImage(
+    std::vector<std::string>{"cost_lib.sh"});
 
 TEST(ScriptsFor, HoldsTheScriptAndWhatItNeedsLessTheImage) {
   absl::StatusOr<GuestClosureScripts> scripts =
-      GuestClosureScriptsFor(Guest(), "cancel.sh", false, false, kImage);
+      GuestClosureScriptsFor(Guest(), "cancel.sh", false, false, (*kImage));
   ASSERT_THAT(scripts, IsOk());
   EXPECT_THAT(scripts->list, ElementsAre("cancel.sh", "cost_lib.sh", "lib.sh"));
   EXPECT_EQ(scripts->archive,
@@ -100,11 +102,11 @@ TEST(ScriptsFor, HoldsTheScriptAndWhatItNeedsLessTheImage) {
 
 TEST(ScriptsFor, AddsWhatInitAddsForRamDisksAndASystemdImage) {
   absl::StatusOr<GuestClosureScripts> ram =
-      GuestClosureScriptsFor(Guest(), "idle.sh", true, false, kImage);
+      GuestClosureScriptsFor(Guest(), "idle.sh", true, false, (*kImage));
   ASSERT_THAT(ram, IsOk());
   EXPECT_THAT(ram->list, ElementsAre("idle.sh", "lib.sh", "ramdisk_lib.sh"));
   absl::StatusOr<GuestClosureScripts> systemd =
-      GuestClosureScriptsFor(Guest(), "idle.sh", false, true, kImage);
+      GuestClosureScriptsFor(Guest(), "idle.sh", false, true, (*kImage));
   ASSERT_THAT(systemd, IsOk());
   EXPECT_THAT(
       systemd->list,
@@ -115,7 +117,7 @@ TEST(ScriptsFor, AddsWhatInitAddsForRamDisksAndASystemdImage) {
 // archive holds what guest/init adds for the image, and what that needs.
 TEST(ScriptsFor, ATestWithNoScriptHoldsWhatTheSystemdImageNeeds) {
   absl::StatusOr<GuestClosureScripts> systemd =
-      GuestClosureScriptsFor(Guest(), "", false, true, kImage);
+      GuestClosureScriptsFor(Guest(), "", false, true, (*kImage));
   ASSERT_THAT(systemd, IsOk());
   EXPECT_THAT(systemd->list,
               ElementsAre("lib.sh", "systemd_install.sh", "systemd_run.sh"));
@@ -128,9 +130,9 @@ TEST(ScriptsFor, DoesNotChangeWhenAScriptItDoesNotNeedDoes) {
   changed["idle.sh"] = ". lib.sh\n# a new comment\necho fault_lib.sh\n";
   changed["fault_lib.sh"] = "echo new\n";
   absl::StatusOr<GuestClosureScripts> before =
-      GuestClosureScriptsFor(Guest(), "cancel.sh", false, false, kImage);
+      GuestClosureScriptsFor(Guest(), "cancel.sh", false, false, (*kImage));
   absl::StatusOr<GuestClosureScripts> after =
-      GuestClosureScriptsFor(changed, "cancel.sh", false, false, kImage);
+      GuestClosureScriptsFor(changed, "cancel.sh", false, false, (*kImage));
   ASSERT_THAT(before, IsOk());
   ASSERT_THAT(after, IsOk());
   EXPECT_EQ(before->archive, after->archive);
@@ -140,52 +142,54 @@ TEST(ScriptsFor, DoesNotChangeWhenAScriptItDoesNotNeedDoes) {
 TEST(ScriptsFor, ChangesWhenAScriptItNeedsDoes) {
   GuestClosureTexts changed = Guest();
   changed["lib.sh"] = "echo another lib\n";
-  EXPECT_NE(GuestClosureScriptsFor(Guest(), "cancel.sh", false, false, kImage)
-                ->archive,
-            GuestClosureScriptsFor(changed, "cancel.sh", false, false, kImage)
-                ->archive);
+  EXPECT_NE(
+      GuestClosureScriptsFor(Guest(), "cancel.sh", false, false, (*kImage))
+          ->archive,
+      GuestClosureScriptsFor(changed, "cancel.sh", false, false, (*kImage))
+          ->archive);
 }
 
 TEST(ScriptsFor, RefusesWhatItCannotMake) {
   GuestClosureTexts init_names_more = Guest();
   init_names_more["init"] += ". /tests/lib.sh\n";
   EXPECT_THAT(GuestClosureScriptsFor(init_names_more, "cancel.sh", false, false,
-                                     kImage),
+                                     (*kImage)),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("guest/init names")));
   GuestClosureTexts image_needs = Guest();
   image_needs["cost_lib.sh"] = ". lib.sh\n";
   EXPECT_THAT(
-      GuestClosureScriptsFor(image_needs, "cancel.sh", false, false, kImage),
+      GuestClosureScriptsFor(image_needs, "cancel.sh", false, false, (*kImage)),
       StatusIs(absl::StatusCode::kFailedPrecondition,
                HasSubstr("cost_lib.sh")));
   GuestClosureTexts no_init = Guest();
   no_init.erase("init");
   EXPECT_THAT(
-      GuestClosureScriptsFor(no_init, "cancel.sh", false, false, kImage),
+      GuestClosureScriptsFor(no_init, "cancel.sh", false, false, (*kImage)),
       StatusIs(absl::StatusCode::kNotFound, HasSubstr("guest/init")));
   EXPECT_THAT(
-      GuestClosureScriptsFor(Guest(), "nothere.sh", false, false, kImage),
+      GuestClosureScriptsFor(Guest(), "nothere.sh", false, false, (*kImage)),
       StatusIs(absl::StatusCode::kNotFound, HasSubstr("nothere.sh")));
-  EXPECT_THAT(GuestClosureScriptsFor(Guest(), "init", false, false, kImage),
+  EXPECT_THAT(GuestClosureScriptsFor(Guest(), "init", false, false, (*kImage)),
               StatusIs(absl::StatusCode::kNotFound, HasSubstr("init")));
 }
 
 // Row F2007: the rare helpers a guest's scripts name are the ones its image
 // holds, and neither more nor fewer.
-const absl::btree_set<std::string> kRare = {"golden_expand", "dcfs_bench"};
+const absl::NoDestructor<absl::btree_set<std::string>> kRare(
+    absl::btree_set<std::string>{"golden_expand", "dcfs_bench"});
 
 TEST(Helpers, AreNamedByACodeLineOnly) {
   GuestClosureTexts texts = {
       {"a.sh", "# golden_expand is not run here\nBENCH=/bin/dcfs_bench\n"},
       {"b.sh", "echo my_golden_expand2\n"}};
-  EXPECT_THAT(GuestHelpersNamed(texts, {"a.sh", "b.sh"}, kRare),
+  EXPECT_THAT(GuestHelpersNamed(texts, {"a.sh", "b.sh"}, (*kRare)),
               UnorderedElementsAre("dcfs_bench"));
 }
 
 TEST(Helpers, AScriptNamingOneTheImageLacksIsRefusedWithTheFix) {
   GuestClosureTexts texts = {{"a.sh", "/bin/golden_expand x\n"}};
-  absl::Status status = CheckGuestHelpers(texts, {"a.sh"}, kRare, {});
+  absl::Status status = CheckGuestHelpers(texts, {"a.sh"}, (*kRare), {});
   EXPECT_THAT(status, StatusIs(absl::StatusCode::kFailedPrecondition,
                                HasSubstr("name golden_expand")));
   EXPECT_THAT(status.ToString(), HasSubstr("fix: add golden_expand"));
@@ -195,7 +199,7 @@ TEST(Helpers, AScriptNamingOneTheImageLacksIsRefusedWithTheFix) {
 TEST(Helpers, OneNoScriptNamesIsRefusedWithTheFix) {
   GuestClosureTexts texts = {{"a.sh", "echo hi\n"}};
   absl::Status status =
-      CheckGuestHelpers(texts, {"a.sh"}, kRare, {"golden_expand"});
+      CheckGuestHelpers(texts, {"a.sh"}, (*kRare), {"golden_expand"});
   EXPECT_THAT(status, StatusIs(absl::StatusCode::kFailedPrecondition,
                                HasSubstr("none of its scripts")));
   EXPECT_THAT(status.ToString(), HasSubstr("fix: delete golden_expand"));
@@ -203,26 +207,26 @@ TEST(Helpers, OneNoScriptNamesIsRefusedWithTheFix) {
 
 TEST(Helpers, ANameBuiltFromAVariableIsRefusedUnlessTheLineSaysWhy) {
   GuestClosureTexts texts = {{"a.sh", "\"/bin/$tool\" x\n"}};
-  EXPECT_THAT(CheckGuestHelpers(texts, {"a.sh"}, kRare, {}),
+  EXPECT_THAT(CheckGuestHelpers(texts, {"a.sh"}, (*kRare), {}),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("built from a variable")));
   texts["a.sh"] = "\"/bin/$tool\" x # helper-name-ok: a shim\n";
-  EXPECT_THAT(CheckGuestHelpers(texts, {"a.sh"}, kRare, {}), IsOk());
+  EXPECT_THAT(CheckGuestHelpers(texts, {"a.sh"}, (*kRare), {}), IsOk());
 }
 
 TEST(Helpers, TheRightSetPasses) {
   GuestClosureTexts texts = {{"a.sh", "/bin/golden_expand x\n"}};
-  EXPECT_THAT(CheckGuestHelpers(texts, {"a.sh"}, kRare, {"golden_expand"}),
+  EXPECT_THAT(CheckGuestHelpers(texts, {"a.sh"}, (*kRare), {"golden_expand"}),
               IsOk());
 }
 
 TEST(Helpers, AreInTheArchiveUnderBin) {
   GuestClosureTexts texts = Guest();
   absl::StatusOr<GuestClosureScripts> with = GuestClosureScriptsFor(
-      texts, "cancel.sh", false, false, kImage, {{"dcfs_bench", "ELF"}});
+      texts, "cancel.sh", false, false, (*kImage), {{"dcfs_bench", "ELF"}});
   ASSERT_THAT(with, IsOk());
   absl::StatusOr<GuestClosureScripts> without =
-      GuestClosureScriptsFor(texts, "cancel.sh", false, false, kImage);
+      GuestClosureScriptsFor(texts, "cancel.sh", false, false, (*kImage));
   ASSERT_THAT(without, IsOk());
   EXPECT_THAT(with->archive, HasSubstr("bin/dcfs_bench"));
   EXPECT_THAT(without->archive, ::testing::Not(HasSubstr("bin/dcfs_bench")));

@@ -51,7 +51,7 @@ constexpr size_t kBytes = size_t{4} << 20;
 constexpr size_t kAlignment = 4096;
 constexpr int kRounds = 20;
 constexpr size_t kSlowChunk = size_t{64} << 20;
-constexpr int kSlowChunks = 16;
+constexpr size_t kSlowChunks = 16;
 constexpr size_t kPatternPeriod = 251;
 constexpr int64_t kNsPerSecond = 1'000'000'000;
 constexpr double kNsPerMs = 1e6;
@@ -117,7 +117,7 @@ struct Read {
   const FileDescriptor *file = nullptr;
   std::byte *buffer = nullptr;
   size_t chunk = 0;
-  int chunks = 0;
+  size_t chunks = 0;
   std::atomic<int> *finished = nullptr;
   size_t bytes = 0;
   int rank = 0;
@@ -127,7 +127,7 @@ struct Read {
 void ReadOnce(Read *read) {
   // The chunks are read one after the other, as one long read.
   size_t total = 0;
-  for (int index = 0; index < read->chunks; ++index) {
+  for (size_t index = 0; index < read->chunks; ++index) {
     absl::StatusOr<size_t> got =
         BackingPread(*read->file, read->buffer, read->chunk,
                      static_cast<off_t>(index * read->chunk));
@@ -212,7 +212,7 @@ struct Round {
 };
 
 absl::StatusOr<Round> RunRound(const std::string &path, std::byte *buffer,
-                               size_t chunk, int chunks) {
+                               size_t chunk, size_t chunks) {
   ASSIGN_OR_RETURN(FileDescriptor file,
                    syscalls::open(path, O_RDONLY | O_DIRECT));
   std::atomic<int> finished{0};
@@ -237,7 +237,7 @@ absl::StatusOr<Round> RunRound(const std::string &path, std::byte *buffer,
 // `rounds` races of a read of `chunks` times `chunk` bytes of `path` against
 // a one-second sleep; prints each and how many the read won.
 void RaceRounds(std::string_view name, const std::string &path,
-                std::byte *buffer, size_t chunk, int chunks,
+                std::byte *buffer, size_t chunk, size_t chunks,
                 const TimeTravelIowaitTest &test) {
   int read_first = 0;
   int timer_first = 0;
@@ -286,7 +286,7 @@ TEST_F(TimeTravelIowaitTest, ASlowReadRacedAgainstAOneSecondTimer) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor file,
       syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC | O_DIRECT, 0644));
-  for (int index = 0; index < kSlowChunks; ++index) {
+  for (size_t index = 0; index < kSlowChunks; ++index) {
     ASSERT_OK_AND_ASSIGN(size_t written,
                          BackingPwrite(file, big.get(), kSlowChunk,
                                        static_cast<off_t>(index * kSlowChunk)));

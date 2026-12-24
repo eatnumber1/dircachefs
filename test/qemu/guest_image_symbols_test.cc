@@ -55,7 +55,8 @@ std::size_t RoundUp(std::size_t n) {
   return (n + kCpioAlignment - 1) / kCpioAlignment * kCpioAlignment;
 }
 
-std::size_t CpioField(std::string_view cpio, std::size_t at, int index) {
+std::size_t CpioField(std::string_view cpio, std::size_t at,
+                      std::size_t index) {
   std::size_t value = 0;
   std::size_t from = at + kMagicSize + (kHexDigits * index);
   EXPECT_TRUE(absl::SimpleHexAtoi(cpio.substr(from, kHexDigits), &value));

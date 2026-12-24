@@ -541,7 +541,8 @@ absl::Status BindReadOnly(std::string_view root, std::string_view mountpoint) {
   absl::Status remounted = BackingMount(
       nullptr, mountpoint, nullptr, MS_BIND | MS_REMOUNT | MS_RDONLY, nullptr);
   if (!remounted.ok()) {
-    RETURN_IF_ERROR(BackingUmount2(mountpoint, 0));
+    absl::Status unmounted = BackingUmount2(mountpoint, 0);
+    if (!unmounted.ok()) remounted = std::move(unmounted);
   }
   return remounted;
 }

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
@@ -293,45 +294,47 @@ TEST(HostShLauncher, AnUndeclaredAppletIsNotFound) {
 // in the declared tools that is on the list and not here fails, so an applet
 // added to HOST_TOOL_APPLETS that execs gets its line.
 const absl::btree_map<std::string, std::string> &ExecCapable() {
-  static const absl::btree_map<std::string, std::string> kCommands = {
-      {"env", "env od -h"},
-      {"timeout", "timeout 5 od -h"},
-      {"find", FindRunning("od -h")},
-      {"sh", "sh -c 'od -h'"},
-      {"install", InstallStripping()},
-      {"tar", TarRunning("od -h")},
-      {"xargs", "echo x | xargs od -h"},
-      {"nohup", "nohup od -h"},
-      {"nice", "nice od -h"},
-      {"ionice", "ionice od -h"},
-      {"setsid", "setsid od -h"},
-      {"chroot", "chroot / od -h"},
-      {"flock", "flock /dev/null od -h"},
-      {"watch", "watch od -h"},
-      {"time", "time od -h"},
-      {"taskset", "taskset 1 od -h"},
-      {"nsenter", "nsenter od -h"},
-      {"unshare", "unshare od -h"},
-      {"su", "su -c od root"},
-      {"runuser", "runuser -u root od"},
-      {"start-stop-daemon", "start-stop-daemon -S -x od"},
-      {"run-parts", "run-parts /nonexistent"},
-      {"script", "script -c od /dev/null"},
-  };
-  return kCommands;
+  static const absl::NoDestructor<absl::btree_map<std::string, std::string>>
+      kCommands(absl::btree_map<std::string, std::string>{
+          {"env", "env od -h"},
+          {"timeout", "timeout 5 od -h"},
+          {"find", FindRunning("od -h")},
+          {"sh", "sh -c 'od -h'"},
+          {"install", InstallStripping()},
+          {"tar", TarRunning("od -h")},
+          {"xargs", "echo x | xargs od -h"},
+          {"nohup", "nohup od -h"},
+          {"nice", "nice od -h"},
+          {"ionice", "ionice od -h"},
+          {"setsid", "setsid od -h"},
+          {"chroot", "chroot / od -h"},
+          {"flock", "flock /dev/null od -h"},
+          {"watch", "watch od -h"},
+          {"time", "time od -h"},
+          {"taskset", "taskset 1 od -h"},
+          {"nsenter", "nsenter od -h"},
+          {"unshare", "unshare od -h"},
+          {"su", "su -c od root"},
+          {"runuser", "runuser -u root od"},
+          {"start-stop-daemon", "start-stop-daemon -S -x od"},
+          {"run-parts", "run-parts /nonexistent"},
+          {"script", "script -c od /dev/null"},
+      });
+  return (*kCommands);
 }
 
 // The declared names that run no command of their own. awk runs one only by
 // system() or a pipe, through the machine's /bin/sh, which the scripts'
 // command-word check refuses in an awk program (host_script_commands_test).
 const absl::btree_set<std::string> &RunsNoCommand() {
-  static const absl::btree_set<std::string> kNames = {
-      "awk", "basename",  "cat",     "chmod",  "cmp",  "cp",       "cut",
-      "dd",  "diff",      "dirname", "grep",   "gzip", "head",     "ln",
-      "ls",  "mkdir",     "mkfifo",  "mktemp", "mv",   "readlink", "rm",
-      "sed", "sha256sum", "sleep",   "sort",   "stat", "tail",     "tee",
-      "tr",  "truncate",  "wc"};
-  return kNames;
+  static const absl::NoDestructor<absl::btree_set<std::string>> kNames(
+      absl::btree_set<std::string>{
+          "awk", "basename",  "cat",     "chmod",  "cmp",  "cp",       "cut",
+          "dd",  "diff",      "dirname", "grep",   "gzip", "head",     "ln",
+          "ls",  "mkdir",     "mkfifo",  "mktemp", "mv",   "readlink", "rm",
+          "sed", "sha256sum", "sleep",   "sort",   "stat", "tail",     "tee",
+          "tr",  "truncate",  "wc"});
+  return (*kNames);
 }
 
 // Every declared name is exactly one of: one that runs a command (ExecCapable,

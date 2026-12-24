@@ -31,6 +31,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
@@ -102,8 +103,8 @@ struct Node {
 // process read, so that a test binary can say at its end which shapes its
 // kernel sent (kernel_facts_fuse_requests_test).
 inline ShapeSet &ObservedShapes() {
-  static ShapeSet shapes;
-  return shapes;
+  static absl::NoDestructor<ShapeSet> shapes;
+  return *shapes;
 }
 
 // What the INIT replies of every RawFuse of this process granted, for the

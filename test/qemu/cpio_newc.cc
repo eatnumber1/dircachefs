@@ -29,7 +29,8 @@ void Pad(std::string *archive) {
 
 void CpioAddEntry(std::string *archive, std::string_view name, unsigned mode,
                   std::string_view data) {
-  std::uint32_t inode = kFirstInode + (archive->size() / kAlignment) + 1;
+  auto inode = static_cast<std::uint32_t>(kFirstInode +
+                                          (archive->size() / kAlignment) + 1);
   absl::StrAppendFormat(archive,
                         "070701%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x"
                         "%08x%08x",

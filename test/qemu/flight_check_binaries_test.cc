@@ -161,7 +161,7 @@ std::string MarkerStream(int per_cpu) {
   std::string pages;
   uint64_t time_stamp = kCpu0PageTime;
   for (int first = 0; first < per_cpu; first += kMarkersPerPage) {
-    for (int cpu = 0; cpu < kFlightMarkerCpus; ++cpu) {
+    for (uint16_t cpu = 0; cpu < kFlightMarkerCpus; ++cpu) {
       std::string records;
       for (int i = first; i < per_cpu && i < first + kMarkersPerPage; ++i) {
         records += MarkerEvent(cpu, i);

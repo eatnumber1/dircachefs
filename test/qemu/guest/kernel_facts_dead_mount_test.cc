@@ -221,8 +221,9 @@ std::string Describe(const inotify_event &e,
   if ((e.mask & IN_CLOSE_WRITE) != 0) what = "close_write";
   if ((e.mask & IN_CLOSE_NOWRITE) != 0) what = "close_nowrite";
   bool named = e.wd >= 1 && static_cast<size_t>(e.wd) <= names.size();
-  return absl::StrCat(what, " ",
-                      named ? names[e.wd - 1] : absl::StrCat("wd ", e.wd));
+  return absl::StrCat(
+      what, " ",
+      named ? names[static_cast<size_t>(e.wd) - 1] : absl::StrCat("wd ", e.wd));
 }
 
 // The inotify events queued so far, described.

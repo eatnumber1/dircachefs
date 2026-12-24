@@ -213,8 +213,9 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
   // 1. Assert: every writer's payloads present, complete and in order.
   ASSERT_EQ(drain0.data_events.size(), static_cast<size_t>(kMarkersPerCpu));
   for (int i = 0; i < kMarkersPerCpu; ++i) {
-    ASSERT_OK_AND_ASSIGN(std::string_view text,
-                         ExtractMarkerText(drain0.data_events[i].payload));
+    ASSERT_OK_AND_ASSIGN(
+        std::string_view text,
+        ExtractMarkerText(drain0.data_events[static_cast<size_t>(i)].payload));
     ASSERT_OK_AND_ASSIGN(MarkerInfo marker, ParseMarker(text));
     EXPECT_EQ(marker.cpu, 0);
     EXPECT_EQ(marker.seq, i);
@@ -222,8 +223,9 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
 
   ASSERT_EQ(drain1.data_events.size(), static_cast<size_t>(kMarkersPerCpu));
   for (int i = 0; i < kMarkersPerCpu; ++i) {
-    ASSERT_OK_AND_ASSIGN(std::string_view text,
-                         ExtractMarkerText(drain1.data_events[i].payload));
+    ASSERT_OK_AND_ASSIGN(
+        std::string_view text,
+        ExtractMarkerText(drain1.data_events[static_cast<size_t>(i)].payload));
     ASSERT_OK_AND_ASSIGN(MarkerInfo marker, ParseMarker(text));
     EXPECT_EQ(marker.cpu, 1);
     EXPECT_EQ(marker.seq, i);
@@ -258,12 +260,13 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
   std::array<int, kCpus> next_seq = {};
   std::array<uint64_t, kCpus> prev_ts = {};
   for (const auto &ev : merged) {
-    EXPECT_EQ(ev.seq, next_seq[ev.cpu]);
-    next_seq[ev.cpu]++;
+    auto cpu = static_cast<size_t>(ev.cpu);
+    EXPECT_EQ(ev.seq, next_seq[cpu]);
+    next_seq[cpu]++;
     if (ev.seq > 0) {
-      EXPECT_GT(ev.timestamp, prev_ts[ev.cpu]);
+      EXPECT_GT(ev.timestamp, prev_ts[cpu]);
     }
-    prev_ts[ev.cpu] = ev.timestamp;
+    prev_ts[cpu] = ev.timestamp;
   }
   EXPECT_EQ(next_seq[0], kMarkersPerCpu);
   EXPECT_EQ(next_seq[1], kMarkersPerCpu);

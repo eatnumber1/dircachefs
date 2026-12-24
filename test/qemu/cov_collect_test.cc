@@ -71,10 +71,12 @@ class CovCollectTest : public testing::Test {
   // The stand-in for cov-lcov.sh, as Bazel's runfiles name it.
   static std::string FakeScript() {
     std::string path = TestEnvironmentValue("FAKE_COV_SCRIPT");
-    if (path.starts_with('/')) return path;
-    absl::StatusOr<std::string> here = syscalls::getcwd();
-    EXPECT_TRUE(here.ok()) << here.status();
-    return absl::StrCat(here.ok() ? *here : ".", "/", path);
+    if (!path.starts_with('/')) {
+      absl::StatusOr<std::string> here = syscalls::getcwd();
+      EXPECT_TRUE(here.ok()) << here.status();
+      path = absl::StrCat(here.ok() ? *here : ".", "/", path);
+    }
+    return path;
   }
 
   std::string Path(std::string_view name) const {

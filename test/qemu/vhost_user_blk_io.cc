@@ -95,9 +95,9 @@ absl::Status FileBlockStore::Read(std::uint64_t offset,
                                   std::span<std::byte> out) {
   std::size_t have = 0;
   while (have < out.size()) {
-    ASSIGN_OR_RETURN(
-        std::size_t count,
-        BackingPread(image_, &out[have], out.size() - have, offset + have));
+    ASSIGN_OR_RETURN(std::size_t count,
+                     BackingPread(image_, &out[have], out.size() - have,
+                                  static_cast<off_t>(offset + have)));
     if (count == 0) {
       return absl::OutOfRangeError(
           absl::StrCat("the image ends ", out.size() - have,
@@ -200,9 +200,9 @@ absl::Status FileBlockStore::WriteImage(std::uint64_t offset,
                                         std::span<const std::byte> data) {
   std::size_t done = 0;
   while (done < data.size()) {
-    ASSIGN_OR_RETURN(
-        std::size_t count,
-        BackingPwrite(image_, &data[done], data.size() - done, offset + done));
+    ASSIGN_OR_RETURN(std::size_t count,
+                     BackingPwrite(image_, &data[done], data.size() - done,
+                                   static_cast<off_t>(offset + done)));
     if (count == 0) return absl::DataLossError("the image took no bytes");
     done += count;
   }

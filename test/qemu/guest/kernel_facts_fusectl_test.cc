@@ -304,7 +304,6 @@ class BareMount {
                       absl::StrCat(root.stx_dev_minor)));
   }
 
-  const std::string &mnt() const { return mnt_; }
   const std::string &conn() const { return conn_; }
   const SuperProbe &probe() const { return probe_; }
   const FileDescriptor &device() const { return device_; }
@@ -465,7 +464,7 @@ TEST(FusectlFactsTest, ADetachedMountListsTheSameConnections) {
     mnts.push_back(Path(TestTmp(), absl::StrCat("same_mnt_", tag)));
     ASSERT_THAT(Mkdir(mnts.back()), IsOk());
   }
-  auto start = [&](int i) {
+  auto start = [&](size_t i) {
     return DcfsMount::Start(
         {.source = src,
          .mountpoint = mnts[i],
@@ -1115,7 +1114,7 @@ absl::StatusOr<MappedPage> MapFirstPage(RawFuse &other) {
     mapped.emplace(MappedPage{.file = std::move(opened), .page = page});
     return absl::OkStatus();
   });
-  RETURN_IF_ERROR(served);
+  if (!served.ok()) mapped = std::move(served);
   return mapped;
 }
 

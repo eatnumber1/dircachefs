@@ -58,7 +58,10 @@ class Evaluator {
   }
 
   void SkipSpace() {
-    while (pos_ < text_.size() && absl::ascii_isspace(text_[pos_])) ++pos_;
+    while (pos_ < text_.size() &&
+           absl::ascii_isspace(static_cast<unsigned char>(text_[pos_]))) {
+      ++pos_;
+    }
   }
 
   bool Eat(std::string_view token) {
@@ -91,7 +94,8 @@ class Evaluator {
     SkipSpace();
     size_t start = pos_;
     while (pos_ < text_.size() &&
-           (absl::ascii_isalnum(text_[pos_]) || text_[pos_] == '_')) {
+           (absl::ascii_isalnum(static_cast<unsigned char>(text_[pos_])) ||
+            text_[pos_] == '_')) {
       ++pos_;
     }
     std::string_view field = text_.substr(start, pos_ - start);
@@ -103,7 +107,7 @@ class Evaluator {
     }
     SkipSpace();
     absl::StatusOr<bool> matches = Matches(field);
-    if (!matches.ok()) return matches;
+    if (!matches.ok()) return matches.status();
     return *matches == equal;
   }
 
@@ -123,7 +127,10 @@ class Evaluator {
   // Whether the number that follows is `pid`.
   absl::StatusOr<bool> PidMatches(int64_t pid) {
     size_t number_start = pos_;
-    while (pos_ < text_.size() && absl::ascii_isdigit(text_[pos_])) ++pos_;
+    while (pos_ < text_.size() &&
+           absl::ascii_isdigit(static_cast<unsigned char>(text_[pos_]))) {
+      ++pos_;
+    }
     int64_t number = 0;
     if (!absl::SimpleAtoi(text_.substr(number_start, pos_ - number_start),
                           &number)) {

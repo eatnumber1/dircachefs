@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -74,13 +75,14 @@ MarginReport Check(const std::vector<MarginGuest> &guests,
   return CheckMargins(guests, sizes, kOverheads, floor);
 }
 
-const absl::btree_map<std::string, MarginArchiveSize> kSizes = {
-    {"image", Archive(60, 25)},
-    {"modules", Archive(kModulesMb, 3)},
-    {"scripts", Archive(kScriptsMb, 1)},
-    {"disks", Archive(kDisksMb, 2)},
-    {"big", Archive(80, 33)},
-};
+const absl::NoDestructor<absl::btree_map<std::string, MarginArchiveSize>>
+    kSizes(absl::btree_map<std::string, MarginArchiveSize>{
+        {"image", Archive(60, 25)},
+        {"modules", Archive(kModulesMb, 3)},
+        {"scripts", Archive(kScriptsMb, 1)},
+        {"disks", Archive(kDisksMb, 2)},
+        {"big", Archive(80, 33)},
+    });
 
 // The pages the root of `guest` may hold: what a margin of zero is.
 uint64_t LimitPages(
@@ -90,20 +92,20 @@ uint64_t LimitPages(
 }
 
 TEST(CheckMargins, AGuestThatFitsHasItsRoomAsTheMargin) {
-  MarginReport report = Check({MakeGuest("//t:a", kMem256)}, kSizes, kFloor);
+  MarginReport report = Check({MakeGuest("//t:a", kMem256)}, (*kSizes), kFloor);
   ASSERT_THAT(report.rows, SizeIs(1));
   MarginRow &row = report.rows[0];
   EXPECT_EQ(row.file_pages, 69 * kPagesPerMb);
-  EXPECT_DOUBLE_EQ(row.margin_mb,
-                   (static_cast<double>(row.limit_pages) - row.file_pages) *
-                       kMarginPageBytes / 1e6);
+  EXPECT_DOUBLE_EQ(row.margin_mb, (static_cast<double>(row.limit_pages) -
+                                   static_cast<double>(row.file_pages)) *
+                                      kMarginPageBytes / 1e6);
   EXPECT_EQ(row.image_bytes, 60 * kMb);
   EXPECT_EQ(row.packed_bytes, 29 * kMb);
 }
 
 TEST(CheckMargins, TheLastPageThatFitsPassesAndOneMoreDoesNot) {
   MarginGuest guest = MakeGuest("//t:edge", kMem256);
-  absl::btree_map<std::string, MarginArchiveSize> sizes = kSizes;
+  absl::btree_map<std::string, MarginArchiveSize> sizes = (*kSizes);
   uint64_t limit = LimitPages(guest, sizes);
   // The image's files fill the limit but for the other archives' pages.
   uint64_t others = (kModulesMb + kScriptsMb) * kPagesPerMb;
@@ -118,7 +120,7 @@ TEST(CheckMargins, TheLastPageThatFitsPassesAndOneMoreDoesNot) {
 
 TEST(CheckMargins, JustBelowTheFloorFailsAndNamesTheTarget) {
   MarginGuest guest = MakeGuest("//t:near", kMem256);
-  absl::btree_map<std::string, MarginArchiveSize> sizes = kSizes;
+  absl::btree_map<std::string, MarginArchiveSize> sizes = (*kSizes);
   uint64_t limit = LimitPages(guest, sizes);
   uint64_t floor_pages = static_cast<uint64_t>(
       std::ceil(kFloor * static_cast<double>(kMb) / kMarginPageBytes));
@@ -135,15 +137,15 @@ TEST(CheckMargins, JustBelowTheFloorFailsAndNamesTheTarget) {
 }
 
 TEST(CheckMargins, MoreMemoryRaisesTheLimitByHalfOfWhatItAddsLessOverhead) {
-  uint64_t at_256 = LimitPages(MakeGuest("//t:a", kMem256), kSizes);
-  uint64_t at_320 = LimitPages(MakeGuest("//t:a", kMem320), kSizes);
+  uint64_t at_256 = LimitPages(MakeGuest("//t:a", kMem256), (*kSizes));
+  uint64_t at_320 = LimitPages(MakeGuest("//t:a", kMem320), (*kSizes));
   // 64 MiB is 16384 pages, of which 512 more are the kernel's own.
   EXPECT_EQ(at_320 - at_256, (16384 - (12018 - 11506)) / 2);
 }
 
 TEST(CheckMargins, AGuestWhoseMemoryWasNotMeasuredFailsWithoutARow) {
   MarginReport report =
-      Check({MakeGuest("//t:small", kMemUnmeasured)}, kSizes, kFloor);
+      Check({MakeGuest("//t:small", kMemUnmeasured)}, (*kSizes), kFloor);
   EXPECT_THAT(report.rows, IsEmpty());
   ASSERT_THAT(report.failures, SizeIs(1));
   EXPECT_THAT(report.failures[0], HasSubstr("//t:small"));
@@ -154,18 +156,18 @@ TEST(CheckMargins, AGuestWhoseMemoryWasNotMeasuredFailsWithoutARow) {
 TEST(CheckMargins, TheCpuCountSelectsTheMeasuredOverhead) {
   MarginGuest two = MakeGuest("//t:two", kMem256);
   two.cpus = 2;
-  uint64_t one_cpu = LimitPages(MakeGuest("//t:one", kMem256), kSizes);
-  EXPECT_EQ(one_cpu - LimitPages(two, kSizes), (11600 - 11506) / 2);
+  uint64_t one_cpu = LimitPages(MakeGuest("//t:one", kMem256), (*kSizes));
+  EXPECT_EQ(one_cpu - LimitPages(two, (*kSizes)), (11600 - 11506) / 2);
   MarginGuest three = MakeGuest("//t:three", kMem256);
   three.cpus = kThreeCpus;
-  MarginReport report = Check({three}, kSizes, kFloor);
+  MarginReport report = Check({three}, (*kSizes), kFloor);
   EXPECT_THAT(report.rows, IsEmpty());
   ASSERT_THAT(report.failures, SizeIs(1));
   EXPECT_THAT(report.failures[0], HasSubstr("with 3 CPUs"));
 }
 
 TEST(CheckMargins, ThePackedArchivesAreTakenOutOfTheMemory) {
-  absl::btree_map<std::string, MarginArchiveSize> sizes = kSizes;
+  absl::btree_map<std::string, MarginArchiveSize> sizes = (*kSizes);
   uint64_t before = LimitPages(MakeGuest("//t:a", kMem256), sizes);
   sizes["image"].packed_bytes += kExtraPackedMb * kMb;
   uint64_t after = LimitPages(MakeGuest("//t:a", kMem256), sizes);
@@ -176,7 +178,7 @@ TEST(CheckMargins, ThePackedArchivesAreTakenOutOfTheMemory) {
 TEST(CheckMargins, AGuestWithNoScriptsArchiveHasNone) {
   MarginGuest guest = MakeGuest("//t:traced", kMem256);
   guest.scripts = "";
-  MarginReport report = Check({guest}, kSizes, kFloor);
+  MarginReport report = Check({guest}, (*kSizes), kFloor);
   ASSERT_THAT(report.rows, SizeIs(1));
   EXPECT_EQ(report.rows[0].scripts_bytes, 0);
   EXPECT_EQ(report.rows[0].file_pages, 68 * kPagesPerMb);
@@ -185,7 +187,7 @@ TEST(CheckMargins, AGuestWithNoScriptsArchiveHasNone) {
 TEST(CheckMargins, AMissingSizeFailsLoudlyAndNeverPasses) {
   MarginGuest guest = MakeGuest("//t:lost", kMem4096);
   guest.modules = "modules_not_built";
-  MarginReport report = Check({guest}, kSizes, kFloor);
+  MarginReport report = Check({guest}, (*kSizes), kFloor);
   EXPECT_THAT(report.rows, IsEmpty());
   ASSERT_THAT(report.failures, SizeIs(1));
   EXPECT_THAT(report.failures[0], HasSubstr("//t:lost"));
@@ -193,21 +195,21 @@ TEST(CheckMargins, AMissingSizeFailsLoudlyAndNeverPasses) {
   EXPECT_THAT(report.failures[0], HasSubstr("no unpacked size"));
   // Every archive is looked up, not only the first.
   guest.image = "image_not_built";
-  EXPECT_THAT(Check({guest}, kSizes, kFloor).failures, SizeIs(2));
+  EXPECT_THAT(Check({guest}, (*kSizes), kFloor).failures, SizeIs(2));
 }
 
 TEST(CheckMargins, TheRamDisksArchiveCounts) {
   MarginGuest plain = MakeGuest("//t:plain", kMem256);
   MarginGuest disks = MakeGuest("//t:disks", kMem256);
   disks.ram_disks = "disks";
-  MarginReport report = Check({plain, disks}, kSizes, kFloor);
+  MarginReport report = Check({plain, disks}, (*kSizes), kFloor);
   ASSERT_THAT(report.rows, SizeIs(2));
   EXPECT_EQ(report.rows[0].target, "//t:disks");
   EXPECT_EQ(report.rows[0].ram_disks_bytes, 5 * kMb);
   EXPECT_EQ(report.rows[0].file_pages,
             report.rows[1].file_pages + (kDisksMb * kPagesPerMb));
   disks.ram_disks = "disks_not_built";
-  EXPECT_THAT(Check({disks}, kSizes, kFloor).failures,
+  EXPECT_THAT(Check({disks}, (*kSizes), kFloor).failures,
               ElementsAre(HasSubstr("ram-disks archive disks_not_built")));
 }
 
@@ -216,7 +218,7 @@ TEST(CheckMargins, TwoTargetsSharingAnArchiveAreEachCounted) {
   MarginGuest b = MakeGuest("//t:b", kMem256);
   b.image = "big";
   MarginGuest c = MakeGuest("//t:c", kMem256);
-  MarginReport report = Check({a, b, c}, kSizes, kFloor);
+  MarginReport report = Check({a, b, c}, (*kSizes), kFloor);
   // The sharers a and c have the one margin; b, with the bigger image, is
   // nearest and the only one to fail.
   ASSERT_THAT(report.rows, SizeIs(3));
@@ -230,7 +232,7 @@ TEST(CheckMargins, TheRowsAreTheNearestFirst) {
   MarginReport report =
       Check({MakeGuest("//t:roomy", kMem512), MakeGuest("//t:tight", kMem256),
              MakeGuest("//t:mid", kMem300)},
-            kSizes, kFloor);
+            (*kSizes), kFloor);
   ASSERT_THAT(report.rows, SizeIs(3));
   EXPECT_EQ(report.rows[0].target, "//t:tight");
   EXPECT_EQ(report.rows[1].target, "//t:mid");

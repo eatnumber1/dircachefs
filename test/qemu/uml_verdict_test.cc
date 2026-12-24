@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
@@ -1700,17 +1701,19 @@ constexpr std::size_t kCreate = 0;
 constexpr std::size_t kDisk2Read = 2;
 constexpr std::size_t kDaemonSteps = 3;
 
-const std::vector<std::string> kPlainRows = {
-    "create | ms | 20", "disk1-read | runs | 7", "disk2-read | runs | 100",
-    "daemon | steps | 7", "daemon | transactions | 56"};
+const absl::NoDestructor<std::vector<std::string>> kPlainRows(
+    std::vector<std::string>{"create | ms | 20", "disk1-read | runs | 7",
+                             "disk2-read | runs | 100", "daemon | steps | 7",
+                             "daemon | transactions | 56"});
 
 TEST(UmlExpectationTest, TheBuildsRowsMatchingIsNoProblem) {
-  EXPECT_EQ(UmlExpectationProblem("f.expected", kExpected, "plain", kPlainRows),
-            "");
+  EXPECT_EQ(
+      UmlExpectationProblem("f.expected", kExpected, "plain", (*kPlainRows)),
+      "");
 }
 
 TEST(UmlExpectationTest, ADifferingRowIsPrintedAsTheLineToPaste) {
-  std::vector<std::string> rows = kPlainRows;
+  std::vector<std::string> rows = (*kPlainRows);
   rows[kCreate] = "create | ms | 25";
   std::string problem =
       UmlExpectationProblem("f.expected", kExpected, "plain", rows);
@@ -1724,7 +1727,7 @@ TEST(UmlExpectationTest, ADifferingRowIsPrintedAsTheLineToPaste) {
 }
 
 TEST(UmlExpectationTest, AMeasuredRowTheFileLacksIsAPlusLineAlone) {
-  std::vector<std::string> rows = kPlainRows;
+  std::vector<std::string> rows = (*kPlainRows);
   rows.emplace_back("new | ms | 3");
   std::string problem =
       UmlExpectationProblem("f.expected", kExpected, "plain", rows);
@@ -1774,7 +1777,7 @@ TEST(UmlExpectationTest, SeveralDifferingRowsAreCounted) {
 // Two rows of one step and metric cannot both be held to the file's one
 // value: the second would pass unexamined.
 TEST(UmlExpectationTest, AMeasuredRowPrintedTwiceIsRefused) {
-  std::vector<std::string> rows = kPlainRows;
+  std::vector<std::string> rows = (*kPlainRows);
   rows.emplace_back("create | ms | 99");
   std::string problem =
       UmlExpectationProblem("f.expected", kExpected, "plain", rows);
@@ -1839,7 +1842,7 @@ TEST(UmlExpectationTest, NoDaemonCountsFailInPlain) {
 }
 
 TEST(UmlExpectationTest, ABoundExceededFailsInPlain) {
-  std::vector<std::string> rows = kPlainRows;
+  std::vector<std::string> rows = (*kPlainRows);
   rows[kDisk2Read] = "disk2-read | runs | 101";
   std::string problem = UmlExpectationProblem("f", kExpected, "plain", rows);
   EXPECT_THAT(problem, HasSubstr("f: build plain: "));
@@ -1868,7 +1871,7 @@ TEST(UmlExpectationTest, ABoundNotReachedPassesAndEqualPasses) {
 // The bound may only fall: a failure for another reason offers the lower
 // value to paste, as the budgets do.
 TEST(UmlExpectationTest, AFailureOffersTheLowerBoundToPaste) {
-  std::vector<std::string> rows = kPlainRows;
+  std::vector<std::string> rows = (*kPlainRows);
   rows[kDisk2Read] = "disk2-read | runs | 90";
   rows[kDaemonSteps] = "daemon | steps | 8";
   std::string problem = UmlExpectationProblem("f", kExpected, "plain", rows);

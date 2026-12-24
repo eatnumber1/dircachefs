@@ -222,9 +222,9 @@ absl::Status VhostUserBlk::Schedule(Request request) {
   RETURN_IF_ERROR(schedule_->CheckNoSelfWait(index));
   Track(request, true);
   Log("TT-HELD", request);
-  schedule_->Defer(index, [this, request = std::move(request), due] {
-    Track(request, false);
-    return ScheduleCompletion(request, std::max(due, controller_->now()));
+  schedule_->Defer(index, [this, held = std::move(request), due] {
+    Track(held, false);
+    return ScheduleCompletion(held, std::max(due, controller_->now()));
   });
   return absl::OkStatus();
 }
@@ -252,8 +252,9 @@ std::string VhostUserBlk::Describe(const Request &request) const {
 
 absl::Status VhostUserBlk::ScheduleCompletion(Request request,
                                               std::uint64_t time) {
-  return controller_->Schedule(
-      time, [this, request = std::move(request)] { return Complete(request); });
+  return controller_->Schedule(time, [this, completing = std::move(request)] {
+    return Complete(completing);
+  });
 }
 
 std::optional<std::vector<std::span<std::byte>>> VhostUserBlk::Buffers(

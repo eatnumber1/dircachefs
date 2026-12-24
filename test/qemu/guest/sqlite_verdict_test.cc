@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
@@ -51,7 +52,7 @@ std::string Output(int errors, int tests, const std::string &names = "") {
   return out;
 }
 
-const absl::flat_hash_set<std::string> kNoKnown;
+const absl::NoDestructor<absl::flat_hash_set<std::string>> kNoKnown;
 
 // ---- ParseTestfixtureOutput -------------------------------------------------
 
@@ -122,69 +123,72 @@ TEST(ParseTest, ExitIsKeptAsGiven) {
 // ---- Judge: no answer -------------------------------------------------------
 
 TEST(JudgeTest, NativeMissingIsNoAnswer) {
-  EXPECT_EQ(Judge(std::nullopt, Parse(Output(0, 5)), kNoKnown),
+  EXPECT_EQ(Judge(std::nullopt, Parse(Output(0, 5)), (*kNoKnown)),
             Verdict::kNoAnswer);
 }
 
 TEST(JudgeTest, BothMissingIsNoAnswerNotSame) {
-  EXPECT_EQ(Judge(std::nullopt, std::nullopt, kNoKnown), Verdict::kNoAnswer);
+  EXPECT_EQ(Judge(std::nullopt, std::nullopt, (*kNoKnown)), Verdict::kNoAnswer);
 }
 
 TEST(JudgeTest, DcfsMissingTheGuestNeverReachedTheFileIsNoAnswer) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), std::nullopt, kNoKnown),
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), std::nullopt, (*kNoKnown)),
             Verdict::kNoAnswer);
 }
 
 TEST(JudgeTest, NativeEmptyOutputIsNoAnswerEvenWhenDcfsIsAlsoEmpty) {
-  EXPECT_EQ(Judge(Parse(""), Parse(""), kNoKnown), Verdict::kNoAnswer);
+  EXPECT_EQ(Judge(Parse(""), Parse(""), (*kNoKnown)), Verdict::kNoAnswer);
 }
 
 TEST(JudgeTest, NativeZeroTestsRunIsNoAnswerEvenWhenDcfsRunsZeroToo) {
-  EXPECT_EQ(Judge(Parse(Output(0, 0)), Parse(Output(0, 0)), kNoKnown),
+  EXPECT_EQ(Judge(Parse(Output(0, 0)), Parse(Output(0, 0)), (*kNoKnown)),
             Verdict::kNoAnswer);
 }
 
 TEST(JudgeTest, NativeMissingSummaryLineIsNoAnswer) {
-  EXPECT_EQ(Judge(Parse("select1-1.1... Ok\n"), Parse(Output(0, 5)), kNoKnown),
-            Verdict::kNoAnswer);
+  EXPECT_EQ(
+      Judge(Parse("select1-1.1... Ok\n"), Parse(Output(0, 5)), (*kNoKnown)),
+      Verdict::kNoAnswer);
 }
 
 TEST(JudgeTest, NativeCrashBySignalIsNoAnswer) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5), kCrash), Parse(Output(0, 5)), kNoKnown),
-            Verdict::kNoAnswer);
+  EXPECT_EQ(
+      Judge(Parse(Output(0, 5), kCrash), Parse(Output(0, 5)), (*kNoKnown)),
+      Verdict::kNoAnswer);
 }
 
 TEST(JudgeTest, NativeTimeoutIsNoAnswerEvenWhenDcfsTimesOutToo) {
-  EXPECT_EQ(Judge(Parse("", kTimeout), Parse("", kTimeout), kNoKnown),
+  EXPECT_EQ(Judge(Parse("", kTimeout), Parse("", kTimeout), (*kNoKnown)),
             Verdict::kNoAnswer);
 }
 
 // ---- Judge: dcfs failure ----------------------------------------------------
 
 TEST(JudgeTest, DcfsCrashWhereNativeCompletedIsDcfsFailure) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 5), kCrash), kNoKnown),
-            Verdict::kDcfsFailure);
+  EXPECT_EQ(
+      Judge(Parse(Output(0, 5)), Parse(Output(0, 5), kCrash), (*kNoKnown)),
+      Verdict::kDcfsFailure);
 }
 
 TEST(JudgeTest, DcfsTimeoutWhereNativeCompletedIsDcfsFailure) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse("", kTimeout), kNoKnown),
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse("", kTimeout), (*kNoKnown)),
             Verdict::kDcfsFailure);
 }
 
 TEST(JudgeTest, DcfsEmptyOutputWhereNativeCompletedIsDcfsFailure) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(""), kNoKnown),
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(""), (*kNoKnown)),
             Verdict::kDcfsFailure);
 }
 
 TEST(JudgeTest, DcfsNonZeroExitWhereNativeExitedZeroIsDcfsFailure) {
   EXPECT_EQ(
-      Judge(Parse(Output(0, 5)), Parse(Output(0, 5), kFailedExit), kNoKnown),
+      Judge(Parse(Output(0, 5)), Parse(Output(0, 5), kFailedExit), (*kNoKnown)),
       Verdict::kDcfsFailure);
 }
 
 TEST(JudgeTest, ExtraFailedNameOnlyUnderDcfsIsDcfsFailure) {
   EXPECT_EQ(Judge(Parse(Output(0, 5)),
-                  Parse(Output(1, 5, "a-1.2"), kFailedExit), kNoKnown),
+                  Parse(Output(1, 5, "a-1.2"), kFailedExit), (*kNoKnown)),
             Verdict::kDcfsFailure);
 }
 
@@ -197,29 +201,29 @@ TEST(JudgeTest, ExtraFailedNameOnlyUnderDcfsStaysFailureWhenOthersAreKnown) {
 
 TEST(JudgeTest, BothFailAndDcfsFailsOneMoreNameIsDcfsFailure) {
   EXPECT_EQ(Judge(Parse(Output(1, 5, "a-1.1"), kFailedExit),
-                  Parse(Output(2, 5, "a-1.1 a-1.2"), kFailedExit), kNoKnown),
+                  Parse(Output(2, 5, "a-1.1 a-1.2"), kFailedExit), (*kNoKnown)),
             Verdict::kDcfsFailure);
 }
 
 TEST(JudgeTest, FewerTestsUnderDcfsIsDcfsFailure) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 4)), kNoKnown),
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 4)), (*kNoKnown)),
             Verdict::kDcfsFailure);
 }
 
 TEST(JudgeTest, MoreTestsUnderDcfsIsDcfsFailure) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 6)), kNoKnown),
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 6)), (*kNoKnown)),
             Verdict::kDcfsFailure);
 }
 
 TEST(JudgeTest, DcfsZeroTestsWhereNativeRanSomeIsDcfsFailure) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 0)), kNoKnown),
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 0)), (*kNoKnown)),
             Verdict::kDcfsFailure);
 }
 
 // ---- Judge: same ------------------------------------------------------------
 
 TEST(JudgeTest, ZeroErrorsOnBothSidesAndSameCountIsSame) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 5)), kNoKnown),
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 5)), (*kNoKnown)),
             Verdict::kSame);
 }
 
@@ -231,7 +235,7 @@ TEST(JudgeTest, SameFailureOnBothSidesAndListedIsSame) {
 
 TEST(JudgeTest, SameFailureOnBothSidesAndUnlistedIsSameUnlisted) {
   EXPECT_EQ(Judge(Parse(Output(1, 5, "a-1.1"), kFailedExit),
-                  Parse(Output(1, 5, "a-1.1"), kFailedExit), kNoKnown),
+                  Parse(Output(1, 5, "a-1.1"), kFailedExit), (*kNoKnown)),
             Verdict::kSameUnlisted);
 }
 
@@ -246,7 +250,7 @@ TEST(JudgeTest,
   // dcfs passes what native failed: dcfs is not at fault, but native's
   // failure is not a listed backing failure, so the caller triages it.
   EXPECT_EQ(Judge(Parse(Output(1, 5, "a-1.1"), kFailedExit),
-                  Parse(Output(0, 5)), kNoKnown),
+                  Parse(Output(0, 5)), (*kNoKnown)),
             Verdict::kSameUnlisted);
 }
 

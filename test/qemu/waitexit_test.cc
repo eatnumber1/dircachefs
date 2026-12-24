@@ -29,6 +29,8 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
@@ -65,7 +67,7 @@ int g_pidfd_open_errno = 0;
 
 bool g_fake_poll = false;
 int g_poll_calls = 0;
-std::vector<PollStep> g_poll_steps;
+absl::NoDestructor<std::vector<PollStep>> g_poll_steps;
 
 void ResetFakes() {
   g_fake_pidfd_open = false;
@@ -80,11 +82,12 @@ void ResetFakes() {
 
   g_fake_poll = false;
   g_poll_calls = 0;
-  g_poll_steps.clear();
+  g_poll_steps->clear();
 }
 
 }  // namespace
 
+extern "C" int __wrap_pidfd_open(pid_t pid, unsigned int flags);
 extern "C" int __wrap_pidfd_open(pid_t pid, unsigned int flags) {
   if (!g_fake_pidfd_open) {
     return __real_pidfd_open(pid, flags);
@@ -108,6 +111,8 @@ extern "C" int __wrap_pidfd_open(pid_t pid, unsigned int flags) {
   return dup(g_fake_pidfd);
 }
 
+extern "C" int __wrap_poll(struct pollfd *absl_nullable fds, nfds_t nfds,
+                           int timeout);
 extern "C" int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
   if (!g_fake_poll) {
     return __real_poll(fds, nfds, timeout);
@@ -119,15 +124,15 @@ extern "C" int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
           "poll"){dcfs::WrapperScope::kSuite, ""};
   calls.Fired();
   g_poll_calls++;
-  if (g_poll_steps.empty()) {
+  if (g_poll_steps->empty()) {
     for (struct pollfd &entry : dcfs::SpanOf(fds, nfds)) {
       entry.revents = POLLIN;
     }
     return static_cast<int>(nfds);
   }
-  PollStep step = g_poll_steps.front();
-  if (g_poll_steps.size() > 1) {
-    g_poll_steps.erase(g_poll_steps.begin());
+  PollStep step = g_poll_steps->front();
+  if (g_poll_steps->size() > 1) {
+    g_poll_steps->erase(g_poll_steps->begin());
   }
   if (step.rc == -1) {
     errno = step.err;
@@ -145,7 +150,7 @@ TEST(WaitexitTest, NotReadyPollRetriesAndReadableReturnsZero) {
   ResetFakes();
   g_fake_pidfd_open = true;
   g_fake_poll = true;
-  g_poll_steps = {
+  *g_poll_steps = {
       PollStep{.rc = 0, .revents = 0, .err = 0},
       PollStep{.rc = 1, .revents = POLLIN, .err = 0},
   };
@@ -199,7 +204,7 @@ TEST(WaitexitTest, PollEintrRetries) {
   ResetFakes();
   g_fake_pidfd_open = true;
   g_fake_poll = true;
-  g_poll_steps = {
+  *g_poll_steps = {
       PollStep{.rc = -1, .revents = 0, .err = EINTR},
       PollStep{.rc = 1, .revents = POLLIN, .err = 0},
   };
@@ -289,7 +294,9 @@ class Waiter {
     std::string text;
     char buf[kPipeChunk];
     ssize_t n = 0;
-    while ((n = read(err_, buf, sizeof(buf))) > 0) text.append(buf, n);
+    while ((n = read(err_, buf, sizeof(buf))) > 0) {
+      text.append(buf, static_cast<size_t>(n));
+    }
     return text;
   }
 

@@ -2349,6 +2349,7 @@ cc_test(
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
         ":test_environment_value",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -2716,6 +2717,8 @@ wrapped_qemu_cc_test(
         "//dcfs:syscalls_process",
         "//dcfs/testonly:wrapper_calls",
         "//tools:waitexit",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -4346,6 +4349,7 @@ kernel_facts_test(
         "//dcfs/testonly:files",
         "//dcfs/testonly:fuse_init_offers",
         "//dcfs/testonly:process",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
@@ -4480,6 +4484,7 @@ kernel_facts_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
         "@absl//absl/log",
@@ -5225,6 +5230,7 @@ cc_library(
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/strings",
@@ -5354,16 +5360,22 @@ CTHON04_TEST_DEPS = [
     "@googletest//:gtest_main",
 ]
 
+# The destructors of guest/cthon04_test.h's classes, in one translation unit.
+cc_library(
+    name = "cthon04_fixture",
+    testonly = 1,
+    srcs = ["guest/cthon04_fixture.cc"],
+    hdrs = ["guest/cthon04_test.h"],
+    deps = CTHON04_TEST_DEPS,
+)
+
 # A separate binary keeps link-time faults out of the lock cells. It uses
 # the same setup and serving helpers and checks resources before teardown.
 wrapped_qemu_cc_test(
     name = "cthon04_failure_test",
     wrappers = "suite",  # the one unfiltered target runs every scenario
     size = "small",
-    srcs = [
-        "guest/cthon04_failure_test.cc",
-        "guest/cthon04_test.h",
-    ],
+    srcs = ["guest/cthon04_failure_test.cc"],
     disks = [("vdb", "ext4", "64M")],
     mem = 320,  # same Debian userland and server as the cells below
     modules = CTHON04_MODULES["nfs4"],
@@ -5374,7 +5386,10 @@ wrapped_qemu_cc_test(
         "poll",
         "read",
     ]],
-    deps = CTHON04_TEST_DEPS + ["//dcfs/testonly:wrapper_calls"],
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        "//dcfs/testonly:wrapper_calls",
+    ],
 )
 
 # tlock1 (the F_TEST on an unlocked file, including the (maxeof, maxeof)
@@ -5387,10 +5402,7 @@ wrapped_qemu_cc_test(
 [qemu_cc_test(
     name = "cthon04_tlock1_ext4_%s" % mount,
     size = "small",
-    srcs = [
-        "guest/cthon04_test.cc",
-        "guest/cthon04_test.h",
-    ],
+    srcs = ["guest/cthon04_test.cc"],
     args = [
         "--gtest_filter=Cthon04Test.Tlock1PassesOnBothVariants" + cell,
         "--gtest_fail_if_no_test_selected",
@@ -5400,7 +5412,7 @@ wrapped_qemu_cc_test(
     mem = 320,
     modules = CTHON04_MODULES[mount],
     rootfs = "//third_party/debian:rootfs_cthon04",
-    deps = CTHON04_TEST_DEPS,
+    deps = CTHON04_TEST_DEPS + [":cthon04_fixture"],
 ) for mount, cell in [
     ("local", "Locally"),
     ("nfs3", "OverNfs3"),
@@ -6303,6 +6315,7 @@ cc_binary(
 cc_library(
     name = "run_qemu_fake",
     testonly = 1,
+    srcs = ["run_qemu_fake.cc"],
     hdrs = ["run_qemu_fake.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -6431,6 +6444,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":test_environment_value",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -7428,6 +7442,7 @@ cc_test(
         ":busybox_shell",
         ":test_environment_value",
         "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -8171,6 +8186,7 @@ cc_test(
         "//dcfs/testonly:files",
         ":environment",
         ":test_environment_value",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -8962,6 +8978,7 @@ cc_test(
     srcs = ["guest/sqlite_verdict_test.cc"],
     deps = [
         ":sqlite_verdict",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -9782,6 +9799,8 @@ test_suite(
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -9866,6 +9885,7 @@ cc_test(
     srcs = ["guest_closure_test.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":cpio_newc",
         ":guest_closure",
@@ -10673,6 +10693,7 @@ cc_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "//dcfs:span_of",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -11248,6 +11269,7 @@ cc_test(
         ":skip_check",
         ":uml_start",
         ":uml_verdict_lib",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -11603,6 +11625,7 @@ cc_test(
     deps = [
         ":guest_margin",
         ":tmpfs_pages",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
@@ -11713,6 +11736,7 @@ cc_test(
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "//tools:script_test",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

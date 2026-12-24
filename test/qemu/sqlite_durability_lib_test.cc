@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -125,10 +126,11 @@ class SqliteDurabilityLibTest : public testing::Test {
 };
 
 // Arguments: from, to, cap, seed, exhaustive, sectors per block.
-const std::vector<std::string> kWide = {"10", "16", "100", "1", "64", "8"};
+const absl::NoDestructor<std::vector<std::string>> kWide(
+    std::vector<std::string>{"10", "16", "100", "1", "64", "8"});
 
 TEST_F(SqliteDurabilityLibTest, TwoFuaThreeOrdinarySixSubsetsAllTaken) {
-  States states = EpochStates(kEntries, kWide);
+  States states = EpochStates(kEntries, (*kWide));
   ASSERT_THAT(states.cov, testing::SizeIs(kCovFields));
   // COV, fua writes, ordinary writes, subsets, then the mode.
   EXPECT_THAT(
@@ -138,7 +140,7 @@ TEST_F(SqliteDurabilityLibTest, TwoFuaThreeOrdinarySixSubsetsAllTaken) {
 }
 
 TEST_F(SqliteDurabilityLibTest, EveryStateHoldsOnlyTheEpochsWrites) {
-  States states = EpochStates(kEntries, kWide);
+  States states = EpochStates(kEntries, (*kWide));
   ASSERT_THAT(states.cov, testing::SizeIs(kCovFields));
   size_t taken = 0;
   ASSERT_TRUE(absl::SimpleAtoi(states.cov[kCovTaken], &taken));
@@ -153,7 +155,7 @@ TEST_F(SqliteDurabilityLibTest, EveryStateHoldsOnlyTheEpochsWrites) {
 }
 
 TEST_F(SqliteDurabilityLibTest, EveryOrdinaryWriteOfSeveralBlocksIsTorn) {
-  States states = EpochStates(kEntries, kWide);
+  States states = EpochStates(kEntries, (*kWide));
   ASSERT_THAT(states.cov, testing::SizeIs(kCovFields));
   for (std::string_view cut :
        {"12:0-8", "12:0-16", "12:16-24", "12:8-24", "15:0-8", "15:8-16"}) {
@@ -174,7 +176,7 @@ TEST_F(SqliteDurabilityLibTest, EveryOrdinaryWriteOfSeveralBlocksIsTorn) {
 }
 
 TEST_F(SqliteDurabilityLibTest, FuaPrefixesAndSubsetsWithAllFuaWrites) {
-  States states = EpochStates(kEntries, kWide);
+  States states = EpochStates(kEntries, (*kWide));
   for (std::string_view want :
        {"fua 10", "fua 10 14", "subset 10 14 12", "subset 10 14 13 15"}) {
     EXPECT_THAT(states.lines, Contains(Eq(want)))

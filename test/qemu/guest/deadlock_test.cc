@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/fd.h"
@@ -37,7 +38,8 @@ using ::testing::HasSubstr;
 constexpr std::string_view kNetNs = "net:[4026531840]";
 constexpr int64_t kInit = 1;
 constexpr int64_t kSampler = 59;
-const std::vector<int64_t> kHarness = {kSampler};
+const absl::NoDestructor<std::vector<int64_t>> kHarness(std::vector<int64_t>{
+    kSampler});
 constexpr int64_t kShell = 72;
 constexpr int64_t kDaemon = 88;
 constexpr int64_t kRecorder = 100;
@@ -107,7 +109,7 @@ constexpr size_t kShellAt = 2;
 constexpr size_t kDaemonAt = 3;
 
 TEST(DeadlockDecide, TheRealHangIsADeadlock) {
-  Decision decision = Decide(RealHang(), kHarness);
+  Decision decision = Decide(RealHang(), (*kHarness));
   EXPECT_TRUE(decision.deadlocked) << decision.doubt;
   ASSERT_EQ(decision.waiters.size(), 2u);
   EXPECT_EQ(decision.waiters[0].name, "sh");
@@ -125,7 +127,7 @@ TEST(DeadlockDecide, AnOrphanOfInitAndTheRecorderDaemonAreHandledByIdentity) {
   snapshot.tasks.back().ppid = kInit;
   snapshot.tasks[kShellAt].ppid = kInit;
   // Not in the harness by tgid, it is a helper: doubt.
-  EXPECT_FALSE(Decide(snapshot, kHarness).deadlocked);
+  EXPECT_FALSE(Decide(snapshot, (*kHarness)).deadlocked);
   std::vector<int64_t> with_recorder = {kSampler, kRecorder};
   Decision decision = Decide(snapshot, with_recorder);
   EXPECT_TRUE(decision.deadlocked) << decision.doubt;
@@ -142,11 +144,11 @@ TEST(DeadlockDecide, ARecorderHelperThatInitWaitsForIsDoubt) {
   Snapshot snapshot = RealHang();
   snapshot.tasks.push_back(Task(kRecorder, "flight_recorder", PollForever()));
   snapshot.tasks.back().ppid = kInit;
-  EXPECT_THAT(Decide(snapshot, kHarness).doubt,
+  EXPECT_THAT(Decide(snapshot, (*kHarness)).doubt,
               HasSubstr("flight_recorder helper"));
   // The test's orphan is in a listed wait, and the helper is the only child.
   snapshot.tasks[kShellAt].ppid = kInit;
-  EXPECT_FALSE(Decide(snapshot, kHarness).deadlocked);
+  EXPECT_FALSE(Decide(snapshot, (*kHarness)).deadlocked);
 }
 
 TEST(DeadlockDecide, AWaitForOnlyTheHarnessIsDoubt) {
@@ -169,10 +171,10 @@ TEST(DeadlockDecide, ATaskNamedLikeTheSamplerIsATestTask) {
   Snapshot snapshot = RealHang();
   snapshot.tasks.push_back(
       Task(kOther, "mem_sampler", Call(SYS_clock_nanosleep)));
-  EXPECT_THAT(Decide(snapshot, kHarness).doubt,
+  EXPECT_THAT(Decide(snapshot, (*kHarness)).doubt,
               HasSubstr("not a wait with no timeout"));
   snapshot.tasks.back().syscall = PollForever();
-  Decision decision = Decide(snapshot, kHarness);
+  Decision decision = Decide(snapshot, (*kHarness));
   EXPECT_TRUE(decision.deadlocked) << decision.doubt;
   EXPECT_EQ(decision.waiters.size(), 3u);
 }
@@ -182,24 +184,24 @@ TEST(DeadlockDecide, ATaskNamedLikeTheSamplerIsATestTask) {
 TEST(DeadlockWatchTest, ReportsOnceWhenTheGuestCannotBeEnded) {
   DeadlockWatch watch;
   Snapshot snapshot = RealHang();
-  Decision decision = Decide(snapshot, kHarness);
+  Decision decision = Decide(snapshot, (*kHarness));
   ASSERT_TRUE(decision.deadlocked);
   using Action = DeadlockWatch::Action;
-  EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kNothing);
-  EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kReport);
-  EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kNothing);
-  EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kNothing);
+  EXPECT_EQ(watch.Observe(snapshot, decision, (*kHarness)), Action::kNothing);
+  EXPECT_EQ(watch.Observe(snapshot, decision, (*kHarness)), Action::kReport);
+  EXPECT_EQ(watch.Observe(snapshot, decision, (*kHarness)), Action::kNothing);
+  EXPECT_EQ(watch.Observe(snapshot, decision, (*kHarness)), Action::kNothing);
 }
 
 TEST(DeadlockWatchTest, AChangeBetweenTwoLooksReportsNothing) {
   DeadlockWatch watch;
   Snapshot snapshot = RealHang();
-  Decision decision = Decide(snapshot, kHarness);
+  Decision decision = Decide(snapshot, (*kHarness));
   using Action = DeadlockWatch::Action;
-  EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kNothing);
+  EXPECT_EQ(watch.Observe(snapshot, decision, (*kHarness)), Action::kNothing);
   snapshot.tasks[kDaemonAt].voluntary_switches = kMoreSwitches;
-  EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kNothing);
-  EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kReport);
+  EXPECT_EQ(watch.Observe(snapshot, decision, (*kHarness)), Action::kNothing);
+  EXPECT_EQ(watch.Observe(snapshot, decision, (*kHarness)), Action::kReport);
 }
 
 // The doubt that the FUSE connections are unread is only doubt: no look of
@@ -210,12 +212,12 @@ TEST(DeadlockWatchTest, UnreadFuseConnectionsAreDoubtAndNothingElse) {
   DeadlockWatch watch;
   Snapshot snapshot = RealHang();
   snapshot.fuse_waiting.reset();
-  Decision decision = Decide(snapshot, kHarness);
+  Decision decision = Decide(snapshot, (*kHarness));
   ASSERT_TRUE(decision.fuse_unread);
   ASSERT_FALSE(decision.deadlocked);
   using Action = DeadlockWatch::Action;
   for (int look = 0; look < kLooks; ++look) {
-    EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kNothing);
+    EXPECT_EQ(watch.Observe(snapshot, decision, (*kHarness)), Action::kNothing);
   }
 }
 
@@ -303,7 +305,7 @@ template <typename Change>
 std::string Doubt(Change change) {
   Snapshot snapshot = RealHang();
   change(snapshot);
-  Decision decision = Decide(snapshot, kHarness);
+  Decision decision = Decide(snapshot, (*kHarness));
   EXPECT_FALSE(decision.deadlocked);
   EXPECT_TRUE(decision.waiters.empty());
   return decision.doubt;
@@ -341,10 +343,10 @@ TEST(DeadlockDecide, ASignalThatCouldWakeATaskIsDoubt) {
   Snapshot snapshot = RealHang();
   snapshot.tasks[kDaemonAt].pending = kSigterm;
   snapshot.tasks[kDaemonAt].blocked = kSigterm;
-  EXPECT_TRUE(Decide(snapshot, kHarness).deadlocked);
+  EXPECT_TRUE(Decide(snapshot, (*kHarness)).deadlocked);
   snapshot.tasks[kShellAt].pending = kSigterm;
   snapshot.tasks[kShellAt].blocked = kSigterm;
-  EXPECT_FALSE(Decide(snapshot, kHarness).deadlocked);
+  EXPECT_FALSE(Decide(snapshot, (*kHarness)).deadlocked);
 }
 
 TEST(DeadlockDecide, InitMustWaitForAChildAndTheTestMustHaveATask) {
@@ -380,26 +382,26 @@ TEST(DeadlockDecide, AnythingInFlightOrUnreadIsDoubt) {
 TEST(DeadlockDecide, OnlyAnUnreadFuseConnectionAsksForTheMount) {
   Snapshot snapshot = RealHang();
   snapshot.fuse_waiting.reset();
-  EXPECT_TRUE(Decide(snapshot, kHarness).fuse_unread);
+  EXPECT_TRUE(Decide(snapshot, (*kHarness)).fuse_unread);
   snapshot.blocks_in_flight = 1;
-  EXPECT_FALSE(Decide(snapshot, kHarness).fuse_unread);
+  EXPECT_FALSE(Decide(snapshot, (*kHarness)).fuse_unread);
   // The FUSE connections are asked for last: a look that mounts fusectl has
   // met the sockets, the dirty pages and the timers first.
   snapshot = RealHang();
   snapshot.fuse_waiting.reset();
   snapshot.sockets_busy = true;
-  EXPECT_FALSE(Decide(snapshot, kHarness).fuse_unread);
+  EXPECT_FALSE(Decide(snapshot, (*kHarness)).fuse_unread);
   snapshot.sockets_busy = false;
   snapshot.dirty_kib = 1;
-  EXPECT_FALSE(Decide(snapshot, kHarness).fuse_unread);
+  EXPECT_FALSE(Decide(snapshot, (*kHarness)).fuse_unread);
   snapshot.dirty_kib = 0;
   snapshot.timers = std::vector<std::string>{"io_timeout_fn"};
-  EXPECT_FALSE(Decide(snapshot, kHarness).fuse_unread);
+  EXPECT_FALSE(Decide(snapshot, (*kHarness)).fuse_unread);
   snapshot = RealHang();
   snapshot.fuse_waiting.reset();
   snapshot.tasks[kDaemonAt].state = 'R';
-  EXPECT_FALSE(Decide(snapshot, kHarness).fuse_unread);
-  EXPECT_FALSE(Decide(RealHang(), kHarness).fuse_unread);
+  EXPECT_FALSE(Decide(snapshot, (*kHarness)).fuse_unread);
+  EXPECT_FALSE(Decide(RealHang(), (*kHarness)).fuse_unread);
 }
 
 TEST(DeadlockDecide, AnyTimerNotKnownAsHousekeepingIsDoubt) {
@@ -435,11 +437,11 @@ TEST(DeadlockDecide, ATaskInAnotherNetworkNamespaceIsDoubt) {
 
 TEST(DeadlockSameState, NothingRanBetweenTwoLooks) {
   Snapshot before = RealHang();
-  EXPECT_TRUE(SameState(before, RealHang(), kHarness));
+  EXPECT_TRUE(SameState(before, RealHang(), (*kHarness)));
   auto differs = [&before](auto change) {
     Snapshot after = RealHang();
     change(after);
-    return !SameState(before, after, kHarness);
+    return !SameState(before, after, (*kHarness));
   };
   EXPECT_TRUE(differs([](Snapshot &s) {
     s.tasks[kDaemonAt].voluntary_switches = kMoreSwitches;
@@ -454,11 +456,11 @@ TEST(DeadlockSameState, NothingRanBetweenTwoLooks) {
       [](Snapshot &s) { s.tasks[kDaemonAt].voluntary_switches.reset(); }));
   Snapshot unread = RealHang();
   unread.tasks[kDaemonAt].syscall.reset();
-  EXPECT_FALSE(SameState(unread, unread, kHarness));
+  EXPECT_FALSE(SameState(unread, unread, (*kHarness)));
 }
 
 TEST(DeadlockLines, TheHeaderAndOneLineForEachTask) {
-  Decision decision = Decide(RealHang(), kHarness);
+  Decision decision = Decide(RealHang(), (*kHarness));
   EXPECT_EQ(DeadlockLines(decision),
             "DCFS-DEADLOCK: every task of the test waits with no timeout and "
             "nothing is in flight\n"
@@ -582,12 +584,12 @@ class DeadlockReader : public ::testing::Test {
 
   // The snapshot of the made-up guest, whose /sys/fs/fuse/connections counts
   // as fusectl: it has the f_type of the directory the test made it in.
-  Snapshot Snap() { return Snap(kHarness); }
+  Snapshot Snap() { return Snap((*kHarness)); }
   Snapshot Snap(const std::vector<int64_t> &harness) {
     return ReadSnapshot(proc_, sys_, harness, &control_, control_type_);
   }
 
-  bool Decided() { return Decide(Snap(), kHarness).deadlocked; }
+  bool Decided() { return Decide(Snap(), (*kHarness)).deadlocked; }
 
   std::string proc_;
   std::string sys_;
@@ -597,17 +599,17 @@ class DeadlockReader : public ::testing::Test {
 
 TEST_F(DeadlockReader, ReadsTheRealHangAndDecidesItIsOne) {
   Snapshot snapshot = Snap();
-  Decision decision = Decide(snapshot, kHarness);
+  Decision decision = Decide(snapshot, (*kHarness));
   EXPECT_TRUE(decision.deadlocked) << decision.doubt;
   EXPECT_THAT(DeadlockLines(decision),
               HasSubstr("DCFS-DEADLOCK-TASK pid=88 name=mount.dcfs waits=poll "
                         "with timeout -1"));
-  EXPECT_TRUE(SameState(snapshot, Snap(), kHarness));
+  EXPECT_TRUE(SameState(snapshot, Snap(), (*kHarness)));
 }
 
 TEST_F(DeadlockReader, ANameWithSpacesAndParenthesesIsRead) {
   Task(kDaemon, "mount (dcfs) x", 'S', std::string(kDaemonSyscall));
-  Decision decision = Decide(Snap(), kHarness);
+  Decision decision = Decide(Snap(), (*kHarness));
   ASSERT_FALSE(decision.waiters.empty());
   EXPECT_EQ(decision.waiters.back().name, "mount (dcfs) x");
 }
@@ -636,7 +638,7 @@ TEST_F(DeadlockReader, ARunningTaskLeavesTheRestUnread) {
   Snapshot snapshot = Snap();
   EXPECT_FALSE(snapshot.blocks_in_flight.has_value());
   EXPECT_FALSE(snapshot.timers.has_value());
-  EXPECT_FALSE(Decide(snapshot, kHarness).deadlocked);
+  EXPECT_FALSE(Decide(snapshot, (*kHarness)).deadlocked);
 }
 
 TEST_F(DeadlockReader, WhatIsNotAsDescribedIsDoubt) {
@@ -696,10 +698,10 @@ TEST_F(DeadlockReader, TcpQueuesAndTimersAreRead) {
 TEST_F(DeadlockReader, AnEmptyConnectionsDirectoryThatIsNotFusectlIsDoubt) {
   // The directory as the sampler finds it (no fusectl: the type is not
   // fusectl's), and no mount at all.
-  Snapshot snapshot = ReadSnapshot(proc_, sys_, kHarness, &control_);
+  Snapshot snapshot = ReadSnapshot(proc_, sys_, (*kHarness), &control_);
   EXPECT_FALSE(snapshot.fuse_waiting.has_value());
-  EXPECT_FALSE(ReadSnapshot(proc_, sys_, kHarness).fuse_waiting.has_value());
-  Decision decision = Decide(snapshot, kHarness);
+  EXPECT_FALSE(ReadSnapshot(proc_, sys_, (*kHarness)).fuse_waiting.has_value());
+  Decision decision = Decide(snapshot, (*kHarness));
   EXPECT_FALSE(decision.deadlocked);
   EXPECT_TRUE(decision.fuse_unread);
   EXPECT_TRUE(Decided());

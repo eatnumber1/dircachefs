@@ -78,8 +78,10 @@ absl::Status MountDisk(std::string_view device, std::string_view fstype,
                        std::string_view dir, std::string_view options) {
   // chosen: a mount point anyone may search.
   constexpr mode_t kMountPointMode = 0755;
-  absl::Status made = BackingMkdirat(DirFd::Cwd(), dir, kMountPointMode);
-  if (!made.ok() && StatusToErrno(made) != EEXIST) return made;
+  if (absl::Status made = BackingMkdirat(DirFd::Cwd(), dir, kMountPointMode);
+      !made.ok() && StatusToErrno(made) != EEXIST) {
+    return made;
+  }
   std::string source(device);
   std::string type(fstype);
   std::string data(options);

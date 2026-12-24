@@ -164,7 +164,7 @@ std::optional<uint64_t> CheckSetup(const FlightStream &stream,
   if (cpus_text.has_value()) cpus = ParseCount(*cpus_text);
   if (!cpus.has_value() || *cpus == 0) {
     failures->emplace_back("the setup record has no cpus");
-    return std::nullopt;
+    cpus.reset();
   }
   return cpus;
 }

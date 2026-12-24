@@ -29,6 +29,14 @@
 namespace dcfs {
 
 class RunQemuFake : public testing::Test {
+ public:
+  RunQemuFake() = default;
+  ~RunQemuFake() override;
+  RunQemuFake(const RunQemuFake &) = delete;
+  RunQemuFake &operator=(const RunQemuFake &) = delete;
+  RunQemuFake(RunQemuFake &&) = delete;
+  RunQemuFake &operator=(RunQemuFake &&) = delete;
+
  protected:
   void SetUp() override {
     work_ = std::filesystem::path(Variable("TEST_TMPDIR")) / "nul";

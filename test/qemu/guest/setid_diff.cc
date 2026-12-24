@@ -312,7 +312,8 @@ absl::StatusOr<std::string> InUserNamespace(
     // `there` is left: the child's went with it.
     FileDescriptor closing = std::move(there);
   }
-  RETURN_IF_ERROR(mapped.get());
+  absl::Status mapper = mapped.get();
+  if (!mapper.ok()) result = std::move(mapper);
   return result;
 }
 
@@ -1279,9 +1280,9 @@ TEST(SetidDiffTest, EveryOperationMatchesTheBackingNativelyAndThroughTheMount) {
 }
 
 size_t WarmCaseCount() {
-  return absl::c_count_if(AllSetidCases(), [](const SetidCaseSpec &c) {
-    return c.cache == SetidCacheKind::kWarm;
-  });
+  return static_cast<size_t>(absl::c_count_if(
+      AllSetidCases(),
+      [](const SetidCaseSpec &c) { return c.cache == SetidCacheKind::kWarm; }));
 }
 
 // The tests share files and records, in the order they are written: a filter

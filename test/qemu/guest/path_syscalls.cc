@@ -155,7 +155,8 @@ std::optional<Call> ParseCall(std::string_view line) {
     line = line.substr(line.find(']') + 1);
   } else {
     size_t digits = 0;
-    while (digits < line.size() && absl::ascii_isdigit(line[digits])) {
+    while (digits < line.size() &&
+           absl::ascii_isdigit(static_cast<unsigned char>(line[digits]))) {
       ++digits;
     }
     line.remove_prefix(digits);
@@ -235,21 +236,25 @@ bool IsProcSelfFd(std::string_view path) {
   if (!absl::ConsumePrefix(&path, "/proc/self/fd/") || path.empty()) {
     return false;
   }
-  return absl::c_all_of(path, [](char c) { return absl::ascii_isdigit(c); });
+  return absl::c_all_of(path, [](char c) {
+    return absl::ascii_isdigit(static_cast<unsigned char>(c));
+  });
 }
 
 // Whether the call's path argument `where` resolves from the current
 // directory or from /, and is not a path the rule allows.
 bool ResolvesFromCwdOrRoot(const std::vector<std::string_view> &arguments,
                            const PathArgument &where) {
-  if (static_cast<size_t>(where.path) >= arguments.size()) return false;
-  std::optional<std::string_view> path = Unquoted(arguments[where.path]);
+  auto path_index = static_cast<size_t>(where.path);
+  if (path_index >= arguments.size()) return false;
+  std::optional<std::string_view> path = Unquoted(arguments[path_index]);
   if (!path.has_value() || path->empty()) return false;
   if (IsProcSelfFd(*path)) return false;
   if (path->front() == '/') return true;
   if (where.directory == kNoDirectory) return true;
-  return static_cast<size_t>(where.directory) < arguments.size() &&
-         arguments[where.directory] == "AT_FDCWD";
+  auto directory_index = static_cast<size_t>(where.directory);
+  return directory_index < arguments.size() &&
+         arguments[directory_index] == "AT_FDCWD";
 }
 
 // Whether a mount(2) with `arguments` changes only the propagation of
@@ -347,12 +352,15 @@ namespace {
 std::string DigitsAsHash(std::string_view text) {
   std::string hashed;
   for (size_t i = 0; i < text.size(); ++i) {
-    if (!absl::ascii_isdigit(text[i])) {
+    if (!absl::ascii_isdigit(static_cast<unsigned char>(text[i]))) {
       hashed.push_back(text[i]);
       continue;
     }
     hashed.push_back('#');
-    while (i + 1 < text.size() && absl::ascii_isdigit(text[i + 1])) ++i;
+    while (i + 1 < text.size() &&
+           absl::ascii_isdigit(static_cast<unsigned char>(text[i + 1]))) {
+      ++i;
+    }
   }
   return hashed;
 }

@@ -147,8 +147,10 @@ absl::StatusOr<std::string> ToolsDirectory(const std::string &marker) {
 absl::Status CopyFiles(const std::string &from, const std::string &to) {
   // The directory is shared by the runs of one test (a power-cut test's
   // boots), whose files merge, as `cp -r` did.
-  absl::Status made = MakeDirectory(to);
-  if (!made.ok() && !absl::IsAlreadyExists(made)) return made;
+  if (absl::Status made = MakeDirectory(to);
+      !made.ok() && !absl::IsAlreadyExists(made)) {
+    return made;
+  }
   ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(from));
   for (const std::string &name : names) {
     RETURN_IF_ERROR(

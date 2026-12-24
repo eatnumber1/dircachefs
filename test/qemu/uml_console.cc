@@ -9,6 +9,8 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -355,9 +357,10 @@ UmlProgress ReadUmlProgress(const std::string &progress_file,
       progress_file.empty()
           ? absl::StatusOr<std::string>(absl::NotFoundError("no progress file"))
           : ReadFileToString(progress_file);
-  std::uint64_t words[2] = {0, 0};
-  if (bytes.ok() && bytes->size() == sizeof words) {
-    std::memcpy(words, bytes->data(), sizeof words);
+  if (bytes.ok() && bytes->size() == 2 * sizeof(std::uint64_t)) {
+    std::array<char, 2 * sizeof(std::uint64_t)> raw = {};
+    std::ranges::copy(*bytes, raw.begin());
+    auto words = std::bit_cast<std::array<std::uint64_t, 2>>(raw);
     progress.time_ns = words[0];
     progress.messages = words[1];
   }

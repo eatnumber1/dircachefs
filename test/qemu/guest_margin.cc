@@ -161,7 +161,7 @@ MarginReport CheckMargins(
                        scripts.packed_bytes + ram_disks.packed_bytes;
     row.file_pages = image.file_pages + modules.file_pages +
                      scripts.file_pages + ram_disks.file_pages;
-    uint64_t mem_pages = guest.mem_mib * kPagesPerMib;
+    uint64_t mem_pages = static_cast<uint64_t>(guest.mem_mib) * kPagesPerMib;
     uint64_t packed_pages =
         (row.packed_bytes + kMarginPageBytes - 1) / kMarginPageBytes;
     const MarginOverhead *overhead = FindOverhead(overheads, guest);

@@ -184,7 +184,9 @@ TEST_F(XfstestsStartedTest, AResultEndsEveryTurnUpToItsOwn) {
 // Java's String.hashCode over the bytes: what the guest's awk must agree with.
 uint32_t Hash(const std::string &name) {
   uint32_t h = 0;
-  for (unsigned char byte : name) h = (h * kHashMultiplier) + byte;
+  for (char character : name) {
+    h = (h * kHashMultiplier) + static_cast<unsigned char>(character);
+  }
   return h;
 }
 
@@ -240,12 +242,13 @@ class XfstestsShardTest : public GuestToolsTest {
 TEST_F(XfstestsShardTest, EachTestIsInOneShardByItsHash) {
   auto shards = Shards(ids_, ShardCount());
   ASSERT_EQ(shards.size(), ids_.size());
-  std::vector<int> sizes(ShardCount() + 1);
+  auto count = static_cast<size_t>(ShardCount());
+  std::vector<int> sizes(count + 1);
   for (const auto &[id, shard] : shards) {
-    EXPECT_EQ(shard, (Hash(id) % ShardCount()) + 1) << id;
-    ++sizes[shard];
+    EXPECT_EQ(static_cast<size_t>(shard), (Hash(id) % count) + 1) << id;
+    ++sizes[static_cast<size_t>(shard)];
   }
-  for (int n = 1; n <= ShardCount(); ++n) {
+  for (size_t n = 1; n <= count; ++n) {
     EXPECT_GE(sizes[n], 30) << "shard " << n;
     EXPECT_LE(sizes[n], 50) << "shard " << n;
   }

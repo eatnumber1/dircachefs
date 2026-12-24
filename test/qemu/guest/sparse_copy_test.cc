@@ -106,14 +106,20 @@ class SparseCopyTest : public ::testing::Test {
       absl::StatusOr<off_t> data = BackingLseek(*fd, at, kSeekData);
       if (!data.ok()) {
         // ENXIO: no data at or after `at`, the end of the walk.
-        if (StatusToErrno(data.status()) == ENXIO) return out;
-        return absl::StrCat(out, Outcome(data));
+        if (StatusToErrno(data.status()) != ENXIO) {
+          absl::StrAppend(&out, Outcome(data));
+        }
+        break;
       }
       absl::StatusOr<off_t> hole = BackingLseek(*fd, *data, kSeekHole);
-      if (!hole.ok()) return absl::StrCat(out, Outcome(hole));
+      if (!hole.ok()) {
+        absl::StrAppend(&out, Outcome(hole));
+        break;
+      }
       absl::StrAppend(&out, *data, "-", *hole, " ");
       at = *hole;
     }
+    return out;
   }
 
   // `from` copied to `to` by its data ranges, as cp(1) copies a file whose

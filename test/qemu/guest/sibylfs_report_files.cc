@@ -14,7 +14,7 @@ namespace dcfs {
 absl::StatusOr<std::string> ReadOrEmpty(std::string_view path) {
   absl::StatusOr<std::string> contents = ReadFileToString(path);
   if (!contents.ok() && absl::IsNotFound(contents.status())) {
-    return std::string();
+    contents = std::string();
   }
   return contents;
 }

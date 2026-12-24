@@ -140,8 +140,9 @@ void UmlSetEnvironment(UmlEnvironment *environment, std::string_view name,
 std::string UmlMakeImage(const UmlMkfsTools &tools,
                          const UmlEnvironment &environment, const UmlDisk &disk,
                          const std::string &path, std::string_view seed) {
-  std::string made = MakeSparseFile(path, disk.bytes);
-  if (!made.empty()) return made;
+  if (std::string made = MakeSparseFile(path, disk.bytes); !made.empty()) {
+    return made;
+  }
   // "raw": the sparse file as it is, which no init mounts.
   if (disk.fstype == "raw") return "";
   if (disk.fstype == "ext4") {

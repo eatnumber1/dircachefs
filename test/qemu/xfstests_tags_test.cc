@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -39,8 +40,8 @@ struct Scan {
 // line belongs to: the last line that starts a call at column 0 or in a list
 // comprehension ("[name(").
 Scan ScanBuildFile(const std::string &contents) {
-  static const std::regex kCallStart(R"(^\[?[a-z_]+\()");
-  static const std::regex kXfstestsScript(
+  static const absl::NoDestructor<std::regex> kCallStart(R"(^\[?[a-z_]+\()");
+  static const absl::NoDestructor<std::regex> kXfstestsScript(
       R"re(guest_script *= *"guest/xfstests)re");
   Scan scan;
   std::string call;
@@ -48,11 +49,11 @@ Scan ScanBuildFile(const std::string &contents) {
   for (std::string_view text : absl::StrSplit(contents, '\n')) {
     std::string line(text);
     ++line_number;
-    if (std::regex_search(line, kCallStart)) {
+    if (std::regex_search(line, (*kCallStart))) {
       call = line.substr(0, line.find('('));
       if (absl::StartsWith(call, "[")) call.erase(0, 1);
     }
-    if (!std::regex_search(line, kXfstestsScript)) continue;
+    if (!std::regex_search(line, *kXfstestsScript)) continue;
     if (call == "xfstests_test") {
       ++scan.macro_calls;
     } else {

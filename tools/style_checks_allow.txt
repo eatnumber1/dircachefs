@@ -1032,7 +1032,6 @@ test/qemu/guest/removed_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/rename_crash_test.cc|CutDuring|pointer_without_nullability|2
 test/qemu/guest/rename_crash_test.cc|TEST_F|pointer_without_nullability|1
 test/qemu/guest/rename_diff_test.cc|<file scope>|pointer_without_nullability|1
-test/qemu/guest/rename_diff_test.cc|BindReadOnly|status_dropped|1
 test/qemu/guest/rename_observer_test.cc|RunScenario|status_uninitialized|3
 test/qemu/guest/setid_diff.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/setid_diff.cc|Judge|pointer_without_nullability|1
@@ -1228,7 +1227,6 @@ test/qemu/waitexit_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/waitexit_test.cc|StartHolder|pointer_without_nullability|1
 test/qemu/waitexit_test.cc|StartSeqpacketWaitcount|pointer_without_nullability|2
 test/qemu/waitexit_test.cc|Waiter|pointer_without_nullability|1
-test/qemu/waitexit_test.cc|__wrap_poll|pointer_without_nullability|1
 test/qemu/xfstests_script_test.cc|Run|pointer_without_nullability|1
 test/qemu/xfstests_script_test.cc|Shard|pointer_without_nullability|1
 test/qemu/xfstests_script_test.cc|TEST_F|pointer_without_nullability|6

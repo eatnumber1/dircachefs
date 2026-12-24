@@ -90,7 +90,7 @@ absl::Status Serve(const dcfs::FileDescriptor &socket) {
 }
 
 // Burns CPU for ever: the guest's processes are advancing.
-void Spin() {
+[[noreturn]] void Spin() {
   volatile std::uint64_t counter = 0;
   while (true) counter = counter + 1;
 }

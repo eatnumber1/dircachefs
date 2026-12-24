@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/sync_point_counts.h"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -33,7 +34,7 @@ constexpr int kMaxExt4Preflush = 3;
 constexpr int kOutsideExt4Bound = 4;
 constexpr int kChangedMetadata = 200;  // Arbitrary unequal reported value.
 
-SyncCase Case(SyncFilesystem filesystem, int directories = 1,
+SyncCase Case(SyncFilesystem filesystem, size_t directories = 1,
               SyncArm arm = SyncArm::kFsync, bool unlink_rename = false) {
   return {.filesystem = filesystem,
           .directories = directories,

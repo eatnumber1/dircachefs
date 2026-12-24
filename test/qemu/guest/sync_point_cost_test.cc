@@ -59,7 +59,7 @@ constexpr rlim_t kDescriptorMargin = 64;
 // The kprobe_events group of this benchmark's dynamic events.
 constexpr std::string_view kProbeGroup = "dcfs_sp";
 
-absl::Status RaiseDescriptorLimit(int directories) {
+absl::Status RaiseDescriptorLimit(size_t directories) {
   // The window keeps every directory open (measurement note S4.1). Allow
   // another 64 descriptors for the client, root, tracefs and guest harness.
   rlim_t required = directories + kDescriptorMargin;
@@ -191,7 +191,7 @@ absl::StatusOr<Workload> Baseline(const SyncCase &spec) {
   if (written != data.size()) {
     return InternalErrorBuilder() << "short baseline write";
   }
-  for (int i = 0; i < spec.directories; ++i) {
+  for (size_t i = 0; i < spec.directories; ++i) {
     std::string name = absl::StrCat("dir-", i);
     RETURN_IF_ERROR(BackingMkdirat(DirFd(work.root), name, kDirMode));
     ASSIGN_OR_RETURN(auto directory,
@@ -583,7 +583,7 @@ absl::StatusOr<std::vector<std::string>> RunMatrix() {
   std::vector<std::string> skipped;
   for (auto filesystem :
        {SyncFilesystem::kExt4, SyncFilesystem::kXfs, SyncFilesystem::kBtrfs}) {
-    for (int directories : {1, 100, 10000}) {
+    for (size_t directories : std::vector<size_t>{1, 100, 10000}) {
       for (bool unlink_rename : {false, true}) {
         for (SyncArm arm : ArmsFor(filesystem)) {
           SyncCase spec{.filesystem = filesystem,

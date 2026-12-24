@@ -74,15 +74,20 @@ constexpr std::string_view kDisk = "/dev/dcfs-scsi/sdc";
 constexpr std::string_view kSrc = "/src";
 constexpr std::string_view kData = "written with no fsync\n";
 
+constexpr std::string_view kMountOptions =
+    kFstype == "xfs" ? "" : "commit=2147483";
+
 absl::Status MountFs(const FaultDisk &disk) {
+  std::string options(kMountOptions);
   return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
-                      0, kFstype == "xfs" ? nullptr : "commit=2147483");
+                      0, options.empty() ? nullptr : options.c_str());
 }
 
 absl::Status RemountReadOnly(const FaultDisk &disk) {
+  std::string options(kMountOptions);
   return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
                       MS_REMOUNT | MS_RDONLY,
-                      kFstype == "xfs" ? nullptr : "commit=2147483");
+                      options.empty() ? nullptr : options.c_str());
 }
 
 // The file's contents, or the error of its open.

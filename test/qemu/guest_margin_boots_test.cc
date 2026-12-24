@@ -48,8 +48,8 @@ std::string Fnv1a64(std::string_view text) {
   constexpr uint64_t kOffsetBasis = 14695981039346656037ULL;
   constexpr uint64_t kPrime = 1099511628211ULL;
   uint64_t hash = kOffsetBasis;
-  for (unsigned char byte : text) {
-    hash ^= byte;
+  for (char character : text) {
+    hash ^= static_cast<unsigned char>(character);
     hash *= kPrime;
   }
   return absl::StrFormat("%016x", hash);

@@ -180,8 +180,9 @@ absl::Status CheckGuestHelpers(const GuestClosureTexts &texts,
                                const std::vector<std::string> &files,
                                const absl::btree_set<std::string> &rare,
                                const absl::btree_set<std::string> &provided) {
-  absl::Status built = CheckNoBuiltNames(texts, files, rare);
-  if (!built.ok()) return built;
+  if (absl::Status built = CheckNoBuiltNames(texts, files, rare); !built.ok()) {
+    return built;
+  }
   absl::btree_set<std::string> named = GuestHelpersNamed(texts, files, rare);
   for (const std::string &helper : named) {
     if (!provided.contains(helper)) {

@@ -57,8 +57,8 @@ struct SyncCounts {
 
 struct SyncCase {
   SyncFilesystem filesystem;
-  int directories;
-  int client_pages;
+  size_t directories;
+  uint64_t client_pages;
   SyncArm arm;
   bool unlink_rename;
 };

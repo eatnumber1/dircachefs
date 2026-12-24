@@ -22,6 +22,12 @@
 #include "test/qemu/vhost_user_blk_wire.h"
 
 namespace dcfs {
+
+VhostUserLink::~VhostUserLink() = default;
+
+GuestMemory::~GuestMemory() = default;
+
+BlockStore::~BlockStore() = default;
 namespace {
 
 constexpr std::uint64_t Bit(int n) { return std::uint64_t{1} << n; }
