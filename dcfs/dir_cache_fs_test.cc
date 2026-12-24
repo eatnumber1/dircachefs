@@ -11789,6 +11789,40 @@ TEST_F(ClockTest, AnOverlappedAtimeSetStillDropsTheStamp) {
   EXPECT_EQ(RowAtime(d), set);
 }
 
+// Another mutation of the file that begins and ends between a SETXATTR's
+// syscall and its phase 3 (Mutation::Owns false): the change is not recorded
+// (the file's attributes and the name stay unknown), which is no failure,
+// so nothing is logged at ERROR.
+class OverlapAfterSyscall : public ProtocolEvents {
+ public:
+  explicit OverlapAfterSyscall(InodeId id) : id_(id) {}
+  void MutationSyscall(Context &ctx, const absl::Status & /*status*/) override {
+    absl::StatusOr<Mutation> other = BeginAttrChange(ctx, id_);
+    ASSERT_THAT(other, IsOk());
+    other->End();
+    overlapped = true;
+  }
+  bool overlapped = false;
+
+ private:
+  InodeId id_;
+};
+
+TEST_F(DirCacheFSTest, ASetxattrOverlappedByAnotherMutationIsNoFailure) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  OverlapAfterSyscall overlap(f);
+  observers_->Add(&overlap);
+  AllLogCapture log;
+  EXPECT_EQ(Setxattr(f, "user.k", "v").error, 0);
+  observers_->Remove(&overlap);
+  ASSERT_TRUE(overlap.overlapped);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError), 0) << log.Dump();
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"), IsOkAndHolds(std::nullopt));
+  EXPECT_EQ(Getxattr(f, "user.k").error, 0) << "read from the backing";
+}
+
 // copy_file_range into, and ioctls of, a removed object (no row: no
 // bookkeeping, through its descriptor).
 TEST_F(DirCacheFSTest, RemovedFileCopyAndIoctl) {
@@ -12814,8 +12848,9 @@ TEST_F(DirCacheFSTest, LinkOfAClosedTmpfileGivesItsNodeidAName) {
   // The name is cached for good, as every entry reply's (the kernel's cache
   // is dropped on change); the attributes of the written file the relink
   // made are asked for again.
-  EXPECT_EQ(std::make_tuple(entry.entry_valid, entry.entry_valid_nsec),
-            std::make_tuple(std::numeric_limits<uint64_t>::max(), 999'999'999u));
+  EXPECT_EQ(
+      std::make_tuple(entry.entry_valid, entry.entry_valid_nsec),
+      std::make_tuple(std::numeric_limits<uint64_t>::max(), 999'999'999u));
   EXPECT_EQ(entry.attr_valid, 0u);
   EXPECT_EQ(entry.attr_valid_nsec, 0u);
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
@@ -19885,6 +19920,48 @@ TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesPassesTheClientThrough) {
             ERANGE);
 }
 
+// A lookup's probe whose xattr list grew while it was read (ERANGE) leaves
+// the row's set unknown (RecordXattrs); when that cannot be recorded the
+// lookup fails, rather than commit a row whose set may be complete and
+// stale.
+TEST_F(DirCacheFSTest, ALookupWhoseXattrsCannotBeMarkedUnknownFails) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", kFileCapability, 0), IsOk());
+  Start();
+  ListxattrSizedHook() = [path = Path("f")] {
+    EXPECT_THAT(BackingSetxattr(path, "user.b", kFileCapability, 0), IsOk());
+  };
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_unknown BEFORE UPDATE OF "
+                       "xattrs_complete ON inodes BEGIN SELECT "
+                       "RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_NE(Lookup(kRootInode, "f").first.error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_unknown"), IsOk());
+  EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
+  EXPECT_EQ(Lookup(kRootInode, "f").first.error, 0);
+}
+
+// The same for a written file, whose probe records no set at all (a mapping
+// may have punched its capability: MayBePunched).
+TEST_F(DirCacheFSTest,
+       AWrittenFilesLookupWhoseXattrsCannotBeMarkedUnknownFails) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"f"}),
+              IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_unknown BEFORE UPDATE OF "
+                       "xattrs_complete ON inodes BEGIN SELECT "
+                       "RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_NE(Lookup(kRootInode, "f").first.error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_unknown"), IsOk());
+  EXPECT_EQ(Lookup(kRootInode, "f").first.error, 0);
+}
+
 // A removed object's xattrs are read through its descriptor with the
 // client's size too, one call each.
 TEST_F(DirCacheFSTest, ARemovedObjectsXattrsAreReadWithTheClientsSize) {
@@ -25574,6 +25651,21 @@ TEST_F(DeadConnectionTest, AKeptFilesLastReleaseRecordsNoXattrs) {
   EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
+// A SETXATTR of a kept file records nothing of it (the dead connection's
+// writers may remove it again behind dcfs: DeadMountMayWrite) and is no
+// failure: nothing is logged at ERROR.
+TEST_F(DeadConnectionTest, ASetxattrOfAKeptFileIsNotRecordedNorAFailure) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ASSERT_TRUE(ctx_.dead_held.contains(f));
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  AllLogCapture log;
+  EXPECT_EQ(Setxattr(f, "user.k", "v").error, 0);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError), 0) << log.Dump();
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"), IsOkAndHolds(std::nullopt));
+}
+
 // The backing calls of a start up to its recovery (RunStarting to Recovered,
 // which takes in the late closes).
 class StartUntilRecovered final : public ProtocolEvents {
@@ -26805,6 +26897,31 @@ TEST_F(DirCacheFSTest, ARemovedCapabilityOfAWrittenFileIsRecordedAbsent) {
   EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
   observers_->Remove(&calls);
   EXPECT_THAT(calls.calls, IsEmpty());
+}
+
+// A SETXATTR of the capability of a written file records nothing of it (a
+// mapping may punch it, which no sync point would show: MayRecordCapability)
+// and is no failure: nothing is logged at ERROR, and the next read of it
+// asks the backing.
+TEST_F(DirCacheFSTest, ASetCapabilityOfAWrittenFileIsNotRecordedNorAFailure) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  AllLogCapture log;
+  ASSERT_EQ(
+      Setxattr(f, "security.capability",
+               std::string_view(
+                   reinterpret_cast<const char *absl_nonnull>(kFileCapability),
+                   sizeof(kFileCapability)))
+          .error,
+      0);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError), 0) << log.Dump();
+  EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
+              IsOkAndHolds(std::nullopt));
+  EXPECT_EQ(Getxattr(f, "security.capability").error, 0);
 }
 
 // Context::dirty.any may be false over the rows of the files kept for a dead
