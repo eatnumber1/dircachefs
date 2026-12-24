@@ -2482,8 +2482,9 @@ wrapped_qemu_cc_test(
         "TransactionCountTest.*",
     ],
     # Fifteen operation classes, tens of seconds each when emulated: 610 s
-    # in one guest on 2026-12-16, so five guests of three or four cases.
-    shard_count = 5,
+    # in one guest on 2026-12-16; in five guests the slowest was 142 to 281 s
+    # (2026-12-23, three runs), so ten.
+    shard_count = 10,
     data = ["transaction_counts.txt"],
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
