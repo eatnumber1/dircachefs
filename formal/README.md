@@ -4088,10 +4088,30 @@ the server's generation inside the handle, enforced by the server's
 decode). Three things only a network backing does are in the model: the
 backing replaced by another whose objects have byte-identical handles
 (`Swap`, `SwapBName`), which the start refuses when the root's handle
-differs, the administrator then deleting the database (`StartRefused`),
-and cannot see when it does not (`SameIdentity`: two filesystems exported
-under one fsid number, or a replica; the identity of a backing without a
-UUID is only `f_type` and the root row's handle); a server outage, during which a
+differs, the administrator then deleting the database (`StartRefused`). It
+often does not differ (`SameIdentity`): knfsd's handle of an export's root
+holds the `fsid=` number and no inode (`fs/nfsd/nfsfh.c:_fh_update`,
+`FILEID_ROOT`, Linux v6.12 and v6.18), root inode numbers are constants, and
+an NFS client gives no generation and, before 6.17, no birth time. So the
+start also has to find something of the cache as it was left (`Proven`; row
+F1628): SOURCE's mount is the last start's (the same boot and mount id,
+`dbAt.mnt`), or the root's change time is its row's, or that of a row whose
+attributes are known and which is not dirty (`MayTry`), opened by its handle
+(`Unchanged`). Without that it refuses, calling the
+cache another's only if the root's current row or an object that opened has
+another change time (`CallsAnother`). If none opened (`NoAnswer`) the server may
+only be out: an `ESTALE` is all that `open_by_handle_at` makes of any failure
+(`RightSourceNotCalledAnother`, `known_bugs/ident_net_estale_is_another`). With
+nothing to try (`NothingToTry`) it starts cold, since a recovery's probe by
+handle could not tell another backing's object with the same handle
+(`known_bugs/ident_net_unproven_kept`). What stays undetected is a copy of the
+filesystem, whose change times are the original's
+(`limitations/ident_net_same_identity`). A row's change time is its object's by
+construction: dcfs reads it after each change of its own (phase 3), nothing
+else changes an object, and one that may change with no request (open for
+writing, mapped) has no known attributes. An outdated one, as after a server
+that lost its last changes, only sends the start to the next row. Second, a
+server outage, during which a
 request reaching the backing gets `EIO` or, with `TransientEstale`, an
 `ESTALE`, and no row goes for it because the parent check cannot confirm
 anything while the server is out (`ServerDown`, `ServerUp`, `Confirmed`;
@@ -4117,7 +4137,8 @@ would find; here every lookup probes.
 ```sh
 bazel test //formal:ident_test //formal:ident_oob_test //formal:ident_power_test \
   //formal:ident_btime_test //formal:ident_subvols_test //formal:ident_target_test \
-  //formal:ident_net_test //formal:ident_target_net_test \
+  //formal:ident_net_test //formal:ident_net_same_root_test \
+  //formal:ident_target_net_test \
   //formal:ident_btime_drop_test //formal:ident_mounts_test \
   //formal:ident_subvol_redrawn_test //formal:ident_files_subvols_test \
   //formal:ident_subvol_rollback_test //formal:ident_decode_test \
@@ -4223,6 +4244,7 @@ handed out since (`treeSeen`), unless `Unassume` lifts it.
 | `sid`, `dbSid` | the identity the backing presents (1, or 2 after a swap to a backing with another one): for a network backing `f_type` and the root's handle; the one the database recorded (0 after a wipe, until the next start records it) | `RootIdentity` (`ProbeRoot`), `cache_state.source_identity` and the root row. No row or handle carries a filesystem of its own |
 | `srv`, `hep`, `swaps`, `outages` | the server answers or is out; the epoch of its handles (bumped when a server with volatile handles comes back); the bounds' counts | the NFS server (model-only) |
 | `rootBt`, `dbRootBt`, `dbRootOf` | the backing root's birth time (0 without `btime`; another after a `Swap` with `SwapRootBt = "other"`); the root row's; the `rootBt` the root row was last written from (checking only) | the root, `UpsertRoot`'s row 1 |
+| `dbAt` | the backing (`fs`) and the mount of it (`mnt`) the last start was over; a swap or a power loss gives another mount | the root row's change time; `cache_state.boot_id` and `mount_id` |
 | `cmpSplit` | the listing's birth-time compare once disagreed with `BtAgree` (history) | `RecordChild` |
 | `mnt`, `cview` | the host's mount on each name below SOURCE; the mounts dcfs's clone shows (none, unless a bug of `SubvolBugs`) | the host; `open_tree`, `mount_setattr` |
 | `treeSeen`, `mntServed` | the tree ids live at the last start or handed out since (model-only: the assumption above); dcfs served a mount's root (history) | |
@@ -4418,6 +4440,7 @@ run of 2026-12-19 from lane-107, the same way.
 | `MC_ident_subvol_rollback.cfg` | `ident_subvol_rollback_test` (medium) | row F1416: s1 made while dcfs runs, a power loss that may take its create back, s3 on its tree id later; every property, and `NodeidKindsDisjoint` | 640 | 0 s |
 | `MC_ident_target.cfg` | `ident_target_test` (medium) | Phase 14's identity, a crash, a power loss and a cache wipe; every property | 255,351 | 1 min 30 s |
 | `MC_ident_net.cfg` | `ident_net_test` (medium) | step 14.10: today's identity on an NFS client (`NfsEvidence`), a server outage answering a transient `ESTALE`, a crash, and the backing swapped between runs for one with another identity whose o4 has o1's handle bytes (refused, then cold); every property | 63,030 | 26 s |
+| `MC_ident_net_same_root.cfg` | `ident_net_same_root_test` (medium) | row F1628: as above with a backing whose root is equal in all the start compares (`SameIdentity`), a crash, a power loss and an outage answering `ESTALE`: the start's proof refuses it; `RightSourceNotCalledAnother` and every property but `ServedWhileLive` (with nothing to try the start goes cold on the right backing too) | 325,047 | 13 s |
 | `MC_ident_net_root_btime.cfg` | `ident_net_root_btime_test` (medium) | row F332: `limitations/ident_net_same_identity.cfg` with the birth time as evidence and a swapped backing whose root has another birth time: the start refuses it; `HandlesResolveToTheirObject`, `RootBtimeIsTheRoots` | 1,123 | 4 s |
 | `MC_ident_net_root_btime_drop.cfg` | `ident_net_root_btime_drop_test` (medium) | row F332: as above with a root probe that may omit or poison the birth time; the same, and `KnownRootBtimeKept` | 2,377 | 10 s |
 | `MC_ident_target_net.cfg` | `ident_target_net_test` (medium) | step 14.10: Phase 14's identity on an NFS client (no open by number), a crash, a server outage; every property | 9,945 | 9 s |
@@ -4467,11 +4490,15 @@ tier, a few seconds each).
 | `limitations/ident_target_out_of_band` | Phase 14 with a recycling behind dcfs's back | `NoBadInode` | look a up (inode 1, o1's generation); a unlinked behind dcfs's back; create b: o3 gets inode 1, and the reply's generation makes the kernel mark the old inode bad (`EIO`). Today's identity gives o3 a new nodeid (`MC_ident_oob.cfg`) |
 | `limitations/ident_target_uncached_nodeid` | Phase 14 with a recycling behind dcfs's back, a held nodeid whose row went | `HeldResolvesToItsObject` | look a up; a replaced behind dcfs's back by o3 on the same inode number; a request finds the row stale (`ESTALE`, the row goes); the next request opens inode 1 by number and reaches o3. Only `LOOKUP(".")` has the kernel compare generations: Phase 14 must compare the generation it handed out in this mount (or answer `ESTALE`) for every other request on a nodeid without a row |
 | `known_bugs/ident_net_no_source_check` | step 14.10: a start that does not compare the backing's identity | `HandlesResolveToTheirObject` | look a up (o1, row 1); the client takes its handle; stop; the backing is swapped (o4 at a, with o1's handle bytes); start without the check: the client's handle is accepted from row 1 and decodes to o4 |
+| `known_bugs/ident_net_root_alone_proves` | row F1628: the start takes the root row's check alone for proof (the design of 2026-10-17) | `HandlesResolveToTheirObject` | look a up (o1, row 1); the client takes its handle; stop; the backing is swapped for one with an equal root (o4 at a, with o1's handle bytes); start: the client's handle decodes to o4 |
+| `known_bugs/ident_net_handle_alone_proves` | row F1628: a row's handle that opens is proof, its change time not compared (btrfs's generations are transaction numbers, `fs/btrfs/inode.c:btrfs_create_new_inode`, v6.18) | `HandlesResolveToTheirObject` | look a up; the client takes its handle; dcfs crashes, the root not known; the same swap; the start tries row 1, which opens o4, and serves the cache |
+| `known_bugs/ident_net_estale_is_another` | row F1628: a row whose handle does not open is taken for another backing's | `RightSourceNotCalledAnother` | look a up; a sync point; a power loss, the root not known; the server goes out; a start would try row 1, get `ESTALE` and call the cache another server's |
+| `known_bugs/ident_net_unproven_kept` | row F1628: a cache with nothing to try is served, its rows left to the recovery's probes by handle | `HandlesResolveToTheirObject` | look a up; the client takes its handle; dcfs crashes; the same swap; start: the rows stay, and the client's handle reaches o4 |
 | `known_bugs/ident_net_forget_on_error` | step 14.10: a row forgotten on any error during a server outage, not only on a confirmed `ESTALE` | `ServedWhileLive` | look a up; the client takes its handle; the server goes down; a request on row 1 fails and the row goes; the server comes back: the client's handle of the live o1 is `ESTALE` |
 | `known_bugs/ident_nameless_estale` | row F1628: an `ESTALE` believed for an object with no cached name, as nobody can be asked (the code since step 11.3b) | `ServedWhileLive` | look a up; the client takes its handle; the server goes out answering `ESTALE`; a request on row 1, its name not cached, forgets the row; the server comes back: the client's handle of the live o1 is `ESTALE` |
 | `limitations/ident_recovered_nameless` | row F1628: the start after a crash probes a live object that the backing cannot read just then, and whose cached name the recovery dropped (every object the crashed run removed looks the same) | `ServedWhileLive` | look a up; the client takes its handle; a mutation marks row 1; crash; the server goes out answering `ESTALE`; the start forgets the row; the server comes back: the client's handle of the live o1 is `ESTALE` |
 | `known_bugs/ident_net_unconfirmed_estale` | step 14.10's review: a row forgotten on an `ESTALE` the parent check did not confirm (the code before row F1628, at depth two: a parent's `ESTALE` taken as "gone", while on NFS a parent opens from the client's inode cache and its statx gets the transient `ESTALE`) | `ServedWhileLive` | look a up; the client takes its handle; the server goes out answering `ESTALE`; a request on row 1 forgets the row; the server comes back: the client's handle of the live o1 is `ESTALE` |
-| `limitations/ident_net_same_identity` | step 14.10: the backing swapped between runs for one presenting the same root handle: two filesystems under one fsid number, on one server or two (the guarantee of a fsid unique across every server the database is used with) | `HandlesResolveToTheirObject` | as `ident_net_no_source_check`, with the check passing |
+| `limitations/ident_net_same_identity` | the backing swapped between runs for a copy of itself (a replica, a disk image): the same root, handles and change times (`Unassume`'s `"copied_change_time"`; the guarantee of no replacement by another copy) | `HandlesResolveToTheirObject` | as `ident_net_root_alone_proves`, with the start's proof passing |
 | `limitations/ident_net_swap_while_running` | step 14.10: the swap while dcfs runs (the guarantee of no replacement) | `HeldResolvesToItsObject` | look a up; the backing is swapped: the nodeid the kernel holds for o1 decodes to o4 |
 | `limitations/ident_net_volatile_handles` | step 14.10: a server that hands out new handles after an outage (the guarantee of a unique, fixed fsid) | `ServedWhileLive` | look a up; the client takes its handle; an outage; the server comes back with new handles: row 1 no longer decodes, and the client's handle of the live o1 is `ESTALE` |
 | `limitations/ident_target_net_wipe` | step 14.10: Phase 14 on an NFS client, a cache wipe | `ServedWhileLive` | look a up; the client takes its handle; stop; wipe; start: no row, and no open by number, so `ESTALE` for a live object until something finds it by name |

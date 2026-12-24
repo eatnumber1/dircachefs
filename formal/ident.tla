@@ -42,7 +42,10 @@
 (* objects present byte-identical handles (Swap), which the start's root  *)
 (* check refuses if the root's handle differs (StartRefused: the          *)
 (* administrator deletes the database) and cannot see if it does not      *)
-(* (SameIdentity: two filesystems exported under one fsid number); the    *)
+(* (SameIdentity: two filesystems exported under one fsid number, whose   *)
+(* roots knfsd gives one handle: fs/nfsd/nfsfh.c:_fh_update, FILEID_ROOT, *)
+(* v6.12 and v6.18): so the start also needs an object of the cache whose *)
+(* change time is still its row's (Proven, CallsAnother, NoAnswer); the   *)
 (* server may be out (ServerDown, ServerUp: requests reach                *)
 (* nothing, EIO, and no row goes for it) and may come back with new       *)
 (* handles (VolatileHandles); under Phase 14 an NFS client cannot open a  *)
@@ -231,10 +234,21 @@ CONSTANTS
                        \* of a record whose object has a name again drops
                        \* it with no row, as before the row), or row
                        \* F1628's "nameless_estale_believed" (an ESTALE is
-                       \* believed for an object with no cached name)
+                       \* believed for an object with no cached name),
+                       \* and the start's proof on a network backing:
+                       \* "root_alone_proves" (the root's handle is enough),
+                       \* "handle_alone_proves" (a row's handle that opens
+                       \* is, its change time not compared: btrfs's
+                       \* generations are transaction numbers),
+                       \* "unproven_kept" (a cache with nothing to try is
+                       \* served) and "estale_is_another" (ESTALE counts
+                       \* as an object that is not the row's)
     Unassume,          \* assumptions taken back, by name:
                        \* "tree_reuse_while_up" (treeSeen),
                        \* "zero_uuid_later" (ZeroFirstOnTree),
+                       \* "copied_change_time" (another backing's object
+                       \* with a row's handle may have its change time too:
+                       \* a copy of the filesystem, a replica),
                        \* "relink_record_fails" (a LINK's record may fail
                        \* after its linkat: RelinkUnrecorded; no other
                        \* record of the model fails),
@@ -457,6 +471,9 @@ VARIABLES
     rootBt,    \* the backing root's birth time (0 without "btime")
     dbRootBt,  \* the root row's
     dbRootOf,  \* the rootBt dbRootBt was last written from (checking only)
+    dbAt,      \* the backing (fs) and the mount of it (mnt) of the last
+               \* start: whose root's change time the root row has, and
+               \* cache_state's boot_id and mount_id
     cmpSplit,  \* a listing's compare differed from BtAgree (history)
     \* Subvolumes and mounts (row F1346):
     mnt,       \* the host's mount at each name, or None
@@ -485,7 +502,7 @@ VARIABLES
 
 countVars == <<crashes, powers, wipes>>
 netVars == <<sid, dbSid, srv, hep, swaps, outages>>
-rootVars == <<rootBt, dbRootBt, dbRootOf>>
+rootVars == <<rootBt, dbRootBt, dbRootOf, dbAt>>
 mntVars == <<mnt, cview, treeSeen, mntServed, redrawn, srcMounted>>
 fsVars == <<fsNew, rolled>>
 nsVars == <<nsMnt, hostMntMoved>>
@@ -576,6 +593,7 @@ TypeOK ==
     /\ srv \in {"up", "down"} /\ hep \in Nat
     /\ swaps \in 0..MaxSwaps /\ outages \in 0..MaxOutages
     /\ rootBt \in Nat /\ dbRootBt \in Nat /\ dbRootOf \in Nat
+    /\ dbAt \in [fs : Nat, mnt : Nat]
     /\ cmpSplit \in BOOLEAN
     /\ mnt \in [Names -> MountRoots \cup {None}]
     /\ cview \in [Names -> MountRoots \cup {None}]
@@ -1373,6 +1391,7 @@ Wipe ==
     /\ dur' = IF Track THEN FreshDurable ELSE dur
     /\ clean' = TRUE /\ wipes' = wipes + 1
     /\ dbSid' = 0 /\ dbRootBt' = 0 /\ dbRootOf' = 0
+    /\ dbAt' = [fs |-> 0, mnt |-> 0]
     /\ UNCHANGED <<bName, bState, rec, kin, nfs, mints, probe, run, crashes,
                    powers, badMade, sid, srv, hep, swaps, outages, rootBt,
                    cmpSplit>>
@@ -1407,6 +1426,66 @@ RootChecked(p) ==
     /\ dbSid \in {0, sid}
     /\ "root_no_btime" \in BtimeBugs \/ BtAgree(dbRootBt, p.bt)
 
+\* On a network backing the root alone does not tell two backings apart
+\* (SameIdentity): something of the cache has to be found as it was left.
+\* What the last start served (dbAt.mnt), still mounted, on the same boot,
+\* is that by construction: a swap or a power loss needs another mount.
+Network == SwapObjs # {}
+Here == IF Network THEN [fs |-> swaps, mnt |-> swaps + powers]
+        ELSE [fs |-> 0, mnt |-> 0]
+\* A row's object, opened by its handle (Opened: ESTALE says no more than
+\* that the server did not give it, as open_by_handle_at has that errno for
+\* any failure of the decode but ENOMEM, a GETATTR's EIO too,
+\* fs/fhandle.c:do_handle_to_path, v6.12 and v6.18), still has the change
+\* time of the row. dcfs records an object's change time after each change
+\* of its own (its phase 3), and nothing else changes one while it serves
+\* alone. No other object has it (as random generations: a clock's tick,
+\* taken as never shared), but in a copy of the filesystem.
+Opened(r) == Answering /\ Decode(rows[r]) # None
+Unchanged(r) ==
+    LET x == Decode(rows[r]) IN
+    /\ Opened(r)
+    /\ \/ x = rows[r].obj
+       \/ "copied_change_time" \in Unassume
+       \/ "handle_alone_proves" \in SubvolBugs
+\* The same of the root; `current`: its row's attributes are.
+RootUnchanged(current) ==
+    /\ current
+    /\ dbAt.fs = swaps \/ "copied_change_time" \in Unassume
+\* The rows the start may try after the root: attributes current (any
+\* subset of the rows: MayTry) and no dirty mark, since a dirty row's object
+\* may have changed after the row was last durable. So no file open for
+\* writing or mapped: its attributes are unknown, and its row dirty.
+MayTry == {r \in Ids : rows[r].ex /\ r \notin dirty}
+\* After an orderly stop the root's attributes are what dcfs recorded last.
+RootMayBeCurrent == IF clean THEN {TRUE} ELSE BOOLEAN
+\* No object to try, so nothing of the cache is known to be right.
+NothingToTry(current, tried) == ~current /\ tried = {}
+Proven(current, tried) ==
+    \/ ~Network \/ dbSid = 0
+    \/ "root_alone_proves" \in SubvolBugs
+    \/ dbAt.mnt = Here.mnt
+    \/ RootUnchanged(current)
+    \/ \E r \in tried : Unchanged(r)
+    \/ "unproven_kept" \in SubvolBugs /\ NothingToTry(current, tried)
+
+\* Otherwise the start says one of three things. That the cache is another
+\* backing's, only if something shows it: the root's current row, or an
+\* object that opened, has another change time than SOURCE's (the
+\* administrator then deletes the database) ...
+CallsAnother(current, tried) ==
+    /\ ~Proven(current, tried)
+    /\ \/ current
+       \/ \E r \in tried : Opened(r) \/ "estale_is_another" \in SubvolBugs
+\* ... or that nothing opened, so that the server may only be out (the
+\* administrator starts again once it answers) ...
+NoAnswer(current, tried) ==
+    /\ ~Proven(current, tried) /\ ~CallsAnother(current, tried)
+    /\ tried # {}
+\* ... or, with nothing to try, it takes a cold cache itself.
+GoesCold(current, tried) ==
+    ~Proven(current, tried) /\ NothingToTry(current, tried)
+
 \* The start (Startup): the backing's identity is the one the
 \* database recorded (or a new database records it), and the root row is
 \* written from the root's probe (UpsertRoot); RecoverDirty empties
@@ -1422,7 +1501,10 @@ Start ==
          /\ BugNoSourceCheck \/ RootChecked(p)
          /\ dbRootBt' = Written(dbRootBt, p, "root_raw" \in BtimeBugs,
                                 "root_overwrite" \in BtimeBugs)
-    /\ dbRootOf' = rootBt
+    /\ \/ BugNoSourceCheck
+       \/ \E current \in RootMayBeCurrent, tried \in SUBSET MayTry :
+            Proven(current, tried)
+    /\ dbRootOf' = rootBt /\ dbAt' = Here
     /\ Started /\ clean' = FALSE /\ dbSid' = sid
     /\ dirty' = {}
     /\ dur' = IF Track THEN [Durable EXCEPT !.dirty = {}] ELSE dur
@@ -1436,24 +1518,15 @@ Start ==
                    probe, countVars, badMade, sid, srv, hep, swaps, outages,
                    rootBt, cmpSplit>>
 
-\* The start finds another backing's identity (main.cc: the database's
-\* source identity, a UUID or for a network backing only f_type, then the
-\* root row's handle, which is what tells two exports apart) and refuses;
-\* the
-\* administrator deletes the database, which is always safe, and starts
-\* again with a cold cache. (Not a Wipe: no bound, since refusing is the
-\* only way on.) The root's birth time, where the root row has one,
-\* refuses as another identity does.
-StartRefused ==
+\* A start with a cold cache (root probe p), in place of the old one. The
+\* start that refused opened SOURCE as any start does; the model goes on to
+\* the administrator's next, cold start (run' = "up"), which takes the hold
+\* too. (Not a Wipe: no bound, since refusing is the only way on.)
+FreshStart(p) ==
     /\ run = "down" /\ srcMounted /\ ~BugNoSourceCheck
-    \* The start that refuses opened SOURCE as any start does; the model
-    \* goes on to the administrator's next, cold start (run' = "up"),
-    \* which takes the hold too.
     /\ TakeHold
-    /\ \E p \in RootSeen :
-         /\ ~RootChecked(p)
-         /\ dbRootBt' = Written(0, p, "root_raw" \in BtimeBugs, TRUE)
-    /\ dbRootOf' = rootBt
+    /\ dbRootBt' = Written(0, p, "root_raw" \in BtimeBugs, TRUE)
+    /\ dbRootOf' = rootBt /\ dbAt' = Here
     /\ Started /\ clean' = FALSE /\ dbSid' = sid
     /\ rows' = [r \in Ids |-> NoRow] /\ nextId' = 1
     /\ dirty' = {}
@@ -1462,6 +1535,27 @@ StartRefused ==
     /\ NewClone
     /\ UNCHANGED <<bName, bState, rec, kin, nfs, mints, probe, countVars,
                    badMade, sid, srv, hep, swaps, outages, rootBt, cmpSplit>>
+SomeStart(Says(_, _)) ==
+    \E current \in RootMayBeCurrent, tried \in SUBSET MayTry :
+        Says(current, tried)
+
+\* The start finds another backing's identity (Migrate: the database's
+\* source identity, a UUID or for a network backing only f_type, then the
+\* root row's handle, and its birth time where it has one) or another
+\* change time, and refuses; the administrator deletes the database, which
+\* is always safe, and starts again with a cold cache.
+StartRefused ==
+    \E p \in RootSeen :
+        /\ ~RootChecked(p) \/ SomeStart(CallsAnother)
+        /\ FreshStart(p)
+\* No object opened. The refusal changes nothing, so an administrator who
+\* waits and starts again is a step of its own (Start); this is the one who
+\* finds another export mounted and deletes the database.
+StartUnanswered ==
+    \E p \in RootSeen : SomeStart(NoAnswer) /\ FreshStart(p)
+\* Nothing of the cache is known to be right: the start replaces it.
+StartCold ==
+    \E p \in RootSeen : SomeStart(GoesCold) /\ FreshStart(p)
 
 -----------------------------------------------------------------------------
 (* The server of a network backing.                                        *)
@@ -1491,7 +1585,7 @@ Swap ==
     /\ swaps' = swaps + 1
     /\ UNCHANGED <<rows, nextId, dirty, dur, rec, kin, nfs, mints,
                    probe, run, clean, countVars, badMade, dbSid, srv, hep,
-                   outages, dbRootBt, dbRootOf, cmpSplit>>
+                   outages, dbRootBt, dbRootOf, dbAt, cmpSplit>>
 
 \* A server outage: requests that reach the backing get EIO (soft mount)
 \* or wait (hard mount) until ServerUp; a server with volatile handles
@@ -1523,7 +1617,7 @@ RefreshRoot ==
     /\ dbRootOf' = rootBt
     /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin,
                    nfs, mints, probe, run, clean, countVars, badMade, netVars,
-                   rootBt, cmpSplit>>
+                   rootBt, dbAt, cmpSplit>>
 
 -----------------------------------------------------------------------------
 
@@ -1552,6 +1646,7 @@ Init ==
     \* A birth time no file has; the database is populated (dbSid = sid).
     /\ rootBt = IF "btime" \in Evidence THEN MaxGen + 1 ELSE 0
     /\ dbRootBt = rootBt /\ dbRootOf = rootBt
+    /\ dbAt = [fs |-> 0, mnt |-> 0]
     /\ cmpSplit = FALSE
     /\ mnt = InitMnt /\ cview = Clone(InitMnt)
     /\ treeSeen = LiveTrees
@@ -1598,7 +1693,8 @@ Next ==
        /\ UNCHANGED <<netVars, rootVars, cmpSplit, rolled, srcHeld, nsVars,
                       placeVars>>
     \/ /\ Start /\ UNCHANGED <<fsVars, placeVars>>
-    \/ /\ StartRefused /\ UNCHANGED fsVars
+    \/ /\ \/ StartRefused \/ StartUnanswered \/ StartCold
+       /\ UNCHANGED fsVars
     \/ /\ MadePrivate
        /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs,
                       mints, probe, clean, countVars, badMade, netVars,
@@ -1632,6 +1728,14 @@ HeldResolvesToItsObject ==
 \* ... nor does a handle the kernel accepts.
 HandlesResolveToTheirObject ==
     Up => \A h \in nfs : Accepts(h) => Resolve(h.id) \in {h.obj} \cup NotServed
+
+\* The start tells no administrator that the cache of the backing it is
+\* over is another's, whatever the server answers: that is what makes them
+\* delete a good cache. Of the state a start would find, so that no history
+\* is kept of what one said.
+RightSourceNotCalledAnother ==
+    (Network /\ run = "down" /\ dbSid # 0 /\ dbAt.fs = swaps) =>
+        ~SomeStart(CallsAnother)
 
 \* (2) ESTALE exactly when gone or replaced: a handle of an object that
 \* still exists is accepted and reaches it (once the server answers) ...

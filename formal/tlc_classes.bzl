@@ -35,6 +35,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "ident_mounts_test": "small",  # 60,785
     "ident_net_root_btime_drop_test": "small",  # 2,377
     "ident_net_root_btime_test": "small",  # 1,123
+    "ident_net_same_root_test": "default",  # 325,047
     "ident_net_test": "small",  # 63,030
     "ident_oob_test": "small",  # 69,511
     "ident_placeholder_subvol_test": "small",  # 8
@@ -174,10 +175,14 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_relink_unrecorded_evict_drops_test": "small",  # 373
     "known_bug_ident_files_subvols_wrap_test": "small",  # 57
     "known_bug_ident_generation_from_counter_test": "small",  # 2,248
+    "known_bug_ident_net_estale_is_another_test": "small",  # 426
     "known_bug_ident_net_forget_on_error_test": "small",  # 990
+    "known_bug_ident_net_handle_alone_proves_test": "small",  # 388
     "known_bug_ident_net_no_source_check_test": "small",  # 605
     "known_bug_ident_nameless_estale_test": "small",  # 371
+    "known_bug_ident_net_root_alone_proves_test": "small",  # 220
     "known_bug_ident_net_unconfirmed_estale_test": "small",  # 828
+    "known_bug_ident_net_unproven_kept_test": "small",  # 388
     "known_bug_ident_probe_by_name_gen_first_test": "small",  # 311
     "known_bug_ident_probe_by_name_handle_first_test": "small",  # 494
     "known_bug_ident_record_child_raw_test": "small",  # 31
@@ -290,7 +295,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_atime_power_loss_while_open_test": "small",  # 918
     "limitation_dir_atime_cache_only_test": "small",  # 170
     "limitation_ident_btime_only_drop_test": "small",  # 141
-    "limitation_ident_net_same_identity_test": "small",  # 710
+    "limitation_ident_net_same_identity_test": "small",  # 220
     "limitation_ident_net_swap_while_running_test": "small",  # 176
     "limitation_ident_net_volatile_handles_test": "small",  # 658
     "limitation_ident_no_generations_test": "small",  # 3,332
