@@ -8,6 +8,7 @@
 // result of a call, never a time; a statx that must reach the server forces
 // it (AT_STATX_FORCE_SYNC). Each value is also logged as "FACT <name> <value>".
 #include <asm-generic/errno.h>
+#include <bits/time.h>
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/fuse.h>
@@ -44,6 +45,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/cleanup/cleanup.h"
@@ -67,7 +69,6 @@
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
-#include "dcfs/ret_check.h"
 #include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
@@ -78,6 +79,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/nfs_server.h"
 
 namespace dcfs {
@@ -85,29 +87,15 @@ namespace {
 
 using ::absl_testing::IsOk;
 
-// The client's per-operation call counts for one mount, by operation name
-// ("OPEN", "REMOVE", ...), from /proc/self/mountstats.
-using OpCounts = absl::btree_map<std::string, uint64_t>;
-
 // The counts of the mount whose mount point (as this process sees it) is
 // `mount_point`: the lines below "per-op statistics" of its device block
 // (Documentation/filesystems/nfs/nfs-rpc-stats?: nfs-utils's mountstats(8)
 // reads the same lines), each "<NAME>: <calls> ...".
 absl::StatusOr<OpCounts> MountOps(std::string_view mount_point) {
-  ASSIGN_OR_RETURN(std::string text, ReadFileToString("/proc/self/mountstats"));
+  ASSIGN_OR_RETURN(std::vector<std::string> block, MountBlock(mount_point));
   OpCounts counts;
-  bool in_block = false;
   bool in_ops = false;
-  bool found = false;
-  std::string marker = absl::StrCat(" mounted on ", mount_point, " with");
-  for (std::string_view line : absl::StrSplit(text, '\n')) {
-    if (absl::StartsWith(line, "device ")) {
-      in_block = absl::StrContains(line, marker);
-      found = found || in_block;
-      in_ops = false;
-      continue;
-    }
-    if (!in_block) continue;
+  for (const std::string &line : block) {
     std::string_view stripped = absl::StripAsciiWhitespace(line);
     if (stripped == "per-op statistics") {
       in_ops = true;
@@ -122,7 +110,6 @@ absl::StatusOr<OpCounts> MountOps(std::string_view mount_point) {
       counts[std::string(words[0].substr(0, words[0].size() - 1))] = calls;
     }
   }
-  RET_CHECK(found) << "no mount of " << mount_point << " in mountstats";
   return counts;
 }
 
@@ -326,90 +313,6 @@ constexpr uint32_t kFuseMaxWrite = uint32_t{128} * 1024;
 constexpr size_t kFuseRequestBytes = size_t{2} * kFuseMaxWrite;
 constexpr int kFlags2Shift = 32;  // include/uapi/linux/fuse.h: flags2
 
-// The guest's NFS server and the userland it needs, for the whole test
-// binary: the Debian image entered, rpcbind, idmapd, nfsd and mountd running,
-// as Cthon04Test::StartServer leaves them (nfs.sh's comments say why each).
-// rpc.statd is not started: no case here locks.
-class NfsStack {
- public:
-  static absl::StatusOr<std::unique_ptr<NfsStack> absl_nonnull> Start() {
-    std::unique_ptr<NfsStack> stack(new NfsStack());
-    RETURN_IF_ERROR(stack->StartDaemons());
-    return stack;
-  }
-
-  // NOLINTNEXTLINE(bugprone-exception-escape): dcfs does not use exceptions
-  ~NfsStack() {
-    if (nfsd_started_) {
-      // Whatever a client of a failed case still holds dirty goes to the
-      // server while it runs: the guest's own sync at its end would wait
-      // for a server that is gone.
-      EXPECT_THAT(InDebian({"/bin/sync"}), IsOk());
-      EXPECT_THAT(InDebian({"/usr/sbin/exportfs", "-ua"}), IsOk());
-      EXPECT_THAT(InDebian({"/usr/sbin/rpc.nfsd", "0"}), IsOk());
-    }
-  }
-  NfsStack(const NfsStack &) = delete;
-  NfsStack &operator=(const NfsStack &) = delete;
-  NfsStack(NfsStack &&) = delete;
-  NfsStack &operator=(NfsStack &&) = delete;
-
-  // Stops nfsd's threads and starts them again: a server restart. The
-  // exports stay (the kernel keeps them until mountd or exportfs removes
-  // them), so every client's handles are valid again afterwards.
-  absl::Status RestartNfsd() {
-    RETURN_IF_ERROR(StopNfsdThreads());
-    return StartThreads();
-  }
-
-  // The two halves of a restart, for a case that does something between: the
-  // server's own caches dropped, say.
-  absl::Status StopNfsdThreads() {
-    RETURN_IF_ERROR(InDebian({"/usr/sbin/rpc.nfsd", "0"}));
-    nfsd_started_ = false;
-    return absl::OkStatus();
-  }
-  absl::Status StartNfsdThreads() { return StartThreads(); }
-
- private:
-  NfsStack() = default;
-
-  absl::Status StartThreads() {
-    RETURN_IF_ERROR(StartNfsd({std::string(kChroot), std::string(kDebian),
-                               "/usr/sbin/rpc.nfsd"},
-                              NfsVersion::kV3AndV4)
-                        .status());
-    nfsd_started_ = true;
-    return absl::OkStatus();
-  }
-
-  absl::Status StartDaemons() {
-    RETURN_IF_ERROR(EnterDebian());
-    RETURN_IF_ERROR(AddRpcUser());
-    RETURN_IF_ERROR(
-        BackingMount("nfsd", Outside("/proc/fs/nfsd"), "nfsd", 0, nullptr));
-    RETURN_IF_ERROR(Mkdir(Outside(kRpcPipefs)));
-    RETURN_IF_ERROR(
-        BackingMount("sunrpc", Outside(kRpcPipefs), "rpc_pipefs", 0, nullptr));
-    ASSIGN_OR_RETURN(rpcbind_, StartRpcbind());
-    ASSIGN_OR_RETURN(idmapd_,
-                     Background::Start({"/usr/sbin/rpc.idmapd", "-f"}));
-    RETURN_IF_ERROR(StartThreads());
-    // SIGKILL: Cthon04Test::StartMountd says why (mountd's SIGTERM handler
-    // can hang while it starts).
-    ASSIGN_OR_RETURN(
-        mountd_, Background::Start(Command("/usr/sbin/rpc.mountd",
-                                           RpcMountdArgs(NfsVersion::kV3AndV4)),
-                                   SIGKILL));
-    return absl::OkStatus();
-  }
-
-  std::unique_ptr<Background> absl_nullable rpcbind_;
-  std::unique_ptr<Background> absl_nullable idmapd_;
-  std::unique_ptr<Background> absl_nullable mountd_;
-  bool nfsd_started_ = false;
-};
-
 struct Held;
 
 // The two handles taken before a move, opened on a cold client or a cold
@@ -606,17 +509,17 @@ class NfsFactsTest : public testing::Test {
 
   static NfsStack &Stack() { return *StackPointer(); }
 
-  // Function-local and never destroyed: the process ends with the guest.
+  // Suite-wide state, never destroyed: the process ends with the guest.
   static absl::Status &SuiteStatus() {
-    static absl::Status *status = new absl::Status(absl::OkStatus());
+    static absl::NoDestructor<absl::Status> status(absl::OkStatus());
     return *status;
   }
   static std::unique_ptr<NfsStack> &StackPointer() {
-    static auto *stack = new std::unique_ptr<NfsStack>();
+    static absl::NoDestructor<std::unique_ptr<NfsStack>> stack;
     return *stack;
   }
   static int &NextFsid() {
-    static int *next = new int(kFirstFsid);
+    static absl::NoDestructor<int> next(kFirstFsid);
     return *next;
   }
 
@@ -793,9 +696,14 @@ absl::StatusOr<std::string> NfsFactsTest::OpenByHandleWithNothingCached(
 absl::Status UnlinkBesideNamelessDentry(const std::string &nfs,
                                         std::string_view version, Held &held) {
   std::string path = absl::StrCat(nfs, "/", held.name);
+  ASSIGN_OR_RETURN(uint64_t silly_before, SillyRenames(nfs));
   ASSIGN_OR_RETURN(OpCounts delta, Measure(nfs, [&] {
                      return BackingUnlinkat(DirFd::Cwd(), path, 0);
                    }));
+  ASSIGN_OR_RETURN(uint64_t silly_after, SillyRenames(nfs));
+  // The client's own count says the same: no silly rename was made.
+  Pin(absl::StrCat("silly.", version, ".", held.name, ".nameless_unlink"),
+      absl::StrCat("+", silly_after - silly_before), "+0");
   Fact(absl::StrCat("m6.", version, ".", held.name, ".unlink_ops"),
        Describe(delta));
   EXPECT_EQ(CallsOf(delta, "REMOVE"), 1u) << held.name;
@@ -1118,7 +1026,9 @@ absl::Status MoveASillyName(const std::string &nfs, std::string_view server_dir,
   ASSIGN_OR_RETURN(Holder holder, HoldFile(kind, absl::StrCat(d, "/f")));
   RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), 0));
   ASSIGN_OR_RETURN(Names names, SplitNames(d));
-  if (names.silly.size() != 1) return absl::InternalError("no .nfs name");
+  if (names.silly.size() != 1) {
+    return InternalErrorBuilder() << "no .nfs name in " << d;
+  }
   RETURN_IF_ERROR(AgeTheDirectory(absl::StrCat(server_dir, "/d_", kind)));
   ASSIGN_OR_RETURN(struct statx d_before, Fresh(d));
   absl::Status renamed =
@@ -1382,6 +1292,232 @@ TEST_F(NfsFactsTest, ARenameOverAFileNobodyHolds) {
   ASSERT_THAT(Settle(d), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string final_names, Listing(d));
   Pin("model.e.names_in_d_at_the_end", final_names, "f,keep,w");
+}
+
+// What a removal did, by the client's own count: the silly renames the mount
+// counted across `action`, and whether `dir` has a .nfs name after it.
+absl::StatusOr<std::string> RemovalOutcome(
+    std::string_view mount, std::string_view dir,
+    absl::FunctionRef<absl::Status()> action) {
+  ASSIGN_OR_RETURN(uint64_t before, SillyRenames(mount));
+  RETURN_IF_ERROR(action());
+  ASSIGN_OR_RETURN(uint64_t after, SillyRenames(mount));
+  ASSIGN_OR_RETURN(Names names, SplitNames(dir));
+  return absl::StrCat("count+", after - before,
+                      " silly_name=", names.silly.empty() ? "no" : "yes");
+}
+
+// A file nobody has open: an unlink, and a rename over another, make no
+// silly rename.
+absl::Status PinUnheldRemovals(const std::string &nfs,
+                               std::string_view version) {
+  std::string d = absl::StrCat(nfs, "/unheld_", version);
+  RETURN_IF_ERROR(MakeFiles(d, {"keep", "f", "g", "h"}));
+  ASSIGN_OR_RETURN(std::string unlinked, RemovalOutcome(nfs, d, [&] {
+                     return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"),
+                                            0);
+                   }));
+  Pin(absl::StrCat("silly.", version, ".unlink_of_a_file_nobody_holds"),
+      unlinked, "count+0 silly_name=no");
+  ASSIGN_OR_RETURN(std::string renamed, RemovalOutcome(nfs, d, [&] {
+                     return BackingRenameat2(
+                         DirFd::Cwd(), absl::StrCat(d, "/h"), DirFd::Cwd(),
+                         absl::StrCat(d, "/g"), 0);
+                   }));
+  Pin(absl::StrCat("silly.", version, ".rename_over_a_file_nobody_holds"),
+      renamed, "count+0 silly_name=no");
+  return absl::OkStatus();
+}
+
+// A file held, by an O_PATH descriptor, an open one or a mapping of the
+// name's dentry: an unlink and a rename over it each make one silly rename
+// (the rename's second RENAME is the new name's).
+absl::Status PinHeldRemovals(const std::string &nfs, std::string_view version,
+                             std::string_view kind) {
+  std::string d = absl::StrCat(nfs, "/held_", version, "_", kind);
+  RETURN_IF_ERROR(MakeFiles(d, {"keep", "f", "g"}));
+  ASSIGN_OR_RETURN(Holder unlink_holder, HoldFile(kind, absl::StrCat(d, "/f")));
+  ASSIGN_OR_RETURN(std::string unlinked, RemovalOutcome(nfs, d, [&] {
+                     return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"),
+                                            0);
+                   }));
+  Pin(absl::StrCat("silly.", version, ".unlink_of_a_file_held_by_", kind),
+      unlinked, "count+1 silly_name=yes");
+  RETURN_IF_ERROR(ReleaseHolder(unlink_holder));
+  RETURN_IF_ERROR(Settle(d));
+
+  std::string e = absl::StrCat(nfs, "/over_", version, "_", kind);
+  RETURN_IF_ERROR(MakeFiles(e, {"keep", "f"}));
+  RETURN_IF_ERROR(WriteFile(absl::StrCat(e, "/g"), "new"));
+  ASSIGN_OR_RETURN(Holder rename_holder, HoldFile(kind, absl::StrCat(e, "/f")));
+  ASSIGN_OR_RETURN(std::string renamed, RemovalOutcome(nfs, e, [&] {
+                     return BackingRenameat2(
+                         DirFd::Cwd(), absl::StrCat(e, "/g"), DirFd::Cwd(),
+                         absl::StrCat(e, "/f"), 0);
+                   }));
+  Pin(absl::StrCat("silly.", version, ".rename_over_a_file_held_by_", kind),
+      renamed, "count+1 silly_name=yes");
+  RETURN_IF_ERROR(ReleaseHolder(rename_holder));
+  return Settle(e);
+}
+
+// The file held by open_by_handle_at on a client that already has the name's
+// dentry: the descriptor is on that dentry, so it is a held name. (On a client
+// with nothing cached it is on a nameless dentry, and the unlink makes no
+// silly rename: AnUnlinkBesideANamelessDentryRemovesTheFile.)
+absl::Status PinWarmHandleRemoval(const std::string &nfs,
+                                  std::string_view version) {
+  std::string d = absl::StrCat(nfs, "/warm_handle_", version);
+  RETURN_IF_ERROR(MakeFiles(d, {"keep", "f"}));
+  ASSIGN_OR_RETURN(Handle handle, Handle::Of(absl::StrCat(d, "/f")));
+  ASSIGN_OR_RETURN(FileDescriptor mount_fd,
+                   BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor held, handle.Open(mount_fd, O_RDONLY));
+  ASSIGN_OR_RETURN(std::string where, WhereIs(held));
+  Pin(absl::StrCat("silly.", version, ".warm_handle_descriptor_is_at"),
+      absl::EndsWith(where, "/f") ? "the name" : where, "the name");
+  ASSIGN_OR_RETURN(std::string unlinked, RemovalOutcome(nfs, d, [&] {
+                     return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"),
+                                            0);
+                   }));
+  Pin(absl::StrCat("silly.", version,
+                   ".unlink_of_a_file_held_by_a_warm_handle"),
+      unlinked, "count+1 silly_name=yes");
+  RETURN_IF_ERROR(held.Close());
+  return Settle(d);
+}
+
+// The count of silly renames in the mount's block of /proc/self/mountstats
+// (NFSIOS_SILLYRENAME, the 22nd number of "events:") is what dcfs reads to
+// know that a removal made no .nfs name: a file nobody holds is removed or
+// replaced with no silly rename; a held one, by any of the descriptors, with
+// exactly one. The line of the same shape on all of the versions. Nothing in
+// knfsd sets NFS4_OPEN_RESULT_PRESERVE_UNLINKED (fs/nfs/nfs4proc.c sets
+// NFS_INO_PRESERVE_UNLINKED only for it; fs/nfsd has no such flag), so
+// nfs_unlink's skip of the silly rename (fs/nfs/dir.c) never applies: the held
+// cases here, on NFSv4.2 and 4.1, show it.
+TEST_F(NfsFactsTest, TheSillyRenameCountSaysWhetherARemovalMadeANfsName) {
+  for (const auto &[version, protocol, options] :
+       {std::tuple<std::string_view, NfsClientVersion, std::string_view>{
+            "v4_2", NfsClientVersion::kV42, ""},
+        {"v4_1", NfsClientVersion::kV41, ""},
+        {"v3", NfsClientVersion::kV3, "nolock"}}) {
+    ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(protocol, options));
+    ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> events, MountEvents(nfs));
+    Pin(absl::StrCat("silly.", version, ".numbers_in_the_events_line"),
+        absl::StrCat(events.size()), absl::StrCat(kEventCounters));
+    ASSERT_THAT(PinUnheldRemovals(nfs, version), IsOk());
+    for (std::string_view kind : {"path", "open", "mapping"}) {
+      ASSERT_THAT(PinHeldRemovals(nfs, version, kind), IsOk());
+    }
+    ASSERT_THAT(PinWarmHandleRemoval(nfs, version), IsOk());
+  }
+}
+
+// The count in the block of the original mount when the removal goes through
+// a detached clone of it (open_tree, as dcfs does), with another mount on
+// top of the original's path, and once the original is unmounted: no block.
+TEST_F(NfsFactsTest, TheSillyRenameCountThroughACloneOfTheMount) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string d = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(MakeFiles(d, {"keep", "f", "g", "h", "k", "m"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::Cwd(), nfs, 1 /* OPEN_TREE_CLONE */));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(clone.Close(), IsOk());
+  std::string through = absl::StrCat(ProcFdPath(root), "/d");
+
+  ASSERT_OK_AND_ASSIGN(std::string unheld, RemovalOutcome(nfs, through, [&] {
+                         return BackingUnlinkat(root, "d/f", 0);
+                       }));
+  Pin("silly.clone.unlink_of_a_file_nobody_holds", unheld,
+      "count+0 silly_name=no");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_g,
+                       BackingOpenat(root, "d/g", O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(std::string held, RemovalOutcome(nfs, through, [&] {
+                         return BackingUnlinkat(root, "d/g", 0);
+                       }));
+  Pin("silly.clone.unlink_of_a_held_file", held, "count+1 silly_name=yes");
+
+  // dcfs mounts its own file system on the source's path: another mount on
+  // top of the original's.
+  ASSERT_THAT(BackingMount("tmpfs", nfs, "tmpfs", 0, nullptr), IsOk());
+  absl::Cleanup uncover = [&] { EXPECT_THAT(BackingUmount2(nfs, 0), IsOk()); };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_k,
+                       BackingOpenat(root, "d/k", O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(std::string covered, RemovalOutcome(nfs, through, [&] {
+                         return BackingUnlinkat(root, "d/k", 0);
+                       }));
+  Pin("silly.clone.unlink_of_a_held_file_under_another_mount", covered,
+      "count+1 silly_name=yes");
+  std::move(uncover).Invoke();
+  ASSERT_THAT(held_g.Close(), IsOk());
+  ASSERT_THAT(held_k.Close(), IsOk());
+
+  // The original unmounted while the clone lives: its block is gone, and the
+  // clone still removes.
+  ASSERT_THAT(UnmountAll(), IsOk());
+  Pin("silly.clone.block_of_the_unmounted_original",
+      absl::IsNotFound(SillyRenames(nfs).status()) ? "none" : "there", "none");
+  Pin("silly.clone.unlink_after_the_original_is_unmounted",
+      Describe(BackingUnlinkat(root, "d/m", 0)), "OK");
+}
+
+// How long one read of /proc/self/mountstats takes, in the mean of `reads`.
+absl::StatusOr<int64_t> MeanMountstatsReadMicroseconds(int reads,
+                                                       size_t &bytes) {
+  constexpr int64_t kNanosPerSecond = 1'000'000'000;
+  constexpr int64_t kNanosPerMicrosecond = 1'000;
+  ASSIGN_OR_RETURN(struct timespec start,
+                   syscalls::clock_gettime(CLOCK_MONOTONIC));
+  for (int i = 0; i < reads; ++i) {
+    ASSIGN_OR_RETURN(std::string text,
+                     ReadFileToString("/proc/self/mountstats"));
+    bytes = text.size();
+  }
+  ASSIGN_OR_RETURN(struct timespec end,
+                   syscalls::clock_gettime(CLOCK_MONOTONIC));
+  int64_t nanos = ((end.tv_sec - start.tv_sec) * kNanosPerSecond) +
+                  (end.tv_nsec - start.tv_nsec);
+  return nanos / reads / kNanosPerMicrosecond;
+}
+
+// Information, no verdict: what a read of /proc/self/mountstats costs with
+// one mount of the NFS export in the namespace and with a hundred, of tmpfs
+// and of binds of the NFS mount (each of which has its own block).
+TEST_F(NfsFactsTest, WhatAReadOfMountstatsCostsWithManyMounts) {
+  constexpr int kReads = 20;
+  constexpr int kMounts = 100;
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  size_t bytes = 0;
+  ASSERT_OK_AND_ASSIGN(int64_t alone,
+                       MeanMountstatsReadMicroseconds(kReads, bytes));
+  Fact("mountstats.read.with_the_nfs_mount_alone",
+       absl::StrCat(alone, " us, ", bytes, " bytes"));
+  for (std::string_view kind : {"tmpfs", "bind"}) {
+    std::vector<std::string> targets;
+    absl::Cleanup unmount = [&] {
+      for (const std::string &target : std::views::reverse(targets)) {
+        EXPECT_THAT(BackingUmount2(target, 0), IsOk());
+      }
+    };
+    for (int i = 0; i < kMounts - 1; ++i) {
+      std::string target = absl::StrCat(TestTmp(), "/", kind, i);
+      ASSERT_THAT(Mkdir(target), IsOk());
+      ASSERT_THAT(
+          kind == "tmpfs"
+              ? BackingMount("tmpfs", target, "tmpfs", 0, nullptr)
+              : BackingMount(nfs.c_str(), target, nullptr, MS_BIND, nullptr),
+          IsOk());
+      targets.push_back(target);
+    }
+    ASSERT_OK_AND_ASSIGN(int64_t many,
+                         MeanMountstatsReadMicroseconds(kReads, bytes));
+    Fact(absl::StrCat("mountstats.read.with_", kMounts, "_mounts_", kind),
+         absl::StrCat(many, " us, ", bytes, " bytes"));
+  }
 }
 
 // The same file held by name instead of by handle, on NFSv3: the descriptor
@@ -2377,7 +2513,7 @@ TEST_F(NfsFactsTest, PassthroughHoldsTheNfsFileAfterTheServerLetsGo) {
     for (const std::string &silly : names.silly) {
       if (silly != known) return silly;
     }
-    return absl::InternalError(absl::StrCat("no new .nfs name for ", name));
+    return InternalErrorBuilder() << "no new .nfs name for " << name;
   };
 
   // The descriptor, read only.

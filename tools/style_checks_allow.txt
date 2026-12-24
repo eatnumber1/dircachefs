@@ -1137,11 +1137,6 @@ test/qemu/guest/kernel_facts_lease_test.cc|<file scope>|pointer_without_nullabil
 test/qemu/guest/kernel_facts_mapping_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_mount_id_test.cc|MountId|status_without_builder|1
 test/qemu/guest/kernel_facts_mount_id_test.cc|Requests|status_without_builder|1
-test/qemu/guest/kernel_facts_nfs_test.cc|MoveASillyName|status_without_builder|1
-test/qemu/guest/kernel_facts_nfs_test.cc|NextFsid|static_new_state|1
-test/qemu/guest/kernel_facts_nfs_test.cc|StackPointer|static_new_state|1
-test/qemu/guest/kernel_facts_nfs_test.cc|SuiteStatus|static_new_state|1
-test/qemu/guest/kernel_facts_nfs_test.cc|TEST_F|status_without_builder|1
 test/qemu/guest/kernel_facts_remount_test.cc|SrcOptions|status_without_builder|1
 test/qemu/guest/kernel_facts_shutdown_test.cc|VariantFs|status_without_builder|1
 test/qemu/guest/kernel_facts_sync_calls_test.cc|Unmaps|switch_exhaustive|1

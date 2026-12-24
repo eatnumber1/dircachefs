@@ -542,6 +542,33 @@
 //test/qemu:kernel_facts_mount_id_test_6_12 | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
 //test/qemu:kernel_facts_mount_id_test_latest | io_counters | guest/kernel_facts_mount_id_test.cc Requests compares the disk's request counters across the reads
 //test/qemu:kernel_facts_mount_id_test_latest | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
+//test/qemu:kernel_facts_nfs_cpus_test | module_lockd | the modules bundle has lockd
+//test/qemu:kernel_facts_nfs_cpus_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_cpus_test | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:kernel_facts_nfs_cpus_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:kernel_facts_nfs_cpus_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_nfs_cpus_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_cpus_test | nfs_server | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_cpus_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_cpus_test | second_cpu | the test reads the count on the other CPU than the unlink
+//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_lockd | the modules bundle has lockd
+//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_nfs_cpus_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_cpus_test_6_12 | nfs_server | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_cpus_test_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_cpus_test_6_12 | second_cpu | the test reads the count on the other CPU than the unlink
+//test/qemu:kernel_facts_nfs_cpus_test_latest | module_lockd | the modules bundle has lockd
+//test/qemu:kernel_facts_nfs_cpus_test_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_cpus_test_latest | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:kernel_facts_nfs_cpus_test_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:kernel_facts_nfs_cpus_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_nfs_cpus_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_cpus_test_latest | nfs_server | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_cpus_test_latest | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_cpus_test_latest | second_cpu | the test reads the count on the other CPU than the unlink
 //test/qemu:kernel_facts_nfs_test | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_nfs_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_test | module_nfsv3 | the modules bundle has nfsv3

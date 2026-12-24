@@ -5752,6 +5752,18 @@ wrapped_qemu_cc_test(
     ("nfs4", "OverNfs4"),
 ]]
 
+# The NFS server stack and the mountstats lines the two NFS kernel facts tests
+# share.
+cc_library(
+    name = "kernel_facts_nfs_stack",
+    testonly = 1,
+    hdrs = ["guest/kernel_facts_nfs.h"],
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        "@absl//absl/container:btree",
+    ],
+)
+
 # What the Linux NFS client does that an NFS backing depends on, on the
 # guest's own knfsd (guest/kernel_facts_nfs_test.cc; docs/plan/notes/
 # nfs-backing-recheck-2026-12-23.md, each of its measurements but M7, M9 and
@@ -5763,8 +5775,10 @@ cc_library(
     alwayslink = True,
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
+        ":kernel_facts_nfs_stack",
         "//dcfs:span_of",
         "//dcfs:subprocess",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/synchronization",
     ],
@@ -5785,6 +5799,35 @@ kernel_facts_test(
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = [
         ":kernel_facts_nfs_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The one case that needs two CPUs: the count of silly renames read on the
+# other CPU than the unlink's.
+cc_library(
+    name = "kernel_facts_nfs_cpus_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_nfs_cpus_test.cc"],
+    alwayslink = True,
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":kernel_facts_nfs_stack",
+        "@absl//absl/base:no_destructor",
+    ],
+)
+
+kernel_facts_test(
+    name = "kernel_facts_nfs_cpus_test",
+    size = "small",
+    srcs = [],
+    cpus = 2,
+    disks = [("sda", "ext4", "64M")],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = [
+        ":kernel_facts_nfs_cpus_lib",
         "@googletest//:gtest_main",
     ],
 )

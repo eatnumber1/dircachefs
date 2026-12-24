@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#ifndef TEST_QEMU_GUEST_KERNEL_FACTS_NFS_H_
+#define TEST_QEMU_GUEST_KERNEL_FACTS_NFS_H_
+
+// What the two NFS kernel-facts tests share: the guest's NFS server stack, and
+// the parts of a mount's block of /proc/self/mountstats they read.
+
+// include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <signal.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/ret_check.h"
+#include "dcfs/status.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/nfs_server.h"
+
+namespace dcfs {
+
+// The client's per-operation call counts for one mount, by operation name
+// ("OPEN", "REMOVE", ...), from /proc/self/mountstats.
+using OpCounts = absl::btree_map<std::string, uint64_t>;
+
+// The lines of the block of /proc/self/mountstats for the NFS mount whose
+// mount point (as this process sees it) is `mount_point`: its "device" line
+// and the lines under it. Another mount on the same path (one above it, or a
+// bind of it elsewhere) is not this block. NotFound if the namespace has no
+// such mount.
+inline absl::StatusOr<std::vector<std::string>> MountBlock(
+    std::string_view mount_point) {
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString("/proc/self/mountstats"));
+  std::string marker =
+      absl::StrCat(" mounted on ", mount_point, " with fstype nfs");
+  std::vector<std::string> block;
+  bool in_block = false;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (absl::StartsWith(line, "device ")) {
+      if (in_block) break;
+      in_block = absl::StrContains(line, marker);
+    }
+    if (in_block) block.emplace_back(line);
+  }
+  if (block.empty()) {
+    return NotFoundErrorBuilder()
+           << "no mount of " << mount_point << " in mountstats";
+  }
+  return block;
+}
+
+// The event counters of the block, in the order of enum nfs_stat_eventcounters
+// (include/linux/nfs_iostat.h, the same in Linux 6.12, 6.18 and 7.3): the
+// line "events:" of a block of statvers=1.1 holds one number for each of the
+// __NFSIOS_COUNTSMAX = 27 enumerators, summed over the CPUs
+// (fs/nfs/super.c:nfs_show_stats). NFSIOS_SILLYRENAME is the 22nd, index 21,
+// which nfs_sillyrename raises first of all (fs/nfs/unlink.c).
+constexpr size_t kEventCounters = 27;
+constexpr size_t kSillyRenameIndex = 21;
+
+inline absl::StatusOr<std::vector<uint64_t>> MountEvents(
+    std::string_view mount_point) {
+  ASSIGN_OR_RETURN(std::vector<std::string> block, MountBlock(mount_point));
+  RET_CHECK(absl::StrContains(block.front(), " statvers=1.1")) << block.front();
+  for (const std::string &line : block) {
+    std::string_view stripped = absl::StripAsciiWhitespace(line);
+    if (!absl::ConsumePrefix(&stripped, "events:")) continue;
+    std::vector<uint64_t> events;
+    for (std::string_view word :
+         absl::StrSplit(stripped, ' ', absl::SkipEmpty())) {
+      uint64_t value = 0;
+      RET_CHECK(absl::SimpleAtoi(word, &value)) << line;
+      events.push_back(value);
+    }
+    RET_CHECK_EQ(events.size(), kEventCounters) << line;
+    return events;
+  }
+  return NotFoundErrorBuilder() << "no events line for " << mount_point;
+}
+
+// The client's count of silly renames of the mount.
+inline absl::StatusOr<uint64_t> SillyRenames(std::string_view mount_point) {
+  ASSIGN_OR_RETURN(std::vector<uint64_t> events, MountEvents(mount_point));
+  return events[kSillyRenameIndex];
+}
+
+// The guest's NFS server and the userland it needs, for the whole test
+// binary: the Debian image entered, rpcbind, idmapd, nfsd and mountd running,
+// as Cthon04Test::StartServer leaves them (nfs.sh's comments say why each).
+// rpc.statd is not started: no case here locks.
+class NfsStack {
+ public:
+  static absl::StatusOr<std::unique_ptr<NfsStack> absl_nonnull> Start() {
+    std::unique_ptr<NfsStack> stack(new NfsStack());
+    RETURN_IF_ERROR(stack->StartDaemons());
+    return stack;
+  }
+
+  // NOLINTNEXTLINE(bugprone-exception-escape): dcfs does not use exceptions
+  ~NfsStack() {
+    if (nfsd_started_) {
+      // Whatever a client of a failed case still holds dirty goes to the
+      // server while it runs: the guest's own sync at its end would wait
+      // for a server that is gone.
+      EXPECT_THAT(InDebian({"/bin/sync"}), IsOk());
+      EXPECT_THAT(InDebian({"/usr/sbin/exportfs", "-ua"}), IsOk());
+      EXPECT_THAT(InDebian({"/usr/sbin/rpc.nfsd", "0"}), IsOk());
+    }
+  }
+  NfsStack(const NfsStack &) = delete;
+  NfsStack &operator=(const NfsStack &) = delete;
+  NfsStack(NfsStack &&) = delete;
+  NfsStack &operator=(NfsStack &&) = delete;
+
+  // Stops nfsd's threads and starts them again: a server restart. The
+  // exports stay (the kernel keeps them until mountd or exportfs removes
+  // them), so every client's handles are valid again afterwards.
+  absl::Status RestartNfsd() {
+    RETURN_IF_ERROR(StopNfsdThreads());
+    return StartThreads();
+  }
+
+  // The two halves of a restart, for a case that does something between: the
+  // server's own caches dropped, say.
+  absl::Status StopNfsdThreads() {
+    RETURN_IF_ERROR(InDebian({"/usr/sbin/rpc.nfsd", "0"}));
+    nfsd_started_ = false;
+    return absl::OkStatus();
+  }
+  absl::Status StartNfsdThreads() { return StartThreads(); }
+
+ private:
+  NfsStack() = default;
+
+  absl::Status StartThreads() {
+    RETURN_IF_ERROR(StartNfsd({std::string(kChroot), std::string(kDebian),
+                               "/usr/sbin/rpc.nfsd"},
+                              NfsVersion::kV3AndV4)
+                        .status());
+    nfsd_started_ = true;
+    return absl::OkStatus();
+  }
+
+  absl::Status StartDaemons() {
+    RETURN_IF_ERROR(EnterDebian());
+    RETURN_IF_ERROR(AddRpcUser());
+    RETURN_IF_ERROR(
+        BackingMount("nfsd", Outside("/proc/fs/nfsd"), "nfsd", 0, nullptr));
+    RETURN_IF_ERROR(Mkdir(Outside(kRpcPipefs)));
+    RETURN_IF_ERROR(
+        BackingMount("sunrpc", Outside(kRpcPipefs), "rpc_pipefs", 0, nullptr));
+    ASSIGN_OR_RETURN(rpcbind_, StartRpcbind());
+    ASSIGN_OR_RETURN(idmapd_,
+                     Background::Start({"/usr/sbin/rpc.idmapd", "-f"}));
+    RETURN_IF_ERROR(StartThreads());
+    // SIGKILL: Cthon04Test::StartMountd says why (mountd's SIGTERM handler
+    // can hang while it starts).
+    ASSIGN_OR_RETURN(
+        mountd_, Background::Start(Command("/usr/sbin/rpc.mountd",
+                                           RpcMountdArgs(NfsVersion::kV3AndV4)),
+                                   SIGKILL));
+    return absl::OkStatus();
+  }
+
+  std::unique_ptr<Background> absl_nullable rpcbind_;
+  std::unique_ptr<Background> absl_nullable idmapd_;
+  std::unique_ptr<Background> absl_nullable mountd_;
+  bool nfsd_started_ = false;
+};
+
+}  // namespace dcfs
+
+#endif  // TEST_QEMU_GUEST_KERNEL_FACTS_NFS_H_
