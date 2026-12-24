@@ -541,7 +541,12 @@ void FakeWhatStatxSaid(struct statx &stx) {
   if (times.ctime_in_second_0) stx.stx_ctime.tv_sec = 0;
 }
 
-// If nonzero, the next statx fails with this errno (once).
+// If nonzero, the next listxattr fails with this errno (once).
+int &ListxattrFailure() {
+  static int err = 0;
+  return err;
+}
+// As ListxattrFailure, for statx.
 int &StatxFailure() {
   static int err = 0;
   return err;
@@ -561,12 +566,35 @@ int &RootOpenFailure() {
   return err;
 }
 
+// If nonzero, the next reopen of a descriptor for reading (ReadGeneration's)
+// fails with this errno (once).
+int &ReadReopenFailure() {
+  static int err = 0;
+  return err;
+}
+
 // If nonzero, the next reopen of a descriptor that may write (ReopenFd's
 // openat of /proc/self/fd/N with O_WRONLY or O_RDWR) fails with this errno
 // (once).
 int &WriteReopenFailure() {
   static int err = 0;
   return err;
+}
+
+// Whether a call is to fail with `err`, 0 for none: then sets errno to it.
+bool FailsWith(int err) {
+  if (err != 0) errno = err;
+  return err != 0;
+}
+
+// The failure asked for an openat(2) of `path` with `flags`, taken: 0 if none.
+int TakeReopenFailure(std::string_view path, int flags) {
+  if (path == ".") return std::exchange(RootOpenFailure(), 0);
+  if (!absl::StartsWith(path, "/proc/self/fd/")) return 0;
+  if ((flags & O_PATH) != 0) return std::exchange(PathReopenFailure(), 0);
+  return std::exchange((flags & O_ACCMODE) == O_RDONLY ? ReadReopenFailure()
+                                                       : WriteReopenFailure(),
+                       0);
 }
 
 // The harness's cache database while a test runs (Start to TearDown), for
@@ -1057,6 +1085,7 @@ ssize_t __wrap_listxattr(const char *p, char *l, size_t s) {
   calls.Fired();
   dcfs::NoTransactionAt("listxattr");
   if (dcfs::FailInjected("listxattr")) return -1;
+  if (dcfs::FailsWith(std::exchange(dcfs::ListxattrFailure(), 0))) return -1;
   dcfs::Calls().listxattr.push_back(s);
   ssize_t ret = __real_listxattr(p, l, s);
   if (l == nullptr && s == 0) {
@@ -1119,23 +1148,7 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
     mode = va_arg(ap, mode_t);
     va_end(ap);
   }
-  bool root = std::string_view(path) == ".";
-  if (root ||
-      ((flags & O_PATH) != 0 && absl::StartsWith(path, "/proc/self/fd/"))) {
-    if (int err = std::exchange(
-            root ? dcfs::RootOpenFailure() : dcfs::PathReopenFailure(), 0);
-        err != 0) {
-      errno = err;
-      return -1;
-    }
-  }
-  if ((flags & O_ACCMODE) != O_RDONLY &&
-      absl::StartsWith(path, "/proc/self/fd/")) {
-    if (int err = std::exchange(dcfs::WriteReopenFailure(), 0); err != 0) {
-      errno = err;
-      return -1;
-    }
-  }
+  if (dcfs::FailsWith(dcfs::TakeReopenFailure(path, flags))) return -1;
   if (dcfs::OnProcfs(dirfd)) {
     return __real_openat64(dirfd, path, flags, mode);
   }
@@ -1530,6 +1543,7 @@ class DirCacheFSTest : public ::testing::Test {
     NotATime() = FakeNotATime();
     StatxFailure() = 0;
     PathReopenFailure() = 0;
+    ReadReopenFailure() = 0;
     RootOpenFailure() = 0;
     WriteReopenFailure() = 0;
     StatxHook() = {};
@@ -6376,6 +6390,24 @@ class BackingCalls final : public ProtocolEvents {
     calls.emplace_back(what);
   }
   std::vector<std::string> calls;
+};
+
+// Runs `then(n)` when the backing call `what` is announced for the n-th time,
+// from 1, before it is made.
+class AtBackingCall final : public ProtocolEvents {
+ public:
+  AtBackingCall(std::string_view what, absl::AnyInvocable<void(int)> then)
+      : what_(what), then_(std::move(then)) {}
+  void BackingCall(Context & /*ctx*/, std::string_view what,
+                   absl::SourceLocation /*loc*/) override {
+    if (what == what_) then_(++count_);
+  }
+  int count() const { return count_; }
+
+ private:
+  std::string what_;
+  int count_ = 0;
+  absl::AnyInvocable<void(int)> then_;
 };
 
 // Whether inode `id`'s attributes are known in the cache at the end of a
@@ -14120,6 +14152,197 @@ TEST_F(DirCacheFSTest, InodeTwoIsAPlaceholderOnlyOnBtrfs) {
   EXPECT_EQ(entry.generation, p.generation);
 }
 
+// An xattr that the filesystem makes from other attributes
+// (BackingFilesystem::derived_xattrs; NFSv4's access list, which a chmod
+// changes) is the backing's at each request, and in no record; every object
+// lists it.
+TEST_F(DirCacheFSTest, ADerivedXattrIsTheBackingsEachTime) {
+  constexpr char kMade[] = "user.made.list";
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), kMade, BlobOf("1"), 0), IsOk());
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.own", BlobOf("own"), 0), IsOk());
+  ASSERT_THAT(BackingSymlinkat("f", DirFd::Cwd(), Path("link")), IsOk());
+  // A list that needs more than the usual room.
+  WriteFile(Path("long"));
+  constexpr size_t kNames = 6;
+  constexpr size_t kLongName = 200;
+  for (size_t i = 0; i < kNames; ++i) {
+    std::string name = absl::StrCat("user.", i, std::string(kLongName, 'n'));
+    ASSERT_THAT(BackingSetxattr(Path("long"), name, BlobOf("v"), 0), IsOk());
+  }
+  Start();
+  ctx_.filesystem.derived_xattrs = "user.made.";
+  ctx_.derived_xattr_names = {kMade};
+  // A list that cannot be read is an error, and the next lookup reads it.
+  ListxattrFailure() = EIO;
+  EXPECT_EQ(Lookup(kRootInode, "f").first.error, -EIO);
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  EXPECT_THAT(ListXattrs(ctx_, f),
+              IsOkAndHolds(Optional(ElementsAre("user.own"))));
+  constexpr uint32_t kRoom = 64;
+  EXPECT_EQ(Listxattr(f, kRoom).payload,
+            std::string_view("user.made.list\0user.own\0", 24));
+  EXPECT_EQ(Getxattr(f, kMade, kRoom).payload, "1");
+  EXPECT_EQ(Setxattr(f, kMade, "2").error, 0);
+  EXPECT_EQ(Getxattr(f, kMade, kRoom).payload, "2");
+  EXPECT_THAT(ListXattrs(ctx_, f),
+              IsOkAndHolds(Optional(ElementsAre("user.own"))));
+  // As a chmod has the server make another.
+  ASSERT_THAT(BackingSetxattr(Path("f"), kMade, BlobOf("3"), 0), IsOk());
+  EXPECT_EQ(Getxattr(f, kMade, kRoom).payload, "3");
+  EXPECT_EQ(Removexattr(f, kMade).error, 0);
+  EXPECT_EQ(Getxattr(f, kMade, kRoom).error, -ENODATA);
+  // One that the filesystem does not have at all is another answer: ext4 has
+  // no xattrs of such a prefix.
+  ctx_.filesystem.derived_xattrs = "made.";
+  EXPECT_EQ(Getxattr(f, "made.list", kRoom).error, -EOPNOTSUPP);
+  ctx_.filesystem.derived_xattrs = "user.made.";
+
+  // A symlink lists none.
+  auto [met, long_list] = Lookup(kRootInode, "long");
+  ASSERT_EQ(met.error, 0);
+  EXPECT_THAT(ListXattrs(ctx_, static_cast<InodeId>(long_list.nodeid)),
+              IsOkAndHolds(Optional(testing::SizeIs(kNames))));
+  auto [found, link] = Lookup(kRootInode, "link");
+  ASSERT_EQ(found.error, 0);
+  Reply listed = Listxattr(static_cast<InodeId>(link.nodeid), kRoom);
+  EXPECT_EQ(listed.error, 0);
+  EXPECT_EQ(listed.payload, "");
+  // The cache does not answer for an object that is gone.
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  Forget(f, 1);
+  EXPECT_EQ(Getxattr(f, kMade, kRoom).error, -ESTALE);
+}
+
+// The names of the derived xattrs, which the start asks for: none from a server
+// that has no xattrs, and an error where the question fails.
+TEST_F(DirCacheFSTest, TheDerivedXattrNamesOfAFilesystemWithoutXattrsAreNone) {
+  BackingFilesystem filesystem{.derived_xattrs = "user.made."};
+  WriteFile(Path("f"));
+  for (std::string_view name : {"user.made.list", "user.own"}) {
+    ASSERT_THAT(BackingSetxattr(Path("f"), name, BlobOf("1"), 0), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor f,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  EXPECT_THAT(DerivedXattrNames(filesystem, f),
+              IsOkAndHolds(ElementsAre("user.made.list")));
+  ListxattrFailure() = EOPNOTSUPP;
+  EXPECT_THAT(DerivedXattrNames(filesystem, f), IsOkAndHolds(IsEmpty()));
+  ListxattrFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(DerivedXattrNames(filesystem, f).status()), EIO);
+}
+
+// An xattr change whose phase 1 cannot be recorded does not reach the backing.
+TEST_F(DirCacheFSTest, AnXattrChangeThatCannotBeRecordedIsNotMade) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", BlobOf("old"), 0), IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  EXPECT_EQ(Listxattr(f + 1, 1).error, -ESTALE) << "no such nodeid";
+  ASSERT_THAT(ctx_.db.Exec("CREATE TRIGGER full BEFORE UPDATE ON inodes "
+                           "BEGIN SELECT RAISE(FAIL, 'full'); END"),
+              IsOk());
+  EXPECT_NE(Setxattr(f, "user.k", "new").error, 0);
+  EXPECT_NE(Removexattr(f, "user.k").error, 0);
+  ASSERT_THAT(ctx_.db.Exec("DROP TRIGGER full"), IsOk());
+  char value[] = "...";
+  EXPECT_THAT(BackingGetxattr(Path("f"), "user.k", value, 3), IsOkAndHolds(3));
+  EXPECT_STREQ(value, "old");
+  // Nor is a list that the cache cannot give an empty one.
+  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE xattrs RENAME TO taken"), IsOk());
+  EXPECT_NE(Listxattr(f, 0).error, 0);
+  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE taken RENAME TO xattrs"), IsOk());
+}
+
+// A generation that cannot be read is an error, of the start and of the look
+// for a directory's parent, not one that is unknown.
+TEST_F(DirCacheFSTest, AGenerationThatCannotBeReadIsAnError) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e", d));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  ReadReopenFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(ProbeRoot(ctx_, source).status()), EIO);
+  std::string name = "e";
+  ASSERT_THAT(MarkUnknown(ctx_, d, {&name, 1}), IsOk());
+  AtBackingCall fail("FileHandle::FromFd, ReadGeneration",
+                     [](int /*n*/) { ReadReopenFailure() = EIO; });
+  observers_->Add(&fail);
+  EXPECT_EQ(StatusToErrno(ParentOf(ctx_, e, std::nullopt).status()), EIO);
+  observers_->Remove(&fail);
+  EXPECT_THAT(ParentOf(ctx_, e, std::nullopt), IsOkAndHolds(d));
+  name = "d";
+  ReadReopenFailure() = EIO;
+  EXPECT_EQ(
+      StatusToErrno(CheckMountpointsOnBacking(source, {&name, 1}).status()),
+      EIO);
+}
+
+// A directory whose names take more than one getdents64: each batch is probed
+// before the next is read only where the attributes come with the names
+// (BackingFilesystem::attributes_come_with_names), and a mkdir between two
+// batches, neither of them empty, leaves the listing unrecorded there too.
+TEST_F(DirCacheFSTest, AListingInTurnProbesEachBatchBeforeTheNext) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  // More than 64 bytes of dirent each, so more than the 64 KiB of one
+  // getdents64 and less than those of two.
+  constexpr int kNames = 1200;
+  constexpr size_t kPadding = 40;
+  std::string prefix = absl::StrCat("d/", std::string(kPadding, 'n'));
+  for (int i = 0; i < kNames; ++i) {
+    WriteFile(Path(absl::StrCat(prefix, i)));
+  }
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  auto reads_before_a_probe = [&]() -> absl::StatusOr<int64_t> {
+    BackingCalls calls;
+    observers_->Add(&calls);
+    absl::Status listed = List(d, false).status();
+    observers_->Remove(&calls);
+    RETURN_IF_ERROR(listed);
+    RETURN_IF_ERROR(MarkDirComplete(ctx_, d, false));
+    return std::count(calls.calls.begin(),
+                      absl::c_find(calls.calls, "ProbeChild"), "getdents64");
+  };
+  EXPECT_THAT(reads_before_a_probe(), IsOkAndHolds(3));
+  ctx_.filesystem.attributes_come_with_names = true;
+  EXPECT_THAT(reads_before_a_probe(), IsOkAndHolds(1));
+
+  AtBackingCall second_read("getdents64", [&](int n) {
+    if (n == 2) EXPECT_EQ(Mkdir(d, "new").first.error, 0);
+  });
+  observers_->Add(&second_read);
+  EXPECT_EQ(ErrnoOf(List(d, false).status()), EAGAIN);
+  observers_->Remove(&second_read);
+  EXPECT_EQ(second_read.count(), 3);
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
+  EXPECT_THAT(Id("new", d), IsOk());
+}
+
+// A directory that goes while it is listed: the listing is an error, and what
+// it had read is not recorded.
+TEST_F(DirCacheFSTest, AListingOfADirectoryThatGoesFails) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  // Before PopulateDirectory's statx of the directory it has opened.
+  StatxHook() = [&] {
+    StatxHook() = [&] {
+      EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR),
+                  IsOk());
+    };
+  };
+  EXPECT_THAT(PopulateDirectory(ctx_, d).status(), Not(IsOk()));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+}
+
 // Where an NFS client would mount another export (STATX_ATTR_AUTOMOUNT): the
 // listing shows a stub with a number of dcfs's own and the attributes the probe
 // read, and every later request for it is answered without the server.
@@ -21210,9 +21433,9 @@ TEST_F(DirCacheFSTest, InterruptedPopulationRecordsNothing) {
   ctx_.interrupts = &interrupts;
   // (Not traced: the trace spec's initial states range over every subset
   // of the names, 2^200 here; InterruptedPopulationIsTraced is.)
-  // Its first interruption points pass (the population's, its two
-  // getdents64 calls', its first probe batch's): probes run, then the
-  // interrupt is seen.
+  // Its first interruption points pass (the population's, its first
+  // getdents64's, its first probe batch's): probes run, then the interrupt is
+  // seen.
   interrupts.at = 5;
   std::shared_ptr<int> probes = CountProbes();
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);

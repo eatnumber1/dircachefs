@@ -5815,6 +5815,28 @@ cc_library(
     ("btrfs", "128M"),
 ]]
 
+# What a cold listing over NFS asks the server for (guest/nfs_listing_test.cc).
+qemu_cc_test(
+    name = "nfs_listing_test",
+    size = "small",
+    srcs = ["guest/nfs_listing_test.cc"],
+    disks = [("sda", "ext4", "64M")],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs4"],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:migrate",
+        "//dcfs:mount_fds",
+        "//dcfs:sqlite",
+        "@absl//absl/random",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # A directory where the NFS client would mount another export is a stub
 # (guest/nfs_automount_test.cc). Disks and mem as nfs_source_test's.
 qemu_cc_test(
@@ -5856,6 +5878,7 @@ cc_library(
         ":timestamps",
         
         ":kernel_facts_nfs_stack",
+        "//dcfs:dirents",
         "//dcfs:span_of",
         "//dcfs:subprocess",
         "@absl//absl/base:no_destructor",

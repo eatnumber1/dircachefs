@@ -67,6 +67,7 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
@@ -2403,6 +2404,116 @@ TEST_F(NfsFactsTest, ACloneOfAnNfsMountAndOfItsAutomountedChild) {
       BackingStatx(path_after, "", AT_EMPTY_PATH, kMask | kMountIdUnique));
   Fact("m2.child_in_clone_after_the_automount", describe(after));
   EXPECT_EQ(describe(after), describe(child_by_fd));
+}
+
+// listxattr names the access lists that NFSv4 makes from an object's other
+// attributes for every object alike, but a symlink, which lists none: what it
+// asks is the server's abilities, not the inode (fs/nfs/nfs4proc.c:
+// nfs4_xattr_list_nfs4_acl and its two neighbours, Linux v6.18), and a
+// symlink's inode has no listxattr. dcfs reads the names of the root alone.
+TEST_F(NfsFactsTest, EveryObjectButASymlinkListsTheAccessList) {
+  ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/file")), IsOk());
+  ASSERT_THAT(Mkdir(absl::StrCat(ServerDir(), "/directory")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("file", DirFd::Cwd(),
+                               absl::StrCat(ServerDir(), "/symlink")),
+              IsOk());
+  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), absl::StrCat(ServerDir(), "/fifo"),
+                             S_IFIFO | 0600, 0),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  auto lists = [&](const std::string &path) -> absl::StatusOr<std::string> {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     BackingOpenat(DirFd::Cwd(), path, O_PATH | O_NOFOLLOW));
+    char buf[kXattrBuffer];
+    ASSIGN_OR_RETURN(size_t size,
+                     BackingListxattr(ProcFdPath(fd), buf, sizeof buf));
+    std::vector<std::string_view> names =
+        absl::StrSplit(std::string_view(buf, size), '\0', absl::SkipEmpty());
+    std::erase_if(names, [](std::string_view name) {
+      return !absl::StartsWith(name, "system.nfs4_");
+    });
+    return absl::StrJoin(names, " ");
+  };
+  ASSERT_OK_AND_ASSIGN(std::string root, lists(nfs));
+  Fact("xattr.access_lists", root);
+  EXPECT_THAT(root, testing::HasSubstr("system.nfs4_acl"));
+  EXPECT_THAT(lists(absl::StrCat(nfs, "/symlink")),
+              absl_testing::IsOkAndHolds(""));
+  for (std::string_view name : {"/file", "/directory", "/fifo"}) {
+    EXPECT_THAT(lists(absl::StrCat(nfs, name)),
+                absl_testing::IsOkAndHolds(root))
+        << name;
+  }
+}
+
+// The next names of the open directory `dir`, of one getdents64 (64 KiB, as
+// dcfs reads them): empty at the end.
+absl::StatusOr<std::vector<std::string>> NextNames(const FileDescriptor &dir) {
+  constexpr size_t kBatchBytes = size_t{64} * 1024;
+  std::vector<char> buf(kBatchBytes);
+  ASSIGN_OR_RETURN(ssize_t size,
+                   BackingGetdents64(dir, buf.data(), buf.size()));
+  std::vector<std::string> names;
+  RETURN_IF_ERROR(ForEachDirentName(
+      std::span<const char>(buf).first(static_cast<size_t>(size)),
+      [&](std::string_view name) { names.emplace_back(name); }));
+  return names;
+}
+
+// Opens and stats each of `names`, as dcfs's probe of a child does.
+absl::Status LookUp(const FileDescriptor &dir,
+                    const std::vector<std::string> &names) {
+  for (const std::string &name : names) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     BackingOpenat(dir, name, O_PATH | O_NOFOLLOW));
+    RETURN_IF_ERROR(BackingStatx(fd, "", AT_EMPTY_PATH, kMask).status());
+  }
+  return absl::OkStatus();
+}
+
+// What a cold listing of a directory of many getdents64 batches asks the server
+// for. The client asks for the handles and attributes with the names at a
+// directory's start, and further on only if its entries were looked up since
+// the last batch (fs/nfs/dir.c:nfs_use_readdirplus, Linux v6.12 and v6.18). So
+// a reader that takes all names first, and then looks each up, pays a call for
+// each name after the first batch; one that looks up a batch before it takes
+// the next does not.
+TEST_F(NfsFactsTest, TheCallsOfAColdListingOfManyNames) {
+  constexpr int kFiles = 5000;
+  for (std::string_view name : {"names_first", "in_turn"}) {
+    std::string dir = absl::StrCat(ServerDir(), "/", name);
+    ASSERT_THAT(Mkdir(dir), IsOk());
+    for (int i = 0; i < kFiles; ++i) {
+      ASSERT_THAT(WriteFile(absl::StrFormat("%s/file%05d", dir, i)), IsOk());
+    }
+  }
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+
+  absl::btree_map<std::string, OpCounts> calls;
+  for (std::string_view name : {"names_first", "in_turn"}) {
+    bool in_turn = name == "in_turn";
+    ASSERT_OK_AND_ASSIGN(OpCounts before, MountOps(nfs));
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor dir,
+        BackingOpenat(DirFd::Cwd(), absl::StrCat(nfs, "/", name),
+                      O_RDONLY | O_DIRECTORY));
+    std::vector<std::string> all;
+    while (true) {
+      ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, NextNames(dir));
+      if (names.empty()) break;
+      if (in_turn) ASSERT_THAT(LookUp(dir, names), IsOk());
+      all.insert(all.end(), names.begin(), names.end());
+    }
+    if (!in_turn) ASSERT_THAT(LookUp(dir, all), IsOk());
+    EXPECT_EQ(all.size(), static_cast<size_t>(kFiles));
+    ASSERT_OK_AND_ASSIGN(OpCounts after, MountOps(nfs));
+    calls[std::string(name)] = Delta(before, after);
+    Fact(absl::StrCat("m11.many.", name), Describe(calls[std::string(name)]));
+  }
+  // chosen: a tenth of the files; measured 4,687 and 1 on Linux 6.18.
+  constexpr uint64_t kFew = kFiles / 10;
+  EXPECT_GT(CallsOf(calls["names_first"], "LOOKUP"), kFiles - kFew);
+  EXPECT_LT(CallsOf(calls["in_turn"], "LOOKUP"), kFew);
 }
 
 struct PassthroughOptions {

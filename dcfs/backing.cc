@@ -232,6 +232,17 @@ absl::StatusOr<std::vector<std::string>> ListXattrNamesWhole(
   return SplitXattrList(list.bytes);
 }
 
+// The same in one call if the list fits the usual room.
+absl::StatusOr<std::vector<std::string>> ListXattrNamesAtOnce(
+    const FileDescriptor &fd) {
+  // chosen: room for some twenty names.
+  constexpr size_t kUsualBytes = 1024;
+  absl::StatusOr<XattrBytes> list = ListXattrOPath(fd, kUsualBytes);
+  if (ErrnoOf(list.status()) == ERANGE) return ListXattrNamesWhole(fd);
+  RETURN_IF_ERROR(list.status());
+  return SplitXattrList(list->bytes);
+}
+
 // As ListXattrNamesWhole, for one value.
 absl::StatusOr<std::string> GetXattrWhole(const FileDescriptor &fd,
                                           std::string_view name) {
@@ -666,16 +677,21 @@ std::string FormatTime(const struct timespec &ts) {
 // object, so it works for every file type, never blocks on a FIFO or
 // touches a device, and needs no read permission on the object. Each list and
 // value is sized once and read once (ListXattrNamesWhole): ERANGE if one grew
-// in between.
+// in between. Without the derived ones, which no caller may record.
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
-    const FileDescriptor &fd) {
+    const BackingFilesystem &filesystem, const FileDescriptor &fd) {
   std::vector<std::pair<std::string, std::string>> xattrs;
-  absl::StatusOr<std::vector<std::string>> names = ListXattrNamesWhole(fd);
+  // Where the filesystem has derived ones no list is empty, so a sizing never
+  // spares the read, and on NFS each is a request.
+  absl::StatusOr<std::vector<std::string>> names =
+      filesystem.derived_xattrs.empty() ? ListXattrNamesWhole(fd)
+                                        : ListXattrNamesAtOnce(fd);
   if (!names.ok()) {
     if (IsXattrUnsupported(names.status())) return xattrs;
     return names.status();
   }
   for (std::string &name : *names) {
+    if (IsDerivedXattr(filesystem, name)) continue;
     absl::StatusOr<std::string> value = GetXattrWhole(fd, name);
     if (!value.ok()) {
       // Removed between listing and reading it: it no longer exists.
@@ -687,32 +703,28 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
   return xattrs;
 }
 
-// The names in directory `dir_fd` (which must be at offset 0), without "."
-// and "..", with an interruption point before each getdents64.
-absl::StatusOr<std::vector<std::string>> ReadDirNames(
-    Context &ctx, const FileDescriptor &dir_fd) {
-  // uint64_t elements, not char: a FixedArray's destructor visits each one in
-  // an unoptimized build.
-  absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
-  std::vector<std::string> names;
-  while (true) {
-    // formal/dcfs.tla's PopulateRead is all of a population's reads in one
-    // step, between its PD_read and PD_commit interruption points.
-    RETURN_IF_ERROR(
-        CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
-    BackingCall(ctx, "getdents64");
-    ASSIGN_OR_RETURN(
-        ssize_t nbytes,
-        BackingGetdents64(dir_fd, buf.data(), buf.size() * sizeof(uint64_t)));
-    if (nbytes == 0) return names;
-    // A record that does not fit fails the listing: the names before it are
-    // not all of them, and a listing recorded without the rest would make
-    // them absent.
-    RETURN_IF_ERROR(ForEachDirentName(
-        SpanOf(reinterpret_cast<const char *>(buf.data()),
-               static_cast<size_t>(nbytes)),
-        [&](std::string_view name) { names.emplace_back(name); }));
-  }
+// Appends to `names` the next names in directory `dir_fd` (which starts at
+// offset 0), without "." and "..", as one getdents64 into `buf` returns them,
+// with an interruption point before it. Whether there may be more.
+absl::StatusOr<bool> ReadNames(Context &ctx, const FileDescriptor &dir_fd,
+                               std::span<uint64_t> buf,
+                               std::vector<std::string> &names) {
+  // formal/dcfs.tla's PopulateRead is all of a population's reads in one
+  // step, between its PD_read and PD_commit interruption points.
+  RETURN_IF_ERROR(
+      CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
+  BackingCall(ctx, "getdents64");
+  ASSIGN_OR_RETURN(ssize_t nbytes,
+                   BackingGetdents64(dir_fd, buf.data(), buf.size_bytes()));
+  if (nbytes == 0) return false;
+  // A record that does not fit fails the listing: the names before it are
+  // not all of them, and a listing recorded without the rest would make
+  // them absent.
+  RETURN_IF_ERROR(ForEachDirentName(
+      SpanOf(reinterpret_cast<const char *>(buf.data()),
+             static_cast<size_t>(nbytes)),
+      [&](std::string_view name) { names.emplace_back(name); }));
+  return true;
 }
 
 // What PopulateDirectory learns about one child in its I/O phase.
@@ -795,7 +807,8 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
   record.name = std::string(name);
   record.stx = stx;
   ASSIGN_OR_RETURN(record.handle, FileHandle::FromFd(fd));
-  ASSIGN_OR_RETURN(record.backing_gen, ReadGeneration(fd, stx.stx_mode));
+  ASSIGN_OR_RETURN(record.backing_gen,
+                   GenerationOf(ctx.filesystem, fd, stx.stx_mode));
   if (S_ISLNK(stx.stx_mode)) {
     ASSIGN_OR_RETURN(bool held, HoldsTargetOf(ctx, record));
     if (!held) {
@@ -807,7 +820,7 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
   // answer that on the backing, so the xattrs stay unknown and a client's own
   // request reads them (RecordXattrs).
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
-      XattrsOf(fd);
+      XattrsOf(ctx.filesystem, fd);
   if (xattrs.ok()) {
     record.xattrs = *std::move(xattrs);
   } else if (ErrnoOf(xattrs.status()) != ERANGE) {
@@ -929,6 +942,7 @@ std::optional<absl::Time> KnownCtime(const struct statx &stx) {
 struct RootProbe {
   RootIdentity identity;
   int64_t f_type = 0;  // statfs(2)'s
+  BackingFilesystem filesystem = {};
   struct statx stx{};
   size_t name_max = 0;
 };
@@ -940,6 +954,8 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   ASSIGN_OR_RETURN(probe.identity.source, IdentifySource(source_fd));
   ASSIGN_OR_RETURN(struct statfs sfs, BackingFstatfs(source_fd));
   probe.f_type = static_cast<int64_t>(sfs.f_type);
+  ASSIGN_OR_RETURN(struct utsname kernel, syscalls::uname());
+  probe.filesystem = BackingFilesystemFor(probe.f_type, kernel.release);
   // ext4, xfs and btrfs report their exact byte limit (255; Linux v7.3-rc7
   // fs/ext4/super.c:7012, fs/xfs/xfs_super.c:982, fs/btrfs/super.c:1815).
   probe.name_max = static_cast<size_t>(sfs.f_namelen);
@@ -950,8 +966,9 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   }
   RETURN_IF_ERROR(RefuseReservedIno(probe.stx, "the source directory"));
   probe.identity.backing_ino = probe.stx.stx_ino;
-  ASSIGN_OR_RETURN(probe.identity.backing_gen,
-                   ReadGeneration(source_fd, probe.stx.stx_mode));
+  ASSIGN_OR_RETURN(
+      probe.identity.backing_gen,
+      GenerationOf(probe.filesystem, source_fd, probe.stx.stx_mode));
   probe.identity.btime = KnownBtime(probe.stx);
   probe.identity.ctime = KnownCtime(probe.stx);
   absl::StatusOr<FileHandle> handle = FileHandle::FromFd(source_fd);
@@ -1008,12 +1025,18 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   // The access-time rule reads mirror (step 23.3): the source mount's.
   BackingCall(ctx, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(source_fd));
-  ctx.atime = (vfs.f_flag & ST_NOATIME)    ? AtimePolicy::kNever
-              : (vfs.f_flag & ST_RELATIME) ? AtimePolicy::kRelative
+  ctx.filesystem = probe.filesystem;
+  if (!ctx.filesystem.mount_flags_rule_atime || (vfs.f_flag & ST_NOATIME)) {
+    ctx.atime = AtimePolicy::kNever;
+  } else {
+    ctx.atime = (vfs.f_flag & ST_RELATIME) ? AtimePolicy::kRelative
                                            : AtimePolicy::kStrict;
+  }
   ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
-  ASSIGN_OR_RETURN(struct utsname kernel, syscalls::uname());
-  ctx.filesystem = BackingFilesystemFor(probe.f_type, kernel.release);
+  if (!ctx.filesystem.derived_xattrs.empty()) {
+    ASSIGN_OR_RETURN(ctx.derived_xattr_names,
+                     DerivedXattrNames(ctx.filesystem, source_fd));
+  }
   ctx.syncfs_fails_if_stopped = ctx.filesystem.syncfs_fails_when_stopped;
   if (!ctx.filesystem.has_own_choices) {
     LOG(WARNING) << GenericWayWarning(probe.f_type);
@@ -1037,6 +1060,12 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   // statx whose times are not times leaves the root's attributes unknown.
   ctx.events->RootRecorded(ctx, StatxTimesAreTimes(probe.stx));
   return absl::OkStatus();
+}
+
+absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
+                                      const FileDescriptor &fd, mode_t mode) {
+  if (!filesystem.has_generations) return 0;
+  return ReadGeneration(fd, mode);
 }
 
 absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
@@ -1969,7 +1998,7 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
     Context &ctx, const FileDescriptor &fd) {
   BackingCall(ctx, "XattrsOf");
-  return XattrsOf(fd);
+  return XattrsOf(ctx.filesystem, fd);
 }
 
 std::optional<std::vector<std::pair<std::string, std::string>>>
@@ -2031,6 +2060,19 @@ absl::StatusOr<std::optional<std::string>> XattrOf(const FileDescriptor &fd,
 
 }  // namespace
 
+absl::StatusOr<std::vector<std::string>> DerivedXattrNames(
+    const BackingFilesystem &filesystem, const FileDescriptor &fd) {
+  absl::StatusOr<std::vector<std::string>> names = ListXattrNamesWhole(fd);
+  if (!names.ok()) {
+    if (IsXattrUnsupported(names.status())) return std::vector<std::string>{};
+    return names.status();
+  }
+  std::erase_if(*names, [&](std::string_view name) {
+    return !IsDerivedXattr(filesystem, name);
+  });
+  return names;
+}
+
 absl::StatusOr<std::optional<std::string>> RefreshXattr(
     Context &ctx, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd) {
@@ -2065,6 +2107,7 @@ absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
 absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
                                InodeId id, std::string_view name,
                                const std::optional<std::string> &value) {
+  if (IsDerivedXattr(ctx.filesystem, name)) return absl::OkStatus();
   if (!mutation.Owns(id)) {
     if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.
       LOG(INFO) << "inode " << id << ": not recording xattr "
@@ -2085,6 +2128,16 @@ absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
   }
   if (value.has_value()) return CachedSetXattr(ctx, id, name, *value);
   return CachedRemoveXattr(ctx, id, name);
+}
+
+absl::StatusOr<XattrBytes> ReadDerivedXattr(
+    Context &ctx, InodeId id, std::string_view name, size_t size,
+    absl::optional_ref<const FileDescriptor> open_fd) {
+  std::optional<FileDescriptor> opened;
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
+                   XattrFdOf(ctx, id, open_fd, opened));
+  BackingCall(ctx, "ReadXattrFdSized");
+  return GetXattrOPath(*fd, name, size);
 }
 
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
@@ -2352,6 +2405,55 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   return PopulateDirectory(ctx, dir, ListingFor::kRequest);
 }
 
+namespace {
+
+// What a population has read of a directory's children.
+struct ListedChildren {
+  std::vector<ChildRecord> children = {};
+  // A child left out of `children` is either a vanished dirent (raced ENOENT),
+  // dropped entirely, or a refused subvolume boundary (see ProbeChild), here
+  // with its boundary, so that phase B can persist the refusal (SetRefused)
+  // rather than just dropping the name -- see this file's top comment on why a
+  // refused name must never be cached as a plain negative entry.
+  std::vector<std::pair<std::string, RefusedBoundary>> refused_names = {};
+  // The names whose subvolume could not be identified: left unknown, the rest
+  // of the listing served; and why, for the first, if any.
+  std::vector<std::string> unidentified = {};
+  absl::Status why_unidentified = absl::OkStatus();
+  size_t probed = 0;
+};
+
+// Probes child `name` of `dir_fd`, `dir`'s, into `listed`.
+absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
+                       const struct statx &dir_stx, InodeId dir,
+                       const std::string &name, ListedChildren &listed) {
+  // Between probe batches (formal/dcfs.tla's Interrupt at PD_commit):
+  // an interrupted population stops here and records nothing.
+  if (listed.probed++ % kProbesPerInterruptionPoint == 0) {
+    RETURN_IF_ERROR(
+        CheckInterrupted(ctx, InterruptionPoint("a directory's probes")));
+  }
+  std::optional<RefusedBoundary> refused;
+  BackingCall(ctx, "ProbeChild");
+  ASSIGN_OR_RETURN(std::optional<ChildRecord> child,
+                   ProbeChild(ctx, dir_fd, dir_stx, dir, name, refused,
+                              [](const NameProbe &) {}));
+  if (child.has_value()) {
+    listed.children.push_back(*std::move(child));
+  } else if (refused.has_value() && !refused->identity.ok()) {
+    LOG(ERROR) << "leaving " << EscapeBytes(name) << " in directory " << dir
+               << " unknown, and its listing incomplete: "
+               << refused->identity.status();
+    listed.why_unidentified.Update(refused->identity.status());
+    listed.unidentified.push_back(name);
+  } else if (refused.has_value()) {
+    listed.refused_names.emplace_back(name, *std::move(refused));
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
 absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir,
                                             ListingFor listing_for) {
   // Before the population's I/O, a lookup's or a readdir's alike
@@ -2373,46 +2475,25 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir,
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
                    BackingStatx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
-  ASSIGN_OR_RETURN(std::vector<std::string> names, ReadDirNames(ctx, dir_fd));
 
-  // A child left out of `children` below is either a vanished dirent
-  // (raced ENOENT), dropped entirely, or a refused subvolume boundary (see
-  // ProbeChild), collected into `refused_names` instead so phase B can
-  // persist the refusal (SetRefused) rather than just dropping the
-  // name -- see this file's top comment on why a refused name must never be
-  // cached as a plain negative entry.
-  std::vector<ChildRecord> children;
-  // Each refused name with its boundary, and each whose subvolume could not
-  // be identified: left unknown, the rest of the listing served.
-  std::vector<std::pair<std::string, RefusedBoundary>> refused_names;
-  std::vector<std::string> unidentified;
-  absl::Status why_unidentified = absl::OkStatus();  // the first, if any
-  children.reserve(names.size());
-  for (size_t i = 0; i < names.size(); ++i) {
-    // Between probe batches (formal/dcfs.tla's Interrupt at PD_commit):
-    // an interrupted population stops here and records nothing.
-    if (i % kProbesPerInterruptionPoint == 0) {
-      RETURN_IF_ERROR(
-          CheckInterrupted(ctx, InterruptionPoint("a directory's probes")));
+  ListedChildren listed;
+  // uint64_t elements, not char: a FixedArray's destructor visits each one in
+  // an unoptimized build.
+  absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
+  std::vector<std::string> names;  // those not probed yet
+  // No probe changes the directory, so where a batch is probed before the next
+  // is read, `dir_fd` goes on where it was.
+  for (bool more = true; more;) {
+    ASSIGN_OR_RETURN(more,
+                     ReadNames(ctx, dir_fd, std::span<uint64_t>(buf), names));
+    if (more && !ctx.filesystem.attributes_come_with_names) continue;
+    for (const std::string &name : names) {
+      RETURN_IF_ERROR(ProbeName(ctx, dir_fd, dir_stx, dir, name, listed));
     }
-    const std::string &name = names[i];
-    std::optional<RefusedBoundary> refused;
-    BackingCall(ctx, "ProbeChild");
-    ASSIGN_OR_RETURN(std::optional<ChildRecord> child,
-                     ProbeChild(ctx, dir_fd, dir_stx, dir, name, refused,
-                                [](const NameProbe &) {}));
-    if (child.has_value()) {
-      children.push_back(*std::move(child));
-    } else if (refused.has_value() && !refused->identity.ok()) {
-      LOG(ERROR) << "leaving " << EscapeBytes(name) << " in directory " << dir
-                 << " unknown, and its listing incomplete: "
-                 << refused->identity.status();
-      why_unidentified.Update(refused->identity.status());
-      unidentified.push_back(name);
-    } else if (refused.has_value()) {
-      refused_names.emplace_back(name, *std::move(refused));
-    }
+    names.clear();
   }
+  const auto &[children, refused_names, unidentified, why_unidentified,
+               probed] = listed;
   VLOG(1) << "populating directory " << dir << ": " << children.size()
           << " entries, " << refused_names.size() << " refused";
   // Model: PopulateRead (the snapshot, the epoch, getdents64 and every
@@ -2651,7 +2732,8 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
   if (root_attr.backing_ino == stx.stx_ino) return kRootInode;
   BackingCall(ctx, "FileHandle::FromFd, ReadGeneration");
   ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(up_fd));
-  ASSIGN_OR_RETURN(uint64_t gen, ReadGeneration(up_fd, stx.stx_mode));
+  ASSIGN_OR_RETURN(uint64_t gen,
+                   GenerationOf(ctx.filesystem, up_fd, stx.stx_mode));
   VLOG(1) << "directory " << dir
           << ": dentry unknown, resolved its parent from the backing "
              "filesystem";

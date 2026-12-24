@@ -2935,7 +2935,7 @@ written out in the calls of the model's run.
 and the review found a third:
 
 - The listing's reads had no interruption point between them:
-  `ReadDirNames`, a loop of getdents64 calls (64 KiB of entries each), now
+  `PopulateDirectory`'s loop of getdents64 calls (64 KiB of entries each), now
   has one before each call (the population abandoned, as between probe
   batches). `ListingIsInterruptedBetweenItsReads` stops one after its first.
 - A readdir's population had no interruption point before its reads (only

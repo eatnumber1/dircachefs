@@ -135,6 +135,11 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd);
 absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
                                         mode_t mode);
 
+// ReadGeneration, 0 with no question where the filesystem has none
+// (BackingFilesystem::has_generations).
+absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
+                                      const FileDescriptor &fd, mode_t mode);
+
 // Out-of-band change detection (see the README's "Coherence"): if `cached`
 // (id's cache row, as read before `fresh` was taken) is valid and disagrees
 // with `fresh` -- a statx of the same backing object the caller already
@@ -567,6 +572,17 @@ absl::StatusOr<std::optional<std::string>> RefreshXattr(
 // if it does not exist, as RefreshXattr. A value longer than `size` is
 // ERANGE, as it is natively; no retry here. Records nothing.
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
+    Context &ctx, InodeId id, std::string_view name, size_t size,
+    absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
+
+// The derived ones (BackingFilesystem::derived_xattrs) that `fd`'s object
+// lists: none where the filesystem has no xattrs at all.
+absl::StatusOr<std::vector<std::string>> DerivedXattrNames(
+    const BackingFilesystem &filesystem, const FileDescriptor &fd);
+
+// As ReadXattrSized, of a derived one (BackingFilesystem::derived_xattrs), with
+// the backing's own error where there is none: ENODATA or EOPNOTSUPP.
+absl::StatusOr<XattrBytes> ReadDerivedXattr(
     Context &ctx, InodeId id, std::string_view name, size_t size,
     absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
 

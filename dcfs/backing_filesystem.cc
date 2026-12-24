@@ -18,6 +18,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -115,10 +116,23 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.inode_answers_from_memory = true;
       fs.has_own_choices = true;
       break;
+    case NFS_SUPER_MAGIC:
+      fs.has_generations = false;
+      fs.derived_xattrs = "system.nfs4_";
+      fs.mount_flags_rule_atime = false;
+      fs.attributes_come_with_names = true;
+      fs.has_own_choices = true;
+      break;
     default:
       break;
   }
   return fs;
+}
+
+bool IsDerivedXattr(const BackingFilesystem &filesystem,
+                    std::string_view name) {
+  return !filesystem.derived_xattrs.empty() &&
+         absl::StartsWith(name, filesystem.derived_xattrs);
 }
 
 std::string GenericWayWarning(int64_t f_type) {

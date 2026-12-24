@@ -813,11 +813,11 @@ one of its checks, so a kernel that changes one fails that test):
   while the client still holds the inode it asks the server nothing
   (`nfs_ilookup` in `nfs_fh_to_dentry`).
 - Generations: `FS_IOC_GETVERSION` fails with `ENOTTY` (the client has no
-  ioctls), so dcfs records generation 0 (`ReadGeneration` already treats
-  `ENOTTY` as unknown). The birth time is the server's (NFSv4
-  `time_create`) when the server's filesystem has one. A file deleted on
-  the server whose inode number is reused leaves the old handle `ESTALE`:
-  the new file's handle has the same fileid and other bytes, and the
+  ioctls), so dcfs records generation 0, and does not ask: the question needs
+  an open, a request to the server for each file. The birth time is the
+  server's (NFSv4 `time_create`) when the server's filesystem has one. A file
+  deleted on the server whose inode number is reused leaves the old handle
+  `ESTALE`: the new file's handle has the same fileid and other bytes, and the
   server's decode refuses the old generation.
 - A server restart (nfsd stopped, the exported filesystem unmounted and
   mounted again, nfsd started) changes nothing the client can see: a
@@ -1010,6 +1010,31 @@ wipe, a handle is `ESTALE` until something finds its object by name again,
 and valid again after that (the digest of the same bytes is the same
 generation). The identity model checks this as `MC_ident_target_net.cfg`
 and `limitations/ident_target_net_wipe`.
+
+**What a listing asks the server for.** The client gives the handles and
+attributes with the names, if it asks for them (`READDIR` with attributes),
+which it does at a directory's start, and further on only while the entries of
+the last batch are looked up (`fs/nfs/dir.c:nfs_use_readdirplus`, Linux v6.12
+and v6.18). So on NFS (`BackingFilesystem::attributes_come_with_names`)
+`PopulateDirectory` probes each batch of names before it reads the next: of
+5,000 files, 1 `LOOKUP` is left where reading all names first makes 4,687
+(`kernel_facts_nfs_test`, `TheCallsOfAColdListingOfManyNames`). On a disk each
+turn between the directory and the inodes is a seek or two: with 100,000 files
+some 95 more on btrfs and up to 52 on xfs than with all names read first, which
+stays the way there. What is left on NFS is one `LISTXATTRS` for each file,
+which is asked for while the server's disk is up (`nfs_listing_test`). Three
+more answers of `BackingFilesystem` keep the rest away:
+
+- `has_generations`, false: no open for a generation.
+- `derived_xattrs`, `system.nfs4_`: the access lists that the server makes from
+  the mode where an object has no list of its own
+  (`fs/nfsd/nfs4acl.c:nfsd4_get_nfs4_acl`). A `chmod` changes them, so dcfs
+  records none, asks the backing at each `getxattr`, and adds their names to
+  each `listxattr`, as the client lists the same ones for every
+  object but a symlink.
+- `mount_flags_rule_atime`, false: the client moves no access time
+  (`S_NOATIME`), the server does by its own mount's flags. So dcfs predicts none
+  (`AtimePolicy::kNever`), and shows the access time that it last read.
 
 **`ESTALE`, outages and what the cache does.**
 
@@ -1608,7 +1633,8 @@ below is as built and stays until 22.7 lands.*
 
 **One spin-up per directory.** The first time a directory's contents are
 needed and its listing is not complete, `PopulateDirectory` reads
-all of it: `getdents64`, then for each child `openat(dir_fd, name,
+all of it: `getdents64` (on NFS in turn with the rest: "What a listing asks the
+server for"), then for each child `openat(dir_fd, name,
 O_PATH | O_NOFOLLOW)`, `statx` (all basic attributes and the birth time),
 `name_to_handle_at`, the generation, the symlink target and every
 xattr, all through that one descriptor. It pins the inode, so its number

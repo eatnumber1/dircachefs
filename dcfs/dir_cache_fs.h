@@ -504,6 +504,10 @@ class DirCacheFS : private Bookkeeping {
   // formal/subvol_pins.tla, Sweep.
   void SweepPins();
 
+  // Phase 1 of a set or removal of `id`'s xattr `name`.
+  absl::StatusOr<Mutation> BeginChangeOfXattr(InodeId id,
+                                              std::string_view name);
+
   // Drops `id`'s placeholder instance if the kernel holds no lookup of it: a
   // reply that made it did not reach the kernel. A pin stays.
   void SettlePlaceholder(InodeId id);

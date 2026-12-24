@@ -4335,6 +4335,13 @@ absl::Status DirCacheFS::Statfs(FuseRequest &req, InodeId id) {
   return req.ReplyStatfs(st);
 }
 
+absl::StatusOr<Mutation> DirCacheFS::BeginChangeOfXattr(InodeId id,
+                                                        std::string_view name) {
+  // A derived one has no record to forget: only the attributes change.
+  if (IsDerivedXattr(ctx_.filesystem, name)) return BeginAttrChange(ctx_, id);
+  return BeginXattrChange(ctx_, id, name);
+}
+
 absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
                                   std::string_view name, std::string_view value,
                                   int flags) {
@@ -4362,7 +4369,7 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
 
   // Phase 1: mark this one xattr unknown, not the whole set (see
   // ForgetXattr), and the attributes (setxattr(2) bumps ctime).
-  ASSIGN_OR_RETURN(Mutation mutation, BeginXattrChange(ctx_, id, name));
+  ASSIGN_OR_RETURN(Mutation mutation, BeginChangeOfXattr(id, name));
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
   // phase 1's unknown records stay.
@@ -4446,6 +4453,18 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
   // permissions on it: none, so its mode decides).
   if (IsStub(id)) return req.ReplyErrno(ENODATA);
   std::optional<XattrBytes> read;
+  if (IsDerivedXattr(ctx_.filesystem, name)) {
+    // The cache says nothing of these (XattrsOf in backing.cc).
+    auto it = removed_.Find(id);
+    ASSIGN_OR_RETURN(
+        XattrBytes made,
+        ReadDerivedXattr(
+            ctx_, id, name, size,
+            it != removed_.end()
+                ? absl::optional_ref<const FileDescriptor>(it->second.fd)
+                : OpenFdOf(id)));
+    return ReplyXattr(req, size, made.length, made.bytes);
+  }
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // Read through the held descriptor (the kernel asks for the ACLs of a
     // removed directory, say, when checking an open of it).
@@ -4535,19 +4554,20 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   // if not) before relying on ListXattrs()'s own NotFound, which
   // only ever means a missing row here (unlike GetXattr(), it has no
   // "not found" outcome of its own to conflate it with).
-  RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());
-  std::optional<std::vector<std::string>> names;
+  ASSIGN_OR_RETURN(ReplyAttr row, RequireAttrOrRemoved(id));
+  // None (see Getxattr; a mountpoint's empty directory).
   if (IsStub(id) || ctx_.mountpoints.Covers(id)) {
-    names.emplace();  // None (see Getxattr; a mountpoint's empty directory).
-  } else if (auto it = removed_.Find(id); it != removed_.end()) {
+    return ReplyXattr(req, size, 0, "");
+  }
+  std::optional<std::vector<std::string>> names;
+  if (auto it = removed_.Find(id); it != removed_.end()) {
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     BackingCall("ListXattrsFdSized");
     ASSIGN_OR_RETURN(XattrBytes read,
                      ListXattrsFdSized(caller, it->second.fd, size));
     return ReplyXattr(req, size, read.length, read.bytes);
-  } else {
-    ASSIGN_OR_RETURN(names, ListXattrs(ctx_, id));
   }
+  ASSIGN_OR_RETURN(names, ListXattrs(ctx_, id));
   // The backing's answer to the client's request, as `caller`.
   auto list_as_caller = [&](const Credentials &caller) -> absl::Status {
     ASSIGN_OR_RETURN(XattrBytes read, ListXattrsSized(ctx_, caller, id, size));
@@ -4562,6 +4582,12 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
     // backing once, as the caller, and nothing is recorded.
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     return list_as_caller(caller);
+  }
+  // The cache has none of the derived names, which every object lists but a
+  // symlink (kernel_facts_nfs_test, EveryObjectButASymlinkListsTheAccessList).
+  if (!S_ISLNK(row.attr.st.st_mode)) {
+    names->insert(names->begin(), ctx_.derived_xattr_names.begin(),
+                  ctx_.derived_xattr_names.end());
   }
   // The cache holds the names root lists. A caller without CAP_SYS_ADMIN
   // may be listed fewer, as the backing filesystem's type decides
@@ -4599,7 +4625,7 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // Phase 1, as Setxattr.
-  ASSIGN_OR_RETURN(Mutation mutation, BeginXattrChange(ctx_, id, name));
+  ASSIGN_OR_RETURN(Mutation mutation, BeginChangeOfXattr(id, name));
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
   // phase 1's unknown records stay.

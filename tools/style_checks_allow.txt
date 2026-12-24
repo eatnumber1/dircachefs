@@ -75,7 +75,6 @@ dcfs/backing.cc|FillAttrs|const_local_value|1
 dcfs/backing.cc|FillAttrs|pointer_without_nullability|1
 dcfs/backing.cc|FillReleasedAttrs|pointer_without_nullability|1
 dcfs/backing.cc|GetXattrOPath|const_local_value|1
-dcfs/backing.cc|InitRoot|readability-avoid-nested-conditional-operator|1
 dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
 dcfs/backing.cc|LogRefusedBoundary|pointer_without_nullability|1

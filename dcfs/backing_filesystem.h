@@ -83,6 +83,35 @@ struct BackingFilesystem {
   // (fs/nfs/inode.c:nfs_getattr) and at the close (nfs4_do_close), Linux v6.18.
   bool inode_answers_from_memory = false;
 
+  // Whether FS_IOC_GETVERSION gives an inode's generation. Generically asked,
+  // and unknown where it is no request of the filesystem's; an NFS client has
+  // none, and the open that the question needs is a request to the server for
+  // each object (kernel_facts_nfs_test, TheCallsOfAColdListingPerFile).
+  bool has_generations = true;
+
+  // The prefix of the names of the xattrs that the filesystem makes from an
+  // object's other attributes, empty if it has none (the generic answer). They
+  // change with those, so dcfs records none, and asks for one each time:
+  // NFSv4's access lists, which the server makes from the mode where there is
+  // no list (fs/nfsd/nfs4acl.c:nfsd4_get_nfs4_acl, Linux v6.18). The filesystem
+  // lists the same ones for every object but a symlink (Context::
+  // derived_xattr_names).
+  std::string_view derived_xattrs = {};
+
+  // Whether the flags of the source's mount say how a read moves an access time
+  // (AtimePolicy). An NFS client moves none itself (S_NOATIME, fs/nfs/inode.c:
+  // nfs_fhget, Linux v6.18): the server does, by its own mount's flags.
+  bool mount_flags_rule_atime = true;
+
+  // Whether the attributes of a directory's children come with their names, if
+  // the names read last are looked up before the next are read: an NFS client
+  // asks for both only then (fs/nfs/dir.c:nfs_use_readdirplus, Linux v6.12 and
+  // v6.18), and else each lookup is a request (kernel_facts_nfs_test,
+  // TheCallsOfAColdListingOfManyNames). On a disk, whose directory and inodes
+  // are apart, each turn is a seek or two, so generically the names are read
+  // first, all of them.
+  bool attributes_come_with_names = false;
+
   // Whether the type has choices of its own above (and tests on them): false
   // for a type that is served the generic way, of which the start warns
   // (GenericWayWarning).
@@ -104,6 +133,9 @@ FileHandle SubvolumeRootHandle(uint64_t tree_id);
 // the one choice that needs no kernel release (BackingFilesystemFor's
 // `identity`).
 DeviceIdentity DeviceIdentityFor(int64_t f_type);
+
+// Whether xattr `name` is one of `filesystem.derived_xattrs`.
+bool IsDerivedXattr(const BackingFilesystem &filesystem, std::string_view name);
 
 // The choices for the file system whose statfs(2) f_type is `f_type`, on the
 // kernel whose uname(2) release is `kernel_release` (as "6.12.114-0-virt";

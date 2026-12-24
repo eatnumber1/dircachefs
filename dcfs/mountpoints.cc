@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -17,6 +18,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/escape.h"
@@ -33,6 +35,10 @@ absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
   constexpr unsigned int kIdentityMask = STATX_BASIC_STATS | STATX_BTIME;
   ASSIGN_OR_RETURN(struct statx source,
                    BackingStatx(source_fd, "", AT_EMPTY_PATH, kIdentityMask));
+  ASSIGN_OR_RETURN(struct statfs sfs, BackingFstatfs(source_fd));
+  // Only for whether it has generations, which no kernel release changes.
+  BackingFilesystem filesystem = BackingFilesystemFor(
+      static_cast<int64_t>(sfs.f_type), /*kernel_release=*/"");
   MountpointsOnBacking found;
   for (const std::string &name : names) {
     // Not by O_DIRECTORY, which has an NFS client mount what the server has
@@ -58,7 +64,8 @@ absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
       continue;
     }
     ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(*dir));
-    ASSIGN_OR_RETURN(uint64_t gen, ReadGeneration(*dir, stx.stx_mode));
+    ASSIGN_OR_RETURN(uint64_t gen,
+                     GenerationOf(filesystem, *dir, stx.stx_mode));
     found[name] = MountpointOnBacking{
         .handle = std::move(handle), .backing_gen = gen, .stx = stx};
   }

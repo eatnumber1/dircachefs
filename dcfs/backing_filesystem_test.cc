@@ -35,7 +35,8 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
         int64_t{TMPFS_MAGIC}, int64_t{PROC_SUPER_MAGIC}}) {
     for (std::string_view release : kReleases) {
       auto [identity, syncfs_fails_when_stopped, trusted_names,
-            empty_subvolume_dir_ino, inode_answers_from_memory,
+            empty_subvolume_dir_ino, inode_answers_from_memory, has_generations,
+            derived_xattrs, mount_flags_rule_atime, attributes_come_with_names,
             has_own_choices] = BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(syncfs_fails_when_stopped) << f_type << " " << release;
@@ -45,6 +46,10 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
           << f_type;
       EXPECT_FALSE(empty_subvolume_dir_ino.has_value()) << f_type;
       EXPECT_EQ(inode_answers_from_memory, f_type == TMPFS_MAGIC) << f_type;
+      EXPECT_TRUE(has_generations) << f_type;
+      EXPECT_EQ(derived_xattrs, "") << f_type;
+      EXPECT_TRUE(mount_flags_rule_atime) << f_type;
+      EXPECT_FALSE(attributes_come_with_names) << f_type;
       EXPECT_EQ(has_own_choices, f_type == TMPFS_MAGIC) << f_type;
     }
   }
@@ -57,11 +62,15 @@ TEST(BackingFilesystemTest, TheDefaultsAreTheGenericAnswers) {
   EXPECT_EQ(generic.trusted_names, TrustedNamesListedTo::kUnknown);
   EXPECT_FALSE(generic.empty_subvolume_dir_ino.has_value());
   EXPECT_FALSE(generic.inode_answers_from_memory);
+  EXPECT_TRUE(generic.has_generations);
+  EXPECT_EQ(generic.derived_xattrs, "");
+  EXPECT_TRUE(generic.mount_flags_rule_atime);
+  EXPECT_FALSE(generic.attributes_come_with_names);
   EXPECT_FALSE(generic.has_own_choices);
 }
 
 // A type has choices of its own, and is not served the generic way, exactly
-// when one answer above differs from the generic one: ext4, xfs, btrfs and
+// when one answer above differs from the generic one: ext4, xfs, btrfs, NFS and
 // tmpfs (whom its trusted.* names are listed to).
 TEST(BackingFilesystemTest, OnlyTheTypesWithAnAnswerOfTheirOwnAreNamed) {
   for (std::string_view release : kReleases) {
@@ -71,8 +80,8 @@ TEST(BackingFilesystemTest, OnlyTheTypesWithAnAnswerOfTheirOwnAreNamed) {
       EXPECT_TRUE(fs.has_own_choices) << f_type;
       EXPECT_TRUE(fs.inode_answers_from_memory) << f_type;
     }
-    for (int64_t f_type : {int64_t{F2FS_SUPER_MAGIC}, int64_t{NFS_SUPER_MAGIC},
-                           int64_t{0}, int64_t{0x12345678}}) {
+    for (int64_t f_type :
+         {int64_t{F2FS_SUPER_MAGIC}, int64_t{0}, int64_t{0x12345678}}) {
       EXPECT_FALSE(BackingFilesystemFor(f_type, release).has_own_choices)
           << f_type;
     }
@@ -154,20 +163,27 @@ TEST(BackingFilesystemTest, BtrfsHasItsOwnIdentity) {
             DeviceIdentity::kFsUuid);
 }
 
-// An NFS client says only its type; the rest of its answers are the generic
-// ones, on any kernel. The structured binding names every member, as above.
+// An NFS client says only its type; it has no generations, its access lists
+// are the server's to make, and so are the access times. The rest of its
+// answers are the generic ones, on any kernel. The structured binding names
+// every member, as above.
 TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
   for (std::string_view release : kReleases) {
     auto [identity, syncfs_fails_when_stopped, trusted_names,
-          empty_subvolume_dir_ino, inode_answers_from_memory, has_own_choices] =
-        BackingFilesystemFor(NFS_SUPER_MAGIC, release);
+          empty_subvolume_dir_ino, inode_answers_from_memory, has_generations,
+          derived_xattrs, mount_flags_rule_atime, attributes_come_with_names,
+          has_own_choices] = BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
     EXPECT_FALSE(syncfs_fails_when_stopped) << release;
     EXPECT_EQ(trusted_names, TrustedNamesListedTo::kUnknown);
     EXPECT_FALSE(empty_subvolume_dir_ino.has_value());
     // dcfs's stop asks nothing of a server, which may be away.
     EXPECT_FALSE(inode_answers_from_memory);
-    EXPECT_FALSE(has_own_choices);
+    EXPECT_FALSE(has_generations);
+    EXPECT_EQ(derived_xattrs, "system.nfs4_");
+    EXPECT_FALSE(mount_flags_rule_atime);
+    EXPECT_TRUE(attributes_come_with_names);
+    EXPECT_TRUE(has_own_choices);
   }
 }
 

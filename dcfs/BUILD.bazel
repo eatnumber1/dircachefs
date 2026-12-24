@@ -3628,6 +3628,7 @@ cc_library(
     hdrs = ["mountpoints.h"],
     deps = [
       ":backing",
+      ":backing_filesystem",
       ":backing_syscalls",
       ":context",
       ":escape",

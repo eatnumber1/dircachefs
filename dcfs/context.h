@@ -315,6 +315,9 @@ struct Context {
   // InitRoot (BackingFilesystemFor its f_type and the kernel's release). The
   // default is the generic way, which a Context nothing has initialised has.
   BackingFilesystem filesystem = {};
+  // The derived xattrs (BackingFilesystem::derived_xattrs) that listxattr lists
+  // for each object, read of the root at the start (InitRoot).
+  std::vector<std::string> derived_xattr_names = {};
   // Whether the source filesystem is known to fail syncfs once stopped on the
   // running kernel (`filesystem.syncfs_fails_when_stopped`, copied by
   // InitRoot): ext4 from Linux 6.13, xfs from 5.17. If not, a sync point
