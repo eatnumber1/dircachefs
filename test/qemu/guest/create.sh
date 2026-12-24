@@ -128,7 +128,7 @@ run_pass() {
 
 # --- build the backing tree -------------------------------------------------
 
-"$TESTUTIL" mount-long-commit /dev/vdb /src || fail setup /src
+/bin/nfs_backing mount-long-commit /dev/vdb /src || fail setup /src
 FSTYPE=$(backing_fstype "$SRC")
 sync
 

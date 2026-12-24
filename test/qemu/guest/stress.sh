@@ -121,7 +121,7 @@ for tool in "$FSSTRESS" "$FSX" "$TESTUTIL"; do
 done
 [ "$FAILED" -eq 0 ] || exit "$FAILED"
 
-mount /dev/vdb "$SRC"
+/bin/nfs_backing mount /dev/vdb "$SRC"
 mkdir -p /cache "$MNT"
 FSTYPE=$(backing_fstype "$SRC")
 echo "stress.sh: backing filesystem $FSTYPE"

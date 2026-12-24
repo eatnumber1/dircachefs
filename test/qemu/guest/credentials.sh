@@ -118,7 +118,7 @@ expect_stat() {
 
 # --- the backing tree, built directly on /src as root ---------------------
 
-mount /dev/vdb /src
+/bin/nfs_backing mount /dev/vdb /src
 umask 022
 mkdir /src/pub /src/sgid /src/grp /src/sticky
 chmod 0777 /src/pub

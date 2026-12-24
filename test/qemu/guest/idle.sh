@@ -101,7 +101,7 @@ quiet_activity() {
 
 echo "idle.sh: kernel $(uname -r), IDLE_SECS=$IDLE_SECS ENTRIES=$ENTRIES"
 
-mount /dev/$DEV $SRC || { fail mount-backing "cannot mount /dev/$DEV"; exit 1; }
+/bin/nfs_backing mount /dev/$DEV $SRC || { fail mount-backing "cannot mount /dev/$DEV"; exit 1; }
 "$BENCH" mktree "$SRC" "$ENTRIES" "$BIG" || {
 	fail mktree "could not make the tree"
 	exit 1

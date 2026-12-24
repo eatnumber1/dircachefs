@@ -87,7 +87,7 @@ not a comma-separated list of 'adhoc' and K/N with K below N"
   sibylfs_install_account_commands
 
   mkdir -p /cache "$MNT" "$SRC" "$OUT" "$SIBYLFS_TMP" "$SUITE"
-  mount /dev/vdb "$SRC"
+  /bin/nfs_backing mount /dev/vdb "$SRC"
   FSTYPE=$(backing_fstype "$SRC")
   echo "sibylfs.sh: $SRC is $FSTYPE"
 

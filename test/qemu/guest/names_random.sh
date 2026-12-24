@@ -79,7 +79,7 @@ same_dump() {
 	fi
 }
 
-mount /dev/vdb /src
+/bin/nfs_backing mount /dev/vdb /src
 mkdir -p /cache /mnt
 
 # Direction 1 setup: names created directly on the backing filesystem, before

@@ -139,7 +139,7 @@ normalize_stat() {
 
 # --- build the backing tree (before dcfs ever sees it) ---------------------
 
-"$TESTUTIL" mount-long-commit /dev/vdb /src || fail setup /src
+/bin/nfs_backing mount-long-commit /dev/vdb /src || fail setup /src
 sync
 
 mkdir -p /cache /mnt

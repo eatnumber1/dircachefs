@@ -74,7 +74,7 @@ expect_eq() {
 	fi
 }
 
-mount /dev/vdb /src
+/bin/nfs_backing mount /dev/vdb /src
 FSTYPE=$(backing_fstype "$SRC")
 echo "backing filesystem: $FSTYPE"
 # 1 MiB of data: enough for an extent the filesystems can share.

@@ -91,7 +91,7 @@ populate_tree() {
 
 # --- build the backing tree ---------------------------------------------
 
-mount /dev/vdb /src
+/bin/nfs_backing mount /dev/vdb /src
 printf '%s' "$SMALL_CONTENT" >"$SRC/small.txt"
 testutil seedfile "$SRC/big.bin" 67108864 3
 populate_tree "$SRC/tree"

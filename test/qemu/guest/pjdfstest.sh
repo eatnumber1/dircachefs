@@ -139,7 +139,7 @@ run_suite() {
 # autodetects it -- step 5.2: ext4, xfs or btrfs, per qemu_test_matrix.
 # (Before step 4.7 nothing mounted it, so both runs went to the initramfs's
 # own tmpfs root -- see docs/conformance.md.)
-mount /dev/vdb "$SRC"
+/bin/nfs_backing mount /dev/vdb "$SRC"
 FSTYPE=$(backing_fstype "$SRC")
 echo "pjdfstest.sh: $SRC is $(stat -f -c %T "$SRC") (detected: $FSTYPE)"
 

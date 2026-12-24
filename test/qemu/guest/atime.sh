@@ -86,7 +86,7 @@ same_atime() {
 	expect_eq "$1" "$(atime "$SRC/$2")" "$sa_served"
 }
 
-mount /dev/vdb /src
+/bin/nfs_backing mount /dev/vdb /src
 grep " /src " /proc/mounts
 now=$(date +%s)
 old=$((now - 172800))

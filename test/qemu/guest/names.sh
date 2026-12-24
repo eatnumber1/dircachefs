@@ -81,7 +81,7 @@ same_dump() {
 	fi
 }
 
-mount /dev/vdb /src
+/bin/nfs_backing mount /dev/vdb /src
 mkdir -p /cache /mnt
 
 FSTYPE=$(backing_fstype "$SRC")

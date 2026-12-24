@@ -120,7 +120,7 @@ check_same() {
 
 # --- build the backing tree (before dcfs ever sees it) ---------------------
 
-mount /dev/vdb /src
+/bin/nfs_backing mount /dev/vdb /src
 head -c 1000 /dev/zero >/src/f
 echo hello >/src/h
 mkdir /src/d

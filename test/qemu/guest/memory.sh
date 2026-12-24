@@ -92,7 +92,7 @@ rss_kb() {
 
 echo "memory.sh: kernel $(uname -r), ENTRIES=$ENTRIES, ASAN=$ASAN"
 
-mount /dev/vdb $SRC
+/bin/nfs_backing mount /dev/vdb $SRC
 echo "memory.sh: making the tree: $(date +%s)"
 "$BENCH" mktree "$SRC" "$ENTRIES" 0 || {
 	fail mktree "could not make the tree"

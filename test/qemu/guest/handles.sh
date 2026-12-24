@@ -106,7 +106,7 @@ open_of() {
 
 # --- build the backing tree -------------------------------------------------
 
-mount /dev/vdb /src
+/bin/nfs_backing mount /dev/vdb /src
 printf '%s' "$A_CONTENT" >/src/a.txt
 # c.txt is created now, before dcfs ever mounts, specifically so it is part
 # of the root directory's very first (and, in this phase, only) listing --

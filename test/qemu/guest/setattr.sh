@@ -138,7 +138,7 @@ verify_tree_cached() {
 
 # --- build the backing tree ---------------------------------------------
 
-mount /dev/vdb /src
+/bin/nfs_backing mount /dev/vdb /src
 printf '%s' "$CONTENT" >"$SRC/f1"
 mkdir -p "$SRC/d1"
 ln -s f1 "$SRC/l1"

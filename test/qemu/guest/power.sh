@@ -140,7 +140,7 @@ warm_check() {
 
 # --- build the backing tree (before dcfs ever sees it) ---------------------
 
-mount /dev/vdb "$SRC"
+/bin/nfs_backing mount /dev/vdb "$SRC"
 mkdir "$SRC/a" "$SRC/b" "$SRC/c"
 echo a1 >"$SRC/a/a1"
 echo b1 >"$SRC/b/b1"

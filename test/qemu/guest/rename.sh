@@ -166,7 +166,7 @@ run_pass() {
 
 # --- build the backing tree (before dcfs ever sees it) ---------------------
 
-mount /dev/vdb /src
+/bin/nfs_backing mount /dev/vdb /src
 
 cd /src || exit 1
 for f in f1 f2 f3; do echo "content-$f" >"$f"; done
