@@ -54,7 +54,8 @@ inline struct statx StatPath(const std::string &path) {
   absl::StatusOr<struct statx> stx = BackingStatx(
       DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS | STATX_BTIME);
   EXPECT_THAT(stx, ::absl_testing::IsOk()) << path;
-  return stx.ok() ? *stx : (struct statx){};
+  struct statx none = {};
+  return stx.ok() ? *stx : none;
 }
 
 // setxattr(2) of a string value on `path`.

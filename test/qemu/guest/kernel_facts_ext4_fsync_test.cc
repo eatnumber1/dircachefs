@@ -29,6 +29,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -195,7 +196,7 @@ absl::Status WriteAppending(Scene &s) {
 }
 
 const std::vector<Kind> &Kinds() {
-  static const std::vector<Kind> kKinds = {
+  static const absl::NoDestructor<std::vector<Kind>> kKinds(std::vector<Kind>{
       {.name = "create", .prepare = Nothing, .change = Create},
       {.name = "mkdir", .prepare = Nothing, .change = MakeDirectory},
       {.name = "symlink", .prepare = Nothing, .change = MakeSymlink},
@@ -238,8 +239,8 @@ const std::vector<Kind> &Kinds() {
        .prepare = MakeFile,
        .change = SetTimesToNow,
        .swallowed = true},
-  };
-  return kKinds;
+  });
+  return *kKinds;
 }
 
 class Ext4AbortFactsTest : public FailingDiskTest {

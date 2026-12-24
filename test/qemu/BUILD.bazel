@@ -1712,8 +1712,8 @@ qemu_cc_test(
 # The span of main's envp, up to its null entry.
 cc_library(
     name = "null_terminated_span",
-    testonly = 1,
     hdrs = ["null_terminated_span.h"],
+    visibility = ["//visibility:public"],
     deps = ["//dcfs:span_of"],
 )
 
@@ -4064,6 +4064,7 @@ kernel_facts_test(
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -4217,6 +4218,7 @@ cc_library(
     deps = [
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],
@@ -5018,7 +5020,7 @@ _SETID_DIFF_OPS = [
     name = "setid_diff_lib_" + op,
     testonly = 1,
     srcs = [
-        "guest/setid_diff.cc",
+        "guest/setid_diff_guest.cc",
         "guest/setid_diff_" + op + ".cc",
     ],
     hdrs = ["guest/setid_diff.h"],

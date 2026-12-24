@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "clang/AST/ASTConsumer.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Frontend/CompilerInstance.h"
@@ -37,7 +38,7 @@ using clang::ento::CheckerContext;
 
 // What the checker saw. The checker is built by the
 // registry with no arguments, so this is where it leaves its findings.
-std::vector<int64_t> g_sent_values;
+absl::NoDestructor<std::vector<int64_t>> g_sent_values;
 
 // Reports, for each call of send(), the value the state binds to its first
 // argument.
@@ -50,7 +51,7 @@ class SendChecker : public clang::ento::Checker<clang::ento::check::PreCall> {
     }
     auto value = call.getArgSVal(0).getAs<clang::ento::nonloc::ConcreteInt>();
     if (value) {
-      g_sent_values.push_back(value->getValue()->getExtValue());
+      g_sent_values->push_back(value->getValue()->getExtValue());
     }
   }
 };
@@ -83,7 +84,7 @@ constexpr char kCode[] =
     "void g(void) { send(7); }\n";
 
 bool Analyze(bool enabled) {
-  g_sent_values.clear();
+  g_sent_values->clear();
   return clang::tooling::runToolOnCodeWithArgs(
       std::make_unique<SendAction>(enabled), kCode, {"-x", "c"}, "t.c");
 }
@@ -91,12 +92,12 @@ bool Analyze(bool enabled) {
 TEST(StaticAnalyzerTest, EnabledCheckerSeesEachCallAndItsBoundValue) {
   ASSERT_TRUE(Analyze(true));
   // The analyzer visits g before f; the order is not the test's concern.
-  EXPECT_THAT(g_sent_values, testing::UnorderedElementsAre(3, 7));
+  EXPECT_THAT(*g_sent_values, testing::UnorderedElementsAre(3, 7));
 }
 
 TEST(StaticAnalyzerTest, RegisteredButNotEnabledCheckerSeesNothing) {
   ASSERT_TRUE(Analyze(false));
-  EXPECT_TRUE(g_sent_values.empty());
+  EXPECT_TRUE(g_sent_values->empty());
 }
 
 }  // namespace

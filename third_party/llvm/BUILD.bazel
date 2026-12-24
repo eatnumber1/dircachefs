@@ -127,6 +127,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":static_analyzer",
+        "@absl//absl/base:no_destructor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

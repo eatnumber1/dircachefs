@@ -29,7 +29,7 @@ struct SliceOptions {
   // models. A call of one is not analysed: it marks the rows of the sends
   // after it `compat=adjusted` (the kernel's fuse_adjust_compat). Each must be
   // defined in the units given.
-  absl::btree_set<std::string> stages;
+  absl::btree_set<std::string> stages = {};
   // The funnel members that wait for the reply before they return (by name,
   // per kernel: v6.12's and v6.18's __fuse_simple_request, v7.3's
   // fuse_chan_send): a send of a local root is derived only when one of

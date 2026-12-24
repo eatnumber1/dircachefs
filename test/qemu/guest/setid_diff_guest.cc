@@ -15,8 +15,6 @@
 // and kAliased and one source of its own (setid_diff_<op>.cc) that selects
 // it; a row in SetidDivergences() records an approved price.
 
-#include "test/qemu/guest/setid_diff.h"
-
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/falloc.h>
@@ -64,6 +62,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/setid_diff.h"
 
 namespace dcfs {
 

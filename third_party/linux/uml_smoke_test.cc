@@ -21,6 +21,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -28,6 +30,7 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -38,6 +41,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/span_of.h"
 #include "dcfs/syscalls_process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -69,7 +73,7 @@ std::string ErrnoText(int code) {
 // What the forked child does: dies with its parent, reads /dev/null and
 // writes both output streams to the pipe, then becomes `argv`. Never returns.
 [[noreturn]] void RunChild(const std::vector<std::string> &argv, pid_t parent,
-                           const int pipe_fds[2]) {
+                           std::span<const int, 2> pipe_fds) {
   prctl(PR_SET_PDEATHSIG, SIGKILL);
   if (getppid() != parent) _exit(1);
   int null = open("/dev/null", O_RDONLY);
@@ -86,11 +90,11 @@ std::string ErrnoText(int code) {
 
 // Appends what `fd` yields until its end to `output`.
 void ReadToEnd(int fd, std::string *output) {
-  char buffer[kReadBytes];
+  std::array<char, kReadBytes> buffer = {};
   ssize_t count = 0;
-  while ((count = read(fd, buffer, sizeof buffer)) > 0 ||
+  while ((count = read(fd, buffer.data(), buffer.size())) > 0 ||
          (count < 0 && errno == EINTR)) {
-    if (count > 0) output->append(buffer, count);
+    if (count > 0) output->append(buffer.data(), static_cast<size_t>(count));
   }
 }
 
@@ -120,7 +124,10 @@ void Spawn(const std::vector<std::string> &argv, SpawnResult *run) {
 
 // What is wrong with the ELF header `header` of a file of `size` bytes, or "".
 std::string HeaderProblem(const Elf64_Ehdr &header, std::size_t size) {
-  if (std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0) return "is no ELF";
+  if (!std::ranges::equal(std::span(header.e_ident).first(SELFMAG),
+                          std::string_view(ELFMAG))) {
+    return "is no ELF";
+  }
   if (header.e_ident[EI_CLASS] != ELFCLASS64) return "is not 64-bit";
   if (header.e_ident[EI_DATA] != ELFDATA2LSB) return "is not little-endian";
   if (header.e_type != ET_EXEC && header.e_type != ET_DYN) {
@@ -148,16 +155,14 @@ std::string NotStaticBecause(const fs::path &path) {
   std::string bytes((std::istreambuf_iterator<char>(stream)),
                     std::istreambuf_iterator<char>());
   if (bytes.size() < sizeof(Elf64_Ehdr)) return "is too short for an ELF";
-  Elf64_Ehdr header;
-  std::memcpy(&header, bytes.data(), sizeof header);
+  std::span<const char> image(bytes);
+  auto header = dcfs::Load<Elf64_Ehdr>(image);
   std::string problem = HeaderProblem(header, bytes.size());
   if (!problem.empty()) return problem;
   bool loads = false;
   for (Elf64_Half index = 0; index < header.e_phnum; ++index) {
-    Elf64_Phdr program;
-    std::memcpy(&program,
-                bytes.data() + header.e_phoff + (index * sizeof program),
-                sizeof program);
+    auto program = dcfs::Load<Elf64_Phdr>(
+        image.subspan(header.e_phoff + (index * sizeof(Elf64_Phdr))));
     if (program.p_type == PT_INTERP) return "has a PT_INTERP (is dynamic)";
     if (program.p_type == PT_LOAD) loads = true;
   }

@@ -5,4 +5,5 @@
  * this function at start-up when the program defines it; the options of
  * ASAN_OPTIONS come after these.
  */
+const char *__asan_default_options(void);
 const char *__asan_default_options(void) { return "detect_leaks=0"; }

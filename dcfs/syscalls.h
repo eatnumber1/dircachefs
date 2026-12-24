@@ -512,7 +512,10 @@ struct linux_dirent64 {
   off64_t d_off;            // position of the next record, not a byte offset
   unsigned short d_reclen;  // bytes in this record, name included
   unsigned char d_type;     // DT_* file type
-  char d_name[];            // NUL-terminated name
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc99-extensions"
+  char d_name[];  // NUL-terminated name
+#pragma clang diagnostic pop
 };
 
 absl::StatusOr<ssize_t> getdents64(const FileDescriptor &fd, void *dirp,

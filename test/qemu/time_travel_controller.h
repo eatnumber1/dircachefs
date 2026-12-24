@@ -35,7 +35,7 @@ class TimeTravelLink {
   TimeTravelLink &operator=(const TimeTravelLink &) = delete;
   TimeTravelLink(TimeTravelLink &&) = delete;
   TimeTravelLink &operator=(TimeTravelLink &&) = delete;
-  virtual ~TimeTravelLink() = 0;
+  virtual ~TimeTravelLink();
 
   // The next message of the guest; an error status once the guest has closed
   // the socket (the guest panics on a broken link, so it never closes it by

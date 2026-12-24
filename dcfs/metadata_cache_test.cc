@@ -2306,14 +2306,15 @@ TEST_F(MetadataCacheTest, TouchAtimeUpdatesAtTheRelatimeEdges) {
 // count as the statx gave them (ReadSubvolumeRow), as an inode row does.
 TEST_F(MetadataCacheTest, ASubvolumeRowKeepsItsRootsDeviceSizeAndBlocks) {
   constexpr uint64_t kDirIno = 40;
-  constexpr uint64_t kRootIno = 2;
+  constexpr uint64_t kSubvolumeRootIno = 2;
   constexpr int64_t kSeed = 5;
   constexpr mode_t kMode = S_IFDIR | 0751;
   constexpr uint64_t kTreeId = 300;
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kDirIno));
   ASSERT_OK_AND_ASSIGN(
       InodeId mp,
-      SetRefused(ctx_, dir, "mp", Stx(kRootIno, kMode, kSeed), Sub(kTreeId)));
+      SetRefused(ctx_, dir, "mp", Stx(kSubvolumeRootIno, kMode, kSeed),
+                 Sub(kTreeId)));
   ASSERT_OK_AND_ASSIGN(SubvolumeRow row, GetSubvolume(ctx_, mp));
   EXPECT_EQ(row.attr.st.st_rdev, makedev(8, 17 + kSeed));
   EXPECT_EQ(row.attr.st.st_size, (int64_t{1} << 40) + kSeed);

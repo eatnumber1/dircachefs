@@ -17,6 +17,7 @@ cc_binary(
     testonly = True,
     srcs = ["pkg_config_stub.cc"],
     linkstatic = True,
+    deps = ["//dcfs:span_of"],
     visibility = ["//visibility:public"],
 )
 

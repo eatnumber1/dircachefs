@@ -27,6 +27,8 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/span_of.h"
+#include "test/qemu/null_terminated_span.h"
 
 namespace {
 
@@ -82,8 +84,7 @@ std::string WrapperPath(const std::string &argv0) {
     return argv0;
   }
   std::string path;
-  for (char **entry = environ; *entry != nullptr; ++entry) {
-    std::string_view text = *entry;
+  for (std::string_view text : dcfs::NullTerminatedSpan(environ)) {
     if (absl::ConsumePrefix(&text, "PATH=")) {
       path = text;
     }
@@ -123,8 +124,8 @@ std::vector<std::string> Environment(const Config &config,
                                      const std::string &root,
                                      const std::string &bin) {
   std::vector<std::string> environment;
-  for (char **entry = environ; *entry != nullptr; ++entry) {
-    std::string text = *entry;
+  for (std::string_view entry : dcfs::NullTerminatedSpan(environ)) {
+    std::string text(entry);
     if (!IsDropped(text)) {
       environment.push_back(text);
     }
@@ -176,13 +177,15 @@ int main(int argc, char **argv) {
       config.argv0.empty() ? fs::path(wrapper).filename().string()
                            : config.argv0,
       (root / config.path).string()};
-  command.reserve(command.size() + config.args.size() + argc);
+  command.reserve(command.size() + config.args.size() +
+                  static_cast<size_t>(argc));
   for (const std::string &arg : config.args) {
     command.push_back(absl::StrReplaceAll(
         arg, {{"{root}", root.string()}, {"{bin}", bin.string()}}));
   }
-  for (int i = 1; i < argc; ++i) {
-    command.emplace_back(argv[i]);
+  for (std::string_view arg :
+       dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1)) {
+    command.emplace_back(arg);
   }
 
   std::vector<std::string> environment =

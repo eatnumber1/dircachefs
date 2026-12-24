@@ -134,6 +134,15 @@ TEST(DecoderReferenceTest, AReplysPayloadIsCountedByTheRequest) {
   constexpr size_t kTwoBytes = 0x201;  // the little-endian count below
   EXPECT_EQ(PayloadSize(reply->items[0], std::string_view("\x01\x02\0\0", 4)),
             kTwoBytes);
+  // Args that end before the count say nothing.
+  EXPECT_EQ(PayloadSize(reply->items[0], std::string_view("\x01\x02\0", 3)),
+            std::nullopt);
+  // As do args that end before the place of the count, and a row of them.
+  constexpr size_t kPastTheArgs = 100;
+  RowItem far_count = reply->items[0];
+  far_count.count_at = kPastTheArgs;
+  EXPECT_EQ(PayloadSize(far_count, std::string_view("abc", 3)), std::nullopt);
+  EXPECT_EQ(PlaceInRow(*reply, std::string_view("\x01", 1)), std::nullopt);
   EXPECT_THAT(ParseReplyShape(out, RowShape{}),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_EQ(ParseReplyShape("8[sizeof(b)]", RowShape{}).value(),

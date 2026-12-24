@@ -108,8 +108,11 @@ absl::Status SyncFileRangeAll(const FileDescriptor &fd) {
 }
 
 absl::StatusOr<uint32_t> StatmountSuperblockFlags(uint64_t mnt_id) {
-  struct mnt_id_req request = {.size = MNT_ID_REQ_SIZE_VER0, .mnt_id = mnt_id};
-  request.param = STATMOUNT_SB_BASIC;
+  struct mnt_id_req request = {.size = MNT_ID_REQ_SIZE_VER0,
+                               .mnt_ns_fd = 0,
+                               .mnt_id = mnt_id,
+                               .param = STATMOUNT_SB_BASIC,
+                               .mnt_ns_id = 0};
   struct statmount result = {};
   if (::syscall(SYS_statmount, &request, &result, sizeof(result), 0) == -1) {
     return ErrnoToStatus(errno, "statmount");

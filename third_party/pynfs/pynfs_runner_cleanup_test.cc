@@ -212,7 +212,7 @@ absl::StatusOr<ProgramRun> WrapRunProgram(std::string_view,
     const std::string &pickle = argv[4];
     auto status = guest->reader_statuses.find(pickle);
     if (status != guest->reader_statuses.end()) {
-      return ProgramRun{.wait_status = status->second};
+      return ProgramRun{.wait_status = status->second, .output = ""};
     }
     auto text = guest->results.find(pickle);
     return ProgramRun{.output = text == guest->results.end()
@@ -230,10 +230,10 @@ absl::StatusOr<ProgramRun> WrapRunProgram(std::string_view,
   guest->testserver_argvs.emplace_back(argv.begin(), argv.end());
   auto status = guest->testserver_statuses.find(pickle);
   if (status != guest->testserver_statuses.end()) {
-    return ProgramRun{.wait_status = status->second};
+    return ProgramRun{.wait_status = status->second, .output = ""};
   }
   if (absl::StartsWith(argv.back(), "--")) {
-    return ProgramRun{.wait_status = 2 << 8};
+    return ProgramRun{.wait_status = 2 << 8, .output = ""};
   }
   return ProgramRun{};
 }
@@ -309,6 +309,15 @@ int __real_rmdir(const char *path);
 pid_t __real_fork();
 pid_t __real_waitpid(pid_t pid, int *status, int options);
 int __real_kill(pid_t pid, int signal);
+int __wrap_open64(const char *path, int flags, ...);
+int __wrap_openat64(int dirfd, const char *path, int flags, ...);
+int __wrap_stat64(const char *path, struct stat *st);
+int __wrap_mkdir(const char *path, mode_t mode);
+int __wrap_rmdir(const char *path);
+pid_t __wrap_fork();
+pid_t __wrap_waitpid(pid_t pid, int *status, int options);
+int __wrap_kill(pid_t pid, int signal);
+int __wrap_main(int argc, char **argv);
 
 int __wrap_open64(const char *path, int flags, ...) {
   mode_t mode = 0;

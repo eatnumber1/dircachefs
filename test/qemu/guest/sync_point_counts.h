@@ -74,7 +74,7 @@ inline constexpr std::string_view kBtrfsLogProbe = "sp_sync_log";
 inline constexpr std::string_view kBtrfsCommitProbe = "sp_commit";
 
 struct SyncCounts {
-  SyncBio bios;
+  SyncBio bios = {};
   uint64_t pages = 0;
   uint64_t commits = 0;
   uint64_t tails = 0;

@@ -68,6 +68,7 @@ cc_binary(
     deps = [
         ":pynfs_files",
         ":pynfs_tests",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -150,6 +151,7 @@ wrapped_qemu_cc_test(
         "//dcfs/testonly:wrapper_calls",
         ":pynfs_files",
         ":pynfs_tests",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",

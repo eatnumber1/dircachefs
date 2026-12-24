@@ -44,6 +44,8 @@
 #include "llvm/Support/raw_ostream.h"
 
 namespace dcfs {
+
+WholeTreeVisitor::~WholeTreeVisitor() = default;
 namespace {
 
 using clang::BuiltinType;

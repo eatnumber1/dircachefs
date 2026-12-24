@@ -45,8 +45,8 @@ enum class Holding {
 // A program that keeps a mount, with what it holds, in the order of Holding.
 struct MountHolder {
   pid_t pid = 0;
-  std::string name;  // /proc/PID/comm: chosen by the program
-  std::vector<Holding> holds;
+  std::string name = {};  // /proc/PID/comm: chosen by the program
+  std::vector<Holding> holds = {};
 };
 
 // How many programs the refusal names before it says how many more.

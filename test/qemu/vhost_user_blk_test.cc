@@ -292,6 +292,9 @@ struct Call {
 };
 
 // The guest's side of both sockets, and its memory.
+// Both bases are interfaces; their destructors are out of line, which
+// misc-multiple-inheritance counts as an implementation.
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class FakeDriver : public VhostUserLink, public GuestMemory {
  public:
   FakeDriver() : buffer(kBufferBytes), second(kSecondBytes) {}

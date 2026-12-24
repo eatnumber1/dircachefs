@@ -16,9 +16,11 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,6 +41,7 @@
 #include "absl/time/time.h"
 #include "absl/types/span.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
@@ -1075,5 +1078,7 @@ int RunnerMain(const std::vector<std::string> &args) {
 }  // namespace dcfs
 
 int main(int argc, char **argv) {
-  return dcfs::RunnerMain(std::vector<std::string>(argv + 1, argv + argc));
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::span<char *> rest = args.subspan(1);
+  return dcfs::RunnerMain(std::vector<std::string>(rest.begin(), rest.end()));
 }

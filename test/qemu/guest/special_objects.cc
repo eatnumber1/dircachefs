@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -39,13 +40,14 @@ absl::Status MakeDeviceNode(const std::string &path) {
 }  // namespace
 
 const std::vector<Special> &Specials() {
-  static const std::vector<Special> kSpecials = {
-      {.name = "symlink", .make = MakeSymlink},
-      {.name = "fifo", .make = MakeFifo},
-      {.name = "socket", .make = MakeSocket},
-      {.name = "device node", .make = MakeDeviceNode},
-  };
-  return kSpecials;
+  static const absl::NoDestructor<std::vector<Special>> kSpecials(
+      std::vector<Special>{
+          {.name = "symlink", .make = MakeSymlink},
+          {.name = "fifo", .make = MakeFifo},
+          {.name = "socket", .make = MakeSocket},
+          {.name = "device node", .make = MakeDeviceNode},
+      });
+  return *kSpecials;
 }
 
 }  // namespace dcfs

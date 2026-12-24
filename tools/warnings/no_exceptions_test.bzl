@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Compile the fixture with its actual cc_library command and expect rejection.
 
+The fixture holds one finding and the diagnostic the compiler gives it is
+named: no_exceptions_test expects `throw` refused with exceptions disabled,
+and the same rule expects any other finding refused (.bazelrc's -Weverything
+is on: warnings_on_test in BUILD.bazel).
+
 Like bazel-skylib's lib/unittest.bzl, _action_retrieving_aspect_impl, an
 aspect retrieves target.actions. Unlike an analysis-only flag assertion,
 this executes the compiler, so a later -fexceptions cannot fool the check.
@@ -35,14 +40,14 @@ def _no_exceptions_test_impl(ctx):
             inputs = action.inputs,
             outputs = [diagnostic, status],
             env = action.env,
-            arguments = [diagnostic.path, status.path] + [
+            arguments = [diagnostic.path, status.path, ctx.attr.text] + [
                 "/dev/null" if arg in output_paths else arg
                 for arg in action.argv
             ],
-            command = """diagnostic=$1; status=$2; shift 2
+            command = """diagnostic=$1; status=$2; text=$3; shift 3
 "$@" > "$diagnostic" 2>&1
 compiler=$?
-grep -Fq "cannot use 'throw' with exceptions disabled" "$diagnostic"
+grep -Fq "$text" "$diagnostic"
 echo "compiler=$compiler diagnostic=$?" > "$status"
 """,
             mnemonic = "ExceptionsCompile",
@@ -64,23 +69,30 @@ echo "compiler=$compiler diagnostic=$?" > "$status"
 _target_probe = rule(
     implementation = _no_exceptions_test_impl,
     outputs = {"expected": "%{name}.expected"},
-    attrs = {"target_under_test": attr.label(
-        mandatory = True,
-        aspects = [_compile_aspect],
-    )},
+    attrs = {
+        "target_under_test": attr.label(
+            mandatory = True,
+            aspects = [_compile_aspect],
+        ),
+        "text": attr.string(mandatory = True),
+    },
 )
 
 _exec_probe = rule(
     implementation = _no_exceptions_test_impl,
     outputs = {"expected": "%{name}.expected"},
-    attrs = {"target_under_test": attr.label(
-        mandatory = True,
-        aspects = [_compile_aspect],
-        cfg = "exec",
-    )},
+    attrs = {
+        "target_under_test": attr.label(
+            mandatory = True,
+            aspects = [_compile_aspect],
+            cfg = "exec",
+        ),
+        "text": attr.string(mandatory = True),
+    },
 )
 
 def no_exceptions_test(name, target_under_test, exec_configuration = False,
+                       text = "cannot use 'throw' with exceptions disabled",
                        **kwargs):
     """Use skylib's diff_test runner rather than adding a shell test runner.
 
@@ -91,13 +103,14 @@ def no_exceptions_test(name, target_under_test, exec_configuration = False,
         name = name + "_probe",
         testonly = True,
         target_under_test = target_under_test,
+        text = text,
     )
     diff_test(
         name = name,
         file1 = name + "_probe.expected",
         file2 = name + "_probe",
         failure_message = (
-            "Expected compiler exit 1 and exceptions-disabled diagnostic."
+            "Expected compiler exit 1 and the diagnostic `%s`." % text
         ),
         **kwargs
     )

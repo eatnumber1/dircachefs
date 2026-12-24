@@ -68,9 +68,110 @@ build --experimental_disk_cache_gc_max_size=40G
 # path is included, so an external source (label `@@abseil-cpp+//...`, path
 # `external/...`) must be excluded by both, and everything else is ours. The
 # regexes cannot contain `@` (the filter ends at the first one): `\\x40` is it
-# (the rc file parser takes one backslash away). -Wno-sign-compare goes away
-# with phase 7.3's -Weverything.
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Werror,-Wimplicit-fallthrough,-Wno-sign-compare
+# (the rc file parser takes one backslash away). Our code builds with
+# -Weverything (phase 7.3), less the deny-list below: one flag a line, each
+# with its reason, and each named in SUPPRESSION_ENTRIES (tools/repo_shape.py).
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Weverything,-Werror
+# External headers are system headers (-isystem): -Weverything finds what
+# Abseil and the others leave in theirs, which is not ours to fix.
+build --features=external_include_paths
+#
+# The deny-list.
+# -Wc++98-compat: we write C++23: the warning says that C++23 is not C++98
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat
+# -Wc++98-compat-pedantic: as -Wc++98-compat
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat-pedantic
+# -Wc++98-compat-local-type-template-args: as -Wc++98-compat
+build --per_file_copt=\
+.*,-external/.*,-\\x40.*@-Wno-c++98-compat-local-type-template-args
+# -Wc++98-compat-bind-to-temporary-copy: as -Wc++98-compat
+build --per_file_copt=\
+.*,-external/.*,-\\x40.*@-Wno-c++98-compat-bind-to-temporary-copy
+# -Wc++98-compat-unnamed-type-template-args: as -Wc++98-compat
+build --per_file_copt=\
+.*,-external/.*,-\\x40.*@-Wno-c++98-compat-unnamed-type-template-args
+# -Wpre-c++14-compat: as -Wc++98-compat: C++23 is not C++14
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++14-compat
+# -Wpre-c++17-compat: as -Wc++98-compat: C++23 is not C++17
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++17-compat
+# -Wpre-c++20-compat: as -Wc++98-compat: C++23 is not C++20
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++20-compat
+# -Wpre-c++20-compat-pedantic: as -Wc++98-compat: C++23 is not C++20
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++20-compat-pedantic
+# -Wpre-c++23-compat: as -Wc++98-compat: C++26 features are not C++23
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++23-compat
+# -Wpadded: struct layouts are the kernel's and libfuse's wire layouts, or
+#   ones we chose; no rule of ours asks for padding to be explicit
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-padded
+# -Wnullability-extension: absl_nullable and absl_nonnull are the annotations
+#   docs/rules/style/pointer-nullability.md requires; clang calls them an
+#   extension
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-nullability-extension
+# -Wdisabled-macro-expansion: glibc defines RLIMIT_NOFILE, SOCK_STREAM,
+#   MS_BIND, IN_NONBLOCK, si_pid as macros of their own name, so every use
+#   warns and cannot be satisfied
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-disabled-macro-expansion
+# -Wnrvo: it names a copy that was not elided, never a bug, and satisfying it
+#   bent readable code (russ, 2026-12-24: "ok if it's to improve
+#   readability")
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-nrvo
+# -Wswitch-default: on an enum a default hides -Wswitch for a case someone
+#   adds; docs/rules/style/exhaustive-switches.md asks for one only on foreign
+#   enums
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-switch-default
+# -Wswitch-enum: it wants every enumerator even with a default, and
+#   absl::StatusCode carries a reserved enumerator Abseil says to cover with
+#   default
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-switch-enum
+# -Wcovered-switch-default: the exhaustive-switches rule asks for a default on
+#   a switch over an enum that is not ours (Linux, libc)
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-covered-switch-default
+# -Wc2y-extensions: __COUNTER__ inside the Abseil macros
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c2y-extensions
+#
+# Only in our C files (tools/*.c, test/qemu/*.c), and where the warning says
+# that this C is not C++: the unsafe-buffer-usage family is a C++ check
+# (std::span is the C++ remedy, docs/rules/style/span-of-factory.md), and
+# implicit-void-ptr-cast is C's void* conversion.
+build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-unsafe-buffer-usage
+build --per_file_copt=\
+.*\\.c$,-external/.*,-\\x40.*@-Wno-unsafe-buffer-usage-in-libc-call
+build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-implicit-void-ptr-cast
+build --per_file_copt=\
+.*\\.c$,-external/.*,-\\x40.*@-Wno-declaration-after-statement
+#
+# -Wcast-function-type-strict, in the files that hand SQLite its function
+# pointers (and the test that does the same): sqlite3_syscall_ptr is void(*)()
+# and the SQLite API takes no other type.
+build --per_file_copt=\
+dcfs/sqlite_files_at(_test)?\\.cc@-Wno-cast-function-type-strict
+# -Wreserved-identifier, where the names stand: the linker's __wrap_NAME and
+# __real_NAME fakes are in the test sources and dcfs/testonly/, and
+# __asan_default_options (a sanitizer's hook) in one C file. It stays on
+# elsewhere.
+build --per_file_copt=\
+.*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-reserved-identifier
+build --per_file_copt=dcfs/testonly/.*\\.cc@-Wno-reserved-identifier
+build --per_file_copt=\
+third_party/xfstests/no_leak_check\\.c@-Wno-reserved-identifier
+#
+# One carried file and one fixture, each by its path (.bazelrc is where the
+# suppression check finds them; a BUILD of tools/ is in its fixture trees):
+# tools/fhtest.c is carried unmodified (tools/carried_copies.txt), so its
+# author's style is not ours to fix; the approved_settings_fixture holds an
+# ABSL_FLAG, a global with a constructor, on purpose.
+build --per_file_copt=tools/fhtest\\.c@-w
+build --per_file_copt=tools/approved_settings_fixture\\.cc@-Wno-global-constructors
+#
+# Only in test sources and the mains of our programs: gtest's TEST() and
+# TEST_F() expand to a global constructor that registers the test, and
+# ABSL_FLAG to one that registers the flag; neither can be written without.
+# Elsewhere -Wglobal-constructors stays on (docs/rules/style).
+build --per_file_copt=\
+.*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-global-constructors
+build --per_file_copt=\
+.*_main\\.cc,-external/.*,-\\x40.*@-Wno-global-constructors
+
 # The linker has no such scope: --linkopt reaches every link in the graph,
 # which are ours and the pjdfstest binaries (third-party code built by our
 # overlay), and all of them link without a warning. tools/warnings/ and

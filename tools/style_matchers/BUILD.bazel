@@ -36,6 +36,38 @@ genrule(
     visibility = ["//tools:__pkg__"],
 )
 
+# The known-bad fixtures hold what the style matchers find, which -Weverything
+# also finds and, an error in this tree (.bazelrc), would refuse to compile.
+# Each flag below is off for the fixtures of this package only.
+FIXTURE_COPTS = [
+    # a fixture is a function or a global nothing declares.
+    "-Wno-missing-prototypes",
+    # a fixture is a global nothing declares.
+    "-Wno-missing-variable-declarations",
+    # a fixture holds a global with a constructor.
+    "-Wno-global-constructors",
+    # a fixture holds a global with a destructor.
+    "-Wno-exit-time-destructors",
+    # a fixture holds a function that ignores its parameter.
+    "-Wno-unused-parameter",
+    # a fixture defines a macro it does not use.
+    "-Wno-unused-macros",
+    # a fixture holds a function that never returns, undeclared.
+    "-Wno-missing-noreturn",
+    # a fixture converts a size to a signed type.
+    "-Wno-sign-conversion",
+    # a fixture builds a span from a pointer and a count.
+    "-Wno-unsafe-buffer-usage-in-container",
+    # a fixture calls a template that it only declares.
+    "-Wno-undefined-func-template",
+    # a fixture prints with printf and its kin.
+    "-Wno-unsafe-buffer-usage-in-libc-call",
+    # a fixture declares libc's _Exit and the linker's __real_open.
+    "-Wno-reserved-identifier",
+    # a fixture defines _FORTIFY_SOURCE.
+    "-Wno-reserved-macro-identifier",
+]
+
 # The fixtures' sources, for //tools:style_matchers_test.
 filegroup(
     name = "fixture_sources",
@@ -51,6 +83,7 @@ filegroup(
 cc_library(
     name = "matcher_fixtures",
     testonly = 1,
+    copts = FIXTURE_COPTS,
     srcs = glob(
         [
             "*_bad.cc",
@@ -99,6 +132,8 @@ cc_library(
 cc_binary(
     name = "matcher_fixture_programs",
     testonly = 1,
+    # ABSL_FLAG is a global with a constructor.
+    copts = ["-Wno-global-constructors"],
     srcs = ["flags_outside_main_good.cc"],
     deps = ["@absl//absl/flags:flag"],
 )
@@ -117,6 +152,12 @@ cc_binary(
 cc_binary(
     name = "matcher_fixture_header_main",
     testonly = 1,
+    copts = [
+        # ABSL_FLAG is a global with a constructor.
+        "-Wno-global-constructors",
+        # The main is defined and declared nowhere.
+        "-Wno-missing-prototypes",
+    ],
     srcs = [
         "flags_outside_main_paths/dcfs/header_main.cc",
         "testonly/flags_outside_main_entry.h",
@@ -131,7 +172,7 @@ cc_binary(
 cc_library(
     name = "tidy_fixtures",
     testonly = 1,
-    copts = ["-Wno-misleading-indentation"],
+    copts = FIXTURE_COPTS + ["-Wno-misleading-indentation"],
     srcs = [
         "tidy_bad.cc",
         "tidy_good.cc",

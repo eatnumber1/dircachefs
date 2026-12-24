@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/strings/ascii.h"
@@ -35,33 +36,35 @@ using Lists = absl::btree_map<std::string, absl::btree_set<std::string>>;
 
 // Left out on purpose: no program of ours needs them.
 const absl::btree_set<std::string> &NotNeeded() {
-  static const absl::btree_set<std::string> kNotNeeded = {
-      // python3 (xfsprogs' xfs_scrub_all, fio's helper scripts) and what only
-      // it and its libraries pull in.
-      "python3", "python3-minimal", "python3.13", "python3.13-minimal",
-      "python3-dbus", "libpython3-stdlib", "libpython3.13-minimal",
-      "libpython3.13-stdlib", "libdbus-1-3", "libexpat1", "libffi8",
-      "libdb5.3t64", "libbz2-1.0", "libsqlite3-0", "libreadline8t64",
-      "readline-common", "libncursesw6", "libssl3t64",
-      "openssl-provider-legacy", "libglib2.0-0t64", "libatomic1", "tzdata",
-      "media-types", "netbase",
-      // systemd (uuid-runtime's first alternative) and what only it needs.
-      // libsystemd0 is in the lists of the programs that link it and not in
-      // the guest's, which has none that does.
-      "systemd", "libsystemd-shared", "libapparmor1", "libseccomp2",
-      "libsystemd0",
-      // Package management: nothing here installs a package.
-      "dpkg", "debconf", "tar", "libacl1", "libmount1",
-      // dash's postinst (update-shells); nothing here installs a package.
-      "debianutils"};
-  return kNotNeeded;
+  static const absl::NoDestructor<absl::btree_set<std::string>> kNotNeeded(
+      absl::btree_set<std::string>{
+          // python3 (xfsprogs' xfs_scrub_all, fio's helper scripts) and what
+          // only it and its libraries pull in.
+          "python3", "python3-minimal", "python3.13", "python3.13-minimal",
+          "python3-dbus", "libpython3-stdlib", "libpython3.13-minimal",
+          "libpython3.13-stdlib", "libdbus-1-3", "libexpat1", "libffi8",
+          "libdb5.3t64", "libbz2-1.0", "libsqlite3-0", "libreadline8t64",
+          "readline-common", "libncursesw6", "libssl3t64",
+          "openssl-provider-legacy", "libglib2.0-0t64", "libatomic1", "tzdata",
+          "media-types", "netbase",
+          // systemd (uuid-runtime's first alternative) and what only it needs.
+          // libsystemd0 is in the lists of the programs that link it and not in
+          // the guest's, which has none that does.
+          "systemd", "libsystemd-shared", "libapparmor1", "libseccomp2",
+          "libsystemd0",
+          // Package management: nothing here installs a package.
+          "dpkg", "debconf", "tar", "libacl1", "libmount1",
+          // dash's postinst (update-shells); nothing here installs a package.
+          "debianutils"});
+  return *kNotNeeded;
 }
 
 // Left out of one set only, so that another set gaining one of them as a
 // dependency still fails here.
 const absl::btree_set<std::string> &NotNeededIn(const std::string &set) {
-  static const absl::btree_map<std::string, absl::btree_set<std::string>>
-      kNotNeededIn = {
+  static const absl::NoDestructor<
+      absl::btree_map<std::string, absl::btree_set<std::string>>>
+      kNotNeededIn(absl::btree_map<std::string, absl::btree_set<std::string>>{
           // acct's init script (/etc/init.d/acct) sources them; nothing here
           // runs an init script, and accton is run by name.
           {"trixie_xfstests", {"lsb-base", "sysvinit-utils"}},
@@ -71,10 +74,10 @@ const absl::btree_set<std::string> &NotNeededIn(const std::string &set) {
           {"trixie_xfstests_build",
            {"libattr1", "libc6-dev", "libgdbm6t64", "libgdbm-compat4t64",
             "gcc-14-base", "libc-dev-bin", "libc6", "libcrypt-dev", "libcrypt1",
-            "libgcc-s1", "linux-libc-dev", "rpcsvc-proto", "libuuid1"}}};
-  static const absl::btree_set<std::string> kNone;
-  auto found = kNotNeededIn.find(set);
-  return found == kNotNeededIn.end() ? kNone : found->second;
+            "libgcc-s1", "linux-libc-dev", "rpcsvc-proto", "libuuid1"}}});
+  static const absl::NoDestructor<absl::btree_set<std::string>> kNone;
+  auto found = kNotNeededIn->find(set);
+  return found == kNotNeededIn->end() ? *kNone : found->second;
 }
 
 // The quoted names in `text` between the first `open` after `from` and the
@@ -185,7 +188,9 @@ TEST_F(TrixieListsTest, TheListsOfMODULEAndOfTheBzlAreTheSame) {
        {"trixie_host", "trixie_guest", "trixie_python", "trixie_xfstests",
         "trixie_xfstests_build"}) {
     std::string constant = name;
-    for (char &c : constant) c = absl::ascii_toupper(c);
+    for (char &c : constant) {
+      c = absl::ascii_toupper(static_cast<unsigned char>(c));
+    }
     in_bzl[name] = QuotedNames(bzl_, bzl_.find(constant + " = ["));
   }
   EXPECT_EQ(in_module, in_bzl);
@@ -236,7 +241,10 @@ TEST_F(TrixieListsTest, EveryToolOfTheKernelBuildHasAWrapper) {
   for (std::string_view part : absl::StrSplit(
            linux_bzl.substr(used, linux_bzl.find(']', used) - used), '"')) {
     // Every second piece of a split at the quotes is a quoted name.
-    if (!part.empty() && absl::ascii_isalnum(part[0])) needed.emplace(part);
+    if (!part.empty() &&
+        absl::ascii_isalnum(static_cast<unsigned char>(part[0]))) {
+      needed.emplace(part);
+    }
   }
   needed.erase("clang");  // the pinned LLVM's
   std::vector<std::string> missing;

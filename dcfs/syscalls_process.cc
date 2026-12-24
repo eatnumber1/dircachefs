@@ -205,6 +205,9 @@ absl::Status sched_setscheduler(pid_t pid, int policy, int priority) {
 
 void _exit(int status) { ::_exit(status); }
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wreserved-identifier"
 void _Exit(int status) { ::_Exit(status); }
+#pragma clang diagnostic pop
 
 }  // namespace dcfs::syscalls

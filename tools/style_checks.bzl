@@ -52,7 +52,12 @@ def compile_flags(ctx, target, cc_toolchain, feature_configuration):
         feature_configuration = feature_configuration,
         cc_toolchain = cc_toolchain,
         user_compile_flags = user_flags,
-        include_directories = cc_ctx.includes,
+        # An external repository's headers are -isystem in the build
+        # (.bazelrc's external_include_paths feature); here they are -I, as
+        # they always were: the matchers read a macro of Abseil's as ours.
+        include_directories = depset(
+            transitive = [cc_ctx.includes, cc_ctx.external_includes],
+        ),
         quote_include_directories = cc_ctx.quote_includes,
         system_include_directories = cc_ctx.system_includes,
         framework_include_directories = cc_ctx.framework_includes,

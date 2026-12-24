@@ -9,10 +9,16 @@
 // the answer costs nothing. The C++-over-shell rule: a new tool is a
 // C++ binary, not a program written and compiled in the genrule.
 
-#include <cstring>
+#include <cstddef>
+#include <span>
+#include <string_view>
+
+#include "dcfs/span_of.h"
 
 int main(int argc, char **argv) {
-  if (argc > 1 && std::strcmp(argv[1], "--atleast-pkgconfig-version") == 0) {
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  if (args.size() > 1 &&
+      std::string_view(args[1]) == "--atleast-pkgconfig-version") {
     return 0;
   }
   return 1;

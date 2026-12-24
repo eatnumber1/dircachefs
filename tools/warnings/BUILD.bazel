@@ -22,6 +22,24 @@ cc_library(
     tags = ["manual"],
 )
 
+# One finding of -Weverything (a function with no prototype): the compiler
+# must refuse it, which is how the check knows the flags of .bazelrc are on.
+# Manual: compiled only by warnings_on_test.
+cc_library(
+    name = "finding_fixture",
+    testonly = True,
+    srcs = ["testonly/finding.cc"],
+    tags = ["manual"],
+)
+
+no_exceptions_test(
+    name = "warnings_on_test",
+    size = "small",
+    timeout = "short",
+    target_under_test = ":finding_fixture",
+    text = "no previous prototype for function 'Finding'",
+)
+
 # A header that does not compile alone, and a source that includes it first and
 # does not compile either (the target has one only because the style lint parses
 # the headers of a target that has a source file, tools/style_checks.bzl).
@@ -105,8 +123,8 @@ filegroup(
         absent = [
             "-Werror",
             "-Wno-error",
-            "-Wimplicit-fallthrough",
-            "-Wno-sign-compare",
+            "-Weverything",
+            "-Wno-c++98-compat",
         ],
         mnemonic = "CppCompile",
         target_under_test = target,

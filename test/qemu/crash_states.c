@@ -592,7 +592,7 @@ static uint64_t mix64(uint64_t z) {
  * zeros. */
 static uint64_t block_hash(const unsigned char *buf, size_t len,
                            uint64_t index) {
-  static const unsigned char zeros[HASH_BLOCK];
+  static const unsigned char zeros[HASH_BLOCK] = {0};
   uint64_t h = 1469598103934665603ULL;
 
   if (memcmp(buf, zeros, len) == 0) return 0;
@@ -743,10 +743,14 @@ static int image_compare(const struct lw_log *log, uint64_t from, uint64_t to,
   int differs = 0, err = 0, shown = 0;
   uint64_t bad_blocks = 0;
 
-  if (device_hashes(fd, &hashes, &nblocks) != 0)
-    return (fail_msg("hashing the device failed"), -1);
-  if (nblocks != img->nblocks)
-    return (fail_msg("the image and the device are not the same size"), -1);
+  if (device_hashes(fd, &hashes, &nblocks) != 0) {
+    fail_msg("hashing the device failed");
+    return -1;
+  }
+  if (nblocks != img->nblocks) {
+    fail_msg("the image and the device are not the same size");
+    return -1;
+  }
   for (uint64_t b = 0; b < nblocks; b++) {
     uint64_t first_sector, last_sector;
     int covered = 0;
@@ -785,7 +789,10 @@ static int image_compare(const struct lw_log *log, uint64_t from, uint64_t to,
   free(hashes);
   if (epoch_runs(log, from, to, &runs, &n) != 0) return -1;
   disk = malloc(log->sectorsize);
-  if (disk == NULL) return (fail_msg("allocating a sector failed"), -1);
+  if (disk == NULL) {
+    fail_msg("allocating a sector failed");
+    return -1;
+  }
   for (size_t i = 0; i < n; i++) {
     uint64_t bad_from = 0;
     int in_bad = 0;
@@ -796,8 +803,10 @@ static int image_compare(const struct lw_log *log, uint64_t from, uint64_t to,
 
       if (k < runs[i].count) {
         if (pread_full(fd, disk, log->sectorsize, sector * log->sectorsize) !=
-            0)
-          return (fail_errno("read", "the device"), -1);
+            0) {
+          fail_errno("read", "the device");
+          return -1;
+        }
         bad = memcmp(disk, img->data + at + k * log->sectorsize,
                      log->sectorsize) != 0;
       }
@@ -816,8 +825,10 @@ static int image_compare(const struct lw_log *log, uint64_t from, uint64_t to,
                (unsigned long long)bad_from, (unsigned long long)sector,
                (unsigned long long)(sector - bad_from));
         if (theirs == NULL || pread_full(fd, theirs, log->sectorsize,
-                                         bad_from * log->sectorsize) != 0)
-          return (fail_msg("reading the first differing sector failed"), -1);
+                                         bad_from * log->sectorsize) != 0) {
+          fail_msg("reading the first differing sector failed");
+          return -1;
+        }
         printf(
             "  first sector %llu: image (log-apply) %02x%02x%02x%02x.., "
             "device (replay-log) %02x%02x%02x%02x..\n",
@@ -865,7 +876,10 @@ static int image_compare(const struct lw_log *log, uint64_t from, uint64_t to,
   }
   free(disk);
   free(runs);
-  if (err) return (fail_msg("reading an entry's data failed"), -1);
+  if (err) {
+    fail_msg("reading an entry's data failed");
+    return -1;
+  }
   return differs;
 }
 
@@ -965,9 +979,11 @@ static int run_program(char *const argv[], int quiet) {
  * the epoch's end for the next epoch.
  */
 static int cmd_log_cross_check(char **a) {
-  const char *path = a[0], *replay = a[1], *cow = a[2];
-  const char *dmsetup = a[5], *replay_log = a[6], *mapper = a[7];
-  const char *name = a[8];
+  char *path = a[0], *replay = a[1];
+  const char *cow = a[2];
+  char *dmsetup = a[5], *replay_log = a[6];
+  const char *mapper = a[7];
+  char *name = a[8];
   struct lw_log log;
   struct image img;
   struct apply_item *items;
@@ -994,9 +1010,8 @@ static int cmd_log_cross_check(char **a) {
     items[i - from].to = log.entries[i].nr_sectors;
   }
   {
-    char *create[] = {
-        (char *)dmsetup, "create", "--noudevsync", (char *)name, "--table",
-        table,           NULL};
+    char *create[] = {dmsetup, "create", "--noudevsync", name, "--table",
+                      table,   NULL};
 
     created = run_program(create, 0) == 0;
     if (!created) failed = fail_msg("dmsetup create of the snapshot failed");
@@ -1023,8 +1038,7 @@ static int cmd_log_cross_check(char **a) {
       }
     }
     {
-      char *remove[] = {(char *)dmsetup, "remove", "--noudevsync", (char *)name,
-                        NULL};
+      char *remove[] = {dmsetup, "remove", "--noudevsync", name, NULL};
 
       if (run_program(remove, 0) != 0)
         failed = fail_msg("dmsetup remove of the snapshot failed");
@@ -1032,17 +1046,9 @@ static int cmd_log_cross_check(char **a) {
   }
   free(items);
   if (to > from) {
-    char *replay_log_argv[] = {(char *)replay_log,
-                               "--log",
-                               (char *)path,
-                               "--replay",
-                               (char *)replay,
-                               "--no-discard",
-                               "--start-entry",
-                               start,
-                               "--limit",
-                               limit,
-                               NULL};
+    char *replay_log_argv[] = {
+        replay_log,      "--log", path,      "--replay", replay, "--no-discard",
+        "--start-entry", start,   "--limit", limit,      NULL};
 
     snprintf(start, sizeof(start), "%llu", (unsigned long long)from);
     snprintf(limit, sizeof(limit), "%llu", (unsigned long long)(to - from));
@@ -1061,7 +1067,7 @@ static int cmd_log_cross_check(char **a) {
 static int cmd_copy_sparse(const char *src, const char *dst) {
   enum { kBlock = 64 * 1024 };
   static unsigned char buf[kBlock];
-  static const unsigned char zeros[kBlock];
+  static const unsigned char zeros[kBlock] = {0};
   uint64_t size, off;
   int in, out;
 

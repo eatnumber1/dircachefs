@@ -61,6 +61,11 @@ struct ListedKinds {
 class WholeTreeVisitor : public clang::ConstDynamicRecursiveASTVisitor {
  public:
   WholeTreeVisitor() { ShouldVisitImplicitCode = true; }
+  ~WholeTreeVisitor() override;
+  WholeTreeVisitor(const WholeTreeVisitor &) = delete;
+  WholeTreeVisitor &operator=(const WholeTreeVisitor &) = delete;
+  WholeTreeVisitor(WholeTreeVisitor &&) = delete;
+  WholeTreeVisitor &operator=(WholeTreeVisitor &&) = delete;
 };
 
 // The tables of kinds.cc.

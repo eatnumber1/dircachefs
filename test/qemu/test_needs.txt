@@ -869,16 +869,16 @@
 //test/qemu:setid_diff_test_btrfs_truncate | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_write | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_zero | module_btrfs | the modules bundle has btrfs
-//test/qemu:setid_diff_test_ext4_chown | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
-//test/qemu:setid_diff_test_ext4_copy_file_range | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
-//test/qemu:setid_diff_test_ext4_fallocate | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
-//test/qemu:setid_diff_test_ext4_otrunc | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
-//test/qemu:setid_diff_test_ext4_punch | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
-//test/qemu:setid_diff_test_ext4_setacl | ext4_acl | guest/setid_diff.cc:465 sets system.posix_acl_access on an ext4 file
-//test/qemu:setid_diff_test_ext4_setacl | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
-//test/qemu:setid_diff_test_ext4_truncate | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
-//test/qemu:setid_diff_test_ext4_write | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
-//test/qemu:setid_diff_test_ext4_zero | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_chown | ext4_security | guest/setid_diff_guest.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_copy_file_range | ext4_security | guest/setid_diff_guest.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_fallocate | ext4_security | guest/setid_diff_guest.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_otrunc | ext4_security | guest/setid_diff_guest.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_punch | ext4_security | guest/setid_diff_guest.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_setacl | ext4_acl | guest/setid_diff_guest.cc:465 sets system.posix_acl_access on an ext4 file
+//test/qemu:setid_diff_test_ext4_setacl | ext4_security | guest/setid_diff_guest.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_truncate | ext4_security | guest/setid_diff_guest.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_write | ext4_security | guest/setid_diff_guest.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_zero | ext4_security | guest/setid_diff_guest.cc:484 sets security.capability on an ext4 file
 //test/qemu:setid_diff_test_xfs_chown | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_copy_file_range | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_fallocate | module_xfs | the modules bundle has xfs

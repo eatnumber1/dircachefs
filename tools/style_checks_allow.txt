@@ -1191,8 +1191,8 @@ test/qemu/guest/removed_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/rename_diff_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/rename_observer_test.cc|RunScenario|status_uninitialized|3
 test/qemu/guest/rename_observer_test.cc|Probe|status_without_builder|3
-test/qemu/guest/setid_diff.cc|<file scope>|pointer_without_nullability|1
-test/qemu/guest/setid_diff.cc|Judge|pointer_without_nullability|1
+test/qemu/guest/setid_diff_guest.cc|<file scope>|pointer_without_nullability|1
+test/qemu/guest/setid_diff_guest.cc|Judge|pointer_without_nullability|1
 test/qemu/guest/shutdown_through_dcfs_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/sibylfs_report.cc|SibylfsExitStatus|status_dropped|1
 test/qemu/guest/sibylfs_report.cc|ParseVerdicts|status_without_builder|1
@@ -1495,10 +1495,8 @@ third_party/debian/closure_check.cc|ElfPrograms|char_pointer_string|1
 third_party/debian/closure_check.cc|ElfPrograms|iterator_pair_algorithm|1
 third_party/debian/closure_check.cc|List|const_local_value|1
 third_party/debian/closure_check.cc|SharedObjects|iterator_pair_algorithm|1
-third_party/debian/debian_exec.cc|Environment|char_pointer_string|1
 third_party/debian/debian_exec.cc|IsDropped|iterator_pair_algorithm|1
 third_party/debian/debian_exec.cc|Pointers|char_pointer_string|2
-third_party/debian/debian_exec.cc|WrapperPath|char_pointer_string|1
 third_party/debian/debian_exec.cc|main|char_pointer_string|2
 third_party/debian/debian_exec.cc|main|pointer_without_nullability|1
 third_party/debian/host_tools_test.cc|ModulePaths|iterator_pair_algorithm|1
@@ -1513,7 +1511,7 @@ third_party/linux/need_fragment_main.cc|main|pointer_without_nullability|1
 third_party/linux/need_fragment_main.cc|Run|status_without_builder|1
 third_party/linux/need_fragment_test.cc|ReadPath|status_dropped|1
 third_party/linux/qemu_boot_init.cc|main|status_dropped|1
-third_party/linux/qemu_boot_init.cc|main|program_output|6
+third_party/linux/qemu_boot_init.cc|main|program_output|3
 third_party/linux/qemu_boot_init.cc|<file scope>|function_pointer|2
 third_party/linux/qemu_boot_init.cc|CheckDmTarget|status_without_builder|1
 third_party/linux/qemu_boot_init.cc|CheckFilesystem|status_without_builder|1
@@ -2425,7 +2423,7 @@ third_party/debian/tree_links.cc|Rewrite|raw_syscall|6
 third_party/debian/tree_links.cc|TypeOf|raw_syscall|6
 third_party/debian/tree_links.h|<file scope>|raw_syscall|1
 third_party/debian/tree_links_main.cc|main|raw_syscall|1
-third_party/debian/tree_links_main.cc|main|program_output|2
+third_party/debian/tree_links_main.cc|main|program_output|1
 third_party/debian/tree_links_test.cc|<file scope>|raw_syscall|1
 third_party/debian/tree_links_test.cc|Directory|raw_syscall|1
 third_party/debian/tree_links_test.cc|Exists|raw_syscall|2

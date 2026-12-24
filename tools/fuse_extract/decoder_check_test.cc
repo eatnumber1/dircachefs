@@ -137,6 +137,7 @@
 #include "absl/time/time.h"
 #include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_wire.h"
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
@@ -201,7 +202,7 @@ struct DerivedRow {
   Shape in;
   size_t out_bytes = 0;  // of all the reply's structs; 0 for `-`
   // The reply's payload: the most it may hold is a field of the request.
-  std::optional<RowItem> out_payload;
+  std::optional<RowItem> out_payload = std::nullopt;
   bool out_exact = false;   // the payload must be as long as it may be
   bool out_short = false;   // the reply's struct may be cut short
   bool out_unsaid = false;  // the row does not say the reply's size
@@ -490,7 +491,7 @@ absl::StatusOr<DecodedRequest> Decode(uint32_t opcode, std::string_view args,
   header.opcode = opcode;
   header.unique = kUnique;
   storage.assign(sizeof(header) + args.size(), '\0');
-  std::memcpy(storage.data(), &header, sizeof(header));
+  Store(std::span<char>(storage), header);
   std::ranges::copy(args, storage.begin() + sizeof(header));
   return DecodeDeviceMessage(storage, opcode == FUSE_INIT
                                           ? SessionState::kAwaitingInit
@@ -628,14 +629,15 @@ class Mismatches {
 // (the 8 bytes of a fuse_setxattr_in).
 template <typename T>
 T Load(std::string_view args, const Part &part) {
-  T value = {};
-  std::memcpy(&value, args.data() + part.offset,
-              std::min(sizeof(value), part.size));
-  return value;
+  std::array<char, sizeof(T)> raw = {};
+  std::ranges::copy(args.substr(part.offset, std::min(sizeof(T), part.size)),
+                    raw.begin());
+  return std::bit_cast<T>(raw);
 }
 
 bool ViewIs(std::string_view view, std::string_view args, const Part &part) {
-  return view.data() == args.data() + part.offset && view.size() == part.size;
+  return view.data() == args.substr(part.offset).data() &&
+         view.size() == part.size;
 }
 
 // A check of one op: the decoded `body` against `args`, where `layout` says
@@ -1114,8 +1116,8 @@ std::vector<uint64_t> RoomValues() {
 struct Expectation {
   size_t uapi_struct_size;
   Check check;
-  std::vector<ValueCase> values;
-  std::optional<size_t> flag_word;
+  std::vector<ValueCase> values = {};
+  std::optional<size_t> flag_word = std::nullopt;
 };
 
 Expectation FsyncExpectation(Check check) {
@@ -1416,10 +1418,12 @@ const std::vector<LeftOut> &LeftOutFields() {
 std::vector<uint8_t> InMemory(uint64_t value, size_t width) {
   std::vector<uint8_t> bytes(width);
   if (width == sizeof(uint32_t)) {
-    auto narrow = static_cast<uint32_t>(value);
-    std::memcpy(bytes.data(), &narrow, width);
+    auto narrow = std::bit_cast<std::array<uint8_t, sizeof(uint32_t)>>(
+        static_cast<uint32_t>(value));
+    std::ranges::copy(narrow, bytes.begin());
   } else {
-    std::memcpy(bytes.data(), &value, width);
+    std::ranges::copy(std::bit_cast<std::array<uint8_t, sizeof(value)>>(value),
+                      bytes.begin());
   }
   return bytes;
 }
@@ -1530,7 +1534,7 @@ void AddCountedMessages(size_t fixed, size_t count_at,
   }
   auto counted = [&](uint8_t start, uint32_t count, std::string_view rest) {
     std::string message = Distinct(start, fixed);
-    std::memcpy(message.data() + count_at, &count, sizeof(count));
+    Store(std::span<char>(message).subspan(count_at), count);
     messages.push_back(absl::StrCat(message, rest));
   };
   for (uint32_t count : counts) {
@@ -1552,10 +1556,10 @@ void AddCountedMessages(size_t fixed, size_t count_at,
 std::string WithValue(size_t fixed, const ValueCase &field, uint64_t value) {
   std::string bytes = Distinct(kStarts[0], fixed);
   if (field.width == sizeof(uint32_t)) {
-    auto narrow = static_cast<uint32_t>(value);
-    std::memcpy(bytes.data() + field.offset, &narrow, sizeof(narrow));
+    Store(std::span<char>(bytes).subspan(field.offset),
+          static_cast<uint32_t>(value));
   } else {
-    std::memcpy(bytes.data() + field.offset, &value, sizeof(value));
+    Store(std::span<char>(bytes).subspan(field.offset), value);
   }
   return bytes;
 }
@@ -1573,7 +1577,7 @@ void AddValueMessages(size_t fixed, const std::vector<ValueCase> &cases,
     if (payload != nullptr) {
       data = kData;
       auto count = static_cast<uint32_t>(data.size());
-      std::memcpy(bytes.data() + payload->count_at, &count, sizeof(count));
+      Store(std::span<char>(bytes).subspan(payload->count_at), count);
     }
     messages.push_back(absl::StrCat(bytes, names, data));
   };
@@ -1912,8 +1916,8 @@ OpOutcome CompareOp(const std::string &name, uint32_t opcode,
     ++outcome.cases;
     outcome.accepted += verdict.accepted ? 1 : 0;
     if (verdict.accepted && expectation.flag_word.has_value()) {
-      uint32_t word = 0;
-      std::memcpy(&word, args.data() + *expectation.flag_word, sizeof(word));
+      auto word = Load<uint32_t>(
+          args, {.offset = *expectation.flag_word, .size = sizeof(uint32_t)});
       seen_set |= word;
       seen_clear |= ~word;
     }
@@ -2003,8 +2007,10 @@ TEST(DecoderCheckTest, AShapeOfAFlagDcfsDoesNotGrantIsRefused) {
       if (!PlaceInRow(row.in, args).has_value()) {
         continue;
       }
-      std::memset(args.data() + offsetof(fuse_setxattr_in, padding), 0,
-                  sizeof(fuse_setxattr_in::padding));
+      std::ranges::fill(
+          std::span<char>(args).subspan(offsetof(fuse_setxattr_in, padding),
+                                        sizeof(fuse_setxattr_in::padding)),
+          '\0');
       ++cases;
       if (Accepts(op.value, args) && failures++ < kMaxReported) {
         ADD_FAILURE() << "accepted, " << args.size() << " bytes: " << Hex(args);

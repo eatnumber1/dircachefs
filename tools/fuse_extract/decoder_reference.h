@@ -60,8 +60,10 @@ absl::StatusOr<RowShape> ParseRowShape(std::string_view in);
 absl::StatusOr<RowShape> ParseReplyShape(std::string_view out,
                                          const RowShape &request);
 
-// What `args`, which hold the first struct whole, say `payload` is counted by.
-size_t PayloadSize(const RowItem &payload, std::string_view args);
+// What `args`, which hold the first struct whole, say `payload` is counted by;
+// nothing when `args` end before the count.
+std::optional<size_t> PayloadSize(const RowItem &payload,
+                                  std::string_view args);
 
 // Where one part of a message lies: a struct's bytes, a string's bytes
 // without its NUL, or a payload's.

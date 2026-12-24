@@ -17,8 +17,6 @@
 
 namespace {
 
-constexpr std::size_t kReadSize = 4096;
-
 // The text of errno `error` (strerror(3) is not thread-safe).
 std::string ErrorText(int error) {
   return std::generic_category().message(error);
@@ -32,11 +30,8 @@ void Dump(const std::string &path) {
   if (file == nullptr) {
     std::perror(path.c_str());
   } else {
-    char buffer[kReadSize];
-    std::size_t count = std::fread(buffer, 1, sizeof buffer, file);
-    while (count > 0) {
-      (void)std::fwrite(buffer, 1, count, stdout);
-      count = std::fread(buffer, 1, sizeof buffer, file);
+    for (int byte = std::fgetc(file); byte != EOF; byte = std::fgetc(file)) {
+      (void)std::fputc(byte, stdout);
     }
     (void)std::fclose(file);
   }

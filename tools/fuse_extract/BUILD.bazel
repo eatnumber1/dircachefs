@@ -389,6 +389,7 @@ cc_binary(
         ":survey_lib",
         ":table_lib",
         "//dcfs/testonly:files",
+        "//dcfs:span_of",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/container:btree",
@@ -472,6 +473,7 @@ cc_binary(
     deps = [
         ":table_lib",
         "//dcfs/testonly:files",
+        "//dcfs:span_of",
         "//tools:environment",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -554,6 +556,7 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         "//dcfs:linux_uapi_fuse",
+        "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -599,6 +602,7 @@ cc_test(
         "//dcfs:fuse_wire",
         "//dcfs:linux_uapi_fuse",
         "//dcfs/testonly:files",
+        "//dcfs:span_of",
         "//tools:test_environment",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",

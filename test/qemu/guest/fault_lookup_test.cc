@@ -14,10 +14,12 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
@@ -79,8 +81,11 @@ constexpr int kXfsInodesPerChunk = 64;
 // cmd_mount_long_commit, has the bounds), ext4 also mounts without its
 // background reads of block bitmaps; xfs has no such option.
 constexpr std::string_view MountOptions() {
-  if (kFstype == "xfs") return {};
-  if (kFstype == "ext4") return "commit=2147483,no_prefetch_block_bitmaps";
+  constexpr std::array<std::pair<std::string_view, std::string_view>, 2> kOf = {
+      {{"xfs", ""}, {"ext4", "commit=2147483,no_prefetch_block_bitmaps"}}};
+  for (const auto &[fstype, options] : kOf) {
+    if (fstype == kFstype) return options;
+  }
   return "commit=2147483";
 }
 

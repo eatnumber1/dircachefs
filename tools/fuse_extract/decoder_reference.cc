@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/span_of.h"
 
 namespace dcfs {
 namespace {
@@ -140,7 +142,11 @@ std::optional<RowPart> PlaceItem(const RowItem &item, std::string_view args,
   size_t size = item.size;
   if (item.kind == RowItemKind::kPayload) {
     // It comes after the struct that counts it, which is there.
-    size = PayloadSize(item, args);
+    std::optional<size_t> counted = PayloadSize(item, args);
+    if (!counted.has_value()) {
+      return std::nullopt;
+    }
+    size = *counted;
   } else if (item.kind == RowItemKind::kExtension) {
     size = std::max<size_t>(left, 1);
   }
@@ -169,10 +175,13 @@ absl::StatusOr<RowShape> ParseReplyShape(std::string_view out,
                     request.items.empty() ? RowItem{} : request.items.front());
 }
 
-size_t PayloadSize(const RowItem &payload, std::string_view args) {
-  uint32_t count = 0;
-  std::memcpy(&count, args.data() + payload.count_at, sizeof(count));
-  return count;
+std::optional<size_t> PayloadSize(const RowItem &payload,
+                                  std::string_view args) {
+  if (payload.count_at > args.size() ||
+      args.size() - payload.count_at < sizeof(uint32_t)) {
+    return std::nullopt;
+  }
+  return Load<uint32_t>(std::span<const char>(args).subspan(payload.count_at));
 }
 
 std::optional<RowLayout> PlaceInRow(const RowShape &shape,

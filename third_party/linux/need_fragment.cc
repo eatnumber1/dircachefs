@@ -32,7 +32,8 @@ bool IsOptionName(std::string_view name) {
     return false;
   }
   return std::ranges::all_of(name.substr(kPrefix.size()), [](char c) {
-    return absl::ascii_isupper(c) || absl::ascii_isdigit(c) || c == '_';
+    auto byte = static_cast<unsigned char>(c);
+    return absl::ascii_isupper(byte) || absl::ascii_isdigit(byte) || c == '_';
   });
 }
 

@@ -437,7 +437,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":tree_links_lib",
+        "//dcfs:span_of",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -447,6 +449,8 @@ cc_binary(
     srcs = ["debian_exec.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        "//dcfs:span_of",
+        "//test/qemu:null_terminated_span",
         "@absl//absl/strings",
     ],
 )
@@ -760,6 +764,7 @@ cc_test(
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
         "//tools:script_test",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest_main",

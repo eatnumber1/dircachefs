@@ -338,7 +338,7 @@ inline absl::Status AddRpcUser() {
 class Serving {
  public:
   Serving() = default;
-  virtual ~Serving() = 0;
+  virtual ~Serving();
   Serving(const Serving &) = delete;
   Serving &operator=(const Serving &) = delete;
   Serving(Serving &&) = delete;

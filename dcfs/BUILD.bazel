@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//formal:trace.bzl", "tla_trace_test")
+load("//third_party/linux_uapi:system_header.bzl", "system_header")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//tools:shipped_sources.bzl", "shipped_sources")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -1019,10 +1020,10 @@ cc_library(
 # (//third_party/linux_uapi): `#include <linux/fuse.h>` in a target that
 # depends on this finds it before the sysroot's older copy. BSD-2-Clause,
 # which the header's dual licence offers (third_party/linux_uapi/README.md).
-cc_library(
+system_header(
     name = "linux_uapi_fuse",
-    hdrs = ["//third_party/linux_uapi:fuse_h"],
-    strip_include_prefix = "/third_party/linux_uapi/include",
+    hdr = "//third_party/linux_uapi:fuse_h",
+    include_as = "linux/fuse.h",
     visibility = [
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
@@ -1090,10 +1091,10 @@ cc_library(
 
 [
     (
-        cc_library(
+        system_header(
             name = "fuse_layout_header_" + series,
-            hdrs = ["//third_party/linux_uapi:fuse_h_" + series],
-            strip_include_prefix = "/third_party/linux_uapi/kernel_%s/include" % series,
+            hdr = "//third_party/linux_uapi:fuse_h_" + series,
+            include_as = "linux/fuse.h",
         ),
         cc_library(
             name = "fuse_layout_facts_" + series,
@@ -4250,9 +4251,14 @@ flags_test(
     size = "small",
     timeout = "short",
     mnemonic = "CppCompile",
+    absent = [
+        # Denied for our C files only (.bazelrc).
+        "-Wno-unsafe-buffer-usage",
+    ],
     present = [
         "-Werror",
-        "-Wimplicit-fallthrough",
+        "-Weverything",
+        "-Wno-c++98-compat",
     ],
     target_under_test = ":status",
 )

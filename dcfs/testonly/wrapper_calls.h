@@ -99,7 +99,7 @@ struct WrapperRun {
   // none.
   std::string_view declared;
   // The list of tests the suite runs (WrapperFlags::cover_list), or empty.
-  std::string_view cover_list;
+  std::string_view cover_list = {};
   // The effective gtest filter is not the one of the target's arguments.
   bool filter_overridden = false;
   int total_shards = 1;

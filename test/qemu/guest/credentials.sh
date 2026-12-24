@@ -338,7 +338,7 @@ expect_stat acl-umask-dir-mode '%a' pub/umd 750
 #
 # On a file without group execute (mode 02666), an unprivileged caller outside
 # the file's group drops the setgid bit (02666 -> 0666) on any write-family
-# mutation. Every case is in setid_diff.cc, compared against native: write,
+# mutation. Every case is in setid_diff_guest.cc, compared against native: write,
 # fallocate, punch hole, zero range, copy_file_range, truncate and the
 # O_TRUNC open; chown is a case of its own, not a write (setid_diff_chown.cc).
 

@@ -7,7 +7,9 @@
 // funnel member that waits for the reply (analysis.h). Run in the kernel's
 // build directory. Rows to standard output, facts to standard error.
 #include <algorithm>
+#include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,6 +25,7 @@
 #include "absl/strings/strip.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/Frontend/ASTUnit.h"
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Signals.h"
@@ -166,8 +169,10 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
 
 int main(int argc, char **argv) {
   llvm::sys::PrintStackTraceOnErrorSignal(argv[0]);
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::span<char *> rest = args.subspan(1);
   absl::StatusOr<Flags> flags =
-      ParseFlags(std::vector<std::string>(argv + 1, argv + argc));
+      ParseFlags(std::vector<std::string>(rest.begin(), rest.end()));
   if (!flags.ok()) {
     absl::FPrintF(stderr, "fuse_extract: %s\n%s", flags.status().ToString(),
                   kUsage);

@@ -17,6 +17,7 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstddef>
@@ -35,9 +36,11 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -271,10 +274,12 @@ absl::Status CheckDmTarget(std::string_view target) {
       dcfs::syscalls::ioctl<DM_LIST_VERSIONS>(control, &list.header).status());
   size_t offset = 0;
   while (offset + sizeof(dm_target_versions) < list.targets.size()) {
-    dm_target_versions entry = {};
-    std::memcpy(&entry, list.targets.data() + offset, sizeof(entry));
-    std::string_view name(list.targets.data() + offset +
-                          offsetof(dm_target_versions, name));
+    std::span<const char> rest =
+        std::span<const char>(list.targets).subspan(offset);
+    auto entry = dcfs::Load<dm_target_versions>(rest);
+    std::span<const char> field =
+        rest.subspan(offsetof(dm_target_versions, name));
+    std::string_view name(field.begin(), std::ranges::find(field, '\0'));
     if (name == target) return absl::OkStatus();
     if (entry.next == 0) break;
     offset += entry.next;
@@ -364,8 +369,9 @@ absl::Status CheckFusePassthrough() {
   if (*read < sizeof(header) + sizeof(init)) {
     return absl::InternalError("the first FUSE request is too short");
   }
-  std::memcpy(&header, request.data(), sizeof(header));
-  std::memcpy(&init, request.data() + sizeof(header), sizeof(init));
+  std::span<const char> bytes(request);
+  header = dcfs::Load<fuse_in_header>(bytes);
+  init = dcfs::Load<fuse_init_in>(bytes.subspan(sizeof(header)));
   if (header.opcode != FUSE_INIT) {
     return absl::InternalError("the first FUSE request is not FUSE_INIT");
   }
@@ -410,7 +416,7 @@ struct NeedCheck {
   // runs where the path is. A kernel that provides the need without the path
   // prints no line, which the boot test reports (a provided need with no
   // check). Empty for a need every kernel provides.
-  std::string_view only_with;
+  std::string_view only_with = {};
 };
 constexpr NeedCheck kNeedChecks[] = {
     {.name = "AIO", .check = CheckAio},
@@ -450,16 +456,16 @@ int main() {
     std::printf("uname: %s\n", name.status().ToString().c_str());
     return 1;
   }
-  std::printf("QEMU-BOOT-RELEASE [%s]\n", name->release);
-  std::printf("QEMU-BOOT-BTF [%s]\n", HasBtf() ? "present" : "absent");
+  absl::PrintF("QEMU-BOOT-RELEASE [%s]\n", name->release);
+  absl::PrintF("QEMU-BOOT-BTF [%s]\n", HasBtf() ? "present" : "absent");
   for (const NeedCheck &need : kNeedChecks) {
     if (!ReleaseHas(name->release, need.since_minor)) continue;
     if (!need.only_with.empty() && !dcfs::Access(need.only_with, F_OK).ok()) {
       continue;
     }
     absl::Status status = need.check();
-    std::printf("QEMU-BOOT-NEED-%s [%s]\n", std::string(need.name).c_str(),
-                status.ok() ? "works" : status.ToString().c_str());
+    absl::PrintF("QEMU-BOOT-NEED-%s [%s]\n", need.name,
+                 status.ok() ? "works" : status.ToString());
   }
   std::printf("QEMU-BOOT-USERSPACE\n");
   (void)std::fflush(stdout);

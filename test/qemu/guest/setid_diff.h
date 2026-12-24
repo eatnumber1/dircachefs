@@ -18,8 +18,8 @@
 // well as a vanished one -- or a finding, which enters the table with the
 // reason "finding, F???" until the orchestrator issues its row id.
 //
-// The case registry, the check names and the tests live in setid_diff.cc; an
-// operation family adds its cells to the registry there and its selector
+// The case registry, the check names and the tests live in setid_diff_guest.cc;
+// an operation family adds its cells to the registry there and its selector
 // source (setid_diff_<op>.cc).
 // The types here are what a case is made of and what the tests run.
 
@@ -70,7 +70,7 @@ std::optional<Identity> SetidCallerIdentity(SetidCallerKind kind);
 uid_t SetidCallerFileUid(SetidCallerKind kind);
 
 // One operation of the cross product; a new one is added here, to the
-// registry in setid_diff.cc, as a selector source, to _SETID_DIFF_OPS in
+// registry in setid_diff_guest.cc, as a selector source, to _SETID_DIFF_OPS in
 // test/qemu/BUILD.bazel and to the new library's line in
 // dcfs/backing_syscalls_users.txt: the rest of a case (the caller, the file
 // state, the hold, the file capability, the chmod-while-held setup and the
@@ -86,7 +86,7 @@ enum class SetidOpKind {
   kOTrunc,         // open(O_WRONLY | O_TRUNC) and close
   kChown,          // lchown(path, -1, -1), the caller's
   // setxattr(2) of system.posix_acl_access to the minimal ACL u::rw,g::rw,o::rw
-  // (setid_diff.cc's SetAclOutcome)
+  // (setid_diff_guest.cc's SetAclOutcome)
   kSetAcl,
 };
 

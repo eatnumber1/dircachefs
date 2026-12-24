@@ -4,7 +4,9 @@
 // //tools/fuse_extract:table_regen`); each file's header, which a person edits,
 // is kept. The arguments are the rows files of the kernels. table_check_test
 // says when the files are stale.
+#include <cstddef>
 #include <iostream>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,6 +14,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
 #include "tools/environment.h"
 #include "tools/fuse_extract/table.h"
@@ -51,8 +54,10 @@ absl::Status Regenerate(const std::vector<std::string> &rows_files) {
 }  // namespace dcfs
 
 int main(int argc, char **argv) {
+  std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::span<char *> rest = args.subspan(1);
   absl::Status status =
-      dcfs::Regenerate(std::vector<std::string>(argv + 1, argv + argc));
+      dcfs::Regenerate(std::vector<std::string>(rest.begin(), rest.end()));
   if (!status.ok()) {
     std::cerr << status << "\n";
     return 1;

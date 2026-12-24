@@ -120,7 +120,11 @@ absl::Status sched_setscheduler(pid_t pid, int policy, int priority);
 [[noreturn]] void _exit(int status);
 // _Exit(3): ends the process as _exit does. Only the exit that follows a
 // failed credential restore (backing.cc) calls it; a forked child calls _exit.
+// The name is libc's, which -Wreserved-identifier cannot know.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wreserved-identifier"
 [[noreturn]] void _Exit(int status);
+#pragma clang diagnostic pop
 
 }  // namespace dcfs::syscalls
 

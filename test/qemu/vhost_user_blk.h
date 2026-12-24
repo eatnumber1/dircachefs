@@ -63,7 +63,7 @@ class VhostUserLink {
   VhostUserLink &operator=(const VhostUserLink &) = delete;
   VhostUserLink(VhostUserLink &&) = delete;
   VhostUserLink &operator=(VhostUserLink &&) = delete;
-  virtual ~VhostUserLink() = 0;
+  virtual ~VhostUserLink();
 
   // A reply on the main socket.
   virtual absl::Status Reply(const VhostUserMessage &message) = 0;
@@ -81,7 +81,7 @@ class GuestMemory {
   GuestMemory &operator=(const GuestMemory &) = delete;
   GuestMemory(GuestMemory &&) = delete;
   GuestMemory &operator=(GuestMemory &&) = delete;
-  virtual ~GuestMemory() = 0;
+  virtual ~GuestMemory();
 
   virtual absl::StatusOr<std::span<std::byte>> Map(int fd, std::uint64_t offset,
                                                    std::uint64_t size) = 0;
@@ -102,7 +102,7 @@ class BlockStore {
   BlockStore &operator=(const BlockStore &) = delete;
   BlockStore(BlockStore &&) = delete;
   BlockStore &operator=(BlockStore &&) = delete;
-  virtual ~BlockStore() = 0;
+  virtual ~BlockStore();
 
   virtual std::uint64_t size_bytes() const = 0;
   // The latest data: a write the store took is read back, stable or not.

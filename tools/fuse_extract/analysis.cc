@@ -196,8 +196,8 @@ struct Value {
   // fields, with a qstr's `len` when that is the length. A Top's path is the
   // source text of the value, when a store of it is all that is not derived.
   const VarDecl *var = nullptr;
-  std::string path;
-  std::vector<const clang::FieldDecl *> fields;
+  std::string path = {};
+  std::vector<const clang::FieldDecl *> fields = {};
   // The width and the sign of the field an Eq or a Wraps is stored in, to which
   // C converts the variable (Fit); or the width of the narrowest variable a
   // string's size was kept in, 0 when it was in none.
@@ -206,7 +206,7 @@ struct Value {
   // A Top read back from a field of a local struct, `fields` of `var`: the
   // statement that stores it (O20).
   const Stmt *load = nullptr;
-  Place place;
+  Place place = {};
   // Written out, not defaulted: the coverage build counts no execution of a
   // defaulted comparison's line, though the shapes' map calls it.
   friend auto operator<=>(const Value &a, const Value &b) {
@@ -419,7 +419,7 @@ bool Overlap(const Place &a, const Place &b) {
 struct Name {
   const VarDecl *subject = nullptr;
   Way way;
-  Place place;
+  Place place = {};
   // What is beside the object was left on the way to it, so has some way left.
   bool IsObject() const { return way.empty(); }
 };
@@ -672,10 +672,10 @@ Nodes NodesOf(const clang::Decl *decl) {
 struct Facts {
   Nodes nodes;
   std::optional<std::string> unlisted;
-  std::unique_ptr<clang::CFG> cfg;
-  absl::flat_hash_set<const Stmt *> elements;
-  absl::flat_hash_set<const Stmt *> once;
-  std::string refused;
+  std::unique_ptr<clang::CFG> cfg = {};
+  absl::flat_hash_set<const Stmt *> elements = {};
+  absl::flat_hash_set<const Stmt *> once = {};
+  std::string refused = {};
 };
 
 // The blocks an edge out of `block` leads to. Every edge is taken, the ones
@@ -861,9 +861,9 @@ struct Action {
   int param = -1;
   // Of kNeighbour: where it stores, and, for a plain store of `rhs` in one
   // integer field, that field.
-  Place place;
+  Place place = {};
   const clang::FieldDecl *field = nullptr;
-  std::string why;
+  std::string why = {};
 };
 static_assert(
     IsEnumerator<Action::kOtherOp>() &&
@@ -895,9 +895,9 @@ struct ValueUses {
 // performs them, in source order.
 struct Plan {
   const VarDecl *subject = nullptr;
-  std::vector<std::pair<const Stmt *, Action>> actions;
-  std::string refused;  // why the whole function is not analysed
-  ValueUses values;     // of the function by itself
+  std::vector<std::pair<const Stmt *, Action>> actions = {};
+  std::string refused;    // why the whole function is not analysed
+  ValueUses values = {};  // of the function by itself
   const Action *Find(const Stmt *s) const {
     for (const auto &[key, action] : actions) {
       if (key == s) {
@@ -934,11 +934,11 @@ using Key = std::pair<const FunctionDecl *, int>;
 // the chain.
 struct Summary {
   bool ok = false;
-  std::string why;
-  Plan plan;
+  std::string why = {};
+  Plan plan = {};
   bool sends = false;
-  ValueUses values;
-  absl::flat_hash_set<const FunctionDecl *> reaches;
+  ValueUses values = {};
+  absl::flat_hash_set<const FunctionDecl *> reaches = {};
 };
 
 struct SendSite {
@@ -985,7 +985,7 @@ struct LocalUse {
   enum class Kind { kLoad, kStore, kEscape };
   Kind kind = Kind::kEscape;
   const Stmt *key = nullptr;
-  FieldStore store;
+  FieldStore store = {};
 };
 
 Action FieldUse(const clang::MemberExpr *me, const FunctionDecl *f,
@@ -1039,9 +1039,9 @@ struct Chain {
 // What a pointer in some function may be to a struct fuse_args that is in no
 // other struct and that a request holds (O21).
 struct Pointee {
-  bool lone = false;         // it may point to it, or into it
-  bool replies = false;      // and then to nothing but a reply's element
-  std::optional<Key> param;  // it may when this parameter may
+  bool lone = false;     // it may point to it, or into it
+  bool replies = false;  // and then to nothing but a reply's element
+  std::optional<Key> param = std::nullopt;  // it may when this parameter may
 };
 
 class Engine {
@@ -3094,12 +3094,13 @@ Value Fit(const Action &action, const Value &v, int slot) {
   unsigned bits = action.bits;
   Origin origin = kValueForms[static_cast<size_t>(v.kind)].origin;
   if (origin == Origin::kString && slot < kInSize0) {
-    return Top(absl::StrCat("a string length is stored in ", kSlotNames[slot]));
+    return Top(absl::StrCat("a string length is stored in ",
+                            kSlotNames[static_cast<size_t>(slot)]));
   }
   if (origin == Origin::kString && v.bits != 0 && v.bits < bits) {
     return Top(absl::StrCat("the size of `", v.text,
                             "` was kept in a variable narrower than ",
-                            kSlotNames[slot]));
+                            kSlotNames[static_cast<size_t>(slot)]));
   }
   if (origin == Origin::kVariable && slot < kInValue0) {
     clang::QualType type = v.var->getType();
@@ -3123,7 +3124,7 @@ Value Fit(const Action &action, const Value &v, int slot) {
   // A signed field has a bit for the sign: `int : 1` holds 0 and -1.
   if (!FitsBits(v.number, bits - static_cast<unsigned>(action.field_signed))) {
     return Top(absl::StrCat("the value ", v.number, " does not fit ",
-                            kSlotNames[slot]));
+                            kSlotNames[static_cast<size_t>(slot)]));
   }
   return v;
 }
@@ -3169,11 +3170,14 @@ Value Stored(const Action &action, const Fields &fields, const Value &value,
   if (value.kind != Value::Kind::kConst) {
     return Top(absl::StrCat("`", text, "` is not interpreted"));
   }
-  if (fields[slot].kind != Value::Kind::kConst) {
+  if (fields[static_cast<size_t>(slot)].kind != Value::Kind::kConst) {
     return Top(
         absl::StrCat("`", text, "` changes a value that is not a constant"));
   }
-  return Fit(action, Const(fields[slot].number + value.number, text), slot);
+  return Fit(
+      action,
+      Const(fields[static_cast<size_t>(slot)].number + value.number, text),
+      slot);
 }
 
 // What a compound store by one operator adds: `sign` times one, or times its
@@ -3209,7 +3213,7 @@ constexpr std::array<Addend, Action::kOps> kAddends = Addends();
 
 // What a compound store adds: ++ and -- one, += and -= their constant.
 Value Delta(const Action &action, const ASTContext &context) {
-  const Addend &addend = kAddends[action.op];
+  const Addend &addend = kAddends[static_cast<size_t>(action.op)];
   if (addend.sign == 0) {
     return Top("");
   }
@@ -3224,7 +3228,7 @@ Action Located(Action action, const Fields &fields) {
   if (action.index_slot < 0) {
     return action;
   }
-  const Value &index = fields[action.index_slot];
+  const Value &index = fields[static_cast<size_t>(action.index_slot)];
   if (index.kind == Value::Kind::kConst && index.number < action.elements) {
     action.slot = GroupBase(action.group) + static_cast<int>(index.number);
   }
@@ -3243,11 +3247,12 @@ std::optional<Value> Before(const Expr *rhs, const Plan &plan,
   }
   const Action *changed = plan.Find(unary);
   if (changed == nullptr || changed->slot < 0 ||
-      fields[changed->slot].kind != Value::Kind::kConst) {
+      fields[static_cast<size_t>(changed->slot)].kind != Value::Kind::kConst) {
     return std::nullopt;
   }
   int64_t added = unary->isIncrementOp() ? 1 : -1;
-  return Const(fields[changed->slot].number - added, Text(rhs, context));
+  return Const(fields[static_cast<size_t>(changed->slot)].number - added,
+               Text(rhs, context));
 }
 
 // What the value of an element of the object of `plan` is stored from: the
@@ -3300,7 +3305,8 @@ Shapes Engine::ApplyStore(const Action &action, const Stmt *s,
     for (const auto &[value, literals] : alternatives) {
       Fields next = fields;
       for (int slot : SlotsOf(at)) {
-        next[slot] = Stored(at, fields, before ? *before : value, slot, text);
+        next[static_cast<size_t>(slot)] =
+            Stored(at, fields, before ? *before : value, slot, text);
       }
       outcomes.emplace_back(std::move(next), literals);
     }
@@ -3340,7 +3346,7 @@ Shapes Engine::ApplyNeighbour(const Action &action, const FunctionDecl *f,
   return EachShape(state, [&](const Fields &fields) {
     Fields next = fields;
     for (int slot = kInSize0; slot < kInValue0; ++slot) {
-      Value &v = next[slot];
+      Value &v = next[static_cast<size_t>(slot)];
       if (v.kind == Value::Kind::kCounted && Overlap(v.place, action.place)) {
         v = Top(absl::StrCat("a store may have changed `",
                              CountingField(v.text), "`, which counts it"));
@@ -3359,7 +3365,7 @@ Shapes Engine::ApplyNeighbour(const Action &action, const FunctionDecl *f,
 Fields CountedBeside(Fields fields) {
   const Value &held = fields[kHeld];
   for (int slot = kInSize1; slot < kInValue0; ++slot) {
-    Value &v = fields[slot];
+    Value &v = fields[static_cast<size_t>(slot)];
     // An integer variable, so `v` is its value too, a kEq or a kWraps.
     if (held.kind == Value::Kind::kEq && v.var == held.var &&
         v.bits == held.bits && v.is_signed == held.is_signed) {
@@ -3398,7 +3404,7 @@ std::vector<int> SlotsOfParameter(const Fields &fields,
                                   const FunctionDecl *callee, unsigned index) {
   std::vector<int> slots;
   for (int slot = 0; slot < kInValue0; ++slot) {
-    const Value &v = fields[slot];
+    const Value &v = fields[static_cast<size_t>(slot)];
     if (v.var == callee->getParamDecl(index) &&
         (v.kind == Value::Kind::kEq || v.kind == Value::Kind::kWraps)) {
       slots.push_back(slot);
@@ -3450,8 +3456,8 @@ std::vector<Outcome> Engine::WithNumbers(const Fields &fields,
         Outcome outcome = so_far;
         outcome.second.insert(conditions.begin(), conditions.end());
         for (int slot : slots) {
-          outcome.first[slot] =
-              NumberGiven(fields[slot], value, slot, callee, index);
+          outcome.first[static_cast<size_t>(slot)] = NumberGiven(
+              fields[static_cast<size_t>(slot)], value, slot, callee, index);
         }
         next.push_back(std::move(outcome));
       }
@@ -3627,7 +3633,7 @@ void Engine::ApplyCall(const Action &action, const Stmt *s,
 // `fields`, of the object of the root `subject`, before any request has it.
 Fields Unsent(Fields fields, const VarDecl *subject) {
   for (int slot : {kStage, kSync, kSent}) {
-    fields[slot] = Const(0, "");
+    fields[static_cast<size_t>(slot)] = Const(0, "");
   }
   fields[kAlone] = Const(IsRecord(subject->getType(), "fuse_args") ? 1 : 0, "");
   return fields;
@@ -3685,11 +3691,12 @@ bool MayUndo(const Action &action, const Fields &fields) {
            action.kind == Action::Kind::kClobber ||
            action.kind == Action::Kind::kStage;
   }
-  return std::any_of(fields.begin() + kInSize0, fields.begin() + kInValue0,
-                     [&](const Value &v) {
-                       return v.kind == Value::Kind::kCounted &&
-                              Overlap(v.place, action.place);
-                     });
+  return std::ranges::any_of(
+      std::span(fields).subspan(kInSize0, kInValue0 - kInSize0),
+      [&](const Value &v) {
+        return v.kind == Value::Kind::kCounted &&
+               Overlap(v.place, action.place);
+      });
 }
 
 // The store `s` of the object into a request.
@@ -3742,7 +3749,8 @@ void Engine::Apply(const Action &action, const Stmt *s, const FunctionDecl *f,
       Action at = Located(action, fields);
       Fields next = fields;
       for (int slot : SlotsOf(at)) {
-        next[slot] = Clobbered(at, fields, slot, f->getASTContext());
+        next[static_cast<size_t>(slot)] =
+            Clobbered(at, fields, slot, f->getASTContext());
       }
       return next;
     });
@@ -3825,17 +3833,17 @@ std::vector<std::pair<const clang::CFGBlock *, std::string>> Engine::Edges(
     const clang::CFGBlock &block, const FunctionDecl *f) {
   const Stmt *terminator = block.getTerminatorStmt();
   const Expr *condition = nullptr;
-  if (const auto *s = llvm::dyn_cast_or_null<clang::IfStmt>(terminator)) {
-    condition = s->getCond();
-  } else if (const auto *s =
+  if (const auto *if_stmt = llvm::dyn_cast_or_null<clang::IfStmt>(terminator)) {
+    condition = if_stmt->getCond();
+  } else if (const auto *while_stmt =
                  llvm::dyn_cast_or_null<clang::WhileStmt>(terminator)) {
-    condition = s->getCond();
-  } else if (const auto *s =
+    condition = while_stmt->getCond();
+  } else if (const auto *for_stmt =
                  llvm::dyn_cast_or_null<clang::ForStmt>(terminator)) {
-    condition = s->getCond();
-  } else if (const auto *s =
+    condition = for_stmt->getCond();
+  } else if (const auto *do_stmt =
                  llvm::dyn_cast_or_null<clang::DoStmt>(terminator)) {
-    condition = s->getCond();
+    condition = do_stmt->getCond();
   }
   std::string literal = condition == nullptr ? "" : Literal(condition, f);
   std::vector<std::pair<const clang::CFGBlock *, std::string>> edges;
@@ -3917,10 +3925,11 @@ void Initialise(const clang::FieldDecl *field, const Expr *init,
   std::vector<int> slots;
   if (slot < kInSize0) {
     std::optional<int64_t> n = Int(init, context);
-    fields[slot] = n ? Fit({.bits = FieldBits(field, context),
-                            .field_signed = IsSigned(field->getType())},
-                           Const(*n, Text(init, context)), slot)
-                     : unknown;
+    fields[static_cast<size_t>(slot)] =
+        n ? Fit({.bits = FieldBits(field, context),
+                 .field_signed = IsSigned(field->getType())},
+                Const(*n, Text(init, context)), slot)
+          : unknown;
   } else if (name == "in_args" || name == "out_args") {
     int group = name == "in_args" ? 0 : 1;
     slots = SlotsOf({.kind = Action::Kind::kClobber, .group = group});
@@ -3929,7 +3938,7 @@ void Initialise(const clang::FieldDecl *field, const Expr *init,
         SlotsOf({.kind = Action::Kind::kClobber});  // a field it does not know
   }
   for (int each : slots) {
-    fields[each] = unknown;
+    fields[static_cast<size_t>(each)] = unknown;
   }
 }
 
@@ -4257,7 +4266,7 @@ Fields Engine::Counted(Fields fields, const Stmt *site, const Plan &plan,
   }
   Held held = HeldAt(site, first.var, *stores, f);
   for (int slot = kInSize1; slot < kInValue0; ++slot) {
-    Value &v = fields[slot];
+    Value &v = fields[static_cast<size_t>(slot)];
     bool variable = v.kind == Value::Kind::kEq || v.kind == Value::Kind::kWraps;
     if (const clang::FieldDecl *field =
             variable ? CountOf(v, first.var, held, sent.number)
@@ -4283,7 +4292,7 @@ Fields CountedAsSent(Fields fields) {
                sent.kind == Value::Kind::kConst &&
                fields[kInNumargs].number != 0;
   for (int slot = kInSize1; slot < kInValue0; ++slot) {
-    Value &v = fields[slot];
+    Value &v = fields[static_cast<size_t>(slot)];
     if (v.kind != Value::Kind::kCounted || v.place.empty()) {
       continue;
     }
@@ -4303,9 +4312,10 @@ Fields CountedAsSent(Fields fields) {
 // starts with a NUL named as that NUL (O14).
 Fields Terminated(Fields fields) {
   for (int i = 0; i < kInSizes; ++i) {
-    if (IsConst(fields[kInSize0 + i], 1) &&
-        fields[kInValue0 + i].kind == Value::Kind::kNul) {
-      fields[kInSize0 + i] = fields[kInValue0 + i];
+    auto size = static_cast<size_t>(kInSize0) + static_cast<size_t>(i);
+    auto value = static_cast<size_t>(kInValue0) + static_cast<size_t>(i);
+    if (IsConst(fields[size], 1) && fields[value].kind == Value::Kind::kNul) {
+      fields[size] = fields[value];
     }
   }
   return fields;
@@ -4364,39 +4374,42 @@ std::string Item(const Value &v) {
 // Why `v` in `slot` gives no row; nothing when it gives one.
 std::optional<std::string> SlotRefusal(const Value &v, int slot) {
   if (v.kind == Value::Kind::kTop || v.kind == Value::Kind::kCopied) {
-    return absl::StrCat(kSlotNames[slot], ": ", v.text);
+    return absl::StrCat(kSlotNames[static_cast<size_t>(slot)], ": ", v.text);
   }
   if (v.kind == Value::Kind::kWraps) {
-    return absl::StrCat(kSlotNames[slot], ": `", v.text, "` has values ",
-                        kSlotNames[slot], " cannot hold");
+    return absl::StrCat(kSlotNames[static_cast<size_t>(slot)], ": `", v.text,
+                        "` has values ", kSlotNames[static_cast<size_t>(slot)],
+                        " cannot hold");
   }
   if (v.kind == Value::Kind::kEq && v.param >= 0 && slot < kInSize0) {
-    return absl::StrCat(kSlotNames[slot], ": `", v.text,
+    return absl::StrCat(kSlotNames[static_cast<size_t>(slot)], ": `", v.text,
                         "` is a parameter: the values its callers give are "
                         "not derived");
   }
   if (slot >= kValueForms[static_cast<size_t>(v.kind)].first_slot) {
     return std::nullopt;
   }
-  return absl::StrCat(kSlotNames[slot], ": `", v.text, "` is not a constant");
+  return absl::StrCat(kSlotNames[static_cast<size_t>(slot)], ": `", v.text,
+                      "` is not a constant");
 }
 
 // Why the size in `slot` gives no row for want of its string: a strlen+1
 // size names a string only when the same element's value is stored from
 // that string's path (D8); a reply's element has no value slot.
 std::optional<std::string> StringRefusal(const Fields &fields, int slot) {
-  const Value &v = fields[slot];
+  const Value &v = fields[static_cast<size_t>(slot)];
   if (v.kind != Value::Kind::kStrlen1 && v.kind != Value::Kind::kChars) {
     return std::nullopt;
   }
   bool request = slot < kInSize0 + kInSizes;
-  const Value &value = fields[request ? slot - kInSize0 + kInValue0 : slot];
+  int index = request ? slot - kInSize0 + kInValue0 : slot;
+  const Value &value = fields[static_cast<size_t>(index)];
   if (request && value.kind == Value::Kind::kEq && value.var == v.var &&
       value.path == v.path) {
     return std::nullopt;
   }
   return absl::StrCat(
-      kSlotNames[slot],
+      kSlotNames[static_cast<size_t>(slot)],
       v.kind == Value::Kind::kStrlen1 ? ": strlen+1 of `" : ": the length of `",
       v.text, "`, but its element's value is not that string");
 }
@@ -4404,7 +4417,7 @@ std::optional<std::string> StringRefusal(const Fields &fields, int slot) {
 // Whether the size in `slot` is one of the request's extension, copied whole,
 // by what the shape itself says: a row may then say so and no more (O13).
 bool IsExtension(const Fields &fields, int slot) {
-  return fields[slot].kind == Value::Kind::kCopied &&
+  return fields[static_cast<size_t>(slot)].kind == Value::Kind::kCopied &&
          IsConst(fields[kIsExt], 1) &&
          IsConst(fields[kExtIdx], slot - kInSize0);
 }
@@ -4413,7 +4426,7 @@ bool IsExtension(const Fields &fields, int slot) {
 // the reply may be shorter (args.h, out_argvar), and it is the value of an
 // expression the analysis does not read. The row says so and claims nothing.
 bool IsUnsaid(const Fields &fields, int slot) {
-  const Value &v = fields[slot];
+  const Value &v = fields[static_cast<size_t>(slot)];
   return slot == kOutSize0 + fields[kOutNumargs].number - 1 &&
          IsConst(fields[kOutArgvar], 1) && v.kind == Value::Kind::kTop &&
          !v.path.empty();
@@ -4425,7 +4438,8 @@ std::optional<std::string> SizeRefusal(const Fields &fields, int slot) {
   if (IsExtension(fields, slot) || IsUnsaid(fields, slot)) {
     return std::nullopt;
   }
-  std::optional<std::string> why = SlotRefusal(fields[slot], slot);
+  std::optional<std::string> why =
+      SlotRefusal(fields[static_cast<size_t>(slot)], slot);
   return why ? why : StringRefusal(fields, slot);
 }
 
@@ -4433,15 +4447,16 @@ std::optional<std::string> SizeRefusal(const Fields &fields, int slot) {
 // derived among those the request's shape reads.
 std::optional<std::string> Refusal(const Fields &fields) {
   for (int slot = 0; slot < kInSize0; ++slot) {
-    if (std::optional<std::string> why = SlotRefusal(fields[slot], slot)) {
+    if (std::optional<std::string> why =
+            SlotRefusal(fields[static_cast<size_t>(slot)], slot)) {
       return why;
     }
   }
   for (int group = 0; group < 2; ++group) {
-    int64_t count = fields[CountSlot(group)].number;
+    int64_t count = fields[static_cast<size_t>(CountSlot(group))].number;
     if (count > GroupSize(group)) {
-      return absl::StrCat(kSlotNames[CountSlot(group)], ": ", count,
-                          " is more than the array holds");
+      return absl::StrCat(kSlotNames[static_cast<size_t>(CountSlot(group))],
+                          ": ", count, " is more than the array holds");
     }
     for (int slot = GroupBase(group); slot < GroupBase(group) + count; ++slot) {
       if (std::optional<std::string> why = SizeRefusal(fields, slot)) {
@@ -4463,10 +4478,12 @@ std::optional<std::string> Refusal(const Fields &fields) {
 
 std::string Items(const Fields &fields, int group) {
   std::vector<std::string> items;
-  auto count = static_cast<int>(fields[CountSlot(group)].number);
+  auto count =
+      static_cast<int>(fields[static_cast<size_t>(CountSlot(group))].number);
   items.reserve(static_cast<size_t>(count));
   for (int i = 0; i < count; ++i) {
-    items.push_back(Item(fields[GroupBase(group) + i]));
+    items.push_back(Item(fields[static_cast<size_t>(GroupBase(group)) +
+                                static_cast<size_t>(i)]));
   }
   return items.empty() ? std::string("-") : absl::StrJoin(items, ";");
 }
@@ -4482,7 +4499,8 @@ std::string RowOf(const Fields &fields, const Guards &guards,
   std::vector<std::string> flags;
   flags.reserve(kFlagSlots.size());
   for (int slot : kFlagSlots) {
-    flags.push_back(absl::StrCat(kSlotNames[slot], ":", fields[slot].number));
+    flags.push_back(absl::StrCat(kSlotNames[static_cast<size_t>(slot)], ":",
+                                 fields[static_cast<size_t>(slot)].number));
   }
   return absl::StrCat(
       head, " derived | via=", via, op, " | in=", Items(fields, 0),
@@ -5275,7 +5293,7 @@ Fields Engine::Finished(const Fields &fields) {
   if (IsConst(fields[kAlone], 1)) {
     next = fields;
     for (const auto &[slot, who] : OthersSlots()) {
-      next[slot] =
+      next[static_cast<size_t>(slot)] =
           Top(absl::StrCat("a request had the object, and others may store in "
                            "it, in ",
                            who));

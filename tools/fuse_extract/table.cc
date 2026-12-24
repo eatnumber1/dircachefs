@@ -45,9 +45,7 @@ absl::StatusOr<std::optional<OpField>> OpFieldOf(std::string_view row) {
   for (size_t at = row.find(kOp); at != std::string_view::npos;
        at = row.find(kOp, at + 1)) {
     // Inside backticks is quoted C source, not a field.
-    if (std::count(row.begin(), row.begin() + static_cast<ptrdiff_t>(at), '`') %
-            2 !=
-        0) {
+    if (std::ranges::count(row.substr(0, at), '`') % 2 != 0) {
       continue;
     }
     std::string_view field = row.substr(at + kOp.size());
