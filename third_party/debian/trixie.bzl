@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The trixie host tools: what each debian_tool of trixie_host_tree runs.
+"""The trixie host tools: what each debian_tool of the host trees runs.
 
 Each wrapper is a path in the tree, plus the settings of the tools that need
 them (QEMU's data directories, perl's modules). S1 of F1338
@@ -10,7 +10,8 @@ builds (third_party/linux/linux.bzl) to the kbuild tools.
 load(":debian.bzl", "debian_tool")
 
 # The tools of the kernel builds (third_party/linux/linux.bzl `_USED`, and
-# qemu_kernel.bzl's dd, diff and install), at their Debian paths.
+# qemu_kernel.bzl's dd, diff and install), at their Debian paths; they run from
+# trixie_host_tree.
 _KBUILD = [
     "ar", "as", "basename", "bc", "bison", "cat", "chmod", "cmp", "cp", "cut",
     "date", "dd", "diff", "dirname", "echo", "env", "expr", "false", "find", "flex",
@@ -21,20 +22,24 @@ _KBUILD = [
     "xargs", "xz",
 ]
 
-# Everything else, by the name it is run as.
-_OTHERS = {
+# The rest of the kernel builds' tools, by the name each is run as.
+_KBUILD_OTHERS = {
+    "awk": "usr/bin/gawk",
+    "gawk": "usr/bin/gawk",
+    "pahole": "usr/bin/pahole",
+    "patchelf": "usr/bin/patchelf",
+}
+
+# What tests and image builders run, from trixie_test_tree.
+_TEST = {
     "btrfs": "usr/bin/btrfs",
     "busybox": "usr/bin/busybox",
     "debugfs": "usr/sbin/debugfs",
     "dumpe2fs": "usr/sbin/dumpe2fs",
     "e2fsck": "usr/sbin/e2fsck",
-    "awk": "usr/bin/gawk",
-    "gawk": "usr/bin/gawk",
     "mke2fs": "usr/sbin/mke2fs",
     "mkfs.btrfs": "usr/sbin/mkfs.btrfs",
     "mkfs.xfs": "usr/sbin/mkfs.xfs",
-    "pahole": "usr/bin/pahole",
-    "patchelf": "usr/bin/patchelf",
     "qemu-img": "usr/bin/qemu-img",
     "qemu-system-x86_64": "usr/bin/qemu-system-x86_64",
     "xfs_repair": "usr/sbin/xfs_repair",
@@ -103,18 +108,31 @@ _SETTINGS = {
     "awk": _GAWK,
 }
 
-def _all_tools():
-    tools = dict(_OTHERS)
-    for name in _KBUILD:
-        tools[name] = "usr/bin/" + name
-    tools["mkfs.ext4"] = tools["mke2fs"]
-    return tools
+# Who may use the kernel builds' tree and the tools that run from it.
+KBUILD_USERS = [
+    "//third_party/linux:__subpackages__",
+    "//third_party/linux_uapi:__pkg__",
+    "//tools/fuse_extract:__pkg__",
+]
 
-# {wrapper name: path in the tree}.
-HOST_TOOL_PATHS = _all_tools()
+# {wrapper name: path in the tree}, per tree.
+_KBUILD_PATHS = dict(_KBUILD_OTHERS, **{n: "usr/bin/" + n for n in _KBUILD})
+_TEST_PATHS = dict(_TEST, **{"mkfs.ext4": _TEST["mke2fs"]})
 
-# The distinct programs the wrappers run, as tree paths (closure_check).
-HOST_TOOL_PROGRAMS = sorted({p: None for p in HOST_TOOL_PATHS.values()})
+# What //test/qemu:host_tools runs of trixie_test_tree, by its applet's name.
+TEST_HOST_PROGRAMS = {
+    "env": "usr/bin/env",
+    "find": "usr/bin/find",
+    "sh": "usr/bin/dash",
+    "timeout": "usr/bin/timeout",
+}
+
+# The distinct programs run from each tree, as tree paths (closure_check).
+KBUILD_TOOL_PROGRAMS = sorted({p: None for p in _KBUILD_PATHS.values()})
+TEST_TOOL_PROGRAMS = sorted({
+    p: None
+    for p in _TEST_PATHS.values() + TEST_HOST_PROGRAMS.values()
+})
 
 # The kernel builds' python3 (a tree of its own, trixie_python_tree): a tool of
 # the kernel build only, which linux.bzl's `_ABSENT` explains. The wrapper
@@ -162,19 +180,23 @@ def trixie_python_tool(tree):
     )
     return "python3"
 
-def trixie_host_tools(tree):
+def trixie_host_tools(kbuild_tree, test_tree):
     """Declares one debian_tool per host tool; returns their names."""
-    for name, path in HOST_TOOL_PATHS.items():
+    trees = {name: kbuild_tree for name in _KBUILD_PATHS}
+    trees.update({name: test_tree for name in _TEST_PATHS})
+    paths = dict(_KBUILD_PATHS, **_TEST_PATHS)
+    for name, path in paths.items():
         settings = _SETTINGS.get(name, {})
         debian_tool(
             name = name,
-            tree = tree,
+            tree = trees[name],
             path = path,
             argv0 = _ARGV0.get(name, ""),
             prefix_args = settings.get("args", []),
             siblings = settings.get("siblings", []),
             files = settings.get("files", {}),
             env = settings.get("env", {}),
-            visibility = ["//visibility:public"],
+            # A test that ran a kernel build's tool would carry its tree.
+            visibility = KBUILD_USERS if name in _KBUILD_PATHS else ["//visibility:public"],
         )
-    return sorted(HOST_TOOL_PATHS)
+    return sorted(paths)

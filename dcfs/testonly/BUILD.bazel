@@ -255,6 +255,7 @@ cc_library(
         "//bench:__pkg__",
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
         "//tools:__pkg__",

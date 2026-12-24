@@ -64,7 +64,7 @@ alias(
 # put the tree beside the wrapper.
 alias(
     name = "host_tools_root",
-    actual = "//third_party/debian:trixie_host_tree",
+    actual = "//third_party/debian:trixie_test_tree",
 )
 
 # The unpacked guest tools tree (usr/sbin/mke2fs, mkfs.xfs, mkfs.btrfs,

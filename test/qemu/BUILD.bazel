@@ -22,6 +22,7 @@ load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
+load("//third_party/debian:trixie.bzl", "TEST_HOST_PROGRAMS")
 load(":kernel_facts.bzl", "SERIES", "kernel_facts_test")
 load(":guest_helpers.bzl", "GUEST_HELPERS_OF_SCRIPT", "RARE_GUEST_HELPERS")
 load(":refusals.bzl", "guest_helpers_refusal")
@@ -10376,13 +10377,8 @@ test_suite(
 host_tools(
     name = "host_tools",
     applets = HOST_TOOL_APPLETS,
-    tree = "//third_party/debian:trixie_host_tree",
-    tree_tools = {
-        "env": "usr/bin/env",
-        "find": "usr/bin/find",
-        "sh": "usr/bin/dash",
-        "timeout": "usr/bin/timeout",
-    },
+    tree = "//third_party/debian:trixie_test_tree",
+    tree_tools = TEST_HOST_PROGRAMS,
     visibility = ["//visibility:public"],
 )
 

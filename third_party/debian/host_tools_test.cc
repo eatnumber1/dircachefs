@@ -5,7 +5,8 @@
 // can hide a file missing from the tree, so the structural assertions (what
 // @INC holds, what the loader's environment leaves) guard against a host leak
 // on any machine. HOST_TOOLS is `name=path` for every wrapper, space-separated;
-// PROBE_OBJECT is an object file with DWARF; TREE is the tree they run.
+// PROBE_OBJECT is an object file with DWARF; TREE is the tree the
+// kernel builds' tools run from and TEST_TREE that of the others.
 #include <sys/types.h>
 
 #include <algorithm>
@@ -253,7 +254,7 @@ TEST_F(HostToolsTest, TheGuestsQemuOpensNoModule) {
 // The check above can fail: a device that is a module (the virtio GPU) makes
 // QEMU open it from the tree, and that path is reported.
 TEST_F(HostToolsTest, ModuleOpensAreSeen) {
-  std::string tree = fs::canonical(ScriptEnv("TREE")).string();
+  std::string tree = fs::canonical(ScriptEnv("TEST_TREE")).string();
   std::vector<std::string> paths = ModulePaths(
       {"-nodefaults", "-no-user-config", "-display", "none", "-S", "-M",
        "microvm", "-device", "virtio-gpu-device", "-monitor", "stdio"},

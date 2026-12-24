@@ -137,8 +137,8 @@ std::string DeepTools(const std::string &name) {
         "/test/qemu/host_tools"}) {
     EXPECT_TRUE(syscalls::mkdir(deep + std::string(directory), 0755).ok());
   }
-  LinkTo(ToolsDirectory() + "/../../../third_party/debian/trixie_host_tree",
-         deep + "/third_party/debian", "trixie_host_tree");
+  LinkTo(ToolsDirectory() + "/../../../third_party/debian/trixie_test_tree",
+         deep + "/third_party/debian", "trixie_test_tree");
   std::string tools = deep + "/test/qemu/host_tools";
   absl::StatusOr<std::string> names =
       ScriptReadFile(ScriptPathFromEnv("DCFS_HOST_TOOLS"));

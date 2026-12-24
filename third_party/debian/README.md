@@ -445,6 +445,16 @@ under its source package. A package with no row in
 snapshot or list change, regenerate the locks, then the rows (the rule is in
 `tools/sbom/README.md`).
 
+### Two host trees
+
+`:trixie_host_tree` has every package of `trixie_host` and is visible to the
+kernel builds alone. `:trixie_test_tree` has the packages of it that tests and
+image builders run something of (`TRIXIE_TEST`: QEMU, the file-system tools,
+the programs of `//test/qemu:host_tools`): each guest test has it in its
+runfiles, where every file costs an executor a link and an unlink per test.
+To add a tool, add its packages there and its program to `_TEST` in
+`trixie.bzl`; `test_tools_closure_test` names a missing library.
+
 ### debian_tree and debian_tool
 
 `debian.bzl`:
@@ -454,7 +464,7 @@ debian_tree(
     name = "trixie_host_tree",
     debs = ["@trixie_host//%s:data" % p for p in TRIXIE_HOST],
 )
-debian_tool(name = "mke2fs", tree = ":trixie_host_tree", path = "usr/sbin/mke2fs")
+debian_tool(name = "make", tree = ":trixie_host_tree", path = "usr/bin/make")
 ```
 
 `debian_tree` unpacks the data tars with `tar` and runs `tree_links` over the
@@ -484,7 +494,7 @@ Each wrapper is named for the command it runs, and each tool of
 to `:qemu-system-x86_64`, `qemu_img` to `:qemu-img`, `mke2fs`, `debugfs`,
 `busybox` and `gawk` to the same names, `mkfs_xfs` to `:mkfs.xfs`,
 `mkfs_btrfs` to `:mkfs.btrfs`. `qboot` is `usr/share/qemu/qboot.rom` of
-`:trixie_host_tree`; the `*_root` trees and `xfstests_userland` are for the
+`:trixie_test_tree`; the `*_root` trees and `xfstests_userland` are for the
 guest cpio that S7 builds from `:trixie_guest_tree` and `:trixie_xfstests_tree`.
 
 ### Tests

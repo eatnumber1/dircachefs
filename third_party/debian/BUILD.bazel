@@ -11,8 +11,8 @@ load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load(":debian.bzl", "debian_file", "debian_tree")
-load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_PYTHON", "TRIXIE_XFSTESTS", "TRIXIE_XFSTESTS_BUILD")
-load(":trixie.bzl", "HOST_TOOL_PROGRAMS", "PYTHON_PATH", "trixie_host_tools", "trixie_python_tool")
+load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_PYTHON", "TRIXIE_TEST", "TRIXIE_XFSTESTS", "TRIXIE_XFSTESTS_BUILD")
+load(":trixie.bzl", "KBUILD_TOOL_PROGRAMS", "KBUILD_USERS", "PYTHON_PATH", "TEST_TOOL_PROGRAMS", "trixie_host_tools", "trixie_python_tool")
 
 tree_files()
 
@@ -454,6 +454,14 @@ cc_binary(
 debian_tree(
     name = "trixie_host_tree",
     debs = ["@trixie_host//%s:data" % p for p in TRIXIE_HOST],
+    # The kernel builds only: a test that carried its 9,490 files would stage
+    # each of them (trixie_packages.bzl, TRIXIE_TEST).
+    visibility = KBUILD_USERS,
+)
+
+debian_tree(
+    name = "trixie_test_tree",
+    debs = ["@trixie_host//%s:data" % p for p in TRIXIE_TEST],
     visibility = ["//visibility:public"],
 )
 
@@ -500,7 +508,7 @@ debian_file(
 debian_file(
     name = "qboot_rom",
     path = "usr/share/qemu/qboot.rom",
-    tree = ":trixie_host_tree",
+    tree = ":trixie_test_tree",
     visibility = ["//visibility:public"],
 )
 
@@ -524,13 +532,14 @@ filegroup(
         ":trixie_guest_tree",
         ":trixie_host_tree",
         ":trixie_python_tree",
+        ":trixie_test_tree",
         ":trixie_xfstests_tree",
     ],
     output_group = "report",
 )
 
 # One debian_tool per host tool (trixie.bzl).
-HOST_TOOLS = trixie_host_tools(":trixie_host_tree")
+HOST_TOOLS = trixie_host_tools(":trixie_host_tree", ":trixie_test_tree")
 
 # The kernel builds' python3, over its own tree.
 PYTHON_TOOLS = [trixie_python_tool(":trixie_python_tree")]
@@ -587,8 +596,8 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["closure_check_test.cc"],
-    data = [":trixie_host_tree"],
-    env = {"TREE": "$(rootpath :trixie_host_tree)"},
+    data = [":trixie_test_tree"],
+    env = {"TREE": "$(rootpath :trixie_test_tree)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":closure_check",
@@ -629,16 +638,29 @@ cc_test(
         "host",
         {
             "OBJECTS": " ".join([
-                # QEMU's modules, perl's XS modules, NSS and gconv modules:
-                # loaded with dlopen, so outside ld.so --list of a program.
-                "usr/lib/x86_64-linux-gnu/qemu",
+                # perl's XS modules, NSS and gconv modules: loaded with
+                # dlopen, so outside ld.so --list of a program.
                 "usr/lib/x86_64-linux-gnu/perl",
                 "usr/lib/x86_64-linux-gnu/perl-base",
                 "usr/lib/x86_64-linux-gnu/gconv",
                 "usr/lib/x86_64-linux-gnu@libnss_",
             ]),
-            "PROGRAMS": " ".join(HOST_TOOL_PROGRAMS),
+            "PROGRAMS": " ".join(KBUILD_TOOL_PROGRAMS),
             "TREE": "$(rootpath :trixie_host_tree)",
+        },
+    ),
+    (
+        "test_tools_closure_test",
+        "test",
+        {
+            "OBJECTS": " ".join([
+                # QEMU's modules, NSS and gconv modules, as above.
+                "usr/lib/x86_64-linux-gnu/qemu",
+                "usr/lib/x86_64-linux-gnu/gconv",
+                "usr/lib/x86_64-linux-gnu@libnss_",
+            ]),
+            "PROGRAMS": " ".join(TEST_TOOL_PROGRAMS),
+            "TREE": "$(rootpath :trixie_test_tree)",
         },
     ),
     (
@@ -679,16 +701,21 @@ cc_test(
         ":trixie_guest_tree",
         ":trixie_host_tree",
         ":trixie_python_tree",
+        ":trixie_test_tree",
         ":trixie_xfstests_tree",
     ],
     env = {"TREES": " ".join([
         "$(rootpath :trixie_guest_tree)",
         "$(rootpath :trixie_host_tree)",
         "$(rootpath :trixie_python_tree)",
+        "$(rootpath :trixie_test_tree)",
         "$(rootpath :trixie_xfstests_tree)",
-    ])},
+    ]),
+        "TEST_TREE": "$(rootpath :trixie_test_tree)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         "//tools:script_test",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -753,6 +780,7 @@ cc_test(
         ":trixie_host_tree",
         ":trixie_python_tree",
         ":trixie_guest_tree",
+        ":trixie_test_tree",
     ] + [":" + tool for tool in HOST_TOOLS + PYTHON_TOOLS],
     env = {
         "DCFS_HOST_TOOLS": "$(rootpath //test/qemu:host_tools)",
@@ -763,6 +791,7 @@ cc_test(
         "PYTHON_TREE": "$(rootpath :trixie_python_tree)",
         "PROBE_OBJECT": "$(rootpath :probe_object)",
         "STRACE_TREE": "$(rootpath :trixie_guest_tree)",
+        "TEST_TREE": "$(rootpath :trixie_test_tree)",
         "TREE": "$(rootpath :trixie_host_tree)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
