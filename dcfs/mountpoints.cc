@@ -3,8 +3,9 @@
 
 #include <fcntl.h>
 #include <linux/stat.h>
-#include <sys/sysmacros.h>
+#include <sys/stat.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -30,22 +31,29 @@ namespace dcfs {
 absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
     const FileDescriptor &source_fd, std::span<const std::string> names) {
   constexpr unsigned int kIdentityMask = STATX_BASIC_STATS | STATX_BTIME;
-  ASSIGN_OR_RETURN(struct stat source, BackingFstat(source_fd));
+  ASSIGN_OR_RETURN(struct statx source,
+                   BackingStatx(source_fd, "", AT_EMPTY_PATH, kIdentityMask));
   MountpointsOnBacking found;
   for (const std::string &name : names) {
+    // Not by O_DIRECTORY, which has an NFS client mount what the server has
+    // there (fs/namei.c:follow_automount, Linux v6.18).
     absl::StatusOr<FileDescriptor> dir =
-        BackingOpenat(source_fd, name, O_PATH | O_NOFOLLOW | O_DIRECTORY);
-    if (!dir.ok()) {
+        BackingOpenat(source_fd, name, O_PATH | O_NOFOLLOW);
+    absl::StatusOr<struct statx> read =
+        dir.ok() ? BackingStatx(*dir, "", AT_EMPTY_PATH, kIdentityMask)
+                 : dir.status();
+    if (read.ok() && !S_ISDIR(read->stx_mode)) {
+      read = ErrnoToStatus(ENOTDIR, "it is none");
+    }
+    if (!read.ok()) {
       return MarkUsageError(InvalidArgumentErrorBuilder()
                             << "dcfs.mountpoints=" << name
                             << " must name a directory in SOURCE's root, for "
                                "a mount to cover: "
-                            << dir.status());
+                            << read.status());
     }
-    ASSIGN_OR_RETURN(struct statx stx,
-                     BackingStatx(*dir, "", AT_EMPTY_PATH, kIdentityMask));
-    if (stx.stx_dev_major != major(source.st_dev) ||
-        stx.stx_dev_minor != minor(source.st_dev)) {
+    struct statx stx = *read;
+    if (IsBoundary(source, stx)) {
       found[name] = std::nullopt;
       continue;
     }

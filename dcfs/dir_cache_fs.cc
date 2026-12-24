@@ -1046,8 +1046,15 @@ absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
   // A snapshot's placeholder is no subvolume, and its handle never reopens
   // (kernel_facts_btrfs_subvol_test's B9), so nothing pins it.
   ReplyAttr reply;
-  if (IsPlaceholderStub(id)) {
+  if (IsMadePlaceholder(id)) {
     ASSIGN_OR_RETURN(reply, PlaceholderAttr(*stub));
+  } else if (IsPlaceholderStub(id)) {
+    // An automount point: as its directory's listing read it. To ask again is a
+    // request to the server, which may be away, for a directory that is there
+    // to be mounted over. A change of the other filesystem's root shows at the
+    // next listing.
+    reply = ReplyAttr{.attr = stub->attr};
+    reply.attr.valid = true;
   } else {
     ASSIGN_OR_RETURN(struct statx root, PinnedRootStat(*stub));
     // A root time that is no time is replied as the row's, as the probe
@@ -1060,15 +1067,24 @@ absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
   entry.nodeid = static_cast<uint64_t>(id);
   entry.generation = stub->attr.fuse_gen;
   ASSIGN_OR_RETURN(entry.attr, StatOf(reply));
-  // Writes inside the subvolume never reach dcfs: the kernel asks again at
+  entry.attr_timeout = kKernelCacheTimeout;
+  entry.entry_timeout = kKernelCacheTimeout;
+  // Writes inside a subvolume never reach dcfs: the kernel asks again at
   // each stat, which the pin answers from memory (formal/subvol_pins.tla,
   // AttrsLive).
-  entry.attr_timeout = absl::ZeroDuration();
-  // Each walk of a placeholder's name looks it up again (fs/fuse/dir.c:
+  if (IsSubvolumeStub(id)) entry.attr_timeout = absl::ZeroDuration();
+  // Each walk of a made placeholder's name looks it up again (fs/fuse/dir.c:
   // fuse_dentry_revalidate), which makes a new one (PlaceholderAttr).
-  entry.entry_timeout =
-      IsPlaceholderStub(id) ? absl::ZeroDuration() : kKernelCacheTimeout;
+  if (IsMadePlaceholder(id)) {
+    entry.attr_timeout = absl::ZeroDuration();
+    entry.entry_timeout = absl::ZeroDuration();
+  }
   return entry;
+}
+
+bool DirCacheFS::IsMadePlaceholder(InodeId id) const {
+  return IsPlaceholderStub(id) &&
+         ctx_.filesystem.empty_subvolume_dir_ino.has_value();
 }
 
 absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
@@ -1362,8 +1378,9 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
                << (stub.ok() ? EscapeBytes(stub->name) : "(unreadable)")
                << " (nodeid " << static_cast<uint64_t>(id) << ", in directory "
                << (stub.ok() ? stub->parent : 0) << ") with " << ErrnoName(err)
-               << ": a subvolume boundary, which one dcfs does not cross "
-                  "(see README); logged once per stub";
+               << ": a subvolume, or a share the NFS client would mount "
+                  "there, which one dcfs does not cross: mount it over the "
+                  "stub (see README); logged once per stub";
   }
   return req.ReplyErrno(err);
 }
@@ -2274,7 +2291,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
   // each lookup that finds no dentry of it (PlaceholderAttr). It replaces
   // the one the kernel holds only once its reply reaches the kernel: a
   // failed lookup leaves the held one, as btrfs does.
-  if (IsPlaceholderStub(result.id)) remaking_placeholder_ = result.id;
+  if (IsMadePlaceholder(result.id)) remaking_placeholder_ = result.id;
   // A mountpoint's name (the mount's path walk looks it up): its empty
   // directory (EntryFor).
   if (parent == kRootInode) {

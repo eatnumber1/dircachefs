@@ -472,6 +472,10 @@ class DirCacheFS : private Bookkeeping {
   // instance is kept in placeholders_ while the kernel holds the nodeid.
   absl::StatusOr<ReplyAttr> PlaceholderAttr(const SubvolumeRow &stub);
 
+  // Whether stub `id` is such a placeholder, and not an automount point, whose
+  // attributes are its row's: which of the two a filesystem has is its type's.
+  bool IsMadePlaceholder(InodeId id) const;
+
   // The entry for subvolume stub `id` (IsSubvolumeStub) as its
   // subvolume is now, row or none: the answer to LOOKUP(id, "."), the decode
   // of an NFS handle (FindSubvolume; formal/ident.tla, DotAnswer).

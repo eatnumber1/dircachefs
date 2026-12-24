@@ -5815,6 +5815,32 @@ cc_library(
     ("btrfs", "128M"),
 ]]
 
+# A directory where the NFS client would mount another export is a stub
+# (guest/nfs_automount_test.cc). Disks and mem as nfs_source_test's.
+qemu_cc_test(
+    name = "nfs_automount_test",
+    size = "small",
+    srcs = ["guest/nfs_automount_test.cc"],
+    disks = [
+        ("sda", "ext4", "64M"),
+        ("sdb", "ext4", "16M"),
+    ],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs4"],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:migrate",
+        "//dcfs:mount_fds",
+        "//dcfs:mountpoints",
+        "//dcfs:sqlite",
+        "@absl//absl/random",
+    ],
+)
+
 # What the Linux NFS client does that an NFS backing depends on, on the
 # guest's own knfsd (guest/kernel_facts_nfs_test.cc; docs/plan/notes/
 # nfs-backing-recheck-2026-12-23.md, each of its measurements but M7, M9 and

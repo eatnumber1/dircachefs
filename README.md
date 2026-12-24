@@ -906,6 +906,23 @@ made alike (their change times are the images'), and on a server that keeps
 change times coarsely (to the second, say) two different files can have the same
 one by chance. None of these makes dcfs refuse a cache that is SOURCE's own.
 
+**Another export below SOURCE.** Where the server has a filesystem of its own
+below the export (`crossmnt`, `nohide`), an NFS client mounts it by itself when
+somebody walks into its directory. Through dcfs that directory is a stub, as a
+btrfs subvolume is: it is listed and can be `stat`ed (with the attributes the
+listing read), and everything inside it fails with `ENOTSUP`. Mount the other
+export over it, directly or as the SOURCE of a dcfs of its own, and name it in
+`dcfs.mountpoints` if it is in SOURCE's root.
+
+What is exported below SOURCE must not change behind dcfs, as nothing else may:
+**mount and export every filesystem below SOURCE on the server before it serves
+SOURCE, and delete the cache database after a change of what is exported
+there.** dcfs keeps what it found when it listed the directory above. An export
+that comes later is not seen: the directory it covers was listed as an ordinary
+one, and files made in it through dcfs land on the disk above, under the mount.
+One that goes leaves its stub, which hides the directory that is there now. A
+restart changes neither.
+
 **Without systemd**, `mount -a` (from the init scripts, or by hand) mounts
 the lines in file order, so put parents before the children mounted inside
 them. Restart one instance with `umount /data/sub && mount /data/sub`

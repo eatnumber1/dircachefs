@@ -712,9 +712,10 @@ would break the promise that `st_ino` is the backing inode number.
 A boundary is shown as a stub directory (step 23.5, Phase 15's decision 3,
 pulled forward), so that it appears in listings and can serve as a mount
 point for the administrator's bind, while nothing behind it is cached or
-served. Only a btrfs subvolume (and a snapshot's placeholder of a nested
-one) is a stub; where its identity and attributes come from is in
-[Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source).
+served. A btrfs subvolume (and a snapshot's placeholder of a nested one) is a
+stub; where its identity and attributes come from is in
+[Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source). So is
+an automount point (below).
 
 - **Identity.** A stub's nodeid is at or above 2^63 (`IsStub`: a
   negative `InodeId`), a range `inodes.id` never reaches. Its inode
@@ -760,10 +761,36 @@ one) is a stub; where its identity and attributes come from is in
   rename's target name up before sending the request, so a link or rename
   *into* a stub fails at that lookup, with `ENOTSUP`.
 
+**An automount point** is a directory where the filesystem mounts another one by
+itself when a path is walked through it: an NFS client does that where the
+server has another export (`STATX_ATTR_AUTOMOUNT`; `fs/nfs/inode.c:nfs_fhget`,
+Linux v6.12 and v6.18). The kernel cannot mount there on dcfs's clone of SOURCE,
+which is in no namespace, also not once somebody has walked into the same
+directory on SOURCE's own mount (`kernel_facts_nfs_test`,
+`ACloneOfAnNfsMountAndOfItsAutomountedChild`). dcfs never tries: it opens the
+directory with `O_PATH` alone (without it the kernel WARNs, and `O_DIRECTORY`
+asks for the mount), and does not reopen it by handle. The stub has a nodeid
+from the counter that a snapshot's placeholders use, as the server's number may
+be any, and a random generation. Its attributes are its row's, which the listing
+wrote, with the normal timeouts: to ask again is a request to the server at each
+`stat`, which would wait for one that is away, for a directory that is there to
+be mounted over (`AnAutomountPointIsAStubAnsweredFromTheCache`;
+`nfs_automount_test`). A `chmod` of the other export's root, or a file made in
+it, changes them on the server, and the stub shows the listing's when the mount
+over it goes: they decide nothing, as everything inside the stub is refused.
+
+Once listed, a stub stays one and a directory a directory until the directory
+above is listed again (`AnAutomountPointStaysAStubUntilTheNextListing`), over
+restarts too. A server that exports another filesystem below SOURCE, or no
+longer does, changes the backing behind dcfs, so README asks that all of them
+are mounted and exported before SOURCE is served, and that the cache is deleted
+after a change. A look at the stubs at each start would find only the export
+that went, and not the worse case of one that came, at a request for each.
+
 One database serves one filesystem, so no row and no handle says which it is
 of, and `MountFds` holds one descriptor, SOURCE's (`dcfs/mount_fds.h`). What
-keeps a subvolume's objects out of the rows is `IsBoundary`: a directory with
-another `st_dev` than its parent's.
+keeps another filesystem's objects out of the rows is `IsBoundary`: a directory
+with another `st_dev` than its parent's, or an automount point.
 
 ### Subvolumes and the clone of SOURCE
 

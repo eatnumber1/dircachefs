@@ -78,15 +78,15 @@ inline constexpr uint32_t kZeroUuidGeneration = 1;
 absl::StatusOr<SubvolumeIdentity> DeriveSubvolumeIdentity(
     const SubvolumeInfo &info);
 
-// The empty placeholder a btrfs snapshot shows where its source held a
-// nested subvolume (inode 2, BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
-// fs/btrfs/inode.c:new_simple_dir, Linux v6.18) has no tree or uuid of its
-// own to derive an identity from. Each gets a nodeid of its own from
-// kPlaceholderNodeidBase up, from a counter in the cache, and a random
-// generation (SetRefused): one nodeid for two would make the kernel
-// move one directory's dentry to the other (fs/dcache.c:__d_unalias, Linux
-// v6.18). Its attributes are made from its parent's at each reply, as
-// btrfs makes them (DirCacheFS::PlaceholderAttr).
+// A boundary with nothing of its own to derive an identity from: the empty
+// directory (inode 2) that a btrfs snapshot shows where its source held a
+// nested subvolume (fs/btrfs/inode.c:new_simple_dir, Linux v6.18), or an
+// automount point (IsAutomountPoint in backing.cc). Each gets a nodeid of its
+// own from kPlaceholderNodeidBase up, from a counter in the cache, and a random
+// generation (SetRefused): one nodeid for two would make the kernel move one
+// directory's dentry to the other (fs/dcache.c:__d_unalias, Linux v6.18). The
+// first's attributes are made from its parent's at each reply, as btrfs makes
+// them (DirCacheFS::PlaceholderAttr); the second's are what its probe read.
 struct Placeholder {
   friend bool operator==(const Placeholder &, const Placeholder &) = default;
 };

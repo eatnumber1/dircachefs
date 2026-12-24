@@ -2392,6 +2392,17 @@ TEST_F(NfsFactsTest, ACloneOfAnNfsMountAndOfItsAutomountedChild) {
           ? absl::StrCat("OK read=", Describe(ReadOneByte(*child_by_handle)))
           : Describe(child_by_handle),
       "OK read=OK");
+
+  // M2 again, now that the client has the child mounted on the original: in the
+  // parent's clone the directory is the automount point it was.
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor path_after,
+      BackingOpenat(clone_root_fd, "child", O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(
+      struct statx after,
+      BackingStatx(path_after, "", AT_EMPTY_PATH, kMask | kMountIdUnique));
+  Fact("m2.child_in_clone_after_the_automount", describe(after));
+  EXPECT_EQ(describe(after), describe(child_by_fd));
 }
 
 struct PassthroughOptions {

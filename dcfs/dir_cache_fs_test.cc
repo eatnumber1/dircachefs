@@ -154,6 +154,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
+#include "dcfs/mountpoints.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/session_loop.h"
@@ -322,6 +323,12 @@ absl::AnyInvocable<void()> &StatxHook() {
 // on it answers, with FakeUuid of it. A mount below the source is none: the
 // tests read the source through a clone of its mount, which has no mounts
 // below it (CloneSource).
+// The inode numbers whose statx says automount point.
+absl::flat_hash_set<ino_t> &FakeAutomounts() {
+  static absl::NoDestructor<absl::flat_hash_set<ino_t>> fakes;
+  return *fakes;
+}
+
 absl::flat_hash_map<std::pair<dev_t, ino_t>, uint64_t> &FakeSubvolumes() {
   static auto *roots =
       new absl::flat_hash_map<std::pair<dev_t, ino_t>, uint64_t>();
@@ -521,6 +528,9 @@ void FakeWhatStatxSaid(struct statx &stx) {
   if (FakeSubvolumes().contains(std::pair<dev_t, ino_t>(
           makedev(stx.stx_dev_major, stx.stx_dev_minor), stx.stx_ino))) {
     stx.stx_dev_minor ^= kOtherMinor;
+  }
+  if (FakeAutomounts().contains(stx.stx_ino)) {
+    stx.stx_attributes |= STATX_ATTR_AUTOMOUNT;
   }
   auto it = FakeInodeNumbers().find(stx.stx_ino);
   if (it != FakeInodeNumbers().end()) stx.stx_ino = it->second;
@@ -1530,6 +1540,7 @@ class DirCacheFSTest : public ::testing::Test {
     Passthrough() = FakePassthrough();
     FsIoctl() = {};
     FakeSubvolumes().clear();
+    FakeAutomounts().clear();
     // TearDown's own requests (the DESTROY) are not watched.
     ctx_.kernel_cache = &NoKernelCache();
     if (se_ != nullptr) EndSession(se_);
@@ -14070,6 +14081,94 @@ TEST_F(DirCacheFSTest, InodeTwoIsAPlaceholderOnlyOnBtrfs) {
   ASSERT_EQ(lookup.error, 0);
   EXPECT_EQ(entry.nodeid, p.nodeid);
   EXPECT_EQ(entry.generation, p.generation);
+}
+
+// Where an NFS client would mount another export (STATX_ATTR_AUTOMOUNT): the
+// listing shows a stub with a number of dcfs's own and the attributes the probe
+// read, and every later request for it is answered without the server.
+TEST_F(DirCacheFSTest, AnAutomountPointIsAStubAnsweredFromTheCache) {
+  constexpr mode_t kMode = 0751;
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("share"), kMode), IsOk());
+  WriteFile(Path("f"));
+  FakeAutomounts().insert(InoOf(Path("share")));
+  Start();
+  EXPECT_THAT(List(kRootInode, true),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "f", "share")));
+
+  BackingCalls served;
+  observers_->Add(&served);
+  auto [lookup, entry] = Lookup(kRootInode, "share");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_GE(entry.nodeid, kPlaceholderNodeidBase);
+  EXPECT_NE(entry.generation, 0U);
+  EXPECT_EQ(entry.attr.mode, S_IFDIR | kMode);
+  EXPECT_EQ(entry.attr.ino, entry.nodeid);
+  EXPECT_NE(entry.entry_valid, 0U);
+  EXPECT_NE(entry.attr_valid, 0U);
+  InodeId stub = static_cast<InodeId>(entry.nodeid);
+  auto [getattr, attr] = Getattr(stub);
+  EXPECT_EQ(getattr.error, 0);
+  EXPECT_EQ(attr.mode, S_IFDIR | kMode);
+  EXPECT_EQ(Lookup(stub, "inside").first.error, -ENOTSUP);
+  observers_->Remove(&served);
+  EXPECT_THAT(served.calls, IsEmpty());
+}
+
+// The start's look at the names of dcfs.mountpoints: a directory is told by
+// its handle, another filesystem's is only that, and nothing else will do.
+TEST_F(DirCacheFSTest, AMountpointsNameIsADirectory) {
+  for (std::string_view name : {"plain", "share", "sub"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  WriteFile(Path("file"));
+  Start();
+  FakeAutomounts().insert(InoOf(Path("share")));
+  FakeSubvolume("sub");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  std::string names[] = {"plain", "share", "sub"};
+  ASSERT_OK_AND_ASSIGN(MountpointsOnBacking found,
+                       CheckMountpointsOnBacking(source, names));
+  EXPECT_TRUE(found["plain"].has_value());
+  EXPECT_FALSE(found["share"].has_value());
+  EXPECT_FALSE(found["sub"].has_value());
+  for (std::string name : {"file", "nothing"}) {
+    EXPECT_THAT(CheckMountpointsOnBacking(source, {&name, 1}).status(),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("must name a directory")))
+        << name;
+  }
+  StatxFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(CheckMountpointsOnBacking(source, names).status()),
+            EIO);
+}
+
+// What is exported below SOURCE changes only behind dcfs (README.md, "Network
+// backings"): a point that is a directory again stays a stub until the
+// directory above is listed again.
+TEST_F(DirCacheFSTest, AnAutomountPointStaysAStubUntilTheNextListing) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("share"), 0755), IsOk());
+  WriteFile(Path("share/inside"));
+  FakeAutomounts().insert(InoOf(Path("share")));
+  Start();
+  auto [listed, stub] = Lookup(kRootInode, "share");
+  ASSERT_EQ(listed.error, 0);
+  ASSERT_GE(stub.nodeid, kPlaceholderNodeidBase);
+
+  FakeAutomounts().clear();
+  auto [again, still] = Lookup(kRootInode, "share");
+  ASSERT_EQ(again.error, 0);
+  EXPECT_EQ(still.nodeid, stub.nodeid);
+  EXPECT_EQ(still.generation, stub.generation);
+
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(List(kRootInode, true), IsOk());
+  auto [relisted, directory] = Lookup(kRootInode, "share");
+  ASSERT_EQ(relisted.error, 0);
+  EXPECT_LT(directory.nodeid, kSubvolumeNodeidBase);
+  InodeId share = static_cast<InodeId>(directory.nodeid);
+  EXPECT_EQ(Lookup(share, "inside").first.error, 0);
+  EXPECT_EQ(Getattr(static_cast<InodeId>(stub.nodeid)).first.error, -ESTALE);
 }
 
 // A placeholder is made at each LOOKUP of its name, its atime its parent's

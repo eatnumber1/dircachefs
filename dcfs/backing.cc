@@ -535,16 +535,26 @@ std::invoke_result_t<Op> AsCallerWithCapFsetidOf(const Credentials &caller,
   });
 }
 
-// Whether `child`, an entry of directory `parent`, is the root of a btrfs
-// subvolume: a directory with its own st_dev. No mount can be one: the
-// backing tree is read through a private clone of SOURCE's mount, made in a
-// namespace of its own, which has no mounts below it and gets none
-// (CloneSource; formal/ident.tla, NoMountServed).
+// Whether `child` is an automount point: a directory where the filesystem
+// mounts another one when a path is walked through it, as an NFS client does
+// where the server has another export (fs/nfs/inode.c:nfs_fhget, Linux v6.12
+// and v6.18). The kernel cannot mount there on dcfs's clone of SOURCE, and an
+// open of the directory itself, but with O_PATH, is a WARN (kernel_facts_nfs_
+// test's ACloneOfAnNfsMountAndOfItsAutomountedChild).
+bool IsAutomountPoint(const struct statx &child) {
+  return (child.stx_attributes & STATX_ATTR_AUTOMOUNT) != 0;
+}
+
+}  // namespace
+
 bool IsBoundary(const struct statx &parent, const struct statx &child) {
   return S_ISDIR(child.stx_mode) &&
          (child.stx_dev_major != parent.stx_dev_major ||
-          child.stx_dev_minor != parent.stx_dev_minor);
+          child.stx_dev_minor != parent.stx_dev_minor ||
+          IsAutomountPoint(child));
 }
+
+namespace {
 
 // The root is reached through the source mount fd, which InitRoot made an
 // fd on the root itself: that needs no handle decoding, and since the fd
@@ -824,8 +834,9 @@ void LogRefusedBoundary(InodeId dir, std::string_view name) {
   if (VLOG_IS_ON(1)) {
     LOG(INFO) << "boundary " << EscapeBytes(name) << " under inode " << dir
               << " is served as an empty stub directory: nothing inside it "
-                 "is cached or served (ENOTSUP); bind-mount the subvolume "
-                 "over it (one dcfs serves one filesystem; see README)";
+                 "is cached or served (ENOTSUP); mount the subvolume, or the "
+                 "share the NFS client would mount there, over it (one dcfs "
+                 "serves one filesystem; see README)";
   }
   // Kernel-supported FUSE submounts would plug in here: given
   // FUSE_ATTR_SUBMOUNT on this entry's fuse_entry_out and a distinct
@@ -844,20 +855,18 @@ struct RefusedBoundary {
   absl::StatusOr<BoundaryIdentity> identity;
 };
 
-// The identity of the stub served for the boundary open as `fd` (statx'd
-// into `stx`): where the file system has a placeholder for a nested
-// subvolume in a snapshot (`filesystem.empty_subvolume_dir_ino`, on the
-// superblock's st_dev, so IsBoundary takes it for a subvolume;
-// kernel_facts_btrfs_subvol_test's
-// ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume), an inode of that
-// number is one, with no subvolume of its own to ask. (Another file system's
-// root may have that number too, ext4's has, but none is met here: the clone
-// of SOURCE that is served has no mount below it.) A subvolume's identity is
-// derived from its tree id and uuid.
+// The identity of the stub served for the boundary open as `fd` (statx'd into
+// `stx`): a subvolume's is derived from its tree id and uuid. An automount
+// point, whose number is the server's, and the directory in a snapshot that
+// stands for a nested subvolume (`filesystem.empty_subvolume_dir_ino`;
+// kernel_facts_btrfs_subvol_test, row F1346) have none of their own to ask for.
 absl::StatusOr<BoundaryIdentity> IdentifyBoundary(
     const BackingFilesystem &filesystem, const FileDescriptor &fd,
     const struct statx &stx) {
-  if (filesystem.empty_subvolume_dir_ino == stx.stx_ino) return Placeholder{};
+  if (IsAutomountPoint(stx) ||
+      filesystem.empty_subvolume_dir_ino == stx.stx_ino) {
+    return Placeholder{};
+  }
   ASSIGN_OR_RETURN(SubvolumeInfo info, GetSubvolumeInfo(fd));
   return DeriveSubvolumeIdentity(info);
 }

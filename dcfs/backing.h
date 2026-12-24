@@ -109,6 +109,13 @@ absl::StatusOr<ObjectNow> LookAtObject(Context &ctx,
                                        const FileDescriptor &source_fd,
                                        const CachedObject &object);
 
+// Whether `child`, an entry of directory `parent`, is another filesystem's:
+// the root of a btrfs subvolume, a directory with its own st_dev, or an
+// automount point. No mount can be one: the backing tree is read through a
+// private clone of SOURCE's mount, made in a namespace of its own, which has no
+// mounts below it and gets none (CloneSource; formal/ident.tla, NoMountServed).
+bool IsBoundary(const struct statx &parent, const struct statx &child);
+
 // Binds a cache that Migrate() found to be the source's to its root:
 // registers `source_fd` as the source filesystem's mount fd, pays the
 // sync a fresh database owes (cache_state.sync_owed), and only then
