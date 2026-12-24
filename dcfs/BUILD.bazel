@@ -3781,6 +3781,7 @@ qemu_cc_test(
       "//dcfs/testonly:phase1_order_log",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:flat_hash_set",
+      "@absl//absl/functional:function_ref",
       "@absl//absl/random",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",

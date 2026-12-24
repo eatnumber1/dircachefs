@@ -19,6 +19,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -1705,6 +1706,40 @@ TEST_F(MetadataCacheTest, SameAttrsComparesTheBirthTime) {
   stx = Stx(kBtimeIno, S_IFREG);
   stx.stx_ctime.tv_nsec -= 1;
   EXPECT_FALSE(SameAttrs(attr, stx));
+}
+
+// SameAttrs is false when any one attribute alone differs, and true when
+// none does: each field of the statx is changed by itself, so that a
+// comparison that dropped out of SameAttrs would go unnoticed nowhere (the
+// guests' coverage showed st_uid, st_gid, st_rdev and st_blksize never alone
+// different in any test).
+TEST_F(MetadataCacheTest, SameAttrsIsFalseForEachAttributeThatAloneDiffers) {
+  constexpr uint64_t kIno = 61;
+  struct statx stx = Stx(kIno, S_IFREG);
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h61"), stx, 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  EXPECT_TRUE(SameAttrs(attr, stx));
+  auto differs = [&](std::string_view field,
+                     absl::FunctionRef<void(struct statx &)> change) {
+    struct statx other = stx;
+    change(other);
+    EXPECT_FALSE(SameAttrs(attr, other)) << field << " alone differs";
+  };
+  differs("mode", [](struct statx &x) { x.stx_mode ^= 01; });
+  differs("nlink", [](struct statx &x) { x.stx_nlink += 1; });
+  differs("uid", [](struct statx &x) { x.stx_uid += 1; });
+  differs("gid", [](struct statx &x) { x.stx_gid += 1; });
+  differs("rdev major", [](struct statx &x) { x.stx_rdev_major += 1; });
+  differs("rdev minor", [](struct statx &x) { x.stx_rdev_minor += 1; });
+  differs("size", [](struct statx &x) { x.stx_size += 1; });
+  differs("blocks", [](struct statx &x) { x.stx_blocks += 1; });
+  differs("blksize", [](struct statx &x) { x.stx_blksize += 1; });
+  differs("atime", [](struct statx &x) { x.stx_atime.tv_nsec += 1; });
+  differs("mtime", [](struct statx &x) { x.stx_mtime.tv_nsec += 1; });
+  differs("ctime", [](struct statx &x) { x.stx_ctime.tv_nsec += 1; });
+  differs("btime", [](struct statx &x) { x.stx_btime.tv_nsec -= 1; });
+  differs("btime seconds", [](struct statx &x) { x.stx_btime.tv_sec += 1; });
 }
 
 // Both sides unknown agree; two known birth times that differ in the
