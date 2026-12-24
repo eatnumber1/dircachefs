@@ -26,7 +26,7 @@ load("//third_party/debian:trixie.bzl", "TEST_HOST_PROGRAMS")
 load(":kernel_facts.bzl", "SERIES", "kernel_facts_test")
 load(":guest_helpers.bzl", "GUEST_HELPERS_OF_SCRIPT", "RARE_GUEST_HELPERS")
 load(":refusals.bzl", "guest_helpers_refusal")
-load(":filesystems.bzl", "SUPPORTED_FILESYSTEMS")
+load(":filesystems.bzl", "SUPPORTED_FILESYSTEMS", "check_fs_families")
 load(":stripped.bzl", "stripped")
 load(
     ":manual_tests.bzl",
@@ -12383,6 +12383,10 @@ daily_manual_tests_suite(
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).
+# A family on several file systems that filesystems.bzl does not name is
+# refused at load (row F3064).
+check_fs_families()
+
 manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],

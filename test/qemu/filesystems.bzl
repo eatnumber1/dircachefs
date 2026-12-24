@@ -9,6 +9,8 @@ holds the three to each other. A file system joins the list when dcfs may
 start on it, not before its harness exists.
 """
 
+load("//test/qemu:refusals.bzl", "fs_families_refusal")
+
 SUPPORTED_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
 
 # The file system a landing runs a general family on (row F3064): ext4, made
@@ -21,3 +23,168 @@ LANDING_FILESYSTEM = "ext4"
 # their targets are named <name>_<file system> like the others, and a target
 # for a file system in neither list is refused by the test.
 UNSUPPORTED_FILESYSTEMS = []
+
+# The families (a test on more than one file system: its targets are named
+# <name>_<file system>, with the kernel and runner suffixes left off) and what
+# each one is, which test/qemu/BUILD.bazel's check_fs_families refuses to be
+# without: a family on two or more file systems that is in none of the three
+# is refused at load, and so is a name here that is no such family.
+#
+# GENERAL: the checks are the same on every file system. A landing runs it on
+# LANDING_FILESYSTEM only, and every night runs it on all of them.
+GENERAL_FAMILIES = [
+    "bench_smoke_test", "credentials_test", "names_random_test",
+    "pjdfstest_chown_native_test", "pjdfstest_chown_test",
+    "pjdfstest_rename2_native_test", "pjdfstest_rename2_test",
+    "pjdfstest_rename_native_test", "pjdfstest_rename_test",
+    "pjdfstest_rest2_native_test", "pjdfstest_rest2_test",
+    "pjdfstest_rest_native_test", "pjdfstest_rest_test", "removed_test",
+    "setid_diff_test_chown", "setid_diff_test_copy_file_range",
+    "setid_diff_test_fallocate", "setid_diff_test_otrunc",
+    "setid_diff_test_punch", "setid_diff_test_setacl",
+    "setid_diff_test_truncate", "setid_diff_test_write",
+    "setid_diff_test_zero", "sibylfs_native_test", "sibylfs_test",
+    "sparse_copy_declined_test", "sparse_copy_test", "stress_short_test",
+    "xfstests_10_test", "xfstests_11_test", "xfstests_12_test",
+    "xfstests_13_test", "xfstests_14_test", "xfstests_15_test",
+    "xfstests_16_test", "xfstests_17_test", "xfstests_18_test",
+    "xfstests_19_test", "xfstests_1_test", "xfstests_20_test",
+    "xfstests_21_test", "xfstests_22_test", "xfstests_23_test",
+    "xfstests_2_test", "xfstests_3_test", "xfstests_4_test", "xfstests_5_test",
+    "xfstests_6_test", "xfstests_7_test", "xfstests_8_test", "xfstests_9_test",
+    "xfstests_ext_generic_192_test", "xfstests_generic_014_test",
+    "xfstests_generic_112_test", "xfstests_generic_208_test",
+    "xfstests_generic_251_test", "xfstests_generic_323_test",
+    "xfstests_generic_446_test", "xfstests_generic_551_test",
+    "xfstests_generic_585_test", "xfstests_generic_617_test",
+    "xfstests_generic_705_test",
+]
+
+# Those of GENERAL_FAMILIES not moved yet: they still run on every file system
+# before a landing. Each move takes its names out of this list; the last move
+# takes the list itself.
+NOT_YET_MOVED = [
+    "bench_smoke_test", "credentials_test", "names_random_test",
+    "pjdfstest_chown_native_test", "pjdfstest_chown_test",
+    "pjdfstest_rename2_native_test", "pjdfstest_rename2_test",
+    "pjdfstest_rename_native_test", "pjdfstest_rename_test",
+    "pjdfstest_rest2_native_test", "pjdfstest_rest2_test",
+    "pjdfstest_rest_native_test", "pjdfstest_rest_test", "removed_test",
+    "setid_diff_test_chown", "setid_diff_test_copy_file_range",
+    "setid_diff_test_fallocate", "setid_diff_test_otrunc",
+    "setid_diff_test_punch", "setid_diff_test_setacl",
+    "setid_diff_test_truncate", "setid_diff_test_write",
+    "setid_diff_test_zero", "sibylfs_native_test", "sibylfs_test",
+    "sparse_copy_declined_test", "sparse_copy_test", "stress_short_test",
+    "xfstests_10_test", "xfstests_11_test", "xfstests_12_test",
+    "xfstests_13_test", "xfstests_14_test", "xfstests_15_test",
+    "xfstests_16_test", "xfstests_17_test", "xfstests_18_test",
+    "xfstests_19_test", "xfstests_1_test", "xfstests_20_test",
+    "xfstests_21_test", "xfstests_22_test", "xfstests_23_test",
+    "xfstests_2_test", "xfstests_3_test", "xfstests_4_test", "xfstests_5_test",
+    "xfstests_6_test", "xfstests_7_test", "xfstests_8_test", "xfstests_9_test",
+    "xfstests_ext_generic_192_test", "xfstests_generic_014_test",
+    "xfstests_generic_112_test", "xfstests_generic_208_test",
+    "xfstests_generic_251_test", "xfstests_generic_323_test",
+    "xfstests_generic_446_test", "xfstests_generic_551_test",
+    "xfstests_generic_585_test", "xfstests_generic_617_test",
+    "xfstests_generic_705_test",
+]
+
+# STAYS: a landing runs it on every file system it has, because of the reason
+# it is under.
+STAYING_FAMILIES = {
+    # asserts how many reads and writes the backing disk saw, or what the
+    # page cache holds: these differ by file system
+    "exact I/O or page-cache assertion": [
+        "atime_test", "crash_test", "create_test", "idle_short_test",
+        "memory_test", "names_test", "passthrough_test", "readonly_test",
+        "rename_diff_test", "rename_test", "setattr_test",
+        "spinup_ratchet_lazytime_test", "spinup_ratchet_noatime_test",
+        "spinup_ratchet_relatime_test", "spinup_ratchet_tt_lazytime_test",
+        "spinup_ratchet_tt_noatime_test", "spinup_ratchet_tt_relatime_test",
+        "write_test",
+    ],
+    # crash, power cut, failing disk or sync: what a restart finds, per sync
+    # scheme (Product's fsync stack)
+    "crash, power cut, failing disk or sync": [
+        "enospc_backing_test", "fault_ace_fs_test", "fault_ace_mixed_test",
+        "fault_backing_test", "fault_cache_test", "fault_freeze_test",
+        "fault_lookup_test", "fault_power_kill_test", "fault_power_test",
+        "fault_recover_test", "fault_shutdown_test", "power_test",
+        "remount_ro_durable_test", "sqlite_durability_test", "stop_proof_test",
+        "xfstests_generic_530_test",
+    ],
+    # what each file system answers is its own (a known difference)
+    "known difference": [
+        "copy_test", "file_data_error_test", "handles_test",
+        "kernel_facts_clone_test", "kernel_facts_fsync_test",
+        "kernel_facts_held_fd_test", "kernel_facts_lease_test",
+        "kernel_facts_mapping_test", "kernel_facts_remount_test",
+        "kernel_facts_special_fsync_test", "kernel_facts_test",
+        "kernel_facts_trim_label_test", "per_open_flags_test",
+        "trim_label_test", "xattr_limits_test",
+    ],
+    # a field of backing_filesystem.h that is not generic
+    "a field of backing_filesystem.h that is not generic": [
+        "deployment_test", "kernel_facts_shutdown_test",
+        "shutdown_through_dcfs_test",
+    ],
+    # not judged for F3064 (new since the list was made): in doubt it stays
+    "not judged for F3064 (new since the list was made): in doubt it stays": [
+        "nfs_source_test", "xfstests_generic_531_test",
+    ],
+    # has no ext4 target: moving it would leave nothing before a landing
+    "no ext4 target exists": [
+        "rename_observer_test", "time_travel_mounted_test",
+    ],
+}
+
+# NIGHTLY: a manual family (long or heavy): no landing runs it, every night
+# runs it on all of them.
+NIGHTLY_FAMILIES = [
+    "fault_ace_mixed_long_test", "stress_long_test", "stress_random_test",
+    "xfstests_10_native_test", "xfstests_11_native_test",
+    "xfstests_12_native_test", "xfstests_13_native_test",
+    "xfstests_14_native_test", "xfstests_15_native_test",
+    "xfstests_16_native_test", "xfstests_17_native_test",
+    "xfstests_18_native_test", "xfstests_19_native_test",
+    "xfstests_1_native_test", "xfstests_20_native_test",
+    "xfstests_21_native_test", "xfstests_22_native_test",
+    "xfstests_23_native_test", "xfstests_2_native_test",
+    "xfstests_3_native_test", "xfstests_4_native_test",
+    "xfstests_5_native_test", "xfstests_6_native_test",
+    "xfstests_7_native_test", "xfstests_8_native_test",
+    "xfstests_9_native_test", "xfstests_dev_native_test", "xfstests_dev_test",
+    "xfstests_generic_616_test", "xfstests_notrun_1_test",
+    "xfstests_notrun_2_test", "xfstests_notrun_3_test",
+    "xfstests_notrun_4_test", "xfstests_slow_10_test", "xfstests_slow_11_test",
+    "xfstests_slow_12_test", "xfstests_slow_13_test", "xfstests_slow_14_test",
+    "xfstests_slow_15_test", "xfstests_slow_16_test", "xfstests_slow_17_test",
+    "xfstests_slow_18_test", "xfstests_slow_19_test", "xfstests_slow_1_test",
+    "xfstests_slow_20_test", "xfstests_slow_2_test", "xfstests_slow_3_test",
+    "xfstests_slow_4_test", "xfstests_slow_5_test", "xfstests_slow_6_test",
+    "xfstests_slow_7_test", "xfstests_slow_8_test", "xfstests_slow_9_test",
+    "xfstests_slow_generic_089_test", "xfstests_slow_generic_476_test",
+    "xfstests_slow_generic_642_test", "xfstests_slow_generic_707_test",
+    "xfstests_slow_generic_750_test",
+]
+
+def check_fs_families():
+    """Fails at load for a family the lists above do not name."""
+    names = [
+        rule["name"]
+        for rule in native.existing_rules().values()
+        if rule["kind"].endswith("_test")
+    ]
+    staying = [name for names in STAYING_FAMILIES.values() for name in names]
+    message = fs_families_refusal(
+        names,
+        SUPPORTED_FILESYSTEMS,
+        GENERAL_FAMILIES,
+        NOT_YET_MOVED,
+        staying,
+        NIGHTLY_FAMILIES,
+    )
+    if message:
+        fail(message)

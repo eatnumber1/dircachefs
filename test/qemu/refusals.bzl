@@ -1192,6 +1192,108 @@ def not_daily_names_refusal(name, left):
         )
     return None
 
+# What a target's name may carry after its file system: the kernel it runs on
+# and the runner.
+_FS_SUFFIXES = ["_uml", "_tcg", "_6_12", "_7_3", "_latest"]
+
+def fs_names_in(name, filesystems):
+    """The file systems a target's name carries, with where each starts."""
+    found = []
+    for fs in filesystems:
+        at = (name + "_").find("_" + fs + "_")
+        if at >= 0:
+            found.append((fs, at))
+    return found
+
+def fs_family_of(name, filesystems):
+    """The family and the file system of a test's name, or None.
+
+    A family is the targets of one test on several file systems, named
+    <name>_<file system> with the kernel and runner suffixes left off.
+
+    Args:
+        name: the target's name.
+        filesystems: the file systems a name may carry, one of them.
+
+    Returns:
+        (family, file system), or None for a name that carries none or two.
+    """
+    found = fs_names_in(name, filesystems)
+    if len(found) != 1:
+        return None
+    fs, at = found[0]
+    family = name[:at] + name[at + len(fs) + 1:]
+    for _ in range(len(_FS_SUFFIXES)):
+        for suffix in _FS_SUFFIXES:
+            if family.endswith(suffix):
+                family = family[:-len(suffix)]
+    return (family, fs)
+
+def fs_families_refusal(names, filesystems, general, not_yet, staying, nightly):
+    """Why a package's families are not all declared, or None.
+
+    Args:
+        names: the names of the package's tests.
+        filesystems: the supported file systems.
+        general: the names of the general families.
+        not_yet: the general families not moved yet: a subset of general.
+        staying: the names of the staying families.
+        nightly: the names of the families that only run at night.
+    """
+    families = {}
+    two = sorted([n for n in names if len(fs_names_in(n, filesystems)) > 1])
+    for name in names:
+        parsed = fs_family_of(name, filesystems)
+        if parsed:
+            families.setdefault(parsed[0], {})[parsed[1]] = True
+    declared = {}
+    twice = []
+    for group in [general, staying, nightly]:
+        for family in group:
+            if family in declared:
+                twice.append(family)
+            declared[family] = True
+    undeclared = sorted([
+        family
+        for family, systems in families.items()
+        if len(systems) > 1 and family not in declared
+    ])
+    stale = sorted([
+        family
+        for family in declared
+        if len(families.get(family, {})) < 2
+    ])
+    not_general = sorted([f for f in not_yet if f not in general])
+    problems = []
+    if two:
+        problems.append("test names with two file systems, which no family " +
+                        "can be declared by: %s" % two)
+    if undeclared:
+        problems.append("tests on several file systems that " +
+                        "test/qemu/filesystems.bzl does not say what they " +
+                        "are: %s" % undeclared)
+    if stale:
+        problems.append("families declared there that are no test on " +
+                        "several file systems: %s" % stale)
+    if twice:
+        problems.append("families declared twice: %s" % sorted(twice))
+    if not_general:
+        problems.append("NOT_YET_MOVED names that are not in " +
+                        "GENERAL_FAMILIES: %s" % not_general)
+    if problems:
+        return refusal(
+            "; ".join(problems),
+            ("add each undeclared family to GENERAL_FAMILIES (its checks " +
+             "are the same on every file system: a landing runs it on " +
+             "ext4 without a journal, every night on all), or under its " +
+             "reason in STAYING_FAMILIES (it needs every file system " +
+             "before a landing: say why), or to NIGHTLY_FAMILIES (manual); " +
+             "take a stale name out; name a test of two file systems with " +
+             "one, <name>_<file system>"),
+            "test/qemu/filesystems.bzl",
+        )
+    return None
+
 def guest_margin_label_refusal(label):
     """Why guest_margin_test refuses a label that is not of this package."""
     if not label.startswith(":"):

@@ -13,6 +13,8 @@ load(
     "cpus_refusal",
     "device_refusal",
     "expected_skips_args",
+    "fs_families_refusal",
+    "fs_family_of",
     "expect_hang_refusal",
     "expected_skips_refusal",
     "guest_limit_refusal",
@@ -1385,6 +1387,46 @@ def _direct_fails_impl(ctx):
     )
     return unittest.end(env)
 
+def _fs_families_impl(ctx):
+    env = unittest.begin(ctx)
+    fss = ["ext4", "xfs", "btrfs"]
+    asserts.equals(env, ("a", "xfs"), fs_family_of("a_xfs", fss))
+    asserts.equals(env, ("a", "xfs"), fs_family_of("a_xfs_6_12_uml", fss))
+    asserts.equals(env, ("t_x", "ext4"), fs_family_of("t_ext4_x", fss))
+    asserts.equals(env, None, fs_family_of("a", fss))
+    asserts.equals(env, None, fs_family_of("a_ext4_xfs", fss))
+    twofold = fs_families_refusal(["a_ext4_xfs"], fss, [], [], [], [])
+    asserts.true(env, twofold.startswith(
+        "test names with two file systems, which no family can be " +
+        "declared by: [\"a_ext4_xfs\"]",
+    ))
+    names = ["a_ext4", "a_xfs", "b_ext4", "c_ext4", "c_btrfs"]
+    asserts.equals(
+        env,
+        None,
+        fs_families_refusal(names, fss, ["a"], ["a"], ["c"], []),
+    )
+    # A family on one file system needs no declaration.
+    asserts.equals(
+        env,
+        None,
+        fs_families_refusal(names, fss, ["a"], [], ["c"], []),
+    )
+    undeclared = fs_families_refusal(names, fss, ["a"], [], [], [])
+    asserts.true(env, undeclared.startswith(
+        "tests on several file systems that test/qemu/filesystems.bzl " +
+        "does not say what they are: [\"c\"]; fix: add each undeclared " +
+        "family to GENERAL_FAMILIES",
+    ))
+    stale = fs_families_refusal(names, fss, ["a", "b"], [], ["c"], [])
+    asserts.true(env, "no test on several file systems: [\"b\"]" in stale)
+    twice = fs_families_refusal(names, fss, ["a"], [], ["a", "c"], [])
+    asserts.true(env, "families declared twice: [\"a\"]" in twice)
+    moved = fs_families_refusal(names, fss, ["a"], ["c"], ["c"], [])
+    asserts.true(env, "NOT_YET_MOVED names that are not in " +
+                      "GENERAL_FAMILIES: [\"c\"]" in moved)
+    return unittest.end(env)
+
 # unittest.make calls rule(), which only works at the top of a .bzl.
 _scripts_cpio_names_test = unittest.make(_scripts_cpio_names_impl)
 _scripts_cpio_refusals_test = unittest.make(_scripts_cpio_refusals_impl)
@@ -1431,6 +1473,7 @@ _device_limit_test = unittest.make(_device_limit_impl)
 _block_size_test = unittest.make(_block_size_impl)
 _direct_fails_test = unittest.make(_direct_fails_impl)
 _refusal_test = unittest.make(_refusal_impl)
+_fs_families_test = unittest.make(_fs_families_impl)
 
 _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
@@ -1478,6 +1521,7 @@ _TESTS = {
     "device_limit": _device_limit_test,
     "direct_fails": _direct_fails_test,
     "refusal": _refusal_test,
+    "fs_families": _fs_families_test,
 }
 
 def refusals_test_suite(name):
