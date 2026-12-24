@@ -8188,11 +8188,27 @@ XFSTESTS_HEAVY = [
     "generic/251",
     "generic/323",
     "generic/446",
+    "generic/530",
+    "generic/531",
     "generic/551",
     "generic/585",
     "generic/616",
     "generic/617",
     "generic/705",
+]
+
+# generic/530 and 531 open file-max / 2 unlinked files (48,847 of QEMU's
+# file-max of 97,705; the UML guest gets the same value on its kernel command
+# line, as its own memory made 96,450 and 48,220) and are CPU bound under
+# emulation.
+# Three runs each, 2026-12-23: 530 is 121 to 392 s on QEMU against 52 to 157 s
+# on UML, 531 184 to 466 s against 58 to 165 s. They run in the UML guest only
+# (the QEMU target is the row-bearer and never runs: uml_only). generic/705
+# stays on QEMU: ext4 is 150 to 155 s on UML against 204 to 323 s, but xfs is
+# 173 to 408 s against 268 to 284 s.
+XFSTESTS_HEAVY_UML = [
+    "generic/530",
+    "generic/531",
 ]
 _XFSTESTS_HEAVY_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_HEAVY)
 _XFSTESTS_NATIVE_SHARD_FLAGS = (
@@ -8203,6 +8219,7 @@ _XFSTESTS_SHARD_FLAGS = _XFSTESTS_NATIVE_SHARD_FLAGS + _XFSTESTS_HEAVY_FLAG
 # A heavy test that a file system's excluded list leaves out has no guest.
 _XFSTESTS_HEAVY_ABSENT = [
     ("generic/208", "btrfs"),
+    ("generic/530", "btrfs"),
     ("generic/705", "btrfs"),
 ]
 
@@ -8306,12 +8323,16 @@ xfstests_test(
 
 [xfstests_test(
     name = "xfstests_%s_test_%s" % (test_id.replace("/", "_"), fstype),
-    cmdline = "xfstests_one=" + test_id + _XFSTESTS_HEAVY_FLAG,
+    cmdline = "xfstests_one=" + test_id + _XFSTESTS_HEAVY_FLAG + (
+        " sysctl.fs.file-max=97705" if test_id in XFSTESTS_HEAVY_UML else ""
+    ),
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
     tags = _POSTSUBMIT_TAGS if (
         (test_id, fstype) in _XFSTESTS_HEAVY_POSTSUBMIT
     ) else [],
+    uml = test_id in XFSTESTS_HEAVY_UML,
+    uml_only = test_id in XFSTESTS_HEAVY_UML,
 ) for test_id in XFSTESTS_HEAVY for fstype in [
     "ext4",
     "xfs",
@@ -8591,7 +8612,8 @@ cc_test(
         "XFSTESTS_ONE_CASE_TARGETS": " ".join(sorted([
             name
             for name in existing_rules()
-            if name.startswith("xfstests_generic_")
+            if name.startswith("xfstests_generic_") and
+               not name.endswith("_uml")
         ])),
         # What a shard's guest and its native twin are given, from the
         # rules themselves.

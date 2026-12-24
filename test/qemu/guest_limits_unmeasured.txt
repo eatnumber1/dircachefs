@@ -252,6 +252,16 @@
 //test/qemu:xfstests_generic_446_test_btrfs
 //test/qemu:xfstests_generic_446_test_ext4
 //test/qemu:xfstests_generic_446_test_xfs
+//test/qemu:xfstests_generic_530_test_ext4
+//test/qemu:xfstests_generic_530_test_ext4_uml
+//test/qemu:xfstests_generic_530_test_xfs
+//test/qemu:xfstests_generic_530_test_xfs_uml
+//test/qemu:xfstests_generic_531_test_btrfs
+//test/qemu:xfstests_generic_531_test_btrfs_uml
+//test/qemu:xfstests_generic_531_test_ext4
+//test/qemu:xfstests_generic_531_test_ext4_uml
+//test/qemu:xfstests_generic_531_test_xfs
+//test/qemu:xfstests_generic_531_test_xfs_uml
 //test/qemu:xfstests_generic_551_test_btrfs
 //test/qemu:xfstests_generic_551_test_ext4
 //test/qemu:xfstests_generic_551_test_xfs
