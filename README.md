@@ -1378,6 +1378,8 @@ common reasons:
 
 ## Testing
 
+Supported file systems: ext4, xfs, btrfs.
+
 Every test, unit tests included, runs as root inside a QEMU guest booted
 from the project's own minimal kernel. There is no host-side test
 execution: dcfs needs root, `open_by_handle_at`, `FS_IOC_GETFSUUID` and

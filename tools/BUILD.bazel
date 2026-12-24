@@ -3272,6 +3272,38 @@ genrule(
     scope = [suite],
 ) for index, suite in enumerate(DAILY_TEST_ROOTS)]
 
+# README.md's "Supported file systems" line, the one list of file systems of
+# test/qemu/filesystems.bzl and the targets a landing or the nightly runs
+# name the same file systems (row F3064).
+cc_test(
+    name = "supported_filesystems_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["supported_filesystems_test.cc"],
+    data = [
+        ":daily_suite_tests_0",
+        ":test_list",
+        "//:README.md",
+        "//test/qemu:filesystems.bzl",
+    ],
+    env = {
+        "DAILY_TESTS": "$(rootpath :daily_suite_tests_0)",
+        "FILESYSTEMS_BZL": "$(rootpath //test/qemu:filesystems.bzl)",
+        "LANDING_TESTS": "$(rootpath :test_list)",
+        "README": "$(rootpath //:README.md)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 genquery(
     name = "test_list",
     expression = "tests(set(%s))" % " ".join(TEST_ROOTS),
@@ -5068,6 +5100,7 @@ TREE_CHECKS = [
     "//tools:shipped_deps_test",
     "//tools:style_check_test",
     "//tools:style_checks_test",
+    "//tools:supported_filesystems_test",
     "//tools:test_needs_test",
     "//tools:test_scope_test",
     "//tools:toolchain_libs_declared_test",

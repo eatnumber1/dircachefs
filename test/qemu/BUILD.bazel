@@ -26,6 +26,7 @@ load("//third_party/debian:trixie.bzl", "TEST_HOST_PROGRAMS")
 load(":kernel_facts.bzl", "SERIES", "kernel_facts_test")
 load(":guest_helpers.bzl", "GUEST_HELPERS_OF_SCRIPT", "RARE_GUEST_HELPERS")
 load(":refusals.bzl", "guest_helpers_refusal")
+load(":filesystems.bzl", "SUPPORTED_FILESYSTEMS")
 load(":stripped.bzl", "stripped")
 load(
     ":manual_tests.bzl",
@@ -149,6 +150,7 @@ exports_files([
     "scripts/run-qemu.sh",
     "scripts/cov-lcov.sh",
     "scripts/check-lcov.sh",
+    "filesystems.bzl",
     "guest_limits.bzl",
     "need_kernel_config.txt",
     "kernel_series_off.txt",
@@ -1480,7 +1482,7 @@ cc_binary(
             "@googletest//:gtest_main",
         ],
     )
-    for fstype in ("ext4", "xfs", "btrfs")
+    for fstype in SUPPORTED_FILESYSTEMS
     for atime in ("relatime", "noatime", "lazytime")
 ]
 
@@ -1530,7 +1532,7 @@ cc_binary(
             "@googletest//:gtest_main",
         ],
     )
-    for fstype in ("ext4", "xfs", "btrfs")
+    for fstype in SUPPORTED_FILESYSTEMS
     for atime in ("relatime", "noatime", "lazytime")
 ]
 
@@ -3101,11 +3103,7 @@ qemu_test_matrix(
         "loop",
     ],
     size = "small" if fstype == "xfs" else "medium",
-) for fstype in [
-    "ext4",
-    "xfs",
-    "btrfs",
-]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 alias(
     name = "sqlite_durability_test",
@@ -3532,7 +3530,7 @@ cc_library(
         ":kernel_facts_lib",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 alias(
     name = "kernel_facts_test",
@@ -3600,7 +3598,7 @@ cc_library(
         ":kernel_facts_trim_label_lib",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # FITRIM (fstrim) and the label ioctls through dcfs answer as on the backing
 # filesystem (guest/trim_label_test.cc; russ, 2026-12-11: "Behave like the
@@ -3634,7 +3632,7 @@ cc_library(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # A sparse file through dcfs keeps its holes as on the backing filesystem:
 # lseek's SEEK_DATA and SEEK_HOLE are forwarded (guest/sparse_copy_test.cc),
@@ -3661,7 +3659,7 @@ cc_library(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # The same without passthrough (guest/sparse_copy_declined_test.cc): a store
 # through a shared mapping of a file open for writing is a data range to the
@@ -3690,7 +3688,7 @@ cc_library(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 test_suite(
     name = "trim_label_test",
@@ -3820,7 +3818,7 @@ cc_library(
         ":kernel_facts_clone_lib",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # A clone of a mount made as dcfs will make its clone of SOURCE
 # (guest/source_clone.h), for the kernel facts below and above.
@@ -3987,7 +3985,7 @@ cc_library(
         ":kernel_facts_held_fd_lib",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # What a filesystem answers to FS_IOC_SHUTDOWN and what it is after one
 # (guest/kernel_facts_shutdown_test.cc; row F1442), on each filesystem.
@@ -4029,7 +4027,7 @@ cc_library(
         ":kernel_facts_shutdown_lib",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # What the kernel-facts tests of the fsync scheme share
 # (docs/plan/notes/fsync-without-spinups-2026-12-23.md): vdc under a
@@ -4198,7 +4196,7 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # What statmount(2) shows of a lazytime mount (guest/statmount_lazytime_test.cc).
 qemu_cc_test(
@@ -4290,7 +4288,7 @@ qemu_cc_test(
         "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # What an ext4 without a journal makes durable by fsync, and what reports a
 # failed write (guest/kernel_facts_ext4_nojournal_test.cc): vdc is made with
@@ -4461,7 +4459,7 @@ cc_library(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # SnapRAID v15.2 over two btrfs data disks that dcfs serves with
 # dcfs.mountpoints, and a parity disk, in the layout of russ's file server
@@ -4928,7 +4926,7 @@ cc_library(
         ":kernel_facts_lease_lib",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # What a stop leaves of the files written in the run (rows F3014 and F3038):
 # recorded once no program can store to them, held while a mapping lives. Its
@@ -4971,7 +4969,7 @@ cc_library(
         ":stop_proof_lib",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 [kernel_facts_test(
     name = "kernel_facts_mapping_test_" + fstype,
@@ -4985,7 +4983,7 @@ cc_library(
         ":kernel_facts_mapping_lib",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # What a write to a virtio-blk disk does while the allocations of the virtio
 # ring fail (guest/kernel_facts_failslab_test.cc): it completes, with its data
@@ -5066,7 +5064,7 @@ _SETID_DIFF_OPS = [
     ],
 ) for op in _SETID_DIFF_OPS]
 
-_SETID_DIFF_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
+_SETID_DIFF_FILESYSTEMS = SUPPORTED_FILESYSTEMS
 
 [qemu_cc_test(
     name = "setid_diff_test_" + fs + "_" + op,
@@ -6000,7 +5998,7 @@ PJDFSTEST_UML_SHARDS = ["chown"]
     time_travel = "ext",
     uml = True,
     uml_sanitizers = True,
-) for shard in PJDFSTEST_UML_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+) for shard in PJDFSTEST_UML_SHARDS for fstype in SUPPORTED_FILESYSTEMS]
 
 [qemu_test_matrix(
     name = "pjdfstest_%s_test" % shard,
@@ -6025,7 +6023,7 @@ PJDFSTEST_UML_SHARDS = ["chown"]
     no_dcfs = True,
     size = "medium",
 ) for shard in PJDFSTEST_SHARDS if shard not in PJDFSTEST_UML_SHARDS
-  for fstype in ["ext4", "xfs", "btrfs"]]
+  for fstype in SUPPORTED_FILESYSTEMS]
 
 # The chown shards' dcfs runs are UML's, so the backing they are listed
 # against is that kernel's too.
@@ -6041,7 +6039,7 @@ PJDFSTEST_UML_SHARDS = ["chown"]
     size = "medium",
     time_travel = "ext",
     uml = True,
-) for shard in PJDFSTEST_UML_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+) for shard in PJDFSTEST_UML_SHARDS for fstype in SUPPORTED_FILESYSTEMS]
 
 [test_suite(
     name = "pjdfstest_test_%s" % fstype,
@@ -6053,7 +6051,7 @@ PJDFSTEST_UML_SHARDS = ["chown"]
         )
         for shard in PJDFSTEST_SHARDS
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 test_suite(
     name = "pjdfstest_test",
@@ -6137,7 +6135,7 @@ test_suite(
     mem = 320,
     no_dcfs = True,
     size = "medium",
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 qemu_test(
     name = "sibylfs_sample_native_test",
@@ -6288,7 +6286,7 @@ qemu_test_matrix(
     # a change of this line.
     cmdline = "stress_seed=20261219 stress_fsx_seed=20261219",
     tags = ["manual"],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # Step 23.4: copy_file_range (shares extents on btrfs and xfs), FICLONE
 # (EOPNOTSUPP: the VFS answers it), the forwarded ioctls (chattr +i) and
@@ -8539,7 +8537,7 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
         "//conditions:default": [],
     }) if shard == 5 and fstype != "xfs" else [],
     uml = shard == 1 and fstype == "ext4",
-) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+) for shard in XFSTESTS_SHARDS for fstype in SUPPORTED_FILESYSTEMS]
 
 # A smoke test against obvious breakage of dcfs under the sanitizers (russ,
 # 2026-12-16): shard 1, the cheapest on ext4, with the guest's dcfs, libraries
@@ -8574,11 +8572,9 @@ xfstests_test(
     ) else [],
     uml = test_id in XFSTESTS_HEAVY_UML,
     uml_only = test_id in XFSTESTS_HEAVY_UML,
-) for test_id in XFSTESTS_HEAVY for fstype in [
-    "ext4",
-    "xfs",
-    "btrfs",
-] if (test_id, fstype) not in _XFSTESTS_HEAVY_ABSENT]
+) for test_id in XFSTESTS_HEAVY
+  for fstype in SUPPORTED_FILESYSTEMS
+  if (test_id, fstype) not in _XFSTESTS_HEAVY_ABSENT]
 
 # The listed "not run" tests with a good reason (guest/xfstests.skipped_reasons)
 # which the shards above skip: here each must still be "not run" for its
@@ -8592,7 +8588,7 @@ xfstests_test(
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
     tags = _POSTSUBMIT_TAGS,
-) for shard in range(1, 5) for fstype in ["ext4", "xfs", "btrfs"]]
+) for shard in range(1, 5) for fstype in SUPPORTED_FILESYSTEMS]
 
 [xfstests_test(
     name = "xfstests_slow_%d_test_%s" % (shard, fstype),
@@ -8640,7 +8636,7 @@ xfstests_test(
     guest_script = "guest/xfstests.sh",
     no_dcfs = True,
     tags = ["manual"],
-) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+) for shard in XFSTESTS_SHARDS for fstype in SUPPORTED_FILESYSTEMS]
 
 # The shards and the heavy tests' guests of a file system, but the postsubmit
 # ones: a suite runs a manual test that it names, and //... would with it.
@@ -8656,7 +8652,7 @@ xfstests_test(
             _XFSTESTS_HEAVY_ABSENT + _XFSTESTS_HEAVY_POSTSUBMIT
         )
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 [test_suite(
     name = "xfstests_slow_test_" + fstype,
@@ -8668,7 +8664,7 @@ xfstests_test(
         ":xfstests_slow_%s_test_%s_uml" % (test_id.replace("/", "_"), fstype)
         for test_id in XFSTESTS_UML_OWN
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 [xfstests_test(
     name = "xfstests_dev_test_" + fstype,
@@ -8676,7 +8672,7 @@ xfstests_test(
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
     tags = ["manual"],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # A guest under time-travel=ext with a rootfs (row F1540): the xfstests image
 # is its third virtio disk (vdc, after the test and scratch disks), served over
@@ -8706,7 +8702,7 @@ xfstests_test(
     time_travel = "ext",
     uml = True,
     uml_sanitizers = True,
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 [xfstests_test(
     name = "xfstests_dev_native_test_" + fstype,
@@ -8715,7 +8711,7 @@ xfstests_test(
     guest_script = "guest/xfstests.sh",
     no_dcfs = True,
     tags = ["manual"],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # Step 17.1: every xfstests target is made by xfstests_test (xfstests.bzl), which
 # gives it the `xfstests` tag that the CI test driver leaves out of the full,
@@ -8914,7 +8910,7 @@ cc_test(
             "$(location guest/pjdfstest.%s_failures)" % kind
             for kind in [
                 "%s.%s" % (fstype, list_name)
-                for fstype in ["ext4", "xfs", "btrfs"]
+                for fstype in SUPPORTED_FILESYSTEMS
                 for list_name in ["backing", "expected"]
             ]
         ]),
@@ -9218,7 +9214,7 @@ qemu_cc_test(
             "@googletest//:gtest_main",
         ],
     )
-    for fstype in ["ext4", "xfs", "btrfs"]
+    for fstype in SUPPORTED_FILESYSTEMS
 ]
 
 # A failed fsync of the cache's WAL poisons the cache: the
@@ -9667,7 +9663,7 @@ qemu_cc_test(
             "@googletest//:gtest_main",
         ],
     )
-    for fstype in ["ext4", "xfs", "btrfs"]
+    for fstype in SUPPORTED_FILESYSTEMS
 ]
 
 # guest/rename_observer_test.cc: a writer exchanging two names while two
@@ -9696,7 +9692,7 @@ qemu_cc_test(
             "@googletest//:gtest_main",
         ],
     )
-    for fstype in ["ext4", "xfs", "btrfs"]
+    for fstype in SUPPORTED_FILESYSTEMS
 ]
 
 # A disk that a guest test can make drop every write (guest/fault_disk.cc),
@@ -9805,7 +9801,7 @@ qemu_cc_test(
             "@googletest//:gtest_main",
         ],
     )
-    for fstype in ["ext4", "xfs", "btrfs"]
+    for fstype in SUPPORTED_FILESYSTEMS
 ]
 
 # guest/remount_ro_durable_test.cc (row F1643; formal/app_sync.tla): a
@@ -9849,7 +9845,7 @@ qemu_cc_test(
             "@googletest//:gtest_main",
         ],
     )
-    for fstype in ["ext4", "xfs", "btrfs"]
+    for fstype in SUPPORTED_FILESYSTEMS
 ]
 
 # guest/kernel_facts_remount_test.cc (row F1643): natively, a read-only
@@ -9880,7 +9876,7 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # guest/kernel_facts_sync_calls_test.cc: what syncfs, sync, fsync, msync and
 # DCFS_IOC_SYNC make durable of a mapping's store and of a write(2) on a dcfs
@@ -10276,7 +10272,7 @@ cc_library(
         ":removed_test_lib",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # Step 26.44: the same binary's tests under forced TCG, with the TCG checks
 # linked in: the end-to-end smoke that a mounted dcfs works on a host without
@@ -10396,7 +10392,7 @@ qemu_cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 test_suite(
     name = "per_open_flags_test",

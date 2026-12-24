@@ -14,6 +14,7 @@ test/qemu/guest/init for the guest side.
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/env:kernel.bzl", "KERNEL_RELEASE")
+load("//test/qemu:filesystems.bzl", "SUPPORTED_FILESYSTEMS")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
@@ -1195,7 +1196,7 @@ def qemu_test_matrix(
         mem = None,
         asan_mem = None,
         modules = [],
-        fstypes = ["ext4", "xfs", "btrfs"],
+        fstypes = SUPPORTED_FILESYSTEMS,
         plain_dcfs = False,
         power_cut = [],
         cmdline = "",
