@@ -67,6 +67,11 @@ struct BackingFilesystem {
   // ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume). Generically none: a
   // directory on another st_dev is then a subvolume to ask.
   std::optional<uint64_t> empty_subvolume_dir_ino = std::nullopt;
+
+  // Whether the type has choices of its own above (and tests on them): false
+  // for a type that is served the generic way, of which the start warns
+  // (GenericWayWarning).
+  bool has_own_choices = false;
 };
 
 // A kernel file handle, as name_to_handle_at(2) returns it.
@@ -97,6 +102,11 @@ DeviceIdentity DeviceIdentityFor(int64_t f_type);
 // any change).
 BackingFilesystem BackingFilesystemFor(int64_t f_type,
                                        std::string_view kernel_release);
+
+// What the start logs, as a WARNING, of a source served the generic way (a
+// type with no choices of its own, BackingFilesystem::has_own_choices): which
+// type, that dcfs has no tests on it, and what dcfs then cannot see.
+std::string GenericWayWarning(int64_t f_type);
 
 // A name for statfs(2)'s f_type, e.g. "ext2/3/4", and "fstype 0x<hex>" for
 // one not in the table. For log and error messages only: no answer depends on

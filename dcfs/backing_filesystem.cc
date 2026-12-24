@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_allowing_o_path.h"
@@ -89,24 +90,39 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
     case BTRFS_SUPER_MAGIC:
       fs.trusted_names = TrustedNamesListedTo::kAnyone;
       fs.empty_subvolume_dir_ino = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
+      fs.has_own_choices = true;
       break;
     case EXT4_SUPER_MAGIC:
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedExt4From);
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
+      fs.has_own_choices = true;
       break;
     case XFS_SUPER_MAGIC:
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
+      fs.has_own_choices = true;
       break;
     case TMPFS_MAGIC:
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
+      fs.has_own_choices = true;
       break;
     default:
       break;
   }
   return fs;
+}
+
+std::string GenericWayWarning(int64_t f_type) {
+  return absl::StrCat(
+      "the source is on a filesystem of type ", FstypeName(f_type),
+      ", which dcfs has no choices of its own for and no tests on: it is "
+      "served the generic way, which works on any filesystem with a UUID and "
+      "file handles. A failure to write that the filesystem does not report to "
+      "fsync cannot "
+      "be seen, and after a power loss the cache may name what the disk "
+      "lost");
 }
 
 std::string FstypeName(int64_t f_type) {

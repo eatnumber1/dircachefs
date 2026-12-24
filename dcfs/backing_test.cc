@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 #include <array>
@@ -46,6 +47,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
@@ -656,6 +658,29 @@ TEST_F(BackingTest, InitRootRejectsACacheForAnotherFilesystem) {
   EXPECT_THAT(InitRoot(other, std::move(fd)),
               StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_EQ(other_mounts.size(), 0u);
+}
+
+// The start warns once that the source is served the generic way, and only
+// then: the source here is on whatever type the test runs on, so the count is
+// that of the type's own choices (the warning's text is
+// backing_filesystem_test's).
+TEST_F(BackingTest, InitRootWarnsOnceOfTheGenericWayAndOnlyForAGenericType) {
+  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, BackingFstatfs(SourceFd()));
+  ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
+  bool generic =
+      !BackingFilesystemFor(static_cast<int64_t>(source_fs.f_type), uts.release)
+           .has_own_choices;
+  {
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(log, Log(_, _, _)).Times(AnyNumber());
+    EXPECT_CALL(log, Log(absl::LogSeverity::kWarning, _,
+                         HasSubstr(GenericWayWarning(
+                             static_cast<int64_t>(source_fs.f_type)))))
+        .Times(generic ? 1 : 0);
+    log.StartCapturingLogs();
+    ASSERT_OK_AND_ASSIGN(FileDescriptor again, syscalls::dup(SourceFd()));
+    ASSERT_THAT(InitRoot(ctx_, std::move(again)), IsOk());
+  }
 }
 
 // InitRoot registers the source's mount fd once: a second call for the same

@@ -3784,6 +3784,7 @@ wrapped_qemu_cc_test(
       ":span_of",
       "//dcfs/testonly:wrapper_calls",
       ":backing",
+      ":backing_filesystem",
       ":clone_source",
       ":context",
       ":device_id",

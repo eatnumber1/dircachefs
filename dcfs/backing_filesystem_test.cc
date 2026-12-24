@@ -32,7 +32,8 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
                          int64_t{NFS_SUPER_MAGIC}, int64_t{PROC_SUPER_MAGIC}}) {
     for (std::string_view release : kReleases) {
       auto [identity, syncfs_fails_when_stopped, trusted_names,
-            empty_subvolume_dir_ino] = BackingFilesystemFor(f_type, release);
+            empty_subvolume_dir_ino, has_own_choices] =
+          BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(syncfs_fails_when_stopped) << f_type << " " << release;
       EXPECT_EQ(trusted_names, f_type == TMPFS_MAGIC
@@ -40,6 +41,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
                                    : TrustedNamesListedTo::kUnknown)
           << f_type;
       EXPECT_FALSE(empty_subvolume_dir_ino.has_value()) << f_type;
+      EXPECT_EQ(has_own_choices, f_type == TMPFS_MAGIC) << f_type;
     }
   }
 }
@@ -50,6 +52,35 @@ TEST(BackingFilesystemTest, TheDefaultsAreTheGenericAnswers) {
   EXPECT_FALSE(generic.syncfs_fails_when_stopped);
   EXPECT_EQ(generic.trusted_names, TrustedNamesListedTo::kUnknown);
   EXPECT_FALSE(generic.empty_subvolume_dir_ino.has_value());
+  EXPECT_FALSE(generic.has_own_choices);
+}
+
+// A type has choices of its own, and is not served the generic way, exactly
+// when one answer above differs from the generic one: ext4, xfs, btrfs and
+// tmpfs (whom its trusted.* names are listed to).
+TEST(BackingFilesystemTest, OnlyTheTypesWithAnAnswerOfTheirOwnAreNamed) {
+  for (std::string_view release : kReleases) {
+    for (int64_t f_type : {int64_t{EXT4_SUPER_MAGIC}, int64_t{XFS_SUPER_MAGIC},
+                           int64_t{BTRFS_SUPER_MAGIC}, int64_t{TMPFS_MAGIC}}) {
+      EXPECT_TRUE(BackingFilesystemFor(f_type, release).has_own_choices)
+          << f_type;
+    }
+    for (int64_t f_type : {int64_t{F2FS_SUPER_MAGIC}, int64_t{NFS_SUPER_MAGIC},
+                           int64_t{0}, int64_t{0x12345678}}) {
+      EXPECT_FALSE(BackingFilesystemFor(f_type, release).has_own_choices)
+          << f_type;
+    }
+  }
+}
+
+// The line the start logs for a source served the generic way says which type
+// it is, that dcfs has no tests on it, and what it then cannot see.
+TEST(BackingFilesystemTest, TheGenericWayWarningNamesTheTypeTheTestsAndTheGap) {
+  std::string warning = GenericWayWarning(F2FS_SUPER_MAGIC);
+  EXPECT_THAT(warning, HasSubstr("f2fs"));
+  EXPECT_THAT(warning, HasSubstr("no tests"));
+  EXPECT_THAT(warning, HasSubstr("does not report"));
+  EXPECT_THAT(GenericWayWarning(0x12345678), HasSubstr("0x12345678"));
 }
 
 // Ext4's syncfs reports a stopped file system from 150c174a6053 (v6.13-rc1),

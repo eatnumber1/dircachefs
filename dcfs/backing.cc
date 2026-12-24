@@ -1033,6 +1033,9 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   ASSIGN_OR_RETURN(struct utsname kernel, syscalls::uname());
   ctx.filesystem = BackingFilesystemFor(probe.identity.fstype, kernel.release);
   ctx.syncfs_fails_if_stopped = ctx.filesystem.syncfs_fails_when_stopped;
+  if (!ctx.filesystem.has_own_choices) {
+    LOG(WARNING) << GenericWayWarning(probe.identity.fstype);
+  }
   ctx.name_max = probe.name_max;
   absl::Status inserted = ctx.mounts.Insert(device, std::move(source_fd));
   if (!absl::IsAlreadyExists(inserted)) RETURN_IF_ERROR(inserted);
