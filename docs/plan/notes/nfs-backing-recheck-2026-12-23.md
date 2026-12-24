@@ -266,36 +266,79 @@ waits for a `REMOVE` under way (`rmdir_sem`).
 directory changes only by a request dcfs serves. Here dcfs, or a program's
 close, changes it with no request at all.
 
-**What to build** (a direction for the step's own design, model first):
+**What to build** (rewritten the same day, after the model:
+`formal/nfs_removal.tla`, and `formal/README.md`, "The NFS removal model").
+The rules that stood here had dcfs hold the file by its name and look the
+`.nfs` name up after its close. Two things were wrong with them. The lookup
+does not wait for the `REMOVE` (M8, measured on v6.18). And dcfs's own hold
+makes every rename over a file two requests (`nfs_rename` renames the busy
+old file first), so that a power loss between them leaves the name missing,
+though no program held the file. The rules are now:
 
-1. *Hold by name, not by handle*, on NFS: `openat(parent, name, O_PATH)`,
-   checked against the row's handle. The hold is then on the name's dentry,
-   and the client always renames. Case B goes away. The hold must last until
-   the last `FORGET`, also when the link count is not 0: that covers every
-   open, and a mapping that outlives its open.
-2. *The end of the hold is a mutation of the parent.* Make the parent's
-   attributes, the child's attributes and the `.nfs` name unknown, durably,
-   before the close. Then close. Then look the `.nfs` name up: the lookup
-   waits for a `REMOVE` under way, because the client holds that name in
-   lookup (`fs/nfs/unlink.c:nfs_call_unlink`, `d_alloc_parallel`) until the
-   answer is in **[I, M8]**. Then read the parent. No timer is needed.
-3. *A name of the client's form is never recorded as present.* A listing
-   that meets one records it unknown, so the listing is served and not
-   complete (`MarkUnknown` does this for unidentified subvolumes). Unknown
-   names do not make other lookups list again.
-4. Show the `.nfs` names in listings, as NFS does.
-5. At a stop: record the unknowns, and let the next start resolve them. The
-   stop sends nothing to the backing.
-6. An `rmdir` that finds the directory in dcfs's books of holds first serves
-   the forgets already queued.
+1. *Open by name.* dcfs opens a backing file by one of the names it knows,
+   and compares the handle with the row's; on a mismatch it resolves the name
+   again, as today. If it knows no name (a handle that came through an NFS
+   export of dcfs, or names left unknown by a failure), it opens by handle,
+   and then a later unlink removes the file under that open.
+2. *Close before the change.* Before an unlink of a file or a rename over
+   it, dcfs closes each descriptor that serves no open (the hold until
+   `FORGET`; `HoldForRemoval` takes none). The one that serves the opens
+   stays, with its backing id, until the last `RELEASE` is served. Without
+   passthrough it is all the program has. With passthrough the program's own
+   file would keep the file, but closing the id breaks later opens: the
+   inode keeps the old backing until its last close, and an open with
+   another one fails with `EIO` (`fs/fuse/iomode.c`:
+   `fuse_inode_uncached_io_start`, `fuse_file_io_open`).
+3. *Mark, and prove.* Phase 1 marks the parent durably as one that may hold a
+   `.nfs` name; the mark covers the file's attributes. It ends when phase 3's
+   read by handle finds the file gone, or when a later listing shows no
+   `.nfs` name. Until then nothing of the two is recorded, and the kernel
+   gets a timeout of 0. No open that dcfs knows of is no proof: a mapping
+   outlives its `RELEASE` under passthrough.
 
-The model (`formal/dcfs.tla`, `formal/lifetime.tla`) has no such step: a
-removal that changes the parent a second time. It comes first.
+An `rm` of a file nobody uses is then one request. `.nfs` names are shown in
+listings, as NFS shows them. A stop and a start do nothing.
 
-An alternative was considered: dcfs renames the file itself, and unlinks it
-at the end. That makes both changes ordinary mutations. It does not remove
-the need for rules 2 and 3: a mapping or a dead mount can hold the dentry
-without dcfs knowing, and the client would rename again.
+**Compared, and not chosen: dcfs renames the file into a hidden directory of
+its own**, and unlinks it there at the last `FORGET`; a file that is replaced
+is linked there first. The model kept every property with it, for `O_PATH`
+users too (3.4 million states). Against it:
+
+| | Close before | Hidden directory |
+| --- | --- | --- |
+| Requests for an `rm`, a rename over a file | 1, 1 | 2, 3 (`LINK`, `RENAME`, `REMOVE`) |
+| Left behind by a crash of dcfs | nothing | the file, until the next start, or for ever if there is none |
+| In the user's export | nothing | a directory in SOURCE's root, seen by all but dcfs; writable by every caller, or the rename runs as root and the server's own check is skipped |
+| `subtree_check` | no handle changes | the handle holds the parent (`fs/nfsd/nfsfh.c:_fh_update`), so old handles can go stale at each `rm` |
+| Link counts | the backing's | one too many on a file's other names; a server without links, or at its limit, needs another way |
+| Several subvolumes or project directories in an export | no matter | the rename fails with `EXDEV`, and the first scheme is needed as well |
+| New rules | three | four, one of them at the start |
+
+**What the choice gives up.** A program that holds a file by an `O_PATH`
+descriptor on dcfs's mount cannot open it by that descriptor after the
+removal: `ESTALE`, where NFS alone keeps the file. dcfs is not told of such a
+descriptor, and the count of lookups does not tell it either: the kernel has
+just looked the name up at every unlink. An open by path that races the
+removal is safe: the VFS looks the path up again on `ESTALE`
+(`fs/namei.c:do_filp_open`).
+
+Two smaller ones, when a request is served before the `RELEASE` of an earlier
+close: a false `ENOTEMPTY`, and a rename that is two requests. The kernel
+sends `RELEASE`s in order while fewer than `max_background` background
+requests wait for their reply (`fs/fuse/dev.c:flush_bg_queue`). dcfs cannot
+tell a `RELEASE` that the kernel holds back from a program that has the file
+open except by emptying the queue, which other programs can keep from ever
+being empty; so this stays a limitation.
+
+`max_background`: dcfs asks for none (`dcfs/fuse_wire.h:InitLimits`), so the
+kernel uses 12. It may ask for up to 65535, a 16-bit field; the limit
+`max_user_bgreq` binds only a server without `CAP_SYS_ADMIN`
+(`fs/fuse/inode.c:process_init_limits`). A higher one lets more `READ`s of a
+file without passthrough wait in front of other requests, and dcfs serves one
+at a time. Readahead stops at `congestion_threshold`, a number of its own (9
+by default). With passthrough no such `READ`s come. So: raise it only when
+passthrough is granted. It makes the two cases above rarer and proves
+nothing. [I]
 
 ## 5. The client's own caches
 
@@ -385,8 +428,9 @@ root proves nothing on NFS, and costs nothing.
 **The start's and the stop's assumption** (same boot and same mount: carry
 the dirty rows) holds for data. The pages live in the client, which outlives
 dcfs, and the client sends uncommitted writes again after a server restart.
-It fails in one place: a stop closes the holds of question 4, and the
-directories change after the clean flag is written.
+It fails in one place: a stop closes the descriptors of removed files, and
+their directories change after the clean flag is written. The mark of
+question 4 covers it.
 
 **What F3061 needs for NFS** (fsyncs on one timer, not a `syncfs` on a
 request):
@@ -416,7 +460,7 @@ request):
 | `no_root_squash` | holds; add no `all_squash` |
 | `async` exports: delete the cache after a server crash | holds |
 | Phase 14's generation is a digest of the handle | untouched: random generations stand (`fuse_gen`), and nothing here needs the abandoned FUSE work |
-| Infinite entry and attribute timeouts | fine, once question 4 is fixed: `DropKernelAttrs` must also run when a hold ends |
+| Infinite entry and attribute timeouts | fine, once question 4 is fixed: 0 for a directory marked as in question 4 |
 | **Soft mounts: neither refused nor advised against** | **its reason fails** |
 
 The reason given was that a timeout is an ordinary backing error: unknown
@@ -483,7 +527,7 @@ Each is one case of a new `kernel_facts_nfs_test` (C++), on 6.18.
 | M5 | The ACL example: natively refused, mode 0640 seen by the client. |
 | M6 | Unlink with a descriptor on a nameless dentry: a `REMOVE` and no rename; then `statx` and a read, before and after a server restart. |
 | M7 | A long queue of forgets, then an `rmdir`: which is served first. |
-| M8 | A lookup of a `.nfs` name waits for the `REMOVE` under way. |
+| M8 | A lookup of a `.nfs` name waits for the `REMOVE` under way. (Measured: it does not.) |
 | M9 | mtime after a write, before and after the delegation goes back (7.3-rc7). |
 | M10 | Passthrough read, write and `mmap` on an NFS file. |
 | M11 | The RPCs of one cold listing, per file. |
@@ -503,8 +547,8 @@ on NFS in unit tests in a guest, and no test-only switch is needed.
 | 3 | The parent check (item 4) | a parent whose `statx` says `ESTALE`: the child gets `EIO` and keeps its row |
 | 4 | An automount point is a boundary stub | listing a directory with a `crossmnt` child works and shows it |
 | 5 | No generation read, no `system.nfs4_*` in the cache, access times `kNever` | mountstats: no `OPEN` in a listing; the ACL after a chmod is the backing's |
-| 6 | Model: a removal that changes the parent again | a known-bug configuration of today's code that violates the listing's invariant |
-| 7 | Removal on NFS: the six rules of question 4. Two or three landings: hold by name; the end of the hold; the listing rule | the directory's mtime and listing after `rm`, equal to a native mount's; a file open in a program reads on after an unlink with a cold dentry cache |
+| 6 | Model: a removal that changes the parent again (done: `formal/nfs_removal.tla`) | a known-bug configuration of today's code that violates the listing's invariant |
+| 7 | Removal on NFS: the three rules of question 4, one landing each: open by name; close before the change; the mark | the directory's mtime and listing after `rm`, equal to a native mount's; a file open in a program reads on after an unlink with a cold dentry cache |
 | 8 | `Flush` flushes the backing | `close` on a full server returns what a native `close` returns |
 | 9 | Permissions under an ACL (question R2) | the group member of M5 is refused through dcfs |
 | 10 | The start: refuse NFS other than 4.1 and later, and soft mounts (R1, R3); remove the refusal; README | the end-to-end guest test: contents, warm pass, restart, outage, changed fsid |

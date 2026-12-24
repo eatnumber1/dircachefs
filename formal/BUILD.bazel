@@ -2933,6 +2933,71 @@ SUBVOL_PINS_KNOWN_BUGS = {
     for bug, violation in SUBVOL_PINS_KNOWN_BUGS.items()
 ]
 
+# The NFS removal model (nfs_removal.tla; README.md, "The NFS removal
+# model"; row F1628): what the NFS client's .nfsXXXX names do to a directory
+# dcfs caches, and the removal that keeps it right.
+[
+    tlc_test(
+        name = "nfs_removal%s_test" % variant,
+        resources = "default",
+        size = "medium",
+        timeout = "long",
+        config = "MC_nfs_removal%s.cfg" % variant,
+        spec = "nfs_removal.tla",
+    )
+    for variant in [
+        "",
+        "_overtaken",
+        "_overtaken_rmdir",
+        "_rmdir",
+        "_served",
+    ]
+]
+
+# Its known bugs (today's removal over NFS, and each rule of the scheme left
+# out), what the scheme gives up (limitations), and the witnesses of the
+# states its rules are about. Each stops within a second or two.
+NFS_REMOVAL_VIOLATIONS = {
+    "known_bugs/nfs_removal_closes_serving": "UsedFileExists",
+    "known_bugs/nfs_removal_keeps_own": "ReplaceAtomic",
+    "known_bugs/nfs_removal_keeps_own_rmdir": "RmdirHonest",
+    "known_bugs/nfs_removal_kernel_caches": "KernelTrue",
+    "known_bugs/nfs_removal_mark_lost": "DirAttrsTrue",
+    "known_bugs/nfs_removal_no_proof": "DirAttrsTrue",
+    "known_bugs/nfs_removal_open_by_handle": "UsedFileExists",
+    "known_bugs/nfs_removal_records_silly": "NoGhostName",
+    "known_bugs/nfs_removal_today_attrs": "DirAttrsTrue",
+    "known_bugs/nfs_removal_today_listing": "NoGhostName",
+    "known_bugs/nfs_removal_today_removed": "UsedFileExists",
+    "known_bugs/nfs_removal_today_replace": "ReplaceAtomic",
+    "known_bugs/nfs_removal_trusts_release": "DirAttrsTrue",
+    "limitations/nfs_removal_overtaken_replace": "ReplaceAtomic",
+    "limitations/nfs_removal_overtaken_rmdir": "RmdirHonest",
+    "limitations/nfs_removal_path_user": "UsedFileExists",
+    "MC_nfs_removal_reach_mark_ended": "NoMarkEndedReached",
+    "MC_nfs_removal_reach_mark_kept": "NoMarkKeptReached",
+    "MC_nfs_removal_reach_second_name": "NoSecondNameReached",
+}
+
+[
+    tlc_test(
+        name = "%s_test" % config.replace(
+            "known_bugs/",
+            "known_bug_",
+        ).replace(
+            "limitations/",
+            "limitation_",
+        ).removeprefix("MC_"),
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "%s.cfg" % config,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "nfs_removal.tla",
+    )
+    for config, invariant in NFS_REMOVAL_VIOLATIONS.items()
+]
+
 
 # The kernel cache model (kcache.tla; README.md, "The kernel cache model";
 # plan 12.20a): what the kernel serves from its dentries and attributes with

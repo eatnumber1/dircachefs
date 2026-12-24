@@ -164,6 +164,15 @@ unmapped: lifetime_probe_list_in_memory
 unmapped: lifetime_stub_nodeid_reused
 unmapped: lifetime_tmpfile_row_survives_crash
 unmapped: linkcreate_failed_phase3_eexist
+unmapped: nfs_removal_closes_serving
+unmapped: nfs_removal_keeps_own
+unmapped: nfs_removal_keeps_own_rmdir
+unmapped: nfs_removal_kernel_caches
+unmapped: nfs_removal_mark_lost
+unmapped: nfs_removal_no_proof
+unmapped: nfs_removal_open_by_handle
+unmapped: nfs_removal_records_silly
+unmapped: nfs_removal_trusts_release
 unmapped: phase1_reads_every_guard_event
 unmapped: phase1_reads_every_guard_event_eagain
 unmapped: phase3_attrs_seq_only
@@ -304,3 +313,7 @@ absent_cap_by_mutation_row | //dcfs:metadata_cache_test MetadataCacheTest.WhenAC
 reader_release_records_absent_cap |//dcfs:dir_cache_fs_test PunchUndoneTest.AReadersLastReleaseRecordsNoAbsentCapability
 sync_kept_row_drives | //dcfs:dir_cache_fs_test DeadConnectionTest.AKeptFilesRowDrivesNoSyncPoint
 sync_clears_dead_held |//dcfs:dir_cache_fs_test DeadConnectionTest.ASyncPointKeepsAKeptFilesRow
+nfs_removal_today_attrs | limitation: F1628
+nfs_removal_today_listing | limitation: F1628
+nfs_removal_today_removed | limitation: F1628
+nfs_removal_today_replace | limitation: F1628
