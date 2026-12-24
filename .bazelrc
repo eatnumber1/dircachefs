@@ -81,7 +81,10 @@ build --nobuild_runfile_links
 # (the rc file parser takes one backslash away). Our code builds with
 # -Weverything (phase 7.3), less the deny-list below: one flag a line, each
 # with its reason, and each named in SUPPRESSION_ENTRIES (tools/repo_shape.py).
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Weverything,-Werror
+# And every error at once, not clang's first 20: a new warning or a rename finds
+# more, and a --copt on the command line for it, another configuration, threw
+# the server's analysis away (52 times in nine hours of 2026-12-24).
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Weverything,-Werror,-ferror-limit=0
 # External headers are system headers (-isystem): -Weverything finds what
 # Abseil and the others leave in theirs, which is not ours to fix.
 build --features=external_include_paths
