@@ -14348,9 +14348,10 @@ TEST_F(DirCacheFSTest, AGenerationThatCannotBeReadIsAnError) {
   EXPECT_THAT(ParentOf(ctx_, e, std::nullopt), IsOkAndHolds(d));
   name = "d";
   ReadReopenFailure() = EIO;
-  EXPECT_EQ(
-      StatusToErrno(CheckMountpointsOnBacking(source, {&name, 1}).status()),
-      EIO);
+  EXPECT_EQ(StatusToErrno(
+                CheckMountpointsOnBacking(ctx_.filesystem, source, {&name, 1})
+                    .status()),
+            EIO);
 }
 
 // A directory whose names take more than one getdents64: each batch is probed
@@ -14455,20 +14456,24 @@ TEST_F(DirCacheFSTest, AMountpointsNameIsADirectory) {
   FakeSubvolume("sub");
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   std::string names[] = {"plain", "share", "sub"};
-  ASSERT_OK_AND_ASSIGN(MountpointsOnBacking found,
-                       CheckMountpointsOnBacking(source, names));
+  ASSERT_OK_AND_ASSIGN(
+      MountpointsOnBacking found,
+      CheckMountpointsOnBacking(ctx_.filesystem, source, names));
   EXPECT_TRUE(found["plain"].has_value());
   EXPECT_FALSE(found["share"].has_value());
   EXPECT_FALSE(found["sub"].has_value());
   for (std::string name : {"file", "nothing"}) {
-    EXPECT_THAT(CheckMountpointsOnBacking(source, {&name, 1}).status(),
-                StatusIs(absl::StatusCode::kInvalidArgument,
-                         HasSubstr("must name a directory")))
+    EXPECT_THAT(
+        CheckMountpointsOnBacking(ctx_.filesystem, source, {&name, 1}).status(),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 HasSubstr("must name a directory")))
         << name;
   }
   StatxFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(CheckMountpointsOnBacking(source, names).status()),
-            EIO);
+  EXPECT_EQ(
+      StatusToErrno(
+          CheckMountpointsOnBacking(ctx_.filesystem, source, names).status()),
+      EIO);
 }
 
 // What is exported below SOURCE changes only behind dcfs (README.md, "Network

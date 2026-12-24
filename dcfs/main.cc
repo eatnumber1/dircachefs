@@ -693,8 +693,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   ASSIGN_OR_RETURN(WritebackWatch writeback,
                    WritebackWatch::Open(ctx.writeback));
 
-  ASSIGN_OR_RETURN(auto mountpoints_on_backing,
-                   CheckMountpointsOnBacking(source_fd, options.mountpoints));
   ctx.mountpoints.names.insert(options.mountpoints.begin(),
                                options.mountpoints.end());
   ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source_fd));
@@ -703,6 +701,9 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
            << "SOURCE is on NFS, which dcfs does not support yet (README, "
               "\"Network backings\")";
   }
+  ASSIGN_OR_RETURN(auto mountpoints_on_backing,
+                   CheckMountpointsOnBacking(ctx.filesystem, source_fd,
+                                             options.mountpoints));
   ASSIGN_OR_RETURN(std::string boot_id, ReadBootId());
   // Which instance of the backing filesystem this run serves: SOURCE's own
   // mount, held for the run.

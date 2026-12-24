@@ -993,6 +993,7 @@ absl::StatusOr<MountFlags> SourceMountFlags(const FileDescriptor &source_fd) {
 absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
                                        const FileDescriptor &source_fd) {
   ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, source_fd));
+  ctx.filesystem = probe.filesystem;
   return probe.identity;
 }
 

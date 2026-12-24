@@ -4,7 +4,6 @@
 #include <fcntl.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
-#include <sys/statfs.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -31,14 +30,11 @@
 namespace dcfs {
 
 absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
-    const FileDescriptor &source_fd, std::span<const std::string> names) {
+    const BackingFilesystem &filesystem, const FileDescriptor &source_fd,
+    std::span<const std::string> names) {
   constexpr unsigned int kIdentityMask = STATX_BASIC_STATS | STATX_BTIME;
   ASSIGN_OR_RETURN(struct statx source,
                    BackingStatx(source_fd, "", AT_EMPTY_PATH, kIdentityMask));
-  ASSIGN_OR_RETURN(struct statfs sfs, BackingFstatfs(source_fd));
-  // Only for whether it has generations, which no kernel release changes.
-  BackingFilesystem filesystem = BackingFilesystemFor(
-      static_cast<int64_t>(sfs.f_type), /*kernel_release=*/"");
   MountpointsOnBacking found;
   for (const std::string &name : names) {
     // Not by O_DIRECTORY, which has an NFS client mount what the server has

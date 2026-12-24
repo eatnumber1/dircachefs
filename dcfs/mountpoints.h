@@ -12,6 +12,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
@@ -37,9 +38,11 @@ using MountpointsOnBacking =
 
 // dcfs.mountpoints' names (HelperOptions::mountpoints), before the cache is
 // read: each must be a directory of SOURCE's root on the backing, which a
-// mount can cover; a usage mistake otherwise.
+// mount can cover; a usage mistake otherwise. `filesystem` is SOURCE's
+// (ProbeRoot's).
 absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
-    const FileDescriptor &source_fd, std::span<const std::string> names);
+    const BackingFilesystem &filesystem, const FileDescriptor &source_fd,
+    std::span<const std::string> names);
 
 // After Startup, before serving: the rows the cache has for each of
 // dcfs.mountpoints' names (NoteMountpoint, which forgets what is cached below

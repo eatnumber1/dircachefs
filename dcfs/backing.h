@@ -94,7 +94,8 @@ struct NewChild {
 absl::StatusOr<MountFlags> SourceMountFlags(const FileDescriptor &source_fd);
 
 // Probes the source root `source_fd` (any fd on the source directory,
-// including O_PATH) for the identity Migrate() seeds a fresh cache with.
+// including O_PATH) for the identity Migrate() seeds a fresh cache with, and
+// sets ctx.filesystem, which the start uses before InitRoot.
 absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
                                        const FileDescriptor &source_fd);
 

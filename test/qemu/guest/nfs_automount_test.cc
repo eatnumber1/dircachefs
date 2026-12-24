@@ -76,7 +76,7 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
   // A name for dcfs.mountpoints, as one that another filesystem is on.
   std::string names[] = {"share"};
   absl::StatusOr<MountpointsOnBacking> on_backing =
-      CheckMountpointsOnBacking(root, names);
+      CheckMountpointsOnBacking(ctx.filesystem, root, names);
   EXPECT_THAT(on_backing.status(), IsOk());
   if (on_backing.ok()) EXPECT_FALSE((*on_backing)["share"].has_value());
   ASSERT_THAT(Startup(ctx, std::move(root), "boot", /*mount_id=*/1), IsOk());
