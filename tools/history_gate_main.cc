@@ -667,6 +667,7 @@ class Gate {
   bool SplitRun() const;
   bool ListRun(const std::string &commit, absl::btree_set<std::string> *run);
   bool AtTip();
+  bool StillTip();
   bool NoKey(std::string_view output);
   bool AfterRun(std::string_view mode, bool filtered,
                 const std::vector<std::string> &targets);
@@ -1439,6 +1440,7 @@ bool Gate::AfterRun(std::string_view mode, bool filtered,
     return Die(absl::StrCat(no_verdict, " (", run.status().ToString(), ")"));
   }
   if (run->interrupted) return Interrupted();
+  if (!StillTip()) return false;
   TakeTime(mode, Monotonic() - started, output);
   return TakeExit(mode, run->exit_code, output, no_verdict,
                   absl::c_linear_search(targets, "//..."));
@@ -1456,6 +1458,22 @@ bool Gate::AtTip() {
         "and fix the tool on main that writes there"));
   }
   return ReadRoots(tip_);
+}
+
+// Whether the checkout is still TIP and nothing in it changed while Bazel ran
+// there. If somebody else worked in it, what Bazel judged may not be TIP: no
+// verdict, whether it passed or failed. (A change that was undone before the
+// run's end is not seen.)
+bool Gate::StillTip() {
+  std::string head(absl::StripAsciiWhitespace(Git({"rev-parse", "HEAD"}).out));
+  std::string changed = Git({"status", "--porcelain"}).out;
+  if (head == tip_ && changed.empty()) return true;
+  return Die(absl::StrCat(
+      "the tree changed under the gate: ", wt_, " was at ", Short(tip_),
+      " and is at ", Short(head), " (",
+      absl::StrJoin(absl::StrSplit(changed, '\n', absl::SkipEmpty()), ", "),
+      "); fix: let nobody work in a checkout while its gate runs; put the "
+      "tree right and run the gate again"));
 }
 
 bool Gate::Record() {
@@ -1774,7 +1792,7 @@ bool Gate::RunBazelWatched(const std::vector<std::string> &argv,
   }
   if (run->interrupted) return Interrupted();
   *code = run->exit_code;
-  return true;
+  return StillTip();
 }
 
 // A test of `tests` failed under coverage (Bazel's exit 3, `output` is its

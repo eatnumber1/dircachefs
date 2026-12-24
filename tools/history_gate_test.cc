@@ -2318,6 +2318,25 @@ TEST_F(SplitAfterTest,
                                   "cache"));
 }
 
+// A checkout somebody changed while Bazel ran in it gives no verdict, neither
+// a pass nor a refusal: what ran may not be TIP. A worker edited files in a
+// lane whose gate then judged them (2026-12-23).
+TEST_F(SplitAfterTest, ATreeThatChangedUnderTheGateIsNoVerdict) {
+  std::string tip = Rev("HEAD");
+  for (const Vars &intruder : {Vars{{"FAKE_INTRUDER_FILE", "lib.py"}},
+                               Vars{{"FAKE_INTRUDER_FILE", "lib.py"},
+                                    {"TREE_FAIL", "//tools:x_test"},
+                                    {"TREE_STATUS", "3"}},
+                               Vars{{"FAKE_INTRUDER_COMMIT", "1"}}}) {
+    Result run = Gate({base_, tip}, Split(intruder));
+    EXPECT_EQ(run.code, 2) << run.out;
+    EXPECT_THAT(run.out, HasSubstr("the tree changed under the gate"));
+    EXPECT_THAT(run.out, Not(HasSubstr("history gate: PASSED")));
+    EXPECT_THAT(run.out, Not(HasSubstr("REFUSED")));
+    Git({"reset", "-q", "--hard", tip});
+  }
+}
+
 // One line per stage, `history gate: time: STAGE SECONDS s`, and the count of
 // the tests run against served from Bazel's cache for each part of AFTER; the
 // tests that ran (not cached) for over 300 s, slowest first.
