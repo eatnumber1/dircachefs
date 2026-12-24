@@ -60,6 +60,11 @@ build --disk_cache=~/.cache/bazel-disk-cache
 # (the three hours before): what is left is what runs here (russ, 2026-12-23:
 # "let's clear the [Bazel] cache so it's not wasting 150 gigs on my machine").
 build --experimental_disk_cache_gc_max_size=40G
+# A test's runfiles tree is made on this disk only for what runs here (a local
+# test, `bazel run`): a remote test gets its files from the executor's own
+# tree. A lane that ran a landing made 1,664 of them that took over 100 ms
+# each, 1,204 s in all, in the hour before 02:38 on 2026-12-24.
+build --nobuild_runfile_links
 
 # Warnings: every warning in our code is an error, compile and link, and
 # external repositories (abseil, liburing, SQLite, ...)

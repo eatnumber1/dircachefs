@@ -7047,7 +7047,8 @@ def main(argv):
         help="also run approved_settings and fds_never_paths over the "
         "sources this manifest "
         "(bazel-bin/dcfs/shipped_sources.txt) lists, read from the current "
-        "directory: run it from bazel-bin/dcfs/shipped_sources.runfiles/_main")
+        "directory: run it from bazel-bin/dcfs/shipped_sources.runfiles/_main "
+        "(built with --build_runfile_links)")
     parser.add_argument(
         "--test-graph", metavar="GRAPH",
         help="also run host_tests_kernel_layer and mechanized_labels over "
