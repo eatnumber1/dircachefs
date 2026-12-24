@@ -38,6 +38,12 @@ TEST(NfsdStartTest, NfsV3KeepsGraceLeaseAndThreads) {
                            "--no-nfs-version 4 8\n"));
 }
 
+TEST(NfsdStartTest, BothVersionsTurnsNeitherOff) {
+  EXPECT_THAT(StartNfsd({"/bin/echo"}, NfsVersion::kV3AndV4),
+              IsOkAndHolds("--grace-time 10 --lease-time 30 --nfs-version 3 "
+                           "--nfs-version 4 8\n"));
+}
+
 TEST(NfsdStartTest, ReturnsRpcNfsdsFailure) {
   EXPECT_THAT(
       StartNfsd({"/bin/false"}, NfsVersion::kV3),
@@ -53,6 +59,12 @@ TEST(RpcMountdArgsTest, GetsTheCellsVersionFlags) {
                           "--foreground"));
 }
 
+TEST(RpcMountdArgsTest, BothVersionsTurnsNeitherOff) {
+  EXPECT_THAT(
+      RpcMountdArgs(NfsVersion::kV3AndV4),
+      ElementsAre("--nfs-version", "3", "--nfs-version", "4", "--foreground"));
+}
+
 TEST(NfsMountArgsTest, MountsTheCellsVersionWithLocking) {
   EXPECT_THAT(
       NfsMountArgs(NfsVersion::kV3, "127.0.0.1:/src", "/nfs"),
@@ -60,6 +72,22 @@ TEST(NfsMountArgsTest, MountsTheCellsVersionWithLocking) {
   EXPECT_THAT(
       NfsMountArgs(NfsVersion::kV4, "127.0.0.1:/mnt", "/nfs"),
       ElementsAre("-t", "nfs4", "-o", "vers=4.0", "127.0.0.1:/mnt", "/nfs"));
+}
+
+TEST(NfsMountArgsTest, MountsEachClientVersionWithItsOptions) {
+  EXPECT_THAT(
+      NfsMountArgs(NfsClientVersion::kV42, "127.0.0.1:/src", "/nfs"),
+      ElementsAre("-t", "nfs4", "-o", "vers=4.2", "127.0.0.1:/src", "/nfs"));
+  EXPECT_THAT(NfsMountArgs(NfsClientVersion::kV41, "127.0.0.1:/src", "/nfs",
+                           "hard,nocto"),
+              ElementsAre("-t", "nfs4", "-o", "vers=4.1,hard,nocto",
+                          "127.0.0.1:/src", "/nfs"));
+  EXPECT_THAT(
+      NfsMountArgs(NfsClientVersion::kV40, "127.0.0.1:/src", "/nfs"),
+      ElementsAre("-t", "nfs4", "-o", "vers=4.0", "127.0.0.1:/src", "/nfs"));
+  EXPECT_THAT(
+      NfsMountArgs(NfsClientVersion::kV3, "127.0.0.1:/src", "/nfs"),
+      ElementsAre("-t", "nfs", "-o", "vers=3", "127.0.0.1:/src", "/nfs"));
 }
 
 }  // namespace

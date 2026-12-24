@@ -157,6 +157,7 @@
 # tests
 //test/qemu:cthon04_failure_test_bin
 //test/qemu:cthon04_fixture
+//test/qemu:kernel_facts_nfs_lib
 //dcfs/testonly:files_test_bin
 //dcfs/testonly:cost_counter_test_bin
 //dcfs/testonly:trace_recorder_test_bin

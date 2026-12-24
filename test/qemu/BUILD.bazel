@@ -5708,6 +5708,43 @@ wrapped_qemu_cc_test(
     ("nfs4", "OverNfs4"),
 ]]
 
+# What the Linux NFS client does that an NFS backing depends on, on the
+# guest's own knfsd (guest/kernel_facts_nfs_test.cc; docs/plan/notes/
+# nfs-backing-recheck-2026-12-23.md, each of its measurements but M7, M9 and
+# M12).
+cc_library(
+    name = "kernel_facts_nfs_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_nfs_test.cc"],
+    alwayslink = True,
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        "//dcfs:span_of",
+        "//dcfs:subprocess",
+        "@absl//absl/container:btree",
+        "@absl//absl/synchronization",
+    ],
+)
+
+kernel_facts_test(
+    name = "kernel_facts_nfs_test",
+    size = "small",
+    srcs = [],
+    # SCSI disks, as nfs_backing_test has them: the second, with a file system
+    # of its own, is served below the first.
+    disks = [
+        ("sda", "ext4", "64M"),
+        ("sdb", "ext4", "16M"),
+    ],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = [
+        ":kernel_facts_nfs_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # pjdfstest (step 4.5): POSIX conformance, ~8800 checks
 # (github.com/pjd/pjdfstest) run twice -- through the dcfs mount and
 # directly against the backing filesystem -- and diffed; see

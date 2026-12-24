@@ -1,0 +1,2633 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the Linux NFS client does that an NFS backing for dcfs depends on,
+// measured on the guest's own knfsd, one case for each number of "Measurements
+// to make" in docs/plan/notes/nfs-backing-recheck-2026-12-23.md (M7, M9 and
+// M12 are in none: no step rests on them). No dcfs runs here. The server
+// serves NFSv3 and all of NFSv4 from the test's first disk, as the cthon04
+// cells do. A verdict is a count of RPCs from /proc/self/mountstats or the
+// result of a call, never a time; a statx that must reach the server forces
+// it (AT_STATX_FORCE_SYNC). Each value is also logged as "FACT <name> <value>".
+#include <asm-generic/errno.h>
+#include <fcntl.h>
+#include <linux/fs.h>
+#include <linux/fuse.h>
+#include <linux/limits.h>
+#include <linux/stat.h>
+// include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <signal.h>
+#include <sys/inotify.h>
+#include <sys/mman.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
+#include <sys/poll.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
+#include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_map.h"
+#include "absl/functional/function_ref.h"
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "absl/synchronization/mutex.h"
+#include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
+#include "dcfs/ret_check.h"
+#include "dcfs/span_of.h"
+#include "dcfs/status.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/nfs_server.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+
+// The client's per-operation call counts for one mount, by operation name
+// ("OPEN", "REMOVE", ...), from /proc/self/mountstats.
+using OpCounts = absl::btree_map<std::string, uint64_t>;
+
+// The counts of the mount whose mount point (as this process sees it) is
+// `mount_point`: the lines below "per-op statistics" of its device block
+// (Documentation/filesystems/nfs/nfs-rpc-stats?: nfs-utils's mountstats(8)
+// reads the same lines), each "<NAME>: <calls> ...".
+absl::StatusOr<OpCounts> MountOps(std::string_view mount_point) {
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString("/proc/self/mountstats"));
+  OpCounts counts;
+  bool in_block = false;
+  bool in_ops = false;
+  bool found = false;
+  std::string marker = absl::StrCat(" mounted on ", mount_point, " with");
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (absl::StartsWith(line, "device ")) {
+      in_block = absl::StrContains(line, marker);
+      found = found || in_block;
+      in_ops = false;
+      continue;
+    }
+    if (!in_block) continue;
+    std::string_view stripped = absl::StripAsciiWhitespace(line);
+    if (stripped == "per-op statistics") {
+      in_ops = true;
+      continue;
+    }
+    if (!in_ops) continue;
+    std::vector<std::string_view> words =
+        absl::StrSplit(stripped, ' ', absl::SkipEmpty());
+    uint64_t calls = 0;
+    if (words.size() >= 2 && absl::EndsWith(words[0], ":") &&
+        absl::SimpleAtoi(words[1], &calls)) {
+      counts[std::string(words[0].substr(0, words[0].size() - 1))] = calls;
+    }
+  }
+  RET_CHECK(found) << "no mount of " << mount_point << " in mountstats";
+  return counts;
+}
+
+uint64_t CallsOf(const OpCounts &counts, std::string_view op) {
+  auto it = counts.find(op);
+  return it == counts.end() ? 0 : it->second;
+}
+
+// The operations that were called between `before` and `after`, "OP+n" each,
+// without SEQUENCE (the session's own bookkeeping of NFSv4.1 and later).
+OpCounts Delta(const OpCounts &before, const OpCounts &after) {
+  OpCounts delta;
+  for (const auto &[op, calls] : after) {
+    uint64_t was = CallsOf(before, op);
+    if (calls != was && op != "SEQUENCE") delta[op] = calls - was;
+  }
+  return delta;
+}
+
+std::string Describe(const OpCounts &counts) {
+  std::vector<std::string> parts;
+  for (const auto &[op, calls] : counts) {
+    parts.push_back(absl::StrCat(op, "+", calls));
+  }
+  return absl::StrJoin(parts, " ");
+}
+
+// The name of the errno of `status` for the facts, "OK" for none.
+std::string Describe(const absl::Status &status) {
+  if (status.ok()) return "OK";
+  switch (StatusToErrno(status)) {
+    case ESTALE:
+      return "ESTALE";
+    case ENOENT:
+      return "ENOENT";
+    case EACCES:
+      return "EACCES";
+    case EPERM:
+      return "EPERM";
+    case EIO:
+      return "EIO";
+    case ENOSPC:
+      return "ENOSPC";
+    case EDQUOT:
+      return "EDQUOT";
+    case EINVAL:
+      return "EINVAL";
+    case EOPNOTSUPP:
+      return "EOPNOTSUPP";
+    case ENODATA:
+      return "ENODATA";
+    case ENOTEMPTY:
+      return "ENOTEMPTY";
+    case ENODEV:
+      return "ENODEV";
+    case EISDIR:
+      return "EISDIR";
+    case EBADF:
+      return "EBADF";
+    case EBUSY:
+      return "EBUSY";
+    case EOVERFLOW:
+      return "EOVERFLOW";
+    default:
+      return absl::StrCat("errno ", StatusToErrno(status));
+  }
+}
+
+template <typename T>
+std::string Describe(const absl::StatusOr<T> &result) {
+  return Describe(result.status());
+}
+
+void Fact(std::string_view name, std::string_view value) {
+  LOG(INFO) << "FACT " << name << " " << value;
+}
+
+// A fact that is pinned: logged, and a failure if it is not `want`.
+void Pin(std::string_view name, std::string_view got, std::string_view want) {
+  Fact(name, got);
+  EXPECT_EQ(got, want) << name;
+}
+
+// A file handle of an object (name_to_handle_at), with the storage the
+// kernel needs for the variable-length struct file_handle.
+class Handle {
+ public:
+  static absl::StatusOr<Handle> Of(std::string_view path) {
+    Handle handle;
+    handle.storage_.resize(sizeof(file_handle) + MAX_HANDLE_SZ);
+    file_handle *fh = handle.get();
+    fh->handle_bytes = MAX_HANDLE_SZ;
+    int mount_id = 0;
+    RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), path, *fh, mount_id));
+    return handle;
+  }
+
+  // The handle of the object `fd` (any descriptor, O_PATH too) is on.
+  static absl::StatusOr<Handle> OfDescriptor(const FileDescriptor &fd) {
+    Handle handle;
+    handle.storage_.resize(sizeof(file_handle) + MAX_HANDLE_SZ);
+    file_handle *fh = handle.get();
+    fh->handle_bytes = MAX_HANDLE_SZ;
+    int mount_id = 0;
+    RETURN_IF_ERROR(
+        BackingNameToHandleAt(fd, "", *fh, mount_id, AT_EMPTY_PATH));
+    return handle;
+  }
+
+  // Whether both are the same bytes of the same type.
+  bool SameBytes(const Handle &other) const {
+    const auto *mine = reinterpret_cast<const file_handle *>(
+        std::to_address(storage_.begin()));
+    const auto *theirs = reinterpret_cast<const file_handle *>(
+        std::to_address(other.storage_.begin()));
+    return mine->handle_type == theirs->handle_type &&
+           std::ranges::equal(SpanOf(mine->f_handle, mine->handle_bytes),
+                              SpanOf(theirs->f_handle, theirs->handle_bytes));
+  }
+
+  // open_by_handle_at on a mount: `mount_fd` is an open (not O_PATH)
+  // descriptor of the mount's root, which the call resolves the mount by
+  // (fs/fhandle.c:get_path_from_fd).
+  absl::StatusOr<FileDescriptor> Open(const FileDescriptor &mount_fd,
+                                      int flags) const {
+    return BackingOpenByHandleAt(mount_fd,
+                                 *reinterpret_cast<const file_handle *>(
+                                     std::to_address(storage_.begin())),
+                                 flags);
+  }
+
+ private:
+  Handle() = default;
+  file_handle *absl_nonnull get() {
+    return reinterpret_cast<file_handle *>(std::to_address(storage_.begin()));
+  }
+  std::vector<uint8_t> storage_;
+};
+
+// statx of `path` or of an open descriptor, forced to ask the server.
+constexpr unsigned kMask = STATX_BASIC_STATS | STATX_BTIME;
+constexpr int kForce = AT_STATX_FORCE_SYNC;
+
+absl::StatusOr<struct statx> Fresh(std::string_view path) {
+  return BackingStatx(DirFd::Cwd(), path, kForce | AT_SYMLINK_NOFOLLOW, kMask);
+}
+
+absl::StatusOr<struct statx> Fresh(const FileDescriptor &fd) {
+  return BackingStatx(fd, "", kForce | AT_EMPTY_PATH, kMask);
+}
+
+// "<mtime> <ctime>" of a statx, to see whether a directory changed.
+std::string Times(const struct statx &sx) {
+  return absl::StrCat(sx.stx_mtime.tv_sec, ".", sx.stx_mtime.tv_nsec, " ",
+                      sx.stx_ctime.tv_sec, ".", sx.stx_ctime.tv_nsec);
+}
+
+// What a read of one byte through the descriptor `fd` gives.
+absl::Status ReadOneByte(const FileDescriptor &fd) {
+  char byte = 0;
+  return BackingPread(fd, &byte, 1, 0).status();
+}
+
+// What opening the object `fd` names, for reading, through /proc/self/fd, and
+// reading a byte of it, gives.
+absl::Status ReopenAndRead(const FileDescriptor &fd) {
+  ASSIGN_OR_RETURN(FileDescriptor again,
+                   BackingOpenat(DirFd::Cwd(), ProcFdPath(fd), O_RDONLY));
+  return ReadOneByte(again);
+}
+
+// chosen: the first fsid exported, and the permission bits (S_IRWXUGO |
+// S_ISUID | S_ISGID | S_ISVTX) that a mode is compared by.
+constexpr int kFirstFsid = 100;
+constexpr unsigned kPermissionBits = 07777;
+constexpr size_t kPage = 4096;
+constexpr off_t kMegabyte = off_t{1} << 20;
+constexpr size_t kXattrBuffer = 512;
+constexpr mode_t kDirMode = 0755;
+constexpr mode_t kFileMode = 0644;
+constexpr size_t kFileBytes = 2 * kPage;
+// chosen: the largest WRITE granted, and a read buffer of twice that (the
+// kernel refuses a read into a smaller one: fs/fuse/dev.c:fuse_dev_do_read).
+constexpr uint32_t kFuseMaxWrite = uint32_t{128} * 1024;
+constexpr size_t kFuseRequestBytes = size_t{2} * kFuseMaxWrite;
+constexpr int kFlags2Shift = 32;  // include/uapi/linux/fuse.h: flags2
+
+// The guest's NFS server and the userland it needs, for the whole test
+// binary: the Debian image entered, rpcbind, idmapd, nfsd and mountd running,
+// as Cthon04Test::StartServer leaves them (nfs.sh's comments say why each).
+// rpc.statd is not started: no case here locks.
+class NfsStack {
+ public:
+  static absl::StatusOr<std::unique_ptr<NfsStack> absl_nonnull> Start() {
+    std::unique_ptr<NfsStack> stack(new NfsStack());
+    RETURN_IF_ERROR(stack->StartDaemons());
+    return stack;
+  }
+
+  // NOLINTNEXTLINE(bugprone-exception-escape): dcfs does not use exceptions
+  ~NfsStack() {
+    if (nfsd_started_) {
+      // Whatever a client of a failed case still holds dirty goes to the
+      // server while it runs: the guest's own sync at its end would wait
+      // for a server that is gone.
+      EXPECT_THAT(InDebian({"/bin/sync"}), IsOk());
+      EXPECT_THAT(InDebian({"/usr/sbin/exportfs", "-ua"}), IsOk());
+      EXPECT_THAT(InDebian({"/usr/sbin/rpc.nfsd", "0"}), IsOk());
+    }
+  }
+  NfsStack(const NfsStack &) = delete;
+  NfsStack &operator=(const NfsStack &) = delete;
+  NfsStack(NfsStack &&) = delete;
+  NfsStack &operator=(NfsStack &&) = delete;
+
+  // Stops nfsd's threads and starts them again: a server restart. The
+  // exports stay (the kernel keeps them until mountd or exportfs removes
+  // them), so every client's handles are valid again afterwards.
+  absl::Status RestartNfsd() {
+    RETURN_IF_ERROR(StopNfsdThreads());
+    return StartThreads();
+  }
+
+  // The two halves of a restart, for a case that does something between: the
+  // server's own caches dropped, say.
+  absl::Status StopNfsdThreads() {
+    RETURN_IF_ERROR(InDebian({"/usr/sbin/rpc.nfsd", "0"}));
+    nfsd_started_ = false;
+    return absl::OkStatus();
+  }
+  absl::Status StartNfsdThreads() { return StartThreads(); }
+
+ private:
+  NfsStack() = default;
+
+  absl::Status StartThreads() {
+    RETURN_IF_ERROR(StartNfsd({std::string(kChroot), std::string(kDebian),
+                               "/usr/sbin/rpc.nfsd"},
+                              NfsVersion::kV3AndV4)
+                        .status());
+    nfsd_started_ = true;
+    return absl::OkStatus();
+  }
+
+  absl::Status StartDaemons() {
+    RETURN_IF_ERROR(EnterDebian());
+    RETURN_IF_ERROR(AddRpcUser());
+    RETURN_IF_ERROR(
+        BackingMount("nfsd", Outside("/proc/fs/nfsd"), "nfsd", 0, nullptr));
+    RETURN_IF_ERROR(Mkdir(Outside(kRpcPipefs)));
+    RETURN_IF_ERROR(
+        BackingMount("sunrpc", Outside(kRpcPipefs), "rpc_pipefs", 0, nullptr));
+    ASSIGN_OR_RETURN(rpcbind_, StartRpcbind());
+    ASSIGN_OR_RETURN(idmapd_,
+                     Background::Start({"/usr/sbin/rpc.idmapd", "-f"}));
+    RETURN_IF_ERROR(StartThreads());
+    // SIGKILL: Cthon04Test::StartMountd says why (mountd's SIGTERM handler
+    // can hang while it starts).
+    ASSIGN_OR_RETURN(
+        mountd_, Background::Start(Command("/usr/sbin/rpc.mountd",
+                                           RpcMountdArgs(NfsVersion::kV3AndV4)),
+                                   SIGKILL));
+    return absl::OkStatus();
+  }
+
+  std::unique_ptr<Background> absl_nullable rpcbind_;
+  std::unique_ptr<Background> absl_nullable idmapd_;
+  std::unique_ptr<Background> absl_nullable mountd_;
+  bool nfsd_started_ = false;
+};
+
+struct Held;
+
+// The two handles taken before a move, opened on a cold client or a cold
+// server.
+struct OldHandleCase {
+  bool subtree;
+  bool cold_server;
+  std::string_view tag;
+};
+
+class NfsFactsTest : public testing::Test {
+ protected:
+  static void SetUpTestSuite() {
+    absl::StatusOr<std::unique_ptr<NfsStack>> stack = NfsStack::Start();
+    SuiteStatus() = stack.status();
+    if (stack.ok()) StackPointer() = *std::move(stack);
+  }
+  static void TearDownTestSuite() { StackPointer().reset(); }
+
+  // An export of a new directory of the test's disk, named for the case.
+  void SetUp() override {
+    ASSERT_THAT(SuiteStatus(), IsOk());
+    case_ = testing::UnitTest::GetInstance()->current_test_info()->name();
+    export_ = absl::StrCat("/src/", case_);
+    ASSERT_THAT(Mkdir(Outside(export_)), IsOk());
+    fsid_ = NextFsid()++;
+    ASSERT_THAT(Export(""), IsOk());
+  }
+
+  // Exports the case's directory with `extra` options (a leading comma, or
+  // none) added; again with other options, it replaces the first.
+  absl::Status Export(std::string_view extra, bool subtree_check = false) {
+    export_extra_ = std::string(extra);
+    export_subtree_check_ = subtree_check;
+    return InDebian(
+        {"/usr/sbin/exportfs", "-o",
+         absl::StrCat("rw,sync,", subtree_check ? "" : "no_",
+                      "subtree_check,no_root_squash,fsid=", fsid_, extra),
+         absl::StrCat("127.0.0.1:", export_)});
+  }
+
+  // Mounts the disk `device` (/dev/dcfs-scsi/sdb) on `name` below the export,
+  // as the server's own: a file system below the exported one.
+  absl::Status MountBelow(std::string_view device, std::string_view name) {
+    std::string target = absl::StrCat(ServerDir(), "/", name);
+    RETURN_IF_ERROR(Mkdir(target));
+    RETURN_IF_ERROR(
+        BackingMount(std::string(device).c_str(), target, "ext4", 0, nullptr));
+    below_.push_back(target);
+    return absl::OkStatus();
+  }
+
+  void TearDown() override {
+    for (const std::string &mount : std::views::reverse(mounts_)) {
+      EXPECT_THAT(InDebian({"/bin/umount", "-f", "-R", mount}), IsOk());
+    }
+    mounts_.clear();
+    // Detached: nfsd keeps references to what it served, as cthon04_test.h's
+    // StopNfsd says.
+    for (const std::string &target : below_) {
+      EXPECT_THAT(BackingUmount2(target, MNT_DETACH), IsOk());
+    }
+    below_.clear();
+    if (export_.empty()) return;
+    EXPECT_THAT(InDebian({"/usr/sbin/exportfs", "-u",
+                          absl::StrCat("127.0.0.1:", export_)}),
+                IsOk());
+  }
+
+  // Where this case mounts its FUSE file system.
+  std::string FuseDir() const {
+    return absl::StrCat(TestTmp(), "/fuse_", case_);
+  }
+
+  // exportfs's own listing of this case's export: its path and the options
+  // it is exported with (what mountd hands the kernel).
+  absl::StatusOr<std::string> ExportLine() const {
+    std::vector<std::string> argv = {std::string(kChroot), std::string(kDebian),
+                                     "/usr/sbin/exportfs", "-v"};
+    ASSIGN_OR_RETURN(ProgramRun run,
+                     RunProgram(argv[0], argv, Capture::kOutput));
+    std::vector<std::string_view> lines = absl::StrSplit(run.output, '\n');
+    for (size_t i = 0; i < lines.size(); ++i) {
+      if (!absl::StartsWith(lines[i], export_)) continue;
+      std::string found(lines[i]);
+      if (i + 1 < lines.size() && absl::StartsWith(lines[i + 1], "\t")) {
+        absl::StrAppend(&found, lines[i + 1]);
+      }
+      return found;
+    }
+    return NotFoundErrorBuilder()
+           << export_ << " is not exported: " << run.output;
+  }
+
+  // Exports the case's directory again with subtree_check on: exportfs -o
+  // alone leaves a live export as it is, so it is unexported first.
+  absl::Status ExportWithSubtreeCheck(std::string_view extra = "") {
+    RETURN_IF_ERROR(InDebian(
+        {"/usr/sbin/exportfs", "-u", absl::StrCat("127.0.0.1:", export_)}));
+    RETURN_IF_ERROR(Export(extra, true));
+    // The kernel keeps what it was told of the export until it is asked.
+    return InDebian({"/usr/sbin/exportfs", "-f"});
+  }
+
+  // The directory of the export as the server has it, from outside the image.
+  std::string ServerDir() const { return Outside(export_); }
+
+  // Mounts the export, `version` and `options` as mount(8) takes them, and
+  // returns the mount point as this process sees it.
+  absl::StatusOr<std::string> MountExport(NfsClientVersion version,
+                                          std::string_view options = "") {
+    std::string inside = absl::StrCat("/nfs/", case_, "-", mount_serial_++);
+    RETURN_IF_ERROR(Mkdir(Outside(inside)));
+    RETURN_IF_ERROR(InDebian(Command(
+        "/bin/mount", NfsMountArgs(version, absl::StrCat("127.0.0.1:", export_),
+                                   inside, options))));
+    mounts_.push_back(inside);
+    return Outside(inside);
+  }
+
+  // Unmounts every mount of the case and mounts the export again: the client
+  // is left with no dentry and no inode of it (a superblock lives while it is
+  // mounted, so dropping caches leaves what a descriptor holds). Every
+  // descriptor on the old mounts must be closed.
+  absl::StatusOr<std::string> Remount(NfsClientVersion version,
+                                      std::string_view options = "") {
+    for (const std::string &mount : std::views::reverse(mounts_)) {
+      RETURN_IF_ERROR(InDebian({"/bin/umount", "-f", "-R", mount}));
+    }
+    mounts_.clear();
+    return MountExport(version, options);
+  }
+
+  // Unmounts every mount of the case.
+  absl::Status UnmountAll() {
+    for (const std::string &mount : std::views::reverse(mounts_)) {
+      RETURN_IF_ERROR(InDebian({"/bin/umount", "-f", "-R", mount}));
+    }
+    mounts_.clear();
+    return absl::OkStatus();
+  }
+
+  // A server restart with the disk below the export (MountBelow's) taken out
+  // and mounted again: nfsd stopped, the export removed, the disk unmounted
+  // and mounted, the export made again, nfsd started. Nothing of that disk is
+  // cached on the server afterwards, which dropping caches cannot promise.
+  absl::Status RestartServerWithTheBelowDiskRemounted(std::string_view device) {
+    absl::Status status = TakeTheBelowDiskOutAndIn(device);
+    if (!status.ok()) SuiteStatus() = status;
+    return status;
+  }
+
+  absl::Status TakeTheBelowDiskOutAndIn(std::string_view device) {
+    RETURN_IF_ERROR(UnmountAll());
+    RETURN_IF_ERROR(Stack().StopNfsdThreads());
+    RETURN_IF_ERROR(InDebian({"/usr/sbin/exportfs", "-ua"}));
+    for (const std::string &target : below_) {
+      RETURN_IF_ERROR(BackingUmount2(target, 0));
+      RETURN_IF_ERROR(BackingMount(std::string(device).c_str(), target, "ext4",
+                                   0, nullptr));
+    }
+    RETURN_IF_ERROR(Export(export_extra_, export_subtree_check_));
+    return Stack().StartNfsdThreads();
+  }
+
+  // A server restart. A failure ends every case after it (nfsd may be down).
+  static absl::Status RestartServer() {
+    absl::Status restarted = Stack().RestartNfsd();
+    if (!restarted.ok()) SuiteStatus() = restarted;
+    return restarted;
+  }
+
+  // Writes a file for each of `held` on a mount of the export, takes its
+  // handle, mounts the export again (the client then has nothing of any file
+  // cached) and opens each by handle with the flags of its entry. Each
+  // descriptor is then on a nameless dentry: /proc says "/" of it, and the
+  // open needed a GETATTR. Returns the new mount point.
+  // Pins what opening the old handles gives on a cold client or server.
+  void PinTheOldHandles(OldHandleCase which,
+                        std::array<const Handle *, 2> handles);
+
+  absl::StatusOr<std::string> OpenByHandleWithNothingCached(
+      NfsClientVersion version, std::string_view options, std::string_view tag,
+      std::vector<Held> &held);
+
+  // The open by handle of `handle` (of a file on this export) with each of
+  // three sets of flags, on a client that has nothing cached before each:
+  // the result, the calls, and where /proc puts the descriptor. nfs_backing.sh
+  // pins an O_PATH open by handle on NFSv4.2, so `skip_o_path` leaves it out.
+  absl::Status OpenByHandleOnEachFlag(NfsClientVersion version,
+                                      std::string_view options,
+                                      std::string_view tag,
+                                      const Handle &handle, bool skip_o_path);
+
+  static NfsStack &Stack() { return *StackPointer(); }
+
+  // Function-local and never destroyed: the process ends with the guest.
+  static absl::Status &SuiteStatus() {
+    static absl::Status *status = new absl::Status(absl::OkStatus());
+    return *status;
+  }
+  static std::unique_ptr<NfsStack> &StackPointer() {
+    static auto *stack = new std::unique_ptr<NfsStack>();
+    return *stack;
+  }
+  static int &NextFsid() {
+    static int *next = new int(kFirstFsid);
+    return *next;
+  }
+
+ private:
+  std::string case_;
+  std::string export_;
+  int fsid_ = 0;
+  int mount_serial_ = 0;
+  std::string export_extra_;
+  bool export_subtree_check_ = false;
+  std::vector<std::string> mounts_;
+  std::vector<std::string> below_;
+};
+
+// What /proc/self/fd/N says of the descriptor: where the kernel thinks the
+// object is (d_path of its dentry).
+absl::StatusOr<std::string> WhereIs(const FileDescriptor &fd) {
+  std::string buffer(PATH_MAX, '\0');
+  ASSIGN_OR_RETURN(size_t n, BackingReadlinkat(DirFd::Cwd(), ProcFdPath(fd),
+                                               buffer.data(), buffer.size()));
+  buffer.resize(n);
+  return buffer;
+}
+
+// The names of `dir` that the client made (.nfs...), and the others.
+struct Names {
+  std::vector<std::string> silly;
+  std::vector<std::string> other;
+};
+
+absl::StatusOr<Names> SplitNames(std::string_view dir) {
+  ASSIGN_OR_RETURN(std::vector<std::string> all, ListDirectory(dir));
+  Names names;
+  for (std::string &name : all) {
+    (absl::StartsWith(name, ".nfs") ? names.silly : names.other)
+        .push_back(std::move(name));
+  }
+  return names;
+}
+
+// A file of the server's own, which an NFS lookup of `dir` finds as `name`:
+// the directory `dir` of a mount with the files `names` in it.
+absl::Status MakeFiles(std::string_view dir,
+                       std::initializer_list<std::string_view> names) {
+  RETURN_IF_ERROR(Mkdir(dir));
+  for (std::string_view name : names) {
+    RETURN_IF_ERROR(WriteFile(absl::StrCat(dir, "/", name), "hello"));
+  }
+  return absl::OkStatus();
+}
+
+// The calls `action` makes on the mount `nfs`.
+absl::StatusOr<OpCounts> Measure(const std::string &nfs,
+                                 absl::FunctionRef<absl::Status()> action) {
+  ASSIGN_OR_RETURN(OpCounts before, MountOps(nfs));
+  RETURN_IF_ERROR(action());
+  ASSIGN_OR_RETURN(OpCounts after, MountOps(nfs));
+  return Delta(before, after);
+}
+
+// Waits for the REMOVEs under way in `dir`, which holds more than the file
+// that is going: rmdir takes the rmdir_sem that they hold for read
+// (fs/nfs/unlink.c:nfs_call_unlink; fs/nfs/dir.c:nfs_rmdir), and then fails.
+absl::Status Settle(std::string_view dir) {
+  absl::Status result = BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR);
+  if (StatusToErrno(result) == ENOTEMPTY) return absl::OkStatus();
+  return InternalErrorBuilder()
+         << "rmdir of " << dir << " gave " << Describe(result);
+}
+
+// The names in `dir`, the client's .nfs ones as ".nfs*".
+absl::StatusOr<std::string> Listing(std::string_view dir) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(dir));
+  for (std::string &name : names) {
+    if (absl::StartsWith(name, ".nfs")) name = ".nfs*";
+  }
+  return absl::StrJoin(names, ",");
+}
+
+absl::StatusOr<std::string> Contents(std::string_view path) {
+  absl::StatusOr<std::string> text = ReadFileToString(path);
+  if (!text.ok()) return Describe(text.status());
+  return *std::move(text);
+}
+
+// M6: an unlink beside a descriptor on a nameless dentry. On a client with
+// nothing cached a file opened by handle gets a dentry with no name
+// (fs/nfs/export.c:nfs_fh_to_dentry, d_obtain_alias); the unlink makes
+// another dentry of the inode, whose count is 1, so fs/nfs/dir.c:nfs_unlink
+// does not rename (it does only if d_count(dentry) > 1): the file is removed
+// although it is open. What the held descriptor gives then, before and after
+// the server restarts.
+struct Held {
+  std::string name;
+  int flags;
+  FileDescriptor fd;
+};
+
+void NfsFactsTest::PinTheOldHandles(OldHandleCase which,
+                                    std::array<const Handle *, 2> handles) {
+  constexpr std::string_view kDevice = "/dev/dcfs-scsi/sdb";
+  auto [subtree, cold_server, tag] = which;
+  const Handle &moved_before = *handles[0];
+  const Handle &renamed_before = *handles[1];
+  std::string where = cold_server ? "cold_server" : "cold_client";
+  std::string cold;
+  if (cold_server) {
+    ASSERT_THAT(RestartServerWithTheBelowDiskRemounted(kDevice), IsOk());
+    ASSERT_OK_AND_ASSIGN(cold, MountExport(NfsClientVersion::kV42));
+  } else {
+    ASSERT_OK_AND_ASSIGN(cold, Remount(NfsClientVersion::kV42));
+  }
+  // The handles are of the child file system: its mount is the one to
+  // open them on.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mount_fd,
+                       BackingOpenat(DirFd::Cwd(), absl::StrCat(cold, "/b"),
+                                     O_RDONLY | O_DIRECTORY));
+  for (const auto &[name, handle] :
+       {std::pair<std::string_view, const Handle &>{"moved", moved_before},
+        {"renamed", renamed_before}}) {
+    absl::StatusOr<FileDescriptor> opened = handle.Open(mount_fd, O_RDONLY);
+    // Stale only where the server has dropped the moved file's dentry and
+    // the handle names the old parent: subtree_check, a move into another
+    // directory (fs/exportfs/expfs.c:exportfs_decode_fh_raw).
+    bool stale = subtree && cold_server && name == "moved";
+    Pin(absl::StrCat("model.c.", tag, ".", where, ".old_handle_of_the_", name,
+                     "_file"),
+        opened.ok() ? absl::StrCat("OK read=", Describe(ReadOneByte(*opened)))
+                    : Describe(opened),
+        stale ? "ESTALE" : "OK read=OK");
+  }
+  // Looked up only now: the lookup connects the file in the server's
+  // dentry cache, and the handles above are tried against a server that
+  // has only the handle to go by.
+  if (cold_server) {
+    ASSERT_OK_AND_ASSIGN(
+        Handle fresh, Handle::Of(absl::StrCat(cold, "/b/h_", tag, "/moved")));
+    // With subtree_check the handle holds the parent
+    // (fs/nfsd/nfsfh.c:_fh_update): a client that looks the moved file up
+    // again gets another handle.
+    Pin(absl::StrCat("model.c.", tag,
+                     ".handle_of_a_moved_file_after_the_restart_changed"),
+        moved_before.SameBytes(fresh) ? "no" : "yes", subtree ? "yes" : "no");
+  }
+}
+
+absl::StatusOr<std::string> NfsFactsTest::OpenByHandleWithNothingCached(
+    NfsClientVersion version, std::string_view options, std::string_view tag,
+    std::vector<Held> &held) {
+  ASSIGN_OR_RETURN(std::string warm, MountExport(version, options));
+  std::vector<Handle> handles;
+  for (const Held &h : held) {
+    std::string path = absl::StrCat(warm, "/", h.name);
+    RETURN_IF_ERROR(WriteFile(path, "hello"));
+    ASSIGN_OR_RETURN(Handle handle, Handle::Of(path));
+    handles.push_back(std::move(handle));
+  }
+  ASSIGN_OR_RETURN(std::string cold, Remount(version, options));
+  ASSIGN_OR_RETURN(FileDescriptor mount_fd,
+                   BackingOpenat(DirFd::Cwd(), cold, O_RDONLY | O_DIRECTORY));
+  for (size_t i = 0; i < held.size(); ++i) {
+    ASSIGN_OR_RETURN(OpCounts before, MountOps(cold));
+    ASSIGN_OR_RETURN(held[i].fd, handles[i].Open(mount_fd, held[i].flags));
+    ASSIGN_OR_RETURN(OpCounts after, MountOps(cold));
+    EXPECT_GE(CallsOf(Delta(before, after), "GETATTR"), 1u)
+        << held[i].name << " " << Describe(Delta(before, after));
+    ASSIGN_OR_RETURN(std::string where, WhereIs(held[i].fd));
+    Pin(absl::StrCat("m6.", tag, ".", held[i].name, ".link_of_the_open"), where,
+        "/");
+  }
+  return cold;
+}
+
+absl::Status UnlinkBesideNamelessDentry(const std::string &nfs,
+                                        std::string_view version, Held &held) {
+  std::string path = absl::StrCat(nfs, "/", held.name);
+  ASSIGN_OR_RETURN(OpCounts delta, Measure(nfs, [&] {
+                     return BackingUnlinkat(DirFd::Cwd(), path, 0);
+                   }));
+  Fact(absl::StrCat("m6.", version, ".", held.name, ".unlink_ops"),
+       Describe(delta));
+  EXPECT_EQ(CallsOf(delta, "REMOVE"), 1u) << held.name;
+  EXPECT_EQ(CallsOf(delta, "RENAME"), 0u) << held.name;
+  // The name is gone and no .nfs name stands in its place.
+  ASSIGN_OR_RETURN(std::string listed, Listing(nfs));
+  std::vector<std::string_view> names = absl::StrSplit(listed, ',');
+  EXPECT_FALSE(absl::c_linear_search(names, held.name)) << listed;
+  EXPECT_FALSE(absl::StrContains(listed, ".nfs")) << listed;
+  return absl::OkStatus();
+}
+
+// What a held descriptor gives after the unlink. The server's open state
+// keeps the file for an open descriptor until the server forgets it (a
+// restart); nothing else does.
+void PinHeldAfterUnlink(const Held &held, std::string_view version,
+                        std::string_view when, bool alive) {
+  std::string prefix = absl::StrCat("m6.", version, ".", held.name, ".", when);
+  absl::StatusOr<struct statx> sx = Fresh(held.fd);
+  Pin(absl::StrCat(prefix, ".statx"),
+      sx.ok() ? absl::StrCat("OK nlink=", sx->stx_nlink) : Describe(sx),
+      alive ? "OK nlink=0" : "ESTALE");
+  Pin(absl::StrCat(prefix, ".reopen_read"), Describe(ReopenAndRead(held.fd)),
+      "ESTALE");
+  if (held.flags != O_PATH) {
+    Pin(absl::StrCat(prefix, ".read"), Describe(ReadOneByte(held.fd)),
+        alive ? "OK" : "ESTALE");
+  }
+}
+
+TEST_F(NfsFactsTest, AnUnlinkBesideANamelessDentryRemovesTheFile) {
+  std::vector<Held> held;
+  held.push_back({.name = "path", .flags = O_PATH, .fd = {}});
+  held.push_back({.name = "open", .flags = O_RDONLY, .fd = {}});
+  ASSERT_OK_AND_ASSIGN(
+      std::string nfs,
+      OpenByHandleWithNothingCached(NfsClientVersion::kV42, "", "v4_2", held));
+  for (Held &h : held) {
+    ASSERT_THAT(UnlinkBesideNamelessDentry(nfs, "v4_2", h), IsOk());
+  }
+  for (const Held &h : held) {
+    PinHeldAfterUnlink(h, "v4_2", "before_restart", h.flags != O_PATH);
+  }
+  ASSERT_THAT(RestartServer(), IsOk());
+  for (const Held &h : held) {
+    PinHeldAfterUnlink(h, "v4_2", "after_restart", false);
+  }
+}
+
+// M6 where the version changes the answer: NFSv4.1 (the same sessions and open
+// by handle as 4.2) and NFSv3 (no open state on the server: its file has
+// nothing that keeps it).
+TEST_F(NfsFactsTest, AnUnlinkBesideANamelessDentryOnOtherVersions) {
+  for (const auto &[version, protocol, options, open_keeps_file] :
+       {std::tuple<std::string_view, NfsClientVersion, std::string_view, bool>{
+            "v4_1", NfsClientVersion::kV41, "", true},
+        {"v3", NfsClientVersion::kV3, "nolock", false}}) {
+    std::vector<Held> held;
+    held.push_back(
+        {.name = absl::StrCat(version, "path"), .flags = O_PATH, .fd = {}});
+    held.push_back(
+        {.name = absl::StrCat(version, "open"), .flags = O_RDONLY, .fd = {}});
+    ASSERT_OK_AND_ASSIGN(
+        std::string nfs,
+        OpenByHandleWithNothingCached(protocol, options, version, held));
+    for (Held &h : held) {
+      ASSERT_THAT(UnlinkBesideNamelessDentry(nfs, version, h), IsOk());
+    }
+    for (const Held &h : held) {
+      PinHeldAfterUnlink(h, version, "before_restart",
+                         h.flags != O_PATH && open_keeps_file);
+    }
+  }
+}
+
+struct KernelVersion {
+  int major;
+  int minor;
+};
+constexpr KernelVersion kLinux617 = {.major = 6, .minor = 17};
+constexpr KernelVersion kLinux618 = {.major = 6, .minor = 18};
+
+// Whether the kernel is at least `least`, by its release string.
+bool KernelAtLeast(KernelVersion least) {
+  absl::StatusOr<std::string> release =
+      ReadFileToString("/proc/sys/kernel/osrelease");
+  if (!release.ok()) {
+    ADD_FAILURE() << "osrelease: " << release.status();
+    return false;
+  }
+  std::vector<absl::string_view> parts = absl::StrSplit(
+      absl::StripAsciiWhitespace(*release), absl::ByAnyChar(".-"));
+  int found_major = 0;
+  int found_minor = 0;
+  if (parts.size() < 2 || !absl::SimpleAtoi(parts[0], &found_major) ||
+      !absl::SimpleAtoi(parts[1], &found_minor)) {
+    return false;
+  }
+  return found_major != least.major ? found_major > least.major
+                                    : found_minor >= least.minor;
+}
+
+// What the version changes in the attributes: the birth time. NFSv4.1 and
+// later carry it, with a client from Linux 6.17 (4b5427414749 adds
+// NFS_INO_INVALID_BTIME: earlier ones never ask for it); NFSv3 has none.
+// nfs_backing.sh pins 4.2's.
+TEST_F(NfsFactsTest, TheBirthTimeOnOtherVersions) {
+  ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/f"), "hello"), IsOk());
+  for (const auto &[version, protocol, options] :
+       {std::tuple<std::string_view, NfsClientVersion, std::string_view>{
+            "v4_1", NfsClientVersion::kV41, ""},
+        {"v3", NfsClientVersion::kV3, "nolock"}}) {
+    ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(protocol, options));
+    ASSERT_OK_AND_ASSIGN(struct statx sx, Fresh(absl::StrCat(nfs, "/f")));
+    bool expected =
+        protocol != NfsClientVersion::kV3 && KernelAtLeast(kLinux617);
+    Pin(absl::StrCat("m3b.", version, ".btime_in_the_answer"),
+        (sx.stx_mask & STATX_BTIME) != 0 ? "yes" : "no",
+        expected ? "yes" : "no");
+  }
+}
+
+// The plain case, with the name's own dentry held: an O_PATH descriptor from
+// a path lookup makes d_count(dentry) 2 at the unlink, so the client renames
+// the file to .nfs<fileid><counter> and sends REMOVE only when the last user
+// of the dentry is gone (fs/nfs/dir.c:nfs_unlink, fs/nfs/unlink.c:
+// nfs_complete_unlink from fs/nfs/dir.c:nfs_dentry_iput). The directory
+// changes twice: at the rename, and at the deferred REMOVE, which no request
+// of the caller makes.
+TEST_F(NfsFactsTest,
+       AnUnlinkBesideAHeldNameRenamesAndTheParentChangesAtTheClose) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string dir = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(MakeFiles(dir, {"keep", "f"}), IsOk());
+  std::string path = absl::StrCat(dir, "/f");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), path, O_PATH));
+  ASSERT_OK_AND_ASSIGN(struct statx dir_before, Fresh(dir));
+  ASSERT_OK_AND_ASSIGN(OpCounts ops_before, MountOps(nfs));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(OpCounts ops_unlinked, MountOps(nfs));
+  OpCounts at_unlink = Delta(ops_before, ops_unlinked);
+  Fact("m6.rename.unlink_ops", Describe(at_unlink));
+  EXPECT_EQ(CallsOf(at_unlink, "RENAME"), 1u);
+  EXPECT_EQ(CallsOf(at_unlink, "REMOVE"), 0u);
+
+  ASSERT_OK_AND_ASSIGN(Names names, SplitNames(dir));
+  ASSERT_EQ(names.silly.size(), 1u);
+  EXPECT_EQ(names.other, std::vector<std::string>{"keep"});
+  std::string silly = absl::StrCat(dir, "/", names.silly[0]);
+  Pin("m6.rename.rmdir_while_held",
+      Describe(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR)), "ENOTEMPTY");
+  absl::StatusOr<struct statx> held_stat = Fresh(held);
+  Pin("m6.rename.held_statx",
+      held_stat.ok() ? absl::StrCat("OK nlink=", held_stat->stx_nlink)
+                     : Describe(held_stat),
+      "OK nlink=1");
+
+  ASSERT_OK_AND_ASSIGN(struct statx dir_renamed, Fresh(dir));
+  Pin("m6.rename.dir_times_moved_by_rename",
+      Times(dir_renamed) != Times(dir_before) ? "yes" : "no", "yes");
+
+  // The close: the last user of the dentry goes. close(2) returns after the
+  // client has queued the REMOVE (task work runs the dput before the return
+  // to user space), which has not been counted yet.
+  ASSERT_THAT(held.Close(), IsOk());
+  // rmdir takes the directory's rmdir_sem, which the REMOVE holds for read
+  // until it is done (fs/nfs/unlink.c:nfs_call_unlink,
+  // nfs_async_unlink_release; fs/nfs/dir.c:nfs_rmdir): it returns after the
+  // REMOVE, and fails for "keep".
+  Pin("m6.rename.rmdir_barrier",
+      Describe(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR)), "ENOTEMPTY");
+  ASSERT_OK_AND_ASSIGN(struct statx dir_after, Fresh(dir));
+  Pin("m6.rename.dir_times_moved_by_close",
+      Times(dir_after) != Times(dir_renamed) ? "yes" : "no", "yes");
+  ASSERT_OK_AND_ASSIGN(Names names_after, SplitNames(dir));
+  EXPECT_TRUE(names_after.silly.empty());
+  EXPECT_EQ(StatusToErrno(Fresh(silly).status()), ENOENT);
+}
+
+// M8: a lookup of the .nfs name after the closing close(2) does not wait for
+// the REMOVE it queued. nfs_async_unlink copies only the name and its length
+// into data->args.name, so its hash is 0, and nfs_call_unlink files the
+// in-lookup alias under that hash (fs/nfs/unlink.c; fs/dcache.c:
+// d_alloc_parallel files by name->hash): a lookup with the true hash never
+// meets it (v6.12, v6.18, v7.3-rc7 alike). With no time in it: the server's
+// disk is frozen, so the REMOVE cannot finish, and a lookup that waited for it
+// would never return: that wrong fact is a hang to the guest's limit, which
+// nothing without a clock tells from a slow lookup (the log says what waits).
+TEST_F(NfsFactsTest, TheLookupOfADotNfsNameDoesNotWaitForTheRemove) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string dir = absl::StrCat(nfs, "/d");
+  // The files are the server's own: the client has none of them open, so
+  // holds no delegation of them, and nothing at the close writes to the frozen
+  // disk (the DELEGRETURN of Linux 7.3 carries a SETATTR, which would wait for
+  // the thaw too).
+  ASSERT_THAT(Mkdir(absl::StrCat(ServerDir(), "/d")), IsOk());
+  for (std::string_view name : {"f", "keep"}) {
+    ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/d/", name), "hello"),
+                IsOk());
+  }
+  std::string path = absl::StrCat(dir, "/f");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), path, O_PATH));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(Names names, SplitNames(dir));
+  ASSERT_EQ(names.silly.size(), 1u);
+  std::string silly = absl::StrCat(dir, "/", names.silly[0]);
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor server_disk,
+      BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingIoctl<FIFREEZE>(server_disk, 0), IsOk());
+  bool frozen = true;
+  absl::Cleanup thaw = [&] {
+    if (frozen) EXPECT_THAT(BackingIoctl<FITHAW>(server_disk, 0), IsOk());
+  };
+  ASSERT_THAT(held.Close(), IsOk());
+  // The REMOVE is queued and cannot be done: the name is still there.
+  LOG(INFO) << "looking up " << silly << " with the server's disk frozen";
+  EXPECT_THAT(Fresh(silly), IsOk());
+  ASSERT_OK_AND_ASSIGN(Names while_frozen, SplitNames(dir));
+  EXPECT_EQ(while_frozen.silly.size(), 1u);
+  ASSERT_THAT(BackingIoctl<FITHAW>(server_disk, 0), IsOk());
+  frozen = false;
+  // rmdir takes the directory's rmdir_sem, which the REMOVE holds for read
+  // until it is done (fs/nfs/unlink.c:nfs_call_unlink,
+  // nfs_async_unlink_release; fs/nfs/dir.c:nfs_rmdir), so it returns after the
+  // REMOVE: the directory is not empty ("keep").
+  EXPECT_EQ(StatusToErrno(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR)),
+            ENOTEMPTY);
+  EXPECT_EQ(StatusToErrno(Fresh(silly).status()), ENOENT);
+}
+
+// A shared read-only mapping of the start of a file, unmapped when it goes (a
+// failed ASSERT leaves no mapping to keep a mount busy).
+class Mapping {
+ public:
+  static absl::StatusOr<Mapping> Of(const FileDescriptor &fd, size_t length,
+                                    int prot = PROT_READ) {
+    ASSIGN_OR_RETURN(void *address,
+                     syscalls::mmap(nullptr, length, prot, MAP_SHARED, fd, 0));
+    return Mapping(address, length);
+  }
+  Mapping(Mapping &&other) noexcept
+      : address_(std::exchange(other.address_, nullptr)),
+        length_(other.length_) {}
+  Mapping &operator=(Mapping &&) = delete;
+  Mapping(const Mapping &) = delete;
+  Mapping &operator=(const Mapping &) = delete;
+  // NOLINTNEXTLINE(bugprone-exception-escape): dcfs does not use exceptions
+  ~Mapping() {
+    if (address_ != nullptr) EXPECT_THAT(Unmap(), IsOk());
+  }
+
+  char FirstByte() const { return *static_cast<const char *>(address_); }
+  std::span<char> Data() {
+    return SpanOf(static_cast<char *>(address_), length_);
+  }
+  absl::Status Sync() { return syscalls::msync(address_, length_, MS_SYNC); }
+  absl::Status Unmap() {
+    return syscalls::munmap(std::exchange(address_, nullptr), length_);
+  }
+
+ private:
+  Mapping(void *absl_nonnull address, size_t length)
+      : address_(address), length_(length) {}
+  void *absl_nullable address_;
+  size_t length_;
+};
+
+// A holder of the file at `path`, other than the descriptor of the name: an
+// O_PATH descriptor, an open one, or a mapping that outlives its descriptor.
+struct Holder {
+  FileDescriptor fd;
+  std::optional<Mapping> mapping;
+};
+
+absl::StatusOr<Holder> HoldFile(std::string_view kind, std::string_view path) {
+  Holder holder;
+  if (kind == "path") {
+    ASSIGN_OR_RETURN(holder.fd, BackingOpenat(DirFd::Cwd(), path, O_PATH));
+    return holder;
+  }
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+  if (kind == "open") {
+    holder.fd = std::move(fd);
+    return holder;
+  }
+  ASSIGN_OR_RETURN(Mapping mapping, Mapping::Of(fd, kPage));
+  holder.mapping.emplace(std::move(mapping));
+  return holder;
+}
+
+absl::Status ReleaseHolder(Holder &holder) {
+  if (holder.mapping.has_value()) {
+    absl::Status unmapped = holder.mapping->Unmap();
+    holder.mapping.reset();
+    return unmapped;
+  }
+  return holder.fd.Close();
+}
+
+// A rename of the .nfs name of a held file to another directory is refused:
+// EBUSY from the VFS (fs/namei.c:may_delete, for a dentry with
+// DCACHE_NFSFS_RENAMED), before the client is asked. The close changes d, as
+// the REMOVE does.
+absl::Status MoveASillyName(const std::string &nfs, std::string_view kind) {
+  std::string tag = absl::StrCat("model.", kind);
+  std::string d = absl::StrCat(nfs, "/d_", kind);
+  std::string h = absl::StrCat(nfs, "/h_", kind);
+  RETURN_IF_ERROR(MakeFiles(d, {"keep", "f"}));
+  RETURN_IF_ERROR(MakeFiles(h, {"keep"}));
+  ASSIGN_OR_RETURN(Holder holder, HoldFile(kind, absl::StrCat(d, "/f")));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), 0));
+  ASSIGN_OR_RETURN(Names names, SplitNames(d));
+  if (names.silly.size() != 1) return absl::InternalError("no .nfs name");
+  ASSIGN_OR_RETURN(struct statx d_before, Fresh(d));
+  absl::Status renamed =
+      BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/", names.silly[0]),
+                       DirFd::Cwd(), absl::StrCat(h, "/x"), 0);
+  Pin(absl::StrCat(tag, ".rename_to_h"), Describe(renamed), "EBUSY");
+  ASSIGN_OR_RETURN(std::string d_while, Listing(d));
+  ASSIGN_OR_RETURN(std::string h_while, Listing(h));
+  Pin(absl::StrCat(tag, ".d_while_held"), d_while, ".nfs*,keep");
+  Pin(absl::StrCat(tag, ".h_while_held"), h_while, "keep");
+  ASSIGN_OR_RETURN(struct statx d_renamed, Fresh(d));
+  RETURN_IF_ERROR(ReleaseHolder(holder));
+  RETURN_IF_ERROR(Settle(d));
+  ASSIGN_OR_RETURN(std::string d_after, Listing(d));
+  ASSIGN_OR_RETURN(struct statx d_final, Fresh(d));
+  Pin(absl::StrCat(tag, ".d_after_close"), d_after, "keep");
+  // The refused rename changes nothing; the close does, in d.
+  Pin(absl::StrCat(tag, ".d_times_moved_by_the_rename"),
+      Times(d_renamed) != Times(d_before) ? "yes" : "no", "no");
+  Pin(absl::StrCat(tag, ".d_times_moved_by_the_close"),
+      Times(d_final) != Times(d_renamed) ? "yes" : "no", "yes");
+  return absl::OkStatus();
+}
+
+// (a): see MoveASillyName; one holder is enough, the scheme does not move
+// .nfs names.
+TEST_F(NfsFactsTest, ARenameOfADotNfsNameToAnotherDirectory) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  ASSERT_THAT(MoveASillyName(nfs, "path"), IsOk());
+}
+
+// (c): the rename of a held file that is not removed, into another
+// directory: the calls it makes, the names, and whether the handle taken
+// before and the descriptors still work. The client's cache answers for the
+// held inode, so the old handle is tried again on a cold client below.
+TEST_F(NfsFactsTest, ARenameOfAHeldFileIntoAnotherDirectory) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string d = absl::StrCat(nfs, "/d");
+  std::string h = absl::StrCat(nfs, "/h");
+  ASSERT_THAT(MakeFiles(d, {"keep", "f"}), IsOk());
+  ASSERT_THAT(MakeFiles(h, {"keep"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor held,
+      BackingOpenat(DirFd::Cwd(), absl::StrCat(d, "/f"), O_PATH));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor open_held,
+      BackingOpenat(DirFd::Cwd(), absl::StrCat(d, "/f"), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(OpCounts delta, Measure(nfs, [&] {
+                         return BackingRenameat2(
+                             DirFd::Cwd(), absl::StrCat(d, "/f"), DirFd::Cwd(),
+                             absl::StrCat(h, "/f"), 0);
+                       }));
+  // A DELEGRETURN may come first, or a directory delegation's recall.
+  EXPECT_EQ(CallsOf(delta, "RENAME"), 1u) << Describe(delta);
+  EXPECT_EQ(CallsOf(delta, "REMOVE"), 0u) << Describe(delta);
+  ASSERT_OK_AND_ASSIGN(std::string d_names, Listing(d));
+  ASSERT_OK_AND_ASSIGN(std::string h_names, Listing(h));
+  Pin("model.c.names_d", d_names, "keep");
+  Pin("model.c.names_h", h_names, "f,keep");
+  absl::StatusOr<struct statx> sx = Fresh(held);
+  Pin("model.c.held_o_path_statx",
+      sx.ok() ? absl::StrCat("OK nlink=", sx->stx_nlink) : Describe(sx),
+      "OK nlink=1");
+  Pin("model.c.held_open_read", Describe(ReadOneByte(open_held)), "OK");
+  Pin("model.c.reopen_of_o_path", Describe(ReopenAndRead(held)), "OK");
+}
+
+// (c), the old handle: a file moved to another directory, then every
+// descriptor closed and the export mounted again, so that nothing of the file
+// is cached; the handle taken before the move is opened. With subtree_check
+// the handle holds the parent (fs/nfsd/nfsfh.c:_fh_update), which the move
+// changes; without it the handle does not.
+TEST_F(NfsFactsTest, TheOldHandleOfAMovedFileOnAColdClient) {
+  // The files are on the second disk, a file system below the export, which
+  // is mounted on the client as an automounted child (crossmnt) and which the
+  // cold server case takes out and mounts again.
+  constexpr std::string_view kDevice = "/dev/dcfs-scsi/sdb";
+  ASSERT_THAT(MountBelow(kDevice, "b"), IsOk());
+  ASSERT_THAT(Export(",crossmnt"), IsOk());
+  for (bool subtree : {false, true}) {
+    std::string tag = subtree ? "subtree_check" : "no_subtree_check";
+    if (subtree) ASSERT_THAT(ExportWithSubtreeCheck(",crossmnt"), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string export_line, ExportLine());
+    EXPECT_EQ(absl::StrContains(export_line, "no_subtree_check"), !subtree)
+        << export_line;
+    ASSERT_OK_AND_ASSIGN(std::string nfs,
+                         subtree ? Remount(NfsClientVersion::kV42)
+                                 : MountExport(NfsClientVersion::kV42));
+    std::string d = absl::StrCat(nfs, "/b/d_", tag);
+    std::string h = absl::StrCat(nfs, "/b/h_", tag);
+    ASSERT_THAT(MakeFiles(d, {"keep", "moved", "renamed"}), IsOk());
+    ASSERT_THAT(MakeFiles(h, {"keep"}), IsOk());
+    ASSERT_OK_AND_ASSIGN(Handle moved_before,
+                         Handle::Of(absl::StrCat(d, "/moved")));
+    ASSERT_OK_AND_ASSIGN(Handle renamed_before,
+                         Handle::Of(absl::StrCat(d, "/renamed")));
+    ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/moved"),
+                                 DirFd::Cwd(), absl::StrCat(h, "/moved"), 0),
+                IsOk());
+    ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/renamed"),
+                                 DirFd::Cwd(), absl::StrCat(d, "/again"), 0),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(Handle moved_after,
+                         Handle::Of(absl::StrCat(h, "/moved")));
+    ASSERT_OK_AND_ASSIGN(Handle renamed_after,
+                         Handle::Of(absl::StrCat(d, "/again")));
+    // The client has the file's handle from its first lookup: a move changes
+    // nothing it says.
+    Pin(absl::StrCat("model.c.", tag, ".handle_of_a_moved_file_changed"),
+        moved_before.SameBytes(moved_after) ? "no" : "yes", "no");
+    Pin(absl::StrCat("model.c.", tag, ".handle_of_a_renamed_file_changed"),
+        renamed_before.SameBytes(renamed_after) ? "no" : "yes", "no");
+    for (bool cold_server : {false, true}) {
+      ASSERT_NO_FATAL_FAILURE(PinTheOldHandles(
+          {.subtree = subtree, .cold_server = cold_server, .tag = tag},
+          {&moved_before, &renamed_before}));
+    }
+  }
+}
+
+// B3: a rename over a file that is held. The client renames the held file to
+// a .nfs name first and then renames the new one over the name: two RENAMEs
+// and a .nfs name, for an O_PATH, an open or a mapping hold of the name's
+// dentry (fs/nfs/dir.c:nfs_rename, nfs_sillyrename of the replaced file). A
+// file held through a nameless dentry only is replaced in place: one RENAME,
+// no .nfs name, and the descriptor gets ESTALE.
+TEST_F(NfsFactsTest, ARenameOverAFileThatIsHeld) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  for (std::string_view kind : {"path", "open", "mapping"}) {
+    std::string d = absl::StrCat(nfs, "/d_", kind);
+    ASSERT_THAT(MakeFiles(d, {"keep", "f"}), IsOk());
+    ASSERT_THAT(WriteFile(absl::StrCat(d, "/g"), "new"), IsOk());
+    ASSERT_OK_AND_ASSIGN(Holder holder, HoldFile(kind, absl::StrCat(d, "/f")));
+    ASSERT_OK_AND_ASSIGN(OpCounts delta, Measure(nfs, [&] {
+                           return BackingRenameat2(
+                               DirFd::Cwd(), absl::StrCat(d, "/g"),
+                               DirFd::Cwd(), absl::StrCat(d, "/f"), 0);
+                         }));
+    Pin(absl::StrCat("model.b3.", kind, ".renames"),
+        absl::StrCat(CallsOf(delta, "RENAME"), " renames, ",
+                     CallsOf(delta, "REMOVE"), " removes"),
+        "2 renames, 0 removes");
+    ASSERT_OK_AND_ASSIGN(std::string listed, Listing(d));
+    Pin(absl::StrCat("model.b3.", kind, ".listing_while_held"), listed,
+        ".nfs*,f,keep");
+    Pin(absl::StrCat("model.b3.", kind, ".new_name_holds"),
+        *Contents(absl::StrCat(d, "/f")), "new");
+    if (holder.mapping.has_value()) {
+      EXPECT_EQ(holder.mapping->FirstByte(), 'h');
+    } else {
+      Pin(absl::StrCat("model.b3.", kind, ".held_file_reads"),
+          Describe(ReopenAndRead(holder.fd)), "OK");
+    }
+    ASSERT_THAT(ReleaseHolder(holder), IsOk());
+    ASSERT_THAT(Settle(d), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string after, Listing(d));
+    Pin(absl::StrCat("model.b3.", kind, ".listing_after_release"), after,
+        "f,keep");
+  }
+
+  std::string d = absl::StrCat(nfs, "/d_nameless");
+  ASSERT_THAT(MakeFiles(d, {"keep", "f"}), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(d, "/g"), "new"), IsOk());
+  ASSERT_OK_AND_ASSIGN(Handle handle, Handle::Of(absl::StrCat(d, "/f")));
+  ASSERT_OK_AND_ASSIGN(std::string cold, Remount(NfsClientVersion::kV42));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor mount_fd,
+      BackingOpenat(DirFd::Cwd(), cold, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor nameless, handle.Open(mount_fd, O_PATH));
+  std::string cold_d = absl::StrCat(cold, "/d_nameless");
+  ASSERT_OK_AND_ASSIGN(OpCounts delta, Measure(cold, [&] {
+                         return BackingRenameat2(
+                             DirFd::Cwd(), absl::StrCat(cold_d, "/g"),
+                             DirFd::Cwd(), absl::StrCat(cold_d, "/f"), 0);
+                       }));
+  Pin("model.b3.nameless.renames",
+      absl::StrCat(CallsOf(delta, "RENAME"), " renames, ",
+                   CallsOf(delta, "REMOVE"), " removes"),
+      "1 renames, 0 removes");
+  ASSERT_OK_AND_ASSIGN(std::string listed, Listing(cold_d));
+  Pin("model.b3.nameless.listing", listed, "f,keep");
+  Pin("model.b3.nameless.held_statx", Describe(Fresh(nameless)), "ESTALE");
+}
+
+// (d), (e): a name replaced by a rename (or removed) with nobody holding the
+// file: the calls, and whether a .nfs name appears, with a second link to
+// the file (d) and with the handle of an earlier open by handle, since closed
+// (e).
+TEST_F(NfsFactsTest, ARenameOverAFileNobodyHolds) {
+  ASSERT_OK_AND_ASSIGN(std::string warm, MountExport(NfsClientVersion::kV42));
+  std::string nfs = warm;
+  std::string d = absl::StrCat(nfs, "/d");
+  std::string h = absl::StrCat(nfs, "/h");
+  ASSERT_THAT(MakeFiles(d, {"keep", "f", "g", "u", "v", "w"}), IsOk());
+  ASSERT_THAT(MakeFiles(h, {"keep"}), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(d, "/g"), "new"), IsOk());
+  // (d) f also has a link in h; g replaces f.
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), DirFd::Cwd(),
+                            absl::StrCat(h, "/x"), 0),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(OpCounts over_link, Measure(nfs, [&] {
+                         return BackingRenameat2(
+                             DirFd::Cwd(), absl::StrCat(d, "/g"), DirFd::Cwd(),
+                             absl::StrCat(d, "/f"), 0);
+                       }));
+  // The replaced name is not held, so the client renames in place: one RENAME
+  // (a DELEGRETURN of the file first, if it held a delegation), no .nfs name.
+  EXPECT_EQ(CallsOf(over_link, "RENAME"), 1u) << Describe(over_link);
+  EXPECT_EQ(CallsOf(over_link, "REMOVE"), 0u);
+  ASSERT_THAT(Settle(d), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string d_names, Listing(d));
+  Pin("model.d.names_in_d", d_names, "f,keep,u,v,w");
+  Pin("model.d.content_of_the_other_link", *Contents(absl::StrCat(h, "/x")),
+      "hello");
+  Pin("model.d.content_of_the_new_f", *Contents(absl::StrCat(d, "/f")), "new");
+
+  // (e) nobody holds u (never opened), v and w (opened by handle on a client
+  // with nothing cached, and closed: the nameless dentry stays cached).
+  ASSERT_OK_AND_ASSIGN(Handle v_handle, Handle::Of(absl::StrCat(d, "/v")));
+  ASSERT_OK_AND_ASSIGN(Handle w_handle, Handle::Of(absl::StrCat(d, "/w")));
+  ASSERT_OK_AND_ASSIGN(nfs, Remount(NfsClientVersion::kV42));
+  d = absl::StrCat(nfs, "/d");
+  {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor mount_fd,
+        BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor v_open,
+                         v_handle.Open(mount_fd, O_PATH));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor w_open,
+                         w_handle.Open(mount_fd, O_PATH));
+    ASSERT_THAT(v_open.Close(), IsOk());
+    ASSERT_THAT(w_open.Close(), IsOk());
+  }
+  for (std::string_view name : {"u", "v"}) {
+    ASSERT_OK_AND_ASSIGN(struct statx before, Fresh(d));
+    ASSERT_OK_AND_ASSIGN(OpCounts removed, Measure(nfs, [&] {
+                           return BackingUnlinkat(
+                               DirFd::Cwd(), absl::StrCat(d, "/", name), 0);
+                         }));
+    EXPECT_EQ(CallsOf(removed, "REMOVE"), 1u) << name << Describe(removed);
+    EXPECT_EQ(CallsOf(removed, "RENAME"), 0u) << name;
+    ASSERT_THAT(Settle(d), IsOk());
+    ASSERT_OK_AND_ASSIGN(struct statx after, Fresh(d));
+    Pin(absl::StrCat("model.e.times_moved_by_unlink_of_", name),
+        Times(before) != Times(after) ? "yes" : "no", "yes");
+    ASSERT_OK_AND_ASSIGN(std::string listed, Listing(d));
+    EXPECT_FALSE(absl::StrContains(listed, ".nfs")) << listed;
+  }
+  // The rename over a file nobody holds, one with a handle opened and closed.
+  ASSERT_THAT(WriteFile(absl::StrCat(d, "/y"), "y"), IsOk());
+  ASSERT_OK_AND_ASSIGN(OpCounts over_w, Measure(nfs, [&] {
+                         return BackingRenameat2(
+                             DirFd::Cwd(), absl::StrCat(d, "/y"), DirFd::Cwd(),
+                             absl::StrCat(d, "/w"), 0);
+                       }));
+  EXPECT_EQ(CallsOf(over_w, "RENAME"), 1u) << Describe(over_w);
+  EXPECT_EQ(CallsOf(over_w, "REMOVE"), 0u);
+  ASSERT_THAT(Settle(d), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string final_names, Listing(d));
+  Pin("model.e.names_in_d_at_the_end", final_names, "f,keep,w");
+}
+
+// The same file held by name instead of by handle, on NFSv3: the descriptor
+// is on the name's dentry, so the unlink renames the file (as on NFSv4) and
+// the file stays readable; it is only a file held through a nameless dentry
+// (above) that NFSv3 loses.
+TEST_F(NfsFactsTest, AnUnlinkBesideANamedHolderOnNfsv3) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs,
+                       MountExport(NfsClientVersion::kV3, "nolock"));
+  std::string dir = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(MakeFiles(dir, {"keep", "f"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor open_by_name,
+      BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/f"), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(OpCounts delta, Measure(nfs, [&] {
+                         return BackingUnlinkat(DirFd::Cwd(),
+                                                absl::StrCat(dir, "/f"), 0);
+                       }));
+  EXPECT_EQ(CallsOf(delta, "RENAME"), 1u) << Describe(delta);
+  EXPECT_EQ(CallsOf(delta, "REMOVE"), 0u);
+  Pin("m6.v3.by_name.read", Describe(ReadOneByte(open_by_name)), "OK");
+  absl::StatusOr<struct statx> sx = Fresh(open_by_name);
+  Pin("m6.v3.by_name.statx",
+      sx.ok() ? absl::StrCat("OK nlink=", sx->stx_nlink) : Describe(sx),
+      "OK nlink=1");
+  ASSERT_OK_AND_ASSIGN(std::string listed, Listing(dir));
+  Pin("m6.v3.by_name.listing", listed, ".nfs*,keep");
+}
+
+// M3: open_by_handle_at of a file on a client with nothing cached, on each
+// version of the protocol. NFSv4.1 and later open by the handle alone (an OPEN
+// with CLAIM_FH, fs/nfs/nfs4proc.c:_nfs4_do_open); NFSv3 has no OPEN; NFSv4.0
+// makes no handle at all (below). The descriptor is on a nameless dentry
+// (/proc says "/") and the open needed a GETATTR.
+absl::Status NfsFactsTest::OpenByHandleOnEachFlag(NfsClientVersion version,
+                                                  std::string_view options,
+                                                  std::string_view tag,
+                                                  const Handle &handle,
+                                                  bool skip_o_path) {
+  for (const auto &[flags_name, flags] :
+       {std::pair<std::string_view, int>{"o_path", O_PATH},
+        {"o_rdonly", O_RDONLY},
+        {"o_rdwr", O_RDWR}}) {
+    if (flags == O_PATH && skip_o_path) continue;
+    ASSIGN_OR_RETURN(std::string cold, Remount(version, options));
+    ASSIGN_OR_RETURN(FileDescriptor mount_fd,
+                     BackingOpenat(DirFd::Cwd(), cold, O_RDONLY | O_DIRECTORY));
+    ASSIGN_OR_RETURN(OpCounts before, MountOps(cold));
+    absl::StatusOr<FileDescriptor> fd = handle.Open(mount_fd, flags);
+    ASSIGN_OR_RETURN(OpCounts after, MountOps(cold));
+    std::string result = Describe(fd);
+    if (fd.ok()) {
+      ASSIGN_OR_RETURN(std::string where, WhereIs(*fd));
+      absl::StrAppend(&result, " link=", where);
+      if (flags != O_PATH) {
+        absl::StrAppend(&result, " read=", Describe(ReadOneByte(*fd)));
+      }
+    }
+    Pin(absl::StrCat("m3.", tag, ".", flags_name), result,
+        flags == O_PATH ? "OK link=/" : "OK link=/ read=OK");
+    EXPECT_GE(CallsOf(Delta(before, after), "GETATTR"), 1u)
+        << tag << " " << flags_name << " " << Describe(Delta(before, after));
+  }
+  return absl::OkStatus();
+}
+
+TEST_F(NfsFactsTest, OpenByHandleWithNothingCachedOnEachVersion) {
+  struct Version {
+    std::string_view name;
+    NfsClientVersion version;
+    std::string_view options;
+  };
+  for (const Version &v :
+       {Version{
+            .name = "v4_2", .version = NfsClientVersion::kV42, .options = ""},
+        Version{
+            .name = "v4_1", .version = NfsClientVersion::kV41, .options = ""},
+        Version{
+            .name = "v4_0", .version = NfsClientVersion::kV40, .options = ""},
+        Version{.name = "v3",
+                .version = NfsClientVersion::kV3,
+                .options = "nolock"}}) {
+    ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(v.version, v.options));
+    std::string path = absl::StrCat(nfs, "/", v.name);
+    ASSERT_THAT(WriteFile(path, "hello"), IsOk());
+    // NFSv4.0 has no export operations (fs/nfs/super.c:nfs_initialise_sb
+    // sets s_export_op for NFSv3 and for NFSv4 only with
+    // NFS_CAP_ATOMIC_OPEN_V1, which minor version 0 lacks), so there is no
+    // handle to open.
+    absl::StatusOr<Handle> made = Handle::Of(path);
+    Fact(absl::StrCat("m3.", v.name, ".name_to_handle_at"), Describe(made));
+    if (v.version == NfsClientVersion::kV40) {
+      EXPECT_EQ(StatusToErrno(made.status()), EOPNOTSUPP);
+      continue;
+    }
+    ASSERT_OK_AND_ASSIGN(Handle handle, std::move(made));
+    ASSERT_THAT(OpenByHandleOnEachFlag(v.version, v.options, v.name, handle,
+                                       v.version == NfsClientVersion::kV42),
+                IsOk());
+  }
+}
+
+// Appends the `width` low bytes of `value`, least significant first.
+void PutLittleEndian(std::vector<uint8_t> &out, uint32_t value, size_t width) {
+  for (size_t i = 0; i < width; ++i) {
+    out.push_back(static_cast<uint8_t>(
+        value >> (std::numeric_limits<uint8_t>::digits * i)));
+  }
+}
+
+// M5: a file with an access list on the server. The server's mode shows the
+// list's mask where the group's bits are; NFSv4 has no POSIX ACL to show the
+// client, so a kernel that decides by the mode alone (dcfs's, with
+// default_permissions) lets in a member of the group (not in the list,
+// group::---) whom the server refuses: as a mode of 0640 with no list does.
+// The refusals here are the server's, through the client.
+TEST_F(NfsFactsTest, AnAccessListBehindAModeOfTheGroupsMask) {
+  constexpr uid_t kOwner = 1000;
+  constexpr uid_t kListed = 3000;
+  constexpr uid_t kMember = 4000;
+  constexpr gid_t kGroup = 2000;
+  constexpr gid_t kOtherGroup = 5000;
+  std::string with_list = absl::StrCat(ServerDir(), "/with_list");
+  std::string plain = absl::StrCat(ServerDir(), "/plain");
+  for (const std::string &path : {with_list, plain}) {
+    ASSERT_THAT(WriteFile(path, "secret"), IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), path, kOwner, kGroup, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), path, 0600, 0), IsOk());
+  }
+  // The POSIX ACL of acl(5) in its xattr form (fs/posix_acl.c, posix_acl_xattr
+  // header version 2, then (tag, perm, id) entries, little-endian): user::rw-,
+  // user:3000:r--, group::---, mask::r--, other::---.
+  auto entry = [](uint16_t tag, uint16_t perm, uint32_t id) {
+    std::vector<uint8_t> bytes;
+    for (uint32_t field : {uint32_t{tag}, uint32_t{perm}}) {
+      PutLittleEndian(bytes, field, sizeof(uint16_t));
+    }
+    PutLittleEndian(bytes, id, sizeof(uint32_t));
+    return bytes;
+  };
+  constexpr uint32_t kNoId = 0xffffffff;
+  std::vector<uint8_t> acl = {2, 0, 0, 0};
+  for (const std::vector<uint8_t> &e :
+       {entry(0x01, 6, kNoId), entry(0x02, 4, kListed), entry(0x04, 0, kNoId),
+        entry(0x10, 4, kNoId), entry(0x20, 0, kNoId)}) {
+    acl.insert(acl.end(), e.begin(), e.end());
+  }
+  ASSERT_THAT(BackingSetxattr(with_list, "system.posix_acl_access", acl, 0),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(struct statx on_server, Fresh(with_list));
+  Pin("m5.server_mode",
+      absl::StrFormat("%o", on_server.stx_mode & kPermissionBits), "640");
+
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string client_with = absl::StrCat(nfs, "/with_list");
+  std::string client_plain = absl::StrCat(nfs, "/plain");
+  ASSERT_OK_AND_ASSIGN(struct statx seen, Fresh(client_with));
+  Pin("m5.client_mode", absl::StrFormat("%o", seen.stx_mode & kPermissionBits),
+      "640");
+  char buf[kXattrBuffer];
+  Pin("m5.client_getxattr_posix_acl_access",
+      Describe(BackingGetxattr(client_with, "system.posix_acl_access", buf,
+                               sizeof buf)),
+      "EOPNOTSUPP");
+  Pin("m5.client_getxattr_nfs4_acl",
+      Describe(
+          BackingGetxattr(client_with, "system.nfs4_acl", buf, sizeof buf)),
+      "OK");
+
+  auto open_as = [](uid_t uid, gid_t gid, const std::string &path) {
+    return InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          ASSIGN_OR_RETURN(FileDescriptor fd,
+                           BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+          RETURN_IF_ERROR(ReadOneByte(fd));
+          return std::string("read");
+        },
+        Identity{.uid = uid, .gid = gid, .groups = {}});
+  };
+  Pin("m5.owner_opens_with_list",
+      Describe(open_as(kOwner, kGroup, client_with)), "OK");
+  Pin("m5.listed_opens_with_list",
+      Describe(open_as(kListed, kOtherGroup, client_with)), "OK");
+  Pin("m5.member_opens_with_list",
+      Describe(open_as(kMember, kGroup, client_with)), "EACCES");
+  Pin("m5.member_opens_with_list_on_the_server",
+      Describe(open_as(kMember, kGroup, with_list)), "EACCES");
+  Pin("m5.other_opens_with_list",
+      Describe(open_as(kMember, kOtherGroup, client_with)), "EACCES");
+  // The control: the same mode and no list. The server lets the member in
+  // too, so the one difference the list makes is the refusal.
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), plain, 0640, 0), IsOk());
+  Pin("m5.member_opens_plain_0640",
+      Describe(open_as(kMember, kGroup, client_plain)), "OK");
+
+  // NFSv3: no POSIX ACL either (the guest's knfsd has no NFSACL side
+  // protocol: CONFIG_NFSD_V3_ACL is not selected), and the same refusals.
+  ASSERT_OK_AND_ASSIGN(std::string nfs3,
+                       MountExport(NfsClientVersion::kV3, "nolock"));
+  std::string v3_with = absl::StrCat(nfs3, "/with_list");
+  Pin("m5.v3.getxattr_posix_acl_access",
+      Describe(
+          BackingGetxattr(v3_with, "system.posix_acl_access", buf, sizeof buf)),
+      "ENODATA");
+  Pin("m5.v3.member_opens_with_list",
+      Describe(open_as(kMember, kGroup, v3_with)), "EACCES");
+  Pin("m5.v3.listed_opens_with_list",
+      Describe(open_as(kListed, kOtherGroup, v3_with)), "OK");
+}
+
+// The calls made between one Note and the next, by the step it names.
+class StepCounter {
+ public:
+  StepCounter(std::string mount, OpCounts start)
+      : mount_(std::move(mount)), before_(std::move(start)) {}
+
+  absl::Status Note(std::string_view step) {
+    ASSIGN_OR_RETURN(OpCounts after, MountOps(mount_));
+    for (const auto &[op, calls] : Delta(before_, after)) {
+      steps_[std::string(step)][op] += calls;
+    }
+    before_ = std::move(after);
+    return absl::OkStatus();
+  }
+  const absl::btree_map<std::string, OpCounts> &steps() const { return steps_; }
+
+ private:
+  std::string mount_;
+  OpCounts before_;
+  absl::btree_map<std::string, OpCounts> steps_;
+};
+
+// The calls of `step` in `steps`, none if it made none.
+OpCounts StepCalls(const absl::btree_map<std::string, OpCounts> &steps,
+                   std::string_view step) {
+  auto found = steps.find(step);
+  return found == steps.end() ? OpCounts() : found->second;
+}
+
+// The calls of each step over ten files, a DELEGRETURN left out (nfsd recalls
+// delegations by itself): the open of the reopen is one OPEN each or, when the
+// client holds a delegation, the ACCESS it checks first and no OPEN; the close
+// of it is a CLOSE each on a client of Linux 6.12 and none from 6.18; then
+// one GETACL and one LISTXATTRS each. A step that made no call is checked
+// too: each of these is required.
+void ExpectColdCalls(const absl::btree_map<std::string, OpCounts> &steps) {
+  absl::btree_map<std::string, OpCounts> counted;
+  for (const auto &[step, all] : steps) {
+    OpCounts counts = all;
+    counts.erase("DELEGRETURN");
+    if (counts.empty()) continue;
+    Fact(absl::StrCat("m11.", step, ".ten_files"), Describe(counts));
+    counted[step] = std::move(counts);
+  }
+  OpCounts reopen = StepCalls(counted, "4_reopen_for_generation");
+  EXPECT_EQ(CallsOf(reopen, "OPEN") + CallsOf(reopen, "OPEN_NOATTR") +
+                CallsOf(reopen, "ACCESS"),
+            10u)
+      << Describe(reopen);
+  OpCounts close = StepCalls(counted, "6_close_of_the_reopen");
+  EXPECT_EQ(CallsOf(close, "CLOSE"), KernelAtLeast(kLinux618) ? 0u : 10u)
+      << Describe(close);
+  OpCounts access_list = StepCalls(counted, "7_access_list");
+  EXPECT_EQ(CallsOf(access_list, "GETACL"), 10u) << Describe(access_list);
+  OpCounts names = StepCalls(counted, "8_xattr_names");
+  EXPECT_EQ(CallsOf(names, "LISTXATTRS"), 10u) << Describe(names);
+  for (const auto &[step, counts] : counted) {
+    if (step != "4_reopen_for_generation" && step != "6_close_of_the_reopen" &&
+        step != "7_access_list" && step != "8_xattr_names") {
+      ADD_FAILURE() << "calls in " << step << ": " << Describe(counts);
+    }
+  }
+}
+
+// M11: the calls of a cold listing, per regular file, as dcfs makes it
+// (dcfs/backing.cc: an O_PATH open of the name, statx, the handle, the
+// reopen for FS_IOC_GETVERSION, the access list and the xattr names): the
+// operations each step sends, summed over ten files on a client with nothing
+// cached (the ioctl itself is nfs_backing.sh's: ENOTTY).
+TEST_F(NfsFactsTest, TheCallsOfAColdListingPerFile) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  constexpr int kFiles = 10;
+  std::string dir = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(Mkdir(dir), IsOk());
+  for (int i = 0; i < kFiles; ++i) {
+    ASSERT_THAT(WriteFile(absl::StrCat(dir, "/f", i), "hello"), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(nfs, Remount(NfsClientVersion::kV42));
+  dir = absl::StrCat(nfs, "/d");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir_fd,
+                       BackingOpenat(DirFd::Cwd(), dir, O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(OpCounts start, MountOps(nfs));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, ListDirectory(dir));
+  ASSERT_EQ(names.size(), static_cast<size_t>(kFiles));
+  ASSERT_OK_AND_ASSIGN(OpCounts listed, MountOps(nfs));
+
+  StepCounter counter(nfs, listed);
+  for (const std::string &name : names) {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         BackingOpenat(dir_fd, name, O_PATH | O_NOFOLLOW));
+    ASSERT_THAT(counter.Note("1_open_o_path"), IsOk());
+    ASSERT_THAT(BackingStatx(fd, "", AT_EMPTY_PATH, kMask), IsOk());
+    ASSERT_THAT(counter.Note("2_statx"), IsOk());
+    ASSERT_THAT(Handle::OfDescriptor(fd), IsOk());
+    ASSERT_THAT(counter.Note("3_handle"), IsOk());
+    {
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor again,
+          BackingOpenat(DirFd::Cwd(), ProcFdPath(fd), O_RDONLY));
+      ASSERT_THAT(counter.Note("4_reopen_for_generation"), IsOk());
+    }
+    ASSERT_THAT(counter.Note("6_close_of_the_reopen"), IsOk());
+    char buf[kXattrBuffer];
+    ASSERT_THAT(
+        BackingGetxattr(ProcFdPath(fd), "system.nfs4_acl", buf, sizeof buf),
+        IsOk());
+    ASSERT_THAT(counter.Note("7_access_list"), IsOk());
+    ASSERT_THAT(BackingListxattr(ProcFdPath(fd), buf, sizeof buf), IsOk());
+    ASSERT_THAT(counter.Note("8_xattr_names"), IsOk());
+  }
+  // The lookups and the attributes came with the READDIR (the client asks
+  // for them with the names, and keeps them), so no step before the reopen
+  // has a call.
+  ExpectColdCalls(counter.steps());
+  EXPECT_EQ(CallsOf(Delta(start, listed), "READDIR"), 1u);
+}
+
+// M2 and M1: a clone (open_tree) of an NFS mount and of its automounted
+// child. The server exports a directory with crossmnt, with a file system
+// of its own below it. In the clone of the parent the child is an
+// automount point the kernel will not follow (a mount onto the clone fails:
+// fs/namespace.c:do_add_mount, the clone is not in a namespace), which
+// statx says by STATX_ATTR_AUTOMOUNT and a device of the parent's. The
+// child's own clone is of the automounted mount.
+TEST_F(NfsFactsTest, ACloneOfAnNfsMountAndOfItsAutomountedChild) {
+  ASSERT_THAT(MountBelow("/dev/dcfs-scsi/sdb", "child"), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/top"), "top"), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/child/cf"), "child"),
+              IsOk());
+  ASSERT_THAT(Export(",crossmnt"), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+
+  constexpr unsigned kMountIdUnique = 0x4000;  // STATX_MNT_ID_UNIQUE
+  constexpr unsigned kAutomount = 0x1000;      // STATX_ATTR_AUTOMOUNT
+  auto describe = [&](const struct statx &sx) {
+    return absl::StrCat("dev=", sx.stx_dev_major, ":", sx.stx_dev_minor,
+                        " ino=", sx.stx_ino, " mnt_id=", sx.stx_mnt_id,
+                        " automount=", (sx.stx_attributes & kAutomount) != 0);
+  };
+  ASSERT_OK_AND_ASSIGN(
+      struct statx root,
+      BackingStatx(DirFd::Cwd(), nfs, AT_NO_AUTOMOUNT, kMask | kMountIdUnique));
+  Fact("m1.original_root", describe(root));
+
+  // As dcfs's CloneSource does: the clone (an O_PATH descriptor in an
+  // anonymous mount namespace), a real descriptor of its root, and the
+  // clone's own closed, which dissolves the namespace (fs/namespace.c:
+  // dissolve_on_fput): nothing can be mounted on the clone after that.
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::Cwd(), nfs, 1 /* OPEN_TREE_CLONE */));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone_root_fd,
+                       BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(clone.Close(), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      struct statx clone_root,
+      BackingStatx(clone_root_fd, "", AT_EMPTY_PATH, kMask | kMountIdUnique));
+  Fact("m1.clone_root", describe(clone_root));
+  EXPECT_NE(clone_root.stx_mnt_id, root.stx_mnt_id);
+  EXPECT_EQ(clone_root.stx_ino, root.stx_ino);
+
+  // M2: the child, in the parent's clone.
+  ASSERT_OK_AND_ASSIGN(struct statx child_in_clone,
+                       BackingStatx(clone_root_fd, "child",
+                                    AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT,
+                                    kMask | kMountIdUnique));
+  Fact("m2.child_in_clone_statx", describe(child_in_clone));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor child_path,
+      BackingOpenat(clone_root_fd, "child", O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(
+      struct statx child_by_fd,
+      BackingStatx(child_path, "", AT_EMPTY_PATH, kMask | kMountIdUnique));
+  Fact("m2.child_in_clone_by_o_path_fd", describe(child_by_fd));
+  EXPECT_NE(child_by_fd.stx_attributes & kAutomount, 0u);
+  EXPECT_NE(child_in_clone.stx_attributes & kAutomount, 0u);
+  EXPECT_NE(child_in_clone.stx_ino, root.stx_ino);
+  EXPECT_EQ(child_by_fd.stx_dev_major, root.stx_dev_major);
+  EXPECT_EQ(child_by_fd.stx_dev_minor, root.stx_dev_minor);
+  // An open with O_DIRECTORY follows the automount, which is refused on a
+  // clone that is in no namespace (fs/namespace.c:do_add_mount, EINVAL). Not
+  // an O_RDONLY open of the stub, which makes the kernel WARN
+  // (fs/open.c:do_dentry_open).
+  absl::StatusOr<FileDescriptor> followed =
+      BackingOpenat(clone_root_fd, "child", O_PATH | O_DIRECTORY);
+  Pin("m2.child_in_clone_followed", Describe(followed), "EINVAL");
+
+  // M1, a handle opened on the clone of the parent.
+  ASSERT_OK_AND_ASSIGN(Handle top, Handle::Of(absl::StrCat(nfs, "/top")));
+  absl::StatusOr<FileDescriptor> by_handle = top.Open(clone_root_fd, O_RDONLY);
+  Pin("m1.open_by_handle_on_the_clone",
+      by_handle.ok()
+          ? absl::StrCat("OK read=", Describe(ReadOneByte(*by_handle)))
+          : Describe(by_handle),
+      "OK read=OK");
+
+  // M1, the automounted child: opening the path follows the automount, and
+  // the clone is of the new mount.
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor child_clone,
+      syscalls::open_tree(DirFd::Cwd(), absl::StrCat(nfs, "/child"),
+                          1 /* OPEN_TREE_CLONE */));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor child_dir,
+                       BackingOpenat(child_clone, ".", O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(child_clone.Close(), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      struct statx child_root,
+      BackingStatx(child_dir, "", AT_EMPTY_PATH, kMask | kMountIdUnique));
+  Fact("m1.child_clone_root", describe(child_root));
+  EXPECT_NE(child_root.stx_mnt_id, root.stx_mnt_id);
+  EXPECT_NE(child_root.stx_mnt_id, clone_root.stx_mnt_id);
+  EXPECT_EQ(child_root.stx_attributes & kAutomount, 0u);
+  EXPECT_NE(child_root.stx_dev_minor, root.stx_dev_minor);
+  ASSERT_OK_AND_ASSIGN(Handle cf, Handle::Of(absl::StrCat(nfs, "/child/cf")));
+  absl::StatusOr<FileDescriptor> child_by_handle = cf.Open(child_dir, O_RDONLY);
+  Pin("m1.open_by_handle_on_the_child_clone",
+      child_by_handle.ok()
+          ? absl::StrCat("OK read=", Describe(ReadOneByte(*child_by_handle)))
+          : Describe(child_by_handle),
+      "OK read=OK");
+}
+
+struct PassthroughOptions {
+  // Keeps the server's own descriptor of the backing file after the open,
+  // for a FLUSH to use; otherwise it is closed as soon as the kernel has
+  // its own reference (the backing id), as dcfs does.
+  bool keep_backing_open = false;
+  // What a FLUSH is answered with: 0 (what dcfs does now), or the error of a
+  // dup and close of the kept descriptor, which runs the NFS client's flush
+  // as a program's own close(2) does (fs/open.c:filp_flush). An FSYNC is an
+  // fsync(2) of the kept descriptor in both.
+  enum class Flush { kNothing, kDupClose };
+  Flush flush = Flush::kNothing;
+};
+
+// A FUSE server of one file, whose open registers a file of the NFS mount as
+// the passthrough backing (what dcfs does for a regular file): LOOKUP of "f",
+// GETATTR, OPEN with a backing id, and an answer for whatever else the kernel
+// asks (no reply at all for FORGET, ENOSYS for the rest). It runs on a thread
+// of its own until the mount goes (the device then reads ENODEV).
+// clang's -Wthread-safety-negative reads `!mutex_` in an annotation through
+// an operator! that answers the mutex itself, which absl::Mutex lacks (clang's
+// thread safety analysis documentation, "Negative capabilities").
+[[maybe_unused]] const absl::Mutex &operator!(const absl::Mutex &mutex) {
+  // The analysis wants the mutex itself back, not a copy.
+  // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
+  return mutex;
+}
+
+class PassthroughServer {
+ public:
+  static constexpr std::string_view kName = "f";
+  static constexpr uint64_t kFileNode = 2;
+  // chosen: attributes and entries valid for as long as the test runs.
+  static constexpr uint64_t kForever = uint64_t{1} << 40;
+  static constexpr uint64_t kFileSize = 2 * kPage;
+
+  static absl::StatusOr<std::unique_ptr<PassthroughServer>> Mount(
+      std::string_view mountpoint, std::string_view backing_path,
+      PassthroughOptions options = {}) {
+    ASSIGN_OR_RETURN(
+        FileDescriptor device,
+        BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR | O_NONBLOCK));
+    std::string data = FuseMountData(device);
+    // The directory may exist already: a case that fills the disk makes it
+    // first.
+    absl::Status made = Mkdir(mountpoint);
+    if (!made.ok() && !absl::IsAlreadyExists(made)) return made;
+    RETURN_IF_ERROR(
+        BackingMount("nfs-passthrough", mountpoint, "fuse", 0, data.c_str()));
+    ASSIGN_OR_RETURN(FileDescriptor stop, syscalls::eventfd(0));
+    std::unique_ptr<PassthroughServer> server(new PassthroughServer(
+        std::move(device), std::move(stop), std::string(mountpoint),
+        std::string(backing_path), options));
+    server->thread_ = std::thread([raw = server.get()] { raw->Serve(); });
+    return server;
+  }
+
+  // Unmounts and waits for the thread, which ends when the device is gone.
+  absl::Status Unmount() {
+    absl::Status unmounted = BackingUmount2(mountpoint_, 0);
+    // A mount that stays (busy) must not keep the thread: it stops on the
+    // event, and the device it closes ends the connection.
+    absl::Status stopped =
+        unmounted.ok() ? absl::OkStatus() : syscalls::eventfd_write(stop_, 1);
+    if (thread_.joinable()) thread_.join();
+    absl::Status result = unmounted;
+    result.Update(stopped);
+    return result;
+  }
+
+  // NOLINTNEXTLINE(bugprone-exception-escape): dcfs does not use exceptions
+  ~PassthroughServer() {
+    if (thread_.joinable()) EXPECT_THAT(Unmount(), IsOk());
+  }
+  PassthroughServer(const PassthroughServer &) = delete;
+  PassthroughServer &operator=(const PassthroughServer &) = delete;
+  PassthroughServer(PassthroughServer &&) = delete;
+  PassthroughServer &operator=(PassthroughServer &&) = delete;
+
+  // How the INIT of this kernel went: the server's answer needs passthrough,
+  // so a kernel that does not offer it is a failure of the case, not a skip.
+  bool passthrough_offered() const { return passthrough_offered_; }
+  int open_errors() const { return open_errors_; }
+  // The READ and WRITE requests the server was sent: none when every byte
+  // went through the backing file.
+  int data_requests() const { return data_requests_; }
+
+  // The file the next OPEN registers.
+  void SetBackingPath(std::string path) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    backing_path_ = std::move(path);
+  }
+
+  // FUSE_DEV_IOC_BACKING_CLOSE of every id handed out: what a server does
+  // once the program's open has returned (the kernel keeps its own reference
+  // for each open file). Not before: the kernel looks the id up when the
+  // reply is processed.
+  absl::Status CloseBackingIds() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    if (!device_.valid()) return absl::OkStatus();
+    for (uint32_t id : ids_) {
+      RETURN_IF_ERROR(
+          BackingIoctl<FUSE_DEV_IOC_BACKING_CLOSE>(device_, &id).status());
+    }
+    ids_.clear();
+    return absl::OkStatus();
+  }
+
+ private:
+  PassthroughServer(FileDescriptor device, FileDescriptor stop,
+                    std::string mountpoint, std::string backing_path,
+                    PassthroughOptions options)
+      : options_(options),
+        device_(std::move(device)),
+        stop_(std::move(stop)),
+        mountpoint_(std::move(mountpoint)),
+        backing_path_(std::move(backing_path)) {}
+
+  void Reply(uint64_t unique, int error, const void *absl_nullable body,
+             size_t size) {
+    fuse_out_header header = {};
+    header.len = static_cast<uint32_t>(sizeof header + size);
+    header.error = -error;
+    header.unique = unique;
+    std::string bytes(reinterpret_cast<const char *>(&header), sizeof header);
+    if (size > 0) bytes.append(static_cast<const char *>(body), size);
+    // ENOENT: the request was interrupted meanwhile.
+    absl::StatusOr<size_t> written =
+        BackingWrite(device_, bytes.data(), bytes.size());
+    if (!written.ok() && StatusToErrno(written.status()) != ENOENT) {
+      ADD_FAILURE() << "reply failed: " << written.status();
+    }
+  }
+
+  static fuse_attr AttrOf(uint64_t node) {
+    fuse_attr attr = {};
+    attr.ino = node;
+    attr.mode =
+        node == FUSE_ROOT_ID ? (S_IFDIR | kDirMode) : (S_IFREG | kFileMode);
+    attr.nlink = node == FUSE_ROOT_ID ? 2 : 1;
+    attr.size = node == FUSE_ROOT_ID ? 0 : kFileSize;
+    attr.blksize = kPage;
+    return attr;
+  }
+
+  // Closes the device on every way out of the thread, so that the kernel
+  // ends a request its caller waits on with an error at once.
+  class ClosesDevice {
+   public:
+    explicit ClosesDevice(PassthroughServer &server) : server_(server) {}
+    ~ClosesDevice() { server_.CloseDevice(); }
+    ClosesDevice(const ClosesDevice &) = delete;
+    ClosesDevice &operator=(const ClosesDevice &) = delete;
+    ClosesDevice(ClosesDevice &&) = delete;
+    ClosesDevice &operator=(ClosesDevice &&) = delete;
+
+   private:
+    PassthroughServer &server_;
+  };
+
+  void CloseDevice() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    device_ = FileDescriptor();
+  }
+
+  // Waits for a request on the device; false when the server is to stop.
+  bool RequestWaits() {
+    std::array<syscalls::PollEntry, 2> events = {
+        syscalls::PollEntry{.fd = device_, .events = POLLIN},
+        syscalls::PollEntry{.fd = stop_, .events = POLLIN}};
+    absl::StatusOr<int> ready =
+        syscalls::poll(events, absl::InfiniteDuration());
+    if (!ready.ok()) ADD_FAILURE() << ready.status();
+    return ready.ok() && events[1].revents == 0;
+  }
+
+  void Serve() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    ClosesDevice closes(*this);
+    std::vector<char> buffer(kFuseRequestBytes);
+    while (RequestWaits()) {
+      absl::StatusOr<size_t> n =
+          BackingRead(device_, buffer.data(), buffer.size());
+      if (!n.ok()) {
+        if (StatusToErrno(n.status()) == ENOENT ||
+            StatusToErrno(n.status()) == EAGAIN) {
+          continue;
+        }
+        if (StatusToErrno(n.status()) != ENODEV) ADD_FAILURE() << n.status();
+        return;
+      }
+      std::span<const char> bytes = std::span<const char>(buffer).first(*n);
+      Answer(Load<fuse_in_header>(bytes),
+             bytes.subspan(sizeof(fuse_in_header)));
+    }
+  }
+
+  void Answer(const fuse_in_header &header, std::span<const char> body)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    switch (header.opcode) {
+      case FUSE_INIT:
+        OnInit(header, body);
+        break;
+      case FUSE_LOOKUP:
+        OnLookup(header, body);
+        break;
+      case FUSE_GETATTR:
+        OnGetattr(header);
+        break;
+      case FUSE_OPEN:
+        OnOpen(header, body);
+        break;
+      case FUSE_READ:
+      case FUSE_WRITE:
+        ++data_requests_;
+        Reply(header.unique, ENOSYS, nullptr, 0);
+        break;
+      case FUSE_FORGET:
+      case FUSE_BATCH_FORGET:
+        break;  // no reply is read for these
+      case FUSE_FLUSH:
+        OnFlush(header);
+        break;
+      case FUSE_RELEASE: {
+        // The kept descriptor goes with the last release of the file.
+        absl::MutexLock lock(mutex_);
+        kept_backing_ = FileDescriptor();
+        Reply(header.unique, 0, nullptr, 0);
+        break;
+      }
+      case FUSE_FSYNC:
+        OnFsync(header);
+        break;
+      case FUSE_GETXATTR:
+        Reply(header.unique, ENODATA, nullptr, 0);
+        break;
+      default:
+        Reply(header.unique, ENOSYS, nullptr, 0);
+        break;
+    }
+  }
+
+  void OnInit(const fuse_in_header &header, std::span<const char> body) {
+    fuse_init_in in = Load<fuse_init_in>(body);
+    passthrough_offered_ = ((static_cast<uint64_t>(in.flags2) << kFlags2Shift) &
+                            FUSE_PASSTHROUGH) != 0;
+    fuse_init_out out = {};
+    out.major = FUSE_KERNEL_VERSION;
+    out.minor = in.minor;
+    out.flags = FUSE_INIT_EXT;
+    out.flags2 = static_cast<uint32_t>(FUSE_PASSTHROUGH >> kFlags2Shift);
+    out.max_stack_depth = 1;
+    out.max_write = kFuseMaxWrite;
+    Reply(header.unique, 0, &out, sizeof out);
+  }
+
+  void OnLookup(const fuse_in_header &header, std::span<const char> body) {
+    std::string_view name(body.begin(), body.end());
+    if (name.substr(0, name.find('\0')) != kName) {
+      Reply(header.unique, ENOENT, nullptr, 0);
+      return;
+    }
+    fuse_entry_out out = {};
+    out.nodeid = kFileNode;
+    out.generation = 1;
+    out.entry_valid = kForever;
+    out.attr_valid = kForever;
+    out.attr = AttrOf(kFileNode);
+    Reply(header.unique, 0, &out, sizeof out);
+  }
+
+  void OnGetattr(const fuse_in_header &header) {
+    fuse_attr_out out = {};
+    out.attr_valid = kForever;
+    out.attr = AttrOf(header.nodeid);
+    Reply(header.unique, 0, &out, sizeof out);
+  }
+
+  // FSYNC: an fsync(2) of the kept descriptor, or 0 if the server keeps none.
+  void OnFsync(const fuse_in_header &header)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::Status result = absl::OkStatus();
+    {
+      absl::MutexLock lock(mutex_);
+      if (kept_backing_.valid()) result = BackingFsync(kept_backing_);
+    }
+    Reply(header.unique, result.ok() ? 0 : StatusToErrno(result), nullptr, 0);
+  }
+
+  // FLUSH, sent for each close(2) of any descriptor of the open file.
+  void OnFlush(const fuse_in_header &header)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::Status result = absl::OkStatus();
+    {
+      absl::MutexLock lock(mutex_);
+      if (options_.flush == PassthroughOptions::Flush::kDupClose &&
+          kept_backing_.valid()) {
+        absl::StatusOr<FileDescriptor> again = syscalls::dup(kept_backing_);
+        result = again.ok() ? again->Close() : again.status();
+      }
+    }
+    Reply(header.unique, result.ok() ? 0 : StatusToErrno(result), nullptr, 0);
+  }
+
+  // OPEN of the file: the NFS file, opened here (as dcfs opens the backing
+  // file) and registered as the passthrough backing.
+  void OnOpen(const fuse_in_header &header, std::span<const char> body)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    fuse_open_in in = Load<fuse_open_in>(body);
+    // The backing file is opened with the program's flags, as dcfs does.
+    int flags = static_cast<int>(in.flags) & ~(O_CREAT | O_EXCL | O_NOCTTY);
+    std::string path;
+    {
+      absl::MutexLock lock(mutex_);
+      path = backing_path_;
+    }
+    absl::StatusOr<FileDescriptor> backing =
+        BackingOpenat(DirFd::Cwd(), path, flags);
+    absl::StatusOr<int> id =
+        backing.ok()
+            ? BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device_, *backing)
+            : absl::StatusOr<int>(backing.status());
+    if (!id.ok()) {
+      ++open_errors_;
+      Reply(header.unique, StatusToErrno(id.status()), nullptr, 0);
+      return;
+    }
+    {
+      absl::MutexLock lock(mutex_);
+      ids_.push_back(static_cast<uint32_t>(*id));
+      // The kernel has its own reference now: our descriptor goes before the
+      // reply, so that nothing of ours is what holds the file after it.
+      if (options_.keep_backing_open) {
+        kept_backing_ = *std::move(backing);
+      }
+    }
+    backing = FileDescriptor();
+    fuse_open_out out = {};
+    out.fh = 1;
+    out.open_flags = FOPEN_PASSTHROUGH;
+    out.backing_id = *id;
+    Reply(header.unique, 0, &out, sizeof out);
+  }
+
+  PassthroughOptions options_;
+  FileDescriptor device_;  // closed by the thread when it ends, under mutex_
+  FileDescriptor kept_backing_;  // under mutex_
+  FileDescriptor stop_;
+  std::string mountpoint_;
+  absl::Mutex mutex_;
+  std::string backing_path_;   // under mutex_
+  std::vector<uint32_t> ids_;  // under mutex_
+  std::thread thread_;
+  // Written by the server's thread, read after the mount has gone or while
+  // the test is between calls that the server has answered.
+  std::atomic<bool> passthrough_offered_ = false;
+  std::atomic<int> open_errors_ = 0;
+  std::atomic<int> data_requests_ = 0;
+};
+
+// M10: FUSE passthrough on an NFS file. The kernel registers it
+// (fs/fuse/backing.c:fuse_backing_open: a regular file, a stack depth of the
+// file system below the limit, which NFS's 0 is; nothing in fs/fuse/iomode.c
+// looks at the backing's type), and reads, writes and a shared mapping of the
+// FUSE file are the NFS file's: its content is the server's.
+TEST_F(NfsFactsTest, PassthroughOnAnNfsFile) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string backing = absl::StrCat(nfs, "/backing");
+  std::string content(kFileBytes, 'a');
+  ASSERT_THAT(WriteFile(backing, content), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<PassthroughServer> server,
+                       PassthroughServer::Mount(FuseDir(), backing));
+  std::string served = absl::StrCat(FuseDir(), "/f");
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         BackingOpenat(DirFd::Cwd(), served, O_RDWR));
+    EXPECT_EQ(server->open_errors(), 0);
+    EXPECT_TRUE(server->passthrough_offered());
+    std::string read(content.size(), '\0');
+    ASSERT_OK_AND_ASSIGN(size_t n,
+                         BackingPread(fd, read.data(), read.size(), 0));
+    EXPECT_EQ(n, read.size());
+    EXPECT_EQ(read, content);
+    std::string written(kPage, 'b');
+    ASSERT_OK_AND_ASSIGN(
+        size_t w, BackingPwrite(fd, written.data(), written.size(), kPage));
+    EXPECT_EQ(w, written.size());
+    ASSERT_OK_AND_ASSIGN(Mapping mapping,
+                         Mapping::Of(fd, kFileBytes, PROT_READ | PROT_WRITE));
+    EXPECT_EQ(mapping.Data()[0], 'a');
+    EXPECT_EQ(mapping.Data()[kPage], 'b');
+    mapping.Data()[1] = 'c';
+    ASSERT_THAT(mapping.Sync(), IsOk());
+    ASSERT_THAT(mapping.Unmap(), IsOk());
+    ASSERT_THAT(fd.Close(), IsOk());
+  }
+  // What the NFS file holds, read where the server keeps it.
+  ASSERT_OK_AND_ASSIGN(std::string on_server,
+                       ReadFileToString(absl::StrCat(ServerDir(), "/backing")));
+  std::string expected = content;
+  expected.replace(1, 1, "c");
+  expected.replace(kPage, kPage, std::string(kPage, 'b'));
+  EXPECT_EQ(on_server, expected);
+  EXPECT_EQ(server->data_requests(), 0);
+  ASSERT_THAT(server->Unmount(), IsOk());
+}
+
+// The NFS client refuses an append with O_DIRECT (EINVAL), which makes the
+// server's own open fail; every other open is a passthrough open on which the
+// server is asked for no data.
+std::string ExpectedPassthroughOpen(int flags) {
+  if (flags == (O_RDWR | O_DIRECT | O_APPEND)) return "EINVAL server_asked=0";
+  switch (flags & O_ACCMODE) {
+    case O_RDONLY:
+      return "OK read=OK server_asked=0";
+    case O_WRONLY:
+      return "OK write=OK server_asked=0";
+    default:
+      return "OK read=OK write=OK server_asked=0";
+  }
+}
+
+// M10, which opens get passthrough: the server opens the NFS file with the
+// program's flags, so an open the NFS client refuses (O_DIRECT with O_APPEND:
+// fs/nfs/direct.c, EINVAL) is the server's failure and the program's. For
+// each open that works: the read and write through it, and whether the
+// server was asked for any (none: the backing file did it).
+TEST_F(NfsFactsTest, WhichOpensGetPassthroughOnAnNfsFile) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string backing = absl::StrCat(nfs, "/backing");
+  ASSERT_THAT(WriteFile(backing, std::string(kFileBytes, 'a')), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<PassthroughServer> server,
+                       PassthroughServer::Mount(FuseDir(), backing));
+  std::string served = absl::StrCat(FuseDir(), "/f");
+  alignas(kPage) static std::array<char, kPage> buffer;  // for O_DIRECT
+  for (const auto &[name, flags] :
+       {std::pair<std::string_view, int>{"o_rdonly", O_RDONLY},
+        {"o_wronly", O_WRONLY},
+        {"o_rdwr", O_RDWR},
+        {"o_rdwr_o_append", O_RDWR | O_APPEND},
+        {"o_rdwr_o_sync", O_RDWR | O_SYNC},
+        {"o_rdwr_o_direct", O_RDWR | O_DIRECT},
+        {"o_rdwr_o_direct_o_append", O_RDWR | O_DIRECT | O_APPEND}}) {
+    int before = server->data_requests();
+    absl::StatusOr<FileDescriptor> fd =
+        BackingOpenat(DirFd::Cwd(), served, flags);
+    std::string result = Describe(fd);
+    if (fd.ok()) {
+      if ((flags & O_ACCMODE) != O_WRONLY) {
+        absl::StrAppend(&result, " read=",
+                        Describe(BackingPread(*fd, buffer.data(), kPage, 0)));
+      }
+      if ((flags & O_ACCMODE) != O_RDONLY) {
+        absl::StrAppend(&result, " write=",
+                        Describe(BackingPwrite(*fd, buffer.data(), kPage, 0)));
+      }
+    }
+    absl::StrAppend(&result,
+                    " server_asked=", server->data_requests() - before);
+    Pin(absl::StrCat("m10.open.", name), result,
+        ExpectedPassthroughOpen(flags));
+  }
+  ASSERT_THAT(server->CloseBackingIds(), IsOk());
+  ASSERT_THAT(server->Unmount(), IsOk());
+}
+
+// An inotify watch of a directory of the server, for the removal of a .nfs
+// name there: the event that the client's deferred REMOVE has been done,
+// which nothing else tells a program (no call of the client is a barrier).
+class NfsRemovalWatch {
+ public:
+  static absl::StatusOr<NfsRemovalWatch> Of(std::string_view dir) {
+    ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::inotify_init1(0));
+    RETURN_IF_ERROR(syscalls::inotify_add_watch(fd, dir, IN_DELETE).status());
+    return NfsRemovalWatch(std::move(fd));
+  }
+
+  // Waits for the removal of the .nfs name `wanted`.
+  absl::Status WaitForRemoval(std::string_view wanted) {
+    LOG(INFO) << "waiting for the server to remove " << wanted;
+    std::array<char, kPage> buffer = {};
+    while (true) {
+      ASSIGN_OR_RETURN(size_t n,
+                       BackingRead(fd_, buffer.data(), buffer.size()));
+      std::span<const char> events = std::span<const char>(buffer).first(n);
+      for (size_t at = 0; at + sizeof(inotify_event) <= n;) {
+        std::span<const char> rest = events.subspan(at);
+        inotify_event event = Load<inotify_event>(rest);
+        std::span<const char> text =
+            rest.subspan(sizeof event).first(event.len);
+        std::string_view name(text.begin(), text.end());
+        name = name.substr(0, name.find('\0'));
+        if ((event.mask & IN_DELETE) != 0 && name == wanted) {
+          return absl::OkStatus();
+        }
+        at += sizeof event + event.len;
+      }
+    }
+  }
+
+ private:
+  explicit NfsRemovalWatch(FileDescriptor fd) : fd_(std::move(fd)) {}
+  FileDescriptor fd_;
+};
+
+// M10, the file after the server has let go: the program's passthrough open
+// is a user of the NFS file's dentry (the backing file was opened through
+// the name), so an unlink of the name renames the file, and the .nfs name
+// goes when the program closes (fs/fuse/file.c:fuse_file_put puts the backing
+// file at close(2)). The same for a shared mapping, which keeps the backing
+// file (fuse_passthrough_mmap, backing_file_mmap) after its descriptor's close.
+TEST_F(NfsFactsTest, PassthroughHoldsTheNfsFileAfterTheServerLetsGo) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string dir = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(
+      MakeFiles(dir, {"keep", "p_open", "p_dirty", "p_late", "p_ctl", "p_map"}),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(NfsRemovalWatch removals,
+                       NfsRemovalWatch::Of(absl::StrCat(ServerDir(), "/d")));
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<PassthroughServer> server,
+      PassthroughServer::Mount(FuseDir(), absl::StrCat(dir, "/p_open")));
+  std::string served = absl::StrCat(FuseDir(), "/f");
+  // Unlinks `name` (held by the program, so renamed): the calls, and the .nfs
+  // name that is new in the directory since `known`.
+  auto unlink_held =
+      [&](std::string_view name,
+          std::string_view known) -> absl::StatusOr<std::string> {
+    ASSIGN_OR_RETURN(OpCounts delta, Measure(nfs, [&] {
+                       return BackingUnlinkat(DirFd::Cwd(),
+                                              absl::StrCat(dir, "/", name), 0);
+                     }));
+    EXPECT_EQ(CallsOf(delta, "RENAME"), 1u) << name << Describe(delta);
+    EXPECT_EQ(CallsOf(delta, "REMOVE"), 0u) << name;
+    ASSIGN_OR_RETURN(Names names, SplitNames(dir));
+    for (const std::string &silly : names.silly) {
+      if (silly != known) return silly;
+    }
+    return absl::InternalError(absl::StrCat("no new .nfs name for ", name));
+  };
+
+  // The descriptor, read only.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::Cwd(), served, O_RDWR));
+  ASSERT_THAT(server->CloseBackingIds(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string open_silly, unlink_held("p_open", ""));
+  ASSERT_OK_AND_ASSIGN(std::string held, Listing(dir));
+  Pin("m10.after.listing_while_the_program_holds_it", held,
+      ".nfs*,keep,p_ctl,p_dirty,p_late,p_map");
+  Pin("m10.after.read_through_the_open", Describe(ReadOneByte(fd)), "OK");
+  ASSERT_THAT(fd.Close(), IsOk());
+  ASSERT_THAT(removals.WaitForRemoval(open_silly), IsOk());
+  ASSERT_THAT(Settle(dir), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string after_close, Listing(dir));
+  Pin("m10.after.listing_after_the_close", after_close,
+      "keep,p_ctl,p_dirty,p_late,p_map");
+
+  // The descriptor, written before the unlink: the unlink starts the
+  // writeback of the inode itself (fs/nfs/dir.c:nfs_unlink, write_inode_now
+  // before nfs_sillyrename), so the dirty page does not keep the file.
+  server->SetBackingPath(absl::StrCat(dir, "/p_dirty"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dirty_fd,
+                       BackingOpenat(DirFd::Cwd(), served, O_RDWR));
+  ASSERT_THAT(server->CloseBackingIds(), IsOk());
+  std::string byte(1, 'z');
+  Pin("m10.after.write_through_the_open",
+      Describe(BackingPwrite(dirty_fd, byte.data(), 1, 0)), "OK");
+  ASSERT_OK_AND_ASSIGN(std::string dirty_silly, unlink_held("p_dirty", ""));
+  ASSERT_THAT(dirty_fd.Close(), IsOk());
+  ASSERT_THAT(removals.WaitForRemoval(dirty_silly), IsOk());
+  ASSERT_THAT(Settle(dir), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string flushed, Listing(dir));
+  Pin("m10.after.listing_after_the_close_of_a_written_file", flushed,
+      "keep,p_ctl,p_late,p_map");
+
+  // The descriptor, written after the unlink: the dirty page holds the
+  // file's open context, so the .nfs file stays after the close until
+  // writeback, which nothing starts by itself on a quiet guest. That the
+  // REMOVE is not merely still to be queued is shown by a clean file closed
+  // after it, whose .nfs name goes.
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  server->SetBackingPath(absl::StrCat(dir, "/p_late"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor late_fd,
+                       BackingOpenat(DirFd::Cwd(), served, O_RDWR));
+  ASSERT_THAT(server->CloseBackingIds(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string late_silly, unlink_held("p_late", ""));
+  Pin("m10.after.late_write_through_the_open",
+      Describe(BackingPwrite(late_fd, byte.data(), 1, 0)), "OK");
+  ASSERT_THAT(late_fd.Close(), IsOk());
+  server->SetBackingPath(absl::StrCat(dir, "/p_ctl"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor ctl_fd,
+                       BackingOpenat(DirFd::Cwd(), served, O_RDWR));
+  ASSERT_THAT(server->CloseBackingIds(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string ctl_silly, unlink_held("p_ctl", late_silly));
+  ASSERT_THAT(ctl_fd.Close(), IsOk());
+  ASSERT_THAT(removals.WaitForRemoval(ctl_silly), IsOk());
+  ASSERT_THAT(Settle(dir), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string late_listing, Listing(dir));
+  Pin("m10.after.listing_after_the_close_of_a_late_write", late_listing,
+      ".nfs*,keep,p_map");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor dir_fd,
+      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingSyncfs(dir_fd), IsOk());
+  ASSERT_THAT(removals.WaitForRemoval(late_silly), IsOk());
+  ASSERT_THAT(Settle(dir), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string late_flushed, Listing(dir));
+  Pin("m10.after.listing_after_the_writeback", late_flushed, "keep,p_map");
+
+  // The mapping, its descriptor closed.
+  server->SetBackingPath(absl::StrCat(dir, "/p_map"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mapped_fd,
+                       BackingOpenat(DirFd::Cwd(), served, O_RDONLY));
+  ASSERT_THAT(server->CloseBackingIds(), IsOk());
+  ASSERT_OK_AND_ASSIGN(Mapping mapping, Mapping::Of(mapped_fd, kPage));
+  ASSERT_THAT(mapped_fd.Close(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string map_silly, unlink_held("p_map", ""));
+  EXPECT_EQ(mapping.FirstByte(), 'h');
+  ASSERT_OK_AND_ASSIGN(std::string map_held, Listing(dir));
+  Pin("m10.after.listing_while_the_mapping_holds_it", map_held, ".nfs*,keep");
+  ASSERT_THAT(mapping.Unmap(), IsOk());
+  ASSERT_THAT(removals.WaitForRemoval(map_silly), IsOk());
+  ASSERT_THAT(Settle(dir), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string map_after, Listing(dir));
+  Pin("m10.after.listing_after_the_munmap", map_after, "keep");
+  ASSERT_THAT(server->Unmount(), IsOk());
+}
+
+// The calls of a program that writes to a full server, and what each gave: the
+// write, the close of a dup, an fsync after it, the close of the original.
+struct WriteOutcome {
+  std::string write;
+  std::string close_of_dup;
+  std::string fsync_after;
+  std::string close_of_original;
+  std::string ToString() const {
+    return absl::StrCat("write=", write, " close_of_dup=", close_of_dup,
+                        " fsync_after=", fsync_after,
+                        " close_of_original=", close_of_original);
+  }
+};
+
+absl::StatusOr<WriteOutcome> WriteToAFullServer(FileDescriptor fd) {
+  WriteOutcome outcome;
+  std::string data(kPage, 'w');
+  // Past the block the file has: an overwrite needs no space.
+  absl::StatusOr<size_t> n =
+      BackingPwrite(fd, data.data(), data.size(), 2 * kPage);
+  outcome.write = Describe(n);
+  ASSIGN_OR_RETURN(FileDescriptor again, syscalls::dup(fd));
+  outcome.close_of_dup = Describe(again.Close());
+  outcome.fsync_after = Describe(BackingFsync(fd));
+  outcome.close_of_original = Describe(fd.Close());
+  return outcome;
+}
+
+// How many write delegations nfsd's table of client state lists.
+absl::StatusOr<int> WriteDelegations() {
+  int count = 0;
+  ASSIGN_OR_RETURN(std::vector<std::string> clients,
+                   ListDirectory(Outside("/proc/fs/nfsd/clients")));
+  for (const std::string &client : clients) {
+    ASSIGN_OR_RETURN(std::string states, ReadFileToString(absl::StrCat(
+                                             Outside("/proc/fs/nfsd/clients/"),
+                                             client, "/states")));
+    for (std::string_view line : absl::StrSplit(states, '\n')) {
+      if (absl::StrContains(line, "type: deleg") &&
+          absl::StrContains(line, "access: w")) {
+        ++count;
+      }
+    }
+  }
+  return count;
+}
+
+// What each way of closing gave, per setup: the server's FLUSH of dup and
+// close is the native close's, and one that answers 0 is not.
+void PinTheFullServerOutcomes(
+    const absl::btree_map<std::string, std::string> &outcomes) {
+  for (std::string_view setup : {"delegated", "undelegated"}) {
+    std::string native = outcomes.at(absl::StrCat(setup, "_native"));
+    std::string dup_close = outcomes.at(absl::StrCat(setup, "_dup_close"));
+    std::string flush_0 = outcomes.at(absl::StrCat(setup, "_flush_0"));
+    if (KernelAtLeast(kLinux618)) {
+      // The delegation of this server does not make the close skip the flush
+      // (nfs4_delegation_flush_on_close): ENOSPC either way, and the same
+      // through the server that dups and closes. dcfs's FLUSH now (flush_0)
+      // loses the error at the close, and an fsync of the backing descriptor
+      // tells it.
+      Pin(absl::StrCat("m4.", setup, "_native"), native,
+          "write=OK close_of_dup=ENOSPC fsync_after=ENOSPC "
+          "close_of_original=OK");
+      EXPECT_EQ(dup_close, native) << setup;
+      Pin(absl::StrCat("m4.", setup, "_flush_0"), flush_0,
+          "write=OK close_of_dup=OK fsync_after=ENOSPC close_of_original=OK");
+    } else {
+      // Linux 6.12: whether the write itself or the close gets the error
+      // depends on whether the page was written back before the write
+      // returned (a race with the client's writeback). The backing's reports
+      // it at one of the two, and so does the server that dups and closes;
+      // one answering FLUSH 0 loses it at the close, and the fsync after
+      // tells it.
+      for (const std::string *outcome : {&native, &dup_close}) {
+        EXPECT_TRUE(absl::StrContains(*outcome, "write=ENOSPC") ||
+                    absl::StrContains(*outcome, "close_of_dup=ENOSPC"))
+            << setup << ": " << *outcome;
+      }
+      EXPECT_TRUE(absl::StrContains(flush_0, "close_of_dup=OK") &&
+                  absl::StrContains(flush_0, "fsync_after=ENOSPC"))
+          << setup << ": " << flush_0;
+    }
+  }
+}
+
+// M4 through passthrough: the same write and close on a full server, done
+// natively and through the FUSE server whose FLUSH dups and closes its
+// descriptor of the backing file, once where the client holds a write
+// delegation and once where it holds none (the server's leases off). dcfs
+// behaves like the backing when the two are equal, as they are in both
+// setups: on 6.18 the close gets ENOSPC with a delegation too (the server's
+// delegation does not make the close skip the flush,
+// nfs4_delegation_flush_on_close). The fsync after the lost error is a real
+// fsync of the backing descriptor. A server that answers FLUSH 0 (dcfs now)
+// is a third column.
+TEST_F(NfsFactsTest, AFullServerThroughPassthroughIsTheBackings) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  struct Run {
+    std::string_view setup;
+    std::string_view how;
+  };
+  std::vector<Run> runs = {{.setup = "delegated", .how = "native"},
+                           {.setup = "delegated", .how = "dup_close"},
+                           {.setup = "delegated", .how = "flush_0"},
+                           {.setup = "undelegated", .how = "native"},
+                           {.setup = "undelegated", .how = "dup_close"},
+                           {.setup = "undelegated", .how = "flush_0"}};
+  // The files are made on the server itself: nfsd then has none of them open,
+  // and grants a write delegation at the client's first open.
+  ASSERT_THAT(Mkdir(absl::StrCat(ServerDir(), "/d")), IsOk());
+  for (const Run &run : runs) {
+    std::string name = absl::StrCat(run.setup, "_", run.how);
+    ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/d/", name), "x"), IsOk());
+    ASSERT_THAT(Mkdir(absl::StrCat(FuseDir(), "_", name)), IsOk());
+  }
+  std::string filler = absl::StrCat(ServerDir(), "/filler");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor filler_fd,
+      BackingOpenat(DirFd::Cwd(), filler, O_WRONLY | O_CREAT, 0644));
+  absl::Cleanup remove_filler = [&] {
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
+  };
+  off_t filled = 0;
+  for (off_t step : {kMegabyte, static_cast<off_t>(kPage)}) {
+    while (BackingFallocate(filler_fd, 0, filled, step).ok()) filled += step;
+  }
+  // The server's leases off for the undelegated runs, on again after.
+  absl::Cleanup leases_on = [] {
+    EXPECT_THAT(WriteFile("/proc/sys/fs/leases-enable", "1"), IsOk());
+  };
+  absl::btree_map<std::string, std::string> outcomes;
+  for (const Run &run : runs) {
+    std::string name = absl::StrCat(run.setup, "_", run.how);
+    ASSERT_THAT(WriteFile("/proc/sys/fs/leases-enable",
+                          run.setup == "delegated" ? "1" : "0"),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(int delegations_before, WriteDelegations());
+    FileDescriptor fd;
+    std::unique_ptr<PassthroughServer> server;
+    if (run.how == "native") {
+      ASSERT_OK_AND_ASSIGN(
+          fd, BackingOpenat(DirFd::Cwd(), absl::StrCat(nfs, "/d/", name),
+                            O_WRONLY));
+    } else {
+      ASSERT_OK_AND_ASSIGN(
+          server, PassthroughServer::Mount(
+                      absl::StrCat(FuseDir(), "_", name),
+                      absl::StrCat(nfs, "/d/", name),
+                      {.keep_backing_open = true,
+                       .flush = run.how == "dup_close"
+                                    ? PassthroughOptions::Flush::kDupClose
+                                    : PassthroughOptions::Flush::kNothing}));
+      ASSERT_OK_AND_ASSIGN(
+          fd,
+          BackingOpenat(DirFd::Cwd(), absl::StrCat(FuseDir(), "_", name, "/f"),
+                        O_WRONLY));
+      ASSERT_THAT(server->CloseBackingIds(), IsOk());
+    }
+    // The open got a write delegation, or the server's leases being off,
+    // none: whatever the client held before is not counted.
+    ASSERT_OK_AND_ASSIGN(int delegations_after, WriteDelegations());
+    // (Linux 6.12's server grants none to this open: a FACT there.)
+    std::string got_delegation =
+        delegations_after > delegations_before ? "yes" : "no";
+    Fact(absl::StrCat("m4.", name, ".open_got_a_write_delegation"),
+         got_delegation);
+    if (KernelAtLeast(kLinux618)) {
+      EXPECT_EQ(got_delegation, run.setup == "delegated" ? "yes" : "no")
+          << name;
+    }
+    ASSERT_OK_AND_ASSIGN(WriteOutcome outcome,
+                         WriteToAFullServer(std::move(fd)));
+    outcomes[name] = outcome.ToString();
+    Fact(absl::StrCat("m4.", name), outcome.ToString());
+    if (server != nullptr) ASSERT_THAT(server->Unmount(), IsOk());
+  }
+  PinTheFullServerOutcomes(outcomes);
+}
+
+// An open by handle of a file that is now a .nfs file: it works (the handle
+// names the inode, and d_obtain_alias finds the renamed dentry), and it is
+// the same object as the descriptor that held the name.
+TEST_F(NfsFactsTest, OpenByHandleOfADotNfsFile) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string dir = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(MakeFiles(dir, {"keep", "f"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor mount_fd,
+      BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(Handle before, Handle::Of(absl::StrCat(dir, "/f")));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor held,
+      BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/f"), O_PATH));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(dir, "/f"), 0),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(Handle after, Handle::OfDescriptor(held));
+  ASSERT_OK_AND_ASSIGN(struct statx held_stat, Fresh(held));
+  for (const auto &[name, handle] :
+       {std::pair<std::string_view, const Handle &>{"taken_before", before},
+        {"taken_after", after}}) {
+    absl::StatusOr<FileDescriptor> opened = handle.Open(mount_fd, O_RDWR);
+    ASSERT_THAT(opened, IsOk()) << name;
+    ASSERT_OK_AND_ASSIGN(struct statx same, Fresh(*opened));
+    Pin(absl::StrCat("m3c.", name, ".same_inode"),
+        same.stx_ino == held_stat.stx_ino ? "yes" : "no", "yes");
+    Pin(absl::StrCat("m3c.", name, ".nlink"), absl::StrCat(same.stx_nlink),
+        "1");
+    Pin(absl::StrCat("m3c.", name, ".read"), Describe(ReadOneByte(*opened)),
+        "OK");
+    ASSERT_OK_AND_ASSIGN(std::string where, WhereIs(*opened));
+    Fact(absl::StrCat("m3c.", name, ".readlink"), where);
+  }
+}
+
+}  // namespace
+}  // namespace dcfs

@@ -12,6 +12,7 @@
 
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
@@ -24,6 +25,9 @@ namespace {
 std::vector<std::string> VersionFlags(NfsVersion version) {
   if (version == NfsVersion::kV3) {
     return {"--nfs-version", "3", "--no-nfs-version", "4"};
+  }
+  if (version == NfsVersion::kV3AndV4) {
+    return {"--nfs-version", "3", "--nfs-version", "4"};
   }
   return {"--no-nfs-version", "3", "--nfs-version", "4"};
 }
@@ -62,6 +66,35 @@ std::vector<std::string> NfsMountArgs(NfsVersion version,
   }
   return {
       "-t", "nfs4", "-o", "vers=4.0", std::string(source), std::string(target)};
+}
+
+std::vector<std::string> NfsMountArgs(NfsClientVersion version,
+                                      std::string_view source,
+                                      std::string_view target,
+                                      std::string_view extra_options) {
+  std::string_view options = "vers=3";
+  std::string_view type = "nfs";
+  switch (version) {
+    case NfsClientVersion::kV3:
+      break;
+    case NfsClientVersion::kV40:
+      options = "vers=4.0";
+      type = "nfs4";
+      break;
+    case NfsClientVersion::kV41:
+      options = "vers=4.1";
+      type = "nfs4";
+      break;
+    case NfsClientVersion::kV42:
+      options = "vers=4.2";
+      type = "nfs4";
+      break;
+  }
+  std::string joined = extra_options.empty()
+                           ? std::string(options)
+                           : absl::StrCat(options, ",", extra_options);
+  return {"-t",   std::string(type),   "-o",
+          joined, std::string(source), std::string(target)};
 }
 
 }  // namespace dcfs

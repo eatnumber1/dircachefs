@@ -15,7 +15,9 @@
 
 namespace dcfs {
 
-enum class NfsVersion { kV3, kV4 };
+// What the server serves: kV3AndV4 both at once, for a test that mounts both
+// (the first NfsMountArgs overload takes kV3 and kV4 only).
+enum class NfsVersion { kV3, kV4, kV3AndV4 };
 
 // Starts nfsd: runs `command` (the program that reaches rpc.nfsd and its
 // arguments before rpc.nfsd's own; a path, not searched for) followed by
@@ -43,6 +45,18 @@ std::vector<std::string> RpcMountdArgs(NfsVersion version);
 std::vector<std::string> NfsMountArgs(NfsVersion version,
                                       std::string_view source,
                                       std::string_view target);
+
+// The protocol version of an NFS client mount: the server serves all of
+// NFSv4's minor versions at once (`NfsVersion::kV4`), a mount asks for one.
+enum class NfsClientVersion { kV3, kV40, kV41, kV42 };
+
+// mount(8)'s arguments after argv[0] that mount `source` at `target` with
+// `version` and then `extra_options` (a comma-separated list, or none). The
+// overload above can ask for NFSv4.0 only.
+std::vector<std::string> NfsMountArgs(NfsClientVersion version,
+                                      std::string_view source,
+                                      std::string_view target,
+                                      std::string_view extra_options = "");
 
 }  // namespace dcfs
 
