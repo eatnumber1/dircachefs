@@ -68,6 +68,9 @@ class WholeTreeVisitor : public clang::ConstDynamicRecursiveASTVisitor {
   WholeTreeVisitor &operator=(WholeTreeVisitor &&) = delete;
 };
 
+// The source text of `s`, on one line: a row is one.
+std::string SourceText(const clang::Stmt &s, const clang::ASTContext &context);
+
 // The tables of kinds.cc.
 const ListedKinds &EngineKinds();
 

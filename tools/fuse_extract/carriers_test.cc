@@ -187,6 +187,7 @@ void sink(int *p);
 void *kept;
 struct args_holder { struct fuse_args_pages *p; void **io; };
 extern struct fuse_args *stray;
+extern struct fuse_args_pages *other_pages;
 void logv(const char *format, ...);
 static void sized(void **io, int n) { int sizes[n]; *io = 0; }
 static void renames(struct fuse_args *args) {
@@ -209,14 +210,14 @@ struct sub { struct fuse_folio_desc d; struct fuse_args args; };
   add("whole", "keep(&ia);", absl::StrCat("`&ia", its));
   add("cleared", "memset(&ia, 0, sizeof(ia));", absl::StrCat("`&ia", its));
   add("stored", "kept = &ia.ap;", absl::StrCat("`&ia.ap", its));
-  add("assigned", "struct fuse_args_pages *ap; ap = &ia.ap;",
+  add("assigned", "struct fuse_args_pages *ap; ap = &ia.ap; change(&ap);",
       absl::StrCat("`ap = &ia.ap", its));
   add("moved", "struct fuse_args_pages *ap = &ia.ap; change(&ap);",
       absl::StrCat("`&ia.ap", its));
   add("next", "struct fuse_args_pages *ap = &ia.ap; ap++;",
       absl::StrCat("`&ia.ap", its));
-  add("chosen", "struct fuse_args_pages *ap = fm ? &ia.ap : 0;",
-      absl::StrCat("`fm ? &ia.ap : 0", its));
+  add("chosen", "struct fuse_args_pages *ap = fm ? &ia.ap : other_pages;",
+      absl::StrCat("`fm ? &ia.ap : other_pages", its));
   add("listed", "struct args_holder h = { &ia.ap };",
       absl::StrCat("`{ &ia.ap }", its));
   add("static_name", "keep(&ia.ap.args.opcode);",
@@ -376,6 +377,12 @@ struct sub { struct fuse_folio_desc d; struct fuse_args args; };
   in->fh = 1;
   *io = 0;
   zero(io);)");
+  add("assigned",
+      "struct fuse_args_pages *ap; ap = &ia.ap; ap->num_folios = 1;");
+  add("or_null",
+      "struct fuse_args_pages *ap = fm ? &ia.ap : 0; "
+      "struct fuse_args_pages *other = !fm ? (void *)0 : &ia.ap; "
+      "ap->num_folios = other->num_folios;");
   add("read_out", "struct fuse_io_args copy = ia; (void)copy;");
   add("unevaluated", "(void)sizeof(&ia.io); (void)sizeof(ia.counts);");
   absl::StrAppend(&code, R"(
@@ -577,6 +584,22 @@ long other_sign(struct fuse_mount *fm, int n) {
   c.in.count = n;
   return fuse_simple_request(fm, &c.args);
 })");
+  absl::StrAppend(&code, R"(
+long read_of_a_sign(struct fuse_mount *fm, int n) {
+  struct counts c = {};
+  c.args.opcode = FUSE_READ;
+  c.args.in_numargs = 1;
+  c.args.in_args[0].size = sizeof(c.in);
+  c.args.in_args[0].value = &c.in;
+  c.args.out_numargs = 1;
+  c.in.count = n;
+  c.args.out_args[0].size = c.in.count;
+  return fuse_simple_request(fm, &c.args);
+})");
+  rows.push_back(Refused("read_of_a_sign#1",
+                         "out_args[0].size: `c.in.count` is not a constant, "
+                         "strlen+1 or a variable the function never changes",
+                         read));
   rows.push_back(Refused("other_sign#1",
                          "out_args[0].size: `n` has values out_args[0].size "
                          "cannot hold",
@@ -738,6 +761,12 @@ long by_two_names(struct fuse_mount *fm) {
   ia.ap.args.in_args[args->ext_idx].size = 8;
   return fuse_simple_request(fm, &ia.ap.args);
 }
+static void done(struct fuse_args *args, int error) { (void)error; }
+long completed(struct fuse_mount *fm) {
+  struct fuse_io_args ia = { .ap.args.opcode = FUSE_LOOKUP,
+                             .ap.args.end = done };
+  return fuse_simple_request(fm, &ia.ap.args);
+}
 extern int logv(const char *format, ...);
 unsigned long unevaluated = sizeof(logv("", (struct fuse_args *)0));
 long unset(struct fuse_mount *fm) {
@@ -749,6 +778,7 @@ long unset(struct fuse_mount *fm) {
           Derived("flags_set#1", sent, op, "-", "-", "-",
                   PagedFlags(false, true, false, false)),
           Derived("beside#1", sent, op, "-", "-"),
+          Derived("completed#1", sent, op, "-", "-"),
           Refused("element_set#1",
                   "in_args[0].size: the initialiser gives it `{ { 8 } }`", op),
           Refused("not_constant#1", "out_pages: the initialiser gives it `out`",

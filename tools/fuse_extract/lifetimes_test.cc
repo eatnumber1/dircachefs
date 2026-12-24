@@ -4,11 +4,14 @@
 // stores: a size read back from a struct (O20), an object sent again (O21),
 // what holds it reached from it, and its end (O22). The obligations are those
 // of the design note.
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -92,6 +95,10 @@ static void sized(struct fuse_args *args) {
   add("computed", "", "", "in.in_size + 1", unknown("in.in_size + 1"));
   add("by_pointer", "struct fuse_ioctl_in *p = &other;", "", "p->in_size",
       unknown("p->in_size"));
+  add("declared_after", "", "int k = n; (void)k;", "in.in_size", "");
+  add("of_a_sign",
+      "args.in_args[0].size = sizeof(sign); args.in_args[0].value = &sign;", "",
+      "sign.count", unknown("sign.count"));
   add("not_an_integer", "", "", "sign.where", unknown("sign.where"));
   add("other_struct_first", "args.in_args[0].value = &sign;", "", "in.in_size",
       unknown("in.in_size"));
@@ -129,6 +136,30 @@ long in_a_callee(struct fuse_mount *fm) {
   sized(&args);
   return fuse_simple_request(fm, &args);
 })");
+  // The struct begins anew between the load of its field and the send.
+  absl::StrAppend(&code, R"(
+long declared_again(struct fuse_mount *fm, int n, u32 size) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_IOCTL;
+  args.in_numargs = 2;
+  goto first;
+again:;
+  struct fuse_ioctl_in in = {};
+  if (n)
+    goto send;
+first:
+  in.in_size = size;
+  args.in_args[0].size = sizeof(in);
+  args.in_args[0].value = &in;
+  args.in_args[1].size = in.in_size;
+  if (n)
+    goto again;
+send:
+  return fuse_simple_request(fm, &args);
+})");
+  rows.push_back(
+      Refused("declared_again#1",
+              absl::StrCat("in_args[1].size: ", unknown("in.in_size")), op));
   rows.push_back(Derived("both#1", "fuse_simple_request", op, in,
                          "bytes[len == arg0.fuse_ioctl_in.out_size]"));
   rows.push_back(
@@ -621,6 +652,219 @@ TEST(CarriersTest, AStoreByOthersIsWhatMayHaveChanged) {
               kept);
 }
 
+// ioctl.c's fuse_do_ioctl (v7.3), sent again when the reply asks for it: the
+// object is in a struct, the sizes are variables given another value each time,
+// and the last page flag is left as it was. $0 is before the send.
+constexpr char kRetried[] = R"(
+struct fuse_ioctl_in {
+  u64 fh; u32 flags; u32 cmd; u64 arg; u32 in_size; u32 out_size;
+};
+struct fuse_ioctl_out { int result; u32 flags; u32 in_iovs; u32 out_iovs; };
+size_t iov_length(unsigned n);
+static long fuse_send_ioctl(struct fuse_mount *fm, struct fuse_args *args,
+                            struct fuse_ioctl_out *outarg) {
+  args->out_args[0].size = sizeof(*outarg);
+  args->out_args[0].value = outarg;
+  return fuse_simple_request(fm, args);
+}
+long fuse_do_ioctl(struct fuse_mount *fm, unsigned cmd, unsigned flags) {
+  struct fuse_ioctl_in inarg = { .fh = 1, .cmd = cmd, .flags = flags };
+  struct fuse_ioctl_out outarg;
+  unsigned in_iovs = 1, out_iovs = 1;
+  size_t in_size, out_size;
+  long transferred;
+  struct fuse_args_pages ap = {};
+retry:
+  inarg.in_size = in_size = iov_length(in_iovs);
+  inarg.out_size = out_size = iov_length(out_iovs);
+  out_size = out_size > 4096 ? out_size : 4096;
+  ap.args.opcode = FUSE_IOCTL;
+  ap.args.nodeid = 1;
+  ap.args.in_numargs = 1;
+  ap.args.in_args[0].size = sizeof(inarg);
+  ap.args.in_args[0].value = &inarg;
+  if (in_size) {
+    ap.args.in_numargs++;
+    ap.args.in_args[1].size = in_size;
+    ap.args.in_pages = 1;
+  }
+  ap.args.out_numargs = 2;
+  ap.args.out_args[1].size = out_size;
+  ap.args.out_pages = 1;
+  ap.args.out_argvar = 1;
+  $0
+  transferred = fuse_send_ioctl(fm, &ap.args, &outarg);
+  if (transferred < 0)
+    return transferred;
+  if (outarg.flags & 4) {
+    if (!(flags & 2))
+      return -5;
+    in_iovs = outarg.in_iovs;
+    out_iovs = outarg.out_iovs;
+    goto retry;
+  }
+  return outarg.result;
+}
+)";
+
+std::vector<std::string> RetriedRows(std::string_view before,
+                                     std::string_view others = "") {
+  return CarrierRows(absl::StrCat(Completions(), Consumers(), others,
+                                  absl::Substitute(kRetried, before)));
+}
+
+std::string RetriedRow(std::string_view in, std::string_view guard,
+                       bool in_pages) {
+  return Derived("fuse_do_ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]", in,
+                 "16[sizeof(*outarg)];any[out_size]", guard,
+                 PagedFlags(in_pages, true, true, false));
+}
+
+// A size that is a variable's is the field's that was given the variable at its
+// last store (O11, O20), a condition on the variable is one on that field
+// (O10), and a request sent again carries what the first one left (O21): so the
+// third shape, whose one argument the kernel copies from the pages, is one of a
+// request that is sent again.
+TEST(CarriersTest, ARequestSentAgainWithOtherSizesIsFollowed) {
+  constexpr std::string_view kIn = "32[sizeof(inarg)]";
+  std::vector<std::string> rows = RetriedRows("");
+  std::erase_if(rows, [](const std::string &row) {
+    return absl::StrContains(row, "fuse_dev_do_write");
+  });
+  EXPECT_THAT(
+      rows,
+      UnorderedElementsAre(
+          RetriedRow(kIn, "!(arg0.fuse_ioctl_in.in_size) && opaque", false),
+          RetriedRow(
+              absl::StrCat(kIn, ";bytes[len == arg0.fuse_ioctl_in.in_size]"),
+              "opaque", true),
+          RetriedRow(kIn, "!(arg0.fuse_ioctl_in.in_size) && opaque", true)));
+}
+
+// The size is not the field's when either was stored in between, and the
+// condition is not one on the field when it was of another value.
+TEST(CarriersTest, ASizeThatIsNoLongerTheFieldsIsRefused) {
+  auto guards = [&](std::string_view before) {
+    absl::btree_set<std::string> found;
+    for (const std::string &row : RetriedRows(before)) {
+      size_t at = row.find(" | guard=");
+      if (absl::StrContains(row, "in=32[sizeof(inarg)] | ")) {
+        found.insert(row.substr(at));
+      }
+      if (absl::StrContains(row, "in_args[1].size")) {
+        found.insert("the size is refused");
+      }
+    }
+    return found;
+  };
+  EXPECT_THAT(
+      guards("in_size = 1;"),
+      testing::Contains(" | guard=!(arg0.fuse_ioctl_in.in_size) && opaque"));
+  EXPECT_THAT(guards("inarg.in_size = 1;"),
+              testing::ElementsAre(" | guard=opaque", "the size is refused"));
+  EXPECT_THAT(guards("inarg.in_size++;"),
+              testing::Contains("the size is refused"));
+  EXPECT_THAT(guards("inarg.fh = 1;"),
+              testing::Not(testing::Contains("the size is refused")));
+}
+
+// What others may store in an object a request holds in another struct: by the
+// request's pointer, or by what they reach from it (O21).
+TEST(CarriersTest, AStoreByOthersInAStructIsWhatMayHaveChanged) {
+  auto refused = [&](std::string_view others, std::string_view slot) {
+    std::string start = Refused(
+        "fuse_do_ioctl#1",
+        absl::StrCat(slot,
+                     ": a request had the object, and others may store in it"));
+    return absl::c_any_of(RetriedRows("", others), [&](const std::string &row) {
+      return absl::StartsWith(row, start);
+    });
+  };
+  std::string holder = ContainerOf("r->args", "struct fuse_args_pages", "args");
+  EXPECT_FALSE(refused("", "noreply"));
+  EXPECT_TRUE(refused("void f(struct fuse_req *r) { r->args->noreply = 1; }",
+                      "noreply"));
+  EXPECT_FALSE(
+      refused("void f(struct fuse_req *r) { r->args->end = 0; }", "noreply"));
+  // A pointer to one of two parameters, or to one twice.
+  auto of_two = [&](std::string_view second) {
+    return refused(
+        absl::StrCat("struct fuse_args_pages *other(void);"
+                     "static void sets(struct fuse_args_pages *a,"
+                     " struct fuse_args_pages *b, int n) {"
+                     " struct fuse_args_pages *p = a; if (n) p = ",
+                     second,
+                     "; p->args.noreply = 1; }"
+                     "void f(void) { struct fuse_args_pages own = {};"
+                     " sets(&own, &own, 1); }"),
+        "noreply");
+  };
+  EXPECT_FALSE(of_two("a + 1"));
+  EXPECT_TRUE(of_two("*(struct fuse_args_pages **)0; p = other(); p = b"));
+  EXPECT_TRUE(of_two("b"));
+  EXPECT_TRUE(refused(absl::StrCat("void f(struct fuse_req *r) {"
+                                   " struct fuse_args_pages *ap = ",
+                                   holder, "; ap->args.noreply = 1; }"),
+                      "noreply"));
+  EXPECT_FALSE(refused(absl::StrCat("void f(struct fuse_req *r) {"
+                                    " struct fuse_args_pages *ap = ",
+                                    holder, "; ap->num_folios = 1; }"),
+                       "noreply"));
+  constexpr std::string_view kSets =
+      "static void sets(struct fuse_args_pages *p) { p->args.noreply = 1; }";
+  EXPECT_TRUE(refused(
+      absl::StrCat(kSets, "void f(struct fuse_req *r) { sets(", holder, "); }"),
+      "noreply"));
+  EXPECT_FALSE(refused(absl::StrCat(kSets,
+                                    "void f(void) {"
+                                    " struct fuse_args_pages own = {};"
+                                    " sets(&own); }"),
+                       "noreply"));
+  // A completion, which the transport calls with the request's object.
+  EXPECT_TRUE(refused(
+      absl::StrCat("static void end(struct fuse_args *args, int error) {"
+                   " struct fuse_args_pages *ap = ",
+                   ContainerOf("args", "typeof(*ap)", "args"),
+                   "; ap->args.noreply = 1; }"
+                   "void (*const kEnd)(struct fuse_args *, int) = end;"),
+      "noreply"));
+  // A struct that a function makes, and what follows it (dev.c's
+  // fuse_retrieve), a pointer to another's memory, and one a function gives.
+  auto by = [&](std::string_view given, std::string_view then) {
+    return refused(
+        absl::StrCat("void *kzalloc(size_t size, unsigned flags);"
+                     "void take(void *p); struct fuse_args_pages *other(void);"
+                     "void f(struct fuse_req *r, size_t size, void *p) {"
+                     " struct fuse_args_pages *ap; ap = ",
+                     given, "; ap->args.noreply = 1; ", then, " }"),
+        "noreply");
+  };
+  EXPECT_FALSE(by("0", ""));
+  EXPECT_FALSE(by("kzalloc(size, 0)", "take(ap + 1);"));
+  EXPECT_FALSE(by("({ void *q = kzalloc(size, 0); q; })", ""));
+  EXPECT_FALSE(by("(struct fuse_args_pages *)p", "take(1 + ap);"));
+  EXPECT_TRUE(by("other()", ""));
+  EXPECT_TRUE(by("(struct fuse_args_pages *)r->args", ""));
+  // By a statement expression, a comma, a conditional or an assignment.
+  std::string found = ContainerOf("r->args", "struct fuse_args_pages", "args");
+  EXPECT_TRUE(by(absl::StrCat("({ size++; ", found, "; })"), ""));
+  EXPECT_TRUE(by(absl::StrCat("(size++, ", found, ")"), ""));
+  EXPECT_TRUE(by(absl::StrCat("size ? ", found, " : 0"), ""));
+  EXPECT_TRUE(by("size ? other() : 0", ""));
+  EXPECT_TRUE(by("kzalloc(size, 0)", "(++ap)->args.noreply = 1;"));
+  EXPECT_TRUE(by(found, "(ap = other())->args.noreply = 1;"));
+  EXPECT_TRUE(
+      refused("struct fuse_args_pages *stray;"
+              "void f(void) { stray->args.noreply = 1; }",
+              "noreply"));
+  // A pointer to such a struct that is kept is never the function's own.
+  EXPECT_FALSE(
+      refused("void f(struct fuse_args_pages **from) {"
+              " struct fuse_args_pages *ap = *from;"
+              " ap->args.noreply = 1; }",
+              "noreply"));
+}
+
 // The funnel member that waits holds the object and the request at once, until
 // it returns: a store, or the post-funnel stage, between the send and its
 // sleep is of a request the row does not tell (O7).
@@ -665,9 +909,10 @@ long $0(struct fuse_mount *fm) {
               absl_testing::IsOkAndHolds(UnorderedElementsAreArray(rows)));
 }
 
-// A request held in another struct is not known after its send, and neither is
-// one whose first send does not wait, whatever is stored since (O7, O21).
-TEST(CarriersTest, OtherObjectsAreUnknownAfterASend) {
+// An object whose first send does not wait is not known after it, whatever is
+// stored since (O7); one in another struct is as any other after one that waits
+// (O21).
+TEST(CarriersTest, AnObjectIsUnknownAfterASendThatDoesNotWait) {
   std::string changed =
       ": a send hands the object to the request, which may change it";
   EXPECT_THAT(
@@ -693,8 +938,7 @@ long not_waited_for(struct fuse_mount *fm) {
 })"),
       UnorderedElementsAre(
           Derived("held#1", "fuse_simple_request", "15[FUSE_READ]", "-", "-"),
-          Refused("held#2", absl::StrCat("in_numargs", changed),
-                  "15[FUSE_READ]"),
+          Derived("held#2", "fuse_simple_request", "15[FUSE_READ]", "-", "-"),
           Refused("not_waited_for#1",
                   "the request outlives the call: no funnel member that waits "
                   "for the reply sends it",

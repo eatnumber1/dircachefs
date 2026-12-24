@@ -176,7 +176,8 @@ long fuse_getxattr(struct fuse_mount *fm, void *value, size_t size) {
                   "flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,"
                   "ext_idx:0,noreply:0,page_zeroing:0,page_replace:0"),
           Derived("fuse_getxattr#1", sent, get, "8[sizeof(inarg)]",
-                  "8[sizeof(outarg)]", "opaque")));
+                  "8[sizeof(outarg)]",
+                  "!(arg0.fuse_getxattr_in.size) && opaque")));
 }
 
 // A request whose first argument is `in` bytes of a struct whose field `count`
@@ -2149,6 +2150,123 @@ long moved_guard(struct fuse_mount *fm, struct fuse_conn *other) {
                                    "-", "56", "opaque"),
                            Derived("moved_guard#1", "fuse_simple_request", op,
                                    "-", "104", "opaque")));
+}
+
+// A condition on a variable is one on the field of the first argument that was
+// given it, while the variable, and the field, are only ever read by name and
+// the field is one that is sent and holds all of it (O10, O11).
+TEST(AnalysisTest, AGuardIsTheFieldThatWasGivenItsVariable) {
+  struct Case {
+    std::string_view name;
+    std::string_view literal = {};  // of the guard, empty when it is opaque
+    std::string_view before = {};
+    std::string_view tested = "size";
+    std::string_view first = "sizeof(inarg)";  // the first argument's size
+    std::string_view in = "8[sizeof(inarg)]";  // and what a row says of it
+    std::string_view after = {};
+  };
+  constexpr std::string_view kSize = "arg0.fuse_getxattr_in.size";
+  constexpr std::string_view kSet = "inarg.size = size;";
+  std::string code = absl::StrCat(kXattr, "void look(u32 *n);");
+  std::vector<std::string> rows;
+  for (const Case &each : std::vector<Case>{
+           Case{.name = "whole", .literal = kSize, .before = kSet},
+           Case{.name = "counted_up",
+                .literal = kSize,
+                .before = "size++; inarg.size = size;"},
+           Case{.name = "of_two",
+                .literal = "arg0.fuse_getxattr_in.padding",
+                .before = "inarg.size = size; inarg.padding = pad;",
+                .tested = "pad"},
+           Case{.name = "of_the_other",
+                .literal = kSize,
+                .before = "inarg.size = size; inarg.padding = pad;"},
+           Case{.name = "in_both",
+                .literal = kSize,
+                .before = "inarg.padding = size; inarg.size = size;"},
+           Case{.name = "looked_at",
+                .before = "look(&size); inarg.size = size;"},
+           Case{.name = "in_assembly",
+                .before = R"(asm("" : "+r"(size)); inarg.size = size;)"},
+           Case{.name = "of_all_calls",
+                .before = "static u32 all; inarg.size = all;",
+                .tested = "all"},
+           Case{.name = "not_a_variable",
+                .before = "u32 list[2]; inarg.size = size;",
+                .tested = "*list"},
+           Case{.name = "not_sent_whole",
+                .before = "inarg.padding = pad;",
+                .tested = "pad",
+                .first = "4",
+                .in = "4"},
+           Case{.name = "size_not_known",
+                .before = kSet,
+                .first = "pad",
+                .in = "eq[pad]"},
+           Case{.name = "not_sent",
+                .before = kSet,
+                .in = "-",
+                .after = "args.in_numargs = 0;"},
+           Case{.name = "value_loaded",
+                .before = kSet,
+                .after = "(void)args.in_args[0].value;"},
+       }) {
+    absl::StrAppend(&code, "long ", each.name,
+                    R"((struct fuse_mount *fm, u32 size, u32 pad) {
+  struct fuse_args args = {};
+  struct fuse_getxattr_in inarg = {};
+  )",
+                    each.before, R"(
+  args.opcode = 22;
+  args.in_numargs = 1;
+  args.in_args[0].size = )",
+                    each.first, R"(;
+  args.in_args[0].value = &inarg;
+  args.out_numargs = 1;
+  args.out_args[0].size = 4;
+  if ()",
+                    each.tested, ") args.out_args[0].size = 8;", each.after,
+                    "return fuse_simple_request(fm, &args); }");
+    std::string guard = "opaque";
+    std::string negated = "opaque";
+    if (!each.literal.empty()) {
+      guard = absl::StrCat(each.literal, " && opaque");
+      negated = absl::StrCat("!(", each.literal, ") && opaque");
+    }
+    std::string site = absl::StrCat(each.name, "#1");
+    rows.push_back(
+        Derived(site, "fuse_simple_request", "22", each.in, "8", guard));
+    rows.push_back(
+        Derived(site, "fuse_simple_request", "22", each.in, "4", negated));
+  }
+  EXPECT_THAT(RowsOf(code), UnorderedElementsAreArray(rows));
+}
+
+// Of two rows that differ only in their guards, the one with more says nothing
+// new; rows that differ in what they send are each a row.
+TEST(AnalysisTest, EachArmOfAChainOfTestsIsARow) {
+  std::string op = "3[FUSE_GETATTR]";
+  EXPECT_THAT(
+      RowsOf(R"(
+long chain(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_GETATTR;
+  args.out_numargs = 1;
+  if (fm->fc->setxattr_ext)
+    args.out_args[0].size = 1;
+  else if (fm->fc->minor < 9)
+    args.out_args[0].size = 2;
+  else
+    args.out_args[0].size = 3;
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAre(
+          Derived("chain#1", "fuse_simple_request", op, "-", "1",
+                  "fuse_conn.setxattr_ext"),
+          Derived("chain#1", "fuse_simple_request", op, "-", "2",
+                  "!(fuse_conn.setxattr_ext) && fuse_conn.minor < 9"),
+          Derived("chain#1", "fuse_simple_request", op, "-", "3",
+                  "!(fuse_conn.minor < 9) && !(fuse_conn.setxattr_ext)")));
 }
 
 // The reply sizes of a GETATTR whose size is 56 under `condition` and 104

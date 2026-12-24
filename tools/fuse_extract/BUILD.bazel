@@ -53,6 +53,7 @@ cc_library(
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
@@ -61,6 +62,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/types:optional_ref",
     ],
 )
 
@@ -237,6 +239,25 @@ cc_test(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
         ":analysis_fixture",
+        ":analysis_lib",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The analysis on objects whose pointer the kernel keeps in memory between the
+# store of a request and its send.
+cc_test(
+    name = "kept_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["kept_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_fixture",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -250,10 +271,12 @@ cc_library(
     srcs = [
         "analysis_fixture.cc",
         "carriers_fixture.cc",
+        "heap_fixture.cc",
     ],
     hdrs = [
         "analysis_fixture.h",
         "carriers_fixture.h",
+        "heap_fixture.h",
     ],
     tags = ["llvm_static_analyzer"],
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,

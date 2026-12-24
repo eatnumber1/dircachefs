@@ -444,16 +444,6 @@ bool IsListed(const ListedKinds &listed, KindTable table, unsigned kind) {
   return listed.kinds[static_cast<size_t>(table)].contains(kind);
 }
 
-std::string Text(const Stmt *s, const clang::ASTContext &context) {
-  const clang::SourceManager &sm = context.getSourceManager();
-  std::string text =
-      clang::Lexer::getSourceText(sm.getExpansionRange(s->getSourceRange()), sm,
-                                  context.getLangOpts())
-          .str();
-  return absl::StrJoin(
-      absl::StrSplit(text, absl::ByAnyChar(" \t\n"), absl::SkipEmpty()), " ");
-}
-
 std::string NotListed(std::string_view text, std::string_view kind) {
   return absl::StrCat("`", text,
                       "` is of a kind the analysis does not list: ", kind);
@@ -518,7 +508,7 @@ class Walk final : public WholeTreeVisitor {
   // A node Clang adds (an initialiser left out) has no text: its place is the
   // one before it.
   bool VisitStmt(const Stmt *s) override {
-    if (std::string text = Text(s, context_); !text.empty()) {
+    if (std::string text = SourceText(*s, context_); !text.empty()) {
       place_ = std::move(text);
     }
     return Check(KindTable::kStatement, s->getStmtClass(), "statement ",
@@ -672,6 +662,16 @@ class Walk final : public WholeTreeVisitor {
 
 }  // namespace
 
+std::string SourceText(const Stmt &s, const clang::ASTContext &context) {
+  const clang::SourceManager &sm = context.getSourceManager();
+  std::string text =
+      clang::Lexer::getSourceText(sm.getExpansionRange(s.getSourceRange()), sm,
+                                  context.getLangOpts())
+          .str();
+  return absl::StrJoin(
+      absl::StrSplit(text, absl::ByAnyChar(" \t\n"), absl::SkipEmpty()), " ");
+}
+
 const ListedKinds &EngineKinds() {
   static const absl::NoDestructor<ListedKinds> kKinds([] {
     ListedKinds kinds;
@@ -732,7 +732,7 @@ std::optional<std::string> UnlistedInCfg(const clang::CFG *cfg,
                       Stmt::lastStmtConstant;
     if (s != nullptr && !IsListed(listed, KindTable::kCfgTerminator,
                                   s->getStmtClass() + branch)) {
-      return NotListed(Text(s, context),
+      return NotListed(SourceText(*s, context),
                        absl::StrCat("CFG terminator ", s->getStmtClassName()));
     }
   }
