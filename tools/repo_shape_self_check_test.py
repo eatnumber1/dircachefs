@@ -5408,9 +5408,11 @@ class ApprovedSettingsTest(unittest.TestCase):
         self.addCleanup(self._dir.cleanup)
         self.root = self._dir.name
 
-    def problems(self, files, listed=""):
+    def problems(self, files, listed="", banned=None):
         write(self.root, "tools/approved_settings.txt",
               SETTINGS_HEADER + listed)
+        if banned is not None:
+            write(self.root, "tools/banned_symbols.txt", banned)
         sources = []
         for path, text in files.items():
             write(self.root, "src/" + path, text)
@@ -5448,6 +5450,72 @@ class ApprovedSettingsTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("lib/mount.c:2: reads the setting `env FUSE_KERN_DEVICE`",
                       problems[0])
+
+    # russ, 2026-12-22: "pass-through is permitted": a source whose object has
+    # an `environ` line in tools/banned_symbols.txt with the pass-through
+    # reason may name `environ` once, to hand the environment to a child.
+    PASS_THROUGH_LINE = (
+        "allow dcfs/_objs/a/* environ | pass-through to a child's exec "
+        "(russ, 2026-12-22): copied for a child's environment\n")
+    COPY = ("void f() {\n"
+            "  for (char **e = environ; *e != nullptr; ++e) Use(*e);\n"
+            "}\n")
+
+    def test_an_environ_handed_to_a_child_is_excused_by_its_allow_line(self):
+        self.assertEqual([], self.problems({"dcfs/a.cc": self.COPY},
+                                           banned=self.PASS_THROUGH_LINE))
+
+    def test_an_environ_without_the_allow_line_is_refused(self):
+        for banned in (None, "", "# nothing\n"):
+            with self.subTest(banned=banned):
+                problems = self.problems({"dcfs/a.cc": self.COPY},
+                                         banned=banned)
+                self.assertTrue(any("whose name is computed" in p
+                                    for p in problems), problems)
+
+    def test_an_allow_line_for_another_object_does_not_excuse_it(self):
+        problems = self.problems(
+            {"dcfs/a.cc": self.COPY},
+            banned=self.PASS_THROUGH_LINE.replace("/a/", "/b/"))
+        self.assertTrue(any("whose name is computed" in p for p in problems),
+                        problems)
+
+    def test_an_allow_line_with_another_reason_does_not_excuse_it(self):
+        problems = self.problems(
+            {"dcfs/a.cc": self.COPY},
+            banned="allow dcfs/_objs/a/* environ | rows: env TZ -- why\n")
+        self.assertTrue(any("whose name is computed" in p for p in problems),
+                        problems)
+
+    def test_only_the_word_environ_is_excused(self):
+        for read in ("__environ", "_environ"):
+            with self.subTest(read=read):
+                problems = self.problems(
+                    {"dcfs/a.cc": self.COPY.replace("environ", read)},
+                    banned=self.PASS_THROUGH_LINE)
+                self.assertTrue(any("whose name is computed" in p
+                                    for p in problems), problems)
+
+    def test_another_read_beside_it_is_still_refused(self):
+        for beside in ("char *v = getenv(name);\n",
+                       'const char *p = "/proc/self/environ";\n',
+                       "int main(int c, char **v, char **envp) {\n}\n",
+                       "char **again = environ;\n"):
+            with self.subTest(beside=beside):
+                problems = self.problems(
+                    {"dcfs/a.cc": self.COPY + beside},
+                    banned=self.PASS_THROUGH_LINE)
+                self.assertTrue(any("whose name is computed" in p
+                                    for p in problems), problems)
+
+    def test_a_second_file_is_not_excused_by_the_first_ones_line(self):
+        problems = self.problems({"dcfs/a.cc": self.COPY,
+                                  "dcfs/b.cc": self.COPY},
+                                 banned=self.PASS_THROUGH_LINE)
+        self.assertEqual(1, sum("whose name is computed" in p
+                                for p in problems), problems)
+        self.assertTrue(any(p.startswith("dcfs/b.cc:") for p in problems),
+                        problems)
 
     def test_a_getenv_of_a_computed_name_is_reported_by_its_file(self):
         problems = self.problems({"x/a.cc": "char *v = getenv(name);\n"})

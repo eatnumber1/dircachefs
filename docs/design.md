@@ -6061,7 +6061,12 @@ can."
   a different program's knob that's not part of dcfs is not a dcfs knob, even
   if the setting passes through dcfs"). The link-level ban on getenv and
   environ (tools/banned_symbols.txt) enforces the rest: an object that reads
-  the environment needs an approved row.
+  the environment needs an approved row. An object that only copies the
+  environment to hand it to a child's exec has an `environ` allow line in
+  that file with the reason "pass-through to a child's exec (russ,
+  2026-12-22)", and the approved_settings scan excuses the one word `environ`
+  in its source (not `__environ`, a getenv, /proc/PID/environ or main's
+  envp, and no second use); nothing else is excused.
 
 **What dcfs does differently for one backing file system stands in one place,
 as an exception to a generic way that works on any.** [details](/docs/rules/design/filesystem-choices-in-one-place.md)

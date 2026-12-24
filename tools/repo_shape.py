@@ -291,6 +291,7 @@ sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.realpath(__file__)), "agents"))
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.realpath(__file__)), "sbom"))
+import banned_symbols  # noqa: E402
 import followups  # noqa: E402
 import style_checks  # noqa: E402
 import rules_gen  # noqa: E402
@@ -3914,7 +3915,33 @@ def parser_bodies(blank, name):
     return spans
 
 
-def setting_sites(path, text):
+BANNED_SYMBOLS_LIST = ("tools", "banned_symbols.txt")
+
+
+def pass_through_sources(root):
+    """The sources whose `environ` is no setting: for each line `allow
+    P/_objs/T/* environ | pass-through to a child's exec (russ, 2026-12-22)...`
+    of tools/banned_symbols.txt, the source P/T.cc or P/T.c, the file of
+    target T of package P (russ, 2026-12-22: "pass-through is permitted.
+    Turning a different program's knob that's not part of dcfs is not a dcfs
+    knob, even if the setting passes through dcfs"). One list serves the
+    link-level ban and this scan; a line that no object needs any more is
+    refused there (//tools:banned_symbols_test)."""
+    if not exists(os.path.join(root, *BANNED_SYMBOLS_LIST)):
+        return frozenset()
+    _, allows = banned_symbols.parse_deny_list(
+        read(root, *BANNED_SYMBOLS_LIST))
+    sources = set()
+    for origin, symbol, _, reason in allows:
+        found = re.fullmatch(r"(.+)/_objs/([^/]+)/\*", origin)
+        if (symbol == "environ" and found
+                and reason.startswith(banned_symbols.PASS_THROUGH)):
+            sources.update("%s/%s%s" % (found.group(1), found.group(2), ext)
+                           for ext in (".cc", ".c"))
+    return frozenset(sources)
+
+
+def setting_sites(path, text, pass_through=False):
     """[(setting, line, computed)] of the settings one C or C++ source
     reads: `flag NAME` for an ABSL_FLAG definition (not the macro's own
     #define) or a FLAGS_NAME global, `env NAME` for a getenv (or a call of a
@@ -3925,7 +3952,10 @@ def setting_sites(path, text):
     helper's argument, as the parsers in dcfs/ take them. `computed`
     is True for a read under dcfs/ whose name no row can name: a getenv of
     a computed name, environ (or __environ, _environ), getenv taken by
-    address and a string naming /proc/PID/environ."""
+    address and a string naming /proc/PID/environ. With `pass_through`, the
+    first use of the word `environ` (not __environ, _environ, a getenv or
+    main's envp) is no read: the source hands the environment to a child's
+    exec (pass_through_sources); a second one is a read."""
     code = without_comments(text)
     blank = code_only(text)
 
@@ -3964,7 +3994,11 @@ def setting_sites(path, text):
         else:
             sites.append(("env * " + path, line_of(match.start()), True))
     whole = path.startswith("dcfs/")
+    excused = pass_through
     for match in ENVIRON_RE.finditer(blank):
+        if excused and match.group(0) == "environ":
+            excused = False
+            continue
         sites.append(("env * " + path, line_of(match.start()), whole))
     for match in MAIN_ENVP_RE.finditer(blank):
         sites.append(("env * " + path, line_of(match.start()), whole))
@@ -4028,10 +4062,12 @@ def approved_settings(root, sources):
     found = {}
     list_path = "/".join(APPROVED_SETTINGS_LIST)
     problems = []
+    handed_on = pass_through_sources(root)
     for display, path in sources:
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
-        for setting, line, computed in setting_sites(display, text):
+        for setting, line, computed in setting_sites(
+                display, text, display in handed_on):
             found.setdefault(setting, "%s:%d" % (display, line))
             if computed and display.startswith("dcfs/"):
                 problems.append(problem(

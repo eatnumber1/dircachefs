@@ -789,6 +789,7 @@ py_library(
     srcs = ["repo_shape.py"],
     imports = ["."],
     deps = [
+        ":banned_symbols_lib",
         ":rules_gen_lib",
         ":shipped_deps_lib",
         # style_findings_last reads style_checks.OURS, the paths it judges.
@@ -892,6 +893,7 @@ py_test(
     ],
     data = [
         "approved_settings.txt",
+        "banned_symbols.txt",
         "repo_shape_fds_never_paths.txt",
         "//dcfs:shipped_sources",
     ],
