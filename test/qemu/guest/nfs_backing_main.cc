@@ -103,6 +103,10 @@ absl::Status StartServer(std::string_view device) {
   absl::StatusOr<std::string> started =
       StartNfsd({"/usr/sbin/rpc.nfsd"}, NfsVersion::kV4);
   RETURN_IF_ERROR(started.status());
+  // A server that starts for the first time has no client to wait for: end
+  // its grace period now that nfsd is up (write_v4_end_grace, fs/nfsd/
+  // nfsctl.c, Linux 6.12 and 6.18 and 7.3: EBUSY while nfsd is not up).
+  RETURN_IF_ERROR(WriteFile("/proc/fs/nfsd/v4_end_grace", "Y\n"));
   RETURN_IF_ERROR(RunCommand({"/usr/sbin/exportfs", "-o",
                               "rw,fsid=1,no_subtree_check,no_root_squash",
                               absl::StrCat(kServer, ":", kExport)}));
@@ -160,12 +164,41 @@ absl::Status LinkTools() {
 absl::Status Stop() {
   ASSIGN_OR_RETURN(bool served, IsMounted(kExport));
   if (!served) return absl::OkStatus();
+  // The client's mounts first: with nfsd stopped they would hang.
+  ASSIGN_OR_RETURN(std::string table, ReadFileToString("/proc/self/mountinfo"));
+  std::string device;
+  for (std::string_view line : absl::StrSplit(table, '\n', absl::SkipEmpty())) {
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    if (fields.size() > 4 && fields[4] == kExport) {
+      // After the " - " separator: the file system's type and its source.
+      std::vector<std::string_view> after = absl::StrSplit(line, " - ");
+      if (after.size() == 2) {
+        std::vector<std::string_view> tail = absl::StrSplit(after[1], ' ');
+        if (tail.size() > 1) device = std::string(tail[1]);
+      }
+    }
+  }
+  RET_CHECK(!device.empty()) << "no source of " << kExport;
+  for (std::string_view line : absl::StrSplit(table, '\n', absl::SkipEmpty())) {
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    if (fields.size() > 4 && absl::StrContains(line, " nfs4 127.0.0.1:/exp ")) {
+      RETURN_IF_ERROR(RunCommand({"/usr/bin/umount", std::string(fields[4])}));
+    }
+  }
   ASSIGN_OR_RETURN(FileDescriptor exported,
                    syscalls::open(kExport, O_RDONLY | O_DIRECTORY));
   RETURN_IF_ERROR(syscalls::syncfs(exported));
+  std::cout << "NFS-STOP: 1 client unmounted, 2 syncfs of /exp\n";
   RETURN_IF_ERROR(RunCommand({"/usr/sbin/exportfs", "-ua"}));
   RETURN_IF_ERROR(RunCommand({"/usr/sbin/rpc.nfsd", "0"}));
-  return Mount({"-o", "remount,ro", std::string(kExport)});
+  std::cout << "NFS-STOP: 3 exportfs -ua, 4 nfsd 0\n";
+  RETURN_IF_ERROR(Mount({"-o", "remount,ro", std::string(kExport)}));
+  RETURN_IF_ERROR(RunCommand({"/usr/bin/umount", std::string(kExport)}));
+  std::cout << "NFS-STOP: 5 remount ro, 6 umount /exp\n";
+  // The ext4 below is clean: its state and a read-only check of the disk.
+  RETURN_IF_ERROR(
+      RunCommand({"/usr/sbin/dumpe2fs", "-h", std::string(device)}));
+  return RunCommand({"/usr/sbin/e2fsck", "-fn", std::string(device)});
 }
 
 // Runs the test script as guest/init did, with its status as this program's,

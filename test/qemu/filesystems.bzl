@@ -22,7 +22,13 @@ LANDING_FILESYSTEM = "ext4"
 # File systems that some test target is for and that are not supported (yet):
 # their targets are named <name>_<file system> like the others, and a target
 # for a file system in neither list is refused by the test.
-UNSUPPORTED_FILESYSTEMS = []
+#
+# "nfs": the guest's own knfsd exports an ext4 disk and the client mounts it
+# back over loopback (guest/nfs_backing.cc); dcfs does not start on an NFS
+# source until the refusal is taken out (it is only in the harness branch
+# yet), so the targets are manual and nightly, and the family stays here, not
+# in SUPPORTED_FILESYSTEMS.
+UNSUPPORTED_FILESYSTEMS = ["nfs"]
 
 # The families (a test on more than one file system: its targets are named
 # <name>_<file system>, with the kernel and runner suffixes left off) and what

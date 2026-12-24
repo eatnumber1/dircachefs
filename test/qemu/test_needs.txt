@@ -188,6 +188,18 @@
 //test/qemu:atime_test_btrfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
 //test/qemu:atime_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:atime_test_ext4 | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
+//test/qemu:atime_test_nfs | io_counters | test/qemu/guest/atime.sh:173 reads the disk's sectors read
+//test/qemu:atime_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:atime_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:atime_test_nfs | nfs_server | nfsd
+//test/qemu:atime_test_nfs_6_12 | io_counters | test/qemu/guest/atime.sh:173 reads the disk's sectors read
+//test/qemu:atime_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:atime_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:atime_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:atime_test_nfs_latest | io_counters | test/qemu/guest/atime.sh:173 reads the disk's sectors read
+//test/qemu:atime_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:atime_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:atime_test_nfs_latest | nfs_server | nfsd
 //test/qemu:atime_test_xfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
 //test/qemu:atime_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:bench_full_test | module_dm_delay | the modules bundle has dm_delay
@@ -227,17 +239,49 @@
 //test/qemu:copy_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:copy_test_ext4 | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
 //test/qemu:copy_test_ext4 | unicode | the disk is made with -O casefold -E encoding=utf8, and chattr +F through dcfs is checked (guest/copy.sh casefold-refused)
+//test/qemu:copy_test_nfs | io_counters | test/qemu/guest/copy.sh:252 reads the disk's sectors read
+//test/qemu:copy_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:copy_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:copy_test_nfs | nfs_server | nfsd
+//test/qemu:copy_test_nfs_6_12 | io_counters | test/qemu/guest/copy.sh:252 reads the disk's sectors read
+//test/qemu:copy_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:copy_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:copy_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:copy_test_nfs_latest | io_counters | test/qemu/guest/copy.sh:252 reads the disk's sectors read
+//test/qemu:copy_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:copy_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:copy_test_nfs_latest | nfs_server | nfsd
 //test/qemu:copy_test_xfs | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
 //test/qemu:copy_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:cpus_test | second_cpu | the test is that the guest reports 2 online CPUs
 //test/qemu:crash_test_btrfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
 //test/qemu:crash_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:crash_test_ext4 | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
+//test/qemu:crash_test_nfs | io_counters | test/qemu/guest/crash.sh:240 reads the disk's sectors read
+//test/qemu:crash_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:crash_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:crash_test_nfs | nfs_server | nfsd
+//test/qemu:crash_test_nfs_6_12 | io_counters | test/qemu/guest/crash.sh:240 reads the disk's sectors read
+//test/qemu:crash_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:crash_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:crash_test_nfs_6_12 | nfs_server | nfsd
 //test/qemu:crash_test_xfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
 //test/qemu:crash_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:create_test_btrfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:create_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:create_test_ext4 | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
+//test/qemu:create_test_nfs | io_counters | test/qemu/guest/create.sh:308 reads the disk's sectors read
+//test/qemu:create_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:create_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:create_test_nfs | nfs_server | nfsd
+//test/qemu:create_test_nfs_6_12 | io_counters | test/qemu/guest/create.sh:308 reads the disk's sectors read
+//test/qemu:create_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:create_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:create_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:create_test_nfs_latest | io_counters | test/qemu/guest/create.sh:308 reads the disk's sectors read
+//test/qemu:create_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:create_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:create_test_nfs_latest | nfs_server | nfsd
 //test/qemu:create_test_xfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:create_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:credentials_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -471,12 +515,32 @@
 //test/qemu:generic_sync_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:generic_sync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:handles_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:handles_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:handles_test_nfs | nfs_server | nfsd
+//test/qemu:handles_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:handles_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:handles_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:handles_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:handles_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:handles_test_nfs_latest | nfs_server | nfsd
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:idle_long_test_uml | io_counters | guest/idle.sh:141 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/idle.sh:208 expects a cold direct read of the backing directory to move the read counter (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:idle_short_test_btrfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:idle_short_test_ext4 | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_short_test_nfs | io_counters | test/qemu/guest/idle.sh:139 reads the kernel's /proc/diskstats
+//test/qemu:idle_short_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:idle_short_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:idle_short_test_nfs | nfs_server | nfsd
+//test/qemu:idle_short_test_nfs_6_12 | io_counters | test/qemu/guest/idle.sh:139 reads the kernel's /proc/diskstats
+//test/qemu:idle_short_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:idle_short_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:idle_short_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:idle_short_test_nfs_latest | io_counters | test/qemu/guest/idle.sh:139 reads the kernel's /proc/diskstats
+//test/qemu:idle_short_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:idle_short_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:idle_short_test_xfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
@@ -905,6 +969,15 @@
 //test/qemu:listing_atime_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:listing_atime_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:memory_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:memory_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:memory_test_nfs | nfs_server | nfsd
+//test/qemu:memory_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:memory_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:memory_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:memory_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:memory_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:memory_test_nfs_latest | nfs_server | nfsd
 //test/qemu:memory_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:mount_dcfs_systemd_test | io_counters | guest/mount_dcfs_systemd.sh:921 compares the disk's sectors-read counter for a verdict
 //test/qemu:mount_dcfs_systemd_test | module_btrfs | the modules bundle has btrfs
@@ -915,6 +988,15 @@
 //test/qemu:mount_dcfs_systemd_test | systemd_image | runner flag --systemd-image (qcow2 overlay of a cloud image, two boots)
 //test/qemu:mount_libmount_options_test | systemd_image | runner flag --systemd-image (the cloud image of deployment_systemd_test, one boot)
 //test/qemu:names_random_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:names_random_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:names_random_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:names_random_test_nfs | nfs_server | nfsd
+//test/qemu:names_random_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:names_random_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:names_random_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:names_random_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:names_random_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:names_random_test_nfs_latest | nfs_server | nfsd
 //test/qemu:names_random_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:names_test_btrfs | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
 //test/qemu:names_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -1016,6 +1098,18 @@
 //test/qemu:passthrough_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:passthrough_test_ext4 | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
 //test/qemu:passthrough_test_ext4 | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
+//test/qemu:passthrough_test_nfs | io_counters | test/qemu/guest/passthrough.sh:133 reads the disk's sectors read
+//test/qemu:passthrough_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:passthrough_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:passthrough_test_nfs | nfs_server | nfsd
+//test/qemu:passthrough_test_nfs_6_12 | io_counters | test/qemu/guest/passthrough.sh:133 reads the disk's sectors read
+//test/qemu:passthrough_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:passthrough_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:passthrough_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:passthrough_test_nfs_latest | io_counters | test/qemu/guest/passthrough.sh:133 reads the disk's sectors read
+//test/qemu:passthrough_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:passthrough_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:passthrough_test_nfs_latest | nfs_server | nfsd
 //test/qemu:passthrough_test_xfs | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
 //test/qemu:passthrough_test_xfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
 //test/qemu:passthrough_test_xfs | module_xfs | the modules bundle has xfs
@@ -1035,24 +1129,82 @@
 //test/qemu:pjdfstest_chown_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_chown_test_xfs_uml | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename2_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rename2_native_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rename2_native_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rename2_native_test_nfs | nfs_server | nfsd
 //test/qemu:pjdfstest_rename2_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename2_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rename2_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rename2_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rename2_test_nfs | nfs_server | nfsd
+//test/qemu:pjdfstest_rename2_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rename2_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rename2_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:pjdfstest_rename2_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rename2_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rename2_test_nfs_latest | nfs_server | nfsd
 //test/qemu:pjdfstest_rename2_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rename_native_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rename_native_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rename_native_test_nfs | nfs_server | nfsd
 //test/qemu:pjdfstest_rename_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rename_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rename_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rename_test_nfs | nfs_server | nfsd
+//test/qemu:pjdfstest_rename_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rename_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rename_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:pjdfstest_rename_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rename_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rename_test_nfs_latest | nfs_server | nfsd
 //test/qemu:pjdfstest_rename_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rest2_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rest2_native_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rest2_native_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rest2_native_test_nfs | nfs_server | nfsd
 //test/qemu:pjdfstest_rest2_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rest2_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rest2_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rest2_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rest2_test_nfs | nfs_server | nfsd
+//test/qemu:pjdfstest_rest2_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rest2_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rest2_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:pjdfstest_rest2_test_nfs_latest | module_nfsd | the modules bundle has nfsd
 //test/qemu:pjdfstest_rest2_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rest_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rest_native_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rest_native_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rest_native_test_nfs | nfs_server | nfsd
 //test/qemu:pjdfstest_rest_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rest_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rest_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rest_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rest_test_nfs | nfs_server | nfsd
+//test/qemu:pjdfstest_rest_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rest_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rest_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:pjdfstest_rest_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:pjdfstest_rest_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pjdfstest_rest_test_nfs_latest | nfs_server | nfsd
 //test/qemu:pjdfstest_rest_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:power_test_btrfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
 //test/qemu:power_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:power_test_ext4 | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
+//test/qemu:power_test_nfs | io_counters | test/qemu/guest/power.sh:127 reads the disk's sectors read
+//test/qemu:power_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:power_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:power_test_nfs | nfs_server | nfsd
+//test/qemu:power_test_nfs_6_12 | io_counters | test/qemu/guest/power.sh:127 reads the disk's sectors read
+//test/qemu:power_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:power_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:power_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:power_test_nfs_latest | io_counters | test/qemu/guest/power.sh:127 reads the disk's sectors read
+//test/qemu:power_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:power_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:power_test_nfs_latest | nfs_server | nfsd
 //test/qemu:power_test_xfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
 //test/qemu:power_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pynfs_0_test_uml | module_nfsd | the modules bundle has nfsd
@@ -1121,6 +1273,14 @@
 //test/qemu:rename_test_btrfs | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:rename_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:rename_test_ext4 | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
+//test/qemu:rename_test_nfs | io_counters | test/qemu/guest/rename.sh:85 reads the disk's sectors read
+//test/qemu:rename_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:rename_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:rename_test_nfs | nfs_server | nfsd
+//test/qemu:rename_test_nfs_6_12 | io_counters | test/qemu/guest/rename.sh:85 reads the disk's sectors read
+//test/qemu:rename_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:rename_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:rename_test_nfs_6_12 | nfs_server | nfsd
 //test/qemu:rename_test_xfs | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:rename_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:scsi_disks_test | module_sd_mod | the modules bundle has sd_mod
@@ -1129,6 +1289,18 @@
 //test/qemu:setattr_test_btrfs | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
 //test/qemu:setattr_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:setattr_test_ext4 | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
+//test/qemu:setattr_test_nfs | io_counters | test/qemu/guest/setattr.sh:109 reads the disk's sectors read
+//test/qemu:setattr_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:setattr_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:setattr_test_nfs | nfs_server | nfsd
+//test/qemu:setattr_test_nfs_6_12 | io_counters | test/qemu/guest/setattr.sh:109 reads the disk's sectors read
+//test/qemu:setattr_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:setattr_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:setattr_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:setattr_test_nfs_latest | io_counters | test/qemu/guest/setattr.sh:109 reads the disk's sectors read
+//test/qemu:setattr_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:setattr_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:setattr_test_nfs_latest | nfs_server | nfsd
 //test/qemu:setattr_test_xfs | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
 //test/qemu:setattr_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_btrfs_chown | module_btrfs | the modules bundle has btrfs
@@ -1175,8 +1347,20 @@
 //test/qemu:shutdown_through_dcfs_test_xfs | cross_memory_attach | the daemon reads the stop's flag with process_vm_readv(2)
 //test/qemu:shutdown_through_dcfs_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:sibylfs_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:sibylfs_native_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:sibylfs_native_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:sibylfs_native_test_nfs | nfs_server | nfsd
 //test/qemu:sibylfs_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:sibylfs_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:sibylfs_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:sibylfs_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:sibylfs_test_nfs | nfs_server | nfsd
+//test/qemu:sibylfs_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:sibylfs_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:sibylfs_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:sibylfs_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:sibylfs_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:sibylfs_test_nfs_latest | nfs_server | nfsd
 //test/qemu:sibylfs_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:snapraid_layout_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:snapraid_layout_test | module_sd_mod | the modules bundle has sd_mod
@@ -1293,6 +1477,18 @@
 //test/qemu:stress_short_test_ext4 | smp | fsstress -p 4 workers in parallel in the kernel
 //test/qemu:stress_short_test_ext4_journal | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
 //test/qemu:stress_short_test_ext4_journal | smp | fsstress -p 4 workers in parallel in the kernel
+//test/qemu:stress_short_test_nfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:stress_short_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:stress_short_test_nfs | nfs_server | nfsd
+//test/qemu:stress_short_test_nfs | smp | fsstress -p 4 workers in parallel in the kernel
+//test/qemu:stress_short_test_nfs_6_12 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:stress_short_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:stress_short_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:stress_short_test_nfs_6_12 | smp | fsstress -p 4 workers in parallel in the kernel
+//test/qemu:stress_short_test_nfs_latest | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_nfs_latest | smp | fsstress -p 4 workers in parallel in the kernel
 //test/qemu:stress_short_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
 //test/qemu:stress_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stress_short_test_xfs | smp | fsstress -p 4 workers in parallel in the kernel
@@ -1396,6 +1592,18 @@
 //test/qemu:write_test_ext4 | ext4_security | guest/write.sh:552 sets security.capability through the mount on ext4, and :554, :565 and :571 judge the result
 //test/qemu:write_test_ext4 | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
 //test/qemu:write_test_ext4 | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
+//test/qemu:write_test_nfs | io_counters | test/qemu/guest/write.sh:101 reads the disk's sectors read
+//test/qemu:write_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:write_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:write_test_nfs | nfs_server | nfsd
+//test/qemu:write_test_nfs_6_12 | io_counters | test/qemu/guest/write.sh:101 reads the disk's sectors read
+//test/qemu:write_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:write_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:write_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:write_test_nfs_latest | io_counters | test/qemu/guest/write.sh:101 reads the disk's sectors read
+//test/qemu:write_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:write_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:write_test_nfs_latest | nfs_server | nfsd
 //test/qemu:write_test_xfs | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
 //test/qemu:write_test_xfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs

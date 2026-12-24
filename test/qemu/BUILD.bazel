@@ -32,6 +32,7 @@ load(":refusals.bzl", "guest_helpers_refusal")
 load(
     ":filesystems.bzl",
     "SUPPORTED_FILESYSTEMS",
+    "UNSUPPORTED_FILESYSTEMS",
     "check_fs_families",
     "fs_disk",
     "fs_variants",
@@ -3626,6 +3627,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "passthrough_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/passthrough.sh",
@@ -6010,6 +6012,7 @@ qemu_test(
 
 qemu_test_matrix(
     name = "setattr_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/setattr.sh",
@@ -6019,6 +6022,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "handles_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/handles.sh",
     mem = MEM_BIG_MODULES,
@@ -6028,6 +6032,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "create_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/create.sh",
     mem = MEM_BIG_MODULES,
@@ -6037,6 +6042,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "rename_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/rename.sh",
     mem = MEM_BIG_MODULES,
@@ -6046,6 +6052,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "write_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/write.sh",
     mem = 320,  # dd and the page cache: peak 153 MiB
@@ -6058,6 +6065,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "crash_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/crash.sh",
@@ -6070,6 +6078,7 @@ qemu_test_matrix(
 # clean-shutdown detection.
 qemu_test_matrix(
     name = "power_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/power.sh",
@@ -6887,6 +6896,7 @@ PJDFSTEST_UML_SHARDS = ["chown"]
 [qemu_test_matrix(
     name = "pjdfstest_%s_test" % shard,
     mem = MEM_BIG_MODULES,
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     cmdline = "pjd_shard=" + shard,
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/pjdfstest.sh",
@@ -6910,7 +6920,7 @@ PJDFSTEST_UML_SHARDS = ["chown"]
 ) for shard in PJDFSTEST_SHARDS if shard not in PJDFSTEST_UML_SHARDS
   for suffix, fstype, journal, fs_tags in fs_variants(
       "pjdfstest_%s_native_test" % shard,
-      SUPPORTED_FILESYSTEMS,
+      SUPPORTED_FILESYSTEMS + UNSUPPORTED_FILESYSTEMS,
   )]
 
 # The chown shards' dcfs runs are UML's, so the backing they are listed
@@ -6966,6 +6976,7 @@ test_suite(
 # fs_test_posix killed, traces missing).
 qemu_test_matrix(
     name = "sibylfs_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     cmdline = "dcfs_sibylfs=adhoc",
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/sibylfs.sh",
@@ -7032,7 +7043,7 @@ test_suite(
     tags = fs_tags,
 ) for suffix, fstype, journal, fs_tags in fs_variants(
     "sibylfs_native_test",
-    SUPPORTED_FILESYSTEMS,
+    SUPPORTED_FILESYSTEMS + UNSUPPORTED_FILESYSTEMS,
 )]
 
 qemu_test(
@@ -7115,6 +7126,7 @@ qemu_test(
 # held inodes or FORGETs.
 qemu_test_matrix(
     name = "stress_short_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     # fsstress -p 4. Not `needs = ["smp"]` (row F1510): an executor gives a
     # test three CPUs, and the run uses about 1.2 of them emulated or not.
     cpus = 2,
@@ -7192,6 +7204,7 @@ qemu_test_matrix(
 # guest/copy.sh.
 qemu_test_matrix(
     name = "copy_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     mem = MEM_BIG_MODULES,
     # Casefold-capable (step 23.7): chattr +F works on the raw filesystem, so
     # the test can check that dcfs refuses it. The feature cannot be switched
@@ -7543,6 +7556,7 @@ qemu_cc_test(
 # restart -- see guest/atime.sh. (The power cut: fault_power's atime.)
 qemu_test_matrix(
     name = "atime_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/atime.sh",
@@ -7599,6 +7613,7 @@ qemu_test_matrix(
 # default one inode per 16 KiB).
 qemu_test_matrix(
     name = "idle_short_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/idle_short.sh",
@@ -7638,6 +7653,7 @@ qemu_test(
 
 qemu_test_matrix(
     name = "memory_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     disks = [("vdb", "ext4", "2G")],
     guest_script = "guest/memory.sh",
     expected_skips_asan = {
@@ -7711,6 +7727,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "names_random_test",
+    fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/names_random.sh",
