@@ -2264,6 +2264,8 @@ SUPPRESSION_ENTRIES = (
          "a gtest Environment is registered before gtest_main's main"),
         ("bedrock/testonly/wrapper_calls.cc",
          "a gtest Environment is registered before gtest_main's main"),
+        ("test/qemu/guest/nfs_backing_env.cc",
+         "a gtest Environment is registered before gtest_main's main"),
     )
     for action in ("push", 'ignored "-Wglobal-constructors"', "pop")
 ) + tuple(

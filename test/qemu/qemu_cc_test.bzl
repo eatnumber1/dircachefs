@@ -326,6 +326,21 @@ def qemu_cc_test(
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
+    # A disk of fstype "nfs": ext4 on the disk, exported by the guest's own
+    # knfsd and mounted back over loopback as the test's directory by the
+    # environment of :nfs_backing_env (qemu_test: nfs).
+    nfs_args = []
+    if [d for d in disks if d[1] == "nfs"]:
+        disks = [
+            (d[0], "ext4") + tuple(d[2:]) if d[1] == "nfs" else d
+            for d in disks
+        ]
+        rootfs = rootfs or "//third_party/debian:rootfs"
+        mem = max(mem or 0, 320)
+        modules = list(modules) + ["nfsd", "nfsv4"]
+        tags = tags + ["manual", "nfs"]
+        deps = deps + ["//test/qemu:nfs_backing_env"]
+        nfs_args = ["--cmdline", "dcfs_backing=nfs42"]
     refusal = qemu_cc_test_refusal(name, size, timeout)
     if refusal:
         fail(refusal)
@@ -570,6 +585,7 @@ def qemu_cc_test(
             "dcfs_flight_recorder=" + flight_recorder,
         ]
     cpus_args = ["--cpus", str(cpus)] if cpus > 1 else []
+    flight_args = flight_args + nfs_args
     if no_sampler_fusectl:
         flight_args = flight_args + ["--cmdline", "dcfs_no_sampler_fusectl=1"]
     refusal = block_size_refusal("qemu_cc_test", name, block_size, disks, uml, False)

@@ -80,6 +80,34 @@ load("//tools:tree_files.bzl", "tree_files")
 # 8 MB for an image that grows. 288 MiB gives them 24 to 26 MB.
 MEM_BIG_MODULES = 288
 
+# On an NFS backing, a check with no subject: why it is skipped.
+NFS_SKIP_SRC_ANSWERED = (
+    "the backing (src) answered EOPNOTSUPP in the check itself"
+)
+
+# On an NFS backing, a check with no subject: why it is skipped.
+NFS_SKIP_POSIX_ACL = (
+    "the NFS mount answers EOPNOTSUPP to setting a POSIX ACL"
+)
+
+# On an NFS backing, a check with no subject: why it is skipped.
+NFS_SKIP_SETFLAGS = (
+    "the NFS mount answers ENOTTY to FS_IOC_SETFLAGS"
+)
+
+# On an NFS backing, a check with no subject: why it is skipped.
+NFS_SKIP_DISK_COUNT = (
+    "a count of the sectors the NFS server's disk read: the " +
+    "client's and the server's caches decide it, not dcfs"
+)
+
+# On an NFS backing, a check with no subject: why it is skipped.
+NFS_SKIP_O_TMPFILE = (
+    "NFS refuses O_TMPFILE (EOPNOTSUPP), so there is no tmpfile " +
+    "to link"
+)
+
+
 tree_files()
 
 # Every shell script the guests run (guest/*.sh, installed as /tests/ by the
@@ -1642,20 +1670,14 @@ cc_test(
     ],
 )
 
-# /usr/sbin/mount of a guest booted with dcfs_backing=nfs42: it mounts the
-# test's disk as an NFS export of the guest's own knfsd (guest/nfs_backing_main.cc).
-cc_binary(
-    name = "nfs_backing",
+# The NFS backing of a guest booted with dcfs_backing=nfs42: the guest's own
+# knfsd exports the test's disk and the real client mounts it back over
+# loopback (guest/nfs_backing.h). The library, then its two users below.
+cc_library(
+    name = "nfs_backing_lib",
     testonly = 1,
-    visibility = ["//visibility:public"],
-    srcs = ["guest/nfs_backing_main.cc"],
-    features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    linkopts = ["-Wl,--strip-all"],
+    srcs = ["guest/nfs_backing.cc"],
+    hdrs = ["guest/nfs_backing.h"],
     deps = [
         ":guest",
         ":nfs_server",
@@ -1665,9 +1687,51 @@ cc_binary(
         "//bedrock:syscalls_process",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
-        "@absl//absl/flags:parse",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "//bedrock:backing_syscalls",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# Linked into a C++ test with an "nfs" disk (qemu_cc_test): its global
+# environment makes the NFS backing; alwayslink, as it registers itself.
+cc_library(
+    name = "nfs_backing_env",
+    testonly = 1,
+        "@absl//absl/strings:str_format",
+    srcs = ["guest/nfs_backing_env.cc"],
+    alwayslink = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":guest",
+        ":nfs_backing_lib",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_binary(
+    name = "nfs_backing",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+        "@absl//absl/status:statusor",
+    srcs = ["guest/nfs_backing_main.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        ":msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkopts = ["-Wl,--strip-all"],
+    deps = [
+        ":nfs_backing_lib",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -6018,6 +6082,14 @@ qemu_test_matrix(
     guest_script = "guest/setattr.sh",
     size = "small",
     other_size = "medium",
+    expected_skips_by_fstype = {
+        "nfs": {
+            "setxattr-p1-matches-src": NFS_SKIP_SRC_ANSWERED,
+            "removexattr-p1-gone-src": NFS_SKIP_SRC_ANSWERED,
+            "setxattr-l1-matches-src": NFS_SKIP_SRC_ANSWERED,
+            "removexattr-l1-gone-src": NFS_SKIP_SRC_ANSWERED,
+        },
+    },
 )
 
 qemu_test_matrix(
@@ -6048,6 +6120,11 @@ qemu_test_matrix(
     mem = MEM_BIG_MODULES,
     size = "small",
     other_size = "medium",
+    expected_skips_by_fstype = {
+        "nfs": {
+            "phase3-failure-still-succeeds": "cannot freeze /src",
+        },
+    },
 )
 
 qemu_test_matrix(
@@ -6061,6 +6138,18 @@ qemu_test_matrix(
     asan_mem = 768,
     size = "small",
     other_size = "medium",
+    expected_skips_by_fstype = {
+        "nfs": {
+            "acl-minimal-set": NFS_SKIP_POSIX_ACL,
+            "acl-extended-set": NFS_SKIP_POSIX_ACL,
+            "cap-chown-set": NFS_SKIP_SRC_ANSWERED,
+            "cap-chown-removed-src": NFS_SKIP_SRC_ANSWERED,
+            "cap-truncate-set": NFS_SKIP_SRC_ANSWERED,
+            "cap-truncate-removed-src": NFS_SKIP_SRC_ANSWERED,
+            "cap-write-set": NFS_SKIP_SRC_ANSWERED,
+            "cap-write-removed-src": NFS_SKIP_SRC_ANSWERED,
+        },
+    },
 )
 
 qemu_test_matrix(
@@ -6123,6 +6212,20 @@ qemu_test_matrix(
     fstypes = ["ext4", "xfs", "btrfs", "nfs"],
     size = "small",
     other_size = "medium",
+    expected_skips_by_fstype = {
+        "nfs": {
+            "acl-deny-set": NFS_SKIP_POSIX_ACL,
+            "acl-grant-set": NFS_SKIP_POSIX_ACL,
+            "acl-deny-bob-src": NFS_SKIP_POSIX_ACL,
+            "acl-deny-bob-mnt": NFS_SKIP_POSIX_ACL,
+            "acl-grant-bob-src": NFS_SKIP_POSIX_ACL,
+            "acl-grant-bob-mnt": NFS_SKIP_POSIX_ACL,
+            "acl-default-set": NFS_SKIP_POSIX_ACL,
+            "acl-default-file-mode": NFS_SKIP_POSIX_ACL,
+            "acl-default-dir-mode": NFS_SKIP_POSIX_ACL,
+            "acl-default-dir-inherits": NFS_SKIP_POSIX_ACL,
+        },
+    },
 )
 
 # Step 5.3: dcfs exported over real NFSv4 (rpc.nfsd/rpc.mountd/exportfs from
@@ -7213,6 +7316,16 @@ qemu_test_matrix(
     disks = [("vdb", "ext4", "320M", "-O casefold -E encoding=utf8")],
     guest_script = "guest/copy.sh",
     expected_skips_by_fstype = {
+        "nfs": {
+            "setflags-immutable": NFS_SKIP_SETFLAGS,
+            "setflags-backing": NFS_SKIP_SETFLAGS,
+            "setflags-mnt": "the NFS mount answers ENOTTY to FS_IOC_SETFLAGS",
+            "immutable-refuses-write": NFS_SKIP_SETFLAGS,
+            "immutable-content": NFS_SKIP_SETFLAGS,
+            "immutable-refuses-write-while-open": NFS_SKIP_SETFLAGS,
+            "immutable-content-while-open": NFS_SKIP_SETFLAGS,
+            "casefold-refused": "backing filesystem is 6969, not ext4",
+        },
         "btrfs": {
             "casefold-refused": (
                 "needs an ext4 casefold file system; the others cannot " +
@@ -7603,6 +7716,11 @@ qemu_test_matrix(
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",
+    expected_skips_by_fstype = {
+        "nfs": {
+            "restart-warm-vdb": NFS_SKIP_DISK_COUNT,
+        },
+    },
 )
 
 # Phase 10: the idle test (backing device I/O counters stay at zero while a
@@ -12142,13 +12260,16 @@ cc_library(
     dcfs = True,
     tags = fs_tags,
     disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+    expected_skips = {
+        "RemovedTest.ALinkedClosedTmpfileAnswersAsTheBackingDoes": NFS_SKIP_O_TMPFILE,
+    } if fstype == "nfs" else {},
     deps = [
         ":removed_test_lib",
         "@googletest//:gtest_main",
     ],
 ) for suffix, fstype, journal, fs_tags in fs_variants(
     "removed_test",
-    SUPPORTED_FILESYSTEMS,
+    SUPPORTED_FILESYSTEMS + UNSUPPORTED_FILESYSTEMS,
 )]
 
 # Step 26.44: the same binary's tests under forced TCG, with the TCG checks

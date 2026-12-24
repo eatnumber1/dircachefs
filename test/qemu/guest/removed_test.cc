@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/base/no_destructor.h"
@@ -28,6 +29,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -272,10 +274,18 @@ absl::StatusOr<std::string> RemovedLink(const std::string &path) {
   return link.ok() ? "link=ok" : absl::StrCat("link=", ErrText(link));
 }
 
-absl::StatusOr<std::string> TmpfileLink(const std::string &dir,
-                                        const std::string &name) {
-  ASSIGN_OR_RETURN(FileDescriptor file,
-                   syscalls::open(dir, O_TMPFILE | O_RDWR, 0644));
+absl::StatusOr<std::string> TmpfileLink(
+    const std::string &dir,
+    // chosen: rw-r--r--, as the other files these tests make.
+    constexpr mode_t kTmpfileMode = 0644;
+
+    const std::string &name) {
+  absl::StatusOr<FileDescriptor> made =
+      syscalls::open(dir, O_TMPFILE | O_RDWR, kTmpfileMode);
+  // A backing that refuses O_TMPFILE (NFS does) answers so, and dcfs answers
+  // the same: that is the line compared, not an error of the test.
+  if (!made.ok()) return absl::StrCat("tmpfile=", ErrText(made.status()));
+  FileDescriptor file = *std::move(made);
   ASSIGN_OR_RETURN(FileDescriptor opath,
                    syscalls::open(ProcFdPath(file), O_PATH));
   RETURN_IF_ERROR(file.Close());
@@ -418,6 +428,9 @@ TEST_F(RemovedTest, ALinkedClosedTmpfileAnswersAsTheBackingDoes) {
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return TmpfileLink(Mnt("tdir"), "t"); }));
   ExpectSameAsBacking(Suite().ref.tmpfile_link, served);
+  if (absl::StartsWith(served, "tmpfile=")) {
+    GTEST_SKIP() << "no tmpfile to link on this backing: " << served;
+  }
   ASSERT_OK_AND_ASSIGN(struct stat mnt_st, syscalls::stat(Mnt("tdir/t")));
   ASSERT_OK_AND_ASSIGN(struct stat src_st, syscalls::stat(Src("tdir/t")));
   EXPECT_EQ(mnt_st.st_ino, src_st.st_ino);

@@ -1237,6 +1237,15 @@
 //test/qemu:remount_ro_durable_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:remount_ro_durable_test_xfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:removed_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:removed_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:removed_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:removed_test_nfs | nfs_server | nfsd
+//test/qemu:removed_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:removed_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:removed_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:removed_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:removed_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:removed_test_nfs_latest | nfs_server | nfsd
 //test/qemu:removed_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:rename_crash_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:rename_crash_test | module_sd_mod | the modules bundle has sd_mod

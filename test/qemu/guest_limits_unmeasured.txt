@@ -60,6 +60,7 @@
 //test/qemu:pjdfstest_rest_native_test_nfs
 //test/qemu:pjdfstest_rest_test_nfs
 //test/qemu:power_test_nfs
+//test/qemu:removed_test_nfs
 //test/qemu:removed_test_traced
 //test/qemu:rename_test_nfs
 //test/qemu:setattr_test_nfs
