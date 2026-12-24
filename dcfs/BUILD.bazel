@@ -974,6 +974,7 @@ wrapped_qemu_cc_test(
       "//dcfs/testonly:capabilities",
       "//dcfs/testonly:files",
       "//dcfs/testonly:trace_recorder",
+      "@absl//absl/cleanup",
       "@absl//absl/container:fixed_array",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/functional:function_ref",

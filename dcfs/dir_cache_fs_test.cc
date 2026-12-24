@@ -282,6 +282,20 @@ bool &ShortGetdents() {
   return on;
 }
 
+// Whether every getdents64 of the backing answers DT_UNKNOWN for each entry's
+// type, as a filesystem may that does not keep it in the directory.
+bool &UnknownDirentTypes() {
+  static bool on = false;
+  return on;
+}
+
+// While positive, each getdents64 of the backing answers again what the first
+// one did, and takes one off: a directory of as many entries as a test needs.
+int &GetdentsRepeats() {
+  static int left = 0;
+  return left;
+}
+
 // The inode whose every fsync fails with EIO (0: none): the cache
 // database's WAL (WalInode), for a durable point that fails, or its main
 // file (DbInode), for a checkpoint that fails (SQLite's unix VFS syncs with
@@ -1301,7 +1315,27 @@ WrapGetdents64(const FileDescriptor &fd, void *dirp, size_t count) asm(
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<ssize_t> WrapGetdents64(const FileDescriptor &fd, void *dirp,
                                        size_t count) {
+  static absl::NoDestructor<std::string> first;
+  bool repeats = GetdentsRepeats() > 0;
+  if (repeats && !first->empty()) {
+    --GetdentsRepeats();
+    absl::c_copy(*first, static_cast<char *>(dirp));
+    return static_cast<ssize_t>(first->size());
+  }
   absl::StatusOr<ssize_t> read = RealGetdents64(fd, dirp, count);
+  if (repeats && read.ok()) {
+    first->assign(static_cast<const char *>(dirp), static_cast<size_t>(*read));
+  }
+  if (UnknownDirentTypes() && read.ok()) {
+    constexpr size_t kReclenAt = offsetof(syscalls::linux_dirent64, d_reclen);
+    constexpr size_t kTypeAt = offsetof(syscalls::linux_dirent64, d_type);
+    std::span<char> records =
+        SpanOf(static_cast<char *>(dirp), static_cast<size_t>(*read));
+    while (!records.empty()) {
+      records[kTypeAt] = 0;  // DT_UNKNOWN
+      records = records.subspan(Load<uint16_t>(records.subspan(kReclenAt)));
+    }
+  }
   if (!ShortGetdents() || !read.ok() || *read == 0) return read;
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
@@ -1552,6 +1586,8 @@ class DirCacheFSTest : public ::testing::Test {
     NameToHandleHook() = {};
     SyncfsHook() = {};
     ShortGetdents() = false;
+    UnknownDirentTypes() = false;
+    GetdentsRepeats() = 0;
     FsyncFailsFor() = 0;
     PreadFailsFor().clear();
     StatvfsReadOnly() = false;
@@ -1613,6 +1649,7 @@ class DirCacheFSTest : public ::testing::Test {
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     // The new process is checked too (step 26.2), and recorded.
     ctx.events = ctx_.events;
+    ctx.mountpoints.names = ctx_.mountpoints.names;  // The same options.
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
     absl::Status started = Startup(ctx, std::move(source), boot_id, mount_id_,
                                    dead_connection_lives);
@@ -4463,6 +4500,37 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameReplacedForgetsTheRow) {
   EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
 }
 
+// Collects every log line, VLOG lines included, with its severity while it
+// lives (the lines a daemon would write to stderr at --stderrthreshold=0
+// --v=N).
+class AllLogCapture : public absl::LogSink {
+ public:
+  AllLogCapture() { absl::AddLogSink(this); }
+  AllLogCapture(const AllLogCapture &) = delete;
+  AllLogCapture &operator=(const AllLogCapture &) = delete;
+  AllLogCapture(AllLogCapture &&) = delete;
+  AllLogCapture &operator=(AllLogCapture &&) = delete;
+  ~AllLogCapture() override { absl::RemoveLogSink(this); }
+  void Send(const absl::LogEntry &entry) override {
+    lines.emplace_back(entry.log_severity(), std::string(entry.text_message()));
+  }
+  // How many lines at `min` or above contain `text` (all if empty).
+  int Count(absl::LogSeverity min, std::string_view text = "") const {
+    return static_cast<int>(absl::c_count_if(lines, [&](const auto &line) {
+      return line.first >= min && absl::StrContains(line.second, text);
+    }));
+  }
+  std::string Dump() const {
+    std::string out;
+    for (const auto &line : lines) {
+      absl::StrAppend(&out, absl::LogSeverityName(line.first), " ", line.second,
+                      "\n");
+    }
+    return out;
+  }
+  std::vector<std::pair<absl::LogSeverity, std::string>> lines;
+};
+
 // Every open by handle says ESTALE, as during an outage of the backing.
 struct EveryOpenIsStale {
   void operator()() const {
@@ -4489,6 +4557,16 @@ class EstaleParentTest : public DirCacheFSTest {
       ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
     }
   }
+  // A crash right after the phase 1 of the removal of `name`, `id`'s, in
+  // `parent`: the caller does what the syscall would have.
+  absl::Status CrashInRemoval(InodeId parent, std::string_view name,
+                              InodeId id) {
+    RETURN_IF_ERROR(SetCleanShutdown(db_, false));
+    ASSIGN_OR_RETURN(Mutation phase1, BeginRemove(ctx_, parent, name, id));
+    phase1.End();  // In memory only: the database keeps phase 1 alone.
+    return absl::OkStatus();
+  }
+
   InodeId d_ = 0;
   InodeId f_ = 0;
   InodeId e_ = 0;
@@ -4589,9 +4667,9 @@ TEST_F(EstaleParentTest, DirectoriesThatNameEachOtherAreAskedAboutOnce) {
   EXPECT_THAT(GetAttr(ctx_, d_), IsOk());
 }
 
-// The recovery's probe of an object with two unknown names in one directory
-// that is gone: the first name's check forgets the directory's row, and the
-// second finds none: the object is gone.
+// The recovery's probe of a removed object with two unknown names in one
+// directory that is gone: the re-read forgets the directory's row, and the
+// object is gone with it.
 TEST_F(EstaleParentTest, ARecoveredRowWithTwoNamesInAGoneParentGoes) {
   SetUpTree();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
@@ -4600,8 +4678,7 @@ TEST_F(EstaleParentTest, ARecoveredRowWithTwoNamesInAGoneParentGoes) {
                             "(",
                             d_, ", CAST('g' AS BLOB), 'unknown')")),
       IsOk());
-  InodeId dirty[] = {f_};
-  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
   ASSERT_THAT(
       BackingRenameat2(DirFd::Cwd(), Path("d"), DirFd::Cwd(), Path("other"), 0),
       IsOk());
@@ -4633,12 +4710,13 @@ TEST_F(EstaleParentTest, ARecoveredRowWithAnotherLinkStays) {
 
 // The probe of a file whose own name the recovery made unknown, in a directory
 // that is not dirty: the name still holds it, so it exists, and its row stays.
-// (Forgotten, it would come back with a row that is not born dirty.)
+// (Forgotten, it would come back with a row that is not born dirty.) Its
+// removal had begun, and never happened: the name alone keeps the row.
 TEST_F(EstaleParentTest, ARecoveredRowThatAnUnknownNameHoldsStays) {
   SetUpTree();
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
-  InodeId dirty[] = {f_};
-  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM dirty WHERE inode = ", d_)),
+              IsOk());
   OpenByHandleFailures() = {ESTALE};
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
@@ -4646,36 +4724,20 @@ TEST_F(EstaleParentTest, ARecoveredRowThatAnUnknownNameHoldsStays) {
   EXPECT_THAT(HasMutationMark(ctx_, f_), IsOkAndHolds(true));
 }
 
-// The same, with the name's handle unreadable: it may hold the file.
-TEST_F(EstaleParentTest, ARecoveredRowWhoseNameCannotBeReadStays) {
+// The probe of a row with many unknown names in the cache: each is asked, and
+// the one that holds the object keeps its row.
+TEST_F(EstaleParentTest, ARecoveredRowWithManyUnknownNamesStays) {
+  constexpr int kNames = 17;
   SetUpTree();
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
-  InodeId dirty[] = {f_};
-  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
-  OpenByHandleFailures() = {ESTALE};
-  // From the probe's open on, past the start's own reads of the root.
-  OpenByHandleHook() = [] { NameToHandleFailure() = EIO; };
-  ASSERT_THAT(Restart("boot"), IsOk());
-  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-  EXPECT_EQ(NameToHandleFailure(), 0) << "the name was not asked for";
-  EXPECT_THAT(GetAttr(ctx_, f_), IsOk());
-  EXPECT_THAT(HasMutationMark(ctx_, f_), IsOkAndHolds(true));
-}
-
-// The probe of a row with more unknown names in the cache than are asked:
-// one of the others may hold the object, so the row stays.
-TEST_F(EstaleParentTest, ARecoveredRowWithTooManyUnknownNamesStays) {
-  constexpr int kOneMoreThanAsked = 17;  // backing.cc, kUnknownNamesToAsk
-  SetUpTree();
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
-  for (int i = 0; i < kOneMoreThanAsked; ++i) {
+  for (int i = 0; i < kNames; ++i) {
     ASSERT_THAT(db_.Exec(absl::StrCat(
                     "INSERT INTO dentries (parent, name, state) VALUES (", d_,
                     ", CAST('u", i, "' AS BLOB), 'unknown')")),
                 IsOk());
   }
-  InodeId dirty[] = {f_};
-  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM dirty WHERE inode = ", d_)),
+              IsOk());
   OpenByHandleFailures() = {ESTALE};
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
@@ -4762,6 +4824,711 @@ TEST_F(EstaleParentTest, AParentWhoseStatxIsStaleKeepsTheChild) {
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "d"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   EXPECT_EQ(Getattr(f_).first.error, 0);  // The server answers again.
+}
+
+// Row F3078, formal/gone_rows.tla: the rows of objects that are gone go, and
+// no live object's does.
+
+// The database refuses every delete of a row while one of these lives.
+class RefusedDeletes {
+ public:
+  explicit RefusedDeletes(sqlite3::Connection &db) : db_(db) {
+    EXPECT_THAT(
+        db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
+                 "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
+        IsOk());
+  }
+  RefusedDeletes(const RefusedDeletes &) = delete;
+  RefusedDeletes &operator=(const RefusedDeletes &) = delete;
+  RefusedDeletes(RefusedDeletes &&) = delete;
+  RefusedDeletes &operator=(RefusedDeletes &&) = delete;
+  ~RefusedDeletes() { EXPECT_THAT(db_.Exec("DROP TRIGGER no_delete"), IsOk()); }
+
+ private:
+  sqlite3::Connection &db_;
+};
+
+class GoneRowsTest : public EstaleParentTest {
+ protected:
+  // The nodeid of `name`, with nothing left in the kernel: phase 3 of its
+  // removal reads it by its handle.
+  absl::StatusOr<InodeId> LookedUpAndForgotten(std::string_view name) {
+    auto [reply, entry] = Lookup(kRootInode, name);
+    if (reply.error != 0) return ErrnoToStatus(-reply.error, "lookup");
+    auto id = static_cast<InodeId>(entry.nodeid);
+    Forget(id, 1);
+    return id;
+  }
+  bool HasRow(InodeId id) { return GetAttr(ctx_, id).ok(); }
+  absl::StatusOr<uint32_t> LinksRecorded(InodeId id) {
+    ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx_, id));
+    return static_cast<uint32_t>(attr.st.st_nlink);
+  }
+  void LinkOnBacking(std::string_view from, std::string_view to) {
+    ASSERT_THAT(
+        BackingLinkat(DirFd::Cwd(), Path(from), DirFd::Cwd(), Path(to), 0),
+        IsOk());
+  }
+};
+
+// Rule 1. A removal that cannot read the object (EMFILE; its handle answers
+// ESTALE) takes one link off the count, and with the last the row goes.
+TEST_F(GoneRowsTest, ARemovalThatCannotReadTheObjectCountsItsLinkOff) {
+  for (int err : {EMFILE, ESTALE}) {
+    SCOPED_TRACE(err);
+    std::string one = absl::StrCat("one", err);
+    std::string two = absl::StrCat("two", err);
+    WriteFile(Path(one));
+    LinkOnBacking(one, two);
+    if (err == EMFILE) Start();
+    ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+    ASSERT_OK_AND_ASSIGN(InodeId id, LookedUpAndForgotten(one));
+    ASSERT_THAT(LinksRecorded(id), IsOkAndHolds(2));
+    OpenByHandleFailures() = {err};
+    EXPECT_EQ(Unlink(kRootInode, one).error, 0);
+    EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+    EXPECT_THAT(LinksRecorded(id), IsOkAndHolds(1));
+    OpenByHandleFailures() = {err};
+    EXPECT_EQ(Unlink(kRootInode, two).error, 0);
+    EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+    EXPECT_FALSE(HasRow(id));
+  }
+}
+
+// A delete the database refused is tried again at the next removal ...
+TEST_F(GoneRowsTest, ARefusedDeleteIsTriedAgainAtTheNextRemoval) {
+  WriteFile(Path("one"));
+  WriteFile(Path("two"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId one, LookedUpAndForgotten("one"));
+  {
+    RefusedDeletes refused(db_);
+    EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
+  }
+  ASSERT_TRUE(HasRow(one));
+  EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
+  EXPECT_FALSE(HasRow(one));
+}
+
+// ... and at the stop, however often it was refused before.
+TEST_F(GoneRowsTest, ARefusedDeleteIsTriedAgainAtTheStop) {
+  WriteFile(Path("one"));
+  WriteFile(Path("two"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId one, LookedUpAndForgotten("one"));
+  {
+    RefusedDeletes refused(db_);
+    EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
+    AllLogCapture capture;
+    EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
+    EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
+                            "tried again at the next removal and at the stop"),
+              1)
+        << capture.Dump();
+  }
+  ASSERT_TRUE(HasRow(one));
+  fs_->Destroy();
+  EXPECT_FALSE(HasRow(one));
+}
+
+// So is the delete of a last release.
+TEST_F(GoneRowsTest, ARefusedDeleteOfALastReleaseIsTriedAgain) {
+  WriteFile(Path("one"));
+  WriteFile(Path("two"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId one, Id("one"));
+  auto [open, fh] = Open(one, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "one").error, 0);
+  {
+    RefusedDeletes refused(db_);
+    EXPECT_EQ(Release(one, fh).error, 0);
+  }
+  ASSERT_TRUE(HasRow(one));
+  EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
+  EXPECT_FALSE(HasRow(one));
+}
+
+// The removal of an open file's last name, which its descriptor cannot be read
+// for: the count goes to 0 and the row stays, for the last release.
+TEST_F(GoneRowsTest, AnOpenFileThatCannotBeReadKeepsItsRowUntilItsRelease) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  // Phase 3 reads the directory, then the file.
+  struct FailTheSecondStatxAfterTheUnlink {
+    std::string path;
+    int left = 2;
+    void operator()() {
+      bool there = BackingOpenat(DirFd::Cwd(), path, O_PATH | O_CLOEXEC).ok();
+      if (!there && --left == 0) {
+        StatxFailure() = EIO;
+        return;
+      }
+      StatxHook() = std::move(*this);
+    }
+  };
+  StatxHook() = FailTheSecondStatxAfterTheUnlink{.path = Path("f")};
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  EXPECT_FALSE(StatxHook()) << "the file was not read";
+  EXPECT_THAT(LinksRecorded(f), IsOkAndHolds(0));
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_FALSE(HasRow(f));
+}
+
+// The probe itself finds an object gone whose handle still opens it: with no
+// link left (another program has it open), or another object's now.
+TEST_F(GoneRowsTest, TheProbeForgetsAnUnlinkedAndAReplacedObject) {
+  SetUpTree();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor held,
+      BackingOpenat(DirFd::Cwd(), Path("d/f"), O_RDONLY | O_CLOEXEC));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr g, GetAttr(ctx_, g_));
+  FakeInodeNumbers()[g.backing_ino] = g.backing_ino + 1;
+  InodeId dirty[] = {f_, g_};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  AllLogCapture capture;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(f_));
+  EXPECT_FALSE(HasRow(g_));
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
+                          "recovery: probed 2 recovered rows, 2 gone"),
+            1)
+      << capture.Dump();
+}
+
+// Rule 2. A crash between an unlink and its phase 3: the row goes, whatever
+// number of names is unknown (here in the root, which is not dirty), though the
+// tree is not known whole (d/e is not listed).
+TEST_F(GoneRowsTest, ARemovedRowGoesWhateverIsUnknown) {
+  constexpr int kNames = 17;
+  SetUpTree();
+  ASSERT_THAT(MarkDirComplete(ctx_, e_, false), IsOk());
+  for (int i = 0; i < kNames; ++i) {
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "INSERT INTO dentries (parent, name, state) VALUES (",
+                    kRootInode, ", CAST('u", i, "' AS BLOB), 'unknown')")),
+                IsOk());
+  }
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(f_));
+}
+
+// A live file that the backing cannot read, and no name of which the cache
+// knows (its other link is in a directory never listed): its count is 1, and
+// no removal took its only link, so its row stays.
+TEST_F(GoneRowsTest, ALiveRowWhoseOtherLinkWasNeverListedStays) {
+  WriteFile(Path("l"));
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("x"), 0755), IsOk());
+  LinkOnBacking("l", "x/m");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId l, Id("l"));
+  ASSERT_EQ(Unlink(kRootInode, "l").error, 0);
+  ASSERT_THAT(LinksRecorded(l), IsOkAndHolds(1));
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  InodeId dirty[] = {l};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  AllLogCapture capture;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_TRUE(HasRow(l));
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
+                          "kept 1 rows whose handles answer ESTALE"),
+            1)
+      << capture.Dump();
+}
+
+// A removal that never happened, whose directory an earlier recovery forgot
+// and did not read again: the start reads that directory, and finds the file.
+TEST_F(GoneRowsTest, AForgottenDirectoryIsAskedForTheObject) {
+  SetUpTree();
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM dentries WHERE parent = ", d_,
+                                    " AND name = CAST('f' AS BLOB)")),
+              IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  // (Under two names since: a link made behind dcfs.)
+  LinkOnBacking("d/f", "d/f2");
+  OpenByHandleFailures() = {0, ESTALE};  // d's probe, then f's.
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_TRUE(HasRow(f_));
+}
+
+// Such a directory that is gone holds nothing: its row goes, and the file's.
+TEST_F(GoneRowsTest, AForgottenDirectoryThatIsGoneHoldsNothing) {
+  SetUpTree();
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM dirty WHERE inode = ", d_)),
+              IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(
+      BackingRenameat2(DirFd::Cwd(), Path("d"), DirFd::Cwd(), Path("other"), 0),
+      IsOk());
+  OpenByHandleFailures() = {ESTALE, ESTALE};  // f's probe, then d's open.
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_FALSE(HasRow(d_));
+  EXPECT_FALSE(HasRow(f_));
+}
+
+// A new file in it that has the gone one's inode number is another: only the
+// handle tells them apart.
+TEST_F(GoneRowsTest, ANameWithTheObjectsNumberIsComparedByItsHandle) {
+  SetUpTree();
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM dentries WHERE parent = ", d_,
+                                    " AND name = CAST('f' AS BLOB)")),
+              IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  WriteFile(Path("d/new"));
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET backing_ino = ",
+                                    InoOf(Path("d/new")), " WHERE id = ", f_)),
+              IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(f_));
+}
+
+// The same with its directory's listing complete: the re-read finds the new
+// file, whose row replaces the gone one's, and nothing is left to decide.
+TEST_F(GoneRowsTest, ANewObjectWithTheNumberTakesTheRow) {
+  SetUpTree();
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  WriteFile(Path("d/new"));
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET backing_ino = ",
+                                    InoOf(Path("d/new")), " WHERE id = ", f_)),
+              IsOk());
+  AllLogCapture capture;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(f_));
+  EXPECT_THAT(CachedLookup(ctx_, d_, "new"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning, "recovery: kept"), 0)
+      << capture.Dump();
+}
+
+// A directory that must be read and cannot be keeps every row that says
+// ESTALE, and the start goes on.
+TEST_F(GoneRowsTest, ADirectoryThatCannotBeReadKeepsTheRows) {
+  SetUpTree();
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ShortGetdents() = true;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_TRUE(HasRow(f_));
+  ShortGetdents() = false;
+  // Nor one that cannot be opened. (With d not dirty, the opens by handle are
+  // f's probe and then d's, to be read.)
+  ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM dirty WHERE inode = ", d_)),
+              IsOk());
+  OpenByHandleFailures() = {0, EIO};
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_TRUE(HasRow(f_));
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(f_)) << "the next start that can read it forgets it";
+}
+
+// So does an unknown name that cannot be looked up: f is still there, and the
+// backing cannot read it.
+TEST_F(GoneRowsTest, ANameThatCannotBeReadKeepsTheRows) {
+  struct EveryNameFails {
+    void operator()() const {
+      NameToHandleFailure() = EIO;
+      NameToHandleHook() = *this;
+    }
+  };
+  SetUpTree();
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM dirty WHERE inode = ", d_)),
+              IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  // From the probe's open on, past the start's own reads of the root.
+  OpenByHandleHook() = EveryNameFails{};
+  AllLogCapture capture;
+  absl::Status restarted = Restart("boot");
+  NameToHandleHook() = {};
+  NameToHandleFailure() = 0;
+  ASSERT_THAT(restarted, IsOk());
+  EXPECT_TRUE(HasRow(f_));
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
+                          absl::StrCat("the name f in directory ", d_,
+                                       " could not be read")),
+            1)
+      << capture.Dump();
+}
+
+// A directory that itself says ESTALE and has a name may hold any of the
+// others: all stay.
+TEST_F(GoneRowsTest, ADirectoryThatMayBeThereKeepsTheRows) {
+  SetUpTree();
+  ASSERT_THAT(CrashInRemoval(e_, "g", g_), IsOk());
+  OpenByHandleFailures() = {ESTALE, ESTALE};  // e's probe, then g's.
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_TRUE(HasRow(e_));
+  EXPECT_TRUE(HasRow(g_));
+}
+
+// Past 256 directories to read, or a million entries of them, the start reads
+// no more and keeps every row that says ESTALE.
+TEST_F(GoneRowsTest, AStartReadsOnlySoMuchToDecide) {
+  SetUpTree();
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  // d has one entry, e, which each getdents64 now answers again.
+  constexpr int kEntries = 1'000'001;
+  GetdentsRepeats() = kEntries;
+  {
+    AllLogCapture capture;
+    ASSERT_THAT(Restart("boot"), IsOk());
+    EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
+                            "more than 1000000 names to read"),
+              1)
+        << capture.Dump();
+  }
+  EXPECT_TRUE(HasRow(f_));
+  GetdentsRepeats() = 0;
+
+  ASSERT_THAT(
+      db_.ExecScript(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n "
+          "WHERE i < 256) INSERT INTO inodes (id, backing_ino, backing_gen, "
+          "fuse_gen, mode, nlink) SELECT 1000000 + i, 1000000 + i, 1, 1, "
+          "16877, 2 FROM n; "
+          "INSERT INTO directories (inode, children_complete, epoch) "
+          "SELECT id, 0, 1 FROM inodes WHERE id > 1000000;"),
+      IsOk());
+  AllLogCapture capture;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
+                          "more than 256 directories to read"),
+            1)
+      << capture.Dump();
+  EXPECT_TRUE(HasRow(f_));
+}
+
+// The directories that are to be decided themselves are not read, and do not
+// count: a crash in the middle of `rm -r` leaves one row for each it removed.
+TEST_F(GoneRowsTest, RemovedDirectoriesAreNotCountedAsOnesToRead) {
+  constexpr int kDirectories = 300;
+  constexpr InodeId kFirst = 1'000'001;
+  SetUpTree();
+  ASSERT_THAT(MarkDirComplete(ctx_, e_, false), IsOk());
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  // f's handle, which says ESTALE, under numbers of their own.
+  ASSERT_THAT(
+      db_.ExecScript(absl::StrCat(
+          "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n "
+          "WHERE i < ",
+          kDirectories - 1, ") INSERT INTO inodes (id, backing_ino, ",
+          "backing_gen, fuse_gen, handle_type, handle, mode, nlink, ",
+          "removing_only_link) SELECT ", kFirst, " + i, ", kFirst,
+          " + i, 1, 1, handle_type, handle, 16877, 2, 1 FROM n, inodes ",
+          "WHERE id = ", f_, "; ",
+          "INSERT INTO directories (inode) SELECT id FROM inodes WHERE id >= ",
+          kFirst, ";")),
+      IsOk());
+  std::vector<InodeId> dirty(kDirectories);
+  absl::c_iota(dirty, kFirst);
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(f_));
+  EXPECT_FALSE(HasRow(dirty.front()));
+  EXPECT_FALSE(HasRow(dirty.back()));
+}
+
+// A row kept once is decided by a later start, dirty or not: a sync point
+// clears its dirty row meanwhile.
+TEST_F(GoneRowsTest, AKeptRowIsDecidedOnceItIsNotDirty) {
+  SetUpTree();
+  ASSERT_THAT(MarkDirComplete(ctx_, e_, false), IsOk());
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ShortGetdents() = true;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  ShortGetdents() = false;
+  ASSERT_TRUE(HasRow(f_));
+  ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(f_));
+}
+
+// So is a row whose probe failed: its object was not reached.
+TEST_F(GoneRowsTest, ARowWhoseProbeFailedIsDecidedLater) {
+  SetUpTree();
+  ASSERT_THAT(MarkDirComplete(ctx_, e_, false), IsOk());
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  OpenByHandleFailures() = {0, EMFILE};  // d's probe, then f's.
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  ASSERT_TRUE(HasRow(f_));
+  ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(f_));
+}
+
+// A power loss gives a removed directory back, with a file in it that was
+// moved out and whose removal then began: the cache has no row of the
+// directory. The start finds it, asks it, and finds the file, which the
+// backing cannot read just then (formal/known_bugs/
+// gone_rows_found_dir_not_asked) ...
+TEST_F(GoneRowsTest, ADirectoryThatAPowerLossGaveBackIsAsked) {
+  SetUpTree();
+  ASSERT_EQ(Rename(e_, "g", d_, "g").error, 0);
+  ASSERT_EQ(Send(FUSE_RMDIR, static_cast<uint64_t>(d_), NameBody("e")).error,
+            0);
+  ASSERT_THAT(CrashInRemoval(d_, "g", g_), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("d/g"), DirFd::Cwd(),
+                               Path("d/e/g"), 0),
+              IsOk());
+  OpenByHandleFailures() = {0, ESTALE};  // d's probe, then g's.
+  ASSERT_THAT(Restart("another boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_TRUE(HasRow(g_));
+}
+
+// ... also where the directory above it is not listed again, so that the one
+// given back is only seen in it, with no row, whether or not the listing tells
+// a directory's type (formal/known_bugs/gone_rows_unrowed_dir_ignored).
+TEST_F(GoneRowsTest, ADirectoryWithNoRowKeepsTheRows) {
+  SetUpTree();
+  ASSERT_EQ(Rename(e_, "g", d_, "g").error, 0);
+  ASSERT_EQ(Send(FUSE_RMDIR, static_cast<uint64_t>(d_), NameBody("e")).error,
+            0);
+  ASSERT_THAT(CrashInRemoval(d_, "g", g_), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("d/g"), DirFd::Cwd(),
+                               Path("d/e/g"), 0),
+              IsOk());
+  for (bool unknown_types : {false, true}) {
+    SCOPED_TRACE(unknown_types);
+    UnknownDirentTypes() = unknown_types;
+    OpenByHandleFailures() = {0, ESTALE};  // d's probe, then g's.
+    AllLogCapture capture;
+    ASSERT_THAT(Restart("another boot"), IsOk());
+    EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+    EXPECT_TRUE(HasRow(g_));
+    EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
+                            "holds one that the cache does not know"),
+              1)
+        << capture.Dump();
+  }
+}
+
+// A LINK gives an unnamed O_TMPFILE file its first name, and the daemon dies
+// after its phase 1. If the link never happened, the row goes at the next
+// start, as before the LINK; if it did, the row stays.
+TEST_F(GoneRowsTest, ACutLinkOfAnUnnamedFileLeavesNoRowOfAGoneOne) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("unlisted"), 0755), IsOk());
+  Start();
+  ASSERT_THAT(Id("unlisted"), IsOk());  // Known, so that the root is.
+  Created unnamed = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(unnamed.reply.error, 0);
+  Created linked = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(linked.reply.error, 0);
+  for (InodeId id : {unnamed.id, linked.id}) {
+    ASSERT_OK_AND_ASSIGN(Mutation phase1, BeginLink(ctx_, id, kRootInode,
+                                                    absl::StrCat("n", id)));
+    phase1.End();  // In memory only: the database keeps phase 1 alone.
+  }
+  ASSERT_THAT(LinkAt(ctx_, linked.id, kRootInode, absl::StrCat("n", linked.id)),
+              IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  // The dead daemon's descriptors are this process's: the handles still open.
+  OpenByHandleFailures() = {ESTALE, ESTALE};
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_FALSE(HasRow(unnamed.id));
+  EXPECT_TRUE(HasRow(linked.id));
+}
+
+// A LINK of a file whose row's delete was refused (its last release, of an
+// O_TMPFILE file that something else keeps open): it has a name now, and the
+// next removal must not delete the row.
+TEST_F(GoneRowsTest, ALinkEndsTheRetryOfARefusedDelete) {
+  WriteFile(Path("other"));
+  Start();
+  Created unnamed = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(unnamed.reply.error, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor kept,
+                       OpenNode(ctx_, unnamed.id, O_RDONLY | O_CLOEXEC));
+  {
+    RefusedDeletes refused(db_);
+    EXPECT_EQ(Release(unnamed.id, unnamed.fh).error, 0);
+  }
+  ASSERT_TRUE(HasRow(unnamed.id));
+  ASSERT_EQ(LinkEntry(unnamed.id, kRootInode, "named").first.error, 0);
+  EXPECT_EQ(Unlink(kRootInode, "other").error, 0);
+  EXPECT_TRUE(HasRow(unnamed.id));
+}
+
+// With no row that says ESTALE the start asks nothing more, and says nothing.
+TEST_F(GoneRowsTest, AStartWithNoStaleRowAsksNothing) {
+  SetUpTree();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  InodeId dirty[] = {f_};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  AllLogCapture capture;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo, "answer ESTALE"), 0)
+      << capture.Dump();
+}
+
+// Rule 3. With every directory listed, a row no name holds goes at a start
+// that recovers, whatever its count and its dirty row say ...
+TEST_F(GoneRowsTest, ANamelessRowGoesOnceTheTreeIsKnown) {
+  SetUpTree();
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(SetNegative(ctx_, d_, "f"), IsOk());
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE inodes SET nlink = 2 WHERE id = ", f_)),
+      IsOk());
+  // ... not while a directory that has a name is not listed,
+  ASSERT_THAT(MarkDirComplete(ctx_, e_, false), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_TRUE(HasRow(f_));
+  ASSERT_THAT(MarkDirComplete(ctx_, e_, true), IsOk());
+  // or a name in one is unknown,
+  std::vector<std::string> names = {"u"};
+  ASSERT_THAT(MarkUnknown(ctx_, e_, names), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_TRUE(HasRow(f_));
+  ASSERT_THAT(SetNegative(ctx_, e_, "u"), IsOk());
+  // nor while a dead mount's program may hold it,
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("INSERT INTO held_inodes (inode, copied) VALUES (",
+                            f_, ", 0)")),
+      IsOk());
+  ASSERT_THAT(Restart(
+                  "boot", [](Context &) {}, /*dead_connection_lives=*/true),
+              IsOk());
+  EXPECT_TRUE(HasRow(f_));
+  ASSERT_THAT(db_.Exec("DELETE FROM held_inodes"), IsOk());
+  // nor at a start after an orderly stop, which recovers nothing.
+  ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_TRUE(HasRow(f_));
+
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  AllLogCapture capture;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(f_));
+  for (InodeId id : {d_, e_, g_}) EXPECT_TRUE(HasRow(id)) << id;
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
+                          "reading every row of the cache for them"),
+            1)
+      << capture.Dump();
+}
+
+// A start after an orderly stop looks for no such row, although it carries
+// dirty rows: it recovers none, and reads nothing for it.
+TEST_F(GoneRowsTest, AStartThatCarriesDirtyRowsLooksForNoGoneRow) {
+  SetUpTree();
+  ASSERT_THAT(Restart("boot"), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(SetNegative(ctx_, d_, "f"), IsOk());
+  InodeId dirty[] = {g_};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
+  CostCounter counter;  // Restart took counter_ off.
+  observers_->Add(&counter);
+  AllLogCapture capture;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&counter);
+  // The statement steps of such a start before row F3078: a step more may read
+  // the cache's disk, which may sleep.
+  constexpr int64_t kSteps = 30;
+  EXPECT_EQ(counter.counts().steps, kSteps);
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
+                          "1 dirty entries carried as they are"),
+            1)
+      << capture.Dump();
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
+                          "looking for rows that no name holds"),
+            0)
+      << capture.Dump();
+  EXPECT_TRUE(HasRow(f_));
+}
+
+// A directory of dcfs.mountpoints is never listed. A file that no name holds
+// may have its other link there, and stays; a directory cannot be there, and
+// goes.
+TEST_F(GoneRowsTest, AFileMayHaveALinkBelowAMountpoint) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ctx_.mountpoints.names.insert("mp");
+  SetUpTree();
+  LinkOnBacking("d/f", "mp/f");
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, d_), IsOk());
+  ASSERT_THAT(List(d_, /*plus=*/true), IsOk());
+  ASSERT_THAT(LinksRecorded(f_), IsOkAndHolds(2));
+  ASSERT_EQ(Unlink(d_, "f").error, 0);
+  ASSERT_TRUE(HasRow(f_));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/e/g"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/e"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(SetNegative(ctx_, d_, "e"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_TRUE(HasRow(f_));
+  EXPECT_FALSE(HasRow(e_));
+}
+
+// A gone directory's row takes those of what was in it along.
+TEST_F(GoneRowsTest, ANamelessDirectoryGoesWithWhatItHeld) {
+  SetUpTree();
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/e/g"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/e"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(SetNegative(ctx_, d_, "e"), IsOk());
+  // An unknown name in it is no name that could hold anything.
+  std::vector<std::string> names = {"g"};
+  ASSERT_THAT(MarkUnknown(ctx_, e_, names), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(e_));
+  EXPECT_FALSE(HasRow(g_));
+  EXPECT_TRUE(HasRow(f_));
+}
+
+// A database that refuses the start's deletes keeps the rows, and the start
+// goes on.
+TEST_F(GoneRowsTest, AStartWhoseDeletesAreRefusedGoesOn) {
+  SetUpTree();
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  {
+    RefusedDeletes refused(db_);
+    AllLogCapture capture;
+    ASSERT_THAT(Restart("boot"), IsOk());
+    EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
+                            "could not forget the rows of objects that are "
+                            "gone"),
+              1)
+        << capture.Dump();
+  }
+  EXPECT_TRUE(HasRow(f_));
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_FALSE(HasRow(f_));
 }
 
 // The same ESTALE for the object itself is confirmed the same way: its name
@@ -8083,37 +8850,6 @@ TEST_F(AtimeTest, TheStartEndsTheHoldsAStopLeft) {
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
-
-// Collects every log line, VLOG lines included, with its severity while it
-// lives (the lines a daemon would write to stderr at --stderrthreshold=0
-// --v=N).
-class AllLogCapture : public absl::LogSink {
- public:
-  AllLogCapture() { absl::AddLogSink(this); }
-  AllLogCapture(const AllLogCapture &) = delete;
-  AllLogCapture &operator=(const AllLogCapture &) = delete;
-  AllLogCapture(AllLogCapture &&) = delete;
-  AllLogCapture &operator=(AllLogCapture &&) = delete;
-  ~AllLogCapture() override { absl::RemoveLogSink(this); }
-  void Send(const absl::LogEntry &entry) override {
-    lines.emplace_back(entry.log_severity(), std::string(entry.text_message()));
-  }
-  // How many lines at `min` or above contain `text` (all if empty).
-  int Count(absl::LogSeverity min, std::string_view text = "") const {
-    return static_cast<int>(absl::c_count_if(lines, [&](const auto &line) {
-      return line.first >= min && absl::StrContains(line.second, text);
-    }));
-  }
-  std::string Dump() const {
-    std::string out;
-    for (const auto &line : lines) {
-      absl::StrAppend(&out, absl::LogSeverityName(line.first), " ", line.second,
-                      "\n");
-    }
-    return out;
-  }
-  std::vector<std::pair<absl::LogSeverity, std::string>> lines;
-};
 
 // A listing that is never recorded for the mutations that overlap it fails
 // as a listing that keeps being invalidated does, naming the directory.
@@ -11866,8 +12602,9 @@ class LifetimeSteps : public ProtocolEvents {
   std::vector<std::pair<LifetimeStep, uint64_t>> steps;
 };
 
-// Recovery says what it probed: the INFO summary counts the rows probed, the
-// ones gone and the ones that could not be probed.
+// Recovery says what it probed: the INFO summary counts the rows probed (the
+// root's, f's and kept's), the ones gone and the ones that could not be
+// probed.
 TEST_F(DirCacheFSTest, RecoveryLogsItsProbeSummary) {
   WriteFile(Path("f"));
   WriteFile(Path("kept"));
@@ -11875,13 +12612,15 @@ TEST_F(DirCacheFSTest, RecoveryLogsItsProbeSummary) {
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(InodeId kept, Id("kept"));
+  ASSERT_OK_AND_ASSIGN(Mutation phase1, BeginRemove(ctx_, kRootInode, "f", f));
+  phase1.End();  // In memory only: the database keeps phase 1 alone.
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
-  const InodeId dirty[] = {f, kept};
+  const InodeId dirty[] = {kept};
   ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
   AllLogCapture capture;
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
-                          "recovery: probed 2 recovered rows, 1 gone, 0 "
+                          "recovery: probed 3 recovered rows, 1 gone, 0 "
                           "could not be probed"),
             1)
       << capture.Dump();
@@ -11897,8 +12636,8 @@ TEST_F(DirCacheFSTest, RecoveryCountsARowWhoseObjectIsGone) {
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  const InodeId dirty[] = {f};
-  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_OK_AND_ASSIGN(Mutation phase1, BeginRemove(ctx_, kRootInode, "f", f));
+  phase1.End();  // In memory only: the database keeps phase 1 alone.
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   LifetimeSteps steps;
   observers_->Add(&steps);
@@ -11906,7 +12645,7 @@ TEST_F(DirCacheFSTest, RecoveryCountsARowWhoseObjectIsGone) {
   ASSERT_THAT(Restart("boot"), IsOk());
   observers_->Remove(&steps);
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
-                          "recovery: probed 1 recovered rows, 1 gone, 0 "
+                          "recovery: probed 2 recovered rows, 1 gone, 0 "
                           "could not be probed"),
             1)
       << capture.Dump();
@@ -11943,22 +12682,19 @@ TEST_F(DirCacheFSTest, RecoveryDoesNotProbeARowTheSweepTook) {
               Not(Contains(::testing::Pair(LifetimeStep::kProbed, 1u))));
 }
 
-// A row that cannot be probed (here its deletion fails) is an ERROR of its
-// own and counts in the summary.
+// A row that cannot be probed (here its handle cannot be opened) is an ERROR
+// of its own and counts in the summary.
 TEST_F(DirCacheFSTest, RecoveryCountsTheRowsItCouldNotProbe) {
   WriteFile(Path("f"));
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   const InodeId dirty[] = {f};
   ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
-                       "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
-              IsOk());
+  OpenByHandleFailures() = {EIO};
   AllLogCapture capture;
   ASSERT_THAT(Restart("boot"), IsOk());
-  ASSERT_THAT(db_.Exec("DROP TRIGGER no_delete"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
   EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
                           "could not probe recovered inode"),
             1)
@@ -16011,9 +16747,9 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWithAnotherLinkKeepsItsRowOnEstale) {
 }
 
 // ... and when the row's link count was already unknown before the unlink
-// (a link whose phase 3 never ran: its phase 1 alone, here a mutation of
-// the row begun and ended with nothing recorded), the count it still holds
-// (1) is no evidence either: the row stays (review F2 of row F1513).
+// (a link whose phase 3 never ran: its phase 1 alone), the row stays (review
+// F2 of row F1513): that phase 1 counted the link
+// (formal/known_bugs/gone_rows_link_not_counted).
 TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
   WriteFile(Path("f"));
   Start();
@@ -16022,7 +16758,7 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
       BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
       IsOk());
   {
-    ASSERT_OK_AND_ASSIGN(Mutation link, BeginAttrChange(ctx_, f));
+    ASSERT_OK_AND_ASSIGN(Mutation link, BeginLink(ctx_, f, kRootInode, "g"));
     link.End();
   }
   OpenByHandleFailures().push_back(ESTALE);
@@ -16030,6 +16766,7 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
   ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
   EXPECT_FALSE(row.valid);
+  EXPECT_EQ(row.st.st_nlink, 1u) << "g's";
 }
 
 // The same where a removal holds nothing (BackingFilesystem::
@@ -16203,8 +16940,11 @@ TEST_F(DirCacheFSTest, AListedRowIsBornDirtyOnlyUnderAMarkedDirectory) {
 // (//dcfs:dir_cache_fs_crash_during_recovery_test, whose traces trace
 // validation checks; trace_tests/recover_crash.log keeps the root's), the
 // first start dies in RecoverDirty and the second's probe of the file's row
-// fails: the row stays dirty, unprobed, and the third start probes it.
+// fails: the row stays dirty, unprobed, and the third start probes it. (With
+// d, never listed, the second does not know the whole tree, which would tell
+// it that f is gone.)
 TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("f"));
   WriteFile(Path("g"));
   Start();

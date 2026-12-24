@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
@@ -1561,6 +1562,7 @@ class StartFaultTest : public BackingFaultTest {
                          LookupOrPopulate(ctx, kRootInode, "lost"));
     ASSERT_THAT(LookupOrPopulate(ctx, dir.id, "inner"), IsOk());
     dir_ = dir.id;
+    lost_ = lost.id;
     ASSERT_OK_AND_ASSIGN(LookupResult clean,
                          LookupOrPopulate(ctx, kRootInode, "clean"));
     ASSERT_OK_AND_ASSIGN(LookupResult changed,
@@ -1650,6 +1652,15 @@ class StartFaultTest : public BackingFaultTest {
     EXPECT_THAT(CacheDisagreements(ctx), IsOkAndHolds(testing::IsEmpty()));
   }
 
+  // The number that `sql`, an aggregate, reads.
+  static absl::StatusOr<int64_t> ReadNumber(sqlite3::Connection &db,
+                                            std::string_view sql) {
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(sql));
+    absl::Cleanup reset = [stmt] { stmt->Reset().IgnoreError(); };
+    RETURN_IF_ERROR(stmt->Step().status());
+    return stmt->Column<int64_t>(0);
+  }
+
   static absl::StatusOr<sqlite3::Connection> Open() {
     return sqlite3::ConnectionFactory{.path = std::string(kDb)}.Open();
   }
@@ -1680,6 +1691,7 @@ class StartFaultTest : public BackingFaultTest {
   // Starts that succeeded though one of their SQLite calls failed.
   int started_over_a_fault_ = 0;
   InodeId dir_ = 0;
+  InodeId lost_ = 0;
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
 };
 
@@ -1702,6 +1714,101 @@ TEST_F(StartFaultTest, ARecoveringStartThatCannotReadItsCacheServesNoLie) {
         ExpectTheNextStartServesTheTruth(db, kNextBoot);
       });
   EXPECT_GT(started_over_a_fault_, 0) << "the re-read is best effort";
+}
+
+// Fails no SQLite call of a start before its decision about the rows that say
+// ESTALE, which the start says it begins: the calls before it are
+// ARecoveringStartThatCannotReadItsCacheServesNoLie's.
+class DecisionBegins final : public absl::LogSink {
+ public:
+  DecisionBegins() {
+    GetFaultState().sqlite_counting = false;
+    absl::AddLogSink(this);
+  }
+  DecisionBegins(const DecisionBegins &) = delete;
+  DecisionBegins &operator=(const DecisionBegins &) = delete;
+  DecisionBegins(DecisionBegins &&) = delete;
+  DecisionBegins &operator=(DecisionBegins &&) = delete;
+  ~DecisionBegins() override { absl::RemoveLogSink(this); }
+  void Send(const absl::LogEntry &entry) override {
+    if (absl::StrContains(entry.text_message(), "recovered rows answer")) {
+      GetFaultState().sqlite_seen.clear();
+      GetFaultState().sqlite_counting = true;
+    }
+  }
+};
+
+// A start that finds rows of objects that are gone (row F3078): the removal of
+// "lost" cut by the crash, and a file's row that no name holds. With the
+// listing of "clean" forgotten it asks the names in it; with every directory
+// listed it knows the whole tree; with "clean" a mountpoint, the whole tree but
+// that. Whatever call fails from there on, no live object's row goes, and the
+// next start forgets lost's.
+TEST_F(StartFaultTest, AStartThatCannotReadItsCacheForgetsNoLiveRow) {
+  constexpr std::string_view kNameless =
+      "SELECT COUNT(*) FROM inodes WHERE backing_ino = 1000000";
+  constexpr std::string_view kRows = "SELECT COUNT(*) FROM inodes WHERE id <= ";
+  LoseTheChanges();
+  std::string listed = cache_;
+  enum class Clean { kForgotten, kListed, kMountpoint };
+  for (Clean clean : {Clean::kForgotten, Clean::kListed, Clean::kMountpoint}) {
+    SCOPED_TRACE(static_cast<int>(clean));
+    InodeId last = 0;
+    {
+      RemoveDb();
+      ASSERT_THAT(WriteStringToFile(kDb, listed), IsOk());
+      ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open());
+      MountFds mounts;
+      Context ctx{.db = db, .mounts = mounts, .rng = bitgen_};
+      ASSERT_OK_AND_ASSIGN(last, ReadNumber(db, "SELECT MAX(id) FROM inodes"));
+      ASSERT_OK_AND_ASSIGN(Mutation phase1,
+                           BeginRemove(ctx, kRootInode, "lost", lost_));
+      phase1.End();
+      ASSERT_THAT(db.Exec("UPDATE directories SET children_complete = 1"),
+                  IsOk());
+      if (clean != Clean::kListed) {
+        ASSERT_THAT(
+            db.Exec("UPDATE directories SET children_complete = 0, epoch = 1 "
+                    "WHERE inode = (SELECT inode FROM dentries "
+                    "WHERE name = CAST('clean' AS BLOB))"),
+            IsOk());
+      }
+      ASSERT_THAT(db.Exec("INSERT INTO inodes (backing_ino, backing_gen, "
+                          "fuse_gen, mode, nlink) "
+                          "VALUES (1000000, 1, 1, 33188, 2)"),
+                  IsOk());
+      ASSERT_THAT(db.Checkpoint(), IsOk());
+      ASSERT_THAT(db.Close(), IsOk());
+      ASSERT_OK_AND_ASSIGN(cache_, ReadFileToString(kDb));
+    }
+    std::vector<int64_t> nameless_left;
+    std::string live_rows = absl::StrCat(kRows, last, " AND id != ", lost_);
+    ForEachSqliteCall(
+        /*clean=*/false,
+        [&](Context &ctx) {
+          if (clean == Clean::kMountpoint) {
+            ctx.mountpoints.names.insert("clean");
+          }
+          DecisionBegins decision_begins;
+          return StartOn(ctx, kNextBoot);
+        },
+        [&](sqlite3::Connection &db, const absl::Status &) {
+          // Every row the run before had but lost's.
+          EXPECT_THAT(ReadNumber(db, live_rows), IsOkAndHolds(last - 1));
+          ExpectTheNextStartServesTheTruth(db, kNextBoot);
+          EXPECT_THAT(ReadNumber(db, live_rows), IsOkAndHolds(last - 1));
+          EXPECT_THAT(ReadNumber(db, absl::StrCat("SELECT COUNT(*) FROM inodes "
+                                                  "WHERE id = ",
+                                                  lost_)),
+                      IsOkAndHolds(0));
+          // (A start that could not list a directory again leaves the tree not
+          // known whole, for the next too.)
+          ASSERT_OK_AND_ASSIGN(int64_t nameless, ReadNumber(db, kNameless));
+          nameless_left.push_back(nameless);
+        });
+    // The last run, of which no call failed, and only with the tree whole.
+    EXPECT_EQ(nameless_left.back(), clean == Clean::kListed ? 0 : 1);
+  }
 }
 
 // A start that trusts: it succeeds with every row it carries, or fails and
