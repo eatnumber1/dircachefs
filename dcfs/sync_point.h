@@ -93,9 +93,7 @@ class SyncPoint {
   // goes on to the next part.
   absl::StatusOr<Looked> Look(Context &ctx, int most);
   // What a part's walk does with a row: kPassedOne or kSynced.
-  using LookAtRow =
-      absl::StatusOr<Looked> (SyncPoint::*absl_nonnull)(Context &,
-                                                        const DirtyRow &);
+  using LookAtRow = absl::FunctionRef<absl::StatusOr<Looked>(const DirtyRow &)>;
   // Looks at the rows of `kind` in the next stretch, of `most` rows, up to one
   // it syncs; kNothingLeft at the table's end.
   absl::StatusOr<Looked> Walk(Context &ctx, int most, DirtyKind kind,
@@ -113,6 +111,9 @@ class SyncPoint {
   absl::StatusOr<Looked> SyncWritten(Context &ctx, const DirtyRow &row);
   // Begins the part `next`: kNothingLeft if it is the end.
   Looked GoTo(Part next);
+  // kStart: the scheme's first walk. kCommit.
+  Part Begin(Context &ctx);
+  absl::StatusOr<Looked> Commit(Context &ctx);
   // `row` is done with, and the walk goes past it.
   Looked Pass(const DirtyRow &row);
 

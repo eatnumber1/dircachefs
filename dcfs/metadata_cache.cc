@@ -2269,12 +2269,9 @@ namespace {
 absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql,
                                       const auto &...args) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql, args...));
-  int64_t value = 0;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
-                    value = row.Column<int64_t>(0);
-                    return absl::OkStatus();
-                  }).status());
-  return value;
+  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
+  RETURN_IF_ERROR(stmt->Step().status());
+  return stmt->Column<int64_t>(0);
 }
 
 }  // namespace

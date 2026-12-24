@@ -3586,6 +3586,39 @@ absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
   return status;
 }
 
+absl::Status DirCacheFS::CheckFlagsAllowWriting(InodeId id,
+                                                const FileDescriptor &fd,
+                                                int open_flags) {
+  BackingCall("IoctlFd");
+  absl::StatusOr<std::string> got =
+      IoctlFd(fd, FS_IOC_GETFLAGS, "", sizeof(int));
+  if (!got.ok()) {
+    // (A filesystem without these flags answers ENOTTY or EOPNOTSUPP:
+    // nothing can refuse the open there.)
+    int err = StatusToErrno(got.status());
+    if (err == ENOTTY || err == EOPNOTSUPP || err == EINVAL) {
+      return absl::OkStatus();
+    }
+    return got.status();
+  }
+  int flags = InodeFlagsIn(*got);
+  bool immutable = (flags & FS_IMMUTABLE_FL) != 0;
+  bool append_only = (flags & FS_APPEND_FL) != 0;
+  bool appends = (open_flags & O_APPEND) != 0;
+  if (!immutable && (!append_only || appends)) return absl::OkStatus();
+  return ErrnoToStatus(
+      EPERM,
+      absl::StrCat("Writable open of inode ", id, ": the backing file is ",
+                   immutable ? "immutable" : "append-only"));
+}
+
+void DirCacheFS::CountWriter(BackingFile &file) {
+  if (file.writable_refs++ > 0) return;
+  BackingCall("StatFd");
+  absl::StatusOr<struct statx> now = StatFd(file.fd);
+  file.before_writes = now.ok() ? std::optional(*now) : std::nullopt;
+}
+
 absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
                                    const OpenRequest &request) {
   int open_flags = static_cast<int>(request.flags);
@@ -3665,32 +3698,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // succeeded and wrote.)
   BackingFile &shared_file = backing_it->second;
   if (writable && shared && shared_file.writable) {
-    // A read-write fd outstanding: the backing filesystem allowed writing
-    // when it was opened, and while it is open the filesystem cannot be
-    // remounted read-only (a writer blocks that), so only an immutable or
-    // append-only flag set since can refuse this open. One FS_IOC_GETFLAGS
-    // on the shared fd reads them from the inode in memory (no disk I/O,
-    // one syscall, no open file the backing filesystem would notice), and
-    // this refuses as may_open() would: EPERM.
-    BackingCall("IoctlFd");
-    absl::StatusOr<std::string> got =
-        IoctlFd(shared_file.fd, FS_IOC_GETFLAGS, "", sizeof(int));
-    if (got.ok()) {
-      int flags = InodeFlagsIn(*got);
-      if ((flags & FS_IMMUTABLE_FL) ||
-          ((flags & FS_APPEND_FL) && !(open_flags & O_APPEND))) {
-        return ErrnoToStatus(
-            EPERM,
-            absl::StrCat(
-                "Writable open of inode ", id, ": the backing file is ",
-                (flags & FS_IMMUTABLE_FL) ? "immutable" : "append-only"));
-      }
-    } else if (int err = StatusToErrno(got.status());
-               err != ENOTTY && err != EOPNOTSUPP && err != EINVAL) {
-      // (A filesystem without these flags answers ENOTTY or EOPNOTSUPP:
-      // nothing can refuse the open there.)
-      return got.status();
-    }
+    RETURN_IF_ERROR(CheckFlagsAllowWriting(id, shared_file.fd, open_flags));
   } else if (writable && !shared_file.writable) {
     if (absl::Status allowed = ReopenToWrite(shared_file, open_flags);
         !allowed.ok()) {
@@ -3704,12 +3712,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   }
   backing_it->second.refs++;
   if (writable) {
-    if (backing_it->second.writable_refs++ == 0) {
-      BackingCall("StatFd");
-      absl::StatusOr<struct statx> now = StatFd(backing_it->second.fd);
-      backing_it->second.before_writes =
-          now.ok() ? std::optional(*now) : std::nullopt;
-    }
+    CountWriter(backing_it->second);
     // Phase 1 for every write the kernel will make through the passthrough
     // fd, before the open is replied to: a crash while it is open leaves
     // "unknown", never the pre-write size/mtime marked current.
@@ -4004,6 +4007,16 @@ bool SameContent(absl::optional_ref<const struct statx> was,
 
 }  // namespace
 
+struct statx DirCacheFS::AttrsAtLastWriterEnd(InodeId id,
+                                              const FileDescriptor &fd) {
+  if (removed_.Contains(id)) return {};
+  absl::StatusOr<struct statx> read = ReadAttrsFromFd(ctx_, id, fd);
+  if (read.ok()) return *read;
+  LOG(WARNING) << "Release: could not read the attributes of inode " << id
+               << " from its open fd: " << read.status();
+  return {};
+}
+
 absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
                                  const ReleaseRequest &request) {
   // The kernel ignores RELEASE errors, so nothing below may skip any of
@@ -4049,16 +4062,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
     // For the row lifetime below, at the last release: a read of the
     // still-open shared fd (the last writer's release records no attributes:
     // its written hold keeps them unknown until the kernel's last FORGET).
-    if (last && !removed_.Contains(id)) {
-      if (absl::StatusOr<struct statx> read =
-              ReadAttrsFromFd(ctx_, id, backing_file.fd);
-          read.ok()) {
-        released = *read;
-      } else {
-        LOG(WARNING) << "Release: could not read the attributes of inode " << id
-                     << " from its open fd: " << read.status();
-      }
-    }
+    if (last) released = AttrsAtLastWriterEnd(id, backing_file.fd);
     // Its xattrs, while the file still counts as open for writing: only then
     // may a capability it has not got be recorded (MayRecordCapability). Not
     // of a file whose row is gone, or goes with this release (no link left).
@@ -5492,12 +5496,11 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   // The descriptor is the file's shared backing file (it is O_RDWR, and a
   // brand new inode cannot have another): registered once, as Create's.
   int backing_id = RegisterBackingFile(fd);
-  backing_files_.emplace(child.id,
-                         BackingFile{.fd = std::move(fd),
-                                     .backing_id = backing_id,
-                                     .writable = true,
-                                     .writable_refs = 1,
-                                     .refs = 1});
+  backing_files_.emplace(child.id, BackingFile{.fd = std::move(fd),
+                                               .backing_id = backing_id,
+                                               .writable = true,
+                                               .writable_refs = 1,
+                                               .refs = 1});
   open_files_held_.insert(child.id);
   tmpfiles_.insert(child.id);
   auto undo = [&] {

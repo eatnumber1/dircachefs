@@ -629,6 +629,25 @@ void DiscardIfPoisoned(sqlite3::Connection &db, std::string_view cache_db) {
                 "cache. Check the cache's disk";
 }
 
+// Has `loop` serve the sync timer, `timer`, which outlives its run, for `fs`
+// (docs/rules/style/no-timers.md): without one the points come at requests
+// alone, and one may wake a sleeping disk.
+void AddSyncTimer(DirCacheFS &fs, SessionLoop &loop,
+                  const absl::StatusOr<FileDescriptor> &timer) {
+  LOG_IF(WARNING, !timer.ok()) << "no sync timer: " << timer.status();
+  if (timer.ok()) {
+    fs.UseSyncTimer([&fd = *timer](absl::Duration after) {
+      absl::Status set = syscalls::timerfd_settime(fd, after);
+      LOG_IF(WARNING, !set.ok()) << "the sync timer: " << set;
+    });
+    loop.AddOnReadable(*timer, [&fs, &loop, &fd = *timer] {
+      syscalls::timerfd_read(fd).IgnoreError();
+      fs.OnSyncTimer();
+      loop.WorkIsLeft();
+    });
+  }
+}
+
 // The daemon: everything after the wrapper has parsed and forked. Returns
 // the exit status of a clean run, or why dcfs did not start or failed.
 absl::StatusOr<int> RunDaemon(const MountRequest &request) {
@@ -852,21 +871,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // looks (CheckDeadConnections).
   loop.AddOnReadable(fs.DeadConnectionEvents(),
                      [&fs] { fs.OnDeadConnectionEvents(); });
-  // The sync timer (docs/rules/style/no-timers.md): without it the points come
-  // at requests alone, and one may wake a sleeping disk.
   absl::StatusOr<FileDescriptor> timer = syscalls::timerfd_create();
-  LOG_IF(WARNING, !timer.ok()) << "no sync timer: " << timer.status();
-  if (timer.ok()) {
-    fs.UseSyncTimer([&fd = *timer](absl::Duration after) {
-      absl::Status set = syscalls::timerfd_settime(fd, after);
-      LOG_IF(WARNING, !set.ok()) << "the sync timer: " << set;
-    });
-    loop.AddOnReadable(*timer, [&fs, &loop, &fd = *timer] {
-      syscalls::timerfd_read(fd).IgnoreError();
-      fs.OnSyncTimer();
-      loop.WorkIsLeft();
-    });
-  }
+  AddSyncTimer(fs, loop, timer);
   // A setting that cannot be read keeps its last value: the sync points
   // then follow the kernel less closely, which costs spin-ups, not
   // correctness (formal/durability.tla holds whatever the values are).

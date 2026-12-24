@@ -646,6 +646,10 @@ class DirCacheFS : private Bookkeeping {
   // the set as it was, for a later release to read again: a reader's last
   // one does so in its own record (FillReleasedAttrs).
   void RecordReleasedXattrs(InodeId id, const FileDescriptor &fd);
+  // What a last writer's release that is the last of all reads of `id` through
+  // `fd`, still open. stx_mask 0: a removed file's, which has no row to tell of
+  // it, or one that could not be read.
+  struct statx AttrsAtLastWriterEnd(InodeId id, const FileDescriptor &fd);
   // The end of `id`'s last open, whose shared descriptor is `fd`: ends the
   // hold, and unless it was a writer's (`writes`) records what is read
   // through `fd` (FillReleasedAttrs; design.md, "Access times"), its xattrs
@@ -1185,6 +1189,19 @@ class DirCacheFS : private Bookkeeping {
   // the inode's write descriptor if there is none yet or the one there
   // appends and this one does not.
   absl::Status ReopenToWrite(BackingFile &shared, int flags);
+
+  // For a writable OPEN of `id` with `open_flags` that joins a shared backing
+  // file whose descriptor `fd` is read-write: EPERM where may_open() would
+  // refuse it. The backing filesystem allowed writing when `fd` was opened, and
+  // cannot be remounted read-only while it is open (a writer blocks that), so
+  // only an immutable or append-only flag set since can refuse. One
+  // FS_IOC_GETFLAGS reads them from the inode in memory: no disk I/O, and no
+  // open file the backing filesystem would notice.
+  absl::Status CheckFlagsAllowWriting(InodeId id, const FileDescriptor &fd,
+                                      int open_flags);
+  // One more open of `file` writes; the first notes what the file was before
+  // (BackingFile::before_writes).
+  void CountWriter(BackingFile &file);
 
   // A CREATE of `id` with `flags`, after RecordNewChild: a new shared
   // backing file for it (MakeBackingFile), or, if `joins`, the one other

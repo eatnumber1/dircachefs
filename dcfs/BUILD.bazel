@@ -2255,6 +2255,7 @@ cc_library(
       ":status",
       ":syscalls",
       "@absl//absl/container:flat_hash_set",
+      "@absl//absl/functional:bind_front",
       "@absl//absl/functional:function_ref",
       "@absl//absl/log",
       "@absl//absl/status",

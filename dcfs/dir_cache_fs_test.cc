@@ -794,12 +794,12 @@ int InjectedFault(const char *call) {
 
 // A wrap fails with the sweep's errno when it says so (step 26.6): sets errno
 // and returns true, and the wrap returns -1.
-bool FailInjected(const char *call) {
-  int injected = InjectedFault(call);
-  if (injected == 0) return false;
-  errno = injected;
+bool FailWith(int error) {
+  if (error == 0) return false;
+  errno = error;
   return true;
 }
+bool FailInjected(const char *call) { return FailWith(InjectedFault(call)); }
 
 }  // namespace
 }  // namespace dcfs
@@ -1213,10 +1213,7 @@ int __wrap_fstatvfs64(int d, struct statvfs64 *b) {
   calls.Fired();
   dcfs::NoTransactionAt("fstatvfs64");
   if (dcfs::FailInjected("fstatvfs64")) return -1;
-  if (dcfs::StatvfsFailure() != 0) {
-    errno = dcfs::StatvfsFailure();
-    return -1;
-  }
+  if (dcfs::FailWith(dcfs::StatvfsFailure())) return -1;
   int ret = __real_fstatvfs64(d, b);
   if (ret == 0 && dcfs::StatvfsReadOnly()) b->f_flag |= ST_RDONLY;
   return ret;
@@ -4118,6 +4115,47 @@ TEST_F(DirCacheFSTest, WritableOpenOfAnImmutableFileIsRefused) {
       EXPECT_EQ(Release(f, h).error, 0);
     }
   }
+}
+
+// A filesystem that has no such flags refuses nothing, whichever way it says
+// so; one that cannot read them fails the open. An append-only file opens for
+// appending alone.
+TEST_F(DirCacheFSTest, WhatTheFlagsOfASharedFileSayOfAWritableOpen) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  int append_only = FS_APPEND_FL;
+  std::string flags;
+  AppendBytes(flags, append_only);
+  struct Case {
+    int err = 0;
+    std::optional<std::string> answer = std::nullopt;
+    int open_flags = O_WRONLY;
+    int expected = 0;
+  };
+  std::vector<Case> cases = {
+      {.err = ENOTTY},
+      {.err = EOPNOTSUPP},
+      {.err = EINVAL},
+      {.err = EIO, .expected = -EIO},
+      {.answer = flags, .expected = -EPERM},
+      {.answer = flags, .open_flags = O_WRONLY | O_APPEND},
+  };
+  for (const Case &c : cases) {
+    SCOPED_TRACE(absl::StrCat("errno ", c.err, " open flags ", c.open_flags));
+    FsIoctl() = {.enabled = true,
+                 .cmd = FS_IOC_GETFLAGS,
+                 .err = c.err,
+                 .answer = c.answer};
+    auto [again, again_fh] = Open(f, c.open_flags);
+    EXPECT_EQ(FsIoctl().calls, 1);
+    FsIoctl() = {};
+    EXPECT_EQ(again.error, c.expected);
+    if (again.error == 0) EXPECT_EQ(Release(f, again_fh).error, 0);
+  }
+  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // The same with the flag set through dcfs (FUSE_IOCTL, as chattr on the
@@ -29997,6 +30035,24 @@ TEST_F(SyncPointTest, AnObjectTheBackingNoLongerHasFailsNothing) {
   EXPECT_THAT(Dirty(), Not(Contains(f)));
 }
 
+// So with a directory whose names a start forgot and whose handle reaches
+// another object now, which is asked for its parent before its fsync.
+TEST_F(SyncPointTest, AReplacedDirectoryFailsNothing) {
+  Start();
+  InodeId d = MadeDir("d");
+  SyncAll();
+  ASSERT_EQ(Chmod(d, 0700).error, 0);
+  ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, d));
+  FakeInodeNumbers()[attr.backing_ino] = attr.backing_ino + 1;
+  Watch();
+  EXPECT_THAT(SyncDirty(ctx_), IsOk());
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  EXPECT_THAT(GetAttr(ctx_, d), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
 // A damaged cache may say that two directories each hold the other: a point
 // ends all the same, and syncs neither.
 TEST_F(SyncPointTest, NamesThatFormALoopEndThePoint) {
@@ -31584,7 +31640,7 @@ TEST_F(Ext4SyncPointTest, AnIdlePointTellsTheOldestRowItLeaves) {
   ASSERT_OK_AND_ASSIGN(OldestDirty left, idle.Left(ctx_));
   EXPECT_EQ(left.mutation, oldest);
   // One made since is younger.
-  mark(kRootInode);
+  MadeDir("since");
   ASSERT_OK_AND_ASSIGN(left, idle.Left(ctx_));
   EXPECT_EQ(left.mutation, oldest);
 }
@@ -31705,6 +31761,12 @@ class PointUnderFaultsTest : public Ext4SyncPointTest {
   void Change(int round, Changed &changed);
   // A due point with the fault armed.
   void PointWithFault();
+  // What the calls that a point has made leave durable: all that may go.
+  static std::vector<InodeId> DurableByFsyncs(
+      const Changed &changed, const std::vector<InodeId> &synced);
+  static std::vector<InodeId> DurableByCommit(
+      const Changed &changed, const std::vector<InodeId> &synced,
+      const std::vector<std::string> &calls);
   void ExpectOnlyDurableRowsGone(SyncScheme scheme, const Changed &changed);
   void ExpectTheProgramIsTold(const Changed &changed);
   void ExpectTheNextPointDoesTheRest(int round, const Changed &changed);
@@ -31733,10 +31795,11 @@ void PointUnderFaultsTest::Change(int round, Changed &changed) {
   auto [reply, made] = Mkdir(changed.dir, absl::StrCat("made", round));
   ASSERT_EQ(reply.error, 0);
   changed.made = made;
-  ASSERT_EQ(Chmod(changed.moded, round % 2 == 0 ? 0600 : 0640).error, 0);
+  ASSERT_EQ(Chmod(changed.moded, 0600).error, 0);
   OpenAndRelease(changed.written, O_WRONLY);
   ASSERT_THAT(MarkAtimeDirty(ctx_, changed.read), IsOk());
-  changed.gone = (InodeId{1} << 30) + round;
+  constexpr InodeId kPastEveryInode = InodeId{1} << 30;
+  changed.gone = kPastEveryInode + round;
   ASSERT_THAT(MarkDirty(ctx_, std::vector<InodeId>{changed.gone}), IsOk());
   std::string bad = absl::StrCat("not_kept", round);
   Created created = Create(changed.dir, bad, O_WRONLY);
@@ -31749,20 +31812,21 @@ void PointUnderFaultsTest::Change(int round, Changed &changed) {
 
 void PointUnderFaultsTest::PointWithFault() {
   ::sqlite3 *db = db_.Get();
-  ASSERT_EQ(sqlite3_trace_v2(
-                db, SQLITE_TRACE_STMT,
-                [](unsigned /*event*/, void *fault, void * /*statement*/,
-                   void * /*sql*/) {
-                  if (static_cast<Fault *>(fault)->Now(Fails::kStatement)) {
-                    sqlite3_interrupt(HarnessDb());
-                  }
-                  return 0;
-                },
-                &fault_),
-            SQLITE_OK);
+  ASSERT_EQ(
+      sqlite3_trace_v2(
+          db, SQLITE_TRACE_STMT,
+          [](unsigned /*event*/, void *absl_nonnull fault,
+             void *absl_nullable /*statement*/, void *absl_nullable /*sql*/) {
+            if (static_cast<Fault *>(fault)->Now(Fails::kStatement)) {
+              sqlite3_interrupt(HarnessDb());
+            }
+            return 0;
+          },
+          &fault_),
+      SQLITE_OK);
   sqlite3_commit_hook(
       db,
-      [](void *fault) {
+      [](void *absl_nonnull fault) {
         return static_cast<Fault *>(fault)->Now(Fails::kCommit) ? 1 : 0;
       },
       &fault_);
@@ -31771,45 +31835,55 @@ void PointUnderFaultsTest::PointWithFault() {
   ASSERT_EQ(sqlite3_trace_v2(db, 0, nullptr, nullptr), SQLITE_OK);
 }
 
+std::vector<InodeId> PointUnderFaultsTest::DurableByFsyncs(
+    const Changed &changed, const std::vector<InodeId> &synced) {
+  std::vector<InodeId> durable;
+  if (absl::c_linear_search(synced, changed.read)) {
+    durable.push_back(changed.read);
+  }
+  // A directory's fsync covers what was made in it; the files it holds have
+  // theirs after it.
+  auto after = absl::c_find(synced, changed.dir);
+  if (after == synced.end()) return durable;
+  durable.insert(durable.end(), after, synced.end());
+  durable.push_back(changed.made);
+  return durable;
+}
+
+std::vector<InodeId> PointUnderFaultsTest::DurableByCommit(
+    const Changed &changed, const std::vector<InodeId> &synced,
+    const std::vector<std::string> &calls) {
+  // The commit, and the last question after the files' own fsyncs.
+  if (absl::c_count(calls, "BTRFS_IOC_START_SYNC") != 2 ||
+      calls.back() != "BTRFS_IOC_START_SYNC") {
+    return {};
+  }
+  std::vector<InodeId> durable = {changed.dir, changed.made, changed.moded,
+                                  changed.read};
+  durable.insert(durable.end(), synced.begin(), synced.end());
+  return durable;
+}
+
 void PointUnderFaultsTest::ExpectOnlyDurableRowsGone(SyncScheme scheme,
                                                      const Changed &changed) {
   std::vector<InodeId> synced = TakeSynced();
   std::vector<std::string> calls = TakeCalls();
-  auto was_synced = [&synced](InodeId id) {
-    return absl::c_linear_search(synced, id);
-  };
-  // (What stood for nothing may go at any time.)
-  std::vector<InodeId> durable = {changed.gone};
+  std::vector<InodeId> durable;
   if (scheme == SyncScheme::kEachObject) {
-    for (InodeId id : {changed.dir, changed.read}) {
-      if (was_synced(id)) durable.push_back(id);
-    }
-    if (was_synced(changed.dir)) durable.push_back(changed.made);
-    // A file after the directory that holds it.
-    for (InodeId id : {changed.moded, changed.written}) {
-      if (std::find(absl::c_find(synced, changed.dir), synced.end(), id) !=
-          synced.end()) {
-        durable.push_back(id);
-      }
-    }
+    durable = DurableByFsyncs(changed, synced);
   } else if (scheme == SyncScheme::kOneCommit) {
-    // The commit, and the last question after the files' own fsyncs.
-    if (absl::c_count(calls, "BTRFS_IOC_START_SYNC") == 2 &&
-        calls.back() == "BTRFS_IOC_START_SYNC") {
-      durable.insert(durable.end(), {changed.dir, changed.made, changed.moded,
-                                     changed.read});
-      if (was_synced(changed.written)) durable.push_back(changed.written);
-    }
+    durable = DurableByCommit(changed, synced, calls);
   }
-  // (ext4's commit is proved by no change yet.)
+  // (ext4's commit is proved by no change yet. The file whose fsync failed was
+  // synced in vain.)
+  std::erase(durable, changed.not_kept);
   std::vector<InodeId> left = Dirty();
   for (InodeId id : {changed.dir, changed.made, changed.moded, changed.written,
                      changed.read, changed.not_kept}) {
     EXPECT_TRUE(absl::c_linear_search(left, id) ||
                 absl::c_linear_search(durable, id))
-        << "the row of " << id << " went; synced "
-        << absl::StrJoin(synced, " ") << "; calls "
-        << absl::StrJoin(calls, " ");
+        << "the row of " << id << " went; synced " << absl::StrJoin(synced, " ")
+        << "; calls " << absl::StrJoin(calls, " ");
   }
 }
 

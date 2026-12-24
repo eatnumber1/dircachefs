@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/bind_front.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -76,57 +77,69 @@ SyncPoint::Looked SyncPoint::Pass(const DirtyRow &row) {
   return Looked::kPassedOne;
 }
 
+SyncPoint::Part SyncPoint::Begin(Context &ctx) {
+  began_ = BeginObjectSync(ctx);
+  walked_from_ = began_;
+  changes_ = ctx.dirty.changes;
+  times_held_back_ = LookForHeldTimes(ctx);
+  SyncScheme scheme = ctx.filesystem.sync_scheme;
+  return scheme == SyncScheme::kOneCommit ||
+                 scheme == SyncScheme::kOneCommitProvedLater
+             ? Part::kWriteOut
+             : Part::kChangedDirectories;
+}
+
+absl::StatusOr<SyncPoint::Looked> SyncPoint::Commit(Context &ctx) {
+  // Everything there is now is in this commit, or an earlier one.
+  began_ = BeginObjectSync(ctx);
+  RETURN_IF_ERROR(CommitAll(ctx));
+  committed_at_ = BeginFill(ctx);
+  // Whatever it waited for, this commit covers too.
+  unproved_ = nullptr;
+  GoTo(ctx.filesystem.sync_scheme == SyncScheme::kOneCommit
+           ? Part::kWrittenFiles
+           : Part::kProof);
+  return Looked::kSynced;
+}
+
 absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
   absl::StatusOr<Looked> found = Looked::kNothingLeft;
   Part next = Part::kEnd;
+  auto look_at_directory =
+      absl::bind_front(&SyncPoint::LookAtDirectory, this, std::ref(ctx));
   switch (part_) {
-    case Part::kStart: {
-      began_ = BeginObjectSync(ctx);
-      walked_from_ = began_;
-      changes_ = ctx.dirty.changes;
-      times_held_back_ = LookForHeldTimes(ctx);
-      SyncScheme scheme = ctx.filesystem.sync_scheme;
-      next = scheme == SyncScheme::kOneCommit ||
-                     scheme == SyncScheme::kOneCommitProvedLater
-                 ? Part::kWriteOut
-                 : Part::kChangedDirectories;
+    case Part::kStart:
+      next = Begin(ctx);
       break;
-    }
     case Part::kChangedDirectories:
-      found = Walk(ctx, most, DirtyKind::kChangedDirectories,
-                   &SyncPoint::LookAtDirectory);
+      found =
+          Walk(ctx, most, DirtyKind::kChangedDirectories, look_at_directory);
       next = new_objects_ ? Part::kNewObjects : Part::kOthers;
       break;
     case Part::kNewObjects:
-      found = Walk(ctx, most, DirtyKind::kDirectories,
-                   &SyncPoint::LookAtDirectory);
+      found = Walk(ctx, most, DirtyKind::kDirectories, look_at_directory);
       next = Part::kOthers;
       break;
     case Part::kOthers:
-      found = Walk(ctx, most, DirtyKind::kOthers, &SyncPoint::LookAtOther);
+      found =
+          Walk(ctx, most, DirtyKind::kOthers,
+               absl::bind_front(&SyncPoint::LookAtOther, this, std::ref(ctx)));
       break;
     case Part::kWriteOut:
       found = Walk(
           ctx, most,
           due_ && !times_held_back_ ? DirtyKind::kWritten : DirtyKind::kAll,
-          &SyncPoint::WriteOut);
+          absl::bind_front(&SyncPoint::WriteOut, this, std::ref(ctx)));
       // With nothing due, no commit: it would write what other programs have
       // changed.
       if (due_) next = Part::kCommit;
       break;
     case Part::kCommit:
-      // Everything there is now is in this commit, or an earlier one.
-      began_ = BeginObjectSync(ctx);
-      RETURN_IF_ERROR(CommitAll(ctx));
-      committed_at_ = BeginFill(ctx);
-      // Whatever it waited for, this commit covers too.
-      unproved_ = nullptr;
-      GoTo(ctx.filesystem.sync_scheme == SyncScheme::kOneCommit
-               ? Part::kWrittenFiles
-               : Part::kProof);
-      return Looked::kSynced;
+      return Commit(ctx);
     case Part::kWrittenFiles:
-      found = Walk(ctx, most, DirtyKind::kWritten, &SyncPoint::SyncWritten);
+      found =
+          Walk(ctx, most, DirtyKind::kWritten,
+               absl::bind_front(&SyncPoint::SyncWritten, this, std::ref(ctx)));
       next = Part::kVerdict;
       break;
     case Part::kVerdict:
@@ -138,7 +151,9 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
       next = Part::kCommitted;
       break;
     case Part::kCommitted:
-      found = Walk(ctx, most, DirtyKind::kAll, &SyncPoint::LookAtCommitted);
+      found = Walk(
+          ctx, most, DirtyKind::kAll,
+          absl::bind_front(&SyncPoint::LookAtCommitted, this, std::ref(ctx)));
       break;
     case Part::kEnd:
       break;
@@ -151,6 +166,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
 absl::StatusOr<SyncPoint::Looked> SyncPoint::Walk(Context &ctx, int most,
                                                   DirtyKind kind,
                                                   LookAtRow look) {
+  // (The rows of a stretch are read whole first: `look` may change them.)
   ASSIGN_OR_RETURN(DirtyStretch stretch, StretchPast(ctx, after_, most));
   if (part_ == Part::kChangedDirectories && !new_objects_) {
     ASSIGN_OR_RETURN(new_objects_, HasNewObject(ctx, stretch));
@@ -160,7 +176,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Walk(Context &ctx, int most,
   }
   ASSIGN_OR_RETURN(std::vector<DirtyRow> rows, NextDirty(ctx, stretch, kind));
   for (const DirtyRow &row : rows) {
-    ASSIGN_OR_RETURN(Looked found, std::invoke(look, this, ctx, row));
+    ASSIGN_OR_RETURN(Looked found, look(row));
     if (found == Looked::kSynced || asked_backing_) return found;
   }
   if (stretch.is_the_rest) return Looked::kNothingLeft;
@@ -383,8 +399,11 @@ absl::StatusOr<std::optional<DirtyRow>> SyncPoint::TopDirty(
   while (top.id != kRootInode) {
     absl::StatusOr<InodeId> above = Above(ctx, top.id);
     if (!above.ok()) {
-      // (Never because it is gone: only a name could tell, and it has none.)
-      NoteFailure(top.id, above.status());
+      // (Its handle reaches another object, so it is gone: OpenNode has
+      // forgotten it, and the walk of the others finds its dirty row alone.)
+      if (StatusToErrno(above.status()) != ESTALE) {
+        NoteFailure(top.id, above.status());
+      }
       return std::nullopt;
     }
     ASSIGN_OR_RETURN(uint64_t since, DirtySince(ctx, *above));

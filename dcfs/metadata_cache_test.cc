@@ -2769,6 +2769,19 @@ TEST_F(MetadataCacheTest, XattrsThatCannotBeReadAreNotRecordedWhole) {
   EXPECT_FALSE(XattrsRecordedWhole(ctx_, 1));
 }
 
+// A dirty table that cannot be read is no empty one: a sync point that took it
+// for one would find nothing left to sync.
+TEST_F(MetadataCacheTest, ADirtyTableThatCannotBeReadIsNotEmpty) {
+  ASSERT_THAT(db_.Exec("DROP TABLE dirty"), IsOk());
+  constexpr DirtyStretch kStretch = {.after = 0, .last = 10};
+  EXPECT_THAT(SetDriving(ctx_, {}), Not(IsOk()));
+  EXPECT_THAT(RecountCleared(ctx_), Not(IsOk()));
+  EXPECT_THAT(StretchPast(ctx_, 0, 1), Not(IsOk()));
+  EXPECT_THAT(NextDirty(ctx_, kStretch, DirtyKind::kAll), Not(IsOk()));
+  EXPECT_THAT(ListCoveredNew(ctx_, kStretch, 1), Not(IsOk()));
+  EXPECT_THAT(HoldersOf(ctx_, kRootInode), Not(IsOk()));
+}
+
 TEST_F(MetadataCacheTest, XattrOpsOnMissingInode) {
   EXPECT_THAT(ListXattrs(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(CachedSetXattr(ctx_, 999, "a", "b"),
