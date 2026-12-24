@@ -4580,6 +4580,37 @@ TEST_F(EstaleParentTest, ARecoveredRowWithAnotherLinkStays) {
   EXPECT_THAT(GetAttr(ctx_, l), IsOk());
 }
 
+// The probe of a file whose own name the recovery made unknown, in a directory
+// that is not dirty: the name still holds it, so it exists, and its row stays.
+// (Forgotten, it would come back with a row that is not born dirty.)
+TEST_F(EstaleParentTest, ARecoveredRowThatAnUnknownNameHoldsStays) {
+  SetUpTree();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  InodeId dirty[] = {f_};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_THAT(GetAttr(ctx_, f_), IsOk());
+  EXPECT_THAT(HasMutationMark(ctx_, f_), IsOkAndHolds(true));
+}
+
+// The same, with the name's handle unreadable: it may hold the file.
+TEST_F(EstaleParentTest, ARecoveredRowWhoseNameCannotBeReadStays) {
+  SetUpTree();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  InodeId dirty[] = {f_};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  // From the probe's open on, past the start's own reads of the root.
+  OpenByHandleHook() = [] { NameToHandleFailure() = EIO; };
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_EQ(NameToHandleFailure(), 0) << "the name was not asked for";
+  EXPECT_THAT(GetAttr(ctx_, f_), IsOk());
+  EXPECT_THAT(HasMutationMark(ctx_, f_), IsOkAndHolds(true));
+}
+
 // The probe of a row with more unknown names in the cache than are asked:
 // one of the others may hold the object, so the row stays.
 TEST_F(EstaleParentTest, ARecoveredRowWithTooManyUnknownNamesStays) {
@@ -4709,23 +4740,6 @@ TEST_F(DirCacheFSTest, AStaleStatxWithTheNameGoneForgetsTheRow) {
   EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
 }
 
-// An object whose only name a failed mutation left unknown (an unknown
-// dentry does not say which object it named): the unknown names are asked,
-// and the one that still names it keeps it: EIO, not ESTALE.
-TEST_F(DirCacheFSTest, EstaleWithTheNameUnknownRepliesEio) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
-  ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL "
-                       "WHERE name = CAST('f' AS BLOB)"),
-              IsOk());
-  OpenByHandleFailures() = {ESTALE};
-  EXPECT_EQ(Getattr(f).first.error, -EIO);
-  EXPECT_THAT(GetAttr(ctx_, f),
-              IsOkAndHolds(testing::Field(&CachedAttr::valid, false)));
-}
-
 // No name at all: nothing says that the object is gone (a crash's recovery
 // drops the names of live ones), whichever call says ESTALE: EIO, the row
 // kept, its attributes unknown.
@@ -4780,27 +4794,6 @@ TEST_F(DirCacheFSTest, EstaleOfTheGenerationKeepsTheRow) {
   EXPECT_GE(FsIoctl().calls, 1);
   FsIoctl() = {};
   ExpectKeptUnknown(ctx_, f, kRootInode, "f");
-}
-
-// More unknown names than are asked, none of them checked to be another
-// object's: not proof of absence: EIO.
-TEST_F(DirCacheFSTest, EstaleWithTooManyUnknownNamesRepliesEio) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
-  ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('f' AS BLOB)"),
-              IsOk());
-  for (int i = 0; i < 17; ++i) {
-    ASSERT_THAT(db_.Exec(absl::StrCat(
-                    "INSERT INTO dentries (parent, name, state) VALUES (1, "
-                    "CAST('u",
-                    i, "' AS BLOB), 'unknown')")),
-                IsOk());
-  }
-  OpenByHandleFailures() = {ESTALE};
-  EXPECT_EQ(Getattr(f).first.error, -EIO);
-  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
 }
 
 // The sweep of unnamed rows is best effort: if it fails, startup goes on
@@ -15012,6 +15005,9 @@ TEST_F(DirCacheFSTest, CrashBetweenUnlinkAndPhase3LeavesNoRow) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(InodeId kept, Id("kept"));
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  // More than one, which would keep a file's row, says nothing of a directory.
+  ASSERT_OK_AND_ASSIGN(CachedAttr directory, GetAttr(ctx_, d));
+  EXPECT_EQ(directory.st.st_nlink, 2u);
   ASSERT_OK_AND_ASSIGN(const int64_t before, InodeRows(db_));
   for (const auto &[name, id] : {std::pair<std::string, InodeId>{"f", f},
                                  std::pair<std::string, InodeId>{"d", d}}) {
