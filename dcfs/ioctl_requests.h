@@ -75,6 +75,12 @@ struct IoctlRequest<FITRIM> {
   static constexpr std::string_view kName = "FITRIM";
   using Argument = struct fstrim_range *;
 };
+// FIBMAP: in, a block of the file; out, the filesystem's (0: a hole).
+template <>
+struct IoctlRequest<FIBMAP> {
+  static constexpr std::string_view kName = "FIBMAP";
+  using Argument = int *;
+};
 // Freezing and thawing a filesystem take an argument they ignore.
 template <>
 struct IoctlRequest<FIFREEZE> {

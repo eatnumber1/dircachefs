@@ -1769,6 +1769,7 @@ bool DirCacheFS::RunDueSyncPoint() {
   absl::Time now = ctx_.clock->TimeNow();
   bool more = GoOnWithSyncPoint(now);
   if (!more) SetSyncTimer(now);
+  ctx_.events->DaemonWorked(ctx_, more);
   return more;
 }
 
@@ -3677,7 +3678,12 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   }
   backing_it->second.refs++;
   if (writable) {
-    backing_it->second.writable_refs++;
+    if (backing_it->second.writable_refs++ == 0) {
+      BackingCall("StatFd");
+      absl::StatusOr<struct statx> now = StatFd(backing_it->second.fd);
+      backing_it->second.before_writes =
+          now.ok() ? std::optional(*now) : std::nullopt;
+    }
     // Phase 1 for every write the kernel will make through the passthrough
     // fd, before the open is replied to: a crash while it is open leaves
     // "unknown", never the pre-write size/mtime marked current.
@@ -3950,13 +3956,17 @@ void DirCacheFS::HoldUntilForget(InodeId id, const FileDescriptor &fd) {
 
 namespace {
 
-// Whether a file has the size and the times of its last change that it had when
-// `was` was recorded: nothing has been stored to it since.
-bool SameContent(const CachedAttr &was, const struct statx &is) {
-  if (is.stx_mask == 0 || !was.times.has_value()) return false;
-  std::optional<StatxTimeSet> times = StatxTimes(is);
-  return times.has_value() && std::cmp_equal(was.st.st_size, is.stx_size) &&
-         was.times->mtime == times->mtime && was.times->ctime == times->ctime;
+// Whether a file has the size and the times of its last change in `is` that it
+// had in `was`: nothing has been stored to it between the two.
+bool SameContent(absl::optional_ref<const struct statx> was,
+                 const struct statx &is) {
+  auto same = [](const struct statx_timestamp &a,
+                 const struct statx_timestamp &b) {
+    return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
+  };
+  return was.has_value() && is.stx_mask != 0 && was->stx_size == is.stx_size &&
+         same(was->stx_mtime, is.stx_mtime) &&
+         same(was->stx_ctime, is.stx_ctime);
 }
 
 }  // namespace
@@ -4002,6 +4012,20 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
   if (last) EndWriteErrors(ctx_, id);
   bool writes_end = writable && backing_file.writable_refs == 0;
   if (writes_end) {
+    // A write that failed may have told its program alone (O_SYNC, RWF_DSYNC,
+    // an msync: past dcfs, to the open's own backing file), and a sync point's
+    // new descriptor would hear nothing (lib/errseq.c:errseq_sample): the row
+    // would go, and with it all that says the grown size is not on the disk.
+    // The shared descriptor hears it: it was opened before any open there is
+    // now, and is there as long as one is, so before every store of theirs.
+    // (Not of a mapping that outlives the last close: README.md,
+    // "Limitations".)
+    if (absl::Status unheard = UnheardWriteError(ctx_, backing_file.fd);
+        !unheard.ok() && !removed_.Contains(id)) {
+      absl::Status marked = MarkSyncFailed(ctx_, id, StatusToErrno(unheard));
+      LOG(WARNING) << "data of inode " << id << " was not written: " << unheard
+                   << "; its row: " << marked;
+    }
     // For the row lifetime below, at the last release: a read of the
     // still-open shared fd (the last writer's release records no attributes:
     // its written hold keeps them unknown until the kernel's last FORGET).
@@ -4032,8 +4056,8 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
     // read) drives no sync point: it would send an empty flush to a disk that
     // may sleep. Its row stays, so a store that the times do not show, on a
     // filesystem with a coarse clock, costs no more than a later sync.
-    EndWriting(
-        id, /*stored=*/!last || !attr->ok() || !SameContent(**attr, released));
+    EndWriting(id, /*stored=*/!last ||
+                       !SameContent(backing_file.before_writes, released));
     // A reader keeps the file held: from now on a sync point may clear its
     // row, so the hold gets its held_inodes row, with no copy (the writes
     // moved the attributes), unless it has one (WriterLeavesMarkCode). If
@@ -4174,7 +4198,11 @@ absl::Status DirCacheFS::Opendir(FuseRequest &req, InodeId id) {
   ASSIGN_OR_RETURN(
       reply, FreshAttr(id, reply, InterruptionPoint("an opendir's refresh")));
   if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);
-  return req.ReplyOpen(OpenReply{});
+  uint64_t handle = next_handle_++;
+  open_directories_.emplace(
+      handle, OpenDirectory{.ino = id,
+                            .write_errors_seen = SampleWriteError(ctx_, id)});
+  return req.ReplyOpen(OpenReply{.fh = handle, .backing_id = std::nullopt});
 }
 
 namespace {
@@ -4474,7 +4502,16 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, size_t size,
   return absl::OkStatus();
 }
 
-absl::Status DirCacheFS::Releasedir(FuseRequest &req, InodeId /*ino*/) {
+absl::Status DirCacheFS::Releasedir(FuseRequest &req, InodeId id,
+                                    const ReleasedirRequest &request) {
+  // (A mountpoint's open has no entry.)
+  open_directories_.erase(request.fh);
+  if (ctx_.dirty.write_errors.contains(id) &&
+      absl::c_none_of(open_directories_, [id](const auto &open) {
+        return open.second.ino == id;
+      })) {
+    EndWriteErrors(ctx_, id);
+  }
   return req.ReplyErrno(0);
 }
 
@@ -4493,7 +4530,22 @@ absl::Status DirCacheFS::Fsyncdir(FuseRequest &req, InodeId id,
   RETURN_IF_ERROR(RequireAttr(id).status());
   RETURN_IF_ERROR(
       CheckInterrupted(ctx_, InterruptionPoint("an fsyncdir's syscall")));
-  RETURN_IF_ERROR(FsyncDir(ctx_, id, request.datasync));
+  absl::Status synced = FsyncDir(ctx_, id, request.datasync);
+  // As in Fsync(): a new descriptor each time is told of a write that failed
+  // only if nobody was.
+  if (!synced.ok() && FsyncTellsOnce(ctx_, S_IFDIR)) {
+    absl::Status marked = MarkSyncFailed(ctx_, id, StatusToErrno(synced));
+    LOG_IF(WARNING, !marked.ok())
+        << "marking directory " << id << ", whose fsync failed: " << marked;
+  }
+  if (auto open = open_directories_.find(request.fh);
+      open != open_directories_.end()) {
+    int told = TellWriteError(ctx_, id, open->second.write_errors_seen);
+    if (synced.ok() && told != 0) {
+      synced = ErrnoToStatus(told, "an earlier write of the directory failed");
+    }
+  }
+  RETURN_IF_ERROR(synced);
   RETURN_IF_ERROR(MakeCacheDurable());
   return req.ReplyErrno(0);
 }

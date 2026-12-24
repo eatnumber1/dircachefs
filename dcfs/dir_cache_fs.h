@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
@@ -219,7 +220,8 @@ class DirCacheFS : private Bookkeeping {
   absl::Status Readdir(FuseRequest &req, InodeId dir, size_t size, off_t off);
   absl::Status Readdirplus(FuseRequest &req, InodeId dir, size_t size,
                            off_t off);
-  absl::Status Releasedir(FuseRequest &req, InodeId ino);
+  absl::Status Releasedir(FuseRequest &req, InodeId id,
+                          const ReleasedirRequest &request);
   absl::Status Fsyncdir(FuseRequest &req, InodeId id,
                         const FsyncdirRequest &request);
 
@@ -1091,6 +1093,9 @@ class DirCacheFS : private Bookkeeping {
     // docs/design.md, "Caller credentials", gives the kernel's order and what
     // else sets it.
     bool capability_removed = false;
+    // The file as the first of the writable opens there are now found it, for
+    // whether they have stored anything (Release).
+    std::optional<struct statx> before_writes = std::nullopt;
     // The descriptor for declined writes without kOwnFdFlags, fallocate and
     // copy_file_range: a reference into this entry, valid until its map
     // next changes.
@@ -1134,6 +1139,14 @@ class DirCacheFS : private Bookkeeping {
     // How far this open has been told of writes that failed (WriteError).
     uint64_t write_errors_seen = 0;
   };
+
+  // The opens of directories, by handle: how far each has been told of writes
+  // that failed (WriteError). In order, for a walk.
+  struct OpenDirectory {
+    InodeId ino = 0;
+    uint64_t write_errors_seen = 0;
+  };
+  absl::btree_map<uint64_t, OpenDirectory> open_directories_;
 
   // The descriptor a declined READ or WRITE of `open` goes through, given
   // the request's flags (fi.flags, the file's f_flags at the request:

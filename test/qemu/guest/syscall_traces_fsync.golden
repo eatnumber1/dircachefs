@@ -1,0 +1,13 @@
+statx(backing)
+statx(backing)
+open_by_handle_at(backing)
+statx(backing)
+openat(procfd)
+ioctl(backing)
+close(backing)
+statx(backing)
+getxattr(procfd) !ENODATA
+fsync(backing)
+sync_file_range(backing)
+statx(backing)
+close(backing)

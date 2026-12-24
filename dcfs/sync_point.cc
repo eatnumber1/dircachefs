@@ -31,13 +31,6 @@
 namespace dcfs {
 namespace {
 
-// Whether a failed sync of `object` may be the kernel's word on data it could
-// not write, which it says once: with any errno, the block layer's many among
-// them (lib/errseq.c, block/blk-core.c:blk_errors, Linux v6.18).
-bool MayTellOfData(const DirtyRow &object) {
-  return object.needs == DirtyNeeds::kWritten || S_ISREG(object.mode);
-}
-
 // About how many rows one step looks at, and at most clears: requests wait.
 constexpr int kLooksPerStep = 256;
 
@@ -216,7 +209,8 @@ bool SyncPoint::Due(const DirtyRow &row) const {
 }
 
 bool SyncPoint::OldChange(const DirtyRow &row) const {
-  return row.reason == DirtyReason::kMutation && row.seq <= began_.seq;
+  return row.reason == DirtyReason::kMutation &&
+         (row.seq <= began_.seq || row.needs == DirtyNeeds::kFailed);
 }
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtDirectory(
@@ -381,6 +375,7 @@ absl::Status SyncPoint::ClearCoveredObjects(Context &ctx) {
 bool SyncPoint::NameDurable(const Context &ctx, InodeId id,
                             uint64_t dirty_since) const {
   if (dirty_since == 0) return true;
+  if (dirty_since == kFailedDirectory) return false;
   // (formal/writeback.tla, Tag.) CanFill: no change of `id` has begun or ended
   // since the point began, a rename or a link among them.
   return dirty_since > began_.seq && CanFill(ctx, began_.fills, id);
@@ -462,7 +457,8 @@ absl::StatusOr<bool> SyncPoint::Try(
     return false;
   }
   absl::Status synced = sync(*fd);
-  if (!synced.ok() && MayTellOfData(object)) {
+  if (!synced.ok() && (object.needs == DirtyNeeds::kWritten ||
+                       FsyncTellsOnce(ctx, object.mode))) {
     LOG(WARNING) << "sync point: the data of inode " << object.id
                  << " could not be written; its row stays dirty until the "
                     "machine starts again: "

@@ -4,7 +4,8 @@
 // does (fs/super.c:sb_start_write, Linux v6.18), would keep dcfs's one thread
 // and with it every request, those the cache answers too. The syncs' own calls,
 // a syncfs or an fsync with nothing left to write, do not wait. A failure is a
-// guest that hangs until its limit.
+// guest that hangs until its limit. And the point's rows go: no crash after it
+// makes a start read their objects again.
 
 #include <fcntl.h>
 #include <linux/fs.h>  // FIFREEZE, FITHAW
@@ -20,6 +21,7 @@
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (FIFREEZE's)
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
@@ -30,43 +32,57 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::HasSubstr;
 
 constexpr std::string_view kMnt = "/mnt";
 constexpr std::string_view kTestutil = "/test/data/testutil";
 
-TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServes) {
+TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
   std::string source = absl::StrCat(TestTmp(), "/src");
   ASSERT_THAT(Mkdir(source), IsOk());
   // The cache is not on the filesystem that is frozen.
   std::string cache = "/tmp/cache";
   ASSERT_THAT(Mkdir(cache), IsOk());
+  MountSpec spec = {.source = source,
+                    .mountpoint = std::string(kMnt),
+                    .cache_db = cache + "/dcfs.db"};
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = source,
-                                         .mountpoint = std::string(kMnt),
-                                         .cache_db = cache + "/dcfs.db"}));
+                       DcfsMount::Start(spec));
   std::string dir = absl::StrCat(kMnt, "/d");
   ASSERT_THAT(Mkdir(dir), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(dir, "/in")), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), std::string(kMnt), O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor backing,
-      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
-  ASSERT_THAT(BackingIoctl<FIFREEZE>(backing, 0), IsOk());
   {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor root,
+        BackingOpenat(DirFd::Cwd(), std::string(kMnt), O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor backing,
+        BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
+    ASSERT_THAT(BackingIoctl<FIFREEZE>(backing, 0), IsOk());
     absl::Cleanup thaw = [&backing] {
       EXPECT_THAT(BackingIoctl<FITHAW>(backing, 0), IsOk());
     };
-    // A program's own sync, and a periodic point: two mutations' rows wait.
-    EXPECT_THAT(BackingIoctl<kDcfsIocSync>(root), IsOk());
+    // A periodic point first, which has the mutations' rows to sync, and then a
+    // program's own sync.
     EXPECT_THAT(RunCommand({std::string(kTestutil), "sync-point",
                             std::string(kMnt), "--", "ls", dir}),
                 IsOk());
+    EXPECT_THAT(BackingIoctl<kDcfsIocSync>(root), IsOk());
+    EXPECT_THAT(syscalls::statfs(kMnt), IsOk());
     ASSERT_THAT(mount->Alive(), IsOk());
   }
-  root = FileDescriptor();
-  backing = FileDescriptor();
+  // The point did its work: its rows went with it, or on ext4 go with the next
+  // change (a step after each request), whose own two are left for the start
+  // after a crash. The kernel's settings are back: no other point comes.
+  ASSERT_THAT(Mkdir(absl::StrCat(kMnt, "/proof")), IsOk());
+  constexpr int kSteps = 16;
+  for (int i = 0; i < kSteps; ++i) {
+    ASSERT_THAT(syscalls::statfs(kMnt), IsOk());
+  }
+  ASSERT_THAT(mount->Crash(), IsOk());
+  ASSERT_OK_AND_ASSIGN(mount, DcfsMount::Start(spec));
+  EXPECT_THAT(mount->Log(), IsOkAndHolds(HasSubstr("recovered 2 dirty")));
   ASSERT_THAT(mount->Unmount(), IsOk());
 }
 

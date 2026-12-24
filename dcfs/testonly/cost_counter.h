@@ -140,6 +140,10 @@ class CostCounter final : public ProtocolEvents {
   // (DirCacheFS::CheckDeadConnections), which a guest waits for by this
   // count ("dead_connections_gone <n>").
   void DeadConnectionsGone(Context &ctx) override;
+  // "work_left <0 or 1>": 1 from a request's begin until the work that follows
+  // it is done, a whole sync point too, which goes on between requests
+  // (testutil barrier waits for the 0).
+  void DaemonWorked(Context &ctx, bool work_left) override;
   // DESTROY is no request: its backing calls (the reconciliation of the
   // written files) are written when it ends, for guest/destroy.sh. That is
   // here, not at Destroyed, which comes before DirCacheFS::Destroy returns:
@@ -181,6 +185,7 @@ class CostCounter final : public ProtocolEvents {
   std::string op_in_request_;
   int64_t lookup_nodes_ = 0;
   int64_t root_lookups_ = 0;
+  bool work_left_ = false;
 };
 
 // The cost counter for the counters file `path` (empty: none, a counter that

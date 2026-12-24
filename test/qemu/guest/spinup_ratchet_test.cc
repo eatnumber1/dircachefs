@@ -740,7 +740,18 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
   size_t log_before = was == nullptr ? 0 : was->Log().value_or("").size();
   std::string costs;
   if (daemon_requests && mount_ != nullptr) {
-    ASSIGN_OR_RETURN(Costs made, CostsOf(daemon_, action));
+    // After the user's own I/O the disk is awake for a minute at least, and the
+    // sync timer comes within it (guest/sync_timer_test.cc). Here, with the
+    // kernel's writeback off, there is none: its point is asked for.
+    bool timer_comes = kind == Kind::kAwake && end == End::kSync;
+    auto with_timer = [&action, &mount = daemon_.mount,
+                       timer_comes]() -> absl::Status {
+      RETURN_IF_ERROR(action());
+      if (!timer_comes) return absl::OkStatus();
+      return RunCommand(
+          {std::string(kTestutil), "sync-point", mount, "--", "/bin/true"});
+    };
+    ASSIGN_OR_RETURN(Costs made, CostsOf(daemon_, with_timer));
     costs = CostWords(made);
   } else {
     RETURN_IF_ERROR(action());
@@ -770,6 +781,11 @@ absl::Status Scenario::Barrier() {
                      daemon_.mount, "--", absl::StrCat(daemon_.pid)});
 }
 
+// (A start that recovers rows on an ext4 mounted anew writes, by the kernel: at
+// the mount's first open of a file its path, into the superblock (fs/ext4/
+// file.c:ext4_sample_last_mounted, Linux v6.18), which else a user's first open
+// would do, later; and, but for noatime, the access time of a directory it
+// lists to name one opened by handle (fs/exportfs/expfs.c:get_name).)
 absl::Status Scenario::StartDaemon() {
   ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = std::string(kBackingDir),
                                              .mountpoint = std::string(kMnt),
@@ -1009,7 +1025,9 @@ absl::Status Scenario::Run() {
   // nothing since, but the kernel still caches them; then a system shutdown.
   // The stop finds each as its last close left it and marks none, so the
   // start over the backing mounted anew reads none, nor does the walk
-  // (DirCacheFS::ReconcileWritten).
+  // (DirCacheFS::ReconcileWritten). But on ext4, where their rows wait for a
+  // later change, a start after a new mount reads them again; what it writes is
+  // the kernel's own (StartDaemon).
   auto sync_point = [&](std::string_view what, Kind kind) {
     return window(
         what, kind,

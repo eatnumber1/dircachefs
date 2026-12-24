@@ -1087,6 +1087,17 @@ absl::Status CheckStillRunning(Context &ctx);
 // calls, or had failed before, may leave them 0. FilesystemHasNotFailed, begun
 // later, tells of the first; the next change, of the second.
 absl::Status CommitAll(Context &ctx);
+// Whether a failed fsync of an object of this `mode` may be the kernel's word
+// on data it could not write, which it says once, with any errno, the block
+// layer's many among them (lib/errseq.c, block/blk-core.c:blk_errors, Linux
+// v6.18). Of a directory on the generic scheme alone: a filesystem with no
+// journal (ext2, an ext4 without one) writes its blocks like a file's
+// (fs/buffer.c:generic_buffers_fsync_noflush); the others' fsync of one is a
+// commit, whose failure is the whole filesystem's.
+bool FsyncTellsOnce(const Context &ctx, mode_t mode);
+// The error of an earlier write of the file's data that `fd` was not told of
+// yet, once (BackingUnheardError).
+absl::Status UnheardWriteError(Context &ctx, const FileDescriptor &fd);
 // Whether the source may be mounted with lazytime, so that times that change
 // alone stay in memory till a file's own fsync: as statmount(2) says now, or if
 // it cannot. The access times' wait follows (WritebackSettings::AtimeWait).

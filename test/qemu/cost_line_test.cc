@@ -178,8 +178,8 @@ TEST(DaemonCountsTest, TheDaemonsFileIoIsKeyedByKindAndMetric) {
                           testing::Pair("daemon_io_cache_read_bytes", 4104)));
 }
 
-// The lines guests wait on (ended.<OP>, lookup_nodes, root_lookups) say when
-// the daemon is quiet, not what it cost: COST-DAEMON keeps its keys.
+// The lines guests wait on (ended.<OP>, lookup_nodes, root_lookups, work_left)
+// say when the daemon is quiet, not what it cost: COST-DAEMON keeps its keys.
 TEST(DaemonCountsTest, TheLinesGuestsWaitOnAreNotACost) {
   // Chosen: the OPEN requests the file counts.
   constexpr uint64_t kOpens = 3;
@@ -187,7 +187,7 @@ TEST(DaemonCountsTest, TheLinesGuestsWaitOnAreNotACost) {
                        SumDaemonCounters({absl::StrCat(
                            "steps 2\nrequest.OPEN 3\nended.OPEN 3\n",
                            "ended.RELEASE 0\nok.OPEN 3\nlookup_nodes 5\n",
-                           "root_lookups 1\n")}));
+                           "root_lookups 1\nwork_left 1\n")}));
   EXPECT_THAT(counts, testing::UnorderedElementsAre(
                           testing::Pair("daemon_steps", 2),
                           testing::Pair("daemon_requests_OPEN", kOpens)));

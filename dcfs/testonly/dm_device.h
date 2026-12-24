@@ -8,9 +8,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -38,7 +40,14 @@ inline absl::StatusOr<uint64_t> DiskSectors(std::string_view disk) {
   return sectors;
 }
 
-// A device-mapper device of one target, made and switched with the control
+// `sectors` of a device-mapper table: a target's type and its parameters.
+struct DmTarget {
+  uint64_t sectors = 0;
+  std::string type = {};
+  std::string params = {};
+};
+
+// A device-mapper device, made and switched with the control
 // device's ioctls (include/uapi/linux/dm-ioctl.h, Linux v7.3-rc7: struct
 // dm_ioctl and struct dm_target_spec), as dmsetup(8) makes them; a cc test's
 // guest has no dmsetup. A switch is test/qemu/guest/fault_lib.sh's: suspend
@@ -59,7 +68,11 @@ class DmDevice {
     // A table the kernel refuses (the target's constructor does) leaves the
     // device made and named, and the next Create of the name fails with
     // EBUSY: remove it before the error goes.
-    absl::Status loaded = dm.Call<DM_TABLE_LOAD>(0, type, params).status();
+    absl::Status loaded =
+        dm.Call<DM_TABLE_LOAD>(0, {{.sectors = sectors,
+                                    .type = std::string(type),
+                                    .params = std::string(params)}})
+            .status();
     if (loaded.ok()) {
       loaded = dm.Call<DM_DEV_SUSPEND>(DM_SKIP_LOCKFS_FLAG).status();
     }
@@ -80,9 +93,15 @@ class DmDevice {
   // I/O issued meanwhile waits for the resume. The resume is attempted after
   // a refused load, so the device is never left suspended by it.
   absl::Status Switch(std::string_view type, std::string_view params) {
+    return Switch({{.sectors = sectors_,
+                    .type = std::string(type),
+                    .params = std::string(params)}});
+  }
+  // The same with a table of several targets, one after the other.
+  absl::Status Switch(const std::vector<DmTarget> &table) {
     RETURN_IF_ERROR(
         Call<DM_DEV_SUSPEND>(DM_SUSPEND_FLAG | DM_SKIP_LOCKFS_FLAG).status());
-    absl::Status loaded = Call<DM_TABLE_LOAD>(0, type, params).status();
+    absl::Status loaded = Call<DM_TABLE_LOAD>(0, table).status();
     absl::Status resumed = Call<DM_DEV_SUSPEND>(DM_SKIP_LOCKFS_FLAG).status();
     return resumed.ok() ? std::move(loaded) : std::move(resumed);
   }
@@ -107,40 +126,54 @@ class DmDevice {
   // chosen: room for a flakey table's parameters.
   static constexpr size_t kParamsBytes = 256;
 
-  // The ioctl's buffer: the header and, for a table load, its one target and
-  // the target's parameter string (NUL-terminated: the kernel checks).
+  // chosen: before what fails, that, and after it.
+  static constexpr size_t kMostTargets = 3;
+
+  // The ioctl's buffer: the header and, for a table load, its targets, each
+  // with its parameter string (NUL-terminated: the kernel checks).
+  struct Target {
+    dm_target_spec spec;
+    char params[kParamsBytes];
+  };
   struct Request {
     dm_ioctl header;
-    dm_target_spec target;
-    char params[kParamsBytes];
+    Target targets[kMostTargets];
   };
 
   DmDevice(FileDescriptor control, std::string_view name, uint64_t sectors)
       : control_(std::move(control)), name_(name), sectors_(sectors) {}
 
-  // `kRequest` on the device with `flags`; a table load has the table `type`
-  // `params`. The header the kernel answers with.
+  // `kRequest` on the device with `flags`; a table load has `table`. The header
+  // the kernel answers with.
   template <uint64_t kRequest>
     requires IoctlWithArgument<kRequest>
-  absl::StatusOr<dm_ioctl> Call(uint32_t flags, std::string_view type = "",
-                                std::string_view params = "") const {
+  absl::StatusOr<dm_ioctl> Call(uint32_t flags,
+                                const std::vector<DmTarget> &table = {}) const {
     Request io{};
-    if (name_.size() >= sizeof(io.header.name) ||
-        type.size() >= sizeof(io.target.target_type) ||
-        params.size() >= sizeof(io.params)) {
-      return InternalErrorBuilder()
-             << "dm table too long: " << type << " " << params;
+    if (name_.size() >= sizeof(io.header.name) || table.size() > kMostTargets) {
+      return InternalErrorBuilder() << "dm table too long: " << name_;
     }
     io.header.version[0] = DM_VERSION_MAJOR;
     io.header.data_size = sizeof(io);
-    io.header.data_start = offsetof(Request, target);
+    io.header.data_start = offsetof(Request, targets);
     io.header.flags = flags;
     name_.copy(io.header.name, name_.size());
-    if (!type.empty()) {
-      io.header.target_count = 1;
-      io.target.length = sectors_;
-      type.copy(io.target.target_type, type.size());
-      params.copy(io.params, params.size());
+    std::span<Target> targets(io.targets);
+    uint64_t start = 0;
+    for (const DmTarget &row : table) {
+      Target &target = targets[io.header.target_count++];
+      if (row.type.size() >= sizeof(target.spec.target_type) ||
+          row.params.size() >= sizeof(target.params)) {
+        return InternalErrorBuilder()
+               << "dm target too long: " << row.type << " " << row.params;
+      }
+      target.spec.sector_start = start;
+      target.spec.length = row.sectors;
+      // To the next one, from this one (include/uapi/linux/dm-ioctl.h).
+      target.spec.next = sizeof(Target);
+      row.type.copy(target.spec.target_type, row.type.size());
+      row.params.copy(target.params, row.params.size());
+      start += row.sectors;
     }
     RETURN_IF_ERROR(BackingIoctl<kRequest>(control_, &io.header).status());
     return io.header;

@@ -1018,15 +1018,23 @@
 //test/qemu:sqlite_durability_test_btrfs | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_btrfs | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_btrfs | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_btrfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_btrfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:sqlite_durability_test_ext4 | cpus_faster | judges the states of an epoch in one worker per CPU: 3 CPUs against 1 under TCG, remotely, 126 to 182 s against 197 to 308 s; 2026-12-23
 //test/qemu:sqlite_durability_test_ext4 | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_ext4 | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_ext4 | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_ext4_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_ext4_latest | module_xfs | the modules bundle has xfs
 //test/qemu:sqlite_durability_test_xfs | cpus_faster | judges the states of an epoch in one worker per CPU: 3 CPUs against 1 under TCG, remotely, 78 and 141 s against 341 s; 2026-12-14
 //test/qemu:sqlite_durability_test_xfs | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_xfs | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:sqlite_durability_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:stacked_backing_test | fuse_passthrough | guest/stacked_backing_test.cc:195 expects exactly one "too deep" line, which only a passthrough backing registration produces
 //test/qemu:stacked_backing_test | module_overlay | the modules bundle has overlay
 //test/qemu:stop_proof_test_btrfs | module_btrfs | the modules bundle has btrfs

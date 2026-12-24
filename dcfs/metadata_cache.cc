@@ -2406,6 +2406,15 @@ absl::Status MarkWrittenFailed(Context &ctx) {
   return RecountDirty(ctx);
 }
 
+absl::Status MarkDirectoriesFailed(Context &ctx) {
+  RETURN_IF_ERROR(ctx.db.Transaction([&] {
+    return Execute(ctx, kSqlMarkDirectoriesFailed, static_cast<int64_t>(S_IFMT),
+                   static_cast<int64_t>(S_IFDIR))
+        .status();
+  }));
+  return RecountCleared(ctx);
+}
+
 uint64_t SampleWriteError(const Context &ctx, InodeId id) {
   auto error = ctx.dirty.write_errors.find(id);
   return error == ctx.dirty.write_errors.end() ? 0 : error->second.Sample();
@@ -2730,7 +2739,7 @@ absl::Status UncarryDirty(Context &ctx) {
   return Execute(ctx, kSqlUncarryDirty).status();
 }
 
-absl::Status ReviseNeeds(Context &ctx, LastRun last) {
+absl::Status ReviseNeeds(Context &ctx, LastRun last, bool same_instance) {
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     switch (last) {
       case LastRun::kStopped:
@@ -2742,6 +2751,10 @@ absl::Status ReviseNeeds(Context &ctx, LastRun last) {
     }
     return absl::OkStatus();
   }));
+  if (!same_instance) {
+    RETURN_IF_ERROR(ctx.db.Transaction(
+        [&] { return Execute(ctx, kSqlForgetUntold).status(); }));
+  }
   ctx.dirty.write_errors.clear();
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlUntoldFailures));
   RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {

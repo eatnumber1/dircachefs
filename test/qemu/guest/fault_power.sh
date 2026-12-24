@@ -119,6 +119,13 @@ start() {
 	fd_start "$LOG" "$@"
 }
 
+# start_as CHECK: a start without which the rest has nothing to check.
+start_as() {
+	if start; then pass "$1"; return; fi
+	fail "$1" "daemon did not mount within 10s"
+	exit "$FAILED"
+}
+
 # same_as_backing: success if what the daemon serves is what the backing
 # filesystem holds, entry by entry (the diff in /tmp/snap.diff if not).
 same_as_backing() {
@@ -147,12 +154,7 @@ after_cut() {
 		fd_crash
 		fd_restore || fail "$1-restore" "remounting after the cut failed"
 	fi
-	if start; then
-		pass "$1-restart"
-	else
-		fail "$1-restart" "daemon did not mount within 10s"
-		exit "$FAILED"
-	fi
+	start_as "$1-restart"
 }
 
 # wait_touch: waits for the background `touch`.
@@ -499,12 +501,7 @@ setup_born() {
 	fd_thaw cache
 	fd_crash
 	wait_touch
-	if start; then
-		pass born-killed-restart
-	else
-		fail born-killed-restart "daemon did not mount within 10s"
-		exit "$FAILED"
-	fi
+	start_as born-killed-restart
 	# Phase 3 never ran, so a fill records d9/b: the start's re-read of the
 	# recovered d9's listing (else the scenario would pass without a fill),
 	# born dirty under its dirty parent.
@@ -553,7 +550,8 @@ setup_syncpoint() {
 	"$TESTUTIL" sync-point "$MNT" -- \
 		ls "$MNT/d1" >/tmp/ls-sync.out 2>&1 &
 	TOUCH_PID=$!
-	fd_blocked "$DAEMON_PID" "$CACHE_DIR" && pass sync-held
+	fd_blocked "$DAEMON_PID" "$CACHE_DIR" && pass sync-held ||
+		fail sync-held "the sync point did not wait for the cache's filesystem"
 	echo "fault_power.sh: held: $(fd_where "$DAEMON_PID")"
 }
 cut_syncpoint() { power_cut cache; }
@@ -595,10 +593,7 @@ LAG_INTERVAL=60
 lag_setup() {
 	fd_crash
 	rm -f "$DB" "$DB-wal" "$DB-shm"
-	if start; then pass "$1-mount"; else
-		fail "$1-mount" "daemon did not mount within 10s"
-		exit "$FAILED"
-	fi
+	start_as "$1-mount"
 	LAG_WRITEBACK=$(cat /proc/sys/vm/dirty_writeback_centisecs)
 	echo $((LAG_INTERVAL * 100)) >/proc/sys/vm/dirty_writeback_centisecs
 	mount -o remount,commit=600 "$CACHE_DIR" ||
@@ -606,13 +601,17 @@ lag_setup() {
 	[ "${2:-}" = create ] && touch "$MNT/d8/lag"
 	ls "$MNT/d9" >/dev/null
 	# Past the period and the row's expiry (the kernel's flusher runs on
-	# jiffies, which this does not move): the sync point syncs the row too.
+	# jiffies, which this does not move): the sync point syncs the row too, and
+	# ends with the durable point that keeps the older fill.
 	# A second more, for the part of one that date leaves out.
 	lag_jump=$(($(cat /proc/sys/vm/dirty_expire_centisecs) / 100 + LAG_INTERVAL + 1))
 	date -s "@$(($(date +%s) + lag_jump))" >/dev/null
 	ls "$MNT" >/dev/null
+	# The point goes on in steps: d10's listing must not be in its durable part.
+	quiesce_daemon "$DAEMON_PID"
+	# (On ext4 its row waits for a later change.)
 	lag_dirty=$("$TESTUTIL" sql "$DB" "SELECT count(*) FROM dirty")
-	[ "${2:-}" != create ] || [ "$lag_dirty" = 0 ] ||
+	[ "$(backing_fstype "$SRC")" = ext4 ] || [ "$lag_dirty" = 0 ] ||
 		fail "$1-dirty-set-cleared" "$lag_dirty dirty rows after it"
 	ls "$MNT/d10" >/dev/null
 }
@@ -694,10 +693,7 @@ fd_setup || {
 	exit "$FAILED"
 }
 make_tree
-if start; then pass mount; else
-	fail mount "daemon did not mount within 10s"
-	exit "$FAILED"
-fi
+start_as mount
 warm
 
 # before: setup makes the cut and the create; no cut_ step in dm mode.
@@ -718,10 +714,7 @@ fd_crash
 fd_umount_disks
 mount "$(fault_dev "$FD_BACK")" "$SRC"
 mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR"
-if start; then pass sync-run-mount; else
-	fail sync-run-mount "daemon did not mount within 10s"
-	exit "$FAILED"
-fi
+start_as sync-run-mount
 ls "$MNT/d1" "$MNT/d2" >/dev/null
 setup_syncpoint
 cut_syncpoint

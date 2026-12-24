@@ -2479,12 +2479,21 @@ class DirCacheFSTest : public ::testing::Test {
 
   // An fsync of directory `id`: the fsync itself, then the cache's durable
   // point.
-  Reply Fsyncdir(InodeId id, uint32_t fsync_flags = 0) {
+  Reply Fsyncdir(InodeId id, uint32_t fsync_flags = 0, uint64_t fh = 0) {
     struct fuse_fsync_in in = {};
+    in.fh = fh;
     in.fsync_flags = fsync_flags;
     std::string body;
     AppendBytes(body, in);
     return Send(FUSE_FSYNCDIR, static_cast<uint64_t>(id), body);
+  }
+
+  Reply Releasedir(InodeId id, uint64_t fh = 0) {
+    struct fuse_release_in in = {};
+    in.fh = fh;
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_RELEASEDIR, static_cast<uint64_t>(id), body);
   }
 
   // An fsync of open file `fh` of `id` (`fsync_flags` 1: an fdatasync).
@@ -3456,7 +3465,7 @@ TEST_F(NoRefusalTest, RenameDuringARenameOfTheDirectoryInItsParent) {
 // the writes began or ended since is what the fill guards tell.
 TEST_F(DirCacheFSTest, ReleaseDuringASyncPointKeepsTheDirtyRow) {
   WriteFile(Path("f"));
-  scheme_ = SyncScheme::kEachObject;  // Its steps are what is watched.
+  scheme_ = SyncScheme::kEachObjectAndAsk;  // Its steps are what is watched.
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Chmod(f, 0600).error, 0);
@@ -3587,7 +3596,7 @@ TEST_F(DirCacheFSTest, WritableCreateWhosePhase1FailsIsUndone) {
 // keep the root's row (in the snapshot, but mutated since), and with it the
 // rows of both new directories, which the root's next fsync covers.
 TEST_F(DirCacheFSTest, MkdirDuringASyncPointKeepsItsDirtyRows) {
-  scheme_ = SyncScheme::kEachObject;  // Its steps are what is watched.
+  scheme_ = SyncScheme::kEachObjectAndAsk;  // Its steps are what is watched.
   Start();
   StartTrace();
   auto [first, first_id] = Mkdir(kRootInode, "first");
@@ -3985,7 +3994,7 @@ TEST_F(DirCacheFSTest, TraceScenarioRename) {
 // A mkdir in the root during a sync point's syncfs (as
 // MkdirDuringASyncPointKeepsItsDirtyRows, without its expectations).
 TEST_F(DirCacheFSTest, TraceScenarioMkdirDuringSync) {
-  scheme_ = SyncScheme::kEachObject;  // A program's sync clears the rows.
+  scheme_ = SyncScheme::kEachObjectAndAsk;  // A program's sync clears the rows.
   Start();
   StartTrace();
   Mkdir(kRootInode, "first");
@@ -8431,7 +8440,7 @@ TEST_F(AtimeTest, DestroyWritesAWritersHeldRowAsDurableAsItsMark) {
 
 // ... and one once a sync point has forgotten that (it empties the set).
 TEST_F(AtimeTest, DestroyWritesAWritersHeldRowDurablyAfterASyncPoint) {
-  scheme_ = SyncScheme::kEachObject;
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   MakeOldFile();
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -10380,7 +10389,8 @@ class ClockTest : public DirCacheFSTest {
     ctx_.clock = &clock_;
     ctx_.writeback = {.period = WritebackSettings::kKernelPeriod,
                       .expiry = absl::ZeroDuration()};
-    scheme_ = SyncScheme::kEachObject;
+    // (A failure of a directory's fsync is no word on its data there.)
+    scheme_ = SyncScheme::kEachObjectAndAsk;
   }
 
   // An empty request, at which the periodic sync point is considered.
@@ -10963,7 +10973,7 @@ class ScopedVerbosity {
 // caller and on any node, from a 32-bit caller too: the backing synced, the
 // dirty set cleared, the reply 0 only after.
 TEST_F(DirCacheFSTest, TheSyncIoctlIsASyncPointForAnyCaller) {
-  scheme_ = SyncScheme::kEachObject;
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   Start();
   AllLogCapture log;
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
@@ -17877,7 +17887,7 @@ TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartClears) {
 // dirty set (which a start over the instance mounted again recovers), and
 // once an fsync succeeds again a sync point clears it.
 TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
-  scheme_ = SyncScheme::kEachObject;
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   Start();
   ctx_.syncfs_fails_if_stopped = false;
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
@@ -17901,7 +17911,7 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
 // directory at all (erofs has none, fs/erofs/dir.c:125, so fsync fails with
 // EINVAL: fs/sync.c:182; both Linux v7.3-rc7).
 TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartDoesNotFsyncIt) {
-  scheme_ = SyncScheme::kEachObject;
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   Start();
   ctx_.syncfs_fails_if_stopped = false;  // As on 6.12: the fsync is due.
   ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
@@ -24281,13 +24291,6 @@ class FaultIteration : public DirCacheFSTest {
     return Send(FUSE_SETATTR, static_cast<uint64_t>(id), body);
   }
 
-  Reply Releasedir(InodeId id) {
-    struct fuse_release_in in = {};
-    std::string body;
-    AppendBytes(body, in);
-    return Send(FUSE_RELEASEDIR, static_cast<uint64_t>(id), body);
-  }
-
   void OpenRelease(InodeId id, int flags) {
     if (id == 0) return;
     auto [open, fh] = Open(id, flags);
@@ -29987,6 +29990,7 @@ TEST_F(SyncPointTest, AnObjectThatFailsIsPassed) {
   EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode, bad, f));
   EXPECT_THAT(Dirty(), ::testing::UnorderedElementsAreArray(expected));
 
+  ASSERT_EQ(Chmod(f, 0640).error, 0);
   StatvfsReadOnly() = true;
   EXPECT_THAT(PointOfAll().Step(ctx_), Not(IsOk()));
   StatvfsReadOnly() = false;
@@ -30015,6 +30019,7 @@ TEST_F(SyncPointTest, AFileOpenForWritingIsLeftAlone) {
 // (limitations/writeback_unsyncable_row; known_bugs/
 // writeback_dir_covers_unsyncable).
 TEST_F(SyncPointTest, AChangedSymlinkWaitsForAProgramsSync) {
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   Start();
   ASSERT_EQ(Send(FUSE_SYMLINK, static_cast<uint64_t>(kRootInode),
                  NameBody("link") + NameBody("target"))
@@ -30186,7 +30191,8 @@ TEST_F(SyncPointTest, AProgramsFailedFsyncMarksTheFile) {
 // of data it could not write; and dcfs's own sync may be the one told. Each
 // open is told as if it had its own (WriteError): every one there was, and a
 // later one if nobody has been told by then; after a stop and a start too, but
-// not over another boot, which has forgotten as well.
+// not over another boot or another mount of the source, which have forgotten as
+// well.
 TEST_F(SyncPointTest, EveryOpenIsToldOnceOfDataThatWasNotWritten) {
   MakeOldFile();
   Start();
@@ -30203,8 +30209,10 @@ TEST_F(SyncPointTest, EveryOpenIsToldOnceOfDataThatWasNotWritten) {
   EXPECT_EQ(Fsync(f, other).error, -EIO);
   for (uint64_t fh : {one, other, late}) {
     EXPECT_EQ(Fsync(f, fh).error, 0);
+    EXPECT_EQ(ctx_.dirty.write_errors.size(), 1);
     EXPECT_EQ(Release(f, fh).error, 0);
   }
+  EXPECT_TRUE(ctx_.dirty.write_errors.empty()) << "nobody left to tell";
 
   // Told to dcfs, before the open.
   ASSERT_THAT(MarkSyncFailed(ctx_, f, ENOSPC), IsOk());
@@ -30214,10 +30222,11 @@ TEST_F(SyncPointTest, EveryOpenIsToldOnceOfDataThatWasNotWritten) {
   EXPECT_EQ(Fsync(f, after).error, 0);
   EXPECT_EQ(Release(f, after).error, 0);
 
-  auto told_after_a_start = [&ctx = ctx_,
-                             f](std::string_view boot) -> absl::StatusOr<int> {
+  auto told_after_a_start =
+      [&ctx = ctx_, f](std::string_view boot,
+                       uint64_t mount_id = kMountId) -> absl::StatusOr<int> {
     RETURN_IF_ERROR(FinishRun(ctx));
-    RETURN_IF_ERROR(StartRun(ctx, boot, kMountId).status());
+    RETURN_IF_ERROR(StartRun(ctx, boot, mount_id).status());
     uint64_t seen = SampleWriteError(ctx, f);
     return TellWriteError(ctx, f, seen);
   };
@@ -30229,7 +30238,10 @@ TEST_F(SyncPointTest, EveryOpenIsToldOnceOfDataThatWasNotWritten) {
   EXPECT_THAT(told_after_a_start("boot"), IsOkAndHolds(ENOSPC));
   EXPECT_THAT(told_after_a_start("boot"), IsOkAndHolds(0));
   ASSERT_THAT(MarkSyncFailed(ctx_, f, EIO), IsOk());
-  EXPECT_THAT(told_after_a_start("another boot"), IsOkAndHolds(0));
+  EXPECT_THAT(told_after_a_start("boot", kMountId + 1), IsOkAndHolds(0));
+  ASSERT_THAT(MarkSyncFailed(ctx_, f, EIO), IsOk());
+  EXPECT_THAT(told_after_a_start("another boot", kMountId + 1),
+              IsOkAndHolds(0));
 }
 
 // ... by a sync point that ran before the program's fsync.
@@ -30334,6 +30346,7 @@ TEST_F(SyncPointTest, APointSeesTheSizeOfAFileReadBackFromTheDisk) {
 // (known_bugs/writeback_syncfs_clears_written). Once one has failed, no
 // written file's own fsync can be trusted to tell either.
 TEST_F(SyncPointTest, AProgramsSyncLeavesAWrittenFilesRow) {
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   MakeOldFile();
   Start();
   InodeId f = Look("f");
@@ -30409,6 +30422,7 @@ TEST_F(SyncPointTest, XfsIsAskedWhetherItStoppedAfterEachFsync) {
 // A clock that is set only moves when a row is synced: with each setting no
 // row goes that was not, however old the clock now says it is.
 TEST_F(SyncPointTest, AClockThatIsSetClearsNothingUnsynced) {
+  scheme_ = SyncScheme::kEachObjectAndAsk;
   constexpr int64_t kNow = 1'800'000'000;  // chosen: any time will do
   absl::SimulatedClock clock(absl::FromUnixSeconds(kNow));
   ctx_.clock = &clock;
@@ -30439,6 +30453,69 @@ TEST_F(SyncPointTest, AClockThatIsSetClearsNothingUnsynced) {
       EXPECT_THAT(Dirty(), ElementsAre(f));
     }
   }
+}
+
+// With no journal a directory's blocks are written like a file's data, and an
+// fsync of it is told once of one that could not be: each open of it hears it,
+// its row stays till another boot shows what the disk has, and no program's
+// sync clears it (known_bugs/writeback_dir_failed_forgotten,
+// writeback_syncfs_clears_dirs).
+TEST_F(SyncPointTest, ADirectoryWhoseWriteFailedKeepsItsRow) {
+  Start();
+  InodeId d = MadeDir("d");
+  auto open = [&test = *this, d]() -> uint64_t {
+    Reply reply = test.Opendir(d);
+    EXPECT_EQ(reply.error, 0);
+    struct fuse_open_out opened{};
+    ReadBytes(reply.payload, opened);
+    return opened.fh;
+  };
+  uint64_t one = open();
+  uint64_t other = open();
+  FsyncFailsFor() = InoOf(Path("d"));
+  EXPECT_EQ(Fsyncdir(d, /*fsync_flags=*/0, one).error, -EIO);
+  FsyncFailsFor() = 0;
+  uint64_t late = open();
+  EXPECT_EQ(Fsyncdir(d, /*fsync_flags=*/0, other).error, -EIO);
+  for (uint64_t fh : {one, other, late}) {
+    EXPECT_EQ(Fsyncdir(d, /*fsync_flags=*/0, fh).error, 0);
+  }
+  EXPECT_EQ(ctx_.dirty.write_errors.size(), 1);
+  for (uint64_t fh : {one, other, late}) {
+    EXPECT_EQ(Releasedir(d, fh).error, 0);
+  }
+  EXPECT_TRUE(ctx_.dirty.write_errors.empty());
+  // Nor is any name in it known to be on the disk, a new one's or a moved
+  // one's: the points leave their objects' rows too, and end.
+  auto [made, inner] = Mkdir(d, "inner");
+  ASSERT_EQ(made.error, 0);
+  InodeId moved = MadeDir("moved");
+  ASSERT_EQ(Rename(kRootInode, "moved", d, "moved").error, 0);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  SyncAll();
+  EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kFailed));
+  EXPECT_THAT(Dirty(), UnorderedElementsAre(d, inner, moved));
+}
+
+// A sync point is told of one as well. And a daemon that died may have been
+// told and not have marked it: the next takes every dirty directory for one
+// (known_bugs/writeback_dir_crash_forgets_failed), on this scheme alone.
+TEST_F(SyncPointTest, ADirectoryIsInDoubtAfterADeath) {
+  Start();
+  InodeId told = MadeDir("told");
+  SyncAll();
+  ASSERT_EQ(Chmod(told, 0700).error, 0);
+  FsyncFailsFor() = InoOf(Path("told"));
+  EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EIO));
+  FsyncFailsFor() = 0;
+  EXPECT_THAT(NeedsOf(told), Needs(DirtyNeeds::kFailed));
+  InodeId d = MadeDir("d");
+  ASSERT_THAT(MarkDirectoriesFailed(ctx_), IsOk());
+  EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kFailed));
+  EXPECT_TRUE(FsyncTellsOnce(ctx_, S_IFDIR));
+  ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
+  EXPECT_FALSE(FsyncTellsOnce(ctx_, S_IFDIR));
+  EXPECT_TRUE(FsyncTellsOnce(ctx_, S_IFREG));
 }
 
 // Row F3061, the sync timer: when it is set, by a clock that the test moves. It
@@ -30659,6 +30736,10 @@ TEST_F(SyncTimerTest, AnOpenForWritingThatStoresNothingSetsNone) {
   EXPECT_THAT(TakeSynced(), IsEmpty());
   // Its row stays, for the next point.
   EXPECT_THAT(Dirty(), ElementsAre(f));
+  // It is this open that counts, not what dcfs last recorded.
+  AppendToFile(Path("f"), "past dcfs");
+  OpenAndRelease(f, O_RDWR);
+  EXPECT_THAT(TakeSet(), IsEmpty());
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
   AppendToFile(Path("f"), "stored");
@@ -30764,6 +30845,15 @@ class BtrfsSyncPointTest : public SyncPointTest {
  private:
   SyncCalls calls_;
 };
+
+// btrfs puts a time that changes alone in a transaction, lazytime or not: an
+// access time waits no longer than any change.
+TEST_F(BtrfsSyncPointTest, ALazytimeMountHoldsNoTimesBack) {
+  StartOnBtrfs();
+  ctx_.source_mount_id = 0;  // No mount has it: lazytime is assumed elsewhere.
+  EXPECT_FALSE(LookForHeldTimes(ctx_));
+  EXPECT_EQ(ctx_.writeback.AtimeWait(), ctx_.writeback.Wait());
+}
 
 // Whatever has changed, one commit; an fsync of a written file alone, after the
 // commit, since its size may have joined no transaction before; and START_SYNC

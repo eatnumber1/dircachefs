@@ -55,5 +55,5 @@ cost | daemon | io_cache_resize_calls | 1
 cost | daemon | io_cache_sync_calls | 7
 cost | daemon | io_cache_write_bytes | 128252
 cost | daemon | io_cache_write_calls | 64
-cost | daemon | steps | 51
-cost | daemon | transactions | 7
+cost | daemon | steps | 62
+cost | daemon | transactions | 9

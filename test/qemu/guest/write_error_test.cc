@@ -2,13 +2,11 @@
 // Who is told that a file's data could not be written, through dcfs and
 // natively, on one disk: the same steps on a file of the source and on one of
 // the mount over it (dcfs/write_error.h; lib/errseq.c, Linux v6.18). vdc is
-// under a device-mapper device whose writes fail. On xfs alone: the rule is
-// generic code's, and an fsync that fails for its data returns before it
-// touches the log (fs/xfs/xfs_file.c:xfs_file_fsync), so the filesystem works
-// on.
+// under a device-mapper device on which the writes of the file's one block
+// fail, and no other's, so that the filesystem works on whenever it writes its
+// log. On xfs alone: the rule is generic code's.
 
 #include <fcntl.h>
-#include <linux/fs.h>  // FIFREEZE, FITHAW
 
 #include <cstddef>
 #include <memory>
@@ -23,7 +21,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (FIFREEZE's)
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
@@ -51,26 +49,20 @@ class WriteErrorTest : public FailingDiskTest {
     return BackingPwrite(file, page.data(), page.size(), 0).status();
   }
   // A file whose page is on the disk, so that writing it again changes no size
-  // and allocates nothing; and the filesystem quiet: a freeze writes back all
-  // that its log holds (fs/xfs/xfs_log.c:xfs_log_quiesce). Left, that is
-  // written meanwhile, and the failure of the log's own write shuts the
-  // filesystem down.
-  absl::Status MakeFile(const std::string &path) const {
+  // and allocates nothing: where that is. `path` is in the source, or in the
+  // mount the same file.
+  absl::StatusOr<DiskRange> MakeFile(const std::string &path) const {
     ASSIGN_OR_RETURN(FileDescriptor file,
                      BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_CREAT, 0600));
     RETURN_IF_ERROR(Overwrite(file, 'a'));
     RETURN_IF_ERROR(BackingFsync(file));
-    ASSIGN_OR_RETURN(
-        FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
-    RETURN_IF_ERROR(BackingIoctl<FIFREEZE>(root, 0).status());
-    return BackingIoctl<FITHAW>(root, 0).status();
+    return BlockOf(absl::StrCat(mount_point_, path.substr(path.rfind('/'))));
   }
   // Two opens, a write that fails, an fsync by each and by an open made
-  // between; the first fsync alone meets the failing disk.
+  // between; the first fsync alone meets the failing block.
   absl::StatusOr<std::vector<std::string>> TwoOpens(const std::string &path,
                                                     bool datasync) {
-    RETURN_IF_ERROR(MakeFile(path));
+    ASSIGN_OR_RETURN(DiskRange block, MakeFile(path));
     std::vector<std::string> steps;
     auto sync = [&steps, datasync](std::string_view who,
                                    const FileDescriptor &file) {
@@ -82,8 +74,9 @@ class WriteErrorTest : public FailingDiskTest {
                      BackingOpenat(DirFd::Cwd(), path, O_RDWR));
     ASSIGN_OR_RETURN(FileDescriptor other,
                      BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+    // First the failure: 6.12 may write the page out as the table changes.
+    RETURN_IF_ERROR(FailRange(block));
     RETURN_IF_ERROR(Overwrite(one, 'b'));
-    RETURN_IF_ERROR(FailWrites());
     sync("one", one);
     RETURN_IF_ERROR(Works());
     ASSIGN_OR_RETURN(FileDescriptor late,
@@ -96,12 +89,12 @@ class WriteErrorTest : public FailingDiskTest {
   }
   // The same with a write that waits for the disk (O_SYNC) and is told itself.
   absl::StatusOr<std::vector<std::string>> SyncWrite(const std::string &path) {
-    RETURN_IF_ERROR(MakeFile(path));
+    ASSIGN_OR_RETURN(DiskRange block, MakeFile(path));
     ASSIGN_OR_RETURN(FileDescriptor other,
                      BackingOpenat(DirFd::Cwd(), path, O_RDWR));
     ASSIGN_OR_RETURN(FileDescriptor writer,
                      BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_SYNC));
-    RETURN_IF_ERROR(FailWrites());
+    RETURN_IF_ERROR(FailRange(block));
     std::vector<std::string> steps;
     steps.push_back(
         absl::StrCat("the write: ", Result(Overwrite(writer, 'b'))));
@@ -146,17 +139,34 @@ TEST_F(WriteErrorTest, EachOpenIsToldAsNatively) {
   EXPECT_THAT(SyncWrite(through("dcfs_sync")),
               IsOkAndHolds(ElementsAreArray(told)));
 
+  // The same write, and the program that was told closes with no fsync. dcfs
+  // hears of it at the close: no sync point clears the file's row, which is all
+  // that says what the disk does not have.
+  {
+    std::string file = through("told_past_dcfs");
+    ASSERT_OK_AND_ASSIGN(DiskRange block, MakeFile(file));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                         BackingOpenat(DirFd::Cwd(), file, O_RDWR | O_SYNC));
+    ASSERT_THAT(FailRange(block), IsOk());
+    EXPECT_EQ(Result(Overwrite(writer, 'b')), "EIO");
+  }
+  ASSERT_THAT(Works(), IsOk());
+  // (A RELEASE comes after its close: a request after it.)
+  ASSERT_THAT(syscalls::statfs(kMnt), IsOk());
+  EXPECT_THAT(mount->Log(),
+              IsOkAndHolds(::testing::HasSubstr("was not written")));
+
   // A sync point of dcfs's is told first, with no open there. A program that
   // opens the file then hears of it once, as natively where the kernel's own
   // writeback met the error (guest/file_data_error_test.cc, by_syncfs).
   std::string path = through("point");
-  ASSERT_THAT(MakeFile(path), IsOk());
+  ASSERT_OK_AND_ASSIGN(DiskRange block, MakeFile(path));
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                          BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+    ASSERT_THAT(FailRange(block), IsOk());
     ASSERT_THAT(Overwrite(writer, 'b'), IsOk());
   }
-  ASSERT_THAT(FailWrites(), IsOk());
   ASSERT_THAT(RunCommand({std::string(kTestutil), "sync-point",
                           std::string(kMnt), "--", "/bin/true"}),
               IsOk());

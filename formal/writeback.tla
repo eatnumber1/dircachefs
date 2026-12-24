@@ -65,6 +65,11 @@
 (*     logged the size already; on xfs and btrfs it never reaches the disk *)
 (*     (`lost`: fs/xfs/xfs_aops.c:xfs_end_ioend leaves xfs_setfilesize     *)
 (*     out). One fsync of F is told (`ferr`), whoever makes it.            *)
+(*   KDirFails: the write of a directory's block fails (DirsCanFail), on a *)
+(*     filesystem with no journal (generic: ext2, ext4 without one). One   *)
+(*     fsync of the directory is told ("unheard" in `st`), and what it had *)
+(*     not on the disk never comes there ("lost"), nor, as nothing says    *)
+(*     better, what changes in it later.                                   *)
 (* What dcfs's calls answer after a failure is measured on 6.18.65 or read *)
 (* from the source: docs/plan/notes/fsync-without-spinups-2026-12-23.md    *)
 (* and 24.8-remembering-a-failed-sync.md, "What the kernels do" (Says).    *)
@@ -252,7 +257,7 @@ rest == <<inmem, chg, seen>>
 vars == <<backing, unseen, daemon, rest, diskVars>>
 
 NoOp == [kind |-> "none", todo |-> {}, done |-> {}, bad |-> FALSE,
-         cset |-> {}, fbad |-> FALSE]
+         cset |-> {}, fbad |-> FALSE, dbad |-> {}]
 
 \* The schemes that fsync each object.
 FsyncEach == \/ FS \in {"generic", "xfs"} /\ Scheme = "new"
@@ -278,8 +283,11 @@ ChangeEndsCover == TRUE
 \* known_bugs/writeback_failure_unrecorded forgets it.
 Unrecorded == "F unrecorded"
 Remembers == TRUE
+\* ... and the same of a directory.
+UnrecordedOf(d) == IF d = "D" THEN "D unrecorded" ELSE "E unrecorded"
+DirsUnrecorded == {"D unrecorded", "E unrecorded"}
 \* The rows a change of dcfs's may prove (ext4).
-Provable == pend \ (Tags \cup {Unrecorded})
+Provable == pend \ (Tags \cup {Unrecorded} \cup DirsUnrecorded)
 \* What F's row needs, a later one covering the earlier: "created", a new
 \* object not changed since; "changed"; "written", its data may have grown
 \* it; "failed", an fsync of it failed, and nothing dcfs can call in this
@@ -297,7 +305,7 @@ Written(d) == Rank(d.need) >= 3
 XfsFlagsApart == FALSE
 
 TypeOK ==
-    /\ st \in [Items -> {"clean", "trans", "wrote", "dirty"}]
+    /\ st \in [Items -> {"clean", "trans", "wrote", "dirty", "unheard", "lost"}]
     /\ names \subseteq {"D", "E"} /\ names # {}
     /\ ab \in {"ok", "silent", "latched", "shut"}
     /\ ab = "shut" => FS = "btrfs"
@@ -311,7 +319,9 @@ TypeOK ==
          /\ d.rows \subseteq Rows /\ d.known \subseteq Rows
          /\ d.need \in {"created", "changed", "written", "failed"}
          /\ d.hold \in BOOLEAN /\ ("F" \notin d.rows => d.need = "created")
-    /\ db \in dbOpts /\ pend \subseteq db.rows \cup Tags \cup {Unrecorded}
+         /\ d.dfail \subseteq d.rows \cap {"D", "E"}
+    /\ db \in dbOpts
+    /\ pend \subseteq db.rows \cup Tags \cup {Unrecorded} \cup DirsUnrecorded
     /\ at \in {"idle", "sys", "rec", "sync", "durable", "down"}
     /\ flight \in {"no", "old", "new"}
     /\ inmem \subseteq Rows /\ chg \in 0..MaxChanges
@@ -331,14 +341,17 @@ IO(io, cause) ==
     IF Disk THEN DiskIO(io, cause) ELSE UNCHANGED diskVars
 NoIO == UNCHANGED diskVars
 
-Undone(set) == {i \in set : st[i] # "clean"}
+\* What a sync writes: not what is lost.
+Gone == {"unheard", "lost"}
+Undone(set) == {i \in set : st[i] \notin {"clean"} \cup Gone}
 InTrans == {i \in Items : st[i] = "trans"}
 \* The premise: with F's name, F as its create left it.
 BornWithName == TRUE
 With(set) == set \cup (IF BornWithName /\ born /\ "ND" \in set THEN {"M"}
                       ELSE {})
 Cleaned(set) ==
-    [i \in Items |-> IF i \in With(set) THEN "clean" ELSE st[i]]
+    [i \in Items |-> IF i \in With(set) /\ st[i] \notin Gone THEN "clean"
+                     ELSE st[i]]
 \* `born` ends with the name's durability.
 StillBorn(set) == born /\ "ND" \notin set
 \* The states F's metadata may have after a store: its times in memory
@@ -381,6 +394,18 @@ KWriteFails ==
     /\ ferr' = WriteErrorHeard
     /\ IO(TRUE, "write") /\ KernelRan /\ Kernel
     /\ UNCHANGED <<names, born, ab, told>>
+
+DirsCanFail == FALSE
+Entry(d) == IF d = "D" THEN "ND" ELSE "NE"
+KDirFails ==
+    /\ DirsCanFail /\ FS = "generic" /\ ab = "ok"
+    /\ \E d \in {"D", "E"} :
+         LET undone == Undone({d, Entry(d)})
+         IN /\ undone # {}
+            /\ st' = [i \in Items |-> IF i = d THEN "unheard"
+                                    ELSE IF i \in undone THEN "lost" ELSE st[i]]
+    /\ IO(TRUE, "write") /\ KernelRan /\ Kernel
+    /\ UNCHANGED <<names, born, ab, told, lost, ferr>>
 
 \* The kernel drops F's inode once its data is written, or could not be, and
 \* with it the error (the mapping's wb_err goes with the inode).
@@ -569,6 +594,7 @@ Syscall ==
                     \/ ab = "silent" /\ k \notin Proofs
        IN /\ unseen' = IF k = "open" THEN "writer" ELSE unseen
           /\ st' = IF works THEN [i \in Items |-> IF i \in ChangedBy(k)
+                                                       /\ st[i] \notin Gone
                                                   THEN Joins(k) ELSE st[i]]
                    ELSE st
           /\ names' = IF works THEN NamesAfter(k) ELSE names
@@ -660,11 +686,17 @@ MarksFailed == TRUE
 \* the next fsync would return 0: it is taken as failed
 \* (known_bugs/writeback_crash_forgets_failed).
 DoubtsWritten == TRUE
+\* ... and a directory's row on generic, the one filesystem where its fsync may
+\* tell of a write once. known_bugs/writeback_dir_crash_forgets_failed.
+DoubtsDirs == FS = "generic" /\ Scheme = "new"
 Recovered(need) ==
     IF need = "written" /\ DoubtsWritten THEN "failed" ELSE need
 Starts ==
     /\ at = "down" /\ at' = "idle"
     /\ LET r == [db EXCEPT !.known = @ \ db.rows,
+                           !.dfail = IF DoubtsDirs
+                                     THEN @ \cup (db.rows \cap {"D", "E"})
+                                     ELSE @,
                            !.need = IF "F" \in db.rows THEN Recovered(@)
                                     ELSE @]
        IN IF db.hold
@@ -680,7 +712,8 @@ Starts ==
 \* Carried.
 CarriedRows(d) == d
 Carries ==
-    /\ DaemonDies /\ at = "idle" /\ unseen = "no" /\ Unrecorded \notin pend
+    /\ DaemonDies /\ at = "idle" /\ unseen = "no"
+    /\ pend \cap ({Unrecorded} \cup DirsUnrecorded) = {}
     /\ left' = {} /\ pend' = {} /\ flight' = "no"
     /\ Commit(CarriedRows(db), TRUE)
     /\ UNCHANGED <<backing, unseen, at, op, rest, diskVars>>
@@ -691,7 +724,8 @@ Carries ==
 \* known_bugs/writeback_remount_trusted overrides it.
 RemountedNeed(need) == need
 Remounts ==
-    /\ DaemonDies /\ at = "idle" /\ unseen = "no" /\ Unrecorded \notin pend
+    /\ DaemonDies /\ at = "idle" /\ unseen = "no"
+    /\ pend \cap ({Unrecorded} \cup DirsUnrecorded) = {}
     /\ left' = {} /\ pend' = {} /\ flight' = "no"
     /\ Commit([db EXCEPT !.known = @ \ db.rows,
                          !.need = IF "F" \in db.rows THEN RemountedNeed(@)
@@ -703,6 +737,26 @@ Marks(d) ==
     \/ Commit(d, FALSE)
 Marked == db'.need = "failed" /\ "F" \in db'.rows
 PendMarked(p) == p \cup (IF ~Marked /\ Remembers THEN {Unrecorded} ELSE {})
+\* What marks directories: the same.
+MarksDirs == TRUE
+DirMarks(d, bad, p) ==
+    \/ /\ Commit([d EXCEPT !.rows = @ \cup bad, !.dfail = @ \cup bad], FALSE)
+       /\ pend' = p
+    \/ Commit(d, FALSE) /\ pend' = p \cup {UnrecordedOf(x) : x \in bad}
+RecordsDir ==
+    /\ at = "idle"
+    /\ \E d \in {"D", "E"} :
+         /\ UnrecordedOf(d) \in pend /\ pend' = pend \ {UnrecordedOf(d)}
+         /\ Commit([db EXCEPT !.rows = @ \cup {d}, !.dfail = @ \cup {d}], FALSE)
+    /\ UNCHANGED <<backing, unseen, at, op, left, flight, rest, diskVars>>
+\* A program's fsync of a directory, passed on, is told.
+FsyncdirTold ==
+    /\ at = "idle" /\ MarksDirs
+    /\ \E d \in {"D", "E"} :
+         /\ st[d] = "unheard" /\ st' = [st EXCEPT ![d] = "lost"]
+         /\ DirMarks(db, {d}, pend \ Tags)
+    /\ UNCHANGED <<names, born, ab, told, lost, ferr, unseen, at, op, left,
+                   flight, rest, diskVars>>
 \* The mark is tried again before anything else is synced.
 Records ==
     /\ at = "idle" /\ Unrecorded \in pend /\ pend' = pend \ {Unrecorded}
@@ -730,6 +784,7 @@ PowerLoss ==
     /\ \E d \in dbOpts :
          LET k == (d.known \ d.rows) \ (IF d.hold THEN {"F"} ELSE {})
              r == [d EXCEPT !.known = k, !.hold = FALSE,
+                            !.dfail = {},
                             !.need = IF @ = "created" THEN @ ELSE "changed"]
          IN db' = r /\ dbOpts' = {r}
     /\ st' = [i \in Items |-> "clean"] /\ born' = FALSE
@@ -758,8 +813,9 @@ NeedsOwnStep == Written(db) \/ (FS = "ext4" /\ Lazy)
 \* A row it would keep whatever it did, F's while KeepsF or once an fsync of
 \* it failed, gets no call and drives no point.
 Clearable ==
-    db.rows \ (IF KeepsF \/ db.need = "failed" \/ Unrecorded \in pend
-               THEN {"F"} ELSE {})
+    (db.rows \ (IF KeepsF \/ db.need = "failed" \/ Unrecorded \in pend
+                THEN {"F"} ELSE {}))
+    \ (db.dfail \cup {d \in {"D", "E"} : UnrecordedOf(d) \in pend})
 \* The calls a point makes for the rows there are, a set for each object (or
 \* one set, for a commit of the whole filesystem): `c`, whether it makes one
 \* for F or keeps its row (dcfs_sync.tla, FsyncChoices). In any order here;
@@ -915,6 +971,8 @@ After(s, ok) ==
                      !.fbad = @ \/ (s = "fsync F" /\ ~ok)
                                 \/ (s = "write F" /\ ~ok /\ RangeErrorCounts)
                                 \/ (s = "syncfs" /\ ~ok /\ SyncfsFailureMarks),
+                     !.dbad = @ \cup (IF ~ok /\ MarksDirs /\ DirsCanFail
+                                      THEN Object(s) \cap {"D", "E"} ELSE {}),
                      !.cset = IF s = "start commit" /\ ok THEN InTrans
                               ELSE @]
 
@@ -928,7 +986,10 @@ InOrder(s) ==
     /\ s = "fsync F" => "write F" \notin op.todo
 
 \* Call s has yet to tell that data of F was not written.
-HasError(s) == s \in {"fsync F", "write F"} /\ ferr
+\* (Or was not written of a directory: by its own fsync, whose errors a syncfs
+\* leaves, mm/filemap.c:filemap_fdatawait_keep_errors.)
+DirError(s) == \E d \in {"D", "E"} : Object(s) = {d} /\ st[d] = "unheard"
+HasError(s) == (s \in {"fsync F", "write F"} /\ ferr) \/ DirError(s)
 
 LostAt(s) == IF Object(s) = {"F"} THEN LostSeen ELSE lost
 SyncStep ==
@@ -982,9 +1043,11 @@ SyncStep ==
                /\ IO(TRUE, "flush")
             \/ \* It is told, once, of data that was not written.
                /\ HasError(s) /\ After(s, FALSE)
-               /\ ferr' = FALSE
+               /\ ferr' = (ferr /\ DirError(s))
+               /\ st' = [i \in Items |-> IF DirError(s) /\ i \in Object(s)
+                                        THEN "lost" ELSE st[i]]
                /\ lost' = LostAt(s)
-               /\ UNCHANGED <<st, names, born, ab, told>>
+               /\ UNCHANGED <<names, born, ab, told>>
                /\ IO(TRUE, "flush")
     /\ UNCHANGED <<unseen, db, dbOpts, at, left, pend, flight, chg, seen>>
 
@@ -1044,6 +1107,7 @@ CommitClears ==
     IN IF "syncfs" \in op.done THEN Covered
        ELSE IF last THEN {r \in covered \cap db.rows : r = "F" => synced}
        ELSE IF FsyncClears /\ "fsync F" \in op.done THEN pend \cap {"F"} ELSE {}
+SyncfsClearsNone == TRUE
 \* ClearDirty, at normal durability; nothing if the signal says the
 \* filesystem has failed. With NeedsProof the rows only wait for it, and a
 \* change under way began too early to be it.
@@ -1053,7 +1117,12 @@ Clear ==
     /\ LET all == IF op.bad THEN {}
                   ELSE Clearable \cap (IF WaitsForCommit THEN CommitClears
                                        ELSE Covered)
-           gone == IF NeedsProof THEN {} ELSE all
+           \* (A program's syncfs says nothing of a directory whose block could
+           \* not be written, on generic: known_bugs/writeback_syncfs_clears_dirs.)
+           gone == IF \/ NeedsProof
+                      \/ FS = "generic" /\ Scheme = "new" /\ SyncfsClearsNone
+                         /\ "syncfs" \in op.done
+                   THEN {} ELSE all
            d == Without(db, gone)
            \* A file that may be stored to with no row yet too: its row, once
            \* its last FORGET makes it, would hear nothing of the error.
@@ -1066,7 +1135,8 @@ Clear ==
                         ELSE IF "fsync F" \in op.done /\ "F" \in pend
                         THEN pend \cup {"F synced"} ELSE pend) \ gone
                   [] OTHER -> pend \cup TagsFor(d.rows)
-       IN IF marks THEN Marks(d) /\ pend' = PendMarked(p)
+       IN IF op.dbad # {} THEN DirMarks(d, op.dbad, p)
+          ELSE IF marks THEN Marks(d) /\ pend' = PendMarked(p)
           ELSE Commit(d, FALSE) /\ pend' = p
     /\ flight' = IF flight = "new" THEN "old" ELSE flight
     /\ Note(seen.k, "mid")
@@ -1093,7 +1163,8 @@ Init ==
     /\ st = [i \in Items |-> "clean"] /\ names = {"D"} /\ born = FALSE
     /\ ab = "ok"
     /\ told = FALSE /\ lost = "no" /\ ferr = FALSE /\ unseen = "no"
-    /\ db = [rows |-> {}, need |-> "created", known |-> Rows, hold |-> FALSE]
+    /\ db = [rows |-> {}, need |-> "created", known |-> Rows, hold |-> FALSE,
+             dfail |-> {}]
     /\ dbOpts = {db} /\ at = "idle" /\ op = NoOp /\ left = {} /\ pend = {}
     /\ flight = "no"
     /\ inmem = (IF Disk THEN Rows ELSE {}) /\ chg = 0
@@ -1102,7 +1173,8 @@ Init ==
 
 Next ==
     \/ KWrite \/ KSizes \/ KWriteFails \/ KCommit \/ KCommitFails \/ KShutdown
-    \/ KForgetsError \/ Records \/ Remounts
+    \/ KForgetsError \/ KDirFails \/ Records \/ RecordsDir \/ FsyncdirTold
+    \/ Remounts
     \/ KNotices \/ OtherSync \/ KEvict \/ DiskIdle
     \/ Store \/ LastClose \/ DeadEnd
     \/ Phase1 \/ Syscall \/ Phase3 \/ Forget \/ FlightStart \/ FlightEnds
@@ -1120,7 +1192,7 @@ Behind(r) == CASE r = "D" -> {"D", "ND"} [] r = "E" -> {"E", "NE"}
                [] r = "F" -> {"M", "S"}
 NameOf(x) == IF x = "D" THEN "ND" ELSE "NE"
 Synced(r) ==
-    /\ Undone(Behind(r)) = {}
+    /\ \A i \in Behind(r) : st[i] = "clean"
     /\ r = "F" => lost = "no" /\ \E x \in names : st[NameOf(x)] = "clean"
 
 \* In every state of the cache a power loss may leave, a row that is not

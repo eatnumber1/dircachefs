@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -216,6 +217,15 @@ absl::Status BackingSyncfs(const FileDescriptor &fd) {
 absl::Status BackingSyncFileRange(const FileDescriptor &fd, int64_t offset,
                                   int64_t nbytes, unsigned int flags) {
   return syscalls::sync_file_range(fd, offset, nbytes, flags);
+}
+
+absl::Status BackingUnheardError(const FileDescriptor &fd) {
+  // A wait for the last byte there can be, whose page nobody has written, and
+  // then the descriptor's own look at the file's errors (fs/sync.c:
+  // sync_file_range, mm/filemap.c:file_fdatawait_range,
+  // file_check_and_advance_wb_err; Linux v6.12, v6.18, v7.3-rc7).
+  return syscalls::sync_file_range(fd, std::numeric_limits<int64_t>::max() - 1,
+                                   /*nbytes=*/1, SYNC_FILE_RANGE_WAIT_BEFORE);
 }
 
 absl::Status BackingWriteOut(const FileDescriptor &fd) {

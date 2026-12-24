@@ -573,9 +573,15 @@ inline constexpr std::string_view kSqlMarkSyncFailed =
     "VALUES (?, 'mutation', ?, 3, ?) "
     "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 3, "
     "untold = excluded.untold";
+// MarkDirectoriesFailed.
+inline constexpr std::string_view kSqlMarkDirectoriesFailed =
+    "UPDATE dirty SET needs = 3 WHERE needs < 3 AND reason = 'mutation' AND "
+    "EXISTS (SELECT 1 FROM inodes WHERE id = dirty.inode AND mode & ? = ?)";
 // ReviseNeeds, TellWriteError.
 inline constexpr std::string_view kSqlUntoldFailures =
     "SELECT inode, untold FROM dirty WHERE untold != 0";
+inline constexpr std::string_view kSqlForgetUntold =
+    "UPDATE dirty SET untold = 0 WHERE untold != 0";
 inline constexpr std::string_view kSqlFailureTold =
     "UPDATE dirty SET untold = 0 WHERE inode = ?";
 
@@ -623,7 +629,7 @@ inline constexpr auto kSqlCoveredNewText = FixedString(
     "AND EXISTS (SELECT 1 FROM dentries AS n "
     "WHERE n.inode = dirty.inode AND n.state = 'present' AND NOT EXISTS "
     "(SELECT 1 FROM dirty AS h WHERE h.inode = n.parent "
-    "AND h.reason = 'mutation' AND h.seq <= ?3))");
+    "AND h.reason = 'mutation' AND (h.seq <= ?3 OR h.needs = 3)))");
 inline constexpr auto kSqlListCoveredNewText =
     FixedString("SELECT inode FROM dirty WHERE ") + kSqlCoveredNewText +
     FixedString(" ORDER BY inode");
@@ -633,18 +639,19 @@ inline constexpr auto kSqlClearCoveredNewText =
 inline constexpr std::string_view kSqlClearCoveredNew = kSqlClearCoveredNewText;
 
 // HoldersOf: whether the cache knows a directory that holds the object, and the
-// oldest row of those (0: none has one). A row an access time alone made
-// changed no name.
+// oldest row of those (0: none has one), a failed one (-1, kFailedDirectory)
+// before any. A row an access time alone made changed no name.
 inline constexpr std::string_view kSqlHolders =
     "SELECT EXISTS (SELECT 1 FROM dentries WHERE inode = ?1 AND "
     "state = 'present'), "
-    "(SELECT COALESCE(MIN(d.seq), 0) FROM dentries AS n JOIN dirty AS d "
+    "(SELECT COALESCE(MIN(CASE d.needs WHEN 3 THEN -1 ELSE d.seq END), 0) "
+    "FROM dentries AS n JOIN dirty AS d "
     "ON d.inode = n.parent AND d.reason = 'mutation' "
     "WHERE n.inode = ?1 AND n.state = 'present')";
 // DirtySince.
 inline constexpr std::string_view kSqlDirtySince =
-    "SELECT COALESCE(MIN(seq), 0) FROM dirty "
-    "WHERE inode = ? AND reason = 'mutation'";
+    "SELECT COALESCE(MIN(CASE needs WHEN 3 THEN -1 ELSE seq END), 0) "
+    "FROM dirty WHERE inode = ? AND reason = 'mutation'";
 
 // ClearSynced: the object's own row.
 inline constexpr std::string_view kSqlClearSynced =
@@ -940,7 +947,9 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlMarkWrittenFailed,
     kSqlMarkHeldFailed,
     kSqlMarkSyncFailed,
+    kSqlMarkDirectoriesFailed,
     kSqlUntoldFailures,
+    kSqlForgetUntold,
     kSqlFailureTold,
     kSqlStretchEnd,
     kSqlDirtyChangedDirectories,

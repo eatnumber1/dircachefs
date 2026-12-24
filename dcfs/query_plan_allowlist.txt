@@ -59,6 +59,9 @@ UPDATE dirty SET carried = 1 WHERE carried = 0
 UPDATE dirty SET carried = 0 WHERE carried = 1
 | A start that trusts none (a reboot, a remount) carries none any more.
 
+UPDATE dirty SET untold = 0 WHERE untold != 0
+| A start over another mount of the source alone (F3061).
+
 SELECT inode, untold FROM dirty WHERE untold != 0
 | A start alone: which files' failures no program has been told of.
 
@@ -67,6 +70,10 @@ UPDATE dirty SET needs = 1, untold = 0 WHERE needs > 1
 
 UPDATE dirty SET needs = 3 WHERE needs = 2
 | After a failed syncfs or a death, which may hide any file's error (F3061).
+
+UPDATE dirty SET needs = 3 WHERE needs < 3 AND reason = 'mutation' AND EXISTS
+(SELECT 1 FROM inodes WHERE id = dirty.inode AND mode & ? = ?)
+| A start after a death on a filesystem with no journal known to dcfs (F3061).
 
 INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 3
 FROM held_inodes WHERE written = 1 ON CONFLICT (inode) DO UPDATE SET

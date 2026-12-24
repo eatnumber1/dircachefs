@@ -3961,6 +3961,16 @@ absl::Status CommitAll(Context &ctx) {
   return WaitFilesystemCommit(*fd, transaction);
 }
 
+absl::Status UnheardWriteError(Context &ctx, const FileDescriptor &fd) {
+  BackingCall(ctx, "sync_file_range");
+  return BackingUnheardError(fd);
+}
+
+bool FsyncTellsOnce(const Context &ctx, mode_t mode) {
+  return S_ISREG(mode) || (S_ISDIR(mode) && ctx.filesystem.sync_scheme ==
+                                                SyncScheme::kEachObject);
+}
+
 bool LookForHeldTimes(Context &ctx) {
   // (btrfs puts a time that changes in a transaction, lazytime or not:
   // fs/btrfs/inode.c:btrfs_update_time, Linux v6.18.)
@@ -3996,6 +4006,12 @@ absl::Status SyncOrMarkWritten(Context &ctx) {
 }  // namespace
 
 absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
+  // On the generic scheme a syncfs says nothing of a directory whose block
+  // could not be written, once it has failed for that: each row waits for its
+  // own fsync (formal/known_bugs/writeback_syncfs_clears_dirs).
+  if (ctx.filesystem.sync_scheme == SyncScheme::kEachObject) {
+    return SyncOrMarkWritten(ctx);
+  }
   // Where a sync needs the proof of a later change, the program has the
   // syncfs's own answer, as natively, and the rows wait: dcfs makes no change
   // to prove it, since one waits for as long as the filesystem is frozen
@@ -4389,7 +4405,9 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   // Within one boot, whatever mount SOURCE is now, the superblock may be the
   // last run's: another mount of the device may have kept it, with its page
   // cache and the errors it has told (formal/writeback.tla, Remounts).
-  RETURN_IF_ERROR(ReviseNeeds(ctx, HowItEnded(unclean, rebooted)));
+  LastRun last = HowItEnded(unclean, rebooted);
+  rows.last_run_died = last == LastRun::kDied;
+  RETURN_IF_ERROR(ReviseNeeds(ctx, last, same_instance));
   // Model: Recover (with its LateClose).
   ctx.events->Recovered(ctx);
   // Rows whose last release never came (review L5): see
@@ -4852,6 +4870,9 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   ASSIGN_OR_RETURN(RowsToRecover rows,
                    StartRun(ctx, boot_id, mount_id, dead_connection_lives));
   RETURN_IF_ERROR(InitRoot(ctx, std::move(source_fd)));
+  if (rows.last_run_died && FsyncTellsOnce(ctx, S_IFDIR)) {
+    RETURN_IF_ERROR(MarkDirectoriesFailed(ctx));
+  }
   ProbedRows probed = ProbeRecoveredRows(ctx, rows.mutated);
   // Only at a start that recovered a row: a trusting one did not (the
   // spin-up ratchet's w38 to w41), though it may carry some.

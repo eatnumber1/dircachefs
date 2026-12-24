@@ -157,6 +157,9 @@ absl::Status BackingSyncFileRange(const FileDescriptor &fd, int64_t offset,
 // The same of the whole file, waiting before and after: its data is written, or
 // fails to be.
 absl::Status BackingWriteOut(const FileDescriptor &fd);
+// Whether an earlier write of the file's data has failed that `fd` was not told
+// of yet: that error, once. No I/O, and no wait for any.
+absl::Status BackingUnheardError(const FileDescriptor &fd);
 absl::Status BackingFallocate(const FileDescriptor &fd, int mode, off_t offset,
                               off_t len);
 absl::StatusOr<size_t> BackingPread(const FileDescriptor &fd, void *buf,

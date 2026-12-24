@@ -199,10 +199,12 @@ int cmd_count(char *const args[], int count) {
  * ended. It counts the replies without an error (ok.*): a failed open is in
  * request.* but has no RELEASE. A key of a predicate may be a sum "A+B".
  * With NODES, lookup_nodes==NODES must hold too: the FORGETs after a
- * drop_caches or an unlink. The processes after "--" are waitcount's: the
+ * drop_caches or an unlink. And work_left==0: what the daemon does after them,
+ * a sync point too, has ended. The processes after "--" are waitcount's: the
  * wait ends with a failure if one ends first. */
 int cmd_waithandles(char *const args[], int count) {
   static char before[1 << 20];
+  static char work_done[] = "work_left==0";
   char file_pred[2][128];
   char **wait_args;
   char nodes_pred[64];
@@ -215,7 +217,7 @@ int cmd_waithandles(char *const args[], int count) {
             "[-- PID...]\n");
     return 2;
   }
-  wait_args = calloc((size_t)count + 2, sizeof(*wait_args));
+  wait_args = calloc((size_t)count + 3, sizeof(*wait_args));
   if (wait_args == NULL) return 2;
   read_counters(args[1], before, sizeof(before));
   snprintf(file_pred[0], sizeof(file_pred[0]),
@@ -229,15 +231,16 @@ int cmd_waithandles(char *const args[], int count) {
   wait_args[0] = args[0];
   wait_args[1] = file_pred[0];
   wait_args[2] = file_pred[1];
+  wait_args[3] = work_done;
   if (head == 3) {
     snprintf(nodes_pred, sizeof(nodes_pred), "lookup_nodes==%s", args[2]);
-    wait_args[3] = nodes_pred;
+    wait_args[4] = nodes_pred;
   }
-  /* The predicates are head + 1 words with the file; "--" and the pids
+  /* The predicates are head + 2 words with the file; "--" and the pids
    * follow as they came. */
-  memcpy(wait_args + head + 1, args + head,
+  memcpy(wait_args + head + 2, args + head,
          (size_t)(count - head) * sizeof(*wait_args));
-  rc = cmd_waitcount(wait_args, count + 1);
+  rc = cmd_waitcount(wait_args, count + 2);
   free(wait_args);
   return rc;
 }
@@ -247,9 +250,11 @@ int cmd_waithandles(char *const args[], int count) {
  * The checking daemon is single-threaded and writes its counters after each
  * request in request order, and the kernel never answers a STATFS from a
  * cache: so the barrier reads ended.STATFS, sends a STATFS of DIR, and waits
- * until ended.STATFS is one more. The processes after "--" are waitcount's. */
+ * until ended.STATFS is one more and work_left is 0: a sync point goes on
+ * between requests. The processes after "--" are waitcount's. */
 int cmd_barrier(char *const args[], int count) {
   static char contents[1 << 20];
+  static char work_done[] = "work_left==0";
   char pred[64];
   char **wait_args;
   struct statfs fs;
@@ -267,13 +272,14 @@ int cmd_barrier(char *const args[], int count) {
             strerror(errno));
     return 1;
   }
-  wait_args = calloc((size_t)count, sizeof(*wait_args));
+  wait_args = calloc((size_t)count + 1, sizeof(*wait_args));
   if (wait_args == NULL) return 2;
   wait_args[0] = args[0];
   wait_args[1] = pred;
+  wait_args[2] = work_done;
   /* "--" and the pids, as they came. */
-  memcpy(wait_args + 2, args + 2, (size_t)(count - 2) * sizeof(*wait_args));
-  rc = cmd_waitcount(wait_args, count);
+  memcpy(wait_args + 3, args + 2, (size_t)(count - 2) * sizeof(*wait_args));
+  rc = cmd_waitcount(wait_args, count + 1);
   free(wait_args);
   return rc;
 }

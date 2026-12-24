@@ -851,7 +851,7 @@ dcfs symbolizes to the same function in both and, from the build's, to a file
 and line.
 
 The helpers that few guests run (`RARE_GUEST_HELPERS` in `guest_helpers.bzl`:
-`dcfs_bench`, `golden_expand`, `crash_states`, `fsstress`, `fsx`, `replay-log`,
+`dcfs_bench`, `crash_states`, `fsstress`, `fsx`, `replay-log`,
 `sibylfs_report`, `memory_verdicts`) are not in the image but in the archive of
 the guests that name them, which is appended after the image as the guest's
 scripts are (the scripts archive: `/bin/<name>` beside `/tests/`), so that a

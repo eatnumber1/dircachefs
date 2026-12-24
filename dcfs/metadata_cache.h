@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -1062,6 +1063,10 @@ struct Holders {
   uint64_t dirty_since = 0;
 };
 absl::StatusOr<Holders> HoldersOf(Context &ctx, InodeId id);
+// What stands for the seq of a directory's failed row: no name it holds is
+// durable, whatever the row's age (known_bugs/writeback_dir_failed_forgotten).
+inline constexpr uint64_t kFailedDirectory =
+    std::numeric_limits<uint64_t>::max();
 // The seq of directory `id`'s mutation row; 0: none. A row keeps the seq it was
 // made with until it goes, so that every name the directory had when the
 // table's clock said less is durable.
@@ -1087,6 +1092,11 @@ absl::Status ClearCovered(Context &ctx, std::span<const InodeId> ids);
 // `error` is what it was told, which the kernel then tells no descriptor of
 // dcfs's again: dcfs tells the opens (TellWriteError).
 absl::Status MarkSyncFailed(Context &ctx, InodeId id, int error);
+// ... and of every dirty directory, after a crash of the daemon where its fsync
+// may have been told of a failure (FsyncTellsOnce) that it had not marked yet
+// (formal/known_bugs/writeback_dir_crash_forgets_failed; a written file's row
+// is marked by ReviseNeeds).
+absl::Status MarkDirectoriesFailed(Context &ctx);
 // WriteError's rule for `id`: what an open made now starts from; and the errno
 // that the fsync of one that has got as far as `seen` is told, 0 if none. While
 // nobody has been told, the row says so (dirty.untold), so that the first fsync
@@ -1127,8 +1137,10 @@ struct RowsToRecover {
   // StartRun adds the files that were held (ListHeld), whose attributes are
   // unknown as well.
   std::vector<InodeId> accessed;
-  // Whether the last run ended uncleanly (StartRun).
+  // Whether the last run ended uncleanly (StartRun); and whether it died on
+  // this boot (LastRun::kDied).
   bool unclean = false;
+  bool last_run_died = false;
 };
 absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx);
 
@@ -1219,7 +1231,11 @@ enum class LastRun {
   kDied,         // on this boot
   kAnotherBoot,  // however it ended
 };
-absl::Status ReviseNeeds(Context &ctx, LastRun last);
+// `same_instance`: the source is the mount it was. Another shows a page cache
+// of its own, with no error of an earlier one's to tell a program of, so none
+// that was still untold is told (dirty.untold), as natively. (But a superblock
+// that another mount kept has them still: the first fsync there hears nothing.)
+absl::Status ReviseNeeds(Context &ctx, LastRun last, bool same_instance);
 
 // The start that trusts the dirty set the last run left (StartRun: a clean
 // stop on this boot over this instance of the backing filesystem): what

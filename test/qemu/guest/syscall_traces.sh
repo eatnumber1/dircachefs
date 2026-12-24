@@ -276,7 +276,9 @@ statx(backing)
 openat(procfd)
 ioctl(backing)
 close(backing)
+statx(backing)
 getxattr(procfd) !ENODATA
+sync_file_range(backing)
 statx(backing)
 openat(procfd)
 close(backing)
@@ -294,19 +296,7 @@ strace_budget budget-write write
 # Linux v7.3-rc7), so the write's file_remove_privs asks for it
 # (FUSE_CAP_HANDLE_KILLPRIV_V2).
 strace_op fsync dd if=/dev/zero of="$MNT/wr" bs=4096 count=1 conv=notrunc,fsync
-strace_golden fsync fsync <<'EOT'
-statx(backing)
-statx(backing)
-open_by_handle_at(backing)
-statx(backing)
-openat(procfd)
-ioctl(backing)
-close(backing)
-getxattr(procfd) !ENODATA
-fsync(backing)
-statx(backing)
-close(backing)
-EOT
+strace_golden fsync fsync </tests/syscall_traces_fsync.golden
 strace_budget budget-fsync fsync
 
 # FSYNC of a read-only open: the backing fsync, and the WAL fsync of what
@@ -390,21 +380,16 @@ strace_budget budget-held-stat held-stat
 
 # The periodic sync point, after the reply of the first request once the
 # interval has passed (the clock moved past it; no sleep: the daemon reads the
-# real-time clock), with the dirty set non-empty (the chmod's row): the
-# STATFS's own fstatfs; its reply; syncfs, the read-only guard's fstatfs and,
-# for an ext4 source before Linux 6.13 only, the fsync of the source's root
-# (guest/sync_point.golden says which, by dcfs/backing_filesystem.h); the dirty
-# set's clearing; and the cache's durable point (an fsync of its WAL), one per
-# interval. A second STATFS, with its fstatfs, is answered once all that is
-# done, so the trace holds it.
+# real-time clock), with the dirty set non-empty: the STATFS's own fstatfs; its
+# reply; then, in steps, the point: each written file's data is written out, one
+# fsync of the root commits all, each followed by the read-only guard's fstatfs.
+# Its rows wait for a later change (ext4). The barrier makes the STATFS and
+# waits for the point's end: a STATFS has no handle that strace_op could wait
+# for.
 date -s "@$(($(date +%s) + 1000001))" >/dev/null
-strace_op sync-point stat -f "$MNT" "$MNT"
-strace_golden sync-point sync-point <<EOT
-$(/bin/golden_expand /tests/sync_point.golden)
-EOT
-# The budget of the sync point that the golden says it is: with the fsync of
-# the source's root (ext4 before Linux 6.13) or without it.
-strace_budget budget-sync-point sync-point "$(/bin/golden_expand -b sync-point /tests/sync_point.golden)"
+strace_op sync-point testutil barrier "$STRACE_COUNTERS" "$MNT" -- "$DAEMON_PID"
+strace_golden sync-point sync-point </tests/sync_point.golden
+strace_budget budget-sync-point sync-point
 
 require_no_reclaim no-reclaim
 

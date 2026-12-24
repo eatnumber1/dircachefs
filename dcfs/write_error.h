@@ -32,7 +32,10 @@ class WriteError {
     return error_;
   }
 
-  // The errno, if nobody has been told yet; else 0.
+  // The errno, if nobody has been told yet; else 0. (A close on NFS is told it
+  // too, and catches no open up, fs/nfs/nfs4file.c:nfs4_file_flush, Linux
+  // v6.18: so whoever serves a FLUSH there has to ask this, beside what the
+  // shared descriptor's own close is told.)
   int Untold() const { return told_ ? 0 : error_; }
 
  private:

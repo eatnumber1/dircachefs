@@ -238,23 +238,4 @@ else
 fi
 stop_daemon
 
-# --- a sync point empties the dirty set -------------------------------------
-
-must_start sync-start /tmp/dcfs-4.log
-touch "$MNT/c/c3"
-rm "$MNT/c/c3"
-# With the kernel's expiry at zero, the next request runs the sync point
-# (testutil sync-point). (A readdir, since the kernel would answer a stat
-# from its own attribute cache without asking dcfs.)
-/bin/testutil sync-point "$MNT" -- ls "$MNT" >/dev/null
-crash_daemon
-must_start restart-after-sync /tmp/dcfs-5.log
-if grep -q "did not shut down cleanly.*recovered 0 dirty" /tmp/dcfs-5.log; then
-	pass sync-point-emptied-dirty-set
-else
-	fail sync-point-emptied-dirty-set "$(grep "cleanly" /tmp/dcfs-5.log)"
-fi
-warm_check after-sync-point-warm
-stop_daemon
-
 exit "$FAILED"

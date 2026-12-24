@@ -299,10 +299,10 @@ void Readdirplus(const Incoming &in, const ReaddirplusRequest &r) {
         });
 }
 
-void Releasedir(const Incoming &in, const ReleasedirRequest & /*r*/) {
+void Releasedir(const Incoming &in, const ReleasedirRequest &r) {
   Serve(in, {.op = Op::kReleasedir, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Releasedir(fr, in.node());
+          return fs.Releasedir(fr, in.node(), r);
         });
 }
 

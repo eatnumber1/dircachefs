@@ -304,7 +304,8 @@
  *       has ended every request sent to it before this call, the work after
  *       each reply included: it reads ended.STATFS of <file>, statfs(2)s
  *       <dir> (which the kernel never answers from a cache) and waits for
- *       ended.STATFS to be one more. The daemon is single-threaded and
+ *       ended.STATFS to be one more and work_left to be 0 (a sync point under
+ *       way has ended). The daemon is single-threaded and
  *       counts in request order. Used by guest/syscall_traces.sh and
  *       test/qemu/guest/daemon_costs.cc.
  *   testutil opath-hold <path>

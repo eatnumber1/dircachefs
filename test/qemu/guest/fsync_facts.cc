@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/fsync_facts.h"
 
+#include <fcntl.h>
+#include <linux/fs.h>  // FIBMAP
 #include <linux/magic.h>
 #include <sys/statfs.h>
 #include <sys/utsname.h>
@@ -20,6 +22,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (FIBMAP's)
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -107,6 +111,34 @@ absl::Status FailingDiskTest::Unmount() const {
 
 absl::Status FailingDiskTest::FailWrites() {
   return dm_->Switch("flakey", kFailsWrites);
+}
+
+absl::StatusOr<DiskRange> FailingDiskTest::BlockOf(const std::string &path) {
+  constexpr uint64_t kSector = 512;
+  ASSIGN_OR_RETURN(FileDescriptor file,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+  ASSIGN_OR_RETURN(struct statfs fs, syscalls::statfs(path));
+  // In: the file's first block; out: the filesystem's, 0 for a hole.
+  int block = 0;
+  RETURN_IF_ERROR(BackingIoctl<FIBMAP>(file, &block).status());
+  if (block <= 0) return InternalErrorBuilder() << "no block: " << path;
+  uint64_t length = static_cast<uint64_t>(fs.f_bsize) / kSector;
+  return DiskRange{.start = static_cast<uint64_t>(block) * length,
+                   .length = length};
+}
+
+absl::Status FailingDiskTest::FailRange(const DiskRange &range) {
+  ASSIGN_OR_RETURN(uint64_t disk, DiskSectors("vdc"));
+  uint64_t end = range.start + range.length;
+  return dm_->Switch(
+      {{.sectors = range.start, .type = "linear", .params = "/dev/vdc 0"},
+       // Not flakey, which has a share in every flush of the device and fails
+       // it too, the log's with it (drivers/md/dm-flakey.c:flakey_ctr,
+       // num_flush_bios; Linux v6.12, v6.18, v7.3-rc7).
+       {.sectors = range.length, .type = "error"},
+       {.sectors = disk - end,
+        .type = "linear",
+        .params = absl::StrCat("/dev/vdc ", end)}});
 }
 
 absl::Status FailingDiskTest::DropWrites() {

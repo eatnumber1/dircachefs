@@ -168,6 +168,9 @@ class Observers final : public ProtocolEvents {
   void WritesEnded(Context &ctx, Ino id) override {
     for (ProtocolEvents *o : observers_) o->WritesEnded(ctx, id);
   }
+  void DaemonWorked(Context &ctx, bool work_left) override {
+    for (ProtocolEvents *o : observers_) o->DaemonWorked(ctx, work_left);
+  }
   void DeadConnectionsGone(Context &ctx) override {
     for (ProtocolEvents *o : observers_) o->DeadConnectionsGone(ctx);
   }

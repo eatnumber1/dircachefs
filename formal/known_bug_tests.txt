@@ -266,6 +266,8 @@ unmapped: writeback_commit_before_size_ext4
 writeback_crash_forgets_failed | //dcfs:dir_cache_fs_test SyncPointTest.AStartAfterADeathDoubtsEveryWrittenFile
 writeback_dir_covers_file | //dcfs:dir_cache_fs_test SyncPointTest.OneFsyncAnObjectTheDirectoriesFirst
 writeback_dir_covers_unsyncable | //dcfs:dir_cache_fs_test SyncPointTest.AChangedSymlinkWaitsForAProgramsSync
+writeback_dir_crash_forgets_failed | //dcfs:dir_cache_fs_test SyncPointTest.ADirectoryIsInDoubtAfterADeath
+writeback_dir_failed_forgotten | //dcfs:dir_cache_fs_test SyncPointTest.ADirectoryWhoseWriteFailedKeepsItsRow
 writeback_evicted_size | //dcfs:dir_cache_fs_test SyncPointTest.APointSeesTheSizeOfAFileReadBackFromTheDisk
 writeback_failed_forgotten | //dcfs:dir_cache_fs_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
 writeback_failed_in_memory | //dcfs:dir_cache_fs_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
@@ -286,6 +288,7 @@ writeback_rename_leaves_created | //dcfs:dir_cache_fs_test DirtyNeedsTest.AChang
 writeback_signal_before | //dcfs:dir_cache_fs_test SyncPointTest.XfsIsAskedWhetherItStoppedAfterEachFsync
 unmapped: writeback_signal_before_ext4
 writeback_statvfs_signal | //dcfs:dir_cache_fs_test BtrfsSyncPointTest.NoRowGoesOverAFailedCallOfThePoint
+writeback_syncfs_clears_dirs | //dcfs:dir_cache_fs_test SyncPointTest.ADirectoryWhoseWriteFailedKeepsItsRow
 writeback_syncfs_clears_written | //dcfs:dir_cache_fs_test SyncPointTest.AProgramsSyncLeavesAWrittenFilesRow
 writeback_syncfs_failure_held | //dcfs:dir_cache_fs_test SyncPointTest.AFailedSyncMarksAFileAMappingMayStoreToAsWell
 writeback_syncfs_failure_unmarked | //dcfs:dir_cache_fs_test SyncPointTest.AProgramsSyncLeavesAWrittenFilesRow

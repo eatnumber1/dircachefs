@@ -63,7 +63,7 @@ absl::StatusOr<std::optional<std::string>> DaemonCounterKey(
   constexpr std::string_view kOk = "ok.";
   if ((absl::StartsWith(name, kEnded) && name.size() > kEnded.size()) ||
       (absl::StartsWith(name, kOk) && name.size() > kOk.size()) ||
-      name == "lookup_nodes" || name == "root_lookups" ||
+      name == "lookup_nodes" || name == "root_lookups" || name == "work_left" ||
       name == "dead_connections_gone") {
     return std::nullopt;
   }

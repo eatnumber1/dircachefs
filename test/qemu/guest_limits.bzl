@@ -226,7 +226,6 @@ GUEST_LIMITS = {
     "//test/qemu:flight_recorder_failed_test": ("short", 99, 3.8, 19.3, "2026-12-19", "plain"),
     "//test/qemu:flight_recorder_kill_test": ("short", 98, 4.3, 14.3, "2026-12-19", "plain"),
     "//test/qemu:flight_recorder_test": ("short", 98, 3.2, 7.6, "2026-12-19", "plain"),
-    "//test/qemu:golden_test": ("short", 99, 4.0, 12.5, "2026-12-19", "plain"),
     "//test/qemu:guest_test": ("moderate", 147, 6.0, 30.4, "2026-12-19", "plain"),
     "//test/qemu:handle_open_test": ("short", 40, 4.9, 13.8, "2026-12-19", "asan"),
     "//test/qemu:handle_open_test_6_12": ("short", 40, 6.1, 15, "2026-12-19", "coverage"),

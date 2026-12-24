@@ -37,9 +37,9 @@ test/qemu/guest/fault_ace.sh 475
 test/qemu/guest/fault_backing.sh 113
 test/qemu/guest/fault_cache.sh 159
 test/qemu/guest/fault_dcfs_lib.sh 132
-test/qemu/guest/fault_freeze.sh 333
+test/qemu/guest/fault_freeze.sh 313
 test/qemu/guest/fault_lib.sh 132
-test/qemu/guest/fault_power.sh 559
+test/qemu/guest/fault_power.sh 547
 test/qemu/guest/fault_recover.sh 472
 test/qemu/guest/fault_selftest.sh 130
 test/qemu/guest/fault_shutdown.sh 506
@@ -65,7 +65,7 @@ test/qemu/guest/noisy_kernel.sh 10
 test/qemu/guest/passthrough.sh 151
 test/qemu/guest/pjdfstest.sh 125
 test/qemu/guest/pjdfstest_lib.sh 6
-test/qemu/guest/power.sh 169
+test/qemu/guest/power.sh 156
 test/qemu/guest/pynfs.sh 5
 test/qemu/guest/quiet_kernel.sh 55
 test/qemu/guest/ram_disks.sh 97
@@ -89,7 +89,7 @@ test/qemu/guest/stress_lib.sh 80
 test/qemu/guest/stress_long.sh 2
 test/qemu/guest/stress_random.sh 2
 test/qemu/guest/stress_short.sh 2
-test/qemu/guest/syscall_traces.sh 249
+test/qemu/guest/syscall_traces.sh 237
 test/qemu/guest/systemd_install.sh 48
 test/qemu/guest/systemd_run.sh 30
 test/qemu/guest/write.sh 525

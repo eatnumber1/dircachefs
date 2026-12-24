@@ -62,14 +62,14 @@ TEST(SyncTimerTest, AChangeIsSyncedWithNoRequestAfterTheKernelsWriteback) {
                         .cache_db = absl::StrCat(TestTmp(), "/cache/dcfs.db"),
                         .flags = {"stderrthreshold=0"}}));
   ASSERT_THAT(Mkdir(absl::StrCat(kMnt, "/d")), IsOk());
-  constexpr timespec kBefore = {.tv_sec = 40};
+  constexpr timespec kBefore = {.tv_sec = 40, .tv_nsec = 0};
   ASSERT_THAT(syscalls::nanosleep(kBefore), IsOk());
   EXPECT_EQ(SyncPoints(*mount), 0);
-  constexpr timespec kPast = {.tv_sec = 10};
+  constexpr timespec kPast = {.tv_sec = 10, .tv_nsec = 0};
   ASSERT_THAT(syscalls::nanosleep(kPast), IsOk());
   EXPECT_EQ(SyncPoints(*mount), 1);
   // (Many times 45 s; each second costs the guest's own sampler some.)
-  constexpr timespec kLong = {.tv_sec = 1'000};
+  constexpr timespec kLong = {.tv_sec = 1'000, .tv_nsec = 0};
   ASSERT_THAT(syscalls::nanosleep(kLong), IsOk());
   EXPECT_EQ(SyncPoints(*mount), 1);
   ASSERT_THAT(mount->Unmount(), IsOk());

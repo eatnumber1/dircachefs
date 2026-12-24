@@ -6,6 +6,7 @@
 #ifndef TEST_QEMU_GUEST_FSYNC_FACTS_H_
 #define TEST_QEMU_GUEST_FSYNC_FACTS_H_
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -34,6 +35,12 @@ absl::StatusOr<std::string> VariantFilesystem();
 // ones the test asks for happens on its own.
 std::string MountOptions(std::string_view filesystem);
 
+// Sectors of a disk.
+struct DiskRange {
+  uint64_t start = 0;
+  uint64_t length = 0;
+};
+
 // vdc, under a device-mapper device that works until FailWrites, mounted by
 // the test with Mount. vdc is formatted by the BUILD target; each test checks
 // its magic itself, as the fixtures of kernel_facts_test.cc do.
@@ -52,6 +59,12 @@ class FailingDiskTest : public ::testing::Test {
   // From now on every write fails and reads work (dm-flakey in its down
   // interval for good, as fault_lib.sh's error-writes).
   absl::Status FailWrites();
+  // Where the one block of the file `path` lies. (Asking writes the file's
+  // data out first, fs/iomap/fiemap.c:iomap_bmap, Linux v6.18.)
+  static absl::StatusOr<DiskRange> BlockOf(const std::string &path);
+  // From now on I/O of that range alone fails: the filesystem's own writes, its
+  // log's among them, reach the disk.
+  absl::Status FailRange(const DiskRange &range);
   // From now on every write is acknowledged and dropped, and reads work: the
   // disk as a power cut leaves it (dm-flakey's drop_writes, as fault_lib.sh's
   // drop-writes). What the filesystem writes after this, an unmount included,

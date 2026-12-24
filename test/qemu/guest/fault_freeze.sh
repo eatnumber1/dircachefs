@@ -329,33 +329,6 @@ else
 	fail no-unknown-name-after-thaw "unknown dentries remain: $(sql "SELECT CAST(name AS TEXT) FROM dentries WHERE state='unknown'")"
 fi
 
-# --- a sync point during a freeze ---------------------------------------------
-
-fd_crash
-if start; then pass sync-run-mount; else
-	fail sync-run-mount "daemon did not mount within 10s"
-	exit "$FAILED"
-fi
-# A mutation (the dirty set holds a row, durably), then the freeze: the next
-# request, for a name the kernel has not looked up (this mount is new), with
-# the kernel's expiry at zero (testutil sync-point), runs the sync point,
-# which makes syncfs(2) of the frozen filesystem.
-touch "$MNT/d2/s1"
-dirty_before=$(sql 'SELECT count(*) FROM dirty')
-fd_freeze back || fail sync-freeze "FIFREEZE failed"
-expect_answered sync-point-request-during-freeze \
-	"$TESTUTIL" sync-point "$MNT" -- stat "$MNT/d2/d"
-dirty_after=$(sql 'SELECT count(*) FROM dirty')
-expect_answered request-after-the-sync-point stat "$MNT/d1/a"
-echo "freeze-table: a sync point during a freeze: dirty rows ${dirty_before%;} before the first request, ${dirty_after%;} after"
-if [ "${dirty_before%;}" -ge 1 ] && [ "${dirty_after%;}" -lt "${dirty_before%;}" ]; then
-	pass sync-point-ran-while-frozen
-else
-	fail sync-point-ran-while-frozen "the dirty set did not shrink: ${dirty_before%;} -> ${dirty_after%;}"
-fi
-fd_thaw back
-served_equals_backing sync-point-served
-
 # --- SIGTERM during a freeze ---------------------------------------------------
 
 # Without a held mutation: the shutdown, which makes no request to the frozen

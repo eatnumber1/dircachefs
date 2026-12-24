@@ -585,11 +585,11 @@ crashed ro
 "$TESTUTIL" sync-point "$MNT" -- \
 	sh -c 'ls "$1/a"; touch "$1/y"; ls "$1/a"' sh "$MNT/ro" >/dev/null 2>&1
 echo "fault_shutdown.sh: ro: sync points: $(grep -c 'sync of the backing filesystems failed' "$LOG") failed"
-# On btrfs the second sync point is the read-only guard's: syncfs itself
-# succeeds there. On ext4 stopped without a mark the sync points are the
+# On btrfs a START_SYNC says that the filesystem went read-only (a syncfs
+# would not). On ext4 stopped without a mark the sync points are the
 # fsync guard's (6.12's syncfs succeeds; 6.13 and 6.14 fail it first). ext4
 # from 6.15 keeps failing syncfs, and xfs shuts down.
-guarded=$(grep -c "went read-only during the run" "$LOG")
+guarded=$(grep -c "sync of the backing filesystems failed.*BTRFS_IOC_START_SYNC: Read-only" "$LOG")
 if [ "$FSTYPE" = btrfs ]; then
 	if [ "$guarded" -ge 1 ]; then
 		pass ro-guard-fired

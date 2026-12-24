@@ -640,6 +640,9 @@ class ProtocolEvents {
   // DeadGone). Counted, so that a guest test can wait for a check it
   // cannot see (it runs at the loop's wake-up after a reply).
   virtual void DeadConnectionsGone(Context & /*ctx*/) {}
+  // The daemon's own work after a request (DirCacheFS::RunDueSyncPoint), or a
+  // piece of it: whether some is left, which goes on between requests.
+  virtual void DaemonWorked(Context & /*ctx*/, bool /*work_left*/) {}
 
   // --- Files: the revalidation model (formal/reval.tla) --------------
   //

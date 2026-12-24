@@ -244,7 +244,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Readlink|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|readability-function-cognitive-complexity|30
 dcfs/dir_cache_fs.cc|DirCacheFS::RefreshAttrsOf|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Release|readability-function-cognitive-complexity|38
-dcfs/dir_cache_fs.cc|DirCacheFS::Releasedir|readability-convert-member-functions-to-static|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Rename|readability-function-cognitive-complexity|38
 dcfs/dir_cache_fs.cc|DirCacheFS::RequireAttr|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|const_local_value|1
@@ -1074,8 +1073,6 @@ test/qemu/guest/flight_recorder.cc|StopRecorder|status_without_builder|1
 test/qemu/guest/flight_recorder_kill_test.cc|RunFlush|status_without_builder|1
 test/qemu/guest/fsync_facts.cc|KernelIsAtLeast|status_without_builder|1
 test/qemu/guest/fsync_facts.cc|VariantFilesystem|status_without_builder|1
-test/qemu/guest/golden.cc|ExpandGolden|status_without_builder|1
-test/qemu/guest/golden_expand.cc|main|pointer_without_nullability|1
 test/qemu/guest/guest.cc|LacksWritebackFloor|status_without_builder|1
 test/qemu/guest/guest_test.cc|Reply|pointer_without_nullability|1
 test/qemu/guest/guest_test.cc|TEST|status_without_builder|1

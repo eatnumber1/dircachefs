@@ -18,7 +18,6 @@ RARE_GUEST_HELPERS = [
     "dcfs_bench",
     "fsstress",
     "fsx",
-    "golden_expand",
     "memory_verdicts",
     "replay-log",
     "sibylfs_report",
@@ -42,7 +41,6 @@ GUEST_HELPERS_OF_SCRIPT = {
     "stress_long.sh": ["fsstress", "fsx"],
     "stress_random.sh": ["fsstress", "fsx"],
     "stress_short.sh": ["fsstress", "fsx"],
-    "syscall_traces.sh": ["golden_expand"],
 }
 
 def guest_helpers(script):
