@@ -130,7 +130,16 @@ invocation", the client was gone and the wrapper's exit status was 8, Bazel's
 own status for an interrupted build. bazelisk 1.25.0 (`/usr/bin/bazel`) was not
 measured: the wrapper refuses it, and Bazel may not be run another way.
 
-The only flag it ever adds is a run's `--script_path`.
+The only flags it ever adds are a run's `--script_path` and those that give a
+`coverage` command an output base of its own (`coverage_apart`): `--output_base`
+(the lane's own, with `-coverage` after it), `--max_idle_secs=300` and
+`--symlink_prefix=bazel-coverage-`. One server holds the analysis of one
+configuration, so coverage in the lane's base discarded the analysis of every
+other command and the other way round. Measured on 2026-12-23 in one lane: the
+next test after coverage took 5 to 9 s with nothing discarded; coverage itself
+274 s the first time in its base, 90 s on a new server and 4 s on a live one,
+whose memory was 0.74 GB. A command that names its `--output_base` is left as it
+is (CI's `coverage.sh`). A lane's `-coverage` base goes when its own does.
 
 The disk check and the pin are always on: no environment variable, argument or
 other switch turns either off (F214, "no escape hatch"; `NoSwitchTest` in
@@ -252,14 +261,16 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   `bazel run` sets; a relative `--lcov` is relative to where `bazel run` was
   run.
 - The lcov is Bazel's combined report. Without `--lcov` it is
-  `bazel-out/_coverage/_coverage_report.dat`: the report of the last
-  `bazel coverage` run, read through the `bazel-out` symlink (the output path
-  holds `_coverage/`). With it, any report, the raw one or the one CI publishes
+  `bazel-coverage-out/_coverage/_coverage_report.dat`: the report of the last
+  `bazel coverage` run through `bazel_gate`, by the link to coverage's own
+  output base. `bazel-out` is never read: an old report there would be judged
+  as if it were new. With it, any report, the raw one or the one CI publishes
   (`ci-coverage/coverage.lcov`: `SF`, `DA` and `BRDA` records of `dcfs/`,
   `bench/` and `tools/`); it must have been made at `HEAD`: the line numbers of
   the diff are the line numbers of the report. Take it from the CI run of the
   pushed commit (artifact `coverage-lcov`) or make it by running
-  `.github/ci/coverage.sh --config=presubmit`: 40:50 with the test cache off
+  `.github/ci/coverage.sh --config=presubmit`, whose report is then
+  `--lcov=ci-coverage/coverage.lcov`: 40:50 with the test cache off
   and the build cache warm, 12 s when nothing changed (F277c cost note).
 - Why it is not a Bazel test any more: a test's inputs are declared files, and
   the only way to hand it a report and a diff the commands made was a

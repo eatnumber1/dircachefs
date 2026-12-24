@@ -221,6 +221,9 @@ constexpr char kPushedFix[] =
 // The diff-coverage check, built at BASE when a range needs it (it refuses
 // with exit 1, and its exit 2 is no verdict).
 constexpr char kCoverageNoVerdict[] = "the coverage run gave no verdict";
+// The link to the output path of coverage's own output base, which the wrapper
+// has a coverage run leave in the checkout (bazel_gate.py, coverage_apart).
+constexpr char kCoverageLink[] = "bazel-coverage-out";
 constexpr char kDiffCoverageTool[] = "diff_coverage/check";
 // How many errors of a failed analysis its refusal quotes: chosen, enough to
 // show the cause, not the hundreds a broken macro makes.
@@ -692,6 +695,9 @@ class Gate {
   std::string record_arg_;
   std::string record_dir_;
   std::string mode_;
+  // The --output_base coverage names in CI's modes (CoverageAnalysis); here
+  // the wrapper gives it one of its own.
+  std::string coverage_base_;
   std::string base_arg_;
   std::string tip_arg_;
 
@@ -1757,8 +1763,10 @@ std::vector<std::string> Gate::CoverageArguments(
     const std::vector<std::string> &tests,
     const std::vector<std::string> &flags) const {
   std::vector<std::string> argv = {
-      "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"), "bazel",
-      "coverage"};
+      "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"),
+      "bazel"};
+  if (!coverage_base_.empty()) argv.push_back(coverage_base_);
+  argv.emplace_back("coverage");
   for (const std::string &flag : tree_flags_) argv.push_back(flag);
   // The flags of coverage.sh --config=presubmit, then the caller's, and the
   // tests it selects.
@@ -1828,6 +1836,9 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &judged,
                            std::string *report) {
   std::string output;
   int code = 0;
+  // An earlier run's link would lead to that run's report.
+  std::string link = absl::StrCat(wt_, "/", kCoverageLink);
+  syscalls::unlink(link).IgnoreError();
   if (!RunCoverage(tests, CoverageTestFlags(), &output, &code)) return false;
   if (code == kBazelTestsFailed) {
     RefuseFailedCoverage(judged, tests, output);
@@ -1845,13 +1856,11 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &judged,
     if (!NoKey(output)) return false;
     return Die(absl::StrCat(kCoverageNoVerdict, " (bazel exit ", code, ")"));
   }
-  absl::StatusOr<std::string> path = BazelOutput({"info", "output_path"});
-  if (!path.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(
-        absl::StrCat(kCoverageNoVerdict, " (", path.status().ToString(), ")"));
+  if (!syscalls::stat(link).ok()) {
+    return Die(absl::StrCat(kCoverageNoVerdict, " (it left no link ",
+                            kCoverageLink, " in ", wt_, ")"));
   }
-  *report = absl::StrCat(Trimmed(*path), "/_coverage/_coverage_report.dat");
+  *report = absl::StrCat(link, "/_coverage/_coverage_report.dat");
   return true;
 }
 
@@ -2423,6 +2432,17 @@ bool Gate::AnalyzerDependents() {
 // --local as diff coverage does.
 bool Gate::CoverageAnalysis() {
   std::int64_t started = Monotonic();
+  if (!mode_.empty()) {
+    // A runner's toolchain is restored into its default base, and it runs one
+    // configuration: a second base would unpack every repository again.
+    absl::StatusOr<std::string> base = BazelOutput({"info", "output_base"});
+    if (!base.ok()) {
+      if (SignalPending()) return Interrupted();
+      return Die(absl::StrCat("the coverage analysis gave no verdict (",
+                              base.status().ToString(), ")"));
+    }
+    coverage_base_ = absl::StrCat("--output_base=", Trimmed(*base));
+  }
   std::string output;
   int code = 0;
   if (!RunCoverage(TreeTargets(),

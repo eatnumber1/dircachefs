@@ -7,7 +7,8 @@ The wrapper runs only the Bazel launcher (bazelisk) whose sha256 is the pin
 below, found on PATH or in ~/.cache/dcfs, or downloaded and verified
 (resolve_launcher). A command that may run an action is refused while the
 output base's disk is short of space (space_refusal), and a test or coverage
-command that sets --test_timeout is refused (test_limit_refusal); an accepted
+command that sets --test_timeout is refused (test_limit_refusal); a coverage
+command runs in an output base of its own (coverage_apart); an accepted
 command starts its client at once: nothing queues, nothing is counted. The
 wrapper forwards
 SIGINT, SIGTERM, SIGHUP and SIGQUIT to the client and returns its status;
@@ -20,6 +21,7 @@ launcher").
 
 import argparse
 import contextlib
+import getpass
 import hashlib
 import os
 import pathlib
@@ -314,6 +316,45 @@ def test_limit_refusal(argv):
             "bazel_gate)")
 
 
+# What keeps coverage apart. The links are the workspace's bazel-coverage-out
+# and so on: diff_coverage_run.py and history_gate_main.cc read the report
+# through them. The server ends after five idle minutes: long enough for the
+# coverage runs of one gate, and it holds memory beside the lane's own.
+COVERAGE_IDLE_SECS = 300
+COVERAGE_LINKS = "bazel-coverage-"
+
+
+def coverage_apart(argv, directory):
+    """`argv`, with a `coverage` command put in an output base of its own.
+
+    A Bazel server holds the analysis of one configuration. Coverage's is
+    another, so a run in the lane's own base discarded the analysis of every
+    other command, and the next command discarded coverage's: 66 of the 130
+    analyses discarded on 2026-12-23 between 21:18 and 23:00. A command that
+    names its --output_base keeps it and gets no links (CI's coverage.sh: its
+    runner has one configuration, and its toolchain is in the default base).
+    """
+    command, _ = command_parts(argv)
+    if command != "coverage":
+        return argv
+    at = startup_end(argv)
+    if any(arg.startswith("--output_base=") for arg in argv[:at]):
+        return argv
+    # Bazel's own rule: the workspace is the nearest directory upwards with a
+    # MODULE.bazel, and its output base is named by the MD5 of its path.
+    # https://bazel.build/remote/output-directories#layout
+    workspace = next((top for top in (directory, *directory.parents)
+                      if (top / "MODULE.bazel").is_file()), None)
+    if workspace is None:
+        return argv
+    digest = hashlib.md5(str(workspace).encode(), usedforsecurity=False)
+    base = OUTPUT_ROOT / ("_bazel_" + getpass.getuser()) / (
+        digest.hexdigest() + "-coverage")
+    return ["--output_base=%s" % base,
+            "--max_idle_secs=%d" % COVERAGE_IDLE_SECS, *argv[:at + 1],
+            "--symlink_prefix=" + COVERAGE_LINKS, *argv[at + 1:]]
+
+
 def runs_program(argv):
     """Whether argv is a `bazel run` whose program the wrapper runs itself.
 
@@ -355,6 +396,8 @@ def main(argv):
     if refusal:
         print("bazel_gate: refusing to start: " + refusal, file=sys.stderr)
         return 1
+
+    bazel_args = coverage_apart(bazel_args, pathlib.Path.cwd())
 
     # The launcher is resolved after the room is known and before any
     # handler or client: only a file with the pinned hash is ever run.

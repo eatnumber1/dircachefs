@@ -2439,8 +2439,8 @@ TEST_F(DiffCoverageTest, AnUntakenBranchRefusesTheRangeWithTheChecksMessage) {
   EXPECT_THAT(checked, HasSubstr(absl::StrCat("--workspace=", repo_)));
   EXPECT_THAT(checked, HasSubstr(absl::StrCat("--base=", base_)));
   EXPECT_THAT(checked, HasSubstr(absl::StrCat("--head=", Rev("HEAD"))));
-  EXPECT_THAT(checked, HasSubstr(absl::StrCat("--lcov=", log_, ".outputs",
-                                              "/_coverage/"
+  EXPECT_THAT(checked, HasSubstr(absl::StrCat("--lcov=", repo_,
+                                              "/bazel-coverage-out/_coverage/"
                                               "_coverage_report.dat")));
   EXPECT_THAT(checked, HasSubstr("--prefix=tools/widget.cc"));
   EXPECT_EQ(Log(), "") << "AFTER ran after diff coverage refused";
@@ -2955,11 +2955,18 @@ TEST_F(DiffCoverageTest, ACoverageRunWithoutAKeyNamesTheRemedy) {
               HasSubstr("the coverage run gave no verdict (bazel exit 1)"));
 }
 
-TEST_F(DiffCoverageTest, AnOutputPathBazelCannotNameIsNoVerdict) {
+// The link an earlier coverage run left leads to that run's report, which says
+// nothing of this range.
+TEST_F(DiffCoverageTest, ARunThatLeavesNoLinkToItsReportIsNoVerdict) {
   ChangeWidget();
-  Expect(2, "the coverage run gave no verdict (INTERNAL: bazel exit ",
+  Passes(Dependents("//tools:widget_test"));
+  Remove({absl::StrCat(log_, ".diffcov")});
+  Expect(2,
+         "the coverage run gave no verdict (it left no link "
+         "bazel-coverage-out",
          {base_, "HEAD"},
-         Dependents("//tools:widget_test", {{"FAKE_INFO_STATUS", "1"}}));
+         Dependents("//tools:widget_test", {{"FAKE_COVERAGE_NOLINK", "1"}}));
+  EXPECT_EQ(Log(".diffcov"), "") << "an old report was judged";
 }
 
 // A PATH whose only python3 is one that removes itself once a query (`label
@@ -3328,6 +3335,8 @@ TEST_F(CoverageAnalysisTest, LocalAndCiModesRunTheAnalysisToo) {
   Succeeds({"--local", base_, "HEAD"});
   EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
   EXPECT_THAT(Log(".analysis"), Not(HasSubstr("--config=remote")));
+  // The wrapper gives coverage a base of its own.
+  EXPECT_THAT(Log(".argv"), Not(HasSubstr("--output_base=")));
   ExpectEveryBazelLocal();
   Git({"update-ref", "refs/remotes/origin/main", base_});
   for (std::string_view mode : {"--pushed", "--pull-request"}) {
@@ -3336,7 +3345,25 @@ TEST_F(CoverageAnalysisTest, LocalAndCiModesRunTheAnalysisToo) {
     EXPECT_THAT(run.out, HasSubstr("history gate: time: coverage analysis "))
         << mode;
     EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild")) << mode;
+    // A CI runner's toolchain is restored into its default base: another
+    // would unpack it, and every repository, a second time.
+    EXPECT_THAT(Log(".argv"),
+                HasSubstr("--output_base=/the/default/base coverage "))
+        << mode;
   }
+}
+
+TEST_F(CoverageAnalysisTest, ADefaultBaseBazelCannotNameIsNoVerdict) {
+  ChangeDocs();
+  Expect(2, "the coverage analysis gave no verdict (INTERNAL: bazel exit 1",
+         {"--pushed", base_, "HEAD"}, {{"FAKE_INFO_STATUS", "1"}});
+  EXPECT_EQ(Log(".analysis"), "");
+}
+
+TEST_F(CoverageAnalysisTest, ASigtermWhileTheDefaultBaseIsAskedEndsTheGate) {
+  ChangeDocs();
+  ExpectSignalEnds("TERM", kSigtermExit, {"--pushed", base_, "HEAD"},
+                   {{"FAKE_INFO_HANG", "1"}});
 }
 
 TEST_F(CoverageAnalysisTest, ALeftoverOfARangeCheckIsRefusedBeforeTheRun) {
@@ -3506,13 +3533,6 @@ TEST_F(DiffCoverageTest, ASigintWhileTheTestsAreQueriedPutsTheBranchBack) {
   ExpectSignalEnds(
       "INT", kSigintExit, {base_, "HEAD"},
       Dependents("//tools:widget_test", {{"FAKE_QUERY_HANG", "1"}}));
-}
-
-TEST_F(DiffCoverageTest, ASigtermWhileTheOutputPathIsAskedPutsTheBranchBack) {
-  ChangeWidget();
-  ExpectSignalEnds(
-      "TERM", kSigtermExit, {base_, "HEAD"},
-      Dependents("//tools:widget_test", {{"FAKE_INFO_HANG", "1"}}));
 }
 
 TEST_F(HistoryGateTest, ASigtermWhileTheTestsRunPutsTheBranchBack) {

@@ -24,9 +24,10 @@ A relative --lcov is relative to BUILD_WORKING_DIRECTORY, where `bazel run`
 was run: the program itself starts in its runfiles.
 
 --lcov defaults to the combined report of the last `bazel coverage` run,
-<workspace>/bazel-out/_coverage/_coverage_report.dat: the convenience
-symlink bazel-out is the output path (`bazel info output_path`), which holds
-_coverage/. A caller that has a report elsewhere, or no bazel-out, passes it.
+<workspace>/bazel-coverage-out/_coverage/_coverage_report.dat: the link that
+tools/agents/bazel_gate.py gives the output path of coverage's own output base.
+bazel-out is never read: it is where every other command builds, and a report
+there is an old one. A caller that has a report elsewhere passes it.
 --exemptions defaults to docs/coverage.md of the workspace.
 
 Exits 0 when nothing is uncovered, 1 when something is, 2 when no verdict can
@@ -47,7 +48,7 @@ import diff_coverage_check
 DIFF_COMMAND = ("git", "-c", "core.quotepath=off", "diff",
                 "--diff-algorithm=myers", "-U0", "--no-color", "--no-ext-diff")
 FILTER_SCRIPT = os.path.join(".github", "ci", "filter_lcov.sh")
-DEFAULT_REPORT = os.path.join("bazel-out", "_coverage",
+DEFAULT_REPORT = os.path.join("bazel-coverage-out", "_coverage",
                               "_coverage_report.dat")
 DEFAULT_EXEMPTIONS = os.path.join("docs", "coverage.md")
 

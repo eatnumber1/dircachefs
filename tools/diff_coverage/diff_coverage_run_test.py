@@ -425,18 +425,33 @@ class ReportTest(RangeCase):
 
     def test_without_lcov_the_report_of_the_last_coverage_run_is_read(self):
         self.change(["tools/a.cc"], NO_EXEMPTIONS)
-        # bazel-out is a symlink to the output path, which holds _coverage/
-        # (bazel info output_path); it is not in git, so no commit has it.
+        # bazel-coverage-out is a symlink to the output path of coverage's own
+        # output base (bazel_gate), which holds _coverage/; it is not in git,
+        # so no commit has it.
         output = self.root / "output_path"
         (output / "_coverage").mkdir(parents=True)
         (output / "_coverage" / "_coverage_report.dat").write_text(
             UNCOVERED, encoding="utf-8")
-        (self.repo / "bazel-out").symlink_to(output)
+        (self.repo / "bazel-coverage-out").symlink_to(output)
 
         status, out = self.tool(["--base", self.base])
 
         self.assertEqual(status, 1, out)
         self.assertIn("tools/a.cc:2: line has no hit", out)
+
+    def test_an_old_report_of_the_other_output_base_is_not_read(self):
+        # bazel-out is where every other command builds, the `bazel run` of
+        # this check too: a report there is from before coverage had a base of
+        # its own, and would pass a change it never measured.
+        self.change(["tools/a.cc"], NO_EXEMPTIONS)
+        stale = self.repo / "bazel-out" / "_coverage"
+        stale.mkdir(parents=True)
+        (stale / "_coverage_report.dat").write_text(COVERED, encoding="utf-8")
+
+        status, out = self.tool(["--base", self.base])
+
+        self.assertEqual(status, 2, out)
+        self.assertIn("no coverage report at", out)
 
     def test_without_lcov_and_without_a_report_the_message_says_where(self):
         self.change(["tools/a.cc"])
@@ -444,7 +459,7 @@ class ReportTest(RangeCase):
         status, out = self.tool(["--base", self.base])
 
         self.assertEqual(status, 2)
-        self.assertIn("bazel-out/_coverage/_coverage_report.dat", out)
+        self.assertIn("bazel-coverage-out/_coverage/_coverage_report.dat", out)
         self.assertIn("--lcov", out)
 
     def test_no_workspace_is_no_verdict(self):

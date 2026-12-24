@@ -2,6 +2,7 @@
 """Tests of the Bazel wrapper: the disk check, the client, its signals."""
 
 import contextlib
+import getpass
 import hashlib
 import importlib
 import io
@@ -454,13 +455,63 @@ class SupervisorTest(unittest.TestCase):
                      ["--output_base=/x", "build", "--config=remote", "//x",
                       "--", "--jobs=3"],
                      ["test", "--config=remote", "//dcfs/..."],
-                     ["coverage", "--config=presubmit", "//..."],
                      ["--unlisted_opt", "query", "test", "//x"],
                      ["future-command", "//x"]):
             with self.subTest(args=args):
                 log.unlink(missing_ok=True)
                 self.assertEqual(self.run_main(executable, *args), 0)
                 self.assertEqual(self.calls(log), [args])
+
+    def workspace(self, where="ws"):
+        """A Bazel workspace, and the output base Bazel gives it."""
+        top = self.root / where
+        top.mkdir()
+        (top / "MODULE.bazel").touch()
+        digest = hashlib.md5(
+            str(top).encode(), usedforsecurity=False).hexdigest()
+        return top, "%s/_bazel_%s/%s" % (
+            self.gate.OUTPUT_ROOT, getpass.getuser(), digest)
+
+    def test_coverage_runs_in_an_output_base_of_its_own(self):
+        # One server holds one configuration: a coverage run in the lane's own
+        # base threw the analysis of every other command away, and the next
+        # command threw coverage's away.
+        executable, log = self.logging_client()
+        top, base = self.workspace()
+        (top / "tools").mkdir()
+        startup = ["--output_base=%s-coverage" % base, "--max_idle_secs=300"]
+        links = "--symlink_prefix=bazel-coverage-"
+        for where, args, seen in (
+                (top, ["coverage", "--config=presubmit", "//..."],
+                 [*startup, "coverage", links, "--config=presubmit",
+                  "//..."]),
+                (top / "tools", ["coverage", "--nobuild", "--", "//x"],
+                 [*startup, "coverage", links, "--nobuild", "--", "//x"]),
+                (top, ["--nobatch", "coverage", "//x"],
+                 [*startup, "--nobatch", "coverage", links, "//x"])):
+            with self.subTest(args=args), contextlib.chdir(where):
+                log.unlink(missing_ok=True)
+                self.assertEqual(self.run_main(executable, *args), 0)
+                self.assertEqual(self.calls(log), [seen])
+
+    def test_coverage_that_names_its_output_base_keeps_it(self):
+        # CI's coverage.sh: its runner has one configuration, and the
+        # toolchain restored into the default base.
+        executable, log = self.logging_client()
+        top, _ = self.workspace()
+        for args in (["--output_base=/x", "coverage", "//x"],
+                     ["--output_base", "/x", "coverage", "//x"]):
+            with self.subTest(args=args), contextlib.chdir(top):
+                log.unlink(missing_ok=True)
+                self.assertEqual(self.run_main(executable, *args), 0)
+                self.assertEqual(self.calls(log), [args])
+
+    def test_coverage_outside_a_workspace_is_bazels_to_refuse(self):
+        executable, log = self.logging_client()
+        with contextlib.chdir(self.root):
+            self.assertEqual(
+                self.run_main(executable, "coverage", "//x"), 0)
+        self.assertEqual(self.calls(log), [["coverage", "//x"]])
 
     def test_a_test_limit_on_the_command_line_is_refused(self):
         # A result made with another limit than the target's is another entry

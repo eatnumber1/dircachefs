@@ -32,9 +32,13 @@ status=0
 # reports, which no test of this run reads and presubmit's first shard builds
 # (a quarter of the old `fast` job's work in run 51122256060). The report is
 # the same without them.
-"${BAZEL[@]}" coverage --keep_going --build_tests_only "${profile_args[@]}" "$@" \
+# The runner's default output base, named so that the gate leaves it alone: on
+# a developer's machine it gives coverage a base of its own (coverage_apart),
+# while this job has one configuration and its toolchain restored in this base.
+output_base="--output_base=$("${BAZEL[@]}" info output_base)"
+"${BAZEL[@]}" "$output_base" coverage --keep_going --build_tests_only "${profile_args[@]}" "$@" \
 	-- "${targets[@]}" || status=$?
-report="$("${BAZEL[@]}" info output_path)/_coverage/_coverage_report.dat"
+report="$("${BAZEL[@]}" "$output_base" info output_path)/_coverage/_coverage_report.dat"
 mkdir -p ci-coverage
 if [ -s "$report" ]; then
 	# Our code only (dcfs/, bench/, tools/), and nothing that measured no
