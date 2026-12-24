@@ -603,6 +603,16 @@ more answers of `BackingFilesystem` keep the rest away:
   (`S_NOATIME`), the server does by its own mount's flags. So dcfs predicts none
   (`AtimePolicy::kNever`), and shows the access time that it last read.
 
+**A close.** A `close(2)` of a file open for writing writes its pages to the
+server and answers with what that gave (`fs/nfs/nfs4file.c:nfs4_file_flush`,
+Linux v6.12 and v6.18). So where `BackingFilesystem::flushes_at_close` is true,
+which it is not for ext4, xfs, btrfs and tmpfs, `Flush` closes a dup of the
+inode's backing descriptor and answers with its error. Each close of several
+opens is told, as natively (`kernel_facts_nfs_test`,
+`EachCloseOfTwoOpensTellsTheError`). No signal ends the wait of a program for
+that answer (`fs/fuse/file.c:fuse_flush`, `force`); natively a fatal one ends the
+wait for the server's `COMMIT`, though not for the writes before it.
+
 **`ESTALE`, outages and what the cache does.**
 
 - *Server restart, persistent handles*: nothing changes in the cache. On

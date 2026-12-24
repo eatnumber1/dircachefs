@@ -546,6 +546,16 @@ int &ListxattrFailure() {
   static int err = 0;
   return err;
 }
+// As ListxattrFailure, for close, and the fcntl(F_GETFL) of the descriptor of
+// the last close it failed.
+int &CloseFailure() {
+  static int err = 0;
+  return err;
+}
+int &FailedClosesFlags() {
+  static int flags = 0;
+  return flags;
+}
 // As ListxattrFailure, for statx.
 int &StatxFailure() {
   static int err = 0;
@@ -807,7 +817,14 @@ int __wrap_close(int fd) {
       recorded->push_back(st->st_ino);
     }
   }
-  return __real_close(fd);
+  if (dcfs::CloseFailure() != 0) {
+    dcfs::BorrowedFd borrowed(fd);
+    dcfs::FailedClosesFlags() =
+        dcfs::syscalls::fcntl<F_GETFL>(borrowed.get()).value_or(-1);
+  }
+  int closed = __real_close(fd);
+  if (dcfs::FailsWith(std::exchange(dcfs::CloseFailure(), 0))) return -1;
+  return closed;
 }
 int __real_open_by_handle_at(int mount_fd, struct file_handle *handle,
                              int flags);
@@ -14150,6 +14167,58 @@ TEST_F(DirCacheFSTest, InodeTwoIsAPlaceholderOnlyOnBtrfs) {
   ASSERT_EQ(lookup.error, 0);
   EXPECT_EQ(entry.nodeid, p.nodeid);
   EXPECT_EQ(entry.generation, p.generation);
+}
+
+// A close(2) of a program's writable open is one on the backing where that can
+// fail (BackingFilesystem::flushes_at_close), and its error is the program's.
+TEST_F(DirCacheFSTest, ACloseTellsWhatTheBackingsTells) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [opened_w, writer] = Open(f, O_WRONLY);
+  ASSERT_EQ(opened_w.error, 0);
+  auto [opened_r, reader] = Open(f, O_RDONLY);
+  ASSERT_EQ(opened_r.error, 0);
+
+  BackingCalls calls;
+  observers_->Add(&calls);
+  ASSERT_FALSE(ctx_.filesystem.flushes_at_close) << "ext4 has no flush";
+  EXPECT_EQ(Flush(f, writer).error, 0);
+  EXPECT_THAT(calls.calls, IsEmpty());
+
+  ctx_.filesystem.flushes_at_close = true;
+  EXPECT_EQ(Flush(f, reader).error, 0);
+  EXPECT_THAT(calls.calls, IsEmpty()) << "a reader's close writes nothing";
+  CloseFailure() = ENOSPC;
+  EXPECT_EQ(Flush(f, writer).error, -ENOSPC);
+  EXPECT_EQ(CloseFailure(), 0) << "the close did not come";
+  EXPECT_EQ(Flush(f, writer).error, 0);
+  EXPECT_THAT(calls.calls, ElementsAre("FlushFd", "FlushFd"));
+  observers_->Remove(&calls);
+  EXPECT_EQ(Release(f, writer).error, 0);
+  EXPECT_EQ(Release(f, reader).error, 0);
+}
+
+// Of a file whose shared descriptor dcfs could only open for reading, the close
+// is of the one that it writes through: of another nothing would be told.
+TEST_F(DirCacheFSTest, ACloseIsOfTheDescriptorThatWrites) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  uint64_t reader = OpenReadOnlySharedFd("f", f);
+  ASSERT_NE(reader, 0u);
+  auto [opened, writer] = Open(f, O_WRONLY);
+  ASSERT_EQ(opened.error, 0);
+  ctx_.filesystem.flushes_at_close = true;
+  CloseFailure() = ENOSPC;
+  EXPECT_EQ(Flush(f, writer).error, -ENOSPC);
+  EXPECT_NE(FailedClosesFlags() & O_ACCMODE, O_RDONLY);
+  EXPECT_EQ(Release(f, writer).error, 0);
+  EXPECT_EQ(Release(f, reader).error, 0);
 }
 
 // An xattr that the filesystem makes from other attributes

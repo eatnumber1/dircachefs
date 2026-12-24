@@ -1972,6 +1972,11 @@ absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
                          });
 }
 
+absl::Status FlushFd(const FileDescriptor &fd) {
+  ASSIGN_OR_RETURN(FileDescriptor closed, syscalls::dup(fd));
+  return closed.Close();
+}
+
 absl::Status FsyncFd(const FileDescriptor &fd, bool datasync) {
   return datasync ? BackingFdatasync(fd) : BackingFsync(fd);
 }

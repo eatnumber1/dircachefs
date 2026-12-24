@@ -83,6 +83,14 @@ struct BackingFilesystem {
   // (fs/nfs/inode.c:nfs_getattr) and at the close (nfs4_do_close), Linux v6.18.
   bool inode_answers_from_memory = false;
 
+  // Whether a close(2) of a file that was written does something on the
+  // filesystem that can fail (file_operations::flush): an NFS client writes the
+  // file's pages to the server and answers with what that gave (fs/nfs/
+  // nfs4file.c:nfs4_file_flush, Linux v6.12 and v6.18). Generically it may, and
+  // dcfs then closes a descriptor of its own for the program's; ext4, xfs,
+  // btrfs and tmpfs have no such operation.
+  bool flushes_at_close = true;
+
   // Whether FS_IOC_GETVERSION gives an inode's generation. Generically asked,
   // and unknown where it is no request of the filesystem's; an NFS client has
   // none, and the open that the question needs is a request to the server for

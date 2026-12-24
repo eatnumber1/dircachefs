@@ -35,8 +35,9 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
         int64_t{TMPFS_MAGIC}, int64_t{PROC_SUPER_MAGIC}}) {
     for (std::string_view release : kReleases) {
       auto [identity, syncfs_fails_when_stopped, trusted_names,
-            empty_subvolume_dir_ino, inode_answers_from_memory, has_generations,
-            derived_xattrs, mount_flags_rule_atime, attributes_come_with_names,
+            empty_subvolume_dir_ino, inode_answers_from_memory,
+            flushes_at_close, has_generations, derived_xattrs,
+            mount_flags_rule_atime, attributes_come_with_names,
             has_own_choices] = BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(syncfs_fails_when_stopped) << f_type << " " << release;
@@ -46,6 +47,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
           << f_type;
       EXPECT_FALSE(empty_subvolume_dir_ino.has_value()) << f_type;
       EXPECT_EQ(inode_answers_from_memory, f_type == TMPFS_MAGIC) << f_type;
+      EXPECT_EQ(flushes_at_close, f_type != TMPFS_MAGIC) << f_type;
       EXPECT_TRUE(has_generations) << f_type;
       EXPECT_EQ(derived_xattrs, "") << f_type;
       EXPECT_TRUE(mount_flags_rule_atime) << f_type;
@@ -62,6 +64,7 @@ TEST(BackingFilesystemTest, TheDefaultsAreTheGenericAnswers) {
   EXPECT_EQ(generic.trusted_names, TrustedNamesListedTo::kUnknown);
   EXPECT_FALSE(generic.empty_subvolume_dir_ino.has_value());
   EXPECT_FALSE(generic.inode_answers_from_memory);
+  EXPECT_TRUE(generic.flushes_at_close);
   EXPECT_TRUE(generic.has_generations);
   EXPECT_EQ(generic.derived_xattrs, "");
   EXPECT_TRUE(generic.mount_flags_rule_atime);
@@ -170,15 +173,17 @@ TEST(BackingFilesystemTest, BtrfsHasItsOwnIdentity) {
 TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
   for (std::string_view release : kReleases) {
     auto [identity, syncfs_fails_when_stopped, trusted_names,
-          empty_subvolume_dir_ino, inode_answers_from_memory, has_generations,
-          derived_xattrs, mount_flags_rule_atime, attributes_come_with_names,
-          has_own_choices] = BackingFilesystemFor(NFS_SUPER_MAGIC, release);
+          empty_subvolume_dir_ino, inode_answers_from_memory, flushes_at_close,
+          has_generations, derived_xattrs, mount_flags_rule_atime,
+          attributes_come_with_names, has_own_choices] =
+        BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
     EXPECT_FALSE(syncfs_fails_when_stopped) << release;
     EXPECT_EQ(trusted_names, TrustedNamesListedTo::kUnknown);
     EXPECT_FALSE(empty_subvolume_dir_ino.has_value());
     // dcfs's stop asks nothing of a server, which may be away.
     EXPECT_FALSE(inode_answers_from_memory);
+    EXPECT_TRUE(flushes_at_close);
     EXPECT_FALSE(has_generations);
     EXPECT_EQ(derived_xattrs, "system.nfs4_");
     EXPECT_FALSE(mount_flags_rule_atime);

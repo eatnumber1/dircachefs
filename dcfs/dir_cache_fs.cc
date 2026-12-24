@@ -3728,6 +3728,15 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId /*ino*/,
   // attribute read meanwhile reads a descriptor dcfs holds (FreshAttr), and
   // the last release records them (FillReleasedAttrs). A record here would
   // store values marked unknown, read by nothing.
+  if (it->second.writable && ctx_.filesystem.flushes_at_close) {
+    // The inode's one descriptor tells each close what a close of the open's
+    // own would (kernel_facts_nfs_test, EachCloseOfTwoOpensTellsTheError). The
+    // kernel lets no signal end its wait for this reply (fs/fuse/file.c:
+    // fuse_flush, `force`), and dcfs serves nobody else until the server
+    // answers.
+    BackingCall("FlushFd");
+    RETURN_IF_ERROR(FlushFd(backing_files_.at(it->second.ino).WriteFd()));
+  }
   return req.ReplyErrno(0);
 }
 

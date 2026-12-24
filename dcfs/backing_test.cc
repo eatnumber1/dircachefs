@@ -2239,5 +2239,11 @@ TEST_F(WritebackWatchTest, FollowsAWriteAfterTheKernelDropsItsDentries) {
   EXPECT_EQ(settings.expiry, absl::Seconds(42));
 }
 
+// A descriptor that cannot be duplicated is an error, not a close that went
+// well.
+TEST(FlushFdTest, TellsTheErrorOfTheDup) {
+  EXPECT_EQ(StatusToErrno(FlushFd(FileDescriptor())), EBADF);
+}
+
 }  // namespace
 }  // namespace dcfs

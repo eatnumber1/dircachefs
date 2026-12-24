@@ -482,6 +482,11 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
 // link gives it one (DirCacheFS::Link, recorded by RecordNewLink).
 absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, const FileDescriptor &fd);
 
+// What close(2) of a program's descriptor of `fd`'s file does on the backing
+// filesystem (BackingFilesystem::flushes_at_close): a dup of `fd`, which has to
+// be open for writing, is closed, and its error is the answer.
+absl::Status FlushFd(const FileDescriptor &fd);
+
 // fsync(2) (datasync false) or fdatasync(2) (true) on `fd`. Backing
 // durability is the backing filesystem's own job; this simply passes the
 // request through.

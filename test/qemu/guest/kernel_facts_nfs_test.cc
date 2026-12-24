@@ -3235,6 +3235,61 @@ absl::StatusOr<WriteOutcome> WriteToAFullServer(FileDescriptor fd) {
   return outcome;
 }
 
+// Two opens of one file, each with a page written that the full server refuses:
+// each close is told, until something takes the error, an fsync say (fs/nfs/
+// nfs4file.c:nfs4_file_flush samples an error that nobody has seen as none,
+// lib/errseq.c:errseq_sample, Linux v6.12 and v6.18). A server of the file that
+// closes a dup of a descriptor of its own for each of them is told the same.
+TEST_F(NfsFactsTest, EachCloseOfTwoOpensTellsTheError) {
+  constexpr mode_t kMode = 0644;
+  constexpr off_t kFirstAt = 2 * kPage;
+  constexpr off_t kSecondAt = 4 * kPage;
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  for (std::string_view how : {"native", "dup_of_one"}) {
+    ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/", how), "x"), IsOk());
+  }
+  std::string filler = absl::StrCat(ServerDir(), "/filler");
+  std::string pages = absl::StrCat(ServerDir(), "/pages");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor filler_fd,
+      BackingOpenat(DirFd::Cwd(), filler, O_WRONLY | O_CREAT, kMode));
+  absl::Cleanup remove = [&] {
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), pages, 0), IsOk());
+  };
+  ASSERT_THAT(FillTheServer(filler_fd, ServerDir(), pages), IsOk());
+  std::string data(kPage, 'w');
+  for (std::string_view how : {"native", "dup_of_one"}) {
+    std::string file = absl::StrCat(nfs, "/", how);
+    ASSERT_OK_AND_ASSIGN(FileDescriptor first,
+                         BackingOpenat(DirFd::Cwd(), file, O_WRONLY));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor second,
+                         BackingOpenat(DirFd::Cwd(), file, O_WRONLY));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor own,
+                         BackingOpenat(DirFd::Cwd(), file, O_WRONLY));
+    std::string writes = absl::StrCat(
+        Describe(BackingPwrite(first, data.data(), data.size(), kFirstAt)), ",",
+        Describe(BackingPwrite(second, data.data(), data.size(), kSecondAt)));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor for_first, syscalls::dup(own));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor for_second, syscalls::dup(own));
+    bool native = how == "native";
+    std::string closes =
+        absl::StrCat(Describe((native ? first : for_first).Close()), ",",
+                     Describe((native ? second : for_second).Close()));
+    Fact(absl::StrCat("m4.two_opens.", how),
+         absl::StrCat("writes=", writes, " closes=", closes));
+    if (KernelAtLeast(kLinux618)) {
+      EXPECT_EQ(closes, "ENOSPC,ENOSPC") << how;
+    } else {
+      // Linux 6.12: the write may be told instead, as PinTheFullServerOutcomes
+      // says; one of the two is.
+      EXPECT_TRUE(absl::StrContains(writes, "ENOSPC") ||
+                  absl::StrContains(closes, "ENOSPC"))
+          << how << ": " << writes << " " << closes;
+    }
+  }
+}
+
 // How many write delegations nfsd's table of client state lists.
 absl::StatusOr<int> WriteDelegations() {
   int count = 0;
@@ -3265,9 +3320,9 @@ void PinTheFullServerOutcomes(
     if (KernelAtLeast(kLinux618)) {
       // The delegation of this server does not make the close skip the flush
       // (nfs4_delegation_flush_on_close): ENOSPC either way, and the same
-      // through the server that dups and closes. dcfs's FLUSH now (flush_0)
-      // loses the error at the close, and an fsync of the backing descriptor
-      // tells it.
+      // through the server that dups and closes, as dcfs does (FlushFd). One
+      // that answers FLUSH 0 loses the error at the close, and an fsync of the
+      // backing descriptor tells it.
       Pin(absl::StrCat("m4.", setup, "_native"), native,
           "write=OK close_of_dup=ENOSPC fsync_after=ENOSPC "
           "close_of_original=OK");
@@ -3301,7 +3356,7 @@ void PinTheFullServerOutcomes(
 // setups: on 6.18 the close gets ENOSPC with a delegation too (the server's
 // delegation does not make the close skip the flush,
 // nfs4_delegation_flush_on_close). The fsync after the lost error is a real
-// fsync of the backing descriptor. A server that answers FLUSH 0 (dcfs now)
+// fsync of the backing descriptor. A server that answers FLUSH 0
 // is a third column.
 TEST_F(NfsFactsTest, AFullServerThroughPassthroughIsTheBackings) {
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
