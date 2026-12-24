@@ -2833,6 +2833,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The exact rows (guest/*.expected, the spin-up table) are judged in
+        # plain alone, and unrun_exact_pins_test takes this job for their
+        # runner without seeing the build (F4057): plain stays.
         build: [plain, asan, ubsan]
     timeout-minutes: 300
     env:
