@@ -49,6 +49,7 @@ using ::absl_testing::IsOk;
 using ::testing::Eq;
 using ::testing::HasSubstr;
 using ::testing::Not;
+using ::testing::UnorderedElementsAre;
 
 using Vars = std::vector<std::pair<std::string, std::string>>;
 
@@ -628,9 +629,16 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
     absl::StrAppend(&want, " //tools:", target);
   }
   // The flags of the two parts sit between the common ones and the targets.
-  EXPECT_EQ(Log(), absl::StrCat(want, "\n", prefix, " ", kRemoteFilter, " ",
-                                kRemoteDownload, " -- ", roots, " //...\n",
-                                prefix, " ", kLocalFilter, " -- ", roots, "\n"))
+  // Each run also has a profile of its own (EachRunKeepsABazelProfile...),
+  // whose name differs from run to run.
+  std::vector<std::string> kept;
+  for (std::string_view word : absl::StrSplit(Log(), ' ')) {
+    if (!absl::StartsWith(word, "--profile=")) kept.emplace_back(word);
+  }
+  EXPECT_EQ(absl::StrJoin(kept, " "),
+            absl::StrCat(want, "\n", prefix, " ", kRemoteFilter, " ",
+                         kRemoteDownload, " -- ", roots, " //...\n", prefix,
+                         " ", kLocalFilter, " -- ", roots, "\n"))
       << "AFTER did not run the roots and the checks";
   // The gate runs in this checkout and makes no worktree.
   EXPECT_EQ(Count(Git({"worktree", "list"}), "\n"), 1u);
@@ -2089,6 +2097,51 @@ TEST_F(SplitAfterTest, TheTreeRunsAsARemoteAndALocalPart) {
       << "the local part did not run b_test";
   EXPECT_THAT(Part(kLocalFilter), Not(HasSubstr("//x:a_test")))
       << "the local part ran the untagged a_test";
+}
+
+// Each run of AFTER (the named tree checks, the remote part, the local part)
+// writes a profile of Bazel's own, a file of its own beside the log, which the
+// gate names and does not read: over days they show where a slow run's time
+// went (a fetch, a setup, a test).
+TEST_F(SplitAfterTest, EachRunKeepsABazelProfileBesideTheLogAndNamesIt) {
+  // The log and the profiles beside it need a directory to be made in: with
+  // none, the gate says so and runs no Bazel.
+  Expect(2, "cannot make the log of Bazel's output", {base_, "HEAD"},
+         {{"TMPDIR", "/nonexistent-directory"}});
+  ForgetLogs();
+  Result run = Gate({base_, "HEAD"}, Split());
+  ASSERT_EQ(run.code, 0) << run.out;
+  std::string log;
+  std::string named;
+  for (std::string_view line : absl::StrSplit(run.out, '\n')) {
+    if (absl::ConsumePrefix(&line,
+                            "history gate: Bazel's whole output is in ")) {
+      log = std::string(line);
+    }
+    if (absl::ConsumePrefix(&line, "history gate: Bazel's profiles are in ")) {
+      named = std::string(line);
+    }
+  }
+  ASSERT_FALSE(log.empty()) << run.out;
+  std::vector<std::string> profiles;
+  for (std::string_view line : absl::StrSplit(Log(".env"), '\n')) {
+    size_t at = line.find("--profile=");
+    if (at == std::string_view::npos) continue;
+    std::string_view rest =
+        line.substr(at + std::string_view("--profile=").size());
+    profiles.emplace_back(rest.substr(0, rest.find(' ')));
+  }
+  // The tree checks, the remote part and the local part: three runs, three
+  // files, each beside the log and each named.
+  EXPECT_THAT(profiles,
+              UnorderedElementsAre(absl::StrCat(log, ".checks.profile.gz"),
+                                   absl::StrCat(log, ".remote.profile.gz"),
+                                   absl::StrCat(log, ".local.profile.gz")))
+      << Log(".env");
+  for (const std::string &profile : profiles) {
+    EXPECT_THAT(named, HasSubstr(profile));
+  }
+  Remove({log});
 }
 
 // A last line of Bazel's output with no newline (Bazel killed mid-line) is
@@ -3596,12 +3649,14 @@ class RunSetTest : public HistoryGateTest {
     return lines;
   }
 
-  // `line` without the flags the listing adds.
+  // `line` without the flags the listing adds, and the profile that only a run
+  // of AFTER has (the rest is the same, so the listing sees AFTER's tree).
   static std::string WithoutListingFlags(std::string_view line) {
     std::vector<std::string> kept;
     for (std::string_view word : absl::StrSplit(line, ' ')) {
       if (word == "--nobuild" ||
-          absl::StartsWith(word, "--build_event_json_file=")) {
+          absl::StartsWith(word, "--build_event_json_file=") ||
+          absl::StartsWith(word, "--profile=")) {
         continue;
       }
       kept.emplace_back(word);
@@ -3908,7 +3963,8 @@ TEST_F(RunSetTest, ADeferredRangeIsListedUnderTheFilterAfterRunsItWith) {
   ASSERT_THAT(Runs(false), ::testing::Not(::testing::IsEmpty()));
   for (const std::string &listing : listings) {
     EXPECT_THAT(listing, HasSubstr("--test_tag_filters=-no-remote-exec"));
-    EXPECT_EQ(WithoutListingFlags(listing), Runs(false).front());
+    EXPECT_EQ(WithoutListingFlags(listing),
+              WithoutListingFlags(Runs(false).front()));
   }
 }
 
@@ -3953,12 +4009,14 @@ TEST_F(RunSetTest, TheListingIsAftersRunsWithTwoFlagsAdded) {
   ASSERT_THAT(Runs(false), ::testing::Not(::testing::IsEmpty()));
   ASSERT_THAT(Runs(false, true), ::testing::Not(::testing::IsEmpty()));
   for (const std::string &listing : remote) {
-    EXPECT_EQ(WithoutListingFlags(listing), Runs(false).front());
+    EXPECT_EQ(WithoutListingFlags(listing),
+              WithoutListingFlags(Runs(false).front()));
     EXPECT_THAT(listing, HasSubstr("--nobuild"));
     EXPECT_THAT(listing, HasSubstr("--build_event_json_file="));
   }
   for (const std::string &listing : local) {
-    EXPECT_EQ(WithoutListingFlags(listing), Runs(false, true).front());
+    EXPECT_EQ(WithoutListingFlags(listing),
+              WithoutListingFlags(Runs(false, true).front()));
   }
 }
 
@@ -3972,7 +4030,8 @@ TEST_F(RunSetTest, UnderLocalTheListingIsAftersOneRunAndSaysConfigLocal) {
   ASSERT_THAT(Runs(true, true), ::testing::IsEmpty());
   ASSERT_EQ(Runs(false).size(), 1u) << Log(".argv");
   for (const std::string &listing : listings) {
-    EXPECT_EQ(WithoutListingFlags(listing), Runs(false).front());
+    EXPECT_EQ(WithoutListingFlags(listing),
+              WithoutListingFlags(Runs(false).front()));
     EXPECT_THAT(listing, HasSubstr("--config=local"));
   }
   ExpectEveryBazelLocal();

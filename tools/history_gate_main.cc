@@ -582,8 +582,9 @@ class Gate {
   void TakeTime(std::string_view mode, std::int64_t seconds,
                 const std::string &output);
   bool CheckRange();
-  bool OpenLog();
+  bool OpenLog(const std::vector<std::string> &modes);
   bool After();
+  std::string ProfilePath(std::string_view mode) const;
   std::vector<std::string> Outputs() const;
   bool Resolve();
   bool Handover();
@@ -716,6 +717,8 @@ class Gate {
 
   // AFTER.
   dcfs::FileDescriptor log_fd_;
+  // The log's path: the profile of each AFTER run is a file beside it.
+  std::string log_path_;
   std::vector<std::string> failures_;
   bool build_failed_ = false;
   std::vector<std::string> outs_remote_;
@@ -1410,6 +1413,13 @@ bool Gate::AfterRun(std::string_view mode, bool filtered,
                     const std::vector<std::string> &targets) {
   std::int64_t started = Monotonic();
   std::vector<std::string> argv = BazelTestArguments(mode, filtered, targets);
+  // A profile of this run, which Bazel writes and nothing here reads, after
+  // the arguments BazelTestArguments always starts with (the interpreter, the
+  // script, `bazel test` and the four flags it names) and before the flags
+  // that differ by run.
+  constexpr std::ptrdiff_t kFixedArguments = 9;
+  argv.insert(argv.begin() + kFixedArguments,
+              absl::StrCat("--profile=", ProfilePath(mode)));
   absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
   Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
   std::string output;
@@ -1496,9 +1506,14 @@ bool Gate::CheckRange() {
   return true;
 }
 
+// The file of Bazel's profile of the AFTER run MODE, beside the log.
+std::string Gate::ProfilePath(std::string_view mode) const {
+  return absl::StrCat(log_path_, ".", mode, ".profile.gz");
+}
+
 // The log file Bazel's whole output goes to: all of it, and only what a reader
 // needs to find a refusal is shown.
-bool Gate::OpenLog() {
+bool Gate::OpenLog(const std::vector<std::string> &modes) {
   std::string tmpdir = Env("TMPDIR");
   std::string pattern =
       absl::StrCat(tmpdir.empty() ? "/tmp" : tmpdir, "/history_gate.XXXXXX");
@@ -1508,7 +1523,15 @@ bool Gate::OpenLog() {
                             log.status().ToString()));
   }
   log_fd_ = *std::move(log);
+  log_path_ = pattern;
   Say(absl::StrCat("history gate: Bazel's whole output is in ", pattern));
+  // Bazel's own profile of each run, one file a run, never read here: the
+  // time of a slow run (an input fetch, a setup) is in them.
+  std::vector<std::string> profiles;
+  profiles.reserve(modes.size());
+  for (const std::string &mode : modes) profiles.push_back(ProfilePath(mode));
+  Say(absl::StrCat("history gate: Bazel's profiles are in ",
+                   absl::StrJoin(profiles, " ")));
   return true;
 }
 
@@ -1529,12 +1552,14 @@ bool Gate::After() {
         "and ubsan run the tests");
     return true;
   }
-  if (!OpenLog()) return false;
   // Where the whole-tree run goes (the header): `remote` and `local` are the
   // two invocations; with --local there is one, and a deferred range leaves
   // the no-remote-exec tests out, so its one is the remote part.
   bool split = SplitRun();
   std::string first_mode = local_ ? "whole" : "remote";
+  std::vector<std::string> modes = {"checks", first_mode};
+  if (split) modes.emplace_back("local");
+  if (!OpenLog(modes)) return false;
   // The named tree checks need no build of the product, and they take a
   // minute or so: they run at TIP first (a comment-block or line-length
   // refusal should not wait for the tests), and one that fails refuses the
