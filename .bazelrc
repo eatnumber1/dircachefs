@@ -233,6 +233,13 @@ common:remote --remote_timeout=10m
 # anything else a build made, add --remote_download_outputs=toplevel. What
 # does travel is compressed (5.2 GB became 2.1).
 common:remote --remote_download_outputs=minimal
+# An output that stayed remote can be gone from the cache when an action needs
+# it (35 gates met it from 2026-12-13 to 23). Bazel then ends the build with
+# that action failed and starts it again; with this it makes the output again
+# in the same build. It needs a cache that answers with an action's result only
+# while its files are there, as BuildBuddy does: one that keeps the result fails
+# the build ("lost input too many times").
+common:remote --rewind_lost_inputs
 common:remote --remote_download_regex=.*/(testlogs|_coverage)/.*
 common:remote --remote_download_regex=.*/bin/(dcfs/main|man/dcfs\\.8|tools/release/bundle(/.*)?)$
 common:remote --remote_cache_compression
