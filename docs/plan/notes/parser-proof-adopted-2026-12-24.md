@@ -1,6 +1,6 @@
 Written by: Sonnet 5.5 (2026-12-24), a worker for Product
 
-# crux-llvm adopted for the decoders: plan, build, trust; deletions to come
+# crux-llvm adopted for the decoders: plan, build, trust, deletions
 
 Row F3074. russ, 2026-12-24: "Yes to adopting crux-llvm." and "Don't forget
 to delete tests which crux subsumes". It replaces the closed-list static check
@@ -174,9 +174,19 @@ The bound is the longest message in bytes, `n`; goals are crux's (measured).
 A name, a payload or a tail beyond the bound is the same loop with more bytes,
 not proved: the decoder's `find` and `subspan` have no bound of their own.
 
-## What the proofs would make needless (the deletion is still to come)
+What crux does not bear (each met, and shaped around): relative lookup tables
+(`-fno-jump-tables`), pointer subtraction the optimiser speculates
+(`-phi-node-folding-threshold=0` and two flags), `align` operand bundles
+(dropped), `-O0` (a bitfield load of `std::string`), a copy of no bytes from
+null, a symbolic number in text (stubbed), and an indirect call through a
+function pointer: an `absl::FunctionRef` as the harness's check failed with
+"Failed to load function handle" in the two proofs whose checks the optimiser
+did not inline (SETATTR, BATCH_FORGET), so the expectations take the check as
+a template parameter, a functor.
 
-14 plants, each against today's tests (red = the test failed
+## What the proofs made needless (deleted, in the deletion commit)
+
+14 plants, each against the tests before the deletion (red = the test failed
 on it) and against its canary (found = the proof is red on the plant):
 
 | plant | fuse_wire_test | decoder_check_test | canary |
@@ -197,8 +207,15 @@ on it) and against its canary (found = the proof is red on the plant):
 | BATCH_FORGET fields swapped | RED | green | found |
 
 Four plants only the proofs see; none that a test sees and a proof does not.
-Nothing is deleted yet. What a later commit would delete, and what it must
-have first (the reader's findings, open):
+After the deletion all 14 are still found: each canary is a test of this
+package and passes. Four more plants, run over the tree after the deletion:
+`Data()` returning InvalidArgument for Malformed (red: expectations_test; the
+proofs of WRITE, IOCTL and SETXATTR go red too, though by crux's refusal of
+the status's construction, not by its code), `NamedValidBits` with UID and GID
+swapped (red: fuse_wire_test), `refused=1` on one kernel's GETATTR row (red:
+decoder_check_test), and the guard of IOCTL's struct-alone row taken off (red:
+only decoder_check_test's `EveryServedOpHasOneShapeDcfsIsSent`; every proof
+stays green, as the reader said it would). What the commit deleted:
 
 - `dcfs/fuse_wire_test.cc`: 45 decode tests of proved shapes, for lengths in
   the bound. Kept: `TheHeaderOfARefusedBodyIsDecoded` (a function the proofs
@@ -214,13 +231,79 @@ have first (the reader's findings, open):
   `refused=` and `hand-built=` counts, which no proof does), the comparable
   rows, page flags, paths not followed, shapes dcfs does not grant, the older
   minor, the ENOSYS ops and the reply sizes.
-- First, though: one native table of expectations (`CheckFields` compiled as an
-  ordinary test over exact-size heap blocks, with the errno where a message is
-  refused), so that the same expectations serve ASan, UBSan, coverage and
-  arm64; and the fields dcfs drops of a kernel struct, named with their
-  reasons (lock_owner and open_flags against FUSE_POSIX_LOCKS and
-  FUSE_ATOMIC_O_TRUNC). A status other than Malformed from `Data()` is seen by
-  neither the proofs nor a kept test today.
+- What takes their place: `expectations_test` runs the proofs' own
+  expectations (`CheckFields`, one per opcode, in `expectations.h`) natively,
+  for each opcode and shape on a message of distinct bytes, and on messages to
+  be refused with EIO (a byte short or long, a wrong `len`, an extension, the
+  other state, a count one too many, a second NUL, a NUL inside a name), from
+  exact-size heap blocks, so that ASan, UBSan, coverage and arm64 run the
+  decoder on them; also a name of 300 bytes, a payload of 300, 6 forgets (past
+  the proofs' bounds). The UAPI structs are bound whole there, each field
+  named once and each one no request holds named `dropped_` with its reason, so
+  a field added to one breaks the build; `TheReasonsOfTheFieldsLeftOutHold`
+  is back in it (lock_owner and open_flags against FUSE_POSIX_LOCKS,
+  FUSE_FLOCK_LOCKS and FUSE_ATOMIC_O_TRUNC, which dcfs does not grant).
+- The 45 deleted tests of `fuse_wire_test.cc`, every name, by what covers
+  it. P: the proof of the opcode(s) (its `_proof_test`, and the canary named);
+  N: `expectations_test`, which runs the proofs' own `CheckFields`, with the
+  messages named. "None of the four": the errno of a refusal, a second NUL,
+  anything past the bounds, the sanitizer and arm64 builds are all N's (EIO
+  and `ProducedByDcfs` asked of each refusal; a second NUL, a NUL inside a
+  name and an empty name; names and payloads of 300, 6 forgets; exact-size
+  blocks in every build), and the guests still run the real kernels'
+  messages. The text of a refusal is session_loop_test's (what the loop logs).
+  What the deleted tests had that this has not: their expected values were
+  written by hand, apart from the decoder and from `expectations.h`; now
+  `CheckFields` is the one measure for the proofs and the native test alike,
+  so a field named wrongly the same way there and in the decoder passes both,
+  and only the guests' real messages would show it. Accepted, with
+  `NameEveryField` and a reader's eyes on each `CheckOp`.
+
+1. TheHeaderIsDecoded, AMessageShorterThanItsHeaderIsRefused,
+   AHeaderWhoseLenIsNotTheMessagesIsRefused, AnExtensionIsRefused,
+   OnlyInitComesBeforeInit. P: the header proofs and every opcode's header
+   expectation (canaries for `len`, `total_extlen`, the state). N: the
+   message, a header cut short, len too long and short, an extension, the
+   other state.
+2. AnOpcodeHeaderCutShortIsRefused, BytesPastTheLastArgumentAreRefused,
+   ANameWithoutItsNulIsRefused, ALengthThatOverrunsTheMessageIsRefused. P:
+   every opcode's proof (the wrong-accept and name-of-200 canaries). N: every
+   prefix of the message, a byte long, 9 bytes long, len too long; a count of
+   2^32 - 1 is the proofs' alone (natively the count is one too many).
+3. ABatchForgetWhoseCountIsNotItsArrayIsRefused,
+   AWriteWhoseSizeIsNotItsDataIsRefused. P: the batch_forget and write
+   proofs. N: a count one too many, every prefix.
+4. ALongerInitIsReadByItsPrefix,
+   ALongerHeaderWithNothingAfterItIsReadByItsPrefix. P: init and the opcodes
+   whose row ends in a struct (a tail of 8). N: a byte long, 9 bytes long.
+5. AGrownHeaderBeforeANameIsReadAsTheName, AGrownHeaderBeforeAPayloadIsRefused,
+   TheGrantedLongSetxattrHeaderIsRefused, TheHeadersPaddingIsNotRead. P (the
+   long SETXATTR header also by decoder_check_test's
+   `AShapeOfAFlagDcfsDoesNotGrantIsRefused`). N: AGrownHeaderBeforeAPayload by
+   a byte long; the others none, the shapes are not in the row.
+6. EveryNamedRequestTakesExactlyItsNames, NamedRequests, AnEmptyNameIsAName.
+   P: the name opcodes' proofs. N: each name's place, an empty name, a second
+   NUL, a NUL inside a name.
+7. RequestsWithNoArguments, Forgets, AnInterruptNamesItsTarget,
+   AccessAndXattrs, Opens, Reads, Releases, SyncsAndFlush, FallocateAndLseek,
+   MknodAndMkdirCarryTheUmask, RenamesAndLink, CreateAndTmpfile. P: each
+   opcode's proof (the bit-lost, wrong-bit, header-field and
+   field-nobody-compared canaries). N: every field of each message, with
+   distinct bytes, all ones and all zeros, each struct bound whole.
+8. GetattrHasAHandleOnlyUnderGetattrFh, InitJoinsFlags2OnlyUnderInitExt,
+   SetattrCarriesItsValues, SetattrChangesAreTheKernelsBitsButLockownerAndFh,
+   AValidBitNoChangeNamesIsAnUnnamedChange. P: the getattr, init and setattr
+   proofs (the `unnamed_bits` canary). N: all ones and all zeros (FATTR_FH and
+   FUSE_INIT_EXT each way), each bit of `valid` alone.
+9. ANarrowCopyIsClampedAndAWideOneIsNot, ANegativeCopyOrSeekOffsetIsNegative.
+   P: the copy_file_range proofs (the clamp and width canaries), lseek. N: all
+   ones (an offset of -1, a length past the clamp).
+10. AWriteCarriesItsData, AnIoctlCarriesItsInput, AnIoctlWithNoInputHasNoData,
+    ASetxattrWithNoValueHasNoData, ABatchForgetOfNoForgetsIsEmpty,
+    SetxattrHasTheShortHeaderAndItsValue. P: the write, ioctl, setxattr and
+    batch_forget proofs. N: a payload of 5 bytes and of 300, none (a count of
+    0), 3 and 6 forgets.
+
 - Not to be deleted: the guests' kernel-facts tests (they pin what the kernel
   sends), session_loop_test (the loop answers a refused message EIO, warns
   once), dir_cache_fs_test and backing_syscalls_test (they build requests only
@@ -279,5 +362,6 @@ of the same logic.
 ## Not done
 
 A symbolic opcode against expectations (the one-way header proof only); the
-bound beyond 255, 8 and 8; arm64 (no binary); CI's cold cost; coverage of
-fuse_wire.cc; the native expectation table; what dcfs drops of a struct.
+bound beyond 255, 8 and 8 (native messages run past it, with the same
+expectations); arm64 (no binary); CI's cold cost; coverage of fuse_wire.cc as
+a whole (the gate judges the changed lines).
