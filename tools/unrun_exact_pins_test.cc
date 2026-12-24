@@ -6,7 +6,6 @@
 // that runs on its own: the history gate's formal stage (a manual TLC test),
 // or a CI job that selects it (a `--tag=` of ci.yml that the test carries, or
 // its label named there), or it has a row of tools/unrun_exact_pins.txt.
-#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -15,7 +14,6 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
-#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -23,7 +21,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -627,6 +624,65 @@ TEST(UnrunExactPinsTest, AScheduleThatTheWorkflowLostRunsNothing) {
                     absl::StrCat("jobs:\n",
                                  Job("nightly", kNightly, "go -- //t:daily")),
                     NoSource, Daily()),
+              ElementsAre(HasSubstr("//t:a_test is manual")));
+}
+
+// A form of the workflow that is not read counts as "not run": the test then
+// asks for a runner or a row, so what is not understood is refused loudly.
+TEST(UnrunExactPinsTest, AFormOfTheWorkflowNotReadRunsNothing) {
+  absl::btree_map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
+  auto nightly = [](std::string_view cron_line) {
+    return absl::StrCat("on:\n  schedule:\n", cron_line, "jobs:\n",
+                        Job("nightly", kNightly, "go -- //t:daily"));
+  };
+  // A single-quoted cron string is read; an unquoted one, an empty one and
+  // one of a single character are not, and then no job names a schedule.
+  EXPECT_THAT(Check(rules, {}, nightly("    - cron: '11 8 * * *'\n"), NoSource,
+                    Daily()),
+              IsEmpty());
+  for (std::string_view line :
+       {"    - cron: 11 8 * * *\n", "    - cron:\n", "    - cron: x\n"}) {
+    SCOPED_TRACE(line);
+    EXPECT_THAT(Check(rules, {}, nightly(line), NoSource, Daily()),
+                ElementsAre(HasSubstr("//t:a_test is manual")));
+  }
+  // A line under `jobs:` before the first job's name, and one under `steps:`
+  // before the first step, run nothing.
+  EXPECT_THAT(
+      Check(rules, {},
+            absl::StrCat(kSchedule, "jobs:\n  stray\n", "  nightly:\n",
+                         kNightly, "    steps:\n      run: go -- //t:daily\n"),
+            NoSource, Daily()),
+      ElementsAre(HasSubstr("//t:a_test is manual")));
+  // A step list at the indent of its `steps:` key, and a key of the job
+  // after it, are read.
+  EXPECT_THAT(Check(rules, {},
+                    absl::StrCat(kSchedule, "jobs:\n  nightly:\n", kNightly,
+                                 "    steps:\n    - name: a\n",
+                                 "      run: go\n    - run: go -- //t:daily\n",
+                                 "    timeout-minutes: 5\n"),
+                    NoSource, Daily()),
+              IsEmpty());
+  // A folded block (`run: >`) and a run with its text on the next lines.
+  EXPECT_THAT(Check(rules, {},
+                    absl::StrCat(kSchedule, "jobs:\n  nightly:\n", kNightly,
+                                 "    steps:\n      - run: >\n",
+                                 "          go -- //t:daily\n"),
+                    NoSource, Daily()),
+              IsEmpty());
+  // A `run:` with nothing after it on its line takes the lines under it, and
+  // a list inside a step (deeper than the step's own `- `) starts no step.
+  EXPECT_THAT(Check(rules, {},
+                    absl::StrCat(kSchedule, "jobs:\n  nightly:\n", kNightly,
+                                 "    steps:\n      - uses: x\n",
+                                 "        with:\n          - y\n",
+                                 "        run:\n          go -- //t:daily\n"),
+                    NoSource, Daily()),
+              IsEmpty());
+  // An empty tag word (`--tag=`) selects nothing.
+  absl::btree_map<std::string, GuestRule> tagged = {
+      {"//t:a_test", Pinned({"x"})}};
+  EXPECT_THAT(Check(tagged, {}, Steps(Step("go --tag= //t:b")), NoSource),
               ElementsAre(HasSubstr("//t:a_test is manual")));
 }
 
