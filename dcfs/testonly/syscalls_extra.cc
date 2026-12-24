@@ -89,6 +89,14 @@ absl::Status Cachestat(const FileDescriptor &fd,
   return absl::OkStatus();
 }
 
+absl::Status SyncFileRange(const FileDescriptor &fd, int64_t offset,
+                           int64_t nbytes, unsigned int flags) {
+  if (::sync_file_range(DescriptorNumber(fd), offset, nbytes, flags) == -1) {
+    return ErrnoToStatus(errno, "sync_file_range");
+  }
+  return absl::OkStatus();
+}
+
 absl::Status MadviseDontFork(void *address, size_t length) {
   if (::madvise(address, length, MADV_DONTFORK) == -1) {
     return ErrnoToStatus(errno, "madvise(MADV_DONTFORK)");

@@ -2141,10 +2141,10 @@ bool StopsWithEmergencyReadOnly(std::string_view release) {
          (major > kMajor || (major == kMajor && minor >= kMinor));
 }
 
-// What a chmod, a syncfs, a second syncfs and an fsync of the root answer on an
-// ext4 whose journal aborted, once a write found the abort, by kernel.
+// What a syncfs, a second syncfs and an fsync of the root answer on an ext4
+// whose journal aborted, once a write found the abort, by kernel. (What each
+// kind of change answers is kernel_facts_ext4_fsync_test's.)
 struct AnswersAfterTheAbort {
-  std::string chmod;
   std::string syncfs;
   std::string syncfs_again;
   std::string fsync;
@@ -2158,10 +2158,7 @@ AnswersAfterTheAbort AnswersAfterTheAbortOn(std::string_view release) {
   // fs/ext4/super.c:ext4_sync_fs, Linux v7.3-rc7): no later sync point sees
   // success.
   if (StopsWithEmergencyReadOnly(release)) {
-    return {.chmod = "EROFS",
-            .syncfs = "EROFS",
-            .syncfs_again = "EROFS",
-            .fsync = "EROFS"};
+    return {.syncfs = "EROFS", .syncfs_again = "EROFS", .fsync = "EROFS"};
   }
   // Before 6.15, with syncfs reporting a stopped ext4 (6.13 on, or a 6.12.y
   // that took 150c174a6053; syncfs_fails_when_stopped): the shutdown flag, so
@@ -2171,15 +2168,13 @@ AnswersAfterTheAbort AnswersAfterTheAbortOn(std::string_view release) {
   // success either.
   if (BackingFilesystemFor(EXT4_SUPER_MAGIC, release)
           .syncfs_fails_when_stopped) {
-    return {
-        .chmod = "EIO", .syncfs = "EIO", .syncfs_again = "EIO", .fsync = "EIO"};
+    return {.syncfs = "EIO", .syncfs_again = "EIO", .fsync = "EIO"};
   }
   // Before 6.15, without it (plain 6.12): ext4_sync_fs returns 0 on shutdown
   // (fs/ext4/super.c:ext4_sync_fs, Linux v6.12), so syncfs reaches
   // sync_blockdev, which reports once the AS_EIO the failed write left, as
   // above: one syncfs fails, and the next succeeds over the lost change.
-  return {
-      .chmod = "EIO", .syncfs = "EIO", .syncfs_again = "ok", .fsync = "EIO"};
+  return {.syncfs = "EIO", .syncfs_again = "ok", .fsync = "EIO"};
 }
 
 // What the same ext4 does with writes after its journal aborted: the first
@@ -2218,12 +2213,9 @@ TEST_F(AbortedJournalFactsTest, WritesAfterTheAbortAreRefused) {
       steps.push_back(
           absl::StrCat("syncfs, which commits: ", Result(BackingSyncfs(root))));
       ASSERT_THAT(dm_->Switch("linear", kWorks), IsOk());
-      steps.push_back(absl::StrCat(
-          "the disk works; mkdir: ",
-          Result(Mkdir(Path(mount_point_, absl::StrCat("after", pass))))));
-      steps.push_back(absl::StrCat(
-          "chmod: ",
-          Result(BackingFchmodat(DirFd::Cwd(), file, S_IRUSR | S_IWUSR, 0))));
+      // The write that finds the abort. Its answer, and every other kind's, is
+      // pinned by kernel_facts_ext4_fsync_test.
+      Mkdir(Path(mount_point_, absl::StrCat("after", pass))).IgnoreError();
       steps.push_back(
           absl::StrCat("read-only in statvfs: ", ReadOnlyInStatvfs(root)));
       steps.push_back(absl::StrCat("syncfs: ", Result(BackingSyncfs(root))));
@@ -2233,13 +2225,11 @@ TEST_F(AbortedJournalFactsTest, WritesAfterTheAbortAreRefused) {
           absl::StrCat("fsync of the root: ", Result(BackingFsync(root))));
     }
     EXPECT_THAT(
-        steps, ElementsAre("syncfs, which commits: EIO",
-                           "the disk works; mkdir: EROFS",
-                           absl::StrCat("chmod: ", answers.chmod),
-                           "read-only in statvfs: no",
-                           absl::StrCat("syncfs: ", answers.syncfs),
-                           absl::StrCat("syncfs again: ", answers.syncfs_again),
-                           absl::StrCat("fsync of the root: ", answers.fsync)));
+        steps,
+        ElementsAre("syncfs, which commits: EIO", "read-only in statvfs: no",
+                    absl::StrCat("syncfs: ", answers.syncfs),
+                    absl::StrCat("syncfs again: ", answers.syncfs_again),
+                    absl::StrCat("fsync of the root: ", answers.fsync)));
   }
 }
 

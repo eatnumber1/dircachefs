@@ -30,9 +30,14 @@ test was written. The last section lists what needs a
   always set before a failed commit counts as done (all three tags), and it
   never clears. So a later mkdir, create, link, unlink, rename, symlink,
   mknod, setxattr or size-changing truncate that succeeds proves no commit
-  failed before it. A chmod, a chown that changes no id, a utimensat, a
-  truncate to the same size and a buffered write are not proofs:
-  `ext4_dirty_inode` ignores a failed handle start. Four failures stay
+  failed before it. A chmod, a chown that changes no id and a utimensat are
+  not proofs: `ext4_dirty_inode` ignores a failed handle start
+  (`kernel_facts_ext4_fsync_test`,
+  `Ext4AbortFactsTest.OnlyThreeKindsOfChangeReturnZeroTheFirstTime`). A
+  truncate to the same size and a buffered write are not on the proof list
+  either, though on 6.18 that test sees both refused on the first call (the
+  write's refusal is not explained; on 6.12 it is EIO): what this kernel does,
+  not something to rest on. Four failures stay
   invisible to the proof: a failed checkpoint write, an ignored cache-flush
   error, an ordered-data write error, and a mount with `nobarrier`.
 - **B. ext4 has no readable sign of an aborted journal that starts no I/O.**
@@ -96,13 +101,22 @@ Does not prove anything:
   (identical at v6.12, v6.18 and v7.3-rc7). `ext4_setattr` tests only the
   emergency state at its top. So on an idle-aborted journal the first chmod
   returns 0, and the abort is detected and latched as a side effect; the
-  second chmod gets `-EROFS`. With `errors=continue` the emergency state is
-  never set, so chmod keeps returning 0 without journalling anything.
+  second chmod gets `-EROFS`. **Corrected:** with `errors=continue` the
+  second chmod gets EROFS too on 6.18, and every kind answers as under
+  `errors=remount-ro` (`Ext4AbortFactsTest.OnlyThreeKindsOfChangeReturnZeroTheFirstTime`,
+  both options); the second answer is EIO before Linux 6.15 (the shutdown
+  flag), EROFS from it (the same test on 6.12 and 6.18).
   **source**; the 24.8 table's "a mutation anywhere: EROFS" was measured
   with a create, not with these.
 - **A buffered (delalloc) write**: `ext4_file_write_iter` (fs/ext4/file.c)
   tests only `ext4_emergency_state`, which is not yet set. `ext4_da_write_begin`
-  starts no handle. **source**
+  starts no handle. **source**. **Corrected:** on 6.18 the first buffered
+  write, in place or appending, fails with EROFS (EIO on 6.12), as does a
+  truncate to the same size (`ext4_setattr` calls `ext4_truncate` even if the
+  size is unchanged, fs/ext4/inode.c), both in
+  `Ext4AbortFactsTest.OnlyThreeKindsOfChangeReturnZeroTheFirstTime`. The
+  write's refusal is not explained (a lazytime mount did not change it in a
+  trial run), so neither joins the proof list.
 - **lazytime**: a time-only dirtying does not call `dirty_inode`
   (`__mark_inode_dirty`, the comment before the call). **source**
 - `vfs_fsync_range` (fs/sync.c) calls `mark_inode_dirty_sync` for a plain
@@ -170,7 +184,13 @@ No. Four exceptions, all in fs/jbd2/commit.c unless stated:
    than the superblock buffer; `CHECKPOINT_IO_ERROR` no longer exists at
    v6.12). So a failed home-location write does not abort the journal and
    no handle start sees it. It is seen by `syncfs` (the errseq), which is
-   24.8's "EIO once per block device". **source**
+   24.8's "EIO once per block device". **source**. **Corrected** (K4,
+   `Ext4AbortFactsTest.AFailedWriteToTheFinalPlaceIsSeenByTheNextChange`):
+   the next change that needs the same blocks does see it, as EIO, not
+   EROFS and not success (a mkdir after a syncfs whose write of the block
+   failed); the filesystem then stops (a syncfs answers what a stopped ext4
+   answers on that kernel), the root's fsync still answers 0 throughout, and
+   a remount replays the committed change.
    - Is the committed change then lost? Only if the log tail moved past it:
      the tail moves in `jbd2_cleanup_journal_tail`, called when the log is
      short of space, at a commit that frees enough blocks (`update_tail` in
@@ -209,7 +229,16 @@ finds an error; they do not change whether jbd2 aborts on a failed commit.
   v6.18, `sync_inode_metadata` at v7.3-rc7) and flushes (`needs_barrier`
   when the barrier option is on). An earlier failed write is reported once
   per open file by `file_check_and_advance_wb_err` at the end of
-  `ext4_sync_file`. **source**
+  `ext4_sync_file`. **source**. **Measured**
+  (`kernel_facts_ext4_nojournal_test`, over drop_writes power cuts): a
+  new file's own fsync keeps its name, inode and data (`ext4_fsync_nojournal`
+  also syncs the parent); its directory's fsync alone keeps the name and
+  inode but not the data; with neither the name is gone
+  (`WhatFsyncOfAFileAndOfItsDirectoryKeepOverACut`). After a failed write the
+  first fsync answers EIO and the second 0, and the next change succeeds;
+  whether another description's fsync and a syncfs are told as well differs
+  from run to run, so only the first is relied on
+  (`AFailedWriteIsReportedOncePerDescription`).
 - **External journal:** an abort is the same. But a directory `fsync` calls
   `ext4_force_commit` and never sets `needs_barrier` or `t_need_data_flush`
   (`ext4_fsync_journal`: the directory case returns before the barrier
@@ -325,7 +354,23 @@ checkpoint hole of A.3 for what it writes. **source**
 - **A commit of an errored fs.** `btrfs_wait_for_commit` for a transid at or
   below the last committed one returns 0 at once without looking at the
   error (fs/btrfs/transaction.c), so `BTRFS_IOC_WAIT_SYNC` alone is no
-  signal. `START_SYNC` first is. **source**
+  signal. `START_SYNC` first is. **source**. **Measured**
+  (`kernel_facts_btrfs_fsync_test`,
+  `BtrfsAbortFactsTest.StartSyncAndStatvfsSayStoppedWaitSyncDoesNot`):
+  START_SYNC fails with EROFS and statvfs shows read-only after a failed
+  commit, whoever asked for it (syncfs, START_SYNC or a file's fsync); WAIT_SYNC
+  of a committed transid answers 0, and of the failed one EINVAL; and an
+  fsync of the idle root answers 0, so the root's fsync is no signal on btrfs.
+  A START_SYNC's own waiter is told EIO or EINVAL, which varies from run to
+  run on all three kernels. After `FS_IOC_SHUTDOWN` (Linux 7.1 on; ENOTTY on
+  6.12 and 6.18, where nothing stops) START_SYNC fails with EROFS and syncfs
+  with EROFS but statvfs is **not** read-only, an fsync of an idle file and
+  of the root answer 0 and an fsync of a file with a change in the running
+  transaction EROFS (`BtrfsAbortFactsTest.AShutDownBtrfsIsNotReadOnlyInStatvfs`):
+  after a shutdown the read-only flag is no signal. A failed data write that
+  `sync_file_range` reported is not reported again by an fsync of the same
+  descriptor, on ext4, xfs and btrfs alike (`data_error_fsync_test`, run on
+  ext4: generic code).
 - **No running transaction.** `btrfs_ioctl_start_sync` (fs/btrfs/ioctl.c):
   `btrfs_attach_transaction_barrier` returns `-ENOENT` (after
   `btrfs_wait_for_commit(fs_info, 0)`, which finds nothing committing), and
@@ -521,10 +566,15 @@ source diff touched, none here differ in behaviour.
 - **K3** ext4: after a dm error target and a failed idle commit, a directory
   `fsync` returns 0, `mkdir` returns `EROFS`, and in a second run the first
   `chmod` returns 0 and the second `EROFS` (and with `errors=continue`
-  every `chmod` returns 0).
+  every `chmod` returns 0). Run as `kernel_facts_ext4_fsync_test`, which
+  corrects it: with `errors=continue` the second chmod fails too; the second
+  answer is EIO before Linux 6.15; a same-size truncate and a buffered write
+  also fail first.
 - **K4** ext4: a failed write only of a metadata home location (dm
   error on one range) leaves the journal not aborted, a `mkdir` succeeds, and
-  `syncfs` returns `EIO` once (pins A.3).
+  `syncfs` returns `EIO` once (pins A.3). Run as
+  `kernel_facts_ext4_fsync_test` (a write that fails after the root's
+  fsync, not a dm range), which corrects it: the `mkdir` fails with EIO.
 - **K5** ext4: an idle file `fsync` sends exactly one flush bio and no
   write; with `nobarrier` none.
 - **K6** xfs: a create, then a log-worker push, then a parent directory

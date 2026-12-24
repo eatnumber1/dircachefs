@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// A failed write of a file's data that sync_file_range reported is not
+// reported again by an fsync of the same descriptor
+// (docs/plan/notes/fsync-without-spinups-2026-12-23.md: the sync step's
+// sync_file_range comes before its fsync). The error is the file's errseq
+// (mm/filemap.c:filemap_check_errors, file_check_and_advance_wb_err in
+// fs/sync.c:vfs_fsync_range's callers), generic code, so it should not depend
+// on the filesystem: a trial on ext4, xfs and btrfs gave the same answers, so
+// it runs on ext4 alone. vdc is the ext4 under a device-mapper device whose
+// writes fail.
+
+#include <fcntl.h>
+#include <linux/fs.h>  // SYNC_FILE_RANGE_*
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/syscalls_extra.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/fsync_facts.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::ElementsAre;
+
+constexpr unsigned kWriteAndWait = SYNC_FILE_RANGE_WAIT_BEFORE |
+                                   SYNC_FILE_RANGE_WRITE |
+                                   SYNC_FILE_RANGE_WAIT_AFTER;
+
+class DataErrorFactsTest : public FailingDiskTest {};
+
+TEST_F(DataErrorFactsTest, FOUND) {
+  ASSERT_OK_AND_ASSIGN(std::string fs, VariantFilesystem());
+  ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
+  std::vector<std::string> steps;
+  {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor root,
+        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+    std::string path = absl::StrCat(mount_point_, "/data");
+    ASSERT_THAT(WriteFile(path, ""), IsOk());
+    ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                         BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+    constexpr size_t kPage = 4096;
+    std::string data(kPage, 'x');
+    ASSERT_THAT(BackingPwrite(file, data.data(), data.size(), 0),
+                absl_testing::IsOkAndHolds(data.size()));
+    ASSERT_THAT(FailWrites(), IsOk());
+    auto step = [&](std::string_view what, const absl::Status &status) {
+      steps.push_back(absl::StrCat(what, ": ", Result(status)));
+    };
+    step("sync_file_range", SyncFileRange(file, 0, 0, kWriteAndWait));
+    ASSERT_THAT(Works(), IsOk());
+    step("fsync after it", BackingFsync(file));
+    step("sync_file_range again", SyncFileRange(file, 0, 0, kWriteAndWait));
+    step("fsync again", BackingFsync(file));
+  }
+  ASSERT_THAT(Unmount(), IsOk());
+  // The failed write is reported to the sync_file_range that waited for it and
+  // to nothing after: the file's errseq was advanced by that call. (The same
+  // on ext4, xfs and btrfs in a trial of each, so one filesystem is enough.)
+  EXPECT_THAT(steps,
+              ElementsAre("sync_file_range: EIO", "fsync after it: ok",
+                          "sync_file_range again: ok", "fsync again: ok"));
+}
+
+}  // namespace
+}  // namespace dcfs

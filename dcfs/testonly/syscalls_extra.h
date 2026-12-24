@@ -50,6 +50,14 @@ absl::Status Cachestat(const FileDescriptor &fd,
                        const struct cachestat_range &range,
                        struct cachestat &cstat, unsigned int flags);
 
+// sync_file_range(2) of `nbytes` bytes (0: to the end) from `offset` of `fd`'s
+// file, with `flags` (SYNC_FILE_RANGE_WAIT_BEFORE | _WRITE | _WAIT_AFTER):
+// writes and waits for the pages, and makes no metadata durable and sends no
+// flush (man sync_file_range(2); fs/sync.c:ksys_sync_file_range, Linux
+// v7.3-rc7).
+absl::Status SyncFileRange(const FileDescriptor &fd, int64_t offset,
+                           int64_t nbytes, unsigned int flags);
+
 // madvise(2) of MADV_DONTFORK: a child forked from now on has nothing mapped
 // at the `length` bytes from `address` (page aligned).
 absl::Status MadviseDontFork(void *address, size_t length);

@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the kernel-facts tests of the fsync scheme share
+// (docs/plan/notes/fsync-without-spinups-2026-12-23.md): the answer of a call
+// as a word, and vdc under a device-mapper device whose writes the test makes
+// fail, as AbortedJournalFactsTest (kernel_facts_test.cc) does for ext4.
+#ifndef TEST_QEMU_GUEST_FSYNC_FACTS_H_
+#define TEST_QEMU_GUEST_FSYNC_FACTS_H_
+
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "dcfs/testonly/dm_device.h"
+#include "gtest/gtest.h"
+
+namespace dcfs {
+
+// "ok", or the errno's name.
+std::string Result(const absl::Status &status);
+
+// Whether the running kernel is Linux `major`.`minor` or later, by uname(2)'s
+// release.
+absl::StatusOr<bool> KernelIsAtLeast(int major, int minor);
+
+// The variant's filesystem ("ext4", "xfs" or "btrfs"): vdb's, where TestTmp()
+// lives, which vdc shares.
+absl::StatusOr<std::string> VariantFilesystem();
+
+// The mount options of the variant's filesystem for these tests: btrfs gets a
+// commit interval that no test outlasts (an hour), so that no commit but the
+// ones the test asks for happens on its own.
+std::string MountOptions(std::string_view filesystem);
+
+// vdc, under a device-mapper device that works until FailWrites, mounted by
+// the test with Mount. vdc is formatted by the BUILD target; each test checks
+// its magic itself, as the fixtures of kernel_facts_test.cc do.
+class FailingDiskTest : public ::testing::Test {
+ protected:
+  // Makes the device over vdc, which needs a write-back cache: a flush that
+  // fails is what a failed commit leaves.
+  void SetUp() override;
+  // After the test's own unmounts: nothing may have the device open.
+  void TearDown() override;
+
+  // Mounts the device at mount_point_ as `fstype` with `options`.
+  absl::Status Mount(std::string_view fstype, std::string_view options) const;
+  absl::Status Unmount() const;
+
+  // From now on every write fails and reads work (dm-flakey in its down
+  // interval for good, as fault_lib.sh's error-writes).
+  absl::Status FailWrites();
+  // From now on every write is acknowledged and dropped, and reads work: the
+  // disk as a power cut leaves it (dm-flakey's drop_writes, as fault_lib.sh's
+  // drop-writes). What the filesystem writes after this, an unmount included,
+  // is lost; Works, then a new mount, shows what was on the disk at this call.
+  absl::Status DropWrites();
+  // From now on every I/O reaches the disk.
+  absl::Status Works();
+
+  std::string mount_point_;
+
+ private:
+  absl_nullable std::unique_ptr<DmDevice> dm_;
+};
+
+}  // namespace dcfs
+
+#endif  // TEST_QEMU_GUEST_FSYNC_FACTS_H_

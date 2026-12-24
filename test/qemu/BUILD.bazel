@@ -4003,6 +4003,242 @@ cc_library(
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
+# What the kernel-facts tests of the fsync scheme share
+# (docs/plan/notes/fsync-without-spinups-2026-12-23.md): vdc under a
+# device-mapper device whose writes the test makes fail.
+cc_library(
+    name = "fsync_facts",
+    testonly = 1,
+    srcs = ["guest/fsync_facts.cc"],
+    hdrs = ["guest/fsync_facts.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+# What an ext4 whose journal aborted while idle answers to each kind of change
+# (guest/kernel_facts_ext4_fsync_test.cc): the proof of the fsync scheme's
+# "the next change is the proof". vdc is the ext4 under the device-mapper
+# device.
+kernel_facts_test(
+    name = "kernel_facts_ext4_fsync_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_ext4_fsync_test.cc"],
+    disks = [
+        ("vdb", "ext4", "320M"),
+        # 320M: on a small one ext4_nonda_switch turns delalloc off and a
+        # buffered write starts a handle.
+        ("vdc", "ext4", "320M"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:backing_filesystem",
+        "//dcfs:span_of",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What an xfs whose log write failed answers to a directory's fsync, a getxattr
+# and a file's fsync (guest/kernel_facts_xfs_fsync_test.cc), under a
+# device-mapper device whose writes the test makes fail.
+kernel_facts_test(
+    name = "kernel_facts_xfs_fsync_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_xfs_fsync_test.cc"],
+    disks = [
+        ("vdb", "xfs", "320M"),
+        ("vdc", "xfs", "320M"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What a btrfs whose transaction commit failed answers to START_SYNC, WAIT_SYNC,
+# statvfs and the fsyncs (guest/kernel_facts_btrfs_fsync_test.cc), under a
+# device-mapper device whose writes the test makes fail.
+kernel_facts_test(
+    name = "kernel_facts_btrfs_fsync_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_btrfs_fsync_test.cc"],
+    disks = [
+        ("vdb", "btrfs", "320M"),
+        ("vdc", "btrfs", "320M"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A failed data write that sync_file_range reported is not reported again by
+# the file's fsync (guest/data_error_fsync_test.cc): generic code, so on ext4
+# alone; a trial of the three gave the same answers.
+qemu_cc_test(
+    name = "data_error_fsync_test",
+    size = "small",
+    srcs = ["guest/data_error_fsync_test.cc"],
+    disks = [
+        ("vdb", "ext4", "320M"),
+        ("vdc", "ext4", "320M"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The symbolic link, FIFO, socket and device node of the fsync kernel-facts
+# tests.
+cc_library(
+    name = "special_objects",
+    testonly = 1,
+    srcs = ["guest/special_objects.cc"],
+    hdrs = ["guest/special_objects.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+# No descriptor of those objects reaches fsync
+# (guest/special_objects_fsync_test.cc): the VFS decides it, so it runs once,
+# not on each filesystem.
+qemu_cc_test(
+    name = "special_objects_fsync_test",
+    size = "small",
+    srcs = ["guest/special_objects_fsync_test.cc"],
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        ":special_objects",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The objects no fsync of their own can make durable, and what a power cut
+# leaves of them after their directory's fsync alone
+# (guest/kernel_facts_special_fsync_test.cc), on each filesystem.
+[kernel_facts_test(
+    name = "kernel_facts_special_fsync_test_" + fstype,
+    size = "small",
+    srcs = ["guest/kernel_facts_special_fsync_test.cc"],
+    disks = [
+        ("vdb", fstype, "320M"),
+        ("vdc", fstype, "320M"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        ":guest",
+        ":special_objects",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
+# What an ext4 without a journal makes durable by fsync, and what reports a
+# failed write (guest/kernel_facts_ext4_nojournal_test.cc): vdc is made with
+# -O ^has_journal, under a device-mapper device.
+kernel_facts_test(
+    name = "kernel_facts_ext4_nojournal_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_ext4_nojournal_test.cc"],
+    disks = [
+        ("vdb", "ext4", "320M"),
+        ("vdc", "ext4", "320M", "-O ^has_journal"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The unique mount id dcfs's start compares (guest/kernel_facts_mount_id_test.cc):
 # new for every mount, kept for a descriptor's life and over a remount, read
 # with no request to the disk.
