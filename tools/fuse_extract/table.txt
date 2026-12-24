@@ -103,6 +103,18 @@
 # through its address (such a row is in this file too). A header's opcode copied from a struct
 # fuse_args's is the funnel's (fuse_args_to_req), whose requests are the
 # rows above.
+#   KERNEL FILE:FUNC copy#N out: a queued request's header | from=fuse_req.in |
+#       request=RECORD.FIELD | put there by=FILE:FUNC, FILE:FUNC
+#   KERNEL FILE:FUNC copy#N out: a queued request's arguments | ...
+#   KERNEL FILE:FUNC copy#N out: a request built by hand | out: what was copied
+#       before, by its pages | out: to the ring, not modelled
+#   KERNEL FILE:FUNC copy: not the daemon's memory, given to NAME, NAME
+# every place where fs/fuse copies bytes to user memory, the Nth such of the
+# function, and what they are: the other end of the rows above, whose requests
+# are followed only to the store of their `args`. `request` is a list the
+# function takes the request from, and `put there by` who may put one there;
+# there is a pair for each such list, where it has more than one. A copy
+# in no such class is a refusal, as it may hand over any request.
 #   KERNEL incomplete opcodes: N[TEXT] N[TEXT] | rows naming no opcode: C
 # the opcodes some send of which is not a derived row of this file (a row of
 # refusals.txt or a hand-built request names it by its `op=`), and C, the
@@ -161,11 +173,26 @@
 # Regenerated from the kernels, so a new kernel or a derivation rule moves it
 # either way: it is not a list that only shrinks.
 # shrink-only: no
+6.12.122 fs/fuse/control.c:fuse_conn_limit_read copy: not the daemon's memory, given to simple_read_from_buffer
+6.12.122 fs/fuse/control.c:fuse_conn_limit_write copy: not the daemon's memory, given to kstrtoul_from_user
+6.12.122 fs/fuse/control.c:fuse_conn_waiting_read copy: not the daemon's memory, given to simple_read_from_buffer
 6.12.122 fs/fuse/dev.c:fuse_adjust_compat compat minor < 4;9;12
 6.12.122 fs/fuse/dev.c:fuse_args_to_req consumer not modelled
+6.12.122 fs/fuse/dev.c:fuse_copy_pages copy#1 out: a queued request's arguments | from=fuse_req.args | request=fuse_copy_state.req | put there by=fs/fuse/dev.c:fuse_dev_do_read, fs/fuse/dev.c:fuse_dev_do_write
+6.12.122 fs/fuse/dev.c:fuse_copy_pages copy#2 out: a queued request's arguments | from=fuse_req.args | request=fuse_copy_state.req | put there by=fs/fuse/dev.c:fuse_dev_do_read, fs/fuse/dev.c:fuse_dev_do_write
 6.12.122 fs/fuse/dev.c:fuse_dev_do_read consumer modelled: wire:dev
+6.12.122 fs/fuse/dev.c:fuse_dev_do_read copy#1 out: a queued request's header | from=fuse_req.in | request=fuse_iqueue.interrupts | put there by=fs/fuse/dev.c:fuse_dev_queue_interrupt | request=fuse_iqueue.pending | put there by=fs/fuse/dev.c:fuse_abort_conn, fs/fuse/dev.c:fuse_dev_queue_req, fs/fuse/dev.c:fuse_resend
+6.12.122 fs/fuse/dev.c:fuse_dev_do_read copy#2 out: a queued request's arguments | from=fuse_req.args | request=fuse_iqueue.interrupts | put there by=fs/fuse/dev.c:fuse_dev_queue_interrupt | request=fuse_iqueue.pending | put there by=fs/fuse/dev.c:fuse_abort_conn, fs/fuse/dev.c:fuse_dev_queue_req, fs/fuse/dev.c:fuse_resend
+6.12.122 fs/fuse/dev.c:fuse_dev_splice_read copy#1 out: what was copied before, by its pages
+6.12.122 fs/fuse/dev.c:fuse_read_batch_forget copy#1 out: a request built by hand
+6.12.122 fs/fuse/dev.c:fuse_read_batch_forget copy#2 out: a request built by hand
+6.12.122 fs/fuse/dev.c:fuse_read_batch_forget copy#3 out: a request built by hand
 6.12.122 fs/fuse/dev.c:fuse_read_batch_forget#1 derived | via=fuse_copy_one | op=42[FUSE_BATCH_FORGET] | in=8[sizeof(arg)];bytes[len == arg0.fuse_batch_forget_in.count*16] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=none | guard=- | header=len,opcode,unique
+6.12.122 fs/fuse/dev.c:fuse_read_interrupt copy#1 out: a request built by hand
+6.12.122 fs/fuse/dev.c:fuse_read_interrupt copy#2 out: a request built by hand
 6.12.122 fs/fuse/dev.c:fuse_read_interrupt#1 derived | via=fuse_copy_one | op=36[FUSE_INTERRUPT] | in=8[sizeof(arg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=none | guard=- | header=len,opcode,unique
+6.12.122 fs/fuse/dev.c:fuse_read_single_forget copy#1 out: a request built by hand
+6.12.122 fs/fuse/dev.c:fuse_read_single_forget copy#2 out: a request built by hand
 6.12.122 fs/fuse/dev.c:fuse_read_single_forget#1 derived | via=fuse_copy_one | op=2[FUSE_FORGET] | in=8[sizeof(arg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=none | guard=- | header=len,nodeid,opcode,unique
 6.12.122 fs/fuse/dev.c:fuse_send_one consumer not modelled
 6.12.122 fs/fuse/dir.c:free_ext_value consumer not modelled
@@ -196,6 +223,10 @@
 6.12.122 fs/fuse/dir.c:get_create_ext consumer not modelled
 6.12.122 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=47[FUSE_COPY_FILE_RANGE] | in=56[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_bmap#1 derived | via=fuse_simple_request | op=37[FUSE_BMAP] | in=16[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_cache_read_iter copy: not the daemon's memory, given to generic_file_read_iter
+6.12.122 fs/fuse/file.c:fuse_cache_write_iter copy: not the daemon's memory, given to direct_write_fallback, generic_file_direct_write, generic_file_write_iter, generic_write_checks
+6.12.122 fs/fuse/file.c:fuse_direct_IO copy: not the daemon's memory, given to iov_iter_reexpand, iov_iter_truncate
+6.12.122 fs/fuse/file.c:fuse_direct_io copy: not the daemon's memory, given to iov_iter_npages, iov_iter_revert
 6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
 6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
 6.12.122 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
@@ -214,6 +245,7 @@
 6.12.122 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_direct_write_iter copy: not the daemon's memory, given to generic_write_checks
 6.12.122 fs/fuse/file.c:fuse_do_readpage#1 derived | via=fuse_simple_request | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_file_fallocate#1 derived | via=fuse_simple_request | op=43[FUSE_FALLOCATE] | in=32[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_file_poll#1 derived | via=fuse_simple_request | op=40[FUSE_POLL] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -225,11 +257,17 @@
 6.12.122 fs/fuse/file.c:fuse_file_put#2 derived | via=fuse_simple_background | op=29[FUSE_RELEASEDIR] | in=24[sizeof(struct fuse_release_in)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_file_put#2 derived | via=fuse_simple_background | opcode=0[never stored] | in=- | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_file_put#2 derived | via=fuse_simple_background | opcode=any[fuse_open_out.open_flags] | in=any | out=any | flags=any | compat=none | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_file_read_iter copy: not the daemon's memory, given to fuse_dax_read_iter
+6.12.122 fs/fuse/file.c:fuse_file_write_iter copy: not the daemon's memory, given to fuse_dax_write_iter
+6.12.122 fs/fuse/file.c:fuse_fill_write_pages copy: not the daemon's memory, given to copy_page_from_iter_atomic, fault_in_iov_iter_readable
 6.12.122 fs/fuse/file.c:fuse_flush#1 derived | via=fuse_simple_request | op=25[FUSE_FLUSH] | in=24[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_flush_writepages#1 derived | via=fuse_send_writepage | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
 6.12.122 fs/fuse/file.c:fuse_flush_writepages#1 derived | via=fuse_send_writepage | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
 6.12.122 fs/fuse/file.c:fuse_fsync_common#1 derived | via=fuse_simple_request | caller=fs/fuse/dir.c:fuse_dir_fsync#1 | op=30[FUSE_FSYNCDIR] | in=16[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_fsync_common#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_fsync#1 | op=20[FUSE_FSYNC] | in=16[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_get_frag_size copy: not the daemon's memory, given to iov_iter_single_seg_count
+6.12.122 fs/fuse/file.c:fuse_get_user_addr copy: not the daemon's memory, given to iter_iov
+6.12.122 fs/fuse/file.c:fuse_get_user_pages copy: not the daemon's memory, given to iov_iter_advance, iov_iter_extract_pages
 6.12.122 fs/fuse/file.c:fuse_getlk#1 derived | via=fuse_simple_request | op=31[FUSE_GETLK] | in=48[sizeof(*inarg)] | out=24[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_lseek#1 derived | via=fuse_simple_request | op=46[FUSE_LSEEK] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
@@ -240,16 +278,25 @@
 6.12.122 fs/fuse/file.c:fuse_send_open#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_file_open#1 | op=27[FUSE_OPENDIR] | in=8[sizeof(inarg)] | out=16[sizeof(*outargp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=32[FUSE_SETLK] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=33[FUSE_SETLKW] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/file.c:fuse_splice_read copy: not the daemon's memory, given to copy_splice_read, filemap_splice_read
+6.12.122 fs/fuse/file.c:fuse_splice_write copy: not the daemon's memory, given to iter_file_splice_write
 6.12.122 fs/fuse/file.c:fuse_writepage_end#1 derived | via=fuse_send_writepage | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
 6.12.122 fs/fuse/file.c:fuse_writepage_end#1 derived | via=fuse_send_writepage | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
 6.12.122 fs/fuse/inode.c:fuse_send_destroy#1 derived | via=fuse_simple_request | op=38[FUSE_DESTROY] | in=- | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/inode.c:fuse_send_init#1 derived | via=fuse_simple_background | op=26[FUSE_INIT] | in=64[sizeof(ia->in)] | out=64[sizeof(ia->out)] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 6.12.122 fs/fuse/inode.c:fuse_statfs#1 derived | via=fuse_simple_request | op=17[FUSE_STATFS] | in=- | out=80[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl copy: not the daemon's memory, given to copy_page_from_iter, copy_page_to_iter, iov_iter_init, iov_length
 6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(arg0.fuse_ioctl_in.in_size) && opaque
 6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:1,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(arg0.fuse_ioctl_in.in_size) && opaque
 6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)];bytes[len == arg0.fuse_ioctl_in.in_size] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:1,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/ioctl.c:fuse_priv_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)];bytes[len == arg0.fuse_ioctl_in.in_size] | out=16[sizeof(*outarg)];bytes[len == arg0.fuse_ioctl_in.out_size] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 fs/fuse/ioctl.c:fuse_setup_enable_verity copy: not the daemon's memory, given to copy_from_user
+6.12.122 fs/fuse/ioctl.c:fuse_setup_measure_verity copy: not the daemon's memory, given to copy_from_user
+6.12.122 fs/fuse/passthrough.c:fuse_passthrough_read_iter copy: not the daemon's memory, given to backing_file_read_iter
+6.12.122 fs/fuse/passthrough.c:fuse_passthrough_splice_read copy: not the daemon's memory, given to backing_file_splice_read
+6.12.122 fs/fuse/passthrough.c:fuse_passthrough_splice_write copy: not the daemon's memory, given to backing_file_splice_write
+6.12.122 fs/fuse/passthrough.c:fuse_passthrough_write_iter copy: not the daemon's memory, given to backing_file_write_iter
 6.12.122 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=28[FUSE_READDIR] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=44[FUSE_READDIRPLUS] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -315,15 +362,38 @@
 6.12.122 op    1048576 CUSE_INIT_BSWAP_RESERVED | derived=0 refused=0 hand-built=0 | no row names it
 6.12.122 op  436207616 FUSE_INIT_BSWAP_RESERVED | derived=0 refused=0 hand-built=0 | no row names it
 6.12.122 ops compared with -: no predecessor
+6.18.68 fs/fuse/control.c:fuse_conn_limit_read copy: not the daemon's memory, given to simple_read_from_buffer
+6.18.68 fs/fuse/control.c:fuse_conn_limit_write copy: not the daemon's memory, given to kstrtoul_from_user
+6.18.68 fs/fuse/control.c:fuse_conn_waiting_read copy: not the daemon's memory, given to simple_read_from_buffer
 6.18.68 fs/fuse/dev.c:fuse_adjust_compat compat minor < 4;9;12
 6.18.68 fs/fuse/dev.c:fuse_args_to_req consumer not modelled
+6.18.68 fs/fuse/dev.c:fuse_copy_folios copy#1 out: a queued request's arguments | from=fuse_req.args | request=fuse_copy_state.req | put there by=fs/fuse/dev.c:fuse_dev_do_read, fs/fuse/dev.c:fuse_dev_do_write, fs/fuse/dev_uring.c:setup_fuse_copy_state
 6.18.68 fs/fuse/dev.c:fuse_dev_do_read consumer modelled: wire:dev
+6.18.68 fs/fuse/dev.c:fuse_dev_do_read copy#1 out: a queued request's header | from=fuse_req.in | request=fuse_iqueue.interrupts | put there by=fs/fuse/dev.c:fuse_dev_queue_interrupt | request=fuse_iqueue.pending | put there by=fs/fuse/dev.c:fuse_abort_conn, fs/fuse/dev.c:fuse_check_timeout, fs/fuse/dev.c:fuse_dev_queue_req, fs/fuse/dev.c:fuse_resend
+6.18.68 fs/fuse/dev.c:fuse_dev_do_read copy#2 out: a queued request's arguments | from=fuse_req.args | request=fuse_iqueue.interrupts | put there by=fs/fuse/dev.c:fuse_dev_queue_interrupt | request=fuse_iqueue.pending | put there by=fs/fuse/dev.c:fuse_abort_conn, fs/fuse/dev.c:fuse_check_timeout, fs/fuse/dev.c:fuse_dev_queue_req, fs/fuse/dev.c:fuse_resend
+6.18.68 fs/fuse/dev.c:fuse_dev_splice_read copy#1 out: what was copied before, by its pages
+6.18.68 fs/fuse/dev.c:fuse_read_batch_forget copy#1 out: a request built by hand
+6.18.68 fs/fuse/dev.c:fuse_read_batch_forget copy#2 out: a request built by hand
+6.18.68 fs/fuse/dev.c:fuse_read_batch_forget copy#3 out: a request built by hand
 6.18.68 fs/fuse/dev.c:fuse_read_batch_forget#1 derived | via=fuse_copy_one | op=42[FUSE_BATCH_FORGET] | in=8[sizeof(arg)];bytes[len == arg0.fuse_batch_forget_in.count*16] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=none | guard=- | header=len,opcode,unique
+6.18.68 fs/fuse/dev.c:fuse_read_interrupt copy#1 out: a request built by hand
+6.18.68 fs/fuse/dev.c:fuse_read_interrupt copy#2 out: a request built by hand
 6.18.68 fs/fuse/dev.c:fuse_read_interrupt#1 derived | via=fuse_copy_one | op=36[FUSE_INTERRUPT] | in=8[sizeof(arg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=none | guard=- | header=len,opcode,unique
+6.18.68 fs/fuse/dev.c:fuse_read_single_forget copy#1 out: a request built by hand
+6.18.68 fs/fuse/dev.c:fuse_read_single_forget copy#2 out: a request built by hand
 6.18.68 fs/fuse/dev.c:fuse_read_single_forget#1 derived | via=fuse_copy_one | op=2[FUSE_FORGET] | in=8[sizeof(arg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=none | guard=- | header=len,nodeid,opcode,unique
 6.18.68 fs/fuse/dev.c:fuse_request_queue_background_uring consumer not modelled
 6.18.68 fs/fuse/dev.c:fuse_send_one consumer not modelled
 6.18.68 fs/fuse/dev_uring.c:fuse_uring_args_to_ring consumer not modelled
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_args_to_ring copy#1 out: to the ring, not modelled
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_args_to_ring copy#2 out: to the ring, not modelled
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_args_to_ring copy#3 out: to the ring, not modelled
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_cancel copy#1 out: to the ring, not modelled
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_copy_to_ring copy#1 out: to the ring, not modelled
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_entry_teardown copy#1 out: to the ring, not modelled
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_send_in_task copy#1 out: to the ring, not modelled
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_send_in_task copy#2 out: to the ring, not modelled
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_send_next_to_ring copy#1 out: to the ring, not modelled
 6.18.68 fs/fuse/dir.c:free_ext_value consumer not modelled
 6.18.68 fs/fuse/dir.c:fuse_access#1 derived | via=fuse_simple_request | op=34[FUSE_ACCESS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/dir.c:fuse_create_open#1 derived | via=fuse_simple_idmap_request | caller=fs/fuse/dir.c:fuse_atomic_open#1 | op=35[FUSE_CREATE] | in=16[sizeof(inarg)];cstr[entry->d_name] | out=128[sizeof(outentry)];16[sizeof(*outopenp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -353,6 +423,10 @@
 6.18.68 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=47[FUSE_COPY_FILE_RANGE] | in=56[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=53[FUSE_COPY_FILE_RANGE_64] | in=56[sizeof(inarg)] | out=8[sizeof(outarg_64)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_bmap#1 derived | via=fuse_simple_request | op=37[FUSE_BMAP] | in=16[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_cache_read_iter copy: not the daemon's memory, given to generic_file_read_iter
+6.18.68 fs/fuse/file.c:fuse_cache_write_iter copy: not the daemon's memory, given to direct_write_fallback, generic_file_direct_write, generic_write_checks, iomap_file_buffered_write
+6.18.68 fs/fuse/file.c:fuse_direct_IO copy: not the daemon's memory, given to iov_iter_reexpand, iov_iter_truncate
+6.18.68 fs/fuse/file.c:fuse_direct_io copy: not the daemon's memory, given to iov_iter_npages, iov_iter_revert
 6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
 6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
 6.18.68 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
@@ -371,6 +445,7 @@
 6.18.68 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_direct_write_iter copy: not the daemon's memory, given to generic_write_checks
 6.18.68 fs/fuse/file.c:fuse_do_readfolio#1 derived | via=fuse_simple_request | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_file_fallocate#1 derived | via=fuse_simple_request | op=43[FUSE_FALLOCATE] | in=32[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_file_poll#1 derived | via=fuse_simple_request | op=40[FUSE_POLL] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -382,11 +457,17 @@
 6.18.68 fs/fuse/file.c:fuse_file_put#2 derived | via=fuse_simple_background | op=29[FUSE_RELEASEDIR] | in=24[sizeof(struct fuse_release_in)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_file_put#2 derived | via=fuse_simple_background | opcode=0[never stored] | in=- | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_file_put#2 derived | via=fuse_simple_background | opcode=any[fuse_open_out.open_flags] | in=any | out=any | flags=any | compat=none | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_file_read_iter copy: not the daemon's memory, given to fuse_dax_read_iter
+6.18.68 fs/fuse/file.c:fuse_file_write_iter copy: not the daemon's memory, given to fuse_dax_write_iter
+6.18.68 fs/fuse/file.c:fuse_fill_write_pages copy: not the daemon's memory, given to copy_folio_from_iter_atomic, fault_in_iov_iter_readable
 6.18.68 fs/fuse/file.c:fuse_flush#1 derived | via=fuse_simple_request | op=25[FUSE_FLUSH] | in=24[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_flush_writepages#1 derived | via=fuse_send_writepage | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
 6.18.68 fs/fuse/file.c:fuse_flush_writepages#1 derived | via=fuse_send_writepage | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
 6.18.68 fs/fuse/file.c:fuse_fsync_common#1 derived | via=fuse_simple_request | caller=fs/fuse/dir.c:fuse_dir_fsync#1 | op=30[FUSE_FSYNCDIR] | in=16[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_fsync_common#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_fsync#1 | op=20[FUSE_FSYNC] | in=16[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_get_frag_size copy: not the daemon's memory, given to iov_iter_single_seg_count
+6.18.68 fs/fuse/file.c:fuse_get_user_addr copy: not the daemon's memory, given to iter_iov
+6.18.68 fs/fuse/file.c:fuse_get_user_pages copy: not the daemon's memory, given to iov_iter_advance, iov_iter_extract_pages
 6.18.68 fs/fuse/file.c:fuse_getlk#1 derived | via=fuse_simple_request | op=31[FUSE_GETLK] | in=48[sizeof(*inarg)] | out=24[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_lseek#1 derived | via=fuse_simple_request | op=46[FUSE_LSEEK] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_perform_write#1 derived | via=fuse_send_write_pages | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
@@ -399,15 +480,24 @@
 6.18.68 fs/fuse/file.c:fuse_send_open#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_file_open#1 | op=27[FUSE_OPENDIR] | in=8[sizeof(inarg)] | out=16[sizeof(*outargp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=32[FUSE_SETLK] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=33[FUSE_SETLKW] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/file.c:fuse_splice_read copy: not the daemon's memory, given to copy_splice_read, filemap_splice_read
+6.18.68 fs/fuse/file.c:fuse_splice_write copy: not the daemon's memory, given to iter_file_splice_write
 6.18.68 fs/fuse/inode.c:fuse_send_destroy#1 derived | via=fuse_simple_request | op=38[FUSE_DESTROY] | in=- | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/inode.c:fuse_send_init#1 derived | via=fuse_simple_request | op=26[FUSE_INIT] | in=64[sizeof(ia->in)] | out=64[sizeof(ia->out)] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.sync_init && opaque
 6.18.68 fs/fuse/inode.c:fuse_send_init#2 derived | via=fuse_simple_background | op=26[FUSE_INIT] | in=64[sizeof(ia->in)] | out=64[sizeof(ia->out)] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.sync_init) && opaque
 6.18.68 fs/fuse/inode.c:fuse_statfs#1 derived | via=fuse_simple_request | op=17[FUSE_STATFS] | in=- | out=80[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl copy: not the daemon's memory, given to copy_folio_from_iter, copy_folio_to_iter, iov_iter_init, iov_length
 6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(arg0.fuse_ioctl_in.in_size) && opaque
 6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:1,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(arg0.fuse_ioctl_in.in_size) && opaque
 6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)];bytes[len == arg0.fuse_ioctl_in.in_size] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:1,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/ioctl.c:fuse_priv_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)];bytes[len == arg0.fuse_ioctl_in.in_size] | out=16[sizeof(*outarg)];bytes[len == arg0.fuse_ioctl_in.out_size] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 fs/fuse/ioctl.c:fuse_setup_enable_verity copy: not the daemon's memory, given to copy_from_user
+6.18.68 fs/fuse/ioctl.c:fuse_setup_measure_verity copy: not the daemon's memory, given to copy_from_user
+6.18.68 fs/fuse/passthrough.c:fuse_passthrough_read_iter copy: not the daemon's memory, given to backing_file_read_iter
+6.18.68 fs/fuse/passthrough.c:fuse_passthrough_splice_read copy: not the daemon's memory, given to backing_file_splice_read
+6.18.68 fs/fuse/passthrough.c:fuse_passthrough_splice_write copy: not the daemon's memory, given to backing_file_splice_write
+6.18.68 fs/fuse/passthrough.c:fuse_passthrough_write_iter copy: not the daemon's memory, given to backing_file_write_iter
 6.18.68 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=28[FUSE_READDIR] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=28[FUSE_READDIR] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -476,16 +566,42 @@
 6.18.68 op    1048576 CUSE_INIT_BSWAP_RESERVED | derived=0 refused=0 hand-built=0 | no row names it
 6.18.68 op  436207616 FUSE_INIT_BSWAP_RESERVED | derived=0 refused=0 hand-built=0 | no row names it
 6.18.68 ops compared with 6.12.122 | added: FUSE_COPY_FILE_RANGE_64(53) | removed: none | renamed: none
+7.3.9 fs/fuse/control.c:fuse_conn_limit_read copy: not the daemon's memory, given to simple_read_from_buffer
+7.3.9 fs/fuse/control.c:fuse_conn_limit_write copy: not the daemon's memory, given to kstrtoul_from_user
+7.3.9 fs/fuse/control.c:fuse_conn_waiting_read copy: not the daemon's memory, given to simple_read_from_buffer
 7.3.9 fs/fuse/dev.c:fuse_adjust_compat compat minor < 4;9;12
 7.3.9 fs/fuse/dev.c:fuse_args_to_req consumer not modelled
+7.3.9 fs/fuse/dev.c:fuse_copy_folios copy#1 out: a queued request's arguments | from=fuse_req.args | request=fuse_copy_state.req | put there by=fs/fuse/dev.c:fuse_dev_do_read, fs/fuse/dev.c:fuse_dev_do_write, fs/fuse/dev_uring.c:setup_fuse_copy_state
 7.3.9 fs/fuse/dev.c:fuse_dev_do_read consumer modelled: wire:dev
+7.3.9 fs/fuse/dev.c:fuse_dev_do_read copy#1 out: a queued request's header | from=fuse_req.in | request=fuse_iqueue.pending | put there by=fs/fuse/dev.c:fuse_chan_abort, fs/fuse/dev.c:fuse_chan_resend, fs/fuse/dev.c:fuse_dev_queue_req, fs/fuse/req_timeout.c:fuse_check_timeout
+7.3.9 fs/fuse/dev.c:fuse_dev_do_read copy#2 out: a queued request's arguments | from=fuse_req.args | request=fuse_iqueue.pending | put there by=fs/fuse/dev.c:fuse_chan_abort, fs/fuse/dev.c:fuse_chan_resend, fs/fuse/dev.c:fuse_dev_queue_req, fs/fuse/req_timeout.c:fuse_check_timeout
+7.3.9 fs/fuse/dev.c:fuse_dev_splice_read copy#1 out: what was copied before, by its pages
+7.3.9 fs/fuse/dev.c:fuse_read_batch_forget copy#1 out: a request built by hand
+7.3.9 fs/fuse/dev.c:fuse_read_batch_forget copy#2 out: a request built by hand
+7.3.9 fs/fuse/dev.c:fuse_read_batch_forget copy#3 out: a request built by hand
 7.3.9 fs/fuse/dev.c:fuse_read_batch_forget#1 derived | via=fuse_copy_one | op=42[FUSE_BATCH_FORGET] | in=8[sizeof(arg)];bytes[len == arg0.fuse_batch_forget_in.count*16] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=none | guard=- | header=len,opcode,unique
+7.3.9 fs/fuse/dev.c:fuse_read_interrupt copy#1 out: a request built by hand
+7.3.9 fs/fuse/dev.c:fuse_read_interrupt copy#2 out: a request built by hand
 7.3.9 fs/fuse/dev.c:fuse_read_interrupt#1 derived | via=fuse_copy_one | op=36[FUSE_INTERRUPT] | in=8[sizeof(arg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=none | guard=- | header=len,opcode,unique
+7.3.9 fs/fuse/dev.c:fuse_read_single_forget copy#1 out: a request built by hand
+7.3.9 fs/fuse/dev.c:fuse_read_single_forget copy#2 out: a request built by hand
 7.3.9 fs/fuse/dev.c:fuse_read_single_forget#1 derived | via=fuse_copy_one | op=2[FUSE_FORGET] | in=8[sizeof(arg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=none | guard=- | header=len,nodeid,opcode,unique
 7.3.9 fs/fuse/dev.c:fuse_request_queue_background_uring consumer not modelled
 7.3.9 fs/fuse/dev.c:fuse_send_one consumer not modelled
 7.3.9 fs/fuse/dev_uring.c:fuse_uring_args_to_ring consumer not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_args_to_ring copy#1 out: to the ring, not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_args_to_ring copy#2 out: to the ring, not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_args_to_ring copy#3 out: to the ring, not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_args_to_ring copy#4 out: to the ring, not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_cancel copy#1 out: to the ring, not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_commit_fetch copy#1 out: to the ring, not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_copy_to_ring copy#1 out: to the ring, not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_entry_teardown copy#1 out: to the ring, not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_import_payload copy#1 out: to the ring, not modelled
 7.3.9 fs/fuse/dev_uring.c:fuse_uring_req_has_copyable_payload consumer not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_send_in_task copy#1 out: to the ring, not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_send_in_task copy#2 out: to the ring, not modelled
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_set_up_zero_copy copy#1 out: to the ring, not modelled
 7.3.9 fs/fuse/dir.c:free_ext_value consumer not modelled
 7.3.9 fs/fuse/dir.c:fuse_access#1 derived | via=fuse_simple_request | op=34[FUSE_ACCESS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/dir.c:fuse_create_open#1 derived | via=fuse_simple_idmap_request | caller=fs/fuse/dir.c:fuse_atomic_open#1 | op=35[FUSE_CREATE] | in=16[sizeof(inarg)];cstr[entry->d_name] | out=128[sizeof(outentry)];16[sizeof(*outopenp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -515,6 +631,10 @@
 7.3.9 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=47[FUSE_COPY_FILE_RANGE] | in=56[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=53[FUSE_COPY_FILE_RANGE_64] | in=56[sizeof(inarg)] | out=8[sizeof(outarg_64)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_bmap#1 derived | via=fuse_simple_request | op=37[FUSE_BMAP] | in=16[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_cache_read_iter copy: not the daemon's memory, given to generic_file_read_iter
+7.3.9 fs/fuse/file.c:fuse_cache_write_iter copy: not the daemon's memory, given to direct_write_fallback, generic_file_direct_write, generic_write_checks, iomap_file_buffered_write
+7.3.9 fs/fuse/file.c:fuse_direct_IO copy: not the daemon's memory, given to iov_iter_reexpand, iov_iter_truncate
+7.3.9 fs/fuse/file.c:fuse_direct_io copy: not the daemon's memory, given to iov_iter_npages, iov_iter_revert
 7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
 7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
 7.3.9 fs/fuse/file.c:fuse_direct_io#1 derived | via=fuse_send_write | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:0,out_pages:1,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.minor < 9 && opaque
@@ -533,6 +653,7 @@
 7.3.9 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_direct_io#2 derived | via=fuse_send_read | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:1,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_direct_write_iter copy: not the daemon's memory, given to generic_write_checks
 7.3.9 fs/fuse/file.c:fuse_do_readfolio#1 derived | via=fuse_simple_request | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_file_fallocate#1 derived | via=fuse_simple_request | op=43[FUSE_FALLOCATE] | in=32[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_file_put#1 derived | via=fuse_simple_request | op=18[FUSE_RELEASE] | in=24[sizeof(struct fuse_release_in)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -543,11 +664,17 @@
 7.3.9 fs/fuse/file.c:fuse_file_put#2 derived | via=fuse_simple_background | op=29[FUSE_RELEASEDIR] | in=24[sizeof(struct fuse_release_in)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_file_put#2 derived | via=fuse_simple_background | opcode=0[never stored] | in=- | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_file_put#2 derived | via=fuse_simple_background | opcode=any[fuse_open_out.open_flags] | in=any | out=any | flags=any | compat=none | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_file_read_iter copy: not the daemon's memory, given to fuse_dax_read_iter
+7.3.9 fs/fuse/file.c:fuse_file_write_iter copy: not the daemon's memory, given to fuse_dax_write_iter
+7.3.9 fs/fuse/file.c:fuse_fill_write_pages copy: not the daemon's memory, given to copy_folio_from_iter_atomic, fault_in_iov_iter_readable
 7.3.9 fs/fuse/file.c:fuse_flush#1 derived | via=fuse_simple_request | op=25[FUSE_FLUSH] | in=24[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_flush_writepages#1 derived | via=fuse_send_writepage | op=16[FUSE_WRITE] | in=24[FUSE_COMPAT_WRITE_IN_SIZE];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=fuse_conn.minor < 9 && opaque
 7.3.9 fs/fuse/file.c:fuse_flush_writepages#1 derived | via=fuse_send_writepage | op=16[FUSE_WRITE] | in=40[sizeof(ia->write.in)];bytes[len == arg0.fuse_write_in.size] | out=8[sizeof(ia->write.out)] | flags=in_pages:1,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.minor < 9) && opaque
 7.3.9 fs/fuse/file.c:fuse_fsync_common#1 derived | via=fuse_simple_request | caller=fs/fuse/dir.c:fuse_dir_fsync#1 | op=30[FUSE_FSYNCDIR] | in=16[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_fsync_common#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_fsync#1 | op=20[FUSE_FSYNC] | in=16[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_get_frag_size copy: not the daemon's memory, given to iov_iter_single_seg_count
+7.3.9 fs/fuse/file.c:fuse_get_user_addr copy: not the daemon's memory, given to iter_iov
+7.3.9 fs/fuse/file.c:fuse_get_user_pages copy: not the daemon's memory, given to iov_iter_advance, iov_iter_extract_pages
 7.3.9 fs/fuse/file.c:fuse_getlk#1 derived | via=fuse_simple_request | op=31[FUSE_GETLK] | in=48[sizeof(*inarg)] | out=24[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_handle_readahead#1 derived | via=fuse_send_readpages | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:1 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_handle_readahead#1 derived | via=fuse_send_readpages | op=15[FUSE_READ] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:1,page_replace:1 | compat=none | guard=opaque
@@ -562,15 +689,24 @@
 7.3.9 fs/fuse/file.c:fuse_send_open#1 derived | via=fuse_simple_request | caller=fs/fuse/file.c:fuse_file_open#1 | op=27[FUSE_OPENDIR] | in=8[sizeof(inarg)] | out=16[sizeof(*outargp)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=32[FUSE_SETLK] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_setlk#1 derived | via=fuse_simple_request | op=33[FUSE_SETLKW] | in=48[sizeof(*inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/file.c:fuse_splice_read copy: not the daemon's memory, given to copy_splice_read, filemap_splice_read
+7.3.9 fs/fuse/file.c:fuse_splice_write copy: not the daemon's memory, given to iter_file_splice_write
 7.3.9 fs/fuse/inode.c:fuse_send_destroy#1 derived | via=fuse_simple_request | op=38[FUSE_DESTROY] | in=- | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/inode.c:fuse_send_init#1 derived | via=fuse_simple_request | op=26[FUSE_INIT] | in=64[sizeof(ia->in)] | out=64[sizeof(ia->out)] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=fuse_conn.sync_init && opaque
 7.3.9 fs/fuse/inode.c:fuse_send_init#2 derived | via=fuse_simple_background | op=26[FUSE_INIT] | in=64[sizeof(ia->in)] | out=64[sizeof(ia->out)] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=none | guard=!(fuse_conn.sync_init) && opaque
 7.3.9 fs/fuse/inode.c:fuse_statfs#1 derived | via=fuse_simple_request | op=17[FUSE_STATFS] | in=- | out=80[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl copy: not the daemon's memory, given to copy_folio_from_iter, copy_folio_to_iter, iov_iter_init, iov_length
 7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:0,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(arg0.fuse_ioctl_in.in_size) && opaque
 7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:1,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=!(arg0.fuse_ioctl_in.in_size) && opaque
 7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)];bytes[len == arg0.fuse_ioctl_in.in_size] | out=16[sizeof(*outarg)];any[out_size] | flags=in_pages:1,out_pages:1,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/ioctl.c:fuse_priv_ioctl#1 derived | via=fuse_send_ioctl | op=39[FUSE_IOCTL] | in=32[sizeof(inarg)];bytes[len == arg0.fuse_ioctl_in.in_size] | out=16[sizeof(*outarg)];bytes[len == arg0.fuse_ioctl_in.out_size] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 fs/fuse/ioctl.c:fuse_setup_enable_verity copy: not the daemon's memory, given to copy_from_user
+7.3.9 fs/fuse/ioctl.c:fuse_setup_measure_verity copy: not the daemon's memory, given to copy_from_user
+7.3.9 fs/fuse/passthrough.c:fuse_passthrough_read_iter copy: not the daemon's memory, given to backing_file_read_iter
+7.3.9 fs/fuse/passthrough.c:fuse_passthrough_splice_read copy: not the daemon's memory, given to backing_file_splice_read
+7.3.9 fs/fuse/passthrough.c:fuse_passthrough_splice_write copy: not the daemon's memory, given to backing_file_splice_write
+7.3.9 fs/fuse/passthrough.c:fuse_passthrough_write_iter copy: not the daemon's memory, given to backing_file_write_iter
 7.3.9 fs/fuse/poll.c:fuse_file_poll#1 derived | via=fuse_simple_request | op=40[FUSE_POLL] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/readdir.c:fuse_readdir_uncached#1 derived | via=fuse_simple_request | op=28[FUSE_READDIR] | in=40[sizeof(ia->read.in)] | out=bytes[len == arg0.fuse_read_in.size] | flags=in_pages:0,out_pages:0,out_argvar:1,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque

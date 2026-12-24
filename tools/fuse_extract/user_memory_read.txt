@@ -1,0 +1,157 @@
+# The kernel's functions that fs/fuse gives user memory, or what leads to it (an
+# iov_iter, a pipe, a command of io_uring), where /dev/fuse's operations reach
+# it, and those of dev.c that use a copy state's pages, or say how much of a
+# request is copied, which the rows do not: what each does with it,
+# as a person read it (read_functions.h has the grammar and what is checked).
+# tools/fuse_extract derives it of those whose body it sees and that only read a
+# field (`iov_iter_count`); these are the rest. Each line of a kernel is the
+# digest of the text read, all of `FILE:FUNC` in the `read` line's third field
+# (`?`: that kernel may have no such function). When one has another, the rows'
+# genrule fails with the line to write: read the text first, in that kernel's
+# tree, and mend the `read` line if it does something else.
+#
+# Not a list of what is let by: it grows when fs/fuse calls something new.
+# shrink-only: no
+
+read copy_to_user | out 1 | include/linux/uaccess.h:copy_to_user include/linux/uaccess.h:_inline_copy_to_user lib/usercopy.c:_copy_to_user arch/x86/include/asm/uaccess_64.h:raw_copy_to_user arch/x86/include/asm/uaccess_64.h:copy_user_generic | copies as many bytes as it is told from its second argument, and no others
+read copy_from_user | in | include/linux/uaccess.h:copy_from_user include/linux/uaccess.h:_inline_copy_from_user lib/usercopy.c:_copy_from_user arch/x86/include/asm/uaccess_64.h:raw_copy_from_user arch/x86/include/asm/uaccess_64.h:copy_user_generic | copies the other way, and clears what it did not get
+read iov_iter_get_pages2 | pages | lib/iov_iter.c:iov_iter_get_pages2 lib/iov_iter.c:__iov_iter_get_pages_alloc lib/iov_iter.c:want_pages_array | pins the pages of the user memory and gives them to its caller; it reads and writes none of their bytes
+read import_iovec | in | lib/iov_iter.c:import_iovec lib/iov_iter.c:__import_iovec lib/iov_iter.c:__import_iovec_ubuf lib/iov_iter.c:iovec_from_user lib/iov_iter.c:copy_iovec_from_user lib/iov_iter.c:copy_compat_iovec_from_user | copies the array of segments in, and makes an iov_iter of it
+read import_ubuf | nothing | lib/iov_iter.c:import_ubuf include/linux/uio.h:iov_iter_ubuf | makes an iov_iter of one user buffer
+read pipe_lock | nothing | fs/pipe.c:pipe_lock | takes the pipe's mutex
+read pipe_unlock | nothing | fs/pipe.c:pipe_unlock | releases it
+read pipe_buf_confirm | nothing | include/linux/pipe_fs_i.h:pipe_buf_confirm fs/splice.c:page_cache_pipe_buf_confirm | waits until the buffer's page is up to date; the one `confirm` of the kernel's pipes is read with it
+read pipe_buf_get | nothing | include/linux/pipe_fs_i.h:pipe_buf_get fs/pipe.c:generic_pipe_buf_get | takes one more reference to the buffer's page
+read pipe_buf_release | nothing | include/linux/pipe_fs_i.h:pipe_buf_release fs/pipe.c:generic_pipe_buf_release fs/pipe.c:anon_pipe_buf_release fs/splice.c:page_cache_pipe_buf_release | drops the reference, or keeps the empty page for the pipe
+read pipe_buf_try_steal | nothing | include/linux/pipe_fs_i.h:pipe_buf_try_steal fs/pipe.c:generic_pipe_buf_try_steal fs/pipe.c:anon_pipe_buf_try_steal fs/splice.c:page_cache_pipe_buf_try_steal fs/splice.c:user_page_pipe_buf_try_steal | locks the page and takes it from who has it, when nobody else does
+read add_to_pipe | out 1 | fs/splice.c:add_to_pipe | puts the buffer, a page and a range of it, in the pipe
+read io_uring_cmd_done | out 1 | include/linux/io_uring/cmd.h:io_uring_cmd_done? io_uring/uring_cmd.c:io_uring_cmd_done? io_uring/uring_cmd.c:__io_uring_cmd_done? | posts the command's completion, whose result is its second argument
+read io_uring_cmd_complete_in_task | nothing | include/linux/io_uring/cmd.h:io_uring_cmd_complete_in_task? io_uring/uring_cmd.c:__io_uring_cmd_do_in_task? | has its callback run by the daemon's task
+read io_uring_cmd_mark_cancelable | nothing | io_uring/uring_cmd.c:io_uring_cmd_mark_cancelable? | puts the command on a list of the ring's
+read io_buffer_register_bvec | out 1 | io_uring/rsrc.c:io_buffer_register_bvec? | gives the ring the pages of its second argument, by which the daemon reads or writes them
+read io_buffer_unregister | nothing | io_uring/rsrc.c:io_buffer_unregister? | takes those back
+read io_uring_cmd_import_fixed | nothing | io_uring/uring_cmd.c:io_uring_cmd_import_fixed? io_uring/rsrc.c:io_import_reg_buf? | makes an iov_iter of a buffer the daemon registered
+
+read fuse_copy_do | copier 1 | fs/fuse/dev.c:fuse_copy_do | copies between the state's page and what its second argument points to, by `write`
+read fuse_copy_page | copier 1 | fs/fuse/dev.c:fuse_copy_page? | copies the page its second argument points to, or gives it to the pipe
+read fuse_copy_folio | copier 1 | fs/fuse/dev.c:fuse_copy_folio? | the same of a folio
+read fuse_ref_page | copier 1 | fs/fuse/dev.c:fuse_ref_page? | gives the page itself to the pipe
+read fuse_ref_folio | copier 1 | fs/fuse/dev.c:fuse_ref_folio? | the same of a folio
+read fuse_dev_do_read | amount | fs/fuse/dev.c:fuse_dev_do_read | copies the whole header, then in_numargs of in_args, the last by pages with in_pages, or fails
+read fuse_copy_args | amount | fs/fuse/dev.c:fuse_copy_args | copies each argument's `size` bytes, or fails
+read fuse_copy_pages | amount | fs/fuse/dev.c:fuse_copy_pages? | copies that many bytes of the request's pages, or all they have, each from its `offset`
+read fuse_copy_folios | amount | fs/fuse/dev.c:fuse_copy_folios? | the same of folios
+read fuse_copy_init | inside | fs/fuse/dev.c:fuse_copy_init | clears the state and sets its way and its iterator
+read fuse_copy_finish | inside | fs/fuse/dev.c:fuse_copy_finish | lets go of the page the state has
+read fuse_copy_fill | inside | fs/fuse/dev.c:fuse_copy_fill | takes the next page: of the iterator, of the pipe, or, to read by splice, a new one, whose length the pipe is told by what was copied
+read fuse_copy_one | inside | fs/fuse/dev.c:fuse_copy_one | copies its second argument by fuse_copy_do, page by page
+read fuse_try_move_page | inside | fs/fuse/dev.c:fuse_try_move_page? | puts a page of the pipe in the place of the reply's
+read fuse_try_move_folio | inside | fs/fuse/dev.c:fuse_try_move_folio? | the same of a folio
+read fuse_dev_splice_read | inside | fs/fuse/dev.c:fuse_dev_splice_read | has the copies fill new buffers, and gives those to the pipe
+read fuse_dev_splice_write | inside | fs/fuse/dev.c:fuse_dev_splice_write | takes the pipe's buffers for the copies
+
+6.12.122 add_to_pipe 2bfe2822d5658483909e803fedacd72f8afd5dfee0bfbe359c889b66f3235b2a
+6.12.122 copy_from_user b3d2926f16e946cf5239ad0a7109e1f06f16940d2ab1f6305516dec332e33ec8
+6.12.122 copy_to_user e4b684d16139d1a8656b960a7d6d6e3b09d5e08f72c116b53af8a8246214ed13
+6.12.122 fuse_copy_args f3642e95401bf08dc27e89bd884ed0316e9860bf5e28a13a38e83ebc2f5739c1
+6.12.122 fuse_copy_do 710b62832c18cb9421978acf92cdcfa5e1047c487b9f1aeab208aa3cdfd4da72
+6.12.122 fuse_copy_fill de3181d11b218d2ced4d8e48adce5826a6025303ef4ed67852adf76479b3b2a1
+6.12.122 fuse_copy_finish c4cbba6c6ebf0c753cb6aa1f8dd06c6fee4d662acf9ed5147d32aa2ac6e62e79
+6.12.122 fuse_copy_folio absent
+6.12.122 fuse_copy_folios absent
+6.12.122 fuse_copy_init c0a1d50cecfd184152aa2df6dca26b7583c8214391efc77e7b76ae48dbd34d48
+6.12.122 fuse_copy_one 02c5b1aecfa9599ed6d5b96ba907a63b0815487847d33cda86d673629aa7ecae
+6.12.122 fuse_copy_page f422a9d2055779b653c04e8f71f6c79795f57a1465a9511bf506cf7507930291
+6.12.122 fuse_copy_pages 55215120aa852442490963cbddb588c9d68fa10ca11a098b4144a58ae0df484f
+6.12.122 fuse_dev_do_read a57af63988eac16ed4fbd31e5c61067f4d20f4dcfced2822a400e036f921a2fe
+6.12.122 fuse_dev_splice_read 6bb0054a6d558d2f2e81b5debab55c0126815656052057b2e0284c91c06aefc5
+6.12.122 fuse_dev_splice_write 15197b1d7bd2108b9358047d1d080c6d7c8c45e5a3a25f4685ec6ecd8967fc5b
+6.12.122 fuse_ref_folio absent
+6.12.122 fuse_ref_page ad8996e78648caf4325d01855d35106b815265ee23d605d91f25bf10270f613c
+6.12.122 fuse_try_move_folio absent
+6.12.122 fuse_try_move_page c19cd082ad1895b51eaf8b967819b386cf221ae8795ab2efb8dc2cb7651082e9
+6.12.122 import_iovec 044b84cbb3b7a7007b1f7e572134a6419d5b6dafc87fc505d25e00d74f824c6c
+6.12.122 import_ubuf 883c523a91e2f531aaf19b234d146f85aaffea24478e3432efaca7e7ff624dd0
+6.12.122 io_buffer_register_bvec absent
+6.12.122 io_buffer_unregister absent
+6.12.122 io_uring_cmd_complete_in_task 5af9bc9f20bd5705461fcc554ed7357b708884be3b1b5657b0180eb12c3f5044
+6.12.122 io_uring_cmd_done dcfa4534d30a9749a7b34363433048a455166f2524f77be313e651cb571cb2af
+6.12.122 io_uring_cmd_import_fixed 5a1fc71be75e0386fdb45327f6c284a4107460bfd32937c80fd54691afe284f7
+6.12.122 io_uring_cmd_mark_cancelable 6b2450b2c275397e1b0516cd7688c4fdcc1813bc91777fdfa6f2de7422c1a0cd
+6.12.122 iov_iter_get_pages2 702b662e64a6854717d2c98bb4df97821c981f1ac5192ea5f52ed9e2ad0e2334
+6.12.122 pipe_buf_confirm 8e1032bcd61c2957d23c84f0472515733684ba9d77cb0ec5c97d4c1d821eafc6
+6.12.122 pipe_buf_get 0c6edd52a02f78893867431ce905fa4006ef670f2df2a7ebc0f37e90ffd557fc
+6.12.122 pipe_buf_release 23e77e8a78197b7196a845533587bd06cf83f4f0d5c02a1885860b6f1a0a1d0f
+6.12.122 pipe_buf_try_steal 9b24f6056b86079f0e10c8ae82a9a9b2bb6bc13ebf96bc217a6bb8bfd6ba806e
+6.12.122 pipe_lock 04763c0d595007adb863c495be1f410446b15c1dc5755e022b98ed072821220f
+6.12.122 pipe_unlock 5f5ebec269ea6af348856adf2ca2299888f84803820919e1652cc50dfb1bca9f
+6.18.68 add_to_pipe dc859c6af57cbe5947ae10df68a6d835f41dc22ead81ef8243510d4274edad39
+6.18.68 copy_from_user b3d2926f16e946cf5239ad0a7109e1f06f16940d2ab1f6305516dec332e33ec8
+6.18.68 copy_to_user e4b684d16139d1a8656b960a7d6d6e3b09d5e08f72c116b53af8a8246214ed13
+6.18.68 fuse_copy_args e2d72a09267010d3f624907bb103165cefaaa268321d61a813cce904a2e34488
+6.18.68 fuse_copy_do 7f39e5bb5aa2f6095b0093c047350fd735542efff684fe49360f0b7c9ed050e7
+6.18.68 fuse_copy_fill dea1f853c1046231d34b1c107aefab9f052c95729414bda41eaf3450fa96e0d9
+6.18.68 fuse_copy_finish 30c141de8ac897258d6c534ed8b872937ad4eec3277c2e9bac380a7a2812307d
+6.18.68 fuse_copy_folio 119294c435d0af45ea4f1e6ac4b990e349f15dee034ab254b5778912e4f73e46
+6.18.68 fuse_copy_folios 0506d1c585daf2148735760eb6983f7bbed7f11def0f7d5e93cf8be0c86a05c4
+6.18.68 fuse_copy_init b2650d1724bbd87524fd3717a8db0a536f7999de10ee4da664c988ca36fcd7fd
+6.18.68 fuse_copy_one 02c5b1aecfa9599ed6d5b96ba907a63b0815487847d33cda86d673629aa7ecae
+6.18.68 fuse_copy_page absent
+6.18.68 fuse_copy_pages absent
+6.18.68 fuse_dev_do_read a57af63988eac16ed4fbd31e5c61067f4d20f4dcfced2822a400e036f921a2fe
+6.18.68 fuse_dev_splice_read 5c3464fa4d3bdb903ed53f99726bf1bab5715ee382a6952376cfb5d7a34caebe
+6.18.68 fuse_dev_splice_write 3baa3e092e4ec0f4371c5f3a3e00b4cd682b3588551e47bcee493635295f9eaa
+6.18.68 fuse_ref_folio 02691559e1ddb2578f344fe571b48ac2c74c80d3319f0a89c3ead73093538e96
+6.18.68 fuse_ref_page absent
+6.18.68 fuse_try_move_folio 3761f16258e4a48a5784021868cf5258cc63f1908464c969d85a59af597df08c
+6.18.68 fuse_try_move_page absent
+6.18.68 import_iovec 044b84cbb3b7a7007b1f7e572134a6419d5b6dafc87fc505d25e00d74f824c6c
+6.18.68 import_ubuf 883c523a91e2f531aaf19b234d146f85aaffea24478e3432efaca7e7ff624dd0
+6.18.68 io_buffer_register_bvec 01459c4f0410b8d2b69808f39353b5bf70651b7b8fd730284a1c0c19ebdc6921
+6.18.68 io_buffer_unregister absent
+6.18.68 io_uring_cmd_complete_in_task 70a4acf0a7628ae48b55f0370da623a426fcd06a67ae6a63745aead6ad273033
+6.18.68 io_uring_cmd_done 6220bd986b626d49c31043ea9e6295d064f5db719354dfeacd3d033b5880d111
+6.18.68 io_uring_cmd_import_fixed b7801802080474f18025712420194b0dd8dbb739773472f2611c12815889227a
+6.18.68 io_uring_cmd_mark_cancelable 6b2450b2c275397e1b0516cd7688c4fdcc1813bc91777fdfa6f2de7422c1a0cd
+6.18.68 iov_iter_get_pages2 6df2e178b598d7d4523c2efafc34f60ed169d5195a420ce72844cf8f35d39f8c
+6.18.68 pipe_buf_confirm 8e1032bcd61c2957d23c84f0472515733684ba9d77cb0ec5c97d4c1d821eafc6
+6.18.68 pipe_buf_get 0c6edd52a02f78893867431ce905fa4006ef670f2df2a7ebc0f37e90ffd557fc
+6.18.68 pipe_buf_release e5b4c2d4bd787a745cb10f8b7b1209157cea7ad04ca891f52e0a47ca1c721a43
+6.18.68 pipe_buf_try_steal 9b24f6056b86079f0e10c8ae82a9a9b2bb6bc13ebf96bc217a6bb8bfd6ba806e
+6.18.68 pipe_lock 04763c0d595007adb863c495be1f410446b15c1dc5755e022b98ed072821220f
+6.18.68 pipe_unlock 5f5ebec269ea6af348856adf2ca2299888f84803820919e1652cc50dfb1bca9f
+7.3.9 add_to_pipe dc859c6af57cbe5947ae10df68a6d835f41dc22ead81ef8243510d4274edad39
+7.3.9 copy_from_user 6b3467abd725c226ab0beec58607316e4451447445a8cc8cd2639c3cc05893e3
+7.3.9 copy_to_user cc42beb2384dc91e489e1ff1dc34c394d1644240c7c8af0f1e821bb1e8d9fd72
+7.3.9 fuse_copy_args effd9c851f70f42db08f643729c36af3879d9ec5981a9516df2ae302e8cd2393
+7.3.9 fuse_copy_do 7f39e5bb5aa2f6095b0093c047350fd735542efff684fe49360f0b7c9ed050e7
+7.3.9 fuse_copy_fill dea1f853c1046231d34b1c107aefab9f052c95729414bda41eaf3450fa96e0d9
+7.3.9 fuse_copy_finish 30c141de8ac897258d6c534ed8b872937ad4eec3277c2e9bac380a7a2812307d
+7.3.9 fuse_copy_folio 066d63b4bf1292309d06611e91170279cf3f1868133ec54c4eb9aee84cf8d38c
+7.3.9 fuse_copy_folios 0506d1c585daf2148735760eb6983f7bbed7f11def0f7d5e93cf8be0c86a05c4
+7.3.9 fuse_copy_init b2650d1724bbd87524fd3717a8db0a536f7999de10ee4da664c988ca36fcd7fd
+7.3.9 fuse_copy_one b3824f9a30920ef0229cc0f01e4046d2ca9240ec5b2d9cdf3fad8ae5177cf1c8
+7.3.9 fuse_copy_page absent
+7.3.9 fuse_copy_pages absent
+7.3.9 fuse_dev_do_read 94485cf12fda81cfee9885c27450d70ee4fcca98678500e1ff78749885cb03d0
+7.3.9 fuse_dev_splice_read 3b9af591593288c48ea1dd960361aadceedcdf3f4156d34f7259f4e9988bfc61
+7.3.9 fuse_dev_splice_write afabd4d08d444318bb27ebe346361887118c6d64f3029bfeded1d403ddf79900
+7.3.9 fuse_ref_folio 02691559e1ddb2578f344fe571b48ac2c74c80d3319f0a89c3ead73093538e96
+7.3.9 fuse_ref_page absent
+7.3.9 fuse_try_move_folio 3761f16258e4a48a5784021868cf5258cc63f1908464c969d85a59af597df08c
+7.3.9 fuse_try_move_page absent
+7.3.9 import_iovec 5720b7d3e904c27fa1521a72b93bf4b1218a835b2ef9d67b01a8dba10c5065b7
+7.3.9 import_ubuf 883c523a91e2f531aaf19b234d146f85aaffea24478e3432efaca7e7ff624dd0
+7.3.9 io_buffer_register_bvec 5bf2d15f81a969cf4d7602ade5a7b00425edee6c23b6b2aec34d1f08e4c6ce08
+7.3.9 io_buffer_unregister e39f5c2b4556faa912277dcff2d756fc22a338ce3518f11b23fad93c00744d3d
+7.3.9 io_uring_cmd_complete_in_task 70a4acf0a7628ae48b55f0370da623a426fcd06a67ae6a63745aead6ad273033
+7.3.9 io_uring_cmd_done f67d636da60621f754aa0f754053c178f898c38f647dfb2618a6971482b883cb
+7.3.9 io_uring_cmd_import_fixed b7801802080474f18025712420194b0dd8dbb739773472f2611c12815889227a
+7.3.9 io_uring_cmd_mark_cancelable a444776b113adc47dc45e5ca6d6106ffb947bff8d64196c4b5fb06a22b058499
+7.3.9 iov_iter_get_pages2 b2b28b01b9f6525379137cbae4dabfe7ad0d637e247c0145251c19b4354e4d20
+7.3.9 pipe_buf_confirm 8e1032bcd61c2957d23c84f0472515733684ba9d77cb0ec5c97d4c1d821eafc6
+7.3.9 pipe_buf_get 0c6edd52a02f78893867431ce905fa4006ef670f2df2a7ebc0f37e90ffd557fc
+7.3.9 pipe_buf_release e5b4c2d4bd787a745cb10f8b7b1209157cea7ad04ca891f52e0a47ca1c721a43
+7.3.9 pipe_buf_try_steal 9b24f6056b86079f0e10c8ae82a9a9b2bb6bc13ebf96bc217a6bb8bfd6ba806e
+7.3.9 pipe_lock 04763c0d595007adb863c495be1f410446b15c1dc5755e022b98ed072821220f
+7.3.9 pipe_unlock 5f5ebec269ea6af348856adf2ca2299888f84803820919e1652cc50dfb1bca9f

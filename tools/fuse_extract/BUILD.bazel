@@ -359,6 +359,93 @@ cc_test(
     ],
 )
 
+# What a person read of the kernel's functions that are given user memory.
+cc_library(
+    name = "read_functions_lib",
+    srcs = ["read_functions.cc"],
+    hdrs = ["read_functions.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":inputs_lib",
+        "//dcfs:status",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "read_functions_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["read_functions_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":read_functions_lib",
+        "//dcfs:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Every copy of fs/fuse's to user memory, and what it hands over (copies.h).
+cc_library(
+    name = "copies_lib",
+    srcs = ["copies.cc"],
+    hdrs = ["copies.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":kinds_lib",
+        ":read_functions_lib",
+        "//dcfs:status",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "copies_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["copies_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_lib",
+        ":copies_lib",
+        ":read_functions_lib",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Who reads a request's arguments and which protocol minors the compat stage
 # tests (survey.h).
 cc_library(
@@ -461,8 +548,10 @@ cc_binary(
     visibility = ["//visibility:private"],
     deps = [
         ":analysis_lib",
+        ":copies_lib",
         ":inputs_lib",
         ":opcodes_lib",
+        ":read_functions_lib",
         ":survey_lib",
         ":table_lib",
         "//dcfs/testonly:files",
@@ -512,6 +601,7 @@ KERNELS = [
             "--synchronous=%s " % synchronous +
             '--root="$$src" ' +
             '--excluded="$$exec_root/$(location excluded_%s.txt)" ' % short +
+            '--read="$$exec_root/$(location user_memory_read.txt)" ' +
             '--compile-log="$$work/compile.log" ' +
             '>"$$exec_root/$(location rows_%s.txt)" ' % short +
             '2>"$$exec_root/$(location rows_%s.stats)" || {\n' % short +
@@ -523,7 +613,10 @@ KERNELS = [
             "rows_%s.txt" % short,
             "rows_%s.stats" % short,
         ],
-        srcs = ["excluded_%s.txt" % short],
+        srcs = [
+            "excluded_%s.txt" % short,
+            "user_memory_read.txt",
+        ],
         tags = ["llvm_static_analyzer"],
         tarball = tarball,
         testonly = True,

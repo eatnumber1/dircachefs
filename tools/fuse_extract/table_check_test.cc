@@ -93,6 +93,19 @@ TEST(FuseTableTest, NoSiteIsInBothFiles) {
   EXPECT_GT(refused, 0) << "a check that saw no refused site";
 }
 
+// A copy to user memory in no class may hand over any request, so that every
+// other row of the kernel would say less than it seems to (copies.h).
+TEST(FuseTableTest, EveryCopyHasAClass) {
+  absl::StatusOr<std::string> refusals =
+      ReadFileToString(RequiredVariable("REFUSALS"));
+  ASSERT_THAT(refusals, absl_testing::IsOk());
+  for (std::string_view line : absl::StrSplit(*refusals, '\n')) {
+    EXPECT_FALSE(absl::StrContains(line, " copy#") ||
+                 absl::StrContains(line, " copy not derived"))
+        << line;
+  }
+}
+
 // The table's claim that an engine invariant a kernel breaks fails the build
 // holds only if LLVM's asserts were on in the run that made each kernel's
 // rows: the tool says so in the stats it writes (extract_main.cc).

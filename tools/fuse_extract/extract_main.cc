@@ -2,6 +2,7 @@
 // The rows of one kernel (analysis.h):
 //   fuse_extract --kernel=LABEL --root=SRC --excluded=FILE --compile-log=FILE
 //       --synchronous=FUNCTION
+// `--read` is user_memory_read.txt (read_functions.h).
 // `--excluded` lists the fs/fuse sources the config does not build (inputs.h),
 // `--compile-log` is `make V=1`'s output for the rest, `--synchronous` the
 // funnel member that waits for the reply (analysis.h). Run in the kernel's
@@ -16,6 +17,7 @@
 #include <vector>
 
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -30,8 +32,10 @@
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Signals.h"
 #include "tools/fuse_extract/analysis.h"
+#include "tools/fuse_extract/copies.h"
 #include "tools/fuse_extract/inputs.h"
 #include "tools/fuse_extract/opcodes.h"
+#include "tools/fuse_extract/read_functions.h"
 #include "tools/fuse_extract/survey.h"
 #include "tools/fuse_extract/table.h"
 
@@ -39,7 +43,7 @@ namespace {
 
 constexpr char kUsage[] =
     "usage: fuse_extract --kernel=LABEL --root=DIR --excluded=FILE "
-    "--compile-log=FILE --synchronous=FUNCTION\n";
+    "--read=FILE --compile-log=FILE --synchronous=FUNCTION\n";
 
 // The post-funnel stage the call-site rows leave unapplied (the fact check:
 // dev.c's fuse_adjust_compat, called by the synchronous funnel only).
@@ -56,6 +60,7 @@ struct Flags {
   std::string kernel;
   std::string root;
   std::string excluded;
+  std::string read;  // user_memory_read.txt (read_functions.h)
   std::string compile_log;
   // The funnel member of this kernel that waits for the reply (analysis.h,
   // SliceOptions::synchronous): there is no default.
@@ -75,13 +80,15 @@ absl::StatusOr<Flags> ParseFlags(const std::vector<std::string> &arguments) {
     };
     if (!value("--kernel=", flags.kernel) && !value("--root=", flags.root) &&
         !value("--excluded=", flags.excluded) &&
+        !value("--read=", flags.read) &&
         !value("--compile-log=", flags.compile_log) &&
         !value("--synchronous=", flags.synchronous)) {
       return absl::InvalidArgumentError(absl::StrCat("unknown ", argument));
     }
   }
   if (flags.kernel.empty() || flags.root.empty() || flags.excluded.empty() ||
-      flags.compile_log.empty() || flags.synchronous.empty()) {
+      flags.read.empty() || flags.compile_log.empty() ||
+      flags.synchronous.empty()) {
     return absl::InvalidArgumentError("every flag is required");
   }
   return flags;
@@ -114,6 +121,33 @@ bool LlvmAssertionsAreOn() {
 #endif
 }
 
+struct Units {
+  std::vector<std::unique_ptr<clang::ASTUnit>> units = {};
+  std::vector<clang::ASTContext *> contexts = {};
+};
+
+// The units of `files`, compiled as `log` says, with `__user` in their types.
+absl::StatusOr<Units> ParseUnits(const Flags &flags,
+                                 const std::vector<std::string> &files,
+                                 std::string_view log) {
+  Units parsed;
+  for (const std::string &file : files) {
+    ASSIGN_OR_RETURN(std::vector<std::string> compile,
+                     dcfs::CompileArguments(log, file));
+    std::vector<std::string> arguments = {"-x", "c"};
+    arguments.insert(arguments.end(), compile.begin(), compile.end());
+    arguments.insert(arguments.end(), dcfs::kUserTags.begin(),
+                     dcfs::kUserTags.end());
+    std::string path = absl::StrCat(flags.root, "/", file);
+    ASSIGN_OR_RETURN(std::string code, dcfs::ReadFileToString(path));
+    ASSIGN_OR_RETURN(std::unique_ptr<clang::ASTUnit> unit,
+                     dcfs::ParseUnit(code, arguments, path));
+    parsed.contexts.push_back(&unit->getASTContext());
+    parsed.units.push_back(std::move(unit));
+  }
+  return parsed;
+}
+
 absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
   ASSIGN_OR_RETURN(std::string log, dcfs::ReadFileToString(flags.compile_log));
   ASSIGN_OR_RETURN(std::string excluded,
@@ -127,20 +161,28 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
                 LlvmAssertionsAreOn() ? "on" : "off");
   absl::FPrintF(stderr, "units: %u analysed, %u excluded\n",
                 split.analysed.size(), split.excluded.size());
-  std::vector<std::unique_ptr<clang::ASTUnit>> units;
-  std::vector<clang::ASTContext *> contexts;
-  for (const std::string &file : split.analysed) {
-    ASSIGN_OR_RETURN(std::vector<std::string> compile,
-                     dcfs::CompileArguments(log, file));
-    std::vector<std::string> arguments = {"-x", "c"};
-    arguments.insert(arguments.end(), compile.begin(), compile.end());
-    std::string path = absl::StrCat(flags.root, "/", file);
-    ASSIGN_OR_RETURN(std::string code, dcfs::ReadFileToString(path));
-    ASSIGN_OR_RETURN(std::unique_ptr<clang::ASTUnit> unit,
-                     dcfs::ParseUnit(code, arguments, path));
-    contexts.push_back(&unit->getASTContext());
-    units.push_back(std::move(unit));
+  ASSIGN_OR_RETURN(std::string read_list, dcfs::ReadFileToString(flags.read));
+  ASSIGN_OR_RETURN(
+      dcfs::ReadFunctions read,
+      dcfs::ReadIn(read_list, flags.kernel, [&](const std::string &file) {
+        return dcfs::ReadFileToString(absl::StrCat(flags.root, "/", file));
+      }));
+  ASSIGN_OR_RETURN(Units parsed, ParseUnits(flags, split.analysed, log));
+  std::vector<clang::ASTContext *> &contexts = parsed.contexts;
+  std::vector<std::string> by_hand =
+      dcfs::HandBuiltRows(flags.kernel, contexts, flags.root);
+  // The functions that build a request by hand, by the rows that say how.
+  absl::btree_set<std::string> hand_built;
+  for (const std::string &row : by_hand) {
+    if (absl::StrContains(row, " | header=")) {
+      std::string_view where = row;
+      absl::ConsumePrefix(&where, absl::StrCat(flags.kernel, " "));
+      hand_built.emplace(where.substr(0, where.find('#')));
+    }
   }
+  ASSIGN_OR_RETURN(
+      std::vector<std::string> copies,
+      dcfs::CopyRows(flags.kernel, contexts, flags.root, hand_built, read));
   ASSIGN_OR_RETURN(std::vector<std::string> rows,
                    dcfs::KernelRows(flags.kernel, contexts, flags.root,
                                     {.stages = {kCompatStage},
@@ -148,7 +190,7 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
   for (std::vector<std::string> more :
        {dcfs::ConsumerRows(flags.kernel, contexts, flags.root, Modelled()),
         dcfs::CompatRows(flags.kernel, contexts, flags.root, kCompatStage),
-        dcfs::HandBuiltRows(flags.kernel, contexts, flags.root)}) {
+        std::move(by_hand), std::move(copies)}) {
     rows.insert(rows.end(), more.begin(), more.end());
   }
   // The incomplete row and the opcode rows are both made from the rows so
