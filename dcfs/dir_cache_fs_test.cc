@@ -21456,6 +21456,43 @@ TEST_F(DirCacheFSTest, OpenRepliesWithTheGrantedBackingIdAndReleaseClosesIt) {
   EXPECT_THAT(Passthrough().closed, ElementsAre(id));
 }
 
+// While a file is open, each open of it is answered as the first was: with its
+// backing id, or with none where the kernel refused it, though it would grant
+// one by then. The kernel fails any other answer's open with EIO
+// (fs/fuse/iomode.c:fuse_file_io_open, Linux v7.3-rc7), which the fake does
+// not do: test/qemu/guest/per_open_flags_test.cc:PerOpenFlagsTest has the real
+// one.
+TEST_F(DirCacheFSTest, EveryOpenOfAFileOpenAlreadyHasItsBackingId) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  Passthrough().enabled = true;
+  auto open_with = [&](int flags) {
+    auto [reply, fh] = Open(f, flags);
+    EXPECT_EQ(reply.error, 0);
+    struct fuse_open_out out{};
+    EXPECT_GE(reply.payload.size(), sizeof(out));
+    ReadBytes(reply.payload, out);
+    return std::pair(out.backing_id, fh);
+  };
+  for (int refuse_errno : {ELOOP, 0}) {
+    SCOPED_TRACE(refuse_errno);
+    Passthrough().refuse_errno = refuse_errno;
+    auto [first, first_fh] = open_with(O_RDONLY);
+    EXPECT_EQ(first > 0, refuse_errno == 0);
+    Passthrough().refuse_errno = 0;
+    auto [second, second_fh] = open_with(O_WRONLY);
+    EXPECT_EQ(second, first);
+    ASSERT_EQ(Release(f, first_fh).error, 0);
+    auto [third, third_fh] = open_with(O_RDWR);
+    EXPECT_EQ(third, first);
+    ASSERT_EQ(Release(f, second_fh).error, 0);
+    ASSERT_EQ(Release(f, third_fh).error, 0);
+  }
+  // One registration was asked for each time the file was opened anew.
+  EXPECT_EQ(Passthrough().asked, 2);
+}
+
 // An out-of-band change (unsupported: docs/design.md, "Out-of-band change
 // detection"; row F3013): a hard link made behind dcfs to a file an open
 // holds. In-band a CREATE never names an existing object (Create's comment

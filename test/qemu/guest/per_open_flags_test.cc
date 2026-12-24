@@ -276,6 +276,30 @@ absl::StatusOr<std::vector<std::string>> Noatime(const Where &where) {
   return steps;
 }
 
+// A file opened again while it is open: for reading, then for writing, and once
+// more after the first is closed. The kernel fails an open with EIO that the
+// daemon answers with another backing file than the inode's others have, or
+// with one where they have none (fs/fuse/iomode.c:fuse_file_io_open).
+absl::StatusOr<std::vector<std::string>> OpenedAgain(const Where &where) {
+  std::string path = Path(where.dir, "again");
+  RETURN_IF_ERROR(WriteFile(path, "data"));
+  std::vector<std::string> steps;
+  char byte = 0;
+  absl::StatusOr<FileDescriptor> reader = syscalls::open(path, O_RDONLY);
+  RETURN_IF_ERROR(reader.status());
+  steps.push_back(
+      absl::StrCat("read: ", Outcome(BackingPread(*reader, &byte, 1, 0))));
+  ASSIGN_OR_RETURN(FileDescriptor writer, syscalls::open(path, O_WRONLY));
+  steps.push_back(
+      absl::StrCat("write: ", Outcome(BackingPwrite(writer, "D", 1, 0))));
+  *reader = FileDescriptor();
+  ASSIGN_OR_RETURN(FileDescriptor both, syscalls::open(path, O_RDWR));
+  steps.push_back(
+      absl::StrCat("read: ", Outcome(BackingPread(both, &byte, 1, 0)),
+                   ", what was written: ", YesNo(byte == 'D')));
+  return steps;
+}
+
 // One aligned page written to a new file, by an open or a write flag that asks
 // for a synchronous write or by neither, and whether the backing file then has
 // a dirty page: a synchronous write has written its data back before it
@@ -416,6 +440,13 @@ class PerOpenFlagsTest : public ::testing::Test {
     return fs.ok() && static_cast<uint32_t>(fs->f_type) == BTRFS_SUPER_MAGIC;
   }
 
+  static void ExpectOpenedAgain(IoPath path) {
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
+                         Differential(path, "again", OpenedAgain));
+    EXPECT_THAT(native, ElementsAre("read: 1", "write: 1",
+                                    "read: 1, what was written: yes"));
+  }
+
   static void ExpectDirectIoLikeTheBacking(IoPath path) {
     // Aligned I/O works on all three file systems and, but for btrfs's
     // checksummed file (below), leaves no page of the backing file cached.
@@ -533,6 +564,14 @@ TEST_F(PerOpenFlagsTest, ONoatimeReadsLeaveTheAccessTimePassthrough) {
 
 TEST_F(PerOpenFlagsTest, ONoatimeReadsLeaveTheAccessTimeDeclined) {
   ExpectNoatimeLikeTheBacking(IoPath::kDeclined);
+}
+
+TEST_F(PerOpenFlagsTest, AFileOpenedAgainWhileOpenIsOpenedPassthrough) {
+  ExpectOpenedAgain(IoPath::kPassthrough);
+}
+
+TEST_F(PerOpenFlagsTest, AFileOpenedAgainWhileOpenIsOpenedDeclined) {
+  ExpectOpenedAgain(IoPath::kDeclined);
 }
 
 TEST_F(PerOpenFlagsTest, SyncWritesAreWrittenBackBeforeTheyReturnPassthrough) {
