@@ -1086,8 +1086,8 @@ lists the tests of a size or tag and runs them with `--shard=I/N`:
 
 - `fast` (small tier), `presubmit` (small and medium, three shards), `full`
   (large and enormous, three shards), `asan` and `ubsan` (every tier under the
-  sanitizer, three shards each) and `xfstests` (one runner per backing file
-  system, `--tag=xfstests-<fstype>`). The other jobs: `history` (the history
+  sanitizer, three shards each) and `xfstests` (one runner,
+  `--tag=xfstests`). The other jobs: `history` (the history
   gate over the pushed range), `coverage` (the coverage gate and the diff
   coverage check), `reproducible`, `mutation-changed`, `osv`, and the weekly
   `noisy`, `sanitizers-weekly`, `xfstests-sanitizers-weekly` and `lock-drift`.
@@ -2931,8 +2931,8 @@ in it, what was left out and which tests that turns into "not run".
 - **CI**: the shards are not in the `full`, `asan` and `ubsan` partitions
   (`ci_test_driver` leaves out the tag; `//tools:ci_test_driver_test` and
   `//test/qemu:xfstests_tags_test` check it). The `xfstests` job of
-  `.github/workflows/ci.yml` runs `ci_test_driver --tag=xfstests-<fstype>` on
-  one runner per backing file system, and does nothing without KVM.
+  `.github/workflows/ci.yml` runs `ci_test_driver --tag=xfstests` on
+  one runner, and does nothing without KVM.
 - **Sanitizers**: the shards build and run under `--config=asan` and
   `--config=ubsan` (the guests are glibc throughout). The sanitizer builds'
   helper programs and dcfs are larger, so the image is not a constant size:

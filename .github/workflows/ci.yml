@@ -3,8 +3,8 @@
 # test/qemu/README.md) and two sanitizer suites (`asan`, `ubsan`) that run in
 # parallel with the last tier, `full`; those four jobs and `presubmit` are
 # matrices of three shards each (//tools:ci_test_driver --shard=I/3). The xfstests generic tests
-# (step 17.1) are a job of their own, `xfstests`, one runner per backing file
-# system, and are left out of those three. Every dcfs test, unit tests included,
+# (step 17.1) are a job of their own, `xfstests`, and are left out of those
+# three. Every dcfs test, unit tests included,
 # boots the project's own kernel under QEMU as root; KVM is used when the runner has
 # it (public repositories' standard Linux runners do) and TCG otherwise
 # (.github/ci/prepare.sh, //tools:ci_test_driver). Bazel builds everything the
@@ -1280,25 +1280,21 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   xfstests:
-    # Step 17.1: xfstests' generic tests against dcfs, one runner per backing
-    # file system (//tools:ci_test_driver --tag=xfstests-<fstype>): the 23
-    # shards of a file system (chosen by a hash of each test's name) on the
-    # runner's four vCPUs. Their own job because sixty-nine shards would roughly
-    # double `full` (ci_test_driver leaves the tag out of its
-    # partition, and of `asan` and `ubsan`, where the shards are incompatible
-    # anyway: test/qemu/README.md, "xfstests (Phase 17)"). Without KVM the job
-    # tests nothing (ci_test_driver says so).
+    # Step 17.1: xfstests' generic tests against dcfs, on one runner
+    # (//tools:ci_test_driver --tag=xfstests): the 23 shards on ext4 (chosen by
+    # a hash of each test's name) and the few tests of the other file systems
+    # that are no nightly ones (F3064), on the runner's four vCPUs. Their own
+    # job because the shards would add half to `full` (ci_test_driver leaves the
+    # tag out of its partition, and of `asan` and `ubsan`, where the shards are
+    # incompatible anyway: test/qemu/README.md, "xfstests (Phase 17)"). Without
+    # KVM the job tests nothing (ci_test_driver says so).
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        backing: [ext4, xfs, btrfs]
     # Limit = 1.6x the upper estimate (2026-10-09: the cold part is fetch 24 min + build 20 min = 45 min; a file system's six shards took 11 to 21 minutes each, 4.5 hours of guest time in all, measured with six guests at once on a 4-core host at load average 9-19, so 2 guests at a time on a runner that has nothing else should take 8 to 15 minutes each: 3 rounds, 25 to 45 minutes, 70 to 90 minutes with the cold part and 63 + 45 = 110 minutes if the contention were what was measured; no `cold` run has measured it on a runner)
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
-      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests-${{ matrix.backing }}.json.gz
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: kernels
@@ -1355,8 +1351,8 @@ jobs:
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
-      - name: Test (${{ matrix.backing }})
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests-${{ matrix.backing }}
+      - name: Test
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -1367,14 +1363,14 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bazel-profile-xfstests-${{ matrix.backing }}
+          name: bazel-profile-xfstests
           path: ci-profile
           if-no-files-found: ignore
       - name: Upload test logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-logs-xfstests-${{ matrix.backing }}
+          name: test-logs-xfstests
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Leave the LLVM release archive out of the repository cache
@@ -2770,10 +2766,10 @@ jobs:
 
   xfstests-sanitizers-weekly:
     # xfstests' generic tests through dcfs under ASan and UBSan, one runner per
-    # sanitizer and backing file system (//tools:ci_test_driver
-    # --tag=xfstests-<fstype>, which takes every xfstests shard that
-    # xfstests_test tags, so a new shard joins by itself). Weekly because
-    # the per-push partitions leave the tag out (ci_test_driver) and the
+    # sanitizer (//tools:ci_test_driver --tag=xfstests, which takes every
+    # xfstests shard that is not manual, so a new shard joins by itself; the
+    # manual ones run under both every night, in `manual-nightly`). Weekly
+    # because the per-push partitions leave the tag out (ci_test_driver) and the
     # `xfstests` job runs unsanitized.
     if: ${{ github.event.schedule == '17 5 * * 1' || (github.event_name == 'workflow_dispatch' && inputs.weekly) }}
     runs-on: ubuntu-24.04
@@ -2781,11 +2777,10 @@ jobs:
       fail-fast: false
       matrix:
         config: [asan, ubsan]
-        backing: [ext4, xfs, btrfs]
     # Limit = 1.6x the upper estimate. A cell is 23 shards of 27 to 175 s unsanitized (about 20 minutes a file system on the `xfstests` job's runner), taken as 2 to 3 times that under ASan (40 to 60 minutes) and 1.5 times under UBSan; plus a cold fetch and sanitizer build of 45 to 60 minutes: 120 minutes at most, so 180. No run has measured a cell on a runner.
     timeout-minutes: 180
     env:
-      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests-sanitizers-weekly-${{ matrix.config }}-${{ matrix.backing }}.json.gz
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests-sanitizers-weekly-${{ matrix.config }}.json.gz
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -2813,7 +2808,7 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-disk-v2-xfstests-sanitizers-weekly-${{ matrix.config }}-${{ matrix.backing }}-restore-only-${{ github.sha }}
+          key: bazel-disk-v2-xfstests-sanitizers-weekly-${{ matrix.config }}-restore-only-${{ github.sha }}
           restore-keys: |
             bazel-disk-v2-${{ matrix.config }}-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
             bazel-disk-v2-${{ matrix.config }}-0-
@@ -2836,8 +2831,8 @@ jobs:
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
-      - name: Test (${{ matrix.config }}, ${{ matrix.backing }})
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=xfstests-${{ matrix.backing }}
+      - name: Test (${{ matrix.config }})
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=xfstests
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -2848,14 +2843,14 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bazel-profile-xfstests-sanitizers-weekly-${{ matrix.config }}-${{ matrix.backing }}
+          name: bazel-profile-xfstests-sanitizers-weekly-${{ matrix.config }}
           path: ci-profile
           if-no-files-found: ignore
       - name: Upload test logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-logs-xfstests-sanitizers-weekly-${{ matrix.config }}-${{ matrix.backing }}
+          name: test-logs-xfstests-sanitizers-weekly-${{ matrix.config }}
           path: ci-test-logs
           if-no-files-found: ignore
 

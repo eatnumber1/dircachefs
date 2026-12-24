@@ -3047,6 +3047,8 @@ def sizes_problems(text, driver_tags):
             continue
         if job not in job_texts(text):
             out.append(f"the tag {tag} has no job {job}")
+        elif not re.search(rf"--tag={tag}(?![\w-])", job_block(text, job)):
+            out.append(f"job {job} does not run every test tagged {tag}")
     return out
 
 
