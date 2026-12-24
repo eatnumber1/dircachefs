@@ -954,7 +954,10 @@ TEST(ScriptEnvironment, AScriptItCannotReadIsNone) {
 TEST(OutputBaseOfLink, IsWhatPrecedesExecroot) {
   EXPECT_EQ(OutputBaseOfLink("/c/bazel/_bazel_u/ab12/execroot/_main/bazel-out"),
             "/c/bazel/_bazel_u/ab12");
-  EXPECT_EQ(OutputBaseOfLink("/ob/execroot/_main/execroot/x"), "/ob");
+  // A checkout inside another Bazel's sandbox, as this file's sister test
+  // makes it on a runner of CI.
+  EXPECT_EQ(OutputBaseOfLink("/o/execroot/_main/_tmp/ob/execroot/_main/x"),
+            "/o/execroot/_main/_tmp/ob");
 }
 
 TEST(OutputBaseOfLink, ALinkToAnythingElseHasNone) {

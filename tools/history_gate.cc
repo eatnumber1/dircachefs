@@ -997,7 +997,8 @@ std::string FormatLostTests(const std::vector<std::string> &lost) {
 }
 
 std::optional<std::string> OutputBaseOfLink(std::string_view target) {
-  size_t at = target.find("/execroot/");
+  // The last one: the output base may itself be inside another's execroot.
+  size_t at = target.rfind("/execroot/");
   if (at == std::string_view::npos || at == 0) return std::nullopt;
   return std::string(target.substr(0, at));
 }

@@ -220,7 +220,8 @@ std::optional<std::vector<std::string>> ScriptEnvironment(
     std::string_view script);
 
 // The output base a workspace link of Bazel (bazel-out) points into: what
-// precedes `/execroot/` in its target. nullopt for a target without it.
+// precedes the last `/execroot/` in its target. nullopt for a target without
+// it.
 std::optional<std::string> OutputBaseOfLink(std::string_view target);
 
 // The arguments of `busctl` that ask the user's systemd for a transient scope
