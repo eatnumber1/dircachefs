@@ -87,7 +87,15 @@ Today it holds the 11 `End()` deletions on a path that returns at once after
 a refused interruption point (`if (interrupted) { mutation.End(); return
 interrupted; }`): the destructor ends the mutation at the return and nothing
 runs between the two. (The `End()` before phase-3 refreshes is not
-equivalent: see the `...ReadsItsAttributesInFlightThenEnds` tests.) It also
+equivalent: see the `...ReadsItsAttributesInFlightThenEnds` tests.) It
+holds 18 more of `dcfs/`, left by the 2026-12-23 nightly run, each planted
+by hand and each with the reason nothing can differ: symmetric arguments
+(BtimesAgree, std::max, set_union), a `reserve`, a guard that cannot fail
+or a branch that cannot be reached, an `End()` the destructor repeats. Not
+there, though alive: the `BackingCall` hooks (they change the fault sweeps'
+list of sites), trace events that nothing consumes for a file, and mutants
+that change a log line or a column no read sees: they are not equivalent,
+only harmless. It also
 holds the equivalents of `formal/dcfs.tla` that the P6-S1 and P6-S7 runs
 found, each with its reason. To add one: copy the `SURVIVOR` line's
 function and text, find `nth` with `generate --all` (always give it: an
