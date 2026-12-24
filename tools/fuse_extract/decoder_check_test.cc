@@ -14,12 +14,10 @@
 // is not compared. An op is checked fully, and need not be listed, when on
 // every pinned kernel that has it in its enum the table has a derived row for
 // it and no refusal or hand-built request names it. An op checked only
-// against some of its rows (FORGET, COPY_FILE_RANGE), or that a function sends
-// from an object the extractor does not follow, whose refusal names no op
-// (READ, WRITE: kPathsNotFollowed), is also listed in decoder_unchecked.txt as
-// `partly`; an op with no row is only listed. Every
-// expectation below must have been compared with an accepted message, and the
-// file's reasons must match the rows, or the test fails.
+// against some of its rows is also listed in decoder_unchecked.txt as `partly`;
+// an op with no row is only listed. Every expectation below must have been
+// compared with an accepted message, and the file's reasons must match the
+// rows, or the test fails.
 
 // NO SILENT GAPS. Every op the decoder serves (any opcode that is not
 // answered ENOSYS) is checked fully or named in decoder_unchecked.txt with
@@ -65,17 +63,29 @@
 // come from the same <linux/fuse.h> the decoder includes. What is independent
 // is the table's sizes, strings and tail rule, which the reference reads.
 
-// COUNTED PAYLOADS. SETXATTR's row and WRITE's say which field of the struct
-// counts the payload (`bytes[len == arg0.STRUCT.FIELD]`), so every string of up
-// to kMaxRegion bytes is tried with every count around its length, and with the
-// counts at which a sum in 32 bits or a signed size wraps. IOCTL and
-// BATCH_FORGET have no derived row and are listed; `eq[var]` names no field,
-// the reference refuses it, and a derived row that gains one fails this test
-// rather than pass unchecked. A counted item in a reply (GETXATTR, LISTXATTR,
-// READ, READDIR, READDIRPLUS) is the most the reply may hold: the size decoded
-// is that field, and that a handler replies no more is not this test's. An
-// `any[text]` item says nothing of the reply's size, so READLINK's is not
-// checked (TheRepliesWhoseSizeIsNotCheckedAreTheseAlone).
+// COUNTED PAYLOADS. The rows of SETXATTR, WRITE and IOCTL say which field of
+// the struct counts the payload (`bytes[len == arg0.STRUCT.FIELD]`), so every
+// string of up to kMaxRegion bytes is tried with every count around its length,
+// and with the counts at which a sum in 32 bits or a signed size wraps. An
+// IOCTL whose guard says that field is 0 has the struct alone: a payload of no
+// bytes. BATCH_FORGET's counts structs (`FIELD*N`), and lists of a few are
+// tried, each a byte shorter and longer too, with the counts around theirs and
+// those at which the product in 32 bits wraps. `eq[var]` names no field, the
+// reference refuses it, and a derived row that gains one fails this test rather
+// than pass unchecked. A counted item in a reply (GETXATTR, LISTXATTR, READ,
+// READDIR, READDIRPLUS) is the most the reply may hold: the size decoded is
+// that field, and that a handler replies no more is not this test's. An
+// `any[text]` item says nothing of the reply's size, so READLINK's and an
+// IOCTL's are not checked (TheRepliesWhoseSizeIsNotCheckedAreTheseAlone).
+
+// REQUESTS THAT ARE NONE. RELEASE's object is in the memory an OPEN's reply was
+// put in, and whoever drops the last reference to the file sends it: that the
+// release filled it first is the kernel's counting, which the table does not
+// take for granted. Its rows `opcode=0` and
+// `opcode=any[fuse_open_out.open_flags]` are of the object as it was made or
+// with that reply in it. The opcode is then 0 or what dcfs's own OPEN reply
+// says there, and the decoder must answer each of those with ENOSYS, whatever
+// follows (AnObjectSentUnfilledIsNoOpDcfsServes).
 
 // KERNELS AND GUARDS. The rows of every pinned kernel are compared, with one
 // shape for each op: two shapes of one op, on one kernel or two, fail the
@@ -99,7 +109,8 @@
 // replies with has exactly that size (a compile-time constant of its return
 // type, compared with the row here). An op whose reply is no body (`out=-`)
 // is answered with a header alone by dcfs/fuse_request.cc, which this test
-// does not read.
+// does not read. Whether a request waits for a reply at all (`noreply`) is what
+// AwaitsReply says of its op.
 #include <linux/fuse.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -206,8 +217,12 @@ struct DerivedRow {
   bool out_exact = false;   // the payload must be as long as it may be
   bool out_short = false;   // the reply's struct may be cut short
   bool out_unsaid = false;  // the row does not say the reply's size
+  bool noreply = false;     // nobody waits for a reply
   // Sent only to a daemon whose INIT reply has an older minor than dcfs's.
   bool older_minor = false;
+  // The payload that a field of the first struct counts, which is 0: the row
+  // has no item for it.
+  std::optional<RowItem> no_bytes = std::nullopt;
   // The INIT flags without one of which the kernel does not send this shape;
   // 0 when it may always. `without` is the same of a shape sent only where a
   // flag is not granted.
@@ -223,6 +238,9 @@ struct Op {
 
 struct Table {
   absl::btree_map<std::string, Op> ops;  // by name, without `FUSE_`
+  // Of each row of an object that was sent before a request was made of it, its
+  // kernel and what its opcode is: `0[never stored]`, `any[STRUCT.FIELD]`.
+  std::vector<std::pair<std::string, std::string>> unfilled;
   absl::btree_map<std::string, uint32_t> largest_compat;  // by kernel
 };
 
@@ -279,14 +297,22 @@ bool HasString(const Shape &shape) {
 }
 
 // Whether no request has the page flag `flag` that a row of a send in
-// `function` of the op `op` says is set. The rows of fuse_direct_io alone have
+// `function` of the op `op` says is set. The rows of fuse_direct_io have
 // such: fuse_get_user_pages, which it calls, sets in_pages for a write and
 // out_pages for a read, and it tests the same `write`, which nothing changes,
 // again to send the one or the other (fs/fuse/file.c, Linux v6.12, v6.18 and
 // v7.3-rc7). The extractor does not relate the two tests, so it has a row for
 // each pair.
+
+// Nor has an IOCTL dcfs is sent in_pages without a payload: fuse_do_ioctl
+// leaves the flag set only when it sends one again, for a reply that asked it
+// to and gave another list, with no bytes to copy in (fs/fuse/ioctl.c, the same
+// kernels), and no reply of dcfs's asks it to (NoIoctlIsAskedForAgain).
 bool IsOfNoRequest(std::string_view function, std::string_view op,
                    std::string_view flag) {
+  if (op == "IOCTL" && flag == "in_pages") {
+    return function == "fs/fuse/ioctl.c:fuse_do_ioctl";
+  }
   return function == "fs/fuse/file.c:fuse_direct_io" &&
          ((op == "READ" && flag == "in_pages") ||
           (op == "WRITE" && flag == "out_pages"));
@@ -314,7 +340,9 @@ void ReadFlags(std::string_view flags, std::string_view function,
       row.out_exact = row.out_payload.has_value() && parts[1] == "0";
     } else if (parts[0] == "is_ext") {
       EXPECT_EQ(parts[1], extended ? "1" : "0") << line;
-    } else if (parts[0] != "noreply" && parts[0] != "ext_idx") {
+    } else if (parts[0] == "noreply") {
+      row.noreply = parts[1] == "1";
+    } else if (parts[0] != "ext_idx") {
       bool data = parts[0] == "in_pages" ? data_in : data_out;
       EXPECT_TRUE(
           parts[1] == "0" ||
@@ -330,8 +358,10 @@ void ReadFlags(std::string_view flags, std::string_view function,
 // `fuse_conn.minor` to the one the daemon replies, kFuseProtocolMinor, before
 // any request but INIT is sent (the same function). `fuse_conn.sync_init`, set
 // for a daemon that asked to be sent INIT while mount(2) waits (v6.18's
-// FUSE_DEV_IOC_SYNC_INIT), says who waits for INIT, not what it is. An opaque
-// literal says nothing; any other fails.
+// FUSE_DEV_IOC_SYNC_INIT), says who waits for INIT, not what it is, and
+// `fuse_conn.async_read` the same of a READ ahead. `!(arg0.STRUCT.FIELD)` says
+// that a field of the request is 0: of a payload it counts there is none. An
+// opaque literal says nothing; any other fails.
 void ReadGuard(std::string_view guard, std::string_view line, DerivedRow &row) {
   for (std::string_view literal : absl::StrSplit(guard, " && ")) {
     std::string_view minor = literal;
@@ -346,8 +376,17 @@ void ReadGuard(std::string_view guard, std::string_view line, DerivedRow &row) {
                absl::SimpleAtoi(minor, &bound)) {
       row.older_minor =
           row.older_minor || (kFuseProtocolMinor < bound) == negated;
-    } else if (literal != "fuse_conn.sync_init" &&
-               literal != "!(fuse_conn.sync_init)") {
+    } else if (absl::StartsWith(literal, "!(arg0.")) {
+      std::string_view field = literal;
+      absl::ConsumePrefix(&field, "!(arg0.");
+      absl::ConsumeSuffix(&field, ")");
+      ASSERT_FALSE(row.in.items.empty()) << line;
+      row.no_bytes = PayloadCountedBy(field, row.in.items.front());
+      EXPECT_TRUE(row.no_bytes.has_value()) << line;
+    } else if (literal != "-" && literal != "fuse_conn.sync_init" &&
+               literal != "!(fuse_conn.sync_init)" &&
+               literal != "fuse_conn.async_read" &&
+               literal != "!(fuse_conn.async_read)") {
       EXPECT_EQ(literal, "opaque")
           << "a guard this test does not resolve: " << line;
     }
@@ -390,7 +429,7 @@ std::pair<std::string, DerivedRow> ShapeRow(
 
 // The kinds of line table.txt has besides its comments (its header's
 // grammar), by what each says.
-enum class LineKind { kOp, kDerived, kCompat, kOther, kUnknown };
+enum class LineKind { kOp, kDerived, kUnfilled, kCompat, kOther, kUnknown };
 
 LineKind KindOfLine(std::string_view line,
                     const std::vector<std::string_view> &fields,
@@ -399,7 +438,8 @@ LineKind KindOfLine(std::string_view line,
     return LineKind::kOp;
   }
   if (fields[0].ends_with(" derived")) {
-    return LineKind::kDerived;
+    return FieldOf(fields, "opcode=").empty() ? LineKind::kDerived
+                                              : LineKind::kUnfilled;
   }
   if (absl::StrContains(line, " compat minor < ")) {
     return LineKind::kCompat;
@@ -453,6 +493,8 @@ Table ReadTable(std::string_view text) {
       table.largest_compat[std::string(words[0])] = largest;
     } else if (kind == LineKind::kDerived) {
       derived.push_back(ShapeRow(fields, words[0], line));
+    } else if (kind == LineKind::kUnfilled) {
+      table.unfilled.emplace_back(words[0], FieldOf(fields, "opcode="));
     }
   }
   for (auto &[name, row] : derived) {
@@ -566,26 +608,10 @@ absl::btree_map<std::string, uint32_t> ServedOps(const Table &table) {
   return served;
 }
 
-// A function of fs/fuse/file.c that sends requests of `op` from an object the
-// engine does not follow: the refusals of its calls name no op, so the table's
-// counts of `op` do not have them.
-struct PathNotFollowed {
-  std::string_view function;
-  std::string_view op;
-};
-constexpr std::array<PathNotFollowed, 2> kPathsNotFollowed = {
-    {{.function = "fuse_send_readpages", .op = "READ"},     // read-ahead
-     {.function = "fuse_send_writepage", .op = "WRITE"}}};  // write-back
-
-// An op checked on every kernel that has it, by what the table counts, and on
-// each path known to send it.
-bool CheckedFully(std::string_view name, const Op &op) {
-  bool followed = std::ranges::none_of(
-      kPathsNotFollowed,
-      [&](const PathNotFollowed &path) { return path.op == name; });
-  return followed && std::ranges::all_of(op.kernels, [](const auto &kernel) {
-           return kernel.second.Complete();
-         });
+// An op checked on every kernel that has it, by what the table counts.
+bool CheckedFully(const Op &op) {
+  return std::ranges::all_of(
+      op.kernels, [](const auto &kernel) { return kernel.second.Complete(); });
 }
 
 // The ops decoder_unchecked.txt lists, by name, with their reasons.
@@ -759,6 +785,61 @@ std::string CheckForget(const RequestBody &body, std::string_view args,
   if (const auto *r = As<ForgetRequest>(body, m)) {
     m.Expect(r->nlookup == Load<fuse_forget_in>(args, layout[0]).nlookup,
              "nlookup");
+  }
+  return m.Text();
+}
+
+std::string CheckBatchForget(const RequestBody &body, std::string_view args,
+                             const Layout &layout) {
+  Mismatches m;
+  if (const auto *r = As<BatchForgetRequest>(body, m)) {
+    size_t count = Load<fuse_batch_forget_in>(args, layout[0]).count;
+    m.Expect(r->forgets.size() == count, "count");
+    for (size_t i = 0; i < std::min(count, r->forgets.size()); ++i) {
+      auto one = Load<fuse_forget_one>(
+          args, {.offset = layout[1].offset + (i * sizeof(fuse_forget_one)),
+                 .size = sizeof(fuse_forget_one)});
+      m.Expect(r->forgets[i].nodeid == one.nodeid, "nodeid");
+      m.Expect(r->forgets[i].nlookup == one.nlookup, "nlookup");
+    }
+  }
+  return m.Text();
+}
+
+std::string CheckInterrupt(const RequestBody &body, std::string_view args,
+                           const Layout &layout) {
+  Mismatches m;
+  if (const auto *r = As<InterruptRequest>(body, m)) {
+    m.Expect(r->target == Load<fuse_interrupt_in>(args, layout[0]).unique,
+             "unique");
+  }
+  return m.Text();
+}
+
+std::string CheckRelease(const RequestBody &body, std::string_view args,
+                         const Layout &layout) {
+  Mismatches m;
+  if (const auto *r = As<ReleaseRequest>(body, m)) {
+    auto in = Load<fuse_release_in>(args, layout[0]);
+    m.Expect(r->fh == in.fh, "fh");
+    m.Expect(r->flags == in.flags, "flags");
+    m.Expect(r->flush == ((in.release_flags & FUSE_RELEASE_FLUSH) != 0),
+             "flush");
+    m.Expect(r->flock_unlock ==
+                 ((in.release_flags & FUSE_RELEASE_FLOCK_UNLOCK) != 0),
+             "flock_unlock");
+    m.Expect(r->lock_owner == in.lock_owner, "lock_owner");
+  }
+  return m.Text();
+}
+
+std::string CheckReleasedir(const RequestBody &body, std::string_view args,
+                            const Layout &layout) {
+  Mismatches m;
+  if (const auto *r = As<ReleasedirRequest>(body, m)) {
+    auto in = Load<fuse_release_in>(args, layout[0]);
+    m.Expect(r->fh == in.fh, "fh");
+    m.Expect(r->flags == in.flags, "flags");
   }
   return m.Text();
 }
@@ -1181,6 +1262,22 @@ const absl::btree_map<std::string, Expectation> &Expectations() {
                              sizeof(fuse_lseek_in::offset), OffsetValues())}}},
           {"FORGET",
            {.uapi_struct_size = sizeof(fuse_forget_in), .check = CheckForget}},
+          {"BATCH_FORGET",
+           {.uapi_struct_size = sizeof(fuse_batch_forget_in),
+            .check = CheckBatchForget}},
+          {"INTERRUPT",
+           {.uapi_struct_size = sizeof(fuse_interrupt_in),
+            .check = CheckInterrupt}},
+          {"RELEASE",
+           {.uapi_struct_size = sizeof(fuse_release_in),
+            .check = CheckRelease,
+            .values = {Field(offsetof(fuse_release_in, release_flags),
+                             sizeof(fuse_release_in::release_flags),
+                             FlagValues())},
+            .flag_word = offsetof(fuse_release_in, release_flags)}},
+          {"RELEASEDIR",
+           {.uapi_struct_size = sizeof(fuse_release_in),
+            .check = CheckReleasedir}},
           {"COPY_FILE_RANGE",
            CopyExpectation(CheckCopyFileRange<CopyWidth::kNarrow>)},
           {"COPY_FILE_RANGE_64",
@@ -1331,6 +1428,32 @@ const std::vector<LeftOut> &LeftOutFields() {
       Padding({"FLUSH"}, "padding", offsetof(fuse_flush_in, padding)),
       Padding({"FALLOCATE"}, "padding", offsetof(fuse_fallocate_in, padding)),
       Padding({"LSEEK"}, "padding", offsetof(fuse_lseek_in, padding)),
+      Padding({"BATCH_FORGET"}, "dummy", offsetof(fuse_batch_forget_in, dummy)),
+      {.ops = {"RELEASE"},
+       .field = "release_flags",
+       .offset = offsetof(fuse_release_in, release_flags),
+       .width = sizeof(fuse_release_in::release_flags),
+       .bits = kWholeWord &
+               ~uint64_t{FUSE_RELEASE_FLUSH | FUSE_RELEASE_FLOCK_UNLOCK},
+       .reason = "the header names two flags of the word, which are compared",
+       .not_granted = 0},
+      // fuse_file_release (fs/fuse/file.c, Linux v6.12, v6.18 and v7.3-rc7)
+      // sets both for a file or directory that was locked by flock(2) through
+      // the server (`ff->flock`).
+      {.ops = {"RELEASEDIR"},
+       .field = "release_flags",
+       .offset = offsetof(fuse_release_in, release_flags),
+       .width = sizeof(fuse_release_in::release_flags),
+       .bits = kWholeWord,
+       .reason = "the one the kernel sets is of an flock(2) the server keeps",
+       .not_granted = FUSE_FLOCK_LOCKS},
+      {.ops = {"RELEASEDIR"},
+       .field = "lock_owner",
+       .offset = offsetof(fuse_release_in, lock_owner),
+       .width = sizeof(fuse_release_in::lock_owner),
+       .bits = std::numeric_limits<uint64_t>::max(),
+       .reason = "the owner of that flock(2)",
+       .not_granted = FUSE_FLOCK_LOCKS},
       Padding({"MKNOD"}, "padding", offsetof(fuse_mknod_in, padding)),
       Padding({"RENAME2"}, "padding", offsetof(fuse_rename2_in, padding)),
       Padding({"GETXATTR", "LISTXATTR"}, "padding",
@@ -1552,6 +1675,37 @@ void AddCountedMessages(size_t fixed, size_t count_at,
   }
 }
 
+// The messages of a shape whose payload is structs of `each` bytes, which the
+// 32 bits `count_at` count: lists of a few, whole, a byte short and a byte
+// over, with the counts around theirs, and with those that are the same, or one
+// more, when the product is taken in 32 bits.
+void AddListMessages(size_t fixed, size_t count_at, size_t each,
+                     std::vector<std::string> &messages) {
+  constexpr uint32_t kMost = 3;
+  constexpr uint64_t kWords = uint64_t{1} << 32;
+  for (uint32_t structs = 0; structs <= kMost; ++structs) {
+    std::vector<uint32_t> counts = {structs, structs + 1,
+                                    std::numeric_limits<uint32_t>::max()};
+    if (structs > 0) {
+      counts.push_back(structs - 1);
+    }
+    for (uint64_t wraps = kWords / each; wraps < kWords; wraps *= 2) {
+      counts.push_back(static_cast<uint32_t>(wraps) + structs);
+    }
+    for (uint32_t count : counts) {
+      std::string message = Distinct(kStarts[0], fixed);
+      Store(std::span<char>(message).subspan(count_at), count);
+      std::string list = Distinct(kStarts[1], structs * each);
+      messages.push_back(absl::StrCat(message, list));
+      messages.push_back(absl::StrCat(message, list, "x"));
+      if (!list.empty()) {
+        list.pop_back();
+        messages.push_back(absl::StrCat(message, list));
+      }
+    }
+  }
+}
+
 // The struct bytes of a message, distinct, with `field` set to `value`.
 std::string WithValue(size_t fixed, const ValueCase &field, uint64_t value) {
   std::string bytes = Distinct(kStarts[0], fixed);
@@ -1571,12 +1725,12 @@ std::string WithValue(size_t fixed, const ValueCase &field, uint64_t value) {
 void AddValueMessages(size_t fixed, const std::vector<ValueCase> &cases,
                       std::string_view names, const RowItem *payload,
                       std::vector<std::string> &messages) {
-  constexpr std::string_view kData = "data";
+  constexpr uint32_t kCounted = 4;
   auto add = [&](std::string bytes) {
-    std::string_view data;
+    std::string data;
     if (payload != nullptr) {
-      data = kData;
-      auto count = static_cast<uint32_t>(data.size());
+      uint32_t count = kCounted;
+      data = Distinct(kStarts[0], count * payload->size);
       Store(std::span<char>(bytes).subspan(payload->count_at), count);
     }
     messages.push_back(absl::StrCat(bytes, names, data));
@@ -1615,8 +1769,11 @@ std::vector<std::string> Messages(const Shape &shape,
     }
     AddValueMessages(StructBytes(shape), cases, names, payload, messages);
   }
-  if (payload != nullptr) {
+  if (payload != nullptr && payload->size == 1) {
     AddCountedMessages(StructBytes(shape), payload->count_at, messages);
+  } else if (payload != nullptr) {
+    AddListMessages(StructBytes(shape), payload->count_at, payload->size,
+                    messages);
   }
   return messages;
 }
@@ -1650,23 +1807,37 @@ bool SentToDcfs(const DerivedRow &row) {
   return !row.older_minor && (row.needs == 0 || (row.needs & kGranted) != 0);
 }
 
+// The shape of `row`, with the payload of no bytes that its guard says it has.
+Shape WithNoBytes(const DerivedRow &row) {
+  Shape shape = row.in;
+  shape.items.push_back(row.no_bytes.value_or(RowItem{}));
+  return shape;
+}
+
 // The one shape the derived rows of `name` that dcfs may be sent give on all
-// the kernels.
+// the kernels: that of a row that has it with no bytes in its payload is the
+// same.
 Shape ShapeOf(const std::string &name, const Op &op) {
-  std::optional<Shape> shape;
+  Shape shape;
+  bool sent = false;
   for (const DerivedRow &row : op.rows) {
-    if (!SentToDcfs(row)) {
+    if (SentToDcfs(row) &&
+        (!sent || row.in.items.size() > shape.items.size())) {
+      shape = row.in;
+      sent = true;
+    }
+  }
+  for (const DerivedRow &row : op.rows) {
+    if (!SentToDcfs(row) ||
+        (row.no_bytes.has_value() && WithNoBytes(row) == shape)) {
       continue;
     }
-    if (!shape.has_value()) {
-      shape = row.in;
-    }
-    EXPECT_EQ(row.in, *shape)
+    EXPECT_EQ(row.in, shape)
         << name << ": the rows give two shapes (" << row.kernel
         << " differs): this test compares one";
   }
-  EXPECT_TRUE(shape.has_value()) << name << ": no row dcfs may be sent";
-  return shape.value_or(Shape{});
+  EXPECT_TRUE(sent) << name << ": no row dcfs may be sent";
+  return shape;
 }
 
 // How the decoder and the reference differ on `args`, if they do; and whether
@@ -1858,7 +2029,7 @@ TEST(DecoderCheckTest, EveryOpTheDecoderServesIsCheckedOrListed) {
   absl::btree_set<std::string> checked_fully;
   for (const auto &[name, opcode] : served) {
     auto op = table.ops.find(name);
-    bool fully = op != table.ops.end() && CheckedFully(name, op->second);
+    bool fully = op != table.ops.end() && CheckedFully(op->second);
     if (fully) {
       checked_fully.insert(name);
       EXPECT_FALSE(listed.contains(name))
@@ -1883,16 +2054,104 @@ TEST(DecoderCheckTest, EveryOpTheDecoderServesIsCheckedOrListed) {
             << "); listed: " << listed.size() << "\n";
 }
 
-// A path is not followed while refusals.txt refuses a call of its function on
-// some kernel; its line of decoder_unchecked.txt names the function.
-TEST(DecoderCheckTest, ThePathsNotFollowedAreRefusals) {
+// Each way the kernel is known to send these ops has a row on each kernel: one
+// whose object the extractor stopped following would be a refusal that names no
+// op, which no count of the op shows.
+TEST(DecoderCheckTest, EachKnownPathOfTheAsynchronousOpsHasARow) {
+  std::vector<std::string> lines = absl::StrSplit(Read("TABLE"), '\n');
+  absl::btree_set<std::string> kernels;
+  for (const auto &[name, op] : LoadTable().ops) {
+    for (const auto &[kernel, counts] : op.kernels) {
+      kernels.insert(kernel);
+    }
+  }
+  EXPECT_EQ(kernels.size(), kPinnedKernels);
+  struct SentBy {
+    std::string_view function;
+    std::string_view via;  // the callee that sends, or empty for any
+    std::string_view op;
+    std::string_view series =
+        {};  // the one that has the path, or empty for each
+  };
+  constexpr auto kPaths = std::to_array<SentBy>(
+      {{.function = "file.c:fuse_readahead#1",
+        .via = "fuse_send_readpages | ",
+        .op = "READ]"},
+       {.function = "file.c:fuse_direct_io#1",
+        .via = "fuse_send_write | ",
+        .op = "WRITE]"},
+       {.function = "file.c:fuse_direct_io#2",
+        .via = "fuse_send_read | ",
+        .op = "READ]"},
+       {.function = "file.c:fuse_flush_writepages#1",
+        .via = "fuse_send_writepage | ",
+        .op = "WRITE]"},
+       {.function = "file.c:fuse_file_put#1", .via = "", .op = "RELEASE]"},
+       {.function = "file.c:fuse_file_put#2", .via = "", .op = "RELEASE]"},
+       {.function = "file.c:fuse_file_put#1", .via = "", .op = "RELEASEDIR]"},
+       {.function = "file.c:fuse_file_put#2", .via = "", .op = "RELEASEDIR]"},
+       {.function = "ioctl.c:fuse_do_ioctl#1", .via = "", .op = "IOCTL]"},
+       {.function = "ioctl.c:fuse_priv_ioctl#1", .via = "", .op = "IOCTL]"},
+       {.function = "dev.c:fuse_read_single_forget#1",
+        .via = "",
+        .op = "FORGET]"},
+       {.function = "dev.c:fuse_read_batch_forget#1",
+        .via = "",
+        .op = "BATCH_FORGET]"},
+       {.function = "dev.c:fuse_read_interrupt#1",
+        .via = "",
+        .op = "INTERRUPT]"},
+       {.function = "file.c:fuse_handle_readahead#1",
+        .via = "fuse_send_readpages | ",
+        .op = "READ]",
+        .series = "7.3."},
+       {.function = "file.c:fuse_writepage_end#1",
+        .via = "fuse_send_writepage | ",
+        .op = "WRITE]",
+        .series = "6.12."}});
+  for (const std::string &kernel : kernels) {
+    for (const auto &[function, via, op, series] : kPaths) {
+      if (!kernel.starts_with(series)) {
+        continue;
+      }
+      std::string head =
+          absl::StrCat(kernel, " fs/fuse/", function, " derived | via=", via);
+      EXPECT_TRUE(std::ranges::any_of(
+          lines,
+          [&](const std::string &line) {
+            return absl::StartsWith(line, head) &&
+                   absl::StrContains(line, absl::StrCat("[FUSE_", op));
+          }))
+          << head << " of " << op;
+    }
+  }
+}
+
+// The file of a row `KERNEL FILE:FUNC...`.
+std::string_view FileOf(std::string_view line) {
+  std::vector<std::string_view> words = absl::StrSplit(line, ' ');
+  return words.size() < 2 ? "" : words[1].substr(0, words[1].find(':'));
+}
+
+// A refusal that names no op may be a send of any, and the table's counts of an
+// op do not have it. In a file that sends READ or WRITE, whose requests go by
+// more ways than a path can be known by name, there is none.
+TEST(DecoderCheckTest, NoRefusalWhereDataIsSentLeavesItsOpUnsaid) {
+  absl::btree_set<std::string> files;
+  std::string table = Read("TABLE");
+  for (std::string_view line : absl::StrSplit(table, '\n')) {
+    if (absl::StrContains(line, " derived | ") &&
+        (absl::StrContains(line, "[FUSE_READ]") ||
+         absl::StrContains(line, "[FUSE_WRITE]"))) {
+      files.emplace(FileOf(line));
+    }
+  }
+  EXPECT_THAT(files, testing::Contains("fs/fuse/file.c"));
   std::string refusals = Read("REFUSALS");
-  absl::btree_map<std::string, std::string> listed = ReadUnchecked();
-  for (const auto &[function, op] : kPathsNotFollowed) {
-    EXPECT_TRUE(absl::StrContains(
-        refusals, absl::StrCat(" not derived: `", function, "(")))
-        << function << " is followed now: take it out of kPathsNotFollowed";
-    EXPECT_THAT(listed[std::string(op)], testing::HasSubstr(function));
+  for (std::string_view line : absl::StrSplit(refusals, '\n')) {
+    EXPECT_FALSE(!line.starts_with('#') && files.contains(FileOf(line)) &&
+                 !absl::StrContains(line, " | op="))
+        << line;
   }
 }
 
@@ -2132,7 +2391,10 @@ TEST(DecoderCheckTest, ACountedReplysRoomIsTheSizeDecoded) {
 // The ops whose request is checked and whose reply's size is not, as their rows
 // do not say it (`any[...]`): READLINK's is what is left of the kernel's page,
 // which fuse_readlink_folio keeps in a struct the extractor does not follow
-// (fs/fuse/dir.c). A row that says it, or another that does not, fails here.
+// (fs/fuse/dir.c); a caller's IOCTL's is a page, or the bytes the request says
+// when they are more, of which the kernel takes no more than those
+// (fs/fuse/ioctl.c, fuse_do_ioctl). A row that says it, or another that does
+// not, fails here.
 TEST(DecoderCheckTest, TheRepliesWhoseSizeIsNotCheckedAreTheseAlone) {
   Table table = LoadTable();
   absl::btree_set<std::string> unsaid;
@@ -2141,7 +2403,80 @@ TEST(DecoderCheckTest, TheRepliesWhoseSizeIsNotCheckedAreTheseAlone) {
       unsaid.insert(name);
     }
   }
-  EXPECT_THAT(unsaid, testing::ElementsAre("READLINK"));
+  EXPECT_THAT(unsaid, testing::ElementsAre("IOCTL", "READLINK"));
+}
+
+// An object that is sent as it was made, or with an OPEN's reply in it: what is
+// then the opcode is no op dcfs serves, so whatever follows no handler runs.
+TEST(DecoderCheckTest, AnObjectSentUnfilledIsNoOpDcfsServes) {
+  std::vector<uint32_t> in_reply;
+  for (const OpenReply &reply :
+       {OpenReply{.fh = std::numeric_limits<uint64_t>::max(),
+                  .backing_id = std::nullopt},
+        OpenReply{.backing_id = std::numeric_limits<int32_t>::max()}}) {
+    auto encoded = EncodeOpen(reply);
+    in_reply.push_back(std::bit_cast<fuse_open_out>(encoded).open_flags);
+  }
+  absl::btree_set<std::string> kernels;
+  for (const auto &[kernel, opcode] : LoadTable().unfilled) {
+    kernels.insert(kernel);
+    std::vector<uint32_t> opcodes = {0};
+    if (opcode != "0[never stored]") {
+      ASSERT_EQ(opcode, "any[fuse_open_out.open_flags]") << kernel;
+      opcodes = in_reply;
+    }
+    for (uint32_t value : opcodes) {
+      EXPECT_FALSE(Serves(value)) << value;
+    }
+  }
+  EXPECT_EQ(kernels.size(), kPinnedKernels);
+}
+
+// The kernel sends an IOCTL again only for a reply with FUSE_IOCTL_RETRY
+// (fs/fuse/ioctl.c, fuse_do_ioctl), which no reply of dcfs's has.
+TEST(DecoderCheckTest, NoIoctlIsAskedForAgain) {
+  for (int32_t result : {0, -1, std::numeric_limits<int32_t>::max()}) {
+    std::string reply = EncodeIoctl(result, "bytes");
+    EXPECT_EQ(
+        Load<fuse_ioctl_out>(reply, {.offset = 0, .size = reply.size()}).flags,
+        0u);
+  }
+}
+
+// Nobody waits for a reply of the rows with `noreply:1`, and of no others.
+TEST(DecoderCheckTest, ARequestAwaitsAReplyWhenItsRowSaysSo) {
+  size_t rows = 0;
+  for (const auto &[name, op] : LoadTable().ops) {
+    for (const DerivedRow &row : op.rows) {
+      ++rows;
+      EXPECT_EQ(AwaitsReply(op.value), !row.noreply)
+          << name << " on " << row.kernel;
+    }
+  }
+  EXPECT_GT(rows, 0u);
+}
+
+// The fields of a header built by hand that are not zero. dcfs reads the node
+// of a FORGET from it, and nothing but the opcode and the length of the two
+// others', whose nodes and target are in their arguments
+// (dcfs/fuse_dispatch.cc, dcfs/session_loop.cc).
+TEST(DecoderCheckTest, TheHeadersBuiltByHandHaveWhatDcfsReads) {
+  absl::btree_map<std::string, absl::btree_set<std::string>> headers;
+  std::string table = Read("TABLE");
+  for (std::string_view line : absl::StrSplit(table, '\n')) {
+    std::vector<std::string_view> fields = absl::StrSplit(line, " | ");
+    std::string_view header = FieldOf(fields, "header=");
+    if (!header.empty() && !line.starts_with('#')) {
+      headers[NameOfOp(FieldOf(fields, "op="))].emplace(header);
+    }
+  }
+  using testing::ElementsAre;
+  using testing::Pair;
+  EXPECT_THAT(
+      headers,
+      ElementsAre(Pair("BATCH_FORGET", ElementsAre("len,opcode,unique")),
+                  Pair("FORGET", ElementsAre("len,nodeid,opcode,unique")),
+                  Pair("INTERRUPT", ElementsAre("len,opcode,unique"))));
 }
 
 // The ops whose reply's payload must be as long as the request says, or the

@@ -8,6 +8,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -74,7 +75,7 @@ TEST(DecoderReferenceTest, APayloadIsCountedByAFieldOfTheFirstStruct) {
   EXPECT_EQ(ShapeOf(kSetxattr),
             (RowShape{{{.kind = RowItemKind::kStruct, .size = 8},
                        {.kind = RowItemKind::kString},
-                       {.kind = RowItemKind::kPayload}}}));
+                       {.kind = RowItemKind::kPayload, .size = 1}}}));
   // The field is not known, or not in what the first item is.
   for (std::string_view in :
        {"8[sizeof(a)];bytes[len == arg0.fuse_setxattr_in.flags]",
@@ -130,19 +131,16 @@ TEST(DecoderReferenceTest, AReplysPayloadIsCountedByTheRequest) {
   absl::StatusOr<RowShape> reply = ParseReplyShape(out, request);
   ASSERT_THAT(reply, IsOk());
   ASSERT_THAT(reply->items,
-              ElementsAre(RowItem{.kind = RowItemKind::kPayload}));
+              ElementsAre(RowItem{.kind = RowItemKind::kPayload, .size = 1}));
   constexpr size_t kTwoBytes = 0x201;  // the little-endian count below
   EXPECT_EQ(PayloadSize(reply->items[0], std::string_view("\x01\x02\0\0", 4)),
             kTwoBytes);
   // Args that end before the count say nothing.
   EXPECT_EQ(PayloadSize(reply->items[0], std::string_view("\x01\x02\0", 3)),
             std::nullopt);
-  // As do args that end before the place of the count, and a row of them.
-  constexpr size_t kPastTheArgs = 100;
-  RowItem far_count = reply->items[0];
-  far_count.count_at = kPastTheArgs;
-  EXPECT_EQ(PayloadSize(far_count, std::string_view("abc", 3)), std::nullopt);
-  EXPECT_EQ(PlaceInRow(*reply, std::string_view("\x01", 1)), std::nullopt);
+  EXPECT_EQ(PayloadSize({.kind = RowItemKind::kPayload, .count_at = 5},
+                        std::string_view("\x01\x02\0\0", 4)),
+            std::nullopt);
   EXPECT_THAT(ParseReplyShape(out, RowShape{}),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_EQ(ParseReplyShape("8[sizeof(b)]", RowShape{}).value(),
@@ -164,13 +162,46 @@ TEST(DecoderReferenceTest, APayloadIsCountedByAReadsOrAWritesSize) {
   constexpr size_t kSizeAt = 16;  // after the handle and the offset
   EXPECT_THAT(
       ShapeOf("40[sizeof(a)];bytes[len == arg0.fuse_write_in.size]"),
-      (RowShape{{{.kind = RowItemKind::kStruct, .size = 40},
-                 {.kind = RowItemKind::kPayload, .count_at = kSizeAt}}}));
+      (RowShape{
+          {{.kind = RowItemKind::kStruct, .size = 40},
+           {.kind = RowItemKind::kPayload, .size = 1, .count_at = kSizeAt}}}));
   absl::StatusOr<RowShape> reply = ParseReplyShape(
       "bytes[len == arg0.fuse_read_in.size]", ShapeOf("40[sizeof(a)]"));
   ASSERT_THAT(reply, IsOk());
   EXPECT_THAT(reply->items, ElementsAre(RowItem{.kind = RowItemKind::kPayload,
+                                                .size = 1,
                                                 .count_at = kSizeAt}));
+}
+
+TEST(DecoderReferenceTest, APayloadMayBeOfStructs) {
+  constexpr size_t kStruct = 8;
+  constexpr size_t kEach = 16;
+  RowShape shape =
+      ShapeOf("8[sizeof(a)];bytes[len == arg0.fuse_batch_forget_in.count*16]");
+  EXPECT_EQ(shape,
+            (RowShape{{{.kind = RowItemKind::kStruct, .size = kStruct},
+                       {.kind = RowItemKind::kPayload, .size = kEach}}}));
+  std::string two("\x02\0\0\0\0\0\0\0", kStruct);
+  EXPECT_THAT(Placed(shape, two + std::string(2 * kEach, 'x')),
+              ElementsAre(RowPart{.offset = 0, .size = kStruct},
+                          RowPart{.offset = kStruct, .size = 2 * kEach}));
+  EXPECT_EQ(PlaceInRow(shape, two + std::string(2, 'x')), std::nullopt);
+  // A payload whose count is past the bytes there are.
+  EXPECT_EQ(
+      PlaceInRow(
+          {{{.kind = RowItemKind::kPayload, .size = 1, .count_at = kStruct}}},
+          two),
+      std::nullopt);
+  // More bytes than 32 bits say.
+  std::string many("\x01\0\0\x10\0\0\0\0", kStruct);
+  EXPECT_EQ(PlaceInRow(shape, many + std::string(kEach, 'x')), std::nullopt);
+  for (std::string_view item : {"count*0", "count*", "count*x"}) {
+    EXPECT_THAT(
+        ParseRowShape(absl::StrCat(
+            "8[sizeof(a)];bytes[len == arg0.fuse_batch_forget_in.", item, "]")),
+        StatusIs(absl::StatusCode::kInvalidArgument))
+        << item;
+  }
 }
 
 TEST(DecoderReferenceTest, AStructIsPlacedWhenItsBytesAreThere) {

@@ -9,7 +9,8 @@
 // The rules are those of the table's grammar and of
 // docs/rules/design/older-build-newer-kernel.md. A struct is exactly its
 // size. A string is the bytes up to the first NUL, which it consumes. A
-// payload is exactly as many bytes as a field of the first struct says. Where
+// payload is exactly as many bytes, or structs of a size the row gives, as a
+// field of the first struct says. Where
 // the last item is a struct, or there is none, the kernel may have grown that
 // struct, so bytes after it are ignored; after a string or a payload the
 // message must end, because they cannot be told from its own.
@@ -32,7 +33,7 @@ enum class RowItemKind { kStruct, kString, kPayload, kExtension, kUnsaid };
 
 struct RowItem {
   RowItemKind kind = RowItemKind::kStruct;
-  size_t size = 0;      // of a struct; the other kinds have none of their own
+  size_t size = 0;      // of a struct; or, in a payload, of each it counts
   size_t count_at = 0;  // where the 32 bits that count a payload lie
 
   friend bool operator==(const RowItem &a, const RowItem &b) {
@@ -47,11 +48,11 @@ struct RowShape {
 };
 
 // The shape of `in` (`-`, or items `A;B` of `N[text]`, `cstr[text]`, a string
-// in two items, `chars[text];nul[text]`, `bytes[len == arg0.STRUCT.FIELD]` and
-// `ext[text]`). An error names an item it does not know,
-// such as `eq[text]`, a payload whose field it does not know, or one the first
-// struct is too short to hold: a row whose shape this reading cannot give is
-// never skipped.
+// in two items, `chars[text];nul[text]`, `bytes[len == arg0.STRUCT.FIELD]`, of
+// structs `bytes[len == arg0.STRUCT.FIELD*N]`, and `ext[text]`). An error names
+// an item it does not know, such as `eq[text]`, a payload whose field it does
+// not know, or one the first struct is too short to hold: a row whose shape
+// this reading cannot give is never skipped.
 absl::StatusOr<RowShape> ParseRowShape(std::string_view in);
 
 // The shape of `out`, the reply's items, of a request of shape `request`,
@@ -60,7 +61,13 @@ absl::StatusOr<RowShape> ParseRowShape(std::string_view in);
 absl::StatusOr<RowShape> ParseReplyShape(std::string_view out,
                                          const RowShape &request);
 
-// What `args`, which hold the first struct whole, say `payload` is counted by;
+// The payload that `STRUCT.FIELD` counts, by the name a row's item or guard
+// has, in a message whose first item is `first`; nothing for one it does not
+// know.
+std::optional<RowItem> PayloadCountedBy(std::string_view field,
+                                        const RowItem &first);
+
+// The bytes that `args`, which hold the first struct whole, say `payload` has;
 // nothing when `args` end before the count.
 std::optional<size_t> PayloadSize(const RowItem &payload,
                                   std::string_view args);

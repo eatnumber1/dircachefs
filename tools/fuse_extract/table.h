@@ -32,6 +32,11 @@ RowKind KindOf(std::string_view line);
 inline constexpr std::string_view kHandBuiltRow =
     " not modelled: hand-built request";
 
+// What a derived row has in the place of ` | op=` when the object it is of was
+// sent before a request was made of it: `opcode=0[never stored]`, or
+// `opcode=any[STRUCT.FIELD]`, the bytes of that field.
+inline constexpr std::string_view kUnfilledRow = " | opcode=";
+
 // The `op=N[TEXT]` field of a row.
 struct OpField {
   int64_t value = 0;
@@ -49,7 +54,8 @@ absl::StatusOr<std::optional<OpField>> OpFieldOf(std::string_view row);
 //   KERNEL incomplete opcodes: N[TEXT] N[TEXT] | rows naming no opcode: C
 // the opcodes (in numeric order, or `-`) of every refusal and every
 // hand-built request (kHandBuiltRow) whose `op=` names one, and the number
-// of such rows that name none, each of which may be a send of any opcode.
+// of such rows that name none, each of which may be a send of any opcode, as
+// may a row of an unfilled object (kUnfilledRow), which is counted too.
 // Fails as OpFieldOf does.
 absl::StatusOr<std::string> IncompleteRow(std::string_view kernel,
                                           std::span<const std::string> rows);

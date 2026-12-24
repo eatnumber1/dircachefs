@@ -132,7 +132,8 @@ Comparable ComparableRows(const std::vector<std::string> &table,
                          : " (compat: the stage is not `minor < N` alone)";
   Comparable comparable;
   for (const std::string &line : table) {
-    if (!absl::StrContains(line, " derived | ")) {
+    if (!absl::StrContains(line, " derived | ") ||
+        absl::StrContains(line, kUnfilledRow)) {
       continue;
     }
     absl::StatusOr<DerivedRow> row = ParseDerivedRow(line);

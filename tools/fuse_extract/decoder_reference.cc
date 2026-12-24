@@ -44,8 +44,9 @@ std::vector<std::string_view> Split(std::string_view in) {
 
 // Where each field a row counts a payload by lies in its struct: 32 bits of the
 // UAPI's, by the names a row has.
-constexpr std::array<std::pair<std::string_view, size_t>, 6> kCounts = {
-    {{"fuse_setxattr_in.size", offsetof(fuse_setxattr_in, size)},
+constexpr std::array<std::pair<std::string_view, size_t>, 7> kCounts = {
+    {{"fuse_batch_forget_in.count", offsetof(fuse_batch_forget_in, count)},
+     {"fuse_setxattr_in.size", offsetof(fuse_setxattr_in, size)},
      {"fuse_getxattr_in.size", offsetof(fuse_getxattr_in, size)},
      {"fuse_read_in.size", offsetof(fuse_read_in, size)},
      {"fuse_write_in.size", offsetof(fuse_write_in, size)},
@@ -60,13 +61,18 @@ std::optional<RowItem> PayloadOf(std::string_view item, const RowItem &first) {
   }
   item.remove_prefix(kHead.size());
   item.remove_suffix(1);
-  for (const auto &[field, offset] : kCounts) {
-    if (item == field && first.kind == RowItemKind::kStruct &&
-        offset + sizeof(uint32_t) <= first.size) {
-      return RowItem{.kind = RowItemKind::kPayload, .count_at = offset};
-    }
+  size_t each = 1;
+  size_t times = item.find('*');
+  if (times != std::string_view::npos &&
+      (!absl::SimpleAtoi(item.substr(times + 1), &each) || each == 0)) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  std::optional<RowItem> payload =
+      PayloadCountedBy(item.substr(0, times), first);
+  if (payload.has_value()) {
+    payload->size = each;
+  }
+  return payload;
 }
 
 // The item of `text`, which starts with `head`, in a message whose first item
@@ -163,7 +169,7 @@ absl::StatusOr<RowShape> ParseRowShape(std::string_view in) {
   if (shape.ok() && std::ranges::any_of(shape->items, [](const RowItem &item) {
         return item.kind == RowItemKind::kUnsaid;
       })) {
-    return absl::InvalidArgumentError(
+    shape = absl::InvalidArgumentError(
         absl::StrCat("a request with an item of no size: ", in));
   }
   return shape;
@@ -175,13 +181,27 @@ absl::StatusOr<RowShape> ParseReplyShape(std::string_view out,
                     request.items.empty() ? RowItem{} : request.items.front());
 }
 
+std::optional<RowItem> PayloadCountedBy(std::string_view field,
+                                        const RowItem &first) {
+  for (const auto &[name, offset] : kCounts) {
+    if (field == name && first.kind == RowItemKind::kStruct &&
+        offset + sizeof(uint32_t) <= first.size) {
+      return RowItem{
+          .kind = RowItemKind::kPayload, .size = 1, .count_at = offset};
+    }
+  }
+  return std::nullopt;
+}
+
 std::optional<size_t> PayloadSize(const RowItem &payload,
                                   std::string_view args) {
   if (payload.count_at > args.size() ||
       args.size() - payload.count_at < sizeof(uint32_t)) {
     return std::nullopt;
   }
-  return Load<uint32_t>(std::span<const char>(args).subspan(payload.count_at));
+  return size_t{Load<uint32_t>(
+             std::span<const char>(args).subspan(payload.count_at))} *
+         payload.size;
 }
 
 std::optional<RowLayout> PlaceInRow(const RowShape &shape,
