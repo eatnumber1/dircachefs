@@ -86,6 +86,14 @@ constexpr int64_t kConstraintUnique = 2067;
 constexpr int kAddressOfFirstOpAfterInit = 1;
 constexpr size_t kWrapColumns = 80;
 constexpr size_t kLoggedCharacters = 100;
+// russ's six rules, by number, for the report; 0 is none of them.
+constexpr int kNoRule = 0;
+constexpr int kRuleOneTableNoSubquery = 1;
+constexpr int kRuleWholeUniqueKey = 2;
+constexpr int kRuleNoAggregateOrderOrLimit = 3;
+constexpr int kRuleNoComputation = 4;
+constexpr int kRuleNoConflictClause = 5;
+constexpr int kRuleNoTriggerOrAction = 6;
 constexpr size_t kProblemsOfTheGateFixture = 4;
 
 using Allowed = absl::btree_set<std::string_view>;
@@ -204,7 +212,6 @@ struct IndexInfo {
 struct Schema {
   absl::flat_hash_map<int64_t, Object> by_root;
   absl::flat_hash_map<std::string, IndexInfo> index;
-  absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> parents;
 };
 
 absl::StatusOr<std::vector<std::string>> Strings(sqlite3::Connection &conn,
@@ -225,7 +232,6 @@ absl::Status ReadTable(sqlite3::Connection &conn, const std::string &table,
   constexpr int kIndexNameColumn = 1;
   constexpr int kIndexUniqueColumn = 2;
   constexpr int kIndexPartialColumn = 4;
-  constexpr int kForeignKeyParentColumn = 2;
   ASSIGN_OR_RETURN(
       sqlite3::Statement list,
       sqlite3::Statement::Prepare(
@@ -245,13 +251,6 @@ absl::Status ReadTable(sqlite3::Connection &conn, const std::string &table,
         Strings(conn, absl::StrCat("PRAGMA index_info(\"", name, "\")"), 0));
     info.columns = static_cast<int64_t>(columns.size());
     schema.index[name] = info;
-  }
-  ASSIGN_OR_RETURN(
-      std::vector<std::string> parents,
-      Strings(conn, absl::StrCat("PRAGMA foreign_key_list(\"", table, "\")"),
-              kForeignKeyParentColumn));
-  for (const std::string &parent : parents) {
-    schema.parents[table].insert(parent);
   }
   return absl::OkStatus();
 }
@@ -364,6 +363,8 @@ struct Verdict {
   absl::btree_set<std::string> reasons;
   bool conflict_in_operands = false;
   bool conflict_in_text = false;
+  // The program has foreign-key checks (not an action): told, not a reason.
+  bool foreign_key_check = false;
   bool Simple() const { return reasons.empty(); }
 };
 
@@ -401,18 +402,97 @@ absl::flat_hash_map<int64_t, Cursor> CursorsOf(const std::vector<Op> &main) {
   return cursors;
 }
 
-// The main program and, from the second Init on, the subprograms.
+// A range of ops [from, to] of a program.
+struct OpRange {
+  size_t from = 0;
+  size_t to = 0;
+};
+
+size_t IndexOfBackwards(const std::vector<Op> &main, size_t i,
+                        std::string_view name) {
+  while (i > 0 && main[i].name != name) --i;
+  return i;
+}
+
+// `end`, or the index after it if that op is `name`.
+size_t IncludingNext(const std::vector<Op> &main, size_t end,
+                     std::string_view name) {
+  return end + 1 < main.size() && main[end + 1].name == name ? end + 1 : end;
+}
+
+// From an FkIfZero to the FkCounter after it and the Close that may follow.
+OpRange CounterCheck(const std::vector<Op> &main, size_t i) {
+  size_t end = i;
+  while (end < main.size() && main[end].name != "FkCounter") ++end;
+  return OpRange{.from = i, .to = IncludingNext(main, end, "Close")};
+}
+
+// An immediate check: the guard on NULL, the parent's cursor opened, the
+// lookup, and the Halt that refuses the row, then the Close.
+OpRange ImmediateCheck(const std::vector<Op> &main, size_t i) {
+  size_t start = IndexOfBackwards(main, i, "OpenRead");
+  while (start > 0 && (main[start - 1].name == "MustBeInt" ||
+                       main[start - 1].name == "SCopy" ||
+                       main[start - 1].name == "IsNull")) {
+    --start;
+  }
+  return OpRange{.from = start, .to = IncludingNext(main, i, "Close")};
+}
+
+// The look at a child table on a parent's row that goes: from the OpenRead of
+// the child to its FkCounter and the Next that may follow.
+OpRange ChildLook(const std::vector<Op> &main, size_t i) {
+  return OpRange{.from = IndexOfBackwards(main, i, "OpenRead"),
+                 .to = IncludingNext(main, i, "Next")};
+}
+
+// The ops of foreign-key checks, which russ's rule 6 does not name (it names
+// the action). Their reads, seeks and tests are the check's, not the
+// statement's.
+std::vector<bool> ForeignKeyCheckOps(const std::vector<Op> &main) {
+  std::vector<bool> inside(main.size(), false);
+  for (size_t i = 0; i < main.size(); ++i) {
+    OpRange range;
+    if (main[i].name == "FkIfZero") {
+      range = CounterCheck(main, i);
+      i = range.to;
+    } else if (main[i].name == "Halt" && main[i].p1 == kConstraintForeignKey) {
+      range = ImmediateCheck(main, i);
+    } else if (main[i].name == "FkCounter" && main[i].p2 > 0) {
+      range = ChildLook(main, i);
+    } else {
+      continue;
+    }
+    for (size_t j = range.from; j <= range.to && j < main.size(); ++j) {
+      inside[j] = true;
+    }
+  }
+  return inside;
+}
+
+// The main program (without its foreign-key checks, whose presence is told)
+// and, from the second Init on, the subprograms.
 struct Split {
   std::vector<Op> main;
   std::vector<Op> subprograms;
+  bool foreign_key_check = false;
 };
 
 Split SplitProgram(const std::vector<Op> &ops) {
+  std::vector<Op> before_subprograms;
   Split split;
   bool in_subprogram = false;
   for (size_t i = 0; i < ops.size(); ++i) {
     if (i > 0 && ops[i].name == "Init") in_subprogram = true;
-    (in_subprogram ? split.subprograms : split.main).push_back(ops[i]);
+    (in_subprogram ? split.subprograms : before_subprograms).push_back(ops[i]);
+  }
+  std::vector<bool> in_check = ForeignKeyCheckOps(before_subprograms);
+  for (size_t i = 0; i < before_subprograms.size(); ++i) {
+    if (in_check[i]) {
+      split.foreign_key_check = true;
+    } else {
+      split.main.push_back(before_subprograms[i]);
+    }
   }
   return split;
 }
@@ -451,23 +531,9 @@ void SubprogramReasons(const Split &split,
 void TableReasons(const Schema &schema, const Split &split,
                   absl::btree_set<std::string> &reasons) {
   SubprogramReasons(split, reasons);
-  TablesOpened opened = OpenedBy(schema, split);
-  auto parents = schema.parents.find(opened.primary);
-  bool fk_parent_opened = false;
-  size_t other_tables = 0;
-  for (const std::string &table : opened.tables) {
-    if (table == opened.primary) continue;
-    if (parents != schema.parents.end() && parents->second.contains(table)) {
-      fk_parent_opened = true;
-    } else {
-      ++other_tables;
-    }
+  if (OpenedBy(schema, split).tables.size() > 1) {
+    reasons.insert("more than one table");
   }
-  if (other_tables > 0) reasons.insert("more than one table");
-  bool fk_op = absl::c_any_of(split.main, [](const Op &op) {
-    return op.name == "FkCounter" || op.name == "FkIfZero";
-  });
-  if (fk_parent_opened || fk_op) reasons.insert("foreign-key check");
 }
 
 // Rule 2: every seek is by a whole unique key.
@@ -488,22 +554,6 @@ void SeekReasons(const Schema &schema, const Split &split,
       reasons.insert("seek not by a whole unique key");
     }
   }
-}
-
-// The ops of a foreign-key check on a row that goes or comes: from an
-// FkIfZero to the FkCounter after it, and the Close of the parent's cursor
-// that may follow. Their reads and tests are the check's, not the statement's.
-std::vector<bool> ForeignKeyCheckOps(const std::vector<Op> &main) {
-  std::vector<bool> inside(main.size(), false);
-  for (size_t i = 0; i < main.size(); ++i) {
-    if (main[i].name != "FkIfZero") continue;
-    size_t end = i;
-    while (end < main.size() && main[end].name != "FkCounter") ++end;
-    if (end + 1 < main.size() && main[end + 1].name == "Close") ++end;
-    for (size_t j = i; j <= end && j < main.size(); ++j) inside[j] = true;
-    i = end;
-  }
-  return inside;
 }
 
 // The registers a Column filled: a test of NULL on one is the IS NULL of the
@@ -538,7 +588,7 @@ void OpReasons(const Op &op, bool last, absl::btree_set<std::string> &reasons) {
   }
   if (op.name != "Halt") return;
   if (op.p1 == kConstraintCheck) {
-    reasons.insert("check constraint");
+    reasons.insert("check constraint compiled in (ignore_check_constraints?)");
   } else if (op.p1 != kHaltOk && op.p1 != kConstraintForeignKey &&
              op.p1 != kConstraintNotNull && op.p1 != kConstraintPrimaryKey &&
              op.p1 != kConstraintUnique) {
@@ -559,11 +609,10 @@ Verdict Classify(const Schema &schema, std::string_view sql,
   if (verdict.conflict_in_operands) {
     verdict.reasons.insert("conflict clause or unique-key update (operands)");
   }
-  std::vector<bool> in_fk_check = ForeignKeyCheckOps(split.main);
+  verdict.foreign_key_check = split.foreign_key_check;
   ColumnRegisters from_column;
   for (size_t i = 0; i < split.main.size(); ++i) {
     const Op &op = split.main[i];
-    if (in_fk_check[i]) continue;
     if (!allowed.contains(op.name)) {
       verdict.reasons.insert(
           absl::StrCat(CategoryOf(op.name), " (", op.name, ")"));
@@ -667,7 +716,11 @@ absl::StatusOr<sqlite3::Connection> Scratch() {
       "CREATE TRIGGER trig_u AFTER UPDATE ON trig BEGIN"
       " UPDATE u SET y = 1 WHERE x = 1; END;"
       "CREATE TABLE chk (id INTEGER PRIMARY KEY,"
-      " v INTEGER CHECK (v > 0)) STRICT;"));
+      " v INTEGER CHECK (v > 0)) STRICT;"
+      "CREATE TABLE par (id INTEGER PRIMARY KEY) STRICT;"
+      "CREATE TABLE kid (id INTEGER PRIMARY KEY,"
+      " p INTEGER REFERENCES par (id)) STRICT;"
+      "PRAGMA ignore_check_constraints = ON;"));
   return conn;
 }
 
@@ -750,13 +803,14 @@ const std::vector<Fixture> &Fixtures() {
       // Rule 6.
       {.sql = "UPDATE trig SET v = ? WHERE id = ?", .reason = "trigger"},
       {.sql = "DELETE FROM t WHERE id = ?", .reason = "foreign-key action"},
-      // A foreign-key check alone: logic by default (russ's rule says
-      // action; the count of statements that moves is in the report).
-      {.sql = "INSERT INTO child (id, p) VALUES (?, ?)",
-       .reason = "foreign-key check"},
-      // A CHECK of the schema.
-      {.sql = "INSERT INTO chk (id, v) VALUES (?, ?)",
-       .reason = "check constraint"},
+      // A foreign-key check is no action (russ's rule 6 names the action):
+      // of a child's row that comes or goes, of a parent's row that goes.
+      {.sql = "INSERT INTO child (id, p) VALUES (?, ?)"},
+      {.sql = "DELETE FROM kid WHERE id = ?"},
+      {.sql = "UPDATE kid SET p = ? WHERE id = ?"},
+      {.sql = "DELETE FROM par WHERE id = ?"},
+      // A CHECK of the schema is not the statement's logic either.
+      {.sql = "INSERT INTO chk (id, v) VALUES (?, ?)"},
   });
   return *kFixtures;
 }
@@ -813,6 +867,41 @@ std::vector<std::string> GateProblems(
   return problems;
 }
 
+// The first of russ's six rules that a reason breaks, for the report; 0 for
+// a reason none of the six names (an opcode off the list, a Halt code). A
+// heuristic of names: an extra comparison is the WHERE (rule 2), a sorter or
+// a CASE's branch is rule 3 or 4, a temporary table comes from a subquery.
+int RuleOf(std::string_view reason) {
+  auto has = [&](std::string_view part) {
+    return absl::StrContains(reason, part);
+  };
+  for (std::string_view part :
+       {"more than one table", "subquery", "text: JOIN", "text: EXISTS",
+        "text: WITH", "text: UNION", "text: INTERSECT", "text: EXCEPT",
+        "INSERT ... SELECT", "OpenEphemeral", "OpenAutoindex"}) {
+    if (has(part)) return kRuleOneTableNoSubquery;
+  }
+  for (std::string_view part : {"seek not by", "loop", "comparison or range"}) {
+    if (has(part)) return kRuleWholeUniqueKey;
+  }
+  for (std::string_view part :
+       {"aggregate", "sorter", "text: ORDER", "text: LIMIT", "text: OFFSET",
+        "text: GROUP", "text: HAVING", "text: DISTINCT", "text: COUNT",
+        "text: MAX", "text: MIN", "text: SUM", "text: AVG", "text: TOTAL"}) {
+    if (has(part)) return kRuleNoAggregateOrderOrLimit;
+  }
+  for (std::string_view part : {"computation", "branch or logic", "function",
+                                "test of NULL", "text: CASE", "text: COALESCE",
+                                "text: IFNULL", "text: NULLIF", "text: CAST"}) {
+    if (has(part)) return kRuleNoComputation;
+  }
+  if (has("conflict clause")) return kRuleNoConflictClause;
+  if (has("trigger") || has("foreign-key action")) {
+    return kRuleNoTriggerOrAction;
+  }
+  return kNoRule;
+}
+
 // ---------------------------------------------------------------------------
 // The tests.
 
@@ -859,6 +948,11 @@ class SqlSimpleTest : public ::testing::Test {
                                             .backing_gen = 0,
                                             .btime = std::nullopt})
                     .ok());
+    // A CHECK of the schema is no logic of the statement: EXPLAIN of an
+    // INSERT or UPDATE then leaves its code out (SQLITE_IgnoreChecks, 3.53.4,
+    // sqlite3GenerateConstraintChecks and sqlite3Update in sqlite3.c). EXPLAIN
+    // runs nothing.
+    ASSERT_TRUE(real_.Exec("PRAGMA ignore_check_constraints = ON").ok());
     ASSERT_OK_AND_ASSIGN(real_schema_, ReadSchema(real_));
     ASSERT_OK_AND_ASSIGN(scratch_, Scratch());
     ASSERT_OK_AND_ASSIGN(scratch_schema_, ReadSchema(scratch_));
@@ -867,10 +961,20 @@ class SqlSimpleTest : public ::testing::Test {
   absl::StatusOr<Verdict> OfFixture(std::string_view sql,
                                     const Allowed &allowed) {
     ASSIGN_OR_RETURN(std::vector<Op> ops, Explain(scratch_, sql));
-    return Classify(scratch_schema_, sql, ops, allowed);
+    Verdict verdict = Classify(scratch_schema_, sql, ops, allowed);
+    // What a failing fixture shows: the program it was judged on.
+    std::vector<std::string> shown;
+    shown.reserve(ops.size());
+    for (const Op &op : ops) {
+      shown.push_back(absl::StrCat(op.name, ":", op.p1, ",", op.p2, ",", op.p3,
+                                   ",", op.p4, ",", op.p5));
+    }
+    program_ = absl::StrJoin(shown, " ");
+    return verdict;
   }
 
   sqlite3::Connection real_;
+  std::string program_;
   Schema real_schema_;
   sqlite3::Connection scratch_;
   Schema scratch_schema_;
@@ -901,7 +1005,8 @@ TEST_F(SqlSimpleTest, EveryFixtureIsClassifiedAsItsRuleSays) {
                          OfFixture(fixture.sql, AllowedOpcodes()));
     std::string reasons = absl::StrJoin(verdict.reasons, "; ");
     if (fixture.reason.empty() && !fixture.conflict) {
-      EXPECT_TRUE(verdict.Simple()) << fixture.sql << ": " << reasons;
+      EXPECT_TRUE(verdict.Simple()) << fixture.sql << ": " << reasons << "\n"
+                                    << program_;
       EXPECT_FALSE(verdict.conflict_in_text) << fixture.sql;
       EXPECT_FALSE(verdict.conflict_in_operands) << fixture.sql;
     } else if (fixture.conflict) {
@@ -918,14 +1023,18 @@ TEST_F(SqlSimpleTest, EveryFixtureIsClassifiedAsItsRuleSays) {
   }
 }
 
-// A foreign-key check alone is the only reason of the INSERT of a child: the
-// number of dcfs's statements that moves if it counts as simple is in the
-// report of the next test.
-TEST_F(SqlSimpleTest, AForeignKeyCheckAloneIsOneReason) {
+// A foreign-key check is seen (and told) but is no reason; an action is.
+TEST_F(SqlSimpleTest, AForeignKeyCheckIsSeenAndIsNoReason) {
+  for (std::string_view sql :
+       {"INSERT INTO child (id, p) VALUES (?, ?)",
+        "DELETE FROM kid WHERE id = ?", "DELETE FROM par WHERE id = ?"}) {
+    ASSERT_OK_AND_ASSIGN(Verdict verdict, OfFixture(sql, AllowedOpcodes()));
+    EXPECT_TRUE(verdict.foreign_key_check) << sql << "\n" << program_;
+    EXPECT_TRUE(verdict.Simple()) << sql << "\n" << program_;
+  }
   ASSERT_OK_AND_ASSIGN(
-      Verdict verdict,
-      OfFixture("INSERT INTO child (id, p) VALUES (?, ?)", AllowedOpcodes()));
-  EXPECT_EQ(absl::StrJoin(verdict.reasons, "; "), "foreign-key check");
+      Verdict plain, OfFixture("DELETE FROM u WHERE x = ?", AllowedOpcodes()));
+  EXPECT_FALSE(plain.foreign_key_check);
 }
 
 // An opcode the list does not name makes a simple statement logic: the
@@ -940,61 +1049,103 @@ TEST_F(SqlSimpleTest, AnOpcodeNotOnTheListRefuses) {
   EXPECT_TRUE(HasReason(verdict, "unknown opcode (Column)"));
 }
 
+// What the gate test reports of the statements, in its output: why each is
+// not simple, and the totals by the first of russ's rules a statement breaks.
+class Tally {
+ public:
+  void Count(int index, std::string_view sql, const Verdict &verdict) {
+    absl::btree_set<int> rules;
+    bool other_reason = false;
+    for (const std::string &reason : verdict.reasons) {
+      ++histogram_[reason];
+      int rule = RuleOf(reason);
+      if (rule == kNoRule) {
+        other_reason = true;
+      } else {
+        rules.insert(rule);
+      }
+    }
+    LOG(INFO) << "SQLSIMPLE " << index << " "
+              << (verdict.Simple() ? "simple" : "logic")
+              << " rules=" << absl::StrJoin(rules, ",")
+              << (other_reason ? ",other" : "") << ": "
+              << absl::StrJoin(verdict.reasons, "; ")
+              << " :: " << Normalize(sql).substr(0, kLoggedCharacters);
+    if (verdict.foreign_key_check) ++with_foreign_key_check_;
+    if (verdict.conflict_in_text != verdict.conflict_in_operands &&
+        (Has(Tokens(sql), "INSERT") || Has(Tokens(sql), "UPDATE"))) {
+      ++conflict_disagreements_;
+    }
+    if (verdict.Simple()) {
+      ++simple_;
+      return;
+    }
+    ++logic_;
+    ++first_rule_[rules.empty() ? kNoRule : *rules.begin()];
+    if (!other_reason && rules.size() == 1) ++only_rule_[*rules.begin()];
+    if (!other_reason && rules.size() == 2) ++two_rules_;
+  }
+
+  void Log() const {
+    std::vector<std::string> counts;
+    for (const auto &[reason, count] : histogram_) {
+      counts.push_back(absl::StrCat(count, " x ", reason));
+    }
+    absl::c_sort(counts);
+    LOG(INFO) << "SQLSIMPLE TOTAL statements=" << simple_ + logic_
+              << " simple=" << simple_ << " logic=" << logic_
+              << " with_foreign_key_check=" << with_foreign_key_check_
+              << " conflict_detectors_disagree=" << conflict_disagreements_;
+    LOG(INFO) << "SQLSIMPLE FIRST-RULE-BROKEN " << Table(first_rule_)
+              << " (rule 0: only reasons none of the six names)";
+    LOG(INFO) << "SQLSIMPLE EXACTLY-ONE-RULE " << Table(only_rule_)
+              << "; exactly two rules: " << two_rules_;
+    LOG(INFO) << "SQLSIMPLE REASONS " << absl::StrJoin(counts, " | ");
+  }
+
+ private:
+  static std::string Table(const absl::btree_map<int, int> &by_rule) {
+    std::vector<std::string> cells;
+    for (const auto &[rule, count] : by_rule) {
+      cells.push_back(absl::StrCat("rule ", rule, ": ", count));
+    }
+    return absl::StrJoin(cells, ", ");
+  }
+
+  int simple_ = 0;
+  int logic_ = 0;
+  int with_foreign_key_check_ = 0;
+  int conflict_disagreements_ = 0;
+  int two_rules_ = 0;
+  absl::btree_map<std::string, int> histogram_;
+  absl::btree_map<int, int> first_rule_;
+  absl::btree_map<int, int> only_rule_;
+};
+
 // The gate: a statement that is not simple has an exhaustive test or a line
 // of the list, and a line of the list is of a statement that is not simple
 // and has none.
 TEST_F(SqlSimpleTest, EveryStatementWithLogicHasATestOrIsOnTheList) {
   ASSERT_OK_AND_ASSIGN(absl::btree_set<std::string> todo, ReadTodo());
   std::vector<Judged> judged;
-  absl::btree_map<std::string, int> histogram;
-  int simple = 0;
-  int logic = 0;
-  int only_fk_check = 0;
-  int check_constraint = 0;
-  int conflict_disagreements = 0;
+  Tally tally;
   int index = 0;
   for (std::string_view sql : AllSqlStatements()) {
     ++index;
-    std::string normalized = Normalize(sql);
     ASSERT_OK_AND_ASSIGN(std::vector<Op> ops, Explain(real_, sql));
     Verdict verdict = Classify(real_schema_, sql, ops, AllowedOpcodes());
-    std::string reasons = absl::StrJoin(verdict.reasons, "; ");
-    LOG(INFO) << "SQLSIMPLE " << index << " "
-              << (verdict.Simple() ? "simple" : "logic") << ": " << reasons
-              << " :: " << normalized.substr(0, kLoggedCharacters);
-    for (const std::string &reason : verdict.reasons) ++histogram[reason];
-    if (verdict.conflict_in_text != verdict.conflict_in_operands &&
-        (Has(Tokens(sql), "INSERT") || Has(Tokens(sql), "UPDATE"))) {
-      ++conflict_disagreements;
-      LOG(INFO) << "SQLSIMPLE conflict detectors disagree: " << index
-                << " text=" << verdict.conflict_in_text
-                << " operands=" << verdict.conflict_in_operands;
-    }
+    tally.Count(index, sql, verdict);
+    std::string normalized = Normalize(sql);
     judged.push_back(Judged{.normalized = normalized,
                             .simple = verdict.Simple(),
-                            .reasons = reasons});
-    if (verdict.Simple()) {
-      ++simple;
-      continue;
+                            .reasons = absl::StrJoin(verdict.reasons, "; ")});
+    if (!verdict.Simple()) {
+      LOG(INFO) << "SQLSIMPLE TODOENTRY\n" << Wrap(normalized);
     }
-    ++logic;
-    if (reasons == "foreign-key check") ++only_fk_check;
-    if (verdict.reasons.contains("check constraint")) ++check_constraint;
-    LOG(INFO) << "SQLSIMPLE TODOENTRY\n" << Wrap(normalized);
   }
+  tally.Log();
   std::vector<std::string> problems =
       GateProblems(judged, todo, ExhaustivelyTested());
-  std::vector<std::string> counts;
-  for (const auto &[reason, count] : histogram) {
-    counts.push_back(absl::StrCat(count, " x ", reason));
-  }
-  absl::c_sort(counts);
-  LOG(INFO) << "SQLSIMPLE TOTAL statements=" << simple + logic
-            << " simple=" << simple << " logic=" << logic
-            << " logic_with_only_foreign_key_check=" << only_fk_check
-            << " logic_with_check_constraint=" << check_constraint
-            << " conflict_detectors_disagree=" << conflict_disagreements;
-  LOG(INFO) << "SQLSIMPLE REASONS " << absl::StrJoin(counts, " | ");
   EXPECT_TRUE(problems.empty()) << absl::StrJoin(problems, "\n");
 }
 

@@ -5,7 +5,6 @@
 # An exhaustive test deletes its statement's entry with it; a new statement
 # with logic needs a test, or a Grows: reason to be listed.
 # shrink-only: lines
-
 UPDATE directories SET children_complete = 0, epoch = epoch + 1 WHERE inode = ?
 | todo
 SELECT d.state, d.inode, s.id FROM dentries d LEFT JOIN subvolumes s ON s.parent
@@ -217,14 +216,10 @@ CONFLICT (inode) DO UPDATE SET written = 0
 INSERT INTO held_inodes (inode, copied, written) SELECT id, 0, 1 FROM inodes
 WHERE id = ? ON CONFLICT (inode) DO UPDATE SET copied = 0, written = 1
 | todo
-UPDATE held_inodes SET written = 0 WHERE inode = ?
-| todo
 SELECT h.copied, i.fuse_gen, i.backing_ino, i.backing_gen, h.mode, h.nlink,
 h.uid, h.gid, h.rdev, h.size, h.blocks, h.blksize, h.atime_s, h.atime_ns,
 h.mtime_s, h.mtime_ns, h.ctime_s, h.ctime_ns, h.btime_s, h.btime_ns FROM
 held_inodes AS h JOIN inodes AS i ON i.id = h.inode WHERE h.inode = ?
-| todo
-DELETE FROM held_inodes WHERE inode = ?
 | todo
 SELECT inode, written FROM held_inodes ORDER BY inode
 | todo
@@ -313,13 +308,8 @@ FROM dirty AS d WHERE d.inode = i.id) ORDER BY i.id LIMIT ?
 SELECT i.fuse_gen, d.children_complete FROM inodes AS i LEFT JOIN directories AS
 d ON d.inode = i.id WHERE i.id = 1
 | todo
-INSERT INTO cache_state (id, schema_version, source_identity, clean_shutdown,
-boot_id, mount_id, sync_owed) VALUES (1, ?, ?, 1, NULL, NULL, 1)
-| todo
 INSERT INTO inodes (id, backing_ino, backing_gen, handle_type, handle, fuse_gen,
 attrs_valid) VALUES (1, ?, ?, ?, ?, 0, 0)
-| todo
-INSERT INTO directories (inode, children_complete) VALUES (1, 0)
 | todo
 SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE
 'sqlite\_%' ESCAPE '\'
