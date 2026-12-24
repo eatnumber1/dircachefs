@@ -7334,21 +7334,14 @@ TRACED_GUEST_SCRIPTS = {
         mem = MEM_BIG_MODULES,
         size = "small",
     ),
-    # Manual until the model or the projection has it: in 4 runs of 5
-    # (2026-12-21), a hold a dead mount kept through a clean shutdown is
-    # late-closed at the next start with a release that is not clean, and
-    # LateClose (dcfs/backing.cc) clears the clean-shutdown flag between
-    # RunStarting and Recovered, which Trace.tla's T_Recover does not allow:
-    # the overmount database's directory traces are invalid at "recover".
+    # Whether the overmount database's restart finds a hold the stop left
+    # (its reader's RELEASE never read) moves run to run; both are valid
+    # (Trace.tla, TraceLateClose; row F3022).
     "lifecycle": dict(
         disks = ["vdb:ext4:128M"],
         root = "",
         root_cuts = [],
         size = "small",
-        # Only the QEMU twin: its counts move run to run (F3022). The UML
-        # twin's repeat exactly, so it is a test like the others.
-        tags = ["manual"],
-        uml_tags = [],
     ),
 }
 
@@ -7394,7 +7387,7 @@ TRACED_GUEST_SCRIPTS = {
         mem = spec.get("mem"),
         root = spec["root"],
         root_cuts = spec["root_cuts"],
-        tags = spec.get("uml_tags", spec.get("tags", [])),
+        tags = spec.get("tags", []),
         uml = True,
     )
     for script, spec in TRACED_GUEST_SCRIPTS.items()

@@ -923,6 +923,73 @@ TEST_F(TraceRecorderTest, StartAfterACleanShutdownExplainsTheClearedFlag) {
   EXPECT_THAT(Lines(d), Not(Contains(HasSubstr("\"ev\":\"unexplained\""))));
 }
 
+// The last recover line of `lines`, or "" if none.
+std::string LastRecoverLine(const std::vector<std::string> &lines) {
+  std::string last;
+  for (const std::string &line : lines) {
+    if (absl::StrContains(line, R"("ev":"recover")")) last = line;
+  }
+  return last;
+}
+
+// A start's late closes, by what they read against the copies their opens
+// kept (formal/Trace.tla, TraceLateClose; row F3022): every file as it was is
+// "same"; one that changed, or whose hold has no copy, makes it "moved",
+// whatever a later one found; a hold ended with nothing read, or one that
+// stays (a dead connection's), says nothing.
+TEST_F(TraceRecorderTest, ARecoverLineSaysWhatTheLateClosesFound) {
+  constexpr uint64_t kDirIno = 75;
+  constexpr uint64_t kFIno = 76;
+  constexpr uint64_t kGIno = 77;
+  constexpr uint16_t kFileMode = S_IFREG | 0644;
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", kDirIno));
+  ASSERT_OK_AND_ASSIGN(InodeId f, Make(kFIno, kFileMode));
+  ASSERT_OK_AND_ASSIGN(InodeId g, Make(kGIno, kFileMode));
+  struct statx f_was = Stx(kFIno, kFileMode);
+  struct statx g_was = Stx(kGIno, kFileMode);
+  struct statx f_read = f_was;
+  f_read.stx_atime.tv_sec = 1;
+  // f and g held over the last run's end, f with a copy if `copied`; the
+  // start's close of f reads `found`, and g's reads g as it was; with no
+  // `found`, f's reads nothing and g stays held.
+  struct Case {
+    bool copied = false;
+    std::optional<struct statx> found;
+    // The line's field and what follows it.
+    std::string_view field;
+  };
+  std::vector<Case> cases = {
+      {.copied = true, .found = f_was, .field = R"(,"late_close":"same","db")"},
+      {.copied = true,
+       .found = f_read,
+       .field = R"(,"late_close":"moved","db")"},
+      {.copied = false,
+       .found = f_was,
+       .field = R"(,"late_close":"moved","db")"},
+      {.copied = true, .found = std::nullopt, .field = R"(,"db")"},
+  };
+  for (const Case &c : cases) {
+    ASSERT_THAT(EndHold(ctx_, f), IsOk());
+    ASSERT_THAT(EndHold(ctx_, g), IsOk());
+    ASSERT_THAT(UpdateAttr(ctx_, f, f_was), IsOk());
+    ASSERT_THAT(UpdateAttr(ctx_, g, g_was), IsOk());
+    if (!c.copied) ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
+    ASSERT_THAT(HoldInode(ctx_, f), IsOk());
+    ASSERT_THAT(HoldInode(ctx_, g), IsOk());
+    StartTrace();
+    recorder_->RunStarting(ctx_);
+    if (c.found.has_value()) {
+      ASSERT_THAT(UpdateAttr(ctx_, f, *c.found), IsOk());
+      ASSERT_THAT(UpdateAttr(ctx_, g, g_was), IsOk());
+      ASSERT_THAT(EndHold(ctx_, g), IsOk());
+    }
+    ASSERT_THAT(EndHold(ctx_, f), IsOk());
+    recorder_->Recovered(ctx_);
+    EXPECT_THAT(LastRecoverLine(Lines(d)),
+                HasSubstr(absl::StrCat(R"("dirty_keys":[])", c.field)));
+  }
+}
+
 // The end of the start's probe (step 12.6b): a line of every directory
 // (dcfs.tla's ProbesDone); the recovered rows stay dirty.
 TEST_F(TraceRecorderTest, RecoveryDoneIsALineOfEveryDirectory) {

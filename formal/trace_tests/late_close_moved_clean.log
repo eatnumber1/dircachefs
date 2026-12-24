@@ -1,0 +1,6 @@
+DCFS-TRACE t 2 {"i":1,"c":"BeginAll","ev":"begin","origin":"existing","db":{"dent":[["a","k:234.1797729091.472540175"]],"complete":true,"epoch":0,"valid":true,"dirty":false,"clean":false,"durable":false,"inflight":0}}
+DCFS-TRACE t 2 {"i":2,"c":"ShutdownBegin","ev":"shutdown"}
+DCFS-TRACE t 2 {"i":3,"c":"Checkpointed","ev":"checkpoint"}
+DCFS-TRACE t 2 {"i":4,"c":"CleanShutdownRecorded","ev":"clean","db":{"dent":[["a","k:234.1797729091.472540175"]],"complete":true,"epoch":0,"valid":true,"dirty":false,"clean":true,"durable":false,"inflight":0}}
+DCFS-TRACE t 2 {"i":5,"c":"RunStarting","ev":"restart","db":{"dent":[["a","k:234.1797729091.472540175"]],"complete":true,"epoch":0,"valid":true,"dirty":false,"clean":true,"durable":false,"inflight":0}}
+DCFS-TRACE t 2 {"i":6,"c":"Recovered","ev":"recover","dirty_keys":[],"late_close":"moved","db":{"dent":[["a","k:234.1797729091.472540175"]],"complete":true,"epoch":0,"valid":true,"dirty":false,"clean":true,"durable":false,"inflight":0}}

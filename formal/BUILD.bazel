@@ -779,6 +779,22 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# Reach witness: a start after a clean stop whose late close takes the clean
+# flag (row F3022; LateCloseReach.tla), the behaviour T_Recover (Trace.tla)
+# takes a recover line's "late_close" for.
+tlc_test(
+    name = "late_close_reach_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_late_close_reach.cfg",
+    expect_violation = (
+        "Action property MovedLateCloseUnreached is violated"
+    ),
+    spec = "LateCloseReach.tla",
+    srcs = MODEL,
+)
+
 # Reach witness: a stop at the superblock's end with a RELEASE never read is
 # clean (BeginShutdown, row F3038).
 tlc_test(
@@ -3409,6 +3425,18 @@ TRACE_TESTS = {
     "recover_forgets_dirty_child": None,
     # ... but not when that object was clean (only b's key was dirty).
     "recover_forgets_clean_child": "\"ev\":\"recover\"",
+    # Row F3022, a start after a clean stop that ends the hold of a file open
+    # over it (TraceLateClose): the late close found the file changed since
+    # its open, and the database stops saying clean: valid, and so is the
+    # sync point and the clean stop after it ...
+    "late_close_moved": None,
+    # ... found it as it was, and the flag stays: valid.
+    "late_close_same": None,
+    # ... but the flag gone with no late close is rejected, and so is gone
+    # with one that found the file as it was, and kept with one that did not.
+    "late_close_none_unclean": "\"ev\":\"recover\"",
+    "late_close_same_unclean": "\"ev\":\"recover\"",
+    "late_close_moved_clean": "\"ev\":\"recover\"",
     # Step 12.7b, the reply's errno (T_Reply): a create whose syscall
     # failed with EEXIST replies EEXIST (17): valid.
     "reply_create_eexist": None,

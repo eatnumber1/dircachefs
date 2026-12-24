@@ -7472,12 +7472,16 @@ TEST_F(AtimeTest, ALateCloseOfAWrittenHoldAReaderJoinedReadsNothing) {
 // A clean stop with a reader left (DESTROY keeps its hold), a read through
 // the dead mount, and a start on the same boot whose late close marks the
 // row: that commit stops the database saying clean, so a start that then
-// fails (here its boot id's update is refused) leaves it saying unclean.
+// fails (here its boot id's update is refused) leaves it saying unclean. Its
+// trace is the one of a trusting start that ends so (formal/Trace.tla,
+// TraceLateClose; row F3022).
 TEST_F(AtimeTest, ALateCloseThatMarksTheRowEndsTheCleanShutdown) {
   MakeOldFile();
   Start();
   ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, mount_id_), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  StartTrace();
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   EndSession(se_);  // DESTROY: the hold stays.
@@ -7494,6 +7498,8 @@ TEST_F(AtimeTest, ALateCloseThatMarksTheRowEndsTheCleanShutdown) {
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(Dirty(), Contains(f));
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+  // The trace goes on to a start that serves.
+  ASSERT_THAT(Restart("boot"), IsOk());
 }
 
 // A stop with a file still open for writing leaves its held_inodes row

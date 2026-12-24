@@ -724,6 +724,29 @@ T_Restart ==
 \* are not in its dirty set), restricted to what the code's recovery may
 \* forget: a present dentry becomes unknown only if the object it points at
 \* was dirty (the recover line lists the keys of every inode that was).
+\* Row F3022: a directory's trace follows no file, so its F has no hold for
+\* the start's late close to end (dcfs_steps.tla, LateClose), which may take
+\* the clean flag from D's database. The recover line says what the late
+\* closes that read their file found (the recorder compares the rows):
+\* "late_close" is "moved" if one found other attributes than the copy its
+\* open kept, or had no copy, else "same"; no field, no such close. The
+\* step is then the model's own for an F held so: LateCloseCode, with the
+\* cache it starts from (dbCur) one whose F has the hold, and the copy
+\* CloseClean compares. That a clean stop leaves such a hold and the start
+\* takes this branch is LateCloseReach.tla's witness. Nothing else about D
+\* changes, and the flag must go exactly when the model's does
+\* (DbMatches): a flag gone with no late close, or with one that found the
+\* file as it was, is refused, and so is one kept by a close that did not
+\* (//formal:trace_late_close_*_test). (Trace.cfg: LateClose <-
+\* TraceLateClose.) A late close whose read failed has no field: the model
+\* has no failing statx there.
+WithHold(known) ==
+    INSTANCE dcfs WITH dbCur <- [dbCur EXCEPT !.fHeldMark = TRUE,
+                                              !.fKnown = known]
+TraceLateClose(d) ==
+    IF ~(Ev("recover") /\ Has(E, "late_close")) THEN LateCloseCode(d)
+    ELSE CASE E.late_close = "same" -> WithHold({bCur.f})!LateCloseCode(d)
+           [] E.late_close = "moved" -> WithHold({})!LateCloseCode(d)
 DirtyKeys(e) == IF Has(e, "dirty_keys")
                 THEN {e.dirty_keys[i] : i \in DOMAIN e.dirty_keys} ELSE {}
 T_Recover ==

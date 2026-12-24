@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
@@ -34,6 +36,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/life_lines.h"
@@ -58,6 +61,60 @@ std::string Key(uint64_t ino, bool btime_known, int64_t btime_sec,
                 int64_t btime_nsec) {
   if (!btime_known) return absl::StrCat("k:", ino, ".u.u");
   return absl::StrCat("k:", ino, ".", btime_sec, ".", btime_nsec);
+}
+
+constexpr int kAttrColumnCount =
+    static_cast<int>(absl::c_count(std::string_view(kAttrColumns), ',') + 1);
+
+// The attribute columns (kAttrColumns, which inodes and held_inodes share) of
+// `row`, from column `first` on, as text to compare.
+std::string AttrText(sqlite3::Statement &row, int first) {
+  std::string text;
+  for (int i = first; i < first + kAttrColumnCount; ++i) {
+    if (!row.ColumnIsNull(i)) absl::StrAppend(&text, row.Column<int64_t>(i));
+    absl::StrAppend(&text, ",");
+  }
+  return text;
+}
+
+// The held_inodes rows: each inode, and its copy (AttrText), nullopt if none.
+std::vector<std::pair<Ino, std::optional<std::string>>> HeldCopies(
+    Context &ctx) {
+  std::vector<std::pair<Ino, std::optional<std::string>>> holds;
+  absl::StatusOr<sqlite3::Statement *absl_nonnull> stmt = ctx.db.Prepared(
+      absl::StrCat("SELECT inode, copied, ", std::string_view(kAttrColumns),
+                   " FROM held_inodes"));
+  CHECK_OK(stmt.status());
+  absl::StatusOr<bool> row = (*stmt)->Step();
+  for (; row.ok() && *row; row = (*stmt)->Step()) {
+    std::optional<std::string> copy;
+    if ((*stmt)->Column<int64_t>(1) == 1) copy = AttrText(**stmt, 2);
+    holds.emplace_back((*stmt)->Column<int64_t>(0), std::move(copy));
+  }
+  CHECK_OK(row.status());
+  CHECK_OK((*stmt)->Reset());
+  return holds;
+}
+
+// The attributes (AttrText) of `id`, whose hold the last run left, if the
+// start's late close read them: a held file's are unknown (HoldInode), so
+// ones that are known with the hold gone are what it read. nullopt if the
+// hold stays, or if its close read nothing and left them unknown (a written
+// hold's, one after a reboot).
+std::optional<std::string> AttrsOnceUnheld(Context &ctx, Ino id) {
+  absl::StatusOr<sqlite3::Statement *absl_nonnull> stmt =
+      ctx.db.Prepared(absl::StrCat(
+          "SELECT ", std::string_view(kAttrColumns),
+          " FROM inodes WHERE id = ? AND attrs_valid = 1 AND id NOT IN "
+          "(SELECT inode FROM held_inodes)"));
+  CHECK_OK(stmt.status());
+  CHECK_OK((*stmt)->Bind(1, id));
+  absl::StatusOr<bool> known = (*stmt)->Step();
+  CHECK_OK(known.status());
+  std::optional<std::string> attrs;
+  if (*known) attrs = AttrText(**stmt, 0);
+  CHECK_OK((*stmt)->Reset());
+  return attrs;
 }
 
 std::string ProbeValue(const NameProbe &probe) {
@@ -1671,6 +1728,7 @@ void TraceRecorder::RunStarting(Context &ctx) {
       return absl::OkStatus();
     }));
   }
+  holds_ = HeldCopies(ctx);
   // A new process knows nothing of the traces of the last one: every
   // directory gets these lines, and the traces that have begun take them.
   for (Ino dir : AllDirs(ctx)) {
@@ -1689,6 +1747,19 @@ void TraceRecorder::RunStarting(Context &ctx) {
   IdentRunLines(ctx, "RunStarting", *clean ? "restart" : "crash");
 }
 
+std::string TraceRecorder::LateCloseField(Context &ctx) const {
+  bool read_one = false;
+  bool moved = false;
+  for (const auto &[id, copy] : holds_) {
+    std::optional<std::string> found = AttrsOnceUnheld(ctx, id);
+    if (!found.has_value()) continue;
+    read_one = true;
+    moved = moved || copy != found;
+  }
+  if (!read_one) return "";
+  return absl::StrCat(",\"late_close\":", JsonStr(moved ? "moved" : "same"));
+}
+
 void TraceRecorder::Recovered(Context &ctx) {
   Enter("Recovered");
   // The keys of the inodes that were dirty (RunStarting read them): only a
@@ -1698,13 +1769,15 @@ void TraceRecorder::Recovered(Context &ctx) {
   for (const std::string &key : dirty_keys_) {
     absl::StrAppend(&keys, keys.empty() ? "" : ",", JsonStr(key));
   }
+  std::string late_close = LateCloseField(ctx);
   for (Ino dir : AllDirs(ctx)) {
     Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
-                            R"(,"ev":"recover","dirty_keys":[)", keys,
-                            "],\"db\":", Snapshot(ctx, dir), "}"));
+                            R"(,"ev":"recover","dirty_keys":[)", keys, "]",
+                            late_close, ",\"db\":", Snapshot(ctx, dir), "}"));
     RunLineWritten(ctx, dir);
   }
   dirty_keys_.clear();
+  holds_.clear();
 }
 
 void TraceRecorder::RunStarted(Context &ctx) {

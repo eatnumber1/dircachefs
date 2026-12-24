@@ -143,8 +143,8 @@ is a sign that part of the model is dead). For a known bug, copy
 
 `dcfs_base` extends `Naturals`, `FiniteSets`, `Sequences` and `TLC`; each
 later module extends only its predecessor. `MC` and `Trace` extend `dcfs`;
-`MClitmus`, `MCview`, `spinup`, `InterruptReach` and the dcfs model's
-known-bug and limitation modules extend `MC` (or `MClitmus`).
+`MClitmus`, `MCview`, `spinup`, `InterruptReach`, `LateCloseReach` and the
+dcfs model's known-bug and limitation modules extend `MC` (or `MClitmus`).
 
 | Module | Section |
 |---|---|
@@ -1601,9 +1601,8 @@ and the sync points, so the recorded traces are the same bytes in every run
 the `DCFS-TRACE` lines each), where a QEMU run's counts move by a few. The
 validator runs the runner as its launcher (`uml=true` in its options) and
 takes the runner's output for the serial log, which it also leaves in the
-test's undeclared outputs as `serial.log`. `trace_lifecycle_test_uml`'s
-traces are accepted in all five runs, where `trace_lifecycle_test` (manual,
-F3022) is rejected in most. The twins run in the plain build only.
+test's undeclared outputs as `serial.log`. The twins run in the plain build
+only.
 
 The pieces:
 
@@ -1707,7 +1706,7 @@ right after the code the model's step stands for, with no backing syscall
 | `SyncCleared` | `SyncBacking`, after `ClearDirty` | `sync_clear` | `SyncClearDirty` | Sync points |
 | `CacheMadeDurable` | `DirCacheFS::MakeCacheDurable`, after the cache's durable point: the periodic sync point's, or an FSYNC's or FSYNCDIR's (step 25.28b) | `cache_durable`, in every directory's trace | `CacheDurable` | Sync points (the cache's durable point) |
 | `RunStarting` | `StartRun`, first | `crash` (if the clean-shutdown flag is 0), `restart` | `Crash`, `Restart` (`instance.tla`'s steps, a dying daemon's releases and the umount helper's wait, have no event: the code records none, and `StartRun` comes after the start's instance lock check) | Crashes, power loss and recovery |
-| `Recovered` | `StartRun`, after `RecoverDirty` | `recover`, with the keys of the inodes that were dirty (read at `RunStarting`) | `Recover`, a dentry made unknown in a clean D only if its object's key is among them | Recovery |
+| `Recovered` | `StartRun`, after `RecoverDirty` | `recover`, with the keys of the inodes that were dirty (read at `RunStarting`), and `late_close` if a late close read its file ([below](#the-projection-and-why-it-is-sound)) | `Recover`, a dentry made unknown in a clean D only if its object's key is among them; its `LateClose` that of a held F if the line has the field (`TraceLateClose`) | Recovery |
 | `RunStarted` | `StartRun`, after its kSync commit | `start_run` | `StartRun` | Startup |
 | `RecoveryDone` | `Startup`, after the probe of the recovered rows (step 12.6b) | `recovery_done` | `ProbesDone` | Startup |
 | `ShutdownBegin`, `Checkpointed`, `CleanShutdownRecorded` | `FinishRun` | `shutdown`, `checkpoint`, `clean` | `BeginShutdown`, `StopCkpt`, `StopFlag` | Shutdown |
@@ -1783,6 +1782,26 @@ interleaving:
   event was not seen is unexplained too. Valid
   attributes stay valid (the value is not compared, as for the silent
   refresh above); a fill that did not record leaves unknown ones unknown.
+
+A step that depends on an object no directory's trace follows:
+
+- a late close (`TraceLateClose`, row F3022). A start ends the holds of
+  files that were open when the last run ended (`LateClose`), and one that
+  finds its file changed takes the clean-shutdown flag, which every
+  directory's `db` shows. A directory's trace has no file, so the `recover`
+  line says what the late closes that read their file found, which the
+  recorder reads from the rows (`held_inodes` at `RunStarting`, `inodes` at
+  `Recovered`), not from what dcfs decided: `"late_close":"moved"` if a file
+  has other attributes than the copy its open kept, or the hold has no copy,
+  else `"same"`; no field if none read its file. The step is then the
+  model's own `LateCloseCode` with an F held so, so the flag must go exactly
+  if the field is `"moved"` (`//formal:trace_late_close_*_test`).
+  `//formal:late_close_reach_test` (`LateCloseReach.tla`) shows that the
+  model has such a start after a clean stop, and
+  `AtimeTest.ALateCloseThatMarksTheRowEndsTheCleanShutdown` makes the code
+  take it in every run of `//dcfs:dir_cache_fs_trace_c_test`. A late close
+  whose statx fails also takes the flag; the model has no failing statx
+  there, and such a trace is refused.
 
 Where the code's step is spread over syscalls and the model's is one:
 
@@ -2002,9 +2021,8 @@ but the trace does not follow one yet).
   (`KernelDirLock` TRUE). Each validates every kind of trace: directories',
   files', nodeids' and identities'. `crash.sh` and `power.sh` cover crashes
   (a SIGKILLed daemon), recovery and clean shutdown.
-  `trace_lifecycle_test` is manual: in 4 runs of 5 a late close at a start
-  after a clean stop clears the clean-shutdown flag before `Recovered`,
-  which `T_Recover` does not take (row F3022).
+  `trace_lifecycle_test` runs `lifecycle.sh`; in most runs one of its starts
+  after a clean stop has a late close to make (below, "a late close").
 - The guests' negative controls: each
   `//test/qemu:trace_daemon_fault_<fault>_test` runs
   `guest/trace_fault_driver_test.cc` on the traced daemon built with one

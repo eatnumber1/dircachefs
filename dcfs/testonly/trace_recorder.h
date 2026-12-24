@@ -439,6 +439,14 @@ class TraceRecorder final : public ProtocolEvents {
   absl::btree_map<Ino, std::vector<std::pair<Ino, bool>>> child_rows_;
   // The keys of the inodes in the dirty set before recovery (RunStarting).
   std::vector<std::string> dirty_keys_;
+  // The held_inodes rows the last run left (RunStarting): the inode, and the
+  // copy of its attributes its open kept (AttrText), nullopt if none.
+  std::vector<std::pair<Ino, std::optional<std::string>>> holds_;
+  // The recover line's "late_close" field for the holds of holds_ that the
+  // start has closed: ,"late_close":"moved" if one of them found its file
+  // with other attributes than its copy's (or had no copy), else "same"; ""
+  // if none read its file. Read from the rows alone, not told by dcfs.
+  std::string LateCloseField(Context &ctx) const;
   // Every phase1 (begun) and end line so far, of any directory.
   int64_t mutation_seq_ = 0;
   // mutation_seq_ at the snapshot event of the fill in progress: of a
