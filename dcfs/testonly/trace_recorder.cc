@@ -1465,6 +1465,7 @@ std::vector<TraceRecorder::Ino> TraceRecorder::MutatedDirs(const Frame &rf) {
 void TraceRecorder::MutationSyscallStarting(Context &ctx) {
   Enter("MutationSyscallStarting");
   if (Frame *rf = InnermostRequest(); rf != nullptr) {
+    rf->syscall_announced = true;
     for (Ino dir : MutatedDirs(*rf)) {
       auto it = rf->reqs.find(dir);
       if (it == rf->reqs.end() || !it->second.begun) {
@@ -1481,6 +1482,15 @@ void TraceRecorder::MutationSyscall(Context &ctx, const absl::Status &status) {
   Frame *rf = InnermostRequest();
   if (rf != nullptr) {
     const int err = ErrnoOf(status);
+    // The call site announces its syscall first (MutationSyscallStarting,
+    // the check that phase 1 came before it): one that skips it escapes that
+    // check.
+    if (!rf->syscall_announced) {
+      for (Ino dir : MutatedDirs(*rf)) {
+        Unexplained(ctx, dir,
+                    "a mutation's syscall with no start event before it");
+      }
+    }
     // The syscall's line goes to every directory the request mutates as a
     // modelled request, whether or not its phase 1 has begun (or its
     // syscall has run before): where the model has no syscall step for it,

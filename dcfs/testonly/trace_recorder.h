@@ -291,6 +291,8 @@ class TraceRecorder final : public ProtocolEvents {
     absl::btree_map<std::pair<Ino, std::string>, std::string> resolved = {};
     // kSync: the callback count at its snapshot (SyncSnapshotTaken).
     int64_t snapshot_at = -1;
+    // kRequest: MutationSyscallStarting came (a syscall's line needs it).
+    bool syscall_announced = false;
     // The requests of directories' traces this frame owns.
     absl::btree_map<Ino, Req> reqs = {};
   };

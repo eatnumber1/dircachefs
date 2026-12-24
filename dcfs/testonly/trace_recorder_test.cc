@@ -286,6 +286,22 @@ TEST_F(TraceRecorderTest, SilentRefreshWithNothingMeanwhileIsSilent) {
   EXPECT_THAT(Lines(d), Not(Contains(HasSubstr("\"ev\":\"cut\""))));
 }
 
+// A mutation's syscall whose call site did not announce it
+// (MutationSyscallStarting, which checks that phase 1 came first) is
+// unexplained: the check is not skippable by leaving the call out.
+TEST_F(TraceRecorderTest, ASyscallWithNoStartEventIsUnexplained) {
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
+  StartTrace();
+
+  RequestScope request(*ctx_.events, ctx_,
+                       {.op = Op::kMkdir, .ino = d, .name = "x"});
+  ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginCreate(ctx_, d, "x"));
+  ctx_.events->MutationSyscall(ctx_, absl::OkStatus());
+  EXPECT_THAT(Lines(d), Contains(AllOf(HasSubstr("\"ev\":\"unexplained\""),
+                                       HasSubstr("no start event"))));
+  mutation.End();
+}
+
 // A child row's fill reports the code's own decision; recording it
 // although a mutation of the child ran since the fill's snapshot is
 // unexplained (not a stutter over valid attributes).
