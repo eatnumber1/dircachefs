@@ -5339,6 +5339,43 @@ Reply AsRootWithoutCapSysAdmin(absl::FunctionRef<Reply()> request) {
   return AsRootWithout(CAP_SYS_ADMIN, request);
 }
 
+// The kernel answers EIO for a reply with more bytes than an ioctl's out_size
+// (fs/fuse/ioctl.c:fuse_do_ioctl (Linux v6.12, v6.18 and v7.3-rc7)). So however
+// much of its argument the backing filesystem writes, dcfs's reply has no more
+// than the request has room for. The ioctls the kernel makes itself are in
+// TheKernelsOwnIoctlsAreAnsweredWithExactlyTheirBytes, and FS_IOC_SHUTDOWN is
+// answered with no bytes.
+TEST_F(DirCacheFSTest, AnIoctlsReplyIsNoLongerThanItsRoom) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  // Open, so that dcfs does not open it by its handle, which asks for the
+  // generation too (FS_IOC_GETVERSION).
+  auto [opened, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(opened.error, 0);
+  struct Written {
+    uint32_t cmd;
+    size_t bytes;  // of its argument, by the backing filesystem
+  };
+  for (const Written &written :
+       {Written{.cmd = FS_IOC_GETVERSION, .bytes = sizeof(int)},
+        Written{.cmd = FITRIM, .bytes = sizeof(struct fstrim_range)},
+        Written{.cmd = FS_IOC_GETFSLABEL, .bytes = FSLABEL_MAX}}) {
+    for (uint32_t room : {0u, 1u}) {
+      for (int err : {0, ENOSPC}) {
+        SCOPED_TRACE(absl::StrCat(written.cmd, " ", room, " ", err));
+        auto unprobe = ProbeIoctl(written.cmd, err);
+        FsIoctl().answer = std::string(written.bytes, 'x');
+        Reply reply = Ioctl(f, written.cmd, "", room);
+        EXPECT_EQ(IoctlResult(reply), -err);
+        EXPECT_EQ(FsIoctl().calls, 1);
+        EXPECT_LE(IoctlOutput(reply).size(), room);
+      }
+    }
+  }
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
 // russ, 2026-12-11: "Behave like the backing". FITRIM, FS_IOC_GETFSLABEL
 // and FS_IOC_SETFSLABEL go to a descriptor on the object they are sent on
 // (the root directory as fstrim(8) sends them, FUSE_IOCTL_DIR; a file, open
