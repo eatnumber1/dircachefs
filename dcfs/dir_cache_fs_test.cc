@@ -23365,7 +23365,8 @@ class SlopeRun : public DirCacheFSTest {
     if (in_sub) {
       EXPECT_THAT(BackingMkdirat(DirFd::Cwd(), Path("sub"), 0755), IsOk());
     }
-    const bool existing = op != "create" && op != "mkdir" && op != "release";
+    const bool existing = op != "create" && op != "mkdir" && op != "release" &&
+                          op != "tmpfile" && op != "close-tmpfile";
     if (existing) {
       for (int i = 0; i < n; ++i) {
         WriteFile(Path(absl::StrCat(prefix, "f", i)));
@@ -23384,9 +23385,11 @@ class SlopeRun : public DirCacheFSTest {
         ids.push_back(static_cast<InodeId>(entry.nodeid));
       }
     }
-    if (op == "release") {
+    if (op == "release" || op == "close-tmpfile") {
       for (int i = 0; i < n; ++i) {
-        Created c = Create(parent, absl::StrCat("f", i), O_WRONLY);
+        Created c = op == "release"
+                        ? Create(parent, absl::StrCat("f", i), O_WRONLY)
+                        : Tmpfile(parent, O_RDWR);
         EXPECT_EQ(c.reply.error, 0) << i;
         ids.push_back(c.id);
         handles.push_back(c.fh);
@@ -23414,6 +23417,13 @@ class SlopeRun : public DirCacheFSTest {
         EXPECT_EQ(Getattr(ids[at]).first.error, 0) << name;
       } else if (op == "release") {
         EXPECT_EQ(Release(ids[at], handles[at]).error, 0) << name;
+      } else if (op == "tmpfile") {
+        EXPECT_EQ(Tmpfile(parent, O_RDWR).reply.error, 0) << name;
+      } else if (op == "close-tmpfile") {
+        // The last release of an unlinked file, then the kernel's FORGET of
+        // it: the end of what t_open_tmpfiles holds (generic/530, 531).
+        EXPECT_EQ(Release(ids[at], handles[at]).error, 0) << name;
+        Forget(ids[at], 1);
       } else if (op == "setattr") {
         auto [lookup, entry] = Lookup(parent, name);
         EXPECT_EQ(Chmod(static_cast<InodeId>(entry.nodeid), 0600).error, 0)
@@ -23439,6 +23449,13 @@ class SlopeRun : public DirCacheFSTest {
   // regression).
   void ExtraStep() { ASSERT_THAT(db_.Exec("SELECT 1"), IsOk()); }
 };
+
+// The sizes a class runs at: up to kSlopeSizes, the unused ones 0.
+constexpr size_t kSlopeSizes = 3;
+constexpr int kSlopeSmall = 100;
+constexpr int kSlopeLarge = 1000;
+constexpr std::array<int, kSlopeSizes> kTmpfileSizes = {
+    kSlopeSmall, 2 * kSlopeSmall, 2 * 2 * kSlopeSmall};
 
 // The bounds: a per operation and b per run, for steps, transactions, WAL
 // fsyncs and backing syscalls; today's numbers exactly (the counts are
@@ -23523,6 +23540,8 @@ struct SlopeBound {
   int64_t transactions_b;
   int64_t durable_a, durable_b;
   int64_t backing_a, backing_b;
+  // The N the class runs at (kSlopeSizes of them, the unused ones 0).
+  std::array<int, kSlopeSizes> sizes = {kSlopeSmall, kSlopeLarge, 0};
 };
 constexpr SlopeBound kSlopeBounds[] = {
     {.op = "create",
@@ -23642,6 +23661,28 @@ constexpr SlopeBound kSlopeBounds[] = {
      .durable_b = 0,
      .backing_a = 2,
      .backing_b = 64},
+    // Row F3070: what generic/530 and 531 hold, 100, 200 and 400 unlinked
+    // files: a cost per file that grows with the files held would show.
+    {.op = "tmpfile",
+     .steps_a = 35,
+     .steps_b = 0,
+     .transaction_cases = "tmpfile",
+     .transactions_b = 0,
+     .durable_a = 1,
+     .durable_b = 0,
+     .backing_a = 7,
+     .backing_b = 0,
+     .sizes = kTmpfileSizes},
+    {.op = "close-tmpfile",
+     .steps_a = 7,
+     .steps_b = 0,
+     .transaction_cases = "release-of-an-unlinked-file+forget",
+     .transactions_b = 0,
+     .durable_a = 0,
+     .durable_b = 0,
+     .backing_a = 1,
+     .backing_b = 0,
+     .sizes = kTmpfileSizes},
     {.op = "warm-lookup",
      .steps_a = 2,
      .steps_b = 0,
@@ -23717,9 +23758,10 @@ class SlopeClassTest : public testing::TestWithParam<SlopeBound> {};
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(SlopeClassTest, IsBoundedByANPlusB) {
   const SlopeBound &bound = GetParam();
-  for (int64_t n : {100, 1000}) {
+  for (int n : bound.sizes) {
+    if (n == 0) continue;
     SlopeRun run;
-    WithinBounds(bound, n, run.Measure(bound.op, static_cast<int>(n)));
+    WithinBounds(bound, n, run.Measure(bound.op, n));
   }
 }
 
