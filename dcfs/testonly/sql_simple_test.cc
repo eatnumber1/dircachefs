@@ -57,6 +57,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/device_id.h"
 #include "dcfs/migrate.h"
@@ -278,6 +279,27 @@ absl::StatusOr<Schema> ReadSchema(sqlite3::Connection &conn) {
   return schema;
 }
 
+// The schema of `source` without AUTOINCREMENT, in a database of its own: an
+// INSERT there has no upkeep of sqlite_sequence (a second table, a max and a
+// loop), which none of russ's six rules names. The statements are judged on
+// their programs there, and told when the real program has the upkeep.
+absl::StatusOr<sqlite3::Connection> WithoutAutoincrement(
+    sqlite3::Connection &source) {
+  ASSIGN_OR_RETURN(sqlite3::Connection plain,
+                   sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+  ASSIGN_OR_RETURN(std::vector<std::string> statements,
+                   Strings(source,
+                           "SELECT sql FROM sqlite_schema WHERE sql IS NOT "
+                           "NULL AND name != 'sqlite_sequence' ORDER BY rowid",
+                           0));
+  for (const std::string &sql : statements) {
+    RETURN_IF_ERROR(
+        plain.Exec(absl::StrReplaceAll(sql, {{"AUTOINCREMENT", ""}})));
+  }
+  RETURN_IF_ERROR(plain.Exec("PRAGMA ignore_check_constraints = ON"));
+  return plain;
+}
+
 // ---------------------------------------------------------------------------
 // The text: tokens outside comments and quotes, in upper case.
 
@@ -365,6 +387,8 @@ struct Verdict {
   bool conflict_in_text = false;
   // The program has foreign-key checks (not an action): told, not a reason.
   bool foreign_key_check = false;
+  // The program keeps sqlite_sequence (AUTOINCREMENT): told, not a reason.
+  bool autoincrement = false;
   bool Simple() const { return reasons.empty(); }
 };
 
@@ -720,6 +744,8 @@ absl::StatusOr<sqlite3::Connection> Scratch() {
       "CREATE TABLE par (id INTEGER PRIMARY KEY) STRICT;"
       "CREATE TABLE kid (id INTEGER PRIMARY KEY,"
       " p INTEGER REFERENCES par (id)) STRICT;"
+      "CREATE TABLE auto (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+      " v INTEGER) STRICT;"
       "PRAGMA ignore_check_constraints = ON;"));
   return conn;
 }
@@ -811,6 +837,13 @@ const std::vector<Fixture> &Fixtures() {
       {.sql = "DELETE FROM par WHERE id = ?"},
       // A CHECK of the schema is not the statement's logic either.
       {.sql = "INSERT INTO chk (id, v) VALUES (?, ?)"},
+      // Nor is AUTOINCREMENT's upkeep of sqlite_sequence.
+      {.sql = "INSERT INTO auto (v) VALUES (?)"},
+      {.sql = "INSERT INTO auto (id, v) VALUES (?, ?)"},
+      {.sql = "UPDATE auto SET v = ? WHERE id = ?"},
+      // A filter beside the key is logic: the mistake sits in it.
+      {.sql = "UPDATE u SET y = ? WHERE x = ? AND y = 1",
+       .reason = "comparison or range"},
   });
   return *kFixtures;
 }
@@ -954,14 +987,42 @@ class SqlSimpleTest : public ::testing::Test {
     // runs nothing.
     ASSERT_TRUE(real_.Exec("PRAGMA ignore_check_constraints = ON").ok());
     ASSERT_OK_AND_ASSIGN(real_schema_, ReadSchema(real_));
+    ASSERT_OK_AND_ASSIGN(real_plain_, WithoutAutoincrement(real_));
+    ASSERT_OK_AND_ASSIGN(real_plain_schema_, ReadSchema(real_plain_));
     ASSERT_OK_AND_ASSIGN(scratch_, Scratch());
     ASSERT_OK_AND_ASSIGN(scratch_schema_, ReadSchema(scratch_));
+    ASSERT_OK_AND_ASSIGN(scratch_plain_, WithoutAutoincrement(scratch_));
+    ASSERT_OK_AND_ASSIGN(scratch_plain_schema_, ReadSchema(scratch_plain_));
+  }
+
+  // The verdict on `sql`, judged on its program over the schema without
+  // AUTOINCREMENT, and told if its program over the real one keeps
+  // sqlite_sequence.
+  absl::StatusOr<Verdict> Judge(sqlite3::Connection &real,
+                                const Schema &real_schema,
+                                sqlite3::Connection &plain,
+                                const Schema &plain_schema,
+                                std::string_view sql, const Allowed &allowed) {
+    ASSIGN_OR_RETURN(std::vector<Op> real_ops, Explain(real, sql));
+    ASSIGN_OR_RETURN(std::vector<Op> ops, Explain(plain, sql));
+    Verdict verdict = Classify(plain_schema, sql, ops, allowed);
+    verdict.autoincrement = absl::c_any_of(real_ops, [&](const Op &op) {
+      auto object = real_schema.by_root.find(op.p2);
+      return (op.name == "OpenRead" || op.name == "OpenWrite") &&
+             object != real_schema.by_root.end() &&
+             object->second.table == "sqlite_sequence";
+    });
+    program_ = ProgramText(ops);
+    return verdict;
   }
 
   absl::StatusOr<Verdict> OfFixture(std::string_view sql,
                                     const Allowed &allowed) {
-    ASSIGN_OR_RETURN(std::vector<Op> ops, Explain(scratch_, sql));
-    Verdict verdict = Classify(scratch_schema_, sql, ops, allowed);
+    return Judge(scratch_, scratch_schema_, scratch_plain_,
+                 scratch_plain_schema_, sql, allowed);
+  }
+
+  static std::string ProgramText(const std::vector<Op> &ops) {
     // What a failing fixture shows: the program it was judged on.
     std::vector<std::string> shown;
     shown.reserve(ops.size());
@@ -969,15 +1030,18 @@ class SqlSimpleTest : public ::testing::Test {
       shown.push_back(absl::StrCat(op.name, ":", op.p1, ",", op.p2, ",", op.p3,
                                    ",", op.p4, ",", op.p5));
     }
-    program_ = absl::StrJoin(shown, " ");
-    return verdict;
+    return absl::StrJoin(shown, " ");
   }
 
   sqlite3::Connection real_;
+  sqlite3::Connection real_plain_;
   std::string program_;
   Schema real_schema_;
+  Schema real_plain_schema_;
   sqlite3::Connection scratch_;
+  sqlite3::Connection scratch_plain_;
   Schema scratch_schema_;
+  Schema scratch_plain_schema_;
 };
 
 // The allow-list was read against one SQLite. Another one may give an opcode
@@ -1021,6 +1085,20 @@ TEST_F(SqlSimpleTest, EveryFixtureIsClassifiedAsItsRuleSays) {
           << "`: " << reasons;
     }
   }
+}
+
+// AUTOINCREMENT's upkeep is told, and is no reason.
+TEST_F(SqlSimpleTest, AutoincrementIsSeenAndIsNoReason) {
+  for (std::string_view sql : {"INSERT INTO auto (v) VALUES (?)",
+                               "INSERT INTO auto (id, v) VALUES (?, ?)"}) {
+    ASSERT_OK_AND_ASSIGN(Verdict verdict, OfFixture(sql, AllowedOpcodes()));
+    EXPECT_TRUE(verdict.autoincrement) << sql << "\n" << program_;
+    EXPECT_TRUE(verdict.Simple()) << sql << "\n" << program_;
+  }
+  ASSERT_OK_AND_ASSIGN(
+      Verdict plain,
+      OfFixture("INSERT INTO u (x, y) VALUES (?, ?)", AllowedOpcodes()));
+  EXPECT_FALSE(plain.autoincrement);
 }
 
 // A foreign-key check is seen (and told) but is no reason; an action is.
@@ -1072,6 +1150,7 @@ class Tally {
               << absl::StrJoin(verdict.reasons, "; ")
               << " :: " << Normalize(sql).substr(0, kLoggedCharacters);
     if (verdict.foreign_key_check) ++with_foreign_key_check_;
+    if (verdict.autoincrement) ++with_autoincrement_;
     if (verdict.conflict_in_text != verdict.conflict_in_operands &&
         (Has(Tokens(sql), "INSERT") || Has(Tokens(sql), "UPDATE"))) {
       ++conflict_disagreements_;
@@ -1095,6 +1174,7 @@ class Tally {
     LOG(INFO) << "SQLSIMPLE TOTAL statements=" << simple_ + logic_
               << " simple=" << simple_ << " logic=" << logic_
               << " with_foreign_key_check=" << with_foreign_key_check_
+              << " with_autoincrement=" << with_autoincrement_
               << " conflict_detectors_disagree=" << conflict_disagreements_;
     LOG(INFO) << "SQLSIMPLE FIRST-RULE-BROKEN " << Table(first_rule_)
               << " (rule 0: only reasons none of the six names)";
@@ -1115,6 +1195,7 @@ class Tally {
   int simple_ = 0;
   int logic_ = 0;
   int with_foreign_key_check_ = 0;
+  int with_autoincrement_ = 0;
   int conflict_disagreements_ = 0;
   int two_rules_ = 0;
   absl::btree_map<std::string, int> histogram_;
@@ -1132,8 +1213,9 @@ TEST_F(SqlSimpleTest, EveryStatementWithLogicHasATestOrIsOnTheList) {
   int index = 0;
   for (std::string_view sql : AllSqlStatements()) {
     ++index;
-    ASSERT_OK_AND_ASSIGN(std::vector<Op> ops, Explain(real_, sql));
-    Verdict verdict = Classify(real_schema_, sql, ops, AllowedOpcodes());
+    ASSERT_OK_AND_ASSIGN(Verdict verdict,
+                         Judge(real_, real_schema_, real_plain_,
+                               real_plain_schema_, sql, AllowedOpcodes()));
     tally.Count(index, sql, verdict);
     std::string normalized = Normalize(sql);
     judged.push_back(Judged{.normalized = normalized,
