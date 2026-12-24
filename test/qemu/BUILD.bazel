@@ -5957,20 +5957,25 @@ PJDFSTEST_SHARDS = ["rename", "rename2", "chown", "rest", "rest2"]
 PJDFSTEST_UML_SHARDS = ["chown"]
 
 [qemu_test(
-    name = "pjdfstest_%s_test_%s" % (shard, fstype),
+    name = "pjdfstest_%s_test_%s" % (shard, suffix),
     mem = MEM_BIG_MODULES,
     cmdline = "pjd_shard=" + shard,
     disks = [
         ("vda", "raw", "16M"),
-        ("vdb", fstype, "512M"),
+        fs_disk(("vdb", fstype, "512M"), journal),
     ],
     guest_script = "guest/pjdfstest.sh",
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
+    tags = fs_tags,
     time_travel = "ext",
     uml = True,
     uml_sanitizers = True,
-) for shard in PJDFSTEST_UML_SHARDS for fstype in SUPPORTED_FILESYSTEMS]
+) for shard in PJDFSTEST_UML_SHARDS
+  for suffix, fstype, journal, fs_tags in fs_variants(
+      "pjdfstest_%s_test" % shard,
+      SUPPORTED_FILESYSTEMS,
+  )]
 
 [qemu_test_matrix(
     name = "pjdfstest_%s_test" % shard,
@@ -5988,30 +5993,39 @@ PJDFSTEST_UML_SHARDS = ["chown"]
 # holds no dcfs, so these run again when the kernel or the suite changes,
 # not when dcfs does.
 [qemu_test(
-    name = "pjdfstest_%s_native_test_%s" % (shard, fstype),
+    name = "pjdfstest_%s_native_test_%s" % (shard, suffix),
     cmdline = "pjd_native=1 pjd_shard=" + shard,
-    disks = [("vdb", fstype, "512M")],
+    disks = [fs_disk(("vdb", fstype, "512M"), journal)],
     guest_script = "guest/pjdfstest.sh",
     no_dcfs = True,
     size = "medium",
+    tags = fs_tags,
 ) for shard in PJDFSTEST_SHARDS if shard not in PJDFSTEST_UML_SHARDS
-  for fstype in SUPPORTED_FILESYSTEMS]
+  for suffix, fstype, journal, fs_tags in fs_variants(
+      "pjdfstest_%s_native_test" % shard,
+      SUPPORTED_FILESYSTEMS,
+  )]
 
 # The chown shards' dcfs runs are UML's, so the backing they are listed
 # against is that kernel's too.
 [qemu_test(
-    name = "pjdfstest_%s_native_test_%s" % (shard, fstype),
+    name = "pjdfstest_%s_native_test_%s" % (shard, suffix),
     cmdline = "pjd_native=1 pjd_shard=" + shard,
     disks = [
         ("vda", "raw", "16M"),
-        ("vdb", fstype, "512M"),
+        fs_disk(("vdb", fstype, "512M"), journal),
     ],
     guest_script = "guest/pjdfstest.sh",
     no_dcfs = True,
     size = "medium",
+    tags = fs_tags,
     time_travel = "ext",
     uml = True,
-) for shard in PJDFSTEST_UML_SHARDS for fstype in SUPPORTED_FILESYSTEMS]
+) for shard in PJDFSTEST_UML_SHARDS
+  for suffix, fstype, journal, fs_tags in fs_variants(
+      "pjdfstest_%s_native_test" % shard,
+      SUPPORTED_FILESYSTEMS,
+  )]
 
 [test_suite(
     name = "pjdfstest_test_%s" % fstype,

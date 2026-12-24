@@ -217,7 +217,10 @@ std::vector<std::string> MovedProblems(
   for (const auto &[label, rule] : rules) {
     auto parsed = FamilyOf(label, filesystems);
     if (!parsed.has_value() || !moved.contains(parsed->first)) continue;
-    if (label == absl::StrCat("//test/qemu:", parsed->first, "_ext4_journal")) {
+    // <name>_ext4_journal, or its runner's (a UML target is <name>_ext4_
+    // journal_uml).
+    if (absl::StrContains(label,
+                          absl::StrCat(parsed->first, "_ext4_journal"))) {
       has_journal_target.insert(parsed->first);
     }
     if (std::optional<std::string> problem =

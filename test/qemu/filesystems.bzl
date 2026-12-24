@@ -65,11 +65,11 @@ GENERAL_FAMILIES = [
 # takes the list itself.
 NOT_YET_MOVED = [
     
-    "pjdfstest_chown_native_test", "pjdfstest_chown_test",
-    "pjdfstest_rename2_native_test", "pjdfstest_rename2_test",
-    "pjdfstest_rename_native_test", "pjdfstest_rename_test",
-    "pjdfstest_rest2_native_test", "pjdfstest_rest2_test",
-    "pjdfstest_rest_native_test", "pjdfstest_rest_test", 
+    
+    
+    
+    
+    
     "setid_diff_test_chown", "setid_diff_test_copy_file_range",
     "setid_diff_test_fallocate", "setid_diff_test_otrunc",
     "setid_diff_test_punch", "setid_diff_test_setacl",
