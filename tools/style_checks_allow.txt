@@ -2370,7 +2370,6 @@ tools/trace_validate.cc|TraceTally::Passed|pointer_without_nullability|1
 tools/trace_validate.cc|TraceTally::TraceTally|pointer_without_nullability|1
 tools/trace_validate.cc|WithDb|pointer_without_nullability|1
 tools/trace_validate.h|<file scope>|pointer_without_nullability|3
-tools/trace_validate_main.cc|CheckOne|pointer_without_nullability|2
 tools/trace_validate_main.cc|SerialLog|pointer_without_nullability|2
 tools/trace_validate_main.cc|Validate|pointer_without_nullability|1
 tools/trace_validate_test.cc|Pattern|pointer_without_nullability|1

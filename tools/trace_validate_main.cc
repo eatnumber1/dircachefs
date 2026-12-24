@@ -12,13 +12,14 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -114,9 +115,10 @@ absl::Status Stage(const TraceValidateOptions &options,
 // more to do; one worker because the search is a line.
 // chosen: the JVM and TLC flags (-Xmx1g, -Xss16m, -coverage 60) are the ones
 // formal/trace_validate.sh ran TLC with; no source gives better ones.
-absl::Status CheckOne(const TraceValidateOptions &options, std::string_view cwd,
-                      const std::string &work, const TraceFile &file,
-                      TraceTally *tally, Transcript *say) {
+absl::StatusOr<dcfs::ProgramRun> RunTlc(const TraceValidateOptions &options,
+                                        std::string_view cwd,
+                                        const std::string &work,
+                                        const TraceFile &file) {
   std::string safe_name = Safe(file.name);
   std::string tlc = absl::StrCat(work, "/tlc");
   std::string path = absl::StrCat(work, "/traces/", safe_name, ".jsonl");
@@ -126,13 +128,32 @@ absl::Status CheckOne(const TraceValidateOptions &options, std::string_view cwd,
     classpath.push_back(dcfs::Absolute(cwd, entry));
   }
   std::string java = dcfs::Absolute(cwd, options.java);
+  // A directory of its own, with copies of the model's files and a temporary
+  // directory of its own: TLC runs at the same time, and TLC unpacks the
+  // standard modules into the temporary directory (and writes beside the
+  // modules it parses), where another one reading them sees a half-written
+  // file.
+  std::string own = absl::StrCat(tlc, "/run-", safe_name);
+  RETURN_IF_ERROR(dcfs::syscalls::mkdir(own, kPrivate));
+  RETURN_IF_ERROR(dcfs::syscalls::mkdir(absl::StrCat(own, "/tmp"), kPrivate));
+  ASSIGN_OR_RETURN(std::vector<std::string> staged, dcfs::ListDirectory(tlc));
+  for (const std::string &name : staged) {
+    if (absl::StartsWith(name, "run-") || absl::StartsWith(name, "states-") ||
+        absl::EndsWith(name, ".out")) {
+      continue;
+    }
+    ASSIGN_OR_RETURN(std::string contents,
+                     dcfs::ReadFileToString(absl::StrCat(tlc, "/", name)));
+    RETURN_IF_ERROR(
+        dcfs::WriteStringToFile(absl::StrCat(own, "/", name), contents));
+  }
   std::vector<std::string> argv = {
       java,
       "-XX:+UseParallelGC",
       "-XX:TieredStopAtLevel=1",
       "-Xmx1g",
       "-Xss16m",
-      absl::StrCat("-Djava.io.tmpdir=", work, "/tmp"),
+      absl::StrCat("-Djava.io.tmpdir=", own, "/tmp"),
       "-cp",
       absl::StrJoin(classpath, ":"),
       "tlc2.TLC",
@@ -143,22 +164,34 @@ absl::Status CheckOne(const TraceValidateOptions &options, std::string_view cwd,
       "60",
       "-cleanup",
       "-metadir",
-      absl::StrCat(tlc, "/states-", safe_name),
+      absl::StrCat(own, "/states"),
       "-config",
       absl::StrCat(file.module, ".cfg"),
       file.module};
   std::vector<std::pair<std::string, std::string>> environment = {
       {"DCFS_TRACE", path},
       {"DCFS_TRACE_LOCK", options.lock ? "true" : "false"}};
-  dcfs::ProgramSetting setting = {.directory = tlc, .environment = environment};
+  dcfs::ProgramSetting setting = {.directory = own, .environment = environment};
   ASSIGN_OR_RETURN(
       dcfs::ProgramRun run,
       dcfs::RunProgram(java, argv, dcfs::Capture::kOutput, setting));
   RETURN_IF_ERROR(dcfs::WriteStringToFile(
       absl::StrCat(tlc, "/", safe_name, ".out"), run.output));
-  say->Say(
-      tally->Add(file, dcfs::ShellExitStatus(run.wait_status), run.output));
-  return absl::OkStatus();
+  return run;
+}
+
+// How many TLC JVMs run at once at most: each has -Xmx1g.
+// chosen: four, a JVM's own heap being 1 GiB at most and a test's memory a few.
+constexpr int kMaxJvms = 4;
+
+// The cgroup's CPU quota, if it has one.
+std::string CpuMax() {
+  absl::StatusOr<std::string> quota =
+      dcfs::ReadFileToString("/sys/fs/cgroup/cpu.max");
+  if (quota.ok()) return *std::move(quota);
+  absl::FPrintF(stderr, "trace_validate: no cgroup CPU quota: %s\n",
+                quota.status().ToString());
+  return "";
 }
 
 // Runs the guest, if any, and checks the traces it wrote; whether the run
@@ -195,13 +228,18 @@ absl::StatusOr<bool> Validate(const TraceValidateOptions &options,
 
   ASSIGN_OR_RETURN(TraceTally tally, TraceTally::Create(options.reject_trace,
                                                         options.reject_event));
-  for (const TraceFile &file : split.files) {
-    if (absl::c_count(file.contents, '\n') < 2) {
-      say->Say(tally.Add(file, 0, ""));
-      continue;
-    }
-    RETURN_IF_ERROR(CheckOne(options, cwd, work, file, &tally, say));
-  }
+  say->Say(dcfs::TallyTlcAnswers(
+      split.files,
+      dcfs::RunTlcOnAll(
+          split.files,
+          dcfs::ParallelRuns(
+              static_cast<int>(std::thread::hardware_concurrency()), CpuMax(),
+              kMaxJvms),
+          [&](const TraceFile &file) {
+            return RunTlc(options, cwd, work, file);
+          })
+          .answers,
+      tally));
 
   std::string root_contents;
   std::string root_name = dcfs::RootFileName(options.root);

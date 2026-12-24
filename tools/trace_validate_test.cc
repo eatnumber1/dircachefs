@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/trace_validate.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -16,6 +17,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
+#include "absl/synchronization/notification.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -28,6 +30,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -1745,6 +1748,275 @@ TEST(ParseOptionsTest, ReadsTheCutListAndItsSuiteTogether) {
   EXPECT_THAT(
       ParseTraceValidateOptions(absl::StrCat(kBase, "cut_list_suite=s\n")),
       StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// --- The TLC runs: started side by side, taken in order ----------------
+
+constexpr int kMostRuns = 4;  // the most ParallelRuns may give in these tests
+constexpr int kManyCpus = 16;
+constexpr int kTwoCpus = 2;
+constexpr int kThreeTraces = 3;
+constexpr int kFourTraces = 4;
+constexpr int kSixTraces = 6;
+constexpr int kQuotaPeriod = 100000;
+// A TLC run that ended by SIGKILL and by SIGABRT, as wait(2) has them.
+constexpr int kSigkillStatus = 9;
+constexpr int kSigabrtStatus = 6;
+constexpr int kSigabrtShellStatus = 134;
+constexpr int kSigkillShellStatus = 137;
+
+// A trace of two events named for its place in a run.
+TraceFile NamedTrace(int index) {
+  TraceFile file = Trace();
+  file.name = absl::StrCat("t", index, "@2");
+  return file;
+}
+
+std::vector<TraceFile> NamedTraces(int count) {
+  std::vector<TraceFile> files;
+  files.reserve(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i) files.push_back(NamedTrace(i));
+  return files;
+}
+
+// The place of a trace made by NamedTrace.
+int IndexOf(const TraceFile &file) { return file.name[1] - '0'; }
+
+ProgramRun Printed(std::string output) {
+  return ProgramRun{.wait_status = 0, .output = std::move(output)};
+}
+
+TEST(ParallelRunsTest, IsTheCpusTheProcessMayUseLessTheCgroupsQuota) {
+  EXPECT_EQ(ParallelRuns(kManyCpus, "", kMostRuns), kMostRuns);
+  EXPECT_EQ(ParallelRuns(kThreeTraces, "", kMostRuns), kThreeTraces);
+  EXPECT_EQ(ParallelRuns(kManyCpus, "max 100000\n", kMostRuns), kMostRuns);
+  EXPECT_EQ(ParallelRuns(kManyCpus, "200000 100000\n", kMostRuns), kTwoCpus);
+  // A quota of a part of a CPU is a whole one more.
+  EXPECT_EQ(ParallelRuns(kManyCpus, "150000 100000\n", kMostRuns), kTwoCpus);
+  EXPECT_EQ(ParallelRuns(kManyCpus, "50000 100000\n", kMostRuns), 1);
+  // A quota above the CPUs there are changes nothing.
+  EXPECT_EQ(ParallelRuns(kTwoCpus, "800000 100000\n", kMostRuns), kTwoCpus);
+  // Never none.
+  EXPECT_EQ(ParallelRuns(0, "", kMostRuns), 1);
+  EXPECT_EQ(ParallelRuns(kManyCpus, "0 100000\n", kMostRuns), 1);
+  // A file that is not a quota is none.
+  EXPECT_EQ(ParallelRuns(kManyCpus, "garbage", kMostRuns), kMostRuns);
+  EXPECT_EQ(ParallelRuns(kManyCpus, "100 0\n", kMostRuns), kMostRuns);
+  EXPECT_EQ(ParallelRuns(kManyCpus, "100000 x\n", kMostRuns), kMostRuns);
+  EXPECT_EQ(
+      ParallelRuns(kManyCpus, absl::StrCat("x ", kQuotaPeriod), kMostRuns),
+      kMostRuns);
+}
+
+TEST(RunTlcOnAllTest, ATraceWithoutEventsIsNotRun) {
+  std::vector<TraceFile> files = NamedTraces(kThreeTraces);
+  files[1].contents = R"({"ev":"begin"})"
+                      "\n";
+  std::atomic<int> calls = 0;
+  std::vector<TlcAnswer> answers =
+      RunTlcOnAll(files, kTwoCpus, [&calls](const TraceFile &file) {
+        calls.fetch_add(1);
+        return absl::StatusOr<ProgramRun>(Printed(file.name));
+      }).answers;
+  ASSERT_EQ(answers.size(), files.size());
+  EXPECT_EQ(calls.load(), kTwoCpus);
+  EXPECT_TRUE(answers[0].ran);
+  EXPECT_FALSE(answers[1].ran);
+  EXPECT_TRUE(answers[2].ran);
+  EXPECT_EQ(answers[2].output, "t2@2");
+  // The tally counts it and says nothing of it.
+  TraceTally tally = MakeTally("", "");
+  EXPECT_THAT(TallyTlcAnswers(files, answers, tally), Not(HasSubstr("t1@2")));
+}
+
+// The answers are in the files' order whatever order the runs end in: the
+// run of each file waits until the next file's has ended, so that they end
+// last first.
+TEST(RunTlcOnAllTest, TheAnswersAreInTheFilesOrderWhateverOrderTheRunsEndIn) {
+  std::vector<TraceFile> files = NamedTraces(kFourTraces);
+  std::vector<absl::Notification> ended(files.size());
+  std::vector<TlcAnswer> answers =
+      RunTlcOnAll(files, kFourTraces, [&ended](const TraceFile &file) {
+        size_t index = static_cast<size_t>(IndexOf(file));
+        if (index + 1 < ended.size()) ended[index + 1].WaitForNotification();
+        ended[index].Notify();
+        return absl::StatusOr<ProgramRun>(Printed(file.name));
+      }).answers;
+  ASSERT_EQ(answers.size(), files.size());
+  for (size_t i = 0; i < files.size(); ++i) {
+    EXPECT_EQ(answers[i].output, files[i].name) << i;
+  }
+}
+
+// The runs a test's fake takes at once: how many are inside, and the most
+// there have been. `wanted` runs entering are what AwaitEntered waits for.
+class Overlap {
+ public:
+  explicit Overlap(int wanted) : wanted_(wanted) {}
+
+  // Enters a run; returns how many have entered in all.
+  int Enter() {
+    int now = ++active_;
+    int seen = most_;
+    while (now > seen && !most_.compare_exchange_weak(seen, now)) {
+    }
+    int entered = ++entered_;
+    if (entered == wanted_) all_in_.Notify();
+    return entered;
+  }
+  // Waits until `wanted` runs have entered.
+  void AwaitEntered() { all_in_.WaitForNotification(); }
+  void Leave() { --active_; }
+  int Most() const { return most_; }
+
+ private:
+  const int wanted_;
+  std::atomic<int> active_ = 0;
+  std::atomic<int> entered_ = 0;
+  std::atomic<int> most_ = 0;
+  absl::Notification all_in_;
+};
+
+// How many workers the library starts is a number a test reads, not a thing
+// it can only see by scheduling: no more than the limit, none without a job.
+TEST(TlcWorkersTest, AreTheLimitUnlessThereAreFewerJobsAndNeverNone) {
+  EXPECT_EQ(TlcWorkers(kTwoCpus, kSixTraces), kTwoCpus);
+  EXPECT_EQ(TlcWorkers(kMostRuns, kThreeTraces), kThreeTraces);
+  EXPECT_EQ(TlcWorkers(kManyCpus, kTwoCpus), kTwoCpus);
+  EXPECT_EQ(TlcWorkers(1, kSixTraces), 1);
+  EXPECT_EQ(TlcWorkers(kMostRuns, 0), 1);
+  EXPECT_EQ(TlcWorkers(0, kSixTraces), 1);
+}
+
+TEST(RunTlcOnAllTest, StartsNoMoreWorkersThanTheLimitOrTheJobs) {
+  std::vector<TraceFile> files = NamedTraces(kSixTraces);
+  auto fake = [](const TraceFile &file) {
+    return absl::StatusOr<ProgramRun>(Printed(file.name));
+  };
+  EXPECT_EQ(RunTlcOnAll(files, kTwoCpus, fake).workers, kTwoCpus);
+  EXPECT_EQ(RunTlcOnAll(files, 1, fake).workers, 1);
+  EXPECT_EQ(RunTlcOnAll(files, kManyCpus, fake).workers, kSixTraces);
+  files.resize(kThreeTraces);
+  EXPECT_EQ(RunTlcOnAll(files, kMostRuns, fake).workers, kThreeTraces);
+}
+
+// With a limit of two over six jobs, two runs are in at once (each of the
+// first two waits until the other is in) and no more than two are seen.
+TEST(RunTlcOnAllTest, TwoRunAtOnceUnderALimitOfTwo) {
+  std::vector<TraceFile> files = NamedTraces(kSixTraces);
+  Overlap overlap(kTwoCpus);
+  RunTlcOnAll(files, kTwoCpus, [&overlap](const TraceFile &file) {
+    if (overlap.Enter() <= kTwoCpus) overlap.AwaitEntered();
+    overlap.Leave();
+    return absl::StatusOr<ProgramRun>(Printed(file.name));
+  });
+  EXPECT_EQ(overlap.Most(), kTwoCpus);
+}
+
+TEST(RunTlcOnAllTest, ALimitOfOneRunsOneAtATime) {
+  std::vector<TraceFile> files = NamedTraces(kFourTraces);
+  Overlap overlap(1);
+  RunTlcOnAll(files, 1, [&overlap](const TraceFile &file) {
+    overlap.Enter();
+    overlap.Leave();
+    return absl::StatusOr<ProgramRun>(Printed(file.name));
+  });
+  EXPECT_EQ(overlap.Most(), 1);
+}
+
+TEST(RunTlcOnAllTest, ARunThatCannotBeStartedLosesNoOtherTracesAnswer) {
+  std::vector<TraceFile> files = NamedTraces(kThreeTraces);
+  std::vector<TlcAnswer> answers =
+      RunTlcOnAll(files, kThreeTraces, [](const TraceFile &file) {
+        if (file.name == "t1@2") {
+          return absl::StatusOr<ProgramRun>(
+              absl::UnavailableError("no process left"));
+        }
+        return absl::StatusOr<ProgramRun>(Printed(TlcOutput(kValidDepth)));
+      }).answers;
+  ASSERT_EQ(answers.size(), files.size());
+  EXPECT_EQ(answers[0].status, 0);
+  EXPECT_EQ(answers[1].status, kTlcNotStarted);
+  EXPECT_THAT(answers[1].output, HasSubstr("no process left"));
+  EXPECT_EQ(answers[2].status, 0);
+  TraceTally tally = MakeTally("", "");
+  std::string said = TallyTlcAnswers(files, answers, tally);
+  EXPECT_THAT(said, HasSubstr("valid: t0@2"));
+  EXPECT_THAT(said, HasSubstr("valid: t2@2"));
+  EXPECT_THAT(said, HasSubstr("ERROR: TLC failed on t1@2 (exit status 127)"));
+  EXPECT_THAT(said, HasSubstr("no process left"));
+  std::string verdict;
+  EXPECT_FALSE(tally.Passed(0, &verdict));
+}
+
+// What each way a JVM can end says of its trace: an error of that trace, by
+// name, never a valid one, though it printed a valid trace's verdict.
+struct JvmEnd {
+  std::string what;
+  int wait_status;
+  std::string output;
+  int shell_status;
+};
+
+TEST(TallyTlcAnswersTest, ABadEndOfAJvmIsAnErrorOfItsTraceNeverAValidOne) {
+  std::vector<JvmEnd> ends = {
+      JvmEnd{.what = "dies by a signal",
+             .wait_status = kSigkillStatus,
+             .output = "",
+             .shell_status = kSigkillShellStatus},
+      JvmEnd{.what = "dies by a signal after a valid verdict",
+             .wait_status = kSigabrtStatus,
+             .output = TlcOutput(kValidDepth),
+             .shell_status = kSigabrtShellStatus},
+      JvmEnd{.what = "exits non-zero",
+             .wait_status = kExitedWith3,
+             .output = "Error: boom\n",
+             .shell_status = kExitedStatus},
+      JvmEnd{.what = "exits non-zero after a valid verdict",
+             .wait_status = kExitedWith3,
+             .output = TlcOutput(kValidDepth),
+             .shell_status = kExitedStatus},
+      JvmEnd{.what = "prints nothing and exits 0",
+             .wait_status = 0,
+             .output = "",
+             .shell_status = 0},
+      JvmEnd{.what = "prints only a start-up line and exits 0",
+             .wait_status = 0,
+             .output = "Loading TLC\n",
+             .shell_status = 0},
+  };
+  for (const JvmEnd &end : ends) {
+    std::vector<TraceFile> files = NamedTraces(kTwoCpus);
+    std::vector<TlcAnswer> answers =
+        RunTlcOnAll(files, kTwoCpus, [&end](const TraceFile &file) {
+          return absl::StatusOr<ProgramRun>(
+              file.name == "t0@2" ? ProgramRun{.wait_status = end.wait_status,
+                                               .output = end.output}
+                                  : Printed(TlcOutput(kValidDepth)));
+        }).answers;
+    TraceTally tally = MakeTally("", "");
+    std::string said = TallyTlcAnswers(files, answers, tally);
+    EXPECT_THAT(
+        said,
+        AllOf(HasSubstr(absl::StrCat("ERROR: TLC failed on t0@2 (exit status ",
+                                     end.shell_status, ")")),
+              Not(HasSubstr("valid: t0@2")), HasSubstr("valid: t1@2")))
+        << end.what;
+    std::string verdict;
+    EXPECT_FALSE(tally.Passed(0, &verdict)) << end.what;
+  }
+}
+
+TEST(TallyTlcAnswersTest, TheVerdictsComeInTheOrderOfTheFiles) {
+  std::vector<TraceFile> files = NamedTraces(kThreeTraces);
+  std::vector<TlcAnswer> answers =
+      RunTlcOnAll(files, kThreeTraces, [](const TraceFile &) {
+        return absl::StatusOr<ProgramRun>(Printed(TlcOutput(kValidDepth)));
+      }).answers;
+  TraceTally tally = MakeTally("", "");
+  std::string said = TallyTlcAnswers(files, answers, tally);
+  EXPECT_LT(said.find("valid: t0@2"), said.find("valid: t1@2"));
+  EXPECT_LT(said.find("valid: t1@2"), said.find("valid: t2@2"));
 }
 
 }  // namespace

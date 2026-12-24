@@ -10,7 +10,9 @@
 #include <vector>
 
 #include "absl/container/btree_map.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
+#include "dcfs/subprocess.h"
 #include "re2/re2.h"
 
 // Trace validation of a QEMU guest run (formal/README.md, "Trace
@@ -312,6 +314,55 @@ CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
 
 // The text every line of the tool's output starts with.
 inline constexpr std::string_view kTraceValidateName = "trace_validate: ";
+
+// The answer of one TLC run, as the tally takes it (TraceTally::Add).
+struct TlcAnswer {
+  // False: the trace has no events and TLC was not asked.
+  bool ran = false;
+  // The shell's exit status (a signal's death is 128 plus its number), or
+  // kTlcNotStarted.
+  int status = 0;
+  std::string output;
+};
+
+// The status of a run that could not be started, the shell's own for a
+// command it cannot run; the output then says why.
+inline constexpr int kTlcNotStarted = 127;
+
+// Starts TLC on one trace and waits for it. Called from several threads at
+// once.
+using TlcRunner =
+    absl::FunctionRef<absl::StatusOr<ProgramRun>(const TraceFile &)>;
+
+// How many TLC runs may overlap: `hardware_threads` (what the process may
+// use), less what the contents of the cgroup's cpu.max (empty if there is
+// none) allow, between 1 and `most`.
+int ParallelRuns(int hardware_threads, std::string_view cpu_max, int most);
+
+// How many workers (threads, the caller's among them) take `jobs` runs when
+// `limit` may overlap: no more than the limit, none that has no job, one at
+// least.
+int TlcWorkers(int limit, int jobs);
+
+// What RunTlcOnAll did: the answers, and the workers it started.
+struct TlcRuns {
+  std::vector<TlcAnswer> answers;
+  int workers = 0;
+};
+
+// `runner` on each of `files` that has events, at most `limit` at once, each
+// trace by a run of its own. The answer of file i is the i-th, whatever order
+// the runs end in. A run that cannot be started answers kTlcNotStarted with
+// the reason as its output, and costs no other trace its answer.
+TlcRuns RunTlcOnAll(const std::vector<TraceFile> &files, int limit,
+                    TlcRunner runner);
+
+// Takes the answers into `tally`, in the order of `files`; what to print.
+// A run that failed, died by a signal or printed nothing is an error of its
+// trace, never a valid one, whatever it printed before.
+std::string TallyTlcAnswers(const std::vector<TraceFile> &files,
+                            const std::vector<TlcAnswer> &answers,
+                            TraceTally &tally);
 
 }  // namespace dcfs
 

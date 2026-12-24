@@ -11,6 +11,7 @@
 #include <stdlib.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <compare>
 #include <cstddef>
@@ -21,10 +22,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -36,6 +39,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
+#include "dcfs/subprocess.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/trace_names.h"
 #include "re2/re2.h"
@@ -1435,6 +1439,72 @@ std::string ListedCategories(std::string_view listed, std::string_view suite) {
     }
   }
   return absl::StrJoin(categories, ",");
+}
+
+int ParallelRuns(int hardware_threads, std::string_view cpu_max, int most) {
+  int cpus = hardware_threads;
+  std::vector<std::string_view> fields =
+      absl::StrSplit(cpu_max, absl::ByAnyChar(" \n"), absl::SkipEmpty());
+  int64_t allowed = 0;
+  int64_t period = 0;
+  if (fields.size() == 2 && absl::SimpleAtoi(fields[0], &allowed) &&
+      absl::SimpleAtoi(fields[1], &period) && period > 0) {
+    cpus =
+        std::min<int>(cpus, static_cast<int>((allowed + period - 1) / period));
+  }
+  return std::clamp(cpus, 1, most);
+}
+
+int TlcWorkers(int limit, int jobs) {
+  return std::max(1, std::min(limit, jobs));
+}
+
+TlcRuns RunTlcOnAll(const std::vector<TraceFile> &files, int limit,
+                    TlcRunner runner) {
+  absl::FixedArray<TlcAnswer> answers(files.size());
+  std::atomic<size_t> next = 0;
+  auto worker = [&] {
+    for (size_t i = next++; i < files.size(); i = next++) {
+      if (NewlineCount(files[i].contents) < 2) continue;
+      TlcAnswer &answer = answers[i];
+      answer.ran = true;
+      absl::StatusOr<ProgramRun> run = runner(files[i]);
+      if (!run.ok()) {
+        answer.status = kTlcNotStarted;
+        answer.output = absl::StrCat(
+            "Error: could not run TLC: ", run.status().ToString(), "\n");
+        continue;
+      }
+      answer.status = ShellExitStatus(run->wait_status);
+      answer.output = std::move(run->output);
+    }
+  };
+  int jobs = 0;
+  for (const TraceFile &file : files) {
+    if (NewlineCount(file.contents) >= 2) ++jobs;
+  }
+  std::vector<std::thread> threads;
+  for (int i = 1; i < TlcWorkers(limit, jobs); ++i) {
+    threads.emplace_back(worker);
+  }
+  worker();
+  for (std::thread &thread : threads) thread.join();
+  TlcRuns runs = {.workers = 1 + static_cast<int>(threads.size())};
+  runs.answers.reserve(answers.size());
+  for (TlcAnswer &answer : answers) runs.answers.push_back(std::move(answer));
+  return runs;
+}
+
+std::string TallyTlcAnswers(const std::vector<TraceFile> &files,
+                            const std::vector<TlcAnswer> &answers,
+                            TraceTally &tally) {
+  std::string out;
+  for (size_t i = 0; i < files.size(); ++i) {
+    absl::StrAppend(&out,
+                    tally.Add(files[i], answers[i].ran ? answers[i].status : 0,
+                              answers[i].output));
+  }
+  return out;
 }
 
 }  // namespace dcfs
