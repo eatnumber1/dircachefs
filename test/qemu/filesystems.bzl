@@ -69,13 +69,13 @@ NOT_YET_MOVED = [
     "pjdfstest_rename2_native_test", "pjdfstest_rename2_test",
     "pjdfstest_rename_native_test", "pjdfstest_rename_test",
     "pjdfstest_rest2_native_test", "pjdfstest_rest2_test",
-    "pjdfstest_rest_native_test", "pjdfstest_rest_test", "removed_test",
+    "pjdfstest_rest_native_test", "pjdfstest_rest_test", 
     "setid_diff_test_chown", "setid_diff_test_copy_file_range",
     "setid_diff_test_fallocate", "setid_diff_test_otrunc",
     "setid_diff_test_punch", "setid_diff_test_setacl",
     "setid_diff_test_truncate", "setid_diff_test_write",
     "setid_diff_test_zero", "sibylfs_native_test", 
-    "sparse_copy_declined_test", "sparse_copy_test", 
+    
     "xfstests_10_test", "xfstests_11_test", "xfstests_12_test",
     "xfstests_13_test", "xfstests_14_test", "xfstests_15_test",
     "xfstests_16_test", "xfstests_17_test", "xfstests_18_test",
@@ -220,6 +220,12 @@ def with_mkfs_options(disk, options):
     if len(disk) > 3 and disk[3]:
         return (disk[0], disk[1], disk[2], disk[3] + " " + options)
     return (disk[0], disk[1], disk[2], options)
+
+def fs_disk(disk, journal):
+    """A disk of a family's target: ext4 without a journal unless journal."""
+    if journal or disk[1] != "ext4":
+        return disk
+    return with_mkfs_options(disk, NO_JOURNAL_MKFS)
 
 def check_fs_families():
     """Fails at load for a family the lists above do not name."""

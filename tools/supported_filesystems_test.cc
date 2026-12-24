@@ -181,11 +181,16 @@ std::optional<std::string> TargetProblem(const std::string &label,
                                          std::string_view ci,
                                          const dcfs::Suites &suites) {
   bool manual = absl::c_linear_search(rule.tags, "manual");
-  if (label == absl::StrCat("//test/qemu:", family, "_ext4")) {
-    bool no_journal = absl::c_any_of(rule.args, [](const std::string &arg) {
-      return absl::StrContains(arg, "^has_journal");
-    });
-    if (!manual && no_journal) return std::nullopt;
+  bool no_journal = absl::c_any_of(rule.args, [](const std::string &arg) {
+    return absl::StrContains(arg, "^has_journal");
+  });
+  // A target a landing runs is on ext4 without a journal: the family's
+  // <name>_ext4, or another of its own (a smoke test under TCG).
+  bool is_ext4_landing = label == absl::StrCat("//test/qemu:", family, "_ext4");
+  if (!manual && no_journal && absl::StrContains(label, "_ext4")) {
+    return std::nullopt;
+  }
+  if (is_ext4_landing) {
     return absl::StrCat(
         label, " is the landing's ext4 of a moved family and ",
         manual ? "is manual" : "has a journal",
@@ -273,6 +278,17 @@ TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {
       DailySuite({"//test/qemu:a_test_ext4_journal", "//test/qemu:a_test_xfs",
                   "//test/qemu:a_test_btrfs"});
   EXPECT_THAT(MovedProblems(rules, kCi, daily, {"a_test"}, fss), IsEmpty());
+  // Another target of its own that a landing runs, on ext4 without a journal
+  // (a smoke test under TCG), is no problem; the same with a journal is.
+  absl::btree_map<std::string, GuestRule> with_tcg = rules;
+  with_tcg["//test/qemu:a_test_ext4_tcg"] =
+      Target({}, {"'vdb:ext4:64M:-O ^has_journal'"});
+  EXPECT_THAT(MovedProblems(with_tcg, kCi, daily, {"a_test"}, fss), IsEmpty());
+  with_tcg["//test/qemu:a_test_ext4_tcg"] = Target({}, {"'vdb:ext4:64M'"});
+  EXPECT_THAT(MovedProblems(with_tcg, kCi, daily, {"a_test"}, fss),
+              ElementsAre(HasSubstr("a_test_ext4_tcg is a target of a moved "
+                                    "family that no landing runs and is not "
+                                    "manual")));
   // b_test has not moved: nothing is asked of it.
   EXPECT_THAT(MovedProblems(rules, kCi, daily, {}, fss), IsEmpty());
   // A target no suite holds, one whose kernel tag no job selects, one that is

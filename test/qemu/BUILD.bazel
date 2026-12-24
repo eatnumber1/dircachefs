@@ -25,7 +25,13 @@ load("//third_party/debian:trixie.bzl", "TEST_HOST_PROGRAMS")
 load(":kernel_facts.bzl", "SERIES", "kernel_facts_test")
 load(":guest_helpers.bzl", "GUEST_HELPERS_OF_SCRIPT", "RARE_GUEST_HELPERS")
 load(":refusals.bzl", "guest_helpers_refusal")
-load(":filesystems.bzl", "SUPPORTED_FILESYSTEMS", "check_fs_families")
+load(
+    ":filesystems.bzl",
+    "SUPPORTED_FILESYSTEMS",
+    "check_fs_families",
+    "fs_disk",
+    "fs_variants",
+)
 load(":stripped.bzl", "stripped")
 load(
     ":manual_tests.bzl",
@@ -3572,11 +3578,12 @@ cc_library(
 # which cp(1) and xfstests' generic/251 rely on to copy a tree without
 # filling the disk.
 [qemu_cc_test(
-    name = "sparse_copy_test_" + fstype,
+    name = "sparse_copy_test_" + suffix,
     size = "small",
     srcs = ["guest/sparse_copy_test.cc"],
     dcfs = True,
-    disks = [("vdb", fstype, "320M")],
+    tags = fs_tags,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
     deps = [
         "@absl//absl/algorithm:container",
         ":backing_probes",
@@ -3592,18 +3599,22 @@ cc_library(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-) for fstype in SUPPORTED_FILESYSTEMS]
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "sparse_copy_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # The same without passthrough (guest/sparse_copy_declined_test.cc): a store
 # through a shared mapping of a file open for writing is a data range to the
 # walk, as the kernel answers without an lseek operation, since the backing
 # shows a hole until writeback. The backing is an overlayfs over an overlayfs.
 [qemu_cc_test(
-    name = "sparse_copy_declined_test_" + fstype,
+    name = "sparse_copy_declined_test_" + suffix,
     size = "small",
     srcs = ["guest/sparse_copy_declined_test.cc"],
     dcfs = True,
-    disks = [("vdb", fstype, "320M")],
+    tags = fs_tags,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
     modules = ["overlay"],
     deps = [
         ":backing_probes",
@@ -3621,7 +3632,10 @@ cc_library(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-) for fstype in SUPPORTED_FILESYSTEMS]
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "sparse_copy_declined_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 test_suite(
     name = "trim_label_test",
@@ -10244,16 +10258,20 @@ cc_library(
 )
 
 [qemu_cc_test(
-    name = "removed_test_" + fstype,
+    name = "removed_test_" + suffix,
     size = "small" if fstype == "ext4" else "medium",
     srcs = [],
     dcfs = True,
-    disks = [("vdb", fstype, "320M")],
+    tags = fs_tags,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
     deps = [
         ":removed_test_lib",
         "@googletest//:gtest_main",
     ],
-) for fstype in SUPPORTED_FILESYSTEMS]
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "removed_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # Step 26.44: the same binary's tests under forced TCG, with the TCG checks
 # linked in: the end-to-end smoke that a mounted dcfs works on a host without
@@ -10263,7 +10281,7 @@ qemu_cc_test(
     size = "medium",
     srcs = [],
     dcfs = True,
-    disks = [("vdb", "ext4", "320M")],
+    disks = [fs_disk(("vdb", "ext4", "320M"), False)],
     env = {"DCFS_FORCE_TCG": "1"},
     deps = [
         ":removed_test_lib",

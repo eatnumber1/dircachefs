@@ -981,6 +981,7 @@
 //test/qemu:sparse_copy_declined_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:sparse_copy_declined_test_btrfs | module_overlay | the modules bundle has overlay
 //test/qemu:sparse_copy_declined_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:sparse_copy_declined_test_ext4_journal | module_overlay | the modules bundle has overlay
 //test/qemu:sparse_copy_declined_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:sparse_copy_declined_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:sparse_copy_test_btrfs | module_btrfs | the modules bundle has btrfs

@@ -270,17 +270,13 @@
 //test/qemu:trim_label_test_ext4_bin
 //test/qemu:trim_label_test_xfs_bin
 //test/qemu:time_travel_iowait_test_bin
-//test/qemu:sparse_copy_test_btrfs_bin
 //test/qemu:sparse_copy_test_ext4_bin
-//test/qemu:sparse_copy_test_xfs_bin
 //test/qemu:sysrq_dump
-//test/qemu:sparse_copy_declined_test_btrfs_bin
 # F1540: the guest disk-clock helpers write, read and fsync /dev/vda (BackingPwrite, BackingPread, BackingFsync)
 //test/qemu:time_travel_disk
 # F1540 b2: the power-cut guest test writes, reads and fsyncs /dev/vda (BackingPwrite, BackingPread, BackingFsync)
 //test/qemu:time_travel_cut_test_bin
 //test/qemu:sparse_copy_declined_test_ext4_bin
-//test/qemu:sparse_copy_declined_test_xfs_bin
 //test/qemu:unbound_subvolume_idle_test_bin
 //dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin
 //test/qemu:xfs_features_test_bin
