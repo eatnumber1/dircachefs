@@ -376,6 +376,30 @@
 //test/qemu:fault_shutdown_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:fault_shutdown_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:fds_never_paths_test | proc_children | guest/fds_never_paths_test.cc reads /proc/PID/task/TID/children to find the daemon's pid
+//test/qemu:file_data_error_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:file_data_error_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:file_data_error_test_btrfs | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:file_data_error_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:file_data_error_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:file_data_error_test_btrfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:file_data_error_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:file_data_error_test_btrfs_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:file_data_error_test_btrfs_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:file_data_error_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:file_data_error_test_ext4 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:file_data_error_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:file_data_error_test_ext4_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:file_data_error_test_ext4_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:file_data_error_test_ext4_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:file_data_error_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:file_data_error_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:file_data_error_test_xfs | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:file_data_error_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:file_data_error_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:file_data_error_test_xfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:file_data_error_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:file_data_error_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:file_data_error_test_xfs_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:flight_channel_kill_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:flight_channel_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:flight_pages_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has

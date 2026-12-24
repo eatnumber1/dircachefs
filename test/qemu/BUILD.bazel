@@ -4144,6 +4144,57 @@ qemu_cc_test(
     ],
 )
 
+# A file whose data cannot be written: what a syncfs, the file's own fsync and a
+# descriptor opened after the failure say, and the size after a remount
+# (guest/file_data_error_test.cc), on each filesystem.
+[qemu_cc_test(
+    name = "file_data_error_test_" + fstype,
+    size = "small",
+    srcs = ["guest/file_data_error_test.cc"],
+    disks = [
+        ("vdb", fstype, "320M"),
+        ("vdc", fstype, "320M"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
+# What statmount(2) shows of a lazytime mount (guest/statmount_lazytime_test.cc).
+qemu_cc_test(
+    name = "statmount_lazytime_test",
+    size = "small",
+    srcs = ["guest/statmount_lazytime_test.cc"],
+    disks = [
+        ("vdb", "ext4", "64M"),
+        ("vdc", "ext4", "64M"),
+    ],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The symbolic link, FIFO, socket and device node of the fsync kernel-facts
 # tests.
 cc_library(

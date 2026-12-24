@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <linux/aio_abi.h>
 #include <linux/mman.h>
+#include <linux/mount.h>
 #include <sys/epoll.h>
 #include <sys/klog.h>
 #include <sys/mman.h>
@@ -95,6 +96,19 @@ absl::Status SyncFileRange(const FileDescriptor &fd, int64_t offset,
     return ErrnoToStatus(errno, "sync_file_range");
   }
   return absl::OkStatus();
+}
+
+absl::StatusOr<uint32_t> StatmountSuperblockFlags(uint64_t mnt_id) {
+  struct mnt_id_req request = {.size = MNT_ID_REQ_SIZE_VER0, .mnt_id = mnt_id};
+  request.param = STATMOUNT_SB_BASIC;
+  struct statmount result = {};
+  if (::syscall(SYS_statmount, &request, &result, sizeof(result), 0) == -1) {
+    return ErrnoToStatus(errno, "statmount");
+  }
+  if ((result.mask & STATMOUNT_SB_BASIC) == 0) {
+    return absl::InternalError("statmount gave no STATMOUNT_SB_BASIC");
+  }
+  return result.sb_flags;
 }
 
 absl::Status MadviseDontFork(void *address, size_t length) {

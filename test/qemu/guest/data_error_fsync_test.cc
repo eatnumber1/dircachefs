@@ -41,7 +41,8 @@ constexpr unsigned kWriteAndWait = SYNC_FILE_RANGE_WAIT_BEFORE |
 
 class DataErrorFactsTest : public FailingDiskTest {};
 
-TEST_F(DataErrorFactsTest, FOUND) {
+TEST_F(DataErrorFactsTest,
+       AFailedWriteThatSyncFileRangeReportedIsNotReportedAgain) {
   ASSERT_OK_AND_ASSIGN(std::string fs, VariantFilesystem());
   ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
   std::vector<std::string> steps;

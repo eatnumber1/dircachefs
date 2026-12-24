@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -40,6 +41,13 @@ using ::testing::ElementsAre;
 
 class SpecialObjectFactsTest : public FailingDiskTest {};
 
+constexpr mode_t kModeBits = 07777;
+// chosen: a mode and an owner that no default gives, so that a file made with
+// nothing of its create-time metadata would show.
+constexpr mode_t kFileMode = 0640;
+constexpr mode_t kDirectoryMode = 0750;
+constexpr mode_t kOpenDirectory = 0777;
+
 // What the object is, as the disk shows it after the cut: the type, the
 // target of a symbolic link, the numbers of a device node.
 std::string Described(const std::string &path) {
@@ -59,6 +67,11 @@ std::string Described(const std::string &path) {
     case S_IFCHR:
       return absl::StrFormat("char device %u:%u", major(st->st_rdev),
                              minor(st->st_rdev));
+    case S_IFREG:
+    case S_IFDIR:
+      return absl::StrFormat("%s mode %o owner %u:%u",
+                             S_ISDIR(st->st_mode) ? "directory" : "file",
+                             st->st_mode & kModeBits, st->st_uid, st->st_gid);
     default:
       return absl::StrFormat("mode %o", st->st_mode);
   }
@@ -106,6 +119,68 @@ TEST_F(SpecialObjectFactsTest,
               ElementsAre("symlink: symlink to the-target", "fifo: fifo",
                           "socket: socket", "device node: char device 1:3",
                           "after: ENOENT"));
+}
+
+// A new regular file and a new directory, made with a mode and an owner, are
+// there with them after a cut that follows their parent's fsync alone; the
+// file made after the fsync is not.
+TEST_F(SpecialObjectFactsTest, ANewFileAndDirectoryKeepTheirMetadataOverACut) {
+  ASSERT_OK_AND_ASSIGN(std::string fs, VariantFilesystem());
+  std::string dir = absl::StrCat(mount_point_, "/metadata_dir");
+  ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
+  {
+    ASSERT_THAT(Mkdir(dir), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor root,
+        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+    ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor held,
+        BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+    std::string file = absl::StrCat(dir, "/file");
+    std::string sub = absl::StrCat(dir, "/sub");
+    std::string late = absl::StrCat(dir, "/late");
+    // Made by a user, so that the owner is part of the creation.
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), dir, kOpenDirectory, 0), IsOk());
+    Identity alice = {.uid = kAliceUid, .gid = kAliceGid, .groups = {}};
+    ASSERT_THAT(InChild(
+                    [&]() -> absl::StatusOr<std::string> {
+                      RETURN_IF_ERROR(BackingOpenat(DirFd::Cwd(), file,
+                                                    O_WRONLY | O_CREAT | O_EXCL,
+                                                    kFileMode)
+                                          .status());
+                      RETURN_IF_ERROR(
+                          BackingMkdirat(DirFd::Cwd(), sub, kDirectoryMode));
+                      return std::string();
+                    },
+                    alice),
+                IsOk());
+    // And one whose owner is changed after its creation.
+    ASSERT_THAT(BackingOpenat(DirFd::Cwd(), late, O_WRONLY | O_CREAT | O_EXCL,
+                              kFileMode),
+                IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), late, kAliceUid, kAliceGid, 0),
+                IsOk());
+    ASSERT_EQ(Result(BackingFsync(held)), "ok");
+    ASSERT_THAT(WriteFile(absl::StrCat(dir, "/after")), IsOk());
+    ASSERT_THAT(DropWrites(), IsOk());
+  }
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(Works(), IsOk());
+  ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
+  std::vector<std::string> found;
+  for (std::string_view name : {"file", "sub", "late", "after"}) {
+    found.push_back(
+        absl::StrCat(name, ": ", Described(absl::StrCat(dir, "/", name))));
+  }
+  ASSERT_THAT(Unmount(), IsOk());
+  // The owner and the mode at the creation are there, and so is the owner a
+  // later chown gave (on xfs the chown joins the checkpoint the directory's
+  // fsync forces: not something to rest on).
+  EXPECT_THAT(found, ElementsAre("file: file mode 640 owner 1000:1000",
+                                 "sub: directory mode 750 owner 1000:1000",
+                                 "late: file mode 640 owner 1000:1000",
+                                 "after: ENOENT"));
 }
 
 }  // namespace

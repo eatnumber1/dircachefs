@@ -58,6 +58,13 @@ absl::Status Cachestat(const FileDescriptor &fd,
 absl::Status SyncFileRange(const FileDescriptor &fd, int64_t offset,
                            int64_t nbytes, unsigned int flags);
 
+// statmount(2) of the mount whose unique id is `mnt_id` (statx's
+// STATX_MNT_ID_UNIQUE), asking for STATMOUNT_SB_BASIC: the superblock flags it
+// shows, `sb_flags` (SB_RDONLY, SB_SYNCHRONOUS, SB_DIRSYNC, SB_LAZYTIME, as
+// MS_* values; fs/namespace.c:statmount_sb_basic, Linux v6.18). An error if the
+// kernel did not fill them.
+absl::StatusOr<uint32_t> StatmountSuperblockFlags(uint64_t mnt_id);
+
 // madvise(2) of MADV_DONTFORK: a child forked from now on has nothing mapped
 // at the `length` bytes from `address` (page aligned).
 absl::Status MadviseDontFork(void *address, size_t length);

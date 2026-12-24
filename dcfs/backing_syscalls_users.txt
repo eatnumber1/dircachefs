@@ -207,6 +207,10 @@
 # the fsync scheme's kernel facts (docs/plan/notes/fsync-without-spinups-2026-12-23.md): they fsync, syncfs and mount a disk of their own with the Backing* calls, as the kernel_facts_* tests above do
 //test/qemu:fsync_facts
 //test/qemu:data_error_fsync_test_bin
+//test/qemu:file_data_error_test_btrfs_bin
+//test/qemu:file_data_error_test_ext4_bin
+//test/qemu:file_data_error_test_xfs_bin
+//test/qemu:statmount_lazytime_test_bin
 //test/qemu:special_objects
 //test/qemu:special_objects_fsync_test_bin
 //test/qemu:kernel_facts_btrfs_fsync_test_bin
