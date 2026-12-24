@@ -104,6 +104,11 @@ end-to-end test takes is covered, as in CI. What the first round covers CI
 covers: of 24,696 lines and branches on 2026-12-23 there was no exception, and 5
 of the last 20 landings that changed `dcfs/` had a line for the second round.
 
+The gate can count more than CI does: its tests run as root on the executors,
+and CI's host tests don't, so a path that only root takes in a host test passes
+here and is red there (`tools/stage.cc`, 2026-12-24). A guest runs as root in
+both.
+
 For each `.cc` and `.h` file of `tools/` the range changes (not
 `tools/agents/`), and each `.cc` and `.h` file of `bench/`, it takes the tests
 CI's coverage job would run for it: the tests that depend on it, small and
@@ -248,6 +253,8 @@ add its row here.
 | `bench/dcfs_bench.cc` | `if (!read.ok()) {` | ForEachEntry failed: the two errors above |
 | `bench/dcfs_bench.cc` | `state.SkipWithError(absl::StrCat("getdents64: ", read));` | ForEachEntry failed: the two errors above |
 | `tools/stage.cc` | `RETURN_IF_ERROR(ForEachDirentName(` | no kernel writes a record that does not fit; the walk's errors are tested in dirents_test |
+| `tools/stage.cc` | `if (helper == 0) {` | the false arm is the parent's: in the guest the line is counted once before the fork(2) and the true arm once by the child, in one mapped profile (%c), so llvm's false count, line minus true, is 0; the parent's lines after it are covered |
+| `tools/stage.cc` | `if (child == 0) {` | the false arm is the parent's: in the guest the line is counted once before the fork(2) and the true arm once by the child, in one mapped profile (%c), so llvm's false count, line minus true, is 0; the parent's lines after it are covered |
 | `tools/trim_disk_cache.cc` | `RETURN_IF_ERROR(ForEachDirentName(` | no kernel writes a record that does not fit; the walk's errors are tested in dirents_test |
 | `dcfs/migrate.cc` | `if (!reset.ok()) value = std::move(reset);` | sqlite3_reset(3) repeats the error of the statement's last step, and the step before it gave the row; the RETURN_IF_ERROR it replaces had the same untaken branch |
 | `dcfs/backing.cc` | `if (absl::IsNotFound(status)) status = absl::OkStatus();` | ForgetStale: its callers read the row in the same request, and dcfs serves one request at a time, so the row is there to forget; the return it replaces had the same untaken branch |
