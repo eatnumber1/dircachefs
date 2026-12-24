@@ -38,7 +38,7 @@ the mount covers the path, the path leads back into dcfs.
    its own `/proc`
    files and its lock file with `*at` calls on them (russ, 2026-12-11:
    "FDs only.").
-2. Backing filesystems are reached through one **mount fd** per device id
+2. The backing filesystem is reached through one **mount fd**
    (`MountFds`). It must be a real directory descriptor (`O_RDONLY |
    O_DIRECTORY`), not `O_PATH`: `open_by_handle_at` resolves its mount fd
    argument through the kernel's non-raw fd lookup (`fs/fhandle.c`,
@@ -59,8 +59,9 @@ the mount covers the path, the path leads back into dcfs.
    For symlinks and special files it uses the path-based `*xattr`,
    `fchmodat` and `utimensat` calls on the same magic link. These are
    derived from a descriptor, not from a stored path.
-6. Handles are stored serialized with their device id and are the only
-   durable reference to a backing object.
+6. Handles are stored in their objects' rows and are the only durable
+   reference to a backing object. Which filesystem they are of the database
+   says once (`cache_state.source_identity`).
 7. No exemption. Until row F440, libfuse's mtab handling after its
    mount(2) was the one (russ, 2026-12-11: "Let's not use IGNORE_MTAB,
    and instead permit that as the one path exemption"): it lstat'ed

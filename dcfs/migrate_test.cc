@@ -33,6 +33,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::HasSubstr;
@@ -48,7 +49,6 @@ DeviceId TestDeviceId(uint8_t fill) {
 
 RootIdentity TestRoot() {
   return RootIdentity{.device_id = TestDeviceId(0xAB),
-                      .fstype = 0xEF53,
                       .backing_ino = 2,
                       .backing_gen = 0,
                       .btime = std::nullopt};
@@ -82,7 +82,7 @@ TEST_F(MigrateTest, FreshDatabaseMigratesAndSeedsRoot) {
 
   EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
 
-  ASSERT_OK_AND_ASSIGN(DeviceId source, GetSourceDeviceId(db_));
+  ASSERT_OK_AND_ASSIGN(DeviceId source, GetSourceIdentity(db_));
   EXPECT_EQ(source, root.device_id);
 
   ASSERT_OK_AND_ASSIGN(
@@ -97,8 +97,6 @@ TEST_F(MigrateTest, FreshDatabaseMigratesAndSeedsRoot) {
   ASSERT_THAT(stmt->Step(), IsOkAndHolds(false));
 
   EXPECT_THAT(CountRows(db_, "directories WHERE inode = 1"), IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_, "filesystems WHERE parent_inode IS NULL"),
-              IsOkAndHolds(1));
 }
 
 // The salts of the WAL header in `db`'s WAL file as it is now: bytes 16 to
@@ -167,16 +165,14 @@ TEST_F(MigrateTest, MigratingAgainIsANoOp) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(DeviceId device_before, GetSourceDeviceId(db_));
+  ASSERT_OK_AND_ASSIGN(DeviceId device_before, GetSourceIdentity(db_));
   ASSERT_OK_AND_ASSIGN(int64_t inodes_before, CountRows(db_, "inodes"));
-  ASSERT_OK_AND_ASSIGN(int64_t fs_before, CountRows(db_, "filesystems"));
   ASSERT_OK_AND_ASSIGN(int64_t dirs_before, CountRows(db_, "directories"));
 
   ASSERT_THAT(Migrate(db_, root), IsOk());
 
-  EXPECT_THAT(GetSourceDeviceId(db_), IsOkAndHolds(device_before));
+  EXPECT_THAT(GetSourceIdentity(db_), IsOkAndHolds(device_before));
   EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(inodes_before));
-  EXPECT_THAT(CountRows(db_, "filesystems"), IsOkAndHolds(fs_before));
   EXPECT_THAT(CountRows(db_, "directories"), IsOkAndHolds(dirs_before));
 }
 
@@ -276,18 +272,18 @@ TEST_F(MigrateTest, FreshDatabaseHasTypedCacheState) {
 
   // Exactly one row, by construction.
   EXPECT_FALSE(db_.Exec("INSERT INTO cache_state (id, schema_version, "
-                        "source_device_id, clean_shutdown) "
+                        "source_identity, clean_shutdown) "
                         "VALUES (2, 2, x'00', 1)")
                    .ok());
-  // And typed: STRICT rejects a TEXT device id.
+  // And typed: STRICT rejects a TEXT identity.
   EXPECT_FALSE(
-      db_.Exec("UPDATE cache_state SET source_device_id = 'text'").ok());
+      db_.Exec("UPDATE cache_state SET source_identity = 'text'").ok());
 }
 
 TEST_F(MigrateTest, MissingCacheStateRowIsCorrupt) {
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   ASSERT_THAT(db_.Exec("DELETE FROM cache_state"), IsOk());
-  EXPECT_THAT(GetSourceDeviceId(db_),
+  EXPECT_THAT(GetSourceIdentity(db_),
               StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(SetCleanShutdown(db_, true), testing::Not(IsOk()));
 }
@@ -333,14 +329,10 @@ TEST_F(MigrateTest, AV1CacheStartsFresh) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
   ASSERT_THAT(DowngradeToV1(db_, root.device_id), IsOk());
-  std::string device_bytes = root.device_id.Serialize();
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * insert,
-      db_.Prepared("INSERT INTO inodes "
-                   "(id, device_id, backing_ino, backing_gen, fuse_gen) "
-                   "VALUES (7, ?, 70, 0, 12345)"));
-  ASSERT_THAT(insert->Bind(1, BlobOf(device_bytes)), IsOk());
-  ASSERT_THAT(insert->ExecuteOnce(), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO inodes "
+                       "(id, backing_ino, backing_gen, fuse_gen) "
+                       "VALUES (7, 70, 0, 12345)"),
+              IsOk());
 
   ASSERT_THAT(Migrate(db_, root), IsOk());
 
@@ -350,7 +342,7 @@ TEST_F(MigrateTest, AV1CacheStartsFresh) {
   EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1));
   EXPECT_THAT(CountRows(db_, "inodes WHERE id = 1 AND fuse_gen = 0"),
               IsOkAndHolds(1));
-  EXPECT_THAT(GetSourceDeviceId(db_), IsOkAndHolds(root.device_id));
+  EXPECT_THAT(GetSourceIdentity(db_), IsOkAndHolds(root.device_id));
   // v1 kept no clean-shutdown flag or dirty set: a sync is owed.
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
   ASSERT_THAT(Migrate(db_, root), IsOk());
@@ -365,6 +357,19 @@ TEST_F(MigrateTest, ARootThatCannotBeQueriedIsAnError) {
   EXPECT_THAT(Migrate(db_, TestRoot()),
               StatusIs(absl::StatusCode::kInternal,
                        HasSubstr("no such column: i.fuse_gen")));
+}
+
+// The one record of which filesystem the rows are of is no identity: nothing
+// says that they are this source's, so the start is refused, and told what
+// cures it, before anything changes.
+TEST_F(MigrateTest, AMalformedSourceIdentityIsADamagedDatabase) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  ASSERT_THAT(db_.Exec("UPDATE cache_state SET source_identity = x'00'"),
+              IsOk());
+  EXPECT_THAT(Migrate(db_, TestRoot()),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       AllOf(HasSubstr("DeviceId::Parse"),
+                             HasSubstr("delete the database"))));
 }
 
 // Every fresh database owes the backing a sync before it caches anything:
@@ -427,14 +432,10 @@ TEST_F(MigrateTest, AnOlderCacheWithASubvolumeRowStartsFresh) {
 // for the source the new start names: its root is the only row.
 TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
-  std::string device_bytes = TestRoot().device_id.Serialize();
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * insert,
-      db_.Prepared("INSERT INTO inodes "
-                   "(id, device_id, backing_ino, backing_gen, fuse_gen) "
-                   "VALUES (7, ?, 70, 0, 12345)"));
-  ASSERT_THAT(insert->Bind(1, BlobOf(device_bytes)), IsOk());
-  ASSERT_THAT(insert->ExecuteOnce(), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO inodes "
+                       "(id, backing_ino, backing_gen, fuse_gen) "
+                       "VALUES (7, 70, 0, 12345)"),
+              IsOk());
   ASSERT_THAT(
       db_.ExecScript("INSERT INTO dentries VALUES (1, x'64', 'present', 7); "
                      "INSERT INTO directories (inode) VALUES (7); "
@@ -449,10 +450,8 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
   // chosen: another filesystem than TestRoot's: a btrfs whose root is the
   // top-level subvolume's root directory (BTRFS_FIRST_FREE_OBJECTID).
   constexpr uint8_t kOtherFill = 0xCD;
-  constexpr int64_t kBtrfsMagic = 0x9123683E;
   constexpr uint64_t kBtrfsRootIno = 256;
   RootIdentity other = {.device_id = TestDeviceId(kOtherFill),
-                        .fstype = kBtrfsMagic,
                         .backing_ino = kBtrfsRootIno,
                         .backing_gen = 0,
                         .btime = std::nullopt};
@@ -460,7 +459,7 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
   ASSERT_THAT(Migrate(db_, other), IsOk());
 
   EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
-  EXPECT_THAT(GetSourceDeviceId(db_), IsOkAndHolds(other.device_id));
+  EXPECT_THAT(GetSourceIdentity(db_), IsOkAndHolds(other.device_id));
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
   // A fresh database: the start syncs the backing once.
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
@@ -473,7 +472,6 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
   EXPECT_THAT(CountRows(db_, "directories"), IsOkAndHolds(1));
   EXPECT_THAT(CountRows(db_, "xattrs"), IsOkAndHolds(0));
   EXPECT_THAT(CountRows(db_, "dirty"), IsOkAndHolds(0));
-  EXPECT_THAT(CountRows(db_, "filesystems"), IsOkAndHolds(1));
 }
 
 TEST_F(MigrateTest, OlderThanV1FailsPrecondition) {
@@ -510,135 +508,59 @@ TEST_F(MigrateTest, AV1VersionThatIsNotANumberIsCorrupt) {
 TEST_F(MigrateTest, DuplicateBackingIdentityViolatesUniqueConstraint) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
-  std::string device_bytes = root.device_id.Serialize();
 
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * stmt,
-      db_.Prepared(
-          "INSERT INTO inodes "
-          "(id, device_id, backing_ino, backing_gen, fuse_gen, attrs_valid) "
-          "VALUES (2, ?, ?, ?, 1, 0)"));
-  ASSERT_THAT(stmt->Bind(1, BlobOf(device_bytes)), IsOk());
-  ASSERT_THAT(stmt->Bind(2, root.backing_ino), IsOk());
-  ASSERT_THAT(stmt->Bind(3, root.backing_gen), IsOk());
+      db_.Prepared("INSERT INTO inodes "
+                   "(id, backing_ino, backing_gen, fuse_gen, attrs_valid) "
+                   "VALUES (2, ?, ?, 1, 0)"));
+  ASSERT_THAT(stmt->Bind(1, root.backing_ino), IsOk());
+  ASSERT_THAT(stmt->Bind(2, root.backing_gen), IsOk());
 
   absl::StatusOr<bool> result = stmt->Step();
   ASSERT_FALSE(result.ok());
   EXPECT_EQ(result.status().code(), absl::StatusCode::kAlreadyExists);
 }
 
-// Audit F8: deleting an inode row leaves the dentries that pointed at it
-// unknown, never a negative ("absent") entry.
-TEST_F(MigrateTest, DeletingInodeLeavesDentryUnknown) {
-  RootIdentity root = TestRoot();
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  std::string device_bytes = root.device_id.Serialize();
-
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * inode_stmt,
-      db_.Prepared(
-          "INSERT INTO inodes "
-          "(id, device_id, backing_ino, backing_gen, fuse_gen, attrs_valid) "
-          "VALUES (2, ?, 99, 0, 1, 0)"));
-  ASSERT_THAT(inode_stmt->Bind(1, BlobOf(device_bytes)), IsOk());
-  ASSERT_THAT(inode_stmt->ExecuteOnce(), IsOk());
-
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * dentry_stmt,
-      db_.Prepared("INSERT INTO dentries (parent, name, state, inode) "
-                   "VALUES (1, ?, 'present', 2)"));
-  ASSERT_THAT(dentry_stmt->Bind(1, BlobOf("child")), IsOk());
-  ASSERT_THAT(dentry_stmt->ExecuteOnce(), IsOk());
+// What hangs from an inode's row goes with it, by foreign keys alone: its
+// listing's state, names, xattrs, symlink target, stubs and hold. A name that
+// led to it stays, unknown, never a negative ("absent") entry (audit F8), and
+// so does its dirty row, which only a sync point may take (schema.sql's
+// `dirty`). The root's rows are untouched. (Of one kind each, for one row,
+// whether or not an object can have them all.)
+TEST_F(MigrateTest, DeletingAnInodeTakesWhatHangsFromItAndLeavesItsName) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  ASSERT_THAT(
+      db_.ExecScript(
+          "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen) "
+          "VALUES (2, 99, 0, 1); "
+          "INSERT INTO dentries VALUES (1, x'63', 'present', 2), "
+          "(2, x'6e', 'absent', NULL), (2, x'73', 'refused', NULL); "
+          "INSERT INTO directories (inode) VALUES (2); "
+          "INSERT INTO xattrs (inode, name, state, value) "
+          "VALUES (2, x'6b', 'present', x'76'); "
+          "INSERT INTO symlinks VALUES (2, x'74'); "
+          "INSERT INTO subvolumes VALUES (2, x'73', -5, 7, 16877, 2, 0, 0, 0, "
+          "0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0); "
+          "INSERT INTO held_inodes (inode, copied) VALUES (2, 0); "
+          "INSERT INTO dirty (inode, seq) VALUES (2, 1);"),
+      IsOk());
 
   ASSERT_THAT(db_.Exec("DELETE FROM inodes WHERE id = 2"), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * check,
-      db_.Prepared(
-          "SELECT inode, state FROM dentries WHERE parent = 1 AND name = ?"));
-  ASSERT_THAT(check->Bind(1, BlobOf("child")), IsOk());
-  ASSERT_THAT(check->Step(), IsOkAndHolds(true));
-  EXPECT_TRUE(check->ColumnIsNull(0));
-  EXPECT_EQ(check->Column<std::string>(1), "unknown");
-  ASSERT_THAT(check->Step(), IsOkAndHolds(false));
-}
-
-TEST_F(MigrateTest, DeletingFilesystemCascadesButRootSurvives) {
-  RootIdentity root = TestRoot();
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-
-  std::string child_bytes = TestDeviceId(0xCD).Serialize();
-
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * fs_stmt,
-      db_.Prepared("INSERT INTO filesystems "
-                   "(device_id, fstype, parent_inode, boundary_name) "
-                   "VALUES (?, ?, 1, ?)"));
-  ASSERT_THAT(fs_stmt->Bind(1, BlobOf(child_bytes)), IsOk());
-  ASSERT_THAT(fs_stmt->Bind(2, int64_t{0xEF53}), IsOk());
-  ASSERT_THAT(fs_stmt->Bind(3, BlobOf("mnt")), IsOk());
-  ASSERT_THAT(fs_stmt->ExecuteOnce(), IsOk());
-
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * inode_stmt,
-      db_.Prepared(
-          "INSERT INTO inodes "
-          "(id, device_id, backing_ino, backing_gen, fuse_gen, attrs_valid) "
-          "VALUES (2, ?, 5, 0, 7, 0)"));
-  ASSERT_THAT(inode_stmt->Bind(1, BlobOf(child_bytes)), IsOk());
-  ASSERT_THAT(inode_stmt->ExecuteOnce(), IsOk());
-
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * dir_stmt,
-      db_.Prepared("INSERT INTO directories (inode, children_complete) "
-                   "VALUES (2, 0)"));
-  ASSERT_THAT(dir_stmt->ExecuteOnce(), IsOk());
-
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * dentry_stmt,
-      db_.Prepared("INSERT INTO dentries (parent, name, state, inode) "
-                   "VALUES (1, ?, 'present', 2)"));
-  ASSERT_THAT(dentry_stmt->Bind(1, BlobOf("mnt")), IsOk());
-  ASSERT_THAT(dentry_stmt->ExecuteOnce(), IsOk());
-
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * xattr_stmt,
-      db_.Prepared("INSERT INTO xattrs (inode, name, state, value) "
-                   "VALUES (2, ?, 'present', ?)"));
-  ASSERT_THAT(xattr_stmt->Bind(1, BlobOf("user.foo")), IsOk());
-  ASSERT_THAT(xattr_stmt->Bind(2, BlobOf("bar")), IsOk());
-  ASSERT_THAT(xattr_stmt->ExecuteOnce(), IsOk());
-
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * symlink_stmt,
-      db_.Prepared("INSERT INTO symlinks (inode, target) VALUES (2, ?)"));
-  ASSERT_THAT(symlink_stmt->Bind(1, BlobOf("target")), IsOk());
-  ASSERT_THAT(symlink_stmt->ExecuteOnce(), IsOk());
-
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * delete_stmt,
-      db_.Prepared("DELETE FROM filesystems WHERE device_id = ?"));
-  ASSERT_THAT(delete_stmt->Bind(1, BlobOf(child_bytes)), IsOk());
-  ASSERT_THAT(delete_stmt->ExecuteOnce(), IsOk());
-
-  EXPECT_THAT(CountRows(db_, "inodes WHERE id = 2"), IsOkAndHolds(0));
-  EXPECT_THAT(CountRows(db_, "directories WHERE inode = 2"), IsOkAndHolds(0));
-  EXPECT_THAT(CountRows(db_, "xattrs WHERE inode = 2"), IsOkAndHolds(0));
-  EXPECT_THAT(CountRows(db_, "symlinks WHERE inode = 2"), IsOkAndHolds(0));
-
-  // The dentry through which the deleted filesystem was mounted survives as
-  // an unknown entry (the mount point still exists), never a negative one.
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * check,
-      db_.Prepared(
-          "SELECT inode, state FROM dentries WHERE parent = 1 AND name = ?"));
-  ASSERT_THAT(check->Bind(1, BlobOf("mnt")), IsOk());
-  ASSERT_THAT(check->Step(), IsOkAndHolds(true));
-  EXPECT_TRUE(check->ColumnIsNull(0));
-  EXPECT_EQ(check->Column<std::string>(1), "unknown");
-
-  EXPECT_THAT(CountRows(db_, "inodes WHERE id = 1"), IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_, "directories WHERE inode = 1"), IsOkAndHolds(1));
+  for (std::string_view gone :
+       {"directories WHERE inode = 2", "dentries WHERE parent = 2",
+        "xattrs WHERE inode = 2", "symlinks WHERE inode = 2",
+        "subvolumes WHERE parent = 2", "held_inodes WHERE inode = 2"}) {
+    EXPECT_THAT(CountRows(db_, gone), IsOkAndHolds(0)) << gone;
+  }
+  for (std::string_view left :
+       {"dentries WHERE parent = 1 AND name = x'63' AND state = 'unknown' AND "
+        "inode IS NULL",
+        "dirty WHERE inode = 2", "inodes WHERE id = 1",
+        "directories WHERE inode = 1"}) {
+    EXPECT_THAT(CountRows(db_, left), IsOkAndHolds(1)) << left;
+  }
 }
 
 TEST_F(MigrateTest, DentriesHaveAUsableRowid) {
@@ -722,8 +644,8 @@ TEST_F(MigrateTest, CacheStateIsTypedAndMetaIsGone) {
               IsOkAndHolds(0));
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * state,
-      db_.Prepared("SELECT schema_version, typeof(source_device_id), "
-                   "source_device_id, clean_shutdown FROM cache_state"));
+      db_.Prepared("SELECT schema_version, typeof(source_identity), "
+                   "source_identity, clean_shutdown FROM cache_state"));
   ASSERT_THAT(state->Step(), IsOkAndHolds(true));
   EXPECT_EQ(state->Column<int>(0), kSchemaVersion);
   EXPECT_EQ(state->Column<std::string>(1), "blob");

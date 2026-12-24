@@ -19,7 +19,6 @@
 #include "absl/time/clock_interface.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_filesystem.h"
-#include "dcfs/device_id.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/mount_fds.h"
@@ -181,8 +180,8 @@ struct MountpointNames {
   bool Covers(int64_t id) const { return ids.contains(id); }
 };
 
-// The backing objects DirCacheFS's removed records hold, by device and
-// inode number, for UpsertInode (row F1632): a resolve that finds one
+// The backing objects DirCacheFS's removed records hold, by inode
+// number, for UpsertInode (row F1632): a resolve that finds one
 // gives its nodeid its row back instead of a second row and nodeid. Only
 // DirCacheFS::RemovedRecords adds and removes holders, with its records.
 // The number alone names the object: a record's O_PATH descriptor pins
@@ -198,16 +197,14 @@ class RemovedIdentities {
     uint32_t fuse_gen = 0;
   };
 
-  void Add(const DeviceId &device, uint64_t ino, Holder holder) {
-    holders_.insert_or_assign(std::pair(device, ino), holder);
+  void Add(uint64_t ino, Holder holder) {
+    holders_.insert_or_assign(ino, holder);
   }
-  void Remove(const DeviceId &device, uint64_t ino) {
-    holders_.erase(std::pair(device, ino));
-  }
-  // The record that holds the object numbered `ino` on `device`, if one
-  // does: one hash lookup, none of the database.
-  std::optional<Holder> Holding(const DeviceId &device, uint64_t ino) const {
-    auto it = holders_.find(std::pair(device, ino));
+  void Remove(uint64_t ino) { holders_.erase(ino); }
+  // The record that holds the object numbered `ino`, if one does:
+  // one hash lookup, none of the database.
+  std::optional<Holder> Holding(uint64_t ino) const {
+    auto it = holders_.find(ino);
     if (it == holders_.end()) return std::nullopt;
     return it->second;
   }
@@ -231,7 +228,7 @@ class RemovedIdentities {
   }
 
  private:
-  absl::flat_hash_map<std::pair<DeviceId, uint64_t>, Holder> holders_;
+  absl::flat_hash_map<uint64_t, Holder> holders_;
   std::vector<int64_t> reinstated_;
 };
 
@@ -306,15 +303,6 @@ struct Context {
   FillGuards fills = {};
   // What the sync points follow (DirCacheFS::RunDueSyncPoint, SyncDue).
   WritebackSettings writeback = {};
-  // The device of the source filesystem, as cache_state.source_device_id
-  // holds it: read once by InitRoot, which refuses a cache whose
-  // stored device is another. Nothing changes the stored value while the
-  // daemon runs (Migrate writes it when it creates the cache, before
-  // InitRoot, and no later statement updates it; the instance lock keeps
-  // every other writer out), so reading it again per request would find the
-  // same value. Empty before InitRoot, and in a Context nothing has
-  // initialised: SourceDevice then reads the table.
-  std::optional<DeviceId> source_device = std::nullopt;
   // The source filesystem's atime policy, from its mount options
   // (InitRoot).
   AtimePolicy atime = AtimePolicy::kRelative;

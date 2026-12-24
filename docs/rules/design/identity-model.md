@@ -10,7 +10,7 @@ layout: block
 title: Identity model
 index: protocol
 index_order: 90
-index_text: Identity comes from the backing filesystem, and a row matches a backing object only if device, inode, generation, handle and birth time agree.
+index_text: Identity comes from the backing filesystem, and a row matches a backing object only if inode, generation, handle and birth time agree.
 ---
 
 ### Node ids
@@ -25,14 +25,15 @@ Backing identifiers never serve as keys. They are recorded on the row:
 
 | Column | Meaning |
 |---|---|
-| `device_id` | The filesystem (see [Filesystem identity](#filesystem-identity-and-submounts)). |
 | `backing_ino` | The backing inode number. |
 | `backing_gen` | The backing inode generation (`FS_IOC_GETVERSION`), 0 if unknown. |
 | `handle_type`, `handle` | The backing file handle from `name_to_handle_at`. |
 | `btime_s`, `btime_ns` | The birth time, when the filesystem reports one. |
 
-Rows are unique on `(device_id, backing_ino, backing_gen)`, so hard links
-to one backing file share one row.
+Rows are unique on `(backing_ino, backing_gen)`, so hard links to one backing
+file share one row. The filesystem is no part of a row: a database serves
+one, which the start compares with SOURCE's (see [Filesystem
+identity](#filesystem-identity-and-submounts)).
 
 ### Generations
 

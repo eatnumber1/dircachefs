@@ -54,7 +54,6 @@
 #include "dcfs/credentials.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
-#include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -245,7 +244,6 @@ TEST_F(BackingTest, PopulatedDirectoryIsServedFromTheCache) {
                   Optional(Eq(absl::FromUnixSeconds(stx.stx_btime.tv_sec) +
                               absl::Nanoseconds(stx.stx_btime.tv_nsec))));
     }
-    EXPECT_EQ(attr.device, *GetDeviceId(SourceFd()));
     EXPECT_THAT(ListXattrs(ctx_, id), IsOkAndHolds(Optional(testing::_)));
   }
 
@@ -464,53 +462,6 @@ TEST_F(BackingTest, ReadGenerationOnTmpfsFileIsZero) {
   EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
 }
 
-// Registers a fake filesystem "mounted" at root/`name`, with its root inode
-// linked there and one child inside it, as PopulateDirectory would have
-// recorded a real mount.
-struct FakeMount {
-  InodeId root = 0;
-  InodeId child = 0;
-};
-
-absl::StatusOr<FakeMount> AddFakeMount(Context &ctx, std::string_view name) {
-  const DeviceId device = OtherDevice();
-  RETURN_IF_ERROR(
-      AddFilesystem(ctx, device, 0x1234, kRootInode, std::string(name)));
-  struct statx stx{};
-  stx.stx_mode = S_IFDIR | 0755;
-  stx.stx_ino = 2;
-  FileHandle handle{.device = device, .handle_type = 1, .bytes = {1, 2, 3}};
-  FakeMount mount;
-  ASSIGN_OR_RETURN(UpsertResult root, UpsertInode(ctx, handle, stx, 0));
-  mount.root = root.id;
-  RETURN_IF_ERROR(EnsureDirectory(ctx, mount.root));
-  RETURN_IF_ERROR(LinkDentry(ctx, kRootInode, name, mount.root));
-  stx.stx_mode = S_IFREG | 0644;
-  stx.stx_ino = 3;
-  handle.bytes = {4, 5, 6};
-  ASSIGN_OR_RETURN(UpsertResult child, UpsertInode(ctx, handle, stx, 0));
-  mount.child = child.id;
-  RETURN_IF_ERROR(LinkDentry(ctx, mount.root, "child", child.id));
-  return mount;
-}
-
-void ExpectFakeMountPurged(Context &ctx, MountFds &mounts,
-                           const FakeMount &mount, std::string_view name) {
-  EXPECT_THAT(GetFilesystem(ctx, OtherDevice()),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(mounts.Get(OtherDevice()), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(GetAttr(ctx, mount.root), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(GetAttr(ctx, mount.child), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(CachedLookup(ctx, kRootInode, name),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(IsDirComplete(ctx, kRootInode), IsOkAndHolds(false));
-  // The source filesystem is never purged.
-  ASSERT_OK_AND_ASSIGN(std::vector<FilesystemRow> filesystems,
-                       ListFilesystems(ctx));
-  ASSERT_EQ(filesystems.size(), 1u);
-  EXPECT_FALSE(filesystems[0].parent_inode.has_value());
-}
-
 // (Who else counts, a mapping above all: kernel_facts_lease_test.)
 TEST_F(BackingTest, NoOpenFileIsLeftOnlyWithoutAnotherOpen) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
@@ -618,36 +569,10 @@ TEST_F(BackingTest, ReadSymlinkFdReadsALinkThatReportsSizeZero) {
               IsOkAndHolds(absl::StrCat(syscalls::getpid())));
 }
 
-TEST_F(BackingTest, StartupPurgeForgetsAFilesystemNoLongerMounted) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
-  // "dir" is a real directory, but nothing is mounted on it.
-  ASSERT_OK_AND_ASSIGN(FakeMount mount, AddFakeMount(ctx_, "dir"));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor extra, syscalls::dup(SourceFd()));
-  ASSERT_THAT(mounts_.Insert(OtherDevice(), std::move(extra)), IsOk());
-  ASSERT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
-
-  ASSERT_THAT(StartupPurge(ctx_), IsOk());
-  ExpectFakeMountPurged(ctx_, mounts_, mount, "dir");
-
-  // A second run has nothing left to do.
-  EXPECT_THAT(StartupPurge(ctx_), IsOk());
-}
-
-TEST_F(BackingTest, StartupPurgeForgetsAFilesystemWhoseMountPointIsGone) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mnt"), 0755), IsOk());
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
-  ASSERT_OK_AND_ASSIGN(FakeMount mount, AddFakeMount(ctx_, "mnt"));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("mnt"), AT_REMOVEDIR), IsOk());
-
-  ASSERT_THAT(StartupPurge(ctx_), IsOk());
-  ExpectFakeMountPurged(ctx_, mounts_, mount, "mnt");
-}
-
 TEST_F(BackingTest, InitRootRejectsACacheForAnotherFilesystem) {
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection other_db,
                        sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
   ASSERT_THAT(Migrate(other_db, RootIdentity{.device_id = OtherDevice(),
-                                             .fstype = 0x1234,
                                              .backing_ino = 2,
                                              .backing_gen = 0,
                                              .btime = std::nullopt}),
@@ -657,7 +582,7 @@ TEST_F(BackingTest, InitRootRejectsACacheForAnotherFilesystem) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::dup(SourceFd()));
   EXPECT_THAT(InitRoot(other, std::move(fd)),
               StatusIs(absl::StatusCode::kFailedPrecondition));
-  EXPECT_EQ(other_mounts.size(), 0u);
+  EXPECT_THAT(other_mounts.Fds(), testing::IsEmpty());
 }
 
 // The start warns once that the source is served the generic way, and only
@@ -683,9 +608,15 @@ TEST_F(BackingTest, InitRootWarnsOnceOfTheGenericWayAndOnlyForAGenericType) {
   }
 }
 
-// InitRoot registers the source's mount fd once: a second call for the same
-// filesystem (the database already has the root) is not an error, and the
-// first fd stays registered.
+// Before the start has set the mount fd, nothing opens the root.
+TEST_F(BackingTest, TheRootWithNoMountFdIsNotFound) {
+  mounts_ = MountFds();
+  EXPECT_THAT(OpenNode(ctx_, kRootInode, O_PATH),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// InitRoot sets the source's mount fd once: a second call (the database
+// already has the root) is not an error, and the first fd stays.
 TEST_F(BackingTest, InitRootTwiceKeepsTheFirstMountFd) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor again, syscalls::dup(SourceFd()));
   std::string again_path = ProcFdPath(again);
@@ -1072,10 +1003,9 @@ TEST_F(BackingTest, SyncPointKeepsAMutationInFlightDirty) {
   ASSERT_THAT(parent, IsOk());
   const Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
   ASSERT_THAT(MkdirAt(ctx_, root, *parent, "new", 0755), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr root_attr, GetAttr(ctx_, kRootInode));
-  ASSERT_OK_AND_ASSIGN(NewChild child,
-                       RecordNewChild(ctx_, mutation, kRootInode,
-                                      root_attr.device, *parent, "new"));
+  ASSERT_OK_AND_ASSIGN(
+      NewChild child,
+      RecordNewChild(ctx_, mutation, kRootInode, *parent, "new"));
   mutation.End();
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "new"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
@@ -1203,19 +1133,6 @@ TEST_F(RootCheckTest, AMissingRootRowIsAnError) {
   Sql("PRAGMA foreign_keys=OFF; DELETE FROM inodes;");
   EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kNotFound,
                                 HasSubstr("No cached inode")));
-}
-
-// The root's identity itself unreadable refuses the start: a device that is
-// none, and a row that cannot be queried.
-TEST_F(RootCheckTest, ARootWithAMalformedDeviceIsAnError) {
-  Sql(
-      absl::StrCat("PRAGMA foreign_keys=OFF; "
-                   "UPDATE inodes SET device_id = X'00' WHERE id = ",
-                   kRootInode));
-  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kFailedPrecondition,
-                                AllOf(HasSubstr("DeviceId::Parse"),
-                                      HasSubstr("delete the database "
-                                                "cache.db"))));
 }
 
 TEST_F(RootCheckTest, ARootRowThatCannotBeQueriedIsAnError) {

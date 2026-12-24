@@ -703,7 +703,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // filesystem, but can't be given the cache database's path or an actionable
   // suggestion to put in its error (it only sees fds, not flags); do that
   // check here instead, before InitRoot, so the message names both.
-  ASSIGN_OR_RETURN(DeviceId stored_device, GetSourceDeviceId(db));
+  ASSIGN_OR_RETURN(DeviceId stored_device, GetSourceIdentity(db));
   if (stored_device != root.device_id) {
     return FailedPreconditionErrorBuilder()
            << "Cache database " << cache_db << " was created for filesystem "

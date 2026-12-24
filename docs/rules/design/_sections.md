@@ -320,13 +320,18 @@ stable across reboots on ext4, xfs and btrfs. There is no fallback to
 refused at startup with `Unimplemented`.
 
 The database records the source filesystem's device id when it is created
-(`cache_state.source_device_id`), and startup refuses a SOURCE on a
-different filesystem. It also refuses a different source directory on the
-same filesystem, by comparing the root row's backing inode number,
-generation, birth time and handle with the directory being opened
-(`CheckRootMatchesCache` in `backing.cc`): otherwise the old
-directory's cached tree, whose handles still decode on this filesystem,
-would be served under the new one.
+(`cache_state.source_identity`), and startup refuses a SOURCE on a
+different filesystem. That comparison is all that ties the rows, and the
+handles in them, to their filesystem
+(`InitRootRejectsACacheForAnotherFilesystem` in `dcfs/backing_test.cc`;
+`formal/known_bugs/ident_net_no_source_check` is the start without it). So a
+stored value that is no device id is refused too, as a damaged database
+(`AMalformedSourceIdentityIsADamagedDatabase` in `dcfs/migrate_test.cc`).
+The start also refuses a different source directory on the same filesystem,
+by comparing the root row's backing inode number, generation, birth time and
+handle with the directory being opened (`CheckRootMatchesCache` in
+`backing.cc`): otherwise the old directory's cached tree, whose handles
+still decode on this filesystem, would be served under the new one.
 
 ### Backings without a filesystem UUID (network filesystems)
 
@@ -703,14 +708,10 @@ one) is a stub; where its identity and attributes come from is in
   rename's target name up before sending the request, so a link or rename
   *into* a stub fails at that lookup, with `ENOTSUP`.
 
-The machinery for several filesystems is kept rather than deleted: device
-ids in every row, the `filesystems` table, `MountFds` keyed by device id,
-`IsBoundary` (now a different `st_dev` alone: a subvolume), and
-`StartupPurge`. Nothing writes a non-source `filesystems` row any more
-(`AddFilesystem` has no caller outside tests), and a cache of an older schema
-starts fresh, so `StartupPurge` has nothing to forget in a cache this build
-made. It, `AddFilesystem` and `PurgeFilesystem` remain, with their tests,
-until a reviewed change deletes them.
+One database serves one filesystem, so no row and no handle says which it is
+of, and `MountFds` holds one descriptor, SOURCE's (`dcfs/mount_fds.h`). What
+keeps a subvolume's objects out of the rows is `IsBoundary`: a directory with
+another `st_dev` than its parent's.
 
 ### Subvolumes and the clone of SOURCE
 
@@ -848,18 +849,14 @@ The kernel already supports FUSE submounts: an entry whose attributes carry
 `st_dev`, so inode numbers no longer have to be unique across filesystems.
 Today only virtiofs can use it (the connection must opt in with
 `auto_submounts`); a `/dev/fuse` server would need an INIT-time opt-in.
-With that, dcfs would, at a boundary: open the child as the new
-filesystem's mount fd and register it in `MountFds`; record a
-`filesystems` row with the parent inode and boundary name; cache the
-child's subtree like the source's; and set `FUSE_ATTR_SUBMOUNT` in the
-entry reply. `StartupPurge` would go back to re-checking, at each start,
-that every recorded filesystem is still mounted where it was found, and
-forget the ones that are not. The comment at `LogRefusedBoundary()` in
-`backing.cc` marks the spot.
+With that, dcfs would, at a boundary, serve the child's subtree as another
+filesystem's and set `FUSE_ATTR_SUBMOUNT` in the entry reply; each row, handle
+and mount fd would then have to say which filesystem it is of again. The
+comment at `LogRefusedBoundary()` in `backing.cc` marks the spot.
 
 ## The schema
 
-`dcfs/schema.sql` is the full definition, schema version 13. All tables are
+`dcfs/schema.sql` is the full definition, schema version 17. All tables are
 `STRICT`. `Migrate()` (`dcfs/migrate.cc`) creates a fresh database in one
 transaction, keeps one of this version, and refuses a version newer than the
 build's. A cache of an older version is not upgraded: dcfs keeps no
@@ -880,7 +877,12 @@ nodeid derived from the tree id, not handed out), `last_stub_id` with
 `cache_state.last_placeholder_id`, and added `cache_state.sync_owed`;
 version 9 added `cache_state.subvolume_rows_dropped`; version 10 the
 `held_mounts` table; version 11 `dirty.seq`; version 12 the `held_inodes`
-table; version 13 keyed `held_mounts` by the connection's number alone.
+table; version 13 keyed `held_mounts` by the connection's number alone;
+version 14 added `cache_state.mount_id` and `dirty.carried`; version 15
+`dirty.reason`, `held_inodes.written` and `xattrs.recorded`; version 16
+`dirty.needs`; version 17 removed the `filesystems` table and
+`inodes.device_id`, and named `cache_state.source_device_id`
+`source_identity`.
 
 ### `cache_state`: one row of cache-wide state
 
@@ -888,7 +890,7 @@ table; version 13 keyed `held_mounts` by the connection's number alone.
 |---|---|
 | `id` | Always 1. |
 | `schema_version` | The schema version (`kSchemaVersion` in `dcfs/migrate.h`). |
-| `source_device_id` | `DeviceId::Serialize()` of the source filesystem, written once at creation. |
+| `source_identity` | `DeviceId::Serialize()` of the source filesystem, which every row and handle is of; written once at creation. |
 | `clean_shutdown` | 1 after an orderly stop (WAL checkpointed, no writer's row left; the backing is not synced and the dirty set stays); set to 0, durably, at every start. 0 at the next start means the last run crashed, or stopped with a file still open for writing or without being able to record the stop. |
 | `boot_id` | `/proc/sys/kernel/random/boot_id` at the last start: a start whose boot id differs recovers the dirty set, and recovery logs whether the machine rebooted (a kernel crash or power loss) or only the daemon died. |
 | `mount_id` | The unique mount id (`statx` `STATX_MNT_ID_UNIQUE`) of SOURCE's mount at the last start: the instance of the backing filesystem that run served. A start after a clean stop on the same boot over the same instance carries the dirty set as it is. |
@@ -902,24 +904,11 @@ nodeid is derived from its tree id now, and needs no counter.
 
 Access goes through typed accessors in `dcfs/migrate.h`.
 
-### `filesystems`
-
-| Column | Meaning |
-|---|---|
-| `device_id` | Primary key. |
-| `fstype` | `statfs` `f_type`, for messages. |
-| `parent_inode` | The directory containing the filesystem's mount point; NULL for the source. Deleting that inode cascades to this row. |
-| `boundary_name` | The mount point's name in that directory; NULL for the source. |
-
-Today it only ever holds the source: nothing writes another row (see the end of
-[Boundary stubs](#boundary-stubs)).
-
 ### `inodes`: one row per backing object
 
 | Column | Meaning |
 |---|---|
 | `id` | The FUSE node id. Never reused. |
-| `device_id` | References `filesystems`; deleting a filesystem cascades to its inodes. |
 | `backing_ino`, `backing_gen` | Backing identity; see [Identity model](#identity-model). |
 | `fuse_gen` | The FUSE generation: random nonzero 32-bit; 0 for the root. |
 | `handle_type`, `handle` | The backing file handle. |
@@ -929,7 +918,7 @@ Today it only ever holds the source: nothing writes another row (see the end of
 | `btime_*` | The birth time, seconds and nanoseconds; both NULL when the backing reported none (unknown), never one alone. |
 | `xattrs_complete` | 1: every xattr name without a row in `xattrs` is absent. 0: such a name is unknown. |
 
-Unique on `(device_id, backing_ino, backing_gen)`.
+Unique on `(backing_ino, backing_gen)`.
 
 ### `dentries`: directory entries with explicit states
 
@@ -3626,12 +3615,12 @@ fork):
 6. Probe the root: its device id (`FS_IOC_GETFSUUID`, or `BTRFS_IOC_FS_INFO`
    on btrfs -- see "Device ids" above), filesystem type,
    inode number and generation.
-7. `Migrate()`: create the schema and seed the `cache_state` row, the
-   source's `filesystems` row and the root row, or start a cache of an older
+7. `Migrate()`: create the schema and seed the `cache_state` row and the
+   root row, or start a cache of an older
    schema fresh in the same way (a schema newer than the build is refused),
    then check that the root row exists.
 8. Refuse a database built for a different filesystem
-   (`source_device_id`), or for a different directory on the same one (the
+   (`source_identity`), or for a different directory on the same one (the
    root row's inode number, generation and handle).
 9. Read the boot id, and look up in fusectl (which dcfs mounted for
    itself first thing, before step 2) each FUSE connection `held_mounts`
@@ -3641,12 +3630,8 @@ fork):
    each hold late, then durably record `clean_shutdown = 0` and the boot
    id (and, after a reboot, drop every `held_mounts` row).
 10. `InitRoot`: refresh the root row's handle and attributes and
-    register the source descriptor as the source filesystem's mount fd.
-11. `StartupPurge`: forget any non-source `filesystems` row. Nothing
-    writes one any more and an older cache starts fresh, so it finds none (see
-    the end of "Boundary stubs"). The plan said this would go with
-    `--source`; it stays until a reviewed change deletes it. Then the
-    names of `dcfs.mountpoints`, checked on the backing before step 6, are
+    make the source descriptor the source's mount fd.
+11. The names of `dcfs.mountpoints`, checked on the backing before step 6, are
     noted in the cache (`dcfs/mountpoints.h`), and the live connections
     are handed to `DirCacheFS::KeepForDeadConnections` ("The dead
     connection", under "Access times").

@@ -275,7 +275,6 @@ RootIdentity TestRoot() {
   DeviceId id;
   id.uuid.fill(0xAB);
   return RootIdentity{.device_id = id,
-                      .fstype = 0xEF53,
                       .backing_ino = 2,
                       .backing_gen = 0,
                       .btime = std::nullopt};
@@ -601,6 +600,15 @@ TEST(CheckCacheDatabaseTest, ALostCleanFlagIsUnreadable) {
       MakeCache("fsck_no_flag.db",
                 "ALTER TABLE cache_state DROP COLUMN clean_shutdown;"),
       "clean-shutdown flag is unreadable");
+}
+
+// What a start refuses as damaged (migrate.cc, CheckStoredValues), fsck does
+// not call clean: the one record of which filesystem the rows are of.
+TEST(CheckCacheDatabaseTest, AMalformedSourceIdentityIsCorrupt) {
+  ExpectCorruptThenRebuilt(
+      MakeCache("fsck_no_identity.db",
+                "UPDATE cache_state SET source_identity = x'00';"),
+      "the source's identity is unreadable");
 }
 
 // Someone holds the database in a way flock does not show (a process that

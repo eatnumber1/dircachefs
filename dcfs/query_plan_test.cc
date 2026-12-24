@@ -144,7 +144,6 @@ class QueryPlanTest : public ::testing::Test {
     DeviceId source;
     source.uuid.fill(0xAB);
     ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = source,
-                                          .fstype = 0xEF53,
                                           .backing_ino = 2,
                                           .backing_gen = 0,
                                           .btime = std::nullopt}),

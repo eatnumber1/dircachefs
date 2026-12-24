@@ -364,6 +364,7 @@ cc_library(
     ],
     srcs = ["backing_filesystem.cc"],
     deps = [
+        ":file_handle",
         ":backing_syscalls",
         ":status",
         ":subvolume",
@@ -385,7 +386,9 @@ cc_test(
     timeout = "short",
     srcs = ["backing_filesystem_test.cc"],
     deps = [
+        ":file_handle",
         ":backing_filesystem",
+        ":span_of",
         "@googletest//:gtest_main",
     ],
 )
@@ -1439,7 +1442,6 @@ qemu_cc_test(
       ":syscalls",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
-      "@absl//absl/hash",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
@@ -1481,13 +1483,10 @@ cc_library(
     srcs = ["mount_fds.cc"],
     hdrs = ["mount_fds.h"],
     deps = [
-      ":device_id",
+      "@absl//absl/base:nullability",
       ":status",
       ":syscalls",
-      "@absl//absl/container:btree",
-      "@absl//absl/status",
       "@absl//absl/status:statusor",
-      "@absl//absl/strings",
     ],
 )
 
@@ -1496,11 +1495,10 @@ qemu_cc_test(
     size = "small",
     srcs = ["mount_fds_test.cc"],
     deps = [
-      ":device_id",
+      "//dcfs/testonly:assert_ok_and_assign",
       ":mount_fds",
       ":syscalls",
       ":backing_syscalls",
-      "@absl//absl/log:check",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
@@ -2101,20 +2099,14 @@ cc_library(
     srcs = ["file_handle.cc"],
     hdrs = ["file_handle.h"],
     deps = [
-      ":device_id",
       ":mount_fds",
       ":span_of",
-      ":status",
       ":syscalls",
       ":backing_syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:fixed_array",
-      "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/strings:str_format",
-      "@absl//absl/types:optional",
     ],
 )
 
@@ -2152,14 +2144,12 @@ qemu_cc_test(
     srcs = ["file_handle_test.cc"],
     disks = [("vdb", "ext4", "32M")],  # FromFd/FromDirEntry need name_to_handle_at export support
     deps = [
-      ":device_id",
       ":file_handle",
       ":mount_fds",
       ":status",
       ":syscalls",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
-      "@absl//absl/hash",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
@@ -2233,7 +2223,6 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":backing",
     ":backing_filesystem",
     ":dcfs_ioctl",
-    ":device_id",
     ":exit_status",
     ":clone_source",
     ":context",
@@ -3496,7 +3485,6 @@ cc_library(
     hdrs = ["context.h"],
     deps = [
       ":backing_filesystem",
-      ":device_id",
       ":interrupts",
       ":kernel_cache",
       ":mount_fds",
@@ -3520,9 +3508,7 @@ cc_library(
       ":protocol_events",
       ":escape",
       ":context",
-      ":device_id",
       ":file_handle",
-      ":migrate",
       ":ret_check",
       ":span_of",
       ":sql_statements",
@@ -3578,7 +3564,6 @@ qemu_cc_test(
     srcs = ["metadata_cache_test.cc"],
     deps = [
       ":context",
-      ":device_id",
       ":file_handle",
       ":metadata_cache",
       ":migrate",
@@ -3699,10 +3684,9 @@ wrapped_qemu_cc_test(
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
       "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
       "char_traitsIcEEEEij",
-      "_ZN4dcfs12SourceDeviceERNS_7ContextE",
-      "_ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE",
+      "_ZNK4dcfs8MountFds3GetEv",
       "_ZN4dcfs16GetSubvolumeInfoERKNS_14FileDescriptorE",
-      "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8DeviceIdE",
+      "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE",
       "_ZN4dcfs21BackingOpenByHandleAtERKNS_14FileDescriptorERK11file_" +
       "handlei",
       "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
@@ -3710,9 +3694,9 @@ wrapped_qemu_cc_test(
     ]],
     deps = [
       "//dcfs/testonly:wrapper_calls",
+      ":backing",
       ":backing_syscalls",
       ":context",
-      ":device_id",
       ":file_handle",
       ":interrupts",
       ":metadata_cache",
@@ -3743,9 +3727,10 @@ qemu_cc_test(
         ("vdc", "btrfs", "320M"),
     ],
     deps = [
+      ":sqlite",
+      ":backing_filesystem",
       ":backing",
       ":context",
-      ":device_id",
       ":metadata_cache",
       ":mount_fds",
       ":status",
@@ -3793,7 +3778,6 @@ wrapped_qemu_cc_test(
       ":clone_source",
       ":context",
       ":device_id",
-      ":file_handle",
       ":metadata_cache",
       ":migrate",
       ":mount_fds",

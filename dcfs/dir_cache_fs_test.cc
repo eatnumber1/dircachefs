@@ -140,7 +140,6 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
-#include "dcfs/device_id.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_dispatch.h"
@@ -4539,7 +4538,8 @@ TEST_F(DirCacheFSTest, TmpfileUndoGivesBackItsPassthroughId) {
   EXPECT_THAT(Passthrough().closed, ElementsAre(Passthrough().next_id - 1));
 }
 
-// A tmpfile in a directory whose backing open fails, and in a stub.
+// A tmpfile in a directory whose backing open fails, and in a stub, and one
+// whose handle cannot be read.
 TEST_F(DirCacheFSTest, TmpfileFailuresAreReplied) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
   Start();
@@ -4549,6 +4549,25 @@ TEST_F(DirCacheFSTest, TmpfileFailuresAreReplied) {
   EXPECT_EQ(Tmpfile(static_cast<InodeId>(entry.nodeid), O_RDWR).reply.error,
             -ENOTSUP);
   EXPECT_EQ(Tmpfile(12345, O_RDWR).reply.error, -ESTALE);
+  NameToHandleFailure() = EIO;
+  EXPECT_EQ(Tmpfile(kRootInode, O_RDWR).reply.error, -EIO);
+}
+
+TEST_F(DirCacheFSTest, AMkdirInADirectoryWithNoRowIsStale) {
+  Start();
+  constexpr InodeId kNoSuchRow = 12345;
+  EXPECT_EQ(Mkdir(kNoSuchRow, "d").first.error, -ESTALE);
+}
+
+// What the start or a STATFS cannot read of the source is its error: the
+// root's handle, and the mount fd nothing has set.
+TEST_F(DirCacheFSTest, ASourceThatCannotBeReadIsAnError) {
+  Start();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  NameToHandleFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(InitRoot(ctx_, std::move(source))), EIO);
+  ctx_.mounts = MountFds();
+  EXPECT_EQ(Send(FUSE_STATFS, kRootInode, "").error, -ENOENT);
 }
 
 TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
@@ -7615,9 +7634,8 @@ class DeadConnectionTest : public AtimeTest {
     se_ = nullptr;
     FinishRun(ctx_).IgnoreError();  // Not clean with writers left.
     fs_.reset();
-    // A new process's MountFds is empty (Startup registers the source).
-    ASSERT_OK_AND_ASSIGN(DeviceId device, GetSourceDeviceId(db_));
-    ctx_.mounts.Erase(device);
+    // A new process's MountFds is empty (Startup sets the source's).
+    ctx_.mounts = MountFds();
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
     ASSERT_THAT(Startup(ctx_, std::move(source), boot_id, kMountId,
                         /*dead_connection_lives=*/!connections.empty()),
@@ -8499,6 +8517,10 @@ TEST_F(AtimeTest, ALinkWhoseWrittenHoldIsRefusedKeepsItsRecord) {
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  // As does one whose object's handle cannot be read.
+  NameToHandleFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "unread").first.error, 0);
+  EXPECT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
                        "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
               IsOk());
@@ -15351,9 +15373,8 @@ class RereadTest : public DirCacheFSTest {
     se_ = nullptr;
     ASSERT_THAT(FinishRun(ctx_), IsOk());
     fs_.reset();
-    // A new process's MountFds is empty (Startup registers the source).
-    ASSERT_OK_AND_ASSIGN(DeviceId device, GetSourceDeviceId(db_));
-    ctx_.mounts.Erase(device);
+    // A new process's MountFds is empty (Startup sets the source's).
+    ctx_.mounts = MountFds();
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
     BackingCalls start;
     observers_->Add(&start);
@@ -23683,10 +23704,9 @@ constexpr std::array<int, kSlopeSizes> kTmpfileSizes = {
 // descriptor): most of a real tree's operations. "release", "warm-lookup"
 // and "getattr" pin the requests the cache answers, or settles, with the
 // fewest statements: one statement for a getattr, two for a cached lookup.
-// A request reads a row once and passes it on: the source device is read
-// once per run (Context::source_device), a row's attributes and handle in
-// one statement (GetAttrAndHandle), and a create's parent device is
-// not read again after the create (RecordNewChild).
+// A request reads a row once and passes it on: its attributes and handle in
+// one statement (GetAttrAndHandle). No row or handle says which filesystem
+// it is of (one per database), so nothing reads that back.
 //
 // The steps of a cold lookup's listing: one more per listing since step
 // 23.11 (b 16 to 17), the read of the directory's mutation mark that
@@ -23728,6 +23748,11 @@ constexpr std::array<int, kSlopeSizes> kTmpfileSizes = {
 // (XattrsRecordedWhole, one SELECT); the harness's writer's is not (its
 // writable open forgot the capability), so it reads: release 9 to 10,
 // create 60 to 61 and 61 to 62.
+//
+// Row F1628 (a row does not say which filesystem it is of): an insert no
+// longer asks whether its filesystem is known, nor a listing which one its
+// directory is on, one SELECT each: create 61 to 60, mkdir 44 to 43, a
+// listing 20 n + 16 to 19 n + 15 (and the same in a subdirectory).
 struct SlopeBound {
   const char *op;
   int64_t steps_a, steps_b;
@@ -23743,7 +23768,7 @@ struct SlopeBound {
 };
 constexpr SlopeBound kSlopeBounds[] = {
     {.op = "create",
-     .steps_a = 61,
+     .steps_a = 60,
      .steps_b = 3,
      .transaction_cases = "create+release-after-writing",
      .transactions_b = 0,
@@ -23752,7 +23777,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 14,
      .backing_b = 64},
     {.op = "mkdir",
-     .steps_a = 44,
+     .steps_a = 43,
      .steps_b = 3,
      .transaction_cases = "mkdir",
      .transactions_b = 0,
@@ -23779,8 +23804,8 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 9,
      .backing_b = 0},
     {.op = "cold-lookup",
-     .steps_a = 20,
-     .steps_b = 16,
+     .steps_a = 19,
+     .steps_b = 15,
      .transaction_cases = "",
      .transactions_b = 1,
      .durable_a = 0,
@@ -23797,7 +23822,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 13,
      .backing_b = 0},
     {.op = "create-sub",
-     .steps_a = 62,
+     .steps_a = 61,
      .steps_b = 3,
      .transaction_cases = "create+release-after-writing",
      .transactions_b = 0,
@@ -23806,7 +23831,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 16,
      .backing_b = 64},
     {.op = "mkdir-sub",
-     .steps_a = 45,
+     .steps_a = 44,
      .steps_b = 3,
      .transaction_cases = "mkdir",
      .transactions_b = 0,
@@ -23980,7 +24005,7 @@ TEST(SlopeTest, AnExtraCostPerOperationIsCaught) {
       run.Measure("create", 100, [](SlopeRun &r) { r.ExtraStep(); });
   bool within = true;
   EXPECT_NONFATAL_FAILURE(within = WithinBounds(kSlopeBounds[0], 100, s),
-                          "create n=100: steps 6303 > 61 * n + 3");
+                          "create n=100: steps 6203 > 60 * n + 3");
   EXPECT_FALSE(within);
 }
 

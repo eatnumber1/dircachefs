@@ -18,8 +18,8 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing.h"
 #include "dcfs/context.h"
-#include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/interrupts.h"
@@ -89,42 +89,21 @@ absl::StatusOr<struct statx> WrapStatx(DirFd dirfd, std::string_view path,
   return RealStatx(dirfd, path, flags, mask);
 }
 
-absl::StatusOr<DeviceId> RealSourceDevice(Context &) asm(
-    "__real__ZN4dcfs12SourceDeviceERNS_7ContextE");
-absl::StatusOr<DeviceId> WrapSourceDevice(Context &ctx) asm(
-    "__wrap__ZN4dcfs12SourceDeviceERNS_7ContextE");
-absl::StatusOr<DeviceId> WrapSourceDevice(Context &ctx) {
-  if (FailsNow("SourceDevice")) {
-    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
-        calls asm(
-            "__dcfs_wrapper_calls_"
-            "_ZN4dcfs12SourceDeviceERNS_7ContextE"){WrapperScope::kScenario,
-                                                    ""};
-    calls.Fired();
-    return Injected("SourceDevice");
-  }
-  return RealSourceDevice(ctx);
-}
-
-// MountFds::Get, a const member: `this` is its first argument.
-absl::StatusOr<const FileDescriptor *> RealGet(
-    const MountFds *,
-    const DeviceId &) asm("__real__ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE");
-absl::StatusOr<const FileDescriptor *> WrapGet(
-    const MountFds *mounts,
-    const DeviceId &id) asm("__wrap__ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE");
-absl::StatusOr<const FileDescriptor *> WrapGet(const MountFds *mounts,
-                                               const DeviceId &id) {
+// MountFds::Get, a const member: `this` is its argument.
+absl::StatusOr<const FileDescriptor *> RealGet(const MountFds *) asm(
+    "__real__ZNK4dcfs8MountFds3GetEv");
+absl::StatusOr<const FileDescriptor *> WrapGet(const MountFds *mounts) asm(
+    "__wrap__ZNK4dcfs8MountFds3GetEv");
+absl::StatusOr<const FileDescriptor *> WrapGet(const MountFds *mounts) {
   if (FailsNow("Get")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE"){WrapperScope::kScenario,
-                                                      ""};
+            "_ZNK4dcfs8MountFds3GetEv"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("Get");
   }
-  return RealGet(mounts, id);
+  return RealGet(mounts);
 }
 
 absl::StatusOr<SubvolumeInfo> RealGetSubvolumeInfo(const FileDescriptor &) asm(
@@ -194,23 +173,21 @@ absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
   return RealOpenat(dirfd, path, flags, mode);
 }
 
-absl::StatusOr<FileHandle> RealFromFd(const FileDescriptor &, DeviceId) asm(
-    "__real__ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8DeviceIdE");
-absl::StatusOr<FileHandle>
-WrapFromFd(const FileDescriptor &fd, DeviceId device) asm(
-    "__wrap__ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8DeviceIdE");
-absl::StatusOr<FileHandle> WrapFromFd(const FileDescriptor &fd,
-                                      DeviceId device) {
+absl::StatusOr<FileHandle> RealFromFd(const FileDescriptor &) asm(
+    "__real__ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE");
+absl::StatusOr<FileHandle> WrapFromFd(const FileDescriptor &fd) asm(
+    "__wrap__ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE");
+absl::StatusOr<FileHandle> WrapFromFd(const FileDescriptor &fd) {
   if (FailsNow("FromFd")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8Device"
-            "IdE"){WrapperScope::kScenario, ""};
+            "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE"){
+            WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("FromFd");
   }
-  return RealFromFd(fd, device);
+  return RealFromFd(fd);
 }
 // NOLINTEND(misc-use-internal-linkage)
 
@@ -235,10 +212,6 @@ class SubvolumeFaultTest : public BtrfsSourceTest {
     return got;
   }
 };
-
-TEST_F(SubvolumeFaultTest, TheSourceDeviceUnreadIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "SourceDevice"), EIO);
-}
 
 TEST_F(SubvolumeFaultTest, TheMountFdNotFoundIsReturned) {
   EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "Get"), EIO);
@@ -321,6 +294,17 @@ TEST_F(SubvolumeFaultTest, TheHoldersHandleFailureIsReturned) {
   EXPECT_EQ(StatusToErrno(Parent(id).status()), EIO);
   EXPECT_EQ(g_fault.call, "");
   EXPECT_THAT(Parent(id), IsOk()) << "once the fault is spent";
+}
+
+// So does a pin's, of the stub's root.
+TEST_F(SubvolumeFaultTest, ThePinnedRootsHandleFailureIsReturned) {
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow stub,
+                       GetSubvolume(ctx_, StubId(Boundary())));
+  g_fault = Fault{.call = "FromFd"};
+  EXPECT_EQ(StatusToErrno(PinBoundary(ctx_, stub).status()), EIO);
+  EXPECT_EQ(g_fault.call, "");
+  EXPECT_THAT(PinBoundary(ctx_, stub), IsOk()) << "once the fault is spent";
 }
 
 }  // namespace

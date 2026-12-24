@@ -12,7 +12,6 @@
 #include <string>
 #include <string_view>
 
-#include "absl/hash/hash.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -68,14 +67,13 @@ TEST(DeviceIdTest, ParseRejectsWrongLength) {
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
-TEST(DeviceIdTest, EqualityAndHashing) {
+TEST(DeviceIdTest, Equality) {
   DeviceId a;
   a.uuid.fill(0x42);
   a.subvol_id = 7;
 
   DeviceId b = a;
   EXPECT_EQ(a, b);
-  EXPECT_EQ(absl::HashOf(a), absl::HashOf(b));
 
   DeviceId different_subvol = a;
   different_subvol.subvol_id = 8;

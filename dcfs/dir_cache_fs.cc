@@ -1822,7 +1822,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)> do_create,
     bool open_for_write) {
   // Missing row -> ESTALE; see RequireAttr().
-  ASSIGN_OR_RETURN(CachedAttr parent_attr, RequireAttr(parent));
+  RETURN_IF_ERROR(RequireAttr(parent).status());
 
   // Phase 1: mark (parent, name) unknown before touching the backing
   // filesystem, so a crash between here and phase 3 leaves "unknown"
@@ -1867,9 +1867,8 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   // unknown, and the next lookup finds the object). A failure of the
   // parent's attributes alone is logged, not replied (audit-races F7).
   bool probed = false;
-  absl::StatusOr<NewChild> child =
-      RecordNewChild(ctx_, mutation, parent, parent_attr.device, parent_fd,
-                     name, open_for_write, &probed);
+  absl::StatusOr<NewChild> child = RecordNewChild(
+      ctx_, mutation, parent, parent_fd, name, open_for_write, &probed);
   mutation.End();
   // The create changed `parent` (its modify fields, and its link count for
   // a directory), which the kernel marks stale without moving its
@@ -2867,7 +2866,7 @@ absl::Status DirCacheFS::ReresolveAfterFailure(
 
 void DirCacheFS::RemovedRecords::Keep(InodeId id, Removed removed) {
   Erase(id);
-  identities_.Add(removed.row.device, removed.row.backing_ino,
+  identities_.Add(removed.row.backing_ino,
                   {.id = id, .fuse_gen = removed.row.fuse_gen});
   table_.emplace(id, std::move(removed));
 }
@@ -2884,9 +2883,9 @@ void DirCacheFS::RemovedRecords::Erase(InodeId id) {
   // it, which only a change behind dcfs's back, unsupported, can make):
   // its holder stays.
   if (std::optional<RemovedIdentities::Holder> holder =
-          identities_.Holding(row.device, row.backing_ino);
+          identities_.Holding(row.backing_ino);
       holder.has_value() && holder->id == id) {
-    identities_.Remove(row.device, row.backing_ino);
+    identities_.Remove(row.backing_ino);
   }
   table_.erase(it);
 }
@@ -3004,8 +3003,8 @@ void DirCacheFS::RecordNamedRow(InodeId id, const Removed &removed,
                << "handles will get ESTALE): " << row.status();
     return;
   }
-  absl::Status recorded = RecordNamedRemoved(
-      ctx_, id, removed.row.fuse_gen, removed.fd, removed.row.device, hold);
+  absl::Status recorded =
+      RecordNamedRemoved(ctx_, id, removed.row.fuse_gen, removed.fd, hold);
   LOG_IF(ERROR, !recorded.ok())
       << "inode " << id << " has a name on the backing filesystem that "
       << "a link gave it but could not record, and no row: its NFS "
@@ -4268,16 +4267,10 @@ absl::Status DirCacheFS::Fsyncdir(FuseRequest &req, InodeId id,
 }
 
 absl::Status DirCacheFS::Statfs(FuseRequest &req, InodeId id) {
-  // StatFilesystem() calls GetAttr() itself (it isn't a
-  // DirCacheFS method and so can't use RequireAttr()); check here first so
-  // a stale nodeid comes back ESTALE rather than whatever plain NotFound
-  // maps to.
+  // A stale nodeid is ESTALE; every other, a removed object's and a stub's
+  // too, is on the source filesystem.
   RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());
-  // Every object dcfs serves is on the source filesystem (it reads a clone
-  // of SOURCE's mount, with nothing mounted below it: CloneSource), so the
-  // root answers for a removed one, and for a stub.
-  if (removed_.Contains(id) || IsStub(id)) id = kRootInode;
-  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_, id));
+  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_));
   return req.ReplyStatfs(st);
 }
 
@@ -5147,7 +5140,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
                    OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(ctx_, caller, parent_fd,
                                                 open_flags, request.mode));
-  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, parent, fd));
+  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, fd));
   // The descriptor is the file's shared backing file (it is O_RDWR, and a
   // brand new inode cannot have another): registered once, as Create's.
   int backing_id = RegisterBackingFile(fd);

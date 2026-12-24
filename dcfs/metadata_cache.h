@@ -20,7 +20,6 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "dcfs/context.h"
-#include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/subvolume.h"
 
@@ -39,8 +38,9 @@
 //
 // Identity model (see also schema.sql):
 //  - An InodeId is the FUSE nodeid, never reused.
-//  - A row's backing identity is (device, backing_ino, backing_gen); hard
-//    links to one backing file share one row.
+//  - A row's backing identity is (backing_ino, backing_gen), on the one
+//    filesystem the database serves; hard links to one backing file share
+//    one row.
 //  - Each dentry is present (-> an inode), absent, unknown, or refused
 //    (the name exists but dcfs refuses to cache it: a btrfs subvolume below
 //    --source, see README.md's Limitations; it must never be reported as
@@ -150,7 +150,6 @@ struct CachedAttr {
   // refuses it, a corrupt row (design.md: EIO).
   std::optional<StatxTimeSet> times;
   uint32_t fuse_gen = 0;
-  DeviceId device;
   uint64_t backing_ino = 0;
   uint64_t backing_gen = 0;
 };
@@ -253,15 +252,6 @@ struct UpsertResult {
   bool created = false;
 };
 
-struct FilesystemRow {
-  DeviceId device;
-  int64_t fstype = 0;
-  // The directory containing this filesystem's mount point, and the name of
-  // the mount point within it. Both nullopt for the source filesystem.
-  std::optional<InodeId> parent_inode;
-  std::optional<std::string> boundary_name;
-};
-
 // --- Reads ----------------------------------------------------------------
 
 // What is cached about (parent, name); see the identity model above. A
@@ -272,7 +262,7 @@ absl::StatusOr<LookupResult> CachedLookup(Context &ctx, InodeId parent,
 
 // NotFound if there is no row for `id` (e.g. it was invalidated; the FUSE
 // layer answers ESTALE). InvalidArgument for a row that holds a value out
-// of its column's range, a corrupt or foreign one, as for a malformed device.
+// of its column's range, a corrupt or foreign one.
 absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id);
 
 // What a row's object is on its filesystem, with GetAttr's errors but for an
@@ -367,7 +357,7 @@ absl::StatusOr<std::optional<std::string>> GetXattr(Context &ctx, InodeId id,
                                                     std::string_view name);
 
 // NotFound if there is no row for `id` or the row has no handle;
-// InvalidArgument as GetAttr if its device or handle type is no such value.
+// InvalidArgument as GetAttr if its handle type is no such value.
 absl::StatusOr<FileHandle> GetHandle(Context &ctx, InodeId id);
 
 // What GetAttr and GetHandle return for `id`, from one read of its row: the
@@ -378,10 +368,6 @@ struct AttrAndHandle {
   FileHandle handle;
 };
 absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &ctx, InodeId id);
-
-// The source filesystem's device (cache_state.source_device_id): the
-// Context's copy, which InitRoot made, else the table's.
-absl::StatusOr<DeviceId> SourceDevice(Context &ctx);
 
 // The directory containing directory `dir`: the parent of the one present
 // dentry pointing at it. The root is its own parent. nullopt (unknown) if
@@ -407,32 +393,24 @@ struct NamesToAsk {
 absl::StatusOr<NamesToAsk> NamesToAskAbout(Context &ctx, InodeId id,
                                            size_t limit);
 
-// All filesystems, in the order they were added.
-absl::StatusOr<std::vector<FilesystemRow>> ListFilesystems(Context &ctx);
-
-// NotFound if `device` is not registered.
-absl::StatusOr<FilesystemRow> GetFilesystem(Context &ctx,
-                                            const DeviceId &device);
-
 // --- Writes (each is one transaction) --------------------------------------
 
-// Records the backing object identified by (handle.device, stx.stx_ino,
-// backing_gen), with attributes from `stx` (now valid) and handle `handle`.
+// Records the backing object identified by (stx.stx_ino, backing_gen),
+// with attributes from `stx` (now valid) and handle `handle`.
 // If that identity already has a row describing the same object -- its
 // generation equals backing_gen when both are known (nonzero: 0 means the
 // generation could not be read), its stored handle (handle_type and bytes)
 // equals `handle`, and its birth time agrees with stx's (BtimesAgree:
 // unknown on either side agrees; two known ones, the epoch included, only
 // when equal) -- that row is updated.
-// Otherwise every row for the same (device, ino) -- the backing filesystem
+// Otherwise every row for the same inode number -- the backing filesystem
 // recycled the inode number, possibly with the same or no generation -- is
 // invalidated, and a new row is
 // created with a fresh fuse_gen drawn from ctx.rng (uniformly random, never
 // 0), unless a removed record holds the object (ctx.removed): then its
 // nodeid gets its row back, with its fuse_gen (row F1632), and the record's
-// nodeid is noted there (RemovedIdentities::NoteReinstated). handle.device
-// must already be
-// registered via AddFilesystem(). Not for the root; see UpsertRoot().
+// nodeid is noted there (RemovedIdentities::NoteReinstated). Not
+// for the root; see UpsertRoot().
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
                                          const struct statx &stx,
                                          uint64_t backing_gen);
@@ -441,8 +419,7 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
 // identity, attributes and handle. Never creates a row and never changes
 // its fuse_gen (always 0). As UpdateAttr, a birth time `stx` does not
 // report keeps the row's known one (R2: the start's root check establishes
-// the root as FindMatchingRows establishes a row). handle.device must be
-// the source device.
+// the root as FindMatchingRows establishes a row).
 absl::Status UpsertRoot(Context &ctx, const FileHandle &handle,
                         const struct statx &stx, uint64_t backing_gen);
 
@@ -1168,20 +1145,6 @@ absl::StatusOr<int64_t> CountDirtyRows(Context &ctx);
 // handle to the old one gets ESTALE. Directories are left (a removed one's
 // row goes at once). Returns how many rows went. One transaction.
 absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx);
-
-// Registers a filesystem. AlreadyExists if `device` is already registered;
-// NotFound if `parent` is given but has no row.
-absl::Status AddFilesystem(Context &ctx, const DeviceId &device, int64_t fstype,
-                           std::optional<InodeId> parent,
-                           std::optional<std::string> boundary_name);
-
-// Forgets everything cached about filesystem `device`: its row, and by
-// cascade its inodes (with their dentries, xattrs, symlinks, directories)
-// and any filesystems mounted beneath it. Its boundary dentry becomes
-// unknown (not absent), so the mount point is rediscovered on the next
-// lookup. Must not be the source
-// device. NotFound if `device` is not registered.
-absl::Status PurgeFilesystem(Context &ctx, const DeviceId &device);
 
 }  // namespace dcfs
 

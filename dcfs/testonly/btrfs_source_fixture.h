@@ -15,7 +15,6 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/clone_source.h"
-#include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep

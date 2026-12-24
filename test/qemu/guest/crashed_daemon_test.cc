@@ -491,11 +491,14 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
                   .repair = "UPDATE directories SET children_complete = 0 "
                             "WHERE inode = 1",
                   .says = "column children_complete: 2"},
-           Damage{.sql = "UPDATE cache_state SET source_device_id = "
-                         "zeroblob(24)",
-                  .repair = "UPDATE cache_state SET source_device_id = "
-                            "(SELECT device_id FROM inodes WHERE id = 1)",
-                  .says = "was created for filesystem 00000000-"},
+           // Its bytes, rotated by one: another filesystem's identity.
+           Damage{.sql = "UPDATE cache_state SET source_identity = "
+                         "CAST(substr(source_identity, 2) || "
+                         "substr(source_identity, 1, 1) AS BLOB)",
+                  .repair = "UPDATE cache_state SET source_identity = "
+                            "CAST(substr(source_identity, -1) || "
+                            "substr(source_identity, 1, 23) AS BLOB)",
+                  .says = "was created for filesystem "},
            Damage{.sql = "UPDATE inodes SET backing_ino = backing_ino + 1 "
                          "WHERE id = 1",
                   .repair = "UPDATE inodes SET backing_ino = backing_ino - 1 "

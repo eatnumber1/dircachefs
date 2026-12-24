@@ -24,7 +24,7 @@ which indexes to read for which task.
 - Runtime invariant checks run while tests run.
   [design](/docs/rules/design/runtime-invariant-checks.md)
 - Identity comes from the backing filesystem, and a row matches a backing object
-  only if device, inode, generation, handle and birth time agree.
+  only if inode, generation, handle and birth time agree.
   [design](/docs/rules/design/identity-model.md),
   [design](/docs/rules/design/identity-match.md)
 - Every mutation is three phases: mark unknown durably, make the backing

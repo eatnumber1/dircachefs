@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <tuple>
 
 #include "absl/status/statusor.h"
 #include "dcfs/backing_filesystem.h"  // IWYU pragma: export
@@ -30,16 +29,6 @@ struct DeviceId {
   }
   friend bool operator!=(const DeviceId &a, const DeviceId &b) {
     return !(a == b);
-  }
-  // By the uuid bytes, then the subvolume id: the order MountFds walks its
-  // descriptors in.
-  friend bool operator<(const DeviceId &a, const DeviceId &b) {
-    return std::tie(a.uuid, a.subvol_id) < std::tie(b.uuid, b.subvol_id);
-  }
-
-  template <typename H>
-  friend H AbslHashValue(H h, const DeviceId &id) {
-    return H::combine(std::move(h), id.uuid, id.subvol_id);
   }
 
   // Serializes to a fixed 24-byte string: the 16 uuid bytes followed by

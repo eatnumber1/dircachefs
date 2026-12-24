@@ -793,8 +793,8 @@ class ProtocolEvents {
   // (Startup's probe of the recovered rows has not run yet).
   virtual void CheckRunStarting(Context & /*ctx*/) {}
 
-  // Startup is done: StartRun, InitRoot, StartupPurge and the
-  // probe of the recovered rows, so the state is the one the first request
+  // Startup is done: StartRun, InitRoot and the probe of the
+  // recovered rows, so the state is the one the first request
   // will see.
   virtual void CheckRunStarted(Context & /*ctx*/) {}
 

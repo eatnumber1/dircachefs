@@ -29,7 +29,6 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
-#include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -117,7 +116,6 @@ class BackingTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
     ASSERT_THAT(Migrate(db_, root), ::absl_testing::IsOk());
     ASSERT_THAT(InitRoot(ctx_, std::move(owned)), ::absl_testing::IsOk());
-    source_device_ = root.device_id;  // The fd is now owned by mounts_.
   }
 
   void TearDown() override;
@@ -194,11 +192,8 @@ class BackingTest : public ::testing::Test {
 
   std::string source_;
   // The source's mount fd, which mounts_ owns.
-  const FileDescriptor &SourceFd() const {
-    return **mounts_.Get(source_device_);
-  }
+  const FileDescriptor &SourceFd() const { return **mounts_.Get(); }
 
-  DeviceId source_device_;
   bool xattrs_supported_ = false;
   std::vector<std::pair<std::string, mode_t>> locked_;
   sqlite3::Connection db_;

@@ -32,7 +32,7 @@ namespace dcfs {
 namespace {
 
 // Views the bytes of `s` as a blob for Statement::Bind(). Several schema
-// columns that hold raw bytes (e.g. filesystems.device_id) are declared
+// columns that hold raw bytes (e.g. cache_state.source_identity) are declared
 // BLOB in a STRICT table, which -- unlike an ordinary table -- rejects a
 // TEXT value outright rather than coercing it, so these must go through
 // the span<uint8_t> Bind() overload rather than the string_view one.
@@ -110,24 +110,17 @@ absl::StatusOr<bool> RootInodeExists(sqlite3::Connection &db) {
 absl::Status CreateSchema(sqlite3::Connection &db, const RootIdentity &root) {
   RETURN_IF_ERROR(db.ExecScript(kSchemaSql));
 
-  std::string device_id_bytes = root.device_id.Serialize();
+  std::string source_identity = root.device_id.Serialize();
   ASSIGN_OR_RETURN(sqlite3::Statement * state_stmt,
                    db.Prepared(kSqlCreateSchemaState));
   RETURN_IF_ERROR(state_stmt->Bind(1, kSchemaVersion));
-  RETURN_IF_ERROR(state_stmt->Bind(2, AsBlob(device_id_bytes)));
+  RETURN_IF_ERROR(state_stmt->Bind(2, AsBlob(source_identity)));
   RETURN_IF_ERROR(state_stmt->ExecuteOnce());
-
-  ASSIGN_OR_RETURN(sqlite3::Statement * fs_stmt,
-                   db.Prepared(kSqlCreateSchemaFilesystem));
-  RETURN_IF_ERROR(fs_stmt->Bind(1, AsBlob(device_id_bytes)));
-  RETURN_IF_ERROR(fs_stmt->Bind(2, root.fstype));
-  RETURN_IF_ERROR(fs_stmt->ExecuteOnce());
 
   ASSIGN_OR_RETURN(sqlite3::Statement * inode_stmt,
                    db.Prepared(kSqlCreateSchemaInode));
-  RETURN_IF_ERROR(inode_stmt->Bind(1, AsBlob(device_id_bytes)));
-  RETURN_IF_ERROR(inode_stmt->Bind(2, root.backing_ino));
-  RETURN_IF_ERROR(inode_stmt->Bind(3, root.backing_gen));
+  RETURN_IF_ERROR(inode_stmt->Bind(1, root.backing_ino));
+  RETURN_IF_ERROR(inode_stmt->Bind(2, root.backing_gen));
   RETURN_IF_ERROR(inode_stmt->ExecuteOnce());
 
   ASSIGN_OR_RETURN(sqlite3::Statement * dir_stmt,
@@ -190,6 +183,8 @@ absl::Status StartFreshIfOlder(sqlite3::Connection &db,
 // every request.
 absl::Status CheckStoredValues(sqlite3::Connection &db) {
   RETURN_IF_ERROR(ListHeldMounts(db).status());
+  // The one record of which filesystem the rows and their handles are of.
+  RETURN_IF_ERROR(GetSourceIdentity(db).status());
   RETURN_IF_ERROR(GetCleanShutdown(db).status());
   RETURN_IF_ERROR(GetSyncOwed(db).status());
   // The root's fuse_gen is read with every read of its row, and its
@@ -265,10 +260,10 @@ absl::StatusOr<int64_t> GetSchemaVersion(sqlite3::Connection &db) {
       [](sqlite3::Statement &row) { return row.Column<int64_t>(0); });
 }
 
-absl::StatusOr<DeviceId> GetSourceDeviceId(sqlite3::Connection &db) {
+absl::StatusOr<DeviceId> GetSourceIdentity(sqlite3::Connection &db) {
   ASSIGN_OR_RETURN(std::string bytes,
                    ReadCacheState<std::string>(
-                       db, kSqlGetSourceDeviceId, [](sqlite3::Statement &row) {
+                       db, kSqlGetSourceIdentity, [](sqlite3::Statement &row) {
                          std::vector<uint8_t> blob =
                              row.Column<std::vector<uint8_t>>(0);
                          return std::string(blob.begin(), blob.end());

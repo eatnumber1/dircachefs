@@ -32,10 +32,8 @@
 #include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "dcfs/context.h"
-#include "dcfs/device_id.h"
 #include "dcfs/escape.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/span_of.h"
@@ -191,15 +189,6 @@ absl::Status BindHandle(Statement &stmt, int first, const FileHandle &handle) {
   return stmt.Bind(first + 1, std::span<const uint8_t>(handle.bytes));
 }
 
-absl::StatusOr<FilesystemRow> ReadFilesystemRow(Statement &row) {
-  FilesystemRow fs;
-  ASSIGN_OR_RETURN(fs.device, DeviceId::Parse(row.Column<std::string>(0)));
-  fs.fstype = row.Column<int64_t>(1);
-  fs.parent_inode = row.Column<std::optional<int64_t>>(2);
-  fs.boundary_name = row.Column<std::optional<std::string>>(3);
-  return fs;
-}
-
 }  // namespace
 
 // --- Reads ----------------------------------------------------------------
@@ -301,7 +290,6 @@ namespace {
 enum RowColumn : int {
   kRowAttrsValid,
   kRowFuseGen,
-  kRowDeviceId,
   kRowBackingIno,
   kRowBackingGen,
   kRowMode,
@@ -315,13 +303,10 @@ enum RowColumn : int {
 };
 
 // The columns of a row that are not narrower than SQLite's integers: the
-// backing identity (kRowDeviceId, kRowBackingIno and kRowBackingGen) and the
-// times, into `attr`.
+// backing identity (kRowBackingIno and kRowBackingGen) and the times, into
+// `attr`.
 absl::Status DecodeIdentityAndTimes(Statement &row, int base,
                                     CachedAttr &attr) {
-  ASSIGN_OR_RETURN(
-      attr.device,
-      DeviceId::Parse(row.Column<std::string_view>(base + kRowDeviceId)));
   attr.backing_ino = row.Column<uint64_t>(base + kRowBackingIno);
   attr.backing_gen = row.Column<uint64_t>(base + kRowBackingGen);
   // Each pair once, into the fields; the reply boundary builds the struct
@@ -784,14 +769,11 @@ absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(
       bool found, ReadOne(*stmt, [&](Statement &row) -> absl::Status {
         RETURN_IF_ERROR(DecodeAttr(row, 0, result.attr));
-        // The handle's columns follow the attributes' (five identity
-        // columns and kAttrColumns); its device is the row's device_id,
-        // decoded above.
-        constexpr int handle_type = kNumAttrColumns + 5;
+        // The handle's columns follow the attributes'.
+        constexpr int handle_type = kRowMode + kNumAttrColumns;
         if (row.ColumnIsNull(handle_type + 1)) {
           return NotFoundErrorBuilder() << "No cached handle for inode " << id;
         }
-        result.handle.device = result.attr.device;
         ASSIGN_OR_RETURN(result.handle.handle_type,
                          row.ColumnInRange<int>(handle_type));
         result.handle.bytes = row.Column<std::vector<uint8_t>>(handle_type + 1);
@@ -801,22 +783,15 @@ absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &ctx, InodeId id) {
   return result;
 }
 
-absl::StatusOr<DeviceId> SourceDevice(Context &ctx) {
-  if (ctx.source_device.has_value()) return *ctx.source_device;
-  return GetSourceDeviceId(ctx.db);
-}
-
 absl::StatusOr<FileHandle> GetHandle(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetHandle, id));
   std::optional<FileHandle> handle;
   ASSIGN_OR_RETURN(
       bool found, ReadOne(*stmt, [&](Statement &row) -> absl::Status {
-        if (row.ColumnIsNull(2)) return absl::OkStatus();
+        if (row.ColumnIsNull(1)) return absl::OkStatus();
         FileHandle fh;
-        ASSIGN_OR_RETURN(fh.device,
-                         DeviceId::Parse(row.Column<std::string>(0)));
-        ASSIGN_OR_RETURN(fh.handle_type, row.ColumnInRange<int>(1));
-        fh.bytes = row.Column<std::vector<uint8_t>>(2);
+        ASSIGN_OR_RETURN(fh.handle_type, row.ColumnInRange<int>(0));
+        fh.bytes = row.Column<std::vector<uint8_t>>(1);
         handle = std::move(fh);
         return absl::OkStatus();
       }));
@@ -876,33 +851,6 @@ absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &ctx,
   return parents.front();
 }
 
-absl::StatusOr<std::vector<FilesystemRow>> ListFilesystems(Context &ctx) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlListFilesystems));
-  std::vector<FilesystemRow> result;
-  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) -> absl::Status {
-    ASSIGN_OR_RETURN(FilesystemRow fs, ReadFilesystemRow(row));
-    result.push_back(std::move(fs));
-    return absl::OkStatus();
-  }));
-  return result;
-}
-
-absl::StatusOr<FilesystemRow> GetFilesystem(Context &ctx,
-                                            const DeviceId &device) {
-  ASSIGN_OR_RETURN(Statement * stmt,
-                   Query(ctx, kSqlGetFilesystem, Blob(device.Serialize())));
-  std::optional<FilesystemRow> result;
-  ASSIGN_OR_RETURN(bool found,
-                   ReadOne(*stmt, [&](Statement &row) -> absl::Status {
-                     ASSIGN_OR_RETURN(result, ReadFilesystemRow(row));
-                     return absl::OkStatus();
-                   }));
-  if (!found) {
-    return NotFoundErrorBuilder() << "No filesystem " << device.ToString();
-  }
-  return *std::move(result);
-}
-
 // --- Writes ---------------------------------------------------------------
 
 namespace {
@@ -936,11 +884,11 @@ struct MatchingRows {
   std::vector<InodeId> stale;
 };
 
-absl::StatusOr<MatchingRows> FindMatchingRows(
-    Context &ctx, const std::string &device, uint64_t ino,
-    const FileHandle &handle, uint64_t backing_gen, const struct statx &stx) {
-  ASSIGN_OR_RETURN(Statement * find,
-                   Query(ctx, kSqlFindMatchingInodes, Blob(device), ino));
+absl::StatusOr<MatchingRows> FindMatchingRows(Context &ctx, uint64_t ino,
+                                              const FileHandle &handle,
+                                              uint64_t backing_gen,
+                                              const struct statx &stx) {
+  ASSIGN_OR_RETURN(Statement * find, Query(ctx, kSqlFindMatchingInodes, ino));
   std::optional<absl::Time> probed_btime = KnownBtime(stx);
   MatchingRows rows;
   RETURN_IF_ERROR(find->ForEachRow([&](Statement &row) {
@@ -1007,19 +955,17 @@ absl::Status UpdateMatchingRow(Context &ctx, InodeId id,
 }
 
 // No existing row matched: insert a fresh one with a new random fuse_gen.
-absl::StatusOr<UpsertResult> InsertNewRow(Context &ctx,
-                                          const std::string &device,
-                                          uint64_t ino, uint64_t backing_gen,
+absl::StatusOr<UpsertResult> InsertNewRow(Context &ctx, uint64_t ino,
+                                          uint64_t backing_gen,
                                           const FileHandle &handle,
                                           const struct statx &stx) {
   // Random, never 0 (the root's): see schema.sql's identity model.
   const uint32_t fuse_gen = absl::Uniform(absl::IntervalClosedClosed, ctx.rng,
                                           uint32_t{1}, UINT32_MAX);
   ASSIGN_OR_RETURN(Statement * insert, ctx.db.Prepared(kSqlInsertNewRow));
-  RETURN_IF_ERROR(insert->BindAll(Blob(device), ino, backing_gen,
-                                  static_cast<int64_t>(fuse_gen)));
-  RETURN_IF_ERROR(BindHandle(*insert, 5, handle));
-  RETURN_IF_ERROR(BindAttrs(*insert, 7, stx));
+  RETURN_IF_ERROR(insert->BindAll(ino, backing_gen, int64_t{fuse_gen}));
+  RETURN_IF_ERROR(BindHandle(*insert, 4, handle));
+  RETURN_IF_ERROR(BindAttrs(*insert, 6, stx));
   RETURN_IF_ERROR(insert->ExecuteOnce());
   InodeId id = ctx.db.LastInsertRowId();
   RETURN_IF_ERROR(NoteUncachedTimes(ctx, id, stx));
@@ -1032,12 +978,10 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
                             const FileHandle &handle, const struct statx &stx,
                             uint64_t backing_gen, ReinstatedHold hold) {
   ASSIGN_OR_RETURN(Statement * insert, ctx.db.Prepared(kSqlReinstateInode));
-  const std::string device = handle.device.Serialize();
-  RETURN_IF_ERROR(insert->BindAll(id, Blob(device),
-                                  static_cast<uint64_t>(stx.stx_ino),
+  RETURN_IF_ERROR(insert->BindAll(id, static_cast<uint64_t>(stx.stx_ino),
                                   backing_gen, static_cast<int64_t>(fuse_gen)));
-  RETURN_IF_ERROR(BindHandle(*insert, 6, handle));
-  RETURN_IF_ERROR(BindAttrs(*insert, 8, stx));
+  RETURN_IF_ERROR(BindHandle(*insert, 5, handle));
+  RETURN_IF_ERROR(BindAttrs(*insert, 7, stx));
   RETURN_IF_ERROR(insert->ExecuteOnce());
   // A relinked object is a written file, always (only an O_TMPFILE file,
   // born with a writable open, can get a name back: fs/namei.c:vfs_link's
@@ -1069,22 +1013,12 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
                                          const struct statx &stx,
                                          uint64_t backing_gen) {
-  const std::string device = handle.device.Serialize();
   const uint64_t ino = stx.stx_ino;
   UpsertResult result;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(Statement * fs_stmt,
-                     Query(ctx, kSqlFilesystemExists, Blob(device)));
-    ASSIGN_OR_RETURN(bool fs_known, ReadOne(*fs_stmt, [](Statement &) {
-                       return absl::OkStatus();
-                     }));
-    RET_CHECK(fs_known) << "UpsertInode on unregistered filesystem "
-                        << handle.device.ToString();
-
     // Collected up front so the cursor is closed before we write.
-    ASSIGN_OR_RETURN(
-        MatchingRows rows,
-        FindMatchingRows(ctx, device, ino, handle, backing_gen, stx));
+    ASSIGN_OR_RETURN(MatchingRows rows,
+                     FindMatchingRows(ctx, ino, handle, backing_gen, stx));
 
     if (rows.existing.has_value()) {
       InodeId id = rows.existing->id;
@@ -1109,7 +1043,7 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
     // the row is known to have committed (DirCacheFS::SettleReinstated).
     if (ctx.removed != nullptr) {
       if (std::optional<RemovedIdentities::Holder> holder =
-              ctx.removed->Holding(handle.device, ino)) {
+              ctx.removed->Holding(ino)) {
         // The kernel holds the nodeid (the record answers for it until its
         // last FORGET): a written hold (which notes the reinstatement).
         RETURN_IF_ERROR(ReinstateInode(ctx, holder->id, holder->fuse_gen,
@@ -1120,8 +1054,7 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
         return absl::OkStatus();
       }
     }
-    ASSIGN_OR_RETURN(result,
-                     InsertNewRow(ctx, device, ino, backing_gen, handle, stx));
+    ASSIGN_OR_RETURN(result, InsertNewRow(ctx, ino, backing_gen, handle, stx));
     return absl::OkStatus();
   }));
   return result;
@@ -1130,17 +1063,12 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
 absl::Status UpsertRoot(Context &ctx, const FileHandle &handle,
                         const struct statx &stx, uint64_t backing_gen) {
   return ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(DeviceId source, SourceDevice(ctx));
-    RET_CHECK(handle.device == source)
-        << "UpsertRoot with a handle on " << handle.device.ToString()
-        << ", not the source device " << source.ToString();
     RETURN_IF_ERROR(RequireInode(ctx, kRootInode));
     // Any other row claiming the root's backing inode number is a leftover
     // from before the number was recycled into the root; it would also
     // collide with the root's new identity.
-    const std::string device = handle.device.Serialize();
     ASSIGN_OR_RETURN(Statement * find,
-                     Query(ctx, kSqlFindStaleRootInodes, Blob(device),
+                     Query(ctx, kSqlFindStaleRootInodes,
                            static_cast<uint64_t>(stx.stx_ino), kRootInode));
     std::vector<InodeId> stale;
     RETURN_IF_ERROR(find->ForEachRow([&](Statement &row) {
@@ -1674,9 +1602,8 @@ absl::Status NoteMountpoint(Context &ctx, std::string_view name, InodeId id) {
 absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
     Context &ctx, const FileHandle &handle, uint64_t backing_gen,
     const struct statx &stx) {
-  ASSIGN_OR_RETURN(MatchingRows rows,
-                   FindMatchingRows(ctx, handle.device.Serialize(), stx.stx_ino,
-                                    handle, backing_gen, stx));
+  ASSIGN_OR_RETURN(MatchingRows rows, FindMatchingRows(ctx, stx.stx_ino, handle,
+                                                       backing_gen, stx));
   if (!rows.existing.has_value()) return std::nullopt;
   return rows.existing->id;
 }
@@ -1686,42 +1613,6 @@ absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name) {
     RETURN_IF_ERROR(
         Execute(ctx, kSqlDeleteDentry, parent, Blob(name)).status());
     return Execute(ctx, kSqlMarkIncomplete, parent).status();
-  });
-}
-
-absl::Status AddFilesystem(Context &ctx, const DeviceId &device, int64_t fstype,
-                           std::optional<InodeId> parent,
-                           std::optional<std::string> boundary_name) {
-  return ctx.db.Transaction([&]() -> absl::Status {
-    absl::StatusOr<FilesystemRow> existing = GetFilesystem(ctx, device);
-    if (existing.ok()) {
-      return AlreadyExistsErrorBuilder()
-             << "Filesystem " << device.ToString() << " already exists";
-    }
-    if (!absl::IsNotFound(existing.status())) return existing.status();
-    if (parent.has_value()) {
-      RETURN_IF_ERROR(RequireInode(ctx, *parent));
-    }
-    std::optional<std::span<const uint8_t>> name;
-    if (boundary_name.has_value()) name = Blob(*boundary_name);
-    return Execute(ctx, kSqlInsertFilesystem, Blob(device.Serialize()), fstype,
-                   parent, name)
-        .status();
-  });
-}
-
-absl::Status PurgeFilesystem(Context &ctx, const DeviceId &device) {
-  return ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(DeviceId source, SourceDevice(ctx));
-    RET_CHECK(device != source) << "cannot purge the source filesystem";
-    ASSIGN_OR_RETURN(FilesystemRow fs, GetFilesystem(ctx, device));
-    RETURN_IF_ERROR(
-        Execute(ctx, kSqlDeleteFilesystem, Blob(device.Serialize())).status());
-    // The cascade above deleted the filesystem's inodes, and the schema's
-    // inodes_delete_unknowns trigger made the boundary dentry pointing at
-    // its root unknown (the mount point is not absent, merely forgotten), so
-    // the parent rediscovers it.
-    return absl::OkStatus();
   });
 }
 

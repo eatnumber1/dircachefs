@@ -17,7 +17,7 @@ A row describes the same backing object only if all of these hold
 (`UpsertInode` when recording, `VerifyBackingIdentity` in
 `backing.cc` when reopening):
 
-- the device and inode number match;
+- the inode numbers match (both are on the filesystem the start checked);
 - the generations match, when both are known (nonzero);
 - the stored handle bytes match;
 - the birth times match, when both are known ("known" is a birth time the

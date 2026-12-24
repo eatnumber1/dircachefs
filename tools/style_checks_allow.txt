@@ -178,8 +178,6 @@ dcfs/backing_syscalls_test.cc|CallEveryBackingWrapper|cppcoreguidelines-avoid-ma
 dcfs/backing_syscalls_test.cc|TEST|const_local_value|1
 dcfs/backing_syscalls_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing_test.cc|<file scope>|pointer_without_nullability|3
-dcfs/backing_test.cc|AddFakeMount|const_local_value|1
-dcfs/backing_test.cc|AddFakeMount|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/backing_test.cc|DbPath|concurrency-mt-unsafe|1
 dcfs/backing_test.cc|OtherDevice|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|2
@@ -424,12 +422,10 @@ dcfs/fd_test.cc|OpenTmpdir|concurrency-mt-unsafe|1
 dcfs/fd_test.cc|TEST|bugprone-use-after-move|2
 dcfs/fd_test.cc|TEST|const_local_value|6
 dcfs/fd_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/file_handle.cc|FileHandle::Parse|cppcoreguidelines-avoid-magic-numbers|5
-dcfs/file_handle.cc|FileHandle::Serialize|cppcoreguidelines-avoid-magic-numbers|4
-dcfs/file_handle_test.cc|MakeArbitraryHandle|cppcoreguidelines-avoid-magic-numbers|33
+dcfs/file_handle_test.cc|MakeArbitraryHandle|cppcoreguidelines-avoid-magic-numbers|18
 dcfs/file_handle_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/file_handle_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|9
-dcfs/file_handle_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|3
+dcfs/file_handle_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
+dcfs/file_handle_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fixed_string_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/fsck.cc|CheckCacheDatabase|const_local_value|1
 dcfs/fsck.cc|FsckMain|const_local_value|2
@@ -451,7 +447,7 @@ dcfs/fsck_test.cc|TEST|const_local_value|16
 dcfs/fsck_test.cc|TEST_F|const_local_value|7
 dcfs/fsck_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fsck_test.cc|TestFile|concurrency-mt-unsafe|1
-dcfs/fsck_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|2
+dcfs/fsck_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fuse_dispatch.cc|LogRequest|pointer_without_nullability|2
 dcfs/fuse_request.cc|FuseRequest::CallerCapFsetid|const_local_value|2
 dcfs/fuse_request.cc|FuseRequest::CallerShowing|const_local_value|2
@@ -495,8 +491,6 @@ dcfs/metadata_cache.cc|FillXattr|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|FillXattrs|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|FindMatchingRows|const_local_value|1
 dcfs/metadata_cache.cc|ForgetUnnamedRows|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|GetFilesystem|bugprone-unchecked-optional-access|1
-dcfs/metadata_cache.cc|GetFilesystem|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|GetGeneration|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|GetHandle|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|GetSubvolumeRowsDropped|pointer_without_nullability|1
@@ -513,18 +507,15 @@ dcfs/metadata_cache.cc|ListDir|pointer_without_nullability|1
 dcfs/metadata_cache.cc|Mutation::End|pointer_without_nullability|2
 dcfs/metadata_cache.cc|PruneDentriesNotIn|const_local_value|1
 dcfs/metadata_cache.cc|ReadAggregate|pointer_without_nullability|1
-dcfs/metadata_cache.cc|ReadFilesystemRow|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache.cc|CachedReadlink|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|RecoverDirty|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|ReinstateInode|const_local_value|1
 dcfs/metadata_cache.cc|SetRefused|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|TouchAtime|bugprone-implicit-widening-of-multiplication-result|1
 dcfs/metadata_cache.cc|TouchAtime|capturing_mutating_lambda|2
 dcfs/metadata_cache.cc|TouchAtime|const_local_value|1
 dcfs/metadata_cache.cc|TouchAtime|readability-isolate-declaration|1
 dcfs/metadata_cache.cc|UpsertInode|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|UpsertInode|const_local_value|2
-dcfs/metadata_cache.cc|UpsertRoot|const_local_value|1
+dcfs/metadata_cache.cc|UpsertInode|const_local_value|1
 dcfs/metadata_cache.cc|XattrsComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache.h|<file scope>|pointer_without_nullability|4
@@ -540,9 +531,9 @@ dcfs/metadata_cache_test.cc|TEST_F|modernize-use-emplace|1
 dcfs/metadata_cache_test.cc|TEST_F|pointer_without_nullability|29
 dcfs/metadata_cache_test.cc|TEST_F|readability-isolate-declaration|1
 dcfs/metadata_cache_test.cc|TEST_F|status_uninitialized|1
-dcfs/migrate_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|6
+dcfs/migrate_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/migrate_test.cc|TEST_F|pointer_without_nullability|2
-dcfs/migrate_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|2
+dcfs/migrate_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/mount_dcfs.cc|GenericFlagRequest|pointer_without_nullability|1
 dcfs/mount_dcfs.cc|ParseHelperArgsImpl|const_local_value|1
 dcfs/mount_dcfs.cc|ParseHelperArgsImpl|readability-function-cognitive-complexity|1
@@ -555,7 +546,6 @@ dcfs/mount_dcfs.h|<file scope>|google-runtime-int|1
 dcfs/mount_dcfs_test.cc|TEST|bugprone-unchecked-optional-access|2
 dcfs/mount_dcfs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mount_dcfs_test.cc|TEST|google-runtime-int|2
-dcfs/mount_fds_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/mounts_below.cc|ForcedReadOnlyIn|const_local_value|1
 dcfs/mounts_below.cc|ForcedReadOnlyIn|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1

@@ -3,112 +3,45 @@
 
 #include <fcntl.h>
 
-#include <cstddef>
-#include <cstdint>
 #include <string>
 #include <utility>
-#include <vector>
 
-#include "absl/base/nullability.h"
-#include "absl/log/check.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "dcfs/backing_syscalls.h"
-#include "dcfs/device_id.h"
 #include "dcfs/fd.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
-using ::testing::HasSubstr;
-
-DeviceId MakeId(uint8_t seed, uint64_t subvol_id = 0) {
-  DeviceId id;
-  id.uuid.fill(seed);
-  id.subvol_id = subvol_id;
-  return id;
-}
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
 
 // Any valid, harmless fd works: MountFds never dereferences it.
-FileDescriptor OpenPlaceholderFd() {
-  absl::StatusOr<FileDescriptor> opened =
-      BackingOpenat(DirFd::Cwd(), "/", O_PATH);
-  CHECK_OK(opened);
-  return *std::move(opened);
+absl::StatusOr<FileDescriptor> OpenPlaceholderFd() {
+  return BackingOpenat(DirFd::Cwd(), "/", O_PATH);
 }
 
-TEST(MountFdsTest, InsertGetErase) {
+// Before the start sets it there is none to open a handle through, and none
+// to sync; a later one takes its place, so there is never a second.
+TEST(MountFdsTest, HoldsTheOneSetLast) {
   MountFds fds;
-  DeviceId id = MakeId(1);
-  FileDescriptor fd = OpenPlaceholderFd();
-  ASSERT_TRUE(fd.valid());
-  std::string path = ProcFdPath(fd);
+  EXPECT_THAT(fds.Get(), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(fds.Fds(), IsEmpty());
 
-  ASSERT_THAT(fds.Insert(id, std::move(fd)), IsOk());
-  EXPECT_EQ(fds.size(), 1u);
-
-  absl::StatusOr<const FileDescriptor *absl_nonnull> got = fds.Get(id);
-  ASSERT_THAT(got, IsOk());
-  EXPECT_EQ(ProcFdPath(**got), path);
-
-  fds.Erase(id);
-  EXPECT_EQ(fds.size(), 0u);
-  EXPECT_THAT(fds.Get(id), StatusIs(absl::StatusCode::kNotFound));
-}
-
-TEST(MountFdsTest, InsertDuplicateFails) {
-  MountFds fds;
-  DeviceId id = MakeId(2);
-
-  ASSERT_THAT(fds.Insert(id, OpenPlaceholderFd()), IsOk());
-  EXPECT_THAT(fds.Insert(id, OpenPlaceholderFd()),
-              StatusIs(absl::StatusCode::kAlreadyExists));
-  EXPECT_EQ(fds.size(), 1u);
-}
-
-TEST(MountFdsTest, GetNotFoundIncludesDeviceId) {
-  MountFds fds;
-  DeviceId id = MakeId(3, 42);
-  EXPECT_THAT(fds.Get(id),
-              StatusIs(absl::StatusCode::kNotFound, HasSubstr(id.ToString())));
-}
-
-TEST(MountFdsTest, EraseNotPresentIsNoop) {
-  MountFds fds;
-  DeviceId id = MakeId(4);
-  fds.Erase(id);
-  EXPECT_EQ(fds.size(), 0u);
-}
-
-// Fds() is the order the syncfs calls of a sync point go in, so it is the
-// order of the DeviceId (their uuid bytes, then the subvolume id), not that
-// of a hash table, which an absl hash seeds with an address. Thirty ids
-// inserted from the highest down: a hash order equal to the id order by
-// chance is one in 30!.
-TEST(MountFdsTest, FdsAreInDeviceIdOrder) {
-  constexpr size_t kMounts = 30;
-  MountFds fds;
-  std::vector<std::string> path_of_id(kMounts);
-  std::vector<FileDescriptor> opened;
-  for (size_t i = 0; i < kMounts; ++i) {
-    opened.push_back(OpenPlaceholderFd());
-    path_of_id[i] = ProcFdPath(opened.back());
+  for (int i = 0; i < 2; ++i) {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd, OpenPlaceholderFd());
+    std::string path = ProcFdPath(fd);
+    fds.Set(std::move(fd));
+    ASSERT_OK_AND_ASSIGN(const FileDescriptor *got, fds.Get());
+    EXPECT_EQ(ProcFdPath(*got), path);
+    EXPECT_THAT(fds.Fds(), ElementsAre(got));
   }
-  for (size_t i = kMounts; i-- > 0;) {
-    ASSERT_THAT(
-        fds.Insert(MakeId(static_cast<uint8_t>(i), i), std::move(opened[i])),
-        IsOk());
-  }
-  std::vector<std::string> in_order;
-  for (const FileDescriptor *fd : fds.Fds()) {
-    in_order.push_back(ProcFdPath(*fd));
-  }
-  EXPECT_EQ(in_order, path_of_id);
 }
 
 }  // namespace

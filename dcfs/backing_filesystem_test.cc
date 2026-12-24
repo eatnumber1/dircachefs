@@ -4,10 +4,13 @@
 #include <linux/magic.h>
 
 #include <cstdint>
-#include <cstring>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 
+#include "dcfs/file_handle.h"
+#include "dcfs/span_of.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -187,17 +190,15 @@ TEST(BackingFilesystemTest, TheSubvolumeRootHandleIsABtrfsHandleOfObjectid256) {
   constexpr int kFileidBtrfsWithoutParent = 0x4d;
   constexpr uint64_t kFirstFreeObjectid = 256;
   constexpr uint64_t kTree = 0x0102030405060708;
-  HandleBytes handle = SubvolumeRootHandleBytes(kTree);
+  FileHandle handle = SubvolumeRootHandle(kTree);
   EXPECT_EQ(handle.handle_type, kFileidBtrfsWithoutParent);
   ASSERT_EQ(handle.bytes.size(), (2 * sizeof(uint64_t)) + sizeof(uint32_t));
-  uint64_t objectid = 0;
-  uint64_t tree = 0;
-  uint32_t generation = 1;
-  std::memcpy(&objectid, handle.bytes.data(), sizeof(objectid));
-  std::memcpy(&tree, handle.bytes.data() + sizeof(objectid), sizeof(tree));
-  std::memcpy(&generation,
-              handle.bytes.data() + sizeof(objectid) + sizeof(tree),
-              sizeof(generation));
+  std::string bytes(handle.bytes.begin(), handle.bytes.end());
+  std::span<const char> view(bytes);
+  uint64_t objectid = Load<uint64_t>(view);
+  uint64_t tree = Load<uint64_t>(view.subspan(sizeof(objectid)));
+  uint32_t generation =
+      Load<uint32_t>(view.subspan(sizeof(objectid) + sizeof(tree)));
   EXPECT_EQ(objectid, kFirstFreeObjectid);
   EXPECT_EQ(tree, kTree);
   EXPECT_EQ(generation, 0u);

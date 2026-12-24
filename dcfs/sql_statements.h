@@ -78,19 +78,14 @@ inline constexpr std::string_view kSqlLookup =
     "WHERE d.parent = ? AND d.name = ?";
 
 inline constexpr auto kSqlGetAttrText =
-    FixedString(
-        "SELECT attrs_valid, fuse_gen, device_id, backing_ino, "
-        "backing_gen, ") +
+    FixedString("SELECT attrs_valid, fuse_gen, backing_ino, backing_gen, ") +
     kAttrColumns + FixedString(" FROM inodes WHERE id = ?");
 
 inline constexpr std::string_view kSqlGetAttr = kSqlGetAttrText;
 
-// kSqlGetAttr's columns and the handle's type and bytes (its device is the
-// row's device_id, already among them).
+// kSqlGetAttr's columns and the handle's type and bytes.
 inline constexpr auto kSqlGetAttrAndHandleText =
-    FixedString(
-        "SELECT attrs_valid, fuse_gen, device_id, backing_ino, "
-        "backing_gen, ") +
+    FixedString("SELECT attrs_valid, fuse_gen, backing_ino, backing_gen, ") +
     kAttrColumns +
     FixedString(", handle_type, handle FROM inodes WHERE id = ?");
 
@@ -120,14 +115,13 @@ inline constexpr std::string_view kSqlGetGeneration =
 inline constexpr auto kSqlListDirText =
     FixedString(
         "SELECT d.rowid, d.name, d.inode, i.attrs_valid, i.fuse_gen, "
-        "i.device_id, i.backing_ino, i.backing_gen, ") +
+        "i.backing_ino, i.backing_gen, ") +
     kAttrColumns +
     FixedString(
         " FROM dentries d JOIN inodes i ON i.id = d.inode "
         "WHERE d.parent = ?1 AND d.rowid > ?2 AND d.state = 'present' "
         "UNION ALL "
-        "SELECT d.rowid, d.name, s.id, NULL, NULL, NULL, NULL, "
-        "NULL, ") +
+        "SELECT d.rowid, d.name, s.id, NULL, NULL, NULL, NULL, ") +
     kAttrNulls +
     FixedString(
         " FROM dentries d JOIN subvolumes s ON s.parent = d.parent AND "
@@ -174,7 +168,7 @@ inline constexpr std::string_view kSqlGetXattr =
     "SELECT state, value FROM xattrs WHERE inode = ? AND name = ?";
 
 inline constexpr std::string_view kSqlGetHandle =
-    "SELECT device_id, handle_type, handle FROM inodes WHERE id = ?";
+    "SELECT handle_type, handle FROM inodes WHERE id = ?";
 
 inline constexpr std::string_view kSqlPresentDentryByInode =
     "SELECT parent, name FROM dentries WHERE inode = ? AND "
@@ -189,18 +183,10 @@ inline constexpr std::string_view kSqlParentOf =
     "ON d.inode = i.id AND d.state = 'present' WHERE i.id = ? "
     "LIMIT 2";
 
-inline constexpr std::string_view kSqlListFilesystems =
-    "SELECT device_id, fstype, parent_inode, boundary_name "
-    "FROM filesystems ORDER BY rowid";
-
-inline constexpr std::string_view kSqlGetFilesystem =
-    "SELECT device_id, fstype, parent_inode, boundary_name "
-    "FROM filesystems WHERE device_id = ?";
-
 inline constexpr std::string_view kSqlFindMatchingInodes =
     "SELECT id, fuse_gen, backing_gen, handle_type, handle, "
     "btime_s, btime_ns FROM inodes "
-    "WHERE device_id = ? AND backing_ino = ?";
+    "WHERE backing_ino = ?";
 
 inline constexpr auto kSqlUpdateMatchingRowText =
     FixedString(
@@ -224,30 +210,27 @@ inline constexpr std::string_view kSqlUpdateRootIdentity =
 
 inline constexpr auto kSqlInsertNewRowText =
     FixedString(
-        "INSERT INTO inodes (device_id, backing_ino, "
+        "INSERT INTO inodes (backing_ino, "
         "backing_gen, fuse_gen, handle_type, handle, "
         "attrs_valid, ") +
-    kAttrColumns + FixedString(") VALUES (?, ?, ?, ?, ?, ?, 1, ") +
+    kAttrColumns + FixedString(") VALUES (?, ?, ?, ?, ?, 1, ") +
     kAttrPlaceholders + FixedString(")");
 
 inline constexpr std::string_view kSqlInsertNewRow = kSqlInsertNewRowText;
 
 inline constexpr auto kSqlReinstateInodeText =
     FixedString(
-        "INSERT INTO inodes (id, device_id, backing_ino, "
+        "INSERT INTO inodes (id, backing_ino, "
         "backing_gen, fuse_gen, handle_type, handle, "
         "attrs_valid, ") +
-    kAttrColumns + FixedString(") VALUES (?, ?, ?, ?, ?, ?, ?, 1, ") +
+    kAttrColumns + FixedString(") VALUES (?, ?, ?, ?, ?, ?, 1, ") +
     kAttrPlaceholders + FixedString(")");
 
 inline constexpr std::string_view kSqlReinstateInode = kSqlReinstateInodeText;
 
-inline constexpr std::string_view kSqlFilesystemExists =
-    "SELECT 1 FROM filesystems WHERE device_id = ?";
-
 inline constexpr std::string_view kSqlFindStaleRootInodes =
     "SELECT id FROM inodes "
-    "WHERE device_id = ? AND backing_ino = ? AND id != ?";
+    "WHERE backing_ino = ? AND id != ?";
 
 inline constexpr auto kSqlUpdateRootText =
     FixedString(
@@ -360,14 +343,6 @@ inline constexpr std::string_view kSqlDeleteAllXattrs =
 inline constexpr std::string_view kSqlDeleteInode =
     "DELETE FROM inodes WHERE id = ?";
 
-inline constexpr std::string_view kSqlInsertFilesystem =
-    "INSERT INTO filesystems "
-    "(device_id, fstype, parent_inode, boundary_name) "
-    "VALUES (?, ?, ?, ?)";
-
-inline constexpr std::string_view kSqlDeleteFilesystem =
-    "DELETE FROM filesystems WHERE device_id = ?";
-
 // Of a row already there only what it needs may rise: a new object's directory
 // covers it as it was made, not a read since.
 inline constexpr std::string_view kSqlMarkAtimeDirty =
@@ -471,7 +446,7 @@ inline constexpr std::string_view kSqlIsHeld =
 // cache::HeldCopy: the copy as DecodeAttr reads a row (copied in
 // attrs_valid's place), the identity columns the inode's own.
 inline constexpr std::string_view kSqlHeldCopy =
-    "SELECT h.copied, i.fuse_gen, i.device_id, i.backing_ino, "
+    "SELECT h.copied, i.fuse_gen, i.backing_ino, "
     "i.backing_gen, h.mode, h.nlink, h.uid, h.gid, h.rdev, h.size, "
     "h.blocks, h.blksize, h.atime_s, h.atime_ns, h.mtime_s, h.mtime_ns, "
     "h.ctime_s, h.ctime_ns, h.btime_s, h.btime_ns FROM held_inodes AS h "
@@ -598,19 +573,13 @@ inline constexpr std::string_view kSqlRootStoredValues =
 
 inline constexpr std::string_view kSqlCreateSchemaState =
     "INSERT INTO cache_state "
-    "(id, schema_version, source_device_id, clean_shutdown, "
+    "(id, schema_version, source_identity, clean_shutdown, "
     " boot_id, mount_id, sync_owed) VALUES (1, ?, ?, 1, NULL, NULL, 1)";
-
-inline constexpr std::string_view kSqlCreateSchemaFilesystem =
-    "INSERT INTO filesystems "
-    "(device_id, fstype, parent_inode, boundary_name) "
-    "VALUES (?, ?, NULL, NULL)";
 
 inline constexpr std::string_view kSqlCreateSchemaInode =
     "INSERT INTO inodes "
-    "(id, device_id, backing_ino, backing_gen, fuse_gen, "
-    " attrs_valid) "
-    "VALUES (1, ?, ?, ?, 0, 0)";
+    "(id, backing_ino, backing_gen, fuse_gen, attrs_valid) "
+    "VALUES (1, ?, ?, 0, 0)";
 
 inline constexpr std::string_view kSqlCreateSchemaDirectory =
     "INSERT INTO directories (inode, children_complete) "
@@ -619,8 +588,8 @@ inline constexpr std::string_view kSqlCreateSchemaDirectory =
 inline constexpr std::string_view kSqlGetSchemaVersion =
     "SELECT schema_version FROM cache_state WHERE id = 1";
 
-inline constexpr std::string_view kSqlGetSourceDeviceId =
-    "SELECT source_device_id FROM cache_state WHERE id = 1";
+inline constexpr std::string_view kSqlGetSourceIdentity =
+    "SELECT source_identity FROM cache_state WHERE id = 1";
 
 inline constexpr std::string_view kSqlGetCleanShutdown =
     "SELECT clean_shutdown FROM cache_state WHERE id = 1";
@@ -728,15 +697,12 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlPresentDentryByInode,
     kSqlSelectUnknownDentries,
     kSqlParentOf,
-    kSqlListFilesystems,
-    kSqlGetFilesystem,
     kSqlFindMatchingInodes,
     kSqlUpdateMatchingRow,
     kSqlUpdateMatchingHandle,
     kSqlUpdateRootIdentity,
     kSqlInsertNewRow,
     kSqlReinstateInode,
-    kSqlFilesystemExists,
     kSqlFindStaleRootInodes,
     kSqlUpdateRoot,
     kSqlPutDentry,
@@ -759,8 +725,6 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSetXattrsComplete,
     kSqlDeleteAllXattrs,
     kSqlDeleteInode,
-    kSqlInsertFilesystem,
-    kSqlDeleteFilesystem,
     kSqlMarkAtimeDirty,
     kSqlMarkUnseenStore,
     kSqlInsertDirty,
@@ -803,12 +767,11 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlRootInodeExists,
     kSqlRootStoredValues,
     kSqlCreateSchemaState,
-    kSqlCreateSchemaFilesystem,
     kSqlCreateSchemaInode,
     kSqlCreateSchemaDirectory,
     kSqlListTables,
     kSqlGetSchemaVersion,
-    kSqlGetSourceDeviceId,
+    kSqlGetSourceIdentity,
     kSqlGetCleanShutdown,
     kSqlSetCleanShutdown,
     kSqlGetBootId,

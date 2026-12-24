@@ -222,6 +222,10 @@ Finding Inspect(const std::string &path) {
     return Corrupt(absl::StrCat("the clean-shutdown flag is unreadable: ",
                                 StatusToString(clean.status())));
   }
+  if (absl::Status source = GetSourceIdentity(db).status(); !source.ok()) {
+    return Corrupt(absl::StrCat("the source's identity is unreadable: ",
+                                StatusToString(source)));
+  }
   // A clean stop leaves no writer's row (FinishRun; formal/dcfs.tla,
   // CleanMeansNoWriterRow): a held_inodes row with a mutation's row.
   std::vector<int64_t> writers;

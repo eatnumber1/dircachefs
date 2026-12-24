@@ -57,8 +57,8 @@ pointing at it unknown (its name may have changed); an atime-only row (step
 23.8) has only its attributes made unknown. Inode rows are kept, so
 NFS handles still resolve and are verified when next opened. The dirty set is
 kept, and a WARNING reports the count and whether `boot_id` changed. Then,
-once the mount fds exist (`Startup`, which main.cc and the tests
-call: `StartRun`, `InitRoot`, `StartupPurge`, then the probe), every inode
+once the source's mount fd is set (`Startup`, which main.cc and the tests
+call: `StartRun`, `InitRoot`, then the probe), every inode
 that was in the set for a mutation (not an atime-only row, nor the root) is
 probed by handle
 (`ProbeRecoveredRows`, step 12.4b): a crash between a removal's backing

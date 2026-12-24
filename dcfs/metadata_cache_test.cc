@@ -28,7 +28,6 @@
 #include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "dcfs/context.h"
-#include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -190,22 +189,10 @@ TEST(BtimesAgreeTest, KnownEpochDisagreesWithKnownNonzeroBirthTime) {
   EXPECT_FALSE(BtimesAgree(btime, absl::UnixEpoch()));
 }
 
-DeviceId TestDeviceId(uint8_t fill) {
-  DeviceId id;
-  id.uuid.fill(fill);
-  return id;
-}
-
-const DeviceId kSource = TestDeviceId(0xAB);
-const DeviceId kSecond = TestDeviceId(0xCD);
-const DeviceId kThird = TestDeviceId(0xEF);
-
 constexpr uint64_t kRootIno = 2;
 
-FileHandle Handle(const DeviceId &device, std::string_view bytes,
-                  int handle_type = 1) {
+FileHandle Handle(std::string_view bytes, int handle_type = 1) {
   return FileHandle{
-      .device = device,
       .handle_type = handle_type,
       .bytes = std::vector<uint8_t>(bytes.begin(), bytes.end()),
   };
@@ -323,27 +310,24 @@ class MetadataCacheTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(db_,
                          sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
-    ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = kSource,
-                                          .fstype = 0xEF53,
+    ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = {},
                                           .backing_ino = kRootIno,
                                           .backing_gen = 0,
                                           .btime = std::nullopt}),
                 IsOk());
   }
 
-  // Creates a row for (device, ino, gen) with a handle derived from `ino`.
+  // Creates a row for (ino, gen) with a handle derived from `ino`.
   absl::StatusOr<UpsertResult> Make(uint64_t ino, mode_t mode = S_IFREG | 0644,
-                                    const DeviceId &device = kSource,
                                     uint64_t gen = 0) {
-    return UpsertInode(ctx_, Handle(device, absl::StrCat("h", ino)),
-                       Stx(ino, mode), gen);
+    return UpsertInode(ctx_, Handle(absl::StrCat("h", ino)), Stx(ino, mode),
+                       gen);
   }
 
   // Creates a directory row linked as (parent, name).
   absl::StatusOr<InodeId> MakeDir(InodeId parent, std::string_view name,
-                                  uint64_t ino,
-                                  const DeviceId &device = kSource) {
-    ASSIGN_OR_RETURN(UpsertResult r, Make(ino, S_IFDIR | 0755, device));
+                                  uint64_t ino) {
+    ASSIGN_OR_RETURN(UpsertResult r, Make(ino, S_IFDIR | 0755));
     RETURN_IF_ERROR(LinkDentry(ctx_, parent, name, r.id));
     RETURN_IF_ERROR(MarkDirComplete(ctx_, r.id, false));
     return r.id;
@@ -494,13 +478,11 @@ TEST_F(MetadataCacheTest, RowOfBackingObjectTakesNoReusedNumber) {
   // backing encodes its own generation there), another birth time.
   struct statx snapraid = Stx(kReused, kDir);
   snapraid.stx_btime.tv_sec += kLater;
-  EXPECT_THAT(
-      RowOfBackingObject(ctx_, Handle(kSource, "h30-reused"), 0, snapraid),
-      IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(RowOfBackingObject(ctx_, Handle("h30-reused"), 0, snapraid),
+              IsOkAndHolds(std::nullopt));
   // The same object: its row.
-  EXPECT_THAT(
-      RowOfBackingObject(ctx_, Handle(kSource, "h30"), 0, Stx(kReused, kDir)),
-      IsOkAndHolds(Optional(olddir)));
+  EXPECT_THAT(RowOfBackingObject(ctx_, Handle("h30"), 0, Stx(kReused, kDir)),
+              IsOkAndHolds(Optional(olddir)));
 }
 
 // A name is noted as a mountpoint (Covers) only once what is cached below it
@@ -541,7 +523,7 @@ TEST_F(MetadataCacheTest, UpsertCreatesThenUpdatesSameIdentity) {
   ASSERT_THAT(MarkAttrsUnknown(ctx_, first.id), IsOk());
   ASSERT_OK_AND_ASSIGN(
       UpsertResult second,
-      UpsertInode(ctx_, Handle(kSource, "h10"), Stx(10, S_IFREG, 5), 0));
+      UpsertInode(ctx_, Handle("h10"), Stx(10, S_IFREG, 5), 0));
   EXPECT_FALSE(second.created);
   EXPECT_EQ(second.id, first.id);
   EXPECT_EQ(second.fuse_gen, first.fuse_gen);
@@ -566,9 +548,9 @@ TEST_F(MetadataCacheTest, DifferentHandleOrBirthTimeIsANewObject) {
 
   // Same (device, ino, gen 0), different handle bytes (the backing
   // filesystem encodes its own generation there).
-  ASSERT_OK_AND_ASSIGN(UpsertResult by_handle,
-                       UpsertInode(ctx_, Handle(kSource, "h30-reborn"),
-                                   Stx(30, S_IFLNK | 0777), 0));
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult by_handle,
+      UpsertInode(ctx_, Handle("h30-reborn"), Stx(30, S_IFLNK | 0777), 0));
   EXPECT_TRUE(by_handle.created);
   EXPECT_NE(by_handle.id, old.id);
   EXPECT_NE(by_handle.fuse_gen, old.fuse_gen);
@@ -579,15 +561,14 @@ TEST_F(MetadataCacheTest, DifferentHandleOrBirthTimeIsANewObject) {
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
   EXPECT_THAT(GetHandle(ctx_, by_handle.id),
-              IsOkAndHolds(Handle(kSource, "h30-reborn")));
+              IsOkAndHolds(Handle("h30-reborn")));
 
   // Same (device, ino, gen) and identical handle bytes, different birth
   // time.
   struct statx reborn = Stx(30, S_IFLNK | 0777);
   reborn.stx_btime.tv_sec += 1000;
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult by_btime,
-      UpsertInode(ctx_, Handle(kSource, "h30-reborn"), reborn, 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult by_btime,
+                       UpsertInode(ctx_, Handle("h30-reborn"), reborn, 0));
   EXPECT_TRUE(by_btime.created);
   EXPECT_NE(by_btime.id, by_handle.id);
   EXPECT_THAT(GetAttr(ctx_, by_handle.id),
@@ -598,22 +579,14 @@ TEST_F(MetadataCacheTest, DifferentHandleOrBirthTimeIsANewObject) {
   struct statx no_btime = reborn;
   no_btime.stx_mask &= ~STATX_BTIME;
   no_btime.stx_btime = {};
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult same,
-      UpsertInode(ctx_, Handle(kSource, "h30-reborn"), no_btime, 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult same,
+                       UpsertInode(ctx_, Handle("h30-reborn"), no_btime, 0));
   EXPECT_FALSE(same.created);
   EXPECT_EQ(same.id, by_btime.id);
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult again,
-      UpsertInode(ctx_, Handle(kSource, "h30-reborn"), reborn, 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult again,
+                       UpsertInode(ctx_, Handle("h30-reborn"), reborn, 0));
   EXPECT_FALSE(again.created);
   EXPECT_EQ(again.id, by_btime.id);
-}
-
-TEST_F(MetadataCacheTest, UpsertOnUnregisteredFilesystemFails) {
-  EXPECT_THAT(Make(10, S_IFREG, kSecond),
-              StatusIs(absl::StatusCode::kInternal));
-  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1));
 }
 
 TEST_F(MetadataCacheTest, HardLinksShareOneRow) {
@@ -782,12 +755,12 @@ TEST_F(MetadataCacheTest, ForgetNegativeDentriesKeepsPositiveOnes) {
 
 TEST_F(MetadataCacheTest, RecycledBackingInodeGetsNewRow) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 20));
-  ASSERT_OK_AND_ASSIGN(UpsertResult old, Make(30, S_IFREG, kSource, 1));
+  ASSERT_OK_AND_ASSIGN(UpsertResult old, Make(30, S_IFREG, 1));
   ASSERT_THAT(LinkDentry(ctx_, dir, "f", old.id), IsOk());
   ASSERT_THAT(CachedSetXattr(ctx_, old.id, "user.k", "v"), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, dir, true), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(UpsertResult fresh, Make(30, S_IFREG, kSource, 2));
+  ASSERT_OK_AND_ASSIGN(UpsertResult fresh, Make(30, S_IFREG, 2));
   EXPECT_TRUE(fresh.created);
   EXPECT_NE(fresh.id, old.id);
   EXPECT_NE(fresh.fuse_gen, old.fuse_gen);
@@ -799,76 +772,6 @@ TEST_F(MetadataCacheTest, RecycledBackingInodeGetsNewRow) {
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, fresh.id));
   EXPECT_EQ(attr.backing_gen, 2u);
   EXPECT_EQ(attr.backing_ino, 30u);
-}
-
-TEST_F(MetadataCacheTest, PurgeFilesystem) {
-  // Root rows that must survive.
-  ASSERT_OK_AND_ASSIGN(UpsertResult keep, Make(40));
-  ASSERT_THAT(LinkDentry(ctx_, kRootInode, "keep", keep.id), IsOk());
-  ASSERT_THAT(CachedSetXattr(ctx_, keep.id, "user.k", "v"), IsOk());
-
-  // Second filesystem mounted at /mnt.
-  ASSERT_THAT(AddFilesystem(ctx_, kSecond, 0x9123683E, kRootInode, "mnt"),
-              IsOk());
-  ASSERT_OK_AND_ASSIGN(InodeId mnt, MakeDir(kRootInode, "mnt", 256, kSecond));
-  ASSERT_OK_AND_ASSIGN(UpsertResult f2, Make(300, S_IFREG, kSecond));
-  ASSERT_THAT(LinkDentry(ctx_, mnt, "f", f2.id), IsOk());
-  ASSERT_THAT(CachedSetXattr(ctx_, f2.id, "user.k", "v"), IsOk());
-  ASSERT_THAT(SetNegative(ctx_, mnt, "neg"), IsOk());
-
-  // Third filesystem mounted at /mnt/sub.
-  ASSERT_THAT(AddFilesystem(ctx_, kThird, 0x58465342, mnt, "sub"), IsOk());
-  ASSERT_OK_AND_ASSIGN(InodeId sub, MakeDir(mnt, "sub", 2, kThird));
-  ASSERT_OK_AND_ASSIGN(UpsertResult f3, Make(500, S_IFREG, kThird));
-  ASSERT_THAT(LinkDentry(ctx_, sub, "f", f3.id), IsOk());
-  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, true), IsOk());
-
-  EXPECT_THAT(PurgeFilesystem(ctx_, kSource),
-              StatusIs(absl::StatusCode::kInternal));
-
-  ASSERT_THAT(PurgeFilesystem(ctx_, kSecond), IsOk());
-  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "mnt"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
-  for (InodeId id : {mnt, f2.id, sub, f3.id}) {
-    EXPECT_THAT(GetAttr(ctx_, id), StatusIs(absl::StatusCode::kNotFound)) << id;
-  }
-  EXPECT_THAT(GetFilesystem(ctx_, kSecond),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(GetFilesystem(ctx_, kThird),
-              StatusIs(absl::StatusCode::kNotFound));
-  // Only the root's rows remain, plus the now-unknown "mnt".
-  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(2));
-  EXPECT_THAT(CountRows(db_, "dentries"), IsOkAndHolds(2));
-  EXPECT_THAT(CountRows(db_, "xattrs"), IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_, "directories"), IsOkAndHolds(1));
-  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "keep"),
-              IsOkAndHolds(IsFoundAs(keep.id)));
-
-  EXPECT_THAT(PurgeFilesystem(ctx_, kSecond),
-              StatusIs(absl::StatusCode::kNotFound));
-}
-
-TEST_F(MetadataCacheTest, Filesystems) {
-  ASSERT_OK_AND_ASSIGN(FilesystemRow source, GetFilesystem(ctx_, kSource));
-  EXPECT_EQ(source.device, kSource);
-  EXPECT_EQ(source.fstype, 0xEF53);
-  EXPECT_EQ(source.parent_inode, std::nullopt);
-  EXPECT_EQ(source.boundary_name, std::nullopt);
-
-  ASSERT_THAT(AddFilesystem(ctx_, kSecond, 42, kRootInode, "mnt"), IsOk());
-  EXPECT_THAT(AddFilesystem(ctx_, kSecond, 42, kRootInode, "mnt"),
-              StatusIs(absl::StatusCode::kAlreadyExists));
-  EXPECT_THAT(AddFilesystem(ctx_, kThird, 42, 999, "x"),
-              StatusIs(absl::StatusCode::kNotFound));
-
-  ASSERT_OK_AND_ASSIGN(std::vector<FilesystemRow> all, ListFilesystems(ctx_));
-  ASSERT_EQ(all.size(), 2u);
-  EXPECT_EQ(all[0].device, kSource);
-  EXPECT_EQ(all[1].device, kSecond);
-  EXPECT_EQ(all[1].fstype, 42);
-  EXPECT_EQ(all[1].parent_inode, std::optional<InodeId>(kRootInode));
-  EXPECT_EQ(all[1].boundary_name, std::optional<std::string>("mnt"));
 }
 
 TEST_F(MetadataCacheTest, MarkUnknownIsPhaseOne) {
@@ -1137,9 +1040,9 @@ std::string StxBtimeColumns(uint64_t ino) {
 // Birth-time design note T17: a birth time the backing did not report is
 // stored as NULL, not as 0,0.
 TEST_F(MetadataCacheTest, UpsertStoresNullForAnUnreportedBirthTime) {
-  ASSERT_OK_AND_ASSIGN(UpsertResult row,
-                       UpsertInode(ctx_, Handle(kSource, "h40"),
-                                   WithoutBtime(Stx(40, S_IFREG)), 0));
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle("h40"), WithoutBtime(Stx(40, S_IFREG)), 0));
   EXPECT_THAT(
       CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
                                   " AND btime_s IS NULL AND btime_ns IS NULL")),
@@ -1206,7 +1109,7 @@ TEST_F(MetadataCacheTest, AnInsertFromANotATimeStoresNoTimes) {
   struct statx bad = Stx(kIno, S_IFREG);
   bad.stx_mtime.tv_nsec = kNanosPerSecond;
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
-                       UpsertInode(ctx_, Handle(kSource, "h45"), bad, 0));
+                       UpsertInode(ctx_, Handle("h45"), bad, 0));
   EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
                                           " AND atime_s IS NULL AND mtime_s "
                                           "IS NULL AND ctime_s IS NULL")),
@@ -1228,7 +1131,7 @@ TEST_F(MetadataCacheTest, WithStatxOverARowWithNoTimesHoldsTheStatxsTimes) {
   struct statx bad = Stx(kIno, S_IFREG);
   bad.stx_mtime.tv_nsec = kNanosPerSecond;
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
-                       UpsertInode(ctx_, Handle(kSource, "h46"), bad, 0));
+                       UpsertInode(ctx_, Handle("h46"), bad, 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr none, GetAttr(ctx_, row.id));
   ASSERT_THAT(none.times, Eq(std::nullopt));
   ReplyAttr reply = WithStatx(none, Stx(kIno, S_IFREG));
@@ -1246,7 +1149,7 @@ TEST_F(MetadataCacheTest, DropAtimeStampWritesNoTimeIntoARowWithNone) {
   struct statx bad = Stx(kIno, S_IFDIR | S_IRWXU);
   bad.stx_mtime.tv_nsec = kNanosPerSecond;
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
-                       UpsertInode(ctx_, Handle(kSource, "h47"), bad, 0));
+                       UpsertInode(ctx_, Handle("h47"), bad, 0));
   ASSERT_THAT(DropAtimeStamp(ctx_, row.id), IsOk());
   EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
                                           " AND atime_s IS NULL AND atime_ns "
@@ -1277,7 +1180,7 @@ TEST_F(MetadataCacheTest, UpsertKeepsABirthTimeWithZeroSeconds) {
   struct statx stx = Stx(kZeroSecondsIno, S_IFREG);
   stx.stx_btime = {.tv_sec = 0, .tv_nsec = kNanoseconds, .__reserved = 0};
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
-                       UpsertInode(ctx_, Handle(kSource, "h43"), stx, 0));
+                       UpsertInode(ctx_, Handle("h43"), stx, 0));
   EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
                                           " AND btime_s = 0 AND btime_ns = ",
                                           kNanoseconds)),
@@ -1294,7 +1197,7 @@ TEST_F(MetadataCacheTest, AStoredBirthTimeAtAnInt64EndReadsBackExactly) {
   last.stx_btime = {
       .tv_sec = INT64_MAX, .tv_nsec = kNanosPerSecond - 1, .__reserved = 0};
   ASSERT_OK_AND_ASSIGN(UpsertResult end,
-                       UpsertInode(ctx_, Handle(kSource, "h48"), last, 0));
+                       UpsertInode(ctx_, Handle("h48"), last, 0));
   EXPECT_THAT(
       CountRows(db_, absl::StrCat("inodes WHERE id = ", end.id,
                                   " AND btime_s = ", INT64_MAX,
@@ -1306,7 +1209,7 @@ TEST_F(MetadataCacheTest, AStoredBirthTimeAtAnInt64EndReadsBackExactly) {
   struct statx first = Stx(kStartIno, S_IFREG);
   first.stx_btime = {.tv_sec = INT64_MIN, .tv_nsec = 0, .__reserved = 0};
   ASSERT_OK_AND_ASSIGN(UpsertResult start,
-                       UpsertInode(ctx_, Handle(kSource, "h49"), first, 0));
+                       UpsertInode(ctx_, Handle("h49"), first, 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr start_attr, GetAttr(ctx_, start.id));
   EXPECT_THAT(start_attr.btime, Optional(Eq(TimeAt(INT64_MIN, 0))));
 }
@@ -1317,17 +1220,15 @@ TEST_F(MetadataCacheTest, AStoredBirthTimeAtAnInt64EndReadsBackExactly) {
 // which would agree with any object.
 TEST_F(MetadataCacheTest, AStoredNanosecondOfASecondOrMoreIsRefused) {
   constexpr uint64_t kBadIno = 50;
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h50"), Stx(kBadIno, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult row, UpsertInode(ctx_, Handle("h50"),
+                                                     Stx(kBadIno, S_IFREG), 0));
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET btime_ns = ",
                                     kNanosPerSecond, " WHERE id = ", row.id)),
               IsOk());
   EXPECT_THAT(GetAttr(ctx_, row.id),
               StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(
-      UpsertInode(ctx_, Handle(kSource, "h50"), Stx(kBadIno, S_IFREG), 0),
-      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(UpsertInode(ctx_, Handle("h50"), Stx(kBadIno, S_IFREG), 0),
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 // The same for a stub row, which GetSubvolume reads with its own column list.
@@ -1357,9 +1258,8 @@ constexpr ino_t kStatOfIno = 41;
 // test above).
 TEST_F(MetadataCacheTest, AStoredTimeOfASecondOrMoreIsACorruptRow) {
   constexpr uint64_t kBadIno = 52;
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h52"), Stx(kBadIno, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult row, UpsertInode(ctx_, Handle("h52"),
+                                                     Stx(kBadIno, S_IFREG), 0));
   for (std::string_view column : {"atime_ns", "mtime_ns", "ctime_ns"}) {
     ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET ", column, " = ",
                                       kNanosPerSecond, " WHERE id = ", row.id)),
@@ -1562,7 +1462,7 @@ TEST_F(MetadataCacheTest, TheLargestStoredAttributesRead) {
   stx.stx_gid = kLargestUid;
   stx.stx_blksize = UINT32_MAX;
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
-                       UpsertInode(ctx_, Handle(kSource, "h64"), stx, 0));
+                       UpsertInode(ctx_, Handle("h64"), stx, 0));
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET fuse_gen = ", UINT32_MAX,
                                     " WHERE id = ", row.id)),
               IsOk());
@@ -1594,9 +1494,9 @@ TEST_F(MetadataCacheTest, AnUpsertRefusesAMatchingRowsGenerationOutOfRange) {
       IsOkAndHolds(1));
   // The row is still the object's: a start that only asks which row it is
   // (dcfs.mountpoints) hands out no generation and is not refused.
-  EXPECT_THAT(RowOfBackingObject(ctx_, Handle(kSource, "h65"), 0,
-                                 Stx(kBadIno, kPlainFileMode)),
-              IsOkAndHolds(Optional(row.id)));
+  EXPECT_THAT(
+      RowOfBackingObject(ctx_, Handle("h65"), 0, Stx(kBadIno, kPlainFileMode)),
+      IsOkAndHolds(Optional(row.id)));
 }
 
 // A row whose handle type is out of range is another object's to an upsert, as
@@ -1651,7 +1551,7 @@ TEST_F(MetadataCacheTest, GetAttrHoldsTheStoredTimes) {
   constexpr uint64_t kTimesIno = 54;
   ASSERT_OK_AND_ASSIGN(
       UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h54"), Stx(kTimesIno, S_IFREG), 0));
+      UpsertInode(ctx_, Handle("h54"), Stx(kTimesIno, S_IFREG), 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
   EXPECT_THAT(attr.times, Optional(TimesOf(Stx(kTimesIno, S_IFREG))));
 }
@@ -1673,9 +1573,8 @@ TEST_F(MetadataCacheTest, GetSubvolumeHoldsTheStoredTimes) {
 // nanosecond field of a second or more.
 TEST_F(MetadataCacheTest, AStatxTimeOfASecondOrMoreIsNotRecorded) {
   constexpr uint64_t kIno = 56;
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h56"), Stx(kIno, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h56"), Stx(kIno, S_IFREG), 0));
   for (auto field : {&statx::stx_atime, &statx::stx_mtime, &statx::stx_ctime}) {
     // Each field in turn, after a good statx made the row known.
     ASSERT_THAT(UpdateAttr(ctx_, row.id, Stx(kIno, S_IFREG)), IsOk());
@@ -1700,7 +1599,7 @@ TEST_F(MetadataCacheTest, AStatxTimeOfASecondOrMoreIsNotRecorded) {
 // filled.
 TEST_F(MetadataCacheTest, ABadTimeStatxLeavesTheRowsAttributesAsTheyWere) {
   constexpr uint64_t kIno = 58;
-  FileHandle handle = Handle(kSource, "h58");
+  FileHandle handle = Handle("h58");
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
                        UpsertInode(ctx_, handle, Stx(kIno, S_IFREG), 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr good, GetAttr(ctx_, row.id));
@@ -1731,9 +1630,8 @@ TEST_F(MetadataCacheTest, ABadTimeStatxLeavesTheRowsAttributesAsTheyWere) {
 // SameAttrs calls such a statx a difference.
 TEST_F(MetadataCacheTest, AStatxTimeOfASecondOrMoreIsKeptApartByWithStatx) {
   constexpr uint64_t kIno = 57;
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h57"), Stx(kIno, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h57"), Stx(kIno, S_IFREG), 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
   struct TimeMember {
     struct statx_timestamp statx::*reported;
@@ -1799,7 +1697,7 @@ TEST_F(MetadataCacheTest, StatOfRefusesARowWithNoTimes) {
   struct statx bad = Stx(kIno, S_IFREG);
   bad.stx_mtime.tv_nsec = kNanosPerSecond;
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
-                       UpsertInode(ctx_, Handle(kSource, "h59"), bad, 0));
+                       UpsertInode(ctx_, Handle("h59"), bad, 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
   EXPECT_THAT(StatOf(attr), StatusIs(absl::StatusCode::kInternal));
 }
@@ -1849,7 +1747,7 @@ TEST_F(MetadataCacheTest, SameAttrsComparesTheBirthTime) {
   constexpr uint64_t kBtimeIno = 44;
   struct statx stx = Stx(kBtimeIno, S_IFREG);
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
-                       UpsertInode(ctx_, Handle(kSource, "h44"), stx, 0));
+                       UpsertInode(ctx_, Handle("h44"), stx, 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
   EXPECT_TRUE(SameAttrs(attr, stx));
   stx.stx_btime.tv_nsec -= 1;
@@ -1867,13 +1765,13 @@ TEST_F(MetadataCacheTest, SameAttrsComparesUnknownAndNanosecondBirthTimes) {
   constexpr uint64_t kKnownIno = 47;
   struct statx stx = WithoutBtime(Stx(kBtimeIno, S_IFREG));
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
-                       UpsertInode(ctx_, Handle(kSource, "h46"), stx, 0));
+                       UpsertInode(ctx_, Handle("h46"), stx, 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
   EXPECT_THAT(attr.btime, Eq(std::nullopt));
   EXPECT_TRUE(SameAttrs(attr, stx));
   ASSERT_OK_AND_ASSIGN(
       UpsertResult known,
-      UpsertInode(ctx_, Handle(kSource, "h47"), Stx(kKnownIno, S_IFREG), 0));
+      UpsertInode(ctx_, Handle("h47"), Stx(kKnownIno, S_IFREG), 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr known_attr, GetAttr(ctx_, known.id));
   struct statx other = Stx(kKnownIno, S_IFREG);
   other.stx_btime.tv_nsec -= 1;
@@ -1904,12 +1802,11 @@ TEST_F(MetadataCacheTest, SetRefusedOverwritesAnotherRootsBirthTime) {
 // T1 (C1a): a poisoned upsert stores no birth time, so the reported upsert
 // of the same object finds its row again instead of making a new one.
 TEST_F(MetadataCacheTest, UpsertIgnoresAnUnreportedBirthTime) {
-  ASSERT_OK_AND_ASSIGN(UpsertResult first,
-                       UpsertInode(ctx_, Handle(kSource, "h45"),
-                                   PoisonBtime(Stx(45, S_IFREG)), 0));
   ASSERT_OK_AND_ASSIGN(
-      UpsertResult second,
-      UpsertInode(ctx_, Handle(kSource, "h45"), Stx(45, S_IFREG), 0));
+      UpsertResult first,
+      UpsertInode(ctx_, Handle("h45"), PoisonBtime(Stx(45, S_IFREG)), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult second,
+                       UpsertInode(ctx_, Handle("h45"), Stx(45, S_IFREG), 0));
   EXPECT_FALSE(second.created);
   EXPECT_EQ(second.id, first.id);
 }
@@ -1917,12 +1814,11 @@ TEST_F(MetadataCacheTest, UpsertIgnoresAnUnreportedBirthTime) {
 // T5 (C2a): an upsert whose reply omits the birth time keeps the row's
 // known one (R2).
 TEST_F(MetadataCacheTest, UpsertKeepsAKnownBirthTimeOnOmission) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h46"), Stx(46, S_IFREG), 0));
   ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h46"), Stx(46, S_IFREG), 0));
-  ASSERT_OK_AND_ASSIGN(UpsertResult again,
-                       UpsertInode(ctx_, Handle(kSource, "h46"),
-                                   WithoutBtime(Stx(46, S_IFREG, 5)), 0));
+      UpsertResult again,
+      UpsertInode(ctx_, Handle("h46"), WithoutBtime(Stx(46, S_IFREG, 5)), 0));
   ASSERT_FALSE(again.created);
   EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id, " AND ",
                                           StxBtimeColumns(46))),
@@ -1932,9 +1828,8 @@ TEST_F(MetadataCacheTest, UpsertKeepsAKnownBirthTimeOnOmission) {
 // T6 (C2b): an attribute statx without a birth time keeps the row's known
 // one (R2), as the writers that use kAttrAssignments keep it.
 TEST_F(MetadataCacheTest, UpdateAttrKeepsAKnownBirthTime) {
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h47"), Stx(47, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h47"), Stx(47, S_IFREG), 0));
   ASSERT_THAT(UpdateAttr(ctx_, row.id, WithoutBtime(Stx(47, S_IFREG, 5))),
               IsOk());
   EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id, " AND ",
@@ -1945,9 +1840,8 @@ TEST_F(MetadataCacheTest, UpdateAttrKeepsAKnownBirthTime) {
 // T7 (C2b): SameAttrs of a row that knows a birth time and a reply without
 // one is no difference: the held fill skips instead of writing 0 over it.
 TEST_F(MetadataCacheTest, SameAttrsIgnoresAnOmittedBirthTime) {
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h48"), Stx(48, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h48"), Stx(48, S_IFREG), 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
   EXPECT_TRUE(SameAttrs(attr, WithoutBtime(Stx(48, S_IFREG))));
 }
@@ -1962,14 +1856,12 @@ TEST_F(MetadataCacheTest, UpsertTellsAnEpochZeroBirthTimeFromAnother) {
   epoch.stx_btime = {.tv_sec = 0, .tv_nsec = 0, .__reserved = 0};
   ASSERT_OK_AND_ASSIGN(
       UpsertResult first,
-      UpsertInode(ctx_, Handle(kSource, absl::StrCat("h", kEpochIno)), epoch,
-                  0));
+      UpsertInode(ctx_, Handle(absl::StrCat("h", kEpochIno)), epoch, 0));
   struct statx another = Stx(kEpochIno, S_IFREG);
   another.stx_btime = {.tv_sec = 0, .tv_nsec = 1, .__reserved = 0};
   ASSERT_OK_AND_ASSIGN(
       UpsertResult second,
-      UpsertInode(ctx_, Handle(kSource, absl::StrCat("h", kEpochIno)), another,
-                  0));
+      UpsertInode(ctx_, Handle(absl::StrCat("h", kEpochIno)), another, 0));
   EXPECT_TRUE(second.created);
   EXPECT_NE(second.id, first.id);
 }
@@ -1979,9 +1871,8 @@ TEST_F(MetadataCacheTest, UpsertTellsAnEpochZeroBirthTimeFromAnother) {
 // omitted one and T27 for the root row). What must not appear is the dummy
 // the raw field would bind.
 TEST_F(MetadataCacheTest, UpdateAttrIgnoresAnUnreportedBirthTime) {
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h50"), Stx(50, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h50"), Stx(50, S_IFREG), 0));
   ASSERT_THAT(UpdateAttr(ctx_, row.id, PoisonBtime(Stx(50, S_IFREG, 5))),
               IsOk());
   EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id, " AND ",
@@ -1992,9 +1883,8 @@ TEST_F(MetadataCacheTest, UpdateAttrIgnoresAnUnreportedBirthTime) {
 // T12 (C4): SameAttrs of a row that knows a birth time and a poisoned reply
 // is no difference: the held fill does not write the dummy.
 TEST_F(MetadataCacheTest, SameAttrsIgnoresAnUnreportedBirthTime) {
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h51"), Stx(51, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h51"), Stx(51, S_IFREG), 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
   EXPECT_TRUE(SameAttrs(attr, PoisonBtime(Stx(51, S_IFREG))));
 }
@@ -2022,20 +1912,19 @@ TEST_F(MetadataCacheTest, SetRefusedIgnoresAnUnreportedBirthTime) {
 // T23 (C9a, C9b): UpsertRoot stores only a reported birth time: a poisoned
 // one is not stored, and one the reply omits keeps the reported value.
 TEST_F(MetadataCacheTest, UpsertRootKeepsOnlyAReportedBirthTime) {
-  ASSERT_THAT(UpsertRoot(ctx_, Handle(kSource, "root"),
-                         PoisonBtime(Stx(kRootIno, S_IFDIR)), 0),
-              IsOk());
+  ASSERT_THAT(
+      UpsertRoot(ctx_, Handle("root"), PoisonBtime(Stx(kRootIno, S_IFDIR)), 0),
+      IsOk());
   EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", kRootInode,
                                           " AND btime_s IS NULL AND"
                                           " btime_ns IS NULL")),
               IsOkAndHolds(1));
-  ASSERT_THAT(
-      UpsertRoot(ctx_, Handle(kSource, "root"), Stx(kRootIno, S_IFDIR), 0),
-      IsOk());
+  ASSERT_THAT(UpsertRoot(ctx_, Handle("root"), Stx(kRootIno, S_IFDIR), 0),
+              IsOk());
   EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", kRootInode,
                                           " AND ", StxBtimeColumns(kRootIno))),
               IsOkAndHolds(1));
-  ASSERT_THAT(UpsertRoot(ctx_, Handle(kSource, "root"),
+  ASSERT_THAT(UpsertRoot(ctx_, Handle("root"),
                          WithoutBtime(Stx(kRootIno, S_IFDIR, 5)), 0),
               IsOk());
   EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", kRootInode,
@@ -2048,7 +1937,7 @@ TEST_F(MetadataCacheTest, ReinstateInodeIgnoresAnUnreportedBirthTime) {
   // chosen: an id and an identity nothing else in this test holds;
   // ReinstateInode is an INSERT, so both must be free (schema.sql's
   // inodes: the id's primary key, the identity's UNIQUE).
-  ASSERT_THAT(ReinstateInode(ctx_, 777, 7, Handle(kSource, "h777"),
+  ASSERT_THAT(ReinstateInode(ctx_, 777, 7, Handle("h777"),
                              PoisonBtime(Stx(777, S_IFREG)), 0,
                              ReinstatedHold::kWritten),
               IsOk());
@@ -2063,9 +1952,9 @@ TEST_F(MetadataCacheTest, ReinstateInodeIgnoresAnUnreportedBirthTime) {
 // time once WithStatx keeps the row's known one (it keeps only when the
 // reply has none).
 TEST_F(MetadataCacheTest, SameAttrsLearnsAReportedBirthTime) {
-  ASSERT_OK_AND_ASSIGN(UpsertResult row,
-                       UpsertInode(ctx_, Handle(kSource, "h53"),
-                                   WithoutBtime(Stx(53, S_IFREG)), 0));
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle("h53"), WithoutBtime(Stx(53, S_IFREG)), 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
   ASSERT_THAT(attr.btime, Eq(std::nullopt));
   EXPECT_FALSE(SameAttrs(attr, Stx(53, S_IFREG)));
@@ -2276,7 +2165,7 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
   // Stx's times: atime ...001.111, mtime ...002.222, ctime ...003.333.
   struct statx stx = Stx(50, S_IFREG | 0644);
   ASSERT_OK_AND_ASSIGN(UpsertResult r,
-                       UpsertInode(ctx_, Handle(kSource, "h50"), stx, 0));
+                       UpsertInode(ctx_, Handle("h50"), stx, 0));
   auto atime = [&]() -> int64_t {
     absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, r.id);
     EXPECT_THAT(attr,
@@ -2332,7 +2221,7 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
 // with no link and no name, and nothing else.
 TEST_F(MetadataCacheTest, ForgetUnnamedRowsKeepsNamedLinkedAndDirectories) {
   auto make = [&](uint64_t ino, mode_t mode, int64_t nlink) {
-    return UpsertInode(ctx_, Handle(kSource, absl::StrCat("u", ino)),
+    return UpsertInode(ctx_, Handle(absl::StrCat("u", ino)),
                        Stx(ino, mode, nlink - 3), 0);
   };
   ASSERT_OK_AND_ASSIGN(UpsertResult unnamed, make(60, S_IFREG | 0644, 0));
@@ -2463,22 +2352,16 @@ TEST_F(MetadataCacheTest, ReusedIdAfterRollbackGetsNewGeneration) {
 
 TEST_F(MetadataCacheTest, UpsertRootUpdatesInPlace) {
   ASSERT_OK_AND_ASSIGN(int64_t before, CountRows(db_, "inodes"));
-  ASSERT_THAT(UpsertRoot(ctx_, Handle(kSource, "root", 3),
-                         Stx(kRootIno, S_IFDIR | 0755), 7),
-              IsOk());
+  ASSERT_THAT(
+      UpsertRoot(ctx_, Handle("root", 3), Stx(kRootIno, S_IFDIR | 0755), 7),
+      IsOk());
   EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(before));
   EXPECT_THAT(GetGeneration(ctx_, kRootInode), IsOkAndHolds(0u));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, kRootInode));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.backing_gen, 7u);
   EXPECT_EQ(attr.st.st_mode, S_IFDIR | 0755);
-  EXPECT_THAT(GetHandle(ctx_, kRootInode),
-              IsOkAndHolds(Handle(kSource, "root", 3)));
-
-  // A handle on another device is refused.
-  ASSERT_THAT(AddFilesystem(ctx_, kSecond, 1, kRootInode, "mnt"), IsOk());
-  EXPECT_THAT(UpsertRoot(ctx_, Handle(kSecond, "x"), Stx(2, S_IFDIR), 0),
-              StatusIs(absl::StatusCode::kInternal));
+  EXPECT_THAT(GetHandle(ctx_, kRootInode), IsOkAndHolds(Handle("root", 3)));
 }
 
 TEST_F(MetadataCacheTest, GetAttrRoundTripsEveryField) {
@@ -2486,16 +2369,13 @@ TEST_F(MetadataCacheTest, GetAttrRoundTripsEveryField) {
   ASSERT_OK_AND_ASSIGN(CachedAttr root, GetAttr(ctx_, kRootInode));
   EXPECT_FALSE(root.valid);
   EXPECT_EQ(root.fuse_gen, 0u);
-  EXPECT_EQ(root.device, kSource);
   EXPECT_EQ(root.st.st_ino, kRootIno);
 
   struct statx stx = Stx(77, S_IFCHR | 0600, 9);
-  ASSERT_OK_AND_ASSIGN(UpsertResult r,
-                       UpsertInode(ctx_, Handle(kSource, "h"), stx, 12));
+  ASSERT_OK_AND_ASSIGN(UpsertResult r, UpsertInode(ctx_, Handle("h"), stx, 12));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, r.id));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.fuse_gen, r.fuse_gen);
-  EXPECT_EQ(attr.device, kSource);
   EXPECT_EQ(attr.backing_ino, 77u);
   EXPECT_EQ(attr.backing_gen, 12u);
   ASSERT_OK_AND_ASSIGN(struct stat replied, StatOf(attr));
@@ -2574,11 +2454,9 @@ TEST_F(MetadataCacheTest, Handles) {
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(GetHandle(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
   std::string bytes("\x00\x01\xfe", 3);
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult r,
-      UpsertInode(ctx_, Handle(kSource, bytes, 0x81), Stx(60, S_IFREG), 0));
-  EXPECT_THAT(GetHandle(ctx_, r.id),
-              IsOkAndHolds(Handle(kSource, bytes, 0x81)));
+  ASSERT_OK_AND_ASSIGN(UpsertResult r, UpsertInode(ctx_, Handle(bytes, 0x81),
+                                                   Stx(60, S_IFREG), 0));
+  EXPECT_THAT(GetHandle(ctx_, r.id), IsOkAndHolds(Handle(bytes, 0x81)));
 }
 
 // One read of a row gives what GetAttr and GetHandle give it, with their
@@ -2592,28 +2470,16 @@ TEST_F(MetadataCacheTest, AttrAndHandleIsWhatGetAttrAndGetHandleGive) {
               StatusIs(absl::StatusCode::kNotFound));
   ASSERT_OK_AND_ASSIGN(
       UpsertResult r,
-      UpsertInode(ctx_, Handle(kSource, "h61"), Stx(kBackingIno, S_IFREG), 0));
+      UpsertInode(ctx_, Handle("h61"), Stx(kBackingIno, S_IFREG), 0));
   ASSERT_OK_AND_ASSIGN(AttrAndHandle both, GetAttrAndHandle(ctx_, r.id));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, r.id));
   EXPECT_EQ(both.attr.valid, attr.valid);
   EXPECT_EQ(both.attr.fuse_gen, attr.fuse_gen);
-  EXPECT_EQ(both.attr.device, attr.device);
   EXPECT_EQ(both.attr.backing_ino, attr.backing_ino);
   EXPECT_EQ(both.attr.backing_gen, attr.backing_gen);
   EXPECT_EQ(both.attr.st.st_mode, attr.st.st_mode);
   EXPECT_EQ(both.attr.times.has_value(), attr.times.has_value());
-  EXPECT_EQ(both.handle, Handle(kSource, "h61"));
-}
-
-// The source device is the Context's copy once InitRoot has made one, and
-// the table's before.
-TEST_F(MetadataCacheTest, SourceDeviceIsTheContextsCopyElseTheTables) {
-  ASSERT_OK_AND_ASSIGN(DeviceId stored, GetSourceDeviceId(ctx_.db));
-  ASSERT_FALSE(ctx_.source_device.has_value());
-  EXPECT_THAT(SourceDevice(ctx_), IsOkAndHolds(stored));
-  ASSERT_NE(kSecond, stored);
-  ctx_.source_device = kSecond;
-  EXPECT_THAT(SourceDevice(ctx_), IsOkAndHolds(kSecond));
+  EXPECT_EQ(both.handle, Handle("h61"));
 }
 
 TEST_F(MetadataCacheTest, ParentOf) {
@@ -2866,9 +2732,10 @@ TEST_F(MetadataCacheTest, WriteRollsBackWithCallersTransaction) {
   // And a failing nested write unwinds only itself.
   status = db_.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(SetNegative(ctx_, kRootInode, "kept"));
-    EXPECT_THAT(PurgeFilesystem(ctx_, kSource),
-                StatusIs(absl::StatusCode::kInternal));
-    EXPECT_THAT(UpsertRoot(ctx_, Handle(kThird, "x"), Stx(2, S_IFDIR), 0),
+    constexpr InodeId kNoSuchRow = 999;
+    EXPECT_THAT(LinkDentry(ctx_, kRootInode, "linked", kNoSuchRow),
+                StatusIs(absl::StatusCode::kNotFound));
+    EXPECT_THAT(InvalidateInode(ctx_, kRootInode),
                 StatusIs(absl::StatusCode::kInternal));
     return absl::OkStatus();
   });
@@ -2876,6 +2743,8 @@ TEST_F(MetadataCacheTest, WriteRollsBackWithCallersTransaction) {
   EXPECT_FALSE(db_.InTransaction());
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "kept"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "linked"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }
 
 TEST_F(MetadataCacheTest, EnsureDirectoryKeepsExistingCompleteness) {
@@ -3689,8 +3558,7 @@ TEST_F(MetadataCacheTest, FillWithNoConcurrentMutationCaches) {
 // Audit F8: deleting an inode row must never turn a dentry that pointed at
 // it into a negative ("absent") entry: the name still exists as far as
 // anyone knows, it is just no longer cached. Deleted directly, bypassing
-// InvalidateInode's own bookkeeping, as a cascade (e.g. PurgeFilesystem)
-// would.
+// InvalidateInode's own bookkeeping, as a cascade would.
 TEST_F(MetadataCacheTest, DeletingAnInodeRowLeavesItsDentriesUnknown) {
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 20));
   ASSERT_OK_AND_ASSIGN(UpsertResult x, Make(21));
@@ -3788,10 +3656,8 @@ TEST_F(MetadataCacheTest, ListDirCursorSurvivesRenameOverAndFailedRemove) {
 // object cached with its real one must not split it into a new row (and
 // ESTALE the old nodeid). The handle bytes still tell objects apart.
 TEST_F(MetadataCacheTest, UnknownGenerationDoesNotSplitAnInode) {
-  ASSERT_OK_AND_ASSIGN(UpsertResult first,
-                       Make(40, S_IFREG | 0644, kSource, 7));
-  ASSERT_OK_AND_ASSIGN(UpsertResult again,
-                       Make(40, S_IFREG | 0644, kSource, 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult first, Make(40, S_IFREG | 0644, 7));
+  ASSERT_OK_AND_ASSIGN(UpsertResult again, Make(40, S_IFREG | 0644, 0));
   EXPECT_FALSE(again.created);
   EXPECT_EQ(again.id, first.id);
   EXPECT_THAT(GetAttr(ctx_, first.id), IsOk());
@@ -3799,7 +3665,7 @@ TEST_F(MetadataCacheTest, UnknownGenerationDoesNotSplitAnInode) {
   // (recycled) object, generation known or not.
   ASSERT_OK_AND_ASSIGN(
       UpsertResult other,
-      UpsertInode(ctx_, Handle(kSource, "h40-recycled"), Stx(40, S_IFREG), 0));
+      UpsertInode(ctx_, Handle("h40-recycled"), Stx(40, S_IFREG), 0));
   EXPECT_TRUE(other.created);
   EXPECT_NE(other.id, first.id);
 }

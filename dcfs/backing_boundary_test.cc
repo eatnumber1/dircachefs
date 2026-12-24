@@ -25,15 +25,17 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
-#include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/metadata_cache.h"
+#include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/btrfs_source_fixture.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -68,7 +70,19 @@ std::vector<std::string> ListNames(Context &ctx, InodeId dir) {
 
 // The source is on vdc's btrfs, read through a clone of its mount
 // (BtrfsSourceTest), with the subvolume "boundary" in it.
-using BoundaryTest = BtrfsSourceTest;
+class BoundaryTest : public BtrfsSourceTest {
+ protected:
+  absl::StatusOr<int64_t> InodeRowsNumbered(uint64_t ino) {
+    ASSIGN_OR_RETURN(sqlite3::Statement * count,
+                     db_.Prepared("SELECT COUNT(*) FROM inodes "
+                                  "WHERE backing_ino = ?"));
+    RETURN_IF_ERROR(count->Bind(1, ino));
+    RETURN_IF_ERROR(count->Step().status());
+    int64_t rows = count->Column<int64_t>(0);
+    RETURN_IF_ERROR(count->Reset());
+    return rows;
+  }
+};
 
 // Expects exactly `times` "boundary ... is served as an empty stub directory"
 // lines at INFO (a VLOG(1) line, shown with --v=1) while it is alive, and none
@@ -126,6 +140,11 @@ TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
   EXPECT_EQ(stub.attr.st.st_mode, root.st_mode);
   EXPECT_EQ(stub.attr.st.st_ino, static_cast<uint64_t>(listed.id));
   EXPECT_EQ(stub.attr.fuse_gen, Boundary().generation);
+  // Its root, an object of another subvolume, has no row in `inodes`, whose
+  // inode numbers are those of the source's own subvolume (a subvolume's root
+  // is number 256 in its own, so the source's root here is another).
+  ASSERT_NE(StatPath(source_).stx_ino, root.st_ino);
+  EXPECT_THAT(InodeRowsNumbered(root.st_ino), IsOkAndHolds(0));
 }
 
 // A boundary is its stub, with its subvolume's nodeid.
@@ -172,14 +191,6 @@ TEST_F(BoundaryTest, BoundaryRefusalPersistsAcrossRestart) {
   EXPECT_EQ(after->id, before.id);
 }
 
-TEST_F(BoundaryTest, BoundaryDoesNotRegisterAFilesystem) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::vector<FilesystemRow> filesystems,
-                       ListFilesystems(ctx_));
-  ASSERT_EQ(filesystems.size(), 1u);  // The source only.
-  EXPECT_FALSE(filesystems[0].parent_inode.has_value());
-}
-
 // --- The decode of a subvolume's nodeid (the plan's slice S5b) ------------
 //
 // FindSubvolume opens the btrfs handle of the nodeid's tree id and answers
@@ -198,7 +209,6 @@ TEST_F(BoundaryTest, ASubvolumeBelowTheSourceIsFoundByItsTreeId) {
   EXPECT_EQ(found.attr.attr.st.st_mode, root.st_mode);
   EXPECT_EQ(found.attr.attr.st.st_uid, root.st_uid);
   EXPECT_EQ(found.attr.attr.fuse_gen, Boundary().generation);
-  EXPECT_EQ(found.device, source_device_);
   EXPECT_THAT(Parent(id), IsOkAndHolds(kRootInode));
 }
 

@@ -51,8 +51,8 @@ struct Dentry {
 };
 
 // The object `id`'s row names, opened with `flags`: nullopt for a row with
-// no handle, or on a filesystem `ctx.mounts` does not hold (a subvolume's
-// placeholder), which this check cannot reach; the kernel's errors (ESTALE:
+// no handle, or where `ctx.mounts` holds no mount fd (a cache with no backing
+// behind it), which this check cannot reach; the kernel's errors (ESTALE:
 // the object is gone) as they come.
 absl::StatusOr<std::optional<FileDescriptor>> OpenRow(Context &ctx, InodeId id,
                                                       int flags) {

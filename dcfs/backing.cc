@@ -549,8 +549,7 @@ bool IsBoundary(const struct statx &parent, const struct statx &child) {
 // pins the object it cannot have been replaced, so there is nothing to
 // verify.
 absl::StatusOr<FileDescriptor> OpenRoot(Context &ctx, int flags) {
-  ASSIGN_OR_RETURN(DeviceId source, SourceDevice(ctx));
-  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get(source));
+  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get());
   BackingCall(ctx, "openat");
   return BackingOpenat(*mount_fd, ".", flags);
 }
@@ -785,14 +784,13 @@ absl::StatusOr<bool> HoldsTargetOf(Context &ctx, const ChildRecord &record) {
 // created object, which cannot be a boundary).
 absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
                                         std::string_view name,
-                                        const DeviceId &device,
                                         const struct statx &stx) {
   RETURN_IF_ERROR(RefuseReservedIno(
       stx, absl::StrCat("the object named ", EscapeBytes(name))));
   ChildRecord record;
   record.name = std::string(name);
   record.stx = stx;
-  ASSIGN_OR_RETURN(record.handle, FileHandle::FromFd(fd, device));
+  ASSIGN_OR_RETURN(record.handle, FileHandle::FromFd(fd));
   ASSIGN_OR_RETURN(record.backing_gen, ReadGeneration(fd, stx.stx_mode));
   if (S_ISLNK(stx.stx_mode)) {
     ASSIGN_OR_RETURN(bool held, HoldsTargetOf(ctx, record));
@@ -885,8 +883,7 @@ absl::StatusOr<BoundaryIdentity> IdentifyBoundary(
 // event must mark (see ResolveName).
 absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     Context &ctx, const FileDescriptor &dir_fd, const struct statx &dir_stx,
-    const DeviceId &dir_device, InodeId dir, std::string_view name,
-    std::optional<RefusedBoundary> &refused,
+    InodeId dir, std::string_view name, std::optional<RefusedBoundary> &refused,
     absl::FunctionRef<void(const NameProbe &)> on_read) {
   refused.reset();
   // Everything below reads through this one fd, so all of it describes the
@@ -914,11 +911,12 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
   }
   on_read(ProbeOf(stx));
 
-  return ProbeObject(ctx, *child, name, dir_device, stx);
+  return ProbeObject(ctx, *child, name, stx);
 }
 
 struct RootProbe {
   RootIdentity identity;
+  int64_t f_type = 0;  // statfs(2)'s
   struct statx stx{};
   size_t name_max = 0;
 };
@@ -929,7 +927,7 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   BackingCall(ctx, "GetDeviceId, fstatfs, statx, ReadGeneration");
   ASSIGN_OR_RETURN(probe.identity.device_id, GetDeviceId(source_fd));
   ASSIGN_OR_RETURN(struct statfs sfs, BackingFstatfs(source_fd));
-  probe.identity.fstype = static_cast<int64_t>(sfs.f_type);
+  probe.f_type = static_cast<int64_t>(sfs.f_type);
   // ext4, xfs and btrfs report their exact byte limit (255; Linux v7.3-rc7
   // fs/ext4/super.c:7012, fs/xfs/xfs_super.c:982, fs/btrfs/super.c:1815).
   probe.name_max = static_cast<size_t>(sfs.f_namelen);
@@ -980,8 +978,7 @@ absl::Status CheckRootMatchesCache(Context &ctx,
     return RefuseDamagedDatabase(cache_db, stored_handle.status());
   }
   BackingCall(ctx, "FileHandle::FromFd");
-  ASSIGN_OR_RETURN(FileHandle handle,
-                   FileHandle::FromFd(source_fd, root.device_id));
+  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(source_fd));
   bool same = stored_root->ino == root.backing_ino &&
               (stored_root->gen == 0 || root.backing_gen == 0 ||
                stored_root->gen == root.backing_gen) &&
@@ -1011,16 +1008,15 @@ absl::Status SyncIfOwed(Context &ctx);
 absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, source_fd));
   const DeviceId &device = probe.identity.device_id;
-  ASSIGN_OR_RETURN(DeviceId stored, GetSourceDeviceId(ctx.db));
+  ASSIGN_OR_RETURN(DeviceId stored, GetSourceIdentity(ctx.db));
   if (stored != device) {
     return FailedPreconditionErrorBuilder()
            << "Cache database belongs to a different filesystem ("
            << stored.ToString() << ") than the source (" << device.ToString()
            << ")";
   }
-  ctx.source_device = stored;
   BackingCall(ctx, "FileHandle::FromFd");
-  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(source_fd, device));
+  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(source_fd));
   // The access-time rule reads mirror (step 23.3): the source mount's.
   BackingCall(ctx, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(source_fd));
@@ -1028,18 +1024,15 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
               : (vfs.f_flag & ST_RELATIME) ? AtimePolicy::kRelative
                                            : AtimePolicy::kStrict;
   ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
-  // ctx.mounts holds only the source's filesystem (the clone has no mounts
-  // below it, and a subvolume is refused), so this one value serves every
-  // mount fd the sync point visits.
   ASSIGN_OR_RETURN(struct utsname kernel, syscalls::uname());
-  ctx.filesystem = BackingFilesystemFor(probe.identity.fstype, kernel.release);
+  ctx.filesystem = BackingFilesystemFor(probe.f_type, kernel.release);
   ctx.syncfs_fails_if_stopped = ctx.filesystem.syncfs_fails_when_stopped;
   if (!ctx.filesystem.has_own_choices) {
-    LOG(WARNING) << GenericWayWarning(probe.identity.fstype);
+    LOG(WARNING) << GenericWayWarning(probe.f_type);
   }
   ctx.name_max = probe.name_max;
-  absl::Status inserted = ctx.mounts.Insert(device, std::move(source_fd));
-  if (!absl::IsAlreadyExists(inserted)) RETURN_IF_ERROR(inserted);
+  // Startup has set a duplicate already, which stays.
+  if (!ctx.mounts.Get().ok()) ctx.mounts.Set(std::move(source_fd));
   // Before the first fill, which the root's is: a commit of what the
   // backing holds could reach the cache's disk before the backing's own
   // writeback, and a power loss would leave the cache naming a state the
@@ -1764,8 +1757,10 @@ absl::StatusOr<size_t> WriteAt(const FileDescriptor &fd,
       BackingPwritev2(fd, std::span(&iov, 1), at, RWF_NOAPPEND);
   if (written.ok() || ErrnoOf(written.status()) != EPERM) return written;
   absl::StatusOr<struct stat> st = BackingFstat(fd);
-  if (!st.ok() || st->st_size != at) return written;
-  return BackingPwrite(fd, buf.data(), buf.size(), at);
+  if (st.ok() && st->st_size == at) {
+    written = BackingPwrite(fd, buf.data(), buf.size(), at);
+  }
+  return written;
 }
 
 }  // namespace
@@ -2228,9 +2223,8 @@ absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
   return ApplyXattrOpOn(fd, std::nullopt, name, apply_real, apply_opath);
 }
 
-absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx, InodeId id) {
-  ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
-  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get(attr.device));
+absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx) {
+  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get());
   BackingCall(ctx, "fstatvfs");
   return BackingFstatvfs(*mount_fd);
 }
@@ -2267,8 +2261,7 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
                    CachedLookup(ctx, dir, child.name));
   if (cached_dentry.kind == LookupResult::Kind::kFound) {
     ASSIGN_OR_RETURN(CachedAttr cached, GetAttr(ctx, cached_dentry.id));
-    if (cached.device == child.handle.device &&
-        cached.backing_ino == child.stx.stx_ino &&
+    if (cached.backing_ino == child.stx.stx_ino &&
         cached.backing_gen == child.backing_gen &&
         BtimesAgree(cached.btime, KnownBtime(child.stx))) {
       RETURN_IF_ERROR(
@@ -2344,7 +2337,6 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir,
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
                    BackingStatx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
-  ASSIGN_OR_RETURN(CachedAttr dir_attr, GetAttr(ctx, dir));
   ASSIGN_OR_RETURN(std::vector<std::string> names, ReadDirNames(ctx, dir_fd));
 
   // A child left out of `children` below is either a vanished dirent
@@ -2371,8 +2363,8 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir,
     std::optional<RefusedBoundary> refused;
     BackingCall(ctx, "ProbeChild");
     ASSIGN_OR_RETURN(std::optional<ChildRecord> child,
-                     ProbeChild(ctx, dir_fd, dir_stx, dir_attr.device, dir,
-                                name, refused, [](const NameProbe &) {}));
+                     ProbeChild(ctx, dir_fd, dir_stx, dir, name, refused,
+                                [](const NameProbe &) {}));
     if (child.has_value()) {
       children.push_back(*std::move(child));
     } else if (refused.has_value() && !refused->identity.ok()) {
@@ -2579,11 +2571,10 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
 namespace {
 
 // The parent of `dir` (an inode or a subvolume stub) once its ".." is open
-// as `up_fd`, on the filesystem `device` names: identified, and recorded as
-// a fill begun at `snapshot` (the root, or a row found or added).
+// as `up_fd`: identified, and recorded as a fill begun at `snapshot` (the
+// root, or a row found or added).
 absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
-                                 InodeId dir, const DeviceId &device,
-                                 const FileDescriptor &up_fd);
+                                 InodeId dir, const FileDescriptor &up_fd);
 
 }  // namespace
 
@@ -2602,19 +2593,17 @@ absl::StatusOr<InodeId> ParentOf(
   ctx.events->ParentLookupStarted(ctx, dir);
   ASSIGN_OR_RETURN(FileDescriptor dir_fd,
                    OpenNode(ctx, dir, O_PATH | O_DIRECTORY));
-  ASSIGN_OR_RETURN(CachedAttr dir_attr, GetAttr(ctx, dir));
   // No database access until the GetAttr below.
   BackingCall(ctx, "openat, statx");
   ASSIGN_OR_RETURN(FileDescriptor up_fd,
                    BackingOpenat(dir_fd, "..", O_PATH | O_DIRECTORY));
-  return ParentOf(ctx, snapshot, dir, dir_attr.device, up_fd);
+  return ParentOf(ctx, snapshot, dir, up_fd);
 }
 
 namespace {
 
 absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
-                                 InodeId dir, const DeviceId &device,
-                                 const FileDescriptor &up_fd) {
+                                 InodeId dir, const FileDescriptor &up_fd) {
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(up_fd, "", AT_EMPTY_PATH, kAttrMask));
   RETURN_IF_ERROR(
@@ -2623,11 +2612,9 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
   // never entered, so ".." is on `dir`'s filesystem; `dir` is not the root,
   // so ".." is at most the root.
   ASSIGN_OR_RETURN(CachedAttr root_attr, GetAttr(ctx, kRootInode));
-  if (root_attr.device == device && root_attr.backing_ino == stx.stx_ino) {
-    return kRootInode;
-  }
+  if (root_attr.backing_ino == stx.stx_ino) return kRootInode;
   BackingCall(ctx, "FileHandle::FromFd, ReadGeneration");
-  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(up_fd, device));
+  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(up_fd));
   ASSIGN_OR_RETURN(uint64_t gen, ReadGeneration(up_fd, stx.stx_mode));
   VLOG(1) << "directory " << dir
           << ": dentry unknown, resolved its parent from the backing "
@@ -2659,15 +2646,6 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
   // Model: a whole getattr fill of the parent (see formal/README.md).
   ctx.events->ParentRecorded(ctx, dir, parent, snapshot.seq, filled);
   return parent;
-}
-
-// The handle of tree `tree_id`'s root directory on `device`, whose layout is
-// the file system's (SubvolumeRootHandleBytes).
-FileHandle SubvolumeRootHandle(const DeviceId &device, uint64_t tree_id) {
-  HandleBytes layout = SubvolumeRootHandleBytes(tree_id);
-  return FileHandle{.device = device,
-                    .handle_type = layout.handle_type,
-                    .bytes = std::move(layout.bytes)};
 }
 
 bool SameDevice(const struct statx &a, const struct statx &b) {
@@ -2724,8 +2702,7 @@ namespace {
 // FindSubvolume after its interruption point.
 absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
   uint64_t tree_id = static_cast<uint64_t>(id) - kSubvolumeNodeidBase;
-  ASSIGN_OR_RETURN(DeviceId device, SourceDevice(ctx));
-  ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get(device));
+  ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get());
   // No database access below.
   BackingCall(ctx,
               "statx, open_by_handle_at, BTRFS_IOC_GET_SUBVOL_INFO, openat");
@@ -2736,8 +2713,7 @@ absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
   // ENOMEM ESTALE, Linux v6.18). Any other failure (ENOMEM, EMFILE) says
   // nothing of the subvolume, and is returned as it is.
   absl::StatusOr<FileDescriptor> root =
-      SubvolumeRootHandle(device, tree_id)
-          .Open(ctx.mounts, O_PATH | O_DIRECTORY);
+      SubvolumeRootHandle(tree_id).Open(ctx.mounts, O_PATH | O_DIRECTORY);
   if (!root.ok() && ErrnoOf(root.status()) == ESTALE) {
     return NotBelowSource(id,
                           absl::StrCat("names no subvolume: ", root.status()));
@@ -2760,7 +2736,6 @@ absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
   attr.st.st_ino = static_cast<ino_t>(identity.nodeid);
   return FoundSubvolume{.identity = identity,
                         .attr = WithStatx(attr, root_stx),
-                        .device = device,
                         .holder = std::move(holder)};
 }
 
@@ -2781,7 +2756,7 @@ absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
   ctx.events->ParentLookupStarted(ctx, id);
   ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolumeNow(ctx, id));
   // The holder is on SOURCE's own st_dev (HolderBelowSource).
-  return ParentOf(ctx, snapshot, id, found.device, found.holder);
+  return ParentOf(ctx, snapshot, id, found.holder);
 }
 
 absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
@@ -2796,12 +2771,11 @@ absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
                    BackingStatx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
-  ASSIGN_OR_RETURN(CachedAttr dir_attr, GetAttr(ctx, parent));
   std::optional<RefusedBoundary> refused;
   BackingCall(ctx, "ProbeChild");
   ASSIGN_OR_RETURN(std::optional<ChildRecord> child,
-                   ProbeChild(ctx, dir_fd, dir_stx, dir_attr.device, parent,
-                              name, refused, [&](const NameProbe &probe) {
+                   ProbeChild(ctx, dir_fd, dir_stx, parent, name, refused,
+                              [&](const NameProbe &probe) {
                                 // Model: ResolveProbe.
                                 ctx.events->ResolveProbed(ctx, parent, name,
                                                           probe);
@@ -2847,7 +2821,6 @@ absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
 
 absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
                                         InodeId parent,
-                                        const DeviceId &parent_device,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name,
                                         bool open_for_write, bool *probed) {
@@ -2876,8 +2849,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
   // Model: CreateProbe (the read; the identity cannot change after it).
   ctx.events->NewChildProbed(ctx, parent, name, ProbeOf(stx));
   BackingCall(ctx, "ProbeObject");
-  ASSIGN_OR_RETURN(ChildRecord record,
-                   ProbeObject(ctx, *child_fd, name, parent_device, stx));
+  ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, *child_fd, name, stx));
   // Done with the probe's descriptor: closed before the parent's statx, as
   // it was before row F1513 (the order test/qemu's syscall_traces goldens
   // pin). Its close fails only for a descriptor that is not open.
@@ -3010,16 +2982,13 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
   });
 }
 
-absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, InodeId parent,
-                                       const FileDescriptor &fd) {
+absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, const FileDescriptor &fd) {
   const FillSnapshot snapshot = BeginFill(ctx);
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
-  ASSIGN_OR_RETURN(CachedAttr parent_attr, GetAttr(ctx, parent));
   BackingCall(ctx, "ProbeObject");
-  ASSIGN_OR_RETURN(ChildRecord record,
-                   ProbeObject(ctx, fd, "", parent_attr.device, stx));
+  ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", stx));
   NewChild result;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(
@@ -3064,10 +3033,8 @@ absl::StatusOr<struct statx> RecordRelinked(
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
-  ASSIGN_OR_RETURN(CachedAttr parent_attr, GetAttr(ctx, newparent));
   BackingCall(ctx, "ProbeObject");
-  ASSIGN_OR_RETURN(ChildRecord record,
-                   ProbeObject(ctx, fd, "", parent_attr.device, stx));
+  ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", stx));
   // The link changed `newparent` too: its statx, with the mutation in
   // flight (the model's C_dstat of a linkcreate). A failed one leaves its
   // attributes unknown.
@@ -3099,13 +3066,12 @@ absl::StatusOr<struct statx> RecordRelinked(
 }
 
 absl::Status RecordNamedRemoved(Context &ctx, InodeId id, uint32_t fuse_gen,
-                                const FileDescriptor &fd,
-                                const DeviceId &device, ReinstatedHold hold) {
+                                const FileDescriptor &fd, ReinstatedHold hold) {
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
   BackingCall(ctx, "ProbeObject");
-  ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", device, stx));
+  ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", stx));
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(ReinstateInode(ctx, id, fuse_gen, record.handle, record.stx,
                                    record.backing_gen, hold));
@@ -3249,8 +3215,7 @@ absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, const SubvolumeRow &stub) {
                    IdentifyBoundary(ctx.filesystem, *root, stx));
   if (found != want) return StubNameMoved(ctx, stub);
   // Reopened through the clone of SOURCE, as every handle is.
-  ASSIGN_OR_RETURN(DeviceId source, SourceDevice(ctx));
-  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(*root, source));
+  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(*root));
   return PinnedRoot{.fd = *std::move(root), .stx = stx, .handle = handle};
 }
 
@@ -3678,44 +3643,6 @@ absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync) {
   return FsyncFd(dir, datasync);
 }
 
-absl::Status StartupPurge(Context &ctx) {
-  // Every non-source row left in the filesystems table is purged
-  // unconditionally. Nothing writes one: ProbeChild/PopulateDirectory refuse
-  // a subvolume boundary rather than cache it (LogRefusedBoundary,
-  // SetRefused), the clone has no mount below it (CloneSource), and
-  // AddFilesystem has no caller outside tests; a database of an older schema
-  // starts fresh (Migrate). So the table of a cache this build made holds
-  // only the source row and this finds nothing; it is kept, with
-  // AddFilesystem and PurgeFilesystem, until a reviewed change deletes them.
-  // Serving cached content across a filesystem boundary is not done at all,
-  // so a row found would be forgotten whether or not its filesystem is still
-  // mounted where it was found, without a re-probe. Each purge can cascade
-  // to filesystems that were mounted beneath the one just purged, so the
-  // list is re-read after every purge.
-  bool purged = true;
-  while (purged) {
-    purged = false;
-    ASSIGN_OR_RETURN(std::vector<FilesystemRow> filesystems,
-                     ListFilesystems(ctx));
-    for (const FilesystemRow &fs : filesystems) {
-      if (!fs.parent_inode.has_value()) continue;  // The source.
-      LOG(INFO) << "forgetting filesystem " << fs.device.ToString() << " ("
-                << FstypeName(fs.fstype) << ") mounted on inode "
-                << *fs.parent_inode << " name "
-                << fs.boundary_name.value_or("<unknown>")
-                << ": submounts are no longer supported (see README)";
-      absl::Status status = PurgeFilesystem(ctx, fs.device);
-      // Opening the parent may itself have invalidated it (ESTALE), which
-      // already cascaded to this filesystem.
-      if (!status.ok() && !absl::IsNotFound(status)) return status;
-      ctx.mounts.Erase(fs.device);
-      purged = true;
-      break;
-    }
-  }
-  return absl::OkStatus();
-}
-
 namespace {
 
 // After a sync point's syncfs succeeded on `fd`: whether that success means
@@ -3862,9 +3789,9 @@ absl::StatusOr<std::optional<bool>> ProbeListedRow(Context &ctx, InodeId id) {
 // link left, its row goes, directories included; one that still exists
 // keeps its row, its attributes unknown since RecoverDirty, for the next
 // access to read (a refresh here would be a fill outside any request).
-// Bounded by the dirty set. It needs the mount fds (open_by_handle_at's
-// mount fd: InitRoot, StartupPurge), so Startup runs it after them, never
-// StartRun (review of 12.4b: run before them, every probe failed).
+// Bounded by the dirty set. It needs the source's mount fd
+// (open_by_handle_at's), so Startup runs it after InitRoot, never StartRun
+// (review of 12.4b: run before it, every probe failed).
 //
 // The rows stay in the dirty set (RecoverDirty keeps them), probed or not,
 // until the first sync point's syncfs and ClearDirty: the crashed run's
@@ -4308,17 +4235,14 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
                      std::string_view boot_id, uint64_t mount_id,
                      bool dead_connection_lives) {
   // The source's mount fd, for StartRun's late closes (by handle), before
-  // InitRoot registers it: InitRoot keeps this one (MountFds::Insert finds
-  // the device there) and closes its own. The caller checked that the
-  // cache is of the source's filesystem (main.cc, before Startup), so the
-  // stored device names it; the caller's MountFds is a new one.
-  ASSIGN_OR_RETURN(DeviceId device, GetSourceDeviceId(ctx.db));
+  // InitRoot, which keeps this one and closes its own. The caller checked
+  // that the cache is of the source's filesystem (main.cc, before Startup),
+  // so the rows' handles are this one's.
   ASSIGN_OR_RETURN(FileDescriptor mount, syscalls::dup(source_fd));
-  RETURN_IF_ERROR(ctx.mounts.Insert(device, std::move(mount)));
+  ctx.mounts.Set(std::move(mount));
   ASSIGN_OR_RETURN(RowsToRecover rows,
                    StartRun(ctx, boot_id, mount_id, dead_connection_lives));
   RETURN_IF_ERROR(InitRoot(ctx, std::move(source_fd)));
-  RETURN_IF_ERROR(StartupPurge(ctx));
   std::vector<InodeId> alive = ProbeRecoveredRows(ctx, rows.mutated);
   // Only at a start that recovered a row: a trusting one did not (the
   // spin-up ratchet's w38 to w41).

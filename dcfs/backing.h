@@ -27,7 +27,6 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
-#include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/fuse_wire.h"
@@ -47,7 +46,7 @@
 //
 // backing.cc is not the only code that calls dcfs::syscalls:: directly:
 // file_handle.cc (resolving/opening backing objects by handle),
-// device_id.cc (identifying a filesystem by device) and fd.cc (the
+// device_id.cc (identifying SOURCE's filesystem) and fd.cc (the
 // FileDescriptor RAII type syscalls.h itself is built on) are lower-level
 // modules backing.cc is built on top of, not application logic, so they
 // are peers of backing.cc rather than violations of the rule above.
@@ -460,14 +459,13 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
                                          const FileDescriptor &parent_fd,
                                          int flags, mode_t mode);
 
-// Records the unnamed file `fd` (from TmpfileAt in `parent`) as a row
+// Records the unnamed file `fd` (from TmpfileAt) as a row
 // (DirCacheFS::Tmpfile): probed as RecordNewChild probes a new child
 // (statx, handle, generation, xattrs), in one transaction: UpsertInode,
 // its xattrs, MarkDirty, and its attributes left unknown (it is open for
 // writing, and its link count is 0). No dentry: it has no name, until a
 // link gives it one (DirCacheFS::Link, recorded by RecordNewLink).
-absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, InodeId parent,
-                                       const FileDescriptor &fd);
+absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, const FileDescriptor &fd);
 
 // fsync(2) (datasync false) or fdatasync(2) (true) on `fd`. Backing
 // durability is the backing filesystem's own job; this simply passes the
@@ -612,9 +610,9 @@ absl::Status RemoveXattr(Context &ctx, const Credentials &caller, InodeId id,
                          std::string_view name,
                          absl::optional_ref<const FileDescriptor> open_fd);
 
-// The statvfs of the filesystem `id` lives on, from that filesystem's mount
-// fd -- no handle open of `id` itself is needed.
-absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx, InodeId id);
+// The statvfs of the source's filesystem, which every object dcfs serves is
+// on, from its mount fd.
+absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx);
 
 // A batch bounds the probes taken after an interrupt.
 inline constexpr size_t kProbesPerInterruptionPoint = 16;
@@ -714,8 +712,8 @@ absl::StatusOr<InodeId> ParentOf(
 struct FoundSubvolume {
   SubvolumeIdentity identity;  // `id` and the generation of its uuid
   ReplyAttr attr;              // the stub's: its root's statx, as SetRefused's
-  DeviceId device;             // SOURCE's, which `holder` is on
-  FileDescriptor holder;       // O_PATH, the directory holding its root
+  FileDescriptor holder;       // O_PATH, the directory holding its root,
+                               // on SOURCE's own st_dev
 };
 // `id` is a subvolume stub's (IsSubvolumeStub).
 absl::StatusOr<FoundSubvolume> FindSubvolume(
@@ -754,9 +752,7 @@ absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
 // a symlink), and ReplaceXattrs. `parent_fd` must already be open on
 // `parent` (O_RDONLY|O_DIRECTORY is enough); reusing it here, rather than
 // reopening `parent`, is why every MkdirAt/MknodAt/SymlinkAt/CreateAt below
-// takes a `parent_fd` instead of resolving `parent` itself. `parent_device`
-// is the device of `parent`'s row, which the caller read before the create
-// (the column never changes while the row exists): it is not read again.
+// takes a `parent_fd` instead of resolving `parent` itself.
 //
 // `open_for_write` (Create with a writable access mode): the new row's
 // attributes are marked unknown again in that same transaction, since the
@@ -773,10 +769,12 @@ absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
 // object that exists (DirCacheFS replies EEXIST then, step 11.4), one
 // without it is the probe's own (ENOENT: the name is gone; EIO: the backing
 // filesystem fails).
-absl::StatusOr<NewChild> RecordNewChild(
-    Context &ctx, const Mutation &mutation, InodeId parent,
-    const DeviceId &parent_device, const FileDescriptor &parent_fd,
-    std::string_view name, bool open_for_write = false, bool *probed = nullptr);
+absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
+                                        InodeId parent,
+                                        const FileDescriptor &parent_fd,
+                                        std::string_view name,
+                                        bool open_for_write = false,
+                                        bool *probed = nullptr);
 
 // mkdirat(2)/mknodat(2)/symlinkat(2) of `name` inside the already-open
 // `parent_fd`, as `caller` (AsCaller): the new object is the caller's, with
@@ -847,15 +845,14 @@ absl::StatusOr<struct statx> RecordRelinked(
 // Row F1632: the last FORGET of a removed object that a LinkFd named again
 // but whose RecordRelinked failed (DirCacheFS::Removed::named). Its row
 // comes back with its nodeid `id` and FUSE generation `fuse_gen`
-// (ReinstateInode, from a statx and probe of the record's descriptor `fd`,
-// on `device`), dirty, in one transaction, as RecordRelinked's would have,
+// (ReinstateInode, from a statx and probe of the record's descriptor `fd`),
+// dirty, in one transaction, as RecordRelinked's would have,
 // with no dentry (the name stays unknown, as the failed link left it), so
 // that an NFS handle of the nodeid still reaches the object. Also at
 // DESTROY, while the kernel may still hold the nodeid: `hold` says which
 // (ReinstateInode).
 absl::Status RecordNamedRemoved(Context &ctx, InodeId id, uint32_t fuse_gen,
-                                const FileDescriptor &fd,
-                                const DeviceId &device, ReinstatedHold hold);
+                                const FileDescriptor &fd, ReinstatedHold hold);
 
 // After LinkAt(src, newparent, newname) has succeeded, the link's phase 3
 // (row F1513): the statx of `src` (its nlink just changed) and of
@@ -1017,11 +1014,6 @@ absl::StatusOr<std::vector<gid_t>> GetGroups();
 // docs/design.md, "Caller credentials", says why.
 absl::Status RequireFullPrivileges(std::string_view program);
 
-// Run at startup, after InitRoot: forgets every non-source filesystem row,
-// whether or not its filesystem is still mounted. Nothing writes such a row
-// (a cache of an older schema starts fresh), so it finds none; see the body.
-absl::Status StartupPurge(Context &ctx);
-
 // --- Durability: sync points and unclean-shutdown recovery (step 4.10) -----
 //
 // See the README's "Crash robustness" and schema.sql's `dirty` table.
@@ -1049,7 +1041,7 @@ absl::Status StartupPurge(Context &ctx);
 enum class SyncPointLog { kInfo, kVerbose };
 absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
 
-// Startup, after Migrate() and before InitRoot()/StartupPurge(). After a
+// Startup, after Migrate() and before InitRoot(). After a
 // clean stop on the same boot (cache_state.boot_id is `boot_id`, the current
 // /proc/sys/kernel/random/boot_id) over the same instance of the backing
 // filesystem (cache_state.mount_id is `mount_id`), with no FUSE connection
@@ -1088,8 +1080,8 @@ absl::Status LateClose(Context &ctx, InodeId id, bool rebooted);
 
 // The whole start, after Migrate(), in the one order main.cc and the tests
 // use: StartRun, InitRoot(source_fd) (with the sync a fresh database owes),
-// StartupPurge, the probe of the rows StartRun recovered (by handle: the
-// mount fds must exist), which deletes those whose object is gone or has no
+// the probe of the rows StartRun recovered (by handle: the source's mount fd
+// must be set), which deletes those whose object is gone or has no
 // link left (a removal a crash cut before its phase 3), then the re-read of
 // what the recovery forgot (RereadRecovered in backing.cc), so that no later
 // request spins the disk up for it; what fails there is logged and stays

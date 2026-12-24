@@ -96,7 +96,6 @@ class TraceRecorderTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(db_,
                          sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
     ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = Source(),
-                                          .fstype = 0xEF53,
                                           .backing_ino = 2,
                                           .btime = std::nullopt}),
                 IsOk());
@@ -117,8 +116,7 @@ class TraceRecorderTest : public ::testing::Test {
     std::string bytes = absl::StrCat("h", ino);
     ASSIGN_OR_RETURN(UpsertResult row,
                      UpsertInode(ctx_,
-                                 FileHandle{.device = Source(),
-                                            .handle_type = 1,
+                                 FileHandle{.handle_type = 1,
                                             .bytes = std::vector<uint8_t>(
                                                 bytes.begin(), bytes.end())},
                                  Stx(ino, mode), 0));
@@ -1298,7 +1296,6 @@ class DaemonProcessTest : public TraceRecorderTest {
         sqlite3::ConnectionFactory{.path = absl::StrCat(path_, "_cache.db")}
             .Open());
     ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = Source(),
-                                          .fstype = 0xEF53,
                                           .backing_ino = 2,
                                           .btime = std::nullopt}),
                 IsOk());

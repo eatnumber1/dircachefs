@@ -14,10 +14,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/subvolume.h"  // IWYU pragma: export
 
 namespace dcfs {
@@ -74,12 +74,6 @@ struct BackingFilesystem {
   bool has_own_choices = false;
 };
 
-// A kernel file handle, as name_to_handle_at(2) returns it.
-struct HandleBytes {
-  int handle_type = 0;
-  std::vector<uint8_t> bytes;
-};
-
 // The btrfs handle of the root directory of the subvolume whose tree id is
 // `tree_id`: objectid 256 (BTRFS_FIRST_FREE_OBJECTID) and generation 0, which
 // fs/btrfs/export.c:btrfs_get_dentry does not check
@@ -89,7 +83,7 @@ struct HandleBytes {
 // native byte order; btrfs_encode_fh, BTRFS_FID_SIZE_NON_CONNECTABLE, v6.18).
 // On any other file system the handle names no object, and the kernel
 // answers ESTALE.
-HandleBytes SubvolumeRootHandleBytes(uint64_t tree_id);
+FileHandle SubvolumeRootHandle(uint64_t tree_id);
 
 // How the file system whose statfs(2) f_type is `f_type` identifies itself:
 // the one choice that needs no kernel release (BackingFilesystemFor's

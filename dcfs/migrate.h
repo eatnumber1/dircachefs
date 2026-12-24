@@ -26,15 +26,14 @@ namespace dcfs {
 // cache_state) for `stubs`, and sync_owed; v9 subvolume_rows_dropped; v10
 // `held_mounts`; v11 dirty.seq; v12 `held_inodes`; v13 held_mounts by
 // connection alone; v14 cache_state.mount_id, dirty.carried; v15 dirty.reason,
-// held_inodes.written, xattrs.recorded; v16 dirty.needs.
-inline constexpr int kSchemaVersion = 16;
+// held_inodes.written, xattrs.recorded; v16 dirty.needs; v17 source_identity.
+inline constexpr int kSchemaVersion = 17;
 
 // Identifies the root of the cache: the backing filesystem being cached,
 // and the backing (ino, generation) of its root directory. Only consulted
 // the first time a cache database is created -- see Migrate().
 struct RootIdentity {
   DeviceId device_id;
-  int64_t fstype = 0;
   uint64_t backing_ino = 0;
   uint64_t backing_gen = 0;
   // The source root's known birth time (KnownBtime), compared by
@@ -71,7 +70,7 @@ absl::StatusOr<bool> IsOfOlderSchema(sqlite3::Connection &db);
 // changes if its version is not one this build knows, or if it holds a value
 // that no mount can be served over (RefuseDamagedDatabase): the root's FUSE
 // generation, a held_mounts row or a flag (clean_shutdown, sync_owed, the
-// root's children_complete) out of its range.
+// root's children_complete) out of its range, or a malformed source_identity.
 //
 // First, before it or anything else commits, a TRUNCATE checkpoint
 // (Connection::Checkpoint), after which the next commit starts the WAL
@@ -83,9 +82,8 @@ absl::StatusOr<bool> IsOfOlderSchema(sqlite3::Connection &db);
 // table), this runs schema.sql and seeds it, all inside a single
 // transaction:
 //   - the cache_state row: schema_version = kSchemaVersion,
-//     source_device_id = root.device_id.Serialize(), clean_shutdown 1,
+//     source_identity = root.device_id.Serialize(), clean_shutdown 1,
 //     boot_id and mount_id NULL.
-//   - the source filesystems row (parent_inode/boundary_name NULL).
 //   - the root inodes row: id = 1 (FUSE_ROOT_ID), fuse_gen = 0,
 //     backing_ino/backing_gen from `root`, attrs_valid 0.
 //   - the root directories row (children_complete 0).
@@ -99,9 +97,9 @@ absl::StatusOr<bool> IsOfOlderSchema(sqlite3::Connection &db);
 // an already-migrated, uncorrupted database is a no-op.
 //
 // Deliberately does NOT compare `root.device_id` against the stored
-// source_device_id -- callers that need to refuse a cache built against a
+// source_identity -- callers that need to refuse a cache built against a
 // different source filesystem should do that themselves, via
-// GetSourceDeviceId(), so they can produce a clearer error message than
+// GetSourceIdentity(), so they can produce a clearer error message than
 // this generic function could.
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root);
 
@@ -116,8 +114,8 @@ absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root);
 // does not know, not another one.
 absl::StatusOr<int64_t> GetSchemaVersion(sqlite3::Connection &db);
 
-// cache_state.source_device_id, parsed back into a DeviceId.
-absl::StatusOr<DeviceId> GetSourceDeviceId(sqlite3::Connection &db);
+// cache_state.source_identity, parsed back into a DeviceId.
+absl::StatusOr<DeviceId> GetSourceIdentity(sqlite3::Connection &db);
 
 // cache_state.clean_shutdown: whether the last run shut down cleanly (see
 // StartRun/FinishRun).

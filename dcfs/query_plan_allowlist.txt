@@ -18,13 +18,6 @@ r.inode = d.parent WHERE d.state = 'unknown' AND r.children_complete = 1 ORDER
 BY d.parent, d.rowid
 | Partial index dentries_unknown, once per recovering start (recovered rows).
 
-SELECT device_id, fstype, parent_inode, boundary_name FROM filesystems ORDER
-BY rowid
-| Table filesystems contains only mount points under source (< 10 rows).
-
-DELETE FROM inodes WHERE id = ?
-| Foreign-key cascade check on unindexed filesystems.parent_inode (< 10 rows).
-
 SELECT d.inode, CASE d.reason WHEN 'mutation' THEN 0 WHEN 'atime' THEN 1 WHEN
 'store' THEN 1 ELSE 2 END AS reason, COALESCE(r.children_complete, 0) FROM
 dirty AS d LEFT JOIN directories AS r ON r.inode = d.inode WHERE d.carried = 0
@@ -70,7 +63,7 @@ SELECT EXISTS (SELECT 1 FROM dirty WHERE reason = 'mutation' LIMIT 1 OFFSET
 DELETE FROM inodes WHERE id != ? AND nlink = 0 AND (mode & ?) != ? AND NOT
 EXISTS (SELECT 1 FROM dentries WHERE dentries.inode = inodes.id AND state =
 'present')
-| Foreign-key cascade check on unindexed filesystems.parent_inode (< 10 rows).
+| Scans partial index inodes_unlinked, the rows with no link left, a few.
 
 SELECT COUNT(*) FROM dirty
 | A failed sync point's WARNING and a carrying start's log line count it.

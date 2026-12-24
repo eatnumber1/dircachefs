@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v15 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v17 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
@@ -7,8 +7,11 @@
 -- factory (dcfs/sqlite.h) before this runs.
 --
 -- Identity model: the 64-bit inodes.id is the FUSE nodeid and is never
--- reused. The backing identity is (device_id, backing_ino, backing_gen),
--- unique per row -- hard links to the same backing file share a row. The
+-- reused. The backing identity is (backing_ino, backing_gen), unique per
+-- row -- hard links to the same backing file share a row. Which filesystem
+-- the rows are of is not in them: a database serves one, which
+-- cache_state.source_identity names (a btrfs subvolume below SOURCE is a stub,
+-- not a filesystem of its own: see `subvolumes`). The
 -- FUSE generation reported to the kernel is inodes.fuse_gen, a uniformly
 -- random nonzero 32-bit value drawn for each new row, so neither a rebuilt
 -- cache nor a power loss that rolls back recent inserts (and so lets
@@ -26,9 +29,10 @@
 --   schema_version    The schema version of this database (kSchemaVersion
 --                     in dcfs/migrate.h). Written at creation and by each
 --                     upgrade step Migrate() runs.
---   source_device_id  DeviceId::Serialize() of the source filesystem the
---                     cache was built for. Written once, at creation;
---                     startup refuses SOURCE on another filesystem.
+--   source_identity   DeviceId::Serialize() of the source filesystem the
+--                     cache was built for, and every row and handle is of.
+--                     Written once, at creation; startup refuses SOURCE on
+--                     another filesystem.
 --   clean_shutdown    1 once a run has stopped in order (WAL
 --                     checkpointed, no writer's row left: FinishRun;
 --                     the backing is not synced and the dirty set
@@ -69,7 +73,7 @@
 CREATE TABLE cache_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   schema_version INTEGER NOT NULL,
-  source_device_id BLOB NOT NULL,
+  source_identity BLOB NOT NULL,
   clean_shutdown INTEGER NOT NULL,  -- bool
   boot_id TEXT NULL,
   mount_id INTEGER NULL,
@@ -78,32 +82,12 @@ CREATE TABLE cache_state (
   subvolume_rows_dropped INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
--- Every backing filesystem under the source, plus the dentry through which
--- it was entered. The source filesystem itself has NULL parent_inode and
--- boundary_name, and is the only row dcfs writes: a mount below SOURCE is not
--- in the clone dcfs reads through, and a subvolume is a stub (`subvolumes`),
--- not a filesystem of its own. The other columns are unused today
--- (StartupPurge forgets any other row).
--- This forms a reference cycle with inodes (inodes.device_id
--- references filesystems.device_id, and filesystems.parent_inode
--- references inodes.id) -- SQLite permits this because foreign keys are
--- only enforced at statement end, not at CREATE TABLE time, and the source
--- filesystem's row (the one created before any inode exists) has a NULL
--- parent_inode.
-CREATE TABLE filesystems (
-  device_id BLOB PRIMARY KEY,
-  fstype INTEGER NOT NULL,
-  parent_inode INTEGER NULL REFERENCES inodes (id) ON DELETE CASCADE,
-  boundary_name BLOB NULL
-) STRICT;
-
--- One row per unique backing identity (device_id, backing_ino, backing_gen).
+-- One row per unique backing identity (backing_ino, backing_gen).
 -- `id` is the FUSE nodeid, minted once and never reused. `fuse_gen` is the
 -- FUSE generation reported to the kernel for this nodeid -- the root row
 -- (id = FUSE_ROOT_ID = 1) always reports generation 0.
 CREATE TABLE inodes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  device_id BLOB NOT NULL REFERENCES filesystems (device_id) ON DELETE CASCADE,
   backing_ino INTEGER NOT NULL,
   backing_gen INTEGER NOT NULL,
   fuse_gen INTEGER NOT NULL,
@@ -133,7 +117,7 @@ CREATE TABLE inodes (
   -- set is known). 0: such a name is unknown. Only a full listing
   -- (cache::ReplaceXattrs) sets it; no single-name operation clears it.
   xattrs_complete INTEGER NOT NULL DEFAULT 0,  -- bool
-  UNIQUE (device_id, backing_ino, backing_gen)
+  UNIQUE (backing_ino, backing_gen)
 ) STRICT;
 
 -- The rows with a recorded link count of 0 (an unnamed O_TMPFILE file, an
@@ -186,9 +170,8 @@ CREATE INDEX dentries_unknown ON dentries (parent) WHERE state = 'unknown';
 -- merges the two in rowid order); a directory rarely has any.
 CREATE INDEX dentries_refused ON dentries (parent) WHERE state = 'refused';
 
--- Deleting an inode row (an invalidation, or a cascade from its
--- filesystem's row) forgets what it was, not the names that led to it:
--- those become unknown, never absent (audit F8).
+-- Deleting an inode row (an invalidation) forgets what it was, not the names
+-- that led to it: those become unknown, never absent (audit F8).
 CREATE TRIGGER inodes_delete_unknowns BEFORE DELETE ON inodes BEGIN
   UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode = OLD.id;
 END;
