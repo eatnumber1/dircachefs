@@ -813,10 +813,10 @@ shipped_sources(
 py_test(
     name = "repo_shape_test",
     size = "small",
-    # 27 s of CPU measured (F996): 50 checks over the tree.
+    # 53 checks over the tree, 50 s of CPU, six at a time (its cpu tag).
     # A hang inside a check emits no event, so Bazel's timeout is the only
-    # signal. It runs on this machine: 76 to 181 s, and past 300 s at a load
-    # of 79 on 8 CPUs (2026-12-22), where it refused a gate with no finding.
+    # signal. It runs on this machine: 27 s at a load of 30 on 8 CPUs, 184 s
+    # one at a time (2026-12-23), when a load of 79 once took it past 300 s.
     timeout = "long",
     srcs = ["repo_shape_test.py"],
     args = [
@@ -831,6 +831,7 @@ py_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     tags = [
+        "cpu:6",
         "external",
         "no-remote-exec",
     ],

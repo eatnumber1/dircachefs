@@ -13,6 +13,8 @@ graph of every test, which host_tests_kernel_layer and mechanized_labels
 read.
 """
 
+import concurrent.futures
+import multiprocessing
 import os
 import sys
 import unittest
@@ -20,15 +22,30 @@ import unittest
 import repo_shape
 
 ROOT = {}
+# The `cpu:` tag of //tools:repo_shape_test is the same number.
+CHECKS_AT_A_TIME = 6
+
+
+def problems_of(index):
+    """The problems the check at `index` finds, in a process of its own."""
+    return repo_shape.CHECKS[index](ROOT["root"])
 
 
 class RepoShapeTest(unittest.TestCase):
 
     def test_every_check_is_clean(self):
-        for check in repo_shape.CHECKS:
-            with self.subTest(check=check.__name__):
-                problems = check(ROOT["root"])
-                self.assertEqual([], problems, "\n".join(problems))
+        # The checks share nothing, and each reads the tree again: one after
+        # another they took 184 s of a loaded machine, six at a time 27 s
+        # (2026-12-23). A process that dies raises here (BrokenProcessPool).
+        with concurrent.futures.ProcessPoolExecutor(
+                CHECKS_AT_A_TIME,
+                mp_context=multiprocessing.get_context("fork")) as pool:
+            running = [(check.__name__, pool.submit(problems_of, index))
+                       for index, check in enumerate(repo_shape.CHECKS)]
+            for name, future in running:
+                with self.subTest(check=name):
+                    problems = future.result()
+                    self.assertEqual([], problems, "\n".join(problems))
 
     def test_every_setting_is_approved(self):
         sources = repo_shape.shipped_sources(ROOT["shipped_sources"])
