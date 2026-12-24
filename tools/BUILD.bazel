@@ -3176,6 +3176,8 @@ cc_test(
         "@absl//absl/container:btree",
         ":test_environment",
         "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

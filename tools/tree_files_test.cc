@@ -9,13 +9,13 @@
 // the CONTENT_PATTERNS kinds, as opposed to LEFT_OUT_PATTERNS: basename
 // endings `*.md` and exact names).
 #include <cstddef>
-#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -23,6 +23,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -284,48 +285,66 @@ bool IsCapture(std::string_view path) {
          !absl::EndsWith(path, ".md") && !absl::EndsWith(path, ".py");
 }
 
+// What git tracks and what the packages declare, read once for all the cases:
+// some 8,000 names each, and a git for each case took minutes on a loaded
+// machine.
+struct Lists {
+  std::vector<std::string> content_patterns;
+  std::vector<std::string> left_out_patterns;
+  absl::btree_set<std::string> all_declared;
+  absl::btree_set<std::string> content_declared;
+  absl::StatusOr<ProgramRun> git;
+  absl::btree_set<std::string> tracked;
+};
+
+// Asks git in the checkout, where the process stays.
+absl::StatusOr<ProgramRun> AskGit() {
+  ASSIGN_OR_RETURN(std::string module, syscalls::realpath(Env("MODULE_BAZEL")));
+  RETURN_IF_ERROR(syscalls::chdir(module.substr(0, module.rfind('/'))));
+  std::vector<std::string> argv = {"git", "ls-files"};
+  return RunProgram("/usr/bin/git", argv, Capture::kStdout);
+}
+
+Lists ReadLists() {
+  // In this order: the manifests are runfiles, read before AskGit leaves
+  // their directory.
+  Lists lists = {
+      .content_patterns = Patterns("CONTENT_PATTERNS"),
+      .left_out_patterns = Patterns("LEFT_OUT_PATTERNS"),
+      .all_declared = DeclaredInFile("ALL_FILES_MANIFEST"),
+      .content_declared = DeclaredInFile("CONTENT_FILES_MANIFEST"),
+      .git = AskGit(),
+      .tracked = {},
+  };
+  if (!lists.git.ok()) return lists;
+  for (std::string_view path :
+       absl::StrSplit(lists.git->output, '\n', absl::SkipEmpty())) {
+    lists.tracked.emplace(path);
+  }
+  return lists;
+}
+
+const Lists &TheLists() {
+  static const absl::NoDestructor<Lists> kLists(ReadLists());
+  return *kLists;
+}
+
 class TreeFilesTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    // Read once, before the first change of directory: the path is a
-    // runfile's, and the directory stays changed for the next test.
-    static const absl::NoDestructor<absl::btree_set<std::string>> kAll(
-        DeclaredInFile("ALL_FILES_MANIFEST"));
-    static const absl::NoDestructor<absl::btree_set<std::string>> kContent(
-        DeclaredInFile("CONTENT_FILES_MANIFEST"));
-    content_patterns_ = Patterns("CONTENT_PATTERNS");
-    left_out_patterns_ = Patterns("LEFT_OUT_PATTERNS");
-    all_declared_ = *kAll;
-    content_declared_ = *kContent;
-    std::filesystem::current_path(
-        std::filesystem::canonical(Env("MODULE_BAZEL")).parent_path());
-    std::vector<std::string> argv = {"git", "ls-files"};
-    absl::StatusOr<ProgramRun> git =
-        RunProgram("/usr/bin/git", argv, Capture::kStdout);
-    ASSERT_THAT(git, absl_testing::IsOk());
-    ASSERT_EQ(git->wait_status, 0);
-    const std::string &listed = git->output;
-    for (std::string_view path :
-         absl::StrSplit(listed, '\n', absl::SkipEmpty())) {
-      tracked_.emplace(path);
-    }
+    ASSERT_THAT(TheLists().git, absl_testing::IsOk());
+    ASSERT_EQ(TheLists().git->wait_status, 0);
   }
 
   // The tracked files that satisfy `wanted`.
   template <typename Predicate>
   absl::btree_set<std::string> Tracked(Predicate wanted) const {
     absl::btree_set<std::string> chosen;
-    for (const std::string &path : tracked_) {
+    for (const std::string &path : TheLists().tracked) {
       if (wanted(path)) chosen.insert(path);
     }
     return chosen;
   }
-
-  absl::btree_set<std::string> tracked_;
-  std::vector<std::string> content_patterns_;
-  std::vector<std::string> left_out_patterns_;
-  absl::btree_set<std::string> all_declared_;
-  absl::btree_set<std::string> content_declared_;
 };
 
 TEST(DifferencesTest, EqualListsReportNothing) {
@@ -375,10 +394,10 @@ TEST_F(TreeFilesTest, EveryBuildFileIsDeclared) {
 // The files //tools:repo_shape_test reads: the name of every tracked file, so
 // a file of a new kind fails here, and the content of the kinds a check opens.
 TEST_F(TreeFilesTest, EveryTrackedFileIsDeclared) {
-  const auto &content = content_patterns_;
-  const auto &left_out = left_out_patterns_;
+  const auto &content = TheLists().content_patterns;
+  const auto &left_out = TheLists().left_out_patterns;
   EXPECT_THAT(
-      Differences(all_declared_,
+      Differences(TheLists().all_declared,
                   Tracked([&content, &left_out](const std::string &path) {
                     return MatchesKind(path, content) ||
                            MatchesKind(path, left_out);
@@ -388,8 +407,8 @@ TEST_F(TreeFilesTest, EveryTrackedFileIsDeclared) {
 }
 
 TEST_F(TreeFilesTest, EveryTrackedFileOfAContentKindIsStaged) {
-  const auto &content = content_patterns_;
-  EXPECT_THAT(Differences(content_declared_,
+  const auto &content = TheLists().content_patterns;
+  EXPECT_THAT(Differences(TheLists().content_declared,
                           Tracked([&content](const std::string &path) {
                             return MatchesKind(path, content) &&
                                    !IsCapture(path);
@@ -400,8 +419,8 @@ TEST_F(TreeFilesTest, EveryTrackedFileOfAContentKindIsStaged) {
 
 // Nothing of the kinds left out is staged (no capture goes to an executor).
 TEST_F(TreeFilesTest, NoFileOfAnotherKindIsStaged) {
-  for (const std::string &path : content_declared_) {
-    EXPECT_TRUE(MatchesKind(path, content_patterns_)) << path;
+  for (const std::string &path : TheLists().content_declared) {
+    EXPECT_TRUE(MatchesKind(path, TheLists().content_patterns)) << path;
     EXPECT_FALSE(IsCapture(path)) << path;
   }
 }

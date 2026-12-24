@@ -2366,7 +2366,6 @@ tools/tree_checks.cc|Follow|pointer_without_nullability|1
 tools/tree_checks.cc|Push|pointer_without_nullability|1
 tools/tree_checks.cc|ReadTreeWideList|pointer_without_nullability|1
 tools/tree_checks.h|<file scope>|pointer_without_nullability|1
-tools/tree_files_test.cc|SetUp|raw_syscall|2
 tools/tree_files_test.cc|Tracked|function_pointer|1
 # raw_syscall in third_party/debian: the text scan never read this package
 # (host tools of the Debian closure: std::filesystem, access, execve). The
