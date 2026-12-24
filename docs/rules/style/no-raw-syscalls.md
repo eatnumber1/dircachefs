@@ -23,8 +23,8 @@ a missing wrapper, do not work around it.
 through `dcfs/syscalls.h` (and, for the backing filesystem, its `Backing*`
 twins in `dcfs/backing_syscalls.h`), where the failure is handled and
 converted into a `Status`: no call of a libc syscall wrapper
-outside `dcfs/syscalls.cc`, `dcfs/syscalls_process.cc` and
-`dcfs/syscalls_flock.cc` (after step 25.41,
+outside `dcfs/syscalls.cc`, `dcfs/syscalls_process.cc`,
+`dcfs/syscalls_flock.cc` and `dcfs/syscalls_timerfd.cc` (after step 25.41,
 outside `RealSyscalls`'s library, with no exceptions), in production code,
 tests, `dcfs/testonly/`, `bench/`, any C++ in `tools/` and any C++ under
 `test/qemu/` (orchestrator ruling, 2026-10-18, from the 17.6 style review);

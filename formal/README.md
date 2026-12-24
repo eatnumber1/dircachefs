@@ -4893,14 +4893,20 @@ failed. Which step clears it, on generic and xfs:
   program's sync (`limitations/writeback_unsyncable_row`), at the cost of a
   re-read after a crash. ext4's and btrfs's commits cover it.
 
-A program's own sync (`Asked`) is one `syncfs` on every filesystem. On ext4
-it proves no more than the root's `fsync`: the rows wait for the same proof.
-Elsewhere it leaves written files' rows to their own `fsync`
+A program's own sync (`Asked`) is one `syncfs` on every filesystem. On ext4 it
+proves no more than the root's `fsync`, so the program has the `syncfs`'s own
+answer, as natively, and the rows wait for a later change's proof. dcfs makes
+none for that alone: a change waits for as long as the filesystem is frozen
+(`fs/super.c:sb_start_write`, v6.18), and with dcfs's one thread every request.
+On btrfs the sync ends with a
+`START_SYNC`. It leaves written files' rows to their own `fsync`
 (`SyncfsLeavesWritten`): a `syncfs` does not say whose data it could not
 write.
 
 **Data that could not be written** never brings its size to the disk on
-generic, xfs and btrfs, and the kernel tells of it once. So a failed `fsync`
+generic, xfs and btrfs, and may not on ext4 (its blocks could not be allocated,
+or the call told of an older error and wrote nothing); the kernel tells of it
+once. So a failed `fsync`
 of a written file, dcfs's own or a program's passed on (`FsyncTold`), makes
 its row `failed`, in the database: it stays, and drives no point, until a
 start on another boot. Another mount of SOURCE is not enough: it may show the
@@ -4918,10 +4924,10 @@ descriptor opened after that hears nothing (`errseq_sample`, `lib/errseq.c`,
 v6.18).
 
 On each, a row of a file made while stores may come with no request has
-the written bit (`UnseenMark`, row F3025), and on a `lazytime` mount a
-written file gets its own `fsync` (`WrittenStep`): nothing else writes
-times the kernel holds back. An access-time row is the same case there (a
-time in memory alone) and gets the same; the model has no reads.
+the written bit (`UnseenMark`, row F3025), and on a `lazytime` mount
+an ext4 file with any row gets its own `fsync` (`WrittenStep`, `NeedsOwnStep`):
+nothing else writes times the kernel holds back, an access time's among them.
+btrfs holds none back (`Lazy`).
 A row its point would keep whatever it did (a file open for writing, or
 kept for a dead connection) gets no step and drives no point
 (`Clearable`).
@@ -4942,8 +4948,8 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_generic_unsyncable_names.cfg` | 248,999 | 3 s |
 | `MC_writeback_generic_data_error.cfg` | 6,200,748 | 72 s |
 | `MC_writeback_generic_syncfs.cfg` (today's scheme, for comparison) | 713,838 | 10 s |
-| `MC_writeback_ext4.cfg` | 1,493,487 | 15 s |
-| `MC_writeback_ext4_names.cfg` | 376,263 | 4 s |
+| `MC_writeback_ext4.cfg` | 2,610,687 | 24 s |
+| `MC_writeback_ext4_names.cfg` | 376,263 | 6 s |
 | `MC_writeback_xfs.cfg` | 2,715,222 | 33 s |
 | `MC_writeback_xfs_names.cfg` | 687,040 | 12 s |
 | `MC_writeback_xfs_unsyncable.cfg` | 95,997 | 2 s |
@@ -4951,11 +4957,13 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_btrfs.cfg` | 6,181,906 | 75 s |
 | `MC_writeback_btrfs_names.cfg` | 603,222 | 9 s |
 | `MC_writeback_btrfs_data_error.cfg` | 6,542,347 | 33 s |
-| `MC_writeback_ext4_lazytime.cfg` | 2,039,385 | 19 s |
-| `MC_writeback_xfs_lazytime.cfg` | 3,646,581 | 33 s |
-| `MC_writeback_btrfs_lazytime.cfg` | 8,460,264 | 129 s |
-| `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 7,826 | 2 s |
-| `MC_writeback_ext4_data_error.cfg` | 3,381,977 | 65 s |
+| `MC_writeback_ext4_lazytime.cfg` | 7,605,612 | 122 s |
+| `MC_writeback_xfs_lazytime.cfg` | 3,874,427 | 68 s |
+| `MC_writeback_btrfs_failures.cfg` (the commit may fail too) | 2,989,471 | 25 s |
+| `MC_writeback_btrfs_lazytime.cfg` | 6,490,376 | 64 s |
+| `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 16,568 | 1 s |
+| `MC_writeback_ext4_data_error.cfg` | 2,901,232 | 46 s |
+| `MC_writeback_ext4_failures.cfg` (the commit may fail too) | 1,488,312 | 15 s |
 
 **Why `dcfs.tla` needs no kernel step.** A kernel step that succeeds only
 takes away states a power loss may leave; every property quantifies over
@@ -5004,12 +5012,13 @@ plans that were written down first, and what only one phase catches.
 | `wait_alone` | btrfs: only `WAIT_SYNC` is looked at | a failed commit; it returns 0 for a transaction already past |
 | `one_start_sync` | btrfs: one `START_SYNC` and `WAIT_SYNC` | the commit `START_SYNC` finds under way fails and is off the list before it looks: both return 0 |
 | `statvfs_signal` | btrfs: `statvfs` in place of the last `START_SYNC` | a shutdown in the same race; the filesystem stays writable |
-| `range_error_dropped` | btrfs: an error of the `sync_file_range` before the `fsync` is not counted | it used up the file's error, and the `fsync` returns 0 |
+| `range_error_dropped`, `range_error_dropped_ext4` | btrfs, ext4: an error of the `sync_file_range` before the `fsync` is not counted | it used up the file's error, and the `fsync` returns 0; on ext4 there is none |
 | `changed_since_commit` | btrfs: the last `START_SYNC` clears every row that was there at the commit | a directory changes between the two |
 | `fsync_trusted` | btrfs: a written file's row goes at its `fsync`'s 0 after the commit | the commit fails under `START_SYNC` and `WAIT_SYNC`, and the `fsync` returns 0 over it |
 | `commit_before_size` | btrfs: `sync_file_range`, then the commit, and no `fsync` | the pages' writeback has ended and the size has joined no transaction |
 | `commit_before_size_ext4` | not ext4: its scheme, if sizes came as late there | the root's `fsync` before the size is in a transaction |
 | `lazytime_no_fsync` | ext4 with `lazytime`: no `fsync` of a written file | an overwrite in place changes times in memory alone |
+| `lazytime_read` | the same: none of a file whose access time alone has changed | a read, the root's `fsync`, a change that proves it |
 | `unseen_no_bit`, `unseen_no_bit_btrfs` | row F3025: no written bit on a row made while a mapping may store | a row cleared, marked again by a chmod, and cleared by the root's `fsync` (the commit) with a store's size in memory |
 | `trusts_expiry` | a row goes because the expiry has passed | a point before the kernel has written |
 | `trusts_write` | a row goes once the kernel has written its object | a point after the write and before the commit |
@@ -5020,7 +5029,16 @@ abort is one, known only by its journal); `no_journal`, ext4 mounted
 without one, where no later change is a proof; `error_taken`, above;
 `flags_apart`, an xfs asked between its log's failure flag and its mount's, two
 neighbouring statements in the kernel; `error_unheard`, a btrfs whose error of
-a file's data reaches no `fsync`, dcfs's or any program's.
+a file's data reaches no `fsync`, dcfs's or any program's. Not in the model: an
+ext4 with `journal_async_commit` ignores the answer to the cache flush after its
+commit record (`fs/jbd2/commit.c:jbd2_journal_commit_transaction`, v6.18), so a
+drive that fails that flush tells nobody.
+
+*What waiting costs.* On ext4 the rows of a server that only reads (an access
+time each) wait for a change that never comes. A power loss then has the start
+read each such inode again: at most 4 reads of a cold disk for one
+(`test/qemu/guest/spinup_ratchet_test.cc`), fewer for neighbours, 16 inodes to a
+block. Safe, and no more than a start with no cache pays.
 `syncfs_idle_abort`
 is today's code on ext4: another program's `syncfs` is told of the abort
 and dcfs's returns 0. A failed write of a block to its final place, after
@@ -5101,7 +5119,8 @@ expiry has passed for writes some of them sooner than the kernel, whose
 flusher wakes up to a period later; a point covers a row once its expiry
 and a period have passed (`OldEnough`).
 
-Limitations: with the expiry set above about 50 s no wait is both past it
+Limitations: with the expiry or the flusher's period
+(`vm.dirty_writeback_centisecs`) set above about 50 s no wait is both past it
 and under the disk's 60 s, so a point that always sends I/O wakes the disk
 after an early high-water write (`limitations/writeback_clock_long_expiry`;
 one that sends only what is left does not: `MC_writeback_clock_long_expiry.cfg`).

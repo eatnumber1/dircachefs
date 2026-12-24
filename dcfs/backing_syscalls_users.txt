@@ -223,6 +223,9 @@
 //test/qemu:file_data_error_test_btrfs_bin
 //test/qemu:file_data_error_test_ext4_bin
 //test/qemu:file_data_error_test_xfs_bin
+//test/qemu:frozen_sync_test_btrfs_bin
+//test/qemu:frozen_sync_test_ext4_bin
+//test/qemu:frozen_sync_test_xfs_bin
 //test/qemu:statmount_lazytime_test_bin
 //test/qemu:special_objects
 //test/qemu:special_objects_fsync_test_bin

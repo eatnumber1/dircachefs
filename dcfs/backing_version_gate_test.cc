@@ -45,6 +45,8 @@ using ::testing::ElementsAre;
 TEST_F(BackingTest, ASyncPointFsyncsTheRootOnlyIfSyncfsMissesAStoppedExt4) {
   BackingCallNames calls;
   ctx_.events = &calls;
+  // A journal proves itself; this is for an ext4 without one.
+  ctx_.filesystem.sync_scheme = SyncScheme::kEachObject;
   ctx_.syncfs_fails_if_stopped = true;
   EXPECT_THAT(SyncBacking(ctx_), IsOk());
   EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs"));
@@ -67,6 +69,8 @@ TEST_F(BackingTest, InitRootReadsWhetherSyncfsFailsOnTheStoppedSource) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor again, syscalls::dup(SourceFd()));
   ASSERT_THAT(InitRoot(ctx_, std::move(again)), IsOk());
   EXPECT_EQ(ctx_.syncfs_fails_if_stopped, reports) << uts.release;
+  // This disk's ext4 has a journal, which the source itself says.
+  EXPECT_EQ(ctx_.filesystem.sync_scheme, SyncScheme::kOneCommitProvedLater);
 }
 
 // A source that is f2fs, or any filesystem not known to fail syncfs once

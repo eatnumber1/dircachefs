@@ -32,8 +32,11 @@
 (* the bound below has no period to be                                     *)
 (* (limitations/durability_zero_period.cfg). An FSYNC or FSYNCDIR is a     *)
 (* sync point of one file: it makes the durable point before its reply     *)
-(* (Fsync). There is no timer (docs/style.md, "No timers"): an idle daemon *)
-(* runs nothing, so the bound is at requests (LostWithinInterval, the same *)
+(* (Fsync). The sync timer (russ, 2026-12-23: "Yes, I approve that one     *)
+(* timer.") is one more way to begin the same point (TimerFires): here it  *)
+(* may fire at any moment there are dirty rows, early, late or never, so   *)
+(* no property rests on when it does. An idle daemon with no such row runs *)
+(* nothing, so the bound is at requests (LostWithinInterval, the same      *)
 (* bound at every moment, does not hold: limitations/durability_idle.cfg). *)
 (* BoundAtRequestEnd: a request that starts while a commit a power loss    *)
 (* may lose is a period old ends with every commit durable, or with a sync *)
@@ -371,6 +374,16 @@ Finish ==
                    owedSync, filledUnsynced, age, period, expiry, seenPeriod,
                    seenExpiry, changed>>
 
+\* The sync timer fires (DirCacheFS::OnSyncTimer): between requests, a point
+\* begins as at a request's end, whatever the time since the last one. With the
+\* kernel's periodic writeback off none is set (as dcfs last read it).
+TimerFires ==
+    /\ ~busy /\ ~due /\ ~poisoned /\ ~owedSync /\ dirty /\ seenPeriod > 0
+    /\ PointBegins /\ ended' = FALSE
+    /\ UNCHANGED <<oldest, dirty, busy, failed, poisoned, owed, fsynced,
+                   unsynced, owedSync, filledUnsynced, age, period, expiry, seenPeriod,
+                   seenExpiry, changed>>
+
 \* The sync point ends with its durable point (`owed`: BoundAtRequestEnd
 \* judges it as a request that owes one).
 PointEnds ==
@@ -522,7 +535,7 @@ Next ==
     \/ Commit \/ Phase1 \/ Phase1Fails \/ AutoCheckpoint
     \/ AutoCheckpointFails
     \/ Start \/ Fsync \/ FsyncFails \/ Finish
-    \/ PointStep \/ PointEnds \/ DurablePointFails
+    \/ TimerFires \/ PointStep \/ PointEnds \/ DurablePointFails
     \/ DiscardAndRestart \/ StopAndCarry \/ OwedSync
     \/ Tick \/ PowerLossAndRestart
     \/ Change \/ MissedChange \/ SeeChange

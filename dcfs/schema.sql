@@ -373,6 +373,10 @@ CREATE TABLE xattrs (
 --      next fsync returns 0. No sync point tries or clears such a row, and
 --      only a start on another boot, which shows what the disk has, makes it
 --      changed again: another mount may show the superblock that failed.
+--
+-- untold: the errno of that failure while dcfs alone has been told of it, which
+-- the next fsync of the file by a program is told, once
+-- (cache::TakeUntoldFailure); else 0.
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
   -- (Not an IN list: SQLite builds a table for one of more than two values
@@ -381,7 +385,8 @@ CREATE TABLE dirty (
     CHECK (reason = 'mutation' OR reason = 'atime' OR reason = 'store'),
   seq INTEGER NOT NULL,
   carried INTEGER NOT NULL DEFAULT 0 CHECK (carried IN (0, 1)),
-  needs INTEGER NOT NULL DEFAULT 1 CHECK (needs BETWEEN 0 AND 3)
+  needs INTEGER NOT NULL DEFAULT 1 CHECK (needs BETWEEN 0 AND 3),
+  untold INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- The regular files dcfs holds a backing descriptor for (a passthrough

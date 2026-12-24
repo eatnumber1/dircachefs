@@ -10,6 +10,7 @@
 
 #include <linux/btrfs.h>
 #include <linux/dm-ioctl.h>
+#include <linux/ext4.h>
 #include <linux/fs.h>
 #include <linux/loop.h>
 #include <linux/nsfs.h>
@@ -135,6 +136,11 @@ template <>
 struct IoctlRequest<BTRFS_IOC_SYNC> {
   static constexpr std::string_view kName = "BTRFS_IOC_SYNC";
   using Argument = void;
+};
+template <>
+struct IoctlRequest<EXT4_IOC_CHECKPOINT> {
+  static constexpr std::string_view kName = "EXT4_IOC_CHECKPOINT";
+  using Argument = const uint32_t *;
 };
 template <>
 struct IoctlRequest<BTRFS_IOC_START_SYNC> {

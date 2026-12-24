@@ -6,6 +6,7 @@
 #include <optional>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -27,8 +28,12 @@ namespace dcfs {
 // one commit (SyncScheme::kOneCommit).
 class SyncPoint {
  public:
-  // Of the rows that are `old` enough.
-  explicit SyncPoint(const DirtyBounds &old) : old_(old) {}
+  // Of the rows that are `old` enough. `unproved`, if there is one, is an
+  // earlier point that waits for its proof (AwaitsProof), whose rows need no
+  // other commit; it must outlive this one's walk of them, its first part.
+  explicit SyncPoint(const DirtyBounds &old,
+                     const SyncPoint *absl_nullable unproved = nullptr)
+      : old_(old), unproved_(unproved) {}
 
   // Does the next piece of the point: whether there was one. An object whose
   // open or fsync fails keeps its row, and the point goes on past it
@@ -36,6 +41,26 @@ class SyncPoint {
   // backing filesystem has stopped (CheckStillRunning) or the cache's database
   // does; the caller then ends the point.
   absl::StatusOr<bool> Step(Context &ctx);
+
+  // Whether it has done all it can until a change of dcfs's own proves that
+  // its commit succeeded (SyncScheme::kOneCommitProvedLater); whether one has.
+  // It then goes on, with Step.
+  bool AwaitsProof() const { return part_ == Part::kProof; }
+  // Whether something has changed since its walk began.
+  bool SomethingChanged(const Context &ctx) const {
+    return ctx.dirty.changes != changes_;
+  }
+  // The rows it was to sync: none of them that is left drives another point
+  // (docs/rules/style/no-retry-loops.md) until something has changed.
+  const DirtyBounds &Tried() const { return old_; }
+  // Whether rows wait for a proof, this one's or an earlier one's.
+  bool SomeWait() const { return AwaitsProof() || unproved_ != nullptr; }
+  bool Proved(const Context &ctx) const {
+    return AwaitsProof() && ctx.dirty.proved_at > committed_at_.seq;
+  }
+  // The oldest rows a point of one commit has left that a later one may sync,
+  // those made or changed since it began among them.
+  absl::StatusOr<OldestDirty> Left(Context &ctx) const;
 
   // How many rows went, and the last object's failure, if any.
   int64_t cleared() const { return cleared_; }
@@ -51,11 +76,13 @@ class SyncPoint {
     kNewObjects,
     kOthers,
     // One commit: written files' data; the commit; the files' fsyncs; whether
-    // it all succeeded; the rows that nothing has changed since the commit.
+    // it all succeeded (asked, or waited for); the rows that nothing has
+    // changed since the commit.
     kWriteOut,
     kCommit,
     kWrittenFiles,
     kVerdict,
+    kProof,
     kCommitted,
     kEnd,
   };
@@ -71,7 +98,12 @@ class SyncPoint {
   absl::StatusOr<Looked> LookAtDirectory(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> LookAtOther(Context &ctx, const DirtyRow &row);
   // One commit's.
+  // Whether a regular file of `row` needs its own fsync, and the commit does
+  // not do.
+  bool NeedsOwnFsync(const DirtyRow &row) const;
+  void NoteLeft(const DirtyRow &row);
   absl::StatusOr<Looked> WriteOut(Context &ctx, const DirtyRow &row);
+  absl::StatusOr<bool> WriteData(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> SyncWritten(Context &ctx, const DirtyRow &row);
   Part NextPart(SyncScheme scheme) const;
   Looked GoOn(const Context &ctx);
@@ -125,6 +157,19 @@ class SyncPoint {
   // What was tried in vain: a directory is not tried again for each object
   // below it, and a written file's row does not go with the commit.
   absl::flat_hash_set<InodeId> failed_;
+  const SyncPoint *absl_nullable unproved_;
+  // The guards' clock when the commit returned.
+  FillSnapshot committed_at_ = {};
+  // As the walk began, and the oldest rows it met that it has to leave to a
+  // later point, too young or tried in vain: written files', which the commit
+  // does not cover, and others.
+  ObjectSnapshot walked_from_ = {};
+  OldestDirty left_written_ = {};
+  OldestDirty left_others_ = {};
+  // DirtyState::changes as the walk began.
+  uint64_t changes_ = 0;
+  // Whether files' times may be in memory alone (LookForHeldTimes).
+  bool times_held_back_ = false;
   // Whether a row that can be synced was seen, a new object, and a directory
   // whose old change is not durable.
   bool due_ = false;

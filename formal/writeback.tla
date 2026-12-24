@@ -61,7 +61,7 @@
 (*     itself ("silent": jbd2's journal is aborted, ext4 sees it when a    *)
 (*     handle next starts, fs/ext4/ext4_jbd2.c:ext4_journal_check_start:   *)
 (*     KNotices); xfs and btrfs latch it at once ("latched").              *)
-(*   KWriteFails: the write of F's data fails (DataCanFail). ext4 has      *)
+(*   KWriteFails: the write of F's data fails (DataCanFail). ext4 may have *)
 (*     logged the size already; on xfs and btrfs it never reaches the disk *)
 (*     (`lost`: fs/xfs/xfs_aops.c:xfs_end_ioend leaves xfs_setfilesize     *)
 (*     out). One fsync of F is told (`ferr`), whoever makes it.            *)
@@ -179,7 +179,8 @@ CONSTANTS
     Signal,       \* "none", "before" or "after" the point's other steps
     Changes,      \* the mutations: subset of "D", "E" (a change of that
                   \* directory), "rename" (of both), "create" (F, in D),
-                  \* "chmod" (of F: any change with no proof), "setxattr"
+                  \* "chmod" (of F: any change with no proof), "read" (of
+                  \* F, which moves its access time), "setxattr"
                   \* (of F), "open" (F for writing), "move" (F to the
                   \* other directory), "link" (F into E too), "unlink" (the
                   \* one in D of two names)
@@ -206,7 +207,7 @@ ASSUME /\ FS \in {"generic", "ext4", "xfs", "btrfs"}
        /\ Signal \in {"none", "before", "after"}
        /\ Signal # "none" => FS # "generic" /\ Scheme # "syncfs"
        /\ ~Journal => FS = "ext4"
-       /\ Changes \subseteq {"D", "E", "rename", "create", "chmod",
+       /\ Changes \subseteq {"D", "E", "rename", "create", "chmod", "read",
                              "setxattr", "open", "move", "link", "unlink"}
        /\ ~Openable => "open" \notin Changes
        /\ {Journal, LazyTime, Openable, Asked, SizeLate, CommitCanFail,
@@ -301,7 +302,8 @@ TypeOK ==
     /\ ab \in {"ok", "silent", "latched", "shut"}
     /\ ab = "shut" => FS = "btrfs"
     /\ ab = "silent" =>
-          FS \in {"ext4", "generic"} \cup (IF XfsFlagsApart THEN {"xfs"} ELSE {})
+          FS \in {"ext4", "generic"}
+                 \cup (IF XfsFlagsApart THEN {"xfs"} ELSE {})
     /\ {born, told, ferr} \subseteq BOOLEAN
     /\ lost \in {"no", "lost", "evicted"}
     /\ unseen \in {"no", "writer", "map", "dead", "gone"}
@@ -342,7 +344,10 @@ StillBorn(set) == born /\ "ND" \notin set
 \* The states F's metadata may have after a store: its times in memory
 \* alone on a lazytime mount (the inode may be written for another reason
 \* too, a grown file's say), else in the transaction.
-StoreTimes == IF LazyTime THEN {"dirty", "trans"} ELSE {"trans"}
+\* btrfs has no use for the option: it puts a time that changes in a
+\* transaction (fs/btrfs/inode.c:btrfs_update_time, v6.18).
+Lazy == LazyTime /\ FS # "btrfs"
+StoreTimes == IF Lazy THEN {"dirty", "trans"} ELSE {"trans"}
 
 -----------------------------------------------------------------------------
 (* The kernel, other programs, the disk. Any of these may run at any       *)
@@ -368,8 +373,11 @@ KSizes ==
 WriteErrorHeard == TRUE
 KWriteFails ==
     /\ DataCanFail /\ st["S"] = "dirty"
-    /\ st' = [st EXCEPT !["S"] = IF FS = "ext4" THEN "trans" ELSE "clean"]
-    /\ lost' = (IF FS # "ext4" THEN "lost" ELSE lost)
+    \* ext4 logs the size of blocks it has allocated, or could not allocate
+    \* them and drops the pages (fs/ext4/inode.c:mpage_map_and_submit_extent).
+    /\ \E logged \in {FALSE} \cup {FS = "ext4"} :
+         /\ st' = [st EXCEPT !["S"] = IF logged THEN "trans" ELSE "clean"]
+         /\ lost' = IF logged THEN lost ELSE "lost"
     /\ ferr' = WriteErrorHeard
     /\ IO(TRUE, "write") /\ KernelRan /\ Kernel
     /\ UNCHANGED <<names, born, ab, told>>
@@ -492,13 +500,15 @@ RowsOf(k) == CASE k = "D" -> {"D"} [] k = "E" -> {"E"}
                [] k = "rename" -> {"D", "E"}
                [] k \in {"create", "unlink"} -> {"D", "F"}
                [] k = "link" -> {"E", "F"} [] k = "move" -> {"D", "E", "F"}
-               [] k \in {"chmod", "setxattr", "open"} -> {"F"} [] OTHER -> {}
+               [] k \in {"chmod", "setxattr", "open", "read"} -> {"F"}
+               [] OTHER -> {}
 ChangedBy(k) == CASE k = "D" -> {"D"} [] k = "E" -> {"E"}
                   [] k = "rename" -> {"D", "E"}
                   [] k \in {"create", "unlink"} -> {"D", "ND", "M"}
                   [] k = "link" -> {"E", "NE", "M"}
                   [] k = "move" -> {"D", "E", "ND", "NE", "M"}
-                  [] k \in {"chmod", "setxattr"} -> {"M"} [] OTHER -> {}
+                  [] k \in {"chmod", "setxattr", "read"} -> {"M"}
+                  [] OTHER -> {}
 \* Where F is after k.
 NamesAfter(k) == CASE k = "move" -> {"D", "E"} \ names
                    [] k = "link" -> {"D", "E"} [] k = "unlink" -> {"E"}
@@ -541,21 +551,25 @@ Phase1 ==
 \* returns 0 the first time (fs/ext4/inode.c:ext4_dirty_inode ignores it),
 \* its change in memory alone. (An open for writing starts none.)
 Proofs == {"D", "E", "rename", "create", "setxattr", "move", "link", "unlink"}
+\* (Nor a rename of one name of F to another, which the VFS answers itself:
+\* fs/namei.c:vfs_rename.)
 \* What dcfs takes as a proof. known_bugs/writeback_chmod_proves adds chmod.
 TakenAsProof == Proofs
 
+\* A read moves F's access time, which a lazytime mount keeps in memory.
+Joins(k) == IF k = "read" /\ Lazy THEN "dirty" ELSE "trans"
 \* Its syscall. It reads the inodes it needs. The filesystem failed: it
 \* fails, and ext4 notices, but for a chmod before anyone has; with no
 \* journal nothing notices.
 Syscall ==
     /\ at = "sys" /\ at' = "rec"
     /\ LET k == op.kind
-           works == \/ ab = "ok" \/ k = "open" \/ ~Journal
+           works == \/ ab = "ok" \/ k \in {"open", "read"} \/ ~Journal
                     \/ ab = "silent" /\ FS = "generic"
                     \/ ab = "silent" /\ k \notin Proofs
        IN /\ unseen' = IF k = "open" THEN "writer" ELSE unseen
           /\ st' = IF works THEN [i \in Items |-> IF i \in ChangedBy(k)
-                                                  THEN "trans" ELSE st[i]]
+                                                  THEN Joins(k) ELSE st[i]]
                    ELSE st
           /\ names' = IF works THEN NamesAfter(k) ELSE names
           /\ born' = IF works /\ "M" \in ChangedBy(k) THEN k = "create"
@@ -631,9 +645,11 @@ Dies ==
 \* kernel tells of data it could not write once (mm/filemap.c:
 \* file_check_and_advance_wb_err; a new descriptor's sample hides an error
 \* somebody has seen, lib/errseq.c:errseq_sample), and the next fsync
-\* returns 0. (Not on ext4, whose sizes are logged before the data is
-\* written.) known_bugs/writeback_failed_forgotten overrides it.
-MarksFailed == FS # "ext4"
+\* returns 0. (On ext4 too, though it logs a size before it writes the data:
+\* not one whose blocks it could not allocate, nor that of pages which the
+\* call that hears of an older error leaves alone.)
+\* known_bugs/writeback_failed_forgotten overrides it.
+MarksFailed == TRUE
 
 \* The start: what a dirty row names is unknown (RecoverDirty). A created row
 \* stays one: it says itself which directory holds F (KnownToHold). F's hold:
@@ -642,9 +658,8 @@ MarksFailed == FS # "ext4"
 \* row, this one and one carried from an earlier stop included, may be one
 \* whose fsync failed as the daemon died, before it was marked, and
 \* the next fsync would return 0: it is taken as failed
-\* (known_bugs/writeback_crash_forgets_failed; not on ext4, whose failure
-\* loses no size).
-DoubtsWritten == FS # "ext4"
+\* (known_bugs/writeback_crash_forgets_failed).
+DoubtsWritten == TRUE
 Recovered(need) ==
     IF need = "written" /\ DoubtsWritten THEN "failed" ELSE need
 Starts ==
@@ -734,7 +749,11 @@ KeepsF == unseen \in {"writer", "dead", "gone"}
 \* its own fsync: nothing else writes its times (vfs_fsync_range does).
 \* known_bugs/writeback_lazytime_no_fsync and writeback_commit_before_size
 \* override it.
-WrittenStep == IF FS = "ext4" /\ ~LazyTime THEN "write F" ELSE "fsync F"
+WrittenStep == IF FS = "ext4" /\ ~Lazy THEN "write F" ELSE "fsync F"
+\* On such a mount any row of F needs that, one that a read made too: a time
+\* that changes alone is in no commit. known_bugs/writeback_lazytime_read
+\* overrides it.
+NeedsOwnStep == Written(db) \/ (FS = "ext4" /\ Lazy)
 
 \* A row it would keep whatever it did, F's while KeepsF or once an fsync of
 \* it failed, gets no call and drives no point.
@@ -748,14 +767,14 @@ Clearable ==
 Of(row, call) == IF row \in Clearable THEN {{call}} ELSE {}
 CallsFor(c) ==
     LET file == IF c /\ Openable THEN Of("F", "fsync F") ELSE {}
-        first == IF c /\ Written(db) /\ WrittenStep = "write F"
+        first == IF c /\ NeedsOwnStep /\ WrittenStep = "write F"
                     /\ "F" \in Clearable
                  THEN {"write F"} ELSE {}
     IN CASE Scheme = "syncfs" -> {{"syncfs"}}
          [] FsyncEach -> Of("D", "fsync D") \cup Of("E", "fsync E") \cup file
          [] FS = "ext4" ->
               {first \cup {"fsync root"}
-                 \cup (IF c /\ Written(db) /\ WrittenStep = "fsync F"
+                 \cup (IF c /\ NeedsOwnStep /\ WrittenStep = "fsync F"
                            /\ "F" \in Clearable
                       THEN {"fsync F"} ELSE {})}
          [] FS = "btrfs" ->
@@ -763,10 +782,17 @@ CallsFor(c) ==
               \cup (IF Signal = "none" THEN {} ELSE {{"signal"}})
               \cup (IF Written(db) /\ file # {}
                      THEN {{"write F"}, {WrittenStep}} ELSE {})
-\* (btrfs's is an object of its own, but after a syncfs.)
+\* ext4: a success of the root's fsync is no proof yet.
+\* known_bugs/writeback_clears_at_fsync overrides it.
+NeedsProof == Scheme = "new" /\ FS = "ext4"
+\* (btrfs's is an object of its own, but after a syncfs. After ext4's syncfs
+\* there is none, and the rows wait for a later change's proof: dcfs makes no
+\* change for that alone, since one waits for as long as the filesystem is
+\* frozen, fs/super.c:sb_start_write, v6.18.)
 SignalSteps(calls) ==
-    IF Signal = "none" \/ (WaitsForCommit /\ calls # {"syncfs"}) THEN {}
-    ELSE {"signal"}
+    IF \/ Signal = "none"
+       \/ WaitsForCommit /\ calls # {"syncfs"}
+    THEN {} ELSE {"signal"}
 \* btrfs's order.
 Turn(calls) == CASE calls = {"write F"} -> 1 [] calls = {"start commit"} -> 2
                  [] calls = {"fsync F"} -> 3 [] OTHER -> 4
@@ -993,21 +1019,18 @@ KnownToHold(d) == d \in names
 \* program's sync leaves a written file's row to that file's own fsync,
 \* which still tells it (mm/filemap.c:filemap_fdatawait_keep_errors).
 \* known_bugs/writeback_syncfs_clears_written overrides it. (Today's scheme
-\* does not; ext4 loses no size.)
+\* does not.)
 SyncfsLeavesWritten == MarksFailed /\ Scheme # "syncfs"
 FileCovered ==
     \/ "syncfs" \in op.done /\ (~Written(db) \/ ~SyncfsLeavesWritten)
     \/ ~WaitsForCommit /\ "fsync F" \in op.done /\ (NameDurable \/ CommitCovers)
-    \/ CommitCovers /\ (~Written(db) \/ "write F" \in op.done)
+    \/ CommitCovers /\ (~NeedsOwnStep \/ "write F" \in op.done)
     \/ /\ FsyncEach /\ db.need = "created"
        /\ \/ "fsync D" \in op.done /\ KnownToHold("D")
           \/ "fsync E" \in op.done /\ KnownToHold("E")
 Covered ==
     {r \in {"D"} : CoversD} \cup {r \in {"E"} : CoversE}
     \cup {r \in {"F"} : FileCovered}
-\* ext4: a success of the root's fsync is no proof yet.
-\* known_bugs/writeback_clears_at_fsync overrides it.
-NeedsProof == Scheme = "new" /\ FS = "ext4"
 \* btrfs: the rows go when the last START_SYNC has answered 0 (with no signal,
 \* at the point's end): those that the commit covered and nothing has changed
 \* since, a written file's once its own fsync has returned 0 as well.
@@ -1037,7 +1060,7 @@ Clear ==
            marks == /\ op.fbad /\ MarksFailed
                     /\ \/ "F" \in d.rows /\ Written(d)
                        \/ d.hold /\ HeldMarked
-           p == CASE NeedsProof -> pend \cup all
+           p == CASE NeedsProof -> (pend \cup all) \ gone
                   [] WaitsForCommit ->
                        (IF CommitCovers THEN pend \cup (Clearable \ gone)
                         ELSE IF "fsync F" \in op.done /\ "F" \in pend

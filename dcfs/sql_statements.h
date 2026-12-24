@@ -561,7 +561,7 @@ inline constexpr std::string_view kSqlMarkWrittenFailed =
 // ReviseNeeds, over another boot: what it shows is what the disk has, so
 // nothing is left of a failure, and nothing writes a file but this run.
 inline constexpr std::string_view kSqlRebootedNeeds =
-    "UPDATE dirty SET needs = 1 WHERE needs > 1";
+    "UPDATE dirty SET needs = 1, untold = 0 WHERE needs > 1";
 
 // MarkSyncFailed.
 inline constexpr std::string_view kSqlMarkHeldFailed =
@@ -569,9 +569,15 @@ inline constexpr std::string_view kSqlMarkHeldFailed =
     "SELECT inode, 'mutation', ?, 3 FROM held_inodes WHERE written = 1 "
     "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 3";
 inline constexpr std::string_view kSqlMarkSyncFailed =
-    "INSERT INTO dirty (inode, reason, seq, needs) "
-    "VALUES (?, 'mutation', ?, 3) "
-    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 3";
+    "INSERT INTO dirty (inode, reason, seq, needs, untold) "
+    "VALUES (?, 'mutation', ?, 3, ?) "
+    "ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 3, "
+    "untold = excluded.untold";
+// ReviseNeeds, TakeUntoldFailure.
+inline constexpr std::string_view kSqlUntoldFailures =
+    "SELECT inode, untold FROM dirty WHERE untold != 0";
+inline constexpr std::string_view kSqlFailureTold =
+    "UPDATE dirty SET untold = 0 WHERE inode = ?";
 
 // NextDirty: the dirty rows of a stretch of the table, (?1, ?2], which
 // kSqlStretchEnd bounds by a number of rows whatever they are: so a long run of
@@ -646,7 +652,7 @@ inline constexpr std::string_view kSqlClearSynced =
 
 // RecountDirty: the oldest rows of a reason that an fsync may clear.
 inline constexpr std::string_view kSqlOldestDirty =
-    "SELECT inode, seq FROM dirty WHERE reason = ? AND needs < 3 "
+    "SELECT inode, seq FROM dirty WHERE reason = ? AND needs < 3 AND seq > ? "
     "ORDER BY seq LIMIT ?";
 
 inline constexpr std::string_view kSqlRecoverResetDirectories =
@@ -934,6 +940,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlMarkWrittenFailed,
     kSqlMarkHeldFailed,
     kSqlMarkSyncFailed,
+    kSqlUntoldFailures,
+    kSqlFailureTold,
     kSqlStretchEnd,
     kSqlDirtyChangedDirectories,
     kSqlDirtyDirectories,

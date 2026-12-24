@@ -412,6 +412,12 @@
 //test/qemu:flight_recorder_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:flight_recorder_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and reads each CPU's buffer
 //test/qemu:flight_recorder_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
+//test/qemu:frozen_sync_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:frozen_sync_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:frozen_sync_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:frozen_sync_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:frozen_sync_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:frozen_sync_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:idle_long_test_uml | io_counters | guest/idle.sh:141 reads /proc/diskstats for the backing-idle and counters-live verdicts
@@ -1058,6 +1064,7 @@
 //test/qemu:sync_point_cost_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs
 //test/qemu:sync_point_cost_test | virtio_disk_names | guest/sync_point_cost_test.cc:496 names a disk by its kernel name in sysfs
+//test/qemu:sync_timer_test_uml | module_xfs | the modules bundle has xfs
 //test/qemu:syscall_traces_test | fuse_passthrough | guest/syscall_traces.sh:286 expects a write trace with no read or write line, which holds only when the writes bypass dcfs
 //test/qemu:tcg_boot_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:tcg_boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -1107,6 +1114,9 @@
 //test/qemu:write_test_xfs | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
 //test/qemu:write_test_xfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:writeback_follow_test | module_xfs | the modules bundle has xfs
+//test/qemu:writeback_follow_test_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:writeback_follow_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:xattr_limits_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfs_features_test | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_10_native_test_btrfs | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)

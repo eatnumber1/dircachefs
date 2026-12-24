@@ -319,6 +319,14 @@ class DirCacheFS : private Bookkeeping {
   // One step of it at a time, requests served between two (SyncPoint):
   // whether there is more to do.
   bool RunDueSyncPoint();
+  // The sync timer (docs/rules/style/no-timers.md; russ, 2026-12-23: "Yes, I
+  // approve that one timer."): `set` makes OnSyncTimer be called once, that
+  // long from then, in place of any time set before, and RunDueSyncPoint after
+  // it. It decides when a point begins, never what one may clear.
+  void UseSyncTimer(absl::AnyInvocable<void(absl::Duration after)> set) {
+    set_timer_ = std::move(set);
+  }
+  void OnSyncTimer();
   // DCFS_IOC_SYNC (dcfs/dcfs_ioctl.h; formal/app_sync.tla's Ioctl, and the
   // read-only remount's RemountSync): a sync point a program asks for, now
   // and whatever is due: syncfs of every backing filesystem and the dirty
@@ -345,9 +353,24 @@ class DirCacheFS : private Bookkeeping {
   // row past the kernel's expiry for its kind (see RunDueSyncPoint).
   bool SyncDue(const DirtyBounds &old) const;
   // Begins a sync point if one is due: whether it did.
+  bool GoOnWithSyncPoint(absl::Time now);
   bool BeginDueSyncPoint(absl::Time now);
   // The next step of the one under way, or its end: whether more is left.
   bool StepSyncPoint(absl::Time now);
+  // Counts and logs what `point`, which ended with `synced` or awaits its
+  // proof, has done.
+  void EndSyncPoint(absl::Time now, const SyncPoint &point,
+                    absl::Status synced);
+  // Sets the timer for the oldest row that drives a point, if one does.
+  void SetSyncTimer(absl::Time now);
+  // What is left to sync after it.
+  absl::Status CountLeft(const SyncPoint &point, bool ended);
+  // The syscall of `mutation` has returned `status`. `journaled`: it must have
+  // started a journal handle on any filesystem that has one, and so succeeded
+  // only over a working journal (NoteProof). Not a setattr: ext4 ignores the
+  // refused handle of some (fs/ext4/inode.c:ext4_dirty_inode, Linux v6.18).
+  void MutationReturned(const Mutation &mutation, const absl::Status &status,
+                        bool journaled);
   // RunDueSyncPoint's WARNING for a sync point that failed at `now` with
   // `failed`, before failed_at_seq_ records it: how many dirty rows are
   // kept and how long since the last sync point that succeeded (or the
@@ -798,7 +821,7 @@ class DirCacheFS : private Bookkeeping {
   // open_for_write_, with nothing in between, before anything about `id`
   // is recorded: a fill or sync point snapshot taken while the open was
   // outstanding then cannot record or clear anything about it.
-  void EndWriting(InodeId id);
+  void EndWriting(InodeId id, bool stored);
 
   // DESTROY with files still open for writing: each gets its held_inodes
   // row if it has none, with no copy (formal/dcfs_atime.tla,
@@ -1260,6 +1283,15 @@ class DirCacheFS : private Bookkeeping {
   // The sync point under way, if any; whether it syncs any object, not the
   // cache alone; and Context::dirty.seq when it began.
   std::optional<SyncPoint> sync_point_;
+  // The sync timer, if the daemon has given one: when it is set for, by
+  // Context::clock; and whether it has come since the last point began.
+  absl::AnyInvocable<void(absl::Duration after)> set_timer_;
+  std::optional<absl::Time> timer_due_ = std::nullopt;
+  bool timer_came_ = false;
+  // One that has committed and waits for a proof (SyncPoint::AwaitsProof).
+  std::optional<SyncPoint> unproved_;
+  // sync_point_ was that one, and goes on.
+  bool point_was_proved_ = false;
   bool point_syncs_ = false;
   uint64_t point_began_at_seq_ = 0;
   // When a request last reached the backing filesystem; InfinitePast before

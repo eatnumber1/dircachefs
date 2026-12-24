@@ -1082,10 +1082,15 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
 // itself, or has shut down (SyncScheme::kEachObjectAndAsk). With no I/O.
 absl::Status CheckStillRunning(Context &ctx);
 
-// SyncScheme::kOneCommit: one commit of all that has changed. Its success alone
-// clears nothing: a commit that fails under the two calls may leave both 0.
-// FilesystemHasNotFailed, begun later, tells.
+// SyncScheme::kOneCommit and kOneCommitProvedLater: one commit of all that has
+// changed. Its success alone clears nothing: a commit that fails under the
+// calls, or had failed before, may leave them 0. FilesystemHasNotFailed, begun
+// later, tells of the first; the next change, of the second.
 absl::Status CommitAll(Context &ctx);
+// Whether the source may be mounted with lazytime, so that times that change
+// alone stay in memory till a file's own fsync: as statmount(2) says now, or if
+// it cannot. The access times' wait follows (WritebackSettings::AtimeWait).
+bool LookForHeldTimes(Context &ctx);
 absl::Status FilesystemHasNotFailed(Context &ctx);
 
 // Startup, after Migrate() and before InitRoot(). After a

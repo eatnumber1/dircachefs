@@ -93,6 +93,21 @@ struct DirtyState {
   // whether a syncfs has with the same end (RecordFailures).
   absl::btree_set<int64_t> unrecorded_failures;
   bool unrecorded_failed_syncfs = false;
+  // Of the files whose data could not be written, those of which dcfs alone has
+  // been told, with the errno (dirty.untold, TakeUntoldFailure).
+  absl::flat_hash_map<int64_t, int> untold;
+  // How many changes have asked for a sync point (NoteMutationRow,
+  // MarkAtimeRow): what a point sees of the requests served in it.
+  uint64_t changes = 0;
+  // Whether `any` or `atime` is false over rows that drive no sync point: that
+  // wait for a proof, that a point has tried in vain, or that an earlier run
+  // left. A change made since drives the next, which tries them all.
+  bool some_left_out = false;
+  // FillGuards::seq at the phase 1 of the last change that must have started a
+  // journal handle on the backing filesystem, and succeeded: the proof that no
+  // commit before it had failed (SyncScheme::kOneCommitProvedLater; formal/
+  // writeback.tla, Proofs). NoteProof sets it.
+  uint64_t proved_at = 0;
 };
 
 // The kernel's writeback settings, which dcfs's sync points follow
@@ -126,11 +141,20 @@ struct WritebackSettings {
   static constexpr absl::Duration kKernelAtimeExpiry =
       absl::Hours(kKernelAtimeExpiryHours);
   absl::Duration atime_expiry = kKernelAtimeExpiry;
+  // Whether the source may be mounted with lazytime, the one case in which the
+  // kernel waits so long with a time that changed alone (LookForHeldTimes).
+  bool holds_times_back = false;
   // How old a row is before dcfs syncs it (docs/rules/design/
   // dirty-row-no-sooner.md): the flusher writes what has expired within one of
   // its periods (formal/writeback_clock.tla).
   absl::Duration Wait() const { return expiry + period; }
-  absl::Duration AtimeWait() const { return atime_expiry + period; }
+  absl::Duration AtimeWait() const {
+    return (holds_times_back ? atime_expiry : expiry) + period;
+  }
+  // How much later still the sync timer comes, so that the kernel has written
+  // and the disk, which sleeps no sooner than 60 s after its last I/O, is awake
+  // (formal/writeback_clock.tla). For cost alone.
+  static constexpr absl::Duration kAfterTheKernel = absl::Seconds(10);
 };
 
 // In-memory bookkeeping that keeps a cache fill (a population: reading the
@@ -345,6 +369,9 @@ struct Context {
   // derived_xattrs has any; empty elsewhere: not asked): a getxattr of one is
   // EOPNOTSUPP, not ENODATA.
   std::vector<std::string> unsupported_xattrs = {};
+  // The unique id of SOURCE's own mount (StartRun), which statmount(2) can ask
+  // for its superblock's flags; the clone dcfs serves from is in no namespace.
+  uint64_t source_mount_id = 0;
   // Whether the source filesystem is known to fail syncfs once stopped on the
   // running kernel (`filesystem.syncfs_fails_when_stopped`, copied by
   // InitRoot): ext4 from Linux 6.13, xfs from 5.17. If not, a sync point

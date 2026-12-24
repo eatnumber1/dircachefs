@@ -43,6 +43,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
+#include "absl/time/time.h"
 #include "dcfs/absolute_paths.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
@@ -81,6 +82,7 @@
 #include "dcfs/superblock_probe.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "dcfs/syscalls_timerfd.h"
 #include "dcfs/syslog_sink.h"
 #include "dcfs/termination_signals.h"
 #include "dcfs/umount_helper.h"
@@ -850,6 +852,21 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // looks (CheckDeadConnections).
   loop.AddOnReadable(fs.DeadConnectionEvents(),
                      [&fs] { fs.OnDeadConnectionEvents(); });
+  // The sync timer (docs/rules/style/no-timers.md): without it the points come
+  // at requests alone, and one may wake a sleeping disk.
+  absl::StatusOr<FileDescriptor> timer = syscalls::timerfd_create();
+  LOG_IF(WARNING, !timer.ok()) << "no sync timer: " << timer.status();
+  if (timer.ok()) {
+    fs.UseSyncTimer([&fd = *timer](absl::Duration after) {
+      absl::Status set = syscalls::timerfd_settime(fd, after);
+      LOG_IF(WARNING, !set.ok()) << "the sync timer: " << set;
+    });
+    loop.AddOnReadable(*timer, [&fs, &loop, &fd = *timer] {
+      syscalls::timerfd_read(fd).IgnoreError();
+      fs.OnSyncTimer();
+      loop.WorkIsLeft();
+    });
+  }
   // A setting that cannot be read keeps its last value: the sync points
   // then follow the kernel less closely, which costs spin-ups, not
   // correctness (formal/durability.tla holds whatever the values are).

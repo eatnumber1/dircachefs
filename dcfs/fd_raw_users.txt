@@ -8,6 +8,7 @@
 //dcfs:syscalls
 //dcfs:syscalls_flock
 //dcfs:syscalls_process
+//dcfs:syscalls_timerfd
 
 # SQLite's unix VFS's system calls (dcfs/sqlite_files_at.h): SQLite takes and closes the number of each file it opens; numbers go only to SQLite
 //dcfs:sqlite_files_at

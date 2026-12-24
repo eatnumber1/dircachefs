@@ -780,6 +780,9 @@ class Mutation {
   Mutation &operator=(const Mutation &) = delete;
   ~Mutation();
 
+  // FillGuards::seq at its phase 1.
+  uint64_t BeganAt() const { return ids_.empty() ? 0 : ids_.front().second; }
+
   // Whether this mutation's phase 3 may write `id`'s records itself (see
   // above). False after End(), and for an id it does not name.
   bool Owns(InodeId id) const;
@@ -963,27 +966,49 @@ absl::Status MarkAtimeDirty(Context &ctx, InodeId id);
 // advances before anything can record it current again (formal/
 // dcfs_atime.tla, HeldFillMarkCode: no touch while `dheld`).
 absl::Status MarkAtimeRow(Context &ctx, InodeId id);
-// Whether the kernel may be writing to `id` now, or still may for a mount that
-// is gone, or its hold has no row: no sync point clears its row, whatever its
-// steps (formal/dcfs_sync.tla, SyncKeepsWriting), nor does the row drive one.
-bool IsKept(const Context &ctx, InodeId id);
-// A mutation's row that a sync point can clear is in the dirty table, or one
-// is no longer kept: Context::dirty.any, and the oldest such row's seq if there
-// was none.
-void NoteMutationRow(Context &ctx);
-// Context::dirty.any and .atime, and their seqs, for the table as it is.
-absl::Status RecountDirty(Context &ctx);
-
-// What a sync point of fsyncs asks of the dirty table (SyncPoint, in
-// dcfs/sync_point.h), a row at a time, so that it never holds the dirty set
-// in memory (docs/rules/design/bounded-memory.md).
-
-// The rows that are old enough for it: those with a seq at most these
+// The rows that are old enough for a sync point: those with a seq at most these
 // (DirtyAges), for an access time's row and for any other.
 struct DirtyBounds {
   uint64_t mutation = 0;
   uint64_t atime = 0;
 };
+// Whether the kernel may be writing to `id` now, or still may for a mount that
+// is gone, or its hold has no row: no sync point clears its row, whatever its
+// steps (formal/dcfs_sync.tla, SyncKeepsWriting), nor does the row drive one.
+bool IsKept(const Context &ctx, InodeId id);
+// A change: a mutation's row that a sync point can clear is in the dirty table,
+// or one is no longer kept: Context::dirty.any, and the oldest such row's seq
+// if there was none.
+void NoteMutationRow(Context &ctx);
+// `mutation`'s syscall succeeded, and must have started a journal handle
+// (DirtyState::proved_at).
+void NoteProof(Context &ctx, const Mutation &mutation);
+// The seqs of the oldest rows that may drive a sync point, a mutation's and an
+// access time's; 0: none.
+struct OldestDirty {
+  uint64_t mutation = 0;
+  uint64_t atime = 0;
+};
+// The oldest rows that a point may clear, of those with a seq past these.
+absl::StatusOr<OldestDirty> FindOldestDirty(Context &ctx,
+                                            const DirtyBounds &past = {});
+// Of the rows there are, those that drive a sync point from now on, the oldest
+// first: the others wait for a change (Context::dirty.some_left_out).
+absl::Status SetDriving(Context &ctx, const OldestDirty &driving);
+// Context::dirty.any and .atime, and their seqs, for the table as it is.
+absl::Status RecountDirty(Context &ctx);
+// The same but for the rows that a point has `tried`.
+absl::Status RecountUntried(Context &ctx, const DirtyBounds &tried);
+// Rows have gone: what drove a point does still, if any row is left.
+absl::Status RecountCleared(Context &ctx);
+// When the sync timer is to come for the oldest rows that drive a point, if any
+// do; as for ones made `now` if none knows their age.
+std::optional<absl::Time> SyncTimerDue(Context &ctx, absl::Time now);
+
+// What a sync point of fsyncs asks of the dirty table (SyncPoint, in
+// dcfs/sync_point.h), a row at a time, so that it never holds the dirty set
+// in memory (docs/rules/design/bounded-memory.md).
+
 // Tells the ages of the dirty rows (Context::dirty.ages) when the table's clock
 // last moved: before they are asked.
 void NoteDirtyAges(Context &ctx);
@@ -1059,7 +1084,14 @@ absl::Status ClearCovered(Context &ctx, std::span<const InodeId> ids);
 // writeback.tla, MarksFailed). Another mount does not: the superblock may be
 // the one that failed. If the database refuses it, that is remembered
 // (DirtyState::unrecorded_failures) for RecordFailures.
-absl::Status MarkSyncFailed(Context &ctx, InodeId id);
+// `untold`: the errno, if dcfs alone was told of it, else 0. The kernel tells
+// a descriptor opened after that nothing (lib/errseq.c:errseq_sample), where a
+// program that opens the file and calls fsync would have been told; so dcfs
+// tells it (TakeUntoldFailure).
+absl::Status MarkSyncFailed(Context &ctx, InodeId id, int untold);
+// The errno that the next fsync of `id` by a program is to be told, 0 if none:
+// once, as the kernel says it, the row staying as it is.
+int TakeUntoldFailure(Context &ctx, InodeId id);
 // The same for every written file, once a syncfs has failed: it does not say
 // for whose data, and the file's own fsync may then say nothing (Linux 6.12
 // with ext4, sometimes; formal/writeback.tla, SyncfsFailureMarks). One that a

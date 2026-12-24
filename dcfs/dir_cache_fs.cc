@@ -440,7 +440,7 @@ void DirCacheFS::Destroy() {
       // mount's writes may change on the backing alone (DestroyWriting; no
       // phase 1 of the capability here: known_bugs/stop_clears_writer_row
       // is what the kept row protects against).
-      EndWriting(id);
+      EndWriting(id, /*stored=*/true);
     }
   }
   // The written files the kernel still held (it sends no FORGETs at unmount):
@@ -1632,14 +1632,18 @@ void DirCacheFS::DropKernelAttrs(std::span<const InodeId> ids,
   }
 }
 
-void DirCacheFS::EndWriting(InodeId id) {
+void DirCacheFS::EndWriting(InodeId id, bool stored) {
   EndWrites(ctx_, id);
   open_for_write_.erase(id);
-  NoteMutationRow(ctx_);
+  if (stored) {
+    NoteMutationRow(ctx_);
+  } else if (!ctx_.dirty.any) {
+    ctx_.dirty.some_left_out = true;
+  }
 }
 
 void DirCacheFS::EndFailedWriter(InodeId id, BackingFile &file) {
-  EndWriting(id);
+  EndWriting(id, /*stored=*/true);
   file.DropWriterState();
 }
 
@@ -1763,14 +1767,33 @@ bool DirCacheFS::SyncDue(const DirtyBounds &old) const {
 
 bool DirCacheFS::RunDueSyncPoint() {
   absl::Time now = ctx_.clock->TimeNow();
+  bool more = GoOnWithSyncPoint(now);
+  if (!more) SetSyncTimer(now);
+  return more;
+}
+
+bool DirCacheFS::GoOnWithSyncPoint(absl::Time now) {
   DirtyState &dirty = ctx_.dirty;
   if (dirty.moved_seq != dirty.seq) {
     dirty.moved_seq = dirty.seq;
     dirty.moved_at = now;
   }
   absl::Duration period = ctx_.writeback.period;
+  if (!sync_point_.has_value() && unproved_.has_value() &&
+      unproved_->Proved(ctx_)) {
+    sync_point_ = std::exchange(unproved_, std::nullopt);
+    point_syncs_ = true;
+    point_was_proved_ = true;
+  }
   if (!sync_point_.has_value()) {
     bool within = period > absl::ZeroDuration() && now - last_sync_ < period;
+    if (std::exchange(timer_came_, false)) {
+      // Set before the period was: a period of zero is no timer.
+      if (period == absl::ZeroDuration()) return false;
+      // For due rows alone: it wakes no disk for another reason.
+      NoteDirtyAges(ctx_);
+      within = !SyncDue(OldEnough(ctx_, now));
+    }
     if (within || !BeginDueSyncPoint(now)) return false;
   }
   return StepSyncPoint(now);
@@ -1783,15 +1806,9 @@ bool DirCacheFS::BeginDueSyncPoint(absl::Time now) {
   // formal/durability.tla's PointDue. A period of zero turns the kernel's
   // periodic writeback off, and dcfs's periodic sync point with it (russ,
   // 2026-12-18: "No periodic sync"): then one runs only for a due row, and
-  // at most once an expiry, so that an fsync that failed, which leaves the
-  // rows as old as they were, is not tried again at every request. With an
-  // expiry of zero that spaces nothing: after a failure the next waits for
-  // a new dirty row (Context::dirty.seq). Either way a clock decides
-  // only how often a failing backing is asked again, not what is durable.
+  // at most once an expiry.
   if (kernel.period == absl::ZeroDuration() &&
-      (!SyncDue(old) || now - last_sync_ < kernel.expiry ||
-       (kernel.expiry == absl::ZeroDuration() &&
-        failed_at_seq_ == ctx_.dirty.seq))) {
+      (!SyncDue(old) || now - last_sync_ < kernel.expiry)) {
     return false;
   }
   last_sync_ = now;
@@ -1802,8 +1819,29 @@ bool DirCacheFS::BeginDueSyncPoint(absl::Time now) {
   // With no row due no backing syscall is made, and no row is looked at: the
   // disks may be spun down.
   point_syncs_ = SyncDue(old);
-  sync_point_.emplace(point_syncs_ ? old : DirtyBounds{});
+  sync_point_.emplace(point_syncs_ ? old : DirtyBounds{},
+                      unproved_.has_value() ? &*unproved_ : nullptr);
   return true;
+}
+
+void DirCacheFS::EndSyncPoint(absl::Time now, const SyncPoint &point,
+                              absl::Status synced) {
+  // (Of one that failed too: it is not tried again before something changes.)
+  absl::Status counted = CountLeft(point, /*ended=*/synced.ok());
+  if (synced.ok()) synced = std::move(counted);
+  if (synced.ok()) synced = point.object_failure();
+  LOG_IF(INFO, point.cleared() > 0)
+      << "sync point: cleared " << point.cleared() << " dirty rows in "
+      << absl::FormatDuration(now - last_sync_);
+  // Only a sync point that ran says whether syncing fails: one not due (a
+  // raised vm.dirty_expire_centisecs, with a period) leaves the last
+  // failure standing, so the next failure is still a repeat
+  // (WarnFailedSync). Safe to carry on after one: the dirty rows stay, and
+  // only cost a larger re-read after a crash.
+  if (!synced.ok()) WarnFailedSync(now, synced);
+  if (synced.ok()) last_good_sync_ = now;
+  failed_at_seq_ =
+      synced.ok() ? std::nullopt : std::optional(point_began_at_seq_);
 }
 
 bool DirCacheFS::StepSyncPoint(absl::Time now) {
@@ -1811,23 +1849,13 @@ bool DirCacheFS::StepSyncPoint(absl::Time now) {
     SyncPoint &point = *sync_point_;
     absl::StatusOr<bool> stepped = point.Step(ctx_);
     if (stepped.ok() && *stepped) return true;
-    absl::Status synced = stepped.status();
-    if (synced.ok()) synced = RecountDirty(ctx_);
-    if (synced.ok()) synced = point.object_failure();
-    LOG_IF(INFO, point.cleared() > 0)
-        << "sync point: cleared " << point.cleared() << " dirty rows in "
-        << absl::FormatDuration(now - last_sync_);
-    // Only a sync point that ran says whether syncing fails: one not due (a
-    // raised vm.dirty_expire_centisecs, with a period) leaves the last
-    // failure standing, so the next failure is still a repeat
-    // (WarnFailedSync). Safe to carry on after one: the dirty rows stay, and
-    // only cost a larger re-read after a crash.
-    if (!synced.ok()) WarnFailedSync(now, synced);
-    if (synced.ok()) last_good_sync_ = now;
-    failed_at_seq_ =
-        synced.ok() ? std::nullopt : std::optional(point_began_at_seq_);
+    EndSyncPoint(now, point, stepped.status());
+    if (point.AwaitsProof()) unproved_ = std::move(point);
   }
   sync_point_.reset();
+  // That one's own had come before it waited; the rows it has cleared since
+  // cost a re-read if they are not.
+  if (std::exchange(point_was_proved_, false)) return false;
   // The durable point comes last, so that it covers the rows' clearing too.
   absl::Status durable = MakeCacheDurable();
   // Nothing repairs this: Linux reports a writeback error to one fsync only
@@ -1842,6 +1870,50 @@ bool DirCacheFS::StepSyncPoint(absl::Time now) {
          "cache and stops: "
       << durable;
   return false;
+}
+
+absl::Status DirCacheFS::CountLeft(const SyncPoint &point, bool ended) {
+  // While it waited for its proof, what has changed since has been counted.
+  if (point_was_proved_) return RecountCleared(ctx_);
+  // A row that a commit covers waits for its proof, however young it is.
+  if (ended && point.SomeWait()) {
+    ASSIGN_OR_RETURN(OldestDirty left, point.Left(ctx_));
+    RETURN_IF_ERROR(SetDriving(ctx_, left));
+  } else {
+    RETURN_IF_ERROR(RecountUntried(ctx_, point.Tried()));
+  }
+  // What a request served meanwhile has changed may have a row that the point
+  // had tried.
+  if (point.SomethingChanged(ctx_)) NoteMutationRow(ctx_);
+  return absl::OkStatus();
+}
+
+void DirCacheFS::SetSyncTimer(absl::Time now) {
+  if (!set_timer_ || ctx_.writeback.period == absl::ZeroDuration()) return;
+  if (!ctx_.dirty.any && !ctx_.dirty.atime) return;
+  // As soon as it would for a change made now: soon enough for any.
+  if (timer_due_.has_value() &&
+      *timer_due_ <=
+          now + ctx_.writeback.Wait() + WritebackSettings::kAfterTheKernel) {
+    return;
+  }
+  std::optional<absl::Time> due = SyncTimerDue(ctx_, now);
+  if (!due.has_value() || (timer_due_.has_value() && *timer_due_ <= *due)) {
+    return;
+  }
+  timer_due_ = due;
+  set_timer_(*due - now);
+}
+
+void DirCacheFS::OnSyncTimer() {
+  timer_due_.reset();
+  timer_came_ = true;
+}
+
+void DirCacheFS::MutationReturned(const Mutation &mutation,
+                                  const absl::Status &status, bool journaled) {
+  ctx_.events->MutationSyscall(ctx_, status);
+  if (status.ok() && journaled) NoteProof(ctx_, mutation);
 }
 
 absl::Status DirCacheFS::SyncNow() {
@@ -1966,7 +2038,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status created = do_create(parent_fd);
   // Model: CreateSyscall.
-  ctx_.events->MutationSyscall(ctx_, created);
+  MutationReturned(mutation, created, /*journaled=*/true);
   if (!created.ok()) {
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
@@ -2208,7 +2280,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   bool changed = false;
   absl::Status set_status = SetAttr(ctx_, caller, id, update, &changed);
   // Model: AttrChangeSyscall.
-  ctx_.events->MutationSyscall(ctx_, set_status);
+  MutationReturned(mutation, set_status, /*journaled=*/false);
   if (!set_status.ok()) {
     mutation.End();
     restore_stamp();
@@ -2709,7 +2781,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   absl::Status unlinked =
       UnlinkAt(ctx_, caller, parent, name, is_dir ? AT_REMOVEDIR : 0);
   // Model: UnlinkSyscall.
-  ctx_.events->MutationSyscall(ctx_, unlinked);
+  MutationReturned(mutation, unlinked, /*journaled=*/true);
   if (!unlinked.ok()) {
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
@@ -2869,7 +2941,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   absl::Status renamed =
       RenameAt(ctx_, caller, parent, name, newparent, newname, flags);
   // Model: RenameSyscall.
-  ctx_.events->MutationSyscall(ctx_, renamed);
+  // (Between two names of one inode the VFS does nothing.)
+  MutationReturned(mutation, renamed, /*journaled=*/!same_inode);
   if (!renamed.ok()) {
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
@@ -3152,7 +3225,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   // link succeeds), and refuses a directory (EPERM).
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status linked = LinkFd(ctx_, fd, newparent, newname);
-  ctx_.events->MutationSyscall(ctx_, linked);
+  MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
     // Nothing changed: the name is resolved again (the error is the reply,
@@ -3262,7 +3335,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   // intact) is returned.
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status linked = LinkAt(ctx_, src, newparent, newname);
-  ctx_.events->MutationSyscall(ctx_, linked);
+  MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, names));
@@ -3872,6 +3945,19 @@ void DirCacheFS::HoldUntilForget(InodeId id, const FileDescriptor &fd) {
   }
 }
 
+namespace {
+
+// Whether a file has the size and the times of its last change that it had when
+// `was` was recorded: nothing has been stored to it since.
+bool SameContent(const CachedAttr &was, const struct statx &is) {
+  if (is.stx_mask == 0 || !was.times.has_value()) return false;
+  std::optional<StatxTimeSet> times = StatxTimes(is);
+  return times.has_value() && std::cmp_equal(was.st.st_size, is.stx_size) &&
+         was.times->mtime == times->mtime && was.times->ctime == times->ctime;
+}
+
+}  // namespace
+
 absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
                                  const ReleaseRequest &request) {
   // The kernel ignores RELEASE errors, so nothing below may skip any of
@@ -3937,7 +4023,13 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
     // last writes must not record them, and a sync point whose syncfs began
     // before them must not clear the dirty row (formal/dcfs_atime.tla:
     // EndWriting before the held fill).
-    EndWriting(id);
+    //
+    // An open for writing that stored nothing (many programs open so and only
+    // read) drives no sync point: it would send an empty flush to a disk that
+    // may sleep. Its row stays, so a store that the times do not show, on a
+    // filesystem with a coarse clock, costs no more than a later sync.
+    EndWriting(
+        id, /*stored=*/!last || !attr->ok() || !SameContent(**attr, released));
     // A reader keeps the file held: from now on a sync point may clear its
     // row, so the hold gets its held_inodes row, with no copy (the writes
     // moved the attributes), unless it has one (WriterLeavesMarkCode). If
@@ -4043,10 +4135,15 @@ absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
     // The kernel says it once: dcfs's own fsync of the file would return 0
     // (DirtyNeeds::kFailed). Without the mark a power loss could leave the
     // cache a size the disk does not have, no more.
-    absl::Status marked = MarkSyncFailed(ctx_, id);
+    absl::Status marked = MarkSyncFailed(ctx_, id, /*untold=*/0);
     LOG_IF(WARNING, !marked.ok())
         << "marking inode " << id << ", whose fsync failed: " << marked;
     return synced;
+  }
+  // An error of the file's data that only dcfs has heard of, at a sync point:
+  // without that the kernel would have told this fsync.
+  if (int untold = TakeUntoldFailure(ctx_, id); untold != 0) {
+    return ErrnoToStatus(untold, "an earlier write of the file's data failed");
   }
   // The fsync makes durable what the backing filesystem's fsync does, no
   // more (a sync point that runs no syncfs, so the dirty set stays; step
@@ -4456,7 +4553,7 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
   absl::StatusOr<XattrReadBack> stored =
       SetXattr(ctx_, caller, id, name, value, flags, OpenFdOf(id));
   // Model: AttrChangeSyscall.
-  ctx_.events->MutationSyscall(ctx_, stored.status());
+  MutationReturned(mutation, stored.status(), /*journaled=*/true);
   if (!stored.ok()) {
     mutation.End();
     // `name` stays unknown (the syscall may or may not have changed it),
@@ -4725,7 +4822,7 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
   absl::Status remove_status =
       RemoveXattr(ctx_, caller, id, name, OpenFdOf(id));
   // Model: AttrChangeSyscall.
-  ctx_.events->MutationSyscall(ctx_, remove_status);
+  MutationReturned(mutation, remove_status, /*journaled=*/true);
   if (!remove_status.ok()) {
     mutation.End();
     // As Setxattr: `name` stays unknown.
@@ -5324,7 +5421,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   open_files_held_.insert(child.id);
   tmpfiles_.insert(child.id);
   auto undo = [&] {
-    if (writable) EndWriting(child.id);
+    if (writable) EndWriting(child.id, /*stored=*/true);
     if (backing_id > 0) CloseBackingFileOrLog(backing_id);
     backing_files_.erase(child.id);
     open_files_held_.erase(child.id);

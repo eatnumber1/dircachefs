@@ -185,10 +185,16 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // `fd` must outlive the loop; an invalid one is not
   // polled. Each readable one is served, in the order added, before the
   // request that arrived with it.
+  // (One that leaves the daemon work to do says so: WorkIsLeft.)
   void AddOnReadable(const FileDescriptor &fd,
                      absl::AnyInvocable<void()> on_readable) {
     extras_.push_back(Extra{.fd = &fd, .on_readable = std::move(on_readable)});
   }
+
+  // The daemon has work of its own to go on with, as after a request
+  // (RequestHandler::AfterRequest): it is asked between requests till it has
+  // none.
+  void WorkIsLeft() { work_left_ = true; }
 
   void Begin(uint64_t unique) override;
   void End() override;

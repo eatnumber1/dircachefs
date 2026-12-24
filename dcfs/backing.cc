@@ -1066,7 +1066,14 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
                      DerivedXattrNames(ctx.filesystem, source_fd));
     ASSIGN_OR_RETURN(ctx.unsupported_xattrs, UnsupportedXattrs(source_fd));
   }
+  AskHowToSync(probe.f_type, source_fd, ctx.filesystem);
   ctx.syncfs_fails_if_stopped = ctx.filesystem.syncfs_fails_when_stopped;
+  bool each_file =
+      LookForHeldTimes(ctx) &&
+      ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater;
+  LOG_IF(WARNING, each_file)
+      << "the source's mount has lazytime, or its flags cannot be read: each "
+         "file that changes gets an fsync of its own at a sync point";
   if (!ctx.filesystem.has_own_choices) {
     LOG(WARNING) << GenericWayWarning(probe.f_type);
   }
@@ -3883,8 +3890,8 @@ absl::StatusOr<uint64_t> StartCommit(Context &ctx, const FileDescriptor &fd) {
 absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
   RETURN_IF_ERROR(NotGoneReadOnly(ctx, fd));
   if (ctx.source_read_only_at_start) return absl::OkStatus();
-  // (The read-only flag shows no shutdown of such a one.)
   if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommit) {
+    // (The read-only flag shows no shutdown of such a one.)
     return StartCommit(ctx, fd).status();
   }
   // The fsync only catches a stopped filesystem whose syncfs succeeded. Since
@@ -3905,12 +3912,10 @@ absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
 // checked to have made it durable (SyncfsMadeDurable): a sync point's, and
 // the one a fresh start owes (SyncIfOwed).
 absl::Status SyncEveryBacking(Context &ctx) {
-  for (const FileDescriptor *fd : ctx.mounts.Fds()) {
-    BackingCall(ctx, "syncfs");
-    RETURN_IF_ERROR(BackingSyncfs(*fd));
-    RETURN_IF_ERROR(SyncfsMadeDurable(ctx, *fd));
-  }
-  return absl::OkStatus();
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
+  BackingCall(ctx, "syncfs");
+  RETURN_IF_ERROR(BackingSyncfs(*fd));
+  return SyncfsMadeDurable(ctx, *fd);
 }
 
 // A statx of the root, whose inode dcfs's descriptor keeps in memory, so with
@@ -3937,15 +3942,36 @@ absl::Status CheckStillRunning(Context &ctx) {
     case SyncScheme::kEachObjectAndAsk:
       return RootAnswers(ctx, *fd);
     case SyncScheme::kOneCommit:
+    case SyncScheme::kOneCommitProvedLater:
       return absl::OkStatus();
   }
 }
 
 absl::Status CommitAll(Context &ctx) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
+  if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater) {
+    // A directory's fsync is a commit of the whole journal
+    // (fs/ext4/fsync.c:ext4_fsync_journal, Linux v6.18).
+    BackingCall(ctx, "fsync");
+    RETURN_IF_ERROR(BackingFsync(*fd));
+    return NotGoneReadOnly(ctx, *fd);
+  }
   ASSIGN_OR_RETURN(uint64_t transaction, StartCommit(ctx, *fd));
   BackingCall(ctx, "BTRFS_IOC_WAIT_SYNC");
   return WaitFilesystemCommit(*fd, transaction);
+}
+
+bool LookForHeldTimes(Context &ctx) {
+  // (btrfs puts a time that changes in a transaction, lazytime or not:
+  // fs/btrfs/inode.c:btrfs_update_time, Linux v6.18.)
+  if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommit) {
+    ctx.writeback.holds_times_back = false;
+    return false;
+  }
+  absl::StatusOr<uint32_t> flags =
+      syscalls::statmount_sb_flags(ctx.source_mount_id);
+  ctx.writeback.holds_times_back = !flags.ok() || (*flags & MS_LAZYTIME) != 0;
+  return ctx.writeback.holds_times_back;
 }
 
 absl::Status FilesystemHasNotFailed(Context &ctx) {
@@ -3953,7 +3979,30 @@ absl::Status FilesystemHasNotFailed(Context &ctx) {
   return StartCommit(ctx, *fd).status();
 }
 
+namespace {
+
+// SyncEveryBacking; a failed one may speak of any written file's data.
+absl::Status SyncOrMarkWritten(Context &ctx) {
+  absl::Status synced = SyncEveryBacking(ctx);
+  if (synced.ok()) return synced;
+  if (absl::Status marked = MarkWrittenFailed(ctx); !marked.ok()) {
+    LOG(WARNING) << "marking the written files, one of which a failed syncfs "
+                    "may speak of: "
+                 << marked;
+  }
+  return synced;
+}
+
+}  // namespace
+
 absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
+  // Where a sync needs the proof of a later change, the program has the
+  // syncfs's own answer, as natively, and the rows wait: dcfs makes no change
+  // to prove it, since one waits for as long as the filesystem is frozen
+  // (fs/super.c:sb_start_write, Linux v6.18), and every request with it.
+  if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater) {
+    return SyncOrMarkWritten(ctx);
+  }
   const absl::Time began = ctx.clock->TimeNow();
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
@@ -3975,14 +4024,7 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
     // Model: the sync request's first step (S1From).
     ctx.events->SyncSnapshotTaken(ctx);
     ctx.events->SyncfsStarting(ctx);
-    if (absl::Status failed = SyncEveryBacking(ctx); !failed.ok()) {
-      if (absl::Status marked = MarkWrittenFailed(ctx); !marked.ok()) {
-        LOG(WARNING) << "marking the written files, one of which a failed "
-                        "syncfs may speak of: "
-                     << marked;
-      }
-      return failed;
-    }
+    RETURN_IF_ERROR(SyncOrMarkWritten(ctx));
     ctx.events->SyncfsDone(ctx);
     // Kept: open for writing now, held with no held_inodes row
     // (Context::unmarked_holds), or kept for a dead connection
@@ -4282,6 +4324,7 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
                                        bool dead_connection_lives) {
   // Model: Crash (after an unclean shutdown) and Restart.
   ctx.events->RunStarting(ctx);
+  ctx.source_mount_id = mount_id;
   ASSIGN_OR_RETURN(bool clean, GetCleanShutdown(ctx.db));
   ASSIGN_OR_RETURN(std::optional<std::string> last_boot_id, GetBootId(ctx.db));
   ASSIGN_OR_RETURN(std::optional<uint64_t> last_mount_id, GetMountId(ctx.db));
@@ -4400,6 +4443,10 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
         return SetMountId(ctx.db, mount_id);
       },
       sqlite3::Durability::kSync));
+  // No row an earlier run left drives a sync point, so that a start wakes no
+  // disk; the next change's point clears them too (russ, 2026-12-22: "we're
+  // allowed to have dirty sets that live indefinitely").
+  RETURN_IF_ERROR(SetDriving(ctx, {}));
   // Model: StartRun.
   ctx.events->RunStarted(ctx);
   rows.unclean = unclean;

@@ -2,6 +2,7 @@
 #include "dcfs/dirty_ages.h"
 
 #include <cstdint>
+#include <optional>
 
 #include "absl/time/time.h"
 
@@ -41,6 +42,13 @@ uint64_t DirtyAges::OldEnough(absl::Time now, absl::Duration wait) const {
     seq = pair.seq;
   }
   return seq;
+}
+
+std::optional<absl::Time> DirtyAges::FirstSeen(uint64_t seq) const {
+  for (const Pair &pair : pairs_) {
+    if (pair.seq >= seq) return pair.at;
+  }
+  return std::nullopt;
 }
 
 }  // namespace dcfs

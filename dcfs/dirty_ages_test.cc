@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
@@ -70,6 +71,19 @@ TEST(DirtyAgesTest, AClockThatIsSetOnlyMovesTheAges) {
   EXPECT_EQ(ages.OldEnough(back + kWait - absl::Seconds(1), kWait), 0);
   EXPECT_EQ(ages.OldEnough(back + kWait, kWait), kSeq + 1);
   EXPECT_EQ(ages.OldEnough(back + absl::Hours(1), kWait), kSeq + 1);
+}
+
+// When a row was first told of, for the timer that is to come for it.
+TEST(DirtyAgesTest, ARowIsAsOldAsTheFirstPairThatHasIt) {
+  DirtyAges ages;
+  EXPECT_EQ(ages.FirstSeen(1), std::nullopt);
+  constexpr uint64_t kSeq = 7;
+  ages.Note(kStart, kSeq, kWait);
+  absl::Time later = kStart + kWait / 2;
+  ages.Note(later, kSeq + 2, kWait);
+  EXPECT_EQ(ages.FirstSeen(kSeq), kStart);
+  EXPECT_EQ(ages.FirstSeen(kSeq + 1), later);
+  EXPECT_EQ(ages.FirstSeen(kSeq + 3), std::nullopt);
 }
 
 }  // namespace

@@ -3,6 +3,7 @@
 
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>  // BTRFS_FIRST_FREE_OBJECTID
+#include <linux/ext4.h>
 #include <linux/magic.h>
 
 #include <array>
@@ -142,6 +143,17 @@ bool IsDerivedXattr(const BackingFilesystem &filesystem,
                     std::string_view name) {
   return !filesystem.derived_xattrs.empty() &&
          absl::StartsWith(name, filesystem.derived_xattrs);
+}
+
+void AskHowToSync(int64_t f_type, const FileDescriptor &fd,
+                  BackingFilesystem &filesystem) {
+  if (f_type != EXT4_SUPER_MAGIC) return;
+  // A dry run does nothing but look: ENODEV without a journal
+  // (fs/ext4/ioctl.c:ext4_ioctl_checkpoint, Linux v6.12, v6.18, v7.3-rc7), and
+  // ENOTTY from the ext2 driver, which shares the magic.
+  uint32_t flags = EXT4_IOC_CHECKPOINT_FLAG_DRY_RUN;
+  if (!BackingIoctl<EXT4_IOC_CHECKPOINT>(fd, &flags).ok()) return;
+  filesystem.sync_scheme = SyncScheme::kOneCommitProvedLater;
 }
 
 std::string GenericWayWarning(int64_t f_type) {

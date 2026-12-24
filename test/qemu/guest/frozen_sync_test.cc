@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// While SOURCE's filesystem is frozen (fsfreeze, an LVM snapshot), a sync
+// answers and the cache serves: a call that waits for the thaw, as every change
+// does (fs/super.c:sb_start_write, Linux v6.18), would keep dcfs's one thread
+// and with it every request, those the cache answers too. The syncs' own calls,
+// a syncfs or an fsync with nothing left to write, do not wait. A failure is a
+// guest that hangs until its limit.
+
+#include <fcntl.h>
+#include <linux/fs.h>  // FIFREEZE, FITHAW
+
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/dcfs_ioctl.h"
+#include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (FIFREEZE's)
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/process.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+
+constexpr std::string_view kMnt = "/mnt";
+constexpr std::string_view kTestutil = "/test/data/testutil";
+
+TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServes) {
+  std::string source = absl::StrCat(TestTmp(), "/src");
+  ASSERT_THAT(Mkdir(source), IsOk());
+  // The cache is not on the filesystem that is frozen.
+  std::string cache = "/tmp/cache";
+  ASSERT_THAT(Mkdir(cache), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                       DcfsMount::Start({.source = source,
+                                         .mountpoint = std::string(kMnt),
+                                         .cache_db = cache + "/dcfs.db"}));
+  std::string dir = absl::StrCat(kMnt, "/d");
+  ASSERT_THAT(Mkdir(dir), IsOk());
+  ASSERT_THAT(Mkdir(absl::StrCat(dir, "/in")), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root,
+      BackingOpenat(DirFd::Cwd(), std::string(kMnt), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor backing,
+      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingIoctl<FIFREEZE>(backing, 0), IsOk());
+  {
+    absl::Cleanup thaw = [&backing] {
+      EXPECT_THAT(BackingIoctl<FITHAW>(backing, 0), IsOk());
+    };
+    // A program's own sync, and a periodic point: two mutations' rows wait.
+    EXPECT_THAT(BackingIoctl<kDcfsIocSync>(root), IsOk());
+    EXPECT_THAT(RunCommand({std::string(kTestutil), "sync-point",
+                            std::string(kMnt), "--", "ls", dir}),
+                IsOk());
+    ASSERT_THAT(mount->Alive(), IsOk());
+  }
+  root = FileDescriptor();
+  backing = FileDescriptor();
+  ASSERT_THAT(mount->Unmount(), IsOk());
+}
+
+}  // namespace
+}  // namespace dcfs

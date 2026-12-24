@@ -257,8 +257,8 @@ sync_unseen_store_no_bit | //dcfs:dir_cache_fs_test DirtyNeedsTest.AnyChangeOfAF
 sync_written_bit_slow_path | //dcfs:dir_cache_fs_test DirtyNeedsTest.AFileOpenForWritingMayGrow
 unmapped: sync_written_row_on_commit
 writeback_changed_since_commit | //dcfs:dir_cache_fs_test BtrfsSyncPointTest.AChangeSinceTheCommitKeepsItsRow
-unmapped: writeback_chmod_proves
-unmapped: writeback_clears_at_fsync
+writeback_chmod_proves | //dcfs:dir_cache_fs_test Ext4SyncPointTest.OnlyAChangeThatNeedsTheJournalProvesIt
+writeback_clears_at_fsync | //dcfs:dir_cache_fs_test Ext4SyncPointTest.OneFsyncForAllAndTheNextChangeProvesIt
 unmapped: writeback_clock_sum
 unmapped: writeback_clock_young
 writeback_commit_before_size | //dcfs:dir_cache_fs_test BtrfsSyncPointTest.OneCommitAndAnFsyncOfEachWrittenFile
@@ -272,13 +272,15 @@ writeback_failed_in_memory | //dcfs:dir_cache_fs_test SyncPointTest.AFileWhoseDa
 writeback_failure_unrecorded | //dcfs:dir_cache_fs_test SyncPointTest.AFailureTheCacheCannotRecordIsNotForgotten
 writeback_fsync_trusted | //dcfs:dir_cache_fs_test BtrfsSyncPointTest.NoRowGoesOverAFailedCallOfThePoint
 writeback_holder_unknown | //dcfs:dir_cache_fs_test SyncPointTest.ANewObjectOfAnUnknownDirectoryIsSyncedItself
-unmapped: writeback_lazytime_no_fsync
+writeback_lazytime_no_fsync | //dcfs:dir_cache_fs_test Ext4SyncPointTest.WhereTimesStayInMemoryEveryFileHasItsFsync
+writeback_lazytime_read | //dcfs:dir_cache_fs_test Ext4SyncPointTest.WhereTimesStayInMemoryEveryFileHasItsFsync
 writeback_moved_in_point | //dcfs:dir_cache_fs_test SyncPointTest.ABusyDirectoryKeepsNoOtherObjectWaiting
 writeback_name_not_durable | //dcfs:dir_cache_fs_test SyncPointTest.AFileWaitsForTheDirectoryThatHoldsIt
 unmapped: writeback_name_without_object
-unmapped: writeback_old_proof
+writeback_old_proof | //dcfs:dir_cache_fs_test Ext4SyncPointTest.AChangeBegunBeforeTheCommitReturnedProvesNothing
 writeback_one_start_sync | //dcfs:dir_cache_fs_test BtrfsSyncPointTest.NoRowGoesOverAFailedCallOfThePoint
 writeback_range_error_dropped | //dcfs:dir_cache_fs_wrappers_test BtrfsSyncPointTest.AFileWhoseDataIsNotWrittenIsMarked
+writeback_range_error_dropped_ext4 | //dcfs:dir_cache_fs_test Ext4SyncPointTest.AFileWhoseDataIsNotWrittenIsMarked
 writeback_remount_trusted | //dcfs:dir_cache_fs_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
 writeback_rename_leaves_created | //dcfs:dir_cache_fs_test DirtyNeedsTest.AChangeRightAfterTheCreateNeedsTheObjectToo
 writeback_signal_before | //dcfs:dir_cache_fs_test SyncPointTest.XfsIsAskedWhetherItStoppedAfterEachFsync

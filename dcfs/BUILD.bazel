@@ -63,6 +63,7 @@ MAIN_DEPS = [
     ":status",
     ":syscalls",
     ":syscalls_process",
+    ":syscalls_timerfd",
     ":backing_syscalls",
     ":syslog_sink",
     "@absl//absl/base:log_severity",
@@ -566,6 +567,22 @@ cc_library(
     ],
 )
 
+# timerfd_create(2) and timerfd_settime(2) (syscalls_timerfd.h): the sync
+# timer's, the one object tools/banned_symbols.txt lets make a timer.
+cc_library(
+    name = "syscalls_timerfd",
+    hdrs = ["syscalls_timerfd.h"],
+    srcs = ["syscalls_timerfd.cc"],
+    deps = [
+        ":fd_raw",
+        ":status",
+        ":syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
 # flock(2) (syscalls_flock.h), apart from syscalls.h so that who takes a flock
 # is a golden of the build graph: dcfs/flock_users.txt, checked by
 # //tools:flock_users_test (step 26.46).
@@ -803,6 +820,7 @@ SYSCALLS_TEST_DEPS = [
       ":syscalls",
       ":syscalls_flock",
       ":syscalls_process",
+      ":syscalls_timerfd",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:capabilities",
       "//dcfs/testonly:files",

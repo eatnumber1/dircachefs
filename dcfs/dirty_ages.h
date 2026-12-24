@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <optional>
 
 #include "absl/time/time.h"
 
@@ -26,6 +27,10 @@ class DirtyAges {
   // The largest seq whose rows were all there `wait` before `now`; 0, which no
   // row has, if none is known to be.
   uint64_t OldEnough(absl::Time now, absl::Duration wait) const;
+
+  // The first time at which a row with `seq` is known to have been there;
+  // nullopt if none is.
+  std::optional<absl::Time> FirstSeen(uint64_t seq) const;
 
   size_t size() const { return pairs_.size(); }
 

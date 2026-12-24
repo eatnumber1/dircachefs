@@ -31,7 +31,11 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   wrong.
 - **A timeout is permitted only where the thing waited for cannot signal**, and
   then it is named and justified in a comment: say what cannot signal and what
-  the duration is a bound on. In the daemon each use is an `allow` line of
+  the duration is a bound on. The daemon has one timer, the sync timer (russ,
+  2026-12-23: "Yes, I approve that one timer."): it begins a sync point soon
+  after the kernel's own writeback, which signals nothing, while the disk is
+  still awake; it is for efficiency only, and what a point may clear never
+  depends on when it comes. In the daemon each use is an `allow` line of
   `tools/banned_symbols.txt` that names it.
 - **A design's correctness never rests on a bound of time** (russ,
   2026-11-20: "I think I'd previously pushed you away from bounded delay

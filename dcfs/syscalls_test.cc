@@ -71,6 +71,7 @@
 #include "dcfs/status.h"
 #include "dcfs/syscalls_flock.h"
 #include "dcfs/syscalls_process.h"
+#include "dcfs/syscalls_timerfd.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/files.h"
@@ -1323,6 +1324,17 @@ TEST_F(SyscallsTest, EventfdCountsWritesAndAReadTakesThem) {
   EXPECT_THAT(syscalls::eventfd_read(fd), IsOkAndHolds(3u));
   EXPECT_EQ(StatusToErrno(syscalls::eventfd_read(fd).status()), EAGAIN);
   EXPECT_EQ(StatusToErrno(syscalls::eventfd_write(fd, UINT64_MAX)), EINVAL);
+}
+
+// Set, it is readable once and tells one expiry; before, and after, it is not.
+TEST(SyscallsTimerfdTest, ItComesOnce) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor timer, syscalls::timerfd_create());
+  EXPECT_EQ(StatusToErrno(syscalls::timerfd_read(timer)), EAGAIN);
+  // (Zero would leave it unset: it comes as soon as it can.)
+  ASSERT_THAT(syscalls::timerfd_settime(timer, absl::ZeroDuration()), IsOk());
+  EXPECT_THAT(syscalls::poll(timer, POLLIN, -1), IsOkAndHolds(POLLIN));
+  EXPECT_THAT(syscalls::timerfd_read(timer), IsOk());
+  EXPECT_THAT(syscalls::poll(timer, POLLIN, 0), IsOkAndHolds(0));
 }
 
 // The page size is the kernel's, which it passes every process in its

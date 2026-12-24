@@ -5,8 +5,10 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -28,6 +30,13 @@
 
 namespace dcfs {
 namespace {
+
+// Whether a failed sync of `object` may be the kernel's word on data it could
+// not write, which it says once: with any errno, the block layer's many among
+// them (lib/errseq.c, block/blk-core.c:blk_errors, Linux v6.18).
+bool MayTellOfData(const DirtyRow &object) {
+  return object.needs == DirtyNeeds::kWritten || S_ISREG(object.mode);
+}
 
 // About how many rows one step looks at, and at most clears: requests wait.
 constexpr int kLooksPerStep = 256;
@@ -65,8 +74,10 @@ absl::StatusOr<bool> SyncPoint::LookOn(Context &ctx) {
 SyncPoint::Part SyncPoint::NextPart(SyncScheme scheme) const {
   switch (part_) {
     case Part::kStart:
-      return scheme == SyncScheme::kOneCommit ? Part::kWriteOut
-                                              : Part::kChangedDirectories;
+      return scheme == SyncScheme::kOneCommit ||
+                     scheme == SyncScheme::kOneCommitProvedLater
+                 ? Part::kWriteOut
+                 : Part::kChangedDirectories;
     case Part::kChangedDirectories:
       return new_objects_ ? Part::kNewObjects : Part::kOthers;
     case Part::kNewObjects:
@@ -76,10 +87,12 @@ SyncPoint::Part SyncPoint::NextPart(SyncScheme scheme) const {
       // changed.
       return due_ ? Part::kCommit : Part::kEnd;
     case Part::kCommit:
-      return Part::kWrittenFiles;
+      return scheme == SyncScheme::kOneCommit ? Part::kWrittenFiles
+                                              : Part::kProof;
     case Part::kWrittenFiles:
       return Part::kVerdict;
     case Part::kVerdict:
+    case Part::kProof:
       return Part::kCommitted;
     case Part::kOthers:
     case Part::kCommitted:
@@ -103,17 +116,25 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
   switch (part_) {
     case Part::kStart:
       began_ = BeginObjectSync(ctx);
+      walked_from_ = began_;
+      changes_ = ctx.dirty.changes;
+      times_held_back_ = LookForHeldTimes(ctx);
       return GoOn(ctx);
     case Part::kCommit:
       // Everything there is now is in this commit, or an earlier one.
       began_ = BeginObjectSync(ctx);
       RETURN_IF_ERROR(CommitAll(ctx));
+      committed_at_ = BeginFill(ctx);
+      // Whatever it waited for, this commit covers too.
+      unproved_ = nullptr;
       GoOn(ctx);
       return Looked::kSynced;
     case Part::kVerdict:
       RETURN_IF_ERROR(FilesystemHasNotFailed(ctx));
       GoOn(ctx);
       return Looked::kSynced;
+    case Part::kProof:
+      return Proved(ctx) ? GoOn(ctx) : Looked::kNothingLeft;
     case Part::kEnd:
       return Looked::kNothingLeft;
     case Part::kChangedDirectories:
@@ -151,13 +172,14 @@ DirtyKind SyncPoint::KindOfPart() const {
     case Part::kOthers:
       return DirtyKind::kOthers;
     case Part::kWriteOut:
-      return due_ ? DirtyKind::kWritten : DirtyKind::kAll;
+      return due_ && !times_held_back_ ? DirtyKind::kWritten : DirtyKind::kAll;
     case Part::kWrittenFiles:
       return DirtyKind::kWritten;
     case Part::kCommitted:
     case Part::kStart:
     case Part::kCommit:
     case Part::kVerdict:
+    case Part::kProof:
     case Part::kEnd:
       return DirtyKind::kAll;
   }
@@ -181,6 +203,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAt(Context &ctx,
     case Part::kStart:
     case Part::kCommit:
     case Part::kVerdict:
+    case Part::kProof:
     case Part::kEnd:
       return Pass(row);
   }
@@ -231,29 +254,69 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtOther(Context &ctx,
   return Looked::kSynced;
 }
 
+bool SyncPoint::NeedsOwnFsync(const DirtyRow &row) const {
+  return row.needs == DirtyNeeds::kWritten ||
+         (times_held_back_ && S_ISREG(row.mode));
+}
+
+void SyncPoint::NoteLeft(const DirtyRow &row) {
+  OldestDirty &left = NeedsOwnFsync(row) ? left_written_ : left_others_;
+  uint64_t &seq =
+      row.reason == DirtyReason::kAtime ? left.atime : left.mutation;
+  if (seq == 0 || row.seq < seq) seq = row.seq;
+}
+
+absl::StatusOr<OldestDirty> SyncPoint::Left(Context &ctx) const {
+  auto older = [](const OldestDirty &a, const OldestDirty &b) {
+    auto of = [](uint64_t x, uint64_t y) {
+      return x == 0 || y == 0 ? std::max(x, y) : std::min(x, y);
+    };
+    return OldestDirty{.mutation = of(a.mutation, b.mutation),
+                       .atime = of(a.atime, b.atime)};
+  };
+  // Those made since the walk began, by requests served meanwhile.
+  ASSIGN_OR_RETURN(OldestDirty left,
+                   FindOldestDirty(ctx, {.mutation = walked_from_.seq,
+                                         .atime = walked_from_.seq}));
+  left = older(left, left_written_);
+  // (A commit covered the others, however young.)
+  return due_ ? left : older(left, left_others_);
+}
+
 absl::StatusOr<SyncPoint::Looked> SyncPoint::WriteOut(Context &ctx,
                                                       const DirtyRow &row) {
-  bool can = Due(row) && !IsKept(ctx, row.id);
-  if (can && row.mode == 0) {
+  // One that an earlier commit covered, and that waits for its proof.
+  if (unproved_ != nullptr && unproved_->Committed(ctx, row)) return Pass(row);
+  bool due = Due(row) && !IsKept(ctx, row.id);
+  if (due && row.mode == 0) {
     // A row that outlived its inode stands for nothing.
     covered_.push_back(row.id);
     return Pass(row);
   }
-  due_ = due_ || can;
-  if (row.needs != DirtyNeeds::kWritten) return Pass(row);
-  if (!can || !S_ISREG(row.mode)) {
+  due_ = due_ || due;
+  if (!due && !IsKept(ctx, row.id)) NoteLeft(row);
+  if (!NeedsOwnFsync(row)) return Pass(row);
+  if (!due || !S_ISREG(row.mode)) {
     failed_.insert(row.id);
     return Pass(row);
   }
   after_ = row.id;
-  ASSIGN_OR_RETURN(bool written, Try(ctx, row, [&](const FileDescriptor &fd) {
-                     ctx.NoteBackingCall("sync_file_range");
-                     ctx.events->BackingCall(ctx, "sync_file_range",
-                                             absl::SourceLocation::current());
-                     return BackingWriteOut(fd);
-                   }));
-  if (!written) failed_.insert(row.id);
+  ASSIGN_OR_RETURN(bool written, WriteData(ctx, row));
+  if (!written) {
+    failed_.insert(row.id);
+  }
   return Looked::kSynced;
+}
+
+absl::StatusOr<bool> SyncPoint::WriteData(Context &ctx, const DirtyRow &row) {
+  // (A time held back needs the file's own fsync, which writes its data too.)
+  bool fsyncs = times_held_back_;
+  std::string_view call = fsyncs ? "fsync" : "sync_file_range";
+  return Try(ctx, row, [&](const FileDescriptor &fd) {
+    ctx.NoteBackingCall(call);
+    ctx.events->BackingCall(ctx, call, absl::SourceLocation::current());
+    return fsyncs ? FsyncFd(fd, /*datasync=*/false) : BackingWriteOut(fd);
+  });
 }
 
 absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
@@ -399,12 +462,12 @@ absl::StatusOr<bool> SyncPoint::Try(
     return false;
   }
   absl::Status synced = sync(*fd);
-  if (!synced.ok() && object.needs == DirtyNeeds::kWritten) {
+  if (!synced.ok() && MayTellOfData(object)) {
     LOG(WARNING) << "sync point: the data of inode " << object.id
                  << " could not be written; its row stays dirty until the "
                     "machine starts again: "
                  << synced;
-    RETURN_IF_ERROR(MarkSyncFailed(ctx, object.id));
+    RETURN_IF_ERROR(MarkSyncFailed(ctx, object.id, StatusToErrno(synced)));
   }
   // After the call, not before: the filesystem may stop between the two.
   RETURN_IF_ERROR(CheckStillRunning(ctx));

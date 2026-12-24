@@ -4128,6 +4128,28 @@ qemu_cc_test(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
+# A sync while SOURCE's filesystem is frozen keeps no request waiting
+# (guest/frozen_sync_test.cc), whichever way it is synced.
+[qemu_cc_test(
+    name = "frozen_sync_test_" + fstype,
+    size = "small",
+    srcs = ["guest/frozen_sync_test.cc"],
+    data = ["//tools:testutil"],
+    dcfs = True,
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:process",
+        "@absl//absl/cleanup",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
 # What statmount(2) shows of a lazytime mount (guest/statmount_lazytime_test.cc).
 qemu_cc_test(
     name = "statmount_lazytime_test",
@@ -9183,7 +9205,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/writeback_follow_test.cc"],
     dcfs = True,
-    disks = [("vdb", "ext4", "64M")],
+    disks = [("vdb", "xfs", "320M")],
     deps = [
         ":guest",
         "//dcfs:syscalls",
@@ -9195,6 +9217,30 @@ qemu_cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The daemon's one timer (guest/sync_timer_test.cc), in virtual time: a change
+# is synced after the kernel's writeback with no request to begin it. On xfs,
+# whose rows go at the point's end (ext4's wait for a later change).
+qemu_cc_test(
+    name = "sync_timer_test",
+    size = "small",
+    srcs = ["guest/sync_timer_test.cc"],
+    dcfs = True,
+    disks = [("vda", "xfs", "320M")],
+    time_travel = "ext",
+    uml = True,
+    deps = [
+        ":guest",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

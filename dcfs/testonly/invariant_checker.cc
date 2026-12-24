@@ -620,6 +620,7 @@ absl::Status InvariantChecker::SeeHeldChanges(
 // unseen store's row has no flag: it drives nothing.)
 absl::Status InvariantChecker::DirtyFlagsHold(const Context &ctx) const {
   bool drives = false;
+  if (ctx.dirty.some_left_out) return absl::OkStatus();
   if (!ctx.dirty.any) {
     for (int64_t id : SortedKeys(dirty_rows_)) {
       drives = drives || (dirty_rows_.at(id) == 0 && !IsKept(ctx, id));

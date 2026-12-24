@@ -914,6 +914,7 @@ TEST_F(BackingTest, RecordNewLinkLeavesASourceAnotherMutationOwns) {
 // --- Durability: sync points and recovery (step 4.10) -----------------------
 
 TEST_F(BackingTest, SyncBackingClearsTheDirtySetExceptOpenWriters) {
+  ctx_.filesystem.sync_scheme = SyncScheme::kEachObject;
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId hl1, Id("hl1"));
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
@@ -944,6 +945,7 @@ TEST_F(BackingTest, SyncBackingClearsTheDirtySetExceptOpenWriters) {
 // the clock would keep such a row past every sync point until it caught
 // up.
 TEST_F(BackingTest, AStartGoesOnWithTheLastRunsDirtyClock) {
+  ctx_.filesystem.sync_scheme = SyncScheme::kEachObject;
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
   // chosen: a seq past any this test's few marks reach.
@@ -965,6 +967,7 @@ TEST_F(BackingTest, AStartGoesOnWithTheLastRunsDirtyClock) {
 // under coroutines, where a sync point can run while a request waits on
 // its syscall.)
 TEST_F(BackingTest, SyncPointKeepsAMutationInFlightDirty) {
+  ctx_.filesystem.sync_scheme = SyncScheme::kEachObject;
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
   ASSERT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
 
@@ -1167,6 +1170,7 @@ TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
 // recovery did, a sync point says what it cleared, and a clean shutdown
 // says so, all at INFO and once.
 TEST_F(BackingTest, TheLifecycleIsLoggedAtInfo) {
+  ctx_.filesystem.sync_scheme = SyncScheme::kEachObject;
   absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
   EXPECT_CALL(log, Log(_, _, _)).Times(AnyNumber());
   EXPECT_CALL(log, Log(absl::LogSeverity::kInfo, _,
@@ -1354,6 +1358,7 @@ TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRemountRecoversIt) {
 // across failures, it grows by every inode a phase 1 marks for as long as
 // the backing cannot be synced, with no bound (row F150).
 TEST_F(StoppedExt4Test, AFailedSyncPointEmptiesTheKnownDurableRows) {
+  ctx_.filesystem.sync_scheme = SyncScheme::kEachObject;
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());

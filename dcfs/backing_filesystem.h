@@ -67,6 +67,12 @@ enum class SyncScheme {
   // alone tells whether the filesystem had failed (fs/btrfs/transaction.c,
   // Linux v6.12, v6.18, v7.3-rc7).
   kOneCommit,
+  // ext4 with a journal: the written files' data, and one fsync of the root,
+  // which commits all there is; but its 0 says nothing over a journal that
+  // aborted while idle, which only a later change that must start a journal
+  // handle finds out (fs/ext4/ext4_jbd2.c:ext4_journal_check_start). The rows
+  // wait for the next one of dcfs's own (Context::dirty.proved_at).
+  kOneCommitProvedLater,
 };
 
 struct BackingFilesystem {
@@ -154,6 +160,12 @@ struct BackingFilesystem {
   // (GenericWayWarning).
   bool has_own_choices = false;
 };
+
+// What only the source itself says of how it is synced, `fd` a descriptor of
+// its root: an ext4 has a journal or none, and with none is served the generic
+// way.
+void AskHowToSync(int64_t f_type, const FileDescriptor &fd,
+                  BackingFilesystem &filesystem);
 
 // The btrfs handle of the root directory of the subvolume whose tree id is
 // `tree_id`: objectid 256 (BTRFS_FIRST_FREE_OBJECTID) and generation 0, which

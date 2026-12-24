@@ -1588,10 +1588,17 @@ absl::Status EndPoint(Context &ctx, SyncPoint &point) {
   return InternalErrorBuilder() << "a sync point that does not end";
 }
 
-// A whole sync point of every row there is, whatever its age.
+// A whole sync point of every row there is, whatever its age; one that waits
+// for a change to prove it goes on as if one had.
 absl::Status SyncDirty(Context &ctx) {
   SyncPoint point({.mutation = ctx.dirty.seq, .atime = ctx.dirty.seq});
   RETURN_IF_ERROR(EndPoint(ctx, point));
+  if (point.AwaitsProof()) {
+    uint64_t was = std::exchange(ctx.dirty.proved_at, BeginFill(ctx).seq + 1);
+    absl::Status ended = EndPoint(ctx, point);
+    ctx.dirty.proved_at = was;
+    RETURN_IF_ERROR(ended);
+  }
   return point.object_failure();
 }
 
@@ -1660,6 +1667,10 @@ class DirCacheFSTest : public ::testing::Test {
   // cache (a database file beside the source tree, in WAL mode as main.cc
   // has it), a DirCacheFS, and a session (NewSession) that has seen
   // FUSE_INIT.
+  // How the source is to be synced, if not as its filesystem is
+  // (BackingFilesystem::sync_scheme).
+  std::optional<SyncScheme> scheme_ = std::nullopt;
+
   // With `after_startup`, the cache is open and started already (a start
   // after a stop: Startup ran), and only the DirCacheFS and its session are
   // made.
@@ -1670,6 +1681,18 @@ class DirCacheFSTest : public ::testing::Test {
       ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
       ASSERT_THAT(Migrate(db_, root), IsOk());
       ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
+    }
+    // As the disk is served, unless a test means another way.
+    if (scheme_.has_value()) ctx_.filesystem.sync_scheme = *scheme_;
+    // The path's mount, as StartRun is told of it: a clone's is in no
+    // namespace, and its flags cannot be read.
+    ASSERT_OK_AND_ASSIGN(
+        struct statx mount,
+        BackingStatx(DirFd::Cwd(), source_, 0, STATX_MNT_ID_UNIQUE));
+    ctx_.source_mount_id = mount.stx_mnt_id;
+    LookForHeldTimes(ctx_);
+    if (!after_startup) {
+      ASSERT_THAT(RecountDirty(ctx_), IsOk());  // As StartRun does.
     }
 
     fs_ = std::make_unique<DirCacheFS>(ctx_, options_);
@@ -3433,6 +3456,7 @@ TEST_F(NoRefusalTest, RenameDuringARenameOfTheDirectoryInItsParent) {
 // the writes began or ended since is what the fill guards tell.
 TEST_F(DirCacheFSTest, ReleaseDuringASyncPointKeepsTheDirtyRow) {
   WriteFile(Path("f"));
+  scheme_ = SyncScheme::kEachObject;  // Its steps are what is watched.
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Chmod(f, 0600).error, 0);
@@ -3563,6 +3587,7 @@ TEST_F(DirCacheFSTest, WritableCreateWhosePhase1FailsIsUndone) {
 // keep the root's row (in the snapshot, but mutated since), and with it the
 // rows of both new directories, which the root's next fsync covers.
 TEST_F(DirCacheFSTest, MkdirDuringASyncPointKeepsItsDirtyRows) {
+  scheme_ = SyncScheme::kEachObject;  // Its steps are what is watched.
   Start();
   StartTrace();
   auto [first, first_id] = Mkdir(kRootInode, "first");
@@ -3960,6 +3985,7 @@ TEST_F(DirCacheFSTest, TraceScenarioRename) {
 // A mkdir in the root during a sync point's syncfs (as
 // MkdirDuringASyncPointKeepsItsDirtyRows, without its expectations).
 TEST_F(DirCacheFSTest, TraceScenarioMkdirDuringSync) {
+  scheme_ = SyncScheme::kEachObject;  // A program's sync clears the rows.
   Start();
   StartTrace();
   Mkdir(kRootInode, "first");
@@ -8405,6 +8431,7 @@ TEST_F(AtimeTest, DestroyWritesAWritersHeldRowAsDurableAsItsMark) {
 
 // ... and one once a sync point has forgotten that (it empties the set).
 TEST_F(AtimeTest, DestroyWritesAWritersHeldRowDurablyAfterASyncPoint) {
+  scheme_ = SyncScheme::kEachObject;
   MakeOldFile();
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -10353,6 +10380,7 @@ class ClockTest : public DirCacheFSTest {
     ctx_.clock = &clock_;
     ctx_.writeback = {.period = WritebackSettings::kKernelPeriod,
                       .expiry = absl::ZeroDuration()};
+    scheme_ = SyncScheme::kEachObject;
   }
 
   // An empty request, at which the periodic sync point is considered.
@@ -10363,6 +10391,21 @@ class ClockTest : public DirCacheFSTest {
     EXPECT_EQ(Send(FUSE_GETATTR, static_cast<uint64_t>(kRootInode), body).error,
               0);
     EndSyncPoint();
+  }
+
+  // Started over a mount that keeps a time that changes alone in memory
+  // (lazytime): dcfs cannot read the flags of the mount, and assumes so.
+  void StartLazily() {
+    Start();
+    ctx_.source_mount_id = 0;  // No mount has it.
+    ASSERT_TRUE(LookForHeldTimes(ctx_));
+  }
+
+  // One `after` a change, without which a point that failed is not tried again.
+  void TickAfterAChange(absl::Duration after) {
+    ASSERT_EQ(Setxattr(kRootInode, "user.changed", "").error, 0);
+    clock_.AdvanceTime(after);
+    Tick();
   }
 
   // The access time in `id`'s row, current or not (a recovered row keeps
@@ -10397,6 +10440,7 @@ TEST_F(ClockTest, PeriodicSyncPointFollowsTheInjectedClock) {
   const InodeId f = static_cast<InodeId>(entry.nodeid);
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
+  AppendToFile(Path("f"), "stored");
   ASSERT_EQ(Release(f, fh).error, 0);  // written, held
   ASSERT_THAT(Dirty(), Contains(f));
   ASSERT_EQ(syncs.count, 0);
@@ -10416,7 +10460,7 @@ TEST_F(ClockTest, PeriodicSyncPointFollowsTheInjectedClock) {
   Forget(f, 1);
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
-  EXPECT_EQ(attr.st.st_size, 5);
+  EXPECT_EQ(attr.st.st_size, std::string_view("storedafter").size());
 }
 
 // SQLite's own work since the last call, in steps of its virtual machine, but
@@ -10489,6 +10533,7 @@ TEST_F(ClockTest, AFileHeldOpenForWritingDrivesNoPoint) {
   Tick();
   EXPECT_FALSE(ctx_.dirty.any);
   EXPECT_EQ(syncs.count, 0);
+  AppendToFile(Path("f"), "stored");
   ASSERT_EQ(Release(f, fh).error, 0);
   EXPECT_TRUE(ctx_.dirty.any);
   clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
@@ -10918,6 +10963,7 @@ class ScopedVerbosity {
 // caller and on any node, from a 32-bit caller too: the backing synced, the
 // dirty set cleared, the reply 0 only after.
 TEST_F(DirCacheFSTest, TheSyncIoctlIsASyncPointForAnyCaller) {
+  scheme_ = SyncScheme::kEachObject;
   Start();
   AllLogCapture log;
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
@@ -11002,7 +11048,8 @@ TEST_F(DirCacheFSTest, TheSyncIoctlsReplyNobodyWaitsForLogsNoError) {
 
 // A periodic sync point that fails says how many dirty rows it keeps and
 // how long the backing has gone without a sync point that succeeded, at
-// most once a minute while sync points keep failing (row F150), so that a
+// most once a minute while sync points keep failing, each after another change
+// (row F150), so that a
 // backing that cannot be made durable is seen without a line every period.
 // The first failure after a success is logged whatever the minute, and so
 // is one whose errno differs from the last line's (fault_shutdown_test's
@@ -11035,32 +11082,27 @@ TEST_F(ClockTest, AFailingSyncPointIsWarnedOnceAMinuteWithItsDirtyRows) {
   clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   Tick();
   ctx_.writeback.expiry = absl::ZeroDuration();
-  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
-  Tick();
+  TickAfterAChange(WritebackSettings::kKernelPeriod);
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 1) << log.Dump();
 
-  clock_.AdvanceTime(absl::Minutes(1));
-  Tick();
+  TickAfterAChange(absl::Minutes(1));
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 2) << log.Dump();
 
   // A failure of another errno within the minute is new: logged; the same
   // one again is not.
   FsyncErrno() = EROFS;
-  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
-  Tick();
+  TickAfterAChange(WritebackSettings::kKernelPeriod);
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 3) << log.Dump();
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "Read-only file system"), 1)
       << log.Dump();
-  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
-  Tick();
+  TickAfterAChange(WritebackSettings::kKernelPeriod);
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 3) << log.Dump();
   FsyncFailsFor() = 0;
   FsyncErrno() = EIO;
 
   // A success, then a failure within the minute of the last line: logged,
   // with the success's age.
-  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
-  Tick();
+  TickAfterAChange(WritebackSettings::kKernelPeriod);
   ASSERT_THAT(Dirty(), IsEmpty());
   ASSERT_EQ(Mkdir(kRootInode, "e").first.error, 0);
   FsyncFailsFor() = source.st_ino;
@@ -12569,6 +12611,7 @@ TEST_F(ClockTest, ASyncPointIsLoggedAtInfoWithItsRows) {
   const InodeId f = static_cast<InodeId>(entry.nodeid);
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
+  AppendToFile(Path("f"), "stored");
   ASSERT_EQ(Release(f, fh).error, 0);  // written: dirty
   ASSERT_THAT(Dirty(), Contains(f));
   AllLogCapture capture;
@@ -12988,7 +13031,7 @@ TEST_F(ClockTest, AtimeOnlyDirtyRowsDoNotDriveSyncPoints) {
   MakeOldFileAt(Path("f"));
   WriteFile(Path("g"));
   MakeOldFileAt(Path("h"));
-  Start();
+  StartLazily();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(InodeId g, Id("g"));
   ASSERT_OK_AND_ASSIGN(InodeId h, Id("h"));
@@ -13035,7 +13078,7 @@ TEST_F(ClockTest, AtimeOnlyDirtyRowsDoNotDriveSyncPoints) {
 TEST_F(ClockTest, AtimeOnlyRowsDriveASyncPointAfterTheDirtytimeExpiry) {
   ctx_.writeback.atime_expiry = absl::Seconds(30);
   MakeOldFileAt(Path("f"));
-  Start();
+  StartLazily();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   clock_.AdvanceTime(absl::Seconds(6));
   Tick();
@@ -13061,62 +13104,34 @@ TEST_F(ClockTest, AtimeOnlyRowsDriveASyncPointAfterTheDirtytimeExpiry) {
   EXPECT_THAT(Dirty(), ::testing::IsEmpty());
 }
 
-// The rows a clean stop leaves, carried by the next start on the same boot
-// and instance, drive a sync point as any row does, at the first request
-// once they are older than the kernel's expiry for their kind, their age
-// counted from the start (formal/durability.tla, StopAndCarry): no sooner,
-// so that a restart never spins the disk up early, and then, so that no
-// row outlives a run longer than its expiry.
-TEST_F(ClockTest, CarriedRowsAreSyncedAnExpiryAfterTheStart) {
-  constexpr absl::Duration kExpiry = absl::Seconds(30);
-  constexpr absl::Duration kAtimeExpiry = absl::Hours(12);
-  ctx_.writeback.expiry = kExpiry;
-  ctx_.writeback.atime_expiry = kAtimeExpiry;
-  MakeOldFileAt(Path("f"));
+// The rows a clean stop leaves, carried by the next start on the same boot and
+// instance, drive no sync point however old they get: a start and reads alone
+// wake no disk. The point that the next change drives clears them too.
+TEST_F(ClockTest, CarriedRowsWaitForTheNextChange) {
+  ctx_.writeback.expiry = WritebackSettings::kKernelExpiry;
   Start();
   ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
   ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [made, d] = Mkdir(kRootInode, "d");
+  ASSERT_EQ(made.error, 0);
   ASSERT_THAT(SyncWhole(ctx_), IsOk());
-  ASSERT_THAT(Dirty(), testing::IsEmpty());
   SyncCount syncs;
   observers_->Add(&syncs);
   absl::Cleanup stop = [&observers = *observers_, &syncs] {
     observers.Remove(&syncs);
   };
-
-  // A mutation's row, nearly due when the daemon stops.
-  ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
-  clock_.AdvanceTime(kExpiry - absl::Seconds(1));
+  ASSERT_EQ(Mkdir(d, "carried").first.error, 0);
+  std::vector<InodeId> carried = Dirty();
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
-  ASSERT_THAT(Dirty(), Contains(kRootInode));
-  clock_.AdvanceTime(kExpiry - absl::Seconds(1));
+  ASSERT_EQ(Dirty(), carried);
+  clock_.AdvanceTime(kNoPeriodInATest);
   Tick();
-  EXPECT_EQ(syncs.count, 0) << "before an expiry from the start";
-  clock_.AdvanceTime(WritebackSettings::kKernelPeriod + absl::Seconds(1));
+  EXPECT_EQ(syncs.count, 0);
+  ASSERT_EQ(Chmod(kRootInode, 0700).error, 0);
+  clock_.AdvanceTime(ctx_.writeback.Wait());
   Tick();
-  EXPECT_EQ(syncs.count, 1) << "at the first request after it";
-  EXPECT_THAT(Dirty(), testing::IsEmpty());
-
-  // An access time's row alone waits for the dirtytime expiry.
-  {
-    auto [open, fh] = Open(f, O_RDONLY);
-    ASSERT_EQ(open.error, 0);
-    ReadBacking(Path("f"));
-    ASSERT_EQ(Release(f, fh).error, 0);
-  }
-  ASSERT_THAT(Dirty(), Contains(f));
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
-  clock_.AdvanceTime(kAtimeExpiry - absl::Seconds(1));
-  Tick();
-  EXPECT_EQ(syncs.count, 1) << "before the dirtytime expiry";
-  EXPECT_THAT(Dirty(), Contains(f));
-  clock_.AdvanceTime(WritebackSettings::kKernelPeriod + absl::Seconds(1));
-  Tick();
-  EXPECT_EQ(syncs.count, 2);
-  EXPECT_THAT(Dirty(), testing::IsEmpty());
+  EXPECT_THAT(Dirty(), ::testing::IsEmpty());
 }
 
 // The kernel's default expiry, and a period the kernel's settings may change
@@ -13192,35 +13207,6 @@ TEST_F(ClockTest, APeriodOfZeroRunsNoPeriodicSyncPoint) {
   EXPECT_THAT(Dirty(), ::testing::IsEmpty());
 }
 
-// With no period, a sync point whose syncfs failed is not run again at the
-// next request: the row is still past its expiry, but the next attempt
-// waits an expiry after this one.
-TEST_F(ClockTest, APeriodOfZeroDoesNotRepeatAFailedSyncAtEveryRequest) {
-  ctx_.writeback = {.period = absl::ZeroDuration(), .expiry = kExpiry};
-  Start();
-  SyncCount syncs;
-  observers_->Add(&syncs);
-  absl::Cleanup stop = [&observers = *observers_, &syncs] {
-    observers.Remove(&syncs);
-  };
-  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
-  ASSERT_OK_AND_ASSIGN(struct stat source,
-                       BackingFstatat(DirFd::Cwd(), source_));
-  FsyncFailsFor() = source.st_ino;
-  clock_.AdvanceTime(kExpiry);
-  Tick();
-  ASSERT_EQ(syncs.count, 1);
-  ASSERT_THAT(Dirty(), Contains(kRootInode)) << "the sync point failed";
-  clock_.AdvanceTime(kExpiry - absl::Seconds(1));
-  Tick();
-  EXPECT_EQ(syncs.count, 1) << "not again within an expiry of the failed one";
-  FsyncFailsFor() = 0;
-  clock_.AdvanceTime(absl::Seconds(1));
-  Tick();
-  EXPECT_EQ(syncs.count, 2) << "an expiry after it";
-  EXPECT_THAT(Dirty(), ::testing::IsEmpty());
-}
-
 // A sync point whose clear fails (here a trigger, as a full cache disk
 // would) is a failed sync point like one whose syncfs fails: with no period
 // and an expiry of zero, the next request runs none until a row is added
@@ -13271,30 +13257,38 @@ TEST_F(ClockTest, TheOldestRowsAgeDrivesTheSyncfs) {
   EXPECT_THAT(Dirty(), ::testing::IsEmpty());
 }
 
-// With a period, a syncfs that failed is tried again at the next period:
-// the rows keep their age, so they are due still.
-TEST_F(ClockTest, AFailedSyncfsIsTriedAgainAPeriodLater) {
-  ctx_.writeback.expiry = kExpiry;
-  absl::Duration period = ctx_.writeback.period;
+// A sync point that failed is not tried again, with a period or without one,
+// till something has changed: then its rows are due as ever.
+TEST_F(ClockTest, AFailedSyncPointWaitsForAChange) {
   Start();
   SyncCount syncs;
   observers_->Add(&syncs);
   absl::Cleanup stop = [&observers = *observers_, &syncs] {
     observers.Remove(&syncs);
   };
-  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat source,
                        BackingFstatat(DirFd::Cwd(), source_));
-  FsyncFailsFor() = source.st_ino;
-  clock_.AdvanceTime(ctx_.writeback.Wait());
-  Tick();
-  ASSERT_EQ(syncs.count, 1);
-  ASSERT_THAT(Dirty(), Contains(kRootInode)) << "the sync point failed";
-  FsyncFailsFor() = 0;
-  clock_.AdvanceTime(period);
-  Tick();
-  EXPECT_EQ(syncs.count, 2) << "a period later";
-  EXPECT_THAT(Dirty(), ::testing::IsEmpty());
+  int want = 0;
+  for (absl::Duration period :
+       {absl::ZeroDuration(), WritebackSettings::kKernelPeriod}) {
+    SCOPED_TRACE(absl::FormatDuration(period));
+    ctx_.writeback = {.period = period, .expiry = kExpiry};
+    ASSERT_EQ(Mkdir(kRootInode, absl::StrCat("d", want)).first.error, 0);
+    FsyncFailsFor() = source.st_ino;
+    clock_.AdvanceTime(ctx_.writeback.Wait());
+    Tick();
+    EXPECT_EQ(syncs.count, ++want);
+    EXPECT_THAT(Dirty(), Contains(kRootInode)) << "the sync point failed";
+    FsyncFailsFor() = 0;
+    clock_.AdvanceTime(kNoPeriodInATest);
+    Tick();
+    EXPECT_EQ(syncs.count, want) << "nothing has changed";
+    ASSERT_EQ(Mkdir(kRootInode, absl::StrCat("d", want)).first.error, 0);
+    clock_.AdvanceTime(ctx_.writeback.Wait());
+    Tick();
+    EXPECT_EQ(syncs.count, ++want);
+    EXPECT_THAT(Dirty(), ::testing::IsEmpty());
+  }
 }
 
 // With no period and an expiry of zero, a sync point whose syncfs failed is
@@ -13354,7 +13348,7 @@ TEST_F(ClockTest, ARowAddedDuringAFailedSyncfsCountsAsNew) {
   observers_->Remove(&hook);
   FsyncFailsFor() = 0;
   Tick();
-  EXPECT_EQ(syncs.count, 2) << "the row is new";
+  EXPECT_EQ(syncs.count, 3) << "the row is new: the root and the file";
 }
 
 // The period is the one ctx_.writeback holds when the request ends: a
@@ -17883,6 +17877,7 @@ TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartClears) {
 // dirty set (which a start over the instance mounted again recovers), and
 // once an fsync succeeds again a sync point clears it.
 TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
+  scheme_ = SyncScheme::kEachObject;
   Start();
   ctx_.syncfs_fails_if_stopped = false;
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
@@ -17906,6 +17901,7 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
 // directory at all (erofs has none, fs/erofs/dir.c:125, so fsync fails with
 // EINVAL: fs/sync.c:182; both Linux v7.3-rc7).
 TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartDoesNotFsyncIt) {
+  scheme_ = SyncScheme::kEachObject;
   Start();
   ctx_.syncfs_fails_if_stopped = false;  // As on 6.12: the fsync is due.
   ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
@@ -18211,7 +18207,7 @@ TEST_F(DirCacheFSTest, ADirtyRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1)"),
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0)"),
               IsOk());
   ctx_.dirty.any = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
@@ -18225,7 +18221,7 @@ TEST_F(DirCacheFSTest, AnAtimeRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'atime', 1, 0, 1)"),
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'atime', 1, 0, 1, 0)"),
               IsOk());
   ctx_.dirty.atime = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
@@ -19843,7 +19839,7 @@ TEST_F(DirCacheFSTest, AFailedReadOfADirtyRowIsRedoneAtTheNextRequest) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);  // The table is read.
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1)"),
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0)"),
               IsOk());
   {
     // The update, as the pages of the table are refused.
@@ -29312,6 +29308,7 @@ TEST_F(StopCrashTest, AfterTheCleanFlagWithAPowerLoss) {
 // nothing. Once the connection has gone the row drives one, which clears it
 // (formal/dcfs_sync.tla, DrivesWhileKept; known_bugs/sync_kept_row_drives).
 TEST_F(DeadConnectionTest, AKeptFilesRowDrivesNoSyncPoint) {
+  scheme_ = SyncScheme::kEachObject;
   constexpr int64_t kStart = 1'800'000'000;  // chosen: any time will do
   absl::SimulatedClock clock(absl::FromUnixSeconds(kStart));
   ctx_.clock = &clock;
@@ -29341,6 +29338,8 @@ TEST_F(DeadConnectionTest, AKeptFilesRowDrivesNoSyncPoint) {
 
   EndConnection(kConnection);
   fs_->CheckDeadConnections();
+  // From now on: what the dead mount last stored is as young.
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   ASSERT_NO_FATAL_FAILURE(an_expiry_later());
   EXPECT_EQ(syncs.count, 2) << "the connection has gone";
   EXPECT_THAT(Dirty(), IsEmpty());
@@ -29539,7 +29538,7 @@ TEST_F(DeadConnectionTest, ARowBesideAKeptFilesIsSeenWithTheFlagFalse) {
   ASSERT_FALSE(ctx_.dirty.any);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(), IsEmpty());
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1)"),
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0)"),
               IsOk());
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -29569,6 +29568,11 @@ TEST_F(DeadConnectionTest, ARowInPlaceOfAKeptFilesIsSeenWithTheFlagFalse) {
 // (schema.sql's dirty.needs; formal/writeback.tla, Needs).
 class DirtyNeedsTest : public DeadConnectionTest {
  protected:
+  // The generic way; the other schemes' tests set theirs.
+  void SetUp() override {
+    DeadConnectionTest::SetUp();
+    scheme_ = SyncScheme::kEachObject;
+  }
   // What `id`'s row needs, or no row.
   absl::StatusOr<std::optional<DirtyNeeds>> NeedsOf(InodeId id) {
     ASSIGN_OR_RETURN(sqlite3::Statement *absl_nonnull stmt,
@@ -30171,10 +30175,41 @@ TEST_F(SyncPointTest, AProgramsFailedFsyncMarksTheFile) {
   FsyncFailsFor() = InoOf(Path("f"));
   EXPECT_EQ(Fsync(f, fh).error, -EIO);
   FsyncFailsFor() = 0;
+  EXPECT_EQ(Fsync(f, fh).error, 0) << "it was told";
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
   ASSERT_EQ(Release(f, fh).error, 0);
   SyncAll();
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
+}
+
+// The kernel tells of data it could not write once, and dcfs's own sync was the
+// one told: a program that opens the file after and calls fsync would hear
+// nothing, where natively it hears. So dcfs tells it, once, after a stop and a
+// start too; not over another boot, which has forgotten as well.
+TEST_F(SyncPointTest, AFailureOnlyDcfsHeardOfIsToldToTheNextFsync) {
+  MakeOldFile();
+  Start();
+  InodeId f = WrittenFileThatFails();
+  EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EIO));
+  FsyncFailsFor() = 0;
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  EXPECT_EQ(Fsync(f, fh).error, -EIO);
+  EXPECT_EQ(Fsync(f, fh).error, 0);
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
+  ASSERT_EQ(Release(f, fh).error, 0);
+
+  ASSERT_THAT(MarkSyncFailed(ctx_, f, ENOSPC), IsOk());
+  Forget(f, 1);
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  EXPECT_EQ(TakeUntoldFailure(ctx_, f), ENOSPC);
+  ASSERT_THAT(MarkSyncFailed(ctx_, f, EIO), IsOk());
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "another boot", kMountId), IsOk());
+  EXPECT_EQ(TakeUntoldFailure(ctx_, f), 0);
 }
 
 // A daemon that died may have done so between the failure and the mark
@@ -30343,10 +30378,10 @@ TEST_F(SyncPointTest, AClockThatIsSetClearsNothingUnsynced) {
   absl::SimulatedClock clock(absl::FromUnixSeconds(kNow));
   ctx_.clock = &clock;
   ctx_.writeback = {.period = kExpiry, .expiry = kExpiry};
-  MakeOldFile();
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("f"), 0700), IsOk());
   Start();
   InodeId f = Look("f");
-  ASSERT_EQ(Chmod(f, 0600).error, 0);
+  ASSERT_EQ(Chmod(f, 0750).error, 0);
   // Never synced, so never clean.
   FsyncFailsFor() = InoOf(Path("f"));
   Watch();
@@ -30371,6 +30406,279 @@ TEST_F(SyncPointTest, AClockThatIsSetClearsNothingUnsynced) {
   }
 }
 
+// Row F3061, the sync timer: when it is set, by a clock that the test moves. It
+// begins a point like a request's end does; what one may clear is the point's.
+class SyncTimerTest : public SyncPointTest {
+ protected:
+  // The kernel's defaults: 30 s and 5 s, and 10 s more.
+  static constexpr absl::Duration kAfterAChange = absl::Seconds(45);
+  // Longer than any wait.
+  static constexpr absl::Duration kDays = absl::Hours(48);
+
+  void SetUp() override {
+    SyncPointTest::SetUp();
+    ctx_.clock = &clock_;
+    ctx_.writeback = {.period = WritebackSettings::kKernelPeriod,
+                      .expiry = kExpiry};
+  }
+  void StartWithTimer() {
+    Start();
+    fs_->UseSyncTimer([&timer = timer_, &clock = clock_](absl::Duration after) {
+      timer.set_for.push_back(after);
+      timer.due = clock.TimeNow() + after;
+    });
+    Watch();
+  }
+  // The time passes with no request; the timer comes when it is due.
+  void Idle(absl::Duration time) {
+    absl::Time end = clock_.TimeNow() + time;
+    constexpr int kMost = 10;  // Chosen: more than any test's.
+    for (int times = 0; timer_.due.has_value() && *timer_.due <= end;) {
+      ASSERT_LT(++times, kMost) << "it comes again and again";
+      clock_.SetTime(*timer_.due);
+      timer_.due.reset();
+      fs_->OnSyncTimer();
+      EndSyncPoint();
+    }
+    clock_.SetTime(end);
+  }
+  // How long it was set for, each time since the last call.
+  std::vector<absl::Duration> TakeSet() {
+    return std::exchange(timer_.set_for, {});
+  }
+
+ private:
+  struct FakeTimer {
+    std::vector<absl::Duration> set_for;
+    std::optional<absl::Time> due = std::nullopt;
+  };
+  static constexpr int64_t kNow = 1'800'000'000;  // chosen: any time will do
+  absl::SimulatedClock clock_{absl::FromUnixSeconds(kNow)};
+  FakeTimer timer_;
+};
+
+// Set for the first change alone, to when the kernel has written it; and with
+// no request the point comes then, once.
+TEST_F(SyncTimerTest, ItComesOnceAfterTheKernelsWriteback) {
+  StartWithTimer();
+  MadeDir("d");
+  EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
+  constexpr absl::Duration kSecond = absl::Seconds(1);
+  Idle(kSecond);
+  MadeDir("e");
+  EXPECT_THAT(TakeSet(), IsEmpty());
+  Idle(kAfterAChange - 2 * kSecond);
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  Idle(kSecond);
+  EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode));
+  EXPECT_THAT(Dirty(), IsEmpty());
+  Idle(kDays);
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  EXPECT_THAT(TakeSet(), IsEmpty());
+}
+
+// A row that was too young when it came has its own time.
+TEST_F(SyncTimerTest, ItIsSetAgainForAYoungerRow) {
+  StartWithTimer();
+  InodeId d = MadeDir("d");
+  SyncAll();
+  TakeSet();
+  Idle(kDays);
+  TakeSynced();
+  MadeDir("e");
+  constexpr absl::Duration kYounger = absl::Seconds(30);
+  Idle(kYounger);
+  ASSERT_EQ(Mkdir(d, "in").first.error, 0);
+  Idle(kAfterAChange - kYounger);
+  EXPECT_THAT(TakeSynced(), Contains(kRootInode));
+  EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange, kYounger));
+  Idle(kYounger);
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// A disk that sleeps is not woken by it: no reads set it, nor the rows that an
+// earlier run left; and one that comes and finds nothing due (a program's sync
+// was first) makes nothing durable, the cache's own commits neither.
+TEST_F(SyncTimerTest, ItWakesNoSleepingDisk) {
+  MakeOldFile();
+  StartWithTimer();
+  MadeDir("d");
+  ASSERT_THAT(SyncWhole(ctx_), IsOk());
+  TakeSet();
+  TakeSynced();
+  counter_.Reset();
+  Look("f");
+  Idle(kDays);
+  EXPECT_EQ(counter_.counts().cache_durable_points, 0);
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  EXPECT_THAT(TakeSet(), IsEmpty());
+
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+  ASSERT_EQ(Chmod(kRootInode, 0700).error, 0);
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(Dirty(), ElementsAre(kRootInode));
+  Idle(kAfterAChange);  // (The timer of the run before.)
+  TakeSet();
+  TakeSynced();
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  Idle(kDays);
+  EXPECT_THAT(TakeSet(), IsEmpty());
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+}
+
+// After a failure only a change made since sets it: an object that fails for
+// good is tried once a change, never for the time that has passed; and so with
+// a point that fails whole.
+TEST_F(SyncTimerTest, AfterAFailureOnlyAChangeSetsItAgain) {
+  MakeOldFile();
+  StartWithTimer();
+  InodeId f = WrittenFileThatFails();
+  // (Not the kernel's word on its data, after which no point tries it: it
+  // cannot be opened.)
+  FsyncFailsFor() = 0;
+  constexpr int kChanges = 3;
+  for (int i = 0; i < kChanges; ++i) {
+    SCOPED_TRACE(i);
+    ASSERT_EQ(Chmod(f, 0600).error, 0);
+    EXPECT_THAT(TakeSet(), Contains(kAfterAChange));
+    OpenByHandleFailures() = {EIO, EIO, EIO, EIO};
+    Idle(kDays);
+    EXPECT_THAT(OpenByHandleFailures(), SizeIs(3)) << "one try";
+    OpenByHandleFailures().clear();
+    EXPECT_THAT(Dirty(), ElementsAre(f));
+    ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+    Idle(kDays);
+    EXPECT_THAT(TakeSet(), IsEmpty());
+    EXPECT_THAT(TakeSynced(), IsEmpty());
+  }
+  StatvfsReadOnly() = true;
+  MadeDir("d");
+  EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
+  Idle(kDays);
+  StatvfsReadOnly() = false;
+  EXPECT_THAT(TakeSet(), IsEmpty());
+  EXPECT_THAT(TakeSynced(), SizeIs(1));
+  MadeDir("e");
+  Idle(kDays);
+  EXPECT_THAT(Dirty(), IsEmpty()) << "all that was left";
+}
+
+// A file held open for writing sets none, however long: no point may clear it.
+// Its close does.
+TEST_F(SyncTimerTest, AFileHeldOpenForWritingSetsNone) {
+  MakeOldFile();
+  StartWithTimer();
+  InodeId f = Look("f");
+  auto [open, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  constexpr int kTimes = 3;
+  for (int i = 0; i < kTimes; ++i) {
+    ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+    Idle(kDays);
+  }
+  EXPECT_THAT(TakeSet(), IsEmpty());
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  AppendToFile(Path("f"), "stored");
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
+  Idle(kAfterAChange);
+  EXPECT_THAT(TakeSynced(), ElementsAre(f));
+}
+
+// An access time is written by the kernel like any other change, but on a
+// lazytime mount, which keeps it in memory for half a day.
+TEST_F(SyncTimerTest, AnAccessTimeWaitsAsTheKernelDoes) {
+  MakeOldFile();
+  StartWithTimer();
+  InodeId f = Look("f");
+  ASSERT_THAT(MarkAtimeDirty(ctx_, f), IsOk());
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
+  Idle(kDays);
+  EXPECT_THAT(TakeSynced(), ElementsAre(f));
+
+  ctx_.source_mount_id = 0;  // No mount has it: lazytime is assumed.
+  ASSERT_TRUE(LookForHeldTimes(ctx_));
+  ASSERT_THAT(MarkAtimeDirty(ctx_, f), IsOk());
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(TakeSet(), ElementsAre(WritebackSettings::kKernelAtimeExpiry +
+                                     WritebackSettings::kKernelPeriod +
+                                     WritebackSettings::kAfterTheKernel));
+  // A change is sooner.
+  MadeDir("d");
+  EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
+}
+
+// Many programs open a file for writing and only read it. If the close finds
+// the size and the times of the last change as they were, there is nothing to
+// write, and the disk may sleep.
+TEST_F(SyncTimerTest, AnOpenForWritingThatStoresNothingSetsNone) {
+  MakeOldFile();
+  StartWithTimer();
+  InodeId f = Look("f");
+  OpenAndRelease(f, O_RDWR);
+  EXPECT_THAT(TakeSet(), IsEmpty());
+  Idle(kDays);
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  // Its row stays, for the next point.
+  EXPECT_THAT(Dirty(), ElementsAre(f));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  AppendToFile(Path("f"), "stored");
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
+}
+
+// What a point itself records of a failure is no change, nor is a file that is
+// opened and read meanwhile; a request that changes something is.
+TEST_F(SyncTimerTest, OnlyAChangeMadeDuringAPointSetsItAgain) {
+  MakeOldFile();
+  MakeOldFileAt(Path("g"));
+  StartWithTimer();
+  InodeId f = Look("f");
+  InodeId g = Look("g");
+  FsyncFailsFor() = InoOf(Path("f"));
+  for (bool changes : {false, true}) {
+    SCOPED_TRACE(changes);
+    ASSERT_EQ(Chmod(kRootInode, changes ? 0700 : 0755).error, 0);
+    if (!changes) ASSERT_EQ(Chmod(f, 0600).error, 0);
+    TakeSet();
+    DuringSyncOf hook(kRootInode, [&test = *this, g, changes] {
+      auto [open, fh] = test.Open(g, O_RDONLY);
+      ASSERT_EQ(open.error, 0);
+      if (changes) ASSERT_EQ(test.Chmod(g, 0600).error, 0);
+      ASSERT_EQ(test.Release(g, fh).error, 0);
+    });
+    observers_->Add(&hook);
+    Idle(kAfterAChange);
+    observers_->Remove(&hook);
+    EXPECT_THAT(TakeSet(), SizeIs(changes ? 1 : 0));
+  }
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
+}
+
+// Set, and then the kernel's periodic writeback is turned off: it comes, and
+// nothing does.
+TEST_F(SyncTimerTest, APeriodOfZeroCancelsIt) {
+  StartWithTimer();
+  MadeDir("d");
+  ctx_.writeback.period = absl::ZeroDuration();
+  Idle(kDays);
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+}
+
+// The kernel's periodic writeback off (vm.dirty_writeback_centisecs = 0): none.
+TEST_F(SyncTimerTest, WithNoPeriodicWritebackThereIsNone) {
+  ctx_.writeback.period = absl::ZeroDuration();
+  StartWithTimer();
+  MadeDir("d");
+  Idle(kDays);
+  EXPECT_THAT(TakeSet(), IsEmpty());
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+}
+
 // Row F3061: btrfs's sync point (SyncScheme::kOneCommit; formal/
 // writeback.tla), over ext4, its two ioctls faked: which calls, in which order,
 // and which rows go when. What btrfs makes durable is its own guest's.
@@ -30383,7 +30691,7 @@ class BtrfsSyncPointTest : public SyncPointTest {
                      absl::SourceLocation /*site*/) override {
       if (what == "sync_file_range" || what == "BTRFS_IOC_START_SYNC" ||
           what == "BTRFS_IOC_WAIT_SYNC" || what == "fsync" ||
-          what == "syncfs") {
+          what == "syncfs" || what == "fremovexattr") {
         names.emplace_back(what);
       }
     }
@@ -30588,6 +30896,266 @@ TEST_F(BtrfsSyncPointTest, AProgramsSyncEndsWithAStartSyncToo) {
   EXPECT_THAT(TakeCalls(), ElementsAre("syncfs", "BTRFS_IOC_START_SYNC"));
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
   EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// Row F3061: ext4's sync point (SyncScheme::kOneCommitProvedLater): one fsync
+// of the root commits all, and its 0 is proved by a later change.
+class Ext4SyncPointTest : public BtrfsSyncPointTest {
+ protected:
+  static constexpr uint32_t kOwnerOnly = 0600;
+  void StartOnExt4() {
+    StartOnBtrfs();
+    ctx_.filesystem.sync_scheme = SyncScheme::kOneCommitProvedLater;
+  }
+  // A point of every row, up to where it waits.
+  SyncPoint Committed() {
+    SyncPoint point = PointOfAll();
+    EXPECT_THAT(EndPoint(ctx_, point), IsOk());
+    EXPECT_TRUE(point.AwaitsProof());
+    EXPECT_FALSE(point.Proved(ctx_));
+    return point;
+  }
+};
+
+// The fsync of the root returns 0 over a journal that aborted while nothing of
+// dcfs's ran, so no row goes with it (known_bugs/writeback_clears_at_fsync).
+// The next change of dcfs's that needs the journal proves it, of the rows that
+// nothing has changed since the commit.
+TEST_F(Ext4SyncPointTest, OneFsyncForAllAndTheNextChangeProvesIt) {
+  MakeOldFile();
+  MakeOldFileAt(Path("g"));
+  StartOnExt4();
+  Written("f");
+  InodeId g = Look("g");
+  ASSERT_EQ(Chmod(g, kOwnerOnly).error, 0);
+  ASSERT_EQ(Send(FUSE_SYMLINK, static_cast<uint64_t>(kRootInode),
+                 NameBody("link") + NameBody("target"))
+                .error,
+            0);
+  ASSERT_EQ(Rename(kRootInode, "link", kRootInode, "renamed").error, 0);
+  std::vector<InodeId> before = Dirty();
+  TakeCalls();
+  SyncPoint point = Committed();
+  EXPECT_THAT(TakeCalls(), ElementsAre("sync_file_range", "fsync"));
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  EXPECT_EQ(Dirty(), before);
+  ASSERT_EQ(Chmod(g, kOwnerOnly).error, 0);
+  InodeId d = MadeDir("d");
+  ASSERT_TRUE(point.Proved(ctx_));
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(TakeCalls(), IsEmpty());
+  EXPECT_THAT(Dirty(), UnorderedElementsAre(kRootInode, g, d));
+}
+
+// Which changes prove it: those that must start a journal handle. A chmod need
+// not (known_bugs/writeback_chmod_proves), nor any setattr; and a rename
+// between two names of one inode never reaches the filesystem.
+TEST_F(Ext4SyncPointTest, OnlyAChangeThatNeedsTheJournalProvesIt) {
+  MakeOldFile();
+  StartOnExt4();
+  InodeId f = Look("f");
+  InodeId d = MadeDir("d");
+  ASSERT_EQ(Link(f, kRootInode, "same").error, 0);
+  struct Change {
+    std::string_view what;
+    bool proves;
+    absl::AnyInvocable<int()> make;
+  };
+  std::vector<Change> changes;
+  changes.push_back({.what = "chmod", .proves = false, .make = [&] {
+                       return Chmod(f, kOwnerOnly).error;
+                     }});
+  changes.push_back({.what = "open", .proves = false, .make = [&] {
+                       OpenAndRelease(f, O_WRONLY);
+                       return 0;
+                     }});
+  changes.push_back({.what = "rename to itself", .proves = false, .make = [&] {
+                       return Rename(kRootInode, "f", kRootInode, "same").error;
+                     }});
+  changes.push_back({.what = "failed mkdir", .proves = false, .make = [&] {
+                       EXPECT_NE(Mkdir(kRootInode, "d").first.error, 0);
+                       return 0;
+                     }});
+  changes.push_back({.what = "mkdir", .proves = true, .make = [&] {
+                       return Mkdir(d, "in").first.error;
+                     }});
+  changes.push_back({.what = "create", .proves = true, .make = [&] {
+                       Created made = Create(d, "file", O_RDWR);
+                       EXPECT_EQ(Release(made.id, made.fh).error, 0);
+                       return made.reply.error;
+                     }});
+  changes.push_back({.what = "link", .proves = true, .make = [&] {
+                       return Link(f, d, "l").error;
+                     }});
+  changes.push_back({.what = "unlink", .proves = true, .make = [&] {
+                       return Unlink(d, "l").error;
+                     }});
+  changes.push_back({.what = "rename", .proves = true, .make = [&] {
+                       return Rename(d, "in", d, "out").error;
+                     }});
+  changes.push_back({.what = "setxattr", .proves = true, .make = [&] {
+                       return Setxattr(f, "user.a", "1").error;
+                     }});
+  changes.push_back({.what = "removexattr", .proves = true, .make = [&] {
+                       return Removexattr(f, "user.a").error;
+                     }});
+  for (Change &change : changes) {
+    SCOPED_TRACE(change.what);
+    ASSERT_THAT(MarkDirty(ctx_, std::vector<InodeId>{kRootInode}), IsOk());
+    SyncPoint point = Committed();
+    EXPECT_EQ(change.make(), 0);
+    EXPECT_EQ(point.Proved(ctx_), change.proves);
+  }
+}
+
+// ... nor one that began before the commit had returned, whose handle may be
+// older than the abort (known_bugs/writeback_old_proof).
+TEST_F(Ext4SyncPointTest, AChangeBegunBeforeTheCommitReturnedProvesNothing) {
+  StartOnExt4();
+  MadeDir("d");
+  class During : public ProtocolEvents {
+   public:
+    explicit During(absl::AnyInvocable<void()> hook) : hook_(std::move(hook)) {}
+    void BackingCall(Context & /*ctx*/, std::string_view what,
+                     absl::SourceLocation /*site*/) override {
+      if (what != "fsync") return;
+      if (auto hook = std::exchange(hook_, {})) hook();
+    }
+
+   private:
+    absl::AnyInvocable<void()> hook_;
+  };
+  During during([this] { MadeDir("meanwhile"); });
+  observers_->Add(&during);
+  SyncPoint point = Committed();
+  observers_->Remove(&during);
+  EXPECT_FALSE(point.Proved(ctx_));
+}
+
+// The rows that wait drive no other commit, however old they are, till a change
+// that proves them; then they go at that request's end, with no call.
+TEST_F(Ext4SyncPointTest, RowsThatWaitDriveNoCommit) {
+  MakeOldFile();
+  StartOnExt4();
+  InodeId f = Look("f");
+  TakeCalls();
+  // Every row is old enough at once.
+  ctx_.writeback = {.period = absl::ZeroDuration(),
+                    .expiry = absl::ZeroDuration()};
+  ASSERT_EQ(Chmod(f, kOwnerOnly).error, 0);
+  EndSyncPoint();
+  EXPECT_THAT(TakeCalls(), ElementsAre("fsync"));
+  constexpr int kRequests = 3;
+  for (int i = 0; i < kRequests; ++i) {
+    ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+    EndSyncPoint();
+  }
+  EXPECT_THAT(TakeCalls(), IsEmpty());
+  EXPECT_THAT(Dirty(), ElementsAre(f));
+  InodeId d = MadeDir("d");
+  EndSyncPoint();
+  EXPECT_THAT(Dirty(), UnorderedElementsAre(kRootInode, d));
+  // The proof cost nothing; the change itself has its commit.
+  EXPECT_THAT(TakeCalls(), ElementsAre("fsync"));
+}
+
+// A written file that is not old enough is not written out, so the commit does
+// not cover it; its row drives the next point, which leaves the waiting ones.
+TEST_F(Ext4SyncPointTest, AYoungWrittenFileHasItsOwnPoint) {
+  MakeOldFile();
+  StartOnExt4();
+  MadeDir("d");
+  uint64_t old = ctx_.dirty.seq;
+  InodeId f = Written("f");
+  SyncPoint first({.mutation = old, .atime = old});
+  ASSERT_THAT(EndPoint(ctx_, first), IsOk());
+  ASSERT_OK_AND_ASSIGN(OldestDirty left, first.Left(ctx_));
+  EXPECT_GT(left.mutation, old);
+  TakeCalls();
+  SyncPoint idle({.mutation = old, .atime = old}, &first);
+  ASSERT_THAT(EndPoint(ctx_, idle), IsOk());
+  EXPECT_FALSE(idle.AwaitsProof());
+  EXPECT_THAT(TakeCalls(), IsEmpty());
+  SyncPoint second({.mutation = ctx_.dirty.seq, .atime = 0}, &first);
+  ASSERT_THAT(EndPoint(ctx_, second), IsOk());
+  EXPECT_THAT(TakeCalls(), ElementsAre("sync_file_range", "fsync"));
+  MadeDir("proof");
+  ASSERT_TRUE(second.Proved(ctx_));
+  ASSERT_THAT(EndPoint(ctx_, second), IsOk());
+  EXPECT_THAT(NeedsOf(f), IsOkAndHolds(std::nullopt));
+}
+
+// sync_file_range may tell of an older error before it writes anything, and of
+// blocks that could not be allocated: either way the size may be in no commit
+// (known_bugs/writeback_range_error_dropped_ext4).
+TEST_F(Ext4SyncPointTest, AFileWhoseDataIsNotWrittenIsMarked) {
+  MakeOldFile();
+  StartOnExt4();
+  InodeId f = Written("f");
+  WriteOutFails() = true;
+  SyncPoint point = Committed();
+  WriteOutFails() = false;
+  MadeDir("d");
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
+}
+
+// On a mount that may keep times in memory (lazytime, or dcfs cannot read
+// whether it does) no commit has a time that changed alone: every file with a
+// row has its own fsync, and one that is not due keeps its row, wherever in the
+// walk it comes (known_bugs/writeback_lazytime_no_fsync,
+// writeback_lazytime_read).
+TEST_F(Ext4SyncPointTest, WhereTimesStayInMemoryEveryFileHasItsFsync) {
+  MakeOldFile();
+  MakeOldFileAt(Path("g"));
+  StartOnExt4();
+  ctx_.source_mount_id = 0;  // No mount has it.
+  InodeId f = Look("f");
+  InodeId g = Look("g");
+  InodeId read = std::min(f, g);
+  InodeId changed = std::max(f, g);
+  ASSERT_THAT(MarkAtimeDirty(ctx_, read), IsOk());
+  ASSERT_EQ(Chmod(changed, kOwnerOnly).error, 0);
+  TakeCalls();
+  SyncPoint point({.mutation = ctx_.dirty.seq, .atime = 0});
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(TakeCalls(), ElementsAre("fsync", "fsync"));
+  MadeDir("d");
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(NeedsOf(read), Needs(DirtyNeeds::kChanged));
+  EXPECT_THAT(NeedsOf(changed), IsOkAndHolds(std::nullopt));
+}
+
+// A row that is made while the point runs drives the next.
+TEST_F(Ext4SyncPointTest, ARowMadeMeanwhileDrivesTheNextPoint) {
+  MakeOldFile();
+  StartOnExt4();
+  InodeId f = Look("f");
+  MadeDir("d");
+  SyncPoint point = Committed();
+  EXPECT_FALSE(point.SomethingChanged(ctx_));
+  ASSERT_OK_AND_ASSIGN(OldestDirty none, point.Left(ctx_));
+  EXPECT_EQ(none.mutation, 0);
+  ASSERT_THAT(MarkDirty(ctx_, std::vector<InodeId>{f}), IsOk());
+  EXPECT_TRUE(point.SomethingChanged(ctx_));
+  ASSERT_OK_AND_ASSIGN(OldestDirty made, point.Left(ctx_));
+  EXPECT_NE(made.mutation, 0);
+}
+
+// A program's own sync has the syncfs's answer, as natively, and dcfs asks the
+// filesystem for no change to prove it: one frozen would keep every request
+// waiting. So its rows wait like all others.
+TEST_F(Ext4SyncPointTest, AProgramsSyncLeavesTheRowsToALaterProof) {
+  StartOnExt4();
+  MadeDir("d");
+  std::vector<InodeId> before = Dirty();
+  TakeCalls();
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  std::vector<std::string> calls = {"syncfs"};
+  // (A stopped one whose syncfs does not say so, on 6.12.)
+  if (!ctx_.syncfs_fails_if_stopped) calls.emplace_back("fsync");
+  EXPECT_EQ(TakeCalls(), calls);
+  EXPECT_EQ(Dirty(), before);
 }
 
 }  // namespace

@@ -598,6 +598,8 @@ struct BeforeRun {
   bool idle_device = false;
   // Whether it is an eventfd that Script::pausing then names, readable first.
   bool pausing_device = false;
+  // Whether a descriptor added (AddOnReadable) leaves work, the first time.
+  bool extra_leaves_work = false;
 };
 
 // Runs a SessionLoop over `script`; returns Run()'s result.
@@ -639,6 +641,14 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
       EXPECT_THAT(polled, absl_testing::IsOk());
       loop.AddOnReadable(*polled,
                          [&script] { script.events.emplace_back("poll"); });
+    }
+    if (before.extra_leaves_work) {
+      EXPECT_THAT(polled, absl_testing::IsOk());
+      loop.AddOnReadable(*polled, [&script, &loop] {
+        if (absl::c_linear_search(script.events, "extra")) return;
+        script.events.emplace_back("extra");
+        loop.WorkIsLeft();
+      });
     }
     if (before.end_check) loop.SetEndCheck(std::move(before.end_check));
     served = loop.Run();
@@ -905,6 +915,20 @@ TEST(SessionLoopDrainTest, ARequestIsServedBetweenTwoPiecesOfWork) {
   EXPECT_THAT(script.events,
               ElementsAre("init", "write", "on_init", "write", "work", "write",
                           "work", "work", "work"));
+}
+
+// A descriptor added may leave work too (the sync timer's does): it goes on
+// with no request before it.
+TEST(SessionLoopDrainTest, AnExtraDescriptorMayLeaveWork) {
+  Script script;
+  script.requests = {InitRequest(), ""};
+  constexpr int kPieces = 2;
+  script.work = kPieces;
+  EXPECT_THAT(RunLoop(script, /*set_callback=*/true,
+                      {.pausing_device = true, .extra_leaves_work = true}),
+              absl_testing::IsOk());
+  EXPECT_THAT(script.events,
+              ElementsAre("extra", "init", "write", "on_init", "work", "work"));
 }
 
 // A request's decoded name points into the message being served (the

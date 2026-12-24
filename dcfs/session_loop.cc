@@ -61,9 +61,9 @@ absl::Status SetNonBlocking(const FileDescriptor &device) {
 
 // `fd` to poll if it is set and valid (AddOnReadable), else none: poll then
 // ignores the entry.
-// chosen: room for /dev/fuse, main.cc's three extras and the termination
+// chosen: room for /dev/fuse, main.cc's four extras and the termination
 // signals without a heap allocation.
-constexpr size_t kInlinePolled = 5;
+constexpr size_t kInlinePolled = 6;
 
 absl::optional_ref<const FileDescriptor> Pollable(const FileDescriptor *fd) {
   if (fd == nullptr || !fd->valid()) return std::nullopt;
