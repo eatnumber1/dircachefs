@@ -132,7 +132,10 @@ absl::Status CheckWorker(const Event &event, const SyncCase &spec) {
       return FailedPreconditionErrorBuilder() << "background workqueue";
     }
   }
-  if (spec.arm != SyncArm::kSyncfs &&
+  // A file's data written by its own fsync is completed by these workers
+  // (unwritten extents converted), so only a directory-only change forbids
+  // them.
+  if (spec.shape == SyncShape::kDirectories && spec.arm != SyncArm::kSyncfs &&
       (absl::StrContains(event.payload, "ext4_end_io_rsv_work") ||
        absl::StrContains(event.payload, "xfs_end_io"))) {
     return FailedPreconditionErrorBuilder()
@@ -149,7 +152,7 @@ absl::Status CheckWorker(const Event &event, const SyncCase &spec) {
 absl::Status CheckKthreadBio(const Event &event, const SyncCase &spec) {
   if (absl::StrContains(event.payload, "[btrfs-transacti]")) {
     if (spec.filesystem != SyncFilesystem::kBtrfs ||
-        spec.arm != SyncArm::kCommit) {
+        !EndsInBtrfsCommit(spec.arm)) {
       return FailedPreconditionErrorBuilder() << "background kthread";
     }
     return absl::OkStatus();
@@ -176,7 +179,8 @@ absl::Status CheckBackground(const Event &event, const SyncCase &spec) {
 
 absl::Status CheckWriteback(const Event &event, const SyncCase &spec,
                             std::string_view bdi) {
-  if (spec.arm != SyncArm::kSyncfs && event.name == "btrfs_work_sched" &&
+  if (spec.shape == SyncShape::kDirectories && spec.arm != SyncArm::kSyncfs &&
+      event.name == "btrfs_work_sched" &&
       absl::StrContains(event.payload, "finish_ordered_fn")) {
     return FailedPreconditionErrorBuilder()
            << "directory fsync ordered completion";
@@ -188,7 +192,8 @@ absl::Status CheckWriteback(const Event &event, const SyncCase &spec,
     return FailedPreconditionErrorBuilder()
            << "unexpected backing writeback_start";
   }
-  if (spec.arm != SyncArm::kSyncfs && event.wrote != 0) {
+  if (spec.shape == SyncShape::kDirectories && spec.arm != SyncArm::kSyncfs &&
+      event.wrote != 0) {
     return FailedPreconditionErrorBuilder()
            << "directory fsync client writeback";
   }
@@ -223,10 +228,26 @@ absl::Status CheckDynamicCommit(const Event &event) {
 // forces no full commit (fs/btrfs/tree-log.c:6931, btrfs_log_inode);
 // any such event in arm A is a protocol violation, from any task.
 absl::Status CheckTransaction(const Event &event, const SyncCase &spec) {
-  if (spec.arm != SyncArm::kFsync || event.name != "btrfs_transaction_commit") {
+  // After a file's fsync btrfs may fall back to a full commit
+  // (fs/btrfs/file.c:btrfs_sync_file): measured, not forbidden.
+  if (spec.shape != SyncShape::kDirectories || spec.arm != SyncArm::kFsync ||
+      event.name != "btrfs_transaction_commit") {
     return absl::OkStatus();
   }
   return FailedPreconditionErrorBuilder() << "full transaction in arm A";
+}
+
+// An event after the last START_SYNC returned: counted in `after` alone.
+void AccumulateAfter(const Event &event, SyncCounts &counts) {
+  counts.after.data_sectors += event.bio.data_sectors;
+  counts.after.meta_sectors += event.bio.meta_sectors;
+  counts.after.meta_bios += event.bio.meta_bios;
+  counts.after.preflush += event.bio.preflush;
+  counts.after.fua += event.bio.fua;
+  counts.after.read_bios += event.bio.read_bios;
+  counts.after.read_sectors += event.bio.read_sectors;
+  counts.after_full_commits += static_cast<uint64_t>(
+      event.name == kBtrfsCommitProbe && event.commit_return == 0);
 }
 
 void Accumulate(const Event &event, SyncCounts &counts) {
@@ -236,6 +257,8 @@ void Accumulate(const Event &event, SyncCounts &counts) {
   counts.bios.meta_bios += event.bio.meta_bios;
   counts.bios.preflush += event.bio.preflush;
   counts.bios.fua += event.bio.fua;
+  counts.bios.read_bios += event.bio.read_bios;
+  counts.bios.read_sectors += event.bio.read_sectors;
   counts.commits += static_cast<uint64_t>(event.name == "jbd2_start_commit");
   counts.tails += static_cast<uint64_t>(event.name == "jbd2_update_log_tail");
   counts.forces += static_cast<uint64_t>(event.name == "xfs_log_force");
@@ -271,13 +294,18 @@ class Window {
     RETURN_IF_ERROR(CheckDynamicCommit(event));
     RETURN_IF_ERROR(CheckWriteback(event, spec, bdi));
     RETURN_IF_ERROR(CheckTransaction(event, spec));
-    if (first_done_ && spec.filesystem != SyncFilesystem::kBtrfs &&
+    if (first_done_ && spec.shape == SyncShape::kDirectories &&
+        spec.filesystem != SyncFilesystem::kBtrfs &&
         (event.name == "block_bio_queue" || event.name == "jbd2_start_commit" ||
          event.name == "xfs_log_force")) {
       return FailedPreconditionErrorBuilder()
              << "I/O after first directory fsync";
     }
-    Accumulate(event, counts_);
+    if (last_start_) {
+      AccumulateAfter(event, counts_);
+    } else {
+      Accumulate(event, counts_);
+    }
     return absl::OkStatus();
   }
 
@@ -285,11 +313,17 @@ class Window {
     if (stage_ != Stage::kEnded) {
       return InvalidArgumentErrorBuilder() << "missing sync window";
     }
-    if (spec.arm == SyncArm::kFsync && !first_done_) {
+    if (spec.shape == SyncShape::kDirectories && spec.arm == SyncArm::kFsync &&
+        !first_done_) {
       return InvalidArgumentErrorBuilder()
              << "missing first directory boundary";
     }
-    RETURN_IF_ERROR(CheckSyncCounts(spec, counts_));
+    // The file shapes and the written-back state are judged by the caller
+    // after it has reported the counts (CheckSyncCounts).
+    if (spec.shape == SyncShape::kDirectories &&
+        spec.state == SyncState::kRightAfter) {
+      RETURN_IF_ERROR(CheckSyncCounts(spec, counts_));
+    }
     return counts_;
   }
 
@@ -305,6 +339,10 @@ class Window {
       first_done_ = true;
       return absl::OkStatus();
     }
+    if (marker == "sync_last_start" && stage_ == Stage::kSync && !last_start_) {
+      last_start_ = true;
+      return absl::OkStatus();
+    }
     if (marker == "sync_end" && stage_ == Stage::kSync) {
       stage_ = Stage::kEnded;
       return absl::OkStatus();
@@ -314,6 +352,7 @@ class Window {
 
   Stage stage_ = Stage::kSetup;
   bool first_done_ = false;
+  bool last_start_ = false;
   SyncCounts counts_;
 };
 
@@ -447,6 +486,72 @@ absl::StatusOr<std::string> BdiName(SyncFilesystem filesystem,
          << "no btrfs BDI under " << btrfs_sysfs;
 }
 
+absl::StatusOr<TraceLine> ParseTraceLine(std::string_view line) {
+  std::string_view separator = ": ";
+  size_t header_end = line.find(separator);
+  if (header_end == std::string_view::npos) {
+    return InvalidArgumentErrorBuilder() << "trace header: " << line;
+  }
+  std::string_view rest = line.substr(header_end + separator.size());
+  size_t name_end = rest.find(separator);
+  if (name_end == std::string_view::npos) {
+    return TraceLine{.name = rest, .payload = ""};
+  }
+  return TraceLine{.name = rest.substr(0, name_end),
+                   .payload = rest.substr(name_end + separator.size())};
+}
+
+absl::StatusOr<uint64_t> TraceNumber(std::string_view payload,
+                                     std::string_view key) {
+  std::vector<std::string_view> words =
+      absl::StrSplit(payload, absl::ByAsciiWhitespace(), absl::SkipEmpty());
+  for (size_t i = 0; i + 1 < words.size(); ++i) {
+    uint64_t result = 0;
+    if (words[i] == key && absl::SimpleAtoi(words[i + 1], &result)) {
+      return result;
+    }
+  }
+  return InvalidArgumentErrorBuilder()
+         << "no number after '" << key << "' in: " << payload;
+}
+
+void QueuedWork::Consume(const TraceLine &event) {
+  // "work struct=PTR function=F workqueue=NAME req_cpu=.." and
+  // "work struct PTR: function F".
+  if (event.name == "workqueue_queue_work") {
+    constexpr std::string_view kKey = "work struct=";
+    size_t at = event.payload.find(kKey);
+    if (at == std::string_view::npos ||
+        !absl::StrContains(event.payload, "workqueue=btrfs-")) {
+      return;
+    }
+    std::string_view rest = event.payload.substr(at + kKey.size());
+    pending_.emplace(rest.substr(0, rest.find(' ')));
+  } else if (event.name == "workqueue_execute_end") {
+    constexpr std::string_view kKey = "work struct ";
+    size_t at = event.payload.find(kKey);
+    if (at == std::string_view::npos) return;
+    std::string_view rest = event.payload.substr(at + kKey.size());
+    pending_.erase(std::string(rest.substr(0, rest.find(':'))));
+  }
+}
+
+absl::Status CheckDropFell(uint64_t before, uint64_t after, uint64_t files) {
+  if (after > before || before - after < files) {
+    return FailedPreconditionErrorBuilder()
+           << "the drop freed " << (after > before ? 0 : before - after)
+           << " inodes (" << before << " before, " << after << " after) for "
+           << files << " files";
+  }
+  return absl::OkStatus();
+}
+
+std::string IdenticalWord(size_t runs, size_t expected, bool same) {
+  if (runs == 0) return "no-run";
+  if (runs < expected) return absl::StrCat(runs, " of ", expected, " runs");
+  return same ? "yes" : "no";
+}
+
 absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload) {
   // include/trace/events/block.h:450, block_bio_queue (Linux v7.3-rc7).
   constexpr size_t kFields = 6;
@@ -466,7 +571,13 @@ absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload) {
   }
   SyncBio result;
   size_t write = words[1].find('W');
-  if (write == std::string_view::npos) return result;
+  if (write == std::string_view::npos) {
+    if (absl::StrContains(words[1], 'R')) {
+      result.read_bios = 1;
+      result.read_sectors = sectors;
+    }
+    return result;
+  }
   result.preflush =
       static_cast<uint64_t>(absl::StrContains(words[1].substr(0, write), 'F'));
   result.fua =
@@ -480,13 +591,66 @@ absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload) {
   return result;
 }
 
+// What the kernel's source makes certain of a file shape or of the written-back
+// state, and nothing else: the rest of the counts is printed, not judged.
+// - Written back: the change's data is on the disk and the state was proved
+//   clean before the window, so no data page is written in it.
+// - A chmod dirties no page: nothing to write whatever the state.
+// - New files of one page right after: every page is written once, by the
+//   file's fsync (arm A) or by syncfs's writeback (arm B), eight sectors each
+//   (one 4 KiB page; no filesystem here keeps a 4 KiB file inline).
+namespace {
+absl::Status CheckShapeCounts(const SyncCase &spec, const SyncCounts &counts) {
+  // The commit alone writes the delayed data only under flushoncommit
+  // (fs/btrfs/transaction.c:btrfs_commit_transaction), which no cell mounts
+  // with: how much it writes is printed, not judged.
+  if (spec.arm == SyncArm::kCommit && spec.shape == SyncShape::kNewFiles) {
+    return absl::OkStatus();
+  }
+  uint64_t pages = 0;
+  if (spec.shape == SyncShape::kNewFiles &&
+      spec.state == SyncState::kRightAfter) {
+    pages = static_cast<uint64_t>(spec.files);
+  }
+  // A written-back ext4 cell runs under commit=1 and its arms make no commit
+  // of their own: one jbd2 commit in the window is the timer's, not theirs.
+  // (A btrfs timer commit shows as the btrfs-transacti thread's bios, which
+  // CheckKthreadBio refuses in an arm that has no commit pair, and as a
+  // full commit in one that has.)
+  if (spec.state == SyncState::kWrittenBack &&
+      spec.filesystem == SyncFilesystem::kExt4 &&
+      (counts.commits != 0 || counts.tails != 0)) {
+    return FailedPreconditionErrorBuilder()
+           << "a jbd2 commit in a written-back window: " << counts.commits
+           << " commits, " << counts.tails << " tails";
+  }
+  if (counts.bios.data_sectors != kSectorsPerPage * pages) {
+    return FailedPreconditionErrorBuilder()
+           << "data sectors " << counts.bios.data_sectors << ", expected "
+           << kSectorsPerPage * pages;
+  }
+  // Only syncfs's writeback is a flusher pass of its own; a file's fsync
+  // writes through its own call, not through writeback_single_inode.
+  uint64_t wrote = (pages != 0 && spec.arm == SyncArm::kSyncfs) ? pages : 0;
+  if (counts.pages != wrote) {
+    return FailedPreconditionErrorBuilder()
+           << "written-back pages " << counts.pages << ", expected " << wrote;
+  }
+  return absl::OkStatus();
+}
+}  // namespace
+
 absl::Status CheckSyncCounts(const SyncCase &spec, const SyncCounts &counts) {
   // The commit arm issues the btrfs BTRFS_IOC_* pair
   // (sync_point_cost_test.cc:ArmsFor selects it for btrfs only): a kCommit
   // spec on another filesystem is a caller bug, not a count to judge.
-  if (spec.arm == SyncArm::kCommit &&
+  if (EndsInBtrfsCommit(spec.arm) &&
       spec.filesystem != SyncFilesystem::kBtrfs) {
     return FailedPreconditionErrorBuilder() << "commit arm is btrfs-only";
+  }
+  if (spec.shape != SyncShape::kDirectories ||
+      spec.state != SyncState::kRightAfter) {
+    return CheckShapeCounts(spec, counts);
   }
   uint64_t pages = spec.arm == SyncArm::kSyncfs ? spec.client_pages : 0;
   if (counts.pages != pages ||

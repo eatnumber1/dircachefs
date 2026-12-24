@@ -475,6 +475,7 @@ cc_library(
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
+        "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -612,6 +613,9 @@ qemu_cc_test(
 qemu_cc_test(
     name = "sync_point_cost_test",
     size = "large",
+    # One test case per shape and filesystem, spread over the guests: each
+    # case formats a fresh disk three times per cell.
+    shard_count = 22,
     tags = ["manual"],
     srcs = ["guest/sync_point_cost_test.cc"],
     data = [":fstools_cpio"],
@@ -633,7 +637,12 @@ qemu_cc_test(
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",

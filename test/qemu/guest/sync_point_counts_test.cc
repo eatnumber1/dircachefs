@@ -2,6 +2,7 @@
 #include "test/qemu/guest/sync_point_counts.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -30,6 +31,8 @@ constexpr int kDirectories = 100;
 constexpr int kLargeDirectories = 10000;
 constexpr int kDataSectors = 8192;
 constexpr int kPageSectors = 8;
+// One page per new file, as many files as kDirectories.
+constexpr uint64_t kFilePages = kDirectories;
 constexpr int kMaxExt4Preflush = 3;
 constexpr int kOutsideExt4Bound = 4;
 constexpr int kChangedMetadata = 200;  // Arbitrary unequal reported value.
@@ -53,7 +56,11 @@ TEST(SyncBioTest, SeparatesDataMetadataAndBothBarrierFlags) {
               IsOkAndHolds(SyncBio{.data_sectors = kDataSectors}));
   EXPECT_THAT(ParseSyncBio("254,16 FWS 0 + 0 [run]"),
               IsOkAndHolds(SyncBio{.preflush = 1}));
-  EXPECT_THAT(ParseSyncBio("254,16 R 0 + 8 [run]"), IsOkAndHolds(SyncBio{}));
+  // A read is counted as a read, and carries no write or barrier.
+  EXPECT_THAT(ParseSyncBio("254,16 R 0 + 8 [run]"),
+              IsOkAndHolds(SyncBio{.read_bios = 1, .read_sectors = 8}));
+  EXPECT_THAT(ParseSyncBio("254,16 RM 0 + 16 [run]"),
+              IsOkAndHolds(SyncBio{.read_bios = 1, .read_sectors = 16}));
 }
 
 TEST(SyncBioTest, RejectsTruncatedAndInvalidPayloads) {
@@ -727,6 +734,326 @@ TEST(BdiNameTest, BtrfsReadsTheBdiSymlinkAndFailsClosedWithoutOne) {
               IsOk());
   EXPECT_THAT(BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),
               IsOkAndHolds("btrfs-3"));
+}
+
+SyncCase FileCase(SyncShape shape, SyncState state, size_t files,
+                  SyncArm arm = SyncArm::kFsync,
+                  SyncFilesystem filesystem = SyncFilesystem::kExt4) {
+  return {.filesystem = filesystem,
+          .directories = 0,
+          .client_pages = 0,
+          .arm = arm,
+          .unlink_rename = false,
+          .shape = shape,
+          .state = state,
+          .files = files};
+}
+
+TEST(TraceLineTest, SplitsTheNameFromThePayloadAndReadsNumbers) {
+  auto line = ParseTraceLine(
+      "kjournald2-80 [000] ..... 12: jbd2_end_commit: dev 254,16 "
+      "transaction 7 sync 0 head 5");
+  ASSERT_THAT(line, IsOk());
+  EXPECT_EQ(line->name, "jbd2_end_commit");
+  EXPECT_THAT(TraceNumber(line->payload, "transaction"), IsOkAndHolds(7));
+  EXPECT_THAT(TraceNumber(line->payload, "head"), IsOkAndHolds(5));
+  EXPECT_THAT(TraceNumber(line->payload, "tid"),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("tid")));
+  EXPECT_THAT(ParseTraceLine("no header"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(SyncTraceTest, FileShapesAllowIoAfterTheFirstFsyncAndItsWorkers) {
+  auto spec = FileCase(SyncShape::kNewFiles, SyncState::kRightAfter, 2);
+  auto result = ParseSyncTrace(
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "run-100 [000] .... 2: block_bio_queue: 254,16 WS 0 + 8 [run]\n"
+      "worker-20 [000] .... 3: workqueue_execute_start: work struct 0: "
+      "function ext4_end_io_rsv_work\n"
+      "run-100 [000] .... 4: block_bio_queue: 254,16 FWFSM 8 + 8 [run]\n"
+      "run-100 [000] .... 5: block_bio_queue: 254,16 R 64 + 8 [run]\n"
+      "run-100 [000] .... 6: block_bio_queue: 254,16 RM 72 + 16 [run]\n"
+      "run-100 [000] .... 7: tracing_mark_write: sync_end\n",
+      spec, "254:16");
+  ASSERT_THAT(result, IsOk());
+  EXPECT_EQ(result->bios.data_sectors, 8);
+  EXPECT_EQ(result->bios.meta_sectors, 8);
+  EXPECT_EQ(result->bios.read_bios, 2);
+  EXPECT_EQ(result->bios.read_sectors, 24);
+}
+
+TEST(SyncTraceTest, TheDirectoryShapeStillForbidsTheEndIoWorker) {
+  auto spec = Case(SyncFilesystem::kExt4);
+  EXPECT_THAT(
+      ParseSyncTrace(
+          "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+          "worker-20 [000] .... 2: workqueue_execute_start: work struct 0: "
+          "function ext4_end_io_rsv_work\n"
+          "run-100 [000] .... 3: tracing_mark_write: sync_end\n",
+          spec, "254:16"),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("line 2")));
+}
+
+TEST(SyncCountsTest, NewFilesWriteTheirPagesRightAfterAndNothingAfterward) {
+  auto spec =
+      FileCase(SyncShape::kNewFiles, SyncState::kRightAfter, kDirectories);
+  SyncCounts counts{.bios = {.data_sectors = kFilePages * kPageSectors}};
+  EXPECT_THAT(CheckSyncCounts(spec, counts), IsOk());
+  counts.bios.data_sectors += 1;
+  EXPECT_THAT(
+      CheckSyncCounts(spec, counts),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("data")));
+  // Written back: the window writes no page.
+  spec.state = SyncState::kWrittenBack;
+  EXPECT_THAT(
+      CheckSyncCounts(spec, counts),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("data")));
+  counts.bios.data_sectors = 0;
+  EXPECT_THAT(CheckSyncCounts(spec, counts), IsOk());
+  counts.pages = 1;
+  EXPECT_THAT(
+      CheckSyncCounts(spec, counts),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("pages")));
+}
+
+TEST(SyncCountsTest, SyncfsWritesBackNewFilesThroughWritebackPages) {
+  auto spec = FileCase(SyncShape::kNewFiles, SyncState::kRightAfter,
+                       kDirectories, SyncArm::kSyncfs);
+  SyncCounts counts{.bios = {.data_sectors = kFilePages * kPageSectors},
+                    .pages = kFilePages};
+  EXPECT_THAT(CheckSyncCounts(spec, counts), IsOk());
+  counts.pages = 0;
+  EXPECT_THAT(
+      CheckSyncCounts(spec, counts),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("pages")));
+}
+
+TEST(SyncCountsTest, AChmodDirtiesNoPageInEitherState) {
+  for (SyncState state : {SyncState::kRightAfter, SyncState::kWrittenBack}) {
+    auto spec = FileCase(SyncShape::kChmodFiles, state, kDirectories);
+    EXPECT_THAT(CheckSyncCounts(spec, {}), IsOk());
+    EXPECT_THAT(
+        CheckSyncCounts(spec, {.bios = {.data_sectors = kPageSectors}}),
+        StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("data")));
+  }
+}
+
+TEST(SyncCountsTest, DirectoriesWrittenBackOwnNoClientPage) {
+  auto spec = Case(SyncFilesystem::kExt4, kDirectories, SyncArm::kSyncfs);
+  spec.state = SyncState::kWrittenBack;
+  EXPECT_THAT(CheckSyncCounts(spec, {}), IsOk());
+  EXPECT_THAT(
+      CheckSyncCounts(
+          spec, {.bios = {.data_sectors = kDataSectors}, .pages = kPages}),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("data")));
+}
+
+TEST(SyncTraceTest, TheCommitThreadsBiosBelongToEveryBtrfsCommitArm) {
+  for (SyncArm arm : {SyncArm::kCommit, SyncArm::kRangeCommitFsyncCommit,
+                      SyncArm::kFsyncThenCommit}) {
+    auto spec = FileCase(SyncShape::kNewFiles, SyncState::kRightAfter, 1, arm,
+                         SyncFilesystem::kBtrfs);
+    EXPECT_THAT(
+        ParseSyncTrace("run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+                       "t-20 [000] .... 2: block_bio_queue: 254,16 WSM 0 + 8 "
+                       "[btrfs-transacti]\n"
+                       "run-100 [000] .... 3: tracing_mark_write: sync_end\n",
+                       spec, "btrfs"),
+        IsOk())
+        << static_cast<int>(arm);
+  }
+  // And no other arm may see it.
+  for (SyncArm arm :
+       {SyncArm::kFsync, SyncArm::kSyncfs, SyncArm::kRangeThenRoot}) {
+    auto spec = FileCase(SyncShape::kNewFiles, SyncState::kRightAfter, 1, arm,
+                         SyncFilesystem::kBtrfs);
+    EXPECT_THAT(
+        ParseSyncTrace("run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+                       "t-20 [000] .... 2: block_bio_queue: 254,16 WSM 0 + 8 "
+                       "[btrfs-transacti]\n"
+                       "run-100 [000] .... 3: tracing_mark_write: sync_end\n",
+                       spec, "btrfs"),
+        StatusIs(absl::StatusCode::kFailedPrecondition,
+                 HasSubstr("background kthread")))
+        << static_cast<int>(arm);
+  }
+}
+
+TEST(SyncCountsTest, TheCommitPairArmsAreBtrfsOnly) {
+  for (SyncArm arm : {SyncArm::kCommit, SyncArm::kRangeCommitFsyncCommit,
+                      SyncArm::kFsyncThenCommit}) {
+    EXPECT_THAT(
+        CheckSyncCounts(
+            FileCase(SyncShape::kNewFiles, SyncState::kRightAfter, 1, arm), {}),
+        StatusIs(absl::StatusCode::kFailedPrecondition,
+                 HasSubstr("btrfs-only")))
+        << static_cast<int>(arm);
+  }
+}
+
+TEST(SyncTraceTest, WhatFollowsTheLastStartIsCountedApart) {
+  auto spec = FileCase(SyncShape::kNewFiles, SyncState::kRightAfter, 1,
+                       SyncArm::kFsyncThenCommit, SyncFilesystem::kBtrfs);
+  auto result = ParseSyncTrace(
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "t-20 [000] .... 2: block_bio_queue: 254,16 WS 0 + 8 [run]\n"
+      "run-100 [000] .... 3: tracing_mark_write: sync_last_start\n"
+      "t-20 [000] .... 4: block_bio_queue: 254,16 FWFSM 8 + 16 "
+      "[btrfs-transacti]\n"
+      "t-20 [000] .... 5: block_bio_queue: 254,16 R 64 + 8 [run]\n"
+      "run-100 [000] .... 6: tracing_mark_write: sync_end\n",
+      spec, "btrfs");
+  ASSERT_THAT(result, IsOk());
+  EXPECT_EQ(result->bios.data_sectors, 8);
+  EXPECT_EQ(result->bios.meta_sectors, 0);
+  EXPECT_EQ(result->bios.preflush, 0);
+  EXPECT_EQ(result->after.meta_sectors, 16);
+  EXPECT_EQ(result->after.preflush, 1);
+  EXPECT_EQ(result->after.fua, 1);
+  EXPECT_EQ(result->after.read_bios, 1);
+  // A second marker, or one outside the window, is refused.
+  EXPECT_THAT(ParseSyncTrace(
+                  "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+                  "run-100 [000] .... 2: tracing_mark_write: sync_last_start\n"
+                  "run-100 [000] .... 3: tracing_mark_write: sync_last_start\n"
+                  "run-100 [000] .... 4: tracing_mark_write: sync_end\n",
+                  spec, "btrfs"),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("invalid window marker")));
+}
+
+TEST(SyncCountsTest, TheCommitAloneIsNotJudgedOnTheDataOfNewFiles) {
+  auto spec = FileCase(SyncShape::kNewFiles, SyncState::kRightAfter,
+                       kDirectories, SyncArm::kCommit, SyncFilesystem::kBtrfs);
+  EXPECT_THAT(CheckSyncCounts(spec, {}), IsOk());
+  spec.arm = SyncArm::kFsyncThenCommit;
+  EXPECT_THAT(
+      CheckSyncCounts(spec, {}),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("data")));
+}
+
+TEST(SyncTraceTest, AFileShapeAllowsOrderedCompletionAndWritebackWork) {
+  // What a directory shape refuses (btrfs's ordered completion, a flusher
+  // page count) a file's own fsync does: the page is written through the
+  // filesystem's writeback and completed by its worker.
+  auto spec = FileCase(SyncShape::kNewFiles, SyncState::kRightAfter, 1,
+                       SyncArm::kFsync, SyncFilesystem::kBtrfs);
+  std::string trace =
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "w-20 [000] .... 2: btrfs_work_sched: work=0 finish_ordered_fn\n"
+      "w-20 [000] .... 3: writeback_single_inode: bdi btrfs-1: ino=300 "
+      "wrote=3\n"
+      "run-100 [000] .... 4: tracing_mark_write: sync_end\n";
+  auto result = ParseSyncTrace(trace, spec, "btrfs-1");
+  ASSERT_THAT(result, IsOk());
+  EXPECT_EQ(result->pages, 3);
+  spec.shape = SyncShape::kDirectories;
+  spec.directories = 1;
+  EXPECT_THAT(
+      ParseSyncTrace(trace, spec, "btrfs-1"),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("line 2")));
+}
+
+TEST(SyncTraceTest, AFileShapesFsyncMayFallBackToAFullCommit) {
+  std::string trace =
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "run-100 [000] .... 2: btrfs_transaction_commit: gen=7\n"
+      "run-100 [000] .... 3: tracing_mark_write: sync_end\n";
+  auto spec = FileCase(SyncShape::kNewFiles, SyncState::kRightAfter, 1,
+                       SyncArm::kFsync, SyncFilesystem::kBtrfs);
+  auto result = ParseSyncTrace(trace, spec, "btrfs-1");
+  ASSERT_THAT(result, IsOk());
+  EXPECT_EQ(result->transaction_events, 1);
+  // A directory's fsync of arm A may not (CheckTransaction).
+  spec.shape = SyncShape::kDirectories;
+  spec.directories = 1;
+  EXPECT_THAT(
+      ParseSyncTrace(trace, spec, "btrfs-1"),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("line 2")));
+}
+
+TEST(SyncTraceTest, TheCountRulesOfADirectoryAreForRightAfterOnly) {
+  // No commit at all: refused right after the change, fine after writeback
+  // (an fsync of a clean directory commits nothing).
+  std::string trace =
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "run-100 [000] .... 2: tracing_mark_write: first_done\n"
+      "run-100 [000] .... 3: tracing_mark_write: sync_end\n";
+  auto spec = Case(SyncFilesystem::kExt4);
+  EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16"),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("ext4 commit")));
+  spec.state = SyncState::kWrittenBack;
+  EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16"), IsOk());
+}
+
+TEST(QueuedWorkTest, BtrfsWorkIsPendingFromItsQueueingToItsEnd) {
+  QueuedWork work;
+  auto event = [&](std::string_view line) {
+    auto parsed = ParseTraceLine(line);
+    ASSERT_THAT(parsed, IsOk());
+    work.Consume(*parsed);
+  };
+  EXPECT_TRUE(work.Empty());
+  event(
+      "k-1 [000] d.h.. 1: workqueue_queue_work: work struct=00000000aa "
+      "function=simple_end_io_work workqueue=btrfs-endio req_cpu=2 cpu=-1");
+  // Another subsystem's work is not btrfs's.
+  event(
+      "k-1 [000] d.h.. 2: workqueue_queue_work: work struct=00000000bb "
+      "function=wb_workfn workqueue=writeback req_cpu=2 cpu=-1");
+  EXPECT_FALSE(work.Empty());
+  // Starting it is not ending it: the ordered completion it queues in turn
+  // is pending too.
+  event(
+      "k-1 [000] ..... 3: workqueue_execute_start: work struct 00000000aa: "
+      "function simple_end_io_work");
+  event(
+      "k-1 [000] d.... 4: workqueue_queue_work: work struct=00000000cc "
+      "function=btrfs_work_helper workqueue=btrfs-endio-write req_cpu=2 "
+      "cpu=-1");
+  event(
+      "k-1 [000] ..... 5: workqueue_execute_end: work struct 00000000aa: "
+      "function simple_end_io_work");
+  EXPECT_FALSE(work.Empty());
+  event(
+      "k-1 [000] ..... 6: workqueue_execute_end: work struct 00000000cc: "
+      "function btrfs_work_helper");
+  EXPECT_TRUE(work.Empty());
+}
+
+TEST(DropTest, ADropFreesAtLeastAnInodePerFile) {
+  EXPECT_THAT(CheckDropFell(1000, 900, 100), IsOk());
+  EXPECT_THAT(CheckDropFell(1000, 100, 100), IsOk());
+  // One freed inode does not prove that every file's was dropped.
+  EXPECT_THAT(CheckDropFell(1000, 999, 100),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("freed 1 inodes")));
+  EXPECT_THAT(CheckDropFell(1000, 1001, 1),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("freed 0 inodes")));
+}
+
+TEST(IdenticalWordTest, YesAndNoNeedAllTheRuns) {
+  EXPECT_EQ(IdenticalWord(3, 3, true), "yes");
+  EXPECT_EQ(IdenticalWord(3, 3, false), "no");
+  EXPECT_EQ(IdenticalWord(1, 3, true), "1 of 3 runs");
+  EXPECT_EQ(IdenticalWord(2, 3, false), "2 of 3 runs");
+  EXPECT_EQ(IdenticalWord(0, 3, true), "no-run");
+}
+
+TEST(SyncCountsTest, ATimerCommitInAWrittenBackExt4WindowIsRefused) {
+  auto spec = FileCase(SyncShape::kNewFiles, SyncState::kWrittenBack,
+                       kDirectories, SyncArm::kRangeThenRoot);
+  EXPECT_THAT(CheckSyncCounts(spec, {}), IsOk());
+  EXPECT_THAT(CheckSyncCounts(spec, {.commits = 1}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("jbd2 commit")));
+  // Right after the change a commit is the arm's own.
+  spec.state = SyncState::kRightAfter;
+  EXPECT_THAT(
+      CheckSyncCounts(spec, {.bios = {.data_sectors = 800}, .commits = 1}),
+      IsOk());
 }
 
 }  // namespace
