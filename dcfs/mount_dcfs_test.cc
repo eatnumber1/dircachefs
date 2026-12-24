@@ -838,6 +838,22 @@ TEST(ParseUmountArgsTest, LazyAndNamespaceChangeWhatTheHelperDoes) {
 // -v, which util-linux passes to a umount.<type> helper under `umount -v`
 // (libmount's exec_helper), makes the helper say what it does; it also goes
 // on to the inner umount.
+TEST(ParseUmountArgsTest, TheLongOptionsThatTakeAWordTakeIt) {
+  EXPECT_THAT(ParseUmountArgs(Strings{"--types", "fuse.dcfs", "/data"}),
+              IsOkAndHolds(AllOf(Field(&UmountArgs::target, "/data"),
+                                 Field(&UmountArgs::forwarded,
+                                       ElementsAre("--types", "fuse.dcfs")))));
+  EXPECT_THAT(ParseUmountArgs(Strings{"--test-opts", "ro", "/data"}),
+              IsOkAndHolds(AllOf(Field(&UmountArgs::target, "/data"),
+                                 Field(&UmountArgs::forwarded,
+                                       ElementsAre("--test-opts", "ro")))));
+  // With no word left there is nothing to take.
+  EXPECT_THAT(ParseUmountArgs(Strings{"/data", "--namespace"}),
+              IsOkAndHolds(AllOf(Field(&UmountArgs::other_namespace, true),
+                                 Field(&UmountArgs::forwarded,
+                                       ElementsAre("--namespace")))));
+}
+
 TEST(ParseUmountArgsTest, VerboseIsTheHelpersAndTheInnerUmounts) {
   EXPECT_THAT(ParseUmountArgs(Strings{"/data"}),
               IsOkAndHolds(Field(&UmountArgs::verbose, false)));

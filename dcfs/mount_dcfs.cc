@@ -140,61 +140,103 @@ bool IsUmountHelperName(std::string_view name) {
   return name == kUmountFuseDcfsHelperName || name == kUmountFuseHelperName;
 }
 
+namespace {
+
+// Whether a word of the command line is an operand (a path, a device, a
+// lone `-`), not an option.
+bool IsOperand(const std::string &word) {
+  return word.size() < 2 || word[0] != '-';
+}
+
+// The word after the one at args[i], taken as the argument of option -flag:
+// i moves on to it; none is an error saying so.
+absl::StatusOr<std::string> NextWord(char flag,
+                                     std::span<const std::string> args,
+                                     size_t &i) {
+  if (i + 1 >= args.size()) {
+    return InvalidArgumentErrorBuilder()
+           << "Option -" << flag << " needs an argument";
+  }
+  return args[++i];
+}
+
+// Whether the long option `name` of umount(8) takes an argument.
+bool UmountLongTakesArgument(std::string_view name) {
+  return name == "--namespace" || name == "--types" || name == "--test-opts";
+}
+
+// A long option: forwarded, with its argument if it takes one (attached by
+// `=` or as the next word).
+void ReadUmountLongOption(UmountArgs &parsed, std::span<const std::string> args,
+                          size_t &i) {
+  const std::string &arg = args[i];
+  std::string_view name = std::string_view(arg).substr(0, arg.find('='));
+  if (name == "--lazy") parsed.lazy = true;
+  if (name == "--verbose") parsed.verbose = true;
+  if (name == "--namespace") parsed.other_namespace = true;
+  parsed.forwarded.push_back(arg);
+  if (!absl::StrContains(arg, '=') && UmountLongTakesArgument(name) &&
+      i + 1 < args.size()) {
+    parsed.forwarded.push_back(args[++i]);
+  }
+}
+
+// -V is ours; -l and -N change what the helper does; the rest are the
+// unmount's own.
+void NoteUmountShortFlag(UmountArgs &parsed, char flag) {
+  if (flag == 'V') parsed.version = true;
+  if (flag == 'l') parsed.lazy = true;
+  if (flag == 'v') parsed.verbose = true;
+  if (flag == 'N') parsed.other_namespace = true;
+}
+
+// Whether the short option -flag of umount(8) takes an argument.
+bool UmountShortTakesArgument(char flag) {
+  return flag == 't' || flag == 'N' || flag == 'O';
+}
+
+// A bundle of short options (-lf), ended by one that takes an argument,
+// given attached (-tfuse.dcfs) or as the next word.
+absl::Status ReadUmountShortOptions(UmountArgs &parsed,
+                                    std::span<const std::string> args,
+                                    size_t &i) {
+  const std::string &arg = args[i];
+  parsed.forwarded.push_back(arg);
+  for (size_t j = 1; j < arg.size(); ++j) {
+    char flag = arg[j];
+    NoteUmountShortFlag(parsed, flag);
+    if (!UmountShortTakesArgument(flag)) continue;
+    if (j + 1 < arg.size()) return absl::OkStatus();
+    absl::StatusOr<std::string> value = NextWord(flag, args, i);
+    if (!value.ok()) return MarkUsageError(value.status());
+    parsed.forwarded.push_back(*std::move(value));
+    return absl::OkStatus();
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
 absl::StatusOr<UmountArgs> ParseUmountArgs(std::span<const std::string> args) {
   UmountArgs parsed;
-  std::vector<std::string> positionals;
+  std::vector<std::string> operands;
   for (size_t i = 0; i < args.size(); ++i) {
-    const std::string &arg = args[i];
-    if (arg.size() < 2 || arg[0] != '-') {
-      positionals.push_back(arg);
-      continue;
-    }
-    if (arg[1] == '-') {
-      // A long option: forwarded, with its argument if it takes one (attached
-      // by `=` or as the next word).
-      std::string_view name = std::string_view(arg).substr(0, arg.find('='));
-      if (name == "--lazy") parsed.lazy = true;
-      if (name == "--verbose") parsed.verbose = true;
-      if (name == "--namespace") parsed.other_namespace = true;
-      parsed.forwarded.push_back(arg);
-      if (!absl::StrContains(arg, '=') &&
-          (name == "--namespace" || name == "--types" ||
-           name == "--test-opts") &&
-          i + 1 < args.size()) {
-        parsed.forwarded.push_back(args[++i]);
-      }
-      continue;
-    }
-    // A bundle of short options (-lf), ended by one that takes an argument,
-    // given attached (-tfuse.dcfs) or as the next word. -V is ours; -l and -N
-    // change what the helper does; the rest are the unmount's own.
-    parsed.forwarded.push_back(arg);
-    for (size_t j = 1; j < arg.size(); ++j) {
-      const char flag = arg[j];
-      if (flag == 'V') parsed.version = true;
-      if (flag == 'l') parsed.lazy = true;
-      if (flag == 'v') parsed.verbose = true;
-      if (flag == 'N') parsed.other_namespace = true;
-      if (flag == 't' || flag == 'N' || flag == 'O') {
-        if (j + 1 == arg.size()) {
-          if (i + 1 == args.size()) {
-            return MarkUsageError(InvalidArgumentErrorBuilder()
-                                  << "Option -" << flag
-                                  << " needs an argument");
-          }
-          parsed.forwarded.push_back(args[++i]);
-        }
-        break;
-      }
+    if (IsOperand(args[i])) {
+      operands.push_back(args[i]);
+    } else if (args[i][1] == '-') {
+      ReadUmountLongOption(parsed, args, i);
+    } else {
+      absl::Status read = ReadUmountShortOptions(parsed, args, i);
+      if (!read.ok()) return read;
     }
   }
   if (parsed.version) return parsed;
-  if (positionals.size() != 1) {
+  if (operands.size() != 1) {
     return MarkUsageError(InvalidArgumentErrorBuilder()
                           << "Expected one mount point, got "
-                          << positionals.size());
+                          << operands.size());
   }
-  parsed.target = positionals[0];
+  parsed.target = operands[0];
   return parsed;
 }
 
