@@ -521,6 +521,13 @@ int &PathReopenFailure() {
   return err;
 }
 
+// Set, the next open of "." (OpenRoot's, through the mount's descriptor)
+// fails with it, once.
+int &RootOpenFailure() {
+  static int err = 0;
+  return err;
+}
+
 // If nonzero, the next reopen of a descriptor that may write (ReopenFd's
 // openat of /proc/self/fd/N with O_WRONLY or O_RDWR) fails with this errno
 // (once).
@@ -1094,8 +1101,12 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
     mode = va_arg(ap, mode_t);
     va_end(ap);
   }
-  if ((flags & O_PATH) != 0 && absl::StartsWith(path, "/proc/self/fd/")) {
-    if (int err = std::exchange(dcfs::PathReopenFailure(), 0); err != 0) {
+  bool root = std::string_view(path) == ".";
+  if (root ||
+      ((flags & O_PATH) != 0 && absl::StartsWith(path, "/proc/self/fd/"))) {
+    if (int err = std::exchange(
+            root ? dcfs::RootOpenFailure() : dcfs::PathReopenFailure(), 0);
+        err != 0) {
       errno = err;
       return -1;
     }
@@ -1501,6 +1512,7 @@ class DirCacheFSTest : public ::testing::Test {
     NotATime() = FakeNotATime();
     StatxFailure() = 0;
     PathReopenFailure() = 0;
+    RootOpenFailure() = 0;
     WriteReopenFailure() = 0;
     StatxHook() = {};
     GetxattrSizedHook() = {};
@@ -4400,20 +4412,36 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameReplacedForgetsTheRow) {
   EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
 }
 
-// The parent branches, with d/f: the child's handle fails, then the
+// Every open by handle says ESTALE, as during an outage of the backing.
+struct EveryOpenIsStale {
+  void operator()() const {
+    OpenByHandleFailures() = {ESTALE};
+    OpenByHandleHook() = *this;
+  }
+};
+
+// The parent branches, with d/f and d/e/g: the child's handle fails, then the
 // parent's (the check opens it by handle too).
 class EstaleParentTest : public DirCacheFSTest {
  protected:
   void SetUpTree() {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
     WriteFile(Path("d/f"));
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
+    WriteFile(Path("d/e/g"));
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     ASSERT_OK_AND_ASSIGN(f_, Id("f", d_));
-    ASSERT_THAT(MarkAttrsUnknown(ctx_, f_), IsOk());
+    ASSERT_OK_AND_ASSIGN(e_, Id("e", d_));
+    ASSERT_OK_AND_ASSIGN(g_, Id("g", e_));
+    for (InodeId id : {f_, e_, g_}) {
+      ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+    }
   }
   InodeId d_ = 0;
   InodeId f_ = 0;
+  InodeId e_ = 0;
+  InodeId g_ = 0;
 };
 
 // The parent's handle fails too and its own name is gone: the child is gone
@@ -4429,26 +4457,192 @@ TEST_F(EstaleParentTest, ParentGoneForgetsTheChild) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
-// An object with two unknown names in one directory that is gone: the first
-// name's check forgets the directory's row, and the second finds none: the
-// child is gone too.
-TEST_F(EstaleParentTest, ParentGoneForTwoNamesForgetsTheChild) {
+// The whole path is stale and its top name is gone: every object on it is
+// gone with it.
+TEST_F(EstaleParentTest, ATopNameGoneForgetsThePathBelow) {
   SetUpTree();
+  ASSERT_THAT(
+      BackingRenameat2(DirFd::Cwd(), Path("d"), DirFd::Cwd(), Path("other"), 0),
+      IsOk());
+  OpenByHandleFailures() = {ESTALE, ESTALE, ESTALE};
+  EXPECT_EQ(Getattr(g_).first.error, -ESTALE);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  for (InodeId gone : {d_, e_, g_}) {
+    EXPECT_THAT(GetAttr(ctx_, gone).status(),
+                StatusIs(absl::StatusCode::kNotFound))
+        << gone;
+  }
+}
+
+// The parent has no cached name (its own directory was forgotten after a
+// crash): nothing can say whether it is gone, so nothing says that the child
+// is: EIO, both kept.
+TEST_F(EstaleParentTest, AParentWithNoNameKeepsTheChild) {
+  SetUpTree();
+  ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('d' AS BLOB)"),
+              IsOk());
+  OpenByHandleFailures() = {ESTALE, ESTALE};
+  EXPECT_EQ(Getattr(f_).first.error, -EIO);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  ExpectKeptUnknown(ctx_, f_, d_, "f");
+  EXPECT_THAT(GetAttr(ctx_, d_), IsOk());
+}
+
+// The same with the child's name unknown, the only unknown one there is: the
+// directory being asked about holds it, and asking has an end.
+TEST_F(EstaleParentTest, AParentWithNoNameIsAskedAboutOnce) {
+  SetUpTree();
+  ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('d' AS BLOB)"),
+              IsOk());
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL "
                        "WHERE name = CAST('f' AS BLOB)"),
               IsOk());
+  OpenByHandleHook() = EveryOpenIsStale{};
+  EXPECT_EQ(Getattr(f_).first.error, -EIO);
+  OpenByHandleHook() = {};
+  OpenByHandleFailures().clear();
+  EXPECT_THAT(GetAttr(ctx_, f_), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, d_), IsOk());
+}
+
+// The start after a crash that leaves a cache so: d dirty (a name of it
+// changed), d/e not, d/e/g dirty. The recovery drops d's names, so e has
+// none, and makes g's unknown. With e and g both stale the start's probe
+// ends, and keeps both.
+TEST_F(EstaleParentTest, ARecoveryUnderADirectoryWithNoNameEnds) {
+  SetUpTree();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  InodeId dirty[] = {d_, g_};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  OpenByHandleHook() = EveryOpenIsStale{};
+  absl::Status restarted = Restart("boot");
+  OpenByHandleHook() = {};
+  OpenByHandleFailures().clear();
+  EXPECT_THAT(restarted, IsOk());
+  EXPECT_THAT(GetAttr(ctx_, e_), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, g_), IsOk());
+}
+
+// Two directories that a cache made wrong by a change behind dcfs names in
+// each other: each is asked about once.
+TEST_F(EstaleParentTest, DirectoriesThatNameEachOtherAreAskedAboutOnce) {
+  SetUpTree();
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE dentries SET parent = ", e_,
+                                    " WHERE name = CAST('d' AS BLOB)")),
+              IsOk());
+  OpenByHandleHook() = EveryOpenIsStale{};
+  EXPECT_EQ(Getattr(e_).first.error, -EIO);
+  OpenByHandleHook() = {};
+  OpenByHandleFailures().clear();
+  EXPECT_THAT(GetAttr(ctx_, e_), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, d_), IsOk());
+}
+
+// The recovery's probe of an object with two unknown names in one directory
+// that is gone: the first name's check forgets the directory's row, and the
+// second finds none: the object is gone.
+TEST_F(EstaleParentTest, ARecoveredRowWithTwoNamesInAGoneParentGoes) {
+  SetUpTree();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_THAT(
       db_.Exec(absl::StrCat("INSERT INTO dentries (parent, name, state) VALUES "
                             "(",
                             d_, ", CAST('g' AS BLOB), 'unknown')")),
       IsOk());
+  InodeId dirty[] = {f_};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
   ASSERT_THAT(
-      BackingRenameat2(DirFd::Cwd(), Path("d"), DirFd::Cwd(), Path("e"), 0),
+      BackingRenameat2(DirFd::Cwd(), Path("d"), DirFd::Cwd(), Path("other"), 0),
       IsOk());
   OpenByHandleFailures() = {ESTALE, ESTALE};
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_THAT(GetAttr(ctx_, f_).status(),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// The recovery's probe of a file that had two links when dcfs last knew, and
+// has no cached name: the other link may be in a directory dcfs never
+// listed, so ESTALE alone does not forget it.
+TEST_F(EstaleParentTest, ARecoveredRowWithAnotherLinkStays) {
+  WriteFile(Path("l"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("l"), DirFd::Cwd(), Path("m"), 0),
+      IsOk());
+  SetUpTree();
+  ASSERT_OK_AND_ASSIGN(InodeId l, Id("l"));
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  InodeId dirty[] = {kRootInode, l};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_THAT(GetAttr(ctx_, l), IsOk());
+}
+
+// The probe of a row with more unknown names in the cache than are asked:
+// one of the others may hold the object, so the row stays.
+TEST_F(EstaleParentTest, ARecoveredRowWithTooManyUnknownNamesStays) {
+  constexpr int kOneMoreThanAsked = 17;  // backing.cc, kUnknownNamesToAsk
+  SetUpTree();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  for (int i = 0; i < kOneMoreThanAsked; ++i) {
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "INSERT INTO dentries (parent, name, state) VALUES (", d_,
+                    ", CAST('u", i, "' AS BLOB), 'unknown')")),
+                IsOk());
+  }
+  InodeId dirty[] = {f_};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_THAT(GetAttr(ctx_, f_), IsOk());
+}
+
+// The parent's handle reaches another object now: the parent is gone, and
+// the child with it.
+TEST_F(EstaleParentTest, AReplacedParentForgetsTheChild) {
+  SetUpTree();
+  ASSERT_OK_AND_ASSIGN(CachedAttr d, GetAttr(ctx_, d_));
+  FakeInodeNumbers()[d.backing_ino] = d.backing_ino + 1;
+  OpenByHandleFailures() = {ESTALE};
   EXPECT_EQ(Getattr(f_).first.error, -ESTALE);
   EXPECT_THAT(GetAttr(ctx_, f_).status(),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A cache that cannot give the names, or refuses to record what the check
+// found: the request fails, and the row stays.
+TEST_F(EstaleParentTest, ACacheThatFailsTheCheckKeepsTheRow) {
+  SetUpTree();
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_update BEFORE UPDATE ON inodes "
+                       "BEGIN SELECT RAISE(ABORT, 'no updates'); END"),
+              IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  EXPECT_NE(Getattr(f_).first.error, 0) << "unknown attributes not recorded";
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_update"), IsOk());
+  ASSERT_THAT(db_.Exec("ALTER TABLE dentries RENAME TO hidden"), IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  EXPECT_NE(Getattr(f_).first.error, 0) << "no names";
+  ASSERT_THAT(db_.Exec("ALTER TABLE hidden RENAME TO dentries"), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
+                       "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
+              IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  EXPECT_NE(Getattr(f_).first.error, 0) << "the row not deleted";
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_delete"), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, f_), IsOk());
+}
+
+// The parent's open fails with an error that says nothing about it (ENOENT
+// is none that open_by_handle_at gives): the child cannot be checked.
+TEST_F(EstaleParentTest, AParentsEnoentKeepsTheChild) {
+  SetUpTree();
+  OpenByHandleFailures() = {ESTALE, ENOENT};
+  EXPECT_EQ(Getattr(f_).first.error, -EIO);
+  ExpectKeptUnknown(ctx_, f_, d_, "f");
 }
 
 // The parent's handle fails but its name still holds it: the parent is
@@ -4532,17 +4726,60 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameUnknownRepliesEio) {
               IsOkAndHolds(testing::Field(&CachedAttr::valid, false)));
 }
 
-// No name at all: the ESTALE is believed, as before.
-TEST_F(DirCacheFSTest, EstaleWithNoNameForgetsTheRow) {
+// No name at all: nothing says that the object is gone (a crash's recovery
+// drops the names of live ones), whichever call says ESTALE: EIO, the row
+// kept, its attributes unknown.
+TEST_F(DirCacheFSTest, EstaleWithNoNameKeepsTheRow) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('f' AS BLOB)"),
+              IsOk());
+  for (bool open : {true, false}) {
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
+    if (open) {
+      OpenByHandleFailures() = {ESTALE};
+    } else {
+      StatxFailure() = ESTALE;
+    }
+    EXPECT_EQ(Getattr(f).first.error, -EIO) << open;
+    EXPECT_THAT(GetAttr(ctx_, f),
+                IsOkAndHolds(testing::Field(&CachedAttr::valid, false)))
+        << open;
+    EXPECT_EQ(Getattr(f).first.error, 0) << open;
+  }
+}
+
+// An ESTALE of the root's own open says nothing of what the root holds, nor
+// of the root, whose row never goes: EIO for both.
+TEST_F(DirCacheFSTest, AStaleRootRepliesEio) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
-  ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('f' AS BLOB)"),
-              IsOk());
   OpenByHandleFailures() = {ESTALE};
-  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
-  EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
+  RootOpenFailure() = ESTALE;
+  EXPECT_EQ(Getattr(f).first.error, -EIO);
+  EXPECT_EQ(RootOpenFailure(), 0) << "the root was not opened";
+  ExpectKeptUnknown(ctx_, f, kRootInode, "f");
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  RootOpenFailure() = ESTALE;
+  EXPECT_EQ(Getattr(kRootInode).first.error, -EIO);
+  EXPECT_EQ(RootOpenFailure(), 0) << "the root was not opened";
+  EXPECT_THAT(GetAttr(ctx_, kRootInode), IsOk());
+}
+
+// An ESTALE of the generation's ioctl is one of the handle's as well.
+TEST_F(DirCacheFSTest, EstaleOfTheGenerationKeepsTheRow) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
+  FsIoctl() = {.enabled = true, .cmd = FS_IOC_GETVERSION, .err = ESTALE};
+  EXPECT_EQ(Getattr(f).first.error, -EIO);
+  EXPECT_GE(FsIoctl().calls, 1);
+  FsIoctl() = {};
+  ExpectKeptUnknown(ctx_, f, kRootInode, "f");
 }
 
 // More unknown names than are asked, none of them checked to be another
@@ -7548,6 +7785,24 @@ TEST_F(AtimeTest, ALateCloseWhoseStatxIsStaleMarksTheRowUnknown) {
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(Dirty(), Contains(f));
   EXPECT_THAT(at_probe.valid, Optional(false));
+}
+
+// A late close that finds no handle in the row (NotFound, with the row
+// there): nothing shows the file gone either, and the row is marked.
+TEST_F(AtimeTest, ALateCloseOfARowWithNoHandleMarksIt) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET handle_type = NULL, "
+                                    "handle = NULL WHERE id = ",
+                                    f)),
+              IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(f));
 }
 
 // A copy the late close cannot read (its held_inodes row corrupt) is no
@@ -11467,9 +11722,9 @@ TEST_F(DirCacheFSTest, RecoveryLogsItsProbeSummary) {
       << capture.Dump();
 }
 
-// A recovered row whose object is gone for good (its handle opens ENOENT) is
-// forgotten by the probe and counted as gone, with the lifetime model's
-// probe (formal/lifetime.tla's ProbeRow) told so.
+// A recovered row whose object is gone for good is forgotten by the probe and
+// counted as gone, with the lifetime model's probe (formal/lifetime.tla's
+// ProbeRow) told so.
 TEST_F(DirCacheFSTest, RecoveryCountsARowWhoseObjectIsGone) {
   WriteFile(Path("f"));
   Start();
@@ -11477,9 +11732,9 @@ TEST_F(DirCacheFSTest, RecoveryCountsARowWhoseObjectIsGone) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   const InodeId dirty[] = {f};
   ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   LifetimeSteps steps;
   observers_->Add(&steps);
-  OpenByHandleFailures() = {ENOENT};
   AllLogCapture capture;
   ASSERT_THAT(Restart("boot"), IsOk());
   observers_->Remove(&steps);
@@ -15165,7 +15420,7 @@ TEST_F(DirCacheFSTest, AStaleHandleOfAKeptRowLeavesItsIdentityTrace) {
 // The same when the retire runs (the last link known, the handle stale)
 // but the row's delete is refused alone (a step of phase 3 that fails by
 // itself): the row stays, so no stale_handle resolve may be sent for it,
-// or its next identity line (a getattr of the nodeid, whose reopen finds
+// or its next identity line (the start's probe, whose reopen finds
 // the handle stale) is refused (review D1 of the stale-handle
 // fix). Its identity trace runs through //dcfs:dir_cache_fs_trace_test.
 TEST_F(DirCacheFSTest, ARefusedRetireLeavesTheIdentityTraceWhole) {
@@ -15190,8 +15445,13 @@ TEST_F(DirCacheFSTest, ARefusedRetireLeavesTheIdentityTraceWhole) {
       << capture.Dump();
   ASSERT_THAT(GetAttr(ctx_, f), IsOk());
   // The nodeid again: a getattr of its unknown attributes reopens it by
-  // its handle (OpenNode), which finds the object gone and forgets the row.
-  EXPECT_NE(Getattr(f).first.error, 0);
+  // its handle (OpenNode), which is stale; with no name to ask, that forgets
+  // nothing.
+  EXPECT_EQ(Getattr(f).first.error, -EIO);
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
+  // The row goes at the next start after a crash, which probes it.
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -26232,6 +26492,28 @@ TEST_F(DeadConnectionTest, AStartThatCannotMakeAWrittenHoldAnOpensFails) {
               IsOk());
   EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(false)));
   EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
+}
+
+// A file open for writing when the last run crashed, kept for its dead mount,
+// whose name the recovery dropped (its directory is dirty) and whose handle
+// answers ESTALE: the probe leaves its row, which says that a program may
+// still write the file.
+TEST_F(DeadConnectionTest, AProbeOfAKeptFileThatIsStaleKeepsItsRow) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  InodeId dirty[] = {kRootInode};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  ASSERT_THAT(Restart(
+                  "boot", [](Context &) {}, /*dead_connection_lives=*/true),
+              IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Ne(std::nullopt)));
 }
 
 // A kept file this run writes keeps its written hold when the connections
