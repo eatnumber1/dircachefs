@@ -2046,9 +2046,11 @@ FS_NAME_RE = re.compile(
     r'"(ext[234]|xfs|btrfs|bcachefs|f2fs|zfs|tmpfs|overlay|ecryptfs|nfs4?|cifs|'
     r"smb3|ceph|9p|v?fat|msdos|exfat|ntfs3?|fuseblk|jfs|nilfs2|ocfs2|gfs2|"
     r"erofs|squashfs|reiserfs|hfs|hfsplus|udf|iso9660)(?![a-z0-9])")
-# Files that choose nothing: the ioctls' definitions, and the cache's own disk.
+# Files that choose nothing: the ioctls' definitions, and the cache's own disk;
+# and the one place that holds the choices (backing_filesystem).
 FS_CHOICES_EXEMPT = ("dcfs/ioctl_requests.h", "dcfs/cache_fs_regime.cc",
-                     "dcfs/cache_fs_regime.h")
+                     "dcfs/cache_fs_regime.h", "dcfs/backing_filesystem.cc",
+                     "dcfs/backing_filesystem.h")
 # Names that are no backing's: the mounts whose options name a layer below,
 # and the mount dcfs makes for itself.
 FS_NAMES_ALLOWED = {"dcfs/mounts_below.cc": ("overlay", "ecryptfs", "fuseblk"),

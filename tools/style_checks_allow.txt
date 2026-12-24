@@ -207,9 +207,7 @@ dcfs/context.h|Observe|pointer_without_nullability|1
 dcfs/device_id.cc|DeviceId::Parse|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/device_id.cc|DeviceId::Serialize|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/device_id.cc|DeviceId::ToString|cppcoreguidelines-avoid-magic-numbers|13
-dcfs/device_id.cc|FstypeName|cppcoreguidelines-avoid-magic-numbers|15
-dcfs/device_id.cc|GetDeviceId|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/device_id.cc|GetDeviceId|modernize-use-integer-sign-comparison|1
+dcfs/device_id.cc|GetDeviceId|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/device_id.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/device_id_fault_test.cc|<file scope>|google-runtime-int|2
 dcfs/device_id_fault_test.cc|<file scope>|pointer_without_nullability|1

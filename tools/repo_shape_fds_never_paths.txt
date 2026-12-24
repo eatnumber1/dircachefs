@@ -53,7 +53,7 @@ dcfs/backing.cc | RemoveXattrOPath | the rule's item 5: removexattr on /proc/sel
 dcfs/backing.cc | FchmodOPath | the rule's item 5: fchmodat on /proc/self/fd/N of a held O_PATH descriptor
 dcfs/backing.cc | FutimensOPath | the rule's item 5: utimensat on /proc/self/fd/N of a held O_PATH descriptor
 dcfs/backing.cc | ReopenFd | the rule's item 5: reopens a held O_PATH descriptor through /proc/self/fd/N
-dcfs/device_id.cc | IoctlAllowingOPath | the rule's item 5: reopens a held O_PATH descriptor through /proc/self/fd/N for an ioctl that refuses O_PATH
+dcfs/ioctl_allowing_o_path.h | IoctlAllowingOPath | the rule's item 5: reopens a held O_PATH descriptor through /proc/self/fd/N for an ioctl that refuses O_PATH
 #
 # Helper processes of the same binary, which are not the daemon.
 dcfs/fsck.cc | CheckCacheDatabase | helper: fsck.dcfs opens and deletes the cache database by path

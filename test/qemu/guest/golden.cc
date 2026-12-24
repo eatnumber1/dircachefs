@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/golden.h"
 
+#include <linux/magic.h>
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,7 +22,7 @@ namespace {
 // not a predicate.
 std::optional<bool> Holds(std::string_view name, std::string_view release) {
   if (name == "SyncfsReportsStoppedExt4") {
-    return SyncfsReportsStoppedExt4(release);
+    return SyncfsFailsOnStoppedSource(release, EXT4_SUPER_MAGIC);
   }
   return std::nullopt;
 }

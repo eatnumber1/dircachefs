@@ -354,15 +354,47 @@ cc_test(
     ],
 )
 
+# What dcfs does differently for one backing file system, in one place.
+cc_library(
+    name = "backing_filesystem",
+    hdrs = [
+        "backing_filesystem.h",
+        "ioctl_allowing_o_path.h",
+    ],
+    srcs = ["backing_filesystem.cc"],
+    deps = [
+        ":backing_syscalls",
+        ":status",
+        ":subvolume",
+        ":syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_builder",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Pure: a table of answers, no root and no kernel.
+cc_test(
+    name = "backing_filesystem_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["backing_filesystem_test.cc"],
+    deps = [
+        ":backing_filesystem",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "kernel_release",
     visibility = ["//test/qemu:__pkg__"],
     hdrs = ["kernel_release.h"],
     srcs = ["kernel_release.cc"],
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/strings",
-    ],
+    deps = [":backing_filesystem"],
 )
 
 # The tests of the predicates of dcfs/kernel_release.h.
@@ -1388,6 +1420,7 @@ cc_library(
     srcs = ["device_id.cc"],
     hdrs = ["device_id.h"],
     deps = [
+      ":backing_filesystem",
       ":status",
       ":subvolume",
       ":syscalls",

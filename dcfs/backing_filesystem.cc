@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "dcfs/backing_filesystem.h"
+
+#include <linux/btrfs.h>
+#include <linux/magic.h>
+#include <sys/statfs.h>
+#include <sys/vfs.h>
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+
+#include "absl/algorithm/container.h"
+#include "absl/status/status_builder.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_format.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/ioctl_allowing_o_path.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/subvolume.h"
+
+namespace dcfs {
+namespace {
+
+// The first release with 150c174a6053 (v6.13-rc1), as major and minor.
+constexpr std::pair<int, int> kSyncfsReportsStoppedExt4From = {6, 13};
+
+// The first release with 2d86293c7075 and 5679897eb104 (both v5.17-rc3), the
+// pair that makes syncfs return xfs_log_force's error.
+constexpr std::pair<int, int> kSyncfsReportsStoppedXfsFrom = {5, 17};
+
+// Magic numbers that linux/magic.h does not have (fs/bcachefs, OpenZFS), for
+// FstypeName only.
+constexpr int64_t kZfsMagic = 0x2FC12FC1;
+constexpr int64_t kBcachefsMagic = 0xCA451A4E;
+
+bool IsDigits(std::string_view text) {
+  return !text.empty() && absl::c_all_of(text, absl::ascii_isdigit);
+}
+
+bool ReleaseAtLeast(std::string_view release, std::pair<int, int> from) {
+  // The major and minor numbers lead, joined by a dot ("6.13.0-rc1"); the rest
+  // is the patch level and the build's suffix. Only digits count: a sign, a
+  // space or a '-' for the dot is not a release.
+  std::string_view::size_type dot = release.find('.');
+  if (dot == std::string_view::npos) return false;
+  std::string_view major_text = release.substr(0, dot);
+  std::string_view rest = release.substr(dot + 1);
+  std::string_view minor_text =
+      rest.substr(0, rest.find_first_not_of("0123456789"));
+  int major = 0;
+  int minor = 0;
+  return IsDigits(major_text) && IsDigits(minor_text) &&
+         absl::SimpleAtoi(major_text, &major) &&
+         absl::SimpleAtoi(minor_text, &minor) &&
+         std::pair(major, minor) >= from;
+}
+
+}  // namespace
+
+DeviceIdentity DeviceIdentityFor(int64_t f_type) {
+  switch (f_type) {
+    case BTRFS_SUPER_MAGIC:
+      // btrfs does not support FS_IOC_GETFSUUID at all, on
+      // any kernel version -- unlike ext4 and xfs (fs/ext4/super.c,
+      // fs/xfs/xfs_mount.c), no file under fs/btrfs/ calls super_set_uuid(),
+      // so the kernel's generic handler (ioctl_getfsuuid() in fs/ioctl.c)
+      // always returns ENOTTY for it: sb->s_uuid_len is simply never set.
+      // BTRFS_IOC_FS_INFO's fsid field is the same stable filesystem UUID
+      // (what `btrfs filesystem show`/blkid report), reached through a
+      // btrfs-specific ioctl instead of the generic one, so it stands in for
+      // FS_IOC_GETFSUUID rather than this filesystem going unsupported.
+      return DeviceIdentity::kBtrfsFsInfo;
+    default:
+      return DeviceIdentity::kFsUuid;
+  }
+}
+
+BackingFilesystem BackingFilesystemFor(int64_t f_type,
+                                       std::string_view kernel_release) {
+  BackingFilesystem fs{.identity = DeviceIdentityFor(f_type)};
+  switch (f_type) {
+    case EXT4_SUPER_MAGIC:
+      fs.syncfs_fails_when_stopped =
+          ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedExt4From);
+      break;
+    case XFS_SUPER_MAGIC:
+      fs.syncfs_fails_when_stopped =
+          ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
+      break;
+    default:
+      break;
+  }
+  return fs;
+}
+
+std::string FstypeName(int64_t f_type) {
+  switch (f_type) {
+    case EXT4_SUPER_MAGIC:
+      return "ext2/3/4";
+    case XFS_SUPER_MAGIC:
+      return "xfs";
+    case BTRFS_SUPER_MAGIC:
+      return "btrfs";
+    case TMPFS_MAGIC:
+      return "tmpfs";
+    case kZfsMagic:
+      return "zfs";
+    case NFS_SUPER_MAGIC:
+      return "nfs";
+    case FUSE_SUPER_MAGIC:
+      return "fuse";
+    case OVERLAYFS_SUPER_MAGIC:
+      return "overlayfs";
+    case PROC_SUPER_MAGIC:
+      return "proc";
+    case SYSFS_MAGIC:
+      return "sysfs";
+    case RAMFS_MAGIC:
+      return "ramfs";
+    case MSDOS_SUPER_MAGIC:
+      return "vfat";
+    case EXFAT_SUPER_MAGIC:
+      return "exfat";
+    case F2FS_SUPER_MAGIC:
+      return "f2fs";
+    case kBcachefsMagic:
+      return "bcachefs";
+    default:
+      return absl::StrFormat("fstype 0x%x", static_cast<uint64_t>(f_type));
+  }
+}
+
+absl::StatusOr<BtrfsIdentity> GetBtrfsIdentity(const FileDescriptor &fd) {
+  BtrfsIdentity identity;
+  struct btrfs_ioctl_fs_info_args fs_info{};
+  RETURN_IF_ERROR(IoctlAllowingOPath<BTRFS_IOC_FS_INFO>(fd, &fs_info))
+      << "BTRFS_IOC_FS_INFO";
+  static_assert(sizeof(fs_info.fsid) == kUuidBytes);
+  absl::c_copy(fs_info.fsid, identity.fsid.begin());
+
+  struct btrfs_ioctl_get_subvol_info_args args{};
+  RETURN_IF_ERROR(IoctlAllowingOPath<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &args))
+      << "BTRFS_IOC_GET_SUBVOL_INFO";
+  identity.tree_id = args.treeid;
+  return identity;
+}
+
+absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd) {
+  struct btrfs_ioctl_get_subvol_info_args args{};
+  RETURN_IF_ERROR(IoctlAllowingOPath<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &args))
+      << "BTRFS_IOC_GET_SUBVOL_INFO";
+  SubvolumeInfo info{.tree_id = args.treeid};
+  static_assert(sizeof(args.uuid) == std::tuple_size_v<decltype(info.uuid)>);
+  absl::c_copy(args.uuid, info.uuid.begin());
+  return info;
+}
+
+absl::StatusOr<BackingFilesystem> ProbeBackingFilesystem(
+    const FileDescriptor &source, std::string_view kernel_release) {
+  ASSIGN_OR_RETURN(struct statfs sf, BackingFstatfs(source));
+  return BackingFilesystemFor(static_cast<int64_t>(sf.f_type), kernel_release);
+}
+
+}  // namespace dcfs

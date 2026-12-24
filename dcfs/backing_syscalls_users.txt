@@ -4,6 +4,7 @@
 
 # backing and its lower layers (file_handle: name_to_handle_at/statx/openat/open_by_handle_at; device_id: fstatfs/ioctl/openat)
 //dcfs:backing
+//dcfs:backing_filesystem
 //dcfs:cache_fs_regime
 //dcfs:clone_source
 //dcfs:clone_source_test_bin

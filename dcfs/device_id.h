@@ -9,8 +9,8 @@
 #include <tuple>
 
 #include "absl/status/statusor.h"
+#include "dcfs/backing_filesystem.h"  // IWYU pragma: export
 #include "dcfs/fd.h"
-#include "dcfs/subvolume.h"
 
 namespace dcfs {
 
@@ -59,26 +59,13 @@ struct DeviceId {
 };
 
 // Returns the DeviceId of the filesystem containing `fd`, which may be an
-// O_PATH descriptor. On btrfs this always goes through BTRFS_IOC_FS_INFO/
-// BTRFS_IOC_GET_SUBVOL_INFO instead of FS_IOC_GETFSUUID (see the .cc file
-// for why). Otherwise, returns absl::UnimplementedError if the underlying
+// O_PATH descriptor, the way the file system's BackingFilesystem says
+// (backing_filesystem.h). By the generic way, returns
+// absl::UnimplementedError if the underlying
 // filesystem does not support FS_IOC_GETFSUUID: that ioctl was only added
 // in Linux 6.9, and as of this writing OpenZFS does not implement it at
 // all.
 absl::StatusOr<DeviceId> GetDeviceId(const FileDescriptor &fd);
-
-// The tree id and uuid of the btrfs subvolume `fd` (which may be O_PATH) is
-// in, from BTRFS_IOC_GET_SUBVOL_INFO (fs/btrfs/ioctl.c:
-// btrfs_ioctl_get_subvol_info, Linux v6.18). ENOTTY for an inode on another
-// filesystem, and for a snapshot's placeholder of a nested subvolume
-// (kernel_facts_btrfs_subvol_test's
-// ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume).
-absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd);
-
-// Returns a human-readable name for a statfs(2) f_type magic number, e.g.
-// "ext4", falling back to "fstype 0x<hex>" for magics not in the table.
-// For log and error messages only.
-std::string FstypeName(int64_t f_type);
 
 }  // namespace dcfs
 

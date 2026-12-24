@@ -9,8 +9,9 @@
 //     unless PREDICATE: LINE
 //
 // is LINE unless the kernel satisfies PREDICATE, the name of a function of
-// dcfs/kernel_release.h (SyncfsReportsStoppedExt4 is the only one): the rule
-// of which kernel is in that header, not in the golden.
+// dcfs/kernel_release.h that golden.cc names (SyncfsReportsStoppedExt4 is the
+// only one, SyncfsFailsOnStoppedSource of ext4): the rule of which kernel is
+// in dcfs, not in the golden.
 
 #include <string>
 #include <string_view>

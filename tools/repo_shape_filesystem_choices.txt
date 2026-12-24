@@ -5,6 +5,4 @@
 # this list.
 # shrink-only: count
 dcfs/backing.cc 3
-dcfs/device_id.cc 23
 dcfs/dir_cache_fs.cc 3
-dcfs/kernel_release.cc 2

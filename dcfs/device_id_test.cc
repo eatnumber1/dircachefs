@@ -31,7 +31,6 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
-using ::testing::HasSubstr;
 
 constexpr std::array<uint8_t, 16> kZeroUuid{};
 
@@ -85,28 +84,6 @@ TEST(DeviceIdTest, EqualityAndHashing) {
   DeviceId different_uuid = a;
   different_uuid.uuid[0] ^= 0xFF;
   EXPECT_NE(a, different_uuid);
-}
-
-TEST(DeviceIdTest, FstypeNameKnown) {
-  EXPECT_EQ(FstypeName(0xEF53), "ext2/3/4");
-  EXPECT_EQ(FstypeName(0x58465342), "xfs");
-  EXPECT_EQ(FstypeName(0x9123683E), "btrfs");
-  EXPECT_EQ(FstypeName(0x01021994), "tmpfs");
-  EXPECT_EQ(FstypeName(0x2FC12FC1), "zfs");
-  EXPECT_EQ(FstypeName(0x6969), "nfs");
-  EXPECT_EQ(FstypeName(0x65735546), "fuse");
-  EXPECT_EQ(FstypeName(0x794C7630), "overlayfs");
-  EXPECT_EQ(FstypeName(0x9FA0), "proc");
-  EXPECT_EQ(FstypeName(0x62656572), "sysfs");
-  EXPECT_EQ(FstypeName(0x858458F6), "ramfs");
-  EXPECT_EQ(FstypeName(0x4D44), "vfat");
-  EXPECT_EQ(FstypeName(0x2011BAB0), "exfat");
-  EXPECT_EQ(FstypeName(0xF2F52010), "f2fs");
-  EXPECT_EQ(FstypeName(0xCA451A4E), "bcachefs");
-}
-
-TEST(DeviceIdTest, FstypeNameUnknown) {
-  EXPECT_THAT(FstypeName(0x12345678), HasSubstr("0x12345678"));
 }
 
 // Opens `path` O_PATH and returns the DeviceId GetDeviceId() computes for
