@@ -111,6 +111,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/timestamps.h"
 
 namespace dcfs {
 namespace {
@@ -213,6 +214,9 @@ absl::StatusOr<Mapped> MapOnADeadMount(std::string_view tag,
   constexpr std::array<uint8_t, 4> kValue = {'k', 'e', 'p', 't'};
   RETURN_IF_ERROR(BackingSetxattr(file, kUserXattr, kValue, 0));
   RETURN_IF_ERROR(WriteStringToFile(Path(mapped.src, "g"), "other\n"));
+  // The directory's times are compared after a case: aged, a change of the
+  // directory then shows in them, within a clock tick of its making or not.
+  RETURN_IF_ERROR(AgeTheDirectory(mapped.src));
   ASSIGN_OR_RETURN(
       std::unique_ptr<DcfsMount> daemon,
       DcfsMount::Start({.source = mapped.src,

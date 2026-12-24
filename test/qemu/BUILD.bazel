@@ -3858,6 +3858,22 @@ cc_library(
     ],
 )
 
+# Times of a file system that stamps with the clock's tick (Linux 6.12), made
+# comparable: a directory aged, the clock waited for.
+cc_library(
+    name = "timestamps",
+    testonly = 1,
+    srcs = ["guest/timestamps.cc"],
+    hdrs = ["guest/timestamps.h"],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
+)
+
 # What btrfs subvolumes look like through a clone of SOURCE
 # (guest/kernel_facts_btrfs_subvol_test.cc): the facts the derived identity of
 # a subvolume rests on (docs/plan/notes/clone-of-source-plan-2026-12-15.md,
@@ -3868,6 +3884,7 @@ cc_library(
     srcs = ["guest/kernel_facts_btrfs_subvol_test.cc"],
     alwayslink = True,
     deps = [
+        ":timestamps",
         ":btrfs_root_item",
         ":guest",
         ":source_clone",
@@ -4845,6 +4862,7 @@ cc_library(
     srcs = ["guest/kernel_facts_mapping_test.cc"],
     alwayslink = True,
     deps = [
+        ":timestamps",
         ":daemon_costs",
         ":guest",
         "//dcfs:backing_syscalls",
@@ -5775,6 +5793,8 @@ cc_library(
     alwayslink = True,
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
+        ":timestamps",
+        
         ":kernel_facts_nfs_stack",
         "//dcfs:span_of",
         "//dcfs:subprocess",

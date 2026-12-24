@@ -63,6 +63,7 @@
 #include "test/qemu/guest/btrfs_root_item.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/source_clone.h"
+#include "test/qemu/guest/timestamps.h"
 
 namespace dcfs {
 namespace {
@@ -1099,6 +1100,9 @@ TEST_F(SubvolFactsTest, AHeldPlaceholderIsNotMadeAnew) {
                        BackingOpenat(root_, "snap/b", O_PATH | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(struct stat before, BackingFstat(held));
   ASSERT_NE(before.st_uid, kNobody);
+  // A placeholder made anew is stamped with the coarse clock then: past the
+  // tick of this one, or it could have the same times, held or new.
+  ASSERT_THAT(WaitForTheClockPast(Src(), before.st_ctim), IsOk());
   ASSERT_THAT(
       BackingFchownat(root_, "snap", kNobody, kNobody, AT_SYMLINK_NOFOLLOW),
       IsOk());

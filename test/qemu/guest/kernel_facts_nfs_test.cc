@@ -81,6 +81,7 @@
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/nfs_server.h"
+#include "test/qemu/guest/timestamps.h"
 
 namespace dcfs {
 namespace {
@@ -259,22 +260,6 @@ absl::StatusOr<struct statx> Fresh(std::string_view path) {
 
 absl::StatusOr<struct statx> Fresh(const FileDescriptor &fd) {
   return BackingStatx(fd, "", kForce | AT_EMPTY_PATH, kMask);
-}
-
-// Sets the times of the server's own `path` back to a fixed old time. Linux
-// 6.12 has no multigrain timestamps (6.13 has), so the server stamps a change
-// with the time of the last clock tick: two changes within a tick leave
-// equal times, and a comparison of the times before and after a change says
-// nothing. A directory aged first differs from itself after any change of
-// its entries, without a wait, and a comparison that finds it equal then
-// means that nothing changed it.
-absl::Status AgeTheDirectory(std::string_view server_path) {
-  constexpr time_t kOld = 1'000'000'000;
-  struct timespec old[2] = {{.tv_sec = kOld, .tv_nsec = 0},
-                            {.tv_sec = kOld, .tv_nsec = 0}};
-  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::Cwd(), server_path,
-                                                     O_RDONLY | O_DIRECTORY));
-  return BackingFutimens(dir, old);
 }
 
 // "<mtime> <ctime>" of a statx, to see whether a directory changed.
