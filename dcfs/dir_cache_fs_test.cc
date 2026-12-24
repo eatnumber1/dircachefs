@@ -14473,6 +14473,40 @@ TEST_F(DirCacheFSTest, AListingKeepsTheBackingsOrder) {
   EXPECT_THAT(List(d, false), IsOkAndHolds(testing::ContainerEq(cold)));
 }
 
+// The names that a listing refuses (subvolume boundaries), as it tells its
+// observers.
+class RefusedNames final : public ProtocolEvents {
+ public:
+  void PopulateRead(Context & /*ctx*/, Ino /*dir*/,
+                    ListingFn listing) override {
+    listing([this](std::string_view name, const NameProbe &probe) {
+      if (probe.kind == NameProbe::Kind::kRefused) names.emplace_back(name);
+    });
+  }
+  std::vector<std::string> names;
+};
+
+// The boundaries of a listing keep its order among themselves, though it probes
+// them in that of their inodes.
+TEST_F(DirCacheFSTest, AListingKeepsTheOrderOfItsBoundaries) {
+  constexpr int kBoundaries = 30;
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  for (int i = 0; i < kBoundaries; ++i) {
+    std::string rel = absl::StrCat("d/v", i);
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(rel), 0755), IsOk());
+  }
+  Start();
+  for (int i = 0; i < kBoundaries; ++i) FakeSubvolume(absl::StrCat("d/v", i));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> backing,
+                       InDirectoryOrder(Path("d")));
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  RefusedNames refused;
+  observers_->Add(&refused);
+  ASSERT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
+  observers_->Remove(&refused);
+  EXPECT_THAT(refused.names, testing::ContainerEq(backing));
+}
+
 // A directory that goes while it is listed: the listing is an error, and what
 // it had read is not recorded.
 TEST_F(DirCacheFSTest, AListingOfADirectoryThatGoesFails) {
