@@ -6,6 +6,7 @@
 (* whatever the number of workers), and its ground truth, UnfoldedView.    *)
 (* The configurations are view_bisect/*.cfg; the targets atime_view_*_test *)
 (* in BUILD.bazel. The bisection's other views are gone (README.md).       *)
+(* known_bugs/view_fold.tla has a plant for each fold of View.             *)
 (***************************************************************************)
 EXTENDS MC
 
@@ -27,4 +28,7 @@ UnfoldedView ==
 \* path moved D's epoch at most this often. A snapshot differs from the
 \* epoch after one move, and stays below it after more.
 EpochBounded == dbCur.epoch <= 3
+\* The smaller configuration's (row F3063): 1, where a snapshot can first
+\* differ, and one recovery more, whose start finds an epoch that is not 0.
+EpochBoundedSmall == dbCur.epoch <= 2
 =============================================================================

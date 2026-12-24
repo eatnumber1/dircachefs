@@ -3905,9 +3905,12 @@ VIEW_DISTINCT_STATES = 2784850
 # Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
 # MC.tla's View at 1 and 4 TLC workers; with only D's epoch folded (the
 # ground truth of View's other folds); and with no VIEW while that epoch
-# moves at most three times (the ground truth of its fold). Manual: the
-# formal gate stage runs them when a model file they depend on changes, and
-# the daily job runs every manual test.
+# moves at most three times (the ground truth of its fold). Then the smaller
+# pair of the last two (row F3063; README.md says what each constant must
+# reach). Manual: the formal gate stage runs them when a model file they
+# depend on changes, but for the two full ground truths, which
+# tools/formal_stage_unbounded.txt leaves to the daily job; it runs every
+# manual test.
 [
     tlc_test(
         name = "atime_view_%s_w%s_test" % (variant, workers),
@@ -3924,17 +3927,53 @@ VIEW_DISTINCT_STATES = 2784850
         expect_distinct_states = VIEW_DISTINCT_STATES if variant == "view" else 0,
         # tlc_test asks the executor for the workers' CPUs (remote_cpus): with
         # them TLC reports 19 cores and the 16 workers take an eighth. Measured
-        # so: unfolded 630 s, epoch 1045 s, of 3600; an executor that ignores
-        # the request takes about seven times as long.
+        # so (2026-12-23): unfolded 1713 s, epoch 1548 s, of 3600; the smaller
+        # pair 123 s and 126 s.
     )
     for variant, workers in [
         ("view", 1),
         ("view", 4),
         ("unfolded", 16),
         ("epoch", 16),
+        ("small_unfolded", 16),
+        ("small_epoch", 16),
     ]
 ]
 
+
+# Row F3063: one plant for each fold of View (known_bugs/view_fold.tla): a
+# step that reads what the fold forgets, under the constants and properties
+# of the smaller pair above, which must find it. One worker where the plant
+# breaks several properties at about the same depth, so that TLC names the
+# same first in every run; the clock's and the epoch's break one alone, at
+# 17 and 25 steps, and named it with 16 workers too (2026-12-23).
+VIEW_FOLD_BUGS = {
+    "epoch": "Invariant CacheNeverWrong is violated",
+    "snapshot": "Invariant CacheNeverWrong is violated",
+    "clock": "Invariant FileExact is violated",
+    "idle": "Action property ReplyObservable is violated",
+    "crash_names": "Invariant CacheNeverWrong is violated",
+    "crash_attrs": "Invariant CacheNeverWrong is violated",
+    "crash_copy": "Invariant CacheNeverWrong is violated",
+    "reboot_names": "Invariant CacheNeverWrong is violated",
+    "reboot_attrs": "Invariant CacheNeverWrong is violated",
+    "reboot_copy": "Action property LateCloseIsAClose is violated",
+    "reboot_carried": "Invariant CacheNeverWrong is violated",
+}
+
+[
+    tlc_test(
+        name = "known_bug_view_fold_%s_test" % fold,
+        resources = tlc_class("known_bug_view_fold_%s_test" % fold),
+        size = "medium",
+        timeout = "moderate",
+        config = "known_bugs/view_fold_%s.cfg" % fold,
+        expect_violation = violation,
+        spec = "known_bugs/view_fold.tla",
+        srcs = ["MCview.tla"] + MODEL,
+    )
+    for fold, violation in VIEW_FOLD_BUGS.items()
+]
 
 # Step 12.12a (the audit's section 3): the premises of the properties no
 # test showed could fail. Each: a configuration of a module that breaks it

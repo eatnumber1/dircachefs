@@ -2383,8 +2383,7 @@ The ground truth had each variant's constants, invariants (and
 `FSnapNotAhead`) and action properties, with no `VIEW`, so it checked every
 state and transition any of them checked. What stays:
 
-- `atime_view_view_w1_test` and `_w4_test`: `View` itself, with
-  `KnownCopyOnlyWhenHeld`, which the ground truth lacks; under a `VIEW` that
+- `atime_view_view_w1_test` and `_w4_test`: `View` itself; under a `VIEW` that
   merged states that are not equivalent, the two worker counts would be
   different explorations.
 - `atime_view_unfolded_w16_test`, the ground truth. It had no `VIEW` until
@@ -2397,6 +2396,65 @@ state and transition any of them checked. What stays:
 - `atime_view_epoch_w16_test`: that one fold, checked with no `VIEW` at all
   over every state whose path moved the epoch at most three times. One move
   already makes a snapshot differ from the epoch, and more keep it so.
+
+**The smaller pair** (row F3063). The two ground truths take 29 and 26
+minutes (70,167,022 and 115,033,149 distinct states, 2026-12-23), so only
+the daily job runs them (`tools/formal_stage_unbounded.txt`). When the model
+changes the history gate runs `atime_view_small_unfolded_w16_test` and
+`atime_view_small_epoch_w16_test`: the same constants but `MaxMutations` 2,
+not 3, and D's epoch at most 2, not 3 (9,030,176 and 11,539,463 distinct
+states; TLC took 112 to 123 s and 123 to 126 s on the executors). All four
+have the invariants and properties of `MC_atime.cfg`, and `FSnapNotAhead`.
+
+Neither pair uses `View`, so neither sees an edit of `View` itself; the
+pinned counts do (`atime_view_view_*`, `atime_test`). What they see is a
+change of `dcfs.tla` after which a step reads a value `View` forgets. Each
+fold has a plant that does so (`known_bugs/view_fold.tla`,
+`known_bug_view_fold_*_test`, under the smaller pair's constants). Run at
+both sizes, each of the four configurations finds each of the eleven
+(steps to the violation at 16 workers, full and small, of the
+configuration the test has):
+
+| Plant | The fold | Violated | Full | Small | Under `View` |
+|---|---|---|---|---|---|
+| `epoch` | `EpochView`: the epoch's number | `CacheNeverWrong` | 25 | 25 | not found |
+| `snapshot` | `ESnapView`: a slot's snapshot of it | `CacheNeverWrong` | 14 | 13 | found |
+| `clock` | `FSnapView`: F's guard clock and a slot's snapshot of it | `FileExact` | 19 | 17 | not found |
+| `idle` | `IdleView`: an idle slot's last reply | `ReplyObservable` | 4 | 4 | found |
+| `crash_names` | `CrashImageD`: a dirty D's row after a daemon crash | `CacheNeverWrong` | 11 | 11 | found |
+| `crash_attrs` | `CrashImage`: a dirty F's attributes, likewise | `CacheNeverWrong` | 10 | 10 | found |
+| `crash_copy` | `CrashImage`: the copy (`fKnown`) of a mutation's row | `CacheNeverWrong` | 13 | 13 | found |
+| `reboot_names` | `OptImage`, `DownImage`: a dirty D's row after a power loss | `CacheNeverWrong` | 11 | 11 | found |
+| `reboot_attrs` | the same: a dirty F's attributes | `CacheNeverWrong` | 9 | 9 | found |
+| `reboot_copy` | the same: every row's copy | `LateCloseIsAClose` | 9 | 8 | found |
+| `reboot_carried` | `Uncarried`: the rows a run carried, after a power loss | `CacheNeverWrong` | 13 | 13 | not found |
+
+"Under `View`": the same plant with `VIEW View` and `MaxMutations` 2. Three
+are hidden from it whole, which is what the ground truth is for; it finds the
+others by a path on which another variable keeps the two states apart.
+
+Why two mutations: the smallest bound that reaches a state where every fold
+matters. The epoch's number and F's clock need two. The epoch is above 0 only
+after a recovery of a dirty D (one create), and a second recovery has names to
+keep only if a create after the first has D listed again. A stale snapshot is
+taken as current by its number only if the clock moved in the same run before
+the snapshot (a setattr; a release while a dead connection lives does not move
+it), and it is wrong only if F changes after the statx (a read). With
+`MaxMutations` 1 those two plants pass whole (2026-12-23). The others need one
+or none, and one crash is enough for all. The epoch's bound of 2 is
+the 1 at which a snapshot can first differ, and one recovery more.
+
+What neither pair vouches for: folds no configuration here reaches, so the
+configurations that do reach them run under `View` or `SlotsView` with no
+ground truth. Each with what would reach it:
+
+- `rel`, kept only as `FHides`: `"fmap"` (with `"fopenw"`) in `Requests`;
+- E's dirty row (`CrashImageE`): `ENames` not empty, and `"rename"`;
+- F's dentry (`CrashImageD`, `CrashImage`): `"flookup"` or `"fcreate"`;
+- F's capability (`CrashImage`): `"fgetcap"`;
+- `Uncarried` after a remount (`newinst`): `StopFlags` not empty;
+- a snapshot of the epoch that is behind it (`ESnapView`'s 1): none. Only a
+  recovery moves the epoch (`RecoverD`), and every slot is empty by then.
 
 The view also forgets the copy of F's attributes in its `held_inodes` row
 (`fKnown`) where nothing will read it: a mutation's row (`CrashImage`),

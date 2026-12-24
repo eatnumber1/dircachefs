@@ -236,7 +236,8 @@ constexpr char kUnchangedTool[] = "unchanged_lines";
 constexpr char kNoTarget[] = "no Bazel target names it";
 // The manual formal tests the formal stage leaves out by name, one row each
 // (`target | reason`): a test whose run takes so much of its timeout that a
-// verdict would depend on executor load, until its model is split or bounded.
+// verdict would depend on executor load, until its model is split or bounded,
+// or one the stage runs a smaller test for (the file's header).
 // A list that only shrinks; the stage refuses a row for a test that is none.
 constexpr char kUnboundedList[] = "tools/formal_stage_unbounded.txt";
 constexpr int kNoRefusal = -1;

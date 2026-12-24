@@ -1,8 +1,12 @@
 # Manual formal tests the history gate's formal stage leaves out, by name
 # (history_gate_main.cc, FormalModels): a test whose run takes so much of its
-# timeout that a verdict on it would be decided by executor load. The stage
+# timeout that a verdict on it would be decided by executor load, or a test
+# the stage runs a smaller one for, shown to find the same (the daily job
+# runs every manual test, these too). The stage
 # subtracts these from the tests a change to a model reaches, and says so; it
 # refuses a row that names no manual formal test. A row goes when its model
 # is split or bounded, or its test removed. The list only shrinks.
 # Format: target | row and measurement.
 # shrink-only: bars:1
+//formal:atime_view_unfolded_w16_test | F3063: 1713 s; the stage runs atime_view_small_unfolded_w16_test
+//formal:atime_view_epoch_w16_test | F3063: 1548 s; the stage runs atime_view_small_epoch_w16_test

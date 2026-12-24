@@ -76,6 +76,17 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_late_close_always_clean_test": "small",  # not yet measured
     "known_bug_reboot_kept_past_start_test": "small",  # not yet measured
     "known_bug_start_trusts_new_instance_test": "small",  # not yet measured
+    "known_bug_view_fold_epoch_test": "default",  # 1,271,261 (2026-12-23)
+    "known_bug_view_fold_snapshot_test": "small",  # 36,784 (2026-12-23)
+    "known_bug_view_fold_clock_test": "default",  # 172,728 (2026-12-23)
+    "known_bug_view_fold_idle_test": "small",  # 89 (2026-12-23)
+    "known_bug_view_fold_crash_names_test": "small",  # 10,396 (2026-12-23)
+    "known_bug_view_fold_crash_attrs_test": "small",  # 7,928 (2026-12-23)
+    "known_bug_view_fold_crash_copy_test": "small",  # 33,986 (2026-12-23)
+    "known_bug_view_fold_reboot_names_test": "small",  # 10,542 (2026-12-23)
+    "known_bug_view_fold_reboot_attrs_test": "small",  # 4,100 (2026-12-23)
+    "known_bug_view_fold_reboot_copy_test": "small",  # 2,378 (2026-12-23)
+    "known_bug_view_fold_reboot_carried_test": "small",  # 32,892 (2026-12-23)
     "known_bug_start_trusts_after_reboot_test": "small",  # not yet measured
     "known_bug_carry_touched_row_test": "small",  # not yet measured
     "known_bug_crash_rows_carried_test": "small",  # not yet measured

@@ -7,3 +7,14 @@
 # line here only shrinks, so that each new claim carries a `Grows:` trailer
 # that a reader judges: do not move a bug here to make the check pass.
 # shrink-only: lines
+view_fold_epoch | reads what View forgets (EpochView): the view is TLC's, not the code's
+view_fold_snapshot | reads what View forgets (ESnapView): the view is TLC's, not the code's
+view_fold_clock | reads what View forgets (FSnapView): the view is TLC's, not the code's
+view_fold_idle | reads what View forgets (IdleView): the view is TLC's, not the code's
+view_fold_crash_names | reads what View forgets (CrashImageD): the view is TLC's, not the code's
+view_fold_crash_attrs | reads what View forgets (CrashImage): the view is TLC's, not the code's
+view_fold_crash_copy | reads what View forgets (CrashImage's fKnown): the view is TLC's, not the code's
+view_fold_reboot_names | reads what View forgets (OptImage, D's row): the view is TLC's, not the code's
+view_fold_reboot_attrs | reads what View forgets (OptImage, F's row): the view is TLC's, not the code's
+view_fold_reboot_copy | reads what View forgets (OptImage's fKnown): the view is TLC's, not the code's
+view_fold_reboot_carried | reads what View forgets (Uncarried): the view is TLC's, not the code's
