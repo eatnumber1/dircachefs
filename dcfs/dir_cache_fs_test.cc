@@ -4429,6 +4429,28 @@ TEST_F(EstaleParentTest, ParentGoneForgetsTheChild) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
+// An object with two unknown names in one directory that is gone: the first
+// name's check forgets the directory's row, and the second finds none: the
+// child is gone too.
+TEST_F(EstaleParentTest, ParentGoneForTwoNamesForgetsTheChild) {
+  SetUpTree();
+  ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL "
+                       "WHERE name = CAST('f' AS BLOB)"),
+              IsOk());
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("INSERT INTO dentries (parent, name, state) VALUES "
+                            "(",
+                            d_, ", CAST('g' AS BLOB), 'unknown')")),
+      IsOk());
+  ASSERT_THAT(
+      BackingRenameat2(DirFd::Cwd(), Path("d"), DirFd::Cwd(), Path("e"), 0),
+      IsOk());
+  OpenByHandleFailures() = {ESTALE, ESTALE};
+  EXPECT_EQ(Getattr(f_).first.error, -ESTALE);
+  EXPECT_THAT(GetAttr(ctx_, f_).status(),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
 // The parent's handle fails but its name still holds it: the parent is
 // unreadable, so the child cannot be checked: EIO, both kept.
 TEST_F(EstaleParentTest, ParentStillThereRepliesEio) {
@@ -4446,6 +4468,51 @@ TEST_F(EstaleParentTest, ParentUnreadableRepliesEio) {
   OpenByHandleFailures() = {ESTALE, EIO};
   EXPECT_EQ(Getattr(f_).first.error, -EIO);
   ExpectKeptUnknown(ctx_, f_, d_, "f");
+}
+
+// The parent's handle opens, but the statx of its identity says ESTALE while
+// its name still holds it (an NFS client opens a handle from its own cache
+// and asks the server first with the statx, fs/nfs/export.c:
+// nfs_fh_to_dentry, Linux v6.18): the child cannot be checked: EIO, both
+// kept (formal/known_bugs/ident_net_unconfirmed_estale).
+TEST_F(EstaleParentTest, AParentWhoseStatxIsStaleKeepsTheChild) {
+  SetUpTree();
+  OpenByHandleFailures() = {ESTALE, 0};
+  StatxFailure() = ESTALE;  // The parent's: the child is not opened.
+  EXPECT_EQ(Getattr(f_).first.error, -EIO);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_EQ(StatxFailure(), 0) << "no statx";
+  ExpectKeptUnknown(ctx_, f_, d_, "f");
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "d"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  EXPECT_EQ(Getattr(f_).first.error, 0);  // The server answers again.
+}
+
+// The same ESTALE for the object itself is confirmed the same way: its name
+// still holds it: EIO, and the row is kept.
+TEST_F(DirCacheFSTest, AStaleStatxWithTheNameStillThereRepliesEio) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
+  StatxFailure() = ESTALE;
+  EXPECT_EQ(Getattr(f).first.error, -EIO);
+  ExpectKeptUnknown(ctx_, f, kRootInode, "f");
+  EXPECT_EQ(Getattr(f).first.error, 0);
+}
+
+// And a name that is gone forgets the row, as after an ESTALE of the open.
+TEST_F(DirCacheFSTest, AStaleStatxWithTheNameGoneForgetsTheRow) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(
+      BackingRenameat2(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  StatxFailure() = ESTALE;
+  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
+  EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
 }
 
 // An object whose only name a failed mutation left unknown (an unknown
@@ -7456,6 +7523,28 @@ TEST_F(AtimeTest, ALateCloseWhoseStatxFailsMarksTheRowUnknown) {
   ASSERT_THAT(Restart("boot"), IsOk());
   observers_->Remove(&at_probe);
   EXPECT_EQ(StatxFailure(), 0) << "no statx";
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(f));
+  EXPECT_THAT(at_probe.valid, Optional(false));
+}
+
+// A late close whose statx says ESTALE after the open and its identity check
+// passed (an NFS server's answer may change between two calls): the row is
+// there, so nothing shows the file gone, and the row is marked as above.
+TEST_F(AtimeTest, ALateCloseWhoseStatxIsStaleMarksTheRowUnknown) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  AttrsAtTheProbesEnd at_probe(f);
+  observers_->Add(&at_probe);
+  // The identity check's statx passes, the next one fails.
+  StatxHook() = [] { StatxHook() = [] { StatxFailure() = ESTALE; }; };
+  ASSERT_THAT(Restart("boot"), IsOk());
+  observers_->Remove(&at_probe);
+  EXPECT_FALSE(StatxHook()) << "no second statx";
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(Dirty(), Contains(f));
   EXPECT_THAT(at_probe.valid, Optional(false));
