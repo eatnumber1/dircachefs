@@ -2641,11 +2641,13 @@ TRACE_GROUP_B = [
 TRACE_GROUP_FILTERS = {
     "a": ":".join(TRACE_GROUP_A),
     "b": ":".join(TRACE_GROUP_B),
-    # Not the fault and crash sweeps, the interrupt sweep, the slope and
-    # transaction-count tests and the failed restore either: they record
-    # no trace and have targets of their own (as in dir_cache_fs_test's
-    # filter).
-    "c": "*-" + ":".join(TRACE_GROUP_A + TRACE_GROUP_B + [
+    # The rest of DirCacheFSTest, and in d everything of the other suites:
+    # a new test lands in c or d and no trace is ever left out. Not the fault
+    # and crash sweeps, the interrupt sweep, the slope and transaction-count
+    # tests and the failed restore: they record no trace and have targets of
+    # their own (as in dir_cache_fs_test's filter).
+    "c": "DirCacheFSTest.*-" + ":".join(TRACE_GROUP_A + TRACE_GROUP_B),
+    "d": "*-DirCacheFSTest.*:" + ":".join([
         "FaultSitesTest.*",
         "CrashSitesTest.*",
         "InterruptSweepTest.*",
@@ -2704,7 +2706,7 @@ TRACE_GROUP_FILTERS = {
         # MiB, 2026-12-21, reclaim_scans=0; (981 + 59 MiB kernel reservation)
         # x 1.5 = 1560, rounded up to 64 MiB. Groups a and b peak at 301 and
         # 304 MiB, well inside 1088; CI's group c ran out at 1088.
-        asan_mem = 1600 if group == "c" else 1088,
+        asan_mem = 1600 if group in ["c", "d"] else 1088,
         disks = ["vdb:ext4:32M"],
         initramfs = ":dir_cache_fs_trace_%s.cpio.gz" % group,
         lock = False,
