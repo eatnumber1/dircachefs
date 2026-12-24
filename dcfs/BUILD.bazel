@@ -410,6 +410,7 @@ cc_library(
       "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
+      "//tools/fuse_extract:__pkg__",
     ],
     # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every
     # dependent (style 1.6, russ 2026-10-10); dcfs/status.h refuses to build

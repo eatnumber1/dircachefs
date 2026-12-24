@@ -9,10 +9,15 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
@@ -24,6 +29,7 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/Lexer.h"
 #include "llvm/Support/Casting.h"
+#include "tools/fuse_extract/hand_built.h"
 #include "tools/fuse_extract/kinds.h"
 
 namespace dcfs {
@@ -35,7 +41,8 @@ using clang::FunctionDecl;
 using clang::MemberExpr;
 using clang::Stmt;
 
-std::string Where(const clang::NamedDecl *d, std::string_view root) {
+std::string Where(const clang::NamedDecl *absl_nonnull d,
+                  std::string_view root) {
   const clang::SourceManager &sm = d->getASTContext().getSourceManager();
   std::string_view file = sm.getFilename(sm.getExpansionLoc(d->getLocation()));
   if (!root.empty() && absl::ConsumePrefix(&file, root)) {
@@ -47,14 +54,15 @@ std::string Where(const clang::NamedDecl *d, std::string_view root) {
 // The parent of `s` when it is one statement; null for none, for two (a
 // designated initialiser's value: the designator and the semantic list), and
 // for a declaration or a type (an initialiser, a typeof's operand).
-const Stmt *StmtParent(const Stmt *s, ASTContext &context) {
+const Stmt *absl_nullable StmtParent(const Stmt *absl_nonnull s,
+                                     ASTContext &context) {
   auto parents = context.getParents(*s);
   return parents.size() == 1 ? parents[0].get<Stmt>() : nullptr;
 }
 
 // Whether `parent` of `at` still names the object `at` names: a subscript of
 // it, a field of it, parentheses, or a conversion that keeps the object.
-bool KeepsObject(const Stmt *parent, const Stmt *at) {
+bool KeepsObject(const Stmt *absl_nonnull parent, const Stmt *absl_nonnull at) {
   if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(parent)) {
     return cast->getCastKind() == clang::CK_ArrayToPointerDecay ||
            cast->getCastKind() == clang::CK_NoOp;
@@ -69,7 +77,7 @@ bool KeepsObject(const Stmt *parent, const Stmt *at) {
 // Whether the use of `member` is the target of a store: the member, under
 // subscripts, field accesses and conversions that keep the object, is the
 // left side of an assignment or the operand of an increment or decrement.
-bool IsStoreTarget(const MemberExpr *member, ASTContext &context) {
+bool IsStoreTarget(const MemberExpr *absl_nonnull member, ASTContext &context) {
   const Stmt *at = member;
   for (;;) {
     const Stmt *parent = StmtParent(at, context);
@@ -89,7 +97,7 @@ bool IsStoreTarget(const MemberExpr *member, ASTContext &context) {
   }
 }
 
-bool IsFuseArgsField(const MemberExpr *member) {
+bool IsFuseArgsField(const MemberExpr *absl_nonnull member) {
   std::string name = member->getMemberDecl()->getName().str();
   if (name != "in_args" && name != "in_numargs") {
     return false;
@@ -105,7 +113,7 @@ class ReadsInArgs final : public WholeTreeVisitor {
  public:
   explicit ReadsInArgs(ASTContext &context) : context_(context) {}
 
-  bool VisitMemberExpr(const MemberExpr *member) override {
+  bool VisitMemberExpr(const MemberExpr *absl_nonnull member) override {
     if (IsFuseArgsField(member) && !IsStoreTarget(member, context_)) {
       reads = true;
     }
@@ -125,7 +133,7 @@ class MinorTests final : public WholeTreeVisitor {
  public:
   explicit MinorTests(ASTContext &context) : context_(context) {}
 
-  bool VisitMemberExpr(const MemberExpr *member) override {
+  bool VisitMemberExpr(const MemberExpr *absl_nonnull member) override {
     if (member->getMemberDecl()->getName() != "minor") {
       return true;
     }
@@ -133,7 +141,8 @@ class MinorTests final : public WholeTreeVisitor {
     return true;
   }
 
-  bool VisitBinaryOperator(const clang::BinaryOperator *op) override {
+  bool VisitBinaryOperator(
+      const clang::BinaryOperator *absl_nonnull op) override {
     const auto *member =
         llvm::dyn_cast<MemberExpr>(op->getLHS()->IgnoreParenImpCasts());
     if (member == nullptr || member->getMemberDecl()->getName() != "minor") {
@@ -163,7 +172,8 @@ class MinorTests final : public WholeTreeVisitor {
 // climb ends at the translation unit, which has no parent. A node with two
 // parents (a designated initialiser's value: the designator and the
 // semantic list) climbs by the first; both lie under the same declaration.
-bool Under(const Stmt *s, const Stmt *ancestor, ASTContext &context) {
+bool Under(const Stmt *absl_nonnull s, const Stmt *absl_nonnull ancestor,
+           ASTContext &context) {
   clang::DynTypedNode at = clang::DynTypedNode::create(*s);
   for (;;) {
     if (at.get<Stmt>() == ancestor) {
@@ -181,7 +191,7 @@ bool Under(const Stmt *s, const Stmt *ancestor, ASTContext &context) {
 // `minor < N`, or a conjunction one side of which is such a test. It runs
 // only when every use of a field `minor` is a `<` with a constant on the
 // right (CompatRows, MinorTests), so such a comparison's N is a constant.
-bool ImpliesMinorBelow(const Expr *cond) {
+bool ImpliesMinorBelow(const Expr *absl_nonnull cond) {
   std::vector<const Expr *> work = {cond};
   while (!work.empty()) {
     const auto *op = llvm::dyn_cast<clang::BinaryOperator>(
@@ -213,7 +223,7 @@ bool IsArgsRecord(clang::QualType type) {
 // struct value, such as an assignment's, is a copy no store reaches the
 // object through), or is a pointer to one: where a walk of StageStores
 // starts.
-bool NamesArgs(const Stmt *s) {
+bool NamesArgs(const Stmt *absl_nonnull s) {
   const auto *e = llvm::dyn_cast<Expr>(s);
   if (e == nullptr) {
     return false;
@@ -235,7 +245,7 @@ bool NamesArgs(const Stmt *s) {
 // parentheses, or a pointer moved by an addition. A call that is given a
 // pointer and returns one, or an assignment that keeps one, names it too,
 // but may store.
-bool Renames(const Stmt *parent) {
+bool Renames(const Stmt *absl_nonnull parent) {
   const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent);
   const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(parent);
   return NamesArgs(parent) &&
@@ -259,7 +269,7 @@ class StageStores final : public WholeTreeVisitor {
  public:
   explicit StageStores(ASTContext &context) : context_(context) {}
 
-  bool VisitExpr(const Expr *e) override {
+  bool VisitExpr(const Expr *absl_nonnull e) override {
     if (!NamesArgs(e)) {
       return true;
     }
@@ -269,17 +279,17 @@ class StageStores final : public WholeTreeVisitor {
     return true;
   }
 
-  bool VisitLabelStmt(const clang::LabelStmt *label) override {
+  bool VisitLabelStmt(const clang::LabelStmt *absl_nonnull label) override {
     labels.push_back(label);
     return true;
   }
 
-  bool VisitSwitchStmt(const clang::SwitchStmt *s) override {
+  bool VisitSwitchStmt(const clang::SwitchStmt *absl_nonnull s) override {
     switches.push_back(s);
     return true;
   }
 
-  bool VisitIfStmt(const clang::IfStmt *s) override {
+  bool VisitIfStmt(const clang::IfStmt *absl_nonnull s) override {
     ifs.push_back(s);
     return true;
   }
@@ -293,7 +303,7 @@ class StageStores final : public WholeTreeVisitor {
   // The statement that stores, from the end of the walk from `e`; null when
   // the walk ends in a read. A walk with no statement parent ends with a
   // store at its last node (Under climbs from there through declarations).
-  const Stmt *StoreFrom(const Expr *e) {
+  const Stmt *absl_nullable StoreFrom(const Expr *absl_nonnull e) {
     const Stmt *at = e;
     for (;;) {
       const Stmt *parent = StmtParent(at, context_);
@@ -316,7 +326,7 @@ class StageStores final : public WholeTreeVisitor {
 
   // `s` past the implicit conversions above it, which are reported as what
   // they convert for (memset's call, not its converted argument).
-  const Stmt *Reported(const Stmt *s) {
+  const Stmt *absl_nonnull Reported(const Stmt *absl_nonnull s) {
     while (llvm::isa<clang::ImplicitCastExpr>(s)) {
       const Stmt *above = StmtParent(s, context_);
       if (above == nullptr) {
@@ -332,35 +342,39 @@ class StageStores final : public WholeTreeVisitor {
 
 // Whether a jump may enter `then` past the test above it: a label in it, or
 // a case label in it of a switch outside it.
-bool Entered(const StageStores &stage, const Stmt *then, ASTContext &context) {
-  if (absl::c_any_of(stage.labels, [&](const clang::LabelStmt *label) {
-        return Under(label, then, context);
-      })) {
+bool Entered(const StageStores &stage, const Stmt *absl_nonnull then,
+             ASTContext &context) {
+  if (absl::c_any_of(stage.labels,
+                     [&](const clang::LabelStmt *absl_nonnull label) {
+                       return Under(label, then, context);
+                     })) {
     return true;
   }
-  return absl::c_any_of(stage.switches, [&](const clang::SwitchStmt *sw) {
-    bool outside = !Under(sw, then, context);
-    for (const clang::SwitchCase *c = sw->getSwitchCaseList();
-         outside && c != nullptr; c = c->getNextSwitchCase()) {
-      if (Under(c, then, context)) {
-        return true;
-      }
-    }
-    return false;
-  });
+  return absl::c_any_of(
+      stage.switches, [&](const clang::SwitchStmt *absl_nonnull sw) {
+        bool outside = !Under(sw, then, context);
+        for (const clang::SwitchCase *c = sw->getSwitchCaseList();
+             outside && c != nullptr; c = c->getNextSwitchCase()) {
+          if (Under(c, then, context)) {
+            return true;
+          }
+        }
+        return false;
+      });
 }
 
 // Why a store of the stage is not inside a `minor < N` branch, or "" when
 // every one is. An if guards a store under its then-branch only when no
 // jump enters that branch past its test (Entered).
 std::string Unguarded(const StageStores &stage, ASTContext &context) {
-  auto guards = [&](const clang::IfStmt *s, const Stmt *store) {
+  auto guards = [&](const clang::IfStmt *absl_nonnull s,
+                    const Stmt *absl_nonnull store) {
     return Under(store, s->getThen(), context) &&
            ImpliesMinorBelow(s->getCond()) &&
            !Entered(stage, s->getThen(), context);
   };
   for (const Stmt *store : stage.stores) {
-    if (absl::c_none_of(stage.ifs, [&](const clang::IfStmt *s) {
+    if (absl::c_none_of(stage.ifs, [&](const clang::IfStmt *absl_nonnull s) {
           return guards(s, store);
         })) {
       const clang::SourceManager &sm = context.getSourceManager();
@@ -376,7 +390,7 @@ std::string Unguarded(const StageStores &stage, ASTContext &context) {
 }
 
 // What the row of the stage `f` says of it (CompatRows).
-std::string CompatOf(const FunctionDecl *f, ASTContext &context) {
+std::string CompatOf(const FunctionDecl *absl_nonnull f, ASTContext &context) {
   if (std::optional<std::string> why = UnlistedKind(f, EngineKinds())) {
     return absl::StrCat("not derived: ", *why);
   }
@@ -395,18 +409,19 @@ std::string CompatOf(const FunctionDecl *f, ASTContext &context) {
   return absl::StrCat("minor < ", absl::StrJoin(tests.thresholds, ";"));
 }
 
-bool IsHeaderOpcode(const clang::FieldDecl *field) {
+bool IsHeaderOpcode(const clang::FieldDecl *absl_nonnull field) {
   return field->getName() == "opcode" &&
          field->getParent()->getName() == "fuse_in_header";
 }
 
 // The field `member` names: in C a member expression names a field.
-const clang::FieldDecl *FieldOf(const MemberExpr *member) {
+const clang::FieldDecl *absl_nonnull FieldOf(
+    const MemberExpr *absl_nonnull member) {
   return llvm::cast<clang::FieldDecl>(member->getMemberDecl());
 }
 
 // Whether `e` is a struct fuse_args's opcode: the funnel's own header.
-bool IsArgsOpcode(const Expr *e) {
+bool IsArgsOpcode(const Expr *absl_nonnull e) {
   const auto *member = llvm::dyn_cast<MemberExpr>(e->IgnoreParenImpCasts());
   const auto *field =
       member == nullptr
@@ -427,7 +442,7 @@ class HeaderOpcodes final : public WholeTreeVisitor {
   // stores; any other use (a compound store, its address taken, a store
   // through which is not followed, an asm's output, a typeof) one not
   // derived.
-  bool VisitMemberExpr(const MemberExpr *member) override {
+  bool VisitMemberExpr(const MemberExpr *absl_nonnull member) override {
     if (!IsHeaderOpcode(FieldOf(member))) {
       return true;
     }
@@ -456,7 +471,8 @@ class HeaderOpcodes final : public WholeTreeVisitor {
   }
 
   // Assembly given a whole header, or its address, may store the opcode.
-  bool VisitGCCAsmStmt(const clang::GCCAsmStmt *assembly) override {
+  bool VisitGCCAsmStmt(
+      const clang::GCCAsmStmt *absl_nonnull assembly) override {
     if (IsAssemblyGiven(assembly, "fuse_in_header")) {
       AddNotDerived(assembly);
     }
@@ -464,7 +480,8 @@ class HeaderOpcodes final : public WholeTreeVisitor {
   }
 
   // The semantic form of a list says which field each value initialises.
-  bool VisitInitListExpr(const clang::InitListExpr *list) override {
+  bool VisitInitListExpr(
+      const clang::InitListExpr *absl_nonnull list) override {
     if (list->isSemanticForm()) {
       AddInitialised(list);
     }
@@ -481,7 +498,7 @@ class HeaderOpcodes final : public WholeTreeVisitor {
   // resizes it to numStructUnionElements and fills every field but an
   // unnamed bit-field. A union's holds the one member it sets: no kernel's
   // header is one, and its opcode is not derived here.
-  void AddInitialised(const clang::InitListExpr *init) {
+  void AddInitialised(const clang::InitListExpr *absl_nonnull init) {
     const clang::RecordDecl *record = init->getType()->getAsRecordDecl();
     if (record == nullptr || record->getName() != "fuse_in_header") {
       return;
@@ -505,7 +522,7 @@ class HeaderOpcodes final : public WholeTreeVisitor {
     }
   }
 
-  void Add(const Expr *value) {
+  void Add(const Expr *absl_nonnull value) {
     if (IsArgsOpcode(value)) {
       return;
     }
@@ -520,11 +537,11 @@ class HeaderOpcodes final : public WholeTreeVisitor {
         "op=", number, number == text ? "" : absl::StrCat("[", text, "]")));
   }
 
-  void AddNotDerived(const Stmt *s) {
+  void AddNotDerived(const Stmt *absl_nonnull s) {
     opcodes.insert(absl::StrCat("opcode not derived: `", Text(s), "`"));
   }
 
-  std::string Text(const Stmt *s) {
+  std::string Text(const Stmt *absl_nonnull s) {
     const clang::SourceManager &sm = context_.getSourceManager();
     return clang::Lexer::getSourceText(
                sm.getExpansionRange(s->getSourceRange()), sm,
@@ -535,6 +552,50 @@ class HeaderOpcodes final : public WholeTreeVisitor {
   ASTContext &context_;
 };
 
+// The row of a request built by hand whose wire is derived: as one of a struct
+// fuse_args whose reply is not waited for, as no struct fuse_req is made to
+// wait for one by, and with the fields its header is given.
+std::string DerivedByHand(std::string_view where, std::string_view op,
+                          std::string_view wire) {
+  std::vector<std::string_view> parts = absl::StrSplit(wire, " | ");
+  return absl::StrCat(
+      where, "#1 derived | via=", kCopyOne, " | ", op, " | ", parts[0],
+      " | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,"
+      "noreply:1,page_zeroing:0,page_replace:0 | compat=none | guard=- | ",
+      parts[1]);
+}
+
+// What `status` says, for a row: without the lines of this tool it came by.
+std::string_view StatusToString(const absl::Status &status) {
+  return status.message();
+}
+
+// Adds the rows of the requests `decl`, which `where` names, builds by hand.
+void AddHandBuilt(const clang::NamedDecl *absl_nonnull decl,
+                  std::string_view where, ASTContext &context,
+                  absl::btree_set<std::string> &rows) {
+  HeaderOpcodes stored(context);
+  stored.TraverseDecl(decl);
+  const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
+  bool one = stored.opcodes.size() == 1 && f != nullptr &&
+             f->doesThisDeclarationHaveABody() &&
+             absl::StartsWith(*stored.opcodes.begin(), "op=");
+  absl::StatusOr<std::string> wire =
+      one ? HandBuiltWire(f) : absl::NotFoundError("");
+  if (wire.ok()) {
+    rows.insert(DerivedByHand(where, *stored.opcodes.begin(), *wire));
+    return;
+  }
+  std::string why =
+      absl::IsNotFound(wire.status())
+          ? ""
+          : absl::StrCat(" | not derived: ", StatusToString(wire.status()));
+  for (const std::string &opcode : stored.opcodes) {
+    rows.insert(absl::StrCat(where, " not modelled: hand-built request | ",
+                             opcode, why));
+  }
+}
+
 }  // namespace
 
 std::vector<std::string> HandBuiltRows(std::string_view kernel,
@@ -543,16 +604,9 @@ std::vector<std::string> HandBuiltRows(std::string_view kernel,
   absl::btree_set<std::string> rows;
   for (ASTContext *context : units) {
     for (const clang::Decl *decl : context->getTranslationUnitDecl()->decls()) {
-      const auto *named = llvm::dyn_cast<clang::NamedDecl>(decl);
-      if (named == nullptr) {
-        continue;
-      }
-      HeaderOpcodes opcodes(*context);
-      opcodes.TraverseDecl(decl);
-      for (const std::string &opcode : opcodes.opcodes) {
-        rows.insert(absl::StrCat(kernel, " ", Where(named, root),
-                                 " not modelled: hand-built request | ",
-                                 opcode));
+      if (const auto *named = llvm::dyn_cast<clang::NamedDecl>(decl)) {
+        AddHandBuilt(named, absl::StrCat(kernel, " ", Where(named, root)),
+                     *context, rows);
       }
     }
   }

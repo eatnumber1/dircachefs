@@ -49,12 +49,18 @@ std::vector<std::string> CompatRows(std::string_view kernel,
 // fuse_read_interrupt and the forgets), which no engine row covers: per
 // declaration and opcode it stores into a struct fuse_in_header's `opcode`
 // (an assignment or any initialiser), other than a struct fuse_args's opcode
-// (the funnel's header, fuse_args_to_req),
+// (the funnel's header, fuse_args_to_req), one row, the table's (table.h,
+// KindOf). Bytes put in a header by an untyped copy are not seen (design: "What
+// complete means").
+
+// When what the function copies is derived (hand_built.h), a derived row
+// (analysis.h) with the fields its header is given,
+//   KERNEL FILE:FUNC#1 derived | via=fuse_copy_one | op=N[TEXT] | in=... |
+//       ... | guard=- | header=F,G
+// and else, with ` | not derived: WHY` last if it copies something,
 //   KERNEL FILE:FUNC not modelled: hand-built request | op=N[TEXT]
-// or `| opcode not derived: `EXPR`` (a value that is not a constant, an
-// increment, a decrement or the opcode's address taken). Every such row is
-// the table's (table.h, KindOf). Bytes put in a header by an untyped copy
-// are not seen (design: "What complete means").
+// or `| opcode not derived: `EXPR`` for a value that is not a constant, an
+// increment, a decrement or the opcode's address taken.
 std::vector<std::string> HandBuiltRows(
     std::string_view kernel, std::span<clang::ASTContext *const> units,
     std::string_view root);

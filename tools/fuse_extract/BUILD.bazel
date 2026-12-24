@@ -309,6 +309,49 @@ cc_test(
     ],
 )
 
+# What the requests the kernel builds by hand are on the wire (hand_built.h).
+cc_library(
+    name = "hand_built_lib",
+    srcs = ["hand_built.cc"],
+    hdrs = ["hand_built.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":kinds_lib",
+        "//dcfs:status",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "hand_built_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["hand_built_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_lib",
+        ":survey_lib",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Who reads a request's arguments and which protocol minors the compat stage
 # tests (survey.h).
 cc_library(
@@ -319,11 +362,15 @@ cc_library(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     visibility = ["//visibility:private"],
     deps = [
+        ":hand_built_lib",
         ":kinds_lib",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
 )
