@@ -32,18 +32,17 @@ if [ -z "$base_lines" ] || [ -z "$base_branches" ]; then
 	exit 2
 fi
 
-# A branch count of 2^31 or more is not a count: llvm-cov computes a branch's
-# count as a difference of region counters, and counters that lost an update,
-# or a function that returns in two processes after a fork
-# (docs/coverage.md, "Known coverage artifacts"), give a negative difference,
-# which it prints as 4294967295 (and the combined report sums those over the
-# tests: 4294967562). Such a branch would count as taken, so the report
-# cannot be trusted: name every one and fail. scripts/cov-lcov.sh refuses
-# these per test, so a failure here is a count that arrived another way.
+# A branch count of 3 * 2^30 or more is not a count but a negative difference
+# of region counters that lost an update, or that a function returning in two
+# processes counted twice (docs/coverage.md, "Known coverage artifacts"): 2^32
+# less those updates (27 in the case measured), summed over the tests. It would
+# count as taken: name every one and fail. scripts/cov-lcov.sh refuses these
+# per test, so a failure here arrived another way. Real counts, 2.45 * 10^9 at
+# most on 2026-12-24, are under the bound.
 artifacts=$(awk '
 	/^SF:/ { sf = substr($0, 4) }
 	/^BRDA:/ { split(substr($0, 6), f, ",")
-		if (f[4] != "-" && f[4] + 0 >= 2147483648)
+		if (f[4] != "-" && f[4] + 0 >= 3221225472)
 			print sf ":" f[1] " branch " f[2] "." f[3] " count " f[4] }
 ' "$lcov")
 if [ -n "$artifacts" ]; then

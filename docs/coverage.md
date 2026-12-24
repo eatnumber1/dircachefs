@@ -432,7 +432,7 @@ Numbers in the report that are not counts of what ran.
   functions with a negative branch count in three two-vCPU runs, 1 and 1 on
   one vCPU, none in five runs with atomic increments.
   Fix: `coverage --copt=-fprofile-update=atomic` in `.bazelrc`.
-  Guard: `tools/coverage_gate.sh` fails on any branch count of 2^31 or more,
+  Guard: `tools/coverage_gate.sh` fails on any branch count of 3 * 2^30 or more,
   naming the file, line and branch (rerun the job; the report is not
   trustworthy until the artifact is gone). A count that is merely too low
   (a lost update that does not make a difference negative) cannot be seen

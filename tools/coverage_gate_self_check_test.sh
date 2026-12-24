@@ -62,8 +62,9 @@ fi
 rm -f "$summary"
 # A branch count of 2^32-1 is llvm-cov's reading of a negative difference of
 # two counters (step 26.14c, docs/coverage.md), not a count: the gate fails
-# naming the branch instead of counting it as taken; a large real count below
-# 2^31 is a count.
+# naming the branch instead of counting it as taken; a large real count, such
+# as the 2,454,216,170 comparisons of the kernel's analysis in
+# tools/fuse_extract (CI run 51606385800), is a count.
 expect fail artifact_count.lcov "dcfs/a.cc:863 branch 1.2 count 4294967295"
 expect pass large_count.lcov "ok: lines 80.00"
 # A test's own source (dcfs/*_test.cc) and dcfs/testonly/ are not code under
