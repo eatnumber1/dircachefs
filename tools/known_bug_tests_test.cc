@@ -336,6 +336,7 @@ TEST(KnownBugTestsTest, ABugWithNoRowIsRefused) {
           "formal/known_bug_model_only.txt has no line for it; fix: add `b | "
           "//target Suite.Case` naming the test that fails if the code made "
           "that mistake, or `b | limitation: Fnnnn` naming the open row, or "
+          "`b | planned: Fnnnn` naming the open row that brings its code, or "
           "the line `b | WHY` to formal/known_bug_model_only.txt if it has "
           "no code counterpart, or (only for an old bug that has no test "
           "yet, and only with a `Grows:` trailer) `unmapped: b`",
@@ -920,6 +921,35 @@ TEST(KnownBugTestsTest, ALimitationNeedsAnOpenRow) {
                        kSee)));
 }
 
+// A bug of a scheme whose code doesn't exist yet: the row that brings the code
+// can't be closed while the bug has no test.
+TEST(KnownBugTestsTest, APlannedBugNeedsTheOpenRowThatBringsItsCode) {
+  EXPECT_THAT(
+      Judge("a | planned: F1\nb | planned: F2\nc | planned: F3\n"
+            "d | planned: x\ne | planned: F4\n",
+            {"a", "b", "c", "d", "e"}),
+      ElementsAre(
+          absl::StrCat("formal/known_bug_tests.txt line 2 names the row F2 "
+                       "as the one that brings the code, but it is closed; "
+                       "fix: map the bug to the test that fails if the code "
+                       "makes the mistake, or name the open row that brings "
+                       "the code now",
+                       kSee),
+          absl::StrCat("formal/known_bug_tests.txt line 3 names the row F3 "
+                       "as the one that brings the code, but it has no file "
+                       "docs/plan/followups/F3.tsv; fix: name the open row "
+                       "that brings the code (ls docs/plan/followups/)",
+                       kSee),
+          absl::StrCat("formal/known_bug_tests.txt line 4 says `planned: x`, "
+                       "which names no row; fix: write `planned: Fnnnn`",
+                       kSee),
+          absl::StrCat("formal/known_bug_tests.txt line 5 names the row F4 "
+                       "as the one that brings the code, but its file states "
+                       "no state; fix: give the row's file its state in the "
+                       "sixth field (open or closed), or name another row",
+                       kSee)));
+}
+
 TEST(KnownBugTestsTest, ARowThatIsNotOfTheFormIsRefused) {
   EXPECT_THAT(
       Judge("a |\nb | model-only:\nc | //t:unit_test | model-only: why\n"
@@ -930,7 +960,8 @@ TEST(KnownBugTestsTest, ARowThatIsNotOfTheFormIsRefused) {
           absl::StrCat(
               "formal/known_bug_tests.txt line 1 has no test, reason or "
               "limitation after the bug; fix: write `a | //target "
-              "Suite.Case` or `a | limitation: Fnnnn`, or the line `a | WHY` "
+              "Suite.Case`, `a | limitation: Fnnnn` or `a | planned: Fnnnn`, "
+              "or the line `a | WHY` "
               "in formal/known_bug_model_only.txt or, for an old bug, "
               "`unmapped: a`",
               kSee),
@@ -941,9 +972,8 @@ TEST(KnownBugTestsTest, ARowThatIsNotOfTheFormIsRefused) {
                        "`Grows:` trailer that a reader judges",
                        kSee),
           absl::StrCat("formal/known_bug_tests.txt line 3 mixes a "
-                       "`model-only:` or `limitation:` with other fields; "
-                       "fix: a row is tests, or one reason, or one "
-                       "limitation",
+                       "`model-only:`, `limitation:` or `planned:` with "
+                       "other fields; fix: a row is tests, or one of these",
                        kSee),
           absl::StrCat("formal/known_bug_tests.txt line 4 has the field "
                        "`//t:unit_test A.B C.D`, which is not `//target` or "
@@ -956,8 +986,9 @@ TEST(KnownBugTestsTest, ARowThatIsNotOfTheFormIsRefused) {
                        kSee),
           absl::StrCat("formal/known_bug_tests.txt line 6 has no test, "
                        "reason or limitation after the bug; fix: write "
-                       "`bare | //target Suite.Case` or `bare | limitation: "
-                       "Fnnnn`, or the line `bare | WHY` in "
+                       "`bare | //target Suite.Case`, `bare | limitation: "
+                       "Fnnnn` or `bare | planned: Fnnnn`, or the line `bare "
+                       "| WHY` in "
                        "formal/known_bug_model_only.txt or, for an old bug, "
                        "`unmapped: bare`",
                        kSee),

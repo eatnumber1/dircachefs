@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
@@ -31,6 +32,7 @@ namespace {
 
 constexpr std::string_view kModelOnly = "model-only:";
 constexpr std::string_view kLimitation = "limitation:";
+constexpr std::string_view kPlanned = "planned:";
 constexpr std::string_view kFormalPrefix = "//formal:known_bug_";
 constexpr std::string_view kTestSuffix = "_test";
 
@@ -39,14 +41,14 @@ struct Test {
   std::string test_case;  // `Suite.Case`, or empty
 };
 
-enum class Kind { kTests, kLimitation, kUnmapped };
+enum class Kind { kTests, kLimitation, kPlanned, kUnmapped };
 
 struct Row {
   int line = 0;
   std::string bug = {};
   Kind kind = Kind::kTests;
   std::vector<Test> tests = {};
-  std::string followup = {};  // a limitation's `Fnnnn`
+  std::string followup = {};  // a limitation's or a plan's `Fnnnn`
 };
 
 // "formal/known_bug_tests.txt line N " and the rest of the sentence.
@@ -68,7 +70,8 @@ bool IsFollowupId(std::string_view id) {
 
 bool IsReason(std::string_view field) {
   return absl::StartsWith(field, kModelOnly) ||
-         absl::StartsWith(field, kLimitation);
+         absl::StartsWith(field, kLimitation) ||
+         absl::StartsWith(field, kPlanned);
 }
 
 // The tests of a row's fields; a refusal for a field that is not one.
@@ -117,22 +120,24 @@ void RefuseModelOnlyHere(const Row &row, std::vector<Refusal> *problems) {
                 "`Grows:` trailer that a reader judges"));
 }
 
-// The row of a `BUG | limitation: Fnnnn` line (or a refused `model-only:`),
-// from the one field after the bug.
+// The row of a `BUG | limitation: Fnnnn` or `BUG | planned: Fnnnn` line (or a
+// refused `model-only:`), from the one field after the bug.
 std::optional<Row> ParseReason(Row row, std::string_view field,
                                std::vector<Refusal> *problems) {
   if (absl::ConsumePrefix(&field, kModelOnly)) {
     RefuseModelOnlyHere(row, problems);
     return std::nullopt;
   }
-  absl::ConsumePrefix(&field, kLimitation);
-  row.kind = Kind::kLimitation;
+  bool planned = absl::ConsumePrefix(&field, kPlanned);
+  if (!planned) absl::ConsumePrefix(&field, kLimitation);
+  row.kind = planned ? Kind::kPlanned : Kind::kLimitation;
+  std::string_view word = planned ? kPlanned : kLimitation;
   row.followup = std::string(absl::StripAsciiWhitespace(field));
   if (!IsFollowupId(row.followup)) {
     Refuse(problems,
-           At(row.line, Phrase("says `limitation: ", row.followup,
+           At(row.line, Phrase("says `", word, " ", row.followup,
                                "`, which names no row")),
-           Phrase("write `limitation: Fnnnn`"));
+           Phrase("write `", word, " Fnnnn`"));
     return std::nullopt;
   }
   return row;
@@ -155,8 +160,9 @@ std::optional<Row> ParseRow(int line, std::string_view text,
     Refuse(problems,
            At(line, Phrase("has no test, reason or limitation after the "
                            "bug")),
-           Phrase("write `", row.bug, " | //target Suite.Case` or `", row.bug,
-                  " | limitation: Fnnnn`, or the line `", row.bug,
+           Phrase("write `", row.bug, " | //target Suite.Case`, `", row.bug,
+                  " | limitation: Fnnnn` or `", row.bug,
+                  " | planned: Fnnnn`, or the line `", row.bug,
                   " | WHY` in formal/known_bug_model_only.txt or, for an old "
                   "bug, `unmapped: ",
                   row.bug, "`"));
@@ -164,9 +170,9 @@ std::optional<Row> ParseRow(int line, std::string_view text,
   }
   if (fields.size() > 1 && absl::c_any_of(fields, IsReason)) {
     Refuse(problems,
-           At(line, Phrase("mixes a `model-only:` or `limitation:` with "
-                           "other fields")),
-           Phrase("a row is tests, or one reason, or one limitation"));
+           At(line, Phrase("mixes a `model-only:`, `limitation:` or "
+                           "`planned:` with other fields")),
+           Phrase("a row is tests, or one of these"));
     return std::nullopt;
   }
   if (IsReason(fields.front())) {
@@ -510,41 +516,54 @@ void JudgeTest(
       Phrase("spell the case as Suite.Case, as the source defines it"));
 }
 
-void JudgeLimitation(
+// The follow-up row that a limitation or a planned bug names: it must be open,
+// so that it isn't closed while the bug has no test.
+void JudgeFollowup(
     const Row &row,
     absl::FunctionRef<std::optional<std::string>(const std::string &)> row_text,
-    std::vector<Refusal> *problems) {
+    std::vector<Refusal> *absl_nonnull problems) {
+  bool planned = row.kind == Kind::kPlanned;
+  std::string_view as =
+      planned ? "as the one that brings the code" : "as a limitation";
+  std::string_view open =
+      planned ? "that brings the code" : "that records the limitation";
   std::optional<std::string> text = row_text(row.followup);
   if (!text.has_value()) {
     Refuse(problems,
-           At(row.line, Phrase("names the row ", row.followup,
-                               " as a limitation, but it has no file "
+           At(row.line, Phrase("names the row ", row.followup, " ", as,
+                               ", but it has no file "
                                "docs/plan/followups/",
                                row.followup, ".tsv")),
-           Phrase("name the open row that records the limitation (ls "
-                  "docs/plan/followups/)"));
+           Phrase("name the open row ", open, " (ls docs/plan/followups/)"));
     return;
   }
   FollowupState state = FollowupStateOf(*text);
   if (state.row == FollowupRow::kOpen) return;
   if (state.row == FollowupRow::kNoState) {
     Refuse(problems,
-           At(row.line, Phrase("names the row ", row.followup,
-                               " as a limitation, but its file states no "
+           At(row.line, Phrase("names the row ", row.followup, " ", as,
+                               ", but its file states no "
                                "state")),
            Phrase("give the row's file its state in the sixth field (open "
                   "or closed), or name another row"));
     return;
   }
   if (state.row == FollowupRow::kUnknown) {
-    Refuse(
-        problems,
-        At(row.line, Phrase("names the row ", row.followup,
-                            " as a limitation, but its state `", state.status,
-                            "` is not one the check knows "
-                            "(tools/known_bug_tests.cc lists them)")),
-        Phrase("give the row one of the listed states, or add the new "
-               "one to FollowupStateOf with whether it is open"));
+    Refuse(problems,
+           At(row.line, Phrase("names the row ", row.followup, " ", as,
+                               ", but its state `", state.status,
+                               "` is not one the check knows "
+                               "(tools/known_bug_tests.cc lists them)")),
+           Phrase("give the row one of the listed states, or add the new "
+                  "one to FollowupStateOf with whether it is open"));
+    return;
+  }
+  if (planned) {
+    Refuse(problems,
+           At(row.line, Phrase("names the row ", row.followup, " ", as,
+                               ", but it is closed")),
+           Phrase("map the bug to the test that fails if the code makes the "
+                  "mistake, or name the open row that brings the code now"));
     return;
   }
   Refuse(problems,
@@ -814,8 +833,8 @@ void JudgeRow(
                                ", which is no known bug of the model")),
            Phrase("delete the row, or rename it to the known bug it is for "
                   "(//formal:known_bug_NAME_test is the bug NAME)"));
-  } else if (row.kind == Kind::kLimitation) {
-    JudgeLimitation(row, row_text, problems);
+  } else if (row.kind == Kind::kLimitation || row.kind == Kind::kPlanned) {
+    JudgeFollowup(row, row_text, problems);
   } else {
     for (const Test &test : row.tests) {
       JudgeTest(row, test, rules, source_text, problems);
@@ -963,7 +982,9 @@ std::vector<Refusal> KnownBugTestsProblems(
         Phrase("add `", bug,
                " | //target Suite.Case` naming the test that fails if the "
                "code made that mistake, or `",
-               bug, " | limitation: Fnnnn` naming the open row, or the line `",
+               bug, " | limitation: Fnnnn` naming the open row, or `", bug,
+               " | planned: Fnnnn` naming the open row that brings its code, "
+               "or the line `",
                bug,
                " | WHY` to formal/known_bug_model_only.txt if it has no "
                "code counterpart, or (only for an old bug that has no test "

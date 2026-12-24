@@ -1922,7 +1922,6 @@ tools/known_bug_tests.cc|ConsumeWord|pointer_without_nullability|1
 tools/known_bug_tests.cc|DirectiveOf|pointer_without_nullability|1
 tools/known_bug_tests.cc|InDisabledArm|pointer_without_nullability|1
 tools/known_bug_tests.cc|JudgeFilter|pointer_without_nullability|1
-tools/known_bug_tests.cc|JudgeLimitation|pointer_without_nullability|1
 tools/known_bug_tests.cc|JudgeModelOnly|pointer_without_nullability|2
 tools/known_bug_tests.cc|JudgeRow|pointer_without_nullability|2
 tools/known_bug_tests.cc|JudgeTest|pointer_without_nullability|1

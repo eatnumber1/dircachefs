@@ -3812,6 +3812,7 @@ cc_library(
     hdrs = ["known_bug_tests.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/base:nullability",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         ":guest_test_graph",

@@ -14,10 +14,14 @@
 #   NAME | limitation: Fnnnn
 #     the code has the mistake and says so: Fnnnn is the open follow-up
 #     row (docs/plan/followups/Fnnnn.tsv) that records it.
+#   NAME | planned: Fnnnn
+#     the code doesn't exist yet: Fnnnn is the open follow-up row that brings
+#     it, and it can't be closed while this row stands: the change that brings
+#     the code maps the bug to its test.
 #   unmapped: NAME
 #     the interim: nobody has yet said which test fails. These rows only
 #     shrink: replace one with a real row as the tests of its bug land.
-#     A new bug gets a real row from the change that adds it.
+#     A new bug gets one of the rows above from the change that adds it.
 #
 # A bug with no code counterpart is a line of
 # formal/known_bug_model_only.txt, not a row here.
