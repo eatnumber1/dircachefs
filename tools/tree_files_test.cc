@@ -2,15 +2,19 @@
 // The files handed to the tree checks are the files git tracks: the declared
 // lists (tools/tree_files.bzl) against `git ls-files` of the real checkout, so
 // a package missing from them or an untracked file in a glob fails. The one
-// check that asks git: `external` and local. The lists are the environment
-// variables BUILD_FILES, CPP_FILES, GUEST_FILES (everything under
-// test/qemu/guest), PROTO_FILES, QUERY_FILES (tools/style_matchers/*.query),
-// RULE_FILES and DOC_FILES.
+// check that asks git: `external` and local. The lists are the variables
+// BUILD_FILES, CPP_FILES, GUEST_FILES (test/qemu/guest), PROTO_FILES,
+// QUERY_FILES (tools/style_matchers/*.query), RULE_FILES and DOC_FILES; and
+// ALL_FILES_MANIFEST (every name) and CONTENT_FILES_MANIFEST (the files of
+// the CONTENT_PATTERNS kinds, as opposed to LEFT_OUT_PATTERNS: basename
+// endings `*.md` and exact names).
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -19,6 +23,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/test_environment.h"
@@ -45,6 +50,40 @@ absl::btree_set<std::string> Declared(std::string_view name) {
     paths.emplace(path);
   }
   return paths;
+}
+
+// The paths the manifest file named by the environment variable `name` lists,
+// one per line.
+absl::btree_set<std::string> DeclaredInFile(std::string_view name) {
+  absl::StatusOr<std::string> manifest = ReadFileToString(Env(name));
+  EXPECT_THAT(manifest, absl_testing::IsOk());
+  absl::btree_set<std::string> paths;
+  for (std::string_view line :
+       absl::StrSplit(manifest.value_or(""), '\n', absl::SkipEmpty())) {
+    paths.emplace(line);
+  }
+  return paths;
+}
+
+// Whether the basename of `path` is one of the space-separated `patterns`: an
+// ending (`*.md`) or an exact name (`init`).
+bool MatchesKind(std::string_view path,
+                 const std::vector<std::string> &patterns) {
+  size_t slash = path.rfind('/');
+  std::string_view name =
+      slash == std::string_view::npos ? path : path.substr(slash + 1);
+  for (std::string_view pattern : patterns) {
+    if (absl::ConsumePrefix(&pattern, "*") ? absl::EndsWith(name, pattern)
+                                           : name == pattern) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<std::string> Patterns(std::string_view variable) {
+  return absl::StrSplit(Env(variable), absl::ByAnyChar(" \n"),
+                        absl::SkipEmpty());
 }
 
 bool IsBuildFile(std::string_view path) {
@@ -86,6 +125,15 @@ constexpr Fix kPackageFix = {
     .added =
         "add its package to TREE_PACKAGES and call tree_files() in its "
         "BUILD file (tools/tree_files.bzl)",
+    .removed = "git add the file, or delete it (tools/tree_files.bzl)"};
+// ALL_FILES_MANIFEST: the names of every file of a kind in CONTENT_FILES or
+// LEFT_OUT_FILES (tools/tree_files.bzl), and CONTENT_FILES_MANIFEST the files
+// of the first. A file of another kind is tracked and not declared.
+constexpr Fix kAllFix = {
+    .added =
+        "add its kind to CONTENT_FILES (a check opens it) or LEFT_OUT_FILES "
+        "(none does) in tools/tree_files.bzl, or do not track it; or add its "
+        "package to TREE_PACKAGES",
     .removed = "git add the file, or delete it (tools/tree_files.bzl)"};
 // PROTO_FILES: the env of //tools:tree_files_test in tools/BUILD.bazel, which
 // names none, and its data.
@@ -229,9 +277,26 @@ TEST(DifferencesFixTest, DocFixIsSpelledOut) {
                           "tools/BUILD.bazel"));
 }
 
+// Whether `path` may be a capture that nobody has read yet: what the notes'
+// directory holds besides notes and scripts (NOTES in tools/tree_files.bzl).
+bool IsCapture(std::string_view path) {
+  return absl::StartsWith(path, "docs/plan/notes/") &&
+         !absl::EndsWith(path, ".md") && !absl::EndsWith(path, ".py");
+}
+
 class TreeFilesTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    // Read once, before the first change of directory: the path is a
+    // runfile's, and the directory stays changed for the next test.
+    static const absl::NoDestructor<absl::btree_set<std::string>> kAll(
+        DeclaredInFile("ALL_FILES_MANIFEST"));
+    static const absl::NoDestructor<absl::btree_set<std::string>> kContent(
+        DeclaredInFile("CONTENT_FILES_MANIFEST"));
+    content_patterns_ = Patterns("CONTENT_PATTERNS");
+    left_out_patterns_ = Patterns("LEFT_OUT_PATTERNS");
+    all_declared_ = *kAll;
+    content_declared_ = *kContent;
     std::filesystem::current_path(
         std::filesystem::canonical(Env("MODULE_BAZEL")).parent_path());
     std::vector<std::string> argv = {"git", "ls-files"};
@@ -257,6 +322,10 @@ class TreeFilesTest : public ::testing::Test {
   }
 
   absl::btree_set<std::string> tracked_;
+  std::vector<std::string> content_patterns_;
+  std::vector<std::string> left_out_patterns_;
+  absl::btree_set<std::string> all_declared_;
+  absl::btree_set<std::string> content_declared_;
 };
 
 TEST(DifferencesTest, EqualListsReportNothing) {
@@ -301,6 +370,40 @@ TEST_F(TreeFilesTest, EveryBuildFileIsDeclared) {
   EXPECT_THAT(
       Differences(Declared("BUILD_FILES"), Tracked(IsBuildFile), kPackageFix),
       IsEmpty());
+}
+
+// The files //tools:repo_shape_test reads: the name of every tracked file, so
+// a file of a new kind fails here, and the content of the kinds a check opens.
+TEST_F(TreeFilesTest, EveryTrackedFileIsDeclared) {
+  const auto &content = content_patterns_;
+  const auto &left_out = left_out_patterns_;
+  EXPECT_THAT(
+      Differences(all_declared_,
+                  Tracked([&content, &left_out](const std::string &path) {
+                    return MatchesKind(path, content) ||
+                           MatchesKind(path, left_out);
+                  }),
+                  kAllFix),
+      IsEmpty());
+}
+
+TEST_F(TreeFilesTest, EveryTrackedFileOfAContentKindIsStaged) {
+  const auto &content = content_patterns_;
+  EXPECT_THAT(Differences(content_declared_,
+                          Tracked([&content](const std::string &path) {
+                            return MatchesKind(path, content) &&
+                                   !IsCapture(path);
+                          }),
+                          kAllFix),
+              IsEmpty());
+}
+
+// Nothing of the kinds left out is staged (no capture goes to an executor).
+TEST_F(TreeFilesTest, NoFileOfAnotherKindIsStaged) {
+  for (const std::string &path : content_declared_) {
+    EXPECT_TRUE(MatchesKind(path, content_patterns_)) << path;
+    EXPECT_FALSE(IsCapture(path)) << path;
+  }
 }
 
 TEST_F(TreeFilesTest, EveryCppFileIsDeclared) {

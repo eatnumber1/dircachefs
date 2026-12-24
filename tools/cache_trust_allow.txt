@@ -23,12 +23,12 @@
 # being handed //:MODULE.bazel.
 # shrink-only: bars:2
 external | //tools/diff_coverage:no_input_dir_test | reads the files git tracks or would, through MODULE.bazel's real path | F318
-external | //tools:repo_shape_test | walks the tree through MODULE.bazel's symlink: Bazel cannot declare every directory of third_party as inputs | F996
+external | //tools:repo_shape_local_test | asks git which files are binary (`git ls-files --eol`), which no declared file says | F996
 external | //tools:tree_files_test | compares the declared file lists with `git ls-files` of the real checkout | F1494
 module-file | //third_party/llvm:source_overlay_test | reads only that file | F1494
 module-file | //tools:history_gate_lib_test | reads only that file, to tie kCheckerPins to the calls it names | F1494
 module-file | //tools/sbom:sbom_test | reads only that file | F1494
 module-file | //tools:repo_shape_self_check_test | reads MODULE.bazel and its lock as declared data, with the pins the one-copy check reads | F1494
 no-remote-exec | //tools/diff_coverage:no_input_dir_test | reads the tree by its real path (see its external line) | F318
-no-remote-exec | //tools:repo_shape_test | reads the tree by its real path (see its external line) | F996
+no-remote-exec | //tools:repo_shape_local_test | reads the tree by its real path (see its external line) | F996
 no-remote-exec | //tools:tree_files_test | reads the tree by its real path (see its external line) | F1494

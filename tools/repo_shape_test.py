@@ -1,19 +1,24 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Repository-shape rules over the real source tree (plan step 26.13).
+"""Repository-shape rules over the source tree (plan step 26.13).
 
-The tree is found through the real path of MODULE.bazel (a symlink into the
-workspace). Bazel cannot declare "every directory of third_party" as inputs,
-so the target is tagged `external` (never served from the test cache).
+//tools:repo_shape_test reads the tree from the runfiles: root=. and
+files=<//tools:all_files_manifest>, the names of the tracked files (their
+content only for the kinds in tools/tree_files.bzl CONTENT_FILES), which
+repo_shape.declare_files makes the checks' tree (no git, no real checkout), so
+it runs on an executor and is served from the cache. test_graph=<//tools:
+test_graph> is the graph of every test, which host_tests_kernel_layer and
+mechanized_labels read. argv: root=. files=... test_graph=... RepoShapeTest.
 
-argv: anchor=<MODULE.bazel> test_graph=<//tools:test_graph> RepoShapeTest.
-The second is the graph of every test, which host_tests_kernel_layer and
-mechanized_labels read.
+//tools:repo_shape_local_test runs RepoShapeLocalTest, the checks that ask git
+for its index or open every tracked file (LOCAL_CHECKS), over the real
+checkout, found through the real path of MODULE.bazel (a symlink into the
+workspace): argv anchor=<MODULE.bazel>
+RepoShapeLocalTest. It is tagged `external` (never served from the test cache).
 
-//tools:shipped_sources_test runs the other class of this file, whose checks
-read files Bazel does declare, so it runs on an executor and is served from the
-cache: argv root=. (its runfiles) shipped_sources=<//dcfs:shipped_sources>
-ShippedSourcesTest. The manifest lists the shipped binaries' C and C++ sources,
-which approved_settings and fds_never_paths read from the runfiles.
+//tools:shipped_sources_test runs the other class of this file: argv root=.
+(its runfiles) shipped_sources=<//dcfs:shipped_sources> ShippedSourcesTest.
+The manifest lists the shipped binaries' C and C++ sources, which
+approved_settings and fds_never_paths read from the runfiles.
 """
 
 import concurrent.futures
@@ -34,6 +39,15 @@ def problems_of(index):
     return repo_shape.CHECKS[index](ROOT["root"])
 
 
+class RepoShapeLocalTest(unittest.TestCase):
+
+    def test_every_local_check_is_clean(self):
+        for check in repo_shape.LOCAL_CHECKS:
+            with self.subTest(check=check.__name__):
+                problems = check(ROOT["root"])
+                self.assertEqual([], problems, "\n".join(problems))
+
+
 class RepoShapeTest(unittest.TestCase):
 
     def test_every_check_is_clean(self):
@@ -44,7 +58,8 @@ class RepoShapeTest(unittest.TestCase):
                 CHECKS_AT_A_TIME,
                 mp_context=multiprocessing.get_context("fork")) as pool:
             running = [(check.__name__, pool.submit(problems_of, index))
-                       for index, check in enumerate(repo_shape.CHECKS)]
+                       for index, check in enumerate(repo_shape.CHECKS)
+                       if check not in repo_shape.LOCAL_CHECKS]
             for name, future in running:
                 with self.subTest(check=name):
                     problems = future.result()
@@ -92,6 +107,8 @@ def main():
                 os.path.realpath(arg[len("anchor="):]))
         elif arg.startswith("root="):
             ROOT["root"] = arg[len("root="):]
+        elif arg.startswith("files="):
+            repo_shape.declare_files(ROOT["root"], arg[len("files="):])
         elif arg.startswith("shipped_sources="):
             ROOT["shipped_sources"] = arg[len("shipped_sources="):]
         elif arg.startswith("test_graph="):

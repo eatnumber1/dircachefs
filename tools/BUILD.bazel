@@ -11,6 +11,7 @@ load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
 load("//tools:first_party_objects.bzl", "linked_objects")
 load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
+load("//tools:remote_cpus.bzl", "remote_cpus")
 load("//tools:shipped_sources.bzl", "shipped_sources")
 load(
     "//tools:toolchain_probe.bzl",
@@ -21,7 +22,16 @@ load(
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:staged_test.bzl", "staged_test")
 load("//tools:test_roots.bzl", "DAILY_TEST_ROOTS", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
-load("//tools:tree_files.bzl", "TREE_BUILD_FILES", "TREE_CPP_FILES")
+load(
+    "//tools:tree_files.bzl",
+    "CONTENT_FILES",
+    "LEFT_OUT_FILES",
+    "TREE_ALL_FILES",
+    "TREE_BUILD_FILES",
+    "TREE_CPP_FILES",
+    "TREE_NAMES",
+    "tree_manifest",
+)
 load("//tools:wrap_binaries.bzl", "wrap_manifest")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
@@ -805,35 +815,62 @@ shipped_sources(
     binaries = [":approved_settings_fixture"],
 )
 
-# Every check in repo_shape.CHECKS is clean over the real source tree (the
-# list `python3 -I tools/repo_shape.py` prints the problems of). It walks the
-# tree (found through MODULE.bazel's symlink): Bazel cannot declare "every
-# directory of third_party" as inputs, so the target is
-# `external` (never cached) and is cheap.
+# The checks over the tree, read from the runfiles: :all_files_manifest lists
+# every tracked file (//tools:tree_files_test holds it against `git ls-files`)
+# and the files are its data, so Bazel caches the result and a remote executor
+# runs it. The checks that ask git for its index (approved_binaries) or open
+# every tracked file, the captures of docs/plan/notes too (ascii_only,
+# shell_in_the_tree), are :repo_shape_local_test's.
 py_test(
     name = "repo_shape_test",
     size = "small",
-    # 53 checks over the tree, 50 s of CPU, six at a time (its cpu tag).
-    # A hang inside a check emits no event, so Bazel's timeout is the only
-    # signal. It runs on this machine: 27 s at a load of 30 on 8 CPUs, 184 s
-    # one at a time (2026-12-23), when a load of 79 once took it past 300 s.
+    # 52 checks over the tree, 50 s of CPU, six at a time (its cpu tag). A
+    # hang inside a check emits no event, so Bazel's timeout is the only
+    # signal.
     timeout = "long",
     srcs = ["repo_shape_test.py"],
     args = [
-        "anchor=$(location //:MODULE.bazel)",
+        "root=.",
+        "files=$(rootpath :all_files_manifest)",
         "test_graph=$(rootpath :test_graph)",
         "RepoShapeTest",
     ],
     data = [
+        ":all_files_manifest",
         ":test_graph",
+    ],
+    # The six processes of CHECKS_AT_A_TIME, as the executor sees them.
+    exec_properties = remote_cpus(6, 4096),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    tags = ["cpu:6"],
+    deps = [":repo_shape_lib"],
+)
+
+# approved_binaries asks git which files are binary (`git ls-files --eol`),
+# which no declared file says; ascii_only and shell_in_the_tree open every
+# tracked file, 1195 captures that the declared files leave out
+# (docs/plan/notes). So it reads the real checkout through the real path of
+# MODULE.bazel: `external` (never cached), on this machine.
+py_test(
+    name = "repo_shape_local_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["repo_shape_test.py"],
+    args = [
+        "anchor=$(location //:MODULE.bazel)",
+        "RepoShapeLocalTest",
+    ],
+    data = [
         "//:MODULE.bazel",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    main = "repo_shape_test.py",
+    # :repo_shape_test compiles the same source into the same file.
+    precompile = "disabled",
     tags = [
-        "cpu:6",
         "external",
         "no-remote-exec",
     ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":repo_shape_lib"],
 )
 
@@ -3074,6 +3111,22 @@ filegroup(
     srcs = TREE_CPP_FILES,
 )
 
+# The files of the CONTENT_FILES kinds (tree_all of each package) and the list
+# of every file's name, of the LEFT_OUT_FILES kinds too, //tools:repo_shape_test
+# reads the tree by. //tools:tree_files_test holds both against `git ls-files`.
+filegroup(
+    name = "all_files",
+    testonly = True,
+    srcs = TREE_ALL_FILES,
+)
+
+tree_manifest(
+    name = "all_files_manifest",
+    testonly = True,
+    names = TREE_NAMES,
+    srcs = [":all_files"],
+)
+
 # The check of the lists above (and of //:rule_files and //:docs_for_totw)
 # against `git ls-files`: a package missing from TREE_PACKAGES, or a file in a
 # glob that git does not track, fails it. The one place that asks git, so it
@@ -3086,6 +3139,8 @@ cc_test(
     data = [
         ":all_build_files",
         ":all_cpp_files",
+        ":all_files_manifest",
+        ":all_files_manifest_content.txt",
         "//:.claude/settings.json",
         "//:MODULE.bazel",
         "//:docs_for_totw",
@@ -3094,6 +3149,10 @@ cc_test(
         "//tools/style_matchers:matchers",
     ],
     env = {
+        "ALL_FILES_MANIFEST": "$(rootpath :all_files_manifest)",
+        "CONTENT_FILES_MANIFEST": "$(rootpath :all_files_manifest_content.txt)",
+        "CONTENT_PATTERNS": " ".join(CONTENT_FILES),
+        "LEFT_OUT_PATTERNS": " ".join(LEFT_OUT_FILES),
         "BUILD_FILES": "$(rootpaths :all_build_files)",
         "CPP_FILES": "$(rootpaths :all_cpp_files)",
         "DOC_FILES": "$(rootpaths //:docs_for_totw) $(rootpath //:.claude/settings.json)",
@@ -3110,6 +3169,8 @@ cc_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        "//dcfs/testonly:files",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":test_environment",
         "//dcfs:subprocess",

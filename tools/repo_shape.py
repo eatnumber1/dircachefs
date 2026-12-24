@@ -303,6 +303,104 @@ NOT_TESTS = frozenset({
 })
 
 
+# The declared files of the tree: None (the real checkout, walked and asked
+# of git) or (root, sorted paths) once declare_files has read a manifest, as
+# //tools:repo_shape_test does from its runfiles.  Every directory walk and
+# listing of the checks, and their list of tracked files, then come from it.
+DECLARED = None
+
+
+def declare_files(root, manifest):
+    """Reads the tree from the paths `manifest` lists (one per line) and no
+    longer from the file system below `root` or from git."""
+    global DECLARED
+    with open(manifest, encoding="utf-8") as f:
+        paths = sorted(set(f.read().splitlines()))
+    dirs = {"": (set(), set())}
+    for path in paths:
+        head, _, name = path.rpartition("/")
+        dirs.setdefault(head, (set(), set()))[1].add(name)
+        while head:
+            parent, _, child = head.rpartition("/")
+            dirs.setdefault(parent, (set(), set()))[0].add(child)
+            head = parent
+    DECLARED = (os.path.abspath(root), paths, dirs, frozenset(paths))
+
+
+def declared_dir(path):
+    """(subdirectories, files) of the directory `path` of the declared tree,
+    or None if it holds none."""
+    rel = os.path.relpath(path, DECLARED[0])
+    return DECLARED[2].get("" if rel == "." else rel)
+
+
+def walk(path):
+    """os.walk(path), over the declared files if there are any."""
+    if DECLARED is None:
+        yield from os.walk(path)
+        return
+    entry = declared_dir(path)
+    if entry is None:
+        return
+    dirnames, names = sorted(entry[0]), sorted(entry[1])
+    yield path, dirnames, names
+    for name in dirnames:
+        yield from walk(os.path.join(path, name))
+
+
+def listdir(path):
+    """os.listdir(path), over the declared files if there are any."""
+    if DECLARED is None:
+        return os.listdir(path)
+    entry = declared_dir(path)
+    if entry is None:
+        raise FileNotFoundError(path)
+    return sorted(entry[0] | entry[1])
+
+
+def isfile(path):
+    """os.path.isfile(path), over the declared names if there are any: a file
+    whose content is left out of the runfiles is there all the same."""
+    if DECLARED is None:
+        return os.path.isfile(path)
+    rel = os.path.relpath(path, DECLARED[0])
+    return os.path.isfile(path) if rel.startswith("..") else rel in DECLARED[3]
+
+
+def exists(path):
+    """os.path.exists(path), over the declared names if there are any."""
+    if DECLARED is None:
+        return os.path.exists(path)
+    if os.path.relpath(path, DECLARED[0]).startswith(".."):
+        return os.path.exists(path)
+    return isfile(path) or declared_dir(path) is not None
+
+
+def glob_files(root, pattern):
+    """The paths glob.glob finds for `pattern` (relative to `root`, with
+    `*` and `?` and no `**`; a name starting with a dot only for a pattern
+    that does), as full paths: files and directories, as glob.glob's."""
+    if DECLARED is None:
+        return glob.glob(glob.escape(root) + "/" + pattern)
+    want = pattern.split("/")
+    return [os.path.join(root, path)
+            for path in sorted(set(DECLARED[1]) | set(DECLARED[2]) - {""})
+            if len(path.split("/")) == len(want) and all(
+                fnmatch.fnmatchcase(name, part) and (
+                    part.startswith(".") or not name.startswith("."))
+                for name, part in zip(path.split("/"), want))]
+
+
+def list_files(root):
+    """The tracked files: `git ls-files -co --exclude-standard`, or the
+    declared files."""
+    if DECLARED is not None:
+        return list(DECLARED[1])
+    return subprocess.run(
+        ["git", "ls-files", "-co", "--exclude-standard"], cwd=root,
+        capture_output=True, text=True, check=True).stdout.splitlines()
+
+
 def read(root, *parts):
     with open(os.path.join(root, *parts), encoding="utf-8") as f:
         return f.read()
@@ -316,7 +414,7 @@ def problem(path, what, fix, rule_file):
 
 def guest_scripts(root):
     guest = os.path.join(root, "test", "qemu", "guest")
-    return sorted(n for n in os.listdir(guest) if n.endswith(".sh"))
+    return sorted(n for n in listdir(guest) if n.endswith(".sh"))
 
 
 def third_party_readmes(root, tracked=None):
@@ -327,7 +425,7 @@ def third_party_readmes(root, tracked=None):
     names = {path.split("/")[1] for path in tracked_files(root, tracked)
              if path.startswith("third_party/") and path.count("/") >= 2}
     for name in sorted(names):
-        if not os.path.isfile(os.path.join(base, name, "README.md")):
+        if not isfile(os.path.join(base, name, "README.md")):
             problems.append(problem(
                 "third_party/%s/" % name,
                 "has no README.md (a pin's README says what it is and how "
@@ -406,7 +504,7 @@ def guest_sleeps(root):
     problems = []
     guest = os.path.join(root, "test", "qemu", "guest")
     actual = {}
-    for name in sorted(os.listdir(guest)):
+    for name in sorted(listdir(guest)):
         if not (name.endswith(".sh") or name == "init"):
             continue
         path = "test/qemu/guest/" + name
@@ -442,7 +540,7 @@ def guest_shell_files(root):
     """The *.sh files under test/qemu/, as paths relative to the root."""
     found = []
     base = os.path.join(root, "test", "qemu")
-    for directory, _, names in os.walk(base):
+    for directory, _, names in walk(base):
         for name in names:
             if name.endswith(".sh"):
                 found.append(
@@ -498,7 +596,7 @@ def test_qemu_shell_files(root):
     whose first line is a shell shebang (the guest's init among them), so an
     extensionless shell file added anywhere under test/qemu/ is counted."""
     files = guest_shell_files(root)
-    for directory, _, names in os.walk(os.path.join(root, "test", "qemu")):
+    for directory, _, names in walk(os.path.join(root, "test", "qemu")):
         for name in names:
             if name.endswith(".sh"):
                 continue
@@ -592,7 +690,7 @@ def shell_in_the_tree(root, tracked=None):
     test helper): the reviewer catches those."""
     problems = []
     for parts in (SHELL_FILES_LIST, SHELL_SHEBANGS_LIST):
-        if not os.path.isfile(os.path.join(root, *parts)):
+        if not isfile(os.path.join(root, *parts)):
             problems.append(problem(
                 "/".join(parts), "is missing, so the shell in the tree was "
                 "not checked", "restore it from git (the lists only shrink)",
@@ -870,7 +968,7 @@ PRODUCTION_DIRS = ("dcfs", "bench")
 
 def production_sources(root):
     for top in PRODUCTION_DIRS:
-        for dirpath, dirnames, names in os.walk(os.path.join(root, top)):
+        for dirpath, dirnames, names in walk(os.path.join(root, top)):
             dirnames[:] = sorted(d for d in dirnames if d != "testonly")
             for name in sorted(names):
                 if (name.endswith((".h", ".cc")) and
@@ -1025,7 +1123,7 @@ def testonly_template_and_function_names(root):
     tests = [set(), set()]
     production = [set(), set()]
     for top in ("dcfs", "bench", "tools", "test", "third_party"):
-        for dirpath, _, files in os.walk(os.path.join(root, top)):
+        for dirpath, _, files in walk(os.path.join(root, top)):
             for name in files:
                 if not name.endswith((".h", ".cc")):
                     continue
@@ -1112,9 +1210,9 @@ def fixed_array_files(root):
     """dcfs/*.h, dcfs/*.cc and tools/*.cc, not *_test.cc (testonly/ is a
     subdirectory and is not listed)."""
     for top, exts in (("dcfs", (".h", ".cc")), ("tools", (".cc",))):
-        for name in sorted(os.listdir(os.path.join(root, top))):
+        for name in sorted(listdir(os.path.join(root, top))):
             if (name.endswith(exts) and not name.endswith("_test.cc") and
-                    os.path.isfile(os.path.join(root, top, name))):
+                    isfile(os.path.join(root, top, name))):
                 yield "%s/%s" % (top, name)
 
 
@@ -1187,7 +1285,7 @@ def project_prefix_sites(text):
 
 def project_prefix(root):
     problems = []
-    for dirpath, _, names in os.walk(os.path.join(root, "dcfs")):
+    for dirpath, _, names in walk(os.path.join(root, "dcfs")):
         for name in sorted(names):
             if not name.endswith((".h", ".cc")):
                 continue
@@ -1219,7 +1317,7 @@ def absl_macro_files(root):
     (fixtures included)."""
     for top in ("dcfs", "bench", "tools",
                 os.path.join("test", "qemu", "guest")):
-        for dirpath, _, names in os.walk(os.path.join(root, top)):
+        for dirpath, _, names in walk(os.path.join(root, top)):
             for name in sorted(names):
                 if name.endswith((".h", ".cc")):
                     yield os.path.relpath(os.path.join(dirpath, name), root)
@@ -1368,7 +1466,7 @@ CARRIED_INVENTORIED = {
 def carried_rows(root):
     """The manifest's rows, each the list of its fields; [] if there is no
     manifest (`carried_copies` reports that)."""
-    if not os.path.exists(os.path.join(root, *CARRIED_MANIFEST)):
+    if not exists(os.path.join(root, *CARRIED_MANIFEST)):
         return []
     return table_rows(root, CARRIED_MANIFEST)
 
@@ -1390,10 +1488,7 @@ def spdx_licenses(root, tracked=None):
     git's list (`git ls-files -co --exclude-standard`) unless given.
     """
     if tracked is None:
-        tracked = subprocess.run(
-            ["git", "ls-files", "-co", "--exclude-standard"], cwd=root,
-            capture_output=True, text=True,
-            check=True).stdout.splitlines()
+        tracked = list_files(root)
     allowed = {row[0] for row in table_rows(root, SPDX_ALLOWED_LIST)}
     listed = {row[0]: (row[1], row[2])
               for row in table_rows(root, THIRD_PARTY_LIST)}
@@ -1479,10 +1574,7 @@ def wrapped_text(path):
 def tracked_files(root, tracked):
     if tracked is not None:
         return tracked
-    return subprocess.run(
-        ["git", "ls-files", "-co", "--exclude-standard"], cwd=root,
-        capture_output=True, text=True,
-        check=True).stdout.splitlines()
+    return list_files(root)
 
 
 def unfenced_lines(text, markdown):
@@ -1699,7 +1791,7 @@ def markdown_form(root, tracked=None):
     actual = {}
     for path in sorted(p for p in tracked_files(root, tracked)
                        if p.endswith(".md") and p not in exempt and
-                       os.path.isfile(os.path.join(root, p))):
+                       isfile(os.path.join(root, p))):
         if is_generated_page(root, path):
             continue
         count = len(markdown_form_problem_lines(read_bytes_text(root, path)))
@@ -2140,7 +2232,7 @@ def warning_suppressions(root, tracked=None):
                  path.endswith(".bzl"))
         if not (build or path.endswith((".c", ".cc", ".h"))):
             continue
-        if path in unmodified or not os.path.isfile(os.path.join(root, path)):
+        if path in unmodified or not isfile(os.path.join(root, path)):
             continue
         if build and path.startswith("third_party/"):
             continue
@@ -2174,11 +2266,11 @@ def warning_suppressions(root, tracked=None):
                 "tools/repo_shape.py, at the narrowest scope (one target, "
                 "one file, a few lines)",
                 "docs/rules/style/suppress-narrowly.md"))
-    ours = os.path.isfile(os.path.join(root, "tools", "repo_shape.py"))
+    ours = isfile(os.path.join(root, "tools", "repo_shape.py"))
     for index, (path, needle, scope, _) in enumerate(SUPPRESSION_ENTRIES):
         if index in used:
             continue
-        if not os.path.isfile(os.path.join(root, path)) and not ours:
+        if not isfile(os.path.join(root, path)) and not ours:
             continue
         problems.append(problem(
             path, "the suppression `%s` (%s) suppresses nothing: no line "
@@ -2822,7 +2914,7 @@ def shrink_only_markers(root, tracked=None):
     problems = []
     unmodified = unmodified_copies(root)
     for path in tracked_files(root, tracked):
-        if not path.endswith(".txt") or not os.path.isfile(
+        if not path.endswith(".txt") or not isfile(
                 os.path.join(root, path)):
             continue
         if not listed_text_file(root, path, unmodified):
@@ -2867,7 +2959,7 @@ def shrink_only_markers(root, tracked=None):
     for path in sorted(HEADERLESS_LISTS):
         full = os.path.join(root, path)
         lines = [line for line in read(root, path).splitlines()
-                 if line.strip()] if os.path.isfile(full) else []
+                 if line.strip()] if isfile(full) else []
         if not (lines and lines[0].startswith("#")):
             continue
         problems.append(problem(
@@ -3018,7 +3110,7 @@ def own_cpp_files(root, path, tracked):
              if os.path.basename(p) == "BUILD.bazel" and p != path and
              os.path.dirname(p) + "/" != directory}
     carried = set(unmodified_copies(root))
-    if os.path.exists(os.path.join(root, *THIRD_PARTY_LIST)):
+    if exists(os.path.join(root, *THIRD_PARTY_LIST)):
         carried |= {row[0] for row in table_rows(root, THIRD_PARTY_LIST)
                     if not (row[3:] and row[3].startswith("ours"))}
     return sorted(
@@ -3049,7 +3141,7 @@ def style_reason_problem(root, reason, path=None):
                 "followup row" % (STYLE_C_ONLY, STYLE_CARRIED,
                                   STYLE_FIXTURES))
     for row in rows:
-        if not os.path.exists(os.path.join(
+        if not exists(os.path.join(
                 root, "docs", "plan", "followups", row + ".tsv")):
             return "names %s, which is no file of docs/plan/followups/" % row
     return None
@@ -3095,7 +3187,7 @@ def style_read_problems(root, tracked, with_call, ours):
             (STYLE_TEST_TARGET, package),
             "take it off the data and args, or add the call", STYLE_RULE))
     unjudged = {}
-    if os.path.exists(os.path.join(root, *STYLE_UNJUDGED_LIST)):
+    if exists(os.path.join(root, *STYLE_UNJUDGED_LIST)):
         for line in read(root, *STYLE_UNJUDGED_LIST).splitlines():
             line = line.strip()
             if line and not line.startswith("#"):
@@ -3255,7 +3347,7 @@ def library_defines_main(root, graph):
             if not (src.startswith("//") and src.endswith((".cc", ".cpp"))):
                 continue
             path = src[2:].replace(":", "/", 1).lstrip("/")
-            if not os.path.isfile(os.path.join(root, path)):
+            if not isfile(os.path.join(root, path)):
                 continue
             text = read_bytes_text(root, path)
             if MAIN_DEFINITION_RE.search(text) and FLAG_NAME_RE.search(text):
@@ -3427,11 +3519,11 @@ def comment_names(root, tracked=None):
         words.update(NAME_WORD_RE.findall(base))
         if path.endswith(NAME_CODE_SUFFIXES) or base in (
                 "BUILD", "BUILD.bazel"):
-            if os.path.isfile(os.path.join(root, path)):
+            if isfile(os.path.join(root, path)):
                 words |= code_words(path, read(root, path))
     problems = []
     listed = {}
-    if os.path.isfile(os.path.join(root, *COMMENT_NAMES_LIST)):
+    if isfile(os.path.join(root, *COMMENT_NAMES_LIST)):
         list_path = "/".join(COMMENT_NAMES_LIST)
         for number, line in enumerate(
                 read(root, *COMMENT_NAMES_LIST).splitlines(), 1):
@@ -3572,7 +3664,7 @@ def nearest_package(root, rel):
     BUILD.bazel at or above the file `rel`, or None."""
     directory = os.path.dirname(rel)
     while True:
-        if os.path.exists(os.path.join(root, directory, "BUILD.bazel")):
+        if exists(os.path.join(root, directory, "BUILD.bazel")):
             return directory
         if not directory:
             return None
@@ -3589,13 +3681,13 @@ def scan_covers_cxx(root):
     problems = []
     tools_build = ""
     path = os.path.join(root, "tools", "BUILD.bazel")
-    if os.path.exists(path):
+    if exists(path):
         with open(path, encoding="utf-8") as f:
             tools_build = f.read()
     start = tools_build.find('name = "approved_macros_test"')
     reader = tools_build[start:tools_build.find("\n)\n", start)]
     for top in SCAN_DIRS:
-        for dirpath, dirnames, names in os.walk(os.path.join(root, top)):
+        for dirpath, dirnames, names in walk(os.path.join(root, top)):
             dirnames[:] = sorted(d for d in dirnames if d != "style_matchers")
             for name in sorted(names):
                 if not name.endswith((".h", ".cc")):
@@ -4407,7 +4499,7 @@ def rule_files(root):
     for one it cannot parse, which is rules_gen's to report."""
     for topic in rules_gen.topic_dirs(root):
         directory = os.path.join(root, rules_gen.RULES_DIR, topic)
-        for name in sorted(os.listdir(directory)):
+        for name in sorted(listdir(directory)):
             if not name.endswith(".md") or name.startswith("_"):
                 continue
             path = "%s/%s/%s" % (rules_gen.RULES_DIR, topic, name)
@@ -4445,7 +4537,7 @@ def rule_links(root):
             target = os.path.normpath(
                 target.lstrip("/") if target.startswith("/")
                 else os.path.join(os.path.dirname(path), target))
-            if not os.path.exists(os.path.join(root, target)):
+            if not exists(os.path.join(root, target)):
                 line = text.count("\n", 0, match.start(1)) + 1
                 problems.append(problem(
                     "%s:%d" % (path, line),
@@ -4461,7 +4553,7 @@ def agents_md_rules_say_when(root):
     tools/rules_gen.py checks the field, and that `purpose` and `who` come
     with it."""
     agents = os.path.join(root, "AGENTS.md")
-    if not os.path.isfile(agents):
+    if not isfile(agents):
         return []
     with open(agents, encoding="utf-8") as f:
         linked = {target.split("#", 1)[0].lstrip("/")
@@ -4519,7 +4611,7 @@ def mechanized_label_problem(root, graph, label):
                 "name the check by its function's name")
     if kind == "style_matcher" and name:
         query = "%s/%s.query" % (STYLE_MATCHERS_DIR, name)
-        if os.path.isfile(os.path.join(root, query)):
+        if isfile(os.path.join(root, query)):
             return None
         return ("which has no %s" % query,
                 "name a matcher of %s/ by its file's stem" %
@@ -4541,7 +4633,7 @@ def mechanized_labels(root, graph):
     problems = []
     for topic in rules_gen.topic_dirs(root):
         directory = os.path.join(root, rules_gen.RULES_DIR, topic)
-        for name in sorted(os.listdir(directory)):
+        for name in sorted(listdir(directory)):
             if not name.endswith(".md") or name.startswith("_"):
                 continue
             path = "%s/%s/%s" % (rules_gen.RULES_DIR, topic, name)
@@ -4632,7 +4724,7 @@ def carried_copies(root, tracked=None):
     unmodified copies match their upstream hash; every `.c` file under tools/
     and test/qemu/ and every `.c`, `.cc` and `.h` file under third_party/ has
     a row (step 25.63). `tracked` is git's list unless given."""
-    if not os.path.exists(os.path.join(root, *CARRIED_MANIFEST)):
+    if not exists(os.path.join(root, *CARRIED_MANIFEST)):
         return [problem(
             MANIFEST_PATH, "is missing",
             "create it with a row for every carried third-party copy and "
@@ -4986,16 +5078,23 @@ def cxx_loops(text):
         for lp in loops if lp["reasons"])
 
 
+def loop_scanner(path):
+    """The loop and comment readers for a Python, shell or C or C++ file, or
+    None for any other: by its name, so no other file is opened."""
+    if path.endswith(".py"):
+        return python_loops, python_comment_lines
+    if path.endswith((".sh", ".sh.tpl")) or path == SHELL_INIT:
+        return shell_loops, shell_comment_lines
+    if path.endswith((".c", ".cc", ".h")):
+        return cxx_loops, cxx_comment_lines
+    return None
+
+
 def waiting_loop_scan(path, text):
     """([(line, last line, reasons)], {line: (comment, alone)}) for
     a Python, shell or C or C++ file, or None for any other."""
-    if path.endswith(".py"):
-        scan = python_loops, python_comment_lines
-    elif path.endswith((".sh", ".sh.tpl")) or path == SHELL_INIT:
-        scan = shell_loops, shell_comment_lines
-    elif path.endswith((".c", ".cc", ".h")):
-        scan = cxx_loops, cxx_comment_lines
-    else:
+    scan = loop_scanner(path)
+    if scan is None:
         return None
     loops, comment_lines_of = scan
     found = loops(text)
@@ -5023,7 +5122,7 @@ def waiting_loops(root, tracked=None):
     found = {}
     problems = []
     for path in sorted(tracked_files(root, tracked)):
-        if path in exempt:
+        if path in exempt or loop_scanner(path) is None:
             continue
         try:
             scanned = waiting_loop_scan(path, read(root, path))
@@ -5457,7 +5556,7 @@ def model_registry(root):
     (a gap with no reason is a problem and excuses nothing), and the rows
     and lines that do not parse."""
     components, gaps, problems = {}, {}, []
-    if not os.path.isfile(os.path.join(root, *MODELS_LIST)):
+    if not isfile(os.path.join(root, *MODELS_LIST)):
         return components, gaps, [registry_problem(
             "is missing, so no component is known to have a model or a "
             "gap (no answer)",
@@ -5503,7 +5602,7 @@ def registry_source_problems(root, name, sources):
     """The paths or globs of `sources` (comma-separated) that match nothing."""
     problems = []
     for source in (part.strip() for part in sources.split(",")):
-        matches = glob.glob(glob.escape(root) + "/" + source)
+        matches = glob_files(root, source)
         if not source or not matches:
             problems.append(registry_problem(
                 "lists %s with the source path %s, which does not exist" %
@@ -5525,7 +5624,7 @@ def registry_model_file(root, name, kind, path, problems):
             (name, kind, path),
             "name a TLA+ module of formal/, or `-` and a `gap:` line"))
         return False
-    if not os.path.isfile(os.path.join(root, path)):
+    if not isfile(os.path.join(root, path)):
         problems.append(registry_problem(
             "lists %s with the %s %s, which does not exist" %
             (name, kind, path),
@@ -5544,7 +5643,7 @@ def formal_model_registry(root):
     A trace spec covers a model if its EXTENDS line names it (the same reading
     as the trace specs of formal/)."""
     components, gaps, problems = model_registry(root)
-    if not os.path.isfile(os.path.join(root, *MODELS_LIST)):
+    if not isfile(os.path.join(root, *MODELS_LIST)):
         return problems
     if not components:
         problems.append(registry_problem(
@@ -5776,7 +5875,7 @@ def bazel_clients_list(root):
     rows `path | reason`. A row with no reason is a problem and excuses
     nothing."""
     listed, problems = {}, []
-    if not os.path.isfile(os.path.join(root, *BAZEL_CLIENTS_LIST)):
+    if not isfile(os.path.join(root, *BAZEL_CLIENTS_LIST)):
         return listed, [bazel_clients_problem(
             "is missing, so no file is known to run Bazel outside the gate "
             "(no answer)",
@@ -5815,7 +5914,7 @@ def bazel_through_the_gate(root, tracked=None):
     a program held in another variable, and not a test file."""
     tracked = set(tracked_files(root, tracked))
     listed, problems = bazel_clients_list(root)
-    if not os.path.isfile(os.path.join(root, *BAZEL_CLIENTS_LIST)):
+    if not isfile(os.path.join(root, *BAZEL_CLIENTS_LIST)):
         return problems
     calls = {}
     for path in bazel_client_files(tracked):
@@ -6066,7 +6165,7 @@ def plan_ids(root):
     exception may name as the work that removes it."""
     rows = followup_rows(root)[0]
     steps = set()
-    for path in sorted(glob.glob(os.path.join(root, PLAN_PHASES_GLOB))):
+    for path in sorted(glob_files(root, PLAN_PHASES_GLOB)):
         with open(path, encoding="utf-8") as f:
             steps.update(PLAN_HEADING_RE.findall(f.read()))
     return ({row["id"] for row in rows if followups.is_open(row)},
@@ -6229,7 +6328,7 @@ def one_copy_of_each_library(root):
     problems = []
     for path in ONE_COPY_INPUTS + ("/".join(LIBRARIES_LIST),
                                    "/".join(ONE_COPY_LIST)):
-        if not os.path.isfile(os.path.join(root, path)):
+        if not isfile(os.path.join(root, path)):
             problems.append(one_copy_problem(
                 path, "is missing, so the copies of a library cannot be "
                 "counted (no answer)",
@@ -6459,9 +6558,9 @@ def python_frozen(root, tracked=None):
     exempt = unmodified_copies(root)
     tracked = [path for path in tracked_files(root, tracked)
                if path not in exempt and
-               os.path.isfile(os.path.join(root, path))]
+               isfile(os.path.join(root, path))]
     list_name = "/".join(PYTHON_FILES_LIST)
-    if not os.path.isfile(os.path.join(root, *PYTHON_FILES_LIST)):
+    if not isfile(os.path.join(root, *PYTHON_FILES_LIST)):
         return [problem(
             list_name, "is missing, so no Python file or target can be "
             "judged", "restore the list of the Python files and targets "
@@ -6508,7 +6607,7 @@ def agents_md_links(root, tracked=None):
     and a tree without it (a test's fixture) has nothing to check."""
     del tracked
     agents = os.path.join(root, "AGENTS.md")
-    if not os.path.isfile(agents):
+    if not isfile(agents):
         return []
     with open(agents, encoding="utf-8") as f:
         text = f.read()
@@ -6518,7 +6617,7 @@ def agents_md_links(root, tracked=None):
         if target.startswith("#") or re.match(r"[a-z][a-z0-9+.-]*:", target):
             continue
         path = target.split("#", 1)[0].lstrip("/")
-        if not os.path.isfile(os.path.join(root, path)):
+        if not isfile(os.path.join(root, path)):
             line = text.count("\n", 0, match.start(1)) + 1
             problems.append(problem(
                 "AGENTS.md:%d" % line,
@@ -6545,7 +6644,7 @@ def no_alpine_labels(root, tracked=None):
         if not (path == "MODULE.bazel" or path.endswith(".bzl") or
                 os.path.basename(path) == "BUILD.bazel"):
             continue
-        if not os.path.isfile(os.path.join(root, path)):
+        if not isfile(os.path.join(root, path)):
             continue
         for number, line in enumerate(read(root, path).splitlines(), 1):
             if ALPINE_LABEL_RE.search(line):
@@ -6662,7 +6761,7 @@ def refusal_rule_problems(root, refusals, function, line, rule):
     where = "%s:%d" % (refusals, line)
     cite = "%s cites %s" % (function, path)
     if not (path.endswith((".md", ".bzl")) and
-            os.path.isfile(os.path.join(root, path))):
+            isfile(os.path.join(root, path))):
         return [problem(
             where, "%s, which is not a .md or .bzl file of the tree" % cite,
             "cite a file of the tree that states the requirement",
@@ -6728,7 +6827,7 @@ def refusal_clause(root):
     of the macros."""
     problems = []
     for _, refusals in REFUSAL_PACKAGES:
-        if not os.path.isfile(os.path.join(root, refusals)):
+        if not isfile(os.path.join(root, refusals)):
             continue
         try:
             tree = ast.parse(read(root, refusals))
@@ -6757,7 +6856,7 @@ def refusal_package_of(root, path):
     while directory:
         if directory in dict(REFUSAL_PACKAGES):
             return directory
-        if any(os.path.isfile(os.path.join(root, directory, build))
+        if any(isfile(os.path.join(root, directory, build))
                for build in ("BUILD", "BUILD.bazel")):
             return None
         directory = os.path.dirname(directory)
@@ -6906,7 +7005,7 @@ def fail_takes_refusals(root, tracked=None):
     for path in sorted(tracked_files(root, tracked)):
         if not (path.endswith(".bzl") and
                 refusal_package_of(root, path) and
-                os.path.isfile(os.path.join(root, path))):
+                isfile(os.path.join(root, path))):
             continue
         try:
             tree = ast.parse(read(root, path))
@@ -6959,7 +7058,7 @@ def repository_rules_reproducible(root, tracked=None):
     problems = []
     for path in sorted(tracked_files(root, tracked)):
         if not (path.endswith(".bzl") and
-                os.path.isfile(os.path.join(root, path))):
+                isfile(os.path.join(root, path))):
             continue
         text = read(root, path)
         if "repository_rule" not in text:
@@ -7000,6 +7099,13 @@ def repository_rules_reproducible(root, tracked=None):
                 "docs/rules/style/bazel-style.md"))
     return problems
 
+
+# The checks that run over the real checkout (//tools:repo_shape_local_test)
+# and not over the declared files: approved_binaries asks git for its index
+# (`git ls-files --eol`); ascii_only and shell_in_the_tree open every tracked
+# file, the captures of docs/plan/notes (.log, .out, .jsonl) among them, which
+# the declared files leave out.
+LOCAL_CHECKS = (approved_binaries, ascii_only, shell_in_the_tree)
 
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
