@@ -371,7 +371,7 @@ class Bookkeeping {
 struct IdentityCheck {
   enum class Outcome {
     kServed,       // the object matches the row: served
-    kStaleHandle,  // open_by_handle_at failed with ESTALE
+    kStaleHandle,  // the handle answered ESTALE, and the object is gone
     kMismatch,     // it reached another object (VerifyBackingIdentity)
   };
   Outcome outcome = Outcome::kServed;

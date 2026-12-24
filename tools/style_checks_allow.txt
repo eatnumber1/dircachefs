@@ -120,7 +120,6 @@ dcfs/backing.cc|SetAttr|pointer_without_nullability|1
 dcfs/backing.cc|SetAttrFd|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing.cc|SetAttrFd|pointer_without_nullability|1
 dcfs/backing.cc|SetAttrFd|readability-function-cognitive-complexity|1
-dcfs/backing.cc|StaleOrUnreadable|const_local_value|1
 dcfs/backing.cc|StaleOrUnreadable|misc-no-recursion|1
 dcfs/backing.cc|StaleOrUnreadable|readability-function-cognitive-complexity|1
 dcfs/backing.cc|StartRun|const_local_value|2

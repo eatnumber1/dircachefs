@@ -544,32 +544,25 @@ and `limitations/ident_target_net_wipe`.
   parent check confirms may forget a row (step 11.3b's rule: [Matching a
   row to a backing object](#matching-a-row-to-a-backing-object)); `EIO`,
   `ETIMEDOUT` or an `ESTALE` the check cannot confirm keep it, with its
-  attributes unknown. **The check is not sound on NFS yet** (review of
-  14.10): `StaleOrUnreadable` takes a parent's `ESTALE` as "that directory
-  is gone" (backing.cc, the `continue` after `OpenNode` of the parent), and
-  during a window of transient `ESTALE` (the export not loaded yet, which
-  nfs.sh saw; a `mountpoint` export whose filesystem is unmounted) a
-  parent's `open_by_handle_at` can succeed from the client's inode cache
-  (`nfs_fh_to_dentry` finds the inode with `nfs_ilookup` and asks the
-  server nothing) while the identity statx after it gets `ESTALE`, which
-  `OpenNode` passes up unconfirmed. An object at depth two or more is then
-  forgotten although it exists: `known_bugs/ident_net_unconfirmed_estale`.
-  (At depth one the parent is the root, opened `O_PATH` through the mount
-  fd, and the child's `name_to_handle_at` fails, a name that cannot be
-  checked, so the answer is `EIO`.) 14.10b fixes it: a parent's `ESTALE`
-  counts as "gone" only if the parent's own row was confirmed gone and
-  forgotten; any other `ESTALE` from the parent is a name that cannot be
-  checked (`EIO`). The model's `ServerDown` and `ServerUp` (with
-  `TransientEstale`), `known_bugs/ident_net_forget_on_error` and
+  attributes unknown. On an NFS client a parent's `open_by_handle_at` can
+  succeed from the client's inode cache (`nfs_fh_to_dentry` finds the inode
+  with `nfs_ilookup` and asks the server nothing) while the identity statx
+  after it gets a transient `ESTALE` (the export not loaded yet, which
+  nfs.sh saw; a `mountpoint` export whose filesystem is unmounted). So
+  `OpenNode` sends that statx's `ESTALE` through the same check, and an
+  `ESTALE` of `OpenNode` always means that the row went. A parent's then
+  counts as "that directory is gone"; any other error of the parent is a
+  name that cannot be checked (`EIO`). The model's `ServerDown` and
+  `ServerUp` (with `TransientEstale`),
+  `known_bugs/ident_net_forget_on_error` and
   `known_bugs/ident_net_unconfirmed_estale` show what forgetting on such an
   error costs: a live object's handle answered `ESTALE` once the server is
   back.
 - *The export's fsid changed, or another filesystem was exported in its
   place, while dcfs runs*: every handle is `ESTALE` and so is the client
-  mount's root, so, once 14.10b's fix is in, no parent check can confirm
-  anything and no row is forgotten (today the depth-two case above can
-  forget rows here too); requests that reach the backing fail until the
-  administrator mounts the export again and restarts dcfs, whose start
+  mount's root, so no parent check can confirm anything and no row is
+  forgotten; requests that reach the backing fail until the administrator
+  mounts the export again and restarts dcfs, whose start
   then finds the root's handle changed and refuses (delete the database). A replacement
   that keeps the handles valid (a replica under the same fsid, or the
   export's path served before its filesystem is mounted) is not detected

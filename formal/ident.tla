@@ -241,7 +241,8 @@ CONSTANTS
     BugForgetOnError,  \* a row goes on any error from the backing, not only
                        \* on an ESTALE the parent check confirms
     BugUnconfirmedEstale, \* a row goes on an ESTALE the parent check could
-                       \* not confirm (today's code at depth two, 14.10b)
+                       \* not confirm (the code before row F1628's
+                       \* step 3, at depth two)
     \* The birth time (row F332; docs/plan/notes/btime-design-2026-11-02.md):
     BtimeMayDrop,  \* a probe of an object with a birth time may report it
                    \* omitted or poisoned (STATX_BTIME clear, with a dummy)
@@ -939,9 +940,9 @@ Rename(n, m) ==
 \* ESTALE the parent check confirms (StaleOrUnreadable asks the parent, by
 \* name, whether the object is gone). Abstracted: the check gives an answer
 \* only while the server answers; during an outage its lookups fail too, a
-\* name that cannot be checked, and the row stays (14.10b's rule that a
-\* parent's unconfirmed ESTALE is not "gone"; BugUnconfirmedEstale is
-\* today's code at depth two).
+\* name that cannot be checked, and the row stays. A parent's own ESTALE is
+\* "gone" only once its row was forgotten this way (OpenNode);
+\* BugUnconfirmedEstale is the code before that, at depth two.
 Confirmed(r) == Resolve(r) = Estale /\ (Answering \/ BugUnconfirmedEstale)
 
 \* A request on nodeid r that reaches the backing filesystem (a refresh, an

@@ -148,15 +148,19 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
 
 // Reopens inode `id` with open(2) `flags`, after checking that the object
 // reached is still the one the row describes (same inode number, and same
-// generation when both are known). If it is not, or the kernel reports the
-// handle stale, the row is invalidated and the result is an ESTALE status.
+// generation when both are known). If it is not, or the handle is stale and
+// no name holds the object any more, the row is invalidated and the result is
+// an ESTALE status: ESTALE always means that the row went. A stale handle of
+// an object that a name still holds, or that could not be checked, is EIO,
+// the row kept with its attributes unknown.
 // The identity check's statx fetches every cached attribute (same single
 // syscall), so a still-matching object is also passed through
 // ReconcileAttrs.
 absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags);
 
 // Fresh attributes of `id` from the backing filesystem (STATX_BASIC_STATS
-// and STATX_BTIME). Does not update the cache.
+// and STATX_BTIME). Does not update the cache. Its errors are OpenNode's, or
+// those of a statx after it, whose ESTALE says nothing about the row.
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id);
 
 // Whether the kernel may change `id` with no request, the one statement of

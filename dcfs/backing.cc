@@ -1186,21 +1186,52 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
 
 namespace {
 
-// Verifies that `fd` (opened for `id`, whose cache row is `attr`) still
-// refers to the same backing object the row describes, and forgets it
+// What a handle reaches now: a descriptor on it, and its attributes, every one
+// the cache stores.
+struct Reached {
+  FileDescriptor fd;
+  struct statx stx = {};
+};
+
+// Opens `handle` with open(2) `flags` and reads what it reached. Both calls
+// ask the backing whether the handle still stands for an object: an NFS client
+// opens one whose inode it has cached without asking the server
+// (fs/nfs/export.c:nfs_fh_to_dentry, Linux v6.18), and the statx then says
+// what the open would have.
+absl::StatusOr<Reached> Reach(Context &ctx, const FileHandle &handle,
+                              int flags) {
+  BackingCall(ctx, "open_by_handle_at");
+  absl::StatusOr<FileDescriptor> fd = handle.Open(ctx.mounts, flags);
+  if (ErrnoOf(fd.status()) == EPERM) {
+    // open_by_handle_at needs CAP_DAC_READ_SEARCH; dcfs is required to
+    // run as root (see the design doc), so this is a misconfiguration,
+    // not a condition to work around.
+    return ProducedErrnoToStatus(EPERM,
+                                 "open_by_handle_at: dcfs must run as root "
+                                 "(CAP_DAC_READ_SEARCH)");
+  }
+  Reached reached;
+  ASSIGN_OR_RETURN(reached.fd, std::move(fd));
+  BackingCall(ctx, "statx");
+  ASSIGN_OR_RETURN(reached.stx,
+                   BackingStatx(reached.fd, "", AT_EMPTY_PATH, kAttrMask));
+  return reached;
+}
+
+// Verifies that `reached` (what the handle of `id` reaches, whose cache row is
+// `attr`) is still the backing object the row describes, and forgets the row
 // (ESTALE) otherwise: the handle can decode to a different object than
 // intended if the backing filesystem reused the inode number since the row
-// was cached. The statx asks for every attribute the cache stores (the same
-// single syscall either way), so that a still-matching object's attributes
-// are also checked against the cache for free (ReconcileAttrs).
+// was cached. Its attributes are every one the cache stores (the same single
+// syscall either way), so that a still-matching object's are also checked
+// against the cache for free (ReconcileAttrs).
 absl::StatusOr<FileDescriptor> VerifyBackingIdentity(Context &ctx,
                                                      FillSnapshot snapshot,
                                                      InodeId id,
                                                      const CachedAttr &attr,
-                                                     FileDescriptor fd) {
-  BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+                                                     Reached reached) {
+  const FileDescriptor &fd = reached.fd;
+  const struct statx &stx = reached.stx;
   bool same = stx.stx_ino == attr.backing_ino;
   uint64_t gen = 0;
   if (same && attr.backing_gen != 0) {
@@ -1256,10 +1287,10 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(Context &ctx,
         absl::StrCat("Inode ", id, " was replaced on the backing filesystem"));
   }
   RETURN_IF_ERROR(ReconcileAttrs(ctx, snapshot, id, attr, stx));
-  return fd;
+  return std::move(reached.fd);
 }
 
-// After open_by_handle_at failed with ESTALE for `id`: OK if the object is
+// After `id`'s handle answered ESTALE (Reach): OK if the object is
 // positively gone, so that the caller forgets the row (ESTALE, as before);
 // EIO, the row kept and its attributes made unknown, if it may still
 // exist. Invariant (tri-state): a record goes absent only on evidence of
@@ -1300,8 +1331,9 @@ absl::Status StaleOrUnreadable(Context &ctx, InodeId id,
     absl::StatusOr<FileDescriptor> parent =
         OpenNode(ctx, named.parent, O_PATH | O_DIRECTORY);
     if (!parent.ok()) {
-      const int err = ErrnoOf(parent.status());
-      if (err == ESTALE || err == ENOENT) continue;  // Its directory is gone.
+      // Its directory is gone if its row is: OpenNode forgot it, now or for a
+      // name asked before (formal/ident.tla, Confirmed).
+      if (absl::IsNotFound(GetAttr(ctx, named.parent).status())) continue;
       if (unchecked == nullptr) {
         unchecked = &named;
         why = absl::StrCat("opening its directory: ", parent.status());
@@ -1331,15 +1363,15 @@ absl::Status StaleOrUnreadable(Context &ctx, InodeId id,
   if (still != nullptr) {
     return absl::StatusBuilder(ProducedErrnoToStatus(
                EIO,
-               "open_by_handle_at returned ESTALE for an object its "
-               "directory still names (the device cannot read it)"))
+               "the handle answers ESTALE for an object its directory "
+               "still names (the backing cannot read it)"))
            << "inode " << id << ", " << EscapeBytes(still->name)
            << " in directory " << still->parent;
   }
   if (unchecked != nullptr) {
     return absl::StatusBuilder(ProducedErrnoToStatus(
                EIO,
-               "open_by_handle_at returned ESTALE, and the name that "
+               "the handle answers ESTALE, and the name that "
                "would show whether the object is gone could not be "
                "checked"))
            << "inode " << id << ", " << EscapeBytes(unchecked->name)
@@ -1347,7 +1379,7 @@ absl::Status StaleOrUnreadable(Context &ctx, InodeId id,
   }
   return absl::StatusBuilder(ProducedErrnoToStatus(
              EIO,
-             "open_by_handle_at returned ESTALE, and the object has no "
+             "the handle answers ESTALE, and the object has no "
              "cached name and more unknown names than are asked"))
          << "inode " << id;
 }
@@ -1362,36 +1394,25 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
   const CachedAttr &attr = row.attr;
   const FileHandle &handle = row.handle;
 
-  BackingCall(ctx, "open_by_handle_at");
-  absl::StatusOr<FileDescriptor> fd = handle.Open(ctx.mounts, flags);
-  if (!fd.ok()) {
-    if (ErrnoOf(fd.status()) == ESTALE) {
-      // xfs and btrfs answer ESTALE also for an inode the device cannot
-      // read (step 11.3b): only a positive absence forgets the row.
-      RETURN_IF_ERROR(StaleOrUnreadable(ctx, id, handle));
-      // Model: as in VerifyBackingIdentity (nothing was reached).
-      ctx.events->IdentityResolved(
-          ctx, id,
-          {.outcome = IdentityCheck::Outcome::kStaleHandle,
-           .row_ino = attr.backing_ino,
-           .row_gen = attr.backing_gen,
-           .row_btime_known = attr.btime.has_value(),
-           .row_btime_sec = BtimeOrZero(attr).tv_sec,
-           .row_btime_nsec = BtimeOrZero(attr).tv_nsec});
-      RETURN_IF_ERROR(ForgetStale(ctx, id));
-      return fd.status();
-    }
-    if (ErrnoOf(fd.status()) == EPERM) {
-      // open_by_handle_at needs CAP_DAC_READ_SEARCH; dcfs is required to
-      // run as root (see the design doc), so this is a misconfiguration,
-      // not a condition to work around.
-      return ProducedErrnoToStatus(EPERM,
-                                   "open_by_handle_at: dcfs must run as root "
-                                   "(CAP_DAC_READ_SEARCH)");
-    }
-    return fd.status();
+  absl::StatusOr<Reached> reached = Reach(ctx, handle, flags);
+  if (ErrnoOf(reached.status()) == ESTALE) {
+    // xfs and btrfs answer ESTALE also for an inode the device cannot read
+    // (step 11.3b), an NFS server for an export it has not loaded yet: only a
+    // positive absence forgets the row.
+    RETURN_IF_ERROR(StaleOrUnreadable(ctx, id, handle));
+    // Model: as in VerifyBackingIdentity (nothing was reached).
+    ctx.events->IdentityResolved(
+        ctx, id,
+        {.outcome = IdentityCheck::Outcome::kStaleHandle,
+         .row_ino = attr.backing_ino,
+         .row_gen = attr.backing_gen,
+         .row_btime_known = attr.btime.has_value(),
+         .row_btime_sec = BtimeOrZero(attr).tv_sec,
+         .row_btime_nsec = BtimeOrZero(attr).tv_nsec});
+    RETURN_IF_ERROR(ForgetStale(ctx, id));
   }
-  return VerifyBackingIdentity(ctx, snapshot, id, attr, *std::move(fd));
+  RETURN_IF_ERROR(reached.status());
+  return VerifyBackingIdentity(ctx, snapshot, id, attr, *std::move(reached));
 }
 
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id) {
@@ -3867,16 +3888,12 @@ absl::Status LateClose(Context &ctx, InodeId id, bool rebooted) {
   // the backing inode may have been evicted.
   FillSnapshot snapshot = BeginFill(ctx);
   absl::StatusOr<struct statx> stx = StatNode(ctx, id);
-  // ESTALE: OpenNode found the object gone and forgot its row, and the
-  // held_inodes row with it (ON DELETE CASCADE). NotFound: no row (gone
-  // since the list was read). Nothing is left to record; the hold ends
-  // all the same, should either come from elsewhere (MountFds::Get, the
-  // statx of the opened descriptor) with the row still there.
-  if (!stx.ok() &&
-      (absl::IsNotFound(stx.status()) || ErrnoOf(stx.status()) == ESTALE)) {
-    return ctx.db.Transaction([&] { return EndHold(ctx, id); });
-  }
   if (!stx.ok()) {
+    // The row, not the error, says whether the object is gone (StatNode's own
+    // statx may say ESTALE of one that is there): OpenNode forgot it, and the
+    // held_inodes row with it (ON DELETE CASCADE), or it went since the list
+    // was read. Nothing is left to record then.
+    if (absl::IsNotFound(GetAttr(ctx, id).status())) return absl::OkStatus();
     LOG(WARNING) << "the start's late close of inode " << id
                  << " could not read it, so its attributes stay unknown and "
                     "its row dirty: "

@@ -45,8 +45,9 @@ dcfs for it.
 **`ESTALE` from `open_by_handle_at` is not proof of absence** (step
 11.3b). xfs and btrfs also return it for an inode the device cannot read,
 and dcfs used to forget the row and reply `ENOENT` for a name that
-exists: an unknown answered as negative. Now `OpenNode` asks the parent,
-through its own descriptor, about the object's name
+exists: an unknown answered as negative. Now `OpenNode`, after an `ESTALE`
+of the open or of the identity check's statx, asks the parent, through its
+own descriptor, about the object's name
 (`NamesToAskAbout`, `FileHandle::FromDirEntry`): if its present name
 is gone (`ENOENT` from a readable parent) or names another handle, the
 object is gone, the row is forgotten and the reply is `ESTALE`, as before;

@@ -44,7 +44,7 @@ alone would be wrong.
 | 1b. automounted child | **changed: the design's test does not work** | See below and question 2. |
 | 2. start compares identities | exists | `main.cc:RunDaemon`, `backing.cc:InitRoot`, `CheckRootMatchesCache`. Only the message for NFS is missing. |
 | 3. `EOVERFLOW` of SOURCE's handle | still needed | Today the bare errno comes from `CheckRootMatchesCache`. |
-| 4. the parent check | **still unsound** | `backing.cc:StaleOrUnreadable`: `if (err == ESTALE \|\| err == ENOENT) continue;`. `VerifyBackingIdentity` still returns its `statx` error unconfirmed. |
+| 4. the parent check | **unsound when this was written; done** (step 3) | `backing.cc:StaleOrUnreadable`: `if (err == ESTALE \|\| err == ENOENT) continue;`. `VerifyBackingIdentity` still returns its `statx` error unconfirmed. |
 
 Item 1's open question, whether to keep a device per handle: **drop it**.
 There is one filesystem per database, by design and now by construction
@@ -695,7 +695,7 @@ on NFS in unit tests in a guest, and no test-only switch is needed.
 | 0 | `kernel_facts_nfs_test`: M1 to M12 | the facts themselves; one that fails changes this plan |
 | 1 | One filesystem per database: drop the device from handles, rows and `MountFds`, and delete `filesystems` and its purge | none: a deletion. The old tests of it go with it |
 | 2 | `SourceIdentity` with its NFS kind; the `EOVERFLOW` text; the refusal moves to `main.cc` | the identity of an NFS mount is `nfs`; jfs is still refused |
-| 3 | The parent check (item 4) | a parent whose `statx` says `ESTALE`: the child gets `EIO` and keeps its row |
+| 3 | The parent check (item 4). Done | a parent whose `statx` says `ESTALE`: the child gets `EIO` and keeps its row |
 | 4 | An automount point is a boundary stub | listing a directory with a `crossmnt` child works and shows it |
 | 5 | No generation read, no `system.nfs4_*` in the cache, access times `kNever` | mountstats: no `OPEN` in a listing; the ACL after a chmod is the backing's |
 | 6 | Model: a removal that changes the parent again (done: `formal/nfs_removal.tla`) | a known-bug configuration of today's code that violates the listing's invariant |
