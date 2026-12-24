@@ -5,7 +5,11 @@
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
 #include <linux/limits.h>
+#include <sched.h>
+#include <sys/poll.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
 
 // sigemptyset(3), sigaddset(3), SIG_BLOCK and the SIG* names:
@@ -17,9 +21,16 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the declaration's header.
 #include <time.h>
 
+// WIFEXITED and WEXITSTATUS: misc-include-cleaner attributes the POSIX macros
+// to this C header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdlib.h>
+
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <span>
@@ -44,6 +55,7 @@
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
 #include "tools/environment.h"
 
@@ -355,7 +367,7 @@ absl::Status RemoveDirectory(const StageOperations &operations,
 
 absl::Status RemoveTree(std::string_view path,
                         const StageOperations &operations,
-                        const std::optional<ChildCredentials> &staged_user) {
+                        std::optional<ChildCredentials> staged_user) {
   // The root is opened from a parent that is not the user's, with no symlink
   // followed at its end.
   ASSIGN_OR_RETURN(FileDescriptor root,
@@ -394,8 +406,20 @@ absl::StatusOr<std::string> MakeRoot(const StageOperations &operations,
 class Stager {
  public:
   Stager(const StageOperations &operations,
-         const std::optional<ChildCredentials> &owner)
+         std::optional<ChildCredentials> owner)
       : operations_(operations), owner_(owner) {}
+
+  // A stager whose files are not linked or copied: the farm names each real
+  // file of `execroot` as it is below `store`, where a namespace has bound
+  // `execroot`; a file elsewhere is named where it is.
+  Stager(const StageOperations &operations,
+         std::optional<ChildCredentials> owner, std::string_view execroot,
+         std::string_view store)
+      : operations_(operations),
+        owner_(owner),
+        is_bound_(true),
+        execroot_(execroot),
+        store_(store) {}
 
   // Stages the directory `source` as `store` and `farm`.
   // NOLINTNEXTLINE(misc-no-recursion): the tree is as deep as the runfiles.
@@ -409,7 +433,9 @@ class Stager {
           "remove the loop from the test's data");
     }
     ancestors_.push_back(id);
-    RETURN_IF_ERROR(operations_.MakeDirectory(store, kDirectoryMode));
+    if (!is_bound_) {
+      RETURN_IF_ERROR(operations_.MakeDirectory(store, kDirectoryMode));
+    }
     RETURN_IF_ERROR(operations_.MakeDirectory(farm, kDirectoryMode));
     if (owner_.has_value()) {
       RETURN_IF_ERROR(operations_.Chown(farm, owner_->uid, owner_->gid));
@@ -444,8 +470,25 @@ class Stager {
       return Refusal(absl::StrCat(source, " is neither a file nor a directory"),
                      "leave it out of the test's data");
     }
+    if (is_bound_) {
+      ASSIGN_OR_RETURN(std::string where, Bound(source, *target));
+      return operations_.SymLink(where, farm);
+    }
     RETURN_IF_ERROR(File(source, store, *target));
     return operations_.SymLink(store, farm);
+  }
+
+  // Where the real file `source` reaches is named in the namespace.
+  absl::StatusOr<std::string> Bound(const std::string &source,
+                                    const struct stat &stat) {
+    ASSIGN_OR_RETURN(std::string real, operations_.RealPath(source));
+    ++counts_.bound;
+    counts_.bytes += stat.st_size;
+    if (real.starts_with(absl::StrCat(execroot_, "/"))) {
+      return absl::StrCat(store_,
+                          std::string_view(real).substr(execroot_.size()));
+    }
+    return real;
   }
 
   // Whether `error` of following a symlink says that its target cannot be
@@ -483,7 +526,12 @@ class Stager {
   }
 
   const StageOperations &operations_;
-  const std::optional<ChildCredentials> &owner_;
+  std::optional<ChildCredentials> owner_;
+  // Whether the files are named where a namespace binds the execroot, and
+  // the execroot and where it is bound.
+  bool is_bound_ = false;
+  std::string execroot_ = {};
+  std::string store_ = {};
   StageCounts counts_;
   // The directories being staged, so that a symlink back to one is refused.
   std::vector<std::pair<dev_t, ino_t>> ancestors_;
@@ -493,7 +541,7 @@ class Stager {
 
 absl::StatusOr<Staged> Stage(std::string_view runfiles, std::string_view parent,
                              const StageOperations &operations,
-                             const std::optional<ChildCredentials> &owner) {
+                             std::optional<ChildCredentials> owner) {
   ASSIGN_OR_RETURN(std::string real, operations.RealPath(runfiles));
   ASSIGN_OR_RETURN(std::string root, MakeRoot(operations, parent));
   std::string output = OutputPath(real);
@@ -518,6 +566,176 @@ absl::StatusOr<Staged> Stage(std::string_view runfiles, std::string_view parent,
     return WithCleanup(built, RemoveTree(root, operations, owner));
   }
   return staged;
+}
+
+absl::StatusOr<Staged> StageBound(std::string_view runfiles,
+                                  std::string_view execroot,
+                                  const NamespaceRoot &root,
+                                  const StageOperations &operations,
+                                  std::optional<ChildCredentials> owner) {
+  ASSIGN_OR_RETURN(std::string real, operations.RealPath(runfiles));
+  std::string output = OutputPath(real);
+  Staged staged = {.root = root.root};
+  size_t slash = output.rfind('/');
+  std::string_view above = std::string_view(output).substr(0, slash);
+  RETURN_IF_ERROR(MakeDirectories(operations, root.root,
+                                  absl::StrCat(kSandboxes, kExecroot, above)));
+  Stager stager(operations, owner, execroot, root.store);
+  staged.runfiles = absl::StrCat(root.root, "/", kSandboxes, kExecroot, output);
+  RETURN_IF_ERROR(stager.Directory(real, "", staged.runfiles));
+  staged.counts = stager.counts();
+  staged.mounted = root;
+  return staged;
+}
+
+namespace {
+
+// chosen: the map of every id to itself, the whole range the kernel allows
+// (what the initial namespace shows), so that a test sees the numbers it would
+// see outside.
+constexpr std::string_view kIdentityMap = "0 0 4294967295\n";
+// The directory of the namespace's roots: a tmpfs of the container, so that
+// making and removing one touches no disk.
+constexpr std::string_view kNamespaceParent = "/dev/shm";
+// The flags of a mount that a bind of it keeps (the kernel refuses a remount
+// that clears one of them in a user namespace). Relatime is not among them: a
+// remount that names no atime flag keeps the mount's
+// (fs/namespace.c:path_mount, Linux v6.18), and ST_RELATIME is another number
+// than MS_RELATIME.
+constexpr uint64_t kKeptFlags =
+    ST_NOSUID | ST_NODEV | ST_NOEXEC | ST_NOATIME | ST_NODIRATIME;
+
+// `status` with the step it was said of, its code kept.
+absl::Status OfStep(std::string_view step, const absl::Status &status) {
+  if (status.ok()) return status;
+  return {status.code(), absl::StrCat(step, ": ", status.ToString())};
+}
+
+// What the helper does: waits for the launcher to be in its user namespace,
+// then writes the maps of the launcher's pid, which only a process of the
+// namespace outside it, with the privilege over it, may.
+absl::Status WriteIdentityMaps(pid_t target) {
+  DirFd cwd = DirFd::Cwd();
+  for (std::string_view name : {"uid_map", "gid_map"}) {
+    std::string map = absl::StrCat("/proc/", target, "/", name);
+    ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(cwd, map, O_WRONLY));
+    ASSIGN_OR_RETURN(size_t wrote, BackingWrite(fd, kIdentityMap.data(),
+                                                kIdentityMap.size()));
+    if (wrote != kIdentityMap.size()) return InternalErrorBuilder() << "short";
+  }
+  return absl::OkStatus();
+}
+
+// Puts this process in a new user and mount namespace whose ids are its
+// own. The helper is forked first, so that it stays outside; it is released by
+// an eventfd and waited for, with no time limit on either.
+absl::Status UnshareWithMaps() {
+  ASSIGN_OR_RETURN(FileDescriptor go, syscalls::eventfd(0));
+  pid_t target = syscalls::getpid();
+  ASSIGN_OR_RETURN(pid_t helper, syscalls::fork());
+  if (helper == 0) {
+    // Waits for the launcher, with no limit (the descriptor does not block).
+    std::array<syscalls::PollEntry, 1> waiting{{{.fd = go, .events = POLLIN}}};
+    absl::Status ready =
+        syscalls::poll(waiting, absl::InfiniteDuration()).status();
+    absl::Status written = ready.ok() ? WriteIdentityMaps(target) : ready;
+    syscalls::_exit(written.ok() ? 0 : 2);
+  }
+  absl::Status unshared = syscalls::unshare(CLONE_NEWUSER | CLONE_NEWNS);
+  // Released whether or not the unshare worked: the helper then fails to write
+  // the maps of a process that did not change, and is waited for as well.
+  constexpr uint64_t kGo = 1;
+  BackingWrite(go, &kGo, sizeof(kGo)).IgnoreError();
+  int wait_status = 0;
+  RETURN_IF_ERROR(syscalls::waitpid(helper, &wait_status, 0).status());
+  RETURN_IF_ERROR(OfStep("unshare", unshared));
+  bool mapped = WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0;
+  if (!mapped) return PermissionDeniedErrorBuilder() << "id maps not written";
+  return absl::OkStatus();
+}
+
+// In this process, the namespace: a root in /dev/shm with a tmpfs on it and
+// the execroot bound read-only below it.
+absl::StatusOr<NamespaceRoot> BuildNamespace(const StageOperations &operations,
+                                             std::string_view execroot) {
+  RETURN_IF_ERROR(UnshareWithMaps());
+  // Nothing of what is mounted here reaches the container's own mounts.
+  RETURN_IF_ERROR(OfStep(
+      "make mounts private",
+      BackingMount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr)));
+  absl::StatusOr<std::string> root = MakeRoot(operations, kNamespaceParent);
+  RETURN_IF_ERROR(OfStep("make a root in /dev/shm", root.status()));
+  NamespaceRoot made = {.root = *root,
+                        .store = absl::StrCat(*root, "/", kExecroot)};
+  made.store.pop_back();
+  auto undone = [&](const absl::Status &failure) {
+    return WithCleanup(failure, operations.LeaveNamespace(made));
+  };  // a step below failed: the namespace is left
+  absl::Status mounted = BackingMount("tmpfs", made.root, "tmpfs",
+                                      MS_NOSUID | MS_NODEV, "mode=0755");
+  if (!mounted.ok()) return undone(OfStep("mount a tmpfs", mounted));
+  absl::Status dirs = MakeDirectories(operations, made.root, kExecroot);
+  if (!dirs.ok()) return undone(OfStep("make the store's directory", dirs));
+  std::string source(execroot);
+  absl::StatusOr<FileDescriptor> opened =
+      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY);
+  if (!opened.ok()) return undone(OfStep("open the execroot", opened.status()));
+  absl::StatusOr<struct statvfs> vfs = BackingFstatvfs(*opened);
+  if (!vfs.ok()) return undone(OfStep("statvfs of the execroot", vfs.status()));
+  absl::Status bound =
+      BackingMount(source.c_str(), made.store, nullptr, MS_BIND, nullptr);
+  if (!bound.ok()) return undone(OfStep("bind the execroot", bound));
+  absl::Status read_only = BackingMount(
+      nullptr, made.store, nullptr,
+      MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | (vfs->f_flag & kKeptFlags),
+      nullptr);
+  if (!read_only.ok()) return undone(OfStep("remount read-only", read_only));
+  return made;
+}
+
+// Whether a namespace can be had, found out in a child that ends: the
+// launcher itself is not changed, for one that cannot be mapped is left with
+// no usable user.
+absl::Status TryNamespace(const StageOperations &operations,
+                          std::string_view execroot) {
+  ASSIGN_OR_RETURN(auto sockets, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSIGN_OR_RETURN(pid_t child, syscalls::fork());
+  if (child == 0) {
+    absl::StatusOr<NamespaceRoot> made = BuildNamespace(operations, execroot);
+    absl::Status result = made.status();
+    if (made.ok()) result = operations.LeaveNamespace(*made);
+    if (!result.ok()) {
+      std::string text = result.ToString();
+      BackingWrite(sockets.second, text.data(), text.size()).IgnoreError();
+    }
+    syscalls::_exit(result.ok() ? 0 : 1);
+  }
+  sockets.second.Close().IgnoreError();
+  int wait_status = 0;
+  RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status());
+  if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0) {
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(std::string text, ReadAll(sockets.first));
+  if (text.empty()) text = "the trial child ended with no word";
+  return PermissionDeniedErrorBuilder() << text;
+}
+
+}  // namespace
+
+absl::StatusOr<NamespaceRoot> StageOperations::EnterNamespace(
+    std::string_view execroot) const {
+  RETURN_IF_ERROR(TryNamespace(*this, execroot));
+  return BuildNamespace(*this, execroot);
+}
+
+absl::Status StageOperations::LeaveNamespace(const NamespaceRoot &root) const {
+  absl::Status result = BackingUmount2(root.store, MNT_DETACH);
+  // Anything of the test left in the namespace keeps what it holds, as it
+  // does on the disk; the mounts are gone from the tree at once.
+  result.Update(BackingUmount2(root.root, MNT_DETACH));
+  result.Update(RemoveAt(DirFd::Cwd(), root.root, AT_REMOVEDIR));
+  return result;
 }
 
 std::optional<ChildCredentials> CredentialsOf(uid_t euid) {
@@ -668,9 +886,13 @@ absl::StatusOr<int> RunStaged(const StageOperations &operations,
   std::string directory = absl::StrCat(staged.runfiles, "/", workspace);
   const StageCounts &counts = staged.counts;
   narrator.Say(absl::StrCat(
-      "staged ", counts.linked + counts.copied, " files (", counts.linked,
-      " linked, ", counts.copied, " copied), ", counts.symlinks, " symlinks, ",
-      counts.bytes, " bytes; starting ", argv.front()));
+      "staged ", counts.linked + counts.copied + counts.bound, " files (",
+      counts.linked, " linked, ", counts.copied, " copied, ", counts.bound,
+      " bound), ", counts.symlinks, " symlinks, ", counts.bytes, " bytes",
+      staged.why_not.empty()
+          ? ""
+          : absl::StrCat(" on disk, no namespace: ", staged.why_not),
+      "; starting ", argv.front()));
   ASSIGN_OR_RETURN(
       ProgramRun run,
       operations.Run(argv.front(), argv,
@@ -680,6 +902,42 @@ absl::StatusOr<int> RunStaged(const StageOperations &operations,
                       .credentials = request.credentials,
                       .die_with_caller = true}));
   return run.wait_status;
+}
+
+}  // namespace
+
+namespace {
+
+// The tree for `request`: a root launcher stages in a namespace, with no file
+// of the disk made or removed; one that cannot, or is not root, stages on the
+// disk (and says why a root launcher did).
+absl::StatusOr<Staged> StageTree(const StageOperations &operations,
+                                 const LaunchRequest &request,
+                                 const std::string &real) {
+  std::string why_not;
+  if (request.credentials.has_value()) {
+    size_t at = real.find(kOutputRoot);
+    if (at == std::string::npos) {
+      why_not = "the runfiles are not below a bazel-out directory";
+    } else {
+      std::string_view execroot = std::string_view(real).substr(0, at);
+      absl::StatusOr<NamespaceRoot> entered =
+          operations.EnterNamespace(execroot);
+      if (entered.ok()) {
+        absl::StatusOr<Staged> bound = StageBound(
+            real, execroot, *entered, operations, request.credentials);
+        if (bound.ok()) return bound;
+        return WithCleanup(bound.status(), operations.LeaveNamespace(*entered));
+      }
+      why_not = entered.status().ToString();
+    }
+  }
+  ASSIGN_OR_RETURN(std::string parent,
+                   StagingParent(operations, request.environment, real));
+  ASSIGN_OR_RETURN(Staged staged,
+                   Stage(real, parent, operations, request.credentials));
+  staged.why_not = why_not;
+  return staged;
 }
 
 }  // namespace
@@ -716,21 +974,20 @@ absl::StatusOr<Launched> Launch(const LaunchRequest &request,
   Narrator narrator(operations);
   narrator.Say(absl::StrCat("staging ", *srcdir));
   ASSIGN_OR_RETURN(std::string real, operations.RealPath(*srcdir));
-  ASSIGN_OR_RETURN(std::string parent,
-                   StagingParent(operations, request.environment, real));
   if (request.credentials.has_value()) {
     RETURN_IF_ERROR(MakeWritableForTest(operations, request.environment,
                                         *request.credentials));
   }
-  ASSIGN_OR_RETURN(Staged staged,
-                   Stage(real, parent, operations, request.credentials));
+  ASSIGN_OR_RETURN(Staged staged, StageTree(operations, request, real));
   absl::StatusOr<int> status =
       RunStaged(operations, request, staged, real, *workspace, narrator);
   narrator.Say(status.ok()
                    ? absl::StrCat("the test ended, wait status ", *status)
                    : "the test did not run");
   absl::Status cleanup =
-      RemoveTree(staged.root, operations, request.credentials);
+      staged.mounted.has_value()
+          ? operations.LeaveNamespace(*staged.mounted)
+          : RemoveTree(staged.root, operations, request.credentials);
   narrator.Say(cleanup.ok() ? "removed the staged tree"
                             : absl::StrCat("the staged tree stays: ",
                                            cleanup.ToString()));

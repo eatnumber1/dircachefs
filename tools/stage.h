@@ -49,6 +49,14 @@ inline constexpr ChildCredentials kCiUser = {.uid = 1001, .gid = 1001};
 // the launcher's tree from CI's own.
 inline constexpr std::string_view kStagedVariable = "DCFS_STAGED";
 
+// A staging root in a private user and mount namespace of the launcher: a
+// tmpfs at `root`, the executor's execroot bound read-only at `store` below it
+// (CI's execroot/_main), so that no file of the disk is made or removed.
+struct NamespaceRoot {
+  std::string root;
+  std::string store;
+};
+
 // What Stage and Launch do to the file system and to processes, one thin step
 // each, replaceable by a test's fake (a subclass that delegates to this one
 // and fails the step it is told to). A step that fails hands the file to the
@@ -114,6 +122,19 @@ class StageOperations {
   // This process's own environment (tools/environment.h).
   virtual absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
   Environment() const;
+  // Puts the launcher in a user namespace that maps every id to itself (the
+  // test's user and its groups keep their numbers; setgroups stays allowed)
+  // and a private mount namespace, and makes there a root (a directory of
+  // /dev/shm as long as CI's, with a tmpfs on it) that holds the directory
+  // `execroot` bound read-only and nosuid at its execroot/_main. It first
+  // does all that in a child that ends, so that a launcher that cannot (no
+  // user namespaces, no mounts) is not left in a namespace with no usable
+  // user: the error then names the step and its errno and the launcher is as
+  // it was.
+  virtual absl::StatusOr<NamespaceRoot> EnterNamespace(
+      std::string_view execroot) const;
+  // Detaches the two mounts of `root` and removes its directory.
+  virtual absl::Status LeaveNamespace(const NamespaceRoot &root) const;
   // The time now, for the milliseconds a line says: it is only ever printed.
   virtual absl::Time Now() const;
   // One line on standard error, flushed, ending in a newline: what the
@@ -129,6 +150,7 @@ class StageOperations {
 struct StageCounts {
   int linked = 0;
   int copied = 0;
+  int bound = 0;     // reached through a bind mount (a namespace's store)
   int symlinks = 0;  // dangling ones, kept as they were
   // The size of the files linked or copied, which the staging gives the test
   // to read.
@@ -136,10 +158,14 @@ struct StageCounts {
 };
 
 // A staged tree: `root` holds all of it; `runfiles` is the tree a test sees.
+// `mounted` is set when `root` is a tmpfs of a namespace (it is left, not
+// removed), `why_not` says why a launch that could have used one did not.
 struct Staged {
   std::string root;
   std::string runfiles = {};
   StageCounts counts = {};
+  std::optional<NamespaceRoot> mounted = std::nullopt;
+  std::string why_not = {};
 };
 
 // Builds, below a new directory in `parent` (an absolute path), the store
@@ -154,7 +180,16 @@ struct Staged {
 absl::StatusOr<Staged> Stage(
     std::string_view runfiles, std::string_view parent,
     const StageOperations &operations,
-    const std::optional<ChildCredentials> &owner = std::nullopt);
+    std::optional<ChildCredentials> owner = std::nullopt);
+
+// As Stage, in the namespace `root` of EnterNamespace: no store is made; the
+// farm (below `root.root`) names each file of `runfiles` as the real file it
+// reaches, below `root.store` where it is in `execroot` (which `root` binds
+// there). The tree is left to LeaveNamespace.
+absl::StatusOr<Staged> StageBound(
+    std::string_view runfiles, std::string_view execroot,
+    const NamespaceRoot &root, const StageOperations &operations,
+    std::optional<ChildCredentials> owner = std::nullopt);
 
 // Removes `path` and all below it, directories that are not writable included.
 // It works by descriptors: a directory that is replaced by a symlink while it
@@ -165,7 +200,7 @@ absl::StatusOr<Staged> Stage(
 // process of the user's): it is left as it is, with an error that says so.
 absl::Status RemoveTree(
     std::string_view path, const StageOperations &operations,
-    const std::optional<ChildCredentials> &staged_user = std::nullopt);
+    std::optional<ChildCredentials> staged_user = std::nullopt);
 
 // The user to run a staged test as when the launcher is run by `euid`: CI's
 // user (kCiUser) when it is root and so may become it; else none, and the

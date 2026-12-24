@@ -32,6 +32,19 @@ puts its line number into the binary, so code the launcher uses keeps them
 out of files that change often (`dcfs/poll_timeout.cc`). A change to what the
 launcher does use still runs every test: land such changes together.
 
+As root the launcher stages with no file of the disk made or removed, in a
+user and mount namespace of its own: every id maps to itself (what the initial
+namespace shows, setgroups still allowed), a tmpfs in a directory of `/dev/shm`
+as long as CI's root holds the farm, and the executor's execroot is bound
+read-only and nosuid at the root's `execroot/_main`, where CI's output base is.
+Each runfile of the farm is an absolute symlink to the real file at its place
+in that bind, as CI's sandbox links to the output base's. The mounts go with
+the namespace, so nothing is removed from the disk. A launcher that cannot have
+the namespace (no user namespaces, no `/dev/shm`, a mount refused) first finds
+that out in a child that ends, and then stages on the disk as it did before,
+and says so, with the step and its error, in the line that starts the test.
+Not root, it stages nothing.
+
 A launcher that stages says so on standard error, flushed, one line at each
 step, so that a run that stops has a last line in its log, each with the
 milliseconds since it began. The lines say that it begins to stage (a

@@ -164,6 +164,33 @@ add its row here.
 | `dcfs/subprocess.cc` | `absl::Status ForwardUntilExit(const Forwarding &forwarding) {` | the never-taken branch is the false side of its `while (true)`, which `true` has not; the loop is left only by its returns (F1615) |
 | `tools/fuse_extract/extract_main.cc` | `(no coverage record)` | the program the rows genrules run on the executor over a kernel's prepared tree; it links Clang, so no instrumented binary links it. table_check_test compares what it prints, byte for byte |
 | `tools/fuse_extract/table_regen.cc` | `(no coverage record)` | the one-command regeneration of the checked-in table (`bazel run`): no test runs it; table_check_test fails with its command when a file is stale, and compares the result |
+| `tools/stage.cc` | `BackingOpenat(cwd, map, O_WRONLY));` | the helper opens the uid_map of a process it has just seen unshare, as root with the privilege over it; a refusal is the trial's, which says so and makes the launcher stage on the disk (the stage_main_test case for no /dev/shm covers that path of the trial) |
+| `tools/stage.cc` | `BackingWrite(fd, kIdentityMap.data(),` | write(2) of a short line to a map file that the kernel takes whole or refuses with an error |
+| `tools/stage.cc` | `if (wrote != kIdentityMap.size()) return InternalErrorBuilder() << "short";` | a short write of that line does not happen (see above) |
+| `tools/stage.cc` | `syscalls::eventfd(0));` | eventfd(2) fails only for a full descriptor table or kernel memory, at the launcher's start, where it holds a few descriptors; no test lowers RLIMIT_NOFILE to that (stage_main_test's few-descriptors case runs the launcher with 3 to 7, which refuses before this) |
+| `tools/stage.cc` | `syscalls::fork());` | fork(2) fails only for RLIMIT_NPROC or kernel memory; no test lowers either |
+| `tools/stage.cc` | `syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));` | socketpair(2) fails only for a full descriptor table or kernel memory |
+| `tools/stage.cc` | `absl::Status written = ready.ok() ? WriteIdentityMaps(target) : ready;` | poll(2) of one eventfd, with no time limit, fails only with EINTR, which a launcher that blocks its signals does not get, or memory |
+| `tools/stage.cc` | `syscalls::_exit(written.ok() ? 0 : 2);` | the helper's exit; the 2 is the refused map (see the open above) |
+| `tools/stage.cc` | `RETURN_IF_ERROR(syscalls::waitpid(` | waitpid(2) of a child of this process that has not been waited for fails only with EINTR, which a launcher that blocks its signals does not get |
+| `tools/stage.cc` | `RETURN_IF_ERROR(OfStep(` | unshare(2) and the make-private mount fail where the trial child, which does the same first, has failed already, and the launcher then stages on the disk; the trial of a host with no namespaces is the executors' own, and stage_main_test covers the trial's failing path with no /dev/shm |
+| `tools/stage.cc` | `bool mapped = WIFEXITED(wait_status)` | the helper ends 0 when the maps were written, and is not killed by a signal (see the open above) |
+| `tools/stage.cc` | `if (!mapped) return` | the helper ends 0 when the maps were written (see the open above) |
+| `tools/stage.cc` | `RETURN_IF_ERROR(UnshareWithMaps());` | the launcher itself does what its trial child has just done, and a failure of the same step is the trial's, which stage_main_test covers with no /dev/shm |
+| `tools/stage.cc` | `return WithCleanup(failure, operations.LeaveNamespace(made));` | the cleanup of a step that failed after the root was made; the steps are the mounts below, which the trial has just done in a child |
+| `tools/stage.cc` | `a step below failed: the namespace is left` | the end of that cleanup's lambda (see above) |
+| `tools/stage.cc` | `if (!mounted.ok()) return` | mount(2) of a tmpfs on a directory just made in /dev/shm fails where the trial's own mount has failed, and the launcher stages on the disk |
+| `tools/stage.cc` | `return undone(OfStep("mount a tmpfs", mounted));` | the same |
+| `tools/stage.cc` | `if (!dirs.ok()) return` | mkdir in the tmpfs just mounted; its failure is a full memory |
+| `tools/stage.cc` | `return undone(OfStep("make the store's directory", dirs));` | the same |
+| `tools/stage.cc` | `if (!opened.ok()) return undone(` | open(2) of the execroot, a directory the runfiles are below and that the launcher has just stat'ed |
+| `tools/stage.cc` | `if (!vfs.ok()) return undone(` | fstatvfs(2) of that directory, which does not fail |
+| `tools/stage.cc` | `if (!bound.ok()) return` | the bind of a directory that exists; where the trial's own bind has failed the launcher stages on the disk |
+| `tools/stage.cc` | `return undone(OfStep("bind the execroot", bound));` | the same |
+| `tools/stage.cc` | `if (!read_only.ok()) return undone(` | the remount that keeps the flags of the bound mount, which the kernel allows when they are kept; where the trial's own has failed the launcher stages on the disk |
+| `tools/stage.cc` | `if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0) {` | a trial child that dies of a signal and writes nothing |
+| `tools/stage.cc` | `ASSIGN_OR_RETURN(std::string text, ReadAll(sockets.first));` | reading the end of a socket whose other end is closed; it fails only for memory |
+| `tools/stage.cc` | `if (text.empty()) text =` | the trial that dies of a signal and writes nothing (see above) |
 | `tools/ci_signal_child.cc` | `(no coverage record)` | the testonly program ci_test_driver_main_test runs in place of the Bazel gate, as a child of the driver; the coverage report has no record of it, and its three signal cases fail unless it reports the signal it got (F1615) |
 | `tools/ci_system_host.cc` | `RETURN_IF_ERROR(syscalls::pthread_sigmask(SIG_BLOCK, forwarded));` | pthread_sigmask(3) fails only with EINVAL for an invalid `how`, and SIG_BLOCK is valid (F1615) |
 | `tools/ci_system_host.cc` | `ASSIGN_OR_RETURN(FileDescriptor signals, syscalls::signalfd(forwarded));` | signalfd(2) fails for a full descriptor table or kernel memory, at the driver's start, where it holds three descriptors; no test lowers RLIMIT_NOFILE of the driver. ci_test_driver_main reports it as it reports a workspace it cannot enter, which AWorkspaceThatCannotBeEnteredExitsOneNamingIt tests (F1615) |

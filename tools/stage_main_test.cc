@@ -19,6 +19,7 @@
 #include <signal.h>
 
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -26,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -35,6 +37,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -50,6 +53,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::Not;
 using ::testing::StartsWith;
 
 // What a shell reports for a death by a signal, the number added to it.
@@ -65,6 +69,8 @@ constexpr std::string_view kProbe = "/test/data/stage_probe_static";
 constexpr std::string_view kBase = "/tmp/stage-main-test";
 // chosen: rwxr-xr-x, so that the test's user may enter what root made.
 constexpr mode_t kDirectoryMode = 0755;
+// chosen: rwxrwxrwt, as /dev/shm is.
+constexpr mode_t kSharedMode = 01777;
 
 // A tree of Bazel's shape in the guest: the runfiles hold the probe (a link to
 // the guest's own copy, as runfiles are), the test's temporary directory
@@ -73,6 +79,10 @@ class StageMainTest : public ::testing::Test {
  protected:
   void SetUp() override {
     RemoveAll(kBase);
+    // The guest has no /dev/shm, where the launcher makes the root of a
+    // namespace (an executor has it); devtmpfs, like it, is memory.
+    absl::Status shm = BackingMkdirat(DirFd::Cwd(), "/dev/shm", kSharedMode);
+    ASSERT_TRUE(shm.ok() || StatusToErrno(shm) == EEXIST) << shm;
     workspace_ = absl::StrCat(runfiles_, "/_main");
     for (const std::string &path :
          {std::string(kBase), absl::StrCat(kBase, "/bazel-out"),
@@ -162,7 +172,11 @@ TEST_F(StageMainTest, ATestRunsStagedAsCisUserAndItsExitCodeIsTheLaunchers) {
   EXPECT_THAT(run.output, StartsWith("stage: +"));
   EXPECT_THAT(run.output, HasSubstr(absl::StrCat(" ms: staging ", runfiles_,
                                                  "\nstage: +")));
-  EXPECT_THAT(run.output, HasSubstr(" ms: staged 1 files ("));
+  EXPECT_THAT(run.output, HasSubstr(" ms: staged 1 files (0 linked, 0 copied, "
+                                    "1 bound), "));
+  // As root in a guest the launcher has a namespace of its own, so nothing
+  // is staged on the disk.
+  EXPECT_THAT(run.output, Not(HasSubstr("no namespace")));
   EXPECT_THAT(run.output, HasSubstr(" bytes; starting "));
   EXPECT_THAT(run.output,
               HasSubstr(" ms: the test ended, wait status 1792\nstage: +"));
@@ -173,15 +187,50 @@ TEST_F(StageMainTest, ATestRunsStagedAsCisUserAndItsExitCodeIsTheLaunchers) {
   // The user's home is its temporary directory: no other is its to write.
   EXPECT_EQ(Report("home"), tmpdir_);
   std::string srcdir = Report("srcdir");
-  EXPECT_THAT(srcdir, StartsWith(absl::StrCat(kBase, "/parent/stage.")));
+  EXPECT_THAT(srcdir, StartsWith("/dev/shm/stage."));
   EXPECT_THAT(srcdir, HasSubstr("/sandbox/processwrapper-sandbox/"));
   EXPECT_EQ(Report("cwd"), srcdir + "/_main");
+  // The root of the namespace is gone from /dev/shm too.
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> shm, ListDirectory("/dev/shm"));
+  EXPECT_THAT(shm, ::testing::IsEmpty());
   // The staged tree is gone; the test's own directory stays, the user's.
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> left,
                        ListDirectory(absl::StrCat(kBase, "/parent")));
   EXPECT_THAT(left, ElementsAre("tmp"));
   ASSERT_OK_AND_ASSIGN(struct stat dir, BackingFstatat(DirFd::Cwd(), tmpdir_));
   EXPECT_EQ(dir.st_uid, kCiUser.uid);
+}
+
+// With no /dev/shm to make the namespace's root in, the launcher stages on the
+// disk as it did, and says in its line which step failed and why.
+TEST_F(StageMainTest, ANamespaceThatCannotBeHadFallsBackToTheDiskAndSaysWhy) {
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), "/dev/shm", AT_REMOVEDIR), IsOk());
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       Launch(TestEnvironment(), {"./probe", report_, "7"}));
+  ASSERT_TRUE(WIFEXITED(run.wait_status)) << run.output;
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 7) << run.output;
+  EXPECT_THAT(run.output, HasSubstr(" bytes on disk, no namespace: "));
+  EXPECT_THAT(run.output, HasSubstr("make a root in /dev/shm"));
+  EXPECT_THAT(Report("srcdir"),
+              StartsWith(absl::StrCat(kBase, "/parent/stage.")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> left,
+                       ListDirectory(absl::StrCat(kBase, "/parent")));
+  EXPECT_THAT(left, ElementsAre("tmp"));
+}
+
+// A tree that cannot be staged in the namespace is refused as on the disk, and
+// the namespace's root does not stay in /dev/shm.
+TEST_F(StageMainTest, ATreeItCannotStageInTheNamespaceLeavesNothingInDevShm) {
+  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), workspace_ + "/fifo",
+                             S_IFIFO | kFifoMode, 0),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       Launch(TestEnvironment(), {"./probe", report_}));
+  ASSERT_TRUE(WIFEXITED(run.wait_status)) << run.output;
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), kNotRun) << run.output;
+  EXPECT_THAT(run.output, HasSubstr("fifo is neither a file nor a directory"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> shm, ListDirectory("/dev/shm"));
+  EXPECT_THAT(shm, ::testing::IsEmpty());
 }
 
 TEST_F(StageMainTest,

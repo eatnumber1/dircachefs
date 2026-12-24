@@ -10,20 +10,32 @@
 // CI's own or a sandbox's, where the user is the runner, not root either.
 #include <fcntl.h>
 #include <linux/limits.h>
+#include <sched.h>
 #include <sys/stat.h>
+
+// WIFEXITED and WEXITSTATUS (the POSIX macros' header).
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdlib.h>
 
 #include <cerrno>
 #include <cstddef>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "absl/container/fixed_array.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/stage.h"
@@ -91,6 +103,82 @@ TEST(StageParityTest, TheUserIsNotRootAndIsCisWhenTheLauncherStagedTheTree) {
     EXPECT_EQ(syscalls::getuid(), kCiUser.uid);
     EXPECT_EQ(syscalls::getegid(), kCiUser.gid);
   }
+}
+
+// The fields of a /proc file's line, as the words it holds.
+std::vector<std::string> Words(std::string_view text) {
+  return absl::StrSplit(text, absl::ByAnyChar(" \t\n"), absl::SkipEmpty());
+}
+
+// What /proc/self/FILE says, in words.
+std::vector<std::string> SelfWords(std::string_view file) {
+  absl::StatusOr<std::string> text =
+      ReadFileToString(absl::StrCat("/proc/self/", file));
+  EXPECT_THAT(text, IsOk()) << file;
+  return Words(text.value_or(""));
+}
+
+// A launcher that put the test in a namespace of its own (it says so in its
+// log, and then /proc/self/mountinfo has the bind) must not show it where CI's
+// sandbox does not: every id is its own, setgroups is allowed, nothing
+// stops a setuid program, and a user that is not root has no capability.
+TEST(StageParityTest, TheUserNamespaceOfTheLauncherShowsNoDifferenceInIds) {
+  if (!TestVariable(kStagedVariable).has_value()) GTEST_SKIP();
+  EXPECT_THAT(SelfWords("uid_map"),
+              ::testing::ElementsAre("0", "0", "4294967295"));
+  EXPECT_THAT(SelfWords("gid_map"),
+              ::testing::ElementsAre("0", "0", "4294967295"));
+  EXPECT_THAT(SelfWords("setgroups"), ::testing::ElementsAre("allow"));
+  std::vector<std::string> status = SelfWords("status");
+  auto value = [&](std::string_view name) {
+    for (size_t at = 0; at + 1 < status.size(); ++at) {
+      if (status[at] == name) return status[at + 1];
+    }
+    return std::string("(missing)");
+  };
+  EXPECT_EQ(value("NoNewPrivs:"), "0");
+  EXPECT_EQ(value("CapEff:"), "0000000000000000");
+  EXPECT_EQ(value("CapPrm:"), "0000000000000000");
+}
+
+// The tree a namespace binds is read-only and nosuid, whoever the user is;
+// a launcher that stayed on the disk has no such mount and nothing to say.
+TEST(StageParityTest, WhatTheNamespaceBindsIsReadOnlyAndNosuid) {
+  if (!TestVariable(kStagedVariable).has_value()) GTEST_SKIP();
+  ASSERT_OK_AND_ASSIGN(std::string mounts,
+                       ReadFileToString("/proc/self/mountinfo"));
+  int found = 0;
+  for (std::string_view line :
+       absl::StrSplit(mounts, '\n', absl::SkipEmpty())) {
+    std::vector<std::string> words = Words(line);
+    // The mount point is the fifth field, the options the sixth.
+    constexpr size_t kMountPoint = 4;
+    constexpr size_t kOptions = 5;
+    if (words.size() <= kOptions) continue;
+    if (!absl::EndsWith(words[kMountPoint], "/execroot/_main")) continue;
+    ++found;
+    std::vector<std::string> options =
+        absl::StrSplit(words[kOptions], ',', absl::SkipEmpty());
+    EXPECT_THAT(options, ::testing::Contains("ro")) << line;
+    EXPECT_THAT(options, ::testing::Contains("nosuid")) << line;
+  }
+  EXPECT_LE(found, 1);
+}
+
+// A test that makes a user namespace of its own, as some of ours do, still
+// can in the launcher's.
+TEST(StageParityTest, ATestCanMakeAUserNamespaceOfItsOwn) {
+  // CI's own runners may forbid it to a user that is not root: only a test the
+  // launcher staged, on an executor that allows it to root, is asked.
+  if (!TestVariable(kStagedVariable).has_value()) GTEST_SKIP();
+  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+  if (child == 0) {
+    syscalls::_exit(syscalls::unshare(CLONE_NEWUSER).ok() ? 0 : 1);
+  }
+  int status = 0;
+  ASSERT_THAT(syscalls::waitpid(child, &status, 0), IsOk());
+  ASSERT_TRUE(WIFEXITED(status));
+  EXPECT_EQ(WEXITSTATUS(status), 0);
 }
 
 TEST(StageParityTest, TheTemporaryDirectoryIsWritable) {

@@ -82,6 +82,8 @@ constexpr int kFiles = 4;
 // throughfile.
 constexpr int kUnreachableLinks = 3;
 constexpr int kProbeExit = 5;
+// chosen: rwxr-xr-x, the mode of the fake namespace's directories.
+constexpr mode_t kStoreDirectoryMode = 0755;
 // chosen: any step that shows in the milliseconds a line says.
 constexpr int kClockStepMilliseconds = 250;
 // The bytes of the four files of the tree above: data, tool, inner and far.
@@ -192,6 +194,17 @@ class FakeOperations : public StageOperations {
   int failed_chmod() const { return failed_chmod_; }
   const std::vector<std::string> &chowned() const { return chowned_; }
   const std::vector<std::string> &run() const { return run_; }
+  // The namespace the launcher asks for: with `namespace_error` set it cannot
+  // be had (EPERM, the text names the step); else a directory of this name
+  // below `namespace_base` stands for the tmpfs, with the store's directory in
+  // it, and the bind mount is not made (the farm only names paths below it).
+  // By default none can be: a unit test must not put its own process in a
+  // namespace (stage_main_test does, in a guest).
+  std::string namespace_error = "no namespace in a unit test";
+  std::string namespace_base;
+  bool fail_leave = false;  // LeaveNamespace fails with EBUSY
+  const std::vector<std::string> &entered() const { return entered_; }
+  const std::vector<std::string> &left() const { return left_; }
   // The lines the launcher said, in order.
   const std::vector<std::string> &said() const { return said_; }
 
@@ -325,6 +338,31 @@ class FakeOperations : public StageOperations {
     if (Fails("environment")) return ErrnoToStatus(EIO, "environment");
     return StageOperations::Environment();
   }
+  absl::StatusOr<NamespaceRoot> EnterNamespace(
+      std::string_view execroot) const override {
+    entered_.emplace_back(execroot);
+    if (!namespace_error.empty()) {
+      return ErrnoToStatus(EPERM, namespace_error);
+    }
+    ASSIGN_OR_RETURN(std::string root, MakeTemporaryDirectory(absl::StrCat(
+                                           namespace_base, "/ns.XXXXXX")));
+    NamespaceRoot made;
+    made.root = root;
+    made.store = absl::StrCat(root, "/execroot/_main");
+    absl::Status dirs =
+        MakeDirectory(absl::StrCat(root, "/execroot"), kStoreDirectoryMode);
+    if (dirs.ok()) dirs = MakeDirectory(made.store, kStoreDirectoryMode);
+    if (!dirs.ok()) {
+      RemoveTree(root, StageOperations()).IgnoreError();
+      return dirs;
+    }
+    return made;
+  }
+  absl::Status LeaveNamespace(const NamespaceRoot &root) const override {
+    left_.push_back(root.root);
+    if (fail_leave) return ErrnoToStatus(EBUSY, "umount2");
+    return RemoveTree(root.root, *this);
+  }
   // A clock that is 250 ms later at each look, so that what a line says of
   // the time is the same on every run.
   absl::Time Now() const override {
@@ -363,6 +401,8 @@ class FakeOperations : public StageOperations {
   mutable std::vector<std::string> chowned_;
   mutable std::vector<std::string> run_;
   mutable std::vector<std::string> said_;
+  mutable std::vector<std::string> entered_;
+  mutable std::vector<std::string> left_;
   mutable absl::Time clock_ = absl::UnixEpoch();
 };
 
@@ -832,7 +872,7 @@ TEST_F(LaunchTest, AStagedTestSaysWhereItIsWithTheTimeSinceItBegan) {
   EXPECT_THAT(operations.said()[1],
               StartsWith(absl::StrCat(
                   "stage: +", 2 * kClockStepMilliseconds, " ms: staged ",
-                  kFiles, " files (", kFiles, " linked, 0 copied), ",
+                  kFiles, " files (", kFiles, " linked, 0 copied, 0 bound), ",
                   kUnreachableLinks, " symlinks, ", kFileBytes,
                   " bytes; starting ", parent(), "/stage.")));
   EXPECT_THAT(operations.said()[1], EndsWith("/probe"));
@@ -897,6 +937,141 @@ TEST(SayTest, ALineGoesToStandardErrorWithItsNewline) {
 
 TEST(SayTest, TheClockTellsATimeAfterTheEpoch) {
   EXPECT_GT(StageOperations().Now(), absl::UnixEpoch());
+}
+
+// In a namespace the files are not linked or copied: the farm's symlinks name
+// the real files of the execroot, which the namespace binds below the store
+// (CI's execroot/_main), whatever the symlinks of the runfiles are.
+TEST_F(LaunchTest, InANamespaceEachFileIsALinkToItsRealFileBelowTheBoundStore) {
+  FakeOperations operations;
+  operations.namespace_error.clear();
+  operations.namespace_base = parent();
+  ASSERT_OK_AND_ASSIGN(NamespaceRoot root, operations.EnterNamespace(dir_));
+  ASSERT_OK_AND_ASSIGN(Staged staged, StageBound(runfiles_, dir_, root,
+                                                 operations, std::nullopt));
+  EXPECT_EQ(staged.counts.bound, kFiles);
+  EXPECT_EQ(staged.counts.linked, 0);
+  EXPECT_EQ(staged.counts.copied, 0);
+  EXPECT_EQ(staged.counts.symlinks, kUnreachableLinks);
+  EXPECT_EQ(staged.counts.bytes, kFileBytes);
+  auto target = [&](const std::string &farm_file) -> std::string {
+    absl::StatusOr<std::string> where = operations.ReadLink(farm_file);
+    EXPECT_THAT(where, IsOk()) << farm_file;
+    return where.value_or("");
+  };
+  // The runfiles are below the execroot (dir_), so the store holds them at
+  // the same place; a file that a symlink of the tree reaches elsewhere in
+  // the execroot is where it really is.
+  EXPECT_EQ(target(staged.runfiles + "/_main/data.txt"),
+            root.store +
+                "/bazel-out/k8-fastbuild/bin/pkg/t.runfiles/_main/"
+                "data.txt");
+  EXPECT_EQ(target(staged.runfiles + "/_main/linked/file.txt"),
+            root.store + "/elsewhere/file.txt");
+  EXPECT_EQ(target(staged.runfiles + "/_main/dangling"), "nowhere");
+  // A file outside the execroot stays where it is.
+  ASSERT_THAT(syscalls::symlink("/proc/version", workspace_ + "/outside"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(NamespaceRoot second, operations.EnterNamespace(dir_));
+  ASSERT_OK_AND_ASSIGN(Staged again, StageBound(runfiles_, dir_, second,
+                                                operations, std::nullopt));
+  EXPECT_EQ(target(again.runfiles + "/_main/outside"), "/proc/version");
+}
+
+TEST_F(LaunchTest, ARootLaunchRunsInANamespaceAndLeavesIt) {
+  FakeOperations operations;
+  operations.namespace_error.clear();
+  operations.run_for_real = false;
+  operations.namespace_base = parent();
+  LaunchRequest request = {.argv = {workspace_ + "/probe"},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true,
+                           .credentials = kCiUser};
+  ASSERT_OK_AND_ASSIGN(Launched launched, Launch(request, operations));
+  EXPECT_THAT(launched.cleanup, IsOk());
+  // Asked for the execroot the runfiles are in, once, and left once.
+  EXPECT_THAT(operations.entered(), ElementsAre(dir_));
+  ASSERT_THAT(operations.left(), SizeIs(1));
+  EXPECT_THAT(operations.left()[0], StartsWith(parent() + "/ns."));
+  ASSERT_THAT(operations.said(), SizeIs(4));
+  EXPECT_THAT(operations.said()[1],
+              HasSubstr(absl::StrCat(" files (0 linked, 0 copied, ", kFiles,
+                                     " bound), ")));
+  EXPECT_THAT(operations.said()[1], Not(HasSubstr("no namespace")));
+  EXPECT_THAT(operations.said()[3], EndsWith(" ms: removed the staged tree"));
+  // Nothing was staged on the disk beside the test's temporary directory.
+  EXPECT_THAT(Left(), ElementsAre("tmp"));
+}
+
+// A launcher that cannot have a namespace stages on the disk as it did, and
+// its line says which step failed and why.
+TEST_F(LaunchTest, WhenNoNamespaceCanBeHadTheTreeIsStagedOnTheDiskAndSaysWhy) {
+  FakeOperations operations;
+  operations.run_for_real = false;
+  operations.namespace_error = "unshare";
+  LaunchRequest request = {.argv = {workspace_ + "/probe"},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true,
+                           .credentials = kCiUser};
+  ASSERT_THAT(Launch(request, operations), IsOk());
+  ASSERT_THAT(operations.said(), SizeIs(4));
+  EXPECT_THAT(operations.said()[1],
+              HasSubstr(absl::StrCat(" files (", kFiles,
+                                     " linked, 0 copied, 0 "
+                                     "bound), ")));
+  EXPECT_THAT(operations.said()[1],
+              HasSubstr(" bytes on disk, no namespace: "));
+  EXPECT_THAT(operations.said()[1], HasSubstr("unshare"));
+  EXPECT_THAT(operations.left(), IsEmpty());
+  EXPECT_THAT(Left(), ElementsAre("tmp"));
+}
+
+// A launcher that is not root has no namespace to ask for.
+TEST_F(LaunchTest, ALaunchThatIsNotRootAsksForNoNamespace) {
+  FakeOperations operations;
+  operations.run_for_real = false;
+  LaunchRequest request = {.argv = {workspace_ + "/probe"},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true};
+  ASSERT_THAT(Launch(request, operations), IsOk());
+  EXPECT_THAT(operations.entered(), IsEmpty());
+  EXPECT_THAT(operations.said()[1], Not(HasSubstr("no namespace")));
+}
+
+// Runfiles that are not below a bazel-out directory have no execroot to bind.
+TEST_F(LaunchTest, RunfilesOutsideBazelOutAreStagedOnTheDiskAndSayWhy) {
+  FakeOperations operations;
+  operations.namespace_error.clear();
+  operations.run_for_real = false;
+  operations.namespace_base = parent();
+  std::string loose = dir_ + "/loose.runfiles";
+  ASSERT_THAT(MakeDirectory(loose), IsOk());
+  ASSERT_THAT(MakeDirectory(loose + "/_main"), IsOk());
+  ASSERT_THAT(Write(loose + "/_main/f", "f"), IsOk());
+  LaunchRequest request = {.argv = {"f"},
+                           .environment = TestEnvironment(dir_, loose),
+                           .stage = true,
+                           .credentials = kCiUser};
+  ASSERT_THAT(Launch(request, operations), IsOk());
+  EXPECT_THAT(operations.entered(), IsEmpty());
+  EXPECT_THAT(operations.said()[1], HasSubstr("no namespace: "));
+  EXPECT_THAT(operations.said()[1], HasSubstr("bazel-out"));
+}
+
+// A namespace that cannot be left says the tree stays.
+TEST_F(LaunchTest, ANamespaceThatCannotBeLeftIsSaidToStay) {
+  FakeOperations operations;
+  operations.fail_leave = true;
+  operations.namespace_error.clear();
+  operations.run_for_real = false;
+  operations.namespace_base = parent();
+  LaunchRequest request = {.argv = {workspace_ + "/probe"},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true,
+                           .credentials = kCiUser};
+  ASSERT_OK_AND_ASSIGN(Launched launched, Launch(request, operations));
+  EXPECT_FALSE(launched.cleanup.ok());
+  EXPECT_THAT(operations.said()[3], HasSubstr("ms: the staged tree stays: "));
 }
 
 TEST_F(LaunchTest, AMissingTestDirectoryOrWorkspaceIsRefusedWithAFix) {
@@ -1219,6 +1394,23 @@ class SweepTest : public StageTest {
             .building_modes = 1};
   }
 
+  // The scenario of a staging in a namespace (see its test).
+  struct BoundStaging {
+    const SweepTest &test;
+    Outcome operator()(FakeOperations &operations) const {
+      FakeOperations whole;
+      whole.namespace_error.clear();
+      whole.namespace_base = test.parent();
+      absl::StatusOr<NamespaceRoot> root = whole.EnterNamespace(test.dir_);
+      EXPECT_THAT(root, IsOk());
+      if (!root.ok()) return {.status = root.status()};
+      absl::StatusOr<Staged> staged = StageBound(
+          test.runfiles_, test.dir_, *root, operations, std::nullopt);
+      RemoveTree(root->root, StageOperations()).IgnoreError();
+      return {.status = staged.status()};
+    }
+  };
+
   static Outcome Launching(const absl::StatusOr<Launched> &launched) {
     if (!launched.ok()) {
       return {.status = launched.status(), .building_modes = 1};
@@ -1231,6 +1423,13 @@ class SweepTest : public StageTest {
 
 TEST_F(SweepTest, AFailedStepOfAStagingByLinksIsAnErrorOrGoneRound) {
   Sweep([&](FakeOperations &operations) { return Staging(operations); });
+}
+
+// The farm of a namespace: the root is made first with no step failing, and
+// the sweep fails each step of the farm's own, which a root launcher takes for
+// the launch's error.
+TEST_F(SweepTest, AFailedStepOfAStagingInANamespaceIsAnError) {
+  Sweep(BoundStaging{*this});
 }
 
 TEST_F(SweepTest, AFailedStepOfAStagingByCopiesIsAnError) {

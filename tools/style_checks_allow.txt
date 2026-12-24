@@ -2194,11 +2194,7 @@ tools/release/notices.cc|SbomVersions|status_without_builder|3
 tools/release/notices.cc|SectionsOf|status_without_builder|1
 tools/release/notices.cc|VersionOf|status_without_builder|1
 tools/repro_date_fixture.cc|main|program_output|1
-tools/stage.cc|RemoveTree|optional_ref_argument|1
-tools/stage.cc|Stage|optional_ref_argument|1
-tools/stage.cc|Stager|optional_ref_argument|1
 tools/stage.h|<file scope>|pointer_without_nullability|1
-tools/stage.h|<file scope>|optional_ref_argument|2
 tools/stage_main_test.cc|TEST_F|pointer_without_nullability|1
 tools/stage_probe_test.cc|main|pointer_without_nullability|1
 tools/stage_probe_test.cc|BlockedSignals|status_without_builder|1
