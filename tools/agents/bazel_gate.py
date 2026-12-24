@@ -318,12 +318,13 @@ def test_limit_refusal(argv):
 
 # What keeps coverage and the sanitizers apart. The links are the workspace's
 # bazel-coverage-out and so on: diff_coverage_run.py and history_gate_main.cc
-# read the report through them. The server ends after half an hour idle: a
+# read the report through them. The server ends after 15 minutes idle: a
 # landing's coverage analysis takes 4 s on a live server and took 150 to 440 s
 # on a new one, and of 38 restarts on 2026-12-24, at 300 s, 22 came within 30
-# minutes of the last server's end. It holds 0.4 to 1.7 GB meanwhile, in five
-# to seven lanes.
-APART_IDLE_SECS = 1800
+# minutes of the last server's end. Half an hour was too long: at 14:20 that
+# day 23 servers held 42 GB of the machine's 62, eight of them these, and its
+# load was 200.
+APART_IDLE_SECS = 900
 SANITIZERS = ("asan", "ubsan", "msan")
 
 

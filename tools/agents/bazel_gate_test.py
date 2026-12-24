@@ -479,7 +479,7 @@ class SupervisorTest(unittest.TestCase):
         executable, log = self.logging_client()
         top, base = self.workspace()
         (top / "tools").mkdir()
-        startup = ["--output_base=%s-coverage" % base, "--max_idle_secs=1800"]
+        startup = ["--output_base=%s-coverage" % base, "--max_idle_secs=900"]
         links = "--symlink_prefix=bazel-coverage-"
         for where, args, seen in (
                 (top, ["coverage", "--config=presubmit", "//..."],
@@ -520,7 +520,7 @@ class SupervisorTest(unittest.TestCase):
         # switch between the plain build and a sanitizer's in one server.
         executable, log = self.logging_client()
         top, base = self.workspace()
-        startup = ["--output_base=%s-sanitizer" % base, "--max_idle_secs=1800"]
+        startup = ["--output_base=%s-sanitizer" % base, "--max_idle_secs=900"]
         links = "--symlink_prefix=bazel-sanitizer-"
         for args, seen in (
                 (["test", "--config=asan", "//..."],
