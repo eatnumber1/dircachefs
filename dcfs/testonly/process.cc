@@ -3,6 +3,9 @@
 
 #include <fcntl.h>
 #include <sched.h>
+// include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <signal.h>
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WIFEXITED here
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -55,6 +58,22 @@ absl::Status RunCommand(const std::vector<std::string> &argv) {
   }
   return InternalErrorBuilder() << "`" << absl::StrJoin(argv, " ") << "` "
                                 << DescribeWaitStatus(wait_status);
+}
+
+absl::StatusOr<pid_t> RunCopiedProgram(const std::string &path) {
+  ASSIGN_OR_RETURN(std::string program, ReadFileToString("/bin/busybox"));
+  RETURN_IF_ERROR(WriteStringToFile(path, program));
+  constexpr mode_t kExecutable = 0755;
+  RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), path, kExecutable, 0));
+  // It runs once posix_spawn returns (posix_spawn(3): an error of the exec is
+  // the call's).
+  std::vector<std::string> argv = {"sleep", "infinity"};
+  return syscalls::posix_spawn(path, {}, argv, {});
+}
+
+absl::Status EndProgram(pid_t pid) {
+  RETURN_IF_ERROR(syscalls::kill(pid, SIGKILL));
+  return syscalls::waitpid(pid, nullptr, 0).status();
 }
 
 absl::StatusOr<std::vector<int>> DescriptorsOn(pid_t pid,

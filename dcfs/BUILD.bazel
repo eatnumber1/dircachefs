@@ -2367,6 +2367,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:invariant_checker",
     "//dcfs/testonly:observers",
     "//dcfs/testonly:phase1_order_log",
+    "//dcfs/testonly:process",
     "//dcfs/testonly:thread_at_fsuid",
     "//dcfs/testonly:trace_recorder",
     "@absl//absl/algorithm:container",

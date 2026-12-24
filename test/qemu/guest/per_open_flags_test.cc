@@ -40,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -52,6 +53,7 @@
 #include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/process.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -297,6 +299,35 @@ absl::StatusOr<std::vector<std::string>> OpenedAgain(const Where &where) {
   steps.push_back(
       absl::StrCat("read: ", Outcome(BackingPread(both, &byte, 1, 0)),
                    ", what was written: ", YesNo(byte == 'D')));
+  return steps;
+}
+
+// The file of a program that runs from `real`, not through dcfs: read, refused
+// to a writer (ETXTBSY), and written once the program has ended, with the
+// reader's open still there.
+absl::StatusOr<std::vector<std::string>> RunningProgram(const Where &where) {
+  constexpr std::string_view kName = "program";
+  ASSIGN_OR_RETURN(pid_t program, RunCopiedProgram(Path(where.real, kName)));
+  absl::Cleanup end = [&] { EXPECT_THAT(EndProgram(program), IsOk()); };
+  std::string path = Path(where.dir, kName);
+  std::vector<std::string> steps;
+  ASSIGN_OR_RETURN(FileDescriptor reader, syscalls::open(path, O_RDONLY));
+  char byte = 0;
+  // The second byte of an ELF file, elf(5).
+  steps.push_back(absl::StrCat("read: ",
+                               Outcome(BackingPread(reader, &byte, 1,
+                                                    /*offset=*/1)),
+                               ", ", std::string_view(&byte, 1)));
+  steps.push_back(absl::StrCat("open for writing: ",
+                               Outcome(syscalls::open(path, O_RDWR).status())));
+  std::move(end).Invoke();
+  ASSIGN_OR_RETURN(FileDescriptor writer, syscalls::open(path, O_RDWR));
+  steps.push_back(absl::StrCat(
+      "write: ", Outcome(BackingPwrite(writer, "x", 1, /*offset=*/1))));
+  steps.push_back(absl::StrCat("read: ",
+                               Outcome(BackingPread(reader, &byte, 1,
+                                                    /*offset=*/1)),
+                               ", ", std::string_view(&byte, 1)));
   return steps;
 }
 
@@ -572,6 +603,17 @@ TEST_F(PerOpenFlagsTest, AFileOpenedAgainWhileOpenIsOpenedPassthrough) {
 
 TEST_F(PerOpenFlagsTest, AFileOpenedAgainWhileOpenIsOpenedDeclined) {
   ExpectOpenedAgain(IoPath::kDeclined);
+}
+
+// With passthrough the kernel reopens the file dcfs registered, for each open.
+// (The declined path's backing is an overlay, whose files no program runs from
+// without it.)
+TEST_F(PerOpenFlagsTest, AFileWhoseProgramRunsFromTheBackingIsRead) {
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> native,
+      Differential(IoPath::kPassthrough, "running", RunningProgram));
+  EXPECT_THAT(native, ElementsAre("read: 1, E", "open for writing: -1 ETXTBSY",
+                                  "write: 1", "read: 1, x"));
 }
 
 TEST_F(PerOpenFlagsTest, SyncWritesAreWrittenBackBeforeTheyReturnPassthrough) {

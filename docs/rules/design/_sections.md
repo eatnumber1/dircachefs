@@ -1465,10 +1465,12 @@ kernel refuses a second, different backing file for one inode (`EBUSY` in
 creates a new kernel-side backing object even for the same descriptor. So
 dcfs keeps one `BackingFile` per inode, shared by every open of it,
 registered once: opened `O_RDWR` if possible, falling back to `O_RDONLY`
-only for `EACCES`, `EROFS` or `EPERM` (an immutable file, a read-only
-filesystem). Whether a given open may write is still decided by the
-kernel from the FUSE file's own mode; a read-only open cannot write
-through a shared mapping even though the backing descriptor is `O_RDWR`.
+only for `EACCES`, `EROFS`, `EPERM` or `ETXTBSY` (an immutable file, a
+read-only filesystem, the file of a program that runs from the backing
+itself, as one started before dcfs was mounted over it). Whether a given
+open may write is still decided by the kernel from the FUSE file's own
+mode; a read-only open cannot write through a shared mapping even though
+the backing descriptor is `O_RDWR`.
 Passthrough is granted per backing file. The kernel refuses it when the
 backing filesystem's stack depth is at or above the connection's
 `max_stack_depth`, with `ELOOP` from `fuse_backing_open`

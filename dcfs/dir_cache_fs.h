@@ -1176,7 +1176,7 @@ class DirCacheFS : private Bookkeeping {
   // Opens a fresh shared backing descriptor for `id` (not yet in
   // backing_files_) and registers it for passthrough: O_RDWR if possible,
   // falling back to O_RDONLY only for a failure that specifically means
-  // "this object cannot be opened for writing" (EACCES/EROFS/EPERM) --
+  // "this object cannot be opened for writing" (EACCES/EROFS/EPERM/ETXTBSY) --
   // anything else (e.g. ESTALE) is returned unchanged, exactly as a single
   // OpenNode call would report it. The returned BackingFile has refs == 0
   // and writable_refs == 0; the caller (Open()/Create()) sets those.

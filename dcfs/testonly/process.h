@@ -25,6 +25,15 @@ std::string DescribeWaitStatus(int wait_status);
 // the program could not be executed). Its output goes to this process's.
 absl::Status RunCommand(const std::vector<std::string> &argv);
 
+// Runs a program of the new file `path`, a copy of the guest's /bin/busybox,
+// which does nothing until EndProgram: its pid. While it runs the kernel
+// refuses an open of the file for writing with ETXTBSY (include/linux/fs.h:
+// get_write_access).
+absl::StatusOr<pid_t> RunCopiedProgram(const std::string &path);
+
+// Kills `pid`, a child, and waits for it.
+absl::Status EndProgram(pid_t pid);
+
 // The descriptors process `pid` has open on the file at `path`, lowest first:
 // the entries of /proc/<pid>/fd that stat(2) follows to the same inode.
 absl::StatusOr<std::vector<int>> DescriptorsOn(pid_t pid,

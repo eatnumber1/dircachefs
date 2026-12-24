@@ -178,6 +178,7 @@
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/phase1_order_log.h"
+#include "dcfs/testonly/process.h"
 #include "dcfs/testonly/thread_at_fsuid.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "dcfs/testonly/wrapper_calls.h"
@@ -13704,6 +13705,54 @@ int OpenFdCount() {
   EXPECT_THAT(fds, IsOk());
   // The listing's own descriptor is among them, as in the iterator's.
   return fds.ok() ? static_cast<int>(fds->size()) : 0;
+}
+
+// A file the backing gives dcfs for reading and not for writing (EACCES: an NFS
+// server that maps root to nobody, of a file others may read) is opened for
+// reading.
+TEST_F(DirCacheFSTest, AFileTheBackingDeniesForWritingIsOpenedForReading) {
+  WriteFile(Path("f"), "data");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  OpenByHandleFailures() = {EACCES};
+  auto [reader, fh] = Open(f, O_RDONLY);
+  EXPECT_EQ(reader.error, 0);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// A file whose program runs, started from the backing itself, as one that ran
+// before dcfs was mounted over the disk: the kernel refuses it an open for
+// writing (ETXTBSY), dcfs's O_RDWR among them, and no other. It is read, by an
+// open of its own and beside another, each open for writing is refused as
+// natively, and once the program has ended it is written, the reader's open
+// still there.
+TEST_F(DirCacheFSTest, AFileWhoseProgramRunsFromTheBackingIsRead) {
+  ASSERT_OK_AND_ASSIGN(pid_t program, RunCopiedProgram(Path("f")));
+  absl::Cleanup end = [&] { EXPECT_THAT(EndProgram(program), IsOk()); };
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  EXPECT_EQ(Open(f, O_WRONLY).first.error, -ETXTBSY);
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+  auto [reader, reader_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(reader.error, 0);
+  constexpr std::string_view kElfMagic = "\177ELF";  // elf(5), EI_MAG0..3
+  struct fuse_read_in read = {};
+  read.fh = reader_fh;
+  read.size = kElfMagic.size();
+  std::string body;
+  AppendBytes(body, read);
+  auto in = static_cast<uint64_t>(f);
+  EXPECT_EQ(Send(FUSE_READ, in, body).payload, kElfMagic);
+  EXPECT_EQ(Open(f, O_RDWR).first.error, -ETXTBSY);
+
+  std::move(end).Invoke();
+  auto [writer, writer_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(writer.error, 0);
+  EXPECT_EQ(Write(f, writer_fh, "x", 0).error, 0);
+  EXPECT_EQ(Send(FUSE_READ, in, body).payload, "xELF");
+  EXPECT_EQ(Release(f, reader_fh).error, 0);
+  EXPECT_EQ(Release(f, writer_fh).error, 0);
 }
 
 // Writable opens sharing a read-only backing descriptor (review L-a): the

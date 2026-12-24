@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/testonly/process.h"
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -120,6 +121,16 @@ absl::StatusOr<std::string> HowAChildEnded(absl::FunctionRef<int()> in_child) {
   int wait_status = -1;
   RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status());
   return DescribeWaitStatus(wait_status);
+}
+
+// The file of a program that runs is not opened for writing until it ends.
+TEST(RunCopiedProgramTest, ItsFileIsBusyWhileItRuns) {
+  std::string path = absl::StrCat(NewDirectory("program"), "/program");
+  ASSERT_OK_AND_ASSIGN(pid_t program, RunCopiedProgram(path));
+  EXPECT_EQ(StatusToErrno(syscalls::open(path, O_RDWR).status()), ETXTBSY);
+  EXPECT_THAT(syscalls::open(path, O_RDONLY), IsOk());
+  ASSERT_THAT(EndProgram(program), IsOk());
+  EXPECT_THAT(syscalls::open(path, O_RDWR), IsOk());
 }
 
 // The namespace is made and its child reaped.

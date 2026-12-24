@@ -3422,11 +3422,15 @@ absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
   if (!fd.ok()) {
     int err = GetErrnoFromStatus(fd.status()).value_or(0);
     // Only an error that specifically means "this object cannot be opened
-    // for writing" (an immutable or append-only file, or a read-only
-    // backing filesystem) falls back to O_RDONLY; anything else (ESTALE,
-    // ENOENT, ...) is returned exactly as a single OpenNode call would
-    // report it, unchanged.
-    if (err != EACCES && err != EROFS && err != EPERM) return fd.status();
+    // for writing" (an immutable or append-only file, a read-only backing
+    // filesystem, or the file of a program that runs from the backing, not
+    // through dcfs: fs/open.c:do_dentry_open's get_write_access, Linux
+    // v7.3-rc7) falls back to O_RDONLY; anything else (ESTALE, ENOENT, ...) is
+    // returned exactly as a single OpenNode call would report it, unchanged. A
+    // writable open meets the error again in ReopenToWrite.
+    if (err != EACCES && err != EROFS && err != EPERM && err != ETXTBSY) {
+      return fd.status();
+    }
     writable = false;
     ASSIGN_OR_RETURN(fd, open_node(O_RDONLY | O_CLOEXEC));
   }
