@@ -1,0 +1,352 @@
+# The statements of dcfs/sql_statements.h that have logic (see
+# dcfs/testonly/sql_simple_test.cc for what simple means) and have no
+# exhaustive test yet. Each entry is the statement, wrapped at 80 columns,
+# then a line `| todo`. Comments start with #; blank lines are ignored.
+# An exhaustive test deletes its statement's entry with it; a new statement
+# with logic needs a test, or a Grows: reason to be listed.
+# shrink-only: lines
+
+UPDATE directories SET children_complete = 0, epoch = epoch + 1 WHERE inode = ?
+| todo
+SELECT d.state, d.inode, s.id FROM dentries d LEFT JOIN subvolumes s ON s.parent
+= d.parent AND s.name = d.name WHERE d.parent = ? AND d.name = ?
+| todo
+SELECT parent, name, id, fuse_gen, mode, nlink, uid, gid, rdev, size, blocks,
+blksize, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s, ctime_ns, btime_s,
+btime_ns FROM subvolumes WHERE id = ? ORDER BY rowid DESC LIMIT 1
+| todo
+SELECT d.rowid, d.name, d.inode, i.attrs_valid, i.fuse_gen, i.backing_ino,
+i.backing_gen, mode, nlink, uid, gid, rdev, size, blocks, blksize, atime_s,
+atime_ns, mtime_s, mtime_ns, ctime_s, ctime_ns, btime_s, btime_ns FROM dentries
+d JOIN inodes i ON i.id = d.inode WHERE d.parent = ?1 AND d.rowid > ?2 AND
+d.state = 'present' UNION ALL SELECT d.rowid, d.name, s.id, NULL, NULL, NULL,
+NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+NULL, NULL, NULL, NULL FROM dentries d JOIN subvolumes s ON s.parent = d.parent
+AND s.name = d.name WHERE d.parent = ?1 AND d.rowid > ?2 AND d.state = 'refused'
+ORDER BY 1 LIMIT ?3
+| todo
+SELECT CASE children_complete WHEN 1 THEN NOT EXISTS (SELECT 1 FROM dentries
+WHERE parent = ?1 AND state = 'unknown') ELSE children_complete END AS
+children_complete FROM directories WHERE inode = ?1
+| todo
+SELECT 1 FROM xattrs WHERE inode = ? AND state = 'unknown' LIMIT 1
+| todo
+SELECT 1 FROM inodes WHERE id = ?1 AND xattrs_complete AND NOT EXISTS (SELECT 1
+FROM xattrs WHERE inode = ?1 AND state = 'unknown' AND (name != ?2 OR recorded =
+0))
+| todo
+DELETE FROM xattrs WHERE inode = ?1 AND name = ?2 AND state = 'absent' AND
+EXISTS (SELECT 1 FROM inodes WHERE id = ?1 AND xattrs_complete)
+| todo
+SELECT name FROM xattrs WHERE inode = ? AND state = 'present' ORDER BY name
+| todo
+SELECT parent, name FROM dentries WHERE inode = ? AND state = 'present' LIMIT 1
+| todo
+SELECT d.parent FROM inodes i LEFT JOIN dentries d ON d.inode = i.id AND d.state
+= 'present' WHERE i.id = ? LIMIT 2
+| todo
+SELECT id, fuse_gen, backing_gen, handle_type, handle, btime_s, btime_ns FROM
+inodes WHERE backing_ino = ?
+| todo
+UPDATE inodes SET removing_only_link = 0, handle_type = ?, handle = ?,
+attrs_valid = 1, mode = :mode, nlink = ?, uid = ?, gid = ?, rdev = ?, size = ?,
+blocks = ?, blksize = ?, atime_s = CASE WHEN (mode & 61440) IN (16384, 40960)
+AND (mode & 61440) = (:mode & 61440) AND (atime_s > :atime_s OR (atime_s =
+:atime_s AND atime_ns > :atime_ns)) THEN atime_s ELSE :atime_s END, atime_ns =
+CASE WHEN (mode & 61440) IN (16384, 40960) AND (mode & 61440) = (:mode & 61440)
+AND (atime_s > :atime_s OR (atime_s = :atime_s AND atime_ns > :atime_ns)) THEN
+atime_ns ELSE :atime_ns END, mtime_s = ?, mtime_ns = ?, ctime_s = ?, ctime_ns =
+?, btime_s = COALESCE(?, btime_s), btime_ns = COALESCE(?, btime_ns) WHERE id = ?
+| todo
+UPDATE inodes SET handle_type = ?, handle = ?, attrs_valid = 0, nlink = ?,
+removing_only_link = 0 WHERE id = ?
+| todo
+UPDATE inodes SET backing_ino = ?, backing_gen = ?, handle_type = ?, handle = ?,
+attrs_valid = 0 WHERE id = ?
+| todo
+INSERT INTO inodes (backing_ino, backing_gen, fuse_gen, handle_type, handle,
+attrs_valid, mode, nlink, uid, gid, rdev, size, blocks, blksize, atime_s,
+atime_ns, mtime_s, mtime_ns, ctime_s, ctime_ns, btime_s, btime_ns) VALUES (?, ?,
+?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+| todo
+INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen, handle_type, handle,
+attrs_valid, mode, nlink, uid, gid, rdev, size, blocks, blksize, atime_s,
+atime_ns, mtime_s, mtime_ns, ctime_s, ctime_ns, btime_s, btime_ns) VALUES (?, ?,
+?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+| todo
+SELECT id FROM inodes WHERE backing_ino = ? AND id != ?
+| todo
+UPDATE inodes SET backing_ino = ?, backing_gen = ?, handle_type = ?, handle = ?,
+attrs_valid = 1, mode = :mode, nlink = ?, uid = ?, gid = ?, rdev = ?, size = ?,
+blocks = ?, blksize = ?, atime_s = CASE WHEN (mode & 61440) IN (16384, 40960)
+AND (mode & 61440) = (:mode & 61440) AND (atime_s > :atime_s OR (atime_s =
+:atime_s AND atime_ns > :atime_ns)) THEN atime_s ELSE :atime_s END, atime_ns =
+CASE WHEN (mode & 61440) IN (16384, 40960) AND (mode & 61440) = (:mode & 61440)
+AND (atime_s > :atime_s OR (atime_s = :atime_s AND atime_ns > :atime_ns)) THEN
+atime_ns ELSE :atime_ns END, mtime_s = ?, mtime_ns = ?, ctime_s = ?, ctime_ns =
+?, btime_s = COALESCE(?, btime_s), btime_ns = COALESCE(?, btime_ns) WHERE id = ?
+| todo
+INSERT INTO dentries (parent, name, state, inode) VALUES (?, ?, ?, ?) ON
+CONFLICT (parent, name) DO UPDATE SET state = excluded.state, inode =
+excluded.inode
+| todo
+INSERT INTO subvolumes (parent, name, id, fuse_gen, mode, nlink, uid, gid, rdev,
+size, blocks, blksize, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s, ctime_ns,
+btime_s, btime_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+?, ?) ON CONFLICT (parent, name) DO UPDATE SET id = excluded.id, fuse_gen =
+excluded.fuse_gen, mode = excluded.mode, nlink = excluded.nlink, uid =
+excluded.uid, gid = excluded.gid, rdev = excluded.rdev, size = excluded.size,
+blocks = excluded.blocks, blksize = excluded.blksize, atime_s =
+excluded.atime_s, atime_ns = excluded.atime_ns, mtime_s = excluded.mtime_s,
+mtime_ns = excluded.mtime_ns, ctime_s = excluded.ctime_s, ctime_ns =
+excluded.ctime_ns, btime_s = excluded.btime_s, btime_ns = excluded.btime_ns
+| todo
+INSERT INTO directories (inode, children_complete) VALUES (?, ?) ON CONFLICT
+(inode) DO UPDATE SET children_complete = excluded.children_complete, epoch =
+epoch + (excluded.children_complete = 0)
+| todo
+INSERT INTO directories (inode, children_complete, epoch) VALUES (?, 0, ? OR
+EXISTS (SELECT 1 FROM kept_rows AS k CROSS JOIN inodes AS i ON i.id = k.inode
+WHERE i.removing_only_link = 2)) ON CONFLICT (inode) DO NOTHING
+| todo
+SELECT name FROM dentries WHERE parent = ?
+| todo
+DELETE FROM dentries WHERE parent = ? AND name = ?
+| todo
+DELETE FROM dentries WHERE parent = ? AND state = 'absent'
+| todo
+UPDATE dentries SET state = 'unknown' WHERE parent = ? AND state = 'refused'
+| todo
+UPDATE inodes SET attrs_valid = 0, removing_only_link = ((mode & ?) = ? OR nlink
+<= 1) WHERE id = ?
+| todo
+UPDATE inodes SET attrs_valid = 0, nlink = nlink + 1, removing_only_link =
+(nlink = 0) WHERE id = ?
+| todo
+UPDATE inodes SET nlink = nlink - 1 WHERE id = ? AND nlink > 0
+| todo
+SELECT removing_only_link > 0 FROM inodes WHERE id = ?
+| todo
+UPDATE inodes SET removing_only_link = 2 WHERE id = ? AND removing_only_link = 1
+| todo
+INSERT OR IGNORE INTO kept_rows (inode) VALUES (?)
+| todo
+SELECT k.inode FROM kept_rows AS k CROSS JOIN inodes AS i ON i.id = k.inode
+WHERE i.removing_only_link = 2 ORDER BY k.inode
+| todo
+DELETE FROM kept_rows WHERE NOT EXISTS (SELECT 1 FROM inodes AS i WHERE i.id =
+kept_rows.inode AND i.removing_only_link = 2)
+| todo
+UPDATE inodes SET removing_only_link = 0 WHERE removing_only_link = 1 AND id IN
+(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
+| todo
+SELECT EXISTS (SELECT 1 FROM inodes AS i WHERE i.backing_ino = ? AND NOT EXISTS
+(SELECT 1 FROM dirty AS d WHERE d.inode = i.id AND d.reason = 'mutation'))
+| todo
+UPDATE inodes SET attrs_valid = 1, mode = :mode, nlink = ?, uid = ?, gid = ?,
+rdev = ?, size = ?, blocks = ?, blksize = ?, atime_s = CASE WHEN (mode & 61440)
+IN (16384, 40960) AND (mode & 61440) = (:mode & 61440) AND (atime_s > :atime_s
+OR (atime_s = :atime_s AND atime_ns > :atime_ns)) THEN atime_s ELSE :atime_s
+END, atime_ns = CASE WHEN (mode & 61440) IN (16384, 40960) AND (mode & 61440) =
+(:mode & 61440) AND (atime_s > :atime_s OR (atime_s = :atime_s AND atime_ns >
+:atime_ns)) THEN atime_ns ELSE :atime_ns END, mtime_s = ?, mtime_ns = ?, ctime_s
+= ?, ctime_ns = ?, btime_s = COALESCE(?, btime_s), btime_ns = COALESCE(?,
+btime_ns) WHERE id = ?
+| todo
+UPDATE inodes SET atime_s = ?, atime_ns = 0 WHERE id = ? AND attrs_valid = 0 AND
+(mode & ?) IN (?, ?) AND atime_s IS NOT NULL
+| todo
+UPDATE inodes SET atime_s = ?, atime_ns = ? WHERE id = ? AND attrs_valid = 0 AND
+(mode & ?) IN (?, ?) AND atime_s = ?
+| todo
+UPDATE inodes SET atime_s = ?, atime_ns = ? WHERE id = ? AND attrs_valid = 1 AND
+atime_s = ? AND atime_ns = ?
+| todo
+INSERT INTO symlinks (inode, target) VALUES (?, ?) ON CONFLICT (inode) DO UPDATE
+SET target = excluded.target
+| todo
+INSERT INTO xattrs (inode, name, state, recorded, value) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (inode, name) DO UPDATE SET state = excluded.state, value =
+excluded.value, recorded = excluded.recorded
+| todo
+DELETE FROM xattrs WHERE inode = ?
+| todo
+DELETE FROM inodes WHERE id = ?
+| todo
+INSERT INTO dirty (inode, reason, seq) VALUES (?, 'atime', ?) ON CONFLICT
+(inode) DO UPDATE SET needs = 1 WHERE needs = 0
+| todo
+INSERT INTO dirty (inode, reason, seq, needs) VALUES (?, 'store', ?, 2) ON
+CONFLICT (inode) DO UPDATE SET needs = 2, reason = CASE reason WHEN 'atime' THEN
+'store' ELSE reason END WHERE reason = 'atime' OR needs < 2
+| todo
+INSERT INTO dirty (inode, reason, seq, needs) VALUES (?, 'mutation', ?, ?) ON
+CONFLICT (inode) DO UPDATE SET reason = 'mutation', carried = 0, needs = CASE
+WHEN needs < excluded.needs THEN excluded.needs ELSE needs END
+| todo
+UPDATE dirty SET needs = ?1 WHERE inode = ?2 AND needs < ?1
+| todo
+UPDATE dirty SET needs = 1 WHERE carried = 0 AND needs = 0
+| todo
+UPDATE dirty SET carried = 1 WHERE carried = 0
+| todo
+UPDATE dirty SET carried = 0 WHERE carried = 1
+| todo
+SELECT 1 FROM dirty WHERE inode = ? AND reason = 'mutation'
+| todo
+SELECT d.inode, CASE d.reason WHEN 'mutation' THEN 0 WHEN 'atime' THEN 1 WHEN
+'store' THEN 1 ELSE 2 END AS reason, COALESCE(r.children_complete, 0) FROM dirty
+AS d LEFT JOIN directories AS r ON r.inode = d.inode WHERE d.carried = 0 ORDER
+BY d.inode
+| todo
+SELECT EXISTS (SELECT 1 FROM dirty WHERE reason = 'mutation' LIMIT 1 OFFSET ?),
+EXISTS (SELECT 1 FROM dirty WHERE reason = 'atime')
+| todo
+UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?
+| todo
+INSERT OR REPLACE INTO held_inodes (inode, copied, written, mode, nlink, uid,
+gid, rdev, size, blocks, blksize, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s,
+ctime_ns, btime_s, btime_ns) SELECT id, attrs_valid, COALESCE((SELECT h.written
+FROM held_inodes AS h WHERE h.inode = inodes.id), 0), mode, nlink, uid, gid,
+rdev, size, blocks, blksize, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s,
+ctime_ns, btime_s, btime_ns FROM inodes WHERE id = ?
+| todo
+INSERT INTO held_inodes (inode, copied) SELECT id, 0 FROM inodes WHERE id = ? ON
+CONFLICT (inode) DO UPDATE SET written = 0
+| todo
+INSERT INTO held_inodes (inode, copied, written) SELECT id, 0, 1 FROM inodes
+WHERE id = ? ON CONFLICT (inode) DO UPDATE SET copied = 0, written = 1
+| todo
+UPDATE held_inodes SET written = 0 WHERE inode = ?
+| todo
+SELECT h.copied, i.fuse_gen, i.backing_ino, i.backing_gen, h.mode, h.nlink,
+h.uid, h.gid, h.rdev, h.size, h.blocks, h.blksize, h.atime_s, h.atime_ns,
+h.mtime_s, h.mtime_ns, h.ctime_s, h.ctime_ns, h.btime_s, h.btime_ns FROM
+held_inodes AS h JOIN inodes AS i ON i.id = h.inode WHERE h.inode = ?
+| todo
+DELETE FROM held_inodes WHERE inode = ?
+| todo
+SELECT inode, written FROM held_inodes ORDER BY inode
+| todo
+INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 2
+FROM held_inodes WHERE true ON CONFLICT (inode) DO UPDATE SET reason =
+'mutation', needs = 2
+| todo
+INSERT INTO held_inodes (inode, copied) SELECT d.inode, 0 FROM dirty AS d JOIN
+inodes AS i ON i.id = d.inode WHERE d.reason = 'mutation' AND (i.mode & ?) = ?
+ON CONFLICT (inode) DO NOTHING
+| todo
+UPDATE held_inodes SET copied = 0, written = 0 WHERE copied = 1 OR written = 1
+| todo
+SELECT h.inode FROM held_inodes AS h JOIN dirty AS d ON d.inode = h.inode WHERE
+d.reason = 'mutation' AND h.written = 0 ORDER BY h.inode
+| todo
+DELETE FROM dirty WHERE seq <= ?
+| todo
+SELECT COALESCE(MAX(seq), 0) FROM dirty
+| todo
+DELETE FROM inodes WHERE id != ? AND nlink = 0 AND (mode & ?) != ? AND NOT
+EXISTS (SELECT 1 FROM dentries WHERE dentries.inode = inodes.id AND state =
+'present')
+| todo
+SELECT COUNT(*) FROM dirty
+| todo
+SELECT COUNT(*) FROM dirty WHERE carried = 0
+| todo
+UPDATE directories SET children_complete = 0, epoch = epoch + 1 WHERE inode IN
+(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
+| todo
+DELETE FROM dentries WHERE parent IN (SELECT inode FROM dirty WHERE reason =
+'mutation' AND carried = 0)
+| todo
+UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode IN (SELECT inode
+FROM dirty WHERE reason = 'mutation' AND carried = 0)
+| todo
+UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 WHERE id IN (SELECT inode
+FROM dirty WHERE reason = 'mutation' AND carried = 0)
+| todo
+UPDATE inodes SET attrs_valid = 0 WHERE id IN (SELECT inode FROM dirty WHERE
+reason != 'mutation' AND carried = 0)
+| todo
+INSERT INTO xattrs (inode, name, state) SELECT d.inode, ?, 'unknown' FROM dirty
+AS d JOIN inodes AS i ON i.id = d.inode WHERE d.reason = 'store' AND d.carried =
+0 ON CONFLICT (inode, name) DO UPDATE SET state = 'unknown', value = NULL,
+recorded = 0
+| todo
+DELETE FROM xattrs WHERE inode IN (SELECT inode FROM dirty WHERE reason =
+'mutation' AND carried = 0)
+| todo
+DELETE FROM symlinks WHERE inode IN (SELECT inode FROM dirty WHERE reason =
+'mutation' AND carried = 0)
+| todo
+SELECT d.parent, d.name FROM dentries AS d CROSS JOIN directories AS r ON
+r.inode = d.parent WHERE d.state = 'unknown' AND r.children_complete = 1 ORDER
+BY d.parent, d.rowid
+| todo
+SELECT r.inode FROM directories AS r WHERE r.children_complete = 0 AND (r.epoch
+> 0 OR EXISTS (SELECT 1 FROM dentries AS d WHERE d.parent = r.inode AND d.state
+= 'unknown')) ORDER BY r.inode LIMIT ?
+| todo
+SELECT r.inode FROM directories AS r WHERE (r.children_complete = 0 OR EXISTS
+(SELECT 1 FROM dentries AS u WHERE u.parent = r.inode AND u.state = 'unknown'))
+AND (r.inode = ? OR EXISTS (SELECT 1 FROM dentries AS d WHERE d.inode =
+r.inode)) LIMIT ?
+| todo
+SELECT (SELECT COUNT(*) FROM inodes) - (SELECT COUNT(DISTINCT inode) FROM
+dentries WHERE inode IS NOT NULL)
+| todo
+SELECT i.id FROM inodes AS i WHERE i.id > ? AND (? OR (i.mode & ?) = ?) AND NOT
+EXISTS (SELECT 1 FROM dentries AS d WHERE d.inode = i.id) AND NOT EXISTS (SELECT
+1 FROM held_inodes AS h WHERE h.inode = i.id) ORDER BY i.id LIMIT ?
+| todo
+SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?
+| todo
+SELECT backing_ino, backing_gen, handle_type, handle, btime_s, btime_ns,
+iif(attrs_valid = 1 AND ctime_s <> 0, ctime_s, NULL), ctime_ns, EXISTS (SELECT 1
+FROM dirty WHERE inode = 1), c.boot_id, c.mount_id FROM inodes AS i, cache_state
+AS c WHERE i.id = 1 AND c.id = 1
+| todo
+SELECT backing_ino, handle_type, handle, ctime_s, ctime_ns FROM inodes AS i
+WHERE i.id > 1 AND i.attrs_valid = 1 AND i.ctime_s <> 0 AND NOT EXISTS (SELECT 1
+FROM dirty AS d WHERE d.inode = i.id) ORDER BY i.id LIMIT ?
+| todo
+SELECT i.fuse_gen, d.children_complete FROM inodes AS i LEFT JOIN directories AS
+d ON d.inode = i.id WHERE i.id = 1
+| todo
+INSERT INTO cache_state (id, schema_version, source_identity, clean_shutdown,
+boot_id, mount_id, sync_owed) VALUES (1, ?, ?, 1, NULL, NULL, 1)
+| todo
+INSERT INTO inodes (id, backing_ino, backing_gen, handle_type, handle, fuse_gen,
+attrs_valid) VALUES (1, ?, ?, ?, ?, 0, 0)
+| todo
+INSERT INTO directories (inode, children_complete) VALUES (1, 0)
+| todo
+SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE
+'sqlite\_%' ESCAPE '\'
+| todo
+SELECT connection FROM held_mounts ORDER BY connection
+| todo
+INSERT OR IGNORE INTO held_mounts (connection) VALUES (?)
+| todo
+SELECT inode, inode NOT IN (SELECT id FROM inodes) FROM dirty ORDER BY inode
+| todo
+SELECT format('dirty.carried of row %d is %d', inode, carried) FROM dirty WHERE
+carried NOT IN (0, 1) UNION ALL SELECT format('dirty.reason of row %d is %s',
+inode, reason) FROM dirty WHERE reason NOT IN ('mutation', 'atime', 'store')
+UNION ALL SELECT format('dirty.needs of row %d is %d', inode, needs) FROM dirty
+WHERE needs NOT IN (0, 1, 2) UNION ALL SELECT format('held_inodes.copied of row
+%d is %d', inode, copied) FROM held_inodes WHERE copied NOT IN (0, 1) UNION ALL
+SELECT format('held_inodes.written of row %d is %d', inode, written) FROM
+held_inodes WHERE written NOT IN (0, 1) UNION ALL SELECT format('xattrs.recorded
+of row %d is %d', inode, recorded) FROM xattrs WHERE recorded NOT IN (0, 1)
+UNION ALL SELECT format('inodes.attrs_valid of row %d is %d', id, attrs_valid)
+FROM inodes WHERE attrs_valid NOT IN (0, 1) UNION ALL SELECT
+format('inodes.xattrs_complete of row %d is %d', id, xattrs_complete) FROM
+inodes WHERE xattrs_complete NOT IN (0, 1) UNION ALL SELECT
+format('directories.children_complete of row %d is %d', inode,
+children_complete) FROM directories WHERE children_complete NOT IN (0, 1) UNION
+ALL SELECT format('cache_state.clean_shutdown of row %d is %d', id,
+clean_shutdown) FROM cache_state WHERE clean_shutdown NOT IN (0, 1) UNION ALL
+SELECT format('cache_state.sync_owed of row %d is %d', id, sync_owed) FROM
+cache_state WHERE sync_owed NOT IN (0, 1)
+| todo
