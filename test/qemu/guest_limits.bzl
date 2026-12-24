@@ -563,6 +563,7 @@ GUEST_LIMITS = {
     "//test/qemu:frozen_sync_test_btrfs": ("short", 1, 5, 10, "2026-12-24", "plain"),
     "//test/qemu:frozen_sync_test_ext4": ("short", 1, 5, 10, "2026-12-24", "plain"),
     "//test/qemu:frozen_sync_test_xfs": ("short", 1, 5, 10, "2026-12-24", "plain"),
+    "//test/qemu:generic_sync_test": ("short", 1, 6, 12, "2026-12-24", "plain"),
     "//test/qemu:file_data_error_test_btrfs": ("short", 10, 4, 8, "2026-12-23", "plain"),
     "//test/qemu:file_data_error_test_ext4": ("short", 10, 5, 8, "2026-12-23", "plain"),
     "//test/qemu:file_data_error_test_xfs": ("short", 10, 4.5, 9, "2026-12-23", "plain"),

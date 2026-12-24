@@ -4152,6 +4152,38 @@ qemu_cc_test(
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
+# The generic sync scheme on the one local filesystem here that gets it, an ext4
+# without a journal (guest/generic_sync_test.cc): a power cut and a failure.
+qemu_cc_test(
+    name = "generic_sync_test",
+    size = "small",
+    # Each case its own disks: the first leaves one as a power cut does, and
+    # nothing mends it but an fsck.
+    shard_count = 2,
+    srcs = ["guest/generic_sync_test.cc"],
+    data = ["//tools:testutil"],
+    dcfs = True,
+    disks = [
+        ("vdb", "ext4", "64M"),
+        ("vdc", "ext4", "64M", "-O ^has_journal"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fsync_facts",
+        ":guest",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Who is told that a file's data could not be written, through dcfs and natively
 # on the same disk (guest/write_error_test.cc).
 qemu_cc_test(
