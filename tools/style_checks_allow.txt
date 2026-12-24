@@ -522,8 +522,6 @@ dcfs/mount_dcfs.cc|ParseHelperArgsImpl|readability-function-cognitive-complexity
 dcfs/mount_dcfs.cc|ParseUmountArgs|const_local_value|1
 dcfs/mount_dcfs.cc|ParseUmountArgs|readability-function-cognitive-complexity|49
 dcfs/mount_dcfs.cc|RemountFlags|google-runtime-int|2
-dcfs/mount_dcfs.cc|SplitHelperOptionsImpl|const_local_value|1
-dcfs/mount_dcfs.cc|SplitHelperOptionsImpl|readability-function-cognitive-complexity|73
 dcfs/mount_dcfs.h|<file scope>|google-runtime-int|1
 dcfs/mount_dcfs_test.cc|TEST|bugprone-unchecked-optional-access|2
 dcfs/mount_dcfs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2

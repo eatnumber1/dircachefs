@@ -349,6 +349,21 @@ TEST(SplitHelperOptionsTest, CacheDbNeedsAValue) {
   EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.cache_db"}),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("dcfs.cache_db needs a path")));
+  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.cache_db="}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("dcfs.cache_db= needs a path")));
+}
+
+TEST(SplitHelperOptionsTest, ForegroundIsABooleanToo) {
+  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.foreground=maybe"}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("dcfs.foreground=maybe takes 0, 1, true or "
+                                 "false")));
+}
+
+TEST(SplitHelperOptionsTest, AnEmptyOptionIsSkipped) {
+  EXPECT_THAT(SplitHelperOptions(Strings{"", "dcfs.foreground", ""}),
+              IsOkAndHolds(Field(&HelperOptions::foreground, true)));
 }
 
 // russ, 2026-12-21: "We should get rid of the pass-through and just have a
