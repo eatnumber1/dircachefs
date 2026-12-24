@@ -71,7 +71,7 @@ fix (look whether the parent's row is gone) leaves every other caller of
 
 ## 2. The clone, a `crossmnt` child, and a referral
 
-**The clone works on an NFS mount [I, M1].** `open_tree` clones a mount and
+**The clone works on an NFS mount [M1].** `open_tree` clones a mount and
 asks the filesystem nothing (`fs/namespace.c:get_detached_copy`). A SOURCE
 that is itself an automounted child is fine: the open of SOURCE mounts it,
 and the new namespace gets a copy of it. `STATX_MNT_ID_UNIQUE` is the
@@ -96,7 +96,7 @@ The same for a referral. What dcfs does with it, step by step:
 | `IsBoundary` | **false**: it compares `st_dev` only. |
 | `FileHandle::FromFd` | A handle, with the child filesystem's server handle in it. |
 | `ReadGeneration`: reopen `O_RDONLY` | **`WARN_ON(!f->f_op)` and `ENODEV`** (`fs/open.c:do_dentry_open`). |
-| `PopulateDirectory` | Returns the error: the parent cannot be listed **[I, M2]**. |
+| `PopulateDirectory` | Returns the error: the parent cannot be listed **[I]**. (M2 measured the attribute: in a clone the child has `STATX_ATTR_AUTOMOUNT` and the parent's `st_dev`; the reopen was not run, as it makes the kernel WARN.) |
 
 With `panic_on_warn` the machine stops. So the old item 1b, "the mount-id
 change itself must decide", would never fire: nothing changes.
@@ -113,7 +113,7 @@ nodeid from a counter, and a random generation.
 
 | Check | On NFS |
 | --- | --- |
-| `CloneSource`, `SourceMountId` | Work **[I, M1]**. |
+| `CloneSource`, `SourceMountId` | Work **[M1]**: a clone of the mount, and of an automounted child, has a mount id of its own, and a handle opens on each. |
 | `RefuseIfForcedReadOnly` | Compares `ro` in mountinfo. No false refusal found. An export that is read-only on the server is not seen: writes get `EROFS`, as natively. |
 | `BackingStackDepth` | 0. |
 | `SuperblockProbe` (quotactl) | Asks about dcfs's own superblock, not the backing. |
@@ -126,10 +126,16 @@ nodeid from a counter, and a random generation.
 
 - NFSv4.1 and 4.2 open by handle (`NFS4_OPEN_CLAIM_FH`,
   `fs/nfs/nfs4proc.c:_nfs4_do_open`).
-- NFSv4.0 cannot (`nfs4_map_atomic_open_claim`): it sends a name to the
-  parent. A file opened by handle with nothing in the client's dentry cache
-  has itself as parent and no name, so its open fails **[I, M3]**.
-- NFSv3 has no open and no birth time, but does carry POSIX ACLs.
+- NFSv4.0 cannot, and **cannot even make a handle**: `name_to_handle_at`
+  gives `EOPNOTSUPP` **[M3]**, because `fs/nfs/super.c:nfs_initialise_sb` sets
+  the export operations of NFSv4 only with `NFS_CAP_ATOMIC_OPEN_V1`, which
+  minor version 0 lacks. (The first reading, `nfs4_map_atomic_open_claim`,
+  was about an open that never comes.) 4.1, 4.2 and 3 open by handle, with
+  `O_RDONLY` and `O_RDWR`, with a cold dentry cache **[M3]**.
+- NFSv3 has no open and no birth time **[M3]**. Its client has POSIX ACLs only
+  through the NFSACL side protocol, which the guest's knfsd does not serve:
+  `system.posix_acl_access` is `ENODATA`, and a member of the group the list
+  refuses is refused there too **[M5]**.
 
 The existing test proves only `O_PATH` opens by handle (`tools/testutil.c`,
 `handle-stat`), and only with NFSv4.2.
@@ -139,11 +145,11 @@ on, and needs nothing.
 
 | Operation | The backing (NFSv4.2) | dcfs now | Verdict |
 | --- | --- | --- | --- |
-| `FS_IOC_GETVERSION` | `ENOTTY` | 0 = unknown, but it first opens each file: an `OPEN` and a `CLOSE` per file listed | right, and wasteful: skip it on NFS |
+| `FS_IOC_GETVERSION` | `ENOTTY` | 0 = unknown, but it first opens each file: an `OPEN` per file listed (with a delegation held, an `ACCESS` and no `OPEN`; a `CLOSE` each on 6.12 only) **[M11]** | right, and wasteful: skip it on NFS |
 | `FS_IOC_GETFLAGS`, `FITRIM`, labels | `ENOTTY`; v7.3-rc7 has `nfs_fileattr_get` | passes on | as the backing |
 | `user.*` | works if the server has RFC 8276 | caches | right |
 | `trusted.*`, `security.capability` | `EOPNOTSUPP` to set | passes on | as the backing |
-| `system.posix_acl_*` | none on NFSv4; there on NFSv3 | `ENODATA` on NFSv4 | see "Permission" |
+| `system.posix_acl_*` | none on NFSv4 (`EOPNOTSUPP` **[M5]**; `ENODATA` on NFSv3 without NFSACL) | `ENODATA` | see "Permission" |
 | `system.nfs4_acl` | listed if the server has ACLs | read for every object, cached, **not forgotten by a chmod** | **wrong**, see below |
 | `RENAME_NOREPLACE`, `EXCHANGE`, `WHITEOUT` | `EINVAL` (`fs/nfs/dir.c:nfs_rename`) | passes on | as the backing |
 | `O_TMPFILE` | `EOPNOTSUPP` | passes on | as the backing |
@@ -169,7 +175,8 @@ a passthrough write leaves its error on the backing file, and no one flushes
 it: the kernel only sends `FUSE_FLUSH`, and `DirCacheFS::Flush` replies 0. A
 program that checks `close` loses data without a word. `Flush` must flush the
 backing: a `dup` and a `close` of the shared writable descriptor runs the
-client's flush and returns its error (`fs/open.c:filp_flush`) **[I, M4]**.
+client's flush and returns its error (`fs/open.c:filp_flush`) **[M4]**: the
+`close` of the `dup` gets `ENOSPC`, then the original's gets 0.
 ext4, xfs and btrfs have no such flush, so nothing changes there.
 
 **Permission.** This is a security matter, and the old design does not
@@ -187,7 +194,7 @@ mention it.
   group's own entry is `---`. Natively a member of the group is refused.
   Over dcfs the kernel sees 0640 and no ACL and lets the member in. The
   passthrough file was opened by dcfs as root, so the read works
-  **[I, M5]**. bob, who may read, is refused.
+  **[M5]**. bob, who may read, is refused.
 - An export that maps callers (`all_squash`, `root_squash`) has the same
   shape: the server decides for another user than the kernel does.
 
@@ -246,11 +253,13 @@ ever**, and its stat fails. A daemon that dies and restarts at once can list
 its predecessor's `.nfs` names in the same way.
 
 *Case B: removed.* The descriptor's inode is gone on the server. Phase 3's
-`statx` gets `ESTALE` **[I, M6]**: an ERROR line for each `rm`, and a row
+`statx` gets `ESTALE` **[M6]**: an ERROR line for each `rm`, and a row
 never retired (`ReadRemoval` returns early). Worse, a program that still has
 the file open has lost what NFS gives it natively. knfsd with NFSv4 may keep
-serving it until the server restarts **[I, M6]**. With NFSv3 its next read is
-`ESTALE`.
+serving it until the server restarts **[M6]**; after the restart `ESTALE`.
+NFSv4.1 is the same as 4.2. With NFSv3 the next read, and the `statx`, are
+`ESTALE` at once for a file opened by handle; a file opened by name is renamed
+on NFSv3 too **[M6]**.
 
 **`rmdir`.** The server holds `.nfs` files, so `rmdir` is `ENOTEMPTY` until
 the last user is gone. Natively too, and there `ls` shows why. For
@@ -340,6 +349,46 @@ by default). With passthrough no such `READ`s come. So: raise it only when
 passthrough is granted. It makes the two cases above rarer and proves
 nothing. [I]
 
+**Measured since, for the removal scheme** (`kernel_facts_nfs_test`, 6.18 on
+4.2 unless said):
+
+- *A rename over a file that is held* (an `O_PATH` hold, an open one or a
+  mapping of the name's dentry) is two `RENAME`s and no `REMOVE`, with a
+  `.nfs` name in between, and the held file reads on **[M, B3]**. Held through
+  a nameless dentry only, it is one `RENAME`, no `.nfs` name, and the
+  descriptor gets `ESTALE`. A rename of a `.nfs` name to another directory is
+  refused with `EBUSY` by the VFS (`fs/namei.c:may_delete`).
+- *Nobody holds the name*: an unlink is one `REMOVE`, a rename over it one
+  `RENAME`, no `.nfs` name; a dentry that an open by handle made and closed
+  does not count as a holder.
+- *A held file renamed into another directory* is one `RENAME`; the handle the
+  client has stays the same bytes **[M, B4]**. **Requirement for steps 3
+  and 7:** with `subtree_check` on the export, an old handle of a file moved to
+  another directory is `ESTALE` on a server that has dropped the file's
+  dentry (a restart, or the disk mounted again), because the handle names the
+  old parent (`fs/exportfs/expfs.c:exportfs_decode_fh_raw`); a file renamed
+  inside one directory is not stale, and without `subtree_check` nothing is.
+  So an `ESTALE` of a handle is not proof that the file is gone: dcfs
+  resolves the row's name again before it takes the file for gone. A client
+  that looks the moved file up again gets another handle.
+- *Close errors through passthrough* **[M, B7]**: on a full server a write
+  past the allocated block, a `dup` and the `close` of it: natively `ENOSPC`
+  at the `close` and at the `fsync` after it, with a write delegation or not.
+  A `FLUSH` that does a `dup` and `close` of the server's own descriptor
+  of the backing file gives the same (on 6.18, where the write itself
+  returned OK). One answered 0 (dcfs now) loses the
+  error at the `close`; the server's `FSYNC` as an `fsync(2)` of that
+  descriptor still reports it. On 6.12 which of the write, the `close` and
+  the `fsync` gets the error varies with writeback; none loses it.
+- *7.3*: the last close of a renamed file whose client holds a write
+  delegation sends a `DELEGRETURN` first, and in 7.3 it carries a `SETATTR`:
+  the `close(2)` then waits for the server's disk, where in 6.18 it did not.
+- *Passthrough holds the file*: after the server has closed its descriptor and
+  its backing id, a program's passthrough file keeps the NFS file's dentry:
+  an unlink makes a `.nfs` name, which goes at `close(2)`, or at the `munmap`
+  of a mapping whose descriptor is closed; a write after the unlink keeps it
+  until writeback.
+
 ## 5. The client's own caches
 
 **After dcfs's own change, `statx` and a listing are current** for each
@@ -375,9 +424,17 @@ its own changes, correctly. v7.3-rc7 adds directory delegations: the same.
 
 **FUSE passthrough works on an NFS file [I, M10].** `fs/fuse/backing.c`
 asks for a regular file and a stack depth below the limit. NFS has depth 0.
-Nothing in `fs/fuse/iomode.c` looks at the backing's type. Each open of a
-program opens the NFS file again (`fuse_passthrough_open`), as root, so it
-is one more `OPEN` to the server.
+Nothing in `fs/fuse/iomode.c` looks at the backing's type. The server of an
+open opens the NFS file itself, as root (the `OPEN` it sends may be answered
+by a delegation: not measured).
+**Measured [M10]:** read, write and a shared mapping all go through the backing
+(the server is asked for no `READ` or `WRITE`), for each open but an
+`O_DIRECT` append, which the NFS client refuses with `EINVAL`: the server's
+own open fails. After the server has closed its descriptor and its backing
+id, the program's file still works; an unlink then renames the file, and the
+`.nfs` file goes at the program's `close(2)`, or at the `munmap` of a mapping
+whose descriptor is closed, but only once nothing is dirty: a write after the
+unlink keeps it until writeback, as the dirty page holds the open context.
 
 **Size and mtime** differ from the row only while the file is open for
 writing, or mapped, and then the row is unknown, as on ext4. But one comment
@@ -385,10 +442,12 @@ is false on NFS: "a `statx` of a held descriptor costs no disk access"
 (`FillReleasedAttrs`, `ReadAttrsFromFd`). There it writes the file's dirty
 pages to the server and waits. That is the native cost of a stat on NFS too.
 
-**Cost of a cold listing, per regular file [I, M11]:** a lookup, an
-attribute read, an `OPEN` and a `CLOSE` for a generation that never comes,
-and an ACL read. The last three are waste. `FromDirEntry` also calls
-`fstatfs`, an RPC, though only on the error path.
+**Cost of a cold listing, per regular file [M11]:** the lookup and the
+attributes come with the `READDIR`. Then one `OPEN` (or an `ACCESS`, with a
+delegation; a `CLOSE` each on 6.12 only) for a generation that never comes,
+one `GETACL`, and one `LISTXATTRS`, which the first reading missed. The last
+three are waste.
+`FromDirEntry` also calls `fstatfs`, an RPC, though only on the error path.
 
 ## 6. Credentials
 
@@ -522,7 +581,7 @@ Each is one case of a new `kernel_facts_nfs_test` (C++), on 6.18.
 | --- | --- |
 | M1 | `open_tree` clone of an NFS mount and of an automounted child: opens by handle, and its mount id. |
 | M2 | A `crossmnt` child in the clone: its `statx`, and `ENODEV` for `O_RDONLY`. The guest must allow one WARN, or the case asks only for the attribute. |
-| M3 | Open by handle `O_RDWR` with a cold dentry cache: works on 4.2, fails on 4.0. |
+| M3 | Open by handle `O_RDWR` with a cold dentry cache: works on 4.2, 4.1 and 3; on 4.0 there is no handle at all (measured). |
 | M4 | A server that is full: the error comes at `close` of a `dup` while a passthrough file wrote. |
 | M5 | The ACL example: natively refused, mode 0640 seen by the client. |
 | M6 | Unlink with a descriptor on a nameless dentry: a `REMOVE` and no rename; then `statx` and a read, before and after a server restart. |
