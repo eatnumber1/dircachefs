@@ -134,7 +134,7 @@ GUEST_LIMITS = {
     "//test/qemu:cache_fs_regime_test": ("short", 56, 5.9, 11, "2026-12-19", "plain"),
     "//test/qemu:cache_permissions_test": ("moderate", 164, 8.9, 38.2, "2026-12-19", "plain"),
     "//test/qemu:caller_capabilities_test": ("moderate", 146, 15.149999999999999, 53.5, "2026-12-19", "plain"),
-    "//test/qemu:cancel_inventory_test_uml": ("moderate", 41, 40.2, 80.6, "2026-12-19", "plain"),
+    "//test/qemu:cancel_inventory_test_uml": ("long", 70, 40.2, 133.8, "2026-12-24", "asan"),
     "//test/qemu:cancel_test_uml": ("long", 60, 29.5, 125.2, "2026-12-23", "asan"),
     "//test/qemu:casefold_tune_oops_test": ("moderate", 165, 5.4, 29.6, "2026-12-19", "plain"),
     "//test/qemu:chrooted_daemon_test": ("moderate", 91, 5.0, 35.7, "2026-12-19", "plain"),
