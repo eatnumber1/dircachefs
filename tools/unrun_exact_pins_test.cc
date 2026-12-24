@@ -15,6 +15,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -35,6 +36,7 @@ using ::dcfs::GuestRule;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
 // The text of the file a label of the graph names, "" if it has none.
 using ReadSource = absl::FunctionRef<std::string(const std::string &label)>;
@@ -74,6 +76,9 @@ std::string PinOf(const GuestRule &rule, ReadSource source) {
   }
   return "";
 }
+
+// The tests Bazel expands each test_suite to, by the suite's label.
+using Suites = absl::btree_map<std::string, absl::btree_set<std::string>>;
 
 // The words of a non-comment line of the workflow that `ci` holds, that
 // start with `lead` and go on to the first character not in a label or tag.
@@ -204,8 +209,100 @@ std::string TagRunner(const GuestRule &rule, std::string_view runs) {
   return "";
 }
 
+// The cron strings of the workflow's schedule (`- cron: "..."`).
+std::vector<std::string> Crons(std::string_view ci) {
+  std::vector<std::string> crons;
+  for (std::string_view line : absl::StrSplit(ci, '\n')) {
+    line = absl::StripLeadingAsciiWhitespace(line);
+    if (!absl::ConsumePrefix(&line, "- cron:")) continue;
+    line = absl::StripAsciiWhitespace(line);
+    if (line.size() >= 2 && (line.front() == '"' || line.front() == '\'')) {
+      crons.emplace_back(line.substr(1, line.size() - 2));
+    }
+  }
+  return crons;
+}
+
+// Whether a job whose `if:` is `condition` runs on a schedule the workflow
+// has or on a push: no condition (every trigger), a condition that names one
+// of the workflow's own cron strings, one that holds for a push because it is
+// the other schedules it leaves out, or one that names the push. A condition
+// this cannot read counts as "not run", the safe side: the test then asks for
+// a runner or a row.
+bool RunsOnScheduleOrPush(std::string_view condition,
+                          const std::vector<std::string> &crons) {
+  condition = absl::StripAsciiWhitespace(condition);
+  if (condition.empty()) return true;
+  if (IsFalse(condition)) return false;
+  if (absl::StrContains(condition, "github.event.schedule != ") ||
+      absl::StrContains(condition, "github.event_name == 'push'")) {
+    return true;
+  }
+  for (const std::string &cron : crons) {
+    for (std::string_view quote : {"'", "\""}) {
+      if (absl::StrContains(condition, absl::StrCat("github.event.schedule == ",
+                                                    quote, cron, quote))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// A job of the workflow: its `if:` (as written, "" for none) and its lines.
+struct Job {
+  std::string condition;
+  std::string text;
+};
+
+// The indent of a job's name under `jobs:` and of a key of the job.
+constexpr size_t kJobIndent = 2;
+constexpr size_t kJobKeyIndent = 4;
+
+// A line of the `jobs:` block: a job's name starts a job; a line goes into
+// the job it is under, and an `if:` at the job's key level is its condition.
+void AddJobLine(std::vector<Job> &jobs, std::string_view raw) {
+  size_t indent = Indent(raw);
+  std::string_view line = absl::StripLeadingAsciiWhitespace(raw);
+  if (indent == kJobIndent && absl::EndsWith(line, ":")) jobs.emplace_back();
+  if (jobs.empty()) return;
+  jobs.back().text.append(raw).append("\n");
+  if (indent == kJobKeyIndent && absl::ConsumePrefix(&line, "if:")) {
+    jobs.back().condition = std::string(line);
+  }
+}
+
+std::vector<Job> JobsOf(std::string_view ci) {
+  std::vector<Job> jobs;
+  bool in_jobs = false;
+  for (std::string_view raw : absl::StrSplit(ci, '\n')) {
+    std::string_view line = absl::StripLeadingAsciiWhitespace(raw);
+    if (line.empty() || line.front() == '#') continue;
+    if (Indent(raw) == 0) {
+      in_jobs = line == "jobs:";
+    } else if (in_jobs) {
+      AddJobLine(jobs, raw);
+    }
+  }
+  return jobs;
+}
+
+// What the jobs of the workflow that run on a schedule or a push run: the
+// `run:` text of their steps. A job that only a person starts, or that names
+// a schedule the workflow does not have, runs nothing here.
+std::string ScheduledRunText(std::string_view ci) {
+  std::vector<std::string> crons = Crons(ci);
+  std::string text;
+  for (const Job &job : JobsOf(ci)) {
+    if (RunsOnScheduleOrPush(job.condition, crons)) {
+      text.append(RunText().Of(job.text));
+    }
+  }
+  return text;
+}
+
 std::string RunnerOf(const std::string &label, const GuestRule &rule,
-                     std::string_view ci) {
+                     std::string_view ci, const Suites &suites) {
   if (rule.kind == "_tlc_test") return "the history gate's formal stage";
   std::string runs = RunText().Of(ci);
   if (std::string tag = TagRunner(rule, runs); !tag.empty()) return tag;
@@ -213,6 +310,15 @@ std::string RunnerOf(const std::string &label, const GuestRule &rule,
     std::string name = absl::StrCat("//", word);
     if (name == label || (prefix && absl::StartsWith(label, name))) {
       return "a CI job that names it";
+    }
+  }
+  // A test_suite that a job on a schedule or a push runs, and Bazel expands
+  // to this test: the test is run, whatever the suite's own name.
+  for (const auto &[word, prefix] : CiWords(ScheduledRunText(ci), "//")) {
+    auto suite = suites.find(absl::StrCat("//", word));
+    if (!prefix && suite != suites.end() && suite->second.contains(label)) {
+      return absl::StrCat("the suite ", suite->first,
+                          " that a scheduled CI job runs");
     }
   }
   return "";
@@ -241,12 +347,12 @@ absl::btree_map<std::string, std::string> ReadRows(
 std::vector<std::string> Problems(
     const absl::btree_map<std::string, GuestRule> &rules,
     const absl::btree_map<std::string, std::string> &rows, std::string_view ci,
-    ReadSource source) {
+    ReadSource source, const Suites &suites = {}) {
   std::vector<std::string> problems;
   for (const auto &[label, rule] : rules) {
     if (!IsManualTest(rule)) continue;
     std::string pin = PinOf(rule, source);
-    if (pin.empty() || !RunnerOf(label, rule, ci).empty() ||
+    if (pin.empty() || !RunnerOf(label, rule, ci, suites).empty() ||
         rows.contains(label)) {
       continue;
     }
@@ -267,7 +373,7 @@ std::vector<std::string> Problems(
       stale = "is not a manual test of the graph";
     } else if (PinOf(test->second, source).empty()) {
       stale = "holds no exact pin";
-    } else if (std::string runner = RunnerOf(label, test->second, ci);
+    } else if (std::string runner = RunnerOf(label, test->second, ci, suites);
                !runner.empty()) {
       stale = absl::StrCat("is run by ", runner);
     }
@@ -294,8 +400,8 @@ std::string NoSource(const std::string &) { return ""; }
 std::vector<std::string> Check(
     const absl::btree_map<std::string, GuestRule> &rules,
     const absl::btree_map<std::string, std::string> &rows, std::string_view ci,
-    ReadSource source = NoSource) {
-  return Problems(rules, rows, ci, source);
+    ReadSource source = NoSource, const Suites &suites = {}) {
+  return Problems(rules, rows, ci, source, suites);
 }
 
 TEST(UnrunExactPinsTest, AnExactPinOnAManualTestNothingRunsIsRefused) {
@@ -432,6 +538,98 @@ TEST(UnrunExactPinsTest, ANameOrAnEnvOfAStepRunsNothing) {
               ElementsAre(HasSubstr("//t:a_test is manual")));
 }
 
+// The nightly job of the workflow, as ci.yml writes it: a schedule, and a job
+// that its cron string selects and that runs a test_suite.
+constexpr std::string_view kSchedule =
+    "on:\n"
+    "  schedule:\n"
+    "    - cron: \"11 8 * * *\"\n";
+
+std::string Job(std::string_view name, std::string_view condition,
+                std::string_view run) {
+  return absl::StrCat("  ", name, ":\n", condition, "    steps:\n", Step(run));
+}
+
+constexpr std::string_view kNightly =
+    "    if: ${{ github.event.schedule == '11 8 * * *' }}\n";
+
+std::string Workflow(std::string_view jobs) {
+  return absl::StrCat(kSchedule, "jobs:\n", jobs);
+}
+
+Suites Daily() { return {{"//t:daily", {"//t:a_test"}}}; }
+
+TEST(UnrunExactPinsTest, ATestOfASuiteAScheduledJobRunsIsRun) {
+  absl::btree_map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
+  EXPECT_THAT(
+      Check(rules, {}, Workflow(Job("nightly", kNightly, "go -- //t:daily")),
+            NoSource, Daily()),
+      IsEmpty());
+}
+
+TEST(UnrunExactPinsTest, AJobOfEveryPushRunsASuiteToo) {
+  absl::btree_map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
+  EXPECT_THAT(Check(rules, {}, Workflow(Job("full", "", "go -- //t:daily")),
+                    NoSource, Daily()),
+              IsEmpty());
+}
+
+TEST(UnrunExactPinsTest, ATestTheSuiteLeavesOutIsNotRun) {
+  // Another package's test, a postsubmit one the suite does not hold, or a
+  // target nobody lists in the suite: only the suite's own tests run.
+  absl::btree_map<std::string, GuestRule> rules = {
+      {"//t:a_test", Pinned()},
+      {"//t:left_out_test", Pinned()},
+      {"//other:b_test", Pinned()}};
+  EXPECT_THAT(
+      Check(rules, {}, Workflow(Job("nightly", kNightly, "go -- //t:daily")),
+            NoSource, Daily()),
+      ElementsAre(HasSubstr("//other:b_test is manual"),
+                  HasSubstr("//t:left_out_test is manual")));
+}
+
+TEST(UnrunExactPinsTest, ASuiteThatLostItsTestRunsNothing) {
+  absl::btree_map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
+  EXPECT_THAT(
+      Check(rules, {}, Workflow(Job("nightly", kNightly, "go -- //t:daily")),
+            NoSource, {{"//t:daily", {}}}),
+      ElementsAre(HasSubstr("//t:a_test is manual")));
+  // A suite the tree has no expansion of is no runner either.
+  EXPECT_THAT(
+      Check(rules, {}, Workflow(Job("nightly", kNightly, "go -- //t:gone")),
+            NoSource, Daily()),
+      ElementsAre(HasSubstr("//t:a_test is manual")));
+}
+
+TEST(UnrunExactPinsTest, AJobThatRunsOnNoScheduleOrPushRunsNoSuite) {
+  absl::btree_map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
+  // No job runs the suite.
+  EXPECT_THAT(Check(rules, {}, Workflow(Job("nightly", kNightly, "go")),
+                    NoSource, Daily()),
+              ElementsAre(HasSubstr("//t:a_test is manual")));
+  // A job that only a person starts, one whose condition is false, and one
+  // that names a schedule the workflow does not have.
+  for (std::string_view condition :
+       {"    if: ${{ github.event_name == 'workflow_dispatch' }}\n",
+        "    if: false\n",
+        "    if: ${{ github.event.schedule == '1 2 * * *' }}\n"}) {
+    SCOPED_TRACE(condition);
+    EXPECT_THAT(
+        Check(rules, {}, Workflow(Job("manual", condition, "go -- //t:daily")),
+              NoSource, Daily()),
+        ElementsAre(HasSubstr("//t:a_test is manual")));
+  }
+}
+
+TEST(UnrunExactPinsTest, AScheduleThatTheWorkflowLostRunsNothing) {
+  absl::btree_map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
+  EXPECT_THAT(Check(rules, {},
+                    absl::StrCat("jobs:\n",
+                                 Job("nightly", kNightly, "go -- //t:daily")),
+                    NoSource, Daily()),
+              ElementsAre(HasSubstr("//t:a_test is manual")));
+}
+
 TEST(UnrunExactPinsTest, ARowAcceptsATestAndAStaleRowIsRefused) {
   absl::btree_map<std::string, GuestRule> rules = {
       {"//t:a_test",
@@ -471,6 +669,28 @@ std::string Slurp(std::string_view variable) {
   return text.value_or("");
 }
 
+// The suites the tree has, with what Bazel expands each to (the genquery of
+// each, BUILD's SUITE_TESTS: `label=file` words, the file one label a line).
+Suites SuitesOfTheTree() {
+  Suites suites;
+  for (std::string_view word :
+       absl::StrSplit(dcfs::TestVariable("SUITE_TESTS").value_or(""), ' ',
+                      absl::SkipEmpty())) {
+    std::pair<std::string_view, std::string_view> pair =
+        absl::StrSplit(word, '=');
+    absl::StatusOr<std::string> text =
+        dcfs::ReadFileToString(std::string(pair.second));
+    EXPECT_TRUE(text.ok()) << pair.second << ": " << text.status();
+    for (std::string_view test :
+         absl::StrSplit(text.value_or(""), '\n', absl::SkipEmpty())) {
+      suites[std::string(pair.first)].insert(std::string(test));
+    }
+  }
+  // A suite that expands to nothing would make the suites no runner at all.
+  EXPECT_THAT(suites, Not(IsEmpty()));
+  return suites;
+}
+
 // The tree: every manual test that holds an exact pin has a runner or a row.
 TEST(UnrunExactPinsTest, EveryExactPinOfTheTreeIsRunOrListed) {
   absl::btree_map<std::string, GuestRule> rules =
@@ -485,7 +705,8 @@ TEST(UnrunExactPinsTest, EveryExactPinOfTheTreeIsRunOrListed) {
   std::vector<std::string> problems;
   absl::btree_map<std::string, std::string> rows =
       ReadRows(Slurp("UNRUN_EXACT_PINS"), problems);
-  for (std::string &problem : Problems(rules, rows, Slurp("CI_YML"), source)) {
+  for (std::string &problem :
+       Problems(rules, rows, Slurp("CI_YML"), source, SuitesOfTheTree())) {
     problems.push_back(std::move(problem));
   }
   EXPECT_EQ(absl::StrJoin(problems, "\n"), "");

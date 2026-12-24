@@ -2622,9 +2622,13 @@ cc_test(
         ":test_graph",
         "//:.github/workflows/ci.yml",
         "//:tree_build",
-    ],
+    ] + [":daily_suite_tests_%d" % index for index in range(len(DAILY_TEST_ROOTS))],
     env = {
         "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
+        "SUITE_TESTS": " ".join([
+            "%s=$(rootpath :daily_suite_tests_%d)" % (suite, index)
+            for index, suite in enumerate(DAILY_TEST_ROOTS)
+        ]),
         "TEST_GRAPH": "$(rootpath :test_graph)",
         "TREE_ANCHOR": "$(rootpath //:tree_build)",
         "UNRUN_EXACT_PINS": "$(rootpath unrun_exact_pins.txt)",
@@ -3258,6 +3262,15 @@ genrule(
     outs = ["test_graph"],
     cmd = GRAPH_WITHOUT_CHECKOUT,
 )
+
+# What Bazel expands each daily suite to (unrun_exact_pins_test: a manual test
+# a scheduled job's suite holds is run by that job).
+[genquery(
+    name = "daily_suite_tests_%d" % index,
+    expression = "tests(%s)" % suite,
+    opts = ["--output=label"],
+    scope = [suite],
+) for index, suite in enumerate(DAILY_TEST_ROOTS)]
 
 genquery(
     name = "test_list",
