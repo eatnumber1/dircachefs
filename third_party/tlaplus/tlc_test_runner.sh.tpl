@@ -44,13 +44,16 @@ if [[ "$cpus" -lt "$workers" ]]; then workers="$cpus"; fi
 # -workers: the test's resource class (tlc.bzl); the GC threads equal the
 # workers and -Xmx is the class's heap limit. -cleanup: drop state files of
 # earlier runs. -metadir: keep state files out of the inputs' directory.
+# -fp, -seed: TLC draws both at random when it is told neither. The first
+# picks the hash by which it knows a state again, so which states could be
+# taken for one another would differ from run to run; fixed, a run repeats.
 # TLC's output goes to stdout as it is produced (so test.log has it even if
 # Bazel kills the test at its timeout) and to $log, which the checks below
 # read; pipefail makes the pipeline's status TLC's own, as tee does not fail.
 "$java" -XX:+UseParallelGC -XX:ParallelGCThreads="$workers" \
   -Xmx@@XMX@@ -Xss4m \
   -Djava.io.tmpdir="$TEST_TMPDIR/tmp" -jar "$jar" \
-  -workers "$workers" -cleanup -metadir "$work/states" \
+  -workers "$workers" -fp 0 -seed 0 -cleanup -metadir "$work/states" \
   -config "$(basename "$config")" @@TLC_ARGS@@ "$module" \
   2>&1 | tee "$log" || status=$?
 echo "tlc_test: TLC exited with status $status"

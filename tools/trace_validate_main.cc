@@ -148,26 +148,13 @@ absl::StatusOr<dcfs::ProgramRun> RunTlc(const TraceValidateOptions &options,
         dcfs::WriteStringToFile(absl::StrCat(own, "/", name), contents));
   }
   std::vector<std::string> argv = {
-      java,
-      "-XX:+UseParallelGC",
-      "-XX:TieredStopAtLevel=1",
-      "-Xmx1g",
-      "-Xss16m",
-      absl::StrCat("-Djava.io.tmpdir=", own, "/tmp"),
-      "-cp",
-      absl::StrJoin(classpath, ":"),
-      "tlc2.TLC",
-      "-deadlock",
-      "-workers",
-      "1",
-      "-coverage",
-      "60",
-      "-cleanup",
-      "-metadir",
-      absl::StrCat(own, "/states"),
-      "-config",
-      absl::StrCat(file.module, ".cfg"),
-      file.module};
+      java, "-XX:+UseParallelGC", "-XX:TieredStopAtLevel=1", "-Xmx1g",
+      "-Xss16m", absl::StrCat("-Djava.io.tmpdir=", own, "/tmp"), "-cp",
+      absl::StrJoin(classpath, ":"), "tlc2.TLC", "-deadlock", "-workers", "1",
+      // Both random when unsaid (tlc_test_runner.sh.tpl says why not).
+      "-fp", "0", "-seed", "0", "-coverage", "60", "-cleanup", "-metadir",
+      absl::StrCat(own, "/states"), "-config",
+      absl::StrCat(file.module, ".cfg"), file.module};
   std::vector<std::pair<std::string, std::string>> environment = {
       {"DCFS_TRACE", path},
       {"DCFS_TRACE_LOCK", options.lock ? "true" : "false"}};

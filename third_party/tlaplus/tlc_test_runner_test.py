@@ -146,6 +146,19 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("-XX:ParallelGCThreads=2", args)
         self.assertEqual(args[args.index("-workers") + 1], "2")
 
+    def test_the_fingerprint_function_and_the_seed_are_fixed(self):
+        # TLC picks both at random when it is told neither: which states
+        # could be taken for one another would differ from run to run.
+        self.start("echo \"ARGS: $*\"\n"
+                   "echo 'Model checking completed. No error has been "
+                   "found.'\n")
+        status, out = self.finish()
+        self.assertEqual(status, 0, out)
+        args = next(line for line in out.splitlines()
+                    if line.startswith("ARGS: ")).split()
+        self.assertEqual(args[args.index("-fp") + 1], "0")
+        self.assertEqual(args[args.index("-seed") + 1], "0")
+
     def test_no_more_workers_than_cpus(self):
         allowed = os.sched_getaffinity(0)
         self.addCleanup(os.sched_setaffinity, 0, allowed)
