@@ -5060,9 +5060,12 @@ TREE_CHECKS = [
     "//tools:wrap_binds_tree_test",
 ]
 
+# And the one that judges the whole tree with no declared input to find it by:
+# it opens every tracked file in the checkout. Left out, what it finds came up
+# only at the end of a gate (2026-12-24).
 test_suite(
     name = "tree_checks",
-    tests = TREE_CHECKS,
+    tests = TREE_CHECKS + [":repo_shape_local_test"],
 )
 
 genquery(
