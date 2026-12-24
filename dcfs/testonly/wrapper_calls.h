@@ -80,12 +80,16 @@ struct WrapperCalls {
 };
 
 // The flags of a run's command line (/proc/self/cmdline, NUL-separated) that
-// the check reads: --dcfs_wrappers and --gtest_filter, if present.
+// the check reads: --dcfs_wrappers, --dcfs_wrapper_cover and --gtest_filter, if
+// present.
 struct WrapperFlags {
   std::string declared;
   std::optional<std::string> gtest_filter;
   // More than one --gtest_filter: the target gave one, someone added another.
   bool filter_repeated = false;
+  // --dcfs_wrapper_cover: the list in BUILD.bazel of the tests a suite target
+  // runs, if it runs a list and not every test.
+  std::string cover_list;
 };
 WrapperFlags ReadWrapperFlags(std::string_view cmdline);
 
@@ -94,6 +98,8 @@ struct WrapperRun {
   // The target's --dcfs_wrappers: "suite", "scenario", or anything else for
   // none.
   std::string_view declared;
+  // The list of tests the suite runs (WrapperFlags::cover_list), or empty.
+  std::string_view cover_list;
   // The effective gtest filter is not the one of the target's arguments.
   bool filter_overridden = false;
   int total_shards = 1;

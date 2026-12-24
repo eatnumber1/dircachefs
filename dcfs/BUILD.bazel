@@ -2361,34 +2361,81 @@ DIR_CACHE_FS_TEST_WRAPS = [
     ]
 ]
 
+# The tests of dir_cache_fs_test.cc that have targets of their own.
+DIR_CACHE_FS_OWN_TARGETS = [
+    "FaultSitesTest.*",
+    "CrashSitesTest.*",
+    "InterruptSweepTest.*",
+    "SlopeTest.*",
+    "Classes/SlopeClassTest.*",
+    "TransactionCountTest.*",
+    "FailedRestoreTest.*",
+]
+
+# The tests that between them fire every required --wrap of the binary
+# (dcfs/testonly/wrapper_calls.h): dir_cache_fs_wrappers_test runs these and
+# no others, unsharded, and checks that each wrapper fires; dir_cache_fs_test
+# runs every other test, in shards (whose guests cannot sum firings). Both
+# filters are made from this list, so no test is in neither. When a --wrap
+# comes that none of them fires, dir_cache_fs_wrappers_test fails and names
+# the wrapper: add a test that fires it to this list, which takes it out of
+# dir_cache_fs_test by itself. 746 tests (2026-12-23): 15 here, 731 there.
+DIR_CACHE_FS_WRAPPER_COVER = [
+    "DirCacheFSTest.GetxattrWhoseRefreshRacesAnswersALengthRequest",
+    "DirCacheFSTest.MknodSymlinkSetxattrAndStatfsCarryTheirArguments",
+    "DirCacheFSTest.AShutdownWithoutProcessVmReadvIsEnotty",
+    "DirCacheFSTest.ASetattrThatFailsAfterAChangeDropsTheFile",
+    "RelinkCapabilityTest.ALinksRecordLeavesTheCapabilityUnrecorded",
+    "DirCacheFSTest.RemovedFileCanBeChanged",
+    "DirCacheFSTest.CostCounterFileHasTheCountsOfARepliedRequest",
+    "DirCacheFSTest.RefusedCacheReadIsEio",
+    "DirCacheFSTest.AFailedCheckpointAtStartFailsTheStart",
+    "DirCacheFSTest.APlaceholderIsMadeAtEachLookupAndKeptBetween",
+    "DirCacheFSTest.RemovedFileCopyAndIoctl",
+    "DirCacheFSTest.SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot",
+    "DirCacheFSTest.AListingWhoseWalkFailsIsEioAndNotRecorded",
+    "DirCacheFSTest.FsyncAndFsyncdirFlagsPickFdatasyncOrFsync",
+    "DeadConnectionTest.AStartThatCannotWatchStillLooks",
+]
+
+# Under ASan it peaks at 1041 MiB in use (MEM peak_used=1066008 KiB of
+# total=1069936 at -m 1088, 2026-12-20, with row F1630's held-file tests; main
+# at 38277a0ff peaked at 994908 KiB, and one run of this tree at that size ran
+# out of memory; 687 MiB on 2026-10-08, the invariant checker's death tests
+# keeping a forked child beside the parent and the 1000-entry ReaddirWorkTest
+# filling ASan's 256 MiB quarantine): with the kernel's 18.5 MiB, 1060 + 50%
+# rounds up to 1600 (test/qemu/README.md, "Guest memory").
 wrapped_qemu_cc_test(
-    name = "dir_cache_fs_test",
+    name = "dir_cache_fs_wrappers_test",
     wrappers = "suite",
     size = "small",
-    # Under ASan it peaks at 1041 MiB in use (MEM peak_used=1066008 KiB of
-    # total=1069936 at -m 1088, 2026-12-20, with row F1630's held-file
-    # tests; main at 38277a0ff peaked at 994908 KiB, and one run of this
-    # tree at that size ran out of memory; 687 MiB on 2026-10-08, the
-    # invariant checker's death tests keeping a forked child beside the
-    # parent and the 1000-entry ReaddirWorkTest filling ASan's 256 MiB
-    # quarantine): with the kernel's 18.5 MiB, 1060 + 50% rounds up to
-    # 1600 (test/qemu/README.md, "Guest memory").
     asan_mem = 1600,
     srcs = ["dir_cache_fs_test.cc"],
-    # The fault and crash sweeps, the interrupt sweep, the slope and
-    # transaction-count tests and the failed restore have targets of their
-    # own.
-    args = ["--gtest_filter=-" + ":".join([
-        "FaultSitesTest.*",
-        "CrashSitesTest.*",
-        "InterruptSweepTest.*",
-        "SlopeTest.*",
-        "Classes/SlopeClassTest.*",
-        "TransactionCountTest.*",
-        "FailedRestoreTest.*",
-    ])],
+    args = [
+        "--dcfs_wrapper_cover=DIR_CACHE_FS_WRAPPER_COVER in dcfs/BUILD.bazel",
+        "--gtest_filter=" + ":".join(DIR_CACHE_FS_WRAPPER_COVER),
+    ],
     disks = [("vdb", "ext4", "32M")],  # InitRoot needs FS_IOC_GETFSUUID
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
+    deps = DIR_CACHE_FS_TEST_DEPS,
+)
+
+wrapped_qemu_cc_test(
+    name = "dir_cache_fs_test",
+    # Off: the firings of a sharded run cannot be summed over its guests
+    # (dcfs/testonly/wrapper_calls.h); dir_cache_fs_wrappers_test proves them.
+    wrappers = "off",
+    size = "small",
+    asan_mem = 1600,  # as dir_cache_fs_wrappers_test
+    srcs = ["dir_cache_fs_test.cc"],
+    args = ["--gtest_filter=-" + ":".join(
+        DIR_CACHE_FS_OWN_TARGETS + DIR_CACHE_FS_WRAPPER_COVER,
+    )],
+    disks = [("vdb", "ext4", "32M")],  # InitRoot needs FS_IOC_GETFSUUID
+    linkopts = DIR_CACHE_FS_TEST_WRAPS,
+    # Six shards under coverage were 37 to 103 s (2026-12-23), the slowest
+    # near the two minutes aimed at: eight.
+    shard_count = 8,
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
@@ -2637,15 +2684,7 @@ TRACE_GROUP_FILTERS = {
     # tests and the failed restore: they record no trace and have targets of
     # their own (as in dir_cache_fs_test's filter).
     "c": "DirCacheFSTest.*-" + ":".join(TRACE_GROUP_A + TRACE_GROUP_B),
-    "d": "*-DirCacheFSTest.*:" + ":".join([
-        "FaultSitesTest.*",
-        "CrashSitesTest.*",
-        "InterruptSweepTest.*",
-        "SlopeTest.*",
-        "Classes/SlopeClassTest.*",
-        "TransactionCountTest.*",
-        "FailedRestoreTest.*",
-    ]),
+    "d": "*-DirCacheFSTest.*:" + ":".join(DIR_CACHE_FS_OWN_TARGETS),
 }
 
 [

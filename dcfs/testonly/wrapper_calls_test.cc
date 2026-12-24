@@ -46,6 +46,7 @@ extern "C" int __wrap_getppid() {
 namespace dcfs {
 namespace {
 
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -151,6 +152,26 @@ TEST(WrapperCallsTest, ReadsTheTargetsDeclarationAndFilter) {
   flags = ReadWrapperFlags(Cmdline({"/test/run"}));
   EXPECT_EQ(flags.declared, "");
   EXPECT_FALSE(flags.gtest_filter.has_value());
+  EXPECT_EQ(flags.cover_list, "");
+  flags = ReadWrapperFlags(
+      Cmdline({"/test/run", "--dcfs_wrapper_cover=SOME_COVER"}));
+  EXPECT_EQ(flags.cover_list, "SOME_COVER");
+}
+
+// A suite that runs a list of tests (not every test) says which list to add
+// the test that fires a wrapper to.
+TEST(WrapperCallsTest, ACoverSuiteNamesItsListWhenACounterNeverFired) {
+  WrapperCalls silent(WrapperScope::kSuite, "");
+  WrapperRun run = Declared("suite");
+  run.cover_list = "SOME_COVER";
+  EXPECT_THAT(UnfiredWrappers({&silent, 1}, run),
+              ElementsAre(AllOf(HasSubstr("never fired"),
+                                HasSubstr("tests of SOME_COVER"),
+                                HasSubstr("add a test that fires it to that "
+                                          "list"))));
+  run.cover_list = "";
+  EXPECT_THAT(UnfiredWrappers({&silent, 1}, run),
+              ElementsAre(Not(HasSubstr("SOME_COVER"))));
 }
 
 // The tests the cases below run, in a second run of this binary: they are

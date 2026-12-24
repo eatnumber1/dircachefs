@@ -3337,6 +3337,7 @@ WRAP_BINARIES = [
     "//dcfs:dir_cache_fs_interrupt_sweep_test_bin",
     "//dcfs:dir_cache_fs_slope_test_bin",
     "//dcfs:dir_cache_fs_test_bin",
+    "//dcfs:dir_cache_fs_wrappers_test_bin",
     "//dcfs:fsck_test_bin",
     "//dcfs:fusectl_test_bin",
     "//dcfs:instruction_counts_test_bin",

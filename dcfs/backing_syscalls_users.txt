@@ -269,6 +269,7 @@
 //dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin
 //test/qemu:xfs_features_test_bin
 //dcfs:dir_cache_fs_test_bin
+//dcfs:dir_cache_fs_wrappers_test_bin
 # F1540: the UML runner sizes the time-travel disk image (BackingFtruncate); the host test sizes and writes its image (BackingFtruncate, BackingPwrite)
 //test/qemu:uml_runner_lib
 # F1540: the time-travel host writes its report of a stop to standard error (BackingWrite)

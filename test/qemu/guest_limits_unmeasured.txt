@@ -11,6 +11,7 @@
 //dcfs:dir_cache_fs_crash_sites_test
 //dcfs:dir_cache_fs_slope_test
 //dcfs:dir_cache_fs_trace_d_test
+//dcfs:dir_cache_fs_wrappers_test
 //dcfs:sanitizer_cmdline_test
 //dcfs:ubsan_runtime_test
 //test/qemu:bench_full_test

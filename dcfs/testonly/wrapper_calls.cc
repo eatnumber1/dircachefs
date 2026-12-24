@@ -107,6 +107,7 @@ class WrapperCallsEnvironment : public ::testing::Environment {
     const ::testing::UnitTest &unit = *::testing::UnitTest::GetInstance();
     WrapperRun run = {
         .declared = flags.declared,
+        .cover_list = flags.cover_list,
         .filter_overridden =
             flags.filter_repeated ||
             GTEST_FLAG_GET(filter) != flags.gtest_filter.value_or("*"),
@@ -155,6 +156,8 @@ WrapperFlags ReadWrapperFlags(std::string_view cmdline) {
   for (std::string_view arg : absl::StrSplit(cmdline, '\0')) {
     if (absl::ConsumePrefix(&arg, "--dcfs_wrappers=")) {
       flags.declared = std::string(arg);
+    } else if (absl::ConsumePrefix(&arg, "--dcfs_wrapper_cover=")) {
+      flags.cover_list = std::string(arg);
     } else if (absl::ConsumePrefix(&arg, "--gtest_filter=")) {
       flags.filter_repeated = flags.gtest_filter.has_value();
       flags.gtest_filter = std::string(arg);
@@ -186,7 +189,12 @@ std::vector<std::string> UnfiredWrappers(std::span<const WrapperCalls> counters,
           "the wrapper at ", counter.where.file_name(), ":",
           counter.where.line(), " (", counter.where.function_name(),
           ") never fired: its --wrap binds no call this test makes, or the "
-          "call never reached the point where the wrapper acts"));
+          "call never reached the point where the wrapper acts",
+          run.cover_list.empty()
+              ? ""
+              : absl::StrCat("; this target runs only the tests of ",
+                             run.cover_list,
+                             ": add a test that fires it to that list")));
     }
   }
   return lines;
