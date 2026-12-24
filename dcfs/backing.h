@@ -1077,6 +1077,11 @@ absl::Status RequireFullPrivileges(std::string_view program);
 enum class SyncPointLog { kInfo, kVerbose };
 absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
 
+// Asked after an fsync: fails if the backing filesystem has stopped, so that a
+// 0 may mean nothing, and a failure is not one object's: it went read-only by
+// itself. With no I/O.
+absl::Status CheckStillRunning(Context &ctx);
+
 // Startup, after Migrate() and before InitRoot(). After a
 // clean stop on the same boot (cache_state.boot_id is `boot_id`, the current
 // /proc/sys/kernel/random/boot_id) over the same instance of the backing

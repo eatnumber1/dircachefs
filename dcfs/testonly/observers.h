@@ -10,6 +10,7 @@
 // so only if it is pure, so keep them in step).
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -196,6 +197,9 @@ class Observers final : public ProtocolEvents {
   }
   void ObjectSyncing(Context &ctx, Ino id) override {
     for (ProtocolEvents *o : observers_) o->ObjectSyncing(ctx, id);
+  }
+  void NewObjectsCovered(Context &ctx, std::span<const int64_t> ids) override {
+    for (ProtocolEvents *o : observers_) o->NewObjectsCovered(ctx, ids);
   }
   void ObjectSynced(Context &ctx, Ino id) override {
     for (ProtocolEvents *o : observers_) o->ObjectSynced(ctx, id);

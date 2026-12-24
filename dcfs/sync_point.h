@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
@@ -13,49 +14,76 @@
 namespace dcfs {
 
 // One sync point of the backing filesystem, done an object at a time (docs/
-// plan/notes/sync-timer-design-2026-12-23.md, "One object at a time"; formal/
-// writeback.tla): the session loop calls Step between two requests, and the
-// point holds nothing of an object across steps, which a request may remove.
-//
-// The generic way: an fsync of each dirty directory, which covers the new
-// objects it holds; then of each file, once no directory that holds it is
-// dirty. A row goes only once its fsync has returned 0.
+// plan/notes/sync-timer-design-2026-12-23.md; formal/writeback.tla): the
+// session loop calls Step between two requests, and the point keeps no more of
+// an object across steps than its number. An fsync of each directory, which
+// covers the new objects it holds; then of each file. fsync(2) makes no name
+// durable, so an object is synced only once the directory that holds its name
+// has been. A row goes only once its fsync has returned 0.
 class SyncPoint {
  public:
   // Of the rows that are `old` enough.
   explicit SyncPoint(const DirtyBounds &old) : old_(old) {}
 
-  // Syncs the next object that can be, if one is left, and clears its row:
-  // whether there was one. Fails with the errno of an open or an fsync, the
-  // rows left as they are; the caller then ends the point, since a failing
-  // disk fails each. A written file's failed fsync is no such failure: it
-  // speaks of that file's data. Its row is marked (MarkSyncFailed), and the
-  // point goes on.
+  // Does the next piece of the point: whether there was one. An object whose
+  // open or fsync fails keeps its row, and the point goes on past it
+  // (object_failure); a written file's is marked (MarkSyncFailed). Fails if the
+  // backing filesystem has stopped (CheckStillRunning) or the cache's database
+  // does; the caller then ends the point.
   absl::StatusOr<bool> Step(Context &ctx);
 
-  // How many rows went, and the last written file's failure, if any.
+  // How many rows went, and the last object's failure, if any.
   int64_t cleared() const { return cleared_; }
-  const absl::Status &file_failure() const { return file_failure_; }
+  const absl::Status &object_failure() const { return object_failure_; }
 
  private:
-  // Whether `object` can be synced now: its fsync would cover its row.
-  absl::StatusOr<bool> CanSync(Context &ctx, const DirtyObject &object);
+  // The parts of a point, in order. A new directory needs its own fsync only
+  // if dcfs does not know the one that holds it.
+  enum class Part {
+    kStart,
+    kChangedDirectories,
+    kNewObjects,
+    kNewDirectories,
+    kOthers,
+  };
+  enum class Looked { kNothingLeft, kPassedOne, kSynced };
+
+  // Looks at the next row, or goes on to the next part.
+  absl::StatusOr<Looked> Look(Context &ctx);
+  absl::StatusOr<Looked> LookFor(Context &ctx, DirtyKind kind);
+  void GoOnTo(Part part);
+  // Which object to sync next for the sake of `object`: itself, or a directory
+  // above it whose turn comes first; nullopt if it has to wait.
+  absl::StatusOr<std::optional<DirtyObject>> Turn(Context &ctx,
+                                                  const DirtyObject &object);
+  absl::StatusOr<std::optional<DirtyObject>> TopDirty(
+      Context &ctx, const DirtyObject &directory);
+  // Whether every name that `id` has in directories whose oldest row is of
+  // `dirty_since` (0: none has one) is durable.
+  bool NameDurable(const Context &ctx, InodeId id, uint64_t dirty_since) const;
   absl::Status Sync(Context &ctx, const DirtyObject &object);
   absl::Status FsyncAndClear(Context &ctx, const DirtyObject &object);
-  // `object`'s fsync has failed: a written file's row is marked, and the point
-  // goes on; else the failure is the point's.
-  absl::Status NoteFailedFsync(Context &ctx, const DirtyObject &object,
-                               absl::Status failed);
+  // The point goes on past what failed for one object.
+  void NoteFailure(InodeId id, absl::Status failed);
+  // Clears the rows of the next new objects, if any.
+  absl::StatusOr<Looked> ClearNewObjects(Context &ctx);
 
   DirtyBounds old_;
-  DirtyKind kind_ = DirtyKind::kDirectory;
-  // The last object of `kind_` looked at.
+  Part part_ = Part::kStart;
+  // The last object of the part looked at.
   InodeId after_ = 0;
-  // Context::dirty.seq when no directory was dirty: a row made since has a
-  // later one, so until then none is.
-  std::optional<uint64_t> no_directory_dirty_at_;
+  // As the point began. A directory whose row is younger had none then, or has
+  // been synced since: the names it had are durable, whatever has come into it
+  // after them. Nothing else is remembered of the directories synced.
+  ObjectSnapshot began_ = {};
+  // The directories tried. One tried that still has its old row has failed, and
+  // is not tried again for each object below it.
+  absl::flat_hash_set<InodeId> tried_;
+  // OldestDirtyDirectory, once asked. It only gets younger.
+  uint64_t directories_dirty_since_ = 0;
+  bool asked_directories_ = false;
   int64_t cleared_ = 0;
-  absl::Status file_failure_ = absl::OkStatus();
+  absl::Status object_failure_ = absl::OkStatus();
 };
 
 }  // namespace dcfs

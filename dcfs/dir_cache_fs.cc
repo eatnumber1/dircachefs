@@ -1811,7 +1811,7 @@ bool DirCacheFS::StepSyncPoint(absl::Time now) {
     if (stepped.ok() && *stepped) return true;
     absl::Status synced = stepped.status();
     if (synced.ok()) synced = RecountDirty(ctx_);
-    if (synced.ok()) synced = point.file_failure();
+    if (synced.ok()) synced = point.object_failure();
     LOG_IF(INFO, point.cleared() > 0)
         << "sync point: cleared " << point.cleared() << " dirty rows in "
         << absl::FormatDuration(now - last_sync_);

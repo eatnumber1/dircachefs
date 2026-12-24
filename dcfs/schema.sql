@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v19 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v20 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
@@ -371,8 +371,8 @@ CREATE TABLE xattrs (
 --   3  failed: an fsync of it was told that its data could not be written, so
 --      its size may never reach the disk, and the kernel says so once: the
 --      next fsync returns 0. No sync point tries or clears such a row, and
---      only a start on another boot or over another instance of the backing
---      filesystem, which shows what the disk has, makes it changed again.
+--      only a start on another boot, which shows what the disk has, makes it
+--      changed again: another mount may show the superblock that failed.
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
   -- (Not an IN list: SQLite builds a table for one of more than two values

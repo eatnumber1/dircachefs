@@ -59,16 +59,11 @@ UPDATE dirty SET carried = 1 WHERE carried = 0
 UPDATE dirty SET carried = 0 WHERE carried = 1
 | A start that trusts none (a reboot, a remount) carries none any more.
 
-UPDATE dirty SET needs = CASE needs WHEN 0 THEN 1 ELSE ? END WHERE
-carried = 0 AND needs IN (0, 2)
-| A recovering start revises what each row it recovered needs (F3061).
-
-UPDATE dirty SET needs = CASE WHEN inode IN (SELECT inode FROM held_inodes)
-THEN 2 ELSE 1 END WHERE carried = 0 AND needs != 1
-| The same over another instance of the backing filesystem (F3061).
+UPDATE dirty SET needs = 1 WHERE needs > 1
+| A start on another boot lowers what every row it finds needs (F3061).
 
 UPDATE dirty SET needs = 3 WHERE needs = 2
-| After a failed syncfs, which speaks of any written file (F3061).
+| After a failed syncfs or a death, which may hide any file's error (F3061).
 
 INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 3
 FROM held_inodes WHERE written = 1 ON CONFLICT (inode) DO UPDATE SET
@@ -79,10 +74,6 @@ SELECT COALESCE(MIN(seq) FILTER (WHERE reason = 'mutation'), 0),
 COALESCE(MIN(seq) FILTER (WHERE reason = 'atime'), 0) FROM dirty WHERE
 needs < 3
 | Once a start and once a sync point, whose steps read each row anyway.
-
-SELECT EXISTS (SELECT 1 FROM dirty AS d JOIN inodes AS i ON i.id = d.inode
-WHERE i.mode & 61440 = 16384)
-| For a file whose directory dcfs cannot name; kept until a row is added.
 
 DELETE FROM dirty WHERE seq <= ? AND needs < 2
 | A sync point clears its snapshot's rows, most of table dirty, so it scans.

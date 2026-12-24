@@ -27,8 +27,9 @@ namespace dcfs {
 // `held_mounts`; v11 dirty.seq; v12 `held_inodes`; v13 held_mounts by
 // connection alone; v14 mount_id, dirty.carried; v15 dirty.reason,
 // held_inodes.written, xattrs.recorded; v16 dirty.needs; v17 source_identity
-// (v18: its kind); v19 inodes.removing_only_link, `kept_rows`.
-inline constexpr int kSchemaVersion = 19;
+// (v18: its kind); v19 inodes.removing_only_link, `kept_rows`; v20
+// dirty.needs's failed.
+inline constexpr int kSchemaVersion = 20;
 
 // What a start's probe of SOURCE's root finds (ProbeRoot): the filesystem,
 // and the root's backing identity, handle and change time. A fresh cache is

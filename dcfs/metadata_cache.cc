@@ -2186,16 +2186,28 @@ absl::Status RecountDirty(Context &ctx) {
   return absl::OkStatus();
 }
 
+namespace {
+
+std::string_view NextDirtySql(DirtyKind kind) {
+  switch (kind) {
+    case DirtyKind::kChangedDirectory:
+      return kSqlNextChangedDirectory;
+    case DirtyKind::kDirectory:
+      return kSqlNextDirtyDirectory;
+    case DirtyKind::kOther:
+      return kSqlNextDirtyOther;
+  }
+}
+
+}  // namespace
+
 absl::StatusOr<std::optional<DirtyObject>> NextDirty(Context &ctx,
                                                      DirtyKind kind,
                                                      InodeId after,
                                                      const DirtyBounds &old) {
-  ASSIGN_OR_RETURN(Statement * stmt,
-                   Query(ctx,
-                         kind == DirtyKind::kDirectory ? kSqlNextDirtyDirectory
-                                                       : kSqlNextDirtyOther,
-                         after, static_cast<int64_t>(old.mutation),
-                         static_cast<int64_t>(old.atime)));
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, NextDirtySql(kind), after,
+                                           static_cast<int64_t>(old.mutation),
+                                           static_cast<int64_t>(old.atime)));
   DirtyObject next;
   ASSIGN_OR_RETURN(
       bool found, ReadOne(*stmt, [&](Statement &row) -> absl::Status {
@@ -2213,7 +2225,8 @@ absl::StatusOr<Holders> HoldersOf(Context &ctx, InodeId id) {
   Holders holders;
   RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
                     holders.known = row.Column<int64_t>(0) != 0;
-                    holders.dirty = row.Column<int64_t>(1) != 0;
+                    holders.dirty_since =
+                        static_cast<uint64_t>(row.Column<int64_t>(1));
                     return absl::OkStatus();
                   }).status());
   return holders;
@@ -2223,48 +2236,72 @@ ObjectSnapshot BeginObjectSync(const Context &ctx) {
   return {.fills = BeginFill(ctx), .seq = ctx.dirty.seq};
 }
 
-absl::StatusOr<int64_t> ClearSynced(Context &ctx, const ObjectSnapshot &before,
-                                    InodeId id) {
-  bool own_covered = CanFill(ctx, before.fills, id);
-  std::vector<InodeId> gone;
-  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    gone.clear();
-    if (own_covered) {
-      ASSIGN_OR_RETURN(int64_t own, Execute(ctx, kSqlClearSynced, id));
-      if (own > 0) gone.push_back(id);
-    }
-    ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlClearCreatedIn, id,
-                                             static_cast<int64_t>(before.seq)));
-    return stmt->ForEachRow([&](Statement &row) {
-      gone.push_back(row.Column<int64_t>(0));
-      return absl::OkStatus();
-    });
+absl::StatusOr<bool> ClearSynced(Context &ctx, const ObjectSnapshot &before,
+                                 InodeId id) {
+  if (!CanFill(ctx, before.fills, id)) return false;
+  RETURN_IF_ERROR(ClearCovered(ctx, std::span(&id, 1)));
+  return true;
+}
+
+absl::StatusOr<std::vector<InodeId>> ListCoveredNew(
+    Context &ctx, InodeId after, const ObjectSnapshot &before, int64_t limit) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlCoveredNew, after,
+                         static_cast<int64_t>(before.seq), limit));
+  std::vector<InodeId> ids;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+    ids.push_back(row.Column<int64_t>(0));
+    return absl::OkStatus();
   }));
-  // The others' rows stay as durable as they were.
-  for (InodeId cleared : gone) ctx.dirty.durable.erase(cleared);
-  return static_cast<int64_t>(gone.size());
+  return ids;
+}
+
+absl::Status ClearCovered(Context &ctx, std::span<const InodeId> ids) {
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    for (InodeId id : ids) {
+      RETURN_IF_ERROR(Execute(ctx, kSqlClearSynced, id).status());
+    }
+    return absl::OkStatus();
+  }));
+  for (InodeId id : ids) ctx.dirty.durable.erase(id);
+  return absl::OkStatus();
 }
 
 absl::Status MarkWrittenFailed(Context &ctx) {
+  ctx.dirty.unrecorded_failed_syncfs = true;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(Execute(ctx, kSqlMarkWrittenFailed).status());
     return Execute(ctx, kSqlMarkHeldFailed,
                    static_cast<int64_t>(++ctx.dirty.seq))
         .status();
   }));
+  ctx.dirty.unrecorded_failed_syncfs = false;
   return RecountDirty(ctx);
 }
 
 absl::Status MarkSyncFailed(Context &ctx, InodeId id) {
+  ctx.dirty.unrecorded_failures.insert(id);
   RETURN_IF_ERROR(ctx.db.Transaction([&] {
     return Execute(ctx, kSqlMarkSyncFailed, id,
                    static_cast<int64_t>(++ctx.dirty.seq))
         .status();
   }));
+  ctx.dirty.unrecorded_failures.erase(id);
   // A later phase 1 that needs less must not take the row for a lower one.
   if (auto durable = ctx.dirty.durable.find(id);
       durable != ctx.dirty.durable.end()) {
     durable->second = DirtyNeeds::kFailed;
+  }
+  return absl::OkStatus();
+}
+
+absl::Status RecordFailures(Context &ctx) {
+  if (ctx.dirty.unrecorded_failed_syncfs) {
+    RETURN_IF_ERROR(MarkWrittenFailed(ctx));
+  }
+  absl::btree_set<int64_t> &files = ctx.dirty.unrecorded_failures;
+  while (!files.empty()) {
+    RETURN_IF_ERROR(MarkSyncFailed(ctx, *files.begin()));
   }
   return absl::OkStatus();
 }
@@ -2352,8 +2389,9 @@ namespace {
 
 // The value of `sql`, an aggregate with no GROUP BY, which returns one row
 // on an empty table too.
-absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql));
+absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql,
+                                      const auto &...args) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql, args...));
   absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
   ASSIGN_OR_RETURN(bool has_row, stmt->Step());
   RET_CHECK(has_row) << sql << " returned no row";
@@ -2362,9 +2400,14 @@ absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql) {
 
 }  // namespace
 
-absl::StatusOr<bool> AnyDirectoryDirty(Context &ctx) {
-  ASSIGN_OR_RETURN(int64_t dirty, ReadAggregate(ctx, kSqlAnyDirectoryDirty));
-  return dirty != 0;
+absl::StatusOr<uint64_t> DirtySince(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(int64_t seq, ReadAggregate(ctx, kSqlDirtySince, id));
+  return static_cast<uint64_t>(seq);
+}
+
+absl::StatusOr<uint64_t> OldestDirtyDirectory(Context &ctx) {
+  ASSIGN_OR_RETURN(int64_t seq, ReadAggregate(ctx, kSqlOldestDirtyDirectory));
+  return static_cast<uint64_t>(seq);
 }
 
 absl::StatusOr<int64_t> CountDirtyRows(Context &ctx) {
@@ -2543,14 +2586,11 @@ absl::Status ReviseNeeds(Context &ctx, LastRun last) {
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     switch (last) {
       case LastRun::kStopped:
-      case LastRun::kDied: {
-        DirtyNeeds written =
-            last == LastRun::kDied ? DirtyNeeds::kFailed : DirtyNeeds::kWritten;
-        return Execute(ctx, kSqlDoubtNeeds, static_cast<int64_t>(written))
-            .status();
-      }
-      case LastRun::kAnotherInstance:
-        return Execute(ctx, kSqlFreshNeeds).status();
+        break;
+      case LastRun::kDied:
+        return Execute(ctx, kSqlMarkWrittenFailed).status();
+      case LastRun::kAnotherBoot:
+        return Execute(ctx, kSqlRebootedNeeds).status();
     }
     return absl::OkStatus();
   }));

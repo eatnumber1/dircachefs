@@ -3843,6 +3843,25 @@ absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync) {
 
 namespace {
 
+// Fails if the filesystem of `fd` went read-only during the run: it then makes
+// nothing durable, though its syncfs and fsync return 0. One read-only from the
+// start never had a change to lose.
+absl::Status NotGoneReadOnly(Context &ctx, const FileDescriptor &fd) {
+  BackingCall(ctx, "fstatvfs");
+  ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(fd));
+  if ((vfs.f_flag & ST_RDONLY) != 0) {
+    if (ctx.source_read_only_at_start) return absl::OkStatus();
+    // An errno dcfs chose (its sync point refuses), not the backing's answer.
+    return ProducedErrnoToStatus(
+        EROFS,
+        "Backing filesystem went read-only during the run (after an error, "
+        "or a remount of another mount of it), so a sync makes nothing "
+        "durable; keeping the dirty set");
+  }
+  ctx.source_read_only_at_start = false;
+  return absl::OkStatus();
+}
+
 // After a sync point's syncfs succeeded on `fd`: whether that success means
 // what the sync point takes it to. Invariant: a dirty row goes only once a
 // syncfs has made its mutation durable, and two kinds of filesystem answer
@@ -3857,18 +3876,8 @@ namespace {
 // to lose, until it is remounted read-write (step 11.5b), and is not fsynced:
 // some read-only filesystems have no fsync of a directory (erofs: EINVAL).
 absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
-  BackingCall(ctx, "fstatvfs");
-  ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(fd));
-  if ((vfs.f_flag & ST_RDONLY) != 0) {
-    if (ctx.source_read_only_at_start) return absl::OkStatus();
-    // An errno dcfs chose (its sync point refuses), not the backing's answer.
-    return ProducedErrnoToStatus(
-        EROFS,
-        "Backing filesystem went read-only during the run (after an error, "
-        "or a remount of another mount of it), so its syncfs makes nothing "
-        "durable; keeping the dirty set");
-  }
-  ctx.source_read_only_at_start = false;
+  RETURN_IF_ERROR(NotGoneReadOnly(ctx, fd));
+  if (ctx.source_read_only_at_start) return absl::OkStatus();
   // The fsync only catches a stopped filesystem whose syncfs succeeded. Since
   // 150c174a6053 (v6.13-rc1) the syncfs of a stopped ext4 fails, and a stopped
   // xfs's from v5.17, so for them the fsync would only cost a backing
@@ -3896,6 +3905,11 @@ absl::Status SyncEveryBacking(Context &ctx) {
 }
 
 }  // namespace
+
+absl::Status CheckStillRunning(Context &ctx) {
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
+  return NotGoneReadOnly(ctx, *fd);
+}
 
 absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
   const absl::Time began = ctx.clock->TimeNow();
@@ -4214,6 +4228,11 @@ absl::Status CloseHolds(Context &ctx, std::span<const HeldRow> held,
   return absl::OkStatus();
 }
 
+LastRun HowItEnded(bool unclean, bool rebooted) {
+  if (rebooted) return LastRun::kAnotherBoot;
+  return unclean ? LastRun::kDied : LastRun::kStopped;
+}
+
 }  // namespace
 
 absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
@@ -4267,11 +4286,6 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   }
   ASSIGN_OR_RETURN(int64_t recovered,
                    trusted ? CarryDirty(ctx) : RecoverDirty(ctx, dead_open));
-  if (!trusted) {
-    RETURN_IF_ERROR(ReviseNeeds(ctx, !same_instance ? LastRun::kAnotherInstance
-                                     : clean        ? LastRun::kStopped
-                                                    : LastRun::kDied));
-  }
   ASSIGN_OR_RETURN(std::vector<HeldRow> held, ListHeld(ctx));
   // A start that trusts reads the files held for reading at their late
   // closes below, and of a written file nothing: its first access does.
@@ -4287,6 +4301,10 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   } else {
     RETURN_IF_ERROR(CloseHolds(ctx, held, rebooted));
   }
+  // Within one boot, whatever mount SOURCE is now, the superblock may be the
+  // last run's: another mount of the device may have kept it, with its page
+  // cache and the errors it has told (formal/writeback.tla, Remounts).
+  RETURN_IF_ERROR(ReviseNeeds(ctx, HowItEnded(unclean, rebooted)));
   // Model: Recover (with its LateClose).
   ctx.events->Recovered(ctx);
   // Rows whose last release never came (review L5): see
@@ -4800,6 +4818,7 @@ absl::Status FinishRun(Context &ctx, std::optional<uint32_t> gone_connection) {
   // on this boot and instance to carry, or for a later one to recover
   // (StartRun).
   ctx.events->ShutdownBegin(ctx);
+  RETURN_IF_ERROR(RecordFailures(ctx));
   ASSIGN_OR_RETURN(bool writer_left, WriterOutlivesTheStop(ctx));
   RETURN_IF_ERROR(ctx.db.Checkpoint());
   // Model: StopCkpt.

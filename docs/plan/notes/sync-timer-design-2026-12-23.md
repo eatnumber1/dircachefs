@@ -139,9 +139,10 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
 - Clearing on a directory's `fsync` alone rests on one premise: a name made
   durable brings its object, no older than its creation.
 - A file whose own `fsync` failed (its data could not be written) keeps its
-  row until a start on another boot or over another instance of the
-  filesystem recovers it: the kernel tells of it once, and the next `fsync`
-  returns 0 although the size never reached the disk. The mark is in the
+  row until a start on another boot recovers it: the kernel tells of it once,
+  and the next `fsync` returns 0 although the size never reached the disk.
+  (Another mount of SOURCE in the same boot may show the same superblock,
+  which another mount of the device kept.) The mark is in the
   database, since a stop and a start on the same boot carry the row, and it
   drives no point. A program's own `fsync` that fails makes the same mark. A
   start after the daemon died takes every written row for a failed one: the
@@ -189,15 +190,22 @@ The dirty table says what a row needs, a later value covering the earlier:
 | Value | Set by | What clears the row on generic and xfs |
 |---|---|---|
 | created | the create | the `fsync` of the directory that holds the object now |
-| changed | any later change of it, a rename and a link too | its own `fsync`, once no directory that holds it is dirty |
+| changed | any later change of it, a rename and a link too | its own `fsync`, once its names are durable |
 | written | an open for writing, and any row made while stores may come unseen | the same |
-| failed | its `fsync` failed | nothing in this instance of the filesystem |
+| failed | its `fsync` failed | nothing in this boot |
 
-- The directories go first, so that one point clears a new file too.
-- A directory's `fsync` clears the `created` rows of the objects it holds
-  now, by the cache's own names. A file created in D and renamed to E is
-  `changed`, so neither directory's `fsync` clears it alone; a hard link makes
-  its file `changed` too.
+- The directories go first, so that one point clears a new file too, and each
+  after the directory above it: an `fsync` of a directory does not make its
+  own name durable either.
+- A name is durable if its directory had no row at some moment of the point
+  since the object last changed. What comes into a directory after its
+  `fsync` keeps none of the older ones waiting.
+- An object whose `fsync` or open fails keeps its row and the point goes on:
+  only the whole filesystem's stop ends it.
+- A directory's `fsync` covers the `created` rows of the objects it holds now,
+  by the cache's own names; they go together, after the directories. A file
+  created in D and renamed to E is `changed`, so neither directory's `fsync`
+  clears it alone; a hard link makes its file `changed` too.
 - An object the cache has no name for (its directory was recovered, or its
   name could not be read again) waits until no directory is dirty, and needs
   its own `fsync`, a created one too: dcfs cannot say which directory's

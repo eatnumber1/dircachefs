@@ -218,7 +218,9 @@ VARIABLES
               \* is not durable yet
     ab,       \* the filesystem: "ok", or failed: "silent" or "latched"
     told,     \* a syncfs has been told of the failure (ext4: once)
-    lost,     \* some of F's size was not written, and never will be
+    lost,     \* some of F's size was not written, and never will be: "no",
+              \* "lost", or "evicted", the kernel has dropped the inode since
+              \* and a new open shows the size the disk has
     ferr,     \* ... and no fsync of F has been told yet
     unseen,   \* who may store to F with no request
     db,       \* the cache: its dirty rows, what F's row needs (Needs), the
@@ -229,7 +231,9 @@ VARIABLES
     left,     \* the point's objects still to come, a set of calls for each:
               \* requests are served between two of them
     pend,     \* the rows a point has covered, their proof still to come
-              \* (ext4), or their point's last call (btrfs, F's)
+              \* (ext4), or their point's last call (btrfs, F's); on generic
+              \* and xfs the directories that had no row at some moment of
+              \* this point since F last changed (Tag); and Unrecorded
     flight,   \* the change of another object under way: "no", or whether
               \* it began ("new") after the last point's steps, or not
     inmem,    \* the objects whose inode the kernel still has in memory
@@ -253,6 +257,22 @@ FsyncEach == \/ FS \in {"generic", "xfs"} /\ Scheme = "new"
 \* change of dcfs's proves anything.
 WaitsForCommit == Scheme = "new" /\ FS = "btrfs"
 
+\* In `pend`: directory d had no row at some moment of this point, and F has
+\* not changed since, so the name d has of it is durable whatever came into d
+\* later. (dcfs: d's row is younger than the point, and the guards show no
+\* change of F since it began.) known_bugs/writeback_moved_in_point keeps
+\* them over a change of F.
+Tag(d) == IF d = "D" THEN "D synced" ELSE "E synced"
+Tags == {"D synced", "E synced"}
+TagsFor(rows) == IF FsyncEach THEN {Tag(d) : d \in {"D", "E"} \ rows} ELSE {}
+ChangeEndsTags == TRUE
+\* A failed fsync of F whose mark the cache's database refused: the daemon
+\* remembers it, and its stop is no orderly one.
+\* known_bugs/writeback_failure_unrecorded forgets it.
+Unrecorded == "F unrecorded"
+Remembers == TRUE
+\* The rows a change of dcfs's may prove (ext4).
+Provable == pend \ (Tags \cup {Unrecorded})
 \* What F's row needs, a later one covering the earlier: "created", a new
 \* object not changed since; "changed"; "written", its data may have grown
 \* it; "failed", an fsync of it failed, and nothing dcfs can call in this
@@ -268,13 +288,14 @@ TypeOK ==
     /\ ab \in {"ok", "silent", "latched", "shut"}
     /\ ab = "shut" => FS = "btrfs"
     /\ ab = "silent" => FS \in {"ext4", "generic"}
-    /\ {born, told, lost, ferr} \subseteq BOOLEAN
+    /\ {born, told, ferr} \subseteq BOOLEAN
+    /\ lost \in {"no", "lost", "evicted"}
     /\ unseen \in {"no", "writer", "map", "dead", "gone"}
     /\ \A d \in dbOpts \cup {db} :
          /\ d.rows \subseteq Rows /\ d.known \subseteq Rows
          /\ d.need \in {"created", "changed", "written", "failed"}
          /\ d.hold \in BOOLEAN /\ ("F" \notin d.rows => d.need = "created")
-    /\ db \in dbOpts /\ pend \subseteq db.rows
+    /\ db \in dbOpts /\ pend \subseteq db.rows \cup Tags \cup {Unrecorded}
     /\ at \in {"idle", "sys", "rec", "sync", "durable", "down"}
     /\ flight \in {"no", "old", "new"}
     /\ inmem \subseteq Rows /\ chg \in 0..MaxChanges
@@ -321,17 +342,32 @@ KWrite ==
          /\ st' = [st EXCEPT ![i] = IF i = "S" /\ SizeLate THEN "wrote"
                                     ELSE "trans"]
          /\ IO(i = "S", "write")
-    /\ KernelRan /\ Kernel /\ UNCHANGED <<names, born, ab, told, lost, ferr>>
+    /\ KernelRan /\ Kernel 
+    /\ UNCHANGED <<names, born, ab, told, lost, ferr>>
 
 KSizes ==
     /\ st["S"] = "wrote" /\ ab = "ok" /\ st' = [st EXCEPT !["S"] = "trans"]
-    /\ KernelRan /\ Kernel /\ NoIO /\ UNCHANGED <<names, born, ab, told, lost, ferr>>
+    /\ KernelRan /\ Kernel /\ NoIO 
+    /\ UNCHANGED <<names, born, ab, told, lost, ferr>>
 
 KWriteFails ==
     /\ DataCanFail /\ st["S"] = "dirty"
     /\ st' = [st EXCEPT !["S"] = IF FS = "ext4" THEN "trans" ELSE "clean"]
-    /\ lost' = (lost \/ FS # "ext4") /\ ferr' = TRUE
-    /\ IO(TRUE, "write") /\ KernelRan /\ Kernel /\ UNCHANGED <<names, born, ab, told>>
+    /\ lost' = (IF FS # "ext4" THEN "lost" ELSE lost) /\ ferr' = TRUE
+    /\ IO(TRUE, "write") /\ KernelRan /\ Kernel
+    /\ UNCHANGED <<names, born, ab, told>>
+
+\* The kernel drops F's inode once its data is written, or could not be, and
+\* with it the error (the mapping's wb_err goes with the inode).
+KForgetsError ==
+    /\ lost = "lost" /\ unseen = "no" /\ st["S"] = "clean"
+    /\ lost' = "evicted" /\ ferr' = FALSE
+    /\ Kernel /\ NoIO /\ UNCHANGED <<st, names, born, ab, told, seen>>
+\* dcfs opens F or reads its attributes: it sees another size than its own if
+\* the inode came back from the disk, and records that one (OpenNode,
+\* ReconcileAttrs). known_bugs/writeback_evicted_size overrides it.
+SeesTheDisk == TRUE
+LostSeen == IF lost = "evicted" /\ SeesTheDisk THEN "no" ELSE lost
 
 \* (With Disk, the whole transaction: a part would count commits the
 \* filesystem does not make.)
@@ -458,6 +494,11 @@ Possible(k) == /\ k \in {"create", "link"} => names = {"D"}
 NeedOf(k) == CASE k = "open" \/ UnseenMark -> "written"
                [] k = "create" -> "created" [] OTHER -> "changed"
 
+\* What change k leaves of `pend`.
+PendAfter(k) ==
+    (pend \ RowsOf(k))
+        \ (IF "F" \in RowsOf(k) /\ ChangeEndsTags THEN Tags ELSE {})
+
 \* Phase 1: the rows dirty and the records unknown, durably. An open for
 \* writing also takes F's hold (its held_inodes row).
 Phase1 ==
@@ -471,7 +512,7 @@ Phase1 ==
                                ELSE @,
                       !.hold = @ \/ k = "open"], TRUE)
          /\ op' = [NoOp EXCEPT !.kind = k]
-         /\ pend' = pend \ RowsOf(k)
+         /\ pend' = PendAfter(k)
     /\ at' = "sys"
     /\ UNCHANGED <<backing, unseen, left, flight, inmem, seen, diskVars>>
 
@@ -517,13 +558,15 @@ Without(d, gone) == [d EXCEPT !.rows = @ \ gone,
 Phase3 ==
     /\ at = "rec" /\ at' = "idle" /\ op' = NoOp
     /\ LET proved == IF ~WaitsForCommit /\ op.kind \in TakenAsProof /\ ~op.bad
-                     THEN pend ELSE {}
+                     THEN Provable ELSE {}
        IN /\ Commit([Without(db, proved) EXCEPT
                        !.known = @ \cup (RowsOf(op.kind) \
                                    (IF unseen = "no" THEN {} ELSE {"F"}))],
                     FALSE)
           /\ pend' = pend \ proved
-    /\ UNCHANGED <<backing, unseen, left, flight, rest, diskVars>>
+    /\ lost' = IF "F" \in RowsOf(op.kind) THEN LostSeen ELSE lost
+    /\ UNCHANGED <<st, names, born, ab, told, ferr>>
+    /\ UNCHANGED <<unseen, left, flight, rest, diskVars>>
 
 \* A change of an object outside the model, under way across a point: its
 \* handle starts, and its reply comes later. It proves only if it began
@@ -537,7 +580,8 @@ FlightStart ==
 IsProof(f) == f = "new"
 FlightEnds ==
     /\ flight # "no" /\ flight' = "no" /\ at = "idle"
-    /\ LET proved == IF ~WaitsForCommit /\ IsProof(flight) THEN pend ELSE {}
+    /\ LET proved == IF ~WaitsForCommit /\ IsProof(flight) THEN Provable
+                     ELSE {}
        IN /\ Commit(Without(db, proved), FALSE)
           /\ pend' = pend \ proved
     /\ UNCHANGED <<backing, unseen, at, op, left, rest, diskVars>>
@@ -552,8 +596,9 @@ Forget ==
                          !.rows = @ \cup {"F"},
                          !.need = IF "F" \in db.rows THEN @ ELSE "written"],
               FALSE)
-    /\ pend' = pend \ {"F"}
-    /\ UNCHANGED <<backing, at, op, left, flight, rest, diskVars>>
+    /\ pend' = pend \ ({"F"} \cup Tags) /\ lost' = LostSeen
+    /\ UNCHANGED <<st, names, born, ab, told, ferr>>
+    /\ UNCHANGED <<at, op, left, flight, rest, diskVars>>
 
 \* The daemon dies: the backing goes on, whoever held F holds it on the
 \* dead mount.
@@ -562,36 +607,31 @@ Dies ==
     /\ unseen' = IF unseen \in {"writer", "map"} THEN "dead" ELSE unseen
     /\ left' = {} /\ pend' = {} /\ flight' = "no"
     /\ UNCHANGED <<backing, db, dbOpts, rest, diskVars>>
-\* An fsync of a written F that failed marks its row, durably with it: the kernel
-\* tells of data it could not write once (mm/filemap.c:
+\* An fsync of a written F that failed marks its row, durably with it: the
+\* kernel tells of data it could not write once (mm/filemap.c:
 \* file_check_and_advance_wb_err; a new descriptor's sample hides an error
 \* somebody has seen, lib/errseq.c:errseq_sample), and the next fsync
 \* returns 0. (Not on ext4, whose sizes are logged before the data is
 \* written.) known_bugs/writeback_failed_forgotten overrides it.
 MarksFailed == FS # "ext4"
 
-\* The start: what a dirty row names is unknown (RecoverDirty), F's name
-\* among it, so its create is a change like another. F's hold: a written
-\* row of F (DeadOpenRow while the dead mount may still store; else the late
-\* close's unseen store's mark, WrittenClose), F unknown. A written row may
-\* be one whose fsync failed as the daemon died, before it was marked, and
+\* The start: what a dirty row names is unknown (RecoverDirty). A created row
+\* stays one: it says itself which directory holds F (KnownToHold). F's hold:
+\* a written row of F (DeadOpenRow while the dead mount may still store; else
+\* the late close's unseen store's mark, WrittenClose), F unknown. A written
+\* row, this one and one carried from an earlier stop included, may be one
+\* whose fsync failed as the daemon died, before it was marked, and
 \* the next fsync would return 0: it is taken as failed
 \* (known_bugs/writeback_crash_forgets_failed; not on ext4, whose failure
 \* loses no size).
 DoubtsWritten == FS # "ext4"
 Recovered(need) ==
-    CASE need = "created" -> "changed"
-      [] need = "written" /\ DoubtsWritten -> "failed" [] OTHER -> need
-\* A created row that an orderly stop carried into the crashed run stays
-\* (dcfs_steps.tla, CarriedAcross), though the run changed the directory that
-\* holds the object and the start forgets its names: `carried`, which any
-\* created row may be here.
+    IF need = "written" /\ DoubtsWritten THEN "failed" ELSE need
 Starts ==
-  \E carried \in {FALSE} \cup (IF db.need = "created" THEN {TRUE} ELSE {}) :
     /\ at = "down" /\ at' = "idle"
     /\ LET r == [db EXCEPT !.known = @ \ db.rows,
-                           !.need = IF "F" \in db.rows /\ ~carried
-                                    THEN Recovered(@) ELSE @]
+                           !.need = IF "F" \in db.rows THEN Recovered(@)
+                                    ELSE @]
        IN IF db.hold
           THEN Commit([r EXCEPT !.known = @ \ {"F"}, !.rows = @ \cup {"F"},
                                 !.need = More(@, Recovered("written")),
@@ -605,16 +645,39 @@ Starts ==
 \* Carried.
 CarriedRows(d) == d
 Carries ==
-    /\ DaemonDies /\ at = "idle" /\ unseen = "no"
+    /\ DaemonDies /\ at = "idle" /\ unseen = "no" /\ Unrecorded \notin pend
     /\ left' = {} /\ pend' = {} /\ flight' = "no"
     /\ Commit(CarriedRows(db), TRUE)
     /\ UNCHANGED <<backing, unseen, at, op, rest, diskVars>>
+\* The same, but over a new mount of SOURCE in the same boot, which may show
+\* the same superblock (another mount kept it), its page cache and its errors:
+\* the rows are recovered, and what F's needs stays. Only another boot
+\* (PowerLoss) shows what the disk has.
+\* known_bugs/writeback_remount_trusted overrides it.
+RemountedNeed(need) == need
+Remounts ==
+    /\ DaemonDies /\ at = "idle" /\ unseen = "no" /\ Unrecorded \notin pend
+    /\ left' = {} /\ pend' = {} /\ flight' = "no"
+    /\ Commit([db EXCEPT !.known = @ \ db.rows,
+                         !.need = IF "F" \in db.rows THEN RemountedNeed(@)
+                                  ELSE @], TRUE)
+    /\ UNCHANGED <<backing, unseen, at, op, rest, diskVars>>
+\* What marks F as failed: committed, or refused and remembered.
+Marks(d) ==
+    \/ Commit([d EXCEPT !.rows = @ \cup {"F"}, !.need = "failed"], FALSE)
+    \/ Commit(d, FALSE)
+Marked == db'.need = "failed" /\ "F" \in db'.rows
+PendMarked(p) == p \cup (IF ~Marked /\ Remembers THEN {Unrecorded} ELSE {})
+\* The mark is tried again before anything else is synced.
+Records ==
+    /\ at = "idle" /\ Unrecorded \in pend /\ pend' = pend \ {Unrecorded}
+    /\ Commit([db EXCEPT !.rows = @ \cup {"F"}, !.need = "failed"], FALSE)
+    /\ UNCHANGED <<backing, unseen, at, op, left, flight, rest, diskVars>>
 \* A program's FSYNC of F, passed on, is told of data that was not written:
 \* its row is marked as after dcfs's own.
 FsyncTold ==
     /\ at = "idle" /\ ferr /\ ferr' = FALSE /\ MarksFailed
-    /\ Commit([db EXCEPT !.rows = @ \cup {"F"}, !.need = "failed"], FALSE)
-    /\ pend' = pend \ {"F"}
+    /\ Marks(db) /\ pend' = PendMarked(pend \ {"F"})
     /\ UNCHANGED <<st, names, born, ab, told, lost, unseen, at, op, left,
                    flight, rest, diskVars>>
 \* A run that kept F for a dead connection finds it gone.
@@ -632,11 +695,11 @@ PowerLoss ==
     /\ \E d \in dbOpts :
          LET k == (d.known \ d.rows) \ (IF d.hold THEN {"F"} ELSE {})
              r == [d EXCEPT !.known = k, !.hold = FALSE,
-                            !.need = IF "F" \in d.rows THEN "changed" ELSE @]
+                            !.need = IF @ = "created" THEN @ ELSE "changed"]
          IN db' = r /\ dbOpts' = {r}
     /\ st' = [i \in Items |-> "clean"] /\ born' = FALSE
     /\ ab' = "ok" /\ told' = FALSE
-    /\ lost' = FALSE /\ ferr' = FALSE /\ unseen' = "no"
+    /\ lost' = "no" /\ ferr' = FALSE /\ unseen' = "no"
     /\ at' = "idle" /\ op' = NoOp /\ left' = {} /\ pend' = {}
     /\ flight' = "no" /\ inmem' = {}
     /\ UNCHANGED <<names, diskVars, chg, seen>>
@@ -656,7 +719,8 @@ WrittenStep == IF FS = "ext4" /\ ~LazyTime THEN "write F" ELSE "fsync F"
 \* A row it would keep whatever it did, F's while KeepsF or once an fsync of
 \* it failed, gets no call and drives no point.
 Clearable ==
-    db.rows \ (IF KeepsF \/ db.need = "failed" THEN {"F"} ELSE {})
+    db.rows \ (IF KeepsF \/ db.need = "failed" \/ Unrecorded \in pend
+               THEN {"F"} ELSE {})
 \* The calls a point makes for the rows there are, a set for each object (or
 \* one set, for a commit of the whole filesystem): `c`, whether it makes one
 \* for F or keeps its row (dcfs_sync.tla, FsyncChoices). In any order here;
@@ -695,9 +759,8 @@ SyncBegin ==
     /\ \/ \E c \in BOOLEAN : left' = CallsFor(c)
        \* (A program's sync: one syncfs.)
        \/ Asked /\ left' = {{"syncfs"}}
-    /\ left' # {}
-    /\ UNCHANGED <<backing, unseen, db, dbOpts, at, op, pend, flight, rest,
-                   diskVars>>
+    /\ left' # {} /\ pend' = pend \cup TagsFor(db.rows)
+    /\ UNCHANGED <<backing, unseen, db, dbOpts, at, op, flight, rest, diskVars>>
 \* The next object, unless what drove the call has gone meanwhile.
 Driven(calls) == /\ "fsync D" \in calls => "D" \in Clearable
                  /\ "fsync E" \in calls => "E" \in Clearable
@@ -821,6 +884,7 @@ InOrder(s) ==
 \* Call s has yet to tell that data of F was not written.
 HasError(s) == s \in {"fsync F", "write F"} /\ ferr
 
+LostAt(s) == IF Object(s) = {"F"} THEN LostSeen ELSE lost
 SyncStep ==
     /\ at = "sync"
     /\ \E s \in op.todo :
@@ -847,29 +911,34 @@ SyncStep ==
                           ELSE IF made = {"P"} THEN "test write"
                           ELSE IF writes THEN "point's write"
                           ELSE "flush")
-               /\ After(s, TRUE) /\ UNCHANGED <<names, ab, told, lost, ferr>>
+               /\ After(s, TRUE) /\ lost' = LostAt(s)
+               /\ UNCHANGED <<names, ab, told, ferr>>
             \/ \* Its own I/O fails: it is told.
                /\ CommitCanFail /\ ab = "ok"
                /\ s \notin {"signal", "start commit", "write F"}
                /\ Undone(Own(s)) # {}
                /\ ab' = Failed /\ told' = (s = "syncfs")
                /\ After(s, FALSE) /\ IO(TRUE, "point's write")
-               /\ UNCHANGED <<st, names, born, lost, ferr>>
+               /\ lost' = LostAt(s)
+               /\ UNCHANGED <<st, names, born, ferr>>
             \/ \* The filesystem has failed before.
                /\ ab # "ok" /\ ~HasError(s)
                /\ After(s, Says(s))
                /\ told' = (told \/ s = "syncfs")
                /\ ab' = IF ~Says(s) /\ s # "syncfs" /\ ab = "silent"
                         THEN "latched" ELSE ab
-               /\ UNCHANGED <<st, names, born, lost, ferr>> /\ NoIO
+               /\ lost' = LostAt(s)
+               /\ UNCHANGED <<st, names, born, ferr>> /\ NoIO
             \/ \* A syncfs is told of F's data, in the fsync's place or not.
                /\ s = "syncfs" /\ ferr /\ After(s, FALSE) /\ ferr' \in BOOLEAN
-               /\ UNCHANGED <<st, names, born, ab, told, lost>>
+               /\ lost' = LostAt(s)
+               /\ UNCHANGED <<st, names, born, ab, told>>
                /\ IO(TRUE, "flush")
             \/ \* It is told, once, of data that was not written.
                /\ HasError(s) /\ After(s, FALSE)
                /\ ferr' = FALSE
-               /\ UNCHANGED <<st, names, born, ab, told, lost>>
+               /\ lost' = LostAt(s)
+               /\ UNCHANGED <<st, names, born, ab, told>>
                /\ IO(TRUE, "flush")
     /\ UNCHANGED <<unseen, db, dbOpts, at, left, pend, flight, chg, seen>>
 
@@ -879,18 +948,23 @@ CommitCovers ==
     {"syncfs", "wait commit", "join commit", "fsync root"} \cap op.done # {}
 CoversD == CommitCovers \/ "fsync D" \in op.done
 CoversE == CommitCovers \/ "fsync E" \in op.done
-\* The directories the cache knows to hold a name of F (its dentries).
+\* The directories the cache knows to hold a name of F (its dentries). Of a
+\* directory, whose ".." says it, the truth: MC_writeback_generic_directory.cfg
+\* puts DotDot in, F being a directory there.
 Holders == names \cap db.known
+DotDot == names
 \* F's own fsync makes no name of F durable (fsync(2)), so it clears F's row
-\* only if no directory that holds one is dirty; if the cache knows of none
-\* (a recovered F), only if no directory is.
+\* only if no directory that holds one is dirty, or one is again (Tag); if the
+\* cache knows of none (a recovered F), only if no directory is.
 \* known_bugs/writeback_name_not_durable overrides it.
-NameDurable == IF Holders # {} THEN Holders \cap db.rows = {}
-               ELSE {"D", "E"} \cap db.rows = {}
-\* Whether the cache knows that directory d holds F. A created row that no
-\* directory is known to hold needs F's own fsync, as a changed one does.
+NameDurable ==
+    IF Holders # {} THEN \A d \in Holders \cap db.rows : Tag(d) \in pend
+    ELSE \A d \in {"D", "E"} \cap db.rows : Tag(d) \in pend
+\* Whether d is the directory F was created in. A created row says which it
+\* is, whatever the cache has forgotten of names, and it is still the one:
+\* a rename or a link would have made the row a changed one.
 \* known_bugs/writeback_holder_unknown overrides it.
-KnownToHold(d) == d \in Holders
+KnownToHold(d) == d \in names
 \* No other object's step covers F's row but a commit of the whole
 \* transaction and, of a new F not changed since, the fsync of the directory
 \* that holds it now (BornWithName).
@@ -928,24 +1002,31 @@ Clear ==
            marks == /\ op.fbad /\ MarksFailed
                     /\ \/ "F" \in d.rows /\ Written(d)
                        \/ d.hold /\ HeldMarked
-       IN /\ Commit([d EXCEPT !.need = IF marks THEN "failed" ELSE @,
-                              !.rows = IF marks THEN @ \cup {"F"} ELSE @],
-                    FALSE)
-          /\ pend' = CASE NeedsProof -> pend \cup all
-                       [] WaitsForCommit ->
-                            IF left = {} THEN {}
-                            ELSE IF "fsync F" \in op.done /\ ~op.fbad
-                            THEN pend \cup ({"F"} \cap Clearable) ELSE pend
-                       [] OTHER -> pend
+           p == CASE NeedsProof -> pend \cup all
+                  [] WaitsForCommit ->
+                       IF left = {} THEN pend \cap {Unrecorded}
+                       ELSE IF "fsync F" \in op.done /\ ~op.fbad
+                       THEN pend \cup ({"F"} \cap Clearable) ELSE pend
+                  [] OTHER -> pend \cup TagsFor(d.rows)
+       IN IF marks THEN Marks(d) /\ pend' = PendMarked(p)
+          ELSE Commit(d, FALSE) /\ pend' = p
     /\ flight' = IF flight = "new" THEN "old" ELSE flight
     /\ Note(seen.k, "mid")
     /\ UNCHANGED <<backing, unseen, left, inmem, chg, diskVars>>
 \* The cache's durable point.
 Durable ==
     /\ at = "durable" /\ at' = "idle" /\ dbOpts' = {db}
+    /\ pend' = pend \ Tags
     /\ Note(seen.k, "point")
-    /\ UNCHANGED <<backing, unseen, db, op, left, pend, flight, inmem, chg,
-                   diskVars>>
+    /\ UNCHANGED <<backing, unseen, db, op, left, flight, inmem, chg, diskVars>>
+\* The new objects whose directory has been fsynced since they were made go
+\* together, once the point has done the directories.
+SweepsCreated ==
+    /\ FsyncEach /\ at = "idle" /\ "F" \in Clearable /\ db.need = "created"
+    /\ \E d \in {"D", "E"} :
+         KnownToHold(d) /\ (d \notin db.rows \/ Tag(d) \in pend)
+    /\ Commit(Without(db, {"F"}), FALSE)
+    /\ UNCHANGED <<backing, unseen, at, op, left, pend, flight, rest, diskVars>>
 
 -----------------------------------------------------------------------------
 
@@ -953,7 +1034,7 @@ Durable ==
 Init ==
     /\ st = [i \in Items |-> "clean"] /\ names = {"D"} /\ born = FALSE
     /\ ab = "ok"
-    /\ told = FALSE /\ lost = FALSE /\ ferr = FALSE /\ unseen = "no"
+    /\ told = FALSE /\ lost = "no" /\ ferr = FALSE /\ unseen = "no"
     /\ db = [rows |-> {}, need |-> "created", known |-> Rows, hold |-> FALSE]
     /\ dbOpts = {db} /\ at = "idle" /\ op = NoOp /\ left = {} /\ pend = {}
     /\ flight = "no"
@@ -963,11 +1044,12 @@ Init ==
 
 Next ==
     \/ KWrite \/ KSizes \/ KWriteFails \/ KCommit \/ KCommitFails \/ KShutdown
+    \/ KForgetsError \/ Records \/ Remounts
     \/ KNotices \/ OtherSync \/ KEvict \/ DiskIdle
     \/ Store \/ LastClose \/ DeadEnd
     \/ Phase1 \/ Syscall \/ Phase3 \/ Forget \/ FlightStart \/ FlightEnds
     \/ Dies \/ Starts \/ Carries \/ DeadGone \/ PowerLoss \/ FsyncTold
-    \/ SyncBegin \/ SyncNext \/ SyncStep \/ Clear \/ Durable
+    \/ SyncBegin \/ SyncNext \/ SyncStep \/ Clear \/ Durable \/ SweepsCreated
 
 Spec == Init /\ [][Next]_vars
 
@@ -981,7 +1063,7 @@ Behind(r) == CASE r = "D" -> {"D", "ND"} [] r = "E" -> {"E", "NE"}
 NameOf(x) == IF x = "D" THEN "ND" ELSE "NE"
 Synced(r) ==
     /\ Undone(Behind(r)) = {}
-    /\ r = "F" => ~lost /\ \E x \in names : st[NameOf(x)] = "clean"
+    /\ r = "F" => lost = "no" /\ \E x \in names : st[NameOf(x)] = "clean"
 
 \* In every state of the cache a power loss may leave, a row that is not
 \* dirty has nothing of its object's not durable, but for an F the row says

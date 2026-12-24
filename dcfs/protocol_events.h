@@ -43,6 +43,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -711,6 +712,10 @@ class ProtocolEvents {
   // follow it.
   virtual void ObjectSyncing(Context & /*ctx*/, Ino /*id*/) {}
   virtual void ObjectSynced(Context & /*ctx*/, Ino /*id*/) {}
+  // New objects that their directories' fsyncs have made durable with their
+  // names: ClearCovered, and SyncCleared, come next.
+  virtual void NewObjectsCovered(Context & /*ctx*/,
+                                 std::span<const int64_t> /*ids*/) {}
   // Every syncfs returned. Model: nothing (the model's syncfs takes effect
   // at S1, which only allows more crash outcomes).
   virtual void SyncfsDone(Context & /*ctx*/) {}

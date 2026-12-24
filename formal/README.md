@@ -4842,12 +4842,15 @@ contents, so a row stands for none.
 | `KSizes` | with `SizeLate` (btrfs), a written file's size joins a transaction, a step after its pages' writeback |
 | `KCommit` | the filesystem commits any part of its transaction |
 | `KCommitFails`, `KNotices` | a commit's I/O fails, at any moment; ext4 notices only when a journal handle next starts |
+| `KForgetsError` | the kernel drops the inode of a file it could not write, and the error with it |
 | `KWriteFails`, `OtherSync` | a file's data is not written; another program's sync call is told of a failure in dcfs's place |
 | `Store`, `LastClose`, `Forget`, `DeadEnd`, `DeadGone` | what changes a file with no request, and its end (row F3025) |
 | `Phase1`, `Syscall`, `Phase3` | a mutation of dcfs's, the kernel's steps between them |
 | `FlightStart`, `FlightEnds` | a change of an object outside the model, under way while a point runs (`Overlap`) |
 | `SyncBegin`, `SyncNext`, `SyncStep`, `Clear`, `Durable` | a sync point: its objects, then for each the backing calls, a step each, and its row cleared; requests run between two objects (`left`). On ext4 the whole filesystem is one object |
-| `Dies`, `Starts`, `Carries`, `PowerLoss` | the daemon's crash and start, an orderly stop and start on the same instance, and a power loss, at any moment |
+| `SweepsCreated` | the rows of new objects go together once their directories' `fsync`s have covered them |
+| `Dies`, `Starts`, `Carries`, `Remounts`, `PowerLoss` | the daemon's crash and start, an orderly stop and start over the same mount and over another one of the same boot, and a power loss, at any moment |
+| `Records` | the mark of a failed `fsync` that the cache's database refused is made after all (`Unrecorded`) |
 | `KShutdown` | btrfs shuts down: every transaction fails, and `statvfs` does not say so |
 | `FsyncTold` | a program's `FSYNC`, passed on, is told of data of F's that was not written |
 | `KEvict`, `DiskIdle` | the kernel drops an inode from memory; the disk goes idle, at any moment (`disk.tla`, which `spinup.tla` shares) |
@@ -4876,13 +4879,15 @@ value covers the earlier): `created`, a new object not changed since;
 `changed`; `written`, its data may have grown it; `failed`, an `fsync` of it
 failed. Which step clears it, on generic and xfs:
 
-- its directory's `fsync` a `created` row, if the directory holds the object
-  now (`Holders`, the cache's dentries; a rename or a link makes the row
+- its directory's `fsync` a `created` row (a rename or a link makes the row
   `changed`: `NeedOf`), by the premise `BornWithName`;
-- the object's own `fsync` any row but a `failed` one, if no directory that
-  holds it is dirty, or, if the cache knows of none, no directory at all
-  (`NameDurable`: an `fsync` of a file makes no name of it durable). So the
-  directories come first, and one point clears both;
+- the object's own `fsync` any row but a `failed` one, if the names of it that
+  the cache knows (`Holders`; if none, any directory's) are durable
+  (`NameDurable`: an `fsync` of a file or a directory makes no name of it
+  durable). They are if their directory had no row at some moment of the
+  point since the object last changed (`Tag`), whatever has come into the
+  directory after. So the directories come first, each after the one above it
+  (a directory says its own by `..`: `DotDot`), and one point clears all;
 - a symlink, a FIFO, a socket and a device node have no `fsync`
   (`~Openable`): the row of one changed after its create stays until a
   program's sync (`limitations/writeback_unsyncable_row`), at the cost of a
@@ -4898,9 +4903,14 @@ write.
 generic, xfs and btrfs, and the kernel tells of it once. So a failed `fsync`
 of a written file, dcfs's own or a program's passed on (`FsyncTold`), makes
 its row `failed`, in the database: it stays, and drives no point, until a
-start on another boot or over another instance recovers it. A start after
-the daemon died takes every `written` row for a failed one
-(`DoubtsWritten`): the daemon may have died between the error and the mark.
+start on another boot. Another mount of SOURCE is not enough: it may show the
+same superblock. A start after the daemon died takes every `written` row for a
+failed one (`DoubtsWritten`): the daemon may have died between the error and
+the mark. If the kernel drops the inode it drops the error too; the point's own
+open then reads the inode back from the disk and dcfs sees another size than
+its own (`SeesTheDisk`). Its blocks alone it does not see: `ReconcileAttrs`
+compares no blocks, so after a power loss `st_blocks` may be too high until the
+file is changed.
 `MC_writeback_FS_data_error.cfg` holds with that. What stays open
 (`limitations/writeback_error_taken`): a program's `msync` of a mapping
 reaches the backing file with no request of dcfs's and is told first; a
@@ -4925,27 +4935,28 @@ states, each run on remote on 2026-12-23:
 
 | Configuration | Distinct states | Time |
 |---|---|---|
-| `MC_writeback_generic.cfg` | 2,171,603 | 22 s |
-| `MC_writeback_generic_names.cfg` (F moved, linked, unlinked) | 472,370 | 5 s |
-| `MC_writeback_generic_unsyncable.cfg` (F a symlink, a FIFO, a socket or a device node) | 66,935 | 1 s |
-| `MC_writeback_generic_unsyncable_names.cfg` | 221,901 | 5 s |
-| `MC_writeback_generic_data_error.cfg` | 2,101,295 | 44 s |
-| `MC_writeback_generic_syncfs.cfg` (today's scheme, for comparison) | 669,233 | 12 s |
-| `MC_writeback_ext4.cfg` | 1,493,487 | 16 s |
-| `MC_writeback_ext4_names.cfg` | 376,263 | 5 s |
-| `MC_writeback_xfs.cfg` | 1,576,000 | 20 s |
-| `MC_writeback_xfs_names.cfg` | 619,141 | 5 s |
-| `MC_writeback_xfs_unsyncable.cfg` | 82,296 | 1 s |
-| `MC_writeback_xfs_data_error.cfg` | 1,305,234 | 30 s |
-| `MC_writeback_btrfs.cfg` | 3,310,413 | 35 s |
-| `MC_writeback_btrfs_names.cfg` | 562,692 | 5 s |
-| `MC_writeback_btrfs_data_error.cfg` | 1,834,048 | 24 s |
-| `MC_writeback_btrfs_range.cfg` (`sync_file_range` first) | 1,935,732 | 29 s |
-| `MC_writeback_ext4_lazytime.cfg` | 2,039,385 | 37 s |
-| `MC_writeback_xfs_lazytime.cfg` | 2,105,923 | 35 s |
-| `MC_writeback_btrfs_lazytime.cfg` | 4,565,001 | 57 s |
+| `MC_writeback_generic.cfg` | 3,833,298 | 34 s |
+| `MC_writeback_generic_names.cfg` (F moved, linked, unlinked) | 528,100 | 5 s |
+| `MC_writeback_generic_directory.cfg` (F a directory) | 368,096 | 4 s |
+| `MC_writeback_generic_unsyncable.cfg` (F a symlink, a FIFO, a socket or a device node) | 78,769 | 2 s |
+| `MC_writeback_generic_unsyncable_names.cfg` | 248,999 | 3 s |
+| `MC_writeback_generic_data_error.cfg` | 6,200,748 | 72 s |
+| `MC_writeback_generic_syncfs.cfg` (today's scheme, for comparison) | 713,838 | 10 s |
+| `MC_writeback_ext4.cfg` | 1,493,487 | 15 s |
+| `MC_writeback_ext4_names.cfg` | 376,263 | 4 s |
+| `MC_writeback_xfs.cfg` | 2,715,222 | 33 s |
+| `MC_writeback_xfs_names.cfg` | 687,040 | 12 s |
+| `MC_writeback_xfs_unsyncable.cfg` | 95,997 | 2 s |
+| `MC_writeback_xfs_data_error.cfg` | 3,901,082 | 53 s |
+| `MC_writeback_btrfs.cfg` | 4,384,412 | 42 s |
+| `MC_writeback_btrfs_names.cfg` | 562,692 | 7 s |
+| `MC_writeback_btrfs_data_error.cfg` | 4,317,568 | 23 s |
+| `MC_writeback_btrfs_range.cfg` (`sync_file_range` first) | 4,651,868 | 66 s |
+| `MC_writeback_ext4_lazytime.cfg` | 2,039,385 | 19 s |
+| `MC_writeback_xfs_lazytime.cfg` | 3,646,581 | 33 s |
+| `MC_writeback_btrfs_lazytime.cfg` | 6,029,974 | 63 s |
 | `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 7,826 | 2 s |
-| `MC_writeback_ext4_data_error.cfg` | 3,381,977 | 54 s |
+| `MC_writeback_ext4_data_error.cfg` | 3,381,977 | 65 s |
 
 **Why `dcfs.tla` needs no kernel step.** A kernel step that succeeds only
 takes away states a power loss may leave; every property quantifies over
@@ -4978,10 +4989,14 @@ plans that were written down first, and what only one phase catches.
 | `dir_covers_file` | xfs: a directory's `fsync` covers a file's row (the log is one order) | the file's size is logged at its writeback, after the directory's last change |
 | `dir_covers_unsyncable` | generic: the same for a symlink changed since its create | a chown after the create's directory entry |
 | `name_not_durable` | generic: a file's own `fsync` clears its row though the directory that got its name is dirty | a create, and the file's `fsync` |
-| `holder_unknown` | generic: a created row goes with any directory's `fsync` if the cache knows of none that holds the object | an orderly stop carried the row, and the crashed run after it changed the directory: the start forgets its names |
+| `holder_unknown` | generic: a created row goes with any directory's `fsync` if the cache knows of none that holds the object | a start after a crash forgets the names of the directories the run had changed |
 | `rename_leaves_created` | generic: a rename leaves a new object's row `created` | a create in D, a rename to E, E's `fsync`: F's ctime since is in memory |
 | `failed_forgotten` | xfs: a file's failed `fsync` leaves its row as it was | the next `fsync` returns 0 |
 | `failed_in_memory` | xfs: the mark is in memory alone | the same across an orderly stop and start |
+| `remount_trusted` | xfs: a start over another mount in the same boot takes the mark away | the superblock is the one that failed: the next `fsync` returns 0 |
+| `failure_unrecorded` | xfs: the database refuses the mark, and nothing remembers it | the same |
+| `evicted_size` | xfs: a point does not look at the size of a file it opens | the inode, read back from the disk, has the old size and no error |
+| `moved_in_point` | generic: a directory `fsync`ed in a point covers a name that came into it later | F moves into E after E's `fsync` |
 | `crash_forgets_failed` | xfs: a start after a crash of the daemon trusts written rows | the daemon dies between the error and the mark |
 | `syncfs_clears_written` | xfs: a program's `syncfs` clears written files' rows | F's data was not written, and the `syncfs` does not say so |
 | `syncfs_failure_unmarked` | xfs: a program's `syncfs` that fails leaves written files' rows to their own `fsync`s | the `syncfs` has used up the file's error |

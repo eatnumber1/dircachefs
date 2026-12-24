@@ -262,18 +262,22 @@ unmapped: writeback_clock_sum
 unmapped: writeback_clock_young
 unmapped: writeback_commit_before_size
 unmapped: writeback_commit_before_size_ext4
-writeback_crash_forgets_failed | //dcfs:dir_cache_fs_test SyncPointTest.AStartAfterADeathDoubtsAWrittenFile
+writeback_crash_forgets_failed | //dcfs:dir_cache_fs_test SyncPointTest.AStartAfterADeathDoubtsEveryWrittenFile
 writeback_dir_covers_file | //dcfs:dir_cache_fs_test SyncPointTest.OneFsyncAnObjectTheDirectoriesFirst
 writeback_dir_covers_unsyncable | //dcfs:dir_cache_fs_test SyncPointTest.AChangedSymlinkWaitsForAProgramsSync
+writeback_evicted_size | //dcfs:dir_cache_fs_test SyncPointTest.APointSeesTheSizeOfAFileReadBackFromTheDisk
 writeback_failed_forgotten | //dcfs:dir_cache_fs_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
 writeback_failed_in_memory | //dcfs:dir_cache_fs_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
+writeback_failure_unrecorded | //dcfs:dir_cache_fs_test SyncPointTest.AFailureTheCacheCannotRecordIsNotForgotten
 writeback_holder_unknown | //dcfs:dir_cache_fs_test SyncPointTest.ANewObjectOfAnUnknownDirectoryIsSyncedItself
 unmapped: writeback_lazytime_no_fsync
+writeback_moved_in_point | //dcfs:dir_cache_fs_test SyncPointTest.ABusyDirectoryKeepsNoOtherObjectWaiting
 writeback_name_not_durable | //dcfs:dir_cache_fs_test SyncPointTest.AFileWaitsForTheDirectoryThatHoldsIt
 unmapped: writeback_name_without_object
 unmapped: writeback_old_proof
 unmapped: writeback_one_start_sync
 unmapped: writeback_range_error_dropped
+writeback_remount_trusted | //dcfs:dir_cache_fs_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
 writeback_rename_leaves_created | //dcfs:dir_cache_fs_test DirtyNeedsTest.AChangeRightAfterTheCreateNeedsTheObjectToo
 unmapped: writeback_signal_before
 unmapped: writeback_signal_before_ext4

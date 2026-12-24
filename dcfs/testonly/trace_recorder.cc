@@ -12,6 +12,7 @@
 #include <ctime>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1646,13 +1647,9 @@ void TraceRecorder::SyncSnapshotTaken(Context &ctx) {
 void TraceRecorder::ObjectSyncing(Context &ctx, Ino id) {
   Enter("ObjectSyncing");
   CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kSync);
-  // The object itself, and each new directory it holds, whose row its fsync
-  // clears too: to that one's trace an fsync of its own, since nothing of it
-  // has changed since its create.
-  for (auto &[dir, state] : dirs_) {
-    if (state.dead || (dir != id && !CreatedIn(ctx, dir, id))) continue;
-    Req &req = Open(frames_.back(), dir, "sync");
-    Emit(ctx, dir, &req, "sync_begin", R"(,"object":true)");
+  if (auto it = dirs_.find(id); it != dirs_.end() && !it->second.dead) {
+    Req &req = Open(frames_.back(), id, "sync");
+    Emit(ctx, id, &req, "sync_begin", R"(,"object":true)");
   }
   After(ctx);
 }
@@ -1666,18 +1663,21 @@ void TraceRecorder::ObjectSynced(Context &ctx, Ino /*id*/) {
   After(ctx);
 }
 
-bool TraceRecorder::CreatedIn(Context &ctx, Ino dir, Ino parent) {
-  absl::StatusOr<sqlite3::Statement *absl_nonnull> stmt = ctx.db.Prepared(
-      "SELECT 1 FROM dirty AS d JOIN dentries AS n ON n.inode = d.inode "
-      "WHERE d.inode = ? AND d.needs = 0 AND n.parent = ? "
-      "AND n.state = 'present'");
-  CHECK_OK(stmt);
-  CHECK_OK((*stmt)->Bind(1, static_cast<int64_t>(dir)));
-  CHECK_OK((*stmt)->Bind(2, static_cast<int64_t>(parent)));
-  absl::StatusOr<bool> found = (*stmt)->Step();
-  CHECK_OK(found);
-  CHECK_OK((*stmt)->Reset());
-  return *found;
+// To a new directory's trace an fsync of its own: nothing of it has changed
+// since the create that its directory's fsync made durable.
+void TraceRecorder::NewObjectsCovered(Context &ctx,
+                                      std::span<const int64_t> ids) {
+  Enter("NewObjectsCovered");
+  CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kSync);
+  for (int64_t covered : ids) {
+    Ino id = static_cast<Ino>(covered);
+    auto it = dirs_.find(id);
+    if (it == dirs_.end() || it->second.dead) continue;
+    Req &req = Open(frames_.back(), id, "sync");
+    Emit(ctx, id, &req, "sync_begin", R"(,"object":true)");
+    Emit(ctx, id, &req, "fsync");
+  }
+  After(ctx);
 }
 
 void TraceRecorder::SyncfsStarting(Context &ctx) {

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/random/bit_gen_ref.h"
@@ -88,6 +89,10 @@ struct DirtyState {
   // says how a running daemon may clear it, and a power loss, which alone
   // could take that write back, leaves nothing for a sync point to do).
   absl::flat_hash_map<int64_t, DirtyNeeds> durable;
+  // The files whose fsync has failed and whose row could not be marked, and
+  // whether a syncfs has with the same end (RecordFailures).
+  absl::btree_set<int64_t> unrecorded_failures;
+  bool unrecorded_failed_syncfs = false;
 };
 
 // The kernel's writeback settings, which dcfs's sync points follow
