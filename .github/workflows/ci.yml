@@ -2484,14 +2484,17 @@ jobs:
     # The manual guest tests that run nowhere else (//test/qemu:
     # daily_manual_tests, which holds the postsubmit ones too), every night and
     # on demand (workflow_dispatch with `manual`), in the plain build and under
-    # ASan and UBSan. Until 2026-12-24 only a script of a developer's session
-    # ran them, and nothing would have said so when it ended (row F2015).
+    # ASan, UBSan and MSan. Until 2026-12-24 only a script of a developer's
+    # session ran them, and nothing would have said so when it ended (row
+    # F2015).
     # Time: 223 tests took 45,900 s of guest time in plain, 62,200 under ASan
     # and 38,700 under UBSan on the executors, which emulate the CPU
     # (2026-12-23). A runner has KVM, and the kernel variants took 0.3 of the
     # executors' time here: about 13,800, 18,700 and 11,600 s, four guests at a
-    # time: 60 to 80 minutes, plus a cold start of up to 45. The limit only
-    # ends a hung job.
+    # time: 60 to 80 minutes, plus a cold start of up to 45. MSan took twice
+    # ASan's time on the executors (114,139 s against 59,596 for the same 204
+    # tests, 2026-12-24), where two xfstests passed their hour; with KVM ASan
+    # needs 70 and 87 s for those two. The limit only ends a hung job.
     if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.manual) }}
     runs-on: ubuntu-24.04
     strategy:
@@ -2500,7 +2503,7 @@ jobs:
         # The exact rows (guest/*.expected, the spin-up table) are judged in
         # plain alone, and unrun_exact_pins_test takes this job for their
         # runner without seeing the build (F4057): plain stays.
-        build: [plain, asan, ubsan]
+        build: [plain, asan, ubsan, msan]
     timeout-minutes: 300
     env:
       BUILD_CONFIG: ${{ matrix.build != 'plain' && format('--config={0}', matrix.build) || '' }}

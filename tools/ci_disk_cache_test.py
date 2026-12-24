@@ -2670,13 +2670,13 @@ class KernelsPushTest(unittest.TestCase):
 
 def manual_nightly_problems(text):
     """The manual guest tests that run nowhere else run every night, in the
-    plain build and under both sanitizers (row F2015)."""
+    plain build and under each sanitizer (row F2015)."""
     block = job_block(text, "manual-nightly")
     if block is None:
         return ["no job manual-nightly"]
     out = []
-    if "\n        build: [plain, asan, ubsan]\n" not in block:
-        out.append("the job's matrix is not plain, asan and ubsan")
+    if "\n        build: [plain, asan, ubsan, msan]\n" not in block:
+        out.append("the job's matrix is not plain, asan, ubsan and msan")
     if "matrix.build != 'plain' && format('--config={0}', matrix.build)" not in (
             block):
         out.append("BUILD_CONFIG does not name the build's config")
@@ -2702,7 +2702,8 @@ class ManualNightlyTest(unittest.TestCase):
         at = text.index("\n  manual-nightly:\n")
         for old, new in (
             ("\n  manual-nightly:\n", "\n  manual-other:\n"),
-            ("build: [plain, asan, ubsan]", "build: [plain]"),
+            ("build: [plain, asan, ubsan, msan]",
+             "build: [plain, asan, ubsan]"),
             ("format('--config={0}', matrix.build)", "''"),
             ("//test/qemu:daily_manual_tests", "//test/qemu:postsubmit_tests"),
             ('exit "$status"', "true"),
