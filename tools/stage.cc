@@ -45,6 +45,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
@@ -227,6 +228,54 @@ absl::Time StageOperations::Now() const {
   // printed is the epoch if it did.
   return absl::TimeFromTimespec(
       syscalls::clock_gettime(CLOCK_MONOTONIC).value_or(timespec{}));
+}
+
+namespace {
+
+// The `total=` of the line of /proc/pressure/io that starts with `kind`.
+std::optional<int64_t> PressureTotal(std::string_view text,
+                                     std::string_view kind) {
+  for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    if (!line.starts_with(absl::StrCat(kind, " "))) continue;
+    for (std::string_view word : absl::StrSplit(line, ' ', absl::SkipEmpty())) {
+      int64_t total = 0;
+      if (word.starts_with("total=") &&
+          absl::SimpleAtoi(word.substr(std::string_view("total=").size()),
+                           &total)) {
+        return total;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+std::optional<IoPressure> ParsePressure(std::string_view text) {
+  std::optional<int64_t> some = PressureTotal(text, "some");
+  std::optional<int64_t> full = PressureTotal(text, "full");
+  if (!some.has_value() || !full.has_value()) return std::nullopt;
+  return IoPressure{.some_us = *some, .full_us = *full};
+}
+
+namespace {
+
+// The first line of the file at `path`, or "?" if it cannot be read.
+std::string FirstLineOf(std::string_view path) {
+  std::string text = ReadFileToString(path).value_or("?");
+  return text.substr(0, text.find('\n'));
+}
+
+}  // namespace
+
+std::string StageOperations::Host() const {
+  return absl::StrCat("host ", FirstLineOf("/proc/sys/kernel/hostname"),
+                      ", boot ",
+                      FirstLineOf("/proc/sys/kernel/random/boot_id"));
+}
+
+std::optional<IoPressure> StageOperations::Pressure() const {
+  return ParsePressure(ReadFileToString("/proc/pressure/io").value_or(""));
 }
 
 void StageOperations::Say(std::string_view line) const {
@@ -846,25 +895,37 @@ std::string Moved(std::string_view path, std::string_view from,
 class Narrator {
  public:
   explicit Narrator(const StageOperations &operations)
-      : operations_(operations), began_(operations.Now()) {}
+      : operations_(operations),
+        began_(operations.Now()),
+        pressure_(operations.Pressure()) {}
 
-  void Say(std::string_view what) const {
+  // Each line also says, where /proc/pressure/io can be read, how long the
+  // container's processes stalled on I/O since the line before.
+  void Say(std::string_view what) {
+    std::optional<IoPressure> now = operations_.Pressure();
+    std::string stall;
+    if (now.has_value() && pressure_.has_value()) {
+      stall =
+          absl::StrCat(" [io stall: some ", now->some_us - pressure_->some_us,
+                       " us, full ", now->full_us - pressure_->full_us, " us]");
+    }
+    pressure_ = now;
     operations_.Say(absl::StrCat(
         "stage: +", absl::ToInt64Milliseconds(operations_.Now() - began_),
-        " ms: ", what));
+        " ms: ", what, stall));
   }
 
  private:
   const StageOperations &operations_;
   absl::Time began_;
+  std::optional<IoPressure> pressure_;
 };
 
 // The test, run in the tree `staged` of the runfiles `real`, as `request` says.
 absl::StatusOr<int> RunStaged(const StageOperations &operations,
                               const LaunchRequest &request,
                               const Staged &staged, std::string_view real,
-                              std::string_view workspace,
-                              const Narrator &narrator) {
+                              std::string_view workspace, Narrator &narrator) {
   std::vector<std::pair<std::string, std::string>> environment = {
       {std::string(kStagedVariable), "1"}};
   for (std::string_view name :
@@ -972,7 +1033,7 @@ absl::StatusOr<Launched> Launch(const LaunchRequest &request,
   }
   // Said before any step, so that a launch that stops in one has a last line.
   Narrator narrator(operations);
-  narrator.Say(absl::StrCat("staging ", *srcdir));
+  narrator.Say(absl::StrCat("staging ", *srcdir, " on ", operations.Host()));
   ASSIGN_OR_RETURN(std::string real, operations.RealPath(*srcdir));
   if (request.credentials.has_value()) {
     RETURN_IF_ERROR(MakeWritableForTest(operations, request.environment,

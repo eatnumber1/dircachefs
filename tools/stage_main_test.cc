@@ -170,8 +170,9 @@ TEST_F(StageMainTest, ATestRunsStagedAsCisUserAndItsExitCodeIsTheLaunchers) {
   // What the launcher says on its way: that it stages, and what it staged as
   // it starts the test (the probe, a link; no dangling symlink).
   EXPECT_THAT(run.output, StartsWith("stage: +"));
-  EXPECT_THAT(run.output, HasSubstr(absl::StrCat(" ms: staging ", runfiles_,
-                                                 "\nstage: +")));
+  EXPECT_THAT(run.output,
+              HasSubstr(absl::StrCat(" ms: staging ", runfiles_, " on host ")));
+  EXPECT_THAT(run.output, HasSubstr(", boot "));
   EXPECT_THAT(run.output, HasSubstr(" ms: staged 1 files (0 linked, 0 copied, "
                                     "1 bound), "));
   // As root in a guest the launcher has a namespace of its own, so nothing

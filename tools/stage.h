@@ -9,6 +9,7 @@
 #include <sys/types.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -56,6 +57,16 @@ struct NamespaceRoot {
   std::string root;
   std::string store;
 };
+
+// The microseconds that processes stalled on I/O, as the totals of the "some"
+// and "full" lines of /proc/pressure/io say.
+struct IoPressure {
+  int64_t some_us;
+  int64_t full_us;
+};
+
+// The totals in the text of /proc/pressure/io; none if it is not that text.
+std::optional<IoPressure> ParsePressure(std::string_view text);
 
 // What Stage and Launch do to the file system and to processes, one thin step
 // each, replaceable by a test's fake (a subclass that delegates to this one
@@ -137,6 +148,12 @@ class StageOperations {
   virtual absl::Status LeaveNamespace(const NamespaceRoot &root) const;
   // The time now, for the milliseconds a line says: it is only ever printed.
   virtual absl::Time Now() const;
+  // Which machine this is, as "host NAME, boot ID": the node name and the
+  // boot id of the kernel, which every container of one machine shares, so
+  // that a stall can be put down to a machine. "?" for what cannot be read.
+  virtual std::string Host() const;
+  // /proc/pressure/io, as far as the kernel and the container let it be read.
+  virtual std::optional<IoPressure> Pressure() const;
   // One line on standard error, flushed, ending in a newline: what the
   // launcher says it is doing, so that a run that stops has a last line.
   virtual void Say(std::string_view line) const;

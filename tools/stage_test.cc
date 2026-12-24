@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -55,6 +56,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::AllOf;
 using ::testing::ContainsRegex;
 using ::testing::ElementsAre;
 using ::testing::EndsWith;
@@ -82,6 +84,9 @@ constexpr int kFiles = 4;
 // throughfile.
 constexpr int kUnreachableLinks = 3;
 constexpr int kProbeExit = 5;
+// chosen: how much more "some" and "full" the fake pressure shows at each look.
+constexpr int64_t kSomeStepUs = 100;
+constexpr int64_t kFullStepUs = 40;
 // chosen: rwxr-xr-x, the mode of the fake namespace's directories.
 constexpr mode_t kStoreDirectoryMode = 0755;
 // chosen: any step that shows in the milliseconds a line says.
@@ -205,6 +210,16 @@ class FakeOperations : public StageOperations {
   bool fail_leave = false;  // LeaveNamespace fails with EBUSY
   const std::vector<std::string> &entered() const { return entered_; }
   const std::vector<std::string> &left() const { return left_; }
+  std::string Host() const override { return "host fake, boot 1234"; }
+  // Whether /proc/pressure/io can be read, and what it says: each reading is
+  // 100 us of "some" and 40 us of "full" more than the last.
+  bool pressure_readable = false;
+  std::optional<IoPressure> Pressure() const override {
+    if (!pressure_readable) return std::nullopt;
+    pressure_.some_us += kSomeStepUs;
+    pressure_.full_us += kFullStepUs;
+    return pressure_;
+  }
   // The lines the launcher said, in order.
   const std::vector<std::string> &said() const { return said_; }
 
@@ -401,6 +416,7 @@ class FakeOperations : public StageOperations {
   mutable std::vector<std::string> chowned_;
   mutable std::vector<std::string> run_;
   mutable std::vector<std::string> said_;
+  mutable IoPressure pressure_ = {.some_us = 0, .full_us = 0};
   mutable std::vector<std::string> entered_;
   mutable std::vector<std::string> left_;
   mutable absl::Time clock_ = absl::UnixEpoch();
@@ -868,7 +884,7 @@ TEST_F(LaunchTest, AStagedTestSaysWhereItIsWithTheTimeSinceItBegan) {
   ASSERT_THAT(operations.said(), SizeIs(4));
   EXPECT_EQ(operations.said()[0],
             absl::StrCat("stage: +", kClockStepMilliseconds, " ms: staging ",
-                         runfiles_));
+                         runfiles_, " on host fake, boot 1234"));
   EXPECT_THAT(operations.said()[1],
               StartsWith(absl::StrCat(
                   "stage: +", 2 * kClockStepMilliseconds, " ms: staged ",
@@ -920,6 +936,69 @@ TEST_F(LaunchTest, ATestThatCannotBeStartedSaysSoAndTheTreeIsRemoved) {
   ASSERT_THAT(operations.said(), SizeIs(4));
   EXPECT_THAT(operations.said()[2], EndsWith(" ms: the test did not run"));
   EXPECT_THAT(operations.said()[3], EndsWith(" ms: removed the staged tree"));
+}
+
+// Where the executor's disk is the matter, each line says how long the
+// processes of the container stalled on I/O since the line before (the
+// pressure stall information of /proc/pressure/io, where it can be read).
+TEST_F(LaunchTest, EachLineSaysTheIoPressureSinceTheLineBeforeWhereItIsRead) {
+  FakeOperations operations;
+  operations.run_for_real = false;
+  operations.pressure_readable = true;
+  LaunchRequest request = {.argv = {workspace_ + "/probe"},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true};
+  ASSERT_THAT(Launch(request, operations), IsOk());
+  ASSERT_THAT(operations.said(), SizeIs(4));
+  for (const std::string &line : operations.said()) {
+    EXPECT_THAT(line,
+                EndsWith(absl::StrCat(" [io stall: some ", kSomeStepUs,
+                                      " us, full ", kFullStepUs, " us]")));
+  }
+}
+
+TEST_F(LaunchTest, WithNoPressureToReadTheLinesSayNothingOfIt) {
+  FakeOperations operations;
+  operations.run_for_real = false;
+  LaunchRequest request = {.argv = {workspace_ + "/probe"},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true};
+  ASSERT_THAT(Launch(request, operations), IsOk());
+  for (const std::string &line : operations.said()) {
+    EXPECT_THAT(line, Not(HasSubstr("[io")));
+  }
+}
+
+// The machine is named by the node name and the boot id, or by "?" for what
+// cannot be read.
+TEST(HostTest, TheRealHostNamesTheNodeAndTheBoot) {
+  std::string host = StageOperations().Host();
+  EXPECT_THAT(host, StartsWith("host "));
+  EXPECT_THAT(host, HasSubstr(", boot "));
+  EXPECT_THAT(host, Not(HasSubstr("\n")));
+}
+
+TEST(PressureTest, TheTotalsOfSomeAndFullAreRead) {
+  EXPECT_THAT(ParsePressure(
+                  "some avg10=0.44 avg60=0.45 avg300=0.25 total=2365919420\n"
+                  "full avg10=0.35 avg60=0.39 avg300=0.21 total=2118010788\n"),
+              ::testing::Optional(
+                  AllOf(::testing::Field(&IoPressure::some_us, 2365919420),
+                        ::testing::Field(&IoPressure::full_us, 2118010788))));
+}
+
+TEST(PressureTest, WhatIsNotThePressureFileIsNotRead) {
+  EXPECT_FALSE(ParsePressure("").has_value());
+  EXPECT_FALSE(
+      ParsePressure("some avg10=0.0 total=x\nfull total=1\n").has_value());
+  EXPECT_FALSE(ParsePressure("some avg10=0.0 total=1\n").has_value());
+}
+
+// The real file is there or it is not, and a launcher that cannot read it
+// says nothing of it.
+TEST(PressureTest, TheRealFileIsReadOrAbsent) {
+  std::optional<IoPressure> read = StageOperations().Pressure();
+  EXPECT_TRUE(!read.has_value() || (read->some_us >= 0 && read->full_us >= 0));
 }
 
 TEST_F(LaunchTest, ATestThatIsNotStagedIsRunInSilence) {
