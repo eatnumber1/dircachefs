@@ -13,3 +13,17 @@ struct Holder {
 
 int *absl_nullable Returned();
 void Parameter(const char *absl_nonnull name, const int &reference);
+
+// A lambda that captures `this` (by name or by [&]) has a pointer field of its
+// closure that nobody writes and nobody can annotate.
+class Counter {
+ public:
+  int Run() {
+    auto by_this = [this] { return count_; };
+    auto by_reference = [&] { return count_ + 1; };
+    return by_this() + by_reference();
+  }
+
+ private:
+  int count_ = 0;
+};

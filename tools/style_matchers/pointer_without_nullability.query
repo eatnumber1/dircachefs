@@ -6,9 +6,11 @@
 # pointer's TypeLoc in an attributed one, so the pointer is unannotated when
 # its outermost TypeLoc (under cv-qualifiers) is the pointer or the template
 # specialization itself, or the alias that stands for one. A raw pointer
-# hidden behind a typedef is not seen; a smart pointer behind one is.
+# hidden behind a typedef is not seen; a smart pointer behind one is. The
+# closure of a lambda that captures `this` (by name or by [&]) has a pointer
+# field that nobody writes and nobody can annotate: it is not a finding.
 let unannotatedLoc typeLoc(anyOf(pointerTypeLoc(), qualifiedTypeLoc(hasUnqualifiedLoc(pointerTypeLoc())), templateSpecializationTypeLoc(), loc(typedefType())))
 let smartPointer namedDecl(hasAnyName("::std::unique_ptr", "::std::shared_ptr"))
 match parmVarDecl(anyOf(hasType(pointerType()), hasType(hasCanonicalType(hasDeclaration(smartPointer)))), hasTypeLoc(unannotatedLoc), ours).bind("pointer_without_nullability")
-match fieldDecl(anyOf(hasType(pointerType()), hasType(hasCanonicalType(hasDeclaration(smartPointer)))), hasTypeLoc(unannotatedLoc), ours).bind("pointer_without_nullability")
+match fieldDecl(anyOf(hasType(pointerType()), hasType(hasCanonicalType(hasDeclaration(smartPointer)))), hasTypeLoc(unannotatedLoc), unless(isImplicit()), unless(hasParent(cxxRecordDecl(isLambda()))), ours).bind("pointer_without_nullability")
 match functionDecl(anyOf(returns(pointerType()), returns(hasCanonicalType(hasDeclaration(smartPointer)))), hasReturnTypeLoc(unannotatedLoc), unless(isImplicit()), ours).bind("pointer_without_nullability")
