@@ -4165,6 +4165,40 @@ TEST_F(DirCacheFSTest, ALookupReportsWhatItsProbeFound) {
                           ::testing::Pair("mp", NameProbe::Kind::kRefused)));
 }
 
+// A mutation of `dir` that begins and ends once its population has taken
+// its snapshot, so that the listing cannot be recorded (the guard moved).
+class MutateWhilePopulating : public ProtocolEvents {
+ public:
+  explicit MutateWhilePopulating(bool every_time = false)
+      : every_time_(every_time) {}
+  void PopulateStarted(Context &ctx, Ino dir) override {
+    if (!every_time_ && std::exchange(done_, true)) return;
+    absl::StatusOr<Mutation> mutation = BeginAttrChange(ctx, dir);
+    ASSERT_THAT(mutation, IsOk());
+    mutation->End();
+  }
+
+ private:
+  bool every_time_;
+  bool done_ = false;
+};
+
+// A lookup whose directory's listing cannot be recorded is answered from the
+// listing itself, caching nothing: the name is found.
+TEST_F(DirCacheFSTest, ALookupWhoseListingCannotBeRecordedIsAnsweredFromIt) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  MutateWhilePopulating mutate;
+  observers_->Add(&mutate);
+  auto [reply, entry] = Lookup(d, "f");
+  observers_->Remove(&mutate);
+  ASSERT_EQ(reply.error, 0);
+  EXPECT_NE(entry.nodeid, 0u) << "a negative entry";
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+}
+
 // Takes away the row of the object at `path` once a create's phase 3 has
 // recorded it, so that the reply's read of the row (EntryAfterPhase2)
 // fails: ESTALE, as a row that is gone reads (RequireAttr).
@@ -7570,6 +7604,26 @@ class AllLogCapture : public absl::LogSink {
   std::vector<std::pair<absl::LogSeverity, std::string>> lines;
 };
 
+// A listing that is never recorded for the mutations that overlap it fails
+// as a listing that keeps being invalidated does, naming the directory.
+TEST_F(DirCacheFSTest, AListingThatIsNeverRecordedNamesItsDirectory) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  MutateWhilePopulating mutate(/*every_time=*/true);
+  observers_->Add(&mutate);
+  AllLogCapture log;
+  absl::StatusOr<std::vector<std::string>> listed = List(d, false);
+  observers_->Remove(&mutate);
+  EXPECT_EQ(ErrnoOf(listed.status()), EAGAIN);
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kError,
+                absl::StrCat("Directory ", d, " changed while being listed")),
+      1)
+      << log.Dump();
+}
+
 // An unlinked file held for reading at a crash: its row is swept at the
 // start (ForgetUnnamedRows), so the re-read has nothing of it to read, and
 // that is no failure.
@@ -10603,6 +10657,11 @@ TEST_F(DirCacheFSTest, ACreateWhoseRefreshFailsRepliesTheProbedNotATime) {
       log.Count(absl::LogSeverity::kWarning,
                 absl::StrCat("inode ", entry.nodeid, ": the backing reports")),
       0)
+      << log.Dump();
+  // The parent's statx failed too: logged, the reply not failed.
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError,
+                      "create: the backing change happened, but recording it"),
+            1)
       << log.Dump();
   ASSERT_OK_AND_ASSIGN(CachedAttr attr,
                        GetAttr(ctx_, static_cast<InodeId>(entry.nodeid)));
@@ -19552,12 +19611,14 @@ TEST_F(DirCacheFSTest, OpenRepliesWithTheGrantedBackingIdAndReleaseClosesIt) {
   ASSERT_EQ(Release(f, refused_fh).error, 0);
 
   Passthrough().enabled = true;
+  // The lowest id there is: 0 means none, and every id above it is closed.
+  Passthrough().next_id = 1;
   auto [first, first_fh] = Open(f, O_RDONLY);
   auto [second, second_fh] = Open(f, O_RDWR);
   ASSERT_EQ(first.error, 0);
   ASSERT_EQ(second.error, 0);
   const int id = backing_id_of(first);
-  EXPECT_GT(id, 0);
+  EXPECT_EQ(id, 1);
   EXPECT_EQ(backing_id_of(second), id);  // The shared one.
   ASSERT_EQ(Release(f, first_fh).error, 0);
   EXPECT_THAT(Passthrough().closed, testing::IsEmpty());
@@ -25851,6 +25912,31 @@ TEST_F(DeadConnectionTest, ACleanStopsRecoveredRowsAreWarnedOf) {
     EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "stopped cleanly, but"), 1)
         << log.Dump();
     EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "recovered 1 dirty"), 1)
+        << log.Dump();
+    EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                        "the machine rebooted meanwhile; recovered"),
+              1)
+        << log.Dump();
+  }
+  {
+    // The same boot over another mount of the backing filesystem.
+    ASSERT_THAT(SetMountId(db_, kMountId + 1), IsOk());
+    AllLogCapture log;
+    StopAndStart("a third boot", {});
+    EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                        "the backing filesystem was mounted again meanwhile"),
+              1)
+        << log.Dump();
+  }
+  {
+    // The same boot and instance, with a connection of the run before alive.
+    ASSERT_OK_AND_ASSIGN(DeadConnection connection,
+                         MakeConnection(kConnection));
+    AllLogCapture log;
+    StopAndStart("a third boot", {connection});
+    EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                        "a FUSE connection of an earlier run lives"),
+              1)
         << log.Dump();
   }
 }

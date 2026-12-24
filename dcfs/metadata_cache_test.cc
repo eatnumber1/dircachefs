@@ -2217,6 +2217,109 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
+// A time as seconds and nanoseconds.
+struct SecondsAndNanoseconds {
+  int64_t seconds;
+  uint32_t nanoseconds;
+};
+
+struct RowTimes {
+  SecondsAndNanoseconds atime;
+  SecondsAndNanoseconds mtime;
+  SecondsAndNanoseconds ctime;
+};
+
+// The result of a TouchAtime at `now` of a new row, numbered `ino`, with
+// these times.
+absl::StatusOr<bool> Touched(Context &ctx, uint64_t ino, const RowTimes &times,
+                             int64_t now) {
+  constexpr mode_t kMode = S_IFREG | 0644;
+  struct statx stx = Stx(ino, kMode);
+  stx.stx_atime = {.tv_sec = times.atime.seconds,
+                   .tv_nsec = times.atime.nanoseconds,
+                   .__reserved = 0};
+  stx.stx_mtime = {.tv_sec = times.mtime.seconds,
+                   .tv_nsec = times.mtime.nanoseconds,
+                   .__reserved = 0};
+  stx.stx_ctime = {.tv_sec = times.ctime.seconds,
+                   .tv_nsec = times.ctime.nanoseconds,
+                   .__reserved = 0};
+  ASSIGN_OR_RETURN(UpsertResult row,
+                   UpsertInode(ctx, Handle(absl::StrCat("t", ino)), stx, 0));
+  return TouchAtime(ctx, row.id, {.tv_sec = now, .tv_nsec = 0});
+}
+
+// The relatime rule's edges (fs/inode.c relatime_need_update): an access
+// time not after the modify time or the change time, to the nanosecond, or
+// a day old to the second, is updated; one a nanosecond after both, or a
+// second short of a day, is kept.
+TEST_F(MetadataCacheTest, TouchAtimeUpdatesAtTheRelatimeEdges) {
+  constexpr int64_t kBase = 1'700'000'000;
+  constexpr int64_t kSecondsInADay = int64_t{24} * 60 * 60;
+  constexpr uint32_t kNanos = 500;
+  constexpr int64_t kSoon = kBase + 10;
+  constexpr SecondsAndNanoseconds kLongAgo = {.seconds = kBase - 1000,
+                                              .nanoseconds = 0};
+  constexpr SecondsAndNanoseconds kAtime = {.seconds = kBase,
+                                            .nanoseconds = kNanos};
+  constexpr SecondsAndNanoseconds kSecondLater = {.seconds = kBase + 1,
+                                                  .nanoseconds = 0};
+  constexpr SecondsAndNanoseconds kNanosecondLater = {
+      .seconds = kBase, .nanoseconds = kNanos + 1};
+  // Equal to the modify time, to the nanosecond: not after it, updated; and
+  // the same against the change time.
+  EXPECT_THAT(
+      Touched(ctx_, 100, {.atime = kAtime, .mtime = kAtime, .ctime = kLongAgo},
+              kSoon),
+      IsOkAndHolds(true));
+  EXPECT_THAT(
+      Touched(ctx_, 101, {.atime = kAtime, .mtime = kLongAgo, .ctime = kAtime},
+              kSoon),
+      IsOkAndHolds(true));
+  // Before it: updated, by either.
+  EXPECT_THAT(
+      Touched(ctx_, 102,
+              {.atime = kAtime, .mtime = kSecondLater, .ctime = kLongAgo},
+              kSoon),
+      IsOkAndHolds(true));
+  EXPECT_THAT(
+      Touched(ctx_, 103,
+              {.atime = kAtime, .mtime = kLongAgo, .ctime = kSecondLater},
+              kSoon),
+      IsOkAndHolds(true));
+  // The same second, a nanosecond after both: kept.
+  EXPECT_THAT(
+      Touched(ctx_, 104,
+              {.atime = kNanosecondLater, .mtime = kAtime, .ctime = kAtime},
+              kSoon),
+      IsOkAndHolds(false));
+  // A second short of a day: kept; a day: updated.
+  constexpr RowTimes kOld = {
+      .atime = kAtime, .mtime = kLongAgo, .ctime = kLongAgo};
+  EXPECT_THAT(Touched(ctx_, 105, kOld, kBase + kSecondsInADay - 1),
+              IsOkAndHolds(false));
+  EXPECT_THAT(Touched(ctx_, 106, kOld, kBase + kSecondsInADay),
+              IsOkAndHolds(true));
+}
+
+// A boundary stub's row holds its root's device number, size and block
+// count as the statx gave them (ReadSubvolumeRow), as an inode row does.
+TEST_F(MetadataCacheTest, ASubvolumeRowKeepsItsRootsDeviceSizeAndBlocks) {
+  constexpr uint64_t kDirIno = 40;
+  constexpr uint64_t kRootIno = 2;
+  constexpr int64_t kSeed = 5;
+  constexpr mode_t kMode = S_IFDIR | 0751;
+  constexpr uint64_t kTreeId = 300;
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kDirIno));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId mp,
+      SetRefused(ctx_, dir, "mp", Stx(kRootIno, kMode, kSeed), Sub(kTreeId)));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow row, GetSubvolume(ctx_, mp));
+  EXPECT_EQ(row.attr.st.st_rdev, makedev(8, 17 + kSeed));
+  EXPECT_EQ(row.attr.st.st_size, (int64_t{1} << 40) + kSeed);
+  EXPECT_EQ(row.attr.st.st_blocks, 4096 + kSeed);
+}
+
 // Review L5: the startup sweep after a crash deletes non-directory rows
 // with no link and no name, and nothing else.
 TEST_F(MetadataCacheTest, ForgetUnnamedRowsKeepsNamedLinkedAndDirectories) {
