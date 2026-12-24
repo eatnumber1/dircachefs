@@ -10,6 +10,7 @@ generic/650, see cpus); the sanitizer configurations run them too
 script any other way.
 """
 
+load(":filesystems.bzl", "NO_JOURNAL_MKFS", "fs_disk")
 load(":qemu_test.bzl", "qemu_test")
 
 # The printable ASCII characters from 32: the position of one in this string
@@ -60,6 +61,7 @@ def xfstests_test(
         asan_mem = 1984,
         cpus = 1,
         sanitized = False,
+        journal = True,
         **kwargs):
     """A qemu_test of an xfstests guest script on a backing file system.
 
@@ -76,13 +78,24 @@ def xfstests_test(
             generic/650, which hot-plugs CPU 1 (BUILD.bazel).
         sanitized: the guest's dcfs is built under ASan and UBSan whatever
             --config the run has (qemu_test's `sanitized`).
+        journal: False makes both disks of an ext4 without a journal and
+            tells the guest, for the file systems it makes itself
+            (dcfs_ext4_mkfs=, guest/xfstests.sh).
         **kwargs: for qemu_test (cmdline, `uml`, ...).
     """
+    cmdline = kwargs.pop("cmdline", "")
+    if fstype == "ext4" and not journal:
+        cmdline = (cmdline + " dcfs_ext4_mkfs=" +
+                   NO_JOURNAL_MKFS.replace(" ", ",")).strip()
     qemu_test(
         name = name,
+        cmdline = cmdline,
         kernel_series = kwargs.pop("kernel_series", XFSTESTS_KERNEL_SERIES),
         sanitized = sanitized,
-        disks = [("vda", fstype, "1G"), ("vdb", fstype, "1G")],
+        disks = [
+            fs_disk(("vda", fstype, "1G"), journal),
+            fs_disk(("vdb", fstype, "1G"), journal),
+        ],
         cpus = cpus,
         guest_script = guest_script,
         mem = mem,

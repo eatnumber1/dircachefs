@@ -122,11 +122,12 @@ ext4 | xfs | btrfs) ;;
 	exit "$FAILED"
 	;;
 esac
-# The options run-qemu.sh formats an xfs disk with (exchange-range and parent
-# pointers, which xfsprogs 6.13 of trixie does not make by default), the
-# dcfs_xfs_mkfs= word of the command line; xfstests reads them from the
-# environment too, for the file systems it makes itself.
-[ "$FSTYPE" != xfs ] || MKFS_OPTIONS=$(cmdline_word dcfs_xfs_mkfs | tr , ' ')
+# The options run-qemu.sh formats a disk with (an xfs one: exchange-range and
+# parent pointers, which xfsprogs 6.13 of trixie does not make by default; an
+# ext4 one: no journal, for a landing's), the dcfs_<fs>_mkfs= word of the
+# command line; xfstests reads them from the environment too, for the file
+# systems it makes itself.
+MKFS_OPTIONS=$(cmdline_word "dcfs_${FSTYPE}_mkfs" | tr , ' ')
 [ "$FSTYPE" != xfs ] || : "${MKFS_OPTIONS:?no dcfs_xfs_mkfs= word}"
 export MKFS_OPTIONS
 [ "$(fstype_of "$RAW_SCRATCH")" = "$FSTYPE" ] ||
@@ -137,7 +138,7 @@ export MKFS_OPTIONS
 # keep the previous test's file system, with a new cache over it.
 mkfs_dev() {
 	case "$FSTYPE" in
-	ext4) mkfs.ext4 -F -q "$1" ;;
+	ext4) mkfs.ext4 -F -q $MKFS_OPTIONS "$1" ;;
 	xfs) mkfs.xfs -f -q $MKFS_OPTIONS "$1" ;;
 	btrfs) mkfs.btrfs -f -q "$1" ;;
 	esac >/tmp/mkfs.out 2>&1

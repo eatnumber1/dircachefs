@@ -530,14 +530,20 @@ TEST_F(XfstestsShardTest, TheShardsAreToldTheHeavyTestsOfTheBuild) {
                      absl::SkipEmpty());
   std::vector<std::string> absent = absl::StrSplit(
       TestEnvironmentValue("XFSTESTS_HEAVY_ABSENT"), ' ', absl::SkipEmpty());
+  // One that a landing runs on ext4 without a journal has a guest on ext4
+  // with one besides, at night; no other has.
+  std::vector<std::string> moved = absl::StrSplit(
+      TestEnvironmentValue("XFSTESTS_HEAVY_MOVED"), ' ', absl::SkipEmpty());
   size_t expected = 0;
   for (std::string_view id : absl::StrSplit(heavy, ',')) {
     ASSERT_TRUE(absl::StartsWith(id, "generic/")) << id;
-    for (std::string_view fstype : {"ext4", "xfs", "btrfs"}) {
+    for (std::string_view fstype : {"ext4", "ext4_journal", "xfs", "btrfs"}) {
       std::string target = absl::StrCat(
           "xfstests_", absl::StrReplaceAll(id, {{"/", "_"}}), "_test_", fstype);
       bool is_absent =
-          absl::c_linear_search(absent, absl::StrCat(id, ":", fstype));
+          fstype == "ext4_journal"
+              ? !absl::c_linear_search(moved, id)
+              : absl::c_linear_search(absent, absl::StrCat(id, ":", fstype));
       EXPECT_NE(absl::c_linear_search(targets, target), is_absent) << target;
       if (!is_absent) ++expected;
     }

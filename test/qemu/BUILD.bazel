@@ -31,6 +31,7 @@ load(
     "check_fs_families",
     "fs_disk",
     "fs_variants",
+    "is_moved",
 )
 load(":stripped.bzl", "stripped")
 load(
@@ -8503,7 +8504,6 @@ _XFSTESTS_UML_OWN_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_UML_OWN)
 _XFSTESTS_POSTSUBMIT = []
 _XFSTESTS_HEAVY_POSTSUBMIT = [
     ("generic/551", "btrfs"),
-    ("generic/585", "btrfs"),
     ("generic/585", "xfs"),
     ("generic/616", "btrfs"),
     ("generic/616", "ext4"),
@@ -8518,12 +8518,15 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
 # with the sanitizer configurations. The shard of generic/650 keeps two: it
 # hot-plugs CPU 1 and is notrun on one vCPU (test_needs.txt).
 [xfstests_test(
-    name = "xfstests_%d_test_%s" % (shard, fstype),
+    name = "xfstests_%d_test_%s" % (shard, suffix),
     cpus = 2 if shard == _XFSTESTS_HOT_PLUG_SHARD else 1,
     fstype = fstype,
+    journal = journal,
     cmdline = _XFSTESTS_SHARD_FLAGS % shard,
     guest_script = "guest/xfstests.sh",
-    tags = _POSTSUBMIT_TAGS if (shard, fstype) in _XFSTESTS_POSTSUBMIT else [],
+    tags = fs_tags + (
+        _POSTSUBMIT_TAGS if (shard, fstype) in _XFSTESTS_POSTSUBMIT else []
+    ),
     # Shard 5 on ext4 and btrfs ran 3542 s of the guest's 3540 under MSan (the
     # xfs one took 2664 s), busy and not hung: too slow for its class: F1490
     # (shard 5 over its class) lifts it.
@@ -8532,7 +8535,11 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
         "//conditions:default": [],
     }) if shard == 5 and fstype != "xfs" else [],
     uml = shard == 1 and fstype == "ext4",
-) for shard in XFSTESTS_SHARDS for fstype in SUPPORTED_FILESYSTEMS]
+) for shard in XFSTESTS_SHARDS
+  for suffix, fstype, journal, fs_tags in fs_variants(
+      "xfstests_%d_test" % shard,
+      SUPPORTED_FILESYSTEMS,
+  )]
 
 # A smoke test against obvious breakage of dcfs under the sanitizers (russ,
 # 2026-12-16): shard 1, the cheapest on ext4, with the guest's dcfs, libraries
@@ -8556,20 +8563,27 @@ xfstests_test(
 )
 
 [xfstests_test(
-    name = "xfstests_%s_test_%s" % (test_id.replace("/", "_"), fstype),
+    name = "xfstests_%s_test_%s" % (test_id.replace("/", "_"), suffix),
     cmdline = "xfstests_one=" + test_id + _XFSTESTS_HEAVY_FLAG + (
         " sysctl.fs.file-max=97705" if test_id in XFSTESTS_HEAVY_UML else ""
     ),
     fstype = fstype,
+    journal = journal,
     guest_script = "guest/xfstests.sh",
-    tags = _POSTSUBMIT_TAGS if (
+    tags = fs_tags + (_POSTSUBMIT_TAGS if (
         (test_id, fstype) in _XFSTESTS_HEAVY_POSTSUBMIT
-    ) else [],
+    ) else []),
     uml = test_id in XFSTESTS_HEAVY_UML,
     uml_only = test_id in XFSTESTS_HEAVY_UML,
 ) for test_id in XFSTESTS_HEAVY
-  for fstype in SUPPORTED_FILESYSTEMS
-  if (test_id, fstype) not in _XFSTESTS_HEAVY_ABSENT]
+  for suffix, fstype, journal, fs_tags in fs_variants(
+      "xfstests_%s_test" % test_id.replace("/", "_"),
+      [
+          fs
+          for fs in SUPPORTED_FILESYSTEMS
+          if (test_id, fs) not in _XFSTESTS_HEAVY_ABSENT
+      ],
+  )]
 
 # The listed "not run" tests with a good reason (guest/xfstests.skipped_reasons)
 # which the shards above skip: here each must still be "not run" for its
@@ -8731,14 +8745,19 @@ xfstests_test(
 # xfstests_gate=1 makes its outcome the verdict: it must pass, and a "not run"
 # or a missing result fails.
 [xfstests_test(
-    name = "xfstests_ext_generic_192_test_" + fstype,
+    name = "xfstests_ext_generic_192_test_" + suffix,
     cmdline = "xfstests_run=generic/192 xfstests_gate=1",
     fstype = fstype,
+    journal = journal,
     guest_script = "guest/xfstests.sh",
+    tags = fs_tags,
     time_travel = "ext",
     uml = True,
     uml_sanitizers = True,
-) for fstype in SUPPORTED_FILESYSTEMS]
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "xfstests_ext_generic_192_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 [xfstests_test(
     name = "xfstests_dev_native_test_" + fstype,
@@ -8880,6 +8899,13 @@ cc_test(
         "XFSTESTS_HEAVY_ABSENT": " ".join([
             "%s:%s" % pair
             for pair in _XFSTESTS_HEAVY_ABSENT
+        ]),
+        # Those a landing runs on ext4 without a journal (filesystems.bzl):
+        # they have a guest on ext4 with one besides.
+        "XFSTESTS_HEAVY_MOVED": " ".join([
+            test_id
+            for test_id in XFSTESTS_HEAVY
+            if is_moved("xfstests_%s_test" % test_id.replace("/", "_"))
         ]),
         # The targets as this package has them, not as the list says.
         "XFSTESTS_ONE_CASE_TARGETS": " ".join(sorted([

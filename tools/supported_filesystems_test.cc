@@ -213,7 +213,8 @@ std::optional<std::string> TargetProblem(const std::string &label,
 std::vector<std::string> MovedProblems(
     const absl::btree_map<std::string, GuestRule> &rules, std::string_view ci,
     const dcfs::Suites &suites, const absl::btree_set<std::string> &moved,
-    const std::vector<std::string> &filesystems) {
+    const std::vector<std::string> &filesystems,
+    const absl::btree_set<std::string> &exceptions = {}) {
   std::vector<std::string> problems;
   absl::btree_set<std::string> has_journal_target;
   for (const auto &[label, rule] : rules) {
@@ -223,6 +224,11 @@ std::vector<std::string> MovedProblems(
     // file system before the name's end (setid_diff_test_ext4_journal_op).
     if (absl::StrContains(label, "_ext4_journal")) {
       has_journal_target.insert(parsed->first);
+    }
+    // A landing runs it all the same (LANDING_EXCEPTIONS): <family>:<fs>.
+    if (exceptions.contains(absl::StrCat(parsed->first, ":", parsed->second)) &&
+        !absl::c_linear_search(rule.tags, "manual")) {
+      continue;
     }
     if (std::optional<std::string> problem =
             TargetProblem(label, rule, parsed->first, ci, suites)) {
@@ -291,6 +297,17 @@ TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {
   with_tcg["//test/qemu:a_test_ext4_tcg"] = Target({}, {"'vdb:ext4:64M'"});
   EXPECT_THAT(MovedProblems(with_tcg, kCi, daily, {"a_test"}, fss),
               ElementsAre(HasSubstr("a_test_ext4_tcg is a target of a moved "
+                                    "family that no landing runs and is not "
+                                    "manual")));
+  // A landing runs a_test on btrfs all the same, when LANDING_EXCEPTIONS says
+  // so; otherwise it is a target no landing should run.
+  absl::btree_map<std::string, GuestRule> with_btrfs = rules;
+  with_btrfs["//test/qemu:a_test_btrfs"] = Target({});
+  EXPECT_THAT(
+      MovedProblems(with_btrfs, kCi, daily, {"a_test"}, fss, {"a_test:btrfs"}),
+      IsEmpty());
+  EXPECT_THAT(MovedProblems(with_btrfs, kCi, daily, {"a_test"}, fss),
+              ElementsAre(HasSubstr("a_test_btrfs is a target of a moved "
                                     "family that no landing runs and is not "
                                     "manual")));
   // b_test has not moved: nothing is asked of it.
@@ -417,8 +434,11 @@ TEST(MovedFamiliesTest,
   }
   absl::btree_map<std::string, GuestRule> rules =
       dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
+  std::vector<std::string> exceptions = ListOf(bzl, "LANDING_EXCEPTIONS");
   EXPECT_THAT(MovedProblems(rules, Slurp("CI_YML"), suites, moved,
-                            ListOf(bzl, "SUPPORTED_FILESYSTEMS")),
+                            ListOf(bzl, "SUPPORTED_FILESYSTEMS"),
+                            absl::btree_set<std::string>(exceptions.begin(),
+                                                         exceptions.end())),
               IsEmpty());
 }
 

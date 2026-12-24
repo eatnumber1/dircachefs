@@ -57,7 +57,7 @@ GENERAL_FAMILIES = [
     "xfstests_generic_251_test", "xfstests_generic_323_test",
     "xfstests_generic_446_test", "xfstests_generic_551_test",
     "xfstests_generic_585_test", "xfstests_generic_617_test",
-    "xfstests_generic_705_test",
+    
 ]
 
 # Those of GENERAL_FAMILIES not moved yet: they still run on every file system
@@ -76,19 +76,19 @@ NOT_YET_MOVED = [
     
     
     
-    "xfstests_10_test", "xfstests_11_test", "xfstests_12_test",
-    "xfstests_13_test", "xfstests_14_test", "xfstests_15_test",
-    "xfstests_16_test", "xfstests_17_test", "xfstests_18_test",
-    "xfstests_19_test", "xfstests_1_test", "xfstests_20_test",
-    "xfstests_21_test", "xfstests_22_test", "xfstests_23_test",
-    "xfstests_2_test", "xfstests_3_test", "xfstests_4_test", "xfstests_5_test",
-    "xfstests_6_test", "xfstests_7_test", "xfstests_8_test", "xfstests_9_test",
-    "xfstests_ext_generic_192_test", "xfstests_generic_014_test",
-    "xfstests_generic_112_test", "xfstests_generic_208_test",
-    "xfstests_generic_251_test", "xfstests_generic_323_test",
-    "xfstests_generic_446_test", "xfstests_generic_551_test",
-    "xfstests_generic_585_test", "xfstests_generic_617_test",
-    "xfstests_generic_705_test",
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 ]
 
 # STAYS: a landing runs it on every file system it has, because of the reason
@@ -110,6 +110,7 @@ STAYING_FAMILIES = {
     "crash, power cut, failing disk or sync": [
         "xfstests_shutdown_1_test",
         "xfstests_shutdown_2_test",
+        "xfstests_generic_705_test",
         "enospc_backing_test", "fault_ace_fs_test", "fault_ace_mixed_test",
         "fault_backing_test", "fault_cache_test", "fault_freeze_test",
         "fault_lookup_test", "fault_power_kill_test", "fault_power_test",
@@ -141,6 +142,11 @@ STAYING_FAMILIES = {
         "rename_observer_test", "time_travel_mounted_test",
     ],
 }
+
+# Targets of a general family that a landing runs all the same, as "family:file
+# system": generic/585 on btrfs is a past case of dcfs's (FAMILIES.tsv, R13),
+# which only that file system caught.
+LANDING_EXCEPTIONS = ["xfstests_generic_585_test:btrfs"]
 
 # NIGHTLY: a manual family (long or heavy): no landing runs it, every night
 # runs it on all of them.
@@ -213,7 +219,11 @@ def fs_variants(family, filesystems, moved = None):
     journal = LANDING_FILESYSTEM + "_journal"
     variants.append((journal, LANDING_FILESYSTEM, True, NIGHTLY_TAGS))
     for fs in filesystems:
-        if fs != LANDING_FILESYSTEM:
+        if fs == LANDING_FILESYSTEM:
+            continue
+        if "%s:%s" % (family, fs) in LANDING_EXCEPTIONS:
+            variants.append((fs, fs, True, []))
+        else:
             variants.append((fs, fs, True, NIGHTLY_TAGS))
     return variants
 
