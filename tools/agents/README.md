@@ -292,23 +292,29 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   quoted).
 - Exemptions are the table under `## Exempt changed lines` in
   `docs/coverage.md`: file, a substring of the line's text, a reason.
-- **The gate's own diff coverage, alone** (F4051): to know what the history
-  gate would say of the range `BASE..HEAD` before a slot is taken, run the
-  gate itself with the one stage, from the clean lane:
+- **Everything the gate judges before its tests** (F4051, F4055): to know
+  whether the gate would refuse `MAIN..HEAD` before a slot is taken, run the
+  gate itself with the one flag, from the clean lane:
 
   ```bash
   cd ~/Sources/dircachefs/lanes/lane-N
-  bazel run //tools:history_gate -- --diff-coverage-only MAIN HEAD
+  bazel run //tools:history_gate -- --before-tests MAIN HEAD
   ```
 
-  The files, the tests, both rounds for `dcfs/` and the verdict are the
-  gate's own code, so the answer is the gate's. It runs no range tool, no
-  run set, no analysis of the tree, no AFTER and no formal stage, and asks
-  for no CPU group (it is no landing). It records nothing: its closing line is
-  `history gate: diff coverage only: ...`, never `PASSED`, and `--record-in`
-  and CI's modes are refused with it. Exit 0, 1, 2 as the gate's. BASE's gate
-  judges, as for the whole gate; a BASE from before the mode is said not to
-  have it and nothing runs.
+  It runs the stages of the gate that need no test of AFTER, with the gate's
+  own code, so the answer is the gate's: the tools built at BASE, the range
+  checks and the run set (a test that no longer runs at TIP, which
+  `weakens_tool` alone cannot see), and diff coverage (the files, the tests,
+  both rounds for `dcfs/`), all refusals together. It leaves out the analysis
+  of the tree, the formal models and AFTER, says so in its last line, asks for
+  no CPU group (it is no landing) and records nothing: that line is
+  `history gate: before tests: ...: no pass of the range, nothing recorded`,
+  never `PASSED`, and `--record-in` and CI's modes are refused with it. Exit
+  0, 1, 2 as the gate's. Warm it took about 90 s for a range with no coverage
+  run to make (10 to 26 s the tools, 44 to 74 s the run set, 7 s diff
+  coverage), against minutes for the gate; a cold output base takes longer.
+  BASE's gate judges, as for the whole gate; a BASE from before the flag is
+  told to rebase on main, and nothing runs.
 - Self-checks: `//tools/diff_coverage:diff_coverage_test` (an lcov file and
   diffs: an uncovered new branch, line and block refused; a covered change, a
   listed line, a deletion and an untouched uncovered line accepted),

@@ -1481,33 +1481,32 @@ TEST_F(FakeBazelBuildsTest, TheRangeIsJudgedByTheGateBuiltAtBase) {
                                      Rev("HEAD"))));
 }
 
-// `--diff-coverage-only` is judged by the gate of BASE, as the whole gate is
+// `--before-tests` is judged by the gate of BASE, as the whole gate is
 // (F4051), and goes on to it: BASE's own diff coverage is the verdict.
-TEST_F(FakeBazelBuildsTest, DiffCoverageAloneIsJudgedByTheGateOfBase) {
+TEST_F(FakeBazelBuildsTest, BeforeTestsIsJudgedByTheGateOfBase) {
   Run("rm", {"-f", absl::StrCat(fake_, "/history_gate")});
   Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
              absl::StrCat(fake_, "/history_gate")});
   Branch("knowing", fakebase_);
   Change("a gate that has the mode", [&] {
-    Put("tools/history_gate_main.cc", "// flag: --diff-coverage-only\n");
+    Put("tools/history_gate_main.cc", "// flag: --before-tests\n");
   });
   std::string knowing = Rev("HEAD");
   Change("docs", [&] { Append("README.md", "more\n"); });
-  Expect(1, "judged by the gate of", {"--diff-coverage-only", knowing, "HEAD"},
+  Expect(1, "judged by the gate of", {"--before-tests", knowing, "HEAD"},
          Built());
-  EXPECT_THAT(
-      ReadOrEmpty(cheap_),
-      HasSubstr(absl::StrCat("judge=", knowing, " --diff-coverage-only ",
-                             knowing, " ", Rev("HEAD"))));
-  EXPECT_FALSE(Recorded(repo_, knowing)) << "diff coverage alone was recorded";
+  EXPECT_THAT(ReadOrEmpty(cheap_),
+              HasSubstr(absl::StrCat("judge=", knowing, " --before-tests ",
+                                     knowing, " ", Rev("HEAD"))));
+  EXPECT_FALSE(Recorded(repo_, knowing)) << "--before-tests was recorded";
 }
 
 // A BASE from before the mode would run a whole gate for the flag it does not
 // know: it is said not to know it, and nothing runs.
-TEST_F(FakeBazelBuildsTest, ABaseThatPredatesDiffCoverageAloneIsSaidSo) {
+TEST_F(FakeBazelBuildsTest, ABaseThatPredatesBeforeTestsIsSaidSo) {
   Remove({absl::StrCat(root_, "/fake.env")});
-  Expect(2, "has no --diff-coverage-only",
-         {"--diff-coverage-only", fakebase_, "HEAD"}, Built());
+  Expect(2, "has no --before-tests", {"--before-tests", fakebase_, "HEAD"},
+         Built());
   // A gate with a source of its own that does not mention the flag.
   Branch("older", fakebase_);
   Change("a gate of before the mode", [&] {
@@ -1515,8 +1514,8 @@ TEST_F(FakeBazelBuildsTest, ABaseThatPredatesDiffCoverageAloneIsSaidSo) {
   });
   std::string older = Rev("HEAD");
   Change("docs", [&] { Append("README.md", "more\n"); });
-  Expect(2, "has no --diff-coverage-only",
-         {"--diff-coverage-only", older, "HEAD"}, Built());
+  Expect(2, "has no --before-tests", {"--before-tests", older, "HEAD"},
+         Built());
   EXPECT_EQ(ReadOrEmpty(cheap_), "") << "a gate of BASE ran";
   EXPECT_EQ(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "")
       << "something was built for it";
@@ -2994,47 +2993,58 @@ TEST_F(DiffCoverageTest, ARangeWithNoCppChangeItJudgesPaysNothing) {
   EXPECT_EQ(Log(".diffcov"), "");
 }
 
-// `--diff-coverage-only` (F4051): the gate's own diff coverage for a range, and
+// `--before-tests` (F4051): the gate's own diff coverage for a range, and
 // nothing else, so that a worker knows the verdict before it takes a slot.
-class DiffCoverageOnlyTest : public DiffCoverageTest {
+class BeforeTestsTest : public DiffCoverageTest {
  protected:
   // The mode's arguments for BASE..HEAD.
   std::vector<std::string> Only() const {
-    return {"--diff-coverage-only", base_, "HEAD"};
+    return {"--before-tests", base_, "HEAD"};
   }
 };
 
-TEST_F(DiffCoverageOnlyTest, RunsTheCoverageAndNothingElse) {
+TEST_F(BeforeTestsTest, RunsTheRangeChecksAndTheCoverageAndNothingElse) {
   ChangeWidget();
   Result run = Expect(0, "judged tools/widget.cc", Only(),
                       Dependents("//tools:widget_test"));
-  EXPECT_THAT(run.out, HasSubstr("history gate: diff coverage only: "));
+  EXPECT_THAT(run.out, HasSubstr("history gate: before tests: "));
   // The run of the tests and the check over its report are the gate's own.
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test"));
   EXPECT_THAT(Log(".diffcov"), HasSubstr(absl::StrCat("--base=", base_)));
-  // No range tool (the one tool is what diff coverage itself asks), no
+  // The range checks ran (the tools of the range, the run set), and no
   // analysis of the tree, no AFTER, no busctl.
-  EXPECT_EQ(ReadOrEmpty(cheap_), "unchanged_lines\n") << "a range tool ran";
+  for (std::string_view tool :
+       {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects"}) {
+    EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr(tool));
+  }
+  EXPECT_THAT(Log(".runset"), Not(Eq(""))) << "the run set was not listed";
   EXPECT_EQ(Log(".analysis"), "") << "the tree was analysed";
   EXPECT_EQ(Log(), "") << "AFTER ran";
   EXPECT_EQ(ReadOrEmpty(BusctlLog()), "") << "a CPU group was asked for";
 }
 
+// What it judged and what it did not, in its last line.
+constexpr std::string_view kBeforeTestsEnd =
+    ": judged the range checks, the run set and diff coverage; not judged "
+    "the analysis of the tree, the formal models and AFTER; no refusal; no "
+    "pass of the range, nothing recorded";
+
 // It is no pass of the range: neither the closing line nor a record says so,
 // which the main checkout's guard reads.
-TEST_F(DiffCoverageOnlyTest, SaysItIsNoPassAndRecordsNothing) {
+TEST_F(BeforeTestsTest, SaysItIsNoPassAndRecordsNothing) {
   ChangeWidget();
-  Result run = Expect(0, "diff coverage only", Only(),
-                      Dependents("//tools:widget_test"));
+  Result run =
+      Expect(0, "before tests", Only(), Dependents("//tools:widget_test"));
   EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
-  EXPECT_THAT(run.out, HasSubstr("no pass of the range"));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(base_, "..", Rev("HEAD"),
+                                              kBeforeTestsEnd)));
   EXPECT_FALSE(Recorded(repo_, base_));
   EXPECT_THAT(Run("ls", {"-A", Trim(Git({"rev-parse", "--path-format=absolute",
                                          "--git-common-dir"}))}),
               Not(HasSubstr("dcfs-history-gate")));
 }
 
-TEST_F(DiffCoverageOnlyTest, ARefusalIsTheGatesOwn) {
+TEST_F(BeforeTestsTest, ARefusalIsTheGatesOwn) {
   ChangeWidget();
   Result run =
       Expect(1, "branch 0.1 was never taken", Only(),
@@ -3044,12 +3054,12 @@ TEST_F(DiffCoverageOnlyTest, ARefusalIsTheGatesOwn) {
   EXPECT_EQ(Log(), "") << "AFTER ran after diff coverage refused";
 }
 
-TEST_F(DiffCoverageOnlyTest, NoRangeIsUsage) {
-  Expect(2, "usage: history_gate", {"--diff-coverage-only"});
-  Expect(2, "usage: history_gate", {"--local", "--diff-coverage-only"});
+TEST_F(BeforeTestsTest, NoRangeIsUsage) {
+  Expect(2, "usage: history_gate", {"--before-tests"});
+  Expect(2, "usage: history_gate", {"--local", "--before-tests"});
 }
 
-TEST_F(DiffCoverageOnlyTest, ACoverageRunThatGivesNoVerdictIsNoVerdict) {
+TEST_F(BeforeTestsTest, ACoverageRunThatGivesNoVerdictIsNoVerdict) {
   ChangeWidget();
   Expect(2, "the coverage run gave no verdict (bazel exit 1)", Only(),
          Dependents("//tools:widget_test",
@@ -3059,7 +3069,7 @@ TEST_F(DiffCoverageOnlyTest, ACoverageRunThatGivesNoVerdictIsNoVerdict) {
 
 // What BASE ignores and TIP does not is unclean at TIP: the gate reads TIP's
 // tree, so it says so, as it does before the whole gate's stages.
-TEST_F(DiffCoverageOnlyTest, ATipThatIsUncleanOnceCheckedOutIsRefused) {
+TEST_F(BeforeTestsTest, ATipThatIsUncleanOnceCheckedOutIsRefused) {
   Change("ignore junk", [&] { Put(".gitignore", "junk/\n"); });
   std::string ignoring = Rev("HEAD");
   Put("junk/file", "x\n");
@@ -3071,11 +3081,11 @@ TEST_F(DiffCoverageOnlyTest, ATipThatIsUncleanOnceCheckedOutIsRefused) {
        std::string(kNoCoAuthor)});
   std::string tip = Rev("HEAD");
   Git({"checkout", "-q", "--detach", ignoring});
-  Expect(2, "is not clean at ", {"--diff-coverage-only", ignoring, tip},
+  Expect(2, "is not clean at ", {"--before-tests", ignoring, tip},
          Dependents("//tools:widget_test"));
 }
 
-TEST_F(DiffCoverageOnlyTest, ARangeThatChangesNoJudgedFileSaysSo) {
+TEST_F(BeforeTestsTest, ARangeThatChangesNoJudgedFileSaysSo) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
   Result run = Expect(0, "changes no file that diff coverage judges", Only(),
@@ -3086,32 +3096,30 @@ TEST_F(DiffCoverageOnlyTest, ARangeThatChangesNoJudgedFileSaysSo) {
   EXPECT_EQ(Log(".diffcov"), "");
 }
 
-TEST_F(DiffCoverageOnlyTest, ADirtyCheckoutIsRefusedAsTheGateRefusesIt) {
+TEST_F(BeforeTestsTest, ADirtyCheckoutIsRefusedAsTheGateRefusesIt) {
   ChangeWidget();
   Put("untracked.txt", "x\n");
   Expect(2, "is not clean", Only(), Dependents("//tools:widget_test"));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(DiffCoverageOnlyTest,
-       ATipThatDoesNotDescendIsRefusedAsTheGateRefusesIt) {
+TEST_F(BeforeTestsTest, ATipThatDoesNotDescendIsRefusedAsTheGateRefusesIt) {
   ChangeWidget();
-  Expect(1, "does not descend from",
-         {"--diff-coverage-only", Rev("HEAD"), base_},
+  Expect(1, "does not descend from", {"--before-tests", Rev("HEAD"), base_},
          Dependents("//tools:widget_test"));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(DiffCoverageOnlyTest, AnythingToRecordOrACiModeIsRefused) {
+TEST_F(BeforeTestsTest, AnythingToRecordOrACiModeIsRefused) {
   ChangeWidget();
   Run("git", {"init", "-q", absl::StrCat(root_, "/main")});
-  Expect(2, "diff coverage alone records nothing",
-         {"--record-in", absl::StrCat(root_, "/main"), "--diff-coverage-only",
-          base_, "HEAD"},
+  Expect(2, "--before-tests records nothing",
+         {"--record-in", absl::StrCat(root_, "/main"), "--before-tests", base_,
+          "HEAD"},
          {{"HISTORY_GATE_TOOLS", ""}});
   for (std::string_view mode : {"--pushed", "--pull-request"}) {
-    Expect(2, "diff coverage alone takes no CI mode",
-           {"--diff-coverage-only", std::string(mode), base_, "HEAD"},
+    Expect(2, "--before-tests takes no CI mode",
+           {"--before-tests", std::string(mode), base_, "HEAD"},
            {{"HISTORY_GATE_TOOLS", ""}});
   }
   EXPECT_EQ(Log(".coverage"), "");
@@ -4688,6 +4696,75 @@ TEST_F(RunSetTest, ASighupWhileTheTestsAreListedPutsTheBranchBack) {
                    {{"FAKE_RUNSET_HANG", "1"}});
 }
 
+// The run set is the gate's stage that weakens_tool cannot do (it has no
+// Bazel): a test that no longer runs at TIP. The range's changes are judged
+// as the gate judges them, and all refusals come in one go.
+class BeforeTestsRunSetTest : public RunSetTest {
+ protected:
+  void SetUp() override {
+    RunSetTest::SetUp();
+    Run("mkdir", {absl::StrCat(stub_, "/diff_coverage")});
+    Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
+               absl::StrCat(stub_, "/diff_coverage/check")});
+  }
+
+  // A change of tools/widget.cc for diff coverage to judge, in the commit
+  // that also drops //a:u from the run set.
+  void DropU(std::string_view trailer) {
+    Put("run_set.txt", "//a:t\n");
+    Put("tools/widget.cc", "int Widget() { return 1; }\n");
+    Commit("drop u", absl::StrCat(trailer, kNoCoAuthor));
+    ForgetLogs();
+  }
+
+  static Vars Widget(const Vars &extra = {}) {
+    Vars vars = {{"FAKE_RDEPS", "//tools:widget.cc=//tools:widget_test"}};
+    for (const auto &entry : extra) vars.push_back(entry);
+    return vars;
+  }
+
+  std::vector<std::string> Only() const {
+    return {"--before-tests", base_, "HEAD"};
+  }
+};
+
+TEST_F(BeforeTestsRunSetTest, ADroppedTestWithNoWeakensLineIsRefused) {
+  DropU("");
+  Result run = Expect(1, Refusal(kLostU), Only(), Widget());
+  // The refusal came before the tests: none of AFTER, the analysis.
+  EXPECT_EQ(Log(), "");
+  EXPECT_EQ(Log(".analysis"), "");
+  EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
+}
+
+// Diff coverage goes on after a refusal of the range checks, so that a worker
+// gets every refusal at once.
+TEST_F(BeforeTestsRunSetTest, ADiffCoverageRefusalComesWithIt) {
+  DropU("");
+  Result run =
+      Expect(1, Refusal(kLostU), Only(), Widget({{"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_THAT(run.out, HasSubstr("branch 0.1 was never taken"));
+  EXPECT_THAT(run.out, HasSubstr("diff_coverage/check refused"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test"));
+}
+
+TEST_F(BeforeTestsRunSetTest, AWeakensLineForItIsAcceptedAndSaysSo) {
+  DropU("Weakens: //a:u: runs as //a:v now\n");
+  Result run = Expect(0, "run set: //a:u waived by", Only(), Widget());
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(base_, "..", Rev("HEAD"),
+                                              kBeforeTestsEnd)));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test"));
+}
+
+TEST_F(BeforeTestsRunSetTest, ARangeThatChangesNothingInTheRunSetPasses) {
+  Put("run_set.txt", "//a:t\n//a:u\n//a:new\n");
+  Commit("add a test", kNoCoAuthor);
+  ForgetLogs();
+  Result run = Expect(0, "no pass of the range", Only(), Widget());
+  EXPECT_THAT(run.out, Not(HasSubstr("REFUSED")));
+  EXPECT_THAT(Log(".runset"), Not(Eq("")));
+}
+
 // The manual formal model checks a range affects (history_gate_main.cc,
 // FormalModels): the manual tests that depend on a .tla or .cfg of formal/ the
 // range changed, which AFTER (`//...`) leaves out. The fake of
@@ -5402,10 +5479,10 @@ class CpuGroupTest : public HistoryGateTest {
   std::vector<std::string> servers_;
 };
 
-// Diff coverage alone is no landing: no CPU group, no busctl call.
-TEST_F(CpuGroupTest, DiffCoverageAloneMakesNoGroup) {
+// --before-tests is no landing: no CPU group, no busctl call.
+TEST_F(CpuGroupTest, BeforeTestsMakesNoGroup) {
   Server("a", "bazel-out");
-  Result run = Landing({"--diff-coverage-only", base_, "HEAD"});
+  Result run = Landing({"--before-tests", base_, "HEAD"});
   EXPECT_THAT(run.out, HasSubstr("gate_exit=0"));
   EXPECT_THAT(run.out, Not(HasSubstr("CPU group")));
   EXPECT_THAT(Calls(), ::testing::IsEmpty());
