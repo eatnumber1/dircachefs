@@ -3,16 +3,17 @@
 #define DCFS_MIGRATE_H_
 
 #include <cstdint>
-#include <ctime>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "dcfs/device_id.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/sqlite.h"
 
 namespace dcfs {
@@ -26,19 +27,67 @@ namespace dcfs {
 // cache_state) for `stubs`, and sync_owed; v9 subvolume_rows_dropped; v10
 // `held_mounts`; v11 dirty.seq; v12 `held_inodes`; v13 held_mounts by
 // connection alone; v14 cache_state.mount_id, dirty.carried; v15 dirty.reason,
-// held_inodes.written, xattrs.recorded; v16 dirty.needs; v17 source_identity.
-inline constexpr int kSchemaVersion = 17;
+// held_inodes.written, xattrs.recorded; v16 dirty.needs; v17 source_identity
+// (v18: its kind).
+inline constexpr int kSchemaVersion = 18;
 
-// Identifies the root of the cache: the backing filesystem being cached,
-// and the backing (ino, generation) of its root directory. Only consulted
-// the first time a cache database is created -- see Migrate().
+// What a start's probe of SOURCE's root finds (ProbeRoot): the filesystem,
+// and the root's backing identity, handle and change time. A fresh cache is
+// created with it, and an existing one compared.
 struct RootIdentity {
-  DeviceId device_id;
+  SourceIdentity source = {};
   uint64_t backing_ino = 0;
   uint64_t backing_gen = 0;
-  // The source root's known birth time (KnownBtime), compared by
-  // the start's root check, CheckRootMatchesCache (audit F6).
-  std::optional<absl::Time> btime;
+  // The known birth time (KnownBtime; audit F6).
+  std::optional<absl::Time> btime = std::nullopt;
+  FileHandle handle = {};
+  // Empty if SOURCE gives none: no time, or one in second 0 (KnownCtime in
+  // backing.cc).
+  std::optional<absl::Time> ctime = std::nullopt;
+};
+
+// An object of the cache as its row has it.
+struct CachedObject {
+  FileHandle handle;
+  uint64_t ino = 0;
+  absl::Time ctime;
+};
+
+// What SOURCE has of a CachedObject.
+enum class ObjectNow {
+  kUnchanged,  // the object, with its row's inode number and change time
+  kChanged,    // an object with another
+  // Nothing: ESTALE, for one that is gone, another server's, or this one's
+  // while it cannot be asked (LookAtObject, dcfs/backing.h); or no change time.
+  kNoAnswer,
+};
+
+// How many rows a start over an NFS source tries, at most. chosen: one object
+// that is as its row has it is proof, and one of the same filesystem fails only
+// by itself, so a few are plenty; each may wait for the server.
+inline constexpr int kMaxRowsToTry = 16;
+
+// What Migrate asks beside the database. The defaults are for a source with a
+// UUID and a cache with no mount to ask after.
+struct StartFacts {
+  // This start's boot id and the unique mount id of SOURCE's own mount
+  // (cache_state has the last start's).
+  std::string boot_id = {};
+  uint64_t mount_id = 0;
+  // Looks for `object` on SOURCE.
+  absl::FunctionRef<absl::StatusOr<ObjectNow>(const CachedObject &object)>
+      look_at = NothingThere;
+  // Refuses to replace the existing cache with a cold one; `why` completes "the
+  // cache database ..." (RefuseColdStartOverLiveMount, dcfs/held_mounts.h).
+  absl::FunctionRef<absl::Status(std::string_view why)> may_start_cold =
+      ColdStartIsFine;
+
+  static absl::StatusOr<ObjectNow> NothingThere(const CachedObject &) {
+    return ObjectNow::kNoAnswer;
+  }
+  static absl::Status ColdStartIsFine(std::string_view) {
+    return absl::OkStatus();
+  }
 };
 
 // What comes before a cache database is deleted, in every message that says to
@@ -61,47 +110,17 @@ std::string DeleteDatabaseAdvice(std::string_view cache_db);
 absl::Status RefuseDamagedDatabase(std::string_view cache_db,
                                    const absl::Status &status);
 
-// Whether `db` is an existing cache of a schema older than this build's, which
-// Migrate starts cold.
-absl::StatusOr<bool> IsOfOlderSchema(sqlite3::Connection &db);
-
-// Creates or validates the dcfs schema in `db`. An existing database is
-// refused (FailedPrecondition, naming the file) before anything in it
-// changes if its version is not one this build knows, or if it holds a value
-// that no mount can be served over (RefuseDamagedDatabase): the root's FUSE
-// generation, a held_mounts row or a flag (clean_shutdown, sync_owed, the
-// root's children_complete) out of its range, or a malformed source_identity.
-//
-// First, before it or anything else commits, a TRUNCATE checkpoint
-// (Connection::Checkpoint), after which the next commit starts the WAL
-// again under new salts: the cache's crash safety needs that of every
-// start (migrate.cc says why), so Migrate is the first thing a start does
-// with the database it opened.
-//
-// If `db` is a fresh database (neither a `cache_state` nor a v1 `meta`
-// table), this runs schema.sql and seeds it, all inside a single
-// transaction:
-//   - the cache_state row: schema_version = kSchemaVersion,
-//     source_identity = root.device_id.Serialize(), clean_shutdown 1,
-//     boot_id and mount_id NULL.
-//   - the root inodes row: id = 1 (FUSE_ROOT_ID), fuse_gen = 0,
-//     backing_ino/backing_gen from `root`, attrs_valid 0.
-//   - the root directories row (children_complete 0).
-//
-// If `db` already has a schema of an older version, every table goes and
-// the database is created again for `root`, as a fresh one is, in one
-// transaction: a cold cache. A version newer than this build's, or garbage,
-// is absl::FailedPreconditionError naming both. A database of this build's
-// version is validated: the root inode row (id 1) must exist (else
-// absl::FailedPreconditionError: corrupt cache). Calling Migrate() again on
-// an already-migrated, uncorrupted database is a no-op.
-//
-// Deliberately does NOT compare `root.device_id` against the stored
-// source_identity -- callers that need to refuse a cache built against a
-// different source filesystem should do that themselves, via
-// GetSourceIdentity(), so they can produce a clearer error message than
-// this generic function could.
-absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root);
+// Creates the cache in `db` for `root`, or finds that it is `root`'s and can be
+// served; a start does this first (migrate.cc has why). An existing database is
+// only read until then, and a refused one is left as it was, its write-ahead
+// log too. FailedPrecondition, naming the file and the way out, if it holds
+// what no mount can be served over (a schema of a later build,
+// RefuseDamagedDatabase) or is another filesystem's or directory's; what says
+// so is in docs/design.md, "Whose cache it is". A cache of an older schema, or
+// one on NFS with nothing to compare, is replaced with a cold one if
+// `facts.may_start_cold`.
+absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
+                     const StartFacts &facts = {});
 
 // --- cache_state accessors ------------------------------------------------
 //
@@ -114,8 +133,8 @@ absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root);
 // does not know, not another one.
 absl::StatusOr<int64_t> GetSchemaVersion(sqlite3::Connection &db);
 
-// cache_state.source_identity, parsed back into a DeviceId.
-absl::StatusOr<DeviceId> GetSourceIdentity(sqlite3::Connection &db);
+// cache_state.source_identity, parsed (SourceIdentity::Parse).
+absl::StatusOr<SourceIdentity> GetSourceIdentity(sqlite3::Connection &db);
 
 // cache_state.clean_shutdown: whether the last run shut down cleanly (see
 // StartRun/FinishRun).

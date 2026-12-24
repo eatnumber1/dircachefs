@@ -196,6 +196,32 @@ TEST(ConnectionTest, CommittedSinceDurableFollowsAMove) {
   EXPECT_THAT(moved.CommittedSinceDurable(), IsOkAndHolds(false));
 }
 
+// LeaveWalAsFound keeps a log that a crash left through a Close, and ends with
+// the connection's own Checkpoint: what it writes then is copied and the log
+// goes at the close, as for any connection.
+TEST(ConnectionTest, TheLogFoundStaysUntilTheFirstCheckpoint) {
+  std::string path = TestTmpFile("found_log.sqlite");
+  std::string wal_path = absl::StrCat(path, "-wal");
+  ConnectionFactory factory{.path = path};
+  {
+    ASSERT_OK_AND_ASSIGN(Connection crashed, factory.Open());
+    ASSERT_THAT(crashed.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+    ASSERT_THAT(crashed.LeaveWalAsFound(), IsOk());
+    ASSERT_THAT(crashed.Close(), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(struct stat left,
+                       BackingFstatat(DirFd::Cwd(), wal_path));
+  ASSERT_GT(left.st_size, 0);
+
+  ASSERT_OK_AND_ASSIGN(Connection conn, factory.Open());
+  ASSERT_THAT(conn.LeaveWalAsFound(), IsOk());
+  ASSERT_THAT(conn.Checkpoint(), IsOk());
+  ASSERT_THAT(conn.Exec("INSERT INTO t VALUES (1)"), IsOk());
+  ASSERT_THAT(conn.Close(), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), wal_path),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
 TEST(ConnectionTest, CheckpointWithReaderIsUnavailable) {
   std::string path = TestTmpFile("checkpoint_reader.sqlite");
   ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());

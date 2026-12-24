@@ -51,6 +51,11 @@ struct FileHandle {
   // meaning the object is gone or the handle has expired -- is passed
   // through unchanged.
   absl::StatusOr<FileDescriptor> Open(const MountFds &mounts, int flags) const;
+
+  // The same through `mount_fd`, for the start, which asks before it has set
+  // the mount fd.
+  absl::StatusOr<FileDescriptor> OpenOn(const FileDescriptor &mount_fd,
+                                        int flags) const;
 };
 
 }  // namespace dcfs

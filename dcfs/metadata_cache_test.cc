@@ -38,6 +38,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/phase1_order_log.h"
+#include "dcfs/time_convert.h"
 #include "dcfs/written_files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -310,8 +311,7 @@ class MetadataCacheTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(db_,
                          sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
-    ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = {},
-                                          .backing_ino = kRootIno,
+    ASSERT_THAT(Migrate(db_, RootIdentity{.backing_ino = kRootIno,
                                           .backing_gen = 0,
                                           .btime = std::nullopt}),
                 IsOk());
@@ -2572,7 +2572,7 @@ TEST_F(MetadataCacheTest, Symlinks) {
 }
 
 TEST_F(MetadataCacheTest, Handles) {
-  // The root row starts without a handle.
+  ASSERT_THAT(db_.Exec("UPDATE inodes SET handle = NULL WHERE id = 1"), IsOk());
   EXPECT_THAT(GetHandle(ctx_, kRootInode),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(GetHandle(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
@@ -2587,6 +2587,7 @@ TEST_F(MetadataCacheTest, Handles) {
 TEST_F(MetadataCacheTest, AttrAndHandleIsWhatGetAttrAndGetHandleGive) {
   constexpr ino_t kBackingIno = 61;
   constexpr InodeId kNoSuchInode = 999;
+  ASSERT_THAT(db_.Exec("UPDATE inodes SET handle = NULL WHERE id = 1"), IsOk());
   EXPECT_THAT(GetAttrAndHandle(ctx_, kRootInode),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(GetAttrAndHandle(ctx_, kNoSuchInode),

@@ -83,7 +83,7 @@ docs/plan/review-fixes.md 1
 docs/style.md 6
 docs/testing.md 1
 formal/BUILD.bazel 1
-formal/README.md 14
+formal/README.md 13
 formal/trace.bzl 4
 .github/ci/accelerator.sh 2
 .github/ci/collect-logs.sh 1

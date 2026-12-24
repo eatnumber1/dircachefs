@@ -97,10 +97,11 @@ absl::StatusOr<uint64_t> Generation(const FileDescriptor &fd) {
 }
 
 // The file system's id as the kernel prints it with %pU, 8-4-4-4-12 hex digits
-// (lib/vsprintf.c:uuid_string): DeviceId::ToString renders a uuid that way.
+// (lib/vsprintf.c:uuid_string): SourceIdentity::ToString renders a uuid that
+// way.
 absl::StatusOr<std::string> Fsid(const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(btrfs_ioctl_fs_info_args args, FsInfo(fd));
-  DeviceId id;
+  SourceIdentity id;
   static_assert(sizeof(args.fsid) == sizeof(id.uuid));
   std::copy(std::begin(args.fsid), std::end(args.fsid), id.uuid.begin());
   return id.ToString();

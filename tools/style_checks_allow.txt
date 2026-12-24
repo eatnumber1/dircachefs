@@ -121,8 +121,6 @@ dcfs/backing.cc|SetAttrFd|readability-function-cognitive-complexity|1
 dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|SyncBacking|const_local_value|1
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
-dcfs/backing.cc|VerifyBackingIdentity|misc-include-cleaner|1
-dcfs/backing.cc|CheckRootMatchesCache|optional_ref_argument|1
 dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1
 dcfs/backing.h|<file scope>|pointer_without_nullability|10
 dcfs/backing.h|<file scope>|optional_ref_argument|1
@@ -187,7 +185,6 @@ dcfs/backing_syscalls_test.cc|TEST|const_local_value|1
 dcfs/backing_syscalls_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing_test.cc|<file scope>|pointer_without_nullability|3
 dcfs/backing_test.cc|DbPath|concurrency-mt-unsafe|1
-dcfs/backing_test.cc|OtherDevice|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/backing_test.cc|TEST|capturing_mutating_lambda|1
 dcfs/backing_test.cc|TEST|const_local_value|1
@@ -209,11 +206,6 @@ dcfs/clone_source_test.cc|WrapThinMount|pointer_without_nullability|3
 dcfs/context.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/context.h|<file scope>|pointer_without_nullability|9
 dcfs/context.h|Observe|pointer_without_nullability|1
-dcfs/device_id.cc|DeviceId::Parse|cppcoreguidelines-avoid-magic-numbers|5
-dcfs/device_id.cc|DeviceId::Serialize|cppcoreguidelines-avoid-magic-numbers|4
-dcfs/device_id.cc|DeviceId::ToString|cppcoreguidelines-avoid-magic-numbers|13
-dcfs/device_id.cc|GetDeviceId|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/device_id.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/device_id_fault_test.cc|<file scope>|google-runtime-int|2
 dcfs/device_id_fault_test.cc|<file scope>|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|GetFaults|static_new_state|1
@@ -222,7 +214,6 @@ dcfs/device_id_fault_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/device_id_fault_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/device_id_fault_test.cc|__wrap_fstatfs64|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|__wrap_ioctl|google-runtime-int|1
-dcfs/device_id_test.cc|GetDeviceIdForPath|pointer_without_nullability|1
 dcfs/device_id_test.cc|TEST|concurrency-mt-unsafe|2
 dcfs/device_id_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|34
 dcfs/dir_cache_fs.cc|<file scope>|modernize-deprecated-headers|1
@@ -266,12 +257,10 @@ dcfs/dir_cache_fs.h|<file scope>|optional_ref_argument|1
 dcfs/dir_cache_fs.h|OpenForWriteSet|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
 dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|4
-dcfs/dir_cache_fs_test.cc|<file scope>|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|<file scope>|pointer_without_nullability|31
 dcfs/dir_cache_fs_test.cc|AddSession|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|AnswerFakeSubvolumeInfo|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|AsRootWithout|pointer_without_nullability|1
-dcfs/dir_cache_fs_test.cc|BackingAtime|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|BackingAtime|status_dropped|1
 dcfs/dir_cache_fs_test.cc|BatchForgetOn|const_local_value|1
 dcfs/dir_cache_fs_test.cc|BatchForgetOn|pointer_without_nullability|1
@@ -368,7 +357,7 @@ dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|120
 dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|167
 dcfs/dir_cache_fs_test.cc|TEST_F|google-runtime-int|1
-dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|5
+dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-inconsistent-ifelse-braces|35
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-isolate-declaration|3
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-math-missing-parentheses|4
@@ -1967,7 +1956,6 @@ dcfs/backing_syscalls.h|<file scope>|char_pointer_string|5
 dcfs/backing_test.cc|TEST_F|char_pointer_string|1
 dcfs/device_id_fault_test.cc|IdOf|char_pointer_string|1
 dcfs/device_id_fault_test.cc|TEST_F|char_pointer_string|1
-dcfs/device_id_test.cc|GetDeviceIdForPath|char_pointer_string|1
 dcfs/device_id_test.cc|TEST|char_pointer_string|2
 dcfs/dir_cache_fs.cc|ErrnoName|char_pointer_string|1
 dcfs/dir_cache_fs.cc|DirCacheFS::RetiredInMemory|optional_ref_argument|1

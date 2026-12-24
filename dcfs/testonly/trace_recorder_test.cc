@@ -66,8 +66,8 @@ using ::testing::SizeIs;
 // chosen: any byte; the tests only compare Source() with itself.
 constexpr uint8_t kSourceByte = 0xAB;
 
-DeviceId Source() {
-  DeviceId id;
+SourceIdentity Source() {
+  SourceIdentity id;
   id.uuid.fill(kSourceByte);
   return id;
 }
@@ -95,7 +95,7 @@ class TraceRecorderTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(db_,
                          sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
-    ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = Source(),
+    ASSERT_THAT(Migrate(db_, RootIdentity{.source = Source(),
                                           .backing_ino = 2,
                                           .btime = std::nullopt}),
                 IsOk());
@@ -1311,7 +1311,7 @@ class DaemonProcessTest : public TraceRecorderTest {
         db_,
         sqlite3::ConnectionFactory{.path = absl::StrCat(path_, "_cache.db")}
             .Open());
-    ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = Source(),
+    ASSERT_THAT(Migrate(db_, RootIdentity{.source = Source(),
                                           .backing_ino = 2,
                                           .btime = std::nullopt}),
                 IsOk());

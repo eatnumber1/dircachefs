@@ -164,6 +164,8 @@
 //test/qemu:kernel_facts_nfs_cpus_lib
 //test/qemu:kernel_facts_nfs_lib
 //test/qemu:kernel_facts_nfs_stack
+//test/qemu:nfs_source_test_btrfs_bin
+//test/qemu:nfs_source_test_ext4_bin
 //dcfs/testonly:files_test_bin
 //dcfs/testonly:cost_counter_test_bin
 //dcfs/testonly:trace_recorder_test_bin

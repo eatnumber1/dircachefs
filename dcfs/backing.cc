@@ -2,6 +2,7 @@
 #include "dcfs/backing.h"
 
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <asm-generic/errno.h>
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/capability.h>  // CAP_FSETID
@@ -108,7 +109,7 @@ int ErrnoOf(const absl::Status &status) {
 // right before every backing syscall made by a function of this file that
 // holds a Context, and before every call such a function makes into code
 // without one that makes backing syscalls (this file's descriptor-only
-// helpers, AsCaller, FileHandle, GetDeviceId), with no database access in
+// helpers, AsCaller, FileHandle, IdentifySource), with no database access in
 // between: the point where "no transaction spans a backing syscall" must
 // hold. Code without a Context cannot open a transaction, so nothing it
 // does in between can break it. `what` names the call for the message.
@@ -650,14 +651,6 @@ std::string FormatTime(const struct timespec &ts) {
   return FormatTime(ts.tv_sec, static_cast<uint32_t>(ts.tv_nsec));
 }
 
-// The (seconds, nanoseconds) form, for an absl::Time: a time from
-// FromTimespec is finite and at most a nanosecond fine, so ToTimespec
-// neither saturates nor rounds. Not an overload of FormatTime: a call with
-// an absl::Time would find absl::FormatTime by argument-dependent lookup.
-std::string FormatTimeOf(absl::Time time) {
-  return FormatTime(absl::ToTimespec(time));
-}
-
 // All xattrs of the object `fd` (any fd, including O_PATH on a symlink or
 // device) refers to. Reads through /proc/self/fd rather than reopening the
 // object, so it works for every file type, never blocks on a FIFO or
@@ -915,6 +908,15 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
   return ProbeObject(ctx, *child, name, stx);
 }
 
+// The change time `stx` gives, if it gives one. One in second 0 is made up, by
+// a filesystem that keeps none for its root (fs/fat/inode.c:fat_read_root,
+// Linux v6.18).
+std::optional<absl::Time> KnownCtime(const struct statx &stx) {
+  std::optional<StatxTimeSet> times = StatxTimes(stx);
+  if (!times.has_value() || stx.stx_ctime.tv_sec == 0) return std::nullopt;
+  return times->ctime;
+}
+
 struct RootProbe {
   RootIdentity identity;
   int64_t f_type = 0;  // statfs(2)'s
@@ -925,8 +927,8 @@ struct RootProbe {
 absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   RootProbe probe;
   // No database access below: one check covers every call.
-  BackingCall(ctx, "GetDeviceId, fstatfs, statx, ReadGeneration");
-  ASSIGN_OR_RETURN(probe.identity.device_id, GetDeviceId(source_fd));
+  BackingCall(ctx, "IdentifySource, fstatfs, statx, name_to_handle_at");
+  ASSIGN_OR_RETURN(probe.identity.source, IdentifySource(source_fd));
   ASSIGN_OR_RETURN(struct statfs sfs, BackingFstatfs(source_fd));
   probe.f_type = static_cast<int64_t>(sfs.f_type);
   // ext4, xfs and btrfs report their exact byte limit (255; Linux v7.3-rc7
@@ -942,6 +944,16 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   ASSIGN_OR_RETURN(probe.identity.backing_gen,
                    ReadGeneration(source_fd, probe.stx.stx_mode));
   probe.identity.btime = KnownBtime(probe.stx);
+  probe.identity.ctime = KnownCtime(probe.stx);
+  absl::StatusOr<FileHandle> handle = FileHandle::FromFd(source_fd);
+  if (!handle.ok() && ErrnoOf(handle.status()) == EOVERFLOW) {
+    return absl::StatusBuilder(handle.status())
+           << "SOURCE's file handles are longer than Linux takes ("
+           << MAX_HANDLE_SZ
+           << " bytes; an NFS client's hold the server's), and dcfs reaches "
+              "objects only by handle";
+  }
+  ASSIGN_OR_RETURN(probe.identity.handle, std::move(handle));
   return probe;
 }
 
@@ -958,47 +970,23 @@ absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
   return probe.identity;
 }
 
-// Refuses a cache database built for another directory on the same
-// filesystem (audit-crash F4): SOURCE pointed elsewhere, or the source
-// directory was replaced while dcfs was down. The root row keeps the backing
-// identity it was created with (Migrate seeds it from ProbeRoot; InitRoot
-// adds the handle), and reusing it would serve the old directory's cached
-// tree under the new one, whose handles still decode on this filesystem.
-// The identity includes the birth time (audit F6):
-// the same inode number, generation and handle with another known one is
-// another object.
-absl::Status CheckRootMatchesCache(Context &ctx,
-                                   const FileDescriptor &source_fd,
-                                   const RootIdentity &root,
-                                   std::string_view cache_db) {
-  absl::StatusOr<BackingIdentity> stored_root =
-      GetBackingIdentity(ctx, kRootInode);
-  RETURN_IF_ERROR(RefuseDamagedDatabase(cache_db, stored_root.status()));
-  absl::StatusOr<FileHandle> stored_handle = GetHandle(ctx, kRootInode);
-  if (!stored_handle.ok() && !absl::IsNotFound(stored_handle.status())) {
-    return RefuseDamagedDatabase(cache_db, stored_handle.status());
+absl::StatusOr<ObjectNow> LookAtObject(Context &ctx,
+                                       const FileDescriptor &source_fd,
+                                       const CachedObject &object) {
+  BackingCall(ctx, "open_by_handle_at, statx");
+  absl::StatusOr<struct statx> stx = [&]() -> absl::StatusOr<struct statx> {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     object.handle.OpenOn(source_fd, O_PATH | O_NOFOLLOW));
+    return BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask);
+  }();
+  if (!stx.ok()) {
+    if (ErrnoOf(stx.status()) == ESTALE) return ObjectNow::kNoAnswer;
+    return stx.status();
   }
-  BackingCall(ctx, "FileHandle::FromFd");
-  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(source_fd));
-  bool same = stored_root->ino == root.backing_ino &&
-              (stored_root->gen == 0 || root.backing_gen == 0 ||
-               stored_root->gen == root.backing_gen) &&
-              BtimesAgree(stored_root->btime, root.btime) &&
-              (!stored_handle.ok() || *stored_handle == handle);
-  if (!same) {
-    auto birth_time = [](const std::optional<absl::Time> &btime) {
-      return btime ? FormatTimeOf(*btime) : std::string("unknown");
-    };
-    return FailedPreconditionErrorBuilder()
-           << "Cache database " << cache_db
-           << " was created for a different source directory (inode "
-           << stored_root->ino << ", generation " << stored_root->gen
-           << ", birth time " << birth_time(stored_root->btime)
-           << ") than SOURCE (inode " << root.backing_ino << ", generation "
-           << root.backing_gen << ", birth time " << birth_time(root.btime)
-           << "); " << DeleteDatabaseAdvice(cache_db);
-  }
-  return absl::OkStatus();
+  if (stx->stx_ino != object.ino) return ObjectNow::kChanged;
+  std::optional<absl::Time> ctime = KnownCtime(*stx);
+  if (!ctime.has_value()) return ObjectNow::kNoAnswer;
+  return *ctime == object.ctime ? ObjectNow::kUnchanged : ObjectNow::kChanged;
 }
 
 namespace {
@@ -1008,16 +996,6 @@ absl::Status SyncIfOwed(Context &ctx);
 
 absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, source_fd));
-  const DeviceId &device = probe.identity.device_id;
-  ASSIGN_OR_RETURN(DeviceId stored, GetSourceIdentity(ctx.db));
-  if (stored != device) {
-    return FailedPreconditionErrorBuilder()
-           << "Cache database belongs to a different filesystem ("
-           << stored.ToString() << ") than the source (" << device.ToString()
-           << ")";
-  }
-  BackingCall(ctx, "FileHandle::FromFd");
-  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(source_fd));
   // The access-time rule reads mirror (step 23.3): the source mount's.
   BackingCall(ctx, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(source_fd));
@@ -1042,8 +1020,8 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   // facts above (SyncfsMadeDurable).
   RETURN_IF_ERROR(SyncIfOwed(ctx));
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    RETURN_IF_ERROR(
-        UpsertRoot(ctx, handle, probe.stx, probe.identity.backing_gen));
+    RETURN_IF_ERROR(UpsertRoot(ctx, probe.identity.handle, probe.stx,
+                               probe.identity.backing_gen));
     return EnsureDirectory(ctx, kRootInode);
   }));
   // Model: a whole getattr fill of the root (nothing is in flight yet); a

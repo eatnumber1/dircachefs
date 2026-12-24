@@ -8,7 +8,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <span>
+#include <ranges>
 #include <string>
 #include <string_view>
 
@@ -17,56 +17,64 @@
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_format.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_allowing_o_path.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
+#include "dcfs/subvolume.h"
 
 namespace dcfs {
 
-std::string DeviceId::Serialize() const {
-  std::string out;
-  out.reserve(24);
-  out.append(reinterpret_cast<const char *>(uuid.data()), uuid.size());
-  for (int i = 0; i < 8; ++i) {
-    out.push_back(static_cast<char>((subvol_id >> (8 * i)) & 0xFF));
+namespace {
+
+constexpr size_t kUuidEnd = 1 + kUuidBytes;
+constexpr size_t kFsUuidSize = kUuidEnd + sizeof(uint64_t);
+
+}  // namespace
+
+std::string SourceIdentity::Serialize() const {
+  std::string out(1, static_cast<char>(kind));
+  if (kind == Kind::kNfs) return out;
+  out.append(uuid.begin(), uuid.end());
+  constexpr int kByteBits = 8;
+  for (uint64_t rest = subvol_id; out.size() < kFsUuidSize;
+       rest >>= kByteBits) {
+    out.push_back(static_cast<char>(rest & UINT8_MAX));
   }
   return out;
 }
 
-absl::StatusOr<DeviceId> DeviceId::Parse(std::string_view data) {
-  if (data.size() != 24) {
+absl::StatusOr<SourceIdentity> SourceIdentity::Parse(std::string_view data) {
+  if (data.size() == 1 && data.front() == static_cast<char>(Kind::kNfs)) {
+    return SourceIdentity{.kind = Kind::kNfs};
+  }
+  if (data.size() != kFsUuidSize ||
+      data.front() != static_cast<char>(Kind::kFsUuid)) {
     return InvalidArgumentErrorBuilder()
-           << "DeviceId::Parse: expected a 24-byte value, got " << data.size()
-           << " bytes";
+           << "SourceIdentity::Parse: no identity: "
+           << absl::BytesToHexString(data);
   }
-
-  DeviceId id;
-  absl::c_copy(std::span(data).first(16), id.uuid.begin());
-
-  uint64_t subvol_id = 0;
-  for (size_t i = 0; i < 8; ++i) {
-    subvol_id |= static_cast<uint64_t>(static_cast<uint8_t>(data[16 + i]))
-                 << (8 * i);
+  SourceIdentity id;
+  absl::c_copy(data.substr(1, kUuidBytes), id.uuid.begin());
+  for (char byte : std::views::reverse(data.substr(kUuidEnd))) {
+    constexpr int kByteBits = 8;
+    id.subvol_id = (id.subvol_id << kByteBits) | static_cast<uint8_t>(byte);
   }
-  id.subvol_id = subvol_id;
   return id;
 }
 
-std::string DeviceId::ToString() const {
-  std::string s = absl::StrFormat(
-      "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
-      uuid[0], uuid[1], uuid[2], uuid[3], uuid[4], uuid[5], uuid[6], uuid[7],
-      uuid[8], uuid[9], uuid[10], uuid[11], uuid[12], uuid[13], uuid[14],
-      uuid[15]);
-  if (subvol_id != 0) {
-    absl::StrAppend(&s, "/subvol=", subvol_id);
-  }
-  return s;
+std::string SourceIdentity::ToString() const {
+  if (kind == Kind::kNfs) return "NFS";
+  std::string hex = absl::BytesToHexString(std::string_view(
+      reinterpret_cast<const char *>(uuid.data()), uuid.size()));
+  // 8-4-4-4-12: a dash before each group but the first, from the last on.
+  for (size_t at : {20U, 16U, 12U, 8U}) hex.insert(at, 1, '-');
+  if (subvol_id != 0) absl::StrAppend(&hex, "/subvol=", subvol_id);
+  return hex;
 }
 
 namespace {
@@ -79,15 +87,20 @@ absl::StatusOr<int64_t> GetFsType(const FileDescriptor &fd) {
 
 }  // namespace
 
-absl::StatusOr<DeviceId> GetDeviceId(const FileDescriptor &fd) {
+absl::StatusOr<SourceIdentity> IdentifySource(const FileDescriptor &fd) {
   int64_t f_type = 0;
   ASSIGN_OR_RETURN(f_type, GetFsType(fd));
 
-  DeviceId id;
-  if (DeviceIdentityFor(f_type) == DeviceIdentity::kBtrfsFsInfo) {
+  SourceIdentity id;
+  DeviceIdentity from = DeviceIdentityFor(f_type);
+  if (from == DeviceIdentity::kBtrfsFsInfo) {
     ASSIGN_OR_RETURN(BtrfsIdentity btrfs, GetBtrfsIdentity(fd));
     id.uuid = btrfs.fsid;
     id.subvol_id = btrfs.tree_id;
+    return id;
+  }
+  if (from == DeviceIdentity::kNfsType) {
+    id.kind = SourceIdentity::Kind::kNfs;
     return id;
   }
 
@@ -99,12 +112,17 @@ absl::StatusOr<DeviceId> GetDeviceId(const FileDescriptor &fd) {
     if (saved_errno == ENOTTY || saved_errno == EOPNOTSUPP ||
         saved_errno == ENOSYS) {
       return UnimplementedErrorBuilder()
-             << FstypeName(f_type) << " does not support FS_IOC_GETFSUUID";
+             << FstypeName(f_type)
+             << " gives no filesystem UUID (FS_IOC_GETFSUUID), so dcfs could "
+                "not tell one "
+             << FstypeName(f_type)
+             << " filesystem from another, and might serve one's cache for "
+                "the other";
     }
     return absl::StatusBuilder(status) << "FS_IOC_GETFSUUID";
   }
 
-  if (fsuuid.len != 16) {
+  if (fsuuid.len != kUuidBytes) {
     return FailedPreconditionErrorBuilder()
            << "FS_IOC_GETFSUUID returned an unexpected uuid length: "
            << static_cast<int>(fsuuid.len);

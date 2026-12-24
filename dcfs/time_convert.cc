@@ -3,6 +3,8 @@
 
 #include <cstdint>
 #include <ctime>
+#include <optional>
+#include <string>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -30,6 +32,15 @@ absl::StatusOr<struct timespec> TimespecFromTime(absl::Time time) {
     return absl::InvalidArgumentError("an infinite time has no timespec");
   }
   return absl::ToTimespec(time);
+}
+
+std::string FormatTimeOf(absl::Time time) {
+  struct timespec ts = absl::ToTimespec(time);
+  return absl::StrFormat("%d.%09d", ts.tv_sec, ts.tv_nsec);
+}
+
+bool BtimesAgree(std::optional<absl::Time> a, std::optional<absl::Time> b) {
+  return !a || !b || *a == *b;
 }
 
 }  // namespace dcfs

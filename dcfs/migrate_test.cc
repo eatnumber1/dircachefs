@@ -3,25 +3,31 @@
 
 #include <fcntl.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -40,15 +46,16 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Ne;
 using ::testing::Not;
+using ::testing::SizeIs;
 
-DeviceId TestDeviceId(uint8_t fill) {
-  DeviceId id;
+SourceIdentity TestSource(uint8_t fill) {
+  SourceIdentity id;
   id.uuid.fill(fill);
   return id;
 }
 
 RootIdentity TestRoot() {
-  return RootIdentity{.device_id = TestDeviceId(0xAB),
+  return RootIdentity{.source = TestSource(0xAB),
                       .backing_ino = 2,
                       .backing_gen = 0,
                       .btime = std::nullopt};
@@ -82,8 +89,8 @@ TEST_F(MigrateTest, FreshDatabaseMigratesAndSeedsRoot) {
 
   EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
 
-  ASSERT_OK_AND_ASSIGN(DeviceId source, GetSourceIdentity(db_));
-  EXPECT_EQ(source, root.device_id);
+  ASSERT_OK_AND_ASSIGN(SourceIdentity source, GetSourceIdentity(db_));
+  EXPECT_EQ(source, root.source);
 
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * stmt,
@@ -165,7 +172,7 @@ TEST_F(MigrateTest, MigratingAgainIsANoOp) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(DeviceId device_before, GetSourceIdentity(db_));
+  ASSERT_OK_AND_ASSIGN(SourceIdentity device_before, GetSourceIdentity(db_));
   ASSERT_OK_AND_ASSIGN(int64_t inodes_before, CountRows(db_, "inodes"));
   ASSERT_OK_AND_ASSIGN(int64_t dirs_before, CountRows(db_, "directories"));
 
@@ -294,7 +301,8 @@ TEST_F(MigrateTest, MissingCacheStateRowIsCorrupt) {
 // including the device id's raw bytes -- as TEXT, and dentries had no
 // `refused` column (amendment 12, step 4.8) -- dropped here since this
 // starts from a fresh (current-schema) database, which already has it.
-absl::Status DowngradeToV1(sqlite3::Connection &db, const DeviceId &device) {
+absl::Status DowngradeToV1(sqlite3::Connection &db,
+                           const SourceIdentity &device) {
   RETURN_IF_ERROR(db.ExecScript(
       "DROP TRIGGER inodes_delete_unknowns; "
       "CREATE TABLE dentries_v1 (parent INTEGER NOT NULL REFERENCES "
@@ -328,7 +336,7 @@ absl::Status DowngradeToV1(sqlite3::Connection &db, const DeviceId &device) {
 TEST_F(MigrateTest, AV1CacheStartsFresh) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(DowngradeToV1(db_, root.device_id), IsOk());
+  ASSERT_THAT(DowngradeToV1(db_, root.source), IsOk());
   ASSERT_THAT(db_.Exec("INSERT INTO inodes "
                        "(id, backing_ino, backing_gen, fuse_gen) "
                        "VALUES (7, 70, 0, 12345)"),
@@ -342,7 +350,7 @@ TEST_F(MigrateTest, AV1CacheStartsFresh) {
   EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1));
   EXPECT_THAT(CountRows(db_, "inodes WHERE id = 1 AND fuse_gen = 0"),
               IsOkAndHolds(1));
-  EXPECT_THAT(GetSourceIdentity(db_), IsOkAndHolds(root.device_id));
+  EXPECT_THAT(GetSourceIdentity(db_), IsOkAndHolds(root.source));
   // v1 kept no clean-shutdown flag or dirty set: a sync is owed.
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
   ASSERT_THAT(Migrate(db_, root), IsOk());
@@ -368,7 +376,7 @@ TEST_F(MigrateTest, AMalformedSourceIdentityIsADamagedDatabase) {
               IsOk());
   EXPECT_THAT(Migrate(db_, TestRoot()),
               StatusIs(absl::StatusCode::kFailedPrecondition,
-                       AllOf(HasSubstr("DeviceId::Parse"),
+                       AllOf(HasSubstr("SourceIdentity::Parse"),
                              HasSubstr("delete the database"))));
 }
 
@@ -451,7 +459,7 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
   // top-level subvolume's root directory (BTRFS_FIRST_FREE_OBJECTID).
   constexpr uint8_t kOtherFill = 0xCD;
   constexpr uint64_t kBtrfsRootIno = 256;
-  RootIdentity other = {.device_id = TestDeviceId(kOtherFill),
+  RootIdentity other = {.source = TestSource(kOtherFill),
                         .backing_ino = kBtrfsRootIno,
                         .backing_gen = 0,
                         .btime = std::nullopt};
@@ -459,7 +467,7 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
   ASSERT_THAT(Migrate(db_, other), IsOk());
 
   EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
-  EXPECT_THAT(GetSourceIdentity(db_), IsOkAndHolds(other.device_id));
+  EXPECT_THAT(GetSourceIdentity(db_), IsOkAndHolds(other.source));
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
   // A fresh database: the start syncs the backing once.
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
@@ -477,7 +485,7 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
 TEST_F(MigrateTest, OlderThanV1FailsPrecondition) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(DowngradeToV1(db_, root.device_id), IsOk());
+  ASSERT_THAT(DowngradeToV1(db_, root.source), IsOk());
   ASSERT_THAT(
       db_.Exec("UPDATE meta SET value = '0' WHERE key = 'schema_version'"),
       IsOk());
@@ -495,7 +503,7 @@ TEST_F(MigrateTest, OlderThanV1FailsPrecondition) {
 TEST_F(MigrateTest, AV1VersionThatIsNotANumberIsCorrupt) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(DowngradeToV1(db_, root.device_id), IsOk());
+  ASSERT_THAT(DowngradeToV1(db_, root.source), IsOk());
   ASSERT_THAT(db_.Exec("UPDATE meta SET value = 'two' WHERE key = "
                        "'schema_version'"),
               IsOk());
@@ -632,7 +640,7 @@ TEST_F(MigrateTest, CacheStateIsTypedAndMetaIsGone) {
           "INSERT INTO meta VALUES ('schema_version', '1'), "
           "('gen_counter', '12345');"),
       IsOk());
-  std::string device_bytes = root.device_id.Serialize();
+  std::string device_bytes = root.source.Serialize();
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * insert,
       db_.Prepared("INSERT INTO meta VALUES ('source_device_id', ?)"));
@@ -668,32 +676,304 @@ TEST_F(MigrateTest, ADatabaseThatCannotBeAskedIsAnError) {
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   // Every statement is interrupted (SQLITE_INTERRUPT, no storage failure).
   sqlite3_progress_handler(db_.Get(), 1, [](void *) { return 1; }, nullptr);
-  EXPECT_THAT(IsOfOlderSchema(db_), Not(IsOk()));
   EXPECT_THAT(Migrate(db_, TestRoot()), Not(IsOk()));
   EXPECT_THAT(HeldMountsOfThisBoot(db_), Not(IsOk()));
   EXPECT_THAT(LiveDeadConnections(db_, FileDescriptor()), Not(IsOk()));
-  EXPECT_THAT(RefuseColdStartOverLiveMount(db_, "cache.db", FileDescriptor()),
-              Not(IsOk()));
+  EXPECT_THAT(
+      RefuseColdStartOverLiveMount(db_, "cache.db", FileDescriptor(), "is old"),
+      Not(IsOk()));
   sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
 }
 
-// Which versions a start replaces: the ones before this build's, no other. A
-// cache_state with no version is an error.
-TEST_F(MigrateTest, OnlyAKnownEarlierVersionIsOfAnOlderSchema) {
-  EXPECT_THAT(IsOfOlderSchema(db_), IsOkAndHolds(false)) << "no cache";
-  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+// Which versions a start replaces: the ones before this build's, no other, and
+// only if it may. A cache_state with no version is an error.
+TEST_F(MigrateTest, OnlyAKnownEarlierVersionIsReplacedAndOnlyIfItMayBe) {
+  std::vector<std::string> asked;
+  auto refuse = [&](std::string_view why) -> absl::Status {
+    asked.emplace_back(why);
+    return FailedPreconditionErrorBuilder() << "not now";
+  };
+  StartFacts facts = {.may_start_cold = refuse};
+  EXPECT_THAT(Migrate(db_, TestRoot(), facts), IsOk()) << "no cache";
   for (int version :
        {0, 1, kSchemaVersion - 1, kSchemaVersion, kSchemaVersion + 1}) {
+    asked.clear();
     ASSERT_THAT(db_.Exec(absl::StrCat(
                     "UPDATE cache_state SET schema_version = ", version)),
                 IsOk());
-    EXPECT_THAT(IsOfOlderSchema(db_),
-                IsOkAndHolds(version >= 1 && version < kSchemaVersion))
+    bool older = version >= 1 && version < kSchemaVersion;
+    EXPECT_EQ(Migrate(db_, TestRoot(), facts).ok(), version == kSchemaVersion)
         << version;
+    EXPECT_EQ(asked.size(), older ? 1u : 0u) << version;
+    EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(version)) << "untouched";
   }
   ASSERT_THAT(db_.Exec("ALTER TABLE cache_state DROP COLUMN schema_version"),
               IsOk());
-  EXPECT_THAT(IsOfOlderSchema(db_), StatusIs(absl::StatusCode::kInternal));
+  EXPECT_THAT(Migrate(db_, TestRoot(), facts),
+              StatusIs(absl::StatusCode::kInternal));
+}
+
+// A cold start that cannot take the old cache's tables away keeps it: here one
+// is of a module that is not there.
+TEST_F(MigrateTest, AnOlderCacheThatCannotBeDroppedIsKept) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  ASSERT_THAT(
+      db_.ExecScript("UPDATE cache_state SET schema_version = 1;"
+                     "PRAGMA writable_schema = ON;"
+                     "INSERT INTO sqlite_schema VALUES ('table', 'odd', 'odd',"
+                     " 0, 'CREATE VIRTUAL TABLE odd USING no_such_module');"
+                     "PRAGMA writable_schema = RESET"),
+      IsOk());
+  EXPECT_THAT(Migrate(db_, TestRoot()), Not(IsOk()));
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1));
+}
+
+TEST_F(MigrateTest, ACacheOfAnotherFilesystemIsRefused) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  constexpr uint8_t kOtherFill = 0xCD;
+  for (const SourceIdentity &other :
+       {TestSource(kOtherFill),
+        SourceIdentity{.kind = SourceIdentity::Kind::kNfs}}) {
+    RootIdentity root = TestRoot();
+    root.source = other;
+    EXPECT_THAT(Migrate(db_, root),
+                StatusIs(absl::StatusCode::kFailedPrecondition,
+                         AllOf(HasSubstr(absl::StrCat(
+                                   "created for filesystem ",
+                                   TestRoot().source.ToString(),
+                                   ", but SOURCE is on ", other.ToString())),
+                               HasSubstr("delete the database"))));
+  }
+}
+
+// On NFS the root says little (two servers' exports with one fsid= number have
+// equal ones), so a start also needs an object that is as the cache has it
+// (formal/ident.tla, Proven; known_bugs/ident_net_root_alone_proves). The cache
+// here is as an orderly stop leaves it, and each start is over another mount.
+class NfsProofTest : public MigrateTest {
+ protected:
+  void SetUp() override {
+    MigrateTest::SetUp();
+    root_.source = {.kind = SourceIdentity::Kind::kNfs};
+    root_.handle = {.handle_type = 1, .bytes = {1}};
+    root_.ctime = absl::FromUnixSeconds(kRootChange);
+    ASSERT_THAT(Migrate(db_, root_), IsOk());
+    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+    ASSERT_THAT(SetMountId(db_, kMount), IsOk());
+    Sql(
+        absl::StrCat("UPDATE inodes SET attrs_valid = 1, ctime_ns = 0, "
+                     "ctime_s = ",
+                     kRootChange, " WHERE id = 1"));
+  }
+
+  void Sql(const std::string &sql) {
+    ASSERT_THAT(db_.ExecScript(sql), IsOk()) << sql;
+  }
+
+  // The inode number of the `n`th object that AddRows adds.
+  static uint64_t Ino(int n) { return kFirstIno + static_cast<uint64_t>(n); }
+
+  // Rows of `count` objects, each with its inode number for a change time.
+  void AddRows(int count) {
+    Sql(absl::StrCat(
+        "WITH RECURSIVE n(i) AS (SELECT ", Ino(0),
+        " UNION ALL SELECT i + 1 FROM n WHERE i < ", Ino(count - 1),
+        ") "
+        "INSERT INTO inodes (backing_ino, backing_gen, fuse_gen, handle_type, "
+        "handle, attrs_valid, ctime_s, ctime_ns) "
+        "SELECT i, 0, 7, 1, x'02', 1, i, 0 FROM n"));
+  }
+
+  // A start over SOURCE as `root` has its root and with the objects `there`
+  // unchanged on it, and any other as `otherwise_`. `asked_` is then what it
+  // asked about.
+  absl::Status Start(const RootIdentity &root, std::vector<uint64_t> there = {},
+                     std::string boot = "another boot",
+                     uint64_t mount_id = kMount) {
+    asked_.clear();
+    auto look_at =
+        [&asked = asked_, &answer = answer_, &there, &otherwise = otherwise_](
+            const CachedObject &object) -> absl::StatusOr<ObjectNow> {
+      asked.push_back(object.ino);
+      EXPECT_EQ(object.handle, (FileHandle{.handle_type = 1, .bytes = {2}}));
+      EXPECT_EQ(object.ctime,
+                absl::FromUnixSeconds(static_cast<int64_t>(object.ino)));
+      RETURN_IF_ERROR(answer);
+      return absl::c_linear_search(there, object.ino) ? ObjectNow::kUnchanged
+                                                      : otherwise;
+    };
+    return Migrate(
+        db_, root,
+        {.boot_id = std::move(boot), .mount_id = mount_id, .look_at = look_at});
+  }
+
+  // SOURCE's root as another server's: the same in all but its change time.
+  RootIdentity Elsewhere() const {
+    RootIdentity root = root_;
+    root.ctime = absl::FromUnixSeconds(kRootChange + 1);
+    return root;
+  }
+
+  static constexpr uint64_t kFirstIno = 10;
+  static constexpr int64_t kRootChange = 1'700'000'000;
+  static constexpr uint64_t kMount = 77;
+  RootIdentity root_ = TestRoot();
+  std::vector<uint64_t> asked_;
+  ObjectNow otherwise_ = ObjectNow::kChanged;
+  absl::Status answer_ = absl::OkStatus();
+};
+
+// The usual start costs the server nothing more.
+TEST_F(NfsProofTest, TheRootsOwnChangeTimeIsEnough) {
+  AddRows(1);
+  Sql("INSERT INTO dirty (inode, seq) VALUES (1, 1)");
+  EXPECT_THAT(Start(root_), IsOk());
+  EXPECT_THAT(asked_, IsEmpty());
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(2)) << "kept";
+}
+
+TEST_F(NfsProofTest, ARowThatIsAsItWasIsEnough) {
+  constexpr int kRows = 3;
+  AddRows(kRows);
+  EXPECT_THAT(Start(Elsewhere(), {Ino(1), Ino(2)}), IsOk());
+  EXPECT_THAT(asked_, ElementsAre(Ino(0), Ino(1)))
+      << "the first that is ends it";
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(kRows + 1)) << "kept";
+}
+
+// Another server's: refused, after a bounded number of questions, and left as
+// it was.
+TEST_F(NfsProofTest, ACacheOfWhichNothingIsAsItWasIsRefused) {
+  AddRows(kMaxRowsToTry + 1);
+  EXPECT_THAT(Start(Elsewhere(), {Ino(kMaxRowsToTry)}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       AllOf(HasSubstr("another NFS server or export"),
+                             HasSubstr("delete the database"))));
+  EXPECT_THAT(asked_, SizeIs(kMaxRowsToTry));
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(kMaxRowsToTry + 2));
+  // Nor is any by the default, which is for a source with a UUID.
+  EXPECT_THAT(Migrate(db_, Elsewhere()),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  // So with no row to ask about, by the root alone.
+  Sql("DELETE FROM inodes WHERE id > 1");
+  EXPECT_THAT(Start(Elsewhere()),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+}
+
+// ESTALE from every object asked about does not say whose cache it is: the
+// server may only be starting. The start says so, unless something has shown
+// another change time.
+TEST_F(NfsProofTest, AServerThatOpensNothingIsNotCalledAnother) {
+  constexpr int kRows = 2;
+  AddRows(kRows);
+  otherwise_ = ObjectNow::kNoAnswer;
+  EXPECT_THAT(Start(Elsewhere()).ToString(),
+              HasSubstr("another NFS server or export"))
+      << "the root, whose row is current, has another";
+  Sql("INSERT INTO dirty (inode, seq) VALUES (1, 1)");
+  EXPECT_THAT(Start(Elsewhere()),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       AllOf(HasSubstr("says nothing of the 2 objects"),
+                             HasSubstr("start again"),
+                             Not(HasSubstr("was created for another")))));
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(kRows + 1)) << "kept";
+  otherwise_ = ObjectNow::kChanged;
+  EXPECT_THAT(Start(Elsewhere()).ToString(),
+              HasSubstr("another NFS server or export"));
+}
+
+// A filesystem without a change time for an object makes up 0, on every
+// instance: it proves nothing, and is no sign of another.
+TEST_F(NfsProofTest, AChangeTimeOfZeroProvesNothing) {
+  constexpr int kRows = 2;
+  AddRows(kRows);
+  Sql(
+      absl::StrCat("UPDATE inodes SET ctime_s = 0 WHERE id = 1 OR "
+                   "backing_ino = ",
+                   Ino(0)));
+  root_.ctime = std::nullopt;
+  otherwise_ = ObjectNow::kNoAnswer;
+  EXPECT_THAT(Start(root_).ToString(), HasSubstr("says nothing of the 1 "));
+  EXPECT_THAT(asked_, ElementsAre(Ino(1)));
+  // Nor is it a sign when only SOURCE has none: a FAT root that dcfs changed,
+  // mounted again on the server.
+  Sql(absl::StrCat("UPDATE inodes SET ctime_s = ", kRootChange,
+                   " WHERE id = 1"));
+  EXPECT_THAT(Start(root_).ToString(), HasSubstr("says nothing of the 1 "));
+}
+
+// Not asked about: a dirty row, whose object may have changed after it was last
+// durable, and one with unknown attributes (a file open for writing or mapped).
+TEST_F(NfsProofTest, OnlyKnownRowsThatAreNotDirtyAreAskedAbout) {
+  constexpr int kRows = 3;
+  AddRows(kRows);
+  Sql(
+      absl::StrCat("INSERT INTO dirty (inode, seq) SELECT id, 1 FROM inodes "
+                   "WHERE backing_ino = ",
+                   Ino(0),
+                   "; UPDATE inodes SET attrs_valid = 0 "
+                   "WHERE backing_ino = ",
+                   Ino(1)));
+  EXPECT_THAT(Start(Elsewhere(), {Ino(0), Ino(1), Ino(2)}), IsOk());
+  EXPECT_THAT(asked_, ElementsAre(Ino(2)));
+}
+
+// A row that is damaged is no proof and no reason to ask the next.
+TEST_F(NfsProofTest, ADamagedRowIsADamagedDatabase) {
+  AddRows(1);
+  Sql("UPDATE inodes SET handle_type = 1 << 40 WHERE id > 1");
+  EXPECT_THAT(Start(Elsewhere(), {Ino(0)}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("is damaged, or not dcfs's")));
+  EXPECT_THAT(asked_, IsEmpty());
+}
+
+// A server that cannot be asked says nothing of the cache.
+TEST_F(NfsProofTest, AnObjectThatCannotBeAskedAboutFailsTheStart) {
+  AddRows(1);
+  answer_ = ErrnoToStatus(EIO, "the server is away");
+  EXPECT_THAT(Start(Elsewhere()), StatusIs(testing::_, HasSubstr("is away")));
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(2)) << "kept";
+}
+
+// The last start's own mount is the same source, whatever the rows say.
+TEST_F(NfsProofTest, TheSameMountOnTheSameBootNeedsNoProof) {
+  AddRows(1);
+  Sql("INSERT INTO dirty (inode, seq) SELECT id, 1 FROM inodes");
+  EXPECT_THAT(Start(Elsewhere(), {}, "boot"), IsOk());
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(2)) << "kept";
+  EXPECT_THAT(asked_, IsEmpty());
+  EXPECT_THAT(Start(Elsewhere(), {}, "boot", kMount + 1), IsOk());
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1)) << "cold";
+}
+
+// With nothing to compare (the root dirty or its attributes unknown, and no
+// other row to ask about) nothing cached is known to be right: a cold cache in
+// its place, unless it may not be replaced
+// (known_bugs/ident_net_unproven_kept).
+TEST_F(NfsProofTest, ACacheWithNothingToCompareStartsCold) {
+  for (std::string_view unknown :
+       {"INSERT INTO dirty (inode, seq) VALUES (1, 1)",
+        "UPDATE inodes SET attrs_valid = 0"}) {
+    SCOPED_TRACE(unknown);
+    ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
+    AddRows(1);
+    Sql(absl::StrCat(unknown,
+                     "; UPDATE inodes SET attrs_valid = 0 "
+                     "WHERE id > 1"));
+    auto refuse = [](std::string_view why) -> absl::Status {
+      return FailedPreconditionErrorBuilder() << why;
+    };
+    EXPECT_THAT(Migrate(db_, Elsewhere(), {.may_start_cold = refuse}),
+                StatusIs(absl::StatusCode::kFailedPrecondition,
+                         HasSubstr("holds nothing that shows")));
+    EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(2)) << "kept";
+    // By the defaults no object is as it was, and a cold start is fine.
+    EXPECT_THAT(Migrate(db_, Elsewhere()), IsOk());
+    EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1)) << "cold";
+    EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
+  }
 }
 
 // The start's look forgets the connections that are gone, and is an error if

@@ -29,71 +29,84 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 
 constexpr std::array<uint8_t, 16> kZeroUuid{};
 
+// What the database stores comes back, of either kind.
 TEST(DeviceIdTest, SerializeParseRoundTrip) {
-  DeviceId id;
+  SourceIdentity uuid;
+  uuid.uuid = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+               0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10};
+  uuid.subvol_id = 0x1122334455667788ULL;
+  SourceIdentity zeros;
+  SourceIdentity nfs{.kind = SourceIdentity::Kind::kNfs};
+  for (const SourceIdentity &id : {uuid, zeros, nfs}) {
+    EXPECT_THAT(SourceIdentity::Parse(id.Serialize()), IsOkAndHolds(id))
+        << id.ToString();
+  }
+}
+
+// Any other kind or length is no identity: none at all, a UUID one byte short
+// or long, one of no kind, and an NFS one with something after it.
+TEST(DeviceIdTest, ParseRefusesWhatIsNoIdentity) {
+  std::string uuid = SourceIdentity{}.Serialize();
+  std::string nfs =
+      SourceIdentity{.kind = SourceIdentity::Kind::kNfs}.Serialize();
+  std::string no_kind = uuid;
+  no_kind[0] = 0;
+  for (const std::string &data : {std::string(), uuid.substr(1), uuid + "x",
+                                  no_kind, nfs + "x", std::string(1, '\x03')}) {
+    EXPECT_THAT(SourceIdentity::Parse(data),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << data.size() << " bytes";
+  }
+}
+
+// As the kernel prints a uuid, with btrfs's subvolume.
+TEST(DeviceIdTest, ToStringNamesTheFilesystem) {
+  SourceIdentity id;
   id.uuid = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
-             0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10};
-  id.subvol_id = 0x1122334455667788ULL;
-
-  std::string serialized = id.Serialize();
-  ASSERT_EQ(serialized.size(), 24u);
-
-  absl::StatusOr<DeviceId> parsed = DeviceId::Parse(serialized);
-  ASSERT_THAT(parsed, IsOk());
-  EXPECT_EQ(*parsed, id);
-}
-
-TEST(DeviceIdTest, SerializeParseRoundTripZeroSubvol) {
-  DeviceId id;
-  id.uuid = {0xff, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, 0x99, 0x88,
-             0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00};
-  id.subvol_id = 0;
-
-  absl::StatusOr<DeviceId> parsed = DeviceId::Parse(id.Serialize());
-  ASSERT_THAT(parsed, IsOk());
-  EXPECT_EQ(*parsed, id);
-}
-
-TEST(DeviceIdTest, ParseRejectsWrongLength) {
-  EXPECT_THAT(DeviceId::Parse(""),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(DeviceId::Parse("short"),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(DeviceId::Parse(std::string(25, 'x')),
-              StatusIs(absl::StatusCode::kInvalidArgument));
+             0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xf0};
+  EXPECT_EQ(id.ToString(), "01020304-0506-0708-090a-0b0c0d0e0ff0");
+  id.subvol_id = 5;
+  EXPECT_EQ(id.ToString(), "01020304-0506-0708-090a-0b0c0d0e0ff0/subvol=5");
+  EXPECT_EQ(SourceIdentity{.kind = SourceIdentity::Kind::kNfs}.ToString(),
+            "NFS");
 }
 
 TEST(DeviceIdTest, Equality) {
-  DeviceId a;
+  SourceIdentity a;
   a.uuid.fill(0x42);
   a.subvol_id = 7;
 
-  DeviceId b = a;
+  SourceIdentity b = a;
   EXPECT_EQ(a, b);
 
-  DeviceId different_subvol = a;
+  SourceIdentity different_subvol = a;
   different_subvol.subvol_id = 8;
   EXPECT_NE(a, different_subvol);
 
-  DeviceId different_uuid = a;
+  SourceIdentity different_uuid = a;
   different_uuid.uuid[0] ^= 0xFF;
   EXPECT_NE(a, different_uuid);
+
+  SourceIdentity nfs = a;
+  nfs.kind = SourceIdentity::Kind::kNfs;
+  EXPECT_NE(a, nfs);
 }
 
-// Opens `path` O_PATH and returns the DeviceId GetDeviceId() computes for
-// it, or the failing status (including from open() itself).
-absl::StatusOr<DeviceId> GetDeviceIdForPath(const char *path) {
+// Opens `path` O_PATH and returns the SourceIdentity IdentifySource() computes
+// for it, or the failing status (including from open() itself).
+absl::StatusOr<SourceIdentity> IdentifyPath(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::Cwd(), path, O_PATH));
-  return GetDeviceId(fd);
+  return IdentifySource(fd);
 }
 
 TEST(DeviceIdTest, GetDeviceIdRoot) {
-  absl::StatusOr<DeviceId> id = GetDeviceIdForPath("/");
+  absl::StatusOr<SourceIdentity> id = IdentifyPath("/");
   if (!id.ok() && absl::IsUnimplemented(id.status())) {
     // Genuine filesystem-feature absence, not a bug: "/" in the test guest
     // is the initramfs rootfs, which (like tmpfs) has no UUID and so does
@@ -104,7 +117,7 @@ TEST(DeviceIdTest, GetDeviceIdRoot) {
   EXPECT_NE(id->uuid, kZeroUuid);
 
   // A second O_PATH fd on the same directory must yield an equal id.
-  absl::StatusOr<DeviceId> id2 = GetDeviceIdForPath("/");
+  absl::StatusOr<SourceIdentity> id2 = IdentifyPath("/");
   ASSERT_THAT(id2, IsOk());
   EXPECT_EQ(*id, *id2);
 }
@@ -117,7 +130,7 @@ TEST(DeviceIdTest, GetDeviceIdTestTmpDir) {
   // TEST_TMPDIR is backed by a real ext4 disk (see the qemu_cc_test disks=
   // attribute on this target), which always supports FS_IOC_GETFSUUID on
   // the project's kernel; no skip needed.
-  absl::StatusOr<DeviceId> id = GetDeviceIdForPath(tmpdir);
+  absl::StatusOr<SourceIdentity> id = IdentifyPath(tmpdir);
   ASSERT_THAT(id, IsOk());
   EXPECT_NE(id->uuid, kZeroUuid);
 }
@@ -127,7 +140,7 @@ TEST(DeviceIdTest, GetDeviceIdTestTmpDir) {
 // not support FS_IOC_GETFSUUID at all -- no fs/btrfs/*.c file calls
 // super_set_uuid(), so the kernel's generic ioctl_getfsuuid() (fs/ioctl.c)
 // always returns ENOTTY for it, on every kernel version, not just this
-// project's. GetDeviceId() falls back to BTRFS_IOC_FS_INFO's fsid field in
+// project's. IdentifySource() falls back to BTRFS_IOC_FS_INFO's fsid field in
 // that case (see device_id.cc) -- this is a dcfs fix (not a test-only
 // workaround), since BTRFS_IOC_FS_INFO's fsid is the same stable
 // filesystem UUID `btrfs filesystem show`/blkid report, just reached via a
@@ -143,7 +156,7 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), mnt, 0755), IsOk());
   ASSERT_THAT(BackingMount("/dev/vdc", mnt, "btrfs", 0, nullptr), IsOk());
 
-  absl::StatusOr<DeviceId> id = GetDeviceIdForPath(mnt.c_str());
+  absl::StatusOr<SourceIdentity> id = IdentifyPath(mnt);
   ASSERT_THAT(id, IsOk()) << id.status();
   EXPECT_NE(id->uuid, kZeroUuid);
   // The root subvolume's own tree id (BTRFS_FS_TREE_OBJECTID) is always 5,
@@ -152,7 +165,7 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
 
   // A second O_PATH fd on the same mount must yield an equal id (same
   // consistency property GetDeviceIdRoot checks for a non-btrfs fs).
-  absl::StatusOr<DeviceId> id2 = GetDeviceIdForPath(mnt.c_str());
+  absl::StatusOr<SourceIdentity> id2 = IdentifyPath(mnt);
   ASSERT_THAT(id2, IsOk());
   EXPECT_EQ(*id, *id2);
 

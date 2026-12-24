@@ -354,17 +354,6 @@ absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id) {
   return attr;
 }
 
-absl::StatusOr<BackingIdentity> GetBackingIdentity(Context &ctx, InodeId id) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetAttr, id));
-  CachedAttr attr;
-  ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
-                     return DecodeIdentityAndTimes(row, 0, attr);
-                   }));
-  if (!found) return NoInode(id);
-  return BackingIdentity{
-      .ino = attr.backing_ino, .gen = attr.backing_gen, .btime = attr.btime};
-}
-
 namespace {
 
 // The columns of kSqlGetSubvolume and kSqlFindSubvolume, the attribute
@@ -441,10 +430,6 @@ std::optional<absl::Time> KnownBtime(const struct statx &stx) {
       .tv_sec = stx.stx_btime.tv_sec, .tv_nsec = stx.stx_btime.tv_nsec});
   if (!time.ok()) return std::nullopt;
   return *time;
-}
-
-bool BtimesAgree(std::optional<absl::Time> a, std::optional<absl::Time> b) {
-  return !a || !b || *a == *b;
 }
 
 namespace {

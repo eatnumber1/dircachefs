@@ -770,6 +770,23 @@
 //test/qemu:nfs_backing_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_backing_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_backing_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_source_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:nfs_source_test_btrfs | module_lockd | the modules bundle has lockd
+//test/qemu:nfs_source_test_btrfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_source_test_btrfs | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:nfs_source_test_btrfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_source_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:nfs_source_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_source_test_btrfs | nfs_server | the modules bundle has nfsd
+//test/qemu:nfs_source_test_btrfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_source_test_ext4 | module_lockd | the modules bundle has lockd
+//test/qemu:nfs_source_test_ext4 | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_source_test_ext4 | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:nfs_source_test_ext4 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_source_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:nfs_source_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_source_test_ext4 | nfs_server | the modules bundle has nfsd
+//test/qemu:nfs_source_test_ext4 | scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_test_btrfs_uml | io_counters | guest/nfs.sh:434 compares the disk's sectors-read counter for a verdict
 //test/qemu:nfs_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
 //test/qemu:nfs_test_btrfs_uml | module_nfsd | the modules bundle has nfsd

@@ -141,9 +141,9 @@ class QueryPlanTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(db_,
                          sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
-    DeviceId source;
+    SourceIdentity source;
     source.uuid.fill(0xAB);
-    ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = source,
+    ASSERT_THAT(Migrate(db_, RootIdentity{.source = source,
                                           .backing_ino = 2,
                                           .backing_gen = 0,
                                           .btime = std::nullopt}),

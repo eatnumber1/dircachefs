@@ -401,6 +401,26 @@ absl::Status Connection::Checkpoint() {
     if (IsStorageFailure(failed)) wal_->failure = failed;
     return failed;
   }
+  // LeaveWalAsFound's end: what the WAL holds now is this connection's.
+  sqlite3_db_config(db_, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 0,
+                    static_cast<int *>(nullptr));
+  return absl::OkStatus();
+}
+
+absl::Status Connection::LeaveWalAsFound() {
+  sqlite3_file *wal = nullptr;
+  RET_CHECK_EQ(sqlite3_file_control(db_, "main", SQLITE_FCNTL_JOURNAL_POINTER,
+                                    static_cast<void *>(&wal)),
+               SQLITE_OK);
+  // An in-memory database has none.
+  if (wal->pMethods == nullptr) return absl::OkStatus();
+  sqlite3_int64 size = 0;
+  RET_CHECK_EQ(wal->pMethods->xFileSize(wal, &size), SQLITE_OK);
+  // An empty one is this connection's own: it goes at the close.
+  if (size == 0) return absl::OkStatus();
+  RET_CHECK_EQ(sqlite3_db_config(db_, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1,
+                                 static_cast<int *>(nullptr)),
+               SQLITE_OK);
   return absl::OkStatus();
 }
 

@@ -1424,7 +1424,6 @@ cc_library(
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
-      "@absl//absl/strings:str_format",
     ],
 )
 
@@ -1437,7 +1436,7 @@ qemu_cc_test(
     # disk0, which only ever becomes TEST_TMPDIR): btrfs does not support
     # FS_IOC_GETFSUUID (no fs/btrfs/*.c caller of super_set_uuid as of this
     # writing -- see GetDeviceIdBtrfsUsesFsInfoFallback's comment), so
-    # GetDeviceId needs its own real btrfs filesystem to exercise the
+    # IdentifySource needs its own real btrfs filesystem to exercise the
     # BTRFS_IOC_FS_INFO fallback this step added.
     disks = [
         ("vdb", "ext4", "32M"),
@@ -1458,7 +1457,7 @@ qemu_cc_test(
     ],
 )
 
-# Fault-injection test for GetDeviceId (step 8, coverage gaps): link-time
+# Fault-injection test for IdentifySource (step 8, coverage gaps): link-time
 # --wraps of ioctl and fstatfs fake the ioctl errors, a wrong uuid length and
 # the btrfs answers; a target of its own, so the wrapping touches no other test.
 wrapped_qemu_cc_test(
@@ -1487,7 +1486,10 @@ wrapped_qemu_cc_test(
 
 cc_library(
     name = "mount_fds",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     srcs = ["mount_fds.cc"],
     hdrs = ["mount_fds.h"],
     deps = [
@@ -2103,7 +2105,10 @@ cc_test(
 
 cc_library(
     name = "file_handle",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     srcs = ["file_handle.cc"],
     hdrs = ["file_handle.h"],
     deps = [
@@ -3403,10 +3408,16 @@ cc_library(
 
 cc_library(
     name = "migrate",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     srcs = ["migrate.cc"],
     hdrs = ["migrate.h"],
     deps = [
+      "@absl//absl/functional:function_ref",
+      ":time_convert",
+      ":file_handle",
       ":device_id",
       ":ret_check",
       ":span_of",
@@ -3430,6 +3441,9 @@ qemu_cc_test(
     size = "small",
     srcs = ["migrate_test.cc"],
     deps = [
+      "@absl//absl/algorithm:container",
+      "@absl//absl/time",
+      ":file_handle",
       ":backing_syscalls",
       ":device_id",
       ":span_of",
@@ -3544,7 +3558,10 @@ cc_library(
 
 cc_library(
     name = "context",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     hdrs = ["context.h"],
     deps = [
       ":backing_filesystem",
@@ -3564,7 +3581,10 @@ cc_library(
 
 cc_library(
     name = "metadata_cache",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     srcs = ["metadata_cache.cc"],
     hdrs = ["metadata_cache.h"],
     deps = [
@@ -3627,6 +3647,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["metadata_cache_test.cc"],
     deps = [
+      ":time_convert",
       ":context",
       ":file_handle",
       ":metadata_cache",
@@ -3681,7 +3702,10 @@ qemu_cc_test(
 
 cc_library(
     name = "backing",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     srcs = ["backing.cc"],
     hdrs = ["backing.h"],
     deps = [
@@ -3829,7 +3853,7 @@ wrapped_qemu_cc_test(
         "-Wl,--wrap=pread64",
         "-Wl,--wrap=read",
     ],
-    # vdb: ProbeRoot/InitRoot need GetDeviceId (FS_IOC_GETFSUUID), which
+    # vdb: ProbeRoot/InitRoot need IdentifySource (FS_IOC_GETFSUUID), which
     # tmpfs doesn't support. vdc: StoppedExt4Test's ext4, which it stops.
     disks = [
         ("vdb", "ext4", "32M"),
@@ -3885,7 +3909,7 @@ wrapped_qemu_cc_test(
         "-Wl,--wrap=fstatfs64",  # F2fsSourceTest's and XfsSourceTest's fake f_type
         "-Wl,--wrap=uname",  # the failing uname of InitRoot's test
     ],
-    # vdb: ProbeRoot/InitRoot need GetDeviceId (FS_IOC_GETFSUUID), which
+    # vdb: ProbeRoot/InitRoot need IdentifySource (FS_IOC_GETFSUUID), which
     # tmpfs doesn't support.
     disks = [("vdb", "ext4", "32M")],
     deps = [

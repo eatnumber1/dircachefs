@@ -29,7 +29,7 @@
 --   schema_version    The schema version of this database (kSchemaVersion
 --                     in dcfs/migrate.h). Written at creation and by each
 --                     upgrade step Migrate() runs.
---   source_identity   DeviceId::Serialize() of the source filesystem the
+--   source_identity   SourceIdentity::Serialize() of the source filesystem the
 --                     cache was built for, and every row and handle is of.
 --                     Written once, at creation; startup refuses SOURCE on
 --                     another filesystem.

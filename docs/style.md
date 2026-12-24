@@ -724,8 +724,8 @@ added`, so each function adds only what the reader above it cannot know.
 3. **No terminal punctuation**, so that a caller can append.
 4. **Capitalise the first error, not added context.** The first word of
    the first error is capitalised (`No cached inode 7`) unless it is an
-   identifier: a syscall, function or flag name (`fstat`, `DeviceId::Parse:
-   expected a 24-byte value`, `--cache_db is a symlink`). Context added
+   identifier: a syscall, function or flag name (`fstat`,
+   `SourceIdentity::Parse: no identity`, `--cache_db is a symlink`). Context added
    later starts in lower case (`while opening the backing file`) and does
    not begin with `;` or a space.
 5. **Not every function needs to add context**: a bare
@@ -1129,11 +1129,11 @@ russ, 2026-10-12: "Comments explain invariants and the non-obvious why, never
 the obvious what or how." Apply the core principles:
 
 - **Self-explanatory code first.** Express preconditions, valid states, and
-  argument order through the type system (`DeviceId` in dcfs/device_id.h,
-  `FileHandle` in dcfs/file_handle.h), RAII wrappers (`FileDescriptor` in
+  argument order through the type system (`SourceIdentity` in
+  dcfs/device_id.h, `FileHandle` in dcfs/file_handle.h), RAII wrappers (`FileDescriptor` in
   dcfs/fd.h), `static_assert`, and C++20 `requires` concepts. Zero comments on
   obvious accessors, getters, setters, or standard operators (`operator==` on
-  `DeviceId` needs none). If a comment merely restates what the types, names,
+  `FileHandle` needs none). If a comment merely restates what the types, names,
   or compiler checks say, delete the comment.
 - **Document timeless invariants, footguns, and deliberate omissions.** Comments
   are strictly reserved for things the type system cannot express:

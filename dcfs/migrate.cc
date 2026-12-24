@@ -2,6 +2,7 @@
 #include "dcfs/migrate.h"
 
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <span>
 #include <string>
@@ -18,13 +19,16 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/string_view.h"
+#include "absl/time/time.h"
 #include "dcfs/device_id.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/schema.h"
 #include "dcfs/span_of.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
+#include "dcfs/time_convert.h"
 #include "sqlite3.h"
 
 namespace dcfs {
@@ -95,13 +99,6 @@ absl::StatusOr<int64_t> ExistingSchemaVersion(sqlite3::Connection &db) {
   return version;
 }
 
-absl::StatusOr<bool> RootInodeExists(sqlite3::Connection &db) {
-  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlRootInodeExists));
-  ASSIGN_OR_RETURN(bool exists, stmt->Step());
-  RETURN_IF_ERROR(stmt->Reset());
-  return exists;
-}
-
 // A fresh database, for `root`. It owes the backing a sync before the start
 // caches anything (cache_state.sync_owed 1; InitRoot pays it): the backing
 // may hold changes not yet durable, by an earlier run whose cache was lost
@@ -110,7 +107,7 @@ absl::StatusOr<bool> RootInodeExists(sqlite3::Connection &db) {
 absl::Status CreateSchema(sqlite3::Connection &db, const RootIdentity &root) {
   RETURN_IF_ERROR(db.ExecScript(kSchemaSql));
 
-  std::string source_identity = root.device_id.Serialize();
+  std::string source_identity = root.source.Serialize();
   ASSIGN_OR_RETURN(sqlite3::Statement * state_stmt,
                    db.Prepared(kSqlCreateSchemaState));
   RETURN_IF_ERROR(state_stmt->Bind(1, kSchemaVersion));
@@ -121,6 +118,9 @@ absl::Status CreateSchema(sqlite3::Connection &db, const RootIdentity &root) {
                    db.Prepared(kSqlCreateSchemaInode));
   RETURN_IF_ERROR(inode_stmt->Bind(1, root.backing_ino));
   RETURN_IF_ERROR(inode_stmt->Bind(2, root.backing_gen));
+  RETURN_IF_ERROR(inode_stmt->Bind(3, root.handle.handle_type));
+  std::span<const uint8_t> handle = root.handle.bytes;
+  RETURN_IF_ERROR(inode_stmt->Bind(4, handle));
   RETURN_IF_ERROR(inode_stmt->ExecuteOnce());
 
   ASSIGN_OR_RETURN(sqlite3::Statement * dir_stmt,
@@ -152,39 +152,12 @@ absl::Status DropAllTables(sqlite3::Connection &db) {
   return absl::OkStatus();
 }
 
-// An existing database of this build's version is kept; one of an older
-// version starts fresh, for `root`: dcfs has no migrations before it ships
-// (russ, 2026-12-10, "We haven't shipped dcfs yet, so schema migrations are
-// not yet necessary."). A cache is only a cache: a cold one reads the
-// backing again. A version newer than this build's, or none, is refused.
-absl::Status StartFreshIfOlder(sqlite3::Connection &db,
-                               const RootIdentity &root) {
-  return db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(int64_t version, ExistingSchemaVersion(db));
-    if (version < 1 || version > kSchemaVersion) {
-      return FailedPreconditionErrorBuilder()
-             << "dcfs cache schema version mismatch: found " << version
-             << ", this build understands 1 through " << kSchemaVersion
-             << "; use the dcfs that wrote it; otherwise "
-             << DeleteDatabaseAdvice(DatabaseFile(db));
-    }
-    if (version == kSchemaVersion) return absl::OkStatus();
-    LOG(WARNING) << "the cache is of schema version " << version
-                 << ", older than this build's " << kSchemaVersion
-                 << ": starting a cold cache in its place";
-    RETURN_IF_ERROR(DropAllTables(db));
-    return CreateSchema(db, root);
-  });
-}
-
 // Reads the values of an existing database that decide what a whole mount
 // serves, for their errors alone: a start that met one later would have
 // changed the database already (StartRun), or would mount a root that fails
 // every request.
 absl::Status CheckStoredValues(sqlite3::Connection &db) {
   RETURN_IF_ERROR(ListHeldMounts(db).status());
-  // The one record of which filesystem the rows and their handles are of.
-  RETURN_IF_ERROR(GetSourceIdentity(db).status());
   RETURN_IF_ERROR(GetCleanShutdown(db).status());
   RETURN_IF_ERROR(GetSyncOwed(db).status());
   // The root's fuse_gen is read with every read of its row, and its
@@ -198,27 +171,197 @@ absl::Status CheckStoredValues(sqlite3::Connection &db) {
   });
 }
 
-absl::Status ValidateExistingSchema(sqlite3::Connection &db,
-                                    const RootIdentity &root) {
-  RETURN_IF_ERROR(StartFreshIfOlder(db, root));
+// The time in columns `column` (seconds) and the next (nanoseconds) of `row`.
+absl::StatusOr<absl::Time> TimeAt(sqlite3::Statement &row, int column) {
+  return FromTimespec({.tv_sec = row.Column<int64_t>(column),
+                       .tv_nsec = row.Column<int64_t>(column + 1)});
+}
 
-  ASSIGN_OR_RETURN(bool root_exists, RootInodeExists(db));
-  if (!root_exists) {
+struct RootRow {
+  // `source` is not the row's; `ctime` only if its attributes are known.
+  RootIdentity identity;
+  bool dirty = false;
+  // cache_state's: of the last start.
+  std::optional<std::string> boot_id = std::nullopt;
+  std::optional<uint64_t> mount_id = std::nullopt;
+};
+
+// The columns of kSqlRootRow; a time takes two.
+constexpr int kRootIno = 0;
+constexpr int kRootGen = 1;
+constexpr int kRootHandleType = 2;
+constexpr int kRootHandle = 3;
+constexpr int kRootBtime = 4;
+constexpr int kRootCtime = 6;
+constexpr int kRootDirty = 8;
+constexpr int kLastBootId = 9;
+constexpr int kLastMountId = 10;
+
+absl::StatusOr<RootRow> ReadRootRow(sqlite3::Connection &db) {
+  std::optional<RootRow> root;
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlRootRow));
+  RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
+    RootIdentity &found = root.emplace().identity;
+    found.backing_ino = row.Column<uint64_t>(kRootIno);
+    found.backing_gen = row.Column<uint64_t>(kRootGen);
+    ASSIGN_OR_RETURN(found.handle.handle_type,
+                     row.ColumnInRange<int>(kRootHandleType));
+    found.handle.bytes = row.Column<std::vector<uint8_t>>(kRootHandle);
+    if (!row.ColumnIsNull(kRootBtime)) {
+      ASSIGN_OR_RETURN(found.btime, TimeAt(row, kRootBtime));
+    }
+    if (!row.ColumnIsNull(kRootCtime)) {
+      ASSIGN_OR_RETURN(found.ctime, TimeAt(row, kRootCtime));
+    }
+    root->dirty = row.Column<int64_t>(kRootDirty) != 0;
+    root->boot_id = row.Column<std::optional<std::string>>(kLastBootId);
+    if (!row.ColumnIsNull(kLastMountId)) {
+      root->mount_id = row.Column<uint64_t>(kLastMountId);
+    }
+    return absl::OkStatus();
+  }));
+  if (!root.has_value()) {
     return FailedPreconditionErrorBuilder()
            << "Corrupt cache: root inode (id 1) is missing";
   }
+  return *std::move(root);
+}
 
-  return RefuseDamagedDatabase(DatabaseFile(db), CheckStoredValues(db));
+// The rows to ask SOURCE about, all read before the first is asked about.
+absl::StatusOr<std::vector<CachedObject>> RowsToTry(sqlite3::Connection &db) {
+  std::vector<CachedObject> objects;
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlRowsToTry));
+  RETURN_IF_ERROR(stmt->Bind(1, kMaxRowsToTry));
+  RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
+    constexpr int kChangeTime = 3;
+    CachedObject &object = objects.emplace_back();
+    object.ino = row.Column<uint64_t>(0);
+    ASSIGN_OR_RETURN(object.handle.handle_type, row.ColumnInRange<int>(1));
+    object.handle.bytes = row.Column<std::vector<uint8_t>>(2);
+    ASSIGN_OR_RETURN(object.ctime, TimeAt(row, kChangeTime));
+    return absl::OkStatus();
+  }));
+  return objects;
+}
+
+// Whether the cache is known to be SOURCE's: false if it holds nothing to
+// compare.
+absl::StatusOr<bool> HasProof(sqlite3::Connection &db, const RootRow &stored,
+                              const RootIdentity &root,
+                              const StartFacts &facts) {
+  // Over the last start's mount it is, by construction, whatever the rows say:
+  // after an orderly stop all of them may be dirty.
+  if (stored.boot_id == facts.boot_id && stored.mount_id == facts.mount_id) {
+    return true;
+  }
+  const std::optional<absl::Time> &root_ctime = stored.identity.ctime;
+  if (root_ctime.has_value() && root_ctime == root.ctime) return true;
+
+  // A root row that was dirty may have been outdated by what a crash cut; one
+  // that was not has the root's last change time, so another is another's.
+  bool shown_another =
+      root_ctime.has_value() && root.ctime.has_value() && !stored.dirty;
+  ASSIGN_OR_RETURN(std::vector<CachedObject> objects, RowsToTry(db));
+  if (!objects.empty()) {
+    LOG(INFO) << "SOURCE's root does not show that the cache is this export's: "
+                 "asking the server about up to "
+              << objects.size() << " objects, each of which may wait for it";
+  }
+  for (const CachedObject &object : objects) {
+    ASSIGN_OR_RETURN(ObjectNow now, facts.look_at(object));
+    if (now == ObjectNow::kUnchanged) return true;
+    shown_another |= now == ObjectNow::kChanged;
+  }
+  if (shown_another) {
+    return FailedPreconditionErrorBuilder()
+           << "Cache database " << DatabaseFile(db)
+           << " was created for another NFS server or export than SOURCE: "
+              "their roots look the same, but what the cache holds has other "
+              "change times there. Give each export an fsid of its own on "
+              "every server; "
+           << DeleteDatabaseAdvice(DatabaseFile(db));
+  }
+  if (objects.empty()) return false;
+  return FailedPreconditionErrorBuilder()
+         << "SOURCE's NFS server says nothing of the " << objects.size()
+         << " objects that were asked about of those the cache database "
+         << DatabaseFile(db)
+         << " holds. It may not be able to yet, as while it starts or before "
+            "the exported filesystem is mounted: see that it serves SOURCE, "
+            "and start again. Or SOURCE is another server or export than the "
+            "cache's: mount the right one, or to use this one "
+         << DeleteDatabaseAdvice(DatabaseFile(db));
+}
+
+// Refuses a cache that is not `root`'s, or whose stored values are damaged
+// (InvalidArgument). Otherwise whether it is known to be `root`'s (HasProof).
+absl::StatusOr<bool> CheckCacheIsOfSource(sqlite3::Connection &db,
+                                          const RootIdentity &root,
+                                          const StartFacts &facts) {
+  RETURN_IF_ERROR(CheckStoredValues(db));
+  ASSIGN_OR_RETURN(SourceIdentity source, GetSourceIdentity(db));
+  if (source != root.source) {
+    return FailedPreconditionErrorBuilder()
+           << "Cache database " << DatabaseFile(db)
+           << " was created for filesystem " << source.ToString()
+           << ", but SOURCE is on " << root.source.ToString() << "; "
+           << DeleteDatabaseAdvice(DatabaseFile(db));
+  }
+  ASSIGN_OR_RETURN(RootRow stored, ReadRootRow(db));
+  const RootIdentity &was = stored.identity;
+  bool same = was.backing_ino == root.backing_ino &&
+              (was.backing_gen == 0 || root.backing_gen == 0 ||
+               was.backing_gen == root.backing_gen) &&
+              BtimesAgree(was.btime, root.btime) && was.handle == root.handle;
+  if (!same) {
+    auto birth_time = [](std::optional<absl::Time> btime) {
+      return btime ? FormatTimeOf(*btime) : std::string("unknown");
+    };
+    return FailedPreconditionErrorBuilder()
+           << "Cache database " << DatabaseFile(db)
+           << " was created for a different source directory (inode "
+           << was.backing_ino << ", generation " << was.backing_gen
+           << ", birth time " << birth_time(was.btime)
+           << ") than SOURCE (inode " << root.backing_ino << ", generation "
+           << root.backing_gen << ", birth time " << birth_time(root.btime)
+           << "), or for an NFS export whose fsid was another; "
+           << DeleteDatabaseAdvice(DatabaseFile(db));
+  }
+  if (root.source.kind == SourceIdentity::Kind::kFsUuid) return true;
+  return HasProof(db, stored, root, facts);
+}
+
+// Why the existing cache is replaced with a cold one, completing "the cache
+// database ..."; empty if it is kept. An older schema is: dcfs has no
+// migrations before it ships (russ, 2026-12-10, "We haven't shipped dcfs yet,
+// so schema migrations are not yet necessary."), and a cold cache only reads
+// the backing again. Whose the older cache was does not matter then.
+absl::StatusOr<std::string> JudgeExistingCache(sqlite3::Connection &db,
+                                               const RootIdentity &root,
+                                               const StartFacts &facts) {
+  ASSIGN_OR_RETURN(int64_t version, ExistingSchemaVersion(db));
+  if (version < 1 || version > kSchemaVersion) {
+    return FailedPreconditionErrorBuilder()
+           << "dcfs cache schema version mismatch: found " << version
+           << ", this build understands 1 through " << kSchemaVersion
+           << "; use the dcfs that wrote it; otherwise "
+           << DeleteDatabaseAdvice(DatabaseFile(db));
+  }
+  std::string why;
+  if (version < kSchemaVersion) {
+    why = absl::StrCat("is of an older schema (version ", version,
+                       ", this build's is ", kSchemaVersion, ")");
+  } else {
+    absl::StatusOr<bool> known = CheckCacheIsOfSource(db, root, facts);
+    RETURN_IF_ERROR(RefuseDamagedDatabase(DatabaseFile(db), known.status()));
+    if (*known) return why;
+    why = "holds nothing that shows it to be SOURCE's";
+  }
+  RETURN_IF_ERROR(facts.may_start_cold(why));
+  return why;
 }
 
 }  // namespace
-
-absl::StatusOr<bool> IsOfOlderSchema(sqlite3::Connection &db) {
-  ASSIGN_OR_RETURN(bool exists, CacheExists(db));
-  if (!exists) return false;
-  ASSIGN_OR_RETURN(int64_t version, ExistingSchemaVersion(db));
-  return version >= 1 && version < kSchemaVersion;
-}
 
 std::string DeleteDatabaseAdvice(std::string_view cache_db) {
   return absl::StrCat(kUnmountBeforeDeleting, ", then delete the database ",
@@ -234,9 +377,16 @@ absl::Status RefuseDamagedDatabase(std::string_view cache_db,
          << status << "); " << DeleteDatabaseAdvice(cache_db);
 }
 
-absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root) {
-  // First a TRUNCATE checkpoint, before anything commits (these
-  // transactions, then StartRun's): it restarts the WAL header with new
+absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
+                     const StartFacts &facts) {
+  ASSIGN_OR_RETURN(bool exists, CacheExists(db));
+  std::string why_cold;
+  if (exists) {
+    ASSIGN_OR_RETURN(why_cold, JudgeExistingCache(db, root, facts));
+  }
+
+  // A TRUNCATE checkpoint before anything commits (this transaction, then
+  // StartRun's): it restarts the WAL header with new
   // salts even with no frame to copy (sqlite3.c walRestartHdr), and the
   // next commit writes that header. A transaction recomputed from the
   // recovered database may write the very bytes a commit lost to a power
@@ -246,12 +396,15 @@ absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root) {
   // instance lock), so no reader holds the checkpoint back.
   RETURN_IF_ERROR(db.Checkpoint())
       << "the start's checkpoint of the cache database";
-  ASSIGN_OR_RETURN(bool exists, CacheExists(db));
-  if (!exists) {
-    return db.Transaction(
-        [&]() -> absl::Status { return CreateSchema(db, root); });
-  }
-  return ValidateExistingSchema(db, root);
+  if (exists && why_cold.empty()) return absl::OkStatus();
+  return db.Transaction([&]() -> absl::Status {
+    if (exists) {
+      LOG(WARNING) << "the cache database " << why_cold
+                   << ": starting a cold cache in its place";
+      RETURN_IF_ERROR(DropAllTables(db));
+    }
+    return CreateSchema(db, root);
+  });
 }
 
 absl::StatusOr<int64_t> GetSchemaVersion(sqlite3::Connection &db) {
@@ -260,7 +413,7 @@ absl::StatusOr<int64_t> GetSchemaVersion(sqlite3::Connection &db) {
       [](sqlite3::Statement &row) { return row.Column<int64_t>(0); });
 }
 
-absl::StatusOr<DeviceId> GetSourceIdentity(sqlite3::Connection &db) {
+absl::StatusOr<SourceIdentity> GetSourceIdentity(sqlite3::Connection &db) {
   ASSIGN_OR_RETURN(std::string bytes,
                    ReadCacheState<std::string>(
                        db, kSqlGetSourceIdentity, [](sqlite3::Statement &row) {
@@ -268,7 +421,7 @@ absl::StatusOr<DeviceId> GetSourceIdentity(sqlite3::Connection &db) {
                              row.Column<std::vector<uint8_t>>(0);
                          return std::string(blob.begin(), blob.end());
                        }));
-  return DeviceId::Parse(bytes);
+  return SourceIdentity::Parse(bytes);
 }
 
 absl::StatusOr<bool> GetCleanShutdown(sqlite3::Connection &db) {

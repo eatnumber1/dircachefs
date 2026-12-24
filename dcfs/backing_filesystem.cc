@@ -79,6 +79,8 @@ DeviceIdentity DeviceIdentityFor(int64_t f_type) {
       // btrfs-specific ioctl instead of the generic one, so it stands in for
       // FS_IOC_GETFSUUID rather than this filesystem going unsupported.
       return DeviceIdentity::kBtrfsFsInfo;
+    case NFS_SUPER_MAGIC:
+      return DeviceIdentity::kNfsType;
     default:
       return DeviceIdentity::kFsUuid;
   }

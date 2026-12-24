@@ -5782,6 +5782,39 @@ cc_library(
     ],
 )
 
+# Whose cache a start over an NFS export may take, of two disks each exported
+# with fsid=0 (guest/nfs_source_test.cc). On btrfs the files' handles are equal
+# too. mem as the cthon04 cells above; SCSI disks, as a microvm guest has no
+# slot for a second virtio one beside the image.
+[qemu_cc_test(
+    name = "nfs_source_test_%s" % fstype,
+    size = "small",
+    srcs = ["guest/nfs_source_test.cc"],
+    dcfs = True,
+    disks = [
+        ("sda", fstype, size),
+        ("sdb", fstype, size),
+    ],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:device_id",
+        "//dcfs:file_handle",
+        "//dcfs:metadata_cache",
+        "//dcfs:migrate",
+        "//dcfs:mount_fds",
+        "//dcfs:sqlite",
+        "@absl//absl/random",
+    ],
+) for fstype, size in [
+    ("ext4", "64M"),
+    ("btrfs", "128M"),
+]]
+
 # What the Linux NFS client does that an NFS backing depends on, on the
 # guest's own knfsd (guest/kernel_facts_nfs_test.cc; docs/plan/notes/
 # nfs-backing-recheck-2026-12-23.md, each of its measurements but M7, M9 and

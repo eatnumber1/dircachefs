@@ -2,7 +2,7 @@
 // The disk image of a seeded `time-travel=ext` guest (row F1540): uml_runner
 // pins an ext4's UUID to the seed and the disk's letter (uml_images.h,
 // UmlSeededUuid), so the file system the guest mounted on vda has that UUID,
-// whichever run made the image. FS_IOC_GETFSUUID (through GetDeviceId) is
+// whichever run made the image. FS_IOC_GETFSUUID (through IdentifySource) is
 // asked of the mount root and compared with the UUID of the seed on the
 // kernel's command line.
 #include <fcntl.h>
@@ -46,7 +46,7 @@ absl::StatusOr<std::string> SeedOfTheCommandLine() {
 }
 
 // The UUID's digits: lower case hex, no dashes.
-std::string UuidDigits(const DeviceId &id) {
+std::string UuidDigits(const SourceIdentity &id) {
   return absl::BytesToHexString(std::string_view(
       reinterpret_cast<const char *>(id.uuid.data()), id.uuid.size()));
 }
@@ -56,7 +56,7 @@ TEST(TimeTravelImageTest, ASeededExt4HasTheUuidOfItsSeed) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor root,
       BackingOpenat(DirFd::Cwd(), kRoot, O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(DeviceId id, GetDeviceId(root));
+  ASSERT_OK_AND_ASSIGN(SourceIdentity id, IdentifySource(root));
   EXPECT_EQ(UuidDigits(id),
             absl::StrReplaceAll(UmlSeededUuid(seed, kFirstDiskLetter, "uuid"),
                                 {{"-", ""}}));

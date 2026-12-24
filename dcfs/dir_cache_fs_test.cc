@@ -48,6 +48,7 @@
 #include <linux/limits.h>
 #include <linux/magic.h>
 #include <linux/posix_acl.h>
+#include <linux/stat.h>
 // include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
@@ -502,10 +503,32 @@ struct FakeNotATime {
   bool atime = false;
   bool mtime = false;
   bool ctime = false;
+  // The change time in second 0, as FAT makes its root's up.
+  bool ctime_in_second_0 = false;
 };
 FakeNotATime &NotATime() {
   static auto *fake = new FakeNotATime();
   return *fake;
+}
+
+// One second in nanoseconds: the first nanosecond field that is no time.
+constexpr int64_t kNanosPerSecond = 1'000'000'000;
+
+// Makes what a statx said, `stx`, what the fakes above say.
+void FakeWhatStatxSaid(struct statx &stx) {
+  // chosen: a bit of the 20-bit minor number, so the device differs.
+  constexpr uint32_t kOtherMinor = 1U << 19;
+  if (FakeSubvolumes().contains(std::pair<dev_t, ino_t>(
+          makedev(stx.stx_dev_major, stx.stx_dev_minor), stx.stx_ino))) {
+    stx.stx_dev_minor ^= kOtherMinor;
+  }
+  auto it = FakeInodeNumbers().find(stx.stx_ino);
+  if (it != FakeInodeNumbers().end()) stx.stx_ino = it->second;
+  const FakeNotATime &times = NotATime();
+  if (times.atime) stx.stx_atime.tv_nsec = kNanosPerSecond;
+  if (times.mtime) stx.stx_mtime.tv_nsec = kNanosPerSecond;
+  if (times.ctime) stx.stx_ctime.tv_nsec = kNanosPerSecond;
+  if (times.ctime_in_second_0) stx.stx_ctime.tv_sec = 0;
 }
 
 // If nonzero, the next statx fails with this errno (once).
@@ -797,9 +820,6 @@ int __wrap_name_to_handle_at(int dirfd, const char *pathname,
   return __real_name_to_handle_at(dirfd, pathname, handle, mount_id, flags);
 }
 
-// One second in nanoseconds: the first nanosecond field that is no time.
-constexpr int64_t kNanosPerSecond = 1'000'000'000;
-
 int __real_statx(int dirfd, const char *path, int flags, unsigned int mask,
                  struct statx *buf);
 decltype(__real_statx) __wrap_statx;
@@ -822,19 +842,7 @@ int __wrap_statx(int dirfd, const char *path, int flags, unsigned int mask,
     return -1;
   }
   int ret = __real_statx(dirfd, path, flags, mask, buf);
-  if (ret == 0) {
-    // chosen: a bit of the 20-bit minor number, so the device differs.
-    constexpr uint32_t kOtherMinor = 1U << 19;
-    if (dcfs::FakeSubvolumes().contains(std::pair<dev_t, ino_t>(
-            makedev(buf->stx_dev_major, buf->stx_dev_minor), buf->stx_ino))) {
-      buf->stx_dev_minor ^= kOtherMinor;
-    }
-    auto it = dcfs::FakeInodeNumbers().find(buf->stx_ino);
-    if (it != dcfs::FakeInodeNumbers().end()) buf->stx_ino = it->second;
-    if (dcfs::NotATime().atime) buf->stx_atime.tv_nsec = kNanosPerSecond;
-    if (dcfs::NotATime().mtime) buf->stx_mtime.tv_nsec = kNanosPerSecond;
-    if (dcfs::NotATime().ctime) buf->stx_ctime.tv_nsec = kNanosPerSecond;
-  }
+  if (ret == 0) dcfs::FakeWhatStatxSaid(*buf);
   return ret;
 }
 int __real_syncfs(int fd);
@@ -4888,6 +4896,74 @@ TEST_F(DirCacheFSTest, AMkdirInADirectoryWithNoRowIsStale) {
   Start();
   constexpr InodeId kNoSuchRow = 12345;
   EXPECT_EQ(Mkdir(kNoSuchRow, "d").first.error, -ESTALE);
+}
+
+// A server's handles may be longer than the client can hand on (NFS: 12 bytes
+// of its own, then the server's): the start says so, not a bare errno.
+TEST_F(DirCacheFSTest, ASourceWhoseHandlesAreTooLongIsRefusedSayingSo) {
+  Start();
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor proc,
+      BackingOpenat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(ProbeRoot(ctx_, proc), StatusIs(absl::StatusCode::kUnimplemented))
+      << "no UUID";
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  NameToHandleFailure() = EOVERFLOW;
+  EXPECT_THAT(ProbeRoot(ctx_, source),
+              StatusIs(testing::_, HasSubstr("handles are longer than Linux "
+                                             "takes (128 bytes")));
+}
+
+// Whether an object is on the source as its row has it: only with its inode
+// number and its change time, and not once it is gone; what cannot be asked is
+// an error, no answer.
+TEST_F(DirCacheFSTest, AnObjectIsUnchangedByItsNumberAndChangeTime) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_OK_AND_ASSIGN(
+      AttrAndHandle row,
+      GetAttrAndHandle(ctx_, static_cast<InodeId>(entry.nodeid)));
+  CachedObject as_it_is = {
+      .handle = row.handle,
+      .ino = row.attr.backing_ino,
+      .ctime = row.attr.times.value_or(StatxTimeSet{}).ctime};
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
+              IsOkAndHolds(ObjectNow::kUnchanged));
+  CachedObject object = as_it_is;
+  object.ino += 1;
+  EXPECT_THAT(LookAtObject(ctx_, source, object),
+              IsOkAndHolds(ObjectNow::kChanged));
+  object = as_it_is;
+  object.ctime += absl::Nanoseconds(1);
+  EXPECT_THAT(LookAtObject(ctx_, source, object),
+              IsOkAndHolds(ObjectNow::kChanged));
+  // No change time, or one that the filesystem made up.
+  NotATime().ctime = true;
+  EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
+              IsOkAndHolds(ObjectNow::kNoAnswer));
+  NotATime() = {.ctime_in_second_0 = true};
+  EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
+              IsOkAndHolds(ObjectNow::kNoAnswer));
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+  EXPECT_EQ(root.ctime, std::nullopt);
+  NotATime() = {};
+  // The client's inode opens, and the server does not know it.
+  StatxFailure() = ESTALE;
+  EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
+              IsOkAndHolds(ObjectNow::kNoAnswer));
+  StatxFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(LookAtObject(ctx_, source, as_it_is).status()), EIO);
+  EXPECT_EQ(
+      StatusToErrno(LookAtObject(ctx_, FileDescriptor(), as_it_is).status()),
+      EBADF);
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  // The kernel's last inode of it goes with the lookup.
+  Forget(static_cast<InodeId>(entry.nodeid), 1);
+  EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
+              IsOkAndHolds(ObjectNow::kNoAnswer));
 }
 
 // What the start or a STATFS cannot read of the source is its error: the

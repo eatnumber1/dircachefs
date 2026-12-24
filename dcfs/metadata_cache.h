@@ -91,10 +91,6 @@ inline bool IsSubvolumeStub(InodeId id) { return id < kFirstPlaceholderStub; }
 // FUSE clamps it (fs/fuse/dir.c:1485, fuse_do_statx).
 std::optional<absl::Time> KnownBtime(const struct statx &stx);
 
-// Unknown on either side agrees; two known birth times agree only when
-// they are the same time, to the nanosecond (formal/ident.tla:BtAgree).
-bool BtimesAgree(std::optional<absl::Time> a, std::optional<absl::Time> b);
-
 // The access, modification and change times as a file system reported them,
 // nanoseconds of a second or more included.
 struct RawTimes {
@@ -264,17 +260,6 @@ absl::StatusOr<LookupResult> CachedLookup(Context &ctx, InodeId parent,
 // layer answers ESTALE). InvalidArgument for a row that holds a value out
 // of its column's range, a corrupt or foreign one.
 absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id);
-
-// What a row's object is on its filesystem, with GetAttr's errors but for an
-// attribute out of its range, which this does not look at: the start's root
-// check (CheckRootMatchesCache) reads the root's before InitRoot records its
-// attributes anew, so a bad one there must not refuse the mount.
-struct BackingIdentity {
-  uint64_t ino = 0;
-  uint64_t gen = 0;
-  std::optional<absl::Time> btime;
-};
-absl::StatusOr<BackingIdentity> GetBackingIdentity(Context &ctx, InodeId id);
 
 // The row of stub `id` (IsStub): the one inserted last, if another name
 // holds it too. NotFound if it has none (its dentry is no longer refused, or

@@ -308,6 +308,12 @@ class Connection {
   // (formal/durability.tla's `poisoned`).
   absl::Status MakeDurable();
 
+  // Until a Checkpoint(), Close() leaves a write-ahead log that a crash left
+  // as it is, where the last connection to close would otherwise copy it into
+  // the database file and delete it (sqlite3WalClose in wal.c, SQLite 3.53.4):
+  // for a database that may turn out not to be this connection's to change.
+  absl::Status LeaveWalAsFound();
+
   // The failure of the cache's storage this connection holds (an fsync of
   // the WAL that failed, in MakeDurable, a kSync COMMIT, SQLite's
   // checkpoint after a commit or Checkpoint), still after Close(); OK while

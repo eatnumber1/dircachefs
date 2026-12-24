@@ -491,13 +491,15 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
                   .repair = "UPDATE directories SET children_complete = 0 "
                             "WHERE inode = 1",
                   .says = "column children_complete: 2"},
-           // Its bytes, rotated by one: another filesystem's identity.
+           // Its uuid's bytes, rotated by one: another filesystem's.
            Damage{.sql = "UPDATE cache_state SET source_identity = "
-                         "CAST(substr(source_identity, 2) || "
-                         "substr(source_identity, 1, 1) AS BLOB)",
+                         "CAST(substr(source_identity, 1, 1) || "
+                         "substr(source_identity, 3) || "
+                         "substr(source_identity, 2, 1) AS BLOB)",
                   .repair = "UPDATE cache_state SET source_identity = "
-                            "CAST(substr(source_identity, -1) || "
-                            "substr(source_identity, 1, 23) AS BLOB)",
+                            "CAST(substr(source_identity, 1, 1) || "
+                            "substr(source_identity, -1) || "
+                            "substr(source_identity, 2, 23) AS BLOB)",
                   .says = "was created for filesystem "},
            Damage{.sql = "UPDATE inodes SET backing_ino = backing_ino + 1 "
                          "WHERE id = 1",
@@ -534,6 +536,51 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
   }
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        DcfsMount::Start(spec));
+  EXPECT_THAT(again->Unmount(), IsOk());
+}
+
+// A crashed run's cache offered to a start over another source: refused, and
+// left as it was, the write-ahead log the crash left included, which holds
+// what the run committed. Its own source's next start then has all of it.
+TEST_F(CrashedDaemonTest, ACrashedCacheOfAnotherSourceIsLeftAsItWas) {
+  std::string cache = "/cache/foreign.db";
+  std::string wal = absl::StrCat(cache, "-wal");
+  std::string other = "/src_other";
+  ASSERT_THAT(Mkdir(other), IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<DcfsMount> crashed,
+        DcfsMount::Start(
+            {.source = src_, .mountpoint = "/mnt", .cache_db = cache}));
+    ASSERT_THAT(Mkdir("/mnt/made"), IsOk());
+    ASSERT_THAT(crashed->Crash(), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::string bytes, ReadFileToString(cache));
+  ASSERT_OK_AND_ASSIGN(std::string wal_bytes, ReadFileToString(wal));
+  ASSERT_FALSE(wal_bytes.empty());
+
+  absl::StatusOr<std::unique_ptr<DcfsMount>> refused = DcfsMount::Start(
+      {.source = other, .mountpoint = "/mnt", .cache_db = cache});
+  EXPECT_THAT(refused.status().ToString(),
+              HasSubstr("was created for filesystem "));
+  // And one that is refused before it looks at the cache.
+  refused = DcfsMount::Start({.source = src_,
+                              .mountpoint = "/mnt",
+                              .cache_db = cache,
+                              .flags = {"mountpoints=not_there"}});
+  EXPECT_THAT(refused.status().ToString(),
+              HasSubstr("must name a directory in SOURCE's root"));
+  // Not EXPECT_EQ: a failure would print the files.
+  ASSERT_OK_AND_ASSIGN(std::string bytes_after, ReadFileToString(cache));
+  EXPECT_TRUE(bytes_after == bytes) << "the database changed";
+  ASSERT_OK_AND_ASSIGN(std::string wal_after, ReadFileToString(wal));
+  EXPECT_TRUE(wal_after == wal_bytes) << "the write-ahead log changed";
+
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> again,
+      DcfsMount::Start(
+          {.source = src_, .mountpoint = "/mnt", .cache_db = cache}));
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), "/mnt/made"), IsOk());
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 

@@ -28,6 +28,11 @@ enum class DeviceIdentity {
   kFsUuid,
   // BTRFS_IOC_FS_INFO's fsid and BTRFS_IOC_GET_SUBVOL_INFO's tree id.
   kBtrfsFsInfo,
+  // The type alone: an NFS client says nothing else (SourceIdentity::Kind).
+  // Its handles are the server's, which is what makes the rest of the start's
+  // check possible; another type without a UUID may give every instance one
+  // root handle (jfs, ntfs3), and is refused.
+  kNfsType,
 };
 
 // To whom a backing file system's listxattr(2) lists trusted.* names. The VFS

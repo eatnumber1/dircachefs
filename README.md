@@ -885,14 +885,26 @@ nas:/export       /srv/raw/nas   nfs   vers=4.2,_netdev,nofail                  
   the line's options. Write absolute paths in the line.
 
 **Network backings are not supported yet.** dcfs refuses to start on an NFS (or
-other network) backing, because it identifies a backing by its filesystem UUID
-and NFS answers `FS_IOC_GETFSUUID` with `ENOTTY` (pinned by
-`NfsIsRefusedBecauseItHasNoFilesystemUuid` in `dcfs/device_id_fault_test.cc`);
-support is planned (plan step 14.10). The example and paragraph are kept for
-that step. Network backings need `_netdev`: systemd does not know that a `dcfs`
-mount of an NFS export is a network mount: `_netdev` makes it wait for the
-network and keeps it out of local-fs.target. Add `nofail` to a mount the machine
-can boot without, and `noauto` to one that should not mount at boot.
+other network) backing; support for NFS is planned (row F1628). The example and
+this paragraph are kept for that. Network backings need `_netdev`: systemd does
+not know that a `dcfs` mount of an NFS export is a network mount: `_netdev`
+makes it wait for the network and keeps it out of local-fs.target. Add `nofail`
+to a mount the machine can boot without, and `noauto` to one that should not
+mount at boot.
+
+What NFS will require of the server: **each export has an fsid of its own**, one
+that no other export has on any server this cache database is ever used with,
+and that stays the same (`fsid=` in the export's options, or a filesystem with
+a UUID; exports(5)). An NFS client is told nothing else that names a filesystem:
+two exports with the same `fsid=` number look the same at their root, whatever
+is on their disks. dcfs then compares change times before it uses a cache: a
+start whose cache has no object with the change time SOURCE has for it is
+refused, so a database pointed at the wrong server is found out. That is a
+guard, not a replacement for the rule. It cannot tell an export from a
+block-level copy of it, nor two exports of squashfs or erofs images that were
+made alike (their change times are the images'), and on a server that keeps
+change times coarsely (to the second, say) two different files can have the same
+one by chance. None of these makes dcfs refuse a cache that is SOURCE's own.
 
 **Without systemd**, `mount -a` (from the init scripts, or by hand) mounts
 the lines in file order, so put parents before the children mounted inside
@@ -1317,6 +1329,15 @@ common reasons:
   another filesystem or directory
   (wrong `dcfs.cache_db`, or the source was replaced); delete it only if the
   new source is the intended one.
+- `Cache database X was created for another NFS server or export ...`:
+  SOURCE's root looks like the one the database is of, but nothing the cache
+  holds has the change time it has on SOURCE. Two exports share an fsid;
+  give each its own. Nothing in the database was changed.
+- `SOURCE's NFS server says nothing of the N objects ...`: the server may not be
+  able to answer yet, as while it starts or before the exported filesystem is
+  mounted on it. Look at the server and start again; do not delete the database
+  for this. Only if SOURCE is another export than the one the cache is of is it
+  the wrong database.
 - `Cache database X is damaged, or not dcfs's: ...`: it holds a value dcfs
   never writes. Do as the message says
   ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)

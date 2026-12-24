@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -671,6 +672,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
 
   ASSIGN_OR_RETURN(sqlite3::Connection db,
                    sqlite3::ConnectionFactory{.path = cache_db}.Open());
+  // A start that is refused changes nothing of a crashed cache.
+  RETURN_IF_ERROR(db.LeaveWalAsFound());
   // On every return from here on, a failed fsync of the WAL
   // discards the cache, before `instance_lock` (declared before `db`) is
   // let go; the serving path's end invokes it at its place in the order.
@@ -695,29 +698,25 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   ctx.mountpoints.names.insert(options.mountpoints.begin(),
                                options.mountpoints.end());
   ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source_fd));
-  // Migrate replaces a cache of an older schema with a cold one, its
-  // held_mounts rows with it: not while one of those mounts lives.
-  RETURN_IF_ERROR(RefuseColdStartOverLiveMount(db, cache_db, fusectl));
-  RETURN_IF_ERROR(Migrate(db, root));
-  // InitRoot() also refuses a cache database built for a different
-  // filesystem, but can't be given the cache database's path or an actionable
-  // suggestion to put in its error (it only sees fds, not flags); do that
-  // check here instead, before InitRoot, so the message names both.
-  ASSIGN_OR_RETURN(DeviceId stored_device, GetSourceIdentity(db));
-  if (stored_device != root.device_id) {
-    return FailedPreconditionErrorBuilder()
-           << "Cache database " << cache_db << " was created for filesystem "
-           << stored_device.ToString() << ", but SOURCE is on "
-           << root.device_id.ToString() << "; "
-           << DeleteDatabaseAdvice(cache_db);
+  if (root.source.kind == SourceIdentity::Kind::kNfs) {
+    return UnimplementedErrorBuilder()
+           << "SOURCE is on NFS, which dcfs does not support yet (README, "
+              "\"Network backings\")";
   }
-  RETURN_IF_ERROR(CheckRootMatchesCache(ctx, source_fd, root, cache_db));
-  // Before anything reads the cache: after an unclean shutdown, forget
-  // whatever the dirty set says a power loss may have made wrong.
   ASSIGN_OR_RETURN(std::string boot_id, ReadBootId());
   // Which instance of the backing filesystem this run serves: SOURCE's own
   // mount, held for the run.
   ASSIGN_OR_RETURN(uint64_t mount_id, SourceMountId(held_source));
+  auto look_at =
+      std::bind_front(LookAtObject, std::ref(ctx), std::cref(source_fd));
+  auto may_start_cold = [&](std::string_view why) {
+    return RefuseColdStartOverLiveMount(db, cache_db, fusectl, why);
+  };
+  RETURN_IF_ERROR(Migrate(db, root,
+                          {.boot_id = boot_id,
+                           .mount_id = mount_id,
+                           .look_at = look_at,
+                           .may_start_cold = may_start_cold}));
   // Row F1630 (option 1): while a FUSE connection of an earlier run lives,
   // the files open when that run ended stay unknown (StartRun keeps them,
   // Context::dead_held), until DirCacheFS sees every such connection gone.

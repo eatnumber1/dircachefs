@@ -21,7 +21,7 @@ step 26.4b: the protocol events, these checks' hooks and the cost
 counters, with one no-op in production): `backing.cc` before each
 backing syscall it makes from a function holding a `Context` (and before
 each call into code without one that makes them: `FileHandle`,
-`GetDeviceId`, `AsCaller`, its descriptor-only helpers), `DirCacheFS`
+`IdentifySource`, `AsCaller`, its descriptor-only helpers), `DirCacheFS`
 before each of those helpers it calls, `fuse_dispatch.cc` around every request
 (after the reply) and every `FORGET` entry, `Startup` at its end (after
 its probe of the recovered rows; `StartRun` marks the run's start, with no

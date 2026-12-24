@@ -562,8 +562,26 @@ inline constexpr std::string_view kSqlUnknownNamesInListings =
 inline constexpr std::string_view kSqlTableExists =
     "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?";
 
-inline constexpr std::string_view kSqlRootInodeExists =
-    "SELECT 1 FROM inodes WHERE id = 1";
+// The root row's part of the start's check (migrate.cc, ReadRootRow): its
+// identity, its change time if its attributes are known, and whether it is
+// dirty. A change time in second 0 is none: a filesystem that keeps none for
+// its root makes that up (fs/fat/inode.c:fat_read_root, Linux v6.18), so two
+// have it alike; so in kSqlRowsToTry.
+inline constexpr std::string_view kSqlRootRow =
+    "SELECT backing_ino, backing_gen, handle_type, handle, "
+    "btime_s, btime_ns, "
+    "iif(attrs_valid = 1 AND ctime_s <> 0, ctime_s, NULL), ctime_ns, "
+    "EXISTS (SELECT 1 FROM dirty WHERE inode = 1), c.boot_id, c.mount_id "
+    "FROM inodes AS i, cache_state AS c WHERE i.id = 1 AND c.id = 1";
+
+// The rows the start may find on SOURCE as they were left (migrate.cc,
+// RowsToTry): oldest first, which are nearest the root.
+inline constexpr std::string_view kSqlRowsToTry =
+    "SELECT backing_ino, handle_type, handle, ctime_s, ctime_ns "
+    "FROM inodes AS i WHERE i.id > 1 AND i.attrs_valid = 1 "
+    "AND i.ctime_s <> 0 "
+    "AND NOT EXISTS (SELECT 1 FROM dirty AS d WHERE d.inode = i.id) "
+    "ORDER BY i.id LIMIT ?";
 
 // The root's columns that a start refuses out of range (migrate.cc,
 // CheckStoredValues).
@@ -578,8 +596,9 @@ inline constexpr std::string_view kSqlCreateSchemaState =
 
 inline constexpr std::string_view kSqlCreateSchemaInode =
     "INSERT INTO inodes "
-    "(id, backing_ino, backing_gen, fuse_gen, attrs_valid) "
-    "VALUES (1, ?, ?, 0, 0)";
+    "(id, backing_ino, backing_gen, handle_type, handle, fuse_gen, "
+    " attrs_valid) "
+    "VALUES (1, ?, ?, ?, ?, 0, 0)";
 
 inline constexpr std::string_view kSqlCreateSchemaDirectory =
     "INSERT INTO directories (inode, children_complete) "
@@ -764,7 +783,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlRecoverResetSymlinks,
     kSqlUnknownNamesInListings,
     kSqlTableExists,
-    kSqlRootInodeExists,
+    kSqlRootRow,
+    kSqlRowsToTry,
     kSqlRootStoredValues,
     kSqlCreateSchemaState,
     kSqlCreateSchemaInode,

@@ -226,7 +226,7 @@ model that relies on it lists it as temporary
       cache transaction
                  |                              |
       syscalls::, FileHandle,            sqlite3:: wrapper
-      DeviceId, FileDescriptor           (connection factory, statement
+      SourceIdentity, FileDescriptor     (connection factory, statement
       (thin wrappers over the kernel)    cache, transactions)
 ```
 
@@ -303,9 +303,9 @@ which is safe.
 
 ## Filesystem identity and submounts
 
-### Device ids
+### What identifies the backing
 
-A filesystem is identified by a `DeviceId` (`dcfs/device_id.h`): a 16-byte
+A filesystem is identified by a `SourceIdentity` (`dcfs/device_id.h`): a 16-byte
 UUID, plus, on btrfs, the subvolume id (all subvolumes of one btrfs
 filesystem share a UUID but have separate inode number spaces). On ext4
 and xfs the UUID comes from `ioctl(fd, FS_IOC_GETFSUUID)` directly. btrfs
@@ -313,33 +313,45 @@ does not implement that ioctl at all -- step 5.2 found that no file under
 `fs/btrfs/` calls the kernel's `super_set_uuid()` (the call every other
 UUID-reporting filesystem, including ext4 and xfs, makes), on any kernel
 version, so the kernel's generic handler always returns `ENOTTY` for it;
-`GetDeviceId` falls back to `BTRFS_IOC_FS_INFO`'s `fsid` field there
+`IdentifySource` falls back to `BTRFS_IOC_FS_INFO`'s `fsid` field there
 instead, the same UUID `btrfs filesystem show`/`blkid` report. The UUID is
 stable across reboots on ext4, xfs and btrfs. There is no fallback to
 `f_fsid` and no libmount: a filesystem without either ioctl (ZFS today) is
-refused at startup with `Unimplemented`.
+refused at startup with `Unimplemented`. An NFS client is the exception: its
+identity is its type alone (see [Backings without a filesystem
+UUID](#backings-without-a-filesystem-uuid-network-filesystems)).
 
-The database records the source filesystem's device id when it is created
-(`cache_state.source_identity`), and startup refuses a SOURCE on a
-different filesystem. That comparison is all that ties the rows, and the
-handles in them, to their filesystem
-(`InitRootRejectsACacheForAnotherFilesystem` in `dcfs/backing_test.cc`;
-`formal/known_bugs/ident_net_no_source_check` is the start without it). So a
-stored value that is no device id is refused too, as a damaged database
-(`AMalformedSourceIdentityIsADamagedDatabase` in `dcfs/migrate_test.cc`).
-The start also refuses a different source directory on the same filesystem,
-by comparing the root row's backing inode number, generation, birth time and
-handle with the directory being opened (`CheckRootMatchesCache` in
-`backing.cc`): otherwise the old directory's cached tree, whose handles
-still decode on this filesystem, would be served under the new one.
+### Whose cache it is
+
+The database records the source's identity when it is created
+(`cache_state.source_identity`), and one function, `Migrate()`
+(`dcfs/migrate.cc`), decides at the start whether an existing database is
+SOURCE's, before anything is written, the WAL's checkpoint included: a refused
+database keeps every byte, also one a crash left with a write-ahead log
+(`ACrashedCacheOfAnotherSourceIsLeftAsItWas` in
+`test/qemu/guest/crashed_daemon_test.cc`). That decision is all that ties the
+rows, and the handles in them, to their filesystem
+(`formal/known_bugs/ident_net_no_source_check` is the start without it). It
+refuses, saying which:
+
+- a stored value that is no identity, as a damaged database
+  (`AMalformedSourceIdentityIsADamagedDatabase` in `dcfs/migrate_test.cc`);
+- another filesystem's identity (`ACacheOfAnotherFilesystemIsRefused`);
+- another source directory on the same filesystem, by the root row's backing
+  inode number and handle, and its generation and birth time where both sides
+  know them: otherwise the old directory's cached tree, whose handles still
+  decode on this filesystem, would be served under the new one;
+- on NFS, a cache of which nothing is as SOURCE has it (below).
+
+A cache of an older schema is replaced without a look at whose it is.
 
 ### Backings without a filesystem UUID (network filesystems)
 
-Step 14.10's design; step 14.10b builds it. Until then `GetDeviceId`
-refuses an NFS backing (`ENOTTY` from `FS_IOC_GETFSUUID`) and README says
-network backings are unsupported. russ (2026-10-16): a network backing is
-supported for an administrator who can guarantee exclusive access, which
-the write-through protocol needs whatever the filesystem.
+Step 14.10's design; row F1628 builds it. The identity and the proof at the
+start are built; the rest is not, so `main.cc` still refuses an NFS SOURCE, and
+README says network backings are unsupported. russ (2026-10-16): a network
+backing is supported for an administrator who can guarantee exclusive access,
+which the write-through protocol needs whatever the filesystem.
 
 **What the kernel offers.** Measured on the test kernel against its own
 knfsd exporting ext4, by `//test/qemu:nfs_backing_test` (each fact below is
@@ -386,7 +398,9 @@ one of its checks, so a kernel that changes one fails that test):
   mount's own root included (`ls` of the mount point fails with
   `ESTALE`): that mount is dead until it is mounted again.
 - Two filesystems exported under the same `fsid=` number have
-  byte-identical root handles (ext4's root is inode 2 with generation 0);
+  byte-identical root handles, whatever they are: the handle of an export's
+  root is the fsid and no inode (fs/nfsd/nfsfh.c, `_fh_update`, Linux v6.12
+  and v6.18; `//test/qemu:nfs_source_test_ext4` and `_btrfs`);
   under the default fsid (the filesystem's UUID) they differ.
 
 SMB/CIFS cannot be a backing whatever its identity: its export operations
@@ -396,43 +410,84 @@ are behind `CONFIG_CIFS_NFSD_EXPORT`, which depends on `BROKEN`, and have no
 decision of 2026-10-08). The same holds for any filesystem without export
 operations; identity is not what keeps them out.
 
-**What identifies the backing.** One value, `SourceIdentity`, built once at
+**The identity.** One value, `SourceIdentity`, built once at
 start from whichever source the backing offers and compared and printed
 through one interface (russ, 2026-10-08; the rest of the code never asks
 which kind it is):
 
 - a filesystem UUID where the kernel gives one (ext4, xfs, btrfs with its
-  subvolume id), as today's `DeviceId`;
+  subvolume id);
 - for an NFS client (`f_type` `NFS_SUPER_MAGIC`) only, the filesystem
   type. Every other filesystem without a UUID stays refused at start
-  (`Unimplemented`), as today: jfs and ntfs3 have export operations but no
-  UUID and a root handle that is the same on every instance (a fixed root
-  inode number and generation), so the root row's check below could not
-  tell two of them apart; OpenZFS has handles but no `FS_IOC_GETFSUUID`.
-  NFS is accepted because the root's handle is the server's and carries
-  the export's fsid.
+  (`Unimplemented`): jfs and ntfs3 have export operations but no UUID;
+  OpenZFS has handles but no `FS_IOC_GETFSUUID`.
 
-The database records it when it is created and the start refuses a
-mismatch, naming both values and saying that deleting the database starts
-a cold cache (which is safe once every dcfs mount of the source is
-gone). For a backing without a UUID, what
-ties the database to the backing is the root row's check (inode number,
-generation, handle), which runs as before: the root's handle is the
-server's, so it changes when the export's fsid changes, and when another
-directory, or another filesystem under its UUID fsid, is exported in its
-place; it stays when the export only moved to another path, which keeps
-the cache warm. What it cannot tell apart is two filesystems exported
-under one `fsid=` number, on one server or on two (their root handles are
-byte-identical), which is why README requires a fsid that is unique and
-fixed per export, across every server the database is ever used with.
-There is no administrator-supplied name and no use of the mount's
-source (russ, 2026-10-17): the mountinfo source is the superblock's, not
-what was mounted (measured above), and an fsid that is unique and fixed
-identifies the export better than any name. `f_fsid` is not part of the
-identity either (step 14's 2026-10-08 plan had it): it is 0 on NFS.
+There is no administrator-supplied name and no use of the mount's source
+(russ, 2026-10-17): the mountinfo source is the superblock's, not what was
+mounted (measured above). `f_fsid` is not part of the identity either (step
+14's 2026-10-08 plan had it): it is 0 on NFS.
+
+**The proof.** The type says nothing of which server's filesystem this is, and
+the root's handle and inode number say too little: they differ when the
+export's fsid does, and are equal for any two filesystems exported under one
+number. So on NFS an equal root is not enough. The start needs one of
+(`HasProof` in `dcfs/migrate.cc`; `Proven` in `formal/ident.tla`):
+
+- SOURCE's mount is the one the last start served: the same boot id and unique
+  mount id (`cache_state.boot_id`, `mount_id`). One mount is of one export.
+- The root's change time, which the probe has read anyway, is its row's. This
+  is the usual start: it costs the server nothing more.
+- One other row's object is on SOURCE as the row has it: the handle opens, and
+  the object has the row's inode number and change time (`LookAtObject`). At
+  most 16 rows are tried (`kMaxRowsToTry`), oldest first, after one INFO line,
+  as the server may have a disk to spin up; the first that is unchanged ends
+  it. A row is tried only if its attributes are known and it is not dirty: a
+  file open for writing or mapped has unknown attributes, and a dirty row's
+  object may have been changed by what a crash cut.
+
+A change time in second 0 is no proof: a filesystem that keeps none for its
+root makes it up (FAT's at each mount, `fs/fat/inode.c`, `fat_read_root`). Nor
+is one a sign of another server, in the row or on SOURCE: a FAT root that dcfs
+changed is back at 0 once the server has mounted it again.
+
+If there is no proof, the start says one of three things:
+
+- *Another server's or export's cache*, only if something shows it: the root,
+  whose row is known and not dirty, or an object that opened, has another change
+  time. The way on is to delete the database.
+- *The server says nothing of the objects*: it may not be able to now, so the
+  start is refused and the message says to look at the server and start again,
+  before it names the other cause. `open_by_handle_at` answers `ESTALE` for
+  every failure of the filesystem's decode but `ENOMEM`
+  (`fs/fhandle.c:do_handle_to_path`, Linux v6.12 and v6.18), and an NFS
+  client's decode is a request to the server
+  (`fs/nfs/export.c:nfs_fh_to_dentry`), so a server that is starting again, or
+  answers `EACCES`, looks like one that has never had the file. (The model's
+  `RightSourceNotCalledAnother`; `known_bugs/ident_net_estale_is_another`.)
+- *Nothing to compare* (the root dirty or unknown, and no other row to try): the
+  cache is not known to be right and has little in it, so a cold one takes its
+  place, with a WARNING; that is refused while a mount of the cache's lives
+  (`RefuseColdStartOverLiveMount`), as every cold start over an old cache is.
+
+The change time decides, and not the handle, because the handle of a file can
+be equal too: btrfs's generation is the number of the transaction that made the
+inode (`fs/btrfs/inode.c`, `btrfs_create_new_inode`), so two filesystems filled
+alike give their files equal handles (`//test/qemu:nfs_source_test_btrfs`). The
+change time is the server's, dcfs records it after each change of its own, and
+by the guarantee of exclusive access nothing else changes it: an unchanged
+object of SOURCE therefore always passes. This is no assumption about how fine
+the server's clock is, or where its change times come from: they may only fail
+to tell another filesystem's object with the same handle. A server with coarse
+change times does by chance. A filesystem without change times gives another
+time for one: squashfs and erofs the modification time that the image has
+(`fs/squashfs/inode.c`, `fs/erofs/inode.c`), so two images made alike are equal.
+And a copy that keeps change times, a block-level replica, is equal in all
+(`limitations/ident_net_same_identity`). README's requirement excludes the
+three: a fsid that is unique and fixed per export, across every server.
 
 The check is a guard against the likely mistakes (a database pointed at
-another export, an export re-made with another fsid), not a guarantee.
+another export or server, an export re-made with another fsid), not a
+guarantee.
 What the administrator guarantees for a network backing, and dcfs cannot
 check, is below; README's text of it comes with step 14.10b (today README
 says only that network backings are not supported):
@@ -441,7 +496,8 @@ says only that network backings are not supported):
   changes the exported tree while dcfs serves it or between its runs.
 - **A unique, fixed fsid per export**: no two exports share an fsid,
   across every server this cache database is ever used with (two servers
-  that both export `fsid=1` give byte-identical root handles), and an
+  that both export `fsid=1` give byte-identical root handles, and only the
+  change times are left to tell them apart), and an
   export keeps its fsid across server restarts (knfsd: an explicit
   `fsid=`, or a filesystem with a UUID; exports(5) asks for a unique one).
   This is also what makes the server's handles persistent; a server that
@@ -573,10 +629,10 @@ and `limitations/ident_target_net_wipe`.
   stay valid), and the next start finds the same root handle and starts
   warm, whatever path the administrator mounts.
 - *Two filesystems under one fsid number, swapped between runs*: their
-  root handles are byte-identical, so the start does not see the swap,
-  and handles whose bytes collide reach the other filesystem's objects
-  (`limitations/ident_net_same_identity`). Excluded by the guarantee of a
-  unique, fixed fsid per export.
+  root handles are byte-identical; the start's proof above finds nothing as
+  its row has it and refuses. A copy that keeps the change times is not told
+  apart (`limitations/ident_net_same_identity`): excluded by the guarantee of
+  a unique, fixed fsid per export.
 - *Volatile handles* (a server that hands out new handles after a restart,
   such as knfsd exporting a filesystem without a UUID and without
   `fsid=`, whose fsid then comes from the device number): every row's
@@ -592,13 +648,16 @@ The identity model (`formal/ident.tla`; `formal/README.md`, "The identity
 model") checks these: a backing swapped while dcfs is down (`Swap`) for
 one whose root handle differs, refused by the start's root check even if its
 objects' handles were byte-identical to the old ones (`MC_ident_net.cfg`;
-`known_bugs/ident_net_no_source_check` without the check), and the swap
-the check cannot see, two filesystems under one fsid number
-(`limitations/ident_net_same_identity`); the outage, answering `EIO` or a
-transient `ESTALE`, with the parent check abstracted as "confirmed only
-while the server answers" (14.10b's fix; today's depth-two behaviour is
-`known_bugs/ident_net_unconfirmed_estale`); volatile handles; and Phase 14
-without opening by inode number.
+`known_bugs/ident_net_no_source_check` without the check), and for one whose
+root is equal, refused for want of proof (`MC_ident_net_same_root.cfg`, with an
+outage in which no object opens;
+`known_bugs/ident_net_root_alone_proves`, `ident_net_handle_alone_proves` and
+`ident_net_unproven_kept` without it); the swap the proof cannot see, a copy
+with its change times (`limitations/ident_net_same_identity`); the outage,
+answering `EIO` or a transient `ESTALE`, with the parent check abstracted as
+"confirmed only while the server answers" (14.10b's fix; today's depth-two
+behaviour is `known_bugs/ident_net_unconfirmed_estale`); volatile handles; and
+Phase 14 without opening by inode number.
 
 ### One filesystem, one `st_dev`
 
@@ -849,7 +908,7 @@ comment at `LogRefusedBoundary()` in `backing.cc` marks the spot.
 
 ## The schema
 
-`dcfs/schema.sql` is the full definition, schema version 17. All tables are
+`dcfs/schema.sql` is the full definition, schema version 18. All tables are
 `STRICT`. `Migrate()` (`dcfs/migrate.cc`) creates a fresh database in one
 transaction, keeps one of this version, and refuses a version newer than the
 build's. A cache of an older version is not upgraded: dcfs keeps no
@@ -875,7 +934,7 @@ version 14 added `cache_state.mount_id` and `dirty.carried`; version 15
 `dirty.reason`, `held_inodes.written` and `xattrs.recorded`; version 16
 `dirty.needs`; version 17 removed the `filesystems` table and
 `inodes.device_id`, and named `cache_state.source_device_id`
-`source_identity`.
+`source_identity`; version 18 gave it a leading byte for its kind.
 
 ### `cache_state`: one row of cache-wide state
 
@@ -883,7 +942,7 @@ version 14 added `cache_state.mount_id` and `dirty.carried`; version 15
 |---|---|
 | `id` | Always 1. |
 | `schema_version` | The schema version (`kSchemaVersion` in `dcfs/migrate.h`). |
-| `source_identity` | `DeviceId::Serialize()` of the source filesystem, which every row and handle is of; written once at creation. |
+| `source_identity` | `SourceIdentity::Serialize()` of the source filesystem (its kind, then a UUID's bytes and a subvolume id), which every row and handle is of; written once at creation. |
 | `clean_shutdown` | 1 after an orderly stop (WAL checkpointed, no writer's row left; the backing is not synced and the dirty set stays); set to 0, durably, at every start. 0 at the next start means the last run crashed, or stopped with a file still open for writing or without being able to record the stop. |
 | `boot_id` | `/proc/sys/kernel/random/boot_id` at the last start: a start whose boot id differs recovers the dirty set, and recovery logs whether the machine rebooted (a kernel crash or power loss) or only the daemon died. |
 | `mount_id` | The unique mount id (`statx` `STATX_MNT_ID_UNIQUE`) of SOURCE's mount at the last start: the instance of the backing filesystem that run served. A start after a clean stop on the same boot over the same instance carries the dirty set as it is. |
@@ -3641,30 +3700,29 @@ fork):
    SQLite cannot put the database in WAL mode (a filesystem without the
    shared memory WAL needs): in rollback-journal mode a `NORMAL` commit
    is not durable.
-6. Probe the root: its device id (`FS_IOC_GETFSUUID`, or `BTRFS_IOC_FS_INFO`
-   on btrfs -- see "Device ids" above), filesystem type,
-   inode number and generation.
-7. `Migrate()`: create the schema and seed the `cache_state` row and the
-   root row, or start a cache of an older
-   schema fresh in the same way (a schema newer than the build is refused),
-   then check that the root row exists.
-8. Refuse a database built for a different filesystem
-   (`source_identity`), or for a different directory on the same one (the
-   root row's inode number, generation and handle).
-9. Read the boot id, and look up in fusectl (which dcfs mounted for
+6. Probe the root: its identity (`FS_IOC_GETFSUUID`, or `BTRFS_IOC_FS_INFO`
+   on btrfs; "What identifies the backing" above), filesystem type, inode
+   number, generation, birth and change times and handle. Read the boot id and
+   the unique mount id of SOURCE.
+7. `Migrate()`: refuse a database that is damaged, of a newer schema, or
+   another source's ("Whose cache it is" above), with nothing in it changed;
+   then checkpoint the WAL. Create the schema and seed the `cache_state` row
+   and the root row, or start a cache of an older schema fresh in the same
+   way.
+8. Look up in fusectl (which dcfs mounted for
    itself first thing, before step 2) each FUSE connection `held_mounts`
    records, forgetting the gone ones; `StartRun`: recover the dirty set if
    the last run was not clean or anything is dirty, keep the files open
    when a run ended if a connection lives on the same boot, else close
    each hold late, then durably record `clean_shutdown = 0` and the boot
    id (and, after a reboot, drop every `held_mounts` row).
-10. `InitRoot`: refresh the root row's handle and attributes and
-    make the source descriptor the source's mount fd.
-11. The names of `dcfs.mountpoints`, checked on the backing before step 6, are
+9. `InitRoot`: refresh the root row's handle and attributes and
+   make the source descriptor the source's mount fd.
+10. The names of `dcfs.mountpoints`, checked on the backing before step 6, are
     noted in the cache (`dcfs/mountpoints.h`), and the live connections
     are handed to `DirCacheFS::KeepForDeadConnections` ("The dead
     connection", under "Access times").
-12. Mount FUSE with `default_permissions` and `allow_other` (always: "Why
+11. Mount FUSE with `default_permissions` and `allow_other` (always: "Why
     `allow_other` is always on"), plus `dcfs.context`, `fsname`,
     `subtype=dcfs` and `ro` if `dcfs.ro`, and the backing mount's `nosuid`,
     `nodev` and `noexec` ("Why the dcfs mount has the backing's flags");

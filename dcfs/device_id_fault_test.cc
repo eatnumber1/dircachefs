@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Fault-injection tests for GetDeviceId (dcfs/device_id.cc): the ways its two
-// ioctls (FS_IOC_GETFSUUID, and BTRFS_IOC_FS_INFO / BTRFS_IOC_GET_SUBVOL_INFO
-// on btrfs) can fail or answer oddly, which no real filesystem of the test
-// guest does on demand. A target of its own (BUILD.bazel) because the
-// link-time wraps of ioctl and fstatfs64 (fstatfs under _FILE_OFFSET_BITS=64)
-// rewrite every reference in the binary they are linked into; both fakes
-// forward to the real call unless a test has armed Faults for it.
+// Fault-injection tests for IdentifySource (dcfs/device_id.cc): the ways its
+// two ioctls (FS_IOC_GETFSUUID, and BTRFS_IOC_FS_INFO /
+// BTRFS_IOC_GET_SUBVOL_INFO on btrfs) can fail or answer oddly, which no real
+// filesystem of the test guest does on demand. A target of its own
+// (BUILD.bazel) because the link-time wraps of ioctl and fstatfs64 (fstatfs
+// under _FILE_OFFSET_BITS=64) rewrite every reference in the binary they are
+// linked into; both fakes forward to the real call unless a test has armed
+// Faults for it.
 
 #include <fcntl.h>
 #include <linux/btrfs.h>
@@ -40,6 +41,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
@@ -144,18 +146,19 @@ class DeviceIdFaultTest : public ::testing::Test {
  protected:
   void TearDown() override { GetFaults() = Faults(); }
 
-  // The DeviceId GetDeviceId() computes for an O_PATH descriptor on `path`.
-  static absl::StatusOr<DeviceId> IdOf(const char *path) {
+  // The SourceIdentity IdentifySource() computes for an O_PATH descriptor on
+  // `path`.
+  static absl::StatusOr<SourceIdentity> IdOf(const char *path) {
     absl::StatusOr<FileDescriptor> fd =
         BackingOpenat(DirFd::Cwd(), path, O_PATH);
     if (!fd.ok()) return fd.status();
-    return GetDeviceId(*fd);
+    return IdentifySource(*fd);
   }
 };
 
 TEST_F(DeviceIdFaultTest, AnIoctlErrorOtherThanUnsupportedKeepsItsErrno) {
   GetFaults().ioctl_errno[FS_IOC_GETFSUUID] = EIO;
-  absl::StatusOr<DeviceId> id = IdOf("/");
+  absl::StatusOr<SourceIdentity> id = IdOf("/");
   ASSERT_FALSE(id.ok());
   EXPECT_EQ(StatusToErrno(id.status()), EIO);
   EXPECT_THAT(
@@ -173,14 +176,25 @@ TEST_F(DeviceIdFaultTest, EveryUnsupportedErrnoNamesTheFilesystem) {
   }
 }
 
-// NFS never answers FS_IOC_GETFSUUID (ENOTTY), so a network backing is
-// refused at startup (README, "Network backings").
-TEST_F(DeviceIdFaultTest, NfsIsRefusedBecauseItHasNoFilesystemUuid) {
+// NFS never answers FS_IOC_GETFSUUID (ENOTTY): its type is its identity, which
+// the start then has to back with an object of the cache (dcfs/migrate.h).
+TEST_F(DeviceIdFaultTest, NfsIsKnownByItsTypeAlone) {
   GetFaults().fstatfs_type = NFS_SUPER_MAGIC;
   GetFaults().ioctl_errno[FS_IOC_GETFSUUID] = ENOTTY;
   EXPECT_THAT(IdOf("/"),
-              StatusIs(absl::StatusCode::kUnimplemented,
-                       AllOf(HasSubstr("nfs"), HasSubstr("FS_IOC_GETFSUUID"))));
+              IsOkAndHolds(SourceIdentity{.kind = SourceIdentity::Kind::kNfs}));
+}
+
+// jfs has file handles too, but no UUID, and its root's handle is the same on
+// every jfs (a fixed inode number and generation: fs/jfs/jfs_filsys.h, ROOT_I):
+// refused, saying why.
+TEST_F(DeviceIdFaultTest, AnotherTypeWithoutAUuidIsRefusedSayingWhy) {
+  constexpr int64_t kJfsSuperMagic = 0x3153464a;
+  GetFaults().fstatfs_type = kJfsSuperMagic;
+  GetFaults().ioctl_errno[FS_IOC_GETFSUUID] = ENOTTY;
+  EXPECT_THAT(IdOf("/"), StatusIs(absl::StatusCode::kUnimplemented,
+                                  AllOf(HasSubstr("fstype 0x3153464a"),
+                                        HasSubstr("could not tell one"))));
 }
 
 TEST_F(DeviceIdFaultTest, AUuidOfTheWrongLengthIsRefused) {
@@ -191,7 +205,7 @@ TEST_F(DeviceIdFaultTest, AUuidOfTheWrongLengthIsRefused) {
 
 TEST_F(DeviceIdFaultTest, A16ByteUuidIsTakenAsIs) {
   GetFaults().getfsuuid_len = 16;
-  absl::StatusOr<DeviceId> id = IdOf("/");
+  absl::StatusOr<SourceIdentity> id = IdOf("/");
   ASSERT_THAT(id, IsOk());
   EXPECT_EQ(id->uuid, kFakeUuid);
   EXPECT_EQ(id->subvol_id, 0u);
@@ -200,7 +214,7 @@ TEST_F(DeviceIdFaultTest, A16ByteUuidIsTakenAsIs) {
 TEST_F(DeviceIdFaultTest, BtrfsReportsItsFilesystemUuidAndSubvolume) {
   GetFaults().fstatfs_type = BTRFS_SUPER_MAGIC;
   GetFaults().btrfs_treeid = 257;
-  absl::StatusOr<DeviceId> id = IdOf("/");
+  absl::StatusOr<SourceIdentity> id = IdOf("/");
   ASSERT_THAT(id, IsOk());
   EXPECT_EQ(id->uuid, kFakeUuid);
   EXPECT_EQ(id->subvol_id, 257u);
@@ -209,7 +223,7 @@ TEST_F(DeviceIdFaultTest, BtrfsReportsItsFilesystemUuidAndSubvolume) {
 TEST_F(DeviceIdFaultTest, BtrfsFsInfoFailureIsNamed) {
   GetFaults().fstatfs_type = BTRFS_SUPER_MAGIC;
   GetFaults().ioctl_errno[BTRFS_IOC_FS_INFO] = EPERM;
-  absl::StatusOr<DeviceId> id = IdOf("/");
+  absl::StatusOr<SourceIdentity> id = IdOf("/");
   ASSERT_FALSE(id.ok());
   EXPECT_EQ(StatusToErrno(id.status()), EPERM);
   EXPECT_THAT(id, StatusIs(absl::StatusCode::kPermissionDenied,
@@ -220,14 +234,14 @@ TEST_F(DeviceIdFaultTest, BtrfsSubvolumeInfoFailureIsNamed) {
   GetFaults().fstatfs_type = BTRFS_SUPER_MAGIC;
   GetFaults().btrfs_treeid = 5;  // FS_INFO answers; the next ioctl fails
   GetFaults().ioctl_errno[BTRFS_IOC_GET_SUBVOL_INFO] = EACCES;
-  absl::StatusOr<DeviceId> id = IdOf("/");
+  absl::StatusOr<SourceIdentity> id = IdOf("/");
   ASSERT_FALSE(id.ok());
   EXPECT_EQ(StatusToErrno(id.status()), EACCES);
   EXPECT_THAT(id, StatusIs(absl::StatusCode::kPermissionDenied,
                            HasSubstr("BTRFS_IOC_GET_SUBVOL_INFO")));
 }
 
-// ioctl refuses an O_PATH descriptor (EBADF); GetDeviceId reopens it through
+// ioctl refuses an O_PATH descriptor (EBADF); IdentifySource reopens it through
 // /proc/self/fd, which fails for a socket's inode (nothing can open it): that
 // error, not the EBADF, is the answer. No fake: this is the kernel's.
 TEST_F(DeviceIdFaultTest, AnObjectThatCannotBeReopenedReportsTheReopenError) {
@@ -235,7 +249,7 @@ TEST_F(DeviceIdFaultTest, AnObjectThatCannotBeReopenedReportsTheReopenError) {
   ASSERT_NE(tmpdir, nullptr);
   std::string sock = std::string(tmpdir) + "/sock";
   ASSERT_THAT(BackingMknodat(DirFd::Cwd(), sock, S_IFSOCK | 0600, 0), IsOk());
-  absl::StatusOr<DeviceId> id = IdOf(sock.c_str());
+  absl::StatusOr<SourceIdentity> id = IdOf(sock.c_str());
   ASSERT_FALSE(id.ok());
   EXPECT_EQ(StatusToErrno(id.status()), ENXIO);
 }

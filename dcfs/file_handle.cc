@@ -58,7 +58,11 @@ absl::StatusOr<FileHandle> FileHandle::FromDirEntry(const FileDescriptor &dirfd,
 absl::StatusOr<FileDescriptor> FileHandle::Open(const MountFds &mounts,
                                                 int flags) const {
   ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, mounts.Get());
+  return OpenOn(*mount_fd, flags);
+}
 
+absl::StatusOr<FileDescriptor> FileHandle::OpenOn(
+    const FileDescriptor &mount_fd, int flags) const {
   absl::FixedArray<uint8_t> buf(sizeof(struct file_handle) + bytes.size());
   auto *handle = reinterpret_cast<struct file_handle *>(buf.data());
   handle->handle_bytes = static_cast<unsigned int>(bytes.size());
@@ -66,7 +70,7 @@ absl::StatusOr<FileDescriptor> FileHandle::Open(const MountFds &mounts,
   // f_handle is a zero-length array: the copy runs into the buffer past it.
   absl::c_copy(bytes, static_cast<uint8_t *>(handle->f_handle));
 
-  return BackingOpenByHandleAt(*mount_fd, *handle, flags);
+  return BackingOpenByHandleAt(mount_fd, *handle, flags);
 }
 
 }  // namespace dcfs

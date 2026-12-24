@@ -181,12 +181,6 @@ auto TimeIs(absl::Time StatxTimeSet::*field, absl::Time time) {
   return Optional(Field(field, time));
 }
 
-DeviceId OtherDevice() {
-  DeviceId id;
-  id.uuid.fill(0x5A);
-  return id;
-}
-
 int ErrnoOf(const absl::Status &status) {
   return GetErrnoFromStatus(status).value_or(0);
 }
@@ -567,22 +561,6 @@ TEST_F(BackingTest, ReadSymlinkFdReadsALinkThatReportsSizeZero) {
   ASSERT_EQ(stx.stx_size, 0u);
   EXPECT_THAT(ReadSymlinkFd(link),
               IsOkAndHolds(absl::StrCat(syscalls::getpid())));
-}
-
-TEST_F(BackingTest, InitRootRejectsACacheForAnotherFilesystem) {
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection other_db,
-                       sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
-  ASSERT_THAT(Migrate(other_db, RootIdentity{.device_id = OtherDevice(),
-                                             .backing_ino = 2,
-                                             .backing_gen = 0,
-                                             .btime = std::nullopt}),
-              IsOk());
-  MountFds other_mounts;
-  Context other{.db = other_db, .mounts = other_mounts, .rng = bitgen_};
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::dup(SourceFd()));
-  EXPECT_THAT(InitRoot(other, std::move(fd)),
-              StatusIs(absl::StatusCode::kFailedPrecondition));
-  EXPECT_THAT(other_mounts.Fds(), testing::IsEmpty());
 }
 
 // The start warns once that the source is served the generic way, and only
@@ -1029,20 +1007,19 @@ TEST_F(BackingTest, StartRefusesARootWithAnotherBirthTime) {
       BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, fd));
   ASSERT_THAT(root.btime, Optional(_)) << "the source reports no birth time";
-  ASSERT_THAT(CheckRootMatchesCache(ctx_, fd, root, "cache.db"), IsOk());
+  ASSERT_THAT(Migrate(db_, root), IsOk());
   ASSERT_THAT(
       db_.ExecScript(absl::StrCat(
           "UPDATE inodes SET btime_s = btime_s + 1 WHERE id = ", kRootInode)),
       IsOk());
-  EXPECT_THAT(CheckRootMatchesCache(ctx_, fd, root, "cache.db"),
+  EXPECT_THAT(Migrate(db_, root),
               StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
 // The root check's other branches: a generation of 0 on either side is unknown
-// and agrees, two known generations must be equal, a root row without a handle
-// is accepted, a handle that differs is refused, and the refusal names an
-// unknown birth time as such. The last three reach the check's error
-// returns.
+// and agrees, two known generations must be equal, a handle that differs is
+// refused, and the refusal names an unknown birth time as such. The last two
+// reach the check's error returns.
 class RootCheckTest : public BackingTest {
  protected:
   static constexpr uint64_t kGen = 5;
@@ -1055,9 +1032,7 @@ class RootCheckTest : public BackingTest {
     ASSERT_OK_AND_ASSIGN(root_, ProbeRoot(ctx_, fd_));
   }
 
-  absl::Status Check() {
-    return CheckRootMatchesCache(ctx_, fd_, root_, "cache.db");
-  }
+  absl::Status Check() { return Migrate(db_, root_); }
 
   // Foreign keys are off in the script that writes what dcfs never would
   // (a deleted root), as fsck_test does.
@@ -1088,13 +1063,6 @@ TEST_F(RootCheckTest, KnownGenerationsMustBeEqual) {
   root_.backing_gen = kOtherGen;
   EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kFailedPrecondition,
                                 HasSubstr("different source directory")));
-}
-
-TEST_F(RootCheckTest, ARootRowWithoutAHandleIsAccepted) {
-  Sql(absl::StrCat(
-      "UPDATE inodes SET handle_type = NULL, handle = NULL WHERE id = ",
-      kRootInode));
-  EXPECT_THAT(Check(), IsOk());
 }
 
 TEST_F(RootCheckTest, AnotherHandleIsRefused) {
@@ -1129,36 +1097,10 @@ TEST_F(RootCheckTest, ARootAttributeOutOfRangeIsRecordedAnew) {
   EXPECT_THAT(GetAttr(ctx_, kRootInode), IsOk());
 }
 
-TEST_F(RootCheckTest, AMissingRootRowIsAnError) {
-  Sql("PRAGMA foreign_keys=OFF; DELETE FROM inodes;");
-  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kNotFound,
-                                HasSubstr("No cached inode")));
-}
-
 TEST_F(RootCheckTest, ARootRowThatCannotBeQueriedIsAnError) {
-  Sql("ALTER TABLE inodes DROP COLUMN blksize;");
+  Sql("ALTER TABLE inodes DROP COLUMN ctime_ns;");
   EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kInternal,
-                                HasSubstr("no such column: blksize")));
-}
-
-// GetBackingIdentity does not select the handle columns, so dropping one fails
-// only GetHandle's query: an error that is not NotFound, which the check
-// returns.
-TEST_F(RootCheckTest, AHandleThatCannotBeQueriedIsAnError) {
-  Sql("ALTER TABLE inodes DROP COLUMN handle;");
-  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kInternal,
-                                HasSubstr("no such column: handle")));
-}
-
-TEST_F(RootCheckTest, ASourceThatCannotNameHandlesIsAnError) {
-  // procfs has no export operations, so name_to_handle_at fails with
-  // EOPNOTSUPP there (see file_handle_test.cc).
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor proc,
-      BackingOpenat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
-  EXPECT_THAT(CheckRootMatchesCache(ctx_, proc, root_, "cache.db"),
-              StatusIs(absl::StatusCode::kUnimplemented,
-                       HasSubstr("name_to_handle_at")));
+                                HasSubstr("no such column: ctime_ns")));
 }
 
 TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {

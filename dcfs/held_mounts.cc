@@ -89,25 +89,23 @@ std::string LiveMountsClause(std::span<const DeadConnection> live) {
 
 absl::Status RefuseColdStartOverLiveMount(sqlite3::Connection &db,
                                           std::string_view cache_db,
-                                          const FileDescriptor &fusectl) {
-  ASSIGN_OR_RETURN(bool cold, IsOfOlderSchema(db));
-  if (!cold) return absl::OkStatus();
+                                          const FileDescriptor &fusectl,
+                                          std::string_view why) {
   absl::StatusOr<std::vector<uint32_t>> held = HeldMountsOfThisBoot(db);
   // The cache's disk failing is no fault of the file, nor cured by deleting it.
   if (sqlite3::IsStorageFailure(held.status())) return held.status();
   if (!held.ok()) {
     return FailedPreconditionErrorBuilder()
-           << "Cache database " << cache_db
-           << " is of an older schema, and whether an earlier dcfs mount of it "
-              "still lives cannot be read ("
+           << "Cache database " << cache_db << " " << why
+           << ", and whether an earlier dcfs mount of it still lives cannot be "
+              "read ("
            << held.status() << "); " << DeleteDatabaseAdvice(cache_db);
   }
   std::vector<DeadConnection> live = LookAtHeldMounts(*held, fusectl).live;
   if (live.empty()) return absl::OkStatus();
   return FailedPreconditionErrorBuilder()
-         << "Cache database " << cache_db
-         << " is of an older schema, so this start would replace it with a "
-            "cold cache, but "
+         << "Cache database " << cache_db << " " << why
+         << ", so this start would replace it with a cold cache, but "
          << LiveMountsClause(live) << "; " << kUnmountBeforeDeleting
          << ", then mount again. If that connection is another filesystem's by "
             "now, delete the database "

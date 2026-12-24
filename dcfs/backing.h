@@ -63,7 +63,7 @@
 // After startup no paths are used: objects are reopened from their cached
 // file handles (FileHandle::Open) and children are reached with openat()
 // relative to an fd on their directory. Filesystem identity always comes
-// from GetDeviceId (dcfs requires a kernel with FS_IOC_GETFSUUID and runs
+// from IdentifySource (dcfs requires a kernel with FS_IOC_GETFSUUID and runs
 // as root; see the project's root/kernel design decision).
 namespace dcfs {
 
@@ -98,17 +98,18 @@ absl::StatusOr<MountFlags> SourceMountFlags(const FileDescriptor &source_fd);
 absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
                                        const FileDescriptor &source_fd);
 
-// Refuses a cache database built for another directory on the same
-// filesystem (audit-crash F4), by inode number, generation, handle and
-// known birth time (audit F6): the old tree's handles still decode on this
-// filesystem, so they cannot tell it.
-absl::Status CheckRootMatchesCache(Context &ctx,
-                                   const FileDescriptor &source_fd,
-                                   const RootIdentity &root,
-                                   std::string_view cache_db);
+// Looks for `object`, a row's, on SOURCE by its handle, through `source_fd`
+// (not O_PATH); for StartFacts::look_at. An ESTALE does not say that it is
+// gone: open_by_handle_at has that errno for every failure of the filesystem's
+// decode but ENOMEM (fs/fhandle.c:do_handle_to_path, Linux v6.12 and v6.18),
+// and an NFS client's is a request to the server (fs/nfs/export.c:
+// nfs_fh_to_dentry), so an EIO of one that is away is among them. Nor does the
+// ESTALE of the statx, of an inode the client still had.
+absl::StatusOr<ObjectNow> LookAtObject(Context &ctx,
+                                       const FileDescriptor &source_fd,
+                                       const CachedObject &object);
 
-// Binds an already-migrated cache to the source root: checks that the
-// database was built for this filesystem (FailedPrecondition otherwise),
+// Binds a cache that Migrate() found to be the source's to its root:
 // registers `source_fd` as the source filesystem's mount fd, pays the
 // sync a fresh database owes (cache_state.sync_owed), and only then
 // refreshes the root row's handle and attributes. `source_fd` must be a
