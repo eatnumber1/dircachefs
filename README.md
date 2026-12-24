@@ -1,6 +1,7 @@
 # dcfs: directory cache filesystem
 
-[![CI](https://github.com/eatnumber1/dircachefs/actions/workflows/ci.yml/badge.svg)](https://github.com/eatnumber1/dircachefs/actions/workflows/ci.yml)
+[![CI](https://github.com/eatnumber1/dircachefs/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/eatnumber1/dircachefs/actions/workflows/ci.yml?query=event%3Apush)
+[![Nightly](https://img.shields.io/github/actions/workflow/status/eatnumber1/dircachefs/ci.yml?branch=main&event=schedule&label=nightly)](https://github.com/eatnumber1/dircachefs/actions/workflows/ci.yml?query=event%3Aschedule)
 [![Mutation testing](https://github.com/eatnumber1/dircachefs/actions/workflows/mutation.yml/badge.svg)](https://github.com/eatnumber1/dircachefs/actions/workflows/mutation.yml)
 ![Kernel 6.12+](https://img.shields.io/badge/kernel-6.12%2B-informational)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-informational)
