@@ -4181,7 +4181,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [
         ("vdb", "ext4", "64M"),
-        ("vdc", "ext4", "64M", "-O ^has_journal"),
+        fs_disk(("vdc", "ext4", "64M"), False),
     ],
     modules = ["dm_flakey"],
     deps = [
@@ -4329,7 +4329,7 @@ kernel_facts_test(
     srcs = ["guest/kernel_facts_ext4_nojournal_test.cc"],
     disks = [
         ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "320M", "-O ^has_journal"),
+        fs_disk(("vdc", "ext4", "320M"), False),
     ],
     modules = ["dm_flakey"],
     deps = [

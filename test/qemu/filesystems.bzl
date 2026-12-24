@@ -33,6 +33,7 @@ UNSUPPORTED_FILESYSTEMS = []
 # GENERAL: the checks are the same on every file system. A landing runs it on
 # LANDING_FILESYSTEM only, and every night runs it on all of them.
 GENERAL_FAMILIES = [
+    "xfstests_generic_531_test",
     "bench_smoke_test", "credentials_test", "names_random_test",
     "pjdfstest_chown_native_test", "pjdfstest_chown_test",
     "pjdfstest_rename2_native_test", "pjdfstest_rename2_test",
@@ -120,6 +121,7 @@ STAYING_FAMILIES = {
     ],
     # what each file system answers is its own (a known difference)
     "known difference": [
+        "nfs_source_test",
         "copy_test", "file_data_error_test", "handles_test",
         "kernel_facts_clone_test", "kernel_facts_fsync_test",
         "kernel_facts_held_fd_test", "kernel_facts_lease_test",
@@ -132,10 +134,6 @@ STAYING_FAMILIES = {
     "a field of backing_filesystem.h that is not generic": [
         "deployment_test", "kernel_facts_shutdown_test",
         "shutdown_through_dcfs_test",
-    ],
-    # not judged for F3064 (new since the list was made): in doubt it stays
-    "not judged for F3064 (new since the list was made): in doubt it stays": [
-        "nfs_source_test", "xfstests_generic_531_test",
     ],
     # has no ext4 target: moving it would leave nothing before a landing
     "no ext4 target exists": [

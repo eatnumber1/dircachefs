@@ -300,7 +300,9 @@
 //test/qemu:xfstests_generic_531_test_btrfs
 //test/qemu:xfstests_generic_531_test_btrfs_uml
 //test/qemu:xfstests_generic_531_test_ext4
+//test/qemu:xfstests_generic_531_test_ext4_journal
 //test/qemu:xfstests_generic_531_test_ext4_uml
+//test/qemu:xfstests_generic_531_test_ext4_journal_uml
 //test/qemu:xfstests_generic_531_test_xfs
 //test/qemu:xfstests_generic_531_test_xfs_uml
 //test/qemu:xfstests_generic_551_test_btrfs
