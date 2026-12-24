@@ -1,0 +1,46 @@
+# The SibylFS scripts whose trace the model rejects on NFS itself, with
+# no dcfs (guest/sibylfs.sh): the 2015 model against today's kernel. The
+# file is named for the statfs magic the guest reads, 0x6969, which is
+# NFS_SUPER_MAGIC: the backing is an NFS 4.2 mount of an export the same
+# guest serves with its own knfsd (test/qemu/guest/nfs_backing.h). One
+# per line, sorted as the guest's sort does. sibylfs_*_native tests fail
+# unless a run on the backing gives exactly these; the tests of dcfs read
+# the list to tell a rejection that is the backing's from one that is
+# dcfs's. An entry added here is a changed expectation.
+#
+# Each entry has above it what the native run on the NFS mount showed, the
+# model's own complaint. Only the adhoc scripts have been run (the 51 of
+# dcfs_sibylfs=adhoc); a generated script has no entry here until it is run.
+#
+# Trace line 14, pid 2 destroy: the model has no result states for it. The
+# same entry is on the ext4, xfs and btrfs lists.
+adhoc_destroy_process-int.trace
+# Trace line 13: the model says "lseek: SEEK_DATA and SEEK_HOLE are
+# unsupported by this spec". The same entry is on the ext4, xfs and btrfs
+# lists.
+file_descriptors/adhoc_lseek_test_SEEK_DATA-int.trace
+# As SEEK_DATA above, trace line 13.
+file_descriptors/adhoc_lseek_test_SEEK_HOLE-int.trace
+# Trace line 259: the mount answered EINVAL, the model allows only EOVERFLOW.
+# The same entry is on the xfs and btrfs lists, not on ext4's.
+file_descriptors/adhoc_lseek_tests-int.trace
+# Trace line 73: the mount answered EINVAL, the model allows ENOENT, ENOTDIR
+# or EISDIR. The same entry is on the ext4, xfs and btrfs lists.
+file_descriptors/adhoc_open_directory-int.trace
+# Trace line 431: the mount answered 0 (RV_num(0)), the model allows only
+# EBADF. The same entry is on the ext4, xfs and btrfs lists.
+file_descriptors/adhoc_pwrite_tests-int.trace
+# Trace line 10: stat of a directory answered st_nlink=2, the model has
+# st_nlink=1. The same entry is on the ext4, xfs and btrfs lists.
+mkdir/adhoc_mkdir_link_count-int.trace
+# Trace line 12: stat of a symlink answered st_uid=1 and st_gid=1, the model
+# has 0 and 0. The same entry is on the ext4, xfs and btrfs lists.
+permissions/adhoc_create_owner-int.trace
+# Trace line 75: the mount answered errno 116, ESTALE, which the model has no
+# name for (EUNKNOWNERR(116)); it allows a stat result. This is the NFS
+# client's own answer to a stat of the removed current directory, seen
+# natively with no dcfs. The same entry is on the ext4, xfs and btrfs lists.
+rmdir/adhoc_rmdir_cwd-int.trace
+# Trace line 17: the mount answered EINVAL, the model allows only EBUSY. The
+# same entry is on the ext4, xfs and btrfs lists.
+rmdir/adhoc_rmdir_root-int.trace
