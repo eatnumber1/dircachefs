@@ -17626,7 +17626,10 @@ TEST_F(DirCacheFSTest, InvariantChecksDoNotScanTheDirtyTable) {
     sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
     return count;
   };
-  constexpr int kFew = 50;
+  // chosen: the counts are compared for equality, so a scan shows at any two
+  // sizes, by its instructions for each row; each file costs an emulated guest
+  // 25 ms.
+  constexpr int kFew = 5;
   constexpr int kMany = 20 * kFew;
   ASSERT_NO_FATAL_FAILURE(create_files(0, kFew));
   // Every row so far is a mutation's, none atime-only: the flag may say so.
