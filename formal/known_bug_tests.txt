@@ -226,6 +226,7 @@ unmapped: sync_by_file_fsync
 unmapped: sync_clears_before_return
 unmapped: sync_clears_without_step
 unmapped: sync_dead_open_no_bit
+unmapped: sync_each_keeps_durable
 unmapped: sync_during_mutation
 unmapped: sync_file_row_on_dir_fsync
 unmapped: sync_mark_no_allowance
@@ -239,13 +240,19 @@ unmapped: writeback_clock_sum
 unmapped: writeback_clock_young
 unmapped: writeback_commit_before_size
 unmapped: writeback_commit_before_size_ext4
+unmapped: writeback_crash_forgets_failed
 unmapped: writeback_dir_covers_file
 unmapped: writeback_dir_covers_unsyncable
+unmapped: writeback_failed_forgotten
+unmapped: writeback_failed_in_memory
 unmapped: writeback_lazytime_no_fsync
+unmapped: writeback_name_not_durable
 unmapped: writeback_name_without_object
 unmapped: writeback_old_proof
+unmapped: writeback_rename_leaves_created
 unmapped: writeback_signal_before
 unmapped: writeback_signal_before_ext4
+unmapped: writeback_syncfs_clears_written
 unmapped: writeback_trusts_expiry
 unmapped: writeback_trusts_write
 unmapped: writeback_unseen_no_bit

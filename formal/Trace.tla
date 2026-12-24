@@ -600,13 +600,23 @@ T_Reresolve ==
     /\ Ev("reresolve") /\ ps[P].pc = "LK" /\ ps[P].lk = E.n
     /\ Stutter /\ Matches(E, {})
 
+\* A point of one object (row F3061): the line's "object" says which, only
+\* ever the traced directory itself, whose fsync the "fsync" line answers. A
+\* point whose line has none is a whole one, a syncfs. (Trace.cfg:
+\* SyncArm <- TraceSyncArm, PointSteps <- TracePointSteps.)
+TraceSyncArm == "each"
+TracePointSteps(kind) ==
+    IF kind = "sync" /\ Has(E, "object") THEN {{"fsyncD"}} ELSE {{"syncfs"}}
+T_FsyncObject ==
+    /\ Ev("fsync") /\ ps[P].pc = "S2" /\ ps[P].steps = {"fsyncD"}
+    /\ Stutter /\ Matches(E, {})
 T_ArriveSync ==
     /\ Ev("sync_begin") /\ ps[P].pc = "idle"
     /\ ArriveAs(P, "sync", None, None, "none")
     /\ Matches(E, {})
 \* syncfs returned: no model step (the model's syncfs took effect at S1).
 T_Syncfs ==
-    /\ Ev("syncfs") /\ ps[P].pc = "S2" /\ Stutter /\ Matches(E, {})
+    /\ Ev("syncfs") /\ ps[P].pc = "S2" /\ ps[P].steps = {"syncfs"} /\ Stutter /\ Matches(E, {})
 T_SyncClearDirty ==
     /\ Ev("sync_clear") /\ SyncClearDirty(P) /\ Matches(E, {})
 \* The cache's durable point (step 25.28b): the periodic sync point's, or
@@ -749,7 +759,7 @@ TraceNext ==
     \/ T_AttrChangePhase3
     \/ T_CreateFailed \/ T_UnlinkFailed \/ T_RenameFailed
     \/ T_RenameFailed2 \/ T_Reresolve
-    \/ T_ArriveSync \/ T_Syncfs \/ T_SyncClearDirty \/ T_CacheDurable
+    \/ T_ArriveSync \/ T_Syncfs \/ T_FsyncObject \/ T_SyncClearDirty \/ T_CacheDurable
     \/ T_Interrupt \/ T_InterruptArrives \/ T_Reply
     \/ T_BeginShutdown \/ T_StopCkpt \/ T_StopFlag
     \/ T_Crash \/ T_Restart \/ T_Recover \/ T_StartRun \/ T_ProbesDone

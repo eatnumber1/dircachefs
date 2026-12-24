@@ -6,12 +6,12 @@
 (* it.                                                                     *)
 (*                                                                         *)
 (* Expected: ClearedMeansSynced is violated: a change, the kernel's write, *)
-(* and a point before the commit. (Put in by StepsFor <- WaitsOnly and     *)
+(* and a point before the commit. (Put in by CallsFor <- WaitsOnly and     *)
 (* Covered <- WrittenRows.)                                                *)
 (***************************************************************************)
 EXTENDS writeback
 
-WaitsOnly(c) == {"wait"}
+WaitsOnly(c) == {{"wait"}}
 WrittenRows ==
     {r \in db.rows : \A i \in Behind(r) : st[i] \in {"clean", "trans"}}
 =============================================================================

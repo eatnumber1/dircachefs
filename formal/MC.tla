@@ -241,6 +241,7 @@ FillMarksIfDirNotOk(newRow, dirOk) == newRow /\ ~dirOk
 (***************************************************************************)
 ArmA == "A"
 ArmC == "C"
+ArmEach == "each"
 FsyncWritten == "fsync"
 AgedWritten == "aged"
 On == TRUE

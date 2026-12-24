@@ -1001,6 +1001,9 @@ tlc_test(
         "btrfs_c_setattr",
         "ext4_a_keep_born",
         "ext4_a_fsync_born",
+        "ext4_each",
+        "ext4_each_born",
+        "xfs_each",
         "btrfs_c_keep_born",
         "btrfs_c_keep_mixed",
         "ext4_a_aged_free",
@@ -1024,6 +1027,7 @@ tlc_test(
     )
     for config in [
         "ext4_a",
+        "ext4_each",
         "xfs_a",
         "btrfs_c",
     ]
@@ -1334,6 +1338,7 @@ KNOWN_BUGS = {
     "sync_file_row_on_dir_fsync": "Invariant CrashSafe is violated",
     "sync_written_row_on_commit": "Invariant CrashSafe is violated",
     "sync_aged_clears_young": "Invariant CrashSafe is violated",
+    "sync_each_keeps_durable": "Invariant CrashSafe is violated",
     "sync_unseen_store_no_bit": "Invariant ClearedMeansSynced is violated",
     "sync_dead_open_no_bit": "Invariant ClearedMeansSynced is violated",
     "sync_clears_before_return": "Invariant ClearedMeansSynced is violated",
@@ -2203,6 +2208,14 @@ WRITEBACK = ["disk.tla"]
     for config in [
         "generic",
         "generic_syncfs",
+        "generic_names",
+        "generic_unsyncable_names",
+        "generic_data_error",
+        "ext4_names",
+        "xfs_names",
+        "xfs_data_error",
+        "btrfs_names",
+        "btrfs_data_error",
         "generic_unsyncable",
         "xfs_unsyncable",
         "ext4",
@@ -2303,7 +2316,7 @@ tlc_test(
         ("generic_untold", "ClearedMeansSynced"),
         ("unsyncable_row", "SettledPointEmpties"),
         ("spin_generic", "NoFlushSpinup"),
-        ("data_error", "ClearedMeansSynced"),
+        ("error_taken", "ClearedMeansSynced"),
         ("syncfs_idle_abort", "ClearedMeansSynced"),
     ]
 ]
@@ -2330,6 +2343,12 @@ tlc_test(
         ("dir_covers_file", "dir_covers_file"),
         ("dir_covers_file", "dir_covers_unsyncable"),
         ("name_without_object", "name_without_object"),
+        ("name_not_durable", "name_not_durable"),
+        ("rename_leaves_created", "rename_leaves_created"),
+        ("failed_forgotten", "failed_forgotten"),
+        ("failed_in_memory", "failed_in_memory"),
+        ("crash_forgets_failed", "crash_forgets_failed"),
+        ("syncfs_clears_written", "syncfs_clears_written"),
         ("wait_alone", "wait_alone"),
         ("commit_before_size", "commit_before_size"),
         ("commit_before_size", "commit_before_size_ext4"),
@@ -3307,6 +3326,12 @@ TRACE_TESTS = {
     # sync point in flight ("sync_p"), whose clear keeps the row's mark and
     # empties Context::dirty.durable: valid ...
     "origin_mkdir_during_sync": None,
+    # A sync point of one object (row F3061): an fsync of the directory, its
+    # row cleared and it alone out of the durable set: valid ...
+    "sync_one_object": None,
+    # ... a point of the whole filesystem whose steps say one object's fsync
+    # is rejected, and so is a row cleared with no fsync's answer.
+    "sync_one_object_fsync_in_whole": "\"ev\":\"fsync\"",
     # ... a clear that drops the mark is rejected.
     "origin_mkdir_during_sync_cleared": "\"ev\":\"sync_clear\"",
     # Recovery makes a clean directory's dentry unknown when the object it

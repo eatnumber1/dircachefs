@@ -996,8 +996,13 @@ regimes are needed to see it.
 **The sync arms (step 25.28f).** Modelled ahead of the code. `SyncArm`
 picks the periodic sync point's backing steps: `"syncfs"` (the code
 today), `"A"` (an fsync of each directory whose row is dirty, under
-`"ext4"`, `"xfs"` or `"btrfs"`) or `"C"` (a btrfs transaction commit,
-`BTRFS_IOC_START_SYNC` then `BTRFS_IOC_WAIT_SYNC`). A client's
+`"ext4"`, `"xfs"` or `"btrfs"`), `"C"` (a btrfs transaction commit,
+`BTRFS_IOC_START_SYNC` then `BTRFS_IOC_WAIT_SYNC`) or `"each"` (row F3061,
+the plan for any filesystem: a point is the fsync of one object, D, E or
+F, and `ClearDirty` of its row alone, so that requests run between two
+objects; only that object leaves `Context::dirty.durable`,
+`StaysDurable`). `Trace.tla` replays both today's `syncfs` and a point of
+one object (a `sync_begin` line with `object`, then `fsync`). A client's
 `FUSE_SYNCFS` (`syncfs`) runs `syncfs` on every arm, its `FSYNC` of F
 (`ffsync`) an fsync of F; both reply after the cache's durable point
 (`ClientSyncCacheDurable`). `StepsPersist` gives what the steps that
@@ -1316,6 +1321,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_sync_ext4_a_keep_bound.cfg`, `MC_sync_xfs_a_keep_bound.cfg`, `MC_sync_btrfs_c_keep_bound.cfg` | `sync_ext4_a_keep_bound_test` and the others (small) | reach witnesses: 1 slot, D's create (its row drives the point: F's row alone drives none), F's setattr (on arm C, F's write: `FSetWrites`, no flushoncommit), sync points, no crash; expected: `SyncPointEmpties` is violated (F's row left dirty by a sync point with nothing in flight) | 158 each | 3-4 s (thirty at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged.cfg`, `MC_sync_xfs_a_aged.cfg`, `MC_sync_btrfs_c_aged.cfg` | `sync_ext4_a_aged_test` and the others by name (medium) | step 25.28f: `WrittenFileSync` `"aged"` with the kernel's writeback clock (`WritebackClock`), its test the clock's (`AgedByClock`), F's row a write (arm C without flushoncommit), every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, F's writes, sync points, the client's FSYNC of F; no create of D's (with it and 2 slots, 328,615 states under btrfs in 5 min 09 s on one worker, load 18, 2026-11-16: the `aged_free` ones have it with 1 slot); every safety invariant and property, `CleanNotBehind`, `ClearedMeansSynced`, `SyncPointEmpties` and `PeriodicPointHasWork` | 21,454, 21,454, 32,026 | 25 s, 27 s, 32 s (twenty-six at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged_free.cfg`, `MC_sync_xfs_a_aged_free.cfg`, `MC_sync_btrfs_c_aged_free.cfg` | `sync_ext4_a_aged_free_test` and the others by name (medium) | `"aged"` with its test free (`FsyncChoices`: each periodic point may fsync F or keep its row, whatever the clock says), every fset a write (arm C without flushoncommit), every backing step able to fail; 1 name, 1 slot, 2 mutations, 1 crash, D's create (its row drives points that keep F's row), F's writes, sync points, the client's FSYNC of F; every safety invariant and property, `CleanNotBehind`, `ClearedMeansSynced`, `WrittenBitSound` and `PeriodicPointHasWork` (with `SyncPointEmpties` added, ext4's is violated at 1,926 states: the choice bites) | 9,650, 8,366, 9,411 | 11 s, 7 s, 10 s (fifteen at once, 2026-11-16) |
+| `MC_sync_ext4_each.cfg`, `MC_sync_xfs_each.cfg`, `MC_sync_ext4_each_born.cfg`, `MC_sync_ext4_each_mapping.cfg` | `sync_ext4_each_test` and the others by name | row F3061: arm `"each"` in the bounds of `MC_sync_ext4_a_fsync.cfg`, `MC_sync_xfs_a_fsync.cfg`, `MC_sync_ext4_a_fsync_born.cfg` and `MC_sync_ext4_a_mapping.cfg`; every safety invariant and property of theirs but `SyncPointEmpties` (a point empties one object's row) | 127,410, 113,966, 1,412,654, 1,047,569 | 9 s, 8 s, 99 s, 30 s (on remote, 2026-12-23) |
 | `MC_sync_ext4_a_mapping.cfg`, `MC_sync_xfs_a_mapping.cfg`, `MC_sync_btrfs_c_mapping.cfg` | `sync_ext4_a_mapping_test` and the others by name (large) | row F3025: `"aged"` with its test free, so that a point may fsync F or keep its row, with writable mappings of F and a dead mount's writers and mappings ("fmap"); 1 name, 1 slot, 2 mutations, 1 crash, D's create, opens for writing, writes and setattrs of F, sync points, the client's FSYNC of F, every backing step able to fail; every safety invariant and property of `MC_sync_*_aged_free.cfg` and `MC_atime_mapping.cfg`, and `UnseenStoreBit` | 1,402,568, 1,255,697, 1,325,260 | 33 s, 40 s, 34 s (16 workers, on remote, 2026-12-23) |
 | `MC_sync_ext4_a_aged_atime.cfg`, `MC_sync_xfs_a_aged_atime.cfg`, `MC_sync_btrfs_c_aged_atime.cfg` | `sync_ext4_a_aged_atime_test` and the others by name (medium) | as the `aged` ones with 1 slot and F's access time: getattrs, opens, reads, releases, writes, sync points, the client's FSYNC of F; the exception of `CleanNotBehind` is taken | 30,930, 30,930, 32,684 | 32 s, 30 s, 23 s (thirty at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged_window.cfg`, `MC_sync_xfs_a_aged_window.cfg`, `MC_sync_btrfs_c_aged_window.cfg` | `sync_ext4_a_aged_window_test` and the others (small) | reach witnesses: 1 slot, F's write, sync points; expected: `ClearDropUnreached` is violated (F's write durable through `KernelWriteback`, the point's fsync of F and its `ClearDirty`, which a power loss may still drop) | 91 each | 2-4 s (twenty-six at once, 2026-11-16) |
@@ -1455,6 +1461,7 @@ FALSE in the real configurations.
 | `sync_born_row_on_file_fsync` | not the code (step 25.28f): F's born-dirty row cleared on F's fsync alone, while F's name in D may still be lost (`FNameDurable <- FNameDurableAlways`); a second configuration on arm A, `"fsync"`, with failing steps (`_dir_failed`) | `CrashSafe` | F's create, a client's FSYNC of F (or a periodic point whose fsync of D fails and fsync of F succeeds): F's row goes; a power loss keeps the database and loses F's name |
 | `sync_aged_clears_young` | not the code (step 25.28f): `"aged"` under `"ext4"`, arm A, F's row a write, the sync point clearing it without the fsync while F's write is younger than the writeback horizon (`SyncTrustsClock <- SyncTrustsClockWhenYoung`) | `CrashSafe` | F's write (young), a create in D, the sync point (D's row drives it): it skips F's fsync and `ClearDirty` takes F's row out; a power loss before `KernelWriteback` may keep that database and lose the write |
 | `sync_clears_before_return` | not the code (step 25.28f): arm A under `"ext4"` commits `ClearDirty` before its backing steps return; the steps have persisted nothing when the clear commits (`StepsPersist <- NotYetReturned`) | `ClearedMeansSynced` | create a in D, the sync point: its fsync of D has not returned and `ClearDirty` commits D's row clean while D's entry naming a is unsynced |
+| `sync_each_keeps_durable` | not the code (row F3061): arm `"each"`, the object whose row a point cleared stays in `Context::dirty.durable`, as the others rightly do (`StaysDurable <- NeverLeaves`) | `CrashSafe` | a create in D, D's fsync and its row cleared, another create, whose phase 1 takes the fast path at normal durability |
 | `sync_unseen_store_no_bit` | not the code (row F3025, the plan before it): arm C under `"btrfs"`, the row's written bit set by the writes dcfs sees alone (`UnseenStoresMark <- NoUnseenStoresMark`) | `ClearedMeansSynced` | F opened for writing, mapped and closed, a point fsyncs F and clears its row, a setattr marks it again with no bit, a store through the mapping, its munmap and the last FORGET, a point whose commit clears the row |
 | `sync_dead_open_no_bit` | not the code (row F3025, the plan before it): arm C, the start's row for a file a dead mount may store to made without the bit (`DeadOpenRow <- DeadOpenRowNoBit`) | `ClearedMeansSynced` | the same mapping, the row cleared, a daemon crash, the start, a store through the dead mapping, the dead connection gone, a point whose commit clears the row |
 | `sync_mark_no_allowance` | not the code (step 25.28f): `CleanNotBehind` without its exception (`AtimeMarkDropped <- NoMarkAllowance`), `"aged"` under `"ext4"`, arm A | `CleanNotBehind` | F's getattr (its row clean), a cold open marks the row at normal durability, a read stamps the access time; a power loss may keep the stamp and the database before the mark, clean and behind |
@@ -4654,9 +4661,9 @@ in no transaction yet (`"wrote"`), in the filesystem's transaction
 (`"trans"`) or durable (`"clean"`). That is all a clean row can be wrong
 about, and it makes the state space finite with no bound on changes,
 points or kernel steps. The items are D's and E's entries and attributes,
-a new F's name in D (`N`), F's metadata (`M`), F's size and blocks (`S`)
-and ext4's test write (`P`). dcfs caches no contents, so a row stands for
-none.
+F's name in each (`ND`, `NE`; `names`: where it is), F's metadata (`M`),
+F's size and blocks (`S`) and ext4's test write (`P`). dcfs caches no
+contents, so a row stands for none.
 
 | Action | What it does |
 |---|---|
@@ -4668,8 +4675,9 @@ none.
 | `Store`, `LastClose`, `Forget`, `DeadEnd`, `DeadGone` | what changes a file with no request, and its end (row F3025) |
 | `Phase1`, `Syscall`, `Phase3` | a mutation of dcfs's, the kernel's steps between them |
 | `FlightStart`, `FlightEnds` | a change of an object outside the model, under way while a point runs (`Overlap`) |
-| `SyncBegin`, `SyncStep`, `Clear`, `Durable` | a sync point, one step for each backing call |
-| `Dies`, `Starts`, `PowerLoss` | the daemon's crash and start, and a power loss, at any moment |
+| `SyncBegin`, `SyncNext`, `SyncStep`, `Clear`, `Durable` | a sync point: its objects, then for each the backing calls, a step each, and its row cleared; requests run between two objects (`left`). On ext4 the whole filesystem is one object |
+| `Dies`, `Starts`, `Carries`, `PowerLoss` | the daemon's crash and start, an orderly stop and start on the same instance, and a power loss, at any moment |
+| `FsyncTold` | a program's `FSYNC`, passed on, is told of data of F's that was not written |
 | `KEvict`, `DiskIdle` | the kernel drops an inode from memory; the disk goes idle, at any moment (`disk.tla`, which `spinup.tla` shares) |
 
 **The filesystems.** `"generic"` is any Linux filesystem: `fsync(2)`
@@ -4688,17 +4696,44 @@ the measurements of `24.8-remembering-a-failed-sync.md`.
 |---|---|---|
 | generic | an `fsync` of each object with a row (russ, 2026-12-23: "For syncing, I think we can still do fsync") | when each succeeds |
 | ext4 | each written file's data waited for (`sync_file_range`), then one `fsync` of the root | when a later change of dcfs's that must start a journal handle succeeds (`Proofs`), if it began after that `fsync` returned |
-| xfs | as generic, then the shutdown signal | when both succeed |
-| btrfs | an `fsync` of each written file, then `START_SYNC` and `WAIT_SYNC` | when all succeed |
+| xfs | as generic, the shutdown signal read after each `fsync` | when both succeed |
+| btrfs | `START_SYNC` and `WAIT_SYNC`, then an `fsync` of each written file | when each succeeds |
 
-A program's own sync (`Asked`) is one `syncfs` on every filesystem (on
-ext4 it proves no more than the root's `fsync`: the rows wait for the same
-proof). On generic and xfs a new object's row goes with its directory's
-`fsync`, and a change of it since needs the object's own (`own`). A
-symlink, a FIFO, a socket and a device node have none (`~Openable`): the
-row of one that was changed after its create stays until a program's sync
-(`limitations/writeback_unsyncable_row`), at the cost of a re-read after a
-crash. ext4's and btrfs's commits cover it.
+**What a file's row needs** (`Needs`, the dirty table's column; a later
+value covers the earlier): `created`, a new object not changed since;
+`changed`; `written`, its data may have grown it; `failed`, an `fsync` of it
+failed. Which step clears it, on generic and xfs:
+
+- its directory's `fsync` a `created` row, if the directory holds the object
+  now (`Holders`, the cache's dentries; a rename or a link makes the row
+  `changed`: `NeedOf`), by the premise `BornWithName`;
+- the object's own `fsync` any row but a `failed` one, if no directory that
+  holds it is dirty, or, if the cache knows of none, no directory at all
+  (`NameDurable`: an `fsync` of a file makes no name of it durable). So the
+  directories come first, and one point clears both;
+- a symlink, a FIFO, a socket and a device node have no `fsync`
+  (`~Openable`): the row of one changed after its create stays until a
+  program's sync (`limitations/writeback_unsyncable_row`), at the cost of a
+  re-read after a crash. ext4's and btrfs's commits cover it.
+
+A program's own sync (`Asked`) is one `syncfs` on every filesystem. On ext4
+it proves no more than the root's `fsync`: the rows wait for the same proof.
+Elsewhere it leaves written files' rows to their own `fsync`
+(`SyncfsLeavesWritten`): a `syncfs` does not say whose data it could not
+write.
+
+**Data that could not be written** never brings its size to the disk on
+generic, xfs and btrfs, and the kernel tells of it once. So a failed `fsync`
+of a written file, dcfs's own or a program's passed on (`FsyncTold`), makes
+its row `failed`, in the database: it stays, and drives no point, until a
+start on another boot or over another instance recovers it. A start after
+the daemon died takes every `written` row for a failed one
+(`DoubtsWritten`): the daemon may have died between the error and the mark.
+`MC_writeback_FS_data_error.cfg` holds with that. What stays open
+(`limitations/writeback_error_taken`): a program's `msync` of a mapping
+reaches the backing file with no request of dcfs's and is told first; a
+descriptor opened after that hears nothing (`errseq_sample`, `lib/errseq.c`,
+v6.18).
 
 On each, a row of a file made while stores may come with no request has
 the written bit (`UnseenMark`, row F3025), and on a `lazytime` mount a
@@ -4718,18 +4753,26 @@ states, each run on remote on 2026-12-23:
 
 | Configuration | Distinct states | Time |
 |---|---|---|
-| `MC_writeback_generic.cfg` | 563,647 | 10 s |
-| `MC_writeback_generic_unsyncable.cfg` (F a symlink, a FIFO, a socket or a device node) | 27,343 | 2 s |
-| `MC_writeback_generic_syncfs.cfg` (today's scheme, for comparison) | 277,775 | 5 s |
-| `MC_writeback_ext4.cfg` | 758,283 | 10 s |
-| `MC_writeback_xfs.cfg` | 389,192 | 6 s |
-| `MC_writeback_xfs_unsyncable.cfg` | 33,292 | 1 s |
-| `MC_writeback_btrfs.cfg` | 518,919 | 7 s |
-| `MC_writeback_ext4_lazytime.cfg` | 1,023,870 | 20 s |
-| `MC_writeback_xfs_lazytime.cfg` | 511,136 | 7 s |
-| `MC_writeback_btrfs_lazytime.cfg` | 708,897 | 12 s |
-| `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 4,731 | 2 s |
-| `MC_writeback_ext4_data_error.cfg` (a file's data may fail to be written) | 1,603,892 | 17 s |
+| `MC_writeback_generic.cfg` | 2,390,100 | 22 s |
+| `MC_writeback_generic_names.cfg` (F moved, linked, unlinked) | 447,339 | 5 s |
+| `MC_writeback_generic_unsyncable.cfg` (F a symlink, a FIFO, a socket or a device node) | 58,424 | 1 s |
+| `MC_writeback_generic_unsyncable_names.cfg` | 211,682 | 5 s |
+| `MC_writeback_generic_data_error.cfg` | 2,002,716 | 44 s |
+| `MC_writeback_generic_syncfs.cfg` (today's scheme, for comparison) | 666,484 | 12 s |
+| `MC_writeback_ext4.cfg` | 1,476,054 | 16 s |
+| `MC_writeback_ext4_names.cfg` | 356,701 | 5 s |
+| `MC_writeback_xfs.cfg` | 1,715,333 | 20 s |
+| `MC_writeback_xfs_names.cfg` | 593,095 | 5 s |
+| `MC_writeback_xfs_unsyncable.cfg` | 72,850 | 1 s |
+| `MC_writeback_xfs_data_error.cfg` | 1,217,985 | 30 s |
+| `MC_writeback_btrfs.cfg` | 1,438,866 | 17 s |
+| `MC_writeback_btrfs_names.cfg` | 182,433 | 2 s |
+| `MC_writeback_btrfs_data_error.cfg` | 1,469,698 | 22 s |
+| `MC_writeback_ext4_lazytime.cfg` | 2,020,776 | 37 s |
+| `MC_writeback_xfs_lazytime.cfg` | 2,287,928 | 35 s |
+| `MC_writeback_btrfs_lazytime.cfg` | 1,984,309 | 32 s |
+| `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 7,706 | 2 s |
+| `MC_writeback_ext4_data_error.cfg` | 3,237,365 | 54 s |
 
 **Why `dcfs.tla` needs no kernel step.** A kernel step that succeeds only
 takes away states a power loss may leave; every property quantifies over
@@ -4761,6 +4804,12 @@ plans that were written down first, and what only one phase catches.
 | `signal_before`, `signal_before_ext4` | 24.8's order: the signal read before the `fsync`s | the signal, the failed commit, a directory's `fsync` returning 0 |
 | `dir_covers_file` | xfs: a directory's `fsync` covers a file's row (the log is one order) | the file's size is logged at its writeback, after the directory's last change |
 | `dir_covers_unsyncable` | generic: the same for a symlink changed since its create | a chown after the create's directory entry |
+| `name_not_durable` | generic: a file's own `fsync` clears its row though the directory that got its name is dirty | a create, and the file's `fsync` |
+| `rename_leaves_created` | generic: a rename leaves a new object's row `created` | a create in D, a rename to E, E's `fsync`: F's ctime since is in memory |
+| `failed_forgotten` | xfs: a file's failed `fsync` leaves its row as it was | the next `fsync` returns 0 |
+| `failed_in_memory` | xfs: the mark is in memory alone | the same across an orderly stop and start |
+| `crash_forgets_failed` | xfs: a start after a crash of the daemon trusts written rows | the daemon dies between the error and the mark |
+| `syncfs_clears_written` | xfs: a program's `syncfs` clears written files' rows | F's data was not written, and the `syncfs` does not say so |
 | `name_without_object` | without the premise `BornWithName` | a create and its directory's `fsync`: the name is durable, the object not |
 | `wait_alone` | btrfs: only `WAIT_SYNC` is looked at | a failed commit; it returns 0 for a transaction already past |
 | `commit_before_size` | btrfs: `sync_file_range`, then the commit | the pages' writeback has ended and the size has joined no transaction |
@@ -4773,9 +4822,8 @@ plans that were written down first, and what only one phase catches.
 **What no scheme gives** (`limitations/writeback_*`, `ClearedMeansSynced`):
 `generic_untold`, a filesystem that fails and tells no call (ext4's idle
 abort is one, known only by its journal); `no_journal`, ext4 mounted
-without one, where no later change is a proof; `data_error`, a file's data
-that could not be written on xfs or btrfs, so that its size never reaches
-the disk: its `fsync` says so once and then returns 0. `syncfs_idle_abort`
+without one, where no later change is a proof; `error_taken`, above.
+`syncfs_idle_abort`
 is today's code on ext4: another program's `syncfs` is told of the abort
 and dcfs's returns 0. A failed write of a block to its final place, after
 the commit that logged it, is not modelled: no `fsync` tells it, `syncfs`

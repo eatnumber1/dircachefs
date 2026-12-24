@@ -1,0 +1,4 @@
+DCFS-TRACE t 2 {"i":1,"c":"MutationEnded","ev":"begin","origin":"mkdir","db":{"dent":[],"complete":true,"epoch":0,"valid":true,"dirty":true,"clean":true,"durable":true,"inflight":0}}
+DCFS-TRACE t 2 {"i":2,"c":"SyncSnapshotTaken","ev":"sync_begin","p":"p1","object":true,"db":{"dent":[],"complete":true,"epoch":0,"valid":true,"dirty":true,"clean":true,"durable":true,"inflight":0}}
+DCFS-TRACE t 2 {"i":3,"c":"ObjectSynced","ev":"fsync","p":"p1"}
+DCFS-TRACE t 2 {"i":4,"c":"SyncCleared","ev":"sync_clear","p":"p1","db":{"dent":[],"complete":true,"epoch":0,"valid":true,"dirty":false,"clean":true,"durable":false,"inflight":0}}

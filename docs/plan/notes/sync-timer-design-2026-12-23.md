@@ -116,9 +116,30 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
   re-read after a crash, and rare.
 - Clearing on a directory's `fsync` alone rests on one premise: a name made
   durable brings its object, no older than its creation.
-- A file whose own `fsync` failed (its data could not be written) keeps its row
-  for the rest of the run: the kernel tells of it once, and the next `fsync`
-  returns 0 although the size never reached the disk.
+- A file whose own `fsync` failed (its data could not be written) keeps its
+  row until a start on another boot or over another instance of the
+  filesystem recovers it: the kernel tells of it once, and the next `fsync`
+  returns 0 although the size never reached the disk. The mark is in the
+  database, since a stop and a start on the same boot carry the row, and it
+  drives no point. A program's own `fsync` that fails makes the same mark. A
+  start after the daemon died takes every written row for a failed one: the
+  daemon may have died between the error and the mark. (Not on ext4, which
+  logs a size before it writes the data.)
+- So a program's own sync (`DCFS_IOC_SYNC`, one `syncfs`) does not clear a
+  written file's row on generic, xfs and btrfs: it does not say whose data
+  could not be written. The file's own `fsync` does.
+- Left open: a program's `msync` of a mapping reaches the backing file with no
+  request of dcfs's (`fs/backing-file.c:backing_file_mmap`, v6.18). If it is
+  told of the error first, a descriptor dcfs opens later hears nothing
+  (`lib/errseq.c:errseq_sample`), and the row goes. A real descriptor opened
+  before the write, in place of the `O_PATH` one a written file holds, would
+  still be told. It costs one more open for each open for writing and a
+  second descriptor while the file is open; it does not stop an `execve`
+  (it is read-only) nor a freeze, but it makes every other program's write
+  lease on the file fail for as long as it is held
+  (`fs/locks.c:check_conflicting_open`), and the stop's own lease must then be
+  taken on it. Not built: a limitation
+  (`formal/limitations/writeback_error_taken.cfg`).
 - The root's descriptor must be a real one, kept open: `O_PATH` cannot be
   synced, and an inode dropped from memory costs reads.
 - A failed write of a block to its final place, after its commit, is seen by
@@ -128,6 +149,36 @@ Which calls, from [the kernel's source](fsync-without-spinups-2026-12-23.md)
 On ext4 and btrfs the number of calls depends only on the files written, not
 on all that changed. Where many calls remain, the daemon does one at a time
 and serves waiting requests between them.
+
+## One object at a time
+
+A sync point is a list of objects. For each, dcfs `fsync`s it and clears its
+row, with nothing of dcfs's between, then serves the requests that wait, then
+goes on. So no snapshot of the dirty set has to outlive one object, but on
+ext4, where it lives until the proof, and for btrfs's commit. (`left` in
+`formal/writeback.tla`; arm `"each"` in `formal/dcfs_sync.tla`.)
+
+The dirty table says what a row needs, a later value covering the earlier:
+
+| Value | Set by | What clears the row on generic and xfs |
+|---|---|---|
+| created | the create | the `fsync` of the directory that holds the object now |
+| changed | any later change of it, a rename and a link too | its own `fsync`, once no directory that holds it is dirty |
+| written | an open for writing, and any row made while stores may come unseen | the same |
+| failed | its `fsync` failed | nothing in this instance of the filesystem |
+
+- The directories go first, so that one point clears a new file too.
+- A directory's `fsync` clears the `created` rows of the objects it holds
+  now, by the cache's own names. A file created in D and renamed to E is
+  `changed`, so neither directory's `fsync` clears it alone; a hard link makes
+  its file `changed` too.
+- An object the cache has no name for (its directory was recovered) waits
+  until no directory is dirty.
+- The object whose row went, and it alone, leaves the set of rows known to be
+  durable. The others stay in it, or each later change would pay an `fsync` of
+  the cache.
+- That set must know which value is durable: a chmod right after a create
+  takes the fast path, and would else leave the row `created`.
 
 ## Settled by the model, and what is left
 

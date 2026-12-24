@@ -681,7 +681,10 @@ PeriodicPointHasWork ==
          (ps[p].pc = "idle" /\ ps'[p].pc = "S2" /\ ps'[p].kind = "sync")
            => \/ dbCur.dirty \/ dbCur.edirty \/ dbCur.fDirty = "no"
               \/ /\ (dbCur.fDirty = "mut" /\ ~fm.dheld) \/ fm.expired
-                 /\ CoversF(ps'[p], ps'[p].steps)]_vars
+                 /\ CoversF(ps'[p], ps'[p].steps)
+              \* (Arm "each": an unseen store's row goes with the rest, a
+              \* point of its own here.)
+              \/ SyncArm = "each" /\ dbCur.fDirty = "store"]_vars
 
 \* Step 25.28f (russ, 2026-11-15, on the window after the kernel's
 \* writeback and before the sync point's): whatever a power loss leaves of

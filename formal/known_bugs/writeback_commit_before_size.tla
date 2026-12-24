@@ -2,8 +2,8 @@
 -------------------- MODULE writeback_commit_before_size ---------------------
 (***************************************************************************)
 (* The plan as first written (2026-12-23): on btrfs a written file's data  *)
-(* is waited for (sync_file_range) before START_SYNC, instead of an fsync. *)
-(* The pages' writeback ends before the file's size has joined a           *)
+(* is waited for (sync_file_range) before START_SYNC, instead of an fsync  *)
+(* of it. The pages' writeback ends before the file's size has joined a    *)
 (* transaction (end_bbio_data_write queues it).                            *)
 (*                                                                         *)
 (* Expected: ClearedMeansSynced is violated: F is opened, stored to and    *)

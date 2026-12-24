@@ -17,7 +17,10 @@ EXTENDS dcfs_ns_mutations
 (* SyncArm, the periodic point's backing steps: "syncfs" (the code before  *)
 (* 25.28f), "A" (an fsync of each dirty directory: D if D's row is dirty,  *)
 (* E if E's) or "C" (a btrfs transaction commit: BTRFS_IOC_START_SYNC,     *)
-(* then BTRFS_IOC_WAIT_SYNC). A client's FUSE_SYNCFS runs syncfs on every  *)
+(* then BTRFS_IOC_WAIT_SYNC) or "each" (row F3061: one object at a time,   *)
+(* the fsync of D, of E or of F, and ClearDirty of its row alone; a point  *)
+(* here is one such step, and requests run between any two). A client's    *)
+(* FUSE_SYNCFS runs syncfs on every                                        *)
 (* arm; its FSYNC of F an fsync of F.                                      *)
 (*                                                                         *)
 (* A row of F (a regular file's row in the dirty set) stands for F's       *)
@@ -159,8 +162,8 @@ AgedByClock == FALSE
 \* points (MC_sync_*_clock_*.cfg, reach witnesses); off, it stays "none".
 ClockWitness == FALSE
 
-ASSUME /\ SyncArm \in {"syncfs", "A", "C"}
-       /\ SyncArm # "syncfs" => Reorder \in {"ext4", "xfs", "btrfs"}
+ASSUME /\ SyncArm \in {"syncfs", "A", "C", "each"}
+       /\ SyncArm \in {"A", "C"} => Reorder \in {"ext4", "xfs", "btrfs"}
        /\ SyncArm = "C" => Reorder = "btrfs"
        /\ WrittenFileSync \in {"fsync", "keep", "aged"}
        /\ FSetWrites \subseteq BOOLEAN /\ FSetWrites # {}
@@ -225,7 +228,7 @@ KernelWriteback ==
 \* `c` for F.
 SyncSteps(kind, c) ==
     CASE kind = "ffsync" -> {"fsyncF"}
-      [] kind = "sync" /\ SyncArm = "A" ->
+      [] kind = "sync" /\ SyncArm \in {"A", "each"} ->
            (IF dbCur.dirty THEN {"fsyncD"} ELSE {})
            \cup (IF dbCur.edirty THEN {"fsyncE"} ELSE {})
            \cup (IF FsyncsF(c) THEN {"fsyncF"} ELSE {})
@@ -265,13 +268,23 @@ HasWork(steps) ==
     \/ /\ (dbCur.fDirty = "mut" /\ DrivesWhileKept) \/ fm.expired
        /\ CoversF([fwritten |-> dbCur.fWritten], steps)
 
+\* Arm "each": the steps of `all`, each a point of its own. F's for a row
+\* that a point goes over: not while it is kept for a dead connection, nor
+\* an access time's before the dirtytime expiry; an unseen store's row with
+\* the rest, though it drives none.
+ObjectSteps(all) ==
+    {{s} : s \in (all \ {"fsyncF"})
+                 \cup {x \in all \cap {"fsyncF"} :
+                         DrivesWhileKept /\ (dbCur.fDirty = "atime" => fm.expired)}}
 \* The sets of steps a sync point of kind `kind` may take, one per choice
 \* for F; a periodic point's only those with a row to clear. So an "aged"
 \* point that F's row alone drives fsyncs F: the code runs it because F's
 \* change is old.
 PointSteps(kind) ==
     LET all == {SyncSteps(kind, c) : c \in FsyncChoices}
-    IN IF kind = "sync" THEN {s \in all : HasWork(s)} ELSE all
+    IN IF kind # "sync" THEN all
+       ELSE IF SyncArm = "each" THEN ObjectSteps(UNION all)
+       ELSE {s \in all : HasWork(s)}
 
 \* The steps that may fail together (each on its own: a failed fsync of D
 \* keeps D's mark and no other).
@@ -368,6 +381,11 @@ SyncKeepsWriting == fm.writers > 0 \/ fm.dheld
 \* Context::dirty.durable is cleared at every sync point (step 23.11:
 \* known_bugs/borndirty_sync_keeps_durable overrides it with TRUE).
 SyncKeepsDurable == FALSE
+\* Arm "each" (row F3061) clears one object's row, so the others stay
+\* durably dirty: only that object leaves Context::dirty.durable, and only
+\* once its row has gone. known_bugs/sync_each_keeps_durable leaves it in.
+WholePoint(r) == SyncArm # "each" \/ "syncfs" \in r.steps
+StaysDurable(r, cleared) == ~WholePoint(r) /\ ~cleared
 \* E's row (P6-S7) goes on E's own guard (ClearDirty's CanFill of each
 \* row's id): no mutation of E began or ended since BeginSync (`snapE`)
 \* and none is in flight. known_bugs/rename_sync_clears_e overrides it.
@@ -405,9 +423,14 @@ S2(p) ==
                                       \cup (IF nf = "no" THEN {"F"}
                                             ELSE {}))],
                  r.kind \in ClientSyncKinds)
-    /\ durableD' = FALSE
-    /\ fm' = [fm EXCEPT !.durable = SyncKeepsDurable /\ @, !.expired = FALSE]
-    /\ ge' = [ge EXCEPT !.durable = FALSE]
+    /\ durableD' = (durableD /\ StaysDurable(ps[p], dbCur.dirty /\ ~dbCur'.dirty))
+    /\ fm' = [fm EXCEPT !.durable = /\ @
+                                    /\ \/ SyncKeepsDurable
+                                       \/ StaysDurable(ps[p], dbCur'.fDirty = "no"),
+                        !.expired = @ /\ ~WholePoint(ps[p])
+                                      /\ dbCur'.fDirty # "no"]
+    /\ ge' = [ge EXCEPT !.durable =
+                 @ /\ StaysDurable(ps[p], dbCur.edirty /\ ~dbCur'.edirty)]
     /\ Reply(p, ps[p], Rep(IF ps[p].fail = {} THEN "ok" ELSE "EIO", {}))
     /\ UnchangedBacking /\ UNCHANGED <<seq, inflight, eseq, servedWrong, stamp>>
 

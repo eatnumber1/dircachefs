@@ -248,6 +248,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_subvol_pins_pin_without_row_test": "small",  # 64
     "known_bug_sync_aged_clears_young_test": "small",  # 1,259
     "known_bug_sync_dead_open_no_bit_test": "default",
+    "known_bug_sync_each_keeps_durable_test": "small",
     "known_bug_sync_unseen_store_no_bit_test": "default",
     "known_bug_sync_clears_before_return_test": "small",  # 106
     "known_bug_sync_born_row_on_file_fsync_dir_failed_test": "small",  # 100
@@ -375,6 +376,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "sync_ext4_a_clock_wb_loss_test": "small",  # 137
     "sync_ext4_a_clock_wb_twice_test": "small",  # 251
     "sync_ext4_a_clock_young_points_test": "small",  # 155
+    "sync_ext4_each_born_test": "default",
+    "sync_ext4_each_test": "default",
+    "sync_xfs_each_test": "default",
     "sync_ext4_a_fsync_born_test": "default",  # 179,156
     "sync_ext4_a_fsync_test": "default",  # 151,633
     "sync_ext4_a_keep_bound_test": "small",  # 158

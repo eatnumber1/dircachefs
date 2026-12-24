@@ -6,10 +6,10 @@
 (*                                                                         *)
 (* Expected: ClearedMeansSynced is violated: any change, and a point       *)
 (* before the kernel has written it: no wait of dcfs's says it has. (Put   *)
-(* in by StepsFor <- WaitsOnly and Covered <- AllRows.)                    *)
+(* in by CallsFor <- WaitsOnly and Covered <- AllRows.)                    *)
 (***************************************************************************)
 EXTENDS writeback
 
-WaitsOnly(c) == {"wait"}
+WaitsOnly(c) == {{"wait"}}
 AllRows == db.rows
 =============================================================================
