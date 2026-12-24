@@ -2427,6 +2427,15 @@ recovery protocol, concurrency, and the test strategy.
   second dcfs over a source another dcfs already serves needs its own cache
   database, and then sees the other's changes as out-of-band (xfstests mounts
   its scratch device several times at once in generic/411, 589 and 732).
+- **An unappended write at the end of an append-only file succeeds where
+  the kernel refuses it, when dcfs serves the write itself.** A file that is
+  `chattr +a` takes only appends, and a `pwritev2(RWF_NOAPPEND)` (which
+  musl's `pwrite` is) answers `EPERM` at any offset. Through passthrough
+  the write goes straight to the backing file and answers so (pinned by
+  `test/qemu/guest/kernel_facts_test.cc:NoAppendPassthroughTest`). Where
+  dcfs serves it, a write off the end of the file gets
+  that `EPERM` and changes nothing, but one at the end reaches dcfs as an
+  append does and appends: the kernel's request does not say which it was.
 - **A Linux bug can oops the kernel when casefold is enabled online.**
   `EXT4_IOC_SET_TUNE_SB_PARAM` turns the casefold feature on under a
   mounted ext4 without loading the filesystem's encoding, so the next

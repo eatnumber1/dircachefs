@@ -784,6 +784,7 @@ cc_library(
     deps = [
         ":io_counts",
         "//dcfs:span_of",
+        "@absl//absl/base:nullability",
         "@sqlite//:sqlite3",
     ],
 )

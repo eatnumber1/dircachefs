@@ -248,6 +248,12 @@ absl::StatusOr<size_t> BackingPwritev(const FileDescriptor &fd,
   return syscalls::pwritev(fd, iov, iovcnt, offset);
 }
 
+absl::StatusOr<size_t> BackingPwritev2(const FileDescriptor &fd,
+                                       std::span<const struct iovec> iov,
+                                       off_t offset, int flags) {
+  return syscalls::pwritev2(fd, iov, offset, flags);
+}
+
 absl::StatusOr<size_t> BackingWrite(const FileDescriptor &fd, const void *buf,
                                     size_t count) {
   return syscalls::write(fd, buf, count);

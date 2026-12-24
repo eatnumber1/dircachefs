@@ -152,6 +152,8 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
        BackingCopyFileRange(not_open, 0, not_open, 0, sizeof(buf), 0).status()},
       {"Pwrite", BackingPwrite(not_open, buf, sizeof(buf), 0).status()},
       {"Pwritev", BackingPwritev(not_open, &iov, 1, 0).status()},
+      {"Pwritev2",
+       BackingPwritev2(not_open, std::span(&iov, 1), 0, 0).status()},
       {"Write", BackingWrite(not_open, buf, sizeof(buf)).status()},
       {"Writev", BackingWritev(not_open, &iov, 1).status()},
       {"Mount", BackingMount(nullptr, kNoPath, nullptr, 0, nullptr)},

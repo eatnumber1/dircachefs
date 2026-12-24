@@ -178,6 +178,11 @@ absl::StatusOr<size_t> BackingPwritev(const FileDescriptor &fd,
                                       const struct iovec *iov, int iovcnt,
                                       off_t offset);
 
+// pwritev2(2): as BackingPwritev, with the per-write `flags` (RWF_*).
+absl::StatusOr<size_t> BackingPwritev2(const FileDescriptor &fd,
+                                       std::span<const struct iovec> iov,
+                                       off_t offset, int flags);
+
 absl::StatusOr<size_t> BackingWrite(const FileDescriptor &fd, const void *buf,
                                     size_t count);
 

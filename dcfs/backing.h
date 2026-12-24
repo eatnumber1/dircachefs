@@ -305,7 +305,7 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
 
 // How ReadFile and WriteFile move the bytes. kBuffered loops over short
 // transfers until all are moved (or, for a read, EOF). kDirect, for an
-// O_DIRECT descriptor, makes one pread(2) or pwrite(2) of the whole request
+// O_DIRECT descriptor, makes one pread(2) or pwritev2(2) of the whole request
 // through a buffer aligned for any block device, so the backing's direct I/O
 // rules judge its offset and length as they would the client's (Linux
 // v7.3-rc7: EINVAL on ext4 and xfs, fs/iomap/direct-io.c:iomap_dio_bio_iter;
@@ -327,10 +327,10 @@ absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
 // DirCacheFS::IoFd; with passthrough the kernel writes through its own
 // backing file and this is never called. Returns the number of bytes
 // written (with kBuffered always `buf.size()` on success; a short write only
-// happens on an error, which is then returned instead).
-// Runs as the caller keeping CAP_FSETID
-// (dcfs/backing.cc:AsCallerKeepingCapFsetid), so it removes no setuid or
-// setgid itself: the kernel's SETATTR before it did (DirCacheFS::Setattr).
+// happens on an error, which is then returned instead). It writes at `offset`
+// even through an O_APPEND `fd` (an append-only file: see WriteAt). Runs as
+// the caller keeping CAP_FSETID (backing.cc:AsCallerKeepingCapFsetid), so it
+// removes no setuid or setgid itself: the SETATTR before it did.
 absl::StatusOr<size_t> WriteFile(const Credentials &caller,
                                  const FileDescriptor &fd,
                                  std::span<const char> buf, off_t offset,

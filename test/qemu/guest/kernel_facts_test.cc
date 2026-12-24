@@ -95,6 +95,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -135,12 +136,16 @@ using ::absl_testing::IsOkAndHolds;
 using ::testing::AnyOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::IsSupersetOf;
 using ::testing::Ne;
 using ::testing::Not;
 
 constexpr std::string_view kMnt = "/mnt";
+
+// The log of the mount on kMnt, which the environment below starts.
+absl::StatusOr<std::string> MountLog();
 
 // The backing directory (on the test's disk, so on the file system under test)
 // and, inside it, the directory dcfs never touches.
@@ -390,6 +395,144 @@ TEST(ODirectSetflTest, ClearingItLeavesTheBackingFileDirect) {
       ElementsAre("opened with O_DIRECT: yes", "F_SETFL without O_DIRECT: 0",
                   "F_GETFL has O_DIRECT: no", "pwrite 16 pages: 65536",
                   "pages of it in the backing's page cache: 0"));
+}
+
+// ---------------------------------------------------------------------------
+// RWF_NOAPPEND on a passthrough open (F3065)
+//
+// pwritev2(2) with RWF_NOAPPEND on an O_APPEND descriptor writes at the
+// offset it is given, or fails with EPERM on an append-only inode, whatever
+// the offset (include/linux/fs.h:kiocb_set_rw_flags, Linux v6.12 and v6.18);
+// musl 1.2.6's pwrite is such a call. No file system refuses the flag
+// (kiocb_set_rw_flags is the only place that looks at it, and none of fs/ext4,
+// fs/xfs, fs/btrfs, fs/nfs or fs/fuse names it, v6.18), and from 6.9 none
+// answers EOPNOTSUPP for it, so dcfs's one answer to look for is that EPERM.
+// On a passthrough open the kernel checks the FUSE inode, never append-only,
+// and writes through its own O_APPEND backing file
+// (fs/backing-file.c:backing_file_write_iter). Stable 6.18.66 (dcd0f4b14395,
+// "backing-file: pass RWF_NOAPPEND to synchronous writes") keeps the flag
+// there, where 6.18.65 and v6.18 dropped it and appended; the guest's 6.18.68
+// has it, and these tests fail on a kernel that does not. An append-only
+// backing inode refuses the write with EPERM there too (stable 4a70894450cb).
+// ---------------------------------------------------------------------------
+
+// Creates `dir`/`name` holding "append to me\n" and, when `append_only`, sets
+// FS_APPEND_FL on it before opening it O_APPEND; removes the flag on return.
+// Then writes ten bytes at offset 0 and one at the end of the file with
+// pwritev2(RWF_NOAPPEND), then one with write(2), all through that O_APPEND
+// descriptor, and returns each call's outcome and the backing file's
+// contents (`backing_dir`/`name`) after each.
+absl::StatusOr<std::vector<std::string>> NoAppendSession(
+    std::string_view dir, std::string_view backing_dir, std::string_view name,
+    bool append_only) {
+  constexpr std::string_view kBefore = "append to me\n";
+  std::string backing_path = Path(backing_dir, name);
+  RETURN_IF_ERROR(WriteStringToFile(Path(dir, name), kBefore));
+  ASSIGN_OR_RETURN(FileDescriptor raw,
+                   BackingOpenat(DirFd::Cwd(), backing_path, O_RDONLY));
+  int flags = 0;
+  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(raw, &flags).status());
+  // The flags as they were, so that the test's directory can be removed;
+  // declared before the change it undoes.
+  absl::Cleanup restore = [&] {
+    if (append_only) {
+      EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw, &flags).status(), IsOk());
+    }
+  };
+  if (append_only) {
+    int with_append = flags | FS_APPEND_FL;
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(raw, &with_append).status());
+  }
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), Path(dir, name), O_WRONLY | O_APPEND));
+  std::vector<std::string> steps;
+  auto contents = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(std::string got, ReadFileToString(backing_path));
+    steps.push_back(absl::StrCat("contents: ", absl::CEscape(got)));
+    return absl::OkStatus();
+  };
+  auto unappended = [&](std::string data, off_t offset) -> absl::Status {
+    struct iovec iov = {.iov_base = data.data(), .iov_len = data.size()};
+    steps.push_back(absl::StrCat(
+        "pwritev2 RWF_NOAPPEND ", data.size(), " at ", offset, ": ",
+        Outcome(
+            BackingPwritev2(fd, std::span(&iov, 1), offset, RWF_NOAPPEND))));
+    return contents();
+  };
+  RETURN_IF_ERROR(unappended(std::string(10, 'a'), 0));
+  RETURN_IF_ERROR(unappended("b", static_cast<off_t>(kBefore.size())));
+  steps.push_back(absl::StrCat("write 1: ", Outcome(BackingWrite(fd, "c", 1))));
+  RETURN_IF_ERROR(contents());
+  return steps;
+}
+
+// The mount's log says the kernel granted passthrough, so the writes through
+// it below can be passthrough writes (dcfs/dir_cache_fs.cc:DirCacheFS::Init
+// logs it; the environment runs dcfs with stderrthreshold=0).
+void ExpectPassthroughGranted() {
+  ASSERT_OK_AND_ASSIGN(std::string log, MountLog());
+  EXPECT_THAT(log, HasSubstr("FUSE_PASSTHROUGH granted"));
+}
+
+// The size of the mount's log now, for ExpectNoWriteReachedDcfs.
+absl::StatusOr<size_t> LogSize() {
+  ASSIGN_OR_RETURN(std::string log, MountLog());
+  return log.size();
+}
+
+// Since the mount's log was `from` bytes long, dcfs served opens and no WRITE:
+// the kernel wrote through each open's backing file itself. The environment
+// logs every request (vmodule=fuse_dispatch=2, dcfs/fuse_dispatch.cc:
+// LogRequest); the opens show that it did.
+void ExpectNoWriteReachedDcfs(size_t from) {
+  ASSERT_OK_AND_ASSIGN(std::string log, MountLog());
+  ASSERT_LE(from, log.size());
+  std::string_view since = std::string_view(log).substr(from);
+  EXPECT_THAT(since, HasSubstr("Open(ino="));
+  EXPECT_THAT(since, Not(HasSubstr("Write(ino=")));
+}
+
+TEST(NoAppendPassthroughTest, AWriteLandsAtItsOffsetAsNatively) {
+  ExpectPassthroughGranted();
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> native,
+      NoAppendSession(Native(), Native(), "noappend", /*append_only=*/false));
+  ASSERT_OK_AND_ASSIGN(size_t log_before, LogSize());
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> mounted,
+      NoAppendSession(kMnt, Src(), "noappend", /*append_only=*/false));
+  ExpectNoWriteReachedDcfs(log_before);
+  EXPECT_THAT(native, ElementsAre("pwritev2 RWF_NOAPPEND 10 at 0: 10",
+                                  "contents: aaaaaaaaaame\\n",
+                                  "pwritev2 RWF_NOAPPEND 1 at 13: 1",
+                                  "contents: aaaaaaaaaame\\nb", "write 1: 1",
+                                  "contents: aaaaaaaaaame\\nbc"));
+  EXPECT_EQ(mounted, native);
+}
+
+TEST(NoAppendPassthroughTest, AnAppendOnlyFileRefusesItAsNatively) {
+  // EPERM at the end of the file too: the kernel refuses the flag on an
+  // append-only inode whatever the offset. A plain append succeeds. Through
+  // the mount the refusal is backing_file_write_iter's; dcfs's own write,
+  // which these writes never reach, refuses the write at 0 and appends the
+  // one at the end of the file (dcfs/dir_cache_fs_test.cc, the test of a
+  // write off the end of an append-only file).
+  ExpectPassthroughGranted();
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
+                       NoAppendSession(Native(), Native(), "noappend_a",
+                                       /*append_only=*/true));
+  ASSERT_OK_AND_ASSIGN(size_t log_before, LogSize());
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> mounted,
+      NoAppendSession(kMnt, Src(), "noappend_a", /*append_only=*/true));
+  ExpectNoWriteReachedDcfs(log_before);
+  EXPECT_THAT(native, ElementsAre("pwritev2 RWF_NOAPPEND 10 at 0: -1 EPERM",
+                                  "contents: append to me\\n",
+                                  "pwritev2 RWF_NOAPPEND 1 at 13: -1 EPERM",
+                                  "contents: append to me\\n", "write 1: 1",
+                                  "contents: append to me\\nc"));
+  EXPECT_EQ(mounted, native);
 }
 
 // ---------------------------------------------------------------------------
@@ -2490,6 +2633,15 @@ std::string RequestRecord(std::string_view opcode_name, uint32_t flags) {
   return absl::StrCat(opcode_name, " ", absl::StrJoin(names, "|"));
 }
 
+// The record of a WRITE: RequestRecord's, and for an appending file its
+// offset, the kernel's choice for each write (FuseRequestFactsTest's pin of
+// an unappended write).
+std::string WriteRecord(const fuse_write_in &in) {
+  std::string record = RequestRecord("WRITE", in.flags);
+  if ((in.flags & O_APPEND) != 0) absl::StrAppend(&record, " at ", in.offset);
+  return record;
+}
+
 // What a RecordingFuseServer's INIT reply grants beyond the protocol's
 // defaults, and the group of its file. A flag the kernel does not offer is
 // recorded as a failure.
@@ -2926,7 +3078,7 @@ class RecordingFuseServer {
       }
       case FUSE_WRITE: {
         auto in = BodyAs<fuse_write_in>(body);
-        Record(RequestRecord("WRITE", in.flags));
+        Record(WriteRecord(in));
         fuse_write_out out = {};
         out.size = in.size;
         Reply(header, &out, sizeof(out));
@@ -3027,7 +3179,7 @@ std::vector<std::string> WriteOneByte(RecordingFuseServer &server,
   char byte = 'w';
   struct iovec iov = {.iov_base = &byte, .iov_len = 1};
   absl::StatusOr<size_t> written =
-      syscalls::pwritev2(*fd, std::span(&iov, 1), 0, rwf_flags);
+      BackingPwritev2(*fd, std::span(&iov, 1), 0, rwf_flags);
   if (!written.ok()) return {absl::StrCat("pwritev2: ", written.status())};
   return server.Take();
 }
@@ -3046,6 +3198,32 @@ TEST(FuseRequestFactsTest, ASyncWriteIsFollowedByAnFsyncBeforeItReturns) {
               ElementsAre("WRITE O_DSYNC", "FSYNC fdatasync"));
   EXPECT_THAT(WriteOneByte(*server, 0, RWF_SYNC),
               ElementsAre("WRITE O_SYNC", "FSYNC fsync"));
+}
+
+// A write of an O_APPEND file arrives with the offset the kernel chose and the
+// file's flags: the file's size for a plain write (fs/fuse/file.c:
+// fuse_cache_write_iter, whose generic_write_checks sets an IOCB_APPEND
+// write's position to i_size), the caller's own for one that
+// RWF_NOAPPEND unappended (include/linux/fs.h:kiocb_set_rw_flags clears
+// IOCB_APPEND). The request does not say which it is, so dcfs writes at the
+// offset it is sent (F3065); the WRITE of a file that is not O_APPEND has no
+// " at" in its record.
+TEST(FuseRequestFactsTest, AnUnappendedWriteOfAnAppendingFileCarriesItsOffset) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_noappend")));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       syscalls::open(server->File(), O_WRONLY | O_APPEND));
+  char byte = 'w';
+  struct iovec iov = {.iov_base = &byte, .iov_len = 1};
+  // chosen: inside the file, and not its end.
+  constexpr off_t kInside = 7;
+  EXPECT_THAT(BackingWrite(fd, &byte, 1), IsOkAndHolds(1u));
+  EXPECT_THAT(server->Take(),
+              ElementsAre(absl::StrCat("WRITE at ", kRecordedFileSize)));
+  EXPECT_THAT(BackingPwritev2(fd, std::span(&iov, 1), kInside, RWF_NOAPPEND),
+              IsOkAndHolds(1u));
+  EXPECT_THAT(server->Take(), ElementsAre(absl::StrCat("WRITE at ", kInside)));
 }
 
 TEST(FuseRequestFactsTest, AReadOrWriteCarriesTheFlagsTheFileHasThen) {
@@ -3652,6 +3830,15 @@ class FactsEnvironment : public ::testing::Environment {
  public:
   void SetUp() override { ASSERT_THAT(Prepare(), IsOk()); }
 
+  // The mount's log (MountLog).
+  absl::StatusOr<std::string> Log() const {
+    if (mount_ == nullptr) {
+      return absl::FailedPreconditionError(
+          absl::StrCat("No dcfs mount on ", kMnt));
+    }
+    return mount_->Log();
+  }
+
   void TearDown() override {
     // SetUp may have failed before it mounted.
     if (mount_ != nullptr) EXPECT_THAT(mount_->Unmount(), IsOk());
@@ -3666,9 +3853,15 @@ class FactsEnvironment : public ::testing::Environment {
     ASSIGN_OR_RETURN(reclaim_before_, PagesScanned());
     RETURN_IF_ERROR(Mkdir(Src()));
     RETURN_IF_ERROR(Mkdir(Native()));
-    ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = Src(),
-                                               .mountpoint = std::string(kMnt),
-                                               .cache_db = "/cache/dcfs.db"}));
+    // stderrthreshold=0: the log says whether the kernel granted passthrough
+    // (ExpectPassthroughGranted); vmodule=fuse_dispatch=2: it has a line for
+    // every request (ExpectNoWriteReachedDcfs).
+    ASSIGN_OR_RETURN(mount_,
+                     DcfsMount::Start({.source = Src(),
+                                       .mountpoint = std::string(kMnt),
+                                       .cache_db = "/cache/dcfs.db",
+                                       .flags = {"stderrthreshold=0",
+                                                 "vmodule=fuse_dispatch=2"}}));
     return absl::OkStatus();
   }
 
@@ -3765,8 +3958,10 @@ TEST(UnixSocketFactsTest, ASendToAClosedPeerOfAFullSocketIsEpipeNotEagain) {
   EXPECT_EQ(StatusToErrno(sent.status()), EPIPE);
 }
 
-::testing::Environment *const kEnvironment =
-    ::testing::AddGlobalTestEnvironment(new FactsEnvironment);
+FactsEnvironment *const kEnvironment = static_cast<FactsEnvironment *>(
+    ::testing::AddGlobalTestEnvironment(new FactsEnvironment));
+
+absl::StatusOr<std::string> MountLog() { return kEnvironment->Log(); }
 
 }  // namespace
 }  // namespace dcfs

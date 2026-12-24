@@ -3673,11 +3673,25 @@ Step 23.4.
   with the open's access mode, refused as the backing filesystem refuses
   it. When the shared descriptor is read-only and the open is allowed, that
   reopened descriptor becomes the inode's write descriptor (the first
-  writer's; an `O_APPEND` one gives way to one without, review L-a; it
+  writer's; an `O_APPEND` one gives way to one without, review L-a, because
+  `copy_file_range` refuses an `O_APPEND` destination; it
   goes with the last writable open), which fallback writes without
   `O_DIRECT` or `O_NOATIME`, `fallocate` and `copy_file_range` use (review L1:
   they got `EBADF`). Fallback writes with either flag use the open's own
-  descriptor (`dcfs/dir_cache_fs.cc:DirCacheFS::IoFd`). Passthrough opens its
+  descriptor (`dcfs/dir_cache_fs.cc:DirCacheFS::IoFd`), which keeps the
+  caller's `O_APPEND`. A fallback write lands at the offset the kernel
+  sent, through an `O_APPEND` descriptor too (`backing::WriteFile`): the
+  kernel gives an appending write the file's size as its offset and an
+  unappended one (`pwritev2` with `RWF_NOAPPEND`, which is musl's `pwrite`)
+  the caller's, and the request carries `O_APPEND` for both
+  (`test/qemu/guest/kernel_facts_test.cc:FuseRequestFactsTest`), so dcfs
+  writes with `pwritev2(RWF_NOAPPEND)` at that offset (a plain `pwrite` on
+  an `O_APPEND` descriptor appended whatever the offset, F3065). An
+  append-only backing file answers that flag with `EPERM` at any offset;
+  there dcfs appends if the offset is the file's end, and otherwise replies
+  that `EPERM` and writes nothing (russ, 2026-12-04, "Yes I approve the
+  candidate for case 2"), as `DirCacheFSTest.AWriteOffTheEndOfAnAppendOnlyFileIsRefused`
+  shows. Passthrough opens its
   own backing file with the caller's flags, from dcfs's descriptor's path,
   and without that check.
 - **`O_TMPFILE`** (`DirCacheFS::Tmpfile`, `FUSE_TMPFILE`): an unnamed file

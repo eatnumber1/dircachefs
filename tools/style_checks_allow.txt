@@ -359,7 +359,6 @@ dcfs/dir_cache_fs_test.cc|RecordArgument|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|RemountSource|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|RemountSource|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|Request|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/dir_cache_fs_test.cc|Restart|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|Run|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|Run|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs_test.cc|SendOn|const_local_value|1
@@ -385,7 +384,7 @@ dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|120
 dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|168
 dcfs/dir_cache_fs_test.cc|TEST_F|google-runtime-int|1
-dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|6
+dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|5
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-inconsistent-ifelse-braces|35
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-isolate-declaration|3
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-math-missing-parentheses|4

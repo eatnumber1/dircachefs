@@ -52,6 +52,8 @@ constexpr char kRaw[] =
     "520   fcntl(5</cache/dcfs.db>, F_SETLK, {l_type=F_RDLCK}) = 0"
     "\n"
     "520   pwrite64(5</cache/dcfs.db-wal>, \"\\0\\0\", 8, 0) = 8\n"
+    "520   pwritev2(10</src/t/new>, [{iov_base=\"x\", iov_len=1}], 1, "
+    "0, RWF_NOAPPEND) = 1\n"
     "520   getxattr(\"/proc/self/fd/9\", \"security.capability\", N"
     "ULL, 0) = -1 ENODATA (No data available)\n"
     "520   openat(AT_FDCWD</>, \"/etc/passwd\", O_RDONLY) = 12</etc"
@@ -170,6 +172,7 @@ TEST_F(StraceLibTest, EverySyscallIsClassified) {
                  "read(proc)\n"
                  "fcntl(cache)\n"
                  "pwrite64(cache)\n"
+                 "pwritev2(backing)\n"
                  "getxattr(procfd) !ENODATA\n"
                  "openat(other)\n"
                  "statx(other) !ENOENT\n"
@@ -205,6 +208,7 @@ TEST_F(StraceLibTest, BackingProcfdAndOtherLinesAreKeptTheRestDropped) {
                  "open_by_handle_at(backing)\n"
                  "ioctl(backing)\n"
                  "openat(procfd)\n"
+                 "pwritev2(backing)\n"
                  "getxattr(procfd) !ENODATA\n"
                  "openat(other)\n"
                  "statx(other) !ENOENT\n"
@@ -215,7 +219,7 @@ TEST_F(StraceLibTest, BackingProcfdAndOtherLinesAreKeptTheRestDropped) {
 TEST_F(StraceLibTest, CountsPerKind) {
   EXPECT_THAT(Run("strace_reduce /src/t /cache <raw | strace_counts | "
                   "tr '\\n' ' '"),
-              Eq("backing 6 procfd 2 other 2 cache 3 proc 2 fuse 3 log 1 "
+              Eq("backing 7 procfd 2 other 2 cache 3 proc 2 fuse 3 log 1 "
                  "sanitizer 0 sync 2 "));
 }
 

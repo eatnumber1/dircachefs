@@ -51,6 +51,11 @@
 // include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
+
+// SIGXFSZ and SIG_IGN: misc-include-cleaner attributes the POSIX macros to
+// this C header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <signal.h>
 #include <sys/ioctl.h>  // IWYU pragma: keep (FS_IOC_* macros)
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
@@ -61,6 +66,7 @@
 #include <sys/statvfs.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
+#include <sys/uio.h>    // RWF_NOAPPEND
 #include <sys/xattr.h>  // IWYU pragma: keep (XATTR_* macros)
 #include <unistd.h>
 
@@ -112,6 +118,7 @@
 #include "absl/log/log_sink_registry.h"
 #include "absl/random/random.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/escaping.h"
@@ -1314,6 +1321,67 @@ void AppendToFile(const std::string &path, std::string_view data) {
               IsOkAndHolds(data.size()));
 }
 
+// What musl's pwrite(2) does (a pwritev2(2) with RWF_NOAPPEND) through a
+// descriptor of `path` opened O_APPEND with `open_flags`: writes `data` at
+// `offset` natively, the control of the tests of what dcfs writes by.
+absl::StatusOr<size_t> UnappendedWrite(const std::string &path,
+                                       std::string_view data, off_t offset,
+                                       int open_flags = 0) {
+  // chosen: a page, the most any block device asks of a direct buffer's
+  // address (block/blk-settings.c:blk_validate_limits, Linux v7.3-rc7).
+  constexpr size_t kAlignment = 4096;
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_APPEND | open_flags));
+  size_t room = (data.size() + kAlignment - 1) / kAlignment * kAlignment;
+  std::unique_ptr<char[], decltype(&std::free)> buf(
+      static_cast<char *>(std::aligned_alloc(kAlignment, room)), &std::free);
+  absl::c_copy(data, buf.get());
+  struct iovec iov = {.iov_base = buf.get(), .iov_len = data.size()};
+  return BackingPwritev2(fd, std::span(&iov, 1), offset, RWF_NOAPPEND);
+}
+
+// Lowers the file size limit of this process (RLIMIT_FSIZE) to `bytes` for
+// its scope, with SIGXFSZ ignored so that a write at the limit fails with
+// EFBIG; a write that starts below it writes up to it.
+class FileSizeLimit {
+ public:
+  explicit FileSizeLimit(rlim_t bytes) {
+    absl::StatusOr<struct rlimit> got = syscalls::getrlimit(RLIMIT_FSIZE);
+    EXPECT_THAT(got, IsOk());
+    saved_ = got.ok() ? *got : saved_;
+    struct rlimit lowered = saved_;
+    lowered.rlim_cur = bytes;
+    EXPECT_THAT(syscalls::setrlimit(RLIMIT_FSIZE, lowered), IsOk());
+    ignored_ = syscalls::sigaction_handler(SIGXFSZ);
+    EXPECT_THAT(syscalls::sigaction(SIGXFSZ, SIG_IGN), IsOk());
+  }
+  FileSizeLimit(const FileSizeLimit &) = delete;
+  FileSizeLimit &operator=(const FileSizeLimit &) = delete;
+  FileSizeLimit(FileSizeLimit &&) = delete;
+  FileSizeLimit &operator=(FileSizeLimit &&) = delete;
+  ~FileSizeLimit() {
+    EXPECT_THAT(syscalls::setrlimit(RLIMIT_FSIZE, saved_), IsOk());
+    if (ignored_.ok()) {
+      EXPECT_THAT(syscalls::sigaction(SIGXFSZ, *ignored_), IsOk());
+    }
+  }
+
+ private:
+  struct rlimit saved_{};
+  absl::StatusOr<syscalls::SignalHandler> ignored_ = SIG_DFL;
+};
+
+// chattr +a (`on`) or -a of the file at `path` on the backing filesystem.
+absl::Status SetAppendOnly(const std::string &path, bool on) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+  int flags = 0;
+  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
+  flags = on ? (flags | FS_APPEND_FL) : (flags & ~FS_APPEND_FL);
+  return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
+}
+
 uint64_t InoOf(const std::string &path) {
   absl::StatusOr<struct stat> st =
       BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
@@ -1963,12 +2031,14 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   Reply Write(InodeId id, uint64_t fh, std::string_view data, uint64_t off,
-              uid_t uid = 0, gid_t gid = 0, uint32_t write_flags = 0) {
+              uid_t uid = 0, gid_t gid = 0, uint32_t write_flags = 0,
+              int open_flags = 0) {
     struct fuse_write_in in = {};
     in.fh = fh;
     in.offset = off;
     in.size = static_cast<uint32_t>(data.size());
     in.write_flags = write_flags;
+    in.flags = static_cast<uint32_t>(open_flags);
     std::string body;
     AppendBytes(body, in);
     body.append(data);
@@ -6270,7 +6340,9 @@ TEST_F(DirCacheFSTest, CreateCarriesItsAppendFlag) {
   EXPECT_EQ(Create(kRootInode, "h", O_WRONLY | O_CREAT).reply.error, -EPERM);
   Created joined = Create(kRootInode, "g", O_WRONLY | O_CREAT | O_APPEND);
   ASSERT_EQ(joined.reply.error, 0);
-  EXPECT_EQ(Write(f, joined.fh, "XY", 0).error, 0);
+  // The kernel sends an append's offset: the file's size.
+  EXPECT_EQ(Write(f, joined.fh, "XY", 4, 0, 0, 0, O_WRONLY | O_APPEND).error,
+            0);
   EXPECT_EQ(ReadWholeFile(Path("f")), "0123XY");
   EXPECT_EQ(Release(f, joined.fh).error, 0);
   EXPECT_EQ(Release(f, ro_fh).error, 0);
@@ -11856,6 +11928,132 @@ TEST_F(DirCacheFSTest, TheWriteFdGoesWithTheLastWriter) {
   EXPECT_NE(failed.error, 0);
   EXPECT_EQ(OpenFdCount(), base) << "after a writable open failed";
   EXPECT_EQ(Release(f, ro_fh).error, 0);
+}
+
+// A write the caller placed (a pwritev2 with RWF_NOAPPEND on an O_APPEND
+// descriptor, which is what musl's pwrite does) reaches dcfs as a WRITE with
+// that offset and the file's flags, O_APPEND among them, as a plain append
+// does (F3065; test/qemu/guest/kernel_facts_test.cc pins the request). It
+// lands at its offset on each descriptor dcfs writes by that carries O_APPEND:
+// the inode's write fd (beside a read-only shared fd) and the open's own
+// O_DIRECT one, each beside the same write made natively.
+TEST_F(DirCacheFSTest, AnUnappendedWriteOfAnAppendingOpenLandsAtItsOffset) {
+  constexpr size_t kBlock = 4096;
+  std::string before(2 * kBlock, 'a');
+  for (std::string_view name : std::array<std::string_view, 4>{
+           "write_fd", "direct", "native", "native_direct"}) {
+    WriteFile(Path(name), before);
+  }
+  Start();
+  std::string data(kBlock, 'b');
+  std::string expected = data + std::string(kBlock, 'a');
+  ASSERT_THAT(UnappendedWrite(Path("native"), data, 0), IsOkAndHolds(kBlock));
+  ASSERT_THAT(UnappendedWrite(Path("native_direct"), data, 0, O_DIRECT),
+              IsOkAndHolds(kBlock));
+  ASSERT_EQ(ReadWholeFile(Path("native")), expected);
+  ASSERT_EQ(ReadWholeFile(Path("native_direct")), expected);
+
+  ASSERT_OK_AND_ASSIGN(InodeId write_fd, Id("write_fd"));
+  uint64_t ro_fh = OpenReadOnlySharedFd("write_fd", write_fd);
+  ASSERT_NE(ro_fh, 0u);
+  constexpr int kAppending = O_WRONLY | O_APPEND;
+  auto [a, a_fh] = Open(write_fd, kAppending);
+  ASSERT_EQ(a.error, 0);
+  EXPECT_EQ(Write(write_fd, a_fh, data, 0, 0, 0, 0, kAppending).error, 0);
+  EXPECT_EQ(ReadWholeFile(Path("write_fd")), expected);
+
+  ASSERT_OK_AND_ASSIGN(InodeId direct, Id("direct"));
+  constexpr int kDirectAppending = O_RDWR | O_APPEND | O_DIRECT;
+  auto [d, d_fh] = Open(direct, kDirectAppending);
+  ASSERT_EQ(d.error, 0);
+  EXPECT_EQ(Write(direct, d_fh, data, 0, 0, 0, 0, kDirectAppending).error, 0);
+  EXPECT_EQ(ReadWholeFile(Path("direct")), expected);
+
+  EXPECT_EQ(Release(write_fd, a_fh).error, 0);
+  EXPECT_EQ(Release(write_fd, ro_fh).error, 0);
+  EXPECT_EQ(Release(direct, d_fh).error, 0);
+}
+
+// On an append-only file (chattr +a, set before dcfs first opens it, so that
+// its shared fd is read-only and the write fd is the appending open's) every
+// write appends natively, and an unappended one is refused with EPERM
+// whatever its offset. Through dcfs a plain append still succeeds, and a
+// write off the end of the file is refused with EPERM and changes nothing
+// (russ, 2026-12-04: "Yes I approve the candidate for case 2"); one at the
+// end appends, because it reaches dcfs as the append does (the one
+// documented mismatch: natively it is EPERM too).
+TEST_F(DirCacheFSTest, AWriteOffTheEndOfAnAppendOnlyFileIsRefused) {
+  constexpr std::string_view kBefore = "abc";
+  constexpr std::string_view kAppended = "de";
+  // Inside the file once it holds both, and not at its end.
+  constexpr off_t kEnd = kBefore.size();
+  constexpr off_t kNewEnd = kEnd + kAppended.size();
+  WriteFile(Path("f"), kBefore);
+  WriteFile(Path("native"), kBefore);
+  ASSERT_THAT(SetAppendOnly(Path("f"), true), IsOk());
+  // Named before the lambda: Path is a member, and a lambda that calls it
+  // captures this.
+  std::string f_path = Path("f");
+  std::string native_path = Path("native");
+  absl::Cleanup writable = [&] {
+    EXPECT_THAT(SetAppendOnly(f_path, false), IsOk());
+    EXPECT_THAT(SetAppendOnly(native_path, false), IsOk());
+  };
+  ASSERT_THAT(SetAppendOnly(Path("native"), true), IsOk());
+  Start();
+  EXPECT_EQ(StatusToErrno(UnappendedWrite(Path("native"), "XY", 0).status()),
+            EPERM);
+  EXPECT_EQ(ReadWholeFile(Path("native")), kBefore);
+
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  constexpr int kAppending = O_WRONLY | O_APPEND;
+  auto [open, fh] = Open(f, kAppending);
+  ASSERT_EQ(open.error, 0);
+  EXPECT_EQ(Write(f, fh, kAppended, kEnd, 0, 0, 0, kAppending).error, 0);
+  EXPECT_EQ(ReadWholeFile(Path("f")), "abcde");
+  for (uint64_t off : {uint64_t{0}, uint64_t{kEnd - 1}, uint64_t{kEnd + 1}}) {
+    EXPECT_EQ(Write(f, fh, "XY", off, 0, 0, 0, kAppending).error, -EPERM)
+        << off;
+    EXPECT_EQ(ReadWholeFile(Path("f")), "abcde") << off;
+  }
+  EXPECT_EQ(Write(f, fh, "f", kNewEnd, 0, 0, 0, kAppending).error, 0);
+  EXPECT_EQ(ReadWholeFile(Path("f")), "abcdef");
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// An append that the process's file size limit cuts short is a write of
+// several pieces: the first appends what fits, and the rest is still an
+// append at the new end of the file, so it meets the limit's own refusal
+// (EFBIG) and not EPERM for a write off the end.
+TEST_F(DirCacheFSTest, AnAppendCutShortBySizeLimitKeepsAppending) {
+  // chosen: far above what the cache's own files reach in this test, the
+  // limit holds for every file of the process.
+  constexpr off_t kLimit = off_t{16} << 20;
+  constexpr std::string_view kPiece = "defgh";
+  constexpr off_t kFits = 3;  // of kPiece: what is left below kLimit
+  WriteFile(Path("f"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor raw,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_WRONLY));
+  ASSERT_THAT(BackingFtruncate(raw, kLimit - kFits), IsOk());
+  ASSERT_THAT(SetAppendOnly(Path("f"), true), IsOk());
+  std::string f_path = Path("f");
+  absl::Cleanup writable = [&] {
+    EXPECT_THAT(SetAppendOnly(f_path, false), IsOk());
+  };
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  constexpr int kAppending = O_WRONLY | O_APPEND;
+  auto [open, fh] = Open(f, kAppending);
+  ASSERT_EQ(open.error, 0);
+  Reply cut;
+  {
+    FileSizeLimit limit(static_cast<rlim_t>(kLimit));
+    cut = Write(f, fh, kPiece, kLimit - kFits, 0, 0, 0, kAppending);
+  }
+  EXPECT_EQ(cut.error, -EFBIG);
+  ASSERT_OK_AND_ASSIGN(off_t size, FileSize(Path("f")));
+  EXPECT_EQ(size, kLimit) << "the bytes that fit were appended";
+  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // A writable open that fails in its phase 1 beside another writer ends no

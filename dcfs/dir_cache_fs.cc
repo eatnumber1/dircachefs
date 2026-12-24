@@ -3311,11 +3311,12 @@ absl::Status DirCacheFS::ReopenToWrite(BackingFile &shared, int flags) {
   // kOwnFdFlags, fallocate or copy_file_range (review L1); this open's
   // descriptor can, so it becomes the inode's write fd (WriteFd) -- if
   // there is none yet, or it replaces one opened O_APPEND by one without
-  // (review L-a): copy_file_range refuses an O_APPEND destination, and a
-  // pwrite through one lands at the end whatever offset the kernel sent,
-  // so the first writer must not lose its descriptor to a later
-  // appending one. (A file that is append-only allows only O_APPEND
-  // descriptors: then every one appends, as the backing file would.)
+  // (review L-a): copy_file_range refuses an O_APPEND destination, so the
+  // first writer must not lose its descriptor to a later appending one.
+  // A write lands at the kernel's offset through either kind
+  // (backing::WriteFile writes with RWF_NOAPPEND, F3065). (A file that is
+  // append-only allows only O_APPEND descriptors: a write at its end
+  // appends, and one anywhere else is refused with EPERM, as natively.)
   bool appends = (flags & O_APPEND) != 0;
   if (!shared.write_fd.has_value() || (shared.write_fd_appends && !appends)) {
     shared.write_fd = std::move(allowed);

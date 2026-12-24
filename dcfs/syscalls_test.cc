@@ -1277,12 +1277,12 @@ TEST_F(SyscallsTest, Pwritev2) {
   ASSERT_THAT(BackingFtruncate(file_, 0), IsOk());
   char data[] = "abc";
   struct iovec iov[] = {{.iov_base = data, .iov_len = sizeof(data) - 1}};
-  EXPECT_THAT(syscalls::pwritev2(file_, iov, 2, 0), IsOkAndHolds(3u));
+  EXPECT_THAT(BackingPwritev2(file_, iov, 2, 0), IsOkAndHolds(3u));
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_));
   EXPECT_EQ(st.st_size, 5);
   ASSERT_OK_AND_ASSIGN(FileDescriptor read_only,
                        BackingOpenat(tmpdir_, "test_file", O_RDONLY));
-  EXPECT_EQ(StatusToErrno(syscalls::pwritev2(read_only, iov, 0, 0).status()),
+  EXPECT_EQ(StatusToErrno(BackingPwritev2(read_only, iov, 0, 0).status()),
             EBADF);
 }
 

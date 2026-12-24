@@ -46,7 +46,7 @@
 # trace (strace_counts) are what step 26.4 ratchets.
 
 # The syscalls whose first argument is a descriptor and that name no path.
-STRACE_FD_ONLY='poll|read|write|readv|writev|pread64|pwrite64|close|fsync|fdatasync|fstat|fstatfs|ioctl|getdents64|getdents|copy_file_range|fallocate|ftruncate|fchmod|fchown|flistxattr|fgetxattr|fsetxattr|fremovexattr|lseek|syncfs|fcntl|flock|sendfile|splice|fadvise64|readahead|dup|dup2|dup3|mmap|msync'
+STRACE_FD_ONLY='poll|read|write|readv|writev|pread64|pwrite64|pwritev2|close|fsync|fdatasync|fstat|fstatfs|ioctl|getdents64|getdents|copy_file_range|fallocate|ftruncate|fchmod|fchown|flistxattr|fgetxattr|fsetxattr|fremovexattr|lseek|syncfs|fcntl|flock|sendfile|splice|fadvise64|readahead|dup|dup2|dup3|mmap|msync'
 
 # What strace traces: path syscalls, descriptor syscalls, the fstat family,
 # and the calls that are not covered by those classes.

@@ -2292,6 +2292,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@absl//absl/log:log_sink_registry",
     "@absl//absl/random",
     "@absl//absl/status",
+    "@absl//absl/status:status_macros",
     "@absl//absl/status:status_matchers",
     "@absl//absl/status:statusor",
     "@absl//absl/strings",
@@ -3960,7 +3961,8 @@ IO_COUNTS_WRAPS = select({
         "-Wl,--wrap=" + call
         for call in [
             "pread", "pread64", "preadv",
-            "pwrite", "pwrite64", "pwritev", "fsync", "fdatasync", "syncfs",
+            "pwrite", "pwrite64", "pwritev", "pwritev64v2", "fsync",
+            "fdatasync", "syncfs",
             "ftruncate", "fallocate", "copy_file_range",
         ]
     ],

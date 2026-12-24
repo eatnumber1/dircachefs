@@ -8,6 +8,7 @@
 
 #include <cstddef>
 
+#include "absl/base/nullability.h"
 #include "dcfs/testonly/io_counts_internal.h"
 
 // The libc calls, as `-Wl,--wrap=NAME` names them: each __wrap_NAME makes the
@@ -23,6 +24,9 @@ ssize_t __real_pwrite(int fd, const void *buf, size_t count, off_t offset);
 ssize_t __real_pwrite64(int fd, const void *buf, size_t count, off_t offset);
 ssize_t __real_pwritev(int fd, const struct iovec *iov, int iovcnt,
                        off_t offset);
+// pwritev2 is pwritev64v2 under _FILE_OFFSET_BITS=64, as pwrite is pwrite64.
+ssize_t __real_pwritev64v2(int fd, const struct iovec *absl_nonnull iov,
+                           int iovcnt, off_t offset, int flags);
 int __real_fsync(int fd);
 int __real_fdatasync(int fd);
 int __real_syncfs(int fd);
@@ -37,6 +41,7 @@ decltype(__real_preadv) __wrap_preadv;
 decltype(__real_pwrite) __wrap_pwrite;
 decltype(__real_pwrite64) __wrap_pwrite64;
 decltype(__real_pwritev) __wrap_pwritev;
+decltype(__real_pwritev64v2) __wrap_pwritev64v2;
 decltype(__real_fsync) __wrap_fsync;
 decltype(__real_fdatasync) __wrap_fdatasync;
 decltype(__real_syncfs) __wrap_syncfs;
@@ -78,6 +83,12 @@ ssize_t __wrap_pwrite64(int fd, const void *buf, size_t count, off_t offset) {
 ssize_t __wrap_pwritev(int fd, const struct iovec *iov, int iovcnt,
                        off_t offset) {
   ssize_t n = __real_pwritev(fd, iov, iovcnt, offset);
+  dcfs::IoCountBackingWrite(n);
+  return n;
+}
+ssize_t __wrap_pwritev64v2(int fd, const struct iovec *absl_nonnull iov,
+                           int iovcnt, off_t offset, int flags) {
+  ssize_t n = __real_pwritev64v2(fd, iov, iovcnt, offset, flags);
   dcfs::IoCountBackingWrite(n);
   return n;
 }

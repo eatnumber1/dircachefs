@@ -305,7 +305,7 @@ absl::StatusOr<std::vector<std::string>> SyncWrites(const Where &where) {
         syscalls::open(Path(where.dir, name),
                        O_CREAT | O_EXCL | O_WRONLY | c.open_flags, 0600));
     steps.push_back(absl::StrCat(
-        c.name, " write: ", Outcome(syscalls::pwritev2(fd, iov, 0, c.rwf)),
+        c.name, " write: ", Outcome(BackingPwritev2(fd, iov, 0, c.rwf)),
         ", dirty: ", Outcome(HasDirtyPages(Path(where.real, name)))));
   }
   return steps;

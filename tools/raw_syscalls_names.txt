@@ -26,6 +26,7 @@ pread
 pwrite
 preadv
 pwritev
+pwritev2
 stat
 fstat
 lstat

@@ -15,6 +15,7 @@
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
+#include <sys/uio.h>  // RWF_NOAPPEND
 #include <sys/utsname.h>
 
 #include <algorithm>
@@ -1742,6 +1743,33 @@ absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
   return std::string(buf.data(), size - rest.size());
 }
 
+namespace {
+
+// Writes `buf` at `at` and not at the end of an O_APPEND `fd`: the offset is
+// the kernel's choice, which the request does not say was an append's
+// (fs/fuse/file.c:fuse_write_flags, Linux v6.18), so pwrite(2), which an
+// O_APPEND descriptor sends to the end, is not what it asks for;
+// pwritev2(2) with RWF_NOAPPEND is. Every file system takes the flag (it is
+// the generic kiocb_set_rw_flags's, include/linux/fs.h, since 6.9, and
+// dcfs needs 6.12), but an append-only inode answers EPERM to it at any
+// offset. There the write is an append if `at` is the end of the file, and
+// is made as one; elsewhere the EPERM stands, as the caller's write at that
+// offset is refused natively (F3065).
+absl::StatusOr<size_t> WriteAt(const FileDescriptor &fd,
+                               std::span<const char> buf, off_t at) {
+  // iovec::iov_base is a non-const void *, and pwritev2 only reads it.
+  struct iovec iov = {.iov_base = const_cast<char *>(buf.data()),
+                      .iov_len = buf.size()};
+  absl::StatusOr<size_t> written =
+      BackingPwritev2(fd, std::span(&iov, 1), at, RWF_NOAPPEND);
+  if (written.ok() || ErrnoOf(written.status()) != EPERM) return written;
+  absl::StatusOr<struct stat> st = BackingFstat(fd);
+  if (!st.ok() || st->st_size != at) return written;
+  return BackingPwrite(fd, buf.data(), buf.size(), at);
+}
+
+}  // namespace
+
 absl::StatusOr<size_t> WriteFile(const Credentials &caller,
                                  const FileDescriptor &fd,
                                  std::span<const char> buf, off_t offset,
@@ -1749,16 +1777,14 @@ absl::StatusOr<size_t> WriteFile(const Credentials &caller,
   if (io == FileIo::kDirect) {
     DirectIoBuffer bounce(buf.size());
     absl::c_copy(buf, bounce.bytes().begin());
-    return AsCallerKeepingCapFsetid(caller, [&] {
-      return BackingPwrite(fd, bounce.bytes().data(), buf.size(), offset);
-    });
+    return AsCallerKeepingCapFsetid(
+        caller, [&] { return WriteAt(fd, bounce.bytes(), offset); });
   }
   return AsCallerKeepingCapFsetid(caller, [&]() -> absl::StatusOr<size_t> {
     std::span<const char> rest = buf;
     off_t at = offset;
     while (!rest.empty()) {
-      ASSIGN_OR_RETURN(size_t n,
-                       BackingPwrite(fd, rest.data(), rest.size(), at));
+      ASSIGN_OR_RETURN(size_t n, WriteAt(fd, rest, at));
       if (n == 0) break;  // Should not happen for a regular file.
       rest = rest.subspan(n);
       at += static_cast<off_t>(n);
