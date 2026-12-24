@@ -339,6 +339,7 @@ class RunEndToEndTest(Repo):
             survivors_out=os.path.join(self.dir, "survivors.txt"),
             bazel=self.bazel, gate=self.gate, equivalent=self.equivalent,
             baseline=True, baseline_timeout=300,
+            free_disk=lambda path: mutate.DISK_FLOOR_BYTES,
             summary_out=os.path.join(self.dir, "summary.md"))
         for k, v in kw.items():
             setattr(args, k, v)
@@ -380,6 +381,20 @@ class RunEndToEndTest(Repo):
                  if os.path.exists(self.gate_log) else [])
         self.assertTrue(any(" test " in " %s " % c for c in calls), calls)
         self.assertTrue(any("clean" in c for c in calls), calls)
+
+    def test_no_bazel_run_names_a_disk_cache(self):
+        # As for C++: a changed --disk_cache makes Bazel run every action
+        # again, so no call names one and all use `.bazelrc`'s (run
+        # 51371972206: a first mutant of 1,345 s after a baseline of 45 min).
+        ms = self.generate(all=True)
+        guard = self.pick(ms, "Inc", "drop-guard", "x < 3")
+        guard["id"] = 1
+        rc, _, _, err = self.run_tool([guard])
+        self.assertEqual(rc, 0, err)
+        calls = read_text(self.gate_log).splitlines()
+        self.assertTrue(any(" test " in " %s " % c for c in calls), calls)
+        for call in calls:
+            self.assertNotIn("disk_cache", call)
 
     def test_the_module_is_restored_and_the_baseline_runs_unmutated(self):
         ms = self.generate(all=True)

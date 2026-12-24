@@ -102,7 +102,9 @@
 # Every other job, on a miss, skips the build and the save and lets its Test
 # step build just the kernels it needs, as before. `history` builds the
 # range's own commits and `mutation-nightly` runs tests in a scratch output
-# base: neither has a kernel step (tools/ci_disk_cache_test.py).
+# base: neither has a kernel build step (tools/ci_disk_cache_test.py); the
+# cpp shards of `mutation-nightly` restore the plain kernel cache and
+# hard-link it into the disk cache, where mutate.py's baseline finds it.
 # (No QEMU build exists: qemu-system comes from the Debian tree, fetched.)
 #
 # A key change restores the newest older cache of the same build
@@ -1039,8 +1041,14 @@ jobs:
   # build and the killers on the unmutated tree); TLA+ small-tier mutants
   # took 4 to 24 s when killed and 255 to 340 s when they survived (290 s
   # taken as the worst case, all surviving), after a baseline of about 10
-  # minutes. With the 350-minute limit less 35 minutes of start and a margin
-  # of 25, a C++ shard holds about 83 mutants and a TLA+ shard about 64.
+  # minutes. (Run 51371972206, before the mutants shared the baseline's disk
+  # cache and the shard restored the kernel cache and every presubmit
+  # shard's: C++ baselines of 35 to 56 minutes, the first mutant of a shard
+  # 1,069 to 1,800 s and the others 81 to 118 s at the median; TLA+
+  # baselines of 17 to 45 minutes and a first mutant of 1,345 s. The
+  # figures here are not re-measured since.) With the 350-minute limit less
+  # 35 minutes of start and a margin of 25, a C++ shard holds about 83
+  # mutants and a TLA+ shard about 64.
   # The whole C++ scope has 1582 candidates and the TLA+ model 1456 in the
   # range of that run (a6cab6aee..a2c0388c7, which touched 50 C++ ones): 12
   # C++ shards hold 996, 24 TLA+ shards 1536. A night like that one runs 12
@@ -1149,6 +1157,14 @@ jobs:
         with:
           fetch-depth: 0  # the commit range needs the history
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        # No server of this job trims the disk cache (0 is no limit). The one
+        # that computes the kernel key and lists the mutants idles while
+        # mutate.py's own works, and after 5 minutes it would trim to 4 GB
+        # what the three restores and the kernels make larger, the kernels
+        # first. The job saves no cache, and mutate.py starts no mutant with
+        # less than DISK_FLOOR_BYTES free.
+        env:
+          DCFS_CI_BAZELRC: "build --experimental_disk_cache_gc_max_size=0"
         run: ./.github/ci/prepare.sh
       - name: Restore the repository cache
         if: ${{ inputs.cold != true }}
@@ -1168,18 +1184,79 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (presubmit's, read-only)
+      # Presubmit runs in three shards (its matrix `shard: [0, 1, 2]`), each
+      # saving a disk cache of the results of its own tests, so the baseline
+      # of a shard here would run again whatever the shards it did not
+      # restore ran. One restore step per presubmit shard, all into the same
+      # directory: the disk cache is content addressed, so the union is a
+      # valid cache, and each extraction adds to what is there. Each key is
+      # one nothing saves, so it falls to its restore-keys: the newest cache
+      # of that presubmit shard. `path` is the saving step's, exactly, or the
+      # cache version differs and nothing restores. A fourth presubmit shard
+      # needs a fourth step: tools/ci_disk_cache_test.py
+      # (NightlyMutationTest) reads the matrix and fails without it.
+      - name: Restore Bazel caches (presubmit shard 0, read-only)
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-nightly-restore-only-${{ github.sha }}-${{ matrix.lang }}-${{ matrix.shard }}
+          key: bazel-disk-v2-mutation-nightly-restore-only-0-${{ github.sha }}-${{ matrix.lang }}-${{ matrix.shard }}
           restore-keys: |
             bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-0-
             bazel-disk-v2-presubmit-
             bazel-disk-v2-
+      - name: Restore Bazel caches (presubmit shard 1, read-only)
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-mutation-nightly-restore-only-1-${{ github.sha }}-${{ matrix.lang }}-${{ matrix.shard }}
+          restore-keys: |
+            bazel-disk-v2-presubmit-1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-1-
+      - name: Restore Bazel caches (presubmit shard 2, read-only)
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-mutation-nightly-restore-only-2-${{ github.sha }}-${{ matrix.lang }}-${{ matrix.shard }}
+          restore-keys: |
+            bazel-disk-v2-presubmit-2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-2-
+      # The kernels the killers boot: mutate.py builds in a scratch output
+      # base, and a build step of this job would reach neither it nor the
+      # disk cache it uses, so the kernel cache (presubmit's key, restored
+      # and never saved here) is hard-linked into the disk cache, where the
+      # baseline finds the kernels as cache hits instead of building them
+      # (35 to 56 minutes of baseline in run 51371972206).
+      - name: Compute the kernel cache key
+        id: kernelkey
+        if: ${{ inputs.cold != true && matrix.lang == 'cpp' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+      - name: Restore the kernel cache
+        id: kernels
+        if: ${{ inputs.cold != true && matrix.lang == 'cpp' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
+      - name: Link the kernel cache into the disk cache
+        if: ${{ inputs.cold != true && matrix.lang == 'cpp' }}
+        run: |
+          # No cache at all (a first night): the baseline builds them.
+          if [ -d ~/.cache/bazel-kernel-cache ]; then
+            mkdir -p ~/.cache/bazel-disk-cache
+            cp -alf ~/.cache/bazel-kernel-cache/. ~/.cache/bazel-disk-cache/
+          fi
       - name: Mutation testing of the protocol code, shard ${{ matrix.shard }} of ${{ matrix.shards }}
         if: ${{ matrix.lang == 'cpp' }}
         run: >
@@ -1195,6 +1272,15 @@ jobs:
           --range "$MUTATION_RANGE" --max-mutants 0 --time-budget 0
           --shard "${{ matrix.shard }}/$MUTATION_SHARDS"
           --result mutation-nightly-tla-${{ matrix.shard }}.json
+      - name: Disk left after the mutants
+        # Every mutant adds its one-off entries to the disk cache, which
+        # nothing trims here (run 41298435225 died with ENOSPC, F389): this
+        # line tells what a shard's mutants took. Their scratch output base
+        # is removed by mutate.py before this runs.
+        if: ${{ always() }}
+        run: |
+          df -h /
+          du -sh ~/.cache/bazel-disk-cache
       - name: Upload the shard's results
         # Also when the shard was cut or failed: the mutants it finished are
         # in the file, which `run` rewrites after each one.

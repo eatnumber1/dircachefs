@@ -791,7 +791,7 @@ def summarize(results, wall=None):
             "per_hour": round(len(ran) * 3600 / seconds, 1) if seconds else 0}
 
 
-def format_summary(summary, not_run=0, not_run_time=0):
+def format_summary(summary, not_run=0, not_run_time=0, not_run_disk=0):
     """The summary as a Markdown table."""
     lines = ["| operator | " + " | ".join(STATUSES) + " | total |",
              "|---|" + "---:|" * (len(STATUSES) + 1)]
@@ -806,7 +806,9 @@ def format_summary(summary, not_run=0, not_run_time=0):
         summary["run"], summary["seconds"], summary["per_hour"],
         ("; %d not run (over the budget)" % not_run if not_run else "")
         + ("; %d not run (time budget)" % not_run_time
-           if not_run_time else "")))
+           if not_run_time else "")
+        + ("; %d not run (disk nearly full)" % not_run_disk
+           if not_run_disk else "")))
     return "\n".join(lines)
 
 
@@ -881,26 +883,32 @@ def cleanup(args, src, startup, scratch):
     rmtree_force(scratch)
 
 
-# Run 41298435225 died with ENOSPC (F389). The suspected cause, not measured:
-# a mutant's compiles and test images are one-off entries in the disk cache,
-# and Bazel enforces the cache's size limit only while its server idles, which
-# back-to-back mutants never let it do. So mutants use no disk cache (they
-# rely on the scratch output base, which costs more per mutant); the baseline
-# alone uses it, to warm the scratch tree from the restored one.
-MUTANT_FLAGS = ("--disk_cache=",)
+# No mutant starts with less free than this. Each one leaves its object, the
+# programs and guest images linked from it and their results in the disk
+# cache, which Bazel trims only while a server idles. A test that meets a
+# full disk fails, and its confirming run too: a false kill. chosen: far
+# above what one mutant writes, far below what a runner starts with (111 GB,
+# run 51371972206).
+DISK_FLOOR_BYTES = 10 * 1024**3
 
 
-def run_phases(args, src, phases, timeout, startup=(), flags=()):
+def free_disk(path):
+    """Bytes free for this user on the file system of `path`."""
+    return shutil.disk_usage(path).free
+
+
+def run_phases(args, src, phases, timeout, startup=()):
     """(exit status, output) of the killer phases in order, stopping at the
     first that does not pass; a phase that times out is status 3 (a hang).
-    `flags` are Bazel options added to every phase."""
+    No call names a disk cache: all use the one `.bazelrc` sets, for Bazel
+    runs every action again when --disk_cache changes between builds."""
     rc, tail = 0, ""
     for killers in phases:
         try:
             p = subprocess.run(
                 bazel_command(args) + list(startup) + [
                     "test", "--notest_keep_going", "--test_output=errors",
-                    "--jobs=2", "--local_test_jobs=2"] + list(flags) + killers,
+                    "--jobs=2", "--local_test_jobs=2"] + killers,
                 cwd=src, capture_output=True, timeout=timeout)
             rc = p.returncode
             tail = (p.stdout + p.stderr).decode("utf-8", "replace")
@@ -911,14 +919,14 @@ def run_phases(args, src, phases, timeout, startup=(), flags=()):
     return rc, tail
 
 
-def confirm_kill(args, src, startup, target, timeout, flags=()):
+def confirm_kill(args, src, startup, target, timeout):
     """True when `target` fails again with its cached result ignored: a
     test that failed once and passes now is flaky, not a kill."""
     try:
         p = subprocess.run(
             bazel_command(args) + list(startup) + [
                 "test", "--nocache_test_results", "--test_output=errors",
-                "--jobs=2", "--local_test_jobs=2"] + list(flags) + [target],
+                "--jobs=2", "--local_test_jobs=2", target],
             cwd=src, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return True
@@ -1047,7 +1055,9 @@ def run(args):
     startup = ["--output_base=" + os.path.join(scratch, "base")]
     started = time.time()
     clock = getattr(args, "clock", time.time)
+    free = getattr(args, "free_disk", free_disk)
     not_run_time = 0
+    not_run_disk = 0
     try:
         os.makedirs(src)
         copy_tree(workspace, src)
@@ -1072,6 +1082,12 @@ def run(args):
                 print("time budget spent: %d mutants not run" % not_run_time,
                       file=sys.stderr)
                 break
+            if free(scratch) < DISK_FLOOR_BYTES:
+                not_run_disk = len(mutants) - i + 1
+                print("less than %d GiB of disk free: %d mutants not run" % (
+                    DISK_FLOOR_BYTES // 1024**3, not_run_disk),
+                    file=sys.stderr)
+                break
             path = os.path.join(src, m["file"])
             with open(path, "rb") as f:
                 original = f.read()
@@ -1085,12 +1101,12 @@ def run(args):
             t = time.time()
             try:
                 rc, tail = run_phases(args, src, phases, args.timeout,
-                                      startup, MUTANT_FLAGS)
+                                      startup)
                 status, killer = judge_one(rc, tail, m)
                 if (status == "killed" and killer
                         and needs_confirm(lang, tail)
                         and not confirm_kill(args, src, startup, killer,
-                                             args.timeout, MUTANT_FLAGS)):
+                                             args.timeout)):
                     status = "flaky"
             finally:
                 with open(path, "wb") as f:
@@ -1123,7 +1139,7 @@ def run(args):
             json.dump(results, f, indent=1)
     summary = summarize(results, wall if mutants else None)
     table = format_summary(summary, getattr(args, "not_run", 0),
-                           not_run_time)
+                           not_run_time, not_run_disk)
     print(table, file=sys.stderr)
     lines = format_survivors(results)
     print("\n".join(lines))
@@ -1133,6 +1149,8 @@ def run(args):
     if getattr(args, "summary_out", ""):
         with open(args.summary_out, "w", encoding="utf-8") as f:
             f.write(table + "\n")
+    if not_run_disk:
+        return 2  # or the nightly would mark the range of commits as done
     return exit_code(results, args.fail_on_survivor)
 
 

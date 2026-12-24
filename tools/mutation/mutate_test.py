@@ -665,6 +665,7 @@ class RunEndToEndTest(unittest.TestCase):
             survivors_out=os.path.join(self.dir, "survivors.txt"),
             bazel=self.bazel, gate=self.gate, equivalent=self.equivalent,
             baseline=True, baseline_timeout=60,
+            free_disk=lambda path: mutate.DISK_FLOOR_BYTES,
             summary_out=os.path.join(self.dir, "summary.md"))
 
     def test_a_survivor_is_a_finding_on_the_schedule_a_failure_per_push(self):
@@ -687,21 +688,20 @@ class RunEndToEndTest(unittest.TestCase):
         # baseline, the mutants and the expunge of the scratch tree.
         self.assertEqual(read_lines(self.gate_log), ran)
 
-    def test_mutants_do_not_write_the_disk_cache_but_the_baseline_may(self):
-        # Run 41298435225 died with ENOSPC (F389). Suspected cause, not
-        # measured: each mutant's compiles and test images are one-off
-        # entries in the disk cache, whose size limit Bazel enforces only
-        # while its server idles, which back-to-back mutants never let it
-        # do. Only the baseline (it warms the scratch tree from the restored
-        # cache) uses the disk cache.
+    def test_the_baseline_and_every_mutant_run_with_the_same_disk_cache(
+            self):
+        # Bazel runs every action again when --disk_cache changes between
+        # builds (measured in a two-genrule workspace), so the baseline's
+        # warm results served no mutant: the first mutant of a shard took
+        # 1,069 to 1,800 s (run 51371972206). No call names a disk cache of
+        # its own: all use the one `.bazelrc` sets.
         self.write_mutants(["KILL", "ok", "FLAKY"])
         self.run_tool()
         tests = [line for line in read_lines(self.log)
                  if " test " in " " + line + " "]
-        self.assertGreater(len(tests), 3)
-        self.assertNotIn("--disk_cache=", tests[0])  # the baseline
-        for line in tests[1:]:  # every mutant run, reruns included
-            self.assertIn("--disk_cache= ", line + " ")
+        self.assertGreater(len(tests), 3)  # the baseline, mutants, reruns
+        for line in read_lines(self.log):
+            self.assertNotIn("disk_cache", line)
 
     def test_no_survivor_passes_per_push(self):
         self.write_mutants(["KILL", "KILL"])
@@ -744,6 +744,21 @@ class RunEndToEndTest(unittest.TestCase):
         results = read_json(os.path.join(self.dir, "res.json"))
         self.assertEqual(len(results), 3)  # looks at 0, 10, 20; 30 > 25
         self.assertIn("1 not run (time budget)", err.getvalue())
+
+    def test_a_disk_below_the_floor_ends_the_run_as_a_tooling_error(self):
+        # A test that meets a full disk fails, and fails again when it is
+        # confirmed: a false kill. So no mutant starts below the floor, and
+        # the run is an error, or the nightly would mark its range as done.
+        self.write_mutants(["KILL", "KILL", "KILL"])
+        free = iter([mutate.DISK_FLOOR_BYTES, mutate.DISK_FLOOR_BYTES - 1])
+        args = self.args()
+        args.free_disk = lambda path: next(free)
+        with redirect_stdout(io.StringIO()), redirect_stderr(
+                io.StringIO()) as err:
+            code = mutate.run(args)
+        self.assertEqual(code, 2)
+        self.assertEqual(self.statuses(), ["killed"])
+        self.assertIn("2 not run (disk nearly full)", err.getvalue())
 
     def statuses(self):
         results = read_json(os.path.join(self.dir, "res.json"))

@@ -487,8 +487,9 @@ EXEMPT = {
     # `python3 tools/mutation/mutate.py` runs `bazel test` of the small
     # //dcfs tests, which boot the UML kernel, in a scratch copy of the tree
     # with an output base of its own and the job's disk cache: a kernel
-    # build step of the job reaches neither. Open: merge the kernel cache
-    # into ~/.cache/bazel-disk-cache before it runs.
+    # build step of the job reaches neither. So its cpp shards restore the
+    # kernel cache and hard-link it into ~/.cache/bazel-disk-cache before
+    # mutate.py runs, and build nothing.
     "mutation-nightly": "its mutate.py tests in a scratch output base",
     "mutation-nightly-report": "it only merges results (mutate.py report)",
     # The analyzer's test is a host binary that boots no guest: it needs no
@@ -1270,6 +1271,20 @@ def job_block(text, job):
 
 def nightly_problems(text):
     out = []
+    shards = re.search(r"^        shard: \[([\d, ]+)\]",
+                       job_block(text, "presubmit") or "", re.M)
+    nightly = job_block(text, "mutation-nightly") or ""
+    if not shards:
+        out.append("presubmit's matrix has no `shard: [...]` line to hold "
+                   "mutation-nightly's restores against")
+    if "build --experimental_disk_cache_gc_max_size=0" not in nightly:
+        out.append("mutation-nightly's idle servers trim the disk cache the "
+                   "mutants use")
+    for shard in (shards.group(1).replace(" ", "").split(",")
+                  if shards else []):
+        if f"bazel-disk-v2-presubmit-{shard}-" not in nightly:
+            out.append(f"mutation-nightly does not restore the disk cache "
+                       f"of presubmit shard {shard}")
     if "  mutation-changed:" in text:
         out.append("the per-push mutation-changed job is still there")
     crons = re.findall(r'^    - cron: "([^"]+)"', text, re.M)
@@ -1370,6 +1385,27 @@ class NightlyMutationTest(unittest.TestCase):
 
     def test_the_workflow_has_the_nightly_and_no_per_push_job(self):
         self.assertEqual(nightly_problems(read(WORKFLOWS[0])), [])
+
+    def test_a_presubmit_shard_the_nightly_does_not_restore_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace(
+            "shard: [0, 1, 2]", "shard: [0, 1, 2, 3]", 1)
+        self.assertEqual(nightly_problems(text), [
+            "mutation-nightly does not restore the disk cache of presubmit "
+            "shard 3"])
+
+    def test_a_presubmit_matrix_that_cannot_be_read_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace(
+            "shard: [0, 1, 2]", "shard: ${{ fromJSON('[0, 1, 2]') }}", 1)
+        self.assertEqual(nightly_problems(text), [
+            "presubmit's matrix has no `shard: [...]` line to hold "
+            "mutation-nightly's restores against"])
+
+    def test_a_nightly_whose_servers_trim_the_cache_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace(
+            "build --experimental_disk_cache_gc_max_size=0", "", 1)
+        self.assertEqual(nightly_problems(text), [
+            "mutation-nightly's idle servers trim the disk cache the "
+            "mutants use"])
 
     def test_the_old_per_push_job_is_rejected(self):
         text = read(WORKFLOWS[0]).replace(
