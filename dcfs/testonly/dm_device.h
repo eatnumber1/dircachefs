@@ -83,8 +83,19 @@ class DmDevice {
     RETURN_IF_ERROR(
         Call<DM_DEV_SUSPEND>(DM_SUSPEND_FLAG | DM_SKIP_LOCKFS_FLAG).status());
     absl::Status loaded = Call<DM_TABLE_LOAD>(0, type, params).status();
-    RETURN_IF_ERROR(Call<DM_DEV_SUSPEND>(DM_SKIP_LOCKFS_FLAG).status());
-    return loaded;
+    absl::Status resumed = Call<DM_DEV_SUSPEND>(DM_SKIP_LOCKFS_FLAG).status();
+    return resumed.ok() ? std::move(loaded) : std::move(resumed);
+  }
+
+  // Holds the device: I/O issued from now on waits for Resume, and I/O in
+  // flight completes first (as Switch's suspend; no filesystem freeze).
+  absl::Status Suspend() {
+    return Call<DM_DEV_SUSPEND>(DM_SUSPEND_FLAG | DM_SKIP_LOCKFS_FLAG).status();
+  }
+
+  // Lets the held I/O through.
+  absl::Status Resume() {
+    return Call<DM_DEV_SUSPEND>(DM_SKIP_LOCKFS_FLAG).status();
   }
 
   // Removes the device; nothing may have it open.

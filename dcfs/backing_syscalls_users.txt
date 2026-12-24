@@ -101,6 +101,7 @@
 //test/qemu:spinup_ratchet_xfs_noatime_test_bin
 //test/qemu:spinup_ratchet_xfs_relatime_test_bin
 //test/qemu:host_mounts_kept_test_bin
+//test/qemu:kernel_facts_blocked_disk_test_bin
 //test/qemu:kernel_facts_btrfs_commit_lib
 //test/qemu:kernel_facts_btrfs_dio_lib
 //test/qemu:kernel_facts_btrfs_subvol_lib

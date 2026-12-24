@@ -424,6 +424,9 @@
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_bug_ext4_casefold_tune_test | unicode | the reproducer turns the casefold feature on and lists a +F directory (guest/kernel_bug_repro.sh ext4_casefold_tune)
+//test/qemu:kernel_facts_blocked_disk_test | virtio_disk_names | guest/kernel_facts_blocked_disk_test.cc reads the size of disk vdc by its kernel name (DiskSectors)
+//test/qemu:kernel_facts_blocked_disk_test_6_12 | virtio_disk_names | guest/kernel_facts_blocked_disk_test.cc reads the size of disk vdc by its kernel name (DiskSectors)
+//test/qemu:kernel_facts_blocked_disk_test_latest | virtio_disk_names | guest/kernel_facts_blocked_disk_test.cc reads the size of disk vdc by its kernel name (DiskSectors)
 //test/qemu:kernel_facts_btrfs_commit_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_commit_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_commit_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
