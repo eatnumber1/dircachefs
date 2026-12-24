@@ -1772,6 +1772,7 @@ SPINUP = SPINUP_MODULES + ["spinup.tla"]
         "dir",  # DirSpinOnce: one spin-up per directory under noatime
         "recovery",  # RecoverySpinBound: the reads after a power loss
         "shutdown",  # NoBarrierSpinup: the stop flushes nothing
+        "clean_start",  # CleanStartReadsNothing: nor does the start after it
     ]
 ]
 
@@ -1845,6 +1846,7 @@ SPINUP_LIMITATIONS = {
     "spinup_relatime_writeback": "Invariant NoWritebackSpinup is violated",
     "spinup_noatime_open_sync": "Invariant NoBarrierSpinup is violated",
     "spinup_dir_relatime": "Invariant DirSpinOnce is violated",
+    "spinup_closed_after_the_question": "Action property CleanStartAlwaysReadsNothing is violated",
 }
 
 [
@@ -1867,6 +1869,8 @@ SPINUP_KNOWN_BUGS = {
     "spinup_sync_without_due": "Invariant NoSpinup is violated",
     "spinup_readdir_repopulates": "Invariant DirSpinOnce is violated",
     "spinup_recover_forgets_clean": "Invariant RecoverySpinBound is violated",
+    # The stop leaves a file no program has open to the next start.
+    "stop_keeps_closed_open": "Action property CleanStartReadsNothing is violated",
 }
 
 [

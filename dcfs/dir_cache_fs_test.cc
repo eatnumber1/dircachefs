@@ -26631,11 +26631,102 @@ TEST_F(StopEndsHoldsTest, AFileAProgramCanStillStoreToStaysHeld) {
   ASSERT_NO_FATAL_FAILURE(ExpectKnown(g_, "g"));
 }
 
-// A written file still open here, a writer's and a reader's, is held for
-// its open, and never asked about: its RELEASE has not come, so a program
-// may have it open on the dead mount (without passthrough a mapping keeps
-// it so: kernel_facts_lease_test), or the abort dropped it. The writer's
+// Files dcfs still counts as open, whose programs have closed them: a stop
+// by a signal leaves a RELEASE queued and unread. The stop lets go of its own
+// descriptors of each and of the kernel's registration of it, asks, and ends
+// the open as its RELEASE would have, a reader's with the access time its
+// reads left (formal/dcfs_steps.tla, StopEndsHold). The stop is clean, though
+// one was a writer's, and the next start reads nothing
+// (known_bugs/stop_keeps_closed_open).
+TEST_F(StopEndsHoldsTest, AnOpenNoProgramHasEndsAtTheStop) {
+  Passthrough().enabled = true;
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Open(g_, O_RDWR).first.error, 0);
+  ReadBacking(Path("f"));
+  StoreUnseen("g");
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  EXPECT_THAT(Passthrough().closed, SizeIs(2));
+  EXPECT_THAT(HeldRow(f_), IsOkAndHolds(testing::Eq(std::nullopt)));
+  EXPECT_THAT(HeldRow(g_), IsOkAndHolds(testing::Eq(std::nullopt)));
+  EXPECT_EQ(CachedAtime(f_), BackingAtime(Path("f")));
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+
+  StartUntilRecovered start;
+  observers_->Add(&start);
+  ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
+  observers_->Remove(&start);
+  EXPECT_EQ(start.backing_calls, 0);
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(f_, "f"));
+  ASSERT_NO_FATAL_FAILURE(ExpectKnown(g_, "g"));
+}
+
+// One whose descriptor cannot be made an O_PATH one (EMFILE) is not asked
+// about and stays held, the reader beside it none the worse.
+TEST_F(StopEndsHoldsTest, AnOpenWithNoRoomToAskStaysHeld) {
+  Passthrough().enabled = true;
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
+  PathReopenFailure() = EMFILE;  // The first reopen's; the stop goes by id.
+  auto [not_asked, asked] = std::minmax(f_, g_);
+  BackingCalls stop;
+  observers_->Add(&stop);
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  observers_->Remove(&stop);
+  EXPECT_THAT(stop.calls,
+              ElementsAre("ReopenFd", "ReopenFd", "NoOpenFileLeft", "statx"));
+  EXPECT_THAT(HeldRow(not_asked), IsHeldRow(true));
+  EXPECT_THAT(HeldRow(asked), IsOkAndHolds(testing::Eq(std::nullopt)));
+  EXPECT_THAT(FinishRun(ctx_), IsOk());
+}
+
+// One that no program has but whose record cannot commit (its hold's delete
+// is refused) stays held, for the next start's late close.
+TEST_F(StopEndsHoldsTest, AnOpenNoProgramHasWhoseRecordFailsStaysHeld) {
+  Passthrough().enabled = true;
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
+  EXPECT_THAT(HeldRow(f_), IsHeldRow(true));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f_));
+  EXPECT_FALSE(attr.valid);
+  EXPECT_THAT(FinishRun(ctx_), IsOk());
+}
+
+// One a program does have open, through the kernel's own open of the backing
+// file (passthrough's), stays held, unread, whatever its kind; a writer's
 // keeps the stop from being clean.
+TEST_F(StopEndsHoldsTest, AnOpenAProgramHasStaysHeld) {
+  Passthrough().enabled = true;
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Open(g_, O_RDWR).first.error, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       BackingOpenat(DirFd::Cwd(), Path("g"), O_WRONLY));
+  BackingCalls stop;
+  observers_->Add(&stop);
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  observers_->Remove(&stop);
+  EXPECT_THAT(stop.calls, ElementsAre("ReopenFd", "NoOpenFileLeft", "ReopenFd",
+                                      "NoOpenFileLeft"));
+  EXPECT_THAT(HeldRow(f_), IsHeldRow(true));
+  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(false)));
+  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+}
+
+// A written file still open here, a writer's and a reader's, without
+// passthrough is held for its open, and never asked about: its RELEASE has
+// not come, so a program may have it open on the dead mount, whose open the
+// backing file does not count (a mapping keeps the FUSE file:
+// kernel_facts_lease_test). The writer's keeps the stop from being clean.
 TEST_F(StopEndsHoldsTest, AWrittenFileStillOpenIsNotAskedAbout) {
   ASSERT_NO_FATAL_FAILURE(StartRunning());
   ASSERT_EQ(Open(f_, O_RDWR).first.error, 0);
@@ -26767,6 +26858,39 @@ TEST_F(StopEndsHoldsTest, ACleanStopOfAGoneMountForgetsItsConnection) {
   EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(IsEmpty()));
 }
 
+// On a filesystem whose answers may wait for a server (NFS, or any that dcfs
+// does not know) the stop asks nothing and reads nothing, of a file written
+// and closed and of one still counted as open, the mount gone or not: each
+// stays held for the next start.
+class StopOverAServerTest : public StopEndsHoldsTest {
+ protected:
+  void ExpectNothingIsAsked(bool mount_gone);
+};
+void StopOverAServerTest::ExpectNothingIsAsked(bool mount_gone) {
+  Passthrough().enabled = true;
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ctx_.filesystem = BackingFilesystemFor(NFS_SUPER_MAGIC, "");
+  OpenAndRelease(f_, O_RDWR);
+  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
+  BackingCalls stop;
+  observers_->Add(&stop);
+  if (mount_gone) fs_->NoteMountGone();
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  observers_->Remove(&stop);
+  EXPECT_THAT(stop.calls, IsEmpty());
+  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
+  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(false)));
+  EXPECT_THAT(FinishRun(ctx_), IsOk());
+}
+
+TEST_F(StopOverAServerTest, NothingIsAskedOrRead) {
+  ExpectNothingIsAsked(/*mount_gone=*/false);
+}
+
+TEST_F(StopOverAServerTest, NothingIsReadOnceTheMountIsGone) {
+  ExpectNothingIsAsked(/*mount_gone=*/true);
+}
+
 // The lease says nothing of a file on a stacking filesystem: overlayfs's
 // mmap puts its own lower or upper file in the mapping, so the file dcfs has
 // is not open while the mapping lives (kernel_facts_lease_test). So over one,
@@ -26776,14 +26900,17 @@ class StopOverLayersTest : public StopEndsHoldsTest {
  protected:
   void ExpectNothingIsAsked(StackDepth depth) {
     options_.backing_stack_depth = depth;
+    Passthrough().enabled = true;
     ASSERT_NO_FATAL_FAILURE(StartRunning());
     OpenAndRelease(f_, O_RDWR);
+    ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
     BackingCalls stop;
     observers_->Add(&stop);
     ASSERT_NO_FATAL_FAILURE(Destroy());
     observers_->Remove(&stop);
     EXPECT_THAT(stop.calls, IsEmpty());
     EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
+    EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(false)));
   }
 };
 

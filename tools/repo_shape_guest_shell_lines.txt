@@ -37,7 +37,7 @@ test/qemu/guest/fault_ace.sh 475
 test/qemu/guest/fault_backing.sh 113
 test/qemu/guest/fault_cache.sh 159
 test/qemu/guest/fault_dcfs_lib.sh 132
-test/qemu/guest/fault_freeze.sh 334
+test/qemu/guest/fault_freeze.sh 333
 test/qemu/guest/fault_lib.sh 132
 test/qemu/guest/fault_power.sh 559
 test/qemu/guest/fault_recover.sh 472

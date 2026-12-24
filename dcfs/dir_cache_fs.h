@@ -139,8 +139,19 @@ class DirCacheFS : private Bookkeeping {
   void NoteOwnConnection(uint32_t number) { own_connection_ = number; }
   // Before Destroy, once this mount's superblock is proven gone
   // (dcfs/superblock_probe.h): no file is open and nothing is mapped through
-  // it, whatever RELEASE never came (EndOpensOfAGoneMount).
+  // it, whatever RELEASE never came (EndOpensNoProgramHas).
   void NoteMountGone() { mount_gone_ = true; }
+  // Once the session loop serves no more, before the connection ends (after
+  // it the device can no longer be asked), and Destroy's: ends the kernel's
+  // passthrough registration of every file still counted open. The
+  // registration has the file open itself, so while it stands no question
+  // whether a program has (NoProgramHasOpen) can be answered; the programs'
+  // opens go on without it (fs/fuse/passthrough.c:fuse_passthrough_open gave
+  // each a backing file of its own). An OPEN dcfs has answered and the kernel
+  // not yet finished either has the registered file by now, and counts as an
+  // open one from then on, or finds no registration and fails (the program's
+  // open(2) with EIO): so a later no stays one.
+  void EndPassthrough();
   // Readable when an entry of the fusectl mount went (IN_DELETE, which
   // Linux sends from 6.17 on and 6.12 does not: kernel_facts_fusectl_test):
   // SessionLoop polls it beside /dev/fuse and calls OnDeadConnectionEvents;
@@ -778,13 +789,15 @@ class DirCacheFS : private Bookkeeping {
   // WriterLeavesMarkCode). A failure is logged; the attributes stay
   // unknown either way.
   void KeepHolds();
-  // DESTROY's, once the mount is gone (NoteMountGone): every open dcfs still
-  // counts has ended, its RELEASE dropped with the connection
-  // (fs/fuse/inode.c:fuse_conn_destroy). Ends each as its last RELEASE
-  // would have (EndLastOpen, HoldUntilForget; formal/dcfs_steps.tla,
-  // GoneRow), but reads no xattr, which may need the disk. A file kept for
-  // an earlier run's dead connection stays that one's.
-  void EndOpensOfAGoneMount();
+  // DESTROY's: ends each open dcfs still counts that no program has any more,
+  // as its last RELEASE would have (EndLastOpen, HoldUntilForget), but reads
+  // no xattr, which may need the disk. The RELEASE never came: dropped with
+  // the connection once the mount is gone (NoteMountGone: then every open;
+  // fs/fuse/inode.c:fuse_conn_destroy; formal/dcfs_steps.tla, GoneRow), or
+  // queued and unread when a signal or an abort stopped the daemon
+  // (NoProgramHasOpen; StopEndsHold). A file kept for an earlier run's dead
+  // connection stays that one's.
+  void EndOpensNoProgramHas();
   // DESTROY's, after any stop (row F3038; formal/dcfs_steps.tla,
   // StopEndsHold): ends the written hold of each file that no program can
   // store to any more, as its last FORGET would, so that the next start has
@@ -1008,6 +1021,9 @@ class DirCacheFS : private Bookkeeping {
     // the data themselves, through `fd` (WriteFd() for a write) or the
     // open's own descriptor (IoFd)).
     int backing_id = 0;
+    // Whether EndPassthrough has ended the registration: the kernel opened
+    // the backing file itself for each open of this one.
+    bool passthrough_ended = false;
     // Whether `fd` was opened O_RDWR (true) or MakeBackingFile had to fall
     // back to O_RDONLY (false: an immutable/append-only file, or a
     // read-only backing filesystem -- see MakeBackingFile). A write through
@@ -1054,6 +1070,14 @@ class DirCacheFS : private Bookkeeping {
       capability_removed = false;
     }
   };
+  // Whether no program has `file`, `id`'s, open: no open file of it is left
+  // in the kernel (NoOpenFileLeft) once dcfs has let go of its own
+  // (EndPassthrough, and here the descriptors: `file.fd` is an O_PATH one
+  // from then on). The connection
+  // serves no more, so none can come and a statx after a yes is final. Waits
+  // for nothing and reads memory only: the descriptors pin the inode. false
+  // too where it cannot tell.
+  bool NoProgramHasOpen(InodeId id, BackingFile &file);
   // The undo of a failing writable open (OPEN's or CREATE's) whose
   // BackingFile `file` has no writable ref of this run left: no Release
   // will come for it, so its writes end as a last release's would, and

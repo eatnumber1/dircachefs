@@ -275,16 +275,32 @@ TEST_F(LeaseFactsTest, NothingLagsAfterAMunmapOrAnExit) {
   }
 }
 
-// A file still open when the daemon ends is refused even after its close on
-// the dead mount: the connection keeps the backing file the daemon
-// registered for it (fs/fuse/backing.c:fuse_backing_open's fb->file, which
-// only the daemon's FUSE_DEV_IOC_BACKING_CLOSE or the connection's end lets
-// go), opened for writing. So the answer errs to "held" there.
-TEST_F(LeaseFactsTest, AFileOpenAtTheDaemonsEndIsRefusedAfterItsCloseToo) {
+// A file still open when the daemon ends is refused until its close on the
+// dead mount, and then granted. The connection has a reference of its own to
+// the file the daemon registered for it (fs/fuse/backing.c:
+// fuse_backing_open's fb->file), which counts as an open one until the
+// daemon's FUSE_DEV_IOC_BACKING_CLOSE or the connection's end, so the daemon
+// ends the registration before it asks (DirCacheFS::EndPassthrough); the
+// program's open is a file of its own (fuse_passthrough_open's
+// backing_file_open), and holds fb too (the FUSE inode's), from before it
+// counts until its release.
+TEST_F(LeaseFactsTest, AFileOpenAtTheDaemonsEndIsRefusedUntilItsClose) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor kept, OpenServed(O_RDWR));
   ASSERT_THAT(StopByTerm(), IsOk());
   EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("EAGAIN"));
   // ENOTCONN is the dead mount's own answer to the flush.
+  EXPECT_THAT(kept.Close(), Not(IsOk()));
+  EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("granted"));
+  ASSERT_THAT(BackingUmount2(mnt_, MNT_DETACH), IsOk());
+}
+
+// A daemon that was killed ended no registration, and the lease is refused
+// after the file's close too, though no program has it open: what
+// EndPassthrough is for.
+TEST_F(LeaseFactsTest, ARegistrationLeftBehindIsRefusedAfterTheCloseToo) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor kept, OpenServed(O_RDONLY));
+  ASSERT_THAT(daemon_->Kill(), IsOk());
+  ASSERT_THAT(daemon_->Reap(), IsOk());
   EXPECT_THAT(kept.Close(), Not(IsOk()));
   EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("EAGAIN"));
   ASSERT_THAT(BackingUmount2(mnt_, MNT_DETACH), IsOk());

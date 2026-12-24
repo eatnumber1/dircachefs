@@ -394,14 +394,20 @@ served_equals_backing term-frozen-served
 
 # With a mutation held: SIGTERM waits behind it (the daemon is inside the
 # syscall), and after the thaw the mutation completes and the daemon exits,
-# having recorded what the backing filesystem holds. The signal is read at
-# the loop's next poll, after the CREATE's reply, and the loop then reads no
-# request (docs/design.md, "Shutdown"): the file's RELEASE is never served,
-# so DESTROY always finds the CREATE's open, a writer left.
+# having recorded what the backing filesystem holds. The mutation is the
+# rename to d2/held of a file that `testutil writehold` has open for writing,
+# from before the freeze until the daemon has ended: a writer the stop cannot
+# end (docs/design.md, "The stop's proof"). (Not a descriptor of this script:
+# its children would inherit it, and close it with a FLUSH that waits behind
+# the held rename.)
 quiet
+"$TESTUTIL" writehold "$MNT/d2/to-be-held" create 0 >/tmp/hold.out 2>&1 &
+HOLD_PID=$!
+"$TESTUTIL" waitline /tmp/hold.out READY "$HOLD_PID" ||
+	fail term-held-writer "$(cat /tmp/hold.out)"
 fd_freeze back || fail term-held-freeze "FIFREEZE failed"
 PROBE_WAIT=10
-probe term-held-create touch "$MNT/d2/held"
+probe term-held-rename mv "$MNT/d2/to-be-held" "$MNT/d2/held"
 kill -TERM "$DAEMON_PID"
 sleep 2
 if kill -0 "$DAEMON_PID" 2>/dev/null; then
@@ -409,35 +415,30 @@ if kill -0 "$DAEMON_PID" 2>/dev/null; then
 else
 	fail term-waits-behind-the-held-mutation "the daemon exited with a mutation held in its syscall"
 fi
-thaw_and_wait term-held-create "$PROBE_PID"
-if wait_exit "$DAEMON_PID"; then
-	pass term-held-exits-after-thaw
-else
-	fail term-held-exits-after-thaw \
-		"daemon $DAEMON_PID did not exit after thaw"
-fi
+thaw_and_wait term-held-rename "$PROBE_PID"
+wait_exit "$DAEMON_PID"
+verdict $? term-held-exits-after-thaw "daemon $DAEMON_PID did not exit"
 wait "$DAEMON_PID" 2>/dev/null
+kill -KILL "$HOLD_PID"
+wait "$HOLD_PID" 2>/dev/null
 DAEMON_PID=""
 # dcfs never unmounts itself: its mount, dead, is unmounted here.
 umount "$MNT" 2>/dev/null || true
 MOUNTED=0
-if [ -e "$SRC/d2/held" ]; then
-	pass term-held-mutation-reached-backing
-else
-	fail term-held-mutation-reached-backing "d2/held is not on the backing filesystem"
-fi
+[ -e "$SRC/d2/held" ]
+verdict $? term-held-mutation-reached-backing "d2/held is not on the backing"
 if start; then pass term-held-restart; else
 	fail term-held-restart "daemon did not mount within 10s"
 	exit "$FAILED"
 fi
-# The created file is a writer left at DESTROY: the stop keeps its
+# The open file is a writer left at DESTROY: the stop keeps its
 # mutation's row beside its held_inodes row (formal/dcfs_steps.tla,
 # StopKeepsF; known_bugs/stop_clears_writer_row), so the shutdown is not
 # clean, and the next start recovers the two rows that run touched: d2 and
-# held, from the held create. (t1's row, from the touch before the frozen
-# SIGTERM, is dirty too, as no stop syncs (russ, 2026-12-22), but the run
-# only carried it.) Its stop is the only one of the test's runs not recorded
-# clean, and the line names the open file.
+# held, from its create and the held rename. (t1's row, from the touch before
+# the frozen SIGTERM, is dirty too, as no stop syncs (russ, 2026-12-22), but
+# the run only carried it.) Its stop is the only one of the test's runs not
+# recorded clean, and the line names the open file.
 if [ "$(cat $LOGS | grep -c 'clean shutdown incomplete')" = 1 ] &&
 	grep -q -F 'A file is still open for writing through the mount;' $LOGS &&
 	grep -q 'did not shut down cleanly.*recovered 2 dirty cache' "$LOG"; then
@@ -448,7 +449,7 @@ fi
 if [ -e "$MNT/d2/held" ]; then
 	pass term-held-name-served
 else
-	fail term-held-name-served "d2/held was created on the backing filesystem but is not served"
+	fail term-held-name-served "d2/held was renamed on the backing filesystem but is not served"
 fi
 served_equals_backing term-held-served
 

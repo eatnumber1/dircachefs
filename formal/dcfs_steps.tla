@@ -652,7 +652,8 @@ ProbesDoneClearing ==
 \* open of F left is the dead mount's from then on (`dlive`, `dw`), which
 \* the next start sees as a dead connection. With F open only for reading,
 \* DirCacheFS::Destroy records nothing: F's attributes stay unknown and
-\* its held_inodes row stays (see BeginShutdown). F1555: with writable
+\* its held_inodes row stays (see BeginShutdown), unless no
+\* program has F open any more (StopEndsHold). F1555: with writable
 \* opens left (none of them released), Destroy ends their writes
 \* (EndWriting, a guard event) and writes F's held_inodes row, keeping its
 \* mutation's row (F's attributes are unknown already:
@@ -840,13 +841,29 @@ DeadGone ==
 \* What tells the daemon is a write lease (dcfs/backing.cc NoOpenFileLeft;
 \* kernel_facts_lease_test). known_bugs/stop_ends_live_holds ends the hold
 \* without asking.
+\* An open's hold too: one the daemon still counts (`opens`) and no program
+\* has, its RELEASE queued and never read, as a stop by a signal leaves it.
+\* It ends as its last release would have ended it (CloseRow, CloseClean), so
+\* the next start has no late close to make, whose statx by handle may read
+\* the disk (spinup.tla, CleanStartReadsNothing). known_bugs/
+\* stop_keeps_closed_open leaves it to that start.
 \* Models: dcfs/dir_cache_fs.cc DirCacheFS::EndHoldsNothingCanStoreTo
 NoOpenFileLeftCode == fm.dlive = 0 /\ ~fm.dmap
 NoOpenFileLeft == NoOpenFileLeftCode
-StopEndsHold ==
+\* (Not one whose writer a dead mount may have let remove a capability F's
+\* row holds present: the code never records one present of a file written in
+\* the run (CapFillable's `kh`), but a model without "fmap" has no `kh`.)
+\* Models: dcfs/dir_cache_fs.cc DirCacheFS::NoProgramHasOpen
+StopEndsCode(d) == Mapping \/ d.fDirty # "mut" \/ d.fCap # "present"
+StopEnds(d) == StopEndsCode(d)
+StopCanEndHold ==
     /\ mode = "stop_ckpt" /\ NoOpenFileLeft
-    /\ dbCur.fRow /\ dbCur.fHeldMark /\ dbCur.fWHold /\ bCur.fn
-    /\ Commit(FilledAtForget(ForgetStoreMark(dbCur)), FALSE)
+    /\ dbCur.fRow /\ dbCur.fHeldMark /\ bCur.fn /\ StopEnds(dbCur)
+StopEndsHold ==
+    /\ StopCanEndHold
+    /\ Commit(IF dbCur.fWHold THEN FilledAtForget(ForgetStoreMark(dbCur))
+              ELSE CloseRow(dbCur, bCur.f, TRUE, CloseClean(dbCur, bCur.f)),
+              FALSE)
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge, fm,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 

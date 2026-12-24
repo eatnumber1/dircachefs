@@ -49,11 +49,13 @@ VARIABLES
                 \* unknown or dirty
     postReads,  \* ghost: read spin-ups by recovery and by read requests
                 \* since the last power loss (at most SatMax)
-    lossSeen    \* a power loss has happened
+    lossSeen,   \* a power loss has happened
+    closedLate  \* ghost: a program closed F through a dead mount after the
+                \* stop had asked whether one has it open (LateCloses)
 
 devVars == <<dev, spinups, causes, kc, kdirty, fresh, owed, postReads,
              lossSeen>>
-varsS == <<vars, devVars>>
+varsS == <<vars, devVars, closedLate>>
 
 \* To turn a step or a rule off or on from a configuration (FRead <- Off,
 \* ...; MC.tla has On).
@@ -96,7 +98,7 @@ InitS ==
     /\ InitWith(WarmDB)
     /\ dev \in DevStart /\ spinups = 0 /\ causes = {} /\ kc \in KernelStart
     /\ kdirty = FALSE /\ fresh = {} /\ owed = {} /\ postReads = 0
-    /\ lossSeen = FALSE
+    /\ lossSeen = FALSE /\ closedLate = FALSE
 
 -----------------------------------------------------------------------------
 (* Which protocol steps are I/O. *)
@@ -325,7 +327,30 @@ PowerLossStep == bSeq' = <<bCur'>> /\ dbOpts' = {dbCur'}
 DaemonCrashStep ==
     /\ bCur' = bCur /\ bSeq' = bSeq /\ dbCur' = dbCur /\ dbOpts' = dbOpts
 
+\* The stop asks once of each file it holds whether a program has it open
+\* (DirCacheFS::Destroy, right before the checkpoint), at some moment of mode
+\* "stop_ckpt", and does not wait. A program's close in that mode comes
+\* before the question or after it; every later one until the next start,
+\* after it. (One waiting in close(2) for its FLUSH lets go of F only once
+\* the connection's end has woken it, so it may well be after.) Asked before
+\* any such close, the stop ends each hold it can (StopCanEndHold); asked
+\* after, it has ended none since. (The protocol model lets the stop miss a
+\* hold: a lease or a record that failed. That is not the code's cost here.)
+LateCloses ==
+    LET closes == fm'.dlive < fm.dlive IN
+    /\ closedLate' \in
+         IF IsCrash \/ (mode = "recover" /\ mode' = "start") THEN {FALSE}
+         ELSE IF closes /\ mode = "stop_ckpt" THEN {TRUE, closedLate}
+         ELSE IF closes /\ dbCur.clean /\ mode \in {"down", "recover"} THEN {TRUE}
+         ELSE IF closes /\ mode = "stop_flag" THEN {TRUE}
+         ELSE {closedLate}
+    /\ (mode = "stop_ckpt" /\ mode' = "stop_flag")
+         => (~StopCanEndHold \/ closedLate)
+    /\ (mode = "stop_ckpt" /\ mode' = mode /\ closedLate)
+         => dbCur'.fHeldMark = dbCur.fHeldMark
+
 NextS ==
+  /\
     \/ /\ Next /\ ~IsCrash
        /\ \A p \in Procs : SyncArrives(p) => SyncRuns
        /\ MutsAfterLoss \/ ~lossSeen \/ muts' = muts
@@ -336,14 +361,15 @@ NextS ==
     \/ /\ Tracking
        /\ IdleTimeout \/ Evict \/ KWriteback \/ KRead \/ RelatimeDay
     \/ \E p \in Procs : CachedServe(p)
+  /\ LateCloses
 
 SpecS == InitS /\ [][NextS]_varsS
 
-ViewS == <<View, devVars>>
+ViewS == <<View, devVars, closedLate>>
 \* MC_spinup_meta.cfg's view keeps each slot's last reply (View drops an
 \* idle slot's), so that each reply in each state of the kernel's caches
 \* and the disk is a state of its own.
-ViewReplies == <<View, devVars, [q \in Procs |-> ps[q].rep]>>
+ViewReplies == <<View, devVars, closedLate, [q \in Procs |-> ps[q].rep]>>
 
 -----------------------------------------------------------------------------
 (* Properties. *)
@@ -361,6 +387,23 @@ NoMetaSpinup == causes \subseteq {"content"}
 NothingToWriteBack == ~kdirty
 \* At most one spin-up (MC_spinup_dir.cfg: a directory's first listing).
 DirSpinOnce == spinups <= 1
+\* A start after a clean stop on the same boot and instance reads nothing of
+\* the backing: no late close is left for it to make, and it carries every
+\* dirty row, so its probe reads none (ProbeReads). But for a file that a
+\* program closed after the stop had asked (`closedLate`), whose late close
+\* is one read: CleanStartAlwaysReadsNothing, which limitations/
+\* spinup_closed_after_the_question shows not to hold.
+CleanStartAlwaysReadsNothing ==
+    [][mode = "recover" /\ mode' = "start" /\ StartTrusts
+       => ~LateCloseRuns /\ DirtyObjects(dbCur') = dbCur'.carried]_varsS
+CleanStartReadsNothing ==
+    [][mode = "recover" /\ mode' = "start" /\ StartTrusts /\ ~closedLate
+       => ~LateCloseRuns /\ DirtyObjects(dbCur') = dbCur'.carried]_varsS
+\* And a stop with no program's open left when it asked is clean, a writer's
+\* RELEASE never read or not, so that the start after it does trust.
+StopWithNoOpenIsClean ==
+    [][mode = "stop_flag" /\ mode' = "down" /\ NoOpenFileLeft /\ ~closedLate
+       => dbCur'.clean]_varsS
 \* After a power loss, the read spin-ups of the recovery's probe and of the
 \* reads that refill what it forgot: at most two for D and one for F,
 \* counting only the rows the crash left dirty or unknown (`owed`).

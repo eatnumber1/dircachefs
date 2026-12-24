@@ -1859,7 +1859,7 @@ So a program that writes, closes and is followed at once by an umount can
 leave dcfs with a file open for writing that no program has: its stop was
 not clean, and the next start read the disk. When the superblock is gone the
 stop does for such a file what the lost `RELEASE` would have
-(`EndOpensOfAGoneMount`), ends every hold, is clean, and takes its own row
+(`EndOpensNoProgramHas`), ends every hold, is clean, and takes its own row
 out of `held_mounts` in the flag's commit (row F4045: the kernel gives the
 connection's number out again). The device's `ENODEV` does not say that the
 superblock is gone: an abort through fusectl, or `umount -f` of a busy
@@ -1907,6 +1907,40 @@ start on the same boot and mount trusts the rows and reads nothing
 (`stop_proof_test`; the spin-up ratchet's `walk-after-umount-start` and
 `walk-after-same-mount-start`).
 
+- A file dcfs still counts as open is asked about too, whether it was open
+  for reading or for writing. A daemon that a signal stops reads no request
+  more, so the `RELEASE` of a program that has just ended stays queued, and
+  the hold it would have ended costs the next start a `statx` by handle,
+  which may wake the disk (`formal/spinup.tla`, `CleanStartReadsNothing`;
+  `known_bugs/stop_keeps_closed_open`). Reading the queue first would not
+  do: it has no end while programs run, and an abort has dropped what was in
+  it. dcfs's own descriptors count as open files, and so does the kernel's
+  passthrough registration, which has the file open itself. So the daemon
+  ends every registration before it ends the connection
+  (`DirCacheFS::EndPassthrough`), keeps an `O_PATH` descriptor alone, and
+  asks (`DirCacheFS::NoProgramHasOpen`). A program that does have the file
+  open has the kernel's own open of it, which the registration's end leaves
+  alone: the lease is refused, the hold stays, and its late close with it.
+  dcfs asks once and waits for nothing, so it asks as late as the stop can,
+  right before the checkpoint: a program that waits in `close(2)` for the
+  answer to its `FLUSH` lets go of the file only once the connection's end
+  has woken it. One that has not by then costs the next start the read, or,
+  a writer, leaves the stop not clean (`formal/spinup.tla`, `LateCloses`;
+  `limitations/spinup_closed_after_the_question`).
+  If none has, the open ends as its `RELEASE` would have ended it, with one
+  `statx` of an inode the descriptor keeps in memory. Without passthrough the
+  backing file does not count a program's open, so nothing is asked and the
+  hold stays.
+- Where an open, a lease or a `statx` may wait for a server, the stop makes
+  none (`BackingFilesystem::inode_answers_from_memory`: known of ext4, xfs,
+  btrfs and tmpfs, and of no other type), whether the mount is gone or not:
+  every file stays held, and the next start reads it. An NFS client grants a
+  write lease only under a write delegation
+  (`fs/nfs/nfs4proc.c:nfs4_add_lease`; NFSv3 none at all), and the open
+  before it, the `statx`
+  and the close of the last descriptor each wait for the server as long as
+  it is away. So a stop there still ends only when the process's own closes
+  do, which come after the clean flag is written.
 - Over a stacking filesystem neither answer ends a written hold, and every
   written file stays held (`DirCacheFS::Options::backing_stack_depth`,
   unless it is known to be 0). overlayfs's own `mmap` puts the file below
@@ -1926,8 +1960,8 @@ start on the same boot and mount trusts the rows and reads nothing
   filesystem without leases, `fs.leases-enable` 0, a program that has just
   ended with the file mapped while another reads its `/proc/PID/status`
   (`fs/proc/array.c:proc_pid_status`). Such a file stays held, as
-  does one with no descriptor (past the cap) or, while the superblock lives,
-  with an open dcfs still counts, and the next start distrusts it.
+  does one with no descriptor (past the cap), and the next start distrusts
+  it.
 - The answer rests on the inode's two counts of open files, for writing
   (`i_writecount`) and for reading alone (`i_readcount`). The kernel keeps
   the second whenever it has file locking (`CONFIG_FILE_LOCKING`) since Linux
@@ -3676,17 +3710,18 @@ fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
 1. end the FUSE connection, so that no request can come any more (a
    caller of the mount that needs the daemon gets `ENOTCONN`; what the
    kernel cached still answers, below); if the device said `ENODEV`, ask
-   whether the mount's superblock is gone (`SuperblockProbe::Gone`); run
-   `DirCacheFS::Destroy` unless a `DESTROY` already did
-   (`SessionLoop::Finish`; it keeps the holds of the files still open, or,
-   the superblock gone, ends every open: `EndOpensOfAGoneMount`; then it
-   ends the holds of the files nothing can store to: *The stop's proof*);
+   whether the mount's superblock is gone (`SuperblockProbe::Gone`);
    remove the signal handlers and close the
    device's descriptor (by then a `/dev/null`, which took its number so
    that no file opened meanwhile could).
    dcfs does not unmount (below): the mount stays, dead, until the
    administrator's `umount`, said at INFO, or at ERROR if dcfs never
-   served it;
+   served it. Then, as late as it can, run
+   `DirCacheFS::Destroy` unless a `DESTROY` already did
+   (`SessionLoop::Finish`; it ends the opens that no program has any more,
+   all of them if the superblock is gone (`EndOpensNoProgramHas`), and the
+   holds of the files nothing can store to (*The stop's proof*), and keeps
+   the holds of the others);
 2. `FinishRun`, unless the cache's storage failed: no request to the
    backing device (the dirty set stays), a `TRUNCATE` WAL checkpoint, and,
    unless a file is still open with a mutation's mark (a writer left: such

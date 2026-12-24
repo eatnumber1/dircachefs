@@ -104,6 +104,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_release_records_present_cap_test": "small",  # not yet measured
     "known_bug_dead_open_keeps_written_kind_test": "small",  # not yet measured
     "known_bug_stop_ends_live_holds_test": "small",  # not yet measured
+    "known_bug_stop_keeps_closed_open_test": "small",  # 792
     "known_bug_stop_trusts_abort_test": "small",  # not yet measured
     "known_bug_relink_held_unmarked_test": "small",  # not yet measured
     "known_bug_relink_held_mark_unheld_test": "small",  # not yet measured
@@ -300,6 +301,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_out_of_band_casefold_test": "small",  # 3,635
     "limitation_out_of_band_mode_test": "small",  # 7,373
     "limitation_out_of_band_stale_test": "small",  # 22,303
+    "limitation_spinup_closed_after_the_question_test": "small",
     "limitation_spinup_dir_relatime_test": "small",  # 19
     "limitation_spinup_noatime_open_sync_test": "small",  # 14
     "limitation_spinup_relatime_writeback_test": "small",  # 20
@@ -358,6 +360,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "spinup_choice_unknown_forget_test": "small",  # 6,097
     "spinup_choice_unknown_meta_test": "small",  # 468
     "spinup_choice_unknown_stale_test": "small",  # 307
+    "spinup_clean_start_test": "small",  # 35,406
     "spinup_dir_test": "small",  # 70
     "spinup_meta_test": "small",  # 12,800
     "spinup_recovery_test": "small",  # 24,855
@@ -425,15 +428,15 @@ def tlc_class(name):
 # (SlotsView, in formal/BUILD.bazel) and are not listed.
 TLC_PINNED_DISTINCT_STATES = {
     "atime_concurrent_test": 2769508,
-    "atime_mapping_cap_reader_test": 607330,
-    "atime_mapping_cap_sync_test": 96779,
+    "atime_mapping_cap_reader_test": 607368,
+    "atime_mapping_cap_sync_test": 96857,
     "atime_mapping_cap_sync_two_opens_test": 8019775,
-    "atime_mapping_cap_test": 814540,
-    "atime_mapping_cap_two_opens_test": 96992,
-    "atime_mapping_crashes2_test": 1499340,
-    "atime_mapping_test": 864884,
-    "atime_relink_crash_test": 7136464,
-    "atime_relink_test": 1549176,
+    "atime_mapping_cap_test": 816076,
+    "atime_mapping_cap_two_opens_test": 96995,
+    "atime_mapping_crashes2_test": 1499442,
+    "atime_mapping_test": 864944,
+    "atime_relink_crash_test": 7148272,
+    "atime_relink_test": 1549658,
     "atime_test": 2784850,
     "atime_writable_none_test": 4695167,
     "atime_writable_some_test": 4695167,
@@ -441,8 +444,8 @@ TLC_PINNED_DISTINCT_STATES = {
     "borndirty_nolock_ext4_test": 170708,
     "borndirty_nolock_test": 144336,
     "borndirty_seq_test": 3777954,
-    "cap_dead_test": 195724,
-    "cap_test": 1409628,
+    "cap_dead_test": 196080,
+    "cap_test": 1410350,
     "crash_ext4_test": 383842,
     "crash_metaprefix_test": 343560,
     "interrupt_muts2_test": 2561780,
@@ -459,13 +462,13 @@ TLC_PINNED_DISTINCT_STATES = {
     "rename_test": 229229,
     "rename_whiteout_test": 330004,
     "stop_atime_test": 70200,
-    "sync_btrfs_c_mapping_test": 1325260,
+    "sync_btrfs_c_mapping_test": 1330578,
     "sync_ext4_a_fsync_born_test": 1773386,
     "sync_ext4_a_fsync_test": 180949,
     "sync_ext4_a_keep_test": 193655,
-    "sync_ext4_a_mapping_test": 1402568,
+    "sync_ext4_a_mapping_test": 1408888,
     "sync_xfs_a_fsync_test": 163388,
-    "sync_xfs_a_mapping_test": 1255697,
+    "sync_xfs_a_mapping_test": 1261354,
 }
 
 def tlc_pin(name):

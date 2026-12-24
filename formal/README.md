@@ -445,7 +445,10 @@ on the detail:
   row F3020; `PeriodicPointHasWork`). The stop ends the hold as that
   FORGET would if no open file and no mapping of F is left
   (`StopEndsHold`, row F3038; what the code asks for that, a write
-  lease, is a kernel fact: `kernel_facts_lease_test`), and else keeps it.
+  lease, is a kernel fact: `kernel_facts_lease_test`), and else keeps it;
+  the same goes for an open's hold, whose program has closed F and whose
+  RELEASE the daemon never read, which then ends as its last release would
+  have ended it (`known_bugs/stop_keeps_closed_open`).
   A stop that sees the mount's superblock gone (`StopSeesGone`, row
   F3038; `kernel_facts_fusectl_test`) also ends the opens it still counts,
   whose RELEASE the connection's abort dropped (`GoneRow`); it may miss
@@ -3029,6 +3032,9 @@ cache's `filemap_read`).
 | `MC_spinup_meta_reach.cfg` | `spinup_meta_reach_test` | `ColdMixUnreached` | `spinup_meta_test`'s reach witness: a protocol request's reply on one slot and a cache-only one's on the other, the disk idle and the kernel's caches empty. 2,438 distinct states |
 | `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | noatime, D's attributes only, a cold kernel that evicts, 2 slots: `DirSpinOnce`. 70 distinct states |
 | `MC_spinup_recovery.cfg` | `spinup_recovery_test` | no error | noatime, a create and opens before a power loss, reads after it: `RecoverySpinBound`. 24,855 distinct states, 27 s |
+| `MC_spinup_clean_start.cfg` | `spinup_clean_start_test` | no error | relatime, F opened for reading and writing, read, and closed at any moment, one change, no crash. The stop asks once whether a program has F open, at some moment before its checkpoint (`LateCloses`). `CleanStartReadsNothing`: a start that trusts the clean stop reads nothing, unless a program closed F after the question; `StopWithNoOpenIsClean`: with no open left at the question the stop is clean, a writer's RELEASE read or not |
+| `limitations/spinup_closed_after_the_question` | `limitation_spinup_closed_after_the_question_test` | `CleanStartAlwaysReadsNothing` | the exception: a program that closes F after the stop's one question (one in close(2) lets go only once the connection's end has woken it) leaves the start a late close, one read of F's inode; a writer's makes the stop unclean. Safe, and row F3022 |
+| `known_bugs/stop_keeps_closed_open` | `known_bug_stop_keeps_closed_open_test` | `CleanStartReadsNothing` | the stop asks only of the files written in the run (`StopEnds <- WrittenHoldsOnly`), as the code did until 2026-12-24: the start's late close reads the inode of a file that nobody had open |
 | `known_bugs/spinup_getattr_reads_backing` | `known_bug_spinup_getattr_reads_backing_test` | `NoSpinup` | a cached getattr of D calls `statx` (`GAFrom <- GAFromAlwaysStat`) |
 | `known_bugs/spinup_sync_without_due` | `known_bug_spinup_sync_without_due_test` | `NoSpinup` | a sync point runs with nothing dirty (`SyncRuns <- On`) |
 | `known_bugs/spinup_readdir_repopulates` | `known_bug_spinup_readdir_repopulates_test` | `DirSpinOnce` | every readdir populates (`RDFrom <- RDFromAlwaysPopulates`): after an idle timeout and an eviction, a second spin-up |

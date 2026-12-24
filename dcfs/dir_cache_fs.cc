@@ -418,11 +418,10 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
 }
 
 absl::Status DirCacheFS::Destroy() {
-  // Files still open (a DESTROY with opens: SIGTERM, a lazy unmount). The
-  // kernel sends no more requests, and passthrough reads and writes go on
-  // without the daemon, so their attributes stay unknown and each keeps
-  // its held_inodes row (KeepHolds), for the next start. Not once the mount
-  // is gone: then none is open (EndOpensOfAGoneMount).
+  // Files still open (SIGTERM, a lazy unmount). The kernel sends no more
+  // requests, and passthrough reads and writes go on without the daemon, so
+  // each file a program has open keeps its attributes unknown and its
+  // held_inodes row (KeepHolds), for the next start.
   // Invariant: open_files_held_ and written_ keep every hold that is not
   // ended here until KeepHolds, below, has recorded it, so that what
   // records an attribute
@@ -450,7 +449,8 @@ absl::Status DirCacheFS::Destroy() {
   // mapping changes nothing else dcfs records), and the next start decides
   // (StartRun; formal/dcfs_steps.tla, StopEndsHold, StopKeepsF; design.md,
   // "mmap after close").
-  if (mount_gone_) EndOpensOfAGoneMount();
+  EndPassthrough();
+  EndOpensNoProgramHas();
   EndHoldsNothingCanStoreTo();
   ForgetEveryRecord();
   KeepHolds();
@@ -470,10 +470,52 @@ absl::Status DirCacheFS::Destroy() {
   return absl::OkStatus();
 }
 
-void DirCacheFS::EndOpensOfAGoneMount() {
+void DirCacheFS::EndPassthrough() {
+  for (InodeId id : SortedKeys(backing_files_)) {
+    BackingFile &file = backing_files_.at(id);
+    if (file.backing_id <= 0) continue;
+    CloseBackingFileOrLog(std::exchange(file.backing_id, 0));
+    file.passthrough_ended = true;
+  }
+}
+
+bool DirCacheFS::NoProgramHasOpen(InodeId id, BackingFile &file) {
+  // The lease counts a program's open only where the kernel opened the
+  // backing file for it (passthrough), and a mapping's only with no stacking
+  // (EndHoldsNothingCanStoreTo).
+  if (!file.passthrough_ended || opts_.backing_stack_depth != StackDepth{}) {
+    return false;
+  }
+  BackingCall("ReopenFd");
+  absl::StatusOr<FileDescriptor> path_fd =
+      ReopenFd(file.fd, O_PATH | O_CLOEXEC);
+  if (!path_fd.ok()) {
+    LOG(WARNING) << "Destroy: could not reopen inode " << id
+                 << ", left held for the next start: " << path_fd.status();
+    return false;
+  }
+  // What else of dcfs's own counts as an open file of it: the shared
+  // descriptors (the registration has ended: EndPassthrough). An OpenFile's
+  // own_fd, if a declined READ made one, keeps the file held.
+  file.DropWriterState();
+  file.fd = *std::move(path_fd);
+  BackingCall("NoOpenFileLeft");
+  return NoOpenFileLeft(file.fd);
+}
+
+void DirCacheFS::EndOpensNoProgramHas() {
+  // (Where the answer may wait for a server, no close is made either: each
+  // file stays as it is, for KeepHolds.)
+  if (backing_files_.empty() || !ctx_.filesystem.inode_answers_from_memory) {
+    return;
+  }
+  size_t counted = backing_files_.size();
+  size_t unowned = 0;
   for (InodeId id : SortedKeys(backing_files_)) {
     if (ctx_.dead_held.contains(id)) continue;
-    const BackingFile &file = backing_files_.at(id);
+    BackingFile &file = backing_files_.at(id);
+    if (!mount_gone_ && !NoProgramHasOpen(id, file)) continue;
+    ++unowned;
     struct statx released{};
     EndLastOpen(id, file.fd, /*writes=*/file.writable_refs > 0,
                 /*xattrs=*/false, released);
@@ -489,6 +531,8 @@ void DirCacheFS::EndOpensOfAGoneMount() {
       open_files_.erase(handle);
     }
   }
+  LOG(INFO) << "shutdown: " << unowned << " of " << counted
+            << " files counted as open have no program that has them open";
 }
 
 void DirCacheFS::EndHoldsNothingCanStoreTo() {
@@ -497,8 +541,10 @@ void DirCacheFS::EndHoldsNothingCanStoreTo() {
   // Over a stacking filesystem a mapping has the file below open, not the one
   // asked about (fs/overlayfs/file.c:ovl_mmap; kernel_facts_lease_test,
   // OverAnOverlayfsAMappingIsNotCounted), nor, on 6.12, this mount
-  // (ovl_open_realfile's path is overlayfs's): every file stays held.
-  bool tells = opts_.backing_stack_depth == StackDepth{};
+  // (ovl_open_realfile's path is overlayfs's): every file stays held. So it
+  // does where the answers may wait for a server.
+  bool tells = opts_.backing_stack_depth == StackDepth{} &&
+               ctx_.filesystem.inode_answers_from_memory;
   written_.ForEach([&](InodeId id, bool /*holds*/) {
     if (!tells) return;
     // One still open here is held for its open (KeepHolds); one kept for a

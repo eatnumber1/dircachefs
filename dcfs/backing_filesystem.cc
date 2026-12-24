@@ -91,22 +91,26 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
     case BTRFS_SUPER_MAGIC:
       fs.trusted_names = TrustedNamesListedTo::kAnyone;
       fs.empty_subvolume_dir_ino = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
+      fs.inode_answers_from_memory = true;
       fs.has_own_choices = true;
       break;
     case EXT4_SUPER_MAGIC:
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedExt4From);
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
+      fs.inode_answers_from_memory = true;
       fs.has_own_choices = true;
       break;
     case XFS_SUPER_MAGIC:
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
+      fs.inode_answers_from_memory = true;
       fs.has_own_choices = true;
       break;
     case TMPFS_MAGIC:
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
+      fs.inode_answers_from_memory = true;
       fs.has_own_choices = true;
       break;
     default:

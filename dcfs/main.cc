@@ -884,6 +884,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // The mount stays, dead, until umount: said at INFO after a signal, and at
   // ERROR if dcfs never served it (its INIT unanswered). A poisoned cache
   // gets no clean shutdown (DiscardIfPoisoned).
+  fs.EndPassthrough();
   AbortConnection(device, request.dirs.dev_null);
   handlers.reset();
   // Whether the mount itself is gone, or only its connection
@@ -891,13 +892,16 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // a signal the mount is there.
   bool superblock_gone = loop.DeviceGone() && superblock.Gone();
   if (superblock_gone) fs.NoteMountGone();
-  // DirCacheFS::Destroy, if the INIT was answered: end_session's steps,
-  // with Destroy before the device's close.
-  loop.Finish();
   CloseDevice(device);
   bool mount_gone = SayHowTheMountIsLeft(request.dirs.proc.fd(), *canonical,
                                          daemon_lock->device,
                                          /*served=*/!last_error.has_value());
+  // DirCacheFS::Destroy, if the INIT was answered. As late as the stop can,
+  // right before the checkpoint: it asks once of each file whether a program
+  // still has it (EndOpensNoProgramHas), and the connection's end woke the
+  // ones waiting in a close(2) for their FLUSH, which let go of theirs only
+  // then.
+  loop.Finish();
 
   if (db.StorageFailure().ok()) {
     absl::Status finish_status =

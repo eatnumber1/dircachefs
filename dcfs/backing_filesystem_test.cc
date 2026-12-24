@@ -35,8 +35,8 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
                          int64_t{NFS_SUPER_MAGIC}, int64_t{PROC_SUPER_MAGIC}}) {
     for (std::string_view release : kReleases) {
       auto [identity, syncfs_fails_when_stopped, trusted_names,
-            empty_subvolume_dir_ino, has_own_choices] =
-          BackingFilesystemFor(f_type, release);
+            empty_subvolume_dir_ino, inode_answers_from_memory,
+            has_own_choices] = BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(syncfs_fails_when_stopped) << f_type << " " << release;
       EXPECT_EQ(trusted_names, f_type == TMPFS_MAGIC
@@ -44,6 +44,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
                                    : TrustedNamesListedTo::kUnknown)
           << f_type;
       EXPECT_FALSE(empty_subvolume_dir_ino.has_value()) << f_type;
+      EXPECT_EQ(inode_answers_from_memory, f_type == TMPFS_MAGIC) << f_type;
       EXPECT_EQ(has_own_choices, f_type == TMPFS_MAGIC) << f_type;
     }
   }
@@ -55,6 +56,7 @@ TEST(BackingFilesystemTest, TheDefaultsAreTheGenericAnswers) {
   EXPECT_FALSE(generic.syncfs_fails_when_stopped);
   EXPECT_EQ(generic.trusted_names, TrustedNamesListedTo::kUnknown);
   EXPECT_FALSE(generic.empty_subvolume_dir_ino.has_value());
+  EXPECT_FALSE(generic.inode_answers_from_memory);
   EXPECT_FALSE(generic.has_own_choices);
 }
 
@@ -65,8 +67,9 @@ TEST(BackingFilesystemTest, OnlyTheTypesWithAnAnswerOfTheirOwnAreNamed) {
   for (std::string_view release : kReleases) {
     for (int64_t f_type : {int64_t{EXT4_SUPER_MAGIC}, int64_t{XFS_SUPER_MAGIC},
                            int64_t{BTRFS_SUPER_MAGIC}, int64_t{TMPFS_MAGIC}}) {
-      EXPECT_TRUE(BackingFilesystemFor(f_type, release).has_own_choices)
-          << f_type;
+      BackingFilesystem fs = BackingFilesystemFor(f_type, release);
+      EXPECT_TRUE(fs.has_own_choices) << f_type;
+      EXPECT_TRUE(fs.inode_answers_from_memory) << f_type;
     }
     for (int64_t f_type : {int64_t{F2FS_SUPER_MAGIC}, int64_t{NFS_SUPER_MAGIC},
                            int64_t{0}, int64_t{0x12345678}}) {

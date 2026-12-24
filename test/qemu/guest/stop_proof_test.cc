@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -134,15 +135,25 @@ class StopProofTest : public ::testing::Test {
     }
   }
 
-  // Writes to w0 and closes it, but its RELEASE goes only with `in_flight_`:
-  // a descriptor in a socket's queue is a reference to the open file, whose
-  // end sends no FLUSH, which would wait for the daemon.
+  // Writes to w0, or reads it, and closes it, but its RELEASE goes only with
+  // `in_flight_`: a descriptor in a socket's queue is a reference to the open
+  // file, whose end sends no FLUSH, which would wait for the daemon.
   void WriteAndHoldTheReleaseBack() {
-    ASSERT_OK_AND_ASSIGN(auto sockets,
-                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
     ASSERT_OK_AND_ASSIGN(FileDescriptor file,
                          syscalls::open(Served("w0"), O_WRONLY));
     ASSERT_THAT(BackingWrite(file, "later", 5), IsOk());
+    HoldTheReleaseBack(std::move(file));
+  }
+  void ReadAndHoldTheReleaseBack() {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                         syscalls::open(Served("w0"), O_RDONLY));
+    std::array<char, 1> byte = {};
+    ASSERT_THAT(BackingRead(file, byte.data(), byte.size()), IsOk());
+    HoldTheReleaseBack(std::move(file));
+  }
+  void HoldTheReleaseBack(FileDescriptor file) {
+    ASSERT_OK_AND_ASSIGN(auto sockets,
+                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
     std::array<std::byte, 1> byte = {};
     std::array<const FileDescriptor *, 1> passed = {&file};
     ASSERT_THAT(Sendmsg(sockets.first, byte, passed), IsOk());
@@ -353,6 +364,49 @@ TEST_F(StopProofTest, AReleaseTheUmountDroppedLeavesNoFileOpen) {
   ASSERT_NO_FATAL_FAILURE(StartDaemon());
   ASSERT_NO_FATAL_FAILURE(ExpectTheStatsReadNothing({"w0", "w1", "w2", "w3"}));
   ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+}
+
+// A daemon stopped by a signal reads no request more, so a RELEASE queued by
+// then is never read, a reader's or a writer's. No program has the file open,
+// so the stop ends its hold (DirCacheFS::NoProgramHasOpen), with what the
+// program left of it, and is clean, and the start after it makes no more
+// backing calls than one with nothing left to it.
+class UnreadReleaseTest : public StopProofTest {
+ protected:
+  void ExpectItCostsTheStartNothing();
+};
+void UnreadReleaseTest::ExpectItCostsTheStartNothing() {
+  ASSERT_THAT(daemon_->Stop(), IsOk());
+  absl::Status told =
+      RunCommand({"/bin/kill", "-TERM", absl::StrCat(counters_.pid)});
+  in_flight_.reset();
+  ASSERT_THAT(daemon_->Continue(), IsOk());
+  ASSERT_THAT(told, IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectItStopped(
+      "shutdown: 1 of 1 files counted as open have no program"));
+  ASSERT_THAT(BackingUmount2(spec_.mountpoint, 0), IsOk());
+
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_OK_AND_ASSIGN(int64_t calls,
+                       Counter(counters_, std::string(kBackingCalls)));
+  ASSERT_NO_FATAL_FAILURE(ExpectTheStatsReadNothing({"w0"}));
+  ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
+  ASSERT_THAT(daemon_->Unmount(), IsOk());
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  EXPECT_THAT(Counter(counters_, std::string(kBackingCalls)),
+              absl_testing::IsOkAndHolds(calls));
+}
+
+TEST_F(UnreadReleaseTest, AReaders) {
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(ReadAndHoldTheReleaseBack());
+  ExpectItCostsTheStartNothing();
+}
+
+TEST_F(UnreadReleaseTest, AWriters) {
+  ASSERT_NO_FATAL_FAILURE(StartDaemon());
+  ASSERT_NO_FATAL_FAILURE(WriteAndHoldTheReleaseBack());
+  ExpectItCostsTheStartNothing();
 }
 
 // The connection's end alone says nothing of the kind: aborted through
