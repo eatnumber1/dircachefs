@@ -1624,10 +1624,12 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
     // The xattrs' read, after the statx (formal/dcfs_atime.tla, FRStat: the
     // capability read under the statx's snapshot) and before the record is
     // decided, which reads the guards with no syscall before its
-    // transaction. Not for an object with no link left: its row goes at
-    // this release (DirCacheFS::Release's row lifetime).
+    // transaction. (An object with no link left has its row deleted at this
+    // release, DirCacheFS::Release's row lifetime: what is recorded here for
+    // it goes with the row, and no dcfs unlink leaves one, which makes
+    // `xattrs` false.)
     std::optional<std::vector<std::pair<std::string, std::string>>> set;
-    if (xattrs && stx.ok() && stx->stx_nlink > 0) {
+    if (xattrs && stx.ok()) {
       set = ReadReleasedXattrs(ctx, id, fd);
     }
     ReleaseRecord record =

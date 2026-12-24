@@ -3069,7 +3069,6 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   if (relinked.ok()) {
     NoteRowBack(src, removed->second);
     removed_.Erase(src);
-    tmpfiles_.erase(src);
   } else {
     // The object has a name the cache does not know, and no row: a resolve
     // of the name, or else the record's last FORGET, gives the nodeid its
@@ -3100,8 +3099,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   absl::StatusOr<struct stat> st = StatOf(adopted);
   if (!st.ok()) return LinkNotCompleted(src, newparent, newname, st.status());
   entry.attr = *st;
-  entry.attr_timeout =
-      relinked.ok() ? ReplyTimeoutFor(src, adopted) : absl::ZeroDuration();
+  entry.attr_timeout = ReplyTimeoutFor(src, adopted);
   entry.entry_timeout = kKernelCacheTimeout;
   return ReplyEntry(req, entry);
 }

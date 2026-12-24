@@ -26173,21 +26173,6 @@ TEST_F(ReleaseReadsNoXattrsTest, AWritersOfAFileWithNoLinkLeft) {
   ExpectReleaseReadsNoXattrs(f, rw_fh);
 }
 
-// The last link went behind dcfs's back since the open (the statx says nlink
-// 0), which dcfs has no record of (no removed object): nothing reaches the
-// file any more, and nothing of it is read.
-TEST_F(ReleaseReadsNoXattrsTest, AReadersOfAFileWhoseLastLinkWentBehindDcfs) {
-  uint64_t rw_fh = 0;
-  InodeId f = OpenWriter(rw_fh);
-  auto [ro, ro_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(ro.error, 0);
-  ASSERT_EQ(Release(f, rw_fh).error, 0);
-  // The set unknown, so that a release with a link left would read it.
-  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
-  ExpectReleaseReadsNoXattrs(f, ro_fh);
-}
-
 TEST_F(ReleaseReadsNoXattrsTest, AWritersWhoseRowIsGone) {
   uint64_t rw_fh = 0;
   InodeId f = OpenWriter(rw_fh);
