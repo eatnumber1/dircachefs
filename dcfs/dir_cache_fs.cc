@@ -3866,6 +3866,13 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId /*ino*/,
     // answers.
     BackingCall("FlushFd");
     RETURN_IF_ERROR(FlushFd(backing_files_.at(it->second.ino).WriteFd()));
+    // What a sync point was told first, the server's close no longer tells.
+    // Natively every close is told until an fsync has been, and marks nobody as
+    // told (fs/nfs/nfs4file.c:nfs4_file_flush, Linux v6.18).
+    if (int untold = UntoldWriteError(ctx_, it->second.ino); untold != 0) {
+      return ErrnoToStatus(untold,
+                           "an earlier write of the file's data failed");
+    }
   }
   return req.ReplyErrno(0);
 }
@@ -4020,8 +4027,12 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
     // now, and is there as long as one is, so before every store of theirs.
     // (Not of a mapping that outlives the last close: README.md,
     // "Limitations".)
-    if (absl::Status unheard = UnheardWriteError(ctx_, backing_file.fd);
-        !unheard.ok() && !removed_.Contains(id)) {
+    // The other opens are told of it as natively, of a file with no name left
+    // too, which has no row to mark; its last open leaves nobody to tell.
+    absl::Status unheard = UnheardWriteError(ctx_, backing_file.fd);
+    if (!unheard.ok() && removed_.Contains(id)) {
+      if (!last) NoteWriteError(ctx_, id, StatusToErrno(unheard));
+    } else if (!unheard.ok()) {
       absl::Status marked = MarkSyncFailed(ctx_, id, StatusToErrno(unheard));
       LOG(WARNING) << "data of inode " << id << " was not written: " << unheard
                    << "; its row: " << marked;

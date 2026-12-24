@@ -9,6 +9,8 @@
 
 #include <fcntl.h>
 #include <linux/fs.h>  // FIFREEZE, FITHAW
+#include <linux/magic.h>
+#include <sys/statfs.h>
 
 #include <memory>
 #include <string>
@@ -23,6 +25,7 @@
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (FIFREEZE's)
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -52,25 +55,31 @@ TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
   std::string dir = absl::StrCat(kMnt, "/d");
   ASSERT_THAT(Mkdir(dir), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(dir, "/in")), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor backing,
+      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
   {
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), std::string(kMnt), O_RDONLY | O_DIRECTORY));
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor backing,
-        BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
     ASSERT_THAT(BackingIoctl<FIFREEZE>(backing, 0), IsOk());
     absl::Cleanup thaw = [&backing] {
       EXPECT_THAT(BackingIoctl<FITHAW>(backing, 0), IsOk());
     };
-    // A periodic point first, which has the mutations' rows to sync, and then a
-    // program's own sync.
+    // A periodic point, which has the mutations' rows to sync.
     EXPECT_THAT(RunCommand({std::string(kTestutil), "sync-point",
                             std::string(kMnt), "--", "ls", dir}),
                 IsOk());
-    EXPECT_THAT(BackingIoctl<kDcfsIocSync>(root), IsOk());
     EXPECT_THAT(syscalls::statfs(kMnt), IsOk());
     ASSERT_THAT(mount->Alive(), IsOk());
+    // The three rows (the root, d and in) go while it is frozen, but on ext4,
+    // where the change that proves the commit has to wait for the thaw.
+    ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
+    std::string rows = absl::StrCat(TestTmp(), "-rows");
+    ASSERT_THAT(
+        RunCommand({"/bin/sh", "-c",
+                    absl::StrCat(kTestutil, " sql ", spec.cache_db,
+                                 " 'SELECT count(*) FROM dirty' >", rows)}),
+        IsOk());
+    EXPECT_THAT(ReadFileToString(rows),
+                IsOkAndHolds(fs.f_type == EXT4_SUPER_MAGIC ? "3\n" : "0\n"));
   }
   // The point did its work: its rows went with it, or on ext4 go with the next
   // change (a step after each request), whose own two are left for the start
@@ -83,6 +92,21 @@ TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
   ASSERT_THAT(mount->Crash(), IsOk());
   ASSERT_OK_AND_ASSIGN(mount, DcfsMount::Start(spec));
   EXPECT_THAT(mount->Log(), IsOkAndHolds(HasSubstr("recovered 2 dirty")));
+
+  // A program's own sync, which has those two: apart, since on xfs and btrfs it
+  // clears them itself.
+  {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor root,
+        BackingOpenat(DirFd::Cwd(), std::string(kMnt), O_RDONLY | O_DIRECTORY));
+    ASSERT_THAT(BackingIoctl<FIFREEZE>(backing, 0), IsOk());
+    absl::Cleanup thaw = [&backing] {
+      EXPECT_THAT(BackingIoctl<FITHAW>(backing, 0), IsOk());
+    };
+    EXPECT_THAT(BackingIoctl<kDcfsIocSync>(root), IsOk());
+    ASSERT_THAT(mount->Alive(), IsOk());
+  }
+  backing = FileDescriptor();
   ASSERT_THAT(mount->Unmount(), IsOk());
 }
 

@@ -2447,9 +2447,7 @@ namespace {
 
 // The mark in the database.
 absl::Status RecordSyncFailed(Context &ctx, InodeId id) {
-  auto error = ctx.dirty.write_errors.find(id);
-  int untold =
-      error == ctx.dirty.write_errors.end() ? 0 : error->second.Untold();
+  int untold = UntoldWriteError(ctx, id);
   ctx.dirty.unrecorded_failures.insert(id);
   RETURN_IF_ERROR(ctx.db.Transaction([&] {
     return Execute(ctx, kSqlMarkSyncFailed, id,
@@ -2467,8 +2465,17 @@ absl::Status RecordSyncFailed(Context &ctx, InodeId id) {
 
 }  // namespace
 
-absl::Status MarkSyncFailed(Context &ctx, InodeId id, int error) {
+void NoteWriteError(Context &ctx, InodeId id, int error) {
   ctx.dirty.write_errors[id].Fail(error);
+}
+
+int UntoldWriteError(const Context &ctx, InodeId id) {
+  auto error = ctx.dirty.write_errors.find(id);
+  return error == ctx.dirty.write_errors.end() ? 0 : error->second.Untold();
+}
+
+absl::Status MarkSyncFailed(Context &ctx, InodeId id, int error) {
+  NoteWriteError(ctx, id, error);
   return RecordSyncFailed(ctx, id);
 }
 

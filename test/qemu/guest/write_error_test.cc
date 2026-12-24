@@ -87,18 +87,28 @@ class WriteErrorTest : public FailingDiskTest {
     sync("one opened after", late);
     return steps;
   }
-  // The same with a write that waits for the disk (O_SYNC) and is told itself.
-  absl::StatusOr<std::vector<std::string>> SyncWrite(const std::string &path) {
+  // The same with a write that waits for the disk (O_SYNC) and is told itself;
+  // `removed`: of a file whose last name went while an O_PATH descriptor alone
+  // held it, opened again through that (DirCacheFS::Removed: it has no row),
+  // and with a writer that closes before the other, a reader, asks.
+  absl::StatusOr<std::vector<std::string>> SyncWrite(const std::string &path,
+                                                     bool removed = false) {
     ASSIGN_OR_RETURN(DiskRange block, MakeFile(path));
-    ASSIGN_OR_RETURN(FileDescriptor other,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+    ASSIGN_OR_RETURN(FileDescriptor held,
+                     BackingOpenat(DirFd::Cwd(), path, O_PATH));
+    if (removed) RETURN_IF_ERROR(syscalls::unlink(path));
+    std::string again = ProcFdPath(held);
+    ASSIGN_OR_RETURN(
+        FileDescriptor other,
+        BackingOpenat(DirFd::Cwd(), again, removed ? O_RDONLY : O_RDWR));
     ASSIGN_OR_RETURN(FileDescriptor writer,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_SYNC));
+                     BackingOpenat(DirFd::Cwd(), again, O_RDWR | O_SYNC));
     RETURN_IF_ERROR(FailRange(block));
     std::vector<std::string> steps;
     steps.push_back(
         absl::StrCat("the write: ", Result(Overwrite(writer, 'b'))));
     RETURN_IF_ERROR(Works());
+    if (removed) writer = FileDescriptor();
     steps.push_back(absl::StrCat("the other: ", Result(BackingFsync(other))));
     steps.push_back(
         absl::StrCat("the other again: ", Result(BackingFsync(other))));
@@ -132,12 +142,16 @@ TEST_F(WriteErrorTest, EachOpenIsToldAsNatively) {
     EXPECT_THAT(TwoOpens(through(absl::StrCat("dcfs", datasync)), datasync),
                 IsOkAndHolds(ElementsAreArray(told)));
   }
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> told,
-                       SyncWrite(native("native_sync")));
-  EXPECT_THAT(told, ElementsAre("the write: EIO", "the other: EIO",
-                                "the other again: ok"));
-  EXPECT_THAT(SyncWrite(through("dcfs_sync")),
-              IsOkAndHolds(ElementsAreArray(told)));
+  for (bool removed : {false, true}) {
+    SCOPED_TRACE(removed ? "removed" : "named");
+    ASSERT_OK_AND_ASSIGN(
+        std::vector<std::string> told,
+        SyncWrite(native(absl::StrCat("native_sync", removed)), removed));
+    EXPECT_THAT(told, ElementsAre("the write: EIO", "the other: EIO",
+                                  "the other again: ok"));
+    EXPECT_THAT(SyncWrite(through(absl::StrCat("dcfs_sync", removed)), removed),
+                IsOkAndHolds(ElementsAreArray(told)));
+  }
 
   // The same write, and the program that was told closes with no fsync. dcfs
   // hears of it at the close: no sync point clears the file's row, which is all

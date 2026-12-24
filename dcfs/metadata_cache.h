@@ -1103,6 +1103,12 @@ absl::Status MarkDirectoriesFailed(Context &ctx);
 // after a restart is; a crash of the daemon between the two can lose that.
 uint64_t SampleWriteError(const Context &ctx, InodeId id);
 int TellWriteError(Context &ctx, InodeId id, uint64_t &seen);
+// MarkSyncFailed's part for the opens alone: of a file with no name left, whose
+// row goes with its last open.
+void NoteWriteError(Context &ctx, InodeId id, int error);
+// The errno that nobody has been told of yet, 0 if none: what each close is
+// told where one is (BackingFilesystem::flushes_at_close), as natively.
+int UntoldWriteError(const Context &ctx, InodeId id);
 // No open of `id` is left.
 void EndWriteErrors(Context &ctx, InodeId id);
 // The same for every written file, once a syncfs has failed: it does not say

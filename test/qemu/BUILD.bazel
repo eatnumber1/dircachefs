@@ -4143,6 +4143,7 @@ qemu_cc_test(
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         "//dcfs/testonly:process",
         "@absl//absl/cleanup",
         "@absl//absl/status:status_matchers",

@@ -10478,8 +10478,7 @@ TEST_F(ClockTest, PeriodicSyncPointFollowsTheInjectedClock) {
 // (CostCounter), whatever it passes over.
 int64_t TakeVirtualMachineSteps(sqlite3::Connection &db) {
   int64_t steps = 0;
-  for (sqlite3_stmt *absl_nullable stmt =
-           sqlite3_next_stmt(db.Get(), nullptr);
+  for (sqlite3_stmt *absl_nullable stmt = sqlite3_next_stmt(db.Get(), nullptr);
        stmt != nullptr; stmt = sqlite3_next_stmt(db.Get(), stmt)) {
     int64_t of_this =
         sqlite3_stmt_status(stmt, SQLITE_STMTSTATUS_VM_STEP, /*resetFlg=*/1);
@@ -15146,6 +15145,13 @@ TEST_F(DirCacheFSTest, ACloseTellsWhatTheBackingsTells) {
   EXPECT_EQ(Flush(f, writer).error, 0);
   EXPECT_THAT(calls.calls, ElementsAre("FlushFd", "FlushFd"));
   observers_->Remove(&calls);
+  // What a sync point of dcfs's was told in its place, each close tells until
+  // an fsync has.
+  ASSERT_THAT(MarkSyncFailed(ctx_, f, EIO), IsOk());
+  EXPECT_EQ(Flush(f, writer).error, -EIO);
+  EXPECT_EQ(Flush(f, writer).error, -EIO);
+  EXPECT_EQ(Fsync(f, writer).error, -EIO);
+  EXPECT_EQ(Flush(f, writer).error, 0);
   EXPECT_EQ(Release(f, writer).error, 0);
   EXPECT_EQ(Release(f, reader).error, 0);
 }
@@ -30744,6 +30750,15 @@ TEST_F(SyncTimerTest, AnOpenForWritingThatStoresNothingSetsNone) {
   ASSERT_EQ(open.error, 0);
   AppendToFile(Path("f"), "stored");
   ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
+  // An xattr alone moves neither the size nor the modify time.
+  Idle(kAfterAChange);
+  TakeSet();
+  auto [open_x, fh_x] = Open(f, O_RDWR);
+  ASSERT_EQ(open_x.error, 0);
+  uint8_t v[] = {'v'};
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", v, 0), IsOk());
+  ASSERT_EQ(Release(f, fh_x).error, 0);
   EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
 }
 
