@@ -586,6 +586,12 @@ absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
 absl::StatusOr<std::vector<std::string>> DerivedXattrNames(
     const BackingFilesystem &filesystem, const FileDescriptor &fd);
 
+// Context::unsupported_xattrs by what a getxattr of `fd`'s object says of one
+// of each kind. Of security.* only the capability: the others are each their
+// own.
+absl::StatusOr<std::vector<std::string>> UnsupportedXattrs(
+    const FileDescriptor &fd);
+
 // As ReadXattrSized, of a derived one (BackingFilesystem::derived_xattrs), with
 // the backing's own error where there is none: ENODATA or EOPNOTSUPP.
 absl::StatusOr<XattrBytes> ReadDerivedXattr(

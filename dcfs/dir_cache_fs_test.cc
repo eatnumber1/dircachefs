@@ -15040,6 +15040,40 @@ TEST_F(DirCacheFSTest, TheDerivedXattrNamesOfAFilesystemWithoutXattrsAreNone) {
   EXPECT_EQ(StatusToErrno(DerivedXattrNames(filesystem, f).status()), EIO);
 }
 
+// What the source's mount does not support at all is EOPNOTSUPP, as there, and
+// what an object lacks ENODATA. The kernel's own question for an access list is
+// always the latter: it takes no other answer for "none" (fs/fuse/acl.c:
+// __fuse_get_acl, Linux v6.12 and v6.18).
+TEST_F(DirCacheFSTest, AnXattrThatTheMountDoesNotSupportIsAnotherAnswer) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  EXPECT_EQ(Getxattr(f, "user.none").error, -ENODATA) << "ext4 has these";
+  ctx_.unsupported_xattrs = {"user.", "security.capability"};
+  EXPECT_EQ(Getxattr(f, "user.none").error, -EOPNOTSUPP);
+  EXPECT_EQ(Getxattr(f, "security.capability").error, -EOPNOTSUPP);
+  EXPECT_EQ(Getxattr(f, "security.selinux").error, -ENODATA);
+  EXPECT_EQ(Getxattr(f, "trusted.none").error, -ENODATA);
+  EXPECT_EQ(Getxattr(f, "system.posix_acl_access").error, -ENODATA);
+}
+
+// Which those are, the start asks: none on ext4, and of procfs, which has no
+// xattrs, all.
+TEST_F(DirCacheFSTest, TheStartAsksWhichXattrsTheMountDoesNotSupport) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  EXPECT_THAT(UnsupportedXattrs(source), IsOkAndHolds(IsEmpty()));
+  // Nor one that is there.
+  ASSERT_THAT(BackingSetxattr(Path("."), "user.dcfs", BlobOf("v"), 0), IsOk());
+  EXPECT_THAT(UnsupportedXattrs(source), IsOkAndHolds(IsEmpty()));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor proc,
+      BackingOpenat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(
+      UnsupportedXattrs(proc),
+      IsOkAndHolds(ElementsAre("user.", "trusted.", "security.capability")));
+  EXPECT_THAT(UnsupportedXattrs(FileDescriptor()).status(), Not(IsOk()));
+}
+
 // An xattr change whose phase 1 cannot be recorded does not reach the backing.
 TEST_F(DirCacheFSTest, AnXattrChangeThatCannotBeRecordedIsNotMade) {
   WriteFile(Path("f"));
@@ -15061,6 +15095,8 @@ TEST_F(DirCacheFSTest, AnXattrChangeThatCannotBeRecordedIsNotMade) {
   // Nor is a list that the cache cannot give an empty one.
   ASSERT_THAT(ctx_.db.Exec("ALTER TABLE xattrs RENAME TO taken"), IsOk());
   EXPECT_NE(Listxattr(f, 0).error, 0);
+  EXPECT_THAT(Getxattr(f, "user.k", 1).error,
+              testing::Not(testing::AnyOf(0, -ENODATA)));
   ASSERT_THAT(ctx_.db.Exec("ALTER TABLE taken RENAME TO xattrs"), IsOk());
 }
 

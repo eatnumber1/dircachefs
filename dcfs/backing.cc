@@ -1064,6 +1064,7 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   if (!ctx.filesystem.derived_xattrs.empty()) {
     ASSIGN_OR_RETURN(ctx.derived_xattr_names,
                      DerivedXattrNames(ctx.filesystem, source_fd));
+    ASSIGN_OR_RETURN(ctx.unsupported_xattrs, UnsupportedXattrs(source_fd));
   }
   ctx.syncfs_fails_if_stopped = ctx.filesystem.syncfs_fails_when_stopped;
   if (!ctx.filesystem.has_own_choices) {
@@ -2091,6 +2092,24 @@ absl::StatusOr<std::optional<std::string>> XattrOf(const FileDescriptor &fd,
 }
 
 }  // namespace
+
+absl::StatusOr<std::vector<std::string>> UnsupportedXattrs(
+    const FileDescriptor &fd) {
+  std::vector<std::string> unsupported;
+  for (std::string_view kind :
+       {std::string_view("user."), std::string_view("trusted."),
+        kCapabilityXattr}) {
+    // No object has one of this name, dcfs's own.
+    std::string name = absl::StrCat(kind, kind.ends_with('.') ? "dcfs" : "");
+    absl::Status asked = GetXattrOPath(fd, name, 0).status();
+    if (IsXattrUnsupported(asked)) {
+      unsupported.emplace_back(kind);
+    } else if (!asked.ok() && ErrnoOf(asked) != ENODATA) {
+      return asked;
+    }
+  }
+  return unsupported;
+}
 
 absl::StatusOr<std::vector<std::string>> DerivedXattrNames(
     const BackingFilesystem &filesystem, const FileDescriptor &fd) {

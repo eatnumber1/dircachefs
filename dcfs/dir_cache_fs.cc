@@ -4471,6 +4471,17 @@ absl::Status ReplyXattr(FuseRequest &req, size_t size, size_t length,
 // backing are (getxattr(2): "there is a possibility that the attribute value
 // may change between the two calls"), and the program asks again. A removed
 // object has no cache: its descriptor answers the request once.
+namespace {
+
+// Whether the source's mount has no support for xattr `name` at all.
+bool IsUnsupportedXattr(const Context &ctx, std::string_view name) {
+  return absl::c_any_of(ctx.unsupported_xattrs, [name](std::string_view kind) {
+    return kind.ends_with('.') ? name.starts_with(kind) : name == kind;
+  });
+}
+
+}  // namespace
+
 absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
                                   std::string_view name, size_t size) {
   // Establishes the row exists (ESTALE via RequireAttr() if not) before
@@ -4481,6 +4492,10 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
   // A stub has no xattrs (the kernel asks for its ACLs when checking
   // permissions on it: none, so its mode decides).
   if (IsStub(id)) return req.ReplyErrno(ENODATA);
+  auto reply_none = [&] {
+    return req.ReplyErrno(IsUnsupportedXattr(ctx_, name) ? EOPNOTSUPP
+                                                         : ENODATA);
+  };
   std::optional<XattrBytes> read;
   if (IsDerivedXattr(ctx_.filesystem, name)) {
     // The cache says nothing of these (XattrsOf in backing.cc).
@@ -4502,7 +4517,7 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
   } else {
     absl::StatusOr<std::optional<std::string>> value = GetXattr(ctx_, id, name);
     if (!value.ok()) {
-      if (absl::IsNotFound(value.status())) return req.ReplyErrno(ENODATA);
+      if (absl::IsNotFound(value.status())) return reply_none();
       return value.status();
     }
     if (value->has_value()) {
@@ -4514,7 +4529,7 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
     ASSIGN_OR_RETURN(read,
                      ResolveXattrForClient(ctx_, id, name, size, OpenFdOf(id)));
   }
-  if (!read.has_value()) return req.ReplyErrno(ENODATA);
+  if (!read.has_value()) return reply_none();
   return ReplyXattr(req, size, read->length, read->bytes);
 }
 

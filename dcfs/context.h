@@ -323,6 +323,11 @@ struct Context {
   // The derived xattrs (BackingFilesystem::derived_xattrs) that listxattr lists
   // for each object, read of the root at the start (InitRoot).
   std::vector<std::string> derived_xattr_names = {};
+  // The xattrs that the source's mount has no support for at all, as a name or
+  // as a prefix that ends in a dot (InitRoot, where BackingFilesystem::
+  // derived_xattrs has any; empty elsewhere: not asked): a getxattr of one is
+  // EOPNOTSUPP, not ENODATA.
+  std::vector<std::string> unsupported_xattrs = {};
   // Whether the source filesystem is known to fail syncfs once stopped on the
   // running kernel (`filesystem.syncfs_fails_when_stopped`, copied by
   // InitRoot): ext4 from Linux 6.13, xfs from 5.17. If not, a sync point

@@ -26,6 +26,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/in_process_mount.h"
@@ -107,6 +108,7 @@ class NfsRemovalTest : public Cthon04Test {
 
   static void ExpectUnlinksAsTheServer();
   static void ExpectRenamesAsTheServer();
+  static void ExpectNoXattrAsTheClient();
 
   // The directory's names on the server.
   static std::vector<std::string> Names() {
@@ -175,8 +177,25 @@ void NfsRemovalTest::ExpectRenamesAsTheServer() {
   EXPECT_THAT(Names(), testing::ElementsAre("old", "over"));
 }
 
+// An xattr that is not there, of a file whose xattrs dcfs knows, is what the
+// client says of it.
+void NfsRemovalTest::ExpectNoXattrAsTheClient() {
+  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Through("f"), S_IFREG | 0644, 0),
+              IsOk());
+  for (std::string_view name :
+       {"user.none", "trusted.none", "security.capability"}) {
+    auto ask = [name](const std::string &path) {
+      return StatusToErrno(BackingGetxattr(path, name, nullptr, 0).status());
+    };
+    EXPECT_EQ(ask(Through("f")), ask(absl::StrCat(Outside(kNfs), "/d/f")))
+        << name;
+  }
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("f"), 0), IsOk());
+}
+
 TEST_F(NfsRemovalTest, WhatIsLeftIsTheServers) {
   ExpectUnlinksAsTheServer();
+  ExpectNoXattrAsTheClient();
   ExpectRenamesAsTheServer();
 }
 
