@@ -1,0 +1,13 @@
+# docs/style.md 1.2 (rule-program-output): program output is
+# absl::PrintF, FPrintF, SNPrintF or StrFormat, never iostreams and never the
+# C printf family (banned_symbols_test already refuses the C family in the
+# shipped binary; this reports it in the rest of our code too). A call of
+# printf, fprintf, snprintf, sprintf, vsnprintf, vfprintf, puts, fputs,
+# putchar or perror, and a `<<` on std::cout, std::cerr or std::clog is a
+# finding. A `<<` on another stream (a std::ofstream that writes a file, an
+# ostream a caller passes in) is not program output: of ten sites sampled in
+# the first draft, which read every ostream, five were files written by a
+# test. The fixture programs of test/qemu/testdata/ are inputs of tests,
+# whose output is what they test.
+match callExpr(ours, callee(functionDecl(hasAnyName("printf", "fprintf", "snprintf", "sprintf", "vsnprintf", "vfprintf", "puts", "fputs", "putchar", "perror"))), unless(isExpansionInFileMatching("(^|/)test/qemu/testdata/"))).bind("program_output")
+match cxxOperatorCallExpr(ours, hasOverloadedOperatorName("<<"), hasArgument(0, ignoringParenImpCasts(declRefExpr(to(varDecl(hasAnyName("::std::cout", "::std::cerr", "::std::clog")))))), unless(isExpansionInFileMatching("(^|/)test/qemu/testdata/"))).bind("program_output")

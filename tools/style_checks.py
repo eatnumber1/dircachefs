@@ -115,17 +115,21 @@ MATCHER_RULES = (
     "flags_outside_main",
     "friend_of_testonly",
     "function_names",
+    "function_pointer",
     "happy_path_nested",
     "iterator_pair_algorithm",
     "kept_element_address",
     "nested_dcfs_namespace",
+    "optional_ref_argument",
     "pointer_without_nullability",
+    "program_output",
     "raw_fd_access",
     "raw_syscall",
     "status_dropped",
     "status_message",
     "static_new_state",
     "status_uninitialized",
+    "status_without_builder",
     "switch_exhaustive",
     "syscalls_helper",
     "thin_syscall_twin",
@@ -666,6 +670,25 @@ MATCHER_FIXES = {
         "make the `Context &ctx` the first parameter (the protocol-event "
         "scopes take the recorder first, which is the rule's one exception)",
         "docs/rules/style/context-first.md"),
+    "function_pointer": (
+        "take an absl::FunctionRef for a callable that is only called within "
+        "the call, store an absl::AnyInvocable, and bind a member with "
+        "absl::bind_front",
+        "docs/rules/style/no-function-pointers.md"),
+    "optional_ref_argument": (
+        "take absl::optional_ref<const T>, or std::optional<T> by value when "
+        "T is trivially copyable and at most two words",
+        "docs/rules/style/optional-ref-arguments.md"),
+    "program_output": (
+        "write program output with absl::PrintF, FPrintF, SNPrintF or "
+        "StrFormat, never an iostream or the C printf family (a log line is "
+        "LOG)",
+        "docs/rules/style/program-output.md"),
+    "status_without_builder": (
+        "build the status with dcfs::ErrnoToStatus (a failed call) or a "
+        "builder of dcfs/status.h (InternalErrorBuilder() and its kin), not "
+        "absl::ErrnoToStatus or an absl::...Error function",
+        "docs/rules/style/statusbuilder.md"),
     "static_new_state": (
         "make the state a static absl::NoDestructor<State> reached through a "
         "function (or a ::testing::Environment for a resource no test "

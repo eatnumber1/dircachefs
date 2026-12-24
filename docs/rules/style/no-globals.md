@@ -17,4 +17,6 @@ index_with: context-first
 the daemon had, the backing door's poisoned flag, went with the door: russ,
 2026-12-17). Shared
 state lives in `Context` (`context.h:84`) or in an object the caller
-owns.
+owns. An immutable, stateless function-local object (an
+`absl::NoDestructor` of a null object) is no shared state and is allowed; a
+mutable one is not (Main, 2026-12-23).

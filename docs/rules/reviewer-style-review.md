@@ -320,8 +320,6 @@ the guide. A rule a check enforces is in
 
 - [Function names](/docs/rules/style/function-names.md)
 - [Macros are discouraged](/docs/rules/style/macros-discouraged.md)
-- [No function pointers for
-  callables](/docs/rules/style/no-function-pointers.md)
 - [Abseil time types](/docs/rules/style/absl-time.md)
 - [Reach for Abseil before writing a
   helper](/docs/rules/style/reach-for-abseil.md)
@@ -336,7 +334,6 @@ the guide. A rule a check enforces is in
 - [TODO names what it waits for](/docs/rules/style/todo-topic.md)
 - [ReadOne is for unique lookups
   only](/docs/rules/style/readone-unique-lookups.md)
-- [Optional read-only arguments](/docs/rules/style/optional-ref-arguments.md)
 
 ## 1.3 Namespaces
 
@@ -359,11 +356,8 @@ the guide. A rule a check enforces is in
 
 - [Error handling on one page](/docs/rules/style/error-handling-one-page.md)
 - [No Backing class](/docs/rules/style/no-backing-class.md)
-- [Status is the only error
-  channel](/docs/rules/style/status-only-error-channel.md)
 - [Propagate with the short Abseil
   macros](/docs/rules/style/propagate-with-macros.md)
-- [Build a status with StatusBuilder](/docs/rules/style/statusbuilder.md)
 - [Status message accumulation](/docs/rules/style/status-messages.md)
 - [A Status is never dropped from a
   message](/docs/rules/style/status-never-dropped.md)
@@ -391,7 +385,6 @@ the guide. A rule a check enforces is in
   statement](/docs/rules/style/prefer-status-consumed.md) (guidance)
 - [Rulings from the first style
   review](/docs/rules/style/first-review-rulings.md)
-- [Program output is absl::PrintF](/docs/rules/style/program-output.md)
 
 ## 1.7 Logging
 

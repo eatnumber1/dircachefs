@@ -216,6 +216,7 @@ def good_tree(root):
           "void f(int n) {\n  std::vector<int> v(n);\n}\n")
     write(root, "tools/repo_shape_absl_macros.txt", "# known\n")
     write(root, "tools/repo_shape_filesystem_choices.txt", "# known\n")
+    write(root, "tools/repo_shape_errno.txt", "# known\n")
     write(root, "test/qemu/guest/init")
     write(root, "tools/repo_shape_guest_shell.txt",
           "# known\ntest/qemu/guest/lib.sh\ntest/qemu/guest/legacy.sh\n"
@@ -5323,6 +5324,9 @@ MUTATIONS = {
     "code_after_main": lambda root: write(
         root, "tools/late_test.py",
         'if __name__ == "__main__":\n    main()\n\n\nclass T:\n    pass\n'),
+    "errno_outside_wrappers": lambda root: (
+        write(root, "tools/repo_shape_errno.txt", "# known\n"),
+        write(root, "dcfs/e.cc", "int f() { return errno; }\n")),
     "debug_logging": lambda root: write(
         root, "dcfs/dlog.cc", "void f() { DLOG(INFO) << 1; }\n"),
     "absl_std_aliases": lambda root: write(
@@ -7855,6 +7859,60 @@ class AbslStdAliasesTest(unittest.TestCase):
             "absl::Span<const int> s; absl::StatusOr<int> o;\n"))
         self.assertEqual([], self.problems(
             "absl::string_view f();\n", path="tools/style_matchers/x_bad.cc"))
+
+
+class ErrnoOutsideWrappersTest(unittest.TestCase):
+    """errno is read in the syscall wrappers only (docs/rules/style/
+    status-only-error-channel.md); the other files that do are on a list of
+    counts that only shrinks."""
+
+    LIST = "tools/repo_shape_errno.txt"
+
+    def problems(self, files, listed=""):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, self.LIST, "# known\n" + listed)
+            for path, text in files.items():
+                write(root, path, text)
+            return repo_shape.errno_outside_wrappers(
+                root, tracked=list(files) + [self.LIST])
+
+    def test_a_use_in_code_outside_a_wrapper_is_reported(self):
+        found = self.problems({"dcfs/x.cc": "int f() {\n  return errno;\n}\n"})
+        self.assertEqual(1, len(found), found)
+        self.assertIn("dcfs/x.cc: has 1 use(s) of errno, 0 known", found[0])
+        self.assertIn("ErrnoToStatus", found[0])
+
+    def test_the_wrappers_comments_strings_and_other_names_are_clean(self):
+        for path in ("dcfs/syscalls.cc", "dcfs/syscalls_flock.h",
+                     "dcfs/backing_syscalls.cc", "dcfs/testonly/syscalls_extra.cc",
+                     "dcfs/testonly/syscalls_extra.h",
+                     "tools/style_matchers/x_bad.cc"):
+            self.assertEqual([], self.problems(
+                {path: "int f() { return errno; }\n"}), path)
+        self.assertEqual([], self.problems({"dcfs/x.cc": (
+            "// errno is read there\nconst char *k = \"errno\";\n"
+            "int ioctl_errno = 0;  // and my_errno, errno_name\n"
+            "int errno_name;\n#include <asm-generic/errno.h>\n")}))
+
+    def test_the_tests_of_the_wrappers_are_not_wrappers(self):
+        for path in ("dcfs/syscalls_test.cc", "dcfs/syscalls_process_test.cc",
+                     "dcfs/backing_syscalls_hooks_test.cc"):
+            found = self.problems({path: "int f() { return errno; }\n"})
+            self.assertEqual(1, len(found), (path, found))
+
+    def test_a_listed_count_is_accepted_and_a_wrong_one_is_reported(self):
+        files = {"dcfs/x.cc": "int f() { return errno + errno; }\n"}
+        self.assertEqual([], self.problems(files, "dcfs/x.cc 2 | why\n"))
+        high = self.problems(files, "dcfs/x.cc 3 | why\n")
+        self.assertEqual(1, len(high), high)
+        self.assertIn("lists 3 for dcfs/x.cc, which has 2", high[0])
+        low = self.problems(files, "dcfs/x.cc 1 | why\n")
+        self.assertEqual(1, len(low), low)
+        self.assertIn("has 2 use(s) of errno, 1 known", low[0])
+        gone = self.problems({"dcfs/y.cc": "int g() { return 0; }\n"},
+                             "dcfs/y.cc 1 | why\n")
+        self.assertEqual(1, len(gone), gone)
+        self.assertIn("lists 1 for dcfs/y.cc, which has 0", gone[0])
 
 
 class UnsafeBufferPragmaTest(unittest.TestCase):

@@ -2182,6 +2182,71 @@ def absl_std_aliases(root, tracked=None):
         "docs/rules/style/std-optional-string-view.md")
 
 
+INCLUDE_LINE_RE = re.compile(r"\s*#\s*include\b")
+ERRNO_RE = re.compile(r"\berrno\b")
+ERRNO_LIST = ("tools", "repo_shape_errno.txt")
+ERRNO_LIST_PATH = "/".join(ERRNO_LIST)
+# The syscall wrappers read errno: dcfs/syscalls*, dcfs/backing_syscalls* and
+# the testonly wrappers of dcfs/testonly/syscalls_extra; not their tests,
+# which read none in code (their mentions are comments) and are listed if one
+# does.
+ERRNO_WRAPPERS_RE = re.compile(
+    r"(^|/)dcfs/((backing_)?syscalls(?!\w*_test)\w*|testonly/syscalls_extra)"
+    r"[.](cc|h)$")
+
+
+def errno_outside_wrappers(root, tracked=None):
+    """errno is read in the syscall wrappers only (dcfs/syscalls*,
+    dcfs/backing_syscalls*, dcfs/testonly/syscalls_extra; not their tests): a
+    status is the one error channel
+    (docs/rules/style/status-only-error-channel.md). Each other file
+    of dcfs/, bench/, tools/ and test/ that reads it in code (not a comment,
+    a string or a longer name) has its count in tools/repo_shape_errno.txt,
+    which only shrinks."""
+    known = {}
+    for line in read(root, *ERRNO_LIST).splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        head, _, reason = line.partition("|")
+        path, count = head.split()
+        known[path] = (int(count), reason.strip())
+    actual = {}
+    for path in tracked_files(root, tracked):
+        if (not path.endswith((".cc", ".h")) or
+                not path.startswith(CODE_SCAN_TOPS) or
+                path.startswith(CODE_SCAN_EXEMPT) or
+                ERRNO_WRAPPERS_RE.search(path)):
+            continue
+        count = sum(len(ERRNO_RE.findall(line))
+                    for line in code_only(read(root, path)).splitlines()
+                    if not INCLUDE_LINE_RE.match(line))
+        if count:
+            actual[path] = count
+    problems = []
+    for path, count in sorted(actual.items()):
+        allowed = known.get(path, (0, ""))[0]
+        if count > allowed:
+            problems.append(problem(
+                path,
+                "has %d use(s) of errno, %d known (errno is read in the "
+                "syscall wrappers only)" % (count, allowed),
+                "return the status of the call (dcfs::ErrnoToStatus in a "
+                "wrapper), then set the file's count in %s to the uses left, "
+                "or take the entry off" % ERRNO_LIST_PATH,
+                "docs/rules/style/status-only-error-channel.md"))
+    for path, (count, _) in sorted(known.items()):
+        if actual.get(path, 0) != count and actual.get(path, 0) <= count:
+            problems.append(problem(
+                ERRNO_LIST_PATH,
+                "lists %d for %s, which has %d (the list only shrinks)" %
+                (count, path, actual.get(path, 0)),
+                "set the count for %s to %d, or take the entry off" %
+                (path, actual.get(path, 0)),
+                "docs/rules/style/status-only-error-channel.md"))
+    return problems
+
+
 NODE_HASH_RE = re.compile(r"\bnode_hash_(?:map|set)\s*<")
 NODE_HASH_REASON_RE = re.compile(r"\bkeys?\b", re.IGNORECASE)
 NODE_HASH_TOPS = ("dcfs/", "bench/", "tools/", "test/")
@@ -6802,7 +6867,7 @@ CHECKS = (
     fail_takes_refusals, repository_rules_reproducible,
     unsafe_buffer_pragma, warning_suppressions, code_after_main,
     node_hash_without_reason, filesystem_choices, debug_logging,
-    absl_std_aliases)
+    absl_std_aliases, errno_outside_wrappers)
 
 
 def all_problems(root):

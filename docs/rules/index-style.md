@@ -54,8 +54,7 @@ the whole guide on one page.
   2026-10-19: "Google's style guide stands. Lowerecase getters and setters are
   permitted.")](/docs/rules/style/function-names.md), [macros are discouraged; a
   new one needs russ's approval (russ,
-  2026-10-19)](/docs/rules/style/macros-discouraged.md), [no function pointers
-  (russ, 2026-10-11)](/docs/rules/style/no-function-pointers.md),
+  2026-10-19)](/docs/rules/style/macros-discouraged.md),
   [Abseil time types (russ, 2026-10-17)](/docs/rules/style/absl-time.md),
   [composition over inheritance (russ,
   2026-10-18)](/docs/rules/style/composition-over-inheritance.md), [ownership: a
@@ -81,8 +80,6 @@ the whole guide on one page.
 - Errors are `absl::Status`/`StatusOr` only, built with `StatusBuilder` and
   propagated with the short macros.
   [style 1.6](/docs/rules/style/error-handling-one-page.md),
-  [style 1.6](/docs/rules/style/status-only-error-channel.md),
-  [style 1.6](/docs/rules/style/statusbuilder.md),
   [style 1.6](/docs/rules/style/propagate-with-macros.md)
 - A Status is never dropped from a message (russ, 2026-10-17: "*ALWAYS* include
   the Status"), and messages follow the accumulation rules.
@@ -92,8 +89,7 @@ the whole guide on one page.
   effects; the signature says whether it can fail; program output is
   `absl::PrintF` (russ, 2026-10-10).
   [style 1.6a](/docs/rules/style/function-shape.md),
-  [style 1.6a](/docs/rules/style/signature-says-can-fail.md),
-  [style 1.6a](/docs/rules/style/program-output.md)
+  [style 1.6a](/docs/rules/style/signature-says-can-fail.md)
 - Return a failed Status or log, never both; log levels (russ, 2026-10-08).
   [style 1.7](/docs/rules/style/status-or-log.md),
   [style 1.7](/docs/rules/style/logging-levels.md)
@@ -163,9 +159,6 @@ the whole guide on one page.
   [style 7](/docs/rules/style/commit-body.md)
 - No test-only things in production code (russ, 2026-10-09), and no test peers.
   [style 8](/docs/rules/style/no-test-only-things.md)
-- Narrowing Google's C++ rules, split out of larger rules:
-  [Optional read-only arguments](/docs/rules/style/optional-ref-arguments.md)
-  (orchestrator ruling, 2026-10-18).
 - Function shape, split out of larger rules: [Write the failure message where it
   is found](/docs/rules/style/failure-message-where-found.md) (russ,
   2026-10-11), [Blank lines separate a function's

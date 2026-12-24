@@ -1,7 +1,7 @@
 ---
 id: rule-no-function-pointers
 kind: local
-mechanized: none
+mechanized: style_matcher:function_pointer
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -14,6 +14,11 @@ index_with: std-optional-string-view
 index_label: no function pointers (russ, 2026-10-11)
 ---
 
+No function pointers or pointers to members for callables: `absl::FunctionRef`
+when called within the call, `absl::AnyInvocable` when stored.
+
+<!-- background -->
+
 **No function pointers or pointers to members for callables** (russ,
 2026-10-11, on `Scope`'s `void (ProtocolEvents::*begin)(...)` in
 protocol_events.h: "In general function pointers should not be used,
@@ -25,12 +30,4 @@ member bound to an object is `absl::bind_front(&T::f, &obj)` handed to
 one of those. `Scope` is the example: its `begin` is called once in the
 constructor (a `FunctionRef`), its `end` is kept for the destructor (an
 `AnyInvocable` member bound to the events object, which outlives the
-scope). The one tolerated exception, with its reason at the site: a
-table of captureless callbacks that must be copied by something that
-cannot move (the gtest parameter table in dir_cache_fs_test.cc, which
-`ValuesIn` copies, where `AnyInvocable` cannot go and a `FunctionRef`
-into a temporary table entry would dangle), which keeps a plain function
-pointer; this amends the 25.15 ruling that made that the general form
-for such tables. Mechanically: a matcher for function-pointer
-and member-pointer types in parameters, members and locals, with that
-one site allowlisted (25.20).
+scope). The one exception the rule once tolerated, a table of captureless callbacks that gtest's `ValuesIn` copies (where an `AnyInvocable` cannot go and a `FunctionRef` into a temporary table entry would dangle), no longer exists in the tree. Mechanically: `tools/style_matchers/function_pointer.query` reports a function pointer or a pointer to a member function in a parameter, field, variable or alias (the canonical type is read), with no allowlist.

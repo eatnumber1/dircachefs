@@ -1,7 +1,7 @@
 ---
 id: rule-program-output
 kind: local
-mechanized: none
+mechanized: style_matcher:program_output
 audience: [author, style-review]
 strength: rule
 section: 1.6a
@@ -12,6 +12,11 @@ index: style
 index_order: 420
 index_with: function-shape
 ---
+
+Program output is `absl::PrintF`, `FPrintF`, `SNPrintF` or `StrFormat`, never
+iostreams or the C printf family; a log line is `LOG`.
+
+<!-- background -->
 
 **Program output is `absl::PrintF`/`FPrintF`/`SNPrintF`/`StrFormat`,
 never iostreams and never the C printf family** (russ, 2026-10-10: "I

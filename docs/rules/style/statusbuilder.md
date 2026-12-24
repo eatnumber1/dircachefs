@@ -1,7 +1,7 @@
 ---
 id: rule-statusbuilder
 kind: local
-mechanized: none
+mechanized: style_matcher:status_without_builder
 audience: [author, style-review]
 strength: rule
 section: 1.6
@@ -12,6 +12,11 @@ index: style
 index_order: 360
 index_with: error-handling-one-page
 ---
+
+A status is built with `dcfs::ErrnoToStatus` or a builder of `dcfs/status.h`,
+never `absl::ErrnoToStatus` or an `absl::...Error` (russ: not `StrCat`).
+
+<!-- background -->
 
 **Build a status one of three ways (russ: StatusBuilder, not `StrCat`).**
 

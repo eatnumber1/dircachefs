@@ -85,7 +85,9 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
     ],
     visibility = ["//tools:__pkg__"],
 )

@@ -1,7 +1,7 @@
 ---
 id: rule-status-only-error-channel
 kind: local
-mechanized: none
+mechanized: repo_shape:errno_outside_wrappers
 audience: [author, style-review]
 strength: rule
 section: 1.6
@@ -12,6 +12,11 @@ index: style
 index_order: 350
 index_with: error-handling-one-page
 ---
+
+`absl::Status` and `StatusOr<T>` are the only error channel: no error codes,
+no `errno` outside the syscall wrappers.
+
+<!-- background -->
 
 **`absl::Status`/`StatusOr<T>` are the only error channel**: no error
 codes, no `errno` outside the syscall wrappers. `std::optional<T>` means

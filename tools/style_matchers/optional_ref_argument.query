@@ -1,0 +1,8 @@
+# docs/style.md 1.2 (rule-optional-ref-arguments): an optional, non-owning,
+# read-only argument is `absl::optional_ref<const T>`, not
+# `const std::optional<T> &`; a small trivially copyable T (two words or less)
+# is passed as `std::optional<T>` by value. So a parameter that is a
+# reference to a `const std::optional<T>` is never right (the canonical type
+# is read, so it is found through an alias too). A reference to a non-const
+# optional is an out-parameter, which the rule does not speak of.
+match parmVarDecl(ours, unless(isImplicit()), hasType(hasCanonicalType(referenceType(pointee(allOf(isConstQualified(), hasDeclaration(classTemplateSpecializationDecl(hasName("::std::optional"))))))))).bind("optional_ref_argument")

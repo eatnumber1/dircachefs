@@ -57,13 +57,18 @@
 | [No char * for strings](/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |
 | [No intentional crashes, the checks](/docs/rules/style/no-crashes-mechanized.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
 | [No first person in reference docs](/docs/rules/style/no-first-person-in-reference-docs.md) | `repo_shape:first_person_in_docs` |
+| [No function pointers for callables](/docs/rules/style/no-function-pointers.md) | `style_matcher:function_pointer` |
 | [No intentional crashes](/docs/rules/style/no-intentional-crashes.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production`, `style_matcher:exit_after_failed_restore` |
 | [No raw syscalls](/docs/rules/style/no-raw-syscalls.md) | `//tools:style_checks_test` |
 | [No test peers](/docs/rules/style/no-test-peers.md) | `style_matcher:friend_of_testonly`, `repo_shape:no_testonly_friends` |
 | [Where \[\[nodiscard\]\] goes](/docs/rules/style/nodiscard.md) | `repo_shape:nodiscard_on_status` |
+| [Optional read-only arguments](/docs/rules/style/optional-ref-arguments.md) | `style_matcher:optional_ref_argument` |
 | [Every pointer says whether it may be null](/docs/rules/style/pointer-nullability.md) | `style_matcher:pointer_without_nullability` |
 | [A POSIX macro comes from its C header](/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
+| [Program output is absl::PrintF](/docs/rules/style/program-output.md) | `style_matcher:program_output` |
 | [A span of a pointer and a count comes from SpanOf](/docs/rules/style/span-of-factory.md) | `repo_shape:unsafe_buffer_pragma` |
+| [Status is the only error channel](/docs/rules/style/status-only-error-channel.md) | `repo_shape:errno_outside_wrappers` |
+| [Build a status with StatusBuilder](/docs/rules/style/statusbuilder.md) | `style_matcher:status_without_builder` |
 | [std::string_view and std::optional](/docs/rules/style/std-optional-string-view.md) | `repo_shape:absl_std_aliases` |
 | [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `repo_shape:style_findings_last` |
 | [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md) | `style_matcher:static_new_state` |

@@ -1,0 +1,11 @@
+# docs/style.md 1.2 (rule-no-function-pointers): no function pointers or
+# pointers to member functions for callables: absl::FunctionRef (called within
+# the call), absl::AnyInvocable (stored), absl::bind_front for a member. A
+# parameter, field, variable or alias (`using Callback = void (*)(int)`, the
+# alias is found where it is made and where it is used: the canonical type is
+# read) of such a type is a finding. A pointer to a data member is not one.
+let fnPointer anyOf(hasType(hasCanonicalType(pointerType(pointee(functionType())))), hasType(hasCanonicalType(memberPointerType(pointee(functionType())))))
+match parmVarDecl(ours, unless(isImplicit()), fnPointer).bind("function_pointer")
+match fieldDecl(ours, fnPointer).bind("function_pointer")
+match varDecl(ours, unless(parmVarDecl()), unless(isImplicit()), fnPointer).bind("function_pointer")
+match typedefNameDecl(ours, fnPointer).bind("function_pointer")

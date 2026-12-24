@@ -326,26 +326,8 @@ use it as design guidance rather than firm rules."
 - Define and read flags (`ABSL_FLAG`, `absl::GetFlag`) only in a program's main
   file, and pass values down as parameters: a library, a header and a test
   source have none. [details](/docs/rules/style/flags-in-main-only.md)
-- **No function pointers or pointers to members for callables** (russ,
-  2026-10-11, on `Scope`'s `void (ProtocolEvents::*begin)(...)` in
-  protocol_events.h: "In general function pointers should not be used,
-  absl::FunctionRef or absl::AnyInvocable are almost always the better
-  choice."). A callable that is only called within the call it is passed
-  to is an `absl::FunctionRef` parameter; one that is stored and called
-  later is an `absl::AnyInvocable` (owning, move-only); a pointer to
-  member bound to an object is `absl::bind_front(&T::f, &obj)` handed to
-  one of those. `Scope` is the example: its `begin` is called once in the
-  constructor (a `FunctionRef`), its `end` is kept for the destructor (an
-  `AnyInvocable` member bound to the events object, which outlives the
-  scope). The one tolerated exception, with its reason at the site: a
-  table of captureless callbacks that must be copied by something that
-  cannot move (the gtest parameter table in dir_cache_fs_test.cc, which
-  `ValuesIn` copies, where `AnyInvocable` cannot go and a `FunctionRef`
-  into a temporary table entry would dangle), which keeps a plain function
-  pointer; this amends the 25.15 ruling that made that the general form
-  for such tables. Mechanically: a matcher for function-pointer
-  and member-pointer types in parameters, members and locals, with that
-  one site allowlisted (25.20).
+- No function pointers or pointers to members for callables: `absl::FunctionRef`
+  when called within the call, `absl::AnyInvocable` when stored. [details](/docs/rules/style/no-function-pointers.md)
 - No `std::function`, `std::unordered_*`, `std::map`/`set`, `std::bind`,
   `std::to_string`, `std::sto*` or `std::chrono`; the finding names each
   Abseil replacement. [details](/docs/rules/style/banned-std-names.md)
@@ -448,9 +430,7 @@ use it as design guidance rather than firm rules."
   is the place for one.
 
 An optional, non-owning, read-only argument is `absl::optional_ref<const T>`,
-not `const std::optional<T>&`, except that a small trivially copyable T (two
-words or less) is passed as `std::optional<T>` by value (above; orchestrator
-rulings, 2026-10-18).
+not `const std::optional<T> &`; a small trivially copyable T is by value. [details](/docs/rules/style/optional-ref-arguments.md)
 
 ### 1.3 Namespaces
 
@@ -697,12 +677,8 @@ filesystem reached differently) needs a different implementation behind
 the same calls: those are the conditions under which an injected object
 earns its place.
 
-**`absl::Status`/`StatusOr<T>` are the only error channel**: no error
-codes, no `errno` outside the syscall wrappers. `std::optional<T>` means
-"absent is normal"; `StatusOr<std::optional<T>>` when it can also fail.
-
-A function returning an owned descriptor carries `[[nodiscard]]`; one
-returning `Status` or `StatusOr` does not, the type already is (1.2).
+`absl::Status` and `StatusOr<T>` are the only error channel: no error codes,
+no `errno` outside the syscall wrappers. [details](/docs/rules/style/status-only-error-channel.md)
 
 **Propagate with Abseil's macros, by their short names** (russ,
 2026-10-10): `RETURN_IF_ERROR` and `ASSIGN_OR_RETURN`, which
@@ -727,73 +703,8 @@ them). A failure a callback cannot return is handled in place, once:
 `FuseRequest::ReplyNone` (FORGET has no reply to carry an error) refuses a
 second reply and logs it. Never `assert`.
 
-**Build a status one of three ways (russ: StatusBuilder, not `StrCat`).**
-
-1. A failed syscall or libc call: `dcfs::ErrnoToStatus(errno, what)`,
-   immediately after the call, never `absl::ErrnoToStatus`: only the dcfs
-   wrapper attaches the `kErrnoTypeUrl` payload that `GetErrnoFromStatus`
-   and `StatusToErrno` read (`status.h:15-19`). An error the kernel should
-   see as a given errno is built the same way (`ErrnoToStatus(ENOTDIR,
-   "the source is not a directory")`, `backing.cc:462`).
-2. Any other new error: a builder helper from `dcfs/status.h`. Abseil has no
-   `absl::InternalErrorBuilder` and the like, so `dcfs/status.h` provides
-   `InternalErrorBuilder()`, `FailedPreconditionErrorBuilder()`,
-   `NotFoundErrorBuilder()`, `InvalidArgumentErrorBuilder()`,
-   `AbortedErrorBuilder()`, `UnimplementedErrorBuilder()`,
-   `AlreadyExistsErrorBuilder()` and `ResourceExhaustedErrorBuilder()`, each
-   returning `absl::StatusBuilder(absl::StatusCode::kX, loc)` with `loc` a
-   defaulted `absl::SourceLocation::current()` parameter, so the status
-   records the caller's line:
-
-   ```
-   return InternalErrorBuilder()
-          << "fuse_session_mount(" << mountpoint << ") failed";
-   ```
-
-   Not `absl::InternalError(absl::StrCat(...))` or any `absl::XError(...)`
-   in production code. A code with no helper uses
-   `absl::StatusBuilder(absl::StatusCode::kX)` directly.
-3. Context on a status from elsewhere: `absl::StatusBuilder(status) <<
-   "..."` or `RETURN_IF_ERROR(expr) << "..."` (tested,
-   `status_test.cc`; used in `main.cc` and `device_id.cc`).
-
-**StatusBuilder keeps the errno payload.** Verified three ways. The header:
-`StatusBuilder(const Status &)` wraps the original status and `SetPayload`
-only adds (`status_builder.h:162-175`, `:290-297`). The source: the built
-result is made by `StatusRep::Clone(message, include_payloads=true, ...)`
-(`status_builder.cc` `SetMessage`; `internal/status_internal.cc:216`). The
-tests: `ErrnoPayloadTest.SurvivesStatusBuilderAnnotation` and
-`...SurvivesAbslReturnIfErrorAnnotation` (`status_test.cc:86,94`) recover
-`ENOENT` from an annotated `ErrnoToStatus`. So add context to an errno
-status with `StatusBuilder`, never by rebuilding it with
-`absl::Status(code, message)` (that drops the payload and `StatusToErrno`
-falls back to its code table). Not verified: `.SetCode()` on an errno
-status (nothing does it). The streamed text is joined as `original;
-added`, so start it with words, not `;` or a space.
-
-**Codes** (production constructor counts):
-- `kFailedPrecondition` (16): a startup check failed (`main.cc:144,186,300`),
-  the cache database is corrupt or belongs to another filesystem
-  (`migrate.cc:54,75,301`, `backing.cc:483`), an object used in a state it
-  cannot be (`sqlite.cc:335`).
-- `kNotFound` (10): the cache has no such row; callers use
-  `absl::IsNotFound` (`metadata_cache.cc:88`, `mount_fds.cc:25`).
-- `kInternal` (5, and every `RET_CHECK`): a broken invariant, or a libfuse
-  call that failed without an errno (`main.cc:483-531`): a bug in dcfs.
-- `kInvalidArgument` (4): malformed input (`file_handle.cc:83`).
-  `kAborted` (2): the inode changed since the mutation resolved it; the
-  caller retries three times, then `EAGAIN` (`metadata_cache.cc:1413`,
-  `dir_cache_fs.cc:824-831`). `kUnimplemented`, `kAlreadyExists`,
-  `kResourceExhausted`: as named.
-- `kUnavailable` is BUSY and LOCKED from SQLite (`EAGAIN`: retry). A
-  failure of the cache database's storage (`SQLITE_IOERR`,
-  `SQLITE_READONLY`) keeps the code and carries an errno payload `EIO`
-  (`sqlite.cc`, item 1: an error the kernel should see as a given errno is
-  built with that errno), so that a caller is not told to retry it.
-- A status that reaches a FUSE reply and means something to the client
-  carries an errno (item 1); without one `StatusToErrno` uses its code
-  table (`kInternal` becomes `ELIBBAD`, `kFailedPrecondition` `EBUSY`): a
-  diagnostic, not an answer.
+A status is built with `dcfs::ErrnoToStatus` or a builder of `dcfs/status.h`,
+never `absl::ErrnoToStatus` or an `absl::...Error` (russ: not `StrCat`). [details](/docs/rules/style/statusbuilder.md)
 
 **Messages (russ's rules for accumulating Status messages).** A status
 gathers text as it travels up the call chain, joined as `first; added;
@@ -1080,14 +991,8 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
      taking the output container by reference, not an immediately
      invoked lambda. Ruling from the 22.5 style review, made by the
      orchestrator under russ's rulings above.
-- **Program output is `absl::PrintF`/`FPrintF`/`SNPrintF`/`StrFormat`,
-  never iostreams and never the C printf family** (russ, 2026-10-10: "I
-  agree", after asking what the 19 sites do: `--version` lines,
-  usage, fsck.dcfs's report routed to stdout or stderr by status, bench's
-  messages and its `snprintf` into dm ioctl structs' fixed `char[]`
-  fields). The output is interface, not logging, so it keeps its bytes and
-  its stream; only the formatting call changes to the type-checked one
-  (`absl::SNPrintF` takes the same buffer and size). Log lines are `LOG`.
+- Program output is `absl::PrintF`, `FPrintF`, `SNPrintF` or `StrFormat`, never
+  iostreams or the C printf family; a log line is `LOG`. [details](/docs/rules/style/program-output.md)
 - Function shape: no `else` after a return, cognitive complexity of at most 15
   (never raise it without russ), a `Status` local declared with its initializer,
   no `if (x.ok())` holding 3+ statements. [details](/docs/rules/style/function-shape-mechanized.md)
@@ -1148,7 +1053,9 @@ each.
   the daemon had, the backing door's poisoned flag, went with the door: russ,
   2026-12-17). Shared
   state lives in `Context` (`context.h:84`) or in an object the caller
-  owns.
+  owns. An immutable, stateless function-local object (an
+  `absl::NoDestructor` of a null object) is no shared state and is allowed; a
+  mutable one is not (Main, 2026-12-23).
 - **No paths after startup.** Objects are reached by descriptor or file
   handle (`FileHandle::Open`); a child is `openat(dir_fd, name, ...)`, never
   a joined path. Only startup uses a path (SOURCE, the cache database).

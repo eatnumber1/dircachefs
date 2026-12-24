@@ -28,6 +28,7 @@ bench/dcfs_bench.cc|main|pointer_without_nullability|1
 bench/dm_delay.cc|Check|pointer_without_nullability|1
 bench/dm_delay.cc|CreateDelayDevice|cert-err33-c|1
 bench/dm_delay.cc|CreateDelayDevice|const_local_value|1
+bench/dm_delay.cc|CreateDelayDevice|program_output|1
 bench/dm_delay.cc|Exists|pointer_without_nullability|1
 bench/dm_delay.cc|OpenControl|const_local_value|1
 bench/error_reporter.cc|SetBenchIterations|pointer_without_nullability|1
@@ -35,11 +36,13 @@ bench/error_reporter.h|<file scope>|pointer_without_nullability|1
 bench/flags.cc|TakeFlag|pointer_without_nullability|1
 bench/flags.cc|TakeNumberFlag|pointer_without_nullability|1
 bench/flags.h|ReadNumber|pointer_without_nullability|1
+bench/helper.cc|RunBenchHelper|program_output|1
 bench/process.cc|<file scope>|modernize-deprecated-headers|1
 bench/process.cc|BenchDcfsProcess::Start|status_dropped|1
 bench/process.cc|BenchDcfsProcess::WaitMounted|misc-include-cleaner|1
 bench/process.cc|BenchDropCaches|cert-err33-c|1
 bench/process.cc|BenchDropCaches|status_dropped|1
+bench/process.cc|BenchDropCaches|program_output|1
 bench/process.cc|BenchIsMounted|const_local_value|1
 bench/process.cc|BenchIsMounted|readability-use-anyofallof|1
 bench/process.cc|BenchIsMounted|status_dropped|1
@@ -48,11 +51,16 @@ bench/process.cc|BenchSleepMicros|const_local_value|1
 bench/process.cc|BenchSleepMicros|google-runtime-int|1
 bench/process.h|<file scope>|google-runtime-int|1
 bench/tree.cc|BenchBigPath|cert-err33-c|1
+bench/tree.cc|BenchBigPath|program_output|1
 bench/tree.cc|BenchEntryPath|cert-err33-c|1
+bench/tree.cc|BenchEntryPath|program_output|1
 bench/tree.cc|MakeBenchTree|cert-err33-c|1
+bench/tree.cc|MakeBenchTree|program_output|1
 bench/tree.cc|MkdirP|cert-err33-c|1
+bench/tree.cc|MkdirP|program_output|1
 bench/tree.cc|WriteFile|cert-err33-c|2
 bench/tree.cc|WriteFile|const_local_value|1
+bench/tree.cc|WriteFile|program_output|2
 bench/tree.h|BenchDeepPath|pointer_without_nullability|1
 dcfs/absolute_paths_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/asan_runtime_test.cc|DeleteScalar|pointer_without_nullability|1
@@ -94,6 +102,7 @@ dcfs/backing.cc|RecordNewChild|const_local_value|3
 dcfs/backing.cc|RecordNewChild|pointer_without_nullability|1
 dcfs/backing.cc|RecordPhase3Attrs|pointer_without_nullability|1
 dcfs/backing.cc|RecordPhase3Xattr|pointer_without_nullability|1
+dcfs/backing.cc|RecordPhase3Xattr|optional_ref_argument|1
 dcfs/backing.cc|RecordTmpfile|capturing_mutating_lambda|1
 dcfs/backing.cc|RecordTmpfile|const_local_value|2
 dcfs/backing.cc|RefreshAttrs|const_local_value|1
@@ -118,7 +127,10 @@ dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|SyncBacking|const_local_value|1
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
 dcfs/backing.cc|VerifyBackingIdentity|misc-include-cleaner|1
+dcfs/backing.cc|CheckRootMatchesCache|optional_ref_argument|1
+dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1
 dcfs/backing.h|<file scope>|pointer_without_nullability|10
+dcfs/backing.h|<file scope>|optional_ref_argument|1
 dcfs/backing_boundary_test.cc|TEST_F|pointer_without_nullability|3
 dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|17
 dcfs/backing_fault_test.cc|FailThisSqliteCall|pointer_without_nullability|1
@@ -170,9 +182,11 @@ dcfs/backing_syscalls.cc|syscalls::writev|pointer_without_nullability|1
 dcfs/backing_syscalls.h|<file scope>|pointer_without_nullability|31
 dcfs/backing_syscalls_hooks_test.cc|<file scope>|pointer_without_nullability|4
 dcfs/backing_syscalls_hooks_test.cc|WrapBackingRead|pointer_without_nullability|1
+dcfs/backing_syscalls_hooks_test.cc|WrapBackingRead|status_without_builder|1
 dcfs/backing_syscalls_hooks_test.cc|WrapGetxattr|pointer_without_nullability|1
 dcfs/backing_syscalls_hooks_test.cc|WrapListxattr|pointer_without_nullability|1
 dcfs/backing_syscalls_hooks_test.cc|WrapRead|pointer_without_nullability|1
+dcfs/backing_syscalls_hooks_test.cc|Injected|status_without_builder|1
 dcfs/backing_syscalls_hooks_test_fakes.h|<file scope>|pointer_without_nullability|4
 dcfs/backing_syscalls_test.cc|<file scope>|pointer_without_nullability|2
 dcfs/backing_syscalls_test.cc|CallEveryBackingWrapper|cppcoreguidelines-avoid-magic-numbers|5
@@ -284,6 +298,7 @@ dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|NoteXattrRace|pointer_without_nullability|1
 dcfs/dir_cache_fs.h|<file scope>|pointer_without_nullability|3
+dcfs/dir_cache_fs.h|<file scope>|optional_ref_argument|1
 dcfs/dir_cache_fs.h|OpenForWriteSet|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
 dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|4
@@ -324,7 +339,6 @@ dcfs/dir_cache_fs_test.cc|FailCommitsFromTheNextStatx|pointer_without_nullabilit
 dcfs/dir_cache_fs_test.cc|FailInjected|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|FakeBackingIoctl|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|FakeInodeNumbers|static_new_state|1
-dcfs/dir_cache_fs_test.cc|FakePlaceholders|static_new_state|1
 dcfs/dir_cache_fs_test.cc|FakeSubvolumeOrRealIoctl|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|FakeSubvolumes|static_new_state|1
 dcfs/dir_cache_fs_test.cc|ForgetOn|const_local_value|1
@@ -333,6 +347,7 @@ dcfs/dir_cache_fs_test.cc|INSTANTIATE_TEST_SUITE_P|modernize-type-traits|1
 dcfs/dir_cache_fs_test.cc|InjectedFault|const_local_value|1
 dcfs/dir_cache_fs_test.cc|InjectedFault|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|InodeRows|const_local_value|1
+dcfs/dir_cache_fs_test.cc|InodeRows|status_without_builder|1
 dcfs/dir_cache_fs_test.cc|Install|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|List|const_local_value|1
 dcfs/dir_cache_fs_test.cc|List|cppcoreguidelines-avoid-magic-numbers|2
@@ -345,6 +360,7 @@ dcfs/dir_cache_fs_test.cc|MakeTree|const_local_value|1
 dcfs/dir_cache_fs_test.cc|MakeTree|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Measure|const_local_value|3
 dcfs/dir_cache_fs_test.cc|Measure|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs_test.cc|Measure|program_output|1
 dcfs/dir_cache_fs_test.cc|Measured|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|Mkdir|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|MkdirBody|cppcoreguidelines-avoid-magic-numbers|1
@@ -371,6 +387,7 @@ dcfs/dir_cache_fs_test.cc|Request|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Run|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|Run|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs_test.cc|RunCrashWorkload|static_new_state|1
+dcfs/dir_cache_fs_test.cc|RunCrashWorkload|function_pointer|1
 dcfs/dir_cache_fs_test.cc|SendOn|const_local_value|1
 dcfs/dir_cache_fs_test.cc|SendOn|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|SetAtime|const_local_value|1
@@ -407,6 +424,7 @@ dcfs/dir_cache_fs_test.cc|TearDown|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|TestBody|misc-override-with-different-visibility|2
 dcfs/dir_cache_fs_test.cc|ThreadGroups|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|WarmListingSteps|pointer_without_nullability|1
+dcfs/dir_cache_fs_test.cc|WarmListingSteps|program_output|1
 dcfs/dir_cache_fs_test.cc|WatchDrops|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|capturing_mutating_lambda|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|pointer_without_nullability|1
@@ -444,6 +462,7 @@ dcfs/file_handle_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fixed_string_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/fsck.cc|CheckCacheDatabase|const_local_value|1
 dcfs/fsck.cc|FsckMain|const_local_value|2
+dcfs/fsck.cc|FsckMain|program_output|2
 dcfs/fsck.cc|FstabOptions|const_local_value|1
 dcfs/fsck.cc|FstabOptions|performance-no-automatic-move|1
 dcfs/fsck.cc|Inspect|capturing_mutating_lambda|2
@@ -473,6 +492,7 @@ dcfs/fuse_request_channel_test.cc|TEST|const_local_value|1
 dcfs/fuse_request_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/fuse_request_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/instance_lock_test.cc|OpenCache|cppcoreguidelines-avoid-magic-numbers|1
+dcfs/instance_lock_test.cc|Acquire|status_without_builder|1
 dcfs/lifetime_table.h|Step|pointer_without_nullability|11
 dcfs/log_open_flags_test.cc|TEST|const_local_value|1
 dcfs/main.cc|<file scope>|pointer_without_nullability|1
@@ -481,6 +501,7 @@ dcfs/main.cc|CheckNoMoreAccessThanRoot|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/main.cc|Main|const_local_value|3
 dcfs/main.cc|MountHelperMain|readability-function-cognitive-complexity|1
 dcfs/main.cc|MountHelperMain|status_dropped|1
+dcfs/main.cc|MountHelperMain|program_output|1
 dcfs/main.cc|OpenHardenedCacheFile|const_local_value|1
 dcfs/main.cc|OpenHardenedCacheFile|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/main.cc|RaiseFileLimit|const_local_value|1
@@ -532,6 +553,7 @@ dcfs/metadata_cache.cc|TouchAtime|readability-isolate-declaration|1
 dcfs/metadata_cache.cc|UpsertInode|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|UpsertInode|const_local_value|1
 dcfs/metadata_cache.cc|XattrsComplete|capturing_mutating_lambda|1
+dcfs/metadata_cache.cc|SameAttrs|optional_ref_argument|2
 dcfs/metadata_cache.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache.h|<file scope>|pointer_without_nullability|4
 dcfs/metadata_cache.h|Mutation|pointer_without_nullability|1
@@ -546,9 +568,16 @@ dcfs/metadata_cache_test.cc|TEST_F|modernize-use-emplace|1
 dcfs/metadata_cache_test.cc|TEST_F|pointer_without_nullability|29
 dcfs/metadata_cache_test.cc|TEST_F|readability-isolate-declaration|1
 dcfs/metadata_cache_test.cc|TEST_F|status_uninitialized|1
+dcfs/metadata_cache_test.cc|TEST_F|status_without_builder|4
 dcfs/migrate_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/migrate_test.cc|TEST_F|pointer_without_nullability|2
 dcfs/migrate_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|1
+dcfs/mount_context.cc|CheckContextCanApply|status_without_builder|1
+dcfs/mount_context.cc|ChooseContext|optional_ref_argument|1
+dcfs/mount_context.cc|ContextMountOption|status_without_builder|2
+dcfs/mount_context.cc|ExplainContextFailure|optional_ref_argument|1
+dcfs/mount_context.cc|SelinuxStateOf|optional_ref_argument|1
+dcfs/mount_context.h|<file scope>|optional_ref_argument|3
 dcfs/mount_dcfs.cc|GenericFlagRequest|pointer_without_nullability|1
 dcfs/mount_dcfs.cc|ParseHelperArgsImpl|const_local_value|1
 dcfs/mount_dcfs.cc|ParseHelperArgsImpl|readability-function-cognitive-complexity|1
@@ -561,6 +590,7 @@ dcfs/mount_dcfs.h|<file scope>|google-runtime-int|1
 dcfs/mount_dcfs_test.cc|TEST|bugprone-unchecked-optional-access|2
 dcfs/mount_dcfs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mount_dcfs_test.cc|TEST|google-runtime-int|2
+dcfs/mount_flags.cc|ApplyOne|status_without_builder|1
 dcfs/mounts_below.cc|ForcedReadOnlyIn|const_local_value|1
 dcfs/mounts_below.cc|ForcedReadOnlyIn|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1
@@ -576,6 +606,8 @@ dcfs/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/proc_status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/protocol_events.h|<file scope>|pointer_without_nullability|1
+dcfs/protocol_events.h|<file scope>|function_pointer|1
+dcfs/protocol_events.h|Scope|function_pointer|2
 dcfs/query_plan_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/remount.cc|RemountDcfs|google-runtime-int|1
 dcfs/ret_check.h|<file scope>|modernize-use-constraints|2
@@ -597,6 +629,8 @@ dcfs/session_loop_test.cc|PipeDuringIdleWait|pointer_without_nullability|1
 dcfs/session_loop_test.cc|RunLoop|status_uninitialized|1
 dcfs/session_loop_test.cc|TEST|readability-implicit-bool-conversion|1
 dcfs/session_loop_test.cc|__wrap_poll|pointer_without_nullability|1
+dcfs/session_loop_test.cc|BlockedSignals|status_without_builder|2
+dcfs/session_loop_test.cc|Init|status_without_builder|1
 dcfs/smoke_test.cc|TEST|misc-use-internal-linkage|1
 dcfs/sqlite.cc|ApplyOpenPragmas|const_local_value|1
 dcfs/sqlite.cc|Connection::Get|pointer_without_nullability|1
@@ -616,19 +650,31 @@ dcfs/sqlite.h|Statement::BindAll|capturing_mutating_lambda|1
 dcfs/sqlite.h|Statement::BindAll|pointer_without_nullability|1
 dcfs/sqlite.h|Statement::BindAll|status_dropped|1
 dcfs/sqlite.h|Statement::BindAll|status_uninitialized|1
+dcfs/sqlite.h|Statement::Bind|optional_ref_argument|1
 dcfs/sqlite_durable_test.cc|TEST_F|pointer_without_nullability|4
 dcfs/sqlite_files_at.cc|<file scope>|pointer_without_nullability|9
+dcfs/sqlite_files_at.cc|<file scope>|function_pointer|12
 dcfs/sqlite_files_at.cc|Access|pointer_without_nullability|1
 dcfs/sqlite_files_at.cc|Lstat|pointer_without_nullability|2
 dcfs/sqlite_files_at.cc|Open|pointer_without_nullability|1
 dcfs/sqlite_files_at.cc|OpenDirectory|pointer_without_nullability|2
 dcfs/sqlite_files_at.cc|Stat|pointer_without_nullability|2
 dcfs/sqlite_files_at.cc|StatAt|pointer_without_nullability|2
+dcfs/sqlite_files_at.cc|StatAt|function_pointer|1
 dcfs/sqlite_files_at.cc|Uninstall|pointer_without_nullability|1
 dcfs/sqlite_files_at.cc|Unlink|pointer_without_nullability|1
+dcfs/sqlite_files_at.cc|Generic|function_pointer|1
+dcfs/sqlite_files_at.cc|Own|function_pointer|1
+dcfs/sqlite_files_at.cc|SqliteFilesAt::Install|status_without_builder|4
+dcfs/sqlite_files_at.cc|SqliteFilesAt::Reaches|status_without_builder|2
+dcfs/sqlite_files_at.cc|SqliteFilesAt::RenameAside|status_without_builder|1
 dcfs/sqlite_files_at_test.cc|<file scope>|pointer_without_nullability|2
 dcfs/sqlite_files_at_test.cc|TEST|pointer_without_nullability|5
+dcfs/sqlite_files_at_test.cc|TEST|function_pointer|2
 dcfs/sqlite_files_at_test.cc|UnixVfsReplaced|pointer_without_nullability|1
+dcfs/sqlite_files_at_test.cc|CountRows|status_without_builder|1
+dcfs/sqlite_files_at_test.cc|FakeUnix|function_pointer|2
+dcfs/sqlite_files_at_test.cc|RemoveWithNoDescriptorLeft|status_without_builder|2
 dcfs/sqlite_test.cc|RowExists|status_dropped|1
 dcfs/sqlite_test.cc|TEST|capturing_mutating_lambda|4
 dcfs/sqlite_test.cc|TEST|const_local_value|1
@@ -636,7 +682,9 @@ dcfs/sqlite_test.cc|TEST_F|bugprone-unchecked-optional-access|1
 dcfs/sqlite_test.cc|TEST_F|const_local_value|1
 dcfs/sqlite_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/sqlite_test.cc|TEST|status_uninitialized|4
+dcfs/sqlite_test.cc|TEST|status_without_builder|1
 dcfs/sqlite_test.cc|TEST_F|pointer_without_nullability|6
+dcfs/sqlite_test.cc|TEST_F|status_without_builder|4
 dcfs/sqlite_test.cc|TestTmpFile|concurrency-mt-unsafe|1
 dcfs/startup_channel.cc|AwaitReportAndExit|misc-include-cleaner|1
 dcfs/startup_channel.cc|DescribeWaitStatus|misc-include-cleaner|3
@@ -659,6 +707,8 @@ dcfs/status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/status_test.cc|TEST|misc-include-cleaner|2
 dcfs/status_test.cc|const struct {|const_local_value|1
 dcfs/subprocess.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
+dcfs/subprocess.cc|ForwardIfReady|optional_ref_argument|1
+dcfs/subprocess.cc|Signals|optional_ref_argument|1
 dcfs/subprocess.h|<file scope>|pointer_without_nullability|1
 dcfs/subprocess_test.cc|<file scope>|pointer_without_nullability|3
 dcfs/subprocess_test.cc|RunSh|const_local_value|1
@@ -718,6 +768,7 @@ dcfs/syscalls.cc|umount2|const_local_value|1
 dcfs/syscalls.cc|utimensat|const_local_value|1
 dcfs/syscalls.cc|write|pointer_without_nullability|1
 dcfs/syscalls.cc|writev|pointer_without_nullability|1
+dcfs/syscalls.cc|sigaction|function_pointer|1
 dcfs/syscalls.h|<file scope>|google-runtime-int|4
 dcfs/syscalls.h|<file scope>|pointer_without_nullability|25
 # linux_dirent64: the kernel's name for the getdents64 record, restated here.
@@ -738,14 +789,18 @@ dcfs/syscalls_test.cc|TEST_F|const_local_value|25
 dcfs/syscalls_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/syscalls_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1
+dcfs/syslog_sink.cc|ConnectTo|status_without_builder|1
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|bugprone-macro-parentheses|2
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|misc-include-cleaner|2
 dcfs/testonly/backing_fixture.h|SetUp|concurrency-mt-unsafe|1
+dcfs/testonly/cache_vs_backing.cc|XattrNames|status_without_builder|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|concurrency-mt-unsafe|1
 dcfs/testonly/cost_counter.cc|CostCounter::Publish|pointer_without_nullability|1
+dcfs/testonly/cost_counter.cc|CostCounter::Publish|status_without_builder|1
 dcfs/testonly/cost_counter.cc|MakeCostCounter|pointer_without_nullability|1
 dcfs/testonly/cost_counter.h|<file scope>|pointer_without_nullability|2
 dcfs/testonly/cost_counter_test.cc|TEST_F|pointer_without_nullability|1
+dcfs/testonly/cost_counter_test.cc|DirectoryEvents|status_without_builder|3
 dcfs/testonly/fake_bookkeeping.h|<file scope>|pointer_without_nullability|1
 dcfs/testonly/fake_bookkeeping.h|OpenForWriteSet|pointer_without_nullability|1
 dcfs/testonly/fault_syscall_before_phase1.cc|WrapBeginRemove|const_local_value|1
@@ -756,6 +811,11 @@ dcfs/testonly/files.h|ListTree|const_local_value|1
 dcfs/testonly/files.h|ListTree|misc-no-recursion|1
 dcfs/testonly/files.h|RemoveAll|const_local_value|1
 dcfs/testonly/instruction_pins.cc|AccountForTestCode|pointer_without_nullability|1
+dcfs/testonly/instruction_pins.cc|Finish|status_without_builder|1
+dcfs/testonly/instruction_pins.cc|Read|status_without_builder|1
+dcfs/testonly/instruction_pins.cc|ReadCost|status_without_builder|1
+dcfs/testonly/instruction_pins.cc|ReadFunctionRow|status_without_builder|1
+dcfs/testonly/instruction_pins.cc|ReadOperationRow|status_without_builder|1
 dcfs/testonly/invariant_checker.cc|CheckSubvolume|cppcoreguidelines-use-enum-class|1
 dcfs/testonly/invariant_checker.cc|CheckUnheldRow|pointer_without_nullability|2
 dcfs/testonly/invariant_checker.cc|HasDirtyRow|capturing_mutating_lambda|1
@@ -838,16 +898,23 @@ dcfs/testonly/io_counts_wraps.cc|__wrap_pwritev|pointer_without_nullability|1
 dcfs/testonly/lifetime_walk.cc|<file scope>|pointer_without_nullability|3
 dcfs/testonly/lifetime_walk.cc|FakeFd|pointer_without_nullability|1
 dcfs/testonly/lifetime_walk.cc|Successor|pointer_without_nullability|1
+dcfs/testonly/lifetime_walk.cc|RoleText|optional_ref_argument|1
 dcfs/testonly/lifetime_walk_main.cc|main|pointer_without_nullability|1
+dcfs/testonly/lifetime_walk_main.cc|Select|status_without_builder|1
+dcfs/testonly/lifetime_walk_main.cc|Write|status_without_builder|1
 dcfs/testonly/main_recorder.cc|MainProtocolEvents|concurrency-mt-unsafe|2
 dcfs/testonly/observers.h|Add|pointer_without_nullability|1
 dcfs/testonly/observers.h|Remove|pointer_without_nullability|1
+dcfs/testonly/probe_fails_once.cc|WrapBackingNlink|status_without_builder|1
+dcfs/testonly/process.cc|BoundUnixDatagramSocket|status_without_builder|1
+dcfs/testonly/recover_dirty_fails_once.cc|WrapRecoverDirty|status_without_builder|1
 dcfs/testonly/skip_mark_attrs_unknown.cc|<file scope>|pointer_without_nullability|1
 dcfs/testonly/skip_mark_attrs_unknown.cc|__wrap_sqlite3_step|pointer_without_nullability|2
 dcfs/testonly/skip_mark_unknown.cc|<file scope>|pointer_without_nullability|1
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|const_local_value|1
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|pointer_without_nullability|1
 dcfs/testonly/status_wire_test.cc|TEST|const_local_value|1
+dcfs/testonly/status_wire_test.cc|RoundTrip|status_without_builder|1
 dcfs/testonly/syscalls_extra.cc|Bpf|pointer_without_nullability|1
 dcfs/testonly/syscalls_extra.cc|IoSubmitOne|pointer_without_nullability|1
 dcfs/testonly/syscalls_extra.cc|Madvise|pointer_without_nullability|1
@@ -856,6 +923,9 @@ dcfs/testonly/syscalls_extra.cc|Mprotect|pointer_without_nullability|1
 dcfs/testonly/syscalls_extra.cc|Mremap|pointer_without_nullability|1
 dcfs/testonly/syscalls_extra.cc|RemapFilePages|pointer_without_nullability|1
 dcfs/testonly/syscalls_extra.cc|Rseq|pointer_without_nullability|1
+dcfs/testonly/syscalls_extra.cc|Recvmsg|status_without_builder|1
+dcfs/testonly/syscalls_extra.cc|StatmountSuperblockFlags|status_without_builder|1
+dcfs/testonly/syscalls_extra.cc|UnixAddress|status_without_builder|1
 dcfs/testonly/syscalls_extra.h|<file scope>|pointer_without_nullability|7
 dcfs/testonly/syscalls_extra_test.cc|SecondByteOf|pointer_without_nullability|2
 dcfs/testonly/thread_at_fsuid.h|ThreadAtFsuid|pointer_without_nullability|1
@@ -917,6 +987,8 @@ dcfs/testonly/trace_recorder_test.cc|TEST_F|const_local_value|22
 dcfs/testonly/trace_recorder_test.cc|TEST_F|misc-include-cleaner|1
 dcfs/testonly/trace_recorder_test.cc|TEST_F|pointer_without_nullability|1
 dcfs/testonly/wrapper_calls.cc|SectionIndex|pointer_without_nullability|1
+dcfs/time_convert.cc|FromTimespec|status_without_builder|1
+dcfs/time_convert.cc|TimespecFromTime|status_without_builder|1
 dcfs/ubsan_runtime_test.cc|CallThroughDerived|pointer_without_nullability|1
 dcfs/ubsan_runtime_test.cc|Escape|pointer_without_nullability|1
 dcfs/ubsan_runtime_test.cc|LoadInt|pointer_without_nullability|1
@@ -927,7 +999,12 @@ dcfs/umount_helper_test.cc|LockDir|concurrency-mt-unsafe|1
 dcfs/umount_helper_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|4
 test/qemu/combined_link.cc|CombinedLink::CombinedLink|pointer_without_nullability|1
 test/qemu/combined_link.cc|CombinedLink::Create|pointer_without_nullability|1
+test/qemu/combined_link.cc|CombinedLink::Create|status_without_builder|1
 test/qemu/combined_link.cc|CombinedLink::SetDevice|pointer_without_nullability|1
+test/qemu/combined_link.cc|CombinedLink::SetDevice|status_without_builder|1
+test/qemu/combined_link.cc|ClosedWithIoInFlight|status_without_builder|1
+test/qemu/combined_link.cc|CombinedLink::Receive|status_without_builder|2
+test/qemu/combined_link.cc|CombinedLink::ServeDevice|status_without_builder|1
 test/qemu/combined_link.h|<file scope>|pointer_without_nullability|7
 test/qemu/combined_link.h|SetInterrupt|pointer_without_nullability|1
 test/qemu/combined_link_accept_test.cc|<file scope>|pointer_without_nullability|5
@@ -936,11 +1013,17 @@ test/qemu/combined_link_disks_test.cc|StartRunner|pointer_without_nullability|1
 test/qemu/combined_link_test.cc|<file scope>|pointer_without_nullability|5
 test/qemu/combined_link_test.cc|StartRunner|pointer_without_nullability|1
 test/qemu/cost_cpu_stat.cc|Take|pointer_without_nullability|1
+test/qemu/cost_cpu_stat.cc|Take|status_without_builder|1
+test/qemu/cost_cpu_stat.cc|ParseCpuStat|status_without_builder|1
 test/qemu/cost_line.cc|CostShardWordFromEnvironment|status_dropped|1
 test/qemu/cost_line.cc|DaemonCountsReport|status_dropped|1
 test/qemu/cost_line.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 test/qemu/cost_report.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 test/qemu/cost_report.cc|main|pointer_without_nullability|1
+test/qemu/cov_collect.cc|CollectCoverage|status_without_builder|1
+test/qemu/cov_collect.cc|ExtractProfiles|status_without_builder|2
+test/qemu/cov_collect.cc|ParseOctal|status_without_builder|1
+test/qemu/cov_collect.cc|ToolsDirectory|status_without_builder|1
 test/qemu/cov_collect_main.cc|ParseArguments|pointer_without_nullability|1
 test/qemu/cov_collect_main.cc|ReadEnvironment|pointer_without_nullability|1
 test/qemu/cov_collect_main.cc|main|pointer_without_nullability|1
@@ -956,17 +1039,28 @@ test/qemu/fake_clock.cc|main|status_dropped|1
 test/qemu/fake_cov_script.cc|main|pointer_without_nullability|1
 test/qemu/fake_qemu.cc|main|pointer_without_nullability|1
 test/qemu/fake_qemu.cc|main|status_dropped|1
+test/qemu/fake_qemu.cc|main|program_output|1
 test/qemu/fake_taskset.cc|main|pointer_without_nullability|1
 test/qemu/fake_timeout.cc|main|status_dropped|1
 test/qemu/fake_tool.cc|main|pointer_without_nullability|1
 test/qemu/fake_tools.cc|main|pointer_without_nullability|2
+test/qemu/fake_tools.cc|main|program_output|1
+test/qemu/fake_uml_console.cc|Serve|status_without_builder|1
 test/qemu/fake_uml_host.cc|main|pointer_without_nullability|1
 test/qemu/flight_channel_check.cc|main|pointer_without_nullability|1
+test/qemu/flight_channel_check.cc|CheckPattern|status_without_builder|2
 test/qemu/flight_channel_check_test.cc|Check|pointer_without_nullability|1
 test/qemu/flight_channel_check_test.cc|Check|status_dropped|1
 test/qemu/flight_channel_check_test.cc|Run|pointer_without_nullability|1
 test/qemu/flight_channel_check_test.cc|Run|status_dropped|1
 test/qemu/flight_check_binaries_test.cc|Run|status_dropped|1
+test/qemu/flight_decoder.cc|DecodeFlightPage|status_without_builder|3
+test/qemu/flight_decoder.cc|DecodeRecord|status_without_builder|1
+test/qemu/flight_decoder.cc|LongRecord|status_without_builder|2
+test/qemu/flight_decoder.cc|PaddingLength|status_without_builder|2
+test/qemu/flight_decoder.cc|ShortRecord|status_without_builder|1
+test/qemu/flight_decoder.cc|TimeRecord|status_without_builder|1
+test/qemu/flight_filter_eval.cc|Error|status_without_builder|1
 test/qemu/flight_recorder_check.cc|CheckCpuCounters|pointer_without_nullability|1
 test/qemu/flight_recorder_check.cc|CheckCpuMarkers|pointer_without_nullability|1
 test/qemu/flight_recorder_check.cc|CheckSetup|pointer_without_nullability|1
@@ -975,16 +1069,33 @@ test/qemu/flight_recorder_check.cc|ParseStatsLine|pointer_without_nullability|2
 test/qemu/flight_recorder_check.cc|ParseStatsRecord|pointer_without_nullability|2
 test/qemu/flight_recorder_check.cc|ReadCounter|pointer_without_nullability|1
 test/qemu/flight_recorder_check.cc|StatsLineCpu|pointer_without_nullability|1
+test/qemu/flight_recorder_check.cc|CheckKilledStream|status_without_builder|2
+test/qemu/flight_recorder_check.cc|CheckMarkers|status_without_builder|2
+test/qemu/flight_recorder_check.cc|CheckNoRecorderStream|status_without_builder|1
+test/qemu/flight_recorder_check.cc|CheckRecorderStream|status_without_builder|2
 test/qemu/flight_recorder_check_main.cc|main|pointer_without_nullability|1
 test/qemu/flight_recorder_failed_check_main.cc|main|pointer_without_nullability|1
 test/qemu/flight_recorder_killed_check_main.cc|main|pointer_without_nullability|1
 test/qemu/flight_recorder_markers_check_main.cc|main|pointer_without_nullability|1
+test/qemu/flight_stream.cc|EncodeFlightRecord|status_without_builder|1
+test/qemu/gtest_filter_word.cc|GuestFilterWord|status_without_builder|2
 test/qemu/guest/backing_probes.cc|MakeAlignedBuffer|pointer_without_nullability|1
 test/qemu/guest/backing_probes.h|<file scope>|pointer_without_nullability|1
+test/qemu/guest/btrfs_root_item.cc|Unsupported|status_without_builder|1
 test/qemu/guest/caller_capabilities_test.cc|<file scope>|pointer_without_nullability|4
+test/qemu/guest/caller_capabilities_test.cc|<file scope>|function_pointer|2
+test/qemu/guest/caller_capabilities_test.cc|AsRootWithoutBothWays|program_output|1
+test/qemu/guest/caller_capabilities_test.cc|TEST|program_output|1
 test/qemu/guest/crashed_daemon_test.cc|TEST_F|pointer_without_nullability|2
+test/qemu/guest/crashed_daemon_test.cc|BecomeHolder|status_without_builder|1
+test/qemu/guest/crashed_daemon_test.cc|LockFileOf|status_without_builder|1
+test/qemu/guest/crashed_daemon_test.cc|Start|status_without_builder|1
 test/qemu/guest/cthon04_failure_test.cc|TEST_F|pointer_without_nullability|6
 test/qemu/guest/cthon04_test.h|StartServer|pointer_without_nullability|5
+test/qemu/guest/cut_arm.cc|ArmCut|program_output|2
+test/qemu/guest/daemon_costs.cc|CostsOf|status_without_builder|1
+test/qemu/guest/daemon_costs.cc|CountInto|status_without_builder|1
+test/qemu/guest/daemon_costs.cc|Counter|status_without_builder|1
 test/qemu/guest/deadlock.cc|FuseWaiting|pointer_without_nullability|1
 test/qemu/guest/deadlock.cc|InFlightDoubt|pointer_without_nullability|1
 test/qemu/guest/deadlock.cc|ReadProcessTasks|pointer_without_nullability|1
@@ -993,78 +1104,249 @@ test/qemu/guest/deadlock.cc|TaskDoubt|pointer_without_nullability|1
 test/qemu/guest/deadlock.cc|WaiterDoubt|pointer_without_nullability|1
 test/qemu/guest/deadlock.h|<file scope>|pointer_without_nullability|1
 test/qemu/guest/deployment_systemd.cc|main|pointer_without_nullability|1
+test/qemu/guest/deployment_systemd.cc|BootNumber|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|ColdListingReadsTheDisk|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|DcfsQuietAboutMountpoints|status_without_builder|3
+test/qemu/guest/deployment_systemd.cc|FailsWith|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|FileIs|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|ListingIs|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|Load|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|MissingBindsAreEmptyAndRefuseChanges|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|MountsAreActive|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|NoDeletedSubvolumeHeld|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|PreviousEndWas|status_without_builder|2
+test/qemu/guest/deployment_systemd.cc|PreviousHandleStillOpens|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|ReplacedSnapshotIsFreed|status_without_builder|2
+test/qemu/guest/deployment_systemd.cc|RunCapture|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|SectorsRead|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|SystemdCheckQuiet|status_without_builder|1
+test/qemu/guest/deployment_systemd.cc|WarmListingReadsNothing|status_without_builder|1
+test/qemu/guest/deployment_test.cc|ExpectContents|status_without_builder|1
+test/qemu/guest/deployment_test.cc|ExpectGone|status_without_builder|1
+test/qemu/guest/deployment_test.cc|ExpectListed|status_without_builder|1
+test/qemu/guest/deployment_test.cc|NextDirent|status_without_builder|1
 test/qemu/guest/destroy_open_file_test.cc|ExpectTheMapping|pointer_without_nullability|1
+test/qemu/guest/destroy_open_file_test.cc|BlockedMask|status_without_builder|2
+test/qemu/guest/destroy_open_file_test.cc|LookAt|status_without_builder|1
 test/qemu/guest/dio_alignment_test.cc|StatxAlignment|status_dropped|1
+test/qemu/guest/dio_alignment_test.cc|DiskSectors|status_without_builder|1
+test/qemu/guest/dio_alignment_test.cc|Job|status_without_builder|1
+test/qemu/guest/dio_alignment_test.cc|LogicalBlockSize|status_without_builder|1
+test/qemu/guest/dio_alignment_test.cc|TEST|program_output|1
+test/qemu/guest/dio_alignment_test.cc|VerifyOps|status_without_builder|2
+test/qemu/guest/dio_alignment_test.cc|WriteOps|status_without_builder|1
 test/qemu/guest/disk_counters_test.cc|ReadDiskstats|pointer_without_nullability|1
+test/qemu/guest/disk_counters_test.cc|ReadDiskstats|status_without_builder|2
 test/qemu/guest/disk_counters_test.cc|operator()|pointer_without_nullability|1
+test/qemu/guest/disk_counters_test.cc|Snapshot|status_without_builder|1
+test/qemu/guest/disk_counters_test.cc|TEST|program_output|1
+test/qemu/guest/drop_caches_main.cc|main|program_output|1
+test/qemu/guest/elf_interpreter.cc|HasInterpreter|status_without_builder|3
 test/qemu/guest/fault_disk.cc|FaultDisk::Switch|pointer_without_nullability|1
+test/qemu/guest/flight_channel_kill_test.cc|TEST|program_output|1
+test/qemu/guest/flight_channel_test.cc|TEST|program_output|1
+test/qemu/guest/flight_pages_test.cc|ExtractMarkerText|status_without_builder|1
+test/qemu/guest/flight_pages_test.cc|ParseMarker|status_without_builder|3
+test/qemu/guest/flight_pages_test.cc|ParseStat|status_without_builder|2
 test/qemu/guest/flight_reader.cc|DrainCpuPipe|pointer_without_nullability|1
 test/qemu/guest/flight_reader.cc|DrainFlightPages|pointer_without_nullability|1
 test/qemu/guest/flight_reader.cc|ParseCounter|pointer_without_nullability|1
+test/qemu/guest/flight_reader.cc|ParseCounter|status_without_builder|2
+test/qemu/guest/flight_reader.cc|ListFlightCpus|status_without_builder|1
 test/qemu/guest/flight_reader.h|<file scope>|pointer_without_nullability|1
+test/qemu/guest/flight_reader_test.cc|ExtractMarkerText|status_without_builder|1
+test/qemu/guest/flight_reader_test.cc|ParseMarker|status_without_builder|3
+test/qemu/guest/flight_reader_test.cc|WalkWire|status_without_builder|3
 test/qemu/guest/flight_recorder.cc|main|pointer_without_nullability|1
+test/qemu/guest/flight_recorder.cc|FlushRecorder|status_without_builder|1
+test/qemu/guest/flight_recorder.cc|ReadMode|status_without_builder|1
+test/qemu/guest/flight_recorder.cc|RecordUntilStopped|status_without_builder|1
+test/qemu/guest/flight_recorder.cc|StopRecorder|status_without_builder|1
+test/qemu/guest/flight_recorder_kill_test.cc|RunFlush|status_without_builder|1
+test/qemu/guest/fsync_facts.cc|KernelIsAtLeast|status_without_builder|1
+test/qemu/guest/fsync_facts.cc|VariantFilesystem|status_without_builder|1
+test/qemu/guest/golden.cc|ExpandGolden|status_without_builder|1
 test/qemu/guest/golden_expand.cc|main|pointer_without_nullability|1
+test/qemu/guest/guest.cc|LacksWritebackFloor|status_without_builder|1
 test/qemu/guest/guest_test.cc|Reply|pointer_without_nullability|1
+test/qemu/guest/guest_test.cc|TEST|status_without_builder|1
 test/qemu/guest/handle_open_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/handle_open_test.cc|PrintTo|pointer_without_nullability|1
+test/qemu/guest/handle_open_test.cc|OpenByHandleAfter|status_without_builder|1
 test/qemu/guest/kernel_cache_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_btrfs_commit_test.cc|TEST_F|pointer_without_nullability|1
+test/qemu/guest/kernel_facts_btrfs_commit_test.cc|BeginTransaction|status_without_builder|1
+test/qemu/guest/kernel_facts_btrfs_commit_test.cc|EventGeneration|status_without_builder|1
+test/qemu/guest/kernel_facts_btrfs_commit_test.cc|FsInfo|status_without_builder|1
+test/qemu/guest/kernel_facts_btrfs_commit_test.cc|Next|status_without_builder|1
+test/qemu/guest/kernel_facts_btrfs_dio_test.cc|EventFlags|status_without_builder|2
+test/qemu/guest/kernel_facts_btrfs_dio_test.cc|NextAdd|status_without_builder|1
 test/qemu/guest/kernel_facts_btrfs_subvol_test.cc|TEST_F|pointer_without_nullability|4
+test/qemu/guest/kernel_facts_btrfs_subvol_test.cc|AddInos|status_without_builder|1
+test/qemu/guest/kernel_facts_btrfs_subvol_test.cc|MountinfoDevice|status_without_builder|1
+test/qemu/guest/kernel_facts_btrfs_subvol_test.cc|SubvolOf|status_without_builder|1
 test/qemu/guest/kernel_facts_clone_test.cc|TEST_F|pointer_without_nullability|7
+test/qemu/guest/kernel_facts_clone_test.cc|KernelSeries|status_without_builder|1
+test/qemu/guest/kernel_facts_clone_test.cc|ListedMountIds|status_without_builder|1
+test/qemu/guest/kernel_facts_clone_test.cc|OptionalFields|status_without_builder|1
+test/qemu/guest/kernel_facts_dead_mount_test.cc|MountIdsOf|status_without_builder|2
+test/qemu/guest/kernel_facts_dead_mount_test.cc|ReadFdInfo|status_without_builder|1
+test/qemu/guest/kernel_facts_ext4_fsync_test.cc|<file scope>|function_pointer|2
+test/qemu/guest/kernel_facts_failslab_test.cc|Control|status_without_builder|1
+test/qemu/guest/kernel_facts_failslab_test.cc|ReadFromDisk|status_without_builder|1
 test/qemu/guest/kernel_facts_fuse_interrupt_test.cc|<file scope>|pointer_without_nullability|1
+test/qemu/guest/kernel_facts_fuse_interrupt_test.cc|NextHeader|status_without_builder|1
+test/qemu/guest/kernel_facts_fuse_interrupt_test.cc|ReadTheStatfs|status_without_builder|1
+test/qemu/guest/kernel_facts_fuse_interrupt_test.cc|StartInterruptTest|status_without_builder|1
+test/qemu/guest/kernel_facts_fuse_requests_test.cc|TEST|status_without_builder|1
+test/qemu/guest/kernel_facts_fuse_requests_test.cc|TearDown|program_output|3
 test/qemu/guest/kernel_facts_fuse_test.cc|<file scope>|pointer_without_nullability|1
+test/qemu/guest/kernel_facts_fuse_test.cc|Counter|status_without_builder|1
+test/qemu/guest/kernel_facts_fuse_test.cc|ExpectFreshDaemon|status_without_builder|1
+test/qemu/guest/kernel_facts_fuse_test.cc|NewScenario|status_without_builder|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|<file scope>|cppcoreguidelines-use-enum-class|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|AnswerInitFrom|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|ExpectTheConnectionLivesWhileHeld|switch_exhaustive|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|Serve|pointer_without_nullability|1
+test/qemu/guest/kernel_facts_fusectl_test.cc|ConnectionOf|status_without_builder|1
+test/qemu/guest/kernel_facts_fusectl_test.cc|DiskCounters|status_without_builder|2
+test/qemu/guest/kernel_facts_fusectl_test.cc|InOwnNamespace|status_without_builder|1
+test/qemu/guest/kernel_facts_fusectl_test.cc|Make|status_without_builder|1
+test/qemu/guest/kernel_facts_fusectl_test.cc|Receive|status_without_builder|1
+test/qemu/guest/kernel_facts_fusectl_test.cc|RemovalIsAnEvent|status_without_builder|1
+test/qemu/guest/kernel_facts_fusectl_test.cc|Unmount|status_without_builder|1
+test/qemu/guest/kernel_facts_held_fd_test.cc|MakeSyncedFile|status_without_builder|1
+test/qemu/guest/kernel_facts_held_fd_test.cc|StatRepeatedly|status_without_builder|1
 test/qemu/guest/kernel_facts_lease_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_lease_test.cc|TEST_F|pointer_without_nullability|4
 test/qemu/guest/kernel_facts_mapping_test.cc|<file scope>|pointer_without_nullability|1
+test/qemu/guest/kernel_facts_mount_id_test.cc|MountId|status_without_builder|1
+test/qemu/guest/kernel_facts_mount_id_test.cc|Requests|status_without_builder|1
+test/qemu/guest/kernel_facts_nfs_test.cc|MoveASillyName|status_without_builder|1
+test/qemu/guest/kernel_facts_nfs_test.cc|NextFsid|static_new_state|1
+test/qemu/guest/kernel_facts_nfs_test.cc|StackPointer|static_new_state|1
+test/qemu/guest/kernel_facts_nfs_test.cc|SuiteStatus|static_new_state|1
+test/qemu/guest/kernel_facts_nfs_test.cc|TEST_F|status_without_builder|1
+test/qemu/guest/kernel_facts_remount_test.cc|SrcOptions|status_without_builder|1
 test/qemu/guest/kernel_facts_shutdown_test.cc|TEST_F|pointer_without_nullability|1
+test/qemu/guest/kernel_facts_shutdown_test.cc|VariantFs|status_without_builder|1
 test/qemu/guest/kernel_facts_sync_calls_test.cc|Unmaps|switch_exhaustive|1
+test/qemu/guest/kernel_facts_sync_calls_test.cc|Make|status_without_builder|1
+test/qemu/guest/kernel_facts_sync_calls_test.cc|NewBlocks|status_without_builder|1
+test/qemu/guest/kernel_facts_sync_calls_test.cc|RemountReadOnly|status_without_builder|1
 test/qemu/guest/kernel_facts_test.cc|<file scope>|pointer_without_nullability|2
 test/qemu/guest/kernel_facts_test.cc|Describe|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_test.cc|RecordingFuseServer|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_test.cc|Reply|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_test.cc|TEST_F|pointer_without_nullability|5
+test/qemu/guest/kernel_facts_xfs_fsync_test.cc|AnswersAfterTheFailure|function_pointer|2
 test/qemu/guest/mem_sampler.cc|RamdisksKib|status_dropped|2
 test/qemu/guest/mem_sampler.cc|ReadFile|status_dropped|1
+test/qemu/guest/memory_verdicts_main.cc|main|program_output|3
+test/qemu/guest/mount_flags_mirror_test.cc|MountCallOf|status_without_builder|2
+test/qemu/guest/mount_flags_mirror_test.cc|MountLineOf|status_without_builder|2
+test/qemu/guest/mount_flags_mirror_test.cc|StrictFlagsOf|status_without_builder|1
+test/qemu/guest/mount_flags_mirror_test.cc|SuperOptionsOf|status_without_builder|1
+test/qemu/guest/mount_flags_mirror_test.cc|TraceMount|status_without_builder|1
 test/qemu/guest/mount_libmount_options_test.cc|main|pointer_without_nullability|1
+test/qemu/guest/mount_libmount_options_test.cc|Probe|status_without_builder|1
 test/qemu/guest/observed.cc|Find|pointer_without_nullability|1
+test/qemu/guest/observed.cc|Begin|status_without_builder|2
+test/qemu/guest/observed.cc|End|status_without_builder|1
+test/qemu/guest/observed.cc|Finish|status_without_builder|1
+test/qemu/guest/observed.cc|Kernel|status_without_builder|2
+test/qemu/guest/observed.cc|Key|status_without_builder|3
+test/qemu/guest/observed.cc|NoEnd|status_without_builder|1
+test/qemu/guest/observed.cc|RegeneratedTable|status_without_builder|3
+test/qemu/guest/observed_shapes_regen.cc|Regenerate|status_without_builder|1
+test/qemu/guest/observed_shapes_regen.cc|main|program_output|1
+test/qemu/guest/observed_test.cc|TEST|program_output|1
 test/qemu/guest/overlay_over_dcfs_test.cc|<file scope>|pointer_without_nullability|1
+test/qemu/guest/overlay_over_dcfs_test.cc|ExpectSameAsNative|program_output|1
+test/qemu/guest/overlay_over_dcfs_test.cc|SetFlagsThroughOverlay|program_output|1
+test/qemu/guest/overlay_over_dcfs_test.cc|TEST_F|program_output|1
+test/qemu/guest/overlay_over_dcfs_test.cc|UseOverlay|program_output|1
+test/qemu/guest/path_syscalls.cc|PathUsesAfterMount|optional_ref_argument|1
 test/qemu/guest/per_open_flags_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/per_open_flags_test.cc|Served|pointer_without_nullability|1
+test/qemu/guest/pin_to_cpu.h|PinToCpu|status_without_builder|1
+test/qemu/guest/pynfs_rpc_timeout_probes.h|MountPynfsDebian|status_without_builder|1
+test/qemu/guest/quiet_kernel_main.cc|main|program_output|2
 test/qemu/guest/raw_fuse.h|Unmount|pointer_without_nullability|1
+test/qemu/guest/raw_fuse.h|Serve|function_pointer|1
+test/qemu/guest/remount_ro_durable_test.cc|MountOptions|status_without_builder|1
+test/qemu/guest/remount_ro_durable_test.cc|RunHelper|status_without_builder|1
 test/qemu/guest/removed_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/rename_crash_test.cc|CutDuring|pointer_without_nullability|2
 test/qemu/guest/rename_crash_test.cc|TEST_F|pointer_without_nullability|1
 test/qemu/guest/rename_diff_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/rename_observer_test.cc|RunScenario|status_uninitialized|3
+test/qemu/guest/rename_observer_test.cc|Probe|status_without_builder|3
 test/qemu/guest/setid_diff.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/setid_diff.cc|Judge|pointer_without_nullability|1
 test/qemu/guest/shutdown_through_dcfs_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/shutdown_through_dcfs_test.cc|TEST_F|pointer_without_nullability|1
 test/qemu/guest/sibylfs_report.cc|SibylfsExitStatus|status_dropped|1
+test/qemu/guest/sibylfs_report.cc|ParseVerdicts|status_without_builder|1
+test/qemu/guest/sibylfs_report.cc|ReportFromTexts|status_without_builder|1
+test/qemu/guest/sibylfs_report_main.cc|Fail|program_output|1
+test/qemu/guest/sibylfs_report_main.cc|Listed|program_output|1
+test/qemu/guest/sibylfs_report_main.cc|Report|program_output|1
 test/qemu/guest/snapraid_layout_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/snapraid_layout_test.cc|RunRaw|pointer_without_nullability|1
+test/qemu/guest/snapraid_layout_test.cc|RunRaw|status_without_builder|3
+test/qemu/guest/snapraid_layout_test.cc|RunSnapraid|status_without_builder|1
+test/qemu/guest/snapraid_smoke_test.cc|RunSnapraid|status_without_builder|1
+test/qemu/guest/source_clone.cc|MountId|status_without_builder|1
 test/qemu/guest/sparse_copy_test.cc|<file scope>|pointer_without_nullability|1
+test/qemu/guest/special_objects.h|<file scope>|function_pointer|1
 test/qemu/guest/spinup_ratchet_judge.cc|JudgeWindow|pointer_without_nullability|1
+test/qemu/guest/spinup_ratchet_judge.cc|JudgeWindow|program_output|1
+test/qemu/guest/spinup_ratchet_judge.cc|CheckField|status_without_builder|1
+test/qemu/guest/spinup_ratchet_judge.cc|CheckKey|status_without_builder|1
+test/qemu/guest/spinup_ratchet_judge.cc|DiscardOptionInEffect|status_without_builder|1
+test/qemu/guest/spinup_ratchet_judge.cc|Judge|program_output|1
+test/qemu/guest/spinup_ratchet_judge.cc|ParseRow|status_without_builder|3
+test/qemu/guest/spinup_ratchet_judge.cc|ParseTable|status_without_builder|1
 test/qemu/guest/spinup_ratchet_judge.h|<file scope>|pointer_without_nullability|1
 test/qemu/guest/spinup_ratchet_test.cc|<file scope>|pointer_without_nullability|2
 test/qemu/guest/spinup_ratchet_test.cc|LogLines|pointer_without_nullability|1
 test/qemu/guest/spinup_ratchet_test.cc|Scenario::Run|pointer_without_nullability|20
+test/qemu/guest/spinup_ratchet_test.cc|SayClocks|program_output|1
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::CheckClean|status_without_builder|1
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::CheckColdReads|program_output|1
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::CheckColdReads|status_without_builder|1
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::FlushBuffersAtStart|status_without_builder|1
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::MeasureControls|program_output|1
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::MeasureControls|status_without_builder|3
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::MountBacking|status_without_builder|1
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::Quiesce|status_without_builder|1
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::Read|status_without_builder|1
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::StartQuiesce|status_without_builder|1
+test/qemu/guest/spinup_ratchet_test.cc|Scenario::StopByTerm|status_without_builder|1
+test/qemu/guest/sqlite_guest_test.cc|PrepareGuest|status_without_builder|1
+test/qemu/guest/sqlite_verdict.cc|Judge|optional_ref_argument|2
+test/qemu/guest/sqlite_verdict.h|<file scope>|optional_ref_argument|2
 test/qemu/guest/stacked_backing_test.cc|Differential|const_local_value|1
 test/qemu/guest/stacked_backing_test.cc|Stack|const_local_value|1
 test/qemu/guest/startup_window_test.cc|DeviceAtMnt|status_dropped|1
+test/qemu/guest/startup_window_test.cc|AtRename|status_without_builder|2
+test/qemu/guest/startup_window_test.cc|Said|status_without_builder|1
+test/qemu/guest/startup_window_test.cc|Start|status_without_builder|1
+test/qemu/guest/statmount_lazytime_test.cc|MountId|status_without_builder|1
 test/qemu/guest/stop_proof_test.cc|<file scope>|pointer_without_nullability|2
 test/qemu/guest/stop_proof_test.cc|ExpectTheStatsReadNothing|pointer_without_nullability|1
 test/qemu/guest/subvolume_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/subvolume_test.cc|SubvolumeTest::APlaceholderIsMadeAsTheBackingMakesIt|pointer_without_nullability|1
+test/qemu/guest/subvolume_test.cc|AddInos|status_without_builder|1
+test/qemu/guest/subvolume_test.cc|FuseIdentityOf|status_without_builder|1
 test/qemu/guest/sync_point_counts.cc|BdiName|status_dropped|1
 test/qemu/guest/sync_point_counts_test.cc|TEST|status_dropped|5
 test/qemu/guest/time_travel_cross_disk_test.cc|main|pointer_without_nullability|1
 test/qemu/guest/time_travel_cross_disk_test.cc|operator()|pointer_without_nullability|1
+test/qemu/guest/time_travel_cross_disk_test.cc|TEST|program_output|1
+test/qemu/guest/time_travel_cross_disk_test.cc|WritesCompleted|status_without_builder|2
 test/qemu/guest/time_travel_cut_test.cc|operator()|pointer_without_nullability|1
 test/qemu/guest/time_travel_determinism_test.cc|main|pointer_without_nullability|1
 test/qemu/guest/time_travel_disk.cc|DirectDisk::DirectDisk|pointer_without_nullability|1
@@ -1072,6 +1354,10 @@ test/qemu/guest/time_travel_disk.cc|DirectDisk::Flush|pointer_without_nullabilit
 test/qemu/guest/time_travel_disk.cc|DirectDisk::Free::operator()|pointer_without_nullability|1
 test/qemu/guest/time_travel_disk.cc|DirectDisk::Read|pointer_without_nullability|1
 test/qemu/guest/time_travel_disk.cc|DirectDisk::Write|pointer_without_nullability|1
+test/qemu/guest/time_travel_disk.cc|CmdlineNumber|status_without_builder|2
+test/qemu/guest/time_travel_disk.cc|DirectDisk::Open|status_without_builder|1
+test/qemu/guest/time_travel_disk.cc|DiskBytes|status_without_builder|1
+test/qemu/guest/time_travel_disk.cc|WholeRequest|status_without_builder|1
 test/qemu/guest/time_travel_disk.h|<file scope>|pointer_without_nullability|3
 test/qemu/guest/time_travel_disk_clock_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/time_travel_disk_clock_test.cc|SetUp|pointer_without_nullability|1
@@ -1081,6 +1367,7 @@ test/qemu/guest/time_travel_disks_test.cc|<file scope>|pointer_without_nullabili
 test/qemu/guest/time_travel_disks_test.cc|TEST_F|pointer_without_nullability|2
 test/qemu/guest/time_travel_disks_test.cc|main|pointer_without_nullability|1
 test/qemu/guest/time_travel_image_test.cc|main|pointer_without_nullability|1
+test/qemu/guest/time_travel_image_test.cc|SeedOfTheCommandLine|status_without_builder|1
 test/qemu/guest/time_travel_iowait_test.cc|<file scope>|pointer_without_nullability|4
 test/qemu/guest/time_travel_iowait_test.cc|RaceRounds|pointer_without_nullability|1
 test/qemu/guest/time_travel_iowait_test.cc|ReadOnce|pointer_without_nullability|1
@@ -1088,25 +1375,43 @@ test/qemu/guest/time_travel_iowait_test.cc|ReadOnce|status_dropped|1
 test/qemu/guest/time_travel_iowait_test.cc|RunRound|pointer_without_nullability|1
 test/qemu/guest/time_travel_iowait_test.cc|main|pointer_without_nullability|1
 test/qemu/guest/time_travel_iowait_test.cc|operator()|pointer_without_nullability|1
+test/qemu/guest/time_travel_iowait_test.cc|TimerInterrupts|status_without_builder|2
 test/qemu/guest/time_travel_memory_test.cc|main|pointer_without_nullability|1
 test/qemu/guest/time_travel_mounted_test.cc|main|pointer_without_nullability|1
 test/qemu/guest/time_travel_random_test.cc|main|pointer_without_nullability|1
 test/qemu/guest/time_travel_schedule_test.cc|main|pointer_without_nullability|1
 test/qemu/guest/time_travel_schedule_test.cc|operator()|pointer_without_nullability|1
+test/qemu/guest/time_travel_schedule_test.cc|RequestsCompleted|status_without_builder|2
+test/qemu/guest/time_travel_schedule_test.cc|TEST|program_output|1
+test/qemu/guest/trim_label_probes.cc|TakeDiscardAway|status_without_builder|1
 test/qemu/guest/trim_label_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/unbound_subvolume_idle_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/unbound_subvolume_idle_test.cc|TEST_F|pointer_without_nullability|6
 test/qemu/guest/xattr_limits_test.cc|TEST_F|status_dropped|3
 test/qemu/guest/xfstests_mount_wrapper.cc|main|pointer_without_nullability|1
+test/qemu/guest/xfstests_mount_wrapper.cc|main|program_output|1
+test/qemu/guest/xfstests_mount_wrapper.cc|RemountBacking|program_output|1
+test/qemu/guest_closure.cc|CheckGuestHelpers|status_without_builder|3
+test/qemu/guest_closure.cc|CheckImageNamesNothing|status_without_builder|1
+test/qemu/guest_closure.cc|CheckNoBuiltNames|status_without_builder|1
+test/qemu/guest_closure.cc|CheckRoles|status_without_builder|1
+test/qemu/guest_closure.cc|GuestClosureScriptsFor|status_without_builder|2
 test/qemu/guest_margin.cc|FindOverhead|pointer_without_nullability|1
 test/qemu/guest_margin.cc|SizeOf|pointer_without_nullability|2
+test/qemu/guest_margin.cc|ParseMarginGuests|status_without_builder|4
+test/qemu/guest_margin.cc|absl::StatusOr<absl::btree_map<std::string, MarginArchiveSize>>|status_without_builder|1
 test/qemu/guest_margin.h|<file scope>|modernize-use-designated-initializers|14
+test/qemu/gzip_unpacked_size.cc|MarginGunzip|status_without_builder|2
 test/qemu/gzip_unpacked_size_main.cc|main|pointer_without_nullability|1
 test/qemu/harness_waits_test.cc|Spawn|status_dropped|1
 test/qemu/host_sh_launcher.cc|main|pointer_without_nullability|1
+test/qemu/host_sh_launcher.cc|Fail|program_output|1
+test/qemu/host_sh_launcher.cc|ShortLink|status_without_builder|2
 test/qemu/judge_summary.cc|<file scope>|cppcoreguidelines-use-enum-class|3
 test/qemu/judge_summary.cc|<file scope>|pointer_without_nullability|1
 test/qemu/judge_summary.cc|ParseStateResult|pointer_without_nullability|1
+test/qemu/judge_summary.cc|ParseStateResult|status_without_builder|2
+test/qemu/judge_summary.cc|ParseNumber|status_without_builder|1
 test/qemu/judge_summary_main.cc|JudgeSummaryMain|pointer_without_nullability|1
 test/qemu/judge_summary_main.h|<file scope>|pointer_without_nullability|1
 test/qemu/kernel_failure_patterns_test.cc|<file scope>|pointer_without_nullability|2
@@ -1114,6 +1419,7 @@ test/qemu/make_scripts_archive.cc|main|pointer_without_nullability|1
 test/qemu/missing_source_test.cc|RunScript|status_dropped|1
 test/qemu/mkinitramfs_tree_test.cc|MakeTree|status_dropped|2
 test/qemu/mkinitramfs_tree_test.cc|Unpack|status_dropped|1
+test/qemu/no_dcfs.cc|main|program_output|1
 test/qemu/null_terminated_span.h|NullTerminatedSpan|pointer_without_nullability|1
 test/qemu/pressure_probe.cc|AddBootLine|pointer_without_nullability|1
 test/qemu/pressure_probe.cc|ExpectedSkipsOf|pointer_without_nullability|1
@@ -1122,11 +1428,23 @@ test/qemu/pressure_probe.cc|ScanSkipLog|pointer_without_nullability|2
 test/qemu/pressure_probe.cc|main|pointer_without_nullability|2
 test/qemu/pressure_probe_test.cc|Probe|status_dropped|1
 test/qemu/progress_test.cc|CaptureProgress|pointer_without_nullability|1
+test/qemu/qemu_monitor.cc|Ask|status_without_builder|1
+test/qemu/qemu_monitor.cc|ReadReply|status_without_builder|1
 test/qemu/qemu_monitor_test.cc|FakeMonitor|pointer_without_nullability|1
 test/qemu/qemu_threads.cc|QemuThreadLines|pointer_without_nullability|1
+test/qemu/qemu_threads.cc|Field|optional_ref_argument|1
 test/qemu/qemu_threads.h|<file scope>|pointer_without_nullability|1
 test/qemu/request_lib_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/request_schedule.cc|RequestSchedule::Blocked|pointer_without_nullability|2
+test/qemu/request_schedule.cc|ParseCut|status_without_builder|2
+test/qemu/request_schedule.cc|ParseKeptWrite|status_without_builder|1
+test/qemu/request_schedule.cc|ParseRule|status_without_builder|1
+test/qemu/request_schedule.cc|ParseSectorRange|status_without_builder|1
+test/qemu/request_schedule.cc|RequestSchedule::AddCut|status_without_builder|1
+test/qemu/request_schedule.cc|RequestSchedule::Parse|status_without_builder|1
+test/qemu/request_schedule.cc|RequestSchedule::SelfWait|status_without_builder|1
+test/qemu/request_schedule_test.cc|TEST|status_without_builder|1
+test/qemu/request_selector.cc|ParseRequestSelector|status_without_builder|3
 test/qemu/require_commands_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/run_qemu_accel_test.cc|Boot|pointer_without_nullability|1
 test/qemu/run_qemu_fake.h|Run|pointer_without_nullability|1
@@ -1137,6 +1455,7 @@ test/qemu/sibylfs_lib_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/skip_check.cc|AddMayPass|pointer_without_nullability|1
 test/qemu/skip_check.cc|AddMissing|pointer_without_nullability|1
 test/qemu/skip_check.cc|AddUnlisted|pointer_without_nullability|1
+test/qemu/socket_io.cc|Read|status_without_builder|2
 test/qemu/sqlite_durability_lib_test.cc|EpochStates|status_dropped|1
 test/qemu/strace_budget_test.cc|Compare|status_dropped|1
 test/qemu/stress_checks_test.cc|<file scope>|pointer_without_nullability|1
@@ -1144,17 +1463,25 @@ test/qemu/stub_stack_test.cc|RecordFault|pointer_without_nullability|1
 test/qemu/stub_stack_test.cc|RunToEnd|pointer_without_nullability|1
 test/qemu/stub_stack_test.cc|RunToEntry|pointer_without_nullability|2
 test/qemu/time_travel_controller.cc|TimeTravelController::Handle|switch_exhaustive|1
+test/qemu/time_travel_controller.cc|TimeTravelController::Handle|status_without_builder|7
 test/qemu/time_travel_controller.cc|TimeTravelController::TimeTravelController|pointer_without_nullability|1
 test/qemu/time_travel_controller.cc|absl::StatusOr<std::unique_ptr<TimeTravelController>>|pointer_without_nullability|1
+test/qemu/time_travel_controller.cc|absl::StatusOr<std::unique_ptr<TimeTravelController>>|status_without_builder|1
+test/qemu/time_travel_controller.cc|TimeTravelController::Release|status_without_builder|1
+test/qemu/time_travel_controller.cc|TimeTravelController::Schedule|status_without_builder|1
 test/qemu/time_travel_controller.h|<file scope>|pointer_without_nullability|3
 test/qemu/time_travel_controller_test.cc|<file scope>|pointer_without_nullability|3
 test/qemu/time_travel_controller_test.cc|Guest|pointer_without_nullability|1
 test/qemu/time_travel_controller_test.cc|Record|pointer_without_nullability|1
 test/qemu/time_travel_controller_test.cc|ScriptedLink|pointer_without_nullability|1
 test/qemu/time_travel_controller_test.cc|TEST_F|pointer_without_nullability|9
+test/qemu/time_travel_controller_test.cc|TEST_F|status_without_builder|1
+test/qemu/time_travel_controller_test.cc|Receive|status_without_builder|1
 test/qemu/tmpfs_pages.cc|Field|pointer_without_nullability|1
 test/qemu/tmpfs_pages.cc|ParseHeader|pointer_without_nullability|1
+test/qemu/tmpfs_pages.cc|TmpfsPages|status_without_builder|2
 test/qemu/uml_console.cc|CopyChunk|pointer_without_nullability|3
+test/qemu/uml_console.cc|CopyChunk|program_output|1
 test/qemu/uml_console.cc|FeedLines|pointer_without_nullability|3
 test/qemu/uml_console.cc|LookAgain|pointer_without_nullability|1
 test/qemu/uml_console.cc|LookAtGuest|pointer_without_nullability|1
@@ -1163,6 +1490,9 @@ test/qemu/uml_console.cc|OnLimit|pointer_without_nullability|3
 test/qemu/uml_console.cc|OneStep|pointer_without_nullability|3
 test/qemu/uml_console.cc|SayBazelLimit|pointer_without_nullability|1
 test/qemu/uml_console.cc|StreamUmlConsole|pointer_without_nullability|2
+test/qemu/uml_console.cc|MonotonicNow|program_output|1
+test/qemu/uml_console.cc|SamplesText|optional_ref_argument|1
+test/qemu/uml_console.cc|WaitForConsole|program_output|1
 test/qemu/uml_console.h|<file scope>|pointer_without_nullability|2
 test/qemu/uml_console_test.cc|Watch|pointer_without_nullability|1
 test/qemu/uml_guest.cc|main|pointer_without_nullability|2
@@ -1194,17 +1524,24 @@ test/qemu/uml_runner.cc|TakeSwitch|pointer_without_nullability|2
 test/qemu/uml_runner.cc|main|pointer_without_nullability|2
 test/qemu/uml_time_travel_host.cc|<file scope>|pointer_without_nullability|2
 test/qemu/uml_time_travel_host.cc|AcceptGuest|pointer_without_nullability|1
+test/qemu/uml_time_travel_host.cc|AcceptGuest|status_without_builder|2
 test/qemu/uml_time_travel_host.cc|KeepProgressFile|pointer_without_nullability|1
 test/qemu/uml_time_travel_host.cc|LineWriter|pointer_without_nullability|2
 test/qemu/uml_time_travel_host.cc|ReportTerminated|pointer_without_nullability|1
 test/qemu/uml_time_travel_host.cc|RunUmlTimeTravelHost|pointer_without_nullability|1
+test/qemu/uml_time_travel_host.cc|RunUmlTimeTravelHost|status_without_builder|2
 test/qemu/uml_time_travel_host.cc|UmlRequestLogFor|pointer_without_nullability|1
 test/qemu/uml_time_travel_host.cc|WriteReport|pointer_without_nullability|1
+test/qemu/uml_time_travel_host.cc|ApplyCut|status_without_builder|1
+test/qemu/uml_time_travel_host.cc|EndWithoutCut|status_without_builder|2
+test/qemu/uml_time_travel_host.cc|PairUmlTimeTravelHostDisks|status_without_builder|3
 test/qemu/uml_time_travel_host.h|<file scope>|pointer_without_nullability|4
 test/qemu/uml_time_travel_host_main.cc|ABSL_FLAG|pointer_without_nullability|12
 test/qemu/uml_time_travel_host_main.cc|main|pointer_without_nullability|1
+test/qemu/uml_time_travel_host_main.cc|main|status_without_builder|1
 test/qemu/uml_time_travel_host_test.cc|MarkReady|pointer_without_nullability|1
 test/qemu/uml_time_travel_host_test.cc|Start|pointer_without_nullability|2
+test/qemu/uml_time_travel_host_test.cc|TEST_F|status_without_builder|6
 test/qemu/uml_verdict.cc|BoundLines|pointer_without_nullability|1
 test/qemu/uml_verdict.cc|BoundNote|pointer_without_nullability|2
 test/qemu/uml_verdict.cc|DifferingLines|pointer_without_nullability|1
@@ -1218,19 +1555,52 @@ test/qemu/uml_verdict.h|<file scope>|pointer_without_nullability|6
 test/qemu/uml_verdict.h|struct UmlDisk {|cppcoreguidelines-pro-type-member-init|1
 test/qemu/uml_verdict_test.cc|SkipsProblem|pointer_without_nullability|1
 test/qemu/unix_links_test.cc|<file scope>|pointer_without_nullability|3
+test/qemu/unix_time_travel_link.cc|UnixTimeTravelLink::Create|status_without_builder|1
+test/qemu/unix_time_travel_link.cc|UnixTimeTravelLink::SendStartAck|status_without_builder|2
 test/qemu/unix_vhost_user_link.cc|ReadMessageOn|pointer_without_nullability|1
+test/qemu/unix_vhost_user_link.cc|ReadMessageOn|status_without_builder|2
+test/qemu/unix_vhost_user_link.cc|UnixVhostUserLink::AcceptConnection|status_without_builder|1
+test/qemu/unix_vhost_user_link.cc|UnixVhostUserLink::Create|status_without_builder|1
+test/qemu/unix_vhost_user_link.cc|UnixVhostUserLink::ReceiveBackendMessage|status_without_builder|1
+test/qemu/unix_vhost_user_link.cc|UnixVhostUserLink::ReceiveMessage|status_without_builder|1
+test/qemu/unix_vhost_user_link.cc|UnixVhostUserLink::Reply|status_without_builder|2
+test/qemu/unix_vhost_user_link.cc|UnixVhostUserLink::SendBackendRequest|status_without_builder|2
+test/qemu/unix_vhost_user_link.cc|absl::StatusOr<std::unique_ptr<UnixVhostUserLink>>|status_without_builder|1
 test/qemu/unix_vhost_user_link.h|backend|pointer_without_nullability|1
 test/qemu/unix_vhost_user_link.h|listener|pointer_without_nullability|1
 test/qemu/vhost_user_blk.cc|VhostUserBlk::Create|pointer_without_nullability|6
+test/qemu/vhost_user_blk.cc|VhostUserBlk::Create|status_without_builder|1
 test/qemu/vhost_user_blk.cc|VhostUserBlk::VhostUserBlk|pointer_without_nullability|6
+test/qemu/vhost_user_blk.cc|VhostUserBlk::HandleMessage|status_without_builder|2
+test/qemu/vhost_user_blk.cc|VhostUserBlk::SetFeatures|status_without_builder|1
+test/qemu/vhost_user_blk.cc|VhostUserBlk::SetMemTable|status_without_builder|2
+test/qemu/vhost_user_blk.cc|VhostUserBlk::SetProtocolFeatures|status_without_builder|4
+test/qemu/vhost_user_blk.cc|VhostUserBlk::SetVringAddr|status_without_builder|2
+test/qemu/vhost_user_blk.cc|VhostUserBlk::SetVringNum|status_without_builder|1
+test/qemu/vhost_user_blk.cc|VhostUserBlk::Translate|status_without_builder|1
+test/qemu/vhost_user_blk.cc|VringStateNum|status_without_builder|1
+test/qemu/vhost_user_blk.cc|WrongSize|status_without_builder|1
 test/qemu/vhost_user_blk.h|<file scope>|pointer_without_nullability|18
+test/qemu/vhost_user_blk_io.cc|FileBlockStore::Create|status_without_builder|1
+test/qemu/vhost_user_blk_io.cc|FileBlockStore::Read|status_without_builder|1
+test/qemu/vhost_user_blk_io.cc|FileBlockStore::WriteImage|status_without_builder|1
+test/qemu/vhost_user_blk_io.cc|MappedGuestMemory::Map|status_without_builder|2
+test/qemu/vhost_user_blk_io.cc|absl::StatusOr<|status_without_builder|1
+test/qemu/vhost_user_blk_io.cc|absl::StatusOr<std::vector<FileBlockStore::ByteRange>>|status_without_builder|1
 test/qemu/vhost_user_blk_requests.cc|VhostUserBlk::Schedule|pointer_without_nullability|1
 test/qemu/vhost_user_blk_requests.cc|VhostUserBlk::ScheduleCompletion|pointer_without_nullability|1
+test/qemu/vhost_user_blk_requests.cc|VhostUserBlk::HandleBackendReply|status_without_builder|3
+test/qemu/vhost_user_blk_requests.cc|VhostUserBlk::Kick|status_without_builder|3
 test/qemu/vhost_user_blk_test.cc|<file scope>|pointer_without_nullability|3
 test/qemu/vhost_user_blk_test.cc|Idle|pointer_without_nullability|1
 test/qemu/vhost_user_blk_test.cc|ScriptedLink|pointer_without_nullability|1
 test/qemu/vhost_user_blk_test.cc|SetUp|pointer_without_nullability|1
 test/qemu/vhost_user_blk_test.cc|TEST_F|pointer_without_nullability|19
+test/qemu/vhost_user_blk_test.cc|Flush|status_without_builder|1
+test/qemu/vhost_user_blk_test.cc|Map|status_without_builder|2
+test/qemu/vhost_user_blk_test.cc|Read|status_without_builder|1
+test/qemu/vhost_user_blk_test.cc|Receive|status_without_builder|1
+test/qemu/vhost_user_blk_test.cc|Write|status_without_builder|1
 test/qemu/waitexit_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/waitexit_test.cc|StartHolder|pointer_without_nullability|1
 test/qemu/waitexit_test.cc|StartSeqpacketWaitcount|pointer_without_nullability|2
@@ -1257,13 +1627,21 @@ third_party/debian/tree_links_main.cc|main|pointer_without_nullability|1
 third_party/debian/tree_shape_test.cc|TEST|char_pointer_string|1
 third_party/linux/need_fragment_main.cc|ABSL_FLAG|pointer_without_nullability|6
 third_party/linux/need_fragment_main.cc|main|pointer_without_nullability|1
+third_party/linux/need_fragment_main.cc|Run|status_without_builder|1
 third_party/linux/need_fragment_test.cc|ReadPath|status_dropped|1
 third_party/linux/qemu_boot_init.cc|main|status_dropped|1
+third_party/linux/qemu_boot_init.cc|main|program_output|6
+third_party/linux/qemu_boot_init.cc|<file scope>|function_pointer|2
+third_party/linux/qemu_boot_init.cc|CheckDmTarget|status_without_builder|1
+third_party/linux/qemu_boot_init.cc|CheckFilesystem|status_without_builder|1
+third_party/linux/qemu_boot_init.cc|CheckFusePassthrough|status_without_builder|3
+third_party/linux/qemu_boot_init.cc|CheckThp|status_without_builder|2
 third_party/linux/uml_smoke_test.cc|ReadToEnd|pointer_without_nullability|1
 third_party/linux/uml_smoke_test.cc|Spawn|pointer_without_nullability|1
 third_party/llvm/static_analyzer_test.cc|CreateASTConsumer|pointer_without_nullability|1
 third_party/ltp/pkg_config_stub.cc|main|pointer_without_nullability|1
 tools/analyzer_dependents.cc|AddDependents|pointer_without_nullability|2
+tools/analyzer_dependents_test.cc|operator()|status_without_builder|1
 tools/approved_settings_fixture.cc|ABSL_FLAG|pointer_without_nullability|1
 tools/atime_survey.cc|List|pointer_without_nullability|1
 tools/atime_survey_main.cc|main|pointer_without_nullability|1
@@ -1281,10 +1659,21 @@ tools/cache_trust.cc|CheckFields|pointer_without_nullability|1
 tools/cache_trust.cc|CheckStale|pointer_without_nullability|1
 tools/cache_trust.cc|CheckTest|pointer_without_nullability|1
 tools/cache_trust.cc|Parse|pointer_without_nullability|1
+tools/ci_kernel_key.cc|ActionKeys|status_without_builder|4
+tools/ci_kernel_key.cc|ExternalDefinitions|status_without_builder|1
+tools/ci_kernel_key.cc|KernelKey|status_without_builder|2
+tools/ci_kernel_key.cc|KernelKeyRequestFrom|status_without_builder|1
+tools/ci_kernel_key.cc|ProcessKernelKeyHost::Stdout|status_without_builder|1
+tools/ci_kernel_key.cc|RunSha256sum|status_without_builder|1
 tools/ci_kernel_key_main.cc|main|pointer_without_nullability|1
+tools/ci_kernel_key_test.cc|Answer|status_without_builder|1
+tools/ci_kernel_key_test.cc|Sha256|status_without_builder|1
+tools/ci_kernel_key_test.cc|ShowRepo|status_without_builder|2
+tools/ci_kernel_key_test.cc|Stdout|status_without_builder|1
 tools/ci_test_driver.cc|FindSeconds|pointer_without_nullability|1
 tools/ci_test_driver_main.cc|main|pointer_without_nullability|1
 tools/ci_test_driver_test.cc|Run|pointer_without_nullability|1
+tools/ci_test_driver_test.cc|Run|status_without_builder|1
 tools/commit_subjects_hook.cc|BranchAccepts|pointer_without_nullability|1
 tools/commit_subjects_hook.cc|CannotTell|pointer_without_nullability|1
 tools/commit_subjects_hook.cc|DropWhatTheBranchAccepts|pointer_without_nullability|2
@@ -1293,7 +1682,11 @@ tools/commit_subjects_hook.cc|Judge|pointer_without_nullability|2
 tools/commit_subjects_hook.cc|ReadyTools|pointer_without_nullability|1
 tools/commit_subjects_hook.cc|Refusals|pointer_without_nullability|2
 tools/commit_subjects_hook.cc|Round|pointer_without_nullability|2
+tools/commit_subjects_hook.cc|BuildCommit|status_without_builder|1
+tools/commit_subjects_hook_test.cc|Run|status_without_builder|1
 tools/commit_subjects_main.cc|main|pointer_without_nullability|1
+tools/commit_subjects_main.cc|RangeMessages|status_without_builder|1
+tools/fake_curl.cc|Run|status_without_builder|1
 tools/fuse_extract/analysis.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 tools/fuse_extract/analysis.cc|<file scope>|pointer_without_nullability|193
 tools/fuse_extract/analysis.cc|AddSend|pointer_without_nullability|1
@@ -1428,6 +1821,7 @@ tools/fuse_extract/analysis.cc|IsRequestArgs|pointer_without_nullability|1
 tools/fuse_extract/analysis.cc|IsUnordered|pointer_without_nullability|1
 tools/fuse_extract/analysis.cc|Keeps|pointer_without_nullability|1
 tools/fuse_extract/analysis.cc|KernelRows|pointer_without_nullability|2
+tools/fuse_extract/analysis.cc|KernelRows|status_without_builder|2
 tools/fuse_extract/analysis.cc|NameOfLvalue|pointer_without_nullability|1
 tools/fuse_extract/analysis.cc|NameOfPointer|pointer_without_nullability|1
 tools/fuse_extract/analysis.cc|Named|pointer_without_nullability|2
@@ -1472,10 +1866,25 @@ tools/fuse_extract/analysis.cc|VariableReturned|pointer_without_nullability|1
 tools/fuse_extract/analysis.cc|VisitStmt|pointer_without_nullability|2
 tools/fuse_extract/analysis.cc|VisitVarDecl|pointer_without_nullability|1
 tools/fuse_extract/analysis.cc|Where|pointer_without_nullability|1
+tools/fuse_extract/analysis.cc|ParseUnit|status_without_builder|2
 tools/fuse_extract/decoder_check_test.cc|AddValueMessages|pointer_without_nullability|1
 tools/fuse_extract/decoder_check_test.cc|As|pointer_without_nullability|1
 tools/fuse_extract/decoder_check_test.cc|ItemOf|pointer_without_nullability|1
+tools/fuse_extract/decoder_check_test.cc|<file scope>|function_pointer|2
+tools/fuse_extract/decoder_check_test.cc|Compare|function_pointer|1
+tools/fuse_extract/decoder_check_test.cc|CompareAccepted|function_pointer|1
+tools/fuse_extract/decoder_check_test.cc|CopyExpectation|function_pointer|1
+tools/fuse_extract/decoder_check_test.cc|FsyncExpectation|function_pointer|1
+tools/fuse_extract/decoder_check_test.cc|MarkCompared|function_pointer|1
+tools/fuse_extract/decoder_check_test.cc|ReadExpectation|function_pointer|1
+tools/fuse_extract/decoder_check_test.cc|TEST|program_output|3
+tools/fuse_extract/decoder_reference.cc|ParseItems|status_without_builder|3
+tools/fuse_extract/decoder_reference.cc|ParseRowShape|status_without_builder|1
 tools/fuse_extract/extract_main.cc|main|pointer_without_nullability|1
+tools/fuse_extract/extract_main.cc|ParseFlags|status_without_builder|2
+tools/fuse_extract/inputs.cc|CompileArguments|status_without_builder|2
+tools/fuse_extract/inputs.cc|SplitUnits|status_without_builder|4
+tools/fuse_extract/inputs.cc|Words|status_without_builder|1
 tools/fuse_extract/kinds.cc|AnyHeld|pointer_without_nullability|1
 tools/fuse_extract/kinds.cc|Attributes|pointer_without_nullability|5
 tools/fuse_extract/kinds.cc|CheckKind|pointer_without_nullability|1
@@ -1501,6 +1910,9 @@ tools/fuse_extract/kinds.h|<file scope>|pointer_without_nullability|3
 tools/fuse_extract/kinds_test.cc|CfgOf|pointer_without_nullability|2
 tools/fuse_extract/kinds_test.cc|LastFunction|pointer_without_nullability|1
 tools/fuse_extract/kinds_test.cc|Parse|pointer_without_nullability|1
+tools/fuse_extract/observed_check_test.cc|TEST|program_output|1
+tools/fuse_extract/opcodes.cc|CountRows|status_without_builder|1
+tools/fuse_extract/opcodes.cc|DeclaredOpcodes|status_without_builder|3
 tools/fuse_extract/survey.cc|Add|pointer_without_nullability|1
 tools/fuse_extract/survey.cc|AddInitialised|pointer_without_nullability|1
 tools/fuse_extract/survey.cc|AddNotDerived|pointer_without_nullability|1
@@ -1530,7 +1942,12 @@ tools/fuse_extract/survey.cc|VisitLabelStmt|pointer_without_nullability|1
 tools/fuse_extract/survey.cc|VisitMemberExpr|pointer_without_nullability|3
 tools/fuse_extract/survey.cc|VisitSwitchStmt|pointer_without_nullability|1
 tools/fuse_extract/survey.cc|Where|pointer_without_nullability|1
+tools/fuse_extract/table.cc|OpFieldOf|status_without_builder|2
 tools/fuse_extract/table_regen.cc|main|pointer_without_nullability|1
+tools/fuse_extract/table_regen.cc|main|program_output|1
+tools/fuse_extract/table_regen.cc|Regenerate|status_without_builder|1
+tools/fuse_extract/table_regen.cc|Rewrite|program_output|1
+tools/fuse_extract/wire_key.cc|ParseDerivedRow|status_without_builder|2
 tools/gated_files.cc|CheckGatedFilesRange|const_local_value|1
 tools/gated_files_main.cc|ABSL_FLAG|pointer_without_nullability|3
 tools/gated_files_main.cc|main|const_local_value|2
@@ -1540,12 +1957,41 @@ tools/gated_files_test.cc|ParseFixture|const_local_value|1
 tools/gated_files_test.cc|ReadRange|const_local_value|1
 tools/gated_files_test.cc|Run|const_local_value|2
 tools/gated_files_test.cc|TEST|const_local_value|5
+tools/gated_files_test.cc|Shown|optional_ref_argument|1
 tools/graph_diff.cc|As|pointer_without_nullability|1
+tools/graph_diff.cc|As|optional_ref_argument|1
+tools/graph_diff.cc|BoolOf|optional_ref_argument|1
+tools/graph_diff.cc|BranchesOf|optional_ref_argument|1
+tools/graph_diff.cc|DictElementsOf|optional_ref_argument|1
+tools/graph_diff.cc|DictField|optional_ref_argument|1
+tools/graph_diff.cc|Field|optional_ref_argument|1
+tools/graph_diff.cc|IsObject|optional_ref_argument|1
+tools/graph_diff.cc|ListOf|optional_ref_argument|1
+tools/graph_diff.cc|ParseTestGraph|status_without_builder|1
+tools/graph_diff.cc|ReadAttributes|optional_ref_argument|1
+tools/graph_diff.cc|ReadCollection|optional_ref_argument|1
+tools/graph_diff.cc|ReadPlain|optional_ref_argument|1
+tools/graph_diff.cc|ReadRule|optional_ref_argument|1
+tools/graph_diff.cc|ReadScalar|optional_ref_argument|1
+tools/graph_diff.cc|ReadTest|optional_ref_argument|1
+tools/graph_diff.cc|Refuse|status_without_builder|1
+tools/graph_diff.cc|RefuseReached|status_without_builder|1
+tools/graph_diff.cc|RefuseSelect|status_without_builder|1
+tools/graph_diff.cc|RefuseUnparsedLine|status_without_builder|1
+tools/graph_diff.cc|StringField|optional_ref_argument|1
+tools/graph_diff.cc|StringOf|optional_ref_argument|1
+tools/graph_diff.cc|StringsField|optional_ref_argument|1
+tools/graph_diff.cc|ValuesOf|optional_ref_argument|1
 tools/graph_diff_main.cc|ABSL_FLAG|pointer_without_nullability|2
 tools/graph_diff_main.cc|main|pointer_without_nullability|1
+tools/grows.cc|AddLostMarker|optional_ref_argument|2
+tools/grows.cc|AsksForRuss|optional_ref_argument|1
+tools/grows.cc|IsRatchet|optional_ref_argument|1
 tools/grows_main.cc|ABSL_FLAG|pointer_without_nullability|3
 tools/grows_main.cc|main|pointer_without_nullability|1
 tools/grows_main_test.cc|main|pointer_without_nullability|1
+tools/grows_main_test.cc|FakeGit|status_without_builder|1
+tools/grows_test.cc|Run|status_without_builder|1
 tools/guest_limits_test.cc|Check|pointer_without_nullability|1
 tools/guest_test_graph.cc|<file scope>|pointer_without_nullability|1
 tools/guest_test_graph.cc|AcceleratorReads|pointer_without_nullability|1
@@ -1559,7 +2005,12 @@ tools/guest_test_graph.cc|LinkedFiles|pointer_without_nullability|1
 tools/guest_test_graph.cc|ListNamed|pointer_without_nullability|2
 tools/guest_test_graph.cc|ScriptFiles|pointer_without_nullability|1
 tools/guest_test_graph.h|<file scope>|pointer_without_nullability|4
+tools/history_gate.cc|ReadEvent|status_without_builder|1
+tools/history_gate.cc|ReadEvents|status_without_builder|2
+tools/history_gate.cc|SizesOf|status_without_builder|2
+tools/history_gate.cc|TestsRunInEvents|status_without_builder|3
 tools/history_gate_fixture.cc|main|pointer_without_nullability|1
+tools/history_gate_fixture.cc|Term|status_without_builder|1
 tools/history_gate_main.cc|<file scope>|pointer_without_nullability|27
 tools/history_gate_main.cc|Gate::AfterRun|pointer_without_nullability|1
 tools/history_gate_main.cc|Gate::AnalyzerDependents|pointer_without_nullability|1
@@ -1586,6 +2037,7 @@ tools/history_gate_main.cc|Gate::UnchangedLines|pointer_without_nullability|1
 tools/history_gate_main.cc|Gate::WeakensLines|pointer_without_nullability|1
 tools/history_gate_main.cc|LeaveOutFormal|pointer_without_nullability|1
 tools/history_gate_main.cc|main|pointer_without_nullability|1
+tools/history_gate_main.cc|Gate::BazelOutput|status_without_builder|2
 tools/history_gate_test.cc|ChangeDocs|pointer_without_nullability|1
 tools/history_gate_test.cc|ChangeWidget|pointer_without_nullability|1
 tools/history_gate_test.cc|Range|pointer_without_nullability|2
@@ -1612,13 +2064,23 @@ tools/known_bug_tests.cc|PastRawString|pointer_without_nullability|1
 tools/known_bug_tests.cc|PastToken|pointer_without_nullability|2
 tools/known_bug_tests.cc|Refuse|pointer_without_nullability|1
 tools/known_bug_tests.cc|RefuseModelOnlyHere|pointer_without_nullability|1
+tools/known_bug_tests.cc|GtestArgsOf|status_without_builder|1
+tools/known_bug_tests.cc|InitramfsArgsOf|status_without_builder|1
+tools/last_judged.cc|FetchPage|status_without_builder|1
+tools/last_judged.cc|FindLastJudged|status_without_builder|1
+tools/last_judged.cc|FromFallback|status_without_builder|2
+tools/last_judged.cc|IsAncestor|status_without_builder|1
+tools/last_judged.cc|ParsePage|status_without_builder|3
 tools/last_judged_main.cc|main|pointer_without_nullability|1
+tools/last_judged_test.cc|Run|status_without_builder|1
 tools/noisy_verdicts.cc|ParseRunDirectory|pointer_without_nullability|2
 tools/noisy_verdicts_main.cc|main|pointer_without_nullability|1
 tools/process_runner_test.cc|RunSh|const_local_value|1
 tools/process_runner_test.cc|TEST|const_local_value|4
 bench/dcfs_bench.cc|RegisterBenchmarks|char_pointer_string|2
+bench/dcfs_bench.cc|RegisterBenchmarks|function_pointer|3
 bench/dcfs_bench.cc|StartDcfs|char_pointer_string|1
+bench/dcfs_bench.cc|StartDcfs|program_output|1
 bench/dm_delay.cc|Check|char_pointer_string|1
 bench/dm_delay.cc|Exists|char_pointer_string|1
 bench/dm_delay.cc|OpenControl|status_dropped|1
@@ -1629,10 +2091,14 @@ dcfs/backing_fault_test.cc|__wrap_getxattr|char_pointer_string|2
 dcfs/backing_fault_test.cc|__wrap_listxattr|char_pointer_string|2
 dcfs/backing_fault_test.cc|__wrap_readlinkat|char_pointer_string|2
 dcfs/backing_fault_test.cc|__wrap_statx|char_pointer_string|1
+dcfs/backing_fault_test.cc|Id|status_without_builder|1
+dcfs/backing_fault_test.cc|RootBtime|status_without_builder|1
 dcfs/backing_syscalls.cc|BackingFlistxattr|char_pointer_string|1
 dcfs/backing_syscalls.cc|BackingListxattr|char_pointer_string|1
 dcfs/backing_syscalls.cc|BackingMount|char_pointer_string|2
 dcfs/backing_syscalls.cc|BackingReadlinkat|char_pointer_string|1
+dcfs/backing_syscalls.cc|syscalls::inotify_add_watch|status_without_builder|1
+dcfs/backing_syscalls.cc|syscalls::open|status_without_builder|1
 dcfs/backing_syscalls.h|<file scope>|char_pointer_string|5
 dcfs/backing_test.cc|TEST_F|char_pointer_string|1
 dcfs/device_id_fault_test.cc|IdOf|char_pointer_string|1
@@ -1640,7 +2106,9 @@ dcfs/device_id_fault_test.cc|TEST_F|char_pointer_string|1
 dcfs/device_id_test.cc|GetDeviceIdForPath|char_pointer_string|1
 dcfs/device_id_test.cc|TEST|char_pointer_string|2
 dcfs/dir_cache_fs.cc|ErrnoName|char_pointer_string|1
+dcfs/dir_cache_fs.cc|DirCacheFS::RetiredInMemory|optional_ref_argument|1
 dcfs/dir_cache_fs_test.cc|<file scope>|char_pointer_string|9
+dcfs/dir_cache_fs_test.cc|<file scope>|function_pointer|2
 dcfs/dir_cache_fs_test.cc|DCFS_BACKSTOP|char_pointer_string|21
 dcfs/dir_cache_fs_test.cc|FailInjected|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|InjectedFault|char_pointer_string|1
@@ -1650,13 +2118,20 @@ dcfs/dir_cache_fs_test.cc|RemountSource|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|Run|char_pointer_string|2
 dcfs/dir_cache_fs_test.cc|SetUp|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|TEST|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|TEST|program_output|3
 dcfs/dir_cache_fs_test.cc|TEST_F|char_pointer_string|6
+dcfs/dir_cache_fs_test.cc|TEST_F|program_output|4
+dcfs/dir_cache_fs_test.cc|TEST_F|status_without_builder|2
 dcfs/dir_cache_fs_test.cc|WithinBounds|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|__wrap_getxattr|char_pointer_string|2
 dcfs/dir_cache_fs_test.cc|__wrap_listxattr|char_pointer_string|2
 dcfs/dir_cache_fs_test.cc|__wrap_name_to_handle_at|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|__wrap_openat64|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|__wrap_statx|char_pointer_string|1
+dcfs/dir_cache_fs_test.cc|ExpectCrashesRecover|program_output|1
+dcfs/dir_cache_fs_test.cc|Id|status_without_builder|1
+dcfs/dir_cache_fs_test.cc|KeepAHeldFile|status_without_builder|1
+dcfs/dir_cache_fs_test.cc|MakeConnection|status_without_builder|1
 dcfs/errno.cc|ErrnoToErrorName|char_pointer_string|1
 dcfs/fd_test.cc|OpenTmpdir|char_pointer_string|1
 dcfs/file_handle_test.cc|SetUp|char_pointer_string|1
@@ -1669,14 +2144,20 @@ dcfs/main.cc|Main|char_pointer_string|1
 dcfs/main.cc|PlainMain|char_pointer_string|2
 dcfs/main.cc|ReadProcValue|char_pointer_string|1
 dcfs/main.cc|RunDaemon|char_pointer_string|1
+dcfs/main.cc|MountFuse|optional_ref_argument|1
+dcfs/main.cc|UmountHelperMain|program_output|1
+dcfs/main.cc|UsageError|program_output|1
 dcfs/mount_dcfs_test.cc|TEST|char_pointer_string|1
 dcfs/mounts_below_test.cc|SetUp|char_pointer_string|1
+dcfs/mounts_below_test.cc|operator()|status_without_builder|1
 dcfs/ret_check.h|RetCheckStreamable|char_pointer_string|1
 dcfs/sqlite_test.cc|TestTmpFile|char_pointer_string|1
 dcfs/status_test.cc|TEST|char_pointer_string|1
 dcfs/syscalls.h|<file scope>|char_pointer_string|5
+dcfs/syscalls.h|<file scope>|function_pointer|2
 dcfs/syscalls_test.cc|SetUp|char_pointer_string|1
 dcfs/testonly/backing_fixture.h|SetUp|char_pointer_string|1
+dcfs/testonly/backing_fixture.h|Id|status_without_builder|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|char_pointer_string|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|char_pointer_string|2
 dcfs/testonly/invariant_checker.h|<file scope>|char_pointer_string|2
@@ -1689,16 +2170,41 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::Enter|char_pointer_string|1
 dcfs/testonly/trace_recorder.h|<file scope>|char_pointer_string|2
 dcfs/testonly/trace_recorder_test.cc|SetUp|char_pointer_string|1
 dcfs/umount_helper_test.cc|LockDir|char_pointer_string|1
+dcfs/umount_helper_test.cc|<file scope>|function_pointer|1
 test/qemu/guest/kernel_facts_test.cc|Describe|char_pointer_string|1
+test/qemu/guest/kernel_facts_test.cc|CounterValue|status_without_builder|1
+test/qemu/guest/kernel_facts_test.cc|EventsOfASysctlWrite|status_without_builder|2
+test/qemu/guest/kernel_facts_test.cc|EventsOfAWriteAndOfAControl|status_without_builder|2
+test/qemu/guest/kernel_facts_test.cc|Log|status_without_builder|1
+test/qemu/guest/kernel_facts_test.cc|ReadSysctl|status_without_builder|1
+test/qemu/guest/kernel_facts_test.cc|TEST|status_without_builder|1
 tools/banned_symbols_fixture.cc|main|char_pointer_string|1
+tools/banned_symbols_fixture.cc|<file scope>|function_pointer|2
 tools/gated_files_main.cc|main|char_pointer_string|1
+tools/progress.cc|TestutilProgress|program_output|1
 tools/release/bundle_main.cc|ABSL_FLAG|pointer_without_nullability|9
 tools/release/bundle_main.cc|main|pointer_without_nullability|1
+tools/release/bundle_main.cc|Run|status_without_builder|1
 tools/release/notices.cc|<file scope>|cppcoreguidelines-use-enum-class|1
+tools/release/notices.cc|ExemptRepos|status_without_builder|1
+tools/release/notices.cc|LicenceDecls|status_without_builder|2
+tools/release/notices.cc|LicenceOf|status_without_builder|1
+tools/release/notices.cc|ParseComponents|status_without_builder|2
+tools/release/notices.cc|SbomVersions|status_without_builder|3
+tools/release/notices.cc|SectionsOf|status_without_builder|1
+tools/release/notices.cc|VersionOf|status_without_builder|1
+tools/repro_date_fixture.cc|main|program_output|1
+tools/stage.cc|RemoveTree|optional_ref_argument|1
+tools/stage.cc|Stage|optional_ref_argument|1
+tools/stage.cc|Stager|optional_ref_argument|1
 tools/stage.h|<file scope>|pointer_without_nullability|1
+tools/stage.h|<file scope>|optional_ref_argument|2
 tools/stage_main_test.cc|TEST_F|pointer_without_nullability|1
 tools/stage_probe_test.cc|main|pointer_without_nullability|1
+tools/stage_probe_test.cc|BlockedSignals|status_without_builder|1
 tools/stage_test.cc|TEST_F|pointer_without_nullability|4
+tools/stage_test.cc|Reported|status_without_builder|1
+tools/sysroot_objects_test.cc|DefinedSymbols|function_pointer|1
 tools/test_needs_fit.cc|main|pointer_without_nullability|1
 tools/test_needs_rows.cc|ParseNeedRows|pointer_without_nullability|1
 tools/test_needs_rows.h|<file scope>|pointer_without_nullability|1
@@ -1728,18 +2234,27 @@ tools/testutil.h|<file scope>|char_pointer_string|2
 # ListTree, RemoveAll, FileSize, MakeTempDirectory) and dcfs::syscalls.
 test/qemu/busybox_shell.cc|BusyboxShell::AddCommand|raw_syscall|3
 test/qemu/busybox_shell.cc|BusyboxShell::Create|raw_syscall|5
+test/qemu/busybox_shell.cc|BusyboxShell::Create|status_without_builder|2
 test/qemu/busybox_shell.cc|BusyboxShell::WriteFile|raw_syscall|3
+test/qemu/busybox_shell.cc|BusyboxShell::WriteFile|status_without_builder|1
 test/qemu/busybox_shell.cc|BusyboxShell::~BusyboxShell|raw_syscall|1
+test/qemu/busybox_shell.cc|FromError|status_without_builder|1
 test/qemu/environment_of_this_process.cc|EnvironmentOfThisProcess|raw_syscall|1
+test/qemu/environment_of_this_process.cc|EnvironmentOfThisProcess|status_without_builder|1
 test/qemu/fake_clock.cc|main|raw_syscall|3
 test/qemu/fake_qemu.cc|AppendArguments|raw_syscall|1
 test/qemu/fake_qemu.cc|BootLog|raw_syscall|1
+test/qemu/fake_qemu.cc|StayIfNamed|optional_ref_argument|1
 test/qemu/fake_taskset.cc|main|raw_syscall|1
+test/qemu/fake_taskset.cc|main|program_output|1
 test/qemu/fake_tool.cc|main|raw_syscall|1
 test/qemu/fake_tools.cc|Append|raw_syscall|2
+test/qemu/fake_tools.cc|Append|program_output|1
 test/qemu/fake_tools.cc|OnTerm|raw_syscall|3
 test/qemu/fake_tools.cc|Pidof|raw_syscall|2
+test/qemu/fake_tools.cc|Pidof|program_output|1
 test/qemu/fake_tools.cc|Strace|raw_syscall|4
+test/qemu/fake_tools.cc|Strace|program_output|2
 test/qemu/fake_tools.cc|Tar|raw_syscall|1
 test/qemu/fake_tools.cc|WaitForLine|raw_syscall|3
 test/qemu/fault_cell_test.cc|<file scope>|raw_syscall|1
@@ -1761,6 +2276,7 @@ test/qemu/flight_check_binaries_test.cc|WriteFile|raw_syscall|1
 test/qemu/flight_check_main.cc|RunFlightCheck|raw_syscall|2
 test/qemu/guest_margin_test.cc|ReadFile|raw_syscall|1
 test/qemu/guest_margin_test.cc|TEST|raw_syscall|1
+test/qemu/guest_margin_test.cc|TEST|program_output|2
 test/qemu/gzip_unpacked_size_main.cc|main|raw_syscall|2
 test/qemu/harness_waits_test.cc|Absolute|raw_syscall|2
 test/qemu/harness_waits_test.cc|Fifo|raw_syscall|2
@@ -1782,7 +2298,9 @@ test/qemu/idle_helpers_test.cc|Write|raw_syscall|1
 test/qemu/ltp_locks_initramfs_test.cc|FileSize|raw_syscall|1
 test/qemu/ltp_locks_initramfs_test.cc|WalkArchive|raw_syscall|1
 test/qemu/make_scripts_archive.cc|ReadTexts|raw_syscall|1
+test/qemu/make_scripts_archive.cc|ReadTexts|status_without_builder|2
 test/qemu/make_scripts_archive.cc|main|raw_syscall|1
+test/qemu/make_scripts_archive.cc|Fail|program_output|1
 test/qemu/missing_source_test.cc|RunScript|raw_syscall|7
 test/qemu/pressure_probe.cc|Begin|raw_syscall|2
 test/qemu/pressure_probe.cc|BootCheck|raw_syscall|1
@@ -1837,6 +2355,7 @@ test/qemu/run_qemu_verdict_cc_test.cc|UnitRun|raw_syscall|1
 test/qemu/run_qemu_verdict_cc_test.cc|Write|raw_syscall|3
 test/qemu/spawn.cc|ReadAndClose|raw_syscall|2
 test/qemu/spawn.cc|Spawn|raw_syscall|4
+test/qemu/spawn.cc|ErrnoStatus|status_without_builder|1
 test/qemu/strace_budget_test.cc|Write|raw_syscall|1
 test/qemu/stress_checks_test.cc|SetUp|raw_syscall|1
 test/qemu/stub_stack_test.cc|Memfd|raw_syscall|2
@@ -1849,14 +2368,25 @@ test/qemu/stub_stack_test.cc|StubImage|raw_syscall|2
 test/qemu/testdata/cov_fork_fixture.cc|ForkAndReturnTwice|raw_syscall|2
 test/qemu/testdata/cov_fork_fixture.cc|Split|raw_syscall|1
 test/qemu/uml_guest.cc|Init|raw_syscall|3
+test/qemu/uml_guest.cc|Init|program_output|1
+test/qemu/uml_guest.cc|Init|status_without_builder|1
 test/qemu/uml_guest.cc|Mount|raw_syscall|1
+test/qemu/uml_guest.cc|Mount|status_without_builder|1
 test/qemu/uml_guest.cc|PowerOff|raw_syscall|2
+test/qemu/uml_guest.cc|PowerOff|program_output|1
 test/qemu/uml_runner.cc|BootAndStream|raw_syscall|7
 test/qemu/uml_runner.cc|ExecUml|raw_syscall|7
 test/qemu/uml_runner.cc|ReadFile|raw_syscall|1
 test/qemu/uml_runner.cc|RunBoot|raw_syscall|2
+test/qemu/uml_runner.cc|RunBoot|program_output|1
 test/qemu/uml_runner.cc|WriteInitrd|raw_syscall|1
 test/qemu/uml_runner.cc|main|raw_syscall|1
+test/qemu/uml_runner.cc|EndOfFailedBoot|program_output|2
+test/qemu/uml_runner.cc|ExpectationProblem|program_output|1
+test/qemu/uml_runner.cc|Fail|program_output|1
+test/qemu/uml_runner.cc|PrintGuestWall|program_output|2
+test/qemu/uml_runner.cc|RunBoots|program_output|3
+test/qemu/uml_runner.cc|RunProblem|program_output|1
 test/qemu/uml_verdict.cc|CopyBytes|raw_syscall|1
 test/qemu/uml_verdict.cc|UmlCopyDiskImage|raw_syscall|5
 test/qemu/uml_verdict.cc|WriteAll|raw_syscall|1
@@ -1869,6 +2399,7 @@ test/qemu/waitexit_test.cc|Stderr|raw_syscall|1
 test/qemu/waitexit_test.cc|TEST_F|raw_syscall|4
 test/qemu/waitexit_test.cc|TearDown|raw_syscall|2
 test/qemu/waitexit_test.cc|Waiter|raw_syscall|7
+test/qemu/waitexit_test.cc|Waiter|function_pointer|1
 test/qemu/waitexit_test.cc|__wrap_pidfd_open|raw_syscall|2
 test/qemu/waitexit_test.cc|~Waiter|raw_syscall|1
 test/qemu/xfstests_script_test.cc|<file scope>|raw_syscall|1
@@ -1882,9 +2413,13 @@ test/qemu/xfstests_script_test.cc|TEST_F|raw_syscall|18
 test/qemu/xfstests_script_test.cc|TearDown|raw_syscall|1
 third_party/linux/qemu_boot_test.cc|TEST|raw_syscall|2
 third_party/linux/uml_smoke_init.cc|Dump|raw_syscall|1
+third_party/linux/uml_smoke_init.cc|Dump|program_output|3
 third_party/linux/uml_smoke_init.cc|MountFileSystem|raw_syscall|1
+third_party/linux/uml_smoke_init.cc|MountFileSystem|program_output|1
 third_party/linux/uml_smoke_init.cc|ProbeNamespaces|raw_syscall|4
+third_party/linux/uml_smoke_init.cc|ProbeNamespaces|program_output|5
 third_party/linux/uml_smoke_init.cc|main|raw_syscall|2
+third_party/linux/uml_smoke_init.cc|main|program_output|1
 third_party/linux/uml_smoke_test.cc|NotStaticBecause|raw_syscall|2
 third_party/linux/uml_smoke_test.cc|ReadToEnd|raw_syscall|1
 third_party/linux/uml_smoke_test.cc|RunChild|raw_syscall|11
@@ -1894,6 +2429,7 @@ third_party/linux/uml_toolenv_test.cc|Lines|raw_syscall|1
 tools/cache_trust_test.cc|ReadFile|raw_syscall|1
 tools/cache_trust_test.cc|TEST|raw_syscall|1
 tools/ci_test_driver.cc|ProfileArgs|raw_syscall|1
+tools/ci_test_driver.cc|operator()|status_without_builder|1
 tools/collect_logs_test.cc|TEST_F|raw_syscall|21
 tools/collect_logs_test.cc|TearDown|raw_syscall|6
 tools/commit_subjects_test.cc|TEST_F|raw_syscall|3
@@ -1922,13 +2458,20 @@ tools/no_remote_exec_accel_test.cc|TEST_F|raw_syscall|5
 tools/no_remote_exec_accel_test.cc|UntaggedReaders|raw_syscall|1
 tools/no_remote_exec_budgets_test.cc|ReadLines|raw_syscall|1
 tools/script_test.cc|ScriptDiskBytes|raw_syscall|1
+tools/script_test.cc|ScriptDiskBytes|status_without_builder|1
 tools/script_test.cc|ScriptNewDirectory|raw_syscall|4
+tools/script_test.cc|ScriptNewDirectory|status_without_builder|2
 tools/script_test.cc|ScriptPathFromEnv|raw_syscall|1
 tools/script_test.cc|ScriptReadFile|raw_syscall|1
+tools/script_test.cc|ScriptReadFile|status_without_builder|1
 tools/script_test.cc|ScriptSetModificationTime|raw_syscall|1
+tools/script_test.cc|ScriptSetModificationTime|status_without_builder|1
 tools/script_test.cc|ScriptWriteFile|raw_syscall|3
+tools/script_test.cc|ScriptWriteFile|status_without_builder|1
 tools/test_needs_fit.cc|Slurp|raw_syscall|1
+tools/test_needs_fit.cc|Slurp|program_output|2
 tools/test_needs_fit.cc|main|raw_syscall|1
+tools/test_needs_fit.cc|main|program_output|2
 tools/test_needs_test.cc|<file scope>|raw_syscall|3
 tools/test_needs_test.cc|AddThpCasesOf|raw_syscall|1
 tools/test_needs_test.cc|Check|raw_syscall|4
@@ -1948,9 +2491,11 @@ tools/test_needs_test.cc|ThpCases|raw_syscall|1
 tools/test_needs_test.cc|XfstestsTests|raw_syscall|2
 tools/test_scope_test.cc|BuildFiles|raw_syscall|3
 tools/test_scope_test.cc|TEST|raw_syscall|1
+tools/test_scope_test.cc|Capture|status_without_builder|1
 tools/testutil.h|<file scope>|pointer_without_nullability|2
 tools/toolchain_hermetic.cc|InitializedProgram|pointer_without_nullability|1
 tools/toolchain_hermetic.cc|ToolchainReadFileOrEmpty|raw_syscall|1
+tools/toolchain_hermetic_filter.cc|main|program_output|1
 tools/trace_validate.cc|BeginAgain|pointer_without_nullability|4
 tools/trace_validate.cc|BeginTrace|pointer_without_nullability|3
 tools/trace_validate.cc|EndsTrace|pointer_without_nullability|3
@@ -1976,6 +2521,7 @@ tools/tree_checks.cc|Push|pointer_without_nullability|1
 tools/tree_checks.cc|ReadTreeWideList|pointer_without_nullability|1
 tools/tree_checks.h|<file scope>|pointer_without_nullability|1
 tools/tree_files_test.cc|SetUp|raw_syscall|2
+tools/tree_files_test.cc|Tracked|function_pointer|1
 # raw_syscall in third_party/debian: the text scan never read this package
 # (host tools of the Debian closure: std::filesystem, access, execve). The
 # matcher judges every C++ file of ours that a build compiles, so these are the
@@ -1983,19 +2529,24 @@ tools/tree_files_test.cc|SetUp|raw_syscall|2
 third_party/debian/closure_check.cc|ElfPrograms|raw_syscall|7
 third_party/debian/closure_check.cc|List|raw_syscall|2
 third_party/debian/closure_check.cc|NeedsLoader|raw_syscall|1
+third_party/debian/closure_check.cc|NeedsLoader|status_without_builder|2
 third_party/debian/closure_check.cc|SharedObjects|raw_syscall|10
+third_party/debian/closure_check.cc|SharedObjects|status_without_builder|1
 third_party/debian/closure_check_test.cc|<file scope>|raw_syscall|1
 third_party/debian/closure_check_test.cc|SetUp|raw_syscall|4
 third_party/debian/closure_check_test.cc|TEST_F|raw_syscall|2
 third_party/debian/debian_exec.cc|ReadConfig|raw_syscall|1
 third_party/debian/debian_exec.cc|WrapperPath|raw_syscall|5
 third_party/debian/debian_exec.cc|main|raw_syscall|10
+third_party/debian/debian_exec.cc|main|program_output|1
+third_party/debian/debian_exec.cc|Fail|program_output|1
 third_party/debian/host_tools_test.cc|ModulePaths|raw_syscall|1
 third_party/debian/host_tools_test.cc|SetUp|raw_syscall|1
 third_party/debian/host_tools_test.cc|Sparse|raw_syscall|1
 third_party/debian/host_tools_test.cc|TEST_F|raw_syscall|15
 third_party/debian/tree_links.cc|Directories|raw_syscall|4
 third_party/debian/tree_links.cc|Failed|raw_syscall|1
+third_party/debian/tree_links.cc|Failed|status_without_builder|1
 third_party/debian/tree_links.cc|LinkParts|raw_syscall|1
 third_party/debian/tree_links.cc|Links|raw_syscall|4
 third_party/debian/tree_links.cc|NormaliseLink|raw_syscall|6
@@ -2007,6 +2558,7 @@ third_party/debian/tree_links.cc|Rewrite|raw_syscall|6
 third_party/debian/tree_links.cc|TypeOf|raw_syscall|6
 third_party/debian/tree_links.h|<file scope>|raw_syscall|1
 third_party/debian/tree_links_main.cc|main|raw_syscall|1
+third_party/debian/tree_links_main.cc|main|program_output|2
 third_party/debian/tree_links_test.cc|<file scope>|raw_syscall|1
 third_party/debian/tree_links_test.cc|Directory|raw_syscall|1
 third_party/debian/tree_links_test.cc|Exists|raw_syscall|2
@@ -2018,12 +2570,17 @@ tools/trim_disk_cache_main.cc|main|pointer_without_nullability|1
 tools/unchanged_lines.cc|ParseRange|pointer_without_nullability|2
 tools/unchanged_lines_main.cc|Option|pointer_without_nullability|1
 tools/unchanged_lines_main.cc|main|pointer_without_nullability|1
+tools/unchanged_lines_main.cc|Git|status_without_builder|1
+tools/unchanged_lines_main.cc|Run|status_without_builder|2
 tools/weakens.cc|<file scope>|pointer_without_nullability|4
 tools/weakens.cc|DigitsEnd|pointer_without_nullability|1
+tools/weakens.cc|DigitsEnd|function_pointer|1
 tools/weakens.cc|JoinTexts|pointer_without_nullability|1
 tools/weakens.cc|StatementFinding|pointer_without_nullability|1
 tools/weakens_build.cc|AliasesOf|pointer_without_nullability|1
 tools/weakens_build.cc|SkipWhile|pointer_without_nullability|1
+tools/weakens_build.cc|SkipWhile|function_pointer|1
+tools/weakens_input_keys_gen.cc|Refusal|status_without_builder|1
 tools/weakens_input_keys_gen_main.cc|main|pointer_without_nullability|1
 tools/weakens_lists.cc|AddedRule|switch_exhaustive|1
 tools/weakens_lists.cc|Loosening|pointer_without_nullability|2
@@ -2032,6 +2589,9 @@ tools/weakens_lists.cc|ReadEntries|pointer_without_nullability|1
 tools/weakens_main.cc|ABSL_FLAG|pointer_without_nullability|3
 tools/weakens_main.cc|main|pointer_without_nullability|1
 tools/weakens_main_test.cc|main|pointer_without_nullability|1
+tools/weakens_main_test.cc|FakeGit|status_without_builder|1
 tools/weakens_skips.cc|CompareSite|pointer_without_nullability|1
 tools/weakens_skips.cc|CompareUnreadable|pointer_without_nullability|1
 tools/weakens_skips.cc|Loosening|pointer_without_nullability|2
+tools/weakens_test.cc|FindingsOf|optional_ref_argument|2
+tools/weakens_test.cc|Run|status_without_builder|1

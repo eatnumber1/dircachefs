@@ -1,0 +1,20 @@
+# docs/style.md 1.6 (rule-statusbuilder): a status is built one of three ways:
+# dcfs::ErrnoToStatus for a failed call, a builder of dcfs/status.h
+# (InternalErrorBuilder() and its kin) for another new error, and the status
+# of another call passed on. So a call of absl::ErrnoToStatus (only the dcfs
+# wrapper attaches the errno payload; dcfs/status.cc is the one place that
+# calls it), and a return of the status made by absl::InternalError,
+# absl::NotFoundError or another of the absl::...Error functions (the value
+# that is returned, through the conversions and the constructors of Status and
+# StatusOr, or an arm of a conditional operator that is returned), is a
+# finding. A status that is not the returned value is not one:
+# a test's expected argument, an argument inside a return
+# (`return Matches(absl::NotFoundError("x"))`), a status made inside a lambda
+# that is not what it returns.
+let abslError functionDecl(hasAnyName("::absl::InternalError", "::absl::NotFoundError", "::absl::InvalidArgumentError", "::absl::FailedPreconditionError", "::absl::UnknownError", "::absl::AbortedError", "::absl::UnimplementedError", "::absl::AlreadyExistsError", "::absl::ResourceExhaustedError", "::absl::DataLossError", "::absl::OutOfRangeError", "::absl::PermissionDeniedError", "::absl::UnavailableError", "::absl::CancelledError", "::absl::DeadlineExceededError", "::absl::UnauthenticatedError"))
+let errorCall callExpr(callee(abslError)).bind("status_without_builder")
+let errorValue anyOf(errorCall, cxxConstructExpr(argumentCountIs(1), hasArgument(0, ignoringImplicit(errorCall))))
+let eitherArm conditionalOperator(anyOf(hasTrueExpression(ignoringImplicit(errorValue)), hasFalseExpression(ignoringImplicit(errorValue))))
+let returnedError anyOf(errorValue, eitherArm, cxxConstructExpr(argumentCountIs(1), hasArgument(0, ignoringImplicit(eitherArm))))
+match callExpr(ours, callee(functionDecl(hasName("::absl::ErrnoToStatus"))), unless(isExpansionInFileMatching("(^|/)dcfs/status[.]cc$"))).bind("status_without_builder")
+match returnStmt(ours, hasReturnValue(ignoringImplicit(returnedError)))
