@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#ifndef TOOLS_PARSER_PROOF_VERDICT_H_
+#define TOOLS_PARSER_PROOF_VERDICT_H_
+
+#include <string>
+#include <string_view>
+
+namespace dcfs {
+
+// Judges the output of one crux-llvm run (crux.bzl: the tool's text, then
+// `exit N`). Modes:
+//   valid: a proof. The tool said "Valid", exit 0, at least one path and goal,
+//     every goal proved, none disproved, incomplete or unknown, no internal
+//     error. A give-up, a crash or the outer limit (exit 137) is red; the
+//     tool's own clocks are off (crux.bzl), so no verdict depends on one.
+//   found: a canary (proofs.bzl). The tool disproved the check `what` names:
+//     the tag of a `check` of a harness, or `memory` for its error on a read
+//     outside an allocation; and met no other internal error.
+//   empty: a proof of nothing (a false assumption). Green if `valid` is red.
+struct Verdict {
+  bool green = false;
+  std::string report;  // what was counted, and the output when not green
+};
+
+Verdict Judge(std::string_view mode, std::string_view text,
+              std::string_view what);
+
+}  // namespace dcfs
+
+#endif  // TOOLS_PARSER_PROOF_VERDICT_H_

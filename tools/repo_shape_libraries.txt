@@ -159,3 +159,5 @@ toolchain-deb:zlib | zlib | outside | zlib1g, loaded by the prebuilt tools
 # scope note of F115 in docs/plan/phases/25-style-convergence.md, which
 # paraphrases russ's "Linked/loaded only", 2026-10-24).
 rootfs-deb:* | - | outside | the Debian NFS rootfs is a guest userland
+repository:crux_llvm | - | outside | a program the proofs of tools/parser_proof run in test actions; none of it is linked
+repository:z3_prebuilt | - | outside | a program crux-llvm runs in those actions; libz3 is not linked into anything

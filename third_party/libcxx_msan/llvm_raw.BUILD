@@ -85,3 +85,30 @@ cc_library(
     }),
     visibility = ["//visibility:public"],
 )
+
+# EXPERIMENT (parser-proof-third-party): libc++ as bitcode for crux-llvm.
+cc_library(
+    name = "c++_proof",
+    srcs = glob([
+        "libcxx/src/*.cpp",
+        "libcxx/src/filesystem/*.cpp",
+        "libcxx/src/ryu/*.cpp",
+        "libcxx/src/**/*.h",
+        "libcxx/src/**/*.ipp",
+        "libcxx/src/**/*.inc",
+    ], exclude = [
+        "libcxx/src/support/win32/**",
+        "libcxx/src/support/solaris/**",
+        "libcxx/src/support/ibm/**",
+        "libcxx/src/pstl/**",
+    ], allow_empty = True),
+    copts = ["-w", "-fvisibility-inlines-hidden"] + [
+        "-std=c++23",
+        "-D_LIBCPP_BUILDING_LIBRARY",
+        "-DLIBCXX_BUILDING_LIBCXXABI",
+    ],
+    includes = ["libcxx/src", "libcxxabi/include", "libunwind/include", "libc"],
+    textual_hdrs = glob(["libc/shared/**", "libc/src/__support/**", "libc/hdr/**", "libc/include/**", "libc/src/string/**"], allow_empty = True),
+    alwayslink = True,
+    visibility = ["//visibility:public"],
+)

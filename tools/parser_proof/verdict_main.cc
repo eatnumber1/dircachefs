@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+//
+// Judges the output of one crux-llvm run, by verdict.h: the arguments are the
+// mode, the file, and for `found` what the disproved check must name.
+#include <cstddef>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "absl/base/nullability.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_format.h"
+#include "dcfs/span_of.h"
+#include "dcfs/testonly/files.h"
+#include "tools/parser_proof/verdict.h"
+
+namespace {
+
+constexpr size_t kWithoutWhat = 3;  // the program, the mode, the file
+constexpr size_t kWithWhat = 4;
+constexpr size_t kMode = 1;
+constexpr size_t kFile = 2;
+constexpr size_t kWhat = 3;
+constexpr int kUsage = 2;
+
+}  // namespace
+
+int main(int argc, char *absl_nonnull *absl_nonnull argv) {
+  std::span<char *absl_nonnull> args =
+      dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  if (args.size() != kWithoutWhat && args.size() != kWithWhat) {
+    absl::PrintF("usage: verdict_main valid|empty|found CRUX_OUTPUT [WHAT]\n");
+    return kUsage;
+  }
+  absl::StatusOr<std::string> text = dcfs::ReadFileToString(args[kFile]);
+  if (!text.ok()) {
+    absl::PrintF("%s\n", text.status().ToString());
+    return kUsage;
+  }
+  dcfs::Verdict verdict = dcfs::Judge(
+      args[kMode], *text,
+      args.size() == kWithWhat ? std::string_view(args[kWhat]) : "");
+  absl::PrintF("%s\n", verdict.report);
+  return verdict.green ? 0 : 1;
+}

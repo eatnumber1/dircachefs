@@ -17,6 +17,11 @@ tree_files()
 # configuration, and fail on zlib.h. On when the wrappers export the headers.
 package(features = ["-layering_check"])
 
+exports_files(
+    ["table.txt"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
 # The kinds of C the analysis below has been written for (kinds.h).
 cc_library(
     name = "kinds_lib",
@@ -624,7 +629,7 @@ cc_library(
     testonly = True,
     srcs = ["decoder_reference.cc"],
     hdrs = ["decoder_reference.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
         "//dcfs:linux_uapi_fuse",
         "//dcfs:span_of",

@@ -411,6 +411,7 @@ cc_library(
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
       "//tools/fuse_extract:__pkg__",
+      "//tools/parser_proof:__pkg__",
     ],
     # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every
     # dependent (style 1.6, russ 2026-10-10); dcfs/status.h refuses to build
@@ -1035,7 +1036,15 @@ system_header(
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//tools/fuse_extract:__pkg__",
+      "//tools/parser_proof:__pkg__",
     ],
+)
+
+# The decoders' source, copied with one break planted for each canary of
+# tools/parser_proof.
+exports_files(
+    ["fuse_wire.cc"],
+    visibility = ["//tools/parser_proof:__pkg__"],
 )
 
 # The FUSE wire format (fuse_wire.h): requests decoded and replies encoded,
@@ -1049,6 +1058,7 @@ cc_library(
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//tools/fuse_extract:__pkg__",
+      "//tools/parser_proof:__pkg__",
     ],
     deps = [
       ":span_of",

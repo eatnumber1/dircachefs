@@ -250,6 +250,7 @@ cc_library(
         "ioctl_named_requests.h",
     ],
     visibility = [
+        "//tools/parser_proof:__pkg__",
         "//bench:__pkg__",
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",

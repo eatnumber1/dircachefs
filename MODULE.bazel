@@ -1083,3 +1083,30 @@ release_licences(
         "llvm-project/LICENSE.TXT": "@llvm-raw//:LICENSE.TXT",
     },
 )
+
+# crux-llvm 0.12's prebuilt Linux tarball and the solver it runs, for the
+# proofs of tools/parser_proof (test actions only; docs/licenses.md; why these:
+# docs/plan/notes/parser-proof-third-party-2026-12-24.md).
+http_archive(
+    name = "crux_llvm",
+    build_file_content = """
+exports_files(glob(["**"]))
+filegroup(name = "all", srcs = glob(["**"]), visibility = ["//visibility:public"])
+""",
+    integrity = "sha256-UdBPoE9sLrQRJKDPoYcYl6+axns2SjhJaqq0uI935Ck=",
+    urls = [
+        "https://github.com/GaloisInc/crucible/releases/download/crux-v0.12/crux-llvm-0.12-ubuntu-24.04-X64.tar.gz",
+    ],
+)
+
+http_archive(
+    name = "z3_prebuilt",
+    build_file_content = """
+exports_files(glob(["**"]))
+filegroup(name = "all", srcs = glob(["**"]), visibility = ["//visibility:public"])
+""",
+    integrity = "sha256-hdLaG/RA/KMoiHTCoG4j+W0JvvzCG1p0if4PpARE5oU=",
+    urls = [
+        "https://github.com/Z3Prover/z3/releases/download/z3-4.15.2/z3-4.15.2-x64-glibc-2.39.zip",
+    ],
+)

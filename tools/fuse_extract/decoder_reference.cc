@@ -207,6 +207,7 @@ std::optional<size_t> PayloadSize(const RowItem &payload,
 std::optional<RowLayout> PlaceInRow(const RowShape &shape,
                                     std::string_view args) {
   RowLayout layout;
+  layout.reserve(shape.items.size());
   size_t at = 0;
   for (const RowItem &item : shape.items) {
     std::optional<RowPart> part = PlaceItem(item, args, at);

@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""The proofs of the decoders: a target set per request shape, and canaries.
+
+`proof_shape` makes, for one harness and its defines: a library of the harness
+(testonly), its bitcode (bitcode.bzl), the module crux-llvm reads, crux-llvm's
+output, and a test (verdict_test.cc) that is green only if that output says
+"Valid" with every goal proved. `canary` does the same with a copy of
+dcfs/fuse_wire.cc that has one planted break, and a test that is green only if
+the tool finds it: a tool that stops finding things turns the canary red.
+"""
+
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load(":bitcode.bzl", "bitcode")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load(":crux.bzl", "crux_module", "crux_run")
+
+def _plant_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".cc")
+    ctx.actions.expand_template(
+        template = ctx.file.src,
+        output = out,
+        substitutions = ctx.attr.substitutions,
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+# `src` with each key of `substitutions` replaced by its value. A key that is
+# not in `src` plants nothing, and the canary of it is red.
+plant_source = rule(
+    implementation = _plant_impl,
+    attrs = {
+        "src": attr.label(allow_single_file = True),
+        "substitutions": attr.string_dict(),
+    },
+)
+
+def _defines(name_max):
+    return ["NAME_MAX_LEN=%d" % name_max]
+
+def _harness(name, source, defines, overrides):
+    cc_library(
+        name = name + "_lib",
+        srcs = [source],
+        hdrs = ["harness_common.h"],
+        local_defines = defines,
+        deps = [
+            ":crucible",
+            ":expectations",
+            ":row_shapes_lib",
+            "//dcfs:fuse_wire",
+            "//dcfs:linux_uapi_fuse",
+            "//dcfs:span_of",
+            "//tools/fuse_extract:decoder_reference_lib",
+            "@absl//absl/status:statusor",
+            "@llvm-raw//:c++_proof",
+        ],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    bitcode(
+        name = name + "_bc",
+        dep = ":" + name + "_lib",
+        overrides = [":stubs"] + overrides,
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    crux_module(name + "_module", ":" + name + "_bc")
+    crux_run(name + "_crux", ":" + name + "_module")
+
+def proof_shape(
+        name,
+        source,
+        opcode = None,
+        defines = [],
+        name_max = 8,
+        vacuity = True):
+    """A shape proved: `source` for the opcode, one run, any length it needs.
+
+    `opcode` is the FUSE_ name of the one opcode the shape proves: the harness
+    gets it as OPCODE, so the name here and the harness's are one, and the
+    completeness test of shapes_test.cc reads it; none for a shape of the
+    header. Unless `vacuity` is false, two more runs of the harness, one with
+    `check(false)` on the accepting side and one on the refusing side, are
+    tests that must find them: a proof with no message on a side is no proof.
+    """
+    all_defines = _defines(name_max) + defines
+    if opcode:
+        all_defines = all_defines + ["OPCODE=" + opcode]
+    _harness(name, source, all_defines, [])
+    cc_test(
+        name = name + "_proof_test",
+        size = "small",
+        timeout = "short",
+        args = ["valid", "$(rootpath :%s_crux.txt)" % name],
+        data = [":" + name + "_crux.txt"],
+        deps = [":verdict_main_lib"],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    if vacuity:
+        for side in ["accept", "refuse"]:
+            vacuous = "%s_vacuity_%s" % (name, side)
+            _harness(
+                vacuous,
+                source,
+                all_defines + ["VACUITY_%s=1" % side.upper()],
+                [],
+            )
+            cc_test(
+                name = vacuous + "_test",
+                size = "small",
+                timeout = "short",
+                        args = [
+                    "found",
+                    "$(rootpath :%s_crux.txt)" % vacuous,
+                    "vacuity-" + side,
+                ],
+                data = [":" + vacuous + "_crux.txt"],
+                deps = [":verdict_main_lib"],
+                target_compatible_with = HOST_ONLY_COMPATIBLE,
+            )
+
+def canary(
+        name,
+        shape_source,
+        plant,
+        src,
+        defines = [],
+        name_max = 8,
+        mode = "found",
+        what = ""):
+    """A shape's harness run over a fuse_wire.cc with one break planted.
+
+    `plant` is the dict of substitutions in `src` (//dcfs:fuse_wire.cc). The
+    test is green only if the tool disproves the check `what` names (the tag
+    of a `check` of the harness, or text of the tool's output).
+    """
+    plant_source(
+        name = name + "_plant",
+        src = src,
+        substitutions = plant,
+    )
+    cc_library(
+        name = name + "_plant_lib",
+        srcs = [":" + name + "_plant"],
+        deps = ["//dcfs:fuse_wire"],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    _harness(
+        name,
+        shape_source,
+        _defines(name_max) + defines,
+        [":" + name + "_plant_lib"],
+    )
+    cc_test(
+        name = name + "_canary_test",
+        size = "small",
+        timeout = "short",
+        args = [mode, "$(rootpath :%s_crux.txt)" % name] +
+               ([what] if what else []),
+        data = [":" + name + "_crux.txt"],
+        deps = [":verdict_main_lib"],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )

@@ -37,6 +37,8 @@
   "repository": {
     "glibc_copying_lib": {"purl": "pkg:generic/glibc-licence-text", "kind": "tool", "version": "url:/glibc-([0-9.]+)/"},
     "llvm-raw": {"purl": "pkg:github/llvm/llvm-project", "kind": "code", "version": "url:/llvmorg-([0-9.]+)/"},
+    "crux_llvm": {"purl": "pkg:github/galoisinc/crucible", "kind": "tool", "version": "url:/crux-llvm-([0-9.]+)-ubuntu"},
+    "z3_prebuilt": {"purl": "pkg:github/z3prover/z3", "kind": "tool", "version": "url:/z3-([0-9.]+)-x64"},
     "ltp": {"purl": "pkg:github/linux-test-project/ltp", "kind": "tool", "version": "strip_prefix"},
     "snapraid": {"purl": "pkg:github/amadvance/snapraid", "kind": "tool", "version": "strip_prefix"},
     "valgrind": {"purl": "pkg:generic/valgrind", "kind": "tool", "version": "url:/valgrind_([0-9.]+)-"},

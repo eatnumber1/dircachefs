@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Running crux-llvm (a prebuilt test tool, fetched with a hash) on bitcode.
+
+Two actions, both plain genrules so that the verdict is a build output Bazel
+caches by its inputs: `crux_module` turns the linked bitcode into the module
+crux-llvm reads, and `crux_run` runs the tool on it. The verdict is read, and
+judged, by verdict_test.cc.
+"""
+
+CRUX = "@crux_llvm//:crux-llvm-0.12-ubuntu-24.04-X64"
+Z3 = "@z3_prebuilt//:z3-4.15.2-x64-glibc-2.39/bin/z3"
+
+# What crux-llvm 0.12 runs on: its release has a Linux x86-64 binary only.
+TARGETS = select({
+    "@platforms//cpu:x86_64": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+
+# crux's flags: -x (no counterexample executables, which cannot be built in
+# the sandbox), --path-sat (drop paths no input takes), --path-strategy=
+# split-dfs (keep paths apart: merged, the variant's dispatch cannot be
+# resolved), --lax-pointers (allow an order comparison of two pointers), and
+# its own clocks set so far off that they never decide: a run ends by its
+# verdict or by the `timeout -s KILL` below, which makes the run red.
+_FLAGS = ("-x --path-sat --path-strategy=split-dfs --lax-pointers " +
+          "--timeout=1000000 --goal-timeout=1000000")
+
+# What the module must keep of the linked bitcode: what `main` reaches, the
+# variant's dispatchers and the aliases of constructors and destructors that
+# llvm-extract does not follow, and the stubs' own state (stubs.cc names them
+# proof_).
+_EXTRACT = ("--recursive --keep-const-init --func=main --rglob=proof_.* " +
+            "--rfunc=proof_.* --rfunc=_ZNSt3__116__variant_detail.* " +
+            "--rfunc=_ZN4absl.*StatusBuilder3Rep[CD]2.* " +
+            "--ralias=_ZN4absl.*StatusBuilder3Rep[CD]1.* " +
+            "--rfunc=_ZNSt3__112basic_string.*D2Ev " +
+            "--ralias=_ZNSt3__112basic_string.*D1Ev")
+
+# Of the text of the module: the "align" operand bundles of llvm.assume that
+# crux-llvm's reader does not read are dropped (an assumption less, so a
+# weaker proof), and a copy of a length that is a value goes to the stubs'
+# loop (stubs.cc, 5).
+_REWRITE = ("-e 's/ \\[ \"align\"\\([^)]*\\) \\]//' " +
+            "-e 's/call void @llvm\\.(memmove|memcpy)\\.p0\\.p0\\.i64\\(ptr " +
+            "([^%,]*)(%[A-Za-z0-9_.]+|null), ptr " +
+            "([^%,]*)(%[A-Za-z0-9_.]+|null), " +
+            "i64 (%[A-Za-z0-9_.]+), i1 (false|true)\\)/" +
+            "call void @proof_\\1_n(ptr \\3, ptr \\5, i64 \\6)/'")
+
+def crux_module(name, bc):
+    native.genrule(
+        name = name,
+        srcs = [
+            bc,
+            "@dcfs_llvm//:bin",
+            "@dcfs_llvm//:lib",
+            "@dcfs_llvm//:bin/llvm-dis",
+            "@dcfs_llvm//:bin/llvm-as",
+            "@dcfs_llvm//:bin/llvm-extract",
+        ],
+        outs = [name + ".bc"],
+        cmd = ("$(location @dcfs_llvm//:bin/llvm-extract) " + _EXTRACT +
+               " -o - $(location " + bc + ") | " +
+               "$(location @dcfs_llvm//:bin/llvm-dis) -o - | " +
+               "sed -E " + _REWRITE + " | " +
+               "$(location @dcfs_llvm//:bin/llvm-as) -o $@"),
+        target_compatible_with = TARGETS,
+    )
+
+# Runs argv[2:], and writes to the file argv[1] how much memory and CPU time
+# the run took: a report for the note, in an output no test reads (it differs
+# from run to run, so it must not be in the verdict's).
+_MEASURE = ("import resource, subprocess, sys, time; t = time.monotonic(); " +
+            "p = subprocess.run(sys.argv[2:]); " +
+            "r = resource.getrusage(resource.RUSAGE_CHILDREN); " +
+            "open(sys.argv[1], \"w\").write(\"maxrss_kb %d user_s %.1f " +
+            "wall_s %.1f\\n\" % (r.ru_maxrss, r.ru_utime, " +
+            "time.monotonic() - t)); sys.exit(p.returncode)")
+
+def crux_run(name, module, limit = 900):
+    """The output of crux-llvm on `module`, then "exit N" and the clock."""
+    native.genrule(
+        name = name,
+        srcs = [
+            module,
+            "@crux_llvm//:all",
+            CRUX + "/bin/crux-llvm",
+            Z3,
+            "@dcfs_llvm//:bin",
+            "@dcfs_llvm//:lib",
+            "@dcfs_llvm//:bin/llvm-link",
+        ],
+        outs = [name + ".txt", name + ".measure"],
+        cmd = ("OUT=$$PWD/$(location " + name + ".txt); " +
+               "(export PATH=" +
+               "$$(dirname $$PWD/$(location @dcfs_llvm//:bin/llvm-link)):" +
+               "$$(dirname $$PWD/$(location " + Z3 + ")):$$PATH; " +
+               "export BLDDIR=$$PWD/crux-build; mkdir -p $$BLDDIR; " +
+               "python3 -c '" + _MEASURE + "' $$PWD/$(location " + name +
+               ".measure) timeout -s KILL " + str(limit) +
+               " $$PWD/$(location " + CRUX +
+               "/bin/crux-llvm) --solver=z3 --no-compile " + _FLAGS +
+               " $$PWD/$(location " + module + ") || rc=$$?; " +
+               "echo exit $${rc:-0}; test $${rc:-0} -lt 128) > $$OUT 2>&1"),
+        target_compatible_with = TARGETS,
+    )

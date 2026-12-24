@@ -1,0 +1,518 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Proofs that dcfs's FUSE request decoder (dcfs/fuse_wire.cc) accepts and
+# refuses as the table says, for every message up to a length, every byte
+# symbolic, by crux-llvm on its bitcode (F3074, docs/plan/notes/
+# parser-proof-third-party-2026-12-24.md). One proof test per request shape
+# (SHAPES), green only on "Valid" with every goal proved; one canary per
+# planted break, green only if the tool finds it; shapes_test: no served
+# opcode without a proof or a reason (unproved.txt). crux-llvm and Z3 are
+# prebuilt tools of the tests (MODULE.bazel, with hashes); they run on Linux
+# x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+load(":proofs.bzl", "canary", "proof_shape")
+
+tree_files()
+
+package(default_testonly = True)
+
+# What the proofs trust besides crux-llvm and Z3, in one file (its header
+# says why none of it can hide a wrong accept or refuse).
+cc_library(
+    name = "stubs",
+    srcs = ["stubs.cc"],
+    deps = [
+        ":crucible",
+        "//dcfs:span_of",
+        "//dcfs:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+# The calls crux-llvm gives a program of its own (crucible.h).
+cc_library(
+    name = "crucible",
+    hdrs = ["crucible.h"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+# The expectation of each decoded request (expectations.h), for the proofs.
+cc_library(
+    name = "expectations",
+    hdrs = ["expectations.h"],
+    deps = [
+        ":row_shapes_lib",
+        "//dcfs:fuse_wire",
+        "//dcfs:linux_uapi_fuse",
+        "//tools/fuse_extract:decoder_reference_lib",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# The shape of each opcode's request, as the table's derived rows give it,
+# read by ParseRowShape here, natively, and written as a header the harnesses
+# include (row_shapes_gen.cc says why).
+cc_library(
+    name = "row_shapes_text",
+    srcs = ["row_shapes_text.cc"],
+    hdrs = ["row_shapes_text.h"],
+    deps = [
+        "//dcfs:status",
+        "//tools/fuse_extract:decoder_reference_lib",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "row_shapes_text_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["row_shapes_text_test.cc"],
+    deps = [
+        ":row_shapes_text",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "row_shapes_gen",
+    testonly = True,
+    srcs = ["row_shapes_gen.cc"],
+    deps = [
+        ":row_shapes_text",
+        "//dcfs:span_of",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# What the verdict of a run is (verdict.h), and its test on canned outputs.
+cc_library(
+    name = "verdict",
+    srcs = ["verdict.cc"],
+    hdrs = ["verdict.h"],
+    deps = [
+        "@absl//absl/strings",
+    ],
+)
+
+# The main of the proof and canary tests: judges a crux output by the arguments.
+cc_library(
+    name = "verdict_main_lib",
+    testonly = True,
+    srcs = ["verdict_main.cc"],
+    alwayslink = True,
+    deps = [
+        ":verdict",
+        "//dcfs:span_of",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "verdict_unit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["verdict_unit_test.cc"],
+    deps = [
+        ":verdict",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+genrule(
+    name = "row_shapes",
+    srcs = ["//tools/fuse_extract:table.txt"],
+    outs = ["row_shapes.h"],
+    cmd = "$(location :row_shapes_gen) " +
+          "$(location //tools/fuse_extract:table.txt) $@",
+    tools = [":row_shapes_gen"],
+)
+
+cc_library(
+    name = "row_shapes_lib",
+    hdrs = [":row_shapes"],
+    deps = ["//tools/fuse_extract:decoder_reference_lib"],
+)
+
+# The opcodes harness_ops.cc proves, each with the longest name or payload
+# (the others have none): for BATCH_FORGET, the most forgets.
+OPS = [
+    ("FUSE_INIT", 8),
+    ("FUSE_DESTROY", 8),
+    ("FUSE_FORGET", 8),
+    ("FUSE_INTERRUPT", 8),
+    ("FUSE_GETATTR", 8),
+    ("FUSE_SETATTR", 8),
+    ("FUSE_READLINK", 8),
+    ("FUSE_STATFS", 8),
+    ("FUSE_ACCESS", 8),
+    ("FUSE_LOOKUP", 255),
+    ("FUSE_UNLINK", 255),
+    ("FUSE_RMDIR", 255),
+    ("FUSE_REMOVEXATTR", 255),
+    ("FUSE_SYMLINK", 255),
+    ("FUSE_MKNOD", 255),
+    ("FUSE_MKDIR", 255),
+    ("FUSE_RENAME", 255),
+    ("FUSE_RENAME2", 255),
+    ("FUSE_LINK", 255),
+    ("FUSE_CREATE", 255),
+    ("FUSE_TMPFILE", 255),
+    ("FUSE_OPEN", 8),
+    ("FUSE_OPENDIR", 8),
+    ("FUSE_READ", 8),
+    ("FUSE_READDIR", 8),
+    ("FUSE_READDIRPLUS", 8),
+    ("FUSE_RELEASE", 8),
+    ("FUSE_RELEASEDIR", 8),
+    ("FUSE_FSYNC", 8),
+    ("FUSE_FSYNCDIR", 8),
+    ("FUSE_FLUSH", 8),
+    ("FUSE_WRITE", 255),
+    ("FUSE_IOCTL", 255),
+    ("FUSE_FALLOCATE", 8),
+    ("FUSE_LSEEK", 8),
+    ("FUSE_COPY_FILE_RANGE", 8),
+    ("FUSE_COPY_FILE_RANGE_64", 8),
+    ("FUSE_GETXATTR", 255),
+    ("FUSE_LISTXATTR", 8),
+    ("FUSE_SETXATTR", 255),
+    ("FUSE_BATCH_FORGET", 4),
+]
+
+[
+    proof_shape(
+        name = opcode.removeprefix("FUSE_").lower(),
+        source = "harness_ops.cc",
+        opcode = opcode,
+        name_max = name_max,
+    )
+    for (opcode, name_max) in OPS
+]
+
+# The refusals of the header, which are made before the opcode is looked at:
+# `len`, `total_extlen`, a request before INIT and a second INIT; for a
+# GETATTR, an INIT, and (one way: accepted means the header was right) any
+# opcode. The proofs of the opcodes put the same checks into their
+# expectation, and these show them on whole requests. The shapes with an
+# extension, which row_shapes.h counts and leaves out, are requests with
+# `total_extlen` not 0.
+proof_shape(
+    name = "header_getattr",
+    source = "harness_header.cc",
+    vacuity = False,
+    defines = ["OPCODE=FUSE_GETATTR"],
+)
+
+proof_shape(
+    name = "header_init",
+    source = "harness_header.cc",
+    vacuity = False,
+    defines = ["OPCODE=FUSE_INIT"],
+)
+
+proof_shape(
+    name = "header_any_opcode",
+    source = "harness_header.cc",
+    vacuity = False,
+    defines = ["OPCODE_ANY=1"],
+)
+
+# The names the shapes prove, for shapes_test.
+write_file(
+    name = "proved",
+    out = "proved.txt",
+    content = [op for (op, _) in OPS] + [""],
+)
+
+cc_test(
+    name = "shapes_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["shapes_test.cc"],
+    env = {
+        "PROVED": "$(rootpath :proved.txt)",
+        "TABLE": "$(rootpath //tools/fuse_extract:table.txt)",
+        "UNPROVED": "$(rootpath unproved.txt)",
+    },
+    data = [
+        "unproved.txt",
+        ":proved.txt",
+        "//tools/fuse_extract:table.txt",
+    ],
+    deps = [
+        "//dcfs:fuse_wire",
+        "//dcfs:linux_uapi_fuse",
+        "//dcfs:span_of",
+        "//dcfs/testonly:files",
+        "//tools:test_environment",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The canaries: a copy of dcfs/fuse_wire.cc with one break planted, and the
+# harness of the shape it breaks. Each is green only if crux-llvm finds it.
+# One for each kind of break the proofs are meant to see: a refusal at one
+# value of a field no test names, a bit lost without a branch, a flag read from
+# the wrong bit, a clamp off by one, a refusal at one length of a name; and
+# for each of the header's checks, taken out. The last canary is
+# a proof that proves nothing, whose assumption is false: it is green only if
+# verdict_test calls it no proof.
+canary(
+    name = "plant_refusal_at_one_value",
+    what = "verdict",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_GETATTR"],
+    plant = {
+        "      GetattrRequest request;\n": (
+            "      GetattrRequest request;\n" +
+            "      if (in.dummy == 7) return Malformed(opcode, \"plant\");\n"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_a_bit_lost",
+    what = "fh",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_GETATTR"],
+    plant = {
+        ("if ((in.getattr_flags & FUSE_GETATTR_FH) != 0) " +
+         "request.fh = in.fh;"): (
+            "if ((in.getattr_flags & FUSE_GETATTR_FH) != 0) {\n" +
+            "        request.fh = in.fh ^ (((in.fh >> 41) & 1) << 40);\n" +
+            "      }"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_a_flag_from_the_wrong_bit",
+    what = "changes.mtime",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_SETATTR"],
+    plant = {
+        ".mtime = (valid & FATTR_MTIME) != 0,": (
+            ".mtime = (valid & FATTR_MTIME_NOW) != 0,"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_a_clamp_off_by_one",
+    what = "length",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_COPY_FILE_RANGE"],
+    plant = {
+        "std::min(in.len, kNarrowCopyLimit)": (
+            "std::min(in.len, kNarrowCopyLimit + 1)"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_a_refusal_at_a_name_of_200",
+    what = "verdict",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_LOOKUP"],
+    name_max = 255,
+    plant = {
+        "    return rest.substr(0, nul);": (
+            "    if (nul == 200) return Malformed(opcode_, \"plant\");\n" +
+            "    return rest.substr(0, nul);"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_no_check_of_total_extlen",
+    what = "header",
+    shape_source = "harness_header.cc",
+    defines = ["OPCODE=FUSE_GETATTR"],
+    plant = {
+        "if (in.total_extlen != 0) {": (
+            "if (in.total_extlen != 0 && message.empty()) {"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_no_check_of_len",
+    what = "header",
+    shape_source = "harness_header.cc",
+    defines = ["OPCODE=FUSE_GETATTR"],
+    plant = {
+        "if (in.len != message.size()) {": (
+            "if (in.len != message.size() && message.empty()) {"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_no_check_before_init",
+    what = "header",
+    shape_source = "harness_header.cc",
+    defines = ["OPCODE=FUSE_GETATTR"],
+    plant = {
+        "if (state == SessionState::kAwaitingInit && !is_init) {": (
+            "if (state == SessionState::kAwaitingInit && !is_init &&\n" +
+            "      message.empty()) {"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_a_wrong_accept",
+    what = "verdict",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_LOOKUP"],
+    name_max = 255,
+    plant = {
+        "    if (!rest_.empty()) {": (
+            "    if (!rest_.empty() && opcode_ == 0xFFFFFFFF) {"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_a_read_past_the_end",
+    what = "memory",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_LOOKUP"],
+    name_max = 255,
+    plant = {
+        "std::string_view rest(rest_.data(), rest_.size());": (
+            "std::string_view rest(rest_.data(), rest_.size() + 1);"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_a_header_field_from_the_wrong_place",
+    what = "header.uid",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_GETATTR"],
+    plant = {".uid = in.uid,": ".uid = in.gid,"},
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_a_field_nobody_compared_before",
+    what = "changes.unnamed_bits",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_SETATTR"],
+    plant = {
+        (".unnamed_bits = (valid & ~(kNamedAttrBits | " +
+         "kNoChangeAttrBits)) != 0}"): (
+            ".unnamed_bits = (valid & ~(kNamedAttrBits | " +
+            "kNoChangeAttrBits)) == 0}"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_the_wrong_width",
+    what = "width",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_COPY_FILE_RANGE_64"],
+    plant = {".width = width});": ".width = CopyWidth::kNarrow});"},
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_batch_fields_swapped",
+    what = "nodeid",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_BATCH_FORGET"],
+    name_max = 4,
+    plant = {
+        "{.nodeid = one.nodeid, .nlookup = one.nlookup}": (
+            "{.nodeid = one.nlookup, .nlookup = one.nodeid}"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_no_check_of_total_extlen_for_any_opcode",
+    what = "header",
+    shape_source = "harness_header.cc",
+    defines = ["OPCODE_ANY=1", "OPCODE_FROM=4096"],
+    plant = {
+        "if (in.total_extlen != 0) {": (
+            "if (in.total_extlen != 0 && message.empty()) {"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_nothing_but_a_false_assumption",
+    shape_source = "harness_ops.cc",
+    defines = ["OPCODE=FUSE_GETATTR", "VACUOUS=1"],
+    mode = "empty",
+    plant = {},
+    src = "//dcfs:fuse_wire.cc",
+)
+
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "*.cc",
+        "*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph
+# (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:test_graph. Last: it reads only the
+# targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()

@@ -1,0 +1,4 @@
+# Opcodes dcfs serves whose request has no proof in tools/parser_proof, each with why.
+# The list only shrinks (shapes_test.cc, kMaxUnproved). NAME | reason.
+# shrink-only: bars:1
+
