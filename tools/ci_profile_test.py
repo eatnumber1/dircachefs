@@ -84,7 +84,7 @@ class Classify(unittest.TestCase):
         self.assertEqual(self.key(target="//third_party_not:x"), "other")
 
     def test_ours(self):
-        for label in ("//dcfs:main", "//tools:testutil", "//bench:b", "//test/qemu:t", "//dcfs/testonly:f"):
+        for label in ("//dcfs:main", "//tools/base:testutil", "//bench:b", "//test/qemu:t", "//dcfs/testonly:f"):
             self.assertEqual(self.key(target=label), "ours", label)
 
     def test_other(self):

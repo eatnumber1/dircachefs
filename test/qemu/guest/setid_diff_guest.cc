@@ -405,8 +405,8 @@ absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
 
 // The chown cases' operation: chown(path, uid, -1), with (uid_t)-1 for the
 // ported cases, what `testutil lchown PATH -1 -1` runs (fchownat with
-// AT_SYMLINK_NOFOLLOW, tools/testutil.c, cmd_lchown). That changes no id and
-// so reaches dcfs as the SETATTR that sets nothing (docs/design.md, "Caller
+// AT_SYMLINK_NOFOLLOW, tools/base/testutil.c, cmd_lchown). That changes no id
+// and so reaches dcfs as the SETATTR that sets nothing (docs/design.md, "Caller
 // credentials"); a case with chown_uid changes the owner instead.
 absl::StatusOr<std::string> ChownOutcome(std::string_view path, uid_t uid) {
   return Outcome(BackingFchownat(DirFd::Cwd(), path, uid,
@@ -1156,7 +1156,7 @@ absl::StatusOr<std::string> RunOpOnSide(const SetidCaseSpec &c,
     // fallocate(2), "Allocating disk space", "Deallocating file space" and
     // "Zeroing file space": mode 0 allocates; punching and zeroing keep the
     // size, as credentials.sh's testutil fallocate cases did (FALLOC_FL_
-    // ZERO_RANGE | FALLOC_FL_KEEP_SIZE, tools/testutil.c).
+    // ZERO_RANGE | FALLOC_FL_KEEP_SIZE, tools/base/testutil.c).
     // https://man7.org/linux/man-pages/man2/fallocate.2.html
     case SetidOpKind::kFallocate:
       return RunAsCaller(c.caller,

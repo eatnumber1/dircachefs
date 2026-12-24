@@ -28,6 +28,7 @@ TEST_ROOT_PACKAGES = [
     "third_party/tlaplus",
     "tools",
     "tools/agents",
+    "tools/base",
     "tools/badges",
     "tools/dedup",
     "tools/diff_coverage",

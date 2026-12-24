@@ -1288,7 +1288,7 @@ class StoppedExt4Test : public BackingTest {
     // commit=2147483: the journal commits when asked, not by its timer;
     // no_prefetch_block_bitmaps: no background reads after the mount, so
     // that the disk's counts do not depend on how long the test ran
-    // (tools/testutil.c, cmd_mount_long_commit, has the bounds).
+    // (tools/base/testutil.c, cmd_mount_long_commit, has the bounds).
     ASSERT_THAT(BackingMount("/dev/vdc", mount_point_, "ext4", 0,
                              "errors=remount-ro,commit=2147483,"
                              "no_prefetch_block_bitmaps"),

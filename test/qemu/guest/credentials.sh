@@ -13,7 +13,7 @@
 #   alice = uid 1000, gid 1000, supplementary groups 1000,2000
 #   bob   = uid 1001, gid 1001, supplementary group 1001
 #
-# (via //tools:testutil's "runas": the guest has no /etc/passwd users) --
+# (via //tools/base:testutil's "runas": the guest has no /etc/passwd users) --
 # and checks the backing filesystem (/src) and the mount (/mnt) agree with
 # what the same operations do on a local filesystem: ownership of every
 # create-family op, setgid-directory group inheritance, supplementary

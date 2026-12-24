@@ -25,6 +25,7 @@ cc_library(
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
         "//tools:__pkg__",
+        "//tools/base:__pkg__",
     ],
     deps = [
         "//dcfs:concat",
@@ -251,6 +252,7 @@ cc_library(
     ],
     visibility = [
         "//tools/parser_proof:__pkg__",
+        "//tools/base:__pkg__",
         "//bench:__pkg__",
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
@@ -1156,12 +1158,13 @@ cc_library(
         "//test/qemu:__pkg__",
         "//third_party/pynfs:__pkg__",
         "//tools:__pkg__",
+        "//tools/base:__pkg__",
     ],
     deps = [
         "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
-        "//tools:environment",
+        "//tools/base:environment",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/log:check",
         "@absl//absl/status:statusor",
@@ -1183,7 +1186,7 @@ cc_library(
     deps = [
         "//dcfs:subprocess",
         "//dcfs:syscalls",
-        "//tools:environment",
+        "//tools/base:environment",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/log:check",
         "@absl//absl/status:statusor",

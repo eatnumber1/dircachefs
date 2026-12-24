@@ -1922,7 +1922,7 @@ TEST_F(StoppedExt4FactsTest, SyncfsFailsFromLinux6Point13On) {
 // syncfs on a shut-down xfs fails on every kernel from 5.17, the floor's 6.12
 // included. The xfs is the test's own (test/qemu/BUILD.bazel,
 // kernel_facts_test_xfs: vdc), shut down by `testutil shutdown nologflush`
-// (tools/testutil.c:cmd_shutdown, FS_IOC_SHUTDOWN, the ioctl xfs has as
+// (tools/base/testutil.c:cmd_shutdown, FS_IOC_SHUTDOWN, the ioctl xfs has as
 // XFS_IOC_GOINGDOWN).
 // ---------------------------------------------------------------------------
 

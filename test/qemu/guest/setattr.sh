@@ -22,7 +22,7 @@
 # Uses only busybox applets/options (verified against the exact busybox
 # baked into the initramfs: `busybox --list`, `busybox <applet> --help`) --
 # no GNU find/stat/coreutils extensions -- plus /bin/testutil (see
-# //tools:testutil) for the handful of things busybox's applets cannot do
+# //tools/base:testutil) for the handful of things busybox's applets cannot do
 # precisely enough: busybox `truncate -s N FILE` goes through
 # open(O_WRONLY)+ftruncate instead of calling truncate(2) directly, so
 # `testutil truncate` is used instead to exercise the same no-open-in-between

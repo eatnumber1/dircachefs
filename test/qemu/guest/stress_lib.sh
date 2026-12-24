@@ -3,7 +3,7 @@
 # after lib.sh and by test/qemu/stress_checks_test.sh on the host, which feeds
 # them trees and logs it has damaged on purpose to prove they reject.
 #
-# TESTUTIL names tools/testutil (default /bin/testutil).
+# TESTUTIL names tools/base/testutil (default /bin/testutil).
 
 # stress_digest DIR: what the comparison covers, as lines of text: testutil's
 # names-dump (every name, sorted, with its type, mode, link count, owner,

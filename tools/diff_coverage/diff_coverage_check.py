@@ -18,7 +18,7 @@ taken, unless docs/coverage.md lists it with a reason.
 A line with no DA record is not executable (a comment, a declaration) and is
 not checked. Only .cc, .h and .c files under a --prefix (default dcfs/,
 bench/ and tools/) are checked; the .c files are the guest helpers
-(tools/testutil.c, waitexit.c, fhtest.c), instrumented as dcfs is and
+(tools/base/testutil.c, waitexit.c, fhtest.c), instrumented as dcfs is and
 exported with the guest's profiles (F4022). Not judged: tools/kernel_bugs/
 (see KERNEL_BUGS). A changed non-test .cc or .c (under dcfs/, bench/ or
 tools/) that has no record in the report at all (no instrumented binary

@@ -128,7 +128,7 @@ accepted on 2026-12-15 (every C++ action rebuilt once).
 ## What is still the host's
 
 The host's kernel, Bazel, and what Bazel's own actions use. Verified by
-building `//dcfs:main_static //tools:testutil //tools:fhtest` with
+building `//dcfs:main_static //tools/base:testutil //tools/base:fhtest` with
 `--disk_cache=`, `--action_env=PATH=/usr/bin:/bin` and `--sandbox_block_path`
 on: `/usr/include`, `/usr/local/include`, `/usr/lib/gcc`, `/usr/libexec/gcc`,
 the host's `gcc`, `cc`, `c++`, `g++`, `x86_64-linux-gnu-{gcc,g++,ld}`, `ld`,

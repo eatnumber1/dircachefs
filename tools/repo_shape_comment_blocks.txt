@@ -94,7 +94,8 @@ third_party/debian/scripts/ownership_test.sh 2
 third_party/debian/scripts/version_check.sh 1
 third_party/tlaplus/tlc.bzl 1
 third_party/xfstests/shim/xfs/xfs.h 1
-tools/BUILD.bazel 1
+tools/base/BUILD.bazel 1
+tools/base/testutil.c 2
 tools/coverage_gate.sh 1
 tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c 1
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh 1
@@ -103,4 +104,3 @@ tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
 tools/repo_shape.py 1
 tools/reproducible_build.sh 1
 tools/smoke_readonly.sh 1
-tools/testutil.c 2

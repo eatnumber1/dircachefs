@@ -40,9 +40,9 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/wrapper_calls.h"
 #include "gtest/gtest.h"
-#include "tools/testutil.h"
+#include "tools/base/testutil.h"
 
-// tools/testutil.h declares these for C only (a char * parameter).
+// tools/base/testutil.h declares these for C only (a char * parameter).
 extern "C" int cmd_waitcount(char *const args[], int count);
 extern "C" int cmd_count(char *const args[], int count);
 extern "C" int cmd_waithandles(char *const args[], int count);

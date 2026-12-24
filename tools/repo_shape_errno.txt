@@ -27,5 +27,5 @@ test/qemu/uml_guest.cc 4 | a host-side test tool reads the errno of its own libc
 test/qemu/uml_runner.cc 2 | a host-side test tool reads the errno of its own libc calls (EINTR loops, mkdir, write)
 test/qemu/uml_verdict.cc 7 | a host-side test tool reads the errno of its own libc calls (EINTR loops, mkdir, write)
 test/qemu/waitexit_test.cc 2 | a host-side test tool reads the errno of its own libc calls (EINTR loops, mkdir, write)
-tools/nfs_stock_trace_test.cc 4 | a test fakes or reads the errno of a libc call it makes
+tools/base/nfs_stock_trace_test.cc 4 | a test fakes or reads the errno of a libc call it makes
 tools/script_test.cc 2 | a test fakes or reads the errno of a libc call it makes

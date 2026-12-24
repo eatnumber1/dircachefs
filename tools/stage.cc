@@ -58,7 +58,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
-#include "tools/environment.h"
+#include "tools/base/environment.h"
 
 namespace dcfs {
 namespace {

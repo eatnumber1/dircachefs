@@ -41,8 +41,8 @@ std::string TracefsPath(std::string_view instance, std::string_view name) {
   return Tracefs(instance).Path(name);
 }
 
-// The guest's init mounts sysfs, not tracefs (tools/nfs_stock_trace.cc has the
-// same step).
+// The guest's init mounts sysfs, not tracefs (tools/base/nfs_stock_trace.cc has
+// the same step).
 absl::Status EnsureTracefs() {
   auto st = BackingFstatat(DirFd::Cwd(), absl::StrCat(kTracing, "/instances"));
   if (st.ok()) return absl::OkStatus();

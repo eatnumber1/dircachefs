@@ -23,7 +23,7 @@
 # A cache write fails on a bad fd (unreachable here: dcfs's own
 # descriptors) or a failed cache-database write, so this test forces the
 # latter: a plain shell/busybox cannot see
-# dcfs's cache database, let alone lock it, so //tools:testutil grows a
+# dcfs's cache database, let alone lock it, so //tools/base:testutil grows a
 # "sqlite-lock" subcommand that opens dcfs's own cache_db file directly via
 # libsqlite3 and holds the single WAL writer lock (BEGIN IMMEDIATE) for
 # while the daemon closes the file -- forcing dcfs's own attribute-refresh

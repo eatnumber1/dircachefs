@@ -551,7 +551,7 @@ How the rules about it are held:
   macro, a lambda, a template or a function pointer is seen), plus any use of
   `std::filesystem`, `std::ifstream`, `std::ofstream`, `std::fstream` and
   `absl::Now(`. It cannot see code a build does not compile (an `#if` arm that
-  is off) or a name not on the list. `tools/fhtest.c` and `tools/testutil.c`
+  is off) or a name not on the list. `tools/base/fhtest.c` and `tools/base/testutil.c`
   (C programs for the guest) are out of scope. Step 25.1c (done, commit
   752c573), replaced by the matcher in F1572.
 - **Only the backing layer reaches the backing filesystem.**

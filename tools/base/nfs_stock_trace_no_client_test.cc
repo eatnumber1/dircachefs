@@ -7,7 +7,7 @@
 #include "dcfs/fd.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/nfs_stock_trace.h"
+#include "tools/base/nfs_stock_trace.h"
 
 namespace dcfs {
 namespace {

@@ -25,7 +25,7 @@
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
-#include "tools/environment.h"
+#include "tools/base/environment.h"
 #include "tools/stage.h"
 
 namespace dcfs {

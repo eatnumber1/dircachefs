@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
-#ifndef TOOLS_TESTUTIL_H_
-#define TOOLS_TESTUTIL_H_
+#ifndef TOOLS_BASE_TESTUTIL_H_
+#define TOOLS_BASE_TESTUTIL_H_
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,4 +20,4 @@ int cmd_barrier(char *const args[], int count);
 }
 #endif
 
-#endif  // TOOLS_TESTUTIL_H_
+#endif  // TOOLS_BASE_TESTUTIL_H_

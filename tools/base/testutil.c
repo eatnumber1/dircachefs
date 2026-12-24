@@ -100,7 +100,7 @@
  *       sync point with no syncfs), then closes it; prints "ERR <errno-name>"
  *       on failure.
  *   testutil nfs-trace <arm|freeze|dump|verify|disarm>
- *       The stock NFS client trace of nfs_backing.sh (tools/nfs_stock_trace.h):
+ *       The stock NFS client trace of nfs_backing.sh; see nfs_stock_trace.h:
  *       a tracefs instance of the kernel's own nfs and nfs4 events; prints
  *       the trace (dump) or its summary (verify) and exits 1 with the status
  *       on stderr when tracing is unavailable or the capture is empty.
@@ -404,7 +404,7 @@
  * test scripts can capture it.
  */
 #define _GNU_SOURCE
-#include "tools/testutil.h"
+#include "tools/base/testutil.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -439,9 +439,9 @@
 #include <unistd.h>
 
 #include "test/qemu/judge_summary_main.h"
-#include "tools/nfs_stock_trace.h"
-#include "tools/progress.h"
-#include "tools/stress_phase.h"
+#include "tools/base/nfs_stock_trace.h"
+#include "tools/base/progress.h"
+#include "tools/base/stress_phase.h"
 #if __has_feature(memory_sanitizer)
 #include <sanitizer/msan_interface.h>
 #endif

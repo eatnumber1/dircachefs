@@ -644,7 +644,7 @@ cc_binary(
         ":table_lib",
         "//dcfs/testonly:files",
         "//dcfs:span_of",
-        "//tools:environment",
+        "//tools/base:environment",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/strings",

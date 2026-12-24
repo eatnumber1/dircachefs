@@ -16,7 +16,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
-#include "tools/environment.h"
+#include "tools/base/environment.h"
 #include "tools/fuse_extract/table.h"
 
 namespace dcfs {

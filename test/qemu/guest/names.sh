@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 9: file names are bytes. One guest runs the whole name corpus
 # (about 60 names, one per hazard class -- see docs/plan/phases/09-*.md and
-# tools/testutil.c's names-* subcommands) through every operation, on
+# tools/base/testutil.c's names-* subcommands) through every operation, on
 # whichever filesystem backs /src (qemu_test_matrix: ext4, xfs, btrfs):
 #
 #   pre   created directly on the backing filesystem before dcfs starts, so

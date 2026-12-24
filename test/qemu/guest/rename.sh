@@ -18,10 +18,10 @@
 # Finally, the daemon is killed and restarted against the same cache
 # database and the results (and the warm cache) must persist.
 #
-# Uses only busybox applets plus //tools:testutil (renameat2 with explicit
+# Uses only busybox applets plus //tools/base:testutil (renameat2 with explicit
 # flags: busybox has no way to ask for RENAME_NOREPLACE/RENAME_EXCHANGE,
 # and busybox mv silently falls back to copy+delete on EXDEV) and
-# //tools:fhtest (handles, to observe row deletion from the guest).
+# //tools/base:fhtest (handles, to observe row deletion from the guest).
 #
 # Run as /tests/rename.sh by guest/init when booted with dcfs_test=rename.sh.
 FAILED=0

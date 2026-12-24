@@ -170,10 +170,10 @@ third_party/xfstests/no_leak_check\\.c@-Wno-reserved-identifier
 #
 # One carried file and one fixture, each by its path (.bazelrc is where the
 # suppression check finds them; a BUILD of tools/ is in its fixture trees):
-# tools/fhtest.c is carried unmodified (tools/carried_copies.txt), so its
+# tools/base/fhtest.c is carried unmodified (tools/carried_copies.txt), so its
 # author's style is not ours to fix; the approved_settings_fixture holds an
 # ABSL_FLAG, a global with a constructor, on purpose.
-build --per_file_copt=tools/fhtest\\.c@-w
+build --per_file_copt=tools/base/fhtest\\.c@-w
 build --per_file_copt=tools/approved_settings_fixture\\.cc@-Wno-global-constructors
 #
 # Only in test sources and the mains of our programs: gtest's TEST() and

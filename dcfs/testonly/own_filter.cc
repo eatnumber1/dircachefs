@@ -16,7 +16,7 @@
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "gtest/gtest.h"
-#include "tools/environment.h"
+#include "tools/base/environment.h"
 
 namespace dcfs {
 

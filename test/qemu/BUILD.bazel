@@ -206,8 +206,8 @@ _HELPERS_REFUSAL = guest_helpers_refusal(
     out = "stripped/" + name,
 ) for name, label in {
     "no_dcfs": ":no_dcfs",
-    "fhtest": "//tools:fhtest",
-    "testutil": "//tools:testutil",
+    "fhtest": "//tools/base:fhtest",
+    "testutil": "//tools/base:testutil",
 }.items()]
 
 stripped(
@@ -686,7 +686,7 @@ qemu_cc_test(
 # Step 12.14: reads dm-log-writes logs, writes a chosen subset of a log's
 # entries to a device, cuts and forges SQLite WAL files and fingerprints the
 # database a WAL recovers to (guest/sqlite_durability.sh). Statically linked
-# like //tools:testutil, and for the same reason.
+# like //tools/base:testutil, and for the same reason.
 cc_binary(
     name = "crash_states",
     testonly = 1,
@@ -1386,7 +1386,7 @@ cc_binary(
         # testutil: barrier and waitcount wait on the daemon's counters file.
         data = [
             "spinup_ratchet.txt",
-            "//tools:testutil",
+            "//tools/base:testutil",
         ],
         dcfs = True,
         disks = [
@@ -1434,7 +1434,7 @@ cc_binary(
         ],
         data = [
             "spinup_ratchet.txt",
-            "//tools:testutil",
+            "//tools/base:testutil",
         ],
         dcfs = True,
         disks = [
@@ -2470,7 +2470,7 @@ cc_binary(
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
-        "//tools:waitexit",
+        "//tools/base:waitexit",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -2660,7 +2660,7 @@ wrapped_qemu_cc_test(
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:wrapper_calls",
-        "//tools:waitexit",
+        "//tools/base:waitexit",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/status:statusor",
@@ -2676,7 +2676,7 @@ cc_test(
     timeout = "short",
     srcs = ["progress_test.cc"],
     deps = [
-        "//tools:progress",
+        "//tools/base:progress",
         "@googletest//:gtest_main",
     ],
 )
@@ -2807,7 +2807,7 @@ cc_test(
         "guest/init",
         "guest/lib.sh",
         "guest/strace_lib.sh",
-        "//tools:testutil",
+        "//tools/base:testutil",
     ],
     env = {
         "FAKE_TOOLS": "$(rootpath :fake_tools)",
@@ -2815,7 +2815,7 @@ cc_test(
         "INIT": "$(rootpath guest/init)",
         "LIB": "$(rootpath guest/lib.sh)",
         "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
-        "TESTUTIL": "$(rootpath //tools:testutil)",
+        "TESTUTIL": "$(rootpath //tools/base:testutil)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
@@ -3437,7 +3437,7 @@ cc_library(
     srcs = [],
     dcfs = True,
     # testutil: ShutDownXfsFactsTest shuts the xfs down with it.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     # dm_flakey: AbortedJournalFactsTest fails the writes of vdc's ext4 with
     # it, under a device-mapper device.
     modules = ["dm_flakey"],
@@ -4135,7 +4135,7 @@ qemu_cc_test(
     name = "frozen_sync_test_" + fstype,
     size = "small",
     srcs = ["guest/frozen_sync_test.cc"],
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [("vdb", fstype, "320M")],
     deps = [
@@ -4162,7 +4162,7 @@ qemu_cc_test(
     # nothing mends it but an fsck.
     shard_count = 2,
     srcs = ["guest/generic_sync_test.cc"],
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [
         ("vdb", "ext4", "64M"),
@@ -4191,7 +4191,7 @@ qemu_cc_test(
     name = "write_error_test",
     size = "small",
     srcs = ["guest/write_error_test.cc"],
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [
         ("vdb", "xfs", "320M"),
@@ -4365,7 +4365,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/daemon_costs.cc"],
     hdrs = ["guest/daemon_costs.h"],
-    # Its users carry //tools:testutil as data: testutil barrier sends the
+    # Its users carry //tools/base:testutil as data: testutil barrier sends the
     # STATFS and waits on the counters file.
     deps = [
         "//dcfs/testonly:files",
@@ -4386,7 +4386,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/daemon_costs_test.cc"],
     # testutil: waithandles waits on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
@@ -4436,7 +4436,7 @@ cc_library(
     size = "small",
     srcs = ["guest/deployment_test.cc"],
     # testutil: waitcount waits on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [
         ("vdb", fstype, "320M"),
@@ -4485,7 +4485,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/snapraid_layout_test.cc"],
     # testutil: waitcount waits on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [
         ("vdb", "btrfs", "320M"),
@@ -4526,7 +4526,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/subvolume_test.cc"],
     # testutil: waitcount waits on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [("vdb", "btrfs", "320M")],
     mem = MEM_BIG_MODULES,
@@ -4561,7 +4561,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/unbound_subvolume_idle_test.cc"],
     # testutil: waitcount waits on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [("vdb", "btrfs", "320M")],
     mem = MEM_BIG_MODULES,
@@ -4603,7 +4603,7 @@ kernel_facts_test(
     size = "small",
     srcs = ["guest/kernel_facts_fuse_test.cc"],
     # testutil: waitcount waits on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
@@ -4735,7 +4735,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/handle_open_test.cc"],
     # testutil: waitcount waits on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
@@ -4935,7 +4935,7 @@ cc_library(
     srcs = [],
     dcfs = True,
     # testutil: the barriers wait on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     disks = [("vdb", fstype, "320M")],
     deps = [
         ":kernel_facts_lease_lib",
@@ -4978,7 +4978,7 @@ cc_library(
     srcs = [],
     dcfs = True,
     # testutil: the barriers wait on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     disks = [("vdb", fstype, "320M")],
     deps = [
         ":stop_proof_lib",
@@ -4992,7 +4992,7 @@ cc_library(
     srcs = [],
     dcfs = True,
     # testutil: the barriers wait on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     disks = [("vdb", fstype, "320M")],
     deps = [
         ":kernel_facts_mapping_lib",
@@ -5327,7 +5327,7 @@ qemu_test_matrix(
 # and passthrough registration when its attribute refresh failed): failed
 # cache writes at the last close and at the last FORGET, which now records
 # the attributes, leak no descriptor -- see guest/release_leak.sh for how the
-# failure is forced (a real SQLITE_BUSY from //tools:testutil's
+# failure is forced (a real SQLITE_BUSY from //tools/base:testutil's
 # "sqlite-lock" subcommand).
 qemu_test(
     name = "release_leak_test",
@@ -6361,7 +6361,7 @@ qemu_test(
 )
 
 # Step 9: file names are bytes. names_test runs the whole name corpus
-# (guest/names.sh, tools/testutil.c's names-* subcommands) on each backing
+# (guest/names.sh, tools/base/testutil.c's names-* subcommands) on each backing
 # filesystem; names_random_test creates 1,000 seeded random names, half in
 # each direction.
 qemu_test_matrix(
@@ -7473,8 +7473,8 @@ genrule(
         ":guest_bin/quiet_kernel",
         ":guest_bin/mem_sampler",
         ":guest_main_static_traced",
-        "//tools:fhtest",
-        "//tools:testutil",
+        "//tools/base:fhtest",
+        "//tools/base:testutil",
         "//test/env:busybox",
         "guest/init",
     ] + glob(["guest/*.sh"]),
@@ -7483,8 +7483,8 @@ genrule(
     cmd = GUEST_LIBS_ENV + " $(location scripts/mkinitramfs.sh) $@ " +
           "$(location //test/env:busybox) " +
           "$(location :guest_main_static_traced) " +
-          "$(location //tools:fhtest) " +
-          "$(location //tools:testutil) " +
+          "$(location //tools/base:fhtest) " +
+          "$(location //tools/base:testutil) " +
           "$(location guest/init) " +
           "$(SRCS)",
     tools = ["scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
@@ -7631,7 +7631,7 @@ TRACE_DAEMON_FAULTS = {
         size = "small",
         srcs = ["guest/trace_fault_driver_test.cc"],
         # testutil: waitcount waits on the daemon's counters file.
-        data = ["//tools:testutil"],
+        data = ["//tools/base:testutil"],
         dcfs = daemon,
         disks = [("vdb", "ext4", "320M")],
         tags = ["manual"],
@@ -7873,14 +7873,14 @@ cc_library(
     ],
 )
 
-# The command `testutil judge-summary` (tools/testutil.c), which the guests
+# The command `testutil judge-summary` (tools/base/testutil.c), which the guests
 # run, so that no binary of its own is in the image.
 cc_library(
     name = "judge_summary_main",
     testonly = 1,
     srcs = ["judge_summary_main.cc"],
     hdrs = ["judge_summary_main.h"],
-    visibility = ["//tools:__pkg__"],
+    visibility = ["//tools/base:__pkg__"],
     deps = [
         ":judge_summary_lib",
         "@absl//absl/strings",
@@ -7973,14 +7973,14 @@ cc_test(
     data = [
         "guest/lib.sh",
         "guest/stress_lib.sh",
-        "//tools:testutil",
+        "//tools/base:testutil",
         "//test/env:busybox",
     ],
     env = {
         "BUSYBOX": "$(rootpath //test/env:busybox)",
         "LIB_SH": "$(rootpath guest/lib.sh)",
         "STRESS_LIB": "$(rootpath guest/stress_lib.sh)",
-        "TESTUTIL": "$(rootpath //tools:testutil)",
+        "TESTUTIL": "$(rootpath //tools/base:testutil)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -8002,12 +8002,12 @@ py_test(
     srcs = ["stress_phases_test.py"],
     args = [
         "$(location guest/stress.sh)",
-        "$(location //tools:testutil)",
+        "$(location //tools/base:testutil)",
         "$(location //test/env:busybox)",
     ],
     data = [
         "guest/stress.sh",
-        "//tools:testutil",
+        "//tools/base:testutil",
         "//test/env:busybox",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -9619,7 +9619,7 @@ qemu_cc_test(
         size = "small",
         srcs = ["guest/rename_diff_test.cc"],
         # testutil: waitcount waits on the daemon's counters file.
-        data = ["//tools:testutil"],
+        data = ["//tools/base:testutil"],
         dcfs = True,
         disks = [("vdb", fstype, "320M")],
         deps = [
@@ -9995,7 +9995,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     # testutil: waitcount waits on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     deps = [
         ":daemon_costs",
         ":guest",

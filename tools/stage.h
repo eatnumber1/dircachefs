@@ -130,7 +130,7 @@ class StageOperations {
   virtual absl::Status SetModeOf(std::string_view path, mode_t mode) const;
   // The owner of `path` made `uid` and `gid`: fchownat(2).
   virtual absl::Status Chown(std::string_view path, uid_t uid, gid_t gid) const;
-  // This process's own environment (tools/environment.h).
+  // This process's own environment (tools/base/environment.h).
   virtual absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
   Environment() const;
   // Puts the launcher in a user namespace that maps every id to itself (the

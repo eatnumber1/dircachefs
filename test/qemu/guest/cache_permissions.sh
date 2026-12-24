@@ -9,7 +9,7 @@
 # target, including those of directories they cannot list. This checks:
 #
 #   - the database, -wal and -shm files end up mode 0600, owned by root;
-#   - an unprivileged user (//tools:testutil's "runas") cannot open any of
+#   - an unprivileged user (//tools/base:testutil's "runas") cannot open any of
 #     the three for reading;
 #   - a cache-database directory that does not exist yet is created mode
 #     0700, owned by root;
@@ -33,7 +33,7 @@
 #
 # Uses only busybox applets/options (verified against the exact busybox
 # baked into the initramfs: `busybox --list`, `busybox <applet> --help`) --
-# no GNU find/stat/coreutils extensions -- plus //tools:testutil's "runas"
+# no GNU find/stat/coreutils extensions -- plus //tools/base:testutil's "runas"
 # to act as an unprivileged user (the guest has no /etc/passwd users).
 #
 # Run as /tests/cache_permissions.sh by guest/init when booted with

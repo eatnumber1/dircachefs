@@ -28,8 +28,8 @@
 #include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
+#include "tools/base/environment.h"
 #include "tools/buildbuddy_log.h"
-#include "tools/environment.h"
 #include "tools/process_runner.h"
 
 namespace {

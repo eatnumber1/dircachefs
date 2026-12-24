@@ -1,0 +1,242 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What the tests and the host tools stand on, and nothing that changes often:
+# the guest helpers (testutil, fhtest, waitexit and what testutil links), and
+# the library that reads the process environment. A package of its own, and
+# nothing in it may depend on //tools: a change to a BUILD file makes Bazel
+# analyse anew every target of its package and every target above those, and
+# these are under 2,688 targets outside //tools (2026-12-24).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+# A target of this package includes only headers of its direct deps
+# (layering_check).
+package(features = ["layering_check"])
+
+
+# File-handle test client (name_to_handle_at / open_by_handle_at /
+# FS_IOC_GETVERSION). Used by the QEMU suite (see
+# //test/qemu:handles_test / test/qemu/guest/handles.sh), which is where the
+# NFS handle tests live -- there never ended up being a separate host-run
+# tools/handle_tests.sh; it needs a real dcfs mount, same as smoke_readonly.sh
+# below.
+cc_binary(
+    name = "fhtest",
+    srcs = ["fhtest.c"],
+    visibility = ["//visibility:public"],
+)
+
+# Small guest-only helpers for the QEMU setattr/rename/write tests (see
+# //test/qemu:setattr_test / test/qemu/guest/setattr.sh,
+# //test/qemu:rename_test / test/qemu/guest/rename.sh, and
+# //test/qemu:write_test / test/qemu/guest/write.sh): syscalls busybox's own
+# applets can't drive precisely enough or don't expose at all (truncate(2)
+# without an intervening open(); nanosecond-precision utimensat(2);
+# fchmodat(2) with AT_SYMLINK_NOFOLLOW, which busybox's chmod has no
+# equivalent for; renameat2(2) with RENAME_NOREPLACE/RENAME_EXCHANGE; and
+# xattr syscalls/fallocate(2), which busybox has no applets for at all;
+# forcing a real SQLITE_BUSY out of dcfs's own cache database, which no
+# busybox applet can even see the shape of -- see testutil.c's
+# "sqlite-lock" subcommand, used by //test/qemu:release_leak_test).
+# Statically linked like //dcfs:main_static, for the same reason: the QEMU
+# initramfs has no dynamic loader or shared libc. Same --config=asan/
+# --config=ubsan select() as //dcfs:main_static and qemu_cc_test.bzl, and
+# for the same reason (glibc cannot be fully statically linked with ASan).
+cc_binary(
+    name = "testutil",
+    testonly = True,
+    srcs = ["testutil.c"],
+    features = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    # Stripped, as :kernel_oops is: the image is in every guest's root tmpfs,
+    # and the margin of guest_margin_test is what it leaves (6,070,936 bytes
+    # unstripped, 4,480,632 stripped, with judge-summary).
+    linkopts = ["-Wl,--strip-all"],
+    linkstatic = True,
+    visibility = ["//test/qemu:__pkg__"],
+    deps = [
+        ":nfs_stock_trace",
+        ":progress",
+        ":stress_phase",
+        ":waitexit",
+        "//test/qemu:judge_summary_main",
+        "@sqlite//:sqlite3",
+    ],
+)
+
+cc_library(
+    name = "nfs_stock_trace",
+    testonly = True,
+    srcs = ["nfs_stock_trace.cc"],
+    hdrs = ["nfs_stock_trace.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+wrapped_qemu_cc_test(
+    name = "nfs_stock_trace_test",
+    wrappers = "suite",
+    size = "small",
+    srcs = ["nfs_stock_trace_test.cc"],
+    # Test-local libc faults; ordinary calls still reach the guest kernel.
+    linkopts = [
+        "-Wl,--wrap=fstatat64",
+        "-Wl,--wrap=mkdirat",
+        "-Wl,--wrap=openat64",
+        "-Wl,--wrap=unlinkat",
+        "-Wl,--wrap=write",
+    ],
+    modules = ["nfsv4"],
+    deps = [
+        "//dcfs/testonly:wrapper_calls",
+        ":nfs_stock_trace",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The guest kernel has no NFS client, so the client's trace events are missing.
+qemu_cc_test(
+    name = "nfs_stock_trace_no_client_test",
+    size = "small",
+    kernel = "//test/env:kernel_no_nfs",
+    srcs = ["nfs_stock_trace_no_client_test.cc"],
+    deps = [
+        ":nfs_stock_trace",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "stress_phase",
+    testonly = True,
+    srcs = ["stress_phase.cc"],
+    hdrs = ["stress_phase.h"],
+    deps = [
+        "//dcfs:status",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "stress_phase_test",
+    size = "small",
+    srcs = ["stress_phase_test.cc"],
+    deps = [
+        ":stress_phase",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "progress",
+    srcs = ["progress.cc"],
+    hdrs = ["progress.h"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+    visibility = ["//test/qemu:__pkg__"],
+)
+
+cc_library(
+    name = "waitexit",
+    srcs = ["waitexit.c"],
+    hdrs = ["testutil.h"],
+    visibility = ["//test/qemu:__pkg__"],
+)
+
+cc_library(
+    name = "environment",
+    srcs = ["environment.cc"],
+    hdrs = ["environment.h"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",  # wrapper_calls: GTEST_TOTAL_SHARDS
+        "//third_party/linux:__pkg__",
+        "//tools:__pkg__",
+        "//tools/fuse_extract:__pkg__",  # table_regen: the workspace
+    ],
+    deps = [
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# Our C++ here: tools/repo_shape.py wants this group in every package with C++.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "*.cc",
+        "*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()

@@ -18,7 +18,7 @@
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
 #include "absl/strings/str_format.h"
-#include "tools/environment.h"
+#include "tools/base/environment.h"
 #include "tools/gated_files_cli.h"
 #include "tools/process_runner.h"
 

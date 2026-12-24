@@ -179,7 +179,7 @@ rpc.mountd --no-nfs-version 3 --nfs-version 4
 # The kernel's own NFS tracepoints record into a tracefs instance of this
 # test from before the first client operation, so the mount and the first
 # instantiation of a.txt are in it. It is read only if the birth-time check
-# below fails (testutil nfs-trace; tools/nfs_stock_trace.h).
+# below fails (testutil nfs-trace; tools/base/nfs_stock_trace.h).
 check stock-trace-armed "nfs-trace arm failed" "$TESTUTIL" nfs-trace arm
 if mount_nfs "$EXP" "$NFS"; then
 	pass nfs-mount

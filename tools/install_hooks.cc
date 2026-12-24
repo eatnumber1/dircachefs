@@ -28,7 +28,7 @@
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
-#include "tools/environment.h"
+#include "tools/base/environment.h"
 #include "tools/process_runner.h"
 
 namespace {

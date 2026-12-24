@@ -18,7 +18,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_format.h"
 #include "dcfs/span_of.h"
-#include "tools/environment.h"
+#include "tools/base/environment.h"
 #include "tools/last_judged.h"
 #include "tools/process_runner.h"
 

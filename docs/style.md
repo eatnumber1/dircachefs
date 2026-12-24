@@ -93,7 +93,7 @@ use it as design guidance rather than firm rules."
   pin is too old or the package that ships it is not pinned: raise the pin, or
   pin the package, and do not paste the definition (step 7.1d removed
   `dcfs/fsuuid_compat.h` and the `FS_CASEFOLD_FL` shim of `casefold_helper.c`).
-  One shim remains: the `FS_IOC_SHUTDOWN` definition in `tools/testutil.c`,
+  One shim remains: the `FS_IOC_SHUTDOWN` definition in `tools/base/testutil.c`,
   because the pinned sysroot's `<linux/fs.h>` (6.12) predates it; it goes when
   the pin is raised.
 

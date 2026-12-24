@@ -2681,7 +2681,7 @@ TEST_F(RealTreeTest, EveryGuestTestRunsOnAKernelThatProvidesItsNeeds) {
   EXPECT_THAT(Texts(dcfs::NeedKernelProblems(rules_, rows, RealKernels())),
               IsEmpty());
   // The test the kernel with no NFS is for is on it, and declares why.
-  EXPECT_THAT(rules_.at("//tools:nfs_stock_trace_no_client_test").inputs,
+  EXPECT_THAT(rules_.at("//tools/base:nfs_stock_trace_no_client_test").inputs,
               Contains("//test/env:kernel_no_nfs"));
 }
 

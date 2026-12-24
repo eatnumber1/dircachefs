@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "tools/stress_phase.h"
+#include "tools/base/stress_phase.h"
 
 #include <fcntl.h>
 #include <sys/resource.h>

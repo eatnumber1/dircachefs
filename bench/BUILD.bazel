@@ -15,7 +15,7 @@ package(features = ["layering_check"])
 # the QEMU guest initramfs as /bin/dcfs_bench (see //test/qemu:initramfs and
 # test/qemu/guest/bench_*.sh): google/benchmark cases for dcfs and the
 # backing filesystem, plus the `mktree` and `dm-delay` helper subcommands.
-# Same --config=asan/--config=ubsan select() as //tools:testutil.
+# Same --config=asan/--config=ubsan select() as //tools/base:testutil.
 cc_library(
     name = "bench_lib",
     testonly = 1,

@@ -26,7 +26,7 @@
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "gtest/gtest.h"
-#include "tools/environment.h"
+#include "tools/base/environment.h"
 
 // The linker defines these for a section named like a C identifier, around
 // whatever the binary put in it. Only a binary with a counter links this

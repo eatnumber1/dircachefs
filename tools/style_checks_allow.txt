@@ -1805,7 +1805,7 @@ test/qemu/guest/kernel_facts_test.cc|TEST|status_without_builder|1
 tools/banned_symbols_fixture.cc|main|char_pointer_string|1
 tools/banned_symbols_fixture.cc|<file scope>|function_pointer|2
 tools/gated_files_main.cc|main|char_pointer_string|1
-tools/progress.cc|TestutilProgress|program_output|1
+tools/base/progress.cc|TestutilProgress|program_output|1
 tools/release/bundle_main.cc|ABSL_FLAG|pointer_without_nullability|9
 tools/release/bundle_main.cc|main|pointer_without_nullability|1
 tools/release/bundle_main.cc|Run|status_without_builder|1
@@ -1841,7 +1841,7 @@ tools/test_needs_test.cc|RunsCase|pointer_without_nullability|1
 tools/test_needs_test.cc|SourceNeeds|pointer_without_nullability|1
 tools/test_needs_test.cc|absl::btree_map<std::string, absl::btree_map<std::string, const NeedRow *>>|pointer_without_nullability|1
 tools/test_needs_vocabulary.cc|NeedBaseline|static_new_state|1
-tools/testutil.h|<file scope>|char_pointer_string|2
+tools/base/testutil.h|<file scope>|char_pointer_string|2
 # raw_syscall (F1572, docs/style.md 1.5): the files that held raw libc calls,
 # std::filesystem or a file stream when //tools:raw_syscalls_test (a text scan,
 # since replaced by tools/style_matchers/raw_syscall.query, which judges a call
@@ -2111,7 +2111,7 @@ tools/test_needs_test.cc|XfstestsTests|raw_syscall|2
 tools/test_scope_test.cc|BuildFiles|raw_syscall|3
 tools/test_scope_test.cc|TEST|raw_syscall|1
 tools/test_scope_test.cc|Capture|status_without_builder|1
-tools/testutil.h|<file scope>|pointer_without_nullability|2
+tools/base/testutil.h|<file scope>|pointer_without_nullability|2
 tools/toolchain_hermetic.cc|InitializedProgram|pointer_without_nullability|1
 tools/toolchain_hermetic.cc|ToolchainReadFileOrEmpty|raw_syscall|1
 tools/toolchain_hermetic_filter.cc|main|program_output|1

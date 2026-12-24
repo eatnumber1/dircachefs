@@ -39,9 +39,9 @@ checks them with `ASSERT_OK`/`ASSERT_OK_AND_ASSIGN`, or
 `syscalls.h`, not worked around.
 The `-Wl,--wrap` fakes of a `*_test.cc` define `__wrap_name` and call
 `__real_name`, which are not calls of the libc name. Two exceptions, not
-judged: `tools/fhtest.c` is a copy of fuse-generation-qemu's
+judged: `tools/base/fhtest.c` is a copy of fuse-generation-qemu's
 `guest/fhtest.c` kept in sync by hand (third-party code, never restyled) and
-`tools/testutil.c` is a C program for the guest, kept in C alongside it;
+`tools/base/testutil.c` is a C program for the guest, kept in C alongside it;
 neither can use the C++ wrappers; and `tools/banned_symbols_fixture.cc`
 makes banned calls on purpose.
 

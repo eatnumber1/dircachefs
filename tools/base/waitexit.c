@@ -12,7 +12,7 @@
 #include <sys/vfs.h>
 #include <unistd.h>
 
-#include "tools/testutil.h"
+#include "tools/base/testutil.h"
 
 static void print_err(int err) {
   const char *name = strerrorname_np(err);

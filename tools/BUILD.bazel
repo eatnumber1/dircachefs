@@ -67,189 +67,6 @@ exports_files(
     ["model_code_ops_unnamed.txt"],
     visibility = ["//formal:__pkg__"],
 )
-
-# File-handle test client (name_to_handle_at / open_by_handle_at /
-# FS_IOC_GETVERSION). Used by the QEMU suite (see
-# //test/qemu:handles_test / test/qemu/guest/handles.sh), which is where the
-# NFS handle tests live -- there never ended up being a separate host-run
-# tools/handle_tests.sh; it needs a real dcfs mount, same as smoke_readonly.sh
-# below.
-cc_binary(
-    name = "fhtest",
-    srcs = ["fhtest.c"],
-    visibility = ["//visibility:public"],
-)
-
-# Small guest-only helpers for the QEMU setattr/rename/write tests (see
-# //test/qemu:setattr_test / test/qemu/guest/setattr.sh,
-# //test/qemu:rename_test / test/qemu/guest/rename.sh, and
-# //test/qemu:write_test / test/qemu/guest/write.sh): syscalls busybox's own
-# applets can't drive precisely enough or don't expose at all (truncate(2)
-# without an intervening open(); nanosecond-precision utimensat(2);
-# fchmodat(2) with AT_SYMLINK_NOFOLLOW, which busybox's chmod has no
-# equivalent for; renameat2(2) with RENAME_NOREPLACE/RENAME_EXCHANGE; and
-# xattr syscalls/fallocate(2), which busybox has no applets for at all;
-# forcing a real SQLITE_BUSY out of dcfs's own cache database, which no
-# busybox applet can even see the shape of -- see testutil.c's
-# "sqlite-lock" subcommand, used by //test/qemu:release_leak_test).
-# Statically linked like //dcfs:main_static, for the same reason: the QEMU
-# initramfs has no dynamic loader or shared libc. Same --config=asan/
-# --config=ubsan select() as //dcfs:main_static and qemu_cc_test.bzl, and
-# for the same reason (glibc cannot be fully statically linked with ASan).
-cc_binary(
-    name = "testutil",
-    testonly = True,
-    srcs = ["testutil.c"],
-    features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    # Stripped, as :kernel_oops is: the image is in every guest's root tmpfs,
-    # and the margin of guest_margin_test is what it leaves (6,070,936 bytes
-    # unstripped, 4,480,632 stripped, with judge-summary).
-    linkopts = ["-Wl,--strip-all"],
-    linkstatic = True,
-    visibility = ["//test/qemu:__pkg__"],
-    deps = [
-        ":nfs_stock_trace",
-        ":progress",
-        ":stress_phase",
-        ":waitexit",
-        "//test/qemu:judge_summary_main",
-        "@sqlite//:sqlite3",
-    ],
-)
-
-cc_library(
-    name = "nfs_stock_trace",
-    testonly = True,
-    srcs = ["nfs_stock_trace.cc"],
-    hdrs = ["nfs_stock_trace.h"],
-    deps = [
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-wrapped_qemu_cc_test(
-    name = "nfs_stock_trace_test",
-    wrappers = "suite",
-    size = "small",
-    srcs = ["nfs_stock_trace_test.cc"],
-    # Test-local libc faults; ordinary calls still reach the guest kernel.
-    linkopts = [
-        "-Wl,--wrap=fstatat64",
-        "-Wl,--wrap=mkdirat",
-        "-Wl,--wrap=openat64",
-        "-Wl,--wrap=unlinkat",
-        "-Wl,--wrap=write",
-    ],
-    modules = ["nfsv4"],
-    deps = [
-        "//dcfs/testonly:wrapper_calls",
-        ":nfs_stock_trace",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
-        "@absl//absl/cleanup",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The guest kernel has no NFS client, so the client's trace events are missing.
-qemu_cc_test(
-    name = "nfs_stock_trace_no_client_test",
-    size = "small",
-    kernel = "//test/env:kernel_no_nfs",
-    srcs = ["nfs_stock_trace_no_client_test.cc"],
-    deps = [
-        ":nfs_stock_trace",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_library(
-    name = "stress_phase",
-    testonly = True,
-    srcs = ["stress_phase.cc"],
-    hdrs = ["stress_phase.h"],
-    deps = [
-        "//dcfs:status",
-        "//dcfs/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status:status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-qemu_cc_test(
-    name = "stress_phase_test",
-    size = "small",
-    srcs = ["stress_phase_test.cc"],
-    deps = [
-        ":stress_phase",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_library(
-    name = "progress",
-    srcs = ["progress.cc"],
-    hdrs = ["progress.h"],
-    deps = [
-        "@absl//absl/base:nullability",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
-    visibility = [
-        "//test/qemu:__pkg__",
-        "//tools:__pkg__",
-    ],
-)
-
-cc_library(
-    name = "waitexit",
-    srcs = ["waitexit.c"],
-    hdrs = ["testutil.h"],
-    visibility = [
-        "//test/qemu:__pkg__",
-        "//tools:__pkg__",
-    ],
-)
-
 # Manual, host-run smoke test for the read-only ops added in step 3.2: mounts
 # a small tree twice and checks that the second pass is served entirely from
 # the cache (verified via strace, when available). Not wired into `bazel
@@ -496,7 +313,7 @@ SHIPPED_BINARIES = [
     "//tools:ci_kernel_key",
     "//tools:ci_test_driver",
     "//tools:commit_subjects",
-    "//tools:fhtest",
+    "//tools/base:fhtest",
     "//tools:gated_files_tool",
     "//tools:graph_diff_tool",
     "//tools:grows_tool",
@@ -1108,7 +925,7 @@ cc_binary(
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":environment",
+        "//tools/base:environment",
         ":process_runner",
         "//dcfs:span_of",
         "//dcfs:status",
@@ -1163,25 +980,6 @@ cc_library(
 
 # The commit-message check (commit_subjects.h) and its command, which the
 # history gate and the commit-msg hook run.
-cc_library(
-    name = "environment",
-    srcs = ["environment.cc"],
-    hdrs = ["environment.h"],
-    visibility = [
-        "//dcfs/testonly:__pkg__",  # wrapper_calls: GTEST_TOTAL_SHARDS
-        "//third_party/linux:__pkg__",
-        "//tools/fuse_extract:__pkg__",  # table_regen: the workspace
-    ],
-    deps = [
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
 cc_library(
     name = "commit_subjects_lib",
     srcs = ["commit_subjects.cc"],
@@ -1244,7 +1042,7 @@ cc_binary(
     deps = [
         ":commit_subjects_hook",
         ":commit_subjects_lib",
-        ":environment",
+        "//tools/base:environment",
         ":process_runner",
         ":refusal",
         "//dcfs:backing_syscalls",
@@ -1306,7 +1104,7 @@ cc_binary(
     srcs = ["ci_kernel_key_main.cc"],
     deps = [
         ":ci_kernel_key_lib",
-        ":environment",
+        "//tools/base:environment",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
         "//dcfs:span_of",
@@ -1357,7 +1155,7 @@ cc_binary(
     name = "last_judged",
     srcs = ["last_judged_main.cc"],
     deps = [
-        ":environment",
+        "//tools/base:environment",
         ":last_judged_lib",
         ":process_runner",
         "@absl//absl/status",
@@ -1430,7 +1228,7 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":buildbuddy_log_lib",
-        ":environment",
+        "//tools/base:environment",
         ":process_runner",
         "//dcfs:span_of",
         "//dcfs:subprocess",
@@ -1449,7 +1247,7 @@ cc_binary(
     testonly = True,
     srcs = ["fake_curl.cc"],
     deps = [
-        ":environment",
+        "//tools/base:environment",
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -1608,7 +1406,7 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         "@absl//absl/container:btree",
-        ":environment",
+        "//tools/base:environment",
         ":process_runner",
         ":unchanged_lines_lib",
         "//dcfs:span_of",
@@ -1654,7 +1452,7 @@ cc_binary(
     deps = [
         ":analyzer_dependents",
         ":command_runner",
-        ":environment",
+        "//tools/base:environment",
         ":gate_child",
         ":history_gate_lib",
         ":process_runner",
@@ -1696,7 +1494,7 @@ cc_binary(
     testonly = True,
     srcs = ["history_gate_fixture.cc"],
     deps = [
-        ":environment",
+        "//tools/base:environment",
         "//dcfs:backing_syscalls",
         "//dcfs:span_of",
         "//dcfs:subprocess",
@@ -1980,7 +1778,7 @@ cc_binary(
         "@absl//absl/status",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        ":environment",
+        "//tools/base:environment",
     ],
 )
 
@@ -2005,7 +1803,7 @@ cc_binary(
         "@absl//absl/status",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        ":environment",
+        "//tools/base:environment",
     ],
 )
 
@@ -2833,6 +2631,7 @@ py_test(
         "$(rootpaths //test/qemu:style_findings)",
         "$(rootpaths //bench:style_findings)",
         "$(rootpaths //tools/agents:style_findings)",
+        "$(rootpaths //tools/base:style_findings)",
         "$(rootpaths //tools/fuse_extract:style_findings)",
         "$(rootpaths //tools/parser_proof:style_findings)",
         "$(rootpaths //tools/release:style_findings)",
@@ -2856,6 +2655,7 @@ py_test(
         "//dcfs/testonly:style_findings",
         "//test/qemu:style_findings",
         "//tools/agents:style_findings",
+        "//tools/base:style_findings",
         "//tools/fuse_extract:style_findings",
         "//tools/parser_proof:style_findings",
         "//tools/release:style_findings",
@@ -3020,6 +2820,7 @@ py_test(
         "$(locations //dcfs:all_cxx_sources)",
         "$(locations //dcfs/testonly:all_cxx_sources)",
         "$(locations //test/qemu:all_cxx_sources)",
+        "$(locations //tools/base:all_cxx_sources)",
         "$(locations //tools/dedup:all_cxx_sources)",
         "$(locations //tools/fuse_extract:all_cxx_sources)",
         "$(locations //tools/parser_proof:all_cxx_sources)",
@@ -3037,6 +2838,7 @@ py_test(
         "//dcfs:all_cxx_sources",
         "//dcfs/testonly:all_cxx_sources",
         "//test/qemu:all_cxx_sources",
+        "//tools/base:all_cxx_sources",
         "//tools/dedup:all_cxx_sources",
         "//tools/fuse_extract:all_cxx_sources",
         "//tools/parser_proof:all_cxx_sources",
@@ -3483,7 +3285,7 @@ WRAP_BINARIES = [
     "//test/qemu:waitexit_test_bin",
     "//dcfs/testonly:wrapper_calls_test_bin",
     "//third_party/pynfs:pynfs_runner_cleanup_test_bin",
-    "//tools:nfs_stock_trace_test_bin",
+    "//tools/base:nfs_stock_trace_test_bin",
 ]
 
 # The binaries whose wrappers do not count their firings
@@ -3939,7 +3741,7 @@ cc_test(
     ],
 )
 
-# A variable of a test's own environment (tools/environment.h under it).
+# A variable of a test's own environment (tools/base/environment.h under it).
 cc_library(
     name = "test_environment",
     testonly = True,
@@ -3953,7 +3755,7 @@ cc_library(
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":environment",
+        "//tools/base:environment",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status:statusor",
         "@googletest//:gtest",
@@ -4498,7 +4300,7 @@ cc_binary(
     name = "gated_files_tool",
     srcs = ["gated_files_main.cc"],
     deps = [
-        ":environment",
+        "//tools/base:environment",
         ":gated_files_cli",
         ":process_runner",
         "@absl//absl/container:flat_hash_map",
@@ -4957,7 +4759,7 @@ cc_binary(
 )
 
 # The command linked statically, for //tools:atime_results_main_test, which runs
-# it in a guest that has no dynamic loader (same select() as //tools:testutil).
+# it in a guest that has no dynamic loader (same select() as //tools/base:testutil).
 cc_binary(
     name = "atime_results_static",
     testonly = 1,
@@ -5294,7 +5096,7 @@ cc_library(
     srcs = ["stage.cc"],
     hdrs = ["stage.h"],
     deps = [
-        ":environment",
+        "//tools/base:environment",
         "//dcfs:backing_syscalls",
         "//dcfs:dirents",
         "//dcfs:status",
@@ -5326,7 +5128,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     srcs = ["stage_probe_test.cc"],
     deps = [
-        ":environment",
+        "//tools/base:environment",
         ":stage_lib",
         "//dcfs:backing_syscalls",
         "//dcfs:span_of",
@@ -5442,7 +5244,7 @@ cc_test(
     }),
     linkstatic = True,
     deps = [
-        ":environment",
+        "//tools/base:environment",
         ":stage_lib",
         "//dcfs:backing_syscalls",
         "//dcfs:span_of",

@@ -411,6 +411,7 @@ cc_library(
       "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
+      "//tools/base:__pkg__",
       "//tools/fuse_extract:__pkg__",
       "//tools/parser_proof:__pkg__",
     ],
@@ -527,6 +528,7 @@ cc_library(
       "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
+      "//tools/base:__pkg__",
       "//tools/agents:__pkg__",
       "//tools/fuse_extract:__pkg__",
       "//tools/release:__pkg__",
@@ -626,6 +628,7 @@ cc_library(
       "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
+      "//tools/base:__pkg__",
       "//tools/agents:__pkg__",
     ],
     deps = [
@@ -651,6 +654,7 @@ cc_library(
       "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
+      "//tools/base:__pkg__",
       "//tools/fuse_extract:__pkg__",
     ],
     deps = [
@@ -751,6 +755,7 @@ cc_library(
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//tools:__pkg__",
+      "//tools/base:__pkg__",
       "//tools/release:__pkg__",
     ],
     deps = [

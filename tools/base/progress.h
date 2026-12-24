@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef TOOLS_PROGRESS_H_
-#define TOOLS_PROGRESS_H_
+#ifndef TOOLS_BASE_PROGRESS_H_
+#define TOOLS_BASE_PROGRESS_H_
 
 #include <stddef.h>
 
@@ -33,4 +33,4 @@ int TestutilProgress(const void *tag, size_t tag_size, const void *step,
                      size_t step_size);
 #endif
 
-#endif  // TOOLS_PROGRESS_H_
+#endif  // TOOLS_BASE_PROGRESS_H_

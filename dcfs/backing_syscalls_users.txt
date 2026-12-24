@@ -155,7 +155,7 @@
 //test/qemu:fake_uml_host
 
 # the guest helper of nfs_backing.sh (step 25.201): it writes the control files of a tracefs instance (openat, write, mkdirat, unlinkat) and mounts tracefs
-//tools:nfs_stock_trace
+//tools/base:nfs_stock_trace
 //test/qemu:disk_counters_test_bin
 //test/qemu:dio_alignment_test_bin
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "tools/progress.h"
+#include "tools/base/progress.h"
 
 #include <cstddef>
 #include <cstdint>

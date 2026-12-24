@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The command `testutil judge-summary` (tools/testutil.c): the totals of the
-// results files of guest/sqlite_durability.sh's workers, judge_summary.h's
+// The command `testutil judge-summary` (tools/base/testutil.c): the totals of
+// the results files of guest/sqlite_durability.sh's workers, judge_summary.h's
 // RunJudgeSummary with the arguments after the command name.
 #ifndef DCFS_TEST_QEMU_JUDGE_SUMMARY_MAIN_H_
 #define DCFS_TEST_QEMU_JUDGE_SUMMARY_MAIN_H_

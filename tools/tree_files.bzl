@@ -61,6 +61,7 @@ TREE_PACKAGES = [
     "tools",
     "tools/agents",
     "tools/badges",
+    "tools/base",
     "tools/build_settings",
     "tools/dedup",
     "tools/diff_coverage",

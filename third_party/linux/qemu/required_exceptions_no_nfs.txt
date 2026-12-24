@@ -9,6 +9,6 @@ CONFIG_LOCKD | selected by NFS_FS and NFSD, which this kernel has not (fs/Kconfi
 CONFIG_NFSD | the NFS server is not built (the need nfs_server)
 CONFIG_NFSD_LEGACY_CLIENT_TRACKING | depends on NFSD_V4 (fs/nfsd/Kconfig:NFSD_LEGACY_CLIENT_TRACKING)
 CONFIG_NFSD_V4 | depends on NFSD (fs/nfsd/Kconfig:NFSD_V4)
-CONFIG_NFS_FS | the NFS client is not built: tools/nfs_stock_trace_no_client_test runs here to see its trace events missing
+CONFIG_NFS_FS | the NFS client is not built: tools/base/nfs_stock_trace_no_client_test runs here to see its trace events missing
 CONFIG_NFS_V3 | depends on NFS_FS (fs/nfs/Kconfig:NFS_V3)
 CONFIG_NFS_V4 | depends on NFS_FS (fs/nfs/Kconfig:NFS_V4)

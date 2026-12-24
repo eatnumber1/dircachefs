@@ -8,7 +8,7 @@
 # RET_CHECK_EQ(x, "lit")'s dcfs_rc_ops_ local (it holds the literal's char *).
 # test/qemu/waitexit_test.cc is exempt by file: it calls testutil's C entry
 # points in-process (for its --wrap fakes), whose argv is char *const[] by C's
-# ABI (tools/testutil.h), so the test builds those arrays itself.
+# ABI (tools/base/testutil.h), so the test builds those arrays itself.
 # A local std::span<char *> in main is exempt: the span of main's argv (made by
 # SpanOf, dcfs/span_of.h) is the entry point's boundary, as its parameters are.
 # The char_pointer_string_paths/ fixtures sit at real paths and pin the

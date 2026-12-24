@@ -2188,7 +2188,7 @@
 //test/qemu:xfstests_smoke_sanitizers_test_ext4 | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_smoke_sanitizers_test_ext4 | module_loop | the modules bundle has loop
 //test/qemu:xfstests_smoke_sanitizers_test_ext4 | module_overlay | the modules bundle has overlay
-//tools:nfs_stock_trace_no_client_test | kprobes | mounts tracefs: tools/nfs_stock_trace_no_client_test.cc reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
-//tools:nfs_stock_trace_no_client_test | no_nfs_client | tools/nfs_stock_trace_no_client_test.cc expects nfs4/nfs4_lookup_root to be missing from tracefs, which a kernel with the NFS client does not
-//tools:nfs_stock_trace_test | kprobes | mounts tracefs: tools/nfs_stock_trace_test.cc reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
-//tools:nfs_stock_trace_test | module_nfsv4 | the modules bundle has nfsv4
+//tools/base:nfs_stock_trace_no_client_test | kprobes | mounts tracefs: tools/base/nfs_stock_trace_no_client_test.cc reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//tools/base:nfs_stock_trace_no_client_test | no_nfs_client | tools/base/nfs_stock_trace_no_client_test.cc expects nfs4/nfs4_lookup_root to be missing from tracefs, which a kernel with the NFS client does not
+//tools/base:nfs_stock_trace_test | kprobes | mounts tracefs: tools/base/nfs_stock_trace_test.cc reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//tools/base:nfs_stock_trace_test | module_nfsv4 | the modules bundle has nfsv4

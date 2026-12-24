@@ -26,7 +26,7 @@
 # through dcfs, followed by opens of everything they touched, must log no
 # "out-of-band" warning at all (no false positives from dcfs's own writes).
 #
-# Uses only busybox applets/options plus //tools:testutil for xattrs.
+# Uses only busybox applets/options plus //tools/base:testutil for xattrs.
 #
 # Run as /tests/crash.sh by guest/init when booted with dcfs_test=crash.sh;
 # prints one "TEST ... PASS/FAIL" line per check and exits nonzero if any

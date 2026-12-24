@@ -77,7 +77,7 @@ constexpr int kXfsInodesPerChunk = 64;
 
 // The backing filesystem's journal commits when asked, not by its timer, so
 // that the disks' write counts do not depend on how long the test ran: ext4
-// and btrfs take commit=2147483 seconds (tools/testutil.c,
+// and btrfs take commit=2147483 seconds (tools/base/testutil.c,
 // cmd_mount_long_commit, has the bounds), ext4 also mounts without its
 // background reads of block bitmaps; xfs has no such option.
 constexpr std::string_view MountOptions() {

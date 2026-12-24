@@ -28,7 +28,7 @@
 #
 # Uses only busybox applets/options (verified against the exact busybox
 # baked into the initramfs: `busybox --list`, `busybox <applet> --help`) --
-# no GNU find/stat/coreutils extensions -- plus //tools:testutil for
+# no GNU find/stat/coreutils extensions -- plus //tools/base:testutil for
 # renameat2 flags, fallocate(2), and the xattr syscalls, none of which
 # busybox has any applet for at all.
 #
@@ -437,7 +437,7 @@ else
 fi
 
 # setxattr XATTR_CREATE/XATTR_REPLACE flags are skipped: testutil's setxattr
-# always passes flags 0 (see tools/testutil.c), and adding flag support
+# always passes flags 0 (see tools/base/testutil.c), and adding flag support
 # there is not worth it just for this one check.
 
 # --- removexattr, and ENODATA on a second remove ----------------------------

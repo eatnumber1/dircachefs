@@ -15,8 +15,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
 #include "dcfs/span_of.h"
+#include "tools/base/environment.h"
 #include "tools/ci_kernel_key.h"
-#include "tools/environment.h"
 
 // The standard library throws only on allocation failure, which this tool does
 // not handle (no catch: style 1.2).

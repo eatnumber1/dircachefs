@@ -2239,7 +2239,7 @@ tool.
 
 `boot_test` and `readonly_test` (`test/qemu/BUILD.bazel`) are the bigger,
 slower, whole-daemon tests: they boot `//dcfs:main_static` and
-`//tools:fhtest` in a shared initramfs and drive them through a
+`//tools/base:fhtest` in a shared initramfs and drive them through a
 `guest/<name>.sh` script picked by the `dcfs_test=` kernel command-line
 parameter. They're tagged `e2e` (not `qemu` -- that distinction is gone now
 that everything is QEMU) plus the
@@ -2434,7 +2434,7 @@ ext4, xfs and btrfs.
   no helpers, so `mount -t dcfs` is a SKIP here (step 15.6 runs it with
   util-linux).
 - `handles_test` (`guest/handles.sh`): step 3.4b's NFS export handles
-  (`FUSE_CAP_EXPORT_SUPPORT`, exercised with `//tools:fhtest`) -- a handle
+  (`FUSE_CAP_EXPORT_SUPPORT`, exercised with `//tools/base:fhtest`) -- a handle
   for a file on the source device opens and
   reads back the right content; the reported generation is 0 for the root
   and nonzero (and stable across a restart) for everything else; a handle
@@ -2467,7 +2467,7 @@ ext4, xfs and btrfs.
   cache with vdb's sectors-read counter unchanged (served from dcfs's own
   cache, not a fresh read), including a final whole-tree pass and a repeat
   of the whole thing after killing and restarting the daemon against the
-  same cache database. Uses `//tools:testutil` (a tiny static helper, also
+  same cache database. Uses `//tools/base:testutil` (a tiny static helper, also
   baked into the initramfs) for the handful of things busybox's applets
   cannot do precisely enough: `truncate(2)` with no intervening `open()`
   (busybox's `truncate -s` instead opens O_WRONLY and calls `ftruncate(2)`
@@ -2492,7 +2492,7 @@ ext4, xfs and btrfs.
   rename (same dir, across dirs, over an existing file whose old row is
   deleted, `RENAME_NOREPLACE` -> EEXIST, `RENAME_EXCHANGE`, a directory with
   children whose whole cached subtree moves with it, a directory over an
-  empty directory, via `//tools:testutil rename2`
+  empty directory, via `//tools/base:testutil rename2`
   since busybox `mv` falls back to copy+delete). Every result is checked on
   `/src` and via `/mnt` after dropping every cache with zero sectors read
   (negative entries and directory completeness are recorded, not re-read),

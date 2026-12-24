@@ -54,7 +54,7 @@
 #include "test/qemu/guest/flight_reader.h"
 #include "test/qemu/guest/mem_sampler.h"
 #include "test/qemu/guest/tracefs.h"
-#include "tools/testutil.h"
+#include "tools/base/testutil.h"
 
 namespace dcfs {
 namespace {

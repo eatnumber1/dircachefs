@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef TOOLS_NFS_STOCK_TRACE_H_
-#define TOOLS_NFS_STOCK_TRACE_H_
+#ifndef TOOLS_BASE_NFS_STOCK_TRACE_H_
+#define TOOLS_BASE_NFS_STOCK_TRACE_H_
 
 #include <stddef.h>
 
@@ -31,4 +31,4 @@ int NfsStockTrace(const void *absl_nonnull command, size_t command_size);
 int NfsStockTrace(const void *command, size_t command_size);
 #endif
 
-#endif  // TOOLS_NFS_STOCK_TRACE_H_
+#endif  // TOOLS_BASE_NFS_STOCK_TRACE_H_
