@@ -21,14 +21,15 @@
 
 namespace dcfs {
 
-// Calls `visit(name)` for the name of each record of `records` (the bytes
-// getdents64 returned) except "." and "..". EIO, dcfs's own (as fuse_wire.cc's
-// for a malformed FUSE message), at bytes no kernel writes: too few for a
-// record's head, a length that is shorter than the head or past the end, a
-// name with no NUL. The names visited before them are then no whole listing,
-// which the caller must not take for one.
+// Calls `visit(ino, name)` for the d_ino and the name of each record of
+// `records` (the bytes getdents64 returned) except "." and "..". EIO, dcfs's
+// own (as fuse_wire.cc's for a malformed FUSE message), at bytes no kernel
+// writes: too few for a record's head, a length that is shorter than the head
+// or past the end, a name with no NUL. The names visited before them are then
+// no whole listing, which the caller must not take for one.
 template <typename Visit>
-absl::Status ForEachDirentName(std::span<const char> records, Visit visit) {
+absl::Status ForEachDirent(std::span<const char> records, Visit visit) {
+  constexpr size_t kInoAt = offsetof(syscalls::linux_dirent64, d_ino);
   constexpr size_t kReclenAt = offsetof(syscalls::linux_dirent64, d_reclen);
   constexpr size_t kNameAt = offsetof(syscalls::linux_dirent64, d_name);
   while (!records.empty()) {
@@ -47,10 +48,19 @@ absl::Status ForEachDirentName(std::span<const char> records, Visit visit) {
       return ProducedErrnoToStatus(EIO, "getdents64: a name without its NUL");
     }
     std::string_view name = field.substr(0, length);
-    if (name != "." && name != "..") visit(name);
+    if (name != "." && name != "..") {
+      visit(Load<uint64_t>(records.subspan(kInoAt)), name);
+    }
     records = records.subspan(reclen);
   }
   return absl::OkStatus();
+}
+
+// As ForEachDirent, for the names alone: `visit(name)`.
+template <typename Visit>
+absl::Status ForEachDirentName(std::span<const char> records, Visit visit) {
+  return ForEachDirent(
+      records, [&](uint64_t /*ino*/, std::string_view name) { visit(name); });
 }
 
 }  // namespace dcfs

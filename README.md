@@ -2485,6 +2485,10 @@ recovery protocol, concurrency, and the test strategy.
 - **Filesystem coverage.** ext4, xfs and btrfs are all exercised by the
   test suite (step 5.2). ZFS is refused until it supports
   `FS_IOC_GETFSUUID`.
+- **A listing's order is not always the backing's.** A directory that dcfs
+  lists for the first time comes in the backing's order, and in the same from
+  the cache. Names that dcfs met before that listing come first, and names
+  created after it last, as POSIX allows; boundary stubs come after the rest.
 
 ## Further reading
 

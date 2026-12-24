@@ -141,6 +141,7 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
+#include "dcfs/dirents.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_dispatch.h"
@@ -14394,6 +14395,82 @@ TEST_F(DirCacheFSTest, AListingInTurnProbesEachBatchBeforeTheNext) {
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
   EXPECT_THAT(Id("new", d), IsOk());
+}
+
+// The names in the directory at `path`, in the order of its getdents64.
+absl::StatusOr<std::vector<std::string>> InDirectoryOrder(
+    std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+  std::vector<std::string> names;
+  constexpr size_t kBufferBytes = 32768;
+  std::vector<char> buf(kBufferBytes);
+  while (true) {
+    ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(dir, buf.data(), buf.size()));
+    if (n == 0) return names;
+    RETURN_IF_ERROR(ForEachDirentName(
+        std::span<const char>(buf).first(static_cast<size_t>(n)),
+        [&names](std::string_view name) { names.emplace_back(name); }));
+  }
+}
+
+// A listing probes its children in the order of their inode numbers, not in
+// that of the directory's hash.
+TEST_F(DirCacheFSTest, AListingProbesInTheOrderOfTheInodes) {
+  constexpr size_t kFiles = 100;
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  for (size_t i = 0; i < kFiles; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       InDirectoryOrder(Path("d")));
+  std::vector<ino_t> inos;
+  inos.reserve(names.size());
+  for (const std::string &name : names) {
+    inos.push_back(InoOf(Path(absl::StrCat("d/", name))));
+  }
+  ASSERT_FALSE(std::ranges::is_sorted(inos)) << "the directory's own order";
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  CloseRecorder closed;
+  ASSERT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
+  // Each probe closes what it opened of its child.
+  std::vector<ino_t> probed = closed.Among(inos);
+  EXPECT_GE(probed.size(), kFiles);
+  EXPECT_TRUE(std::ranges::is_sorted(probed));
+}
+
+// A directory of more names than one getdents64 holds is listed in the order in
+// which the backing lists it, cold and from the cache.
+TEST_F(DirCacheFSTest, AListingKeepsTheBackingsOrder) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  // As AListingInTurnProbesEachBatchBeforeTheNext.
+  constexpr int kNames = 1200;
+  constexpr size_t kPadding = 40;
+  std::string prefix = absl::StrCat("d/", std::string(kPadding, 'n'));
+  for (int i = 0; i < kNames; ++i) {
+    WriteFile(Path(absl::StrCat(prefix, i)));
+  }
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> backing,
+                       InDirectoryOrder(Path("d")));
+  ASSERT_EQ(backing.size(), size_t{kNames});
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  // Each READDIR reply is a page of this.
+  auto listing = [&]() -> absl::StatusOr<std::vector<std::string>> {
+    std::vector<std::string> names;
+    RETURN_IF_ERROR(ListDir(ctx_, d, 0,
+                            [&names](std::string_view name, InodeId,
+                                     int64_t) -> absl::StatusOr<bool> {
+                              names.emplace_back(name);
+                              return true;
+                            }));
+    return names;
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> cold, List(d, false));
+  ASSERT_GT(cold.size(), 2u);
+  EXPECT_TRUE(std::equal(cold.begin() + 2, cold.end(), backing.begin()))
+      << "after . and ..";
+  EXPECT_THAT(listing(), IsOkAndHolds(testing::ContainerEq(backing)));
+  EXPECT_THAT(List(d, false), IsOkAndHolds(testing::ContainerEq(cold)));
 }
 
 // A directory that goes while it is listed: the listing is an error, and what

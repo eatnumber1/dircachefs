@@ -1219,7 +1219,15 @@ cannot be freed and recycled between the reads, and the statx, the handle
 and the generation describe one object whatever their order; read by name
 instead, a recycling after the statx would go unnoticed in either order
 without a birth time (`formal/README.md`, "The order of the handle and the
-generation"). All of this I/O happens first. Then one transaction upserts every
+generation"). The children are probed in the order of
+their inode numbers and recorded in the listing's, which `readdir` keeps
+(`AListingKeepsTheBackingsOrder`). `getdents64` gives a large directory's names
+by a hash, and an aged ext4 has their inodes all over the disk: of 100,000
+files, cold, the head then goes 35 GiB where it went 2.8 TiB, with 2,762 moves
+of over 1 MiB in place of 3,532; an aged xfs makes 216 in place of 331. A new
+xfs and btrfs, whose inode numbers are the order of a tree and not of the
+disk, gain nothing and lose nothing. All of this I/O happens first. Then one
+transaction upserts every
 child's row, links its dentry, records refused boundaries, prunes cached
 names that no longer exist, and marks the directory complete. After that
 every lookup and listing in the directory is answered from the cache,
