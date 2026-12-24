@@ -174,12 +174,10 @@ files (the rotation's `report` job puts its output in the job summary, so
 the next sweep can be judged against the last). `--survivors-out` and
 `--summary-out` write them to files.
 
-## Nightly and the rotation (step 26.5b)
+## In CI, and `changed` by hand (step 26.5b)
 
-- **Nightly** (`ci.yml`, the `mutation-nightly*` jobs; it left the per-push
-  run on russ's ruling of 2026-12-21, after a push spent 2 h 58 min on 30 of
-  50 protocol mutants and 10 of 354 TLA+ ones): `mutate.py changed
-  --range BASE..TIP --max-mutants 0 --time-budget 0 --shard K/N` mutates
+- **`changed`** is for local use: `mutate.py changed --range BASE..TIP
+  --max-mutants 0 --time-budget 0 [--shard K/N]` mutates
   the functions of `scope.txt` (`--lang tla`: of `tla_scope.txt`) whose lines
   the range touches (the `git diff -U0` hunks, mapped to the AST's function
   ranges), minus the suppressed ones, and runs every candidate:
@@ -187,19 +185,13 @@ the next sweep can be judged against the last). `--survivors-out` and
   (given a number, it is the seeded sample's first N and the surplus is
   reported as "not run"; `--time-budget` does the same for the wall clock).
   Every shard makes the same selection (source order) and runs the K-th of
-  N contiguous id slices, so the slices tile it: 12 C++ shards (the TLA+
-  model is the rotation's, below), sized in the comment above
-  `mutation-nightly-range` in `ci.yml`. The range is the head of the last
-  nightly that passed (the
-  `mutation-nightly-done` artifact) to the scheduled commit, else the last
-  commit 24 hours before to it. A mutant that survives is a finding, not a
-  failure: the `mutation-nightly-survivors` artifact lists one per line
-  (`FILE:LINE OPERATOR FUNCTION`, sorted), the job summary has the tables
-  of `mutate.py report`, and only a tooling error (exit status 2) fails a
-  shard (`--fail-on-survivor` is there for local use). A range that touches
+  N contiguous id slices, so the slices tile it. A range that touches
   nothing in scope runs nothing. A base the checkout does not have means the
   tip against its parent (a new branch's all-zero base; the old tip of a
   force-push, on which `git diff` exits 128: CI run 39000396656, step 26.35).
+  CI ran it on every push until 2026-12-21 and every night until 2026-12-24,
+  when russ let it go ("Ok"): the rotation runs every mutant once a week, and
+  a busy night's range held 1,526 of the 2,382.
 - **The rotation** (`.github/workflows/mutation.yml`, every night and by
   `workflow_dispatch`): see the next section. It replaced the weekly sample.
 

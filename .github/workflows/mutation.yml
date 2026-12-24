@@ -26,9 +26,8 @@
 # minutes); its TLA+ ones are 1229 x 4.2 = 5162 minutes, in 23 shards of 54
 # (224 + 10 = 234 minutes). Each shard stays under 4 hours.
 #
-# max-parallel 6 over both languages together: ci.yml's nightly C++ sweep
-# (max-parallel 4) can overlap this run, and 4 + 6 = 10 of the account's 20
-# concurrent jobs leave room for the push run (it peaks at 22 by itself and
+# max-parallel 6 over both languages together, of the account's 20 concurrent
+# jobs, leaves room for the push run (it peaks at 22 by itself and
 # queues). The whole night of the largest group is 962 + 5 x 12 = 1022
 # C++ and 5162 + 23 x 10 = 5392 TLA+ machine-minutes, 6414 in all, over 6
 # runners: 1069 minutes, 17.8 hours. An average night is 342 x 2.6 + 1121 x

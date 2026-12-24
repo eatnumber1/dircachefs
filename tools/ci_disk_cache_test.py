@@ -484,14 +484,6 @@ class RunnerSpaceTest(unittest.TestCase):
 KERNEL_PREFIX = "bazel-kernels-v1-"
 # Jobs that run tests and have no kernel step, each with its reason.
 EXEMPT = {
-    # `python3 tools/mutation/mutate.py` runs `bazel test` of the small
-    # //dcfs tests, which boot the UML kernel, in a scratch copy of the tree
-    # with an output base of its own and the job's disk cache: a kernel
-    # build step of the job reaches neither. So its cpp shards restore the
-    # kernel cache and hard-link it into ~/.cache/bazel-disk-cache before
-    # mutate.py runs, and build nothing.
-    "mutation-nightly": "its mutate.py tests in a scratch output base",
-    "mutation-nightly-report": "it only merges results (mutate.py report)",
     # The analyzer's test is a host binary that boots no guest: it needs no
     # kernel, and the job starts at once (StaticAnalyzerTest).
     "static-analyzer": "its one test boots no guest",
@@ -1252,18 +1244,11 @@ class AfterKernelsTest(unittest.TestCase):
         self.assertFalse(runs(cond, "skipped", "workflow_dispatch"))
 
 
-# The nightly mutation sweep (russ, 2026-12-21: "Nightly, exhaustive
-# (Recommended)"): off the per-push run, on its own daily schedule.
+# The nightly and the weekly schedule of ci.yml.
 NIGHTLY_CRON = "11 8 * * *"
 WEEKLY_CRON = "17 5 * * 1"
-NIGHTLY_JOBS = ("mutation-nightly-range", "mutation-nightly",
-                "mutation-nightly-report", "kernels-nightly",
-                "kernels-sanitizers-nightly", "manual-nightly",
-                "formal-nightly")
-# Those whose own condition names the cron; the others follow the range job.
-NIGHTLY_CRON_JOBS = ("mutation-nightly-range", "kernels-nightly",
-                     "kernels-sanitizers-nightly", "manual-nightly",
-                "formal-nightly")
+NIGHTLY_JOBS = ("kernels-nightly", "kernels-sanitizers-nightly",
+                "manual-nightly", "formal-nightly")
 # Jobs that run on the weekly schedule, with the condition's cron test.
 WEEKLY_JOBS = ("lock-drift", "noisy", "sanitizers-weekly",
                "xfstests-sanitizers-weekly", "sibylfs-weekly")
@@ -1278,55 +1263,17 @@ def job_block(text, job):
 
 def nightly_problems(text):
     out = []
-    shards = re.search(r"^        shard: \[([\d, ]+)\]",
-                       job_block(text, "presubmit") or "", re.M)
-    nightly = job_block(text, "mutation-nightly") or ""
-    if not shards:
-        out.append("presubmit's matrix has no `shard: [...]` line to hold "
-                   "mutation-nightly's restores against")
-    if "build --experimental_disk_cache_gc_max_size=0" not in nightly:
-        out.append("mutation-nightly's idle servers trim the disk cache the "
-                   "mutants use")
-    for shard in (shards.group(1).replace(" ", "").split(",")
-                  if shards else []):
-        if f"bazel-disk-v2-presubmit-{shard}-" not in nightly:
-            out.append(f"mutation-nightly does not restore the disk cache "
-                       f"of presubmit shard {shard}")
-    if "  mutation-changed:" in text:
-        out.append("the per-push mutation-changed job is still there")
+    if re.search(r"^  mutation[A-Za-z0-9_-]*:$|mutate\.py", text, re.M):
+        out.append("ci.yml runs mutants: mutation.yml's rotation runs every "
+                   "one once a week (russ, 2026-12-24)")
     crons = re.findall(r'^    - cron: "([^"]+)"', text, re.M)
     if crons != [WEEKLY_CRON, NIGHTLY_CRON]:
         out.append(f"the schedule is {crons}, not the weekly and the nightly")
     for job in NIGHTLY_JOBS:
-        block = job_block(text, job)
-        if block is None:
-            out.append(f"no job {job}")
-        elif job != "mutation-nightly" and "    if: " not in block:
-            out.append(f"job {job} has no if:")
-    for job in NIGHTLY_CRON_JOBS:
         block = job_block(text, job) or ""
         if not re.search(r"^    if: .*github\.event\.schedule == '%s'"
                          % re.escape(NIGHTLY_CRON), block, re.M):
             out.append(f"job {job} does not run on the nightly cron")
-    shard = job_block(text, "mutation-nightly") or ""
-    for needle in ("--max-mutants 0", "--time-budget 0", "--shard",
-                   "--trim-disk-cache ~/.cache/bazel-disk-cache"):
-        if needle not in shard:
-            out.append(f"the nightly shards lack {needle}")
-    if re.search(r"--lang tla|lang == 'tla'|add tla", job_block(
-            text, "mutation-nightly-range") + shard):
-        out.append("the nightly still sweeps the TLA+ model (the rotation "
-                   "of mutation.yml does)")
-    if "fromJSON(needs.mutation-nightly-range.outputs.matrix)" not in shard:
-        out.append("the nightly shards are not the range job's matrix")
-    if not re.search(r"^      max-parallel: 4$", shard, re.M):
-        out.append("the nightly shards have no max-parallel of 4 "
-                   "(the push run needs the account's other slots)")
-    if "--seed" in shard:
-        out.append("the nightly shards pass a seed")
-    report = job_block(text, "mutation-nightly-report") or ""
-    if "name: mutation-nightly-survivors" not in report:
-        out.append("no mutation-nightly-survivors artifact")
     for job in WEEKLY_JOBS:
         block = job_block(text, job) or ""
         cond = re.search(r"^    if: (.*)$", block, re.M)
@@ -1391,47 +1338,25 @@ class ConcurrencyGroupTest(unittest.TestCase):
                          ["two crons share a concurrency group suffix"])
 
 
-class NightlyMutationTest(unittest.TestCase):
-    """Mutation testing left the push run for a nightly, exhaustive one."""
+class SchedulesTest(unittest.TestCase):
+    """What runs on ci.yml's two schedules."""
 
-    def test_the_workflow_has_the_nightly_and_no_per_push_job(self):
+    def test_the_workflow_has_its_nightly_and_weekly_jobs(self):
         self.assertEqual(nightly_problems(read(WORKFLOWS[0])), [])
 
-    def test_a_presubmit_shard_the_nightly_does_not_restore_is_rejected(self):
-        text = read(WORKFLOWS[0]).replace(
-            "shard: [0, 1, 2]", "shard: [0, 1, 2, 3]", 1)
+    def test_a_mutation_job_is_rejected(self):
+        for job in ("mutation-nightly", "mutation-changed"):
+            text = read(WORKFLOWS[0]).replace(
+                "\n  manual-nightly:\n",
+                f"\n  {job}:\n    x: 1\n\n  manual-nightly:\n", 1)
+            self.assertTrue(any("runs mutants" in p
+                                for p in nightly_problems(text)), job)
+
+    def test_a_nightly_job_that_is_gone_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace("  manual-nightly:\n",
+                                          "  manual-weekly:\n", 1)
         self.assertEqual(nightly_problems(text), [
-            "mutation-nightly does not restore the disk cache of presubmit "
-            "shard 3"])
-
-    def test_a_presubmit_matrix_that_cannot_be_read_is_rejected(self):
-        text = read(WORKFLOWS[0]).replace(
-            "shard: [0, 1, 2]", "shard: ${{ fromJSON('[0, 1, 2]') }}", 1)
-        self.assertEqual(nightly_problems(text), [
-            "presubmit's matrix has no `shard: [...]` line to hold "
-            "mutation-nightly's restores against"])
-
-    def test_a_nightly_whose_servers_trim_the_cache_is_rejected(self):
-        text = read(WORKFLOWS[0]).replace(
-            "build --experimental_disk_cache_gc_max_size=0", "", 1)
-        self.assertEqual(nightly_problems(text), [
-            "mutation-nightly's idle servers trim the disk cache the "
-            "mutants use"])
-
-    def test_the_old_per_push_job_is_rejected(self):
-        text = read(WORKFLOWS[0]).replace(
-            "  mutation-nightly-range:", "  mutation-changed:\n    x: 1\n\n"
-            "  mutation-nightly-range:")
-        self.assertTrue(any("mutation-changed" in p
-                            for p in nightly_problems(text)))
-
-    def test_a_budget_or_a_seed_in_a_shard_is_rejected(self):
-        text = read(WORKFLOWS[0]).replace("--max-mutants 0",
-                                          "--max-mutants 30")
-        self.assertTrue(nightly_problems(text))
-        text = read(WORKFLOWS[0]).replace(
-            "--time-budget 0", "--time-budget 0 --seed 1")
-        self.assertTrue(nightly_problems(text))
+            "job manual-nightly does not run on the nightly cron"])
 
     def test_a_weekly_job_that_runs_on_any_schedule_is_rejected(self):
         text = read(WORKFLOWS[0]).replace(
@@ -1450,8 +1375,7 @@ ROTATION_CRON = "23 3 * * *"
 # hours by them.
 ROTATION_COST = {"cpp": (370, 2.6, 12), "tla": (1229, 4.2, 10)}
 ROTATION_SHARD_MINUTES = 240
-# The nightly C++ sweep (max-parallel 4) can overlap the rotation, and the
-# account runs 20 jobs at once: the rotation takes 6, and the night of the
+# The account runs 20 jobs at once: the rotation takes 6, and the night of the
 # largest group, over those runners, must fit in 20 hours.
 ROTATION_PARALLEL = 6
 ROTATION_NIGHT_HOURS = 20
@@ -1717,13 +1641,6 @@ class RotationTest(unittest.TestCase):
     def test_a_report_that_does_not_compare_is_rejected(self):
         text = self.text().replace("mutate.py rotation", "mutate.py report")
         self.refused(text, "rotation")
-
-    def test_the_nightly_no_longer_sweeps_the_tla_model(self):
-        ci = read(WORKFLOWS[0])
-        self.assertEqual(nightly_problems(ci), [])
-        text = ci.replace("add cpp 12\n", "add cpp 12\n"
-                          "          git diff --quiet || add tla 24\n", 1)
-        self.assertTrue(any("TLA+" in p for p in nightly_problems(text)))
 
 
 # GitHub's cache quota is 10 GB for the repository (decimal, to be safe).

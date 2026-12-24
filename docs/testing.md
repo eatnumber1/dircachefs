@@ -1049,16 +1049,16 @@ entry in `equivalent.txt` with a reason (43 entries today, among them `End()`
 deletions on a path that returns at once after a refused interruption point,
 each with a reason that `mutate_test.py` enforces; the list only grows with a
 `Grows:` trailer). A survivor does not fail CI: only a tooling error (exit 2)
-fails either job, as `ci.yml` (job `mutation-nightly`) and `mutation.yml` say.
+fails the job, as `mutation.yml` says.
 Making C++ survivors fail the per-push job was approved by russ on 2026-10-10
 (step 25.13, `docs/plan/phases/25-style-convergence.md`) and is queued, not
 built; until then a survivor blocks a merge only if a reviewer holds the step to
 it.
 
-**When it runs.** Nightly (`mutation-nightly`, russ, 2026-12-21): every mutant
-of the C++ functions changed since the last nightly that passed, in
-up to 12 shards, with no budget, no sample and no seed; its survivors are
-the `mutation-nightly-survivors` artifact. The rotation (`mutation.yml`,
+**When it runs.** In the rotation alone (russ, 2026-12-24, asked "Drop the
+nightly C++ mutation testing?", that of the functions changed since the last
+nightly: "Ok"): a survivor in new code shows within a week. The rotation
+(`mutation.yml`,
 every night; russ, 2026-12-24: "no random sampling. The tests must be
 deterministic ... partition it into 7 groups that run on each night in the
 week"): the group of the UTC weekday of the run's creation, every C++ (about

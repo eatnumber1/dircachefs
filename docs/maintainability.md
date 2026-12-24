@@ -802,9 +802,8 @@ question is only whether they keep untested or dead code out.
   `dcfs/dir_cache_fs.cc` and the sync-point calls in `dcfs/fuse_dispatch.cc`
   (`tools/mutation/scope.txt`: four files; the TLA+ model is mutated
   separately). A mutant that no
-  test kills is a missing test or unnecessary code. CI runs it nightly for
-  the functions changed since the last nightly (`mutation-nightly`, every
-  mutant) and in full over a week of nightly groups (`mutation.yml`).
+  test kills is a missing test or unnecessary code. CI runs every
+  mutant once a week, in seven nightly groups (`mutation.yml`).
   **The limit:** the job lists
   survivors in the summary and fails only on a tooling error. `AGENTS.md`
   and style 1.10a say a survivor blocks the merge; today the block is

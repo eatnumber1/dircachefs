@@ -37,9 +37,9 @@ code causes unnecessary cognitive overhead in comprehension of the code."
   files (`dcfs/*.cc`, `dcfs/*.h`, `tools/*.cc`) outside an allowlist that
   only shrinks (plan step 25.13).
 - **A surviving mutant is unnecessary code or a missing test, and either
-  blocks the merge.** The nightly mutation job
-  (`mutation-nightly`, 26.5b/26.5d) deletes and flips the code changed
-  since the last nightly; a mutant that no
+  blocks the merge.** The mutation rotation
+  (`.github/workflows/mutation.yml`, 26.5b/26.5d) deletes and flips the
+  code, all of it once a week; a mutant that no
   test kills is, from 25.13 on, a failure of that job, not a summary line.
   It is resolved by a test that kills it, by deleting the code, or by an
   entry in `tools/mutation/equivalent.txt` with a reason (the existing

@@ -717,9 +717,8 @@ def plan(found, entries, seed, per_function):
 def select_changed(found, entries, seed, max_mutants):
     """(chosen, suppressed, not_run) of `changed`. With a budget: the
     seeded one-per-line sample, then the first `max_mutants` of the seeded
-    order. With `max_mutants` 0 (the nightly sweep): every candidate, no
-    sample and no seed, in source order, so what runs depends on the code
-    alone."""
+    order. With `max_mutants` 0: every candidate, no sample and no seed,
+    in source order, so what runs depends on the code alone."""
     if not max_mutants:
         live, suppressed = split_suppressed(found, entries)
         return (sorted(live, key=lambda m: (m["file"], m["start"], m["end"])),

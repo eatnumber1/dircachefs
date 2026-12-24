@@ -101,10 +101,8 @@
 # every action key, so `.bazelrc` names them one config, `coverage_build`).
 # Every other job, on a miss, skips the build and the save and lets its Test
 # step build just the kernels it needs, as before. `history` builds the
-# range's own commits and `mutation-nightly` runs tests in a scratch output
-# base: neither has a kernel build step (tools/ci_disk_cache_test.py); the
-# cpp shards of `mutation-nightly` restore the plain kernel cache and
-# hard-link it into the disk cache, where mutate.py's baseline finds it.
+# range's own commits, with no kernel build step
+# (tools/ci_disk_cache_test.py).
 # (No QEMU build exists: qemu-system comes from the Debian tree, fetched.)
 #
 # A key change restores the newest older cache of the same build
@@ -279,19 +277,6 @@ on:
           run restores them unchanged (a save would only add a copy).
         type: boolean
         default: false
-      nightly:
-        description: >-
-          Also run the nightly mutation sweep (`mutation-nightly`), which the
-          daily schedule always runs: every mutant of the functions changed
-          since the base, in up to 36 shards. Hours.
-        type: boolean
-        default: false
-      nightly_base:
-        description: >-
-          For `nightly`: the commit the range starts after (default: the head
-          of the last nightly that passed, else the last commit 24 hours ago).
-        type: string
-        default: ''
   # The schedule exists only for what changes without a commit: OSV
   # advisories, the weekly sanitizer runs (step 5.13: expensive sanitizer variants
   # deferred from per-push CI), and the noisy run (step 26.14e: a weekly search for
@@ -300,8 +285,8 @@ on:
   # skipped on it.
   # Two crons, told apart by `github.event.schedule`: the weekly one above
   # (Mondays) runs those jobs and the push gate's jobs stay skipped; the
-  # nightly one runs only the mutation sweep (`mutation-nightly*`) and the
-  # kernel variants (`kernels-nightly`, `kernels-sanitizers-nightly`) and the
+  # nightly one runs only the kernel variants (`kernels-nightly`,
+  # `kernels-sanitizers-nightly`) and the
   # manual tests (`manual-nightly` the guests, `formal-nightly` the models), and
   # every job that runs on the weekly one tests for it by its cron string.
   schedule:
@@ -1009,327 +994,6 @@ jobs:
         with:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
-
-  # The nightly mutation sweep of the protocol code (russ, 2026-12-21, asked
-  # where mutation testing belongs after run 50719294952 spent 2 h 58 min of
-  # a push on 30 of 50 protocol mutants and 10 of 354 TLA+ ones: "Nightly,
-  # exhaustive (Recommended)"; the option read "Off the per-push run. A
-  # scheduled job mutates every changed function since the last nightly with
-  # no seed and no time budget (every mutant runs, deterministic), and each
-  # survivor becomes a follow-up row automatically. Per-push CI loses ~3
-  # h."). It replaced the per-push `mutation-changed`. The TLA+ model is not
-  # swept here: mutation.yml's rotation (russ, 2026-12-24) runs every TLA+
-  # mutant once a week, in seven nightly groups.
-  #
-  # Three jobs: `mutation-nightly-range` picks the range, `mutation-nightly`
-  # runs it in shards, `mutation-nightly-report` merges the survivors.
-  #
-  # The range tiles history. Its tip is the commit the run was scheduled at
-  # (github.sha). Its base is, in this order: the head sha of the newest
-  # unexpired `mutation-nightly-done` artifact of a main run (uploaded only
-  # by a scheduled run whose every shard passed), provided it is an ancestor
-  # of the tip, so a night that was skipped or failed is covered by the next
-  # one and no day is lost; else the last commit on main at or before the
-  # scheduled time minus 24 hours (the time rule; the artifacts expire after
-  # 30 days and the API read may fail, so after a gap longer than that, or a
-  # failed read, the nights between are lost: the run says which rule it
-  # used in its summary). A dispatch may name a base of its own.
-  #
-  # Every candidate mutant of the changed functions runs: no budget, no
-  # time limit, no sample and no seed (`--max-mutants 0`; russ: "no seed and
-  # no time budget (every mutant runs, deterministic)"). The set depends on
-  # the code alone: each shard makes the same selection itself (source
-  # order, minus the equivalent.txt ones, which count as suppressed) and
-  # runs the K-th of N contiguous id slices (--shard K/N), so the slices
-  # tile it. A range that touches none of the C++ scope files gets no shards
-  # at all (the range job's matrix), so a quiet night starts no runner.
-  #
-  # Shard sizing, from four shards of 63 mutants of run 51477798547: a
-  # baseline (the build and the killers on the unmutated tree) of 10 to 12
-  # minutes, a kill 50 to 88 s and a survivor 233 to 268 s at the median,
-  # 427 s at most, 91 to 105 s on average; 1 h 50 to 2 h a shard. Its limit
-  # is the time, not the disk: the 1 GB that each mutant leaves in the disk
-  # cache is taken out after it (--trim-disk-cache). It was the disk until
-  # 2026-12-24, when a night of 1,526 mutants, 127 a shard, ran out of it
-  # after 57 to 75 (run 51616498612). At 100 s a mutant the limit of 350
-  # minutes holds about 200 a shard, 2,400 in 12, the whole C++ scope.
-  #
-  # `max-parallel: 4`. GitHub runs 20 jobs of the account at once and queues
-  # the rest, and the push run alone peaks at 22 (presubmit 3,
-  # coverage 1, reproducible 1, history 1, full 3, xfstests 3, asan 3, ubsan
-  # 3, msan 3, osv 1), so 12 shards at once would starve push CI, which
-  # sessions run around the clock, for hours. Eight did: beside the night's
-  # other jobs the push run of 2026-12-24 (51616326511) waited 30 minutes for
-  # its first runner and its jobs then came one by one. The last two full
-  # nights (754 mutants on the busier) took 54 to 259 minutes a shard, 29
-  # and 31 machine-hours: 8 hours on four. A night beyond the capacity fails its
-  # shards by the limit, visibly: more shards are the fix.
-  mutation-nightly-range:
-    if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.nightly) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read  # to list the artifacts of earlier runs, read-only
-    outputs:
-      range: ${{ steps.range.outputs.range }}
-      matrix: ${{ steps.range.outputs.matrix }}
-      any: ${{ steps.range.outputs.any }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0  # the commit range needs the history
-      - name: Choose the range
-        id: range
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          GIVEN_BASE: ${{ inputs.nightly_base }}
-        run: |
-          set -euo pipefail
-          tip=$GITHUB_SHA
-          base=
-          how=
-          if [ -n "$GIVEN_BASE" ]; then
-            base=$(git rev-parse --verify "$GIVEN_BASE^{commit}")
-            how="the base the dispatch named"
-          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            last=$(gh api "repos/$GH_REPO/actions/artifacts?name=mutation-nightly-done&per_page=100" \
-              --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.head_sha // empty' \
-              2>/dev/null) || last=
-            if [ -n "$last" ] && git merge-base --is-ancestor "$last" "$tip"; then
-              base=$last
-              how="the head of the last nightly that passed"
-            fi
-          fi
-          if [ -z "$base" ]; then
-            created=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-            if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-              # The time the cron names, not when the run began.
-              created="$(date -u -d "$created" +%F)T08:11:00Z"
-            fi
-            since=$(date -u -d "$created - 24 hours" +%Y-%m-%dT%H:%M:%SZ)
-            base=$(git rev-list -1 --before="$since" "$tip")
-            if [ -z "$base" ]; then
-              base=$(git rev-list --max-parents=0 "$tip" | tail -n 1)
-            fi
-            how="the last commit at or before $since"
-          fi
-          echo "range=$base..$tip" >>"$GITHUB_OUTPUT"
-          # A shard per slice if the range touches a C++ scope file (cheap:
-          # no AST dump); none otherwise.
-          cpp_files=$(awk '$1 == "file" {print $2}' tools/mutation/scope.txt)
-          include=
-          add() { # LANG SHARDS
-            for k in $(seq 1 "$2"); do
-              include="$include${include:+,}{\"lang\":\"$1\",\"shard\":$k,\"shards\":$2}"
-            done
-          }
-          # shellcheck disable=SC2086
-          git diff --quiet "$base" "$tip" -- $cpp_files || add cpp 12
-          echo "matrix={\"include\":[$include]}" >>"$GITHUB_OUTPUT"
-          echo "any=$([ -n "$include" ] && echo true || echo false)" >>"$GITHUB_OUTPUT"
-          echo "Nightly mutation range \`$base..$tip\`, from $how." >>"$GITHUB_STEP_SUMMARY"
-
-  mutation-nightly:
-    needs: mutation-nightly-range
-    if: ${{ needs.mutation-nightly-range.outputs.any == 'true' }}
-    runs-on: ubuntu-24.04
-    # The sizing above keeps a shard well inside the job limit, and a shard
-    # that reaches it is cut, which the run shows.
-    timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix: ${{ fromJSON(needs.mutation-nightly-range.outputs.matrix) }}
-    env:
-      MUTATION_RANGE: ${{ needs.mutation-nightly-range.outputs.range }}
-      MUTATION_SHARDS: ${{ matrix.shards }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0  # the commit range needs the history
-      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
-        # No server of this job trims the disk cache (0 is no limit). The one
-        # that computes the kernel key and lists the mutants idles while
-        # mutate.py's own works, and after 5 minutes it would trim to 4 GB
-        # what the three restores and the kernels make larger, the kernels
-        # first. The job saves no cache, and mutate.py starts no mutant with
-        # less than DISK_FLOOR_BYTES free.
-        env:
-          DCFS_CI_BAZELRC: "build --experimental_disk_cache_gc_max_size=0"
-        run: ./.github/ci/prepare.sh
-      - name: Restore the repository cache
-        if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
-          restore-keys: |
-            bazel-repo-v2-
-      # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
-      - name: Restore the extracted LLVM toolchain
-        id: llvmcache
-        if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
-          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      # Presubmit runs in three shards (its matrix `shard: [0, 1, 2]`), each
-      # saving a disk cache of the results of its own tests, so the baseline
-      # of a shard here would run again whatever the shards it did not
-      # restore ran. One restore step per presubmit shard, all into the same
-      # directory: the disk cache is content addressed, so the union is a
-      # valid cache, and each extraction adds to what is there. Each key is
-      # one nothing saves, so it falls to its restore-keys: the newest cache
-      # of that presubmit shard. `path` is the saving step's, exactly, or the
-      # cache version differs and nothing restores. A fourth presubmit shard
-      # needs a fourth step: tools/ci_disk_cache_test.py
-      # (NightlyMutationTest) reads the matrix and fails without it.
-      - name: Restore Bazel caches (presubmit shard 0, read-only)
-        if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-nightly-restore-only-0-${{ github.sha }}-${{ matrix.lang }}-${{ matrix.shard }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-0-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
-      - name: Restore Bazel caches (presubmit shard 1, read-only)
-        if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-nightly-restore-only-1-${{ github.sha }}-${{ matrix.lang }}-${{ matrix.shard }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-1-
-      - name: Restore Bazel caches (presubmit shard 2, read-only)
-        if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-nightly-restore-only-2-${{ github.sha }}-${{ matrix.lang }}-${{ matrix.shard }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-2-
-      # The kernels the killers boot: mutate.py builds in a scratch output
-      # base, and a build step of this job would reach neither it nor the
-      # disk cache it uses, so the kernel cache (presubmit's key, restored
-      # and never saved here) is hard-linked into the disk cache, where the
-      # baseline finds the kernels as cache hits instead of building them
-      # (35 to 56 minutes of baseline in run 51371972206).
-      - name: Compute the kernel cache key
-        id: kernelkey
-        if: ${{ inputs.cold != true && matrix.lang == 'cpp' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
-      - name: Restore the kernel cache
-        id: kernels
-        if: ${{ inputs.cold != true && matrix.lang == 'cpp' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
-          restore-keys: |
-            bazel-kernels-v1-plain-
-      - name: Link the kernel cache into the disk cache
-        if: ${{ inputs.cold != true && matrix.lang == 'cpp' }}
-        run: |
-          # No cache at all (a first night): the baseline builds them.
-          if [ -d ~/.cache/bazel-kernel-cache ]; then
-            mkdir -p ~/.cache/bazel-disk-cache
-            cp -alf ~/.cache/bazel-kernel-cache/. ~/.cache/bazel-disk-cache/
-          fi
-      - name: Mutation testing of the protocol code, shard ${{ matrix.shard }} of ${{ matrix.shards }}
-        if: ${{ matrix.lang == 'cpp' }}
-        run: >
-          python3 tools/mutation/mutate.py changed
-          --trim-disk-cache ~/.cache/bazel-disk-cache
-          --range "$MUTATION_RANGE" --max-mutants 0 --time-budget 0
-          --shard "${{ matrix.shard }}/$MUTATION_SHARDS"
-          --result mutation-nightly-cpp-${{ matrix.shard }}.json
-      - name: Disk left after the mutants
-        # mutate.py takes each mutant's one-off entries out of the disk cache
-        # again (--trim-disk-cache; run 41298435225 died with ENOSPC, F389):
-        # this line shows that they are gone. Its scratch output base is
-        # removed before this runs.
-        if: ${{ always() }}
-        run: |
-          df -h /
-          du -sh ~/.cache/bazel-disk-cache
-      - name: Upload the shard's results
-        # Also when the shard was cut or failed: the mutants it finished are
-        # in the file, which `run` rewrites after each one.
-        if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: mutation-nightly-result-${{ matrix.lang }}-${{ matrix.shard }}
-          path: mutation-nightly-${{ matrix.lang }}-${{ matrix.shard }}.json
-          retention-days: 30
-          if-no-files-found: ignore
-
-  mutation-nightly-report:
-    # The hand-off to the follow-up rows. CI cannot commit, so the survivors
-    # are one artifact, `mutation-nightly-survivors`: a text file with one
-    # line per surviving mutant, `FILE:LINE OPERATOR FUNCTION`, sorted bytewise
-    # and de-duplicated (empty when none survived), from which Main's daily
-    # run opens the rows. The job summary has the tables of
-    # `mutate.py report`.
-    needs: [mutation-nightly-range, mutation-nightly]
-    if: ${{ always() && needs.mutation-nightly-range.result == 'success' && needs.mutation-nightly.result != 'cancelled' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: ${{ needs.mutation-nightly.result != 'skipped' }}
-        with:
-          pattern: mutation-nightly-result-*
-          merge-multiple: true
-          path: results
-      - name: Merge the survivors
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          files=(results/*.json)
-          : >mutation-nightly-survivors.txt
-          if [ "${#files[@]}" -gt 0 ]; then
-            jq -r '.[] | select(.status == "survived")
-                   | "\(.file):\(.line) \(.operator // (.op | split(" ")[0])) \(.function)"' \
-              "${files[@]}" | LC_ALL=C sort -u >mutation-nightly-survivors.txt
-            python3 tools/mutation/mutate.py report "${files[@]}" \
-              >>"$GITHUB_STEP_SUMMARY"
-          fi
-          echo "Survivors: $(wc -l <mutation-nightly-survivors.txt)" \
-            >>"$GITHUB_STEP_SUMMARY"
-      - name: Upload the survivors
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: mutation-nightly-survivors
-          path: mutation-nightly-survivors.txt
-          retention-days: 30
-      # The next nightly starts where this one ended, only if every shard
-      # passed (a failed shard's night is mutated again).
-      - name: Mark the range as done
-        if: ${{ github.event_name == 'schedule' && (needs.mutation-nightly.result == 'success' || needs.mutation-nightly-range.outputs.any == 'false') }}
-        run: echo "$GITHUB_SHA" >mutation-nightly-done.txt
-      - name: Upload the mark
-        if: ${{ github.event_name == 'schedule' && (needs.mutation-nightly.result == 'success' || needs.mutation-nightly-range.outputs.any == 'false') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: mutation-nightly-done
-          path: mutation-nightly-done.txt
-          retention-days: 30
 
   history:
     # The history gate (tools/history_gate_main.cc) over the pushed range: the
@@ -2276,7 +1940,7 @@ jobs:
     #
     # A failed test here is a finding, not a red push: nothing `needs` this
     # job, it is not part of the push gate, and .github/ci/noisy.sh exits 0
-    # when tests failed. It reports like mutation-changed: a table of the
+    # when tests failed. It reports a table of the
     # failed and flaky tests in the job summary (tools/noisy_report.py) and
     # the artifact `noisy-report-<suite>-<shard>` holding their logs and guest
     # consoles. The job fails when it itself broke: the setup, a build, or the
@@ -2635,8 +2299,8 @@ jobs:
     # tests per leg if the long ones take their bounds, plus a cold start of
     # up to 45: 85 minutes; a single 3,600 s test makes it 105. Limit 180
     # (about 2x), under the 360-minute job limit. Four legs, two at a time
-    # (max-parallel): the night's mutation shards take up to 4 and
-    # the rotation 6 of the account's 20 jobs.
+    # (max-parallel): the mutation rotation takes up to 6 of the
+    # account's 20 jobs.
     if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.kernels) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180

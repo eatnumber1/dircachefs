@@ -784,7 +784,7 @@ class PrerequisitesTest(unittest.TestCase):
 
 
 class SelectChangedTest(unittest.TestCase):
-    """The nightly sweep: `changed` with no budget runs every live mutant,
+    """`changed` with no budget runs every live mutant,
     in shards that tile them."""
 
     def mutants(self):
