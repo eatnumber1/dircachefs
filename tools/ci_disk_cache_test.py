@@ -1073,7 +1073,7 @@ class KernelCacheTest(unittest.TestCase):
             "ubsan", "msan", "noisy", "sanitizers-weekly",
             "xfstests-sanitizers-weekly", "sibylfs-weekly",
             "kernels-push", "kernels-nightly",
-            "kernels-sanitizers-nightly"})
+            "kernels-sanitizers-nightly", "manual-nightly"})
 
     def test_the_kernel_targets_are_listed(self):
         self.assertTrue(KERNEL_TARGETS)
@@ -1253,10 +1253,10 @@ NIGHTLY_CRON = "11 8 * * *"
 WEEKLY_CRON = "17 5 * * 1"
 NIGHTLY_JOBS = ("mutation-nightly-range", "mutation-nightly",
                 "mutation-nightly-report", "kernels-nightly",
-                "kernels-sanitizers-nightly")
+                "kernels-sanitizers-nightly", "manual-nightly")
 # Those whose own condition names the cron; the others follow the range job.
 NIGHTLY_CRON_JOBS = ("mutation-nightly-range", "kernels-nightly",
-                     "kernels-sanitizers-nightly")
+                     "kernels-sanitizers-nightly", "manual-nightly")
 # Jobs that run on the weekly schedule, with the condition's cron test.
 WEEKLY_JOBS = ("lock-drift", "noisy", "sanitizers-weekly",
                "xfstests-sanitizers-weekly", "sibylfs-weekly")
@@ -2452,6 +2452,51 @@ class KernelsPushTest(unittest.TestCase):
             self.assertIn(old, text[at:])
             bad = text[:at] + text[at:].replace(old, new, 1)
             self.assertTrue(kernels_push_problems(bad), old)
+
+
+def manual_nightly_problems(text):
+    """The manual guest tests that run nowhere else run every night, in the
+    plain build and under both sanitizers (row F2015)."""
+    block = job_block(text, "manual-nightly")
+    if block is None:
+        return ["no job manual-nightly"]
+    out = []
+    if "\n        build: [plain, asan, ubsan]\n" not in block:
+        out.append("the job's matrix is not plain, asan and ubsan")
+    if "matrix.build != 'plain' && format('--config={0}', matrix.build)" not in (
+            block):
+        out.append("BUILD_CONFIG does not name the build's config")
+    runs = [run_text(s) for s in steps(text) if s["job"] == "manual-nightly"]
+    tests = [r for r in runs if "//test/qemu:daily_manual_tests" in r]
+    if len(tests) != 1:
+        out.append("the job has not one step that runs the daily suite")
+    for run in tests:
+        for word in ("bazel test", "--keep_going", "$BUILD_CONFIG",
+                     'exit "$status"'):
+            if word not in run:
+                out.append("the test step lacks " + word)
+    return out
+
+
+class ManualNightlyTest(unittest.TestCase):
+
+    def test_the_workflow_runs_the_daily_suite_every_night(self):
+        self.assertEqual(manual_nightly_problems(read(WORKFLOWS[0])), [])
+
+    def test_bad_jobs_are_rejected(self):
+        text = read(WORKFLOWS[0])
+        at = text.index("\n  manual-nightly:\n")
+        for old, new in (
+            ("\n  manual-nightly:\n", "\n  manual-other:\n"),
+            ("build: [plain, asan, ubsan]", "build: [plain]"),
+            ("format('--config={0}', matrix.build)", "''"),
+            ("//test/qemu:daily_manual_tests", "//test/qemu:postsubmit_tests"),
+            ('exit "$status"', "true"),
+            ("--keep_going $BUILD_CONFIG", "--keep_going")):
+            with self.subTest(old=old):
+                self.assertIn(old, text[at:])
+                bad = text[:at] + text[at:].replace(old, new, 1)
+                self.assertNotEqual(manual_nightly_problems(bad), [])
 
 
 def kernels_sanitizers_problems(text):

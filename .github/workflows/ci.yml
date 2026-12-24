@@ -262,6 +262,13 @@ on:
           UBSan.
         type: boolean
         default: false
+      manual:
+        description: >-
+          Also run the `manual-nightly` job, which the nightly schedule always
+          runs: the manual guest tests that run nowhere else, in the plain
+          build and under ASan and UBSan.
+        type: boolean
+        default: false
       cold:
         description: >-
           Run every job with no cache restored and none saved: the cold path
@@ -294,7 +301,8 @@ on:
   # Two crons, told apart by `github.event.schedule`: the weekly one above
   # (Mondays) runs those jobs and the push gate's jobs stay skipped; the
   # nightly one runs only the mutation sweep (`mutation-nightly*`) and the
-  # kernel variants (`kernels-nightly`, `kernels-sanitizers-nightly`), and
+  # kernel variants (`kernels-nightly`, `kernels-sanitizers-nightly`) and the
+  # manual guest tests (`manual-nightly`), and
   # every job that runs on the weekly one tests for it by its cron string.
   schedule:
     - cron: "17 5 * * 1"
@@ -2827,6 +2835,111 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-logs-kernels-sanitizers-nightly-${{ matrix.config }}
+          path: ci-test-logs
+          if-no-files-found: ignore
+
+  manual-nightly:
+    # The manual guest tests that run nowhere else (//test/qemu:
+    # daily_manual_tests, which holds the postsubmit ones too), every night and
+    # on demand (workflow_dispatch with `manual`), in the plain build and under
+    # ASan and UBSan. Until 2026-12-24 only a script of a developer's session
+    # ran them, and nothing would have said so when it ended (row F2015); the
+    # models of //formal:daily_manual_tests still run only there.
+    # Time: 223 tests took 45,900 s of guest time in plain, 62,200 under ASan
+    # and 38,700 under UBSan on the executors, which emulate the CPU
+    # (2026-12-23). A runner has KVM, and the kernel variants took 0.3 of the
+    # executors' time here: about 13,800, 18,700 and 11,600 s, four guests at a
+    # time: 60 to 80 minutes, plus a cold start of up to 45. The limit only
+    # ends a hung job.
+    if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.manual) }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [plain, asan, ubsan]
+    timeout-minutes: 300
+    env:
+      BUILD_CONFIG: ${{ matrix.build != 'plain' && format('--config={0}', matrix.build) || '' }}
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/manual-nightly-${{ matrix.build }}.json.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Restore Bazel caches (read-only)
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-manual-nightly-${{ matrix.build }}-restore-only-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-v2-${{ matrix.build == 'plain' && 'presubmit' || matrix.build }}-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-${{ matrix.build == 'plain' && 'presubmit' || matrix.build }}-0-
+            bazel-disk-v2-${{ matrix.build == 'plain' && 'presubmit' || matrix.build }}-
+            bazel-disk-v2-
+      - name: Compute the kernel cache key
+        id: kernelkey
+        if: ${{ inputs.cold != true }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- $BUILD_CONFIG >>"$GITHUB_OUTPUT"
+      - name: Restore the kernel cache
+        id: kernels
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
+      - name: Build the kernels
+        id: kernelbuild
+        if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $BUILD_CONFIG $DCFS_KERNEL_TARGETS
+      - name: Test (${{ matrix.build }})
+        run: |
+          mkdir -p "$(dirname "$DCFS_CI_PROFILE")"
+          python3 -I tools/agents/bazel_gate.py bazel test --keep_going $BUILD_CONFIG \
+            --local_test_jobs=4 --test_output=errors "--profile=$DCFS_CI_PROFILE" \
+            --generate_json_trace_profile --experimental_profile_include_target_label \
+            -- //test/qemu:daily_manual_tests || {
+              status=$?
+              ./.github/ci/collect-logs.sh manual-${{ matrix.build }}
+              exit "$status"
+            }
+      - name: Report the accelerator
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/accelerator.sh
+      - name: Where the time went (job summary)
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/profile.sh
+      - name: Upload the Bazel profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bazel-profile-manual-nightly-${{ matrix.build }}
+          path: ci-profile
+          if-no-files-found: ignore
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-logs-manual-nightly-${{ matrix.build }}
           path: ci-test-logs
           if-no-files-found: ignore
 
