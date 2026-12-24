@@ -1,6 +1,6 @@
 # Settings the shipped dcfs binaries can read, each approved by russ
 # (docs/rules/design/knobless.md). Checked by tools/repo_shape.py,
-# approved_settings, which //tools:repo_shape_test runs over the sources
+# approved_settings, which //tools:shipped_sources_test runs over the sources
 # //dcfs:shipped_sources lists: a setting read there and not listed here
 # fails, and so does a row for a setting no longer read.
 # Format: setting | approver and date | reason. A setting is `flag NAME` (an

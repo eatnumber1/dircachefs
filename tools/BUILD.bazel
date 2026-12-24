@@ -821,13 +821,12 @@ py_test(
     srcs = ["repo_shape_test.py"],
     args = [
         "anchor=$(location //:MODULE.bazel)",
-        "shipped_sources=$(rootpath //dcfs:shipped_sources)",
         "test_graph=$(rootpath :test_graph)",
+        "RepoShapeTest",
     ],
     data = [
         ":test_graph",
         "//:MODULE.bazel",
-        "//dcfs:shipped_sources",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     tags = [
@@ -835,6 +834,34 @@ py_test(
         "external",
         "no-remote-exec",
     ],
+    deps = [":repo_shape_lib"],
+)
+
+# The checks of repo_shape over the shipped binaries' sources (the settings
+# they read, the paths they resolve): every file is a declared input, Abseil's
+# and SQLite's included, so unlike :repo_shape_test this one runs on an
+# executor and is cached until one of them changes. One check read them in
+# 85 s of a loaded machine, in every gate, as part of :repo_shape_test; here it
+# takes 3 s (2026-12-23).
+py_test(
+    name = "shipped_sources_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["repo_shape_test.py"],
+    args = [
+        "root=.",
+        "shipped_sources=$(rootpath //dcfs:shipped_sources)",
+        "ShippedSourcesTest",
+    ],
+    data = [
+        "approved_settings.txt",
+        "repo_shape_fds_never_paths.txt",
+        "//dcfs:shipped_sources",
+    ],
+    main = "repo_shape_test.py",
+    # :repo_shape_test compiles the same source into the same file.
+    precompile = "disabled",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":repo_shape_lib"],
 )
 
