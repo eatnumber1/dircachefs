@@ -290,6 +290,23 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   quoted).
 - Exemptions are the table under `## Exempt changed lines` in
   `docs/coverage.md`: file, a substring of the line's text, a reason.
+- **The gate's own diff coverage, alone** (F4051): to know what the history
+  gate would say of the range `BASE..HEAD` before a slot is taken, run the
+  gate itself with the one stage, from the clean lane:
+
+  ```bash
+  cd ~/Sources/dircachefs/lanes/lane-N
+  bazel run //tools:history_gate -- --diff-coverage-only MAIN HEAD
+  ```
+
+  The files, the tests, both rounds for `dcfs/` and the verdict are the
+  gate's own code, so the answer is the gate's. It runs no range tool, no
+  run set, no analysis of the tree, no AFTER and no formal stage, and asks
+  for no CPU group (it is no landing). It records nothing: its closing line is
+  `history gate: diff coverage only: ...`, never `PASSED`, and `--record-in`
+  and CI's modes are refused with it. Exit 0, 1, 2 as the gate's. BASE's gate
+  judges, as for the whole gate; a BASE from before the mode is said not to
+  have it and nothing runs.
 - Self-checks: `//tools/diff_coverage:diff_coverage_test` (an lcov file and
   diffs: an uncovered new branch, line and block refused; a covered change, a
   listed line, a deletion and an untouched uncovered line accepted),

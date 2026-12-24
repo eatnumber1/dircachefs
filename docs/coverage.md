@@ -126,6 +126,11 @@ record there either, and the gate leaves it to CI with a line saying why. Its
 refusal refuses the range, with the check's own message; its "no verdict" is the
 gate's. A range that changes no such file pays nothing.
 
+To know what this stage says of a range before taking a slot, run the gate
+with `--diff-coverage-only MAIN HEAD` (`tools/agents/README.md`,
+"diff_coverage_check"): the same code runs this stage alone, with no range
+tool, no analysis of the tree and no AFTER, and records nothing (F4051).
+
 A change that only drops the qualifier of a namespace the range retires
 (`testonly::F(x)` to `F(x)`, and `dcfs::testonly::F` to `dcfs::F` or `F`,
 when no file of the head declares the namespace `testonly`, nested or inline

@@ -5,6 +5,7 @@
 //   history_gate [--local] [--record-in REPO] BASE TIP
 //   history_gate [--local] --pushed BEFORE TIP        (CI, a push)
 //   history_gate [--local] --pull-request BEFORE TIP  (CI, a pull request)
+//   history_gate [--local] --diff-coverage-only BASE TIP  (diff coverage alone)
 
 // Bazel runs on BuildBuddy (.bazelrc's --config=remote) unless --local says
 // to run it all here (every invocation then carries --config=local, which
@@ -96,6 +97,17 @@
 // range passed so is no landing pass: it is never recorded, and --record-in
 // is refused with the modes. The mode is what skips AFTER, not a flag, so no
 // landing can skip it; the gate of BASE is handed the mode with the range.
+// `--diff-coverage-only` (F4051) runs the gate's diff coverage and nothing
+// else, over BASE..TIP in the lane, so that a worker knows what the gate
+// would say before it takes a slot: the same code as the gate's stage (the
+// files, the tests, both rounds for dcfs/, the check), but no range tool, no
+// run set, no analysis of the tree, no AFTER and no formal stage, and no CPU
+// group, since it is no landing. It records nothing and says so: its closing
+// line is no "PASSED" (the main checkout's guard reads that), and --record-in
+// and CI's modes are refused with it. The gate that judges is BASE's, as for
+// the whole gate, so the verdict is BASE's own; a BASE whose gate does not
+// know the flag would run a whole gate for it, so that is said and nothing
+// runs. Exit status as the gate's.
 // Every refusal that needs no test run is found in one pass and printed
 // together; if there is one, the gate stops there, before AFTER. AFTER keeps
 // going and prints every test that failed. A gate with no verdict (exit 2)
@@ -306,8 +318,9 @@ constexpr int kLandingCpuWeight = 1000;
 constexpr int kAfterCpuWeight = 100;
 // Where Bazel writes the pid of its server, under the output base.
 constexpr char kServerPidFile[] = "/server/server.pid.txt";
+constexpr char kDiffCoverageOnlyFlag[] = "--diff-coverage-only";
 constexpr char kUsage[] =
-    "usage: history_gate [--local] [--record-in REPO]"
+    "usage: history_gate [--local] [--record-in REPO] [--diff-coverage-only]"
     " [--pushed|--pull-request] BASE TIP";
 
 void Say(std::string_view line) {
@@ -657,6 +670,13 @@ class Gate {
   absl::Status StartScope(std::string_view name, std::span<const pid_t> pids,
                           int cpu_weight);
   bool Judge();
+  bool JudgeDiffCoverage();
+  bool JudgeHere();
+  bool DiffCoverageOnlyOptions();
+  bool NoFileJudged() const;
+  bool ParseOptions(const std::vector<std::string> &args,
+                    size_t *absl_nonnull at);
+  bool BaseKnowsDiffCoverageOnly();
   bool Prepare();
   bool BuildTool(std::string_view name);
   bool RunBuiltTool(std::string_view name, std::vector<std::string> args,
@@ -778,6 +798,8 @@ class Gate {
 
   // The command line.
   bool local_ = false;
+  // --diff-coverage-only: the diff coverage of the range and nothing else.
+  bool diff_only_ = false;
   std::string record_arg_;
   std::string record_dir_;
   std::string mode_;
@@ -852,18 +874,30 @@ bool Gate::ParseRecordIn(const std::vector<std::string> &args, size_t at) {
   return true;
 }
 
+// The options that come before BASE and TIP.
+bool IsOption(std::string_view argument) {
+  return argument == "--local" || argument == "--record-in" ||
+         argument == kDiffCoverageOnlyFlag;
+}
+
+// Reads the options from `*at` on, which it moves past them.
+bool Gate::ParseOptions(const std::vector<std::string> &args,
+                        size_t *absl_nonnull at) {
+  while (*at < args.size() && IsOption(args[*at])) {
+    if (args[*at] == "--record-in") {
+      if (!ParseRecordIn(args, *at)) return false;
+      *at += kOptionWithValue;
+    } else {
+      (args[*at] == "--local" ? local_ : diff_only_) = true;
+      ++*at;
+    }
+  }
+  return true;
+}
+
 bool Gate::Parse(const std::vector<std::string> &args) {
   size_t at = 0;
-  while (at < args.size() &&
-         (args[at] == "--local" || args[at] == "--record-in")) {
-    if (args[at] == "--local") {
-      local_ = true;
-      ++at;
-      continue;
-    }
-    if (!ParseRecordIn(args, at)) return false;
-    at += kOptionWithValue;
-  }
+  if (!ParseOptions(args, &at)) return false;
   if (at < args.size() &&
       (args[at] == "--pushed" || args[at] == "--pull-request")) {
     mode_ = args[at++];
@@ -874,6 +908,21 @@ bool Gate::Parse(const std::vector<std::string> &args) {
   if (!mode_.empty() && !record_arg_.empty()) {
     return Die(absl::StrCat("CI's modes run no AFTER, so no pass is recorded: ",
                             mode_, " takes no --record-in"));
+  }
+  return !diff_only_ || DiffCoverageOnlyOptions();
+}
+
+// What --diff-coverage-only takes beside itself: --local, and no record and
+// no CI mode.
+bool Gate::DiffCoverageOnlyOptions() {
+  if (!record_arg_.empty()) {
+    return Die(
+        "diff coverage alone records nothing: --diff-coverage-only "
+        "takes no --record-in");
+  }
+  if (!mode_.empty()) {
+    return Die(absl::StrCat("diff coverage alone takes no CI mode: ", mode_,
+                            " runs the coverage job's own judgement"));
   }
   return true;
 }
@@ -2231,6 +2280,16 @@ bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
   return true;
 }
 
+// A range that changes no file diff coverage judges pays nothing; alone, the
+// mode says so.
+bool Gate::NoFileJudged() const {
+  if (diff_only_) {
+    Say("history gate: diff coverage: the range changes no file that diff "
+        "coverage judges");
+  }
+  return true;
+}
+
 // Diff coverage (the header): the check of CI's coverage job, early, for the
 // changed files whose every dependent test the gate can run, and which have a
 // line that changes behaviour (tools/unchanged_lines.h: not only a dropped
@@ -2247,7 +2306,7 @@ bool Gate::DiffCoverage() {
   }
   std::vector<std::string> files;
   if (!DiffCoverageFiles(&files)) return false;
-  if (files.empty()) return true;
+  if (files.empty()) return NoFileJudged();
   std::int64_t started = Monotonic();
   if (!AtTip()) return false;
   absl::btree_map<std::string, dcfs::AddedLines> rows;
@@ -2925,6 +2984,40 @@ bool Gate::Judge() {
   return Record();
 }
 
+// This gate is BASE's: it judges the range, or only its diff coverage.
+bool Gate::JudgeHere() { return diff_only_ ? JudgeDiffCoverage() : Judge(); }
+
+// Diff coverage of BASE..TIP and nothing else (--diff-coverage-only): this
+// process is BASE's own gate. The checkout is prepared as for the gate and the
+// stage is the gate's DiffCoverage; what the whole gate does besides is not
+// done, and nothing is recorded.
+bool Gate::JudgeDiffCoverage() {
+  if (!CheckRange() || !Prepare() || !AtTip() || !DiffCoverage()) return false;
+  if (!refusals_.empty()) {
+    FlushRefusals();
+    return false;
+  }
+  StageTime("total", SinceStart());
+  Say(absl::StrCat("history gate: diff coverage only: ", base_, "..", tip_,
+                   ": no refusal; no pass of the range, nothing recorded"));
+  return true;
+}
+
+// Whether BASE's gate knows --diff-coverage-only: it would otherwise run the
+// whole gate. Said when it does not, and then nothing has run.
+bool Gate::BaseKnowsDiffCoverageOnly() {
+  GitResult source =
+      Git({"show", absl::StrCat(base_, ":tools/history_gate_main.cc")});
+  if (source.code == 0 &&
+      absl::StrContains(source.out, kDiffCoverageOnlyFlag)) {
+    return true;
+  }
+  return Die(absl::StrCat(
+      "the gate of ", base_, " has no ", kDiffCoverageOnlyFlag,
+      " and would run a whole gate; fix: rebase the lane on a main "
+      "that has it, then run it again"));
+}
+
 // Runs another gate (BASE's) on the same range and ends as it does. `head` is
 // where this checkout was.
 bool Gate::Delegate(std::vector<std::string> command,
@@ -2986,9 +3079,10 @@ bool Gate::RunLegacy() {
 
 // The gate that judges is BASE's, not the one started, which may be TIP's own.
 bool Gate::Handover() {
-  if (Env(kJudgeVariable) == base_) return Judge();
+  if (Env(kJudgeVariable) == base_) return JudgeHere();
   std::vector<std::string> args;
   if (local_) args.emplace_back("--local");
+  if (diff_only_) args.emplace_back(kDiffCoverageOnlyFlag);
   if (!record_arg_.empty()) {
     args.emplace_back("--record-in");
     args.push_back(record_arg_);
@@ -3002,8 +3096,9 @@ bool Gate::Handover() {
   if (!tools.empty()) {
     // The self-check's own gate of BASE, if it brings one.
     std::string judge = absl::StrCat(tools, "/history_gate");
-    return IsExecutable(judge) ? Delegate({judge}, args, "") : Judge();
+    return IsExecutable(judge) ? Delegate({judge}, args, "") : JudgeHere();
   }
+  if (diff_only_ && !BaseKnowsDiffCoverageOnly()) return false;
   if (Git({"cat-file", "-e", absl::StrCat(base_, ":tools/history_gate.cc")})
           .code != 0) {
     return RunLegacy();
@@ -3051,7 +3146,9 @@ absl::Status Gate::StartScope(std::string_view name,
 // only in the gate that is started: the one it hands over to is born inside.
 // False when a signal ended the call.
 bool Gate::EnterCpuGroup() {
-  if (!mode_.empty() || !Env(kScopeVariable).empty()) return true;
+  if (!mode_.empty() || diff_only_ || !Env(kScopeVariable).empty()) {
+    return true;
+  }
   scope_ = absl::StrCat("dcfs-landing-", syscalls::getpid(), ".scope");
   lane_ = Trimmed(Git({"rev-parse", "--show-toplevel"}).out);
   std::vector<pid_t> pids = {syscalls::getpid()};
