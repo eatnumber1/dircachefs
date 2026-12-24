@@ -163,8 +163,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_gone_rows_count_for_sole_test": "small",
     "known_bug_gone_rows_covered_ignored_test": "small",
     "known_bug_gone_rows_forgotten_dirs_unread_test": "small",
-    "known_bug_gone_rows_failed_reads_ignored_test": "small",
-    "known_bug_gone_rows_found_dir_not_asked_test": "small",
+    "known_bug_gone_rows_failed_reads_ignored_test": "default",  # 299,533
+    "known_bug_gone_rows_found_dir_not_asked_test": "default",  # 886,873
     "known_bug_gone_rows_kept_once_test": "small",
     "known_bug_gone_rows_link_not_counted_test": "small",
     "known_bug_gone_rows_no_count_off_test": "small",
@@ -172,7 +172,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_gone_rows_no_whole_test": "small",
     "known_bug_gone_rows_unprobed_lost_test": "small",
     "known_bug_gone_rows_unread_dir_ignored_test": "small",
-    "known_bug_gone_rows_unrowed_dir_ignored_test": "small",
+    "known_bug_gone_rows_unrowed_dir_ignored_test": "default",  # 887,317
     "known_bug_gone_rows_whole_unknown_test": "small",
     "known_bug_ident_btime_overwrite_test": "small",  # 37
     "known_bug_ident_btime_unmasked_kept_test": "small",  # 49

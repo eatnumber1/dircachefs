@@ -2921,8 +2921,8 @@ tlc_test(
 tlc_test(
     name = "gone_rows_file_by_dir_test",
     resources = "default",
-    size = "medium",
-    timeout = "long",  # 323 s on a runner
+    size = "large",
+    timeout = "eternal",  # 323 s on an executor, 868 s on a GitHub runner
     config = "MC_gone_rows_file_by_dir.cfg",
     spec = "gone_rows.tla",
 )
@@ -2930,8 +2930,8 @@ tlc_test(
 tlc_test(
     name = "gone_rows_file_in_dir_test",
     resources = "default",
-    size = "medium",
-    timeout = "long",  # 489 s on a runner
+    size = "large",
+    timeout = "eternal",  # 515 s on an executor, over 900 s on a GitHub runner
     config = "MC_gone_rows_file_in_dir.cfg",
     spec = "gone_rows.tla",
 )
@@ -2986,7 +2986,7 @@ GONE_ROWS_KNOWN_BUGS = {
         name = "known_bug_%s_test" % bug,
         resources = tlc_class("known_bug_%s_test" % bug),
         size = "small",
-        timeout = "short",
+        timeout = "moderate",  # the longest 33 s on an executor, 60 on GitHub
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
         spec = "known_bugs/%s.tla" % bug,
