@@ -253,6 +253,26 @@ class GateTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("tools/check.cc: listed in docs/coverage.md", out)
 
+    def test_a_proof_only_source_with_no_record_passes_without_a_row(self):
+        status, out = check("proof_only_new.diff", exemptions="noexemptions.md")
+        self.assertEqual(status, 0, out)
+        self.assertIn("tools/parser_proof/proof_only/harness_x.cc", out)
+        self.assertIn("a source only proofs run", out)
+
+    def test_a_proof_only_source_with_a_record_is_judged_by_it(self):
+        status, out = check("proof_only_seen.diff",
+                            exemptions="noexemptions.md",
+                            lcov="proof_only.lcov")
+        self.assertEqual(status, 1)
+        self.assertIn("proof_only/seen.cc:3: line has no hit", out)
+
+    def test_a_source_with_no_record_beside_proof_only_is_refused(self):
+        status, out = check("proof_only_outside.diff",
+                            exemptions="noexemptions.md")
+        self.assertEqual(status, 1)
+        self.assertIn("tools/parser_proof/harness_x.cc: no coverage record",
+                      out)
+
     def test_a_no_record_file_is_listed_when_rows_match_every_line(self):
         # A line row exempts a changed line of a file that has a record, so
         # rows that match every changed line of a file with none clear it

@@ -36,8 +36,8 @@ exemptions file: one row per exemption, `| File | Text of the line | Reason
 |`. A changed line is listed when the row's file is the changed file and the
 row's text is a substring of the line. A file with no record is listed by the
 text `(no coverage record)`, or by rows that match every one of its changed
-lines. In a cell, `\\|` is a pipe and a pair of backticks around the text is
-dropped.
+lines; one under tools/parser_proof/proof_only/ needs no row. In a cell,
+`\\|` is a pipe and a pair of backticks around the text is dropped.
 
 Prints one line per finding and a summary; exits 0 when there is none, 1 when
 there is, 2 when an input cannot be read.
@@ -57,6 +57,13 @@ CODE_SUFFIXES = (".cc", ".h", ".c")
 # they are out of scope (docs/coverage.md, "Scope"; F4022).
 KERNEL_BUGS = "tools/kernel_bugs/"
 NO_RECORD = "(no coverage record)"
+# What only proofs use (the harnesses and stubs crux-llvm runs on bitcode) is
+# in this directory, and no program runs it: with no record it needs no row.
+# A record of it is judged as any file's, so a source that a test takes in
+# later loses the exemption by itself.
+PROOF_ONLY = "tools/parser_proof/proof_only/"
+PROOF_ONLY_REASON = ("a source only proofs run (%s): no program runs it" %
+                     PROOF_ONLY)
 SECTION = "Exempt changed lines"
 
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -280,7 +287,10 @@ def split_listed(found, exemptions, changed):
         name, number, _, text = item
         reason = row_reason(name, text, exemptions)
         if reason is None and number is None:
-            reason = lines_reason(name, changed[name], exemptions)
+            if name.startswith(PROOF_ONLY):
+                reason = PROOF_ONLY_REASON
+            else:
+                reason = lines_reason(name, changed[name], exemptions)
         if reason is None:
             unlisted.append(item)
         else:

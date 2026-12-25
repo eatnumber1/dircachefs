@@ -2727,7 +2727,7 @@ seccomp filter that does not know it: a container runtime's, or one of systemd's
 with `SystemCallErrorNumber=ENOSYS`. So an errno known only at run time goes to
 the kernel by `ReplyError::IfError`, which makes `EOPNOTSUPP` of an `ENOSYS`,
 and only the opcodes that dcfs does not serve are answered `ENOSYS`, by name
-(`FuseRequest::ReplyUnsupported`). `tools/parser_proof/harness_reply.cc` proves
+(`FuseRequest::ReplyUnsupported`). `tools/parser_proof/proof_only/harness_reply.cc` proves
 the first for every int.
 
 ### Why the kernel is not told

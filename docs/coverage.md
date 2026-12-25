@@ -207,7 +207,10 @@ binary links (a `main` that no test runs, under `tools/` or `bench/` as
 under `dcfs/`) is listed by the text `(no coverage record)`. A changed file
 with no record is also listed when rows match every one of its changed lines,
 as a line row lists a changed line of a file that has a record; one changed
-line no row matches leaves the file unlisted. A row without a
+line no row matches leaves the file unlisted. A changed `.cc` under
+`tools/parser_proof/proof_only/` (the harnesses and stubs that only crux-llvm
+runs on bitcode) with no record needs no row: it is listed by its directory,
+and one that has a record is judged by it. A row without a
 reason is an error, and so is a table that is missing. The rows of "Gaps that
 cannot be covered" above are prose: when a change touches one of those lines,
 add its row here.
@@ -219,18 +222,6 @@ add its row here.
 | `dcfs/subprocess.cc` | `absl::Status ForwardUntilExit(const Forwarding &forwarding) {` | the never-taken branch is the false side of its `while (true)`, which `true` has not; the loop is left only by its returns (F1615) |
 | `tools/history_gate_main.cc` | `while (true) {` | NamesIn's loop, whose false side `true` has not; it is left only by its return at the end of the directory |
 | `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(auto count, Records(dir, buffer));` | the error side of a getdents64 on a directory just opened and being read by the one reader; the open is covered by the unreadable-directory case, and a read that fails after it does not happen on a local directory |
-| `tools/parser_proof/harness_ops.cc` | `(no coverage record)` | a harness for crux-llvm, run symbolically on its bitcode and never as a program; its checks are proved by the `*_proof_test` targets and planted against by the `plant_*` canaries, which are not instrumented builds (no test of it runs natively; F3074) |
-| `tools/parser_proof/harness_header.cc` | `(no coverage record)` | a harness for crux-llvm, as harness_ops.cc: run symbolically only; the three header proofs judge it, and canaries of two of them |
-| `tools/parser_proof/harness_computed.cc` | `(no coverage record)` | a harness for crux-llvm, as harness_ops.cc: run symbolically only; the proof of what the encoders compute judges it, and its canaries |
-| `tools/parser_proof/harness_dirents.cc` | `(no coverage record)` | a harness for crux-llvm, as harness_ops.cc: run symbolically only; the proofs of READDIR's and READDIRPLUS's answers judge it, and their canaries |
-| `tools/parser_proof/harness_init.cc` | `(no coverage record)` | a harness for crux-llvm, as harness_ops.cc: run symbolically only; the proof of INIT's answer judges it, and its canaries |
-| `tools/parser_proof/harness_reply.cc` | `(no coverage record)` | a harness for crux-llvm, as harness_ops.cc: run symbolically only; the proof of an answer's header judges it, and its canaries |
-| `tools/parser_proof/harness_run_as_caller.cc` | `(no coverage record)` | a harness for crux-llvm, as harness_ops.cc: run symbolically only; the proof of the switch to the caller and back judges it, and its canaries |
-| `tools/parser_proof/harness_write_file.cc` | `(no coverage record)` | a harness for crux-llvm, as harness_ops.cc: run symbolically only; the two proofs of WriteFile judge it, and their canaries |
-| `tools/parser_proof/harness_no_body.cc` | `(no coverage record)` | a harness for crux-llvm, as harness_ops.cc: run symbolically only; its canary shows that a call of a function without a body is found |
-| `tools/parser_proof/io_stubs.cc` | `(no coverage record)` | the system calls of the proofs of what does I/O, linked in place of the real ones and run symbolically only, as stubs.cc; the proofs and canaries of RunAsCaller and WriteFile run through them |
-| `tools/parser_proof/run_as_caller_stub.cc` | `(no coverage record)` | RunAsCaller as the proofs of WriteFile see it, run symbolically only, as stubs.cc; the proof of RunAsCaller itself says the same of the real one |
-| `tools/parser_proof/stubs.cc` | `(no coverage record)` | the stubs the proofs link in place of library calls, run symbolically only; each says in its comment what it trusts, and the canaries and proofs run through them |
 | `tools/parser_proof/table_header_gen.cc` | `(no coverage record)` | the program the `row_shapes` and `reply_rules` genrules run to write row_shapes.h and reply_rules.h from the table; it is a few lines over row_shapes_text.cc and reply_rules_text.cc, which their own tests cover, and every proof builds with its output |
 | `tools/parser_proof/verdict_main.cc` | `(no coverage record)` | the main of the proof and canary tests, which the sanitizer and coverage builds skip; verdict.cc, which it calls, is covered by verdict_unit_test |
 | `tools/fuse_extract/extract_main.cc` | `(no coverage record)` | the program the rows genrules run on the executor over a kernel's prepared tree; it links Clang, so no instrumented binary links it. table_check_test compares what it prints, byte for byte |

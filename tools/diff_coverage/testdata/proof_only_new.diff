@@ -1,0 +1,7 @@
+diff --git a/tools/parser_proof/proof_only/harness_x.cc b/tools/parser_proof/proof_only/harness_x.cc
+new file mode 100644
+index 0000000..2222222
+--- /dev/null
++++ b/tools/parser_proof/proof_only/harness_x.cc
+@@ -0,0 +1 @@
++int Harness() { return 1; }

@@ -31,7 +31,7 @@ package(default_testonly = True)
 # says why none of it can hide a wrong accept or refuse).
 cc_library(
     name = "stubs",
-    srcs = ["stubs.cc"],
+    srcs = ["proof_only/stubs.cc"],
     deps = [
         ":crucible",
         "//dcfs:span_of",
@@ -299,7 +299,7 @@ OPS = [
 [
     proof_shape(
         name = opcode.removeprefix("FUSE_").lower(),
-        source = "harness_ops.cc",
+        source = "proof_only/harness_ops.cc",
         opcode = opcode,
         name_max = name_max,
     )
@@ -315,21 +315,21 @@ OPS = [
 # `total_extlen` not 0.
 proof_shape(
     name = "header_getattr",
-    source = "harness_header.cc",
+    source = "proof_only/harness_header.cc",
     vacuity = False,
     defines = ["OPCODE=FUSE_GETATTR"],
 )
 
 proof_shape(
     name = "header_init",
-    source = "harness_header.cc",
+    source = "proof_only/harness_header.cc",
     vacuity = False,
     defines = ["OPCODE=FUSE_INIT"],
 )
 
 proof_shape(
     name = "header_any_opcode",
-    source = "harness_header.cc",
+    source = "proof_only/harness_header.cc",
     vacuity = False,
     defines = ["OPCODE_ANY=1"],
 )
@@ -342,9 +342,9 @@ DIRENT_PROOFS = {
     "reply_readdirplus": ["PLUS=1"],
 }
 REPLY_PROOFS = {
-    "reply_header": ("harness_reply.cc", ":reply_rules_lib"),
-    "reply_init": ("harness_init.cc", "//dcfs:fuse_init_policy"),
-    "reply_computed": ("harness_computed.cc", "@absl//absl/time"),
+    "reply_header": ("proof_only/harness_reply.cc", ":reply_rules_lib"),
+    "reply_init": ("proof_only/harness_init.cc", "//dcfs:fuse_init_policy"),
+    "reply_computed": ("proof_only/harness_computed.cc", "@absl//absl/time"),
 }
 
 [
@@ -361,7 +361,7 @@ REPLY_PROOFS = {
 [
     proof_shape(
         name = name,
-        source = "harness_dirents.cc",
+        source = "proof_only/harness_dirents.cc",
         defines = defines,
         deps = ["@absl//absl/time"],
     )
@@ -421,7 +421,7 @@ cc_test(
 canary(
     name = "plant_refusal_at_one_value",
     what = "verdict",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_GETATTR"],
     plant = {
         "      GetattrRequest request;\n": (
@@ -435,7 +435,7 @@ canary(
 canary(
     name = "plant_a_bit_lost",
     what = "fh",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_GETATTR"],
     plant = {
         ("if ((in.getattr_flags & FUSE_GETATTR_FH) != 0) " +
@@ -451,7 +451,7 @@ canary(
 canary(
     name = "plant_a_flag_from_the_wrong_bit",
     what = "changes.mtime",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_SETATTR"],
     plant = {
         ".mtime = (valid & FATTR_MTIME) != 0,": (
@@ -464,7 +464,7 @@ canary(
 canary(
     name = "plant_a_clamp_off_by_one",
     what = "length",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_COPY_FILE_RANGE"],
     plant = {
         "std::min(in.len, kNarrowCopyLimit)": (
@@ -477,7 +477,7 @@ canary(
 canary(
     name = "plant_a_refusal_at_a_name_of_200",
     what = "verdict",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_LOOKUP"],
     name_max = 255,
     plant = {
@@ -492,7 +492,7 @@ canary(
 canary(
     name = "plant_no_check_of_total_extlen",
     what = "header",
-    shape_source = "harness_header.cc",
+    shape_source = "proof_only/harness_header.cc",
     defines = ["OPCODE=FUSE_GETATTR"],
     plant = {
         "if (in.total_extlen != 0) {": (
@@ -505,7 +505,7 @@ canary(
 canary(
     name = "plant_no_check_of_len",
     what = "header",
-    shape_source = "harness_header.cc",
+    shape_source = "proof_only/harness_header.cc",
     defines = ["OPCODE=FUSE_GETATTR"],
     plant = {
         "if (in.len != message.size()) {": (
@@ -518,7 +518,7 @@ canary(
 canary(
     name = "plant_no_check_before_init",
     what = "header",
-    shape_source = "harness_header.cc",
+    shape_source = "proof_only/harness_header.cc",
     defines = ["OPCODE=FUSE_GETATTR"],
     plant = {
         "if (state == SessionState::kAwaitingInit && !is_init) {": (
@@ -532,7 +532,7 @@ canary(
 canary(
     name = "plant_a_wrong_accept",
     what = "verdict",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_LOOKUP"],
     name_max = 255,
     plant = {
@@ -546,7 +546,7 @@ canary(
 canary(
     name = "plant_a_read_past_the_end",
     what = "memory",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_LOOKUP"],
     name_max = 255,
     plant = {
@@ -560,7 +560,7 @@ canary(
 canary(
     name = "plant_a_header_field_from_the_wrong_place",
     what = "header.uid",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_GETATTR"],
     plant = {".uid = in.uid,": ".uid = in.gid,"},
     src = "//dcfs:fuse_wire.cc",
@@ -569,7 +569,7 @@ canary(
 canary(
     name = "plant_a_field_nobody_compared_before",
     what = "changes.unnamed_bits",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_SETATTR"],
     plant = {
         (".unnamed_bits = (valid & ~(kNamedAttrBits | " +
@@ -584,7 +584,7 @@ canary(
 canary(
     name = "plant_the_wrong_width",
     what = "width",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_COPY_FILE_RANGE_64"],
     plant = {".width = width});": ".width = CopyWidth::kNarrow});"},
     src = "//dcfs:fuse_wire.cc",
@@ -593,7 +593,7 @@ canary(
 canary(
     name = "plant_batch_fields_swapped",
     what = "nodeid",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_BATCH_FORGET"],
     name_max = 4,
     plant = {
@@ -607,7 +607,7 @@ canary(
 canary(
     name = "plant_no_check_of_total_extlen_for_any_opcode",
     what = "header",
-    shape_source = "harness_header.cc",
+    shape_source = "proof_only/harness_header.cc",
     defines = ["OPCODE_ANY=1", "OPCODE_FROM=4096"],
     plant = {
         "if (in.total_extlen != 0) {": (
@@ -620,7 +620,7 @@ canary(
 canary(
     name = "plant_an_errno_past_the_kernels_range",
     what = "refused",
-    shape_source = "harness_reply.cc",
+    shape_source = "proof_only/harness_reply.cc",
     plant = {"errnum > kLargest) return": "errnum > kLargest + 1) return"},
     src = "//dcfs:fuse_wire.cc",
     deps = [":reply_rules_lib"],
@@ -629,7 +629,7 @@ canary(
 canary(
     name = "plant_a_negative_errno_sent",
     what = "refused",
-    shape_source = "harness_reply.cc",
+    shape_source = "proof_only/harness_reply.cc",
     # -1 alone: at the least int the break itself would overflow.
     plant = {"if (errnum < 0 ||": "if (errnum < -1 ||"},
     src = "//dcfs:fuse_wire.cc",
@@ -639,7 +639,7 @@ canary(
 canary(
     name = "plant_an_errno_that_is_another",
     what = "error",
-    shape_source = "harness_reply.cc",
+    shape_source = "proof_only/harness_reply.cc",
     plant = {
         "  return ReplyError(errnum);\n": (
             "  return ReplyError(errnum == 116 ? 5 : errnum);\n"
@@ -652,7 +652,7 @@ canary(
 canary(
     name = "plant_an_enosys_sent_as_it_is",
     what = "error",
-    shape_source = "harness_reply.cc",
+    shape_source = "proof_only/harness_reply.cc",
     plant = {"if (errnum == ENOSYS) return": "if (errnum == 0) return"},
     src = "//dcfs:fuse_wire.cc",
     deps = [":reply_rules_lib"],
@@ -661,7 +661,7 @@ canary(
 canary(
     name = "plant_a_length_without_the_header",
     what = "refused",
-    shape_source = "harness_reply.cc",
+    shape_source = "proof_only/harness_reply.cc",
     plant = {"out.len = sizeof(out) + body_size;": "out.len = body_size;"},
     src = "//dcfs:fuse_wire.cc",
     deps = [":reply_rules_lib"],
@@ -671,7 +671,7 @@ canary(
 canary(
     name = "plant_a_limit_below_the_kernels",
     what = "error",
-    shape_source = "harness_reply.cc",
+    shape_source = "proof_only/harness_reply.cc",
     plant = {"errnum > kLargest) return": "errnum > 100) return"},
     src = "//dcfs:fuse_wire.cc",
     deps = [":reply_rules_lib"],
@@ -680,7 +680,7 @@ canary(
 canary(
     name = "plant_an_errno_sent_as_it_is",
     what = "refused",
-    shape_source = "harness_reply.cc",
+    shape_source = "proof_only/harness_reply.cc",
     plant = {"out.error = -error.errnum();": "out.error = error.errnum();"},
     src = "//dcfs:fuse_wire.cc",
     deps = [":reply_rules_lib"],
@@ -691,7 +691,7 @@ canary(
 canary(
     name = "plant_a_unique_never_set",
     what = "success-unique",
-    shape_source = "harness_reply.cc",
+    shape_source = "proof_only/harness_reply.cc",
     plant = {
         "  fuse_out_header out = {};\n" +
         "  out.len = sizeof(out) + body_size;\n" +
@@ -708,7 +708,7 @@ canary(
 canary(
     name = "plant_a_grant_of_what_was_not_offered",
     what = "granted-unoffered",
-    shape_source = "harness_init.cc",
+    shape_source = "proof_only/harness_init.cc",
     plant = {"granted_ |= offered_ & bit;": "granted_ |= bit;"},
     src = "//dcfs:fuse_wire.cc",
     deps = ["//dcfs:fuse_init_policy"],
@@ -717,7 +717,7 @@ canary(
 canary(
     name = "plant_upper_flags_never_sent",
     what = "passthrough",
-    shape_source = "harness_init.cc",
+    shape_source = "proof_only/harness_init.cc",
     plant = {
         "out.flags2 = static_cast<uint32_t>(grants.flags() >> kFlags2Shift);": (
             "out.flags2 = 0;"
@@ -731,7 +731,7 @@ canary(
 canary(
     name = "plant_a_grant_of_parallel_dirops",
     what = "not-written-for",
-    shape_source = "harness_init.cc",
+    shape_source = "proof_only/harness_init.cc",
     plant = {
         "  bool max_pages = choice.grants.Grant(InitFlag::kMaxPages);": (
             "  choice.grants.Grant(InitFlag{uint64_t{1} << 18});\n" +
@@ -746,7 +746,7 @@ canary(
 canary(
     name = "plant_no_init_ext_granted",
     what = "passthrough",
-    shape_source = "harness_init.cc",
+    shape_source = "proof_only/harness_init.cc",
     plant = {
         "InitFlag::kCacheSymlinks, InitFlag::kInitExt}) {": (
             "InitFlag::kCacheSymlinks}) {"
@@ -759,7 +759,7 @@ canary(
 canary(
     name = "plant_a_write_longer_than_its_pages",
     what = "max-write",
-    shape_source = "harness_init.cc",
+    shape_source = "proof_only/harness_init.cc",
     plant = {
         ".max_pages = max_pages ? kMaxWritePages : uint16_t{0},": (
             ".max_pages = max_pages ? uint16_t{32} : uint16_t{0},"
@@ -772,7 +772,7 @@ canary(
 canary(
     name = "plant_a_required_flag_that_is_not",
     what = "verdict",
-    shape_source = "harness_init.cc",
+    shape_source = "proof_only/harness_init.cc",
     plant = {"if (!choice.grants.Grant(flag)) {": (
         "if (!choice.grants.Grant(flag) && flag != InitFlag::kDontMask) {"
     )},
@@ -783,7 +783,7 @@ canary(
 canary(
     name = "plant_an_entry_that_does_not_fit",
     what = "second-fits",
-    shape_source = "harness_dirents.cc",
+    shape_source = "proof_only/harness_dirents.cc",
     # By the bytes of the name's padding.
     plant = {
         "  size_t size = Size(name.size());\n  if (size > buffer_.size() - used_)": (
@@ -797,7 +797,7 @@ canary(
 canary(
     name = "plant_a_plus_entry_that_does_not_fit",
     what = "second-fits",
-    shape_source = "harness_dirents.cc",
+    shape_source = "proof_only/harness_dirents.cc",
     # The tool looks for a find on each length's path, which takes it long.
     name_max = 1,
     defines = ["PLUS=1"],
@@ -814,7 +814,7 @@ canary(
 canary(
     name = "plant_padding_that_is_not_zero",
     what = "name-and-padding",
-    shape_source = "harness_dirents.cc",
+    shape_source = "proof_only/harness_dirents.cc",
     plant = {"  Store(out.last(sizeof(uint64_t)), uint64_t{0});\n": ""},
     src = "//dcfs:fuse_wire.cc",
 )
@@ -822,7 +822,7 @@ canary(
 canary(
     name = "plant_the_size_for_the_next_offset",
     what = "off",
-    shape_source = "harness_dirents.cc",
+    shape_source = "proof_only/harness_dirents.cc",
     plant = {"dirent.off = next_offset;": "dirent.off = next_offset + size;"},
     src = "//dcfs:fuse_wire.cc",
 )
@@ -830,7 +830,7 @@ canary(
 canary(
     name = "plant_a_device_number_cut_short",
     what = "rdev",
-    shape_source = "harness_computed.cc",
+    shape_source = "proof_only/harness_computed.cc",
     plant = {
         "static_cast<uint32_t>(st.st_rdev);": (
             "static_cast<uint32_t>(st.st_rdev) & 0xfffff;"
@@ -843,7 +843,7 @@ canary(
 canary(
     name = "plant_a_timeout_in_microseconds",
     what = "timeout",
-    shape_source = "harness_computed.cc",
+    shape_source = "proof_only/harness_computed.cc",
     plant = {
         "absl::ToInt64Nanoseconds(remainder)": (
             "absl::ToInt64Microseconds(remainder)"
@@ -856,7 +856,7 @@ canary(
 canary(
     name = "plant_passthrough_without_its_flag",
     what = "open-flags",
-    shape_source = "harness_computed.cc",
+    shape_source = "proof_only/harness_computed.cc",
     plant = {"    out.open_flags |= FOPEN_PASSTHROUGH;\n": ""},
     src = "//dcfs:fuse_wire.cc",
     deps = ["@absl//absl/time"],
@@ -865,7 +865,7 @@ canary(
 canary(
     name = "plant_a_wide_copy_cut_to_32_bits",
     what = "wide",
-    shape_source = "harness_computed.cc",
+    shape_source = "proof_only/harness_computed.cc",
     plant = {
         "out.bytes_copied = bytes;": (
             "out.bytes_copied = static_cast<uint32_t>(bytes);"
@@ -877,7 +877,7 @@ canary(
 
 canary(
     name = "plant_nothing_but_a_false_assumption",
-    shape_source = "harness_ops.cc",
+    shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_GETATTR", "VACUOUS=1"],
     mode = "empty",
     plant = {},
@@ -899,7 +899,7 @@ cc_library(
 # The system calls (io_stubs.cc).
 cc_library(
     name = "io_stubs",
-    srcs = ["io_stubs.cc"],
+    srcs = ["proof_only/io_stubs.cc"],
     deps = [
         ":crucible",
         ":io_ghost",
@@ -917,7 +917,7 @@ cc_library(
 
 cc_library(
     name = "run_as_caller_stub",
-    srcs = ["run_as_caller_stub.cc"],
+    srcs = ["proof_only/run_as_caller_stub.cc"],
     deps = [
         ":io_ghost",
         "//dcfs:as_caller",
@@ -931,7 +931,7 @@ cc_library(
 
 call_proof(
     name = "run_as_caller",
-    source = "harness_run_as_caller.cc",
+    source = "proof_only/harness_run_as_caller.cc",
     src = "as_caller.cc",
     plants = [
         (
@@ -1009,7 +1009,7 @@ BUFFERED_ANSWER = " : WriteAt(fd, buf, offset);\n  });"
 
 call_proof(
     name = "write_buffered",
-    source = "harness_write_file.cc",
+    source = "proof_only/harness_write_file.cc",
     src = "backing.cc",
     stubs = [":run_as_caller_stub"],
     replaced = [RUN_AS_CALLER],
@@ -1043,7 +1043,7 @@ call_proof(
 
 call_proof(
     name = "write_back",
-    source = "harness_write_file.cc",
+    source = "proof_only/harness_write_file.cc",
     src = "backing.cc",
     defines = ["WRITEBACK"],
     stubs = [":run_as_caller_stub"],
@@ -1096,7 +1096,7 @@ cc_library(
 # A function that nothing defines is no part of a proof: crux says so.
 call_run(
     name = "no_body",
-    source = "harness_no_body.cc",
+    source = "proof_only/harness_no_body.cc",
     keep = "no-body",
 )
 
@@ -1109,8 +1109,8 @@ verdict_test(
 filegroup(
     name = "all_cxx_sources",
     srcs = glob([
-        "*.cc",
-        "*.h",
+        "**/*.cc",
+        "**/*.h",
     ]),
     visibility = ["//tools:__pkg__"],
 )
