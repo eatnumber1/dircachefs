@@ -414,11 +414,18 @@ absl::Status WriteFile(std::string_view path, std::string_view text,
 
 // `mkdir -p`.
 void MakeDirectories(std::string_view path) {
+  // A directory that is there is what `-p` wants; a failure of any other
+  // kind shows again at the first write into it.
+  auto make = [](std::string_view directory) {
+    dcfs::LogIfFailed(
+        dcfs::OkIfErrno(syscalls::mkdir(directory, kExecutableMode), EEXIST),
+        "a directory is not made");
+  };
   for (size_t at = path.find('/', 1); at != std::string_view::npos;
        at = path.find('/', at + 1)) {
-    syscalls::mkdir(path.substr(0, at), kExecutableMode).IgnoreError();
+    make(path.substr(0, at));
   }
-  syscalls::mkdir(path, kExecutableMode).IgnoreError();
+  make(path);
 }
 
 // Whether `path` is a regular file (Bazel's BUILD file is no directory).
@@ -570,6 +577,9 @@ std::vector<pid_t> LaneServers(const std::string &checkout) {
   for (std::string_view link : {"bazel-out", kCoverageLink}) {
     absl::StatusOr<std::string> target =
         syscalls::readlink(absl::StrCat(checkout, "/", link));
+    // No link: the checkout has had no such run, and has no server.
+    dcfs::LogIfFailed(dcfs::OkIfErrno(target.status(), ENOENT),
+                      "a server of the checkout may be missed");
     std::optional<std::string> base =
         dcfs::OutputBaseOfLink(target.value_or(""));
     if (!base) continue;
@@ -629,7 +639,8 @@ class Gate {
       absl::StatusOr<std::string> rm = dcfs::ResolveProgram("rm", path_);
       if (rm.ok()) {
         std::vector<std::string> argv = {"rm", "-rf", scratch_};
-        dcfs::RunProgram(*rm, argv, dcfs::Capture::kNothing).IgnoreError();
+        dcfs::LogIfFailed(dcfs::RunProgram(*rm, argv, dcfs::Capture::kNothing),
+                          "the scratch directory stays");
       }
     }
   }
@@ -690,6 +701,7 @@ class Gate {
   bool SignalPending() const {
     syscalls::PollEntry entries[] = {{.fd = signals_, .events = POLLIN}};
     absl::StatusOr<int> ready = syscalls::poll(entries, absl::ZeroDuration());
+    dcfs::LogIfFailed(ready, "a signal that is waiting may not be seen");
     return ready.value_or(0) > 0;
   }
 
@@ -700,7 +712,8 @@ class Gate {
   bool Interrupted() {
     struct signalfd_siginfo info = {};
     info.ssi_signo = SIGTERM;
-    dcfs::BackingRead(signals_, &info, sizeof(info)).IgnoreError();
+    dcfs::LogIfFailed(dcfs::BackingRead(signals_, &info, sizeof(info)),
+                      "the signal is taken as SIGTERM");
     exit_ = kSignalStatusBase + static_cast<int>(info.ssi_signo);
     return false;
   }
@@ -1128,8 +1141,9 @@ void Gate::CopyAgents() {
     GitResult text = Git({"show", absl::StrCat(base_, ":", name)});
     if (text.code != 0) continue;
     std::string file = name.substr(name.rfind('/') + 1);
-    WriteFile(absl::StrCat(scratch_, "/agents/", file), text.out, kFileMode)
-        .IgnoreError();
+    dcfs::LogIfFailed(WriteFile(absl::StrCat(scratch_, "/agents/", file),
+                                text.out, kFileMode),
+                      "a tool of BASE's tools/agents is not copied");
   }
 }
 
@@ -1518,7 +1532,8 @@ void Gate::TakeOutput(std::string_view chunk, std::string *output,
                       std::string *partial) {
   output->append(chunk);
   if (log_fd_.valid()) {
-    dcfs::BackingWrite(log_fd_, chunk.data(), chunk.size()).IgnoreError();
+    dcfs::LogIfFailed(dcfs::BackingWrite(log_fd_, chunk.data(), chunk.size()),
+                      "a part of Bazel's output is not in the log");
   }
   partial->append(chunk);
   for (size_t newline = partial->find('\n'); newline != std::string::npos;
@@ -2147,8 +2162,8 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &judged,
   int code = 0;
   // An earlier run's link would lead to that run's report.
   std::string link = absl::StrCat(wt_, "/", kCoverageLink);
-  absl::Status removed = syscalls::unlink(link);
-  if (!removed.ok() && dcfs::StatusToErrno(removed) != ENOENT) {
+  absl::Status removed = dcfs::OkIfErrno(syscalls::unlink(link), ENOENT);
+  if (!removed.ok()) {
     return Die(absl::StrCat(kCoverageNoVerdict, " (the link ", kCoverageLink,
                             " of an earlier run cannot be removed from ", wt_,
                             ": ", removed.ToString(), ")"));
@@ -2348,7 +2363,8 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
     // empty report (a write that fails leaves it no report, which is no
     // verdict).
     report = absl::StrCat(scratch_, "/no_coverage.dat");
-    WriteFile(report, "", kFileMode).IgnoreError();
+    dcfs::LogIfFailed(WriteFile(report, "", kFileMode),
+                      "the check finds no report and gives no verdict");
   } else if (!tests.empty() && !MeasureCoverage(judged, tests, &report)) {
     return false;
   }
@@ -3613,10 +3629,13 @@ absl::StatusOr<std::string> ProcessStat(pid_t pid) {
 // directory is never taken for a stopped gate's.
 void Gate::WriteScratchOwner() const {
   pid_t pid = syscalls::getpid();
-  WriteFile(absl::StrCat(scratch_, "/", dcfs::kScratchOwnerFile),
-            dcfs::ScratchOwnerText(pid, ProcessStat(pid).value_or("")),
-            kFileMode)
-      .IgnoreError();
+  absl::StatusOr<std::string> stat = ProcessStat(pid);
+  dcfs::LogIfFailed(stat,
+                    "the scratch directory has no start time of its owner");
+  dcfs::LogIfFailed(
+      WriteFile(absl::StrCat(scratch_, "/", dcfs::kScratchOwnerFile),
+                dcfs::ScratchOwnerText(pid, stat.value_or("")), kFileMode),
+      "the scratch directory stays for ever if this gate is killed");
 }
 
 // A gate that is killed leaves its scratch directory behind (88 of them had
@@ -3625,9 +3644,10 @@ void Gate::WriteScratchOwner() const {
 // link out of one. Its own is never among them.
 void Gate::RemoveStaleScratch() const {
   absl::StatusOr<std::vector<std::string>> names = NamesIn(kScratchRoot);
+  dcfs::LogIfFailed(names, "stale scratch directories are not looked for");
   absl::StatusOr<std::string> rm = dcfs::ResolveProgram("rm", path_);
-  // Nothing listed is nothing to remove, and an rm that is not there removes
-  // nothing.
+  // With no rm in PATH the run below fails, and says so for each directory.
+  dcfs::LogIfFailed(rm, "stale scratch directories stay");
   for (const std::string &name : names.value_or(std::vector<std::string>())) {
     std::string directory = absl::StrCat(kScratchRoot, "/", name);
     if (!absl::StartsWith(name, dcfs::kScratchPrefix) ||
@@ -3653,8 +3673,9 @@ void Gate::RemoveStaleScratch() const {
     }
     if (!*stale) continue;
     std::vector<std::string> argv = {"rm", "-rf", directory};
-    dcfs::RunProgram(rm.value_or("rm"), argv, dcfs::Capture::kNothing)
-        .IgnoreError();
+    dcfs::LogIfFailed(
+        dcfs::RunProgram(rm.value_or("rm"), argv, dcfs::Capture::kNothing),
+        "a stale scratch directory stays");
   }
 }
 
@@ -3672,7 +3693,7 @@ void Gate::KeepList(const std::string &repo) {
                  kFileMode)
            .ok() ||
       !syscalls::rename(temporary, path).ok()) {
-    syscalls::unlink(temporary).IgnoreError();
+    dcfs::LogIfFailed(syscalls::unlink(temporary), "the temporary list stays");
     Warn(absl::StrCat("history gate: cannot keep the list of ", tip_, " in ",
                       dir));
     return;
@@ -3684,15 +3705,16 @@ void Gate::KeepList(const std::string &repo) {
     return;
   }
   std::vector<std::pair<std::string, int64_t>> lists;
-  struct stat unknown = {};
+  struct stat empty = {};
   for (const std::string &name : *names) {
-    // A list that cannot be statted is the oldest there is.
-    lists.emplace_back(name, syscalls::stat(absl::StrCat(dir, "/", name))
-                                 .value_or(unknown)
-                                 .st_mtime);
+    absl::StatusOr<struct stat> listed =
+        syscalls::stat(absl::StrCat(dir, "/", name));
+    dcfs::LogIfFailed(listed, "a kept list is taken for the oldest there is");
+    lists.emplace_back(name, listed.value_or(empty).st_mtime);
   }
   for (const std::string &old : dcfs::ListsToPrune(lists, dcfs::kKeptLists)) {
-    syscalls::unlink(absl::StrCat(dir, "/", old)).IgnoreError();
+    dcfs::LogIfFailed(syscalls::unlink(absl::StrCat(dir, "/", old)),
+                      "an old list stays");
   }
 }
 
@@ -3951,7 +3973,7 @@ bool Gate::RunLegacy() {
   args.push_back(base_);
   args.push_back(tip_);
   bool done = Delegate({*bash}, {args.begin() + 1, args.end()}, "");
-  syscalls::unlink(pattern).IgnoreError();
+  dcfs::LogIfFailed(syscalls::unlink(pattern), "the temporary script stays");
   return done;
 }
 
