@@ -2632,7 +2632,7 @@ init-namespace question (`FuseRequest::CallerHasCapFsetid`) its
 `/proc/<pid>/ns/user` is dcfs's; for the namespaced one
 (`FuseRequest::CallerHasNamespacedCapFsetidOver`) it is not dcfs's, and
 its `uid_map` and `gid_map` map the file's owner and group
-(`ProcDir::MapsUidAndGid`: the kernel's
+(`ProcDir::MapsUid`, `MapsGid`: the kernel's
 kernel/capability.c:capable_wrt_inode_uidgid (Linux v7.3-rc7)). The
 kernel's question is
 `capable(CAP_FSETID)` in the init user namespace
@@ -2892,7 +2892,8 @@ option turns it on: dcfs answers the `INIT` itself and never asks for
 **Run as the caller:** `mkdirat`, `mknodat`, `symlinkat`,
 `openat(O_CREAT)`, `unlinkat`, `renameat2`, the chown (including the
 otherwise empty `chown(path, -1, -1)` the kernel forwards, which still
-updates ctime), utimes, the truncate, `setxattr`, `removexattr`,
+updates ctime), a chmod the caller asked for (below), utimes, the truncate,
+`setxattr`, `removexattr`,
 `fallocate` (including punch and zero), the write fallback (`WriteFile`),
 and `copy_file_range` (`CopyFileRangeFd`). The
 truncate, fallocate, write fallback and copy_file_range keep `CAP_FSETID`
@@ -2918,6 +2919,33 @@ fails them so (`ATruncateFailsWhereTheDaemonLacksCapFsetid`). Phase 1 marks
 the attributes unknown and phase 3
 reads the mode back from the backing filesystem.
 
+A chmod is the caller's when the SETATTR has a mode: under
+`FUSE_HANDLE_KILLPRIV_V2` the kernel takes the mode out of a removal of its own
+(`fuse_setattr`, fs/fuse/dir.c (Linux v7.3-rc7)). The kernel has judged it
+(`setattr_prepare`), but by the owner and group it holds, without asking dcfs
+again, and after a chown whose phase 3 failed those are the old ones: the old
+owner could change the mode, and the owner set setgid for a group it is not in.
+So the backing filesystem judges again, by its own. A caller in a user namespace
+that maps the file's owner may change the mode by that namespace's `CAP_FOWNER`
+(`inode_owner_or_capable`, fs/inode.c (Linux v7.3-rc7)), and where it maps the
+group too, keep setgid by its `CAP_FSETID`; those two are raised for the
+chmod (`FuseRequest::CallerModeCapabilitiesOver`, by the owner and
+group just read), as the init namespace's are. `/proc` is asked for them only if
+its status, read for every caller, shows one. Uid 0 keeps the daemon's.
+
+The backing filesystem cannot judge setgid by groups that dcfs does not know
+(`Credentials::groups_unknown`): `/proc` shows an nfsd thread's own credentials
+and not its client's, and says nothing of a caller in another pid namespace or
+one that has exited. For those a chmod with setgid runs with `CAP_FSETID`, and
+the bit stays as the kernel left it, which has judged by the true groups; the
+owner is still judged by the backing filesystem. What that leaves open: after a
+chgrp that dcfs could not record, such a caller can set setgid for the new group
+without being in it.
+
+The tests: `dir_cache_fs_test`'s `ChmodAfterAnUnrecordedChownTest` and
+`ACallerOfUnknownGroupsSetsSetgid`, `caller_capabilities_test`'s
+`ANamespacedCapFownerHolderChangesTheModeOfItsIds`.
+
 **Stay root:**
 
 - reaching objects: `open_by_handle_at` needs `CAP_DAC_READ_SEARCH`, which
@@ -2930,9 +2958,8 @@ reads the mode back from the backing filesystem.
 - `linkat` with `AT_EMPTY_PATH` (also needs `CAP_DAC_READ_SEARCH`; a new
   link creates no new owner or group, and the kernel already checked the
   caller's permissions on the FUSE side);
-- chmod: a chmod the caller asked for has already been checked by the
-  kernel, and the setuid and setgid removal for a write (below) is a mode
-  change a non-owner's own chmod would be refused;
+- the setuid and setgid removal for a write (below): a mode change that a
+  non-owner's own chmod would be refused;
 - opening an existing file, and every probe, read and refresh.
 
 **Setuid and setgid on writes** (steps 17.2b, 17.2e). A write, fallocate,

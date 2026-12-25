@@ -3859,16 +3859,14 @@ absl::StatusOr<bool> ProcDir::SharesMyUserNamespace(pid_t tid) const {
          theirs.st_ino == user_namespace_ino_;
 }
 
-absl::StatusOr<bool> ProcDir::MapsUidAndGid(pid_t tid, uid_t uid,
-                                            gid_t gid) const {
-  for (auto [file, id] :
-       {std::pair<std::string_view, uint32_t>("uid_map", uid),
-        std::pair<std::string_view, uint32_t>("gid_map", gid)}) {
-    ASSIGN_OR_RETURN(std::string map, ReadFile(TaskEntry(tid, file)));
-    ASSIGN_OR_RETURN(bool maps, IdMapMaps(map, id));
-    if (!maps) return false;
-  }
-  return true;
+absl::StatusOr<bool> ProcDir::MapsUid(pid_t tid, uid_t uid) const {
+  ASSIGN_OR_RETURN(std::string map, ReadFile(TaskEntry(tid, "uid_map")));
+  return IdMapMaps(map, uid);
+}
+
+absl::StatusOr<bool> ProcDir::MapsGid(pid_t tid, gid_t gid) const {
+  ASSIGN_OR_RETURN(std::string map, ReadFile(TaskEntry(tid, "gid_map")));
+  return IdMapMaps(map, gid);
 }
 
 absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync) {
@@ -4940,11 +4938,14 @@ namespace {
 // else FchmodOPath -- except a symlink, which cannot be chmod'd at all on
 // Linux (no lchmod).
 //
-// Runs as root, not AsCaller (see SetAttr's declaration comment): a
-// KILL_PRIV clear for a caller who does not own the node is a mode change
-// the caller could not make.
-absl::Status ApplyMode(const FileDescriptor &opath_fd, mode_t type,
-                       mode_t mode) {
+// The change runs as `as`: the caller, for a mode that it asks for. nullopt is
+// root: a KILL_PRIV clear for a caller who does not own the node is a mode
+// change the caller could not make.
+absl::Status ApplyMode(const FileDescriptor &opath_fd, mode_t type, mode_t mode,
+                       absl::optional_ref<const Credentials> as) {
+  auto run = [&](absl::FunctionRef<absl::Status()> chmod) {
+    return as.has_value() ? AsCaller(*as, chmod) : chmod();
+  };
   if (S_ISLNK(type)) {
     return ErrnoToStatus(EOPNOTSUPP, "chmod on a symlink");
   }
@@ -4952,9 +4953,25 @@ absl::Status ApplyMode(const FileDescriptor &opath_fd, mode_t type,
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
         ReopenFd(opath_fd, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
-    return BackingFchmod(fd, mode);
+    return run([&] { return BackingFchmod(fd, mode); });
   }
-  return FchmodOPath(opath_fd, mode);
+  return run([&] { return FchmodOPath(opath_fd, mode); });
+}
+
+// The chmod of `fd`, whose attributes are `stx`, that `caller` asks for: as the
+// caller, with what it holds in its own user namespace over the object's ids.
+absl::Status ChmodAsCaller(const Credentials &caller, const FileDescriptor &fd,
+                           const struct statx &stx, mode_t mode,
+                           NamespacedCapabilitiesOver in_own_namespace) {
+  ASSIGN_OR_RETURN(CapabilitySet more,
+                   in_own_namespace(stx.stx_uid, stx.stx_gid));
+  Credentials as = caller;
+  as.capabilities =
+      CapabilitySet::FromKernel(as.capabilities.ToKernel() | more.ToKernel());
+  if (caller.groups_unknown && (mode & S_ISGID) != 0) {
+    as.capabilities.Add(CAP_FSETID);
+  }
+  return ApplyMode(fd, stx.stx_mode & S_IFMT, mode, as);
 }
 
 // The setuid and setgid bits that a write by `caller`, who lacks
@@ -5028,14 +5045,18 @@ bool RunsAChown(const AttrUpdate &update) {
 }
 
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
-                     const AttrUpdate &update, bool *changed) {
+                     const AttrUpdate &update,
+                     NamespacedCapabilitiesOver in_own_namespace,
+                     bool *changed) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
   BackingCall(ctx, "SetAttrFd");
-  return SetAttrFd(caller, fd, update, changed);
+  return SetAttrFd(caller, fd, update, in_own_namespace, changed);
 }
 
 absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
-                       const AttrUpdate &update, bool *changed) {
+                       const AttrUpdate &update,
+                       NamespacedCapabilitiesOver in_own_namespace,
+                       bool *changed) {
   const SetattrRequest &attr = update.request;
   const AttrChanges &set = attr.changes;
   // Each step below is one backing call that changes the object or fails
@@ -5046,8 +5067,9 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   // Every call below works on any descriptor, O_PATH or not: the reopens go
   // through /proc/self/fd, fchownat and the *OPath helpers take an empty
   // path.
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE | STATX_GID));
+  ASSIGN_OR_RETURN(
+      struct statx stx,
+      BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE | STATX_UID | STATX_GID));
   mode_t type = stx.stx_mode & S_IFMT;
 
   if (set.size) {
@@ -5074,10 +5096,11 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   mode_t mode = stx.stx_mode & 07777;
   mode_t cleared = mode & SuidgidClearedByWrite(caller, mode, stx.stx_gid);
   if (set.mode) {
-    RETURN_IF_ERROR(ApplyMode(fd, type, static_cast<mode_t>(attr.mode)));
+    RETURN_IF_ERROR(ChmodAsCaller(
+        caller, fd, stx, static_cast<mode_t>(attr.mode), in_own_namespace));
     step_changed();
   } else if (update.kill_priv && cleared != 0) {
-    RETURN_IF_ERROR(ApplyMode(fd, type, mode & ~cleared));
+    RETURN_IF_ERROR(ApplyMode(fd, type, mode & ~cleared, std::nullopt));
     step_changed();
   }
 

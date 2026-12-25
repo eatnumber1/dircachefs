@@ -170,11 +170,13 @@ TEST(ProcStatusTest, AnIdMapMapsTheOutsideIdsOfItsRanges) {
 // that exited has no map files.
 TEST(ProcStatusTest, ATaskMapsIdsThroughItsMapFiles) {
   ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
-  EXPECT_THAT(proc.MapsUidAndGid(syscalls::getpid(), 0, 2000),
-              IsOkAndHolds(true));
+  EXPECT_THAT(proc.MapsUid(syscalls::getpid(), 0), IsOkAndHolds(true));
+  EXPECT_THAT(proc.MapsGid(syscalls::getpid(), 2000), IsOkAndHolds(true));
   std::promise<pid_t> tid;
   std::thread([&] { tid.set_value(syscalls::gettid()); }).join();
-  EXPECT_THAT(proc.MapsUidAndGid(tid.get_future().get(), 0, 0), Not(IsOk()));
+  pid_t gone = tid.get_future().get();
+  EXPECT_THAT(proc.MapsUid(gone, 0), Not(IsOk()));
+  EXPECT_THAT(proc.MapsGid(gone, 0), Not(IsOk()));
 }
 
 }  // namespace

@@ -47,6 +47,11 @@ struct Credentials {
   // syscall, so that the backing filesystem applies it, or does not where
   // the parent directory has a default ACL, exactly as for a local create.
   mode_t umask = 0;
+  // Whether `groups` may not be the caller's: /proc names no thread for it, or
+  // one with other credentials (nfsd's, acting for its client). A chmod with
+  // setgid then runs with CAP_FSETID (SetAttrFd): the kernel has judged the bit
+  // by the caller's true groups, and the backing filesystem could not.
+  bool groups_unknown = false;
   // Whether the caller holds CAP_FSETID in its own user namespace, which
   // maps the owner and group of the inode a SETATTR changes: the kernel's
   // capable_wrt_inode_uidgid (kernel/capability.c:490-497 (Linux v7.3-rc7)),

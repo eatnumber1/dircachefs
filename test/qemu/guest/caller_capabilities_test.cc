@@ -225,11 +225,15 @@ absl::Status WriteProc(std::string_view path, std::string_view text) {
   return BackingWrite(fd, text.data(), text.size()).status();
 }
 
-// Reads a pid from `socket`, maps that process's user namespace (uid 0 alone,
-// and the gids of `gid_map`), runs `once_mapped`, and tells it so with one
-// byte, whatever `once_mapped` returned (which this returns), so that the
-// child never waits for it.
+// The uid_map of a user namespace that has uid 0 alone, as itself.
+constexpr std::string_view kRootAlone = "0 0 1";
+
+// Reads a pid from `socket`, maps that process's user namespace by `uid_map`
+// and `gid_map`, runs `once_mapped`, and tells it so with one byte, whatever
+// `once_mapped` returned (which this returns), so that the child never waits
+// for it.
 absl::Status MapUserNamespace(const FileDescriptor &socket,
+                              std::string_view uid_map,
                               std::string_view gid_map,
                               absl::FunctionRef<absl::Status()> once_mapped) {
   pid_t pid = 0;
@@ -238,7 +242,7 @@ absl::Status MapUserNamespace(const FileDescriptor &socket,
     return InternalErrorBuilder()
            << "The child sent no pid (" << n << " bytes)";
   }
-  RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/uid_map"), "0 0 1"));
+  RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/uid_map"), uid_map));
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/gid_map"), gid_map));
   absl::Status done = once_mapped();
   absl::Status told = BackingWrite(socket, "m", 1).status();
@@ -247,22 +251,22 @@ absl::Status MapUserNamespace(const FileDescriptor &socket,
 }
 
 // What `fn` returns, run in a child that is the root of a user namespace of
-// its own, mapping uid 0 and the gids of `gid_map` to themselves, with no
-// supplementary groups. It holds every capability in that namespace and none
+// its own, mapping the ids of `uid_map` and `gid_map`, with no supplementary
+// groups. It holds every capability in that namespace and none
 // outside it. A map of more than the creator's own ids takes a writer with
 // CAP_SETUID and CAP_SETGID over the parent namespace (user_namespaces(7)),
 // so a thread of this process writes the maps once the child has unshared,
 // and then runs `once_mapped` before the child goes on: the last thing done
 // with this process's /proc/<child pid>.
 absl::StatusOr<std::string> InUserNamespace(
-    std::string_view gid_map,
+    std::string_view uid_map, std::string_view gid_map,
     absl::FunctionRef<absl::StatusOr<std::string>()> fn,
     absl::FunctionRef<absl::Status()> once_mapped) {
   ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   auto &[here, there] = ends;
   std::future<absl::Status> mapped =
-      std::async(std::launch::async, MapUserNamespace, std::cref(here), gid_map,
-                 once_mapped);
+      std::async(std::launch::async, MapUserNamespace, std::cref(here), uid_map,
+                 gid_map, once_mapped);
   absl::StatusOr<std::string> result =
       InChild([&]() -> absl::StatusOr<std::string> {
         RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWUSER));
@@ -289,7 +293,8 @@ absl::StatusOr<std::string> InUserNamespace(
 absl::StatusOr<std::string> InUserNamespace(
     std::string_view gid_map,
     absl::FunctionRef<absl::StatusOr<std::string>()> fn) {
-  return InUserNamespace(gid_map, fn, [] { return absl::OkStatus(); });
+  return InUserNamespace(kRootAlone, gid_map, fn,
+                         [] { return absl::OkStatus(); });
 }
 
 // bob's chown(path, -1, -1) of root's setuid file with security.capability,
@@ -1190,6 +1195,51 @@ void ExpectAsNatively(const std::vector<HeldCapabilityCase> &cases,
     EXPECT_EQ(through, c.want) << "through dcfs";
     std::string want_state = c.state(native);
     EXPECT_EQ(c.state(backing), want_state) << "in the backing directory";
+  }
+}
+
+// The root of a user namespace, there uid 1000 to the init namespace, as a
+// rootless container's, changes the mode of a file of another uid of its map
+// by its namespace's CAP_FOWNER, also where the file's group is outside the map
+// (fs/inode.c:inode_owner_or_capable (Linux v7.3-rc7) asks for the owner
+// alone), and not that of a file of a uid outside it.
+TEST(CallerCapabilitiesTest, ANamespacedCapFownerHolderChangesTheModeOfItsIds) {
+  constexpr uid_t kMapped = 2000;
+  constexpr uid_t kUnmapped = 3000;
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    ASSERT_THAT(MakeFile(Path(dir, "userns-mapped"), kMapped, 0, kOwnerWrites),
+                IsOk());
+    ASSERT_THAT(
+        MakeFile(Path(dir, "userns-group"), kMapped, kUnmapped, kOwnerWrites),
+        IsOk());
+    ASSERT_THAT(
+        MakeFile(Path(dir, "userns-unmapped"), kUnmapped, 0, kOwnerWrites),
+        IsOk());
+  }
+  EXPECT_THAT(
+      InUserNamespace(
+          "0 1000 1\n1 2000 1\n", "0 0 1",
+          [&]() -> absl::StatusOr<std::string> {
+            // Uid 0 there: 1000 to the filesystems.
+            RETURN_IF_ERROR(syscalls::setresuid(0, 0, 0));
+            std::string done;
+            for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+              for (std::string_view name :
+                   {"userns-mapped", "userns-group", "userns-unmapped"}) {
+                absl::StrAppend(
+                    &done,
+                    Outcome(syscalls::chmod(Path(dir, name), kOwnerOnly)), " ");
+              }
+            }
+            return done;
+          },
+          [] { return absl::OkStatus(); }),
+      IsOkAndHolds("ok ok EPERM ok ok EPERM "));
+  for (std::string_view dir :
+       {std::string_view(Native()), kMnt, std::string_view(Src())}) {
+    EXPECT_EQ(Owner(Path(dir, "userns-mapped")), "2000:0 600") << dir;
+    EXPECT_EQ(Owner(Path(dir, "userns-group")), "2000:3000 600") << dir;
+    EXPECT_EQ(Owner(Path(dir, "userns-unmapped")), "3000:0 644") << dir;
   }
 }
 
@@ -2281,7 +2331,7 @@ TEST(CallerCapabilitiesTest,
 // namespace was mapped, and keeps its setgid bit both ways
 // (ANamespacedCapFsetidHolderKeepsSetgidThroughDcfs): dcfs reads the
 // namespace's id maps through the /proc of startup
-// (ProcDir::MapsUidAndGid). Unread, setgid would go through dcfs.
+// (ProcDir::MapsUid, MapsGid). Unread, setgid would go through dcfs.
 TEST(CallerCapabilitiesTest, ANamespacesIdMapsAreReadThroughTheProcOfStartup) {
   EXPECT_THAT(
       WithProcCovered(
@@ -2300,7 +2350,7 @@ TEST(CallerCapabilitiesTest, ANamespacesIdMapsAreReadThroughTheProcOfStartup) {
             ASSIGN_OR_RETURN(
                 std::string truncated,
                 InUserNamespace(
-                    "0 0 1\n2000 2000 1\n",
+                    kRootAlone, "0 0 1\n2000 2000 1\n",
                     [&]() -> absl::StatusOr<std::string> {
                       return absl::StrCat(
                           Outcome(BackingTruncate(native, kShorter)), " ",

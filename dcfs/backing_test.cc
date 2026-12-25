@@ -2064,7 +2064,8 @@ TEST(ProcDirTest, ReadsThisProcess) {
   ASSERT_OK_AND_ASSIGN(ProcCredentials mine, proc.ReadCredentials(me));
   EXPECT_EQ(mine.fsuid, 0u);
   EXPECT_THAT(proc.SharesMyUserNamespace(me), IsOkAndHolds(true));
-  EXPECT_THAT(proc.MapsUidAndGid(me, 0, 2000), IsOkAndHolds(true));
+  EXPECT_THAT(proc.MapsUid(me, 0), IsOkAndHolds(true));
+  EXPECT_THAT(proc.MapsGid(me, 2000), IsOkAndHolds(true));
 }
 
 // A ProcDir nothing opened reads nothing, as an unreadable /proc would.
@@ -2073,7 +2074,8 @@ TEST(ProcDirTest, ADefaultProcDirReadsNothing) {
   pid_t me = syscalls::getpid();
   EXPECT_EQ(ErrnoOf(none.ReadCredentials(me).status()), EBADF);
   EXPECT_EQ(ErrnoOf(none.SharesMyUserNamespace(me).status()), EBADF);
-  EXPECT_EQ(ErrnoOf(none.MapsUidAndGid(me, 0, 0).status()), EBADF);
+  EXPECT_EQ(ErrnoOf(none.MapsUid(me, 0).status()), EBADF);
+  EXPECT_EQ(ErrnoOf(none.MapsGid(me, 0).status()), EBADF);
 }
 
 // Without CAP_SYS_ADMIN (here as the overflow uid, "nobody", after

@@ -25,6 +25,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/types/optional_ref.h"
+#include "dcfs/capability_set.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/fd.h"
@@ -76,6 +77,12 @@ struct AttrUpdate {
   SetattrRequest request;
   bool kill_priv = false;
 };
+
+// The capabilities a caller holds in a user namespace of its own over an inode
+// of owner `uid` and group `gid`
+// (FuseRequest::CallerModeCapabilitiesOver).
+using NamespacedCapabilitiesOver =
+    absl::FunctionRef<absl::StatusOr<CapabilitySet>(uid_t uid, gid_t gid)>;
 
 // What RecordNewChild learns about (and records for) a freshly created
 // child: its nodeid, the fuse_gen of the row it now has (0 if it already
@@ -1024,7 +1031,9 @@ absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd);
 // O_PATH descriptor on an unlinked file, or an open of a removed working
 // directory, which the kernel sends as OPEN or OPENDIR of the nodeid).
 absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
-                       const AttrUpdate &update, bool *changed = nullptr);
+                       const AttrUpdate &update,
+                       NamespacedCapabilitiesOver in_own_namespace,
+                       bool *changed = nullptr);
 absl::Status SetXattrFd(const Credentials &caller, const FileDescriptor &fd,
                         std::string_view name, std::string_view value,
                         int flags);
@@ -1217,11 +1226,15 @@ absl::Status FinishRun(Context &ctx,
 // only ever valid for a regular file -- EISDIR/EINVAL otherwise, as the
 // kernel itself would report.
 //
-// Credentials: the chown, the utimes and the ftruncate run as `caller`; the
+// Credentials: the chown, the chmod that the request asks for, the utimes and
+// the ftruncate run as `caller`, so that the backing filesystem judges by the
+// object's own owner and group, not by what the kernel holds of them; the
 // ftruncate keeps CAP_FSETID, through a descriptor reopened as root, and the
 // chown has CAP_FSETID exactly where `caller.cap_fsetid_wrt_inode` says the
-// caller holds it; the chmod runs as root (docs/design.md, "Caller
-// credentials", "Run as the caller" and "Stay root").
+// caller holds it; the chmod has beside `caller.capabilities` what
+// `in_own_namespace` answers for that owner and group; the mode change of
+// `kill_priv` runs as root (docs/design.md, "Caller credentials", "Run as the
+// caller" and "Stay root").
 //
 // The steps run in that order: size, owner, mode, times, each one backing
 // call that changes the object or fails having changed nothing. `changed`
@@ -1229,7 +1242,9 @@ absl::Status FinishRun(Context &ctx,
 // later step's, after the backing changed (DirCacheFS::Setattr drops the
 // kernel's attributes then: formal/kcache.tla's setattr_error).
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
-                     const AttrUpdate &update, bool *changed = nullptr);
+                     const AttrUpdate &update,
+                     NamespacedCapabilitiesOver in_own_namespace,
+                     bool *changed = nullptr);
 
 // Whether a SETATTR asks for nothing but (perhaps) the ctime, which cannot
 // be set: what a chown(path, -1, -1) sends.
@@ -1337,13 +1352,13 @@ class ProcDir final {
   // of the caller's capabilities.
   absl::StatusOr<bool> SharesMyUserNamespace(pid_t tid) const;
 
-  // Whether the user namespace of thread `tid` maps both `uid` and `gid`
-  // (ids of this process's namespace, the init one): the inode ids are
-  // mapped there, which, with a capability held in that namespace, is the
-  // kernel's kernel/capability.c:capable_wrt_inode_uidgid (Linux
-  // v7.3-rc7). Reads <tid>/task/<tid>/uid_map and gid_map, which any
-  // reader may open.
-  absl::StatusOr<bool> MapsUidAndGid(pid_t tid, uid_t uid, gid_t gid) const;
+  // Whether the user namespace of thread `tid` maps `uid`, or `gid` (ids of
+  // this process's namespace, the init one). An inode with both ids mapped
+  // there is, with a capability held in that namespace, the kernel's
+  // kernel/capability.c:capable_wrt_inode_uidgid (Linux v7.3-rc7). Reads
+  // <tid>/task/<tid>/uid_map, or gid_map, which any reader may open.
+  absl::StatusOr<bool> MapsUid(pid_t tid, uid_t uid) const;
+  absl::StatusOr<bool> MapsGid(pid_t tid, gid_t gid) const;
 
   // The descriptor itself, /proc's root (O_PATH), for what the daemon reads
   // of its own process beneath it: its mount table and its start time

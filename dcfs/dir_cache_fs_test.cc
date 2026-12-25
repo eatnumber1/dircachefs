@@ -2454,14 +2454,14 @@ class DirCacheFSTest : public ::testing::Test {
     return out.size;
   }
 
-  // A SETATTR of `id`'s mode (as chmod(2) sends it).
-  Reply Chmod(InodeId id, mode_t mode) {
+  // A SETATTR of `id`'s mode (as chmod(2) sends it), from `uid`:`uid`.
+  Reply Chmod(InodeId id, mode_t mode, uid_t uid = 0) {
     struct fuse_setattr_in in = {};
     in.valid = FATTR_MODE;
     in.mode = mode;
     std::string body;
     AppendBytes(body, in);
-    return Send(FUSE_SETATTR, static_cast<uint64_t>(id), body);
+    return Send(FUSE_SETATTR, static_cast<uint64_t>(id), body, uid, uid);
   }
 
   // A SETATTR that sets nothing, from `uid`:`gid`: what chown(path, -1, -1)
@@ -17562,6 +17562,115 @@ TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3CommitFailsKeepsNoRecord) {
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
   EXPECT_EQ(OpenFdCount(), fds) << "the held descriptor is still open";
+}
+
+// A chown whose phase 3 fails is replied from the row, so the kernel holds the
+// old owner and group, and asks nothing before it checks a chmod by them.
+class ChmodAfterAnUnrecordedChownTest : public DirCacheFSTest {
+ protected:
+  static constexpr mode_t kBefore = 0644;
+
+  // f, of kThreadFsuid's user and group, given to `uid`:`gid` by root.
+  void GiveAway(uid_t uid, gid_t gid) {
+    WriteFile(Path("f"));
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), kBefore, 0), IsOk());
+    ASSERT_THAT(
+        BackingFchownat(DirFd::Cwd(), Path("f"), kThreadFsuid, kThreadFsuid, 0),
+        IsOk());
+    Start();
+    ASSERT_OK_AND_ASSIGN(f_, Id("f"));
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_UID | FATTR_GID;
+    in.uid = uid;
+    in.gid = gid;
+    std::string body;
+    AppendBytes(body, in);
+    FailCommitsFromTheNextStatx();
+    Reply reply = Send(FUSE_SETATTR, static_cast<uint64_t>(f_), body);
+    sqlite3_commit_hook(HarnessDb(), nullptr, nullptr);
+    ASSERT_EQ(reply.error, 0);
+  }
+
+  // A chmod by a thread of `uid`, and the mode the backing has after it.
+  std::pair<int, mode_t> ChmodBy(uid_t uid, mode_t mode,
+                                 CapFsetid cap_fsetid = CapFsetid::kDropped) {
+    ThreadAtFsuid thread(uid, cap_fsetid);
+    request_pid_ = thread.tid();
+    Reply reply = Chmod(f_, mode, uid);
+    request_pid_.reset();
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path("f"));
+    EXPECT_THAT(st, IsOk());
+    return {reply.error, st.ok() ? st->st_mode & ALLPERMS : 0};
+  }
+
+  InodeId f_ = 0;
+};
+
+TEST_F(ChmodAfterAnUnrecordedChownTest, TheOldOwnersIsRefused) {
+  // chosen: a uid other than the caller's.
+  constexpr uid_t kNewOwner = kThreadFsuid + 1;
+  constexpr mode_t kAfter = 0600;
+  ASSERT_NO_FATAL_FAILURE(GiveAway(kNewOwner, kThreadFsuid));
+  EXPECT_THAT(ChmodBy(kThreadFsuid, kAfter), testing::Pair(-EPERM, kBefore));
+  EXPECT_THAT(ChmodBy(kNewOwner, kAfter), testing::Pair(0, kAfter));
+}
+
+// setgid stays for a member of the file's group, or a holder of CAP_FSETID.
+TEST_F(ChmodAfterAnUnrecordedChownTest,
+       SetgidOfTheNewGroupIsNotTheOwnersToSet) {
+  constexpr gid_t kNewGroup = kThreadFsuid + 1;
+  constexpr mode_t kSetgid = 02755;
+  constexpr mode_t kWithout = 0755;
+  ASSERT_NO_FATAL_FAILURE(GiveAway(kThreadFsuid, kNewGroup));
+  EXPECT_THAT(ChmodBy(kThreadFsuid, kSetgid), testing::Pair(0, kWithout));
+  EXPECT_THAT(ChmodBy(kThreadFsuid, kSetgid, CapFsetid::kRaised),
+              testing::Pair(0, kSetgid));
+  EXPECT_THAT(ChmodBy(0, kSetgid), testing::Pair(0, kSetgid));
+}
+
+// The owner's group of the file may be a supplementary one that dcfs cannot
+// know: the kernel has judged by it, so setgid stays. nfsd's thread shows its
+// own credentials in /proc, not its client's.
+TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsSetsSetgid) {
+  constexpr mode_t kSetgid = 02775;
+  constexpr gid_t kSupplementary = kThreadFsuid + 1;
+  WriteFile(Path("f"));
+  ASSERT_THAT(
+      BackingFchownat(DirFd::Cwd(), Path("f"), kThreadFsuid, kSupplementary, 0),
+      IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  // This process's thread, at fsuid 0; a caller of another pid namespace.
+  for (pid_t pid : {syscalls::getpid(), pid_t{0}}) {
+    SCOPED_TRACE(pid);
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 0644, 0), IsOk());
+    request_pid_ = pid;
+    EXPECT_EQ(Chmod(f, kSetgid, kThreadFsuid).error, 0);
+    // The backing still judges by the owner.
+    EXPECT_EQ(Chmod(f, kSetgid, kThreadFsuid + 1).error, -EPERM);
+    request_pid_.reset();
+    ASSERT_OK_AND_ASSIGN(struct stat st,
+                         BackingFstatat(DirFd::Cwd(), Path("f")));
+    EXPECT_EQ(st.st_mode & ALLPERMS, kSetgid);
+  }
+}
+
+// A fifo's mode is changed through /proc/self/fd, which the caller's identity
+// may use too (fs/proc/fd.c:proc_fd_permission (Linux v7.3-rc7)).
+TEST_F(DirCacheFSTest, AFifosOwnerChangesItsMode) {
+  constexpr mode_t kOwnerOnly = 0600;
+  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Path("fifo"), S_IFIFO | 0644, 0),
+              IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("fifo"), kThreadFsuid,
+                              kThreadFsuid, 0),
+              IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId fifo, Id("fifo"));
+  EXPECT_EQ(Chmod(fifo, kOwnerOnly, kThreadFsuid + 1).error, -EPERM);
+  EXPECT_EQ(Chmod(fifo, kOwnerOnly, kThreadFsuid).error, 0);
+  ASSERT_OK_AND_ASSIGN(struct stat st,
+                       BackingFstatat(DirFd::Cwd(), Path("fifo")));
+  EXPECT_EQ(st.st_mode & ALLPERMS, kOwnerOnly);
 }
 
 // ... and so does a rename over a file the kernel looked up.

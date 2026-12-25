@@ -269,23 +269,45 @@ absl::StatusOr<bool> CapFsetidShown(const ProcDir &proc_dir,
   return shown.Has(CAP_FSETID);
 }
 
-// Whether `proc` shows CAP_FSETID for `uid` in a user namespace of its own,
-// not dcfs's, that maps the inode's owner and group: what
+// Which of `wanted` `proc` shows for `uid` in a user namespace of its own,
+// not dcfs's, that maps the inode's owner, and for any but CAP_FOWNER its group
+// too: what fs/inode.c:inode_owner_or_capable and
 // capable_wrt_inode_uidgid (kernel/capability.c:490-497 (Linux v7.3-rc7))
-// counts beyond the init namespace's capability (CapFsetidShown). A caller in
-// dcfs's own namespace is false here: the answer for that namespace comes from
+// count beyond the init namespace's capability (CapabilitiesShown). A caller
+// in dcfs's own namespace has none here: the answer for that namespace comes
+// from Caller() for a chmod, from
 // CapFsetidShown for a chown or an access ACL's set, which
 // SetCapFsetidWrtInode asks first, and from
 // the kernel's FATTR_KILL_SUIDGID for a truncate or write.
+absl::StatusOr<CapabilitySet> NamespacedCapabilitiesShownOver(
+    const ProcDir &proc_dir, const absl::StatusOr<ProcCredentials> &proc,
+    pid_t pid, uid_t uid, CapabilitySet wanted, uid_t file_uid,
+    gid_t file_gid) {
+  RETURN_IF_ERROR(proc.status());
+  if (proc->fsuid != uid) return CapabilitySet();
+  CapabilitySet shown = CapabilitySet::FromKernel(
+      proc->cap_effective.ToKernel() & wanted.ToKernel());
+  if (shown.ToKernel() == 0) return shown;
+  ASSIGN_OR_RETURN(bool shared, proc_dir.SharesMyUserNamespace(pid));
+  if (shared) return CapabilitySet();
+  ASSIGN_OR_RETURN(bool maps_owner, proc_dir.MapsUid(pid, file_uid));
+  if (!maps_owner) return CapabilitySet();
+  ASSIGN_OR_RETURN(bool maps_group, proc_dir.MapsGid(pid, file_gid));
+  if (maps_group) return shown;
+  CapabilitySet of_the_owner_alone;
+  if (shown.Has(CAP_FOWNER)) of_the_owner_alone.Add(CAP_FOWNER);
+  return of_the_owner_alone;
+}
+
 absl::StatusOr<bool> NamespacedCapFsetidShownOver(
     const ProcDir &proc_dir, const absl::StatusOr<ProcCredentials> &proc,
     pid_t pid, uid_t uid, uid_t file_uid, gid_t file_gid) {
-  RETURN_IF_ERROR(proc.status());
-  if (proc->fsuid != uid) return false;
-  if (!proc->cap_effective.Has(CAP_FSETID)) return false;
-  ASSIGN_OR_RETURN(bool shared, proc_dir.SharesMyUserNamespace(pid));
-  if (shared) return false;
-  return proc_dir.MapsUidAndGid(pid, file_uid, file_gid);
+  CapabilitySet fsetid;
+  fsetid.Add(CAP_FSETID);
+  ASSIGN_OR_RETURN(CapabilitySet shown,
+                   NamespacedCapabilitiesShownOver(proc_dir, proc, pid, uid,
+                                                   fsetid, file_uid, file_gid));
+  return shown.Has(CAP_FSETID);
 }
 
 }  // namespace
@@ -317,6 +339,7 @@ absl::StatusOr<Credentials> FuseRequest::CallerShowing(const ProcDir &proc_dir,
                      .capabilities = {}};
   std::optional<pid_t> pid = CallerPid(header_);
   if (!pid.has_value()) {
+    caller.groups_unknown = true;
     // Rate limited: one per request while it lasts.
     LOG_EVERY_N_SEC(WARNING, 60)
         << "A caller outside dcfs's pid namespace: no supplementary groups "
@@ -327,6 +350,7 @@ absl::StatusOr<Credentials> FuseRequest::CallerShowing(const ProcDir &proc_dir,
   const absl::StatusOr<ProcCredentials> &proc =
       CallerProcCredentials(proc_dir, *pid);
   if (proc.ok()) caller.groups = proc->groups;
+  caller.groups_unknown = !proc.ok() || proc->fsuid != caller.uid;
   // Root's calls keep every capability (backing.cc's AsCaller): it asks for
   // none, which spares it the lookup of the namespace, unless `root_too`.
   absl::StatusOr<CapabilitySet> capabilities = CapabilitiesShown(
@@ -375,6 +399,24 @@ absl::StatusOr<bool> FuseRequest::CallerHasCapFsetid(
 absl::StatusOr<bool> FuseRequest::CallerHasNamespacedCapFsetidOver(
     const ProcDir &proc, uid_t file_uid, gid_t file_gid) const {
   return CallerCapFsetid(proc, std::make_pair(file_uid, file_gid));
+}
+
+absl::StatusOr<CapabilitySet> FuseRequest::CallerModeCapabilitiesOver(
+    const ProcDir &proc_dir, uid_t file_uid, gid_t file_gid) const {
+  RET_CHECK(!replied_) << "FuseRequest already replied";
+  std::optional<pid_t> pid = CallerPid(header_);
+  // Uid 0's calls keep every capability (backing.cc's AsCaller). Caller() has
+  // logged a caller without a pid.
+  if (header_.uid == 0 || !pid.has_value()) return CapabilitySet();
+  CapabilitySet wanted;
+  wanted.Add(CAP_FOWNER);
+  wanted.Add(CAP_FSETID);
+  absl::StatusOr<CapabilitySet> shown = NamespacedCapabilitiesShownOver(
+      proc_dir, CallerProcCredentials(proc_dir, *pid), *pid, header_.uid,
+      wanted, file_uid, file_gid);
+  // Not logged: Caller() asked the same of /proc, but for the id maps, and
+  // logged what it could not read.
+  return shown.value_or(CapabilitySet());
 }
 
 absl::StatusOr<bool> FuseRequest::CallerCapFsetid(

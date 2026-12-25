@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
@@ -2194,6 +2195,15 @@ absl::Status SetCapFsetidWrtInode(const FuseRequest &req, const ProcDir &proc,
   return absl::OkStatus();
 }
 
+// What SetAttr asks of `req`'s caller for a chmod
+// (NamespacedCapabilitiesOver), of `proc`. Refers to both.
+auto InItsOwnNamespace(const FuseRequest &req ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                       const ProcDir &proc ABSL_ATTRIBUTE_LIFETIME_BOUND) {
+  return [&req, &proc](uid_t uid, gid_t gid) {
+    return req.CallerModeCapabilitiesOver(proc, uid, gid);
+  };
+}
+
 // A SETATTR that runs a chown (RunsAChown) runs it with CAP_FSETID
 // exactly where the caller holds it over the inode, as a native chown asks
 // (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)).
@@ -2321,7 +2331,9 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // Phase 2: the syscall(s) themselves.
   ctx_.events->MutationSyscallStarting(ctx_);
   bool changed = false;
-  absl::Status set_status = SetAttr(ctx_, caller, id, update, &changed);
+  absl::Status set_status =
+      SetAttr(ctx_, caller, id, update, InItsOwnNamespace(req, opts_.proc_dir),
+              &changed);
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, set_status, /*journaled=*/false);
   if (!set_status.ok()) {
@@ -2384,7 +2396,9 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
                                        before.attr.st, caller));
   BackingCall("SetAttrFd");
   bool changed = false;
-  if (absl::Status set = SetAttrFd(caller, fd, update, &changed); !set.ok()) {
+  absl::Status set = SetAttrFd(
+      caller, fd, update, InItsOwnNamespace(req, opts_.proc_dir), &changed);
+  if (!set.ok()) {
     // As AfterFailedSet's.
     if (changed) DropKernelAttrs(std::to_array({id}), "Setattr");
     return set;

@@ -1973,10 +1973,12 @@ recovery protocol, concurrency, and the test strategy.
   vouch for them dcfs raises none, and the request may get `EPERM` or
   `EACCES` where a native one succeeds: a caller in a user namespace other
   than dcfs's, even one whose namespace capabilities the kernel would
-  count over the file; and a caller acting under overridden credentials
-  (nfsd serving a client, overlayfs acting as its mounter, an io_uring
-  worker), which may be refused, since its status can show credentials
-  other than the ones the request carries.
+  count over the file, but for a chmod, where dcfs counts them too; and a
+  caller acting under overridden credentials (nfsd serving a client,
+  overlayfs acting as its mounter, an io_uring worker), which may be
+  refused, since its status can show credentials other than the ones the
+  request carries. So an overlayfs mounted inside a user namespace over dcfs
+  gets `EPERM` for a chmod of a file of another of the namespace's uids.
 - **A backing filesystem that stops taking writes holds the whole daemon.**
   With the backing filesystem frozen (`fsfreeze -f`, an LVM or storage
   snapshot, a hung network mount), a change through dcfs blocks in its
