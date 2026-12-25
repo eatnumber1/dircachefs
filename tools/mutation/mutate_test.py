@@ -1333,6 +1333,9 @@ class RunEndToEndTest(unittest.TestCase):
                 "while case \"$1\" in --*) true;; *) false;; esac; do "
                 "shift; done\n"
                 "case \"$1\" in shutdown|clean) exit 0;; esac\n"
+                "case \"$*\" in *//test:guest*) "
+                "if grep -q REDOUTSIDE dcfs/a.cc; then "
+                "echo 'FAIL: //test:guest'; exit 3; fi;; esac\n"
                 "if grep -q KILL dcfs/a.cc; then "
                 "echo 'FAIL: //dcfs:x_test'; exit 3; fi\n"
                 "if grep -q FLAKY dcfs/a.cc; then "
@@ -1597,6 +1600,55 @@ class RunEndToEndTest(unittest.TestCase):
         self.write_mutants(["ok", "ok"])
         self.assertEqual(self.run_tool(), 2)
         self.assertFalse(os.path.exists(os.path.join(self.dir, "res.json")))
+
+    def run_outside(self, source, replacement):
+        """(exit status, results or None) of a run with --outside-tests of
+        one drop-branch mutant of `source`."""
+        with open(os.path.join(self.repo, "dcfs/a.cc"), "w") as f:
+            f.write(source)
+        self.write_mutants([replacement])
+        with open(self.mutants) as f:
+            mutants = json.load(f)
+        mutants[0].update(operator="drop-branch", target="//dcfs:a")
+        with open(self.mutants, "w") as f:
+            json.dump(mutants, f)
+        args = self.args()
+        args.outside_tests = True
+        kinds = {"kinds": {"//test:guest": "outside"},
+                 "outside": ["//test:guest"],
+                 "not_run": {"medium": 0, "large": 0, "enormous": 0}}
+        with mock.patch.object(mutate, "kinds_of_tests",
+                               return_value=kinds), redirect_stdout(
+                                   io.StringIO()), redirect_stderr(
+                                       io.StringIO()):
+            rc = mutate.run(args)
+        path = os.path.join(self.dir, "res.json")
+        return rc, read_json(path) if os.path.exists(path) else None
+
+    def test_an_outside_test_that_fails_unmutated_is_no_kill(self):
+        # The usual killers pass on this tree, and the outside test does not:
+        # it would have killed every mutant.
+        self.assertEqual(
+            self.run_outside("int f() { return XXXX; } // REDOUTSIDE\n",
+                             "ok"), (2, None))
+
+    def test_the_outside_tests_run_on_the_unmutated_tree_too(self):
+        rc, results = self.run_outside("int f() { return XXXX; }\n", "ok")
+        self.assertEqual(rc, 0)
+        self.assertEqual([r["status"] for r in results], ["survived"])
+        runs = [line for line in read_lines(self.log)
+                if "//test:guest" in line]
+        self.assertEqual(len(runs), 2)  # the baseline and the mutant
+
+    def test_a_target_this_platform_cannot_run_is_skipped(self):
+        # Named by its label, such a target ends the whole invocation: every
+        # mutant of run 51801083608 was an error for two of 211.
+        self.run_outside("int f() { return XXXX; }\n", "KILL")
+        tests = [line.split() for line in read_lines(self.log)]
+        tests = [words for words in tests if "test" in words]
+        self.assertGreater(len(tests), 3)  # two phases, the mutant, a rerun
+        for words in tests:
+            self.assertIn("--skip_incompatible_explicit_targets", words)
 
     def test_a_shard_runs_only_its_range(self):
         self.write_mutants(["ok", "ok", "ok", "ok"])

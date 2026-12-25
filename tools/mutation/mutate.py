@@ -1108,6 +1108,12 @@ def cleanup(args, src, startup, scratch):
 DISK_FLOOR_BYTES = 16 * 1024**3
 
 
+# `bazel test` of tests named by label: a label this platform cannot run (a
+# fixture that is incompatible everywhere, say) is skipped, as `//...` skips
+# it; without the flag it ends the invocation before any test.
+TEST = ["test", "--skip_incompatible_explicit_targets"]
+
+
 def disk_cache_entries(directory):
     """The paths of the entries of the Bazel disk cache in `directory`."""
     entries = set()
@@ -1143,7 +1149,7 @@ def run_phases(args, src, phases, timeout, startup=()):
         try:
             p = subprocess.run(
                 bazel_command(args) + list(startup) + [
-                    "test", "--notest_keep_going", "--test_output=errors",
+                    *TEST, "--notest_keep_going", "--test_output=errors",
                     "--jobs=2", "--local_test_jobs=2"] + killers,
                 cwd=src, capture_output=True, timeout=timeout)
             rc = p.returncode
@@ -1161,7 +1167,7 @@ def confirm_kill(args, src, startup, target, timeout):
     try:
         p = subprocess.run(
             bazel_command(args) + list(startup) + [
-                "test", "--nocache_test_results", "--test_output=errors",
+                *TEST, "--nocache_test_results", "--test_output=errors",
                 "--jobs=2", "--local_test_jobs=2", target],
             cwd=src, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -1318,6 +1324,12 @@ def query_labels(args, src, startup, expression):
     return [l for l in p.stdout.decode().splitlines() if l.startswith("//")]
 
 
+def notices(lang, m):
+    """Whether the report says which kind of test notices the mutant."""
+    return bool(lang == "cpp" and m.get("operator") in WHO_NOTICES
+                and m.get("target"))
+
+
 def kinds_of_tests(args, src, startup, library):
     """{kinds: {test: kind} of the killers' tests and the small outside
     ones, outside: the small outside tests to run first, not_run: {size:
@@ -1418,6 +1430,11 @@ def format_who_noticed(results):
     return lines
 
 
+def outside_phase(tests):
+    """The killer phase of the small tests of the finished daemon."""
+    return ["--config=fast"] + tests
+
+
 def judge_by_kind(args, src, startup, phases, library_kinds, m, timeout):
     """(rc, tail, kind, outside_ran) of one mutant of WHO_NOTICES: the tests
     of the finished daemon first (`--outside-tests`), for a mutant that
@@ -1432,7 +1449,7 @@ def judge_by_kind(args, src, startup, phases, library_kinds, m, timeout):
     rc = 0
     if ran:
         rc, tail = run_phases(
-            args, src, [["--config=fast"] + outside], timeout, startup)
+            args, src, [outside_phase(outside)], timeout, startup)
     if rc == 0:
         rc, tail = run_phases(args, src, phases, timeout, startup)
     if rc != 3:
@@ -1450,7 +1467,7 @@ def count_inside_killers(args, src, startup, tests, timeout):
     try:
         p = subprocess.run(
             bazel_command(args) + list(startup) + [
-                "test", "--keep_going", "--test_output=errors", "--jobs=2",
+                *TEST, "--keep_going", "--test_output=errors", "--jobs=2",
                 "--local_test_jobs=2", "--config=presubmit"] + tests,
             cwd=src, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -1512,8 +1529,19 @@ def run(args):
             # and time out. This run warms the scratch tree's caches.
             print("baseline: the killers on the unmutated tree",
                   file=sys.stderr)
-            rc, tail = run_phases(args, src, phases, args.baseline_timeout,
-                                  startup)
+            # With the outside tests of every library of this run: one that
+            # fails here would kill all of its mutants.
+            if getattr(args, "outside_tests", False):
+                for target in sorted({m["target"] for m in mutants
+                                      if notices(lang, m)}):
+                    library_kinds[target] = kinds_of_tests(
+                        args, src, startup, target)
+            outside = sorted({t for known in library_kinds.values()
+                              for t in known["outside"]})
+            rc, tail = run_phases(
+                args, src, phases + ([outside_phase(outside)] if outside
+                                     else []),
+                args.baseline_timeout, startup)
             if rc != 0:
                 print("the killers fail on the unmutated tree (exit %d), so "
                       "no mutant can be judged:\n%s" % (rc, tail[-1500:]),
@@ -1553,8 +1581,7 @@ def run(args):
             t = time.time()
             kind, outside_ran, killers = None, False, None
             try:
-                if (lang == "cpp" and m.get("operator") in WHO_NOTICES
-                        and m.get("target")):
+                if notices(lang, m):
                     if m["target"] not in library_kinds:
                         library_kinds[m["target"]] = kinds_of_tests(
                             args, src, startup, m["target"])

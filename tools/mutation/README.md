@@ -99,7 +99,10 @@ binary; none runs the daemon but `warning_flags_link_test`). The tests of the
 finished daemon are in `//test/...` (207 small, 91 medium, 2 large and 45
 enormous on 2026-12-25), none of them among the killers. `--outside-tests`
 runs the small ones first, in one Bazel invocation, and so is the cost of
-knowing: a mutant that no outside test kills has run all of them. Without it
+knowing: a mutant that no outside test kills has run all of them. The run on
+the unmutated tree has them too, since one that fails there would kill every
+mutant. (Two of the counted small ones, `expected_skips_fixture_test` and its
+UML twin, are incompatible with every platform and skipped.) Without the flag
 the first list holds mutants outside tests might still notice, and the report
 says so.
 
