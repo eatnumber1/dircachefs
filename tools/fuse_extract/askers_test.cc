@@ -40,6 +40,8 @@ int mknod(void) { return by_two(); }
 int checks(int n) { return n; }
 int sends(void) { return 1; }
 int both(void) { checks(1); return sends(); }
+int judges(int n) { return n; }
+int asks_two(void) { judges(1); return sends(); }
 int unknown(void) { return 1; }
 int unreadable(void) { return 1; }
 int asks_unknown(void) { return rule(2); }
@@ -81,6 +83,7 @@ const std::vector<std::string> &Requests() {
       "k fs/fuse/dev.c:lookup#1 not derived: why | via=- | op=1[LOOKUP]",
       "k fs/fuse/dev.c:mknod#1 derived | via=by_two | op=8[MKNOD] | in=",
       "k fs/fuse/dev.c:sends#1 derived | via=- | op=8[MKNOD] | in=",
+      "k fs/fuse/dev.c:asks_two#1 derived | via=- | op=3[GETATTR] | in=",
       "k fs/fuse/dev.c:unknown#1 not derived: why",
       "k fs/fuse/dev.c:unreadable#1 derived | via=- | op=x[NEW] | in=",
       "k fs/fuse/dev.c:unknown#2 derived | via=- | op=77[NEW] | in=",
@@ -115,6 +118,8 @@ TEST(AskersTest, AFunctionRunsForWhoCallsIt) {
               ElementsAre("?", "FUSE_GETATTR", "FUSE_LOOKUP", "FUSE_MKNOD"));
   // By a caller that has another function send it.
   EXPECT_THAT(For("checks"), ElementsAre("?", "FUSE_MKNOD"));
+  // ... beside one that it makes itself.
+  EXPECT_THAT(For("judges"), ElementsAre("FUSE_GETATTR", "FUSE_MKNOD"));
   // Through one that sends it, and through two.
   EXPECT_THAT(For("by_via"), ElementsAre("FUSE_GETATTR", "FUSE_MKNOD"));
   EXPECT_THAT(For("nobody"), ElementsAre("?"));

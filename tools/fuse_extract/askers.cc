@@ -155,11 +155,11 @@ void Askers::AddCallers(const std::string &where,
   while (!work.empty()) {
     std::string at = work.back();
     work.pop_back();
+    AddOfCallees(at, found);
     if (requests_.contains(at)) {
       AddOwn(at, found);
       continue;
     }
-    AddOfCallees(at, found);
     bool is_entry = AddEntries(at, found);
     auto callers = callers_.find(at);
     if (callers == callers_.end()) {
