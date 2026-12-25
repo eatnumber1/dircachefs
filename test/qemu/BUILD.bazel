@@ -6118,6 +6118,8 @@ qemu_test_matrix(
             "removexattr-p1-tool": NFS_SKIP_TRUSTED_XATTR,
             "setxattr-l1-tool": NFS_SKIP_TRUSTED_XATTR,
             "removexattr-l1-tool": NFS_SKIP_TRUSTED_XATTR,
+            "removexattr-p1-gone-through-dcfs": NFS_SKIP_TRUSTED_XATTR,
+            "removexattr-l1-gone-through-dcfs": NFS_SKIP_TRUSTED_XATTR,
         },
     },
 )

@@ -168,6 +168,13 @@ filesystem does not support fallocate mode FALLOC_FL_INSERT_RANGE
 filesystem does not support fallocate mode FALLOC_FL_UNSHARE_RANGE
 filesystem does not support fallocate mode FALLOC_FL_WRITE_ZEROES
 LIST
+# An NFS mount (fstype 6969) disables the keep-size mode too: fsx run on the
+# mount alone, with no dcfs, turns it off the same way.
+if [ "$FSTYPE" = 6969 ]; then
+	echo 'filesystem does not support fallocate mode FALLOC_FL_KEEP_SIZE' \
+		>>/tmp/fsx-expected.txt
+	sort -o /tmp/fsx-expected.txt /tmp/fsx-expected.txt
+fi
 fsx_disabled_verdict fsx-disabled-features /tmp/fsx.out /tmp/fsx-expected.txt
 if alive; then pass fsx-daemon-alive; else fail fsx-daemon-alive "the daemon died"; fi
 if "$TESTUTIL" compare-files "$MNT/fsx.dat" "$SRC/fsx.dat"; then

@@ -1,0 +1,11 @@
+# What pjdfstest finds failing on an NFS mount with no dcfs (fstype 6969,
+# NFS_SUPER_MAGIC): the checks that fail directly on the mount of the
+# guest's own server, which is the list guest/pjdfstest.sh reads to tell
+# dcfs's own failures from the mount's. One "<relative .t path>:<TAP test
+# number>" per line, sorted. Measured by pjdfstest_rest_native_test_nfs:
+#   - unlink/08.t:2: unlink(2) of a directory is EISDIR on Linux, not the
+#     EPERM pjdfstest's POSIX reading expects (as on ext4).
+#   - unlink/14.t:4: fails on the mount alone as well (measured; its
+#     cause is not examined).
+unlink/08.t:2
+unlink/14.t:4
