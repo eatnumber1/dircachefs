@@ -15,12 +15,16 @@
 # manifest; `report` merges them with `mutate.py report` into the job
 # summary and one artifact, and is red when a shard is missing or was cut.
 #
-# Sizing (README, "The backfill"): about 3,800 mutants at about 156 s a
-# mutant on a runner (the rotation's measured 2.6 minutes) and 12 minutes for
-# a shard's baseline: 60 mutants are 156 + 12 = 168 minutes, and even at the
-# 277 s of a mutant that survives, 60 x 277 s + 12 = 289 minutes, under the
-# 350-minute limit (which only ends a hung shard). `max-parallel: 10` of the
-# account's 20 concurrent jobs leaves the other half to the ordinary CI.
+# Sizing (README, "The backfill"): 3,752 mutants. The small run of 2026-12-25
+# (four mutants, `outside_tests`, two jobs) took 42 and 235 s for a mutant that
+# a test of the finished daemon killed, 1,099 and 1,204 s for one that only a
+# unit test did, and 86 minutes for the baseline, whose results the restored
+# caches lacked. At that mean, 645 s, 25 mutants and such a baseline are 355
+# minutes, the job's limit; the four jobs of a runner's four CPUs should take
+# less, but a shard of only slow mutants may still be cut (the report is then
+# red). Before the big run, measure a baseline with warm caches and a full
+# shard. `max-parallel: 10` of the account's 20 concurrent jobs leaves the
+# other half to the ordinary CI.
 #
 # Inputs: `files`, a path prefix (empty: all of dcfs/), so that a small run
 # over one file can come before the big one; `outside_tests`, which runs the
@@ -60,7 +64,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MUTANTS_PER_SHARD: "60"
+  MUTANTS_PER_SHARD: "25"
 
 jobs:
   plan:
@@ -216,7 +220,8 @@ jobs:
           [ "$OUTSIDE_TESTS" = true ] && extra+=(--outside-tests)
           [ "$COUNT_KILLERS" = true ] && extra+=(--count-killers)
           name="rotation-cpp-${{ matrix.shard }}of${SHARDS}"
-          python3 tools/mutation/mutate.py run --mutants plan/mutants.json \
+          python3 tools/mutation/mutate.py run --jobs 4 \
+            --mutants plan/mutants.json \
             --trim-disk-cache ~/.cache/bazel-disk-cache \
             --shard "${{ matrix.shard }}/$SHARDS" \
             --result "$name.json" --manifest-out "$name.manifest.json" \

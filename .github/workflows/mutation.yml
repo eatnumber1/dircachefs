@@ -217,7 +217,8 @@ jobs:
       - name: Run C++ shard ${{ matrix.shard }} of ${{ matrix.shards }}
         if: ${{ matrix.lang == 'cpp' }}
         run: >
-          python3 tools/mutation/mutate.py run --mutants mutants.json
+          python3 tools/mutation/mutate.py run --jobs 4
+          --mutants mutants.json
           --trim-disk-cache ~/.cache/bazel-disk-cache
           --shard ${{ matrix.shard }}/${{ matrix.shards }}
           --result rotation-cpp-${{ matrix.shard }}of${{ matrix.shards }}.json

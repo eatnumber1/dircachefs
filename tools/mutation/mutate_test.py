@@ -1400,6 +1400,19 @@ class RunEndToEndTest(unittest.TestCase):
         # baseline, the mutants and the expunge of the scratch tree.
         self.assertEqual(read_lines(self.gate_log), ran)
 
+    def test_the_baseline_and_every_mutant_use_the_jobs_asked_for(self):
+        self.write_mutants(["KILL", "ok", "FLAKY"])
+        args = self.args()
+        args.jobs = 4
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            mutate.run(args)
+        tests = [line.split() for line in read_lines(self.log)
+                 if " test " in " " + line + " "]
+        self.assertGreater(len(tests), 3)  # the baseline, mutants, reruns
+        for line in tests:
+            self.assertIn("--jobs=4", line)
+            self.assertIn("--local_test_jobs=4", line)
+
     def test_the_baseline_and_every_mutant_run_with_the_same_disk_cache(
             self):
         # Bazel runs every action again when --disk_cache changes between

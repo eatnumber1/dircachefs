@@ -138,7 +138,7 @@ were 2,399 conditions not spelled in the file (macros), 11 `if constexpr`, 38
 in arid spans (36 log or `DCHECK`, 2 error-builder messages) and 10 in arid
 functions (diagnostic strings): 2,458 in all.
 
-The `plan` job makes the list once; `mutate` runs it in shards of 60 mutants
+The `plan` job makes the list once; `mutate` runs it in shards of 25 mutants
 (`max-parallel: 10`: GitHub gives 20 jobs at once, the rest is the ordinary
 CI's), each uploading its result and manifest; `report` merges them
 (`mutate.py report --shards-dir`) into the summary and the artifact

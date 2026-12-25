@@ -1139,10 +1139,20 @@ def free_disk(path):
     return shutil.disk_usage(path).free
 
 
+# Two, for a machine that does other work too; a runner that does nothing else
+# passes `--jobs` with its CPUs.
+DEFAULT_JOBS = 2
+
 # The exit status of a phase that ran out of time, which Bazel never gives.
 # Not a kill: a test that hangs is named by Bazel, within its own limit, so
 # this is an invocation of slow tests, whose verdicts are unknown.
 OUT_OF_TIME = -1
+
+
+def jobs_flags(args):
+    """How much of a mutant's build and tests runs at once (`--jobs`)."""
+    jobs = getattr(args, "jobs", DEFAULT_JOBS)
+    return [f"--jobs={jobs}", f"--local_test_jobs={jobs}"]
 
 
 def run_phases(args, src, phases, timeout, startup=()):
@@ -1156,7 +1166,7 @@ def run_phases(args, src, phases, timeout, startup=()):
             p = subprocess.run(
                 bazel_command(args) + list(startup) + [
                     *TEST, "--notest_keep_going", "--test_output=errors",
-                    "--jobs=2", "--local_test_jobs=2"] + killers,
+                    *jobs_flags(args)] + killers,
                 cwd=src, capture_output=True, timeout=timeout)
             rc = p.returncode
             tail = (p.stdout + p.stderr).decode("utf-8", "replace")
@@ -1175,7 +1185,7 @@ def confirm_kill(args, src, startup, target, timeout):
         p = subprocess.run(
             bazel_command(args) + list(startup) + [
                 *TEST, "--nocache_test_results", "--test_output=errors",
-                "--jobs=2", "--local_test_jobs=2", target],
+                *jobs_flags(args), target],
             cwd=src, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return True
@@ -1475,8 +1485,8 @@ def count_inside_killers(args, src, startup, tests, timeout):
     try:
         p = subprocess.run(
             bazel_command(args) + list(startup) + [
-                *TEST, "--keep_going", "--test_output=errors", "--jobs=2",
-                "--local_test_jobs=2", "--config=presubmit"] + tests,
+                *TEST, "--keep_going", "--test_output=errors",
+                *jobs_flags(args), "--config=presubmit"] + tests,
             cwd=src, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return None  # not counted: the number is unknown, not zero
@@ -1981,6 +1991,9 @@ def main(argv=None):
                        "`common --config=remote`")
         p.add_argument("--gate", default=gate,
                        help="the Bazel gate every Bazel run goes through")
+        p.add_argument("--jobs", type=int, default=DEFAULT_JOBS, metavar="N",
+                       help="Bazel's --jobs and --local_test_jobs for the "
+                       "baseline and each mutant")
         p.add_argument("--trim-disk-cache", default="", metavar="DIR",
                        help="after each mutant, remove from the Bazel disk "
                        "cache in DIR what was added since the baseline; only "
