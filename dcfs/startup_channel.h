@@ -16,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
+#include "dcfs/mount_dcfs.h"
 
 namespace dcfs {
 
@@ -40,6 +41,10 @@ class StartupReporter {
   void Fail(const absl::Status &status);
 
  private:
+  // The one report: sent whole, then the channel closed. What cannot be sent
+  // or closed is logged.
+  void Report(const StartupReport &report);
+
   FileDescriptor channel_;
 };
 

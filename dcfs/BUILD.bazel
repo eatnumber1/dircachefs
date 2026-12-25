@@ -2180,7 +2180,8 @@ wrapped_qemu_cc_test(
 
 
 # Step 15.2: ForkDaemon's parent side; the wrap of setsid fails a detach,
-# those of read and waitpid the wrapper's own read of the report and wait.
+# those of read and waitpid the wrapper's own read of the report and wait,
+# those of send and close the daemon's own.
 wrapped_qemu_cc_test(
     name = "startup_channel_fault_test",
     wrappers = "suite",
@@ -2190,6 +2191,8 @@ wrapped_qemu_cc_test(
         "-Wl,--wrap=setsid",
         "-Wl,--wrap=read",
         "-Wl,--wrap=waitpid",
+        "-Wl,--wrap=send",
+        "-Wl,--wrap=close",
     ],
     deps = [
       "//dcfs/testonly:wrapper_calls",
@@ -2200,6 +2203,7 @@ wrapped_qemu_cc_test(
       ":backing_syscalls",
       ":syscalls_process",
       "@absl//absl/base:core_headers",
+      "@absl//absl/base:nullability",
       "@absl//absl/functional:function_ref",
       "@absl//absl/log:log_entry",
       "@absl//absl/log:log_sink",

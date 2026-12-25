@@ -21,6 +21,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/fork_split.h"
 #include "dcfs/mount_dcfs.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 
@@ -47,6 +48,17 @@ absl::StatusOr<std::string> ReadReport(const FileDescriptor &fd) {
   }
 }
 
+// All of `bytes` on the channel: a stream socket may take less than it is
+// given. MSG_NOSIGNAL: a wrapper that is gone is a status, not a signal.
+absl::Status SendAll(const FileDescriptor &channel, std::string_view bytes) {
+  while (!bytes.empty()) {
+    ASSIGN_OR_RETURN(size_t sent, syscalls::send(channel, bytes.data(),
+                                                 bytes.size(), MSG_NOSIGNAL));
+    bytes.remove_prefix(sent);
+  }
+  return absl::OkStatus();
+}
+
 // The daemon's own half of the fork: its own session, no controlling
 // terminal, nothing held on the directory the wrapper ran in, stdio on
 // /dev/null (a daemon that kept the wrapper's pipes open would keep
@@ -69,32 +81,34 @@ StartupReporter::StartupReporter(FileDescriptor channel)
 
 void StartupReporter::Warn(std::string_view warning) {
   if (!pending()) return;
-  std::string bytes = EncodeStartupWarning(warning);
-  syscalls::send(channel_, bytes.data(), bytes.size(), MSG_NOSIGNAL)
-      .status()
-      .IgnoreError();
+  if (absl::Status sent = SendAll(channel_, EncodeStartupWarning(warning));
+      !sent.ok()) {
+    LOG(ERROR) << "Could not send a warning to the waiting wrapper: " << sent;
+  }
 }
 
-void StartupReporter::Ready() {
-  if (!pending()) return;
-  const std::string bytes = EncodeStartupReport({.ready = true, .message = ""});
-  // MSG_NOSIGNAL: a wrapper that is gone is not worth dying for.
-  syscalls::send(channel_, bytes.data(), bytes.size(), MSG_NOSIGNAL)
-      .status()
-      .IgnoreError();
-  channel_.Close().IgnoreError();
-}
+void StartupReporter::Ready() { Report({.ready = true, .message = ""}); }
 
 void StartupReporter::Fail(const absl::Status &status) {
+  Report({.ready = false,
+          .exit_status = ExitStatusFor(status),
+          .message = status.ToString()});
+}
+
+void StartupReporter::Report(const StartupReport &report) {
   if (!pending()) return;
-  const std::string bytes =
-      EncodeStartupReport({.ready = false,
-                           .exit_status = ExitStatusFor(status),
-                           .message = status.ToString()});
-  syscalls::send(channel_, bytes.data(), bytes.size(), MSG_NOSIGNAL)
-      .status()
-      .IgnoreError();
-  channel_.Close().IgnoreError();
+  if (absl::Status sent = SendAll(channel_, EncodeStartupReport(report));
+      !sent.ok()) {
+    // The wrapper learns nothing, or half: the daemon's log has what was lost.
+    LOG(ERROR) << "Could not tell the waiting wrapper "
+               << (report.ready ? "that dcfs is serving"
+                                : absl::StrCat("that the start failed (",
+                                               report.message, ")"))
+               << ": " << sent;
+  }
+  if (absl::Status closed = channel_.Close(); !closed.ok()) {
+    LOG(ERROR) << "Could not close the startup channel: " << closed;
+  }
 }
 
 namespace {
@@ -141,7 +155,7 @@ int AwaitReportAndExit(FileDescriptor parent_end, pid_t child) {
 // The daemon's half: it holds the reporting end.
 absl::StatusOr<StartupReporter> BecomeDaemon(FileDescriptor parent_end,
                                              FileDescriptor child_end) {
-  parent_end.Close().IgnoreError();
+  LogIfFailed(parent_end.Close(), "the close of the wrapper's end");
   StartupReporter reporter(std::move(child_end));
   // A daemon that cannot detach says so through the channel, like any other
   // failure to start.
@@ -160,7 +174,7 @@ absl::StatusOr<StartupReporter> ForkDaemon() {
   return ForkSplit(
       [&] { return BecomeDaemon(std::move(parent_end), std::move(child_end)); },
       [&](pid_t child) -> int {
-        child_end.Close().IgnoreError();
+        LogIfFailed(child_end.Close(), "the close of the daemon's end");
         return AwaitReportAndExit(std::move(parent_end), child);
       });
 }
