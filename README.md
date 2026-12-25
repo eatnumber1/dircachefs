@@ -2135,6 +2135,11 @@ recovery protocol, concurrency, and the test strategy.
   sees `EIO`.** The kernel opens the backing file itself for each open of a
   file through dcfs, and answers any failure of that with `EIO`, not with
   the refusal's own error (`EPERM`, `EACCES`).
+- **`st_blksize` is a power of two.** The kernel's FUSE client rounds what
+  dcfs says down to one (`fs/fuse/dir.c:fuse_fillattr`, Linux v6.12 to v7.3).
+  Natively xfs says the stripe's width when it is mounted with `largeio`, and
+  the extent size for a file of its realtime volume, which need not be one. It
+  is the I/O size a program is advised to use, and nothing else.
 - **Something mounted on a file in dcfs, or on anything once dcfs has died,
   can be detached by a create of that name.** The kernel asks dcfs again for a
   name in the dcfs mount at each exclusive create of it, `mkdir` (so at a
