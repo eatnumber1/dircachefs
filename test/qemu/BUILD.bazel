@@ -9967,6 +9967,7 @@ qemu_cc_test(
             ":fault_disk",
             ":guest",
             "//dcfs:backing_syscalls",
+            "//dcfs:file_handle",
             "//dcfs:status",
             "//dcfs:syscalls",
             "//dcfs/testonly:assert_ok_and_assign",

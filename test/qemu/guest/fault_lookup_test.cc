@@ -35,6 +35,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -52,6 +53,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::ElementsAre;
+using ::testing::Not;
 
 // mount(2)'s filesystem type.
 constexpr std::string_view kFstype = DCFS_BACKING_FSTYPE;
@@ -62,6 +64,7 @@ constexpr std::string_view kSrc = "/src";
 constexpr std::string_view kMnt = "/mnt";
 constexpr std::string_view kKnown = "/d1/known";
 constexpr std::string_view kKnownContents = "known\n";
+constexpr std::string_view kFar = "/pad/far";
 // Files on each side of the one the cold lookup needs, in directories made
 // before it, so that its inode lies in metadata neither the mount nor the
 // listing of the served root reads: btrfs numbers inodes in creation order,
@@ -144,11 +147,13 @@ class FaultLookupTest : public ::testing::Test {
 void MakeLayout() {
   std::string backing_known = absl::StrCat(kSrc, kKnown);
   if (StatErrno(backing_known) == 0) return;
-  for (std::string_view dir : {"/d1", "/pad", "/pad2"}) {
+  for (std::string_view dir : {"/d1", "/pad", "/pad2", "/native"}) {
     ASSERT_THAT(Mkdir(absl::StrCat(kSrc, dir)), IsOk());
   }
   ASSERT_THAT(MakePadding(absl::StrCat(kSrc, "/pad"), kPaddingFilesPerSide),
               IsOk());
+  // MountOverANameTest's, far from the root's inode.
+  ASSERT_THAT(Mkdir(absl::StrCat(kSrc, kFar)), IsOk());
   std::string d1_dir = absl::StrCat(kSrc, "/d1");
   ASSERT_THAT(MakePadding(d1_dir, kXfsInodesPerChunk), IsOk());
   ASSERT_THAT(WriteFile(backing_known, kKnownContents), IsOk());
@@ -248,20 +253,21 @@ absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
   return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
 }
 
-// The snapshot kSnapshot of a subvolume that held another one, d1/sub, whose
-// place in the snapshot is an empty directory (fs/btrfs/inode.c:
-// new_simple_dir). d1 is among the padding of MakeLayout.
+// The snapshot kSnapshot of a subvolume that held another one, kFar's sub,
+// whose place in the snapshot is an empty directory (fs/btrfs/inode.c:
+// new_simple_dir). kFar is among padding as in MakeLayout.
 constexpr std::string_view kSnapshot = "/src/snapshot";
 absl::Status MakeSnapshotWithAPlaceholder() {
   constexpr std::string_view kOrigin = "/src/origin";
   constexpr std::string_view kName = "snapshot";
   RETURN_IF_ERROR(MakeSubvolume(kSrc, "origin"));
-  for (std::string_view dir : {"/pad", "/d1", "/pad2"}) {
+  for (std::string_view dir :
+       {std::string_view("/pad"), kFar, std::string_view("/pad2")}) {
     std::string path = absl::StrCat(kOrigin, dir);
     RETURN_IF_ERROR(Mkdir(path));
-    if (dir != "/d1") RETURN_IF_ERROR(MakePadding(path, kPaddingFilesPerSide));
+    if (dir != kFar) RETURN_IF_ERROR(MakePadding(path, kPaddingFilesPerSide));
   }
-  RETURN_IF_ERROR(MakeSubvolume(absl::StrCat(kOrigin, "/d1"), "sub"));
+  RETURN_IF_ERROR(MakeSubvolume(absl::StrCat(kOrigin, kFar), "sub"));
   btrfs_ioctl_vol_args_v2 args = {};
   kName.copy(args.name, sizeof(args.name) - 1);
   ASSIGN_OR_RETURN(FileDescriptor from,
@@ -284,101 +290,158 @@ class MountOverANameTest : public FaultLookupTest {
       ASSERT_THAT(MakeSubvolume(kSrc, "sub"), IsOk());
       ASSERT_THAT(MakeSnapshotWithAPlaceholder(), IsOk());
     }
+    ASSERT_THAT(Mkdir(cache_dir_), IsOk());
+    ASSERT_THAT(
+        BackingMount("tmpfs", cache_dir_, "tmpfs", 0, cache_options_.c_str()),
+        IsOk());
   }
 
-  // Serves `source`, mounts on `names_`, and natively on pad, then has the
-  // backing's reads fail from a create in d1 on.
-  void ServeWithD1Unknown(std::string_view source) {
-    // Afresh, as in the test above.
+  // A case that failed half way leaves nothing mounted for the next.
+  void TearDown() override {
+    far_ = FileDescriptor();
+    backing_ = FileDescriptor();
+    EXPECT_THAT(disk_->Heal(), IsOk());
+    UnmountWhatIsOnTop();
+    FaultLookupTest::TearDown();
+    EXPECT_THAT(BackingUmount2(cache_dir_, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), cache_dir_, AT_REMOVEDIR),
+                IsOk());
+  }
+
+  void StartDcfs(std::string_view source) {
+    ASSERT_OK_AND_ASSIGN(
+        mount_, DcfsMount::Start({.source = std::string(source),
+                                  .mountpoint = std::string(kMnt),
+                                  .cache_db = absl::StrCat(cache_dir_, "/db"),
+                                  .flags = {"mountpoints=pad2"}}));
+  }
+
+  // Serves `source` with something mounted on each of `names_`, and natively on
+  // native_, and no read of the backing answered any more. dcfs has kFar's
+  // attributes unknown, since a create in it failed.
+  //
+  // That kFar cannot be read rests on no cache being dropped, which not every
+  // filesystem does (btrfs before Linux v6.16: kPaddingFilesPerSide): dcfs
+  // learns the names in a run before this one, and the backing is then mounted
+  // afresh, so that nothing has read kFar since.
+  void ServeWithFarUnknown(std::string_view source) {
+    ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+    quiet_.emplace(std::move(quiet));
+    std::string served_far = absl::StrCat(kMnt, kFar);
+    ASSERT_NO_FATAL_FAILURE(StartDcfs(source));
+    ASSERT_THAT(ListDirectory(served_far), IsOk());
+    ASSERT_EQ(StatErrno(served_far), 0);
+    for (const std::string &name : names_) {
+      ASSERT_EQ(StatErrno(absl::StrCat(kMnt, name)), 0);
+    }
+    ASSERT_THAT(mount_->Unmount(), IsOk());
+    mount_.reset();
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor pad,
+        BackingOpenat(DirFd::Cwd(), absl::StrCat(source, "/pad"), O_RDONLY));
+    ASSERT_OK_AND_ASSIGN(far_handle_, FileHandle::FromDirEntry(pad, "far"));
+    pad = FileDescriptor();
     ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
     backing_mounted_ = false;
     ASSERT_THAT(MountBacking(*disk_), IsOk());
     backing_mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
-    quiet_.emplace(std::move(quiet));
-    ASSERT_OK_AND_ASSIGN(
-        mount_, DcfsMount::Start(
-                    {.source = std::string(source),
-                     .mountpoint = std::string(kMnt),
-                     .cache_db = absl::StrCat(TestTmp(), "/",
-                                              ::testing::UnitTest::GetInstance()
-                                                  ->current_test_info()
-                                                  ->name(),
-                                              ".db"),
-                     .flags = {"mountpoints=pad2"}}));
-    // What is below a mount on it, for the create and the stat.
-    ASSERT_OK_AND_ASSIGN(
-        d1_, BackingOpenat(DirFd::Cwd(), absl::StrCat(kMnt, "/d1"), O_PATH));
-    ASSERT_THAT(MountOnTop(native_), IsOk());
+
+    ASSERT_NO_FATAL_FAILURE(StartDcfs(source));
+    // What is below a mount on it, for the create and the stats.
+    ASSERT_OK_AND_ASSIGN(far_, BackingOpenat(DirFd::Cwd(), served_far, O_PATH));
+    std::vector<std::string> paths = {native_};
     for (const std::string &name : names_) {
-      ASSERT_THAT(MountOnTop(absl::StrCat(kMnt, name)), IsOk());
+      paths.push_back(absl::StrCat(kMnt, name));
     }
-    ASSERT_THAT(DropCachesQuiesced(kSrc), IsOk());
+    for (const std::string &path : paths) {
+      ASSERT_THAT(MountOnTop(path), IsOk()) << path;
+      on_top_.push_back(path);
+    }
+    ASSERT_OK_AND_ASSIGN(backing_, BackingOpenat(DirFd::Cwd(), kSrc, O_RDONLY));
     ASSERT_THAT(disk_->ErrorReads(), IsOk());
-    ASSERT_THAT(DropCaches(kSrc), IsOk());
-    // The create marks d1's attributes unknown, fails, and cannot read them
-    // again.
+    // The open dcfs makes, natively: a failed read leaves nothing in memory.
+    ASSERT_THAT(far_handle_.OpenOn(backing_, O_RDONLY), Not(IsOk()))
+        << "kFar was in memory: something had read it";
     ASSERT_EQ(
         StatusToErrno(
-            BackingOpenat(d1_, "new", O_CREAT | O_WRONLY, kFileMode).status()),
+            BackingOpenat(far_, "new", O_CREAT | O_WRONLY, kFileMode).status()),
         EIO);
-    ASSERT_THAT(DropCaches(kSrc), IsOk());
+    ASSERT_EQ(FarAsDcfsHasIt(), "EIO");
   }
 
-  // ... and a stat of d1 says `d1_errno` after it.
-  void ExpectEachMountOutlivesAMkdir(int d1_errno) {
-    EXPECT_EQ(MkdirOverAMount(native_), "EEXIST, mounted") << "natively";
-    EXPECT_THAT(BackingUmount2(native_, 0), IsOk());
-    for (const std::string &name : names_) {
-      std::string path = absl::StrCat(kMnt, name);
-      EXPECT_EQ(MkdirOverAMount(path), "EEXIST, mounted") << name;
-      // Not there where the kernel detached it.
-      BackingUmount2(path, 0).IgnoreError();
+  // What a stat of kFar says that the kernel does not answer itself. The kernel
+  // holds its attributes since before the create, which changed nothing.
+  std::string FarAsDcfsHasIt() {
+    return ErrnoToErrorName(StatusToErrno(
+        BackingStatx(far_, "", AT_EMPTY_PATH | AT_STATX_FORCE_SYNC,
+                     STATX_BASIC_STATS)
+            .status()));
+  }
+
+  void UnmountWhatIsOnTop() {
+    for (const std::string &path : std::exchange(on_top_, {})) {
+      EXPECT_THAT(BackingUmount2(path, 0), IsOk()) << path;
     }
-    EXPECT_EQ(ErrnoToErrorName(StatusToErrno(BackingFstat(d1_).status())),
-              ErrnoToErrorName(d1_errno));
-    d1_ = FileDescriptor();
   }
 
-  std::vector<std::string> names_ = {"/d1", "/pad2"};
-  std::string native_ = absl::StrCat(kSrc, "/pad");
-  FileDescriptor d1_;
+  // ... and a stat of kFar says `far_errno` after it.
+  void ExpectEachMountOutlivesAMkdir(std::string_view far_errno) {
+    EXPECT_EQ(MkdirOverAMount(native_), "EEXIST, mounted") << "natively";
+    for (const std::string &name : names_) {
+      EXPECT_EQ(MkdirOverAMount(absl::StrCat(kMnt, name)), "EEXIST, mounted")
+          << name;
+    }
+    // What is below them is asked for after this.
+    UnmountWhatIsOnTop();
+    EXPECT_EQ(ErrnoToErrorName(StatusToErrno(BackingFstat(far_).status())),
+              far_errno);
+  }
+
+  std::vector<std::string> names_ = {std::string(kFar), "/pad2"};
+  std::string native_ = absl::StrCat(kSrc, "/native");
+  // The paths with something mounted on them now.
+  std::vector<std::string> on_top_;
+  // The cache's disk: a tmpfs, which frees no block later than it is freed,
+  // where a journal gives some back at its next commit.
+  std::string cache_options_ = "size=16m";
+  std::string cache_dir_ = absl::StrCat(TestTmp(), "/cache");
+  FileDescriptor far_;
+  // The backing's root, and kFar's handle on it.
+  FileDescriptor backing_;
+  FileHandle far_handle_;
   std::optional<QuietWriteback> quiet_;
 };
 
 TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheBackingsReadsFailing) {
   if (OnBtrfs()) names_.emplace_back("/sub");
-  ASSERT_NO_FATAL_FAILURE(ServeWithD1Unknown(kSrc));
+  ASSERT_NO_FATAL_FAILURE(ServeWithFarUnknown(kSrc));
   // The mkdir's LOOKUP met the failure, and what it answered serves nobody.
-  ExpectEachMountOutlivesAMkdir(EIO);
-  EXPECT_THAT(disk_->Heal(), IsOk());
+  ExpectEachMountOutlivesAMkdir("EIO");
 }
 
 // A snapshot's placeholder is looked up at each walk, and made from its
 // parent's attributes (DirCacheFS::PlaceholderAttr).
 TEST_F(MountOverANameTest, OutlivesAWalkOfAPlaceholderWithItsParentUnreadable) {
   if (!OnBtrfs()) GTEST_SKIP() << "needs a btrfs snapshot";
-  names_ = {"/d1/sub"};
-  ASSERT_NO_FATAL_FAILURE(ServeWithD1Unknown(kSnapshot));
-  // dcfs cannot read d1's attributes. The kernel holds them, as the failed
-  // create changed nothing, and walks through d1 to the placeholder.
-  EXPECT_EQ(
-      StatusToErrno(BackingStatx(d1_, "", AT_EMPTY_PATH | AT_STATX_FORCE_SYNC,
-                                 STATX_BASIC_STATS)
-                        .status()),
-      EIO);
-  ExpectEachMountOutlivesAMkdir(0);
-  EXPECT_THAT(disk_->Heal(), IsOk());
+  names_ = {absl::StrCat(kFar, "/sub")};
+  ASSERT_NO_FATAL_FAILURE(ServeWithFarUnknown(kSnapshot));
+  // The kernel walks through kFar by the attributes it holds, to the
+  // placeholder.
+  ExpectEachMountOutlivesAMkdir("OK");
 }
 
 // The backing answers again, and dcfs cannot record what it says.
 TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheCachesDiskFull) {
   if (OnBtrfs()) names_.emplace_back("/sub");
-  ASSERT_NO_FATAL_FAILURE(ServeWithD1Unknown(kSrc));
+  ASSERT_NO_FATAL_FAILURE(ServeWithFarUnknown(kSrc));
   ASSERT_THAT(disk_->Heal(), IsOk());
-  // Every block, the last ones by ever smaller writes.
+  // So the handle was right, and its open failed for the disk alone.
+  ASSERT_THAT(far_handle_.OpenOn(backing_, O_RDONLY), IsOk());
+  // Every block, the last ones by ever smaller writes. A record is a frame of
+  // SQLite's WAL at its end, longer than a page (https://sqlite.org/
+  // fileformat2.html, "WAL Frame Format"), so it needs one more block.
   constexpr size_t kChunk = size_t{1} << 20;
-  std::string filler = absl::StrCat(TestTmp(), "/filler");
+  std::string filler = absl::StrCat(cache_dir_, "/filler");
   ASSERT_THAT(WriteFile(filler), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor fill,
                        BackingOpenat(DirFd::Cwd(), filler, O_WRONLY));
@@ -388,8 +451,9 @@ TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheCachesDiskFull) {
       chunk.resize(chunk.size() / 2);
     }
   }
-  ExpectEachMountOutlivesAMkdir(ENOSPC);
-  EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
+  fill = FileDescriptor();
+  ASSERT_EQ(FarAsDcfsHasIt(), "ENOSPC");
+  ExpectEachMountOutlivesAMkdir("ENOSPC");
 }
 
 }  // namespace
