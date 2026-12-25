@@ -1604,6 +1604,7 @@ void RegisterMutation(Context &ctx, std::span<const InodeId> ids,
   for (InodeId id : ids) {
     bool seen = false;
     for (const auto &entry : out) seen = seen || entry.first == id;
+    // (In flight twice, it would be owned by no one.)
     if (seen) continue;
     Touch(fills, id);
     ++fills.inflight[id];
@@ -2490,9 +2491,11 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
   // writable open ended since (the model's SyncClearsD, SyncKeepsWriting).
   // Those are known from memory without reading the table: CanFill fails
   // for every inode if the snapshot is older than the guards' floor, else
-  // exactly for the ids in flight and those touched after the snapshot. In
-  // inode order: a hash set's order follows the address the binary was
-  // loaded at, and the cache database's writes must not.
+  // exactly for the ids in flight and those touched after the snapshot.
+  // (CanFill itself is not asked: it answers for one id, and which to ask for
+  // is what the comparisons here say. dcfs/fill_guards_test.cc holds them to
+  // the same rule.) In inode order: a hash set's order follows the address the
+  // binary was loaded at, and the cache database's writes must not.
   absl::btree_set<InodeId> whole(keep.begin(), keep.end());
   whole.insert(synced.open_for_write.begin(), synced.open_for_write.end());
   bool guards_forgot = synced.fills.seq < ctx.fills.floor;

@@ -3937,6 +3937,34 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "fill_guards_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fill_guards_test.cc"],
+    deps = [
+      ":context",
+      ":metadata_cache",
+      ":migrate",
+      ":mount_fds",
+      ":sqlite",
+      ":status",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:cache_rows",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/base:nullability",
+      "@absl//absl/container:btree",
+      "@absl//absl/container:flat_hash_set",
+      "@absl//absl/random",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
+)
+
 qemu_cc_test(
     name = "metadata_cache_test",
     size = "small",
