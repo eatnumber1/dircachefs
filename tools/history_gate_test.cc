@@ -3788,6 +3788,16 @@ TEST_F(DiffCoverageTest, ARunThatLeavesNoLinkToItsReportIsNoVerdict) {
   EXPECT_EQ(Log(".diffcov"), "") << "an old report was judged";
 }
 
+// A link of an earlier run that cannot be removed (a directory stands where it
+// goes) might stay, and its report be judged as this run's: no verdict.
+TEST_F(DiffCoverageTest, ALinkOfAnEarlierRunThatCannotBeRemovedIsNoVerdict) {
+  ChangeWidget();
+  Run("mkdir", {Path("bazel-coverage-out")});
+  Expect(2, "of an earlier run cannot be removed from", {base_, "HEAD"},
+         Dependents("//tools:widget_test"));
+  EXPECT_EQ(Log(".diffcov"), "") << "a report was judged";
+}
+
 // A PATH whose only python3 is one that removes itself once a query (`label
 // kind(`, the first, or `label let t`, the second) has been asked: the gate
 // resolves python3 for each run, so the run after it finds none.

@@ -219,6 +219,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
@@ -812,6 +813,9 @@ class Gate {
                   Selection *chosen);
   bool ListTests(std::vector<std::string> argv, const std::string &where,
                  absl::btree_set<std::string> *tests, bool filtered = false);
+  // How many listings have been made: each one's event file has a name of its
+  // own, so that none is read that an earlier listing left.
+  int listings_ = 0;
   bool RunCoverage(const std::vector<std::string> &tests,
                    const std::vector<std::string> &flags, std::string *output,
                    int *code);
@@ -2143,7 +2147,12 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &judged,
   int code = 0;
   // An earlier run's link would lead to that run's report.
   std::string link = absl::StrCat(wt_, "/", kCoverageLink);
-  syscalls::unlink(link).IgnoreError();
+  absl::Status removed = syscalls::unlink(link);
+  if (!removed.ok() && dcfs::StatusToErrno(removed) != ENOENT) {
+    return Die(absl::StrCat(kCoverageNoVerdict, " (the link ", kCoverageLink,
+                            " of an earlier run cannot be removed from ", wt_,
+                            ": ", removed.ToString(), ")"));
+  }
   if (!RunCoverage(tests, CoverageTestFlags(), &output, &code)) return false;
   if (code == kBazelTestsFailed) {
     RefuseFailedCoverage(judged, tests, output);
@@ -3379,10 +3388,10 @@ absl::StatusOr<absl::btree_set<std::string>> ReadListing(
 // analysis, or an event file, that fails is no verdict.
 bool Gate::ListTests(std::vector<std::string> argv, const std::string &where,
                      absl::btree_set<std::string> *tests, bool filtered) {
-  std::string events = absl::StrCat(scratch_, "/events_", where, ".jsonl");
-  // A file an earlier listing of the same checkout left would be read as this
-  // one's if Bazel wrote none.
-  syscalls::unlink(events).IgnoreError();
+  // A name no earlier listing used: a file an earlier listing of the same
+  // checkout left would be read as this one's if Bazel wrote none.
+  std::string events =
+      absl::StrCat(scratch_, "/events_", where, "_", ++listings_, ".jsonl");
   argv.insert(std::ranges::find(argv, "--"),
               {"--nobuild", absl::StrCat("--build_event_json_file=", events)});
   absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);

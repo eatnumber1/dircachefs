@@ -2483,8 +2483,6 @@ tools/history_gate_fixture.cc|main|failure_dropped|1
 tools/history_gate_main.cc|Gate::CheckDiffCoverage|failure_dropped|1
 tools/history_gate_main.cc|Gate::CopyAgents|failure_dropped|1
 tools/history_gate_main.cc|Gate::KeepList|failure_dropped|3
-tools/history_gate_main.cc|Gate::ListTests|failure_dropped|1
-tools/history_gate_main.cc|Gate::MeasureCoverage|failure_dropped|1
 tools/history_gate_main.cc|Gate::RemoveStaleScratch|failure_dropped|3
 tools/history_gate_main.cc|Gate::RunLegacy|failure_dropped|1
 tools/history_gate_main.cc|Gate::TakeOutput|failure_dropped|1
