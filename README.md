@@ -2123,7 +2123,8 @@ recovery protocol, concurrency, and the test strategy.
   cannot be read or the cache database's disk is full, and dcfs does not hold
   the file's attributes; for every name when dcfs has died. Later writes then go
   to what is below. Mount it again (`findmnt` shows whether it is there). A
-  directory is not at risk while dcfs runs
+  directory is not at risk while dcfs runs, unless the backing never gave a
+  valid time for it
   (`test/qemu/guest/fault_lookup_test.cc`).
 - **inotify and fanotify on the mount see only changes made through the
   mount.** A change made on the backing raises no event on the mount, as

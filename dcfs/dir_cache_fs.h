@@ -505,7 +505,8 @@ class DirCacheFS : private Bookkeeping {
   // new_simple_dir; APlaceholderIsMadeAnewAtEachInstantiation): mode 040755,
   // nlink 1, no size, blocks or birth time, owner and atime its parent's as
   // dcfs serves them, ctime and mtime now (russ, 2026-12-16). No disk. The
-  // instance is kept in placeholders_ while the kernel holds the nodeid.
+  // instance is kept in placeholders_ while the kernel holds the nodeid, and
+  // is the answer to a LOOKUP too when the parent's attributes cannot be read.
   absl::StatusOr<ReplyAttr> PlaceholderAttr(const SubvolumeRow &stub);
 
   // Whether stub `id` is such a placeholder, and not an automount point, whose

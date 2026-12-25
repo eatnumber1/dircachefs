@@ -9929,6 +9929,9 @@ qemu_cc_test(
         # local_defines), so the single quotes keep the double ones.
         local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
         modules = ["dm_flakey"],
+        expected_skips = {} if fstype == "btrfs" else {
+            "MountOverANameTest.OutlivesAWalkOfAPlaceholderWithItsParentUnreadable": "only btrfs has snapshots with a placeholder",
+        },
         deps = [
             ":fault_disk",
             ":guest",

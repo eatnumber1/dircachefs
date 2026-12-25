@@ -4100,23 +4100,34 @@ known ones and an attribute timeout of 0. The node id, the generation and the
 type, which the kernel compares (`fuse_stale_inode`), are the row's own and
 never change; the others may be old, and nobody is served them:
 
-- a `stat` sends a GETATTR, which gets the error;
+- a `stat` sends a GETATTR, which gets the error (one with
+  `AT_STATX_DONT_SYNC` is served the old ones, as it asks for);
 - so does every walk through the directory: `fuse_permission` asks again first
   when the timeout has ended, before it looks at the mode. In an RCU walk
   `fuse_perm_getattr` says `-ECHILD`, and the walk is done again with a
   reference; one that starts at a descriptor already open begins with the same
   check (`fs/namei.c:may_lookup`, whose shortcuts are for filesystems that ask
   for them, which FUSE does not). Only the directory descriptor's own reads
-  need no permission, as natively.
+  need no permission, as natively;
+- the kernel checks a chmod's owner, and a sticky directory's at an unlink or
+  rename, without asking first. Those changes run as the caller ("Caller
+  credentials"), so the backing filesystem judges again.
 
 `formal/kcache.tla`'s `LookupUnread` is this step: with the usual timeout the
 kernel serves the old attributes (`known_bugs/kcache_unread_lookup_timeout`).
 
 A file gets the error still. The kernel installs a reply's size whatever the
 timeout, and without passthrough an `O_APPEND` write goes to the size it holds
-(`fuse_cache_write_iter`), so an old one could have it write over data. A stub
-and a `dcfs.mountpoints` name need none of this: they are answered without the
-disk. A daemon that has died answers nothing (README, "Limitations").
+(`fuse_cache_write_iter`), so an old one could have it write over data. To
+answer for a file that nobody has open would take a count of all opens, and an
+open that the kernel has allowed already may be on its way. A directory whose
+row never had times (the backing reported none that is a time) gets the error
+too: there is nothing to answer.
+
+A stub and a `dcfs.mountpoints` name need none of this: they are answered
+without the disk. But a snapshot's placeholder is made from its parent's
+attributes at each walk; when those cannot be read the kernel gets the instance
+it holds (`DirCacheFS::PlaceholderAttr`). A daemon that has died answers nothing (README, "Limitations").
 `test/qemu/guest/fault_lookup_test.cc:MountOverANameTest` shows each beside the
 native answer.
 

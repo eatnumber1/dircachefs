@@ -13,6 +13,7 @@
 
 #include <fcntl.h>
 #include <linux/btrfs.h>
+#include <linux/stat.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -39,6 +40,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fault_disk.h"
@@ -214,6 +216,7 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
   EXPECT_THAT(mount_->Running(), IsOk()) << "the daemon died after the heal";
 }
 
+constexpr mode_t kFileMode = 0644;
 // The file that shows which filesystem a path leads to: the one mounted there.
 constexpr std::string_view kOnTop = "on_top";
 
@@ -236,29 +239,56 @@ absl::Status MountOnTop(std::string_view path) {
 // A function, not a constant: the branch it guards is built everywhere.
 bool OnBtrfs() { return kFstype == "btrfs"; }
 
-// Makes the subvolume `name` in kSrc.
-absl::Status MakeSubvolume(std::string_view name) {
+// Makes the subvolume `name` in `dir`.
+absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
   struct btrfs_ioctl_vol_args args = {};
   name.copy(args.name, sizeof(args.name) - 1);
-  ASSIGN_OR_RETURN(FileDescriptor source,
-                   BackingOpenat(DirFd::Cwd(), kSrc, O_RDONLY));
-  return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(source, &args).status();
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY));
+  return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
 }
 
-// dcfs with names the kernel holds, on which something is mounted next: d1,
-// whose attributes dcfs does not know; pad2, a name of dcfs.mountpoints; and on
-// btrfs sub, a subvolume's stub.
+// The snapshot kSnapshot of a subvolume that held another one, d1/sub, whose
+// place in the snapshot is an empty directory (fs/btrfs/inode.c:
+// new_simple_dir). d1 is among the padding of MakeLayout.
+constexpr std::string_view kSnapshot = "/src/snapshot";
+absl::Status MakeSnapshotWithAPlaceholder() {
+  constexpr std::string_view kOrigin = "/src/origin";
+  constexpr std::string_view kName = "snapshot";
+  RETURN_IF_ERROR(MakeSubvolume(kSrc, "origin"));
+  for (std::string_view dir : {"/pad", "/d1", "/pad2"}) {
+    std::string path = absl::StrCat(kOrigin, dir);
+    RETURN_IF_ERROR(Mkdir(path));
+    if (dir != "/d1") RETURN_IF_ERROR(MakePadding(path, kPaddingFilesPerSide));
+  }
+  RETURN_IF_ERROR(MakeSubvolume(absl::StrCat(kOrigin, "/d1"), "sub"));
+  btrfs_ioctl_vol_args_v2 args = {};
+  kName.copy(args.name, sizeof(args.name) - 1);
+  ASSIGN_OR_RETURN(FileDescriptor from,
+                   BackingOpenat(DirFd::Cwd(), kOrigin, O_RDONLY));
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::Cwd(), kSrc, O_RDONLY));
+  return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
+                                                {.args = args, .named = from})
+      .status();
+}
+
+// A mounted name whose object's attributes dcfs does not know and cannot read
+// or record. Everything else is answered from the cache.
 class MountOverANameTest : public FaultLookupTest {
  protected:
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(FaultLookupTest::SetUp());
     ASSERT_NO_FATAL_FAILURE(MakeLayout());
-    if (OnBtrfs()) {
-      names_.emplace_back("/sub");
-      if (StatErrno(absl::StrCat(kSrc, "/sub")) != 0) {
-        ASSERT_THAT(MakeSubvolume("sub"), IsOk());
-      }
+    if (OnBtrfs() && StatErrno(kSnapshot) != 0) {
+      ASSERT_THAT(MakeSubvolume(kSrc, "sub"), IsOk());
+      ASSERT_THAT(MakeSnapshotWithAPlaceholder(), IsOk());
     }
+  }
+
+  // Serves `source`, mounts on `names_`, and natively on pad, then has the
+  // backing's reads fail from a create in d1 on.
+  void ServeWithD1Unknown(std::string_view source) {
     // Afresh, as in the test above.
     ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
     backing_mounted_ = false;
@@ -268,7 +298,7 @@ class MountOverANameTest : public FaultLookupTest {
     quiet_.emplace(std::move(quiet));
     ASSERT_OK_AND_ASSIGN(
         mount_, DcfsMount::Start(
-                    {.source = std::string(kSrc),
+                    {.source = std::string(source),
                      .mountpoint = std::string(kMnt),
                      .cache_db = absl::StrCat(TestTmp(), "/",
                                               ::testing::UnitTest::GetInstance()
@@ -276,53 +306,75 @@ class MountOverANameTest : public FaultLookupTest {
                                                   ->name(),
                                               ".db"),
                      .flags = {"mountpoints=pad2"}}));
-    // The kernel keeps the names while the caches are dropped, as it keeps one
-    // that has something mounted on it.
-    std::vector<std::string> paths = {absl::StrCat(kSrc, "/pad")};
+    // What is below a mount on it, for the create and the stat.
+    ASSERT_OK_AND_ASSIGN(
+        d1_, BackingOpenat(DirFd::Cwd(), absl::StrCat(kMnt, "/d1"), O_PATH));
+    ASSERT_THAT(MountOnTop(native_), IsOk());
     for (const std::string &name : names_) {
-      paths.push_back(absl::StrCat(kMnt, name));
-    }
-    for (const std::string &path : paths) {
-      ASSERT_OK_AND_ASSIGN(FileDescriptor name,
-                           BackingOpenat(DirFd::Cwd(), path, O_PATH));
-      held_.push_back(std::move(name));
+      ASSERT_THAT(MountOnTop(absl::StrCat(kMnt, name)), IsOk());
     }
     ASSERT_THAT(DropCachesQuiesced(kSrc), IsOk());
     ASSERT_THAT(disk_->ErrorReads(), IsOk());
     ASSERT_THAT(DropCaches(kSrc), IsOk());
     // The create marks d1's attributes unknown, fails, and cannot read them
     // again.
-    ASSERT_EQ(StatusToErrno(WriteFile(absl::StrCat(kMnt, "/d1/new"))), EIO);
+    ASSERT_EQ(
+        StatusToErrno(
+            BackingOpenat(d1_, "new", O_CREAT | O_WRONLY, kFileMode).status()),
+        EIO);
     ASSERT_THAT(DropCaches(kSrc), IsOk());
   }
 
-  void ExpectEachMountOutlivesAMkdir() {
-    std::string native = absl::StrCat(kSrc, "/pad");
-    ASSERT_THAT(MountOnTop(native), IsOk());
-    EXPECT_EQ(MkdirOverAMount(native), "EEXIST, mounted") << "natively";
-    EXPECT_THAT(BackingUmount2(native, 0), IsOk());
+  // ... and a stat of d1 says `d1_errno` after it.
+  void ExpectEachMountOutlivesAMkdir(int d1_errno) {
+    EXPECT_EQ(MkdirOverAMount(native_), "EEXIST, mounted") << "natively";
+    EXPECT_THAT(BackingUmount2(native_, 0), IsOk());
     for (const std::string &name : names_) {
       std::string path = absl::StrCat(kMnt, name);
-      ASSERT_THAT(MountOnTop(path), IsOk());
       EXPECT_EQ(MkdirOverAMount(path), "EEXIST, mounted") << name;
       // Not there where the kernel detached it.
       BackingUmount2(path, 0).IgnoreError();
     }
-    held_.clear();
+    EXPECT_EQ(ErrnoToErrorName(StatusToErrno(BackingFstat(d1_).status())),
+              ErrnoToErrorName(d1_errno));
+    d1_ = FileDescriptor();
   }
 
   std::vector<std::string> names_ = {"/d1", "/pad2"};
-  std::vector<FileDescriptor> held_;
+  std::string native_ = absl::StrCat(kSrc, "/pad");
+  FileDescriptor d1_;
   std::optional<QuietWriteback> quiet_;
 };
 
 TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheBackingsReadsFailing) {
-  ExpectEachMountOutlivesAMkdir();
+  if (OnBtrfs()) names_.emplace_back("/sub");
+  ASSERT_NO_FATAL_FAILURE(ServeWithD1Unknown(kSrc));
+  // The mkdir's LOOKUP met the failure, and what it answered serves nobody.
+  ExpectEachMountOutlivesAMkdir(EIO);
+  EXPECT_THAT(disk_->Heal(), IsOk());
+}
+
+// A snapshot's placeholder is looked up at each walk, and made from its
+// parent's attributes (DirCacheFS::PlaceholderAttr).
+TEST_F(MountOverANameTest, OutlivesAWalkOfAPlaceholderWithItsParentUnreadable) {
+  if (!OnBtrfs()) GTEST_SKIP() << "needs a btrfs snapshot";
+  names_ = {"/d1/sub"};
+  ASSERT_NO_FATAL_FAILURE(ServeWithD1Unknown(kSnapshot));
+  // dcfs cannot read d1's attributes. The kernel holds them, as the failed
+  // create changed nothing, and walks through d1 to the placeholder.
+  EXPECT_EQ(
+      StatusToErrno(BackingStatx(d1_, "", AT_EMPTY_PATH | AT_STATX_FORCE_SYNC,
+                                 STATX_BASIC_STATS)
+                        .status()),
+      EIO);
+  ExpectEachMountOutlivesAMkdir(0);
   EXPECT_THAT(disk_->Heal(), IsOk());
 }
 
 // The backing answers again, and dcfs cannot record what it says.
 TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheCachesDiskFull) {
+  if (OnBtrfs()) names_.emplace_back("/sub");
+  ASSERT_NO_FATAL_FAILURE(ServeWithD1Unknown(kSrc));
   ASSERT_THAT(disk_->Heal(), IsOk());
   // Every block, the last ones by ever smaller writes.
   constexpr size_t kChunk = size_t{1} << 20;
@@ -336,7 +388,7 @@ TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheCachesDiskFull) {
       chunk.resize(chunk.size() / 2);
     }
   }
-  ExpectEachMountOutlivesAMkdir();
+  ExpectEachMountOutlivesAMkdir(ENOSPC);
   EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
 }
 

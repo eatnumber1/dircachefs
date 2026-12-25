@@ -1086,6 +1086,19 @@ void DirCacheFS::RetryRefusedDeletes() {
   }
 }
 
+namespace {
+
+// Whether a LOOKUP answers from what dcfs knows though the attributes could not
+// be read, for `unread`: not where the object is gone (ESTALE), nor for the two
+// errors at which the kernel keeps the name (fs/fuse/dir.c:
+// fuse_dentry_revalidate).
+bool AnswersThoughUnread(const absl::Status &unread) {
+  int err = StatusToErrno(unread);
+  return err != ESTALE && err != EINTR && err != ENOMEM;
+}
+
+}  // namespace
+
 absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
   absl::StatusOr<SubvolumeRow> stub = GetSubvolume(ctx_, id);
   if (!stub.ok() && absl::IsNotFound(stub.status())) {
@@ -1145,14 +1158,20 @@ bool DirCacheFS::IsMadePlaceholder(InodeId id) const {
 absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
     const SubvolumeRow &stub) {
   bool remake = remaking_placeholder_ == stub.id;
-  if (auto made = placeholders_.find(stub.id);
-      !remake && made != placeholders_.end()) {
-    return made->second;
-  }
+  auto held = placeholders_.find(stub.id);
+  if (!remake && held != placeholders_.end()) return held->second;
   // The parent is no stub: a stub refuses everything inside it.
   ASSIGN_OR_RETURN(CachedAttr parent_row, RequireAttr(stub.parent));
-  ASSIGN_OR_RETURN(EntryReply parent,
-                   EntryForAttr(stub.parent, parent_row, std::nullopt));
+  absl::StatusOr<EntryReply> parent =
+      EntryForAttr(stub.parent, parent_row, std::nullopt);
+  // An error would have the kernel detach what is mounted on the one it holds
+  // (EntryOfKnownDirectory).
+  if (!parent.ok() && held != placeholders_.end() &&
+      AnswersThoughUnread(parent.status())) {
+    LogUncachedReply("Lookup", parent.status());
+    return held->second;
+  }
+  RETURN_IF_ERROR(parent.status());
   // The row keeps the placeholder's nodeid (st_ino) and generation.
   ReplyAttr reply{.attr = stub.attr};
   CachedAttr &attr = reply.attr;
@@ -1167,18 +1186,18 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   attr.st.st_blocks = 0;
   // The superblock's block size (fs/stat.c:generic_fillattr), as the
   // parent's.
-  attr.st.st_blksize = parent.attr.st_blksize;
-  attr.st.st_uid = parent.attr.st_uid;
-  attr.st.st_gid = parent.attr.st_gid;
+  attr.st.st_blksize = parent->attr.st_blksize;
+  attr.st.st_uid = parent->attr.st_uid;
+  attr.st.st_gid = parent->attr.st_gid;
   attr.btime.reset();
   absl::Time now = ctx_.clock->TimeNow();
   // btrfs copies the parent's atime field as it is, one that is no time
   // too: then the reply carries the three times as they are.
-  if (absl::StatusOr<absl::Time> atime = FromTimespec(parent.attr.st_atim);
+  if (absl::StatusOr<absl::Time> atime = FromTimespec(parent->attr.st_atim);
       atime.ok()) {
     attr.times = StatxTimeSet{.atime = *atime, .mtime = now, .ctime = now};
   } else {
-    reply.raw_times = RawTimes{.atime = parent.attr.st_atim,
+    reply.raw_times = RawTimes{.atime = parent->attr.st_atim,
                                .mtime = absl::ToTimespec(now),
                                .ctime = absl::ToTimespec(now)};
   }
@@ -1587,8 +1606,7 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryForThisReply(
 absl::StatusOr<EntryReply> DirCacheFS::EntryOfKnownDirectory(
     InodeId parent, std::string_view name, InodeId id,
     const absl::Status &unread) {
-  int err = StatusToErrno(unread);
-  if (err == ESTALE || err == EINTR || err == ENOMEM) return unread;
+  if (!AnswersThoughUnread(unread)) return unread;
   if (IsStub(id)) return unread;
   ASSIGN_OR_RETURN(LookupResult now, CachedLookup(ctx_, parent, name));
   if (now.kind != LookupResult::Kind::kFound || now.id != id) return unread;

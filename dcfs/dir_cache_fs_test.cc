@@ -16449,8 +16449,9 @@ TEST_F(DirCacheFSTest, AFailedLookupKeepsAPlaceholdersInstance) {
   ASSERT_GE(entry.nodeid, kPlaceholderNodeidBase);
   InodeId p = static_cast<InodeId>(entry.nodeid);
   ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
-  StatxFailure() = EIO;
-  ASSERT_EQ(Lookup(kRootInode, "p").first.error, -EIO);
+  // An error at which the kernel keeps the name.
+  StatxFailure() = ENOMEM;
+  ASSERT_EQ(Lookup(kRootInode, "p").first.error, -ENOMEM);
   StatxFailure() = 0;
   ASSERT_EQ(SetAtime(kRootInode, absl::FromUnixSeconds(kLaterAtime)).error, 0);
   auto [held, attr] = Getattr(p);
@@ -16480,9 +16481,10 @@ TEST_F(DirCacheFSTest, APlaceholderTakesItsParentsAtimeAsReplied) {
   EXPECT_EQ(entry.attr.mtimensec, entry.attr.ctimensec);
 }
 
-// A placeholder's attributes need its parent's: a parent whose refresh
-// fails fails the placeholder's reply with the refresh's errno.
-TEST_F(DirCacheFSTest, APlaceholderWhoseParentCannotBeReadFails) {
+// A placeholder's attributes need its parent's. A parent whose refresh fails
+// leaves the instance that the kernel holds, since an error would have it
+// detach what is mounted there; with none held it fails the reply.
+TEST_F(DirCacheFSTest, APlaceholderWhoseParentCannotBeReadIsTheHeldOne) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
   Start();
   FakePlaceholder("p");
@@ -16490,6 +16492,16 @@ TEST_F(DirCacheFSTest, APlaceholderWhoseParentCannotBeReadFails) {
   ASSERT_EQ(first.error, 0);
   ASSERT_GE(entry.nodeid, kPlaceholderNodeidBase);
   ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  StatxFailure() = EIO;
+  auto [again, held] = Lookup(kRootInode, "p");
+  EXPECT_EQ(again.error, 0);
+  EXPECT_EQ(held.nodeid, entry.nodeid);
+  EXPECT_EQ(held.generation, entry.generation);
+  EXPECT_EQ(held.attr.ctime, entry.attr.ctime);
+  EXPECT_EQ(held.attr.ctimensec, entry.attr.ctimensec);
+  EXPECT_EQ(held.entry_valid, 0U) << "each walk looks it up again";
+  // The kernel holds none, so nothing is mounted on it.
+  Forget(static_cast<InodeId>(entry.nodeid), 2);
   StatxFailure() = EIO;
   EXPECT_EQ(Lookup(kRootInode, "p").first.error, -EIO);
 }
