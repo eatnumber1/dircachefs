@@ -33,6 +33,10 @@ code, not as rules. Each item below links the rule files it replaces.
    subsumed, when it is the last check of its kind (of a build, a file
    system, a kernel or a tool), or when product behaviour goes (russ,
    2026-12-20: "Adopt as written").
+   A test that a landing no longer runs, a night-only one too, is waived
+   only by one of three reasons, which the gate checks: `moved to //x` or
+   `subsumed by //x`, `subject deleted: PATH`, or `russ DATE: "his words"`
+   (russ, 2026-12-24: "Yes please").
 5. A red test on main is fixed first
    ([broken main](docs/rules/process/broken-main-blocks-merges.md)).
 6. No design or model may rest its correctness on anything finishing
