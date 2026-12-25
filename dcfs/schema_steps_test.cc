@@ -133,6 +133,10 @@ TEST_F(MadeUpStepsTest, AStepThatFailsUndoesThoseBeforeIt) {
               IsOkAndHolds(ElementsAre("id", "name")));
   EXPECT_THAT(Rows(db_, "SELECT name FROM things ORDER BY id"),
               IsOkAndHolds(ElementsAre("a", "b")));
+  // Or if they leave nowhere to write the version.
+  steps[1].sql = "DROP TABLE cache_state";
+  EXPECT_THAT(TakeSchemaSteps(db_, kOldest, steps), Not(IsOk()));
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kOldest));
   ASSERT_THAT(TakeSchemaSteps(db_, kOldest, kSteps), IsOk());
   EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kNewest));
 }
