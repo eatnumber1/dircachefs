@@ -2939,8 +2939,8 @@ tlc_test(
 tlc_test(
     name = "gone_rows_file_by_dir_test",
     resources = "default",
-    size = "large",
-    timeout = "eternal",  # 323 s on an executor, 868 s on a GitHub runner
+    size = "medium",
+    timeout = "long",  # 138 s on an executor; a GitHub runner takes 2.7 times
     config = "MC_gone_rows_file_by_dir.cfg",
     spec = "gone_rows.tla",
 )
@@ -2948,8 +2948,8 @@ tlc_test(
 tlc_test(
     name = "gone_rows_file_in_dir_test",
     resources = "default",
-    size = "large",
-    timeout = "eternal",  # 515 s on an executor, over 900 s on a GitHub runner
+    size = "medium",
+    timeout = "long",  # 164 s on an executor
     config = "MC_gone_rows_file_in_dir.cfg",
     spec = "gone_rows.tla",
 )
@@ -2958,10 +2958,34 @@ tlc_test(
     name = "gone_rows_covered_test",
     resources = "default",
     size = "medium",
-    timeout = "long",
+    timeout = "long",  # 202 s on an executor
     config = "MC_gone_rows_covered.cfg",
     spec = "gone_rows.tla",
 )
+
+# A sync point leaves some of the dirty rows. The larger two are manual: the
+# formal gate stage runs them when a model file changes, and the daily run.
+tlc_test(
+    name = "gone_rows_partial_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",  # 158 s on an executor; the others 743 and 837 s
+    config = "MC_gone_rows_partial.cfg",
+    spec = "gone_rows.tla",
+)
+
+[
+    tlc_test(
+        name = "gone_rows_partial_%s_test" % name,
+        resources = "largest",
+        size = "large",
+        timeout = "eternal",
+        config = "MC_gone_rows_partial_%s.cfg" % name,
+        spec = "gone_rows.tla",
+        tags = ["manual"],
+    )
+    for name in ("deep", "covered")
+]
 
 tlc_test(
     name = "gone_rows_bounded_test",
@@ -3026,7 +3050,8 @@ GONE_ROWS_KNOWN_BUGS = {
         name = "known_bug_%s_test" % bug,
         resources = tlc_class("known_bug_%s_test" % bug),
         size = "small",
-        timeout = "moderate",  # the longest 33 s on an executor, 60 on GitHub
+        # 89 s on an executor, where the next one takes 11.
+        timeout = "long" if bug == "gone_rows_unrecorded_goes_on" else "moderate",
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
         spec = "known_bugs/%s.tla" % bug,

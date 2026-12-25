@@ -29,7 +29,7 @@
 (* The first start with a name of dcfs.mountpoints closes that directory:  *)
 (* it decides with it as any other, takes `sole` from every row (the       *)
 (* unknown name that one may still have can be below), forgets what is     *)
-(* below, syncs the backing if anything is dirty, and notes it (`closed`). *)
+(* below, syncs the backing, and notes it (`closed`).                      *)
 (* Nothing changes below it any more, so nothing the cache lost since is   *)
 (* there, and rule 2 does not ask it again.                                *)
 (*                                                                         *)
@@ -65,6 +65,11 @@ CONSTANTS
 \* it may list.
 MaxLists == 0
 OneList == 1
+\* Whether a sync point, or a closing's syncfs, may leave dirty rows though all
+\* is durable: ones not old enough, or that wait for a proof. Only in
+\* MC_gone_rows_partial*.cfg, for the states it costs.
+PartialSyncs == FALSE
+Yes == TRUE
 
 \* A LINK's phase 1 leaves the recorded count.
 BugLinkNotCounted == "link_not_counted" \in Bugs
@@ -114,9 +119,10 @@ None == "none"
 
 VARIABLES
     holds,   \* holds[p]: the backing's object at place p, or None
-    held,    \* the backing states a power loss may leave
+    held,    \* the backing state that the next power loss leaves (.s), chosen
+             \* at each change, and whether f was in any that it could (.f)
     db,      \* the database
-    dbs,     \* the database states a power loss may leave
+    dbs,     \* the same of the database
     durable, \* the inodes whose dirty mark is durable (dirty.durable)
     pend,    \* the mutation between its syscall and its phase 3
     retry,   \* the rows whose delete was refused (in memory)
@@ -219,14 +225,24 @@ RecordedAt(d, ps, recovering) ==
                           ELSE holds[p]]]
 Recorded(d, ps) == RecordedAt(d, ps, FALSE)
 
+\* What a power loss leaves once h, or d, is durable.
+OnlyHeld(h) == [s |-> h, f |-> Live(h, "f")]
+OnlyDb(d) == [s |-> d, f |-> "f" \in d.row]
+\* What it may leave once `new` is there and not durable: that, or what it left
+\* before. So each state since the last durable one is some behaviour's.
+Either(new, before) ==
+    IF PowerLosses
+    THEN {[new EXCEPT !.f = @ \/ before.f], [before EXCEPT !.f = @ \/ new.f]}
+    ELSE {new}
+
 \* A commit: durable or not.
 Commit(d, sync) ==
     /\ db' = d
-    /\ dbs' = IF ~PowerLosses \/ sync THEN {d} ELSE dbs \cup {d}
+    /\ dbs' \in IF sync THEN {OnlyDb(d)} ELSE Either(OnlyDb(d), dbs)
 \* The backing changed.
 Change(h) ==
     /\ holds' = h
-    /\ held' = IF PowerLosses THEN held \cup {h} ELSE {h}
+    /\ held' \in Either(OnlyHeld(h), held)
 \* Rows of live objects deleted: wrong, but for one whose last name a power
 \* loss gave back after dcfs had removed it.
 Judge(gone) ==
@@ -240,11 +256,11 @@ Up ==run = "up" /\ pend = NoPend
 
 Init ==
     /\ holds \in InitHolds
-    /\ held = {holds}
+    /\ held = OnlyHeld(holds)
     /\ db = [row |-> {}, cnt |-> 0, sole |-> {}, kept |-> {},
              dent |-> [p \in Places |-> "norow"], comp |-> {},
              forgot |-> {}, closed |-> {}, dirty |-> {}, undone |-> {}]
-    /\ dbs = {db}
+    /\ dbs = OnlyDb(db)
     /\ durable = {}
     /\ pend = NoPend
     /\ retry = {} /\ linkable = FALSE
@@ -295,8 +311,7 @@ Syscall(m, h) == \/ Begin(m) /\ Change(h)
 \* TMPFILE: f made, with no name; its row says 0 links and is dirty. (Where the
 \* tree and its history have no f yet: each object is made once.)
 Tmpfile ==
-    /\ \A h \in held : ~Live(h, "f")
-    /\ \A d \in dbs : "f" \notin d.row
+    /\ ~held.f /\ ~dbs.f
     /\ Begin(NoPend)
     /\ Commit([db EXCEPT !.row = @ \cup {"f"}, !.cnt = 0,
                          !.dirty = @ \cup {"f"}], FALSE)
@@ -405,12 +420,14 @@ Phase3 ==
     /\ pend' = NoPend
     /\ UNCHANGED <<holds, held, durable, linkable, run, clean, starting, muts>>
 
-\* A sync point.
+\* A sync point. (On the generic scheme an fsync makes one object durable, not
+\* all: that a rename survives a power loss whole, or not at all, is assumed.)
 Sync ==
     /\ Up /\ db.dirty # {}
-    /\ held' = {holds}
-    /\ Commit([db EXCEPT !.dirty = {}], FALSE)
-    /\ durable' = {}
+    /\ held' = OnlyHeld(holds)
+    /\ \E left \in IF PartialSyncs THEN SUBSET db.dirty \ {db.dirty} ELSE {{}} :
+         /\ Commit([db EXCEPT !.dirty = left], FALSE)
+         /\ durable' = durable \cap left
     /\ UNCHANGED <<holds, pend, retry, linkable, run, clean, starting, wrong,
                    muts>>
 
@@ -426,7 +443,7 @@ Down ==
 \* refused again), then the checkpoint.
 StopWith(gone) ==
     /\ Up
-    /\ LET d == Without(db, gone) IN db' = d /\ dbs' = {d}
+    /\ LET d == Without(db, gone) IN Commit(d, TRUE)
     /\ Judge(gone)
     /\ clean' = TRUE
     /\ Down
@@ -446,11 +463,10 @@ Crash ==
 
 PowerLoss ==
     /\ PowerLosses /\ clean' = FALSE
-    /\ \E d \in dbs, h \in held :
-         /\ db' = [d EXCEPT !.undone = {o \in Objs : Live(h, o)
-                       /\ (o \in @ \/ ~Live(holds, o))}]
-         /\ dbs' = {db'}
-         /\ holds' = h /\ held' = {h}
+    /\ LET h == held.s IN
+         /\ Commit([dbs.s EXCEPT !.undone = {o \in Objs : Live(h, o)
+                       /\ (o \in @ \/ ~Live(holds, o))}], TRUE)
+         /\ holds' = h /\ held' = OnlyHeld(h)
     /\ Down
     /\ UNCHANGED <<wrong, muts>>
 
@@ -626,9 +642,10 @@ Close ==
        THEN Commit(Forgotten(db), FALSE) /\ UNCHANGED held
        ELSE IF db.closed # {}
        THEN UNCHANGED <<db, dbs, held>>
-       ELSE \/ /\ Commit([Forgotten(db) EXCEPT !.closed = Covered,
-                                              !.dirty = {}], FALSE)
-               /\ held' = IF BugClosedUnsynced THEN held ELSE {holds}
+       ELSE \/ /\ \E left \in {{}} \cup IF PartialSyncs THEN {db.dirty} ELSE {} :
+                    Commit([Forgotten(db) EXCEPT !.closed = Covered,
+                                                 !.dirty = left], FALSE)
+               /\ held'= IF BugClosedUnsynced THEN held ELSE OnlyHeld(holds)
             \/ /\ Crashes  \* the sync fails: the next start closes it
                /\ Commit(Forgotten(db), FALSE)
                /\ UNCHANGED held

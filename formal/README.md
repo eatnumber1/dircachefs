@@ -6147,7 +6147,7 @@ find the gone ones:
 A directory of `dcfs.mountpoints` (`Covered`, while `option` says so) is not to
 be listed or changed. The first start with it closes it (`Close`): decides with
 it as with any other, takes `sole` from every row, as the unknown name of one
-may be below, forgets what is cached below, syncs the backing if anything is
+may be below, forgets what is cached below, syncs the backing, whatever is
 dirty, and notes it (`closed`). Nothing changes there any more, and no power
 loss brings anything back, so no start asks it. A start without the option opens
 it again, as forgotten.
@@ -6157,9 +6157,17 @@ directory g. It starts from every tree of them (`AllTrees`, but for A and B
 changed for each other), with nothing cached: a hole hid behind two chosen
 trees, from which three mutations could not reach it. A power loss
 leaves the backing in any state since the last sync point, and the database
-in any since its last durable commit. Opens, the kernel's references and the
-rows a dead mount may reach are the lifetime model's and `dcfs_steps.tla`'s:
-rules 2 and 3 leave those rows alone, which this model leaves out.
+in any since its last durable commit. The model keeps one of each (`held`,
+`dbs`), at every change the new state or the one it had: so each of those
+states is what some behaviour keeps, and none keeps another. A sync point makes
+all durable and clears the dirty set; with `PartialSyncs` it may leave any of
+the rows, as one does that is not old enough, or that waits for a proof. That a
+rename survives a power loss whole or not at all is assumed: on the generic
+scheme, where an fsync is one object's, the model says nothing of a half one.
+Opens, the kernel's
+references and the rows a dead mount may reach are the lifetime model's and
+`dcfs_steps.tla`'s: rules 2 and 3 leave those rows alone, which this model
+leaves out.
 
 | Action | The code |
 |---|---|
@@ -6197,10 +6205,13 @@ there; and every kept row, while a directory the start must ask cannot be read.
 
 | Configuration | Test (tier) | Checks | States |
 |---|---|---|---|
-| `MC_gone_rows.cfg` | `gone_rows_test` (default) | three mutations, crashes and power losses, from every tree without g; every invariant | 531,049 |
-| `MC_gone_rows_file_by_dir.cfg` | `gone_rows_file_by_dir_test` (default) | the same, from every tree with g empty | 13,628,998 |
-| `MC_gone_rows_file_in_dir.cfg` | `gone_rows_file_in_dir_test` (default) | the same, from every tree with f in g | 20,288,123 |
-| `MC_gone_rows_covered.cfg` | `gone_rows_covered_test` (default) | two mutations, `dcfs.mountpoints` naming B or not at each start, from every tree with something in B; every invariant | 15,349,681 |
+| `MC_gone_rows.cfg` | `gone_rows_test` (default) | three mutations, crashes and power losses, from every tree without g; every invariant | 269,667 |
+| `MC_gone_rows_file_by_dir.cfg` | `gone_rows_file_by_dir_test` (default) | the same, from every tree with g empty | 4,921,068 |
+| `MC_gone_rows_file_in_dir.cfg` | `gone_rows_file_in_dir_test` (default) | the same, from every tree with f in g | 6,088,232 |
+| `MC_gone_rows_covered.cfg` | `gone_rows_covered_test` (default) | two mutations, `dcfs.mountpoints` naming B or not at each start, from every tree with something in B; every invariant | 7,874,488 |
+| `MC_gone_rows_partial.cfg` | `gone_rows_partial_test` (default) | two mutations, `PartialSyncs`, from every tree with f in g; every invariant | 5,828,067 |
+| `MC_gone_rows_partial_deep.cfg` | `gone_rows_partial_deep_test` (manual) | the same with three mutations | 39,566,982 |
+| `MC_gone_rows_partial_covered.cfg` | `gone_rows_partial_covered_test` (manual) | `MC_gone_rows_covered.cfg` with `PartialSyncs` | 42,068,621 |
 | `MC_gone_rows_liveness.cfg` | `gone_rows_liveness_test` (default) | two mutations, no power loss, from every tree; every invariant, `GoneRowsGo`, `KeptRowsGo` and `KeptRowsEnd` | 151,598 |
 | `MC_gone_rows_bounded.cfg` | `gone_rows_bounded_test` (default) | two mutations, no power loss, each start listing one directory at most; `KeptRowsGoBounded` | 167,114 |
 | `MC_gone_rows_closed.cfg` | `gone_rows_closed_test` (default) | the same, B covered or not; `ClosedRowsGo` | 932,248 |
