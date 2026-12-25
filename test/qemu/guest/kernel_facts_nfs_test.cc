@@ -82,10 +82,12 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/dm_device.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/failing_commit.h"
 #include "test/qemu/guest/fuse_read_buffer.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
@@ -3599,6 +3601,78 @@ TEST_F(NfsFactsTest, AnEvictedInodeTakesItsWriteErrorWithIt) {
         Describe(BackingFsync(fd)), name == "pinned" ? "ENOSPC" : "OK");
     ASSERT_THAT(BackingPread(fd, &byte, 1, 0), absl_testing::IsOkAndHolds(1));
     EXPECT_EQ(byte, 0) << name << ": the server's";
+  }
+}
+
+// The same of a COMMIT that fails, of a WRITE that the server took. A syncfs
+// that begins with the COMMIT under way returns after it, and is told. One that
+// begins before the WRITE's answer may return 0 with the COMMIT under way: it
+// has passed the inode when the answer comes, and waits for the page alone.
+// Read, not pinned: fs/fs-writeback.c:sync_inodes_sb, v6.18
+TEST_F(NfsFactsTest, AnEvictedInodeTakesItsCommitErrorWithIt) {
+  constexpr std::string_view kDisk = "/dev/dcfs-scsi/sdd";
+  std::string linear = absl::StrCat(kDisk, " 0");
+  constexpr uint64_t kSectors = 8 * kMegabyte / 512;
+  ASSERT_OK_AND_ASSIGN(DmDevice disk,
+                       DmDevice::Create("commits", kSectors, "linear", linear));
+  ServedDisk server{
+      .disk = disk, .backing = std::string(kDisk), .sectors = kSectors};
+  ASSERT_THAT(MountBelow(disk.path(), "b"), IsOk());
+  ASSERT_THAT(Export(",crossmnt"), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string root = absl::StrCat(nfs, "/b");
+  std::string served = absl::StrCat(ServerDir(), "/b/f");
+  std::string file = absl::StrCat(root, "/f");
+  auto open_root = [&] {
+    return BackingOpenat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+  };
+  // Until a new open hears nothing, so that the inode had gone: the client may
+  // hold it a little longer, for the CLOSE that follows the COMMIT.
+  for (bool evicted = false; !evicted;) {
+    ASSERT_THAT(WriteFile(served, std::string(kPage, 'o')), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor on_server,
+                         BackingOpenat(DirFd::Cwd(), served, O_RDONLY));
+    ASSERT_THAT(BackingFsync(on_server), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor from_before, open_root());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor during, open_root());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+    ASSERT_OK_AND_ASSIGN(OpCounts before, MountOps(root));
+    ASSERT_OK_AND_ASSIGN(int synced,
+                         FailTheCommitUnder(server, served, fd, fd, [&during] {
+                           return BackingSyncfs(during);
+                         }));
+    ASSERT_OK_AND_ASSIGN(OpCounts after, MountOps(root));
+    Fact("late_commit.calls", Describe(Delta(before, after)));
+    EXPECT_GE(CallsOf(Delta(before, after), "COMMIT"), 1u);
+    Pin("late_commit.syncfs_that_began_before_it_failed",
+        Describe(ErrnoToStatus(synced, "syncfs")), "EIO");
+    // The program that wrote is told, if it closes after that.
+    Pin("late_commit.close", Describe(fd.Close()), "EIO");
+    // The server took the WRITE.
+    char byte = '?';
+    ASSERT_THAT(BackingPread(on_server, &byte, 1, 0),
+                absl_testing::IsOkAndHolds(1));
+    EXPECT_EQ(byte, 'x');
+    ASSERT_THAT(on_server.Close(), IsOk());
+
+    ASSERT_THAT(disk.Switch("linear", linear), IsOk());
+    // Passes: as in file_data_error_test.
+    for (int pass = 0; pass < kEvictingPasses; ++pass) {
+      ASSERT_THAT(DropKernelCaches(), IsOk());
+    }
+    Pin("late_commit.syncfs_by_the_old_descriptor",
+        Describe(BackingSyncfs(from_before)), "EIO");
+    Pin("late_commit.the_same_again", Describe(BackingSyncfs(from_before)),
+        "OK");
+    ASSERT_OK_AND_ASSIGN(FileDescriptor again,
+                         BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+    std::string new_open = Describe(BackingFsync(again));
+    Fact("late_commit.fsync_of_a_new_open", new_open);
+    evicted = new_open == "OK";
+    ASSERT_THAT(BackingPread(again, &byte, 1, 0),
+                absl_testing::IsOkAndHolds(1));
+    EXPECT_EQ(byte, 'o') << "what the server has";
   }
 }
 
