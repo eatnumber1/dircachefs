@@ -30562,6 +30562,28 @@ TEST_F(SyncPointTest, EveryOpenIsToldOnceOfDataThatWasNotWritten) {
               IsOkAndHolds(0));
 }
 
+// A removed file has no row to mark: its opens are told all the same.
+TEST_F(SyncPointTest, AFailedFsyncOfARemovedFileLeavesNoRow) {
+  MakeOldFile();
+  Start();
+  InodeId f = Look("f");
+  ino_t ino = InoOf(Path("f"));
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(f));
+  auto [open, one] = Open(f, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  auto [again, other] = Open(f, O_RDONLY);
+  ASSERT_EQ(again.error, 0);
+  FsyncFailsFor() = ino;
+  EXPECT_EQ(Fsync(f, one).error, -EIO);
+  FsyncFailsFor() = 0;
+  EXPECT_EQ(Fsync(f, one).error, 0);
+  EXPECT_EQ(Fsync(f, other).error, -EIO);
+  EXPECT_THAT(NeedsOf(f), Not(Needs(DirtyNeeds::kFailed)));
+  ASSERT_EQ(Release(f, one).error, 0);
+  ASSERT_EQ(Release(f, other).error, 0);
+}
+
 // ... or by the next open's, if the last to close it asked for no fsync.
 TEST_F(SyncPointTest, AFailureNobodyAskedAboutOutlivesTheLastClose) {
   MakeOldFile();

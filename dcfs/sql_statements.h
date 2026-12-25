@@ -583,7 +583,7 @@ inline constexpr std::string_view kSqlUntoldFailures =
 inline constexpr std::string_view kSqlForgetUntold =
     "UPDATE dirty SET untold = 0 WHERE untold != 0";
 inline constexpr std::string_view kSqlFailureTold =
-    "UPDATE dirty SET untold = 0 WHERE inode = ?";
+    "UPDATE dirty SET untold = 0 WHERE inode = ? AND untold != 0";
 
 // NextDirty: the dirty rows of a stretch of the table, (?1, ?2], which
 // kSqlStretchEnd bounds by a number of rows whatever they are: so a long run of

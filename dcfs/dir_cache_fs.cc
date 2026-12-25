@@ -4188,7 +4188,10 @@ absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
       CheckInterrupted(ctx_, InterruptionPoint("an fsync's syscall")));
   BackingCall("FsyncFd");
   absl::Status synced = FsyncFd(fd, request.datasync);
-  if (!synced.ok()) {
+  if (!synced.ok() && removed_.Contains(id)) {
+    // (No row to mark, nor to make: nothing would clear it.)
+    NoteWriteError(ctx_, id, StatusToErrno(synced));
+  } else if (!synced.ok()) {
     // The kernel says it once: dcfs's own fsync of the file would return 0
     // (DirtyNeeds::kFailed). Without the mark a power loss could leave the
     // cache a size the disk does not have, no more.
