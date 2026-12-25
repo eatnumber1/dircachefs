@@ -1564,9 +1564,9 @@ absl::StatusOr<int64_t> Differing(const SqlEntry &entry, const Plan &plan,
   TheHook().from = mutant.from;
   TheHook().to = mutant.to;
   ScopeRun run(plan, entry, std::move(conn));
-  absl::StatusOr<ScopeResult> result = run.Run(
-      true, listed ? std::min(plan.rows_max, kSqlDefaultRowsMax)
-                   : plan.rows_max);
+  absl::StatusOr<ScopeResult> result =
+      run.Run(true, listed ? std::min(plan.rows_max, kSqlDefaultRowsMax)
+                           : plan.rows_max);
   TheHook().from.clear();
   TheHook().to.clear();
   RETURN_IF_ERROR(result.status());
@@ -1681,8 +1681,7 @@ absl::StatusOr<std::vector<Plan>> PlansOf(const SqlEntry &entry,
     report.problems.insert(report.problems.end(), plan.problems.begin(),
                            plan.problems.end());
     if (shape.rows_max < 1) {
-      report.problems.emplace_back(
-          "the scope is empty: no database has a row");
+      report.problems.emplace_back("the scope is empty: no database has a row");
     }
     plans.push_back(std::move(plan));
   }

@@ -1368,7 +1368,7 @@ wrapped_cc_test(
     name = "sql_exhaustive_test",
     wrappers = "suite",
     size = "medium",
-    timeout = "moderate",
+    timeout = "long",
     srcs = ["sql_exhaustive_test.cc"],
     visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads its binary
     linkopts = ["-Wl,--wrap=sqlite3_prepare_v3"],

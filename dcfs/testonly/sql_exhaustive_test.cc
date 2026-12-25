@@ -103,13 +103,21 @@ TEST(SqlCheck, ReportsAnOutcomeWhoseAlternativesAreNoneRight) {
   // The report of the difference shows the alternatives too.
   SqlEntry entry = EntryOf("IsDirComplete");
   entry.spec = [](const SqlDb &db, std::span<const SqlCell>) {
-    return SqlOutcome{
-        .rows = {{kAnswerNobodyGives}},
-        .after = db,
-        .alternatives = {SqlAnswer{.rows = {{kAnswerNobodyGives + 1}},
-                                   .after = db}}};
+    return SqlOutcome{.rows = {{kAnswerNobodyGives}},
+                      .after = db,
+                      .alternatives = {SqlAnswer{
+                          .rows = {{kAnswerNobodyGives + 1}}, .after = db}}};
   };
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("; or OK (8)")));
+}
+
+TEST(SqlCheck, TheSecondScopeFindsWhatTheFirstCannot) {
+  // A name from another directory to an inode below needs a third inode;
+  // without the second scope the mutant of the trigger that makes it unknown
+  // is reported as found by no database.
+  SqlEntry entry = EntryOf("ForgetBelow");
+  entry.second = std::nullopt;
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("inodes_delete_unknowns")));
 }
 
 TEST(SqlCheck, ReportsAStatementThatIsNotDeclared) {
