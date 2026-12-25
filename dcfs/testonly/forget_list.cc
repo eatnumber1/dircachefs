@@ -247,9 +247,11 @@ ForgetList MakeForgetList() {
                  "program by name_to_handle_at), and dcfs cannot know who. A "
                  "promise of dcfs's own keeps the row, not a wrong answer: "
                  "README.md, \"Its file handles stay valid across daemon "
-                 "restarts\", and docs/design.md, \"Safe NFS export\". OPEN "
-                 "QUESTION for russ: whether the promise is to hold for a row "
-                 "that dcfs chose to forget",
+                 "restarts\", and docs/design.md, \"Safe NFS export\". russ, "
+                 "2026-12-25, asked whether dcfs keeps the README's promise "
+                 "that NFS clients' handles stay valid: \"Yes, that's a firm "
+                 "requirement.\" That the row may therefore not be forgotten "
+                 "is our conclusion, not his words",
        .harm = "an NFS client gets a stale handle for a file that is there"});
   list.kept.push_back(
       {.table = "cache_state",
@@ -320,8 +322,10 @@ ForgetList MakeForgetList() {
       {.table = "subvolumes",
        .columns = StubIdentityColumns(),
        .predicate = "1",
-       .reason = "somebody may have the stub's handle: the promise, and the "
-                 "open question, of the entry of inodes. docs/design.md and "
+       .reason = "somebody may have the stub's handle: the promise of the "
+                 "entry of inodes (russ, 2026-12-25, asked whether dcfs keeps "
+                 "the README's promise that NFS clients' handles stay valid: "
+                 "\"Yes, that's a firm requirement.\"). docs/design.md and "
                  "README.md promise a subvolume's handle after a wipe too",
        .harm = "an NFS client gets a stale handle for a subvolume's directory "
                "that is there: until its parent is listed again, or, for a "
@@ -357,6 +361,23 @@ ForgetList MakeForgetList() {
                  "that a program still uses",
        .harm = "as held_inodes': the size and mtime of a file that is written "
                "through the dead mount stay as the start read them"});
+  // Only the row's deletion: ForgetAttrs may go on, and the kept row answers
+  // the next stat with the later time (row F4074).
+  list.kept.push_back(
+      {.table = "inodes",
+       .columns = {"id"},
+       // The smallest int64 is the marker of a stamp DropAtimeStamp took; a row
+       // never filled has no mode.
+       .predicate = "(mode & 61440) IN (16384, 40960) "
+                    "AND atime_s <> -9223372036854775808",
+       .reason = "dcfs stamps the access time of a directory or symlink itself "
+                 "(a listing, a read of a link) and the backing does not have "
+                 "it, and the row cannot tell a stamped time from the "
+                 "source's, so every such row, its attributes valid or "
+                 "unknown, is kept",
+       .harm =
+           "a program lists a directory, dcfs forgets its row, and the next "
+           "stat shows the access time from before the listing"});
   return list;
 }
 

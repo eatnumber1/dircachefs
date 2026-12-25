@@ -22,6 +22,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/context.h"
@@ -55,6 +56,9 @@ constexpr int64_t kSomeTime = 1'700'000'000;
 constexpr uint32_t kSomeBlockSize = 512;
 constexpr uint64_t kFileIno = 10;
 constexpr uint64_t kLinkIno = 11;
+constexpr uint64_t kDirIno = 12;
+constexpr uint64_t kNeverIno = 13;
+constexpr uint64_t kDroppedIno = 14;
 constexpr uint64_t kStubIno = 31;
 constexpr uint32_t kStubTree = 300;
 constexpr mode_t kDirMode = S_IFDIR | 0755;
@@ -330,6 +334,57 @@ TEST_F(ForgetFunctionTest, ADirtyRowIsKeptWithItsInodeOrAFailure) {
   EXPECT_THAT(kept(), IsOkAndHolds(1));
   ASSERT_THAT(ForgetDirtyRow(ctx_, {.inode = f}), IsOk());
   EXPECT_THAT(CountDirtyRows(ctx_), IsOkAndHolds(0));
+}
+
+// A directory's or symlink's access time is stamped by dcfs itself (a listing,
+// a read of a link) and the backing does not have it: a row with a mode of
+// either kind and a stamp is kept from ForgetInodeRow, whether its attributes
+// are valid or unknown, and ForgetAttrs is not stopped. A row never filled,
+// and one whose stamp DropAtimeStamp took (it holds its marker), have none.
+TEST_F(ForgetFunctionTest, AStampedDirectoryOrSymlinkKeepsItsRowAFileDoesNot) {
+  ASSERT_OK_AND_ASSIGN(InodeId f, Make(kFileIno, S_IFREG | 0644, "f"));
+  ASSERT_OK_AND_ASSIGN(InodeId l, Make(kLinkIno, S_IFLNK | 0777, "l"));
+  ASSERT_OK_AND_ASSIGN(InodeId d, Make(kDirIno, S_IFDIR | 0755, "d"));
+  ASSERT_OK_AND_ASSIGN(InodeId never, Make(kNeverIno, S_IFDIR | 0755, "n"));
+  ASSERT_OK_AND_ASSIGN(InodeId dropped, Make(kDroppedIno, S_IFDIR | 0755, "x"));
+  ASSERT_THAT(db_.ExecScript(absl::StrCat(
+                  "UPDATE inodes SET attrs_valid = 0, mode = NULL, "
+                  "atime_s = NULL, atime_ns = NULL, mtime_s = NULL, "
+                  "mtime_ns = NULL, ctime_s = NULL, ctime_ns = NULL "
+                  "WHERE id = ",
+                  never)),
+              IsOk());
+  ASSERT_THAT(ForgetAttrs(ctx_, {.inode = dropped}), IsOk());
+  ASSERT_THAT(DropAtimeStamp(ctx_, dropped), IsOk());
+  const Kept *stamped = nullptr;
+  for (const Kept &entry : TheForgetList().kept) {
+    if (entry.table == "inodes" &&
+        absl::StrContains(entry.reason, "stamps the access time")) {
+      stamped = &entry;
+    }
+  }
+  ASSERT_NE(stamped, nullptr);
+  EXPECT_THAT(stamped->columns, ElementsAre("id"));
+  EXPECT_EQ(stamped->held, nullptr);
+  auto kept = [&](InodeId id) -> absl::StatusOr<int64_t> {
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                     db_.Prepared(absl::StrCat("SELECT COUNT(*) FROM inodes "
+                                               "WHERE id = ?1 AND (",
+                                               stamped->predicate, ")")));
+    RETURN_IF_ERROR(stmt->Bind(1, id));
+    RETURN_IF_ERROR(stmt->Step().status());
+    int64_t count = stmt->Column<int64_t>(0);
+    RETURN_IF_ERROR(stmt->Reset());
+    return count;
+  };
+  EXPECT_THAT(kept(d), IsOkAndHolds(1)) << "valid";
+  EXPECT_THAT(kept(l), IsOkAndHolds(1)) << "valid symlink";
+  EXPECT_THAT(kept(f), IsOkAndHolds(0)) << "a file";
+  EXPECT_THAT(kept(never), IsOkAndHolds(0)) << "never filled";
+  EXPECT_THAT(kept(dropped), IsOkAndHolds(0)) << "stamp dropped";
+  // Unknown, with the stamp the forget left: the one that this entry is for.
+  ASSERT_THAT(ForgetAttrs(ctx_, {.inode = d}), IsOk());
+  EXPECT_THAT(kept(d), IsOkAndHolds(1)) << "unknown with a stamp";
 }
 
 // Each fact of the one row goes to what makes a start or a sweep do more.
