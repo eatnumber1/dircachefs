@@ -636,6 +636,11 @@ int &StatxFailure() {
   static int err = 0;
   return err;
 }
+// The same for syncfs.
+int &SyncfsFailure() {
+  static int err = 0;
+  return err;
+}
 
 // Every openat of this name fails with EIO (none: of no name).
 std::string_view &OpenatFailsOf() {
@@ -1004,6 +1009,7 @@ int __wrap_syncfs(int fd) {
   calls.Fired();
   dcfs::NoTransactionAt("syncfs");
   if (dcfs::FailInjected("syncfs")) return -1;
+  if (dcfs::FailWith(std::exchange(dcfs::SyncfsFailure(), 0))) return -1;
   absl::AnyInvocable<void()> hook = std::exchange(dcfs::SyncfsHook(), {});
   if (hook) hook();
   return __real_syncfs(fd);
@@ -1820,6 +1826,7 @@ class DirCacheFSTest : public ::testing::Test {
     OpenByHandleFailures().clear();
     NameToHandleHook() = {};
     SyncfsHook() = {};
+    SyncfsFailure() = 0;
     ShortGetdents() = false;
     GetdentsRepeats() = 0;
     FsyncFailsFor() = 0;
@@ -17797,6 +17804,71 @@ TEST_F(DirCacheFSTest, AnOwedSyncThatFailsFailsTheStartAndStaysOwed) {
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_EQ(paid.count, 1);
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+  ctx_.events = &NoProtocolEvents();
+}
+
+// Counts the syncfs calls, and from the first on takes the source for one like
+// an NFS mount, once a start has looked at what it is.
+class SyncfsCallsOnNfs final : public ProtocolEvents {
+ public:
+  void BackingCall(Context &ctx, std::string_view what,
+                   absl::SourceLocation /*loc*/) override {
+    if (what != "syncfs") return;
+    ++count;
+    ctx.filesystem.syncfs_leaves_commits = true;
+  }
+  int count = 0;
+};
+
+// The next syncfs succeeds; the one after it hears of a COMMIT that failed.
+void FailTheSecondSyncfs() {
+  SyncfsHook() = [] { SyncfsFailure() = EIO; };
+}
+
+// On NFS the first of a fresh start's two syncfs may leave a COMMIT under way
+// (formal/known_bugs/nfs_sync_one_syncfs), so the debt is paid once the second
+// has succeeded too.
+TEST_F(DirCacheFSTest, AFreshStartOnNfsSyncsTheSourceTwice) {
+  Start();
+  ASSERT_THAT(SetSyncOwed(db_, true), IsOk());
+  FailTheSecondSyncfs();
+  SyncfsCallsOnNfs failed;
+  ctx_.events = &failed;
+  EXPECT_EQ(ErrnoOf(Restart("boot")), EIO);
+  EXPECT_EQ(failed.count, 2);
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
+
+  SyncfsCallsOnNfs paid;
+  ctx_.events = &paid;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_EQ(paid.count, 2);
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+  ctx_.events = &NoProtocolEvents();
+}
+
+// The same of what a program is promised by DCFS_IOC_SYNC, and of a new name
+// in dcfs.mountpoints.
+TEST_F(DirCacheFSTest, WhatDcfsPromisesOnNfsNeedsTwoSyncfs) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  ASSERT_THAT(Id("mp"), IsOk());
+  auto ask = [&] {
+    return Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR).error;
+  };
+  SyncfsCallsOnNfs calls;
+  ctx_.events = &calls;
+  EXPECT_EQ(ask(), 0);
+  EXPECT_EQ(calls.count, 2);
+  FailTheSecondSyncfs();
+  EXPECT_EQ(ask(), -EIO);
+
+  FailTheSecondSyncfs();
+  NoteTheMountpoint(ctx_);
+  EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds(IsEmpty()));
+  calls.count = 0;
+  NoteTheMountpoint(ctx_);
+  EXPECT_EQ(calls.count, 2);
+  EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds(Not(IsEmpty())));
   ctx_.events = &NoProtocolEvents();
 }
 

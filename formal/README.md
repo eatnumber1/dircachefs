@@ -5185,7 +5185,7 @@ says that a kind's promise was never broken:
 | `fsync`, `fdatasync` of a file or a directory | `FsyncKept` | passed through: the backing's fsync of the object, no more (`dcfs.tla`'s `FsyncOnly`; `no_stronger/` pins the "no more") |
 | `sync(2)` | `SyncKept` | a premise: the kernel syncs every superblock, the backing's included (`ksys_sync`, `iterate_supers`) |
 | `mount -o remount,ro` through `mount.fuse.dcfs` | `RemountKept` | the kernel's remount first (no writer of the mount left, none can start), then the daemon's sync point by `DCFS_IOC_SYNC`; a failed sync fails the remount, leaving the mount read-only over a read-only backing and as it was otherwise |
-| `DCFS_IOC_SYNC` | `IoctlKept` | `syncfs` of every backing filesystem now, then the cache's durable point; which rows it clears is [the writeback model](#the-writeback-model)'s |
+| `DCFS_IOC_SYNC` | `IoctlKept` | `syncfs` of every backing filesystem now ([two on NFS](#sync-calls-on-an-nfs-mount)), then the cache's durable point; which rows it clears is [the writeback model](#the-writeback-model)'s |
 | `syncfs(2)` of the mount | `SyncfsKept` | not kept: the kernel answers 0 without asking dcfs (`fuse_sync_fs`, no `fc->sync_fs` for a `/dev/fuse` server) |
 | unmount | `UnmountKept` | not kept: the stop (`FinishRun`) makes no request to the backing's device (russ, 2026-12-22) |
 
@@ -5221,6 +5221,48 @@ bazel test //formal:app_sync_test \
            //formal:limitation_app_sync_queued_writes_test \
            //formal:limitation_app_sync_direct_remount_test \
            //formal:limitation_app_sync_unmount_test
+```
+
+## Sync calls on an NFS mount
+
+`nfs_sync.tla` (rows F1628 and F3118) says which sync calls dcfs has to make
+on an NFS mount before it may conclude that a change is on the server's disk.
+A server may take a WRITE into memory alone; the client asks for the disk
+later, by a COMMIT, and a server that loses its memory in between loses the
+change. A `syncfs` waits for the pages of a WRITE that its second pass sends
+or finds under way, and not for the COMMIT that the answer brings, so it may
+return 0 with nothing on the disk. The next one waits for that COMMIT, and is
+told if it failed. The property, `DurableIfConcluded`: if every call has
+returned 0, the change is durable. The client's own writeback, the server's
+answers and the inode's eviction come at any moment.
+
+| Configuration | The calls | Expected |
+|---|---|---|
+| `MC_nfs_sync_start.cfg` | two `syncfs` (`SyncEveryBacking`: a fresh start, a new mountpoint, `DCFS_IOC_SYNC` and the read-only remount) | passes |
+| `MC_nfs_sync_point.cfg` | an `fsync` of the file, then a `syncfs` by a descriptor from before the change; the server restarts at any moment. A sync point as row F3118 is to make it | passes |
+| `known_bugs/nfs_sync_one_syncfs` | one `syncfs`, as on a disk | violated: the WRITE under way, both passes, its answer, a return of 0 |
+| `limitations/nfs_sync_fsync_alone.cfg` | the `fsync` alone, as a sync point is until row F3118: the inode went, and with it the failure of its COMMIT | violated |
+| `limitations/nfs_sync_restart.cfg` | two `syncfs` over a server that restarts between them: the client has to write the page again, and neither call waits for that | violated |
+
+An `fsync` writes and waits again whenever a COMMIT finds that the server has
+restarted (`nfs_file_fsync`, Linux 6.12, 6.18 and 7.3); `syncfs` makes its
+passes once. So the `fsync` of each dirty file closes that gap for a sync
+point, which knows them, and not for a fresh start, which knows none.
+
+One more gap is left out of the model, and no call closes it: a program
+changes the page once more after the WRITE of the first change was answered
+and before its COMMIT. The client writes the page anew, and the call, an
+`fsync` too, may return 0 with that under way, the first change in it. It is
+native: a program's own `fsync` says the same beside another writer. The dirty
+rows hold with it: a sync point leaves the row of a file that is open for
+writing alone (`IsKept`), and the last FORGET of a file that was written marks
+it again if a mapping has stored to it since.
+
+```sh
+bazel test //formal:nfs_sync_start_test //formal:nfs_sync_point_test \
+           //formal:known_bug_nfs_sync_one_syncfs_test \
+           //formal:limitation_nfs_sync_fsync_alone_test \
+           //formal:limitation_nfs_sync_restart_test
 ```
 
 ## The cache filesystem's WAL

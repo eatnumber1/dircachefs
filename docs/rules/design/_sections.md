@@ -1152,7 +1152,12 @@ WARNING. Every fresh database, this one or the first mount's, has
 `sync_owed` set, so the start syncs the backing once before it caches
 anything (`InitRoot`): the backing may hold changes not yet durable that
 no dirty row covers, as after a poisoned cache (`formal/durability.tla`'s
-`UnsyncedIsDirty`). The history, for reading an old cache
+`UnsyncedIsDirty`). On NFS that is two `syncfs` (`formal/nfs_sync.tla`), as
+the first may return 0 before the server has put a file on its disk. If the
+server restarts between the two, neither waits for what the client then
+writes again, and the start hears nothing if that fails: wrong times or a
+wrong size of a file that was being written while dcfs started, until
+something changes it (row F3118). The history, for reading an old cache
 (`kSchemaVersion` in `dcfs/migrate.h`): version 4 added the `stubs` table;
 version 5 `cache_state.last_stub_id` (a stub's nodeid is never handed out
 again) and the partial index `inodes_unlinked`; version 6 `dirty.atime_only`:
@@ -4065,7 +4070,9 @@ all of them; what an unprivileged caller gets is backing I/O it could
 already cause. Its type byte 0xDC is registered by nothing in Linux
 (`Documentation/userspace-api/ioctl/ioctl-number.rst`), so it is none of
 the ioctls dcfs forwards ('f', 'X', 0x94), and dcfs matches the whole
-number.
+number. On NFS it makes two `syncfs`, as a fresh start does, and with the
+same gap: after a restart of the server between them it may promise what is
+not yet on the server's disk, which a power loss of the server then takes.
 
 ### Startup (the daemon)
 

@@ -133,6 +133,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.nfs4_acls = true;
       fs.checks_the_requester = true;
       fs.removal_renames_held_files = true;
+      fs.syncfs_leaves_commits = true;
       fs.has_own_choices = true;
       break;
     default:

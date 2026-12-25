@@ -39,7 +39,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
             flushes_at_close, has_generations, derived_xattrs,
             mount_flags_rule_atime, attributes_come_with_names,
             removal_renames_held_files, nfs4_acls, checks_the_requester,
-            sync_scheme, has_own_choices] =
+            sync_scheme, syncfs_leaves_commits, has_own_choices] =
           BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(syncfs_fails_when_stopped) << f_type << " " << release;
@@ -57,6 +57,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       EXPECT_FALSE(nfs4_acls) << f_type;
       EXPECT_FALSE(checks_the_requester) << f_type;
       EXPECT_FALSE(removal_renames_held_files) << f_type;
+      EXPECT_FALSE(syncfs_leaves_commits) << f_type;
       EXPECT_EQ(sync_scheme, SyncScheme::kEachObject) << f_type;
       EXPECT_EQ(has_own_choices, f_type == TMPFS_MAGIC) << f_type;
     }
@@ -78,6 +79,7 @@ TEST(BackingFilesystemTest, TheDefaultsAreTheGenericAnswers) {
   EXPECT_FALSE(generic.nfs4_acls);
   EXPECT_FALSE(generic.checks_the_requester);
   EXPECT_FALSE(generic.removal_renames_held_files);
+  EXPECT_FALSE(generic.syncfs_leaves_commits);
   EXPECT_EQ(generic.sync_scheme, SyncScheme::kEachObject);
   EXPECT_FALSE(generic.has_own_choices);
 }
@@ -193,8 +195,8 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
           empty_subvolume_dir_ino, inode_answers_from_memory, flushes_at_close,
           has_generations, derived_xattrs, mount_flags_rule_atime,
           attributes_come_with_names, removal_renames_held_files, nfs4_acls,
-          checks_the_requester, sync_scheme, has_own_choices] =
-        BackingFilesystemFor(NFS_SUPER_MAGIC, release);
+          checks_the_requester, sync_scheme, syncfs_leaves_commits,
+          has_own_choices] = BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
     EXPECT_FALSE(syncfs_fails_when_stopped) << release;
     EXPECT_EQ(trusted_names, TrustedNamesListedTo::kUnknown);
@@ -209,6 +211,7 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     EXPECT_TRUE(nfs4_acls);
     EXPECT_TRUE(checks_the_requester);
     EXPECT_TRUE(removal_renames_held_files);
+    EXPECT_TRUE(syncfs_leaves_commits);
     EXPECT_EQ(sync_scheme, SyncScheme::kEachObject);
     EXPECT_TRUE(has_own_choices);
   }

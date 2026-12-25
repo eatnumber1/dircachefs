@@ -2515,6 +2515,50 @@ tlc_test(
     ]
 ]
 
+# Sync calls on an NFS mount (nfs_sync.tla; README.md, "Sync calls on an NFS
+# mount", rows F1628 and F3118): what they may be believed. A second each.
+[
+    tlc_test(
+        name = "nfs_sync_%s_test" % calls,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_nfs_sync_%s.cfg" % calls,
+        spec = "nfs_sync.tla",
+    )
+    for calls in [
+        "start",
+        "point",
+    ]
+]
+
+tlc_test(
+    name = "known_bug_nfs_sync_one_syncfs_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/nfs_sync_one_syncfs.cfg",
+    expect_violation = "Invariant DurableIfConcluded is violated",
+    spec = "known_bugs/nfs_sync_one_syncfs.tla",
+    srcs = ["nfs_sync.tla"],
+)
+
+[
+    tlc_test(
+        name = "limitation_%s_test" % limitation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "limitations/%s.cfg" % limitation,
+        expect_violation = "Invariant DurableIfConcluded is violated",
+        spec = "nfs_sync.tla",
+    )
+    for limitation in [
+        "nfs_sync_fsync_alone",
+        "nfs_sync_restart",
+    ]
+]
+
 # The cache filesystem's WAL (cachefs_wal.tla; README.md, "The cache
 # filesystem's WAL"): SQLite's WAL commit, checkpoint and recovery on the
 # cache filesystem, against dcfs.tla's axiom dbOpts, per filesystem.

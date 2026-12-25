@@ -170,6 +170,7 @@
 # tests
 //test/qemu:cthon04_failure_test_bin
 //test/qemu:cthon04_fixture
+//test/qemu:failing_commit
 //test/qemu:kernel_facts_nfs_cpus_lib
 //test/qemu:kernel_facts_nfs_lib
 //test/qemu:kernel_facts_nfs_stack
@@ -179,6 +180,7 @@
 //test/qemu:nfs_removal_test_bin
 //test/qemu:nfs_source_test_btrfs_bin
 //test/qemu:nfs_source_test_ext4_bin
+//test/qemu:nfs_sync_test_bin
 //dcfs/testonly:files_test_bin
 //dcfs/testonly:cost_counter_test_bin
 //dcfs/testonly:trace_recorder_test_bin

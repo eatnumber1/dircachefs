@@ -69,14 +69,23 @@ the point goes on; what a point has tried drives no other until something
 changes ([no retry loops](/docs/rules/style/no-retry-loops.md)).
 
 **A program's own sync** (`DCFS_IOC_SYNC`), and the one a fresh database owes,
-is one `syncfs(2)` (`SyncBacking`), checked for the known successes that made
-nothing durable (a filesystem that went read-only during the run, and a stopped
-ext4 on Linux 6.12 or a stopped f2fs, whose root then fails `fsync(2)`: [A
-crashed backing filesystem](#a-power-loss-or-kernel-crash)). It clears rows on
-xfs and btrfs alone, those of its snapshot (`BeginSync`, `ClearDirty`), and
-there no written file's: a `syncfs` does not say whose data it could not write.
-If it fails, every written file is marked failed: it may have used up the
-file's error.
+is one `syncfs(2)`, two on NFS (`SyncBacking`; below), checked for the known
+successes that made nothing durable (a filesystem that went read-only during
+the run, and a stopped ext4 on Linux 6.12 or a stopped f2fs, whose root then
+fails `fsync(2)`: [A crashed backing
+filesystem](#a-power-loss-or-kernel-crash)). It clears rows on xfs and btrfs
+alone, those of its snapshot (`BeginSync`, `ClearDirty`), and there no written
+file's: a `syncfs` does not say whose data it could not write. If it fails,
+every written file is marked failed: it may have used up the file's error.
+
+**On NFS** a `syncfs` may return 0 before the server has put a file on its
+disk (the COMMIT is under way), so a sync that dcfs promises makes two: the
+second waits for that, and is told if it failed (`formal/nfs_sync.tla`). Two
+gaps stay (row F3118): a server that restarts between them, and a program that
+changes the page again before the COMMIT, as beside its own `fsync`. A sync
+point makes the `fsync` of each file alone until that row: once the client has
+let go of the file, the failure of its COMMIT is told to no `fsync`, only to a
+`syncfs` by a descriptor from before it.
 
 Reads need no such rule (step 23.8; unknown on read, row F1630): the
 backing filesystem stamps a read's access time in memory and writes it
@@ -108,13 +117,13 @@ Sync points run:
   request that finds a row due, at most once an expiry
   (`formal/durability.tla`'s `NoPeriodicPointAtZero`);
 - never at the stop, nor at a start, except the first one of a fresh
-  cache, which owes one `syncfs` (`SyncIfOwed`). The stop (`FinishRun`) makes no
-  request to the backing device: "One thing we should optimize around
-  here is avoiding spinups during shutdown. Because the shutdown may be an
-  emergency one due to a power outage, and spinning up is a large power
-  draw." (russ, 2026-12-22). So an unmount says nothing about whether what
-  was written is on the backing's disk. russ, 2026-12-22, asked whether
-  dcfs may stop syncing the backing at an unmount: "Yes, drop it. It
+  cache, which owes a sync of the backing (`SyncIfOwed`). The stop
+  (`FinishRun`) makes no request to the backing device: "One thing we should
+  optimize around here is avoiding spinups during shutdown. Because the
+  shutdown may be an emergency one due to a power outage, and spinning up is
+  a large power draw." (russ, 2026-12-22). So an unmount says nothing about
+  whether what was written is on the backing's disk. russ, 2026-12-22, asked
+  whether dcfs may stop syncing the backing at an unmount: "Yes, drop it. It
   matches better my personal expectations of dcfs, which is that
   unmounting it states nothing about the durability of data in the
   backing". The stop leaves the dirty set as it is ("we're

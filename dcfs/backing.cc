@@ -3850,11 +3850,18 @@ absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
 
 // syncfs(2) of every backing filesystem (every fd in ctx.mounts), each
 // checked to have made it durable (SyncfsMadeDurable): a sync point's, and
-// the one a fresh start owes (SyncIfOwed).
+// the one a fresh start owes (SyncIfOwed). On NFS two, by one descriptor
+// (BackingFilesystem::syncfs_leaves_commits; formal/nfs_sync.tla, Start). They
+// miss a page that the client had to write again, as the server had restarted
+// before the COMMIT (formal/limitations/nfs_sync_restart).
 absl::Status SyncEveryBacking(Context &ctx) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
   BackingCall(ctx, "syncfs");
   RETURN_IF_ERROR(BackingSyncfs(*fd));
+  if (ctx.filesystem.syncfs_leaves_commits) {
+    BackingCall(ctx, "syncfs");
+    RETURN_IF_ERROR(BackingSyncfs(*fd));
+  }
   return SyncfsMadeDurable(ctx, *fd);
 }
 
@@ -4422,8 +4429,8 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
 namespace {
 
 // The sync a fresh database owes (cache_state.sync_owed, which every fresh
-// database starts with: migrate.cc, CreateSchema): one syncfs of each
-// backing filesystem, checked as a sync point's (SyncEveryBacking), before
+// database starts with: migrate.cc, CreateSchema): each backing filesystem
+// synced and checked as a sync point's (SyncEveryBacking), before
 // the start caches anything (InitRoot), then the debt cleared durably. A
 // failure fails the start and leaves the debt for the next.
 absl::Status SyncIfOwed(Context &ctx) {

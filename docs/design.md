@@ -1620,7 +1620,12 @@ WARNING. Every fresh database, this one or the first mount's, has
 `sync_owed` set, so the start syncs the backing once before it caches
 anything (`InitRoot`): the backing may hold changes not yet durable that
 no dirty row covers, as after a poisoned cache (`formal/durability.tla`'s
-`UnsyncedIsDirty`). The history, for reading an old cache
+`UnsyncedIsDirty`). On NFS that is two `syncfs` (`formal/nfs_sync.tla`), as
+the first may return 0 before the server has put a file on its disk. If the
+server restarts between the two, neither waits for what the client then
+writes again, and the start hears nothing if that fails: wrong times or a
+wrong size of a file that was being written while dcfs started, until
+something changes it (row F3118). The history, for reading an old cache
 (`kSchemaVersion` in `dcfs/migrate.h`): version 4 added the `stubs` table;
 version 5 `cache_state.last_stub_id` (a stub's nodeid is never handed out
 again) and the partial index `inodes_unlinked`; version 6 `dirty.atime_only`:
@@ -2490,14 +2495,23 @@ the point goes on; what a point has tried drives no other until something
 changes ([no retry loops](/docs/rules/style/no-retry-loops.md)).
 
 **A program's own sync** (`DCFS_IOC_SYNC`), and the one a fresh database owes,
-is one `syncfs(2)` (`SyncBacking`), checked for the known successes that made
-nothing durable (a filesystem that went read-only during the run, and a stopped
-ext4 on Linux 6.12 or a stopped f2fs, whose root then fails `fsync(2)`: [A
-crashed backing filesystem](#a-power-loss-or-kernel-crash)). It clears rows on
-xfs and btrfs alone, those of its snapshot (`BeginSync`, `ClearDirty`), and
-there no written file's: a `syncfs` does not say whose data it could not write.
-If it fails, every written file is marked failed: it may have used up the
-file's error.
+is one `syncfs(2)`, two on NFS (`SyncBacking`; below), checked for the known
+successes that made nothing durable (a filesystem that went read-only during
+the run, and a stopped ext4 on Linux 6.12 or a stopped f2fs, whose root then
+fails `fsync(2)`: [A crashed backing
+filesystem](#a-power-loss-or-kernel-crash)). It clears rows on xfs and btrfs
+alone, those of its snapshot (`BeginSync`, `ClearDirty`), and there no written
+file's: a `syncfs` does not say whose data it could not write. If it fails,
+every written file is marked failed: it may have used up the file's error.
+
+**On NFS** a `syncfs` may return 0 before the server has put a file on its
+disk (the COMMIT is under way), so a sync that dcfs promises makes two: the
+second waits for that, and is told if it failed (`formal/nfs_sync.tla`). Two
+gaps stay (row F3118): a server that restarts between them, and a program that
+changes the page again before the COMMIT, as beside its own `fsync`. A sync
+point makes the `fsync` of each file alone until that row: once the client has
+let go of the file, the failure of its COMMIT is told to no `fsync`, only to a
+`syncfs` by a descriptor from before it.
 
 Reads need no such rule (step 23.8; unknown on read, row F1630): the
 backing filesystem stamps a read's access time in memory and writes it
@@ -2529,13 +2543,13 @@ Sync points run:
   request that finds a row due, at most once an expiry
   (`formal/durability.tla`'s `NoPeriodicPointAtZero`);
 - never at the stop, nor at a start, except the first one of a fresh
-  cache, which owes one `syncfs` (`SyncIfOwed`). The stop (`FinishRun`) makes no
-  request to the backing device: "One thing we should optimize around
-  here is avoiding spinups during shutdown. Because the shutdown may be an
-  emergency one due to a power outage, and spinning up is a large power
-  draw." (russ, 2026-12-22). So an unmount says nothing about whether what
-  was written is on the backing's disk. russ, 2026-12-22, asked whether
-  dcfs may stop syncing the backing at an unmount: "Yes, drop it. It
+  cache, which owes a sync of the backing (`SyncIfOwed`). The stop
+  (`FinishRun`) makes no request to the backing device: "One thing we should
+  optimize around here is avoiding spinups during shutdown. Because the
+  shutdown may be an emergency one due to a power outage, and spinning up is
+  a large power draw." (russ, 2026-12-22). So an unmount says nothing about
+  whether what was written is on the backing's disk. russ, 2026-12-22, asked
+  whether dcfs may stop syncing the backing at an unmount: "Yes, drop it. It
   matches better my personal expectations of dcfs, which is that
   unmounting it states nothing about the durability of data in the
   backing". The stop leaves the dirty set as it is ("we're
@@ -5654,7 +5668,9 @@ all of them; what an unprivileged caller gets is backing I/O it could
 already cause. Its type byte 0xDC is registered by nothing in Linux
 (`Documentation/userspace-api/ioctl/ioctl-number.rst`), so it is none of
 the ioctls dcfs forwards ('f', 'X', 0x94), and dcfs matches the whole
-number.
+number. On NFS it makes two `syncfs`, as a fresh start does, and with the
+same gap: after a restart of the server between them it may promise what is
+not yet on the server's disk, which a power loss of the server then takes.
 
 ### Startup (the daemon)
 

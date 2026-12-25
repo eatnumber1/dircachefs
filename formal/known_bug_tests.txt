@@ -362,6 +362,7 @@ absent_cap_by_mutation_row | //dcfs:metadata_cache_test MetadataCacheTest.WhenAC
 reader_release_records_absent_cap |//dcfs:dir_cache_fs_test PunchUndoneTest.AReadersLastReleaseRecordsNoAbsentCapability
 sync_kept_row_drives | //dcfs:dir_cache_fs_test DeadConnectionTest.AKeptFilesRowDrivesNoSyncPoint
 sync_clears_dead_held |//dcfs:dir_cache_fs_test DeadConnectionTest.ASyncPointKeepsAKeptFilesRow
+nfs_sync_one_syncfs | //dcfs:dir_cache_fs_test DirCacheFSTest.AFreshStartOnNfsSyncsTheSourceTwice | //dcfs:dir_cache_fs_test DirCacheFSTest.WhatDcfsPromisesOnNfsNeedsTwoSyncfs
 nfs_removal_today_attrs | limitation: F1628
 nfs_removal_today_listing | limitation: F1628
 nfs_removal_today_removed | limitation: F1628

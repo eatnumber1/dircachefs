@@ -171,6 +171,14 @@ struct BackingFilesystem {
   // Generically an fsync of each object.
   SyncScheme sync_scheme = SyncScheme::kEachObject;
 
+  // Whether a syncfs may return 0 with a change still on its way to the disk,
+  // as an NFS client's, which waits for a page's WRITE but not for the COMMIT
+  // that its answer brings (formal/nfs_sync.tla).
+  // Read, not pinned: if it never did, the second syncfs would be for nothing
+  // The next one waits for that COMMIT, and is told if it failed.
+  // Pinned: NfsFactsTest.AnEvictedInodeTakesItsCommitErrorWithIt
+  bool syncfs_leaves_commits = false;
+
   // Whether the type has choices of its own above (and tests on them): false
   // for a type that is served the generic way, of which the start warns
   // (GenericWayWarning).
