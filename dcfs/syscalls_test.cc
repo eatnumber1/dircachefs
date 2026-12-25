@@ -1329,12 +1329,19 @@ TEST_F(SyscallsTest, EventfdCountsWritesAndAReadTakesThem) {
 // Set, it is readable once and tells one expiry; before, and after, it is not.
 TEST(SyscallsTimerfdTest, ItComesOnce) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor timer, syscalls::timerfd_create());
-  EXPECT_EQ(StatusToErrno(syscalls::timerfd_read(timer)), EAGAIN);
+  EXPECT_THAT(syscalls::timerfd_read(timer), IsOkAndHolds(0u));
   // (Zero would leave it unset: it comes as soon as it can.)
   ASSERT_THAT(syscalls::timerfd_settime(timer, absl::ZeroDuration()), IsOk());
   EXPECT_THAT(syscalls::poll(timer, POLLIN, -1), IsOkAndHolds(POLLIN));
-  EXPECT_THAT(syscalls::timerfd_read(timer), IsOk());
+  EXPECT_THAT(syscalls::timerfd_read(timer), IsOkAndHolds(1u));
   EXPECT_THAT(syscalls::poll(timer, POLLIN, 0), IsOkAndHolds(0));
+}
+
+// Only "no expiry" is no failure.
+TEST(SyscallsTimerfdTest, AReadThatFailsSaysSo) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor directory,
+                       syscalls::open("/", O_RDONLY | O_DIRECTORY));
+  EXPECT_EQ(StatusToErrno(syscalls::timerfd_read(directory).status()), EISDIR);
 }
 
 // None is made past the limit of descriptors, and nothing else is set.

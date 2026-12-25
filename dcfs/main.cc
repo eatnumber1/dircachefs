@@ -644,7 +644,8 @@ void AddSyncTimer(DirCacheFS &fs, SessionLoop &loop,
       LOG_IF(WARNING, !set.ok()) << "the sync timer: " << set;
     });
     loop.AddOnReadable(*timer, [&fs, &loop, &fd = *timer] {
-      syscalls::timerfd_read(fd).IgnoreError();
+      LogIfFailed(syscalls::timerfd_read(fd),
+                  "the sync timer's expirations are unread");
       fs.OnSyncTimer();
       loop.WorkIsLeft();
     });
