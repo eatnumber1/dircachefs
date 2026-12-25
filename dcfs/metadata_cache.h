@@ -1352,7 +1352,8 @@ absl::StatusOr<std::vector<InodeId>> ListForgottenListings(Context &ctx,
 absl::StatusOr<bool> IsTreeKnownWhole(Context &ctx);
 
 // Whether any row but the root's has no name: two counts, each a scan of an
-// index.
+// index. After InitRoot: the root has its row (nothing deletes it), which the
+// first count includes and no name leads to.
 absl::StatusOr<bool> HasNamelessRow(Context &ctx);
 
 // The rows after `after`, at most `limit`, in inode order, that no name holds

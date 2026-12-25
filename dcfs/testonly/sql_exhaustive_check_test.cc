@@ -29,6 +29,7 @@ using ::testing::Contains;
 using ::testing::Eq;
 using ::testing::Field;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::UnorderedElementsAreArray;
 
@@ -366,6 +367,25 @@ TEST(SqlPlants, ListHeldMountsThatIsReversed) {
   SqlEntry entry =
       PlantedEntry("ListHeldMounts", [](std::vector<SqlCells> rows) {
         return std::vector<SqlCells>{rows.rbegin(), rows.rend()};
+      });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// A function that takes the root's row for granted is asked only of the
+// databases that have it: without the precondition the check finds the
+// database with none.
+TEST(SqlCheck, ThePreconditionLeavesOutTheDatabasesItIsFalseFor) {
+  SqlEntry entry = EntryOf("HasNamelessRow");
+  EXPECT_THAT(ProblemsOf(entry), IsEmpty());
+  entry.precondition = nullptr;
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// A count of the rows with no name that is never above the root's.
+TEST(SqlPlants, HasNamelessRowThatSaysNo) {
+  SqlEntry entry =
+      PlantedEntry("HasNamelessRow", [](const std::vector<SqlCells> &) {
+        return std::vector<SqlCells>{{int64_t{0}}};
       });
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }

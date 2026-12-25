@@ -460,6 +460,9 @@ constexpr int kIdsForALimit = 3;
 constexpr int kRowsToShowALimit = 4;
 // The root and one inode below it.
 constexpr int64_t kSecondInode = 2;
+constexpr int64_t kThirdInode = 3;
+// Three inodes and two names.
+constexpr int kRowsForThreeInodes = 5;
 // Two connection numbers (the minors of two mounts' devices), and one that is
 // no number of a uint32.
 constexpr int64_t kFirstConnection = 2;
@@ -598,6 +601,30 @@ SqlOutcome HeldConnections(const SqlDb &db, std::span<const SqlCell>) {
     out.rows.push_back({connection});
   }
   return out;
+}
+
+// HasNamelessRow: whether any row but the root's has no name.
+SqlOutcome WhetherARowIsNameless(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  bool any = false;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    any = any ||
+          (row.Int("id") != kRootInode && !IsNamed(out.after, row.Int("id")));
+  }
+  out.rows = {{int64_t{any}}};
+  return out;
+}
+
+// Where HasNamelessRow is asked (after InitRoot) the root has its row, and no
+// name leads to it.
+bool HasTheRootAlone(const SqlDb &db) {
+  bool row = std::ranges::any_of(db.at("inodes").rows, [](const SqlCells &r) {
+    return r.front() == SqlCell(kRootInode);
+  });
+  bool named = std::ranges::any_of(
+      db.at("dentries").rows,
+      [](const SqlCells &r) { return r.back() == SqlCell(kRootInode); });
+  return row && !named;
 }
 
 std::vector<SqlEntry> MakeEntries() {
@@ -937,10 +964,7 @@ std::vector<SqlEntry> MakeXattrEntries() {
 }
 
 // The entries of the forgotten group: what the cache has lost track of.
-// HasNamelessRow is left: with ids {root, 2} the scope has databases with no
-// root row, in which a row with no name makes the difference of its two counts
-// 1, not above it (`> 1` takes the root's row for granted): a question for
-// Product (a rule that the root row exists, or `id != 1` in the statement).
+
 std::vector<SqlEntry> MakeForgottenEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -1051,6 +1075,44 @@ std::vector<SqlEntry> MakeForgottenEntries() {
            .reason = "the scope gives backing_ino the row's own id "
                      "(sql_values.cc), so the two columns are one: a second "
                      "value of backing_ino would tell them"}}});
+  entries.push_back(SqlEntry{
+      .name = "HasNamelessRow",
+      .group = SqlGroup::kForgotten,
+      .tables = {"inodes", "dentries"},
+      .statements = {kSqlCountNameless},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(bool nameless, HasNamelessRow(ctx));
+        return std::vector<SqlCells>{{int64_t{nameless}}};
+      },
+      .spec = WhetherARowIsNameless,
+      // A name that leads nowhere (refused, unknown) has no inode, by
+      // a CHECK of its state.
+      .vary = {"dentries.state"},
+      // A third row, which a count of the names' parents cannot tell
+      // from the inodes they name with fewer.
+      .second =
+          SqlScopeShape{.id_values = {kRootInode, kSecondInode, kThirdInode},
+                        .row_tables = {"inodes", "dentries"},
+                        .rows_max = kRowsForThreeInodes},
+      .equivalent = {{.mutant = "SELECT (SELECT COUNT(*) FROM inodes) "
+                                "- (: drop conjunct after WHERE (inode "
+                                "...)",
+                      .reason = "COUNT(DISTINCT inode) leaves a NULL "
+                                "out anyway"},
+                     {.mutant = "SELECT (SELECT COUNT(*) FROM inodes) "
+                                "- (: inode -> parent #2",
+                      .reason = "the test is then on a column that is never "
+                                "NULL, so the WHERE keeps every name, and "
+                                "COUNT(DISTINCT inode) leaves a NULL out "
+                                "anyway"}},
+      // The root is a row with no name: its id is among the scope's.
+      .ids = {kRootInode, kSecondInode},
+      // The one caller runs after InitRoot, and nothing deletes the
+      // root's row or names it: `> 1` counts it as a row with no
+      // name.
+      .precondition = HasTheRootAlone});
   return entries;
 }
 

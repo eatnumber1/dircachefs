@@ -198,6 +198,8 @@ struct SqlEquivalent {
 // needs a third inode, and only the inodes and the names between them.
 struct SqlScopeShape {
   int ids = 2;
+  // The ids themselves, if the entry's own are not what this scope needs.
+  std::vector<int64_t> id_values = {};
   std::vector<std::string_view> row_tables = {};
   int rows_max = kSqlDefaultRowsMax;
 };
@@ -244,6 +246,10 @@ struct SqlEntry {
   // it has, for a function that binds an id of its own (the root, 1, which no
   // scope row has otherwise).
   std::vector<int64_t> ids = {};
+  // The databases the function is asked of: one it is false for is left out
+  // of the scope, for what the function takes for granted where it is called
+  // (a row that cannot be missing there). None: every database.
+  absl::AnyInvocable<bool(const SqlDb &) const> precondition = nullptr;
 };
 
 struct SqlEntryReport {

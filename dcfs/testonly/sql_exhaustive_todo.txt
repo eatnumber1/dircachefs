@@ -299,9 +299,6 @@ DELETE FROM xattrs WHERE inode IN (SELECT inode FROM dirty WHERE reason =
 DELETE FROM symlinks WHERE inode IN (SELECT inode FROM dirty WHERE reason =
 'mutation' AND carried = 0)
 | todo
-SELECT (SELECT COUNT(*) FROM inodes) - (SELECT COUNT(DISTINCT inode) FROM
-dentries WHERE inode IS NOT NULL)
-| todo
 SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?
 | todo
 SELECT backing_ino, backing_gen, handle_type, handle, btime_s, btime_ns,

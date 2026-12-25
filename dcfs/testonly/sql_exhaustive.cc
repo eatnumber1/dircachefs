@@ -1078,7 +1078,9 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
   ASSIGN_OR_RETURN(std::string text, ReadProgram(entry, base, all, plan));
   plan.ids = {kFirstId, kSecondId, kThirdId};
   plan.ids.resize(std::min(plan.ids.size(), static_cast<size_t>(shape.ids)));
-  if (!entry.ids.empty()) {
+  if (!shape.id_values.empty()) {
+    plan.ids = shape.id_values;
+  } else if (!entry.ids.empty()) {
     plan.ids = entry.ids;
   }
   for (size_t n = 0; n < kMaxNames; ++n) {
@@ -1554,6 +1556,9 @@ class ScopeRun {
     SqlDb db;
     while (sets.Next(db)) {
       if (names_renamable_ && !NamesInFirstUseOrder(plan_, db)) {
+        continue;
+      }
+      if (entry_.precondition && !entry_.precondition(db)) {
         continue;
       }
       OrderWalker orders(db, plan_.rowid_matters);
