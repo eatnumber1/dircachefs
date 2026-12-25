@@ -251,8 +251,11 @@ class Connection {
   absl::StatusOr<Statement *absl_nonnull> Prepared(std::string_view sql);
 
   // Runs `body` inside a transaction: BEGIN IMMEDIATE, then COMMIT if body()
-  // returns OK, else ROLLBACK and return body's status (annotated with the
-  // ROLLBACK's own error too, if that also fails). A Transaction() called
+  // returns OK, else ROLLBACK and return body's status. If the ROLLBACK fails
+  // too, that is logged, and no statement runs before one has succeeded: the
+  // next Prepared() tries again (undo_failed_). Nor does one of `body` run
+  // after a failure that SQLite answered by undoing all of the transaction.
+  // A Transaction() called
   // from within another Transaction()'s body nests via SAVEPOINT/RELEASE/
   // ROLLBACK TO instead of BEGIN/COMMIT/ROLLBACK. `body` must not itself
   // suspend (e.g. no coroutine suspension points inside it).
@@ -361,11 +364,20 @@ class Connection {
   // connection's handle (sqlite3_extended_errcode + sqlite3_errmsg).
   absl::Status LastErrorStatus() const;
 
-  // Rolls back the transaction/savepoint at nesting level `depth` (see
-  // Transaction()) and returns `status`, annotated with the rollback's own
-  // error too if that also fails. Used by Transaction() both when body()
-  // fails and when a successful body()'s COMMIT/RELEASE itself fails --
-  // either way, the transaction/savepoint must not be left open.
+  // Prepared() without its look at undo_failed_.
+  absl::StatusOr<Statement *absl_nonnull> Cached(std::string_view sql);
+
+  // Rolls back the transaction (`depth` 0) or the savepoint at nesting level
+  // `depth` (see Transaction()) that a failure left open.
+  absl::Status RollBack(int depth);
+
+  // RollBack(depth), whose failure undo_failed_ keeps.
+  absl::Status Undo(int depth);
+
+  // Undo(depth), its failure logged; returns `status`. Used by Transaction()
+  // both when body() fails and when a successful body()'s COMMIT/RELEASE
+  // itself fails -- either way, the transaction/savepoint must not be left
+  // open.
   absl::Status UnwindFailedTransaction(int depth, absl::Status status);
 
   // Transaction() without the durability handling.
@@ -383,6 +395,12 @@ class Connection {
   // Whether the outermost open Transaction() was started with
   // Durability::kSync.
   bool sync_transaction_ = false;
+  // Why a failed transaction's changes could not be undone, if so: SQLite
+  // needs memory to prepare ROLLBACK, and to prepare it again once the schema
+  // has changed. They are then in the open transaction yet, where a read would
+  // see them and a COMMIT keep them. So Prepared gives out no statement before
+  // it has rolled them back, and an enclosing Transaction() fails.
+  absl::Status undo_failed_;
   // DataVersion() at the last MakeDurable(), or at the open.
   uint32_t durable_version_ = 0;
 

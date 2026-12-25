@@ -389,6 +389,7 @@ Connection &Connection::operator=(Connection &&o) noexcept {
   swap(statement_cache_, o.statement_cache_);
   swap(savepoint_depth_, o.savepoint_depth_);
   swap(sync_transaction_, o.sync_transaction_);
+  swap(undo_failed_, o.undo_failed_);
   swap(durable_version_, o.durable_version_);
   swap(wal_, o.wal_);
   return *this;
@@ -547,6 +548,25 @@ absl::Status Connection::ExecScript(std::string_view sql) {
 }
 
 absl::StatusOr<Statement *> Connection::Prepared(std::string_view sql) {
+  // SQLite answers some failures by rolling the whole transaction back
+  // (SQLITE_FULL, SQLITE_NOMEM, an I/O error, a trigger's RAISE(ROLLBACK):
+  // https://sqlite.org/lang_transaction.html, "Response To Errors Within A
+  // Transaction"). In a body that passes over one, each later statement would
+  // be a transaction of its own, and stay.
+  if (savepoint_depth_ > 0 && !InTransaction()) {
+    return InternalErrorBuilder()
+           << "a failure has undone the whole transaction that this "
+              "statement is of: "
+           << sql;
+  }
+  if (!undo_failed_.ok()) {
+    if (savepoint_depth_ > 0) return undo_failed_;
+    RETURN_IF_ERROR(Undo(/*depth=*/0));
+  }
+  return Cached(sql);
+}
+
+absl::StatusOr<Statement *> Connection::Cached(std::string_view sql) {
   if (auto it = statement_cache_.find(sql); it != statement_cache_.end()) {
     Statement &stmt = *it->second;
     RETURN_IF_ERROR(stmt.Reset());
@@ -619,6 +639,8 @@ absl::Status Connection::RunTransaction(
   }
   --savepoint_depth_;
 
+  // The body may have passed over a failure whose changes are still there.
+  body_status.Update(undo_failed_);
   if (body_status.ok()) {
     absl::Status commit_status =
         Exec(depth == 0 ? std::string("COMMIT")
@@ -638,30 +660,32 @@ absl::Status Connection::RunTransaction(
   return UnwindFailedTransaction(depth, std::move(body_status));
 }
 
-namespace {
-
-// Undoes the transaction (depth 0) or savepoint (deeper) a failure left open.
-absl::Status RollBack(Connection &db, int depth) {
-  // A failure SQLite answers by rolling the whole transaction back
-  // (SQLITE_FULL, an I/O error, a trigger's RAISE(ROLLBACK):
-  // https://sqlite.org/lang_transaction.html, "Response To Errors Within A
-  // Transaction") has undone it, savepoints included: nothing is left to
-  // undo, at any depth.
-  if (!db.InTransaction()) return absl::OkStatus();
-  if (depth == 0) return db.Exec("ROLLBACK");
-  RETURN_IF_ERROR(db.Exec(absl::StrCat("ROLLBACK TO SAVEPOINT sp_", depth)));
+absl::Status Connection::RollBack(int depth) {
+  // SQLite may have rolled the whole transaction back itself (Prepared).
+  if (!InTransaction()) return absl::OkStatus();
+  auto run = [this](std::string_view sql) -> absl::Status {
+    ASSIGN_OR_RETURN(Statement * stmt, Cached(sql));
+    return stmt->ForEachRow([](Statement &) { return absl::OkStatus(); });
+  };
+  if (depth == 0) return run("ROLLBACK");
+  RETURN_IF_ERROR(run(absl::StrCat("ROLLBACK TO SAVEPOINT sp_", depth)));
   // ROLLBACK TO leaves the savepoint on the stack (so further statements
   // can retry within it); we always treat a failed Transaction() as fully
   // unwound, so also release it.
-  return db.Exec(absl::StrCat("RELEASE SAVEPOINT sp_", depth));
+  return run(absl::StrCat("RELEASE SAVEPOINT sp_", depth));
 }
 
-}  // namespace
+absl::Status Connection::Undo(int depth) {
+  undo_failed_ = RollBack(depth);
+  return undo_failed_;
+}
 
 absl::Status Connection::UnwindFailedTransaction(int depth,
                                                  absl::Status status) {
-  if (absl::Status rolled_back = RollBack(*this, depth); !rolled_back.ok()) {
-    LOG(WARNING) << "rolling back a failed transaction failed: " << rolled_back;
+  if (absl::Status undone = Undo(depth); !undone.ok()) {
+    LOG(WARNING) << "rolling back a failed transaction failed, no statement "
+                    "runs until it has succeeded: "
+                 << undone;
   }
   return status;
 }

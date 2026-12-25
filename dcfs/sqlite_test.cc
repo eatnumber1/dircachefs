@@ -13,7 +13,9 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/log/globals.h"
+#include "absl/log/log.h"
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"
@@ -40,7 +42,9 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
 std::string TestTmpFile(std::string_view name) {
   const char *tmpdir = std::getenv("TEST_TMPDIR");
@@ -53,6 +57,16 @@ std::string TestTmpFile(std::string_view name) {
 
 absl::StatusOr<Connection> OpenMemory() {
   return ConnectionFactory{.path = ":memory:"}.Open();
+}
+
+// The rows of `conn`'s table t.
+absl::StatusOr<int64_t> CountRows(Connection &conn) {
+  ASSIGN_OR_RETURN(Statement * stmt, conn.Prepared("SELECT COUNT(*) FROM t"));
+  ASSIGN_OR_RETURN(bool has_row, stmt->Step());
+  RET_CHECK(has_row);
+  int64_t count = stmt->Column<int64_t>(0);
+  RETURN_IF_ERROR(stmt->Reset());
+  return count;
 }
 
 TEST(ConnectionTest, OpensInMemoryDatabase) {
@@ -841,6 +855,128 @@ TEST(TransactionUnwindTest, FailedCommitUnwindsAndConnectionStaysUsable) {
   });
   EXPECT_THAT(second_txn, IsOk());
   EXPECT_FALSE(a.InTransaction());
+}
+
+// The memory a test leaves SQLite, from none to enough, in steps.
+constexpr int64_t kLimitStep = 256;
+constexpr int64_t kEnough = 262144;
+
+// A database with an empty table t whose connection has committed and never
+// rolled back, and that holds as many statements as a daemon's: they have what
+// SQLite sets aside for a connection (its lookaside), which no limit takes
+// away.
+absl::StatusOr<Connection> OpenWithoutLookaside() {
+  ASSIGN_OR_RETURN(Connection conn, OpenMemory());
+  RETURN_IF_ERROR(conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"));
+  RETURN_IF_ERROR(conn.Transaction([] { return absl::OkStatus(); }));
+  constexpr int kStatements = 200;
+  for (int i = 0; i < kStatements; ++i) {
+    RETURN_IF_ERROR(conn.Prepared(absl::StrCat("SELECT ", i)).status());
+  }
+  return conn;
+}
+
+// A statement that SQLite refuses for want of memory leaves its transaction
+// open, and one left open fails every later change, and shows every later read
+// the half of it that was made. The ROLLBACK may be refused too: it is then
+// made before the next statement. On a connection that never rolled anything
+// back, for each amount of memory from none to enough.
+TEST(TransactionUnwindTest, OneThatRunsOutOfMemoryIsRolledBack) {
+  absl::Cleanup no_limit = [] { sqlite3_hard_heap_limit64(0); };
+  int refused_in_the_body = 0;
+  bool done = false;
+  for (int64_t left = 0; left <= kEnough && !done; left += kLimitStep) {
+    SCOPED_TRACE(absl::StrCat(left, " bytes left"));
+    ASSERT_OK_AND_ASSIGN(Connection conn, OpenWithoutLookaside());
+    sqlite3_hard_heap_limit64(sqlite3_memory_used() + left);
+    absl::Status status = conn.Transaction([&]() -> absl::Status {
+      RETURN_IF_ERROR(conn.Exec("INSERT INTO t (id) VALUES (1)"));
+      return conn.Exec("INSERT INTO t (id) VALUES (2)");
+    });
+    sqlite3_hard_heap_limit64(0);
+    done = status.ok();
+    if (absl::StrContains(status.ToString(), "INSERT")) ++refused_in_the_body;
+    int64_t kept = done ? 2 : 0;
+    EXPECT_THAT(CountRows(conn), IsOkAndHolds(kept)) << status;
+    ASSERT_FALSE(conn.InTransaction()) << status;
+    EXPECT_THAT(conn.Transaction(
+                    [&] { return conn.Exec("INSERT INTO t (id) VALUES (3)"); },
+                    Durability::kSync),
+                IsOk());
+  }
+  EXPECT_TRUE(done);
+  EXPECT_GT(refused_in_the_body, 0);
+}
+
+// The same of one inside another, whose failure the outer one passes over: with
+// the inner one's half not undone, the outer's COMMIT would keep it, and with
+// both undone before the outer's next statement, that one alone would be kept.
+// The inner one is undone alone, or both are.
+TEST(TransactionUnwindTest, OneInsideAnotherIsUndoneOrBothAre) {
+  constexpr int64_t kOuters = 2;
+  constexpr int64_t kAll = 4;
+  absl::Cleanup no_limit = [] { sqlite3_hard_heap_limit64(0); };
+  int undone_alone = 0;
+  int both_undone = 0;
+  bool done = false;
+  for (int64_t left = 0; left <= kEnough && !done; left += kLimitStep) {
+    SCOPED_TRACE(absl::StrCat(left, " bytes left"));
+    ASSERT_OK_AND_ASSIGN(Connection conn, OpenWithoutLookaside());
+    absl::Status outer = conn.Transaction([&]() -> absl::Status {
+      RETURN_IF_ERROR(conn.Exec("INSERT INTO t (id) VALUES (1)"));
+      sqlite3_hard_heap_limit64(sqlite3_memory_used() + left);
+      absl::Status inner = conn.Transaction([&]() -> absl::Status {
+        RETURN_IF_ERROR(conn.Exec("INSERT INTO t (id) VALUES (2)"));
+        return conn.Exec("INSERT INTO t (id) VALUES (3)");
+      });
+      sqlite3_hard_heap_limit64(0);
+      LOG_IF(INFO, !inner.ok()) << "passed over: " << inner;
+      return conn.Exec("INSERT INTO t (id) VALUES (4)");
+    });
+    ASSERT_OK_AND_ASSIGN(int64_t kept, CountRows(conn));
+    ASSERT_FALSE(conn.InTransaction()) << outer;
+    if (!outer.ok()) {
+      EXPECT_EQ(kept, 0) << outer;
+      ++both_undone;
+      continue;
+    }
+    done = kept == kAll;
+    if (done) continue;
+    EXPECT_EQ(kept, kOuters);
+    ++undone_alone;
+  }
+  EXPECT_TRUE(done);
+  EXPECT_GT(undone_alone, 0);
+  EXPECT_GT(both_undone, 0);
+}
+
+// Some failures SQLite answers by undoing the whole transaction. A body that
+// passes over one, in a transaction inside it or not, has no later statement of
+// it kept as a transaction of its own.
+TEST(TransactionUnwindTest, OneThatSqliteUndidKeepsNoLaterStatement) {
+  ASSERT_OK_AND_ASSIGN(Connection conn, OpenMemory());
+  ASSERT_THAT(conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
+  ASSERT_THAT(
+      conn.Exec("CREATE TRIGGER undo BEFORE INSERT ON t WHEN NEW.id = 2 "
+                "BEGIN SELECT RAISE(ROLLBACK, 'undone'); END"),
+      IsOk());
+  auto insert_2 = [&] { return conn.Exec("INSERT INTO t (id) VALUES (2)"); };
+  for (bool inside : {false, true}) {
+    SCOPED_TRACE(inside);
+    absl::Status outer = conn.Transaction([&]() -> absl::Status {
+      RETURN_IF_ERROR(conn.Exec("INSERT INTO t (id) VALUES (1)"));
+      absl::Status undone = inside ? conn.Transaction(insert_2) : insert_2();
+      EXPECT_THAT(undone, StatusIs(testing::_, HasSubstr("undone")));
+      EXPECT_THAT(conn.Transaction([&] {
+        return conn.Exec("INSERT INTO t (id) VALUES (3)");
+      }),
+                  Not(IsOk()));
+      return absl::OkStatus();
+    });
+    EXPECT_THAT(outer, Not(IsOk()));
+    EXPECT_THAT(CountRows(conn), IsOkAndHolds(0));
+  }
+  EXPECT_THAT(conn.Exec("INSERT INTO t (id) VALUES (3)"), IsOk());
 }
 
 }  // namespace
