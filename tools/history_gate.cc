@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
@@ -23,6 +25,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "simdjson.h"
@@ -1035,6 +1038,88 @@ std::vector<std::string> TransientScopeArguments(std::string_view name,
     arguments.push_back(word);
   }
   return arguments;
+}
+
+namespace {
+constexpr std::string_view kKeptHeader = "dcfs-history-gate-list 1";
+constexpr std::string_view kKeptEnd = "end";
+
+void AppendPart(std::string *absl_nonnull out, std::string_view name,
+                const std::vector<std::string> &lines) {
+  absl::StrAppend(out, name, " ", lines.size(), "\n");
+  for (const std::string &line : lines) {
+    absl::StrAppend(out, absl::StrReplaceAll(line, {{"\n", " "}}), "\n");
+  }
+}
+
+// The `count` lines after the line `name COUNT` at `*at`, or nothing.
+std::optional<std::vector<std::string>> TakePart(
+    const std::vector<std::string_view> &lines, size_t *absl_nonnull at,
+    std::string_view name) {
+  if (*at >= lines.size()) return std::nullopt;
+  std::string_view head = lines[*at];
+  if (!absl::ConsumePrefix(&head, absl::StrCat(name, " "))) return std::nullopt;
+  size_t count = 0;
+  if (!absl::SimpleAtoi(head, &count)) return std::nullopt;
+  ++*at;
+  if (count > lines.size() - *at) return std::nullopt;
+  std::vector<std::string> part;
+  part.reserve(count);
+  for (size_t n = 0; n < count; ++n) part.emplace_back(lines[(*at)++]);
+  return part;
+}
+}  // namespace
+
+std::string FormatKeptList(const std::vector<std::string> &key,
+                           const std::vector<std::string> &roots,
+                           const absl::btree_set<std::string> &tests) {
+  std::string out = absl::StrCat(kKeptHeader, "\n");
+  AppendPart(&out, "key", key);
+  AppendPart(&out, "roots", roots);
+  AppendPart(&out, "tests",
+             std::vector<std::string>(tests.begin(), tests.end()));
+  absl::StrAppend(&out, kKeptEnd, "\n");
+  return out;
+}
+
+std::optional<ParsedKept> ParseKeptListAnyKey(std::string_view text) {
+  if (text.empty() || text.back() != '\n') return std::nullopt;
+  text.remove_suffix(1);
+  std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
+  size_t at = 0;
+  if (lines[at++] != kKeptHeader) return std::nullopt;
+  std::optional<std::vector<std::string>> key = TakePart(lines, &at, "key");
+  std::optional<std::vector<std::string>> roots = TakePart(lines, &at, "roots");
+  std::optional<std::vector<std::string>> tests = TakePart(lines, &at, "tests");
+  if (!key.has_value() || !roots.has_value() || !tests.has_value() ||
+      tests->empty()) {
+    return std::nullopt;
+  }
+  if (at + 1 != lines.size() || lines[at] != kKeptEnd) return std::nullopt;
+  ParsedKept parsed;
+  parsed.key = *std::move(key);
+  parsed.list.roots = *std::move(roots);
+  parsed.list.tests.insert(tests->begin(), tests->end());
+  return parsed;
+}
+
+std::optional<KeptList> ParseKeptList(std::string_view text,
+                                      const std::vector<std::string> &key) {
+  std::optional<ParsedKept> parsed = ParseKeptListAnyKey(text);
+  if (!parsed.has_value() || parsed->key != key) return std::nullopt;
+  return std::move(parsed->list);
+}
+
+std::vector<std::string> ListsToPrune(
+    std::vector<std::pair<std::string, int64_t>> lists, size_t keep) {
+  // Newest first; the same second goes by name, so that the choice is fixed.
+  std::ranges::sort(lists, [](const auto &a, const auto &b) {
+    return a.second != b.second ? a.second > b.second : a.first > b.first;
+  });
+  std::vector<std::string> prune;
+  for (size_t n = keep; n < lists.size(); ++n) prune.push_back(lists[n].first);
+  std::ranges::sort(prune);
+  return prune;
 }
 
 }  // namespace dcfs

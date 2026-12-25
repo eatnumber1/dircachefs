@@ -305,7 +305,8 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
 
   ```bash
   cd ~/Sources/dircachefs/lanes/lane-N
-  bazel run //tools:history_gate -- --before-tests MAIN HEAD
+  bazel run //tools:history_gate -- --record-in ~/Sources/dircachefs \
+      --before-tests MAIN HEAD
   ```
 
   It runs the stages of the gate that need no test of AFTER, with the gate's
@@ -316,7 +317,10 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   of the tree, the formal models and AFTER, says so in its last line, asks for
   no CPU group (it is no landing) and records nothing: that line is
   `history gate: before tests: ...: no pass of the range, nothing recorded`,
-  never `PASSED`, and `--record-in` and CI's modes are refused with it. Exit
+  never `PASSED`; CI's modes are refused with it, and `--record-in REPO` only
+  names where it reads the kept lists of passed gates (BASE's list lies in the
+  repository its pass was recorded in, as a rule another lane's): it keeps and
+  records nothing there either. Exit
   0, 1, 2 as the gate's. Warm it took about 90 s for a range with no coverage
   run to make (10 to 26 s the tools, 44 to 74 s the run set, 7 s diff
   coverage), against minutes for the gate; a cold output base takes longer.

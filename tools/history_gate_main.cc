@@ -5,7 +5,8 @@
 //   history_gate [--local] [--record-in REPO] BASE TIP
 //   history_gate [--local] --pushed BEFORE TIP        (CI, a push)
 //   history_gate [--local] --pull-request BEFORE TIP  (CI, a pull request)
-//   history_gate [--local] --before-tests BASE TIP  (what precedes the tests)
+//   history_gate [--local] [--record-in REPO] --before-tests BASE TIP
+//                                          (what precedes the tests)
 
 // Bazel runs on BuildBuddy (.bazelrc's --config=remote) unless --local says
 // to run it all here (every invocation then carries --config=local, which
@@ -104,15 +105,15 @@
 // coverage, the same code as the gate's stages, and all the refusals together.
 // No analysis of the tree, no formal stage and no AFTER, and no CPU group,
 // since it is no landing. It records nothing and says so: its closing line is
-// no "PASSED" (the main checkout's guard reads that), and --record-in and CI's
-// modes are refused with it. The gate that judges is BASE's, as for the whole
-// gate, so the verdict is BASE's own; a BASE whose gate does not know the flag
-// would run a whole gate for it, so that is said and nothing runs. Exit status
-// as the gate's.
-// Every refusal that needs no test run is found in one pass and printed
-// together; if there is one, the gate stops there, before AFTER. AFTER keeps
-// going and prints every test that failed. A gate with no verdict (exit 2)
-// ends at once.
+// no "PASSED" (the main checkout's guard reads that); CI's modes are refused
+// with it, and --record-in only says where to read the kept lists of passed
+// gates (F4059), which it never writes. The gate that judges is BASE's, as for
+// the whole gate, so the verdict is BASE's own; a BASE whose gate does not know
+// the flag would run a whole gate for it, so that is said and nothing runs.
+// Exit status as the gate's. Every refusal that needs no test run is found in
+// one pass and printed together; if there is one, the gate stops there, before
+// AFTER. AFTER keeps going and prints every test that failed. A gate with no
+// verdict (exit 2) ends at once.
 
 // AFTER's whole-tree test run is two Bazel invocations (russ, 2026-12-12, the
 // design note of that date, section 7): the tests that run on BuildBuddy
@@ -168,6 +169,7 @@
 #include <sys/poll.h>
 #include <sys/signalfd.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
 #include <algorithm>
 #include <array>
@@ -188,6 +190,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -203,6 +206,7 @@
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/span_of.h"
 #include "dcfs/status.h"
@@ -652,6 +656,14 @@ class Gate {
   std::vector<std::string> ToolCommand(std::string_view name) const;
   bool RunRangeTools();
   bool RunSetStage();
+  bool UseKeptList(absl::btree_set<std::string> *absl_nonnull tests);
+  std::string TryKeptList(const std::string &repo,
+                          const std::vector<std::string> &key,
+                          absl::btree_set<std::string> *absl_nonnull tests);
+  bool ListBase(absl::btree_set<std::string> *absl_nonnull tests);
+  std::vector<std::string> ListKey(const std::string &commit,
+                                   const std::vector<std::string> &roots);
+  void KeepList(const std::string &repo);
   bool WeakensLines(std::vector<std::pair<std::string, std::string>> *lines);
   bool DeferredReason(const std::string &commit, std::string *reason);
   std::vector<std::string> BazelTestArguments(
@@ -849,6 +861,11 @@ class Gate {
   std::vector<std::string> roots_;
   std::vector<std::string> tree_flags_;
   std::vector<std::string> filter_flags_;
+  // TIP's listing, the key it depends on and its roots, for the kept list a
+  // pass writes.
+  absl::btree_set<std::string> tip_list_;
+  std::vector<std::string> tip_key_;
+  std::vector<std::string> tip_roots_;
   std::int64_t start_ = 0;
 
   // AFTER.
@@ -928,12 +945,9 @@ bool Gate::Parse(const std::vector<std::string> &args) {
   return !before_tests_ || BeforeTestsOptions();
 }
 
-// What --before-tests takes beside itself: --local, and no record and
-// no CI mode.
+// What --before-tests takes beside itself: --local, and --record-in to read
+// the kept lists there (it records and keeps nothing), and no CI mode.
 bool Gate::BeforeTestsOptions() {
-  if (!record_arg_.empty()) {
-    return Die("--before-tests records nothing: it takes no --record-in");
-  }
   if (!mode_.empty()) {
     return Die(absl::StrCat("--before-tests takes no CI mode: ", mode_,
                             " runs the coverage job's own judgement"));
@@ -1656,6 +1670,7 @@ bool Gate::Record() {
              .ok()) {
       return Die(absl::StrCat("cannot record the pass in ", dir));
     }
+    KeepList(repo);
   }
   Say(absl::StrCat("history gate: PASSED ", base_, "..", tip_));
   return true;
@@ -2999,23 +3014,180 @@ bool Gate::ListRun(const std::string &commit,
   return true;
 }
 
+// The sources whose blobs at the judging commit (BASE's) tell which gate made
+// a list: what builds the listing's arguments and reads its events. An
+// untracked rc file or the machine is not in the key; TIP's list is kept only
+// after it was compared with BASE's, so a checkout whose rc drops a test is
+// refused at that gate.
+constexpr std::array<std::string_view, 12> kKeptSources = {
+    "tools/history_gate_main.cc", "tools/history_gate.cc",
+    "tools/history_gate.h",       "tools/test_roots.bzl",
+    "tools/agents/bazel_gate.py", ".bazelrc",
+    "tools/test_label.cc",        "tools/test_label.h",
+    "tools/verdict_lines.cc",     "tools/verdict_lines.h",
+    "tools/command_runner.cc",    "tools/command_runner.h"};
+
+// The lines of the key of the list of `commit`, which `roots` are the test
+// roots of: the commit, the blobs of the gate's sources at BASE, how the run is
+// split and filtered, and the exact arguments of the listings.
+std::vector<std::string> Gate::ListKey(const std::string &commit,
+                                       const std::vector<std::string> &roots) {
+  std::vector<std::string> key = {absl::StrCat("commit ", commit)};
+  for (std::string_view path : kKeptSources) {
+    GitResult blob =
+        Git({"rev-parse", "--verify", "-q", absl::StrCat(base_, ":", path)});
+    key.push_back(absl::StrCat("source ", path, " ",
+                               blob.code == 0 ? Trimmed(blob.out) : "-"));
+  }
+  key.push_back(absl::StrCat("split ", SplitRun() ? 1 : 0));
+  key.push_back(absl::StrCat("filters ", absl::StrJoin(filter_flags_, " ")));
+  std::vector<std::string> targets = roots;
+  targets.emplace_back("//...");
+  auto words = [&](const std::vector<std::string> &argv) {
+    return absl::StrReplaceAll(absl::StrJoin(argv, " "),
+                               {{scratch_, "SCRATCH"}});
+  };
+  key.push_back(absl::StrCat(
+      "remote ",
+      words(BazelTestArguments(local_ ? "whole" : "remote", true, targets))));
+  if (SplitRun()) {
+    key.push_back(absl::StrCat(
+        "local ", words(BazelTestArguments("local", true, roots))));
+  }
+  return key;
+}
+
+// Why the kept list in `repo` does not count, or empty and `tests` set when
+// it does: the file is whole and its key is `key`.
+std::string Gate::TryKeptList(
+    const std::string &repo, const std::vector<std::string> &key,
+    absl::btree_set<std::string> *absl_nonnull tests) {
+  absl::StatusOr<std::string> text =
+      ReadFile(absl::StrCat(repo, "/dcfs-history-gate/lists/", base_));
+  if (!text.ok()) return absl::StrCat("none (", text.status().ToString(), ")");
+  std::optional<dcfs::ParsedKept> parsed = dcfs::ParseKeptListAnyKey(*text);
+  if (!parsed.has_value()) return "damaged";
+  if (parsed->key != key) {
+    return "another one's (its commit, the listing's arguments or the gate's "
+           "sources differ)";
+  }
+  *tests = std::move(parsed->list.tests);
+  return "";
+}
+
+// BASE's list as the gate of an earlier pass kept it: in the repository of
+// --record-in first (BASE was as a rule gated in another lane, and that is
+// where its pass was recorded), then in this one's. A list that is missing,
+// damaged or another gate's falls through to the next, and then BASE is listed
+// as it always was: one line says where a list was found or why none counted,
+// and no refusal and no verdict comes from a part of a list.
+bool Gate::UseKeptList(absl::btree_set<std::string> *absl_nonnull tests) {
+  GitResult source =
+      Git({"show", absl::StrCat(base_, ":tools/test_roots.bzl")});
+  // The roots are part of the key (the listings' arguments name them).
+  std::vector<std::string> key = ListKey(base_, dcfs::ReadRoots(source.out));
+  std::vector<std::string> repos = {common_};
+  if (!record_dir_.empty()) repos.insert(repos.begin(), record_dir_);
+  std::string why;
+  for (const std::string &repo : repos) {
+    std::string reason = TryKeptList(repo, key, tests);
+    if (reason.empty()) {
+      Say(absl::StrCat("history gate: run set: kept list of ", base_,
+                       " used from ", repo, "; BASE is not analysed"));
+      return true;
+    }
+    absl::StrAppend(&why, why.empty() ? "" : "; ", repo, ": ", reason);
+  }
+  Say(absl::StrCat("history gate: run set: no kept list of ", base_,
+                   " counted (", why, "); listing BASE"));
+  return false;
+}
+
+// The next records of the directory `dir`, in `buffer`: their size in bytes.
+absl::StatusOr<ssize_t> Records(const dcfs::FileDescriptor &dir,
+                                absl::FixedArray<char> &buffer) {
+  return dcfs::BackingGetdents64(dir, buffer.data(), buffer.size());
+}
+
+// The names in the directory `path`.
+absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view path) {
+  std::vector<std::string> names;
+  ASSIGN_OR_RETURN(
+      dcfs::FileDescriptor dir,
+      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+  // chosen: 32 KiB, room for many entries per call; the loop reads to the end.
+  constexpr size_t kBufferBytes = 32768;
+  absl::FixedArray<char> buffer(kBufferBytes);
+  while (true) {
+    ASSIGN_OR_RETURN(auto count, Records(dir, buffer));
+    if (count == 0) return names;
+    RETURN_IF_ERROR(dcfs::ForEachDirentName(
+        std::span<const char>(buffer).first(static_cast<size_t>(count)),
+        [&](std::string_view name) { names.emplace_back(name); }));
+  }
+}
+
+// Writes TIP's list beside the passed record in `repo`, whole or not at all (a
+// temporary file, then a rename), and prunes the oldest beyond kKeptLists. A
+// failure is one line: the pass stands without it.
+void Gate::KeepList(const std::string &repo) {
+  if (tip_list_.empty()) return;
+  std::string dir = absl::StrCat(repo, "/dcfs-history-gate/lists");
+  MakeDirectories(dir);
+  std::string path = absl::StrCat(dir, "/", tip_);
+  std::string temporary = absl::StrCat(path, ".tmp.", syscalls::getpid());
+  if (!WriteFile(temporary,
+                 dcfs::FormatKeptList(tip_key_, tip_roots_, tip_list_),
+                 kFileMode)
+           .ok() ||
+      !syscalls::rename(temporary, path).ok()) {
+    syscalls::unlink(temporary).IgnoreError();
+    Warn(absl::StrCat("history gate: cannot keep the list of ", tip_, " in ",
+                      dir));
+    return;
+  }
+  absl::StatusOr<std::vector<std::string>> names = NamesIn(dir);
+  if (!names.ok()) {
+    Warn(absl::StrCat("history gate: cannot prune the kept lists in ", dir,
+                      ": ", names.status().ToString()));
+    return;
+  }
+  std::vector<std::pair<std::string, int64_t>> lists;
+  struct stat unknown = {};
+  for (const std::string &name : *names) {
+    // A list that cannot be statted is the oldest there is.
+    lists.emplace_back(name, syscalls::stat(absl::StrCat(dir, "/", name))
+                                 .value_or(unknown)
+                                 .st_mtime);
+  }
+  for (const std::string &old : dcfs::ListsToPrune(lists, dcfs::kKeptLists)) {
+    syscalls::unlink(absl::StrCat(dir, "/", old)).IgnoreError();
+  }
+}
+
+// BASE's tests: from its kept list, or by analysing BASE.
+bool Gate::ListBase(absl::btree_set<std::string> *absl_nonnull tests) {
+  return UseKeptList(tests) || (ReadRoots(base_) && ListRun(base_, tests));
+}
+
 // The tests the gate runs: a test of what AFTER would run at BASE that it does
 // not run at TIP stopped running, whatever replaced it (a deletion, a rename,
 // a `manual` tag, an incompatibility, a filter, the local part of a deferred
 // range), and is refused unless a `Weakens:` line of the range names it by its
 // label. A test BASE skipped as incompatible was never run, and a test added
-// is no loss. BASE's listing is made where BASE is checked out, after the
-// tools are built, and TIP's where TIP is, which AFTER and the coverage
-// analysis then find loaded.
+// is no loss. BASE's listing (a kept one, if BASE's gate passed with one) is
+// made where BASE is checked out, after the tools are built, and TIP's where
+// TIP is, which AFTER and the coverage analysis then find loaded.
 bool Gate::RunSetStage() {
   if (commits_.empty()) return true;
   std::int64_t started = Monotonic();
   absl::btree_set<std::string> base_tests;
   absl::btree_set<std::string> tip_tests;
-  if (!ReadRoots(base_) || !ListRun(base_, &base_tests) || !AtTip() ||
-      !ListRun(tip_, &tip_tests)) {
-    return false;
-  }
+  if (!ListBase(&base_tests)) return false;
+  if (!AtTip() || !ListRun(tip_, &tip_tests)) return false;
+  tip_list_ = tip_tests;
+  tip_roots_ = roots_;
+  tip_key_ = ListKey(tip_, roots_);
   StageTime("run set", Monotonic() - started);
   // A tree whose every test is skipped is no real tree: a loss would be
   // judged against nothing.

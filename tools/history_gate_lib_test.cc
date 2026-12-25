@@ -6,9 +6,11 @@
 #include <sys/types.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/container/btree_set.h"
@@ -999,6 +1001,104 @@ TEST(TransientScopeArguments, StartATransientScopeOfTheProcesses) {
           "org.freedesktop.systemd1.Manager", "StartTransientUnit",
           "ssa(sv)a(sa(sv))", "dcfs-landing-7.scope", "fail", "2", "PIDs", "au",
           "3", "7", "11", "12", "CPUWeight", "t", "1000", "0"));
+}
+
+// The list of the tests a gate kept for the commit it passed (KeptList): read
+// back only whole and only under the key it was written with.
+std::vector<std::string> Key() {
+  return {"commit abc", "split 1", "remote python3 -I x bazel test"};
+}
+std::vector<std::string> Roots() { return {"//a:all", "//b:all"}; }
+absl::btree_set<std::string> Tests() { return {"//a:t", "//b:u"}; }
+
+TEST(KeptListTest, ReadsBackWhatWasWritten) {
+  std::optional<KeptList> back =
+      ParseKeptList(FormatKeptList(Key(), Roots(), Tests()), Key());
+  EXPECT_THAT(back,
+              ::testing::Optional(::testing::FieldsAre(Roots(), Tests())));
+}
+
+TEST(KeptListTest, AWholeFileGivesItsKeyWhateverItIs) {
+  std::optional<ParsedKept> parsed =
+      ParseKeptListAnyKey(FormatKeptList(Key(), Roots(), Tests()));
+  EXPECT_THAT(parsed,
+              ::testing::Optional(::testing::Field(&ParsedKept::key, Key())));
+  EXPECT_FALSE(
+      ParseKeptListAnyKey("dcfs-history-gate-list 1\nkey 0\n").has_value());
+}
+
+TEST(KeptListTest, AnotherKeyIsNoList) {
+  std::string text = FormatKeptList(Key(), Roots(), Tests());
+  for (size_t n = 0; n < Key().size(); ++n) {
+    std::vector<std::string> other = Key();
+    other[n] = absl::StrCat(other[n], " changed");
+    EXPECT_FALSE(ParseKeptList(text, other).has_value()) << n;
+  }
+  std::vector<std::string> shorter = Key();
+  shorter.pop_back();
+  EXPECT_FALSE(ParseKeptList(text, shorter).has_value());
+  std::vector<std::string> longer = Key();
+  longer.emplace_back("more");
+  EXPECT_FALSE(ParseKeptList(text, longer).has_value());
+}
+
+TEST(KeptListTest, ACutOffFileIsNoList) {
+  std::string text = FormatKeptList(Key(), Roots(), Tests());
+  for (size_t cut = 0; cut < text.size(); ++cut) {
+    EXPECT_FALSE(ParseKeptList(text.substr(0, cut), Key()).has_value()) << cut;
+  }
+}
+
+TEST(KeptListTest, ADamagedFileIsNoList) {
+  std::string text = FormatKeptList(Key(), Roots(), Tests());
+  EXPECT_FALSE(ParseKeptList(absl::StrCat(text, "//c:t\n"), Key()).has_value())
+      << "text after the end";
+  EXPECT_FALSE(
+      ParseKeptList(absl::StrReplaceAll(text, {{"tests 2", "tests 3"}}), Key())
+          .has_value())
+      << "a count that is not the lines";
+  EXPECT_FALSE(
+      ParseKeptList(absl::StrReplaceAll(text, {{"roots 2", "roots 1"}}), Key())
+          .has_value())
+      << "a count that is less than the lines";
+  EXPECT_FALSE(ParseKeptList("garbage\n", Key()).has_value());
+  EXPECT_FALSE(ParseKeptList(
+                   absl::StrReplaceAll(text, {{"tests 2", "tests two"}}), Key())
+                   .has_value())
+      << "a count that is no number";
+  EXPECT_FALSE(
+      ParseKeptList(absl::StrReplaceAll(text, {{"\nend\n", "\nfin\n"}}), Key())
+          .has_value())
+      << "the last line is not end";
+  EXPECT_FALSE(ParseKeptList("", Key()).has_value());
+  EXPECT_FALSE(
+      ParseKeptList(FormatKeptList(Key(), Roots(), {}), Key()).has_value())
+      << "a list of no test is no list: a tree whose every test is skipped is "
+         "no real tree";
+}
+
+TEST(KeptListTest, TheNewestAreKept) {
+  constexpr int kLists = 7;
+  constexpr size_t kKeep = 4;
+  constexpr int64_t kFirstTime = 100;
+  std::vector<std::pair<std::string, int64_t>> lists;
+  lists.reserve(kLists);
+  for (int n = 0; n < kLists; ++n) {
+    lists.emplace_back(absl::StrCat("list", n), kFirstTime + n);
+  }
+  EXPECT_THAT(ListsToPrune(lists, kKeep),
+              ::testing::UnorderedElementsAre("list0", "list1", "list2"));
+  EXPECT_TRUE(ListsToPrune(lists, kLists).empty());
+  EXPECT_TRUE(ListsToPrune({}, kKeep).empty());
+}
+
+TEST(KeptListTest, FiftyStayByDefault) { EXPECT_EQ(kKeptLists, 50u); }
+
+TEST(KeptListTest, ListsOfOneSecondArePrunedByNameSoThatTheChoiceIsFixed) {
+  constexpr int64_t kSecond = 5;
+  std::vector<std::pair<std::string, int64_t>> lists = {
+      {"c", kSecond}, {"a", kSecond}, {"b", kSecond}};
+  EXPECT_THAT(ListsToPrune(lists, 1), ::testing::ElementsAre("a", "b"));
 }
 
 }  // namespace

@@ -1375,7 +1375,8 @@ class FakeBazelBuildsTest : public HistoryGateTest {
     // The fake of the builds answers the queries and the coverage run as the
     // fake of the tests does.
     Put("tools/agents/bazel_gate_tests.py", kBazelGateOfTests);
-    Put(".gitignore", "out/\n");
+    // rigged/ is where the fake builds into once "fix one" rigs it.
+    Put(".gitignore", "out/\nrigged/\n");
     Change("a fake Bazel", [&] {});
     fakebase_ = Rev("HEAD");
     fake_ = absl::StrCat(root_, "/fake");
@@ -1429,6 +1430,292 @@ TEST_F(FakeBazelBuildsTest, TheToolsAreBuiltAtBaseAndThePassIsRecorded) {
             "grows_tool remote\nhistory_gate remote\n"
             "test\ntest\ntest\n"
             "weakens_tool remote");
+}
+
+// A passed gate keeps the list of the tests it ran at TIP, and the next gate,
+// whose BASE that is, does not analyse BASE again (F4059). The list is keyed
+// by the commit, the listing's arguments and the sources of the gate that
+// made it, so a range that changes the Bazel gate (this fixture's first two
+// commits do) makes the next gate list as it always did.
+class KeptListGateTest : public FakeBazelBuildsTest {
+ protected:
+  void SetUp() override {
+    FakeBazelBuildsTest::SetUp();
+    // The unrig commit below adds a C++ file of tools/, which builds the
+    // checks.
+    Run("mkdir", {absl::StrCat(fake_, "/diff_coverage")});
+    Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
+               absl::StrCat(fake_, "/diff_coverage/check")});
+    Run("ln", {"-s", ScriptPathFromEnv("UNCHANGED_LINES"),
+               absl::StrCat(fake_, "/unchanged_lines")});
+    // The rig of "fix one" breaks the fake of a BASE that has it; the sources
+    // are those of BASE's again, as the key sees them.
+    Change("unrig", [&] {
+      Replace("tools/agents/bazel_gate.py", "out = \"rigged\" or ", "out = ");
+      // A gate that knows --before-tests, as BASE's must.
+      Put("tools/history_gate_main.cc", "// flag: --before-tests\n");
+    });
+  }
+
+  // Passes the gate on BASE..HEAD, built at BASE, and recorded.
+  Result Pass(std::string_view base) {
+    ForgetLogs();
+    Remove({absl::StrCat(root_, "/fake.env")});
+    Result run = Gate({std::string(base), "HEAD"}, Built());
+    EXPECT_EQ(run.code, 0) << run.out;
+    return run;
+  }
+
+  // The checkouts the listings ran at, in order, by the commit each began at.
+  std::vector<std::string> ListedAt() {
+    std::vector<std::string> at;
+    for (std::string_view line :
+         absl::StrSplit(Log(".runset"), '\n', absl::SkipEmpty())) {
+      at.emplace_back(line.substr(0, line.find(' ')));
+    }
+    return at;
+  }
+
+  std::string ListPath(std::string_view commit) {
+    return absl::StrCat(
+        Trim(Git({"rev-parse", "--path-format=absolute", "--git-common-dir"})),
+        "/dcfs-history-gate/lists/", commit);
+  }
+
+  // Two passed ranges, so that the list of HEAD was made by a gate whose
+  // sources are those of the next one's BASE.
+  void TwoPassedRanges() {
+    Pass(fakebase_);
+    Change("three", [&] { Append("lib_test.py", "\n# three\n"); });
+    first_ = Rev("HEAD");
+    Pass(Rev("HEAD~1"));
+    Change("four", [&] { Append("lib_test.py", "\n# four\n"); });
+  }
+
+  std::string first_;
+};
+
+TEST_F(KeptListGateTest, APassedGateKeepsTheListOfItsTip) {
+  Pass(fakebase_);
+  EXPECT_TRUE(ScriptReadFile(ListPath(Rev("HEAD"))).ok())
+      << "a pass kept no list";
+}
+
+// BASE was as a rule gated in another lane, so its list lies in the
+// repository of --record-in, the one place the lanes share.
+class KeptListInRecordRepoTest : public KeptListGateTest {
+ protected:
+  void SetUp() override {
+    KeptListGateTest::SetUp();
+    main_ = absl::StrCat(root_, "/main");
+    Run("git", {"init", "-q", main_});
+  }
+
+  Result PassIn(std::string_view base) {
+    ForgetLogs();
+    Remove({absl::StrCat(root_, "/fake.env")});
+    Result run =
+        Gate({"--record-in", main_, std::string(base), "HEAD"}, Built());
+    EXPECT_EQ(run.code, 0) << run.out;
+    return run;
+  }
+
+  std::string MainListPath(std::string_view commit) {
+    return absl::StrCat(
+        Trim(Run("git", {"-C", main_, "rev-parse", "--path-format=absolute",
+                         "--git-common-dir"})),
+        "/dcfs-history-gate/lists/", commit);
+  }
+
+  // Two passed ranges recorded in both repositories, and a third commit.
+  std::string TwoRangesIn() {
+    PassIn(fakebase_);
+    Change("three", [&] { Append("lib_test.py", "\n# three\n"); });
+    PassIn(Rev("HEAD~1"));
+    Change("four", [&] { Append("lib_test.py", "\n# four\n"); });
+    return Rev("HEAD~1");
+  }
+
+  std::string main_;
+};
+
+TEST_F(KeptListInRecordRepoTest, AListOnlyInTheRecordRepositoryIsUsed) {
+  std::string base = TwoRangesIn();
+  ASSERT_TRUE(ScriptReadFile(MainListPath(base)).ok());
+  Remove({ListPath(base)});
+  Result run = PassIn(base);
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat("kept list of ", base, " used from ")));
+  EXPECT_EQ(ListedAt().size(), 2u) << Log(".runset");
+}
+
+TEST_F(KeptListInRecordRepoTest, ADamagedFirstListFallsThroughToTheGoodOne) {
+  std::string base = TwoRangesIn();
+  std::string text = ReadOrEmpty(MainListPath(base));
+  ASSERT_FALSE(text.empty());
+  ASSERT_TRUE(
+      ScriptWriteFile(MainListPath(base), text.substr(0, text.size() / 2))
+          .ok());
+  Result run = PassIn(base);
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat("kept list of ", base, " used from ")));
+  EXPECT_THAT(run.out, Not(HasSubstr("damaged")));
+  EXPECT_EQ(ListedAt().size(), 2u) << Log(".runset");
+}
+
+TEST_F(KeptListInRecordRepoTest, NoListCountingSaysWhyOfBothAndListsBase) {
+  std::string base = TwoRangesIn();
+  Remove({ListPath(base)});
+  ASSERT_TRUE(
+      ScriptWriteFile(MainListPath(base), "dcfs-history-gate-list 1\n").ok());
+  Result run = PassIn(base);
+  EXPECT_THAT(run.out, HasSubstr("damaged"));
+  EXPECT_THAT(run.out, HasSubstr("none ("));
+  EXPECT_EQ(ListedAt().size(), 4u) << Log(".runset");
+}
+
+TEST_F(KeptListInRecordRepoTest, BeforeTestsReadsThereAndKeepsNothing) {
+  std::string base = TwoRangesIn();
+  Remove({ListPath(base)});
+  std::string before_main =
+      Run("ls", {"-R", absl::StrCat(main_, "/.git/dcfs-history-gate")});
+  std::string before_repo =
+      Run("ls", {"-R", absl::StrCat(repo_, "/.git/dcfs-history-gate")});
+  ForgetLogs();
+  Result run =
+      Gate({"--before-tests", "--record-in", main_, base, "HEAD"}, Built());
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat("kept list of ", base, " used from ")));
+  EXPECT_EQ(Run("ls", {"-R", absl::StrCat(main_, "/.git/dcfs-history-gate")}),
+            before_main);
+  EXPECT_EQ(Run("ls", {"-R", absl::StrCat(repo_, "/.git/dcfs-history-gate")}),
+            before_repo);
+}
+
+TEST_F(KeptListGateTest, TheLastFiftyListsStay) {
+  constexpr int kOld = 60;
+  constexpr int kEpoch = 1000;
+  constexpr size_t kStay = 50;
+  std::string dir = ListPath("");
+  Run("mkdir", {"-p", dir});
+  // Sixty old lists, the oldest first.
+  for (int n = 1; n <= kOld; ++n) {
+    Run("touch",
+        {"-d", absl::StrCat("@", kEpoch + n), absl::StrCat(dir, "old", n)});
+  }
+  Pass(fakebase_);
+  std::vector<std::string> kept =
+      absl::StrSplit(Trim(Run("ls", {dir})), '\n', absl::SkipEmpty());
+  EXPECT_EQ(kept.size(), kStay);
+  EXPECT_TRUE(absl::c_linear_search(kept, Rev("HEAD"))) << "TIP's list went";
+  EXPECT_TRUE(absl::c_linear_search(kept, "old60"));
+  EXPECT_FALSE(absl::c_linear_search(kept, "old11"));
+}
+
+TEST_F(KeptListGateTest, ACannotKeepListIsOneLineAndThePassStands) {
+  // `lists` is a file: no list can be written there.
+  std::string lists = ListPath("");
+  lists.pop_back();
+  Run("mkdir", {"-p", std::string(absl::StripSuffix(lists, "/lists"))});
+  Run("touch", {lists});
+  Result run = Pass(fakebase_);
+  EXPECT_THAT(run.out, HasSubstr("cannot keep the list of "));
+  EXPECT_TRUE(Recorded(repo_, fakebase_));
+}
+
+TEST_F(KeptListGateTest, AListThatCannotBeRenamedIntoPlaceIsOneLine) {
+  // The place of TIP's list is a directory: the rename fails after the write.
+  Run("mkdir", {"-p", ListPath(Rev("HEAD"))});
+  Result run = Pass(fakebase_);
+  EXPECT_THAT(run.out, HasSubstr("cannot keep the list of "));
+  EXPECT_TRUE(Recorded(repo_, fakebase_));
+}
+
+TEST_F(KeptListGateTest, AnEmptyRangeKeepsNoList) {
+  Result run = Pass(Rev("HEAD"));
+  EXPECT_THAT(run.out, HasSubstr("PASSED"));
+  EXPECT_FALSE(ScriptReadFile(ListPath(Rev("HEAD"))).ok());
+}
+
+TEST_F(KeptListGateTest, ListsThatCannotBeReadAreNotPruned) {
+  // Write and search, no read: the list is written, the directory is not
+  // listed (a user that is not root).
+  std::string dir = ListPath("");
+  Run("mkdir", {"-p", dir});
+  Run("chmod", {"300", dir});
+  Result run = Pass(fakebase_);
+  Run("chmod", {"700", dir});
+  EXPECT_TRUE(ScriptReadFile(ListPath(Rev("HEAD"))).ok());
+  EXPECT_TRUE(Recorded(repo_, fakebase_));
+}
+
+TEST_F(KeptListGateTest, ARangeThatChangesTheBazelGateListsBaseAsItDid) {
+  Pass(fakebase_);
+  Change("three", [&] { Append("tools/agents/bazel_gate.py", "\n# three\n"); });
+  Pass(Rev("HEAD~1"));
+  Change("four", [&] { Append("lib_test.py", "\n# four\n"); });
+  // BASE's gate is another one than the one that made BASE's list.
+  Result run = Pass(Rev("HEAD~1"));
+  EXPECT_THAT(run.out, HasSubstr("kept list of "));
+  EXPECT_THAT(run.out, HasSubstr("another one's"));
+  EXPECT_EQ(ListedAt().size(), 4u) << Log(".runset");
+}
+
+TEST_F(KeptListGateTest, AKeptListIsUsedAndBaseIsNotListed) {
+  TwoPassedRanges();
+  std::string base = Rev("HEAD~1");
+  Result run = Pass(base);
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("kept list of ", base)));
+  std::vector<std::string> at = ListedAt();
+  // TIP's listing alone, in its two parts.
+  ASSERT_EQ(at.size(), 2u) << Log(".runset");
+  for (const std::string &listed : at) EXPECT_EQ(listed, Rev("HEAD"));
+}
+
+TEST_F(KeptListGateTest, ADamagedListIsListedAsToday) {
+  TwoPassedRanges();
+  std::string base = Rev("HEAD~1");
+  std::string text = ReadOrEmpty(ListPath(base));
+  ASSERT_FALSE(text.empty());
+  ASSERT_TRUE(
+      ScriptWriteFile(ListPath(base), text.substr(0, text.size() / 2)).ok());
+  Result run = Pass(base);
+  EXPECT_THAT(run.out, HasSubstr("damaged"));
+  EXPECT_EQ(ListedAt().size(), 4u) << Log(".runset");
+}
+
+TEST_F(KeptListGateTest, NoListIsListedAsToday) {
+  TwoPassedRanges();
+  std::string base = Rev("HEAD~1");
+  Remove({ListPath(base)});
+  Result run = Pass(base);
+  EXPECT_THAT(run.out, HasSubstr("none ("));
+  EXPECT_EQ(ListedAt().size(), 4u) << Log(".runset");
+}
+
+TEST_F(KeptListGateTest, ARangeThatLosesATestIsRefusedWithAKeptListToo) {
+  TwoPassedRanges();
+  std::string base = Rev("HEAD~1");
+  Change("drop u", [&] { Put("run_set.txt", "//a:t\n"); });
+  ForgetLogs();
+  Result run = Gate({base, "HEAD"}, Built());
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("//a:u"));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("kept list of ", base)));
+  EXPECT_EQ(ListedAt().size(), 2u) << Log(".runset");
+  EXPECT_FALSE(ScriptReadFile(ListPath(Rev("HEAD"))).ok())
+      << "a gate that failed kept a list";
+}
+
+TEST_F(KeptListGateTest, BeforeTestsReadsAKeptListAndWritesNone) {
+  TwoPassedRanges();
+  std::string base = Rev("HEAD~1");
+  ForgetLogs();
+  Result run = Gate({"--before-tests", base, "HEAD"}, Built());
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("kept list of ", base)));
+  EXPECT_FALSE(ScriptReadFile(ListPath(Rev("HEAD"))).ok());
 }
 
 // The gate built at BASE judges a CI mode too, and its pass is recorded in
@@ -3110,13 +3397,8 @@ TEST_F(BeforeTestsTest, ATipThatDoesNotDescendIsRefusedAsTheGateRefusesIt) {
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(BeforeTestsTest, AnythingToRecordOrACiModeIsRefused) {
+TEST_F(BeforeTestsTest, ACiModeIsRefused) {
   ChangeWidget();
-  Run("git", {"init", "-q", absl::StrCat(root_, "/main")});
-  Expect(2, "--before-tests records nothing",
-         {"--record-in", absl::StrCat(root_, "/main"), "--before-tests", base_,
-          "HEAD"},
-         {{"HISTORY_GATE_TOOLS", ""}});
   for (std::string_view mode : {"--pushed", "--pull-request"}) {
     Expect(2, "--before-tests takes no CI mode",
            {"--before-tests", std::string(mode), base_, "HEAD"},
@@ -4435,7 +4717,7 @@ TEST_F(RunSetTest, ChangesThatKeepEveryTestRunningPass) {
   Put("run_set.txt", "//a:t\n//a:u\n//a:new\n");
   Commit("add a test", kNoCoAuthor);
   Result run = Passes();
-  EXPECT_THAT(run.out, Not(HasSubstr("run set:")));
+  EXPECT_THAT(run.out, Not(HasSubstr("run set: //")));
 }
 
 TEST_F(RunSetTest, ATestBaseSkippedAsIncompatibleIsNoLossWhenItIsGone) {

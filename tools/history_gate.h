@@ -9,10 +9,12 @@
 #include <sys/types.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/container/btree_set.h"
@@ -239,6 +241,44 @@ std::optional<std::string> OutputBaseOfLink(std::string_view target);
 std::vector<std::string> TransientScopeArguments(std::string_view name,
                                                  std::span<const pid_t> pids,
                                                  int cpu_weight);
+
+// The list of the tests a passed gate kept for the commit it judged (TIP), so
+// that the next gate, whose BASE that commit is, does not analyse the tree
+// again: the roots and the tests of that listing, under the lines of the key
+// they depend on (the commit, the listing's arguments and filters, and the
+// sources of the gate that made it).
+struct KeptList {
+  std::vector<std::string> roots;
+  absl::btree_set<std::string> tests;
+};
+
+// How many kept lists stay in a repository.
+inline constexpr size_t kKeptLists = 50;
+
+// The text of a kept list: a version line, the key, the roots, the tests and a
+// last line `end`, each part under a count line.
+std::string FormatKeptList(const std::vector<std::string> &key,
+                           const std::vector<std::string> &roots,
+                           const absl::btree_set<std::string> &tests);
+
+// A kept list's key and list, if `text` is a whole list (every count met, the
+// `end` line last, nothing after it, at least one test), whatever its key.
+struct ParsedKept {
+  std::vector<std::string> key;
+  KeptList list;
+};
+std::optional<ParsedKept> ParseKeptListAnyKey(std::string_view text);
+
+// The list `text` holds, only if it is whole (every count met, the `end` line
+// last, nothing after it, at least one test) and its key is `key`, line for
+// line; otherwise nothing, and the caller lists as it always did.
+std::optional<KeptList> ParseKeptList(std::string_view text,
+                                      const std::vector<std::string> &key);
+
+// The names of `lists` (name, modification time in seconds) to delete so that
+// `keep` stay: the newest, by time and then by name.
+std::vector<std::string> ListsToPrune(
+    std::vector<std::pair<std::string, int64_t>> lists, size_t keep);
 
 }  // namespace dcfs
 

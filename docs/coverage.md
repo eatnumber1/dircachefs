@@ -133,7 +133,8 @@ refusal refuses the range, with the check's own message; its "no verdict" is the
 gate's. A range that changes no such file pays nothing.
 
 To know what this stage says of a range before taking a slot, run the gate
-with `--before-tests MAIN HEAD` (`tools/agents/README.md`,
+with `--record-in ~/Sources/dircachefs --before-tests MAIN HEAD`
+(`tools/agents/README.md`,
 "diff_coverage_check"): the same code runs this stage after the range checks
 and the run set, and before nothing else of the gate's: no analysis of the
 tree, no formal models, no AFTER. It records nothing (F4051, F4055).
@@ -179,6 +180,8 @@ add its row here.
 | `tools/release/bundle_main.cc` | `(no coverage record)` | the program the `bundle` rule runs on the executor to write the release directory; no test runs it, and no instrumented binary links it. What it does is in `tools/release/notices.cc`, which notices_test covers, and `bundle_test` checks the files it wrote, byte for byte against their sources |
 | `dcfs/subprocess.cc` | `BackingRead(forwarding.signals, &info, sizeof(info));` | Forward reads only after poll found the signalfd readable, and it is the one reader; signalfd(2) gives whole signalfd_siginfo records, so a failed or short read does not happen (F1615) |
 | `dcfs/subprocess.cc` | `absl::Status ForwardUntilExit(const Forwarding &forwarding) {` | the never-taken branch is the false side of its `while (true)`, which `true` has not; the loop is left only by its returns (F1615) |
+| `tools/history_gate_main.cc` | `while (true) {` | NamesIn's loop, whose false side `true` has not; it is left only by its return at the end of the directory |
+| `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(auto count, Records(dir, buffer));` | the error side of a getdents64 on a directory just opened and being read by the one reader; the open is covered by the unreadable-directory case, and a read that fails after it does not happen on a local directory |
 | `tools/parser_proof/harness_ops.cc` | `(no coverage record)` | a harness for crux-llvm, run symbolically on its bitcode and never as a program; its checks are proved by the `*_proof_test` targets and planted against by the `plant_*` canaries, which are not instrumented builds (no test of it runs natively; F3074) |
 | `tools/parser_proof/harness_header.cc` | `(no coverage record)` | a harness for crux-llvm, as harness_ops.cc: run symbolically only; the three header proofs judge it, and canaries of two of them |
 | `tools/parser_proof/stubs.cc` | `(no coverage record)` | the stubs the proofs link in place of library calls, run symbolically only; each says in its comment what it trusts, and the canaries and proofs run through them |
