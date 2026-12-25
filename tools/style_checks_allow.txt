@@ -2252,7 +2252,6 @@ dcfs/sqlite.cc|Statement::ForEachRow|failure_dropped|1
 dcfs/sqlite_files_at_test.cc|TestTmp|failure_dropped|1
 dcfs/sqlite_test.cc|RowExists|failure_dropped|1
 dcfs/startup_channel_fault_test.cc|Send|failure_dropped|1
-dcfs/syscalls.cc|close|failure_dropped|1
 dcfs/syscalls.cc|setfsgid|failure_dropped|1
 dcfs/syscalls.cc|setfsuid|failure_dropped|1
 dcfs/syscalls_process.cc|ExecPlan::Exec|failure_dropped|1

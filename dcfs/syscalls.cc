@@ -83,9 +83,10 @@ namespace dcfs::syscalls {
 absl::Status close(FileDescriptor fd) {
   // Failure of close is not recoverable... we must leak the fd.
   int fd_i = FdAccess::Release(std::move(fd));
-  errno = 0;
-  ::close(fd_i);
-  return ErrnoToStatus(errno, absl::StrCat("close(", fd_i, ")"));
+  if (::close(fd_i) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("close(", fd_i, ")"));
+  }
+  return absl::OkStatus();
 }
 
 absl::StatusOr<FileDescriptor> dup(const FileDescriptor &fd) {
