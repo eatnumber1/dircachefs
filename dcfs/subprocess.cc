@@ -3,7 +3,6 @@
 
 #include <linux/prctl.h>
 #include <sys/poll.h>
-#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -28,6 +27,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -36,7 +36,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/span_of.h"
 #include "dcfs/status.h"
@@ -157,8 +156,11 @@ absl::Status SetIdentity(const ProgramSetting &setting, pid_t caller) {
   if (setting.forwarded_signals != nullptr) {
     sigset_t none;
     sigemptyset(&none);
-    // pthread_sigmask(3) fails only with EINVAL, for an invalid `how`.
-    syscalls::pthread_sigmask(SIG_SETMASK, none).IgnoreError();
+    // The child starts with no signal blocked: one that cannot be unblocked
+    // does not run the program, as when its credentials are refused.
+    if (!syscalls::pthread_sigmask(SIG_SETMASK, none).ok()) {
+      syscalls::_exit(kNotExecuted);
+    }
   }
   if (!SetIdentity(setting, caller).ok()) syscalls::_exit(kNotExecuted);
   plan.Exec();
@@ -177,18 +179,35 @@ absl::Status RedirectInput(const ProgramSetting &setting,
 struct Forwarding {
   const FileDescriptor &signals;
   FileDescriptor child;
+  // Whose pidfd `child` is, for what is logged.
+  pid_t pid;
 };
 
 // Sends the child the signal that is pending in `forwarding`. A child that
-// has exited but is not yet waited for takes it and ignores it.
-void Forward(const Forwarding &forwarding) {
-  signalfd_siginfo info = {};
-  absl::StatusOr<size_t> got =
-      BackingRead(forwarding.signals, &info, sizeof(info));
-  if (!got.ok() || *got != sizeof(info)) return;
-  syscalls::pidfd_send_signal(forwarding.child,
-                              static_cast<int>(info.ssi_signo))
-      .IgnoreError();
+// has exited but is not yet waited for takes it and ignores it, and one that
+// was reaped already (SIGCHLD ignored) has gone: ESRCH, nobody to signal
+// (kernel/signal.c:kill_pid_info_type, Linux v6.12.122, v6.18.68 and v7.3.9,
+// finds no task for a pid that was released). Any other failure of the send is
+// logged and the run goes on: the child's own status is what the caller needs.
+// A failed read of the signalfd is returned: it stays ready, so reading it
+// again would not end. Every caller's signalfd comes from syscalls::signalfd,
+// which blocks, so a read after a ready poll does not meet EAGAIN.
+// Pinned: PidfdSignalTest.AZombieTakesTheSignalAndAReapedChildIsEsrch
+absl::Status Forward(const Forwarding &forwarding) {
+  ASSIGN_OR_RETURN(int signal, syscalls::signalfd_read(forwarding.signals));
+  absl::Status sent = syscalls::pidfd_send_signal(forwarding.child, signal);
+  if (!sent.ok() && StatusToErrno(sent) != ESRCH) {
+    LOG(ERROR) << "Could not forward signal " << signal << " to process "
+               << forwarding.pid << ": " << sent;
+  }
+  return absl::OkStatus();
+}
+
+// Said once when the forwarding ends before the child does: the child is then
+// waited for without it, and its own status is what the caller gets.
+void StopForwarding(const Forwarding &forwarding, const absl::Status &why) {
+  LOG(ERROR) << "Signals are no longer forwarded to process " << forwarding.pid
+             << ", which is waited for without them: " << why;
 }
 
 // The parent's two streams with the child: what is left of its input to send
@@ -232,7 +251,8 @@ absl::Status SendSome(Streams &streams, std::string_view &rest) {
   }
   if (rest.empty()) {
     streams.input.reset();
-    streams.input_socket.first.Close().IgnoreError();
+    LogIfFailed(streams.input_socket.first.Close(),
+                "the close of the child's input");
   }
   return absl::OkStatus();
 }
@@ -246,8 +266,11 @@ absl::Status ReadSome(Streams &streams) {
   std::span<char> room = std::span(streams.output).subspan(old_size);
   absl::StatusOr<size_t> got =
       syscalls::read(streams.output_socket.first, room.data(), room.size());
-  streams.output.resize(old_size + got.value_or(0));
-  RETURN_IF_ERROR(got.status());
+  if (!got.ok()) {
+    streams.output.resize(old_size);
+    return got.status();
+  }
+  streams.output.resize(old_size + *got);
   if (*got == 0) streams.reading = false;
   return absl::OkStatus();
 }
@@ -267,10 +290,14 @@ absl::optional_ref<const FileDescriptor> Signals(
 }
 
 // Sends the child the signal that `entry`, the poll of the signals, found
-// pending.
-void ForwardIfReady(const std::optional<Forwarding> &forwarding,
-                    const syscalls::PollEntry &entry) {
-  if (forwarding.has_value() && entry.revents != 0) Forward(*forwarding);
+// pending. A signal that cannot be read ends the forwarding, said once: the
+// child is then waited for without it.
+void ForwardIfReady(Streams &streams, const syscalls::PollEntry &entry) {
+  if (!streams.forwarding.has_value() || entry.revents == 0) return;
+  if (absl::Status forwarded = Forward(*streams.forwarding); !forwarded.ok()) {
+    StopForwarding(*streams.forwarding, forwarded);
+    streams.forwarding.reset();
+  }
 }
 
 // Sends the input and reads the output together, until both are done: one
@@ -279,7 +306,8 @@ void ForwardIfReady(const std::optional<Forwarding> &forwarding,
 absl::Status Exchange(Streams &streams) {
   if (streams.input.has_value() && streams.input->empty()) {
     streams.input.reset();
-    streams.input_socket.first.Close().IgnoreError();
+    LogIfFailed(streams.input_socket.first.Close(),
+                "the close of the child's input");
   }
   while (streams.input.has_value() || streams.reading) {
     // The entries' places in `entries`.
@@ -296,7 +324,7 @@ absl::Status Exchange(Streams &streams) {
         syscalls::poll(entries, absl::InfiniteDuration());
     if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) continue;
     RETURN_IF_ERROR(ready.status());
-    ForwardIfReady(streams.forwarding, entries[kSignals]);
+    ForwardIfReady(streams, entries[kSignals]);
     if (streams.input.has_value() && entries[kInput].revents != 0) {
       RETURN_IF_ERROR(SendSome(streams, *streams.input));
     }
@@ -309,9 +337,11 @@ absl::Status Exchange(Streams &streams) {
 
 // Waits until the child has exited, sending it the signals that arrive, which
 // is all the waiting there is to a child that is waited for with waitpid. A
-// signal that arrives with the exit stays pending for the next child. Fails
-// when poll does; the caller then waits for the child without forwarding.
-absl::Status ForwardUntilExit(const Forwarding &forwarding) {
+// signal that arrives with the exit stays pending for the next child. When
+// poll or the read of a signal fails the caller waits for the child without
+// forwarding: said in the log, and the child's own status is what the caller
+// gets.
+void ForwardUntilExit(const Forwarding &forwarding) {
   while (true) {
     std::array<syscalls::PollEntry, 2> entries{
         {{.fd = forwarding.child, .events = POLLIN},
@@ -319,9 +349,15 @@ absl::Status ForwardUntilExit(const Forwarding &forwarding) {
     absl::StatusOr<int> ready =
         syscalls::poll(entries, absl::InfiniteDuration());
     if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) continue;
-    RETURN_IF_ERROR(ready.status());
-    if (entries[0].revents != 0) return absl::OkStatus();
-    Forward(forwarding);
+    if (!ready.ok()) {
+      StopForwarding(forwarding, ready.status());
+      return;
+    }
+    if (entries[0].revents != 0) return;
+    if (absl::Status forwarded = Forward(forwarding); !forwarded.ok()) {
+      StopForwarding(forwarding, forwarded);
+      return;
+    }
   }
 }
 
@@ -333,11 +369,18 @@ absl::Status StartForwarding(int child, const ProgramSetting &setting,
   if (setting.forwarded_signals == nullptr) return absl::OkStatus();
   absl::StatusOr<FileDescriptor> pidfd = syscalls::pidfd_open(child);
   if (!pidfd.ok()) {
-    syscalls::kill(child, SIGKILL).IgnoreError();
-    return pidfd.status();
+    absl::Status killed = syscalls::kill(child, SIGKILL);
+    if (killed.ok()) return pidfd.status();
+    // Nothing bounds the wait that follows: the child runs on, unsignalled,
+    // and RunProgram returns when it ends by itself.
+    return absl::StatusBuilder(pidfd.status())
+           << " (and the child was not killed, so it runs on unsignalled and"
+              " is waited for until it ends: "
+           << killed << ")";
   }
   forwarding.emplace(Forwarding{.signals = *setting.forwarded_signals,
-                                .child = *std::move(pidfd)});
+                                .child = *std::move(pidfd),
+                                .pid = child});
   return absl::OkStatus();
 }
 
@@ -372,8 +415,8 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
     Exec(plan, setting, caller);
   }
   ProgramRun run;
-  standard_input.second.Close().IgnoreError();
-  pipe.second.Close().IgnoreError();
+  LogIfFailed(standard_input.second.Close(), "the close of the child's end");
+  LogIfFailed(pipe.second.Close(), "the close of the child's end");
   std::optional<Forwarding> forwarding;
   absl::Status watched = StartForwarding(child, setting, forwarding);
   Streams streams{.input_socket = standard_input,
@@ -389,14 +432,11 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
     // A child with output pending is blocked writing it, and one with input
     // pending reading it; it ends only when nobody can use either any more
     // (EPIPE).
-    pipe.first.Close().IgnoreError();
-    standard_input.first.Close().IgnoreError();
+    LogIfFailed(pipe.first.Close(), "the close of the child's output");
+    LogIfFailed(standard_input.first.Close(), "the close of the child's input");
     run.output.clear();
   }
-  // Fails only when poll does; the child is then waited for unforwarded.
-  if (streams.forwarding.has_value()) {
-    ForwardUntilExit(*streams.forwarding).IgnoreError();
-  }
+  if (streams.forwarding.has_value()) ForwardUntilExit(*streams.forwarding);
 
   while (true) {
     auto reaped = syscalls::waitpid(child, &run.wait_status, 0);

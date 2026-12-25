@@ -621,7 +621,6 @@ dcfs/status_test.cc|TEST|misc-include-cleaner|2
 dcfs/status_test.cc|const struct {|const_local_value|1
 dcfs/subprocess.cc|InheritedEnvironment|char_pointer_string|1
 dcfs/subprocess.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/subprocess.cc|ForwardIfReady|optional_ref_argument|1
 dcfs/subprocess.cc|Signals|optional_ref_argument|1
 dcfs/subprocess.h|<file scope>|pointer_without_nullability|1
 dcfs/subprocess_test.cc|<file scope>|char_pointer_string|1
@@ -2266,18 +2265,6 @@ dcfs/sqlite.cc|Statement::ForEachRow|failure_dropped|1
 dcfs/sqlite_files_at_test.cc|TestTmp|failure_dropped|1
 dcfs/sqlite_test.cc|RowExists|failure_dropped|1
 dcfs/startup_channel_fault_test.cc|Send|failure_dropped|1
-dcfs/subprocess.cc|Exchange|failure_dropped|1
-dcfs/subprocess.cc|Exec|failure_dropped|1
-dcfs/subprocess.cc|Forward|failure_dropped|1
-dcfs/subprocess.cc|ReadSome|failure_dropped|1
-dcfs/subprocess.cc|RunProgram|failure_dropped|5
-dcfs/subprocess.cc|SendSome|failure_dropped|1
-dcfs/subprocess.cc|StartForwarding|failure_dropped|1
-dcfs/subprocess_test.cc|MakeFifo|failure_dropped|1
-dcfs/subprocess_test.cc|TEST|failure_dropped|1
-dcfs/subprocess_test.cc|TEST_F|failure_dropped|2
-dcfs/subprocess_test.cc|TearDown|failure_dropped|1
-dcfs/subprocess_test.cc|~BlockedSigterm|failure_dropped|1
 dcfs/syscalls.cc|close|failure_dropped|1
 dcfs/syscalls.cc|setfsgid|failure_dropped|1
 dcfs/syscalls.cc|setfsuid|failure_dropped|1

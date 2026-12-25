@@ -29,7 +29,9 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/log/scoped_mock_log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -57,6 +59,7 @@ int __real_socketpair(int domain, int type, int protocol, int fds[2]);
 int __real_fork();
 int __real_dup2(int oldfd, int newfd);
 int __real_getppid();
+int __real_kill(int pid, int sig);
 // The prototype of each function the linker's --wrap calls instead.
 decltype(__real_read) __wrap_read;
 decltype(__real_send) __wrap_send;
@@ -65,9 +68,37 @@ decltype(__real_socketpair) __wrap_socketpair;
 decltype(__real_fork) __wrap_fork;
 decltype(__real_dup2) __wrap_dup2;
 decltype(__real_getppid) __wrap_getppid;
+decltype(__real_kill) __wrap_kill;
 }
 
 namespace {
+
+// What a failed libc call returns, with its error in errno.
+int Fails(int error) {
+  errno = error;
+  return -1;
+}
+
+// The error the next send of a signal through a pidfd answers with (0: the
+// real call), and the fifo the child is waiting to read: a fake that stands
+// in the way of the signal's forwarding writes a line to it first, so that
+// the child ends only after that point, with no wait for a time.
+int g_signal_error = 0;
+std::string_view g_signal_fifo;
+
+// Lets the child that waits on g_signal_fifo go on.
+void ReleaseTheChild() {
+  // Opens when the child opens the fifo to read.
+  absl::StatusOr<dcfs::FileDescriptor> fifo =
+      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), g_signal_fifo, O_WRONLY);
+  constexpr std::string_view kLine = "go\n";
+  if (fifo.ok()) {
+    EXPECT_THAT(dcfs::BackingWrite(*fifo, kLine.data(), kLine.size()),
+                ::absl_testing::IsOk());
+  } else {
+    ADD_FAILURE() << fifo.status();
+  }
+}
 
 // The error the next read answers with (0: the real call). The parent's read
 // of a child's output fails the way a socket can (EIO).
@@ -84,6 +115,12 @@ int g_socketpair_countdown = 0;
 int g_dup2_error = 0;
 // The parent the next calls of getppid answer with (0: the real call).
 int g_getppid_answer = 0;
+// The error the next kill answers with, the child not killed (0: the real
+// call).
+int g_kill_error = 0;
+// The error the pthread_sigmask the child makes answers with (0: the real
+// call).
+int g_sigmask_error = 0;
 
 }  // namespace
 
@@ -96,8 +133,8 @@ ssize_t __wrap_read(int fd, void *buf, size_t count) {
             "__dcfs_wrapper_calls_"
             "read"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = std::exchange(g_read_error, 0);
-    return -1;
+    if (!g_signal_fifo.empty()) ReleaseTheChild();
+    return Fails(std::exchange(g_read_error, 0));
   }
   return __real_read(fd, buf, count);
 }
@@ -109,8 +146,7 @@ ssize_t __wrap_send(int fd, const void *buf, size_t count, int flags) {
             "__dcfs_wrapper_calls_"
             "send"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = std::exchange(g_send_error, 0);
-    return -1;
+    return Fails(std::exchange(g_send_error, 0));
   }
   return __real_send(fd, buf, count, flags);
 }
@@ -122,8 +158,7 @@ int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
             "__dcfs_wrapper_calls_"
             "poll"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = std::exchange(g_poll_error, 0);
-    return -1;
+    return Fails(std::exchange(g_poll_error, 0));
   }
   return __real_poll(fds, nfds, timeout);
 }
@@ -140,8 +175,7 @@ int __wrap_socketpair(int domain, int type, int protocol, int fds[2]) {
             "__dcfs_wrapper_calls_"
             "socketpair"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = EMFILE;
-    return -1;
+    return Fails(EMFILE);
   }
   return __real_socketpair(domain, type, protocol, fds);
 }
@@ -153,8 +187,7 @@ int __wrap_fork() {
             "__dcfs_wrapper_calls_"
             "fork"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = std::exchange(g_fork_error, 0);
-    return -1;
+    return Fails(std::exchange(g_fork_error, 0));
   }
   return __real_fork();
 }
@@ -166,10 +199,21 @@ int __wrap_dup2(int oldfd, int newfd) {
             "__dcfs_wrapper_calls_"
             "dup2"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = g_dup2_error;
-    return -1;
+    return Fails(g_dup2_error);
   }
   return __real_dup2(oldfd, newfd);
+}
+int __wrap_kill(int pid, int sig) {
+  if (g_kill_error != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "kill"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Fails(std::exchange(g_kill_error, 0));
+  }
+  return __real_kill(pid, sig);
 }
 int __wrap_getppid() {
   if (g_getppid_answer != 0) {
@@ -190,6 +234,8 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
+using ::testing::_;
+using ::testing::AllOf;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -592,7 +638,7 @@ class BlockedSigterm {
     if (made.ok()) signals_ = *std::move(made);
   }
   ~BlockedSigterm() {
-    syscalls::pthread_sigmask(SIG_UNBLOCK, set_).IgnoreError();
+    EXPECT_THAT(syscalls::pthread_sigmask(SIG_UNBLOCK, set_), IsOk());
   }
   BlockedSigterm(const BlockedSigterm &) = delete;
   BlockedSigterm &operator=(const BlockedSigterm &) = delete;
@@ -650,6 +696,20 @@ TEST(RunProgramTest, TheChildOfForwardedSignalsStartsWithNoneBlocked) {
   EXPECT_EQ(run.output, "SigBlk:\t0000000000000000\n");
 }
 
+// A child that cannot unblock its signals does not run the program, as when
+// its credentials are refused. The fake is armed once the signals are blocked,
+// so that the fork inherits it.
+TEST(RunProgramTest, AChildThatCannotUnblockItsSignalsExits127) {
+  BlockedSigterm sigterm;
+  g_sigmask_error = EINVAL;
+  absl::StatusOr<ProgramRun> run =
+      RunSh("exit 0", Capture::kNothing, sigterm.signals());
+  g_sigmask_error = 0;
+  ASSERT_OK_AND_ASSIGN(ProgramRun done, std::move(run));
+  ASSERT_TRUE(WIFEXITED(done.wait_status));
+  EXPECT_EQ(WEXITSTATUS(done.wait_status), 127);
+}
+
 // The retried poll still forwards: the child, which ends only by the signal,
 // gets the one that was pending (were the interrupted poll the end of the
 // forwarding, it would never end).
@@ -665,9 +725,16 @@ TEST(RunProgramTest, APollThatIsInterruptedWhileForwardingIsTakenAgain) {
 }
 
 // With no way to watch for the exit the child is still waited for, and its
-// own status is what the caller gets.
+// own status is what the caller gets; the one line in the log says that the
+// signals are no longer forwarded, for which process and why.
 TEST(RunProgramTest, APollThatFailsWhileForwardingStillWaitsForTheChild) {
   BlockedSigterm sigterm;
+  absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
+  EXPECT_CALL(log, Log(absl::LogSeverity::kError, _,
+                       AllOf(HasSubstr("no longer forwarded to process"),
+                             HasSubstr("ENOMEM"))))
+      .Times(1);
+  log.StartCapturingLogs();
   g_poll_error = ENOMEM;
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        RunSh("exit 5", Capture::kNothing, sigterm.signals()));
@@ -675,18 +742,17 @@ TEST(RunProgramTest, APollThatFailsWhileForwardingStillWaitsForTheChild) {
   ExpectNoChildLeft();
 }
 
-// A child that the signals cannot be sent to (no pidfd for it) is killed, not
-// left to run unsignalled, and waited for.
-TEST(RunProgramTest, ADescriptorThatCannotBeOpenedForTheChildFailsTheRun) {
-  BlockedSigterm sigterm;
-  ASSERT_OK_AND_ASSIGN(struct rlimit before,
-                       syscalls::getrlimit(RLIMIT_NOFILE));
+// The run of `script` with the descriptor table full as far as the limit lets
+// it be, so that the pidfd for the child has no room (EMFILE).
+absl::StatusOr<ProgramRun> RunWithNoRoomForAPidfd(
+    const std::string &script, const FileDescriptor &signals) {
+  absl::StatusOr<struct rlimit> before = syscalls::getrlimit(RLIMIT_NOFILE);
+  if (!before.ok()) return before.status();
   // chosen: a limit the guest's open descriptors are well below.
   constexpr rlim_t kLimit = 64;
-  struct rlimit limit = before;
+  struct rlimit limit = *before;
   limit.rlim_cur = kLimit;
-  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, limit), IsOk());
-  // The table full, as far as the limit lets it be: the pidfd has no room.
+  RETURN_IF_ERROR(syscalls::setrlimit(RLIMIT_NOFILE, limit));
   std::vector<FileDescriptor> filling;
   auto open_null = [] {
     return BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
@@ -695,12 +761,38 @@ TEST(RunProgramTest, ADescriptorThatCannotBeOpenedForTheChildFailsTheRun) {
        opened = open_null()) {
     filling.push_back(*std::move(opened));
   }
-  absl::StatusOr<ProgramRun> run =
-      RunSh("exec sleep 1000", Capture::kNothing, sigterm.signals());
+  absl::StatusOr<ProgramRun> run = RunSh(script, Capture::kNothing, &signals);
   filling.clear();
-  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, before), IsOk());
+  RETURN_IF_ERROR(syscalls::setrlimit(RLIMIT_NOFILE, *before));
+  return run;
+}
+
+// A child that the signals cannot be sent to (no pidfd for it) is killed, not
+// left to run unsignalled, and waited for.
+TEST(RunProgramTest, ADescriptorThatCannotBeOpenedForTheChildFailsTheRun) {
+  BlockedSigterm sigterm;
+  absl::StatusOr<ProgramRun> run =
+      RunWithNoRoomForAPidfd("exec sleep 1000", *sigterm.signals());
   ASSERT_FALSE(run.ok());
   EXPECT_EQ(StatusToErrno(run.status()), EMFILE);
+  ExpectNoChildLeft();
+}
+
+// When the child cannot be killed either, nothing bounds the wait: it runs on
+// unsignalled and is waited for until it ends, which the error says, with both
+// statuses.
+TEST(RunProgramTest, AChildThatCannotBeKilledEitherIsWaitedForUntilItEnds) {
+  BlockedSigterm sigterm;
+  g_kill_error = EPERM;
+  absl::StatusOr<ProgramRun> run =
+      RunWithNoRoomForAPidfd("exit 5", *sigterm.signals());
+  g_kill_error = 0;
+  ASSERT_FALSE(run.ok());
+  EXPECT_EQ(StatusToErrno(run.status()), EMFILE);
+  EXPECT_THAT(absl::StrCat(run.status()),
+              AllOf(HasSubstr("pidfd_open"), HasSubstr("not killed"),
+                    HasSubstr("waited for until it ends"),
+                    HasSubstr("Operation not permitted")));
   ExpectNoChildLeft();
 }
 
@@ -749,15 +841,132 @@ TEST(RunProgramTest, ACredentialChangeThatIsRefusedExits127) {
   EXPECT_EQ(WEXITSTATUS(wait_status), 127);
 }
 
+// A path removed, one that is not there already no failure.
+void UnlinkIfThere(const std::string &path) {
+  absl::Status removed = syscalls::unlink(path);
+  if (!removed.ok()) EXPECT_EQ(StatusToErrno(removed), ENOENT) << removed;
+}
+
 // A fifo that anyone may open, made in /tmp.
 absl::StatusOr<std::string> MakeFifo(const std::string &name) {
   // chosen: rw for everyone, for a child that is not the test's user.
   constexpr mode_t kFifoMode = 0666;
   std::string path = "/tmp/" + name;
-  syscalls::unlink(path).IgnoreError();
+  UnlinkIfThere(path);
   RETURN_IF_ERROR(BackingMknodat(DirFd::Cwd(), path, S_IFIFO | kFifoMode, 0));
   RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), path, kFifoMode, 0));
   return path;
+}
+
+// A signal that cannot be sent to the child is said in the log once, with the
+// signal and the process, and the run goes on: the child ends by itself and
+// its own status is what the caller gets. The fake of the send makes the
+// child, which reads a fifo until the send has happened, wait for it.
+class ForwardedSignalTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(fifo_, MakeFifo("forward-fails-go"));
+    g_signal_fifo = fifo_;
+  }
+  void TearDown() override {
+    g_signal_error = 0;
+    g_signal_fifo = {};
+    UnlinkIfThere(fifo_);
+  }
+  // The signal a failed read left pending, taken: unblocked at the end of the
+  // test, it would end the test's own process.
+  void TakeThePendingSignal() {
+    EXPECT_THAT(syscalls::signalfd_read(*sigterm_.signals()),
+                ::absl_testing::IsOkAndHolds(SIGTERM));
+  }
+  // The child ends after the fake that stands in the way has run.
+  absl::StatusOr<ProgramRun> RunWithASignalPending(
+      Capture capture = Capture::kNothing) {
+    BlockedSigterm::Send();
+    return RunSh("read go < " + fifo_ + "; echo out; exit 5", capture,
+                 sigterm_.signals());
+  }
+  BlockedSigterm sigterm_;
+  std::string fifo_;
+};
+
+TEST_F(ForwardedSignalTest, ASendThatFailsIsLoggedAndTheChildsStatusReturned) {
+  absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
+  EXPECT_CALL(log,
+              Log(absl::LogSeverity::kError, _,
+                  AllOf(HasSubstr("Could not forward signal 15 to process"),
+                        HasSubstr("pidfd_send_signal"))))
+      .Times(1);
+  log.StartCapturingLogs();
+  g_signal_error = EPERM;
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, RunWithASignalPending());
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 5);
+}
+
+// A child that was reaped already is not there to signal (ESRCH): nothing is
+// lost, and nothing is logged.
+TEST_F(ForwardedSignalTest, AChildThatHasGoneIsNoFailureAndIsNotLogged) {
+  absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
+  EXPECT_CALL(log, Log(_, _, _)).Times(0);
+  log.StartCapturingLogs();
+  g_signal_error = ESRCH;
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, RunWithASignalPending());
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 5);
+}
+
+// A signal that cannot be read from the signalfd is lost, which the log says
+// once, with the process, and the forwarding ends there: the signalfd stays
+// ready, so going on would read it again and again. The child is waited for
+// and its own status returned.
+TEST_F(ForwardedSignalTest,
+       AReadOfTheSignalThatFailsEndsTheForwardingWithOneLine) {
+  absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
+  EXPECT_CALL(log, Log(absl::LogSeverity::kError, _,
+                       AllOf(HasSubstr("no longer forwarded to process"),
+                             HasSubstr("signalfd read"))))
+      .Times(1);
+  log.StartCapturingLogs();
+  g_read_error = EIO;
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, RunWithASignalPending());
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 5);
+  TakeThePendingSignal();
+}
+
+// The same while the output is read: the forwarding ends, the output is all
+// read and the child's status is returned. The signal is the first thing read
+// (the output comes only after the fake has let the child go on).
+TEST_F(ForwardedSignalTest, AReadOfTheSignalThatFailsWhileOutputIsReadEndsIt) {
+  absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
+  EXPECT_CALL(log, Log(absl::LogSeverity::kError, _,
+                       AllOf(HasSubstr("no longer forwarded to process"),
+                             HasSubstr("signalfd read"))))
+      .Times(1);
+  log.StartCapturingLogs();
+  g_read_error = EIO;
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, RunWithASignalPending(Capture::kStdout));
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 5);
+  EXPECT_EQ(run.output, "out\n");
+  TakeThePendingSignal();
+}
+
+// What the kernel does with a child that has exited but is not waited for (it
+// takes the signal) and with one that was waited for (ESRCH), which is why
+// the zombie's case is no failure and ESRCH is not logged: no wrapper, the
+// real calls.
+TEST(PidfdSignalTest, AZombieTakesTheSignalAndAReapedChildIsEsrch) {
+  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+  if (child == 0) syscalls::_exit(0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(child));
+  std::array<syscalls::PollEntry, 1> exited{{{.fd = pidfd, .events = POLLIN}}};
+  ASSERT_THAT(syscalls::poll(exited, absl::InfiniteDuration()), IsOk());
+  EXPECT_THAT(syscalls::pidfd_send_signal(pidfd, SIGTERM), IsOk());
+  int wait_status = 0;
+  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::pidfd_send_signal(pidfd, SIGTERM)), ESRCH);
 }
 
 // The child of a caller that is gone before it asks to die with it does not
@@ -780,7 +989,7 @@ class DieWithCallerTest : public ::testing::Test {
  protected:
   void TearDown() override {
     for (const std::string &path : {pid_fifo_, go_fifo_, survived_}) {
-      syscalls::unlink(path).IgnoreError();
+      UnlinkIfThere(path);
     }
   }
   std::string pid_fifo_ = "/tmp/die-with-caller-pid";
@@ -800,20 +1009,22 @@ class DieWithCallerTest : public ::testing::Test {
 TEST_F(DieWithCallerTest, TheChildIsKilledWhenTheCallerIsKilled) {
   ASSERT_THAT(MakeFifo("die-with-caller-pid"), IsOk());
   ASSERT_THAT(MakeFifo("die-with-caller-go"), IsOk());
-  syscalls::unlink(survived_).IgnoreError();
+  UnlinkIfThere(survived_);
   // Read-write, so that opening it waits for no writer.
   ASSERT_OK_AND_ASSIGN(FileDescriptor reading,
                        BackingOpenat(DirFd::Cwd(), pid_fifo_, O_RDWR));
   ASSERT_OK_AND_ASSIGN(pid_t caller, syscalls::fork());
   if (caller == 0) {
-    RunProgram(
-        "/bin/sh",
-        std::vector<std::string>{"sh", "-c",
-                                 "echo $$ > " + pid_fifo_ + "; read go < " +
-                                     go_fifo_ + "; echo yes > " + survived_},
-        Capture::kNothing, {.credentials = kOtherUser, .die_with_caller = true})
-        .IgnoreError();
-    syscalls::_exit(0);
+    bool ran = RunProgram("/bin/sh",
+                          std::vector<std::string>{
+                              "sh", "-c",
+                              "echo $$ > " + pid_fifo_ + "; read go < " +
+                                  go_fifo_ + "; echo yes > " + survived_},
+                          Capture::kNothing,
+                          {.credentials = kOtherUser, .die_with_caller = true})
+                   .ok();
+    // No EXPECT here: this is the forked caller, whose failures nobody sees.
+    syscalls::_exit(ran ? 0 : 1);
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor caller_fd, syscalls::pidfd_open(caller));
   std::array<syscalls::PollEntry, 2> told{
@@ -852,7 +1063,7 @@ TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   const std::string text(10000, 'z');
   ASSERT_THAT(syscalls::send(pair.first, text.data(), text.size(), 0), IsOk());
-  pair.first.Close().IgnoreError();
+  ASSERT_THAT(pair.first.Close(), IsOk());
   EXPECT_THAT(ReadAll(pair.second), ::absl_testing::IsOkAndHolds(text));
 }
 
@@ -864,4 +1075,46 @@ TEST(ReadAllTest, AFailedReadIsReturnedNotTakenForTheEnd) {
 }
 
 }  // namespace
+
+// The send of a signal through a pidfd, by its mangled name, as the fault
+// tests of third_party/pynfs wrap it: an error armed, the fifo written first.
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names
+absl::Status RealPidfdSignal(const FileDescriptor &fd, int signal) asm(
+    "__real__ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi");
+absl::Status WrapPidfdSignal(const FileDescriptor &fd, int signal) asm(
+    "__wrap__ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi");
+// NOLINTEND(misc-use-internal-linkage)
+
+absl::Status WrapPidfdSignal(const FileDescriptor &fd, int signal) {
+  if (g_signal_error == 0) return RealPidfdSignal(fd, signal);
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi"){
+          WrapperScope::kScenario, ""};
+  calls.Fired();
+  ReleaseTheChild();
+  return ErrnoToStatus(std::exchange(g_signal_error, 0), "pidfd_send_signal");
+}
+
+// The same for pthread_sigmask, which the child makes (the parent's copy of
+// the armed error is reset by the test, after the run).
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names
+absl::Status RealSigmask(int how, const sigset_t &set) asm(
+    "__real__ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t");
+absl::Status WrapSigmask(int how, const sigset_t &set) asm(
+    "__wrap__ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t");
+// NOLINTEND(misc-use-internal-linkage)
+
+absl::Status WrapSigmask(int how, const sigset_t &set) {
+  if (g_sigmask_error == 0) return RealSigmask(how, set);
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t"){
+          WrapperScope::kScenario, ""};
+  calls.Fired();
+  return ErrnoToStatus(g_sigmask_error, "pthread_sigmask");
+}
+
 }  // namespace dcfs
