@@ -2180,6 +2180,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "names";
     case SqlGroup::kMarks:
       return "marks";
+    case SqlGroup::kInodeRows:
+      return "inode_rows";
     case SqlGroup::kCount:
       break;
   }

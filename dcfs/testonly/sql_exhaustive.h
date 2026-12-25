@@ -227,6 +227,7 @@ enum class SqlGroup {
   kIdentity,
   kNames,
   kMarks,
+  kInodeRows,
   kCount
 };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);

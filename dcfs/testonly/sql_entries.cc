@@ -2912,6 +2912,42 @@ std::vector<SqlEntry> MakeStubEntries() {
   return entries;
 }
 
+// --- The rows of an inode ----------------------------------------------
+
+// SetSymlink: NotFound if the inode has no row; else its target is the one
+// given, in the row it has or in a new one.
+SqlOutcome SymlinkSet(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  if (!HasInode(out.after, Number(args[0]))) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  for (const SqlRow &row : SqlRowsOf(out.after, "symlinks")) {
+    if (row.Int("inode") == Number(args[0])) {
+      row["target"] = args[1];
+      return out;
+    }
+  }
+  out.after.at("symlinks").rows.push_back({args[0], args[1]});
+  return out;
+}
+
+std::vector<SqlEntry> MakeInodeRowEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(SqlEntry{
+      .name = "SetSymlink",
+      .group = SqlGroup::kInodeRows,
+      .tables = {"inodes", "symlinks"},
+      .statements = {kSqlRequireInode, kSqlUpsertSymlink},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(SetSymlink(ctx, Number(args[0]), Text(args[1])));
+        return std::vector<SqlCells>{};
+      },
+      .spec = SymlinkSet});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
@@ -2938,6 +2974,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeStubEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeInodeRowEntries()) {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeMarkEntries()) {

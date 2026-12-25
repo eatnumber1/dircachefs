@@ -87,9 +87,6 @@ UPDATE inodes SET atime_s = ?, atime_ns = ? WHERE id = ? AND attrs_valid = 0 AND
 UPDATE inodes SET atime_s = ?, atime_ns = ? WHERE id = ? AND attrs_valid = 1 AND
 atime_s = ? AND atime_ns = ?
 | todo
-INSERT INTO symlinks (inode, target) VALUES (?, ?) ON CONFLICT (inode) DO UPDATE
-SET target = excluded.target
-| todo
 UPDATE dirty SET needs = ?1 WHERE inode = ?2 AND needs < ?1
 | todo
 UPDATE dirty SET needs = 1, untold = 0 WHERE needs > 1

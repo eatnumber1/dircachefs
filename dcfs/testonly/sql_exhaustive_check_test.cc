@@ -386,6 +386,18 @@ TEST(SqlPlants, SetRefusedThatAnswersAnotherId) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
+// A symlink target that is never stored: the function answers as it does and
+// writes nothing.
+TEST(SqlPlants, SetSymlinkThatWritesNothing) {
+  SqlEntry entry = EntryOf("SetSymlink");
+  entry.function =
+      [](Context &,
+         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
+    return std::vector<SqlCells>{};
+  };
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 // A record that is whole whatever the set.
 TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
   SqlEntry entry =

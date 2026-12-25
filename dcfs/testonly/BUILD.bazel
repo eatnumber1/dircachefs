@@ -1447,6 +1447,7 @@ SQL_GROUPS = {
     "identity": "sql_exhaustive_identity_test",
     "names": "sql_exhaustive_names_test",
     "marks": "sql_exhaustive_marks_test",
+    "inode_rows": "sql_exhaustive_inode_rows_test",
 }
 
 # The exhaustive tests of the functions that run statements with logic
