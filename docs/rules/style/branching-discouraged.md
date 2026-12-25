@@ -31,6 +31,14 @@ separately, so look for the shape that needs none before writing one:
   for free; a no-op implementation of an interface instead of a null
   check: `Context::events` is `&NoProtocolEvents()` (every method does
   nothing) in production, so no call site tests it for null.
+- **A no-op stays, without a branch round it** (russ, 2026-12-24: "I want to
+  minimize the number of branches in our code, so if something is a no-op it
+  should stay"): where the general path does nothing for a case (an empty
+  loop, a write of what is already there), that case gets no `if` that skips
+  it. A branch needs a behaviour that differs, and so a test that fails
+  without the branch; if one that only skips a no-op must stay for its cost,
+  its comment names the measured cost. The mutation operator `drop-branch`
+  (`tools/mutation/operators.py`) finds the branches no test needs (F2019).
 - **A table over an if-chain** where a table fits (the `SWAPS` and
   `REPLACEMENTS` dictionaries of `tools/mutation/operators.py`), and one
   object built once over variants (the first rule).
