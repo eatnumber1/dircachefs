@@ -185,6 +185,30 @@
 //dcfs:dir_cache_fs_trace_c_test | cross_memory_attach | runs dir_cache_fs_test's AShutdown* tests and TraceScenarioBackingStop, in which dcfs reads the caller's flag with process_vm_readv(2)
 //dcfs:mounts_below_test | module_overlay | the modules bundle has overlay
 //dcfs:syscalls_test | cachestat | SyscallsTest.Cachestat calls cachestat(2), which answers ENOSYS without it
+//test/qemu:access_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:access_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:access_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:access_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:access_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:access_test_nfs | nfs_server | nfsd
+//test/qemu:access_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:access_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:access_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:access_test_nfs_gids | module_nfsd | the modules bundle has nfsd
+//test/qemu:access_test_nfs_gids | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:access_test_nfs_gids | nfs_server | nfsd
+//test/qemu:access_test_nfs_gids_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:access_test_nfs_gids_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:access_test_nfs_gids_6_12 | nfs_server | nfsd
+//test/qemu:access_test_nfs_gids_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:access_test_nfs_gids_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:access_test_nfs_gids_latest | nfs_server | nfsd
+//test/qemu:access_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:access_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:access_test_nfs_latest | nfs_server | nfsd
+//test/qemu:access_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:access_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:access_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:atime_test_btrfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
 //test/qemu:atime_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:atime_test_ext4 | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
@@ -1272,6 +1296,14 @@
 //test/qemu:rename_test_nfs_6_12 | nfs_server | nfsd
 //test/qemu:rename_test_xfs | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:rename_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:root_squash_test_nfs | module_nfsd | the modules bundle has nfsd
+//test/qemu:root_squash_test_nfs | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:root_squash_test_nfs | nfs_server | nfsd
+//test/qemu:root_squash_test_nfs_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:root_squash_test_nfs_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:root_squash_test_nfs_6_12 | nfs_server | nfsd
+//test/qemu:root_squash_test_nfs_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:root_squash_test_nfs_latest | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:scsi_disks_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:scsi_disks_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:scsi_disks_test | scsi | the modules bundle has virtio_scsi

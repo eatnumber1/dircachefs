@@ -140,9 +140,26 @@ absl::Status StartServer(const NfsExport &source) {
   RETURN_IF_ERROR(RunInDebian({"/usr/sbin/exportfs", "-o",
                                "rw,fsid=1,no_subtree_check,no_root_squash",
                                absl::StrCat(kServer, ":", kExport)}));
-  return Daemon(InDebian({"/usr/sbin/rpc.mountd", "--no-nfs-version", "3",
-                          "--nfs-version", "4", "--foreground"}),
-                "/tmp/mountd.log");
+  if (source.manage_gids) {
+    // The Debian tree has no user of that number (and may have no passwd).
+    for (std::string_view file : {"/etc/passwd", "/etc/group"}) {
+      std::string path = Outside(file);
+      absl::StatusOr<std::string> had = ReadFileToString(path);
+      std::string line =
+          file == "/etc/passwd"
+              ? absl::StrFormat("u%u:x:%u:%u::/:/bin/false\n", kNfsManagedUser,
+                                kNfsManagedUser, kNfsManagedUser)
+              : absl::StrFormat("u%u:x:%u:\n", kNfsManagedUser,
+                                kNfsManagedUser);
+      RETURN_IF_ERROR(
+          WriteFile(path, absl::StrCat(had.ok() ? *had : "", line)));
+    }
+  }
+  std::vector<std::string> mountd = {
+      "/usr/sbin/rpc.mountd", "--no-nfs-version", "3", "--nfs-version", "4",
+      "--foreground"};
+  if (source.manage_gids) mountd.emplace_back("--manage-gids");
+  return Daemon(InDebian(std::move(mountd)), "/tmp/mountd.log");
 }
 
 // The export's source device, from the mount table.
@@ -181,13 +198,18 @@ void SetBackingServerDir(std::string_view dir) {
   ServerDirectory() = std::string(dir);
 }
 
-absl::StatusOr<std::string> BackingMode() {
+absl::StatusOr<std::string> CmdlineValue(std::string_view name) {
   ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
+  std::string prefix = absl::StrCat(name, "=");
   for (std::string_view word :
        absl::StrSplit(cmdline, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
-    if (absl::ConsumePrefix(&word, "dcfs_backing=")) return std::string(word);
+    if (absl::ConsumePrefix(&word, prefix)) return std::string(word);
   }
   return std::string();
+}
+
+absl::StatusOr<std::string> BackingMode() {
+  return CmdlineValue("dcfs_backing");
 }
 
 absl::Status EnsureDebian() {

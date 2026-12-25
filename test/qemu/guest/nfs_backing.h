@@ -18,6 +18,9 @@ namespace dcfs {
 // The value of dcfs_backing= on the kernel command line, or empty.
 absl::StatusOr<std::string> BackingMode();
 
+// The value of the word `name=` on the kernel command line, or empty.
+absl::StatusOr<std::string> CmdlineValue(std::string_view name);
+
 // The server's own directory of what TestTmp() is the client's mount of (where
 // a test makes what the mount cannot, an access list, before the client has
 // seen it); TestTmp() itself where the backing is not NFS.
@@ -29,7 +32,18 @@ void SetBackingServerDir(std::string_view dir);
 struct NfsExport {
   std::string device;
   std::string directory;
+  // rpc.mountd --manage-gids: the server replaces the group list of each
+  // request with the one its own group database gives for the uid
+  // (net/sunrpc/svcauth_unix.c: svcauth_unix_set_client), so that a group the
+  // client alone knows is not seen.
+  bool manage_gids = false;
 };
+
+// The user the server lists in its passwd and group files when it runs
+// --manage-gids, with a group of its own and no other: mountd answers the
+// lookup of a uid it does not find with no entry, and the server then keeps
+// the groups of the request, as without the option.
+inline constexpr unsigned kNfsManagedUser = 1004;
 
 // The Debian tree of dcfs_rootfs= mounted at /newroot with /proc, /sys and
 // /dev bound in it, as guest/init does for a script; does nothing if it is.

@@ -30,9 +30,13 @@ class NfsBackingEnvironment : public ::testing::Environment {
     ASSERT_THAT(mode, absl_testing::IsOk());
     if (*mode != "nfs42") return;
     ASSERT_THAT(EnsureDebian(), absl_testing::IsOk());
-    ASSERT_THAT(
-        MountNfsBacking({.device = "", .directory = TestTmp()}, kNfsTmp),
-        absl_testing::IsOk());
+    absl::StatusOr<std::string> manage_gids = CmdlineValue("nfs_manage_gids");
+    ASSERT_THAT(manage_gids, absl_testing::IsOk());
+    ASSERT_THAT(MountNfsBacking({.device = "",
+                                 .directory = TestTmp(),
+                                 .manage_gids = *manage_gids == "1"},
+                                kNfsTmp),
+                absl_testing::IsOk());
     // The server's own directory: where a test makes what the mount cannot
     // (an access list), before the client has seen it.
     SetBackingServerDir(TestTmp());

@@ -135,6 +135,7 @@ def qemu_cc_test(
         time_travel_request_log = False,
         uml_boots = 1,
         uml_seed = UML_DEFAULT_SEED,
+        cmdline = "",
         expected_skips = {},
         expected_skips_asan = {},
         shard_count = None,
@@ -294,6 +295,9 @@ def qemu_cc_test(
         uml_boots: how many times the UML guest is booted (more than one
             needs time_travel = "ext"): the `TT-LOG` lines it prints must be
             the same bytes in every boot (uml_boots_refusal).
+        cmdline: one word added to the guest's kernel command line (the
+            environment of :nfs_backing_env reads nfs_manage_gids=1: the NFS
+            server runs rpc.mountd --manage-gids).
         uml_seed: the seed of a time_travel = "ext" guest's randomness (the
             kernel's `dcfs_seed=`, hexadecimal): every boot of a target and
             every target of the same seed gets the same random bytes. None
@@ -585,7 +589,9 @@ def qemu_cc_test(
             "dcfs_flight_recorder=" + flight_recorder,
         ]
     cpus_args = ["--cpus", str(cpus)] if cpus > 1 else []
-    flight_args = flight_args + nfs_args
+    flight_args = flight_args + nfs_args + (
+        ["--cmdline", cmdline] if cmdline else []
+    )
     if no_sampler_fusectl:
         flight_args = flight_args + ["--cmdline", "dcfs_no_sampler_fusectl=1"]
     refusal = block_size_refusal("qemu_cc_test", name, block_size, disks, uml, False)

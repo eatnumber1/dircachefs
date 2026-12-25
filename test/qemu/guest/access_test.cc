@@ -63,6 +63,11 @@ constexpr std::string_view kTestutil = "/test/data/testutil";
 constexpr uid_t kAlice = 1000;
 constexpr uid_t kBob = 1001;
 constexpr uid_t kDan = 1003;
+// The user the NFS server lists when it runs --manage-gids (nfs_backing.h).
+constexpr uid_t kErin = kNfsManagedUser;
+// A group only this guest's client knows: the server's group database has
+// none of this number.
+constexpr gid_t kClientOnlyGroup = 7001;
 // chosen: AUTH_SYS sends sixteen groups (RFC 5531, 8.1: at most 16 gids).
 constexpr size_t kAuthSysGroups = 16;
 // chosen: dan's groups are 6001 to 6017, one more than AUTH_SYS carries.
@@ -376,6 +381,9 @@ struct Suite {
   std::string src;
   std::unique_ptr<DcfsMount> absl_nullable mount;
   bool nfs = false;
+  // The server of the guest runs rpc.mountd --manage-gids (nfs_manage_gids=1
+  // on the kernel command line).
+  bool manage_gids = false;
 };
 
 Suite &State() {
@@ -476,6 +484,15 @@ struct Scenario {
   // Compared by exit and errno, not by the tool's words (busybox says "can't
   // stat" or "can't remove" by which step fails first).
   bool by_errno = false;
+  // The right comes by a supplementary group the client alone knows. A server
+  // that takes the groups of the request (the default) sees it; one that runs
+  // --manage-gids does not (net/sunrpc/svcauth_unix.c: the cache entry of the
+  // uid replaces the list of the request), and the native NFS client takes the
+  // server's answer: for a directory it asks (fs/nfs/dir.c: nfs_permission,
+  // nfs_do_access: an ACCESS call, whose reply the cached right is), and where
+  // it asks nothing (a directory written, not read) the server's operation
+  // says EACCES. So on NFS the backing answers as the server's groups say.
+  bool client_group_only = false;
 };
 
 struct Kind {
@@ -639,6 +656,21 @@ const std::vector<Scenario> &Scenarios() {
       out.push_back({name + "_list", who, R"(testutil listxattr "$0/s")",
                      objects, false});
     }
+    // A directory of a group that this user has on the client alone: listed,
+    // an xattr of a file in it, a link made in it (see Scenario).
+    Who erin = {kErin, kErin, absl::StrCat(kClientOnlyGroup), kNoCapability};
+    std::vector<Obj> group_tree = {
+        {"g750", 'd', kRoot, kClientOnlyGroup, 0750},
+        {"g750/f", 'f', kRoot, kClientOnlyGroup, 0640, "data\n", true},
+        {"g770", 'd', kRoot, kClientOnlyGroup, 0770},
+        {"g770/f", 'f', kRoot, kClientOnlyGroup, 0660, "data\n", true}};
+    out.push_back({"gids_list", erin, R"(ls -1 "$0/g750")", group_tree, false,
+                   false, true});
+    out.push_back({"gids_getxattr", erin,
+                   R"(testutil getxattr "$0/g770/f" user.t)", group_tree, false,
+                   false, true});
+    out.push_back({"gids_link", erin, R"(ln "$0/g770/f" "$0/g770/l")",
+                   group_tree, true, false, true});
     // execve of a file only its owner may read, by another user: what the
     // mount gives, nobody may lose.
     out.push_back({"exec_0711",
@@ -794,6 +826,9 @@ class OpsTest : public ::testing::TestWithParam<Param> {
     absl::StatusOr<std::string> mode = BackingMode();
     ASSERT_THAT(mode, IsOk());
     State().nfs = *mode == "nfs42";
+    absl::StatusOr<std::string> gids = CmdlineValue("nfs_manage_gids");
+    ASSERT_THAT(gids, IsOk());
+    State().manage_gids = *gids == "1";
     State().src = absl::StrCat(TestTmp(), "/ops");
     std::string server = absl::StrCat(BackingServerDir(), "/ops");
     ASSERT_THAT(Mkdir(server), IsOk());
@@ -879,6 +914,12 @@ TEST_P(OpsTest, DcfsDoesAsTheBackingDoes) {
   absl::PrintF("ANSWER %s %s\n  backing: %s\n  dcfs:    %s\n", scenario.name,
                cached ? "cached" : "fresh", absl::CEscape(backing),
                absl::CEscape(through_dcfs));
+  if (scenario.client_group_only && State().nfs) {
+    // The expected value is the native NFS client's: refused where the server
+    // does not see the group, let in where it does.
+    EXPECT_EQ(!absl::StartsWith(backing, "exit=0"), State().manage_gids)
+        << scenario.name << ": " << backing;
+  }
   auto declared = KnownDifferences().find(scenario.name);
   if (declared != KnownDifferences().end() && State().nfs) {
     const Known &known = declared->second;

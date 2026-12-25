@@ -12357,6 +12357,24 @@ cc_library(
     ],
 ) for fstype in ["ext4", "xfs", "btrfs", "nfs"]]
 
+# The same, on an NFS server that runs rpc.mountd --manage-gids, for the cases
+# of a group that the client alone knows (access_test.cc, client_group_only):
+# the server refuses what the kernel's own group check lets in.
+qemu_cc_test(
+    name = "access_test_nfs_gids",
+    size = "medium",
+    srcs = [],
+    args = ["--gtest_filter=Scenarios/OpsTest.*/gids_*"],
+    cmdline = "nfs_manage_gids=1",
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [("vdb", "nfs", "320M")],
+    deps = [
+        ":access_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # An NFS export with root_squash: what dcfs, whose daemon opens as root, lets
 # through that the mount refuses, and what a user with full right gets.
 cc_library(
