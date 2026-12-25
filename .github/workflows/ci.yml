@@ -69,7 +69,7 @@
 # and was the last job of every run) and the extracted LLVM before that (run
 # 50861432183's day). The disk caches are artifacts now, so what stays in the
 # quota is the fixed caches only (repository 1.80, LLVM 0.58, two kernels
-# 0.86, the Clang libraries 0.50, the static analyzer's 0.45: 4.19 GB), which
+# 0.96, the Clang libraries 0.50, the static analyzer's 0.45: 4.29 GB), which
 # tools/ci_disk_cache_test.py holds at least 1 GB below the quota. The premise
 # that keeps them alive: keys carry the commit or the pins, so every push adds
 # entries and GitHub evicts the least recently accessed across all of them; the
@@ -137,7 +137,7 @@
 # blobs of an action result, checkActionResult; bazel 9.2.0), so what is older
 # than START was not used by this build and goes, and what remains is the
 # actions this key's build read or wrote: one kernel set, 0.32 GB
-# compressed with six kernels, about 0.43 with eight.
+# compressed with six kernels, about 0.48 with nine.
 # (The trim by weight, tools/trim_disk_cache.h, keeps the lightest actions
 # first and would evict the kernels.)
 #
@@ -328,7 +328,7 @@ permissions:
 # The kernels of //test/env:kernel.bzl and the UML kernel, built by every job
 # that runs tests (the top of this file, "The kernels").
 env:
-  DCFS_KERNEL_TARGETS: //third_party/linux:uml_6_18 //third_party/linux:qemu_6_18 //third_party/linux:qemu_6_18_no_nfs //third_party/linux:qemu_6_18_failslab //third_party/linux:qemu_6_18_shrinker //third_party/linux:qemu_6_12 //third_party/linux:qemu_6_12_shrinker //third_party/linux:qemu_latest
+  DCFS_KERNEL_TARGETS: //third_party/linux:uml_6_18 //third_party/linux:qemu_6_18 //third_party/linux:qemu_6_18_no_nfs //third_party/linux:qemu_6_18_failslab //third_party/linux:qemu_6_18_shrinker //third_party/linux:qemu_6_12 //third_party/linux:qemu_6_12_shrinker //third_party/linux:qemu_latest //third_party/linux:qemu_latest_shrinker
 
 jobs:
   kernels:

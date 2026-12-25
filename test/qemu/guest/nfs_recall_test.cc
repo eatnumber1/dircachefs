@@ -107,7 +107,7 @@ class NfsRecallTest : public Cthon04Test {
   // The inode numbers nfsd lists a delegation of.
   static absl::StatusOr<absl::btree_set<uint64_t>> Listed() {
     ASSIGN_OR_RETURN(std::vector<Delegation> delegations,
-                     ListDelegations(ClientsDir()));
+                     ListDelegationsButRoot(ClientsDir(), Outside(kSrc)));
     absl::btree_set<uint64_t> listed;
     for (const Delegation &d : delegations) listed.insert(d.inode);
     return listed;

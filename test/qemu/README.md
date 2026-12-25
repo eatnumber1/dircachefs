@@ -3173,15 +3173,17 @@ while its callback channel is not up and while an earlier callback runs
 (`fs/nfsd/nfs4state.c:deleg_reaper`, Linux v6.12.122, v6.18.68 and v7.3.9). So
 the test asks again, a read of `count` and one of nfsd's list by turns, until
 the files no open holds are gone, with no time: the guest's limit is the only
-bound. On 6.12 and 6.18 the list went from 6 to 2, the two that an open holds,
-and those leave it when dcfs's backing descriptor closes after the user's.
-The reaper's request names every delegation of the client, whatever number
-the server asks it to keep: 7.3's `fs/nfs/callback_proc.c:nfs4_callback_recallany`
-reads the type mask alone (6.12 and 6.18's was not read; the lists above are
-what was seen). The files no open holds (those written and closed through
-dcfs, which holds only an O_PATH descriptor on each: no open state) are
-returned by the state manager, which does not flush their data first
-(`fs/nfs/delegation.c:nfs_end_delegation_return`, v6.12.122; only
+bound. On 6.12 and 6.18 the list went from 6 to 2 (7.3: 7 to 3 with the mount's
+own directory, which the test leaves out), the two that an open holds, and those
+leave it when dcfs's backing descriptor closes after the user's. The reaper's
+request names every delegation of the client, whatever number the server asks it
+to keep: 7.3's `fs/nfs/callback_proc.c:nfs4_callback_recallany` reads the type
+mask alone (6.12 and 6.18's was not read; the lists above are what was seen),
+and 7.3.9's `nfs_mark_return_if_closed_delegation` and
+`nfs_end_delegation_return` read as 6.12.122's. The files no open holds (those
+written and closed through dcfs, which holds only an O_PATH descriptor on each:
+no open state) are returned by the state manager, which does not flush their
+data first (`fs/nfs/delegation.c:nfs_end_delegation_return`, v6.12.122; only
 `nfs4_inode_return_delegation` calls `nfs_wb_all`), so the data of a file
 written and not synced is not asked of the export before the forget. A file an
 open holds is marked to be returned at its last close
@@ -3254,7 +3256,19 @@ in the first drop of a run, 0.9 s; 4 to 12 passes in the others). With none of
 them scanned no `nfsd_cb_recall_any` event happened in 20 runs on 6.18, and
 the DELEGRETURNs left are the task's own synchronous returns at an eviction:
 18 in `forget-after-burst` (the files that `reclaim-pinned` kept), 26 in
-`forget-after-write`. F4069 has the counts of the 7.3 runs.
+`forget-after-write`. On 7.3 the same windows write the export's disk, since
+each return carries a SETATTR of the times that ext4 commits. One
+DELEGRETURN more is a delegation of a directory, seen in nfsd's list
+before and after the forget: before `forget-after-burst` the 18 write
+delegations of the files and a read delegation of `d0`, after it only the
+export's root; before `forget-after-write` the 8 write delegations of
+`d1`'s files, one of `d1` and 18 read delegations of `d0`'s files, after
+it the root (18 + 1 and 8 + 1 + 18). A directory's delegation stayed
+listed after a drop with a file below it held, so the check of nfsd's
+list leaves directories out. The platform `qemu-nfs-7_3` of the table has
+the rows, the same in 10 runs and in 10 more with a pause of 6 s before
+`forget-after-write` (a measurement, not a part of the test). They record
+a wake-up of the export's disk that is not accepted yet (row F4071).
 
 ## Benchmarks
 

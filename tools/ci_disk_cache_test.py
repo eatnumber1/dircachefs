@@ -2038,7 +2038,7 @@ class RotationTest(unittest.TestCase):
 # GB of disk caches a push still evicted the coverage job's kernels within 90
 # minutes. The budget, in GB of the compressed archives that actions/cache
 # reports: the fixed caches here, which are all that remain in the quota, since
-# the disk caches are artifacts now (below); the 4.19 GB leaves 5.8, 1 GB of
+# the disk caches are artifacts now (below); the 4.29 GB leaves 5.7, 1 GB of
 # it the margin, for a new kernel set or a changed lock file.
 QUOTA_BYTES = 10 * 1000**3
 FIXED_GB = (
@@ -2047,7 +2047,7 @@ FIXED_GB = (
      "before it, run 50696102686)", 1.80, 1),
     ("extracted LLVM (573855290 B)", 0.58, 1),
     ("kernel caches, fast's key and coverage's (317208425 B each with six "
-     "kernels; eight since the two shrinker ones, by proportion)", 0.43, 2),
+     "kernels; nine since the three shrinker ones, by proportion)", 0.48, 2),
     ("Clang libraries in the coverage configuration (the outputs of the six "
      "tests tagged llvm_static_analyzer, small and medium, under "
      "--config=coverage_build, built by coverage's own step with "

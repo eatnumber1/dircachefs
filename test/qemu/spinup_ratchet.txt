@@ -15,12 +15,41 @@
 # disk's requests, as for `qemu`, and the client's calls by operation (KIND
 # `nfs-OPERATION`). The count of an operation is exact where the judge says
 # (ACCESS, DELEGRETURN, GETATTR, LOOKUP, STATFS) and nominal 1 otherwise.
+# The platform `qemu-nfs-7_3` is the same on Linux 7.3: its server grants every
+# write delegation with timestamps, so each return carries a SETATTR that ext4
+# commits, and the returns of a forget happen in the forget's own window (the
+# eviction of the inode returns synchronously): the export disk is written
+# there, and the client returns a delegation of each directory too. These rows
+# record a wake-up of the export's disk that is not accepted yet (row F4071):
+# if the same writes through plain NFS do not do it, it is a defect of dcfs
+# and the rows go with the mend.
 # FORMAT, one row for each kind of request of each spinning window, in sorted
 # order: `PLATFORM.FS.ATIME.WINDOW.KIND COUNT`, KIND one of reads, writes,
 # flushes, discards, COUNT above 0 (1 for `qemu`), then optionally
 # ` | reason`. A row that rises, or is new, needs a `Grows:` line, kind by
 # kind.
 # shrink-only: count
+qemu-nfs-7_3.ext4.relatime.w01-mount-fresh.nfs-ACCESS 1
+qemu-nfs-7_3.ext4.relatime.w01-mount-fresh.nfs-GETXATTR 1
+qemu-nfs-7_3.ext4.relatime.w01-mount-fresh.nfs-LISTXATTRS 1
+qemu-nfs-7_3.ext4.relatime.w01-mount-fresh.nfs-STATFS 6
+qemu-nfs-7_3.ext4.relatime.w03-forget.nfs-ACCESS 1
+qemu-nfs-7_3.ext4.relatime.w08-reclaim-pinned.nfs-ACCESS 1
+qemu-nfs-7_3.ext4.relatime.w11-forget-after-burst.flushes 1
+qemu-nfs-7_3.ext4.relatime.w11-forget-after-burst.nfs-ACCESS 1
+qemu-nfs-7_3.ext4.relatime.w11-forget-after-burst.nfs-DELEGRETURN 19
+qemu-nfs-7_3.ext4.relatime.w11-forget-after-burst.reads 1
+qemu-nfs-7_3.ext4.relatime.w11-forget-after-burst.writes 1
+qemu-nfs-7_3.ext4.relatime.w16-forget-after-write.flushes 1
+qemu-nfs-7_3.ext4.relatime.w16-forget-after-write.nfs-ACCESS 1
+qemu-nfs-7_3.ext4.relatime.w16-forget-after-write.nfs-DELEGRETURN 27
+qemu-nfs-7_3.ext4.relatime.w16-forget-after-write.reads 1
+qemu-nfs-7_3.ext4.relatime.w16-forget-after-write.writes 1
+qemu-nfs-7_3.ext4.relatime.w19-forget-after-day.nfs-ACCESS 1
+qemu-nfs-7_3.ext4.relatime.w22-start.nfs-ACCESS 1
+qemu-nfs-7_3.ext4.relatime.w22-start.nfs-GETXATTR 1
+qemu-nfs-7_3.ext4.relatime.w22-start.nfs-LISTXATTRS 1
+qemu-nfs-7_3.ext4.relatime.w22-start.nfs-STATFS 5
 qemu-nfs.ext4.relatime.w01-mount-fresh.nfs-ACCESS 1
 qemu-nfs.ext4.relatime.w01-mount-fresh.nfs-GETATTR 1
 qemu-nfs.ext4.relatime.w01-mount-fresh.nfs-GETXATTR 1

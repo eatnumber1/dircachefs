@@ -33,6 +33,7 @@ KERNELS = {
     "failslab": "qemu_6_18_failslab",
     "shrinker": "qemu_6_18_shrinker",
     "6_12_shrinker": "qemu_6_12_shrinker",
+    "latest_shrinker": "qemu_latest_shrinker",
 }
 
 # The kernel of a guest test that names none: //test/env:kernel and

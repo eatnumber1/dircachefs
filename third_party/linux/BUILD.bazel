@@ -150,6 +150,25 @@ qemu_kernel(
 )
 
 qemu_kernel(
+    name = "qemu_latest_shrinker",
+    exceptions = [
+        "qemu/required_exceptions.txt",
+        "qemu/required_exceptions_latest.txt",
+    ],
+    provides = [
+        "qemu/provides.txt",
+        "qemu/provides_6_18.txt",
+        "qemu/provides_nfs.txt",
+        "qemu/provides_shrinker_debug.txt",
+    ],
+    boot_test = "qemu_boot_test_latest_shrinker",
+    gone = "qemu/gone_latest.txt",
+    release = KERNEL_RELEASES["latest"],
+    tarball = "@linux_latest_tarball//file",
+    visibility = ["//visibility:public"],
+)
+
+qemu_kernel(
     name = "qemu_6_12",
     exceptions = [
         "qemu/required_exceptions.txt",

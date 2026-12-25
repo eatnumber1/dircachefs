@@ -145,9 +145,9 @@
 //      delegation. (nfs_recall_test asks for the recall of nfsd's own
 //      pressure.)
 //  12. NFSv3, NFSv4.0 and NFSv4.1 clients, and servers other than knfsd of
-//      Linux 6.12 and 6.18, the two kernels it runs on: the newest is left
-//      out (NOT_ON, test/qemu/kernel_variants.bzl, row F4069), the citations
-//      above that name v7.3 are of the code its rows will need.
+//      Linux 6.12, 6.18 and 7.3, the three kernels it runs on (7.3 has rows
+//      of its own: the platform qemu-nfs-7_3 of the table, whose header says
+//      why).
 //  13. A server restart.
 
 #include <bits/time.h>
@@ -205,9 +205,18 @@ absl::Status DropEverythingButNfsd();
 
 constexpr std::string_view kExport = "/export";  // in the image: the disk
 
-// Every inode of the export by number: its path.
-absl::StatusOr<absl::btree_map<uint64_t, std::string>> ExportInodes() {
-  absl::btree_map<uint64_t, std::string> inodes;
+// Every inode of the export by number: its path, and which are directories
+// (the export's root too).
+struct ExportTree {
+  absl::btree_map<uint64_t, std::string> paths;
+  absl::btree_set<uint64_t> directories;
+};
+
+absl::StatusOr<ExportTree> ExportInodes() {
+  ExportTree tree;
+  ASSIGN_OR_RETURN(struct stat root,
+                   BackingFstatat(DirFd::Cwd(), Outside(kExport), 0));
+  tree.directories.insert(root.st_ino);
   std::vector<std::string> pending = {Outside(kExport)};
   while (!pending.empty()) {
     std::string dir = std::move(pending.back());
@@ -217,11 +226,14 @@ absl::StatusOr<absl::btree_map<uint64_t, std::string>> ExportInodes() {
       std::string path = absl::StrCat(dir, "/", name);
       ASSIGN_OR_RETURN(struct stat st,
                        BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
-      inodes[st.st_ino] = path;
-      if (S_ISDIR(st.st_mode)) pending.push_back(std::move(path));
+      tree.paths[st.st_ino] = path;
+      if (S_ISDIR(st.st_mode)) {
+        tree.directories.insert(st.st_ino);
+        pending.push_back(std::move(path));
+      }
     }
   }
-  return inodes;
+  return tree;
 }
 
 // The delegations nfsd lists, of the server in this guest's Debian root.
@@ -328,6 +340,7 @@ class Scenario {
   absl::Status StartMount();
   absl::Status Forget();
   static absl::Status ExplainLeft(const absl::Status &left);
+  absl::Status CheckDelegations(const absl::btree_set<uint64_t> &held);
   static absl::Status DropUntilStable();
   absl::Status PinFiles();
   static absl::StatusOr<std::vector<std::string>> RegularFiles(
@@ -351,6 +364,8 @@ class Scenario {
   // The process's descriptors with dcfs holding none on a written file.
   size_t descriptors_unwritten_ = 0;
   int number_ = 0;
+  // The export's directories by inode number, read before the first window.
+  absl::btree_set<uint64_t> directories_;
   // What a sync of the client costs when nothing is dirty, by operation.
   Ops sync_control_;
   // What the barrier (a statfs of the mount) costs the client.
@@ -530,11 +545,15 @@ absl::Status DropEverythingButNfsd() {
 // the loop: nfsd lists a delegation of exactly the files in `held` (by the
 // export's inode number: dcfs's own descriptors, and the NFS mount's device),
 // whatever its access, and of no other. The mismatch names what the list says.
-absl::Status CheckDelegations(const absl::btree_set<uint64_t> &held) {
+absl::Status Scenario::CheckDelegations(const absl::btree_set<uint64_t> &held) {
   ASSIGN_OR_RETURN(std::vector<Delegation> delegations, Delegations());
   absl::btree_set<uint64_t> listed;
   std::vector<std::string> extra;
   for (const Delegation &d : delegations) {
+    // A directory's delegation is the client's own (Linux 7.3 has them: d0's
+    // stayed listed after a drop with a file below it held): not a file dcfs
+    // holds, and not judged here.
+    if (directories_.contains(d.inode)) continue;
     listed.insert(d.inode);
     if (!held.contains(d.inode)) {
       extra.push_back(absl::StrCat(d.access, " ", d.inode, " ", d.name));
@@ -589,11 +608,11 @@ absl::Status Scenario::Forget() {
 // is "held". Not done by a run that is green.
 absl::Status Scenario::ExplainLeft(const absl::Status &left) {
   ASSIGN_OR_RETURN(std::vector<Delegation> before, Delegations());
-  ASSIGN_OR_RETURN(auto inodes, ExportInodes());
+  ASSIGN_OR_RETURN(ExportTree tree, ExportInodes());
   for (const Delegation &d : before) {
-    auto found = inodes.find(d.inode);
+    auto found = tree.paths.find(d.inode);
     absl::PrintF("SPINUP-LEFT %s %d %s\n", d.access, d.inode,
-                 found == inodes.end() ? d.name : found->second);
+                 found == tree.paths.end() ? d.name : found->second);
   }
   RETURN_IF_ERROR(SyncClient());
   RETURN_IF_ERROR(DropUntilStable());
@@ -663,6 +682,9 @@ absl::Status Scenario::WriteAndClose() {
 
 absl::Status Scenario::Run() {
   RETURN_IF_ERROR(SayClocks("start"));
+  // Before any window: a walk of the export reads its directories.
+  ASSIGN_OR_RETURN(ExportTree tree, ExportInodes());
+  directories_ = std::move(tree.directories);
   RETURN_IF_ERROR(MeasureClientSync());
   RETURN_IF_ERROR(MeasureBarrier());
   RETURN_IF_ERROR(CheckColdReads());
@@ -713,7 +735,7 @@ absl::Status Scenario::Run() {
   RETURN_IF_ERROR(Window("pin-files", kAwake, [this] { return PinFiles(); }));
   RETURN_IF_ERROR(Window(
       "reclaim-pinned", kAsleep,
-      []() -> absl::Status {
+      [this]() -> absl::Status {
         RETURN_IF_ERROR(DropUntilStable());
         ASSIGN_OR_RETURN(absl::btree_set<uint64_t> held,
                          RegularFilesHeld(Outside(kNfs)));
@@ -806,6 +828,20 @@ class SpinupRatchetNfsTest : public Cthon04Test {
   bool client_mounted_ = false;
 };
 
+// The rows of the table this kernel is judged by: Linux 7.3's server grants
+// every write delegation with timestamps and its client holds directory
+// delegations, so the windows of a forget differ (the table's header).
+absl::StatusOr<std::string> PlatformOfKernel() {
+  ASSIGN_OR_RETURN(std::string release,
+                   ReadFileToString("/proc/sys/kernel/osrelease"));
+  int major = 0;
+  if (!absl::SimpleAtoi(release.substr(0, release.find('.')), &major)) {
+    return InternalErrorBuilder() << "unreadable kernel release: " << release;
+  }
+  constexpr int kTimestampsFrom = 7;
+  return major >= kTimestampsFrom ? "qemu-nfs-7_3" : "qemu-nfs";
+}
+
 TEST_F(SpinupRatchetNfsTest, EveryAsleepWindowIsAsTheTableSays) {
   Scenario scenario(*disk_);
   absl::Status ran = scenario.Run();
@@ -815,8 +851,9 @@ TEST_F(SpinupRatchetNfsTest, EveryAsleepWindowIsAsTheTableSays) {
   ASSERT_THAT(ran, IsOk());
   ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(kTable));
   ASSERT_OK_AND_ASSIGN(Table table, ParseTable(text));
+  ASSERT_OK_AND_ASSIGN(std::string platform, PlatformOfKernel());
   std::vector<std::string> problems =
-      Judge("qemu-nfs", "ext4", "relatime", scenario.Results(), table);
+      Judge(platform, "ext4", "relatime", scenario.Results(), table);
   EXPECT_TRUE(problems.empty()) << absl::StrJoin(problems, "\n");
 }
 

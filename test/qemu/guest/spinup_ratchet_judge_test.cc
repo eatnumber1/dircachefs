@@ -249,6 +249,20 @@ TEST(SpinupRatchetDiscardTest, OnlyTheMountAtThePathIsLookedAt) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
+// Linux 7.3's NFS windows have rows of their own: the platform name has no
+// dot, which is the key's separator, and a count above 1 is as on qemu-nfs.
+TEST(SpinupRatchetTableTest, TheNfsRowsOfLinux73AreAPlatformOfTheirOwn) {
+  Table table = *ParseTable(
+      "qemu-nfs-7_3.ext4.relatime.w11-made.nfs-DELEGRETURN 19\n"
+      "qemu-nfs-7_3.ext4.relatime.w11-made.writes 1\n");
+  EXPECT_EQ(
+      table.at("qemu-nfs-7_3.ext4.relatime.w11-made.nfs-DELEGRETURN").count,
+      19u);
+  EXPECT_THAT(
+      ParseTable("qemu-nfs-7_3.ext4.relatime.w11-made.writes 2\n").status(),
+      Not(IsOk()));
+}
+
 TEST(SpinupRatchetTableTest, ACountIsOnlyForAPlatformThatComparesCounts) {
   EXPECT_THAT(ParseTable("uml-tt.ext4.relatime.w01-made.writes 5\n").status(),
               IsOk());

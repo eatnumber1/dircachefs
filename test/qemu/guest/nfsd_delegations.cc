@@ -35,6 +35,36 @@ std::string_view AfterKey(std::string_view line, size_t at,
   return line.substr(at + key.size());
 }
 
+// One line of a client's states that says "type: deleg":
+// `access: w, superblock: "08:10:77", filename: "d0/b0"`.
+absl::StatusOr<Delegation> ParseDelegation(std::string_view line) {
+  size_t sb_at = line.find(kSuperblockKey);
+  size_t access_at = line.find(kAccessKey);
+  size_t name_at = line.find(kFilenameKey);
+  if (access_at == std::string_view::npos ||
+      (sb_at == std::string_view::npos) !=
+          (name_at == std::string_view::npos)) {
+    return InternalErrorBuilder() << "unreadable delegation: " << line;
+  }
+  Delegation d;
+  std::string_view access = AfterKey(line, access_at, kAccessKey);
+  d.access = std::string(access.substr(0, access.find_first_of(", }")));
+  if (sb_at == std::string_view::npos) {
+    // No file: the server took it from the delegation
+    // (fs/nfsd/nfs4state.c:nfs4_show_deleg prints the file only while
+    // nf->fi_deleg_file is set), which is going away; its inode is 0.
+    return d;
+  }
+  std::string_view sb = AfterKey(line, sb_at, kSuperblockKey);
+  sb = sb.substr(0, sb.find('"'));
+  std::string_view name = AfterKey(line, name_at, kFilenameKey);
+  d.name = std::string(name.substr(0, name.find('"')));
+  if (!absl::SimpleAtoi(sb.substr(sb.rfind(':') + 1), &d.inode)) {
+    return InternalErrorBuilder() << "unreadable delegation: " << line;
+  }
+  return d;
+}
+
 }  // namespace
 
 absl::StatusOr<std::vector<Delegation>> ListDelegations(
@@ -48,29 +78,23 @@ absl::StatusOr<std::vector<Delegation>> ListDelegations(
         ReadFileToString(absl::StrCat(clients_dir, "/", client, "/states")));
     for (std::string_view line : absl::StrSplit(states, '\n')) {
       if (!absl::StrContains(line, "type: deleg")) continue;
-      // `access: w, superblock: "08:10:77", filename: "d0/b0"`.
-      size_t sb_at = line.find(kSuperblockKey);
-      size_t access_at = line.find(kAccessKey);
-      size_t name_at = line.find(kFilenameKey);
-      if (sb_at == std::string_view::npos ||
-          access_at == std::string_view::npos ||
-          name_at == std::string_view::npos) {
-        return InternalErrorBuilder() << "unreadable delegation: " << line;
-      }
-      Delegation d;
-      std::string_view sb = AfterKey(line, sb_at, kSuperblockKey);
-      sb = sb.substr(0, sb.find('"'));
-      std::string_view access = AfterKey(line, access_at, kAccessKey);
-      std::string_view name = AfterKey(line, name_at, kFilenameKey);
-      d.access = std::string(access.substr(0, access.find(',')));
-      d.name = std::string(name.substr(0, name.find('"')));
-      if (!absl::SimpleAtoi(sb.substr(sb.rfind(':') + 1), &d.inode)) {
-        return InternalErrorBuilder() << "unreadable delegation: " << line;
-      }
+      ASSIGN_OR_RETURN(Delegation d, ParseDelegation(line));
       out.push_back(std::move(d));
     }
   }
   return out;
+}
+
+absl::StatusOr<std::vector<Delegation>> ListDelegationsButRoot(
+    std::string_view clients_dir, std::string_view export_dir) {
+  ASSIGN_OR_RETURN(std::vector<Delegation> all, ListDelegations(clients_dir));
+  ASSIGN_OR_RETURN(struct stat root,
+                   BackingFstatat(DirFd::Cwd(), std::string(export_dir), 0));
+  std::vector<Delegation> files;
+  for (Delegation &d : all) {
+    if (d.inode != root.st_ino) files.push_back(std::move(d));
+  }
+  return files;
 }
 
 absl::StatusOr<absl::btree_set<uint64_t>> RegularFilesHeld(
