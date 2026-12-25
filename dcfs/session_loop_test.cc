@@ -543,10 +543,52 @@ bool TermBeforeWaitLosesIt() {
 }  // namespace
 }  // namespace dcfs
 
+namespace dcfs {
+namespace {
+
+// The sigaction call that fails, as for an invalid signal (EINVAL): the signal
+// it is for, and which of the three calls TerminationSignals makes.
+enum class SigactionFault { kNone, kRead, kInstall, kRestore };
+SigactionFault g_sigaction_fault = SigactionFault::kNone;
+int g_sigaction_fault_signal = 0;
+
+// Whether the sigaction call of `sig` with `action` (null: it reads) is the
+// one that fails.
+bool SigactionFails(int sig, const struct sigaction *absl_nullable action) {
+  if (g_sigaction_fault == SigactionFault::kNone ||
+      sig != g_sigaction_fault_signal) {
+    return false;
+  }
+  if (action == nullptr) return g_sigaction_fault == SigactionFault::kRead;
+  return g_sigaction_fault == (action->sa_handler == SIG_DFL
+                                   ? SigactionFault::kRestore
+                                   : SigactionFault::kInstall);
+}
+
+}  // namespace
+}  // namespace dcfs
+
 extern "C" {
 int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
+int __real_sigaction(int sig, const struct sigaction *absl_nullable act,
+                     struct sigaction *absl_nullable old);
 // The prototype of the function the linker's --wrap calls instead.
 decltype(__real_poll) __wrap_poll;
+decltype(__real_sigaction) __wrap_sigaction;
+
+// The call of an invalid signal, which the kernel refuses with EINVAL: the
+// failure of sigaction(2) the way it happens, with no errno set here.
+int __wrap_sigaction(int sig, const struct sigaction *absl_nullable act,
+                     struct sigaction *absl_nullable old) {
+  if (!dcfs::SigactionFails(sig, act)) return __real_sigaction(sig, act, old);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "sigaction"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
+  return __real_sigaction(-1, act, old);
+}
 
 // A wait in poll(2) without a timeout (a negative one): the loop's wait for
 // a request.
@@ -1721,6 +1763,59 @@ TEST(TerminationSignalsTest, ASecondInstallationWhileOneLivesInstallsNothing) {
   Deliver(SIGTERM);
   EXPECT_TRUE(first.IsSet());
   EXPECT_FALSE(second.IsSet());
+}
+
+TEST(TerminationSignalsTest, AnActionThatCannotBeReadLeavesTheSignalAsItIs) {
+  WarningLines log;
+  TerminationFlag flag;
+  g_sigaction_fault = SigactionFault::kRead;
+  g_sigaction_fault_signal = SIGINT;
+  {
+    TerminationSignals handlers = TerminationSignals::Install(flag);
+    g_sigaction_fault = SigactionFault::kNone;
+    EXPECT_THAT(SignalsOf(flag), ElementsAre(SIGHUP, SIGTERM));
+    EXPECT_FALSE(HasHandler(SIGINT));
+    EXPECT_TRUE(HasHandler(SIGTERM));
+  }
+  ASSERT_EQ(log.lines.size(), 1);
+  EXPECT_THAT(log.lines[0],
+              ::testing::HasSubstr("the signal's action is unknown"));
+}
+
+TEST(TerminationSignalsTest, AHandlerThatCannotBeSetLeavesTheSignalAsItWas) {
+  WarningLines log;
+  TerminationFlag flag;
+  g_sigaction_fault = SigactionFault::kInstall;
+  g_sigaction_fault_signal = SIGTERM;
+  {
+    TerminationSignals handlers = TerminationSignals::Install(flag);
+    g_sigaction_fault = SigactionFault::kNone;
+    EXPECT_THAT(SignalsOf(flag), ElementsAre(SIGHUP, SIGINT));
+    EXPECT_FALSE(HasHandler(SIGTERM));
+    EXPECT_TRUE(HasHandler(SIGINT));
+  }
+  ASSERT_EQ(log.lines.size(), 1);
+  EXPECT_THAT(log.lines[0], ::testing::HasSubstr("the signal has no handler"));
+}
+
+// A handler that stays (the restore fails) must not end the process when its
+// signal comes: it finds no flag and does nothing.
+TEST(TerminationSignalsTest, AHandlerThatStaysAfterTheEndSetsNothing) {
+  WarningLines log;
+  TerminationFlag flag;
+  {
+    TerminationSignals handlers = TerminationSignals::Install(flag);
+    g_sigaction_fault = SigactionFault::kRestore;
+    g_sigaction_fault_signal = SIGTERM;
+  }
+  g_sigaction_fault = SigactionFault::kNone;
+  ASSERT_TRUE(HasHandler(SIGTERM));
+  Deliver(SIGTERM);
+  EXPECT_FALSE(flag.IsSet());
+  EXPECT_THAT(syscalls::sigaction(SIGTERM, SIG_DFL), IsOk());
+  ASSERT_EQ(log.lines.size(), 1);
+  EXPECT_THAT(log.lines[0],
+              ::testing::HasSubstr("the signal's handler stays installed"));
 }
 
 }  // namespace

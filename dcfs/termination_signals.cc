@@ -10,6 +10,9 @@
 #include <atomic>
 #include <utility>
 
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 
 namespace dcfs {
@@ -17,14 +20,18 @@ namespace {
 
 // The flag of the installation that lives, which the handler sets; null
 // while none does. A handler reads it, so it is a lock-free atomic.
-// Invariant: it is not null while OnTerminationSignal is any signal's
-// handler, since Install sets it before its first sigaction, the
-// destructor clears it after its last, and only the installation that set
-// it installs handlers or clears it (Install's compare-exchange).
+// It is not null while OnTerminationSignal is any signal's handler, except
+// where a handler could not be taken off (the destructor logs that): Install
+// sets it before its first sigaction, the destructor clears it after its
+// last, and only the installation that set it installs handlers or clears it
+// (Install's compare-exchange).
 static_assert(std::atomic<TerminationFlag *>::is_always_lock_free);
 std::atomic<TerminationFlag *> g_flag{nullptr};
 
-void OnTerminationSignal(int) { g_flag.load(std::memory_order_relaxed)->Set(); }
+void OnTerminationSignal(int) {
+  TerminationFlag *flag = g_flag.load(std::memory_order_relaxed);
+  if (flag != nullptr) flag->Set();
+}
 
 // SIGPIPE's: nothing, but a handler, so the signal interrupts a wait
 // (EINTR) instead of ending the process, as libfuse's do_nothing.
@@ -49,12 +56,21 @@ TerminationSignals TerminationSignals::Install(TerminationFlag &flag) {
                     {SIGTERM, OnTerminationSignal},
                     {SIGPIPE, OnSigpipe}}};
   for (auto [sig, handler] : kHandlers) {
-    // Neither call fails (Install's comment): a failure would read as
-    // SIG_DFL, and leave the signal's action as it was.
     // SIG_IGN or SIG_DFL (the header says why no handler can be there): an
-    // ignore is kept (Install's comment).
-    if (syscalls::sigaction_handler(sig).value_or(SIG_DFL) == SIG_IGN) continue;
-    syscalls::sigaction(sig, handler).IgnoreError();
+    // ignore is kept (Install's comment). Neither call fails for these
+    // signals, but one that did leaves the signal as it was: no handler, and
+    // not one the loop reads (said in the log).
+    absl::StatusOr<syscalls::SignalHandler> current =
+        syscalls::sigaction_handler(sig);
+    if (!current.ok()) {
+      LogIfFailed(current, "the signal's action is unknown: left as it is");
+      continue;
+    }
+    if (*current == SIG_IGN) continue;
+    if (absl::Status set = syscalls::sigaction(sig, handler); !set.ok()) {
+      LogIfFailed(set, "the signal has no handler: left as it was");
+      continue;
+    }
     installed.installed_.push_back(sig);
     // What SessionLoop::Run blocks and reads: a termination signal whose
     // handler this is, never an ignored one, which blocked would no longer
@@ -76,8 +92,12 @@ TerminationSignals::~TerminationSignals() {
   // Nothing else in dcfs sets these signals' actions, so each still has
   // the handler installed: SIG_DFL goes back (libfuse's
   // fuse_remove_signal_handlers, which checks for its own handler first).
-  // Its failure has no cause (Install's comment).
-  for (int sig : installed_) syscalls::sigaction(sig, SIG_DFL).IgnoreError();
+  // A failure (none has a cause) leaves the handler, which then sets nothing
+  // (OnTerminationSignal), said in the log.
+  for (int sig : installed_) {
+    LogIfFailed(syscalls::sigaction(sig, SIG_DFL),
+                "the signal's handler stays installed and sets nothing");
+  }
   // sigemptyset(3) fails only for a null set.
   sigemptyset(&flag_->signals_);
   // g_flag is flag_: Install's compare-exchange set it, and no other

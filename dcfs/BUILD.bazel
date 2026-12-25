@@ -2150,6 +2150,7 @@ wrapped_qemu_cc_test(
     srcs = ["session_loop_test.cc"],
     linkopts = [
       "-Wl,--wrap=poll",
+      "-Wl,--wrap=sigaction",
     ],
     deps = [
       ":span_of",
@@ -3801,6 +3802,7 @@ cc_library(
     hdrs = ["termination_signals.h"],
     visibility = ["//dcfs/testonly:__pkg__", "//test/qemu:__pkg__"],
     deps = [
+      ":status",
       ":syscalls",
       "@absl//absl/base:nullability",
       "@absl//absl/container:inlined_vector",

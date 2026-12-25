@@ -63,8 +63,11 @@ class TerminationFlag {
 // installation at a time holds them: Install while one lives installs
 // nothing and leaves its `flag` unset with no signals, the living one's
 // handlers setting its own flag (the daemon makes one, RunDaemon's).
-// Install cannot fail: sigaction(2) fails only for an invalid signal or a
+// Install does not fail: sigaction(2) fails only for an invalid signal or a
 // bad pointer (EINVAL, EFAULT), which these and syscalls' structures are not.
+// Were it to, the signal is left as it was (said in the log), with no handler
+// and out of signals(); the end that cannot take a handler off leaves one
+// that sets nothing.
 class TerminationSignals {
  public:
   // Gives SIGHUP, SIGINT and SIGTERM the handler that sets `flag` (its
