@@ -225,7 +225,7 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
   if (state_ != SessionState::kInitialized) {
     return ProducedErrnoToStatus(EPROTO, "The kernel's FUSE_INIT was refused");
   }
-  if (on_init_) std::exchange(on_init_, nullptr)();
+  if (on_init_) RETURN_IF_ERROR(std::exchange(on_init_, nullptr)());
   return true;
 }
 

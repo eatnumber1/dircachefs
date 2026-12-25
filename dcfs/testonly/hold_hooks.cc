@@ -28,6 +28,11 @@
 // EPERM, as it does for a daemon without CAP_SYS_ADMIN, so that the start's
 // own fusectl mount (dcfs/fusectl.h) fails (startup_window_test).
 //
+// While `$DCFS_HOLD_DIR/fail_ready_send` exists, a send with no MSG_DONTWAIT
+// (the startup channel's: the syslog sink's has it) fails with EBADF, so that
+// the daemon cannot tell its waiting wrapper that it serves
+// (startup_window_test).
+//
 // While `$DCFS_HOLD_DIR/fail_mount_id` exists, SourceMountId fails with EIO,
 // so that main.cc's start cannot say which instance of the backing it serves
 // (startup_window_test).
@@ -63,9 +68,12 @@ extern "C" {
 ssize_t __real_pwrite64(int fd, const void *absl_nullable buf, size_t count,
                         off64_t offset);
 int __real_fsync(int fd);
+ssize_t __real_send(int fd, const void *absl_nonnull buf, size_t count,
+                    int flags);
 // The prototype of each function the linker's --wrap calls instead.
 decltype(__real_pwrite64) __wrap_pwrite64;
 decltype(__real_fsync) __wrap_fsync;
+decltype(__real_send) __wrap_send;
 }
 
 namespace dcfs {
@@ -207,6 +215,12 @@ bool ArmedFailure(std::string_view leaf) {
   return !armed.empty() && syscalls::stat(armed).ok();
 }
 
+// Whether a send with `flags` fails: the startup channel's (no MSG_DONTWAIT,
+// which the syslog sink's has) while `fail_ready_send` exists.
+bool FailsSend(int flags) {
+  return (flags & MSG_DONTWAIT) == 0 && ArmedFailure("fail_ready_send");
+}
+
 }  // namespace
 
 absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd,
@@ -280,6 +294,16 @@ int __wrap_fsync(int fd) {
     return -1;
   }
   return __real_fsync(fd);
+}
+
+// The linker resolves this name.
+ssize_t __wrap_send(int fd, const void *absl_nonnull buf, size_t count,
+                    int flags) {
+  if (dcfs::FailsSend(flags)) {
+    // A send on no descriptor: EBADF, an error that is not "gone".
+    return __real_send(-1, buf, count, flags);
+  }
+  return __real_send(fd, buf, count, flags);
 }
 
 }  // extern "C"

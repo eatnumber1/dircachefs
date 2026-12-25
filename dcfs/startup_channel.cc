@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdlib>
 #include <ctime>
 #include <string>
@@ -87,28 +88,42 @@ void StartupReporter::Warn(std::string_view warning) {
   }
 }
 
-void StartupReporter::Ready() { Report({.ready = true, .message = ""}); }
-
-void StartupReporter::Fail(const absl::Status &status) {
-  Report({.ready = false,
-          .exit_status = ExitStatusFor(status),
-          .message = status.ToString()});
+absl::Status StartupReporter::Ready() {
+  if (!pending()) return absl::OkStatus();
+  absl::Status sent = Report({.ready = true, .message = ""});
+  // A wrapper that is gone has nobody to tell; the daemon serves on. Linux
+  // v6.12.122, v6.18.68 and v7.3.9 alike: net/unix/af_unix.c:
+  // unix_stream_sendmsg gives EPIPE once unix_release_sock set the shutdown;
+  // unix_release_sock sets ECONNRESET with data unread, which a send waiting
+  // for room finds (net/core/sock.c:sock_alloc_send_pskb: sock_error first).
+  //
+  // Pinned: StartupReporterTest.AWrapperThatIsGoneIsNotFatal
+  // Pinned: StartupReporterTest.AWrapperThatClosedWithTheWarningUnreadIsGone
+  // Read, not pinned: ECONNRESET of a send waiting for room (no test can
+  // tell that a send waits without a time)
+  int error = StatusToErrno(sent);
+  return (error == EPIPE || error == ECONNRESET) ? absl::OkStatus() : sent;
 }
 
-void StartupReporter::Report(const StartupReport &report) {
+void StartupReporter::Fail(const absl::Status &status) {
   if (!pending()) return;
-  if (absl::Status sent = SendAll(channel_, EncodeStartupReport(report));
+  std::string message = status.ToString();
+  if (absl::Status sent = Report({.ready = false,
+                                  .exit_status = ExitStatusFor(status),
+                                  .message = message});
       !sent.ok()) {
     // The wrapper learns nothing, or half: the daemon's log has what was lost.
-    LOG(ERROR) << "Could not tell the waiting wrapper "
-               << (report.ready ? "that dcfs is serving"
-                                : absl::StrCat("that the start failed (",
-                                               report.message, ")"))
-               << ": " << sent;
+    LOG(ERROR) << "Could not tell the waiting wrapper that the start failed ("
+               << message << "): " << sent;
   }
+}
+
+absl::Status StartupReporter::Report(const StartupReport &report) {
+  absl::Status sent = SendAll(channel_, EncodeStartupReport(report));
   if (absl::Status closed = channel_.Close(); !closed.ok()) {
     LOG(ERROR) << "Could not close the startup channel: " << closed;
   }
+  return sent;
 }
 
 namespace {

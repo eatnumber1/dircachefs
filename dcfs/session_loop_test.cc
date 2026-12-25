@@ -588,6 +588,8 @@ struct BeforeRun {
   bool record_polls = false;
   // The loop's end check (SetEndCheck), if any.
   absl::AnyInvocable<absl::Status()> end_check = nullptr;
+  // Whether the on_init callback fails.
+  bool on_init_fails = false;
   // Whether the daemon's signal handlers are set for the run, as main.cc
   // sets them.
   bool handle_signals = false;
@@ -606,6 +608,13 @@ struct BeforeRun {
   // Whether a descriptor added (AddOnReadable) leaves work, the first time.
   bool extra_leaves_work = false;
 };
+
+// The on_init callback: records itself, and fails if told to.
+absl::Status RecordOnInit(Script &script, bool fails) {
+  script.events.emplace_back("on_init");
+  if (fails) return InternalErrorBuilder() << "on_init failed";
+  return absl::OkStatus();
+}
 
 // Runs a SessionLoop over `script`; returns Run()'s result.
 absl::Status RunLoop(Script &script, bool set_callback = true,
@@ -640,7 +649,9 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
     SessionLoop loop(source, script.slot, sink, statfs, termination);
     script.loop = &loop;
     if (set_callback) {
-      loop.SetOnInit([&script] { script.events.emplace_back("on_init"); });
+      loop.SetOnInit([&script, fails = before.on_init_fails] {
+        return RecordOnInit(script, fails);
+      });
     }
     if (before.record_polls) {
       EXPECT_THAT(polled, absl_testing::IsOk());
@@ -671,6 +682,17 @@ TEST(SessionLoopOnInitTest, RunsOnceAfterTheInitReplyWasWritten) {
   Script script;
   script.requests = {InitRequest()};
   EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
+}
+
+// The wrapper that could not be told ends the run with the callback's
+// status, before the message after the INIT is served.
+TEST(SessionLoopOnInitTest, AFailedCallbackEndsTheRunAtOnce) {
+  Script script;
+  script.requests = {InitRequest(), StatfsRequest()};
+  EXPECT_THAT(
+      RunLoop(script, /*set_callback=*/true, {.on_init_fails = true}),
+      absl_testing::StatusIs(absl::StatusCode::kInternal, "on_init failed"));
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
 }
 

@@ -163,8 +163,10 @@ class SessionLoop final : public Interrupts, public KernelCache {
 
   // Called once, from Run, after the kernel's FUSE_INIT was answered and the
   // session is still going: dcfs is serving. mount.dcfs's wrapper, waiting
-  // for that, is told here (dcfs/startup_channel.h).
-  void SetOnInit(absl::AnyInvocable<void()> on_init) {
+  // for that, is told here (dcfs/startup_channel.h). A failed status ends Run
+  // with it, before another message is served (main.cc's: the wrapper could
+  // not be told).
+  void SetOnInit(absl::AnyInvocable<absl::Status()> on_init) {
     on_init_ = std::move(on_init);
   }
 
@@ -268,7 +270,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   absl::Status GoOnWithWork();
   // Whether the handler's AfterRequest has more to do.
   bool work_left_ = false;
-  absl::AnyInvocable<void()> on_init_;
+  absl::AnyInvocable<absl::Status()> on_init_;
   absl::AnyInvocable<absl::Status()> end_check_;
   struct Extra {
     const FileDescriptor *fd = nullptr;

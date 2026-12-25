@@ -648,6 +648,18 @@ void AddSyncTimer(DirCacheFS &fs, SessionLoop &loop,
   }
 }
 
+// Tells the waiting mount helper that dcfs serves. If it cannot, the status
+// says what that costs: the helper waits for the daemon as long as it lives.
+absl::Status TellTheWrapperItServes(StartupReporter &reporter) {
+  absl::Status told = reporter.Ready();
+  if (told.ok()) return told;
+  return {
+      told.code(),
+      absl::StrCat("dcfs serves but could not tell the waiting mount "
+                   "helper, which would wait as long as it does: ",
+                   told.ToString(), "; the mount stays, dead, until umount")};
+}
+
 // The daemon: everything after the wrapper has parsed and forked. Returns
 // the exit status of a clean run, or why dcfs did not start or failed.
 absl::StatusOr<int> RunDaemon(const MountRequest &request) {
@@ -859,9 +871,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   FuseDispatch dispatch(fs);
   SessionLoop loop(messages, ctx.request_unique, replies, dispatch,
                    termination);
+  // The wrapper is told that dcfs serves; if it cannot be, the loop ends
+  // right after the INIT's message (SetOnInit).
   loop.SetOnInit([&request, &last_error] {
     last_error.reset();
-    request.reporter.Ready();
+    return TellTheWrapperItServes(request.reporter);
   });
   // The start's last write (this run's connection) comes after Startup's
   // full check: the check again, on the state the first request sees (the

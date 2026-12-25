@@ -4515,6 +4515,7 @@ cc_binary(
     linkopts = [
         "-Wl,--wrap=fsync",
         "-Wl,--wrap=pwrite64",
+        "-Wl,--wrap=send",
         # BackingRenameat2, by its mangled name (see hold_hooks.cc).
         "-Wl,--wrap=_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_" +
         "viewIcNS1_11char_traitsIcEEEES0_S5_j",

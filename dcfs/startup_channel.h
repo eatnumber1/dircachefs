@@ -34,16 +34,18 @@ class StartupReporter {
   // and leaves the report pending: for what the daemon's own log cannot say
   // (its log is lost). No-op unless pending.
   void Warn(std::string_view warning);
-  // "Ready": dcfs answered FUSE_INIT. No-op unless pending.
-  void Ready();
+  // "Ready": dcfs answered FUSE_INIT. No-op unless pending. A wrapper that is
+  // gone is no failure (the daemon serves on); any other failure to tell it,
+  // which leaves a wrapper that lives and waits, is returned.
+  absl::Status Ready();
   // The start failed with `status`: its message and ExitStatusFor. No-op
   // unless pending (a failure after "ready" is the daemon's own to log).
   void Fail(const absl::Status &status);
 
  private:
-  // The one report: sent whole, then the channel closed. What cannot be sent
-  // or closed is logged.
-  void Report(const StartupReport &report);
+  // The one report: sent whole, then the channel closed (a failed close is
+  // logged). The status of the send.
+  absl::Status Report(const StartupReport &report);
 
   FileDescriptor channel_;
 };

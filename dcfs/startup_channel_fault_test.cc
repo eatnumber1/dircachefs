@@ -26,6 +26,7 @@
 #include "absl/base/log_severity.h"
 #include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
+#include "absl/log/log.h"
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"
@@ -70,10 +71,17 @@ bool g_setsid_fails = false;
 bool g_read_fails = false;
 bool g_waitpid_fails = false;
 // Set in the daemon's process only, by a test's body: its next send fails
-// or sends one byte, its next close fails after it closed.
-enum class SendFault { kNone, kFails, kShort };
+// or sends one byte or answers ECONNRESET, its next close fails after it
+// closed.
+enum class SendFault { kNone, kFails, kShort, kReset };
 SendFault g_send_fault = SendFault::kNone;
 bool g_close_fails = false;
+
+// What a fake of a libc call returns: -1, with the error in errno.
+int Fails(int error) {
+  errno = error;
+  return -1;
+}
 
 // A fault of the wrapper's own process.
 enum class WrapperFault { kNone, kRead, kWaitpid };
@@ -104,6 +112,19 @@ class ErrorLinesTo : public absl::LogSink {
   const FileDescriptor &fd_;
 };
 
+// The expectations the daemon's body failed, as ERROR lines: the daemon is a
+// process of its own that exits, so its failures reach the test only through
+// the lines it logs (the parts a failure left are those gtest recorded in
+// this process, from before the fork on).
+void ReportFailuresOfTheBody() {
+  const ::testing::TestResult *result =
+      ::testing::UnitTest::GetInstance()->current_test_info()->result();
+  for (int i = 0; i < result->total_part_count(); ++i) {
+    const ::testing::TestPartResult &part = result->GetTestPartResult(i);
+    if (part.failed()) LOG(ERROR) << "the daemon's body failed: " << part;
+  }
+}
+
 struct WrapperRun {
   int exit_status = -1;
   std::vector<std::string> errors;
@@ -132,6 +153,7 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
     g_read_fails = false;
     g_waitpid_fails = false;
     body(*forked);
+    ReportFailuresOfTheBody();
     syscalls::_exit(child_exit);
   }
   EXPECT_TRUE(write_end.Close().ok());
@@ -152,7 +174,8 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
 }
 
 TEST(ForkDaemonTest, ReadyMakesTheWrapperExitZero) {
-  const WrapperRun run = RunWrapper([](StartupReporter &r) { r.Ready(); });
+  const WrapperRun run =
+      RunWrapper([](StartupReporter &r) { EXPECT_TRUE(r.Ready().ok()); });
   EXPECT_EQ(run.exit_status, 0);
   EXPECT_THAT(run.errors, testing::IsEmpty());
 }
@@ -176,16 +199,27 @@ TEST(ForkDaemonTest, AShortSendOfTheReportIsSentOnToTheEnd) {
   EXPECT_THAT(run.errors, ElementsAre(HasSubstr("mount: nothing here")));
 }
 
-TEST(ForkDaemonTest, AFailedSendOfReadyIsLoggedByTheDaemon) {
+// The daemon is told by the status: it ends when it is not (exit 5 here), as
+// main.cc's SetOnInit callback ends the loop.
+TEST(ForkDaemonTest, AFailedSendOfReadyIsReturnedToTheDaemon) {
   WrapperRun run = RunWrapper([](StartupReporter &r) {
     g_send_fault = SendFault::kFails;
-    r.Ready();
+    constexpr int kNotTold = 5;
+    if (!r.Ready().ok()) syscalls::_exit(kNotTold);
+  });
+  EXPECT_THAT(run.errors, ElementsAre(AllOf(HasSubstr("before it was ready"),
+                                            HasSubstr("exit status 5"))));
+}
+
+// The send that a close of the wrapper's end met while it waited for room
+// answers ECONNRESET: gone too.
+TEST(ForkDaemonTest, AnEconnresetOfTheSendIsAWrapperThatIsGone) {
+  WrapperRun run = RunWrapper([](StartupReporter &r) {
+    g_send_fault = SendFault::kReset;
+    EXPECT_TRUE(r.Ready().ok());
   });
   EXPECT_THAT(run.errors,
-              UnorderedElementsAre(
-                  AllOf(HasSubstr("Could not tell"), HasSubstr("serving"),
-                        HasSubstr("Bad file descriptor")),
-                  HasSubstr("before it was ready")));
+              ElementsAre(HasSubstr("dcfs exited before it was ready")));
 }
 
 TEST(ForkDaemonTest, AFailedSendOfAFailureLogsTheFailureAndTheSendError) {
@@ -205,7 +239,7 @@ TEST(ForkDaemonTest, AFailedSendOfAWarningIsLoggedAndTheReportGoesOn) {
     g_send_fault = SendFault::kFails;
     r.Warn("the daemon's log is lost");
     g_send_fault = SendFault::kNone;
-    r.Ready();
+    EXPECT_TRUE(r.Ready().ok());
   });
   EXPECT_EQ(run.exit_status, 0);
   EXPECT_THAT(run.errors, ElementsAre(AllOf(HasSubstr("warning"),
@@ -215,7 +249,7 @@ TEST(ForkDaemonTest, AFailedSendOfAWarningIsLoggedAndTheReportGoesOn) {
 TEST(ForkDaemonTest, AFailedCloseOfTheChannelIsLoggedByTheDaemon) {
   WrapperRun run = RunWrapper([](StartupReporter &r) {
     g_close_fails = true;
-    r.Ready();
+    EXPECT_TRUE(r.Ready().ok());
   });
   EXPECT_EQ(run.exit_status, 0);
   EXPECT_THAT(run.errors, ElementsAre(AllOf(HasSubstr("close"),
@@ -250,8 +284,9 @@ TEST(ForkDaemonTest, ADaemonThatCannotDetachReportsWhy) {
 // A read of the channel that fails is no report: the daemon is not said to
 // have exited (it may be serving), and is not waited for.
 TEST(ForkDaemonTest, AFailedReadOfTheReportIsReportedAsSuch) {
-  WrapperRun run = RunWrapper([](StartupReporter &r) { r.Ready(); },
-                              /*child_exit=*/0, WrapperFault::kRead);
+  WrapperRun run =
+      RunWrapper([](StartupReporter &r) { EXPECT_TRUE(r.Ready().ok()); },
+                 /*child_exit=*/0, WrapperFault::kRead);
   EXPECT_EQ(run.exit_status, kMountExitFailure);
   EXPECT_THAT(run.errors,
               ElementsAre(AllOf(HasSubstr("Could not read the startup report"),
@@ -281,8 +316,7 @@ extern "C" pid_t __wrap_setsid() {
             "__dcfs_wrapper_calls_"
             "setsid"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = EPERM;
-    return -1;
+    return dcfs::Fails(EPERM);
   }
   return __real_setsid();
 }
@@ -295,8 +329,7 @@ extern "C" ssize_t __wrap_read(int fd, void *buf, size_t count) {
             "__dcfs_wrapper_calls_"
             "read"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = EIO;
-    return -1;
+    return dcfs::Fails(EIO);
   }
   return __real_read(fd, buf, count);
 }
@@ -309,8 +342,7 @@ extern "C" pid_t __wrap_waitpid(pid_t pid, int *wstatus, int options) {
             "__dcfs_wrapper_calls_"
             "waitpid"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = ECHILD;
-    return -1;
+    return dcfs::Fails(ECHILD);
   }
   return __real_waitpid(pid, wstatus, options);
 }
@@ -326,6 +358,10 @@ extern "C" ssize_t __wrap_send(int fd, const void *absl_nonnull buf,
     calls.Fired();
     if (dcfs::g_send_fault == dcfs::SendFault::kFails) {
       return __real_send(-1, buf, count, flags);  // EBADF
+    }
+    if (dcfs::g_send_fault == dcfs::SendFault::kReset) {
+      dcfs::g_send_fault = dcfs::SendFault::kNone;
+      return dcfs::Fails(ECONNRESET);
     }
     dcfs::g_send_fault = dcfs::SendFault::kNone;
     return __real_send(fd, buf, 1, flags);

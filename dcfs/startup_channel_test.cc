@@ -20,6 +20,7 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
 
 // The wrapper's end of a channel: everything the reporter sent.
@@ -38,7 +39,7 @@ TEST(StartupReporterTest, ReadyIsReportedOnceAndClosesTheChannel) {
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   StartupReporter reporter(std::move(pair.first));
   EXPECT_TRUE(reporter.pending());
-  reporter.Ready();
+  EXPECT_THAT(reporter.Ready(), IsOk());
   EXPECT_FALSE(reporter.pending());
   reporter.Fail(absl::InternalError("too late"));  // no-op
   StartupReport report = DecodeStartupReport(ReadAll(pair.second));
@@ -51,7 +52,7 @@ TEST(StartupReporterTest, FailureCarriesTheMessageAndExitStatus) {
   StartupReporter reporter(std::move(pair.first));
   reporter.Fail(NativeMountError(32, "mount: wrong fs type"));
   EXPECT_FALSE(reporter.pending());
-  reporter.Ready();  // no-op
+  EXPECT_THAT(reporter.Ready(), IsOk());  // no-op
   StartupReport report = DecodeStartupReport(ReadAll(pair.second));
   EXPECT_FALSE(report.ready);
   EXPECT_EQ(report.exit_status, 32);
@@ -66,7 +67,7 @@ TEST(StartupReporterTest, AWarningGoesAheadOfTheReport) {
   StartupReporter reporter(std::move(pair.first));
   reporter.Warn("the daemon's log is lost");
   EXPECT_TRUE(reporter.pending());
-  reporter.Ready();
+  EXPECT_THAT(reporter.Ready(), IsOk());
   reporter.Warn("too late");  // no-op
   StartupReport report = DecodeStartupReport(ReadAll(pair.second));
   EXPECT_TRUE(report.ready);
@@ -77,7 +78,7 @@ TEST(StartupReporterTest, AWarningGoesAheadOfTheReport) {
 TEST(StartupReporterTest, AnInertReporterReportsNothing) {
   StartupReporter reporter;
   EXPECT_FALSE(reporter.pending());
-  reporter.Ready();
+  EXPECT_THAT(reporter.Ready(), IsOk());
   reporter.Fail(absl::InternalError("nobody to tell"));
 }
 
@@ -86,7 +87,19 @@ TEST(StartupReporterTest, AWrapperThatIsGoneIsNotFatal) {
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   StartupReporter reporter(std::move(pair.first));
   ASSERT_THAT(pair.second.Close(), absl_testing::IsOk());
-  reporter.Ready();  // EPIPE, not SIGPIPE
+  EXPECT_THAT(reporter.Ready(), IsOk());  // EPIPE, not SIGPIPE
+  EXPECT_FALSE(reporter.pending());
+}
+
+// A wrapper that closed with the warning unread is gone as well: the send
+// gets EPIPE, as for any closed peer (the shutdown is looked at first).
+TEST(StartupReporterTest, AWrapperThatClosedWithTheWarningUnreadIsGone) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  StartupReporter reporter(std::move(pair.first));
+  reporter.Warn("the daemon's log is lost");
+  ASSERT_THAT(pair.second.Close(), IsOk());
+  EXPECT_THAT(reporter.Ready(), IsOk());
   EXPECT_FALSE(reporter.pending());
 }
 

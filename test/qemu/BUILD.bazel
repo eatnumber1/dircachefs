@@ -9882,6 +9882,7 @@ qemu_cc_test(
         "//dcfs:backing_syscalls",
         "//dcfs:mount_dcfs",
         "//dcfs:proc_file",
+        "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
