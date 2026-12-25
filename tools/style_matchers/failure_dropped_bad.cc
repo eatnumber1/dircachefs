@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -36,6 +37,12 @@ timespec AnotherIsLogged() {
   absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
   dcfs::LogIfFailed(count, "the count is not known");
   return now.value_or(timespec{});  // HIT
+}
+timespec AnotherIsLoggedThisOneMoved() {
+  absl::StatusOr<int> count = Count();
+  absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
+  dcfs::LogIfFailed(count, "the count is not known");
+  return std::move(now).value_or(timespec{});  // HIT
 }
 // Logged in one branch only: the value_or is reached without it.
 timespec LoggedInABranch(bool loud) {

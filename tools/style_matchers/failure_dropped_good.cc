@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -45,6 +46,13 @@ timespec LoggedThenDefault() {
   absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
   dcfs::LogIfFailed(now, "the coarse clock reads zero");
   return now.value_or(timespec{});
+}
+
+// The value is moved out: the variable is the same one.
+timespec LoggedThenMoved() {
+  absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
+  dcfs::LogIfFailed(now, "the coarse clock reads zero");
+  return std::move(now).value_or(timespec{});
 }
 
 // The log stands in a block around the one of the default.
