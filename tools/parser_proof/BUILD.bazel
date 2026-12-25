@@ -329,10 +329,23 @@ proof_shape(
 # The header of an answer to a request, a success or an error, for every int
 # that is said to be an errno: no kernel's write of it refuses it
 # (harness_reply.cc, which says what is assumed).
-proof_shape(
-    name = "reply_header",
-    source = "harness_reply.cc",
-    deps = [":reply_rules_lib"],
+REPLY_PROOFS = ["reply_header"]
+
+[
+    proof_shape(
+        name = name,
+        source = "harness_reply.cc",
+        deps = [":reply_rules_lib"],
+    )
+    for name in REPLY_PROOFS
+]
+
+# Their names, for reply_answers_test of tools/fuse_extract.
+write_file(
+    name = "reply_proofs",
+    out = "reply_proofs.txt",
+    content = REPLY_PROOFS + [""],
+    visibility = ["//tools/fuse_extract:__pkg__"],
 )
 
 # The names the shapes prove, for shapes_test.
@@ -358,10 +371,8 @@ cc_test(
         "//tools/fuse_extract:table.txt",
     ],
     deps = [
-        "//dcfs:fuse_wire",
-        "//dcfs:linux_uapi_fuse",
-        "//dcfs:span_of",
         "//dcfs/testonly:files",
+        "//tools/fuse_extract:served_lib",
         "//tools:test_environment",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",

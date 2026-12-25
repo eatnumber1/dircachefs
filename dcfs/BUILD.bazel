@@ -4705,6 +4705,7 @@ filegroup(
     visibility = [
         "//formal:__pkg__",
         "//tools:__pkg__",
+        "//tools/fuse_extract:__pkg__",
     ],
 )
 

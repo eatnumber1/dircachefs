@@ -209,12 +209,15 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
   ASSIGN_OR_RETURN(
       std::vector<std::string> copies,
       dcfs::CopyRows(flags.kernel, contexts, flags.root, hand_built, read));
-  ASSIGN_OR_RETURN(std::vector<std::string> replies,
-                   dcfs::ReplyRows(flags.kernel, contexts, flags.root, rules));
   ASSIGN_OR_RETURN(std::vector<std::string> rows,
                    dcfs::KernelRows(flags.kernel, contexts, flags.root,
                                     {.stages = {kCompatStage},
                                      .synchronous = {flags.synchronous}}));
+  ASSIGN_OR_RETURN(std::vector<dcfs::Opcode> declared,
+                   dcfs::DeclaredOpcodes(flags.kernel, contexts));
+  ASSIGN_OR_RETURN(std::vector<std::string> replies,
+                   dcfs::ReplyRows(flags.kernel, contexts, flags.root, rules,
+                                   rows, declared));
   for (std::vector<std::string> more :
        {dcfs::ConsumerRows(flags.kernel, contexts, flags.root, Modelled()),
         dcfs::CompatRows(flags.kernel, contexts, flags.root, kCompatStage),
@@ -223,8 +226,6 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
   }
   // The incomplete row and the opcode rows are both made from the rows so
   // far, so that they agree.
-  ASSIGN_OR_RETURN(std::vector<dcfs::Opcode> declared,
-                   dcfs::DeclaredOpcodes(flags.kernel, contexts));
   ASSIGN_OR_RETURN(std::vector<std::string> opcode_rows,
                    dcfs::OpRows(flags.kernel, declared, rows));
   ASSIGN_OR_RETURN(std::string incomplete,

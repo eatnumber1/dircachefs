@@ -5,6 +5,8 @@
 // and near misses.
 #include "tools/fuse_extract/replies.h"
 
+#include <linux/fuse.h>
+
 #include <memory>
 #include <string>
 #include <string_view>
@@ -20,6 +22,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/fuse_extract/analysis.h"
+#include "tools/fuse_extract/opcodes.h"
 #include "tools/fuse_extract/read_functions.h"
 
 namespace dcfs {
@@ -59,13 +62,30 @@ int raw(void);
 void fuse_make_bad(struct inode *inode) { is_old(inode); }
 )";
 
-absl::StatusOr<std::vector<std::string>> RowsOf(
-    std::string_view code, const ReadFunctions &read = {}) {
+// The rows of `code`, whole.
+absl::StatusOr<std::vector<std::string>> WholeRowsOf(
+    std::string_view code, const ReadFunctions &read,
+    const std::vector<std::string> &requests) {
   absl::StatusOr<std::unique_ptr<clang::ASTUnit>> unit =
       ParseUnit(absl::StrCat(kKernel, code), {"-std=gnu11"}, "fs/fuse/dir.c");
   EXPECT_THAT(unit, IsOk());
   std::vector<clang::ASTContext *> contexts = {&(*unit)->getASTContext()};
-  return ReplyRows("k", contexts, "", read);
+  std::vector<Opcode> opcodes = {
+      {.name = "FUSE_GETATTR", .value = FUSE_GETATTR}};
+  return ReplyRows("k", contexts, "", read, requests, opcodes);
+}
+
+// The same without whose answer each is about.
+absl::StatusOr<std::vector<std::string>> RowsOf(
+    std::string_view code, const ReadFunctions &read = {}) {
+  absl::StatusOr<std::vector<std::string>> rows = WholeRowsOf(code, read, {});
+  if (rows.ok()) {
+    for (std::string &row : *rows) {
+      std::vector<std::string> parts = absl::StrSplit(row, " | for=");
+      row = parts.front();
+    }
+  }
+  return rows;
 }
 
 std::string Row(std::string_view rest) {
@@ -110,6 +130,17 @@ TEST(RepliesTest, AFunctionThatSaysWhetherIsAPredicate) {
       RowsOf("int none(struct fuse_entry_out *o) { return !o->nodeid; }"
              "long minus(struct fuse_entry_out *o) { return -o->nodeid; }"),
       IsOkAndHolds(ElementsAre(Row("none reply#1 holds if `!o->nodeid`"))));
+}
+
+TEST(RepliesTest, ARuleSaysWhoseAnswerItIsAbout) {
+  EXPECT_THAT(
+      WholeRowsOf(
+          "int f(struct fuse_entry_out *o) {"
+          " if (o->nodeid) return -5; return 0; }",
+          {}, {"k fs/fuse/dir.c:f#1 derived | via=g | op=3[GETATTR] | in="}),
+      IsOkAndHolds(ElementsAre(
+          Row("f reply#1 if `o->nodeid` | then returns -EIO | else returns 0"
+              " | for=FUSE_GETATTR"))));
 }
 
 // The ends of the two sides of `if (outarg.nodeid == 7)`, after `before` and

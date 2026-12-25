@@ -1176,20 +1176,6 @@ const clang::InitListExpr *absl_nullable OperationsOf(
              : llvm::dyn_cast<clang::InitListExpr>((*it)->getInit());
 }
 
-// The value of each field of an initialised struct, by its name.
-absl::btree_map<std::string, const Expr *> FieldsOf(
-    const clang::InitListExpr *absl_nonnull list) {
-  absl::btree_map<std::string, const Expr *> fields;
-  unsigned index = 0;
-  for (const clang::FieldDecl *field :
-       list->getType()->getAsRecordDecl()->getDefinition()->fields()) {
-    if (!field->isUnnamedBitField()) {
-      fields[field->getName().str()] = list->getInit(index++);
-    }
-  }
-  return fields;
-}
-
 // The operations of `device` when it is the misc device "fuse"; else null.
 const clang::InitListExpr *absl_nullable FuseOperations(
     const VarDecl *absl_nonnull device,

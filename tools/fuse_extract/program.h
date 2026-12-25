@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "clang/AST/ASTContext.h"
@@ -49,6 +50,10 @@ std::string_view OwnerOf(const clang::FieldDecl *absl_nonnull field);
 const clang::FunctionDecl *absl_nullable CalleeOf(
     const clang::Stmt *absl_nonnull s);
 std::string_view NameOf(const clang::FunctionDecl *absl_nonnull f);
+
+// The value of each field of an initialised struct, by its name.
+absl::btree_map<std::string, const clang::Expr *> FieldsOf(
+    const clang::InitListExpr *absl_nonnull list);
 
 // A function with a body in fs/fuse.
 struct FuseFunction {

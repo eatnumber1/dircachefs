@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
@@ -66,6 +67,23 @@ const clang::FunctionDecl *absl_nullable CalleeOf(
 
 std::string_view NameOf(const clang::FunctionDecl *absl_nonnull f) {
   return f->getName();
+}
+
+absl::btree_map<std::string, const clang::Expr *> FieldsOf(
+    const clang::InitListExpr *absl_nonnull list) {
+  absl::btree_map<std::string, const clang::Expr *> fields;
+  if (const clang::FieldDecl *one = list->getInitializedFieldInUnion()) {
+    fields[one->getName().str()] = list->getInit(0);
+    return fields;
+  }
+  unsigned index = 0;
+  for (const clang::FieldDecl *field :
+       list->getType()->getAsRecordDecl()->getDefinition()->fields()) {
+    if (!field->isUnnamedBitField()) {
+      fields[field->getName().str()] = list->getInit(index++);
+    }
+  }
+  return fields;
 }
 
 FuseProgram::FuseProgram(std::span<clang::ASTContext *const> units,

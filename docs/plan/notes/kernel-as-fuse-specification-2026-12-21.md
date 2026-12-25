@@ -2512,6 +2512,19 @@ is not kept (`fuse_direntplus_link`).
   once more for each open; INIT's, whose function returns nothing and marks a
   field; and those of a helper outside fs/fuse.
 
+Each rule of a reply dcfs sends has an answer in reply_answers.txt: a proof over
+the encoder, a test, a flag not granted, an op not served, or, where dcfs's
+types and tests hold nothing, where the value comes from, in a person's words.
+`reply_answers_test` is red for a rule without one and for an answer without a
+rule, so a new kernel's rule asks what dcfs does about it; and a condition that
+comes to another end, or a rule whose words change, asks again, since both are
+in its line. Which rules are about a reply dcfs sends is derived: a row's `for=`
+is the ops of the requests its function makes, or those of its nearest callers
+(`Askers`). The first proof is of the header of an answer to a request
+(`reply_header`, tools/parser_proof): for every int that may be said to be an
+errno, no kernel's `fuse_dev_do_write` refuses it, by the kernel's own
+conditions, taken from the rows.
+
 Not followed, each with its fixture (`TheLimitsOfWhatIsFollowed`), so that a
 rule of these kinds is found by reading alone:
 

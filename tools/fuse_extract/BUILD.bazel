@@ -410,6 +410,7 @@ cc_library(
         ":kinds_lib",
         "//third_party/llvm:clang_analysis",
         "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
@@ -435,6 +436,52 @@ cc_test(
     ],
 )
 
+# For what a function of fs/fuse runs (askers.h).
+cc_library(
+    name = "askers_lib",
+    srcs = ["askers.cc"],
+    hdrs = ["askers.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":opcodes_lib",
+        ":program_lib",
+        ":table_lib",
+        "//third_party/llvm:clang_analysis",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "askers_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["askers_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_lib",
+        ":askers_lib",
+        ":opcodes_lib",
+        ":program_lib",
+        "//dcfs:linux_uapi_fuse",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What the kernel holds the daemon's answers to (replies.h).
 cc_library(
     name = "replies_lib",
@@ -444,7 +491,9 @@ cc_library(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     visibility = ["//visibility:private"],
     deps = [
+        ":askers_lib",
         ":kinds_lib",
+        ":opcodes_lib",
         ":program_lib",
         ":read_functions_lib",
         "//dcfs:status",
@@ -469,8 +518,10 @@ cc_test(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
         ":analysis_lib",
+        ":opcodes_lib",
         ":read_functions_lib",
         ":replies_lib",
+        "//dcfs:linux_uapi_fuse",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/status",
@@ -861,7 +912,7 @@ cc_test(
     },
     deps = [
         ":decoder_reference_lib",
-        "//dcfs:fuse_init_policy",
+        ":served_lib",
         "//dcfs:fuse_wire",
         "//dcfs:linux_uapi_fuse",
         "//dcfs/testonly:files",
@@ -873,6 +924,58 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What dcfs answers and grants (served.h).
+cc_library(
+    name = "served_lib",
+    testonly = True,
+    srcs = ["served.cc"],
+    hdrs = ["served.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        "//dcfs:fuse_init_policy",
+        "//dcfs:fuse_wire",
+        "//dcfs:linux_uapi_fuse",
+        "//dcfs:span_of",
+    ],
+)
+
+# Why no reply of dcfs's breaks a rule of the table's (reply_answers.txt): each
+# rule has its answer, each answer its rule, and what it cites is there.
+cc_test(
+    name = "reply_answers_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reply_answers_test.cc"],
+    data = [
+        "decoder_check_test.cc",
+        "reply_answers.txt",
+        "table.txt",
+        "//:README.md",
+        "//:docs_for_totw",
+        "//dcfs:all_cxx_sources",
+        "//tools/parser_proof:reply_proofs.txt",
+    ],
+    env = {
+        "ANSWERS": "$(rootpath reply_answers.txt)",
+        "PROOFS": "$(rootpath //tools/parser_proof:reply_proofs.txt)",
+        "SOURCES": "$(rootpaths //dcfs:all_cxx_sources)",
+        "TABLE": "$(rootpath table.txt)",
+    },
+    deps = [
+        ":served_lib",
+        "//dcfs:linux_uapi_fuse",
+        "//dcfs/testonly:files",
+        "//tools:test_environment",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

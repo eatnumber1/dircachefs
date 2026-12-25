@@ -5059,6 +5059,7 @@ TREE_CHECKS = [
     "//formal:dcfs_modules_test",
     "//formal/spec_check:spec_check_test",
     "//tools/agents:bash_guard_test",
+    "//tools/fuse_extract:reply_answers_test",
     "//tools:approved_macros_test",
     "//tools:backing_syscalls_users_test",
     "//tools:banned_symbols_self_check_test",

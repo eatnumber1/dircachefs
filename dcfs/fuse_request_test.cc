@@ -184,6 +184,19 @@ class ErrorCapture : public absl::LogSink {
   std::vector<std::string> lines;
 };
 
+// The kernel knows no request of a second answer's unique (ENOENT), and by then
+// it may be another request's: a second one is refused, and not written.
+TEST(FuseRequestTest, ASecondReplyIsRefusedAndNotWritten) {
+  Capture capture;
+  DecodedRequest request = SomeRequest(FsyncRequest{});
+  FuseRequest req(capture, request);
+  EXPECT_TRUE(req.ReplyErrno(ENOENT).ok());
+  EXPECT_FALSE(req.ReplyErrno(0).ok());
+  EXPECT_FALSE(req.ReplyBuf("bytes").ok());
+  EXPECT_FALSE(req.ReplyIoctl(0, "").ok());
+  EXPECT_EQ(capture.messages.size(), 1u);
+}
+
 // FORGET has no reply to carry an error in: a second ReplyNone (a bug) is
 // refused and logged once, and neither writes anything.
 TEST(FuseRequestTest, ReplyNoneTwiceRepliesOnceAndLogsOnce) {

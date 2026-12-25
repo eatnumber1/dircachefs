@@ -102,7 +102,6 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
-#include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
@@ -110,6 +109,7 @@
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
 #include "tools/fuse_extract/decoder_reference.h"
+#include "tools/fuse_extract/served.h"
 #include "tools/test_environment.h"
 
 namespace dcfs {
@@ -524,21 +524,6 @@ std::optional<size_t> RoomDecoded(uint32_t opcode, std::string_view args) {
       body);
 }
 
-// Whether the decoder reads the arguments of `opcode`: any answer but
-// UnsupportedRequest, which the decoder gives whatever the arguments are.
-bool Serves(uint32_t opcode) {
-  std::vector<char> storage;
-  for (std::string_view args :
-       {std::string_view(), std::string_view("\0", 1)}) {
-    absl::StatusOr<DecodedRequest> decoded = Decode(opcode, args, storage);
-    if (!decoded.ok() ||
-        !std::holds_alternative<UnsupportedRequest>(decoded->body)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 // The names of the opcodes the decoder serves, by the table's names (an
 // opcode no row names is `OP<N>`).
 absl::btree_map<std::string, uint32_t> ServedOps(const Table &table) {
@@ -866,21 +851,9 @@ std::string Hex(std::string_view bytes) {
   return text;
 }
 
-// The INIT flags dcfs grants a kernel that offers every one.
-uint64_t Granted() {
-  constexpr uint32_t kPageSize = 4096;
-  absl::StatusOr<InitChoice> choice =
-      ChooseInit({.major = kFuseProtocolMajor,
-                  .minor = kFuseProtocolMinor,
-                  .flags = ~uint64_t{0}},
-                 /*max_backing_stack_depth=*/0, kPageSize);
-  EXPECT_THAT(choice, absl_testing::IsOk());
-  return choice.ok() ? choice->grants.flags() : 0;
-}
-
 // Whether a kernel may send dcfs this shape, by what dcfs grants.
 bool SentToDcfs(const DerivedRow &row) {
-  static const uint64_t kGranted = Granted();
+  static const uint64_t kGranted = GrantedFlags();
   EXPECT_EQ(row.without & kGranted, 0u)
       << "dcfs grants a flag that ends the shape it decodes";
   return !row.older_minor && (row.needs == 0 || (row.needs & kGranted) != 0);

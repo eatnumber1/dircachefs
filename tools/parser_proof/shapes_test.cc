@@ -9,14 +9,10 @@
 // An opcode in both, in either and not served, or with no reason, fails. The
 // unproved list only shrinks: kMaxUnproved is its length, and a longer list
 // needs that number raised in a commit that says why.
-#include <linux/fuse.h>
-
 #include <cstddef>
 #include <cstdint>
-#include <span>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 #include "absl/container/btree_map.h"
@@ -26,10 +22,9 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/fuse_wire.h"
-#include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
 #include "gtest/gtest.h"
+#include "tools/fuse_extract/served.h"
 #include "tools/test_environment.h"
 
 namespace dcfs {
@@ -50,26 +45,6 @@ std::string ReadNamed(std::string_view variable) {
   absl::StatusOr<std::string> text = ReadFileToString(path);
   EXPECT_TRUE(text.ok()) << path << ": " << text.status();
   return text.ok() ? *text : "";
-}
-
-// Whether the decoder reads the arguments of `opcode`: any answer but
-// UnsupportedRequest, to a header alone and to a header and a NUL.
-bool Serves(uint32_t opcode) {
-  for (size_t extra : {size_t{0}, size_t{1}}) {
-    std::vector<char> message(sizeof(fuse_in_header) + extra, '\0');
-    fuse_in_header header = {};
-    header.len = static_cast<uint32_t>(message.size());
-    header.opcode = opcode;
-    Store(std::span<char>(message), header);
-    auto decoded = DecodeDeviceMessage(
-        message, opcode == FUSE_INIT ? SessionState::kAwaitingInit
-                                     : SessionState::kInitialized);
-    if (!decoded.ok() ||
-        !std::holds_alternative<UnsupportedRequest>(decoded->body)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 // The `op` rows of the table: `KERNEL op VALUE NAME | ...`.
