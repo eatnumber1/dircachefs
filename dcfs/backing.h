@@ -1234,7 +1234,9 @@ absl::Status FinishRun(Context &ctx,
 // caller holds it; the chmod has beside `caller.capabilities` what
 // `in_own_namespace` answers for that owner and group; the mode change of
 // `kill_priv` runs as root (docs/design.md, "Caller credentials", "Run as the
-// caller" and "Stay root").
+// caller" and "Stay root"). A request that has a mode is a chmod, never a
+// removal of the kernel's own.
+// Pinned: FuseSetattrFactsTest.OnlyAChmodSendsAMode
 //
 // The steps run in that order: size, owner, mode, times, each one backing
 // call that changes the object or fails having changed nothing. `changed`

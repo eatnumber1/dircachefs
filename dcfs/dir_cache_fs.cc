@@ -1092,6 +1092,7 @@ namespace {
 // be read, for `unread`: not where the object is gone (ESTALE), nor for the two
 // errors at which the kernel keeps the name (fs/fuse/dir.c:
 // fuse_dentry_revalidate).
+// Pinned: FuseRevalidateFactsTest.AFailedLookupDetachesWhatIsMountedOnTheName
 bool AnswersThoughUnread(const absl::Status &unread) {
   int err = StatusToErrno(unread);
   return err != ESTALE && err != EINTR && err != ENOMEM;

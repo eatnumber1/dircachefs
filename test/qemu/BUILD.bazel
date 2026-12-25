@@ -4717,6 +4717,37 @@ kernel_facts_test(
     ],
 )
 
+# What the kernel checks of its own on a FUSE mount, and what it asks first
+# (guest/kernel_facts_fuse_checks_test.cc): only a chmod sends a SETATTR with a
+# mode, a failed LOOKUP detaches what is mounted on the name, and attributes
+# whose timeout has ended let nobody through a directory. On 6.12, 6.18 and the
+# latest kernel, with neither dcfs nor its protocol's code: in the default gate,
+# as the other kernel facts.
+kernel_facts_test(
+    name = "kernel_facts_fuse_checks_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_fuse_checks_test.cc"],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:linux_uapi_fuse",
+        "//dcfs:span_of",
+        "//dcfs:status",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The requests the kernel sends over /dev/fuse, as bytes decoded by
 # //dcfs:fuse_wire, and its rules for FUSE_INTERRUPT
 # (guest/kernel_facts_fuse_requests_test.cc and

@@ -207,6 +207,7 @@
 //test/qemu:kernel_facts_btrfs_drop_caches_lib
 //test/qemu:kernel_facts_dead_mount_test_bin
 //test/qemu:kernel_facts_failslab_test_bin
+//test/qemu:kernel_facts_fuse_checks_test_bin
 //test/qemu:kernel_facts_fuse_init_test_bin
 //test/qemu:kernel_facts_fuse_test_bin
 //test/qemu:kernel_facts_held_fd_lib

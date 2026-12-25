@@ -2543,14 +2543,16 @@ the entry's timeout (`fuse_dentry_revalidate`, Linux v7.3-rc7 and v6.12). An
 error but `ENOMEM` and `EINTR` has it drop the name, and detach every mount on
 it or below (`fs/dcache.c:d_invalidate`), without a word: a `mkdir -p` through a
 bind mount over a dcfs directory could take the mount away when the backing
-could not be read, or the cache's disk was full (row F3103).
+could not be read, or the cache's disk was full (row F3103). Pinned:
+`FuseRevalidateFactsTest.AFailedLookupDetachesWhatIsMountedOnTheName`.
 
 So a LOOKUP whose name and object the cache knows does not fail for the
 object's attributes, if that is a directory
 (`DirCacheFS::EntryOfKnownDirectory`): it gets the entry with the row's last
 known ones and an attribute timeout of 0. The node id, the generation and the
 type, which the kernel compares (`fuse_stale_inode`), are the row's own and
-never change; the others may be old, and nobody is served them:
+never change; the others may be old, and nobody is served them (pinned:
+`FusePermissionFactsTest.AWalkAsksForAttributesWhoseTimeoutHasEnded`):
 
 - a `stat` sends a GETATTR, which gets the error (one with
   `AT_STATX_DONT_SYNC` is served the old ones, as it asks for);
@@ -2563,14 +2565,18 @@ never change; the others may be old, and nobody is served them:
   need no permission, as natively;
 - the kernel checks a chmod's owner, and a sticky directory's at an unlink or
   rename, without asking first. Those changes run as the caller ("Caller
-  credentials"), so the backing filesystem judges again.
+  credentials"), so the backing filesystem judges again. Of the directory this
+  is read, not pinned: an unlink that the kernel lets through is the caller's.
 
 `formal/kcache.tla`'s `LookupUnread` is this step: with the usual timeout the
 kernel serves the old attributes (`known_bugs/kcache_unread_lookup_timeout`).
 
 A file gets the error still. The kernel installs a reply's size whatever the
 timeout, and without passthrough an `O_APPEND` write goes to the size it holds
-(`fuse_cache_write_iter`), so an old one could have it write over data. To
+(`fuse_cache_write_iter`), so an old one could have it write over data. Pinned
+for the held size:
+`FuseRequestFactsTest.AnUnappendedWriteOfAnAppendingFileCarriesItsOffset`. That
+a reply installs it is read, and nothing rests on it: a file has the error. To
 answer for a file that nobody has open would take a count of all opens, and an
 open that the kernel has allowed already may be on its way. A directory whose
 row never had times (the backing reported none that is a time) gets the error
@@ -2971,14 +2977,19 @@ reads the mode back from the backing filesystem.
 
 A chmod is the caller's when the SETATTR has a mode: under
 `FUSE_HANDLE_KILLPRIV_V2` the kernel takes the mode out of a removal of its own
-(`fuse_setattr`, fs/fuse/dir.c (Linux v7.3-rc7)). The kernel has judged it
+(`fuse_setattr`, fs/fuse/dir.c (Linux v7.3-rc7)). Pinned:
+`FuseSetattrFactsTest.OnlyAChmodSendsAMode`. The kernel has judged it
 (`setattr_prepare`), but by the owner and group it holds, without asking dcfs
 again, and after a chown whose phase 3 failed those are the old ones: the old
 owner could change the mode, and the owner set setgid for a group it is not in.
-So the backing filesystem judges again, by its own. A caller in a user namespace
+Pinned: `FuseSetattrFactsTest.AChmodIsJudgedByTheOwnerHeldAndNothingIsAsked`. So
+the backing filesystem judges again, by its own. A caller in a user namespace
 that maps the file's owner may change the mode by that namespace's `CAP_FOWNER`
 (`inode_owner_or_capable`, fs/inode.c (Linux v7.3-rc7)), and where it maps the
-group too, keep setgid by its `CAP_FSETID`; those two are raised for the
+group too, keep setgid by its `CAP_FSETID`. Pinned, each by its native half:
+`CallerCapabilitiesTest.ANamespacedCapFownerHolderChangesTheModeOfItsIds`,
+`CallerCapabilitiesTest.ANamespacedCapFsetidHolderKeepsSetgidThroughDcfs`. Those
+two are raised for the
 chmod (`FuseRequest::CallerModeCapabilitiesOver`, by the owner and
 group just read), as the init namespace's are. `/proc` is asked for them only if
 its status, read for every caller, shows one. Uid 0 keeps the daemon's.
@@ -2988,7 +2999,9 @@ The backing filesystem cannot judge setgid by groups that dcfs does not know
 and not its client's, and says nothing of a caller in another pid namespace or
 one that has exited. For those a chmod with setgid runs with `CAP_FSETID`, and
 the bit stays as the kernel left it, which has judged by the true groups; the
-owner is still judged by the backing filesystem. What that leaves open: after a
+owner is still judged by the backing filesystem. What `/proc` shows of nfsd is
+read, not pinned: were it the client's uid with the thread's own groups, a
+client's `chmod g+s` would lose the bit. What that leaves open: after a
 chgrp that dcfs could not record, such a caller can set setgid for the new group
 without being in it.
 

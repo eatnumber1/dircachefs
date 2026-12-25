@@ -50,7 +50,9 @@ struct Credentials {
   // Whether `groups` may not be the caller's: /proc names no thread for it, or
   // one with other credentials (nfsd's, acting for its client). A chmod with
   // setgid then runs with CAP_FSETID (SetAttrFd): the kernel has judged the bit
-  // by the caller's true groups, and the backing filesystem could not.
+  // by the caller's true groups, and the backing filesystem could not. Read,
+  // not pinned: were nfsd's thread to show its client's uid with its own
+  // groups, an NFS client's `chmod g+s` would lose the bit.
   bool groups_unknown = false;
   // Whether the caller holds CAP_FSETID in its own user namespace, which
   // maps the owner and group of the inode a SETATTR changes: the kernel's
