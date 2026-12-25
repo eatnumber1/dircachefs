@@ -1653,6 +1653,7 @@ cc_test(
     srcs = ["cache_marks_test.cc"],
     data = [
         "//:README.md",
+        "cache_facts.txt",
         "//tools:followup_rows",
     ],
     deps = [

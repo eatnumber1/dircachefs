@@ -250,6 +250,47 @@ TEST(JudgeList, BarsCountTheRowsOfTheLeadingFields) {
               ElementsAre("local //a:t"));
 }
 
+// dcfs/testonly/cache_facts.txt: `bars:4 approval=russ`, a row for each fact,
+// kind, column and condition of its mark. Whatever makes a fact or what it
+// covers wider is a new row, and asks for russ's words; a row that goes does
+// not.
+TEST(JudgeList, FactListRowsAreGrowthWhenTheyAreNewOrChange) {
+  std::string before =
+      Marked("bars:4 approval=russ",
+             "H1 | defect | inodes.id |\n"
+             "H2 | allowed | inodes.atime_s | of directories\n");
+  auto judge = [&](std::string_view rows) {
+    return Judge(before, Marked("bars:4 approval=russ", rows));
+  };
+  // A new fact.
+  ListVerdict fact = judge(
+      "H1 | defect | inodes.id |\n"
+      "H2 | allowed | inodes.atime_s | of directories\n"
+      "H9 | defect | dirty.untold |\n");
+  EXPECT_THAT(Grew(fact), ElementsAre("H9 defect|dirty.untold|"));
+  EXPECT_TRUE(fact.needs_russ);
+  // A fact that takes a column.
+  EXPECT_THAT(Grew(judge("H1 | defect | inodes.id |\n"
+                         "H1 | defect | inodes.fuse_gen |\n"
+                         "H2 | allowed | inodes.atime_s | of directories\n")),
+              ElementsAre("H1 defect|inodes.fuse_gen|"));
+  // A condition made wider.
+  EXPECT_THAT(Grew(judge("H1 | defect | inodes.id |\n"
+                         "H2 | allowed | inodes.atime_s | of every kind\n")),
+              ElementsAre("H2 allowed|inodes.atime_s|of every kind"));
+  // A defect turned allowed.
+  EXPECT_THAT(Grew(judge("H1 | allowed | inodes.id |\n"
+                         "H2 | allowed | inodes.atime_s | of directories\n")),
+              ElementsAre("H1 allowed|inodes.id|"));
+  // A row that goes, a comment and a reordering are clean.
+  EXPECT_THAT(judge("H2 | allowed | inodes.atime_s | of directories\n").growth,
+              IsEmpty());
+  EXPECT_THAT(judge("H2 | allowed | inodes.atime_s | of directories\n"
+                    "H1 | defect | inodes.id |\n")
+                  .growth,
+              IsEmpty());
+}
+
 TEST(JudgeList, ASwapOfARowIsGrowthWhenTheEntryIsFinerThanTheFirstField) {
   // dcfs/backing.cc loses the exemption of OldFn and gains one for NewFn: a
   // new exemption. With one key field the group is the file, whose weight is

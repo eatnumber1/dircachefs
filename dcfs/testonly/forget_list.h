@@ -274,6 +274,19 @@ using RepoFileFn =
 absl::StatusOr<std::vector<std::string>> CheckCacheMarks(
     sqlite3::Connection &conn, const CacheMarks &marks, RepoFileFn files);
 
+// The rows dcfs/testonly/cache_facts.txt has for these marks, in its form:
+// "ID | defect or allowed | table.column | condition", one for each column of
+// each kOnlyHere mark.
+std::vector<std::string> FactRows(const CacheMarks &marks);
+
+// The refusals of the list text `list` (that file) against the rows of
+// `marks`: a row the list lacks and a row no fact has. The list only shrinks
+// and asks for russ's words to grow (tools/grows.h), so a fact that is
+// added, takes a column or a wider condition, or turns from defect to
+// allowed, cannot get past the range check without them.
+std::vector<std::string> CheckFactList(const CacheMarks &marks,
+                                       std::string_view list);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_FORGET_LIST_H_

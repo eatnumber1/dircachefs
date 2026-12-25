@@ -826,8 +826,6 @@ void CheckOpenRow(std::string_view what, std::string_view row, RepoFileFn files,
   }
 }
 
-// The words of a markdown heading line ("### Title" is "Title"); none if the
-// line is no heading.
 // `text` with each run of white space as one space, so that a paragraph the
 // file wraps is found by its words.
 std::string OneLine(std::string_view text) {
@@ -835,6 +833,8 @@ std::string OneLine(std::string_view text) {
       absl::StrSplit(text, absl::ByAnyChar(" \t\n"), absl::SkipEmpty()), " ");
 }
 
+// The words of a markdown heading line ("### Title" is "Title"); none if the
+// line is no heading.
 std::optional<std::string_view> HeadingOf(std::string_view line) {
   if (!absl::StartsWith(line, "#")) {
     return std::nullopt;
@@ -862,6 +862,19 @@ std::optional<std::string> SectionOf(std::string_view text,
   return section;
 }
 
+// Whether a paragraph of `section` (the text between blank lines) starts with
+// the words `start`, whatever the file wraps.
+bool ParagraphStarts(std::string_view section, std::string_view start) {
+  std::string words = OneLine(start);
+  if (words.empty()) {
+    return false;
+  }
+  std::vector<std::string_view> paragraphs = absl::StrSplit(section, "\n\n");
+  return absl::c_any_of(paragraphs, [&](std::string_view paragraph) {
+    return absl::StartsWith(OneLine(paragraph), words);
+  });
+}
+
 void CheckAllowed(std::string_view what, const Allowed &allowed,
                   RepoFileFn files, std::vector<std::string> &refusals) {
   if (allowed.words.empty()) {
@@ -887,9 +900,7 @@ void CheckAllowed(std::string_view what, const Allowed &allowed,
                      allowed.heading, "\" of ", allowed.file,
                      ", which it has not. Restore the heading, or correct "
                      "the fact."));
-  } else if (allowed.paragraph.empty() ||
-             !absl::StrContains(OneLine(*section),
-                                OneLine(allowed.paragraph))) {
+  } else if (!ParagraphStarts(*section, allowed.paragraph)) {
     refusals.push_back(absl::StrCat(
         what, " is documented under the heading \"", allowed.heading, "\" of ",
         allowed.file, ", but under it no paragraph starts with \"",
@@ -946,7 +957,15 @@ void CheckFactColumns(const Fact &fact, const MarksOfColumn &by_column,
 void CheckFacts(const CacheMarks &list, const MarksOfColumn &by_column,
                 RepoFileFn files, std::vector<std::string> &refusals) {
   CheckFactsAreNamedRight(list, refusals);
+  absl::btree_set<std::string_view> seen;
   for (const Fact &fact : list.facts) {
+    if (!seen.insert(fact.id).second) {
+      refusals.push_back(
+          absl::StrCat("Fact ", fact.id,
+                       " is given twice: one id is one fact, and a "
+                       "fact that takes another column takes it in "
+                       "its own columns."));
+    }
     if (!absl::c_any_of(list.marks, [&](const ColumnMark &mark) {
           return mark.kind == MarkKind::kOnlyHere && mark.fact == fact.id;
         })) {
@@ -978,7 +997,66 @@ void CheckUnused(std::span<const ColumnMark> marks, RepoFileFn files,
   }
 }
 
+// `row` as the list writes it: fields trimmed, joined by " | ".
+std::string NormalRow(std::string_view row) {
+  std::vector<std::string> fields;
+  for (std::string_view field : absl::StrSplit(row, '|')) {
+    fields.emplace_back(absl::StripAsciiWhitespace(field));
+  }
+  return std::string(
+      absl::StripTrailingAsciiWhitespace(absl::StrJoin(fields, " | ")));
+}
+
 }  // namespace
+
+std::vector<std::string> FactRows(const CacheMarks &marks) {
+  absl::btree_set<std::string> rows;
+  for (const ColumnMark &mark : marks.marks) {
+    auto fact = absl::c_find_if(
+        marks.facts, [&](const Fact &f) { return f.id == mark.fact; });
+    if (mark.kind != MarkKind::kOnlyHere || fact == marks.facts.end()) {
+      continue;
+    }
+    std::string_view kind =
+        std::holds_alternative<Defect>(fact->standing) ? "defect" : "allowed";
+    for (std::string_view column : mark.columns) {
+      rows.insert(NormalRow(absl::StrCat(fact->id, "|", kind, "|",
+                                         ColumnKey(mark.table, column), "|",
+                                         mark.condition)));
+    }
+  }
+  return {rows.begin(), rows.end()};
+}
+
+std::vector<std::string> CheckFactList(const CacheMarks &marks,
+                                       std::string_view list) {
+  absl::btree_set<std::string> listed;
+  for (std::string_view line : absl::StrSplit(list, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    if (!line.empty() && !absl::StartsWith(line, "#")) {
+      listed.insert(NormalRow(line));
+    }
+  }
+  std::vector<std::string> in_code = FactRows(marks);
+  std::vector<std::string> refusals;
+  for (const std::string &row : in_code) {
+    if (!listed.contains(row)) {
+      refusals.push_back(absl::StrCat(
+          "The marks have the fact row \"", row, "\", which ",
+          "dcfs/testonly/cache_facts.txt has not. A new row asks for "
+          "russ's words (Grows: and a follow-up row that quotes him)."));
+    }
+  }
+  for (const std::string &row : listed) {
+    if (!absl::c_linear_search(in_code, row)) {
+      refusals.push_back(absl::StrCat(
+          "dcfs/testonly/cache_facts.txt has the row \"", row,
+          "\", which no fact of the marks has. Delete the row (or restore "
+          "the fact)."));
+    }
+  }
+  return refusals;
+}
 
 absl::StatusOr<std::vector<std::string>> CheckCacheMarks(
     sqlite3::Connection &conn, const CacheMarks &marks, RepoFileFn files) {

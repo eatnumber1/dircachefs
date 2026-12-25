@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The marks of the cache's columns (forget_list.h, CacheMarks): each column
-// says whether a start with no cache gets it again from the backing; planted
-// schemas and marks show each refusal. It reads the README and the follow-up
+// The marks of the cache's columns (forget_list.h, CacheMarks) and the list
+// of their facts (cache_facts.txt): each column says whether a start with no
+// cache gets it again from the backing; planted schemas, marks and lists show
+// each refusal. It reads the README and the follow-up
 // rows, files of three packages, so it is a tree check (tools/BUILD.bazel).
 #include <algorithm>
 #include <optional>
@@ -27,6 +28,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
@@ -208,6 +210,81 @@ TEST(CacheMarksTest, AnAllowedFactWhoseFileIsGoneIsRefused) {
   std::get<Allowed>(FactOf(marks, "H2").standing).file = "NO_SUCH_FILE.md";
   EXPECT_THAT(Joined(MarkRefusals(marks)),
               HasSubstr("NO_SUCH_FILE.md, which does not exist"));
+}
+
+// The words in the middle of another paragraph are not a paragraph that
+// starts with them.
+TEST(CacheMarksTest,
+     AnAllowedFactWhoseWordsAreInTheMiddleOfAParagraphIsRefused) {
+  CacheMarks marks = MakeCacheMarks();
+  EXPECT_THAT(
+      Joined(MarkRefusals(
+          marks, "",
+          {{"README.md",
+            "### Wiping the cache of one instance\n\nOther. The access times "
+            "that dcfs stamped for directories and symlinks go with the "
+            "cache\n"}})),
+      HasSubstr("under it no paragraph starts with"));
+}
+
+TEST(CacheMarksTest, TwoFactsOfOneIdAreRefused) {
+  CacheMarks marks = MakeCacheMarks();
+  Fact again = FactOf(marks, "H3");
+  marks.facts.emplace_back(std::move(again));
+  EXPECT_THAT(Joined(MarkRefusals(marks)), HasSubstr("Fact H3 is given twice"));
+}
+
+// The list of the facts, cache_facts.txt, is the marks' facts column by
+// column; the range check holds it to only shrinking (tools/grows_test.cc,
+// JudgeList, FactListRowsAreGrowthWhenTheyAreNewOrChange).
+std::string FactList() {
+  std::optional<std::string> text =
+      ReadRepoFile("dcfs/testonly/cache_facts.txt");
+  EXPECT_TRUE(text.has_value());
+  return text.value_or("");
+}
+
+TEST(CacheFactsTest, TheListHasTheRowsOfTheMarksAndNoOther) {
+  EXPECT_THAT(CheckFactList(TheCacheMarks(), FactList()), IsEmpty());
+}
+
+ColumnMark &OnlyHereOf(CacheMarks &marks, std::string_view fact) {
+  return *std::ranges::find_if(marks.marks, [&](const ColumnMark &mark) {
+    return mark.kind == MarkKind::kOnlyHere && mark.fact == fact;
+  });
+}
+
+TEST(CacheFactsTest, AFactThatTakesAColumnWithoutARowIsRefused) {
+  CacheMarks marks = MakeCacheMarks();
+  OnlyHereOf(marks, "H3").columns.emplace_back("name");
+  EXPECT_THAT(CheckFactList(marks, FactList()),
+              Contains(HasSubstr("H3 | defect | dentries.name |")));
+}
+
+TEST(CacheFactsTest, AConditionThatDiffersFromItsRowIsRefused) {
+  CacheMarks marks = MakeCacheMarks();
+  OnlyHereOf(marks, "H2").condition = "of every kind";
+  std::vector<std::string> found = CheckFactList(marks, FactList());
+  EXPECT_THAT(found, Contains(HasSubstr("H2 | allowed | inodes.atime_s | of "
+                                        "every kind")));
+  EXPECT_THAT(found, Contains(HasSubstr("which no fact of the marks has")));
+}
+
+TEST(CacheFactsTest, AFactTurnedFromDefectToAllowedWithoutARowIsRefused) {
+  CacheMarks marks = MakeCacheMarks();
+  FactOf(marks, "H1").standing = Allowed{.words = "w",
+                                         .date = "2026-12-25",
+                                         .file = "f",
+                                         .heading = "h",
+                                         .paragraph = "p"};
+  EXPECT_THAT(CheckFactList(marks, FactList()),
+              Contains(HasSubstr("H1 | allowed | inodes.id |")));
+}
+
+TEST(CacheFactsTest, ARowNoFactHasIsRefused) {
+  EXPECT_THAT(CheckFactList(TheCacheMarks(),
+                            absl::StrCat(FactList(), "H9 | defect | x.y |\n")),
+              Contains(HasSubstr("H9 | defect | x.y |")));
 }
 
 TEST(CacheMarksTest, AnUnusedColumnWhoseRowIsNotOpenIsRefused) {

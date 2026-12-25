@@ -1,0 +1,25 @@
+# The facts of dcfs/testonly/forget_list.h (CacheMarks): what a program or a
+# client sees after the cache was deleted, each a defect or allowed by russ.
+# One row for each fact and column of it, with the condition of its mark:
+# fact id | defect or allowed | table.column | condition.
+# Growth, which asks for russ's words, is a new fact, a new column or a wider
+# condition of one, and a defect turned allowed: each is a new row.
+# cache_marks_test holds this file and the marks of the code equal both ways.
+# What no check sees: the text of a fact's difference; a column marked
+# ReadAgain that is not (the wipe test of the cache is for that one); and a
+# row that goes while the fact's follow-up row is still open, which is clean,
+# so a defect can leave the list by a mark turned into ReadAgain (the read of
+# the change holds that).
+# shrink-only: bars:4 approval=russ
+H1 | defect | inodes.id |
+H1 | defect | inodes.fuse_gen |
+H1b | defect | subvolumes.id | of a placeholder's
+H1b | defect | subvolumes.fuse_gen | of a placeholder's
+H2 | allowed | inodes.atime_s | of directories and symlinks, which dcfs stamps
+H2 | allowed | inodes.atime_ns | of directories and symlinks, which dcfs stamps
+H3 | defect | dentries.rowid |
+H4 | defect | dirty.needs | of the value 3 (failed)
+H5 | defect | dirty.untold |
+H6 | defect | held_inodes.inode |
+H6 | defect | held_inodes.written |
+H6 | defect | held_mounts.connection |
