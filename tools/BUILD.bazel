@@ -3314,6 +3314,7 @@ WRAP_BINARIES = [
     "//test/qemu:waitexit_test_bin",
     "//dcfs/testonly:sql_exhaustive_check_test",
     "//dcfs/testonly:sql_exhaustive_dirty_test",
+    "//dcfs/testonly:sql_exhaustive_forgotten_test",
     "//dcfs/testonly:sql_exhaustive_test",
     "//dcfs/testonly:sql_exhaustive_xattrs_test",
     "//dcfs/testonly:wrapper_calls_test_bin",

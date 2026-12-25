@@ -317,5 +317,49 @@ TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
+// A removal that is never the only link.
+TEST(SqlPlants, OnlyLinkRemovedThatSaysNo) {
+  SqlEntry entry =
+      PlantedEntry("OnlyLinkRemoved", [](const std::vector<SqlCells> &) {
+        return std::vector<SqlCells>{{int64_t{0}}};
+      });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// A tree that is known whole whatever the rows say.
+TEST(SqlPlants, IsTreeKnownWholeThatSaysYes) {
+  SqlEntry entry =
+      PlantedEntry("IsTreeKnownWhole", [](const std::vector<SqlCells> &) {
+        return std::vector<SqlCells>{{int64_t{1}}};
+      });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// A list of the forgotten listings that finds none.
+TEST(SqlPlants, ListForgottenListingsThatFindsNone) {
+  SqlEntry entry = PlantedEntry(
+      "ListForgottenListings",
+      [](const std::vector<SqlCells> &) { return std::vector<SqlCells>{}; });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// A list of nameless rows that finds none.
+TEST(SqlPlants, ListNamelessRowsThatFindsNone) {
+  SqlEntry entry = PlantedEntry(
+      "ListNamelessRows",
+      [](const std::vector<SqlCells> &) { return std::vector<SqlCells>{}; });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// A forgetting that answers a row: the statement's effect is what is compared,
+// and the function that returns a row for nothing differs from what it says.
+TEST(SqlPlants, ForgetEveryRemovalThatAnswers) {
+  SqlEntry entry =
+      PlantedEntry("ForgetEveryRemoval", [](const std::vector<SqlCells> &) {
+        return std::vector<SqlCells>{{int64_t{1}}};
+      });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 }  // namespace
 }  // namespace dcfs

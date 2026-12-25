@@ -104,9 +104,6 @@ UPDATE inodes SET attrs_valid = 0, nlink = nlink + 1, removing_only_link =
 | todo
 UPDATE inodes SET nlink = nlink - 1 WHERE id = ? AND nlink > 0
 | todo
-SELECT i.removing_only_link > 0 AND NOT EXISTS (SELECT 1 FROM dentries AS d
-WHERE d.inode = i.id) FROM inodes AS i WHERE i.id = ?
-| todo
 UPDATE inodes SET removing_only_link = 2 WHERE id = ? AND removing_only_link = 1
 | todo
 INSERT OR IGNORE INTO kept_rows (inode) VALUES (?)
@@ -119,8 +116,6 @@ kept_rows.inode AND i.removing_only_link = 2)
 | todo
 UPDATE inodes SET removing_only_link = 0 WHERE removing_only_link = 1 AND id IN
 (SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
-| todo
-UPDATE inodes SET removing_only_link = 0 WHERE removing_only_link > 0
 | todo
 UPDATE inodes SET attrs_valid = 1, mode = :mode, nlink = ?, uid = ?, gid = ?,
 rdev = ?, size = ?, blocks = ?, blksize = ?, atime_s = CASE WHEN (mode & 61440)
@@ -304,21 +299,8 @@ DELETE FROM xattrs WHERE inode IN (SELECT inode FROM dirty WHERE reason =
 DELETE FROM symlinks WHERE inode IN (SELECT inode FROM dirty WHERE reason =
 'mutation' AND carried = 0)
 | todo
-SELECT r.inode FROM directories AS r WHERE r.children_complete = 0 AND (r.epoch
-> 0 OR EXISTS (SELECT 1 FROM dentries AS d WHERE d.parent = r.inode AND d.state
-= 'unknown')) ORDER BY r.inode LIMIT ?
-| todo
-SELECT r.inode FROM directories AS r WHERE (r.children_complete = 0 OR EXISTS
-(SELECT 1 FROM dentries AS u WHERE u.parent = r.inode AND u.state = 'unknown'))
-AND (r.inode = ? OR EXISTS (SELECT 1 FROM dentries AS d WHERE d.inode =
-r.inode)) LIMIT 1
-| todo
 SELECT (SELECT COUNT(*) FROM inodes) - (SELECT COUNT(DISTINCT inode) FROM
 dentries WHERE inode IS NOT NULL)
-| todo
-SELECT i.id FROM inodes AS i WHERE i.id > ? AND NOT EXISTS (SELECT 1 FROM
-dentries AS d WHERE d.inode = i.id) AND NOT EXISTS (SELECT 1 FROM held_inodes AS
-h WHERE h.inode = i.id) ORDER BY i.id LIMIT ?
 | todo
 SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?
 | todo

@@ -1078,6 +1078,9 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
   ASSIGN_OR_RETURN(std::string text, ReadProgram(entry, base, all, plan));
   plan.ids = {kFirstId, kSecondId, kThirdId};
   plan.ids.resize(std::min(plan.ids.size(), static_cast<size_t>(shape.ids)));
+  if (!entry.ids.empty()) {
+    plan.ids = entry.ids;
+  }
   for (size_t n = 0; n < kMaxNames; ++n) {
     plan.names.emplace_back(1, static_cast<char>('a' + n));
   }
@@ -1933,6 +1936,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "dirty";
     case SqlGroup::kXattrs:
       return "xattrs";
+    case SqlGroup::kForgotten:
+      return "forgotten";
     case SqlGroup::kCount:
       break;
   }

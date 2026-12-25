@@ -450,6 +450,127 @@ SqlOutcome SetRecordedWhole(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// Of the rows a limit shows: one is enough to show that it cuts, and that
+// the smallest id comes first.
+constexpr int64_t kLimit = 1;
+// A directory, an inode to be named below it, and one more for a limit to cut.
+constexpr int kIdsForALimit = 3;
+constexpr int kRowsToShowALimit = 4;
+// The root and one inode below it.
+constexpr int64_t kSecondInode = 2;
+
+// Whether some present name leads to the inode.
+bool IsNamed(SqlDb &db, int64_t id) {
+  return SqlCount(db, "dentries", [&](const SqlRow &row) {
+           return row["inode"] == SqlCell(id);
+         }) > 0;
+}
+
+// Whether the directory has a name of unknown state.
+bool HasUnknownName(SqlDb &db, int64_t dir) {
+  return SqlCount(db, "dentries", [&](const SqlRow &row) {
+           return row.Int("parent") == dir && Is(row["state"], "unknown");
+         }) > 0;
+}
+
+// OnlyLinkRemoved: NotFound if the inode has no row; else whether a removal's
+// phase 1 found the name it removes to be the only link (removing_only_link
+// set) and no name of the inode is known since.
+SqlOutcome WhetherOnlyLinkRemoved(const SqlDb &db,
+                                  std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t id = Number(args[0]);
+  bool found = false;
+  bool removing = false;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") == id) {
+      found = true;
+      removing = row.Int("removing_only_link") > 0;
+    }
+  }
+  if (!found) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  out.rows = {{int64_t{removing && !IsNamed(out.after, id)}}};
+  return out;
+}
+
+// ForgetEveryRemoval: no row says OnlyLinkRemoved any more: every mark is
+// cleared, nothing else changes.
+SqlOutcome WithoutRemovalMarks(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("removing_only_link") > 0) {
+      row["removing_only_link"] = int64_t{0};
+    }
+  }
+  return out;
+}
+
+// What the function says of a directory's flag `children_complete`: the cache
+// reads any other flag than 0 as a listing that is complete, where
+// IsDirComplete refuses it as damaged (a question for Product, in the report).
+bool IsListedWhole(int64_t flag) { return flag != 0; }
+
+// IsTreeKnownWhole: whether every directory that has a name (the root has
+// none) is listed whole, with no name in it unknown.
+SqlOutcome WhetherTreeKnownWhole(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  bool whole = true;
+  for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
+    int64_t dir = row.Int("inode");
+    bool has_name = dir == kRootInode || IsNamed(out.after, dir);
+    bool listed = IsListedWhole(row.Int("children_complete")) &&
+                  !HasUnknownName(out.after, dir);
+    whole = whole && (!has_name || listed);
+  }
+  out.rows = {{int64_t{whole}}};
+  return out;
+}
+
+// ListForgottenListings: the directories, at most `limit`, in inode order,
+// whose listing is not complete and which a recovery forgot once (epoch above
+// 0) or hold a name in it that is unknown. (None is closed: CloseOnly.)
+SqlOutcome ForgottenListings(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  absl::btree_set<int64_t> forgotten;
+  for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
+    int64_t dir = row.Int("inode");
+    if (!IsListedWhole(row.Int("children_complete")) &&
+        (row.Int("epoch") > 0 || HasUnknownName(out.after, dir))) {
+      forgotten.insert(dir);
+    }
+  }
+  for (int64_t dir : forgotten) {
+    if (static_cast<int64_t>(out.rows.size()) < kLimit) {
+      out.rows.push_back({dir});
+    }
+  }
+  return out;
+}
+
+// ListNamelessRows: the rows after `after`, at most `limit`, in inode order,
+// that no name holds and no program had open when a run ended (held_inodes).
+SqlOutcome NamelessRows(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  absl::btree_set<int64_t> nameless;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    int64_t id = row.Int("id");
+    bool held = SqlCount(out.after, "held_inodes", [&](const SqlRow &h) {
+                  return h.Int("inode") == id;
+                }) > 0;
+    if (id > Number(args[0]) && !IsNamed(out.after, id) && !held) {
+      nameless.insert(id);
+    }
+  }
+  for (int64_t id : nameless) {
+    if (static_cast<int64_t>(out.rows.size()) < kLimit) {
+      out.rows.push_back({id});
+    }
+  }
+  return out;
+}
+
 std::vector<SqlEntry> MakeEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -786,6 +907,124 @@ std::vector<SqlEntry> MakeXattrEntries() {
   return entries;
 }
 
+// The entries of the forgotten group: what the cache has lost track of.
+// HasNamelessRow is left: with ids {root, 2} the scope has databases with no
+// root row, in which a row with no name makes the difference of its two counts
+// 1, not above it (`> 1` takes the root's row for granted): a question for
+// Product (a rule that the root row exists, or `id != 1` in the statement).
+std::vector<SqlEntry> MakeForgottenEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(SqlEntry{
+      .name = "OnlyLinkRemoved",
+      .group = SqlGroup::kForgotten,
+      .tables = {"inodes", "dentries"},
+      .statements = {kSqlOnlyLinkRemoved},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(bool only, OnlyLinkRemoved(ctx, Number(args[0])));
+        return std::vector<SqlCells>{{int64_t{only}}};
+      },
+      .spec = WhetherOnlyLinkRemoved,
+      // A name that leads nowhere (refused, unknown) has no inode, by a
+      // CHECK of its state.
+      .vary = {"dentries.state"}});
+  entries.push_back(SqlEntry{
+      .name = "ForgetEveryRemoval",
+      .group = SqlGroup::kForgotten,
+      .tables = {"inodes"},
+      .statements = {kSqlForgetEveryRemoval},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(ForgetEveryRemoval(ctx));
+        return std::vector<SqlCells>{};
+      },
+      .spec = WithoutRemovalMarks,
+      .equivalent = {
+          {.mutant = "UPDATE inodes SET removing_only_link = 0: drop conjunct "
+                     "after WHERE (removing_only_link ...)",
+           .reason = "the rows it would add are the ones that are 0 already, "
+                     "and are set to 0"},
+          {.mutant = "UPDATE inodes SET removing_only_link = 0: > -> >= "
+                     "after removing_only_link",
+           .reason = "the rows it would add are the ones that are 0 already, "
+                     "and are set to 0"}}});
+  entries.push_back(SqlEntry{
+      .name = "IsTreeKnownWhole",
+      .group = SqlGroup::kForgotten,
+      .tables = {"directories", "dentries"},
+      .statements = {kSqlUnlistedDirectory},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(bool whole, IsTreeKnownWhole(ctx));
+        return std::vector<SqlCells>{{int64_t{whole}}};
+      },
+      .spec = WhetherTreeKnownWhole,
+      // The root is a directory with no name: its id is among the scope's.
+      .ids = {kRootInode, kSecondInode}});
+  entries.push_back(SqlEntry{
+      .name = "ListForgottenListings",
+      .group = SqlGroup::kForgotten,
+      .tables = {"directories", "dentries"},
+      .statements = {kSqlForgottenListings},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::vector<InodeId> dirs,
+                         ListForgottenListings(ctx, kLimit));
+        std::vector<SqlCells> rows;
+        rows.reserve(dirs.size());
+        for (InodeId dir : dirs) {
+          rows.push_back({int64_t{dir}});
+        }
+        return rows;
+      },
+      .spec = ForgottenListings,
+      .equivalent = {
+          {.mutant = "SELECT r.inode FROM directories AS r WHE: drop ORDER BY "
+                     "term r.inode",
+           .reason = "the plan walks the table in inode order, its rowid"}}});
+  entries.push_back(SqlEntry{
+      .name = "ListNamelessRows",
+      .group = SqlGroup::kForgotten,
+      .tables = {"inodes", "dentries", "held_inodes"},
+      .statements = {kSqlNamelessRows},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::vector<InodeId> ids,
+                         ListNamelessRows(ctx, Number(args[0]), kLimit));
+        std::vector<SqlCells> rows;
+        rows.reserve(ids.size());
+        for (InodeId id : ids) {
+          rows.push_back({int64_t{id}});
+        }
+        return rows;
+      },
+      .spec = NamelessRows,
+      // A name that leads nowhere (refused, unknown) has no inode, by a
+      // CHECK of its state.
+      .vary = {"dentries.state"},
+      // Three inodes, and rows in them, their names and holds only: the
+      // limit cuts a list of two.
+      .second =
+          SqlScopeShape{.ids = kIdsForALimit,
+                        .row_tables = {"inodes", "dentries", "held_inodes"},
+                        .rows_max = kRowsToShowALimit},
+      .equivalent = {
+          {.mutant = "SELECT i.id FROM inodes AS i WHERE i.id : drop ORDER BY "
+                     "term i.id",
+           .reason = "the plan walks the table in inode order, its rowid"},
+          {.mutant = "SELECT i.id FROM inodes AS i WHERE i.id : selects "
+                     "backing_ino for id",
+           .reason = "the scope gives backing_ino the row's own id "
+                     "(sql_values.cc), so the two columns are one: a second "
+                     "value of backing_ino would tell them"}}});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
@@ -794,6 +1033,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeXattrEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeForgottenEntries()) {
     entries.push_back(std::move(entry));
   }
   return entries;

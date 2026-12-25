@@ -205,7 +205,7 @@ struct SqlScopeShape {
 // The groups of entries, each with a target of its own (BUILD.bazel names
 // them; sql_exhaustive_check_test checks that it does, and that each group has
 // an entry).
-enum class SqlGroup { kCore, kDirty, kXattrs, kCount };
+enum class SqlGroup { kCore, kDirty, kXattrs, kForgotten, kCount };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
 // The name of the group, as BUILD.bazel gives it to its target.
 std::string_view SqlGroupName(SqlGroup group);
@@ -240,6 +240,10 @@ struct SqlEntry {
   // `b`, for a function that treats one name as no other (the capability
   // xattr): the names are then no longer renamed to each other.
   std::vector<std::string_view> names = {};
+  // The ids the scope's rows and arguments take, in place of the two or three
+  // it has, for a function that binds an id of its own (the root, 1, which no
+  // scope row has otherwise).
+  std::vector<int64_t> ids = {};
 };
 
 struct SqlEntryReport {
