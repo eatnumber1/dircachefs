@@ -30,9 +30,34 @@ RDFromCode(p, r) ==
                ELSE Reply(p, r, Rep("EAGAIN", {}))
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
 
+\* A complete listing with unknown names, as a population that ended early
+\* leaves one (FillMayEnd). Either the reply is what is known of it, with no
+\* word that it is all (in the code: the known rows before the first unknown
+\* one, once the reply holds an entry; listing.tla has the order), or an
+\* unknown name is resolved alone first, and D is looked at again.
+\* What the reply says of it. (known_bugs/fill_ends_part_as_all overrides it
+\* with ListRes: the reader takes it for the whole.)
+KnownPart(s) == PartRes(s)
+RDPartFrom(p, r) ==
+    /\ \/ LET part == KnownPart(Listing(dbCur)) IN
+          IF r.kind = "readdir" \/ dbCur.attrValid
+          THEN /\ Serve(part)
+               /\ Reply(p, r, Rep("ok", IF r.kind = "readdir" THEN {part}
+                                     ELSE {part, AttrRes(dbCur.attr)}))
+          ELSE /\ Serve(part)
+               /\ Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq,
+                                       !.res = part])
+       \/ \E n \in {x \in DNames : dbCur.dent[x] = Unknown} :
+            /\ NoServe
+            /\ Syscall(p, [r EXCEPT !.pc = "RN_probe", !.lk = n,
+                                    !.cont = "RD"])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
+
 \* (Split so that limitations/atime_limits.tla can put a stamp of D's access
 \* time around it: RDFrom <- RDFromStampingAtime.)
-RDFrom(p, r) == RDFromCode(p, r)
+RDFrom(p, r) ==
+    IF FillMayEnd /\ dbCur.complete /\ ~DirListable(dbCur)
+    THEN RDPartFrom(p, r) ELSE RDFromCode(p, r)
 
 RD(p) == At(p, "RD") /\ RDFrom(p, ps[p])
 

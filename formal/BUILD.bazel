@@ -111,6 +111,17 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# A population may end early, and a listing goes out in parts (F3068).
+tlc_test(
+    name = "fill_ends_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_fill_ends.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 # A statx of the directory may report a time that is no time: dcfs records
 # nothing of it (F799). Also on in MC_bad_time_file.cfg,
 # MC_bad_time_borndirty.cfg, Trace.cfg, known_bugs/bad_time_recorded.cfg and
@@ -1245,6 +1256,10 @@ KNOWN_BUGS = {
     "bad_time_recorded_file": "Invariant NoBadTimeRow is violated",
     # A failed probe recorded as an absent name.
     "probe_error_as_absent": "Invariant CacheNeverWrong is violated",
+    # F3068: a population that ends early, its unprobed names without a row,
+    # and its half-known listing replied as the whole.
+    "fill_ends_unprobed_absent": "Invariant CompleteNeverHides is violated",
+    "fill_ends_part_as_all": "Action property ReplyObservable is violated",
     # Step 12.11: an attribute change whose Mutation::End is skipped (8.2's
     # mutation survivors).
     "attr_change_end_skipped": "Invariant GuardsBalanced is violated",
@@ -3230,6 +3245,48 @@ NFS_REMOVAL_VIOLATIONS = {
     for config, invariant in NFS_REMOVAL_VIOLATIONS.items()
 ]
 
+
+# The listing model (listing.tla; README.md, "The listing model"; F3068): a
+# directory listed in parts, with changes of it and a reader between them.
+tlc_test(
+    name = "listing_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_listing.cfg",
+    spec = "listing.tla",
+)
+
+# Its known bugs (a rule left out each; today's code before F3068 is two of
+# them) and the witnesses of what the rules are about.
+LISTING_VIOLATIONS = {
+    "known_bugs/listing_drops_all": "Temporal properties were violated.",
+    "known_bugs/listing_ends_at_once": "Temporal properties were violated.",
+    "known_bugs/listing_ends_early": "Invariant GivenByTheEnd is violated",
+    "known_bugs/listing_forget_deletes": "Invariant GivenByTheEnd is violated",
+    "known_bugs/listing_gives_unknown": "Invariant NoneThatNeverWas is violated",
+    "known_bugs/listing_passes_unknown": "Invariant GivenByTheEnd is violated",
+    "known_bugs/listing_prunes_unlisted": "Invariant RowsTrue is violated",
+    "known_bugs/listing_renumbers": "Invariant GivenOnce is violated",
+    "MC_listing_reach_fill_ended": "Invariant NoFillEndedReached is violated",
+    "MC_listing_reach_renamed_twice": "Invariant NoRenamedTwiceReached is violated",
+}
+
+[
+    tlc_test(
+        name = "%s_test" % config.replace(
+            "known_bugs/",
+            "known_bug_",
+        ).removeprefix("MC_"),
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "%s.cfg" % config,
+        expect_violation = violation,
+        spec = "listing.tla",
+    )
+    for config, violation in LISTING_VIOLATIONS.items()
+]
 
 # The kernel cache model (kcache.tla; README.md, "The kernel cache model";
 # plan 12.20a): what the kernel serves from its dentries and attributes with

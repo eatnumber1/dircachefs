@@ -191,7 +191,7 @@ LookupStep(p)      == LK(p) /\ F
 ResolveProbe(p)    == (RNProbe(p) \/ RNProbeFails(p)) /\ F
 ResolveCommit(p)   == RNCommit(p) /\ F
 PopulateRead(p)    == PDRead(p) /\ F
-PopulateCommit(p)  == PDCommit(p) /\ F
+PopulateCommit(p)  == (PDCommit(p) \/ PDEnds(p)) /\ F
 ReaddirStep(p)     == RD(p) /\ F
 ReaddirplusStat(p) == Stat(p, "RDP_stat", "RDP_fill") /\ F
 ReaddirplusFill(p) == RDPFill(p) /\ F

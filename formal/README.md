@@ -57,6 +57,9 @@ NFS backing, where the kernel's client changes the directory a second time
 with no request of dcfs's: see
 [The NFS removal model](#the-nfs-removal-model).
 
+`listing.tla` covers a directory that is listed in parts, with changes of it
+and a reader in between: see [The listing model](#the-listing-model).
+
 `kcache.tla` covers the kernel's caches between a client and dcfs (its
 dentries, negative dentries and attributes, field by field): what the kernel
 serves with no request is what the backing holds, for any timeout. Today's
@@ -95,9 +98,10 @@ Contents:
 25. [The instance model](#the-instance-model)
 26. [The pinned subvolume roots model](#the-pinned-subvolume-roots-model)
 27. [The NFS removal model](#the-nfs-removal-model)
-28. [The gone rows model](#the-gone-rows-model)
-29. [The kernel cache model](#the-kernel-cache-model)
-30. [The flight-recorder model](README-flight-recorder.md)
+28. [The listing model](#the-listing-model)
+29. [The gone rows model](#the-gone-rows-model)
+30. [The kernel cache model](#the-kernel-cache-model)
+31. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -1321,6 +1325,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_bad_time_file.cfg` | `bad_time_file_test` (small) | as `MC_bad_time.cfg` for the file F: a statx of F may report a time that is no time (`rdBad`): the held fill and the refresh record nothing of it and take F's row to unknown; opens, releases, getattrs and a create (of D's name), 2 changes, no crash; `FileExact` among the invariants, and `NoBadTimeRow` over D's, E's and F's rows | 13,120 | 1 s (2026-12-10) |
 | `MC_bad_time_borndirty.cfg` | `bad_time_borndirty_test` (small) | as `MC_bad_time_file.cfg` for F's create (`RecordNewChild`) and lookup (`RecordChild`) fills: F not yet there, its create, lookups and getattrs, the kernel's lock, 2 changes, no crash; `BornDirty` and `NoBadTimeRow` among the invariants | 792 | under 1 s (2026-12-10) |
 | `MC_probe_fail.cfg` | `probe_fail_test` (small) | a lookup's probe may fail with EIO (`ProbeMayFail <- ProbeCanFail`) next to a create, no kernel lock; the lookup records nothing and replies EIO | 3,151 | about 7 s (2026-11-08) |
+| `MC_fill_ends.cfg` | `fill_ends_test` (medium) | a population may end early (`FillMayEnd <- FillCanEnd`, F3068: an interrupt of its request), some names recorded and the others unknown; then a listing goes out in parts, or resolves its unknown names one by one; lookups, listings, creates and unlinks, 2 changes, 1 crash, no kernel lock | 1,051,021 | 68 s (2026-12-25) |
 | `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 1,755,235 (892,708; 3,908,815 with arrival anywhere) | 18.9 min at load 65 (2026-10-18) |
 | `MC_interrupt_nolock.cfg` | `interrupt_nolock_test` (large) | as nolock with `Interrupts`, 1 mutation; `ReplyObservable`, `InterruptBound` | 2,622,519 (1,036,982; 4,207,066 with arrival anywhere) | 33.7 min at load 65 (2026-10-18) |
 | `MC_interrupt_liveness.cfg` | `interrupt_liveness_test` (medium) | step 22.5: `FairSpec`, no VIEW; 2 names, 1 slot, every kind, 1 mutation, 1 crash; `InterruptBound`, `InterruptedReplies`, `InterruptActedOn` (the reply ghost keeps only `EINTR`: `RecordReply <- RecordEintr`) | 93,959 (65,261 on the earlier base) | 1.6 min at load 19 (2026-10-18; ~1.3 min at load 2, 2 min at load 60 before) |
@@ -1429,6 +1434,8 @@ FALSE in the real configurations.
 | `bad_time_recorded` | not historical (F799): a fill records the attributes of a statx whose time is no time, as valid ones (`BadTimeRecorded <- BadTimeIsRecorded`, with `BadTimeMayBeChosen <- BadTimeCanBeChosen`) | `NoBadTimeRow` | a getattr's statx reports a bad time (`rdBad`) and its fill commits the row with those attributes and the ghost `attrBad`; `CacheNeverWrong` cannot say it, the value being the backing's own. Every fill commits a row's attributes through `DAttrs`, `EAttrs` or `FAttrs`, which set the ghost from what was committed and the read's `rdBad`, whatever chose to commit; `BadTimeRecorded` only selects the recording |
 | `bad_time_recorded_file` | not historical (F799): `bad_time_recorded` with only F's requests (opens, releases, getattrs) | `NoBadTimeRow` | an fgetattr's refresh (or a release's held fill) reads a bad time and commits F's row with those attributes and the ghost `fattrBad` |
 | `probe_error_as_absent` | not historical (step 24.10, D2): a lookup whose probe of the name fails with EIO records the name absent and answers ENOENT (`ProbeErrorSurfaces <- ErrorAsAbsent`, with `ProbeMayFail <- ProbeCanFail`); without the kernel lock | `CacheNeverWrong` | a lookup lists D (a absent); a create of a makes a; a second lookup of a probes it, the probe fails, and the lookup records a absent while a exists |
+| `fill_ends_unprobed_absent` | not historical (F3068): a population that ends early leaves the names it did not probe with no row (`UnprobedRow <- NoRowOfTheUnprobed`, with `FillMayEnd <- FillCanEnd`) | `CompleteNeverHides` | a and b exist; a lookup lists D and ends after a; D is complete and b has no row |
+| `fill_ends_part_as_all` | not historical (F3068): the known names of a listing with unknown ones replied as the whole (`KnownPart <- ListRes`, with `FillMayEnd <- FillCanEnd`) | `ReplyObservable` | a and b exist; a readdir's population ends after a, and the reply says that a is all |
 | `reply_unknown_as_negative` | not historical (step 12.7b): a lookup whose population the guard refuses answers from the cache, its unknown row taken for a negative entry (the `kUnknown` that `LookupOrPopulate` must never return; `UnrecordedAnswer <- UnknownAsNegative`); without the kernel lock | `ReplyObservable` | a exists (o1); a lookup of a lists D (reads o1); a create of a runs phase 1 (a unknown); the listing cannot be recorded (a mutation in flight), and the lookup replies a negative entry: a existed at every instant between its call and its reply. The answer is not served from a known record and changes none, so no invariant sees it |
 | `recovery_clears_dirty` | the start takes the recovered rows out of the dirty set when its probe ends, with no syncfs since the crashed run's backing syscalls (step 12.6b's first version; `ProbesDone <- ProbesDoneClearing`) | `CrashSafe` | a lookup populates D; an unlink of a: phase 1, syscall; a daemon crash (the unlink not yet durable); the start, whose probe clears D's dirty row; a lookup records a absent: a power loss may now bring a back while D is not dirty |
 | `stopped_sync_clears` | not historical as a stop (F1442), historical as 6.12's ext4 (step 24.4): a sync point over a stopped backing filesystem whose steps count as done (`StoppedSyncFails <- StopIgnored`) | `StopSafe` | a create of a (phase 1, syscall, phase 3); a stop with `logflush` or `nologflush` that keeps the state without a; a sync point's steps and its `ClearDirty` take D out of the dirty set: the remount brings back the state without a while the cache says a is present |
@@ -6151,6 +6158,75 @@ out.
 | `path_user` | `UsedFileExists` | an `O_PATH` descriptor, an unlink |
 | `overtaken_replace` | `ReplaceAtomic` | an open, its close, a replacement before the `RELEASE` |
 | `overtaken_rmdir` | `RmdirHonest` | an open, an unlink, the close, an rmdir before the `RELEASE` |
+
+## The listing model
+
+`listing.tla` (row F3068) covers one directory whose names are recorded a
+part at a time, while a reader goes from offset to offset and names are made,
+removed and renamed. A population that is interrupted records the names it
+probed and leaves the others unknown, in one commit that makes the listing
+complete; each unknown name is probed when somebody needs it.
+
+An offset is the number of a row (SQLite's rowid), and a new row's number is
+the highest there is plus one. `dcfs.tla` has no numbers: there a listing is a
+set. Its part of the rule is `FillMayEnd` (`MC_fill_ends.cfg`): what the rows
+and the replies say, with overlapping requests, their guards and a crash
+between two parts. Here is what the numbers must keep.
+
+The rules:
+
+1. **A listing stops at the first unknown row.** The name behind it may be
+   there, and the reader does not come back below its offset; it may be gone,
+   so it is not given either.
+2. **It ends only when the listing is complete.** An empty reply says that
+   there is no more.
+3. **A row keeps its number for as long as a name may be behind it.** Written
+   again it has the one it had, or a reader would get the name twice. What is
+   forgotten becomes unknown and is not deleted: the highest number, once
+   deleted, is given again, and a reader that is past it misses the name.
+4. **An ended population has recorded something.** So each request brings the
+   listing on, and a program that is interrupted at every one comes to the end.
+   An interrupt during the reading of the names waits for their end.
+
+What it claims:
+
+| Property | Says |
+|---|---|
+| `GivenOnce`, `GivenByTheEnd` | a name that is there from the reader's start to its end is given exactly once |
+| `NoneThatNeverWas` | a name that was there at no time in between is not given: one removed before the start, say |
+| `RowsTrue` | a known row's name is there; an absent one's is not, nor, with the listing complete, one with no row |
+| `ReadingEnds` | the reader comes to its end, however many populations are interrupted |
+
+A name renamed meanwhile may be given under both its names or under neither,
+as natively.
+
+A change of the directory drops a population under way (`CanFill`). For these
+properties it need not: a change writes its name's row first, so a listed name
+with no row is still as it was. The model has both.
+
+Distinct states and TLC's time on a remote executor (2026-12-25):
+
+| Configuration | Checks | States | Time |
+|---|---|---|---|
+| `MC_listing.cfg` | every property; three names, two changes, one forgetting | 815,763 | 54 s |
+
+The witnesses, `MC_listing_reach_*.cfg`: a reader amid a directory whose
+population was interrupted (`fill_ended`), and one that gets a renamed file
+under both its names (`renamed_twice`).
+
+| `known_bugs/listing_*` | Violates | The counterexample |
+|---|---|---|
+| `passes_unknown` | `GivenByTheEnd` | the reader goes past an unknown row, whose name turns out to be there (rule 1) |
+| `ends_early` | `GivenByTheEnd` | it gets its end from a directory with names not recorded (rule 2) |
+| `forget_deletes` | `GivenByTheEnd` | the code before F3068: the absent rows are deleted, and the highest number goes to a name that the reader, past it, misses (rule 3) |
+| `prunes_unlisted` | `RowsTrue` | the row of a name made since the names were read is deleted with the listing complete |
+| `renumbers` | `GivenOnce` | a row written again gets a new number, as `INSERT OR REPLACE` gives one, and the reader gets its name again (rule 3) |
+| `gives_unknown` | `NoneThatNeverWas` | a name removed before the reader's start is given, its row unknown (rule 1) |
+| `drops_all` | `ReadingEnds` | the code before F3068: what an interrupted population had probed is dropped, and the next starts from nothing (rule 4) |
+| `ends_at_once` | `ReadingEnds` | a population ends before its first probe, at each request (rule 4) |
+
+Not covered: a crash. It ends the readers with the daemon; an NFS client's
+reader goes on over it, and a recovery deletes rows (row F3123).
 
 ## The gone rows model
 

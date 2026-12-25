@@ -446,13 +446,15 @@ excluded from sanitizer and coverage builds.
 | `formal/cachefs_wal.tla` | SQLite's WAL on the cache filesystem (ext4, xfs, btrfs) and its recovery: the crash contract that `dcfs.tla` takes as an axiom (`dbOpts`) | 528 |
 | `formal/instance.tla` | A crash's release of the daemon's locks one by one, and what the umount helper's wait for the daemon's lock file means | 571 |
 | `formal/subvol_pins.tla` | The attributes of btrfs subvolumes served as stubs, from descriptors pinned on the subvolumes' roots | 422 |
+| `formal/listing.tla` | A directory listed in parts: what a reader that goes from offset to offset gets while populations are interrupted and names change | 311 |
 | `formal/kcache.tla` | The kernel's dentry, negative dentry and attribute caches between a client and dcfs: what the kernel serves with no request is what the backing holds, with dcfs's drops for six client behaviours, each red without its fix (step 12.20a) | 629 |
 | `formal/spinup.tla` | The backing disk's spindle under dcfs's protocol, counting spin-ups (step 25.28g) | 417 |
 | `formal/flight_recorder.tla` | The flight recorder's capture channel from a guest to the host | 366 |
 | `formal/MClitmus.tla` | Ferrite-style litmus programs run through dcfs under three backing crash regimes (`seq`, `metaprefix`, `ext4`) | 111 |
 
 The protocol-level models (`dcfs`, `reval`, `lifetime`, `ident`,
-`durability`, `cachefs_wal`, `instance`, `subvol_pins`, `kcache`, `spinup`;
+`durability`, `cachefs_wal`, `instance`, `subvol_pins`, `listing`, `kcache`,
+`spinup`;
 `MClitmus` is a litmus harness over `dcfs`) are small relative to the code:
 the model of the protocol is one directory, two names, a handful of requests.
 `formal/README.md` has a section for each ("Modules", and one per model),

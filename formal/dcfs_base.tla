@@ -548,6 +548,8 @@ FoundOrNeg(n, o) ==
     IF o = NoObj THEN [NoRes EXCEPT !.k = "neg", !.name = n]
     ELSE [NoRes EXCEPT !.k = "found", !.name = n, !.o = o]
 ListRes(s) == [NoRes EXCEPT !.k = "list", !.s = s]
+\* Some names of a listing, with no word that there are no others (FillMayEnd).
+PartRes(s) == [NoRes EXCEPT !.k = "part", !.s = s]
 AttrRes(v) == [NoRes EXCEPT !.k = "attr", !.v = v]
 
 \* Whether answer r agrees with backing state b.
@@ -555,6 +557,7 @@ AnswerOK(r, b) ==
     CASE r.k = "found" -> b.names[r.name] = r.o
       [] r.k = "neg"   -> b.names[r.name] = NoObj
       [] r.k = "list"  -> r.s = {x \in DNames : b.names[x] # NoObj}
+      [] r.k = "part"  -> r.s \subseteq {x \in DNames : b.names[x] # NoObj}
       [] r.k = "attr"  -> r.v = b.ver
       [] OTHER         -> TRUE
 
@@ -1181,6 +1184,54 @@ PDCommit(p) ==
                   /\ Then(p, [r2 EXCEPT !.pc = r.cont,
                                         !.res = UnrecordedAnswer(n, l),
                                         !.lk = None, !.cont = None])
+    /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
+
+\* A population that ends early (F3068: an interrupt of its request), after
+\* some of its names were probed (`s`; how many is any number, and whether an
+\* interrupt came is no matter). In one commit, under the same guards: those
+\* are recorded, the other listed names are unknown, and D is complete, so that
+\* a name with no row is absent and each unknown one is resolved alone. Off
+\* unless a configuration overrides FillMayEnd (MC_fill_ends.cfg), so no other
+\* configuration's states change.
+FillMayEnd == FALSE
+\* For the configurations: the override of FillMayEnd.
+FillCanEnd == TRUE
+\* The row of a listed name that was not probed. (known_bugs/
+\* fill_ends_unprobed_absent overrides it with NoRowOfTheUnprobed.)
+UnprobedRow == Unknown
+\* Not the code: none, so the complete listing says that it is absent.
+NoRowOfTheUnprobed == NoRow
+PDEnds(p) ==
+    /\ FillMayEnd /\ At(p, "PD_commit")
+    /\ LET r == ps[p]
+           l == r.rdList
+           listed == {x \in DNames : l[x] # NoObj}
+           ok == CanFill(r.snap) /\ dbCur.epoch = r.esnap
+           n == r.lk
+           r2 == [r EXCEPT !.snap = 0, !.esnap = 0,
+                           !.rdList = [x \in Names |-> NoObj]]
+           answered(res) == [r2 EXCEPT !.pc = r.cont, !.res = res,
+                                       !.lk = None, !.cont = None]
+       IN \E s \in (SUBSET listed) \ {{}, listed} :
+            LET new == [dbCur EXCEPT
+                          !.dent = [x \in Names |->
+                            IF x \in ENames THEN dbCur.dent[x]
+                            ELSE IF x \in s THEN l[x]
+                            ELSE IF x \notin listed THEN NoRow
+                            ELSE IF dbCur.dent[x] \in Objs THEN dbCur.dent[x]
+                            ELSE UnprobedRow],
+                          !.complete = TRUE]
+                state == IF ok THEN ReadState(new, n)
+                         ELSE IF n \in listed \ s THEN Unknown
+                         ELSE l[n]
+                ans == FoundOrNeg(n, IF state \in Objs THEN state ELSE NoObj)
+            IN /\ IF ok THEN Commit(new, FALSE) ELSE UnchangedDB
+               /\ IF r.kind \in {"readdir", "readdirplus"}
+                  THEN NoServe /\ Then(p, [r2 EXCEPT !.pc = "RD"])
+                  ELSE IF state = Unknown
+                  THEN NoServe /\ Syscall(p, [r2 EXCEPT !.pc = "RN_probe"])
+                  ELSE /\ IF ok THEN Serve(ans) ELSE NoServe
+                       /\ Then(p, answered(ans))
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
 
 LK(p) == At(p, "LK") /\ LKFrom(p, ps[p])

@@ -82,6 +82,8 @@ unmapped: effect_after_syscall
 unmapped: effect_before_syscall
 unmapped: fgetattr_while_writing_records_current
 unmapped: file_setattr_end_skipped
+fill_ends_part_as_all | planned: F3068
+fill_ends_unprobed_absent | planned: F3068
 unmapped: flight_recorder_complete_with_loss
 unmapped: flight_recorder_empty_is_complete
 unmapped: flight_recorder_ignore_setup
@@ -173,6 +175,14 @@ unmapped: lifetime_probe_list_in_memory
 unmapped: lifetime_stub_nodeid_reused
 unmapped: lifetime_tmpfile_row_survives_crash
 unmapped: linkcreate_failed_phase3_eexist
+listing_drops_all | planned: F3068
+listing_ends_at_once | planned: F3068
+listing_ends_early | planned: F3068
+listing_forget_deletes | planned: F3068
+listing_gives_unknown | planned: F3068
+listing_passes_unknown | planned: F3068
+listing_prunes_unlisted | planned: F3068
+listing_renumbers | planned: F3068
 nfs_removal_closes_serving | planned: F1628
 nfs_removal_count_missing | planned: F1628
 nfs_removal_count_retires | planned: F1628

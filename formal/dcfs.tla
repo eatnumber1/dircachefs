@@ -570,7 +570,8 @@ Window(r) == r.win \cup BAns(r, bCur)
 
 \* The kinds of answer a request of kind k replies (found and negative
 \* entries are one kind): what its reply must carry, all of it.
-QK(x) == IF x.k \in {"found", "neg"} THEN "entry" ELSE x.k
+QK(x) == IF x.k \in {"found", "neg"} THEN "entry"
+         ELSE IF x.k = "part" THEN "list" ELSE x.k
 QueryKinds(k) ==
     CASE k \in {"lookup", "unlink", "rename"} -> {"entry"}
       [] k = "getattr" -> {"attr"}
@@ -604,7 +605,12 @@ ReplyWitnessed(r, v) ==
       [] r.kind \in SyncKinds ->
            v.e = (IF r.fail = {} THEN "ok" ELSE "EIO") /\ v.a = {}
       [] OTHER ->
-           /\ v.a # {} /\ v.a \subseteq Window(r)
+           /\ v.a # {}
+           /\ \A x \in v.a :
+                \/ x \in Window(r)
+                \* Some names of a listing (FillMayEnd).
+                \/ /\ x.k = "part"
+                   /\ \E w \in Window(r) : w.k = "list" /\ x.s \subseteq w.s
            /\ {QK(x) : x \in v.a} = QueryKinds(r.kind)
            /\ IF r.kind \in {"unlink", "rename"}
               THEN v.e = "ENOENT" /\ \A x \in v.a : x.k = "neg"

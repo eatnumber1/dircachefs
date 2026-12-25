@@ -250,6 +250,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_phase3_e_attrs_unowned_test": "small",  # not yet measured
     "known_bug_phase3_f_attrs_seq_only_test": "small",  # not yet measured
     "known_bug_phase3_f_attrs_unowned_test": "small",  # not yet measured
+    "known_bug_fill_ends_part_as_all_test": "small",
+    "known_bug_fill_ends_unprobed_absent_test": "small",
     "known_bug_probe_error_as_absent_test": "small",  # 947
     "known_bug_readdirplus_unlocked_test": "small",  # 20,461
     "known_bug_recover_clears_dirty_first_test": "small",  # 453
