@@ -82,6 +82,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/fuse_read_buffer.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/nfs_server.h"
@@ -2565,9 +2566,11 @@ class PassthroughServer {
     RETURN_IF_ERROR(
         BackingMount("nfs-passthrough", mountpoint, "fuse", 0, data.c_str()));
     ASSIGN_OR_RETURN(FileDescriptor stop, syscalls::eventfd(0));
+    ASSIGN_OR_RETURN(FuseReadBuffer buffer,
+                     FuseReadBuffer::OfSize(kFuseRequestBytes));
     std::unique_ptr<PassthroughServer> server(new PassthroughServer(
-        std::move(device), std::move(stop), std::string(mountpoint),
-        std::string(backing_path), options));
+        std::move(device), std::move(buffer), std::move(stop),
+        std::string(mountpoint), std::string(backing_path), options));
     server->thread_ = std::thread([raw = server.get()] { raw->Serve(); });
     return server;
   }
@@ -2624,10 +2627,11 @@ class PassthroughServer {
   }
 
  private:
-  PassthroughServer(FileDescriptor device, FileDescriptor stop,
-                    std::string mountpoint, std::string backing_path,
-                    PassthroughOptions options)
+  PassthroughServer(FileDescriptor device, FuseReadBuffer buffer,
+                    FileDescriptor stop, std::string mountpoint,
+                    std::string backing_path, PassthroughOptions options)
       : options_(options),
+        buffer_(std::move(buffer)),
         device_(std::move(device)),
         stop_(std::move(stop)),
         mountpoint_(std::move(mountpoint)),
@@ -2693,21 +2697,16 @@ class PassthroughServer {
 
   void Serve() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     ClosesDevice closes(*this);
-    std::vector<char> buffer(kFuseRequestBytes);
     while (RequestWaits()) {
-      absl::StatusOr<size_t> n =
-          BackingRead(device_, buffer.data(), buffer.size());
-      if (!n.ok()) {
-        if (StatusToErrno(n.status()) == ENOENT ||
-            StatusToErrno(n.status()) == EAGAIN) {
-          continue;
-        }
-        if (StatusToErrno(n.status()) != ENODEV) ADD_FAILURE() << n.status();
+      absl::StatusOr<std::span<const char>> message = buffer_.Read(device_);
+      if (!message.ok()) {
+        int error = StatusToErrno(message.status());
+        if (error == ENOENT || error == EAGAIN) continue;
+        if (error != ENODEV) ADD_FAILURE() << message.status();
         return;
       }
-      std::span<const char> bytes = std::span<const char>(buffer).first(*n);
-      Answer(Load<fuse_in_header>(bytes),
-             bytes.subspan(sizeof(fuse_in_header)));
+      Answer(Load<fuse_in_header>(*message),
+             message->subspan(sizeof(fuse_in_header)));
     }
   }
 
@@ -2859,6 +2858,7 @@ class PassthroughServer {
   }
 
   PassthroughOptions options_;
+  FuseReadBuffer buffer_;  // the serving thread's
   FileDescriptor device_;  // closed by the thread when it ends, under mutex_
   FileDescriptor kept_backing_;  // under mutex_
   FileDescriptor stop_;

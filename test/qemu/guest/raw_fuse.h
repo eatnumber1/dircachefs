@@ -33,7 +33,6 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
-#include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -48,6 +47,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/fuse_read_buffer.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/observed.h"
 
@@ -142,8 +142,10 @@ class RawFuse {
     std::string data = FuseMountData(device);
     RETURN_IF_ERROR(
         BackingMount(source.c_str(), mountpoint, "fuse", 0, data.c_str()));
-    return std::unique_ptr<RawFuse>(
-        new RawFuse(std::move(mountpoint), std::move(device), options));
+    ASSIGN_OR_RETURN(FuseReadBuffer buffer,
+                     FuseReadBuffer::OfSize(kReadBuffer));
+    return std::unique_ptr<RawFuse>(new RawFuse(
+        std::move(mountpoint), std::move(device), std::move(buffer), options));
   }
 
   RawFuse(const RawFuse &) = delete;
@@ -233,16 +235,15 @@ class RawFuse {
         ADD_FAILURE() << ready.status();
         return std::nullopt;
       }
-      absl::FixedArray<char> buffer(kReadBuffer);
-      absl::StatusOr<size_t> n =
-          BackingRead(device_, buffer.data(), buffer.size());
-      if (n.ok()) {
-        ObservedShapes().insert(ShapeKey(std::string_view(buffer.data(), *n)));
-        return std::string(buffer.data(), *n);
+      absl::StatusOr<std::span<const char>> read = buffer_.Read(device_);
+      if (read.ok()) {
+        std::string message(read->data(), read->size());
+        ObservedShapes().insert(ShapeKey(message));
+        return message;
       }
-      if (StatusToErrno(n.status()) == ENODEV) return std::nullopt;
-      if (StatusToErrno(n.status()) != EAGAIN) {
-        ADD_FAILURE() << n.status();
+      if (StatusToErrno(read.status()) == ENODEV) return std::nullopt;
+      if (StatusToErrno(read.status()) != EAGAIN) {
+        ADD_FAILURE() << read.status();
         return std::nullopt;
       }
     }
@@ -315,9 +316,11 @@ class RawFuse {
   }
 
  private:
-  RawFuse(std::string mountpoint, FileDescriptor device, Options options)
+  RawFuse(std::string mountpoint, FileDescriptor device, FuseReadBuffer buffer,
+          Options options)
       : mountpoint_(std::move(mountpoint)),
         device_(std::move(device)),
+        buffer_(std::move(buffer)),
         options_(options) {
     nodes_[kRoot] = {.st = StatOf(kRoot, S_IFDIR | kDirMode, 0)};
     nodes_[kFile] = {.st = StatOf(kFile, S_IFREG | kFileMode, kFileSize)};
@@ -335,15 +338,13 @@ class RawFuse {
 
   // False once the connection is aborted.
   bool ReadAndAnswer() {
-    absl::FixedArray<char> buffer(kReadBuffer);
-    absl::StatusOr<size_t> n =
-        BackingRead(device_, buffer.data(), buffer.size());
-    if (n.ok()) {
-      Take(std::string(buffer.data(), *n));
+    absl::StatusOr<std::span<const char>> read = buffer_.Read(device_);
+    if (read.ok()) {
+      Take(std::string(read->data(), read->size()));
       return true;
     }
-    if (StatusToErrno(n.status()) == EAGAIN) return true;
-    if (StatusToErrno(n.status()) != ENODEV) ADD_FAILURE() << n.status();
+    if (StatusToErrno(read.status()) == EAGAIN) return true;
+    if (StatusToErrno(read.status()) != ENODEV) ADD_FAILURE() << read.status();
     return false;
   }
 
@@ -570,6 +571,7 @@ class RawFuse {
 
   const std::string mountpoint_;
   const FileDescriptor device_;
+  FuseReadBuffer buffer_;
   const Options options_;
   bool unmounted_ = false;
   bool refuse_wide_copy_ = false;

@@ -28,7 +28,6 @@
 #include <vector>
 
 #include "absl/base/thread_annotations.h"
-#include "absl/container/fixed_array.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -45,6 +44,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/fuse_read_buffer.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -103,12 +103,25 @@ class Server {
         absl::StrCat(FuseMountData(device), ",default_permissions,allow_other");
     RETURN_IF_ERROR(
         BackingMount("checks-fact", mountpoint, "fuse", 0, data.c_str()));
-    return std::unique_ptr<Server>(
-        new Server(std::move(mountpoint), std::move(device)));
+    ASSIGN_OR_RETURN(
+        FuseReadBuffer buffer,
+        FuseReadBuffer::OfSize(sizeof(fuse_in_header) + sizeof(fuse_write_in) +
+                               FUSE_MIN_READ_BUFFER));
+    return std::unique_ptr<Server>(new Server(
+        std::move(mountpoint), std::move(device), std::move(buffer)));
   }
   // Unmounts, which ends the connection and with it the thread
-  // (fs/fuse/inode.c:fuse_conn_destroy).
+  // (fs/fuse/inode.c:fuse_conn_destroy). First the server has answered the
+  // RELEASE of every file: no program waits for that answer, and one that the
+  // unmount overtook would be ENOENT (fs/fuse/dev.c:fuse_dev_do_write).
   ~Server() {
+    {
+      absl::MutexLock lock(mutex_);
+      auto all_released = [this]() ABSL_SHARED_LOCKS_REQUIRED(mutex_) {
+        return open_files_ == 0;
+      };
+      mutex_.Await(absl::Condition(&all_released));
+    }
     EXPECT_THAT(BackingUmount2(mountpoint_, 0), IsOk());
     serving_.join();
     EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mountpoint_, AT_REMOVEDIR),
@@ -133,9 +146,10 @@ class Server {
   }
 
  private:
-  Server(std::string mountpoint, FileDescriptor device)
+  Server(std::string mountpoint, FileDescriptor device, FuseReadBuffer buffer)
       : mountpoint_(std::move(mountpoint)),
         device_(std::move(device)),
+        buffer_(std::move(buffer)),
         serving_([this] { Serve(); }) {}
 
   template <typename T>
@@ -178,18 +192,14 @@ class Server {
 
   // Serves until the device is gone.
   void Serve() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
-    absl::FixedArray<char> buffer(sizeof(fuse_in_header) +
-                                  sizeof(fuse_write_in) + FUSE_MIN_READ_BUFFER);
     while (true) {
-      absl::StatusOr<size_t> n =
-          BackingRead(device_, buffer.data(), buffer.size());
-      if (!n.ok()) {
-        EXPECT_EQ(StatusToErrno(n.status()), ENODEV) << n.status();
+      absl::StatusOr<std::span<const char>> message = buffer_.Read(device_);
+      if (!message.ok()) {
+        EXPECT_EQ(StatusToErrno(message.status()), ENODEV) << message.status();
         return;
       }
-      std::span<const char> message = std::span<const char>(buffer).first(*n);
-      Answer(Load<fuse_in_header>(message),
-             message.subspan(sizeof(fuse_in_header)));
+      Answer(Load<fuse_in_header>(*message),
+             message->subspan(sizeof(fuse_in_header)));
     }
   }
 
@@ -217,6 +227,7 @@ class Server {
         return;
       case FUSE_OPEN:
       case FUSE_OPENDIR:
+        CountOpen(1);
         Reply(header, fuse_open_out{});
         return;
       case FUSE_WRITE: {
@@ -230,9 +241,12 @@ class Server {
         return;
       case FUSE_FALLOCATE:
       case FUSE_FLUSH:
+        Send(header, 0, "");
+        return;
       case FUSE_RELEASE:
       case FUSE_RELEASEDIR:
         Send(header, 0, "");
+        CountOpen(-1);
         return;
       case FUSE_FORGET:
       case FUSE_BATCH_FORGET:
@@ -302,6 +316,11 @@ class Server {
     Reply(header, out);
   }
 
+  void CountOpen(int change) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    open_files_ += change;
+  }
+
   void Record(std::string record) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     records_.push_back(std::move(record));
@@ -326,8 +345,11 @@ class Server {
 
   const std::string mountpoint_;
   const FileDescriptor device_;
+  FuseReadBuffer buffer_;  // the serving thread's
   absl::Mutex mutex_;
   Answers answers_ ABSL_GUARDED_BY(mutex_);
+  // The files and directories opened whose RELEASE is not answered yet.
+  int open_files_ ABSL_GUARDED_BY(mutex_) = 0;
   std::vector<std::string> records_ ABSL_GUARDED_BY(mutex_);
   // Last, so that it starts once the members it uses are made.
   std::thread serving_;

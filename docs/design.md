@@ -2754,6 +2754,14 @@ starts no other thread: what a dead connection of an earlier run needs is
 looked at between requests, on the same thread ("The dead connection",
 under "Access times").
 
+That one thread also makes dcfs's forks, so none can fall inside a read of
+`/dev/fuse`. With a second thread, or io_uring, one could: the kernel does
+not pin the reader's page against the copy-on-write of a fork, and the
+request it was copying is lost (`fs/fuse/dev.c:fuse_copy_fill`; Read, not
+pinned: that request's caller waits for ever). Then the buffers that
+requests are read into have to be in a shared mapping, or left out of the
+fork with `MADV_DONTFORK` (row F3117).
+
 **No interim compromises toward the coroutine design** (russ, 2026-09-27,
 when the project was planned): the code today is simple, synchronous and
 single-threaded, and reviewable in small chunks. It does not take on

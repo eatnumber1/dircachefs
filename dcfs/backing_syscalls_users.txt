@@ -77,6 +77,7 @@
 //test/qemu:flight_recorder
 //test/qemu:backing_probes
 //test/qemu:btrfs_root_item
+//test/qemu:fuse_read_buffer
 //test/qemu:guest
 //test/qemu:helper_mount_fuse_dcfs
 //test/qemu:cache_fs_regime_test_bin

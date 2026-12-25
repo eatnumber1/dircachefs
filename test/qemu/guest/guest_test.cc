@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/poll.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -53,6 +54,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/fuse_read_buffer.h"
 
 namespace dcfs {
 namespace {
@@ -169,6 +171,24 @@ TEST(InChildTest, AChildThatDiesBeforeReturningIsAnError) {
       InChild([]() -> absl::StatusOr<std::string> { syscalls::_exit(7); }),
       StatusIs(absl::StatusCode::kInternal,
                HasSubstr("exited with status 7 before")));
+}
+
+// What a child of a fork reads into the buffer is in the parent's: the fork
+// made no copy of it.
+TEST(FuseReadBufferTest, AForkDoesNotCopyIt) {
+  ASSERT_OK_AND_ASSIGN(FuseReadBuffer buffer, FuseReadBuffer::OfSize(1));
+  ASSERT_OK_AND_ASSIGN(auto ends,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  auto &[device, kernel] = ends;
+  ASSERT_THAT(BackingWrite(kernel, "ab", 2), IsOkAndHolds(2));
+  ASSERT_OK_AND_ASSIGN(std::span<const char> read, buffer.Read(device));
+  EXPECT_THAT(read, ElementsAre('a'));
+  ASSERT_THAT(InChild([&]() -> absl::StatusOr<std::string> {
+                RETURN_IF_ERROR(buffer.Read(device).status());
+                return "read";
+              }),
+              IsOkAndHolds("read"));
+  EXPECT_THAT(read, ElementsAre('b'));
 }
 
 TEST(WriteFileTest, CreatesAndTruncates) {

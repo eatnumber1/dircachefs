@@ -126,6 +126,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/fuse_read_buffer.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -2681,8 +2682,11 @@ class RecordingFuseServer {
     std::string data = absl::StrCat(FuseMountData(device), options);
     RETURN_IF_ERROR(
         BackingMount("recording-fact", mountpoint, "fuse", 0, data.c_str()));
+    ASSIGN_OR_RETURN(FuseReadBuffer buffer,
+                     FuseReadBuffer::OfSize(sizeof(fuse_in_header) +
+                                            sizeof(fuse_write_in) + kMaxWrite));
     return std::unique_ptr<RecordingFuseServer>(new RecordingFuseServer(
-        std::move(mountpoint), std::move(device), grants));
+        std::move(mountpoint), std::move(device), std::move(buffer), grants));
   }
 
   RecordingFuseServer(const RecordingFuseServer &) = delete;
@@ -2749,9 +2753,10 @@ class RecordingFuseServer {
 
  private:
   RecordingFuseServer(std::string mountpoint, FileDescriptor device,
-                      RecordingGrants grants)
+                      FuseReadBuffer buffer, RecordingGrants grants)
       : mountpoint_(std::move(mountpoint)),
         device_(std::move(device)),
+        buffer_(std::move(buffer)),
         grants_(grants),
         serving_([this] { Serve(); }) {}
 
@@ -2904,25 +2909,20 @@ class RecordingFuseServer {
 
   // Serves until the device is gone (ENODEV once the connection is aborted).
   void Serve() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
-    absl::FixedArray<char> buffer(sizeof(fuse_in_header) +
-                                  sizeof(fuse_write_in) + kMaxWrite);
     while (true) {
-      absl::StatusOr<size_t> n =
-          BackingRead(device_, buffer.data(), buffer.size());
-      if (!n.ok()) {
-        if (StatusToErrno(n.status()) != ENODEV) {
-          Record(absl::StrCat("read of the device failed: ", n.status()));
+      absl::StatusOr<std::span<const char>> message = buffer_.Read(device_);
+      if (!message.ok()) {
+        if (StatusToErrno(message.status()) != ENODEV) {
+          Record(absl::StrCat("read of the device failed: ", message.status()));
         }
         return;
       }
-      if (*n < sizeof(fuse_in_header)) {
-        Record(absl::StrCat("a request of ", *n, " bytes"));
+      if (message->size() < sizeof(fuse_in_header)) {
+        Record(absl::StrCat("a request of ", message->size(), " bytes"));
         return;
       }
-      std::span<const char> bytes(buffer);
-      Answer(
-          Load<fuse_in_header>(bytes),
-          bytes.subspan(sizeof(fuse_in_header), *n - sizeof(fuse_in_header)));
+      Answer(Load<fuse_in_header>(*message),
+             message->subspan(sizeof(fuse_in_header)));
     }
   }
 
@@ -3147,6 +3147,7 @@ class RecordingFuseServer {
 
   const std::string mountpoint_;
   const FileDescriptor device_;
+  FuseReadBuffer buffer_;  // the serving thread's
   const RecordingGrants grants_;
   absl::Mutex mutex_;
   std::vector<std::string> records_ ABSL_GUARDED_BY(mutex_);

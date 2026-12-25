@@ -1318,6 +1318,25 @@ cc_test(
     ],
 )
 
+# The buffer a FUSE server of a test's own reads /dev/fuse into, which a fork in
+# another thread does not copy (guest/fuse_read_buffer.h).
+cc_library(
+    name = "fuse_read_buffer",
+    testonly = 1,
+    srcs = ["guest/fuse_read_buffer.cc"],
+    hdrs = ["guest/fuse_read_buffer.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
+        "//dcfs:syscalls",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+)
+
 # The shapes of the requests the kernel sends over /dev/fuse (guest/observed.h):
 # a key for each raw message that holds the kernel's behaviour and none of the
 # test's data. Pure, so its tests, and the check of the form of
@@ -3447,6 +3466,7 @@ cc_library(
     alwayslink = True,
     deps = [
         ":backing_probes",
+        ":fuse_read_buffer",
         ":guest",
         "//dcfs:backing_filesystem",
         "//dcfs:linux_uapi_fuse",
@@ -4822,6 +4842,7 @@ kernel_facts_test(
     size = "small",
     srcs = ["guest/kernel_facts_fuse_checks_test.cc"],
     deps = [
+        ":fuse_read_buffer",
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:linux_uapi_fuse",
@@ -4830,7 +4851,6 @@ kernel_facts_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/base:core_headers",
-        "@absl//absl/container:fixed_array",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -4862,6 +4882,7 @@ kernel_facts_test(
     # regenerated, never edited (guest/observed_shapes.txt).
     data = ["guest/observed_shapes.txt"],
     deps = [
+        ":fuse_read_buffer",
         ":guest",
         ":observed",
         "//dcfs:backing_syscalls",
@@ -4878,7 +4899,6 @@ kernel_facts_test(
         "@absl//absl/base:no_destructor",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
-        "@absl//absl/container:fixed_array",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -5029,6 +5049,7 @@ kernel_facts_test(
     no_sampler_fusectl = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":fuse_read_buffer",
         ":guest",
         ":observed",
         ":mem_sampler_lib",
@@ -5046,7 +5067,6 @@ kernel_facts_test(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
-        "@absl//absl/container:fixed_array",
         "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -6052,6 +6072,7 @@ cc_library(
     alwayslink = True,
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
+        ":fuse_read_buffer",
         ":source_clone",
         ":timestamps",
         
@@ -9691,6 +9712,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":fuse_read_buffer",
         ":guest",
         "//dcfs:ret_check",
         "//dcfs:span_of",
