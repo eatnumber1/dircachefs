@@ -1343,10 +1343,12 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
     ],
 )
 
@@ -1432,6 +1434,7 @@ SQL_GROUPS = {
     "xattr_writes": "sql_exhaustive_xattr_writes_test",
     "identity": "sql_exhaustive_identity_test",
     "names": "sql_exhaustive_names_test",
+    "marks": "sql_exhaustive_marks_test",
 }
 
 # The exhaustive tests of the functions that run statements with logic

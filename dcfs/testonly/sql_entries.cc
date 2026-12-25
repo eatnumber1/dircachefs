@@ -4,11 +4,13 @@
 // does, as a plain function of the database before. The scope, the
 // mutants and the comparison are derived (sql_exhaustive.cc).
 #include <linux/stat.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <initializer_list>
 #include <limits>
 #include <optional>
@@ -23,11 +25,14 @@
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/time/time.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
@@ -1736,6 +1741,303 @@ constexpr std::string_view kNoStubGoes =
 constexpr std::string_view kInodeIsNull =
     "the inode of this name is NULL, which an inode column that is left out "
     "of the insert holds too";
+// --- The marks: the dirty rows and the holds
+// ------------------------------------
+
+constexpr int64_t kEio = 5;       // the errno of a failed write (EIO)
+constexpr int64_t kFirstSeq = 1;  // the seq a fresh run stamps its first row
+constexpr int64_t kNeedsFailed = 3;
+constexpr int64_t kNeedsWritten = 2;
+constexpr int64_t kNeedsChanged = 1;
+constexpr int64_t kFirstMarkedId = 2;
+
+// The row of `table` for `id` in its column `key`, if there is one.
+std::optional<SqlRow> RowOf(SqlDb &db, std::string_view table,
+                            std::string_view key, int64_t id) {
+  for (const SqlRow &row : SqlRowsOf(db, table)) {
+    if (row.Int(key) == id) {
+      return row;
+    }
+  }
+  return std::nullopt;
+}
+
+// A row of the dirty set, as the table lists its columns: inode, reason, seq,
+// carried, needs, untold.
+SqlCells NewDirtyRow(int64_t id, std::string_view reason, int64_t needs,
+                     int64_t untold) {
+  return {id, std::string(reason), kFirstSeq, int64_t{0}, needs, untold};
+}
+
+// MarkAtimeRow: a row of an access time's, with the next seq, unless there is
+// one: whose reason and seq stay, and whose needs rise from 0 (a new object's
+// directory covers it as it was made, not a read since) to 1.
+SqlOutcome MarkedAtimeDirty(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::optional<SqlRow> row =
+      RowOf(out.after, "dirty", "inode", Number(args[0]));
+  if (!row.has_value()) {
+    out.after.at("dirty").rows.push_back(
+        NewDirtyRow(Number(args[0]), "atime", kNeedsChanged, 0));
+  } else if (row->Int("needs") == 0) {
+    (*row)["needs"] = kNeedsChanged;
+  }
+  return out;
+}
+
+// MarkUnseenStore: an unseen store's row, a write may have grown it (needs at
+// least 2): a mutation's stays one, an unseen store's stays as it is; an access
+// time's becomes one, keeping its seq.
+SqlOutcome MarkedUnseenStore(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::optional<SqlRow> row =
+      RowOf(out.after, "dirty", "inode", Number(args[0]));
+  if (!row.has_value()) {
+    out.after.at("dirty").rows.push_back(
+        NewDirtyRow(Number(args[0]), "store", kNeedsWritten, 0));
+    return out;
+  }
+  if (row->Int("needs") < kNeedsWritten) {
+    (*row)["needs"] = kNeedsWritten;
+  }
+  if (Is((*row)["reason"], "atime")) {
+    (*row)["reason"] = std::string("store");
+  }
+  return out;
+}
+
+// The ids of a set argument, as decimal with commas.
+std::vector<int64_t> IdsOf(const SqlCell &set) {
+  std::vector<int64_t> ids;
+  for (std::string_view id :
+       absl::StrSplit(Text(set), ',', absl::SkipEmpty())) {
+    int64_t value = 0;
+    if (absl::SimpleAtoi(id, &value)) {
+      ids.push_back(value);
+    }
+  }
+  return ids;
+}
+
+// A row of a mutation made for each of `ids`: new, with the next seq (one for
+// all) and `needs`; or the row that was there, a mutation's now, no more
+// carried, needing at least `needs`.
+void MutationRows(SqlDb &db, const std::vector<int64_t> &ids, int64_t needs) {
+  for (int64_t id : ids) {
+    std::optional<SqlRow> row = RowOf(db, "dirty", "inode", id);
+    if (!row.has_value()) {
+      db.at("dirty").rows.push_back(NewDirtyRow(id, "mutation", needs, 0));
+      continue;
+    }
+    (*row)["reason"] = std::string("mutation");
+    (*row)["carried"] = int64_t{0};
+    (*row)["needs"] = std::max(row->Int("needs"), needs);
+  }
+}
+
+// MarkDirty: each id, a mutation's row needing at least `needs`.
+SqlOutcome MarkedDirty(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  MutationRows(out.after, IdsOf(args[0]), Number(args[1]));
+  return out;
+}
+
+// MarkSyncFailed: the file's row, a mutation's, failed (needs 3), with the
+// errno nobody has been told of; made if there is none.
+SqlOutcome MarkedSyncFailed(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::optional<SqlRow> row =
+      RowOf(out.after, "dirty", "inode", Number(args[0]));
+  if (!row.has_value()) {
+    out.after.at("dirty").rows.push_back(
+        NewDirtyRow(Number(args[0]), "mutation", kNeedsFailed, kEio));
+    return out;
+  }
+  (*row)["reason"] = std::string("mutation");
+  (*row)["needs"] = kNeedsFailed;
+  (*row)["untold"] = kEio;
+  return out;
+}
+
+// The mode of the inode, or none.
+std::optional<int64_t> ModeOf(SqlDb &db, int64_t id) {
+  for (const SqlRow &row : SqlRowsOf(db, "inodes")) {
+    if (row.Int("id") == id) {
+      if (const int64_t *mode = std::get_if<int64_t>(&row["mode"])) {
+        return *mode;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+// MarkDirectoriesFailed: every mutation's row of a directory is failed.
+SqlOutcome DirectoriesFailed(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    std::optional<int64_t> mode = ModeOf(out.after, row.Int("inode"));
+    bool directory = mode.has_value() && (*mode & S_IFMT) == S_IFDIR;
+    if (directory && Is(row["reason"], "mutation")) {
+      row["needs"] = kNeedsFailed;
+    }
+  }
+  return out;
+}
+
+// CountDirtyRows: how many rows the dirty set has.
+SqlOutcome DirtyRowCount(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  out.rows = {
+      {SqlCount(out.after, "dirty", [](const SqlRow &) { return true; })}};
+  return out;
+}
+
+// HasMutationMark: whether the inode has a row that is a mutation's.
+SqlOutcome HasAMutationRow(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  bool has = SqlCount(out.after, "dirty", [&](const SqlRow &row) {
+               return row.Int("inode") == Number(args[0]) &&
+                      Is(row["reason"], "mutation");
+             }) > 0;
+  out.rows = {{int64_t{has}}};
+  return out;
+}
+
+// TellWriteError of a failed write nobody was told of: told once, and the
+// row's untold errno is cleared.
+SqlOutcome TheFailedWriteIsTold(const SqlDb &db,
+                                std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  out.rows = {{kEio}};
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    if (row.Int("inode") == Number(args[0])) {
+      row["untold"] = int64_t{0};
+    }
+  }
+  return out;
+}
+
+// The columns of a held inode's copy of the attributes, and an inode's.
+constexpr std::array<std::string_view, 16> kCopiedColumns = {
+    "mode",    "nlink",    "uid",     "gid",      "rdev",    "size",
+    "blocks",  "blksize",  "atime_s", "atime_ns", "mtime_s", "mtime_ns",
+    "ctime_s", "ctime_ns", "btime_s", "btime_ns"};
+
+// A hold of the inode: a row with `copied`, `written` and no copy, or the row
+// that was there with `written` changed; none for an inode with no row.
+SqlCells BareHold(SqlDb &db, int64_t id, int64_t written) {
+  SqlCells row(db.at("held_inodes").columns.size());
+  row[0] = id;
+  row[1] = int64_t{0};
+  row[2] = written;
+  return row;
+}
+
+SqlOutcome MarkedWrittenHold(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  if (!HasInode(out.after, Number(args[0]))) {
+    return out;
+  }
+  std::optional<SqlRow> row =
+      RowOf(out.after, "held_inodes", "inode", Number(args[0]));
+  if (!row.has_value()) {
+    out.after.at("held_inodes")
+        .rows.push_back(BareHold(out.after, Number(args[0]), 1));
+  } else {
+    (*row)["copied"] = int64_t{0};
+    (*row)["written"] = int64_t{1};
+  }
+  return out;
+}
+
+// MarkHeld: an open's hold: the row with no copy, unless there is one, whose
+// copy stays and whose written hold becomes an open's.
+SqlOutcome MarkedOpenHold(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  if (!HasInode(out.after, Number(args[0]))) {
+    return out;
+  }
+  std::optional<SqlRow> row =
+      RowOf(out.after, "held_inodes", "inode", Number(args[0]));
+  if (!row.has_value()) {
+    out.after.at("held_inodes")
+        .rows.push_back(BareHold(out.after, Number(args[0]), 0));
+  } else {
+    (*row)["written"] = int64_t{0};
+  }
+  return out;
+}
+
+// HoldInode: the inode's row is held, with a copy of its attributes (copied if
+// they are current), of the kind it was; and its attributes are unknown.
+SqlOutcome HeldWithCopy(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t id = Number(args[0]);
+  int64_t written = 0;
+  if (std::optional<SqlRow> held =
+          RowOf(out.after, "held_inodes", "inode", id)) {
+    written = held->Int("written");
+  }
+  for (const SqlRow &inode : SqlRowsOf(out.after, "inodes")) {
+    if (inode.Int("id") != id) {
+      continue;
+    }
+    SqlEraseIf(out.after, "held_inodes",
+               [&](const SqlRow &row) { return row.Int("inode") == id; });
+    SqlCells copy = BareHold(out.after, id, written);
+    copy[1] = inode["attrs_valid"];
+    const std::vector<std::string> &columns =
+        out.after.at("held_inodes").columns;
+    for (std::string_view column : kCopiedColumns) {
+      auto at = std::ranges::find(columns, column);
+      copy[static_cast<size_t>(at - columns.begin())] = inode[column];
+    }
+    out.after.at("held_inodes").rows.push_back(std::move(copy));
+    inode["attrs_valid"] = int64_t{0};
+  }
+  return out;
+}
+
+// A held row that says it has a copy has the copy's attributes.
+bool HoldsHaveTheirCopies(const SqlDb &db) {
+  const SqlTable &held = db.at("held_inodes");
+  size_t copied = static_cast<size_t>(
+      std::ranges::find(held.columns, "copied") - held.columns.begin());
+  size_t mode = static_cast<size_t>(std::ranges::find(held.columns, "mode") -
+                                    held.columns.begin());
+  return std::ranges::all_of(held.rows, [&](const SqlCells &row) {
+    return row[copied] != SqlCell(int64_t{1}) ||
+           !std::holds_alternative<std::monostate>(row[mode]);
+  });
+}
+
+// HeldCopy: nothing if the inode has no hold; else whether there is a copy,
+// and if there is, the inode's identity and the attributes of the copy, the
+// times as nanoseconds since the epoch.
+SqlOutcome TheHeldCopy(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t id = Number(args[0]);
+  std::optional<SqlRow> held = RowOf(out.after, "held_inodes", "inode", id);
+  if (!held.has_value()) {
+    return out;
+  }
+  out.rows = {{held->Int("copied")}};
+  if (held->Int("copied") == 0) {
+    return out;
+  }
+  for (const SqlRow &inode : SqlRowsOf(out.after, "inodes")) {
+    if (inode.Int("id") == id) {
+      out.rows.front().insert(
+          out.rows.front().end(),
+          {inode["fuse_gen"], inode["backing_ino"], inode["backing_gen"]});
+    }
+  }
+  for (std::string_view column : kCopiedColumns) {
+    out.rows.front().push_back((*held)[column]);
+  }
+  return out;
+}
+
 std::vector<SqlEntry> MakeNameEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -1896,6 +2198,246 @@ std::vector<SqlEntry> MakeNameEntries() {
   return entries;
 }
 
+// The seconds and the nanoseconds of the time, or two NULLs.
+void AppendTime(SqlCells &row, std::optional<absl::Time> time) {
+  if (!time.has_value()) {
+    row.insert(row.end(), 2, SqlCell{});
+    return;
+  }
+  struct timespec ts = absl::ToTimespec(*time);
+  row.emplace_back(int64_t{ts.tv_sec});
+  row.emplace_back(int64_t{ts.tv_nsec});
+}
+
+// The mutants of FindOldestDirty's statement, which a mark that fails rows
+// runs to recount, and whose result sets flags of the run in memory alone.
+std::vector<SqlEquivalent> OldestDirtyIgnored() {
+  static const absl::NoDestructor<std::vector<std::string>> kNames([] {
+    constexpr std::string_view kPrefix =
+        "SELECT inode, seq FROM dirty WHERE reaso: ";
+    std::vector<std::string> names;
+    for (std::string_view change :
+         {"drop conjunct after AND (needs ...)", "= -> != after reason",
+          "< -> <= after needs", "> -> >= after seq", "drop ORDER BY term seq",
+          "reverse ORDER BY term seq", "selects carried for seq",
+          "LIMIT one less"}) {
+      names.push_back(absl::StrCat(kPrefix, change));
+    }
+    return names;
+  }());
+  std::vector<SqlEquivalent> listed;
+  for (const std::string &name : *kNames) {
+    listed.push_back(
+        {.mutant = name,
+         .reason = "the oldest row it finds sets flags of the run in memory, "
+                   "which this entry does not compare (FindOldestDirty has "
+                   "the statement)"});
+  }
+  return listed;
+}
+
+// A function of the marks that writes through one inode: `call` it.
+SqlFunction CallOnInode(
+    absl::AnyInvocable<absl::Status(Context &, InodeId) const> write) {
+  return [call = std::move(write)](Context &ctx, std::span<const SqlCell> args)
+             -> absl::StatusOr<std::vector<SqlCells>> {
+    ctx.dirty.seq = 0;  // the first row of a run takes the seq 1
+    RETURN_IF_ERROR(call(ctx, Number(args[0])));
+    return std::vector<SqlCells>{};
+  };
+}
+
+std::vector<SqlEntry> MakeMarkEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(SqlEntry{.name = "MarkAtimeRow",
+                             .group = SqlGroup::kMarks,
+                             .tables = {"dirty"},
+                             .statements = {kSqlMarkAtimeDirty},
+                             .arguments = "i",
+                             .function = CallOnInode(MarkAtimeRow),
+                             .spec = MarkedAtimeDirty});
+  entries.push_back(SqlEntry{
+      .name = "MarkUnseenStore",
+      .group = SqlGroup::kMarks,
+      .tables = {"dirty"},
+      .statements = {kSqlMarkUnseenStore},
+      .arguments = "i",
+      .function = CallOnInode(MarkUnseenStore),
+      .spec = MarkedUnseenStore,
+      .equivalent = {{.mutant = "INSERT INTO dirty (inode, reason, seq, n: < "
+                                "-> <= after needs",
+                      .reason = "a row at needs 2 is set to 2"},
+                     {.mutant = "INSERT INTO dirty (inode, reason, seq, n: < "
+                                "-> <= after needs #2",
+                      .reason = "a row at needs 2 is set to 2, and keeps its "
+                                "reason"}}});
+  entries.push_back(
+      SqlEntry{.name = "MarkDirty",
+               .group = SqlGroup::kMarks,
+               .tables = {"dirty"},
+               .statements = {kSqlInsertDirty},
+               .arguments = "mb",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 std::vector<int64_t> ids = IdsOf(args[0]);
+                 ctx.dirty.seq = 0;
+                 RETURN_IF_ERROR(MarkDirty(
+                     ctx, ids, static_cast<DirtyNeeds>(Number(args[1]))));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = MarkedDirty,
+               // One id with all its rows, and two ids with one row: the
+               // set's two ids share a seq, and a row of one is not a row of
+               // the other.
+               .second = SqlScopeShape{.ids = 2, .rows_max = 1},
+               .equivalent = {{.mutant = "INSERT INTO dirty (inode, reason, "
+                                         "seq, n: < -> <= after needs",
+                               .reason = "a row at the needs asked is set to "
+                                         "them"}},
+               .ids = {kFirstMarkedId}});
+  entries.push_back(
+      SqlEntry{.name = "MarkSyncFailed",
+               .group = SqlGroup::kMarks,
+               .tables = {"dirty"},
+               .statements = {kSqlMarkSyncFailed},
+               .arguments = "i",
+               .function = CallOnInode([](Context &ctx, InodeId id) {
+                 return MarkSyncFailed(ctx, id, static_cast<int>(kEio));
+               }),
+               .spec = MarkedSyncFailed});
+  entries.push_back(SqlEntry{
+      .name = "MarkDirectoriesFailed",
+      .group = SqlGroup::kMarks,
+      .tables = {"inodes", "dirty"},
+      .statements = {kSqlMarkDirectoriesFailed, kSqlOldestDirty},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(MarkDirectoriesFailed(ctx));
+        return std::vector<SqlCells>{};
+      },
+      .spec = DirectoriesFailed,
+      .equivalent =
+          Joined({Listed({"UPDATE dirty SET needs = 3 WHERE needs <: drop "
+                          "conjunct after WHERE (needs ...)",
+                          "UPDATE dirty SET needs = 3 WHERE needs <: < -> "
+                          "<= after needs"},
+                         "a row that is failed already is set to 3 again"),
+                  OldestDirtyIgnored()})});
+  entries.push_back(
+      SqlEntry{.name = "CountDirtyRows",
+               .group = SqlGroup::kMarks,
+               .tables = {"dirty"},
+               .statements = {kSqlCountDirty},
+               .arguments = "",
+               .function = [](Context &ctx, std::span<const SqlCell>)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(int64_t count, CountDirtyRows(ctx));
+                 return std::vector<SqlCells>{{count}};
+               },
+               .spec = DirtyRowCount});
+  entries.push_back(SqlEntry{
+      .name = "HasMutationMark",
+      .group = SqlGroup::kMarks,
+      .tables = {"dirty"},
+      .statements = {kSqlIsInodeMutationDirty},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(bool has, HasMutationMark(ctx, Number(args[0])));
+        return std::vector<SqlCells>{{int64_t{has}}};
+      },
+      .spec = HasAMutationRow});
+  entries.push_back(
+      SqlEntry{.name = "TellWriteError",
+               .group = SqlGroup::kMarks,
+               .tables = {"dirty"},
+               .statements = {kSqlFailureTold},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 // An fsync of the file was told of a failed write, and an open
+                 // made before it asks.
+                 NoteWriteError(ctx, Number(args[0]), static_cast<int>(kEio));
+                 uint64_t seen = 0;
+                 return std::vector<SqlCells>{
+                     {int64_t{TellWriteError(ctx, Number(args[0]), seen)}}};
+               },
+               .spec = TheFailedWriteIsTold,
+               .equivalent = {{.mutant = "UPDATE dirty SET untold = 0 WHERE "
+                                         "inode : drop conjunct after AND "
+                                         "(untold ...)",
+                               .reason = "a row with no untold errno is set "
+                                         "to the 0 it has"}}});
+  entries.push_back(SqlEntry{.name = "MarkWrittenHeld",
+                             .group = SqlGroup::kMarks,
+                             .tables = {"inodes", "held_inodes"},
+                             .statements = {kSqlMarkWrittenHeld},
+                             .arguments = "i",
+                             .function = CallOnInode(MarkWrittenHeld),
+                             .spec = MarkedWrittenHold,
+                             .vary = {"inodes.backing_ino"}});
+  entries.push_back(
+      SqlEntry{.name = "MarkHeld",
+               .group = SqlGroup::kMarks,
+               .tables = {"inodes", "held_inodes"},
+               .statements = {kSqlMarkHeld},
+               .arguments = "i",
+               .function = CallOnInode(
+                   [](Context &ctx, InodeId id) { return MarkHeld(ctx, id); }),
+               .spec = MarkedOpenHold,
+               .vary = {"inodes.backing_ino"}});
+  entries.push_back(SqlEntry{.name = "HoldInode",
+                             .group = SqlGroup::kMarks,
+                             .tables = {"inodes", "held_inodes"},
+                             .statements = {kSqlHoldInode, kSqlInvalidateAttr},
+                             .arguments = "i",
+                             .function = CallOnInode(HoldInode),
+                             .spec = HeldWithCopy,
+                             .vary = {"inodes.backing_ino"}});
+  entries.push_back(SqlEntry{
+      .name = "HeldCopy",
+      .group = SqlGroup::kMarks,
+      .tables = {"inodes", "held_inodes"},
+      .statements = {kSqlHeldCopy},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::optional<CachedAttr> copy,
+                         HeldCopy(ctx, Number(args[0])));
+        if (!copy.has_value()) {
+          return std::vector<SqlCells>{};
+        }
+        SqlCells row = {int64_t{copy->valid}};
+        if (!copy->valid) {
+          return std::vector<SqlCells>{row};
+        }
+        row.insert(
+            row.end(),
+            {int64_t{copy->fuse_gen}, static_cast<int64_t>(copy->backing_ino),
+             static_cast<int64_t>(copy->backing_gen), int64_t{copy->st.st_mode},
+             static_cast<int64_t>(copy->st.st_nlink), int64_t{copy->st.st_uid},
+             int64_t{copy->st.st_gid}, static_cast<int64_t>(copy->st.st_rdev),
+             int64_t{copy->st.st_size}, int64_t{copy->st.st_blocks},
+             int64_t{copy->st.st_blksize}});
+        std::optional<StatxTimeSet> times = copy->times;
+        AppendTime(row, times.has_value() ? std::optional(times->atime)
+                                          : std::nullopt);
+        AppendTime(row, times.has_value() ? std::optional(times->mtime)
+                                          : std::nullopt);
+        AppendTime(row, times.has_value() ? std::optional(times->ctime)
+                                          : std::nullopt);
+        AppendTime(row, copy->btime);
+        return std::vector<SqlCells>{row};
+      },
+      .spec = TheHeldCopy,
+      // A hold with a copy holds one: the attributes of an inode that was
+      // current, which are not unknown.
+      .precondition = HoldsHaveTheirCopies,
+      .every_argument = true});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
@@ -1919,6 +2461,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeNameEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeMarkEntries()) {
     entries.push_back(std::move(entry));
   }
   return entries;

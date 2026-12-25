@@ -616,5 +616,35 @@ TEST(SqlPlants, ALookupThatKnowsNothingAndAParentNeverKnown) {
   EXPECT_THAT(ProblemsOf(parent), Contains(HasSubstr("differ")));
 }
 
+// A mark that marks nothing: each entry of the marks that writes is red for
+// it.
+TEST(SqlPlants, AMarkThatMarksNothing) {
+  for (std::string_view name :
+       {"MarkAtimeRow", "MarkUnseenStore", "MarkDirty", "MarkSyncFailed",
+        "MarkDirectoriesFailed", "MarkWrittenHeld", "MarkHeld", "HoldInode"}) {
+    SCOPED_TRACE(name);
+    SqlEntry entry = EntryOf(name);
+    entry.function =
+        [](Context &,
+           std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
+      return std::vector<SqlCells>{};
+    };
+    EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+  }
+}
+
+// A count that is always zero, and a copy that is never there.
+TEST(SqlPlants, ACountOfZeroAndACopyNeverThere) {
+  SqlEntry count =
+      PlantedEntry("CountDirtyRows", [](const std::vector<SqlCells> &) {
+        return std::vector<SqlCells>{{int64_t{0}}};
+      });
+  EXPECT_THAT(ProblemsOf(count), Contains(HasSubstr("differ")));
+  SqlEntry copy = PlantedEntry("HeldCopy", [](const std::vector<SqlCells> &) {
+    return std::vector<SqlCells>{};
+  });
+  EXPECT_THAT(ProblemsOf(copy), Contains(HasSubstr("differ")));
+}
+
 }  // namespace
 }  // namespace dcfs

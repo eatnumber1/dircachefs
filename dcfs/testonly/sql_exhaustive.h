@@ -216,6 +216,7 @@ enum class SqlGroup {
   kXattrWrites,
   kIdentity,
   kNames,
+  kMarks,
   kCount
 };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
@@ -266,6 +267,7 @@ struct SqlEntry {
   // statement whose mutants may answer by the physical order of rows (a join
   // that a dropped conjunct leaves with two rows answers the first, which
   // is the one of the smaller id), so that the renamings are not alike.
+  // Before listing a mutant as equivalent, try this.
   bool every_argument = false;
 };
 

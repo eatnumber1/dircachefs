@@ -115,18 +115,6 @@ atime_s = ? AND atime_ns = ?
 INSERT INTO symlinks (inode, target) VALUES (?, ?) ON CONFLICT (inode) DO UPDATE
 SET target = excluded.target
 | todo
-INSERT INTO dirty (inode, reason, seq) VALUES (?, 'atime', ?) ON CONFLICT
-(inode) DO UPDATE SET needs = 1 WHERE needs = 0
-| todo
-INSERT INTO dirty (inode, reason, seq, needs) VALUES (?, 'store', ?, 2) ON
-CONFLICT (inode) DO UPDATE SET needs = CASE WHEN needs < 2 THEN 2 ELSE needs
-END, reason = CASE reason WHEN 'atime' THEN 'store' ELSE reason END WHERE reason
-= 'atime' OR needs < 2
-| todo
-INSERT INTO dirty (inode, reason, seq, needs) VALUES (?, 'mutation', ?, ?) ON
-CONFLICT (inode) DO UPDATE SET reason = 'mutation', carried = 0, needs = CASE
-WHEN needs < excluded.needs THEN excluded.needs ELSE needs END
-| todo
 UPDATE dirty SET needs = ?1 WHERE inode = ?2 AND needs < ?1
 | todo
 UPDATE dirty SET needs = 1, untold = 0 WHERE needs > 1
@@ -137,21 +125,12 @@ INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 3
 FROM held_inodes WHERE written = 1 ON CONFLICT (inode) DO UPDATE SET reason =
 'mutation', needs = 3
 | todo
-INSERT INTO dirty (inode, reason, seq, needs, untold) VALUES (?, 'mutation', ?,
-3, ?) ON CONFLICT (inode) DO UPDATE SET reason = 'mutation', needs = 3, untold =
-excluded.untold
-| todo
-UPDATE dirty SET needs = 3 WHERE needs < 3 AND reason = 'mutation' AND EXISTS
-(SELECT 1 FROM inodes WHERE id = dirty.inode AND mode & ? = ?)
-| todo
 SELECT EXISTS (SELECT 1 FROM dirty AS c LEFT JOIN inodes AS i ON i.id = c.inode
 WHERE c.needs = 3 AND (i.id IS NULL OR (i.mode & ?) = ?))
 | todo
 SELECT inode, untold FROM dirty WHERE untold != 0
 | todo
 UPDATE dirty SET untold = 0 WHERE untold != 0
-| todo
-UPDATE dirty SET untold = 0 WHERE inode = ? AND untold != 0
 | todo
 SELECT inode FROM dirty WHERE inode > ? ORDER BY inode LIMIT 1 OFFSET ?
 | todo
@@ -203,27 +182,7 @@ inode = ? AND reason = 'mutation'
 | todo
 DELETE FROM dirty WHERE inode = ? AND needs < 3
 | todo
-SELECT 1 FROM dirty WHERE inode = ? AND reason = 'mutation'
-| todo
 UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?
-| todo
-INSERT OR REPLACE INTO held_inodes (inode, copied, written, mode, nlink, uid,
-gid, rdev, size, blocks, blksize, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s,
-ctime_ns, btime_s, btime_ns) SELECT id, attrs_valid, COALESCE((SELECT h.written
-FROM held_inodes AS h WHERE h.inode = inodes.id), 0), mode, nlink, uid, gid,
-rdev, size, blocks, blksize, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s,
-ctime_ns, btime_s, btime_ns FROM inodes WHERE id = ?
-| todo
-INSERT INTO held_inodes (inode, copied) SELECT id, 0 FROM inodes WHERE id = ? ON
-CONFLICT (inode) DO UPDATE SET written = 0
-| todo
-INSERT INTO held_inodes (inode, copied, written) SELECT id, 0, 1 FROM inodes
-WHERE id = ? ON CONFLICT (inode) DO UPDATE SET copied = 0, written = 1
-| todo
-SELECT h.copied, i.fuse_gen, i.backing_ino, i.backing_gen, h.mode, h.nlink,
-h.uid, h.gid, h.rdev, h.size, h.blocks, h.blksize, h.atime_s, h.atime_ns,
-h.mtime_s, h.mtime_ns, h.ctime_s, h.ctime_ns, h.btime_s, h.btime_ns FROM
-held_inodes AS h JOIN inodes AS i ON i.id = h.inode WHERE h.inode = ?
 | todo
 INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 2
 FROM held_inodes WHERE true ON CONFLICT (inode) DO UPDATE SET reason =

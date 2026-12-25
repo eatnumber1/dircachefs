@@ -2077,6 +2077,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "identity";
     case SqlGroup::kNames:
       return "names";
+    case SqlGroup::kMarks:
+      return "marks";
     case SqlGroup::kCount:
       break;
   }

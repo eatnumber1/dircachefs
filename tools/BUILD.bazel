@@ -3469,6 +3469,7 @@ WRAP_BINARIES = [
     "//dcfs/testonly:sql_exhaustive_held_mounts_test",
     "//dcfs/testonly:sql_exhaustive_identity_test",
     "//dcfs/testonly:sql_exhaustive_names_test",
+    "//dcfs/testonly:sql_exhaustive_marks_test",
     "//dcfs/testonly:sql_exhaustive_xattr_writes_test",
     "//dcfs/testonly:sql_exhaustive_test",
     "//dcfs/testonly:sql_exhaustive_xattrs_test",
