@@ -1031,6 +1031,8 @@ cc_library(
         ":wrapper_calls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
+        "//dcfs:rename_plan",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
     ],
 )
@@ -1070,6 +1072,7 @@ qemu_cc_test(
         "//dcfs:migrate",
         "//dcfs:mount_fds",
         "//dcfs:protocol_events",
+        "//dcfs:rename_plan",
         "//dcfs:sqlite",
         "//dcfs:status",
         "//dcfs:syscalls",

@@ -54,7 +54,9 @@ struct RenamePlan {
   // Whose attributes have changed and are read again: all that the rename
   // changes but a replaced object, which may be gone.
   IdList read_again;
-  // Whose attributes have changed.
+  // Whose attributes the rename changes, if it succeeds and does anything: the
+  // cache marks them before the call (BeginRename), and the kernel's are
+  // dropped after it.
   IdList changed;
 };
 

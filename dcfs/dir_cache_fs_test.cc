@@ -27777,6 +27777,10 @@ constexpr std::array<int, kSlopeSizes> kTmpfileSizes = {
 // longer asks whether its filesystem is known, nor a listing which one its
 // directory is on, one SELECT each: create 61 to 60, mkdir 44 to 43, a
 // listing 20 n + 16 to 19 n + 15 (and the same in a subdirectory).
+//
+// Row F3082 (a rename's phase 1 marks what its plan changes, each once): a
+// rename in one directory marks that directory once, a savepoint, an UPDATE and
+// its release fewer: rename 50 to 47, and 53 to 50 in a subdirectory.
 struct SlopeBound {
   const char *op;
   int64_t steps_a, steps_b;
@@ -27819,7 +27823,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 8,
      .backing_b = 0},
     {.op = "rename",
-     .steps_a = 51,
+     .steps_a = 47,
      .steps_b = 0,
      .transaction_cases = "rename",
      .transactions_b = 0,
@@ -27873,7 +27877,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 12,
      .backing_b = 0},
     {.op = "rename-sub",
-     .steps_a = 54,
+     .steps_a = 50,
      .steps_b = 0,
      .transaction_cases = "rename",
      .transactions_b = 0,

@@ -1608,6 +1608,7 @@ qemu_cc_test(
 # What a rename changes, decided with no I/O.
 cc_library(
     name = "rename_plan",
+    visibility = ["//dcfs/testonly:__pkg__"],
     srcs = ["rename_plan.cc"],
     hdrs = ["rename_plan.h"],
 )
@@ -1619,6 +1620,7 @@ qemu_cc_test(
     deps = [
       ":rename_plan",
       "@absl//absl/algorithm:container",
+      "@absl//absl/container:btree",
       "@absl//absl/strings",
       "@googletest//:gtest_main",
     ],
@@ -2988,7 +2990,7 @@ BEGIN_REMOVE = "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIc
 
 BEGIN_RENAME = (
     "_ZN4dcfs11BeginRenameERNS_7ContextElNSt3__117basic_string_viewIc" +
-    "NS2_11char_traitsIcEEEElS6_lNS2_8optionalIlEE"
+    "NS2_11char_traitsIcEEEElS6_RKNS_10RenamePlanE"
 )
 
 BEGIN_SYNC = "_ZN4dcfs9BeginSyncERNS_7ContextE"
@@ -3876,6 +3878,7 @@ cc_library(
       ":escape",
       ":context",
       ":file_handle",
+      ":rename_plan",
       ":ret_check",
       ":span_of",
       ":sql_statements",
@@ -3941,6 +3944,7 @@ qemu_cc_test(
       ":migrate",
       ":mount_fds",
       ":mountpoints",
+      ":rename_plan",
       ":ret_check",
       ":sqlite",
       ":subvolume",

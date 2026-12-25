@@ -44,6 +44,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/rename_plan.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -494,6 +495,13 @@ TEST_F(TraceRecorderTest, DirectoryNamedByTheRequestsResolveIsCut) {
 
 // --- A rename's flags and failures (P6-S1) --------------------------------
 
+// The plan of the rename of `src` to a name of the root that holds nothing.
+RenamePlan PlanInRoot(InodeId src) {
+  return PlanRename({.parent = kRootInode, .newparent = kRootInode, .src = src},
+                    /*flags=*/0)
+      .value_or(RenamePlan());
+}
+
 // A rename of "a" over "b" in the root with `flags`, whose renameat2
 // returns `syscall`: phase 1, the syscall, its End, and the request's end
 // with the syscall's status.
@@ -507,7 +515,7 @@ void RenameInRoot(Context &ctx, InodeId src, unsigned int flags,
                         .newname = "b",
                         .flags = flags});
   absl::StatusOr<Mutation> mutation =
-      BeginRename(ctx, kRootInode, "a", kRootInode, "b", src, std::nullopt);
+      BeginRename(ctx, kRootInode, "a", kRootInode, "b", PlanInRoot(src));
   ASSERT_THAT(mutation, IsOk());
   ctx.events->MutationSyscallStarting(ctx);
   ctx.events->MutationSyscall(ctx, syscall);
@@ -585,7 +593,7 @@ TEST_F(TraceRecorderTest, RenameReplyingAnotherErrnoThanItsSyscallIsCut) {
                           .newname = "b"});
     ASSERT_OK_AND_ASSIGN(
         Mutation mutation,
-        BeginRename(ctx_, kRootInode, "a", kRootInode, "b", a, std::nullopt));
+        BeginRename(ctx_, kRootInode, "a", kRootInode, "b", PlanInRoot(a)));
     ctx_.events->MutationSyscallStarting(ctx_);
     ctx_.events->MutationSyscall(
         ctx_, ErrnoToStatus(ENOTEMPTY, "renameat2 a onto b"));

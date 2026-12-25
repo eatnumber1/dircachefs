@@ -3115,10 +3115,9 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   std::vector<std::string> newnames = {std::string(newname)};
 
   // Phase 1, one transaction: mark both names unknown, and every attribute
-  // set the rename changes unknown.
+  // set the plan says the rename changes.
   ASSIGN_OR_RETURN(Mutation mutation,
-                   BeginRename(ctx_, parent, name, newparent, newname, src.id,
-                               plan->displaced));
+                   BeginRename(ctx_, parent, name, newparent, newname, *plan));
 
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,

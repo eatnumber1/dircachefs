@@ -14,7 +14,7 @@ op/create 52218469
 op/write4k 9481088
 op/fsync 189745
 op/readdir100 162509778
-op/rename 63453058
+op/rename 61960731
 op/unlink 44486279
 op/release 7611516
 fn/lookup	402674	sqlite3VdbeExec
@@ -137,26 +137,26 @@ fn/readdir100	2016300	sqlite3DbNNFreeNN
 fn/readdir100	1958600	sqlite3GetToken
 fn/readdir100	1611600	dcfs::(anonymous namespace)::DecodeAttr(dcfs::sqlite3::Statement&, int, dcfs::CachedAttr&)
 fn/readdir100	1487400	sqlite3VdbeIdxRowid
-fn/rename	8425046	sqlite3VdbeExec
-fn/rename	6858283	__memset_avx2_unaligned_erms
+fn/rename	7588822	sqlite3VdbeExec
+fn/rename	6850090	__memset_avx2_unaligned_erms
 fn/rename	3420870	walChecksumBytes
-fn/rename	2347072	pthread_mutex_lock
-fn/rename	2050114	free
-fn/rename	1835388	_int_malloc
-fn/rename	1718641	__memcpy_avx_unaligned_erms
-fn/rename	1633386	sqlite3Malloc
-fn/rename	1613612	__pthread_mutex_unlock_usercnt
+fn/rename	2302272	pthread_mutex_lock
+fn/rename	2286299	_int_malloc
+fn/rename	1992518	free
+fn/rename	1709472	__memcpy_avx_unaligned_erms
+fn/rename	1596986	sqlite3Malloc
+fn/rename	1582812	__pthread_mutex_unlock_usercnt
 fn/rename	1559770	sqlite3VdbeRecordCompareWithSkip
-fn/rename	1261331	malloc
+fn/rename	1227131	malloc
 fn/rename	1056308	sqlite3BtreeIndexMoveto
-fn/rename	871940	sqlite3BtreeInsert
-fn/rename	640600	sqlite3VdbeHalt
-fn/rename	639697	sqlite3BtreeTableMoveto
+fn/rename	862540	sqlite3BtreeInsert
 fn/rename	631924	memjrnlWrite
-fn/rename	628600	releaseMemArray
-fn/rename	565398	sqlite3MemMalloc
+fn/rename	600600	sqlite3VdbeHalt
+fn/rename	583570	sqlite3BtreeTableMoveto
+fn/rename	577700	releaseMemArray
 fn/rename	555195	walIndexAppend
-fn/rename	537600	sqlite3_step
+fn/rename	552798	sqlite3MemMalloc
+fn/rename	503875	getPageNormal
 fn/unlink	5615488	sqlite3VdbeExec
 fn/unlink	4740341	__memset_avx2_unaligned_erms
 fn/unlink	2418318	walChecksumBytes

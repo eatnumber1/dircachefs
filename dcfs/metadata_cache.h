@@ -22,6 +22,7 @@
 #include "absl/time/time.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/rename_plan.h"
 #include "dcfs/subvolume.h"
 
 // The metadata cache: typed reads and writes over the SQLite schema in
@@ -862,19 +863,18 @@ absl::StatusOr<Mutation> BeginCreate(Context &ctx, InodeId parent,
 // refuses nothing; it fails only if the database does.
 absl::StatusOr<Mutation> BeginRemove(Context &ctx, InodeId parent,
                                      std::string_view name, InodeId child);
-// Rename (parent, name) -> src over (newparent, newname) -> dst (nullopt if
-// absent, or if it is src itself): marks both names unknown, and the
-// attributes of both parents, src and dst unknown. Dirty: parent,
-// newparent, src, dst.
+// Rename of (parent, name) to (newparent, newname), planned (PlanRename) from
+// what the two names hold: marks both names unknown, and the attributes of
+// what the plan says the rename changes. Dirty: the same (plan.changed).
 //
-// The caller resolved src and dst before; phase 3 links the names to them.
+// The caller resolved the two objects before; phase 3 links the names to them.
 // They are what the names hold, as for BeginRemove: the kernel holds both
 // parents' locks across the request. Phase 1 fails only if the database
 // does.
 absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
                                      std::string_view name, InodeId newparent,
-                                     std::string_view newname, InodeId src,
-                                     std::optional<InodeId> dst);
+                                     std::string_view newname,
+                                     const RenamePlan &plan);
 // Link of src as (newparent, newname): marks `newname` unknown, and the
 // attributes of newparent and src unknown. Dirty: newparent, src.
 absl::StatusOr<Mutation> BeginLink(Context &ctx, InodeId src, InodeId newparent,

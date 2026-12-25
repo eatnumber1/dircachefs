@@ -12,11 +12,17 @@
 #include <utility>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/str_cat.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {
 namespace {
+
+using ::testing::AnyOfArray;
+using ::testing::Each;
+using ::testing::UnorderedElementsAreArray;
 
 // The object that RENAME_WHITEOUT makes, which has no id in the cache.
 constexpr int64_t kWhiteout = -1;
@@ -87,7 +93,7 @@ void ExpectSeenTo(const RenamePlan &plan, int64_t id, bool changed, bool lost) {
   auto drops = absl::c_count(plan.changed.Span(), id);
   auto reads = absl::c_count(plan.read_again.Span(), id);
   EXPECT_LE(drops, 1);
-  if (changed) EXPECT_EQ(drops, 1) << "the kernel keeps what it was";
+  if (changed) EXPECT_EQ(drops, 1) << "known still, whatever comes of it";
   // One that has lost its name may be gone: its removal reads it.
   EXPECT_EQ(plan.replaced && plan.displaced == id, lost);
   EXPECT_LE(reads, lost ? 0 : 1);
@@ -95,8 +101,7 @@ void ExpectSeenTo(const RenamePlan &plan, int64_t id, bool changed, bool lost) {
 }
 
 // `plan` is what a cache has to do about a rename that made `after` of
-// `before`. (Phase 1 marks the directories and the source always, and
-// `displaced`.)
+// `before`.
 void ExpectRecorded(const RenamePlan &plan, const RenameNames &names,
                     const TwoNames &before, const TwoNames &after) {
   EXPECT_EQ(after.newpath.object, names.src) << "the caller records that";
@@ -120,15 +125,14 @@ void ExpectRecorded(const RenamePlan &plan, const RenameNames &names,
   }
 }
 
-// The lists hold nothing but what the rename is of.
-void ExpectOnlyItsOwn(const RenamePlan &plan, const RenameNames &names) {
-  for (const IdList &list : {plan.read_again, plan.changed}) {
-    for (int64_t id : list.Span()) {
-      EXPECT_TRUE(id == names.parent || id == names.newparent ||
-                  id == names.src || id == names.dst)
-          << id;
-    }
-  }
+// The cache marks `changed` before the call, which may yet fail or do nothing:
+// both directories and both objects, each once, and nothing else.
+void ExpectMarked(const RenamePlan &plan, const RenameNames &names) {
+  absl::btree_set<int64_t> all = {names.parent, names.newparent, names.src};
+  if (names.dst.has_value()) all.insert(*names.dst);
+  EXPECT_THAT(plan.changed.Span(), UnorderedElementsAreArray(all));
+  // And what it reads after the call is among them.
+  EXPECT_THAT(plan.read_again.Span(), Each(AnyOfArray(all)));
 }
 
 void ExpectPlanned(const RenameNames &names, uint32_t flags) {
@@ -144,7 +148,7 @@ void ExpectPlanned(const RenameNames &names, uint32_t flags) {
   bool exchanges = (flags & RENAME_EXCHANGE) != 0;
   EXPECT_EQ(plan.has_value(), after.has_value() || !exchanges);
   if (!plan.has_value()) return;
-  ExpectOnlyItsOwn(*plan, names);
+  ExpectMarked(*plan, names);
   if (after.has_value()) {
     ExpectRecorded(*plan, names, before, *after);
     return;

@@ -35,6 +35,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mountpoints.h"
+#include "dcfs/rename_plan.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
@@ -307,6 +308,15 @@ auto IsLookup(LookupResult::Kind kind) {
 auto IsFoundAs(InodeId id) {
   return AllOf(IsLookup(LookupResult::Kind::kFound),
                Field("id", &LookupResult::id, id));
+}
+
+// The plan of a rename without flags that succeeds.
+RenamePlan PlanOf(InodeId parent, InodeId newparent, InodeId src,
+                  std::optional<InodeId> dst) {
+  return PlanRename(
+             {.parent = parent, .newparent = newparent, .src = src, .dst = dst},
+             /*flags=*/0)
+      .value_or(RenamePlan());
 }
 
 class MetadataCacheTest : public ::testing::Test {
@@ -3048,7 +3058,8 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
 
   // Rename of a/f over b/g.
   ASSERT_THAT(reset(), IsOk());
-  ASSERT_THAT(BeginRename(ctx_, a, "f", b, "g", f.id, g.id), IsOk());
+  ASSERT_THAT(BeginRename(ctx_, a, "f", b, "g", PlanOf(a, b, f.id, g.id)),
+              IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(a, b, f.id, g.id)));
   EXPECT_THAT(CachedLookup(ctx_, a, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
@@ -3057,7 +3068,9 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
   for (InodeId id : {a, b, f.id, g.id}) EXPECT_FALSE(valid(id)) << id;
   // And without a destination.
   ASSERT_THAT(reset(), IsOk());
-  ASSERT_THAT(BeginRename(ctx_, a, "x", a, "y", f.id, std::nullopt), IsOk());
+  ASSERT_THAT(
+      BeginRename(ctx_, a, "x", a, "y", PlanOf(a, a, f.id, std::nullopt)),
+      IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(a, f.id)));
   ASSERT_THAT(LinkDentry(ctx_, a, "f", f.id), IsOk());
   ASSERT_THAT(LinkDentry(ctx_, b, "g", g.id), IsOk());
@@ -3164,8 +3177,9 @@ TEST_F(MetadataCacheTest, BeginRenameAndBeginRemoveRefuseNothing) {
   for (InodeId changed : {d, x.id, y.id}) {
     SCOPED_TRACE(changed);
     ASSERT_THAT(BeginAttrChange(ctx_, changed), IsOk());  // Ends at once.
-    ASSERT_OK_AND_ASSIGN(Mutation rename,
-                         BeginRename(ctx_, d, "x", d, "y", x.id, y.id));
+    ASSERT_OK_AND_ASSIGN(
+        Mutation rename,
+        BeginRename(ctx_, d, "x", d, "y", PlanOf(d, d, x.id, y.id)));
     EXPECT_TRUE(rename.Owns(d));
     rename.End();
     ASSERT_THAT(BeginAttrChange(ctx_, changed), IsOk());
@@ -3174,8 +3188,8 @@ TEST_F(MetadataCacheTest, BeginRenameAndBeginRemoveRefuseNothing) {
     unlink.End();
   }
   ASSERT_OK_AND_ASSIGN(Mutation other, BeginAttrChange(ctx_, x.id));
-  ASSERT_OK_AND_ASSIGN(Mutation rename,
-                       BeginRename(ctx_, d, "x", d, "y", x.id, y.id));
+  ASSERT_OK_AND_ASSIGN(Mutation rename, BeginRename(ctx_, d, "x", d, "y",
+                                                    PlanOf(d, d, x.id, y.id)));
   EXPECT_FALSE(rename.Owns(x.id));
   ASSERT_OK_AND_ASSIGN(Mutation unlink, BeginRemove(ctx_, d, "x", x.id));
   EXPECT_FALSE(unlink.Owns(x.id));
@@ -3214,9 +3228,9 @@ TEST_F(MetadataCacheTest, PhaseOneSaysWhetherTheOnlyLinkGoes) {
   EXPECT_THAT(OnlyLinkRemoved(ctx_, unnamed.id), IsOkAndHolds(true));
 
   // A rename removes what it replaces.
-  ASSERT_THAT(
-      BeginRename(ctx_, kRootInode, "a", kRootInode, "b", two.id, dir.id),
-      IsOk());
+  ASSERT_THAT(BeginRename(ctx_, kRootInode, "a", kRootInode, "b",
+                          PlanOf(kRootInode, kRootInode, two.id, dir.id)),
+              IsOk());
   EXPECT_THAT(OnlyLinkRemoved(ctx_, dir.id), IsOkAndHolds(true));
 }
 
@@ -3935,7 +3949,8 @@ TEST_F(MetadataCacheTest, ListDirCursorSurvivesRenameOverAndFailedRemove) {
   ASSERT_THAT(list_after(cursor), ElementsAre("e", "c"));
 
   // rename(d/a, d/b) over the existing b: phase 1, then phase 3.
-  ASSERT_THAT(BeginRename(ctx_, d, "a", d, "b", a.id, b.id), IsOk());
+  ASSERT_THAT(BeginRename(ctx_, d, "a", d, "b", PlanOf(d, d, a.id, b.id)),
+              IsOk());
   ASSERT_THAT(LinkDentry(ctx_, d, "b", a.id), IsOk());
   ASSERT_THAT(SetNegative(ctx_, d, "a"), IsOk());
   EXPECT_THAT(list_after(cursor), ElementsAre("e", "c"));

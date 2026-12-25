@@ -8,12 +8,13 @@
 // //dcfs:dir_cache_fs_fault_rename_phase3_before_syscall_test, whose trace
 // validation must reject the trace.
 
-#include <optional>
 #include <string_view>
 
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/rename_plan.h"
 #include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
@@ -21,41 +22,42 @@ namespace dcfs {
 // The wrapped functions (external linkage: the linker resolves these names).
 
 absl::StatusOr<Mutation>
-RealBeginRename(Context &ctx, InodeId parent, std::string_view name, InodeId newparent, std::string_view newname, InodeId src, std::optional<InodeId> dst) asm(
+RealBeginRename(Context &ctx, InodeId parent, std::string_view name, InodeId newparent, std::string_view newname, const RenamePlan &plan) asm(
     "__real__ZN4dcfs11BeginRenameERNS_"
     "7ContextElNSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEElS6_lNS2_"
-    "8optionalIlEE");
+    "viewIcNS2_11char_traitsIcEEEElS6_RKNS_"
+    "10RenamePlanE");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::StatusOr<Mutation>
-WrapBeginRename(Context &ctx, InodeId parent, std::string_view name, InodeId newparent, std::string_view newname, InodeId src, std::optional<InodeId> dst) asm(
+WrapBeginRename(Context &ctx, InodeId parent, std::string_view name, InodeId newparent, std::string_view newname, const RenamePlan &plan) asm(
     "__wrap__ZN4dcfs11BeginRenameERNS_"
     "7ContextElNSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEElS6_lNS2_"
-    "8optionalIlEE");
+    "viewIcNS2_11char_traitsIcEEEElS6_RKNS_"
+    "10RenamePlanE");
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<Mutation> WrapBeginRename(Context &ctx, InodeId parent,
                                          std::string_view name,
                                          InodeId newparent,
-                                         std::string_view newname, InodeId src,
-                                         std::optional<InodeId> dst) {
+                                         std::string_view newname,
+                                         const RenamePlan &plan) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
           "_ZN4dcfs11BeginRenameERNS_"
           "7ContextElNSt3__117basic_string_"
-          "viewIcNS2_11char_traitsIcEEEElS6_lNS2_"
-          "8optionalIlEE"){WrapperScope::kScenario, ""};
+          "viewIcNS2_11char_traitsIcEEEElS6_RKNS_"
+          "10RenamePlanE"){WrapperScope::kScenario, ""};
   calls.Fired();
+  ASSIGN_OR_RETURN(LookupResult src, CachedLookup(ctx, parent, name));
   absl::StatusOr<Mutation> mutation =
-      RealBeginRename(ctx, parent, name, newparent, newname, src, dst);
+      RealBeginRename(ctx, parent, name, newparent, newname, plan);
   if (!mutation.ok()) return mutation;
   // Phase 3 and the end, moved before the syscall. (The caller's own phase
   // 3 then finds it no longer Owns the parents, and its End does nothing.)
   if (mutation->Owns(newparent)) {
-    LinkDentry(ctx, newparent, newname, src).IgnoreError();
+    LinkDentry(ctx, newparent, newname, src.id).IgnoreError();
   }
   if (mutation->Owns(parent)) {
     SetNegative(ctx, parent, name).IgnoreError();

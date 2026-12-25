@@ -37,6 +37,7 @@
 #include "dcfs/file_handle.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/rename_plan.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/span_of.h"
 #include "dcfs/sql_statements.h"
@@ -2005,21 +2006,20 @@ absl::StatusOr<Mutation> BeginRemove(Context &ctx, InodeId parent,
 
 absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
                                      std::string_view name, InodeId newparent,
-                                     std::string_view newname, InodeId src,
-                                     std::optional<InodeId> dst) {
+                                     std::string_view newname,
+                                     const RenamePlan &plan) {
   const std::string names[] = {std::string(name)};
   const std::string newnames[] = {std::string(newname)};
-  std::vector<InodeId> ids = {parent, newparent, src};
-  if (dst.has_value()) ids.push_back(*dst);
-  return BeginMutation(ctx, ids, [&]() -> absl::Status {
+  return BeginMutation(ctx, plan.changed.Span(), [&]() -> absl::Status {
     RETURN_IF_ERROR(MarkUnknown(ctx, parent, names));
     RETURN_IF_ERROR(MarkUnknown(ctx, newparent, newnames));
-    for (InodeId id : {parent, newparent, src}) {
-      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+    for (InodeId id : plan.changed.Span()) {
+      // (An exchange moves what the new name held: its only link is then at one
+      // of the two names, both unknown.)
+      RETURN_IF_ERROR(id == plan.displaced ? MarkRemovedUnknown(ctx, id)
+                                           : MarkAttrsUnknown(ctx, id));
     }
-    // (An exchange moves dst: its only link is then at one of the two names,
-    // both unknown.)
-    return dst.has_value() ? MarkRemovedUnknown(ctx, *dst) : absl::OkStatus();
+    return absl::OkStatus();
   });
 }
 
