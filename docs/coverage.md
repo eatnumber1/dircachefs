@@ -116,15 +116,30 @@ daemon, so about a thousand tests depend on each of these files; the first round
 is dcfs's own (`//dcfs:` and `//dcfs/...`) with the tests that the range
 itself brings (the tests among the others that depend on a file the range adds
 or changes outside `dcfs/` and `tools/`, a `.cc`, `.c` or `.sh` file, found by
-one Bazel query, at most 40: a change to `guest/init` brings hundreds, which are
-left to the second round, a bound that decides cost and never the verdict), and
-only if they leave a changed line of `dcfs/` uncovered does the second run the
-others that CI's coverage job would, without the ones the first measured. The
-log says how many of the range's own guests are in the first round. The
-verdict is then on both reports together, so a line that only an end-to-end
-test takes is covered, as in CI. What the first round covers CI
-covers: of 24,696 lines and branches on 2026-12-23 there was no exception, and 5
-of the last 20 landings that changed `dcfs/` had a line for the second round.
+one Bazel query, at most 40: a change to `guest/init` brings hundreds, which
+are the first batches of the second round), and only if they leave a changed
+line of `dcfs/` uncovered does the second run the others that CI's coverage job
+would, without the ones the first measured. The log says how many of the
+range's own guests are in the first round.
+
+The second round runs in batches, the first of 40 guests and each next twice as
+large (488 guests are four), in one fixed order: the tests whose own sources the
+range changes or adds, then the rest, each group by the measured seconds of
+`test/qemu/guest_limits.bzl`, quick first, so the slowest come last; a test with
+no row there is unmeasured (the class eternal) and comes after the measured ones
+of its group, ties by label. What each batch covers is added to the first
+round's report and to the batches before it, and the check judges the whole
+after each batch: the round ends once no changed line or branch is open, and the
+batches left are not run (the log says how many guests). A report still refused
+after the last batch has seen every guest, so the coverage verdict is what
+running them all would give: a line that only an end-to-end test takes is
+covered, as in CI. A guest that fails only in the coverage build, in a batch
+that is not run, does not refuse the range: the gate's plain run of the same
+guests and CI's nightly coverage job judge it. The order and the size of a batch
+decide cost, never the verdict, and every run chooses the same. What the first
+round covers CI covers: of 24,696 lines and branches on 2026-12-23 there was no
+exception, and 5 of the last 20 landings that changed `dcfs/` had a line for the
+second round.
 
 The gate can count more than CI does: its tests run as root on the executors,
 and CI's host tests don't, so a path that only root takes in a host test passes

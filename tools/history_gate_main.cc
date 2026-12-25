@@ -343,6 +343,12 @@ constexpr char kBeforeTestsFlag[] = "--before-tests";
 // bound decides cost only, never the verdict: either way the same tests are
 // measured when a line is left uncovered.
 constexpr size_t kMostRangeTests = 40;
+// The guests of the first batch of the second round of diff coverage; each
+// batch after it is twice as large (40, 80, 160, ...). A line that a quick
+// guest covers ends the round after the first, and a range that is truly
+// refused takes few invocations (488 guests are four). The sizes decide cost
+// only, never the verdict.
+constexpr size_t kFirstBatchGuests = 40;
 constexpr char kUsage[] =
     "usage: history_gate [--local] [--record-in REPO] [--before-tests]"
     " [--pushed|--pull-request] BASE TIP";
@@ -555,6 +561,14 @@ std::string OrDefault(std::string value, std::string_view fallback) {
   return value.empty() ? std::string(fallback) : std::move(value);
 }
 
+// What the second round has covered so far: the text of the reports, and the
+// first failure of reading or removing one, which refuses to judge (no branch
+// of its own: the failures are taken together where the reports are put).
+struct CoveredSoFar {
+  absl::StatusOr<std::string> text = std::string();
+  absl::Status trouble;
+};
+
 class Gate {
  public:
   Gate(absl::flat_hash_map<std::string, std::string> environment,
@@ -757,6 +771,9 @@ class Gate {
   bool SelectProductFile(const std::string &file, const std::string &package,
                          Selection *absl_nonnull chosen);
   bool SelectProductTests(Selection *absl_nonnull chosen);
+  // The tests whose own sources the range changes or adds, of the second
+  // round: the first of its batches (dcfs::CoverageBatches).
+  std::vector<std::string> range_own_;
   bool SelectFile(const std::string &file,
                   const absl::btree_map<std::string, dcfs::AddedLines> &rows,
                   Selection *chosen);
@@ -807,12 +824,20 @@ class Gate {
   bool JudgeCoverage(const std::vector<std::string> &judged,
                      const std::string &report, bool *absl_nonnull refused,
                      std::string *absl_nonnull verdict);
-  bool MeasureOthers(const std::vector<std::string> &judged,
-                     const std::vector<std::string> &others,
-                     std::string *absl_nonnull report);
   bool ProductUncovered(const std::vector<std::string> &judged,
                         const std::string &report,
                         bool *absl_nonnull uncovered);
+  std::vector<std::vector<std::string>> BatchesOfRoundTwo(
+      const std::vector<std::string> &run);
+  bool JoinBatchReport(const std::string &part,
+                       CoveredSoFar *absl_nonnull covered,
+                       std::string *absl_nonnull report);
+  bool MeasureBatch(const std::vector<std::string> &judged,
+                    const std::vector<std::string> &batch,
+                    CoveredSoFar *absl_nonnull covered,
+                    std::string *absl_nonnull report,
+                    bool *absl_nonnull stopped, bool *absl_nonnull refused,
+                    std::string *absl_nonnull verdict);
   bool SecondRound(const std::vector<std::string> &judged,
                    const std::vector<std::string> &others,
                    std::string *absl_nonnull report, bool *absl_nonnull refused,
@@ -2134,58 +2159,9 @@ bool Gate::JudgeCoverage(const std::vector<std::string> &judged,
     args.push_back(absl::StrCat("--prefix=", file));
   }
   *refused = false;
+  verdict->clear();
   return RunBuiltTool(kDiffCoverageTool, args, kSubjectsRefusal, refused,
                       verdict);
-}
-
-// The second round of a range that changes dcfs/: measures `others`, the tests
-// outside dcfs/ that depend on its files, and puts what they and the `report`
-// of the first round (empty if there was none) cover into one report, which
-// takes the place of `report`: a line is covered if either round took it (the
-// check adds the counts of a file listed twice). `report` is empty when a test
-// that failed has refused the range. False once the gate ended.
-bool Gate::MeasureOthers(const std::vector<std::string> &judged,
-                         const std::vector<std::string> &others,
-                         std::string *absl_nonnull report) {
-  std::vector<std::string> run;
-  std::vector<std::string> dropped;
-  if (!CoverageRunSet(others, &run, &dropped)) return false;
-  Say(
-      absl::StrCat("history gate: diff coverage: dcfs's own tests leave a "
-                   "changed line uncovered: measuring the ",
-                   run.size(), " others CI's coverage run holds"));
-  if (run.empty()) return true;
-  std::string first;
-  if (!report->empty()) {
-    // The second run writes its report where the first one's is.
-    absl::StatusOr<std::string> text = ReadFile(*report);
-    if (!text.ok()) {
-      return Die(absl::StrCat(kCoverageNoVerdict, " (",
-                              text.status().ToString(), ")"));
-    }
-    first = *std::move(text);
-    // A second run that wrote no report must not leave the first to be read
-    // as its own.
-    syscalls::unlink(*report).IgnoreError();
-  }
-  size_t refusals = refusals_.size();
-  std::string second;
-  if (!MeasureCoverage(judged, run, &second)) return false;
-  if (refusals_.size() != refusals) report->clear();
-  if (second.empty()) return true;
-  absl::StatusOr<std::string> text = ReadFile(second);
-  std::string both = absl::StrCat(scratch_, "/coverage_rounds.dat");
-  absl::Status put = text.status();
-  put.Update(
-      WriteFile(both, absl::StrCat(first, text.value_or("")), kFileMode));
-  if (!put.ok()) {
-    return Die(absl::StrCat(kCoverageNoVerdict,
-                            " (the reports of the two rounds could not be put "
-                            "together: ",
-                            put.ToString(), ")"));
-  }
-  *report = both;
-  return true;
 }
 
 // Whether, of the changed lines that `report` leaves uncovered, one is in dcfs/
@@ -2202,7 +2178,60 @@ bool Gate::ProductUncovered(const std::vector<std::string> &judged,
          JudgeCoverage(product, report, uncovered, &verdict);
 }
 
-// The second round, and the verdict on both. False once the gate ended.
+// The batches of the second round: `run` in the order of
+// dcfs::CoverageBatches, by the medians of test/qemu/guest_limits.bzl. A table
+// that cannot be read leaves the order to the labels: cost only.
+std::vector<std::vector<std::string>> Gate::BatchesOfRoundTwo(
+    const std::vector<std::string> &run) {
+  dcfs::BatchOrder order;
+  order.range_own = range_own_;
+  absl::StatusOr<std::string> limits = ReadFile("test/qemu/guest_limits.bzl");
+  if (limits.ok()) {
+    order.seconds = dcfs::MeasuredSeconds(*limits);
+  } else {
+    Say(absl::StrCat("history gate: diff coverage: no guest_limits.bzl (",
+                     limits.status().ToString(), "): the batches go by label"));
+  }
+  return dcfs::CoverageBatches(run, order, kFirstBatchGuests);
+}
+
+// Adds the report `part` of a batch to `covered` (the text of the reports so
+// far) and writes it all to `report`, where the next judgement reads it. A
+// report that cannot be read or written is the same refusal to judge. False
+// once the gate ended.
+bool Gate::JoinBatchReport(const std::string &part,
+                           CoveredSoFar *absl_nonnull covered,
+                           std::string *absl_nonnull report) {
+  absl::StatusOr<std::string> text =
+      part.empty() ? absl::StatusOr<std::string>(std::string())
+                   : ReadFile(part);
+  absl::Status put = covered->text.status();
+  put.Update(covered->trouble);
+  put.Update(text.status());
+  if (!part.empty()) put.Update(syscalls::unlink(part));
+  std::string both = absl::StrCat(scratch_, "/coverage_rounds.dat");
+  if (put.ok()) {
+    covered->text->append(*text);
+    put = WriteFile(both, *covered->text, kFileMode);
+  }
+  if (!put.ok()) {
+    return Die(absl::StrCat(kCoverageNoVerdict,
+                            " (the reports of the two rounds could not be "
+                            "put together: ",
+                            put.ToString(), ")"));
+  }
+  *report = both;
+  return true;
+}
+
+// The second round of a range that changes dcfs/, and the verdict on both. The
+// `others` CI's coverage run holds are measured in batches (BatchesOfRoundTwo),
+// each report added to those before it, until no changed line or branch is
+// open. A report still refused has seen every guest, so order and size never
+// change the coverage verdict. A guest that fails only in the coverage build,
+// in a batch that is not run, does not refuse the range: the gate's plain run
+// and CI's nightly coverage job judge it. `report` is empty when a test that
+// failed has refused the range. False once the gate ended.
 bool Gate::SecondRound(const std::vector<std::string> &judged,
                        const std::vector<std::string> &others,
                        std::string *absl_nonnull report,
@@ -2210,8 +2239,65 @@ bool Gate::SecondRound(const std::vector<std::string> &judged,
                        std::string *absl_nonnull verdict) {
   *refused = false;
   verdict->clear();
-  if (!MeasureOthers(judged, others, report)) return false;
-  return report->empty() || JudgeCoverage(judged, *report, refused, verdict);
+  std::vector<std::string> run;
+  std::vector<std::string> dropped;
+  if (!CoverageRunSet(others, &run, &dropped)) return false;
+  Say(
+      absl::StrCat("history gate: diff coverage: dcfs's own tests leave a "
+                   "changed line uncovered: measuring the ",
+                   run.size(), " others CI's coverage run holds"));
+  if (run.empty()) {
+    return report->empty() || JudgeCoverage(judged, *report, refused, verdict);
+  }
+  CoveredSoFar covered;
+  if (!report->empty()) {
+    covered.text = ReadFile(*report);
+    covered.trouble = syscalls::unlink(*report);
+  }
+  std::vector<std::vector<std::string>> batches = BatchesOfRoundTwo(run);
+  size_t measured = 0;
+  for (size_t n = 0; n < batches.size(); ++n) {
+    Say(absl::StrCat("history gate: diff coverage: batch ", n + 1, " of ",
+                     batches.size(), ": ", batches[n].size(), " guests"));
+    bool stopped = false;
+    if (!MeasureBatch(judged, batches[n], &covered, report, &stopped, refused,
+                      verdict)) {
+      return false;
+    }
+    measured += batches[n].size();
+    if (stopped) return true;
+    if (*refused) continue;
+    if (measured < run.size()) {
+      Say(absl::StrCat(
+          "history gate: diff coverage: no changed line or "
+          "branch is open after batch ",
+          n + 1, ": the other ", run.size() - measured, " guests are not run"));
+    }
+    return true;
+  }
+  return true;
+}
+
+// One batch of the second round: its report is added to `covered` and put in
+// `report`, and the check judges all of it (`refused`, `verdict`). `stopped`
+// is set when a test of the batch refused the range: `report` is then empty.
+// False once the gate ended.
+bool Gate::MeasureBatch(const std::vector<std::string> &judged,
+                        const std::vector<std::string> &batch,
+                        CoveredSoFar *absl_nonnull covered,
+                        std::string *absl_nonnull report,
+                        bool *absl_nonnull stopped, bool *absl_nonnull refused,
+                        std::string *absl_nonnull verdict) {
+  size_t refusals = refusals_.size();
+  std::string part;
+  if (!MeasureCoverage(judged, batch, &part)) return false;
+  if (refusals_.size() != refusals) {
+    report->clear();
+    *stopped = true;
+    return true;
+  }
+  return JoinBatchReport(part, covered, report) &&
+         JudgeCoverage(judged, *report, refused, verdict);
 }
 
 // The check of CI's coverage job, over `judged` and the combined report of
@@ -2397,8 +2483,7 @@ bool Gate::OwnFileLabels(const std::vector<std::string> &changed,
 // Of `others`, the tests that depend on a file the range itself adds or
 // changes outside dcfs/ and tools/, a .cc, .c or .sh file (BringsOwnTests): its
 // own guests, mostly. One query asks for them all; a file that no Bazel target
-// names has none. More than kMostRangeTests are left to the second round,
-// and `brought` stays empty. False once the gate ended.
+// names has none. False once the gate ended.
 bool Gate::RangeOwnTests(const std::vector<std::string> &changed,
                          const std::vector<std::string> &others,
                          std::vector<std::string> *absl_nonnull brought) {
@@ -2419,20 +2504,13 @@ bool Gate::RangeOwnTests(const std::vector<std::string> &changed,
   for (const std::string &test : NonBlankLines(*found)) {
     if (absl::c_linear_search(others, test)) brought->push_back(test);
   }
-  if (brought->size() > kMostRangeTests) {
-    Say(absl::StrCat("history gate: diff coverage: ", brought->size(),
-                     " guests depend on the files the range itself changes, "
-                     "more than ",
-                     kMostRangeTests, ": left to round two"));
-    brought->clear();
-  }
   return true;
 }
 
 // The tests of the changed files of dcfs/, in the two rounds of RoundsOf:
 // nearly every guest test depends on each of the files, so one query asks for
 // all of them. The first round is narrowed to CI's coverage run here, the
-// second only once it is needed (MeasureOthers). False once the gate ended.
+// second only once it is needed (SecondRound). False once the gate ended.
 bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
   if (chosen->product.empty()) return true;
   absl::StatusOr<std::string> found = BazelOutput(
@@ -2454,6 +2532,17 @@ bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
   if (!rounds.others.empty() &&
       !RangeOwnTests(chosen->changed, rounds.others, &brought)) {
     return false;
+  }
+  // More than kMostRangeTests of them (a change to guest/init brings
+  // hundreds) are the first batches of the second round instead.
+  range_own_.clear();
+  if (brought.size() > kMostRangeTests) {
+    Say(absl::StrCat("history gate: diff coverage: ", brought.size(),
+                     " guests depend on the files the range itself changes, "
+                     "more than ",
+                     kMostRangeTests, ": the first batches of round two"));
+    range_own_ = std::move(brought);
+    brought.clear();
   }
   std::vector<std::string> first = rounds.own;
   first.insert(first.end(), brought.begin(), brought.end());

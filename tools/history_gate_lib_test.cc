@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -858,6 +860,136 @@ TEST(WaiverGrammar, SaysTheThreeFormsAndThatTheThirdMeansAskingRuss) {
   EXPECT_THAT(grammar, HasSubstr("subject deleted: PATH[, WHY]"));
   EXPECT_THAT(grammar, HasSubstr("russ YYYY-MM-DD: \"his words\""));
   EXPECT_THAT(grammar, HasSubstr("asking russ first, by way of Main"));
+}
+
+constexpr double kMedianOfA = 4.0;
+constexpr double kMedianOfB = 23.5;
+constexpr double kQuickSeconds = 3;
+constexpr double kMiddleSeconds = 30;
+constexpr double kOwnSlowSeconds = 90;
+constexpr double kSlowSeconds = 300;
+constexpr double kVerySlowSeconds = 500;
+constexpr double kTiedSeconds = 5;
+constexpr size_t kOneBatch = 100;
+constexpr size_t kBatchOfFour = 4;
+constexpr size_t kFourteenTests = 14;
+constexpr size_t kMostGuestsOfARange = 488;
+constexpr size_t kFirstBatchOfTheGate = 40;
+
+TEST(MeasuredSeconds, ReadsTheMedianOfEachRowOfGuestLimits) {
+  absl::btree_map<std::string, double> seconds = MeasuredSeconds(
+      "# comment\n"
+      "GUEST_LIMITS = {\n"
+      "    \"//test/qemu:a_test\": (\"short\", 5, 4, 5.9, \"2026-12-21\", "
+      "\"plain\"),\n"
+      "    \"//test/qemu:b_test_6_12\": (\"moderate\", 20, 23.5, 60, "
+      "\"2026-12-21\", \"coverage\"),\n"
+      "}\n");
+  EXPECT_THAT(seconds,
+              ::testing::ElementsAre(
+                  ::testing::Pair("//test/qemu:a_test", kMedianOfA),
+                  ::testing::Pair("//test/qemu:b_test_6_12", kMedianOfB)));
+}
+
+// What is no row of a table of rows is left out: a line that does not start a
+// label, a label that does not end, a label with no row after it, a row with
+// no median and one whose median is no number.
+TEST(MeasuredSeconds, LeavesOutWhatIsNoRow) {
+  EXPECT_THAT(MeasuredSeconds("\"//t:open\n"
+                              "\"//t:list\",\n"
+                              "\"//t:few\": (\"short\", 1)\n"
+                              "\"//t:odd\": (\"short\", 1, \"x\", 2),\n"
+                              "x = \"//t:inside\": (\"short\", 1, 2, 3)\n"),
+              ::testing::IsEmpty());
+  EXPECT_THAT(MeasuredSeconds(""), ::testing::IsEmpty());
+}
+
+// The order of the batches of the second round (CoverageBatches).
+TEST(CoverageBatches, TheRangesOwnFirstThenTheRestQuickFirst) {
+  BatchOrder order;
+  order.range_own = {"//t:own_slow", "//t:own_quick", "//t:own_unmeasured"};
+  order.seconds = {{"//t:own_slow", kOwnSlowSeconds},
+                   {"//t:own_quick", 1},
+                   {"//t:slow", kSlowSeconds},
+                   {"//t:quick", kQuickSeconds},
+                   {"//t:middle", kMiddleSeconds}};
+  std::vector<std::vector<std::string>> batches =
+      CoverageBatches({"//t:slow", "//t:quick", "//t:own_slow",
+                       "//t:own_unmeasured", "//t:own_quick", "//t:middle"},
+                      order, kOneBatch);
+  ASSERT_EQ(batches.size(), 1u);
+  EXPECT_THAT(batches[0],
+              ::testing::ElementsAre("//t:own_quick", "//t:own_slow",
+                                     "//t:own_unmeasured", "//t:quick",
+                                     "//t:middle", "//t:slow"));
+}
+
+// A test with no row (the class eternal) is unmeasured, and so costs the most:
+// it comes after the measured tests of its group, not before them as a cost of
+// zero would put it, and the unmeasured go by label.
+TEST(CoverageBatches, AnUnmeasuredTestComesAfterTheMeasuredOnesOfItsGroup) {
+  BatchOrder order;
+  order.seconds = {{"//t:slow", kVerySlowSeconds}, {"//t:quick", 1}};
+  std::vector<std::vector<std::string>> batches = CoverageBatches(
+      {"//t:eternal_b", "//t:slow", "//t:eternal_a", "//t:quick"}, order,
+      kOneBatch);
+  ASSERT_EQ(batches.size(), 1u);
+  EXPECT_THAT(batches[0],
+              ::testing::ElementsAre("//t:quick", "//t:slow", "//t:eternal_a",
+                                     "//t:eternal_b"));
+}
+
+TEST(CoverageBatches, TheSameOrderWhateverTheOrderOfTheInput) {
+  BatchOrder order;
+  order.seconds = {
+      {"//t:a", kTiedSeconds}, {"//t:b", kTiedSeconds}, {"//t:c", 1}};
+  std::vector<std::string> tests = {"//t:b", "//t:c", "//t:a", "//t:d"};
+  std::vector<std::vector<std::string>> forward =
+      CoverageBatches(tests, order, 2);
+  absl::c_reverse(tests);
+  EXPECT_EQ(CoverageBatches(tests, order, 2), forward);
+  // Ties go by label, the unmeasured //t:d is last, and the batches are cut in
+  // that order: [c, a], [b, d].
+  EXPECT_THAT(forward,
+              ::testing::ElementsAre(::testing::ElementsAre("//t:c", "//t:a"),
+                                     ::testing::ElementsAre("//t:b", "//t:d")));
+}
+
+// Each batch is twice the size of the one before, the last is what is left,
+// and no test is lost or repeated.
+TEST(CoverageBatches, EachBatchIsTwiceTheSizeOfTheOneBefore) {
+  std::vector<std::string> tests;
+  tests.reserve(kFourteenTests + 1);
+  for (size_t n = 0; n < kFourteenTests; ++n) {
+    tests.emplace_back(absl::StrCat("//t:t", n));
+  }
+  tests.emplace_back("//t:t3");
+  std::vector<std::vector<std::string>> batches =
+      CoverageBatches(tests, BatchOrder(), kBatchOfFour);
+  ASSERT_EQ(batches.size(), 3u);
+  EXPECT_EQ(batches[0].size(), 4u);
+  EXPECT_EQ(batches[1].size(), kBatchOfFour * 2);
+  EXPECT_EQ(batches[2].size(), 2u);
+  EXPECT_THAT(CoverageBatches({}, BatchOrder(), kBatchOfFour),
+              ::testing::IsEmpty());
+}
+
+// The sizes of the gate: 488 guests (the most a past range had) are four
+// batches of 40, 80, 160 and 208.
+TEST(CoverageBatches, FourHundredAndEightyEightGuestsAreFourBatches) {
+  std::vector<std::string> tests;
+  tests.reserve(kMostGuestsOfARange);
+  for (size_t n = 0; n < kMostGuestsOfARange; ++n) {
+    tests.emplace_back(absl::StrCat("//t:g", n));
+  }
+  std::vector<std::vector<std::string>> batches =
+      CoverageBatches(tests, BatchOrder(), kFirstBatchOfTheGate);
+  ASSERT_EQ(batches.size(), 4u);
+  EXPECT_EQ(batches[0].size(), kFirstBatchOfTheGate);
+  EXPECT_EQ(batches[1].size(), kFirstBatchOfTheGate * 2);
+  EXPECT_EQ(batches[2].size(), kFirstBatchOfTheGate * 4);
+  EXPECT_EQ(batches[3].size(),
+            kMostGuestsOfARange - (kFirstBatchOfTheGate * 7));
 }
 
 TEST(FormatLostTests, NamesEveryLostTestOnALineOfItsOwn) {

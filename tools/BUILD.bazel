@@ -1399,6 +1399,7 @@ cc_test(
         ":test_environment",
         "//dcfs:status",
         "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",

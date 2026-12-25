@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -185,6 +186,56 @@ CoverageRounds RoundsOf(const std::vector<std::string> &tests) {
     (own ? rounds.own : rounds.others).push_back(test);
   }
   return rounds;
+}
+
+// The field of a guest_limits.bzl row that is the median, from 0 (the class).
+constexpr size_t kMedianField = 2;
+
+absl::btree_map<std::string, double> MeasuredSeconds(
+    std::string_view guest_limits) {
+  absl::btree_map<std::string, double> seconds;
+  for (std::string_view line : absl::StrSplit(guest_limits, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    if (!absl::ConsumePrefix(&line, "\"//")) continue;
+    size_t quote = line.find('"');
+    if (quote == std::string_view::npos) continue;
+    std::string label = absl::StrCat("//", line.substr(0, quote));
+    std::string_view row = line.substr(quote + 1);
+    if (!absl::ConsumePrefix(&row, ": (")) continue;
+    std::vector<std::string_view> fields = absl::StrSplit(row, ',');
+    double median = 0;
+    if (fields.size() > kMedianField &&
+        absl::SimpleAtod(absl::StripAsciiWhitespace(fields[kMedianField]),
+                         &median)) {
+      seconds[label] = median;
+    }
+  }
+  return seconds;
+}
+
+std::vector<std::vector<std::string>> CoverageBatches(
+    const std::vector<std::string> &tests, const BatchOrder &order,
+    size_t first_size) {
+  // (the group, whether it is unmeasured, its seconds, its label)
+  auto key = [&order](const std::string &test) {
+    auto found = order.seconds.find(test);
+    bool measured = found != order.seconds.end();
+    return std::tuple(absl::c_linear_search(order.range_own, test) ? 0 : 1,
+                      measured ? 0 : 1, measured ? found->second : 0.0, test);
+  };
+  std::vector<std::string> sorted = tests;
+  absl::c_sort(sorted, [&key](const std::string &a, const std::string &b) {
+    return key(a) < key(b);
+  });
+  sorted.erase(std::ranges::unique(sorted).begin(), sorted.end());
+  std::vector<std::vector<std::string>> batches;
+  size_t size = first_size;
+  for (size_t at = 0; at < sorted.size(); at += size, size *= 2) {
+    size_t end = std::min(sorted.size(), at + size);
+    batches.emplace_back(sorted.begin() + static_cast<std::ptrdiff_t>(at),
+                         sorted.begin() + static_cast<std::ptrdiff_t>(end));
+  }
+  return batches;
 }
 
 std::vector<std::string> FirstErrors(std::string_view output, size_t limit) {

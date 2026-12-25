@@ -3064,6 +3064,24 @@ TEST_F(ProductCoverageTest, OthersThatCiDoesNotRunAreNotMeasured) {
   EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u);
 }
 
+// With no other guest left in CI's coverage run, the second round has nothing
+// to measure: what the first round left is the verdict, as it is, or none.
+TEST_F(ProductCoverageTest,
+       WithNoOtherGuestInTheRunTheFirstRoundsReportIsJudged) {
+  Vars tests = Tests({{"DIFF_COVERAGE_EXIT", "1,2"},
+                      {"FAKE_COVERAGE_DROPPED", "//test/qemu:a_e2e"}});
+  Expect(2, "gave no verdict (exit 2)", {base_, "HEAD"}, tests);
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u) << Log(".coverage");
+}
+
+TEST_F(ProductCoverageTest, AFileOnlyOtherTestsReachWithNoneLeftHasNoReport) {
+  Result run = Passes({{"FAKE_RDEPS", "//dcfs:a.cc=//test/qemu:a_e2e"},
+                       {"FAKE_COVERAGE_REPORT", "1"},
+                       {"FAKE_COVERAGE_DROPPED", "//test/qemu:a_e2e"}});
+  EXPECT_THAT(run.out, HasSubstr("measuring the 0 others"));
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
 TEST_F(ProductCoverageTest, AFileThatOnlyOtherTestsReachIsJudgedOnThem) {
   Passes({{"FAKE_RDEPS", "//dcfs:a.cc=//test/qemu:a_e2e"},
           {"FAKE_COVERAGE_REPORT", "1"}});
@@ -3209,8 +3227,8 @@ TEST_F(OwnGuestsTest, WhatNeitherRoundCoversRefusesTheRangeOnce) {
 }
 
 // The bound decides cost, never the verdict: more tests than it brings are
-// all left to round two.
-TEST_F(OwnGuestsTest, MoreGuestsThanTheBoundAreLeftToRoundTwo) {
+// the first batches of round two, which ends once nothing is open.
+TEST_F(OwnGuestsTest, MoreGuestsThanTheBoundAreTheFirstBatchesOfRoundTwo) {
   constexpr int kMany = 41;
   std::vector<std::string> many;
   many.reserve(kMany);
@@ -3224,10 +3242,79 @@ TEST_F(OwnGuestsTest, MoreGuestsThanTheBoundAreLeftToRoundTwo) {
       {"FAKE_COVERAGE_REPORT", "1"},
       {"DIFF_COVERAGE_EXIT", "1,0"}};
   Result run = Passes(vars);
-  EXPECT_THAT(run.out, HasSubstr("more than 40: left to round two"));
+  EXPECT_THAT(run.out,
+              HasSubstr("more than 40: the first batches of round two"));
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //dcfs:a_test\n"));
   EXPECT_THAT(Log(".coverage"), HasSubstr(absl::StrCat("-- ", many[0], " ")));
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("measuring the ", kMany)));
+  // The first batch of 40 leaves nothing open: the 41st is not run.
+  EXPECT_THAT(run.out, HasSubstr("batch 1 of 2: 40 guests"));
+  EXPECT_THAT(run.out, HasSubstr("after batch 1: the other 1 guests are not "
+                                 "run"));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 2u) << Log(".coverage");
+}
+
+// The measured seconds of test/qemu/guest_limits.bzl order the batches: a
+// guest with a row comes before those with none, whatever its label.
+TEST_F(OwnGuestsTest,
+       AGuestWithARowInGuestLimitsIsMeasuredBeforeThoseWithNone) {
+  Put("test/qemu/guest_limits.bzl",
+      "GUEST_LIMITS = {\n"
+      "    \"//test/qemu:g9_e2e\": (\"short\", 1, 3, 4, \"2026-12-25\", "
+      "\"plain\"),\n"
+      "}\n");
+  Commit("a row for g9", kNoCoAuthor);
+  ForgetLogs();
+  Remove({absl::StrCat(log_, ".diffcov"), absl::StrCat(log_, ".rdeps"),
+          absl::StrCat(log_, ".coverage"), absl::StrCat(log_, ".lcov"),
+          absl::StrCat(log_, ".outputs"), absl::StrCat(log_, ".targets")});
+  std::string all = "//test/qemu:g0_e2e,//test/qemu:g9_e2e";
+  Passes({{"FAKE_RDEPS", absl::StrCat("//dcfs:a.cc=//dcfs:a_test,", all)},
+          {"FAKE_COVERAGE_REPORT", "1"},
+          {"DIFF_COVERAGE_EXIT", "1,0"}});
+  EXPECT_THAT(Log(".coverage"),
+              HasSubstr("-- //test/qemu:g9_e2e //test/qemu:g0_e2e\n"));
+}
+
+// A batch that leaves a line open is followed by the next, and a range still
+// refused after the last has seen every guest.
+TEST_F(OwnGuestsTest, ABatchThatLeavesALineOpenIsFollowedByTheNext) {
+  constexpr int kMany = 41;
+  std::vector<std::string> many;
+  many.reserve(kMany);
+  for (int n = 0; n < kMany; ++n) {
+    many.push_back(absl::StrCat("//test/qemu:g", n, "_e2e"));
+  }
+  std::string all = absl::StrJoin(many, ",");
+  Vars vars = {
+      {"FAKE_RDEPS", absl::StrCat("//dcfs:a.cc=//dcfs:a_test,", all,
+                                  " //test/qemu:guest/new_guest.cc=", all)},
+      {"FAKE_COVERAGE_REPORT", "1"},
+      {"DIFF_COVERAGE_EXIT", "1,1,0"}};
+  Result run = Passes(vars);
+  EXPECT_THAT(run.out, HasSubstr("batch 2 of 2: 1 guests"));
+  EXPECT_THAT(run.out, Not(HasSubstr("guests are not run")));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 3u) << Log(".coverage");
+  // The order is by label here (no measured seconds): g9_e2e is the last.
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //test/qemu:g9_e2e\n"));
+}
+
+TEST_F(OwnGuestsTest, WhatNoBatchCoversRefusesTheRangeAfterEveryGuest) {
+  constexpr int kMany = 41;
+  std::vector<std::string> many;
+  many.reserve(kMany);
+  for (int n = 0; n < kMany; ++n) {
+    many.push_back(absl::StrCat("//test/qemu:g", n, "_e2e"));
+  }
+  std::string all = absl::StrJoin(many, ",");
+  Vars vars = {
+      {"FAKE_RDEPS", absl::StrCat("//dcfs:a.cc=//dcfs:a_test,", all,
+                                  " //test/qemu:guest/new_guest.cc=", all)},
+      {"FAKE_COVERAGE_REPORT", "1"},
+      {"DIFF_COVERAGE_EXIT", "1"}};
+  Result run = Refuses("branch 0.1 was never taken", vars);
+  EXPECT_EQ(Count(run.out, "was never taken"), 1u) << run.out;
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 3u) << Log(".coverage");
 }
 
 // A file of a package, a file of none, and a test that depends on the new

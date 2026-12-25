@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
@@ -111,6 +112,33 @@ struct CoverageRounds {
   std::vector<std::string> others;
 };
 CoverageRounds RoundsOf(const std::vector<std::string> &tests);
+
+// The measured seconds of the guests, from the text of
+// test/qemu/guest_limits.bzl: a row is `"//label": (CLASS, RUNS, MEDIAN, MAX,
+// DATE, BUILD),` and the median is what a run costs. A label with no row is
+// not in the map.
+absl::btree_map<std::string, double> MeasuredSeconds(
+    std::string_view guest_limits);
+
+// What the order of the batches of the second round rests on (CoverageBatches).
+struct BatchOrder {
+  // The tests whose own sources the range changes or adds.
+  std::vector<std::string> range_own;
+  // MeasuredSeconds.
+  absl::btree_map<std::string, double> seconds;
+};
+
+// `tests` in batches, the first of `first_size` and each next twice as large
+// (the last may be shorter), in one order
+// that depends on nothing but the inputs, so every run chooses the same: the
+// range's own tests first, then the rest, each group by measured seconds,
+// quick first, the slowest last. A test with no row in guest_limits.bzl is
+// unmeasured (the class eternal) and comes after the measured ones of its
+// group; ties go by label. The order decides cost and never the verdict:
+// whatever is refused has seen every test.
+std::vector<std::vector<std::string>> CoverageBatches(
+    const std::vector<std::string> &tests, const BatchOrder &order,
+    size_t first_size);
 
 // Whether a changed file may bring tests of its own to the first round
 // (Gate::SelectProductTests): a source of a test, a .cc, .c or .sh file, and
