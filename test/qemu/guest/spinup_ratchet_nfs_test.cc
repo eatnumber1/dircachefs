@@ -275,8 +275,11 @@ class Scenario {
   absl::Status Run();
   const std::vector<Observed> &Results() const { return results_; }
   // The client's mount is up and the mount of dcfs may be stopped before the
-  // fixture takes the rest down.
+  // fixture takes the rest down. The user's pins go first: while they hold the
+  // mount's files, the unmount is busy and the stop waits for a device that
+  // does not go (a run that ends between the pin and the unpin).
   absl::Status Stop() {
+    user_pins_.clear();
     if (mount_ == nullptr) return absl::OkStatus();
     absl::Status stopped = mount_->Stop();
     mount_.reset();
@@ -721,6 +724,8 @@ class SpinupRatchetNfsTest : public Cthon04Test {
 TEST_F(SpinupRatchetNfsTest, EveryAsleepWindowIsAsTheTableSays) {
   Scenario scenario(*disk_);
   absl::Status ran = scenario.Run();
+  // Said before the stop, so that no wait of the stop hides why the run ended.
+  EXPECT_THAT(ran, IsOk());
   EXPECT_THAT(scenario.Stop(), IsOk());
   ASSERT_THAT(ran, IsOk());
   ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(kTable));
