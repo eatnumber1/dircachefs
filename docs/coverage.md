@@ -93,6 +93,22 @@ writes, so a line that only a large test reaches counts as uncovered: list it
 below, or cover it in a small or medium test. The commands, inputs and cost
 are in `docs/testing.md` ("Coverage") and `docs/plan/process.md` (4a).
 
+To see the untaken branches of one change in a minute or two, before the gate
+does: commit it, measure the tests that cover it, and judge its files alone.
+
+```bash
+python3 -I tools/agents/bazel_gate.py bazel coverage --config=remote \
+    --config=presubmit --combined_report=lcov //dcfs:backing_test
+python3 -I tools/agents/bazel_gate.py bazel run --config=remote \
+    //tools/diff_coverage:check -- --base=main --head=HEAD \
+    --workspace="$PWD" --prefix=dcfs/backing --lcov=REPORT
+```
+
+`REPORT` is `execroot/_main/bazel-out/_coverage/_coverage_report.dat` in the
+lane's coverage output base, which is the lane's output base with `-coverage`
+after its name. The report under the lane's own `bazel-out` is an old one: look
+at its date.
+
 The history gate runs this check early, so that an untaken branch is refused
 before it reaches main (`tools/history_gate_main.cc`). For the `.cc` and `.h`
 files of `dcfs/` it measures in two rounds. Nearly every guest test runs the
