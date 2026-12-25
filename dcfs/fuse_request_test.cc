@@ -192,6 +192,7 @@ TEST(FuseRequestTest, ASecondReplyIsRefusedAndNotWritten) {
   FuseRequest req(capture, request);
   EXPECT_TRUE(req.ReplyErrno(ENOENT).ok());
   EXPECT_FALSE(req.ReplyErrno(0).ok());
+  EXPECT_FALSE(req.ReplyUnsupported().ok());
   EXPECT_FALSE(req.ReplyBuf("bytes").ok());
   EXPECT_FALSE(req.ReplyIoctl(0, "").ok());
   EXPECT_EQ(capture.messages.size(), 1u);

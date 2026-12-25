@@ -80,13 +80,13 @@ struct WireTimeout {
 WireTimeout ToWireTimeout(absl::Duration timeout);
 
 // The error of a reply: an errno the kernel accepts. An errno outside
-// [1, 511] becomes ERANGE, which is what libfuse sends for an error it
-// cannot name (lib/fuse_lowlevel.c:fuse_send_reply_iov_nofree, libfuse
-// 3.18.2) and keeps the reply out of the kernel's EINVAL for an error of
-// -512 or less or above zero (fs/fuse/dev.c:fuse_dev_do_write, Linux
-// v7.3-rc7 and v6.12). Zero is no error: libfuse's fuse_reply_err(req, 0)
-// is a success with no body, which is EncodeReplyHeader(unique, 0) here, so
-// FromErrno refuses it (InvalidArgument) rather than send it as an error.
+// [1, 511] becomes ERANGE, as libfuse sent it (lib/fuse_lowlevel.c:
+// fuse_send_reply_iov_nofree, libfuse 3.18.2): the kernel's write of another is
+// EINVAL (fs/fuse/dev.c:fuse_dev_do_write, Linux v7.3-rc7 and v6.12). Zero is
+// no error: a success is EncodeReplyHeader(unique, 0), so FromErrno refuses it
+// (InvalidArgument). ENOSYS becomes EOPNOTSUPP: at an ENOSYS the kernel stops
+// asking for the op, and FSYNC and FLUSH then succeed without dcfs
+// (docs/design.md, "Errors the kernel remembers").
 class ReplyError {
  public:
   // The largest error the kernel takes in a reply (fs/fuse/dev.c:
@@ -94,10 +94,12 @@ class ReplyError {
   static constexpr int kLargest = 511;
 
   static absl::StatusOr<ReplyError> FromErrno(int errnum);
-  // FromErrno with no refusal: the error of `errnum`, or none for 0.
+  // FromErrno with no refusal: the error of `errnum`, or none for 0. An errno
+  // known only at run time has no other way into a reply.
   static std::optional<ReplyError> IfError(int errnum);
   // `kErrnum`, which the compiler holds in [1, kLargest]: a constant reply
-  // error, with no refusal for its caller to handle.
+  // error, with no refusal for its caller to handle. Of<ENOSYS>() is for the
+  // opcodes that dcfs does not serve.
   template <int kErrnum>
     requires(kErrnum >= 1 && kErrnum <= kLargest)
   static constexpr ReplyError Of() {

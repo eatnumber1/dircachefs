@@ -622,6 +622,15 @@ canary(
 )
 
 canary(
+    name = "plant_an_enosys_sent_as_it_is",
+    what = "error",
+    shape_source = "harness_reply.cc",
+    plant = {"if (errnum == ENOSYS) return": "if (errnum == 0) return"},
+    src = "//dcfs:fuse_wire.cc",
+    deps = [":reply_rules_lib"],
+)
+
+canary(
     name = "plant_a_length_without_the_header",
     what = "refused",
     shape_source = "harness_reply.cc",

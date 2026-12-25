@@ -217,6 +217,9 @@ class FuseRequest {
   // A "successful failure" response, e.g. ENOENT, where we succeeded in
   // performing an operation that correctly produces an error code.
   absl::Status ReplyErrno(int errnum);
+  // ENOSYS, for an opcode that dcfs does not serve: the kernel asks no more for
+  // it. ReplyErrno never sends it (ReplyError::IfError).
+  absl::Status ReplyUnsupported();
 
   // The errno of the reply sent so far: what ReplyErrno (or ReplyFailure)
   // sent, or ReplyIoctl's negative result; 0 if none was (a successful

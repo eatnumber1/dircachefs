@@ -297,13 +297,8 @@ class RawFuse {
     stats.f_bsize = kPage;
     Send(unique, EncodeStatfs(stats));
   }
-  void Fail(uint64_t unique, int errnum) {
-    absl::StatusOr<ReplyError> error = ReplyError::FromErrno(errnum);
-    if (!error.ok()) {
-      ADD_FAILURE() << error.status();
-      return;
-    }
-    WireBytes<kFuseOutHeaderSize> header = EncodeErrorReply(unique, *error);
+  void Fail(uint64_t unique, ReplyError error) {
+    WireBytes<kFuseOutHeaderSize> header = EncodeErrorReply(unique, error);
     Write(std::string(header.data(), header.size()));
   }
   void Write(const std::string &bytes) {
@@ -369,7 +364,7 @@ class RawFuse {
     auto header = Load<fuse_in_header>(std::span<const char>(message));
     if (!decoded.ok()) {
       ADD_FAILURE() << "undecodable request: " << decoded.status();
-      Fail(header.unique, EIO);
+      Fail(header.unique, ReplyError::Of<EIO>());
       return;
     }
     state_ = SessionState::kInitialized;
@@ -408,7 +403,7 @@ class RawFuse {
     void operator()(const GetattrRequest &) {
       auto it = s.nodes_.find(h.nodeid);
       if (it == s.nodes_.end()) {
-        s.Fail(h.unique, ENOENT);
+        s.Fail(h.unique, ReplyError::Of<ENOENT>());
         return;
       }
       s.Send(h.unique, EncodeAttr(it->second.st, absl::ZeroDuration()));
@@ -416,7 +411,7 @@ class RawFuse {
     void operator()(const SetattrRequest &r) {
       auto it = s.nodes_.find(h.nodeid);
       if (it == s.nodes_.end()) {
-        s.Fail(h.unique, ENOENT);
+        s.Fail(h.unique, ReplyError::Of<ENOENT>());
         return;
       }
       struct stat &st = it->second.st;
@@ -457,7 +452,7 @@ class RawFuse {
     void operator()(const RenameRequest &r) {
       auto it = s.names_.find({h.nodeid, std::string(r.oldname)});
       if (it == s.names_.end()) {
-        s.Fail(h.unique, ENOENT);
+        s.Fail(h.unique, ReplyError::Of<ENOENT>());
         return;
       }
       uint64_t id = it->second;
@@ -499,7 +494,7 @@ class RawFuse {
     void operator()(const GetxattrRequest &r) {
       // The kernel asks for a file's capability before a change of it.
       if (r.name != "user.k") {
-        s.Fail(h.unique, ENODATA);
+        s.Fail(h.unique, ReplyError::Of<ENODATA>());
       } else if (r.size == 0) {
         s.Send(h.unique, EncodeXattrSize(kXattrValue.size()));
       } else {
@@ -537,12 +532,14 @@ class RawFuse {
     void operator()(const CopyFileRangeRequest &r) {
       if (r.width == CopyWidth::kWide && s.refuse_wide_copy_) {
         s.refuse_wide_copy_ = false;
-        s.Fail(h.unique, ENOSYS);
+        s.Fail(h.unique, ReplyError::Of<ENOSYS>());
       } else {
         s.Send(h.unique, EncodeCopied(r.width, r.length));
       }
     }
-    void operator()(const UnsupportedRequest &) { s.Fail(h.unique, ENOSYS); }
+    void operator()(const UnsupportedRequest &) {
+      s.Fail(h.unique, ReplyError::Of<ENOSYS>());
+    }
 
     // The entries "a" and "b" of any directory, from `offset`.
     void Dirents(uint64_t offset, uint32_t size, bool plus) {

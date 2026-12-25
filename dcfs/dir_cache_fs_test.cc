@@ -24543,7 +24543,7 @@ class LiveHandler final : public RequestHandler {
     } else {
       ADD_FAILURE() << "opcode " << request.header.opcode
                     << " sent to the live session";
-      fr.ReplyErrno(ENOSYS).IgnoreError();
+      fr.ReplyUnsupported().IgnoreError();
     }
   }
   bool AfterRequest() override { return false; }

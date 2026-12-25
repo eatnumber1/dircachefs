@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// crux-llvm harness for the header of an answer to a request: for every int
-// that is said to be an errno, the answer that FuseRequest::ReplyErrno sends
-// (ReplyError::IfError, then EncodeErrorReply, or EncodeReplyHeader for no
-// error) is one that no kernel's fuse_dev_do_write refuses, and says that
-// errno, or ERANGE where a kernel would refuse it; and so is the header of a
-// success with a body of any size that `len` can hold. Which are refused, the
-// kernel's own conditions say (reply_rules.h, from the table), and nothing of
-// dcfs's. It is the header alone: whether the body has the size the request
-// asked for, fuse_copy_out_args judges next, and no proof here does. What is
-// assumed and what is trusted, main() says.
+// crux-llvm harness for the header of an answer to a request, for every int
+// that is said to be an errno (FuseRequest::ReplyErrno) and a success with a
+// body of any size that `len` can hold: no kernel's fuse_dev_do_write refuses
+// it, by the kernel's own conditions (reply_rules.h, from the table), and it
+// says that errno, or ERANGE for one a kernel would refuse, or EOPNOTSUPP for
+// ENOSYS, at which a kernel would ask for the op no more. It is the header
+// alone: whether the body has the size the request asked for,
+// fuse_copy_out_args judges next, and no proof here does. What is assumed and
+// what is trusted, main() says.
 #include <linux/fuse.h>
 
 #include <algorithm>
@@ -63,6 +62,7 @@ void CheckErrno(int errnum, uint64_t unique) {
   auto reply = EncodeErrorReply(unique, *error);
   auto header = Load<fuse_out_header>(reply);
   int want = KernelsTake(errnum, unique) ? errnum : ERANGE;
+  if (want == ENOSYS) want = EOPNOTSUPP;
   Check(header.error == -want, "error");
   Check(header.unique == unique, "error-unique");
   Check(header.len == reply.size(), "error-len");

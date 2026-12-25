@@ -162,6 +162,7 @@ absl::Status FuseRequest::SendBody(std::span<const char> body,
 }
 
 absl::Status FuseRequest::SendError(ReplyError error) {
+  errno_sent_ = error.errnum();
   // An errno beyond the kernel's range became ERANGE (ReplyError), as
   // libfuse's fuse_reply_err sent it.
   WireBytes<kFuseOutHeaderSize> reply = EncodeErrorReply(header_.unique, error);
@@ -452,7 +453,6 @@ absl::StatusOr<bool> FuseRequest::CallerCapFsetid(
 
 absl::Status FuseRequest::ReplyErrno(int errnum) {
   RET_CHECK(!replied_) << "FuseRequest already replied";
-  errno_sent_ = errnum;
   // 0 is no error: it is the success of every op with no body (unlink, rmdir,
   // rename, setxattr, flush, release, fsync, access, ...), sent as a reply
   // with an empty body, never as an error reply (fuse_wire's
@@ -461,6 +461,11 @@ absl::Status FuseRequest::ReplyErrno(int errnum) {
   std::optional<ReplyError> error = ReplyError::IfError(errnum);
   if (!error.has_value()) return SendBody({}, "reply (success)");
   return SendError(*error);
+}
+
+absl::Status FuseRequest::ReplyUnsupported() {
+  RET_CHECK(!replied_) << "FuseRequest already replied";
+  return SendError(ReplyError::Of<ENOSYS>());
 }
 
 absl::Status FuseRequest::ReplyFailure(const absl::Status &status) {

@@ -62,6 +62,7 @@ TEST(ReplyRulesTextTest, EachConditionOfAnyKernelIsInTheHeaderOnce) {
                               "`oh.error <= -512`",
                               kEnds)),
       "7.3 rule other | fs/fuse/dir.c:other | words\n",
+      "7.3 fs/fuse/dev.c:fuse_dev_do_write other#1 | words\n",
       "7.3 fs/fuse/dir.c:other reply#1 if `x` | then returns 0 | else goes "
       "on\n");
   EXPECT_THAT(ReplyRulesHeader(table),

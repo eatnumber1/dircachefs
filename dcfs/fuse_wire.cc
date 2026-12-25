@@ -624,6 +624,7 @@ absl::StatusOr<ReplyError> ReplyError::FromErrno(int errnum) {
 std::optional<ReplyError> ReplyError::IfError(int errnum) {
   if (errnum == 0) return std::nullopt;
   if (errnum < 0 || errnum > kLargest) return ReplyError(ERANGE);
+  if (errnum == ENOSYS) return ReplyError(EOPNOTSUPP);
   return ReplyError(errnum);
 }
 

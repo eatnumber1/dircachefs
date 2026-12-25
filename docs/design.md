@@ -4162,6 +4162,20 @@ it holds (`DirCacheFS::PlaceholderAttr`). A daemon that has died answers nothing
 `test/qemu/guest/fault_lookup_test.cc:MountOverANameTest` shows each beside the
 native answer.
 
+### Errors the kernel remembers
+
+At an `ENOSYS` the kernel takes the operation for one that dcfs does not have,
+and asks for it no more while the mount lasts: an `fsync` and a `close` then
+succeed without dcfs, and ACLs are not asked for (`fuse_fsync`, `fuse_flush`,
+`fs/fuse/file.c`; `fuse_getxattr`, `fs/fuse/xattr.c`; Linux v7.3-rc7 and v6.12).
+A backing call can fail with it although the kernel has the call, under a
+seccomp filter that does not know it: a container runtime's, or one of systemd's
+with `SystemCallErrorNumber=ENOSYS`. So an errno known only at run time goes to
+the kernel by `ReplyError::IfError`, which makes `EOPNOTSUPP` of an `ENOSYS`,
+and only the opcodes that dcfs does not serve are answered `ENOSYS`, by name
+(`FuseRequest::ReplyUnsupported`). `tools/parser_proof/harness_reply.cc` proves
+the first for every int.
+
 ### Why the kernel is not told
 
 dcfs updates its own cache but does not tell the kernel of a change it

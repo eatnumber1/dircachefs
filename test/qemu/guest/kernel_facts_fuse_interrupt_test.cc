@@ -254,7 +254,7 @@ TEST(KernelFactsFuseInterruptTest, AnEagainReplyQueuesTheInterruptAgain) {
   ASSERT_THAT(Stop(t.caller), IsOk());
   ExpectInterruptOf(*t.fuse, t.statfs.unique);
   ExpectNothingReadable(*t.fuse);
-  t.fuse->Fail(t.statfs.unique | kInterruptBit, EAGAIN);
+  t.fuse->Fail(t.statfs.unique | kInterruptBit, ReplyError::Of<EAGAIN>());
   ExpectInterruptOf(*t.fuse, t.statfs.unique);
   t.fuse->SendStatfs(t.statfs.unique);
   ExpectNothingReadable(*t.fuse);
@@ -1108,7 +1108,7 @@ TEST(KernelFactsFuseInterruptTest,
     ASSERT_THAT(w, IsOk());
     ASSERT_THAT(syscalls::pidfd_send_signal(w->caller.pidfd, SIGUSR1), IsOk());
     ExpectInterruptOf(*w->fuse, w->statfs.unique);
-    w->fuse->Fail(w->statfs.unique, EINTR);
+    w->fuse->Fail(w->statfs.unique, ReplyError::Of<EINTR>());
     int status = WaitForEnd(w->caller.launched);
     ASSERT_TRUE(WIFEXITED(status)) << DescribeWaitStatus(status);
     EXPECT_EQ(WEXITSTATUS(status), kStatfsInterrupted);

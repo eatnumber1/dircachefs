@@ -443,7 +443,7 @@ void Unsupported(const Incoming &in) {
   FuseRequest fr(in.sink, in.request);
   // A failed reply is logged as any request's: at ERROR only if dcfs
   // produced it, not for one the kernel no longer waits for (ENOENT).
-  fr.ReplyFailureAndLogIfNotOk(fr.ReplyErrno(ENOSYS));
+  fr.ReplyFailureAndLogIfNotOk(fr.ReplyUnsupported());
 }
 
 // INIT and DESTROY, which SessionLoop hands to libfuse, and INTERRUPT,

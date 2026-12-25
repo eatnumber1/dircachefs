@@ -353,6 +353,13 @@ TEST(FuseWireErrorTest, AnErrnoOutsideTheKernelsRangeIsErange) {
   EXPECT_EQ(ErrnumOf(-EIO), ERANGE);
 }
 
+// The kernel never asks again for an op that was answered ENOSYS, so a backing
+// call's is told otherwise; an opcode dcfs does not serve says it by name.
+TEST(FuseWireErrorTest, ABackingsEnosysIsNoAnswerToAnOp) {
+  EXPECT_EQ(ErrnumOf(ENOSYS), EOPNOTSUPP);
+  EXPECT_EQ(ReplyError::Of<ENOSYS>().errnum(), ENOSYS);
+}
+
 // libfuse's fuse_reply_err(req, 0) is a success, so an error of 0 would turn
 // a successful RELEASE or UNLINK into a failure: it is refused.
 TEST(FuseWireErrorTest, ZeroIsNoError) {
