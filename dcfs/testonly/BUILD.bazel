@@ -1400,6 +1400,7 @@ SQL_GROUPS = {
     "dirty": "sql_exhaustive_dirty_test",
     "xattrs": "sql_exhaustive_xattrs_test",
     "forgotten": "sql_exhaustive_forgotten_test",
+    "held_mounts": "sql_exhaustive_held_mounts_test",
 }
 
 # The exhaustive tests of the functions that run statements with logic

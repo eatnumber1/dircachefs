@@ -322,8 +322,6 @@ attrs_valid) VALUES (1, ?, ?, ?, ?, 0, 0)
 SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE
 'sqlite\_%' ESCAPE '\'
 | todo
-SELECT connection FROM held_mounts ORDER BY connection
-| todo
 INSERT OR IGNORE INTO held_mounts (connection) VALUES (?)
 | todo
 SELECT inode, inode NOT IN (SELECT id FROM inodes) FROM dirty ORDER BY inode

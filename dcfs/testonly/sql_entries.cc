@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -26,6 +27,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/migrate.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/testonly/sql_exhaustive.h"
 
@@ -458,6 +460,11 @@ constexpr int kIdsForALimit = 3;
 constexpr int kRowsToShowALimit = 4;
 // The root and one inode below it.
 constexpr int64_t kSecondInode = 2;
+// Two connection numbers (the minors of two mounts' devices), and one that is
+// no number of a uint32.
+constexpr int64_t kFirstConnection = 2;
+constexpr int64_t kSecondConnection = 3;
+constexpr int64_t kNoConnection = (int64_t{1} << 32) + 2;
 
 // Whether some present name leads to the inode.
 bool IsNamed(SqlDb &db, int64_t id) {
@@ -567,6 +574,28 @@ SqlOutcome NamelessRows(const SqlDb &db, std::span<const SqlCell> args) {
     if (static_cast<int64_t>(out.rows.size()) < kLimit) {
       out.rows.push_back({id});
     }
+  }
+  return out;
+}
+
+// ListHeldMounts: the connections of the held_mounts rows, in order; and
+// InvalidArgument if a row holds no connection number (one that is no
+// uint32), which mount it stands for being then unknown.
+SqlOutcome HeldConnections(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  std::vector<int64_t> connections;
+  for (const SqlRow &row : SqlRowsOf(out.after, "held_mounts")) {
+    int64_t connection = row.Int("connection");
+    if (connection < 0 ||
+        connection > int64_t{std::numeric_limits<uint32_t>::max()}) {
+      return SqlOutcome{.code = absl::StatusCode::kInvalidArgument,
+                        .after = db};
+    }
+    connections.push_back(connection);
+  }
+  std::ranges::sort(connections);
+  for (int64_t connection : connections) {
+    out.rows.push_back({connection});
   }
   return out;
 }
@@ -1025,6 +1054,40 @@ std::vector<SqlEntry> MakeForgottenEntries() {
   return entries;
 }
 
+// The entries of the held mounts group: the connections of earlier runs.
+// AddHeldMount is left: its statement is INSERT OR IGNORE, whose logic is the
+// conflict clause, and no operator of the check changes one (it would be
+// INSERT without OR IGNORE, which fails on a connection already held).
+std::vector<SqlEntry> MakeHeldMountEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(SqlEntry{
+      .name = "ListHeldMounts",
+      .group = SqlGroup::kHeldMounts,
+      .tables = {"held_mounts"},
+      .statements = {kSqlListHeldMounts},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::vector<uint32_t> connections,
+                         ListHeldMounts(ctx.db));
+        std::vector<SqlCells> rows;
+        rows.reserve(connections.size());
+        for (uint32_t connection : connections) {
+          rows.push_back({int64_t{connection}});
+        }
+        return rows;
+      },
+      .spec = HeldConnections,
+      .equivalent =
+          {{.mutant = "SELECT connection FROM held_mounts ORDER: drop ORDER BY "
+                      "term connection",
+            .reason = "the connection is the table's rowid, which the plan "
+                      "walks in order"}},
+      // Rows with two connections that are numbers, and one that is not.
+      .ids = {kFirstConnection, kSecondConnection, kNoConnection}});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
@@ -1036,6 +1099,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeForgottenEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeHeldMountEntries()) {
     entries.push_back(std::move(entry));
   }
   return entries;

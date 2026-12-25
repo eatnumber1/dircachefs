@@ -205,7 +205,7 @@ struct SqlScopeShape {
 // The groups of entries, each with a target of its own (BUILD.bazel names
 // them; sql_exhaustive_check_test checks that it does, and that each group has
 // an entry).
-enum class SqlGroup { kCore, kDirty, kXattrs, kForgotten, kCount };
+enum class SqlGroup { kCore, kDirty, kXattrs, kForgotten, kHeldMounts, kCount };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
 // The name of the group, as BUILD.bazel gives it to its target.
 std::string_view SqlGroupName(SqlGroup group);

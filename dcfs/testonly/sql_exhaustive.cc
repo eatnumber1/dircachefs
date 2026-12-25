@@ -1938,6 +1938,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "xattrs";
     case SqlGroup::kForgotten:
       return "forgotten";
+    case SqlGroup::kHeldMounts:
+      return "held_mounts";
     case SqlGroup::kCount:
       break;
   }

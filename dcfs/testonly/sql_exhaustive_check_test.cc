@@ -361,5 +361,14 @@ TEST(SqlPlants, ForgetEveryRemovalThatAnswers) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
+// A list of the held mounts that is not in order: reversed.
+TEST(SqlPlants, ListHeldMountsThatIsReversed) {
+  SqlEntry entry =
+      PlantedEntry("ListHeldMounts", [](std::vector<SqlCells> rows) {
+        return std::vector<SqlCells>{rows.rbegin(), rows.rend()};
+      });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 }  // namespace
 }  // namespace dcfs
