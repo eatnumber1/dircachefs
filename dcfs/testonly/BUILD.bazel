@@ -1519,6 +1519,7 @@ cc_test(
     data = [
         "sql_complexity.txt",
         "sql_exhaustive_todo.txt",
+        "//dcfs:released_schema_files",
         "//dcfs:sql_users",
     ],
     deps = [
@@ -1534,9 +1535,12 @@ cc_test(
         "//dcfs:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

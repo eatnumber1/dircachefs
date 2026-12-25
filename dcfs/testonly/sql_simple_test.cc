@@ -64,10 +64,13 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -79,6 +82,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/string_view.h"
 #include "dcfs/device_id.h"
 #include "dcfs/migrate.h"
 #include "dcfs/sql_statements.h"
@@ -1272,6 +1276,276 @@ TEST_F(SqlSimpleTest, EveryStatementWithLogicHasATestOrIsOnTheList) {
   std::vector<std::string> problems =
       GateProblems(judged, todo, ExhaustivelyTested());
   EXPECT_TRUE(problems.empty()) << absl::StrJoin(problems, "\n");
+}
+
+// ---- Schema steps that write rows -------------------------------------------
+
+// The statements of `script`, each as far as the `;` where SQLite says a
+// statement is complete (a trigger's body has its own).
+std::vector<std::string> SplitScript(std::string_view script) {
+  std::vector<std::string> statements;
+  size_t from = 0;
+  for (size_t at = script.find(';'); at != std::string_view::npos;
+       at = script.find(';', at + 1)) {
+    std::string candidate(script.substr(from, at + 1 - from));
+    if (sqlite3_complete(candidate.c_str()) != 0) {
+      statements.push_back(std::move(candidate));
+      from = at + 1;
+    }
+  }
+  if (!absl::StripAsciiWhitespace(script.substr(from)).empty()) {
+    statements.emplace_back(script.substr(from));
+  }
+  return statements;
+}
+
+// A statement of a script that writes rows, and the tables it writes.
+struct WritingStatement {
+  std::string sql = {};
+  std::string tables = {};
+};
+
+// What the authorizer was asked while a statement prepared: the action and
+// the name it concerns (a table, for those that matter here).
+struct Asked {
+  int action = 0;
+  std::string name = {};
+};
+
+// Whether another table of the database has a foreign key to `table`.
+absl::StatusOr<bool> IsReferred(sqlite3::Connection &conn,
+                                std::string_view table) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                   conn.Prepared("SELECT 1 FROM sqlite_schema AS m,"
+                                 " pragma_foreign_key_list(m.name) AS f"
+                                 " WHERE m.type = 'table'"
+                                 " AND f.\"table\" = ?1 COLLATE NOCASE"
+                                 " AND m.name <> ?1 COLLATE NOCASE"));
+  RETURN_IF_ERROR(stmt->Bind(1, table));
+  ASSIGN_OR_RETURN(bool referred, stmt->Step());
+  // Not left to hold the schema, which the statement being judged may drop.
+  RETURN_IF_ERROR(stmt->Reset());
+  return referred;
+}
+
+bool IsDrop(int action) {
+  return action == SQLITE_DROP_TABLE || action == SQLITE_DROP_TEMP_TABLE;
+}
+
+bool IsCreate(int action) {
+  return action == SQLITE_CREATE_TABLE || action == SQLITE_CREATE_TEMP_TABLE;
+}
+
+bool IsRowWrite(int action) {
+  return action == SQLITE_INSERT || action == SQLITE_UPDATE ||
+         action == SQLITE_DELETE;
+}
+
+// Whether one thing a statement asked is a write of rows of its table:
+// SQLite reports a DROP TABLE as a drop and as a delete of that table, and
+// that is a write only of a table that another's foreign key refers to; and
+// the table that CREATE TABLE ... AS SELECT makes is filled.
+absl::StatusOr<bool> IsWrite(sqlite3::Connection &conn, const Asked &a,
+                             bool drops, bool selects) {
+  if (drops) {
+    ASSIGN_OR_RETURN(bool referred, IsReferred(conn, a.name));
+    return referred && (IsRowWrite(a.action) || IsDrop(a.action));
+  }
+  return IsRowWrite(a.action) || (selects && IsCreate(a.action));
+}
+
+// The tables whose rows a statement that asked `asked` writes: those it
+// inserts into, updates or deletes from, and its triggers do, the schema's
+// own tables left out; the table that CREATE TABLE ... AS SELECT fills; and
+// one that DROP TABLE drops while another's foreign key refers to it (the drop
+// deletes its rows first, and the deletion cascades). A plain CREATE TABLE,
+// the drop of a table that nothing refers to and ALTER TABLE are DDL alone.
+absl::StatusOr<std::vector<std::string>> WrittenTables(
+    sqlite3::Connection &conn, std::span<const Asked> asked) {
+  bool selects = absl::c_any_of(
+      asked, [](const Asked &a) { return a.action == SQLITE_SELECT; });
+  absl::btree_set<std::string> dropped;
+  for (const Asked &a : asked) {
+    if (IsDrop(a.action)) dropped.insert(a.name);
+  }
+  std::vector<std::string> tables;
+  for (const Asked &a : asked) {
+    if (a.name.empty() || absl::StartsWith(a.name, "sqlite_")) continue;
+    ASSIGN_OR_RETURN(bool writes,
+                     IsWrite(conn, a, dropped.contains(a.name), selects));
+    if (writes && !absl::c_linear_search(tables, a.name)) {
+      tables.push_back(a.name);
+    }
+  }
+  return tables;
+}
+
+// The statements of `script` that write rows, found by running it on `conn`
+// a statement at a time, so that each prepares against what the ones before
+// it made. A comment, a column named update_x and DDL are no write.
+absl::StatusOr<std::vector<WritingStatement>> WritingStatements(
+    sqlite3::Connection &conn, std::string_view script) {
+  ::sqlite3 *db = conn.Get();
+  std::vector<Asked> asked;
+  // A generic lambda, so that no `const char *` is declared here: SQLite's
+  // callback takes them.
+  sqlite3_set_authorizer(
+      db,
+      [](void *absl_nonnull noted, int action, auto name, auto, auto, auto) {
+        static_cast<std::vector<Asked> *>(noted)->push_back(
+            {.action = action,
+             .name = std::string(absl::NullSafeStringView(name))});
+        return SQLITE_OK;
+      },
+      &asked);
+  absl::Cleanup off = [&] { sqlite3_set_authorizer(db, nullptr, nullptr); };
+  std::vector<WritingStatement> writing;
+  for (const std::string &sql : SplitScript(script)) {
+    asked.clear();
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db, sql.data(), static_cast<int>(sql.size()), &stmt,
+                           nullptr) != SQLITE_OK) {
+      return InternalErrorBuilder()
+             << "a step does not prepare: " << sqlite3_errmsg(db);
+    }
+    if (stmt == nullptr) continue;
+    std::vector<Asked> preparing = std::move(asked);
+    asked.clear();
+    ASSIGN_OR_RETURN(std::vector<std::string> tables,
+                     WrittenTables(conn, preparing));
+    if (!tables.empty()) {
+      writing.push_back({.sql = sql, .tables = absl::StrJoin(tables, ", ")});
+    }
+    int rc = sqlite3_step(stmt);
+    while (rc == SQLITE_ROW) rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+      return InternalErrorBuilder()
+             << "a step does not run: " << sqlite3_errmsg(db);
+    }
+  }
+  return writing;
+}
+
+// What is wrong with the steps: one whose statement writes rows and has no
+// exhaustive entry. A step changes the rows of a cache that an update keeps
+// (docs/rules/design/no-backcompat.md). They run in order on one database,
+// as a user's cache gets them, which `oldest` makes: the schema of the
+// first step's `from`, a release's (OldestKept); the schema of a later step
+// has no file, it is what the steps before it make.
+std::vector<std::string> StepProblems(
+    std::span<const SchemaStep> steps,
+    const absl::btree_set<std::string> &tested,
+    absl::FunctionRef<absl::StatusOr<sqlite3::Connection>(int)> oldest) {
+  std::vector<std::string> problems;
+  if (steps.empty()) return problems;
+  absl::StatusOr<sqlite3::Connection> conn = oldest(steps.front().from);
+  if (!conn.ok()) {
+    problems.push_back(absl::StrCat("the schema of the first step, v",
+                                    steps.front().from, ": ", conn.status()));
+    return problems;
+  }
+  for (const SchemaStep &step : steps) {
+    absl::StatusOr<std::vector<WritingStatement>> writing =
+        WritingStatements(*conn, step.sql);
+    if (!writing.ok()) {
+      problems.push_back(absl::StrCat("schema step from v", step.from, ": ",
+                                      writing.status()));
+      return problems;
+    }
+    for (const WritingStatement &w : *writing) {
+      if (!tested.contains(Normalize(w.sql))) {
+        problems.push_back(absl::StrCat(
+            "schema step from v", step.from, " writes rows of ", w.tables,
+            " and has no exhaustive test: add an entry to "
+            "dcfs/testonly/sql_entries.cc (the SqlEntry's statements name it) "
+            "for: ",
+            Normalize(w.sql)));
+      }
+    }
+  }
+  return problems;
+}
+
+TEST(SqlSimpleSteps, AStepThatWritesRowsNeedsAnEntryAndOneOfDdlDoesNot) {
+  auto scratch = [](int) { return Scratch(); };
+  auto problems = [&](std::string_view sql,
+                      const absl::btree_set<std::string> &tested = {}) {
+    std::vector<SchemaStep> steps = {{.from = 1, .sql = sql}};
+    return absl::StrJoin(StepProblems(steps, tested, scratch), "\n");
+  };
+  // Not data: DDL, a comment, a column named for an update.
+  EXPECT_THAT(
+      problems("ALTER TABLE t ADD COLUMN update_x INTEGER;"
+               "CREATE INDEX t_x ON t (update_x); -- UPDATE t SET b = 1"),
+      IsEmpty());
+  std::string update = "UPDATE t SET b = 1 WHERE id = 1;";
+  EXPECT_THAT(problems(update),
+              HasSubstr("add an entry to dcfs/testonly/sql_entries.cc"));
+  // The same statement with an entry that has it passes.
+  EXPECT_THAT(problems(update, {Normalize(update)}), IsEmpty());
+  // A write that is a trigger's: the statement is a write of both tables.
+  EXPECT_THAT(problems("UPDATE trig SET v = 2 WHERE id = 1;"),
+              HasSubstr("rows of trig, u"));
+  EXPECT_THAT(problems("WITH c AS (SELECT 1) DELETE FROM t;"),
+              HasSubstr("rows of t, cascading"));
+  // Insert, replace and delete are writes, too.
+  EXPECT_THAT(problems("REPLACE INTO u (x, y) VALUES (1, 1);"),
+              HasSubstr("rows of u "));
+}
+
+// Steps run in order on one database: the second writes a column that only
+// the first makes, and there is no schema of the version between them.
+TEST(SqlSimpleSteps, ALaterStepSeesWhatTheEarlierOnesMade) {
+  std::vector<SchemaStep> steps = {
+      {.from = 1, .sql = "ALTER TABLE u ADD COLUMN made INTEGER;"},
+      {.from = 2, .sql = "UPDATE u SET made = 1;"},
+  };
+  // Only the schema of the first step's version exists.
+  auto oldest = [](int version) -> absl::StatusOr<sqlite3::Connection> {
+    if (version != 1) return NotFoundErrorBuilder() << "no such release";
+    return Scratch();
+  };
+  EXPECT_THAT(StepProblems(steps, {}, oldest),
+              ElementsAre(HasSubstr("schema step from v2 writes rows of u")));
+}
+
+// What SQLite reports of the statements that are not plain DML.
+TEST(SqlSimpleSteps, CreateAsSelectAndDropOfAReferredTableAreWrites) {
+  auto problems = [](std::string_view sql) {
+    std::vector<SchemaStep> steps = {{.from = 1, .sql = sql}};
+    return absl::StrJoin(StepProblems(steps, {}, [](int) { return Scratch(); }),
+                         "\n");
+  };
+  // CREATE TABLE ... AS SELECT fills the table it makes; a plain one does not.
+  EXPECT_THAT(problems("CREATE TABLE made AS SELECT x, y FROM u;"),
+              HasSubstr("rows of made "));
+  EXPECT_THAT(problems("CREATE TABLE plain (a INTEGER, b TEXT) STRICT;"),
+              IsEmpty());
+  // A drop of a table that nothing refers to is DDL; one that a foreign key
+  // refers to deletes its rows first and cascades.
+  EXPECT_THAT(problems("DROP TABLE u;"), IsEmpty());
+  EXPECT_THAT(problems("DROP TABLE t;"), HasSubstr("rows of t, cascading"));
+  EXPECT_THAT(problems("DROP TABLE par;"), HasSubstr("rows of par "));
+  EXPECT_THAT(problems("DROP TABLE kid;"), IsEmpty());
+  // ALTER TABLE ... DROP COLUMN, a rename and an added column are DDL.
+  EXPECT_THAT(problems("ALTER TABLE u DROP COLUMN y;"), IsEmpty());
+  EXPECT_THAT(problems("ALTER TABLE u RENAME COLUMN y TO z;"), IsEmpty());
+}
+
+// The steps there are: each statement of one that writes rows has an entry.
+TEST_F(SqlSimpleTest, EveryStatementOfASchemaStepThatWritesRowsHasAnEntry) {
+  auto released = [](int version) -> absl::StatusOr<sqlite3::Connection> {
+    ASSIGN_OR_RETURN(sqlite3::Connection conn,
+                     sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+    ASSIGN_OR_RETURN(std::string schema,
+                     ReadFileToString(absl::StrCat(
+                         "dcfs/released_schemas/schema_v", version, ".sql")));
+    RETURN_IF_ERROR(conn.ExecScript(schema));
+    return conn;
+  };
+  EXPECT_THAT(StepProblems(kSchemaSteps, ExhaustivelyTested(), released),
+              IsEmpty());
 }
 
 // ---- The complexity of statements, triggers and functions (F3097) ----------

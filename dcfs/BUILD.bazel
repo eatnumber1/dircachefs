@@ -3758,6 +3758,15 @@ qemu_cc_test(
     ],
 )
 
+# The schemas that releases made, for the test of the steps that write rows
+# (//dcfs/testonly:sql_simple_test).
+filegroup(
+    name = "released_schema_files",
+    testonly = True,
+    srcs = glob(["released_schemas/*"]),
+    visibility = ["//dcfs/testonly:__pkg__"],
+)
+
 # The steps from an older schema to this build's (schema_steps_test.cc). The
 # README is among the data so that there is some before the first release has
 # left its schema.
