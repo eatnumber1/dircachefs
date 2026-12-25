@@ -86,7 +86,8 @@ WireTimeout ToWireTimeout(absl::Duration timeout);
 // no error: a success is EncodeReplyHeader(unique, 0), so FromErrno refuses it
 // (InvalidArgument). ENOSYS becomes EOPNOTSUPP: at an ENOSYS the kernel stops
 // asking for the op, and FSYNC and FLUSH then succeed without dcfs
-// (docs/design.md, "Errors the kernel remembers").
+// (docs/design.md, "Errors the kernel remembers"; pinned:
+// FuseEnosysFactsTest.AnOpAnsweredEnosysIsAskedForNoMore).
 class ReplyError {
  public:
   // The largest error the kernel takes in a reply (fs/fuse/dev.c:

@@ -4880,10 +4880,10 @@ kernel_facts_test(
 
 # What the kernel checks of its own on a FUSE mount, and what it asks first
 # (guest/kernel_facts_fuse_checks_test.cc): only a chmod sends a SETATTR with a
-# mode, a failed LOOKUP detaches what is mounted on the name, and attributes
-# whose timeout has ended let nobody through a directory. On 6.12, 6.18 and the
-# latest kernel, with neither dcfs nor its protocol's code: in the default gate,
-# as the other kernel facts.
+# mode, a failed LOOKUP detaches what is mounted on the name, an op answered
+# ENOSYS is asked for no more, and attributes whose timeout has ended let nobody
+# through a directory. On 6.12, 6.18 and the latest kernel, with neither dcfs
+# nor its protocol's code: in the default gate, as the other kernel facts.
 kernel_facts_test(
     name = "kernel_facts_fuse_checks_test",
     size = "small",
@@ -4897,8 +4897,10 @@ kernel_facts_test(
         "//dcfs:status",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:core_headers",
         "@absl//absl/functional:function_ref",
+        "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",

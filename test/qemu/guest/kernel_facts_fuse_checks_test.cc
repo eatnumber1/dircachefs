@@ -27,8 +27,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/functional/function_ref.h"
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -63,6 +65,7 @@ constexpr mode_t kDirMode = 0755;
 constexpr mode_t kSetidMode = 06777;
 constexpr uint64_t kFileSize = 4096;
 constexpr uint32_t kMaxWrite = 4096;
+constexpr std::string_view kXattr = "user.k";
 // The longest timeout. Pinned:
 // FuseTimeoutFactsTest.TheLongestTimeoutHasNotEndedAtTheNextWalk
 constexpr uint64_t kLongest = std::numeric_limits<uint64_t>::max();
@@ -77,6 +80,8 @@ struct Answers {
   // reply that has them.
   int getattr_error = 0;
   uint64_t dir_attr_timeout = kLongest;
+  // Of an FSYNC, a FLUSH and a GETXATTR of user.k.
+  int op_error = 0;
 };
 
 // clang's -Wthread-safety-negative reads `!mutex_` in an annotation through an
@@ -89,9 +94,9 @@ struct Answers {
 }
 
 // A FUSE server on a thread of its own, granted FUSE_HANDLE_KILLPRIV_V2 and
-// mounted with default_permissions, as dcfs. It records each LOOKUP, GETATTR
-// and SETATTR before it replies, so a syscall that waited for the reply returns
-// after the record is made.
+// mounted with default_permissions, as dcfs. It records each LOOKUP, GETATTR,
+// SETATTR, FSYNC, FLUSH and GETXATTR of user.k before it replies, so a syscall
+// that waited for the reply returns after the record is made.
 class Server {
  public:
   static absl::StatusOr<std::unique_ptr<Server>> Mount(std::string_view name) {
@@ -117,8 +122,12 @@ class Server {
   ~Server() {
     {
       absl::MutexLock lock(mutex_);
+      // Said before a wait that a file nobody closes would never end.
+      if (open_files_ > 0) {
+        LOG(INFO) << "waiting for the RELEASE of " << open_files_ << " files";
+      }
       auto all_released = [this]() ABSL_SHARED_LOCKS_REQUIRED(mutex_) {
-        return open_files_ == 0;
+        return open_files_ == 0 || !serving_goes_on_;
       };
       mutex_.Await(absl::Condition(&all_released));
     }
@@ -150,7 +159,11 @@ class Server {
       : mountpoint_(std::move(mountpoint)),
         device_(std::move(device)),
         buffer_(std::move(buffer)),
-        serving_([this] { Serve(); }) {}
+        serving_([this] {
+          Serve();
+          absl::MutexLock lock(mutex_);
+          serving_goes_on_ = false;
+        }) {}
 
   template <typename T>
   static T BodyAs(std::span<const char> body) {
@@ -236,11 +249,18 @@ class Server {
         Reply(header, out);
         return;
       }
-      case FUSE_GETXATTR:  // of security.capability, before a change
-        Send(header, ENODATA, "");
+      case FUSE_GETXATTR:
+        AnswerGetxattr(header, body, answers);
+        return;
+      case FUSE_FSYNC:
+        Record("FSYNC");
+        Send(header, answers.op_error, "");
+        return;
+      case FUSE_FLUSH:
+        Record("FLUSH");
+        Send(header, answers.op_error, "");
         return;
       case FUSE_FALLOCATE:
-      case FUSE_FLUSH:
         Send(header, 0, "");
         return;
       case FUSE_RELEASE:
@@ -301,6 +321,19 @@ class Server {
     Reply(header, out);
   }
 
+  // ENODATA of any but user.k: of security.capability, before a change.
+  void AnswerGetxattr(const fuse_in_header &header, std::span<const char> body,
+                      const Answers &answers)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    std::span<const char> name = body.subspan(sizeof(fuse_getxattr_in));
+    if (!std::string_view(name.data(), name.size()).starts_with(kXattr)) {
+      Send(header, ENODATA, "");
+      return;
+    }
+    Record("GETXATTR");
+    Send(header, answers.op_error, "");
+  }
+
   void AnswerAttr(const fuse_in_header &header, const Answers &answers)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     fuse_attr_out out = {};
@@ -350,6 +383,7 @@ class Server {
   Answers answers_ ABSL_GUARDED_BY(mutex_);
   // The files and directories opened whose RELEASE is not answered yet.
   int open_files_ ABSL_GUARDED_BY(mutex_) = 0;
+  bool serving_goes_on_ ABSL_GUARDED_BY(mutex_) = true;
   std::vector<std::string> records_ ABSL_GUARDED_BY(mutex_);
   // Last, so that it starts once the members it uses are made.
   std::thread serving_;
@@ -500,6 +534,59 @@ TEST(FuseRevalidateFactsTest, AFailedLookupDetachesWhatIsMountedOnTheName) {
   EXPECT_EQ(MkdirOverAMount({.lookup_error = EINTR}), "EINTR, mounted");
   // Another object of the same number.
   EXPECT_EQ(MkdirOverAMount({.generation = 2}), "EEXIST, detached");
+}
+
+// ---------------------------------------------------------------------------
+// An op that was answered ENOSYS is asked for no more
+//
+// The kernel takes it for one the server does not have (fc->no_fsync and
+// no_flush, fs/fuse/file.c:fuse_fsync and fuse_flush; no_getxattr,
+// fs/fuse/xattr.c:fuse_getxattr): an fsync and a close then succeed without the
+// server, and an xattr is EOPNOTSUPP. So no backing call's ENOSYS may reach it.
+// ---------------------------------------------------------------------------
+
+// What `op` of "f" says and the `request`s it sends, twice, on a mount that
+// answers it with `error`.
+std::string Twice(std::string_view request, int error,
+                  absl::FunctionRef<absl::Status(const std::string &file)> op) {
+  absl::StatusOr<std::unique_ptr<Server>> server = Server::Mount("twice");
+  if (!server.ok()) return absl::StrCat(server.status());
+  (*server)->Set({.op_error = error});
+  std::vector<std::string> said;
+  for (int i = 0; i < 2; ++i) {
+    std::string outcome = Outcome(op((*server)->In("f")));
+    said.push_back(absl::StrCat(outcome, " after ",
+                                absl::c_count((*server)->Take(), request)));
+  }
+  return absl::StrJoin(said, ", ");
+}
+
+TEST(FuseEnosysFactsTest, AnOpAnsweredEnosysIsAskedForNoMore) {
+  auto open = [](const std::string &file) {
+    return BackingOpenat(DirFd::Cwd(), file, O_RDWR);
+  };
+  auto fsync = [&](const std::string &file) -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor fd, open(file));
+    return BackingFsync(fd);
+  };
+  EXPECT_EQ(Twice("FSYNC", ENOSYS, fsync), "ok after 1, ok after 0");
+  EXPECT_EQ(Twice("FSYNC", EOPNOTSUPP, fsync),
+            "EOPNOTSUPP after 1, EOPNOTSUPP after 1");
+  auto close = [&](const std::string &file) -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor fd, open(file));
+    return fd.Close();
+  };
+  EXPECT_EQ(Twice("FLUSH", ENOSYS, close), "ok after 1, ok after 0");
+  EXPECT_EQ(Twice("FLUSH", EOPNOTSUPP, close),
+            "EOPNOTSUPP after 1, EOPNOTSUPP after 1");
+  auto getxattr = [](const std::string &file) {
+    char value = 0;
+    return BackingGetxattr(file, kXattr, &value, 1).status();
+  };
+  EXPECT_EQ(Twice("GETXATTR", ENOSYS, getxattr),
+            "EOPNOTSUPP after 1, EOPNOTSUPP after 0");
+  EXPECT_EQ(Twice("GETXATTR", EOPNOTSUPP, getxattr),
+            "EOPNOTSUPP after 1, EOPNOTSUPP after 1");
 }
 
 // ---------------------------------------------------------------------------

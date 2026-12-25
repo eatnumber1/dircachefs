@@ -4284,6 +4284,7 @@ At an `ENOSYS` the kernel takes the operation for one that dcfs does not have,
 and asks for it no more while the mount lasts: an `fsync` and a `close` then
 succeed without dcfs, and ACLs are not asked for (`fuse_fsync`, `fuse_flush`,
 `fs/fuse/file.c`; `fuse_getxattr`, `fs/fuse/xattr.c`; Linux v7.3-rc7 and v6.12).
+Pinned: `FuseEnosysFactsTest.AnOpAnsweredEnosysIsAskedForNoMore`.
 A backing call can fail with it although the kernel has the call, under a
 seccomp filter that does not know it: a container runtime's, or one of systemd's
 with `SystemCallErrorNumber=ENOSYS`. So an errno known only at run time goes to
