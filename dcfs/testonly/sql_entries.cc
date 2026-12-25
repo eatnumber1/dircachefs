@@ -30,6 +30,8 @@ namespace {
 // other order: what shows the ORDER BY on the directory.
 constexpr int kRowsToShowAnOrder = 6;
 constexpr int kRowsForTwoStubs = 6;
+// A directory, a name's inode below it, and one below that.
+constexpr int kIdsForADepthOfTwo = 3;
 
 int64_t Number(const SqlCell &cell) { return std::get<int64_t>(cell); }
 
@@ -327,7 +329,7 @@ std::vector<SqlEntry> MakeEntries() {
       .vary = {"xattrs.value"},
       // Three inodes, and rows in them and their names only: a walk of depth
       // two, and a name from another directory to an inode below.
-      .second = SqlScopeShape{.ids = 3,
+      .second = SqlScopeShape{.ids = kIdsForADepthOfTwo,
                               .row_tables = {"inodes", "dentries"},
                               .rows_max = kRowsForTwoStubs},
       .equivalent = {
