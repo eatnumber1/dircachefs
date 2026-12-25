@@ -2468,13 +2468,65 @@ operation reaches; a user address kept as an integer; pages taken by a number
 (`pin_user_pages_fast`). Left out: what goes to a `seq_file`
 (`fuse_dev_show_fdinfo` in 6.18 and 7.3, `fuse_show_options` in all three),
 which carries no request and is not read by /dev/fuse. A digest covers the
-functions its line names and no others, no macro, no config and no assembly.
+functions its line names and no others, a macro only where the line names it,
+no config and no assembly.
 
 Taken for granted: what an `ops` pointer of a pipe's buffer calls is one of the
 kernel's own, those read with it; and that a function which takes a `void *` and
 is given an iov_iter or the like (`kfree`) does not know it for one. Assembly
 but `get_user`'s, a store by a user pointer and a conversion of one are refused
 where the memory may be the daemon's.
+
+### The rules of a reply
+
+What the kernel holds the daemon's answers to is read from its source too
+(`ReplyRows`, replies.cc, 2026-12-24): a daemon that breaks a rule is told
+`-EINVAL` or `-ENOENT`, has the program told `-EIO`, or loses the inode. The
+first rows paid at once with two rules from a stable release later than the rc
+that was read by hand: in 7.3.9 LISTXATTR may give no name over 255 bytes
+(`fuse_verify_xattr_list`), and a name that READDIRPLUS lists with a NUL in it
+is not kept (`fuse_direntplus_link`).
+
+- *What the daemon wrote* is a field of a struct that the uapi header has it
+  write, wherever that struct lies, and what is made of one: locals, parameters
+  and results that are given such a value, and, in dev.c, how long what it
+  writes is. The header's names say who writes a struct (`_in`, `_out`); the
+  others are listed (`kRecords`), and one that is not fails the rows.
+- *A rule* is a condition on such a value whose two sides come to different
+  ends. An end is what every path from there returns, by the function's own CFG
+  with its constants, so that `err = -EIO; goto out;` is `returns -EIO`; and
+  whether the inode is made bad. It is what the function returns, and not what
+  anybody gets: `fuse_direntplus_link` returns `-EIO` for that NUL, and its
+  caller forgets the node and lists the name all the same.
+- *The other conditions* have a line each in reply_conditions.txt, so that the
+  diff of a new kernel shows which is new. They are of these kinds:
+  `fuse_dentry_settime` asks whether an entry is valid for no time at all;
+  `fuse_change_attributes_i` whether the size is another than the inode's;
+  `fuse_direct_io` whether a read came out short.
+- *The rules a person read* are in reply_rules_read.txt, each with the functions
+  it was read in and the digest of their text for each kernel, as
+  user_memory_read.txt has (`ReadIn`): a changed function asks to be read again.
+  They are those that the code above cannot see: an OPEN's flags and its backing
+  id, which the kernel keeps in the inode and asks about later (iomode.c, the
+  ones that matter most to dcfs), and which has the kernel open the backing file
+  once more for each open; INIT's, whose function returns nothing and marks a
+  field; and those of a helper outside fs/fuse.
+
+Not followed, each with its fixture (`TheLimitsOfWhatIsFollowed`), so that a
+rule of these kinds is found by reading alone:
+
+- a value the kernel keeps in a struct of its own and asks about later, or
+  stores through a pointer;
+- a helper outside fs/fuse that refuses (`vfs_setpos`), and what is found by a
+  value, as an inode by its node id;
+- a clamp, which is a condition with no rule at most (`max_pages`), and a mask,
+  which is nothing at all (`attr->mode & 07777`): what the daemon said is
+  changed, and nobody is told;
+- an integer that is in no struct of the header, as the argument of
+  `FUSE_DEV_IOC_BACKING_CLOSE`;
+- what a function does with an error the daemon answered, but the range the
+  header's must be in, as near every `if (err)` would be a row; and how long the
+  last argument of an answer came out.
 
 ### What "complete" means
 

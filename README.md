@@ -2089,6 +2089,10 @@ recovery protocol, concurrency, and the test strategy.
   EINVAL. On a file made immutable since a writable open, such a READ is
   EPERM where the native descriptor reads on
   (`dcfs/dir_cache_fs_test.cc:DirCacheFSTest.ADirectReadOrWriteWhoseReopenTheBackingRefusesFails`).
+- **A program refused by fanotify or by a security module on the backing
+  sees `EIO`.** The kernel opens the backing file itself for each open of a
+  file through dcfs, and answers any failure of that with `EIO`, not with
+  the refusal's own error (`EPERM`, `EACCES`).
 - **inotify and fanotify on the mount see only changes made through the
   mount.** A change made on the backing raises no event on the mount, as
   the exclusive-access rule above implies.
