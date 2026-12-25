@@ -582,13 +582,13 @@ TEST(FuseWireEncodeTest, InvalInodeIsANotification) {
 // ---- Directory entries ----
 
 TEST(FuseWireDirentTest, SizesArePaddedToEightBytes) {
-  // FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET + n) for names of 1, 7, 8, 9 and 255
-  // (NAME_MAX) bytes, and FUSE_NAME_OFFSET_DIRENTPLUS's.
+  // FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET + n) for names of 1 to 255 (NAME_MAX)
+  // bytes, and FUSE_NAME_OFFSET_DIRENTPLUS's.
   constexpr size_t kName7 = 7;
   constexpr size_t kName8 = 8;
   constexpr size_t kName9 = 9;
   constexpr size_t kNameMax = 255;
-  for (size_t n : {size_t{1}, kName7, kName8, kName9, kNameMax}) {
+  for (size_t n = 1; n <= kNameMax; ++n) {
     SCOPED_TRACE(n);
     EXPECT_EQ(DirentWriter::Size(n), FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET + n));
     EXPECT_EQ(DirentWriter::PlusSize(n),

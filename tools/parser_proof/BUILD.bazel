@@ -329,6 +329,10 @@ proof_shape(
 # The answers, each harness saying what is assumed: the header of any, a success
 # or an error, for every int that is said to be an errno; and the answer to INIT
 # for every offer.
+DIRENT_PROOFS = {
+    "reply_readdir": [],
+    "reply_readdirplus": ["PLUS=1"],
+}
 REPLY_PROOFS = {
     "reply_header": ("harness_reply.cc", ":reply_rules_lib"),
     "reply_init": ("harness_init.cc", "//dcfs:fuse_init_policy"),
@@ -343,11 +347,23 @@ REPLY_PROOFS = {
     for name, (source, dep) in REPLY_PROOFS.items()
 ]
 
+# The answer to READDIR and to READDIRPLUS, with names of up to 8 bytes: every
+# length of the padding, and none.
+[
+    proof_shape(
+        name = name,
+        source = "harness_dirents.cc",
+        defines = defines,
+        deps = ["@absl//absl/time"],
+    )
+    for name, defines in DIRENT_PROOFS.items()
+]
+
 # Their names, for reply_answers_test of tools/fuse_extract.
 write_file(
     name = "reply_proofs",
     out = "reply_proofs.txt",
-    content = REPLY_PROOFS.keys() + [""],
+    content = REPLY_PROOFS.keys() + DIRENT_PROOFS.keys() + [""],
     visibility = ["//tools/fuse_extract:__pkg__"],
 )
 
@@ -753,6 +769,53 @@ canary(
     )},
     src = "//dcfs:fuse_init_policy.cc",
     deps = ["//dcfs:fuse_init_policy"],
+)
+
+canary(
+    name = "plant_an_entry_that_does_not_fit",
+    what = "second-fits",
+    shape_source = "harness_dirents.cc",
+    # By the bytes of the name's padding.
+    plant = {
+        "  size_t size = Size(name.size());\n  if (size > buffer_.size() - used_)": (
+            "  size_t size = Size(name.size());\n" +
+            "  if (size > buffer_.size() - used_ && used_ == 0)"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_a_plus_entry_that_does_not_fit",
+    what = "second-fits",
+    shape_source = "harness_dirents.cc",
+    # The tool looks for a find on each length's path, which takes it long.
+    name_max = 1,
+    defines = ["PLUS=1"],
+    plant = {
+        "  size_t size = PlusSize(name.size());\n  if (size > buffer_.size() - used_)": (
+            "  size_t size = PlusSize(name.size());\n" +
+            "  if (size > buffer_.size() - used_ && used_ == 0)"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+    deps = ["@absl//absl/time"],
+)
+
+canary(
+    name = "plant_padding_that_is_not_zero",
+    what = "name-and-padding",
+    shape_source = "harness_dirents.cc",
+    plant = {"  Store(out.last(sizeof(uint64_t)), uint64_t{0});\n": ""},
+    src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_the_size_for_the_next_offset",
+    what = "off",
+    shape_source = "harness_dirents.cc",
+    plant = {"dirent.off = next_offset;": "dirent.off = next_offset + size;"},
+    src = "//dcfs:fuse_wire.cc",
 )
 
 canary(

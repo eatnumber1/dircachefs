@@ -168,6 +168,9 @@ void ForwardMove(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
       SpanOf(static_cast<unsigned char *absl_nonnull>(d), n);
   std::span<const unsigned char> from =
       SpanOf(static_cast<const unsigned char *absl_nonnull>(s), n);
+  // Not vectorized: that would first ask how far the two are apart, which is
+  // undefined for pointers into different objects, and the tool says so.
+#pragma clang loop vectorize(disable) interleave(disable)
   for (size_t i = 0; i < n; ++i) to[i] = from[i];
 }
 void ForwardCopy(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
