@@ -738,6 +738,19 @@ static int cmd_setxattrhex(const char *path, const char *name,
   return 0;
 }
 
+/* access(2) itself, for the right of the caller to a path: busybox's test(1)
+ * does not always ask the kernel. Prints "ok" or "ERR <errno name>". */
+static int cmd_access(const char *path, const char *what) {
+  int mode = what[0] == 'r' ? R_OK : what[0] == 'w' ? W_OK : X_OK;
+
+  if (access(path, mode) == -1) {
+    print_err(errno);
+    return 1;
+  }
+  printf("ok\n");
+  return 0;
+}
+
 static int cmd_getxattrhex(const char *path, const char *name) {
   unsigned char buf[4096];
   ssize_t n, i;
@@ -3477,6 +3490,8 @@ int main(int argc, char *argv[]) {
     return cmd_rename2(argv[2], argv[3], argv[4]);
   if (argc == 5 && strcmp(argv[1], "setxattr") == 0)
     return cmd_setxattr(argv[2], argv[3], argv[4]);
+  if (argc == 4 && strcmp(argv[1], "access") == 0)
+    return cmd_access(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "getxattr") == 0)
     return cmd_getxattr(argv[2], argv[3]);
   if (argc == 3 && strcmp(argv[1], "listxattr") == 0)

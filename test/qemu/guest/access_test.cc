@@ -10,6 +10,7 @@
 // the right has the HIGHEST gid; the lowest is the counterpart.
 #include <fcntl.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 
 #include <algorithm>
@@ -391,6 +392,58 @@ Suite &State() {
   return *state;
 }
 
+// A difference that is known and declared: on NFS, where the server cannot be
+// told what dcfs's kernel check decides alone, the case's two answers are
+// exactly these; if they become equal, or another pair, the case fails, so
+// that a declaration is taken out once it holds no more.
+struct Known {
+  std::string row;
+  std::string reason;
+  std::string backing;
+  std::string dcfs;
+  // The kernel release the difference is seen on, by prefix; every kernel
+  // when empty.
+  std::string kernel = {};
+  // Seen only where the server replaces the group list of a request with its
+  // own (rpc.mountd --manage-gids).
+  bool manage_gids = false;
+};
+
+// Whether the running kernel's release starts with `prefix` (every kernel
+// when it is empty).
+bool KernelIs(std::string_view prefix) {
+  absl::StatusOr<struct utsname> name = syscalls::uname();
+  return name.ok() && absl::StartsWith(name->release, prefix);
+}
+
+// A known difference of the listing cases (the table of Cases) on the 7.3
+// kernel: the mount and dcfs both refuse with EACCES, and the call that
+// refuses differs: the 7.3 client refuses at the stat of the directory (ls
+// prints "ls: PATH: ..."), dcfs at the open, as the 6.12 and 6.18 mounts do.
+// Where ext4 refuses (acl_deny_list_cached) its answer is dcfs's; where it
+// lists (cap_list_cached, group17_list_cached) the refusal is the mount's and
+// dcfs gives the mount's answer by the other call. Russ, 2026-12-25: "where
+// the behavior of the two differ, DCFS is allowed to pick either behavior,
+// whichever is more reasonable or more efficient".
+const absl::flat_hash_map<std::string, Known> &KnownListMessages() {
+  static const absl::NoDestructor<absl::flat_hash_map<std::string, Known>>
+      kKnown([] {
+        absl::flat_hash_map<std::string, Known> known;
+        constexpr std::string_view kReason =
+            "both refuse with EACCES, the call that refuses differs: the "
+            "7.3 client at the stat of the directory, dcfs at the open";
+        for (std::string_view name : {"acl_deny_list_cached", "cap_list_cached",
+                                      "group17_list_cached"}) {
+          known[name] = {"none", std::string(kReason),
+                         "exit=1 ls: PATH: Permission denied",
+                         "exit=1 ls: can't open 'PATH': Permission denied",
+                         "7.3."};
+        }
+        return known;
+      }());
+  return *kKnown;
+}
+
 class AccessTest : public ::testing::TestWithParam<Param> {
  public:
   static void SetUpTestSuite() {
@@ -444,6 +497,17 @@ TEST_P(AccessTest, DcfsAnswersAsTheBackingDoes) {
   if (c.native_refused_on_nfs && State().nfs) {
     EXPECT_THAT(backing, HasSubstr("Permission denied"))
         << "the server grants it, so the case judges nothing";
+  }
+  auto declared = KnownListMessages().find(name);
+  if (declared != KnownListMessages().end() && State().nfs &&
+      KernelIs(declared->second.kernel)) {
+    const Known &known = declared->second;
+    EXPECT_EQ(backing, known.backing) << name << ": " << known.row;
+    EXPECT_EQ(through_dcfs, known.dcfs) << name << ": " << known.row;
+    EXPECT_NE(backing, through_dcfs)
+        << name << ": the answers are equal now; take the declaration ("
+        << known.row << ": " << known.reason << ") out";
+    return;
   }
   EXPECT_EQ(through_dcfs, backing) << name;
 }
@@ -627,15 +691,19 @@ const std::vector<Scenario> &Scenarios() {
              absl::StrCat(R"(stat -c '%a %u:%g %s' "$0/)", where, R"(")"),
              user.objects, false});
       }
-      // access(2) and chdir(2), the answer alone.
+      // access(2) (testutil: busybox's test(1) does not always ask the
+      // kernel) and chdir(2), the answer alone.
       out.push_back(
           {user.name + "_access", user.who,
-           R"(for t in -r -w -x; do [ $t "$0/p" ]; echo $t=$?; done; )"
+           R"sh(for t in r w x; do echo "$t=$(testutil access "$0/p" $t)"; )sh"
+           R"sh(done; )sh"
            R"((cd "$0/p" 2>/dev/null); echo cd=$?)",
            user.objects, false});
       out.push_back({user.name + "_access_deep", user.who,
-                     R"(for t in -r -w -x; do [ $t "$0/p/q/f" ]; echo $t=$?; )"
-                     R"(done; (cd "$0/p/q" 2>/dev/null); echo cd=$?)",
+                     R"(for t in r w x; do )"
+                     R"sh(echo "$t=$(testutil access "$0/p/q/f" $t)"; )sh"
+                     R"sh(done; )sh"
+                     R"((cd "$0/p/q" 2>/dev/null); echo cd=$?)",
                      user.objects, false});
     }
     // user.* xattrs of a file whose contents the server refuses. This user
@@ -683,17 +751,6 @@ const std::vector<Scenario> &Scenarios() {
   return *kScenarios;
 }
 
-// A difference that is known and declared: on NFS, where the server cannot be
-// told what dcfs's kernel check decides alone, the case's two answers are
-// exactly these; if they become equal, or another pair, the case fails, so
-// that a declaration is taken out once it holds no more.
-struct Known {
-  std::string row;
-  std::string reason;
-  std::string backing;
-  std::string dcfs;
-};
-
 const absl::flat_hash_map<std::string, Known> &KnownDifferences() {
   static const absl::NoDestructor<absl::flat_hash_map<std::string, Known>> kKnown([] {
     absl::flat_hash_map<std::string, Known> known;
@@ -708,9 +765,17 @@ const absl::flat_hash_map<std::string, Known> &KnownDifferences() {
         "lo- behaving like the backing underneath NFS. Document this "
         "limitation.\"";
     constexpr std::string_view kAccessReason =
-        "native's answer: ext4 says -r=0, as dcfs does (the NFS mount "
-        "says -r=1); the kernel answers access(2) and chdir(2) itself, "
-        "and the contents are refused at the open";
+        "native's answer: access(2) on ext4 allows the read a group past "
+        "the 16th gives, as dcfs does; the NFS server does not see that "
+        "group and refuses every right (russ, 2026-12-25: \"where the "
+        "behavior of the two differ, DCFS is allowed to pick either "
+        "behavior, whichever is more reasonable or more efficient\")";
+    constexpr std::string_view kCallReason =
+        "each call has one side's answer (russ, 2026-12-25: \"where the "
+        "behavior of the two differ, DCFS is allowed to pick either "
+        "behavior, whichever is more reasonable or more efficient\"): "
+        "ln: the stat of the source is native's (ext4 allows it), the "
+        "link(2) the mount's (EACCES)";
     constexpr std::string_view kSeesReason =
         "it sees names and attributes below it (a capability over the "
         "directory's inode)";
@@ -718,6 +783,34 @@ const absl::flat_hash_map<std::string, Known> &KnownDifferences() {
         "native's answer: ext4 says EPERM to somebody who is not the owner, "
         "as dcfs does (the kernel's own check, default_permissions); the "
         "NFS server says EACCES; no right is gained";
+    known["gids_link"] = {"none",
+                          std::string(kCallReason),
+                          R"(exit=1 ln: DIR/g770/f: Permission denied)",
+                          R"(exit=1 ln: DIR/g770/l: Permission denied)",
+                          "",
+                          true};
+    constexpr std::string_view kListCallReason =
+        "the mount's refusal and dcfs's are both EACCES; the call that "
+        "refuses differs (russ, 2026-12-25: \"where the behavior of the "
+        "two differ, DCFS is allowed to pick either behavior, whichever is "
+        "more reasonable or more efficient\"): the 7.3 client refuses at "
+        "the stat of the directory, dcfs at the open, as the kernel of the "
+        "6.12 and 6.18 mounts does";
+    known["gids_list#cached"] = {
+        "none",
+        std::string(kListCallReason),
+        R"(exit=1 ls: DIR/g750: Permission denied)",
+        R"(exit=1 ls: can\'t open \'DIR/g750\': Permission denied)",
+        "7.3.",
+        true};
+    known["group17_access"] = {
+        "none", std::string(kAccessReason),
+        R"(exit=0 r=ERR EACCES\nw=ERR EACCES\nx=ERR EACCES\nDIR: line 0: can\'t create /dev/null: Permission denied\ncd=1)",
+        R"(exit=0 r=ok\nw=ERR EACCES\nx=ok\nDIR: line 0: can\'t create /dev/null: Permission denied\ncd=1)"};
+    known["group17_access_deep"] = {
+        "none", std::string(kAccessReason),
+        R"(exit=0 r=ERR EACCES\nw=ERR EACCES\nx=ERR EACCES\nDIR: line 0: can\'t create /dev/null: Permission denied\ncd=1)",
+        R"(exit=0 r=ok\nw=ERR EACCES\nx=ERR EACCES\nDIR: line 0: can\'t create /dev/null: Permission denied\ncd=1)"};
     for (std::string_view user : {"cap_read_search", "group17"}) {
       for (std::string_view where : {"p/f", "p/q/f"}) {
         std::string name = absl::StrCat(
@@ -733,10 +826,6 @@ const absl::flat_hash_map<std::string, Known> &KnownDifferences() {
                          R"(\': Permission denied)"),
             "exit=0 644 0:0 5"};
       }
-      known[absl::StrCat(user, "_access_deep")] = {
-          "F3093", std::string(kAccessReason),
-          R"(exit=0 -r=1\n-w=1\n-x=1\nDIR: line 0: can\'t create /dev/null: Permission denied\ncd=1)",
-          R"(exit=0 -r=0\n-w=1\n-x=1\nDIR: line 0: can\'t create /dev/null: Permission denied\ncd=1)"};
     }
     for (std::string_view user : {"cap_read_search", "cap_override"}) {
       known[absl::StrCat(user, "_readlink")] = {
@@ -924,8 +1013,16 @@ TEST_P(OpsTest, DcfsDoesAsTheBackingDoes) {
     EXPECT_EQ(!absl::StartsWith(backing, "exit=0"), State().manage_gids)
         << scenario.name << ": " << backing;
   }
-  auto declared = KnownDifferences().find(scenario.name);
-  if (declared != KnownDifferences().end() && State().nfs) {
+  // A difference of one variant is declared as "name#fresh" or "name#cached",
+  // one of both as "name".
+  auto declared = KnownDifferences().find(
+      absl::StrCat(scenario.name, cached ? "#cached" : "#fresh"));
+  if (declared == KnownDifferences().end()) {
+    declared = KnownDifferences().find(scenario.name);
+  }
+  if (declared != KnownDifferences().end() && State().nfs &&
+      KernelIs(declared->second.kernel) &&
+      (!declared->second.manage_gids || State().manage_gids)) {
     const Known &known = declared->second;
     EXPECT_EQ(absl::CEscape(backing), known.backing)
         << scenario.name << ": " << known.row;
