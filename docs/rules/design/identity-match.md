@@ -76,28 +76,47 @@ of three rules (row F3078; `formal/gone_rows.tla`):
   object's only link says so in the row (`inodes.removing_only_link`): then
   the object has no link but at a name the cache can still ask about. The
   probe of the dirty rows (`ProbeRecoveredRows`) notes the ones that say
-  `ESTALE`. If there are any, the start looks every unknown name up and reads
-  the directories whose listing it lost, each once, comparing inode numbers
-  and then handles (`ForgetGoneRows`). A noted row with that mark that none
-  of them holds goes. One read that fails, a directory that says `ESTALE` and
-  may be there, or more than 256 directories or a million names to read keep
-  all of them for the next start that recovers, dirty or not; so one bad
-  directory keeps them for as long as it is bad.
+  `ESTALE`. If one has that mark, the start looks every unknown name up and
+  lists the directories whose listing it lost, as a readdir would
+  (`ForgetGoneRows`). Finding a name of the object takes the mark; a noted row
+  that still has it goes.
   A power loss may also give a removed directory back, with the object in it
   and no row of it in the cache. So a directory that such a start first finds,
-  or that is found while a row is kept, is read too (`EnsureDirectory`), and
-  one that is only seen in another, with no row, keeps all of them.
+  or that is found while a row is kept, is listed too (`EnsureDirectory`).
+  One read that fails keeps all of them, for the next start that recovers,
+  dirty or not, which probes them again; so one bad directory keeps them for as
+  long as it is bad. So do more than 10,000 names to list, over all levels, a
+  directory counted as ten (some 1,000 reads of a cold disk; `kNamesToList`):
+  nobody is served meanwhile, and a gone row costs its space alone. But what a
+  start listed is listed, so the next one gets further, and a client's own
+  listing helps too. A start whose database refuses to record what is kept
+  fails: a sync point of its run would clear the dirty rows, and no later start
+  would know.
 - **A tree known whole decides the rest.** If every named directory's listing
   is complete, a row that no name holds is a gone object's, whatever its link
   count (`ForgetNamelessRows`, at a start after an unclean stop or one that
   recovered a row). It reads the cache alone, and leaves a file that a dead
   mount may still have open. A directory of `dcfs.mountpoints` is never listed
-  and may hold a file's other link: with one, only the rows of directories go
-  so.
+  and may hold a file's other link, so with one this rule decides nothing.
+
+A directory of `dcfs.mountpoints` holds what dcfs is not to list, often another
+directory, so it could keep every row for ever. The first start with a new name
+therefore closes it (`NoteMountpointsInCache`): it takes the mark from every
+row, as an object's lost name may be in there, forgets what is cached below it,
+and syncs the backing once (`MakeDurable`: a `syncfs`, as a fresh cache's start
+does, whatever the dirty set says; on a filesystem dcfs has no choices for, not
+while the fsync of a directory has failed, of which a later `syncfs` says
+nothing). From then on nothing changes there through dcfs, so no start asks it
+for a name the cache lost. A power loss can still bring something back into it
+where the `syncfs` was wrong (an ext4 whose journal stopped while idle, or an
+error that an earlier `syncfs` was told). That has its only name below the
+mountpoint, and the rows of such dcfs forgets by design: an NFS handle of it
+says `ESTALE`.
 
 A row stays that has no such mark (a power loss took back the records of its
-removals, or its other link was never listed), while some directory is not
-listed or there is a directory of `dcfs.mountpoints`.
+removals, its other link was never listed, or no start had decided it when a
+directory of `dcfs.mountpoints` was closed), while some directory is not listed
+or there is a directory of `dcfs.mountpoints`.
 
 The checks cost a few opens and a `name_to_handle_at` per name, on an error
 path only, with no interruption point before them: `OpenNode` also runs

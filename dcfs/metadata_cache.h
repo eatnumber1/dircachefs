@@ -1303,7 +1303,8 @@ absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx);
 absl::Status CountLinkOff(Context &ctx, InodeId id);
 
 // Whether a removal's phase 1 found the name it removes to be `id`'s only link
-// (schema.sql, inodes.removing_only_link). NotFound if `id` has no row.
+// (schema.sql, inodes.removing_only_link), and no name of it is known since.
+// NotFound if `id` has no row.
 absl::StatusOr<bool> OnlyLinkRemoved(Context &ctx, InodeId id);
 
 // The rows that a recovering start says OnlyLinkRemoved of and could not
@@ -1313,40 +1314,49 @@ absl::Status KeepUndecided(Context &ctx, std::span<const InodeId> ids);
 absl::StatusOr<std::vector<InodeId>> ListKeptRows(Context &ctx);
 
 // At the end of a recovering start's decision: no recovered row but the kept
-// ones says OnlyLinkRemoved any more, since its object was reached.
-absl::Status ForgetRemovalsOfTheReached(Context &ctx);
+// ones, and none of `reached` (kept by an earlier start), says OnlyLinkRemoved
+// any more, since its object was reached.
+absl::Status ForgetRemovalsOfTheReached(Context &ctx,
+                                        std::span<const InodeId> reached);
 
-// Whether the object with inode number `ino` has a row that no mutation left
-// dirty, so that is of what has the number now.
-absl::StatusOr<bool> HasCleanRowOfNumber(Context &ctx, uint64_t ino);
+// No row says OnlyLinkRemoved any more. Before what is cached below a new
+// directory of dcfs.mountpoints is forgotten: the unknown name of an object can
+// be there, and no later start would look. A scan of the inodes table.
+absl::Status ForgetEveryRemoval(Context &ctx);
+
+// Whether an fsync of a directory in the dirty set has failed on this boot, or
+// may have (DirtyNeeds::kFailed), or of something that outlived its inode row.
+// A scan of the dirty table.
+absl::StatusOr<bool> HasFailedDirectory(Context &ctx);
+
+// Closes the directories `mountpoints` of dcfs.mountpoints, and no others: no
+// name below them is cached, and nothing changes there any more, not by a power
+// loss either, so they are not asked for a name the cache lost
+// (ListForgottenListings). One closed before that is not among them is asked
+// again. (formal/gone_rows.tla, Close.) One transaction.
+absl::Status CloseOnly(Context &ctx, std::span<const InodeId> mountpoints);
 
 // The directories, at most `limit`, that may hold a name the cache lost track
 // of: their listing is not complete, and a recovery forgot it once or a name
-// in it is unknown (formal/gone_rows.tla, Asked).
+// in it is unknown (formal/gone_rows.tla, Asked); but for the closed ones
+// (CloseOnly).
 absl::StatusOr<std::vector<InodeId>> ListForgottenListings(Context &ctx,
                                                            size_t limit);
 
 // Whether every directory that has a name is listed whole, with no name in it
 // unknown (formal/gone_rows.tla, WholeKnown). Then a row no name holds is of an
-// object that is gone.
-enum class TreeKnown {
-  kNo,
-  // But for a directory of dcfs.mountpoints, which is never listed: a file no
-  // name holds may have another link there, a directory not.
-  kButMountpoints,
-  kWhole,
-};
-absl::StatusOr<TreeKnown> IsTreeKnown(Context &ctx);
+// object that is gone. Never with a directory of dcfs.mountpoints, which is not
+// listed: a file may have another link there.
+absl::StatusOr<bool> IsTreeKnownWhole(Context &ctx);
 
 // Whether any row but the root's has no name: two counts, each a scan of an
 // index.
 absl::StatusOr<bool> HasNamelessRow(Context &ctx);
 
 // The rows after `after`, at most `limit`, in inode order, that no name holds
-// and no program had open when a run ended (held_inodes): all of them if
-// `known` is kWhole, else the directories'. A scan of the inodes table.
+// and no program had open when a run ended (held_inodes). A scan of the inodes
+// table.
 absl::StatusOr<std::vector<InodeId>> ListNamelessRows(Context &ctx,
-                                                      TreeKnown known,
                                                       InodeId after,
                                                       size_t limit);
 

@@ -701,17 +701,21 @@ struct Populated {
 enum class ListingFor { kRequest, kDaemon };
 // A request's listing (ListingFor::kRequest).
 absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir);
-absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir,
-                                            ListingFor listing_for);
+// With `names_left`: ResourceExhausted, and nothing recorded, if `dir` has more
+// names than that; else what is left of it after them.
+absl::StatusOr<Populated> PopulateDirectory(
+    Context &ctx, InodeId dir, ListingFor listing_for,
+    absl::optional_ref<size_t> names_left = std::nullopt);
 
 // A readdir's first steps (formal/dcfs.tla, RDFrom and ReaddirStep): whether
 // every entry of `dir` is known (IsDirComplete, the list check); if not, one
 // population (for `listing_for`) and the check again. OK once the listing
 // can be served from the cache; why a subvolume could not be identified, or
 // EAGAIN if another request kept the population from being recorded (not
-// populated again).
-absl::Status ListUntilComplete(Context &ctx, InodeId dir,
-                               ListingFor listing_for);
+// populated again). `names_left`: PopulateDirectory's.
+absl::Status ListUntilComplete(
+    Context &ctx, InodeId dir, ListingFor listing_for,
+    absl::optional_ref<size_t> names_left = std::nullopt);
 
 // Looks `name` up in `parent`, resolving it from the backing filesystem if
 // the cache cannot answer: by ResolveName if `parent`'s listing is

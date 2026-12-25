@@ -32,6 +32,13 @@ UPDATE inodes SET removing_only_link = 0 WHERE removing_only_link = 1 AND id IN
 (SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
 | Table dirty, once per recovering start, which probed each of them (F3078).
 
+UPDATE inodes SET removing_only_link = 0 WHERE removing_only_link > 0
+| Table inodes, at a start with a new name in dcfs.mountpoints (F3078).
+
+SELECT EXISTS (SELECT 1 FROM dirty AS c LEFT JOIN inodes AS i ON i.id = c.inode
+WHERE c.needs = 3 AND (i.id IS NULL OR (i.mode & ?) = ?))
+| Table dirty, at a start with a new name in dcfs.mountpoints (F3078).
+
 SELECT r.inode FROM directories AS r WHERE r.children_complete = 0 AND (r.epoch
 > 0 OR EXISTS (SELECT 1 FROM dentries AS d WHERE d.parent = r.inode AND d.state
 = 'unknown')) ORDER BY r.inode LIMIT ?
@@ -40,7 +47,7 @@ SELECT r.inode FROM directories AS r WHERE r.children_complete = 0 AND (r.epoch
 SELECT r.inode FROM directories AS r WHERE (r.children_complete = 0 OR EXISTS
 (SELECT 1 FROM dentries AS u WHERE u.parent = r.inode AND u.state = 'unknown'))
 AND (r.inode = ? OR EXISTS (SELECT 1 FROM dentries AS d WHERE d.inode =
-r.inode)) LIMIT ?
+r.inode)) LIMIT 1
 | Table directories, once per recovering start (F3078).
 
 SELECT (SELECT COUNT(*) FROM inodes) - (SELECT COUNT(DISTINCT inode) FROM

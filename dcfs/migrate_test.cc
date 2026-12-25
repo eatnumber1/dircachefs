@@ -380,6 +380,30 @@ TEST_F(MigrateTest, AMalformedSourceIdentityIsADamagedDatabase) {
                              HasSubstr("delete the database"))));
 }
 
+TEST_F(MigrateTest, TheClosedMountpointsAreAListOfIds) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds(testing::IsEmpty()));
+  constexpr int64_t kLarge = int64_t{1} << 40;
+  int64_t closed[] = {2, kLarge};
+  ASSERT_THAT(SetClosedMountpoints(db_, closed), IsOk());
+  EXPECT_THAT(GetClosedMountpoints(db_),
+              IsOkAndHolds(testing::ElementsAreArray(closed)));
+  ASSERT_THAT(db_.Exec("UPDATE cache_state SET closed_mountpoints = '2,x'"),
+              IsOk());
+  EXPECT_THAT(GetClosedMountpoints(db_),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("2,x")));
+  ASSERT_THAT(db_.Exec("DELETE FROM cache_state"), IsOk());
+  EXPECT_THAT(SetClosedMountpoints(db_, closed),
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("the cache_state row is missing")));
+}
+
+TEST_F(MigrateTest, TheClosedMountpointsNeedTheirTable) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state RENAME TO gone"), IsOk());
+  EXPECT_THAT(SetClosedMountpoints(db_, {}), Not(IsOk()));
+}
+
 // Every fresh database owes the backing a sync before it caches anything:
 // the first mount's, and one that replaces an older cache, whatever that
 // cache's last run left. The backing may hold changes not yet durable (a

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,15 +21,13 @@ namespace dcfs {
 
 // The schema version this build of dcfs creates, one up at each change of
 // schema.sql: an older cache starts fresh (Migrate), with no migrations before
-// dcfs ships (russ, 2026-12-10). v1 `meta`; v2 `cache_state`, the dirty set,
-// dentry states; v3 readdir indexes; v4 boundary stubs; v5 their nodeids' mark;
-// v6 dirty.atime_only; v7 a NULL unknown birth time; v8 `subvolumes`,
+// dcfs ships (russ, 2026-12-10). Of late: v8 `subvolumes` for `stubs`,
 // sync_owed; v9 subvolume_rows_dropped; v10 `held_mounts`; v11 dirty.seq; v12
 // `held_inodes`; v13 held_mounts by connection alone; v14 mount_id,
 // dirty.carried; v15 dirty.reason, held_inodes.written, xattrs.recorded; v16
 // dirty.needs; v17 source_identity (v18: its kind); v19 removing_only_link,
-// `kept_rows`; v20 dirty.needs's failed, dirty.untold.
-inline constexpr int kSchemaVersion = 20;
+// `kept_rows`; v20 dirty.needs's failed, dirty.untold; v21 closed_mountpoints.
+inline constexpr int kSchemaVersion = 21;
 
 // What a start's probe of SOURCE's root finds (ProbeRoot): the filesystem,
 // and the root's backing identity, handle and change time. A fresh cache is
@@ -155,6 +154,13 @@ absl::Status SetMountId(sqlite3::Connection &db, uint64_t mount_id);
 // it and clears it).
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
+
+// cache_state.closed_mountpoints: the directories of dcfs.mountpoints that are
+// closed (cache::CloseOnly), by their inodes.id.
+absl::StatusOr<std::vector<int64_t>> GetClosedMountpoints(
+    sqlite3::Connection &db);
+absl::Status SetClosedMountpoints(sqlite3::Connection &db,
+                                  std::span<const int64_t> closed);
 
 // The held_mounts table (schema.sql; row F1630): the FUSE connections of
 // this cache's runs, which may outlive their run; one more, this run's;

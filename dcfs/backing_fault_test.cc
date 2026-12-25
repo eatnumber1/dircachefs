@@ -1731,7 +1731,7 @@ class DecisionBegins final : public absl::LogSink {
   DecisionBegins &operator=(DecisionBegins &&) = delete;
   ~DecisionBegins() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
-    if (absl::StrContains(entry.text_message(), "recovered rows answer")) {
+    if (absl::StrContains(entry.text_message(), "to see which are gone")) {
       GetFaultState().sqlite_seen.clear();
       GetFaultState().sqlite_counting = true;
     }
@@ -1740,10 +1740,10 @@ class DecisionBegins final : public absl::LogSink {
 
 // A start that finds rows of objects that are gone (row F3078): the removal of
 // "lost" cut by the crash, and a file's row that no name holds. With the
-// listing of "clean" forgotten it asks the names in it; with every directory
-// listed it knows the whole tree; with "clean" a mountpoint, the whole tree but
-// that. Whatever call fails from there on, no live object's row goes, and the
-// next start forgets lost's.
+// listing of "clean" forgotten it lists it; then, or with every directory
+// listed before, it knows the whole tree; with "clean" a closed mountpoint, the
+// whole tree but that. Whatever call fails from there on, no live object's row
+// goes, and the next start forgets lost's.
 TEST_F(StartFaultTest, AStartThatCannotReadItsCacheForgetsNoLiveRow) {
   constexpr std::string_view kNameless =
       "SELECT COUNT(*) FROM inodes WHERE backing_ino = 1000000";
@@ -1772,6 +1772,12 @@ TEST_F(StartFaultTest, AStartThatCannotReadItsCacheForgetsNoLiveRow) {
                     "WHERE inode = (SELECT inode FROM dentries "
                     "WHERE name = CAST('clean' AS BLOB))"),
             IsOk());
+      }
+      if (clean == Clean::kMountpoint) {
+        ASSERT_THAT(db.Exec("UPDATE cache_state SET closed_mountpoints = "
+                            "(SELECT inode FROM dentries "
+                            "WHERE name = CAST('clean' AS BLOB))"),
+                    IsOk());
       }
       ASSERT_THAT(db.Exec("INSERT INTO inodes (backing_ino, backing_gen, "
                           "fuse_gen, mode, nlink) "
@@ -1807,7 +1813,7 @@ TEST_F(StartFaultTest, AStartThatCannotReadItsCacheForgetsNoLiveRow) {
           nameless_left.push_back(nameless);
         });
     // The last run, of which no call failed, and only with the tree whole.
-    EXPECT_EQ(nameless_left.back(), clean == Clean::kListed ? 0 : 1);
+    EXPECT_EQ(nameless_left.back(), clean == Clean::kMountpoint ? 1 : 0);
   }
 }
 

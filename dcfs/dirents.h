@@ -14,7 +14,6 @@
 #include <string_view>
 
 #include "absl/status/status.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/span_of.h"
 #include "dcfs/status.h"
@@ -22,26 +21,16 @@
 
 namespace dcfs {
 
-// One entry of a directory, its name in the buffer that was read.
-struct Dirent {
-  uint64_t ino = 0;
-  unsigned char type = 0;  // DT_*; DT_UNKNOWN if the filesystem does not say
-  std::string_view name;
-};
-
-// Calls `visit(dirent)` for each record of `records` (the bytes getdents64
-// returned) except "." and "..", and returns how many those were. EIO, dcfs's
+// Calls `visit(ino, name)` for the d_ino and the name of each record of
+// `records` (the bytes getdents64 returned) except "." and "..". EIO, dcfs's
 // own (as fuse_wire.cc's for a malformed FUSE message), at bytes no kernel
 // writes: too few for a record's head, a length that is shorter than the head
 // or past the end, a name with no NUL. The names visited before them are then
 // no whole listing, which the caller must not take for one.
 template <typename Visit>
-absl::StatusOr<size_t> ForEachDirent(std::span<const char> records,
-                                     Visit visit) {
-  size_t visited = 0;
+absl::Status ForEachDirent(std::span<const char> records, Visit visit) {
   constexpr size_t kInoAt = offsetof(syscalls::linux_dirent64, d_ino);
   constexpr size_t kReclenAt = offsetof(syscalls::linux_dirent64, d_reclen);
-  constexpr size_t kTypeAt = offsetof(syscalls::linux_dirent64, d_type);
   constexpr size_t kNameAt = offsetof(syscalls::linux_dirent64, d_name);
   while (!records.empty()) {
     size_t reclen = records.size() > kNameAt
@@ -60,22 +49,18 @@ absl::StatusOr<size_t> ForEachDirent(std::span<const char> records,
     }
     std::string_view name = field.substr(0, length);
     if (name != "." && name != "..") {
-      visit(Dirent{.ino = Load<uint64_t>(records.subspan(kInoAt)),
-                   .type = Load<unsigned char>(records.subspan(kTypeAt)),
-                   .name = name});
-      ++visited;
+      visit(Load<uint64_t>(records.subspan(kInoAt)), name);
     }
     records = records.subspan(reclen);
   }
-  return visited;
+  return absl::OkStatus();
 }
 
-// The same for the names alone: `visit(name)`.
+// As ForEachDirent, for the names alone: `visit(name)`.
 template <typename Visit>
 absl::Status ForEachDirentName(std::span<const char> records, Visit visit) {
-  return ForEachDirent(records,
-                       [&](const Dirent &dirent) { visit(dirent.name); })
-      .status();
+  return ForEachDirent(
+      records, [&](uint64_t /*ino*/, std::string_view name) { visit(name); });
 }
 
 }  // namespace dcfs

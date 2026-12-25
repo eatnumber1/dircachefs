@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v20 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v21 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
@@ -70,16 +70,24 @@
 --                     wipe resets it and a power loss may roll it back:
 --                     the new row's random generation (fuse_gen) keeps an
 --                     old handle of the nodeid stale.
+--   closed_mountpoints  the inodes.id of the directories of dcfs.mountpoints
+--                     that are closed (cache::CloseOnly), with commas: at the
+--                     first start with such a name, once what was cached below
+--                     it is forgotten and the backing is synced, so that
+--                     nothing the cache lost since is there and no start asks
+--                     it (cache::ListForgottenListings). Here, as every start
+--                     reads this row anyway.
 CREATE TABLE cache_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   schema_version INTEGER NOT NULL,
   source_identity BLOB NOT NULL,
-  clean_shutdown INTEGER NOT NULL,  -- bool
+  clean_shutdown INTEGER NOT NULL,
   boot_id TEXT NULL,
   mount_id INTEGER NULL,
-  sync_owed INTEGER NOT NULL DEFAULT 0,  -- bool
+  sync_owed INTEGER NOT NULL DEFAULT 0,
   last_placeholder_id INTEGER NULL,
-  subvolume_rows_dropped INTEGER NOT NULL DEFAULT 0
+  subvolume_rows_dropped INTEGER NOT NULL DEFAULT 0,
+  closed_mountpoints TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 -- One row per unique backing identity (backing_ino, backing_gen).
@@ -96,6 +104,14 @@ CREATE TABLE cache_state (
 -- `id` is the FUSE nodeid, minted once and never reused. `fuse_gen` is the
 -- FUSE generation reported to the kernel for this nodeid -- the root row
 -- (id = FUSE_ROOT_ID = 1) always reports generation 0.
+-- `btime_s` and `btime_ns` are both NULL when the backing reported no birth
+-- time (unknown); both set otherwise, a reported epoch (0, 0) included
+-- (KnownBtime); the checker rejects one set without the other.
+-- `xattrs_complete` is 1 if every xattr name with no row in `xattrs` is known
+-- absent (the name set is known), 0 if such a name is unknown. Only a full
+-- listing (cache::ReplaceXattrs) sets it; no single-name operation clears it.
+-- (No comment inside: SQLite keeps it in sqlite_schema, which every start
+-- reads whole.)
 CREATE TABLE inodes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   backing_ino INTEGER NOT NULL,
@@ -103,7 +119,7 @@ CREATE TABLE inodes (
   fuse_gen INTEGER NOT NULL,
   handle_type INTEGER NULL,
   handle BLOB NULL,
-  attrs_valid INTEGER NOT NULL DEFAULT 0,  -- bool
+  attrs_valid INTEGER NOT NULL DEFAULT 0,
   mode INTEGER,
   nlink INTEGER,
   uid INTEGER,
@@ -118,16 +134,10 @@ CREATE TABLE inodes (
   mtime_ns INTEGER,
   ctime_s INTEGER,
   ctime_ns INTEGER,
-  -- Both NULL when the backing reported no birth time (unknown); both set
-  -- otherwise, a reported epoch (0, 0) included (KnownBtime); the checker
-  -- rejects one set without the other.
   btime_s INTEGER,
   btime_ns INTEGER,
-  -- 1: every xattr name with no row in `xattrs` is known absent (the name
-  -- set is known). 0: such a name is unknown. Only a full listing
-  -- (cache::ReplaceXattrs) sets it; no single-name operation clears it.
-  xattrs_complete INTEGER NOT NULL DEFAULT 0,  -- bool
-  removing_only_link INTEGER NOT NULL DEFAULT 0,  -- 0, 1 or 2 (above)
+  xattrs_complete INTEGER NOT NULL DEFAULT 0,
+  removing_only_link INTEGER NOT NULL DEFAULT 0,
   UNIQUE (backing_ino, backing_gen)
 ) STRICT;
 

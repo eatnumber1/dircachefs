@@ -3227,37 +3227,58 @@ TEST_F(MetadataCacheTest, AProbeWithNoTimesRecordsTheLinkCount) {
   EXPECT_FALSE(after.valid);
 }
 
-// The tree is known whole although a dcfs.mountpoints directory, which is
-// never listed, is not: only while it is one.
-TEST_F(MetadataCacheTest, AMountpointsDirectoryNeedsNoListing) {
+// A closed directory of dcfs.mountpoints is not asked for a lost name, while it
+// is closed; and the tree is not known whole with it.
+TEST_F(MetadataCacheTest, AClosedDirectoryIsNotAsked) {
+  ASSERT_OK_AND_ASSIGN(InodeId mp, MakeDir(kRootInode, "mp", 74));
   ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, true), IsOk());
-  EXPECT_THAT(IsTreeKnown(ctx_), IsOkAndHolds(TreeKnown::kWhole));
-  ASSERT_THAT(MakeDir(kRootInode, "mp", 74), IsOk());
-  EXPECT_THAT(IsTreeKnown(ctx_), IsOkAndHolds(TreeKnown::kNo));
-  ctx_.mountpoints.names.insert("mp");
-  ctx_.mountpoints.names.insert("absent");
-  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
-  EXPECT_THAT(IsTreeKnown(ctx_), IsOkAndHolds(TreeKnown::kNo)) << "the root";
+  ASSERT_THAT(MarkDirComplete(ctx_, mp, false), IsOk());
+  EXPECT_THAT(ListForgottenListings(ctx_, 1), IsOkAndHolds(ElementsAre(mp)));
+  constexpr InodeId kGoneSince = 1000;
+  InodeId closed[] = {mp, kGoneSince};
+  ASSERT_THAT(CloseOnly(ctx_, closed), IsOk());
+  EXPECT_THAT(GetClosedMountpoints(ctx_.db),
+              IsOkAndHolds(ElementsAre(mp, kGoneSince)));
+  EXPECT_THAT(ListForgottenListings(ctx_, 1), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(IsTreeKnownWhole(ctx_), IsOkAndHolds(false));
+  // Nor does it count towards the limit, or against it.
+  ASSERT_OK_AND_ASSIGN(InodeId one, MakeDir(kRootInode, "one", 88));
+  ASSERT_OK_AND_ASSIGN(InodeId two, MakeDir(kRootInode, "two", 89));
+  for (InodeId dir : {one, two}) {
+    ASSERT_THAT(MarkDirComplete(ctx_, dir, false), IsOk());
+  }
+  EXPECT_THAT(ListForgottenListings(ctx_, 1), IsOkAndHolds(ElementsAre(one)));
+  ASSERT_THAT(CloseOnly(ctx_, {}), IsOk());
+  EXPECT_THAT(ListForgottenListings(ctx_, 1), IsOkAndHolds(ElementsAre(mp)));
+}
+
+TEST_F(MetadataCacheTest, MountpointsAreNotNotedInADamagedCache) {
+  ASSERT_THAT(db_.Exec("ALTER TABLE dentries RENAME TO gone"), IsOk());
+  EXPECT_THAT(NoteMountpointsInCache(ctx_, {{"mp", std::nullopt}}),
+              Not(IsOk()));
+}
+
+// The tree is known whole when the root is listed, and every directory that has
+// a name. Then the rows no name holds are listed, a page at a time.
+TEST_F(MetadataCacheTest, TheTreeIsKnownWholeOnceItIsListed) {
+  EXPECT_THAT(IsTreeKnownWhole(ctx_), IsOkAndHolds(false)) << "the root";
   ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, true), IsOk());
-  EXPECT_THAT(IsTreeKnown(ctx_), IsOkAndHolds(TreeKnown::kButMountpoints));
+  EXPECT_THAT(IsTreeKnownWhole(ctx_), IsOkAndHolds(true));
   ASSERT_OK_AND_ASSIGN(InodeId other, MakeDir(kRootInode, "other", 75));
-  EXPECT_THAT(IsTreeKnown(ctx_), IsOkAndHolds(TreeKnown::kNo));
+  EXPECT_THAT(IsTreeKnownWhole(ctx_), IsOkAndHolds(false));
   ASSERT_THAT(MarkDirComplete(ctx_, other, true), IsOk());
-  EXPECT_THAT(IsTreeKnown(ctx_), IsOkAndHolds(TreeKnown::kButMountpoints));
-  // A name in it that a mountpoint has elsewhere is none.
-  ASSERT_THAT(MakeDir(other, "absent", 78), IsOk());
-  EXPECT_THAT(IsTreeKnown(ctx_), IsOkAndHolds(TreeKnown::kNo));
+  EXPECT_THAT(IsTreeKnownWhole(ctx_), IsOkAndHolds(true));
 
   EXPECT_THAT(HasNamelessRow(ctx_), IsOkAndHolds(false));
   ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(76));
   ASSERT_OK_AND_ASSIGN(UpsertResult dir, Make(79, S_IFDIR | 0755));
   EXPECT_THAT(HasNamelessRow(ctx_), IsOkAndHolds(true));
-  EXPECT_THAT(ListNamelessRows(ctx_, TreeKnown::kWhole, kRootInode, 1),
+  EXPECT_THAT(ListNamelessRows(ctx_, kRootInode, 1),
               IsOkAndHolds(ElementsAre(file.id)));
-  EXPECT_THAT(ListNamelessRows(ctx_, TreeKnown::kWhole, kRootInode, 2),
+  EXPECT_THAT(ListNamelessRows(ctx_, kRootInode, 2),
               IsOkAndHolds(ElementsAre(file.id, dir.id)));
-  EXPECT_THAT(ListNamelessRows(ctx_, TreeKnown::kButMountpoints, kRootInode, 2),
-              IsOkAndHolds(ElementsAre(dir.id)));
+  ASSERT_THAT(EnsureDirectory(ctx_, dir.id), IsOk());
+  EXPECT_THAT(IsTreeKnownWhole(ctx_), IsOkAndHolds(true)) << "it has no name";
 }
 
 // A row that a start could not decide is listed until the object is found, and
@@ -3280,11 +3301,11 @@ TEST_F(MetadataCacheTest, ADirectoryFoundWhileARowIsKeptIsOneToAsk) {
   EXPECT_THAT(ListForgottenListings(ctx_, 2),
               IsOkAndHolds(ElementsAre(during.id)));
 
-  ASSERT_THAT(ForgetRemovalsOfTheReached(ctx_), IsOk());
+  ASSERT_THAT(ForgetRemovalsOfTheReached(ctx_, {}), IsOk());
   EXPECT_THAT(ListKeptRows(ctx_), IsOkAndHolds(ElementsAre(dir.id)));
   ASSERT_THAT(Make(80, S_IFDIR | 0755), IsOk());
   EXPECT_THAT(ListKeptRows(ctx_), IsOkAndHolds(ElementsAre()));
-  ASSERT_THAT(ForgetRemovalsOfTheReached(ctx_), IsOk());
+  ASSERT_THAT(ForgetRemovalsOfTheReached(ctx_, {}), IsOk());
   EXPECT_THAT(CountRows(ctx_.db, "kept_rows"), IsOkAndHolds(0))
       << "a recovering start left the row of a found object in it";
   ctx_.rereading = true;
@@ -3302,12 +3323,22 @@ TEST_F(MetadataCacheTest, AReachedObjectsRemovalIsOver) {
   ASSERT_THAT(BeginRemove(ctx_, kRootInode, "n", clean.id), IsOk());
   ASSERT_THAT(SyncClear(), IsOk());
   ASSERT_THAT(BeginRemove(ctx_, kRootInode, "n", reached.id), IsOk());
-  EXPECT_THAT(HasCleanRowOfNumber(ctx_, 84), IsOkAndHolds(false)) << "dirty";
-  EXPECT_THAT(HasCleanRowOfNumber(ctx_, 85), IsOkAndHolds(true));
-  EXPECT_THAT(HasCleanRowOfNumber(ctx_, 86), IsOkAndHolds(false)) << "none";
-  ASSERT_THAT(ForgetRemovalsOfTheReached(ctx_), IsOk());
+  ASSERT_THAT(ForgetRemovalsOfTheReached(ctx_, {}), IsOk());
   EXPECT_THAT(OnlyLinkRemoved(ctx_, reached.id), IsOkAndHolds(false));
   EXPECT_THAT(OnlyLinkRemoved(ctx_, clean.id), IsOkAndHolds(true));
+  InodeId also[] = {clean.id};
+  ASSERT_THAT(ForgetRemovalsOfTheReached(ctx_, also), IsOk());
+  EXPECT_THAT(OnlyLinkRemoved(ctx_, clean.id), IsOkAndHolds(false));
+}
+
+// A removed object that has a name again, by the phase 3 of its move, which
+// takes no mark: its only link is there.
+TEST_F(MetadataCacheTest, AnObjectWithANameHasItsLink) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult dir, Make(87, S_IFDIR | 0755));
+  ASSERT_THAT(BeginRemove(ctx_, kRootInode, "n", dir.id), IsOk());
+  EXPECT_THAT(OnlyLinkRemoved(ctx_, dir.id), IsOkAndHolds(true));
+  ASSERT_THAT(LinkDentry(ctx_, kRootInode, "moved", dir.id), IsOk());
+  EXPECT_THAT(OnlyLinkRemoved(ctx_, dir.id), IsOkAndHolds(false));
 }
 
 TEST_F(MetadataCacheTest, MarkDirtyIsNotDurableAndClearDirtyKeeps) {

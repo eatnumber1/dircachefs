@@ -4,7 +4,6 @@
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <asm-generic/errno.h>
 #include <bits/types/struct_iovec.h>
-#include <dirent.h>  // IWYU pragma: keep (DT_*)
 #include <fcntl.h>
 #include <linux/capability.h>  // CAP_FSETID
 #include <linux/fs.h>
@@ -41,7 +40,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
-#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
@@ -706,32 +705,6 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
   return xattrs;
 }
 
-// Calls `visit` for each of the next entries of directory `dir_fd` (which
-// starts at offset 0), without "." and "..", as one getdents64 into `buf`
-// returns them, with an interruption point before it. How many there were, or
-// nullopt at the end.
-absl::StatusOr<std::optional<size_t>> ReadDirents(
-    Context &ctx, const FileDescriptor &dir_fd, std::span<uint64_t> buf,
-    absl::FunctionRef<void(const Dirent &)> visit) {
-  // formal/dcfs.tla's PopulateRead is all of a population's reads in one
-  // step, between its PD_read and PD_commit interruption points.
-  RETURN_IF_ERROR(
-      CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
-  BackingCall(ctx, "getdents64");
-  ASSIGN_OR_RETURN(ssize_t nbytes,
-                   BackingGetdents64(dir_fd, buf.data(), buf.size_bytes()));
-  if (nbytes == 0) return std::nullopt;
-  // A record that does not fit fails the listing: the names before it are
-  // not all of them, and a listing recorded without the rest would make
-  // them absent.
-  ASSIGN_OR_RETURN(
-      size_t visited,
-      ForEachDirent(SpanOf(reinterpret_cast<const char *>(buf.data()),
-                           static_cast<size_t>(nbytes)),
-                    visit));
-  return visited;
-}
-
 // A name as getdents64 gives it.
 struct ListedName {
   uint64_t ino = 0;
@@ -739,19 +712,33 @@ struct ListedName {
   std::string name;
 };
 
-// Appends to `names` the next names in directory `dir_fd`, as ReadDirents;
-// `names`' own first is, or will be, the listing's `first_place`-th. Whether
-// there may be more.
+// Appends to `names` the next names in directory `dir_fd` (which starts at
+// offset 0), without "." and "..", as one getdents64 into `buf` returns them,
+// with an interruption point before it; `names`' own first is, or will be, the
+// listing's `first_place`-th. Whether there may be more.
 absl::StatusOr<bool> ReadNames(Context &ctx, const FileDescriptor &dir_fd,
                                std::span<uint64_t> buf, size_t first_place,
                                std::vector<ListedName> &names) {
-  ASSIGN_OR_RETURN(std::optional<size_t> visited,
-                   ReadDirents(ctx, dir_fd, buf, [&](const Dirent &dirent) {
-                     names.push_back({.ino = dirent.ino,
-                                      .place = first_place + names.size(),
-                                      .name = std::string(dirent.name)});
-                   }));
-  return visited.has_value();
+  // formal/dcfs.tla's PopulateRead is all of a population's reads in one
+  // step, between its PD_read and PD_commit interruption points.
+  RETURN_IF_ERROR(
+      CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
+  BackingCall(ctx, "getdents64");
+  ASSIGN_OR_RETURN(ssize_t nbytes,
+                   BackingGetdents64(dir_fd, buf.data(), buf.size_bytes()));
+  if (nbytes == 0) return false;
+  // A record that does not fit fails the listing: the names before it are
+  // not all of them, and a listing recorded without the rest would make
+  // them absent.
+  RETURN_IF_ERROR(
+      ForEachDirent(SpanOf(reinterpret_cast<const char *>(buf.data()),
+                           static_cast<size_t>(nbytes)),
+                    [&](uint64_t ino, std::string_view name) {
+                      names.push_back({.ino = ino,
+                                       .place = first_place + names.size(),
+                                       .name = std::string(name)});
+                    }));
+  return true;
 }
 
 // What PopulateDirectory learns about one child in its I/O phase.
@@ -2551,10 +2538,39 @@ absl::Status ProbeNames(Context &ctx, const FileDescriptor &dir_fd,
   return absl::OkStatus();
 }
 
+// Reads the names of `dir_fd`, `dir`'s, and probes each (`names_left`:
+// PopulateDirectory's).
+absl::StatusOr<ListedChildren> ReadChildren(
+    Context &ctx, const FileDescriptor &dir_fd, const struct statx &dir_stx,
+    InodeId dir, absl::optional_ref<size_t> names_left) {
+  ListedChildren listed;
+  // uint64_t elements, not char: a FixedArray's destructor visits each one in
+  // an unoptimized build.
+  absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
+  std::vector<ListedName> names;  // those not probed yet
+  // No probe changes the directory, so where a batch is probed before the next
+  // is read, `dir_fd` goes on where it was.
+  for (bool more = true; more;) {
+    ASSIGN_OR_RETURN(more, ReadNames(ctx, dir_fd, std::span<uint64_t>(buf),
+                                     listed.probed, names));
+    if (names_left.has_value() && names.size() > *names_left) {
+      return ResourceExhaustedErrorBuilder()
+             << "directory " << dir << " has more names than the "
+             << *names_left << " left";
+    }
+    if (more && !ctx.filesystem.attributes_come_with_names) continue;
+    if (names_left.has_value()) *names_left -= names.size();
+    RETURN_IF_ERROR(ProbeNames(ctx, dir_fd, dir_stx, dir, names, listed));
+    names.clear();
+  }
+  return listed;
+}
+
 }  // namespace
 
-absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir,
-                                            ListingFor listing_for) {
+absl::StatusOr<Populated> PopulateDirectory(
+    Context &ctx, InodeId dir, ListingFor listing_for,
+    absl::optional_ref<size_t> names_left) {
   // Before the population's I/O, a lookup's or a readdir's alike
   // (formal/dcfs.tla's Interrupt at PD_read).
   RETURN_IF_ERROR(
@@ -2575,20 +2591,8 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir,
   ASSIGN_OR_RETURN(struct statx dir_stx,
                    BackingStatx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
 
-  ListedChildren listed;
-  // uint64_t elements, not char: a FixedArray's destructor visits each one in
-  // an unoptimized build.
-  absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
-  std::vector<ListedName> names;  // those not probed yet
-  // No probe changes the directory, so where a batch is probed before the next
-  // is read, `dir_fd` goes on where it was.
-  for (bool more = true; more;) {
-    ASSIGN_OR_RETURN(more, ReadNames(ctx, dir_fd, std::span<uint64_t>(buf),
-                                     listed.probed, names));
-    if (more && !ctx.filesystem.attributes_come_with_names) continue;
-    RETURN_IF_ERROR(ProbeNames(ctx, dir_fd, dir_stx, dir, names, listed));
-    names.clear();
-  }
+  ASSIGN_OR_RETURN(ListedChildren listed,
+                   ReadChildren(ctx, dir_fd, dir_stx, dir, names_left));
   // The rows go in in the listing's order, which readdir keeps. In place: these
   // are the memory of a population.
   std::ranges::sort(listed.children, {}, &ChildRecord::place);
@@ -4356,6 +4360,8 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   ASSIGN_OR_RETURN(bool clean, GetCleanShutdown(ctx.db));
   ASSIGN_OR_RETURN(std::optional<std::string> last_boot_id, GetBootId(ctx.db));
   ASSIGN_OR_RETURN(std::optional<uint64_t> last_mount_id, GetMountId(ctx.db));
+  // Here, with the row's page at hand: a start that trusts reads no more.
+  ASSIGN_OR_RETURN(ctx.mountpoints.closed, GetClosedMountpoints(ctx.db));
   const bool unclean = !clean;
   const bool rebooted = last_boot_id.has_value() && *last_boot_id != boot_id;
   // The same instance of the backing filesystem as the last run's: the same
@@ -4504,10 +4510,13 @@ absl::Status SyncIfOwed(Context &ctx) {
 
 // The listing of `dir` re-read in its frame (ProtocolEvents::RereadBegin:
 // to the model a readdir that arrives and is answered).
-absl::Status RereadListing(Context &ctx, InodeId dir) {
+absl::Status RereadListing(
+    Context &ctx, InodeId dir,
+    absl::optional_ref<size_t> names_left = std::nullopt) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RereadBegin,
               &ProtocolEvents::RereadEnd, dir);
-  return scope.Finish(ListUntilComplete(ctx, dir, ListingFor::kDaemon));
+  return scope.Finish(
+      ListUntilComplete(ctx, dir, ListingFor::kDaemon, names_left));
 }
 
 // 1 if `status` failed, logged as the re-read of `what` of inode `id`; else
@@ -4590,110 +4599,77 @@ void RereadRecovered(Context &ctx, const RowsToRecover &rows,
             << " parts could not be read";
 }
 
-// How much a start reads to decide the rows that say ESTALE, past which it
-// keeps them all: this many directories, and this many entries of them.
-constexpr size_t kDirectoriesToAsk = 256;
-constexpr size_t kEntriesToAsk = 1'000'000;
+// How many names a start lists to decide the rows that say ESTALE, over all
+// levels, each directory counted as ten more. Nobody is served meanwhile, and
+// such a row costs its space and nothing else, so what is over waits for the
+// next start that recovers, or for a client's own listing. chosen: some 1,000
+// reads of a cold disk at most, 200 of them over 1 MiB away (ext4 and btrfs,
+// one in four files or directories kept, by a guest's request log, 2026-12-24:
+// 10,000 names took 420 reads in one directory, 1,228 in 1,000, 5,317 in
+// 5,000).
+constexpr size_t kNamesToList = 10'000;
+constexpr size_t kNamesPerDirectory = 10;
 
-// The handles of rows, by inode number. (A number has one row: UpsertInode
-// forgets the row of a number that a new object has.)
-using HandleByNumber = absl::btree_map<uint64_t, FileHandle>;
-
-absl::StatusOr<HandleByNumber> ReadHandles(Context &ctx,
-                                           std::span<const InodeId> ids) {
-  HandleByNumber handles;
-  for (InodeId id : ids) {
-    absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx, id);
-    // The re-read forgot it.
-    if (absl::IsNotFound(row.status())) continue;
-    RETURN_IF_ERROR(row.status());
-    handles.emplace(row->attr.backing_ino, std::move(row->handle));
-  }
-  return handles;
+// Lists `dir`, which may hold the lost name of any row (`names_left`:
+// PopulateDirectory's). OK also if it is gone: its row went, or `undecided` has
+// it now, to be decided with the others.
+absl::Status ListAsked(Context &ctx, InodeId dir, size_t &names_left,
+                       absl::btree_set<InodeId> &undecided) {
+  absl::Status listed = RereadListing(ctx, dir, names_left);
+  if (listed.ok() || absl::IsResourceExhausted(listed)) return listed;
+  ASSIGN_OR_RETURN(std::optional<RowProbe> probe, ProbeListedRow(ctx, dir));
+  if (!probe.has_value() || *probe == RowProbe::kGone) return absl::OkStatus();
+  if (*probe == RowProbe::kAlive) return listed;
+  // (Not known to be marked: as one that may be there.)
+  if (!OnlyLinkRemoved(ctx, dir).value_or(false)) return listed;
+  undecided.insert(dir);
+  return absl::OkStatus();
 }
 
-// What AskDirectory reads of a directory.
-struct AskedEntries {
-  size_t count = 0;
-  // The numbers of the entries that are directories, or may be.
-  std::vector<uint64_t> directories = {};
-  // The entries with a number asked for.
-  std::vector<std::pair<uint64_t, NamedIn>> candidates = {};
-};
-
-// Reads the entries of `dir`, open as `dir_fd`, no more once they are over
-// `limit`.
-absl::StatusOr<AskedEntries> ReadAskedEntries(Context &ctx, InodeId dir,
-                                              const FileDescriptor &dir_fd,
-                                              size_t limit,
-                                              const HandleByNumber &asked) {
-  AskedEntries entries;
-  auto note = [&](const Dirent &dirent) {
-    if (dirent.type == DT_DIR || dirent.type == DT_UNKNOWN) {
-      entries.directories.push_back(dirent.ino);
+// Lists every directory that may hold a name the cache lost track of, and the
+// ones it finds in them (EnsureDirectory), but for those in `undecided`. An
+// error if any is left: one cannot be read, or they have more than kNamesToList
+// names. What it listed is, for the next start. (formal/gone_rows.tla, Asked.)
+absl::Status ListEveryAsked(Context &ctx, absl::btree_set<InodeId> &undecided) {
+  size_t names_left = kNamesToList;
+  absl::flat_hash_set<InodeId> tried;
+  absl::Status failed = absl::OkStatus();
+  std::vector<InodeId> asked;
+  // A round for each level.
+  for (bool tried_one = true; tried_one;) {
+    // The unknown names of complete listings: each looked up once more (a row
+    // that went made one unknown), which may find a directory.
+    RereadNames(ctx);
+    // One not tried is among them, if there is any.
+    ASSIGN_OR_RETURN(asked,
+                     ListForgottenListings(
+                         ctx, kNamesToList + undecided.size() + tried.size()));
+    std::erase_if(asked, [&](InodeId dir) { return undecided.contains(dir); });
+    tried_one = false;
+    for (InodeId dir : asked) {
+      if (names_left == 0) break;
+      if (!tried.insert(dir).second) continue;
+      names_left -= std::min(names_left, kNamesPerDirectory);
+      failed.Update(ListAsked(ctx, dir, names_left, undecided));
+      tried_one = true;
     }
-    if (!asked.contains(dirent.ino)) return;
-    entries.candidates.emplace_back(
-        dirent.ino, NamedIn{.parent = dir, .name = std::string(dirent.name)});
-  };
-  // uint64_t elements, not char: a FixedArray's destructor visits each one in
-  // an unoptimized build.
-  absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
-  std::optional<size_t> visited = 0;
-  while (visited.has_value() && entries.count <= limit) {
-    ASSIGN_OR_RETURN(visited,
-                     ReadDirents(ctx, dir_fd, std::span<uint64_t>(buf), note),
-                     _ << "listing directory " << dir);
-    entries.count += visited.value_or(0);
   }
-  return entries;
+  if (asked.empty()) return absl::OkStatus();
+  return FailedPreconditionErrorBuilder()
+         << "at least " << asked.size()
+         << " directories that may hold one are left to list, "
+         << kNamesToList - names_left << " names listed (a directory counts as "
+         << kNamesPerDirectory << ")"
+         << (failed.ok() ? "" : absl::StrCat("; ", failed.ToString()));
 }
 
-// Takes out of `nameless` each row whose object an entry of `dir` may hold.
-// Returns how many entries it read; if they are over `limit`, it read no more
-// and asked none. An error if `dir` holds a directory that the cache does not
-// know (HasCleanRowOfNumber): a power loss may have given it back, with any of
-// the objects in it (formal/known_bugs/gone_rows_unrowed_dir_ignored).
-absl::StatusOr<size_t> AskDirectory(Context &ctx, InodeId dir, size_t limit,
-                                    HandleByNumber &nameless) {
-  absl::StatusOr<FileDescriptor> dir_fd =
-      OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY | O_NOATIME);
-  // Gone, and nothing is in it: OpenNode forgot it.
-  if (!dir_fd.ok() && absl::IsNotFound(GetAttr(ctx, dir).status())) return 0;
-  RETURN_IF_ERROR(dir_fd.status()) << "opening directory " << dir;
-  ASSIGN_OR_RETURN(AskedEntries entries,
-                   ReadAskedEntries(ctx, dir, *dir_fd, limit, nameless));
-  if (entries.count > limit) return entries.count;
-  for (uint64_t ino : entries.directories) {
-    ASSIGN_OR_RETURN(bool known, HasCleanRowOfNumber(ctx, ino));
-    if (!known) {
-      return FailedPreconditionErrorBuilder()
-             << "directory " << dir << " holds one that the cache does not "
-             << "know, inode number " << ino;
-    }
-  }
-  for (const auto &[ino, named] : entries.candidates) {
-    auto it = nameless.find(ino);
-    if (it == nameless.end()) continue;
-    // A new object may have the number again. What cannot be told apart from
-    // the row's object may be it.
-    if (!CheckNameHoldsAnother(ctx, *dir_fd, named, it->second).ok()) {
-      nameless.erase(it);
-    }
-  }
-  return entries.count;
-}
-
-// The rows of `undecided` whose objects are gone: a removal's phase 1 found the
-// object's only link (OnlyLinkRemoved), and no name the cache does not know
-// holds it (formal/gone_rows.tla, DecidedGone). An error, and none is, if any
-// of those names could not be asked: one that is hidden may be any object's.
+// The rows of `undecided` whose objects are gone: no name the cache lost track
+// of holds one (finding it took the mark that OnlyLinkRemoved reads). An error,
+// and none is, if any of those names could not be asked: it may be any
+// object's. (formal/gone_rows.tla, DecidedGone.)
 absl::StatusOr<std::vector<InodeId>> GoneOf(
-    Context &ctx, std::span<const InodeId> undecided) {
-  ASSIGN_OR_RETURN(HandleByNumber nameless, ReadHandles(ctx, undecided));
-  // The unknown names of complete listings: each looked up once more (the
-  // re-read may have made one unknown, by forgetting a row).
-  RereadNames(ctx);
+    Context &ctx, absl::btree_set<InodeId> &undecided) {
+  RETURN_IF_ERROR(ListEveryAsked(ctx, undecided));
   ASSIGN_OR_RETURN(std::vector<NamedIn> unknown,
                    ListUnknownNamesInListings(ctx));
   if (!unknown.empty()) {
@@ -4702,42 +4678,12 @@ absl::StatusOr<std::vector<InodeId>> GoneOf(
            << " in directory " << unknown.front().parent
            << " could not be read";
   }
-  // The undecided directories are decided below, not read.
-  ASSIGN_OR_RETURN(
-      std::vector<InodeId> to_ask,
-      ListForgottenListings(ctx, kDirectoriesToAsk + undecided.size() + 1));
-  std::erase_if(to_ask, [&](InodeId dir) {
-    return absl::c_binary_search(undecided, dir);
-  });
-  if (to_ask.size() > kDirectoriesToAsk) {
-    return FailedPreconditionErrorBuilder()
-           << "more than " << kDirectoriesToAsk << " directories to read";
-  }
-  size_t entries = 0;
-  for (InodeId dir : to_ask) {
-    ASSIGN_OR_RETURN(size_t more,
-                     AskDirectory(ctx, dir, kEntriesToAsk - entries, nameless));
-    entries += more;
-    if (entries > kEntriesToAsk) {
-      return FailedPreconditionErrorBuilder()
-             << "more than " << kEntriesToAsk << " names to read";
-    }
-  }
   std::vector<InodeId> gone;
   for (InodeId id : undecided) {
-    absl::StatusOr<CachedAttr> attr = GetAttr(ctx, id);
-    if (absl::IsNotFound(attr.status())) continue;
-    RETURN_IF_ERROR(attr.status());
-    ASSIGN_OR_RETURN(bool only, OnlyLinkRemoved(ctx, id));
-    // (Such a row has no name in the cache: the recovery made them all unknown,
-    // and finding one takes the mark. gone_rows.tla, UndecidedHaveNoName.)
-    if (only && nameless.contains(attr->backing_ino)) {
-      gone.push_back(id);
-    } else if (S_ISDIR(attr->st.st_mode)) {
-      // It may be there, unreadable, and hold any of the others.
-      return FailedPreconditionErrorBuilder()
-             << "directory " << id << " answers ESTALE and may not be gone";
-    }
+    absl::StatusOr<bool> only = OnlyLinkRemoved(ctx, id);
+    if (absl::IsNotFound(only.status())) continue;
+    RETURN_IF_ERROR(only.status());
+    if (*only) gone.push_back(id);
   }
   return gone;
 }
@@ -4758,12 +4704,15 @@ absl::Status ForgetGoneRowsOf(Context &ctx, std::span<const InodeId> gone) {
   return absl::OkStatus();
 }
 
-// Forgets the rows of `undecided` whose objects are gone (GoneOf): how many.
-absl::StatusOr<int64_t> ForgetGoneOf(Context &ctx,
-                                     std::span<const InodeId> undecided) {
+// Forgets the rows of `undecided` whose objects are gone (GoneOf).
+absl::Status ForgetGoneOf(Context &ctx, absl::btree_set<InodeId> &undecided) {
+  if (undecided.empty()) return absl::OkStatus();
+  LOG(INFO) << "recovery: " << undecided.size()
+            << " rows of removed objects answer ESTALE; listing the "
+               "directories the cache lost track of, at most "
+            << kNamesToList << " names, to see which are gone";
   ASSIGN_OR_RETURN(std::vector<InodeId> gone, GoneOf(ctx, undecided));
-  RETURN_IF_ERROR(ForgetGoneRowsOf(ctx, gone));
-  return std::ssize(gone);
+  return ForgetGoneRowsOf(ctx, gone);
 }
 
 // How many of `ids` have a row.
@@ -4773,45 +4722,38 @@ int64_t CountRows(Context &ctx, std::span<const InodeId> ids) {
   });
 }
 
-// Forgets the rows of `undecided` whose objects are gone, or none (GoneOf), and
-// says so. Reads nothing of the backing if there are none.
-void Decide(Context &ctx, std::span<const InodeId> undecided) {
-  if (undecided.empty()) return;
-  LOG(INFO) << "recovery: " << undecided.size()
-            << " recovered rows answer ESTALE, now or at an earlier start; "
-               "reading the names and "
-               "directories the cache lost track of, at most "
-            << kDirectoriesToAsk << " directories or " << kEntriesToAsk
-            << " names, to see which are gone";
-  absl::StatusOr<int64_t> gone = ForgetGoneOf(ctx, undecided);
-  int64_t kept = CountRows(ctx, undecided);
-  if (kept > 0 && !gone.ok()) {
-    LOG(WARNING) << "recovery: kept " << kept << " rows whose handles answer "
-                 << "ESTALE, not known to be gone (" << gone.status() << ")";
-  } else if (kept > 0) {
-    LOG(WARNING) << "recovery: kept " << kept << " rows whose handles answer "
-                 << "ESTALE, not known to be gone (the removal of their only "
-                 << "link is not recorded, or a name holds them)";
+// Decides, after the re-read, the rows whose handles said ESTALE (rows.stale)
+// and whose only link a removal took. All the gone ones go, or all of them
+// stay, for the next start that recovers, dirty or not, or for
+// ForgetNamelessRows. A row whose probe failed is kept so too: its object was
+// not reached. Of `kept`, what an earlier start kept, the ones reached are kept
+// no more. Reads nothing of the backing if there is none to decide.
+absl::Status ForgetGoneRows(Context &ctx, std::span<const InodeId> kept,
+                            ProbedRows &rows) {
+  absl::btree_set<InodeId> undecided;
+  for (InodeId id : rows.stale) {
+    absl::StatusOr<bool> only = OnlyLinkRemoved(ctx, id);
+    // The re-read forgot it.
+    if (absl::IsNotFound(only.status())) continue;
+    RETURN_IF_ERROR(only.status());
+    if (*only) undecided.insert(id);
   }
-}
-
-// Decides, after the re-read, the recovered rows whose handles said ESTALE
-// (rows.stale) and the ones earlier starts kept (ListKeptRows). All the gone
-// ones go, or all of them stay, for the next start that recovers, dirty or not,
-// or for ForgetNamelessRows. A row whose probe failed is kept so too: its
-// object was not reached.
-absl::Status ForgetGoneRows(Context &ctx, ProbedRows &rows) {
-  ASSIGN_OR_RETURN(std::vector<InodeId> kept_before, ListKeptRows(ctx));
-  std::erase_if(kept_before,
-                [&](InodeId id) { return DeadMountMayWrite(ctx, id); });
-  std::vector<InodeId> undecided;
-  absl::c_set_union(kept_before, rows.stale, std::back_inserter(undecided));
-  Decide(ctx, undecided);
+  absl::Status decided = ForgetGoneOf(ctx, undecided);
   rows.kept = CountRows(ctx, rows.stale);
   rows.gone += std::ssize(rows.stale) - rows.kept;
-  RETURN_IF_ERROR(KeepUndecided(ctx, undecided));
+  LOG_IF(WARNING, rows.kept > 0)
+      << "recovery: kept " << rows.kept << " rows whose handles answer "
+      << "ESTALE, not known to be gone ("
+      << (decided.ok() ? "the removal of their only link is not recorded, or a "
+                         "name holds them"
+                       : decided.ToString())
+      << ")";
+  std::vector<InodeId> left(undecided.begin(), undecided.end());
+  RETURN_IF_ERROR(KeepUndecided(ctx, left));
   RETURN_IF_ERROR(KeepUndecided(ctx, rows.unprobed));
-  return ForgetRemovalsOfTheReached(ctx);
+  std::vector<InodeId> reached;
+  absl::c_set_intersection(kept, rows.alive, std::back_inserter(reached));
+  return ForgetRemovalsOfTheReached(ctx, reached);
 }
 
 // Rows deleted in one transaction (ForgetNamelessRows).
@@ -4819,12 +4761,11 @@ constexpr size_t kNamelessRowsPerCommit = 1000;
 
 // With the whole tree known, every row no name holds is of an object that is
 // gone, whatever left it (formal/gone_rows.tla, WholeGone), and goes: but for
-// a file with a link below a directory of dcfs.mountpoints (TreeKnown), and
 // one a dead mount may still reach (ListNamelessRows leaves out held_inodes,
 // where every file of Context::dead_held is). Reads the cache alone.
 absl::Status ForgetNamelessRows(Context &ctx) {
-  ASSIGN_OR_RETURN(TreeKnown known, IsTreeKnown(ctx));
-  if (known == TreeKnown::kNo) return absl::OkStatus();
+  ASSIGN_OR_RETURN(bool whole, IsTreeKnownWhole(ctx));
+  if (!whole) return absl::OkStatus();
   LOG(INFO) << "recovery: looking for rows that no name holds (every "
                "directory is listed)";
   ASSIGN_OR_RETURN(bool any, HasNamelessRow(ctx));
@@ -4834,8 +4775,8 @@ absl::Status ForgetNamelessRows(Context &ctx) {
   int64_t forgotten = 0;
   std::vector<InodeId> page = {kRootInode};
   while (!page.empty()) {
-    ASSIGN_OR_RETURN(page, ListNamelessRows(ctx, known, page.back(),
-                                            kNamelessRowsPerCommit));
+    ASSIGN_OR_RETURN(
+        page, ListNamelessRows(ctx, page.back(), kNamelessRowsPerCommit));
     RETURN_IF_ERROR(ForgetGoneRowsOf(ctx, page));
     forgotten += std::ssize(page);
   }
@@ -4847,7 +4788,8 @@ absl::Status ForgetNamelessRows(Context &ctx) {
 }  // namespace
 
 absl::Status ListUntilComplete(Context &ctx, InodeId dir,
-                               ListingFor listing_for) {
+                               ListingFor listing_for,
+                               absl::optional_ref<size_t> names_left) {
   ASSIGN_OR_RETURN(bool complete, IsDirComplete(ctx, dir));
   // Model: ReaddirStep (or the readdir's Arrive); a listing served is taken
   // right after, with no syscall in between.
@@ -4856,7 +4798,7 @@ absl::Status ListUntilComplete(Context &ctx, InodeId dir,
   // Recorded or not, completeness is checked again: only that check may
   // vouch for the listing.
   ASSIGN_OR_RETURN(Populated populated,
-                   PopulateDirectory(ctx, dir, listing_for));
+                   PopulateDirectory(ctx, dir, listing_for, names_left));
   ASSIGN_OR_RETURN(complete, IsDirComplete(ctx, dir));
   // Model: ReaddirStep after the population.
   ctx.events->ListChecked(ctx, dir, complete);
@@ -4885,20 +4827,32 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   if (rows.last_run_died && FsyncTellsOnce(ctx, S_IFDIR)) {
     RETURN_IF_ERROR(MarkDirectoriesFailed(ctx));
   }
-  ProbedRows probed = ProbeRecoveredRows(ctx, rows.mutated);
   // Only at a start that recovered a row: a trusting one did not (the
   // spin-up ratchet's w38 to w41), though it may carry some.
   bool recovered = !rows.mutated.empty() || !rows.accessed.empty();
   ctx.rereading = rows.unclean || recovered;
+  // The rows an earlier start kept are probed with the dirty ones: one whose
+  // object answers now is kept no more.
+  std::vector<InodeId> kept;
+  if (ctx.rereading) {
+    ASSIGN_OR_RETURN(kept, ListKeptRows(ctx));
+  }
+  std::vector<InodeId> to_probe;
+  absl::c_set_union(rows.mutated, kept, std::back_inserter(to_probe));
+  ProbedRows probed = ProbeRecoveredRows(ctx, to_probe);
   if (recovered) RereadRecovered(ctx, rows, probed.alive);
   if (ctx.rereading) {
-    absl::Status decided = ForgetGoneRows(ctx, probed);
+    // A failure fails the start, and the dirty rows are the next one's: a run
+    // may only go on once what is kept is recorded (formal/known_bugs/
+    // gone_rows_unrecorded_goes_on).
+    RETURN_IF_ERROR(ForgetGoneRows(ctx, kept, probed))
+        << "recording the rows of removed objects";
     LogRecoveredRows(probed);
-    decided.Update(ForgetNamelessRows(ctx));
-    LOG_IF(WARNING, !decided.ok())
+    absl::Status forgotten = ForgetNamelessRows(ctx);
+    LOG_IF(WARNING, !forgotten.ok())
         << "could not forget the rows of objects that are gone (left for a "
            "later start that recovers): "
-        << decided;
+        << forgotten;
   }
   ctx.rereading = false;
   // After the probe and the re-read: the start-up's full check sees the

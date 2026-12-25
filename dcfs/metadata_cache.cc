@@ -2612,9 +2612,15 @@ absl::StatusOr<bool> OnlyLinkRemoved(Context &ctx, InodeId id) {
 
 absl::StatusOr<std::vector<InodeId>> ListForgottenListings(Context &ctx,
                                                            size_t limit) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlForgottenListings,
-                                           static_cast<int64_t>(limit)));
-  return CollectIds(*stmt);
+  const std::vector<int64_t> &closed = ctx.mountpoints.closed;
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlForgottenListings,
+                         static_cast<int64_t>(limit + closed.size())));
+  ASSIGN_OR_RETURN(std::vector<InodeId> dirs, CollectIds(*stmt));
+  std::erase_if(
+      dirs, [&](InodeId dir) { return absl::c_linear_search(closed, dir); });
+  if (dirs.size() > limit) dirs.resize(limit);
+  return dirs;
 }
 
 absl::Status KeepUndecided(Context &ctx, std::span<const InodeId> ids) {
@@ -2634,38 +2640,47 @@ absl::StatusOr<std::vector<InodeId>> ListKeptRows(Context &ctx) {
   return CollectIds(*stmt);
 }
 
-absl::Status ForgetRemovalsOfTheReached(Context &ctx) {
+absl::Status ForgetRemovalsOfTheReached(Context &ctx,
+                                        std::span<const InodeId> reached) {
   return ctx.db.Transaction([&]() -> absl::Status {
+    for (InodeId id : reached) {
+      RETURN_IF_ERROR(Execute(ctx, kSqlEndRemoval, id).status());
+    }
     RETURN_IF_ERROR(Execute(ctx, kSqlForgetRemovals).status());
     return Execute(ctx, kSqlDropUnkept).status();
   });
 }
 
-absl::StatusOr<bool> HasCleanRowOfNumber(Context &ctx, uint64_t ino) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlHasCleanRowOfNumber,
-                                           static_cast<int64_t>(ino)));
-  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
-  RETURN_IF_ERROR(stmt->Step().status());
-  return stmt->ColumnInRange<bool>(0);
+absl::Status ForgetEveryRemoval(Context &ctx) {
+  return ctx.db.Transaction(
+      [&] { return Execute(ctx, kSqlForgetEveryRemoval).status(); });
 }
 
-absl::StatusOr<TreeKnown> IsTreeKnown(Context &ctx) {
-  const absl::flat_hash_set<std::string> &mountpoints = ctx.mountpoints.names;
-  // One more than there are mountpoints is not one of them.
-  ASSIGN_OR_RETURN(Statement * stmt,
-                   Query(ctx, kSqlUnlistedDirectories, kRootInode,
-                         static_cast<int64_t>(mountpoints.size()) + 1));
-  ASSIGN_OR_RETURN(std::vector<InodeId> unlisted, CollectIds(*stmt));
-  if (unlisted.empty()) return TreeKnown::kWhole;
-  if (unlisted.size() > mountpoints.size()) return TreeKnown::kNo;
-  for (InodeId dir : unlisted) {
-    ASSIGN_OR_RETURN(std::optional<NamedIn> named, PresentName(ctx, dir));
-    if (!named.has_value() || named->parent != kRootInode ||
-        !mountpoints.contains(named->name)) {
-      return TreeKnown::kNo;
+absl::StatusOr<bool> HasFailedDirectory(Context &ctx) {
+  ASSIGN_OR_RETURN(
+      int64_t failed,
+      ReadAggregate(ctx, kSqlHasFailedDirectory, static_cast<int64_t>(S_IFMT),
+                    static_cast<int64_t>(S_IFDIR)));
+  return failed != 0;
+}
+
+absl::Status CloseOnly(Context &ctx, std::span<const InodeId> mountpoints) {
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    for (InodeId dir : ctx.mountpoints.closed) {
+      if (absl::c_linear_search(mountpoints, dir)) continue;
+      RETURN_IF_ERROR(Execute(ctx, kSqlMarkIncomplete, dir).status());
     }
-  }
-  return TreeKnown::kButMountpoints;
+    return SetClosedMountpoints(ctx.db, mountpoints);
+  }));
+  ctx.mountpoints.closed.assign(mountpoints.begin(), mountpoints.end());
+  return absl::OkStatus();
+}
+
+absl::StatusOr<bool> IsTreeKnownWhole(Context &ctx) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlUnlistedDirectory, kRootInode));
+  ASSIGN_OR_RETURN(std::vector<InodeId> unlisted, CollectIds(*stmt));
+  return unlisted.empty();
 }
 
 absl::StatusOr<bool> HasNamelessRow(Context &ctx) {
@@ -2674,15 +2689,10 @@ absl::StatusOr<bool> HasNamelessRow(Context &ctx) {
 }
 
 absl::StatusOr<std::vector<InodeId>> ListNamelessRows(Context &ctx,
-                                                      TreeKnown known,
                                                       InodeId after,
                                                       size_t limit) {
-  ASSIGN_OR_RETURN(
-      Statement * stmt,
-      Query(ctx, kSqlNamelessRows, after,
-            static_cast<int64_t>(known == TreeKnown::kWhole),
-            static_cast<int64_t>(S_IFMT), static_cast<int64_t>(S_IFDIR),
-            static_cast<int64_t>(limit)));
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlNamelessRows, after,
+                                           static_cast<int64_t>(limit)));
   return CollectIds(*stmt);
 }
 

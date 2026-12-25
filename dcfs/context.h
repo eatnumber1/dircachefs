@@ -212,6 +212,9 @@ enum class AtimePolicy {
 struct MountpointNames {
   absl::flat_hash_set<std::string> names;
   absl::flat_hash_map<int64_t, std::string> ids;
+  // Those that a start closed (cache_state.closed_mountpoints, which StartRun
+  // reads and CloseOnly writes).
+  std::vector<int64_t> closed;
 
   // Records that `id` is at `name` in SOURCE's root, if that name is a
   // mountpoint (NoteMountpoint, once what is cached below it is
@@ -342,7 +345,7 @@ struct Context {
   // (SyncBacking) and no release ends its held_inodes row
   // (FillReleasedAttrs, DirCacheFS::ReconcileHoldRow).
   absl::flat_hash_set<int64_t> dead_held = {};
-  // Whether a recovering start's re-read is running (RereadRecovered). A
+  // Whether a recovering start is reading what it forgot (Startup). A
   // directory first found now may be one that a power loss gave back, with
   // names in it that the cache once knew (EnsureDirectory;
   // formal/known_bugs/gone_rows_found_dir_not_asked).

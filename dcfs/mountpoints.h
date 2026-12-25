@@ -44,14 +44,15 @@ absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
     const BackingFilesystem &filesystem, const FileDescriptor &source_fd,
     std::span<const std::string> names);
 
-// After Startup, before serving: the rows the cache has for each of
-// dcfs.mountpoints' names (NoteMountpoint, which forgets what is cached below
-// each): the one its name leads to, and the row of the same backing
-// directory if no name leads to it any more (a recovery that reset the
-// root's names, a name made unknown), which an NFS handle could still reach.
-// A name the cache knows is absent was made on the backing while dcfs served
-// the root without it: CheckMountpointsOnBacking has just found the
-// directory, so that is forgotten, and the name's first lookup finds it.
+// After Startup, before serving: notes the rows the cache has for each of
+// dcfs.mountpoints' names (NoteMountpoint, which forgets what is cached below):
+// the one its name leads to, and the same backing directory's if no name leads
+// to it any more (a recovery reset the root's names), which an NFS handle could
+// still reach. A name the cache knows as absent, made since on the backing, is
+// forgotten: its first lookup finds it. Then closes them (CloseOnly), at the
+// first start with such a name after one sync of the backing; a row that
+// Startup could not decide (ListKeptRows) stays for good then, as the name of
+// its object may be there.
 absl::Status NoteMountpointsInCache(
     Context &ctx, const MountpointsOnBacking &found_on_backing);
 

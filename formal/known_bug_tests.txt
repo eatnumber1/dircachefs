@@ -312,7 +312,11 @@ gone_rows_forgotten_dirs_unread | //dcfs:dir_cache_fs_test GoneRowsTest.AForgott
 gone_rows_covered_ignored | //dcfs:dir_cache_fs_test GoneRowsTest.AFileMayHaveALinkBelowAMountpoint
 gone_rows_found_dir_not_asked | //dcfs:dir_cache_fs_test GoneRowsTest.ADirectoryThatAPowerLossGaveBackIsAsked
 gone_rows_kept_once | //dcfs:dir_cache_fs_test GoneRowsTest.AKeptRowIsDecidedOnceItIsNotDirty
-gone_rows_unrowed_dir_ignored | //dcfs:dir_cache_fs_test GoneRowsTest.ADirectoryWithNoRowKeepsTheRows
+gone_rows_closed_asked | //dcfs:dir_cache_fs_test GoneRowsTest.AMountpointWithASubdirectoryKeepsNoRow
+gone_rows_closed_keeps | //dcfs:dir_cache_fs_test GoneRowsTest.ARowKeptUntilAMountpointIsClosedStays
+gone_rows_closed_unsynced | //dcfs:dir_cache_fs_test GoneRowsTest.AMountpointIsClosedOnceTheBackingIsSynced
+gone_rows_kept_not_probed | //dcfs:dir_cache_fs_test GoneRowsTest.AKeptRowWhoseObjectAnswersIsKeptNoMore
+gone_rows_unrecorded_goes_on | //dcfs:dir_cache_fs_test GoneRowsTest.AStartThatCannotKeepARowFails
 gone_rows_link_not_counted |//dcfs:dir_cache_fs_test DirCacheFSTest.AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow
 gone_rows_no_count_off | //dcfs:dir_cache_fs_test GoneRowsTest.ARemovalThatCannotReadTheObjectCountsItsLinkOff
 gone_rows_no_retry | //dcfs:dir_cache_fs_test GoneRowsTest.ARefusedDeleteIsTriedAgainAtTheNextRemoval

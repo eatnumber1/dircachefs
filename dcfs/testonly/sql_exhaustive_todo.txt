@@ -116,7 +116,8 @@ UPDATE inodes SET attrs_valid = 0, nlink = nlink + 1, removing_only_link =
 | todo
 UPDATE inodes SET nlink = nlink - 1 WHERE id = ? AND nlink > 0
 | todo
-SELECT removing_only_link > 0 FROM inodes WHERE id = ?
+SELECT i.removing_only_link > 0 AND NOT EXISTS (SELECT 1 FROM dentries AS d
+WHERE d.inode = i.id) FROM inodes AS i WHERE i.id = ?
 | todo
 UPDATE inodes SET removing_only_link = 2 WHERE id = ? AND removing_only_link = 1
 | todo
@@ -131,8 +132,7 @@ kept_rows.inode AND i.removing_only_link = 2)
 UPDATE inodes SET removing_only_link = 0 WHERE removing_only_link = 1 AND id IN
 (SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
 | todo
-SELECT EXISTS (SELECT 1 FROM inodes AS i WHERE i.backing_ino = ? AND NOT EXISTS
-(SELECT 1 FROM dirty AS d WHERE d.inode = i.id AND d.reason = 'mutation'))
+UPDATE inodes SET removing_only_link = 0 WHERE removing_only_link > 0
 | todo
 UPDATE inodes SET attrs_valid = 1, mode = :mode, nlink = ?, uid = ?, gid = ?,
 rdev = ?, size = ?, blocks = ?, blksize = ?, atime_s = CASE WHEN (mode & 61440)
@@ -190,6 +190,9 @@ excluded.untold
 | todo
 UPDATE dirty SET needs = 3 WHERE needs < 3 AND reason = 'mutation' AND EXISTS
 (SELECT 1 FROM inodes WHERE id = dirty.inode AND mode & ? = ?)
+| todo
+SELECT EXISTS (SELECT 1 FROM dirty AS c LEFT JOIN inodes AS i ON i.id = c.inode
+WHERE c.needs = 3 AND (i.id IS NULL OR (i.mode & ?) = ?))
 | todo
 SELECT inode, untold FROM dirty WHERE untold != 0
 | todo
@@ -341,14 +344,14 @@ SELECT r.inode FROM directories AS r WHERE r.children_complete = 0 AND (r.epoch
 SELECT r.inode FROM directories AS r WHERE (r.children_complete = 0 OR EXISTS
 (SELECT 1 FROM dentries AS u WHERE u.parent = r.inode AND u.state = 'unknown'))
 AND (r.inode = ? OR EXISTS (SELECT 1 FROM dentries AS d WHERE d.inode =
-r.inode)) LIMIT ?
+r.inode)) LIMIT 1
 | todo
 SELECT (SELECT COUNT(*) FROM inodes) - (SELECT COUNT(DISTINCT inode) FROM
 dentries WHERE inode IS NOT NULL)
 | todo
-SELECT i.id FROM inodes AS i WHERE i.id > ? AND (? OR (i.mode & ?) = ?) AND NOT
-EXISTS (SELECT 1 FROM dentries AS d WHERE d.inode = i.id) AND NOT EXISTS (SELECT
-1 FROM held_inodes AS h WHERE h.inode = i.id) ORDER BY i.id LIMIT ?
+SELECT i.id FROM inodes AS i WHERE i.id > ? AND NOT EXISTS (SELECT 1 FROM
+dentries AS d WHERE d.inode = i.id) AND NOT EXISTS (SELECT 1 FROM held_inodes AS
+h WHERE h.inode = i.id) ORDER BY i.id LIMIT ?
 | todo
 SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?
 | todo
