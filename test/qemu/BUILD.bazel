@@ -12672,6 +12672,10 @@ cc_binary(
 qemu_cc_test(
     name = "pressure_probe_test",
     size = "small",
+    # The cases of --sysrq-at wait for limits of 21 s and more, 274 s in all.
+    # (Under time travel they take 4 s, but a UML guest runs neither under the
+    # sanitizers nor on the other kernels.)
+    shard_count = 5,
     srcs = ["pressure_probe_test.cc"],
     data = [":pressure_probe"],
     deps = [
@@ -12701,6 +12705,9 @@ qemu_cc_test(
     # The outer guest runs under TCG everywhere, as on an executor: the test
     # drives a fake qemu and sets the accelerator switches of its own runner.
     env = {"DCFS_FORCE_TCG": "1"},
+    # 170 s of its 195 are the hangs' limits, waited out: the longest case
+    # takes 42 s, so more shards than four would gain little.
+    shard_count = 4,
     srcs = ["run_qemu_verdict_cc_test.cc"],
     data = [
         ":cov_collect",
