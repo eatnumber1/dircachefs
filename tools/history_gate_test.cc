@@ -65,7 +65,7 @@ constexpr std::string_view kNoCoAuthor = "Co-Authored-By: N/A";
 constexpr std::string_view kRemoteFilter = "--test_tag_filters=-no-remote-exec";
 constexpr std::string_view kLocalFilter = "--test_tag_filters=no-remote-exec";
 constexpr std::string_view kRemoteDownload =
-    "--remote_download_outputs=minimal";
+    "--remote_download_outputs=minimal --jobs=100";
 
 std::string Trim(std::string_view text) {
   return std::string(absl::StripAsciiWhitespace(text));
@@ -1261,6 +1261,8 @@ TEST_F(HistoryGateTest, LocalRunsNoRemoteFlag) {
       << "--local tree checks named a remote flag";
   EXPECT_THAT(Log(), HasSubstr("--config=local"))
       << "--local tree checks did not turn the default remote off";
+  EXPECT_THAT(Log(), Not(HasSubstr("--jobs")))
+      << "--local runs as many at once as this machine's limits say";
   ExpectEveryBazelLocal();
   EXPECT_THAT(Log(), HasSubstr(" -- //x:every_test"))
       << "--local tree checks lost their targets";
@@ -3085,6 +3087,40 @@ TEST_F(OwnGuestsTest, ABatchThatLeavesALineOpenIsFollowedByTheNext) {
   EXPECT_EQ(Count(Log(".coverage"), "\n"), 3u) << Log(".coverage");
   // The order is by label here (no measured seconds): g9_e2e is the last.
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //test/qemu:g9_e2e\n"));
+}
+
+// The guests of the batches cover lines of dcfs/ alone: once only a line of a
+// tool is open, no later batch can close it, and the range is refused at once.
+// (The check is asked: all files after round one, dcfs/'s; all after the
+// batch, dcfs/'s.) No answer to the last question is no verdict.
+TEST_F(OwnGuestsTest, OnlyALineOfAToolOpenAfterABatchRunsNoNext) {
+  ChangeWidget();
+  constexpr int kMany = 41;
+  std::vector<std::string> many;
+  many.reserve(kMany);
+  for (int n = 0; n < kMany; ++n) {
+    many.push_back(absl::StrCat("//test/qemu:g", n, "_e2e"));
+  }
+  std::string all = absl::StrJoin(many, ",");
+  auto answers = [&all](std::string_view exits) -> Vars {
+    return {
+        {"FAKE_RDEPS", absl::StrCat("//dcfs:a.cc=//dcfs:a_test,", all,
+                                    " //test/qemu:guest/new_guest.cc=", all,
+                                    " //tools:widget.cc=//tools:widget_test")},
+        {"FAKE_COVERAGE_REPORT", "1"},
+        {"DIFF_COVERAGE_EXIT", std::string(exits)}};
+  };
+  Result run = Refuses("branch 0.1 was never taken", answers("1,1,1,0"));
+  EXPECT_EQ(Count(run.out, "was never taken"), 1u) << run.out;
+  EXPECT_THAT(run.out,
+              HasSubstr("no changed line or branch of dcfs/ is open after "
+                        "batch 1: the other 1 guests are not run"));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 2u) << Log(".coverage");
+  ForgetLogs();
+  Remove({absl::StrCat(log_, ".diffcov"), absl::StrCat(log_, ".rdeps"),
+          absl::StrCat(log_, ".coverage"), absl::StrCat(log_, ".lcov"),
+          absl::StrCat(log_, ".outputs")});
+  Expect(2, "gave no verdict (exit 2)", {base_, "HEAD"}, answers("1,1,1,2"));
 }
 
 TEST_F(OwnGuestsTest, WhatNoBatchCoversRefusesTheRangeAfterEveryGuest) {
@@ -5302,8 +5338,8 @@ class FormalModelsTest : public HistoryGateTest {
   // The end of the arguments of AFTER's first invocation, given `tests`
   // after `//...`, the targets of the tree.
   static std::string TestRun(std::string_view tests) {
-    return absl::StrCat(" --remote_download_outputs=minimal -- ",
-                        "//x:every_test", " //... ", tests, "\n");
+    return absl::StrCat(" ", kRemoteDownload, " -- ", "//x:every_test",
+                        " //... ", tests, "\n");
   }
 
   static Vars Tests(std::string_view table, Vars more = {}) {
@@ -5878,8 +5914,8 @@ class KernelVariantsTest : public HistoryGateTest {
 
   // The arguments of AFTER's first invocation after `//...`.
   static std::string TestRun(std::string_view variants) {
-    return absl::StrCat(" --remote_download_outputs=minimal -- ",
-                        "//x:every_test //... ", variants, "\n");
+    return absl::StrCat(" ", kRemoteDownload, " -- ", "//x:every_test //... ",
+                        variants, "\n");
   }
 
   std::string variants_base_;

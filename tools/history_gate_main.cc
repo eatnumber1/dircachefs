@@ -383,6 +383,11 @@ constexpr size_t kMostRangeTests = 40;
 // refused takes few invocations (488 guests are four). The sizes decide cost
 // only, never the verdict.
 constexpr size_t kFirstBatchGuests = 40;
+// How many actions the remote part of AFTER, and the tree build before it, have
+// at BuildBuddy at once; .bazelrc's 64 is for every other command. It decides
+// cost only: AFTER is the gate's longest part. A test that a stalled executor
+// makes red at this number and not at 64 is the sign to go back to 64.
+constexpr char kAfterJobs[] = "--jobs=100";
 constexpr char kUsage[] =
     "usage: history_gate [--local] [--record-in REPO] [--before-tests]"
     " [--pushed|--pull-request] BASE TIP";
@@ -905,11 +910,14 @@ class Gate {
   bool JoinBatchReport(const std::string &part,
                        CoveredSoFar *absl_nonnull covered,
                        std::string *absl_nonnull report);
+  // What a batch of the second round leaves: a test of it refused the range, a
+  // changed line or branch of dcfs/ is still open, or none is.
+  enum class BatchEnd { kTestFailed, kProductOpen, kProductClosed };
   bool MeasureBatch(const std::vector<std::string> &judged,
                     const std::vector<std::string> &batch,
                     CoveredSoFar *absl_nonnull covered,
                     std::string *absl_nonnull report,
-                    bool *absl_nonnull stopped, bool *absl_nonnull refused,
+                    BatchEnd *absl_nonnull end, bool *absl_nonnull refused,
                     std::string *absl_nonnull verdict);
   bool SecondRound(const std::vector<std::string> &judged,
                    const std::vector<std::string> &others,
@@ -1487,11 +1495,15 @@ std::vector<std::string> Gate::AfterFlags(
     // all be top-level ones, downloaded by default (guest kernels, images):
     // they stay on BuildBuddy, and a failing test's log still comes down.
     use.emplace_back("--remote_download_outputs=minimal");
+    use.emplace_back(kAfterJobs);
   } else if (mode == "local") {
     use.emplace_back("--test_tag_filters=no-remote-exec");
   } else if (mode == "build") {
     use.emplace_back(kNoTestFilter);
-    if (!local_) use.emplace_back("--remote_download_outputs=minimal");
+    if (!local_) {
+      use.emplace_back("--remote_download_outputs=minimal");
+      use.emplace_back(kAfterJobs);
+    }
   }
   return use;
 }
@@ -2272,12 +2284,13 @@ bool Gate::JoinBatchReport(const std::string &part,
 
 // The second round of a range that changes dcfs/, and the verdict on both. The
 // `others` CI's coverage run holds are measured in batches (BatchesOfRoundTwo),
-// each report added to those before it, until no changed line or branch is
-// open. A report still refused has seen every guest, so order and size never
-// change the coverage verdict. A guest that fails only in the coverage build,
-// in a batch that is not run, does not refuse the range: the gate's plain run
-// and CI's nightly coverage job judge it. `report` is empty when a test that
-// failed has refused the range. False once the gate ended.
+// each report added to those before it, until no changed line or branch of
+// dcfs/ is open. A report still refused for a line of dcfs/ has seen every
+// guest, so order and size never change the coverage verdict. A guest that
+// fails only in the coverage build, in a batch that is not run, does not refuse
+// the range: the gate's plain run and CI's nightly coverage job judge it.
+// `report` is empty when a test that failed has refused the range. False once
+// the gate ended.
 bool Gate::SecondRound(const std::vector<std::string> &judged,
                        const std::vector<std::string> &others,
                        std::string *absl_nonnull report,
@@ -2305,18 +2318,18 @@ bool Gate::SecondRound(const std::vector<std::string> &judged,
   for (size_t n = 0; n < batches.size(); ++n) {
     Say(absl::StrCat("history gate: diff coverage: batch ", n + 1, " of ",
                      batches.size(), ": ", batches[n].size(), " guests"));
-    bool stopped = false;
-    if (!MeasureBatch(judged, batches[n], &covered, report, &stopped, refused,
+    BatchEnd end = BatchEnd::kProductOpen;
+    if (!MeasureBatch(judged, batches[n], &covered, report, &end, refused,
                       verdict)) {
       return false;
     }
     measured += batches[n].size();
-    if (stopped) return true;
-    if (*refused) continue;
+    if (end == BatchEnd::kTestFailed) return true;
+    if (end == BatchEnd::kProductOpen) continue;
     if (measured < run.size()) {
       Say(absl::StrCat(
           "history gate: diff coverage: no changed line or "
-          "branch is open after batch ",
+          "branch of dcfs/ is open after batch ",
           n + 1, ": the other ", run.size() - measured, " guests are not run"));
     }
     return true;
@@ -2325,25 +2338,32 @@ bool Gate::SecondRound(const std::vector<std::string> &judged,
 }
 
 // One batch of the second round: its report is added to `covered` and put in
-// `report`, and the check judges all of it (`refused`, `verdict`). `stopped`
-// is set when a test of the batch refused the range: `report` is then empty.
-// False once the gate ended.
+// `report`, and the check judges all of it (`refused`, `verdict`). `end` says
+// what it leaves. The guests cover lines of dcfs/ alone, so an open line of a
+// tool asks for no next batch: the range is refused for it at once. `report` is
+// empty when a test of the batch failed. False once the gate ended.
 bool Gate::MeasureBatch(const std::vector<std::string> &judged,
                         const std::vector<std::string> &batch,
                         CoveredSoFar *absl_nonnull covered,
                         std::string *absl_nonnull report,
-                        bool *absl_nonnull stopped, bool *absl_nonnull refused,
+                        BatchEnd *absl_nonnull end, bool *absl_nonnull refused,
                         std::string *absl_nonnull verdict) {
   size_t refusals = refusals_.size();
   std::string part;
   if (!MeasureCoverage(judged, batch, &part)) return false;
   if (refusals_.size() != refusals) {
     report->clear();
-    *stopped = true;
+    *end = BatchEnd::kTestFailed;
     return true;
   }
-  return JoinBatchReport(part, covered, report) &&
-         JudgeCoverage(judged, *report, refused, verdict);
+  if (!JoinBatchReport(part, covered, report) ||
+      !JudgeCoverage(judged, *report, refused, verdict)) {
+    return false;
+  }
+  bool open = *refused;
+  if (open && !ProductUncovered(judged, *report, &open)) return false;
+  *end = open ? BatchEnd::kProductOpen : BatchEnd::kProductClosed;
+  return true;
 }
 
 // The check of CI's coverage job, over `judged` and the combined report of
@@ -3693,7 +3713,9 @@ void Gate::KeepList(const std::string &repo) {
                  kFileMode)
            .ok() ||
       !syscalls::rename(temporary, path).ok()) {
-    dcfs::LogIfFailed(syscalls::unlink(temporary), "the temporary list stays");
+    // ENOENT: the write failed before the file was there.
+    dcfs::LogIfFailed(dcfs::OkIfErrno(syscalls::unlink(temporary), ENOENT),
+                      "the temporary list stays");
     Warn(absl::StrCat("history gate: cannot keep the list of ", tip_, " in ",
                       dir));
     return;

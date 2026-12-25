@@ -129,17 +129,18 @@ range changes or adds, then the rest, each group by the measured seconds of
 no row there is unmeasured (the class eternal) and comes after the measured ones
 of its group, ties by label. What each batch covers is added to the first
 round's report and to the batches before it, and the check judges the whole
-after each batch: the round ends once no changed line or branch is open, and the
-batches left are not run (the log says how many guests). A report still refused
-after the last batch has seen every guest, so the coverage verdict is what
-running them all would give: a line that only an end-to-end test takes is
-covered, as in CI. A guest that fails only in the coverage build, in a batch
-that is not run, does not refuse the range: the gate's plain run of the same
-guests and CI's nightly coverage job judge it. The order and the size of a batch
-decide cost, never the verdict, and every run chooses the same. What the first
-round covers CI covers: of 24,696 lines and branches on 2026-12-23 there was no
-exception, and 5 of the last 20 landings that changed `dcfs/` had a line for the
-second round.
+after each batch: the round ends once no changed line or branch of `dcfs/` is
+open (these guests cover no line of a tool, so for an open one there the range
+is refused at once), and the batches left are not run (the log says how many
+guests). A report still refused for a line of `dcfs/` after the last batch has
+seen every guest, so the coverage verdict is what running them all would give: a
+line that only an end-to-end test takes is covered, as in CI. A guest that fails
+only in the coverage build, in a batch that is not run, does not refuse the
+range: the gate's plain run of the same guests and CI's nightly coverage job
+judge it. The order and the size of a batch decide cost, never the verdict, and
+every run chooses the same. What the first round covers CI covers: of 24,696
+lines and branches on 2026-12-23 there was no exception, and 5 of the last 20
+landings that changed `dcfs/` had a line for the second round.
 
 The gate can count more than CI does: its tests run as root on the executors,
 and CI's host tests don't, so a path that only root takes in a host test passes
