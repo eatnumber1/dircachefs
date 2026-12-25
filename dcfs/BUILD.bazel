@@ -4026,6 +4026,7 @@ qemu_cc_test(
       ":mount_fds",
       ":mountpoints",
       ":rename_plan",
+      ":protocol_events",
       ":ret_check",
       ":sqlite",
       ":status",

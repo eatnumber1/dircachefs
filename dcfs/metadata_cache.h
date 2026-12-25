@@ -1215,6 +1215,9 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
 // known_bugs/dead_open_unmarked, dead_open_keeps_written_kind). An unseen
 // store's row (schema.sql's dirty.reason) forgets the attributes and
 // kCapabilityXattr, an access time's the attributes alone.
+// Precondition of `dead_open`: no dirty row is carried (StartRun runs
+// UncarryDirty whenever a dead connection lives, and never CarryDirty with
+// it); a carried held row would keep its carried flag through the mark.
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open = false);
 // What the rows need after the last run (dirty.needs), once the start has made
 // its own rows (CloseHolds). Of its own transaction: a start that dies before

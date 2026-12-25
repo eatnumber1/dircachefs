@@ -478,7 +478,6 @@ dcfs/metadata_cache.cc|SameAttrs|optional_ref_argument|2
 dcfs/metadata_cache.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache.h|<file scope>|pointer_without_nullability|4
 dcfs/metadata_cache.h|Mutation|pointer_without_nullability|1
-dcfs/metadata_cache_test.cc|<file scope>|misc-unused-using-decls|1
 dcfs/metadata_cache_test.cc|CountVmInstructions|pointer_without_nullability|1
 dcfs/metadata_cache_test.cc|Make|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache_test.cc|Stx|cppcoreguidelines-avoid-magic-numbers|10

@@ -37,6 +37,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mountpoints.h"
+#include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/sqlite.h"
@@ -2961,6 +2962,127 @@ TEST_F(MetadataCacheTest, ADirtyTableThatCannotBeReadIsNotEmpty) {
   EXPECT_THAT(HoldersOf(ctx_, kRootInode), Not(IsOk()));
 }
 
+// A new object is covered if no directory that holds it has a row as old as
+// the sync point's `before` (ListCoveredNew), or a failed one.
+class CoveredNewTest : public MetadataCacheTest {
+ protected:
+  static constexpr uint64_t kBefore = 5;
+
+  void SetUp() override {
+    MetadataCacheTest::SetUp();
+    ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(80));
+    file_ = made.id;
+    ASSERT_OK_AND_ASSIGN(first_, MakeDir(kRootInode, "first", 81));
+    ASSERT_OK_AND_ASSIGN(second_, MakeDir(kRootInode, "second", 82));
+    ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
+    ASSERT_THAT(LinkDentry(ctx_, first_, "x", file_), IsOk());
+    ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
+    stretch_ = {.after = 0, .last = file_ + first_ + second_};
+  }
+
+  absl::Status Row(InodeId id, uint64_t seq, int needs) {
+    return db_.Exec(
+        absl::StrCat("INSERT INTO dirty (inode, seq, needs) "
+                     "VALUES (",
+                     id, ", ", seq, ", ", needs, ")"));
+  }
+
+  absl::Status LinkSecondName() {
+    return db_.Exec(absl::StrCat(
+        "INSERT INTO dentries (parent, name, state, inode) VALUES (", second_,
+        ", CAST('y' AS BLOB), 'present', ", file_, ")"));
+  }
+
+  InodeId file_ = 0;
+  InodeId first_ = 0;
+  InodeId second_ = 0;
+  DirtyStretch stretch_;
+};
+
+TEST_F(CoveredNewTest, ANewObjectInADirectoryWithNoRowIsCovered) {
+  ASSERT_THAT(Row(file_, 3, 0), IsOk());
+  EXPECT_THAT(ListCoveredNew(ctx_, stretch_, kBefore),
+              IsOkAndHolds(ElementsAre(file_)));
+}
+
+TEST_F(CoveredNewTest, ANewObjectOfADirectoryChangedAfterwardsIsCovered) {
+  ASSERT_THAT(Row(file_, 3, 0), IsOk());
+  ASSERT_THAT(Row(first_, kBefore + 1, 1), IsOk());
+  EXPECT_THAT(ListCoveredNew(ctx_, stretch_, kBefore),
+              IsOkAndHolds(ElementsAre(file_)));
+}
+
+TEST_F(CoveredNewTest, ANewObjectOfADirectoryWithAnOldRowIsNot) {
+  ASSERT_THAT(Row(file_, 3, 0), IsOk());
+  ASSERT_THAT(Row(first_, kBefore, 1), IsOk());
+  EXPECT_THAT(ListCoveredNew(ctx_, stretch_, kBefore), IsOkAndHolds(IsEmpty()));
+}
+
+// Only a mutation row of the directory keeps its names from being durable: a
+// directory's old access time (or an old unseen store) says nothing of them.
+TEST_F(CoveredNewTest, ANewObjectOfADirectoryWithAnOldAccessTimeRowIsCovered) {
+  ASSERT_THAT(Row(file_, 3, 0), IsOk());
+  for (std::string_view reason : {"atime", "store"}) {
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "INSERT INTO dirty (inode, seq, needs, reason) VALUES (",
+                    first_, ", ", kBefore, ", 1, '", reason, "')")),
+                IsOk());
+    EXPECT_THAT(ListCoveredNew(ctx_, stretch_, kBefore),
+                IsOkAndHolds(ElementsAre(file_)))
+        << reason;
+    ASSERT_THAT(
+        db_.Exec(absl::StrCat("DELETE FROM dirty WHERE inode = ", first_)),
+        IsOk());
+  }
+}
+
+TEST_F(CoveredNewTest, ANewObjectOfADirectoryThatFailedIsNot) {
+  ASSERT_THAT(Row(file_, 3, 0), IsOk());
+  ASSERT_THAT(Row(first_, kBefore + 1, 3), IsOk());
+  EXPECT_THAT(ListCoveredNew(ctx_, stretch_, kBefore), IsOkAndHolds(IsEmpty()));
+}
+
+// One directory of two that hold it is enough (formal/writeback.tla,
+// SweepsCreated: some directory that holds it, with no row or one that this
+// point syncs): the file's row goes with the name in the directory with no
+// row, and the other directory's old row stays, to be synced for itself.
+TEST_F(CoveredNewTest, ANewObjectIsCoveredByOneCleanDirectoryOfTwo) {
+  ASSERT_THAT(LinkSecondName(), IsOk());
+  ASSERT_THAT(Row(file_, 3, 0), IsOk());
+  ASSERT_THAT(Row(first_, 1, 1), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<InodeId> covered,
+                       ListCoveredNew(ctx_, stretch_, kBefore));
+  ASSERT_THAT(covered, ElementsAre(file_));
+  ASSERT_THAT(ClearCoveredNew(ctx_, stretch_, kBefore, covered), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(first_)));
+}
+
+TEST_F(CoveredNewTest, ANewObjectWithAnOldRowAtEveryDirectoryIsNot) {
+  ASSERT_THAT(LinkSecondName(), IsOk());
+  ASSERT_THAT(Row(file_, 3, 0), IsOk());
+  ASSERT_THAT(Row(first_, 1, 1), IsOk());
+  ASSERT_THAT(Row(second_, kBefore, 3), IsOk());
+  EXPECT_THAT(ListCoveredNew(ctx_, stretch_, kBefore), IsOkAndHolds(IsEmpty()));
+}
+
+TEST_F(CoveredNewTest, ANewObjectMadeAfterTheBeginningOrChangedSinceIsNot) {
+  ASSERT_THAT(Row(file_, kBefore + 1, 0), IsOk());
+  EXPECT_THAT(ListCoveredNew(ctx_, stretch_, kBefore), IsOkAndHolds(IsEmpty()));
+  ASSERT_THAT(db_.Exec("UPDATE dirty SET seq = 3, needs = 1"), IsOk());
+  EXPECT_THAT(ListCoveredNew(ctx_, stretch_, kBefore), IsOkAndHolds(IsEmpty()));
+}
+
+TEST_F(CoveredNewTest, ClearingKeepsTheRowOfAnObjectChangedMeanwhile) {
+  ASSERT_THAT(Row(file_, 3, 0), IsOk());
+  ASSERT_THAT(Row(second_, 3, 0), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE dirty SET needs = 1 WHERE inode = ",
+                                    second_)),
+              IsOk());
+  InodeId both[] = {file_, second_};
+  ASSERT_THAT(ClearCoveredNew(ctx_, stretch_, kBefore, both), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(second_)));
+}
+
 TEST_F(MetadataCacheTest, XattrOpsOnMissingInode) {
   EXPECT_THAT(ListXattrs(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(CachedSetXattr(ctx_, 999, "a", "b"),
@@ -4227,6 +4349,35 @@ TEST_F(MetadataCacheTest, ARecoveryThatCannotMarkTheDeadOpenRowsIsUndone) {
   EXPECT_THAT(recovered.status().ToString(), HasSubstr("refused"));
   EXPECT_THAT(CountRows(db_, "held_inodes"), IsOkAndHolds(0));
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(f.id)));
+}
+
+// Whether each transaction a call begins is durable (a kSync commit).
+class TransactionLog final : public ProtocolEvents {
+ public:
+  void SqliteTransaction(bool durable) override { durable_.push_back(durable); }
+  const std::vector<bool> &durable() const { return durable_; }
+
+ private:
+  std::vector<bool> durable_ = {};
+};
+
+// A recovery commits durably if and only if a dead connection lives: a dead
+// holder may write from then on, and a power loss must not lose the marks that
+// cover it (formal/dcfs_steps.tla, DeadOpenRow is committed durably).
+TEST_F(MetadataCacheTest, ARecoveryCommitsDurablyOnlyWithDeadOpenRows) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(31));
+  InodeId ids[] = {f.id};
+  ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
+  TransactionLog plain;
+  db_.set_observer(&plain);
+  ASSERT_THAT(RecoverDirty(ctx_, /*dead_open=*/false), IsOk());
+  TransactionLog dead_open;
+  db_.set_observer(&dead_open);
+  ASSERT_THAT(RecoverDirty(ctx_, /*dead_open=*/true), IsOk());
+  db_.set_observer(nullptr);
+  EXPECT_THAT(plain.durable(), Contains(false));
+  EXPECT_THAT(plain.durable(), Not(Contains(true)));
+  EXPECT_THAT(dead_open.durable(), Contains(true));
 }
 
 }  // namespace
