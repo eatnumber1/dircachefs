@@ -10,10 +10,18 @@
 # x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
-load(":proofs.bzl", "canary", "proof_shape")
+load(
+    ":proofs.bzl",
+    "call_proof",
+    "call_run",
+    "canary",
+    "proof_shape",
+    "verdict_test",
+)
 
 tree_files()
 
@@ -874,6 +882,228 @@ canary(
     mode = "empty",
     plant = {},
     src = "//dcfs:fuse_wire.cc",
+)
+
+# Functions of dcfs that make system calls, as they are, over stubs that give
+# any answer a call may give (F3082). Each harness says at its top what is
+# proved, up to what bounds, and what is not covered.
+cc_library(
+    name = "io_ghost",
+    hdrs = ["io_ghost.h"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+# The system calls (io_stubs.cc).
+cc_library(
+    name = "io_stubs",
+    srcs = ["io_stubs.cc"],
+    deps = [
+        ":crucible",
+        ":io_ghost",
+        "//dcfs:backing_syscalls",
+        "//dcfs:capability_set",
+        "//dcfs:credentials",
+        "//dcfs:span_of",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "run_as_caller_stub",
+    srcs = ["run_as_caller_stub.cc"],
+    deps = [
+        ":io_ghost",
+        "//dcfs:as_caller",
+        "//dcfs:capability_set",
+        "//dcfs:credentials",
+        "//dcfs:status",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+    ],
+)
+
+call_proof(
+    name = "run_as_caller",
+    source = "harness_run_as_caller.cc",
+    src = "as_caller.cc",
+    plants = [
+        (
+            "uid_not_taken",
+            "body-uid",
+            "  RETURN_IF_ERROR(syscalls::setfsuid(caller.uid));\n",
+            "",
+        ),
+        (
+            "gid_not_taken",
+            "body-gid",
+            "  RETURN_IF_ERROR(syscalls::setfsgid(caller.gid));\n",
+            "",
+        ),
+        (
+            "groups_not_taken",
+            "body-group",
+            "  RETURN_IF_ERROR(syscalls::setgroups(caller.groups));\n",
+            "",
+        ),
+        (
+            "umask_not_taken",
+            "body-umask",
+            "syscalls::umask(caller.umask)",
+            "syscalls::umask(0)",
+        ),
+        (
+            "refused_step_passed_over",
+            "body-after-a-refused-step",
+            "      RETURN_IF_ERROR(syscalls::capset(over));\n",
+            "      static_cast<void>(syscalls::capset(over).ok());\n",
+        ),
+        (
+            "setfcap_not_kept",
+            "body-capabilities",
+            "  effective.Add(CAP_SETFCAP);\n",
+            "",
+        ),
+        (
+            "fsgid_not_restored",
+            "after-ids",
+            "  ExitIfNotRestored(syscalls::setfsgid(0));\n",
+            "",
+        ),
+        (
+            "groups_read_wrong",
+            "after-group",
+            "  return std::vector<gid_t>(read.begin(), read.end());",
+            "  return std::vector<gid_t>(read.size());",
+        ),
+        (
+            "capabilities_not_put_back",
+            "after-capabilities",
+            "        put_back = sets;\n",
+            "",
+        ),
+        (
+            "failed_step_back_passed_over",
+            "return-after-a-refused-step-back",
+            "  if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);",
+            "  if (restored.code() == absl::StatusCode::kInternal) " +
+            "ExitAfterFailedCredentialRestore(restored);",
+        ),
+    ],
+)
+
+# What the writes' proofs replace beside replaced_names.txt.
+RUN_AS_CALLER = (
+    "_ZN4dcfs11RunAsCallerERKNS_11CredentialsENS_13CapabilitySetENS_" +
+    "16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"
+)
+
+# What WriteFile ends with, for a buffered write.
+BUFFERED_ANSWER = " : WriteAt(fd, buf, offset);\n  });"
+
+call_proof(
+    name = "write_buffered",
+    source = "harness_write_file.cc",
+    src = "backing.cc",
+    stubs = [":run_as_caller_stub"],
+    replaced = [RUN_AS_CALLER],
+    plants = [
+        (
+            "append_not_at_the_end",
+            "append-at-the-end",
+            "st.ok() && st->st_size == at",
+            "st.ok()",
+        ),
+        (
+            "an_error_after_bytes",
+            "taken-but-an-error",
+            BUFFERED_ANSWER,
+            BUFFERED_ANSWER.replace("WriteAt", "WriteAllAt"),
+        ),
+        (
+            "a_second_write",
+            "one-write",
+            BUFFERED_ANSWER,
+            BUFFERED_ANSWER.replace("WriteAt", "WriteAllAt"),
+        ),
+        (
+            "a_refused_switch_is_ok",
+            "answer-refused",
+            BUFFERED_ANSWER,
+            BUFFERED_ANSWER.replace("});", "}).value_or(0);"),
+        ),
+    ],
+)
+
+call_proof(
+    name = "write_back",
+    source = "harness_write_file.cc",
+    src = "backing.cc",
+    defines = ["WRITEBACK"],
+    stubs = [":run_as_caller_stub"],
+    replaced = [RUN_AS_CALLER],
+    plants = [
+        (
+            "place_not_moved",
+            "write-place",
+            "    at += static_cast<off_t>(n);\n",
+            "",
+        ),
+        (
+            "the_wrong_rest",
+            "write-of-the-rest",
+            "    rest = rest.subspan(n);\n    at +=",
+            "    rest = rest.first(rest.size() - n);\n    at +=",
+        ),
+        (
+            "the_rest_told",
+            "answer-count",
+            "  return buf.size();\n}",
+            "  return rest.size();\n}",
+        ),
+        (
+            "short_write_told_done",
+            "lost-data",
+            "    if (n == 0) return ErrnoToStatus(EIO, " +
+            "\"a write of no bytes\");",
+            "    if (n == 0) break;",
+        ),
+    ],
+)
+
+cc_library(
+    name = "replaced_names_test_lib",
+    testonly = True,
+    srcs = ["replaced_names_test.cc"],
+    alwayslink = True,
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//tools:test_environment",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# A function that nothing defines is no part of a proof: crux says so.
+call_run(
+    name = "no_body",
+    source = "harness_no_body.cc",
+    keep = "no-body",
+)
+
+verdict_test(
+    name = "no_body_canary_test",
+    run = "no_body",
+    args = ["found", "no-body"],
 )
 
 filegroup(

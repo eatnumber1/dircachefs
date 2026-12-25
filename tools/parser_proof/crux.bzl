@@ -17,12 +17,12 @@ TARGETS = select({
 })
 
 # crux's flags: -x (no counterexample executables, which cannot be built in
-# the sandbox), --path-sat (drop paths no input takes), --path-strategy=
-# split-dfs (keep paths apart: merged, the variant's dispatch cannot be
-# resolved), --lax-pointers (allow an order comparison of two pointers), and
-# its own clocks set so far off that they never decide: a run ends by its
-# verdict or by the `timeout -s KILL` below, which makes the run red.
-_FLAGS = ("-x --path-sat --path-strategy=split-dfs --lax-pointers " +
+# the sandbox), --path-sat (drop paths no input takes), --path-strategy
+# (crux_run says which), --lax-pointers (allow an order comparison of two
+# pointers), and its own clocks set so far off that they never decide: a run
+# ends by its verdict or by the `timeout -s KILL` below, which makes the run
+# red.
+_FLAGS = ("-x --path-sat --path-strategy=%s --lax-pointers " +
           "--timeout=1000000 --goal-timeout=1000000")
 
 # What the module must keep of the linked bitcode: what `main` reaches, the
@@ -50,7 +50,15 @@ _REWRITE = ("-e 's/(insertvalue \\{[^}]*\\}) poison,/\\1 undef,/' " +
             "i64 (%[A-Za-z0-9_.]+), i1 (false|true)\\)/" +
             "call void @proof_\\1_n(ptr \\3, ptr \\5, i64 \\6)/'")
 
-def crux_module(name, bc):
+def crux_module(name, bc, extract = True):
+    """The module crux-llvm reads, from the bitcode `bc`.
+
+    Unless `extract` is false: for bitcode that has only what is needed already
+    (bitcode.bzl, only_needed).
+    """
+    cut = ("$(location @dcfs_llvm//:bin/llvm-extract) " + _EXTRACT + " -o - ")
+    read = "$(location @dcfs_llvm//:bin/llvm-dis) -o - "
+    bitcode = "$(location " + bc + ")"
     native.genrule(
         name = name,
         srcs = [
@@ -62,9 +70,8 @@ def crux_module(name, bc):
             "@dcfs_llvm//:bin/llvm-extract",
         ],
         outs = [name + ".bc"],
-        cmd = ("$(location @dcfs_llvm//:bin/llvm-extract) " + _EXTRACT +
-               " -o - $(location " + bc + ") | " +
-               "$(location @dcfs_llvm//:bin/llvm-dis) -o - | " +
+        cmd = ((cut + bitcode + " | " + read if extract else read + bitcode) +
+               " | " +
                "sed -E " + _REWRITE + " | " +
                "$(location @dcfs_llvm//:bin/llvm-as) -o $@"),
         target_compatible_with = TARGETS,
@@ -80,7 +87,12 @@ _MEASURE = ("import resource, subprocess, sys, time; t = time.monotonic(); " +
             "wall_s %.1f\\n\" % (r.ru_maxrss, r.ru_utime, " +
             "time.monotonic() - t)); sys.exit(p.returncode)")
 
-def crux_run(name, module, limit = 900, keep = None):
+def crux_run(
+        name,
+        module,
+        limit = 900,
+        keep = None,
+        strategy = "split-dfs"):
     """The output of crux-llvm on `module`, then "exit N" and the clock.
 
     With `keep` (what a canary's verdict names: "memory" for the error of a
@@ -88,6 +100,10 @@ def crux_run(name, module, limit = 900, keep = None):
     reads (verdict_main keep): a run that prints its whole memory for each
     find wrote 36 MB, which every new run stores in the caches. The status of
     the genrule is the tool's, as without it.
+
+    `strategy` is crux's --path-strategy: split-dfs keeps paths apart (merged,
+    the dispatch of the decoder's variant cannot be resolved); always-merge
+    joins them, for a function whose every call has several answers.
     """
     run = ("(export PATH=" +
            "$$(dirname $$PWD/$(location @dcfs_llvm//:bin/llvm-link)):" +
@@ -96,7 +112,7 @@ def crux_run(name, module, limit = 900, keep = None):
            "python3 -c '" + _MEASURE + "' $$PWD/$(location " + name +
            ".measure) timeout -s KILL " + str(limit) +
            " $$PWD/$(location " + CRUX +
-           "/bin/crux-llvm) --solver=z3 --no-compile " + _FLAGS +
+           "/bin/crux-llvm) --solver=z3 --no-compile " + (_FLAGS % strategy) +
            " $$PWD/$(location " + module + ") || rc=$$?; " +
            "echo exit $${rc:-0}; test $${rc:-0} -lt 128)")
     out = "OUT=$$PWD/$(location " + name + ".txt); "

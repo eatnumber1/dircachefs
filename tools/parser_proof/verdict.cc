@@ -71,33 +71,48 @@ void ScanLine(std::string_view line, std::string_view needle, bool named,
       scan.disproved_the_named || (named && absl::StartsWith(line, needle));
 }
 
-// Whether the run is a proof: valid, exit 0, no internal error, every goal
-// proved and at least one.
-bool IsProof(const Scan &scan) {
+// Whether every goal is proved, and at least one: valid, exit 0, no internal
+// error.
+bool EveryGoalIsProved(const Scan &scan) {
   return All({scan.valid, scan.exited_zero, !scan.internal_error,
-              scan.paths >= 1, scan.total >= 1, scan.proved == scan.total,
-              scan.disproved == 0, scan.incomplete == 0, scan.unknown == 0});
+              scan.total >= 1, scan.proved == scan.total, scan.disproved == 0,
+              scan.incomplete == 0, scan.unknown == 0});
+}
+
+// Whether the run is a proof: with its paths merged crux counts none, and else
+// at least one.
+bool IsProof(const Scan &scan, bool merged) {
+  return EveryGoalIsProved(scan) && (scan.paths == 0) == merged;
 }
 
 // A proof of nothing: the tool says Valid and exit 0, and finds no goal or no
 // path; any other failure is no such thing.
 bool IsProofOfNothing(const Scan &scan) {
-  return All({!IsProof(scan), scan.valid, scan.exited_zero,
+  return All({!IsProof(scan, /*merged=*/false), scan.valid, scan.exited_zero,
               !scan.internal_error, scan.disproved == 0,
               std::min(scan.total, scan.paths) == 0});
 }
 
+// The error of the tool itself that a canary may expect, by `what`: what crux
+// prints of it, or "" if `what` names a check.
+std::string_view OwnErrorOf(std::string_view what) {
+  if (what == "memory") return "[Crux]   Error during memory load";
+  if (what == "no-body") {
+    return "[Crux]     No implementation or override found for pointer";
+  }
+  return "";
+}
+
 // A canary's find: the check `what` names was disproved. An internal error of
-// the tool is a find only where it is the memory error a canary of an
-// out-of-bounds read expects; a check of the harness names itself in the
-// output, any other thing the tool disproved (an error inside the decoder) is
-// named by `what`.
+// the tool is a find only where it is the one the canary expects; a check of
+// the harness names itself in the output, any other thing the tool disproved
+// (an error inside the decoder) is named by `what`.
 bool IsFind(const Scan &scan, std::string_view what) {
-  bool memory = what == "memory";
+  bool own = !OwnErrorOf(what).empty();
   return All(
-      {scan.disproved + static_cast<size_t>(memory) >= 1,
+      {scan.disproved + static_cast<size_t>(own) >= 1,
        static_cast<int>(scan.assertion) + static_cast<int>(!what.empty()) > 0,
-       !scan.internal_error || memory, !scan.valid, scan.disproved_the_named});
+       !scan.internal_error || own, !scan.valid, scan.disproved_the_named});
 }
 
 // The lines that carry a count, a status or an exit, whatever they say: the
@@ -114,10 +129,10 @@ bool IsSummaryLine(std::string_view line) {
 
 std::string NeedleOf(std::string_view what) {
   // crux names a failed check of the harness in a line that starts
-  // `[Crux]   TAG:` and its own memory error in `[Crux]   Error during memory
-  // load`; words of its banner ("Using pointer width: 64") are no find.
-  return what == "memory" ? std::string("[Crux]   Error during memory load")
-                          : absl::StrCat("[Crux]   ", what, ":");
+  // `[Crux]   TAG:`; words of its banner ("Using pointer width: 64") are no
+  // find.
+  std::string_view own = OwnErrorOf(what);
+  return own.empty() ? absl::StrCat("[Crux]   ", what, ":") : std::string(own);
 }
 
 }  // namespace
@@ -148,8 +163,8 @@ Verdict Judge(std::string_view mode, std::string_view text,
       ", disproved ", scan.disproved, ", incomplete ", scan.incomplete,
       ", unknown ", scan.unknown, scan.valid ? ", Valid" : ", not Valid",
       scan.exited_zero ? ", exit 0" : ", exit not 0");
-  if (mode == "valid") {
-    verdict.green = IsProof(scan);
+  if (mode == "valid" || mode == "merged") {
+    verdict.green = IsProof(scan, /*merged=*/mode == "merged");
     if (!verdict.green) {
       absl::StrAppend(&verdict.report, "\nNOT PROVED:\n", text);
     }

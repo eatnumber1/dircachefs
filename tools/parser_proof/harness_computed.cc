@@ -2,10 +2,10 @@
 // crux-llvm harness for what the encoders of an answer compute or decide; a
 // field they copy is a test's (fuse_wire_test). An object's device number is
 // the kernel's new_encode_dev of it, no 32-bit field loses a value the kernel's
-// statx or statfs can say, a finite timeout is its whole seconds and the
-// nanoseconds left, passthrough is said exactly with a backing id, and a copy's
-// count is whole in either width. Of the three times mtime alone is proved.
-// Which values are possible, each check assumes.
+// statx can say, a finite timeout is its whole seconds and the nanoseconds
+// left, passthrough is said exactly with a backing id, and a copy's count is
+// whole in either width. Of the three times mtime alone is proved. Which values
+// are possible, each check assumes.
 #include <linux/fuse.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>

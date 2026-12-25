@@ -26,6 +26,7 @@ cc_library(
         "//third_party/pynfs:__pkg__",
         "//tools:__pkg__",
         "//tools/base:__pkg__",
+        "//tools/parser_proof:__pkg__",
     ],
     deps = [
         "//dcfs:concat",

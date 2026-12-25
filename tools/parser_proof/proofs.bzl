@@ -7,10 +7,13 @@ output, and a test (verdict_test.cc) that is green only if that output says
 "Valid" with every goal proved. `canary` does the same with a copy of
 dcfs/fuse_wire.cc that has one planted break, and a test that is green only if
 the tool finds it: a tool that stops finding things turns the canary red.
+
+`call_proof` does all of that for a function of dcfs that makes system calls:
+its harness over the stubs of the calls (io_stubs.cc), with the paths merged.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load(":bitcode.bzl", "bitcode")
+load(":bitcode.bzl", "bitcode", "replaced_names")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":crux.bzl", "crux_module", "crux_run")
 
@@ -166,3 +169,106 @@ def canary(
         deps = [":verdict_main_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
+
+def verdict_test(name, run, args):
+    """Judges the output of the crux_run of `run` (verdict_main's arguments)."""
+    cc_test(
+        name = name,
+        size = "small",
+        timeout = "short",
+        args = [args[0], "$(rootpath :%s_crux.txt)" % run] + args[1:],
+        data = [":" + run + "_crux.txt"],
+        deps = [":verdict_main_lib"],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+
+def call_run(name, source, defines = [], stubs = [], plants = [], keep = None):
+    cc_library(
+        name = name + "_lib",
+        srcs = [source],
+        local_defines = defines,
+        deps = [
+            ":io_ghost",
+            "//dcfs:as_caller",
+            "//dcfs:backing",
+            "//dcfs:capability_set",
+            "//dcfs:credentials",
+            "//dcfs:fuse_init_policy",
+            "//dcfs:syscalls",
+            "@absl//absl/status",
+            "@absl//absl/status:statusor",
+            "@llvm-raw//:c++_proof",
+        ],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    bitcode(
+        name = name + "_bc",
+        dep = ":" + name + "_lib",
+        overrides = [":stubs", ":io_stubs"] + stubs,
+        only_needed = True,
+        plants = plants,
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    crux_module(name + "_module", ":" + name + "_bc", extract = False)
+    crux_run(
+        name + "_crux",
+        ":" + name + "_module",
+        keep = keep,
+        strategy = "always-merge",
+    )
+
+def call_proof(
+        name,
+        source,
+        plants,
+        src,
+        defines = [],
+        stubs = [],
+        replaced = []):
+    """A function that makes system calls, proved as it is (`source` says what).
+
+    Tests: `NAME_proof_test`; `NAME_vacuity_accept_test` and `_refuse_test`,
+    green only if crux finds an answer that is OK and one that is an error; and
+    for each of `plants`, a break in `src` (a file of //dcfs) that crux must
+    find: its name, what the disproved check is named, the text and what is put
+    in its place; and `NAME_replaced_names_test`: the stubs replace of dcfs's
+    code what replaced_names.txt says, and nothing else.
+
+    `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
+    the symbols that those define.
+    """
+    call_run(name, source, defines, stubs)
+    verdict_test(name + "_proof_test", name, ["merged"])
+    replaced_names(name + "_replaced", ":" + name + "_bc")
+    cc_test(
+        name = name + "_replaced_names_test",
+        size = "small",
+        timeout = "short",
+        data = [":" + name + "_replaced.txt", "replaced_names.txt"],
+        env = {
+            "BESIDE": " ".join(replaced),
+            "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
+            "WRITTEN": "$(rootpath replaced_names.txt)",
+        },
+        deps = [":replaced_names_test_lib"],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    for side in ["accept", "refuse"]:
+        run = "%s_vacuity_%s" % (name, side)
+        call_run(run, source, defines + ["VACUITY_" + side.upper()], stubs)
+        verdict_test(run + "_test", run, ["found", "vacuity-" + side])
+    for plant, what, old, new in plants:
+        run = "%s_plant_%s" % (name, plant)
+        plant_source(
+            name = run + "_plant",
+            src = "//dcfs:" + src,
+            substitutions = {old: new},
+        )
+        cc_library(
+            name = run + "_plant_lib",
+            srcs = [":" + run + "_plant"],
+            deps = ["//dcfs:" + src.removesuffix(".cc")],
+            target_compatible_with = HOST_ONLY_COMPATIBLE,
+        )
+        call_run(run, source, defines, stubs, [":" + run + "_plant_lib"])
+        verdict_test(run + "_canary_test", run, ["found", what])

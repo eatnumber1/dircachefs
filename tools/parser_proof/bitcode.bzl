@@ -9,9 +9,17 @@ docs/plan/notes/parser-proof-third-party-2026-12-24.md),
 then links their objects with llvm-link into one module, and over it the
 objects of each of `overrides` (llvm-link --override), which replace what is
 defined earlier. Nothing outside these targets is built with those flags.
+
+With `only_needed` the module holds `dep`'s own objects, the overrides, and of
+the rest only what those refer to, one reference after another (llvm-link
+--only-needed): for a `dep` that reaches libraries crux-llvm cannot read
+(SQLite's tables of relative addresses), which its functions do not call. The
+objects of `plants` replace, there, what is defined in the rest. The output
+groups `roots` and `all` are the two, for replaced_names below.
 """
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 _FLAGS = [
     "-emit-llvm",
@@ -46,31 +54,73 @@ def _objects(info, only_owner = None):
             )
     return objects
 
-def _bitcode_impl(ctx):
-    objects = _objects(ctx.attr.dep[0])
-    overrides = []
-    for override in ctx.attr.overrides:
-        overrides.extend(_objects(override, override.label))
-    out = ctx.actions.declare_file(ctx.label.name + ".bc")
-    args = ctx.actions.args()
-    args.add("-o", out)
-    args.add_all(objects)
-    args.add_all(overrides, before_each = "--override")
+def _link(ctx, out, arguments, inputs):
     ctx.actions.run(
         executable = ctx.executable._llvm_link,
-        arguments = [args],
-        inputs = objects + overrides,
+        arguments = [arguments],
+        inputs = inputs,
         outputs = [out],
         tools = [ctx.attr._lib[DefaultInfo].files],
         mnemonic = "BitcodeLink",
     )
-    return [DefaultInfo(files = depset([out]))]
+
+def _own_objects(targets):
+    objects = []
+    for target in targets:
+        objects.extend(_objects(target, target.label))
+    return objects
+
+def _link_only_needed(ctx, objects, overrides, out):
+    roots = ctx.actions.declare_file(ctx.label.name + "_roots.bc")
+    of_roots = _objects(ctx.attr.dep[0], ctx.attr.dep[0].label) + overrides
+    args = ctx.actions.args()
+    args.add("-o", roots)
+    args.add_all(of_roots)
+    _link(ctx, roots, args, of_roots)
+
+    all = ctx.actions.declare_file(ctx.label.name + "_all.bc")
+    args = ctx.actions.args()
+    args.add("-o", all)
+    args.add_all(objects)
+    plants = _own_objects(ctx.attr.plants)
+    args.add_all(plants, before_each = "--override")
+    _link(ctx, all, args, objects + plants)
+
+    # The flag is for the files after the first: what the roots define stays,
+    # so an override needs no other.
+    args = ctx.actions.args()
+    args.add("--only-needed")
+    args.add("-o", out)
+    args.add(roots)
+    args.add(all)
+    _link(ctx, out, args, [roots, all])
+    return {"all": depset([all]), "roots": depset([roots])}
+
+def _bitcode_impl(ctx):
+    objects = _objects(ctx.attr.dep[0])
+    overrides = _own_objects(ctx.attr.overrides)
+    out = ctx.actions.declare_file(ctx.label.name + ".bc")
+    parts = {}
+    if ctx.attr.only_needed:
+        parts = _link_only_needed(ctx, objects, overrides, out)
+    else:
+        args = ctx.actions.args()
+        args.add("-o", out)
+        args.add_all(objects)
+        args.add_all(overrides, before_each = "--override")
+        _link(ctx, out, args, objects + overrides)
+    return [DefaultInfo(files = depset([out])), OutputGroupInfo(**parts)]
 
 bitcode = rule(
     implementation = _bitcode_impl,
     attrs = {
         "dep": attr.label(providers = [CcInfo], cfg = _bitcode_transition),
         "overrides": attr.label_list(
+            providers = [CcInfo],
+            cfg = _bitcode_transition,
+        ),
+        "only_needed": attr.bool(),
+        "plants": attr.label_list(
             providers = [CcInfo],
             cfg = _bitcode_transition,
         ),
@@ -88,3 +138,44 @@ bitcode = rule(
         ),
     },
 )
+
+def replaced_names(name, bc):
+    """The symbols that the overrides of `bc` (only_needed) and the rest define.
+
+    One a line in NAME.txt. A function that is in line on both sides (weak),
+    from a header, is not one; one that is so on one side alone is.
+    """
+    for part in ["roots", "all"]:
+        native.filegroup(
+            name = name + "_" + part,
+            srcs = [bc],
+            output_group = part,
+        )
+    nm = ("$(location @dcfs_llvm//:bin/llvm-nm) --defined-only " +
+          "--extern-only --format=just-symbols ")
+    symbols = {
+        (part, weak): "<(%s%s $(location :%s_%s) | sort -u)" %
+                      (nm, weak, name, part)
+        for part in ["roots", "all"]
+        for weak in ["", "--no-weak"]
+    }
+    native.genrule(
+        name = name,
+        srcs = [
+            ":" + name + "_roots",
+            ":" + name + "_all",
+            "@dcfs_llvm//:lib",
+            "@dcfs_llvm//:bin/llvm-nm",
+        ],
+        outs = [name + ".txt"],
+        cmd = ("export LC_ALL=C; { " +
+               "comm -12 %s %s; " % (
+                   symbols[("roots", "--no-weak")],
+                   symbols[("all", "")],
+               ) +
+               "comm -12 %s %s; } | sort -u > $@" % (
+                   symbols[("roots", "")],
+                   symbols[("all", "--no-weak")],
+               )),
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )

@@ -13,10 +13,16 @@ namespace dcfs {
 //     every goal proved, none disproved, incomplete or unknown, no internal
 //     error. A give-up, a crash or the outer limit (exit 137) is red; the
 //     tool's own clocks are off (crux.bzl), so no verdict depends on one.
+//   merged: `valid` of a run that joins its paths (crux.bzl, always-merge):
+//     crux counts none, and a count is red. That some input reaches the checks
+//     is for canaries to show (proofs.bzl, call_proof).
 //   found: a canary (proofs.bzl). The tool disproved the check `what` names:
 //     the tag of a `check` of a harness, or `memory` for its error on a read
-//     outside an allocation; and met no other internal error.
+//     outside an allocation, or `no-body` for its error on a call of a function
+//     that nothing defines; and met no other internal error.
 //   empty: a proof of nothing (a false assumption). Green if `valid` is red.
+
+// What Judge says of a run.
 struct Verdict {
   bool green = false;
   std::string report;  // what was counted, and the output when not green

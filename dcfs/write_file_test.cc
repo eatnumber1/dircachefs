@@ -69,6 +69,8 @@ struct OneRun {
   bool as_caller = false;
   // The switch was refused.
   bool refused = false;
+  // The file is written through, and the sync of bytes it has taken failed.
+  bool sync_failed = false;
   // The errno the request has to fail with, if it stopped here: 0 for none.
   int error = 0;
   // The end of an append-only file, which took no write at an offset: it has to
@@ -94,7 +96,10 @@ std::string Written(std::string file, size_t at, std::string_view bytes) {
 }
 
 // A write of `bytes` at `at`: an errno, or any count of them, which may be none
-// (that is EIO to a writeback, which has no use for a count).
+// (that is EIO to a writeback, which has no use for a count). Or an errno with
+// any count of them in the file: the sync's, where the file is written through
+// (chattr +S, a mount with `sync`).
+// Read, not pinned: include/linux/fs.h:generic_write_sync (Linux v6.18).
 absl::StatusOr<size_t> Write(std::string_view bytes, size_t at) {
   OneRun &run = TheRun();
   EXPECT_TRUE(run.as_caller);
@@ -113,15 +118,22 @@ absl::StatusOr<size_t> Write(std::string_view bytes, size_t at) {
   run.append_owed = false;
   // An append-only file's EPERM, and any other errno.
   constexpr int kErrnos = 2;
-  size_t outcome = TheChoices().Below(kErrnos + bytes.size() + 1);
+  size_t outcome = TheChoices().Below(kErrnos + (2 * bytes.size()) + 1);
   if (outcome < kErrnos) {
     run.error = outcome == 0 ? EPERM : ENOSPC;
     return ErrnoToStatus(run.error, "refused by the test");
   }
   size_t count = outcome - kErrnos;
+  if (count > bytes.size()) {
+    count -= bytes.size();
+    run.sync_failed = true;
+  }
   run.file = Written(run.file, at, bytes.substr(0, count));
   run.taken += count;
-  run.error = count == 0 && run.request.io == FileIo::kWriteback ? EIO : 0;
+  bool failed =
+      run.sync_failed || (count == 0 && run.request.io == FileIo::kWriteback);
+  run.error = failed ? EIO : 0;
+  if (run.sync_failed) return ErrnoToStatus(EIO, "the test's failed sync");
   return count;
 }
 
@@ -251,8 +263,10 @@ void ExpectAnswered(const absl::StatusOr<size_t> &answer, const OneRun &run,
     EXPECT_TRUE(request.io != FileIo::kWriteback ||
                 run.taken == request.data.size());
   } else {
-    // Of a write that is told its count, none is lost in an error.
-    EXPECT_TRUE(request.io == FileIo::kWriteback || run.taken == 0);
+    // Of a write that is told its count, none is lost in an error, but in the
+    // sync's own.
+    EXPECT_TRUE(request.io == FileIo::kWriteback ||
+                (run.taken != 0) == run.sync_failed);
   }
 }
 

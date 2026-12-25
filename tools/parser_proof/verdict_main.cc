@@ -30,7 +30,8 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
       dcfs::SpanOf(argv, static_cast<size_t>(argc));
   if (args.size() != kWithoutWhat && args.size() != kWithWhat) {
     absl::PrintF(
-        "usage: verdict_main valid|empty|found|keep CRUX_OUTPUT [WHAT]\n");
+        "usage: verdict_main valid|merged|empty|found|keep CRUX_OUTPUT "
+        "[WHAT]\n");
     return kUsage;
   }
   absl::StatusOr<std::string> text = dcfs::ReadFileToString(args[kFile]);

@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "gtest/gtest.h"
 #include "tools/parser_proof/verdict.h"
 
@@ -28,6 +29,22 @@ TEST(VerdictTest, AProofIsAProof) {
   EXPECT_TRUE(Judge("valid", kProof, "").green);
   EXPECT_FALSE(Judge("empty", kProof, "").green);
   EXPECT_FALSE(Judge("found", kProof, "fh").green);
+}
+
+// What crux prints where it joins the paths: the same, with no count of them.
+TEST(VerdictTest, AProofWithThePathsMergedCountsNone) {
+  std::string merged =
+      absl::StrReplaceAll(kProof, {{"[Crux] Total paths explored: 4\n", ""}});
+  EXPECT_TRUE(Judge("merged", merged, "").green);
+  EXPECT_FALSE(Judge("valid", merged, "").green);
+  EXPECT_FALSE(Judge("merged", kProof, "").green);
+  EXPECT_FALSE(Judge("merged", kDisproved, "").green);
+  for (std::string_view lost :
+       {"Total: 22", "Proved: 22", "exit 0", "Overall status: Valid."}) {
+    EXPECT_FALSE(
+        Judge("merged", absl::StrReplaceAll(merged, {{lost, ""}}), "").green)
+        << lost;
+  }
 }
 
 TEST(VerdictTest, AGiveUpIsNotAProof) {
@@ -73,6 +90,21 @@ TEST(VerdictTest, AMemoryErrorIsAFindOnlyWhenTheCanaryNamesIt) {
   EXPECT_TRUE(Judge("found", oob, "memory").green);
   EXPECT_FALSE(Judge("found", oob, "fh").green);
   EXPECT_FALSE(Judge("valid", oob, "").green);
+}
+
+TEST(VerdictTest, AFunctionWithNoBodyIsAFindOnlyWhenTheCanaryNamesIt) {
+  std::string no_body =
+      "[Crux] Found counterexample for verification goal\n"
+      "[Crux]   internal: error: in main\n"
+      "[Crux]   Failed to load function handle\n[Crux]   Details:\n"
+      "[Crux]     No implementation or override found for pointer\n"
+      "[Crux] Overall status: Invalid.\n[Crux]   Total: 1\n"
+      "[Crux]   Proved: 0\n[Crux]   Disproved: 1\nexit 1\n";
+  EXPECT_TRUE(Judge("found", no_body, "no-body").green);
+  EXPECT_FALSE(Judge("found", no_body, "memory").green);
+  EXPECT_FALSE(Judge("found", no_body, "main").green);
+  EXPECT_FALSE(Judge("found", kDisproved, "no-body").green);
+  EXPECT_FALSE(Judge("merged", no_body, "").green);
 }
 
 TEST(VerdictTest, ACanaryNeedsTheCheckItExpects) {
