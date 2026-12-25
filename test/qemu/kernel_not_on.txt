@@ -17,5 +17,6 @@
 //test/qemu:spinup_ratchet_btrfs_lazytime_test | 6_12
 //test/qemu:spinup_ratchet_btrfs_noatime_test | 6_12
 //test/qemu:spinup_ratchet_btrfs_relatime_test | 6_12
+//test/qemu:spinup_ratchet_nfs_test | latest
 //test/qemu:sync_point_cost_test | latest
 //test/qemu:unbound_subvolume_idle_test | 6_12

@@ -1015,37 +1015,44 @@
 //test/qemu:sparse_copy_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:sparse_copy_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:spinup_ratchet_btrfs_lazytime_test | drop_caches_evicts_btrfs_metadata | guest/spinup_ratchet_test.cc:711 refuses a platform whose counters see no cold inode read (btrfs 3649833a58b6, Linux 6.16)
-//test/qemu:spinup_ratchet_btrfs_lazytime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_btrfs_lazytime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_btrfs_lazytime_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:spinup_ratchet_btrfs_noatime_test | drop_caches_evicts_btrfs_metadata | guest/spinup_ratchet_test.cc:711 refuses a platform whose counters see no cold inode read (btrfs 3649833a58b6, Linux 6.16)
-//test/qemu:spinup_ratchet_btrfs_noatime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_btrfs_noatime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_btrfs_noatime_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:spinup_ratchet_btrfs_relatime_test | drop_caches_evicts_btrfs_metadata | guest/spinup_ratchet_test.cc:711 refuses a platform whose counters see no cold inode read (btrfs 3649833a58b6, Linux 6.16)
-//test/qemu:spinup_ratchet_btrfs_relatime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_btrfs_relatime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_btrfs_relatime_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:spinup_ratchet_ext4_lazytime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
-//test/qemu:spinup_ratchet_ext4_noatime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
-//test/qemu:spinup_ratchet_ext4_relatime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
-//test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_uml | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_ext4_lazytime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:spinup_ratchet_ext4_noatime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:spinup_ratchet_ext4_relatime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:spinup_ratchet_nfs_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:spinup_ratchet_nfs_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:spinup_ratchet_nfs_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:spinup_ratchet_nfs_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:spinup_ratchet_nfs_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:spinup_ratchet_nfs_test | nfs_server | the modules bundle has nfsd
+//test/qemu:spinup_ratchet_nfs_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_uml | module_btrfs | the modules bundle has btrfs
-//test/qemu:spinup_ratchet_tt_btrfs_noatime_test_uml | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_tt_btrfs_noatime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_tt_btrfs_noatime_test_uml | module_btrfs | the modules bundle has btrfs
-//test/qemu:spinup_ratchet_tt_btrfs_relatime_test_uml | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_tt_btrfs_relatime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_tt_btrfs_relatime_test_uml | module_btrfs | the modules bundle has btrfs
-//test/qemu:spinup_ratchet_tt_ext4_lazytime_test_uml | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
-//test/qemu:spinup_ratchet_tt_ext4_noatime_test_uml | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
-//test/qemu:spinup_ratchet_tt_ext4_relatime_test_uml | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
-//test/qemu:spinup_ratchet_tt_xfs_lazytime_test_uml | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_tt_ext4_lazytime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:spinup_ratchet_tt_ext4_noatime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:spinup_ratchet_tt_ext4_relatime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:spinup_ratchet_tt_xfs_lazytime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_tt_xfs_lazytime_test_uml | module_xfs | the modules bundle has xfs
-//test/qemu:spinup_ratchet_tt_xfs_noatime_test_uml | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_tt_xfs_noatime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_tt_xfs_noatime_test_uml | module_xfs | the modules bundle has xfs
-//test/qemu:spinup_ratchet_tt_xfs_relatime_test_uml | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_tt_xfs_relatime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_tt_xfs_relatime_test_uml | module_xfs | the modules bundle has xfs
-//test/qemu:spinup_ratchet_xfs_lazytime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_xfs_lazytime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_xfs_lazytime_test | module_xfs | the modules bundle has xfs
-//test/qemu:spinup_ratchet_xfs_noatime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_xfs_noatime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_xfs_noatime_test | module_xfs | the modules bundle has xfs
-//test/qemu:spinup_ratchet_xfs_relatime_test | io_counters | guest/spinup_ratchet_test.cc:230 reads a block device's stat file
+//test/qemu:spinup_ratchet_xfs_relatime_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_xfs_relatime_test | module_xfs | the modules bundle has xfs
 //test/qemu:sqlite_durability_short_test | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_short_test | module_dm_snapshot | the modules bundle has dm_snapshot

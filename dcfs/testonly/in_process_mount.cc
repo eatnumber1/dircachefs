@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_* macros)
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <thread>
@@ -27,6 +28,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
+#include "dcfs/protocol_events.h"
 #include "dcfs/session_loop.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/syscalls.h"
@@ -36,10 +38,42 @@
 namespace dcfs {
 namespace {
 
-// Serves the mount until its device is gone; calls `mounted` once it is there.
+// Tells `progress` what the serving thread does.
+class ProgressObserver final : public ProtocolEvents {
+ public:
+  explicit ProgressObserver(ServedProgress &progress) : progress_(progress) {}
+
+  void CheckRequestBegin(Context & /*ctx*/, const Bookkeeping & /*fs*/,
+                         const ProtocolRequest & /*request*/) override {
+    progress_.Begun();
+  }
+  void CheckRequestEnd(Context & /*ctx*/, const Bookkeeping &fs,
+                       const ProtocolRequest & /*request*/) override {
+    progress_.Ended(fs.LookupEntries());
+  }
+  void FileOpened(Context & /*ctx*/, Ino /*id*/, int /*flags*/, bool /*shared*/,
+                  const absl::Status &status,
+                  const SharedFd & /*after*/) override {
+    if (status.ok()) progress_.Opened();
+  }
+  void FileReleased(Context & /*ctx*/, Ino /*id*/, bool /*writable*/,
+                    const SharedFd & /*after*/) override {
+    progress_.Released();
+  }
+  void DaemonWorked(Context & /*ctx*/, bool work_left) override {
+    progress_.Worked(work_left);
+  }
+
+ private:
+  ServedProgress &progress_;
+};
+
+// Serves the mount until its device is gone; calls `mounted` once it is there,
+// and tells `progress` what it serves.
 absl::Status Serve(const std::string &source, const std::string &mountpoint,
                    const std::string &cache_db,
-                   absl::FunctionRef<void()> mounted) {
+                   absl::FunctionRef<void()> mounted,
+                   ServedProgress &progress) {
   ASSIGN_OR_RETURN(
       FileDescriptor root,
       BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
@@ -55,6 +89,8 @@ absl::Status Serve(const std::string &source, const std::string &mountpoint,
   std::vector<std::string> options = {std::string(kDefaultPermissions),
                                       std::string(kAllowOther)};
   FileDescriptor device;
+  ProgressObserver observer(progress);
+  Observe(ctx, &observer);
   DirCacheFS fs(
       ctx,
       {.mount_options = options, .backing_stack_depth = {}, .proc_dir = proc},
@@ -79,6 +115,7 @@ absl::Status Serve(const std::string &source, const std::string &mountpoint,
   absl::Status served = loop.Run();
   ctx.interrupts = &NoInterrupts();
   ctx.kernel_cache = &NoKernelCache();
+  Observe(ctx, &NoProtocolEvents());
   return served;
 }
 
@@ -90,10 +127,13 @@ absl::StatusOr<std::unique_ptr<InProcessMount>> InProcessMount::Start(
       new InProcessMount(std::move(mountpoint)));
   mount->thread_ = std::thread([raw = mount.get(), from = std::move(source),
                                 cache = std::move(cache_db)] {
-    raw->served_ = Serve(from, raw->mountpoint_, cache, [raw] {
-      raw->mounted_ = true;
-      raw->up_.Notify();
-    });
+    raw->served_ = Serve(
+        from, raw->mountpoint_, cache,
+        [raw] {
+          raw->mounted_ = true;
+          raw->up_.Notify();
+        },
+        raw->progress_);
     if (!raw->mounted_) raw->up_.Notify();
   });
   mount->up_.WaitForNotification();

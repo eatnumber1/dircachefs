@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
@@ -18,7 +20,9 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "absl/types/span.h"
+#include "dcfs/status.h"
 
 namespace dcfs {
 
@@ -86,6 +90,14 @@ Observed CountWindow(std::string_view name, Kind kind, End end,
 
 bool PlatformIsExact(std::string_view platform) { return platform == "uml-tt"; }
 
+bool OpIsExact(std::string_view op) {
+  // The operations whose calls the sources fix (the header of
+  // guest/spinup_ratchet_nfs_test.cc says how).
+  constexpr std::array<std::string_view, 5> kExact = {
+      "ACCESS", "DELEGRETURN", "GETATTR", "LOOKUP", "STATFS"};
+  return absl::c_linear_search(kExact, op);
+}
+
 namespace {
 
 struct ParsedRow {
@@ -93,7 +105,8 @@ struct ParsedRow {
   Row row;
 };
 
-constexpr std::array<std::string_view, 2> kPlatforms = {"uml-tt", "qemu"};
+constexpr std::array<std::string_view, 3> kPlatforms = {"uml-tt", "qemu",
+                                                        "qemu-nfs"};
 constexpr std::array<std::string_view, 3> kFilesystems = {"ext4", "xfs",
                                                           "btrfs"};
 constexpr std::array<std::string_view, 3> kAtimes = {"relatime", "noatime",
@@ -103,10 +116,10 @@ absl::Status CheckField(std::string_view name,
                         absl::Span<const std::string_view> allowed,
                         std::string_view value, std::string_view line) {
   if (absl::c_linear_search(allowed, value)) return absl::OkStatus();
-  return absl::InvalidArgumentError(absl::StrCat(
-      "a row's ", name, " `", value, "` is none of ",
-      absl::StrJoin(allowed, ", "), ": ", line,
-      "; fix: spell it as the scenario names it, or delete the row"));
+  return InvalidArgumentErrorBuilder()
+         << "a row's " << name << " `" << value << "` is none of "
+         << absl::StrJoin(allowed, ", ") << ": " << line
+         << "; fix: spell it as the scenario names it, or delete the row";
 }
 
 // That a key is PLATFORM.FS.ATIME.WINDOW.KIND with a platform, a filesystem
@@ -116,8 +129,8 @@ absl::Status CheckKey(std::string_view key, std::string_view line) {
   constexpr size_t kKeyParts = 5;
   std::vector<std::string_view> parts = absl::StrSplit(key, '.');
   if (parts.size() != kKeyParts) {
-    return absl::InvalidArgumentError(absl::StrCat(
-        "a row's key is not PLATFORM.FS.ATIME.WINDOW.KIND: ", line));
+    return InvalidArgumentErrorBuilder()
+           << "a row's key is not PLATFORM.FS.ATIME.WINDOW.KIND: " << line;
   }
   if (absl::Status field = CheckField("platform", kPlatforms, parts[0], line);
       !field.ok()) {
@@ -139,25 +152,37 @@ absl::StatusOr<ParsedRow> ParseRow(std::string_view line) {
   ParsedRow parsed;
   if (words.size() != 2 || !absl::SimpleAtoi(words[1], &parsed.row.count) ||
       parsed.row.count == 0) {
-    return absl::InvalidArgumentError(absl::StrCat(
-        "a row of the table is not `KEY COUNT` with COUNT above 0: ", line));
+    return InvalidArgumentErrorBuilder()
+           << "a row of the table is not `KEY COUNT` with COUNT above 0: "
+           << line;
   }
   bool known = false;
   for (Req req : kReqs) {
     known = known || words[0].ends_with(absl::StrCat(".", ReqName(req)));
   }
+  // `nfs-OP`: a call of the NFS client, spelled as mountstats has it.
+  std::string_view kind = words[0].substr(words[0].rfind('.') + 1);
+  std::string_view op = kind;
+  bool is_op = absl::ConsumePrefix(&op, "nfs-");
+  if (is_op) {
+    known = !op.empty() && absl::c_all_of(op, [](char c) {
+      return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    });
+  }
   if (!known) {
-    return absl::InvalidArgumentError(
-        absl::StrCat("a row's key does not end in a kind of request: ", line));
+    return InvalidArgumentErrorBuilder()
+           << "a row's key does not end in a kind of request: " << line;
   }
   if (absl::Status key = CheckKey(words[0], line); !key.ok()) return key;
   std::string_view platform = words[0].substr(0, words[0].find('.'));
-  if (!PlatformIsExact(platform) && parsed.row.count != 1) {
-    return absl::InvalidArgumentError(absl::StrCat(
-        "a row of platform ", platform, " has the count ", parsed.row.count,
-        ", which nothing compares (only whether there are any requests of "
-        "the kind): ",
-        line, "; fix: write `", words[0], " 1`"));
+  bool exact = PlatformIsExact(platform) || (is_op && OpIsExact(op));
+  if (!exact && parsed.row.count != 1) {
+    return InvalidArgumentErrorBuilder()
+           << "a row of platform " << platform << " has the count "
+           << parsed.row.count
+           << ", which nothing compares (only whether there are any requests "
+              "of the kind or calls of the operation): "
+           << line << "; fix: write `" << words[0] << " 1`";
   }
   parsed.key = std::string(words[0]);
   return parsed;
@@ -173,8 +198,9 @@ absl::StatusOr<Table> ParseTable(std::string_view text) {
     absl::StatusOr<ParsedRow> parsed = ParseRow(line);
     if (!parsed.ok()) return parsed.status();
     if (!last.empty() && parsed->key <= last) {
-      return absl::InvalidArgumentError(absl::StrCat(
-          "the rows are not in sorted order, with no duplicate, at: ", line));
+      return InvalidArgumentErrorBuilder()
+             << "the rows are not in sorted order, with no duplicate, at: "
+             << line;
     }
     last = parsed->key;
     rows.emplace(last, parsed->row);
@@ -202,43 +228,65 @@ std::string CheckFlushCost(const Seen &cost, const Seen &control) {
       "left by the last window)");
 }
 
-std::string Problem(std::string_view key, Req req, uint64_t got, uint64_t want,
-                    bool exact) {
+namespace {
+
+// What is wrong with `got` of a kind of the window `key` against its row's
+// `want`: `kind` names it in the text, `row` is the row to write for `got`,
+// `who` says what was seen.
+std::string ProblemOf(std::string_view key, std::string_view kind,
+                      std::string_view row, std::string_view who,
+                      std::string_view over, uint64_t got, uint64_t want,
+                      bool exact) {
   if (exact ? want == got : (want != 0) == (got != 0)) return "";
   bool worse = exact ? got > want : got != 0;
   std::string fix =
-      worse
-          ? "dcfs made a request on a disk that could be asleep: remove it "
-            "(a row may not grow)"
-          : absl::StrCat("dcfs does better than the table: lower the row to `",
-                         RowText(key, req, got),
-                         "` (or delete it if 0) in "
-                         "test/qemu/spinup_ratchet.txt");
-  return absl::StrCat("window ", key, ": the backing device saw ", got, " ",
-                      ReqName(req), " over the control where the table says ",
-                      want, "; fix: ", fix);
+      worse ? "dcfs made a request on a disk that could be asleep: remove it "
+              "(a row may not grow)"
+            : absl::StrCat(
+                  "dcfs does better than the table: lower the row to `", row,
+                  "` (or delete it if 0) in "
+                  "test/qemu/spinup_ratchet.txt");
+  return absl::StrCat("window ", key, ": ", who, " saw ", got, " ", kind, over,
+                      " where the table says ", want, "; fix: ", fix);
 }
 
-std::string JudgeWindow(std::string_view prefix, bool exact,
-                        const Observed &window, Table &table, int *spinups) {
-  std::string key = absl::StrCat(prefix, window.name);
-  absl::PrintF("SPINUP-WINDOW %s %s raw %s | excess %s%s | %s\n", key,
+}  // namespace
+
+std::string Problem(std::string_view key, Req req, uint64_t got, uint64_t want,
+                    bool exact) {
+  return ProblemOf(key, ReqName(req), RowText(key, req, got),
+                   "the backing device", " over the control", got, want, exact);
+}
+
+std::string OpRowToWrite(std::string_view key, std::string_view op,
+                         uint64_t got) {
+  return absl::StrCat(key, ".nfs-", op, " ", OpIsExact(op) ? got : 1);
+}
+
+namespace {
+
+// What a window shows of itself, judged or not.
+void ShowWindow(std::string_view key, const Observed &window) {
+  std::vector<std::string> op_words;
+  for (const auto &[op, calls] : window.nfs_ops) {
+    op_words.push_back(absl::StrCat(op, "=", calls));
+  }
+  absl::PrintF("SPINUP-WINDOW %s %s raw %s | excess %s%s | %s%s\n", key,
                window.kind == Kind::kAsleep ? "asleep" : "awake",
                window.seen.Words(), window.excess.Words(),
-               window.excess_ok ? "" : " (BELOW THE CONTROL)", window.costs);
-  if (window.kind != Kind::kAsleep) return "";
-  if (!window.excess_ok) {
-    return absl::StrCat(
-        "window ", key, ": the backing device saw ", window.seen.Words(),
-        ", less than the control's; fix: the control of this window is "
-        "wrong, see CountWindow");
-  }
-  if (window.excess.Total() != 0) ++*spinups;
-  std::vector<std::string> problems;
+               window.excess_ok ? "" : " (BELOW THE CONTROL)", window.costs,
+               op_words.empty()
+                   ? ""
+                   : absl::StrCat(" nfs[", absl::StrJoin(op_words, " "), "]"));
+}
+
+// The rows of the backing device's requests, against the window's.
+void JudgeRequests(std::string_view key, bool exact, const Observed &window,
+                   Table &table, std::vector<std::string> &problems) {
   for (Req req : kReqs) {
     uint64_t got = window.excess.Of(req);
     if (got != 0) {
-      std::printf("SPINUP-ROW %s\n", RowToWrite(key, req, got, exact).c_str());
+      absl::PrintF("SPINUP-ROW %s\n", RowToWrite(key, req, got, exact));
     }
     uint64_t want = 0;
     auto row = table.find(absl::StrCat(key, ".", ReqName(req)));
@@ -249,6 +297,58 @@ std::string JudgeWindow(std::string_view prefix, bool exact,
     std::string problem = Problem(key, req, got, want, exact);
     if (!problem.empty()) problems.push_back(std::move(problem));
   }
+}
+
+// The calls of the NFS client, by operation: those of the window, and those
+// the table has a row for. Whether the window woke the disk or a call came.
+void JudgeOps(std::string_view key, const Observed &window, Table &table,
+              bool &woke, std::vector<std::string> &problems) {
+  absl::btree_set<std::string> ops;
+  for (const auto &[op, calls] : window.nfs_ops) ops.insert(op);
+  std::string op_rows = absl::StrCat(key, ".nfs-");
+  for (auto row = table.lower_bound(op_rows);
+       row != table.end() && row->first.starts_with(op_rows); ++row) {
+    ops.insert(row->first.substr(op_rows.size()));
+  }
+  for (const std::string &op : ops) {
+    auto seen = window.nfs_ops.find(op);
+    uint64_t got = seen == window.nfs_ops.end() ? 0 : seen->second;
+    if (got != 0) {
+      woke = true;
+      absl::PrintF("SPINUP-ROW %s\n", OpRowToWrite(key, op, got));
+    }
+    uint64_t want = 0;
+    auto row = table.find(absl::StrCat(op_rows, op));
+    if (row != table.end()) {
+      want = row->second.count;
+      row->second.used = true;
+    }
+    std::string problem =
+        ProblemOf(key, op, OpRowToWrite(key, op, got), "the NFS mount", "", got,
+                  want, OpIsExact(op));
+    if (!problem.empty()) problems.push_back(std::move(problem));
+  }
+}
+
+}  // namespace
+
+std::string JudgeWindow(std::string_view prefix, bool exact,
+                        const Observed &window, Table &table,
+                        int *absl_nonnull spinups) {
+  std::string key = absl::StrCat(prefix, window.name);
+  ShowWindow(key, window);
+  if (window.kind != Kind::kAsleep) return "";
+  if (!window.excess_ok) {
+    return absl::StrCat(
+        "window ", key, ": the backing device saw ", window.seen.Words(),
+        ", less than the control's; fix: the control of this window is "
+        "wrong, see CountWindow");
+  }
+  std::vector<std::string> problems;
+  JudgeRequests(key, exact, window, table, problems);
+  bool woke = window.excess.Total() != 0;
+  JudgeOps(key, window, table, woke, problems);
+  if (woke) ++*spinups;
   return absl::StrJoin(problems, "\n");
 }
 
@@ -277,7 +377,7 @@ std::vector<std::string> Judge(std::string_view platform, std::string_view fs,
                                       "scenario; fix: delete it"));
     }
   }
-  std::printf("SPINUP-COUNT %s%d\n", prefix.c_str(), spinups);
+  absl::PrintF("SPINUP-COUNT %s%d\n", prefix.c_str(), spinups);
   return problems;
 }
 
@@ -304,8 +404,8 @@ absl::StatusOr<std::string> DiscardOptionInEffect(std::string_view mountinfo,
     }
   }
   if (!mounted) {
-    return absl::NotFoundError(
-        absl::StrCat("no mount at ", mountpoint, " in mountinfo"));
+    return NotFoundErrorBuilder()
+           << "no mount at " << mountpoint << " in mountinfo";
   }
   for (std::string_view option : found) {
     if (option == "discard" || option.starts_with("discard=")) {

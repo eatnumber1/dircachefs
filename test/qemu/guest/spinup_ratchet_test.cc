@@ -119,7 +119,6 @@
 //      buffer-head LRU keeps what it holds there, so UML and QEMU can differ
 //      in the reads of that window.
 
-#include <bits/time.h>
 #include <fcntl.h>
 #include <linux/fs.h>  // IWYU pragma: keep
 // include-cleaner looks for SIGTERM in <signal.h>, not <csignal>.
@@ -129,9 +128,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
 #include <sys/mman.h>
-#include <sys/mount.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
 
 #include <algorithm>
 #include <array>
@@ -152,7 +149,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -170,6 +166,8 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/spinup_actions.h"
+#include "test/qemu/guest/spinup_disk.h"
 #include "test/qemu/guest/spinup_ratchet_judge.h"
 
 namespace dcfs {
@@ -192,34 +190,6 @@ constexpr std::string_view kXfsLogWorkerMax = "720000";
 constexpr std::string_view kXfsBlockGc =
     "/proc/sys/fs/xfs/speculative_prealloc_lifetime";
 constexpr std::string_view kXfsBlockGcMax = "86400";
-// A day and an hour: past the quiet kernel's expiry of a day
-// (vm.dirty_expire_centisecs) and the 12 hours of lazytime and of dirtytime.
-constexpr int64_t kSecondsPerHour = 3600;
-constexpr int64_t kIdleStepSeconds = 25 * kSecondsPerHour;
-// The populated tree: directories, files in each, files of the bursts.
-constexpr int kDirs = 4;
-constexpr int kFilesPerDir = 10;
-constexpr int kSubFiles = 3;
-constexpr int kBurstFiles = 24;
-constexpr int kSmallBurstFiles = 8;
-constexpr size_t kFileBytes = 4096;
-// A burst treats its files in groups of four: one is chmodded, one renamed,
-// one unlinked, one given an xattr.
-constexpr size_t kGroup = 4;
-constexpr size_t kChmodAt = 0;
-constexpr size_t kRenameAt = 1;
-constexpr size_t kUnlinkAt = 2;
-constexpr size_t kXattrAt = 3;
-constexpr mode_t kPrivateMode = 0600;
-// The most bytes of xattr names a walk asks for.
-constexpr size_t kListBytes = 512;
-// /sys/block/<disk>/stat (Documentation/block/stat.rst): the fields of reads,
-// writes, discards and flushes completed, and how many fields it has.
-constexpr size_t kStatReads = 0;
-constexpr size_t kStatWrites = 4;
-constexpr size_t kStatDiscards = 11;
-constexpr size_t kStatFlushes = 15;
-constexpr size_t kStatFields = 17;
 // How many lines of the daemon's own log a window shows, and how wide.
 constexpr size_t kLogLines = 4;
 constexpr size_t kLogWidth = 120;
@@ -236,108 +206,8 @@ std::string Option(std::string_view name, std::string_view otherwise) {
   return std::string(otherwise);
 }
 
-// A user's `ls -lR`: readdir, lstat and listxattr of every entry, readlink of
-// a symlink. No file's data is read. Breadth first, each directory's names in
-// sorted order (ListDirectory sorts them).
-absl::Status Walk(std::string_view root) {
-  std::vector<std::string> pending = {std::string(root)};
-  for (size_t at = 0; at < pending.size(); ++at) {
-    std::string dir = pending[at];
-    ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(dir));
-    for (const std::string &name : names) {
-      std::string path = absl::StrCat(dir, "/", name);
-      ASSIGN_OR_RETURN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
-      std::array<char, kListBytes> list{};
-      if (S_ISLNK(st.st_mode)) {
-        RETURN_IF_ERROR(
-            BackingReadlinkat(DirFd::Cwd(), path, list.data(), list.size())
-                .status());
-        continue;
-      }
-      RETURN_IF_ERROR(
-          BackingListxattr(path, list.data(), list.size()).status());
-      if (S_ISDIR(st.st_mode)) pending.push_back(std::move(path));
-    }
-  }
-  return absl::OkStatus();
-}
-
-// The user's writes through the mount: create and fill files, chmod some,
-// rename some, unlink some, set an xattr on some.
-absl::Status Burst(std::string_view prefix, int files) {
-  std::string dir = absl::StrCat(kMnt, "/d0");
-  std::string content(kFileBytes, 'b');
-  std::vector<std::string> made;
-  for (int index = 0; index < files; ++index) {
-    made.push_back(absl::StrCat(dir, "/", prefix, index));
-    RETURN_IF_ERROR(WriteFile(made.back(), content));
-  }
-  constexpr std::string_view kXattr = "user.ratchet";
-  constexpr std::array<uint8_t, 1> kValue = {'1'};
-  for (size_t at = 0; at + kGroup <= made.size(); at += kGroup) {
-    RETURN_IF_ERROR(
-        BackingFchmodat(DirFd::Cwd(), made[at + kChmodAt], kPrivateMode, 0));
-    std::string renamed = absl::StrCat(made[at + kRenameAt], "r");
-    RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), made[at + kRenameAt],
-                                     DirFd::Cwd(), renamed, 0));
-    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), made[at + kUnlinkAt], 0));
-    RETURN_IF_ERROR(BackingSetxattr(made[at + kXattrAt], kXattr, kValue, 0));
-  }
-  return absl::OkStatus();
-}
-
-// The backing tree dcfs is started over: directories of files, a subdirectory,
-// a symlink and an xattr each.
-absl::Status Populate() {
-  std::string content(kFileBytes, 'p');
-  constexpr std::array<uint8_t, 1> kValue = {'p'};
-  for (int dir = 0; dir < kDirs; ++dir) {
-    std::string path = absl::StrCat(kBackingDir, "/d", dir);
-    RETURN_IF_ERROR(Mkdir(path));
-    for (int file = 0; file < kFilesPerDir; ++file) {
-      RETURN_IF_ERROR(WriteFile(absl::StrCat(path, "/f", file), content));
-    }
-    RETURN_IF_ERROR(BackingSetxattr(absl::StrCat(path, "/f1"), "user.populated",
-                                    kValue, 0));
-    RETURN_IF_ERROR(Mkdir(absl::StrCat(path, "/sub")));
-    for (int file = 0; file < kSubFiles; ++file) {
-      RETURN_IF_ERROR(WriteFile(absl::StrCat(path, "/sub/s", file), content));
-    }
-    RETURN_IF_ERROR(
-        BackingSymlinkat("f0", DirFd::Cwd(), absl::StrCat(path, "/link")));
-  }
-  return absl::OkStatus();
-}
-
-// A day and an hour on, by the real-time clock: set, never waited for.
-absl::Status StepClock() {
-  ASSIGN_OR_RETURN(struct timespec now,
-                   syscalls::clock_gettime(CLOCK_REALTIME));
-  return RunCommand(
-      {"/bin/date", "-s", absl::StrCat("@", now.tv_sec + kIdleStepSeconds)});
-}
-
 absl::Status UnmountDcfs() {
   return RunCommand({"/bin/umount", std::string(kMnt)});
-}
-
-// A line that says how far the guest's clocks have gone: what shows that no
-// real time passes in a guest with time travel while it idles.
-absl::Status SayClocks(std::string_view when) {
-  ASSIGN_OR_RETURN(struct timespec mono,
-                   syscalls::clock_gettime(CLOCK_MONOTONIC));
-  ASSIGN_OR_RETURN(struct timespec boot,
-                   syscalls::clock_gettime(CLOCK_BOOTTIME));
-  ASSIGN_OR_RETURN(struct timespec real,
-                   syscalls::clock_gettime(CLOCK_REALTIME));
-  std::printf(
-      "SPINUP-CLOCK %s monotonic %lld.%09ld boottime %lld.%09ld "
-      "realtime %lld\n",
-      std::string(when).c_str(), static_cast<long long>(mono.tv_sec),
-      mono.tv_nsec, static_cast<long long>(boot.tv_sec), boot.tv_nsec,
-      static_cast<long long>(real.tv_sec));
-  return absl::OkStatus();
 }
 
 // A sysctl set for the run and put back after it.
@@ -397,42 +267,25 @@ std::string CostWords(const Costs &made) {
   return words;
 }
 
-// Drops the kernel's caches: the page cache and buffers (drop_caches 1), and
-// with `whole` the inodes and dentries too (3).
-absl::Status DropCaches(bool whole) {
-  return WriteStringToFile(kDropCaches, whole ? "3" : "1");
-}
-
 class Scenario {
  public:
   Scenario(std::string fs, std::string atime, std::string device)
-      : fs_(std::move(fs)),
-        atime_(std::move(atime)),
-        device_(std::move(device)) {}
+      : backing_(std::move(fs), std::move(atime), std::move(device),
+                 std::string(kBackingDir)) {}
 
   absl::Status Run();
   const std::vector<Observed> &Results() const { return results_; }
-  const std::string &Fs() const { return fs_; }
-  const std::string &Atime() const { return atime_; }
+  const std::string &Fs() const { return backing_.Fs(); }
+  const std::string &Atime() const { return backing_.Atime(); }
   // "uml-tt" (a UML guest in virtual time), "uml" or "qemu": by the kernel's
   // command line and the disk's name (ubd under UML, vd under virtio-blk).
   std::string Platform() const {
     std::string cmdline = ReadFileToString("/proc/cmdline").value_or("");
     if (absl::StrContains(cmdline, "time-travel=")) return "uml-tt";
-    return disk_.starts_with("ubd") ? "uml" : "qemu";
+    return backing_.Name().starts_with("ubd") ? "uml" : "qemu";
   }
 
  private:
-  absl::Status MountBacking();
-  absl::Status UnmountBacking();
-  absl::Status RemountBacking();
-  absl::StatusOr<Seen> Read();
-  absl::Status FlushBuffers();
-  absl::Status FlushBuffersAtStart();
-  absl::Status Quiesce();
-  absl::Status StartQuiesce();
-  absl::Status CheckClean();
-  absl::Status MeasureControls();
   absl::Status CheckColdReads();
   absl::Status Window(std::string_view name, Kind kind, Action action,
                       bool daemon_requests = false, End end = End::kSync,
@@ -450,10 +303,7 @@ class Scenario {
     return absl::StrFormat("w%02d-%s", ++number_, what);
   }
 
-  std::string fs_;
-  std::string atime_;
-  std::string device_;  // the backing disk's node (/dev/vdc)
-  std::string disk_;    // its kernel name (vdc, ubdc)
+  BackingDisk backing_;
   std::unique_ptr<DcfsMount> mount_;
   void *mapping_ = nullptr;  // MapAFile's.
   // WriteHoldingTheRelease's: the one queues a closed file's last reference.
@@ -461,228 +311,9 @@ class Scenario {
   DaemonCounters daemon_;
   std::vector<Observed> results_;
   int number_ = 0;
-  bool backing_mounted_ = false;
-  // Whether the backing was left clean by the last window's end, so that the
-  // next window's start quiescence must cost what a control does.
-  bool expect_clean_ = false;
   std::string cache_db_ = "/tmp/ratchet-cache/dcfs.db";
   std::string start_note_;
-  Seen sync_control_;
-  Seen flush_control_;
-  Seen unmount_control_;
 };
-
-absl::Status Scenario::MountBacking() {
-  uint64_t flags = 0;
-  if (atime_ == "noatime") flags |= MS_NOATIME;
-  if (atime_ == "lazytime") flags |= MS_LAZYTIME;
-  // The timers and threads that would act at a time of their own: see the
-  // header. (sync_point_cost_test.cc mounts ext4 the same way.)
-  std::string data;
-  if (fs_ == "ext4") {
-    data = "noinit_itable,no_prefetch_block_bitmaps,commit=3600";
-  } else if (fs_ == "btrfs") {
-    // nodiscard: since Linux 6.2 btrfs discards asynchronously whenever the
-    // device can (fs/btrfs/super.c), on a delayed work of its own.
-    data = "commit=300,nodiscard";
-  }
-  RETURN_IF_ERROR(BackingMount(device_.c_str(), kBackingDir, fs_.c_str(), flags,
-                               data.empty() ? nullptr : data.c_str()));
-  // ext4 and xfs default to no discard: asserted, not assumed.
-  ASSIGN_OR_RETURN(std::string mountinfo,
-                   ReadFileToString("/proc/self/mountinfo"));
-  ASSIGN_OR_RETURN(std::string discard,
-                   DiscardOptionInEffect(mountinfo, kBackingDir));
-  if (!discard.empty()) {
-    return absl::InternalError(absl::StrCat(
-        "the backing ", fs_, " is mounted with the option `", discard,
-        "`: a discard is a request on the disk made on the filesystem's own "
-        "clock, in a window of its choosing"));
-  }
-  backing_mounted_ = true;
-  expect_clean_ = false;
-  return absl::OkStatus();
-}
-
-// What a system shutdown does to the backing: unmount it.
-absl::Status Scenario::UnmountBacking() {
-  RETURN_IF_ERROR(BackingUmount2(kBackingDir, 0));
-  backing_mounted_ = false;
-  expect_clean_ = false;
-  return absl::OkStatus();
-}
-
-// Mounts the backing again and settles what the mount itself leaves to do, so
-// that the next window starts clean.
-absl::Status Scenario::RemountBacking() {
-  RETURN_IF_ERROR(MountBacking());
-  RETURN_IF_ERROR(Quiesce());
-  RETURN_IF_ERROR(Quiesce());
-  expect_clean_ = true;
-  return absl::OkStatus();
-}
-
-// Flushes the backing disk's buffers (the header says why: a UML kernel has
-// no SMP, so drop_caches leaves its buffer-head LRU, ext4's inode table block
-// among it; BLKFLSBUF drops it on both platforms). The ioctl also syncs the
-// filesystem, so it comes before the drops, and never in a window's action or
-// in a window that starts with the backing not quiet, where that sync would
-// move or add what the window counts. A window's start checks its cost
-// (FlushBuffersAtStart).
-absl::Status Scenario::FlushBuffers() {
-  ASSIGN_OR_RETURN(FileDescriptor disk,
-                   BackingOpenat(DirFd::Cwd(), device_, O_RDONLY));
-  return BackingIoctl<BLKFLSBUF>(disk, 0).status();
-}
-
-// A window's start flush, which must cost what it costs a clean backing: the
-// start quiescence left the backing clean, so any difference was dirtied in
-// the gap (a late background RELEASE of a backing descriptor freeing an
-// unlinked inode; an inactivation left by the last window) and written by the
-// flush's sync, counted in no window. An error, not a wait.
-absl::Status Scenario::FlushBuffersAtStart() {
-  ASSIGN_OR_RETURN(Seen before, Read());
-  RETURN_IF_ERROR(FlushBuffers());
-  ASSIGN_OR_RETURN(Seen after, Read());
-  std::string problem = CheckFlushCost(Minus(after, before), flush_control_);
-  if (!problem.empty()) return absl::InternalError(problem);
-  return absl::OkStatus();
-}
-
-absl::StatusOr<Seen> Scenario::Read() {
-  ASSIGN_OR_RETURN(std::string text, ReadFileToString(absl::StrCat(
-                                         "/sys/block/", disk_, "/stat")));
-  std::vector<std::string_view> fields =
-      absl::StrSplit(text, absl::ByAsciiWhitespace(), absl::SkipEmpty());
-  Seen seen;
-  if (fields.size() < kStatFields ||
-      !absl::SimpleAtoi(fields[kStatReads], &seen.reads) ||
-      !absl::SimpleAtoi(fields[kStatWrites], &seen.writes) ||
-      !absl::SimpleAtoi(fields[kStatDiscards], &seen.discards) ||
-      !absl::SimpleAtoi(fields[kStatFlushes], &seen.flushes)) {
-    return absl::InternalError(absl::StrCat("unreadable stat: ", text));
-  }
-  return seen;
-}
-
-// The backing filesystem's own pending work, finished: syncfs returns when
-// writeback and the journal commit (or xfs's log force, or btrfs's
-// transaction) are on the device; a freeze and thaw also finish what the
-// filesystem defers (xfs's inode inactivation and log covering), and a syncfs
-// after them writes what the thaw dirtied. No request may be in flight
-// afterwards and the counters must not move between two readings around that
-// check: an error otherwise, never a wait.
-absl::Status Scenario::Quiesce() {
-  if (backing_mounted_) {
-    ASSIGN_OR_RETURN(
-        FileDescriptor dir,
-        BackingOpenat(DirFd::Cwd(), kBackingDir, O_RDONLY | O_DIRECTORY));
-    RETURN_IF_ERROR(BackingSyncfs(dir));
-    // ext4, xfs and btrfs all freeze, and this runs as root: a failed freeze
-    // or thaw is an error, not a quiescence that skipped its second half.
-    RETURN_IF_ERROR(BackingIoctl<FIFREEZE>(dir, 0).status());
-    RETURN_IF_ERROR(BackingIoctl<FITHAW>(dir, 0).status());
-    RETURN_IF_ERROR(BackingSyncfs(dir));
-  }
-  ASSIGN_OR_RETURN(Seen first, Read());
-  ASSIGN_OR_RETURN(
-      std::string inflight,
-      ReadFileToString(absl::StrCat("/sys/block/", disk_, "/inflight")));
-  ASSIGN_OR_RETURN(Seen second, Read());
-  std::vector<std::string_view> counts =
-      absl::StrSplit(inflight, absl::ByAsciiWhitespace(), absl::SkipEmpty());
-  if (counts.size() != 2 || counts[0] != "0" || counts[1] != "0" ||
-      first != second) {
-    return absl::InternalError(
-        absl::StrCat("the backing disk is not quiet: inflight '", inflight,
-                     "', before ", first.Words(), ", after ", second.Words()));
-  }
-  return absl::OkStatus();
-}
-
-// A window's start quiescence. If the last window left the backing clean it
-// must cost what a quiescence of a clean filesystem costs: more means work the
-// last window's end did not finish, which no window would count.
-absl::Status Scenario::StartQuiesce() {
-  ASSIGN_OR_RETURN(Seen before, Read());
-  RETURN_IF_ERROR(Quiesce());
-  ASSIGN_OR_RETURN(Seen after, Read());
-  Seen cost = Minus(after, before);
-  if (expect_clean_ && cost != sync_control_) {
-    return absl::InternalError(absl::StrCat(
-        "the quiescence before a window cost ", cost.Words(),
-        " where a clean filesystem's costs ", sync_control_.Words(),
-        ": deferred work was left over and counted in no window"));
-  }
-  return absl::OkStatus();
-}
-
-// A window's closing quiescence is done again: the second must cost exactly
-// what a clean filesystem's does, which proves the first left nothing and that
-// the control subtracts additively.
-absl::Status Scenario::CheckClean() {
-  ASSIGN_OR_RETURN(Seen before, Read());
-  RETURN_IF_ERROR(Quiesce());
-  ASSIGN_OR_RETURN(Seen after, Read());
-  Seen cost = Minus(after, before);
-  if (cost != sync_control_) {
-    return absl::InternalError(absl::StrCat(
-        "the backing was not clean after a window's closing quiescence: "
-        "another cost ",
-        cost.Words(), " where a clean filesystem's costs ",
-        sync_control_.Words()));
-  }
-  expect_clean_ = true;
-  return absl::OkStatus();
-}
-
-// What a quiescence of a clean backing costs, and what its unmount costs,
-// each measured twice, which must agree.
-absl::Status Scenario::MeasureControls() {
-  RETURN_IF_ERROR(Quiesce());
-  std::array<Seen, 2> costs;
-  for (Seen &cost : costs) {
-    ASSIGN_OR_RETURN(Seen before, Read());
-    RETURN_IF_ERROR(Quiesce());
-    ASSIGN_OR_RETURN(Seen after, Read());
-    cost = Minus(after, before);
-  }
-  if (costs[0] != costs[1]) {
-    return absl::InternalError(
-        absl::StrCat("two quiescences of a clean backing cost ",
-                     costs[0].Words(), " and ", costs[1].Words()));
-  }
-  sync_control_ = costs[0];
-  for (Seen &cost : costs) {
-    ASSIGN_OR_RETURN(Seen before, Read());
-    RETURN_IF_ERROR(FlushBuffers());
-    ASSIGN_OR_RETURN(Seen after, Read());
-    cost = Minus(after, before);
-  }
-  if (costs[0] != costs[1]) {
-    return absl::InternalError(
-        absl::StrCat("two flushes of a clean backing's buffers cost ",
-                     costs[0].Words(), " and ", costs[1].Words()));
-  }
-  flush_control_ = costs[0];
-  for (Seen &cost : costs) {
-    ASSIGN_OR_RETURN(Seen before, Read());
-    RETURN_IF_ERROR(UnmountBacking());
-    ASSIGN_OR_RETURN(Seen after, Read());
-    cost = Minus(after, before);
-    RETURN_IF_ERROR(RemountBacking());
-  }
-  if (costs[0] != costs[1]) {
-    return absl::InternalError(
-        absl::StrCat("two unmounts of a clean backing cost ", costs[0].Words(),
-                     " and ", costs[1].Words()));
-  }
-  unmount_control_ = costs[0];
-  std::printf("SPINUP-CONTROL quiescence %s | flush %s | unmount %s\n",
-              sync_control_.Words().c_str(), flush_control_.Words().c_str(),
-              unmount_control_.Words().c_str());
-  return absl::OkStatus();
-}
 
 // That this platform's counter sees reads at all: with every cache dropped, a
 // read of a file's data and a stat of an inode nobody has touched must each
@@ -690,26 +321,26 @@ absl::Status Scenario::MeasureControls() {
 absl::Status Scenario::CheckColdReads() {
   constexpr std::string_view kData = "/src/d0/f0";
   constexpr std::string_view kInode = "/src/d1/f5";
-  RETURN_IF_ERROR(Quiesce());
-  RETURN_IF_ERROR(FlushBuffers());
+  RETURN_IF_ERROR(backing_.Quiesce());
+  RETURN_IF_ERROR(backing_.FlushBuffers());
   RETURN_IF_ERROR(DropCaches(true));
-  ASSIGN_OR_RETURN(Seen before_data, Read());
+  ASSIGN_OR_RETURN(Seen before_data, backing_.Read());
   RETURN_IF_ERROR(ReadFileToString(kData).status());
-  ASSIGN_OR_RETURN(Seen after_data, Read());
-  RETURN_IF_ERROR(FlushBuffers());
+  ASSIGN_OR_RETURN(Seen after_data, backing_.Read());
+  RETURN_IF_ERROR(backing_.FlushBuffers());
   RETURN_IF_ERROR(DropCaches(true));
-  ASSIGN_OR_RETURN(Seen before_inode, Read());
+  ASSIGN_OR_RETURN(Seen before_inode, backing_.Read());
   RETURN_IF_ERROR(
       BackingFstatat(DirFd::Cwd(), kInode, AT_SYMLINK_NOFOLLOW).status());
-  ASSIGN_OR_RETURN(Seen after_inode, Read());
+  ASSIGN_OR_RETURN(Seen after_inode, backing_.Read());
   uint64_t data_reads = Minus(after_data, before_data).reads;
   uint64_t inode_reads = Minus(after_inode, before_inode).reads;
   // And every inode of a directory of ten files and a subdirectory.
-  RETURN_IF_ERROR(FlushBuffers());
+  RETURN_IF_ERROR(backing_.FlushBuffers());
   RETURN_IF_ERROR(DropCaches(true));
-  ASSIGN_OR_RETURN(Seen before_walk, Read());
+  ASSIGN_OR_RETURN(Seen before_walk, backing_.Read());
   RETURN_IF_ERROR(Walk("/src/d2"));
-  ASSIGN_OR_RETURN(Seen after_walk, Read());
+  ASSIGN_OR_RETURN(Seen after_walk, backing_.Read());
   std::printf(
       "SPINUP-COLDREAD file data reads %llu, inode stat reads %llu, walk of "
       "a directory reads %llu\n",
@@ -728,14 +359,14 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
                               bool daemon_requests, End end, bool quiet_start) {
   // A window that follows one which ended with no sync starts where it left
   // off: what the earlier window left owed to the disk is this window's.
-  if (quiet_start) RETURN_IF_ERROR(StartQuiesce());
+  if (quiet_start) RETURN_IF_ERROR(backing_.StartQuiesce());
   // With no daemon to receive FORGETs the kernel's inodes and dentries go
   // too: a start after a stop or a crash finds every cache cold, as after a
   // reboot.
   bool cold = mount_ == nullptr || !mount_->Running().ok();
-  if (quiet_start) RETURN_IF_ERROR(FlushBuffersAtStart());
+  if (quiet_start) RETURN_IF_ERROR(backing_.FlushBuffersAtStart());
   RETURN_IF_ERROR(DropCaches(cold));
-  ASSIGN_OR_RETURN(Seen before, Read());
+  ASSIGN_OR_RETURN(Seen before, backing_.Read());
   const DcfsMount *was = mount_.get();
   size_t log_before = was == nullptr ? 0 : was->Log().value_or("").size();
   std::string costs;
@@ -760,9 +391,9 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
   absl::StrAppend(&costs, std::exchange(start_note_, ""),
                   LogLines(mount_.get(), mount_.get() == was ? log_before : 0));
   // The end: what the backing owes the disk is written now and counted here.
-  if (end == End::kSync) RETURN_IF_ERROR(Quiesce());
-  ASSIGN_OR_RETURN(Seen after, Read());
-  if (end == End::kSync) RETURN_IF_ERROR(CheckClean());
+  if (end == End::kSync) RETURN_IF_ERROR(backing_.Quiesce());
+  ASSIGN_OR_RETURN(Seen after, backing_.Read());
+  if (end == End::kSync) RETURN_IF_ERROR(backing_.CheckClean());
   return Record(name, kind, end, Minus(after, before), std::move(costs));
 }
 
@@ -771,8 +402,8 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
 // and an unmount of one writes its superblocks.
 absl::Status Scenario::Record(std::string_view name, Kind kind, End end,
                               const Seen &seen, std::string costs) {
-  results_.push_back(CountWindow(Name(name), kind, end, seen, std::move(costs),
-                                 sync_control_, unmount_control_));
+  results_.push_back(
+      backing_.Count(Name(name), kind, end, seen, std::move(costs)));
   return absl::OkStatus();
 }
 
@@ -865,10 +496,9 @@ absl::Status Scenario::UmountDroppingTheRelease() {
 }
 
 absl::Status Scenario::Run() {
-  ASSIGN_OR_RETURN(std::string device, syscalls::realpath(device_));
-  disk_ = device.substr(device.rfind('/') + 1);
-  RETURN_IF_ERROR(MountBacking());
-  RETURN_IF_ERROR(Populate());
+  RETURN_IF_ERROR(backing_.Open());
+  RETURN_IF_ERROR(backing_.Mount());
+  RETURN_IF_ERROR(Populate(kBackingDir));
   RETURN_IF_ERROR(Mkdir("/tmp/ratchet-cache"));
   RETURN_IF_ERROR(CountInto(std::string(kCounters)));
   // The quiet kernel's writeback, pinned for the run (guest/init sets it too;
@@ -876,7 +506,7 @@ absl::Status Scenario::Run() {
   ASSIGN_OR_RETURN(QuietWriteback quiet, QuietWriteback::Pin());
   // xfs's timers, at their largest: the quiescence that follows arms them.
   std::vector<SysctlPin> pins;
-  if (fs_ == "xfs") {
+  if (backing_.Fs() == "xfs") {
     ASSIGN_OR_RETURN(SysctlPin log_worker,
                      SysctlPin::Set(kXfsLogWorker, kXfsLogWorkerMax));
     pins.push_back(std::move(log_worker));
@@ -885,13 +515,13 @@ absl::Status Scenario::Run() {
     pins.push_back(std::move(block_gc));
   }
   RETURN_IF_ERROR(SayClocks("start"));
-  RETURN_IF_ERROR(MeasureControls());
+  RETURN_IF_ERROR(backing_.MeasureControls());
   RETURN_IF_ERROR(CheckColdReads());
   // The cold reads dirtied atimes: written, so that the first window starts
   // clean.
-  RETURN_IF_ERROR(Quiesce());
-  RETURN_IF_ERROR(Quiesce());
-  expect_clean_ = true;
+  RETURN_IF_ERROR(backing_.Quiesce());
+  RETURN_IF_ERROR(backing_.Quiesce());
+  backing_.ExpectClean(true);
 
   constexpr Kind kAsleep = Kind::kAsleep;
   constexpr Kind kAwake = Kind::kAwake;
@@ -909,7 +539,8 @@ absl::Status Scenario::Run() {
     return window(what, kAsleep, [this] { return StartDaemon(); });
   };
   auto burst = [&](std::string_view what, std::string_view prefix, int files) {
-    return window(what, kAwake, [&] { return Burst(prefix, files); }, true);
+    return window(
+        what, kAwake, [&] { return Burst(kMnt, prefix, files); }, true);
   };
   auto idle_a_day = [&](std::string_view what) {
     return window(what, kAsleep, [] { return StepClock(); });
@@ -923,8 +554,8 @@ absl::Status Scenario::Run() {
                            [] { return UnmountDcfs(); }));
     RETURN_IF_ERROR(window(
         absl::StrCat("umount-backing", suffix), kAsleep,
-        [this] { return UnmountBacking(); }, false, End::kNone));
-    return RemountBacking();
+        [this] { return backing_.Unmount(); }, false, End::kNone));
+    return backing_.Remount();
   };
 
   // A fresh cache over a populated tree; the first walk is the one spin-up
@@ -986,10 +617,10 @@ absl::Status Scenario::Run() {
       "power-cut-umount-backing", kAsleep,
       [this]() -> absl::Status {
         RETURN_IF_ERROR(mount_->Crash());
-        return UnmountBacking();
+        return backing_.Unmount();
       },
       false, End::kNone, /*quiet_start=*/false));
-  RETURN_IF_ERROR(RemountBacking());
+  RETURN_IF_ERROR(backing_.Remount());
   RETURN_IF_ERROR(start("start-after-power-cut"));
   // A restart that keeps the backing mounted (an upgrade, a restart of the
   // mount unit), right after a burst: the stop and the start make no
@@ -1094,7 +725,7 @@ absl::Status Scenario::Run() {
   RETURN_IF_ERROR(
       window("stop-umount-3", kAsleep, [this] { return mount_->Unmount(); }));
   RETURN_IF_ERROR(window(
-      "umount-backing-final", kAsleep, [this] { return UnmountBacking(); },
+      "umount-backing-final", kAsleep, [this] { return backing_.Unmount(); },
       false, End::kNone));
   return SayClocks("end");
 }

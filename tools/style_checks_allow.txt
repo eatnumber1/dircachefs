@@ -1176,28 +1176,10 @@ test/qemu/guest/snapraid_smoke_test.cc|RunSnapraid|status_without_builder|1
 test/qemu/guest/source_clone.cc|MountId|status_without_builder|1
 test/qemu/guest/sparse_copy_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/special_objects.h|<file scope>|function_pointer|1
-test/qemu/guest/spinup_ratchet_judge.cc|JudgeWindow|pointer_without_nullability|1
-test/qemu/guest/spinup_ratchet_judge.cc|JudgeWindow|program_output|1
-test/qemu/guest/spinup_ratchet_judge.cc|CheckField|status_without_builder|1
-test/qemu/guest/spinup_ratchet_judge.cc|CheckKey|status_without_builder|1
-test/qemu/guest/spinup_ratchet_judge.cc|DiscardOptionInEffect|status_without_builder|1
-test/qemu/guest/spinup_ratchet_judge.cc|Judge|program_output|1
-test/qemu/guest/spinup_ratchet_judge.cc|ParseRow|status_without_builder|3
-test/qemu/guest/spinup_ratchet_judge.cc|ParseTable|status_without_builder|1
-test/qemu/guest/spinup_ratchet_judge.h|<file scope>|pointer_without_nullability|1
 test/qemu/guest/spinup_ratchet_test.cc|<file scope>|pointer_without_nullability|2
 test/qemu/guest/spinup_ratchet_test.cc|LogLines|pointer_without_nullability|1
-test/qemu/guest/spinup_ratchet_test.cc|SayClocks|program_output|1
-test/qemu/guest/spinup_ratchet_test.cc|Scenario::CheckClean|status_without_builder|1
 test/qemu/guest/spinup_ratchet_test.cc|Scenario::CheckColdReads|program_output|1
 test/qemu/guest/spinup_ratchet_test.cc|Scenario::CheckColdReads|status_without_builder|1
-test/qemu/guest/spinup_ratchet_test.cc|Scenario::FlushBuffersAtStart|status_without_builder|1
-test/qemu/guest/spinup_ratchet_test.cc|Scenario::MeasureControls|program_output|1
-test/qemu/guest/spinup_ratchet_test.cc|Scenario::MeasureControls|status_without_builder|3
-test/qemu/guest/spinup_ratchet_test.cc|Scenario::MountBacking|status_without_builder|1
-test/qemu/guest/spinup_ratchet_test.cc|Scenario::Quiesce|status_without_builder|1
-test/qemu/guest/spinup_ratchet_test.cc|Scenario::Read|status_without_builder|1
-test/qemu/guest/spinup_ratchet_test.cc|Scenario::StartQuiesce|status_without_builder|1
 test/qemu/guest/spinup_ratchet_test.cc|Scenario::StopByTerm|status_without_builder|1
 test/qemu/guest/sqlite_guest_test.cc|PrepareGuest|status_without_builder|1
 test/qemu/guest/sqlite_verdict.cc|Judge|optional_ref_argument|2

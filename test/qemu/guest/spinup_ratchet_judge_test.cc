@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/spinup_ratchet_judge.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -256,6 +259,111 @@ TEST(SpinupRatchetTableTest, ACountIsOnlyForAPlatformThatComparesCounts) {
   EXPECT_THAT(refused, HasSubstr("`qemu.ext4.relatime.w01-made.writes 1`"));
   EXPECT_THAT(ParseTable("qemu.ext4.relatime.w01-made.writes 1\n").status(),
               IsOk());
+}
+
+// The client's calls to the server by operation (platform qemu-nfs): a window
+// of NFSv4.2 over an export of the guest's own disk. The operations whose
+// count the sources fix (OpIsExact) are compared whole, the others by whether
+// there are any.
+Observed WithOps(absl::btree_map<std::string, uint64_t> ops) {
+  Observed window = Made({});
+  window.nfs_ops = std::move(ops);
+  return window;
+}
+
+constexpr std::string_view kNfsPrefix = "qemu-nfs.ext4.relatime.";
+
+TEST(SpinupRatchetNfsTest,
+     TheOperationsWhoseCountIsFixedAreExactTheRestByKind) {
+  EXPECT_TRUE(OpIsExact("GETATTR"));
+  EXPECT_TRUE(OpIsExact("LOOKUP"));
+  EXPECT_TRUE(OpIsExact("DELEGRETURN"));
+  EXPECT_TRUE(OpIsExact("STATFS"));
+  EXPECT_FALSE(OpIsExact("READDIR"));
+  EXPECT_FALSE(OpIsExact("SEQUENCE"));
+}
+
+TEST(SpinupRatchetNfsTest, AnOperationRowIsAKindOfItsOwn) {
+  Table table = *ParseTable(
+      "qemu-nfs.ext4.relatime.w01-made.nfs-GETATTR 3\n"
+      "qemu-nfs.ext4.relatime.w01-made.nfs-READDIR 1\n"
+      "qemu-nfs.ext4.relatime.w01-made.reads 1\n");
+  EXPECT_EQ(table.at("qemu-nfs.ext4.relatime.w01-made.nfs-GETATTR").count, 3u);
+  // A count above 1 is for an exact operation only.
+  std::string refused =
+      ParseTable("qemu-nfs.ext4.relatime.w01-made.nfs-READDIR 2\n")
+          .status()
+          .ToString();
+  EXPECT_THAT(refused,
+              HasSubstr("`qemu-nfs.ext4.relatime.w01-made.nfs-READDIR 1`"));
+  EXPECT_THAT(
+      ParseTable("qemu-nfs.ext4.relatime.w01-made.nfs-GETATTR 0\n").status(),
+      Not(IsOk()));
+  // The disk's kinds on this platform are by kind, as on qemu.
+  EXPECT_THAT(ParseTable("qemu-nfs.ext4.relatime.w01-made.writes 2\n").status(),
+              Not(IsOk()));
+  // An operation is spelled as the client's mountstats has it.
+  EXPECT_THAT(
+      ParseTable("qemu-nfs.ext4.relatime.w01-made.nfs-getattr 1\n").status(),
+      Not(IsOk()));
+}
+
+TEST(SpinupRatchetNfsTest, AnAddedCallOfAnExactOperationFails) {
+  Table table = *ParseTable("qemu-nfs.ext4.relatime.w01-made.nfs-GETATTR 3\n");
+  constexpr uint64_t kGotCalls = 4;
+  int spinups = 0;
+  std::string problem = JudgeWindow(
+      kNfsPrefix, false, WithOps({{"GETATTR", kGotCalls}}), table, &spinups);
+  EXPECT_THAT(problem, HasSubstr("saw 4 GETATTR"));
+  EXPECT_THAT(problem, HasSubstr("the table says 3"));
+  EXPECT_THAT(problem, HasSubstr("remove it"));
+  EXPECT_EQ(spinups, 1);
+}
+
+TEST(SpinupRatchetNfsTest, ACallThatWentAwayMustBeTakenOutOfTheTable) {
+  Table table = *ParseTable("qemu-nfs.ext4.relatime.w01-made.nfs-GETATTR 3\n");
+  int spinups = 0;
+  EXPECT_THAT(JudgeWindow(kNfsPrefix, false, WithOps({{"GETATTR", 2}}), table,
+                          &spinups),
+              HasSubstr("lower the row to `qemu-nfs.ext4.relatime.w01-made."
+                        "nfs-GETATTR 2`"));
+  Table gone = *ParseTable("qemu-nfs.ext4.relatime.w01-made.nfs-GETATTR 3\n");
+  EXPECT_THAT(JudgeWindow(kNfsPrefix, false, WithOps({}), gone, &spinups),
+              HasSubstr("saw 0 GETATTR"));
+}
+
+TEST(SpinupRatchetNfsTest, ANewOperationHasNoRowAndFails) {
+  Table table;
+  int spinups = 0;
+  EXPECT_THAT(JudgeWindow(kNfsPrefix, false, WithOps({{"DELEGRETURN", 1}}),
+                          table, &spinups),
+              HasSubstr("saw 1 DELEGRETURN"));
+}
+
+TEST(SpinupRatchetNfsTest, AKindOnlyOperationIgnoresTheCount) {
+  Table table = *ParseTable("qemu-nfs.ext4.relatime.w01-made.nfs-READDIR 1\n");
+  int spinups = 0;
+  EXPECT_EQ(JudgeWindow(kNfsPrefix, false, WithOps({{"READDIR", 5}}), table,
+                        &spinups),
+            "");
+}
+
+TEST(SpinupRatchetNfsTest, TheRowToWriteIsExactForAnExactOperationOnly) {
+  std::string key = "qemu-nfs.ext4.relatime.w01-made";
+  EXPECT_EQ(OpRowToWrite(key, "GETATTR", 4), key + ".nfs-GETATTR 4");
+  EXPECT_EQ(OpRowToWrite(key, "READDIR", 4), key + ".nfs-READDIR 1");
+  EXPECT_THAT(ParseTable(OpRowToWrite(key, "READDIR", 4) + "\n").status(),
+              IsOk());
+}
+
+TEST(SpinupRatchetNfsTest, AnAwakeWindowsOperationsAreShownNotJudged) {
+  constexpr uint64_t kWriteCalls = 9;
+  Observed window = WithOps({{"WRITE", kWriteCalls}});
+  window.kind = Kind::kAwake;
+  Table table;
+  int spinups = 0;
+  EXPECT_EQ(JudgeWindow(kNfsPrefix, false, window, table, &spinups), "");
+  EXPECT_EQ(spinups, 0);
 }
 
 }  // namespace

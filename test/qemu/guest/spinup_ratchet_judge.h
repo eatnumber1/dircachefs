@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 
@@ -55,6 +56,11 @@ struct Observed {
   Seen excess;             // what it saw over the control's
   bool excess_ok = true;   // false: the window saw less than the control
   std::string costs = {};  // the daemon's counters and log lines of the window
+  // Platform qemu-nfs: how many times the NFS client of the guest called the
+  // server in the window, by operation (as /proc/self/mountstats names them),
+  // those with at least one call. Judged like the device's kinds, as rows
+  // `nfs-OP`; an awake window's are shown only.
+  absl::btree_map<std::string, uint64_t> nfs_ops = {};
 };
 
 // A window's counts over the control of its end: the quiescence of a clean
@@ -82,9 +88,21 @@ using Table = absl::btree_map<std::string, Row>;
 // as their timing falls).
 bool PlatformIsExact(std::string_view platform);
 
+// Whether the count of an operation of the NFS client is compared whole (on
+// platform qemu-nfs, where the device's kinds are compared by kind only): the
+// operations whose number of calls the kernel sources fix for a walk of one
+// thread, which no timing, merging or retransmission changes. The others are
+// compared by whether there are any.
+bool OpIsExact(std::string_view op);
+
 absl::StatusOr<Table> ParseTable(std::string_view text);
 
 std::string RowText(std::string_view key, Req req, uint64_t count);
+
+// The row for a window's `got` calls of the NFS operation `op`: the count for
+// an exact operation, the nominal 1 for the others.
+std::string OpRowToWrite(std::string_view key, std::string_view op,
+                         uint64_t got);
 
 // The row to write into the table for a window that saw `got` requests of a
 // kind: its count on a platform that compares counts, the nominal 1 on one
@@ -108,7 +126,8 @@ std::string Problem(std::string_view key, Req req, uint64_t got, uint64_t want,
 // what is wrong, one line each, or nothing. An awake window is shown, not
 // judged.
 std::string JudgeWindow(std::string_view prefix, bool exact,
-                        const Observed &window, Table &table, int *spinups);
+                        const Observed &window, Table &table,
+                        int *absl_nonnull spinups);
 
 // What is wrong with a run's windows against the table, one line each.
 std::vector<std::string> Judge(std::string_view platform, std::string_view fs,

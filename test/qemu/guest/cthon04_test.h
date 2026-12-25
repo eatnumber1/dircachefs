@@ -472,7 +472,8 @@ class Cthon04Test : public testing::Test {
   // NFSv4, while an NFSv3 client's lock asks statd to monitor the server and
   // fails with ENOLCK when it cannot (fs/lockd/clntproc.c:nlmclnt_lock, Linux
   // v6.18.0).
-  absl::Status StartServer(NfsVersion version) {
+  absl::Status StartServer(NfsVersion version,
+                           int lease_seconds = kDefaultLeaseSeconds) {
     RETURN_IF_ERROR(AddRpcUser());
     absl::Cleanup remove_passwd = [] {
       EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside("/etc/passwd"), 0),
@@ -511,7 +512,7 @@ class Cthon04Test : public testing::Test {
                      Background::Start({"/usr/sbin/rpc.idmapd", "-f"}));
     absl::Cleanup stop_idmapd = [&] { idmapd_.reset(); };
 
-    RETURN_IF_ERROR(StartNfsdThreads(version));
+    RETURN_IF_ERROR(StartNfsdThreads(version, lease_seconds));
     absl::Cleanup stop_nfsd = [&] {
       EXPECT_THAT(InDebian({"/usr/sbin/rpc.nfsd", "0"}), IsOk());
       nfsd_started_ = false;
@@ -573,10 +574,11 @@ class Cthon04Test : public testing::Test {
   }
 
   // Starts nfsd's threads, as StartServer does.
-  absl::Status StartNfsdThreads(NfsVersion version) {
+  absl::Status StartNfsdThreads(NfsVersion version,
+                                int lease_seconds = kDefaultLeaseSeconds) {
     RETURN_IF_ERROR(StartNfsd({std::string(kChroot), std::string(kDebian),
                                "/usr/sbin/rpc.nfsd"},
-                              version)
+                              version, lease_seconds)
                         .status());
     nfsd_started_ = true;
     return absl::OkStatus();

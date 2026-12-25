@@ -168,6 +168,13 @@ NOT_ON = {
     "//test/qemu:spinup_ratchet_btrfs_lazytime_test": {"6_12": _DROP_CACHES},
     "//test/qemu:spinup_ratchet_btrfs_noatime_test": {"6_12": _DROP_CACHES},
     "//test/qemu:spinup_ratchet_btrfs_relatime_test": {"6_12": _DROP_CACHES},
+    "//test/qemu:spinup_ratchet_nfs_test": {
+        "latest": "on Linux 7.3.9 windows w08 and w16 wake the export's " +
+                  "disk (writes and flushes of its block device), which " +
+                  "6.12 and 6.18 do not, and w01 and w22 ask no GETATTR: " +
+                  "one set of rows serves no longer; the cause is open " +
+                  "(row F4069)",
+    },
     "//test/qemu:sync_point_cost_test": {
         "latest": "btrfs keeps large data folios from 9bce95edb1b4 " +
                   "(v7.2-rc1), so the client-writeback guard of the btrfs " +

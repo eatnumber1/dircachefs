@@ -3087,6 +3087,66 @@ way any admin would:
   pass for the wrong reason (served from the client's cache, never reaching
   the server at all).
 
+### The spin-up ratchet over NFS: how a forget ends
+
+`test/qemu/guest/spinup_ratchet_nfs_test.cc` ends a forget in three steps,
+each of which has to hold for the windows after it to count the same calls on
+every run.
+
+1. `drop_caches 3`, repeated until a pass frees nothing (step 3 says why one
+   pass may not be enough), frees the FUSE inodes and queues their FORGETs.
+   One left behind would have no FORGET, and the wait of step 2 would last to
+   the guest's limit. The NFS client's inodes of the files dcfs wrote are
+   pinned by dcfs's O_PATH descriptors (`DirCacheFS::HoldUntilForget`) until
+   the FORGET, so these passes free them or not, as dcfs's thread was first
+   or not.
+2. dcfs's thread ends the request after which it holds no lookup
+   (`AwaitNoLookups`: the end of a forget is an event of the serving thread,
+   not a request of the test's, since the kernel serves a batch of forgets
+   and then lets a request through, `fs/fuse/dev.c:fuse_dev_do_read`, Linux
+   6.18) and has nothing left to do (`AwaitIdle`).
+   `DirCacheFS::ReconcileWritten` closes each held descriptor within the
+   forget's own request, and `close(2)` runs the file's final release (the
+   `fput` task work) before it returns to dcfs's thread: every pin that is
+   dcfs's is gone when step 2 ends, and none is made again, since no request
+   comes. A descriptor made by an open of the user's (an NFS open state, which
+   closes by an asynchronous CLOSE) was released before: the window before
+   ended with `AwaitIdle`, which waits for the RELEASE of every open it
+   granted. Where that open had no delegation its CLOSE is an asynchronous
+   call (`fs/nfs/nfs4state.c:__nfs4_close` sends one only if an open state
+   bit is set), which pins the inode until it is answered: a CLOSE shows in
+   the window's calls and fails the test by its name.
+3. `drop_caches 3` again until a pass leaves the kernel's counts of inodes and
+   of dentries as it found them. One pass can stop with something freeable
+   left: `mm/vmscan.c:drop_slab` runs rounds while the last freed more than
+   `1 >> its number`, and a round frees a file's dentry before the inode the
+   dentry held, and a directory's after its files'. A pass that frees no
+   dentry and no inode found none that was unreferenced (a round scans all
+   that the shrinker counts: `shrink_slab` with priority 0): what is left is
+   pinned, and the same on every run (the mount's root, held open). Every NFS
+   inode of a file dcfs held was freed by then, and its delegation returned by
+   the client as the inode went (`fs/nfs/nfs4super.c:nfs4_evict_inode`,
+   `nfs_inode_evict_delegation`). A fixed point of those counts shows only
+   that nothing moved between two readings, so the state the forget is for is
+   checked directly: the test's process holds the descriptors it held before
+   any file was written (the check of `test/qemu/guest/idle.sh`).
+   The loop ends only when two readings are equal, so a kernel thread that
+   kept allocating would hold it to the guest's limit: that ends red, not
+   green, and stays.
+
+The plain forget windows cannot show dcfs's hold. In one `drop_caches` the
+FUSE inode and the client's inode go together, and the FORGET may come before
+or after the client's inode, so the forget finds dcfs's hold or not, with the
+same calls either way. The window pair that shows it follows idle.sh's order:
+the user holds an O_PATH descriptor on every file through dcfs (so the kernel
+keeps the FUSE inodes), the caches are dropped (a client inode that dcfs's own
+descriptor holds survives, any other goes: `reclaim-pinned`, and the walk
+after it, `walk-after-reclaim`, shows the cost of one that did not), the
+user's descriptors are closed and the FORGET comes. That the hold exists at
+all is checked after the burst, by the process's descriptors: a guest's soft
+`RLIMIT_NOFILE` of 1024 gives a cap of none (`DirCacheFS::DefaultMaxHeldFds`),
+and `main.cc` raises it, so the test does the same.
+
 ## Benchmarks
 
 Phase 10. `//bench:dcfs_bench` (google/benchmark, BCR `google_benchmark`)

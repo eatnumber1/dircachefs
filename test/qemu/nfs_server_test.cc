@@ -32,6 +32,14 @@ TEST(NfsdStartTest, NfsV4KeepsGraceLeaseAndThreads) {
                            "--nfs-version 4 8\n"));
 }
 
+// A test that must not see the lease run out (the spin-up ratchet over NFS)
+// asks for the longest nfsd takes; the grace time stays 10 s.
+TEST(NfsdStartTest, ALongerLeaseChangesOnlyTheLease) {
+  EXPECT_THAT(StartNfsd({"/bin/echo"}, NfsVersion::kV4, 3600),
+              IsOkAndHolds("--grace-time 10 --lease-time 3600 "
+                           "--no-nfs-version 3 --nfs-version 4 8\n"));
+}
+
 TEST(NfsdStartTest, NfsV3KeepsGraceLeaseAndThreads) {
   EXPECT_THAT(StartNfsd({"/bin/echo"}, NfsVersion::kV3),
               IsOkAndHolds("--grace-time 10 --lease-time 30 --nfs-version 3 "

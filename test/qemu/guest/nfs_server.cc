@@ -35,9 +35,10 @@ std::vector<std::string> VersionFlags(NfsVersion version) {
 }  // namespace
 
 absl::StatusOr<std::string> StartNfsd(std::vector<std::string> command,
-                                      NfsVersion version) {
+                                      NfsVersion version, int lease_seconds) {
   RET_CHECK(!command.empty()) << "StartNfsd of no command";
-  command.insert(command.end(), {"--grace-time", "10", "--lease-time", "30"});
+  command.insert(command.end(), {"--grace-time", "10", "--lease-time",
+                                 absl::StrCat(lease_seconds)});
   std::vector<std::string> flags = VersionFlags(version);
   command.insert(command.end(), flags.begin(), flags.end());
   command.emplace_back("8");

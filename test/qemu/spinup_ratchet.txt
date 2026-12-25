@@ -10,12 +10,48 @@
 # refuses any other. A spin-up that is removed must be taken out here in the
 # same change, and one that is added fails the test. A sanitizer or coverage
 # build runs only the `qemu` targets.
+# The platform `qemu-nfs` (guest/spinup_ratchet_nfs_test.cc) runs the scenario
+# over an NFS mount of the guest's own export disk: its rows are the export
+# disk's requests, as for `qemu`, and the client's calls by operation (KIND
+# `nfs-OPERATION`). The count of an operation is exact where the judge says
+# (ACCESS, DELEGRETURN, GETATTR, LOOKUP, STATFS) and nominal 1 otherwise.
 # FORMAT, one row for each kind of request of each spinning window, in sorted
 # order: `PLATFORM.FS.ATIME.WINDOW.KIND COUNT`, KIND one of reads, writes,
 # flushes, discards, COUNT above 0 (1 for `qemu`), then optionally
 # ` | reason`. A row that rises, or is new, needs a `Grows:` line, kind by
 # kind.
+# KNOWN FAULT (rows of w15-walk-after-sync-point, qemu-nfs), as observed: with
+# the descriptors held, the burst's unlinks and renames over files become silly
+# renames (RENAME 12, not 6) and the first walk after the next sync point
+# lists the directories again; releasing the descriptor before dcfs's own
+# removal removes both. Likely, not verified: the late REMOVE moves the
+# directory's times after dcfs recorded them.
 # shrink-only: count
+qemu-nfs.ext4.relatime.w01-mount-fresh.nfs-ACCESS 1
+qemu-nfs.ext4.relatime.w01-mount-fresh.nfs-GETATTR 1
+qemu-nfs.ext4.relatime.w01-mount-fresh.nfs-GETXATTR 1
+qemu-nfs.ext4.relatime.w01-mount-fresh.nfs-LISTXATTRS 1
+qemu-nfs.ext4.relatime.w01-mount-fresh.nfs-STATFS 6
+qemu-nfs.ext4.relatime.w03-forget.nfs-ACCESS 1
+qemu-nfs.ext4.relatime.w08-reclaim-pinned.nfs-ACCESS 1
+qemu-nfs.ext4.relatime.w08-reclaim-pinned.nfs-DELEGRETURN 18
+qemu-nfs.ext4.relatime.w11-forget-after-burst.nfs-ACCESS 1
+qemu-nfs.ext4.relatime.w15-walk-after-sync-point.flushes 1 | known fault, see KNOWN FAULT above
+qemu-nfs.ext4.relatime.w15-walk-after-sync-point.nfs-ACCESS 1 | known fault, see KNOWN FAULT above
+qemu-nfs.ext4.relatime.w15-walk-after-sync-point.nfs-GETATTR 1 | known fault, see KNOWN FAULT above
+qemu-nfs.ext4.relatime.w15-walk-after-sync-point.nfs-GETXATTR 1 | known fault, see KNOWN FAULT above
+qemu-nfs.ext4.relatime.w15-walk-after-sync-point.nfs-LISTXATTRS 1 | known fault, see KNOWN FAULT above
+qemu-nfs.ext4.relatime.w15-walk-after-sync-point.nfs-READDIR 1 | known fault, see KNOWN FAULT above
+qemu-nfs.ext4.relatime.w15-walk-after-sync-point.reads 1 | known fault, see KNOWN FAULT above
+qemu-nfs.ext4.relatime.w15-walk-after-sync-point.writes 1 | known fault, see KNOWN FAULT above
+qemu-nfs.ext4.relatime.w16-forget-after-write.nfs-ACCESS 1
+qemu-nfs.ext4.relatime.w16-forget-after-write.nfs-DELEGRETURN 26
+qemu-nfs.ext4.relatime.w19-forget-after-day.nfs-ACCESS 1
+qemu-nfs.ext4.relatime.w22-start.nfs-ACCESS 1
+qemu-nfs.ext4.relatime.w22-start.nfs-GETATTR 1
+qemu-nfs.ext4.relatime.w22-start.nfs-GETXATTR 1
+qemu-nfs.ext4.relatime.w22-start.nfs-LISTXATTRS 1
+qemu-nfs.ext4.relatime.w22-start.nfs-STATFS 5
 qemu.btrfs.lazytime.w30-start-recovery.reads 1
 qemu.btrfs.lazytime.w35-power-cut-umount-backing.flushes 1
 qemu.btrfs.lazytime.w35-power-cut-umount-backing.reads 1

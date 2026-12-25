@@ -19,18 +19,23 @@ namespace dcfs {
 // (the first NfsMountArgs overload takes kV3 and kV4 only).
 enum class NfsVersion { kV3, kV4, kV3AndV4 };
 
+// nfsd's lease time unless a test asks for another, in seconds. nfsd takes
+// 10 to 3600 (fs/nfsd/nfsctl.c:write_leasetime, Linux v6.18.0).
+inline constexpr int kDefaultLeaseSeconds = 30;
+
 // Starts nfsd: runs `command` (the program that reaches rpc.nfsd and its
 // arguments before rpc.nfsd's own; a path, not searched for) followed by
 // rpc.nfsd's arguments, and returns what it printed. Those are grace 10 s,
-// lease 30 s, only `version` on, and 8 threads. The times and the thread count
-// are guest/nfs.sh's (NFSD_TIMES and the 8 after it): the 90 s defaults of
-// grace and lease made the first OPEN of a run wait the whole grace period.
-// The other version is turned off by name, since nfsd serves NFSv3 whenever it
-// is built (fs/nfsd/Kconfig, Linux v6.18.0: "Support for NFS version 3 (RFC
-// 1813) is always available when CONFIG_NFSD is selected"). An error Status if
-// the command does not exit 0, with what it printed.
+// lease `lease_seconds`, only `version` on, and 8 threads. The times and the
+// thread count are guest/nfs.sh's (NFSD_TIMES and the 8 after it): the 90 s
+// defaults of grace and lease made the first OPEN of a run wait the whole grace
+// period. The other version is turned off by name, since nfsd serves NFSv3
+// whenever it is built (fs/nfsd/Kconfig, Linux v6.18.0: "Support for NFS
+// version 3 (RFC 1813) is always available when CONFIG_NFSD is selected"). An
+// error Status if the command does not exit 0, with what it printed.
 absl::StatusOr<std::string> StartNfsd(std::vector<std::string> command,
-                                      NfsVersion version);
+                                      NfsVersion version,
+                                      int lease_seconds = kDefaultLeaseSeconds);
 
 // rpc.mountd's arguments after argv[0]: the version flags rpc.nfsd gets and
 // --foreground (no daemonization).

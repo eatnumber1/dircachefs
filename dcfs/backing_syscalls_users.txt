@@ -92,6 +92,7 @@
 //test/qemu:spinup_ratchet_ext4_lazytime_test_bin
 //test/qemu:spinup_ratchet_ext4_noatime_test_bin
 //test/qemu:spinup_ratchet_ext4_relatime_test_bin
+//test/qemu:spinup_ratchet_nfs_test_bin
 //test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_bin
 //test/qemu:spinup_ratchet_tt_btrfs_noatime_test_bin
 //test/qemu:spinup_ratchet_tt_btrfs_relatime_test_bin
@@ -240,6 +241,8 @@
 //test/qemu:listing_atime_test_bin
 //test/qemu:sync_open_test_btrfs_bin
 //test/qemu:sync_open_test_ext4_bin
+//test/qemu:spinup_actions
+//test/qemu:spinup_disk
 //test/qemu:sync_open_test_xfs_bin
 //test/qemu:statmount_lazytime_test_bin
 //test/qemu:special_objects

@@ -443,6 +443,7 @@ GUEST_LIMITS = {
     "//test/qemu:spinup_ratchet_ext4_lazytime_test": ("moderate", 5, 52.0, 56, "2026-12-22", "coverage"),
     "//test/qemu:spinup_ratchet_ext4_noatime_test": ("moderate", 5, 29.0, 43, "2026-12-22", "coverage"),
     "//test/qemu:spinup_ratchet_ext4_relatime_test": ("moderate", 5, 31.0, 53, "2026-12-22", "coverage"),
+    "//test/qemu:spinup_ratchet_nfs_test": ("moderate", 6, 22.3, 28.7, "2026-12-25", "plain"),
     "//test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_uml": ("moderate", 11, 3.0, 29.2, "2026-12-23", "coverage"),
     "//test/qemu:spinup_ratchet_tt_btrfs_noatime_test_uml": ("moderate", 11, 7.0, 29.3, "2026-12-23", "coverage"),
     "//test/qemu:spinup_ratchet_tt_btrfs_relatime_test_uml": ("moderate", 11, 3.0, 27.7, "2026-12-23", "coverage"),
