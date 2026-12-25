@@ -702,18 +702,22 @@ const absl::flat_hash_map<std::string, Known> &KnownDifferences() {
         "user, as on the mount; it is open only to a process with a "
         "capability over that inode, or to a user whose right to the "
         "directory comes by a group past the 16th (dcfs opens by handle, "
-        "so the server never sees the path); waits for a decision of "
-        "russ's on its cost";
+        "so the server never sees the path); an exception to behaving like "
+        "the backing, granted by russ 2026-12-25: \"I will grant this "
+        "exception to the behave like the backing rule. In a sense, you're "
+        "lo- behaving like the backing underneath NFS. Document this "
+        "limitation.\"";
     constexpr std::string_view kAccessReason =
-        "access(2) and chdir(2): the kernel answers them itself, and the "
-        "contents are refused at the open: a lasting difference";
+        "native's answer: ext4 says -r=0, as dcfs does (the NFS mount "
+        "says -r=1); the kernel answers access(2) and chdir(2) itself, "
+        "and the contents are refused at the open";
     constexpr std::string_view kSeesReason =
         "it sees names and attributes below it (a capability over the "
         "directory's inode)";
     constexpr std::string_view kOwnerReason =
-        "the kernel's own check (default_permissions) answers EPERM to "
-        "somebody who is not the owner, the NFS server EACCES; no right "
-        "is gained";
+        "native's answer: ext4 says EPERM to somebody who is not the owner, "
+        "as dcfs does (the kernel's own check, default_permissions); the "
+        "NFS server says EACCES; no right is gained";
     for (std::string_view user : {"cap_read_search", "group17"}) {
       for (std::string_view where : {"p/f", "p/q/f"}) {
         std::string name = absl::StrCat(
