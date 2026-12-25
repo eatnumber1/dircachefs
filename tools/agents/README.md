@@ -148,6 +148,11 @@ when its own does. The sanitizers were 108 of the 189 analyses discarded in nine
 hours of 2026-12-24. A `--copt` on the command line is another configuration
 too, and was 52 of them: leave it out.
 
+Before a command that may run an action the wrapper says in how many other
+checkouts Bazel runs now, with the load (`others_running`), and from as many as
+the machine has CPUs on, to start only what cannot wait. It stops nothing and
+queues nothing; on a GitHub runner it says nothing.
+
 The disk check and the pin are always on: no environment variable, argument or
 other switch turns either off (F214, "no escape hatch"; `NoSwitchTest` in
 `bazel_gate_test.py` runs commands under many names of a switch, and under every

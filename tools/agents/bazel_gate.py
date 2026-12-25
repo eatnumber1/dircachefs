@@ -379,6 +379,38 @@ def apart(argv, directory):
             "--symlink_prefix=" + links, *argv[at + 1:]], said
 
 
+def others_running(here, proc="/proc"):
+    """The line that says how many other checkouts than `here` run a Bazel
+    client now, or None where none does. It stops nothing: three sessions
+    share the machine, each sees its own lanes alone, and twice on 2026-12-24
+    Bazel ran in 13 of them at a load of 100 to 200 (russ approved this line
+    that day; the queue that once admitted commands is gone, F1619)."""
+    checkouts = set()
+    try:
+        pids = [name for name in os.listdir(proc) if name.isdigit()]
+        load = pathlib.Path(proc, "loadavg").read_text(encoding="ascii")
+    except OSError:
+        return None
+    for pid in pids:
+        try:
+            argv = pathlib.Path(proc, pid, "cmdline").read_bytes().split(b"\0")
+            if os.path.basename(argv[0]) == b"bazel":
+                checkouts.add(os.readlink(os.path.join(proc, pid, "cwd")))
+        except OSError:
+            continue  # It ended meanwhile, or is another user's.
+    checkouts.discard(str(here))
+    if not checkouts:
+        return None
+    cpus = os.cpu_count()
+    said = "bazel_gate: Bazel runs in %d other checkout%s now (load %.0f on " \
+        "%d CPUs)" % (len(checkouts), "s" if len(checkouts) > 1 else "",
+                      float(load.split()[0]), cpus)
+    if len(checkouts) >= cpus:
+        said += (": that is as many as this machine carries; start only what "
+                 "cannot wait")
+    return said
+
+
 def runs_program(argv):
     """Whether argv is a `bazel run` whose program the wrapper runs itself.
 
@@ -416,6 +448,10 @@ def main(argv):
             print("bazel_gate: refusing to start: " + refusal,
                   file=sys.stderr)
             return 1
+        if "GITHUB_ACTIONS" not in os.environ:
+            others = others_running(pathlib.Path.cwd())
+            if others:
+                print(others, file=sys.stderr)
     refusal = test_limit_refusal(bazel_args)
     if refusal:
         print("bazel_gate: refusing to start: " + refusal, file=sys.stderr)

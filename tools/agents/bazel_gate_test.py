@@ -245,6 +245,81 @@ sys.exit(bazel_gate.main(sys.argv[2:]))
 '''
 
 
+
+class OthersRunningTest(unittest.TestCase):
+    """What a caller is told of the Bazel commands that run already."""
+
+    def setUp(self):
+        self.gate = importlib.import_module("bazel_gate")
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.proc = pathlib.Path(directory.name)
+        (self.proc / "loadavg").write_text("103.20 90.10 80.00 9/99 1\n")
+
+    def process(self, pid, argv, cwd):
+        entry = self.proc / str(pid)
+        entry.mkdir()
+        (entry / "cmdline").write_bytes(
+            b"".join(word.encode() + b"\0" for word in argv))
+        if cwd is not None:
+            (entry / "cwd").symlink_to(cwd)
+
+    def said(self, cpus=8):
+        with mock.patch.object(self.gate.os, "cpu_count", return_value=cpus):
+            return self.gate.others_running("/lanes/mine", str(self.proc))
+
+    def test_each_other_checkout_with_a_client_counts_once(self):
+        self.process(10, ["/cache/bin/bazel", "test", "//a"], "/lanes/one")
+        self.process(11, ["/cache/bin/bazel", "info"], "/lanes/one")
+        self.process(12, ["/cache/bin/bazel", "test", "//a"], "/lanes/two")
+        # The caller's own checkout, a server, an editor and a process that
+        # is gone or another user's (no cwd to read) are none.
+        self.process(13, ["/cache/bin/bazel", "test", "//a"], "/lanes/mine")
+        self.process(14, ["bazel(three)", "-Xmx2g"], "/lanes/three")
+        self.process(15, ["vi", "bazel"], "/lanes/four")
+        self.process(16, ["/cache/bin/bazel", "test"], None)
+        self.process(17, [], "/lanes/five")
+        self.assertEqual(
+            self.said(),
+            "bazel_gate: Bazel runs in 2 other checkouts now "
+            "(load 103 on 8 CPUs)")
+
+    def test_as_many_as_cpus_or_more_says_to_wait_with_what_can(self):
+        for n in range(3):
+            self.process(20 + n, ["/b/bazel", "test"], "/lanes/%d" % n)
+        self.assertEqual(
+            self.said(cpus=3),
+            "bazel_gate: Bazel runs in 3 other checkouts now "
+            "(load 103 on 3 CPUs): that is as many as this machine carries; "
+            "start only what cannot wait")
+
+    def test_nobody_else_says_nothing(self):
+        self.assertIsNone(self.said())
+
+    def test_a_proc_that_cannot_be_read_says_nothing(self):
+        self.assertIsNone(self.gate.others_running(
+            "/lanes/mine", str(self.proc / "missing")))
+
+    def test_a_command_says_it_and_a_runner_or_a_look_does_not(self):
+        for argv, environment, says in (
+                (["bazel", "test", "//a"], {}, True),
+                (["bazel", "shutdown"], {}, False),
+                (["bazel", "test", "//a"], {"GITHUB_ACTIONS": "true"}, False)):
+            with self.subTest(argv=argv, environment=environment), \
+                    mock.patch.dict(os.environ, environment), \
+                    mock.patch.object(self.gate, "space_refusal",
+                                      return_value=None), \
+                    mock.patch.object(self.gate, "others_running",
+                                      return_value="three others"), \
+                    mock.patch.object(self.gate, "resolve_launcher",
+                                      side_effect=self.gate.Refusal("stop")), \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                if not environment:
+                    os.environ.pop("GITHUB_ACTIONS", None)
+                self.gate.main(argv)
+            self.assertEqual("three others" in err.getvalue(), says)
+
+
 class NoQueueTest(unittest.TestCase):
     """Nothing queues: a command starts its client at once. russ, 2026-12-19,
     on the admission queue: "Delete the queue."."""
