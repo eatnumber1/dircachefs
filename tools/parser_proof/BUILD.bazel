@@ -336,6 +336,7 @@ DIRENT_PROOFS = {
 REPLY_PROOFS = {
     "reply_header": ("harness_reply.cc", ":reply_rules_lib"),
     "reply_init": ("harness_init.cc", "//dcfs:fuse_init_policy"),
+    "reply_computed": ("harness_computed.cc", "@absl//absl/time"),
 }
 
 [
@@ -816,6 +817,54 @@ canary(
     shape_source = "harness_dirents.cc",
     plant = {"dirent.off = next_offset;": "dirent.off = next_offset + size;"},
     src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_a_device_number_cut_short",
+    what = "rdev",
+    shape_source = "harness_computed.cc",
+    plant = {
+        "static_cast<uint32_t>(st.st_rdev);": (
+            "static_cast<uint32_t>(st.st_rdev) & 0xfffff;"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+    deps = ["@absl//absl/time"],
+)
+
+canary(
+    name = "plant_a_timeout_in_microseconds",
+    what = "timeout",
+    shape_source = "harness_computed.cc",
+    plant = {
+        "absl::ToInt64Nanoseconds(remainder)": (
+            "absl::ToInt64Microseconds(remainder)"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+    deps = ["@absl//absl/time"],
+)
+
+canary(
+    name = "plant_passthrough_without_its_flag",
+    what = "open-flags",
+    shape_source = "harness_computed.cc",
+    plant = {"    out.open_flags |= FOPEN_PASSTHROUGH;\n": ""},
+    src = "//dcfs:fuse_wire.cc",
+    deps = ["@absl//absl/time"],
+)
+
+canary(
+    name = "plant_a_wide_copy_cut_to_32_bits",
+    what = "wide",
+    shape_source = "harness_computed.cc",
+    plant = {
+        "out.bytes_copied = bytes;": (
+            "out.bytes_copied = static_cast<uint32_t>(bytes);"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+    deps = ["@absl//absl/time"],
 )
 
 canary(
