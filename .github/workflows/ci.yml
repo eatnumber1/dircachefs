@@ -1940,7 +1940,10 @@ jobs:
     #
     # A failed test here is a finding, not a red push: nothing `needs` this
     # job, it is not part of the push gate, and .github/ci/noisy.sh exits 0
-    # when tests failed. It reports a table of the
+    # when tests failed. A finding is closed by a deterministic test that
+    # reproduces it, never by a run that is green again (russ, 2026-12-24: "It
+    # can stay. Every failure in it needs a deterministic test added that
+    # reproduces it"). It reports a table of the
     # failed and flaky tests in the job summary (tools/noisy_report.py) and
     # the artifact `noisy-report-<suite>-<shard>` holding their logs and guest
     # consoles. The job fails when it itself broke: the setup, a build, or the
