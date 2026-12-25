@@ -235,6 +235,9 @@ constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
 std::string_view SqlGroupName(SqlGroup group);
 std::optional<SqlGroup> SqlGroupNamed(std::string_view name);
 
+// One row's attribute columns, each with its value (sql_values.cc).
+using SqlTuple = absl::btree_map<std::string_view, SqlCell>;
+
 struct SqlEntry {
   std::string_view name;
   // The target that runs it (sql_entry_tests.h): a group of entries a minute
@@ -263,6 +266,9 @@ struct SqlEntry {
   // values table: for a column whose rows must meet in this entry (two stubs
   // of one id) that no other entry wants to.
   absl::btree_map<std::string_view, SqlCells> values = {};
+  // Attribute tuples of its own, after the ones the scopes take, for a row
+  // the global ones never have (a stamp a function wrote and reads back).
+  std::vector<SqlTuple> tuples = {};
   // Why the scopes have more than kSqlDatabasesMax databases in all, when it
   // has: the entry says what the larger scope finds that a smaller one would
   // not, and what it costs. Empty for an entry under the limit (and one that is
@@ -335,7 +341,6 @@ constexpr int64_t kSqlAbsentStub = -2;
 // directory's, a file's, the unlinked file's, a symlink's), each column with a
 // number of its own. A table's attribute columns vary together over the
 // tuples when a statement names any of them.
-using SqlTuple = absl::btree_map<std::string_view, SqlCell>;
 const std::vector<SqlTuple> &SqlAttributeTuples();
 bool SqlIsAttributeColumn(std::string_view column);
 

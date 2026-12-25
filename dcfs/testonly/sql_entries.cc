@@ -2931,6 +2931,78 @@ SqlOutcome SymlinkSet(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// The marker of a dropped stamp, DropAtimeStamp's atime_s.
+constexpr int64_t kDropMarker = std::numeric_limits<int64_t>::min();
+// The indexes in SqlAttributeTuples() of a directory's tuple, a file's and a
+// symlink's.
+constexpr std::array<size_t, 3> kStampedKinds = {1, 2, 4};
+
+constexpr size_t kDirectoryTuple = 1;
+constexpr std::array<std::string_view, 8> kTimeColumns = {
+    "atime_s", "atime_ns", "mtime_s", "mtime_ns",
+    "ctime_s", "ctime_ns", "btime_s", "btime_ns"};
+
+// The tuples of the rows the atime-only statements are about: those that
+// hold the marker, a directory's, a file's and a symlink's, as a drop leaves
+// them (the stamp the marker, the nanoseconds 0); and a directory's that
+// holds no times (a statx whose times were not times: BindAttrs).
+std::vector<SqlTuple> StampedTuples() {
+  std::vector<SqlTuple> tuples;
+  SqlTuple timeless = SqlAttributeTuples().at(kDirectoryTuple);
+  for (std::string_view column : kTimeColumns) {
+    timeless[column] = SqlCell{};
+  }
+  tuples.push_back(std::move(timeless));
+  for (size_t kind : kStampedKinds) {
+    SqlTuple tuple = SqlAttributeTuples().at(kind);
+    tuple["atime_s"] = kDropMarker;
+    tuple["atime_ns"] = int64_t{0};
+    tuples.push_back(std::move(tuple));
+  }
+  return tuples;
+}
+
+// Whether the row is a directory's or a symlink's whose attributes are
+// unknown and whose mode is known (the rows of the atime-only statements).
+bool IsUnknownDirOrLink(const SqlRow &row, int64_t id) {
+  if (row.Int("id") != id || row.Int("attrs_valid") != 0 ||
+      std::holds_alternative<std::monostate>(row["mode"])) {
+    return false;
+  }
+  int64_t type = row.Int("mode") & S_IFMT;
+  return type == S_IFDIR || type == S_IFLNK;
+}
+
+// DropAtimeStamp: a row of a directory or symlink whose attributes are
+// unknown, and that has an atime, has the marker for it and no nanoseconds;
+// any other row, and a missing one, stay.
+SqlOutcome AtimeDropped(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (IsUnknownDirOrLink(row, Number(args[0])) &&
+        !std::holds_alternative<std::monostate>(row["atime_s"])) {
+      row["atime_s"] = kDropMarker;
+      row["atime_ns"] = int64_t{0};
+    }
+  }
+  return out;
+}
+
+// RestoreAtimeStamp: a row of such a kind that holds the marker takes the
+// stamp; any other stays.
+SqlOutcome AtimeRestored(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (IsUnknownDirOrLink(row, Number(args[0])) &&
+        !std::holds_alternative<std::monostate>(row["atime_s"]) &&
+        row.Int("atime_s") == kDropMarker) {
+      row["atime_s"] = args[1];
+      row["atime_ns"] = args[2];
+    }
+  }
+  return out;
+}
+
 std::vector<SqlEntry> MakeInodeRowEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -2945,6 +3017,35 @@ std::vector<SqlEntry> MakeInodeRowEntries() {
         return std::vector<SqlCells>{};
       },
       .spec = SymlinkSet});
+  entries.push_back(
+      SqlEntry{.name = "DropAtimeStamp",
+               .group = SqlGroup::kInodeRows,
+               .tables = {"inodes"},
+               .statements = {kSqlDropAtimeStamp},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(DropAtimeStamp(ctx, Number(args[0])));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = AtimeDropped,
+               .tuples = StampedTuples()});
+  entries.push_back(
+      SqlEntry{.name = "RestoreAtimeStamp",
+               .group = SqlGroup::kInodeRows,
+               .tables = {"inodes"},
+               .statements = {kSqlRestoreAtimeStamp},
+               .arguments = "ibb",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(
+                     RestoreAtimeStamp(ctx, Number(args[0]),
+                                       absl::FromUnixSeconds(Number(args[1])) +
+                                           absl::Nanoseconds(Number(args[2]))));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = AtimeRestored,
+               .tuples = StampedTuples()});
   return entries;
 }
 

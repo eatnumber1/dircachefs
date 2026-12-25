@@ -675,13 +675,14 @@ struct Plan {
   std::vector<std::string> names = {};
   // The entry's own lines (SqlEntry::values), by table.column.
   absl::btree_map<std::string, SqlCells> values = {};
-  bool symmetric = true;                   // no statement orders ids or names
-  bool names_ordered = false;              // one orders by name
-  bool rowid_matters = false;              // one orders by rowid
-  std::vector<std::string> problems = {};  // of the entry, found building it
-  int rows_max = kSqlDefaultRowsMax;       // of this scope
-  size_t attribute_tuples = 0;             // of the tuples, the first these
-  std::vector<int64_t> limits = {};        // the values of a limit argument
+  bool symmetric = true;                    // no statement orders ids or names
+  bool names_ordered = false;               // one orders by name
+  bool rowid_matters = false;               // one orders by rowid
+  std::vector<std::string> problems = {};   // of the entry, found building it
+  int rows_max = kSqlDefaultRowsMax;        // of this scope
+  size_t attribute_tuples = 0;              // of the tuples, the first these
+  std::vector<SqlTuple> extra_tuples = {};  // and these, after them
+  std::vector<int64_t> limits = {};         // the values of a limit argument
   // The tables that may have rows in this scope (all, if none): the others
   // are in the plan, empty, and compared.
   std::vector<std::string> shape_tables = {};
@@ -818,6 +819,18 @@ bool NextCombination(std::vector<size_t> &pick,
 std::string Show(const SqlCell &cell);
 std::string Show(const std::vector<SqlCells> &rows);
 
+// The tuples of a scope: the first of the global ones that it takes, then
+// its entry's own.
+std::vector<SqlTuple> TuplesOf(const Plan &plan) {
+  const std::vector<SqlTuple> &all = SqlAttributeTuples();
+  std::vector<SqlTuple> tuples(
+      all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(
+                                     plan.attribute_tuples, all.size())));
+  tuples.insert(tuples.end(), plan.extra_tuples.begin(),
+                plan.extra_tuples.end());
+  return tuples;
+}
+
 // The line of a column: the entry's own, else the values table's.
 std::optional<std::vector<SqlCell>> LineOf(const Plan &plan,
                                            std::string_view table,
@@ -827,11 +840,12 @@ std::optional<std::vector<SqlCell>> LineOf(const Plan &plan,
     return own->second;
   }
   if (SqlIsAttributeColumn(column) && plan.attribute_tuples > 0 &&
-      plan.attribute_tuples < SqlAttributeTuples().size()) {
+      (plan.attribute_tuples < SqlAttributeTuples().size() ||
+       !plan.extra_tuples.empty())) {
     // The values of the tuples the scope takes, each once, in their order.
     std::vector<SqlCell> values;
-    for (size_t t = 0; t < plan.attribute_tuples; ++t) {
-      const SqlCell &value = SqlAttributeTuples()[t].at(column);
+    for (const SqlTuple &tuple : TuplesOf(plan)) {
+      const SqlCell &value = tuple.at(column);
       if (!std::holds_alternative<std::monostate>(value) &&
           !absl::c_linear_search(values, value)) {
         values.push_back(value);
@@ -933,7 +947,7 @@ VaryingColumns ClassifyColumns(const TableInfo &table,
 std::vector<SqlCells> OptionsFor(sqlite3::Connection &scratch,
                                  const TableInfo &table, const SqlCells &key,
                                  const std::vector<ColumnScope> &columns,
-                                 size_t tuples) {
+                                 const std::vector<SqlTuple> &tuples) {
   SqlCells row = key;
   VaryingColumns kinds = ClassifyColumns(table, columns, row);
   std::vector<size_t> sizes;
@@ -942,7 +956,7 @@ std::vector<SqlCells> OptionsFor(sqlite3::Connection &scratch,
     sizes.push_back(columns[c].values.size());
   }
   if (kinds.attributes_vary) {
-    sizes.push_back(tuples);
+    sizes.push_back(tuples.size());
   }
   std::vector<SqlCells> options;
   std::vector<size_t> pick(sizes.size(), 0);
@@ -952,7 +966,7 @@ std::vector<SqlCells> OptionsFor(sqlite3::Connection &scratch,
       row[c] = Resolved(columns[c].values[pick[v]], key);
     }
     if (kinds.attributes_vary) {
-      const SqlTuple &tuple = SqlAttributeTuples()[pick[kinds.single.size()]];
+      const SqlTuple &tuple = tuples[pick[kinds.single.size()]];
       for (size_t c : kinds.attributes) {
         row[c] = tuple.at(table.columns[c].name);
       }
@@ -978,7 +992,10 @@ void CheckOptions(const TableInfo &table,
   for (size_t c = 0; c < table.columns.size(); ++c) {
     for (const SqlCell &value : columns[c].values) {
       bool stands = absl::c_any_of(options, [&](const SqlCells &row) {
-        return row[c] == Resolved(value, row) || !columns[c].varies;
+        // A tuple's value is its own, even where it is a key's marker (an
+        // atime_s that is the lowest number: DropAtimeStamp's).
+        return row[c] == value || row[c] == Resolved(value, row) ||
+               !columns[c].varies;
       });
       if (!stands && table.columns[c].key == 0) {
         problems.push_back(absl::StrCat("the value ", Show(value), " of ",
@@ -1051,8 +1068,8 @@ void SlotsOf(const SqlEntry &entry, const TableInfo &table,
     for (size_t k = 0; k < keys.size(); ++k) {
       key[keys[k]] = (*columns)[keys[k]].values[pick[k]];
     }
-    Slot slot = SlotOf(table, OptionsFor(scratch, table, key, *columns,
-                                         plan.attribute_tuples));
+    Slot slot = SlotOf(
+        table, OptionsFor(scratch, table, key, *columns, TuplesOf(plan)));
     all.insert(all.end(), slot.options.begin(), slot.options.end());
     if (!slot.options.empty()) {
       plan.slots.push_back(std::move(slot));
@@ -1249,6 +1266,7 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
   Plan plan;
   plan.rows_max = shape.rows_max;
   plan.limits = shape.limits;
+  plan.extra_tuples = entry.tuples;
   plan.attribute_tuples = shape.attribute_tuples == 0
                               ? SqlAttributeTuples().size()
                               : shape.attribute_tuples;

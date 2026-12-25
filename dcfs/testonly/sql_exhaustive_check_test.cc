@@ -398,6 +398,28 @@ TEST(SqlPlants, SetSymlinkThatWritesNothing) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
+// A stamp that is never dropped, and one never put back: only rows that hold
+// the marker (the entry's own tuples) tell the second from the right one.
+TEST(SqlPlants, DropAtimeStampThatDropsNothing) {
+  SqlEntry entry = EntryOf("DropAtimeStamp");
+  entry.function =
+      [](Context &,
+         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
+    return std::vector<SqlCells>{};
+  };
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+TEST(SqlPlants, RestoreAtimeStampThatRestoresNothing) {
+  SqlEntry entry = EntryOf("RestoreAtimeStamp");
+  entry.function =
+      [](Context &,
+         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
+    return std::vector<SqlCells>{};
+  };
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 // A record that is whole whatever the set.
 TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
   SqlEntry entry =
