@@ -323,17 +323,13 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
                                const FileDescriptor &fd, bool written,
                                bool xattrs, struct statx *fetched = nullptr);
 
-// How ReadFile and WriteFile move the bytes. kBuffered loops over short
-// transfers until all are moved (or, for a read, EOF). kDirect, for an
-// O_DIRECT descriptor, makes one pread(2) or pwritev2(2) of the whole request
-// through a buffer aligned for any block device, so the backing's direct I/O
-// rules judge its offset and length as they would the client's (Linux
-// v7.3-rc7: EINVAL on ext4 and xfs, fs/iomap/direct-io.c:iomap_dio_bio_iter;
-// buffered on btrfs, fs/btrfs/direct-io.c:check_direct_IO; pinned by
-// test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest), and returns a
-// short transfer as it is: a second call at the unaligned offset would be
-// refused.
-enum class FileIo { kBuffered, kDirect };
+// How ReadFile and WriteFile move the bytes (docs/design.md, "A count short of
+// what was asked", says why each). kBuffered loops for a read, up to EOF or an
+// error, and makes one call for a write, whose count is returned as it is.
+// kWriteback, a write alone, is all of `buf` or the error. kDirect, for an
+// O_DIRECT descriptor, makes one call through a buffer aligned for any block
+// device, and returns a short transfer as it is.
+enum class FileIo { kBuffered, kWriteback, kDirect };
 
 // Reads up to `size` bytes at `offset` from `fd`. The caller is the declined
 // path's DirCacheFS::Read, used when the kernel registered no passthrough for
@@ -346,8 +342,8 @@ absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
 // caller is the declined path's DirCacheFS::Write, which gets `fd` from
 // DirCacheFS::IoFd; with passthrough the kernel writes through its own
 // backing file and this is never called. Returns the number of bytes
-// written (with kBuffered always `buf.size()` on success; a short write only
-// happens on an error, which is then returned instead). It writes at `offset`
+// written, which may be fewer than `buf` has, but not with kWriteback (FileIo).
+// It writes at `offset`
 // even through an O_APPEND `fd` (an append-only file: see WriteAt). Runs as
 // the caller keeping CAP_FSETID (backing.cc:AsCallerKeepingCapFsetid), so it
 // removes no setuid or setgid itself: the SETATTR before it did.

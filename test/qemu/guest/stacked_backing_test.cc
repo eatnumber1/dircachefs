@@ -11,12 +11,15 @@
 // refused.
 #include <fcntl.h>
 #include <linux/falloc.h>
+#include <sys/mman.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -24,6 +27,7 @@
 #include "absl/strings/str_format.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -36,6 +40,8 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -219,6 +225,108 @@ TEST_F(StackedBackingTest, ADirectoryInsideAnOverlayGetsPassthrough) {
   EXPECT_THAT(log, Not(HasSubstr(kLibfuseRefusal)));
   EXPECT_THAT(log, Not(HasSubstr(kPassthroughOff)));
   EXPECT_THAT(log, Not(HasSubstr(kTooDeep)));
+}
+
+// The free pages of the small filesystem of the tests below, the size of each
+// write they make, and the most the filesystem holds.
+constexpr size_t kFreePages = 4;
+constexpr size_t kWrittenPages = 8;
+constexpr size_t kSmallBytes = 1 << 20;
+
+// dcfs over an overlayfs over an overlayfs, so without passthrough, on a tmpfs
+// with kFreePages of room.
+class FullBackingTest : public StackedBackingTest {
+ protected:
+  void SetUp() override {
+    ASSERT_THAT(Mkdir(root_), IsOk());
+    ASSERT_THAT(BackingMount("tmpfs", root_, "tmpfs", 0,
+                             absl::StrCat("size=", kSmallBytes).c_str()),
+                IsOk());
+    ASSERT_THAT(Mkdir(Path(root_, "base")), IsOk());
+    ASSERT_OK_AND_ASSIGN(top_, Overlay(root_, "one", Path(root_, "base")));
+    ASSERT_OK_AND_ASSIGN(top_, Overlay(root_, "two", top_));
+    ASSERT_THAT(Mkdir(mnt_), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        mount_, DcfsMount::Start({.source = top_,
+                                  .mountpoint = mnt_,
+                                  .cache_db = absl::StrCat(root_, ".db")}));
+    // Beside the tree that dcfs serves.
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor filler,
+        syscalls::open(Path(root_, "filler"), O_RDWR | O_CREAT, 0600));
+    ASSERT_THAT(
+        BackingFallocate(filler, 0, 0, kSmallBytes - (kFreePages * kPage)),
+        IsOk());
+  }
+  void TearDown() override {
+    if (mount_ != nullptr) EXPECT_THAT(mount_->Unmount(), IsOk());
+  }
+
+  // Of the test's own name.
+  std::string root_ =
+      Path(TestTmp(),
+           ::testing::UnitTest::GetInstance()->current_test_info()->name());
+  std::string mnt_ = absl::StrCat(root_, "_mnt");
+  std::string top_;
+  std::unique_ptr<DcfsMount> absl_nullable mount_;
+};
+
+// A page, then more than there is room for, then the rest of that: what each
+// write(2) returned, and what the file has. Leaves the room as it was.
+absl::StatusOr<std::string> WritesPastTheRoom(const std::string &path,
+                                              int flags) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(path, O_RDWR | O_CREAT | flags, 0600));
+  std::string first(kPage, 'a');
+  std::string more(kWrittenPages * kPage, 'b');
+  std::string out = absl::StrCat(
+      "first ", Outcome(BackingWrite(fd, first.data(), first.size())));
+  absl::StatusOr<size_t> written = BackingWrite(fd, more.data(), more.size());
+  std::string_view rest(more);
+  rest.remove_prefix(written.value_or(0));
+  absl::StrAppend(&out, ", more ", Outcome(written), ", rest ",
+                  Outcome(BackingWrite(fd, rest.data(), rest.size())));
+  ASSIGN_OR_RETURN(std::string contents, ReadFileToString(path));
+  absl::StrAppend(&out, ", holds ", contents.size(), ", as written ",
+                  YesNo((first + more).starts_with(contents)));
+  RETURN_IF_ERROR(BackingFtruncate(fd, 0));
+  return out;
+}
+
+// The bytes of a short write are in the file: a program that is told of an
+// error instead writes them again, and an appending one has them twice (row
+// F3101).
+TEST_F(FullBackingTest, AWriteThatFillsTheBackingIsShortAsNatively) {
+  constexpr std::string_view kShort =
+      "first 4096, more 12288, rest -1 ENOSPC, holds 16384, as written yes";
+  for (int flags : {0, O_APPEND}) {
+    SCOPED_TRACE(flags);
+    EXPECT_THAT(
+        WritesPastTheRoom(Path(top_, absl::StrCat("native", flags)), flags),
+        IsOkAndHolds(kShort));
+    EXPECT_THAT(
+        WritesPastTheRoom(Path(mnt_, absl::StrCat("served", flags)), flags),
+        IsOkAndHolds(kShort));
+  }
+}
+
+// The kernel writes a mapping's pages back with WRITEs of its own, and looks at
+// their error alone, not at their count (fs/fuse/file.c:fuse_writepage_end,
+// Linux v7.3-rc7): one that fits in part must be an error, or msync(2) says the
+// data is there.
+TEST_F(FullBackingTest, AMappingsWritebackThatFillsTheBackingIsAnError) {
+  constexpr size_t kBytes = kWrittenPages * kPage;
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      syscalls::open(Path(mnt_, "mapped"), O_RDWR | O_CREAT, 0600));
+  ASSERT_THAT(BackingFtruncate(fd, kBytes), IsOk());
+  ASSERT_OK_AND_ASSIGN(void *absl_nonnull pages,
+                       syscalls::mmap(nullptr, kBytes, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, fd, 0));
+  std::ranges::fill(SpanOf(static_cast<char *absl_nonnull>(pages), kBytes),
+                    'm');
+  EXPECT_EQ(Outcome(syscalls::msync(pages, kBytes, MS_SYNC)), "-1 ENOSPC");
+  EXPECT_THAT(syscalls::munmap(pages, kBytes), IsOk());
 }
 
 }  // namespace

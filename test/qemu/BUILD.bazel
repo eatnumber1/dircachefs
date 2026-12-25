@@ -10438,11 +10438,13 @@ qemu_cc_test(
     deps = [
         ":backing_probes",
         ":guest",
+        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

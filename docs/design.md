@@ -3100,6 +3100,32 @@ the flags of the descriptor it goes through
 That fallback is the supported path for those files, not a stopgap, and it
 needs its own tests and model coverage.
 
+#### A count short of what was asked
+
+What the kernel makes of a count depends on who asked (`FileIo` in
+`dcfs/backing.h`; fs/fuse/file.c, Linux v7.3-rc7):
+
+- *A WRITE of a write(2)* is one pwritev2(2), whose count goes back as it is.
+  The kernel ends the write(2) at a short count and returns the bytes written so
+  far (`fuse_perform_write`), and the error that cut it short is the next
+  write's, as natively. Asking again for the rest would answer with that error
+  and never tell the bytes that are in the file: an appending program that tries
+  again has them twice (row F3101).
+- *A WRITE of a mapping's pages* (`FUSE_WRITE_CACHE`) is all of it or the error:
+  the kernel looks at the error alone, not at the count (`fuse_writepage_end`),
+  so after a short one msync(2) would say that the data is there.
+- *A READ* is read up to the end of the file, or the error: the kernel takes a
+  short answer for the end of the file and shows the file that short
+  (`fuse_short_read`). A program still gets the good bytes before a bad block:
+  after a failed readahead the kernel asks for each page alone.
+- *Direct I/O* is one call either way, through a buffer aligned for any block
+  device, so that the backing's own rules judge the offset and the length as
+  they would the program's (EINVAL on ext4 and xfs,
+  fs/iomap/direct-io.c:iomap_dio_bio_iter; buffered on btrfs,
+  fs/btrfs/direct-io.c:check_direct_IO; pinned by
+  `test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest`). A second call
+  would be at an offset that is not aligned.
+
 `FUSE_ATOMIC_O_TRUNC` is turned off, so an `O_TRUNC` open arrives as
 an OPEN followed by a separate `SETATTR(size=0)`, which the ordinary
 write-through setattr path handles.

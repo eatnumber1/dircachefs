@@ -1861,6 +1861,21 @@ absl::StatusOr<size_t> WriteAt(const FileDescriptor &fd,
   return written;
 }
 
+// All of `buf` at `at`, or the error that kept some of it out (FileIo's
+// kWriteback).
+absl::StatusOr<size_t> WriteAllAt(const FileDescriptor &fd,
+                                  std::span<const char> buf, off_t at) {
+  std::span<const char> rest = buf;
+  while (!rest.empty()) {
+    ASSIGN_OR_RETURN(size_t n, WriteAt(fd, rest, at));
+    // No filesystem does; a count short of the rest is no answer here.
+    if (n == 0) return ErrnoToStatus(EIO, "a write of no bytes");
+    rest = rest.subspan(n);
+    at += static_cast<off_t>(n);
+  }
+  return buf.size();
+}
+
 }  // namespace
 
 absl::StatusOr<size_t> WriteFile(const Credentials &caller,
@@ -1873,16 +1888,9 @@ absl::StatusOr<size_t> WriteFile(const Credentials &caller,
     return AsCallerKeepingCapFsetid(
         caller, [&] { return WriteAt(fd, bounce.bytes(), offset); });
   }
-  return AsCallerKeepingCapFsetid(caller, [&]() -> absl::StatusOr<size_t> {
-    std::span<const char> rest = buf;
-    off_t at = offset;
-    while (!rest.empty()) {
-      ASSIGN_OR_RETURN(size_t n, WriteAt(fd, rest, at));
-      if (n == 0) break;  // Should not happen for a regular file.
-      rest = rest.subspan(n);
-      at += static_cast<off_t>(n);
-    }
-    return buf.size() - rest.size();
+  return AsCallerKeepingCapFsetid(caller, [&] {
+    return io == FileIo::kWriteback ? WriteAllAt(fd, buf, offset)
+                                    : WriteAt(fd, buf, offset);
   });
 }
 

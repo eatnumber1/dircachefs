@@ -1391,6 +1391,45 @@ absl::StatusOr<Place> Here() {
                .cwd = std::move(cwd)};
 }
 
+// A write the filesystem takes a part of is answered with that part, as a
+// write(2) of it is: the bytes are in the file, and a caller told of an error
+// would write them again. Real, on a tmpfs with room for some of the pages.
+TEST_F(BackingTest, AWriteOfWhichAPartFitsIsAShortWrite) {
+  constexpr size_t kPageBytes = 4096;
+  constexpr size_t kFits = 3 * kPageBytes;
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("small"), 0755), IsOk());
+  ASSERT_THAT(BackingMount("tmpfs", Path("small"), "tmpfs", 0,
+                           absl::StrCat("size=", kFits).c_str()),
+              IsOk());
+  absl::Cleanup unmount = [this] {
+    EXPECT_THAT(BackingUmount2(Path("small"), 0), IsOk());
+  };
+  std::string data(2 * kFits, 'a');
+  Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                         BackingOpenat(DirFd::Cwd(), Path("small/file"),
+                                       O_CREAT | O_RDWR, 0600));
+    EXPECT_THAT(WriteFile(root, file, data, 0, FileIo::kBuffered),
+                IsOkAndHolds(kFits));
+    ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file));
+    EXPECT_EQ(st.st_size, kFits);
+    EXPECT_EQ(
+        StatusToErrno(
+            WriteFile(root, file, data, kFits, FileIo::kBuffered).status()),
+        ENOSPC);
+    // The same of a mapping's pages is the error (FileIo).
+    ASSERT_THAT(BackingFtruncate(file, 0), IsOk());
+    EXPECT_EQ(StatusToErrno(
+                  WriteFile(root, file, data, 0, FileIo::kWriteback).status()),
+              ENOSPC);
+    ASSERT_THAT(BackingFtruncate(file, 0), IsOk());
+    data.resize(kFits);
+    EXPECT_THAT(WriteFile(root, file, data, 0, FileIo::kWriteback),
+                IsOkAndHolds(kFits));
+  }
+}
+
 // The clone shows the directory a mount below the source covers, not the
 // mount: its own file and not the mount's, on the source's filesystem.
 TEST_F(BackingTest, TheCloneServesTheDirectoryAMountBelowCovers) {

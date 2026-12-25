@@ -2279,7 +2279,11 @@ class DirCacheFSTest : public ::testing::Test {
     AppendBytes(body, arg);
     Reply reply =
         Send(FUSE_COPY_FILE_RANGE, static_cast<uint64_t>(in), body, uid, gid);
-    if (reply.error != 0) return reply.error;
+    return reply.error != 0 ? reply.error : WrittenCount(reply);
+  }
+
+  // The count a WRITE's reply holds; -EIO for a reply without one.
+  static int64_t WrittenCount(const Reply &reply) {
     struct fuse_write_out written{};
     if (reply.payload.size() < sizeof(written)) return -EIO;
     ReadBytes(reply.payload, written);
@@ -14220,10 +14224,11 @@ TEST_F(DirCacheFSTest, AWriteOffTheEndOfAnAppendOnlyFileIsRefused) {
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
-// An append that the process's file size limit cuts short is a write of
-// several pieces: the first appends what fits, and the rest is still an
-// append at the new end of the file, so it meets the limit's own refusal
-// (EFBIG) and not EPERM for a write off the end.
+// An append that the process's file size limit cuts short is a short write, and
+// says how much it appended; the rest is still an append at the new end of the
+// file, so the next write meets the limit's own refusal (EFBIG) and not EPERM
+// for a write off the end. A writeback's, whose count the kernel does not look
+// at, meets it at once.
 TEST_F(DirCacheFSTest, AnAppendCutShortBySizeLimitKeepsAppending) {
   // chosen: far above what the cache's own files reach in this test, the
   // limit holds for every file of the process.
@@ -14245,13 +14250,27 @@ TEST_F(DirCacheFSTest, AnAppendCutShortBySizeLimitKeepsAppending) {
   auto [open, fh] = Open(f, kAppending);
   ASSERT_EQ(open.error, 0);
   Reply cut;
+  Reply rest;
   {
     FileSizeLimit limit(static_cast<rlim_t>(kLimit));
     cut = Write(f, fh, kPiece, kLimit - kFits, 0, 0, 0, kAppending);
+    rest = Write(f, fh, kPiece.substr(kFits), kLimit, 0, 0, 0, kAppending);
   }
-  EXPECT_EQ(cut.error, -EFBIG);
+  EXPECT_EQ(cut.error, 0);
+  EXPECT_EQ(WrittenCount(cut), kFits);
+  EXPECT_EQ(rest.error, -EFBIG);
   ASSERT_OK_AND_ASSIGN(off_t size, FileSize(Path("f")));
   EXPECT_EQ(size, kLimit) << "the bytes that fit were appended";
+
+  ASSERT_THAT(SetAppendOnly(Path("f"), false), IsOk());
+  ASSERT_THAT(BackingFtruncate(raw, kLimit - kFits), IsOk());
+  ASSERT_THAT(SetAppendOnly(Path("f"), true), IsOk());
+  {
+    FileSizeLimit limit(static_cast<rlim_t>(kLimit));
+    cut = Write(f, fh, kPiece, kLimit - kFits, 0, 0, FUSE_WRITE_CACHE,
+                kAppending);
+  }
+  EXPECT_EQ(cut.error, -EFBIG);
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
@@ -25371,8 +25390,8 @@ TEST_F(CacheDisagreementsTest, ASymlinkTargetThatDiffers) {
 // right before each transaction begins (ProtocolEvents::SqliteTransaction)
 // and each BackingCall site, and once after the workload. A site may make
 // several durable syscalls after its one BackingCall (SetAttrFd: ftruncate,
-// fchownat, chmod, utimensat; WriteFile: a loop of pwrite); a crash between
-// those is not covered (row F185).
+// fchownat, chmod, utimensat; WriteFile of a writeback: a loop of pwritev2); a
+// crash between those is not covered (row F185).
 
 // The sweep's state: the points a recording run reached, in order; in a
 // crashed child, the point to die at. A workload is deterministic (the same

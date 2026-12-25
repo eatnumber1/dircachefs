@@ -3880,7 +3880,8 @@ absl::Status DirCacheFS::Write(FuseRequest &req, InodeId /*ino*/,
   BackingCall("WriteFile");
   ASSIGN_OR_RETURN(size_t n, WriteFile(caller, fd.get(), request.data,
                                        static_cast<off_t>(request.offset),
-                                       FileIoOf(open_flags)));
+                                       request.cache ? FileIo::kWriteback
+                                                     : FileIoOf(open_flags)));
 
   // Phase 3: nothing here -- the attributes stay unknown until the last
   // FORGET records them (ReconcileWritten), not every individual write.
