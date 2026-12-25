@@ -18878,6 +18878,41 @@ TEST_F(DirCacheFSTest, AnUnlinkedRowThatCannotBeDeletedStays) {
   ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
 }
 
+// A link that failed leaves the name and the directory's attributes unknown if
+// what would make them known fails too, which --v=1 says: of a file with a name
+// and of a closed O_TMPFILE file (LinkRemoved).
+TEST_F(DirCacheFSTest, AFailedLinksFailedRefreshesAreSaidAtV1) {
+  WriteFile(Path("f"));
+  WriteFile(Path("taken"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Closed, no name: retired.
+  AtBackingCall link("linkat", [&](int /*n*/) {
+    ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_known BEFORE UPDATE ON inodes "
+                         "WHEN NEW.attrs_valid = 1 "
+                         "BEGIN SELECT RAISE(ABORT, 'refused'); END"),
+                IsOk());
+  });
+  observers_->Add(&link);
+  for (InodeId linked : {f, tmp.id}) {
+    ScopedVerbosity v(1);
+    AllLogCapture capture;
+    EXPECT_EQ(Link(linked, kRootInode, "taken").error, -EEXIST);
+    ASSERT_THAT(db_.Exec("DROP TRIGGER no_known"), IsOk());
+    EXPECT_GE(capture.Count(absl::LogSeverity::kInfo,
+                            "refresh after a failed link failed too"),
+              1)
+        << capture.Dump();
+    EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
+                            "resolving a name after a failure failed too"),
+              1)
+        << capture.Dump();
+  }
+  observers_->Remove(&link);
+}
+
 // An unlink that can neither read the file it removed nor the file's row does
 // not know whether the row can go: it stays, with its count off. Each failure
 // is said: the directory's read, the file's and the row's.
@@ -24265,6 +24300,54 @@ TEST_F(DirCacheFSTest, AFailedReadAtTheLastWritableReleaseLeaksNothing) {
   EXPECT_FALSE(Book()->SharedFileOf(f).has_value())
       << "the shared backing fd is torn down";
   EXPECT_EQ(Getattr(f).first.error, 0);
+}
+
+// The last release of a reader that cannot read the file's attributes says why.
+TEST_F(DirCacheFSTest, AReadersLastReleaseSaysWhyItReadNoAttributes) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  WarningCapture capture;
+  StatxFailure() = EIO;
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(capture.lines,
+              ElementsAre(AllOf(HasSubstr("could not read the attributes of"),
+                                HasSubstr("errno='EIO'"))));
+}
+
+// An open for writing that cannot read what the file was before its first write
+// says so: its writes count as made, which costs a sync.
+TEST_F(DirCacheFSTest, AnOpenForWritingSaysThatItCannotCompareLater) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  AtBackingCall stat("StatFd", [](int /*n*/) { StatxFailure() = EIO; });
+  observers_->Add(&stat);
+  WarningCapture capture;
+  auto [open, fh] = Open(f, O_RDWR);
+  observers_->Remove(&stat);
+  ASSERT_EQ(open.error, 0);
+  EXPECT_THAT(capture.lines,
+              ElementsAre(HasSubstr("before the first open for writing")));
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// At most one line a minute, whatever fails.
+TEST_F(ClockTest, WhatCannotBeComparedLaterIsSaidOnceAMinute) {
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  Start();
+  AtBackingCall stat("StatFd", [](int /*n*/) { StatxFailure() = EIO; });
+  observers_->Add(&stat);
+  WarningCapture capture;
+  for (std::string_view name : {"f", "g"}) {
+    ASSERT_OK_AND_ASSIGN(InodeId id, Id(name));
+    ASSERT_EQ(Open(id, O_RDWR).first.error, 0);
+  }
+  observers_->Remove(&stat);
+  EXPECT_THAT(capture.lines, SizeIs(1));
 }
 
 // An open that fails after the passthrough id was granted gives it back (a

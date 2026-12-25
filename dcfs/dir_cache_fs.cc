@@ -3218,6 +3218,7 @@ absl::Status DirCacheFS::ReresolveAfterFailure(
     if (!resolved.ok() && StatusToErrno(resolved.status()) == EINTR) {
       return resolved.status();
     }
+    NoteBestEffort("resolving a name after a failure", resolved.status());
   }
   return absl::OkStatus();
 }
@@ -3408,7 +3409,8 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
     // Nothing changed: the name is resolved again (the error is the reply,
     // or EINTR if a re-resolve is interrupted).
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, names));
-    RefreshAttrs(ctx_, newparent).IgnoreError();
+    NoteBestEffort("refresh after a failed link",
+                   RefreshAttrs(ctx_, newparent));
     return absl::StatusBuilder(std::move(linked));
   }
   // Phase 3, one transaction (row F1513): the object's row back under its
@@ -3784,10 +3786,13 @@ absl::Status DirCacheFS::CheckFlagsAllowWriting(InodeId id,
                    immutable ? "immutable" : "append-only"));
 }
 
-void DirCacheFS::CountWriter(BackingFile &file) {
+void DirCacheFS::CountWriter(InodeId id, BackingFile &file) {
   if (file.writable_refs++ > 0) return;
   BackingCall("StatFd");
   absl::StatusOr<struct statx> now = StatFd(file.fd);
+  WarnUncached(ctx_, id, now.status(),
+               "could not read the attributes before the first open for "
+               "writing, which counts as one that stored");
   file.before_writes = now.ok() ? std::optional(*now) : std::nullopt;
 }
 
@@ -3877,7 +3882,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   backing_it->second.refs++;
   std::optional<int32_t> backing_id = IdOf(backing_it->second);
   if (writable) {
-    CountWriter(backing_it->second);
+    CountWriter(id, backing_it->second);
     // Phase 1 for every write the kernel will make through the passthrough
     // fd, before the open is replied to: a crash while it is open leaves
     // "unknown", never the pre-write size/mtime marked current.
@@ -4111,9 +4116,6 @@ void DirCacheFS::EndLastOpen(InodeId id, const FileDescriptor &fd, bool writes,
       LOG(WARNING) << "Release: could not record the attributes of inode " << id
                    << " read through its held descriptor, leaving "
                    << "them unknown: " << filled;
-    } else if (released.stx_mask == 0) {
-      LOG(WARNING) << "Release: could not read the attributes of inode " << id
-                   << " through its held descriptor; recorded them unknown";
     }
     if (!open_files_held_.contains(id) && unmarked_holds_.erase(id) == 1) {
       NoteMutationRow(ctx_);

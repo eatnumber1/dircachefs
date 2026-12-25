@@ -1634,6 +1634,9 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
       ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(*stx));
       if (fetched != nullptr) *fetched = *stx;
     }
+    WarnUncached(ctx, id, stx.status(),
+                 "could not read the attributes of a released file through its "
+                 "held descriptor, leaving them unknown");
     // No row (invalidated meanwhile): nothing to record, and no dirty row
     // for an inode that has none (the held_inodes row went with it).
     absl::Status row = GetAttr(ctx, id).status();

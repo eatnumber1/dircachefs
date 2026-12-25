@@ -2196,7 +2196,6 @@ dcfs/backing_test.cc|ErrnoOf|failure_dropped|1
 dcfs/backing_test.cc|TEST|failure_dropped|1
 dcfs/dir_cache_fs.cc|DirCacheFS::AppendDirEntriesPlus|failure_dropped|1
 dcfs/dir_cache_fs.cc|DirCacheFS::CreateChild|failure_dropped|1
-dcfs/dir_cache_fs.cc|DirCacheFS::LinkRemoved|failure_dropped|1
 dcfs/dir_cache_fs.cc|DirCacheFS::MakeBackingFile|failure_dropped|1
 dcfs/dir_cache_fs.cc|DirCacheFS::PinnedRootStat|failure_dropped|1
 dcfs/dir_cache_fs.cc|DirCacheFS::RegisterBackingFile|failure_dropped|1

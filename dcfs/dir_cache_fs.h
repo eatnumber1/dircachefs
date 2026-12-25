@@ -1298,7 +1298,7 @@ class DirCacheFS : private Bookkeeping {
                                       int open_flags);
   // One more open of `file` writes; the first notes what the file was before
   // (BackingFile::before_writes).
-  void CountWriter(BackingFile &file);
+  void CountWriter(InodeId id, BackingFile &file);
 
   // A CREATE of `id` with `flags`, after RecordNewChild: a new shared
   // backing file for it (MakeBackingFile), or, if `joins`, the one other
