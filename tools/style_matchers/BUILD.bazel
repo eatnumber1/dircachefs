@@ -28,10 +28,12 @@ genrule(
     srcs = [
         ":matchers",
         "//:.clang-tidy",
+        "//tools:raw_syscalls_names.txt",
     ],
     outs = ["tidy_config.yaml"],
     cmd = "$(location //tools:style_check) gen-config $@ " +
-          "$(location //:.clang-tidy) $(locations :matchers)",
+          "$(location //:.clang-tidy) $(locations :matchers) " +
+          "$(location //tools:raw_syscalls_names.txt)",
     tools = ["//tools:style_check"],
     visibility = ["//tools:__pkg__"],
 )

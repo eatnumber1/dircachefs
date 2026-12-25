@@ -427,6 +427,7 @@ cc_library(
     deps = [
       "@absl//absl/base:no_destructor",
       "@absl//absl/container:flat_hash_map",
+      "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_builder",
       "@absl//absl/status:status_macros",
@@ -445,6 +446,8 @@ cc_test(
     deps = [
       ":ret_check",
       ":status",
+      "@absl//absl/base:log_severity",
+      "@absl//absl/log:scoped_mock_log",
       "@absl//absl/status",
       "@absl//absl/status:status_builder",
       "@absl//absl/status:status_macros",

@@ -4,6 +4,10 @@
 #ifndef DCFS_TIDY_GOOD_GUARD_H_
 #define DCFS_TIDY_GOOD_GUARD_H_
 
+#include <charconv>
+#include <memory>
+#include <string_view>
+#include <system_error>
 #include <type_traits>
 
 namespace {
@@ -141,6 +145,16 @@ constexpr unsigned kFlagBits = 3;
 struct NamedWidth {
   unsigned flags : kFlagBits;
 };
+
+[[maybe_unused]] bool FromCharsDecided(std::string_view text, int &value) {
+  std::from_chars_result parsed = std::from_chars(
+      std::to_address(text.begin()), std::to_address(text.end()), value);
+  return parsed.ec == std::errc();
+}
+
+[[maybe_unused]] bool ConditionDecided(const std::error_condition &condition) {
+  return static_cast<bool>(condition);
+}
 
 }  // namespace good_namespace
 }  // namespace

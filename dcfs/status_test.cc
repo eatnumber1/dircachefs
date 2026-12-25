@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 
+#include "absl/base/log_severity.h"
+#include "absl/log/scoped_mock_log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
@@ -21,6 +23,9 @@ namespace {
 
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::_;
+using ::testing::AllOf;
+using ::testing::HasSubstr;
 
 TEST(ErrnoNameRoundTripTest, AliasNamesAreKnown) {
   // Names that share a value with the canonical one strerrorname_np gives.
@@ -237,6 +242,35 @@ TEST(StatusToErrnoTest, AnUnreadablePayloadFallsBackToTheCode) {
   EXPECT_THAT(GetErrnoFromStatus(status),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(StatusToErrno(status), ENOENT);
+}
+
+TEST(LogIfFailedTest, AFailureLogsOneWarningWithTheTextAndTheStatus) {
+  absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
+  EXPECT_CALL(log, Log(absl::LogSeverity::kWarning, _,
+                       AllOf(HasSubstr("the cache is not flushed"),
+                             HasSubstr("NOT_FOUND"), HasSubstr("no such"))))
+      .Times(1);
+  log.StartCapturingLogs();
+  LogIfFailed(absl::NotFoundError("no such"), "the cache is not flushed");
+}
+
+TEST(LogIfFailedTest, ASuccessLogsNothing) {
+  absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
+  EXPECT_CALL(log, Log(_, _, _)).Times(0);
+  log.StartCapturingLogs();
+  LogIfFailed(absl::OkStatus(), "the cache is not flushed");
+  LogIfFailed(absl::StatusOr<int>(1), "the cache is not flushed");
+}
+
+TEST(LogIfFailedTest, AStatusOrFailureLogsLikeAStatus) {
+  absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
+  EXPECT_CALL(log, Log(absl::LogSeverity::kWarning, _,
+                       AllOf(HasSubstr("the clock reads zero"),
+                             HasSubstr("INTERNAL"), HasSubstr("no clock"))))
+      .Times(1);
+  log.StartCapturingLogs();
+  LogIfFailed(absl::StatusOr<int>(absl::InternalError("no clock")),
+              "the clock reads zero");
 }
 
 }  // namespace

@@ -43,6 +43,7 @@
 | [Enums are enum class](/docs/rules/style/enum-class.md) | `//tools:style_checks_test` |
 | [Switches over our enums are exhaustive; the rest have a default](/docs/rules/style/exhaustive-switches.md) | `style_matcher:switch_exhaustive` |
 | [Existing retry loops](/docs/rules/style/existing-retry-loops.md) | `repo_shape:waiting_loops` |
+| [A failure that can happen is handled](/docs/rules/style/failure-handled.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `style_matcher:failure_dropped` |
 | [absl::FixedArray for a buffer sized once](/docs/rules/style/fixed-arrays.md) | `repo_shape:fixed_arrays` |
 | [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `style_matcher:flags_outside_main`, `repo_shape:library_defines_main`, `//tools:repo_shape_test` |
 | [A cache database is locked through InstanceLock](/docs/rules/style/flock-gate.md) | `//tools:flock_users_test` |

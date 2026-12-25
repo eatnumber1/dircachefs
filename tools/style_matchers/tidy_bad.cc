@@ -2,6 +2,9 @@
 // it names. (The matchers' fixtures are *_bad.cc; this one is for the tool
 // that is not a matcher.)
 
+#include <charconv>
+#include <filesystem>
+#include <system_error>
 #include <type_traits>
 
 int ElseAfterReturn(int x) {
@@ -180,3 +183,43 @@ double BareFloat(double x) {
 struct BareWidth {
   unsigned flags : 3;  // HIT cppcoreguidelines-avoid-magic-numbers
 };
+
+// A failure that can happen is handled (docs/rules/style/failure-handled.md):
+// the configuration of bugprone-unused-return-value and of
+// bugprone-unused-local-non-trivial-variable, held here so that a clang that
+// reads the options otherwise turns this file red. The Status is the fake of a
+// fixture, which does not include abseil; its destructor is user-provided, as
+// the real one's is, because the unused-local check skips a trivial type.
+namespace absl {
+class Status {
+ public:
+  ~Status() {}
+  [[nodiscard]] bool ok() const { return true; }
+};
+}  // namespace absl
+
+absl::Status Fetch();
+
+void CastToVoid() {
+  (void)Fetch();  // HIT bugprone-unused-return-value
+}
+
+void StatusNeverUsed() {
+  absl::Status unused = Fetch();  // HIT bugprone-unused-local-non-trivial-variable
+}
+
+void FromCharsDropped(const char *begin, const char *end, int &value) {
+  std::from_chars(begin, end, value);  // HIT bugprone-unused-return-value
+}
+
+// The two options replace clang-tidy's lists, so one entry of each default
+// that is kept beside ours is held here too.
+std::error_condition Condition();
+
+void ConditionDropped() {
+  Condition();  // HIT bugprone-unused-return-value
+}
+
+void PathNeverUsed() {
+  std::filesystem::path unused;  // HIT bugprone-unused-local-non-trivial-variable
+}

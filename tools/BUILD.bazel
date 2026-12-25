@@ -55,6 +55,13 @@ exports_files(
     visibility = ["//test/qemu:__pkg__"],
 )
 
+# The names of the libc and syscall functions whose result is a failure,
+# read by the generated clang-tidy configuration (failure_dropped.query).
+exports_files(
+    ["raw_syscalls_names.txt"],
+    visibility = ["//tools/style_matchers:__pkg__"],
+)
+
 # The known subsumed formal tests, read by //formal:dcfs_modules_test.
 exports_files(
     ["subsumed_tlc_known.txt"],

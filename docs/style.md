@@ -771,6 +771,8 @@ only with `SerializeStatus`/`ParseStatus`. A Status that is itself the answer
 text is never used where a failed Status is in hand. The matchers status_dropped
 and status_message refuse part of this. [details](/docs/rules/style/status-never-dropped.md)
 
+If a signature allows failure, it is handled: returned, logged or decided on. [details](/docs/rules/style/failure-handled.md)
+
 ### 1.6b No intentional crashes
 
 No `CHECK`, `LOG(FATAL)`, `assert`, `abort` or `exit` in production code: return

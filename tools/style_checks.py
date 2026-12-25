@@ -124,6 +124,7 @@ MATCHER_RULES = (
     "exit_after_failed_restore",
     "flags_outside_main",
     "friend_of_testonly",
+    "failure_dropped",
     "function_names",
     "function_pointer",
     "happy_path_nested",
@@ -754,6 +755,11 @@ MATCHER_FIXES = {
         "make the `Context &ctx` the first parameter (the protocol-event "
         "scopes take the recorder first, which is the rule's one exception)",
         "docs/rules/style/context-first.md"),
+    "failure_dropped": (
+        "handle the failure: return it, log it with what is lost "
+        "(`dcfs::LogIfFailed(call, \"what is lost\")`), or branch on ok() or "
+        "its code before a default (not `.value_or`)",
+        "docs/rules/style/failure-handled.md"),
     "function_pointer": (
         "take an absl::FunctionRef for a callable that is only called within "
         "the call, store an absl::AnyInvocable, and bind a member with "
@@ -1207,7 +1213,7 @@ FUNCTIONS_FILE = "00_functions"
 BIND_RE = re.compile(r'\.bind\("(\w+)"\)')
 
 
-def gen_config(tidy_text, queries):
+def gen_config(tidy_text, queries, libc_names_text=""):
     """The configuration clang-tidy runs the matchers with (F4044): `tidy_text`
     (.clang-tidy) with `custom-*` enabled and a custom check per file of
     tools/style_matchers, `queries` {name: text}, each the file's own
@@ -1228,6 +1234,14 @@ def gen_config(tidy_text, queries):
     prelude = [("let", rest)
                for word, rest in _commands(queries[FUNCTIONS_FILE])
                if word in LET_WORDS]
+    # The libc and syscall names whose result is a failure the caller must
+    # handle (failure_dropped.query): the vocabulary of raw_syscall, read from
+    # tools/raw_syscalls_names.txt so that no second list is kept by hand.
+    libc_names = [line.strip() for line in libc_names_text.splitlines()
+                  if line.strip() and not line.startswith("#")]
+    if libc_names:
+        prelude.append(("let", "failingLibc hasAnyName(%s)" % ", ".join(
+            '"%s"' % name for name in libc_names)))
     checks = []
     for name in sorted(queries):
         where = "tools/style_matchers/%s.query" % name
@@ -1904,16 +1918,21 @@ def gen_config_main(argv):
     the build action of //tools/style_matchers:tidy_config. 0, or 1 with the
     refusal printed."""
     if len(argv) < 3:
-        print("usage: style_check.py gen-config OUT TIDY QUERY...")
+        print("usage: style_check.py gen-config OUT TIDY QUERY... "
+              "raw_syscalls_names.txt")
         return 2
     with open(argv[1], encoding="utf-8") as f:
         tidy = f.read()
     queries = {}
+    libc_names = ""
     for path in argv[2:]:
         with open(path, encoding="utf-8") as f:
-            queries[os.path.basename(path)[:-len(".query")]] = f.read()
+            if path.endswith("raw_syscalls_names.txt"):
+                libc_names = f.read()
+            else:
+                queries[os.path.basename(path)[:-len(".query")]] = f.read()
     try:
-        text = gen_config(tidy, queries)
+        text = gen_config(tidy, queries, libc_names)
     except ValueError as e:
         print(e)
         return 1

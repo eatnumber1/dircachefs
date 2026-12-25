@@ -6,11 +6,16 @@
 #include <string>
 #include <string_view>
 
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
 
 namespace dcfs {
+
+void LogIfFailed(const absl::Status &status, std::string_view what_is_lost) {
+  if (!status.ok()) LOG(WARNING) << what_is_lost << ": " << status;
+}
 
 absl::Status ErrnoToStatus(int error_number, std::string_view message) {
   absl::Status status = absl::ErrnoToStatus(error_number, message);

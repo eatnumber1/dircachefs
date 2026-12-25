@@ -1,0 +1,41 @@
+# docs/style.md 1.6 (rule-failure-handled)
+# russ, 2026-12-25: "I'd like a rule, with a mechanical check, that if a
+# function's type signature allows failure, then failure is handled", and:
+# "there's one case that I'll allow zero error handling. If you can prove (e.g.
+# with crux or exhaustively) that the call can never fail, under any
+# configuration of our code, and if a dcfs binary running against a newer
+# kernel than we're using will also not cause it to start failing (e.g. by
+# relying on a promise from the kernel developers or similar)", which a
+# kernel-facts test pins (docs/rules/style/failure-handled.md).
+# Reported, each as failure_dropped: a failure that [[nodiscard]] lets pass.
+#  - `.IgnoreError()` of an absl::Status or StatusOr, `std::ignore = ...`, and
+#    a cast to void (`(void)X`, `static_cast<void>(X)`, `void(X)`) of one: use
+#    LogIfFailed(X, "what is lost") (dcfs/status.h);
+#  - `.value_or(...)` of a StatusOr, which turns a failure into a default with
+#    no word: branch on ok(), log what is lost, then take the default;
+#  - a call of a libc or syscall function of tools/raw_syscalls_names.txt (the
+#    prelude's `failingLibc`, generated from that file) whose result is a
+#    statement of its own (also under a case, a default or a label, in the
+#    body of a range-for, or with temporaries in its arguments) or is cast to
+#    void: handle the result in a wrapper that returns a Status. A call left
+#    of a comma is -Wcomma's: the compiler refuses it;
+#  - a LogIfFailed whose text is no non-empty string literal (its own StatusOr
+#    overload passes the text on and is not asked).
+# russ's one exception (a call that cannot fail, with a proof, a promise and a
+# kernel-facts test) has no form yet: it comes with the first call that needs
+# it and the check of F4066 (docs/rules/style/failure-handled.md).
+# What it does not see is in the rule: a status stored and never asked, and an
+# ok() whose false branch returns another value. A new finding fails
+# //tools:style_checks_test; the findings of the day it was switched on are in
+# tools/style_checks_allow.txt, which only shrinks.
+let statusClass hasAnyName("::absl::Status", "::absl::StatusOr")
+let statusValue hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(cxxRecordDecl(statusClass)))))
+let nonEmptyLiteral ignoringImplicit(anyOf(ignoringParenImpCasts(stringLiteral(unless(hasSize(0)))), cxxConstructExpr(hasArgument(0, ignoringParenImpCasts(stringLiteral(unless(hasSize(0))))))))
+let droppedNode anyOf(compoundStmt(), ifStmt(), whileStmt(), forStmt(), doStmt(), cxxForRangeStmt(), caseStmt(), defaultStmt(), labelStmt(), explicitCastExpr(hasDestinationType(voidType())))
+let droppedPlace hasParent(anyOf(droppedNode, parenExpr(hasParent(droppedNode)), exprWithCleanups(anyOf(hasParent(droppedNode), hasParent(parenExpr(hasParent(droppedNode)))))))
+match cxxMemberCallExpr(callee(cxxMethodDecl(hasName("IgnoreError"), ofClass(statusClass))), ours).bind("failure_dropped")
+match cxxMemberCallExpr(callee(cxxMethodDecl(hasName("value_or"), ofClass(hasName("::absl::StatusOr")))), ours).bind("failure_dropped")
+match cxxOperatorCallExpr(hasOverloadedOperatorName("="), hasArgument(0, declRefExpr(to(namedDecl(hasName("::std::ignore"))))), ours).bind("failure_dropped")
+match explicitCastExpr(hasDestinationType(voidType()), hasSourceExpression(anyOf(statusValue, ignoringParenImpCasts(statusValue), ignoringImplicit(statusValue))), ours).bind("failure_dropped")
+match callExpr(callee(functionDecl(isExternC(), unless(returns(voidType())), failingLibc)), droppedPlace, ours).bind("failure_dropped")
+match callExpr(callee(functionDecl(hasName("::dcfs::LogIfFailed"))), hasArgument(1, unless(nonEmptyLiteral)), unless(hasAncestor(functionDecl(hasName("::dcfs::LogIfFailed")))), ours).bind("failure_dropped")

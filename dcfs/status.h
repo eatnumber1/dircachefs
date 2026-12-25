@@ -105,6 +105,21 @@ std::string ErrnoToErrorName(int error_number);
 // StatusCode->errno mapping. Returns 0 for absl::OkStatus().
 int StatusToErrno(const absl::Status &status);
 
+// A failure that may happen and is not the caller's to return: logged with
+// what is lost (`what_is_lost`, a non-empty string literal: the style check
+// failure_dropped refuses anything else), the result of a best-effort call.
+// One log line on a failure, nothing on success beyond the test of ok(). A
+// loop's caller, or a path a hostile peer can repeat, uses the rate-limited
+// form of the tree (LOG_EVERY_N_SEC(WARNING, 60)) in its own failure branch
+// instead of this: this one logs every failure.
+void LogIfFailed(const absl::Status &status, std::string_view what_is_lost);
+
+template <typename T>
+void LogIfFailed(const absl::StatusOr<T> &result,
+                 std::string_view what_is_lost) {
+  LogIfFailed(result.status(), what_is_lost);
+}
+
 }  // namespace dcfs
 
 #endif  // DCFS_STATUS_H_

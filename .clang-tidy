@@ -120,6 +120,16 @@ WarningsAsErrors: '*'
 HeaderFilterRegex: '^(\./)?(dcfs|tools|bench|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/'
 CheckOptions:
   readability-function-cognitive-complexity.Threshold: 15
+  # A failure that can happen is handled (docs/rules/style/failure-handled.md):
+  # a call whose result is a failure by its type is not dropped, not even by a
+  # cast to void; a Status stored in a local and never mentioned is one too.
+  # Both lists REPLACE clang-tidy's (LLVM 22.1.8, bugprone/
+  # UnusedReturnValueCheck.cpp and UnusedLocalNonTrivialVariableCheck.cpp), so
+  # each keeps every default entry and adds ours (the absl entries, and for
+  # the return types the two of <charconv>).
+  bugprone-unused-return-value.AllowCastToVoid: false
+  bugprone-unused-return-value.CheckedReturnTypes: '^::absl::Status$;^::absl::StatusOr$;^::std::error_code$;^::std::error_condition$;^::std::errc$;^::std::expected$;^::boost::system::error_code$;^::std::from_chars_result$;^::std::to_chars_result$'
+  bugprone-unused-local-non-trivial-variable.IncludeTypes: '^::absl::Status$;^::absl::StatusOr$;::std::.*mutex;::std::future;::std::basic_string;::std::basic_regex;::std::basic_istringstream;::std::basic_stringstream;::std::bitset;::std::filesystem::path'
   # The complexity of what is written, not of what a macro expands to: an
   # EXPECT_EQ or a RETURN_IF_ERROR is one line to its reader.
   readability-function-cognitive-complexity.IgnoreMacros: true
