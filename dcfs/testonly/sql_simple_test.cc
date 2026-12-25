@@ -32,11 +32,31 @@
 //
 // docs/plan/notes/sql-small-scope-study-2026-12-24.md is the study this is
 // slice 1 of.
+//
+// The complexity ratchet (F3097; russ, 2026-12-24: "ok"). A statement, a
+// trigger and a C++ function each have a number of constructs, from the
+// tokens of sql_text.h: each JOIN, each subquery (EXISTS, IN, scalar, CTE),
+// each compound part, each CASE branch, and each AND and OR of a WHERE, an
+// ON, a HAVING and a trigger's WHEN; a piece of text two of them share
+// counts once. One above kComplexityThreshold has a row in
+// sql_complexity.txt with its number, which only falls. A function's number
+// is over the statements it names itself (a `kSql...` in its body, in any
+// source or header of dcfs/ that is not a test: the build's own file list,
+// so a new file is read), not those of the functions it calls. Not seen: a
+// statement built at run time counts as the pieces the function names (one
+// that is joined from fragments is the text of its constant, no more); an
+// AND or an OR in a SET or in a CASE condition is no condition of the
+// clauses counted; two functions of one name in a file are one; a function
+// that names a statement through a name that is not a `kSql...` constant of
+// kAllSqlStatements is not measured; and a statement no function names is
+// refused, not measured.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -66,7 +86,9 @@
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/sql_complexity.h"
 #include "dcfs/testonly/sql_exhaustive.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
 
@@ -76,6 +98,11 @@ namespace {
 // The SQLite whose opcodes kAllowedOpcodes was read against. The test of the
 // version fails with what to look at when the library is another one.
 constexpr std::string_view kPinnedSqliteVersion = "3.53.4";
+
+// A statement, a trigger or a function of more constructs than this is listed
+// with its number (sql_complexity.txt) and may only get simpler (F3097; russ,
+// 2026-12-24: "ok"; the break of the numbers, statements 7 to 10).
+constexpr int kComplexityThreshold = 7;
 
 // SQLITE_CONSTRAINT_* extended codes of a Halt (sqlite3.h).
 constexpr int64_t kHaltOk = 0;
@@ -97,6 +124,12 @@ constexpr int kRuleNoComputation = 4;
 constexpr int kRuleNoConflictClause = 5;
 constexpr int kRuleNoTriggerOrAction = 6;
 constexpr size_t kProblemsOfTheGateFixture = 4;
+
+using ::testing::AllOf;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::Pair;
 
 using Allowed = absl::btree_set<std::string_view>;
 
@@ -1238,6 +1271,474 @@ TEST_F(SqlSimpleTest, EveryStatementWithLogicHasATestOrIsOnTheList) {
   tally.Log();
   std::vector<std::string> problems =
       GateProblems(judged, todo, ExhaustivelyTested());
+  EXPECT_TRUE(problems.empty()) << absl::StrJoin(problems, "\n");
+}
+
+// ---- The complexity of statements, triggers and functions (F3097) ----------
+
+// Blanks `out` from `at` to the end of the line; the index of that newline.
+size_t BlankToEndOfLine(std::string &out, size_t at) {
+  while (at < out.size() && out[at] != '\n') out[at++] = ' ';
+  return at;
+}
+
+// Blanks the block comment that starts at `at`, newlines kept; the index
+// after it.
+size_t BlankBlockComment(std::string &out, size_t at) {
+  size_t end = out.find("*/", at + 2);
+  end = end == std::string::npos ? out.size() : end + 2;
+  for (; at < end; ++at) {
+    if (out[at] != '\n') out[at] = ' ';
+  }
+  return at;
+}
+
+// Blanks the contents of the string or character that starts at `at`; the
+// index after it.
+size_t BlankQuoted(std::string &out, size_t at) {
+  char quote = out[at++];
+  while (at < out.size() && out[at] != quote && out[at] != '\n') {
+    if (out[at] == '\\') out[at++] = ' ';
+    if (at < out.size()) out[at++] = ' ';
+  }
+  return at + 1;
+}
+
+// `text` with its comments and the contents of its strings and characters
+// blanked, newlines kept: what a scan for names and braces may read.
+std::string CodeOnly(std::string_view text) {
+  std::string out(text);
+  size_t at = 0;
+  while (at < out.size()) {
+    if (out.compare(at, 2, "//") == 0) {
+      at = BlankToEndOfLine(out, at);
+    } else if (out.compare(at, 2, "/*") == 0) {
+      at = BlankBlockComment(out, at);
+    } else if (out[at] == '"' || out[at] == '\'') {
+      at = BlankQuoted(out, at);
+    } else {
+      ++at;
+    }
+  }
+  return out;
+}
+
+// The name a function definition's head gives: the words before its first
+// `(`, as `Class::Function`, or none for a head that is no function's.
+std::optional<std::string> FunctionNameOf(std::string_view head) {
+  size_t paren = head.find('(');
+  if (paren == std::string_view::npos) return std::nullopt;
+  std::string_view before = absl::StripAsciiWhitespace(head.substr(0, paren));
+  size_t start = before.size();
+  while (start > 0 &&
+         (absl::ascii_isalnum(static_cast<unsigned char>(before[start - 1])) ||
+          before[start - 1] == '_' || before[start - 1] == ':' ||
+          before[start - 1] == '~')) {
+    --start;
+  }
+  std::string_view name = before.substr(start);
+  if (name.empty() || name == "operator") return std::nullopt;
+  return std::string(name);
+}
+
+// Whether `c` can be part of an identifier.
+bool IsIdentifierCharacter(char c) {
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_';
+}
+
+// The `kSql...` constants `body` names, as whole words.
+void NoteStatements(std::string_view body,
+                    absl::btree_set<std::string> &names) {
+  for (size_t at = body.find("kSql"); at != std::string_view::npos;
+       at = body.find("kSql", at + 1)) {
+    if (at > 0 && IsIdentifierCharacter(body[at - 1])) continue;
+    size_t end = at;
+    while (end < body.size() && IsIdentifierCharacter(body[end])) ++end;
+    names.insert(std::string(body.substr(at, end - at)));
+  }
+}
+
+// The index of the `}` that closes the `{` at `open`, or the end of `code`.
+size_t ClosingBrace(const std::string &code, size_t open) {
+  size_t depth = 0;
+  for (size_t at = open; at < code.size(); ++at) {
+    if (code[at] == '{') ++depth;
+    if (code[at] == '}' && --depth == 0) return at;
+  }
+  return code.size();
+}
+
+// A preprocessor line of `code` with its continuations: the index after it.
+size_t PastDirective(const std::string &code, size_t at) {
+  while (at < code.size() && (code[at] != '\n' || code[at - 1] == '\\')) {
+    ++at;
+  }
+  return at;
+}
+
+// The `{` at `open`, after the head `head` of a definition: a function's body
+// is read into `found`, and the index after it returned. A `{` after
+// unbalanced parentheses is an argument's, and one after a head with no name
+// (a namespace, a class) opens a block whose functions are read.
+size_t ReadBrace(
+    const std::string &code, size_t open, std::string &head,
+    absl::btree_map<std::string, absl::btree_set<std::string>> &found) {
+  bool in_arguments =
+      std::ranges::count(head, '(') > std::ranges::count(head, ')');
+  std::optional<std::string> name = FunctionNameOf(head);
+  if (in_arguments || !name.has_value()) {
+    if (in_arguments) {
+      head.push_back('{');
+    } else {
+      head.clear();
+    }
+    return open + 1;
+  }
+  size_t close = ClosingBrace(code, open);
+  std::string_view body = std::string_view(code).substr(open, close - open);
+  NoteStatements(body, found[*name]);
+  head.clear();
+  return close + 1;
+}
+
+// The `kSql...` constants each function of `source` (C++) names in its body,
+// by the function's name.
+absl::btree_map<std::string, absl::btree_set<std::string>> NamesByFunction(
+    std::string_view source) {
+  std::string code = CodeOnly(source);
+  absl::btree_map<std::string, absl::btree_set<std::string>> found;
+  std::string head;
+  size_t at = 0;
+  while (at < code.size()) {
+    char c = code[at];
+    if (c == '#') {
+      at = PastDirective(code, at);
+    } else if (c == '{') {
+      at = ReadBrace(code, at, head, found);
+    } else {
+      if (c == ';' || c == '}') {
+        head.clear();
+      } else {
+        head.push_back(c);
+      }
+      ++at;
+    }
+  }
+  return found;
+}
+
+// The names in kAllSqlStatements, in its order (the text of sql_statements.h).
+std::vector<std::string> NamesOfAllStatements(std::string_view header) {
+  size_t at = header.find("kAllSqlStatements = {");
+  size_t end = header.find("};", at);
+  std::vector<std::string> names;
+  for (std::string_view word :
+       absl::StrSplit(header.substr(at + 21, end - at - 21),
+                      absl::ByAnyChar(", \n"), absl::SkipEmpty())) {
+    names.emplace_back(word);
+  }
+  return names;
+}
+
+// Numbers by `PATH|NAME|KIND`, the form of a row of the list without its
+// value: KIND is sql_statement (PATH the header that defines it, NAME its
+// constant), sql_function (PATH its file, NAME its name as written) or
+// sql_trigger (PATH the schema, NAME its name).
+using Numbers = absl::btree_map<std::string, int>;
+
+constexpr std::string_view kComplexityStatement = "sql_statement";
+constexpr std::string_view kComplexityFunction = "sql_function";
+constexpr std::string_view kComplexityTrigger = "sql_trigger";
+constexpr std::string_view kComplexityList = "dcfs/testonly/sql_complexity.txt";
+constexpr std::string_view kComplexityRule =
+    "docs/rules/style/function-shape-mechanized.md";
+
+std::string ComplexityKey(std::string_view path, std::string_view name,
+                          std::string_view kind) {
+  return absl::StrCat(path, "|", name, "|", kind);
+}
+
+constexpr std::string_view kComplexityFix =
+    "fix: split the logic, not the text: a join or a condition fewer";
+
+// The rows of the list, `PATH|NAME|KIND|VALUE`, as numbers.
+Numbers ParseComplexityList(std::string_view text) {
+  Numbers rows;
+  for (std::string_view raw : absl::StrSplit(text, '\n')) {
+    std::string_view line = absl::StripAsciiWhitespace(raw);
+    if (line.empty() || line.starts_with("#")) continue;
+    size_t bar = line.rfind('|');
+    int value = 0;
+    if (bar != std::string_view::npos &&
+        absl::SimpleAtoi(line.substr(bar + 1), &value)) {
+      rows[std::string(line.substr(0, bar))] = value;
+    }
+  }
+  return rows;
+}
+
+// What is wrong with `measured` against the rows `listed`: a number above its
+// row (raised), one below it or a row of a thing that is gone (stale), and a
+// number above the threshold with no row (new). The list only shrinks.
+std::vector<std::string> ComplexityProblems(const Numbers &measured,
+                                            const Numbers &listed) {
+  std::vector<std::string> problems;
+  for (const auto &[key, value] : measured) {
+    auto row = listed.find(key);
+    if (row == listed.end()) {
+      if (value > kComplexityThreshold) {
+        problems.push_back(absl::StrCat(
+            "new: ", key, " has complexity ", value,
+            ", above the threshold of ", kComplexityThreshold, ", and no row; ",
+            kComplexityFix, ", do not add a row; see ", kComplexityRule));
+      }
+    } else if (value > row->second) {
+      problems.push_back(
+          absl::StrCat("raised: ", key, " has complexity ", value,
+                       ", the row says ", row->second, "; ", kComplexityFix,
+                       ", do not raise the row; see ", kComplexityRule));
+    } else if (value < row->second) {
+      problems.push_back(
+          value > kComplexityThreshold
+              ? absl::StrCat("stale: ", key, "|", row->second, " is now ",
+                             value, ": write `", key, "|", value, "` in ",
+                             kComplexityList, " (the list only shrinks)")
+              : absl::StrCat("stale: ", key, "|", row->second, " is now ",
+                             value, ", not above ", kComplexityThreshold,
+                             ": delete the row in ", kComplexityList,
+                             " (the list only shrinks)"));
+    }
+  }
+  for (const auto &[key, value] : listed) {
+    if (!measured.contains(key)) {
+      problems.push_back(absl::StrCat(
+          "stale: ", key, "|", value,
+          " names nothing now (the statement, function or trigger is gone or "
+          "renamed): delete the row in ",
+          kComplexityList, " (the list only shrinks)"));
+    }
+  }
+  return problems;
+}
+
+// The statements of kAllSqlStatements that no function names.
+std::vector<std::string> UnnamedStatementProblems(
+    const std::vector<std::string> &all,
+    const absl::btree_set<std::string> &named) {
+  std::vector<std::string> problems;
+  for (const std::string &name : all) {
+    if (!named.contains(name)) {
+      problems.push_back(absl::StrCat(
+          name,
+          " is in kAllSqlStatements and no function of dcfs/*.cc or "
+          "dcfs/*.h names it, so its complexity is no function's; fix: "
+          "delete it if nothing runs it, or name it in the function "
+          "that does"));
+    }
+  }
+  return problems;
+}
+
+// The constants of `names` that `texts` has: what a function runs.
+absl::btree_set<std::string> KnownStatements(
+    const absl::btree_set<std::string> &names,
+    const absl::btree_map<std::string, std::string_view> &texts) {
+  absl::btree_set<std::string> known;
+  for (const std::string &name : names) {
+    if (texts.contains(name)) known.insert(name);
+  }
+  return known;
+}
+
+// The numbers of the functions of `sources` (path to text) that name
+// statements of `texts` (constant to text), each over the statements it names
+// itself, and the constants any function names.
+Numbers FunctionNumbers(
+    const absl::btree_map<std::string, std::string> &sources,
+    const absl::btree_map<std::string, std::string_view> &texts,
+    absl::btree_set<std::string> &named) {
+  Numbers numbers;
+  for (const auto &[path, source] : sources) {
+    for (const auto &[function, found] : NamesByFunction(source)) {
+      absl::btree_set<std::string> used = KnownStatements(found, texts);
+      if (used.empty()) continue;
+      named.insert(used.begin(), used.end());
+      std::vector<std::string_view> its;
+      for (const std::string &name : used) its.push_back(texts.at(name));
+      numbers[ComplexityKey(path, function, kComplexityFunction)] =
+          SqlComplexity(its);
+    }
+  }
+  return numbers;
+}
+
+// Whether a file of dcfs/ may hold a function that names a statement.
+bool IsProductSource(std::string_view path) {
+  return (path.ends_with(".cc") || path.ends_with(".h")) &&
+         path != "dcfs/sql_statements.h";
+}
+
+// The files whose functions may name a statement: every source and header of
+// dcfs/ that is not a test, as the build gives them (//dcfs:sql_users), read
+// from the directory the test runs in, which holds the files it declares and
+// no others. A new file of the product is in it, whatever its name.
+absl::StatusOr<absl::btree_map<std::string, std::string>> ProductSources() {
+  absl::btree_map<std::string, std::string> sources;
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory("dcfs"));
+  for (const std::string &name : names) {
+    std::string path = absl::StrCat("dcfs/", name);
+    if (!IsProductSource(path)) continue;
+    ASSIGN_OR_RETURN(sources[path], ReadFileToString(path));
+  }
+  return sources;
+}
+
+TEST(SqlComplexityList, ARaisedNumberIsRefusedWithBothNumbers) {
+  EXPECT_THAT(
+      ComplexityProblems({{"a.cc|F|sql_function", 12}},
+                         {{"a.cc|F|sql_function", 11}}),
+      ElementsAre(HasSubstr("raised: a.cc|F|sql_function has complexity 12, "
+                            "the row says 11; fix: split the logic")));
+}
+
+TEST(SqlComplexityList, ALoweredNumberIsStaleWithTheLineToWrite) {
+  EXPECT_THAT(
+      ComplexityProblems({{"a.cc|F|sql_function", 9}},
+                         {{"a.cc|F|sql_function", 11}}),
+      ElementsAre(HasSubstr("stale: a.cc|F|sql_function|11 is now 9: write "
+                            "`a.cc|F|sql_function|9`")));
+  EXPECT_THAT(ComplexityProblems({{"a.cc|F|sql_function", 7}},
+                                 {{"a.cc|F|sql_function", 11}}),
+              ElementsAre(HasSubstr("is now 7, not above 7: delete the row")));
+}
+
+TEST(SqlComplexityList, ARightNumberAndOneAtTheThresholdPass) {
+  EXPECT_THAT(ComplexityProblems({{"a.cc|F|sql_function", 11},
+                                  {"a.cc|G|sql_function", 7},
+                                  {"a.cc|H|sql_function", 0}},
+                                 {{"a.cc|F|sql_function", 11}}),
+              IsEmpty());
+}
+
+TEST(SqlComplexityList, ANewNumberAboveTheThresholdIsRefusedWithTheFix) {
+  EXPECT_THAT(
+      ComplexityProblems({{"a.cc|F|sql_function", 8}}, {}),
+      ElementsAre(AllOf(
+          HasSubstr("new: a.cc|F|sql_function has complexity 8, above the "
+                    "threshold of 7, and no row"),
+          HasSubstr("a join or a condition fewer, do not add a row"))));
+}
+
+TEST(SqlComplexityList, ARowOfAThingThatIsGoneIsStale) {
+  EXPECT_THAT(ComplexityProblems({}, {{"a.cc|F|sql_function", 9}}),
+              ElementsAre(HasSubstr("stale: a.cc|F|sql_function|9 names "
+                                    "nothing now")));
+}
+
+TEST(SqlComplexityList, TheRowsAreParsedWithTheirValues) {
+  EXPECT_THAT(ParseComplexityList("# c\n\na.cc|F|sql_function|11\n"
+                                  "b.cc|operator||X|sql_function|9\n"),
+              ElementsAre(Pair("a.cc|F|sql_function", 11),
+                          Pair("b.cc|operator||X|sql_function", 9)));
+}
+
+TEST(SqlComplexityList, AStatementNoFunctionNamesIsRefused) {
+  EXPECT_THAT(UnnamedStatementProblems({"kSqlA", "kSqlB"}, {"kSqlA"}),
+              ElementsAre(HasSubstr("kSqlB is in kAllSqlStatements and no "
+                                    "function")));
+  EXPECT_THAT(UnnamedStatementProblems({"kSqlA"}, {"kSqlA"}), IsEmpty());
+}
+
+TEST(SqlComplexityList, AFunctionOfAnyFileOfTheProductIsMeasured) {
+  absl::btree_map<std::string, std::string_view> texts = {
+      {"kSqlJoins", "SELECT 1 FROM a JOIN b ON a.x = b.x JOIN c ON c.x = a.x"},
+      {"kSqlPlain", "SELECT 1 FROM a WHERE id = ?"}};
+  absl::btree_set<std::string> named;
+  EXPECT_THAT(
+      FunctionNumbers(
+          {{"dcfs/one.cc", "int F() { return Q(kSqlJoins, kSqlPlain); }\n"},
+           {"dcfs/fourth.cc",
+            "int G() { return Q(kSqlJoins); }\n"
+            "int H() { return 1; }\n"},
+           {"dcfs/new.h", "inline int K() { return Q(kSqlPlain); }\n"}},
+          texts, named),
+      ElementsAre(Pair("dcfs/fourth.cc|G|sql_function", 2),
+                  Pair("dcfs/new.h|K|sql_function", 0),
+                  Pair("dcfs/one.cc|F|sql_function", 2)));
+  EXPECT_THAT(named, ElementsAre("kSqlJoins", "kSqlPlain"));
+}
+
+TEST(SqlComplexityList,
+     TheStatementsAFunctionNamesAreItsOwnAndSharedTextCountsOnce) {
+  absl::btree_map<std::string, std::string_view> texts = {
+      {"kSqlA",
+       "SELECT 1 FROM a JOIN b ON b.x = a.x WHERE a.y = ? AND a.z = ?"},
+      {"kSqlB",
+       "SELECT 2 FROM a JOIN b ON b.x = a.x WHERE a.y = ? AND a.w = ?"}};
+  absl::btree_set<std::string> named;
+  // The join is shared and counts once, the AND of z and the AND of w are two.
+  EXPECT_THAT(FunctionNumbers({{"dcfs/one.cc",
+                                "int F() { Q(kSqlA); Q(kSqlB); return 0; }\n"
+                                "int G() { return Q(kSqlA); }\n"
+                                "int H() { return G(); }\n"}},
+                              texts, named),
+              ElementsAre(Pair("dcfs/one.cc|F|sql_function", 3),
+                          Pair("dcfs/one.cc|G|sql_function", 2)));
+}
+
+TEST(SqlComplexityList, TheProductSourcesAreThoseTheTestDeclaresAndHoldNoTest) {
+  ASSERT_OK_AND_ASSIGN(auto sources, ProductSources());
+  EXPECT_TRUE(sources.contains("dcfs/metadata_cache.cc"));
+  EXPECT_TRUE(sources.contains("dcfs/fsck.cc"));
+  EXPECT_TRUE(sources.contains("dcfs/metadata_cache.h"));
+  EXPECT_FALSE(sources.contains("dcfs/sql_statements.h"));
+  for (const auto &[path, text] : sources) {
+    EXPECT_FALSE(path.ends_with("_test.cc")) << path;
+  }
+}
+
+// The gate: every statement, trigger and function is at most the threshold, or
+// has a row of the list with its number, which only falls.
+TEST_F(SqlSimpleTest, EveryComplexityIsUnderTheThresholdOrListedAndOnlyFalls) {
+  ASSERT_OK_AND_ASSIGN(std::string header,
+                       ReadFileToString("dcfs/sql_statements.h"));
+  std::vector<std::string> names = NamesOfAllStatements(header);
+  std::span<const std::string_view> texts = AllSqlStatements();
+  ASSERT_EQ(names.size(), texts.size());
+  absl::btree_map<std::string, std::string_view> text_of;
+  Numbers measured;
+  for (size_t i = 0; i < names.size(); ++i) {
+    text_of[names[i]] = texts[i];
+    measured[ComplexityKey("dcfs/sql_statements.h", names[i],
+                           kComplexityStatement)] = SqlComplexity({texts[i]});
+  }
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> trigger_names,
+      Strings(real_,
+              "SELECT name FROM sqlite_schema WHERE type = 'trigger' ORDER BY "
+              "rowid",
+              0));
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> trigger_texts,
+      Strings(real_,
+              "SELECT sql FROM sqlite_schema WHERE type = 'trigger' ORDER BY "
+              "rowid",
+              0));
+  for (size_t i = 0; i < trigger_names.size(); ++i) {
+    measured[ComplexityKey("dcfs/schema.sql", trigger_names[i],
+                           kComplexityTrigger)] =
+        SqlComplexity({trigger_texts[i]});
+  }
+  absl::btree_set<std::string> named;
+  ASSERT_OK_AND_ASSIGN(auto sources, ProductSources());
+  Numbers functions = FunctionNumbers(sources, text_of, named);
+  measured.insert(functions.begin(), functions.end());
+  ASSERT_OK_AND_ASSIGN(std::string list, ReadFileToString(kComplexityList));
+  std::vector<std::string> problems =
+      ComplexityProblems(measured, ParseComplexityList(list));
+  for (std::string &problem : UnnamedStatementProblems(names, named)) {
+    problems.push_back(std::move(problem));
+  }
   EXPECT_TRUE(problems.empty()) << absl::StrJoin(problems, "\n");
 }
 

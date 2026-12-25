@@ -1,0 +1,24 @@
+# The statements, triggers and functions of dcfs's SQL with more than 7
+# constructs (dcfs/testonly/sql_simple_test.cc says what a construct is and
+# what the test does not see), one row each:
+#   PATH|NAME|KIND|NUMBER
+# KIND is sql_statement (PATH the header, NAME the constant), sql_function
+# (the file and the function, over the statements it names itself) or
+# sql_trigger. The number is exact and only falls: a higher one is refused,
+# a lower one is stale and the test says the line to write, and a new one
+# above 7 is not added here: split the logic, a join or a condition fewer
+# (F3097; russ, 2026-12-24: "ok"; Product, the same day, the threshold at the
+# break of the numbers). A new row needs a Grows: line.
+# kSqlListCoveredNew and kSqlClearCoveredNew are one text
+# (kSqlCoveredNewText) with two heads, and so are the functions that run
+# them: a mend of the text lowers all four rows.
+# fsck's Inspect is a list of checks one after the other, not one logic.
+# shrink-only: bar-count
+dcfs/fsck.cc|Inspect|sql_function|13
+dcfs/metadata_cache.cc|ClearCoveredNew|sql_function|11
+dcfs/metadata_cache.cc|ListCoveredNew|sql_function|11
+dcfs/metadata_cache.cc|RecoverDirty|sql_function|8
+dcfs/metadata_cache.cc|StretchSql|sql_function|9
+dcfs/sql_statements.h|kSqlClearCoveredNew|sql_statement|11
+dcfs/sql_statements.h|kSqlFsckDamagedFlags|sql_statement|10
+dcfs/sql_statements.h|kSqlListCoveredNew|sql_statement|11

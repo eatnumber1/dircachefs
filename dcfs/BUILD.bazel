@@ -3508,6 +3508,21 @@ cc_test(
     ],
 )
 
+# The sources of the product, tests left out: //dcfs/testonly:sql_simple_test
+# reads which C++ function names which SQL statement (the complexity of a
+# function's statements), in every file of them, a new one included.
+filegroup(
+    name = "sql_users",
+    srcs = glob(
+        [
+            "*.cc",
+            "*.h",
+        ],
+        exclude = ["*_test.cc"],
+    ),
+    visibility = ["//dcfs/testonly:__pkg__"],
+)
+
 # Step 26.41: all SQL statement string constants dcfs prepares.
 cc_library(
     name = "sql_statements",

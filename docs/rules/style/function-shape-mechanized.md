@@ -1,7 +1,7 @@
 ---
 id: rule-function-shape-mechanized
 kind: local
-mechanized: [style_matcher:happy_path_nested, style_matcher:status_uninitialized, //tools:style_check_test]
+mechanized: [style_matcher:happy_path_nested, style_matcher:status_uninitialized, //tools:style_check_test, //dcfs/testonly:sql_simple_test]
 audience: [author, style-review]
 strength: rule
 section: 1.6a
@@ -42,3 +42,12 @@ untouchable. Is that all right with you?": "Yes"). The pins of
 `Grows:` line as before. A listed function's row in
 `tools/style_checks_allow.txt` holds its measured complexity and only goes
 down: a function that gets worse fails with the two numbers.
+
+**SQL complexity** (russ, 2026-12-24, on "Should we have a SQL complexity
+ratchet?": "ok"). A statement, a trigger or a C++ function (over the
+statements it names itself) with more than 7 JOINs, subqueries, compound
+parts, CASE branches and conditions joined by AND or OR has a row in
+`dcfs/testonly/sql_complexity.txt` with its exact number, which only falls:
+`dcfs/testonly/sql_simple_test.cc` refuses a higher one naming both numbers,
+a lower one as stale with the line to write, and a new one above 7 with the
+fix, to split the logic: a join or a condition fewer, not the text.

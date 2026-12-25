@@ -1330,6 +1330,19 @@ cc_library(
     deps = ["@absl//absl/strings"],
 )
 
+# What makes a statement's text complex, from its tokens: the number the
+# ratchet of sql_simple_test holds (F3097).
+cc_library(
+    name = "sql_complexity",
+    srcs = ["sql_complexity.cc"],
+    hdrs = ["sql_complexity.h"],
+    deps = [
+        ":sql_text",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
 # The check: every database of the scope derived from the schema and the
 # statements, the function run on each against its specification, and every
 # mutant of the statements (SQLite's prepare is wrapped to swap the text: the
@@ -1389,10 +1402,15 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["sql_simple_test.cc"],
-    data = ["sql_exhaustive_todo.txt"],
+    data = [
+        "sql_complexity.txt",
+        "sql_exhaustive_todo.txt",
+        "//dcfs:sql_users",
+    ],
     deps = [
         ":assert_ok_and_assign",
         ":files",
+        ":sql_complexity",
         ":sql_entries",
         ":sql_exhaustive_api",
         "//dcfs:device_id",
