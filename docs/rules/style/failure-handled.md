@@ -23,7 +23,10 @@ compared or branched on by its code. `IgnoreError()`, a cast to void,
 or syscall function of `tools/raw_syscalls_names.txt` that is a statement of
 its own or cast to void, drop it, and the matcher failure_dropped refuses
 them. What the check cannot see, and review must: a status stored and never
-asked, and an `ok()` whose false branch returns another value.
+asked, an `ok()` whose false branch returns another value, and an error looked
+at for one errno with the others dropped. A scan for statuses whose error
+nobody reads found 45 hits outside tests in `dcfs/`, about 4 of them real, so
+there is no matcher for it.
 
 One exception is russ's (below): a call that cannot fail. No form for it
 exists yet. It comes with the first call that needs it, together with the
