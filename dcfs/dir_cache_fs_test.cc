@@ -17800,8 +17800,9 @@ TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3CommitFailsKeepsNoRecord) {
   EXPECT_EQ(OpenFdCount(), fds) << "the held descriptor is still open";
 }
 
-// A chown whose phase 3 fails is replied from the row, so the kernel holds the
-// old owner and group, and asks nothing before it checks a chmod by them.
+// The kernel may hold the owner and group from before a chown (docs/design.md,
+// "Caller credentials"), and asks nothing before it checks a chmod by them. The
+// row is as old here: the chown's record fails.
 class ChmodAfterAnUnrecordedChownTest : public DirCacheFSTest {
  protected:
   static constexpr mode_t kBefore = 0644;

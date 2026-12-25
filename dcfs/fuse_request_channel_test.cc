@@ -17,7 +17,9 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fuse.h>
-#include <sys/stat.h>
+#include <sched.h>
+#include <sys/socket.h>
+#include <sys/types.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -26,7 +28,9 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/base/log_severity.h"
@@ -37,16 +41,20 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/synchronization/notification.h"
 #include "absl/time/time.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/capability_set.h"
 #include "dcfs/credentials.h"
+#include "dcfs/fd.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/thread_at_fsuid.h"
 #include "gmock/gmock.h"
@@ -92,6 +100,10 @@ struct FakeChannel {
   // result in `cap_fsetid_over`.
   bool read_cap_fsetid_over = false;
   std::optional<absl::StatusOr<bool>> cap_fsetid_over;
+  // If set, FakeGetattr stores CallerModeCapabilitiesOver these ids in
+  // `mode_capabilities`.
+  std::optional<std::pair<uid_t, gid_t>> mode_capabilities_over;
+  std::optional<CapabilitySet> mode_capabilities;
   // If set, FakeGetattr runs it after Caller() and before
   // CallerHasCapFsetid().
   absl::AnyInvocable<void()> between_reads;
@@ -130,6 +142,11 @@ void FakeGetattr(FakeChannel *channel, FuseRequest &fr) {
   if (channel->read_cap_fsetid_over) {
     channel->cap_fsetid_over =
         fr.CallerHasNamespacedCapFsetidOver(channel->proc_dir, 0, 0);
+  }
+  if (channel->mode_capabilities_over.has_value()) {
+    channel->mode_capabilities = fr.CallerModeCapabilitiesOver(
+        channel->proc_dir, channel->mode_capabilities_over->first,
+        channel->mode_capabilities_over->second);
   }
   if (channel->reply_attr_then_fail) {
     struct stat st = {};
@@ -303,6 +320,62 @@ TEST(FuseRequestChannelTest, ACallerInDcfssNamespaceIsNoNamespacedHolder) {
   RunGetattr(channel);
   EXPECT_THAT(channel.cap_fsetid_over,
               testing::Optional(absl_testing::IsOkAndHolds(false)));
+}
+
+// A chmod's capabilities in a user namespace of the caller's own: CAP_FOWNER by
+// the owner's mapping alone, CAP_FSETID by the group's too.
+TEST(FuseRequestChannelTest, ANamespacesModeCapabilitiesGoByTheIdsItMaps) {
+  constexpr uid_t kMapped = 2000;
+  constexpr uint32_t kUnmapped = 3000;
+  ASSERT_OK_AND_ASSIGN(auto ends,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  auto &[here, there] = ends;
+  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+  if (child == 0) {
+    char byte = 0;
+    here = FileDescriptor();
+    bool ok =
+        syscalls::setresuid(kThreadFsuid, kThreadFsuid, kThreadFsuid).ok() &&
+        syscalls::unshare(CLONE_NEWUSER).ok() &&
+        BackingWrite(there, &byte, 1).ok() &&
+        BackingRead(there, &byte, 1).ok();  // the end of the test
+    syscalls::_exit(ok ? 0 : 1);
+  }
+  char byte = 0;
+  ASSERT_THAT(BackingRead(here, &byte, 1), absl_testing::IsOkAndHolds(1));
+  std::string uid_map =
+      absl::StrCat("0 ", kThreadFsuid, " 1\n1 ", kMapped, " 1\n");
+  for (auto [file, map] :
+       {std::pair<std::string_view, std::string_view>("uid_map", uid_map),
+        std::pair<std::string_view, std::string_view>("gid_map", "0 0 1\n")}) {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor fd,
+        syscalls::open(absl::StrCat("/proc/", child, "/", file), O_WRONLY));
+    ASSERT_THAT(BackingWrite(fd, map.data(), map.size()), absl_testing::IsOk());
+  }
+  CapabilitySet fowner;
+  fowner.Add(CAP_FOWNER);
+  CapabilitySet both = fowner;
+  both.Add(CAP_FSETID);
+  for (auto [ids, want] :
+       {std::pair(std::pair<uid_t, gid_t>(kMapped, 0), both),
+        std::pair(std::pair<uid_t, gid_t>(kMapped, kUnmapped), fowner),
+        std::pair(std::pair<uid_t, gid_t>(kUnmapped, 0), CapabilitySet())}) {
+    FakeChannel channel;
+    channel.mode_capabilities_over = ids;
+    channel.request_pid = static_cast<uint32_t>(child);
+    channel.request_uid = kThreadFsuid;
+    RunGetattr(channel);
+    EXPECT_THAT(channel.mode_capabilities,
+                testing::Optional(testing::Property(&CapabilitySet::ToKernel,
+                                                    want.ToKernel())))
+        << ids.first << ":" << ids.second;
+  }
+  here = FileDescriptor();
+  int status = -1;
+  EXPECT_THAT(syscalls::waitpid(child, &status, 0),
+              absl_testing::IsOkAndHolds(child));
+  EXPECT_EQ(status, 0);
 }
 
 // A thread whose effective set lacks CAP_FSETID has none, as its own uid.

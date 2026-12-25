@@ -2998,10 +2998,11 @@ A chmod is the caller's when the SETATTR has a mode: under
 (`fuse_setattr`, fs/fuse/dir.c (Linux v7.3-rc7)). Pinned:
 `FuseSetattrFactsTest.OnlyAChmodSendsAMode`. The kernel has judged it
 (`setattr_prepare`), but by the owner and group it holds, without asking dcfs
-again, and after a chown whose phase 3 failed those are the old ones: the old
-owner could change the mode, and the owner set setgid for a group it is not in.
-Pinned: `FuseSetattrFactsTest.AChmodIsJudgedByTheOwnerHeldAndNothingIsAsked`. So
-the backing filesystem judges again, by its own. A caller in a user namespace
+again. Those are the old ones after a chown that dcfs could not read back, or a
+SETATTR of several changes that failed after its chown: the old owner could
+change the mode, and the owner set setgid for a group it is not in. Pinned:
+`FuseSetattrFactsTest.AChmodIsJudgedByTheOwnerHeldAndNothingIsAsked`. So the
+backing filesystem judges again, by its own. A caller in a user namespace
 that maps the file's owner may change the mode by that namespace's `CAP_FOWNER`
 (`inode_owner_or_capable`, fs/inode.c (Linux v7.3-rc7)), and where it maps the
 group too, keep setgid by its `CAP_FSETID`. Pinned, each by its native half:
@@ -3014,14 +3015,13 @@ its status, read for every caller, shows one. Uid 0 keeps the daemon's.
 
 The backing filesystem cannot judge setgid by groups that dcfs does not know
 (`Credentials::groups_unknown`): `/proc` shows an nfsd thread's own credentials
-and not its client's, and says nothing of a caller in another pid namespace or
-one that has exited. For those a chmod with setgid runs with `CAP_FSETID`, and
-the bit stays as the kernel left it, which has judged by the true groups; the
-owner is still judged by the backing filesystem. What `/proc` shows of nfsd is
-read, not pinned: were it the client's uid with the thread's own groups, a
-client's `chmod g+s` would lose the bit. What that leaves open: after a
-chgrp that dcfs could not record, such a caller can set setgid for the new group
-without being in it.
+and not its client's, and says nothing of a caller in another pid namespace. For
+those a chmod with setgid runs with `CAP_FSETID`, and the bit stays as the
+kernel left it, which has judged by the true groups; the owner is still judged
+by the backing filesystem. What `/proc` shows of nfsd is read, not pinned: were
+it the client's uid with the thread's own groups, a client's `chmod g+s` would
+lose the bit. What that leaves open: while the kernel holds an old group, as
+above, such a caller can set setgid for the new one without being in it.
 
 The tests: `dir_cache_fs_test`'s `ChmodAfterAnUnrecordedChownTest` and
 `ACallerOfUnknownGroupsSetsSetgid`, `caller_capabilities_test`'s
