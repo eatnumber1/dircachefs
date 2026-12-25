@@ -179,7 +179,10 @@ absl::Status ReadAccess(sqlite3::Connection &conn, TableInfo &table) {
       absl::StrJoin(std::vector<std::string>(listed.size(), "?"), ", "), ")");
   ASSIGN_OR_RETURN(
       sqlite3::Statement * count,
-      conn.Prepared(absl::StrCat("SELECT COUNT(*) FROM ", table.name)));
+      // (COUNT(1), not COUNT(*): a statement of the cache's own with the same
+      // text would be in the connection's cache already, and a mutant of it
+      // would not be the one prepared.)
+      conn.Prepared(absl::StrCat("SELECT COUNT(1) FROM ", table.name)));
   return count->ForEachRow([&](sqlite3::Statement &row) {
     table.fixed = row.Column<int64_t>(0) > 0 && table.name != kInodes;
     return absl::OkStatus();
@@ -422,6 +425,63 @@ void DropOrderTerms(Text &t) {
   }
 }
 
+// The end of the call whose `(` is at `open`: the token of its `)`.
+size_t CallEnd(const std::vector<Token> &tokens, size_t open) {
+  int depth = 0;
+  for (size_t j = open; j < tokens.size(); ++j) {
+    depth += tokens[j].text == "(" ? 1 : 0;
+    depth -= tokens[j].text == ")" ? 1 : 0;
+    if (depth == 0) {
+      return j;
+    }
+  }
+  return tokens.size() - 1;
+}
+
+// Whether the token at `i` is the name of a call of one of these aggregates.
+bool IsAggregateCall(const std::vector<Token> &tokens, size_t i) {
+  return i + 1 < tokens.size() && tokens[i + 1].text == "(" &&
+         (Is(tokens[i], "MAX") || Is(tokens[i], "MIN") ||
+          Is(tokens[i], "COUNT"));
+}
+
+// MAX to MIN and MIN to MAX; an aggregate (COUNT too) replaced by a constant,
+// 0, which says it counts nothing.
+void AggregateMutants(Text &t) {
+  for (size_t i = 0; i < t.tokens.size(); ++i) {
+    if (!IsAggregateCall(t.tokens, i)) {
+      continue;
+    }
+    std::string_view other;
+    if (Is(t.tokens[i], "MAX")) {
+      other = "MIN";
+    } else if (Is(t.tokens[i], "MIN")) {
+      other = "MAX";
+    }
+    if (!other.empty()) {
+      t.Replace(i, i + 1, other, absl::StrCat(t.tokens[i].text, " -> ", other));
+    }
+    t.Replace(i, CallEnd(t.tokens, i + 1) + 1, "0",
+              absl::StrCat(t.tokens[i].text, " dropped to 0"));
+  }
+}
+
+// COALESCE's default (its last argument, a number) to the other of 0 and 1.
+void CoalesceDefaults(Text &t) {
+  for (size_t i = 0; i + 1 < t.tokens.size(); ++i) {
+    if (!Is(t.tokens[i], "COALESCE") || t.tokens[i + 1].text != "(") {
+      continue;
+    }
+    size_t end = CallEnd(t.tokens, i + 1);
+    const Token &last = t.tokens[end - 1];
+    if (end >= 2 && IsLiteral(last) && t.tokens[end - 2].text == ",") {
+      t.Replace(end - 1, end, last.text == "0" ? "1" : "0",
+                absl::StrCat("COALESCE default ", last.text, " -> ",
+                             last.text == "0" ? "1" : "0"));
+    }
+  }
+}
+
 std::vector<Mutant> TextMutants(std::string_view sql, const Facts &facts) {
   std::vector<Mutant> out;
   Text text{.sql = sql, .tokens = Tokenize(sql), .facts = facts, .out = out};
@@ -430,6 +490,8 @@ std::vector<Mutant> TextMutants(std::string_view sql, const Facts &facts) {
   OtherLiterals(text);
   OtherIdColumns(text);
   DropOrderTerms(text);
+  AggregateMutants(text);
+  CoalesceDefaults(text);
   return out;
 }
 

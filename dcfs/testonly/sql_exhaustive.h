@@ -204,6 +204,9 @@ struct SqlScopeShape {
 
 struct SqlEntry {
   std::string_view name;
+  // The target that runs it (sql_entry_tests.h): a group of entries a minute
+  // or so long, so that no target is longer.
+  std::string_view group = "core";
   // The tables the specification is about (the plan has these always).
   std::vector<std::string_view> tables;
   // The texts the function prepares (checked: no more, no fewer).

@@ -1374,28 +1374,51 @@ cc_library(
         "@sqlite//:sqlite3",
     ],
 )
-
-# The exhaustive tests of the functions that run statements with logic
-# (sql_simple_test.cc says which statements).
-wrapped_cc_test(
-    name = "sql_exhaustive_test",
-    wrappers = "suite",
-    size = "medium",
-    timeout = "long",
-    srcs = ["sql_exhaustive_test.cc"],
-    visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads its binary
-    linkopts = ["-Wl,--wrap=sqlite3_prepare_v3"],
+# One registered test for each entry of a group (SqlEntry::group), in a library
+# that a target calls with its group's name.
+cc_library(
+    name = "sql_entry_tests",
+    srcs = ["sql_entry_tests.cc"],
+    hdrs = ["sql_entry_tests.h"],
+    visibility = ["//dcfs:__pkg__"],
     deps = [
         ":sql_entries",
         ":sql_exhaustive",
         ":sql_exhaustive_api",
-        "//dcfs:context",
         "@absl//absl/base:nullability",
         "@absl//absl/log",
-        "@absl//absl/status",
-        "@googletest//:gtest_main",
+        "@googletest//:gtest",
     ],
 )
+
+# The exhaustive tests of the functions that run statements with logic
+# (sql_simple_test.cc says which statements), a target for each group of
+# entries, so that none is long; and one for the tests of the check itself.
+[
+    wrapped_cc_test(
+        name = name,
+        wrappers = "suite",
+        size = "medium",
+        timeout = "long",
+        srcs = [source],
+        linkopts = ["-Wl,--wrap=sqlite3_prepare_v3"],
+        visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
+        deps = [
+            ":sql_entries",
+            ":sql_entry_tests",
+            ":sql_exhaustive",
+            ":sql_exhaustive_api",
+            "//dcfs:context",
+            "@absl//absl/status",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for name, source in [
+        ("sql_exhaustive_test", "sql_exhaustive_test.cc"),
+        ("sql_exhaustive_dirty_test", "sql_exhaustive_dirty_test.cc"),
+        ("sql_exhaustive_check_test", "sql_exhaustive_check_test.cc"),
+    ]
+]
 
 cc_test(
     name = "sql_simple_test",

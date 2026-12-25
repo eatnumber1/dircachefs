@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "dcfs/testonly/sql_entry_tests.h"
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+#include "absl/base/nullability.h"
+#include "absl/log/log.h"
+#include "dcfs/testonly/sql_exhaustive.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs {
+namespace {
+
+class EntryTest : public testing::Test {
+ public:
+  explicit EntryTest(size_t index) : index_(index) {}
+
+ private:
+  void TestBody() override {
+    const SqlEntry &entry = SqlEntries()[index_];
+    SqlEntryReport report = SqlCheckEntry(entry);
+    LOG(INFO) << "SQLEXH " << entry.name << " databases=" << report.databases
+              << " mutants=" << report.mutants << " found=" << report.found;
+    EXPECT_THAT(report.problems, testing::IsEmpty());
+  }
+
+  size_t index_;
+};
+
+}  // namespace
+
+bool RegisterEntryTests(std::string_view group) {
+  for (size_t i = 0; i < SqlEntries().size(); ++i) {
+    if (SqlEntries()[i].group != group) {
+      continue;
+    }
+    testing::RegisterTest(
+        "SqlExhaustive", std::string(SqlEntries()[i].name).c_str(), nullptr,
+        nullptr, __FILE__, __LINE__,
+        [i]() -> testing::Test *absl_nonnull { return new EntryTest(i); });
+  }
+  return true;
+}
+
+}  // namespace dcfs

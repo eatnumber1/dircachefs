@@ -3312,6 +3312,8 @@ WRAP_BINARIES = [
     "//dcfs:umount_helper_test_bin",
     "//test/qemu:cthon04_failure_test_bin",
     "//test/qemu:waitexit_test_bin",
+    "//dcfs/testonly:sql_exhaustive_check_test",
+    "//dcfs/testonly:sql_exhaustive_dirty_test",
     "//dcfs/testonly:sql_exhaustive_test",
     "//dcfs/testonly:wrapper_calls_test_bin",
     "//third_party/pynfs:pynfs_runner_cleanup_test_bin",
