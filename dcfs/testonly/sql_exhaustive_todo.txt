@@ -5,10 +5,6 @@
 # An exhaustive test deletes its statement's entry with it; a new statement
 # with logic needs a test, or a Grows: reason to be listed.
 # shrink-only: lines
-SELECT parent, name, id, fuse_gen, mode, nlink, uid, gid, rdev, size, blocks,
-blksize, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s, ctime_ns, btime_s,
-btime_ns FROM subvolumes WHERE id = ? ORDER BY rowid DESC LIMIT 1
-| todo
 SELECT d.rowid, d.name, d.inode, i.attrs_valid, i.fuse_gen, i.backing_ino,
 i.backing_gen, mode, nlink, uid, gid, rdev, size, blocks, blksize, atime_s,
 atime_ns, mtime_s, mtime_ns, ctime_s, ctime_ns, btime_s, btime_ns FROM dentries

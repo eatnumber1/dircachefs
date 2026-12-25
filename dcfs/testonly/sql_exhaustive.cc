@@ -673,6 +673,8 @@ struct Plan {
   Facts facts = {};
   std::vector<int64_t> ids = {};
   std::vector<std::string> names = {};
+  // The entry's own lines (SqlEntry::values), by table.column.
+  absl::btree_map<std::string, SqlCells> values = {};
   bool symmetric = true;                   // no statement orders ids or names
   bool names_ordered = false;              // one orders by name
   bool rowid_matters = false;              // one orders by rowid
@@ -814,6 +816,17 @@ bool NextCombination(std::vector<size_t> &pick,
 std::string Show(const SqlCell &cell);
 std::string Show(const std::vector<SqlCells> &rows);
 
+// The line of a column: the entry's own, else the values table's.
+std::optional<std::vector<SqlCell>> LineOf(const Plan &plan,
+                                           std::string_view table,
+                                           std::string_view column) {
+  auto own = plan.values.find(absl::StrCat(table, ".", column));
+  if (own != plan.values.end()) {
+    return own->second;
+  }
+  return SqlValuesOf(table, column);
+}
+
 // The values a column of a table takes: the ids for a column that names an
 // inode or is an integer key, the names for another key, else the line of
 // the values table (sql_values.cc), and NULL first where the schema allows it.
@@ -828,7 +841,7 @@ std::optional<std::vector<SqlCell>> ColumnValues(const TableInfo &table,
     values.assign(plan.names.begin(), plan.names.end());
   } else {
     std::optional<std::vector<SqlCell>> line =
-        SqlValuesOf(table.name, column.name);
+        LineOf(plan, table.name, column.name);
     if (!line.has_value()) {
       return std::nullopt;
     }
@@ -1106,7 +1119,7 @@ void CollectFacts(Plan &plan) {
   for (const TableInfo &table : plan.tables) {
     for (const ColumnInfo &c : table.columns) {
       std::optional<std::vector<SqlCell>> line =
-          SqlValuesOf(table.name, c.name);
+          LineOf(plan, table.name, c.name);
       if (line.has_value() && !line->empty()) {
         plan.facts.domains[c.name] = *std::move(line);
       }
@@ -1208,6 +1221,9 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
   }
   if (!entry.names.empty()) {
     plan.names.assign(entry.names.begin(), entry.names.end());
+  }
+  for (const auto &[column, line] : entry.values) {
+    plan.values[std::string(column)] = line;
   }
   ReadOrdering(entry, plan);
   for (const TableInfo &table : plan.tables) {
@@ -1387,6 +1403,22 @@ std::vector<SqlCell> Subsets(const std::vector<std::string> &items) {
   return domain;
 }
 
+// The stub ids a scope's rows may have: of each (parent, name), a shared one
+// and an absent one.
+std::vector<SqlCell> StubDomain(const Plan &plan) {
+  std::vector<SqlCell> domain;
+  for (int64_t id : plan.ids) {
+    for (const std::string &name : plan.names) {
+      int64_t first =
+          name.empty() ? 0 : static_cast<unsigned char>(name.front());
+      domain.emplace_back(-((id * kSqlStubScale) + first));
+    }
+  }
+  domain.emplace_back(kSqlSharedStub);
+  domain.emplace_back(kSqlAbsentStub);
+  return domain;
+}
+
 std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
   std::vector<SqlCell> domain;
   if (kind == 'i') {
@@ -1397,6 +1429,8 @@ std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
     domain.assign(plan.ids.begin(), plan.ids.end());
     domain.emplace_back(kSqlSharedNumber);
     domain.emplace_back(kSqlAbsentNumber);
+  } else if (kind == 'u') {  // a stub id: the rows' own, a shared, an absent
+    domain = StubDomain(plan);
   } else if (kind == 'b') {  // a bound: a seq a row may be past
     domain.reserve(static_cast<size_t>(kBoundsMax) + 1);
     for (int64_t bound = 0; bound <= kBoundsMax; ++bound) {

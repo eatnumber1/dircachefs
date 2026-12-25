@@ -336,6 +336,21 @@ TEST(SqlPlants, ListXattrsThatDropsAName) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
+// A stub that answers with another parent, and one that answers nothing.
+TEST(SqlPlants, GetSubvolumeThatAnswersAnotherStub) {
+  SqlEntry other_parent =
+      PlantedEntry("GetSubvolume", [](const std::vector<SqlCells> &rows) {
+        std::vector<SqlCells> wrong = rows;
+        wrong.front().front() = std::get<int64_t>(wrong.front().front()) + 1;
+        return wrong;
+      });
+  EXPECT_THAT(ProblemsOf(other_parent), Contains(HasSubstr("differ")));
+  SqlEntry nothing = PlantedEntry(
+      "GetSubvolume",
+      [](const std::vector<SqlCells> &) { return std::vector<SqlCells>{}; });
+  EXPECT_THAT(ProblemsOf(nothing), Contains(HasSubstr("differ")));
+}
+
 // A record that is whole whatever the set.
 TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
   SqlEntry entry =

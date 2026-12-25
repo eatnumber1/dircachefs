@@ -1905,6 +1905,23 @@ void AppendTime(SqlCells &row, std::optional<absl::Time> time) {
   row.emplace_back(int64_t{ts.tv_nsec});
 }
 
+// A copy's mode to blksize, then its four times, as the columns have them.
+void AppendStat(SqlCells &row, const CachedAttr &attr) {
+  row.insert(row.end(),
+             {int64_t{attr.st.st_mode}, static_cast<int64_t>(attr.st.st_nlink),
+              int64_t{attr.st.st_uid}, int64_t{attr.st.st_gid},
+              static_cast<int64_t>(attr.st.st_rdev), int64_t{attr.st.st_size},
+              int64_t{attr.st.st_blocks}, int64_t{attr.st.st_blksize}});
+  std::optional<StatxTimeSet> times = attr.times;
+  AppendTime(row,
+             times.has_value() ? std::optional(times->atime) : std::nullopt);
+  AppendTime(row,
+             times.has_value() ? std::optional(times->mtime) : std::nullopt);
+  AppendTime(row,
+             times.has_value() ? std::optional(times->ctime) : std::nullopt);
+  AppendTime(row, attr.btime);
+}
+
 // The mutants of FindOldestDirty's statement, which a mark that fails rows
 // runs to recount, and whose result sets flags of the run in memory alone.
 std::vector<SqlEquivalent> OldestDirtyIgnored() {
@@ -2413,22 +2430,10 @@ std::vector<SqlEntry> MakeMarkEntries() {
         if (!copy->valid) {
           return std::vector<SqlCells>{row};
         }
-        row.insert(
-            row.end(),
-            {int64_t{copy->fuse_gen}, static_cast<int64_t>(copy->backing_ino),
-             static_cast<int64_t>(copy->backing_gen), int64_t{copy->st.st_mode},
-             static_cast<int64_t>(copy->st.st_nlink), int64_t{copy->st.st_uid},
-             int64_t{copy->st.st_gid}, static_cast<int64_t>(copy->st.st_rdev),
-             int64_t{copy->st.st_size}, int64_t{copy->st.st_blocks},
-             int64_t{copy->st.st_blksize}});
-        std::optional<StatxTimeSet> times = copy->times;
-        AppendTime(row, times.has_value() ? std::optional(times->atime)
-                                          : std::nullopt);
-        AppendTime(row, times.has_value() ? std::optional(times->mtime)
-                                          : std::nullopt);
-        AppendTime(row, times.has_value() ? std::optional(times->ctime)
-                                          : std::nullopt);
-        AppendTime(row, copy->btime);
+        row.insert(row.end(), {int64_t{copy->fuse_gen},
+                               static_cast<int64_t>(copy->backing_ino),
+                               static_cast<int64_t>(copy->backing_gen)});
+        AppendStat(row, *copy);
         return std::vector<SqlCells>{row};
       },
       .spec = TheHeldCopy,
@@ -2436,6 +2441,60 @@ std::vector<SqlEntry> MakeMarkEntries() {
       // current, which are not unknown.
       .precondition = HoldsHaveTheirCopies,
       .every_argument = true});
+  return entries;
+}
+
+// --- The stubs of the refused names -----------------------------------------
+
+// GetSubvolume: the stub row of the id that was inserted last, or NotFound.
+SqlOutcome TheStubOfId(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  SqlCells last;
+  for (const SqlRow &row : SqlRowsOf(out.after, "subvolumes")) {
+    if (row.Int("id") != Number(args[0])) {
+      continue;
+    }
+    last = {row["parent"], row["name"], row["id"], row["fuse_gen"]};
+    for (std::string_view column : kCopiedColumns) {
+      last.push_back(row[column]);
+    }
+  }
+  if (last.empty()) {
+    out.code = absl::StatusCode::kNotFound;
+    return out;
+  }
+  out.rows = {last};
+  return out;
+}
+
+constexpr int kRowsForTwoStubsOnOneInode = 3;
+
+std::vector<SqlEntry> MakeStubEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(SqlEntry{
+      .name = "GetSubvolume",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "subvolumes"},
+      .statements = {kSqlGetSubvolume},
+      .arguments = "u",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        absl::StatusOr<SubvolumeRow> stub = GetSubvolume(ctx, Number(args[0]));
+        if (!stub.ok()) {
+          return stub.status();
+        }
+        SqlCells row = {stub->parent, stub->name, stub->id,
+                        int64_t{stub->attr.fuse_gen}};
+        AppendStat(row, stub->attr);
+        return std::vector<SqlCells>{row};
+      },
+      .spec = TheStubOfId,
+      // Two stubs and the inode they hang on: the least that has one nodeid
+      // held by two names.
+      .rows_max = kRowsForTwoStubsOnOneInode,
+      // Two names may hold one nodeid (a subvolume moved behind dcfs's
+      // back): the stub the answer is of is the one inserted last.
+      .values = {{"subvolumes.id", {kSqlStubKey, kSqlSharedStub}}}});
   return entries;
 }
 
@@ -2462,6 +2521,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeNameEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeStubEntries()) {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeMarkEntries()) {

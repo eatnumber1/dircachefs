@@ -236,13 +236,18 @@ struct SqlEntry {
   // The kinds of its arguments: 'i' an inode id, 'k' a set of names (the
   // letters of them, as text), 'n' one name (each of the scope's), 'o' a
   // backing inode number (each row's own key, the number rows share and one no
-  // row has), 'b' a bound (0, 1 or 2: a seq), 'm' a set of inode ids (decimal,
-  // comma between, as text).
+  // row has), 'u' a stub id (each stub's own, a shared one and an absent one),
+  // 'b' a bound (0, 1 or 2: a seq), 'm' a set of inode ids (decimal, comma
+  // between, as text).
   std::string_view arguments;
   SqlFunction function;
   SqlSpec spec;
   // Where the default scope is too small (say why at the entry):
   int rows_max = kSqlDefaultRowsMax;
+  // The values columns take, as `table.column`, in place of the line of the
+  // values table: for a column whose rows must meet in this entry (two stubs
+  // of one id) that no other entry wants to.
+  absl::btree_map<std::string_view, SqlCells> values = {};
   // Why the scopes have more than kSqlDatabasesMax databases in all, when it
   // has: the entry says what the larger scope finds that a smaller one would
   // not, and what it costs. Empty for an entry under the limit (and one that is
@@ -302,6 +307,10 @@ constexpr int64_t kSqlStubScale = 1000;
 // (the arguments of kind 'o' take these and each row's own).
 constexpr int64_t kSqlSharedNumber = 7;
 constexpr int64_t kSqlAbsentNumber = 9;
+// A stub id that several rows may have (the arguments of kind 'u' take it, the
+// stubs' own and one that no row has, kSqlAbsentStub).
+constexpr int64_t kSqlSharedStub = -1;
+constexpr int64_t kSqlAbsentStub = -2;
 
 // The attribute columns (statx's) take their values together: each tuple is a
 // row's attributes, a column's value by its name (none: all NULL; a
