@@ -1409,7 +1409,9 @@ cc_library(
             ":sql_exhaustive",
             ":sql_exhaustive_api",
             "//dcfs:context",
+            "//dcfs:sqlite",
             "@absl//absl/status",
+            "@absl//absl/status:statusor",
             "@googletest//:gtest_main",
         ],
     )

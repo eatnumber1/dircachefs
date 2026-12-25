@@ -57,12 +57,14 @@ namespace dcfs {
 namespace {
 
 // What the wrapped prepare does: notes the text, and prepares `to` where the
-// text is `from`.
+// text is `from` and the function prepares it (not the framework, whose own
+// preparing of the same text would leave the function's cached).
 struct PrepareHook {
   std::string from = {};
   std::string to = {};
   std::vector<std::string> *absl_nullable record = nullptr;
   bool in_function = false;  // the texts prepared are the function's
+  int64_t swaps = 0;         // times `to` was prepared in place of `from`
 };
 
 PrepareHook &TheHook() {
@@ -1619,12 +1621,19 @@ void CheckPrepared(const SqlEntry &entry,
 // How many databases of the scope tell `mutant` from the original (it stops
 // at the first). A mutant listed as changing nothing is run only to the
 // default bound of rows, not the scope's raised one.
-absl::StatusOr<int64_t> Differing(const SqlEntry &entry, const Plan &plan,
-                                  const Mutant &mutant, bool listed) {
+// What a scope made of a mutant.
+struct MutantRun {
+  int64_t differing = 0;  // runs that differ from the specification
+  int64_t swaps = 0;      // times the mutant's text was the one prepared
+};
+
+absl::StatusOr<MutantRun> Differing(const SqlEntry &entry, const Plan &plan,
+                                    const Mutant &mutant, bool listed) {
   ASSIGN_OR_RETURN(sqlite3::Connection conn,
                    EmptyConnection(WithSchema(entry, mutant.script)));
   TheHook().from = mutant.from;
   TheHook().to = mutant.to;
+  TheHook().swaps = 0;
   ScopeRun run(plan, entry, std::move(conn));
   absl::StatusOr<ScopeResult> result =
       run.Run(true, listed ? std::min(plan.rows_max, kSqlDefaultRowsMax)
@@ -1632,7 +1641,7 @@ absl::StatusOr<int64_t> Differing(const SqlEntry &entry, const Plan &plan,
   TheHook().from.clear();
   TheHook().to.clear();
   RETURN_IF_ERROR(result.status());
-  return result->differing;
+  return MutantRun{.differing = result->differing, .swaps = TheHook().swaps};
 }
 
 // Runs the scopes with `mutant` in place, and says what is wrong with the
@@ -1642,12 +1651,21 @@ absl::StatusOr<std::optional<std::string>> CheckMutant(
     const Mutant &mutant) {
   bool listed = Listed(entry, mutant.description);
   int64_t differing = 0;
+  int64_t swaps = 0;
   for (const Plan &plan : plans) {
-    ASSIGN_OR_RETURN(int64_t found, Differing(entry, plan, mutant, listed));
-    differing += found;
+    ASSIGN_OR_RETURN(MutantRun run, Differing(entry, plan, mutant, listed));
+    differing += run.differing;
+    swaps += run.swaps;
     if (differing > 0) {
       break;
     }
+  }
+  // (A mutant of the schema has no text to swap: it is the connection's.)
+  if (swaps == 0 && !mutant.from.empty()) {
+    return absl::StrCat(mutant.description,
+                        ": the mutant never ran: its text was not prepared "
+                        "in the scope (or was in the connection's cache "
+                        "already), so nothing tells it from the original");
   }
   if (differing > 0 && listed) {
     return absl::StrCat(mutant.description,
@@ -1797,7 +1815,7 @@ extern "C" int __wrap_sqlite3_prepare_v3(sqlite3 *absl_nonnull db,
   if (hook.record != nullptr && hook.in_function) {
     hook.record->emplace_back(text);
   }
-  if (hook.from.empty() || text != hook.from) {
+  if (!hook.in_function || hook.from.empty() || text != hook.from) {
     return __real_sqlite3_prepare_v3(db, sql, size, flags, stmt, tail);
   }
   [[gnu::section("dcfs_wrappers"),
@@ -1806,6 +1824,7 @@ extern "C" int __wrap_sqlite3_prepare_v3(sqlite3 *absl_nonnull db,
           "__dcfs_wrapper_calls_"
           "sqlite3_prepare_v3"){dcfs::WrapperScope::kSuite, ""};
   calls.Fired();
+  ++hook.swaps;
   int rc = __real_sqlite3_prepare_v3(
       db, hook.to.data(), static_cast<int>(hook.to.size()), flags, stmt, tail);
   // The caller checks that the whole text was one statement: say it was.

@@ -12,7 +12,11 @@
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
 #include "dcfs/context.h"
+#include "dcfs/sqlite.h"
+#include "dcfs/testonly/invariant_rules.h"
 #include "dcfs/testonly/sql_exhaustive.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -190,6 +194,28 @@ TEST(SqlCheck, ReportsTwoMutantsOfOneName) {
   entry.vary = {"dentries.inode"};
   EXPECT_THAT(ProblemsOf(entry),
               Contains(HasSubstr("two mutants have the same name")));
+}
+
+// A text the framework prepares itself (the rules it skips a database by) is
+// in the connection's cache before the function runs: a mutant of it is never
+// the one prepared, and a check that did not say so would call it equivalent.
+TEST(SqlCheck, ReportsAMutantThatNeverRan) {
+  SqlEntry entry = EntryOf("IsDirComplete");
+  static constexpr std::string_view kRules = kSqlStubRuleViolations;
+  entry.tables = {"dentries", "subvolumes"};
+  entry.vary = {"dentries.inode"};
+  entry.statements = {kRules};
+  entry.function = [](Context &ctx, std::span<const SqlCell>)
+      -> absl::StatusOr<std::vector<SqlCells>> {
+    ASSIGN_OR_RETURN(sqlite3::Statement * dump, ctx.db.Prepared(kRules));
+    RETURN_IF_ERROR(dump->ForEachRow(
+        [](sqlite3::Statement &) { return absl::OkStatus(); }));
+    return std::vector<SqlCells>{};
+  };
+  entry.spec = [](const SqlDb &db, std::span<const SqlCell>) {
+    return SqlOutcome{.after = db};
+  };
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("the mutant never ran")));
 }
 
 TEST(SqlCheck, ReportsAnEmptyScope) {
