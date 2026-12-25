@@ -849,10 +849,12 @@ absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
 absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
                                          std::string_view name);
 
-// Whether the backing filesystem can list `dir`: reads its names, to the last,
-// and records nothing. For a listing one of whose names could not be read: that
-// name's inode alone, or the directory too?
-absl::Status CheckNamesReadable(Context &ctx, InodeId dir);
+// Whether the backing filesystem can list `dir`, a name of which `failed` to be
+// resolved: that name's inode alone, or the directory too? Reads its names, to
+// the last or to an interrupt, and records nothing. OK, and nothing is read, if
+// the failure was dcfs's own.
+absl::Status CheckNamesReadable(Context &ctx, InodeId dir,
+                                const absl::Status &failed);
 
 // --- Create-family ops (step 4.2) ------------------------------------------
 //

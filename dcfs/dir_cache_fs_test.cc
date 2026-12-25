@@ -25581,6 +25581,59 @@ TEST_F(ListingPartsTest, ADirectoryThatCannotBeReadGivesNoNames) {
   EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(whole_)));
 }
 
+// An interrupt ends the look at the directory before its next getdents64: the
+// listing then ends before the name, as if that were bad alone.
+TEST_F(ListingPartsTest, AnInterruptEndsTheLookAtTheDirectory) {
+  Build();
+  // Of the interruption points, the first is before the name's probe.
+  for (int at : {2, 3}) {
+    SCOPED_TRACE(at);
+    Lose({Name(1)});
+    NameToHandleFailure() = EIO;
+    interrupts_.checkpoints = 0;
+    interrupts_.at = at;
+    CountBackingCalls reads("getdents64");
+    observers_->Add(&reads);
+    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
+    observers_->Remove(&reads);
+    EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+    EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
+    EXPECT_EQ(reads.count, 0);
+  }
+}
+
+// A name whose record the cache cannot make (its disk is full) says nothing of
+// the backing's directory, which is not read for it.
+TEST_F(ListingPartsTest, ANameThatCannotBeRecordedReadsNoDirectory) {
+  Build();
+  Lose({Name(1)});
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_present BEFORE UPDATE ON "
+                       "dentries WHEN NEW.state = 'present' "
+                       "BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  CountBackingCalls reads("getdents64");
+  observers_->Add(&reads);
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
+  observers_->Remove(&reads);
+  EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+  EXPECT_THAT(List(d_, false, part.next), Not(IsOk()));
+  EXPECT_EQ(reads.count, 0);
+}
+
+// A name that cannot be read in a directory that is found changed is asked for
+// again once that is read anew: the listing is of all that is there now.
+TEST_F(ListingPartsTest, AChangedDirectoryIsReadAgainAfterAFailedProbe) {
+  Build();
+  Lose({Name(1)});
+  WriteFile(Path("d/new"));
+  NameToHandleFailure() = EIO;
+  std::vector<std::string> now = whole_;
+  now.emplace_back("new");
+  EXPECT_THAT(List(d_, false),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(now)));
+  EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
+}
+
 // A name that is there needs its row, whose number is its offset: one that a
 // change of the directory kept from being recorded is EAGAIN, not asked again.
 TEST_F(ListingPartsTest, AnUnrecordedNameIsEagain) {

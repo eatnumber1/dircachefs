@@ -4523,7 +4523,7 @@ absl::Status DirCacheFS::ResolveForListing(
       // The listing ends before this name if it is that name alone. If the
       // directory itself cannot be read, the backing's listing gives none.
       resolved.stopped = std::move(result).status();
-      return CheckNamesReadable(ctx_, dir);
+      return CheckNamesReadable(ctx_, dir, resolved.stopped);
     }
     ASSIGN_OR_RETURN(LookupResult cached, CachedLookup(ctx_, dir, row.name));
     // One that is there needs its row, whose number is its offset. One that is

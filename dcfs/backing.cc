@@ -3021,12 +3021,16 @@ absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
   return result;
 }
 
-absl::Status CheckNamesReadable(Context &ctx, InodeId dir) {
+absl::Status CheckNamesReadable(Context &ctx, InodeId dir,
+                                const absl::Status &failed) {
+  if (ProducedByDcfs(failed) || ctx.interrupts->Interrupted()) {
+    return absl::OkStatus();
+  }
   ASSIGN_OR_RETURN(FileDescriptor dir_fd,
                    OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY));
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
   std::vector<ListedName> names;
-  for (bool more = true; more;) {
+  for (bool more = true; more && !ctx.interrupts->Interrupted();) {
     names.clear();
     ASSIGN_OR_RETURN(more, ReadNames(ctx, dir_fd, std::span<uint64_t>(buf),
                                      /*first_place=*/0, names));
