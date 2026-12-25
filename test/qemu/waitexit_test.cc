@@ -695,6 +695,58 @@ TEST_F(WaithandlesTest, WaitheldFailsOnceTheDaemonHasEnded) {
   EXPECT_EQ(daemon->Exit(), 0);
 }
 
+TEST_F(WaithandlesTest, WaitheldFailsForADaemonThatIsGone) {
+  auto daemon = StartHolder();
+  EndHolder();
+  EXPECT_EQ(daemon->Exit(), 0);
+  std::string client = absl::StrCat(dcfs::syscalls::getpid());
+  Waiter w({daemon->Pid(), dir_, client}, cmd_waitheld);
+  EXPECT_EQ(w.Exit(), 1);
+  EXPECT_NE(w.Stderr().find("the daemon " + daemon->Pid() + " ended"),
+            std::string::npos);
+}
+
+// The daemon ends after the poll that saw it alive: the look at it finds no
+// /proc entry, and the next poll says that it ended.
+TEST_F(WaithandlesTest, WaitheldLooksAtADaemonThatHasJustEnded) {
+  auto daemon = StartHolder();
+  EndHolder();
+  EXPECT_EQ(daemon->Exit(), 0);
+  std::string client = absl::StrCat(dcfs::syscalls::getpid());
+  ResetFakes();
+  g_fake_pidfd_open = true;
+  g_fake_poll = true;
+  *g_poll_steps = {
+      PollStep{.rc = 0, .revents = 0, .err = 0},
+      PollStep{.rc = 1, .revents = POLLIN, .err = 0},
+  };
+  Waiter w({daemon->Pid(), dir_, client}, cmd_waitheld);
+  ResetFakes();
+  EXPECT_EQ(w.Exit(), 1);
+  EXPECT_NE(w.Stderr().find("the daemon " + daemon->Pid() + " ended"),
+            std::string::npos);
+}
+
+TEST_F(WaithandlesTest, WaitheldPollsAgainAfterASignalAndReportsAnError) {
+  std::string self = absl::StrCat(dcfs::syscalls::getpid());
+  ResetFakes();
+  g_fake_poll = true;
+  *g_poll_steps = {
+      PollStep{.rc = -1, .revents = 0, .err = EINTR},
+      PollStep{.rc = -1, .revents = 0, .err = ENOMEM},
+  };
+  Waiter w({self, dir_, self}, cmd_waitheld);
+  ResetFakes();
+  EXPECT_EQ(w.Exit(), 2);
+  EXPECT_NE(w.Stderr().find("ERR ENOMEM"), std::string::npos);
+}
+
+TEST_F(WaithandlesTest, WaitheldOfADirectoryThatIsNotThereExitsTwo) {
+  std::string self = absl::StrCat(dcfs::syscalls::getpid());
+  Waiter w({self, dir_ + "/absent", self}, cmd_waitheld);
+  EXPECT_EQ(w.Exit(), 2);
+}
+
 TEST_F(WaithandlesTest, WaitheldWithoutAClientExitsTwo) {
   Waiter w({"1", dir_}, cmd_waitheld);
   EXPECT_EQ(w.Exit(), 2);

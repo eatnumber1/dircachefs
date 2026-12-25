@@ -241,7 +241,7 @@ int cmd_waitheld(char *const args[], int count) {
       printf("the daemon %s ended, where a freeze was to hold it\n", args[0]);
       rc = 1;
     } else {
-      over = over || gone[1] || (fds[1].revents & POLLIN);
+      if (gone[1] || (fds[1].revents & POLLIN)) over = 1;
       looks =
           held_on(args[0], dir.st_dev, where, sizeof(where)) ? looks + 1 : 0;
       if (looks == kLooks) {
