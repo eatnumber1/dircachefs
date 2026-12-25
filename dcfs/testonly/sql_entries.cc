@@ -14,6 +14,7 @@
 #include <initializer_list>
 #include <limits>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -22,11 +23,17 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/log_severity.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
+#include "absl/log/globals.h"
+#include "absl/random/bit_gen_ref.h"
+#include "absl/random/distributions.h"
+#include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -39,6 +46,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/sql_statements.h"
+#include "dcfs/subvolume.h"
 #include "dcfs/testonly/sql_exhaustive.h"
 
 namespace dcfs {
@@ -2573,6 +2581,220 @@ SqlOutcome TheListing(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// --- SetRefused ---------------------------------------------------------
+
+// The statx of a subvolume's root that SetRefused is given: its attributes
+// (each its own number), three times and a birth time.
+constexpr uint32_t kRootMode = 16832;  // a directory, 0700
+constexpr uint32_t kRootNlink = 5;
+constexpr uint32_t kRootUid = 1000;
+constexpr uint32_t kRootGid = 1001;
+constexpr uint32_t kRootRdevMajor = 3;
+constexpr uint32_t kRootRdevMinor = 5;
+constexpr int64_t kRootRdev = (int64_t{kRootRdevMajor} << 8) | kRootRdevMinor;
+constexpr uint64_t kRootSize = 100;
+constexpr uint64_t kRootBlocks = 7;
+constexpr uint32_t kRootBlksize = 4096;
+// The seconds of the times, and their nanoseconds, in the order atime, mtime,
+// ctime, btime; and a nanosecond field of a second or more, no time.
+constexpr std::array<int64_t, 4> kRootSeconds = {1000, 2000, 3000, 4000};
+constexpr std::array<int64_t, 4> kRootNanos = {1, 2, 3, 4};
+constexpr uint32_t kNoTimeNanos = 1'000'000'001;
+
+// The three roots: with every time, with the times and no birth time, and
+// with times that are none (a birth time still).
+constexpr int64_t kRootWithoutBirth = 1;
+constexpr int64_t kRootNoTimes = 2;
+
+struct statx RootStatx(int64_t kind) {
+  struct statx stx = {};
+  stx.stx_mode = static_cast<uint16_t>(kRootMode);
+  stx.stx_nlink = kRootNlink;
+  stx.stx_uid = kRootUid;
+  stx.stx_gid = kRootGid;
+  stx.stx_rdev_major = kRootRdevMajor;
+  stx.stx_rdev_minor = kRootRdevMinor;
+  stx.stx_size = kRootSize;
+  stx.stx_blocks = kRootBlocks;
+  stx.stx_blksize = kRootBlksize;
+  std::array<struct statx_timestamp *, kRootSeconds.size()> times = {
+      &stx.stx_atime, &stx.stx_mtime, &stx.stx_ctime, &stx.stx_btime};
+  for (size_t t = 0; t < times.size(); ++t) {
+    times.at(t)->tv_sec = kRootSeconds.at(t);
+    times.at(t)->tv_nsec = static_cast<uint32_t>(kRootNanos.at(t));
+  }
+  if (kind == kRootNoTimes) {
+    stx.stx_mtime.tv_nsec = kNoTimeNanos;
+  }
+  if (kind != kRootWithoutBirth) {
+    stx.stx_mask = STATX_BTIME;
+  }
+  return stx;
+}
+
+// The boundaries: two subvolumes' (the stub ids, as the database may hold one
+// of them, and their generations), and a placeholder.
+constexpr int64_t kBoundaryA = -3;
+constexpr int64_t kBoundaryB = -5;
+constexpr uint32_t kGenerationA = 7;
+constexpr uint32_t kGenerationB = 9;
+// The boundaries as the arguments give them.
+constexpr int64_t kBoundaryOfA = 0;
+constexpr int64_t kBoundaryOfB = 1;
+constexpr int64_t kBoundaryOfAPlaceholder = 2;
+// The argument of the root, and of the boundary; the columns of a stub's row.
+constexpr size_t kRootArgument = 2;
+constexpr size_t kBoundaryArgument = 3;
+constexpr size_t kStubIdColumn = 2;
+constexpr size_t kStubGenerationColumn = 3;
+constexpr uint32_t kPlaceholderSeedFirst = 5;
+constexpr uint32_t kPlaceholderSeedSecond = 8;
+constexpr int kRowsForADirectoryANameAndAStub = 3;
+
+// The generator a placeholder's generation is drawn from: one the
+// specification has too, not the harness's, which every run advances.
+std::mt19937_64 PlaceholderGenerator() {
+  std::seed_seq seed{kPlaceholderSeedFirst, kPlaceholderSeedSecond};
+  return std::mt19937_64(seed);
+}
+
+BoundaryIdentity BoundaryOf(int64_t kind) {
+  if (kind == kBoundaryOfA) {
+    return SubvolumeIdentity{.nodeid = static_cast<uint64_t>(kBoundaryA),
+                             .generation = kGenerationA};
+  }
+  if (kind == kBoundaryOfB) {
+    return SubvolumeIdentity{.nodeid = static_cast<uint64_t>(kBoundaryB),
+                             .generation = kGenerationB};
+  }
+  return Placeholder{};
+}
+
+// The stub row of the name, if there is one.
+SqlCells *absl_nullable StubRowOf(SqlDb &db, const SqlCell &parent,
+                                  const SqlCell &name) {
+  SqlTable &stubs = db.at("subvolumes");
+  for (SqlCells &row : stubs.rows) {
+    if (row[0] == parent && row[1] == name) {
+      return &row;
+    }
+  }
+  return nullptr;
+}
+
+// The attributes a stub takes from a root: the root's, and for a root whose
+// times are none the times of the stub that was there with this id (kept), or
+// the epoch.
+SqlCells RootColumns(int64_t kind, const SqlCells *absl_nullable kept) {
+  constexpr size_t kFirstTime = 8;  // after mode to blksize in the columns
+  SqlCells columns = {int64_t{kRootMode},
+                      int64_t{kRootNlink},
+                      int64_t{kRootUid},
+                      int64_t{kRootGid},
+                      kRootRdev,
+                      int64_t{kRootSize},
+                      int64_t{kRootBlocks},
+                      int64_t{kRootBlksize}};
+  for (size_t t = 0; t < kRootSeconds.size(); ++t) {
+    bool birth = t + 1 == kRootSeconds.size();
+    bool given = birth ? kind != kRootWithoutBirth : kind != kRootNoTimes;
+    if (given) {
+      columns.emplace_back(kRootSeconds[t]);
+      columns.emplace_back(kRootNanos[t]);
+    } else if (!birth) {
+      // The columns of the row that was there: the same place in its row.
+      constexpr size_t kStubFirstTime = 4 + kFirstTime;
+      size_t at = kStubFirstTime + (2 * t);
+      columns.push_back(kept != nullptr ? (*kept)[at] : SqlCell{int64_t{0}});
+      columns.push_back(kept != nullptr ? (*kept)[at + 1]
+                                        : SqlCell{int64_t{0}});
+    } else {
+      columns.emplace_back();
+      columns.emplace_back();
+    }
+  }
+  return columns;
+}
+
+// SetRefused: NotFound if the directory has no row; else the name is refused,
+// made or replaced in place, and its stub is the boundary's (a placeholder
+// keeps the id and generation of the placeholder that was there, or takes the
+// next of the counter and a generation of the generator the function is
+// given); the stub's attributes are the root's. The answer is the stub's id.
+SqlOutcome TheRefusal(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  if (!HasInode(out.after, Number(args[0]))) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  SqlCell name = SqlCell(Text(args[1]));
+  PutName(out.after, args[0], name, "refused", SqlCell{});
+  SqlCells *absl_nullable there = StubRowOf(out.after, args[0], name);
+  int64_t id = kBoundaryA;
+  int64_t generation = kGenerationA;
+  if (Number(args[kBoundaryArgument]) == kBoundaryOfB) {
+    id = kBoundaryB;
+    generation = kGenerationB;
+  } else if (Number(args[kBoundaryArgument]) == kBoundaryOfAPlaceholder) {
+    if (there != nullptr &&
+        Number((*there)[kStubIdColumn]) >= kFirstPlaceholderStub) {
+      id = Number((*there)[kStubIdColumn]);
+      generation = Number((*there)[kStubGenerationColumn]);
+    } else {
+      SqlRow state = SqlRowsOf(out.after, "cache_state").front();
+      id = state["last_placeholder_id"] == SqlCell{}
+               ? kFirstPlaceholderStub
+               : state.Int("last_placeholder_id") + 1;
+      state["last_placeholder_id"] = id;
+      std::mt19937_64 gen = PlaceholderGenerator();
+      generation = absl::Uniform(absl::IntervalClosedClosed, gen, uint32_t{1},
+                                 std::numeric_limits<uint32_t>::max());
+    }
+  }
+  bool kept = there != nullptr && Number((*there)[kStubIdColumn]) == id;
+  SqlCells columns =
+      RootColumns(Number(args[kRootArgument]), kept ? there : nullptr);
+  constexpr size_t kIdentityColumns = 4;
+  if (there != nullptr) {
+    (*there)[kStubIdColumn] = id;
+    (*there)[kStubGenerationColumn] = generation;
+    std::ranges::copy(columns, there->begin() + kIdentityColumns);
+  } else {
+    SqlCells row = {args[0], name, id, generation};
+    row.insert(row.end(), columns.begin(), columns.end());
+    out.after.at("subvolumes").rows.push_back(std::move(row));
+  }
+  out.rows = {{id}};
+  return out;
+}
+
+// The columns of the stub that is found, which SetRefused reads for its id
+// and its times only: a select of another column for one of the rest, or of
+// the birth time's, changes nothing it uses.
+std::vector<SqlEquivalent> UnusedColumnsOfTheFoundStub() {
+  static const absl::NoDestructor<std::vector<std::string>> kNames([] {
+    constexpr std::string_view kPrefix =
+        "SELECT parent, name, id, fuse_gen, mode,: selects ";
+    std::vector<std::string> names;
+    for (std::string_view change :
+         {"mode for nlink", "uid for nlink", "nlink for uid", "gid for uid",
+          "uid for gid", "rdev for gid", "gid for rdev", "size for rdev",
+          "rdev for size", "blocks for size", "size for blocks",
+          "blksize for blocks", "blocks for blksize", "atime_s for blksize",
+          "ctime_ns for btime_s", "btime_ns for btime_s"}) {
+      names.push_back(absl::StrCat(kPrefix, change));
+    }
+    return names;
+  }());
+  std::vector<SqlEquivalent> listed;
+  for (const std::string &name : *kNames) {
+    listed.push_back({.mutant = name,
+                      .reason = "the row found is read for its id and its "
+                                "times; the other columns are read and "
+                                "dropped"});
+  }
+  return listed;
+}
+
 std::vector<SqlEntry> MakeStubEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -2643,6 +2865,57 @@ std::vector<SqlEntry> MakeStubEntries() {
                                     .names = 1,
                                     .values = JoinValues()}},
       .precondition = ValidAttributesAreThere});
+  entries.push_back(SqlEntry{
+      .name = "SetRefused",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "subvolumes", "cache_state"},
+      .statements = {kSqlRequireInode, kSqlPutDentry, kSqlFindSubvolume,
+                     kSqlPutSubvolume, kSqlGetLastPlaceholderId,
+                     kSqlSetLastPlaceholderId},
+      // The directory, the name, the root (one of three) and the boundary (a
+      // subvolume or another, or a placeholder). The counter of the
+      // placeholders is NULL in every database (cache_state is one fixed
+      // row), so "the next of the counter" is tested here only from none:
+      // a counter that has run, two placeholders of one cache with
+      // consecutive ids, is MetadataCacheTest.EachPlaceholderHasANodeidOfItsOwn
+      // (dcfs/metadata_cache_test.cc).
+      .arguments = "inbb",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        // A root whose times are none is logged each time: not a line for
+        // each of the runs.
+        absl::ScopedStderrThreshold quiet(absl::LogSeverityAtLeast::kError);
+        std::mt19937_64 gen = PlaceholderGenerator();
+        absl::BitGenRef harness = ctx.rng;
+        ctx.rng = gen;
+        absl::Cleanup restore = [&] { ctx.rng = harness; };
+        ASSIGN_OR_RETURN(InodeId id,
+                         SetRefused(ctx, Number(args[0]), Text(args[1]),
+                                    RootStatx(Number(args[2])),
+                                    BoundaryOf(Number(args[3]))));
+        return std::vector<SqlCells>{{id}};
+      },
+      .spec = TheRefusal,
+      // A directory, a name and a stub: three rows; the attributes of the
+      // stub's row are the root's or one tuple's.
+      .rows_max = kRowsForADirectoryANameAndAStub,
+      .attribute_tuples = kTuplesOfAJoin,
+      .values = {{"subvolumes.id", {kSqlStubKey, kBoundaryA}}},
+      .equivalent = Joined(
+          {Listed({"INSERT INTO dentries (parent, name, stat: inode -> parent"},
+                  kInodeIsNull),
+           UnrefusingNeverFires(
+               "the trigger wants a name going to present or absent; this "
+               "writes refused"),
+           StubCounterNeverFires(
+               "the stub is written in place, none is deleted, so the "
+               "counter is not touched"),
+           Listed({"SELECT last_placeholder_id FROM cache_st: drop conjunct "
+                   "after WHERE (id ...)",
+                   "UPDATE cache_state SET last_placeholder_: drop conjunct "
+                   "after WHERE (id ...)"},
+                  "cache_state has the one row, whose id is 1"),
+           UnusedColumnsOfTheFoundStub()})});
   return entries;
 }
 

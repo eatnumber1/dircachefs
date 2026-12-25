@@ -375,6 +375,17 @@ TEST(SqlPlants, ListDirThatLeavesOutAnEntry) {
   EXPECT_THAT(ProblemsOf(other_cursor), Contains(HasSubstr("differ")));
 }
 
+// A refusal that answers another stub's id.
+TEST(SqlPlants, SetRefusedThatAnswersAnotherId) {
+  SqlEntry entry =
+      PlantedEntry("SetRefused", [](const std::vector<SqlCells> &rows) {
+        std::vector<SqlCells> wrong = rows;
+        wrong.front().front() = std::get<int64_t>(wrong.front().front()) - 1;
+        return wrong;
+      });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 // A record that is whole whatever the set.
 TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
   SqlEntry entry =
