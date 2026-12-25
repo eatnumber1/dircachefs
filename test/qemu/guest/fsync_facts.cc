@@ -32,6 +32,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/kernel_log.h"
 
 namespace dcfs {
 namespace {
@@ -100,9 +101,14 @@ void FailingDiskTest::TearDown() {
 
 absl::Status FailingDiskTest::Mount(std::string_view fstype,
                                     std::string_view options) const {
-  return BackingMount(dm_->path().c_str(), mount_point_,
-                      std::string(fstype).c_str(), 0,
-                      std::string(options).c_str());
+  absl::Status mounted = BackingMount(dm_->path().c_str(), mount_point_,
+                                      std::string(fstype).c_str(), 0,
+                                      std::string(options).c_str());
+  if (mounted.ok()) return mounted;
+  // What a filesystem found wrong only the kernel's log says.
+  absl::StatusOr<std::string> log = KernelLog();
+  return absl::StatusBuilder(mounted)
+         << "the kernel's log: " << (log.ok() ? *log : log.status().ToString());
 }
 
 absl::Status FailingDiskTest::Unmount() const {

@@ -4125,6 +4125,7 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":guest",
+        ":kernel_log",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:syscalls",
