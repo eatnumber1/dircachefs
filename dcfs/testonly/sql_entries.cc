@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -3172,7 +3173,9 @@ constexpr int64_t kNewBlocks = 67;
 constexpr int64_t kNewBlksize = 68;
 constexpr TimePair kNewMtime{71, 72};
 constexpr TimePair kNewCtime{73, 74};
-constexpr TimePair kNewBtime{75, 76};
+constexpr TimePair kNewBtime{22, 23};
+// The birth time the rows hold that is known (and no reply's).
+constexpr TimePair kOldBtime{81, 82};
 // The modes of the three types, and the type of a mode.
 constexpr std::array<int64_t, 3> kNewModes = {040700, 0100600, 0120700};
 constexpr std::array<int64_t, 3> kRowModes = {040755, 0100644, 0120777};
@@ -3187,10 +3190,8 @@ std::vector<SqlTuple> AttrTuples() {
     tuple["mode"] = mode;
     tuple["atime_s"] = kRowAtimeSeconds;
     tuple["atime_ns"] = kRowAtimeNanoseconds;
-    if (!btime) {
-      tuple["btime_s"] = SqlCell{};
-      tuple["btime_ns"] = SqlCell{};
-    }
+    tuple["btime_s"] = btime ? SqlCell{kOldBtime.seconds} : SqlCell{};
+    tuple["btime_ns"] = btime ? SqlCell{kOldBtime.nanoseconds} : SqlCell{};
     if (!times) {
       for (std::string_view column : kTimeColumns) {
         tuple[column] = SqlCell{};
@@ -3212,11 +3213,31 @@ struct statx_timestamp StatxStamp(const TimePair &time) {
                          .__reserved = 0};
 }
 
-// The statx the arguments describe.
-struct statx AttrStatx(std::span<const SqlCell> args) {
+// What a reply is: the type of its mode, the seconds and nanoseconds of its
+// atime (as the arguments count them), its birth time (0 not reported, 1 the
+// reported kNewBtime, 2 the epoch) and whether its atime is no time (2).
+struct ReplyShape {
+  int64_t type = 0;
+  int64_t seconds = 0;
+  int64_t nanoseconds = 0;
+  int64_t birth = 0;
+  int64_t no_time = 0;
+};
+
+ReplyShape ShapeOfArguments(std::span<const SqlCell> args) {
+  return ReplyShape{.type = Number(args[kTypeArgument]),
+                    .seconds = Number(args[kSecondsArgument]),
+                    .nanoseconds = Number(args[kNanosecondsArgument]),
+                    .birth = Number(args[kBirthArgument]),
+                    .no_time = Number(args[kNoTimeArgument])};
+}
+
+// The statx the shape describes, for the backing inode number `ino`.
+struct statx AttrStatx(const ReplyShape &shape, uint64_t ino) {
   struct statx stx = {};
-  stx.stx_mode = static_cast<uint16_t>(
-      kNewModes.at(static_cast<size_t>(Number(args[kTypeArgument]))));
+  stx.stx_ino = ino;
+  stx.stx_mode =
+      static_cast<uint16_t>(kNewModes.at(static_cast<size_t>(shape.type)));
   stx.stx_nlink = kNewNlink;
   stx.stx_uid = kNewUid;
   stx.stx_gid = kNewGid;
@@ -3225,16 +3246,15 @@ struct statx AttrStatx(std::span<const SqlCell> args) {
   stx.stx_size = kNewSize;
   stx.stx_blocks = kNewBlocks;
   stx.stx_blksize = kNewBlksize;
-  stx.stx_atime.tv_sec = kRowAtimeSeconds - 1 + Number(args[kSecondsArgument]);
-  stx.stx_atime.tv_nsec =
-      Number(args[kNoTimeArgument]) == kNoTimeSelected
-          ? kNoTimeNanos
-          : static_cast<uint32_t>(Number(args[kNanosecondsArgument]));
+  stx.stx_atime.tv_sec = kRowAtimeSeconds - 1 + shape.seconds;
+  stx.stx_atime.tv_nsec = shape.no_time == kNoTimeSelected
+                              ? kNoTimeNanos
+                              : static_cast<uint32_t>(shape.nanoseconds);
   stx.stx_mtime = StatxStamp(kNewMtime);
   stx.stx_ctime = StatxStamp(kNewCtime);
-  if (Number(args[kBirthArgument]) != 0) {
+  if (shape.birth != 0) {
     stx.stx_mask = STATX_BTIME;
-    bool epoch = Number(args[kBirthArgument]) == kBirthEpoch;
+    bool epoch = shape.birth == kBirthEpoch;
     stx.stx_btime = StatxStamp(epoch ? TimePair{0, 0} : kNewBtime);
   }
   return stx;
@@ -3257,47 +3277,462 @@ bool StampKept(const SqlRow &row, int64_t mode, const TimePair &reply) {
          !NotAfter(TimePair{row.Int("atime_s"), row.Int("atime_ns")}, reply);
 }
 
+// The row records a reply whose times are times: its attributes, current,
+// but the atime of a directory or symlink that is later (the birth time only
+// if the reply reports one).
+void RecordReply(const SqlRow &row, const struct statx &stx) {
+  TimePair reply{stx.stx_atime.tv_sec, stx.stx_atime.tv_nsec};
+  bool keep = StampKept(row, stx.stx_mode, reply);
+  row["attrs_valid"] = int64_t{1};
+  row["mode"] = int64_t{stx.stx_mode};
+  row["nlink"] = kNewNlink;
+  row["uid"] = kNewUid;
+  row["gid"] = kNewGid;
+  row["rdev"] = kNewRdev;
+  row["size"] = kNewSize;
+  row["blocks"] = kNewBlocks;
+  row["blksize"] = kNewBlksize;
+  if (!keep) {
+    row["atime_s"] = reply.seconds;
+    row["atime_ns"] = reply.nanoseconds;
+  }
+  row["mtime_s"] = kNewMtime.seconds;
+  row["mtime_ns"] = kNewMtime.nanoseconds;
+  row["ctime_s"] = kNewCtime.seconds;
+  row["ctime_ns"] = kNewCtime.nanoseconds;
+  if ((stx.stx_mask & STATX_BTIME) != 0) {
+    row["btime_s"] = int64_t{stx.stx_btime.tv_sec};
+    row["btime_ns"] = int64_t{stx.stx_btime.tv_nsec};
+  }
+}
+
 // UpdateAttr (metadata_cache.h): NotFound if there is no row; for a reply
 // whose times are no times, the row's attributes unknown and nothing else;
-// else the reply's attributes, current, but the atime of a directory or
-// symlink that is later (the birth time only if the reply reports one).
+// else the row records the reply.
 SqlOutcome AttrUpdated(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
-  struct statx stx = AttrStatx(args);
+  struct statx stx = AttrStatx(ShapeOfArguments(args), 0);
   for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
     if (row.Int("id") != Number(args[0])) {
       continue;
     }
     if (stx.stx_atime.tv_nsec == kNoTimeNanos) {
       row["attrs_valid"] = int64_t{0};
-      return out;
-    }
-    TimePair reply{stx.stx_atime.tv_sec, stx.stx_atime.tv_nsec};
-    bool keep = StampKept(row, stx.stx_mode, reply);
-    row["attrs_valid"] = int64_t{1};
-    row["mode"] = int64_t{stx.stx_mode};
-    row["nlink"] = kNewNlink;
-    row["uid"] = kNewUid;
-    row["gid"] = kNewGid;
-    row["rdev"] = kNewRdev;
-    row["size"] = kNewSize;
-    row["blocks"] = kNewBlocks;
-    row["blksize"] = kNewBlksize;
-    if (!keep) {
-      row["atime_s"] = reply.seconds;
-      row["atime_ns"] = reply.nanoseconds;
-    }
-    row["mtime_s"] = kNewMtime.seconds;
-    row["mtime_ns"] = kNewMtime.nanoseconds;
-    row["ctime_s"] = kNewCtime.seconds;
-    row["ctime_ns"] = kNewCtime.nanoseconds;
-    if ((stx.stx_mask & STATX_BTIME) != 0) {
-      row["btime_s"] = int64_t{stx.stx_btime.tv_sec};
-      row["btime_ns"] = int64_t{stx.stx_btime.tv_nsec};
+    } else {
+      RecordReply(row, stx);
     }
     return out;
   }
   return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+}
+
+// --- UpsertInode ---
+
+// Its two arguments: the backing inode number, and a variant: the digits of
+// the number in base three say, from the least, the probe's generation, its
+// handle, its birth time, the type of the reply's mode, its atime's seconds
+// and nanoseconds, and whether its atime is no time (ReplyShape's).
+constexpr size_t kInoArgument = 0;
+constexpr size_t kVariantArgument = 1;
+constexpr int64_t kBase = 3;
+constexpr int kGenerationPlace = 0;
+constexpr int kHandlePlace = 1;
+constexpr int kBirthPlace = 2;
+constexpr int kTypePlace = 3;
+constexpr int kSecondsPlace = 4;
+constexpr int kNanosecondsPlace = 5;
+constexpr int kNoTimePlace = 6;
+
+int64_t DigitOf(int64_t variant, int place) {
+  for (int p = 0; p < place; ++p) {
+    variant /= kBase;
+  }
+  return variant % kBase;
+}
+
+// The value of a digit at a place: what a variant adds to its number.
+constexpr int64_t ValueOf(int64_t digit, int place) {
+  int64_t value = digit;
+  for (int p = 0; p < place; ++p) {
+    value *= kBase;
+  }
+  return value;
+}
+
+// The ids of the scopes' rows, and their generations (a row's own id plus
+// kSqlDerivedOffset): the probe's is unknown, the first row's, the second's.
+constexpr int64_t kFirstRowId = 2;
+constexpr int64_t kSecondRowId = 3;
+constexpr std::array<int64_t, 3> kProbeGenerations = {
+    0, kFirstRowId + kSqlDerivedOffset, kSecondRowId + kSqlDerivedOffset};
+
+struct ProbeHandle {
+  int type;
+  std::string_view bytes;
+};
+// The probe's handles, and the rows': the same, one of another length, one
+// of another type.
+constexpr std::array<ProbeHandle, 3> kProbeHandles = {
+    ProbeHandle{.type = 2, .bytes = "AB"},
+    ProbeHandle{.type = 2, .bytes = "ABC"},
+    ProbeHandle{.type = 1, .bytes = "AB"}};
+
+// The reply the variant's digits say; the birth time is the identity's.
+ReplyShape ReplyOf(int64_t variant) {
+  return ReplyShape{.type = DigitOf(variant, kTypePlace),
+                    .seconds = DigitOf(variant, kSecondsPlace),
+                    .nanoseconds = DigitOf(variant, kNanosecondsPlace),
+                    .birth = DigitOf(variant, kBirthPlace),
+                    .no_time = DigitOf(variant, kNoTimePlace)};
+}
+
+FileHandle HandleOf(int64_t variant) {
+  const ProbeHandle &probe =
+      kProbeHandles.at(static_cast<size_t>(DigitOf(variant, kHandlePlace)));
+  return FileHandle{.handle_type = probe.type,
+                    .bytes = {probe.bytes.begin(), probe.bytes.end()}};
+}
+
+int64_t GenerationOf(int64_t variant) {
+  return kProbeGenerations.at(
+      static_cast<size_t>(DigitOf(variant, kGenerationPlace)));
+}
+
+absl::StatusOr<std::vector<SqlCells>> RunUpsertInode(
+    Context &ctx, std::span<const SqlCell> args) {
+  int64_t variant = Number(args[kVariantArgument]);
+  struct statx stx = AttrStatx(
+      ReplyOf(variant), static_cast<uint64_t>(Number(args[kInoArgument])));
+  // The generator the new row's fuse_gen is drawn from: one the specification
+  // has too.
+  std::mt19937_64 gen = PlaceholderGenerator();
+  absl::BitGenRef harness = ctx.rng;
+  ctx.rng = gen;
+  absl::Cleanup restore = [&] { ctx.rng = harness; };
+  ASSIGN_OR_RETURN(UpsertResult result,
+                   UpsertInode(ctx, HandleOf(variant), stx,
+                               static_cast<uint64_t>(GenerationOf(variant))));
+  return std::vector<SqlCells>{
+      {result.id, int64_t{result.fuse_gen}, int64_t{result.created}}};
+}
+
+// Whether the row's handle is the probe's, or it has none to tell by.
+bool HandleAgrees(const SqlRow &row, const FileHandle &probe) {
+  if (std::holds_alternative<std::monostate>(row["handle"])) {
+    return true;
+  }
+  return row.Int("handle_type") == probe.handle_type &&
+         std::get<std::string>(row["handle"]) ==
+             std::string(probe.bytes.begin(), probe.bytes.end());
+}
+
+// The birth times agree (BtimesAgree): either is unknown, or they are equal.
+bool BirthsAgree(const SqlRow &row, const struct statx &stx) {
+  if (std::holds_alternative<std::monostate>(row["btime_s"]) ||
+      (stx.stx_mask & STATX_BTIME) == 0) {
+    return true;
+  }
+  return row.Int("btime_s") == stx.stx_btime.tv_sec &&
+         row.Int("btime_ns") == stx.stx_btime.tv_nsec;
+}
+
+// The row a new object gets: the identity, the handle, and the attributes of
+// the reply, which are unknown if its times are no times (its times are then
+// NULL, and its birth time is as reported).
+SqlCells NewInodeRow(const SqlDb &db, int64_t id, uint64_t fuse_gen,
+                     const FileHandle &handle, const struct statx &stx,
+                     int64_t generation) {
+  const SqlTable &inodes = db.at("inodes");
+  SqlCells cells(inodes.columns.size());
+  SqlRow row("inodes", inodes.columns, cells);
+  row["id"] = id;
+  row["backing_ino"] = static_cast<int64_t>(stx.stx_ino);
+  row["backing_gen"] = generation;
+  row["fuse_gen"] = static_cast<int64_t>(fuse_gen);
+  row["handle_type"] = int64_t{handle.handle_type};
+  row["handle"] = std::string(handle.bytes.begin(), handle.bytes.end());
+  row["removing_only_link"] = int64_t{0};
+  // The column's default, which no statement of the entry names.
+  cells.at(
+      static_cast<size_t>(std::ranges::find(inodes.columns, "xattrs_complete") -
+                          inodes.columns.begin())) = int64_t{0};
+  if (stx.stx_atime.tv_nsec != kNoTimeNanos) {
+    RecordReply(row, stx);
+    return cells;
+  }
+  row["attrs_valid"] = int64_t{0};
+  row["mode"] = int64_t{stx.stx_mode};
+  row["nlink"] = kNewNlink;
+  row["uid"] = kNewUid;
+  row["gid"] = kNewGid;
+  row["rdev"] = kNewRdev;
+  row["size"] = kNewSize;
+  row["blocks"] = kNewBlocks;
+  row["blksize"] = kNewBlksize;
+  if ((stx.stx_mask & STATX_BTIME) != 0) {
+    row["btime_s"] = int64_t{stx.stx_btime.tv_sec};
+    row["btime_ns"] = int64_t{stx.stx_btime.tv_nsec};
+  }
+  return cells;
+}
+
+// UpsertInode (metadata_cache.h), with no removed record: the row of the
+// backing inode number whose generation (where both are known), handle
+// (where it has one) and birth time (where both are known) are the object's
+// takes the handle and the reply (a reply whose times are no times leaves
+// the attributes unknown, and the link count as it says), and its fuse_gen
+// and id are the answer; of several such, the one with the greater
+// generation. If none, every row of the number goes (as DeleteInode has it)
+// and a row is made, with the next id, a fuse_gen drawn from the generator,
+// and the reply's attributes.
+SqlOutcome Upserted(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t variant = Number(args[kVariantArgument]);
+  int64_t ino = Number(args[kInoArgument]);
+  struct statx stx = AttrStatx(ReplyOf(variant), static_cast<uint64_t>(ino));
+  FileHandle handle = HandleOf(variant);
+  int64_t generation = GenerationOf(variant);
+  std::vector<SqlRow> all = SqlRowsOf(out.after, "inodes");
+  // In the order the index of (backing_ino, backing_gen) lists them.
+  std::vector<size_t> order(all.size());
+  absl::c_iota(order, size_t{0});
+  std::ranges::sort(order, [&](size_t a, size_t b) {
+    return std::tuple(all[a].Int("backing_gen"), all[a].Int("id")) <
+           std::tuple(all[b].Int("backing_gen"), all[b].Int("id"));
+  });
+  std::optional<size_t> existing;
+  std::vector<int64_t> same_number;
+  // The root's row, made and taken away when the database is made, is the
+  // greatest id there was in an empty one (AUTOINCREMENT's sqlite_sequence).
+  int64_t last_id = kRootInode;
+  for (size_t at : order) {
+    const SqlRow &row = all[at];
+    last_id = std::max(last_id, row.Int("id"));
+    if (row.Int("backing_ino") != ino) {
+      continue;
+    }
+    same_number.push_back(row.Int("id"));
+    int64_t stored = row.Int("backing_gen");
+    bool same = stored == generation || stored == 0 || generation == 0;
+    if (same && HandleAgrees(row, handle) && BirthsAgree(row, stx)) {
+      existing = at;
+    }
+  }
+  if (existing.has_value()) {
+    const SqlRow &row = all[*existing];
+    row["handle_type"] = int64_t{handle.handle_type};
+    row["handle"] = std::string(handle.bytes.begin(), handle.bytes.end());
+    // schema 22 takes this column away.
+    row["removing_only_link"] = int64_t{0};
+    if (stx.stx_atime.tv_nsec == kNoTimeNanos) {
+      row["attrs_valid"] = int64_t{0};
+      row["nlink"] = kNewNlink;
+    } else {
+      RecordReply(row, stx);
+    }
+    out.rows = {{row.Int("id"), row.Int("fuse_gen"), int64_t{0}}};
+    return out;
+  }
+  for (int64_t id : same_number) {
+    RemoveInode(out.after, id);
+  }
+  std::mt19937_64 gen = PlaceholderGenerator();
+  uint32_t fuse_gen =
+      absl::Uniform(absl::IntervalClosedClosed, gen, uint32_t{1},
+                    std::numeric_limits<uint32_t>::max());
+  int64_t id = last_id + 1;
+  out.after.at("inodes").rows.push_back(
+      NewInodeRow(out.after, id, fuse_gen, handle, stx, generation));
+  out.rows = {{id, int64_t{fuse_gen}, int64_t{1}}};
+  return out;
+}
+
+// A row has a handle type if it has a handle.
+bool HandlesAreWhole(const SqlDb &db) {
+  const SqlTable &inodes = db.at("inodes");
+  auto at = [&](std::string_view column) {
+    return static_cast<size_t>(std::ranges::find(inodes.columns, column) -
+                               inodes.columns.begin());
+  };
+  size_t type = at("handle_type");
+  size_t handle = at("handle");
+  return std::ranges::all_of(inodes.rows, [&](const SqlCells &row) {
+    return std::holds_alternative<std::monostate>(row[type]) ==
+           std::holds_alternative<std::monostate>(row[handle]);
+  });
+}
+
+// The variants of the scope that shows which row an object is: each
+// generation, handle and birth time of the probe, and one reply.
+std::vector<int64_t> IdentityVariants() {
+  constexpr int64_t kReplyDigit = 1;  // seconds and nanoseconds of the row's
+  std::vector<int64_t> variants;
+  variants.reserve(ValueOf(1, kTypePlace) + 1);
+  int64_t reply = ValueOf(kReplyDigit, kSecondsPlace) +
+                  ValueOf(kReplyDigit, kNanosecondsPlace);
+  for (int64_t identity = 0; identity < ValueOf(1, kTypePlace); ++identity) {
+    variants.push_back(reply + identity);
+  }
+  // And a reply whose times are no times (the other statements of the match).
+  variants.push_back(ValueOf(kBase - 1, kNoTimePlace));
+  return variants;
+}
+
+// The variants of the scope that shows what is written: each reply, with the
+// probe of the first row's generation and handle, and each birth time; and a
+// reply whose times are none.
+std::vector<int64_t> ReplyVariants() {
+  std::vector<int64_t> variants;
+  for (int64_t birth = 0; birth < kBase; ++birth) {
+    for (int64_t reply = 0; reply < ValueOf(1, kNoTimePlace - kTypePlace);
+         ++reply) {
+      variants.push_back(ValueOf(birth, kBirthPlace) +
+                         ValueOf(reply, kTypePlace));
+    }
+    constexpr int64_t kSomeReply = 1;
+    variants.push_back(ValueOf(birth, kBirthPlace) +
+                       ValueOf(kSomeReply, kSecondsPlace) +
+                       ValueOf(kSomeReply, kNanosecondsPlace) +
+                       ValueOf(kBase - 1, kNoTimePlace));
+  }
+  return variants;
+}
+
+// The rows that tell a birth time of the row's from the probe's: unknown, the
+// reply's, and the epoch.
+std::vector<SqlTuple> BirthTuples() {
+  std::vector<SqlTuple> tuples;
+  for (TimePair birth : {kNewBtime, TimePair{0, 0}}) {
+    SqlTuple tuple = SqlAttributeTuples().at(kDirectoryTuple);
+    tuple["btime_s"] = birth.seconds;
+    tuple["btime_ns"] = birth.nanoseconds;
+    tuples.push_back(std::move(tuple));
+  }
+  return tuples;
+}
+
+// The mutants of what hangs off a row that goes (its names, directory record,
+// symlink target, xattrs, hold and stubs). The stale rows of the scope have
+// none of them. DeleteInode's entry runs the same statement over rows that
+// do, and finds seven of the ten; it lists the other three, for the reasons
+// given here.
+constexpr std::string_view kFoundByDeleteInode =
+    "the rows of the scope have no names, record, target, xattrs, hold or "
+    "stubs; DeleteInode's entry runs the same statement over rows that do, "
+    "and finds it";
+constexpr size_t kListedByDeleteInode = 3;
+constexpr std::array<std::string_view, 7> kDeletedHangers = {
+    "drop trigger inodes_delete_unknowns",
+    "drop trigger subvolumes_dropped",
+    "drop ON DELETE CASCADE of dentries",
+    "drop ON DELETE CASCADE of directories",
+    "drop ON DELETE CASCADE of held_inodes",
+    "drop ON DELETE CASCADE of symlinks",
+    "drop ON DELETE CASCADE of xattrs"};
+
+std::vector<SqlEquivalent> DeletedHangers() {
+  std::vector<SqlEquivalent> equivalent;
+  equivalent.reserve(kDeletedHangers.size() + kListedByDeleteInode);
+  for (std::string_view mutant : kDeletedHangers) {
+    equivalent.push_back({.mutant = mutant, .reason = kFoundByDeleteInode});
+  }
+  // As DeleteInode's entry has them: they change nothing for a deleted
+  // inode.
+  equivalent.push_back(
+      {.mutant = "drop trigger dentries_unrefused",
+       .reason = "its WHEN wants a name going to present or absent; the "
+                 "delete only sets unknown"});
+  equivalent.push_back(
+      {.mutant = "drop ON DELETE CASCADE of subvolumes",
+       .reason = "the trigger dentries_refused_deleted removes the stubs of "
+                 "the names that go with the inode, and no stub is left "
+                 "without a name (SqlPossible)"});
+  equivalent.push_back(
+      {.mutant = "drop trigger dentries_refused_deleted",
+       .reason = "the stub rows of the names that go are the ones the "
+                 "inode's own cascade removes, and counts once either way"});
+  return equivalent;
+}
+
+std::vector<SqlEntry> MakeUpsertEntries() {
+  std::vector<SqlEntry> entries;
+  // The rows' handles are of type 2 (not the fuse_gen's 1, which a select of
+  // the wrong column would be taken for), and two lengths: the probe's other
+  // type and length are the mismatches.
+  absl::btree_map<std::string_view, SqlCells> matching = {
+      {"inodes.handle_type", {int64_t{2}}},
+      {"inodes.handle", {std::string("AB"), std::string("ABC")}},
+      // The scope of the matching has rows that are written over to the same
+      // end, whatever they were.
+      {"inodes.attrs_valid", {int64_t{0}}},
+      {"inodes.removing_only_link", {int64_t{0}}},
+      // The rows share their number, and the probe's is it or is not.
+      {"inodes.backing_ino", {kSqlSharedNumber}}};
+  absl::btree_map<std::string_view, SqlCells> writing = {
+      {"inodes.handle_type", {int64_t{2}}},
+      {"inodes.handle", {std::string("AB"), std::string("ABC")}},
+      {"inodes.attrs_valid", {int64_t{0}, int64_t{1}}},
+      {"inodes.removing_only_link", {int64_t{0}, int64_t{1}}},
+      // The one row has its own number: the probe's is it or is not.
+      {"inodes.backing_ino", {kSqlOwnKey}}};
+  std::vector<SqlEquivalent> equivalent = DeletedHangers();
+  constexpr std::string_view kUpdate =
+      "UPDATE inodes SET removing_only_link = 0: ";
+  // As UpdateAttr's: the atime CASEs tell nothing where the times are equal.
+  std::vector<std::pair<std::string, std::string_view>> by_value = {
+      {"drop conjunct after AND (atime_ns ...)",
+       "in the atime_s CASE: where the seconds are equal both arms give the "
+       "same atime_s"},
+      {"> -> >= after atime_s",
+       "in the atime_s CASE: with equal seconds both arms give the same "
+       "atime_s"},
+      {"> -> >= after atime_ns",
+       "in the atime_s CASE: the nanoseconds only matter where the seconds "
+       "are equal, and there both arms agree"},
+      {"> -> >= after atime_ns #2",
+       "in the atime_ns CASE: where the nanoseconds are equal too, keeping "
+       "the row's and taking the reply's give the same value"}};
+  static const absl::NoDestructor<std::vector<std::string>> kTexts([&] {
+    std::vector<std::string> texts;
+    texts.reserve(by_value.size());
+    for (const auto &[change, reason] : by_value) {
+      texts.push_back(absl::StrCat(kUpdate, change));
+    }
+    return texts;
+  }());
+  equivalent.reserve(equivalent.size() + by_value.size());
+  for (size_t at = 0; at < by_value.size(); ++at) {
+    equivalent.push_back(
+        {.mutant = kTexts->at(at), .reason = by_value.at(at).second});
+  }
+  entries.push_back(SqlEntry{
+      .name = "UpsertInode",
+      .group = SqlGroup::kUpsert,
+      .tables = {"inodes", "dentries", "subvolumes", "directories", "symlinks",
+                 "xattrs", "held_inodes", "cache_state"},
+      .statements = {kSqlFindMatchingInodes, kSqlUpdateMatchingRow,
+                     kSqlUpdateMatchingHandle, kSqlInsertNewRow,
+                     kSqlDeleteInode, kSqlRequireInode, kSqlInvalidateAttr},
+      .arguments = "ol",
+      .function = RunUpsertInode,
+      .spec = Upserted,
+      .rows_max = 2,
+      .attribute_tuples = 1,
+      .limits = IdentityVariants(),
+      .values = matching,
+      .tuples = BirthTuples(),
+      .row_tables = {"inodes"},
+      .second = SqlScopeShape{.id_values = {kFirstRowId},
+                              .row_tables = {"inodes"},
+                              .rows_max = 1,
+                              .attribute_tuples = 1,
+                              .limits = ReplyVariants(),
+                              .values = writing,
+                              .tuples = AttrTuples()},
+      .equivalent = std::move(equivalent),
+      .ids = {kFirstRowId, kSecondRowId},
+      .precondition = HandlesAreWhole});
+  return entries;
 }
 
 std::vector<SqlEntry> MakeInodeRowEntries() {
@@ -3351,7 +3786,8 @@ std::vector<SqlEntry> MakeInodeRowEntries() {
       .arguments = "ibbbbb",
       .function = [](Context &ctx, std::span<const SqlCell> args)
           -> absl::StatusOr<std::vector<SqlCells>> {
-        RETURN_IF_ERROR(UpdateAttr(ctx, Number(args[0]), AttrStatx(args)));
+        RETURN_IF_ERROR(UpdateAttr(ctx, Number(args[0]),
+                                   AttrStatx(ShapeOfArguments(args), 0)));
         return std::vector<SqlCells>{};
       },
       .spec = AttrUpdated,
@@ -3419,6 +3855,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeStubEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeUpsertEntries()) {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeInodeRowEntries()) {

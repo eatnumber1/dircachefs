@@ -334,9 +334,56 @@ void NeighbourComparisons(Text &t) {
   }
 }
 
+// The names between the first "(" and the ")" after it, before `end`.
+std::vector<std::string> ListedColumns(const std::vector<Token> &tokens,
+                                       size_t end) {
+  size_t open = 0;
+  while (open < end && tokens[open].text != "(") {
+    ++open;
+  }
+  std::vector<std::string> columns;
+  for (size_t k = open + 1; k < end && tokens[k].text != ")"; ++k) {
+    if (tokens[k].text != ",") {
+      columns.emplace_back(Unqualified(tokens[k].text));
+    }
+  }
+  return columns;
+}
+
+// The column an INSERT's literal is for: the one at its place in the column
+// list (`INSERT INTO t (a, b) VALUES (?, 1)` says b), or "".
+std::string ColumnOfInsertedLiteral(const std::vector<Token> &tokens,
+                                    size_t at) {
+  size_t values = at;
+  while (values > 0 && !Is(tokens[values], "VALUES")) {
+    --values;
+  }
+  if (!Is(tokens[values], "VALUES") || values + 1 >= at ||
+      tokens[values + 1].text != "(") {
+    return "";
+  }
+  size_t index = 0;
+  for (size_t k = values + 2; k < at; ++k) {
+    if (tokens[k].text == ")") {
+      return "";
+    }
+    index += tokens[k].text == "," ? 1 : 0;
+  }
+  std::vector<std::string> columns = ListedColumns(tokens, values);
+  return index < columns.size() ? columns[index] : "";
+}
+
 // The column a literal is compared with (`col = lit`, `col IN (.., lit)`,
 // `CASE col WHEN lit`), or "".
 std::string ColumnOfLiteral(const std::vector<Token> &tokens, size_t at) {
+  if (!tokens.empty() && Is(tokens.front(), "INSERT")) {
+    // A literal of the VALUES list has its column there; any other (in an
+    // ON CONFLICT clause, say) is compared with one like any other.
+    std::string column = ColumnOfInsertedLiteral(tokens, at);
+    if (!column.empty()) {
+      return column;
+    }
+  }
   size_t j = at;
   while (j > 0 && (IsLiteral(tokens[j - 1]) || tokens[j - 1].text == "(" ||
                    tokens[j - 1].text == ",")) {
@@ -1237,7 +1284,10 @@ absl::StatusOr<std::string> ReadProgram(const SqlEntry &entry,
   }));
   plan.tables.push_back(*Find(all, kInodes));
   for (const std::string &name : touched) {
-    if (name != kInodes) {
+    // AUTOINCREMENT's upkeep (sqlite_sequence) is no table of the plan: the
+    // next id is the greatest there was, plus one, which a specification
+    // says.
+    if (name != kInodes && Find(all, name) != nullptr) {
       plan.tables.push_back(*Find(all, name));
     }
   }
@@ -1276,7 +1326,7 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
   Plan plan;
   plan.rows_max = shape.rows_max;
   plan.limits = shape.limits;
-  plan.extra_tuples = entry.tuples;
+  plan.extra_tuples = shape.tuples.empty() ? entry.tuples : shape.tuples;
   plan.attribute_tuples = shape.attribute_tuples == 0
                               ? SqlAttributeTuples().size()
                               : shape.attribute_tuples;
@@ -2223,7 +2273,8 @@ void CheckMutantList(const SqlEntry &entry, const std::vector<Mutant> &mutants,
 absl::StatusOr<std::vector<Plan>> PlansOf(const SqlEntry &entry,
                                           SqlEntryReport &report) {
   std::vector<SqlScopeShape> shapes = {
-      SqlScopeShape{.rows_max = entry.rows_max,
+      SqlScopeShape{.row_tables = entry.row_tables,
+                    .rows_max = entry.rows_max,
                     .attribute_tuples = entry.attribute_tuples,
                     .limits = entry.limits}};
   if (entry.second.has_value()) {
@@ -2318,6 +2369,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "marks";
     case SqlGroup::kInodeRows:
       return "inode_rows";
+    case SqlGroup::kUpsert:
+      return "upsert";
     case SqlGroup::kCount:
       break;
   }

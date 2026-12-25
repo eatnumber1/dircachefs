@@ -25,6 +25,10 @@ class EntryTest : public testing::Test {
     SqlEntryReport report = SqlCheckEntry(entry);
     LOG(INFO) << "SQLEXH " << entry.name << " databases=" << report.databases
               << " mutants=" << report.mutants << " found=" << report.found;
+    // Every problem, whole: the matcher below prints the first few only.
+    for (const std::string &problem : report.problems) {
+      LOG(INFO) << "SQLEXH problem: " << problem;
+    }
     EXPECT_THAT(report.problems, testing::IsEmpty());
   }
 

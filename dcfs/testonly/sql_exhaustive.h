@@ -193,6 +193,9 @@ struct SqlEquivalent {
   std::string_view reason;
 };
 
+// One row's attribute columns, each with its value (sql_values.cc).
+using SqlTuple = absl::btree_map<std::string_view, SqlCell>;
+
 // A scope other than the entry's own: how many ids (up to three), the tables
 // that may have rows in it (all, if none are named; the others stay in the
 // plan, empty, and are compared), and the most rows in all. For what the
@@ -214,6 +217,9 @@ struct SqlScopeShape {
   std::vector<int64_t> limits = {};
   // As SqlEntry::values, for this scope.
   absl::btree_map<std::string_view, SqlCells> values = {};
+  // Attribute tuples of this scope's own, in place of the entry's
+  // (SqlEntry::tuples).
+  std::vector<SqlTuple> tuples = {};
 };
 
 // The groups of entries, each with a target of its own (BUILD.bazel names
@@ -230,15 +236,13 @@ enum class SqlGroup {
   kNames,
   kMarks,
   kInodeRows,
+  kUpsert,
   kCount
 };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
 // The name of the group, as BUILD.bazel gives it to its target.
 std::string_view SqlGroupName(SqlGroup group);
 std::optional<SqlGroup> SqlGroupNamed(std::string_view name);
-
-// One row's attribute columns, each with its value (sql_values.cc).
-using SqlTuple = absl::btree_map<std::string_view, SqlCell>;
 
 struct SqlEntry {
   std::string_view name;
@@ -271,6 +275,8 @@ struct SqlEntry {
   // Attribute tuples of its own, after the ones the scopes take, for a row
   // the global ones never have (a stamp a function wrote and reads back).
   std::vector<SqlTuple> tuples = {};
+  // The tables that may have rows in the entry's own scope (all, if none).
+  std::vector<std::string_view> row_tables = {};
   // Why the scopes have more than kSqlDatabasesMax databases in all, when it
   // has: the entry says what the larger scope finds that a smaller one would
   // not, and what it costs. Empty for an entry under the limit (and one that is

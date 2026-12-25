@@ -442,6 +442,67 @@ TEST(SqlPlants, UpdateAttrThatRecordsNothing) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
+// UpsertInode's variants (sql_entries.cc: the digits of the number in base
+// three are the probe's generation, handle and birth time, and a reply, which
+// here is the one of the row's own times), cut to a few so that a plant is
+// small.
+constexpr int64_t kSameReply = 81 + 243;
+constexpr int64_t kGenerationStep = 1;
+constexpr int64_t kHandleStep = 3;
+constexpr int64_t kBirthStep = 9;
+constexpr int64_t kDigits = 3;
+constexpr int64_t kStaleShift = 1000;
+
+// What the function asked is taken wrong: the digit of the variant at `step`
+// as zero (a digit of the probe's identity left out), or, where `step` is
+// zero, the inode number moved by kStaleShift.
+struct Spoil {
+  int64_t step;
+};
+
+void Spoiled(const Spoil &how, std::vector<SqlCell> &args) {
+  if (how.step == 0) {
+    args[0] = std::get<int64_t>(args[0]) + kStaleShift;
+    return;
+  }
+  int64_t variant = std::get<int64_t>(args[1]);
+  args[1] = variant - (((variant / how.step) % kDigits) * how.step);
+}
+
+// The entry with the function asked of the arguments `how` spoils, and only
+// the variants of the scope that it names.
+SqlEntry UpsertThatTakes(std::vector<int64_t> variants, Spoil how) {
+  SqlEntry entry = EntryOf("UpsertInode");
+  entry.second.reset();
+  entry.limits = std::move(variants);
+  entry.function = [right = std::move(entry.function), how](
+                       Context &ctx, std::span<const SqlCell> args) {
+    std::vector<SqlCell> wrong(args.begin(), args.end());
+    Spoiled(how, wrong);
+    return right(ctx, wrong);
+  };
+  return entry;
+}
+
+// The ways of a wrong match: another generation taken for the same object,
+// a handle of another type or length, a birth time that disagrees, and a stale
+// row (one of the number a new object takes) left standing.
+TEST(SqlPlants, UpsertInodeThatMatchesTheWrongRow) {
+  EXPECT_THAT(ProblemsOf(UpsertThatTakes({kSameReply + kGenerationStep},
+                                         {.step = kGenerationStep})),
+              Contains(HasSubstr("differ")));
+  EXPECT_THAT(ProblemsOf(UpsertThatTakes(
+                  {kSameReply + kHandleStep, kSameReply + (2 * kHandleStep)},
+                  {.step = kHandleStep})),
+              Contains(HasSubstr("differ")));
+  EXPECT_THAT(ProblemsOf(UpsertThatTakes(
+                  {kSameReply + kBirthStep, kSameReply + (2 * kBirthStep)},
+                  {.step = kBirthStep})),
+              Contains(HasSubstr("differ")));
+  EXPECT_THAT(ProblemsOf(UpsertThatTakes({kSameReply}, {.step = 0})),
+              Contains(HasSubstr("differ")));
+}
+
 // A record that is whole whatever the set.
 TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
   SqlEntry entry =
@@ -627,8 +688,8 @@ TEST(SqlCheck, AnUpsertsSetTermsAndConflictClauseAreMutated) {
       SetBoth);
   SqlEntryReport report = SqlCheckEntry(entry);
   EXPECT_THAT(report.problems, IsEmpty());
-  EXPECT_EQ(report.mutants, 3);
-  EXPECT_EQ(report.found, 3);
+  EXPECT_EQ(report.mutants, 5);
+  EXPECT_EQ(report.found, 5);
 }
 
 // An INSERT OR IGNORE is logic, too: without the clause a row there is an
@@ -638,7 +699,7 @@ TEST(SqlCheck, AnInsertOrIgnoreIsMutated) {
       "INSERT OR IGNORE INTO extra (k, uid) VALUES (?1, 5)", AddOnce);
   SqlEntryReport report = SqlCheckEntry(entry);
   EXPECT_THAT(report.problems, IsEmpty());
-  EXPECT_EQ(report.mutants, 1);
+  EXPECT_EQ(report.mutants, 2);
 }
 
 // A held mount that is not added.
