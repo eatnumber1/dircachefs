@@ -3145,6 +3145,162 @@ absl::StatusOr<std::vector<SqlCells>> RunTouchAtime(
   return std::vector<SqlCells>{{int64_t{changed}}};
 }
 
+// --- UpdateAttr ---
+
+// The row's times are the same in every tuple the entry has, and a statx's are
+// near them, so that each comparison of the stamp has rows on both sides.
+constexpr int64_t kRowAtimeSeconds = 10;
+constexpr int64_t kRowAtimeNanoseconds = 1;
+// The arguments: id, the type of the statx's mode, the seconds of its atime
+// (one less than the row's, the same, one more), its nanoseconds, its birth
+// time (not reported, reported, the epoch), and whether its atime is no time.
+constexpr size_t kTypeArgument = 1;
+constexpr size_t kSecondsArgument = 2;
+constexpr size_t kNanosecondsArgument = 3;
+constexpr size_t kBirthArgument = 4;
+constexpr size_t kNoTimeArgument = 5;
+constexpr int64_t kBirthEpoch = 2;
+constexpr int64_t kNoTimeSelected = 2;
+// The statx's fields that no argument chooses, each unlike any row's.
+constexpr int64_t kNewNlink = 61;
+constexpr int64_t kNewUid = 62;
+constexpr int64_t kNewGid = 63;
+constexpr int64_t kNewRdevMajor = 5;
+constexpr int64_t kNewRdevMinor = 6;
+constexpr int64_t kNewRdev = (kNewRdevMajor << 8) | kNewRdevMinor;
+constexpr int64_t kNewSize = 66;
+constexpr int64_t kNewBlocks = 67;
+constexpr int64_t kNewBlksize = 68;
+constexpr TimePair kNewMtime{71, 72};
+constexpr TimePair kNewCtime{73, 74};
+constexpr TimePair kNewBtime{75, 76};
+// The modes of the three types, and the type of a mode.
+constexpr std::array<int64_t, 3> kNewModes = {040700, 0100600, 0120700};
+constexpr std::array<int64_t, 3> kRowModes = {040755, 0100644, 0120777};
+
+// The rows an UpdateAttr finds: each type of mode, with its birth time
+// unknown or known, and a directory with no times (a reply whose times were
+// not times left it so).
+std::vector<SqlTuple> AttrTuples() {
+  std::vector<SqlTuple> tuples;
+  auto add = [&](int64_t mode, bool btime, bool times) {
+    SqlTuple tuple = SqlAttributeTuples().at(kDirectoryTuple);
+    tuple["mode"] = mode;
+    tuple["atime_s"] = kRowAtimeSeconds;
+    tuple["atime_ns"] = kRowAtimeNanoseconds;
+    if (!btime) {
+      tuple["btime_s"] = SqlCell{};
+      tuple["btime_ns"] = SqlCell{};
+    }
+    if (!times) {
+      for (std::string_view column : kTimeColumns) {
+        tuple[column] = SqlCell{};
+      }
+    }
+    tuples.push_back(std::move(tuple));
+  };
+  add(kRowModes.at(0), false, true);
+  add(kRowModes.at(0), true, true);
+  add(kRowModes.at(0), true, false);
+  add(kRowModes.at(1), true, true);
+  add(kRowModes.at(2), true, true);
+  return tuples;
+}
+
+struct statx_timestamp StatxStamp(const TimePair &time) {
+  return statx_timestamp{.tv_sec = time.seconds,
+                         .tv_nsec = static_cast<uint32_t>(time.nanoseconds),
+                         .__reserved = 0};
+}
+
+// The statx the arguments describe.
+struct statx AttrStatx(std::span<const SqlCell> args) {
+  struct statx stx = {};
+  stx.stx_mode = static_cast<uint16_t>(
+      kNewModes.at(static_cast<size_t>(Number(args[kTypeArgument]))));
+  stx.stx_nlink = kNewNlink;
+  stx.stx_uid = kNewUid;
+  stx.stx_gid = kNewGid;
+  stx.stx_rdev_major = kNewRdevMajor;
+  stx.stx_rdev_minor = kNewRdevMinor;
+  stx.stx_size = kNewSize;
+  stx.stx_blocks = kNewBlocks;
+  stx.stx_blksize = kNewBlksize;
+  stx.stx_atime.tv_sec = kRowAtimeSeconds - 1 + Number(args[kSecondsArgument]);
+  stx.stx_atime.tv_nsec =
+      Number(args[kNoTimeArgument]) == kNoTimeSelected
+          ? kNoTimeNanos
+          : static_cast<uint32_t>(Number(args[kNanosecondsArgument]));
+  stx.stx_mtime = StatxStamp(kNewMtime);
+  stx.stx_ctime = StatxStamp(kNewCtime);
+  if (Number(args[kBirthArgument]) != 0) {
+    stx.stx_mask = STATX_BTIME;
+    bool epoch = Number(args[kBirthArgument]) == kBirthEpoch;
+    stx.stx_btime = StatxStamp(epoch ? TimePair{0, 0} : kNewBtime);
+  }
+  return stx;
+}
+
+bool IsStampType(int64_t mode) {
+  int64_t type = mode & S_IFMT;
+  return type == S_IFDIR || type == S_IFLNK;
+}
+
+// Whether the row's access time is kept over the reply's: a directory's or
+// symlink's, of the type the reply's mode has, and after the reply's.
+bool StampKept(const SqlRow &row, int64_t mode, const TimePair &reply) {
+  if (std::holds_alternative<std::monostate>(row["mode"]) ||
+      std::holds_alternative<std::monostate>(row["atime_s"])) {
+    return false;
+  }
+  int64_t held = row.Int("mode");
+  return IsStampType(held) && (held & S_IFMT) == (mode & S_IFMT) &&
+         !NotAfter(TimePair{row.Int("atime_s"), row.Int("atime_ns")}, reply);
+}
+
+// UpdateAttr (metadata_cache.h): NotFound if there is no row; for a reply
+// whose times are no times, the row's attributes unknown and nothing else;
+// else the reply's attributes, current, but the atime of a directory or
+// symlink that is later (the birth time only if the reply reports one).
+SqlOutcome AttrUpdated(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  struct statx stx = AttrStatx(args);
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") != Number(args[0])) {
+      continue;
+    }
+    if (stx.stx_atime.tv_nsec == kNoTimeNanos) {
+      row["attrs_valid"] = int64_t{0};
+      return out;
+    }
+    TimePair reply{stx.stx_atime.tv_sec, stx.stx_atime.tv_nsec};
+    bool keep = StampKept(row, stx.stx_mode, reply);
+    row["attrs_valid"] = int64_t{1};
+    row["mode"] = int64_t{stx.stx_mode};
+    row["nlink"] = kNewNlink;
+    row["uid"] = kNewUid;
+    row["gid"] = kNewGid;
+    row["rdev"] = kNewRdev;
+    row["size"] = kNewSize;
+    row["blocks"] = kNewBlocks;
+    row["blksize"] = kNewBlksize;
+    if (!keep) {
+      row["atime_s"] = reply.seconds;
+      row["atime_ns"] = reply.nanoseconds;
+    }
+    row["mtime_s"] = kNewMtime.seconds;
+    row["mtime_ns"] = kNewMtime.nanoseconds;
+    row["ctime_s"] = kNewCtime.seconds;
+    row["ctime_ns"] = kNewCtime.nanoseconds;
+    if ((stx.stx_mask & STATX_BTIME) != 0) {
+      row["btime_s"] = int64_t{stx.stx_btime.tv_sec};
+      row["btime_ns"] = int64_t{stx.stx_btime.tv_nsec};
+    }
+    return out;
+  }
+  return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+}
+
 std::vector<SqlEntry> MakeInodeRowEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -3188,6 +3344,39 @@ std::vector<SqlEntry> MakeInodeRowEntries() {
                },
                .spec = AtimeRestored,
                .tuples = StampedTuples()});
+  entries.push_back(SqlEntry{
+      .name = "UpdateAttr",
+      .group = SqlGroup::kInodeRows,
+      .tables = {"inodes"},
+      .statements = {kSqlUpdateAttr, kSqlInvalidateAttr},
+      .arguments = "ibbbbb",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(UpdateAttr(ctx, Number(args[0]), AttrStatx(args)));
+        return std::vector<SqlCells>{};
+      },
+      .spec = AttrUpdated,
+      .attribute_tuples = 1,
+      .tuples = AttrTuples(),
+      .equivalent = {
+          {.mutant = "UPDATE inodes SET attrs_valid = 1, mode : drop conjunct "
+                     "after AND (atime_ns ...)",
+           .reason = "in the atime_s CASE: where the seconds are equal both "
+                     "arms give the same atime_s, so the nanoseconds decide "
+                     "nothing there (the atime_ns CASE's is found)"},
+          {.mutant = "UPDATE inodes SET attrs_valid = 1, mode : > -> >= after "
+                     "atime_s",
+           .reason = "in the atime_s CASE: with equal seconds both arms give "
+                     "the same atime_s (the atime_ns CASE's is found)"},
+          {.mutant = "UPDATE inodes SET attrs_valid = 1, mode : > -> >= after "
+                     "atime_ns",
+           .reason = "in the atime_s CASE: the nanoseconds only matter where "
+                     "the seconds are equal, and there both arms agree"},
+          {.mutant = "UPDATE inodes SET attrs_valid = 1, mode : > -> >= after "
+                     "atime_ns #2",
+           .reason = "in the atime_ns CASE: where the nanoseconds are equal "
+                     "too, keeping the row's and taking the reply's give "
+                     "the same value"}}});
   entries.push_back(SqlEntry{
       .name = "TouchAtime",
       .group = SqlGroup::kInodeRows,

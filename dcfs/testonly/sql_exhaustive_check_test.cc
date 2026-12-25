@@ -431,6 +431,17 @@ TEST(SqlPlants, TouchAtimeThatNeverTouches) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
+// An update that records nothing.
+TEST(SqlPlants, UpdateAttrThatRecordsNothing) {
+  SqlEntry entry = EntryOf("UpdateAttr");
+  entry.function =
+      [](Context &,
+         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
+    return std::vector<SqlCells>{};
+  };
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 // A record that is whole whatever the set.
 TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
   SqlEntry entry =
