@@ -17,16 +17,23 @@
 // openlog_internal when __send fails; openlog without LOG_NDELAY does not
 // connect); and its timestamp, localtime_r, reads /etc/localtime the first
 // time. A line that cannot be sent is lost, and the socket is never connected
-// again. A socket-activated journald keeps its socket across its restart
-// (systemd holds it), so a connected sender goes on delivering; a logger that
-// is not socket-activated (rsyslog, busybox syslogd) binds a new socket when
-// it restarts, and gets nothing more from this daemon. A send never waits: a
+// again. The sink counts the lines it wanted and lost, and the errno of the
+// last failure; the next send that works is preceded by one WARNING datagram
+// that says how many were lost and that failure (whatever the threshold), and
+// the count goes back to zero once that datagram was sent. The sink cannot
+// log its own failure through itself, and takes no lock: a send never waits. A
+// socket-activated journald keeps its socket across its restart (systemd holds
+// it), so a connected sender goes on delivering; a logger that is not
+// socket-activated (rsyslog, busybox syslogd) binds a new socket when it
+// restarts, and gets nothing more from this daemon. A send never waits: a
 // logger whose queue is full loses the line (MSG_DONTWAIT), since the daemon
 // logs on its only serving thread. Datagram only: the stream /dev/log of old
 // syslogds, which glibc falls back to, is not served.
 
 #include <sys/types.h>
 
+#include <atomic>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -68,10 +75,17 @@ class SyslogSink final : public absl::LogSink {
                             std::string_view message);
 
  private:
+  // `lines` more are lost, the last for the reason `why`.
+  void Lose(uint64_t lines, const absl::Status &why);
+
   absl::LogSeverityAtLeast threshold_;
   pid_t pid_;
   std::optional<FileDescriptor> socket_;  // none: the logger was not reached
   absl::Status unreachable_;
+  // The lines wanted and not sent, and the errno of the last failure (0: none
+  // yet): atomics, since a send never waits for a lock.
+  std::atomic<uint64_t> lost_{0};
+  std::atomic<int> last_errno_{0};
 };
 
 // The syslog(3) priority for an Abseil severity.

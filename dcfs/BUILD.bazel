@@ -1983,6 +1983,7 @@ cc_library(
     srcs = ["syslog_sink.cc"],
     hdrs = ["syslog_sink.h"],
     deps = [
+      ":status",
       ":syscalls",
       ":syscalls_process",
       "@absl//absl/base:log_severity",

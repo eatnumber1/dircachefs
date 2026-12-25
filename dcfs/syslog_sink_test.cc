@@ -195,6 +195,45 @@ TEST(SyslogSinkTest, AFullLoggerLosesLinesInsteadOfWaiting) {
   EXPECT_LT(received, lines);
 }
 
+// The lines a full logger lost are told by the next line that is sent: one
+// datagram at WARNING first, with the number lost and the last failure by
+// errno and text, whatever the threshold (here ERROR), and then the line. The
+// number is the lost lines the sink wanted: the INFO lines below the
+// threshold are not in it.
+TEST(SyslogSinkTest, TheLinesAFullLoggerLostAreToldBeforeTheNextOne) {
+  std::string path = absl::StrCat(SocketDir(), "/log");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor logger, BindLogger(path));
+  ASSERT_OK_AND_ASSIGN(std::string queue_length,
+                       ReadFileToString("/proc/sys/net/unix/max_dgram_qlen"));
+  int queued = 0;
+  ASSERT_TRUE(
+      absl::SimpleAtoi(absl::StripAsciiWhitespace(queue_length), &queued))
+      << queue_length;
+  SyslogSink sink(absl::LogSeverityAtLeast::kError, path);
+  absl::AddLogSink(&sink);
+  int lines = (2 * queued) + 2;
+  for (int i = 0; i < lines; ++i) {
+    LOG(ERROR) << "line " << i;
+    LOG(INFO) << "below the threshold " << i;
+  }
+  int received = 0;
+  while (Received(logger).ok()) ++received;
+  ASSERT_LT(received, lines);
+  LOG(ERROR) << "after";
+  absl::RemoveLogSink(&sink);
+  EXPECT_THAT(
+      Received(logger),
+      absl_testing::IsOkAndHolds(testing::AllOf(
+          testing::StartsWith(absl::StrCat("<", LOG_DAEMON | LOG_WARNING, ">")),
+          testing::HasSubstr(absl::StrCat(lines - received,
+                                          " log lines were "
+                                          "lost, the last failure: ")),
+          testing::HasSubstr("EAGAIN"))));
+  EXPECT_THAT(Received(logger),
+              absl_testing::IsOkAndHolds(testing::EndsWith("]: after")));
+  EXPECT_EQ(StatusToErrno(Received(logger).status()), EAGAIN);
+}
+
 // A logger not there when the sink is made, or a name too long for an
 // AF_UNIX address, loses every line.
 TEST(SyslogSinkTest, NoLoggerAtTheStartLosesEveryLine) {

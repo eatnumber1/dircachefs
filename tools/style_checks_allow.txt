@@ -2272,7 +2272,6 @@ dcfs/syscalls_process_test.cc|TEST|failure_dropped|5
 dcfs/syscalls_signals_test.cc|TEST|failure_dropped|10
 dcfs/syscalls_test.cc|TEST|failure_dropped|1
 dcfs/syscalls_test.cc|TEST_F|failure_dropped|4
-dcfs/syslog_sink.cc|SyslogSink::Send|failure_dropped|1
 dcfs/syslog_sink_test.cc|SocketDir|failure_dropped|1
 dcfs/testonly/backing_fixture.h|Unlock|failure_dropped|1
 dcfs/testonly/cost_counter.cc|CostCounter::Publish|failure_dropped|1

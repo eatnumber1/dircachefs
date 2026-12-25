@@ -6,6 +6,7 @@
 #include <sys/types.h>
 #include <sys/un.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,6 +18,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 
@@ -38,6 +40,18 @@ absl::StatusOr<FileDescriptor> ConnectTo(std::string_view path) {
       fd, reinterpret_cast<const sockaddr &>(address), sizeof(address)))
       << "connecting to the syslog socket " << path;
   return fd;
+}
+
+// One datagram to the logger, which never waits. MSG_DONTWAIT: a logger whose
+// queue is full (net.unix.max_dgram_qlen, shared by every process that logs
+// to it) would make a blocking send wait without limit, on the daemon's only
+// serving thread; with the logger's storage on or below the mount, for ever.
+// EAGAIN loses the line.
+absl::Status SendDatagram(const FileDescriptor &socket,
+                          std::string_view datagram) {
+  return syscalls::send(socket, datagram.data(), datagram.size(),
+                        MSG_NOSIGNAL | MSG_DONTWAIT)
+      .status();
 }
 
 }  // namespace
@@ -66,16 +80,30 @@ std::string SyslogSink::Format(absl::LogSeverity severity, pid_t pid,
 
 void SyslogSink::Send(const absl::LogEntry &entry) {
   if (!socket_.has_value() || !Wants(threshold_, entry.log_severity())) return;
-  std::string datagram =
-      Format(entry.log_severity(), pid_, entry.text_message());
-  // A failed send loses the line: the header says why it is not retried.
-  // MSG_DONTWAIT: a logger whose queue is full (net.unix.max_dgram_qlen,
-  // shared by every process that logs to it) would make a blocking send wait
-  // without limit, on the daemon's only serving thread; with the logger's
-  // storage on or below the mount, for ever. EAGAIN loses the line.
-  syscalls::send(*socket_, datagram.data(), datagram.size(),
-                 MSG_NOSIGNAL | MSG_DONTWAIT)
-      .IgnoreError();
+  const FileDescriptor &socket = *socket_;
+  // Lines lost earlier are told first, once: the count is taken, and put
+  // back if the notice itself cannot be sent. Two threads cannot both tell
+  // it: the one that finds the count zero has nothing to tell.
+  uint64_t lost = lost_.exchange(0);
+  if (lost > 0) {
+    absl::Status told = SendDatagram(
+        socket,
+        Format(absl::LogSeverity::kWarning, pid_,
+               absl::StrCat(
+                   lost, lost == 1 ? " log line was" : " log lines were",
+                   " lost, the last failure: ",
+                   ErrnoToStatus(last_errno_.load(), "send to the logger"))));
+    if (!told.ok()) Lose(lost, told);
+  }
+  absl::Status sent = SendDatagram(
+      socket, Format(entry.log_severity(), pid_, entry.text_message()));
+  if (!sent.ok()) Lose(1, sent);
+}
+
+void SyslogSink::Lose(uint64_t lines, const absl::Status &why) {
+  // The errno first: whoever sees the count then sees an errno, not zero.
+  last_errno_.store(StatusToErrno(why));
+  lost_.fetch_add(lines);
 }
 
 int SyslogPriority(absl::LogSeverity severity) {
