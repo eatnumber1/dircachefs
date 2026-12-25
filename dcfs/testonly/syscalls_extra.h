@@ -99,6 +99,13 @@ absl::Status Rseq(void *area, uint32_t length, int flags, uint32_t signature);
 // the like succeeding) is returned as a number the caller must close.
 absl::StatusOr<int> Bpf(int command, void *attr, unsigned size);
 
+// seccomp(2): from now on the kernel refuses this thread, and what it starts,
+// the system call `number` (SYS_*) whose first argument is `argument` with
+// `error`; nothing takes that back. `flags`: SECCOMP_FILTER_FLAG_TSYNC, the
+// process's other threads too.
+absl::Status RefuseSyscall(uint32_t number, uint32_t argument, int error,
+                           unsigned flags);
+
 // reboot(2) of `command` (LINUX_REBOOT_CMD_*, <linux/reboot.h>; glibc's
 // RB_AUTOBOOT is the restart), which ends the machine the way the command
 // says. It returns only for a command it refuses: the error is why.

@@ -49,6 +49,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/clock_reading.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
@@ -937,6 +938,27 @@ TEST_F(BackingTest, SyncBackingClearsTheDirtySetExceptOpenWriters) {
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
   EXPECT_FALSE(ctx_.dirty.any);
   ctx_.open_for_write = nullptr;
+}
+
+// The time is for a line of the log alone: without a clock, from the beginning
+// or by the end, the sync is made all the same.
+TEST_F(BackingTest, SyncBackingNeedsNoClock) {
+  ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  for (const std::vector<ClockReading> &reads :
+       {std::vector<ClockReading>{ClockReading::Failed(EPERM),
+                                  absl::UnixEpoch()},
+        {absl::UnixEpoch(), ClockReading::Failed(EPERM)}}) {
+    ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
+    testing::MockFunction<ClockReading()> clock;
+    testing::InSequence in_order;
+    for (ClockReading read : reads) {
+      EXPECT_CALL(clock, Call()).WillOnce(testing::Return(read));
+    }
+    ctx_.now = [&clock] { return clock.Call(); };
+    EXPECT_THAT(SyncBacking(ctx_), IsOk());
+    EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+  }
 }
 
 // A start goes on with the dirty table's clock from the largest seq the

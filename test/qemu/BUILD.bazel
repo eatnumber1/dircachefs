@@ -6514,6 +6514,34 @@ qemu_test(
     tags = ["manual"],
 )
 
+# dcfs while the kernel refuses it the clock (guest/clock_fails_test.cc).
+# UML only, as `time_travel` has it: QEMU's guest reads this clock in the vDSO,
+# where no filter reaches.
+qemu_cc_test(
+    name = "clock_fails_test",
+    size = "small",
+    srcs = ["guest/clock_fails_test.cc"],
+    disks = [("vda", "ext4", "64M")],
+    time_travel = "ext",
+    uml = True,
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:dcfs_ioctl",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:in_process_mount",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The clock of a listing's access time (guest/listing_atime_test.cc).
 qemu_cc_test(
     name = "listing_atime_test",

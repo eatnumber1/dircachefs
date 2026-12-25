@@ -1,0 +1,1 @@
+F3113	2026-12-25	Product	after v0.3.0	What is left of a clock that fails (F3111). On btrfs, a READDIRPLUS that holds a snapshot's placeholder which dcfs has never made fails whole with the clock's errno, where ESTALE gives that entry the nodeid 0 and the listing goes on. No test holds the sync timer or a half-done sync point while the clock fails.	open

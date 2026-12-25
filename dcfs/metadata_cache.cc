@@ -1347,7 +1347,10 @@ absl::StatusOr<bool> TouchAtime(Context &ctx, InodeId id, struct timespec now) {
     return a.tv_sec < b.tv_sec ||
            (a.tv_sec == b.tv_sec && a.tv_nsec <= b.tv_nsec);
   };
-  if (!not_after(ctime, now)) now = absl::ToTimespec(ctx.fine_now());
+  if (!not_after(ctime, now)) {
+    ASSIGN_OR_RETURN(absl::Time fine, ctx.fine_now().ToStatusOr());
+    now = absl::ToTimespec(fine);
+  }
   // An atime not after mtime or ctime is updated, equal included
   // (fs/inode.c:relatime_need_update, Linux v6.18).
   // Pinned: FileClockFactsTest.AnAccessTimeEqualToAChangesIsDue
@@ -2747,7 +2750,7 @@ absl::Status ResumeDirtyFlags(Context &ctx) {
   ctx.dirty.ages = {};
   ctx.dirty.atime_ages = {};
   ctx.dirty.moved_seq = ctx.dirty.seq;
-  ctx.dirty.moved_at = ctx.now();
+  ASSIGN_OR_RETURN(ctx.dirty.moved_at, ctx.now().ToStatusOr());
   NoteDirtyAges(ctx);
   return RecountDirty(ctx);
 }

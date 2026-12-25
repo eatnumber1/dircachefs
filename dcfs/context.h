@@ -20,6 +20,7 @@
 #include "absl/random/bit_gen_ref.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/clock_reading.h"
 #include "dcfs/dirty_ages.h"
 #include "dcfs/file_clock.h"
 #include "dcfs/interrupts.h"
@@ -413,9 +414,9 @@ struct Context {
   // The time, for every decision by it (the periodic sync point, relatime at a
   // listing or readlink): in tests an absl::SimulatedClock's. Production code
   // reads it nowhere else (tools/banned_symbols.txt).
-  absl::AnyInvocable<absl::Time() const> now = FileClockNow;
+  absl::AnyInvocable<ClockReading() const> now = FileClockNow;
   // For a time after a change that `now` is before (TouchAtime), alone.
-  absl::AnyInvocable<absl::Time() const> fine_now = FineClockNow;
+  absl::AnyInvocable<ClockReading() const> fine_now = FineClockNow;
   // How often a request reached the backing filesystem so far (each
   // ProtocolEvents::BackingCall site), and the first such call since
   // `first_backing_call` was last cleared. The request handler
@@ -427,7 +428,7 @@ struct Context {
   // (the idle line's time), read only for a request's first call.
   uint64_t backing_calls = 0;
   std::string_view first_backing_call = {};
-  absl::Time first_backing_at = {};
+  ClockReading first_backing_at = absl::InfinitePast();
   void NoteBackingCall(std::string_view what) {
     ++backing_calls;
     if (first_backing_call.empty()) {

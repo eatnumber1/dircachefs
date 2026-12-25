@@ -96,7 +96,9 @@ class DirCacheFS : private Bookkeeping {
 
   // `ctx` must outlive this DirCacheFS, which points ctx.open_for_write at
   // its own set of inodes with a writable open outstanding.
-  DirCacheFS(Context &ctx, const Options &opts);
+  // `started`, the time of the start, is what the first periodic sync point
+  // waits from.
+  DirCacheFS(Context &ctx, const Options &opts, absl::Time started);
   ~DirCacheFS() override;
   DirCacheFS(const DirCacheFS &) = delete;
   DirCacheFS &operator=(const DirCacheFS &) = delete;

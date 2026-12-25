@@ -62,6 +62,7 @@
 #include "absl/types/source_location.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/capability_set.h"
+#include "dcfs/clock_reading.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/device_id.h"
@@ -4025,6 +4026,16 @@ absl::Status SyncOrMarkWritten(Context &ctx) {
   return synced;
 }
 
+// How long ago `began` was, for a log line, or why that is not known: no sync
+// fails over it.
+std::string TimeSince(const Context &ctx, ClockReading began) {
+  ClockReading now = ctx.now();
+  for (ClockReading read : {began, now}) {
+    if (!read.ok()) return read.ToStatusOr().status().ToString();
+  }
+  return absl::FormatDuration(*now - *began);
+}
+
 }  // namespace
 
 absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
@@ -4041,7 +4052,7 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
   if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater) {
     return SyncOrMarkWritten(ctx);
   }
-  const absl::Time began = ctx.now();
+  ClockReading began = ctx.now();
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
   // The frame's result is its End's status.
@@ -4085,7 +4096,7 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
     // a VLOG as a const local (tools/style_checks_allow.txt).
     if (log == SyncPointLog::kInfo || VLOG_IS_ON(1)) {
       LOG(INFO) << "sync point: cleared " << cleared << " dirty rows in "
-                << absl::FormatDuration(ctx.now() - began);
+                << TimeSince(ctx, began);
     }
     return absl::OkStatus();
   }());

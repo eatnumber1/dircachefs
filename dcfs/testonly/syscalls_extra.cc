@@ -4,7 +4,10 @@
 #include <asm-generic/socket.h>
 #include <fcntl.h>
 #include <linux/aio_abi.h>
+#include <linux/bpf_common.h>
+#include <linux/filter.h>
 #include <linux/mman.h>
+#include <linux/seccomp.h>
 #include <sys/epoll.h>
 #include <sys/klog.h>
 #include <sys/mman.h>
@@ -16,6 +19,8 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -174,6 +179,35 @@ absl::StatusOr<int> Bpf(int command, void *attr, unsigned size) {
   auto result = ::syscall(SYS_bpf, command, attr, size);
   if (result == -1) return ErrnoToStatus(errno, "bpf");
   return static_cast<int>(result);
+}
+
+absl::Status RefuseSyscall(uint32_t number, uint32_t argument, int error,
+                           unsigned flags) {
+  // The filter reads struct seccomp_data; of a 64-bit argument its low half,
+  // which is the first in memory on a little-endian machine.
+  static_assert(std::endian::native == std::endian::little);
+  constexpr uint32_t kNumberAt = offsetof(struct seccomp_data, nr);
+  constexpr uint32_t kArgumentAt = offsetof(struct seccomp_data, args);
+  constexpr uint16_t kLoad = BPF_LD | BPF_W | BPF_ABS;
+  constexpr uint16_t kIsEqual = BPF_JMP | BPF_JEQ | BPF_K;
+  constexpr uint16_t kReturn = BPF_RET | BPF_K;
+  constexpr uint8_t kToAllow = 3;  // from the number's comparison
+  auto filter = std::to_array<struct sock_filter>({
+      {.code = kLoad, .jt = 0, .jf = 0, .k = kNumberAt},
+      {.code = kIsEqual, .jt = 0, .jf = kToAllow, .k = number},
+      {.code = kLoad, .jt = 0, .jf = 0, .k = kArgumentAt},
+      {.code = kIsEqual, .jt = 0, .jf = 1, .k = argument},
+      {.code = kReturn,
+       .jt = 0,
+       .jf = 0,
+       .k = SECCOMP_RET_ERRNO | static_cast<uint32_t>(error)},
+      {.code = kReturn, .jt = 0, .jf = 0, .k = SECCOMP_RET_ALLOW},
+  });
+  struct sock_fprog program = {.len = filter.size(), .filter = filter.data()};
+  if (::syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, flags, &program) != 0) {
+    return ErrnoToStatus(errno, "seccomp");
+  }
+  return absl::OkStatus();
 }
 
 absl::Status Reboot(int command) {

@@ -138,6 +138,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/clock_reading.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
@@ -1729,7 +1730,8 @@ class DirCacheFSTest : public ::testing::Test {
       ASSERT_THAT(RecountDirty(ctx_), IsOk());  // As StartRun does.
     }
 
-    fs_ = std::make_unique<DirCacheFS>(ctx_, options_);
+    ASSERT_OK_AND_ASSIGN(absl::Time started, ctx_.now().ToStatusOr());
+    fs_ = std::make_unique<DirCacheFS>(ctx_, options_, started);
     current_ = this;
     // Requests come in through Send(), and SessionLoop reads what a test
     // queued itself (QueueSource).
@@ -10965,11 +10967,12 @@ TEST_F(DirCacheFSTest, NowIsTheClockOfFiles) {
   // come a thousand times as far apart as the reads take.
   while (before != after) {
     ASSERT_OK_AND_ASSIGN(before, CoarseNow());
-    now = ctx_.now();
+    ASSERT_OK_AND_ASSIGN(now, ctx_.now().ToStatusOr());
     ASSERT_OK_AND_ASSIGN(after, CoarseNow());
   }
   EXPECT_EQ(now, before);
-  EXPECT_GE(ctx_.fine_now(), now) << "the coarse one is behind it";
+  EXPECT_THAT(ctx_.fine_now().ToStatusOr(), IsOkAndHolds(testing::Ge(now)))
+      << "the coarse one is behind it";
 }
 
 // --- the injected clock (step 26.10) ----------------------------------------
@@ -10984,7 +10987,10 @@ class ClockTest : public DirCacheFSTest {
   // their own).
   void SetUp() override {
     DirCacheFSTest::SetUp();
-    ctx_.now = [&clock = clock_] { return clock.TimeNow(); };
+    ctx_.now = [this]() -> ClockReading {
+      if (clock_failure_ != 0) return ClockReading::Failed(clock_failure_);
+      return clock_.TimeNow();
+    };
     ctx_.writeback = {.period = WritebackSettings::kKernelPeriod,
                       .expiry = absl::ZeroDuration()};
     // (A failure of a directory's fsync is no word on its data there.)
@@ -11027,6 +11033,8 @@ class ClockTest : public DirCacheFSTest {
   }
 
   absl::SimulatedClock clock_{absl::FromUnixSeconds(1'800'000'000)};
+  // The errno a read of the clock fails with, if not 0.
+  int clock_failure_ = 0;
 };
 
 // The periodic sync point runs once the interval has elapsed on the
@@ -13273,6 +13281,94 @@ TEST_F(ClockTest, TheFirstBackingAccessAfterAnIdlePeriodIsLoggedAtInfo) {
                           "first backing access after 1m30s idle"),
             1)
       << capture.Dump();
+}
+
+// A clock that cannot be read (row F3111; the kernel's own failure:
+// clock_fails_test) holds the periodic sync point off, until it can be: no
+// request fails over it.
+TEST_F(ClockTest, WithoutAClockThePeriodicSyncPointWaits) {
+  Start();
+  SyncCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [&observers = *observers_, &syncs] {
+    observers.Remove(&syncs);
+  };
+  clock_.AdvanceTime(2 * WritebackSettings::kKernelPeriod);
+  clock_failure_ = EPERM;
+  EXPECT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  EXPECT_THAT(ListDirectory(Path("d")), IsOk()) << "made";
+  Tick();
+  EXPECT_EQ(syncs.count, 0);
+  EXPECT_THAT(Dirty(), Contains(kRootInode));
+  clock_failure_ = 0;
+  Tick();
+  EXPECT_EQ(syncs.count, 0) << "the change's age counts from here";
+  clock_.AdvanceTime(2 * WritebackSettings::kKernelPeriod);
+  Tick();
+  EXPECT_EQ(syncs.count, 1);
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// Nor does a listing, which records no access time, or a backing access, after
+// which no idle time is told.
+TEST_F(ClockTest, WithoutAClockNoTimeIsRecorded) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirMode), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(List(d, false), IsOk());
+  absl::Time listed = clock_.TimeNow();
+  ASSERT_EQ(RowAtime(d), listed);
+  constexpr absl::Duration kDay = absl::Hours(24);  // makes a stamp due
+  clock_.AdvanceTime(kDay);
+  clock_failure_ = EPERM;
+  AllLogCapture capture;
+  EXPECT_THAT(List(d, false), IsOk());
+  EXPECT_EQ(RowAtime(d), listed);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
+  EXPECT_EQ(Getattr(d).first.error, 0);
+  clock_failure_ = 0;
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
+  EXPECT_EQ(Getattr(d).first.error, 0);
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo, " idle ("), 0)
+      << capture.Dump();
+}
+
+// The times of a placeholder dcfs makes are the clock's: without it the kernel
+// is answered the one it holds, whose lookup must not fail
+// (EntryOfKnownDirectory), and where it holds none, the error.
+TEST_F(ClockTest, WithoutAClockNoPlaceholderIsMade) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), kDirMode), IsOk());
+  Start();
+  FakePlaceholder("p");
+  auto [lookup, entry] = Lookup(kRootInode, "p");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId p = static_cast<InodeId>(entry.nodeid);
+  clock_.AdvanceTime(absl::Hours(1));
+  clock_failure_ = EPERM;
+  auto [again, held] = Lookup(kRootInode, "p");
+  EXPECT_EQ(again.error, 0);
+  EXPECT_EQ(held.attr.ctime, entry.attr.ctime);
+  Forget(p, 2);
+  EXPECT_EQ(Getattr(p).first.error, -EPERM);
+}
+
+// The limit on the lines about what is not cached needs the time: without it
+// each is logged.
+TEST_F(ClockTest, WithoutAClockANotATimeIsWarnedAbout) {
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId g, Id("g"));
+  clock_failure_ = EPERM;
+  AllLogCapture log;
+  NotATime().mtime = true;
+  for (InodeId id : {f, g}) {
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+    EXPECT_EQ(Getattr(id).first.error, 0);
+  }
+  NotATime().mtime = false;
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 2) << log.Dump();
 }
 
 // --v=1: one line per request that reached the backing filesystem; --v=2:
@@ -24084,7 +24180,7 @@ TEST_F(DirCacheFSTest, MountWithoutDefaultPermissionsIsRefused) {
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
   DirCacheFS::Options options = options_;
   options.mount_options = {"allow_other", "suid"};
-  DirCacheFS other(ctx, options);
+  DirCacheFS other(ctx, options, absl::InfinitePast());
   TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
@@ -24104,7 +24200,7 @@ TEST_F(DirCacheFSTest, DefaultOptionsAreRefused) {
   Start();
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  DirCacheFS other(ctx, DirCacheFS::Options{});
+  DirCacheFS other(ctx, DirCacheFS::Options{}, absl::InfinitePast());
   TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   QueueInit();
@@ -24121,7 +24217,7 @@ TEST_F(DirCacheFSTest, InitWithoutDontMaskIsRefused) {
   Start();
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  DirCacheFS other(ctx, options_);
+  DirCacheFS other(ctx, options_, absl::InfinitePast());
   TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
@@ -24143,7 +24239,7 @@ TEST_F(DirCacheFSTest, InitWithoutHandleKillprivV2IsRefused) {
   Start();
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  DirCacheFS other(ctx, options_);
+  DirCacheFS other(ctx, options_, absl::InfinitePast());
   TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
@@ -24178,7 +24274,7 @@ TEST_F(DirCacheFSTest, AnInitBelowMinor41IsRefusedWithEproto) {
   Start();
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  DirCacheFS other(ctx, options_);
+  DirCacheFS other(ctx, options_, absl::InfinitePast());
   TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
@@ -24209,7 +24305,7 @@ TEST_F(DirCacheFSTest, AnInitOfAnotherMajorIsRefusedWithEproto) {
     DestroyCounter counter;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     ctx.events = &counter;
-    DirCacheFS other(ctx, options_);
+    DirCacheFS other(ctx, options_, absl::InfinitePast());
     TestSession *se = NewSession(&other);
     ASSERT_NE(se, nullptr);
     EXPECT_EQ(
@@ -24249,7 +24345,7 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
       Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
       DirCacheFS::Options options = options_;
       options.backing_stack_depth = depth.backing;
-      DirCacheFS other(ctx, options);
+      DirCacheFS other(ctx, options, absl::InfinitePast());
       TestSession *se = NewSession(&other);
       ASSERT_NE(se, nullptr);
       InitOffer offer = {.major = kFuseProtocolMajor,
@@ -24294,7 +24390,8 @@ TEST_F(DirCacheFSTest, AnOpenOrTmpfileWithNoDeviceFailsItsRetCheck) {
   // A start after a stop (Start(true)), but the session's device is never
   // given to the DirCacheFS.
   EndSession(se_);
-  fs_ = std::make_unique<DirCacheFS>(ctx_, options_);
+  ASSERT_OK_AND_ASSIGN(absl::Time started, ctx_.now().ToStatusOr());
+  fs_ = std::make_unique<DirCacheFS>(ctx_, options_, started);
   se_ = AddSession(Dispatch(fs_.get()));
   ASSERT_NE(se_, nullptr);
   ASSERT_EQ(Send(FUSE_INIT, 0, init_body_).error, 0);
@@ -27259,7 +27356,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              // same cache: Start's INIT comes with the start's transactions.
              MountFds mounts;
              Context ctx{.db = r.db_, .mounts = mounts, .rng = r.bitgen_};
-             DirCacheFS other(ctx, r.options_);
+             DirCacheFS other(ctx, r.options_, absl::InfinitePast());
              TestSession *se = r.NewSession(&other);
              ASSERT_NE(se, nullptr);
              struct fuse_init_in in = {};

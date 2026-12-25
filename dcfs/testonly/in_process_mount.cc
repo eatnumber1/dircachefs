@@ -57,7 +57,8 @@ absl::Status Serve(const std::string &source, const std::string &mountpoint,
   FileDescriptor device;
   DirCacheFS fs(
       ctx,
-      {.mount_options = options, .backing_stack_depth = {}, .proc_dir = proc});
+      {.mount_options = options, .backing_stack_depth = {}, .proc_dir = proc},
+      ctx.dirty.moved_at);
   ASSIGN_OR_RETURN(
       device, BackingOpenat(DirFd::Cwd(), kFuseDevice, O_RDWR | O_CLOEXEC));
   std::string data = FuseMountData(options, syscalls::FuseDeviceOption(device),

@@ -1347,6 +1347,7 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `the cache database X is on an ext4 with no journal, outside the cache's crash contract ...` | Same risk. `tune2fs -O has_journal` on the unmounted filesystem, or move `dcfs.cache_db`. |
 | WARNING `the cache database X is on a filesystem of type T, which the cache's crash contract does not cover ...` | T is the filesystem's name where dcfs knows it (`fuse`, `nfs`, `overlayfs`, `f2fs`, `ecryptfs`), else its `f_type` in hex. Only ext4 with a journal that orders data, xfs and btrfs are modelled (tmpfs warns not at all). Move `dcfs.cache_db` to one of them. |
 | WARNING `the source is on a filesystem of type T, which dcfs has no choices of its own for and no tests on: it is served the generic way, ...` | At start: SOURCE is on a type other than ext4, xfs, btrfs and tmpfs (T is its name where dcfs knows it, else its `f_type` in hex). dcfs serves it with what any filesystem with a UUID and file handles must give, but has run no test on it, and a failure to write that the filesystem does not report to `fsync` cannot be seen: after a power loss the cache may name what the disk lost. Test the filesystem yourself before relying on it. |
+| WARNING `no periodic sync point, and no access time of a listing, while the time cannot be read: ...` | The kernel, or a program that supervises dcfs (seccomp, a tracer), refused it `clock_gettime(2)`. Requests are served, but listings record no access time meanwhile, and the next periodic sync point comes with the first request after the call works again. Remove what refuses the call. |
 | WARNING `could not tell whether the filesystem of the cache database X keeps the cache's crash contract: ...` | The check could not read the filesystem's facts (a call failed, or procfs or sysfs is missing); dcfs started unchecked. Check the requirement in "Requirements" by hand. |
 | WARNING `the stop will not tell whether this mount is gone, ...` | At start: dcfs could not set up its question to the kernel (a call failed, or a security policy refuses `quotactl(2)`; the message ends with why). It serves as ever; a file closed right before an unmount may make the next start recover, and so read the disk. |
 | WARNING `the last run did not shut down cleanly (... a crash or power loss / the daemon died; same boot); recovered N dirty cache entries` | At start: the previous run ended without its clean-shutdown record. "Dirty cache entries" are entries that may not yet be on the backing disk. dcfs forgot what it had cached about them (if only the daemon died: about those the run that died had changed or had itself just recovered) and re-read them from the backing filesystem. Nothing to do unless it recurs; then find out why the daemon dies (the kernel log, the syslog before the line). |
@@ -1875,6 +1876,9 @@ recovery protocol, concurrency, and the test strategy.
   Ctrl-C ends the wait) before mounting. `umount.fuse.dcfs` removes the race
   for the unmounts that use it (systemd's mount units, `umount -c`, and plain
   `umount` with the `umount.fuse` link).
+- **dcfs aborts if it is refused `CLOCK_REALTIME`.** Each log line takes its
+  time from Abseil, which ends the process when that read fails. No kernel dcfs
+  runs on refuses it; a seccomp policy of the administrator's could.
 - **The helper does not wait when it cannot know the daemon is stopping.**
   `umount -l` detaches at once as it promises (the daemon exits when the last
   user lets go, which may be never for a busy mount); an unmount that leaves

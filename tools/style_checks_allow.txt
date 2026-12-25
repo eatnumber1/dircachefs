@@ -122,7 +122,6 @@ dcfs/backing.cc|SetAttrFd|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing.cc|SetAttrFd|pointer_without_nullability|1
 dcfs/backing.cc|SetAttrFd|readability-function-cognitive-complexity|19
 dcfs/backing.cc|StartRun|const_local_value|2
-dcfs/backing.cc|SyncBacking|const_local_value|1
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
 dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1
 dcfs/backing.h|<file scope>|pointer_without_nullability|10
@@ -248,6 +247,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::RequireAttr|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::SharedFdOf|readability-avoid-nested-conditional-operator|1
 dcfs/dir_cache_fs.cc|ErrnoName|misc-include-cleaner|1
+dcfs/dir_cache_fs.cc|LogNoTime|const_local_value|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|NoteXattrRace|pointer_without_nullability|1

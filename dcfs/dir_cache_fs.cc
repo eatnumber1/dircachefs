@@ -49,6 +49,7 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/clock_reading.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/escape.h"
@@ -333,10 +334,10 @@ void ForgetHeldMount(sqlite3::Connection &db, uint32_t number) {
 
 }  // namespace
 
-DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
+DirCacheFS::DirCacheFS(Context &ctx, const Options &opts, absl::Time started)
     : ctx_(ctx),
       opts_(opts),
-      started_(ctx.now()),
+      started_(started),
       last_sync_(started_),
       lookups_(MaxHeldFds(opts).first),
       written_(MaxHeldFds(opts).first) {
@@ -851,8 +852,10 @@ void DirCacheFS::LogBadTimes(InodeId id, const ReplyAttr &reply) {
 }
 
 bool DirCacheFS::MayWarnUncached() {
-  return MayLogAgain(ctx_.now(), kUncachedWarningInterval,
-                     last_uncached_warning_);
+  ClockReading now = ctx_.now();
+  // Without a time, rather one line too many than none.
+  return !now.ok() ||
+         MayLogAgain(*now, kUncachedWarningInterval, last_uncached_warning_);
 }
 
 void DirCacheFS::LogUncachedReply(std::string_view op,
@@ -1166,14 +1169,15 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   ASSIGN_OR_RETURN(CachedAttr parent_row, RequireAttr(stub.parent));
   absl::StatusOr<EntryReply> parent =
       EntryForAttr(stub.parent, parent_row, std::nullopt);
+  absl::StatusOr<absl::Time> now = ctx_.now().ToStatusOr();
+  const absl::Status &made = parent.ok() ? now.status() : parent.status();
   // An error would have the kernel detach what is mounted on the one it holds
   // (EntryOfKnownDirectory).
-  if (!parent.ok() && held != placeholders_.end() &&
-      AnswersThoughUnread(parent.status())) {
-    LogUncachedReply("Lookup", parent.status());
+  if (!made.ok() && held != placeholders_.end() && AnswersThoughUnread(made)) {
+    LogUncachedReply("Lookup", made);
     return held->second;
   }
-  RETURN_IF_ERROR(parent.status());
+  RETURN_IF_ERROR(made);
   // The row keeps the placeholder's nodeid (st_ino) and generation.
   ReplyAttr reply{.attr = stub.attr};
   CachedAttr &attr = reply.attr;
@@ -1192,16 +1196,15 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   attr.st.st_uid = parent->attr.st_uid;
   attr.st.st_gid = parent->attr.st_gid;
   attr.btime.reset();
-  absl::Time now = ctx_.now();
   // btrfs copies the parent's atime field as it is, one that is no time
   // too: then the reply carries the three times as they are.
   if (absl::StatusOr<absl::Time> atime = FromTimespec(parent->attr.st_atim);
       atime.ok()) {
-    attr.times = StatxTimeSet{.atime = *atime, .mtime = now, .ctime = now};
+    attr.times = StatxTimeSet{.atime = *atime, .mtime = *now, .ctime = *now};
   } else {
     reply.raw_times = RawTimes{.atime = parent->attr.st_atim,
-                               .mtime = absl::ToTimespec(now),
-                               .ctime = absl::ToTimespec(now)};
+                               .mtime = absl::ToTimespec(*now),
+                               .ctime = absl::ToTimespec(*now)};
   }
   if (remake) {
     remade_placeholder_ = reply;
@@ -1834,10 +1837,28 @@ bool DirCacheFS::SyncDue(const DirtyBounds &old) const {
          due(ctx_.dirty.atime_seq, old.atime);
 }
 
+namespace {
+
+// Of its own, so that the clock's failure costs a request without one nothing.
+[[gnu::cold, gnu::noinline]] void LogNoTime(ClockReading failed) {
+  LOG_EVERY_N_SEC(WARNING, 60)
+      << "no periodic sync point, and no access time of a listing, while the "
+         "time cannot be read: "
+      << failed.ToStatusOr().status();
+}
+
+}  // namespace
+
 bool DirCacheFS::RunDueSyncPoint() {
-  absl::Time now = ctx_.now();
-  bool more = GoOnWithSyncPoint(now);
-  if (!more) SetSyncTimer(now);
+  ClockReading now = ctx_.now();
+  if (!now.ok()) {
+    // No request may fail over it, and the rows stay. No timer is set: the
+    // next request asks again.
+    LogNoTime(now);
+    return false;
+  }
+  bool more = GoOnWithSyncPoint(*now);
+  if (!more) SetSyncTimer(*now);
   ctx_.events->DaemonWorked(ctx_, more);
   return more;
 }
@@ -2005,7 +2026,7 @@ absl::Status DirCacheFS::SyncNow() {
   // open), and its pages are the backing's, which only a syncfs makes
   // durable. The periodic clock (last_sync_) is left alone: this point
   // answers a program, and the next periodic one comes when it would have.
-  absl::Time now = ctx_.now();
+  ASSIGN_OR_RETURN(absl::Time now, ctx_.now().ToStatusOr());
   uint64_t seq_before = ctx_.dirty.seq;
   // Quiet as a periodic point is: its success at VLOG, its failure through
   // WarnFailedSync (a line a minute while it fails the same way), so that a
@@ -3940,8 +3961,11 @@ absl::Status DirCacheFS::Write(FuseRequest &req, InodeId /*ino*/,
 }
 
 void DirCacheFS::StampAtime(InodeId id) {
-  absl::StatusOr<bool> stamped =
-      TouchAtime(ctx_, id, absl::ToTimespec(ctx_.now()));
+  ClockReading now = ctx_.now();
+  // Without a time none is recorded; RunDueSyncPoint, which reads the clock
+  // after each request, logs why.
+  if (!now.ok()) return;
+  absl::StatusOr<bool> stamped = TouchAtime(ctx_, id, absl::ToTimespec(*now));
   // NotFound: the row is gone (invalidated meanwhile); nothing to stamp.
   if (!stamped.ok() && !absl::IsNotFound(stamped.status())) {
     LOG(WARNING) << "Could not record the access time of inode " << id

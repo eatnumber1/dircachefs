@@ -47,8 +47,10 @@ struct Incoming {
 void LogRequest(DirCacheFS &fs, const ProtocolRequest &request,
                 const absl::Status &status, uint64_t backing_calls) {
   if (backing_calls > 0) {
+    // Without a time no idle one is told, of this access or the next, and
+    // RunDueSyncPoint, which reads the clock after it, logs why.
     fs.NoteBackingAccess(fs.context().first_backing_call,
-                         fs.context().first_backing_at);
+                         fs.context().first_backing_at.TimeOrInfinitePast());
     // VLOG evaluates its operands only when enabled.
     VLOG(1) << request << " reached the backing: " << backing_calls
             << " calls, the first " << fs.context().first_backing_call;
@@ -397,7 +399,8 @@ void SyncIoctl(const Incoming &in) {
   // The program asked and is told; the daemon carries on (unless the
   // cache's durable point failed, which ends the run as any does). SyncNow
   // logged a failure: a backing's through WarnFailedSync's limit, the
-  // cache's at ERROR. A failed reply is logged as any request's: at ERROR
+  // cache's at ERROR (but a clock's, which RunDueSyncPoint meets again after
+  // this and logs). A failed reply is logged as any request's: at ERROR
   // only if dcfs produced it, not for one the kernel no longer waits for
   // (ENOENT).
   absl::Status replied =

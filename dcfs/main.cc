@@ -760,7 +760,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // The FUSE device, opened by the mount (MountFuse) and declared before
   // `fs`, which is given it (set_device), so that it outlives it.
   FileDescriptor device;
-  DirCacheFS fs(ctx, opts);
+  // From the time that the start counts the rows' ages from (Startup).
+  DirCacheFS fs(ctx, opts, ctx.dirty.moved_at);
   if (!dead_connections.empty()) {
     fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
   }

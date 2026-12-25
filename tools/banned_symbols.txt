@@ -46,7 +46,7 @@ ban pthread_create | single-threaded by design (one allowed when the notifier th
 # production, a SimulatedClock in the tests; step 26.10): the sync interval and
 # relatime are the only time-based decisions. The syscalls::clock_gettime
 # wrapper stays for the tests, and is banned as a reference of the shipped
-# objects like the libc calls; FileClockNow has one of its own.
+# objects like the libc calls; FileClockNow makes the call itself.
 ban clock_gettime | the time comes from Context::now (step 26.10)
 ban gettimeofday | the time comes from Context::now (step 26.10)
 ban time | the time comes from Context::now (step 26.10)
@@ -198,7 +198,7 @@ allow sqlite3+/* pthread_create | SQLite's optional sorter worker threads, off b
 
 # Pulled in by the C runtime for the allowed uses above.
 allow <runtime> _ZN4dcfs8syscalls13clock_gettimeEi | the wrapper is linked with syscalls.o for the tests; nothing in the daemon calls it (a caller is a violation)
-allow dcfs/_objs/syscalls/* clock_gettime | the wrappers themselves: clock_gettime for the tests, coarse_realtime for FileClockNow
+allow dcfs/_objs/syscalls/* clock_gettime | the wrappers themselves: clock_gettime for the tests, FileClockNow and FineClockNow
 allow <runtime> _ZN4dcfs8syscalls9nanosleepERK8timespec | the syscalls::nanosleep wrapper is linked with syscalls.o for the tests and the benchmarks; nothing in the daemon calls it (a caller is a violation)
 allow dcfs/_objs/syscalls/* nanosleep | the syscalls::nanosleep wrapper itself, for the tests and the benchmarks
 allow <runtime> _ZN4dcfs8syscalls6getcwd* | the wrapper is linked with syscalls.o for the tests; nothing in the daemon calls it (a caller is a violation)

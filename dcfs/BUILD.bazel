@@ -536,6 +536,7 @@ cc_library(
     hdrs = [
       "syscalls.h",
       "fd.h",
+      "file_clock.h",
       "ioctl_fuse_backing_open.h",
       "ioctl_requests.h",
     ],
@@ -545,6 +546,7 @@ cc_library(
     ],
     deps = [
       ":capability_set",
+      ":clock_reading",
       ":dcfs_ioctl",
       ":escape",
       ":fd_raw",
@@ -1573,11 +1575,12 @@ qemu_cc_test(
 )
 
 cc_library(
-    name = "file_clock",
-    srcs = ["file_clock.cc"],
-    hdrs = ["file_clock.h"],
+    name = "clock_reading",
+    srcs = ["clock_reading.cc"],
+    hdrs = ["clock_reading.h"],
     deps = [
-      ":syscalls",
+      ":status",
+      "@absl//absl/status:statusor",
       "@absl//absl/time",
     ],
 )
@@ -3750,8 +3753,9 @@ cc_library(
     hdrs = ["context.h"],
     deps = [
       ":backing_filesystem",
+      ":clock_reading",
       ":dirty_ages",
-      ":file_clock",
+      ":syscalls",
       ":write_error",
       ":interrupts",
       ":kernel_cache",

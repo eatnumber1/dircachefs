@@ -61,9 +61,11 @@
 #include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "dcfs/capability_set.h"
+#include "dcfs/clock_reading.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/fd_raw.h"
+#include "dcfs/file_clock.h"
 #include "dcfs/ioctl_fuse_backing_open.h"
 #include "dcfs/msan.h"
 #include "dcfs/poll_timeout.h"
@@ -416,18 +418,6 @@ absl::StatusOr<struct timespec> clock_gettime(clockid_t clock) {
   if (::clock_gettime(clock, &now) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("clock_gettime(", clock, ")"));
   }
-  return now;
-}
-
-struct timespec coarse_realtime() {
-  struct timespec now{};
-  ::clock_gettime(CLOCK_REALTIME_COARSE, &now);
-  return now;
-}
-
-struct timespec fine_realtime() {
-  struct timespec now{};
-  ::clock_gettime(CLOCK_REALTIME, &now);
   return now;
 }
 
@@ -1331,6 +1321,22 @@ absl::StatusOr<FileDescriptor> ioctl_new_descriptor(const FileDescriptor &fd,
 }  // namespace dcfs::syscalls
 
 namespace dcfs {
+
+ClockReading FileClockNow() {
+  struct timespec now{};
+  if (::clock_gettime(CLOCK_REALTIME_COARSE, &now) == -1) {
+    return ClockReading::Failed(errno);
+  }
+  return absl::TimeFromTimespec(now);
+}
+
+ClockReading FineClockNow() {
+  struct timespec now{};
+  if (::clock_gettime(CLOCK_REALTIME, &now) == -1) {
+    return ClockReading::Failed(errno);
+  }
+  return absl::TimeFromTimespec(now);
+}
 
 struct fuse_backing_map IoctlRequest<FUSE_DEV_IOC_BACKING_OPEN>::Prepare(
     const FileDescriptor &backing) {

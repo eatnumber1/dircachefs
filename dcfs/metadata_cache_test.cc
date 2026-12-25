@@ -6,6 +6,7 @@
 #include <sys/sysmacros.h>
 
 #include <array>
+#include <cerrno>
 #include <cstdint>
 #include <ctime>
 #include <optional>
@@ -28,6 +29,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/time/time.h"
+#include "dcfs/clock_reading.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/migrate.h"
@@ -2328,6 +2330,17 @@ TEST_F(MetadataCacheTest, TouchAtimeIsNotBeforeTheLastChange) {
     ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, id));
     EXPECT_THAT(attr.times, Optional(Field(&StatxTimeSet::atime, c.stamp)));
   }
+}
+
+// Without that clock it has no time to record.
+TEST_F(MetadataCacheTest, TouchAtimeWithoutTheFineClockFails) {
+  ctx_.fine_now = [] { return ClockReading::Failed(EPERM); };
+  EXPECT_THAT(Touched(ctx_, kRootIno + 1,
+                      {.atime = {.seconds = 1, .nanoseconds = 0},
+                       .mtime = {.seconds = 2, .nanoseconds = 0},
+                       .ctime = {.seconds = 2, .nanoseconds = 0}},
+                      /*now=*/1),
+              StatusIs(absl::StatusCode::kPermissionDenied));
 }
 
 // A boundary stub's row holds its root's device number, size and block
