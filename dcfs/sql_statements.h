@@ -674,22 +674,38 @@ inline constexpr std::string_view kSqlOldestDirty =
     "SELECT inode, seq FROM dirty WHERE reason = ? AND needs < 3 AND seq > ? "
     "ORDER BY seq LIMIT ?";
 
+// The inodes of the dirty rows of a mutation that the last run left, not
+// carried: the one subquery that six statements of RecoverDirty share.
+inline constexpr auto kRecoveredMutationInodes = FixedString(
+    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)");
+
+inline constexpr auto kSqlRecoverResetDirectoriesText =
+    FixedString(
+        "UPDATE directories SET children_complete = 0, "
+        "epoch = epoch + 1 WHERE inode IN ") +
+    kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverResetDirectories =
-    "UPDATE directories SET children_complete = 0, "
-    "epoch = epoch + 1 WHERE inode IN "
-    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
+    kSqlRecoverResetDirectoriesText;
 
+inline constexpr auto kSqlRecoverResetDentriesText =
+    FixedString("DELETE FROM dentries WHERE parent IN ") +
+    kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverResetDentries =
-    "DELETE FROM dentries WHERE parent IN "
-    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
+    kSqlRecoverResetDentriesText;
 
+inline constexpr auto kSqlRecoverResetDentriesUnknownText =
+    FixedString(
+        "UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode IN ") +
+    kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverResetDentriesUnknown =
-    "UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode IN "
-    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
+    kSqlRecoverResetDentriesUnknownText;
 
+inline constexpr auto kSqlRecoverInvalidateInodesText =
+    FixedString(
+        "UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 WHERE id IN ") +
+    kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverInvalidateInodes =
-    "UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 WHERE id IN "
-    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
+    kSqlRecoverInvalidateInodesText;
 
 // An access time's and an unseen store's rows: the attributes alone.
 inline constexpr std::string_view kSqlRecoverInvalidateInodesAtime =
@@ -707,13 +723,17 @@ inline constexpr std::string_view kSqlRecoverForgetStoredXattr =
     "ON CONFLICT (inode, name) DO UPDATE SET state = 'unknown', value = NULL, "
     "recorded = 0";
 
+inline constexpr auto kSqlRecoverResetXattrsText =
+    FixedString("DELETE FROM xattrs WHERE inode IN ") +
+    kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverResetXattrs =
-    "DELETE FROM xattrs WHERE inode IN "
-    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
+    kSqlRecoverResetXattrsText;
 
+inline constexpr auto kSqlRecoverResetSymlinksText =
+    FixedString("DELETE FROM symlinks WHERE inode IN ") +
+    kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverResetSymlinks =
-    "DELETE FROM symlinks WHERE inode IN "
-    "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)";
+    kSqlRecoverResetSymlinksText;
 
 // CROSS JOIN keeps the partial index dentries_unknown the outer loop (SQLite,
 // "Manual Control Of Query Plans Using CROSS JOIN").
