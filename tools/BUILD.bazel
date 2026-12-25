@@ -5070,6 +5070,7 @@ py_test(
 TREE_CHECKS = [
     "//formal:dcfs_modules_test",
     "//formal/spec_check:spec_check_test",
+    "//dcfs/testonly:cache_marks_test",
     "//tools/agents:bash_guard_test",
     "//tools/fuse_extract:reply_answers_test",
     "//tools:approved_macros_test",
@@ -5515,6 +5516,15 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
+)
+
+# The follow-up rows for //dcfs/testonly:forget_list_test (a mark names the row
+# of a defect), which docs/plan/followups shows to this package only.
+filegroup(
+    name = "followup_rows",
+    testonly = True,
+    srcs = ["//docs/plan/followups:rows"],
+    visibility = ["//dcfs/testonly:__pkg__"],
 )
 
 # Every refusal of wrap_manifest and style_findings_here (F1618).

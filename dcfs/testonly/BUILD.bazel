@@ -1591,12 +1591,28 @@ cc_library(
         "//dcfs:protocol_events",
         "//dcfs:span_of",
         "//dcfs:sqlite",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+    ],
+)
+
+# A file of the repository that a test has as data.
+cc_library(
+    name = "repo_file",
+    testonly = True,
+    srcs = ["repo_file.cc"],
+    hdrs = ["repo_file.h"],
+    deps = [
+        ":files",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
     ],
 )
 
@@ -1620,6 +1636,31 @@ cc_test(
         "//dcfs:subvolume",
         "@absl//absl/random",
         "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The marks of the cache's columns and the list of their facts: the README, the
+# follow-up rows and cache_facts.txt are its data, so it is a tree check
+# (TREE_CHECKS), and forget_list_test, which has none of them, is not.
+cc_test(
+    name = "cache_marks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cache_marks_test.cc"],
+    data = [
+        "//:README.md",
+        "//tools:followup_rows",
+    ],
+    deps = [
+        ":forget_list",
+        ":repo_file",
+        "//dcfs:sqlite",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

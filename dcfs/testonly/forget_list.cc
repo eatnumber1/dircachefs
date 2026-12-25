@@ -1,20 +1,30 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/testonly/forget_list.h"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -386,6 +396,146 @@ const ForgetList &TheForgetList() {
   return *kList;
 }
 
+CacheMarks MakeCacheMarks() {
+  constexpr std::string_view kOwner = "Product";
+  CacheMarks list;
+  auto read_again = [&](std::string_view table,
+                        std::vector<std::string_view> columns,
+                        std::string_view condition = "") {
+    list.marks.push_back({.table = table,
+                          .columns = std::move(columns),
+                          .kind = MarkKind::kReadAgain,
+                          .condition = condition});
+  };
+  auto bookkeeping =
+      [&](std::string_view table, std::vector<std::string_view> columns,
+          std::string_view why, std::string_view condition = "") {
+        list.marks.push_back({.table = table,
+                              .columns = std::move(columns),
+                              .kind = MarkKind::kOwnBookkeeping,
+                              .condition = condition,
+                              .why = why});
+      };
+  auto only_here = [&](std::string_view table,
+                       std::vector<std::string_view> columns,
+                       std::string_view fact, std::string_view condition = "") {
+    list.marks.push_back({.table = table,
+                          .columns = std::move(columns),
+                          .kind = MarkKind::kOnlyHere,
+                          .condition = condition,
+                          .fact = fact});
+  };
+  bookkeeping("cache_state", {"id", "schema_version"},
+              "the format of this database");
+  bookkeeping("cache_state", {"source_identity"},
+              "which source these rows are of");
+  bookkeeping("cache_state", {"clean_shutdown", "boot_id", "mount_id"},
+              "whether these rows can be trusted; a fresh cache has none");
+  bookkeeping("cache_state", {"sync_owed"},
+              "a fresh cache owes one sync, so it is set again");
+  bookkeeping("cache_state", {"subvolume_rows_dropped"},
+              "a counter for this run's sweep");
+  bookkeeping("cache_state", {"last_placeholder_id"},
+              "keeps ids apart within one cache; what a client loses is H1b");
+  bookkeeping("cache_state", {"closed_mountpoints"},
+              "what was already forgotten from these rows");
+  only_here("inodes", {"id", "fuse_gen"}, "H1");
+  read_again("inodes", {"backing_ino", "backing_gen", "handle_type", "handle"});
+  bookkeeping("inodes", {"attrs_valid", "xattrs_complete"},
+              "whether the columns beside it are current");
+  read_again("inodes", {"mode", "nlink", "uid", "gid", "rdev", "size", "blocks",
+                        "blksize", "mtime_s", "mtime_ns", "ctime_s", "ctime_ns",
+                        "btime_s", "btime_ns"});
+  only_here("inodes", {"atime_s", "atime_ns"}, "H2",
+            "of directories and symlinks, which dcfs stamps");
+  read_again("inodes", {"atime_s", "atime_ns"}, "of the other kinds");
+  bookkeeping("inodes", {"removing_only_link"},
+              "an unfinished removal, for recovering these rows");
+  bookkeeping("kept_rows", {"inode"},
+              "which of these rows a start could not decide");
+  only_here("dentries", {"rowid"}, "H3");
+  read_again("dentries", {"parent", "name", "state", "inode"});
+  read_again("subvolumes", {"id", "fuse_gen"}, "of a real subvolume's");
+  only_here("subvolumes", {"id", "fuse_gen"}, "H1b", "of a placeholder's");
+  read_again("subvolumes",
+             {"parent", "name", "mode", "nlink", "uid", "gid", "rdev", "size",
+              "blocks", "blksize", "atime_s", "atime_ns", "mtime_s", "mtime_ns",
+              "ctime_s", "ctime_ns", "btime_s", "btime_ns"});
+  bookkeeping("directories", {"inode", "children_complete", "epoch"},
+              "what is known of these listings");
+  read_again("symlinks", {"inode", "target"});
+  read_again("xattrs", {"inode", "name", "state", "value"});
+  bookkeeping("xattrs", {"recorded"}, "which write left the row unknown");
+  bookkeeping("dirty", {"inode", "reason", "seq", "carried"},
+              "which of these rows a power loss may have made wrong; a fresh "
+              "cache owes a sync instead");
+  bookkeeping("dirty", {"needs"}, "see H4 for the failed one",
+              "of the values other than 3 (failed)");
+  only_here("dirty", {"needs"}, "H4", "of the value 3 (failed)");
+  only_here("dirty", {"untold"}, "H5");
+  only_here("held_inodes", {"inode", "written"}, "H6");
+  bookkeeping("held_inodes",
+              {"copied", "mode", "nlink", "uid", "gid", "rdev", "size",
+               "blocks", "blksize", "atime_s", "atime_ns", "mtime_s",
+               "mtime_ns", "ctime_s", "ctime_ns", "btime_s", "btime_ns"},
+              "the row as it was at the open");
+  only_here("held_mounts", {"connection"}, "H6");
+
+  auto defect = [&](std::string_view id, std::vector<std::string_view> columns,
+                    std::string_view row, std::string_view difference) {
+    list.facts.push_back({.id = id,
+                          .columns = std::move(columns),
+                          .difference = difference,
+                          .standing = Defect{.row = row, .owner = kOwner}});
+  };
+  defect("H1", {"inodes.id", "inodes.fuse_gen"}, "F3128",
+         "after the cache is deleted an NFS client's file handle, which "
+         "carries the node id and generation, is ESTALE");
+  defect("H1b", {"subvolumes.id", "subvolumes.fuse_gen"}, "F3148",
+         "the same for a snapshot's placeholder");
+  list.facts.push_back(
+      {.id = "H2",
+       .columns = {"inodes.atime_s", "inodes.atime_ns"},
+       .difference =
+           "after the cache is deleted, the access time of a listed "
+           "directory or a read symlink may be the source's own, and nothing "
+           "else differs",
+       .standing = Allowed{
+           .words =
+               "it's ok with me because (1) cache loss should be rare, and "
+               "(2) the alternative would involve writing to the disk, which "
+               "would spin it up in the course of normal daily operation, "
+               "and avoiding those \"normal daily operation spinups\" is "
+               "more important to me than atime inaccuracy in the case of "
+               "cache loss (as long as we document it).",
+           .date = "2026-12-25",
+           .file = "README.md",
+           .heading = "Wiping the cache of one instance",
+           .paragraph = "The access times that dcfs stamped for directories "
+                        "and symlinks go with the cache"}});
+  defect("H3", {"dentries.rowid"}, "F3149",
+         "an NFS client in the middle of a listing goes on with a cookie of "
+         "the old cache: names twice, or missed");
+  defect("H4", {"dirty.needs"}, "F3151",
+         "fsync failed for a file, so its size may never reach the disk "
+         "while the kernel shows it; a fresh cache records that size as "
+         "current and its sync says OK");
+  defect("H5", {"dirty.untold"}, "F3152",
+         "the next fsync says OK where it had to tell the error");
+  defect("H6",
+         {"held_inodes.inode", "held_inodes.written", "held_mounts.connection"},
+         "F3153",
+         "a program goes on using a file through a dead mount; a fresh cache "
+         "does not know, records the file's attributes and answers with them "
+         "after they changed");
+  return list;
+}
+
+const CacheMarks &TheCacheMarks() {
+  static const absl::NoDestructor<CacheMarks> kMarks(MakeCacheMarks());
+  return *kMarks;
+}
+
 absl::StatusOr<sqlite3::Connection> OpenSchema(std::string_view script) {
   ASSIGN_OR_RETURN(sqlite3::Connection conn,
                    sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
@@ -533,6 +683,311 @@ absl::StatusOr<std::vector<std::string>> CheckForgetList(
       }
     }
   }
+  return refusals;
+}
+
+namespace {
+
+// The tables whose implicit rowid has a mark (a column "rowid").
+constexpr std::array<std::string_view, 1> kRowidTables = {"dentries"};
+
+constexpr std::string_view kWhatToDoMarks =
+    "Add a ColumnMark in dcfs/testonly/forget_list.cc: kReadAgain if a start "
+    "with no cache gets it again from the backing, kOwnBookkeeping (with a "
+    "why) if it means nothing without this cache, kOnlyHere (naming a Fact) "
+    "if a program or a client sees a difference.";
+
+constexpr std::string_view kFollowups = "docs/plan/followups/";
+
+using MarksOfColumn = absl::btree_map<std::string, std::vector<ColumnMark>>;
+
+std::string ColumnKey(std::string_view table, std::string_view column) {
+  return absl::StrCat(table, ".", column);
+}
+
+// How the mark is called in a refusal.
+std::string NameOf(const ColumnMark &mark) {
+  return mark.columns.empty()
+             ? absl::StrCat("The mark of ", mark.table)
+             : absl::StrCat("The mark of ",
+                            ColumnKey(mark.table, mark.columns.front()));
+}
+
+bool HasColumn(const SchemaColumns &schema, std::string_view table,
+               std::string_view column) {
+  auto found = schema.find(table);
+  if (found == schema.end()) {
+    return false;
+  }
+  if (column == "rowid") {
+    return absl::c_linear_search(kRowidTables, table);
+  }
+  return found->second.contains(column);
+}
+
+// Notes where each mark's columns are, refusing the columns that are not
+// there and the marks with no column, no why or no fact.
+MarksOfColumn CollectMarks(const SchemaColumns &schema,
+                           std::span<const ColumnMark> marks,
+                           std::vector<std::string> &refusals) {
+  MarksOfColumn by_column;
+  for (const ColumnMark &mark : marks) {
+    std::string name = NameOf(mark);
+    if (mark.columns.empty()) {
+      refusals.push_back(absl::StrCat(name, " names no column."));
+    }
+    for (std::string_view column : mark.columns) {
+      if (!HasColumn(schema, mark.table, column)) {
+        refusals.push_back(absl::StrCat(
+            name, " names ", ColumnKey(mark.table, column),
+            ", which the schema does not have. Remove or correct the mark."));
+        continue;
+      }
+      by_column[ColumnKey(mark.table, column)].push_back(mark);
+    }
+    if (mark.kind == MarkKind::kOwnBookkeeping && mark.why.empty()) {
+      refusals.push_back(absl::StrCat(
+          name, " has an empty why: say what it means only with this cache."));
+    }
+    if (mark.kind == MarkKind::kOnlyHere && mark.fact.empty()) {
+      refusals.push_back(absl::StrCat(name, " names no fact."));
+    }
+  }
+  return by_column;
+}
+
+// Every column has a mark, and one with two has a condition on each.
+void CheckMarkCoverage(const SchemaColumns &schema,
+                       const MarksOfColumn &by_column,
+                       std::vector<std::string> &refusals) {
+  std::vector<std::string> keys;
+  for (const auto &[table, columns] : schema) {
+    for (const std::string &column : columns) {
+      keys.push_back(ColumnKey(table, column));
+    }
+  }
+  for (std::string_view table : kRowidTables) {
+    keys.push_back(ColumnKey(table, "rowid"));
+  }
+  for (const std::string &key : keys) {
+    auto found = by_column.find(key);
+    if (found == by_column.end()) {
+      refusals.push_back(absl::StrCat(key, " has no mark. ", kWhatToDoMarks));
+    } else if (found->second.size() > 1 &&
+               absl::c_any_of(found->second, [](const ColumnMark &mark) {
+                 return mark.condition.empty();
+               })) {
+      refusals.push_back(absl::StrCat(
+          key,
+          " has two marks, and each needs a condition in words "
+          "(\"of directories and symlinks\", \"of the other kinds\")."));
+    }
+  }
+}
+
+bool IsDate(std::string_view text) {
+  constexpr size_t kLength = 10;  // YYYY-MM-DD
+  constexpr size_t kAfterYear = 4;
+  constexpr size_t kAfterMonth = 7;
+  if (text.size() != kLength) {
+    return false;
+  }
+  for (size_t at = 0; at < kLength; ++at) {
+    bool dash = at == kAfterYear || at == kAfterMonth;
+    if (dash ? text[at] != '-' : (text[at] < '0' || text[at] > '9')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Whether the first line of a follow-up row's file says it is open: its sixth
+// tab-separated field starts with "open".
+bool RowIsOpen(std::string_view text) {
+  constexpr size_t kStatusField = 5;
+  std::string_view line = text.substr(0, text.find('\n'));
+  std::vector<std::string_view> fields = absl::StrSplit(line, '\t');
+  return fields.size() > kStatusField &&
+         absl::StartsWith(fields[kStatusField], "open");
+}
+
+// Refuses a row that is not an open follow-up row; `what` is the sentence
+// that it is for.
+void CheckOpenRow(std::string_view what, std::string_view row, RepoFileFn files,
+                  std::vector<std::string> &refusals) {
+  std::optional<std::string> text =
+      files(absl::StrCat(kFollowups, row, ".tsv"));
+  if (!text.has_value()) {
+    refusals.push_back(
+        absl::StrCat(what, row, ", which has no file in ", kFollowups, "."));
+  } else if (!RowIsOpen(*text)) {
+    refusals.push_back(absl::StrCat(
+        what, row, ", which is not open. Open a row, or say who allowed it."));
+  }
+}
+
+// The words of a markdown heading line ("### Title" is "Title"); none if the
+// line is no heading.
+// `text` with each run of white space as one space, so that a paragraph the
+// file wraps is found by its words.
+std::string OneLine(std::string_view text) {
+  return absl::StrJoin(
+      absl::StrSplit(text, absl::ByAnyChar(" \t\n"), absl::SkipEmpty()), " ");
+}
+
+std::optional<std::string_view> HeadingOf(std::string_view line) {
+  if (!absl::StartsWith(line, "#")) {
+    return std::nullopt;
+  }
+  return absl::StripAsciiWhitespace(absl::StripLeadingAsciiWhitespace(
+      line.substr(std::min(line.find_first_not_of('#'), line.size()))));
+}
+
+// The lines under the heading `heading` of a markdown text, up to the next
+// heading; none if there is no such heading.
+std::optional<std::string> SectionOf(std::string_view text,
+                                     std::string_view heading) {
+  std::optional<std::string> section;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    std::optional<std::string_view> title = HeadingOf(line);
+    if (section.has_value() && title.has_value()) {
+      break;
+    }
+    if (section.has_value()) {
+      absl::StrAppend(&*section, line, "\n");
+    } else if (title == heading) {
+      section = "";
+    }
+  }
+  return section;
+}
+
+void CheckAllowed(std::string_view what, const Allowed &allowed,
+                  RepoFileFn files, std::vector<std::string> &refusals) {
+  if (allowed.words.empty()) {
+    refusals.push_back(
+        absl::StrCat(what, " is allowed with no words: quote russ."));
+  }
+  if (!IsDate(allowed.date)) {
+    refusals.push_back(
+        absl::StrCat(what,
+                     " is allowed with no date: give the day of his words, "
+                     "YYYY-MM-DD."));
+  }
+  std::optional<std::string> text = files(allowed.file);
+  if (!text.has_value()) {
+    refusals.push_back(absl::StrCat(what, " is documented in ", allowed.file,
+                                    ", which does not exist."));
+    return;
+  }
+  std::optional<std::string> section = SectionOf(*text, allowed.heading);
+  if (!section.has_value()) {
+    refusals.push_back(
+        absl::StrCat(what, " is documented under the heading \"",
+                     allowed.heading, "\" of ", allowed.file,
+                     ", which it has not. Restore the heading, or correct "
+                     "the fact."));
+  } else if (allowed.paragraph.empty() ||
+             !absl::StrContains(OneLine(*section),
+                                OneLine(allowed.paragraph))) {
+    refusals.push_back(absl::StrCat(
+        what, " is documented under the heading \"", allowed.heading, "\" of ",
+        allowed.file, ", but under it no paragraph starts with \"",
+        allowed.paragraph, "\"."));
+  }
+}
+
+void CheckStanding(const Fact &fact, RepoFileFn files,
+                   std::vector<std::string> &refusals) {
+  std::string what = absl::StrCat("Fact ", fact.id);
+  if (const Defect *defect = std::get_if<Defect>(&fact.standing)) {
+    if (defect->owner.empty()) {
+      refusals.push_back(absl::StrCat(what, " has no owner."));
+    }
+    CheckOpenRow(absl::StrCat(what, " is a defect of "), defect->row, files,
+                 refusals);
+    return;
+  }
+  CheckAllowed(what, std::get<Allowed>(fact.standing), files, refusals);
+}
+
+// Each kOnlyHere mark names a fact there is.
+void CheckFactsAreNamedRight(const CacheMarks &list,
+                             std::vector<std::string> &refusals) {
+  for (const ColumnMark &mark : list.marks) {
+    if (mark.kind == MarkKind::kOnlyHere &&
+        !absl::c_any_of(list.facts, [&](const Fact &fact) {
+          return fact.id == mark.fact;
+        })) {
+      refusals.push_back(absl::StrCat(NameOf(mark), " names the fact ",
+                                      mark.fact, ", which there is not."));
+    }
+  }
+}
+
+// A fact is named by a kOnlyHere mark of each of its columns.
+void CheckFactColumns(const Fact &fact, const MarksOfColumn &by_column,
+                      std::vector<std::string> &refusals) {
+  for (std::string_view column : fact.columns) {
+    auto found = by_column.find(std::string(column));
+    if (found == by_column.end() ||
+        !absl::c_any_of(found->second, [&](const ColumnMark &mark) {
+          return mark.kind == MarkKind::kOnlyHere && mark.fact == fact.id;
+        })) {
+      refusals.push_back(absl::StrCat("Fact ", fact.id, " names ", column,
+                                      ", which no kOnlyHere mark of the fact "
+                                      "covers."));
+    }
+  }
+}
+
+// The facts: each is named by a mark, says what is seen, and stands as a
+// defect with an open row or as allowed and documented.
+void CheckFacts(const CacheMarks &list, const MarksOfColumn &by_column,
+                RepoFileFn files, std::vector<std::string> &refusals) {
+  CheckFactsAreNamedRight(list, refusals);
+  for (const Fact &fact : list.facts) {
+    if (!absl::c_any_of(list.marks, [&](const ColumnMark &mark) {
+          return mark.kind == MarkKind::kOnlyHere && mark.fact == fact.id;
+        })) {
+      refusals.push_back(
+          absl::StrCat("Fact ", fact.id, " is named by no mark."));
+    }
+    if (fact.difference.empty()) {
+      refusals.push_back(absl::StrCat(
+          "Fact ", fact.id,
+          " has an empty difference: say what a program or a client sees."));
+    }
+    CheckFactColumns(fact, by_column, refusals);
+    CheckStanding(fact, files, refusals);
+  }
+}
+
+// An unused column's row is open.
+void CheckUnused(std::span<const ColumnMark> marks, RepoFileFn files,
+                 std::vector<std::string> &refusals) {
+  for (const ColumnMark &mark : marks) {
+    if (mark.unused_row.empty()) {
+      continue;
+    }
+    std::string name = mark.columns.empty()
+                           ? std::string(mark.table)
+                           : ColumnKey(mark.table, mark.columns.front());
+    CheckOpenRow(absl::StrCat(name, " is unused by "), mark.unused_row, files,
+                 refusals);
+  }
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<std::string>> CheckCacheMarks(
+    sqlite3::Connection &conn, const CacheMarks &marks, RepoFileFn files) {
+  ASSIGN_OR_RETURN(SchemaColumns schema, ReadSchemaColumns(conn));
+  std::vector<std::string> refusals;
+  MarksOfColumn by_column = CollectMarks(schema, marks.marks, refusals);
+  CheckMarkCoverage(schema, by_column, refusals);
+  CheckFacts(marks, by_column, files, refusals);
+  CheckUnused(marks.marks, files, refusals);
   return refusals;
 }
 

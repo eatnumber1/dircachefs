@@ -65,12 +65,15 @@
 // under way if it starts again. pins_ are opened again when needed, but a pin
 // that went lets the disk sleep and wakes it for the next stat.
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "absl/functional/any_invocable.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
@@ -175,6 +178,101 @@ absl::StatusOr<sqlite3::Connection> OpenSchema(std::string_view script);
 absl::StatusOr<std::vector<std::string>> CheckForgetList(
     sqlite3::Connection &conn, std::span<const Forgettable> forgettable,
     std::span<const Kept> kept);
+
+// What a start with no cache gets (russ, 2026-12-25: the cache can be deleted
+// whenever dcfs is stopped; dcfs may then be slower, but every answer must
+// still be one the backing could give). Every column of the schema has one or
+// more marks of how it stands. The marks are not derived from Forgettable and
+// Kept above, which answer another question: what dcfs may forget while it
+// runs.
+enum class MarkKind {
+  // A start with no cache gets the same from the backing.
+  kReadAgain,
+  // Says something about this cache or this run's rows, and means nothing
+  // without them; `why` says what.
+  kOwnBookkeeping,
+  // A start with no cache does not get it, and a program or a client sees
+  // the difference: the mark names a Fact.
+  kOnlyHere,
+};
+
+// A fact that is a defect: a follow-up row (docs/plan/followups/F*.tsv) that
+// is open, and whoever owns it.
+struct Defect {
+  std::string_view row;
+  std::string_view owner;
+};
+
+// A fact that is allowed: russ's words and their date (YYYY-MM-DD), and where
+// they are documented, as a heading of a file of the repository and the first
+// words of the paragraph under it.
+struct Allowed {
+  std::string_view words;
+  std::string_view date;
+  std::string_view file;
+  std::string_view heading;
+  std::string_view paragraph;
+};
+
+// Either a defect or allowed: one of the two, never both, never neither.
+using Standing = std::variant<Defect, Allowed>;
+
+// A difference a program or a client sees after the cache was deleted. One
+// fact may span tables.
+struct Fact {
+  std::string_view id;
+  // "table.column", and "dentries.rowid" for the implicit one.
+  std::vector<std::string_view> columns;
+  // What a program or a client sees.
+  std::string_view difference;
+  Standing standing;
+};
+
+// The text of a field that a mark need not have.
+inline constexpr std::string_view kNothing = std::string_view{};
+
+// How `columns` of `table` stand. A column with two marks needs a condition
+// in words on each ("directories and symlinks", "the rest").
+struct ColumnMark {
+  std::string_view table;
+  // The names of its columns; "rowid" for the implicit one of a table that
+  // has it (kRowidTables).
+  std::vector<std::string_view> columns;
+  MarkKind kind = MarkKind::kReadAgain;
+  std::string_view condition = kNothing;
+  // Of kOwnBookkeeping: what it says that means nothing without this cache.
+  std::string_view why = kNothing;
+  // Of kOnlyHere: the id of the Fact.
+  std::string_view fact = kNothing;
+  // Of kOwnBookkeeping: set if the column is no longer used by dcfs; the
+  // follow-up row that says it is to go, which has to be open.
+  std::string_view unused_row = kNothing;
+};
+
+struct CacheMarks {
+  std::vector<ColumnMark> marks;
+  std::vector<Fact> facts;
+};
+
+// The marks of the product.
+const CacheMarks &TheCacheMarks();
+
+// The marks of the product, for a test that changes one.
+CacheMarks MakeCacheMarks();
+
+// The text of a file of the repository (a path from its root), or none.
+using RepoFileFn =
+    absl::FunctionRef<std::optional<std::string>(std::string_view path)>;
+
+// The refusals of `marks` against the schema of `conn` and the files of the
+// repository, each saying what to do; none if the marks are right. Refuses a
+// column with no mark, a mark of a column that is not there, two marks of one
+// column without a condition on each, an empty why or difference, a
+// kOnlyHere that names no fact, a fact no mark names, a defect whose
+// follow-up row has no file or is not open, and an allowed fact with no
+// words, no date or no such heading and paragraph in its file.
+absl::StatusOr<std::vector<std::string>> CheckCacheMarks(
+    sqlite3::Connection &conn, const CacheMarks &marks, RepoFileFn files);
 
 }  // namespace dcfs
 
