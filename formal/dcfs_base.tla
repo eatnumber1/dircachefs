@@ -281,7 +281,13 @@ DBStates == [dent : [Names -> DentVals],  \* dentries rows (parent = D)
              \* The objects whose dirty row this run carries from an orderly
              \* stop and has not touched since (dcfs_steps.tla,
              \* CarriedAcross; in the code, the row's `carried`).
-             carried : SUBSET {"D", "E", "F"}]
+             carried : SUBSET {"D", "E", "F"},
+             \* ghost, of the state in dbOpts alone: a commit since, which a
+             \* power loss would drop, marked F or had newer attributes of it
+             \* (MarksF; dcfs.tla, AtimeMarkDropped). FALSE where F's row is
+             \* dirty: nothing asks there, and the views fold what it would
+             \* be computed from.
+             later : BOOLEAN]
 
 \* A mutation marks object `o`: its dirty row is no longer one carried
 \* untouched. In the commit of its phase 1 (in the code, the insert into
@@ -324,11 +330,16 @@ VARIABLES
                  \* (step 12.8; which states a power loss may leave of them
                  \* is the regime's: BCrash)
     dbCur,       \* the cache database as the daemon sees it now
-    dbOpts,      \* database states a crash may leave: the last fsynced
-                 \* commit and every later commit (a prefix of the WAL).
-                 \* Read it only universally (\A s \in dbOpts, or a choice
-                 \* among all of them): MC_large/MC_nolock leave
-                 \* CacheDurable out on that ground (MC.tla).
+    dbOpts,      \* the database state the next power loss leaves, as a
+                 \* set of one: the last fsynced commit or a later one (a
+                 \* prefix of the WAL). Each commit chooses: the new state,
+                 \* or the one there was (CommitAfter). So each state a
+                 \* power loss may leave is in the dbOpts of some behavior,
+                 \* and no other is; a set of all of them told apart
+                 \* histories with the same futures. Read it only
+                 \* universally (\A s \in dbOpts); what asks of the other
+                 \* states needs a ghost (`later`). MC_large/MC_nolock
+                 \* leave CacheDurable out on that ground (MC.tla).
     mode,        \* the daemon: "up" serving, "down", or a start/stop step
     seq,         \* FillGuards::seq (D is the only inode tracked: README)
     inflight,    \* FillGuards::inflight[D]
@@ -491,7 +502,8 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
 TypeOK ==
     /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>
     /\ bSeq[Len(bSeq)] = bCur
-    /\ dbCur \in DBStates /\ dbOpts \subseteq DBStates /\ dbCur \in dbOpts
+    /\ dbCur \in DBStates /\ dbOpts \subseteq DBStates
+    /\ \E s \in dbOpts : dbOpts = {s}
     /\ mode \in Modes
     /\ seq \in Nat /\ inflight \in Nat /\ eseq \in Nat /\ durableD \in BOOLEAN
     /\ running \in Procs \cup {None}
@@ -580,17 +592,30 @@ BAns(r, b) ==
 (* cache renamed aside, so the next start makes a fresh one.               *)
 (* cachefs_wal.tla checks this rule, with PowerLoss's, against SQLite's    *)
 (* WAL on the cache filesystem (README.md, "The cache filesystem's WAL").  *)
-\* A commit after the durable states `durable` (dbOpts, unless a durable
-\* point comes first in the same step). Any commit may also end in
+\* A commit after the states `durable` (dbOpts, unless a durable point comes
+\* first in the same step): a power loss drops it, and one of them stays, or
+\* keeps it. The second choice is a durable point's too. Any commit may end in
 \* SQLite's autocheckpoint, a durable point (dbOpts' = {new}): once the
 \* WAL holds 1000 frames (sqliteLimit.h SQLITE_DEFAULT_WAL_AUTOCHECKPOINT),
 \* the COMMIT's own step runs a PASSIVE checkpoint (sqlite3Step ->
 \* doWalCallbacks -> sqlite3WalDefaultHook), which fsyncs the WAL before it
 \* copies a frame (walCheckpoint), and dcfs has no reader to hold the copy
 \* back. The model counts no frames, so any commit may be that one.
+\* Whether the database state `s` has F's row marked, its attributes unknown
+\* for a hold, or newer ones than `d` has.
+MarksF(d, s) ==
+    /\ s.fRow
+    /\ \/ s.fDirty # "no"
+       \/ (s.fHeldMark /\ ~s.fValid)
+       \/ s.fValid /\ s.fAttr > d.fAttr
 CommitAfter(durable, new, sync) ==
     /\ dbCur' = new
-    /\ dbOpts' \in {IF sync THEN {new} ELSE durable \cup {new}, {new}}
+    /\ dbOpts' \in IF sync THEN {{new}}
+                  ELSE {{new}} \cup
+                       {{[d EXCEPT !.later =
+                            @ \/ /\ d.fDirty = "no"
+                                 /\ \E s \in durable \cup {new} : MarksF(d, s)]} :
+                          d \in durable}
 Commit(new, sync) == CommitAfter(dbOpts, new, sync)
 
 (***************************************************************************)

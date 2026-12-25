@@ -712,12 +712,7 @@ PeriodicPointHasWork ==
 \* known_bugs/sync_mark_no_allowance takes it away.
 AtimeMarkDropped(s, t) ==
     \/ fm.lost
-    \/ /\ t.fs <= s.fAttr
-       /\ \E s2 \in dbOpts :
-            /\ s2.fRow
-            /\ \/ s2.fDirty # "no"
-               \/ (s2.fHeldMark /\ ~s2.fValid)
-               \/ s2.fValid /\ s2.fAttr > s.fAttr
+    \/ t.fs <= s.fAttr /\ (s.later \/ MarksF(s, s))
 CleanNotBehind ==
     \A s \in dbOpts, t \in MetaCrash :
         FBehind(RecoverDirty(s), t) => AtimeMarkDropped(s, t)

@@ -220,8 +220,9 @@ whose names are the constant `Names`, and:
   object, `absent`, `unknown`, or no row), `children_complete` and its
   `epoch`, D's attributes and `attrs_valid`, D's row in the `dirty` table,
   and `clean_shutdown`;
-- for both disks, every state a crash may leave: for the database the
-  states since its last fsync (`dbOpts`), for the backing filesystem the
+- for both disks, every state a crash may leave: for the database one of the
+  states since its last fsync (`dbOpts`, chosen at each commit, so that the
+  behaviours together have them all), for the backing filesystem the
   sequence of its states since its last durable point (`bSeq`) and a
   crash-consistency regime that says which states a power loss may make
   of it (step 12.8: [The backing filesystem's crash
@@ -654,7 +655,7 @@ on the detail:
 | `bCur` | The backing filesystem now: D's `names` (name -> object or `"-"`), `ver` (D's attributes), `f` (F's attributes, step 23.8), `fs` (F's last change that was not a read, a ghost) and `fn` (F exists, under its name in D; step 23.11), and `data` (object -> its contents: 0 empty, else a stamp; only the `write` requests of step 12.8 change it) | the real directory and its files |
 | `bSeq` | The backing filesystem's states since its last durable point, in the order the syscalls made them: `bSeq[1]` is durable, the last is `bCur` (step 12.8). Which states a power loss may leave of them is the regime's (`BCrash`, `MetaCrash`) | the backing filesystem's page cache and journal |
 | `dbCur` | The cache database now (for D): `dent`, `complete`, `epoch`, `attrValid`, `attr`, `dirty`, `clean`; for F (steps 23.8, 23.11): `fRow` (its row exists), `fDent` (its dentry in D), `fValid`, `fAttr`, `fDirty` | `dentries`, `directories.children_complete`/`epoch`, `inodes.attrs_valid` and attributes, `dirty`, `cache_state.clean_shutdown` |
-| `dbOpts` | Database states a crash may leave: the last fsynced commit and every later one | the WAL at `synchronous=NORMAL`, since its last fsync (a kSync commit, a checkpoint or a durable point) |
+| `dbOpts` | The database state the next power loss leaves, a set of one: the last fsynced commit or a later one, chosen at each commit (`CommitAfter`). Until 2026-12-24 it held them all, which told apart histories with the same futures: 78.0 million states in the 41 configurations of `tlc_classes.bzl` it changed, 42.3 now | the WAL at `synchronous=NORMAL`, since its last fsync (a kSync commit, a checkpoint or a durable point) |
 | `mode` | `"up"` (serving), `"down"`, `"recover"`/`"start"` (startup), `"stop_*"` (shutdown) | `main.cc`'s lifecycle |
 | `seq` | The fill guards' logical clock | `FillGuards::seq` |
 | `inflight` | Mutations of D between phase 1 and their end | `FillGuards::inflight[D]` |
@@ -2468,12 +2469,12 @@ use, its count pinned (`view_*_folded_test`), and with a plant:
 
 | Configuration | What it adds | Whole | Folded | Plant | Violated | Under the view |
 |---|---|---|---|---|---|---|
-| `mapping` | `"fmap"`, `"fopenw"`, `"fgetcap"`: `rel` kept as `FHides` | 16,231,036, 277 s | 344,784 | `mapping_rel` | `CrashSafe` | found |
-| `dirs` | `ENames`, `"rename"`: `CrashImageE` | 263,162, 3 s | 70,695 | `dirs_names` | `CacheNeverWrong` | not found |
-| `born` | `"fcreate"`, `"flookup"`: F's dentry, in a dirty D's row and in a dirty F's | 31,209, 1 s | 16,165 | `born_absent`, `born_present` | `CacheNeverWrong`, `CrashSafe` | found |
-| `cap` | `"fgetcap"`: F's capability | 945,562, 24 s | 48,516 | `cap_kept` | `CacheNeverWrong` | found |
-| `stop` | `StopFlags`: `Uncarried` after a remount | 1,342,717, 14 s | 117,570 | `stop_carried` | `CacheNeverWrong` | not found |
-| `slots` | two slots: `SlotsView` | 276,848, 7 s | 33,125 | `slots_named` | `TriState` | found |
+| `mapping` | `"fmap"`, `"fopenw"`, `"fgetcap"`: `rel` kept as `FHides` | 1,126,252, 11 s | 298,786 | `mapping_rel` | `CrashSafe` | found |
+| `dirs` | `ENames`, `"rename"`: `CrashImageE` | 166,577, 3 s | 55,329 | `dirs_names` | `CacheNeverWrong` | not found |
+| `born` | `"fcreate"`, `"flookup"`: F's dentry, in a dirty D's row and in a dirty F's | 28,225, 1 s | 15,309 | `born_absent`, `born_present` | `CacheNeverWrong`, `CrashSafe` | found |
+| `cap` | `"fgetcap"`: F's capability | 158,402, 2 s | 47,050 | `cap_kept` | `CacheNeverWrong` | found |
+| `stop` | `StopFlags`: `Uncarried` after a remount | 535,289, 5 s | 66,378 | `stop_carried` | `CacheNeverWrong` | not found |
+| `slots` | two slots: `SlotsView` | 217,272, 3 s | 30,353 | `slots_named` | `TriState` | found |
 
 (Distinct states and TLC's time at 16 workers, 2026-12-24.) The formal stage
 of the history gate runs them all but `view_mapping_unfolded_test`, which CI's
@@ -5351,7 +5352,8 @@ which none does unless it repeats the rolled-back bytes: `Repeats` again.
   (`dcfs_base.tla`'s `Commit`), a durable point or a power loss
   (`dcfs_steps.tla`'s `PowerLoss`, whose database is one of the set) of
   `dcfs.tla` does. So this module simulates `AxiomNext` with
-  `dbOpts \supseteq opts`: the completed checkpoint is a durable point
+  the states `dbOpts` may be (one at a time, over all behaviours) a superset
+  of `opts`: the completed checkpoint is a durable point
   here, and `dcfs.tla` takes one at each checkpoint the code runs: the
   autocheckpoint's at any commit (`dcfs_base.tla`'s `CommitAfter`: the
   model counts no WAL frames, so any commit may be the one that reaches

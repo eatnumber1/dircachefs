@@ -245,7 +245,7 @@ TraceInit ==
                 \* No directory E either (P6-S7: ENames = {}).
                 eattrValid |-> FALSE, eattr |-> 0, eattrBad |-> FALSE,
                 edirty |-> FALSE,
-                carried |-> carriedD]
+                carried |-> carriedD, later |-> FALSE]
     /\ dbOpts = {dbCur}
     /\ okey = [o \in {InitObj(x) : x \in {y \in Names : IsKey(ObsVal(HDB, y))}}
                  |-> ObsVal(HDB, CHOOSE x \in Names : InitObj(x) = o)]

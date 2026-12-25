@@ -6,12 +6,12 @@
 (* open. It turns dcfs.tla's axiom `dbOpts` (a crash leaves the last       *)
 (* synced commit or a later one: dcfs_base.tla's Commit, dcfs_steps.tla's  *)
 (* PowerLoss) into a checked statement: each step is an AxiomNext step of  *)
-(* (cur, opts, crashes), and dcfs.tla's dbOpts is a superset of `opts`     *)
-(* (SimulatesAxiom); every database a crash can leave is in `opts`         *)
-(* (CrashSound); and outside a checkpoint every one in `opts` is one a     *)
-(* crash can leave (CrashExact). README.md, "The cache filesystem's WAL",  *)
-(* has the argument, the sources and what is left out; SQLite is 3.53.4    *)
-(* (MODULE.bazel), Linux v6.18.                                            *)
+(* (cur, opts, crashes), and each of `opts` is the state of dcfs.tla's     *)
+(* dbOpts in some behaviour (SimulatesAxiom); every database a crash can   *)
+(* leave is in `opts` (CrashSound); and outside a checkpoint every one in  *)
+(* `opts` is one a crash can leave (CrashExact). README.md, "The cache     *)
+(* filesystem's WAL", has the argument, the sources and what is left out;  *)
+(* SQLite is 3.53.4 (MODULE.bazel), Linux v6.18.                           *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 

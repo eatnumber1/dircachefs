@@ -66,12 +66,12 @@ MODEL = [
 # changes). The tests run at their class's workers (small: 4; rename2_small:
 # 1; the rest 2), the twins at 1 (rename2_small: 3). To update one, run both
 # and paste the count only if they agree; if not, that is the finding.
-PHASE1_DISTINCT_STATES = 1323841
-LONG_NAMES_DISTINCT_STATES = 212411
-INTERRUPT_DISTINCT_STATES = 405184
-SMALL_DISTINCT_STATES = 633786
+PHASE1_DISTINCT_STATES = 1213185
+LONG_NAMES_DISTINCT_STATES = 147881
+INTERRUPT_DISTINCT_STATES = 308049
+SMALL_DISTINCT_STATES = 563987
 NOLOCK_SMALL_DISTINCT_STATES = 67451
-RENAME2_SMALL_DISTINCT_STATES = 24221
+RENAME2_SMALL_DISTINCT_STATES = 23741
 
 # The real model. MC_small: every request kind and invariant, today's
 # kernel locking. MC_liveness: RecoveryTerminates. Timeout of small_test:
@@ -4048,7 +4048,7 @@ tla_trace_log_test(
 # run view_w1 and view_w4 by name and paste the count only if the two
 # agree; if they differ, that is the finding (the view merges states that
 # are not equivalent), not a number to paste.
-VIEW_DISTINCT_STATES = 2784850
+VIEW_DISTINCT_STATES = 1354595
 
 # Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
 # MC.tla's View at 1 and 4 TLC workers; with only D's epoch folded (the
@@ -4097,12 +4097,12 @@ VIEW_DISTINCT_STATES = 2784850
 # tools/formal_stage_unbounded.txt leaves it to CI's
 # formal-nightly job.
 VIEW_FOLDED_DISTINCT_STATES = {
-    "mapping": 344784,
-    "dirs": 70695,
-    "born": 16165,
-    "cap": 48516,
-    "stop": 117570,
-    "slots": 33125,
+    "mapping": 298786,
+    "dirs": 55329,
+    "born": 15309,
+    "cap": 47050,
+    "stop": 66378,
+    "slots": 30353,
 }
 
 [

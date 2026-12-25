@@ -297,7 +297,7 @@ FBehind(d, b) == d.fDirty = "no" /\ d.fValid /\ d.fAttr # b.f
 \* mounts it again.
 PowerLoss ==
     /\ \E s \in dbOpts, t \in (IF Stopped THEN bStop ELSE BCrash) :
-         /\ dbCur' = s /\ dbOpts' = {s}
+         /\ dbCur' = [s EXCEPT !.later = FALSE] /\ dbOpts' = {dbCur'}
          /\ bCur' = t /\ bSeq' = <<t>>
          /\ fm' = [NoF EXCEPT !.lost = fm.lost \/ FBehind(s, t),
                               !.reboot = TRUE]
@@ -968,7 +968,7 @@ NewDB(b) ==
      fWritten |-> FALSE, fCap |-> "unknown",
      fHeldMark |-> FALSE, fKnown |-> {}, fWHold |-> FALSE,
      eattrValid |-> FALSE, eattr |-> 0, eattrBad |-> FALSE,
-     edirty |-> FALSE, carried |-> {}]
+     edirty |-> FALSE, carried |-> {}, later |-> FALSE]
 
 \* The first state, with the database DB(b) for the backing filesystem's b.
 InitWith(DB(_)) ==
