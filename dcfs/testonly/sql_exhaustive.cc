@@ -556,6 +556,82 @@ void CoalesceDefaults(Text &t) {
   }
 }
 
+// The terms of the SET at `at`, as [first, last) token ranges: up to the
+// WHERE, FROM or RETURNING of its statement, or the end of its parentheses.
+std::vector<std::pair<size_t, size_t>> SetTerms(
+    const std::vector<Token> &tokens, size_t at) {
+  std::vector<std::pair<size_t, size_t>> terms;
+  size_t first = at + 1;
+  int depth = 0;
+  size_t j = first;
+  for (; j < tokens.size(); ++j) {
+    depth += tokens[j].text == "(" ? 1 : 0;
+    depth -= tokens[j].text == ")" ? 1 : 0;
+    if (depth < 0) {
+      break;
+    }
+    if (depth == 0 && (Is(tokens[j], "WHERE") || Is(tokens[j], "FROM") ||
+                       Is(tokens[j], "RETURNING"))) {
+      break;
+    }
+    if (depth == 0 && tokens[j].text == ",") {
+      terms.emplace_back(first, j);
+      first = j + 1;
+    }
+  }
+  if (j > first) {
+    terms.emplace_back(first, j);
+  }
+  return terms;
+}
+
+// Each term of a SET (an UPDATE's or an upsert's) dropped; a SET of one term
+// keeps its column as it is (`col = col`).
+void DropSetTerms(Text &t) {
+  for (size_t i = 0; i < t.tokens.size(); ++i) {
+    if (!Is(t.tokens[i], "SET")) {
+      continue;
+    }
+    std::vector<std::pair<size_t, size_t>> terms = SetTerms(t.tokens, i);
+    for (size_t k = 0; k < terms.size(); ++k) {
+      auto [first, last] = terms[k];
+      std::string column = t.tokens[first].text;
+      std::string what = absl::StrCat("drop SET term ", column);
+      if (terms.size() == 1) {
+        t.Replace(first, last, absl::StrCat(column, " = ", column), what);
+        continue;
+      }
+      if (k == 0) {
+        ++last;  // with the comma after it
+      } else {
+        --first;  // with the comma before it
+      }
+      t.Replace(first, last, "", what);
+    }
+  }
+}
+
+// The conflict clause of an INSERT dropped: `OR IGNORE` (or REPLACE), and an
+// upsert's ON CONFLICT clause to the end of its statement (a plain INSERT,
+// which fails on a row there).
+void DropConflictClauses(Text &t) {
+  for (size_t i = 0; i < t.tokens.size(); ++i) {
+    size_t next = i + 1;
+    if (next >= t.tokens.size()) {
+      break;
+    }
+    if (Is(t.tokens[i], "INSERT") && Is(t.tokens[next], "OR") &&
+        next + 1 < t.tokens.size()) {
+      size_t word = next + 1;
+      t.Replace(next, word + 1, "",
+                absl::StrCat("drop OR ", t.tokens[word].text));
+    }
+    if (Is(t.tokens[i], "ON") && Is(t.tokens[next], "CONFLICT")) {
+      t.Replace(i, t.tokens.size(), "", "drop ON CONFLICT clause");
+    }
+  }
+}
+
 std::vector<Mutant> TextMutants(std::string_view sql, const Facts &facts) {
   std::vector<Mutant> out;
   Text text{.sql = sql, .tokens = Tokenize(sql), .facts = facts, .out = out};
@@ -568,6 +644,8 @@ std::vector<Mutant> TextMutants(std::string_view sql, const Facts &facts) {
   LimitsOneLess(text);
   AggregateMutants(text);
   CoalesceDefaults(text);
+  DropSetTerms(text);
+  DropConflictClauses(text);
   return out;
 }
 

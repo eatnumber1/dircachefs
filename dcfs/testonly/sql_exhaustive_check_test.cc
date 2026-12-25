@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -433,6 +434,87 @@ TEST(SqlCheck, ASwapOfTwoAttributeColumnsIsSeen) {
           "CREATE TABLE extra (k INTEGER PRIMARY KEY, uid INTEGER NOT "
           "NULL, gid INTEGER NOT NULL) STRICT"};
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// An entry over a table of its own (extra) that runs `sql` with the key bound
+// and does `effect` to the rows of it, as its specification.
+SqlEntry ExtraEntry(std::string_view sql,
+                    absl::AnyInvocable<void(SqlDb &, int64_t) const> change) {
+  // The function: the statement with the key bound.
+  SqlFunction function = [sql](Context &ctx, std::span<const SqlCell> args)
+      -> absl::StatusOr<std::vector<SqlCells>> {
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt, ctx.db.Prepared(sql));
+    RETURN_IF_ERROR(stmt->Bind(1, std::get<int64_t>(args[0])));
+    RETURN_IF_ERROR(stmt->ExecuteOnce());
+    return std::vector<SqlCells>{};
+  };
+  return SqlEntry{
+      .name = "extra",
+      .tables = {"extra"},
+      .statements = {sql},
+      .arguments = "i",
+      .function = std::move(function),
+      .spec =
+          [effect = std::move(change)](const SqlDb &db,
+                                       std::span<const SqlCell> args) {
+            SqlOutcome out{.after = db};
+            effect(out.after, std::get<int64_t>(args[0]));
+            return out;
+          },
+      .schema =
+          "CREATE TABLE extra (k INTEGER PRIMARY KEY, uid INTEGER, gid "
+          "INTEGER) STRICT"};
+}
+
+// The upsert sets uid to 1 and gid to 2 of the row of the key, or makes it.
+void SetBoth(SqlDb &db, int64_t key) {
+  bool found = false;
+  for (const SqlRow &row : SqlRowsOf(db, "extra")) {
+    if (row.Int("k") == key) {
+      found = true;
+      row["uid"] = int64_t{1};
+      row["gid"] = int64_t{2};
+    }
+  }
+  if (!found) {
+    db.at("extra").rows.push_back({key, int64_t{1}, int64_t{2}});
+  }
+}
+
+constexpr int64_t kAddedUid = 5;
+
+// The upsert makes the row, or leaves it as it is.
+void AddOnce(SqlDb &db, int64_t key) {
+  bool found = SqlCount(db, "extra", [&](const SqlRow &row) {
+                 return row.Int("k") == key;
+               }) > 0;
+  if (!found) {
+    db.at("extra").rows.push_back({key, kAddedUid, SqlCell{}});
+  }
+}
+
+// An upsert's SET and its ON CONFLICT clause are logic, which the check
+// changes: each SET term dropped, and the clause itself (a plain INSERT, which
+// fails on a row there).
+TEST(SqlCheck, AnUpsertsSetTermsAndConflictClauseAreMutated) {
+  SqlEntry entry = ExtraEntry(
+      "INSERT INTO extra (k, uid, gid) VALUES (?1, 1, 2) ON CONFLICT (k) DO "
+      "UPDATE SET uid = excluded.uid, gid = excluded.gid",
+      SetBoth);
+  SqlEntryReport report = SqlCheckEntry(entry);
+  EXPECT_THAT(report.problems, IsEmpty());
+  EXPECT_EQ(report.mutants, 3);
+  EXPECT_EQ(report.found, 3);
+}
+
+// An INSERT OR IGNORE is logic, too: without the clause a row there is an
+// error.
+TEST(SqlCheck, AnInsertOrIgnoreIsMutated) {
+  SqlEntry entry = ExtraEntry(
+      "INSERT OR IGNORE INTO extra (k, uid) VALUES (?1, 5)", AddOnce);
+  SqlEntryReport report = SqlCheckEntry(entry);
+  EXPECT_THAT(report.problems, IsEmpty());
+  EXPECT_EQ(report.mutants, 1);
 }
 
 }  // namespace
