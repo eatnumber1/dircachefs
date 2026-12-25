@@ -508,12 +508,14 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
+        id: test
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=presubmit --sizes=small,medium --shard=${{ matrix.shard }}/3
       # What `//...` builds that no test needs (the `fast` job built it, and
       # nothing else does): the IR reports, the tools' binaries, the filegroups.
       # Every other rule is a test's dependency or a test, built by the shards;
       # the style targets run in style_checks_test, the analyzer's in its job.
       - name: Build what no test needs (shard 0)
+        id: untested
         # A red test does not hide a target that no longer builds.
         if: ${{ !cancelled() && matrix.shard == 0 }}
         run: |
@@ -570,20 +572,37 @@ jobs:
         run: |
           df -h /
           du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents" 2>&1 || true
+      # Runs in a cancelled job too: GitHub runs a step whose `if` is true
+      # "even when canceled" (always()) for 5 minutes after a cancel;
+      # `!cancelled()` skips it (docs.github.com, "Workflow cancellation";
+      # "Expressions", status check functions). For a `timeout-minutes`
+      # stop that is not documented and not yet seen in a run. A disk cache
+      # is content addressed, so a partial one is valid: a job whose tests
+      # did not all run saves it under a key of its own, which a re-run of
+      # the commit restores by prefix and then saves whole under the
+      # commit's key. The Test step skipped or never begun: nothing to save.
+      # If the restore failed too, the partial one is nearly empty and the
+      # next commit's job restores it: one slow run, accepted.
       - name: Trim the Bazel disk cache
         id: trim
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        env:
+          COMPLETE: ${{ contains(fromJSON('["success","failure"]'), steps.test.outcome) && (matrix.shard != 0 || contains(fromJSON('["success","failure"]'), steps.untested.outcome)) }}
         run: |
-          python3 -I tools/agents/bazel_gate.py bazel shutdown
+          key="${{ steps.cache.outputs.cache-primary-key }}"
+          test "$COMPLETE" = true || key="$key-partial-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "key=$key" >>"$GITHUB_OUTPUT"
+          # Bazel may have been killed with the job: a failure here is not one.
+          python3 -I tools/agents/bazel_gate.py bazel shutdown || true
           "$RUNNER_TEMP/trim_disk_cache" --used-since=${{ steps.trimtool.outputs.epoch }} "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.trim.outcome == 'success' }}
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.test.outcome != '' && steps.test.outcome != 'skipped' && steps.trim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: ${{ steps.trim.outputs.key }}
 
   coverage:
     # Source-based coverage of our code over the small and medium tests (step
@@ -1209,6 +1228,7 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
+        id: test
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --sizes=large,enormous --shard=${{ matrix.shard }}/3
       - name: Badge (TLC states, step 26.28; shard 0 holds //formal:large_test)
         continue-on-error: true  # a badge never fails CI (step 26.28)
@@ -1271,20 +1291,28 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
+      # Runs in a cancelled job too, and saves a partial cache under a key
+      # of its own: see the same steps in `presubmit`.
       - name: Trim the Bazel disk cache
         id: trim
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        env:
+          COMPLETE: ${{ contains(fromJSON('["success","failure"]'), steps.test.outcome) }}
         run: |
-          python3 -I tools/agents/bazel_gate.py bazel shutdown
+          key="${{ steps.cache.outputs.cache-primary-key }}"
+          test "$COMPLETE" = true || key="$key-partial-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "key=$key" >>"$GITHUB_OUTPUT"
+          # Bazel may have been killed with the job: a failure here is not one.
+          python3 -I tools/agents/bazel_gate.py bazel shutdown || true
           "$RUNNER_TEMP/trim_disk_cache" --used-since=${{ steps.trimtool.outputs.epoch }} "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.trim.outcome == 'success' }}
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.test.outcome != '' && steps.test.outcome != 'skipped' && steps.trim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: ${{ steps.trim.outputs.key }}
 
   xfstests:
     # Step 17.1: xfstests' generic tests against dcfs, on one runner

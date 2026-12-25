@@ -46,6 +46,18 @@ RECORD_EPOCH = 'echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"'
 BUILD_TRIM = "bazel build //tools:trim_disk_cache"
 COPY_TRIM = 'cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"'
 TRIM_OUTCOME = " && steps.trim.outcome == 'success'"
+# What a cancelled or timed-out job may still do: GitHub runs the steps whose
+# `if` is true "even when canceled" (always()), for 5 minutes after the cancel
+# (docs.github.com, "Workflow cancellation" and "Expressions", status check
+# functions). `!cancelled()` skips them. A job whose tests never began has
+# nothing worth saving: the Test step is skipped when a step before it fails
+# or the job is cancelled first, and `steps.<id>.outcome` is then `skipped`.
+NOT_SKIPPED = "steps.test.outcome != 'skipped'"
+TESTS_BEGAN = "steps.test.outcome != '' && " + NOT_SKIPPED
+TRIM_IF = "${{ always() && " + TESTS_BEGAN + " }}"
+SAVE_IF = ("${{ always() && " + TESTS_BEGAN +
+           " && steps.trim.outcome == 'success' }}")
+SAVE_KEY = "${{ steps.trim.outputs.key }}"
 
 
 def read(path):
@@ -122,6 +134,41 @@ def build_problems(all_steps, save, where):
     return []
 
 
+def cancel_problems(all_steps, save, trim, where):
+    """What keeps a cancelled or timed-out job from saving what it built: a
+    disk cache is content addressed, so a partial one is a valid one. The
+    key holds the commit, so a partial one is saved under a key of its own
+    and a re-run of the commit still saves the whole under the commit's."""
+    out = []
+    if not (save["if"] and trim["if"]):
+        return out  # reported by problems()
+    job = [s for s in all_steps if s["job"] == save["job"]]
+    for s in (trim, save):
+        cond = s["if"] or ""
+        if "always()" not in cond or "cancelled()" in cond:
+            out.append(f"{where}: the trim or the save does not run in a "
+                       "cancelled job: use always(), not !cancelled()")
+        if NOT_SKIPPED not in cond or "steps.test.outcome != ''" not in cond:
+            out.append(f"{where}: the trim or the save runs though the "
+                       "tests never began")
+    tests = [s for s in job if "ci_test_driver" in s["body"]
+             and s["id"] != "trimtool"]
+    if not tests or tests[0]["id"] != "test":
+        out.append(f"{where}: the test step has no `id: test`")
+    if f"key: {SAVE_KEY}" not in save["body"]:
+        out.append(f"{where}: the save does not take its key from the trim")
+    run = trim["body"].split("run:", 1)[-1]
+    if ("key=" not in run or "$GITHUB_OUTPUT" not in run
+            or "-partial-" not in run):
+        out.append(f"{where}: the trim step does not name a key of its own "
+                   "for a partial cache")
+    if "bazel shutdown" in run and not re.search(
+            r"bazel shutdown[^\n]*\|\| true", run):
+        out.append(f"{where}: the trim step stops on a Bazel that was "
+                   "killed: shutdown must be allowed to fail")
+    return out
+
+
 def problems(text):
     """What is wrong with the trim before each disk-cache save, as strings."""
     out = []
@@ -147,6 +194,7 @@ def problems(text):
             out.append(f"{where}: the trim step builds: at the end of a job "
                        "the runner is too full for the gate to run an action")
         out.extend(build_problems(all_steps, save, where))
+        out.extend(cancel_problems(all_steps, save, trim, where))
         if not re.search(TRIM_ARGS, run):
             out.append(f"{where}: the trim step does not pass when the run "
                        "began, the cache directory and "
@@ -180,21 +228,29 @@ jobs:
           bazel build //tools:trim_disk_cache
           cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
       - name: Test
+        id: test
         run: exec bazel run //tools:ci_test_driver -- --config=fast
       - name: Trim the Bazel disk cache
         id: trim
-        if: ${{ !cancelled() }}
+        if: ${{ always() && steps.test.outcome != '' && \
+steps.test.outcome != 'skipped' }}
+        env:
+          COMPLETE: ${{ steps.test.outcome == 'success' }}
         run: |
-          bazel shutdown
+          key=${{ steps.cache.outputs.cache-primary-key }}
+          test "$COMPLETE" = true || key="$key-partial-$GITHUB_RUN_ID"
+          echo "key=$key" >>"$GITHUB_OUTPUT"
+          bazel shutdown || true
           "$RUNNER_TEMP/trim_disk_cache" \\
             --used-since=${{ steps.trimtool.outputs.epoch }} \\
             "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
-        if: ${{ !cancelled() && steps.trim.outcome == 'success' }}
+        if: ${{ always() && steps.test.outcome != '' && \
+steps.test.outcome != 'skipped' && steps.trim.outcome == 'success' }}
         uses: actions/cache/save@0000000000000000000000000000000000000000
         with:
           path: ~/.cache/bazel-disk-cache
-          key: bazel-disk-v2-x
+          key: ${{ steps.trim.outputs.key }}
 """
 
 UNNAMED_SAVE_NO_TRIM = """\
@@ -298,9 +354,9 @@ class CiDiskCacheTest(unittest.TestCase):
 
     def test_a_trim_step_that_builds_is_rejected(self):
         self.assertRejected(GOOD.replace(
-            "          bazel shutdown\n",
+            "          bazel shutdown || true\n",
             "          bazel build //tools:trim_disk_cache\n"
-            "          bazel shutdown\n"), "the trim step builds")
+            "          bazel shutdown || true\n"), "the trim step builds")
 
     def test_a_trim_that_is_not_told_when_the_run_began_is_rejected(self):
         self.assertRejected(GOOD.replace(
@@ -339,17 +395,51 @@ class CiDiskCacheTest(unittest.TestCase):
 
     def test_a_trim_step_with_no_if_is_rejected(self):
         self.assertRejected(GOOD.replace(
-            "        if: ${{ !cancelled() }}\n", ""),
+            "        if: " + TRIM_IF + "\n", ""),
             "the trim or the save has no if:")
 
     def test_a_trim_step_on_other_terms_than_the_save_is_rejected(self):
         self.assertRejected(GOOD.replace(
-            "if: ${{ !cancelled() }}", "if: ${{ success() }}"),
-            "run on different terms")
+            "if: " + TRIM_IF, "if: ${{ always() && " + TESTS_BEGAN +
+            " && github.ref != 'x' }}"), "run on different terms")
 
     def test_a_save_that_ignores_the_trim_outcome_is_rejected(self):
         self.assertRejected(GOOD.replace(TRIM_OUTCOME, ""),
                             "the save ignores the trim's outcome")
+
+    def test_a_trim_or_save_skipped_by_a_cancel_is_rejected(self):
+        # `!cancelled()` is false after a cancel or a timeout.
+        for old in (TRIM_IF, SAVE_IF):
+            new = old.replace("always()", "!cancelled()")
+            self.assertIn("does not run in a cancelled job", "\n".join(
+                problems(GOOD.replace(old, new))))
+
+    def test_a_trim_or_save_of_a_job_whose_tests_never_began_is_rejected(self):
+        for old in (TRIM_IF, SAVE_IF):
+            found = problems(GOOD.replace(old, old.replace(
+                " && " + TESTS_BEGAN, "")))
+            self.assertIn("though the tests never began", "\n".join(found))
+
+    def test_a_trim_or_save_of_a_skipped_test_step_is_rejected(self):
+        for old in (TRIM_IF, SAVE_IF):
+            found = problems(GOOD.replace(old, old.replace(
+                " && " + NOT_SKIPPED, "")))
+            self.assertIn("though the tests never began", "\n".join(found))
+
+    def test_a_test_step_with_no_id_is_rejected(self):
+        self.assertIn("the test step has no `id: test`", "\n".join(
+            problems(GOOD.replace("        id: test\n", ""))))
+
+    def test_a_save_under_the_commits_key_when_partial_is_rejected(self):
+        self.assertIn("does not take its key from the trim", "\n".join(
+            problems(GOOD.replace(SAVE_KEY, "bazel-disk-v2-x"))))
+        self.assertIn("does not name a key of its own", "\n".join(
+            problems(GOOD.replace("-partial-", "-"))))
+
+    def test_a_shutdown_that_may_not_fail_is_rejected(self):
+        self.assertIn("shutdown must be allowed to fail", "\n".join(
+            problems(GOOD.replace("bazel shutdown || true",
+                                  "bazel shutdown"))))
 
     def test_the_good_fixture_is_accepted(self):
         # Guards the fixtures: a check that rejected everything would pass
