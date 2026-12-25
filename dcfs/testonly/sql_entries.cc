@@ -94,27 +94,78 @@ void CountDropped(SqlDb &db, int64_t gone) {
 // led to it become unknown, and everything that hangs off it goes: its names,
 // its directory record, symlink target, xattrs, hold, and its stub rows, each
 // of which is counted once.
-SqlOutcome WithoutInode(const SqlDb &db, std::span<const SqlCell> args) {
-  SqlOutcome out{.after = db};
-  int64_t id = Number(args[0]);
-  if (SqlEraseIf(out.after, "inodes",
+bool RemoveInode(SqlDb &after, int64_t id) {
+  if (SqlEraseIf(after, "inodes",
                  [&](const SqlRow &row) { return row.Int("id") == id; }) == 0) {
-    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+    return false;
   }
-  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+  for (const SqlRow &row : SqlRowsOf(after, "dentries")) {
     if (row["inode"] == SqlCell(id)) {
       row["state"] = std::string("unknown");
       row["inode"] = SqlCell{};
     }
   }
   auto child = [&](const SqlRow &row) { return row.Int("parent") == id; };
-  SqlEraseIf(out.after, "dentries", child);
-  CountDropped(out.after, SqlEraseIf(out.after, "subvolumes", child));
+  SqlEraseIf(after, "dentries", child);
+  CountDropped(after, SqlEraseIf(after, "subvolumes", child));
   for (std::string_view table :
        {"directories", "symlinks", "xattrs", "held_inodes"}) {
-    SqlEraseIf(out.after, table,
+    SqlEraseIf(after, table,
                [&](const SqlRow &row) { return row.Int("inode") == id; });
   }
+  return true;
+}
+
+SqlOutcome WithoutInode(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  if (!RemoveInode(out.after, Number(args[0]))) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  return out;
+}
+
+// The inodes below a directory: the least set, without the directory, that
+// holds every inode a present name of the directory or of a member leads to.
+// Found as a fixpoint: add what a present name of the set leads to, until
+// nothing is added.
+absl::btree_set<int64_t> InodesBelow(SqlDb &db, int64_t dir) {
+  absl::btree_set<int64_t> set = {dir};
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (const SqlRow &row : SqlRowsOf(db, "dentries")) {
+      const int64_t *inode = std::get_if<int64_t>(&row["inode"]);
+      bool from_set = set.contains(row.Int("parent"));
+      if (from_set && Is(row["state"], "present") && inode != nullptr) {
+        grew = set.insert(*inode).second || grew;
+      }
+    }
+  }
+  set.erase(dir);
+  return set;
+}
+
+// ForgetBelow: every inode below the directory goes as DeleteInode has it, then
+// the directory's own names (a stub with each refused or unknown one, counted)
+// and its listing is incomplete, a generation on. It returns how many inodes
+// went and how many names of the directory there were.
+SqlOutcome WithoutWhatIsBelow(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t dir = Number(args[0]);
+  absl::btree_set<int64_t> below = InodesBelow(out.after, dir);
+  auto own = [&](const SqlRow &row) { return row.Int("parent") == dir; };
+  int64_t names = SqlCount(out.after, "dentries", own);
+  for (int64_t id : below) {
+    RemoveInode(out.after, id);
+  }
+  SqlEraseIf(out.after, "dentries", own);
+  CountDropped(out.after, SqlEraseIf(out.after, "subvolumes", own));
+  for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
+    if (row.Int("inode") == dir) {
+      row["children_complete"] = int64_t{0};
+      row["epoch"] = row.Int("epoch") + 1;
+    }
+  }
+  out.rows = {{static_cast<int64_t>(below.size()) + names}};
   return out;
 }
 
@@ -232,6 +283,42 @@ std::vector<SqlEntry> MakeEntries() {
       .rows_max = kRowsForTwoStubs,
       // A present name joins its inode by a CHECK.
       .vary = {"dentries.inode"}});
+  entries.push_back(SqlEntry{
+      .name = "ForgetBelow",
+      .tables = {"dentries", "subvolumes", "directories", "inodes",
+                 "cache_state"},
+      .statements = {kSqlSelectDentriesInParent, kSqlRequireInode,
+                     kSqlDeleteInode, kSqlDeleteDentriesOfParent,
+                     kSqlMarkIncomplete},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(int64_t forgotten, ForgetBelow(ctx, Number(args[0])));
+        return std::vector<SqlCells>{{forgotten}};
+      },
+      .spec = WithoutWhatIsBelow,
+      // Six rows: two inodes, each with a refused name and its stub, which
+      // is what shows the trigger's delete of a stub is of its own name's.
+      .rows_max = kRowsForTwoStubs,
+      // A present xattr (which the delete of an inode takes with it) has a
+      // value, by a CHECK.
+      .vary = {"xattrs.value"},
+      // Three inodes, and rows in them and their names only: a walk of depth
+      // two, and a name from another directory to an inode below.
+      .second = SqlScopeShape{.ids = 3,
+                              .row_tables = {"inodes", "dentries"},
+                              .rows_max = kRowsForTwoStubs},
+      .equivalent = {
+          {.mutant = "drop trigger dentries_unrefused",
+           .reason = "its WHEN wants a name going to present or absent; "
+                     "nothing here does"},
+          {.mutant = "drop ON DELETE CASCADE of subvolumes",
+           .reason = "the trigger dentries_refused_deleted removes the stubs "
+                     "of the names that go with the inode, and no stub is "
+                     "left without a name (the invariant rules)"},
+          {.mutant = "SELECT 1 FROM inodes WHERE id = ?: = -> != after id",
+           .reason = "an inode below the directory has the directory's own "
+                     "row beside it, so some row is other than its own"}}});
   return entries;
 }
 

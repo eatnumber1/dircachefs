@@ -5,8 +5,6 @@
 # An exhaustive test deletes its statement's entry with it; a new statement
 # with logic needs a test, or a Grows: reason to be listed.
 # shrink-only: lines
-UPDATE directories SET children_complete = 0, epoch = epoch + 1 WHERE inode = ?
-| todo
 SELECT d.state, d.inode, s.id FROM dentries d LEFT JOIN subvolumes s ON s.parent
 = d.parent AND s.name = d.name WHERE d.parent = ? AND d.name = ?
 | todo
@@ -34,8 +32,6 @@ DELETE FROM xattrs WHERE inode = ?1 AND name = ?2 AND state = 'absent' AND
 EXISTS (SELECT 1 FROM inodes WHERE id = ?1 AND xattrs_complete)
 | todo
 SELECT name FROM xattrs WHERE inode = ? AND state = 'present' ORDER BY name
-| todo
-SELECT parent, name FROM dentries WHERE inode = ? AND state = 'present' LIMIT 1
 | todo
 SELECT d.parent FROM inodes i LEFT JOIN dentries d ON d.inode = i.id AND d.state
 = 'present' WHERE i.id = ? LIMIT 2
@@ -103,10 +99,6 @@ epoch + (excluded.children_complete = 0)
 INSERT INTO directories (inode, children_complete, epoch) VALUES (?, 0, ? OR
 EXISTS (SELECT 1 FROM kept_rows AS k CROSS JOIN inodes AS i ON i.id = k.inode
 WHERE i.removing_only_link = 2)) ON CONFLICT (inode) DO NOTHING
-| todo
-SELECT state, inode FROM dentries WHERE parent = ?
-| todo
-DELETE FROM dentries WHERE parent = ?
 | todo
 DELETE FROM dentries WHERE parent = ? AND state = 'absent'
 | todo
@@ -402,4 +394,6 @@ ALL SELECT format('cache_state.clean_shutdown of row %d is %d', id,
 clean_shutdown) FROM cache_state WHERE clean_shutdown NOT IN (0, 1) UNION ALL
 SELECT format('cache_state.sync_owed of row %d is %d', id, sync_owed) FROM
 cache_state WHERE sync_owed NOT IN (0, 1)
+| todo
+SELECT parent, name FROM dentries WHERE inode = ? AND state = 'present' LIMIT 1
 | todo
