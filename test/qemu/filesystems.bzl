@@ -189,6 +189,22 @@ def is_moved(family):
     """Whether a general family has moved: a landing runs only its ext4."""
     return family in GENERAL_FAMILIES and family not in NOT_YET_MOVED
 
+def suite_tags(filesystem):
+    """The tags of the suite of a family's targets on a file system.
+
+    A landing runs a moved family on LANDING_FILESYSTEM only, so the suite of
+    any other file system holds night targets (manual), and `bazel test
+    //...` expands a suite that is not manual to the manual targets it holds:
+    that suite is manual too, and stays runnable by name.
+
+    Args:
+        filesystem: the file system the suite is of.
+
+    Returns:
+        The suite's tags.
+    """
+    return [] if filesystem == LANDING_FILESYSTEM else ["manual"]
+
 def fs_variants(family, filesystems, moved = None):
     """The targets of a family: [(name suffix, file system, journal, tags)].
 

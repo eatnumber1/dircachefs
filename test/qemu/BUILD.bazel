@@ -32,6 +32,7 @@ load(
     "fs_disk",
     "fs_variants",
     "is_moved",
+    "suite_tags",
 )
 load(":stripped.bzl", "stripped")
 load(
@@ -5269,6 +5270,7 @@ _SETID_DIFF_FILESYSTEMS = SUPPORTED_FILESYSTEMS
 
 [test_suite(
     name = "setid_diff_test_" + fs,
+    tags = suite_tags(fs),
     tests = [":setid_diff_test_" + fs + "_" + op for op in _SETID_DIFF_OPS],
 ) for fs in _SETID_DIFF_FILESYSTEMS]
 
@@ -6192,6 +6194,7 @@ PJDFSTEST_UML_SHARDS = ["chown"]
 
 [test_suite(
     name = "pjdfstest_test_%s" % fstype,
+    tags = suite_tags(fstype),
     tests = [
         ":pjdfstest_%s_test_%s%s" % (
             shard,
@@ -8859,6 +8862,7 @@ xfstests_test(
 # ones: a suite runs a manual test that it names, and //... would with it.
 [test_suite(
     name = "xfstests_test_" + fstype,
+    tags = suite_tags(fstype),
     tests = [
         ":xfstests_%d_test_%s" % (shard, fstype)
         for shard in XFSTESTS_SHARDS
