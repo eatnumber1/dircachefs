@@ -1,5 +1,6 @@
 // Known-good input of failure_dropped.query: a failure that is returned,
 // logged with what is lost, or decided on.
+#include <sys/fsuid.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -49,4 +50,14 @@ bool Compared(std::string_view name, const int (&fds)[2]) {
   bool all = ::unlink(std::string(name).c_str()) == 0;
   for (int fd : fds) all = all && ::close(fd) == 0;
   return all;
+}
+
+// A call whose result is no failure to handle: these return only when they
+// failed (errno says which) or return the previous id.
+void NoFailureToHandle(char *const argv[]) {
+  ::execv("/bin/true", argv);
+  ::execve("/bin/true", argv, argv);
+  ::pause();
+  ::setfsuid(0);
+  ::setfsgid(0);
 }

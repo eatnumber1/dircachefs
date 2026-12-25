@@ -91,7 +91,6 @@ dcfs/backing.cc|PopulateDirectory|const_local_value|4
 dcfs/backing.cc|PopulateDirectory|pointer_without_nullability|2
 dcfs/backing.cc|ProbeChild|const_local_value|1
 dcfs/backing.cc|ProbeChild|pointer_without_nullability|1
-dcfs/backing.cc|ProbeRecoveredRows|const_local_value|1
 dcfs/backing.cc|ProcDir::ProcDir|pointer_without_nullability|1
 dcfs/backing.cc|ReadGeneration|const_local_value|1
 dcfs/backing.cc|ReadGeneration|pointer_without_nullability|1
@@ -218,7 +217,6 @@ dcfs/device_id_fault_test.cc|__wrap_ioctl|google-runtime-int|1
 dcfs/device_id_test.cc|TEST|concurrency-mt-unsafe|2
 dcfs/device_id_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|34
 dcfs/dir_cache_fs.cc|<file scope>|modernize-deprecated-headers|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Access|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Access|readability-convert-member-functions-to-static|1
 dcfs/dir_cache_fs.cc|DirCacheFS::CopyFileRange|const_local_value|2
 dcfs/dir_cache_fs.cc|DirCacheFS::DefaultMaxHeldFds|bugprone-implicit-widening-of-multiplication-result|2
@@ -246,7 +244,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::RequireAttr|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::SharedFdOf|readability-avoid-nested-conditional-operator|1
 dcfs/dir_cache_fs.cc|ErrnoName|misc-include-cleaner|1
-dcfs/dir_cache_fs.cc|LogNoTime|const_local_value|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|NoteXattrRace|pointer_without_nullability|1
@@ -420,9 +417,6 @@ dcfs/fsck_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fsck_test.cc|TestFile|concurrency-mt-unsafe|1
 dcfs/fsck_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fuse_dispatch.cc|LogRequest|pointer_without_nullability|2
-dcfs/fuse_request.cc|FuseRequest::CallerCapFsetid|const_local_value|2
-dcfs/fuse_request.cc|FuseRequest::CallerModeCapabilitiesOver|const_local_value|1
-dcfs/fuse_request.cc|FuseRequest::CallerShowing|const_local_value|2
 dcfs/fuse_request.cc|FuseRequest::~FuseRequest|misc-include-cleaner|1
 dcfs/fuse_request_channel_test.cc|FakeGetattr|pointer_without_nullability|1
 dcfs/fuse_request_channel_test.cc|TEST|bugprone-unchecked-optional-access|11
@@ -2252,12 +2246,6 @@ dcfs/sqlite.cc|Statement::ForEachRow|failure_dropped|1
 dcfs/sqlite_files_at_test.cc|TestTmp|failure_dropped|1
 dcfs/sqlite_test.cc|RowExists|failure_dropped|1
 dcfs/startup_channel_fault_test.cc|Send|failure_dropped|1
-dcfs/syscalls.cc|setfsgid|failure_dropped|1
-dcfs/syscalls.cc|setfsuid|failure_dropped|1
-dcfs/syscalls_process.cc|ExecPlan::Exec|failure_dropped|1
-dcfs/syscalls_process.cc|execv|failure_dropped|1
-dcfs/syscalls_process.cc|execve|failure_dropped|1
-dcfs/syscalls_process.cc|pause|failure_dropped|1
 dcfs/syscalls_signals_test.cc|TEST|failure_dropped|10
 dcfs/syscalls_test.cc|TEST|failure_dropped|1
 dcfs/syscalls_test.cc|TEST_F|failure_dropped|4
@@ -2295,7 +2283,6 @@ dcfs/testonly/trace_recorder_test.cc|TEST_F|failure_dropped|7
 test/qemu/combined_link_disks_test.cc|StartRunner|failure_dropped|3
 test/qemu/combined_link_test.cc|StartRunner|failure_dropped|3
 test/qemu/cov_collect.cc|CollectCoverage|failure_dropped|1
-test/qemu/fake_clock.cc|main|failure_dropped|1
 test/qemu/fake_tools.cc|HandOver|failure_dropped|1
 test/qemu/fake_tools.cc|OnTerm|failure_dropped|1
 test/qemu/fake_tools.cc|Strace|failure_dropped|1
@@ -2459,7 +2446,6 @@ test/qemu/waitexit_test.cc|TEST_F|failure_dropped|2
 test/qemu/waitexit_test.cc|TearDown|failure_dropped|2
 test/qemu/waitexit_test.cc|Waiter|failure_dropped|4
 test/qemu/waitexit_test.cc|~Waiter|failure_dropped|1
-third_party/debian/debian_exec.cc|main|failure_dropped|1
 third_party/linux/qemu_boot_init.cc|CheckFusePassthrough|bugprone-unused-return-value|1
 third_party/linux/qemu_boot_init.cc|CheckFusePassthrough|failure_dropped|1
 third_party/linux/uml_smoke_init.cc|main|failure_dropped|1

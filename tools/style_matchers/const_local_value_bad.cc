@@ -2,6 +2,8 @@
 #include <string>
 #include <utility>
 
+#include "absl/log/log.h"
+
 struct Limits {
   int soft;
   int hard;
@@ -74,4 +76,12 @@ using Count = int;
 int ConstAliased(int a) {
   const Count counted = a + 1;  // HIT
   return counted;
+}
+
+// A const local in an argument of the logging macro is the author's.
+void ConstInLogArgument() {
+  LOG_EVERY_N_SEC(WARNING, 60) << [] {
+    const int in_argument = 1;  // HIT
+    return in_argument;
+  }();
 }

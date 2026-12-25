@@ -13,4 +13,8 @@
 # defined, not once per instantiation. A `const` that a later line relies on
 # is a deliberate const local; how it is marked is open (style.md 1.1 says the
 # allowlist never gains a line), so until that is settled it stays in the list.
-match varDecl(hasLocalStorage(), unless(parmVarDecl()), unless(isImplicit()), unless(isConstexpr()), unless(matchesName("(^|::)gtest_")), unless(hasAncestor(functionDecl(isTemplateInstantiation()))), hasType(isConstQualified()), unless(hasType(isAnyPointer())), unless(hasType(hasCanonicalType(referenceType()))), ours).bind("const_local_value")
+# Not reported: the local that absl's stateful logging macros (LOG_EVERY_N_SEC,
+# LOG_EVERY_N) declare in their own expansion, `const uint32_t COUNTER`
+# (absl/log/internal/conditions.h), which nobody can write otherwise. A const
+# local in an argument of such a macro is reported.
+match varDecl(hasLocalStorage(), unless(parmVarDecl()), unless(isImplicit()), unless(isConstexpr()), unless(matchesName("(^|::)gtest_")), unless(allOf(hasName("COUNTER"), isExpandedFromMacro("ABSL_LOG_INTERNAL_STATEFUL_CONDITION_IMPL"))), unless(hasAncestor(functionDecl(isTemplateInstantiation()))), hasType(isConstQualified()), unless(hasType(isAnyPointer())), unless(hasType(hasCanonicalType(referenceType()))), ours).bind("const_local_value")

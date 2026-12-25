@@ -1,5 +1,6 @@
 // Known-bad input of failure_dropped.query: each marked line drops a failure
 // that its signature allows, in a form [[nodiscard]] lets pass.
+#include <signal.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -99,4 +100,9 @@ void DroppedWithTemporaries(std::string_view name, int which) {
 
 void DroppedInRangeFor(const int (&fds)[2]) {
   for (int fd : fds) ::close(fd);  // HIT
+}
+
+// A neighbour of those calls, whose result is a failure to handle.
+void DroppedKill(int pid) {
+  ::kill(pid, 0);  // HIT
 }

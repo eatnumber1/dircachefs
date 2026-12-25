@@ -3,6 +3,8 @@
 #include <string>
 #include <utility>
 
+#include "absl/log/log.h"
+
 namespace {
 
 constexpr int kFileScopeLimit = 3;
@@ -56,6 +58,9 @@ int ConstPointerBehindAlias(int *pointer) {
 
 int ConstParameter(const int a) { return a; }
 
+// The local that LOG_EVERY_N_SEC's expansion declares.
+void LogsEveryMinute() { LOG_EVERY_N_SEC(WARNING, 60) << "once a minute"; }
+
 // What gtest's EXPECT_* and ASSERT_* declare for themselves.
 int GtestVariable(int a) {
   const int gtest_ar = a;
@@ -92,6 +97,8 @@ struct Holder {
 int ConstMember(const Holder &holder) { return holder.member; }
 
 }  // namespace
+
+void UsesLog() { LogsEveryMinute(); }
 
 int GoodUses(int a) {
   return Plain(a) + ConstexprLocal() + StaticLocal() + ConstReference(a) +
