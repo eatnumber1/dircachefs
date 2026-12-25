@@ -180,6 +180,13 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
 // statx fetches every cached attribute, so a matching object is also passed
 // through ReconcileAttrs.
 absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags);
+// The same for the descriptor that serves programs' opens. Where the removal of
+// a held file renames it (BackingFilesystem::removal_renames_held_files), which
+// the backing knows by the name that it is held by, it is opened by the name
+// that the cache has, if that leads to it: so the program keeps the file when
+// the name goes. Else by its handle.
+absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, InodeId id,
+                                               int flags);
 // Whether OpenNode's error `status` is of an object that may be gone: its
 // handle is stale, and no name in the cache can tell. (Not one whose name still
 // holds it, or could not be read: that is there, or the backing filesystem has

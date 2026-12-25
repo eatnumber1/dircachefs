@@ -946,8 +946,8 @@ xattrs come from dcfs's cache with no question where the server's yes is sure:
 for root, for the owner, and where the mode lets the group and everybody else
 read alike (0755, 0644) and the ACL says no more. Elsewhere, for a user of a
 directory of mode 0750 say, the server is asked, which may wake its disk and
-waits while it is away, on a `hard` mount. The first such read of a file's
-xattrs also reads its ACL, once. Some differences are left:
+waits while it is away, on a `hard` mount. The ACL is read with the names, and
+with a file's `user.*` xattrs. Some differences are left:
 
 - What the kernel answers without asking dcfs is this machine's answer: the
   walk along a path, `stat`, `access(2)`, `chdir(2)`, and the open of a device
@@ -998,9 +998,31 @@ not everybody may read; then dcfs's log says so.
 not seen until the file is opened again: the server moves it when it sends the
 pages, and no request tells dcfs. (A local filesystem moves it at the `mmap`.)
 
-**A removed file that a program has by `O_PATH` alone** answers `ESTALE` through
-dcfs. The NFS client by itself keeps such a file, under a `.nfs` name, until the
-last descriptor closes. (A removed working directory is `ESTALE` there too.)
+**A removed file that a program has open** stays readable and writable until its
+last close, as on the NFS mount: the client renames it to a `.nfs` name on the
+server, which counts as a link, and removes that at the close. dcfs opens files
+by name for that; the first open after a restart, or of a file that the client
+has forgotten, is one more request to the server. Of a file with several names
+dcfs holds one, not always the one that the program opened: if the program's
+goes and the other stays, there is no `.nfs` name, and the link count is one
+lower than on the NFS mount. If the name that dcfs holds goes, in another
+directory perhaps, the `.nfs` name is there, and an `rmdir` of that directory
+fails with `ENOTEMPTY` until the program closes the file; on the NFS mount it
+succeeds. If the cache has no name for the file, as for one that an NFS client
+of dcfs opens by its handle after its directory was forgotten, dcfs opens it by
+handle too: then its removal ends it, and the program's next read may fail with
+`ESTALE`, as on the NFS mount after an open by handle.
+
+**A removed file that a program has by `O_PATH` alone** answers `ESTALE`
+through dcfs. The NFS client by itself keeps such a file, under a `.nfs` name,
+until the last descriptor closes. FUSE tells dcfs of no `O_PATH` descriptor,
+only that the kernel knows the file, which it does of every file whose name it
+has looked up; if dcfs kept all of those, each ordinary `rm` would leave a
+`.nfs` name for a while. (A removed working directory is `ESTALE` there too.) A
+`linkat(2)` of such a descriptor back to a name, which the NFS mount allows,
+fails with `ENOENT`: the kernel refuses it before dcfs hears of it, as the file
+has no link left. Of a removed directory it is `EPERM`, where the NFS mount
+says `ESTALE`.
 
 **Another export below SOURCE.** Where the server has a filesystem of its own
 below the export (`crossmnt`, `nohide`), an NFS client mounts it by itself when

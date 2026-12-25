@@ -3569,14 +3569,14 @@ absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
   RETURN_IF_ERROR(CheckDevice());
   // A removed object (step 23.2) is reopened through the descriptor its
   // record holds (an open of /proc/<pid>/fd/<n> of an O_PATH descriptor on
-  // an unlinked file); anything else by handle.
+  // an unlinked file); anything else as OpenNodeToServe does.
   auto removed = removed_.Find(id);
   auto open_node = [&](int flags) -> absl::StatusOr<FileDescriptor> {
     if (removed != removed_.end()) {
       BackingCall("ReopenFd");
       return ReopenFd(removed->second.fd, flags);
     }
-    return OpenNode(ctx_, id, flags);
+    return OpenNodeToServe(ctx_, id, flags);
   };
   absl::StatusOr<FileDescriptor> fd = open_node(O_RDWR | O_CLOEXEC);
   bool writable = true;

@@ -181,7 +181,7 @@ nfs_removal_keeps_own_rmdir | //test/qemu:nfs_removal_test NfsRemovalTest.WhatIs
 nfs_removal_kernel_caches | planned: F1628
 nfs_removal_mark_lost | planned: F1628
 nfs_removal_no_proof | planned: F1628
-nfs_removal_open_by_handle | planned: F1628
+nfs_removal_open_by_handle | //test/qemu:nfs_removal_test NfsRemovalTest.WhatIsLeftIsTheServers
 nfs_removal_records_silly | planned: F1628
 nfs_removal_stale_is_proof | planned: F1628
 nfs_removal_stale_retires | planned: F1628

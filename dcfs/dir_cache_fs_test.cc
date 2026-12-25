@@ -16991,6 +16991,149 @@ TEST_F(DirCacheFSTest, ARemovalHoldsNothingWhereThatWouldRenameTheFile) {
   EXPECT_EQ(Getattr(file).first.error, -ESTALE);
 }
 
+// There a file is opened by the name that the cache has, so that what is open
+// is known to the backing by it; and by its handle if the name does not lead to
+// it. Either way the program reads its own file.
+TEST_F(DirCacheFSTest, AFileIsOpenedByNameWhereARemovalRenamesIt) {
+  for (std::string_view dir : {"d", "gone", "spare"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  absl::flat_hash_map<std::string, InodeId> ids;
+  std::vector<std::string> names = {"top",       "d/below",     "d/replaced",
+                                    "d/missing", "gone/parent", "d/forgotten"};
+  for (const std::string &name : names) {
+    WriteFile(Path(name), name);
+    // Its other name, which the cache does not have: nobody lists `spare`.
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(absl::StrCat("spare/", ids.size())), 0),
+                IsOk());
+    ids[name] = 0;
+  }
+  Start();
+  for (const std::string &name : names) {
+    size_t slash = name.find('/');
+    InodeId dir = kRootInode;
+    if (slash != std::string::npos) {
+      ASSERT_OK_AND_ASSIGN(dir, Id(name.substr(0, slash)));
+    }
+    ASSERT_OK_AND_ASSIGN(ids[name], Id(name.substr(slash + 1), dir));
+  }
+  WriteFile(Path("d/other"), "other");
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("d/other"), DirFd::Cwd(),
+                               Path("d/replaced"), 0),
+              IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/missing"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone/parent"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone"), AT_REMOVEDIR),
+              IsOk());
+  ASSERT_THAT(ctx_.db.Exec("DELETE FROM dentries WHERE name = "
+                           "CAST('forgotten' AS BLOB)"),
+              IsOk());
+
+  // The file that `name`'s open serves, and whether by its name.
+  auto opened = [&](const std::string &name) -> std::pair<std::string, bool> {
+    BackingCalls calls;
+    observers_->Add(&calls);
+    auto [open, fh] = Open(ids[name], O_RDONLY);
+    observers_->Remove(&calls);
+    EXPECT_EQ(open.error, 0) << name;
+    struct fuse_read_in in = {};
+    in.fh = fh;
+    in.size = PATH_MAX;
+    std::string body;
+    AppendBytes(body, in);
+    std::string read(
+        Send(FUSE_READ, static_cast<uint64_t>(ids[name]), body).payload);
+    EXPECT_EQ(Release(ids[name], fh).error, 0);
+    return {read, absl::c_linear_search(calls.calls, "ReopenFd")};
+  };
+  EXPECT_THAT(opened("top"), testing::Pair("top", false)) << "on a disk";
+  ctx_.filesystem.removal_renames_held_files = true;
+  for (const std::string &name : names) {
+    EXPECT_THAT(opened(name),
+                testing::Pair(name, name == "top" || name == "d/below"))
+        << name;
+  }
+
+  // Nor does it matter why the name cannot be asked.
+  RootOpenFailure() = EIO;
+  EXPECT_THAT(opened("top"), testing::Pair("top", false));
+  RootOpenFailure() = 0;
+  NameToHandleFailure() = EIO;
+  EXPECT_THAT(opened("top"), testing::Pair("top", false));
+  ASSERT_THAT(ctx_.db.Exec("UPDATE inodes SET uid = -1 WHERE id IN (SELECT "
+                           "inode FROM dentries WHERE name = CAST('d' AS "
+                           "BLOB))"),
+              IsOk());
+  EXPECT_THAT(opened("d/below"), testing::Pair("d/below", false));
+  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE dentries RENAME TO taken"), IsOk());
+  EXPECT_THAT(opened("top"), testing::Pair("top", false));
+  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE taken RENAME TO dentries"), IsOk());
+}
+
+// Between a program's LOOKUP there and its OPEN another takes the name away. A
+// file that has a name still is opened by that. One that has none is stale: the
+// kernel then looks the name up again, once (fs/namei.c:do_filp_open, Linux
+// v6.18), and finds what is there now, as if the other had come first.
+TEST_F(DirCacheFSTest, AnOpenAfterItsNameWentIsByAnotherNameOrStale) {
+  std::vector<std::string> names = {"unlinked", "replaced", "renamed",
+                                    "linked"};
+  for (const std::string &name : names) WriteFile(Path(name), name);
+  WriteFile(Path("new"), "new");
+  Start();
+  ctx_.filesystem.removal_renames_held_files = true;
+  absl::flat_hash_map<std::string, InodeId> ids;
+  for (const std::string &name : names) {
+    ids[name] = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+  }
+  ASSERT_EQ(Link(ids["linked"], kRootInode, "second").error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "unlinked").error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "linked").error, 0);
+  ASSERT_EQ(Rename(kRootInode, "new", kRootInode, "replaced").error, 0);
+  ASSERT_EQ(Rename(kRootInode, "renamed", kRootInode, "elsewhere").error, 0);
+
+  for (std::string_view name : {"renamed", "linked"}) {
+    BackingCalls calls;
+    observers_->Add(&calls);
+    auto [opened, fh] = Open(ids[name], O_RDONLY);
+    observers_->Remove(&calls);
+    EXPECT_EQ(opened.error, 0) << name;
+    EXPECT_THAT(calls.calls, Contains("ReopenFd")) << name;
+    EXPECT_EQ(Release(ids[name], fh).error, 0);
+  }
+  for (std::string_view name : {"unlinked", "replaced"}) {
+    EXPECT_EQ(Open(ids[name], O_RDONLY).first.error, -ESTALE) << name;
+  }
+  EXPECT_EQ(Lookup(kRootInode, "unlinked").second.nodeid, 0u);
+  InodeId there =
+      static_cast<InodeId>(Lookup(kRootInode, "replaced").second.nodeid);
+  EXPECT_NE(there, ids["replaced"]);
+  EXPECT_EQ(Open(there, O_RDONLY).first.error, 0);
+}
+
+// A file that a program has open there loses its only name: the backing keeps
+// it under another until the close, so its row is left, with that link. Once it
+// is gone the kernel's handle of it says so, as natively.
+TEST_F(DirCacheFSTest, AFileRenamedForItsOpenIsStaleOnceItIsGone) {
+  WriteFile(Path("f"));
+  Start();
+  ctx_.filesystem.removal_renames_held_files = true;
+  InodeId f = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
+  auto [opened, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(opened.error, 0);
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(),
+                            Path(".nfs000000000000000c00000001"), 0),
+              IsOk());
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  EXPECT_EQ(Getattr(f).second.nlink, 1u);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(
+      BackingUnlinkat(DirFd::Cwd(), Path(".nfs000000000000000c00000001"), 0),
+      IsOk());
+  EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
+  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
+}
+
 // A written file is held until its FORGET there as elsewhere, but not over the
 // removal of a name of it: then dcfs lets go, before the syscall, whatever that
 // answers. A file that lives on reads right without a descriptor, and is to be

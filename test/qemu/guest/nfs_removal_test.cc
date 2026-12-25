@@ -21,8 +21,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -31,6 +33,7 @@
 #include "absl/strings/str_format.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -115,6 +118,9 @@ class NfsRemovalTest : public Cthon04Test {
   static void ExpectAFileThatCannotBeRemovedToStay();
   static void ExpectAnEarlyTimeAfterAnOpenFile();
   static void ExpectForgottenFilesToBeKnown();
+  static void ExpectOpenFilesToStay();
+  static void ExpectAnotherNamesDirectoryToWait();
+  void ExpectAnOpenToAskLittle();
 
   // The directory's names on the server.
   static std::vector<std::string> Names() {
@@ -259,16 +265,15 @@ void NfsRemovalTest::ExpectNothingLeftOfFilesRemovedWhileOpen() {
 }
 
 // The same of a file that a program has mapped, and closed: the mapping keeps a
-// .nfs name, and dcfs hears neither of it nor of its end. An open by the other
-// name meanwhile gets the client's newest dentry of the file
-// (fs/dcache.c:d_obtain_alias), that of the .nfs name, as "sub/x" was made
-// last. Read, not pinned: else this passes though dcfs holds the file after it.
+// .nfs name, and dcfs hears neither of it nor of its end. dcfs opens the file
+// by the name that it has known longest, so that is the one to go; "new_name"
+// was never there, as the cache keeps the place of a name that was.
 void NfsRemovalTest::ExpectNothingLeftOfAFileRemovedWhileMapped() {
   constexpr size_t kLength = 4;
   ASSERT_THAT(Mkdir(Through("sub")), IsOk());
-  ASSERT_THAT(WriteFile(Through("other"), "text"), IsOk());
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Through("other"), DirFd::Cwd(),
-                            Through("sub/x"), 0),
+  ASSERT_THAT(WriteFile(Through("sub/x"), "text"), IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Through("sub/x"), DirFd::Cwd(),
+                            Through("new_name"), 0),
               IsOk());
   void *address = nullptr;
   {
@@ -287,12 +292,12 @@ void NfsRemovalTest::ExpectNothingLeftOfAFileRemovedWhileMapped() {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor again,
-        BackingOpenat(DirFd::Cwd(), Through("other"), O_WRONLY | O_CLOEXEC));
+        BackingOpenat(DirFd::Cwd(), Through("new_name"), O_WRONLY | O_CLOEXEC));
   }
   std::move(unmap).Invoke();
   EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("sub"), AT_REMOVEDIR),
               IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("other"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("new_name"), 0), IsOk());
 }
 
 // chattr +i (`on`) or -i of `path`.
@@ -328,7 +333,8 @@ void NfsRemovalTest::ExpectAFileThatCannotBeRemovedToStay() {
 // The requests by which the client asks for attributes.
 int64_t Questions() {
   int64_t questions = 0;
-  for (std::string_view op : {"GETATTR", "LOOKUP", "ACCESS", "OPEN"}) {
+  for (std::string_view op :
+       {"GETATTR", "LOOKUP", "ACCESS", "OPEN", "OPEN_NOATTR"}) {
     absl::StatusOr<int64_t> calls = NfsClientCalls(op);
     EXPECT_THAT(calls, IsOk());
     if (calls.ok()) questions += *calls;
@@ -396,6 +402,208 @@ void NfsRemovalTest::ExpectAnEarlyTimeAfterAnOpenFile() {
   EXPECT_NE(Stat(Through("")), Stat(OnServer("")));
 }
 
+// How a file that a program has open loses its names, at `path`; each step's
+// name and what it does.
+struct Removal {
+  std::string_view name;
+  absl::FunctionRef<absl::Status(const std::string &path)> prepare;
+  std::vector<absl::FunctionRef<absl::Status(const std::string &path)>> steps;
+  // Added to `path` for the name that is opened.
+  std::string_view opened = {};
+  // What is seen through dcfs, if not what is seen natively.
+  std::string_view through = {};
+};
+
+// What a program sees of the file that it has open, and how many .nfs names the
+// server has: read, link count and size after each step of `removal`.
+absl::StatusOr<std::string> SeenOfAnOpenFile(const Removal &removal,
+                                             const std::string &path) {
+  auto silly = []() -> absl::StatusOr<int64_t> {
+    ASSIGN_OR_RETURN(std::vector<std::string> names,
+                     ListDirectory(absl::StrCat(Outside(kSrc), "/d")));
+    return absl::c_count_if(names, [](const std::string &name) {
+      return name.starts_with(".nfs");
+    });
+  };
+  RETURN_IF_ERROR(WriteFile(path, "text"));
+  RETURN_IF_ERROR(removal.prepare(path));
+  // Neither the kernel above dcfs nor the client has a dentry of the file:
+  // twice, as the first lets go of what the second then drops.
+  RETURN_IF_ERROR(DropCaches(Outside(kSrc)));
+  RETURN_IF_ERROR(DropCaches(Outside(kSrc)));
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), absl::StrCat(path, removal.opened),
+                    O_RDONLY | O_CLOEXEC));
+  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(fd));
+  std::string seen;
+  for (const auto &step : removal.steps) {
+    RETURN_IF_ERROR(step(path));
+    constexpr size_t kMoreThanTheText = 8;
+    std::string text(kMoreThanTheText, '\0');
+    absl::StatusOr<size_t> size = BackingPread(fd, text.data(), text.size(), 0);
+    absl::StrAppend(
+        &seen, size.ok() ? text.substr(0, *size) : size.status().ToString());
+    absl::StatusOr<struct stat> st = BackingFstat(fd);
+    ASSIGN_OR_RETURN(int64_t left, silly());
+    absl::StrAppend(
+        &seen, " nlink=",
+        st.ok() ? absl::StrCat(st->st_nlink) : st.status().ToString(),
+        " .nfs=", left, "; ");
+  }
+  RETURN_IF_ERROR(fd.Close());
+  for (int64_t left = 1; left != 0;) {
+    ASSIGN_OR_RETURN(left, silly());
+  }
+  // The file is gone, and its handle says so.
+  ASSIGN_OR_RETURN(FileDescriptor mount,
+                   BackingOpenat(DirFd::Cwd(), path.substr(0, path.find("/d/")),
+                                 O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  absl::StrAppend(&seen, "errno ",
+                  StatusToErrno(handle.OpenOn(mount, O_RDONLY).status()));
+  return seen;
+}
+
+// A program that has a file open keeps it, whatever becomes of its names,
+// though nobody had a dentry of it when it was opened.
+void NfsRemovalTest::ExpectOpenFilesToStay() {
+  auto nothing = [](const std::string &) { return absl::OkStatus(); };
+  auto unlink = [](const std::string &path) {
+    return BackingUnlinkat(DirFd::Cwd(), path, 0);
+  };
+  auto unlink_other = [](const std::string &path) {
+    return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(path, ".2"), 0);
+  };
+  auto link_other = [](const std::string &path) {
+    return BackingLinkat(DirFd::Cwd(), path, DirFd::Cwd(),
+                         absl::StrCat(path, ".2"), 0);
+  };
+  auto rename = [](const std::string &path) {
+    return BackingRenameat2(DirFd::Cwd(), path, DirFd::Cwd(),
+                            absl::StrCat(path, ".2"), 0);
+  };
+  auto make_other = [](const std::string &path) {
+    return WriteFile(absl::StrCat(path, ".2"), "other");
+  };
+  auto replace = [](const std::string &path) {
+    return BackingRenameat2(DirFd::Cwd(), absl::StrCat(path, ".2"),
+                            DirFd::Cwd(), path, 0);
+  };
+  Removal removals[] = {
+      {.name = "unlinked", .prepare = nothing, .steps = {unlink}},
+      {.name = "renamed", .prepare = nothing, .steps = {rename, unlink_other}},
+      {.name = "first", .prepare = link_other, .steps = {unlink, unlink_other}},
+      {.name = "second",
+       .prepare = link_other,
+       .steps = {unlink_other, unlink}},
+      {.name = "replaced", .prepare = make_other, .steps = {replace}},
+      // dcfs has it open by the other name, so the client keeps nothing of this
+      // one, and the count is one lower than natively.
+      {.name = "by_the_other",
+       .prepare = link_other,
+       .steps = {unlink_other, unlink},
+       .opened = ".2",
+       .through = "text nlink=1 .nfs=0; text nlink=1 .nfs=1; errno 116"},
+  };
+  for (const Removal &removal : removals) {
+    ASSERT_OK_AND_ASSIGN(
+        std::string native,
+        SeenOfAnOpenFile(
+            removal, absl::StrCat(Outside(kNfs), "/d/native_", removal.name)));
+    ASSERT_OK_AND_ASSIGN(std::string through,
+                         SeenOfAnOpenFile(removal, Through(removal.name)));
+    if (removal.through.empty()) {
+      EXPECT_EQ(through, native) << removal.name;
+    } else {
+      EXPECT_NE(native, removal.through) << removal.name;
+      EXPECT_EQ(through, removal.through) << removal.name;
+    }
+  }
+}
+
+// A file with a name in each of two directories is open by the second. dcfs has
+// it open by the first, so when that is removed its directory cannot be before
+// the program closes the file. Natively nothing keeps it.
+void NfsRemovalTest::ExpectAnotherNamesDirectoryToWait() {
+  std::string natively = absl::StrCat(Outside(kNfs), "/d/native_");
+  for (const std::string &path : {natively, Through("")}) {
+    SCOPED_TRACE(path);
+    std::string first = absl::StrCat(path, "first");
+    std::string second = absl::StrCat(path, "second");
+    ASSERT_THAT(Mkdir(first), IsOk());
+    ASSERT_THAT(Mkdir(second), IsOk());
+    ASSERT_THAT(WriteFile(absl::StrCat(first, "/a"), "text"), IsOk());
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), absl::StrCat(first, "/a"),
+                              DirFd::Cwd(), absl::StrCat(second, "/b"), 0),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         BackingOpenat(DirFd::Cwd(), absl::StrCat(second, "/b"),
+                                       O_RDONLY | O_CLOEXEC));
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(first, "/a"), 0),
+                IsOk());
+    absl::Status removed = BackingUnlinkat(DirFd::Cwd(), first, AT_REMOVEDIR);
+    if (path == natively) {
+      EXPECT_THAT(removed, IsOk());
+      continue;
+    }
+    EXPECT_EQ(StatusToErrno(removed), ENOTEMPTY);
+    ASSERT_THAT(fd.Close(), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), first, AT_REMOVEDIR), IsOk());
+  }
+}
+
+// Opening a file by its name asks the server no more than the client itself
+// does where dcfs has just listed the directory; where the client remembers
+// nothing of it, one LOOKUP more for each file.
+void NfsRemovalTest::ExpectAnOpenToAskLittle() {
+  constexpr int kListedFiles = 4;
+  for (std::string_view name : {"by_client", "by_dcfs"}) {
+    std::string dir = absl::StrCat(Outside(kSrc), "/", name);
+    ASSERT_THAT(Mkdir(dir), IsOk());
+    for (int i = 0; i < kListedFiles; ++i) {
+      ASSERT_THAT(WriteFile(absl::StrCat(dir, "/", i), "text"), IsOk());
+    }
+  }
+  // Another mount, whose attributes the client keeps for as long as the test
+  // runs, so that no request is made for their age.
+  ASSERT_THAT(mount_->Stop(), IsOk());
+  constexpr std::string_view kKept = "/kept";
+  ASSERT_THAT(Mkdir(Outside(kKept)), IsOk());
+  ASSERT_THAT(
+      InDebian(Command("/bin/mount",
+                       NfsMountArgs(NfsClientVersion::kV42, "127.0.0.1:/",
+                                    kKept, "nosharecache,actimeo=86400"))),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      mount_,
+      InProcessMount::Start(Outside(kKept), Outside(kMnt), "/cache/kept.db"));
+  // What the open of each file but the first asks: that one finds the
+  // directory.
+  auto asked_by_opens = [](const std::string &dir) {
+    std::vector<int64_t> asked;
+    for (int i = 0; i < kListedFiles; ++i) {
+      int64_t before = Questions();
+      EXPECT_THAT(BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/", i),
+                                O_RDONLY | O_CLOEXEC),
+                  IsOk());
+      if (i > 0) asked.push_back(Questions() - before);
+    }
+    return asked;
+  };
+  std::string natively = absl::StrCat(Outside(kKept), "/by_client");
+  std::string through = absl::StrCat(Outside(kMnt), "/by_dcfs");
+  ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
+  for (const std::string &dir : {natively, through}) {
+    ASSERT_THAT(ListDirectory(dir), IsOk());
+    EXPECT_THAT(asked_by_opens(dir), testing::Each(1)) << dir;
+  }
+  // Twice, as the first lets go of what the second then drops.
+  ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
+  ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
+  EXPECT_THAT(asked_by_opens(natively), testing::Each(1));
+  EXPECT_THAT(asked_by_opens(through), testing::Each(2));
+}
+
 TEST_F(NfsRemovalTest, WhatIsLeftIsTheServers) {
   ExpectUnlinksAsTheServer();
   ExpectNoXattrAsTheClient();
@@ -406,6 +614,9 @@ TEST_F(NfsRemovalTest, WhatIsLeftIsTheServers) {
   ExpectRenamesAsTheServer();
   ExpectAnEarlyTimeAfterAnOpenFile();
   ExpectForgottenFilesToBeKnown();
+  ExpectOpenFilesToStay();
+  ExpectAnotherNamesDirectoryToWait();
+  ExpectAnOpenToAskLittle();
 }
 
 }  // namespace

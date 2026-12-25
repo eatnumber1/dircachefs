@@ -6153,7 +6153,9 @@ qemu_cc_test(
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
         ":timestamps",
+        "//dcfs:file_handle",
         "//dcfs/testonly:in_process_mount",
+        "@absl//absl/algorithm:container",
         "@absl//absl/strings:str_format",
     ],
 )

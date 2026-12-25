@@ -1134,15 +1134,16 @@ refuses, or keep out somebody named. So where `BackingFilesystem::nfs4_acls` is
 true, dcfs answers the kernel's question for `system.posix_acl_access` with the
 POSIX ACL that it makes of the server's `system.nfs4_acl` (`dcfs/nfs4_acl.h`),
 and records it, an empty value for none. A file's is read when the kernel first
-asks (no row: not asked for yet), so a listing pays nothing for it. A
-directory's is read with its name: walks through it ask the server nothing
-else, and would wake its disk. What the POSIX ACL cannot say, or dcfs cannot
-know, is refused: the test `NobodyGetsInWhomTheServerRefuses` tries every ACL
-of up to four entries with every mode and everybody who may ask. Of the ACLs
-that a Linux server makes of its own POSIX ones nothing is lost
-(`nfs_acl_test`). An ACL that cannot be read is an error of the kernel's
-question, and of nothing beside it. A `chmod`, a `chown`, a removal of the
-setuid bit and a set of `system.nfs4_acl` forget the recorded one.
+asks (no row: not asked for yet), so a listing pays nothing for it, but with
+its xattrs if it has a `user.*` one (`AskToRead`). A directory's is read with
+its name: walks through it ask the server nothing else, and would wake its
+disk. What the POSIX ACL cannot say, or dcfs cannot know, is refused: the test
+`NobodyGetsInWhomTheServerRefuses` tries every ACL of up to four entries with
+every mode and everybody who may ask. Of the ACLs that a Linux server makes of
+its own POSIX ones nothing is lost (`nfs_acl_test`). An ACL that cannot be read
+is an error of the kernel's question, and of nothing beside it. A `chmod`, a
+`chown`, a removal of the setuid bit and a set of `system.nfs4_acl` forget the
+recorded one.
 
 After a set of `system.nfs4_acl` the client may show the mode from before it:
 it does not mark the mode then, and while it holds a delegation of the file it
@@ -1197,23 +1198,56 @@ removal, and takes none again until that `FORGET` (`WrittenFiles::LoseName`):
 the kernel may have the file mapped, with no request, on the `.nfs` name, and
 then a later descriptor may be on that one too, and keep it. If the server then
 refuses the removal, or the file has another name, the file goes on without: its
-last `FORGET` leaves its attributes unknown, and the next stat asks once. A file
-that a program has open is not right yet. If dcfs's descriptor is on the name
-that goes, the client still makes a `.nfs` name, and what dcfs reads is again
-not the last. A `.nfs` name can come of a file that nobody has open, too: where
-a server's write delegation has a space limit above 0 (knfsd's is 0), a close
-may return before the client's writes are done, and those hold the file
-(`fs/nfs/nfs4file.c:nfs4_file_flush`, Linux v6.18). After the program's close
-the server moves the directory's times once more, seen 20 to 40 ms later, and
-dcfs goes on showing the earlier ones (`nfs_removal_test` pins that). Nobody is
-told of it: dcfs compares a listed directory with the backing only when it opens
-it, so that no warning comes is no sign that it is mended. If that descriptor is
-on a nameless dentry, as an open by handle with a cold dentry cache is, the
-client removes the file at once, and the program's next read is `ESTALE`.
-The rules are in the model (`formal/nfs_removal.tla`). The code is without two:
-`known_bugs/nfs_removal_open_by_handle.cfg` (files are to be opened by name)
-and `nfs_removal_no_proof.cfg` (the directory is to be marked until no `.nfs`
-name is left).
+last `FORGET` leaves its attributes unknown, and the next stat asks once.
+
+A file that a program has open is opened by a name that the cache has
+(`OpenNodeToServe`): an `O_PATH` open of the name in the parent, a comparison
+of its handle with the row's, and then the open through that descriptor, so
+what is there is never opened before it is known. Its removal then leaves it a
+`.nfs` name, which counts as a link, as natively, and the program keeps it
+(`nfs_removal_test`). By its handle, after the client's dentry cache has
+dropped the name, the descriptor would be on a nameless dentry: the client
+removes the file at once, and the next read may be `ESTALE`. Its row is left
+with that link; when the program has closed it and the `.nfs` name has gone,
+the handle answers `ESTALE`, and dcfs passes that on. That is no evidence that
+the file is gone, so its row stays (F1628 has what NFS needs for those rows).
+
+The open is on a nameless dentry still where the cache has no name, as for an
+NFS client of dcfs that opens by handle, or where the name leads elsewhere,
+which only a change behind dcfs brings about. An open by handle gets one
+natively too (`NfsFactsTest.AnUnlinkBesideANamelessDentryRemovesTheFile`).
+
+If the name goes between a program's `LOOKUP` and its `OPEN`, dcfs opens the
+file by a name that it still has. If it has none the `OPEN` is `ESTALE`, and the
+kernel looks the name up once more and opens what is there now. Natively the
+open under way holds the dentry, so the client keeps the file under a `.nfs`
+name and that open gets it (`fs/nfs/dir.c:nfs_unlink`, Linux v6.18; read, not
+tested). If the name goes a second time, during that one more try, the program's
+open fails with `ESTALE`, where natively it succeeds.
+
+One descriptor serves all opens of a file, so of several names only one is held:
+the first in the cache, not always the program's. A removal of the held one, in
+another directory perhaps, leaves a `.nfs` name there until the program's close,
+and that directory cannot be removed before; a removal of the program's own
+leaves none. The second open sends no name to an NFSv4.1 server
+(`fs/nfs/nfs4proc.c:_nfs4_do_open`, Linux v6.18: `NFS4_OPEN_CLAIM_FH`), so
+nothing can come between the two. Where the client has the dentry, from a
+listing of dcfs's too, an open asks no more than natively; else one `LOOKUP`
+more, which the client itself saves by asking for the name with the `OPEN`.
+
+The times of the directory are not right yet. After the program's close the
+server moves them once more, seen 20 to 40 ms later, and dcfs goes on showing
+the earlier ones (`nfs_removal_test` pins that), as well as a count that was
+read while the `.nfs` name was there. Nobody is told of it: dcfs compares a
+listed directory with the backing only when it opens it, so that no warning
+comes is no sign that it is mended. A `.nfs` name can come of a file that nobody
+has open, too: where a server's write delegation has a space limit above 0
+(knfsd's is 0), a close may return before the client's writes are done, and
+those hold the file (`fs/nfs/nfs4file.c:nfs4_file_flush`, Linux v6.18).
+
+The rules are in the model (`formal/nfs_removal.tla`). The code is without one:
+`known_bugs/nfs_removal_no_proof.cfg` (the directory is to be marked until no
+`.nfs` name is left).
 
 **`ESTALE`, outages and what the cache does.**
 
@@ -1242,10 +1276,11 @@ name is left).
   with `nfs_ilookup` and asks the server nothing) while the identity statx
   after it gets a transient `ESTALE` (the export not loaded yet, which
   nfs.sh saw; a `mountpoint` export whose filesystem is unmounted). So
-  `OpenNode` sends that statx's `ESTALE` through the same check, and an
-  `ESTALE` of `OpenNode` always means that the row went. A parent's then
-  counts as "that directory is gone"; any other error of the parent is a
-  name that cannot be checked (`EIO`). The model's `ServerDown` and
+  `OpenNode` sends that statx's `ESTALE` through the same check. Its own
+  `ESTALE` means that the row went, unless the object has no cached name to
+  check (`MayBeGone`). A parent counts as "that directory is gone" only once
+  its row went; any other error of it is a name that cannot be checked
+  (`EIO`). The model's `ServerDown` and
   `ServerUp` (with `TransientEstale`),
   `known_bugs/ident_net_forget_on_error` and
   `known_bugs/ident_net_unconfirmed_estale` show what forgetting on such an
