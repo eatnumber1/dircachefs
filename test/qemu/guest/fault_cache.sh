@@ -175,20 +175,18 @@ touch "$MNT/d1/made"
 fault_mode "$FD_CACHE" error-writes || fail inject-cache-sync-errors "fault_mode failed"
 echo junk >"$CACHE_DIR/junk" 2>/dev/null || true
 sync
-# The listing's request runs the sync point: the backing filesystem is synced,
-# and clearing the dirty set fails. The listing is testutil's getdents64, not
-# busybox ls, which shows a failed getdents64 as an empty directory.
-$TESTUTIL sync-point "$MNT" -- \
-	$TESTUTIL readdir-ino "$MNT/d1" >/tmp/d1.list 2>&1
+# A request runs the sync point: the backing filesystem is synced, and clearing
+# the dirty set fails, or on ext4, whose rows wait, the cache's own fsync.
+$TESTUTIL sync-point "$MNT" -- stat -f "$MNT" >/dev/null 2>&1
 # The failed commit poisons the cache (docs/rules/design/sync-points.md): the
-# daemon serves nothing after the request that ran the sync point, so the
-# listing's next request is failed by the connection's end (ECONNABORTED if
-# it was queued before the daemon aborted the connection, ENOTCONN if
-# after), and the daemon exits 32. The cache filesystem is read-only by then,
-# so renaming the database aside fails (logged), and the restart below finds
-# it. Waited for only once the listing failed so: a daemon that serves on
-# fails the test rather than hang it.
-if grep -qx -e "ERR ECONNABORTED" -e "ERR ENOTCONN" /tmp/d1.list; then
+# daemon serves nothing more, and exits 32. The cache filesystem is read-only by
+# then, so renaming the database aside fails (logged), and the restart below
+# finds it. The point has ended (testutil sync-point), whatever requests were
+# answered between its steps: a daemon that serves on fails the test rather than
+# hang it.
+if stat -f "$MNT" >/dev/null 2>&1; then
+	fail sync-error-ends-the-daemon "it serves on after the sync point"
+else
 	wait "$DAEMON_PID"
 	status=$?
 	DAEMON_PID=""
@@ -197,8 +195,6 @@ if grep -qx -e "ERR ECONNABORTED" -e "ERR ENOTCONN" /tmp/d1.list; then
 	else
 		fail sync-error-ends-the-daemon "exit status $status, not 32"
 	fi
-else
-	fail sync-error-ends-the-daemon "listing d1: $(cat /tmp/d1.list)"
 fi
 echo "fault_cache.sh: the daemon's log after the sync point:"
 grep -i -e sync -e warning -e error "$LOG3" | tail -5

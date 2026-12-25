@@ -27,7 +27,8 @@
 #              ("cache ahead", the case the dirty set is for)
 #   syncpoint  the cache filesystem is frozen, and a request runs the
 #              periodic sync point: the backing filesystem is synced, and the
-#              daemon is held clearing the dirty set: cut there, the cache
+#              daemon is held clearing the dirty set (on ext4 the rows wait for
+#              a later change, and nothing is held): cut there, the cache
 #              keeps the dirty rows of a backing change that did survive
 #   atime      (step 23.8) a read through dcfs whose access time the
 #              backing filesystem loses (dropped, or not yet in its journal),
@@ -247,8 +248,7 @@ setup_phase1() {
 	fd_freeze back || fail phase1-freeze "FIFREEZE of the backing filesystem failed"
 	touch "$MNT/d2/p1" &
 	TOUCH_PID=$!
-	fd_blocked "$DAEMON_PID" "$SRC" && pass phase1-held
-	echo "fault_power.sh: held: $(fd_where "$DAEMON_PID")"
+	fd_blocked "$DAEMON_PID" "$SRC" "$TOUCH_PID" && pass phase1-held
 }
 cut_phase1() { power_cut back; }
 check_phase1() {
@@ -280,8 +280,7 @@ frozen_hold() {
 	fd_freeze back || fail "$fh_name-freeze" "FIFREEZE of the backing filesystem failed"
 	"$@" &
 	TOUCH_PID=$!
-	fd_blocked "$DAEMON_PID" "$SRC" && pass "$fh_name-held"
-	echo "fault_power.sh: held: $(fd_where "$DAEMON_PID")"
+	fd_blocked "$DAEMON_PID" "$SRC" "$TOUCH_PID" && pass "$fh_name-held"
 	fh_unknown=$("$TESTUTIL" sql "$DB" "SELECT CAST(name AS TEXT) FROM dentries WHERE state='unknown'" | tr '\n' ' ')
 	case "$fh_unknown" in
 	*"$fh_held"*) pass "$fh_name-record-unknown" ;;
@@ -335,7 +334,7 @@ setup_phase2() {
 	fd_freeze back || fail phase2-freeze "FIFREEZE of the backing filesystem failed"
 	touch "$MNT/d3/p2" &
 	TOUCH_PID=$!
-	fd_blocked "$DAEMON_PID" "$SRC"
+	fd_blocked "$DAEMON_PID" "$SRC" "$TOUCH_PID"
 	fd_freeze cache || fail phase2-freeze-cache "FIFREEZE of the cache filesystem failed"
 	fd_thaw back
 	sleep 1
@@ -483,7 +482,7 @@ setup_born() {
 	fd_freeze back || fail born-freeze "FIFREEZE of the backing filesystem failed"
 	touch "$MNT/d9/b" &
 	TOUCH_PID=$!
-	fd_blocked "$DAEMON_PID" "$SRC"
+	fd_blocked "$DAEMON_PID" "$SRC" "$TOUCH_PID"
 	fd_freeze cache || fail born-freeze-cache "FIFREEZE of the cache filesystem failed"
 	# The backing filesystem drops writes from here (dm), frozen and clean:
 	# the create, which runs at the thaw, never reaches its disk. (Not from
@@ -541,20 +540,25 @@ check_born() {
 	served_equals_backing born-served
 }
 
-# syncpoint: held clearing the dirty set, the backing filesystem synced.
+# syncpoint: held clearing the dirty set, the backing filesystem synced. The
+# point is a STATFS's, which writes nothing to the cache itself: a listing may
+# write its access time there, or not (relatime), and be held in its place.
+# ext4's point clears no row (they wait for a later change to prove its commit),
+# so nothing is held there: cut with the point over and its rows left.
 setup_syncpoint() {
 	touch "$MNT/d1/s1"
 	# Its RELEASE served before the freeze: a request after it.
 	stat -f "$MNT" >/dev/null
+	if [ "$(backing_fstype "$SRC")" = ext4 ]; then
+		"$TESTUTIL" sync-point "$MNT" -- stat -f "$MNT" >/dev/null
+		return
+	fi
 	fd_freeze cache || fail sync-freeze-cache "FIFREEZE of the cache filesystem failed"
-	"$TESTUTIL" sync-point "$MNT" -- \
-		ls "$MNT/d1" >/tmp/ls-sync.out 2>&1 &
+	"$TESTUTIL" sync-point "$MNT" -- stat -f "$MNT" >/dev/null 2>&1 &
 	TOUCH_PID=$!
-	fd_blocked "$DAEMON_PID" "$CACHE_DIR" && pass sync-held ||
-		fail sync-held "the sync point did not wait for the cache's filesystem"
-	echo "fault_power.sh: held: $(fd_where "$DAEMON_PID")"
+	fd_blocked "$DAEMON_PID" "$CACHE_DIR" "$TOUCH_PID" && pass sync-held
 }
-cut_syncpoint() { power_cut cache; }
+cut_syncpoint() { power_cut ${TOUCH_PID:+cache}; }
 check_syncpoint() {
 	if [ -e "$SRC/d1/s1" ]; then
 		pass sync-backing-kept

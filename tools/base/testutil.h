@@ -14,6 +14,7 @@ int cmd_waitcount(char *const args[], int count);
 int cmd_count(char *const args[], int count);
 int cmd_waithandles(char *const args[], int count);
 int cmd_barrier(char *const args[], int count);
+int cmd_waitheld(char *const args[], int count);
 #endif
 
 #ifdef __cplusplus

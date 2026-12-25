@@ -12,7 +12,6 @@ test/qemu/guest/cancel.sh 1 | settles after starting a background find so it is 
 test/qemu/guest/cancel_inventory.sh 1 | lets RELEASE requests arrive (the event is the daemon having served them)
 test/qemu/guest/copy.sh 1 | a settle so the next change lands in a later second than a cached ctime (time is the subject)
 test/qemu/guest/fault_backing.sh 1 | settle after a sync so the backing journal aborts before the check (the event is the abort: dm-flakey cannot signal it)
-test/qemu/guest/fault_dcfs_lib.sh 1 | polls /proc/PID/status for the daemon to block in D state (no event for a blocked syscall)
 test/qemu/guest/fault_freeze.sh 3 | probe polls for the process to end within PROBE_WAIT tenths (a verdict on time: 26.36 audit); a process that holds an open file 0.2 s; a SIGTERM that must not take effect while a mutation is held
 test/qemu/guest/fault_power.sh 3 | `exec sleep 600` keeps the guest alive until the host cuts the power (the host's kill is the event); settles after a thaw (two sites: 23.11's held create and born-dirty create)
 test/qemu/guest/fault_recover.sh 1 | a `sleep 100000` that holds a directory busy

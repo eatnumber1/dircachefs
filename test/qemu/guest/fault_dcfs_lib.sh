@@ -18,7 +18,7 @@
 #   fd_freeze/fd_thaw NAME   FIFREEZE/FITHAW of the filesystem on a disk, to
 #                         hold the daemon in a phase (a mutation blocks in its
 #                         first write to a frozen filesystem)
-#   fd_blocked PID DIR    waits until PID (its main thread) sleeps
+#   fd_blocked PID DIR CLIENT  waits until PID (its main thread) sleeps
 #                         uninterruptibly on DIR's filesystem: a freeze holds it
 #   fd_drain PID MNT      waits until the daemon has closed what was deleted
 #   fd_recovered LOG      the number the recovery WARNING of the daemon's log
@@ -135,28 +135,15 @@ fd_disk_dir() {
 fd_freeze() { "$TESTUTIL" fsfreeze "$(fd_disk_dir "$1")" freeze; }
 fd_thaw() { "$TESTUTIL" fsfreeze "$(fd_disk_dir "$1")" thaw; }
 
-# fd_blocked PID DIR: waits until the process PID (/proc/PID/status and syscall
-# are the main thread's: a request held in another thread is not seen) is held
-# by a freeze: in uninterruptible sleep in a syscall whose descriptor is on
-# DIR's filesystem (fd_on), on three looks 0.2 s apart (a single look is not
-# enough: a syncfs or an fsync waiting for its I/O sleeps so for a few
-# milliseconds too). It fails when the process has ended, and has no other
-# bound: one that lives and is never held is a hang of the guest, whose dump
-# says what each task waits for.
+# fd_blocked PID DIR CLIENT: waits until a freeze holds the daemon PID on DIR's
+# filesystem, in a request of the process CLIENT or a sync point it runs, and
+# says where; fails when that will not come any more (testutil waitheld).
 fd_blocked() {
-	fb_seen=0
-	while [ "$fb_seen" -lt 3 ]; do
-		fb_seen=$((fb_seen + 1))
-		case "$(grep '^State:' "/proc/$1/status" 2>/dev/null)" in
-		*'(disk sleep)') fd_on "$1" "$2" || fb_seen=0 ;;
-		'' | *'(zombie)')
-			fail daemon-held "the daemon $1 ended, where a freeze was to hold it"
-			return 1
-			;;
-		*) fb_seen=0 ;;
-		esac
-		sleep 0.2
-	done
+	fb_where=$("$TESTUTIL" waitheld "$1" "$2" "$3") || {
+		fail daemon-held "$fb_where"
+		return 1
+	}
+	echo "held: $fb_where"
 }
 
 # fd_drain PID MNT: waits until the daemon PID has let go of what was deleted
@@ -177,15 +164,6 @@ fd_drain() {
 # fd_fd PID: the descriptor PID's current syscall names (its first argument,
 # which /proc/PID/syscall prints in hex or decimal).
 fd_fd() { echo $(($(cut -d' ' -f2 "/proc/$1/syscall" 2>/dev/null))); }
-
-# fd_on PID DIR: whether that descriptor is on DIR's filesystem, by device:
-# dcfs reaches the backing tree through a clone of SOURCE's mount, whose
-# descriptors /proc shows from the clone's root, not by a path under SOURCE
-# (CloneSource).
-fd_on() {
-  [ "$(stat -L -c %d "/proc/$1/fd/$(fd_fd "$1")" 2>/dev/null)" = \
-    "$(stat -c %d "$2")" ]
-}
 
 # fd_where PID: what PID is blocked in, "<syscall number> -> <path of the
 # descriptor it names>" (informational: which write a freeze is holding).

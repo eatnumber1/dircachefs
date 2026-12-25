@@ -549,7 +549,7 @@ mixed_event_fail3() {
 	mixed_freeze_backing
 	touch "$MNT/$F3_NAME" 2>/tmp/f3.err &
 	BG_PID=$!
-	fd_blocked "$DAEMON_PID" "$SRC"
+	fd_blocked "$DAEMON_PID" "$SRC" "$BG_PID"
 	mkdir -p "$FILL"
 	fd_fill "$FILL" >/dev/null
 	fd_thaw back || fail ace-fail3 "FITHAW of the backing filesystem failed"
@@ -579,10 +579,10 @@ mixed_event_crash3() {
 	mixed_freeze_backing
 	touch "$MNT/t/c3" 2>/dev/null &
 	BG_PID=$!
-	fd_blocked "$DAEMON_PID" "$SRC"
+	fd_blocked "$DAEMON_PID" "$SRC" "$BG_PID"
 	fd_freeze cache || fail ace-crash3 "FIFREEZE of the cache filesystem failed"
 	fd_thaw back || fail ace-crash3 "FITHAW of the backing filesystem failed"
-	fd_blocked "$DAEMON_PID" "$CACHE_DIR"
+	fd_blocked "$DAEMON_PID" "$CACHE_DIR" "$BG_PID"
 	if [ -e "$SRC/t/c3" ] && kill -0 "$BG_PID" 2>/dev/null; then
 		:
 	else

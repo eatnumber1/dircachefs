@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/pidfd.h>
+#include <sys/stat.h>
 #include <sys/vfs.h>
 #include <unistd.h>
 
@@ -166,8 +167,8 @@ static int pred_holds(const char *text, const struct count_pred *p) {
   return p->at_least ? v >= p->n : v == p->n;
 }
 
-/* The text of the counters file `path` into `text` (empty if it is not
- * there: every key is then 0). */
+/* The text of the file `path` into `text`, empty if it is not there (every key
+ * of a counters file is then 0). */
 static void read_counters(const char *path, char *text, size_t size) {
   size_t used = 0;
   int fd = open(path, O_RDONLY | O_CLOEXEC);
@@ -179,6 +180,88 @@ static void read_counters(const char *path, char *text, size_t size) {
     close(fd);
   }
   text[used] = '\0';
+}
+
+/* What the main thread of process `pid` is in, into `where`: its state, and the
+ * syscall and the file of its first argument, a descriptor in the calls a
+ * freeze holds. Whether it sleeps uninterruptibly there and that file is on the
+ * device `dev`: by device, since dcfs reaches the backing tree through a clone
+ * of SOURCE's mount, whose descriptors /proc shows from the clone's root. */
+static int held_on(const char *pid, dev_t dev, char *where, size_t size) {
+  char path[64];
+  char text[4096];
+  char state[64] = "gone";
+  char file[256] = "";
+  char *args;
+  const char *line;
+  struct stat st;
+  long call;
+  ssize_t n;
+
+  snprintf(path, sizeof(path), "/proc/%s/status", pid);
+  read_counters(path, text, sizeof(text));
+  line = strstr(text, "State:\t");
+  if (line != NULL)
+    snprintf(state, sizeof(state), "%.*s", (int)strcspn(line + 7, "\n"),
+             line + 7);
+  snprintf(path, sizeof(path), "/proc/%s/syscall", pid);
+  read_counters(path, text, sizeof(text));
+  call = strtol(text, &args, 10);
+  snprintf(path, sizeof(path), "/proc/%s/fd/%llu", pid,
+           strtoull(args, NULL, 16));
+  n = readlink(path, file, sizeof(file) - 1);
+  file[n > 0 ? n : 0] = '\0';
+  snprintf(where, size, "%s in syscall %ld, fd -> %s", state, call, file);
+  return state[0] == 'D' && stat(path, &st) == 0 && st.st_dev == dev;
+}
+
+/* waitheld: see testutil.c. Three looks 200 ms apart, as a syncfs or an fsync
+ * that waits for its I/O sleeps so for a few milliseconds too. What the client
+ * has done is asked before each look, so that a look after its end is one at a
+ * daemon that has answered it. */
+int cmd_waitheld(char *const args[], int count) {
+  enum { kLooks = 3, kBetweenMs = 200 };
+  char where[512];
+  struct pollfd fds[2];
+  struct stat dir;
+  int gone[2], over = 0, looks = 0, rc = -1;
+
+  if (count != 3 || stat(args[1], &dir) == -1) {
+    fprintf(stderr, "testutil waitheld: usage: waitheld DAEMON DIR CLIENT\n");
+    return 2;
+  }
+  for (int k = 0; k < 2; k++)
+    fds[k] = (struct pollfd){.fd = watch_pid(args[k == 0 ? 0 : 2], &gone[k]),
+                             .events = POLLIN};
+  for (int pause = 0; rc == -1; pause = kBetweenMs) {
+    if (poll(fds, 2, pause) == -1 && errno != EINTR) {
+      print_err(errno);
+      rc = 2;
+    } else if (gone[0] || (fds[0].revents & POLLIN)) {
+      printf("the daemon %s ended, where a freeze was to hold it\n", args[0]);
+      rc = 1;
+    } else {
+      over = over || gone[1] || (fds[1].revents & POLLIN);
+      looks =
+          held_on(args[0], dir.st_dev, where, sizeof(where)) ? looks + 1 : 0;
+      if (looks == kLooks) {
+        printf("%s\n", where);
+        rc = 0;
+      } else if (looks == 0 && over) {
+        printf("the client %s ended and the daemon %s is not held: %s\n",
+               args[2], args[0], where);
+        rc = 1;
+      }
+      /* (Else the next poll would not wait.) */
+      if (over && fds[1].fd != -1) {
+        close(fds[1].fd);
+        fds[1].fd = -1;
+      }
+    }
+  }
+  for (int k = 0; k < 2; k++)
+    if (fds[k].fd != -1) close(fds[k].fd);
+  return rc;
 }
 
 /* count: prints the value of one counter of the file (0 if missing). */

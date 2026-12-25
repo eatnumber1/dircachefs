@@ -47,6 +47,7 @@ extern "C" int cmd_waitcount(char *const args[], int count);
 extern "C" int cmd_count(char *const args[], int count);
 extern "C" int cmd_waithandles(char *const args[], int count);
 extern "C" int cmd_barrier(char *const args[], int count);
+extern "C" int cmd_waitheld(char *const args[], int count);
 extern "C" int __real_pidfd_open(pid_t pid, unsigned int flags);
 extern "C" int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
 
@@ -667,6 +668,36 @@ TEST_F(WaithandlesTest, BarrierFailsWhenTheWatchedPidEndsFirst) {
   EndHolder();
   EXPECT_EQ(w.Exit(), 1);
   EXPECT_EQ(daemon->Exit(), 0);
+}
+
+// waitheld DAEMON DIR CLIENT, here with this process as the daemon, which no
+// freeze holds (one that is held: fault_power_test). It waits for as long as
+// the client runs, and no longer.
+TEST_F(WaithandlesTest, WaitheldFailsOnceTheClientHasEnded) {
+  auto client = StartHolder();
+  std::string daemon = absl::StrCat(dcfs::syscalls::getpid());
+  Waiter w({daemon, dir_, client->Pid()}, cmd_waitheld);
+  EXPECT_TRUE(w.Running());
+  EndHolder();
+  EXPECT_EQ(w.Exit(), 1);
+  EXPECT_EQ(client->Exit(), 0);
+  Waiter gone({daemon, dir_, client->Pid()}, cmd_waitheld);
+  EXPECT_EQ(gone.Exit(), 1);
+}
+
+TEST_F(WaithandlesTest, WaitheldFailsOnceTheDaemonHasEnded) {
+  auto daemon = StartHolder();
+  std::string client = absl::StrCat(dcfs::syscalls::getpid());
+  Waiter w({daemon->Pid(), dir_, client}, cmd_waitheld);
+  EXPECT_TRUE(w.Running());
+  EndHolder();
+  EXPECT_EQ(w.Exit(), 1);
+  EXPECT_EQ(daemon->Exit(), 0);
+}
+
+TEST_F(WaithandlesTest, WaitheldWithoutAClientExitsTwo) {
+  Waiter w({"1", dir_}, cmd_waitheld);
+  EXPECT_EQ(w.Exit(), 2);
 }
 
 TEST_F(WaithandlesTest, BarrierWithoutADirectoryExitsTwo) {

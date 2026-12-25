@@ -1291,7 +1291,8 @@ filesystem holds a create in phase 2 with phase 1 durable in the cache, a
 frozen cache filesystem holds it in phase 3 or in the sync point's clearing
 of the dirty set. `fd_blocked` waits until the daemon is held (state D, in a
 syscall on a descriptor under the path given, three looks in a row: a
-`syncfs` waiting for its I/O is in state D for a moment too).
+`syncfs` waiting for its I/O is in state D for a moment too), and fails when
+the request's client has ended without that.
 
 | Test | What it injects | What must hold |
 |---|---|---|

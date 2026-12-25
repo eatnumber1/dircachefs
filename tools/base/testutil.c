@@ -308,6 +308,16 @@
  *       way has ended). The daemon is single-threaded and
  *       counts in request order. Used by guest/syscall_traces.sh and
  *       test/qemu/guest/daemon_costs.cc.
+ *   testutil waitheld <daemon pid> <dir> <client pid>
+ *       Waits until a freeze holds the dcfs daemon: its main thread in
+ *       uninterruptible sleep in a syscall whose descriptor is on <dir>'s
+ *       filesystem; prints where. <client> is the process whose request the
+ *       freeze is to hold. Exits 1, with what it saw, when the daemon has
+ *       ended, or when <client> has and the daemon is not held: it answers one
+ *       request at a time, so it was never held in one of <client>'s, nor in a
+ *       sync point that <client>, testutil sync-point, saw to its end. One of
+ *       the three comes, so it has no timeout. Used by
+ *       guest/fault_dcfs_lib.sh, fd_blocked.
  *   testutil opath-hold <path>
  *       open(2)s <path> O_PATH, prints "READY", and sleeps forever with it
  *       open, until killed: on a dcfs mount the kernel then keeps the
@@ -3109,6 +3119,7 @@ int main(int argc, char *argv[]) {
   if (strcmp(argv[1], "waithandles") == 0)
     return cmd_waithandles(argv + 2, argc - 2);
   if (strcmp(argv[1], "barrier") == 0) return cmd_barrier(argv + 2, argc - 2);
+  if (strcmp(argv[1], "waitheld") == 0) return cmd_waitheld(argv + 2, argc - 2);
   if (argc == 3 && strcmp(argv[1], "fsync") == 0) return cmd_fsync(argv[2]);
   if (argc == 3 && strcmp(argv[1], "syncfs") == 0) return cmd_syncfs(argv[2]);
   if (argc == 4 && strcmp(argv[1], "fsfreeze") == 0)
@@ -3220,6 +3231,7 @@ int main(int argc, char *argv[]) {
       "       testutil waitcount <file> <predicate>... [-- <pid>...]\n"
       "       testutil count <file> <key>\n"
       "       testutil waithandles <file> <before> [nodes] [-- <pid>...]\n"
+      "       testutil waitheld <daemon pid> <dir> <client pid>\n"
       "       testutil fsync <path>\n"
       "       testutil nfs-trace <arm|freeze|dump|verify|disarm>\n"
       "       testutil syncfs <path>\n"
