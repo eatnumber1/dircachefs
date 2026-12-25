@@ -274,6 +274,15 @@ inline constexpr std::string_view kSqlEnsureDirectory =
 inline constexpr std::string_view kSqlSelectDentryNamesInParent =
     "SELECT name FROM dentries WHERE parent = ?";
 
+// ForgetBelow's one read of a directory's names: each name's state and inode
+// (NULL but where the name is present), so that no lookup follows.
+inline constexpr std::string_view kSqlSelectDentriesInParent =
+    "SELECT state, inode FROM dentries WHERE parent = ?";
+
+// ForgetBelow: all of a directory's names at once.
+inline constexpr std::string_view kSqlDeleteDentriesOfParent =
+    "DELETE FROM dentries WHERE parent = ?";
+
 inline constexpr std::string_view kSqlDeleteDentry =
     "DELETE FROM dentries WHERE parent = ? AND name = ?";
 
@@ -925,6 +934,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlDirEpoch,
     kSqlEnsureDirectory,
     kSqlSelectDentryNamesInParent,
+    kSqlSelectDentriesInParent,
+    kSqlDeleteDentriesOfParent,
     kSqlDeleteDentry,
     kSqlDeleteAbsentDentries,
     kSqlRefusedDentriesToUnknown,

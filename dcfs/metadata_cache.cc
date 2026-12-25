@@ -1515,26 +1515,29 @@ absl::StatusOr<int64_t> ForgetBelow(Context &ctx, InodeId dir) {
   std::vector<InodeId> to_visit = {dir};
   std::vector<InodeId> below;
   absl::flat_hash_set<InodeId> seen = {dir};
-  std::vector<std::string> names_of_dir;
+  size_t names_of_dir = 0;
   while (!to_visit.empty()) {
     InodeId at = to_visit.back();
     to_visit.pop_back();
-    std::vector<std::string> names;
+    // A name leads to a row only if it is present; a refused, unknown or
+    // absent one leads to none (what CachedLookup would say of it, as kFound
+    // or not, and no more is wanted here).
+    std::vector<std::pair<std::string, std::optional<InodeId>>> names;
     ASSIGN_OR_RETURN(Statement * stmt,
-                     Query(ctx, kSqlSelectDentryNamesInParent, at));
+                     Query(ctx, kSqlSelectDentriesInParent, at));
     RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
-      names.push_back(row.Column<std::string>(0));
+      names.emplace_back(row.Column<std::string>(0),
+                         row.Column<std::optional<int64_t>>(1));
       return absl::OkStatus();
     }));
-    for (const std::string &name : names) {
-      ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, at, name));
-      if (found.kind == LookupResult::Kind::kFound &&
-          seen.insert(found.id).second) {
-        below.push_back(found.id);
-        to_visit.push_back(found.id);
+    for (const auto &[state, inode] : names) {
+      if (state == "present" && inode.has_value() &&
+          seen.insert(*inode).second) {
+        below.push_back(*inode);
+        to_visit.push_back(*inode);
       }
     }
-    if (at == dir) names_of_dir = std::move(names);
+    if (at == dir) names_of_dir = names.size();
   }
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     // Each row with what hangs from it (InvalidateInode); a name elsewhere
@@ -1543,12 +1546,10 @@ absl::StatusOr<int64_t> ForgetBelow(Context &ctx, InodeId dir) {
     // `dir`'s own names (a refused one's stub row with it: schema.sql's
     // dentries_refused_deleted), and its listing incomplete: what is below
     // is unknown, never absent.
-    for (const std::string &name : names_of_dir) {
-      RETURN_IF_ERROR(Execute(ctx, kSqlDeleteDentry, dir, Blob(name)).status());
-    }
+    RETURN_IF_ERROR(Execute(ctx, kSqlDeleteDentriesOfParent, dir).status());
     return Execute(ctx, kSqlMarkIncomplete, dir).status();
   }));
-  return static_cast<int64_t>(below.size() + names_of_dir.size());
+  return static_cast<int64_t>(below.size() + names_of_dir);
 }
 
 absl::Status NoteMountpoint(Context &ctx, std::string_view name, InodeId id) {

@@ -104,6 +104,10 @@ INSERT INTO directories (inode, children_complete, epoch) VALUES (?, 0, ? OR
 EXISTS (SELECT 1 FROM kept_rows AS k CROSS JOIN inodes AS i ON i.id = k.inode
 WHERE i.removing_only_link = 2)) ON CONFLICT (inode) DO NOTHING
 | todo
+SELECT state, inode FROM dentries WHERE parent = ?
+| todo
+DELETE FROM dentries WHERE parent = ?
+| todo
 DELETE FROM dentries WHERE parent = ? AND state = 'absent'
 | todo
 UPDATE dentries SET state = 'unknown' WHERE parent = ? AND state = 'refused'
