@@ -2941,6 +2941,26 @@ absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
   return ReplyEntry(req, *entry);
 }
 
+namespace {
+
+// Phase 3 of a rename for its old name, `name` in `parent`, which holds
+// `old_name` after; `dst` is the object the new name held.
+absl::Status RecordOldName(Context &ctx, std::string_view op, InodeId parent,
+                           std::string_view name, RenamePlan::OldName old_name,
+                           InodeId dst) {
+  if (old_name == RenamePlan::OldName::kNothing) {
+    return Phase3Step(ctx, op, [&] { return SetNegative(ctx, parent, name); });
+  }
+  if (old_name == RenamePlan::OldName::kDestination) {
+    return Phase3Step(ctx, op,
+                      [&] { return LinkDentry(ctx, parent, name, dst); });
+  }
+  // It stays unknown, as phase 1 left it (the model's WhiteoutEntry).
+  return absl::OkStatus();
+}
+
+}  // namespace
+
 absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
                                 std::string_view name, InodeId newparent,
                                 std::string_view newname, unsigned int flags) {
@@ -3072,20 +3092,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
       }));
     }
     if (mutation.Owns(parent)) {
-      switch (plan->old_name) {
-        case RenamePlan::OldName::kNothing:
-          RETURN_IF_ERROR(Phase3Step(
-              ctx_, kOp, [&] { return SetNegative(ctx_, parent, name); }));
-          break;
-        case RenamePlan::OldName::kDestination:
-          RETURN_IF_ERROR(Phase3Step(ctx_, kOp, [&] {
-            return LinkDentry(ctx_, parent, name, dst.id);
-          }));
-          break;
-        // It stays unknown, as phase 1 left it (the model's WhiteoutEntry).
-        case RenamePlan::OldName::kUnknown:
-          break;
-      }
+      RETURN_IF_ERROR(
+          RecordOldName(ctx_, kOp, parent, name, plan->old_name, dst.id));
     }
     RETURN_IF_ERROR(RecordAttrs(mutation, reads, kOp));
     return RecordRemoval(mutation, removal, kOp);

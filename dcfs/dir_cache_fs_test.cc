@@ -3902,6 +3902,22 @@ TEST_F(DirCacheFSTest, ARenameAcrossAStubIsRefused) {
   EXPECT_EQ(counter_.counts().backing_calls, 0);
 }
 
+// A rename whose phase 1 cannot be recorded does not reach the backing.
+TEST_F(DirCacheFSTest, ARenameThatCannotBeRecordedIsNotMade) {
+  WriteFile(Path("a"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId a, Id("a"));
+  ASSERT_THAT(ctx_.db.Exec("CREATE TRIGGER full BEFORE UPDATE ON inodes "
+                           "BEGIN SELECT RAISE(FAIL, 'full'); END"),
+              IsOk());
+  EXPECT_NE(Rename(kRootInode, "a", kRootInode, "b").error, 0);
+  ASSERT_THAT(ctx_.db.Exec("DROP TRIGGER full"), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("a")), IsOk());
+  EXPECT_EQ(StatusToErrno(BackingFstatat(DirFd::Cwd(), Path("b")).status()),
+            ENOENT);
+  EXPECT_THAT(Id("a"), IsOkAndHolds(a));
+}
+
 // A rename of a source that is not there is ENOENT (the model's
 // RenameErrorAtomic, the missing-source check of
 // DirCacheFS::Rename), before phase 1: the source's

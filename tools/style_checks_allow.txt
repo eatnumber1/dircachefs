@@ -243,7 +243,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Readlink|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|readability-function-cognitive-complexity|30
 dcfs/dir_cache_fs.cc|DirCacheFS::RefreshAttrsOf|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Release|readability-function-cognitive-complexity|35
-dcfs/dir_cache_fs.cc|DirCacheFS::Rename|readability-function-cognitive-complexity|26
+dcfs/dir_cache_fs.cc|DirCacheFS::Rename|readability-function-cognitive-complexity|23
 dcfs/dir_cache_fs.cc|DirCacheFS::RequireAttr|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::SharedFdOf|readability-avoid-nested-conditional-operator|1
