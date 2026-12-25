@@ -47,6 +47,14 @@ SqlEntry EntryOf(std::string_view name) {
   return SqlEntry{};
 }
 
+constexpr std::string_view kRead = "SELECT uid, gid FROM extra WHERE k = ?";
+
+// The cell of a nullable integer column of a row.
+SqlCell SqlAttribute(sqlite3::Statement &row, int column) {
+  std::optional<int64_t> value = row.Column<std::optional<int64_t>>(column);
+  return value.has_value() ? SqlCell(*value) : SqlCell{};
+}
+
 // What the check says of `entry`.
 std::vector<std::string> ProblemsOf(const SqlEntry &entry) {
   return SqlCheckEntry(entry).problems;
@@ -387,6 +395,43 @@ TEST(SqlPlants, HasNamelessRowThatSaysNo) {
       PlantedEntry("HasNamelessRow", [](const std::vector<SqlCells> &) {
         return std::vector<SqlCells>{{int64_t{0}}};
       });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// The attribute columns of a row take values of their own, together: a
+// function that reads uid for gid is told from one that does not (with the
+// same number in both, and no NULL to tell them, it is not).
+TEST(SqlCheck, ASwapOfTwoAttributeColumnsIsSeen) {
+  SqlEntry entry = {
+      .name = "swap",
+      .tables = {"extra"},
+      .statements = {kRead},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(sqlite3::Statement * read, ctx.db.Prepared(kRead));
+        RETURN_IF_ERROR(read->Bind(1, std::get<int64_t>(args[0])));
+        std::vector<SqlCells> rows;
+        RETURN_IF_ERROR(read->ForEachRow([&](sqlite3::Statement &row) {
+          // gid, uid: the columns the wrong way round.
+          rows.push_back({SqlAttribute(row, 1), SqlAttribute(row, 0)});
+          return absl::OkStatus();
+        }));
+        return rows;
+      },
+      .spec =
+          [](const SqlDb &db, std::span<const SqlCell> args) {
+            SqlOutcome out{.after = db};
+            for (const SqlRow &row : SqlRowsOf(out.after, "extra")) {
+              if (row.Int("k") == std::get<int64_t>(args[0])) {
+                out.rows.push_back({row["uid"], row["gid"]});
+              }
+            }
+            return out;
+          },
+      .schema =
+          "CREATE TABLE extra (k INTEGER PRIMARY KEY, uid INTEGER NOT "
+          "NULL, gid INTEGER NOT NULL) STRICT"};
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 

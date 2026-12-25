@@ -784,30 +784,63 @@ SqlCell Resolved(const SqlCell &cell, const SqlCells &key) {
   return number != nullptr && *number == kSqlOwnKey ? key.front() : cell;
 }
 
-// The rows of a table for one value of its key that SQLite takes: every
-// combination of the values of the columns that vary, the others at their
-// first.
-std::vector<SqlCells> OptionsFor(sqlite3::Connection &scratch,
-                                 const TableInfo &table, const SqlCells &key,
-                                 const std::vector<ColumnScope> &columns) {
-  SqlCells row = key;
-  std::vector<size_t> varying;
-  std::vector<size_t> sizes;
+// The columns of a table, by how they take their values in a scope: the ones
+// that vary one at a time, and the attribute columns (SqlAttributeTuples),
+// which take a tuple together if any of them varies.
+struct VaryingColumns {
+  std::vector<size_t> single = {};
+  std::vector<size_t> attributes = {};
+  bool attributes_vary = false;
+};
+
+// The columns of `table` by kind; `row` has each at the first of its values.
+VaryingColumns ClassifyColumns(const TableInfo &table,
+                               const std::vector<ColumnScope> &columns,
+                               SqlCells &row) {
+  VaryingColumns kinds;
   for (size_t c = 0; c < table.columns.size(); ++c) {
     if (table.columns[c].key > 0) {
       continue;
     }
-    if (columns[c].varies) {
-      varying.push_back(c);
-      sizes.push_back(columns[c].values.size());
+    if (SqlIsAttributeColumn(table.columns[c].name)) {
+      kinds.attributes.push_back(c);
+      kinds.attributes_vary = kinds.attributes_vary || columns[c].varies;
+    } else if (columns[c].varies) {
+      kinds.single.push_back(c);
     }
-    row[c] = Resolved(columns[c].values.front(), key);
+    row[c] = Resolved(columns[c].values.front(), row);
+  }
+  return kinds;
+}
+
+// The rows of a table for one value of its key that SQLite takes: every
+// combination of the values of the columns that vary (the attribute columns
+// together), the others at their first.
+std::vector<SqlCells> OptionsFor(sqlite3::Connection &scratch,
+                                 const TableInfo &table, const SqlCells &key,
+                                 const std::vector<ColumnScope> &columns) {
+  SqlCells row = key;
+  VaryingColumns kinds = ClassifyColumns(table, columns, row);
+  std::vector<size_t> sizes;
+  sizes.reserve(kinds.single.size() + 1);
+  for (size_t c : kinds.single) {
+    sizes.push_back(columns[c].values.size());
+  }
+  if (kinds.attributes_vary) {
+    sizes.push_back(SqlAttributeTuples().size());
   }
   std::vector<SqlCells> options;
-  std::vector<size_t> pick(varying.size(), 0);
+  std::vector<size_t> pick(sizes.size(), 0);
   do {
-    for (size_t v = 0; v < varying.size(); ++v) {
-      row[varying[v]] = Resolved(columns[varying[v]].values[pick[v]], key);
+    for (size_t v = 0; v < kinds.single.size(); ++v) {
+      size_t c = kinds.single[v];
+      row[c] = Resolved(columns[c].values[pick[v]], key);
+    }
+    if (kinds.attributes_vary) {
+      const SqlTuple &tuple = SqlAttributeTuples()[pick[kinds.single.size()]];
+      for (size_t c : kinds.attributes) {
+        row[c] = tuple.at(table.columns[c].name);
+      }
     }
     if (Accepts(scratch, table, row)) {
       options.push_back(row);

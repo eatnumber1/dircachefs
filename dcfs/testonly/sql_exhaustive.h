@@ -262,6 +262,15 @@ struct SqlEntryReport {
 // The value that stands for the row's own key in a column's line.
 constexpr int64_t kSqlOwnKey = std::numeric_limits<int64_t>::min();
 
+// The attribute columns (statx's) take their values together: each tuple is a
+// row's attributes, a column's value by its name (none: all NULL; a
+// directory's, a file's, the unlinked file's, a symlink's), each column with a
+// number of its own. A table's attribute columns vary together over the
+// tuples when a statement names any of them.
+using SqlTuple = absl::btree_map<std::string_view, SqlCell>;
+const std::vector<SqlTuple> &SqlAttributeTuples();
+bool SqlIsAttributeColumn(std::string_view column);
+
 // The values of a column of a table, from the table of sql_values.cc, or
 // none if it has no line there.
 std::optional<std::vector<SqlCell>> SqlValuesOf(std::string_view table,

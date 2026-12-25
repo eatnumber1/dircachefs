@@ -6,13 +6,17 @@
 // first is the one a column takes where no statement names it, and an empty
 // line is a column that is only ever NULL (NULL is added, first, where the
 // schema allows it). A column with no line is a problem of the entry.
+#include <array>
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -23,6 +27,7 @@ namespace {
 
 constexpr int64_t kDirectoryMode = 040755;
 constexpr int64_t kFileMode = 0100644;
+constexpr int64_t kLinkMode = 0120777;
 constexpr int64_t kStubId = -1;  // a stub's id is below zero (schema.sql)
 constexpr int64_t kEio = 5;      // EIO (asm-generic/errno-base.h)
 
@@ -38,6 +43,64 @@ SqlCells Texts(std::initializer_list<std::string_view> texts) {
   return cells;
 }
 
+// The attribute columns, which a row has all of or none (statx's): they take
+// a tuple of values together, never one column's and another's, and each
+// column has a number of its own in a tuple, so that a function that reads
+// uid for gid is told from one that does not. The first tuple that a column
+// of the table allows is the one a column takes where no statement names it
+// (NULL for a table that allows it).
+
+const std::vector<SqlTuple> &Tuples() {
+  static const absl::NoDestructor<std::vector<SqlTuple>> kTuples([] {
+    // The columns, in the order of the numbers each takes.
+    constexpr std::array<std::string_view, 16> kColumns = {
+        "mode",    "nlink",    "uid",     "gid",      "rdev",    "size",
+        "blocks",  "blksize",  "atime_s", "atime_ns", "mtime_s", "mtime_ns",
+        "ctime_s", "ctime_ns", "btime_s", "btime_ns"};
+    std::vector<SqlTuple> tuples;
+    // None: a row whose attributes are not known.
+    SqlTuple none;
+    for (std::string_view column : kColumns) {
+      none[column] = SqlCell{};
+    }
+    tuples.push_back(none);
+    // A directory's, a file's, a file that has no name any more (nlink 0, the
+    // row of an unlinked file), and a symlink's; the last has the birth time of
+    // the epoch, a reported one that is no time.
+    struct Kind {
+      int64_t mode;
+      int64_t nlink;
+      int64_t base;  // the first of the numbers of the other columns
+      bool has_btime;
+    };
+    constexpr std::array<Kind, 4> kKinds = {
+        Kind{
+            .mode = kDirectoryMode, .nlink = 2, .base = 10, .has_btime = false},
+        Kind{.mode = kFileMode, .nlink = 3, .base = 30, .has_btime = true},
+        Kind{.mode = kFileMode, .nlink = 0, .base = 50, .has_btime = true},
+        Kind{.mode = kLinkMode, .nlink = 1, .base = 70, .has_btime = true}};
+    for (const Kind &kind : kKinds) {
+      SqlTuple tuple;
+      tuple["mode"] = kind.mode;
+      tuple["nlink"] = kind.nlink;
+      int64_t number = kind.base;
+      for (std::string_view column : kColumns) {
+        if (column == "mode" || column == "nlink") {
+          continue;
+        }
+        tuple[column] = SqlCell{number++};
+      }
+      if (!kind.has_btime) {
+        tuple["btime_s"] = SqlCell{};
+        tuple["btime_ns"] = SqlCell{};
+      }
+      tuples.push_back(std::move(tuple));
+    }
+    return tuples;
+  }());
+  return *kTuples;
+}
+
 const absl::btree_map<std::string_view, SqlCells> &Lines() {
   static const absl::NoDestructor<absl::btree_map<std::string_view, SqlCells>>
       kLines(absl::btree_map<std::string_view, SqlCells>{
@@ -48,22 +111,6 @@ const absl::btree_map<std::string_view, SqlCells> &Lines() {
           {"inodes.handle_type", {}},
           {"inodes.handle", {}},
           {"*.attrs_valid", Numbers({0, 1})},
-          {"*.mode", Numbers({kDirectoryMode, kFileMode})},
-          {"*.nlink", Numbers({1, 0})},
-          {"*.uid", Numbers({0})},
-          {"*.gid", Numbers({0})},
-          {"*.rdev", Numbers({0})},
-          {"*.size", Numbers({0})},
-          {"*.blocks", Numbers({0})},
-          {"*.blksize", Numbers({0})},
-          {"*.atime_s", Numbers({0})},
-          {"*.atime_ns", Numbers({0})},
-          {"*.mtime_s", Numbers({0})},
-          {"*.mtime_ns", Numbers({0})},
-          {"*.ctime_s", Numbers({0})},
-          {"*.ctime_ns", Numbers({0})},
-          {"*.btime_s", {}},
-          {"*.btime_ns", {}},
           {"inodes.xattrs_complete", Numbers({0, 1})},
           {"inodes.removing_only_link", Numbers({0, 1, 2})},
           {"dentries.state",
@@ -99,8 +146,26 @@ absl::btree_set<std::string> &SqlSpecColumns() {
   return *columns;
 }
 
+const std::vector<SqlTuple> &SqlAttributeTuples() { return Tuples(); }
+
+bool SqlIsAttributeColumn(std::string_view column) {
+  return Tuples().front().contains(column);
+}
+
 std::optional<std::vector<SqlCell>> SqlValuesOf(std::string_view table,
                                                 std::string_view column) {
+  if (SqlIsAttributeColumn(column)) {
+    // The values the column takes in the tuples, each once, in their order.
+    std::vector<SqlCell> values;
+    for (const SqlTuple &tuple : Tuples()) {
+      const SqlCell &value = tuple.at(column);
+      if (!std::holds_alternative<std::monostate>(value) &&
+          !absl::c_linear_search(values, value)) {
+        values.push_back(value);
+      }
+    }
+    return values;
+  }
   const auto &lines = Lines();
   for (const std::string &key : {std::string(table) + "." + std::string(column),
                                  "*." + std::string(column)}) {
