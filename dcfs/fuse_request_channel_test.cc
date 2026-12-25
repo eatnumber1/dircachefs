@@ -501,6 +501,28 @@ TEST(FuseRequestChannelTest, ACallerThatExitedHasNoGroupsNorCapFsetid) {
       << absl::StrJoin(capture.lines, "\n");
 }
 
+// The capabilities that /proc cannot show (the caller is gone) are none, and
+// the line says so, as it does for CAP_FSETID.
+TEST(FuseRequestChannelTest,
+     ACallerThatExitedHasNoModeCapabilitiesAndIsLogged) {
+  std::promise<pid_t> tid;
+  std::thread([&] { tid.set_value(syscalls::gettid()); }).join();
+  FakeChannel channel;
+  channel.mode_capabilities_over = std::pair<uid_t, gid_t>(1, 1);
+  channel.request_pid = static_cast<uint32_t>(tid.get_future().get());
+  channel.request_uid = kThreadFsuid;
+  WarningCapture capture;
+  RunGetattr(channel);
+  EXPECT_THAT(channel.mode_capabilities,
+              testing::Optional(testing::Property(&CapabilitySet::ToKernel,
+                                                  CapabilitySet().ToKernel())));
+  EXPECT_THAT(
+      capture.lines,
+      testing::ElementsAre(testing::HasSubstr(
+          "capabilities over the file's owner are unverifiable (NOT_FOUND")))
+      << absl::StrJoin(capture.lines, "\n");
+}
+
 // docs/style.md 1.7: the handler that replies is the one place that logs a
 // request's failure, and an errno the backing filesystem answered with
 // (ENOENT from openat) is the answer, not a failure of dcfs.

@@ -421,6 +421,7 @@ dcfs/fsck_test.cc|TestFile|concurrency-mt-unsafe|1
 dcfs/fsck_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fuse_dispatch.cc|LogRequest|pointer_without_nullability|2
 dcfs/fuse_request.cc|FuseRequest::CallerCapFsetid|const_local_value|2
+dcfs/fuse_request.cc|FuseRequest::CallerModeCapabilitiesOver|const_local_value|1
 dcfs/fuse_request.cc|FuseRequest::CallerShowing|const_local_value|2
 dcfs/fuse_request.cc|FuseRequest::~FuseRequest|misc-include-cleaner|1
 dcfs/fuse_request_channel_test.cc|FakeGetattr|pointer_without_nullability|1
@@ -2241,8 +2242,6 @@ dcfs/dir_cache_fs_test.cc|__wrap_close|failure_dropped|1
 dcfs/fsck_test.cc|TestFile|bugprone-unused-return-value|1
 dcfs/fsck_test.cc|TestFile|failure_dropped|1
 dcfs/fsck_test.cc|~StandInPrograms|failure_dropped|1
-dcfs/fuse_request.cc|FuseRequest::CallerModeCapabilitiesOver|failure_dropped|1
-dcfs/fuse_request_test.cc|TEST|failure_dropped|3
 dcfs/metadata_cache.cc|XattrsRecordedWhole|failure_dropped|1
 dcfs/mount_dcfs.cc|DaemonOutcome|failure_dropped|1
 dcfs/mounts_below_test.cc|TearDown|failure_dropped|1

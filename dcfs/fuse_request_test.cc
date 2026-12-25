@@ -309,13 +309,13 @@ TEST(FuseRequestTest, ReplyWriteIsTheWidthOfItsRequest) {
   constexpr uint64_t kWide = uint64_t{1} << 40;
   Capture capture;
   DecodedRequest write = SomeRequest(WriteRequest{});
-  FuseRequest(capture, write).ReplyWrite(kWritten).IgnoreError();
+  EXPECT_TRUE(FuseRequest(capture, write).ReplyWrite(kWritten).ok());
   DecodedRequest narrow =
       SomeRequest(CopyFileRangeRequest{.width = CopyWidth::kNarrow});
-  FuseRequest(capture, narrow).ReplyWrite(kWritten).IgnoreError();
+  EXPECT_TRUE(FuseRequest(capture, narrow).ReplyWrite(kWritten).ok());
   DecodedRequest wide =
       SomeRequest(CopyFileRangeRequest{.width = CopyWidth::kWide});
-  FuseRequest(capture, wide).ReplyWrite(kWide).IgnoreError();
+  EXPECT_TRUE(FuseRequest(capture, wide).ReplyWrite(kWide).ok());
   ASSERT_EQ(capture.messages.size(), 3u);
   WireBytes<kFuseEightByteOutSize> written = EncodeWritten(kWritten);
   EXPECT_EQ(capture.messages[0].body,

@@ -415,9 +415,14 @@ CapabilitySet FuseRequest::CallerModeCapabilitiesOver(const ProcDir &proc_dir,
   absl::StatusOr<CapabilitySet> shown = NamespacedCapabilitiesShownOver(
       proc_dir, CallerProcCredentials(proc_dir, *pid), *pid, header_.uid,
       wanted, file_uid, file_gid);
-  // Not logged: Caller() asked the same of /proc, but for the id maps, and
-  // logged what it could not read.
-  return shown.value_or(CapabilitySet());
+  if (shown.ok()) return *std::move(shown);
+  // Rate limited: one per request while it lasts.
+  LOG_EVERY_N_SEC(WARNING, 60)
+      << "pid " << *pid
+      << ": the caller's capabilities over the file's owner are "
+         "unverifiable ("
+      << shown.status() << "); taken as absent";
+  return {};
 }
 
 absl::StatusOr<bool> FuseRequest::CallerCapFsetid(
