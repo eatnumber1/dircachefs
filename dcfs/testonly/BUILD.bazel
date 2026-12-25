@@ -1398,6 +1398,7 @@ cc_library(
 SQL_GROUPS = {
     "core": "sql_exhaustive_test",
     "dirty": "sql_exhaustive_dirty_test",
+    "xattrs": "sql_exhaustive_xattrs_test",
 }
 
 # The exhaustive tests of the functions that run statements with logic

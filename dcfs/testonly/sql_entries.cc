@@ -389,6 +389,67 @@ SqlOutcome HeldWithAMutation(const SqlDb &db, std::span<const SqlCell>) {
   return out;
 }
 
+// Whether `db` has an inode with the id.
+bool HasInode(SqlDb &db, int64_t id) {
+  return SqlCount(db, "inodes",
+                  [&](const SqlRow &row) { return row.Int("id") == id; }) > 0;
+}
+
+// Whether the inode's set of xattrs is complete (xattrs_complete).
+bool IsComplete(SqlDb &db, int64_t id) {
+  return SqlCount(db, "inodes", [&](const SqlRow &row) {
+           return row.Int("id") == id && row.Int("xattrs_complete") == 1;
+         }) > 0;
+}
+
+// ListXattrs (metadata_cache.h): NotFound if there is no row for the inode;
+// nullopt (a row of NULL) if the set is not complete or any name in it is
+// unknown, a listing must not omit a name that may exist; else the names of
+// the present xattrs, sorted (none: no row).
+SqlOutcome ListedXattrs(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t id = Number(args[0]);
+  if (!HasInode(out.after, id)) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  bool unknown = SqlCount(out.after, "xattrs", [&](const SqlRow &row) {
+                   return row.Int("inode") == id && Is(row["state"], "unknown");
+                 }) > 0;
+  if (!IsComplete(out.after, id) || unknown) {
+    out.rows = {{SqlCell{}}};
+    return out;
+  }
+  std::vector<std::string> names;
+  for (const SqlRow &row : SqlRowsOf(out.after, "xattrs")) {
+    if (row.Int("inode") == id && Is(row["state"], "present")) {
+      names.push_back(std::get<std::string>(row["name"]));
+    }
+  }
+  std::ranges::sort(names);
+  for (std::string &name : names) {
+    out.rows.push_back({std::move(name)});
+  }
+  return out;
+}
+
+// XattrsRecordedWhole (metadata_cache.h): whether the inode's set is
+// recorded whole: complete, and no name unknown but the capability xattr
+// that RecordXattrSet left unknown as the record's own (recorded). False if
+// there is no row for the inode. It changes nothing.
+SqlOutcome SetRecordedWhole(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t id = Number(args[0]);
+  bool unnoted =
+      SqlCount(out.after, "xattrs", [&](const SqlRow &row) {
+        bool recorded_capability =
+            Is(row["name"], kCapabilityXattr) && row.Int("recorded") == 1;
+        return row.Int("inode") == id && Is(row["state"], "unknown") &&
+               !recorded_capability;
+      }) > 0;
+  out.rows = {{int64_t{IsComplete(out.after, id) && !unnoted}}};
+  return out;
+}
+
 std::vector<SqlEntry> MakeEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -674,11 +735,65 @@ std::vector<SqlEntry> MakeDirtyEntries() {
   return entries;
 }
 
+// The entries of the xattrs group: the reads of a file's xattrs.
+std::vector<SqlEntry> MakeXattrEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(SqlEntry{
+      .name = "ListXattrs",
+      .group = SqlGroup::kXattrs,
+      .tables = {"inodes", "xattrs"},
+      .statements = {kSqlXattrsComplete, kSqlAnyXattrUnknown,
+                     kSqlListPresentXattrs},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::optional<std::vector<std::string>> names,
+                         ListXattrs(ctx, Number(args[0])));
+        std::vector<SqlCells> rows;
+        if (!names.has_value()) {
+          return std::vector<SqlCells>{{SqlCell{}}};
+        }
+        for (std::string &name : *names) {
+          rows.push_back({std::move(name)});
+        }
+        return rows;
+      },
+      .spec = ListedXattrs,
+      // A present name has a value, by a CHECK.
+      .vary = {"xattrs.value"},
+      .equivalent = {{.mutant = "SELECT name FROM xattrs WHERE inode = ? : "
+                                "drop ORDER BY term name",
+                      .reason = "the plan reads the primary key (inode, name), "
+                                "which lists an inode's names in order: the "
+                                "ORDER BY is the contract, not what sorts"}}});
+  entries.push_back(
+      SqlEntry{.name = "XattrsRecordedWhole",
+               .group = SqlGroup::kXattrs,
+               .tables = {"inodes", "xattrs"},
+               .statements = {kSqlXattrsRecordedWhole},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 return std::vector<SqlCells>{
+                     {int64_t{XattrsRecordedWhole(ctx, Number(args[0]))}}};
+               },
+               .spec = SetRecordedWhole,
+               // A present name has a value, by a CHECK.
+               .vary = {"xattrs.value"},
+               // One name is the capability xattr, which the statement tells
+               // from the others.
+               .names = {kCapabilityXattr, "user.b"}});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
   std::vector<SqlEntry> entries = MakeEntries();
   for (SqlEntry &entry : MakeDirtyEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeXattrEntries()) {
     entries.push_back(std::move(entry));
   }
   return entries;

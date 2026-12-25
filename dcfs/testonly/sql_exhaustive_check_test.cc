@@ -282,5 +282,40 @@ TEST(SqlCheck, ReportsAnErrorPassedForAnother) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
+// The entry `name` with its function's answer put through `wrong`: a function
+// that is wrong in the way the entry is for, which the check must report.
+template <typename Wrong>
+SqlEntry PlantedEntry(std::string_view name, Wrong spoil) {
+  SqlEntry entry = EntryOf(name);
+  entry.function = [right = std::move(entry.function),
+                    wrong = std::move(spoil)](Context &ctx,
+                                              std::span<const SqlCell> args)
+      -> absl::StatusOr<std::vector<SqlCells>> {
+    ASSIGN_OR_RETURN(std::vector<SqlCells> rows, right(ctx, args));
+    return wrong(std::move(rows));
+  };
+  return entry;
+}
+
+// A listing that leaves out its first name: some database lists two.
+TEST(SqlPlants, ListXattrsThatDropsAName) {
+  SqlEntry entry = PlantedEntry("ListXattrs", [](std::vector<SqlCells> rows) {
+    if (rows.size() > 1) {
+      rows.erase(rows.begin());
+    }
+    return rows;
+  });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// A record that is whole whatever the set.
+TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
+  SqlEntry entry =
+      PlantedEntry("XattrsRecordedWhole", [](const std::vector<SqlCells> &) {
+        return std::vector<SqlCells>{{int64_t{1}}};
+      });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 }  // namespace
 }  // namespace dcfs

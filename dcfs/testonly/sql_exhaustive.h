@@ -205,7 +205,7 @@ struct SqlScopeShape {
 // The groups of entries, each with a target of its own (BUILD.bazel names
 // them; sql_exhaustive_check_test checks that it does, and that each group has
 // an entry).
-enum class SqlGroup { kCore, kDirty, kCount };
+enum class SqlGroup { kCore, kDirty, kXattrs, kCount };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
 // The name of the group, as BUILD.bazel gives it to its target.
 std::string_view SqlGroupName(SqlGroup group);
@@ -236,6 +236,10 @@ struct SqlEntry {
   std::vector<SqlEquivalent> equivalent = {};
   // Tables of its own, for the tests of the check to give a column no line.
   std::string_view schema = {};
+  // The names (of at most two) the scope's keys take, in place of `a` and
+  // `b`, for a function that treats one name as no other (the capability
+  // xattr): the names are then no longer renamed to each other.
+  std::vector<std::string_view> names = {};
 };
 
 struct SqlEntryReport {

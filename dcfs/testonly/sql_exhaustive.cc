@@ -1081,6 +1081,9 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
   for (size_t n = 0; n < kMaxNames; ++n) {
     plan.names.emplace_back(1, static_cast<char>('a' + n));
   }
+  if (!entry.names.empty()) {
+    plan.names.assign(entry.names.begin(), entry.names.end());
+  }
   ReadOrdering(entry, plan);
   for (const TableInfo &table : plan.tables) {
     SqlTable &out = plan.empty[table.name];
@@ -1539,7 +1542,7 @@ class ScopeRun {
         entry_(entry),
         harness_(std::move(conn)),
         arguments_(Arguments(entry.arguments, plan)),
-        names_renamable_(!plan.names_ordered &&
+        names_renamable_(!plan.names_ordered && entry.names.empty() &&
                          !absl::StrContains(entry.arguments, 'k')) {}
 
   // Stops at the first database that differs if `stop_at_first`.
@@ -1928,6 +1931,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "core";
     case SqlGroup::kDirty:
       return "dirty";
+    case SqlGroup::kXattrs:
+      return "xattrs";
     case SqlGroup::kCount:
       break;
   }
